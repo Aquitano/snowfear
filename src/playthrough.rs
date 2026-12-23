@@ -1427,7 +1427,7 @@ impl Pair {
             while let Some((arrives, note)) = self.on_the_way[to].front()
                 && *arrives <= self.ticks
             {
-                self.ends[to].1.send(News::Note(*note)).unwrap();
+                let _ = self.ends[to].1.send(News::Note(*note));
                 self.on_the_way[to].pop_front();
             }
         }
@@ -1471,7 +1471,7 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng, frames: usize) {
 /// run, or the two computers would not do it in the same step.
 fn hurry(
     screen: Res<State<Screen>>,
-    motion: Res<Motion>,
+    mut motion: ResMut<Motion>,
     mut run: ResMut<Run>,
     mut players: Query<(&mut Player, &mut Pos)>,
 ) {
@@ -1491,6 +1491,10 @@ fn hurry(
                 player.aboard = false;
                 pos.tile = Vec2::new(7.0 + 3.0 * player.who as f32, 7.5);
             }
+        }
+        // The storm comes at once on every other trip.
+        Journey::Docked(_) if run.trips.is_multiple_of(2) => {
+            motion.outside_for = motion.outside_for.max(98.0);
         }
         Journey::Docked(_) => {}
     }
@@ -1533,4 +1537,113 @@ fn two_computers_stay_in_the_same_world() {
         }
     }
     assert!(trips >= 5 && fell > 0, "{trips} trips, {fell} falls");
+}
+
+/// Whatever the screen does, a second in the game is a second.
+#[test]
+fn the_clock_keeps_time_on_every_screen() {
+    #[derive(Resource, Default)]
+    struct Taken(u32);
+    for pictures in [50.0, 59.94, 60.0, 62.0, 70.0, 75.0, 90.0, 120.0, 144.0] {
+        let frame = |number: usize| {
+            let uneven = if number.is_multiple_of(2) {
+                0.0005
+            } else {
+                -0.0005
+            };
+            TimeUpdateStrategy::ManualDuration(Duration::from_secs_f64(1.0 / pictures + uneven))
+        };
+        let mut app = computer(Duration::ZERO);
+        app.update();
+        app.init_resource::<Taken>()
+            .add_systems(Step, |mut taken: ResMut<Taken>| taken.0 += 1);
+        for number in 0..(pictures * 10.0) as usize {
+            app.insert_resource(frame(number));
+            app.update();
+            // On most screens every picture shows one step, even if it comes a little late.
+            let taken = app.world().resource::<Taken>().0;
+            assert!(pictures != 60.0 || taken as usize == number + 1);
+        }
+        let taken = app.world().resource::<Taken>().0;
+        assert!(
+            (595..=605).contains(&taken),
+            "{taken} steps in 10 s at {pictures}"
+        );
+    }
+}
+
+#[test]
+fn two_different_worlds_do_not_go_on() {
+    let mut pair = Pair::meet(3, [16_667, 23_000].map(Duration::from_micros));
+    let wait = |pair: &mut Pair, seconds: usize| {
+        for _ in 0..60 * seconds {
+            pair.carry();
+            pair.computers.iter_mut().for_each(App::update);
+        }
+        let parties = pair
+            .computers
+            .each_ref()
+            .map(|app| app.world().resource::<Party>());
+        parties.map(|party| (party.is_together(), party.title_line()))
+    };
+    assert!(wait(&mut pair, 5).iter().all(|(together, _)| *together));
+    pair.computers[1].world_mut().resource_mut::<Run>().coal += 1;
+    for (together, line) in wait(&mut pair, 5) {
+        assert!(!together);
+        assert!(line.contains("no longer the same"), "{line}");
+    }
+}
+
+#[test]
+fn when_the_other_one_leaves_the_title_says_so() {
+    let mut game = Game::together_at(Stop::Post);
+    let teal = game.teal.take().unwrap();
+    teal.tell.send(News::Gone(None)).unwrap();
+    game.wait(0.2);
+    assert_eq!(*game.res::<State<Screen>>().get(), Screen::Title);
+    assert_eq!(game.res::<Party>().title_line(), "Teal has left.");
+    game.tap((AMBER, KeyCode::KeyE));
+    game.wait(0.1);
+    assert_eq!(game.run().crew.len(), 1);
+}
+
+#[test]
+fn only_one_of_two_hands_gets_a_thing() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    let sack = Vec2::new(8.0, 7.5);
+    game.put(AMBER, sack, Vec2::X);
+    game.run().crew[AMBER].bag = vec![Loot::Coal];
+    game.put(TEAL, Vec2::new(12.0, 7.5), Vec2::X);
+    game.tap(DROP[AMBER]);
+    game.put(AMBER, sack + Vec2::new(-0.4, 0.5), Vec2::NEG_Y);
+    game.put(TEAL, sack + Vec2::new(-0.6, -0.5), Vec2::Y);
+    game.frame();
+    for who in [AMBER, TEAL] {
+        assert_eq!(
+            game.player(who, |_, _, target| target.action),
+            Some(Action::PickUp)
+        );
+        game.press(USE[who]);
+    }
+    game.wait(0.1);
+    let bags: usize = game.run().crew.iter().map(|person| person.bag.len()).sum();
+    assert_eq!(bags, 1);
+}
+
+#[test]
+fn helping_never_brings_the_helper_down() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    let teal = Vec2::new(8.0, 7.5);
+    game.put(TEAL, teal, Vec2::X);
+    game.put(AMBER, teal + Vec2::X, Vec2::NEG_X);
+    game.run().crew[TEAL].warmth = 0.01;
+    game.wait(0.2);
+    game.run().crew[AMBER].warmth = 9.0;
+    game.hold(USE[AMBER], 1.6);
+    assert_eq!(game.stance(TEAL), Stance::Up);
+    assert_eq!(game.stance(AMBER), Stance::Up);
 }

@@ -165,7 +165,7 @@ impl Party {
 
     /// Whoever is ahead of the other one goes a little slower. Otherwise they would run into the end
     /// of the other one's keys again and again.
-    pub fn pace(&self) -> f32 {
+    pub fn pace(&self) -> f64 {
         match &self.contact {
             Contact::Together(friend)
                 if friend.coming[1 - self.me].len() + 1 < friend.in_store_there =>
@@ -189,7 +189,8 @@ impl Party {
     }
 }
 
-/// Everything the rules depend on, as one number. The order of the entities does not matter.
+/// The run, the people in it and the strangers as one number, whatever order they are in. Sooner or
+/// later every difference gets there, and the dice are the first to show it.
 pub fn add_up(world: &mut World) -> u64 {
     let hash = |thing: String| {
         let mut hasher = DefaultHasher::new();

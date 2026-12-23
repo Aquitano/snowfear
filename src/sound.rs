@@ -15,7 +15,7 @@ use crate::{
     interact::Action,
     iso::Pos,
     journey::Motion,
-    menu::MenuKind,
+    menu::Menus,
     own::Own,
     player::BurningFlare,
     run::{Run, Screen},
@@ -164,7 +164,7 @@ fn play(
     mut speaker: NonSendMut<Speaker>,
     mut director: Local<Director>,
     (volume, time): (Res<Volume>, Res<Time<Real>>),
-    (screen, own): (Res<State<Screen>>, Res<Own>),
+    (screen, own, menus): (Res<State<Screen>>, Res<Own>, Res<Menus>),
     (run, motion, ground): (Res<Run>, Res<Motion>, Res<Ground>),
     (mood, focus): (Res<Mood>, Res<Focus>),
     (mut cues, mut cues_elsewhere): (MessageReader<By>, MessageReader<CueAt>),
@@ -194,7 +194,7 @@ fn play(
             .map(|(pos, _)| pos.tile)
     };
     let scene = Scene {
-        paused: own.mate.is_none() && own.menu.kind == Some(MenuKind::Pause),
+        paused: menus.is_paused(run.crew.len()),
         asleep: match screen.get() {
             Screen::Over => 0.7,
             _ => mood.fade,

@@ -77,7 +77,11 @@ fn main() {
             .chain()
             .before(party::keep_in_touch),
     )
-    .add_systems(Step, hud::hear.after(own::look_after_own))
+    // These two count time or compare with the step before.
+    .add_systems(
+        Step,
+        (hud::hear, hud::warmth::show_warmth).after(own::look_after_own),
+    )
     .add_systems(
         Update,
         (
@@ -87,7 +91,6 @@ fn main() {
             hud::pointer::light_caps,
             hud::count_stock,
             hud::course::draw_course,
-            hud::warmth::show_warmth,
             hud::pages::fill_pages,
             hud::fill_bag,
         )

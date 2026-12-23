@@ -19,7 +19,6 @@ pub enum Button {
     Hit,
     Drop,
     Gear(Gear),
-    Pause,
 }
 
 impl Button {
@@ -31,7 +30,6 @@ impl Button {
             Button::Gear(Gear::Flare) => "F",
             Button::Gear(Gear::FireCan) => "R",
             Button::Gear(Gear::BellLine) => "G",
-            Button::Pause => "ESC",
         }
     }
 
@@ -45,7 +43,6 @@ impl Button {
             Button::Hit => 5,
             Button::Drop => 6,
             Button::Gear(gear) => 7 + gear as usize,
-            Button::Pause => 10,
         }
     }
 }
@@ -71,6 +68,7 @@ const KEYS: [&[KeyCode]; 18] = [
     &[KeyCode::Digit5],
     &[KeyCode::Digit6],
 ];
+const PAUSE: usize = 10;
 const ENTER: usize = 11;
 const DIGITS: std::ops::Range<usize> = 12..18;
 /// The mouse, after the keys: a click, whether it was beside the page, and the row under it.
@@ -114,11 +112,13 @@ impl Input {
 pub struct Fingers {
     down: Input,
     since_last_step: Input,
+    mouse: Mouse,
 }
 
 impl Fingers {
     pub fn take(&mut self) -> Input {
         Input(self.down.0 | std::mem::take(&mut self.since_last_step).0)
+            .with_mouse(&std::mem::take(&mut self.mouse))
     }
 }
 
@@ -128,7 +128,11 @@ pub fn read_keyboard(
     mut fingers: ResMut<Fingers>,
 ) {
     fingers.down = Input::of(&keyboard);
-    fingers.since_last_step.0 |= fingers.down.with_mouse(&mouse).0;
+    fingers.since_last_step.0 |= fingers.down.0;
+    // A click belongs to the place where it happened, wherever the mouse goes after it.
+    if !fingers.mouse.clicked && (mouse.clicked || mouse.row.is_some()) {
+        fingers.mouse = mouse.clone();
+    }
 }
 
 #[derive(Component, Clone, Default, Debug)]
@@ -167,7 +171,7 @@ impl Controls {
             drop: press(Button::Drop),
             gear: Gear::ALL.map(|gear| press(Button::Gear(gear))),
             confirm: went_down(Button::Use.bit()) || went_down(ENTER),
-            pause: went_down(Button::Pause.bit()),
+            pause: went_down(PAUSE),
             step: IVec2::new(step_right - step_left, step_down - step_up),
             digit: DIGITS.into_iter().position(went_down),
             mouse: Mouse {
@@ -176,19 +180,6 @@ impl Controls {
                 beside: input.has(BESIDE),
             },
             last: input,
-        }
-    }
-
-    pub fn press(&self, button: Button) -> Press {
-        match button {
-            Button::Use => self.grab,
-            Button::Hit => self.hit,
-            Button::Drop => self.drop,
-            Button::Gear(gear) => self.gear[gear as usize],
-            Button::Pause => Press {
-                held: self.pause,
-                just: self.pause,
-            },
         }
     }
 }
@@ -223,6 +214,34 @@ mod tests {
     }
 
     #[test]
+    fn a_click_counts_where_it_was() {
+        let mut app = App::new();
+        app.init_resource::<ButtonInput<KeyCode>>()
+            .init_resource::<Fingers>()
+            .add_systems(Update, read_keyboard);
+        for first in [(Some(0), false), (None, true)] {
+            app.insert_resource(Mouse {
+                row: first.0,
+                clicked: false,
+                beside: first.1,
+            });
+            app.update();
+            app.insert_resource(Mouse {
+                row: Some(1),
+                clicked: true,
+                beside: false,
+            });
+            app.update();
+            let input = app.world_mut().resource_mut::<Fingers>().take();
+            let mouse = Controls::default().next(input).mouse;
+            assert_eq!(
+                (mouse.row, mouse.clicked, mouse.beside),
+                (Some(1), true, false)
+            );
+        }
+    }
+
+    #[test]
     fn the_mouse_goes_with_the_keys() {
         let mouse = Mouse {
             row: Some(5),
@@ -237,7 +256,7 @@ mod tests {
 
     #[test]
     fn every_button_has_its_own_key() {
-        let buttons = [Button::Use, Button::Hit, Button::Drop, Button::Pause];
+        let buttons = [Button::Use, Button::Hit, Button::Drop];
         let gear = Gear::ALL.map(Button::Gear);
         let keys: Vec<KeyCode> = buttons.into_iter().chain(gear).map(Button::key).collect();
         for (index, key) in keys.iter().enumerate() {

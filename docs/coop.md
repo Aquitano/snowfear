@@ -52,6 +52,8 @@ Both computers run the whole game and tell each other nothing but the keys. A st
 
 If the two worlds become different all the same, both notice within a second or two and stop. The test `two_computers_stay_in_the_same_world` looks for that with random keys, different frame rates and a slow line.
 
+To try it on one computer, open the game twice. Without the internet it needs a relay of its own: `SNOWFEAR_RELAYS` names the address of a list of relays in the form tailcat uses, and only the host needs it.
+
 A key counts a few steps after it was pressed, so that it has reached the other side by then. The game measures the way when you connect. It is 3 steps at least, which is a twentieth of a second.
 
 ## What to watch for
@@ -70,4 +72,4 @@ Playing from a browser. There tailcat only works through the relays, and its Rus
 
 Coming back into a run. If one of you closes the window, the run is over for both.
 
-More than two. The crew is a list, but the ownership of things and the prices assume a pair.
+More than two. The rules follow the size of the crew, but much of the code knows only "me" and "the other one", and there are two coats.

@@ -18,13 +18,16 @@ pub struct Step;
 
 pub const PER_SECOND: u32 = 60;
 const LENGTH: Duration = Duration::from_nanos(1_000_000_000 / PER_SECOND as u64);
+/// A step may come this much too early, in seconds. On a screen with as many pictures a second as
+/// there are steps, a picture that is a little late would get none otherwise, and the next one two.
+const EARLY: f64 = 0.0025;
 /// A slow computer falls behind the clock instead of running after it for ever.
 const MOST_PER_FRAME: u32 = 6;
 
 #[derive(Resource, Default)]
 pub struct Clock {
-    /// Time that has passed on the wall and not in the game.
-    owed: Duration,
+    /// Seconds that have passed on the wall and not in the game.
+    owed: f64,
     /// What the game takes for the time.
     time: Time,
 }
@@ -35,16 +38,19 @@ pub fn run_steps(world: &mut World) {
     let passed = world.resource::<Time<Real>>().delta();
     world.resource_scope(|world, mut clock: Mut<Clock>| {
         let pace = world.resource::<Party>().pace();
-        clock.owed += smooth(passed).mul_f32(pace);
+        clock.owed += passed.as_secs_f64() * pace;
+        let length = LENGTH.as_secs_f64();
+        let mut enough = length - EARLY;
         for _ in 0..MOST_PER_FRAME {
-            if clock.owed < LENGTH {
+            if clock.owed < enough {
                 return;
             }
+            enough = length;
             let inputs = world.resource_scope(|world, mut party: Mut<Party>| {
                 party.next(|| world.resource_mut::<Fingers>().take())
             });
             let Some(inputs) = inputs else { break };
-            clock.owed -= LENGTH;
+            clock.owed -= length;
             let hands = &mut world.resource_mut::<Hands>().0;
             for (controls, input) in hands.iter_mut().zip(inputs) {
                 *controls = controls.next(input);
@@ -57,7 +63,7 @@ pub fn run_steps(world: &mut World) {
             step(world, clock.time);
             world.resource_scope(|world, mut party: Mut<Party>| party.compare(world));
         }
-        clock.owed = clock.owed.min(LENGTH);
+        clock.owed = clock.owed.min(length);
     });
 }
 
@@ -66,14 +72,4 @@ fn step(world: &mut World, time: Time) {
     world.run_schedule(Step);
     world.run_schedule(StateTransition);
     *world.resource_mut::<Time>() = outside;
-}
-
-/// On a screen with as many pictures a second as there are steps, each picture is one step. Without
-/// this some would get none and the next one two.
-fn smooth(passed: Duration) -> Duration {
-    if passed.abs_diff(LENGTH) < LENGTH / 5 {
-        LENGTH
-    } else {
-        passed
-    }
 }

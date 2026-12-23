@@ -47,7 +47,7 @@ Each of you opens the game in your own window, on your own computer. You need th
 
 When both are there, E begins for both. Whoever hosts is Amber, the other one is Teal.
 
-The connection runs over [tailcat](https://github.com/tailscale/tailcat), which is built into the game. It needs no account and no server. It connects the two computers directly if their networks allow that, and otherwise goes through relays that Tailscale runs for free. The code works like a password: it is new every time, and only the first one who uses it gets in.
+The connection runs over tailcat, which is built into the game. [tailcat](https://github.com/tailscale/tailcat) is a tool by Tailscale. The game uses [its Rust version](https://github.com/spullara/tailcat-rs), which somebody else makes and calls experimental. It needs no account and no server. It connects the two computers directly if their networks allow that, and otherwise goes through relays that Tailscale runs for free. The code works like a password: it is new every time, and only the first one who uses it gets in.
 
 You share the train and what is stored in it. Warmth, bag and belt are your own. Half of the things in the train are not yours, so ask before you burn one. The rest is in [docs/coop.md](docs/coop.md), which gives everything away, so play first.
 

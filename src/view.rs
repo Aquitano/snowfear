@@ -30,8 +30,6 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "light.wesl");
         app.add_plugins(Material2dPlugin::<LightMaterial>::default())
-            .init_resource::<Mood>()
-            .init_resource::<Focus>()
             .add_systems(PreStartup, spawn_cameras)
             .add_systems(PostUpdate, (fit_canvas, aim_camera, shine).chain());
     }

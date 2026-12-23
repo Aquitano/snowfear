@@ -183,17 +183,10 @@ pub fn walk(
     mut players: Query<(&mut Player, &mut Pos, &Controls)>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    let pulling = |rope: Option<Entity>| {
-        players
-            .iter()
-            .filter(|(other, _, controls)| {
-                rope.is_some() && other.rope == rope && controls.walk != Vec2::ZERO
-            })
-            .count()
-    };
-    let hands: Vec<(usize, usize)> = players
+    let pulled: Vec<Entity> = players
         .iter()
-        .map(|(player, ..)| (player.who, pulling(player.rope)))
+        .filter(|(.., controls)| controls.walk != Vec2::ZERO)
+        .filter_map(|(player, ..)| player.rope)
         .collect();
     for (mut player, mut pos, controls) in &mut players {
         player.swing = (player.swing - dt).max(0.0);
@@ -208,11 +201,11 @@ pub fn walk(
         }
         player.facing = direction;
         player.resting = false;
-        let on_the_rope = hands
+        let hands = pulled
             .iter()
-            .find(|(who, _)| *who == player.who)
-            .map_or(0, |(_, hands)| *hands);
-        let speed = match (player.stance, on_the_rope) {
+            .filter(|rope| player.rope == Some(**rope))
+            .count();
+        let speed = match (player.stance, hands) {
             (Stance::Down { .. }, _) => CRAWLING_SPEED,
             (_, 0) => run.crew[player.who].walking_speed(),
             (_, hands) => sledge::pace(hands),

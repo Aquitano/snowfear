@@ -963,13 +963,14 @@ fn last_words(ending: Ending, run: &Run) -> String {
     };
     let mut tallies = String::new();
     if run.is_together() {
-        for (name, person) in NAMES.iter().zip(&run.crew) {
+        for (who, person) in run.crew.iter().enumerate() {
             let tally = person.tally;
             tallies += &format!(
-                "\n{name} carried {}, fell {}, pulled {} up {}",
+                "\n{} carried {}, fell {}, pulled {} up {}",
+                NAMES[who],
                 tally.carried,
                 times(tally.fell),
-                NAMES.iter().find(|other| *other != name).unwrap_or(name),
+                NAMES[1 - who],
                 times(tally.helped),
             );
         }

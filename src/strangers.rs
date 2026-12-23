@@ -2,7 +2,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
-    controls::{Button, Controls},
+    controls::Controls,
     effects::{Effects, Say, spray},
     gear::{BurningCan, Gear},
     ground::Ground,
@@ -390,7 +390,7 @@ pub fn burn_stranger(
     for (player, at, controls) in &players {
         let able = player.aboard && player.is_up() && !menu.holds(player.who);
         let person = &mut run.crew[player.who];
-        let lights_one = controls.press(Button::Gear(Gear::Flare)).just;
+        let lights_one = controls.gear[Gear::Flare as usize].just;
         if !able || person.count(Gear::Flare) == 0 || !lights_one {
             continue;
         }

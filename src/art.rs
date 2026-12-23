@@ -173,7 +173,6 @@ impl Art {
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
         let looks = all_models()
             .into_iter()
-            .chain((0..2).flat_map(survivor_models))
             .map(|(look, _)| look)
             .chain(flat)
             .chain(seeded)
@@ -335,6 +334,7 @@ fn all_models() -> Vec<(Look, Model)> {
         models
             .extend((0..2).map(|coat| (Look::Fallen { coat, direction }, fallen(coat, direction))));
     }
+    models.extend((0..2).flat_map(survivor_models));
     models
 }
 
@@ -375,9 +375,6 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         );
     };
     for (look, model) in all_models() {
-        add(look, model.draw());
-    }
-    for (look, model) in (0..2).flat_map(survivor_models) {
         add(look, model.draw());
     }
     let chunk = GROUND_CHUNK * 16.0;

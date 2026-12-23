@@ -5,7 +5,7 @@ use bevy::{prelude::*, sprite::Anchor};
 use crate::{
     art::{Art, Look, WireState, models::FLOOR},
     cold::Warms,
-    controls::{Button, Controls},
+    controls::Controls,
     effects::{Effects, Say},
     ground::Ground,
     interact::{Action, Target},
@@ -186,7 +186,7 @@ pub fn use_gear(
     let wanted = players
         .iter()
         .flat_map(|player| Gear::ALL.map(|gear| (player, gear)))
-        .filter(|((.., controls, _), gear)| controls.press(Button::Gear(*gear)).just);
+        .filter(|((.., controls, _), gear)| controls.gear[*gear as usize].just);
     for ((player, pos, _, target), gear) in wanted {
         if menu.holds(player.who) || !player.is_up() {
             continue;

@@ -26,7 +26,6 @@ pub enum MenuKind {
 pub struct Menu {
     pub kind: Option<MenuKind>,
     pub cursor: usize,
-    who: usize,
     /// Who is out there while it is read. The train does not leave without them.
     outside: Option<usize>,
 }
@@ -49,10 +48,10 @@ impl Menu {
     }
 
     /// What can be chosen on the open page.
-    pub fn rows(&self, run: &Run) -> Vec<MenuRow> {
+    pub fn rows(&self, run: &Run, who: usize) -> Vec<MenuRow> {
         let mut rows = self
             .kind
-            .map_or(Vec::new(), |kind| menu_rows(kind, run, self.who));
+            .map_or(Vec::new(), |kind| menu_rows(kind, run, who));
         for row in &mut rows {
             row.enabled &= self.waits_for().is_none();
         }
@@ -74,14 +73,8 @@ impl Menu {
 }
 
 /// One for each player.
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct Menus(pub [Menu; 2]);
-
-impl Default for Menus {
-    fn default() -> Self {
-        Self([0, 1].map(|who| Menu { who, ..default() }))
-    }
-}
 
 impl Menus {
     /// Whether this player has to stand still for a page.
@@ -279,7 +272,7 @@ pub fn use_menu(
             cue(Cue::MenuClose);
             continue;
         }
-        let rows = menu.rows(&run);
+        let rows = menu.rows(&run, who);
         let sideways = if kind == MenuKind::Kit {
             controls.step.x
         } else {

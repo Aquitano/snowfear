@@ -302,7 +302,7 @@ pub fn fill_pages(
         *refused = REFUSAL_SHOWS;
     }
     let menu = &own.menu;
-    let rows = menu.rows(&run);
+    let rows = menu.rows(&run, own.player.who);
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
     let is_kit = menu.kind == Some(MenuKind::Kit);
     for (part, mut node) in &mut parts {

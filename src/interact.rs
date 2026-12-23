@@ -635,7 +635,7 @@ pub fn act_on_belongings(
         if !run.may_destroy() {
             continue;
         }
-        let flare = controls.press(Button::Gear(Gear::Flare));
+        let flare = controls.gear[Gear::Flare as usize];
         let burning = flare.held && run.crew[who].count(Gear::Flare) > 0;
         target.pressed_here |= flare.just || controls.hit.just;
         if !target.pressed_here || !burning && !controls.hit.held {
