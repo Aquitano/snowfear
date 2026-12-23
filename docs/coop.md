@@ -44,10 +44,11 @@ Each player has their own window and sees what is around them, not what is aroun
 
 Everybody has their own pages. One of you can read the route table or the workbench while the other one goes on. The page closes when the other one falls or is grabbed, because then you are needed. The world only stands still when both of you pause.
 
-Both computers run the whole game and tell each other nothing but the keys. A step of the game happens when both know what the other one does in it. So a rule that works alone works for two, and nobody has to write network code for it. There are three things to keep in mind when you add one:
+Both computers run the whole game and tell each other nothing but the keys. A step of the game happens when both know what the other one does in it. So a rule that works alone works for two, and nobody has to write network code for it. There are four things to keep in mind when you add one:
 
 - It has to run in the `Step` schedule and take its time from there, never from the frame.
 - It reads `Controls`, never the keyboard, and draws its lots from `Run::rng`.
+- It must not depend on the order in which a query gives its entities, because that is different on the two computers. Where it takes the first one that fits or draws a lot for each, sort them with `by_place` first.
 - It must not depend on the player at this computer. `Own` is for the picture, the sound and the interface.
 
 If the two worlds become different all the same, both notice within a second or two and stop. The test `two_computers_stay_in_the_same_world` looks for that with random keys, different frame rates and a slow line.
