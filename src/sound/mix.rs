@@ -7,12 +7,10 @@ use super::{
     synth::wander,
     waves::{Bed, Room, Sound},
 };
-use crate::ride::RAIL_LENGTH;
+use crate::{journey::TOP_SPEED, ride::RAIL_LENGTH};
 
 /// Between the two bogies of a car, in tiles.
 const BOGIES: f32 = 1.5;
-/// Tiles per second at which the train sounds the way it was made.
-const FULL_SPEED: f32 = 7.0;
 const HEARING: f32 = 10.0;
 /// Where a stranger reaches for the player, in tiles.
 const ARMS_LENGTH: f32 = 1.05;
@@ -149,7 +147,7 @@ impl Director {
 
     fn beds_for(&self, scene: &Scene) -> [(Bed, Level); 12] {
         let still = |gain| Level::new(gain, 0.0, 1.0);
-        let moving = (scene.speed / FULL_SPEED).clamp(0.0, 1.0);
+        let moving = (scene.speed / TOP_SPEED).clamp(0.0, 1.0);
         let pull = moving.powf(0.7);
         let side = pan(scene.train) * 0.7;
         let train = 1.0 / (1.0 + (scene.train.length() / 4.5).powi(2));
@@ -229,7 +227,7 @@ impl Director {
     /// The rails, tunnels, and the train that stops and starts.
     fn roll(&mut self, scene: &Scene, speaker: &mut Speaker) {
         let awake = 1.0 - scene.asleep;
-        let moving = (scene.speed / FULL_SPEED).clamp(0.0, 1.0);
+        let moving = (scene.speed / TOP_SPEED).clamp(0.0, 1.0);
         let (room, loud) = if !scene.aboard {
             (
                 Room::Open,

@@ -25,7 +25,7 @@ use crate::{
         raster::{COLUMN, Footprint, add_stretch, image_of},
     },
     iso::{Layer, Pos, drawn_tile},
-    lamps::{Lamps, Shade},
+    lamps::{Lamps, MAX_LAMPS, Shade},
     ride::{Late, Ride},
     view::{Focus, Mood},
 };
@@ -105,7 +105,8 @@ pub struct ReliefMap {
     /// further down the first two of them for each patch.
     pub floors: Handle<Image>,
     /// Between which distances from a patch, in pixels, something may stand between it and a lamp.
-    /// The patches of the first lamp come first, then those of the second.
+    /// Every lamp has a square of its own, two of them side by side. The size never changes, because
+    /// a new texture could reach the light pass a frame after the lamps it belongs to.
     pub ways: Handle<Image>,
     /// The column in the first texel.
     pub corner: IVec2,
@@ -234,6 +235,8 @@ pub fn look_around_lamps(
 }
 
 const PATCHES: i32 = MAP_SIDE / PATCH;
+/// Texels of `ReliefMap::ways`.
+const WAYS: IVec2 = IVec2::new(PATCHES * 2, PATCHES * MAX_LAMPS.div_ceil(2) as i32);
 const PATCH_PIXELS: f32 = PATCH as f32 * COLUMN;
 
 impl ReliefMap {
@@ -243,8 +246,7 @@ impl ReliefMap {
             return;
         }
         self.lamps = lamps;
-        let count = self.lamps.len().max(1);
-        let mut ways = vec![0; (PATCHES * PATCHES * 2) as usize * count];
+        let mut ways = vec![0; (WAYS.x * WAYS.y * 2) as usize];
         let corner = self.corner.as_vec2() * COLUMN;
         for (index, lamp) in self
             .lamps
@@ -252,7 +254,7 @@ impl ReliefMap {
             .enumerate()
             .filter(|(_, lamp)| lamp.w > 0.0)
         {
-            let ways = &mut ways[(PATCHES * PATCHES * 2) as usize * index..];
+            let square = IVec2::new(index as i32 % 2, index as i32 / 2) * PATCHES;
             let middle = (lamp.xy() - corner) / PATCH_PIXELS;
             let reach = (lamp.w / PATCH_PIXELS).ceil() + 1.0;
             let from = (middle - reach).floor().as_ivec2().max(IVec2::ZERO);
@@ -266,15 +268,15 @@ impl ReliefMap {
                     let texel = (y * PATCHES + x) as usize;
                     let low = self.patches[texel].0 as f32;
                     let (start, end) = self.blockers(patch, low, middle, lamp.z);
-                    ways[texel * 2..][..2].copy_from_slice(&[start as u8, end as u8]);
+                    let way = ((square.y + y) * WAYS.x + square.x + x) as usize;
+                    ways[way * 2..][..2].copy_from_slice(&[start as u8, end as u8]);
                 }
             }
         }
-        let height = PATCHES as u32 * count as u32;
         // The map keeps the handle alive, so this cannot fail.
         let _ = images.insert(
             self.ways.id(),
-            image_of(PATCHES as u32, height, ways, TextureFormat::Rg8Unorm),
+            image_of(WAYS.x as u32, WAYS.y as u32, ways, TextureFormat::Rg8Unorm),
         );
     }
 

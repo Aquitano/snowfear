@@ -359,7 +359,9 @@ fn shine(
         return;
     };
     let lighting = &mut material.lighting;
-    let Sky { fill, beam, from } = mood.sky;
+    let Sky {
+        fill, beam, from, ..
+    } = mood.sky;
     let center = camera.translation.truncate();
     lighting.fill = fill.extend(0.0);
     lighting.indoors = mood.indoors.extend(0.0);

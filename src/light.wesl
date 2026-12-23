@@ -311,7 +311,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if source.halo.w > 0.0 {
             let way = to_light.xy / flat;
             let rise = to_light.z / flat;
-            let blocked = textureLoad(ways, column / PATCH + vec2<i32>(0, i * i32(lighting.map.z) / PATCH), 0).rg * 255.0;
+            let blocked = textureLoad(ways, column / PATCH + vec2<i32>(i % 2, i / 2) * (i32(lighting.map.z) / PATCH), 0).rg * 255.0;
             if blocked.y > 0.0 {
                 open = open_way(start, way, rise, max(blocked.x, 1.5), min(far, blocked.y), 0.08, NEVER, 0);
             }

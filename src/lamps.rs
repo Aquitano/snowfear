@@ -73,7 +73,7 @@ pub fn gather_lamps(
         &Pos,
         &Glow,
         &InheritedVisibility,
-        Option<(&Layer, &Transform)>,
+        (Option<&Layer>, Option<&Transform>),
         (Has<Late>, Has<Soft>, Has<ThroughWindows>),
     )>,
     mut lamps: ResMut<Lamps>,
@@ -82,14 +82,14 @@ pub fn gather_lamps(
     let half = view.physical_target_size().unwrap_or_default().as_vec2() / 2.0;
     let seconds = time.elapsed_secs();
     let mut found = Vec::new();
-    for (entity, pos, glow, visible, drawn, (late, soft, through_windows)) in &glows {
+    for (entity, pos, glow, visible, (layer, transform), (late, soft, through_windows)) in &glows {
         let dimmed = if glow.in_train {
             1.0 - mood.tunnel
         } else {
             1.0
         };
         let steady = glow.power * dimmed;
-        let floor = pos.height + drawn.map_or(0.0, |(layer, _)| ride.lift(*layer, late));
+        let floor = pos.height + layer.map_or(0.0, |layer| ride.lift(*layer, late));
         let away = project(pos.tile, floor) - camera.translation.truncate();
         // A lamp high up is off the screen long before the light it throws on the ground.
         let below = Vec2::new(away.x, away.y.min((away.y - floor).max(0.0)));
@@ -98,8 +98,8 @@ pub fn gather_lamps(
             continue;
         }
         let height = floor + glow.halo.map_or(glow.lift, |halo| halo.lift);
-        let tile = match drawn {
-            Some((layer, transform)) if !layer.is_train() => drawn_tile(transform, pos, 0.0),
+        let tile = match (layer, transform) {
+            (Some(layer), Some(transform)) if !layer.is_train() => drawn_tile(transform, pos, 0.0),
             _ => pos.tile,
         };
         let phase = entity.index_u32() as f32 * 1.7;
