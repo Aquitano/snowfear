@@ -8,7 +8,7 @@ use crate::{
     effects::{Effects, Particle, Say, spray},
     gear::Gear,
     ground::Ground,
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, by_place},
     journey::{Blackout, Motion, Wake},
     menu::{MenuKind, Menus},
     player::{Dropped, Mate, Player, Stance, other_than, swing_reaches},
@@ -21,7 +21,7 @@ use crate::{
     train::{BELONGINGS, DOOR_Y, TRAIN_WIDTH},
 };
 
-#[derive(Component, Clone, Copy, PartialEq, Debug)]
+#[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Action {
     Stove,
     RouteTable,
@@ -271,22 +271,27 @@ pub fn pick_target(
                     _ => 2,
                 };
                 let score = away.length() - ahead * 0.45;
-                in_reach.then_some((entity, *action, (rank, score)))
+                let loot = dropped.get(entity).map(|dropped| dropped.0).ok();
+                in_reach.then_some((entity, *action, (rank, score), at, loot))
             })
-            .min_by(|(.., a), (.., b)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
+            .min_by(|(_, a, by_a, at_a, loot_a), (_, b, by_b, at_b, loot_b)| {
+                (by_a.0.cmp(&by_b.0))
+                    .then(by_a.1.total_cmp(&by_b.1))
+                    // Several things can lie on the same spot.
+                    .then(by_place(at_a, at_b))
+                    .then((a, loot_a).cmp(&(b, loot_b)))
+            });
         let entity = best.map(|(entity, ..)| entity);
         if entity != target.entity {
             target.held = 0.0;
             target.pressed_here = false;
         }
-        target.loot = entity
-            .and_then(|entity| dropped.get(entity).ok())
-            .map(|dropped| dropped.0);
+        target.loot = best.and_then(|(.., loot)| loot);
         target.owner = entity
             .and_then(|entity| items.get(entity).ok())
             .map(|item| run.owner(item.belonging));
         target.entity = entity;
-        target.action = best.map(|(_, action, _)| action);
+        target.action = best.map(|(_, action, ..)| action);
     }
 }
 

@@ -12,7 +12,7 @@ use bevy::{clipboard::Clipboard, prelude::*};
 use crate::{
     controls::{Hands, Input},
     iso::Pos,
-    link::{Link, News, Note},
+    link::{LONGEST_DELAY, Link, News, Note},
     player::Player,
     run::{NAMES, Run, Screen},
     steps::{Clock, PER_SECOND},
@@ -309,9 +309,10 @@ impl Party {
 
     fn read(&mut self, note: Note, world: &mut World) {
         if let Note::Start { seed, delay } = note
+            && self.is_calling()
             && let Contact::Calling(link) = std::mem::take(&mut self.contact)
         {
-            self.begin(link, delay);
+            self.begin(link, delay.min(LONGEST_DELAY));
             // Whatever either of them has done before, from here on both have the same world.
             world.resource_mut::<Run>().rng.seed(seed);
             world.insert_resource(Hands::default());

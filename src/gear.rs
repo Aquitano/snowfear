@@ -9,7 +9,7 @@ use crate::{
     effects::{Effects, Say},
     ground::Ground,
     interact::{Action, Target},
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, by_place},
     journey::Blackout,
     menu::Menus,
     player::{BurningFlare, Dropped, FLARE_SECONDS, Mate, Player, direction_index, other_than},
@@ -386,9 +386,12 @@ pub fn ring_bells(
         if wire.broken {
             continue;
         }
-        let tripped = strangers.iter_mut().find(|(stranger, at)| {
-            stranger.aboard == wire.aboard && wire.distance(pos.tile, at.tile) < WIRE_TRIPS
-        });
+        let tripped = strangers
+            .iter_mut()
+            .filter(|(stranger, at)| {
+                stranger.aboard == wire.aboard && wire.distance(pos.tile, at.tile) < WIRE_TRIPS
+            })
+            .min_by(|(_, a), (_, b)| by_place(a, b));
         let passed =
             wire.aboard && stirred.is_some_and(|at| wire.distance(pos.tile, at) < WIRE_HEARS);
         wire.broken = tripped.is_some() || passed;

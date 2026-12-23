@@ -15,6 +15,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::controls::Input;
 
+/// Steps until a key counts, at most.
+pub const LONGEST_DELAY: u32 = 15;
 /// How long the last words may take when the window closes.
 const GOODBYE: Duration = Duration::from_millis(400);
 

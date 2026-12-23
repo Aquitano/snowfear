@@ -13,14 +13,17 @@ use tokio::{
     sync::mpsc::{self, UnboundedReceiver, UnboundedSender},
 };
 
-use super::{GOODBYE, Link, News, Note};
+use super::{GOODBYE, LONGEST_DELAY, Link, News, Note};
 use crate::controls::Input;
 
 /// The only port the host opens, and only inside the tunnel.
 const PORT: u16 = 7;
 /// Two computers with different rules would soon be in different worlds.
 const BUILD: &str = env!("SNOWFEAR_BUILD");
+const OTHER_VERSION: &str = "One of you has a different version of the game";
 const PINGS: usize = 12;
+/// Two who have reached each other need no longer than this to agree on a start.
+const PATIENCE: Duration = Duration::from_secs(10);
 
 impl Link {
     pub fn host(seed: u64) -> Self {
@@ -70,56 +73,89 @@ struct Line {
 
 async fn host(seed: u64, config: ServerConfig, mut line: Line) -> Result<()> {
     let (arrives, mut arrivals) = mpsc::channel(1);
-    let server = Server::start(ServerConfig {
+    let config = ServerConfig {
         on_tcp: Some(Arc::new(move |port| {
             let arrives = arrives.clone();
             let handler: TcpHandler = Arc::new(move |stream| {
                 let arrives = arrives.clone();
                 Box::pin(async move {
-                    // Only the first one gets in.
                     let _ = arrives.try_send(stream);
                 })
             });
             (port == PORT).then_some(handler)
         })),
         ..config
-    })
-    .await
-    .context("No connection to the internet")?;
-    let _ = line.tell.send(News::Code(server.tailcat_addr()));
-    let stream = tokio::select! {
-        stream = arrivals.recv() => stream.context("tailcat has stopped")?,
-        // The host has changed their mind.
-        _ = line.notes.recv() => return Ok(()),
     };
+    let starts = async {
+        let server = Server::start(config).await;
+        server.context("No connection to the internet")
+    };
+    let Some(server) = line.unless_hung_up(starts).await? else {
+        return Ok(());
+    };
+    let _ = line.tell.send(News::Code(server.tailcat_addr()));
+    let meets = async {
+        let mut stream = next_visitor(&mut arrivals).await?;
+        loop {
+            tokio::select! {
+                met = greet(&mut stream, Some(seed)) => match met {
+                    Ok(start) => return Ok((stream, start.context(OTHER_VERSION)?)),
+                    Err(_) => stream = next_visitor(&mut arrivals).await?,
+                },
+                // They have hung up on the way and called again.
+                newer = next_visitor(&mut arrivals) => stream = newer?,
+            }
+        }
+    };
+    let met = line.unless_hung_up(meets).await;
     // From now on every other visitor finds a closed door.
     drop(arrivals);
-    let ended = talk(stream, Some(seed), line).await;
+    let ended = match met {
+        Ok(Some((stream, start))) => talk(stream, start, line).await,
+        other => other.map(|_| ()),
+    };
     let _ = server.drain_tcp(GOODBYE / 2).await;
     server.close().await;
     ended
 }
 
-async fn join(code: String, line: Line) -> Result<()> {
-    let client = Client::connect(&code, None, None)
-        .await
-        .context("Nobody answers at this code")?;
-    let stream = client
-        .dial_tcp_port(PORT)
-        .await
-        .context("Nobody answers at this code")?;
-    let ended = talk(stream, None, line).await;
+async fn next_visitor(arrivals: &mut mpsc::Receiver<DuplexStream>) -> Result<DuplexStream> {
+    arrivals.recv().await.context("tailcat has stopped")
+}
+
+async fn join(code: String, mut line: Line) -> Result<()> {
+    let meets = async {
+        let nobody = "Nobody answers at this code";
+        let client = Client::connect(&code, None, None).await.context(nobody)?;
+        let mut stream = client.dial_tcp_port(PORT).await.context(nobody)?;
+        let start = greet(&mut stream, None).await.context("They hung up")?;
+        Ok((client, stream, start.context(OTHER_VERSION)?))
+    };
+    let Some((client, stream, start)) = line.unless_hung_up(meets).await? else {
+        return Ok(());
+    };
+    let ended = talk(stream, start, line).await;
     let _ = client.drain_tcp(GOODBYE / 2).await;
     client.close().await;
     ended
 }
 
-/// The host has a seed for the world of both.
-async fn talk(mut stream: DuplexStream, seed: Option<u64>, line: Line) -> Result<()> {
-    let start = greet(&mut stream, seed)
-        .await
-        .context("They hung up")?
-        .context("One of you has a different version of the game")?;
+impl Line {
+    /// Nothing is sent before the two have met, so the end of the notes means that the player here
+    /// has changed their mind.
+    async fn unless_hung_up<T>(
+        &mut self,
+        work: impl Future<Output = Result<T>>,
+    ) -> Result<Option<T>> {
+        tokio::select! {
+            done = work => done.map(Some),
+            _ = self.notes.recv() => Ok(None),
+        }
+    }
+}
+
+/// Carries notes in both directions until one side has enough.
+async fn talk(stream: DuplexStream, start: Note, line: Line) -> Result<()> {
     let Line { mut notes, tell } = line;
     let _ = tell.send(News::Note(start));
 
@@ -150,8 +186,13 @@ async fn talk(mut stream: DuplexStream, seed: Option<u64>, line: Line) -> Result
     Ok(())
 }
 
-/// Compares the versions and measures the way. `None` if the versions differ.
+/// Compares the versions and measures the way. `None` if the versions differ. The host has a seed for
+/// the world of both.
 async fn greet(stream: &mut DuplexStream, seed: Option<u64>) -> Result<Option<Note>> {
+    tokio::time::timeout(PATIENCE, exchange(stream, seed)).await?
+}
+
+async fn exchange(stream: &mut DuplexStream, seed: Option<u64>) -> Result<Option<Note>> {
     let build = Note::Build(BUILD.parse()?);
     write(stream, build).await?;
     if read(stream).await? != build {
@@ -186,7 +227,7 @@ async fn greet(stream: &mut DuplexStream, seed: Option<u64>) -> Result<Option<No
 /// Steps until a key counts, so that it has arrived on the other side by then.
 fn delay_for(there_and_back: Duration) -> u32 {
     let steps = there_and_back.as_secs_f32() / 2.0 * crate::steps::PER_SECOND as f32;
-    (steps.ceil() as u32 + 2).clamp(3, 15)
+    (steps.ceil() as u32 + 2).clamp(3, LONGEST_DELAY)
 }
 
 const NOTE_LENGTH: usize = 13;
@@ -301,6 +342,14 @@ mod tests {
             _ => None,
         });
         assert!(code.starts_with("tc"));
+        // Somebody who changes their mind on the way does not take the place.
+        for wait in [0, 30, 300] {
+            let hasty = Link::join(code.clone());
+            std::thread::sleep(Duration::from_millis(wait));
+            let since = Instant::now();
+            drop(hasty);
+            assert!(since.elapsed() < GOODBYE, "it took a while to hang up");
+        }
         let mut guest = Link::join(code);
         let note = |news| match news {
             News::Note(note) => Some(note),

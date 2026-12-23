@@ -14,12 +14,12 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::{
     art::Art,
-    cold::{Air, Exposure},
+    cold::{Air, Exposure, Warms},
     controls::Input,
     effects::Say,
     gear::{BellWire, BurningCan, Gear},
     ground::Ground,
-    interact::{Action, Target},
+    interact::{Action, Target, pick_target},
     iso::{Pos, project},
     journey::Motion,
     link::{Link, News, Note},
@@ -68,6 +68,18 @@ struct Wire {
     _notes: UnboundedReceiver<Note>,
 }
 
+/// Stands for what the engine does with new pictures.
+#[derive(Component)]
+struct Drawn;
+
+/// At the end of each frame the engine gives new pictures some more components. That changes the order
+/// in which a query gives the entities, and it depends on how many steps a frame has.
+fn draw(mut commands: Commands, pictures: Query<Entity, Added<Sprite>>) {
+    for picture in &pictures {
+        commands.entity(picture).insert(Drawn);
+    }
+}
+
 /// Without a window.
 fn computer(frame: Duration) -> App {
     let mut app = App::new();
@@ -81,6 +93,7 @@ fn computer(frame: Duration) -> App {
     .init_resource::<Heard>()
     .insert_resource(Art::blank())
     .add_plugins(crate::rules)
+    .add_systems(PostUpdate, draw)
     .add_systems(
         PostUpdate,
         |mut said: MessageReader<Say>, mut heard: ResMut<Heard>| {
@@ -1369,6 +1382,15 @@ fn one_person_pays_for_the_sledge_with_warmth() {
     }
 }
 
+fn press_and_release(app: &mut App, key: KeyCode, is_down: bool) {
+    let mut keyboard = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keyboard.clear();
+    match is_down {
+        true => keyboard.press(key),
+        false => keyboard.release(key),
+    }
+}
+
 /// Two computers, and a wire between them on which everything takes a while.
 struct Pair {
     computers: [App; 2],
@@ -1380,27 +1402,8 @@ struct Pair {
 }
 
 impl Pair {
-    /// The second one is slower and shows fewer pictures.
-    fn meet(seed: u64, frames: [Duration; 2]) -> Self {
-        let mut computers = frames.map(computer);
-        for app in &mut computers {
-            app.add_systems(Step, hurry);
-        }
-        let mut rng = fastrand::Rng::with_seed(seed);
-        // Nobody comes with a fresh game. What they did before must not matter.
-        for (index, app) in computers.iter_mut().enumerate() {
-            for _ in 0..rng.usize(3..40) {
-                app.update();
-            }
-            if index == 1 {
-                press_at_random(app, &mut rng, 400);
-                app.insert_resource(ButtonInput::<KeyCode>::default());
-                app.world_mut()
-                    .resource_mut::<NextState<Screen>>()
-                    .set(Screen::Title);
-                app.update();
-            }
-        }
+    /// Whatever they did before, from here on both have the same world.
+    fn meet(seed: u64, mut computers: [App; 2]) -> Self {
         let ends = [AMBER, TEAL].map(|who| {
             let (link, notes, tell) = Link::loose();
             let start = Note::Start { seed, delay: 4 };
@@ -1413,9 +1416,26 @@ impl Pair {
             computers,
             ends,
             on_the_way: default(),
-            rng,
+            rng: fastrand::Rng::with_seed(seed),
             ticks: 0,
         }
+    }
+
+    fn tick(&mut self) {
+        self.carry();
+        self.computers.iter_mut().for_each(App::update);
+    }
+
+    fn tap(&mut self, who: usize, key: KeyCode) {
+        press_and_release(&mut self.computers[who], key, true);
+        self.tick();
+        press_and_release(&mut self.computers[who], key, false);
+        (0..3).for_each(|_| self.tick());
+    }
+
+    fn are_together(&self) -> bool {
+        let mut parties = self.computers.iter();
+        parties.all(|app| app.world().resource::<Party>().is_together())
     }
 
     /// Carries the notes from one to the other. They stay in order but not in time.
@@ -1503,14 +1523,37 @@ fn hurry(
     }
 }
 
+/// The second computer shows fewer pictures, and somebody has pressed everything on it.
+fn one_has_played_alone(seed: u64) -> [App; 2] {
+    let mut computers = [16_667, 23_000].map(|frame| computer(Duration::from_micros(frame)));
+    let mut rng = fastrand::Rng::with_seed(seed);
+    for app in &mut computers {
+        app.add_systems(Step, hurry);
+        for _ in 0..rng.usize(3..40) {
+            app.update();
+        }
+    }
+    let [_, second] = &mut computers;
+    press_at_random(second, &mut rng, 400);
+    back_to_the_title(second);
+    computers
+}
+
+fn back_to_the_title(app: &mut App) {
+    app.insert_resource(ButtonInput::<KeyCode>::default());
+    app.world_mut()
+        .resource_mut::<NextState<Screen>>()
+        .set(Screen::Title);
+    app.update();
+}
+
 /// The heart of playing together. Each computer knows only its own keyboard, they draw at different
 /// speeds, the notes are late, and one of them has played alone before.
 #[test]
 fn two_computers_stay_in_the_same_world() {
     let (mut trips, mut fell) = (0, 0);
     for seed in 0..8 {
-        let frames = [16_667, 23_000].map(Duration::from_micros);
-        let mut pair = Pair::meet(seed, frames);
+        let mut pair = Pair::meet(seed, one_has_played_alone(seed));
         let mut sums: [HashMap<u32, u64>; 2] = default();
         for tick in 0..60 * 90 {
             pair.carry();
@@ -1577,11 +1620,10 @@ fn the_clock_keeps_time_on_every_screen() {
 
 #[test]
 fn two_different_worlds_do_not_go_on() {
-    let mut pair = Pair::meet(3, [16_667, 23_000].map(Duration::from_micros));
+    let mut pair = Pair::meet(3, one_has_played_alone(3));
     let wait = |pair: &mut Pair, seconds: usize| {
         for _ in 0..60 * seconds {
-            pair.carry();
-            pair.computers.iter_mut().for_each(App::update);
+            pair.tick();
         }
         let parties = pair
             .computers
@@ -1677,4 +1719,140 @@ fn nothing_lies_at_the_origin_on_the_title() {
         .resource_mut::<NextState<Screen>>()
         .set(Screen::Title);
     check(&mut app, 20);
+}
+
+/// Sharing what they have found, with both hands in the same heap. Things on the same spot must not be
+/// told apart by the order in which they come.
+#[test]
+fn two_at_one_heap_stay_in_the_same_world() {
+    fn share(
+        motion: Res<Motion>,
+        mut run: ResMut<Run>,
+        mut players: Query<(&mut Player, &mut Pos)>,
+    ) {
+        if !run.is_together() || !matches!(run.journey, Journey::Docked(_)) {
+            return;
+        }
+        if motion.outside_for == 0.0 {
+            for (mut player, mut pos) in &mut players {
+                player.aboard = false;
+                // Too far away to hand things over, and near enough to reach the same ones.
+                pos.tile = Vec2::new(7.0 + 1.7 * player.who as f32, 7.5);
+                player.facing = if player.who == 0 {
+                    Vec2::NEG_X
+                } else {
+                    Vec2::X
+                };
+            }
+            run.crew[0].bag = vec![Loot::Coal, Loot::Scrap, Loot::Coal, Loot::Scrap];
+            run.crew[1].bag = vec![Loot::Scrap, Loot::Coal];
+        }
+        for person in &mut run.crew {
+            person.warmth = 100.0;
+        }
+    }
+    for seed in 0..6 {
+        let computers = [16_667, 33_334].map(|frame| {
+            let mut app = computer(Duration::from_micros(frame));
+            app.add_systems(Step, (share, hurry).chain().before(pick_target));
+            app.update();
+            app
+        });
+        let mut pair = Pair::meet(seed, computers);
+        (0..10).for_each(|_| pair.tick());
+        pair.tap(AMBER, KeyCode::KeyE);
+        for who in [AMBER, TEAL] {
+            pair.tap(who, KeyCode::Digit1);
+        }
+        for _ in 0..180 {
+            for who in [AMBER, TEAL] {
+                let key = match pair.rng.bool() {
+                    true => KeyCode::KeyQ,
+                    false => KeyCode::KeyE,
+                };
+                press_and_release(&mut pair.computers[who], key, true);
+            }
+            let ticks = pair.rng.usize(6..12);
+            (0..ticks).for_each(|_| pair.tick());
+            for app in &mut pair.computers {
+                app.insert_resource(ButtonInput::<KeyCode>::default());
+            }
+            let ticks = pair.rng.usize(4..12);
+            (0..ticks).for_each(|_| pair.tick());
+            assert!(pair.are_together(), "seed {seed}");
+        }
+    }
+}
+
+/// A flare and a fire can do not warm alike. Which of them counts must not depend on what somebody has
+/// lit in another run.
+#[test]
+fn an_earlier_run_does_not_change_the_fires() {
+    let tap = |app: &mut App, key: KeyCode| {
+        for is_down in [true, false] {
+            press_and_release(app, key, is_down);
+            app.update();
+        }
+    };
+    let mut computers = [(); 2].map(|()| {
+        let mut app = computer(Duration::from_micros(16_667));
+        app.update();
+        app
+    });
+    // Alone, somebody lit the fire can first.
+    let [_, second] = &mut computers;
+    tap(second, KeyCode::Digit2);
+    second.update();
+    let world = second.world_mut();
+    let docked = Journey::Docked(Stop::Halt);
+    world.resource_mut::<Run>().journey = docked;
+    let mut players = world.query::<&mut Player>();
+    players.single_mut(world).unwrap().aboard = false;
+    for key in [KeyCode::KeyR, KeyCode::KeyF] {
+        tap(second, key);
+    }
+    let world = second.world_mut();
+    assert_eq!(world.query::<&Warms>().iter(world).count(), 2);
+    back_to_the_title(second);
+
+    // Somebody who is warm already would not notice which fire it is.
+    let chill = |motion: Res<Motion>, mut run: ResMut<Run>| {
+        if motion.outside_for == 0.0 {
+            run.crew.iter_mut().for_each(|person| person.warmth = 50.0);
+        }
+    };
+    for app in &mut computers {
+        app.add_systems(Step, (chill, hurry).chain());
+    }
+    let mut pair = Pair::meet(11, computers);
+    (0..10).for_each(|_| pair.tick());
+    pair.tap(AMBER, KeyCode::Digit2);
+    let is_out = |pair: &Pair| pair.computers[0].world().resource::<Motion>().outside_for > 0.1;
+    while !is_out(&pair) {
+        pair.tick();
+    }
+    // Now Teal does it the other way round.
+    for key in [KeyCode::KeyF, KeyCode::KeyR] {
+        pair.tap(TEAL, key);
+    }
+    (0..200).for_each(|_| pair.tick());
+    assert!(pair.are_together());
+}
+
+#[test]
+fn a_second_start_changes_nothing() {
+    let mut game = Game::together();
+    let start = Note::Start {
+        seed: 9,
+        delay: u32::MAX,
+    };
+    game.teal
+        .as_ref()
+        .unwrap()
+        .tell
+        .send(News::Note(start))
+        .unwrap();
+    game.wait(0.2);
+    assert!(game.res::<Party>().is_together());
+    assert_eq!(*game.res::<State<Screen>>().get(), Screen::Playing);
 }

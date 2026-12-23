@@ -29,7 +29,7 @@ pub enum Screen {
     Over,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Loot {
     Coal,
     Scrap,

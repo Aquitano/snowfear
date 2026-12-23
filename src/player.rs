@@ -8,7 +8,7 @@ use crate::{
     gear::Gear,
     ground::Ground,
     interact::{Action, Target},
-    iso::{Layer, Pos, screen_to_tile_direction},
+    iso::{Layer, Pos, by_place, screen_to_tile_direction},
     menu::Menus,
     run::{Loot, NAMES, Run},
     sledge,
@@ -296,7 +296,7 @@ pub fn swing(
         if aboard {
             continue;
         }
-        for (entity, at) in &smashables {
+        for (entity, at) in smashables.iter().sort_by::<&Pos>(|a, b| by_place(a, b)) {
             if !in_reach(at.tile) || broken.contains(&entity) {
                 continue;
             }

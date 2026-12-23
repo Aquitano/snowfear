@@ -181,7 +181,8 @@ pub fn feel_the_cold(
         let sheltered = ground.indoors.contains(&pos.tile.floor().as_ivec2());
         let by_a_fire = fires
             .iter()
-            .find(|(fire, warms)| fire.tile.distance(pos.tile) < warms.reach);
+            .filter(|(fire, warms)| fire.tile.distance(pos.tile) < warms.reach)
+            .max_by(|(_, a), (_, b)| a.per_second.total_cmp(&b.per_second));
         exposure.air = match by_a_fire {
             Some(_) => Air::ByAFire,
             None if sheltered => Air::Sheltered,

@@ -255,6 +255,7 @@ fn build_world(
     for entity in leftovers.iter().chain(&stop_parts) {
         commands.entity(entity).despawn();
     }
+    // Two see the stores of two on the title page already, or the run would begin with a gain.
     *run = Run::new(run.rng.u64(..), party.players());
     room::spawn_train(&mut commands, &art);
     player::spawn_player(&mut commands, &art, 0);

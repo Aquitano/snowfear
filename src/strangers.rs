@@ -6,7 +6,7 @@ use crate::{
     effects::{Effects, Say, spray},
     gear::{BurningCan, Gear},
     ground::Ground,
-    iso::{Layer, Pos},
+    iso::{Layer, Pos, by_place},
     menu::Menus,
     player::{BurningFlare, Player, direction_index, drop_loot},
     run::{Intruder, Journey, NAMES, Run},
@@ -127,10 +127,11 @@ pub fn spawn_stranger(
 }
 
 fn nearest<'a>(places: impl Iterator<Item = &'a Pos>, to: Vec2, within: f32) -> Option<Vec2> {
+    let away = |place: &Pos| place.tile.distance(to);
     places
+        .filter(|place| away(place) < within)
+        .min_by(|a, b| away(a).total_cmp(&away(b)).then(by_place(a, b)))
         .map(|place| place.tile)
-        .filter(|place| place.distance(to) < within)
-        .min_by(|a, b| a.distance(to).total_cmp(&b.distance(to)))
 }
 
 pub fn hunt(
@@ -159,7 +160,8 @@ pub fn hunt(
         .filter(|(player, _)| player.is_up())
         .map(|(player, _)| player.who)
         .collect();
-    for (entity, mut stranger, mut pos) in &mut strangers {
+    let in_order = strangers.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut stranger, mut pos) in in_order {
         // While the train brakes or pulls away, the stop is not where its map says.
         if !stranger.aboard && !docked {
             continue;
@@ -201,7 +203,7 @@ pub fn hunt(
             .iter()
             .filter(|(player, _)| player.aboard == stranger.aboard && player.is_up())
             .map(|(player, at)| (player.who, at.tile, at.tile.distance(pos.tile)))
-            .min_by(|(.., a), (.., b)| a.total_cmp(b));
+            .min_by(|(who_a, _, a), (who_b, _, b)| a.total_cmp(b).then(who_a.cmp(who_b)));
         let distance = prey.map_or(f32::INFINITY, |(.., distance)| distance);
         let (flare, fire) = if stranger.aboard {
             (None, None)
@@ -394,9 +396,12 @@ pub fn burn_stranger(
         if !able || person.count(Gear::Flare) == 0 || !lights_one {
             continue;
         }
-        let in_reach = strangers.iter_mut().find(|(stranger, pos)| {
-            stranger.aboard && stranger.health > 0 && pos.tile.distance(at.tile) < 2.6
-        });
+        let in_reach = strangers
+            .iter_mut()
+            .filter(|(stranger, pos)| {
+                stranger.aboard && stranger.health > 0 && pos.tile.distance(at.tile) < 2.6
+            })
+            .min_by(|(_, a), (_, b)| by_place(a, b));
         if let Some((mut stranger, pos)) = in_reach {
             *person.count_mut(Gear::Flare) -= 1;
             stranger.health = 0;
