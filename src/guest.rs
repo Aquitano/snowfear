@@ -4,15 +4,16 @@ use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     art::{Art, Look, models::FLOOR},
+    controls::{Button, Controls},
     effects::Say,
     ground::Ground,
     interact::{Action, Target},
     iso::{Layer, Pos},
     journey::Blackout,
-    menu::Menu,
+    menu::Menus,
     player::{Dropped, Player, direction_index},
     run::{Destination, Journey, Loot, Run},
-    sound::Cue,
+    sound::{By, Cue},
     stops::{AtStop, Stop},
     strangers::Stranger,
     traces::{Treads, breath_shows, breathe_out},
@@ -308,8 +309,12 @@ impl Body {
     }
 }
 
-/// She waits at the second stop of a run, and at one more if nobody spoke to her there.
+/// She waits at the second stop of a run, and at one more if nobody spoke to her there. She only comes
+/// to somebody who travels alone.
 pub fn spawn_guest(commands: &mut Commands, art: &Art, run: &mut Run, stop: Stop, offset: f32) {
+    if run.is_together() {
+        return;
+    }
     let guest = &mut run.guest;
     let is_known = guest.stage != Stage::Waiting || guest.heard > 0;
     if run.trips == 0 || is_known || guest.waited == 2 {
@@ -336,30 +341,31 @@ pub fn spawn_guest(commands: &mut Commands, art: &Art, run: &mut Run, stop: Stop
 pub fn talk(
     mut commands: Commands,
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
-    menu: Res<Menu>,
+    menus: Res<Menus>,
     blackout: Res<Blackout>,
-    mut target: ResMut<Target>,
+    player: Single<(&Player, &Controls, &mut Target)>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
     mut pressed_here: Local<bool>,
 ) {
+    let (player, controls, mut target) = player.into_inner();
+    let who = player.who;
     let Some(entity) = target.entity.filter(|_| {
-        target.action == Some(Action::Guest) && !menu.is_open() && !blackout.is_running()
+        target.action == Some(Action::Guest) && !menus.holds(who) && !blackout.is_running()
     }) else {
         *pressed_here = false;
         return;
     };
-    *pressed_here |= keys.just_pressed(KeyCode::KeyE);
+    *pressed_here |= controls.grab.just;
     if !*pressed_here {
         return;
     }
-    if keys.pressed(KeyCode::KeyE) {
+    if controls.grab.held {
         if run.guest_offer().is_none() {
             return;
         }
-        target.held_by = Some(KeyCode::KeyE);
+        target.held_by = Some(Button::Use);
         target.held += time.delta_secs() / ASK_SECONDS;
         if target.held < 1.0 {
             return;
@@ -372,7 +378,7 @@ pub fn talk(
         commands.entity(entity).remove::<Action>();
         say.write(answer);
     } else {
-        cues.write(Cue::LookAt);
+        cues.write(By(who, Cue::LookAt));
         say.write(Say::by(NAME, run.ask_guest()));
     }
     target.held = 0.0;
@@ -382,20 +388,20 @@ pub fn talk(
 /// Something she has mended and left for the player.
 pub fn take_gift(
     mut commands: Commands,
-    keys: Res<ButtonInput<KeyCode>>,
-    menu: Res<Menu>,
-    target: Res<Target>,
+    menus: Res<Menus>,
+    player: Single<(&Player, &Controls, &Target)>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
 ) {
+    let (player, controls, target) = *player;
     if let (Some(entity), Some(Action::Gift)) = (target.entity, target.action)
-        && keys.just_pressed(KeyCode::KeyE)
-        && !menu.is_open()
+        && controls.grab.just
+        && !menus.holds(player.who)
     {
         run.scrap += 1;
         commands.entity(entity).despawn();
-        cues.write(Cue::PickUp);
+        cues.write(By(player.who, Cue::PickUp));
         say.write(Say::new("A pipe clamp, mended with wire. 1 scrap."));
     }
 }
@@ -472,7 +478,11 @@ pub fn move_guest(
             }
             let hurry = if distance > 2.5 { 1.2 } else { 1.0 };
             let next = body.trail[0];
-            if body.walk(&mut pos, next, run.walking_speed() * hurry * dt) {
+            if body.walk(
+                &mut pos,
+                next,
+                run.crew[player.who].walking_speed() * hurry * dt,
+            ) {
                 body.trail.remove(0);
             }
         }

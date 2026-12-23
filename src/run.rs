@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    gear::Gear,
+    gear::{Gear, Kit},
     guest::Guest,
     iso::Pos,
     stops::Stop,
@@ -12,12 +12,15 @@ use crate::{
 
 pub const LEG_SECONDS: f32 = 42.0;
 pub const CROSSING_SECONDS: f32 = 58.0;
-pub const CROSSING_COAL: u32 = 6;
-pub const HEATING_SCRAP: u32 = 4;
-pub const PLOUGH_SCRAP: u32 = 6;
+const CROSSING_COAL: u32 = 6;
+const HEATING_SCRAP: u32 = 4;
+const PLOUGH_SCRAP: u32 = 6;
 const FIRST_HOUR: f32 = 9.0;
 /// Tiles per second lost for each thing in the bag.
 pub const LOAD_DRAG: f32 = 0.24;
+
+/// The players, after their coats. Alone, nobody has a name.
+pub const NAMES: [&str; 2] = ["Amber", "Teal"];
 
 #[derive(States, Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Screen {
@@ -29,7 +32,7 @@ pub enum Screen {
     Over,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Loot {
     Coal,
     Scrap,
@@ -98,6 +101,8 @@ pub enum Intruder {
     },
     Loose {
         stolen: u32,
+        /// It has taken the shape of one of two players.
+        in_a_coat: bool,
     },
 }
 
@@ -137,89 +142,46 @@ impl Upgrade {
     }
 }
 
-#[derive(Resource)]
-pub struct Run {
-    pub coal: u32,
-    pub scrap: u32,
-    pub flares: u32,
-    pub fire_cans: u32,
-    pub bell_lines: u32,
-    /// Hours since the midnight before the run began.
-    pub hour: f32,
-    /// Warmth the player cannot get back before they have slept.
+/// One of the players, and what they have with them.
+#[derive(Clone, Debug)]
+pub struct Person {
+    pub warmth: f32,
+    /// Warmth they cannot get back before they have slept.
     pub frostbite: f32,
     pub bag: Vec<Loot>,
-    pub warmth: f32,
-    /// Expeditions finished, with or without loot.
-    pub trips: u32,
-    pub visits: [u32; 3],
-    pub journey: Journey,
-    pub intruder: Option<Intruder>,
-    pub lost_belongings: Vec<BelongingId>,
-    /// Belongings that slid to another spot on their own. Nothing is wrong with these.
-    pub shifted: Vec<(BelongingId, usize)>,
-    /// Where something took a new place in the dark, until the bell lines have noticed.
-    pub stirred: Option<Vec2>,
-    pub cars_open: usize,
-    pub has_bar: bool,
-    pub has_key: bool,
-    pub storeroom_open: bool,
+    /// On the belt, in the order of `Gear::ALL`.
+    pub gear: [u32; 3],
     pub big_bag: bool,
     pub lined_coat: bool,
     pub cleats: bool,
-    pub plough: bool,
-    pub ending: Option<Ending>,
-    pub guest: Guest,
-    pub rng: fastrand::Rng,
+    pub tally: Tally,
 }
 
-impl Run {
-    pub fn new(seed: u64) -> Self {
+/// Told at the end of a run for two.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Tally {
+    pub carried: u32,
+    pub fell: u32,
+    pub helped: u32,
+}
+
+impl Default for Person {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl Person {
+    fn new() -> Self {
         Self {
-            coal: 5,
-            scrap: 0,
-            flares: 0,
-            fire_cans: 0,
-            bell_lines: 0,
-            hour: FIRST_HOUR,
+            warmth: 100.0,
             frostbite: 0.0,
             bag: Vec::new(),
-            warmth: 100.0,
-            trips: 0,
-            visits: [0; 3],
-            journey: Journey::Rolling,
-            intruder: None,
-            lost_belongings: Vec::new(),
-            shifted: Vec::new(),
-            stirred: None,
-            cars_open: 1,
-            has_bar: false,
-            has_key: false,
-            storeroom_open: false,
+            gear: [0; 3],
             big_bag: false,
             lined_coat: false,
             cleats: false,
-            plough: false,
-            ending: None,
-            guest: Guest::default(),
-            rng: fastrand::Rng::with_seed(seed),
-        }
-    }
-
-    /// Starts after two quiet trips, for playing the later part again.
-    pub fn new_two_trips_in(seed: u64) -> Self {
-        Self {
-            scrap: 3,
-            flares: 3,
-            fire_cans: 1,
-            bell_lines: 1,
-            hour: FIRST_HOUR + 10.0,
-            trips: 2,
-            visits: [1, 1, 0],
-            cars_open: 2,
-            has_bar: true,
-            intruder: Some(Intruder::Aboard),
-            ..Self::new(seed)
+            tally: Tally::default(),
         }
     }
 
@@ -231,13 +193,17 @@ impl Run {
         self.bag.len() >= self.bag_size()
     }
 
-    /// Whether the player already knows their things well enough to destroy one.
-    pub fn may_destroy(&self) -> bool {
-        self.trips >= 1
-    }
-
-    pub fn max_warmth(&self) -> f32 {
-        100.0 - 12.0 * self.lost_belongings.len() as f32 - self.frostbite
+    /// Says whether there was room for it.
+    pub fn take(&mut self, loot: Loot) -> bool {
+        if let Some(gear) = loot.gear() {
+            *self.count_mut(gear) += 1;
+            return true;
+        }
+        let has_room = !self.is_bag_full();
+        if has_room {
+            self.bag.push(loot);
+        }
+        has_room
     }
 
     /// Tiles per second. From four items on, the strangers are faster, and from two when freezing.
@@ -254,24 +220,141 @@ impl Run {
             Upgrade::Cleats => self.cleats,
         }
     }
+}
 
-    pub fn buy(&mut self, upgrade: Upgrade) {
-        if self.owns(upgrade) || self.scrap < upgrade.cost() {
+#[derive(Resource, Debug)]
+pub struct Run {
+    pub coal: u32,
+    pub scrap: u32,
+    /// One or two players.
+    pub crew: Vec<Person>,
+    /// Hours since the midnight before the run began.
+    pub hour: f32,
+    /// Expeditions finished, with or without loot.
+    pub trips: u32,
+    pub visits: [u32; 3],
+    pub journey: Journey,
+    pub intruder: Option<Intruder>,
+    pub lost_belongings: Vec<BelongingId>,
+    /// Belongings that slid to another spot on their own. Nothing is wrong with these.
+    pub shifted: Vec<(BelongingId, usize)>,
+    /// Where something took a new place in the dark, until the bell lines have noticed.
+    pub stirred: Option<Vec2>,
+    pub cars_open: usize,
+    pub has_bar: bool,
+    pub has_key: bool,
+    pub storeroom_open: bool,
+    pub plough: bool,
+    pub ending: Option<Ending>,
+    pub guest: Guest,
+    pub rng: fastrand::Rng,
+}
+
+impl Run {
+    pub fn new(seed: u64, players: usize) -> Self {
+        let share = players as u32;
+        Self {
+            coal: 5 * share,
+            scrap: 0,
+            crew: vec![Person::new(); players],
+            hour: FIRST_HOUR,
+            trips: 0,
+            visits: [0; 3],
+            journey: Journey::Rolling,
+            intruder: None,
+            lost_belongings: Vec::new(),
+            shifted: Vec::new(),
+            stirred: None,
+            cars_open: 1,
+            has_bar: false,
+            has_key: false,
+            storeroom_open: false,
+            plough: false,
+            ending: None,
+            guest: Guest::default(),
+            rng: fastrand::Rng::with_seed(seed),
+        }
+    }
+
+    /// Starts after two quiet trips, for playing the later part again.
+    pub fn new_two_trips_in(seed: u64, players: usize) -> Self {
+        let mut run = Self {
+            scrap: 3 * players as u32,
+            hour: FIRST_HOUR + 10.0,
+            trips: 2,
+            visits: [1, 1, 0],
+            cars_open: 2,
+            has_bar: true,
+            intruder: Some(Intruder::Aboard),
+            ..Self::new(seed, players)
+        };
+        if let [first, second] = run.crew.as_mut_slice() {
+            first.equip(Kit::Signalman);
+            second.equip(Kit::Stoker);
+        } else {
+            run.crew[0].gear = [3, 1, 1];
+        }
+        run
+    }
+
+    pub fn is_together(&self) -> bool {
+        self.crew.len() > 1
+    }
+
+    /// Two people need twice as much of everything.
+    fn for_everyone(&self, amount: u32) -> u32 {
+        amount * self.crew.len() as u32
+    }
+
+    pub fn heating_scrap(&self) -> u32 {
+        self.for_everyone(HEATING_SCRAP)
+    }
+
+    pub fn plough_scrap(&self) -> u32 {
+        self.for_everyone(PLOUGH_SCRAP)
+    }
+
+    pub fn coal_cost(&self, to: Destination) -> u32 {
+        self.for_everyone(match to {
+            Destination::Stop(stop) => stop.coal(),
+            Destination::Gap => CROSSING_COAL,
+        })
+    }
+
+    /// Whose a belonging is. Only the owner can tell it from a copy.
+    pub fn owner(&self, belonging: BelongingId) -> usize {
+        belonging % self.crew.len()
+    }
+
+    pub fn max_warmth(&self, who: usize) -> f32 {
+        let lost = self
+            .lost_belongings
+            .iter()
+            .filter(|&&id| self.owner(id) == who)
+            .count();
+        100.0 - 12.0 * lost as f32 - self.crew[who].frostbite
+    }
+
+    /// Whether the players already know their things well enough to destroy one.
+    pub fn may_destroy(&self) -> bool {
+        self.trips >= 1
+    }
+
+    pub fn warm(&mut self, who: usize, by: f32) {
+        self.crew[who].warmth = (self.crew[who].warmth + by).min(self.max_warmth(who));
+    }
+
+    pub fn buy(&mut self, who: usize, upgrade: Upgrade) {
+        let person = &mut self.crew[who];
+        if person.owns(upgrade) || self.scrap < upgrade.cost() {
             return;
         }
         self.scrap -= upgrade.cost();
         match upgrade {
-            Upgrade::Gear(gear) => *self.count_mut(gear) += 1,
-            Upgrade::Bag => self.big_bag = true,
-            Upgrade::Lining => self.lined_coat = true,
-            Upgrade::Cleats => self.cleats = true,
-        }
-    }
-
-    pub fn coal_cost(&self, to: Destination) -> u32 {
-        match to {
-            Destination::Stop(stop) => stop.coal(),
-            Destination::Gap => CROSSING_COAL,
+            Upgrade::Gear(gear) => *person.count_mut(gear) += 1,
+            Upgrade::Bag => person.big_bag = true,
+            Upgrade::Lining => person.lined_coat = true,
+            Upgrade::Cleats => person.cleats = true,
         }
     }
 
@@ -296,21 +379,10 @@ impl Run {
         self.journey = Journey::Leg { to, left };
     }
 
-    /// Says whether there was room for it.
-    pub fn take(&mut self, loot: Loot) -> bool {
-        if let Some(gear) = loot.gear() {
-            *self.count_mut(gear) += 1;
-            return true;
-        }
-        let has_room = !self.is_bag_full();
-        if has_room {
-            self.bag.push(loot);
-        }
-        has_room
-    }
-
-    pub fn unload_bag(&mut self) {
-        for loot in std::mem::take(&mut self.bag) {
+    pub fn unload_bag(&mut self, who: usize) {
+        let bag = std::mem::take(&mut self.crew[who].bag);
+        self.crew[who].tally.carried += bag.len() as u32;
+        for loot in bag {
             match loot {
                 Loot::Coal => self.coal += 2,
                 Loot::Scrap => self.scrap += 2,
@@ -332,7 +404,8 @@ impl Run {
         if boards && self.intruder.is_none() {
             self.intruder = Some(Intruder::Aboard);
         }
-        if self.coal == 0 {
+        let nearest = Stop::ALL.map(|stop| self.coal_cost(Destination::Stop(stop)));
+        if nearest.iter().all(|&cost| self.coal < cost) {
             self.ending = Some(Ending::OutOfCoal);
         }
     }
@@ -365,7 +438,10 @@ impl Run {
                 tunnels: 0, stolen, ..
             }) => self.pose(1, stolen, near_player),
             Some(Intruder::Posing { stolen, .. }) => {
-                self.intruder = Some(Intruder::Loose { stolen })
+                self.intruder = Some(Intruder::Loose {
+                    stolen,
+                    in_a_coat: self.is_together(),
+                })
             }
             Some(Intruder::Loose { .. }) => {}
         }
@@ -428,15 +504,116 @@ impl Run {
 
     /// Returns how much coal is missing from the tender.
     pub fn feed_intruder(&mut self) -> u32 {
+        let share = self.crew.len() as u32;
         let Some(Intruder::Posing {
             tunnels, stolen, ..
         }) = &mut self.intruder
         else {
             return 0;
         };
-        let eaten = (*tunnels + 1).min(self.coal);
+        let eaten = ((*tunnels + 1) * share).min(self.coal);
         *stolen += eaten;
         self.coal -= eaten;
         eaten
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const NOBODY: fn(BelongingId, usize) -> bool = |_, _| false;
+
+    #[test]
+    fn alone_everything_costs_what_it_did() {
+        let run = Run::new(1, 1);
+        assert_eq!(run.coal, 5);
+        assert_eq!((run.heating_scrap(), run.plough_scrap()), (4, 6));
+        assert_eq!(run.coal_cost(Destination::Gap), 6);
+        assert!((0..BELONGINGS.len()).all(|id| run.owner(id) == 0));
+    }
+
+    #[test]
+    fn two_people_need_twice_as_much() {
+        let (alone, together) = (Run::new(1, 1), Run::new(1, 2));
+        for to in Stop::ALL
+            .map(Destination::Stop)
+            .into_iter()
+            .chain([Destination::Gap])
+        {
+            assert_eq!(together.coal_cost(to), 2 * alone.coal_cost(to));
+        }
+        assert_eq!(together.coal, 2 * alone.coal);
+    }
+
+    #[test]
+    fn it_eats_for_two() {
+        let eaten = [1, 2].map(|players| {
+            let mut run = Run::new(1, players);
+            run.coal = 20;
+            run.intruder = Some(Intruder::Posing {
+                belonging: 0,
+                disguise: Disguise::Swap,
+                tunnels: 1,
+                stolen: 0,
+            });
+            run.feed_intruder()
+        });
+        assert_eq!(eaten, [2, 4]);
+    }
+
+    #[test]
+    fn both_players_own_something_in_every_car() {
+        let run = Run::new(1, 2);
+        for car in 0..crate::train::CARS {
+            for who in 0..2 {
+                assert!(
+                    (0..BELONGINGS.len())
+                        .any(|id| BELONGINGS[id].car == car && run.owner(id) == who)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn only_the_owner_gets_colder() {
+        let mut run = Run::new(1, 2);
+        run.lost_belongings.push(1);
+        assert_eq!((run.max_warmth(0), run.max_warmth(1)), (100.0, 88.0));
+    }
+
+    #[test]
+    fn an_upgrade_is_for_one_person() {
+        let mut run = Run::new(1, 2);
+        run.scrap = 5;
+        run.buy(1, Upgrade::Bag);
+        run.buy(1, Upgrade::Bag);
+        assert_eq!(run.scrap, 1);
+        assert_eq!((run.crew[0].bag_size(), run.crew[1].bag_size()), (4, 6));
+    }
+
+    #[test]
+    fn the_run_ends_when_no_stop_is_in_reach() {
+        let mut run = Run::new(1, 2);
+        run.coal = 1;
+        run.finish_trip(false);
+        assert_eq!(run.ending, Some(Ending::OutOfCoal));
+        let mut run = Run::new(1, 1);
+        run.coal = 1;
+        run.finish_trip(false);
+        assert_eq!(run.ending, None);
+    }
+
+    #[test]
+    fn it_wears_a_coat_only_when_there_are_two() {
+        for (players, expected) in [(1, false), (2, true)] {
+            let mut run = Run::new_two_trips_in(1, players);
+            for _ in 0..3 {
+                run.pass_tunnel(NOBODY);
+            }
+            assert!(
+                matches!(run.intruder, Some(Intruder::Loose { in_a_coat, .. }) if in_a_coat == expected)
+            );
+        }
     }
 }

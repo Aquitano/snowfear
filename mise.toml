@@ -18,5 +18,5 @@ run = [
 ]
 
 [tasks.check]
-description = "Formatting and lints"
-run = ["cargo fmt --check", "cargo clippy -- -D warnings"]
+description = "Formatting, lints and tests"
+run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "cargo test"]

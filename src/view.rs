@@ -13,9 +13,9 @@ use bevy::{
 
 use crate::{
     frost::frost_image,
-    iso::{Pos, project},
+    iso::project,
     lamps::{Figures, Lamps, MAX_FIGURES, MAX_LAMPS, choose_shades, gather_figures, gather_lamps},
-    player::Player,
+    own::Own,
     relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
     sky::Sky,
 };
@@ -36,9 +36,6 @@ impl Plugin for ViewPlugin {
             Material2dPlugin::<LightMaterial>::default(),
             Material2dPlugin::<EnlargeMaterial>::default(),
         ))
-        .init_resource::<Mood>()
-        .init_resource::<Focus>()
-        .init_resource::<Outlook>()
         .add_systems(PreStartup, spawn_cameras)
         .add_systems(
             PostUpdate,
@@ -331,7 +328,7 @@ pub fn aim_camera(
     focus: Res<Focus>,
     mood: Res<Mood>,
     time: Res<Time>,
-    player: Option<Single<&Pos, With<Player>>>,
+    own: Res<Own>,
     mut camera: Single<&mut Transform, With<WorldCamera>>,
     mut ahead: Local<Vec2>,
 ) {
@@ -339,9 +336,8 @@ pub fn aim_camera(
         (time.elapsed_secs() * 71.0).sin(),
         (time.elapsed_secs() * 57.0).cos(),
     ) * mood.shake;
-    let Some(player) = player else { return };
     // The camera steps in the same frames as the player, or the player would shiver on the screen.
-    let at = project(player.tile, 26.0);
+    let at = project(own.tile, 26.0);
     let wanted = project(focus.0, 26.0) - at;
     if wanted.distance(*ahead) > 0.8 {
         *ahead = wanted.round();

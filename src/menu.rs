@@ -1,15 +1,15 @@
 //! Pages with a few rows to pick from.
 
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::prelude::*;
 
 use crate::{
+    controls::Controls,
     effects::Say,
     gear::{Gear, Kit},
-    hud::pages::{Pick, Sheet},
     player::Player,
-    run::{Destination, Run, Screen, Upgrade},
+    run::{Destination, Journey, NAMES, Run, Screen, Upgrade},
     sky::{clock, part_of_day},
-    sound::Cue,
+    sound::{By, Cue},
     stops::Stop,
 };
 
@@ -21,10 +21,13 @@ pub enum MenuKind {
     Kit,
 }
 
-#[derive(Resource, Default)]
+/// What one player reads.
+#[derive(Default, Clone)]
 pub struct Menu {
     pub kind: Option<MenuKind>,
     pub cursor: usize,
+    /// Who is out there while it is read. The train does not leave without them.
+    outside: Option<usize>,
 }
 
 impl Menu {
@@ -33,11 +36,68 @@ impl Menu {
     }
 
     pub fn open(&mut self, kind: MenuKind) {
-        *self = Self {
-            kind: Some(kind),
-            cursor: 0,
-        };
+        self.kind = Some(kind);
+        self.cursor = 0;
     }
+
+    /// Puts away what stands in the car, because they are needed elsewhere.
+    pub fn look_up(&mut self) {
+        if matches!(self.kind, Some(MenuKind::Routes | MenuKind::Bench)) {
+            self.kind = None;
+        }
+    }
+
+    /// What can be chosen on the open page.
+    pub fn rows(&self, run: &Run, who: usize) -> Vec<MenuRow> {
+        let mut rows = self
+            .kind
+            .map_or(Vec::new(), |kind| menu_rows(kind, run, who));
+        for row in &mut rows {
+            row.enabled &= self.waits_for().is_none();
+        }
+        rows
+    }
+
+    /// Next to the title.
+    pub fn note(&self, run: &Run) -> String {
+        match (self.kind, self.waits_for()) {
+            (None, _) => String::new(),
+            (_, Some(who)) => format!("The train waits for {}.", NAMES[who]),
+            (Some(kind), None) => kind.note(run),
+        }
+    }
+
+    fn waits_for(&self) -> Option<usize> {
+        self.outside.filter(|_| self.kind == Some(MenuKind::Routes))
+    }
+}
+
+/// One for each player.
+#[derive(Resource, Default)]
+pub struct Menus(pub [Menu; 2]);
+
+impl Menus {
+    /// Whether this player has to stand still for a page.
+    pub fn holds(&self, who: usize) -> bool {
+        self.0[who].is_open()
+    }
+
+    /// The world stands still when everybody pauses. Other pages are part of the world.
+    pub fn is_paused(&self, players: usize) -> bool {
+        self.0[..players]
+            .iter()
+            .all(|menu| menu.kind == Some(MenuKind::Pause))
+    }
+}
+
+/// What the mouse does on the open page.
+#[derive(Resource, Default, Clone, Debug)]
+pub struct Mouse {
+    /// The row under it, if it has just moved or clicked.
+    pub row: Option<usize>,
+    pub clicked: bool,
+    /// It is not over the page.
+    pub beside: bool,
 }
 
 pub struct MenuRow {
@@ -58,11 +118,11 @@ impl MenuKind {
         }
     }
 
-    /// Next to the title.
-    pub fn note(self, run: &Run) -> String {
+    fn note(self, run: &Run) -> String {
         match self {
             MenuKind::Routes => format!("The engine burns coal. You have {}.", run.coal),
             MenuKind::Bench => format!("You have {} scrap.", run.scrap),
+            MenuKind::Pause if run.is_together() => "The train only stops when both pause.".into(),
             MenuKind::Pause => String::new(),
             MenuKind::Kit => "One coat, one job, one set of tools.".into(),
         }
@@ -84,7 +144,7 @@ const DESTINATIONS: [Destination; 4] = [
     Destination::Gap,
 ];
 
-pub fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
+fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
     match kind {
         MenuKind::Routes => DESTINATIONS
             .iter()
@@ -133,7 +193,7 @@ pub fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                     Upgrade::Lining => ("Coat lining", "You lose a third less warmth outside."),
                     Upgrade::Cleats => ("Ice cleats", "You walk faster."),
                 };
-                let owned = run.owns(upgrade);
+                let owned = run.crew[who].owns(upgrade);
                 MenuRow {
                     label: name.into(),
                     cells: [
@@ -174,138 +234,109 @@ pub fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
 }
 
 pub fn use_menu(
-    keys: Res<ButtonInput<KeyCode>>,
-    mut menu: ResMut<Menu>,
+    mut menus: ResMut<Menus>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
     mut screen: ResMut<NextState<Screen>>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    mut mouse_moves: MessageReader<CursorMoved>,
-    picks: Query<(&Pick, &ComputedNode, &UiGlobalTransform)>,
-    sheet: Option<Single<(&ComputedNode, &UiGlobalTransform), With<Sheet>>>,
-    player: Single<&Player>,
+    players: Query<(&Player, &Controls)>,
 ) {
-    let mouse_moved = mouse_moves.read().count() > 0;
-    let Some(kind) = menu.kind else {
-        if keys.just_pressed(KeyCode::Escape) {
-            menu.open(MenuKind::Pause);
-            cues.write(Cue::MenuOpen);
-        }
-        return;
-    };
-    // Walking off closes what stands in the car, and so does somebody grabbing the player.
-    let is_furniture = matches!(kind, MenuKind::Routes | MenuKind::Bench);
-    let walks_off = keys.any_just_pressed([
-        KeyCode::KeyA,
-        KeyCode::KeyD,
-        KeyCode::ArrowLeft,
-        KeyCode::ArrowRight,
-    ]);
-    let clicked = mouse.just_pressed(MouseButton::Left);
-    let clicks_beside = clicked
-        && sheet.is_some_and(|sheet| {
-            let (node, place) = *sheet;
-            window
-                .physical_cursor_position()
-                .is_some_and(|at| !node.contains_point(*place, at))
-        });
-    if kind != MenuKind::Kit && (keys.just_pressed(KeyCode::Escape) || clicks_beside)
-        || is_furniture && (walks_off || player.dazed > 0.0)
-    {
-        menu.kind = None;
-        cues.write(Cue::MenuClose);
-        return;
-    }
-    let rows = menu_rows(kind, &run);
-    let sideways = kind == MenuKind::Kit;
-    if keys.any_just_pressed([KeyCode::KeyS, KeyCode::ArrowDown])
-        || sideways && keys.any_just_pressed([KeyCode::KeyD, KeyCode::ArrowRight])
-    {
-        menu.cursor = (menu.cursor + 1) % rows.len();
-        cues.write(Cue::MenuMove);
-    }
-    if keys.any_just_pressed([KeyCode::KeyW, KeyCode::ArrowUp])
-        || sideways && keys.any_just_pressed([KeyCode::KeyA, KeyCode::ArrowLeft])
-    {
-        menu.cursor = (menu.cursor + rows.len() - 1) % rows.len();
-        cues.write(Cue::MenuMove);
-    }
-    let digits = [
-        KeyCode::Digit1,
-        KeyCode::Digit2,
-        KeyCode::Digit3,
-        KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-    ];
-    let by_digit = digits[..rows.len()]
-        .iter()
-        .position(|digit| keys.just_pressed(*digit));
-    if let Some(row) = by_digit {
-        menu.cursor = row;
-    }
-    let under_mouse = window
-        .physical_cursor_position()
-        .filter(|_| mouse_moved || clicked)
-        .and_then(|at| {
-            picks
-                .iter()
-                .find(|(pick, node, place)| pick.0 < rows.len() && node.contains_point(**place, at))
-                .map(|(pick, ..)| pick.0)
-        });
-    if let Some(row) = under_mouse
-        && menu.cursor != row
-    {
-        menu.cursor = row;
-        cues.write(Cue::MenuMove);
-    }
-    let confirmed = by_digit.is_some()
-        || clicked && under_mouse.is_some()
-        || keys.any_just_pressed([KeyCode::KeyE, KeyCode::Enter]);
-    if !confirmed {
-        return;
-    }
-    if !rows[menu.cursor].enabled {
-        cues.write(Cue::MenuRefuse);
-        return;
-    }
-    cues.write(Cue::MenuConfirm);
-    match kind {
-        MenuKind::Routes => {
-            let to = DESTINATIONS[menu.cursor];
-            run.depart(to);
+    for (player, controls) in &players {
+        let who = player.who;
+        let mut cue = |cue| {
+            cues.write(By(who, cue));
+        };
+        let menu = &mut menus.0[who];
+        menu.outside = players
+            .iter()
+            .find(|(other, _)| other.who != who && !other.aboard)
+            .map(|(other, _)| other.who);
+        let Some(kind) = menu.kind else {
+            if controls.pause {
+                menu.open(MenuKind::Pause);
+                cue(Cue::MenuOpen);
+            }
+            continue;
+        };
+        // Walking off closes what stands in the car, and so does somebody grabbing the player.
+        let is_furniture = matches!(kind, MenuKind::Routes | MenuKind::Bench);
+        let torn_away = player.dazed > 0.0 || !player.is_up();
+        // The other one has set the points already.
+        let too_late = kind == MenuKind::Routes && matches!(run.journey, Journey::Leg { .. });
+        let mouse = &controls.mouse;
+        let closes = controls.pause || mouse.clicked && mouse.beside;
+        if kind != MenuKind::Kit && closes
+            || is_furniture && (controls.step.x != 0 || torn_away || too_late)
+        {
             menu.kind = None;
-            say.write(match to {
-                Destination::Stop(stop) => Say::new(format!("Points set for {}.", stop.name())),
-                Destination::Gap => {
-                    Say::new("Points set for the Gap. Whatever is aboard crosses with you.")
+            cue(Cue::MenuClose);
+            continue;
+        }
+        let rows = menu.rows(&run, who);
+        let sideways = if kind == MenuKind::Kit {
+            controls.step.x
+        } else {
+            0
+        };
+        let step = controls.step.y + sideways;
+        if step != 0 {
+            menu.cursor = (menu.cursor as i32 + step).rem_euclid(rows.len() as i32) as usize;
+            cue(Cue::MenuMove);
+        }
+        let by_digit = controls.digit.filter(|digit| *digit < rows.len());
+        if let Some(row) = by_digit {
+            menu.cursor = row;
+        }
+        let under_mouse = mouse.row.filter(|row| *row < rows.len());
+        if let Some(row) = under_mouse
+            && menu.cursor != row
+        {
+            menu.cursor = row;
+            cue(Cue::MenuMove);
+        }
+        let clicked = mouse.clicked && under_mouse.is_some();
+        if by_digit.is_none() && !clicked && !controls.confirm {
+            continue;
+        }
+        if !rows[menu.cursor].enabled {
+            cue(Cue::MenuRefuse);
+            continue;
+        }
+        cue(Cue::MenuConfirm);
+        match kind {
+            MenuKind::Routes => {
+                let to = DESTINATIONS[menu.cursor];
+                run.depart(to);
+                menu.kind = None;
+                say.write(match to {
+                    Destination::Stop(stop) => Say::new(format!("Points set for {}.", stop.name())),
+                    Destination::Gap => {
+                        Say::new("Points set for the Gap. Whatever is aboard crosses with you.")
+                    }
+                });
+            }
+            MenuKind::Bench => {
+                run.buy(who, Upgrade::ALL[menu.cursor]);
+                cue(Cue::Repair);
+            }
+            MenuKind::Kit => {
+                run.crew[who].equip(Kit::ALL[menu.cursor]);
+                menu.kind = None;
+                // Alone, the opening has the first words.
+                if run.is_together() {
+                    say.write(Say::to(
+                        who,
+                        "Home, for two. Half of what stands here is yours. Remember how it looks.",
+                    ));
                 }
-            });
-        }
-        MenuKind::Bench => {
-            run.buy(Upgrade::ALL[menu.cursor]);
-            cues.write(Cue::Repair);
-        }
-        MenuKind::Kit => {
-            run.equip(Kit::ALL[menu.cursor]);
-            menu.kind = None;
-        }
-        MenuKind::Pause => {
-            let start_over = menu.cursor == 1;
-            menu.kind = None;
-            if start_over {
-                screen.set(Screen::Title);
+            }
+            MenuKind::Pause => {
+                let start_over = menu.cursor == 1;
+                menu.kind = None;
+                if start_over {
+                    screen.set(Screen::Title);
+                }
             }
         }
-    }
-}
-
-/// The world stands still behind the pause page only. Other menus are part of the world.
-pub fn hold_time(menu: Res<Menu>, mut time: ResMut<Time<Virtual>>) {
-    let paused = menu.kind == Some(MenuKind::Pause);
-    if paused != time.is_paused() {
-        if paused { time.pause() } else { time.unpause() }
     }
 }

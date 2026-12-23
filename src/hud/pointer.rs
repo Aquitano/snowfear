@@ -2,8 +2,15 @@
 
 use bevy::{prelude::*, window::PrimaryWindow};
 
-use super::{Cap, enamel::Plate};
-use crate::menu::Menu;
+use super::{
+    Cap,
+    enamel::Plate,
+    pages::{Pick, Sheet},
+};
+use crate::{menu::Mouse, own::Own};
+
+/// The second half of a double click comes within this many seconds.
+pub const DOUBLE_CLICK: f32 = 0.35;
 
 /// A click on this node presses the key, for as long as the button is down. Without a key
 /// a plate is only to be read, and the click goes to the world behind it.
@@ -34,7 +41,7 @@ impl Pointer {
 pub fn read_pointer(
     window: Single<&Window, With<PrimaryWindow>>,
     mouse: Res<ButtonInput<MouseButton>>,
-    menu: Res<Menu>,
+    own: Res<Own>,
     plates: Query<(&Plate, Option<&Presses>, &ComputedNode, &UiGlobalTransform)>,
     buttons: Query<(Entity, &Presses, &ComputedNode, &UiGlobalTransform)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -47,9 +54,9 @@ pub fn read_pointer(
     let over = buttons
         .iter()
         .find(|(_, presses, node, place)| presses.0.is_some() && is_over(node, place))
-        .filter(|(_, presses, ..)| !menu.is_open() || is_for_pages(presses));
+        .filter(|(_, presses, ..)| !own.menu.is_open() || is_for_pages(presses));
     pointer.over = over.map(|(entity, ..)| entity);
-    pointer.over_interface = menu.is_open()
+    pointer.over_interface = own.menu.is_open()
         || plates.iter().any(|(plate, presses, node, place)| {
             let is_seen_through = matches!(plate, Plate::Cap(_)) || presses == Some(&Presses(None));
             !is_seen_through && is_over(node, place)
@@ -68,6 +75,41 @@ pub fn read_pointer(
             keys.release(key);
         }
     }
+}
+
+/// Finds out what the mouse does on the open page. A double click that opens a page does not also
+/// choose something on it.
+pub fn point_at_page(
+    time: Res<Time<Real>>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut moves: MessageReader<CursorMoved>,
+    picks: Query<(&Pick, &ComputedNode, &UiGlobalTransform)>,
+    sheet: Option<Single<(&ComputedNode, &UiGlobalTransform), With<Sheet>>>,
+    mut mouse: ResMut<Mouse>,
+    mut open_for: Local<f32>,
+) {
+    *open_for = match sheet {
+        Some(_) => *open_for + time.delta_secs(),
+        None => 0.0,
+    };
+    let moved = moves.read().count() > 0;
+    let clicked =
+        buttons.just_pressed(MouseButton::Left) && (sheet.is_none() || *open_for > DOUBLE_CLICK);
+    let at = window.physical_cursor_position();
+    *mouse = Mouse {
+        row: at.filter(|_| moved || clicked).and_then(|at| {
+            picks
+                .iter()
+                .find(|(_, node, place)| node.contains_point(**place, at))
+                .map(|(pick, ..)| pick.0)
+        }),
+        clicked,
+        beside: at.zip(sheet).is_some_and(|(at, sheet)| {
+            let (node, place) = *sheet;
+            !node.contains_point(*place, at)
+        }),
+    };
 }
 
 /// The belt lies partly under a page.

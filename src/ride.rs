@@ -4,10 +4,9 @@ use bevy::prelude::*;
 
 use crate::{
     iso::Layer,
-    journey::{Motion, TOP_SPEED},
+    journey::{Motion, TOP_SPEED, tunnel_darkness},
     run::Run,
-    sound::Cue,
-    view::Mood,
+    sound::{By, Cue},
 };
 
 pub const RAIL_LENGTH: f32 = 9.0;
@@ -40,6 +39,8 @@ pub struct Ride {
     since_points: f32,
     speed: f32,
     pull: f32,
+    /// In this step.
+    pub lurched: bool,
 }
 
 impl Ride {
@@ -61,12 +62,12 @@ pub struct Late;
 pub fn feel_the_rails(
     time: Res<Time>,
     motion: Res<Motion>,
-    mood: Res<Mood>,
     mut run: ResMut<Run>,
     mut ride: ResMut<Ride>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    ride.lurched = false;
     if dt == 0.0 {
         return;
     }
@@ -76,7 +77,7 @@ pub fn feel_the_rails(
     ride.pull = pull;
 
     ride.since_points += motion.speed * dt;
-    if mood.tunnel > 0.0 {
+    if tunnel_darkness(run.journey) > 0.0 {
         ride.since_points = POINTS_APART - POINTS_AFTER_TUNNEL;
     }
     let points = ride.since_points > POINTS_APART;
@@ -88,7 +89,8 @@ pub fn feel_the_rails(
     if (jerked || points) && ride.lurch == 0.0 {
         ride.lurch = LATE_SECONDS + LURCH_SECONDS;
         ride.swing += LURCH_PUSH;
-        cues.write(Cue::Lurch);
+        ride.lurched = true;
+        cues.write_batch((0..run.crew.len()).map(|who| By(who, Cue::Lurch)));
     }
     ride.heave = f32::from(ride.lurch > LATE_SECONDS);
     ride.late_heave = f32::from(ride.lurch > 0.0 && ride.lurch <= LURCH_SECONDS);

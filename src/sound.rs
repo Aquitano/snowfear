@@ -12,11 +12,12 @@ use bevy::prelude::*;
 use crate::{
     cold::{STORM_AFTER, Warms},
     ground::Ground,
-    interact::{Action, Target},
+    interact::Action,
     iso::Pos,
     journey::Motion,
-    menu::{Menu, MenuKind},
-    player::{BurningFlare, Player},
+    menu::Menus,
+    own::Own,
+    player::BurningFlare,
     run::{Run, Screen},
     sky::daylight,
     strangers::Stranger,
@@ -28,7 +29,7 @@ use speaker::Speaker;
 use waves::Sound;
 
 /// Something that makes a sound once. What sounds all the time follows the state of the world.
-#[derive(Message, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Cue {
     MenuOpen,
     MenuMove,
@@ -76,7 +77,28 @@ pub enum Cue {
     Collapse,
 }
 
-/// A cue that comes from somewhere else than the player.
+impl Cue {
+    /// Only in the ears of the one it belongs to.
+    fn is_private(self) -> bool {
+        matches!(
+            self,
+            Cue::MenuOpen
+                | Cue::MenuMove
+                | Cue::MenuConfirm
+                | Cue::MenuRefuse
+                | Cue::MenuClose
+                | Cue::LookAt
+                | Cue::Empty
+                | Cue::Lurch
+        )
+    }
+}
+
+/// Something that a player does or that happens to them.
+#[derive(Message, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct By(pub usize, pub Cue);
+
+/// A cue that comes from somewhere else than a player.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct CueAt {
     pub cue: Cue,
@@ -122,8 +144,6 @@ impl Plugin for SoundPlugin {
         let speaker = Speaker::open(app);
         app.insert_non_send(speaker)
             .init_resource::<Volume>()
-            .add_message::<Cue>()
-            .add_message::<CueAt>()
             .add_systems(Update, mute)
             // The picture of this frame is done by then, and the sound belongs to it.
             .add_systems(PostUpdate, (warm_up, play).chain());
@@ -148,19 +168,18 @@ fn play(
     mut speaker: NonSendMut<Speaker>,
     mut director: Local<Director>,
     (volume, time): (Res<Volume>, Res<Time<Real>>),
-    (screen, menu, target): (Res<State<Screen>>, Res<Menu>, Res<Target>),
+    (screen, own, menus): (Res<State<Screen>>, Res<Own>, Res<Menus>),
     (run, motion, ground): (Res<Run>, Res<Motion>, Res<Ground>),
     (mood, focus, outlook): (Res<Mood>, Res<Focus>, Res<Outlook>),
-    (mut cues, mut cues_elsewhere): (MessageReader<Cue>, MessageReader<CueAt>),
-    player: Query<(&Player, &Pos)>,
+    (mut cues, mut cues_elsewhere): (MessageReader<By>, MessageReader<CueAt>),
     stove: Query<(&Pos, &Action)>,
     warm: Query<(&Pos, Has<BurningFlare>), With<Warms>>,
     strangers: Query<(Entity, &Stranger, &Pos)>,
 ) {
     let looks_on = outlook.0.is_some();
-    let (at, aboard, stride) = match player.single() {
-        Ok((player, pos)) if !looks_on => (pos.tile, player.aboard, player.stride),
-        _ => (focus.0, false, 0.0),
+    let (at, aboard, stride) = match looks_on {
+        false => (own.tile, own.player.aboard, own.player.stride),
+        true => (focus.0, false, 0.0),
     };
     let nearest = |places: &mut dyn Iterator<Item = Vec2>| {
         places
@@ -179,7 +198,7 @@ fn play(
             .map(|(pos, _)| pos.tile)
     };
     let scene = Scene {
-        paused: menu.kind == Some(MenuKind::Pause),
+        paused: menus.is_paused(run.crew.len()),
         asleep: match screen.get() {
             Screen::Over => 0.7,
             _ => mood.fade,
@@ -196,13 +215,13 @@ fn play(
         sheltered: !aboard && ground.indoors.contains(&at.floor().as_ivec2()),
         storm: ((motion.outside_for - STORM_AFTER) / 8.0).clamp(0.0, 1.0),
         daylight: daylight(run.hour),
-        warmth: if looks_on { 100.0 } else { run.warmth },
+        warmth: if looks_on { 100.0 } else { own.person.warmth },
         stride,
         fire: nearest(&mut stove.chain(lit(false)).filter(same_side)),
         flare: nearest(&mut lit(true).filter(same_side)),
-        work: match target.action {
-            Some(Action::Search) if target.held > 0.0 => Some(Work::Rummage),
-            Some(Action::StuckDoor) if target.held > 0.0 => Some(Work::Pry),
+        work: match own.target.action {
+            Some(Action::Search) if own.target.held > 0.0 => Some(Work::Rummage),
+            Some(Action::StuckDoor) if own.target.held > 0.0 => Some(Work::Pry),
             _ => None,
         },
         strangers: strangers
@@ -218,13 +237,15 @@ fn play(
     };
     speaker.set_master(if volume.muted { 0.0 } else { MASTER });
     director.step(&scene, time.delta_secs().min(0.1), &mut speaker);
-    for cue in cues.read() {
-        let away = if *cue == Cue::Lurch {
-            scene.train
-        } else {
-            Vec2::ZERO
+    for By(who, cue) in cues.read() {
+        let away = match own.mate {
+            _ if *cue == Cue::Lurch => scene.train,
+            Some(mate) if mate.who == *who => mate.tile - at,
+            _ => Vec2::ZERO,
         };
-        director.cue(*cue, away, &mut speaker);
+        if *who == own.player.who || !cue.is_private() {
+            director.cue(*cue, away, &mut speaker);
+        }
     }
     for CueAt { cue, tile } in cues_elsewhere.read() {
         director.cue(*cue, *tile - at, &mut speaker);

@@ -2,20 +2,23 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
+    controls::Controls,
     effects::{Effects, Say, spray},
-    gear::BurningCan,
+    gear::{BurningCan, Gear},
     ground::Ground,
-    iso::{Layer, Pos},
-    menu::Menu,
+    iso::{Layer, Pos, by_place},
+    menu::Menus,
     player::{BurningFlare, Player, direction_index, drop_loot},
-    run::{Intruder, Journey, Run},
-    sound::Cue,
+    run::{Intruder, Journey, NAMES, Run},
+    sound::{By, Cue, CueAt},
     traces::Treads,
 };
 
-#[derive(Component)]
+#[derive(Component, Debug)]
 pub struct Stranger {
     pub aboard: bool,
+    /// The player whose looks it has taken, until something touches it.
+    pub coat: Option<usize>,
     health: i32,
     mood: Mood,
     facing: Vec2,
@@ -24,11 +27,13 @@ pub struct Stranger {
     think_in: f32,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Mood {
     Idle(f32),
     Hunting,
     Reaching(f32),
+    /// Has a player by the shoulders, for so many seconds more.
+    Holding(f32, usize),
     Stunned(f32),
 }
 
@@ -42,39 +47,67 @@ pub const HUNTING_SPEED: f32 = 2.85;
 const GRAB_REACH: f32 = 1.05;
 const REACH_SECONDS: f32 = 0.45;
 const GRAB_COLD: f32 = 26.0;
+/// Left alone with it, being held costs about as much as being grabbed does without a partner.
+const HOLD_SECONDS: f32 = 2.4;
+const HOLD_COLD_PER_SECOND: f32 = 11.0;
+/// After being let go nobody gets hold of the same player for this long. Without it two strangers
+/// could pass someone from one to the other until they fall.
+const SLIPS_SECONDS: f32 = 1.6;
 
 impl Stranger {
     pub fn take_hit(&mut self, damage: i32) {
+        self.coat = None;
         self.health -= damage;
         self.mood = Mood::Stunned(if damage > 1 { 1.5 } else { 0.9 });
     }
 
     pub fn stumble(&mut self) {
+        self.coat = None;
         self.mood = Mood::Stunned(1.5);
     }
 
     pub fn is_hunting(&self) -> bool {
-        matches!(self.mood, Mood::Hunting | Mood::Reaching(_))
+        matches!(
+            self.mood,
+            Mood::Hunting | Mood::Reaching(_) | Mood::Holding(..)
+        )
     }
 }
 
-pub fn spawn_stranger(commands: &mut Commands, art: &Art, tile: Vec2, aboard: bool) -> Entity {
+/// It stands among the players and waits to be counted.
+pub fn wear_coat(stranger: &mut Stranger, who: usize) {
+    stranger.coat = Some(who);
+    stranger.mood = Mood::Stunned(1.8);
+}
+
+pub fn new_stranger(aboard: bool) -> Stranger {
+    Stranger {
+        aboard,
+        coat: None,
+        health: if aboard { 5 } else { 4 },
+        mood: if aboard {
+            Mood::Stunned(0.9)
+        } else {
+            Mood::Idle(1.0)
+        },
+        facing: Vec2::Y,
+        stride: 0.0,
+        goal: None,
+        think_in: 0.0,
+    }
+}
+
+pub fn spawn_stranger(
+    commands: &mut Commands,
+    art: &Art,
+    tile: Vec2,
+    stranger: Stranger,
+) -> Entity {
+    let aboard = stranger.aboard;
     commands
         .spawn((
             crate::InRun,
-            Stranger {
-                aboard,
-                health: if aboard { 5 } else { 4 },
-                mood: if aboard {
-                    Mood::Stunned(0.9)
-                } else {
-                    Mood::Idle(1.0)
-                },
-                facing: Vec2::Y,
-                stride: 0.0,
-                goal: None,
-                think_in: 0.0,
-            },
+            stranger,
             Treads::default(),
             Pos {
                 tile,
@@ -94,10 +127,11 @@ pub fn spawn_stranger(commands: &mut Commands, art: &Art, tile: Vec2, aboard: bo
 }
 
 fn nearest<'a>(places: impl Iterator<Item = &'a Pos>, to: Vec2, within: f32) -> Option<Vec2> {
+    let away = |place: &Pos| place.tile.distance(to);
     places
+        .filter(|place| away(place) < within)
+        .min_by(|a, b| away(a).total_cmp(&away(b)).then(by_place(a, b)))
         .map(|place| place.tile)
-        .filter(|place| place.distance(to) < within)
-        .min_by(|a, b| a.distance(to).total_cmp(&b.distance(to)))
 }
 
 pub fn hunt(
@@ -108,22 +142,35 @@ pub fn hunt(
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
-    player: Single<(&mut Player, &Pos), Without<Stranger>>,
+    (mut cues, mut cues_there): (MessageWriter<By>, MessageWriter<CueAt>),
+    mut menus: ResMut<Menus>,
+    mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
     flares: Query<&Pos, (With<BurningFlare>, Without<Stranger>)>,
     fires: Query<&Pos, (With<BurningCan>, Without<Stranger>)>,
     mut strangers: Query<(Entity, &mut Stranger, &mut Pos)>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    let (mut player, prey) = player.into_inner();
+    let together = run.is_together();
+    for (mut player, _) in &mut players {
+        player.held = false;
+    }
     let docked = matches!(run.journey, Journey::Docked(_));
-    for (entity, mut stranger, mut pos) in &mut strangers {
+    let on_their_feet: Vec<usize> = players
+        .iter()
+        .filter(|(player, _)| player.is_up())
+        .map(|(player, _)| player.who)
+        .collect();
+    let in_order = strangers.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut stranger, mut pos) in in_order {
         // While the train brakes or pulls away, the stop is not where its map says.
         if !stranger.aboard && !docked {
             continue;
         }
         if stranger.health <= 0 {
-            cues.write(Cue::StrangerFalls);
+            cues_there.write(CueAt {
+                cue: Cue::StrangerFalls,
+                tile: pos.tile,
+            });
             commands.entity(entity).despawn();
             let layer = if stranger.aboard {
                 Layer::Train
@@ -138,9 +185,9 @@ pub fn hunt(
                 Color::srgb_u8(214, 220, 224),
                 40,
             );
-            effects.jolt = 3.0;
+            effects.jolt_all(3.0);
             if stranger.aboard {
-                if let Some(Intruder::Loose { stolen }) = run.intruder {
+                if let Some(Intruder::Loose { stolen, .. }) = run.intruder {
                     run.coal += stolen;
                 }
                 run.intruder = None;
@@ -151,8 +198,13 @@ pub fn hunt(
             continue;
         }
 
-        let same_side = stranger.aboard == player.aboard;
-        let distance = pos.tile.distance(prey.tile);
+        // It does not care about those who have fallen already.
+        let prey = players
+            .iter()
+            .filter(|(player, _)| player.aboard == stranger.aboard && player.is_up())
+            .map(|(player, at)| (player.who, at.tile, at.tile.distance(pos.tile)))
+            .min_by(|(who_a, _, a), (who_b, _, b)| a.total_cmp(b).then(who_a.cmp(who_b)));
+        let distance = prey.map_or(f32::INFINITY, |(.., distance)| distance);
         let (flare, fire) = if stranger.aboard {
             (None, None)
         } else {
@@ -181,30 +233,62 @@ pub fn hunt(
             }
             Mood::Reaching(left) if left > 0.0 => Mood::Reaching(left - dt),
             Mood::Reaching(_) => {
-                if same_side && distance < GRAB_REACH + 0.25 {
-                    run.warmth -= GRAB_COLD;
-                    cues.write(Cue::Grabbed);
-                    player.dazed = 0.35;
-                    effects.jolt = 5.0;
-                    if !player.aboard
-                        && let Some(loot) = run.bag.pop()
-                    {
-                        drop_loot(&mut commands, &art, loot, prey.tile);
+                stranger.coat = None;
+                let caught = prey.filter(|_| distance < GRAB_REACH + 0.25);
+                match caught.and_then(|(who, ..)| find(&mut players, who)) {
+                    Some((player, _)) if together && player.slips_for > 0.0 => Mood::Stunned(1.1),
+                    Some((mut player, _)) if together => {
+                        player.slips_for = SLIPS_SECONDS;
+                        cues.write(By(player.who, Cue::Grabbed));
+                        effects.jolt(player.who, 5.0);
+                        player.rope = None;
+                        for helper in on_their_feet.iter().filter(|who| **who != player.who) {
+                            menus.0[*helper].look_up();
+                            say.write(Say::to(
+                                *helper,
+                                format!("It has {}. Hit it.", NAMES[player.who]),
+                            ));
+                        }
+                        Mood::Holding(HOLD_SECONDS, player.who)
+                    }
+                    Some((mut player, at)) => {
+                        run.crew[player.who].warmth -= GRAB_COLD;
+                        cues.write(By(player.who, Cue::Grabbed));
+                        shake_off(&mut commands, &art, &mut run, &mut player, at);
+                        effects.jolt(player.who, 5.0);
+                        Mood::Stunned(1.1)
+                    }
+                    None => Mood::Stunned(1.1),
+                }
+            }
+            Mood::Holding(left, who) => match find(&mut players, who) {
+                Some((mut player, at)) if player.is_up() && player.aboard == stranger.aboard => {
+                    player.held = true;
+                    player.slips_for = SLIPS_SECONDS;
+                    player.dazed = player.dazed.max(0.1);
+                    run.crew[who].warmth -= HOLD_COLD_PER_SECOND * dt;
+                    effects.jolt(who, 0.8);
+                    if left > 0.0 {
+                        Mood::Holding(left - dt, who)
+                    } else {
+                        shake_off(&mut commands, &art, &mut run, &mut player, at);
+                        Mood::Stunned(1.1)
                     }
                 }
-                Mood::Stunned(1.1)
-            }
-            Mood::Hunting if same_side && distance < GRAB_REACH => Mood::Reaching(REACH_SECONDS),
-            Mood::Hunting if same_side && (stranger.aboard || distance < LOSES_SIGHT) => {
+                _ => Mood::Stunned(1.1),
+            },
+            Mood::Hunting if distance < GRAB_REACH => Mood::Reaching(REACH_SECONDS),
+            Mood::Hunting if prey.is_some() && (stranger.aboard || distance < LOSES_SIGHT) => {
                 if stranger.think_in <= 0.0 {
                     stranger.think_in = 0.2;
-                    stranger.goal = ground.next_step(pos.tile, prey.tile, stranger.aboard);
+                    stranger.goal =
+                        prey.and_then(|(_, at, _)| ground.next_step(pos.tile, at, stranger.aboard));
                 }
                 speed = if stranger.aboard { 2.3 } else { HUNTING_SPEED };
                 Mood::Hunting
             }
             Mood::Hunting => Mood::Idle(1.0),
-            Mood::Idle(_) if same_side && distance < SIGHT => Mood::Hunting,
+            Mood::Idle(_) if distance < SIGHT => Mood::Hunting,
             Mood::Idle(left) if left > 0.0 => Mood::Idle(left - dt),
             Mood::Idle(_) => {
                 if stranger.think_in <= 0.0 {
@@ -239,6 +323,23 @@ pub fn hunt(
     }
 }
 
+fn find<'a>(
+    players: &'a mut Query<(&mut Player, &Pos), Without<Stranger>>,
+    who: usize,
+) -> Option<(Mut<'a, Player>, &'a Pos)> {
+    players.iter_mut().find(|(player, _)| player.who == who)
+}
+
+/// The end of a grab. Outside it costs something from the bag.
+fn shake_off(commands: &mut Commands, art: &Art, run: &mut Run, player: &mut Player, at: &Pos) {
+    player.dazed = 0.35;
+    if !player.aboard
+        && let Some(loot) = run.crew[player.who].bag.pop()
+    {
+        drop_loot(commands, art, loot, at.tile);
+    }
+}
+
 /// Bends a step around the light of a fire, or back out of it.
 fn keep_out(from: Vec2, step: Vec2, fire: Vec2) -> Vec2 {
     let out = (from - fire).normalize_or(Vec2::X);
@@ -252,24 +353,30 @@ fn keep_out(from: Vec2, step: Vec2, fire: Vec2) -> Vec2 {
 
 pub fn pose_strangers(
     art: Res<Art>,
+    run: Res<Run>,
     mut strangers: Query<(&Stranger, &mut Sprite, &mut bevy::sprite::Anchor)>,
 ) {
     for (stranger, mut sprite, mut anchor) in &mut strangers {
         let frame = match stranger.mood {
-            Mood::Reaching(_) => 4,
+            Mood::Reaching(_) | Mood::Holding(..) => 4,
             _ => (stranger.stride as u32 % 4) as u8,
         };
         let direction = direction_index(stranger.facing);
         let color = match stranger.mood {
-            Mood::Stunned(_) => Color::srgb(0.75, 0.8, 1.2),
+            Mood::Stunned(_) if stranger.coat.is_none() => Color::srgb(0.75, 0.8, 1.2),
             _ => Color::WHITE,
         };
-        art.repaint(
-            Look::Stranger { direction, frame },
-            color,
-            &mut sprite,
-            &mut anchor,
-        );
+        let look = match stranger.coat {
+            Some(who) => Look::Survivor {
+                coat: who as u8,
+                direction,
+                frame,
+                load: 0,
+                bar: run.has_bar,
+            },
+            None => Look::Stranger { direction, frame },
+        };
+        art.repaint(look, color, &mut sprite, &mut anchor);
     }
 }
 
@@ -277,19 +384,26 @@ pub fn pose_strangers(
 pub fn burn_stranger(
     mut commands: Commands,
     art: Res<Art>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut run: ResMut<Run>,
-    menu: Res<Menu>,
-    player: Single<(&Player, &Pos)>,
+    menu: Res<Menus>,
+    players: Query<(&Player, &Pos, &Controls)>,
     mut strangers: Query<(&mut Stranger, &Pos)>,
 ) {
-    let (player, at) = *player;
-    if !player.aboard || menu.is_open() || run.flares == 0 || !keys.just_pressed(KeyCode::KeyF) {
-        return;
-    }
-    for (mut stranger, pos) in &mut strangers {
-        if stranger.aboard && pos.tile.distance(at.tile) < 2.6 {
-            run.flares -= 1;
+    for (player, at, controls) in &players {
+        let able = player.aboard && player.is_up() && !menu.holds(player.who);
+        let person = &mut run.crew[player.who];
+        let lights_one = controls.gear[Gear::Flare as usize].just;
+        if !able || person.count(Gear::Flare) == 0 || !lights_one {
+            continue;
+        }
+        let in_reach = strangers
+            .iter_mut()
+            .filter(|(stranger, pos)| {
+                stranger.aboard && stranger.health > 0 && pos.tile.distance(at.tile) < 2.6
+            })
+            .min_by(|(_, a), (_, b)| by_place(a, b));
+        if let Some((mut stranger, pos)) = in_reach {
+            *person.count_mut(Gear::Flare) -= 1;
             stranger.health = 0;
             spray(
                 &mut commands,
@@ -299,7 +413,6 @@ pub fn burn_stranger(
                 Color::srgb_u8(255, 120, 90),
                 30,
             );
-            return;
         }
     }
 }

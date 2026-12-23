@@ -9,9 +9,10 @@ use super::{
 use crate::{
     art::Art,
     gear::{Gear, Kit},
-    menu::{Menu, MenuKind, MenuRow, menu_rows},
+    menu::{MenuKind, MenuRow},
+    own::Own,
     run::{Run, Screen},
-    sound::Cue,
+    sound::{By, Cue},
 };
 
 const ROWS: usize = 6;
@@ -72,11 +73,11 @@ pub fn turn_page(
     mut commands: Commands,
     font: Res<Font>,
     art: Res<Art>,
-    menu: Res<Menu>,
+    own: Res<Own>,
     screen: Res<State<Screen>>,
     backdrop: Option<Single<Entity, With<Backdrop>>>,
 ) {
-    let is_open = menu.is_open() && *screen.get() != Screen::Over;
+    let is_open = own.menu.is_open() && *screen.get() != Screen::Over;
     match backdrop {
         Some(backdrop) if !is_open => commands.entity(*backdrop).despawn(),
         None if is_open => spawn_pages(&mut commands, &font, &art),
@@ -308,18 +309,22 @@ fn spawn_kits(page: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
 pub fn fill_pages(
     time: Res<Time<Real>>,
     run: Res<Run>,
-    menu: Res<Menu>,
-    mut cues: MessageReader<Cue>,
+    own: Res<Own>,
+    mut cues: MessageReader<By>,
     mut refused: Local<f32>,
     mut parts: Query<(&Part, &mut Node), Without<Pick>>,
     mut picks: Query<(&Pick, &mut Node, &mut Plate)>,
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
 ) {
     *refused = (*refused - time.delta_secs()).max(0.0);
-    if cues.read().any(|cue| *cue == Cue::MenuRefuse) {
+    if cues
+        .read()
+        .any(|cue| *cue == By(own.player.who, Cue::MenuRefuse))
+    {
         *refused = REFUSAL_SHOWS;
     }
-    let rows = menu.kind.map_or(Vec::new(), |kind| menu_rows(kind, &run));
+    let menu = &own.menu;
+    let rows = menu.rows(&run, own.player.who);
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
     let is_kit = menu.kind == Some(MenuKind::Kit);
     for (part, mut node) in &mut parts {
@@ -354,7 +359,7 @@ pub fn fill_pages(
     for (line, mut text, mut color) in &mut lines {
         let words = match *line {
             Line::Title => kind.title().into(),
-            Line::Note => kind.note(&run),
+            Line::Note => menu.note(&run),
             Line::Heading(column) => headings[column].into(),
             Line::Detail => rows
                 .get(menu.cursor)

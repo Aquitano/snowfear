@@ -1,5 +1,6 @@
 //! The mouse in the world. It points things out, walks there and then presses the keys, so a click
-//! does what its key does and nothing else.
+//! does what its key does and nothing else. It only works alone, because the computer of another player
+//! hears of the keys and not of what the mouse means.
 
 use std::collections::HashMap;
 
@@ -7,16 +8,17 @@ use bevy::{input::InputSystems, prelude::*, sprite::Anchor, window::PrimaryWindo
 
 use crate::{
     art::{SOLID, models::FLOOR, raster},
+    controls::Hands,
     ground::Ground,
-    hud::pointer::{Pointer, read_pointer},
+    hud::pointer::{DOUBLE_CLICK, Pointer, read_pointer},
     interact::{Action, Target, is_on_offer, prompts, reaches},
     iso::{Layer, Pos, set_place, unproject},
     journey::Blackout,
-    menu::Menu,
+    own::Own,
     player::{Dropped, Player, swing_reaches},
     run::{Run, Screen},
+    steps::run_steps,
     strangers::Stranger,
-    traces::shiver,
     view::{WorldCamera, under_cursor, zoom},
 };
 
@@ -44,10 +46,9 @@ pub struct MousePlugin;
 
 impl Plugin for MousePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<Mouse>()
-            .add_systems(Startup, spawn_mark)
+        app.add_systems(Startup, spawn_mark)
             .add_systems(PreUpdate, point.after(InputSystems).after(read_pointer))
-            .add_systems(Update, mark.after(shiver));
+            .add_systems(Update, mark.after(run_steps));
     }
 }
 
@@ -67,6 +68,8 @@ pub struct Mouse {
     /// The camera follows the player to the clicked thing and slides others under the pointer.
     /// Until the pointer leaves this place it still means the clicked one.
     clicked_at: Option<Vec2>,
+    /// Seconds in which another click at the same place is the second half of a double click.
+    just_used: f32,
     hovered: Option<Entity>,
     rested: f32,
     /// Somebody to hit, in reach.
@@ -116,8 +119,8 @@ fn point(
     camera: Single<&Transform, With<WorldCamera>>,
     buttons: Res<ButtonInput<MouseButton>>,
     pointer: Res<Pointer>,
-    (screen, menu, blackout): (Res<State<Screen>>, Res<Menu>, Res<Blackout>),
-    (run, ground, target): (Res<Run>, Res<Ground>, Res<Target>),
+    (screen, own, blackout): (Res<State<Screen>>, Res<Own>, Res<Blackout>),
+    (run, ground, hands): (Res<Run>, Res<Ground>, Res<Hands>),
     (images, atlases): (Res<Assets<Image>>, Res<Assets<TextureAtlasLayout>>),
     player: Option<Single<(&mut Player, &Pos)>>,
     pictures: Query<(&Sprite, &Anchor, &Transform, &InheritedVisibility)>,
@@ -128,11 +131,14 @@ fn point(
     mut mouse: ResMut<Mouse>,
 ) {
     let mouse = &mut *mouse;
+    let target = &own.target;
+    // On a fast screen some pictures come without a step, and the rules have not answered yet.
+    let has_stepped = hands.is_changed();
     if let Some(down) = &mouse.key_down {
         let goes_on = buttons.pressed(MouseButton::Left)
             && down
                 .held_on
-                .is_some_and(|on| target.entity == Some(on) && things.contains(on));
+                .is_some_and(|on| !has_stepped || target.entity == Some(on) && things.contains(on));
         if !goes_on {
             mouse.release(&mut keys);
         }
@@ -143,7 +149,10 @@ fn point(
     }
     mouse.cursor = cursor;
 
-    let is_busy = *screen.get() != Screen::Playing || menu.is_open() || blackout.is_running();
+    let is_busy = *screen.get() != Screen::Playing
+        || run.is_together()
+        || own.menu.is_open()
+        || blackout.is_running();
     let Some(player) = player.filter(|_| !is_busy) else {
         *mouse = Mouse {
             leads: mouse.leads,
@@ -162,7 +171,7 @@ fn point(
         mouse.leads = false;
         mouse.chosen = None;
     }
-    if player.swing == 0.0 {
+    if has_stepped && player.swing == 0.0 {
         mouse.faces = None;
     }
 
@@ -243,7 +252,9 @@ fn point(
         None => mouse.chosen.and_then(place_of),
     };
     let may_hit = !aboard || in_danger;
-    if buttons.just_pressed(MouseButton::Left) && in_world.is_some() {
+    mouse.just_used = (mouse.just_used - time.delta_secs()).max(0.0);
+    let is_double = mouse.just_used > 0.0 && mouse.clicked_at.is_some();
+    if buttons.just_pressed(MouseButton::Left) && in_world.is_some() && !is_double {
         mouse.order = match hovered {
             None => Some(Order::Walk),
             Some(thing) if things.contains(thing) => Some(Order::Use(thing)),
@@ -301,17 +312,19 @@ fn point(
         }
         Some(Order::Use(thing)) if is_in_reach(thing) => {
             mouse.order = None;
+            mouse.just_used = DOUBLE_CLICK;
             mouse.pick = Some(thing);
             mouse.chosen = Some(thing);
             if let Some(at) = place_of(thing) {
                 mouse.face(&mut player, towards(at));
             }
-            let offers = show(thing).map_or(Vec::new(), |target| prompts(&target, &run));
+            let offers =
+                show(thing).map_or(Vec::new(), |target| prompts(&target, &run, &player, None));
             if let Some(first) = offers.first() {
                 let can_hold = offers
                     .iter()
-                    .any(|offer| offer.key == first.key && offer.is_held);
-                mouse.press(&mut keys, first.key, can_hold.then_some(thing));
+                    .any(|offer| offer.button == first.button && offer.is_held);
+                mouse.press(&mut keys, first.button.key(), can_hold.then_some(thing));
             }
         }
         Some(Order::Use(thing)) => {
@@ -355,8 +368,7 @@ fn spawn_mark(mut commands: Commands) {
 
 fn mark(
     mouse: Res<Mouse>,
-    target: Res<Target>,
-    menu: Res<Menu>,
+    own: Res<Own>,
     screen: Res<State<Screen>>,
     mut images: ResMut<Assets<Image>>,
     mut outlines: Local<HashMap<AssetId<Image>, Handle<Image>>>,
@@ -376,8 +388,8 @@ fn mark(
     let (mut sprite, mut anchor, mut transform, mut pos, mut visibility, mut mesh) =
         mark.into_inner();
     let far = mouse.far.as_ref().and_then(|far| far.entity);
-    let entity = mouse.foe.or(far).or(target.entity);
-    let is_shown = *screen.get() == Screen::Playing && !menu.is_open();
+    let entity = mouse.foe.or(far).or(own.target.entity);
+    let is_shown = *screen.get() == Screen::Playing && !own.menu.is_open();
     let Some((source, source_anchor, place, source_pos)) = entity
         .filter(|_| is_shown)
         .and_then(|entity| marked.get(entity).ok())

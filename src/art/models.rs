@@ -18,7 +18,6 @@ const PANELS: Material = textured(LINING, Texture::Plates(17.0, 23.0))
 const FRAME: Material = plain(IRON).grimy(0.8).rusty(0.35);
 const FROSTED: Material = plain(IRON).snowed(0.95);
 const SNOWY: Material = textured(SNOW, Texture::Snow);
-const JACKET: Material = plain(OCHRE).grimy(0.2);
 const LAMP: Material = textured(LAMPLIGHT, Texture::Glowing);
 
 /// Darker than embers in a stove, so that a small thing keeps its shape while it glows.
@@ -715,7 +714,6 @@ const TOWARDS_VIEWER: [f32; 8] = [0.6, 0.0, -0.6, -0.8, 0.6, 0.0, -0.6, 0.8];
 const CAP: Material = plain(DENIM).grimy(0.6);
 const FLEECE: Material = plain([0x352d29, 0x594e45, 0x807263, 0xa79883, 0xcbbda4]);
 const MITTEN: Material = plain([0x2f2a2c, 0x534b4a, 0x7c7168, 0xa3978a, 0xc6bba9]);
-const FAR_JACKET: Material = plain([0x1c130d, 0x382613, 0x5c3f1d, 0x80602c, 0x9f8049]).grimy(0.2);
 const FAR_DENIM: Material = plain([0x0b0f16, 0x141b25, 0x212a37, 0x344050, 0x506072]).grimy(0.3);
 const BEARD: Material = plain([0x2a201c, 0x483831, 0x6c5a4e, 0x938376, 0xbcb0a2]);
 const NOSE: Material = plain([0x5f3530, 0x935645, 0xc17f63, 0xdba383, 0xf0c9a8]);
@@ -723,14 +721,44 @@ const RUDDY: Material = plain([0x5a2a2a, 0x8a4238, 0xb4634d, 0xcb7f63, 0xe0a283]
 const MOUTH: Material = plain([0x2e1614, 0x451f1c, 0x5c2c27, 0x733a33, 0x8a4a41]);
 const EYE: Material = plain([0x12141b, 0x181b24, 0x202632, 0x333f4e, 0x4d5e70]);
 
+/// What tells the two players apart.
+#[derive(Clone, Copy)]
+struct Coat {
+    jacket: Material,
+    /// The sleeve further from the viewer.
+    far_jacket: Material,
+    scarf: Material,
+    cap: Material,
+    /// Around the mouth: a beard, or the scarf pulled up.
+    chin: Material,
+}
+
+const COATS: [Coat; 2] = [
+    Coat {
+        jacket: plain(OCHRE).grimy(0.2),
+        far_jacket: plain([0x1c130d, 0x382613, 0x5c3f1d, 0x80602c, 0x9f8049]).grimy(0.2),
+        scarf: plain(RED),
+        cap: CAP,
+        chin: BEARD,
+    },
+    Coat {
+        jacket: plain(PETROL).grimy(0.2),
+        far_jacket: plain([0x071a1e, 0x0b3034, 0x134c50, 0x246b6e, 0x57938d]).grimy(0.2),
+        scarf: plain(PAPER),
+        cap: plain(RED).grimy(0.3),
+        chin: plain(PAPER),
+    },
+];
+
 /// Frames 0 to 3 walk, frame 4 swings the pry bar or shovel.
-pub fn survivor(direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
+pub fn survivor(coat: u8, direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
+    let coat = &COATS[coat as usize];
     let facing = Facing::new(direction);
     let at = |forward, right, up| facing.at(forward, right, up);
     let stride: f32 = [0.0, 5.0, 0.0, -5.0, 3.0][frame as usize];
     let bob = if frame == 1 || frame == 3 { -1.0 } else { 0.0 };
     let lean = [0.0, 1.0, 0.5, 1.0, 2.0][frame as usize];
-    // Shoulders and face turn towards the viewer, so that he never becomes a narrow post.
+    // Shoulders and face turn towards the viewer, so that nobody ever becomes a narrow post.
     let turn = TOWARDS_VIEWER[direction as usize];
     let chest = Facing::towards(direction as f32 + turn * 0.6);
     let body = |forward, right, up: f32| {
@@ -747,25 +775,30 @@ pub fn survivor(direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
     let trail = stride.abs() * 0.5 + if frame == 2 { 1.5 } else { 0.0 };
 
     let mut model = Model::new()
-        .cylinder(body(0.0, 0.0, 14.5).to_array(), 2, 4.0, 12.5, JACKET)
+        .cylinder(body(0.0, 0.0, 14.5).to_array(), 2, 4.0, 12.5, coat.jacket)
         .cylinder(body(0.0, 0.0, 19.0).to_array(), 2, 4.2, 1.6, plain(LEATHER))
-        .capsule(body(0.0, -3.4, 27.0), body(0.0, 3.4, 27.0), 2.9, JACKET)
-        .ellipsoid(body(0.5, 0.0, 30.3), [4.2, 4.2, 2.3], plain(RED))
+        .capsule(
+            body(0.0, -3.4, 27.0),
+            body(0.0, 3.4, 27.0),
+            2.9,
+            coat.jacket,
+        )
+        .ellipsoid(body(0.5, 0.0, 30.3), [4.2, 4.2, 2.3], coat.scarf)
         .capsule(
             body(-2.4, -2.4, 29.8),
             body(-4.4 - trail, -3.4, 22.0 + trail),
             1.2,
-            plain(RED),
+            coat.scarf,
         )
         .ellipsoid(head(0.0, 0.0, 0.0), [3.7, 3.7, 4.6], plain(SKIN))
-        .ellipsoid(head(-1.4, 0.0, 2.8), [3.8, 3.8, 3.8], CAP)
+        .ellipsoid(head(-1.4, 0.0, 2.8), [3.8, 3.8, 3.8], coat.cap)
         .capsule(head(1.3, -2.1, 3.7), head(1.3, 2.1, 3.7), 1.6, FLEECE)
         .shadow([0.0, 0.0], [8.0, 8.0])
         .outlined();
 
     if face_shows {
         model = model
-            .ellipsoid(head(0.9, 0.0, -3.2), [3.2, 3.2, 3.1], BEARD)
+            .ellipsoid(head(0.9, 0.0, -3.2), [3.2, 3.2, 3.1], coat.chin)
             .ellipsoid(head(3.8, 0.0, -2.9), [0.7, 0.7, 0.5], MOUTH)
             .ellipsoid(head(3.9, 0.0, -0.4), [0.7, 0.7, 1.6], NOSE);
     }
@@ -774,7 +807,7 @@ pub fn survivor(direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
         if far_in_profile {
             continue;
         }
-        model = model.ellipsoid(head(-0.7, side * 3.7, 0.2), [1.4, 1.4, 3.7], CAP);
+        model = model.ellipsoid(head(-0.7, side * 3.7, 0.2), [1.4, 1.4, 3.7], coat.cap);
         if face_shows {
             model = model
                 .ellipsoid(head(2.3, side * 2.1, -0.4), [0.8, 0.8, 1.0], RUDDY)
@@ -786,9 +819,9 @@ pub fn survivor(direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
     for side in [-1.0, 1.0] {
         let depth = side * (facing.right.x + facing.right.y);
         let (sleeve, trouser) = if depth < -0.1 {
-            (FAR_JACKET, FAR_DENIM)
+            (coat.far_jacket, FAR_DENIM)
         } else {
-            (JACKET, plain(DENIM).grimy(0.4))
+            (coat.jacket, plain(DENIM).grimy(0.4))
         };
         let step = if frame == 0 {
             side * 1.2
@@ -866,8 +899,8 @@ pub fn survivor(direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
         )
     };
     model
-        .capsule(body(0.0, 5.6, 27.0), elbow, 1.8, JACKET)
-        .capsule(elbow, hand, 1.6, JACKET)
+        .capsule(body(0.0, 5.6, 27.0), elbow, 1.8, coat.jacket)
+        .capsule(elbow, hand, 1.6, coat.jacket)
         .ellipsoid(hand, [1.9, 1.9, 2.0], MITTEN)
         .capsule(hand, end, 0.9, plain(tool))
         .capsule(end, tip, blade, plain(IRON))
@@ -972,6 +1005,85 @@ pub fn traveller(direction: u8, frame: u8) -> Model {
         }
     }
     model
+}
+
+/// Lies in the snow with one arm stretched out.
+pub fn fallen(coat: u8, direction: u8) -> Model {
+    let Coat {
+        jacket, scarf, cap, ..
+    } = COATS[coat as usize];
+    let facing = Facing::new(direction);
+    let at = |forward, right, up| facing.at(forward, right, up);
+    Model::new()
+        .capsule(at(-6.0, -2.6, 2.6), at(-17.0, -4.0, 2.0), 2.1, plain(DENIM))
+        .capsule(at(-6.0, 2.6, 2.6), at(-15.0, 5.5, 2.0), 2.1, plain(DENIM))
+        .ellipsoid(at(-18.5, -4.2, 2.4), [2.4, 2.4, 2.4], plain(LEATHER))
+        .ellipsoid(at(-16.5, 6.0, 2.4), [2.4, 2.4, 2.4], plain(LEATHER))
+        .capsule(at(-5.0, -1.4, 4.2), at(4.0, -1.4, 4.4), 4.1, jacket)
+        .capsule(at(-5.0, 1.4, 4.2), at(4.0, 1.4, 4.4), 4.1, jacket)
+        .ellipsoid(at(6.8, 0.0, 5.0), [3.6, 3.6, 3.0], scarf)
+        .ellipsoid(at(10.6, 0.0, 5.0), [4.0, 4.0, 4.0], plain(SKIN))
+        .ellipsoid(at(12.0, 0.0, 5.6), [4.2, 4.2, 4.2], cap)
+        .capsule(at(5.0, 5.0, 3.6), at(15.0, 7.5, 2.2), 1.9, jacket)
+        .ellipsoid(at(17.0, 7.8, 2.2), [1.9, 1.9, 1.9], plain(LEATHER))
+        .capsule(at(3.0, -5.0, 3.4), at(-5.0, -8.0, 2.0), 1.9, jacket)
+        .shadow([0.0, 0.0], [15.0, 15.0])
+        .outlined()
+}
+
+/// Runners, a deck of boards and a heap that is tied down.
+pub fn sledge(coal: bool, along_x: bool) -> Model {
+    // Written down lying along x.
+    let turn = |[x, y, z]: [f32; 3]| if along_x { [x, y, z] } else { [y, x, z] };
+    let boards = textured(WOOD, Texture::Planks(if along_x { 0 } else { 1 }, 4.0)).grimy(0.8);
+    let load = plain(if coal { COAL } else { IRON }).grimy(1.0);
+    let load = if coal { load } else { load.rusty(0.9) };
+    let runner = |model: Model, y: f32| {
+        model
+            .cuboid(
+                turn([-13.0, y - 1.0, 0.0]),
+                turn([13.0, y + 1.0, 2.0]),
+                plain(IRON),
+            )
+            .cuboid(
+                turn([-9.0, y - 1.0, 2.0]),
+                turn([-7.0, y + 1.0, 5.0]),
+                plain(DARK_WOOD),
+            )
+            .cuboid(
+                turn([7.0, y - 1.0, 2.0]),
+                turn([9.0, y + 1.0, 5.0]),
+                plain(DARK_WOOD),
+            )
+    };
+    let heap = |model: Model, center: [f32; 3], radii: [f32; 3]| {
+        model.ellipsoid(turn(center), turn(radii), load)
+    };
+    let model = runner(runner(Model::new(), -5.0), 5.0).cuboid(
+        turn([-12.0, -7.0, 5.0]),
+        turn([12.0, 7.0, 7.0]),
+        boards,
+    );
+    let model = heap(model, [0.0, 0.0, 7.0], [10.5, 6.5, 8.0]);
+    let model = heap(model, [-4.0, 1.0, 11.0], [5.0, 4.5, 6.0]);
+    heap(model, [5.0, -1.0, 10.0], [4.5, 4.5, 5.0])
+        .capsule(
+            turn([-3.0, -6.8, 7.0]),
+            turn([-3.0, 0.0, 17.5]),
+            0.7,
+            plain(LINEN),
+        )
+        .capsule(
+            turn([-3.0, 0.0, 17.5]),
+            turn([-3.0, 6.8, 7.0]),
+            0.7,
+            plain(LINEN),
+        )
+        .shadow(
+            [0.0, 0.0],
+            if along_x { [17.0, 11.0] } else { [11.0, 17.0] },
+        )
+        .outlined()
 }
 
 /// Frames 0 to 3 walk, frame 4 reaches for the player.

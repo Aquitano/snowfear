@@ -7,13 +7,14 @@ use bevy::{ecs::system::SystemParam, prelude::*};
 
 use crate::{
     art::{Art, models::FLOOR},
+    controls::Hands,
     effects::{Say, spray},
     hud::{Message, pointer::Pointer},
     iso::{Layer, Pos},
-    menu::Menu,
+    menu::Menus,
     player::{Player, SWING_SECONDS},
     run::Screen,
-    sound::{Cue, CueAt},
+    sound::{By, Cue, CueAt},
     view::{Mood, Outlook, TITLE_VIEW},
 };
 
@@ -180,15 +181,14 @@ pub fn look_inside(mut outlook: ResMut<Outlook>) {
 pub struct Voices<'w> {
     message: ResMut<'w, Message>,
     say: MessageWriter<'w, Say>,
-    cues: MessageWriter<'w, Cue>,
+    cues: MessageWriter<'w, By>,
     cues_elsewhere: MessageWriter<'w, CueAt>,
 }
 
 pub fn play(
     mut commands: Commands,
-    (art, time, menu): (Res<Art>, Res<Time>, Res<Menu>),
-    keys: Res<ButtonInput<KeyCode>>,
-    mouse: Res<ButtonInput<MouseButton>>,
+    (art, time, menus): (Res<Art>, Res<Time>, Res<Menus>),
+    hands: Res<Hands>,
     mut pointer: ResMut<Pointer>,
     mut opening: ResMut<Opening>,
     mut voices: Voices,
@@ -197,7 +197,8 @@ pub fn play(
     mut screen: ResMut<NextState<Screen>>,
     player: Single<(&mut Player, &mut Pos)>,
 ) {
-    if menu.is_open() {
+    let (mut player, mut pos) = player.into_inner();
+    if menus.holds(player.who) {
         return;
     }
     if opening.seen {
@@ -211,15 +212,10 @@ pub fn play(
 
     let before = opening.at;
     opening.at += time.delta_secs();
-    let clicked = mouse.just_pressed(MouseButton::Left);
-    let is_skipped = opening.can_be_skipped()
-        && (clicked
-            || keys.any_just_pressed([
-                KeyCode::Escape,
-                KeyCode::Space,
-                KeyCode::KeyE,
-                KeyCode::Enter,
-            ]));
+    let hand = &hands.0[player.who];
+    let clicked = hand.mouse.clicked;
+    let is_skipped =
+        opening.can_be_skipped() && (clicked || hand.pause || hand.hit.just || hand.confirm);
     if is_skipped {
         mood.fade = 1.0;
         voices.message.clear();
@@ -230,7 +226,6 @@ pub fn play(
     }
     let at = opening.at;
 
-    let (mut player, mut pos) = player.into_inner();
     player.swing = 0.0;
     if !is_skipped {
         for beat in BEATS.iter().filter(|beat| (before..at).contains(&beat.at)) {
@@ -245,7 +240,7 @@ pub fn play(
                     });
                 }
                 Act::Shovel => {
-                    voices.cues.write(Cue::Drop);
+                    voices.cues.write(By(player.who, Cue::Drop));
                     let hot = Color::srgb(1.0, 0.6, 0.2);
                     spray(&mut commands, &art, STOVE_DOOR, Layer::Train, hot, 6);
                 }

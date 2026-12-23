@@ -114,7 +114,7 @@ pub enum Look {
     Silo,
     SiloBase,
     PalletStack,
-    Sledge,
+    BrokenSledge,
     CoatOnFence,
     LaidTable,
     Mounds,
@@ -156,10 +156,17 @@ pub enum Look {
     },
     Scorch,
     Survivor {
+        /// Which player.
+        coat: u8,
         direction: u8,
         frame: u8,
         load: u8,
         bar: bool,
+    },
+    /// A player who lies in the snow.
+    Fallen {
+        coat: u8,
+        direction: u8,
     },
     Stranger {
         direction: u8,
@@ -168,6 +175,10 @@ pub enum Look {
     Traveller {
         direction: u8,
         frame: u8,
+    },
+    Sledge {
+        coal: bool,
+        along_x: bool,
     },
     /// The same snow every time, with something different in the middle.
     Snowfield(u8),
@@ -221,6 +232,33 @@ pub struct Picture {
 pub struct Art(HashMap<Look, Picture>);
 
 impl Art {
+    /// Pictures without anything on them, for tests.
+    #[cfg(test)]
+    pub fn blank() -> Self {
+        let flat = [
+            Look::Track,
+            Look::Doorstep,
+            Look::SideDoor,
+            Look::Dot,
+            Look::Streak,
+        ];
+        let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
+        let looks = all_models()
+            .into_iter()
+            .map(|(look, _)| look)
+            .chain(flat)
+            .chain((0..SNOWFIELDS).map(Look::Snowfield))
+            .chain(seeded)
+            .chain(Stop::ALL.map(Look::StopGround));
+        let blank = Picture {
+            image: Handle::default(),
+            origin: Vec2::ZERO,
+            size: Vec2::ONE,
+            solid: true,
+        };
+        Self(looks.map(|look| (look, blank.clone())).collect())
+    }
+
     pub fn image(&self, look: Look) -> Handle<Image> {
         self.0[&look].image.clone()
     }
@@ -334,7 +372,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Silo, halts::silo()),
         (Look::SiloBase, halts::silo_base()),
         (Look::PalletStack, halts::pallet_stack()),
-        (Look::Sledge, leftovers::sledge()),
+        (Look::BrokenSledge, leftovers::sledge()),
         (Look::CoatOnFence, leftovers::coat_on_a_fence()),
         (Look::LaidTable, leftovers::laid_table()),
         (Look::Mounds, leftovers::mounds()),
@@ -403,6 +441,11 @@ fn all_models() -> Vec<(Look, Model)> {
             models.push((look, halts::wall(ruin, arms, kind, worn)));
         }
     }
+    for coal in [false, true] {
+        for along_x in [false, true] {
+            models.push((Look::Sledge { coal, along_x }, sledge(coal, along_x)));
+        }
+    }
     for direction in 0..4 {
         for state in [
             WireState::Set,
@@ -428,15 +471,29 @@ fn all_models() -> Vec<(Look, Model)> {
                 Look::Stranger { direction, frame },
                 stranger(direction, frame),
             ));
+        }
+        models
+            .extend((0..2).map(|coat| (Look::Fallen { coat, direction }, fallen(coat, direction))));
+    }
+    models.extend((0..2).flat_map(survivor_models));
+    models
+}
+
+/// Every pose of one player.
+fn survivor_models(coat: u8) -> Vec<(Look, Model)> {
+    let mut models = Vec::new();
+    for direction in 0..8 {
+        for frame in 0..5 {
             for load in 0..3 {
                 for bar in [false, true] {
                     let look = Look::Survivor {
+                        coat,
                         direction,
                         frame,
                         load,
                         bar,
                     };
-                    models.push((look, survivor(direction, frame, load, bar)));
+                    models.push((look, survivor(coat, direction, frame, load, bar)));
                 }
             }
         }

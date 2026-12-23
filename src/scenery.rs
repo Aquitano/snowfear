@@ -32,11 +32,11 @@ pub struct Passing {
 #[derive(Clone, Copy, PartialEq)]
 enum Room {
     /// On the far side, where a stop has nothing but the leg of what crosses the track.
-    ForLeg,
+    Leg,
     /// Stands where the stop is.
-    ForStop,
+    Stop,
     /// Hangs over the track and must not end up above the cars.
-    ForTrain,
+    Train,
 }
 
 /// The masts of the overhead line come back at the front again and again.
@@ -273,7 +273,7 @@ impl Scene {
 /// Somebody was here once.
 fn traces(rng: &mut fastrand::Rng, y: f32) -> Vec<Thing> {
     match rng.u8(0..4) {
-        0 => vec![Thing::new(Look::Sledge, -4.4, y)],
+        0 => vec![Thing::new(Look::BrokenSledge, -4.4, y)],
         1 => vec![Thing::new(Look::CoatOnFence, -4.4, y)],
         2 => vec![Thing::new(Look::LaidTable, -5.6, y)],
         _ => [0.0, 5.0, 10.0]
@@ -336,9 +336,9 @@ impl Country {
                 // Places on whole pixels, so that nothing shivers against its neighbours.
                 at.tile = (at.tile * 8.0).round() / 8.0;
                 let room = match (thing.crosses, thing.layer) {
-                    (true, _) => Room::ForTrain,
-                    (_, Layer::NearSide) => Room::ForStop,
-                    _ => Room::ForLeg,
+                    (true, _) => Room::Train,
+                    (_, Layer::NearSide) => Room::Stop,
+                    _ => Room::Leg,
                 };
                 let mut entity = commands.spawn((
                     crate::InRun,
@@ -443,11 +443,11 @@ pub fn pass_by(
         let gives_way = plot.is_some_and(|(start, plot)| {
             let from_start = pos.tile.y - start.tile.y;
             match thing.room {
-                Room::ForLeg => plot
+                Room::Leg => plot
                     .crossing
                     .is_some_and(|crossing| (from_start - crossing).abs() < HALF_LENGTH),
-                Room::ForStop => (-14.0..plot.length + 6.0).contains(&from_start),
-                Room::ForTrain => (-16.0..plot.length + 20.0).contains(&from_start),
+                Room::Stop => (-14.0..plot.length + 6.0).contains(&from_start),
+                Room::Train => (-16.0..plot.length + 20.0).contains(&from_start),
             }
         });
         visibility.set_if_neq(if gives_way {

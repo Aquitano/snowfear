@@ -1,6 +1,6 @@
 # Design notes after the second pass
 
-These notes give away the whole prototype. Three designers looked at it independently, one at the rules and numbers, one at suspicion, one by playing. This is what they agree on, where they differ, and what I decided. Nothing below the section "Later" is built, except for one passenger.
+These notes give away the whole prototype. Three designers looked at it independently, one at the rules and numbers, one at suspicion, one by playing. This is what they agree on, where they differ, and what I decided. Nothing below the section "Later" was built then. One passenger is in the game by now, and so is playing with two, which has [its own notes](coop.md).
 
 ## Why a wrong chair works
 
