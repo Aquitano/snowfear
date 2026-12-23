@@ -109,6 +109,8 @@ fn rules(app: &mut App) {
         .init_resource::<ride::Ride>()
         .init_resource::<journey::Blackout>()
         .init_resource::<journey::Motion>()
+        .init_resource::<view::Mood>()
+        .init_resource::<view::Views>()
         .add_message::<effects::Say>()
         .add_message::<sound::Cue>()
         .add_message::<sound::CueAt>()
@@ -169,6 +171,8 @@ fn rules(app: &mut App) {
                 journey::travel.run_if(not(in_state(Screen::Over))),
                 ride::feel_the_rails,
                 room::arrange_belongings,
+                // What is drawn depends on where everybody looks from now, not a frame ago.
+                (frost::creep, journey::set_mood).chain(),
                 room::show_parts,
                 (
                     player::pose_players,
@@ -185,7 +189,6 @@ fn rules(app: &mut App) {
                 )
                     .chain(),
                 (effects::move_particles, effects::fade_clouds).chain(),
-                (frost::creep, journey::set_mood).chain(),
                 scenery::pass_by,
                 scenery::repeat_ground,
                 scenery::smoke,

@@ -129,19 +129,35 @@ impl Default for Views {
     }
 }
 
+/// How far apart the two pictures are when each has all of its own light, in canvas pixels.
+const OWN_LIGHT_AT: f32 = 60.0;
+
 impl Views {
     /// Decides whether one picture is enough. Then it has to do for both players.
     pub fn settle(&mut self, two_players: bool) {
-        self.split = two_players && self.gap() > 1.0;
-        if two_players && !self.split {
-            let [first, second] = self.eyes;
-            self.eyes[0] = Eye {
-                ambient: first.ambient.lerp(second.ambient, 0.5),
-                cold: first.cold.max(second.cold),
-                aboard: first.aboard || second.aboard,
-                ..first
-            };
+        let gap = self.gap();
+        self.split = two_players && gap > 1.0;
+        if !two_players {
+            return;
         }
+        let [first, second] = self.eyes;
+        let ambient = first.ambient.lerp(second.ambient, 0.5);
+        let cold = first.cold.max(second.cold);
+        if self.split {
+            // Each half gets its own light and frost while the two move apart, not in one frame.
+            let own = (gap / OWN_LIGHT_AT).min(1.0);
+            for eye in &mut self.eyes {
+                eye.ambient = ambient.lerp(eye.ambient, own);
+                eye.cold = cold.lerp(eye.cold, own);
+            }
+            return;
+        }
+        self.eyes[0] = Eye {
+            ambient,
+            cold,
+            aboard: first.aboard || second.aboard,
+            ..first
+        };
     }
 
     fn gap(&self) -> f32 {
@@ -470,6 +486,25 @@ mod tests {
                 assert!(on_screen.abs().cmplt(CANVAS / 2.0 - 40.0).all());
             }
         }
+    }
+
+    #[test]
+    fn the_light_does_not_jump_when_the_picture_comes_apart() {
+        let mut last: Option<[Vec3; 2]> = None;
+        for gap in 0..200 {
+            let mut views = Views::default();
+            views.eyes[0].ambient = Vec3::splat(0.1);
+            views.eyes[1].ambient = Vec3::splat(0.6);
+            views.eyes[1].center = Vec2::X * gap as f32;
+            views.settle(true);
+            let eyes = views.eyes;
+            let now = [eyes[0].ambient, eyes[usize::from(views.split)].ambient];
+            for (now, last) in now.iter().zip(last.unwrap_or(now)) {
+                assert!(now.distance(last) < 0.02, "at {gap}");
+            }
+            last = Some(now);
+        }
+        assert_eq!(last, Some([Vec3::splat(0.1), Vec3::splat(0.6)]));
     }
 
     #[test]

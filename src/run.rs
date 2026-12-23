@@ -527,6 +527,22 @@ mod tests {
     }
 
     #[test]
+    fn it_eats_for_two() {
+        let eaten = [1, 2].map(|players| {
+            let mut run = Run::new(1, players);
+            run.coal = 20;
+            run.intruder = Some(Intruder::Posing {
+                belonging: 0,
+                disguise: Disguise::Swap,
+                tunnels: 1,
+                stolen: 0,
+            });
+            run.feed_intruder()
+        });
+        assert_eq!(eaten, [2, 4]);
+    }
+
+    #[test]
     fn both_players_own_something_in_every_car() {
         let run = Run::new(1, 2);
         for car in 0..crate::train::CARS {

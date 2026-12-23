@@ -1,4 +1,4 @@
-//! A sledge with two ropes. It holds more than a bag, and one person can hardly move it.
+//! A sledge with two ropes. What is on it takes no room in a bag, and one person can hardly move it.
 
 use bevy::prelude::*;
 
@@ -36,7 +36,7 @@ const LOADING_REACH: f32 = 1.9;
 
 /// Walking speed of someone with a rope over the shoulder.
 pub fn pace(hands: usize) -> f32 {
-    if hands > 1 { 2.7 } else { 1.0 }
+    if hands > 1 { 2.7 } else { 0.6 }
 }
 
 impl Sledge {

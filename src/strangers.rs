@@ -50,6 +50,9 @@ const GRAB_COLD: f32 = 26.0;
 /// Left alone with it, being held costs about as much as being grabbed does without a partner.
 const HOLD_SECONDS: f32 = 2.4;
 const HOLD_COLD_PER_SECOND: f32 = 11.0;
+/// After being let go nobody gets hold of the same player for this long. Without it two strangers
+/// could pass someone from one to the other until they fall.
+const SLIPS_SECONDS: f32 = 1.6;
 
 impl Stranger {
     pub fn take_hit(&mut self, damage: i32) {
@@ -227,7 +230,9 @@ pub fn hunt(
                 stranger.coat = None;
                 let caught = prey.filter(|_| distance < GRAB_REACH + 0.25);
                 match caught.and_then(|(who, ..)| find(&mut players, who)) {
+                    Some((player, _)) if together && player.slips_for > 0.0 => Mood::Stunned(1.1),
                     Some((mut player, _)) if together => {
+                        player.slips_for = SLIPS_SECONDS;
                         cues.write(Cue::Grabbed);
                         effects.jolt = 5.0;
                         player.rope = None;
@@ -252,6 +257,7 @@ pub fn hunt(
             Mood::Holding(left, who) => match find(&mut players, who) {
                 Some((mut player, at)) if player.is_up() && player.aboard == stranger.aboard => {
                     player.held = true;
+                    player.slips_for = SLIPS_SECONDS;
                     player.dazed = player.dazed.max(0.1);
                     run.crew[who].warmth -= HOLD_COLD_PER_SECOND * dt;
                     effects.jolt = effects.jolt.max(0.8);

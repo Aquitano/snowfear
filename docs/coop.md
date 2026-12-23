@@ -14,13 +14,13 @@ Close together you lose a third less warmth. Far apart you search twice as much.
 
 At zero warmth you fall and your bag spills. You can still crawl, and if the door is near you might make it. Otherwise the other one has 35 seconds to come and pull you up, which costs them 12 of their own warmth. A fire can beside you stops that clock while it burns. After that you are lost and the train may leave. You will be lying by the door anyway. Nobody carried you in, and something else came along with you.
 
-Strangers behave differently too. Alone, one grabs you and stumbles back. With two it holds on, and the cold runs into you until your partner hits it. A flare at your feet also makes it let go. If nobody does anything, it costs about what a grab costs alone. There is one more of them at every stop from the third trip on.
+Strangers behave differently too. Alone, one grabs you and stumbles back. With two it holds on, and the cold runs into you until your partner hits it. A flare at your feet also makes it let go. If nobody does anything, it costs about what a grab costs alone, and you get a moment before the next one can take hold. There is one more of them at every stop from the third trip on.
 
 Each of you picks a kit. If your belt is out of something and the other one stands next to you with some left, your key for it takes one from theirs. Dropping a sack next to somebody with room in the bag hands it over.
 
-Every stop has a sledge with more on it than fits in a bag, and two ropes. One person can move it, but so slowly that the cold usually wins. Two make good time. Swinging at something means letting go of the rope first.
+The first time you come to a stop there is a sledge with two ropes, later about every other time. It brings home as much as half a bag to a full one, and takes no room in yours. One person can move it, but no faster than somebody crawls, and by day that takes up to a third of their warmth. Two make good time and lose less than a tenth. Swinging at something means letting go of the rope first.
 
-The train leaves when everybody who can still be waited for is back. The first one in can empty the bag, warm up and go out again. The storm does not care who is inside: it comes 100 seconds after the first step into the snow, and while it blows, more strangers keep walking in.
+The train leaves when everybody who can still be waited for is back. The first one in can empty the bag, warm up and go out again, but not set the points for the next stop. The storm does not care who is inside: it comes 100 seconds after the first step into the snow, and while it blows, more strangers keep walking in.
 
 ## Aboard
 
@@ -28,7 +28,7 @@ Half of the things are not yours. Only the owner knows the detail that gives a c
 
 This is an answer to the test "two cars, one tunnel" in the [design notes](design.md). It asks whether people need each other's observations. Without ownership one player can walk over, press E and decide.
 
-Nothing changes within reach of a person while a tunnel passes. Two people in two cars leave it less room.
+Nothing moves to a place within reach of a person while a tunnel passes. Two people in two cars leave it less room.
 
 When it stops hiding, the lights come back and there are three of you. It wears one of the two coats. Its breath does not show, and the first hit takes the coat off it. Hit your friend instead and they only stagger.
 
@@ -40,7 +40,7 @@ The train needs twice as much of everything, starts with twice as much coal, and
 
 ## The screen
 
-There is one picture while you are near each other. When you part it splits, along a line that turns with the direction the other one is in. The line tells you where to run. It closes again without a cut.
+There is one picture while you are near each other. When you part it splits, along a line that turns with the direction the other one is in. The line tells you where to run. It closes again without a jump, and the light and the frost of the two halves run into each other while it does.
 
 What concerns both is said at the top. What only one of you noticed is said in that player's corner, next to their own warmth, bag and belt.
 

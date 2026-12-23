@@ -25,7 +25,6 @@ use crate::{
     stops::{AtStop, Container, Stop},
     strangers::{Stranger, new_stranger, spawn_stranger},
     train::DOOR_Y,
-    view::{Mood, Views},
 };
 
 const FRAME: f32 = 1.0 / 30.0;
@@ -59,8 +58,6 @@ impl Game {
             FRAME,
         )))
         .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<Mood>()
-        .init_resource::<Views>()
         .init_resource::<Heard>()
         .insert_resource(Art::blank())
         .add_plugins(crate::rules)
@@ -247,6 +244,31 @@ impl Game {
             .iter(world)
             .map(|stranger| stranger.coat)
             .collect()
+    }
+
+    /// One step away from the first of them and turned towards it.
+    fn face_the_stranger(&mut self, who: usize) {
+        let world = self.app.world_mut();
+        let mut strangers = world.query_filtered::<&Pos, With<Stranger>>();
+        let at = strangers.iter(world).next().expect("a stranger").tile;
+        let away = (self.place(who) - at).normalize_or(Vec2::NEG_Y);
+        self.put(who, at + away, -away);
+    }
+
+    fn is_held(&mut self, who: usize) -> bool {
+        self.player(who, |player, _, _| player.held)
+    }
+
+    /// Puts the only sledge in front of a player, who takes a rope.
+    fn take_a_rope(&mut self, who: usize) {
+        let start = self.place(who) + Vec2::X;
+        let world = self.app.world_mut();
+        let mut sledges = world.query_filtered::<&mut Pos, With<Sledge>>();
+        sledges.single_mut(world).expect("one sledge").tile = start;
+        self.put(who, start - Vec2::X, Vec2::X);
+        self.frame();
+        self.tap(USE[who]);
+        assert!(self.player(who, |player, _, _| player.rope.is_some()));
     }
 
     fn send_strangers_away(&mut self) {
@@ -482,11 +504,14 @@ fn someone_left_behind_lies_by_the_door() {
     game.step_out(TEAL);
     game.put(TEAL, Vec2::new(12.0, 6.0), Vec2::X);
     game.run().crew[TEAL].warmth = 0.01;
+    // Late enough that something comes along for sure if the way was open to it.
+    game.run().trips = 5;
     game.wait(1.0);
     game.board(AMBER);
     game.wait(2.0);
     assert_eq!(game.run().journey, Journey::Docked(Stop::Post));
     game.wait(35.0);
+    assert_eq!(game.run().intruder, Some(Intruder::Aboard));
     assert_eq!(game.run().journey, Journey::Rolling);
     assert!(game.aboard(TEAL));
     assert!(game.heard(None, "Nobody carried Teal in"));
@@ -721,6 +746,9 @@ fn it_wears_a_coat_until_it_is_hit() {
     assert!(game.heard(None, "Count yourselves"));
     let coats = game.strangers();
     assert!(matches!(coats[..], [Some(_)]), "{coats:?}");
+    game.face_the_stranger(AMBER);
+    game.tap(HIT[AMBER]);
+    assert_eq!(game.strangers(), [None]);
 
     let coal = game.run().coal;
     game.run().has_bar = true;
@@ -840,6 +868,9 @@ fn a_bell_line_of_either_trips_a_stranger() {
     game.tap(BELL_LINE[TEAL]);
     let world = game.app.world_mut();
     assert_eq!(world.query::<&BellWire>().iter(world).count(), 1);
+    game.add_stranger(Vec2::new(11.5, 7.5), new_stranger(false));
+    game.wait(1.5);
+    assert!(game.heard(None, "The bells ring"));
 }
 
 #[test]
@@ -976,4 +1007,232 @@ fn two_people_press_everything() {
         fell += run.crew.iter().map(|person| person.tally.fell).sum::<u32>();
     }
     assert!(trips > 0 && fell > 0, "{trips} trips, {fell} falls");
+}
+
+#[test]
+fn nobody_sets_the_points_while_the_other_one_is_out() {
+    let mut game = Game::together_at(Stop::Post);
+    game.go_to(TEAL, Action::RouteTable);
+    game.tap(USE[TEAL]);
+    // The page is open already when Amber leaves.
+    game.step_out(AMBER);
+    let coal = game.run().coal;
+    game.tap(KeyCode::Digit1);
+    assert_eq!(game.run().journey, Journey::Docked(Stop::Post));
+    assert_eq!(game.run().coal, coal);
+    assert!(game.heard(Some(TEAL), "Not without Amber"));
+    game.board(AMBER);
+    assert_eq!(game.run().journey, Journey::Rolling);
+    game.tap(KeyCode::Digit1);
+    assert!(matches!(game.run().journey, Journey::Leg { .. }));
+}
+
+#[test]
+fn only_the_owner_can_tell_a_copy() {
+    let mut game = Game::together();
+    game.run().trips = 3;
+    game.run().intruder = Some(Intruder::Posing {
+        belonging: 0,
+        disguise: Disguise::Swap,
+        tunnels: 1,
+        stolen: 0,
+    });
+    game.wait(0.1);
+    let world = game.app.world_mut();
+    let mut items = world.query::<(&Item, &Pos)>();
+    let copies: Vec<Vec2> = items
+        .iter(world)
+        .filter(|(item, _)| item.fake)
+        .map(|(_, pos)| pos.tile)
+        .collect();
+    let [chair] = copies[..] else {
+        panic!("one copy, not {copies:?}");
+    };
+    game.stand_before(TEAL, chair);
+    game.tap(USE[TEAL]);
+    assert!(game.heard(Some(TEAL), "Only Amber knows"));
+    game.put(TEAL, Vec2::new(2.0, 8.0), Vec2::X);
+    game.stand_before(AMBER, chair);
+    game.tap(USE[AMBER]);
+    assert!(game.heard(Some(AMBER), "It stands perfectly level"));
+    assert!(!game.heard(Some(TEAL), "It stands perfectly level"));
+}
+
+#[test]
+fn the_heating_is_paid_for_once() {
+    let mut game = Game::together();
+    game.run().scrap = 20;
+    let left = 20 - game.run().heating_scrap();
+    for who in [AMBER, TEAL] {
+        game.go_to(who, Action::CarDoor(1));
+        game.press(USE[who]);
+    }
+    game.frame();
+    assert_eq!((game.run().cars_open, game.run().scrap), (2, left));
+}
+
+#[test]
+fn someone_who_has_lost_a_lot_still_gets_up_in_the_warm() {
+    let mut game = Game::together_at(Stop::Post);
+    game.run().lost_belongings = vec![0, 2, 4, 6];
+    game.run().crew[AMBER].frostbite = 24.0;
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.put(AMBER, Vec2::new(4.8, DOOR_Y), Vec2::NEG_X);
+    game.run().crew[AMBER].warmth = 0.01;
+    game.wait(0.2);
+    game.tap(USE[AMBER]);
+    assert!(game.aboard(AMBER));
+    game.wait(20.0);
+    assert_eq!(game.stance(AMBER), Stance::Up);
+}
+
+#[test]
+fn two_strangers_take_turns() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.put(TEAL, Vec2::new(5.0, 16.5), Vec2::X);
+    let amber = Vec2::new(8.0, 7.5);
+    game.put(AMBER, amber, Vec2::X);
+    game.add_stranger(amber + Vec2::X, new_stranger(false));
+    game.add_stranger(amber + Vec2::NEG_X * 1.6, new_stranger(false));
+    let (mut holds, mut since) = (Vec::new(), 0.0);
+    let mut was_held = false;
+    for _ in 0..(7.0 / FRAME) as usize {
+        game.frame();
+        let held = game.is_held(AMBER);
+        if held != was_held {
+            holds.push((was_held, since));
+            (was_held, since) = (held, 0.0);
+        }
+        since += FRAME;
+    }
+    // Free, held, free and held again.
+    let [_, (true, first), (false, pause), ..] = holds[..] else {
+        panic!("{holds:?}");
+    };
+    assert!(first < 2.6 && pause > 1.4, "{holds:?}");
+}
+
+#[test]
+fn a_flare_makes_it_let_go() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    let amber = Vec2::new(8.0, 7.5);
+    game.put(AMBER, amber, Vec2::X);
+    game.add_stranger(amber + Vec2::X, new_stranger(false));
+    game.wait(0.9);
+    assert!(game.is_held(AMBER));
+    game.tap(FLARE[AMBER]);
+    game.wait(0.2);
+    assert!(!game.is_held(AMBER));
+}
+
+#[test]
+fn a_swing_lets_go_of_the_rope() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.put(AMBER, Vec2::new(8.0, 7.5), Vec2::X);
+    game.take_a_rope(AMBER);
+    game.tap(HIT[AMBER]);
+    assert!(game.player(AMBER, |player, _, _| player.rope.is_none()));
+}
+
+#[test]
+fn alone_the_storm_brings_nobody() {
+    let mut game = Game::alone();
+    game.arrive(Stop::Post);
+    game.step_out(AMBER);
+    game.app.world_mut().resource_mut::<Motion>().outside_for = 99.0;
+    game.wait(2.0);
+    assert!(game.heard(None, "The storm is here"));
+    assert!(game.strangers().is_empty());
+}
+
+#[test]
+fn two_people_meet_one_stranger_more() {
+    let met = |mut game: Game| {
+        game.run().trips = 2;
+        game.arrive(Stop::Post);
+        game.strangers().len()
+    };
+    assert_eq!((met(Game::alone()), met(Game::together())), (1, 2));
+}
+
+#[test]
+fn two_people_open_a_stuck_door_twice_as_fast() {
+    let seconds = |hands: usize| {
+        let mut game = Game::together_at(Stop::Halt);
+        game.run().has_bar = true;
+        for (who, use_key) in USE.into_iter().enumerate().take(hands) {
+            game.step_out(who);
+            game.go_to(who, Action::StuckDoor);
+            game.press(use_key);
+        }
+        let mut seconds = 0.0;
+        while !game.run().storeroom_open {
+            game.frame();
+            seconds += FRAME;
+            assert!(seconds < 20.0, "the door never opens");
+        }
+        seconds
+    };
+    let (alone, together) = (seconds(1), seconds(2));
+    assert!(
+        (1.7..2.5).contains(&(alone / together)),
+        "{alone} against {together}"
+    );
+}
+
+/// The way of each sledge from where it stands to the door, with the wind blowing.
+#[test]
+fn one_person_pays_for_the_sledge_with_warmth() {
+    for stop in Stop::ALL {
+        for (hands, costs) in [(1, 10.0..45.0), (2, 1.0..10.0)] {
+            let mut game = Game::together_at(stop);
+            game.step_out(AMBER);
+            let world = game.app.world_mut();
+            let mut sledges = world.query_filtered::<(Entity, &Pos), With<Sledge>>();
+            let (sledge, from) = sledges
+                .single(world)
+                .map(|(entity, pos)| (entity, pos.tile))
+                .expect("one sledge");
+            let mut players = world.query::<(&mut Player, &mut Pos)>();
+            for (mut player, mut pos) in players.iter_mut(world) {
+                if player.who == AMBER {
+                    pos.tile = from;
+                    player.rope = Some(sledge);
+                }
+            }
+            let door = Vec2::new(4.5, DOOR_Y + 0.5);
+            let pace = crate::sledge::pace(hands) * FRAME;
+            let mut seconds = 0.0;
+            while game.lying_around(Action::Sledge) > 0 {
+                let at = game.place(AMBER);
+                let ground = game.res::<Ground>();
+                let next = ground.next_step(at, door, false).unwrap_or(door);
+                // Through the middle of the tiles, so that nothing gets caught at a corner.
+                let middle = at.floor() + 0.5;
+                let (way, off) = (next - middle, middle - at);
+                let step = if way.x.abs() > way.y.abs() && off.y.abs() > 0.05 {
+                    Vec2::new(0.0, off.y)
+                } else if way.y.abs() >= way.x.abs() && off.x.abs() > 0.05 {
+                    Vec2::new(off.x, 0.0)
+                } else {
+                    next - at
+                };
+                let to = ground.slide(at, step.clamp_length_max(pace), false);
+                game.put(AMBER, to, step);
+                game.frame();
+                seconds += FRAME;
+                assert!(seconds < 60.0, "{stop:?}: stuck at {to}");
+            }
+            let cost = 100.0 - game.run().crew[AMBER].warmth;
+            assert!(
+                costs.contains(&cost),
+                "{stop:?}, {hands}: {cost} in {seconds} s"
+            );
+        }
+    }
 }

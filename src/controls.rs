@@ -115,8 +115,8 @@ impl Device {
         }
     }
 
-    /// The key a click on the picture of the button stands for. The letters on the right are where
-    /// they are on every Latin keyboard but the French one.
+    /// The key a click on the picture of the button stands for. The letters of the second
+    /// player are in the same place on every Latin keyboard. A French one moves W, A and Q.
     pub fn key(self, button: Button) -> Option<KeyCode> {
         let key = match self {
             Device::Keyboard | Device::LeftHalf => match button {

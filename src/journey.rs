@@ -35,7 +35,7 @@ const CROSSING_TUNNELS: [f32; 2] = [CROSSING_SECONDS * 0.8, CROSSING_SECONDS * 0
 const WAKE_AT: f32 = 12.0;
 /// Hours on the clock for each second at a stop.
 const HOURS_PER_SECOND: f32 = 0.03;
-/// While two are out in the storm, another stranger comes every so many seconds.
+/// While somebody is out in the storm and there are two of them, another stranger comes every so many seconds.
 const STORM_STRANGER_EVERY: f32 = 22.0;
 const STORM_STRANGERS: usize = 6;
 

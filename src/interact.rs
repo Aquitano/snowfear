@@ -366,6 +366,8 @@ pub fn act_on_train(
                 ));
             }
             Some(Action::PloughLever) => tell("The linkage to the plough has sheared off."),
+            // The other one opened it a moment ago.
+            Some(Action::CarDoor(car)) if car < run.cars_open => {}
             Some(Action::CarDoor(1)) if run.scrap >= run.heating_scrap() => {
                 run.scrap -= run.heating_scrap();
                 run.cars_open = 2;

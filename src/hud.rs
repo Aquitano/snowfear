@@ -311,13 +311,7 @@ fn cap_node() -> Node {
 fn key_of(name: &str) -> Option<KeyCode> {
     match name {
         "E" => Some(KeyCode::KeyE),
-        "F" => Some(KeyCode::KeyF),
-        "R" => Some(KeyCode::KeyR),
-        "G" => Some(KeyCode::KeyG),
-        "Q" => Some(KeyCode::KeyQ),
         "M" => Some(KeyCode::KeyM),
-        "SPACE" => Some(KeyCode::Space),
-        "ESC" => Some(KeyCode::Escape),
         "C" => Some(KeyCode::KeyC),
         "2" => Some(KeyCode::Digit2),
         "3" => Some(KeyCode::Digit3),

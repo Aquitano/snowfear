@@ -276,6 +276,14 @@ pub fn use_menu(
         cues.write(Cue::MenuRefuse);
         return;
     }
+    // The other one can step out while the page is open, so this is the place to look.
+    let outside = players.iter().find(|(player, _)| !player.aboard);
+    if let (MenuKind::Routes, Some((player, _))) = (kind, outside) {
+        cues.write(Cue::MenuRefuse);
+        let line = format!("Not without {}.", NAMES[player.who]);
+        say.write(Say::to(who, line));
+        return;
+    }
     cues.write(Cue::MenuConfirm);
     match kind {
         MenuKind::Routes => {

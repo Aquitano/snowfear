@@ -174,7 +174,8 @@ pub fn feel_the_cold(
             } else if !danger_aboard {
                 exposure.per_second = WARM_UP_PER_SECOND;
                 run.warm(who, WARM_UP_PER_SECOND * dt);
-                if !player.is_up() && run.crew[who].warmth >= STANDS_UP_AT {
+                let enough = STANDS_UP_AT.min(run.max_warmth(who));
+                if !player.is_up() && run.crew[who].warmth >= enough {
                     stand_up(&mut commands, entity, &mut player);
                 }
             }

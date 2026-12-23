@@ -34,6 +34,8 @@ pub struct Player {
     pub stance: Stance,
     /// A stranger has hold of them.
     pub held: bool,
+    /// Seconds in which no other stranger gets hold of them.
+    pub slips_for: f32,
     /// The sledge whose rope they have over the shoulder.
     pub rope: Option<Entity>,
     /// Waiting at the bunk for the other one.
@@ -62,6 +64,7 @@ impl Player {
             dazed: 0.0,
             stance: Stance::Up,
             held: false,
+            slips_for: 0.0,
             rope: None,
             resting: false,
         }
@@ -189,6 +192,7 @@ pub fn walk(
     for (mut player, mut pos, controls) in &mut players {
         player.swing = (player.swing - dt).max(0.0);
         player.dazed = (player.dazed - dt).max(0.0);
+        player.slips_for = (player.slips_for - dt).max(0.0);
 
         let direction = screen_to_tile_direction(controls.walk);
         let stuck = player.dazed > 0.0 || player.stance == Stance::Lost;
