@@ -13,7 +13,7 @@ use crate::{
     menu::Menu,
     player::Player,
     run::{CROSSING_SECONDS, Destination, Ending, Journey, LEG_SECONDS, Run, Screen},
-    sky::daylight,
+    sky::{Sky, daylight},
     stops::{AtStop, indoors, spawn_stop},
     train::{BELONGINGS, DOOR_Y, TRAIN_WIDTH},
     view::{Focus, Mood, Outlook, TITLE_VIEW},
@@ -30,6 +30,8 @@ pub const TUNNEL_SECONDS: f32 = 3.4;
 /// Seconds before arrival at which the middle of a tunnel is reached.
 const TUNNELS: [f32; 1] = [LEG_SECONDS * 0.6];
 const CROSSING_TUNNELS: [f32; 2] = [CROSSING_SECONDS * 0.8, CROSSING_SECONDS * 0.4];
+/// Late dusk, when the lamps already count and the ruins still throw long shadows.
+const TITLE_HOUR: f32 = 16.5;
 const WAKE_AT: f32 = 12.0;
 /// Hours on the clock for each second at a stop.
 const HOURS_PER_SECOND: f32 = 0.03;
@@ -291,30 +293,29 @@ fn tunnel_darkness(journey: Journey) -> f32 {
 
 pub fn set_mood(
     time: Res<Time>,
-    outlook: Res<Outlook>,
+    (screen, outlook): (Res<State<Screen>>, Res<Outlook>),
     run: Res<Run>,
     motion: Res<Motion>,
     blackout: Res<Blackout>,
     mut effects: ResMut<Effects>,
-    player: Query<(&Player, &Pos)>,
+    player: Query<&Pos, With<Player>>,
     mut mood: ResMut<Mood>,
     mut focus: ResMut<Focus>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    let (aboard, at) = match (outlook.0, player.single()) {
-        (None, Ok((player, pos))) => (player.aboard, pos.tile),
-        (outlook, _) => (false, outlook.unwrap_or(TITLE_VIEW)),
+    let title = *screen.get() == Screen::Title;
+    let at = match (outlook.0, player.single()) {
+        (None, Ok(pos)) => pos.tile,
+        (outlook, _) => outlook.unwrap_or(TITLE_VIEW),
     };
     let storm = ((motion.outside_for - STORM_AFTER) / 8.0).clamp(0.0, 1.0);
-    let dusk = Vec3::new(0.21, 0.30, 0.42) * (0.55 + 0.9 * daylight(run.hour));
-    let ambient = if aboard {
-        Vec3::new(0.13, 0.18, 0.28)
-    } else {
-        dusk.lerp(Vec3::new(0.12, 0.17, 0.25), storm)
-    };
+    let hour = if title { TITLE_HOUR } else { run.hour };
     let tunnel = tunnel_darkness(run.journey);
+    let outside = 1.0 - tunnel * 0.98;
     mood.tunnel = tunnel;
-    mood.ambient = ambient * (1.0 - tunnel * 0.97);
+    mood.sky = Sky::at(hour).clouded(storm).dimmed(outside);
+    mood.indoors =
+        Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour)) * outside;
     let settled = (mood.fade - dt * 2.6).max(0.0);
     mood.fade = blackout
         .darkness()

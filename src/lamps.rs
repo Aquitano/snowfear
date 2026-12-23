@@ -1,0 +1,296 @@
+//! Chooses which lights shine on the canvas and which of them throw shadows. A figure only ever has
+//! one shadow, because with two it looks like two figures.
+
+use bevy::{prelude::*, render::render_resource::TextureFormat};
+
+use crate::{
+    art::{
+        models::{CEILING, FLOOR},
+        raster::image_of,
+    },
+    iso::{Layer, Pos, project},
+    player::Player,
+    relief::Footprints,
+    ride::{Late, Ride},
+    strangers::Stranger,
+    train::{CAR_LENGTH, TRAIN_WIDTH},
+    view::{Glow, Mood, WorldCamera},
+};
+
+pub const MAX_LAMPS: usize = 24;
+pub const MAX_FIGURES: usize = 6;
+/// A pool of light reaches this much farther across the canvas than over the ground.
+const CANVAS_PER_PIXEL: f32 = std::f32::consts::SQRT_2;
+
+/// Lights up what is around it without throwing shadows.
+#[derive(Component)]
+pub struct Soft;
+
+/// Stands for the light of a car that falls out through its windows. It hangs high enough to put
+/// the windows on the snow close to the train.
+#[derive(Component)]
+pub struct ThroughWindows;
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Reach {
+    /// Everything that is not in the train.
+    Outdoors,
+    /// The inside of the train.
+    Indoors,
+    ThroughWindows,
+}
+
+pub struct Lamp {
+    entity: Entity,
+    /// In pixels of model space, 16 to a tile.
+    pub place: Vec3,
+    pub radius: f32,
+    pub color: Vec3,
+    pub power: f32,
+    /// The same without flicker.
+    steady: f32,
+    pub halo_radius: f32,
+    pub halo_power: f32,
+    pub reach: Reach,
+    pub casts: bool,
+}
+
+#[derive(Resource, Default, Deref, DerefMut)]
+pub struct Lamps(Vec<Lamp>);
+
+fn is_in_train(tile: Vec2, height: f32) -> bool {
+    (0.0..TRAIN_WIDTH).contains(&tile.x) && tile.y > 0.0 && (FLOOR..CEILING).contains(&height)
+}
+
+pub fn gather_lamps(
+    mood: Res<Mood>,
+    time: Res<Time>,
+    ride: Res<Ride>,
+    camera: Single<(&Transform, &Camera), With<WorldCamera>>,
+    glows: Query<(
+        Entity,
+        &Pos,
+        &Glow,
+        &InheritedVisibility,
+        Option<&Layer>,
+        (Has<Late>, Has<Soft>, Has<ThroughWindows>),
+    )>,
+    mut lamps: ResMut<Lamps>,
+) {
+    let (camera, view) = *camera;
+    let half = view.physical_target_size().unwrap_or_default().as_vec2() / 2.0;
+    let seconds = time.elapsed_secs();
+    let mut found = Vec::new();
+    for (entity, pos, glow, visible, layer, (late, soft, through_windows)) in &glows {
+        let dimmed = if glow.in_train {
+            1.0 - mood.tunnel
+        } else {
+            1.0
+        };
+        let steady = glow.power * dimmed;
+        let floor = pos.height + layer.map_or(0.0, |layer| ride.lift(*layer, late));
+        let away = project(pos.tile, floor) - camera.translation.truncate();
+        if !visible.get() || steady < 0.01 || away.abs().cmpgt(half + glow.radius).any() {
+            continue;
+        }
+        let height = floor + glow.halo.map_or(glow.lift, |halo| halo.lift);
+        let phase = entity.index_u32() as f32 * 1.7;
+        let flicker = ((seconds * 9.0 + phase).sin() + (seconds * 23.0 + phase * 2.0).sin()) * 0.5;
+        let lamp = Lamp {
+            entity,
+            place: (pos.tile * 16.0).extend(height),
+            radius: glow.radius / CANVAS_PER_PIXEL,
+            color: glow.color,
+            power: steady * (1.0 + flicker * glow.flicker),
+            steady,
+            halo_radius: glow.halo.map_or(1.0, |halo| halo.radius),
+            halo_power: glow.halo.map_or(0.0, |halo| halo.power * dimmed),
+            reach: match (through_windows, is_in_train(pos.tile, height)) {
+                (true, _) => Reach::ThroughWindows,
+                (_, true) => Reach::Indoors,
+                _ => Reach::Outdoors,
+            },
+            casts: !soft,
+        };
+        found.push((away.length() - glow.radius, lamp));
+    }
+    found.sort_by(|(a, _), (b, _)| a.total_cmp(b));
+    found.truncate(MAX_LAMPS);
+    lamps.0 = found.into_iter().map(|(_, lamp)| lamp).collect();
+
+    // In each car only the strongest lamp throws shadows. In a tunnel that is the stove.
+    let indoors: Vec<(Entity, f32, f32)> = lamps
+        .iter()
+        .filter(|lamp| lamp.reach == Reach::Indoors && lamp.casts)
+        .map(|lamp| (lamp.entity, lamp.place.y, lamp.steady))
+        .collect();
+    for lamp in lamps.iter_mut().filter(|lamp| lamp.reach == Reach::Indoors) {
+        lamp.casts &= !indoors.iter().any(|&(other, y, steady)| {
+            other != lamp.entity
+                && steady > lamp.steady
+                && (y - lamp.place.y).abs() < CAR_LENGTH * 16.0
+        });
+    }
+}
+
+/// The one light in which a figure throws a shadow.
+#[derive(Component, Default)]
+pub struct Shade {
+    /// The sun or moon if there is no lamp.
+    lamp: Option<Entity>,
+    strength: f32,
+}
+
+/// Another light has to be this much stronger before the shadow changes over to it.
+const CLEARLY_STRONGER: f32 = 1.3;
+const FADES_PER_SECOND: f32 = 4.0;
+
+pub fn choose_shades(
+    mood: Res<Mood>,
+    time: Res<Time>,
+    lamps: Res<Lamps>,
+    mut figures: Query<(&Pos, &mut Shade)>,
+) {
+    for (pos, mut shade) in &mut figures {
+        let in_train = is_in_train(pos.tile, pos.height + 1.0);
+        let place = pos.tile * 16.0;
+        let strength = |lamp: &Lamp| {
+            let near = 1.0 - (lamp.place.truncate().distance(place) / lamp.radius).min(1.0);
+            lamp.steady * near * near * (3.0 - 2.0 * near)
+        };
+        let beam = (!in_train).then_some((None, mood.sky.beam.max_element()));
+        let reach = if in_train {
+            Reach::Indoors
+        } else {
+            Reach::Outdoors
+        };
+        let from_lamps = lamps
+            .iter()
+            .filter(|lamp| lamp.casts && lamp.reach == reach)
+            .map(|lamp| (Some(lamp.entity), strength(lamp)));
+        let lights: Vec<_> = beam.into_iter().chain(from_lamps).collect();
+        let Some(&(best, best_strength)) = lights.iter().max_by(|a, b| a.1.total_cmp(&b.1)) else {
+            shade.strength = 0.0;
+            continue;
+        };
+        let now = lights
+            .iter()
+            .find(|(lamp, _)| *lamp == shade.lamp)
+            .map_or(0.0, |(_, strength)| *strength);
+        let fade = FADES_PER_SECOND * time.delta_secs();
+        if best == shade.lamp || now * CLEARLY_STRONGER > best_strength {
+            shade.strength = (shade.strength + fade).min(1.0);
+        } else {
+            shade.strength -= fade;
+            if shade.strength <= 0.0 || now == 0.0 {
+                *shade = Shade {
+                    lamp: best,
+                    strength: 0.0,
+                };
+            }
+        }
+    }
+}
+
+/// Columns along one side of the picture of a figure seen from above.
+const FIGURE_SIDE: i32 = 32;
+
+pub struct Figure {
+    /// Where it stands, in pixels of model space.
+    pub place: Vec3,
+    /// From there to its first column, in columns.
+    pub corner: IVec2,
+    /// Index of the light in which it throws a shadow, `MAX_LAMPS` for the sun or moon.
+    pub lamp: usize,
+    pub strength: f32,
+}
+
+/// The people in sight and what they look like from above, side by side in one image.
+#[derive(Resource)]
+pub struct Figures {
+    pub all: Vec<Figure>,
+    pub columns: Handle<Image>,
+}
+
+impl FromWorld for Figures {
+    fn from_world(world: &mut World) -> Self {
+        Self {
+            all: Vec::new(),
+            columns: world.resource_mut::<Assets<Image>>().add(Image::default()),
+        }
+    }
+}
+
+pub fn gather_figures(
+    camera: Single<&Transform, With<WorldCamera>>,
+    lamps: Res<Lamps>,
+    footprints: Res<Footprints>,
+    mut images: ResMut<Assets<Image>>,
+    mut figures: ResMut<Figures>,
+    people: Query<(&Pos, &Sprite, &Shade, &InheritedVisibility)>,
+    mut drawn: Local<Vec<AssetId<Image>>>,
+) {
+    let center = camera.translation.truncate();
+    let away = |pos: &Pos| project(pos.tile, pos.height).distance_squared(center);
+    let mut near: Vec<_> = people
+        .iter()
+        .filter(|(.., visible)| visible.get())
+        .filter(|(_, sprite, ..)| footprints.contains_key(&sprite.image.id()))
+        .collect();
+    near.sort_by(|(a, ..), (b, ..)| away(a).total_cmp(&away(b)));
+    near.truncate(MAX_FIGURES);
+    figures.all = near
+        .iter()
+        .map(|(pos, sprite, shade, _)| Figure {
+            place: (pos.tile * 16.0).extend(pos.height),
+            corner: footprints[&sprite.image.id()].corner,
+            lamp: shade
+                .lamp
+                .and_then(|entity| lamps.iter().position(|lamp| lamp.entity == entity))
+                .unwrap_or(MAX_LAMPS),
+            strength: shade.strength,
+        })
+        .collect();
+
+    let looks: Vec<_> = near
+        .iter()
+        .map(|(_, sprite, ..)| sprite.image.id())
+        .collect();
+    if *drawn == looks {
+        return;
+    }
+    let width = FIGURE_SIDE * MAX_FIGURES as i32;
+    let mut pixels = vec![0; (width * FIGURE_SIDE * 4) as usize];
+    for (index, id) in looks.iter().enumerate() {
+        let footprint = &footprints[id];
+        let size = footprint.size.min(IVec2::splat(FIGURE_SIDE));
+        for y in 0..size.y {
+            for x in 0..size.x {
+                let column = &footprint.columns[(y * footprint.size.x + x) as usize];
+                let texel = (y * width + index as i32 * FIGURE_SIDE + x) as usize * 4;
+                pixels[texel..texel + 4].copy_from_slice(column.solid.as_flattened());
+            }
+        }
+    }
+    *drawn = looks;
+    // The handle is kept alive here, so this cannot fail.
+    let _ = images.insert(
+        figures.columns.id(),
+        image_of(
+            width as u32,
+            FIGURE_SIDE as u32,
+            pixels,
+            TextureFormat::Rgba8Unorm,
+        ),
+    );
+}
+
+pub struct LampsPlugin;
+
+impl Plugin for LampsPlugin {
+    fn build(&self, app: &mut App) {
+        app.init_resource::<Lamps>().init_resource::<Figures>();
+        app.register_required_components::<Player, Shade>();
+        app.register_required_components::<Stranger, Shade>();
+    }
+}

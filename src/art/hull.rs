@@ -165,6 +165,16 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
     bogie(bogie(model, 24.0), CAR - 24.0)
 }
 
+/// A locked car as light meets it.
+pub fn locked_walls() -> Model {
+    Model::new().carved(
+        [FAR, -2.0, 1.0],
+        [NEAR, CAR + 2.0, ROOF],
+        &[NEAR_CHAMFER, FAR_CHAMFER],
+        ARMOUR,
+    )
+}
+
 /// A locked car while the player is inside the train, cut low so that it hides nothing.
 pub fn locked_car() -> Model {
     let top = FLOOR + 8.0;

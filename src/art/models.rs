@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use super::{
     WireState,
     palette::*,
-    raster::{Material, Model, Texture, plain, textured},
+    raster::{Material, Model, Texture, cut, plain, textured},
 };
 use crate::{gear::WIRE_HALF, train::CAR_LENGTH};
 
@@ -26,7 +26,9 @@ const COALS: [u32; 5] = [0x5a1408, 0x8f2410, 0xc9441a, 0xe8672a, 0xffa648];
 
 /// Height of a train floor above the snow.
 pub const FLOOR: f32 = 12.0;
-const CEILING: f32 = FLOOR + 52.0;
+/// Between two windows on the far side of a car.
+const PILLAR: f32 = 8.0;
+pub const CEILING: f32 = FLOOR + 52.0;
 pub const CAR: f32 = CAR_LENGTH * 16.0;
 
 fn legs(model: Model, half: [f32; 2], height: f32, material: Material) -> Model {
@@ -183,6 +185,19 @@ pub fn picture() -> Model {
         .outlined()
 }
 
+/// How far above the floor the bulb of a hanging lamp is.
+pub const HANGING_LAMP: f32 = 38.0;
+
+pub fn hanging_lamp() -> Model {
+    let tin = plain(GREEN).grimy(0.8).rusty(0.3);
+    Model::new()
+        .cylinder([0.0, 0.0, HANGING_LAMP + 6.0], 2, 0.6, 9.0, plain(COAL))
+        .cylinder([0.0, 0.0, HANGING_LAMP + 3.5], 2, 2.0, 2.5, tin)
+        .cylinder([0.0, 0.0, HANGING_LAMP + 1.5], 2, 3.8, 2.0, tin)
+        .ellipsoid([0.0, 0.0, HANGING_LAMP + 0.5], [2.4, 2.4, 2.6], LAMP)
+        .outlined()
+}
+
 pub fn stove() -> Model {
     let iron = plain(IRON).grimy(1.0).rusty(0.5);
     Model::new()
@@ -255,7 +270,7 @@ pub fn doorstep() -> Model {
 
 /// The side door of a car around the place on the platform from which it is used.
 pub fn side_door() -> Model {
-    Model::new().cuboid([-1.0, -14.0, -2.0], [2.0, 14.0, 45.0], FRAME)
+    Model::new().cuboid([1.0, -14.0, -2.0], [4.0, 14.0, 45.0], FRAME)
 }
 
 /// Ice over a door that has not been opened in years.
@@ -300,7 +315,7 @@ pub fn car_shell() -> Model {
         )
         .cylinder([1.2, 0.0, FLOOR + 43.6], 1, 0.9, CAR, FRAME)
         .cuboid([-5.0, -4.0, CEILING], [1.0, CAR, CEILING + 2.0], FROSTED);
-    let pillar = 8.0;
+    let pillar = PILLAR;
     let bay = (CAR - pillar) / 4.0;
     for window in 0..5 {
         let y = window as f32 * bay;
@@ -321,6 +336,47 @@ pub fn car_shell() -> Model {
         model = model
             .cylinder([56.0, y - 11.0, 6.0], 0, 6.0, 8.0, plain(IRON).snowed(0.4))
             .cylinder([56.0, y + 11.0, 6.0], 0, 6.0, 8.0, plain(IRON).snowed(0.4));
+    }
+    model
+}
+
+/// A car as light meets it, whether it is shown cut open or from outside. Only its windows let light
+/// through.
+pub fn car_walls() -> Model {
+    let tin = plain(IRON);
+    let (front, back) = (-3.0, CAR + 3.0);
+    let sides = [
+        cut([1.0, 0.0, 1.0], [69.0, 0.0, CEILING]),
+        cut([-1.0, 0.0, 1.0], [-5.0, 0.0, CEILING]),
+    ];
+    let mut model = Model::new()
+        .cuboid([0.0, 0.0, 2.0], [64.0, CAR, FLOOR], tin)
+        .roofed([0.0, 0.0, CEILING], [69.0, back, CEILING + 1.0])
+        .carved([1.0, 0.0, CEILING], [69.0, back, 80.0], &sides, tin)
+        // Below and above the windows, on both sides.
+        .cuboid([64.0, front, 1.0], [69.0, back, 38.0], tin)
+        .cuboid([64.0, front, 53.0], [69.0, back, CEILING], tin)
+        .cuboid([-4.0, front, 1.0], [0.0, back, FLOOR + 24.0], tin)
+        .cuboid([-4.0, front, FLOOR + 42.0], [0.0, back, CEILING], tin);
+    for (from, to) in [
+        (front, 9.0),
+        (25.0, 42.0),
+        (58.0, 74.0),
+        (90.0, 105.0),
+        (119.0, back),
+    ] {
+        model = model.cuboid([64.0, from, 1.0], [69.0, to, CEILING], tin);
+    }
+    for window in 0..5 {
+        let y = window as f32 * (CAR - PILLAR) / 4.0;
+        model = model.cuboid([-4.0, y, 9.0], [0.0, y + PILLAR, CEILING], tin);
+    }
+    // The ends, with the way through to the next car.
+    for y in [front, CAR] {
+        model = model
+            .cuboid([0.0, y, 9.0], [16.0, y + 3.0, CEILING], tin)
+            .cuboid([48.0, y, 9.0], [64.0, y + 3.0, CEILING], tin)
+            .cuboid([16.0, y, FLOOR + 46.0], [48.0, y + 3.0, CEILING], tin);
     }
     model
 }
@@ -370,6 +426,7 @@ pub fn gangway() -> Model {
         .cuboid([16.0, 0.0, 6.0], [48.0, 16.0, FLOOR], DECK)
         .cuboid([13.0, 0.0, 6.0], [16.0, 16.0, FLOOR + 10.0], bellows)
         .cuboid([48.0, 0.0, 6.0], [51.0, 16.0, FLOOR + 4.0], bellows)
+        .roofed([13.0, 0.0, CEILING], [51.0, 16.0, CEILING + 6.0])
 }
 
 pub fn bunk() -> Model {

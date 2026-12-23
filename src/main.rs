@@ -10,9 +10,11 @@ mod interact;
 mod intro;
 mod iso;
 mod journey;
+mod lamps;
 mod menu;
 mod mouse;
 mod player;
+mod relief;
 mod ride;
 mod room;
 mod run;
@@ -57,7 +59,13 @@ fn main() {
                     ..default()
                 }),
         )
-        .add_plugins((view::ViewPlugin, sound::SoundPlugin, mouse::MousePlugin))
+        .add_plugins((
+            relief::ReliefPlugin,
+            lamps::LampsPlugin,
+            view::ViewPlugin,
+            sound::SoundPlugin,
+            mouse::MousePlugin,
+        ))
         .init_state::<Screen>()
         .insert_resource(Run::new(1))
         .init_resource::<effects::Effects>()
@@ -134,8 +142,10 @@ fn main() {
                 journey::travel.run_if(not(in_state(Screen::Over))),
                 ride::feel_the_rails,
                 room::arrange_belongings,
+                room::swing_lamps,
                 room::show_parts,
                 player::pose_player,
+                player::dim_own_light,
                 strangers::pose_strangers,
                 (
                     traces::breathe,

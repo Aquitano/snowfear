@@ -9,10 +9,11 @@ mod wilds;
 
 use std::collections::HashMap;
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{prelude::*, sprite::Anchor, sprite::SpriteAlphaMode};
 
 use crate::{
     iso,
+    relief::Footprints,
     stops::{self, Stop, paint_ground},
     train::TRAIN_CARS,
 };
@@ -35,6 +36,7 @@ pub enum Look {
     Boots,
     Bucket,
     Lantern,
+    HangingLamp,
     Radio,
     Cactus,
     Coat,
@@ -183,6 +185,9 @@ pub enum Ruin {
     Concrete,
 }
 
+/// Heights stay below 190, so a lower alpha is a hole in the picture.
+pub const SOLID: SpriteAlphaMode = SpriteAlphaMode::Mask(0.2);
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum WireState {
     Set,
@@ -204,6 +209,8 @@ pub struct Picture {
     pub image: Handle<Image>,
     pub origin: Vec2,
     pub size: Vec2,
+    /// Its alpha holds heights. Others are clouds and specks that let the ground shine through.
+    solid: bool,
 }
 
 #[derive(Resource)]
@@ -217,7 +224,14 @@ impl Art {
     pub fn sprite(&self, look: Look) -> (Sprite, Anchor) {
         let picture = &self.0[&look];
         (
-            Sprite::from_image(picture.image.clone()),
+            Sprite {
+                alpha_mode: if picture.solid {
+                    SOLID
+                } else {
+                    SpriteAlphaMode::Blend
+                },
+                ..Sprite::from_image(picture.image.clone())
+            },
             iso::anchor_at(picture.origin, picture.size),
         )
     }
@@ -261,6 +275,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Boots, boots()),
         (Look::Bucket, bucket()),
         (Look::Lantern, lantern()),
+        (Look::HangingLamp, hanging_lamp()),
         (Look::Radio, radio()),
         (Look::Cactus, cactus()),
         (Look::Coat, coat()),
@@ -421,20 +436,35 @@ fn all_models() -> Vec<(Look, Model)> {
 
 pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands) {
     let mut pictures = HashMap::new();
+    let mut footprints = Footprints::default();
     let mut add = |look: Look, (image, origin): (Image, Vec2)| {
         let size = image.size_f32();
         let image = images.add(image);
+        let id = image.id();
+        let solid = !matches!(
+            look,
+            Look::Dot | Look::Streak | Look::Puff(_) | Look::Gust(_)
+        );
         pictures.insert(
             look,
             Picture {
                 image,
                 origin,
                 size,
+                solid,
             },
         );
+        id
     };
     for (look, model) in all_models() {
-        add(look, model.draw());
+        let id = add(look, model.draw());
+        // The cut that shows the inside of the train is not there for the light.
+        let walls = match look {
+            Look::CarShell | Look::ClosedCar { .. } => car_walls(),
+            Look::LockedCar => hull::locked_walls(),
+            _ => model,
+        };
+        footprints.insert(id, walls.footprint());
     }
     let chunk = GROUND_CHUNK * 16.0;
     for kind in 0..SNOWFIELDS {
@@ -456,6 +486,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
     add(Look::Streak, streak());
     commands.insert_resource(Art(pictures));
+    commands.insert_resource(footprints);
 }
 
 /// Noise that repeats every ground chunk, in patches that lie across the screen.

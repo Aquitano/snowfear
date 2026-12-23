@@ -1,30 +1,197 @@
 import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
 
 struct Light {
-    // Canvas position, radius, power.
+    // Position and radius in model space, where a tile is 16 wide.
     place: vec4<f32>,
+    // Color, power.
     color: vec4<f32>,
-    // Canvas position, radius, power of the lit air around the lamp.
+    // Radius and power of the lit air around the lamp, what the lamp reaches, whether it casts shadows.
     halo: vec4<f32>,
 }
 
+struct Figure {
+    // Position in model space, and the light in which it casts a shadow.
+    place: vec4<f32>,
+    // First column of its picture from above, counted from where it stands. How dark its shadow is.
+    corner: vec4<f32>,
+}
+
 struct Lighting {
-    ambient: vec4<f32>,
+    // Light from the open sky, and what is left of it under a roof.
+    fill: vec4<f32>,
+    indoors: vec4<f32>,
+    // Sun or moon, and the direction to it with a length of 1 along the ground.
+    beam: vec4<f32>,
+    beam_from: vec4<f32>,
+    // First column of the relief map and its side.
+    map: vec4<f32>,
+    camera: vec4<f32>,
     // Canvas width and height, cold, fade.
     canvas: vec4<f32>,
-    // Number of lights, seconds.
+    // Number of lights, seconds, number of figures.
     count: vec4<f32>,
     lights: array<Light, 24>,
+    figures: array<Figure, 6>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> lighting: Lighting;
+// Alpha is 1 minus the height of a pixel in 255ths.
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var canvas: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(2) var canvas_sampler: sampler;
+// Bottom and top of up to two solid stretches above each column of ground.
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var solids: texture_2d<f32>;
 // Red is the cold at which the ice reaches a pixel, green its brightness.
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var frost: texture_2d<f32>;
+// Contact shade, the height it lies at, roof. Alpha in the first texels of a block is the highest
+// top in it, the same with roofs, and the distances between which the beam may be blocked. The
+// row below holds the first two for each patch.
+@group(constants::MATERIAL_BIND_GROUP) @binding(4) var floors: texture_2d<f32>;
+
+// For each lamp the distances between which something may stand between a patch and it.
+@group(constants::MATERIAL_BIND_GROUP) @binding(5) var ways: texture_2d<f32>;
+
+// The people in sight, side by side, each like a piece of `solids`.
+@group(constants::MATERIAL_BIND_GROUP) @binding(6) var figures: texture_2d<f32>;
+
+const COLUMN: f32 = 2.0;
+const BLOCK: i32 = 8;
+const PATCH: i32 = 4;
+const STEPS: i32 = 56;
+// A lamp is this large, so its own housing does not put it out.
+const LAMP: f32 = 11.0;
+// Nor does the post it stands on.
+const POST: f32 = 6.0;
+const RIM: f32 = 0.5;
+const PERSON_AT_NIGHT: vec3<f32> = vec3<f32>(0.2, 0.235, 0.29);
+// Between these heights everything under a roof is inside the train.
+const FLOOR: f32 = 10.0;
+const CEILING: f32 = 64.0;
+// Half the width of a car. Light on its way out through a window starts there.
+const HALF_CAR: f32 = 32.0;
+// Lowest and highest place of its windows.
+const WINDOWS: vec2<f32> = vec2<f32>(32.0, 58.0);
+const FIGURE_SIDE: i32 = 32;
+// The number of the light that stands for the sun or moon.
+const BEAM: i32 = 24;
+const INDOORS: f32 = 1.0;
+const THROUGH_WINDOWS: f32 = 2.0;
 
 fn hash(p: vec2<f32>) -> f32 {
     return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.547);
+}
+
+fn column_at(place: vec2<f32>) -> vec2<i32> {
+    return vec2<i32>(floor(place / COLUMN) - lighting.map.xy);
+}
+
+fn is_mapped(column: vec2<i32>) -> bool {
+    return all(column >= vec2<i32>(0)) && all(column < vec2<i32>(i32(lighting.map.z)));
+}
+
+// How far it is from a place in a square of columns to its edge.
+fn way_out(place: vec2<f32>, square: vec2<i32>, side: i32, way: vec2<f32>) -> f32 {
+    let ahead = vec2<f32>(way >= vec2<f32>(0.0));
+    let edge = ((vec2<f32>(square) + ahead) * f32(side) + lighting.map.xy) * COLUMN;
+    let left = abs(edge - place) / (abs(way) + 0.0001);
+    return min(left.x, left.y) + 0.1;
+}
+
+// How far a height is above or below what stands in a column, negative inside it.
+fn gap_to(solid: vec4<f32>, height: f32) -> f32 {
+    if solid.y == 0.0 {
+        return 1000.0;
+    }
+    let low = max(solid.x - height, height - solid.y);
+    let high = max(solid.z - height, height - solid.w);
+    return select(min(low, high), low, solid.w == 0.0);
+}
+
+fn toned(open: f32) -> f32 {
+    // Few tones, like the rest of the picture.
+    return ceil(clamp(open, 0.0, 1.0) * 3.0) / 3.0;
+}
+
+// How much light gets past the people. Nobody casts a shadow on themselves.
+fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, reach: f32, blur: f32, lamp: i32) -> f32 {
+    var past = 1.0;
+    let count = i32(lighting.count.z);
+    for (var i = 0; i < count; i++) {
+        let figure = lighting.figures[i];
+        if i32(figure.place.w) != lamp {
+            continue;
+        }
+        let offset = start - figure.place.xyz;
+        let along = -dot(offset.xy, way);
+        let aside = length(offset.xy + way * along);
+        let is_own = length(place.xy - figure.place.xy) < 9.0 && place.z > figure.place.z + 2.0;
+        if is_own || aside > 24.0 || along < -24.0 || along > reach + 24.0 {
+            continue;
+        }
+        var open = 1.0;
+        var at = max(along - 24.0, 0.0);
+        let end = min(along + 24.0, reach);
+        for (var step = 0; step < 32; step++) {
+            if at >= end || open <= 0.0 {
+                break;
+            }
+            let cell = vec2<i32>(floor((offset.xy + way * at) / COLUMN) - figure.corner.xy);
+            if all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(FIGURE_SIDE)) {
+                let solid = textureLoad(figures, cell + vec2<i32>(i * FIGURE_SIDE, 0), 0) * 255.0;
+                open = min(open, gap_to(solid, offset.z + rise * at) / (blur * at + 0.8));
+            }
+            at += 1.5;
+        }
+        past *= 1.0 - (1.0 - toned(open)) * figure.corner.z;
+    }
+    return past;
+}
+
+// Walks from a point towards a light, along the ground in the direction `way` and up by `rise` per
+// pixel, between two distances. Returns how much of the light gets through. `blur` widens the edge
+// with the distance. `roofs` is 1 when a roof can be in the way.
+fn open_way(start: vec3<f32>, way: vec2<f32>, rise: f32, near: f32, reach: f32, blur: f32, roofs: i32) -> f32 {
+    let stride = min(COLUMN, 2.5 / max(abs(rise), 0.01));
+    var at = near;
+    var open = 1.0;
+    var block = vec2<i32>(-1);
+    var patch_here = vec2<i32>(-1);
+    for (var i = 0; i < STEPS; i++) {
+        if at >= reach {
+            break;
+        }
+        let place = start.xy + way * at;
+        let height = start.z + rise * at;
+        let column = column_at(place);
+        if !is_mapped(column) {
+            break;
+        }
+        if any(column / BLOCK != block) {
+            block = column / BLOCK;
+            let highest = textureLoad(floors, block * BLOCK + vec2<i32>(roofs, 0), 0).a * 255.0;
+            let through = way_out(place, block, BLOCK, way);
+            let edge = blur * (at + through) + 0.8;
+            if min(height, height + rise * min(through, reach - at)) >= highest + edge {
+                at += through;
+                continue;
+            }
+        }
+        if any(column / PATCH != patch_here) {
+            patch_here = column / PATCH;
+            let highest = textureLoad(floors, patch_here * PATCH + vec2<i32>(roofs, 1), 0).a * 255.0;
+            let through = way_out(place, patch_here, PATCH, way);
+            let edge = blur * (at + through) + 0.8;
+            if min(height, height + rise * min(through, reach - at)) >= highest + edge {
+                at += through;
+                continue;
+            }
+        }
+        let solid = textureLoad(solids, column, 0) * 255.0;
+        open = min(open, gap_to(solid, height) / (blur * at + 0.8));
+        if open <= 0.0 {
+            return 0.0;
+        }
+        at += stride;
+    }
+    return toned(open);
 }
 
 // Crystals creep over the picture as the cold rises, and thicken in steps behind their tips.
@@ -44,24 +211,112 @@ fn ice(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let size = lighting.canvas.xy;
     let pixel = floor(mesh.uv * size);
-    let scene = textureSampleLevel(canvas, canvas_sampler, (pixel + 0.5) / size, 0.0).rgb;
+    let scene = textureLoad(canvas, vec2<i32>(pixel), 0);
 
-    var light = lighting.ambient.rgb;
+    let height = round((1.0 - scene.a) * 255.0);
+    let screen = pixel + 0.5 - size / 2.0 + lighting.camera.xy;
+    let place = vec3<f32>(vec2<f32>(0.5, -0.5) * screen.x + screen.y + height, height);
+    // What the viewer sees has free air towards the viewer, so rays start a little closer.
+    let start = place + 3.0;
+
+    let column = clamp(column_at(start.xy), vec2<i32>(0), vec2<i32>(i32(lighting.map.z) - 1));
+    let floor_here = textureLoad(floors, column, 0);
+    let is_indoors = floor_here.b > 0.5 && height > FLOOR && height < CEILING;
+    let under = textureLoad(floors, column_at(place.xy), 0);
+    let on_floor = abs(height - under.g * 255.0) < 1.5;
     var air = vec3<f32>(0.0);
+    var light = select(lighting.fill.rgb, lighting.indoors.rgb, is_indoors);
+    var contact = 1.0 - select(0.0, under.r, on_floor);
+    for (var i = 0; i < i32(lighting.count.z); i++) {
+        let figure = lighting.figures[i].place.xyz;
+        let away = length(place.xy - figure.xy) / 8.5;
+        // People stay a little lighter than the night around them, so nobody comes out of nowhere.
+        let cell = vec2<i32>(floor((place.xy - figure.xy - 1.0) / COLUMN) - lighting.figures[i].corner.xy);
+        if !is_indoors && height > figure.z + 2.0 && all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(FIGURE_SIDE)) {
+            let solid = textureLoad(figures, cell + vec2<i32>(i * FIGURE_SIDE, 0), 0);
+            light = max(light, PERSON_AT_NIGHT * min(lighting.fill.b * 14.0, 1.0) * ceil(solid.y));
+        }
+        if abs(height - figure.z) < 1.5 && away < 1.0 {
+            contact = min(contact, select(0.73, 0.49, away < 0.7));
+        }
+    }
+
+    if any(lighting.beam.rgb > vec3<f32>(0.004)) {
+        let beam_from = lighting.beam_from.xyz;
+        let block = column / BLOCK * BLOCK;
+        let near = textureLoad(floors, block + vec2<i32>(2, 0), 0).a * 255.0 * COLUMN;
+        let far = textureLoad(floors, block + vec2<i32>(3, 0), 0).a * 255.0 * COLUMN;
+        var open = open_way(start, beam_from.xy, beam_from.z, near, far, 0.06, 1);
+        if open > 0.0 && !is_indoors {
+            open *= past_figures(place, start, beam_from.xy, beam_from.z, 200.0, 0.06, BEAM);
+        }
+        let beam = lighting.beam.rgb * open;
+        light += beam;
+        // Edges with nothing right behind them catch the light, which picks figures out of the dark.
+        let towards = normalize(vec2<f32>(beam_from.x - beam_from.y, (beam_from.x + beam_from.y) * 0.5 - beam_from.z));
+        let step = round(towards);
+        let beside = clamp(vec2<i32>(pixel + step), vec2<i32>(0), vec2<i32>(size) - 1);
+        let behind = height - (1.0 - textureLoad(canvas, beside, 0).a) * 255.0;
+        air += beam * RIM * smoothstep(8.0, 14.0, behind * 3.0 - step.y * 2.0);
+    }
     let count = i32(lighting.count.x);
     for (var i = 0; i < count; i++) {
         let source = lighting.lights[i];
-        // Light pools lie on the ground, so they are twice as wide as high.
-        let away = length((pixel - source.place.xy) * vec2<f32>(1.0, 1.7)) / source.place.z;
-        let reach = clamp(1.0 - away, 0.0, 1.0);
-        light += source.color.rgb * source.place.w * reach * reach * (3.0 - 2.0 * reach);
-        let glare = clamp(1.0 - length(pixel - source.halo.xy) / source.halo.z, 0.0, 1.0);
-        air += source.color.rgb * source.halo.w * glare * glare * glare;
+        // The lit air around a lamp hangs in the plane of the lamp, behind whatever is closer.
+        let from_lamp = screen - vec2<f32>(source.place.x - source.place.y, (source.place.x + source.place.y) * 0.5 - source.place.z);
+        let near_lamp = dot(from_lamp, from_lamp) < source.halo.x * source.halo.x;
+        if near_lamp && height < source.place.z - from_lamp.y * 0.67 + 9.0 {
+            let glare = 1.0 - length(from_lamp) / source.halo.x;
+            air += source.color.rgb * source.halo.y * glare * glare * glare;
+        }
+
+        // Walls keep light in or out. What falls through the windows is a light of its own.
+        if is_indoors != (source.halo.z == INDOORS) {
+            continue;
+        }
+        let to_light = source.place.xyz - start;
+        let along = length(to_light.xy);
+        // Above the lamp its light ends sooner.
+        let away = length(vec2<f32>(along, min(to_light.z, 0.0))) / source.place.w;
+        let reach = max(1.0 - away, 0.0);
+        let power = source.color.a * reach * reach * (3.0 - 2.0 * reach);
+        if power < 0.02 {
+            continue;
+        }
+        let flat = max(along, 0.01);
+        var far = max(length(to_light) - LAMP, 0.0) / length(to_light) * along;
+        if !is_indoors {
+            far = min(far, along - POST);
+        }
+        if source.halo.z == THROUGH_WINDOWS {
+            let across = abs(to_light.x);
+            if across < HALF_CAR + 6.0 {
+                continue;
+            }
+            far = along * (across - HALF_CAR) / across;
+            let at_wall = start.z + to_light.z * (across - HALF_CAR) / across;
+            if at_wall < WINDOWS.x || at_wall > WINDOWS.y {
+                continue;
+            }
+        }
+        var open = 1.0;
+        if source.halo.w > 0.0 {
+            let way = to_light.xy / flat;
+            let rise = to_light.z / flat;
+            let blocked = textureLoad(ways, column / PATCH + vec2<i32>(0, i * i32(lighting.map.z) / PATCH), 0).rg * 255.0;
+            if blocked.y > 0.0 {
+                open = open_way(start, way, rise, max(blocked.x, 1.5), min(far, blocked.y), 0.08, 0);
+            }
+            if open > 0.0 {
+                open *= past_figures(place, start, way, rise, far, 0.08, i);
+            }
+        }
+        light += source.color.rgb * power * open;
     }
 
     // A little grain keeps wide pools of light from banding.
     let grain = hash(pixel + floor(lighting.count.y * 12.0)) - 0.5;
-    var color = scene * light * (1.0 + grain * 0.07) + air;
+    var color = scene.rgb * light * contact * (1.0 + grain * 0.07) + air;
     color = mix(vec3<f32>(dot(color, vec3<f32>(0.3, 0.5, 0.2))), color, 0.9);
 
     let center = abs(mesh.uv - 0.5) * 2.0;

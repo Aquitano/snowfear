@@ -3,12 +3,16 @@
 use bevy::prelude::*;
 
 use crate::{
-    art::{Art, Look, models::FLOOR},
+    art::{
+        Art, Look,
+        models::{FLOOR, HANGING_LAMP},
+    },
     ground::Ground,
     interact::Action,
     iso::{Layer, Nudge, Pos},
+    lamps::{Soft, ThroughWindows},
     player::Player,
-    ride::Late,
+    ride::{Late, Ride},
     run::{Disguise, Intruder, Run},
     stops::Hides,
     strangers::spawn_stranger,
@@ -36,10 +40,16 @@ enum When {
     LockedFromInside,
     /// The car is open and the player is inside the train.
     Inside,
+    /// The car is open, wherever the player is.
+    InUse,
     /// Walls that would hide the car ahead.
     InsideThisCarOrBehind,
     Plough(bool),
 }
+
+/// Swings from the ceiling around this place while the train moves.
+#[derive(Component)]
+pub struct Hangs(Vec2);
 
 #[derive(Component, Clone, Copy)]
 pub struct Item {
@@ -64,30 +74,34 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
             art.sprite(Look::Engine { plough }),
         ));
     }
-    for (at, radius, power, halo) in [
-        (Pos::new(3.9, -11.25, 39.0), 160.0, 1.5, 40.0),
-        (Pos::new(4.2, -4.2, 79.0), 70.0, 0.6, 20.0),
-    ] {
-        commands.spawn((
-            crate::InRun,
-            at,
-            Layer::Train,
-            Visibility::default(),
-            Glow {
-                color: COLD_LAMP_COLOR,
-                radius,
-                power,
-                flicker: 0.02,
-                lift: -14.0,
-                in_train: false,
-                halo: Some(Halo {
-                    radius: halo,
-                    power: 0.9,
-                    lift: 0.0,
-                }),
-            },
-        ));
-    }
+    let lamp = |radius, power, halo| Glow {
+        color: COLD_LAMP_COLOR,
+        radius,
+        power,
+        flicker: 0.02,
+        lift: 0.0,
+        in_train: false,
+        halo: Some(Halo {
+            radius: halo,
+            power: 0.9,
+            lift: 0.0,
+        }),
+    };
+    commands.spawn((
+        crate::InRun,
+        Pos::new(3.9, -11.25, 39.0),
+        Layer::Train,
+        Visibility::default(),
+        lamp(190.0, 1.5, 40.0),
+    ));
+    commands.spawn((
+        crate::InRun,
+        Pos::new(4.2, -4.2, 79.0),
+        Layer::Train,
+        Visibility::default(),
+        Soft,
+        lamp(70.0, 0.6, 20.0),
+    ));
 
     for car in 0..CARS {
         spawn_car(commands, art, car);
@@ -110,20 +124,29 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
         ));
         match fixture.look {
             Look::Stove => {
-                entity.insert((
-                    Action::Stove,
+                entity.insert(Action::Stove);
+                // The fire shines from the stove door, so that the stove does not stand in its light.
+                commands.spawn((
+                    crate::InRun,
+                    Shown {
+                        car: fixture.car,
+                        when: When::Inside,
+                    },
+                    Pos::new(fixture.at.tile.x, fixture.at.tile.y + 0.6, FLOOR),
+                    Layer::Train,
+                    Visibility::default(),
                     Embers,
                     Glow {
                         color: Vec3::new(1.0, 0.42, 0.16),
-                        radius: 120.0,
-                        power: 0.7,
-                        flicker: 0.3,
-                        lift: -10.0,
+                        radius: 150.0,
+                        power: 0.85,
+                        flicker: 0.2,
+                        lift: 13.0,
                         in_train: false,
                         halo: Some(Halo {
                             radius: 34.0,
                             power: 0.22,
-                            lift: 14.0,
+                            lift: 13.0,
                         }),
                     },
                 ));
@@ -234,27 +257,53 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         }
     }
 
-    for (y, power) in [(2.4, 1.0), (6.8, 1.0)] {
-        commands.spawn((
-            crate::InRun,
-            Shown {
-                car,
-                when: When::Inside,
-            },
-            Pos::new(2.0, start + y, FLOOR),
-            Layer::Train,
-            Visibility::default(),
-            Glow {
-                color: LAMP_COLOR,
-                radius: 140.0,
-                power,
-                flicker: 0.03,
-                lift: 8.0,
-                in_train: true,
-                halo: None,
-            },
-        ));
-    }
+    // One lamp to a car, so that everything in it has one clear shadow.
+    let rest = Pos::new(2.0, start + 4.6, FLOOR);
+    commands.spawn((
+        crate::InRun,
+        Shown {
+            car,
+            when: When::Inside,
+        },
+        Hangs(rest.tile),
+        rest,
+        Layer::Train,
+        Nudge(0.6),
+        art.sprite(Look::HangingLamp),
+        Glow {
+            color: LAMP_COLOR,
+            radius: 170.0,
+            power: 1.15,
+            flicker: 0.03,
+            lift: HANGING_LAMP,
+            in_train: true,
+            halo: Some(Halo {
+                radius: 16.0,
+                power: 0.35,
+                lift: HANGING_LAMP,
+            }),
+        },
+    ));
+    commands.spawn((
+        crate::InRun,
+        Shown {
+            car,
+            when: When::InUse,
+        },
+        ThroughWindows,
+        rest,
+        Layer::Train,
+        Visibility::default(),
+        Glow {
+            color: LAMP_COLOR,
+            radius: 230.0,
+            power: 1.5,
+            flicker: 0.03,
+            lift: 88.0,
+            in_train: true,
+            halo: None,
+        },
+    ));
 }
 
 /// What a car looks like while nobody is in it, or while it is still locked.
@@ -286,11 +335,10 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
         Nudge(1.0),
         art.sprite(Look::LockedCar),
     ));
-    // Windows, the lamp over the door, and a marker lamp under the hull.
-    for (y, color, radius, power, halo) in [
-        (3.4, LAMP_COLOR, 90.0, 0.55, None),
-        (DOOR_Y, COLD_LAMP_COLOR, 84.0, 0.8, Some((26.0, 0.55, 58.0))),
-        (2.65, COLD_LAMP_COLOR, 40.0, 0.7, Some((12.0, 0.6, 12.0))),
+    // The lamp over the door, and a marker lamp under the hull.
+    for (y, radius, power, lift, halo_radius) in [
+        (DOOR_Y, 84.0, 0.7, 58.0, 26.0),
+        (2.65, 40.0, 0.6, 12.0, 12.0),
     ] {
         commands.spawn((
             crate::InRun,
@@ -301,16 +349,17 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
             Pos::new(4.6, start + y, 0.0),
             Layer::Train,
             Visibility::default(),
+            Soft,
             Glow {
-                color,
+                color: COLD_LAMP_COLOR,
                 radius,
                 power,
                 flicker: 0.03,
-                lift: 6.0,
+                lift,
                 in_train: true,
-                halo: halo.map(|(radius, power, lift)| Halo {
-                    radius,
-                    power,
+                halo: Some(Halo {
+                    radius: halo_radius,
+                    power: 0.55,
                     lift,
                 }),
             },
@@ -334,6 +383,7 @@ pub fn show_parts(
             When::ClosedFromOutside { lit } => !inside && lit == open,
             When::LockedFromInside => inside && !open,
             When::Inside => inside && open,
+            When::InUse => open,
             When::InsideThisCarOrBehind => inside && open && car_at(y) >= shown.car,
             When::Plough(plough) => plough == run.plough,
         };
@@ -424,10 +474,10 @@ pub fn arrange_belongings(
             if belonging.look == Look::Lantern {
                 entity.insert(Glow {
                     color: LAMP_COLOR,
-                    radius: 70.0,
-                    power: 0.5,
+                    radius: 110.0,
+                    power: 0.55,
                     flicker: if fake { 0.0 } else { 0.15 },
-                    lift: 4.0,
+                    lift: 6.0,
                     in_train: true,
                     halo: None,
                 });
@@ -472,5 +522,12 @@ fn without_counters(intruder: Intruder) -> Intruder {
         },
         Intruder::Loose { .. } => Intruder::Loose { stolen: 0 },
         Intruder::Aboard => Intruder::Aboard,
+    }
+}
+
+/// The lamps swing across the car and a little along it.
+pub fn swing_lamps(ride: Res<Ride>, mut lamps: Query<(&Hangs, &mut Pos)>) {
+    for (hangs, mut pos) in &mut lamps {
+        pos.tile = hangs.0 + Vec2::new(0.42, 0.14) * ride.sway;
     }
 }

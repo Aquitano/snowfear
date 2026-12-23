@@ -7,6 +7,7 @@ use crate::{
     gear::Gear,
     ground::Ground,
     iso::{Layer, Pos, screen_to_tile_direction},
+    lamps::Soft,
     menu::Menu,
     mouse::Mouse,
     run::{Loot, Run},
@@ -15,7 +16,7 @@ use crate::{
     strangers::Stranger,
     traces::Treads,
     train::TRAIN_WIDTH,
-    view::Glow,
+    view::{Glow, Mood},
 };
 
 #[derive(Component)]
@@ -40,6 +41,7 @@ pub struct Dropped(pub Loot);
 pub const SWING_SECONDS: f32 = 0.55;
 const SWING_VISIBLE_UNTIL: f32 = 0.3;
 const REACH: f32 = 1.6;
+const OWN_LIGHT: f32 = 0.36;
 pub const FLARE_SECONDS: f32 = 8.0;
 
 pub fn spawn_player(commands: &mut Commands, art: &Art) {
@@ -61,16 +63,23 @@ pub fn spawn_player(commands: &mut Commands, art: &Art) {
             load: 0,
             bar: false,
         }),
+        Soft,
         Glow {
             color: Vec3::new(1.0, 0.82, 0.58),
             radius: 96.0,
-            power: 0.42,
+            power: OWN_LIGHT,
             flicker: 0.05,
             lift: 18.0,
             in_train: false,
             halo: None,
         },
     ));
+}
+
+/// Aboard, the player's own light only shows once the lamps are out.
+pub fn dim_own_light(mood: Res<Mood>, player: Single<(&Player, &mut Glow)>) {
+    let (player, mut glow) = player.into_inner();
+    glow.power = OWN_LIGHT * if player.aboard { mood.tunnel } else { 1.0 };
 }
 
 pub fn walk(

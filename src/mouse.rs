@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use bevy::{input::InputSystems, prelude::*, sprite::Anchor, window::PrimaryWindow};
 
 use crate::{
-    art::{models::FLOOR, raster},
+    art::{SOLID, models::FLOOR, raster},
     ground::Ground,
     hud::pointer::{Pointer, read_pointer},
     interact::{Action, Target, is_on_offer, prompts, reaches},
@@ -401,6 +401,7 @@ fn mark(
         *sprite = Sprite {
             image: outline.clone(),
             color,
+            alpha_mode: SOLID,
             ..source.clone()
         };
     }

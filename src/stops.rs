@@ -11,6 +11,7 @@ use crate::{
     },
     interact::Action,
     iso::{Layer, Nudge, Pos, project},
+    lamps::Soft,
     player::Player,
     run::{Loot, Run},
     strangers::spawn_stranger,
@@ -679,7 +680,7 @@ pub fn spawn_stop(
             b'H' => stand(Look::Tank, IVec2::ONE),
             b'Y' => {
                 let mast = put(Look::RadioMast);
-                commands.entity(mast).insert(Glow {
+                commands.entity(mast).insert(Soft).insert(Glow {
                     color: Vec3::new(1.0, 0.16, 0.12),
                     radius: 60.0,
                     power: 0.25,

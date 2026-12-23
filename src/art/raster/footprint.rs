@@ -1,0 +1,191 @@
+//! What a model covers seen from above, for shadows.
+
+use bevy::prelude::*;
+
+use super::{HIGHEST, Model, Shape};
+
+/// Pixels of model space along one side of a column.
+pub const COLUMN: f32 = 2.0;
+/// Wires and struts thinner than this cast no shadow. Everything else is at least two columns wide,
+/// or its shadow would break up into dots.
+const THINNEST: f32 = 0.75;
+const THIN: f32 = 2.1;
+
+/// Everything above one small square of ground.
+#[derive(Clone, Copy, Default)]
+pub struct Column {
+    /// Bottom and top of up to two solid stretches, from low to high.
+    pub solid: [[u8; 2]; 2],
+    /// How dark the floor is right under and beside a thing.
+    pub contact: u8,
+    pub roofed: bool,
+}
+
+impl Column {
+    /// What is solid here without the roof, which is always the upper stretch.
+    pub fn walls(&self) -> [[u8; 2]; 2] {
+        if self.roofed {
+            [self.solid[0], [0; 2]]
+        } else {
+            self.solid
+        }
+    }
+}
+
+/// Adds a solid stretch above a column. Of three stretches the two closest become one.
+pub fn add_stretch(solid: &mut [[u8; 2]; 2], [bottom, top]: [u8; 2]) {
+    if top <= bottom {
+        return;
+    }
+    let mut parts = [solid[0], solid[1], [bottom, top]];
+    parts.sort_unstable_by_key(|part| if part[1] == 0 { u8::MAX } else { part[0] });
+    let mut joined = [[0; 2]; 3];
+    let mut count = 0;
+    for part in parts.into_iter().filter(|part| part[1] > 0) {
+        if count > 0 && part[0] <= joined[count - 1][1] {
+            joined[count - 1][1] = joined[count - 1][1].max(part[1]);
+        } else {
+            joined[count] = part;
+            count += 1;
+        }
+    }
+    let [a, b, c] = joined;
+    *solid = match count {
+        3 if b[0] - a[1] <= c[0] - b[1] => [[a[0], b[1]], c],
+        3 => [a, [b[0], c[1]]],
+        _ => [a, b],
+    };
+}
+
+/// The columns of a model, `size.x` to a row.
+pub struct Footprint {
+    /// First column, counted from where the model stands.
+    pub corner: IVec2,
+    pub size: IVec2,
+    pub columns: Vec<Column>,
+}
+
+impl Model {
+    pub fn footprint(&self) -> Footprint {
+        let mut bounds = Rect::EMPTY;
+        let mut add = |min: Vec3, max: Vec3| {
+            bounds = bounds.union(Rect::from_corners(min.truncate(), max.truncate()));
+        };
+        for (shape, _) in &self.solids {
+            let (min, max) = shape.extent();
+            add(min, max);
+        }
+        if let Some((min, max)) = self.roof {
+            add(min, max);
+        }
+        if let Some((center, radii)) = self.shadow {
+            add((center - radii).extend(0.0), (center + radii).extend(0.0));
+        }
+        let corner = (bounds.min / COLUMN).floor().as_ivec2();
+        let size = (bounds.max / COLUMN).ceil().as_ivec2() - corner;
+        let columns = (0..size.y)
+            .flat_map(|row| (0..size.x).map(move |column| IVec2::new(column, row)))
+            .map(|cell| self.column((cell + corner).as_vec2() * COLUMN + COLUMN / 2.0))
+            .collect();
+        Footprint {
+            corner,
+            size,
+            columns,
+        }
+    }
+
+    fn column(&self, at: Vec2) -> Column {
+        let mut column = Column::default();
+        let height = |z: f32| z.round().clamp(0.0, HIGHEST as f32) as u8;
+        let mut add = |(bottom, top): (f32, f32)| {
+            add_stretch(&mut column.solid, [height(bottom), height(top)])
+        };
+        for (shape, _) in &self.solids {
+            shape.stretches(at, &mut add);
+        }
+        if let Some((min, max)) = self.roof
+            && Rect::from_corners(min.truncate(), max.truncate()).contains(at)
+        {
+            add((min.z, max.z));
+            column.roofed = true;
+        }
+        let from_middle = self.shadow.map_or(f32::INFINITY, |(center, radii)| {
+            ((at - center) / radii).length()
+        });
+        column.contact = match from_middle {
+            ..0.7 => 130,
+            ..1.0 => 70,
+            _ => 0,
+        };
+        column
+    }
+}
+
+impl Shape {
+    /// Calls `add` with the heights between which the shape is solid above a point.
+    fn stretches(&self, at: Vec2, add: &mut impl FnMut((f32, f32))) {
+        match *self {
+            Shape::Cuboid { min, max, ref cuts } => {
+                if at.cmplt(min.truncate()).any() || at.cmpge(max.truncate()).any() {
+                    return;
+                }
+                let (mut bottom, mut top) = (min.z, max.z);
+                for cut in cuts {
+                    let left = cut.reach - cut.normal.truncate().dot(at);
+                    match cut.normal.z {
+                        0.0 if left < 0.0 => return,
+                        0.0 => {}
+                        up if up > 0.0 => top = top.min(left / up),
+                        down => bottom = bottom.max(left / down),
+                    }
+                }
+                add((bottom, top));
+            }
+            Shape::Ellipsoid { center, radii } => {
+                let inside = 1.0 - ((at - center.truncate()) / radii.truncate()).length_squared();
+                if radii.max_element() > THINNEST && inside > 0.0 {
+                    let half = radii.z * inside.sqrt();
+                    add((center.z - half, center.z + half));
+                }
+            }
+            Shape::Cylinder {
+                base,
+                axis: 2,
+                radius,
+                length,
+            } => {
+                if radius > THINNEST && at.distance(base.truncate()) < radius.max(THIN) {
+                    add((base.z, base.z + length));
+                }
+            }
+            Shape::Cylinder {
+                base,
+                axis,
+                radius,
+                length,
+            } => {
+                let along = at[axis] - base[axis];
+                let aside = at[1 - axis] - base[1 - axis];
+                let wide = radius.max(THIN);
+                if radius > THINNEST && (0.0..length).contains(&along) && aside.abs() < wide {
+                    let half = (wide * wide - aside * aside).sqrt();
+                    add((base.z - half, base.z + half));
+                }
+            }
+            Shape::Capsule { from, to, radius } => {
+                if radius < THINNEST {
+                    return;
+                }
+                let wide = radius.max(THIN);
+                let beads = (from.distance(to) / wide).ceil().max(1.0);
+                for bead in 0..=beads as i32 {
+                    let center = from.lerp(to, bead as f32 / beads);
+                    let inside = wide * wide - at.distance_squared(center.truncate());
+                    if inside > 0.0 {
+                        add((center.z - inside.sqrt(), center.z + inside.sqrt()));
+                    }
+                }
+            }
+        }
+    }
+}

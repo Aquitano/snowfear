@@ -1,6 +1,10 @@
 //! Draws models built from simple solids as isometric pixel sprites.
 //! Model space uses pixels: 16 units per tile along x and y, 1 unit per screen pixel along z.
 
+mod footprint;
+
+pub use footprint::{COLUMN, Footprint, add_stretch};
+
 use super::palette::{COAL, GLASS, LINEN, RUST, SNOW, WOOD};
 use bevy::{
     asset::RenderAssetUsages,
@@ -125,6 +129,42 @@ pub struct Model {
     solids: Vec<(Shape, Material)>,
     outline: bool,
     shadow: Option<(Vec2, Vec2)>,
+    roof: Option<(Vec3, Vec3)>,
+}
+
+impl Shape {
+    fn extent(&self) -> (Vec3, Vec3) {
+        match *self {
+            Shape::Cuboid { min, max, .. } => (min, max),
+            Shape::Ellipsoid { center, radii } => (center - radii, center + radii),
+            Shape::Cylinder {
+                base,
+                axis,
+                radius,
+                length,
+            } => {
+                let mut min = base - Vec3::splat(radius);
+                let mut max = base + Vec3::splat(radius);
+                min[axis] = base[axis];
+                max[axis] = base[axis] + length;
+                (min, max)
+            }
+            Shape::Capsule { from, to, radius } => (
+                from.min(to) - Vec3::splat(radius),
+                from.max(to) + Vec3::splat(radius),
+            ),
+        }
+    }
+
+    fn on_screen(&self) -> Rect {
+        let (min, max) = self.extent();
+        Rect::new(
+            min.x - max.y,
+            (min.x + min.y) / 2.0 - max.z,
+            max.x - min.y,
+            (max.x + max.y) / 2.0 - min.z,
+        )
+    }
 }
 
 struct Hit {
@@ -145,6 +185,12 @@ impl Model {
 
     pub fn shadow(mut self, center: [f32; 2], radii: [f32; 2]) -> Self {
         self.shadow = Some((center.into(), radii.into()));
+        self
+    }
+
+    /// A roof that is cut away in the picture. It still keeps the sky out and casts a shadow.
+    pub fn roofed(mut self, min: [f32; 3], max: [f32; 3]) -> Self {
+        self.roof = Some((min.into(), max.into()));
         self
     }
 
@@ -217,44 +263,14 @@ impl Model {
     }
 
     fn bounds(&self) -> Rect {
-        let mut bounds = Rect::EMPTY;
-        let mut add = |min: Vec3, max: Vec3| {
-            bounds = bounds.union(Rect::new(
-                min.x - max.y,
-                (min.x + min.y) / 2.0 - max.z,
-                max.x - min.y,
-                (max.x + max.y) / 2.0 - min.z,
-            ));
-        };
-        for (shape, _) in &self.solids {
-            match *shape {
-                Shape::Cuboid { min, max, .. } => add(min, max),
-                Shape::Ellipsoid { center, radii } => add(center - radii, center + radii),
-                Shape::Cylinder {
-                    base,
-                    axis,
-                    radius,
-                    length,
-                } => {
-                    let mut min = base - Vec3::splat(radius);
-                    let mut max = base + Vec3::splat(radius);
-                    min[axis] = base[axis];
-                    max[axis] = base[axis] + length;
-                    add(min, max);
-                }
-                Shape::Capsule { from, to, radius } => add(
-                    from.min(to) - Vec3::splat(radius),
-                    from.max(to) + Vec3::splat(radius),
-                ),
-            }
-        }
-        if let Some((center, radii)) = self.shadow {
-            add((center - radii).extend(0.0), (center + radii).extend(0.0));
-        }
+        let origin = Rect::from_corners(Vec2::ZERO, Vec2::ZERO);
+        let bounds =
+            (self.solids.iter()).fold(origin, |bounds, (shape, _)| bounds.union(shape.on_screen()));
         Rect::from_corners(bounds.min.floor() - 2.0, bounds.max.ceil() + 2.0)
     }
 
-    /// Returns the image and the pixel in it that shows model position (0, 0, 0).
+    /// Returns the image and the pixel in it that shows model position (0, 0, 0). The alpha of a
+    /// pixel is 255 minus its height above the floor, so the light pass knows where it is.
     pub fn draw(&self) -> (Image, Vec2) {
         let bounds = self.bounds();
         let (width, height) = (bounds.width() as i32, bounds.height() as i32);
@@ -263,13 +279,18 @@ impl Model {
             let at = bounds.min + Vec2::new(column as f32 + 0.5, row as f32 + 0.5);
             Vec3::new(at.y + at.x / 2.0, at.y - at.x / 2.0, 0.0)
         };
+        let areas: Vec<Rect> = (self.solids.iter())
+            .map(|(shape, _)| shape.on_screen().inflate(0.1))
+            .collect();
         for row in 0..height {
             for column in 0..width {
                 let start = start(column, row);
+                let pixel = bounds.min + Vec2::new(column as f32 + 0.5, row as f32 + 0.5);
                 hits.push(
                     self.solids
                         .iter()
                         .enumerate()
+                        .filter(|(index, _)| areas[*index].contains(pixel))
                         .filter_map(|(index, (shape, _))| Some((index, hit(shape, start)?)))
                         .max_by(|(_, a), (_, b)| a.along.total_cmp(&b.along)),
                 );
@@ -309,18 +330,13 @@ impl Model {
         for row in 0..height {
             for column in 0..width {
                 let Some((index, hit)) = at(column, row) else {
-                    let edge = self.outline
-                        && [(0, 1), (0, -1), (1, 0), (-1, 0)]
-                            .iter()
-                            .any(|(dx, dy)| at(column + dx, row + dy).is_some());
-                    let shadow = self.shadow.map_or(2.0, |(center, radii)| {
-                        ((start(column, row).truncate() - center) / radii).length()
-                    });
-                    pixels.extend(match (edge, shadow) {
-                        (true, _) => [8, 10, 16, 255],
-                        (false, ..0.7) => [6, 11, 20, 130],
-                        (false, ..1.0) => [6, 11, 20, 70],
-                        _ => [0; 4],
+                    let beside = [(0, 1), (0, -1), (1, 0), (-1, 0)]
+                        .iter()
+                        .filter(|_| self.outline)
+                        .find_map(|(dx, dy)| at(column + dx, row + dy));
+                    pixels.extend(match beside {
+                        Some((_, hit)) => [8, 10, 16, solid(hit.along)],
+                        None => [0; 4],
                     });
                     continue;
                 };
@@ -341,11 +357,18 @@ impl Model {
                     occlusion(column, row, hit.along),
                 );
                 let [_, red, green, blue] = color.to_be_bytes();
-                pixels.extend([red, green, blue, 255]);
+                pixels.extend([red, green, blue, solid(hit.along)]);
             }
         }
         (image(width as u32, height as u32, pixels), -bounds.min)
     }
+}
+
+/// Everything above this counts as being at this height.
+const HIGHEST: u8 = 190;
+
+fn solid(height: f32) -> u8 {
+    255 - height.round().clamp(0.0, HIGHEST as f32) as u8
 }
 
 pub fn image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
@@ -367,8 +390,7 @@ pub fn image_of(width: u32, height: u32, pixels: Vec<u8>, format: TextureFormat)
     )
 }
 
-/// Shadows on the ground are fainter than this.
-const SOLID_FROM: u8 = 200;
+const SOLID_FROM: u8 = 255 - HIGHEST;
 
 fn alpha_at(image: &Image, at: IVec2) -> Option<u8> {
     let size = image.size().as_ivec2();
@@ -382,6 +404,9 @@ pub fn is_solid(image: &Image, at: IVec2) -> bool {
     alpha_at(image, at).is_some_and(|alpha| alpha >= SOLID_FROM)
 }
 
+/// A line around a thing counts as this much higher, or the wall right behind it would hide it.
+const NEARER: u8 = 3;
+
 /// A white line, one pixel wide, around what a picture shows.
 pub fn outline_of(picture: &Image) -> Image {
     let size = picture.size();
@@ -394,7 +419,7 @@ pub fn outline_of(picture: &Image) -> Image {
                 .filter(|_| !is_solid(picture, at))
                 .find(|step| is_solid(picture, at + *step))
                 .and_then(|step| alpha_at(picture, at + step));
-            pixels.extend(beside.map_or([0; 4], |alpha| [255, 255, 255, alpha]));
+            pixels.extend(beside.map_or([0; 4], |alpha| [255, 255, 255, alpha - NEARER]));
         }
     }
     image(size.x, size.y, pixels)

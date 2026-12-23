@@ -1,7 +1,7 @@
-//! Renders the world to a small canvas, then lights and enlarges it in one shader pass.
+//! Renders the world to a small canvas, lights it at the same size and then enlarges the result.
 
 use bevy::{
-    asset::embedded_asset,
+    asset::{AssetEventSystems, embedded_asset},
     camera::{RenderTarget, visibility::RenderLayers},
     prelude::*,
     reflect::TypePath,
@@ -13,28 +13,49 @@ use bevy::{
 
 use crate::{
     frost::frost_image,
-    iso::{Layer, Pos, project},
+    iso::{Pos, project},
+    lamps::{Figures, Lamps, MAX_FIGURES, MAX_LAMPS, choose_shades, gather_figures, gather_lamps},
     player::Player,
-    ride::{Late, Ride},
+    relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
+    sky::Sky,
 };
 
 const SCREEN: RenderLayers = RenderLayers::layer(1);
+const LIGHT_TABLE: RenderLayers = RenderLayers::layer(2);
 /// The canvas is about this high, so a person fills a bit under a fifth of the screen.
 const CANVAS_HEIGHT: f32 = 240.0;
 const CANVAS_MIN_WIDTH: f32 = 340.0;
-const MAX_LIGHTS: usize = 24;
 
 pub struct ViewPlugin;
 
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "light.wesl");
-        app.add_plugins(Material2dPlugin::<LightMaterial>::default())
-            .init_resource::<Mood>()
-            .init_resource::<Focus>()
-            .init_resource::<Outlook>()
-            .add_systems(PreStartup, spawn_cameras)
-            .add_systems(PostUpdate, (fit_canvas, aim_camera, shine).chain());
+        embedded_asset!(app, "enlarge.wesl");
+        app.add_plugins((
+            Material2dPlugin::<LightMaterial>::default(),
+            Material2dPlugin::<EnlargeMaterial>::default(),
+        ))
+        .init_resource::<Mood>()
+        .init_resource::<Focus>()
+        .init_resource::<Outlook>()
+        .add_systems(PreStartup, spawn_cameras)
+        .add_systems(
+            PostUpdate,
+            (
+                fit_canvas,
+                aim_camera,
+                gather_lamps,
+                choose_shades,
+                gather_figures,
+                map_surroundings,
+                look_around_lamps,
+                shine,
+            )
+                .chain()
+                .before(TransformSystems::Propagate)
+                .before(AssetEventSystems),
+        );
     }
 }
 
@@ -46,7 +67,7 @@ pub struct Glow {
     pub radius: f32,
     pub power: f32,
     pub flicker: f32,
-    /// Height above the entity in pixels.
+    /// Height above the entity in pixels, for lights without a halo.
     pub lift: f32,
     /// Goes out in tunnels.
     pub in_train: bool,
@@ -58,13 +79,15 @@ pub struct Glow {
 pub struct Halo {
     pub radius: f32,
     pub power: f32,
-    /// Height of the lamp above the entity in pixels.
+    /// Height of the lamp above the entity in pixels. The light of the lamp comes from there too.
     pub lift: f32,
 }
 
 #[derive(Resource)]
 pub struct Mood {
-    pub ambient: Vec3,
+    pub sky: Sky,
+    /// Light without a source in roofed places.
+    pub indoors: Vec3,
     /// 1 = every lamp in the train is out.
     pub tunnel: f32,
     /// Frost creeping in from the screen edges, 0 to 1.
@@ -77,7 +100,8 @@ pub struct Mood {
 impl Default for Mood {
     fn default() -> Self {
         Self {
-            ambient: Vec3::ONE,
+            sky: Sky::default(),
+            indoors: Vec3::ZERO,
             tunnel: 0.0,
             cold: 0.0,
             fade: 1.0,
@@ -99,19 +123,39 @@ pub const TITLE_VIEW: Vec2 = Vec2::new(6.0, -8.5);
 
 #[derive(ShaderType, Clone, Copy, Default, Debug)]
 struct Light {
+    /// Position and radius in pixels of model space.
     place: Vec4,
+    /// And power.
     color: Vec4,
+    /// Radius and power of the halo, what the lamp reaches, whether it throws shadows.
     halo: Vec4,
+}
+
+#[derive(ShaderType, Clone, Copy, Default, Debug)]
+struct Figure {
+    /// Position in model space, and the light in which it throws a shadow.
+    place: Vec4,
+    /// First column, and how dark the shadow is.
+    corner: Vec4,
 }
 
 #[derive(ShaderType, Clone, Debug, Default)]
 struct Lighting {
-    ambient: Vec4,
+    fill: Vec4,
+    indoors: Vec4,
+    beam: Vec4,
+    /// Where the beam comes from. The first two parts have a length of 1.
+    beam_from: Vec4,
+    /// First column of the relief map and its side.
+    map: Vec4,
+    /// Position of the canvas centre on the screen plane of the world.
+    camera: Vec4,
     /// Canvas width and height, cold, fade.
     canvas: Vec4,
-    /// Number of lights, seconds.
+    /// Number of lights, seconds, number of figures.
     count: Vec4,
-    lights: [Light; MAX_LIGHTS],
+    lights: [Light; MAX_LAMPS],
+    figures: [Figure; MAX_FIGURES],
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -119,10 +163,17 @@ struct LightMaterial {
     #[uniform(0)]
     lighting: Lighting,
     #[texture(1)]
-    #[sampler(2)]
     canvas: Handle<Image>,
+    #[texture(2)]
+    solids: Handle<Image>,
     #[texture(3)]
     frost: Handle<Image>,
+    #[texture(4)]
+    floors: Handle<Image>,
+    #[texture(5)]
+    ways: Handle<Image>,
+    #[texture(6)]
+    figures: Handle<Image>,
 }
 
 impl Material2d for LightMaterial {
@@ -131,9 +182,30 @@ impl Material2d for LightMaterial {
     }
 }
 
+/// Shows the lit canvas in the window.
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+struct EnlargeMaterial {
+    #[texture(0)]
+    canvas: Handle<Image>,
+}
+
+impl Material2d for EnlargeMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://snowfear/enlarge.wesl".into()
+    }
+}
+
 #[derive(Component)]
 pub struct WorldCamera;
 
+#[derive(Component)]
+struct LightCamera;
+
+/// The quad on which the light pass is drawn.
+#[derive(Component)]
+struct LightTable;
+
+/// The quad that shows the lit canvas in the window.
 #[derive(Component)]
 struct Canvas;
 
@@ -143,15 +215,19 @@ fn canvas_image(size: UVec2) -> Image {
 
 fn spawn_cameras(
     mut commands: Commands,
+    map: Res<ReliefMap>,
+    figures: Res<Figures>,
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<LightMaterial>>,
+    mut light_materials: ResMut<Assets<LightMaterial>>,
+    mut enlarge_materials: ResMut<Assets<EnlargeMaterial>>,
 ) {
-    let canvas = images.add(canvas_image(UVec2::new(427, 240)));
+    let size = UVec2::new(427, 240);
+    let [canvas, lit] = [(); 2].map(|_| images.add(canvas_image(size)));
     commands.spawn((
         Camera2d,
         Camera {
-            order: -1,
+            order: -2,
             clear_color: ClearColorConfig::Custom(Color::srgb_u8(60, 80, 100)),
             ..default()
         },
@@ -159,15 +235,37 @@ fn spawn_cameras(
         Msaa::Off,
         WorldCamera,
     ));
-    commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera, SCREEN));
     commands.spawn((
-        Canvas,
-        Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))),
-        MeshMaterial2d(materials.add(LightMaterial {
+        Camera2d,
+        Camera {
+            order: -1,
+            ..default()
+        },
+        RenderTarget::Image(lit.clone().into()),
+        Msaa::Off,
+        LightCamera,
+        LIGHT_TABLE,
+    ));
+    commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera, SCREEN));
+    let quad = meshes.add(Rectangle::new(1.0, 1.0));
+    commands.spawn((
+        LightTable,
+        Mesh2d(quad.clone()),
+        MeshMaterial2d(light_materials.add(LightMaterial {
             lighting: Lighting::default(),
             canvas,
+            solids: map.solids.clone(),
             frost: images.add(frost_image(UVec2::splat(2))),
+            floors: map.floors.clone(),
+            ways: map.ways.clone(),
+            figures: figures.columns.clone(),
         })),
+        LIGHT_TABLE,
+    ));
+    commands.spawn((
+        Canvas,
+        Mesh2d(quad),
+        MeshMaterial2d(enlarge_materials.add(EnlargeMaterial { canvas: lit })),
         SCREEN,
     ));
 }
@@ -190,9 +288,15 @@ pub fn under_cursor(cursor: Vec2, window: &Window, camera: &Transform) -> Vec2 {
 fn fit_canvas(
     window: Single<&Window, With<PrimaryWindow>>,
     mut world_camera: Single<&mut RenderTarget, With<WorldCamera>>,
-    canvas: Single<(&mut Transform, &MeshMaterial2d<LightMaterial>), With<Canvas>>,
+    mut light_camera: Single<&mut RenderTarget, (With<LightCamera>, Without<WorldCamera>)>,
+    table: Single<(&mut Transform, &MeshMaterial2d<LightMaterial>), With<LightTable>>,
+    canvas: Single<
+        (&mut Transform, &MeshMaterial2d<EnlargeMaterial>),
+        (With<Canvas>, Without<LightTable>),
+    >,
     mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<LightMaterial>>,
+    mut light_materials: ResMut<Assets<LightMaterial>>,
+    mut enlarge_materials: ResMut<Assets<EnlargeMaterial>>,
     mut fitted: Local<(UVec2, f32)>,
 ) {
     let physical = window.physical_size();
@@ -204,14 +308,20 @@ fn fit_canvas(
     let zoom = zoom(physical);
     // An even canvas keeps the world camera on whole pixels.
     let size = (physical.as_vec2() / zoom / 2.0).ceil().as_uvec2() * 2;
-    let image = images.add(canvas_image(size));
-    **world_camera = RenderTarget::Image(image.clone().into());
-    let (mut transform, material) = canvas.into_inner();
-    if let Some(mut material) = materials.get_mut(&material.0) {
-        material.canvas = image;
+    let [world, lit] = [(); 2].map(|_| images.add(canvas_image(size)));
+    **world_camera = RenderTarget::Image(world.clone().into());
+    **light_camera = RenderTarget::Image(lit.clone().into());
+    let (mut transform, material) = table.into_inner();
+    if let Some(mut material) = light_materials.get_mut(&material.0) {
+        material.canvas = world;
         material.frost = images.add(frost_image(size));
         material.lighting.canvas.x = size.x as f32;
         material.lighting.canvas.y = size.y as f32;
+    }
+    transform.scale = size.as_vec2().extend(1.0);
+    let (mut transform, material) = canvas.into_inner();
+    if let Some(mut material) = enlarge_materials.get_mut(&material.0) {
+        material.canvas = lit;
     }
     let pixel = zoom / window.scale_factor();
     transform.scale = (size.as_vec2() * pixel).extend(1.0);
@@ -243,62 +353,48 @@ pub fn aim_camera(
 fn shine(
     mood: Res<Mood>,
     time: Res<Time>,
+    lamps: Res<Lamps>,
+    figures: Res<Figures>,
+    map: Res<ReliefMap>,
     camera: Single<&Transform, With<WorldCamera>>,
-    ride: Res<Ride>,
-    glows: Query<(
-        Entity,
-        &Pos,
-        &Glow,
-        &InheritedVisibility,
-        Option<&Layer>,
-        Has<Late>,
-    )>,
     mut materials: ResMut<Assets<LightMaterial>>,
 ) {
     let Some((_, material)) = materials.iter_mut().next() else {
         return;
     };
-    let seconds = time.elapsed_secs();
     let lighting = &mut material.lighting;
-    let center = lighting.canvas.xy() / 2.0;
-    let mut lights: Vec<Light> = glows
-        .iter()
-        .filter(|(_, _, _, visible, ..)| visible.get())
-        .filter_map(|(entity, pos, glow, _, layer, late)| {
-            let lifted = pos.height + layer.map_or(0.0, |layer| ride.lift(*layer, late));
-            let offset = project(pos.tile, lifted + glow.lift) - camera.translation.truncate();
-            let at = Vec2::new(center.x + offset.x, center.y - offset.y);
-            let phase = entity.index_u32() as f32 * 1.7;
-            let flicker =
-                ((seconds * 9.0 + phase).sin() + (seconds * 23.0 + phase * 2.0).sin()) * 0.5;
-            let dimmed = if glow.in_train {
-                1.0 - mood.tunnel
-            } else {
-                1.0
-            };
-            let power = glow.power * (1.0 + flicker * glow.flicker) * dimmed;
-            let on_screen = at.cmpge(-Vec2::splat(glow.radius)).all()
-                && at.cmple(center * 2.0 + glow.radius).all();
-            let halo = glow.halo.map_or(Vec4::new(0.0, 0.0, 1.0, 0.0), |halo| {
-                let lift = halo.lift - glow.lift;
-                Vec4::new(at.x, at.y - lift, halo.radius, halo.power * dimmed)
-            });
-            (on_screen && power > 0.01).then(|| Light {
-                place: Vec4::new(at.x, at.y, glow.radius, power),
-                color: glow.color.extend(0.0),
-                halo,
-            })
-        })
-        .collect();
-    lights.sort_by(|a, b| {
-        let distance = |light: &Light| light.place.xy().distance(center) - light.place.z;
-        distance(a).total_cmp(&distance(b))
-    });
-    lights.truncate(MAX_LIGHTS);
-    lighting.ambient = mood.ambient.extend(1.0);
+    let Sky { fill, beam, from } = mood.sky;
+    let center = camera.translation.truncate();
+    lighting.fill = fill.extend(0.0);
+    lighting.indoors = mood.indoors.extend(0.0);
+    lighting.beam = beam.extend(0.0);
+    lighting.beam_from = (from / from.truncate().length()).extend(0.0);
+    lighting.map = map.corner.as_vec2().extend(MAP_SIDE as f32).extend(0.0);
+    lighting.camera = Vec4::new(center.x, -center.y, 0.0, 0.0);
     lighting.canvas.z = mood.cold;
     lighting.canvas.w = mood.fade;
-    lighting.count = Vec4::new(lights.len() as f32, seconds, 0.0, 0.0);
-    lighting.lights = [Light::default(); MAX_LIGHTS];
-    lighting.lights[..lights.len()].copy_from_slice(&lights);
+    lighting.count = Vec4::new(
+        lamps.len() as f32,
+        time.elapsed_secs(),
+        figures.all.len() as f32,
+        0.0,
+    );
+    for (light, lamp) in lighting.lights.iter_mut().zip(&**lamps) {
+        *light = Light {
+            place: lamp.place.extend(lamp.radius),
+            color: lamp.color.extend(lamp.power),
+            halo: Vec4::new(
+                lamp.halo_radius,
+                lamp.halo_power,
+                lamp.reach as u8 as f32,
+                lamp.casts as u8 as f32,
+            ),
+        };
+    }
+    for (place, figure) in lighting.figures.iter_mut().zip(&figures.all) {
+        *place = Figure {
+            place: figure.place.extend(figure.lamp as f32),
+            corner: figure.corner.as_vec2().extend(figure.strength).extend(0.0),
+        };
+    }
 }

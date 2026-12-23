@@ -1,11 +1,12 @@
 //! World space is measured in tiles: +x runs to the lower right of the screen, +y to the lower left.
 //! The train lies along y with its nose at y = 0, so it drives towards the upper right.
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 
 use crate::{
     journey::Motion,
     player::Player,
+    relief::GHOST,
     ride::{Late, Ride},
 };
 
@@ -83,12 +84,13 @@ pub fn place_sprites(
         Has<Player>,
         &mut Transform,
         Option<&mut Mesh2d>,
+        Option<&mut MeshTag>,
     )>,
 ) {
     // The land scrolls in one piece. Rounded one by one, its parts would shiver against each other.
     let scroll = project(Vec2::Y * motion.odometer, 0.0);
     let scroll_rest = scroll - scroll.round();
-    for (pos, layer, nudge, late, is_player, mut transform, mut mesh) in &mut sprites {
+    for (pos, layer, nudge, late, is_player, mut transform, mut mesh, tag) in &mut sprites {
         let shift = match layer {
             Layer::Train | Layer::TrainFront => Vec2::Y * ride.lift(*layer, late),
             _ if is_player => Vec2::ZERO,
@@ -98,6 +100,11 @@ pub fn place_sprites(
         let nudge = nudge.map_or(0.0, |nudge| nudge.0);
         let target = at.extend(depth(pos.tile, *layer, nudge));
         set_place(&mut transform, mesh.as_mut(), target);
+        if let Some(mut tag) = tag {
+            tag.set_if_neq(MeshTag::new(
+                **tag & GHOST | pos.height.max(0.0).round() as u32,
+            ));
+        }
     }
 }
 
