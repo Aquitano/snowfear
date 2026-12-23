@@ -1,6 +1,6 @@
 # The opening
 
-About half a minute in the normal game world, the first time a run begins. It plays after the kit page and hands over to the player without a cut. ESC, SPACE, E, Enter or a click skips it. It never plays twice in one session, and never before the replay key is pressed. The beats are in `src/intro.rs`.
+About half a minute in the normal game world, the first time a run begins. It hands over to the player without a cut. ESC, SPACE, E, Enter or a click skips it. It never plays twice in one session, and never before the replay key is pressed. The beats are in `src/intro.rs`.
 
 | Seconds | What happens |
 | --- | --- |
@@ -16,7 +16,7 @@ About half a minute in the normal game world, the first time a run begins. It pl
 
 ## Lines to record
 
-The times count from the moment the kit page closes. A recording may run until the next line starts, but `him_01` and `radio_03` should stay apart, and so should `him_02` and `radio_04`.
+The times count from the start of the scene. A recording may run until the next line starts, but `him_01` and `radio_03` should stay apart, and so should `him_02` and `radio_04`.
 
 | Id | Second | Speaker | Line | How |
 | --- | --- | --- | --- | --- |
@@ -35,4 +35,4 @@ Record the radio lines clean. The door and the small speaker belong in the game.
 
 The red lamp on the mast at the Weather post is lit, and the player sees it from the car when the train arrives there. The post is a good first stop, because the pry bar is in one of its huts. The last line names the post but not as an order, so it stays true if the player goes somewhere else first.
 
-The radio stands in the workshop from the start. Until the heating is mended, it can only be heard through the door.
+The radio is in the second car. Until that car is open, it can only be heard through the door. After that the player can put it up.

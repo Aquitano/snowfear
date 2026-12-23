@@ -7,19 +7,19 @@ use crate::{
         Art, Look,
         models::{FLOOR, HANGING_LAMP},
     },
+    furnish::{blocked_tiles, dressed},
     ground::Ground,
+    haunt::{Disguise, Haunt, Intruder},
     interact::Action,
     iso::{Layer, Nudge, Pos},
     lamps::{Soft, ThroughWindows},
     own::Own,
     ride::{Late, Ride},
-    run::{Disguise, Intruder, Run},
+    run::{Belonging, Run},
     stops::Hides,
     strangers::{new_stranger, spawn_stranger, wear_coat},
     traces::Embers,
-    train::{
-        BELONGINGS, BelongingId, CARS, DOOR_Y, FIXTURES, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start,
-    },
+    train::{CARS, DOOR_Y, FIXTURES, Kind, Place, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start},
     view::{Glow, Halo, Outlook},
 };
 
@@ -53,9 +53,14 @@ pub struct Hangs(Vec2);
 
 #[derive(Component, Clone, Copy)]
 pub struct Item {
-    pub belonging: BelongingId,
+    pub id: u32,
+    pub kind: Kind,
     pub fake: bool,
 }
+
+/// Goes when the train is furnished anew.
+#[derive(Component)]
+pub struct Fitted;
 
 const LAMP_COLOR: Vec3 = Vec3::new(1.0, 0.7, 0.42);
 const COLD_LAMP_COLOR: Vec3 = Vec3::new(0.66, 0.88, 1.0);
@@ -111,7 +116,7 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
     }
 
     for fixture in FIXTURES {
-        let mut entity = commands.spawn((
+        commands.spawn((
             crate::InRun,
             Shown {
                 car: fixture.car,
@@ -119,52 +124,9 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
             },
             fixture.at,
             Layer::Train,
-            Nudge(fixture.nudge),
+            fixture.action,
             art.sprite(fixture.look),
         ));
-        match fixture.look {
-            Look::Stove => {
-                entity.insert(Action::Stove);
-                // The fire shines from the stove door, so that the stove does not stand in its light.
-                commands.spawn((
-                    crate::InRun,
-                    Shown {
-                        car: fixture.car,
-                        when: When::Inside,
-                    },
-                    Pos::new(fixture.at.tile.x, fixture.at.tile.y + 0.6, FLOOR),
-                    Layer::Train,
-                    Visibility::default(),
-                    Embers,
-                    Glow {
-                        color: Vec3::new(1.0, 0.42, 0.16),
-                        radius: 150.0,
-                        power: 0.85,
-                        flicker: 0.2,
-                        lift: 13.0,
-                        in_train: false,
-                        halo: Some(Halo {
-                            radius: 34.0,
-                            power: 0.22,
-                            lift: 13.0,
-                        }),
-                    },
-                ));
-            }
-            Look::RouteTable => {
-                entity.insert(Action::RouteTable);
-            }
-            Look::Bunk => {
-                entity.insert(Action::Bunk);
-            }
-            Look::Workbench => {
-                entity.insert(Action::Workbench);
-            }
-            Look::PloughLever => {
-                entity.insert(Action::PloughLever);
-            }
-            _ => {}
-        }
     }
 
     // The mouse needs a picture to point at, and the wall that holds the door is cut away.
@@ -241,20 +203,18 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         commands
             .entity(door)
             .insert((Action::CarDoor(car), Hides(art.bounds(Look::CarDoor))));
-        if car == 1 {
-            commands.spawn((
-                crate::InRun,
-                Shown {
-                    car,
-                    when: When::LockedFromInside,
-                },
-                Pos::new(2.0, start - 1.0, FLOOR),
-                Layer::TrainFront,
-                Nudge(0.6),
-                art.sprite(Look::Frost),
-                Hides(art.bounds(Look::Frost)),
-            ));
-        }
+        commands.spawn((
+            crate::InRun,
+            Shown {
+                car,
+                when: When::LockedFromInside,
+            },
+            Pos::new(2.0, start - 1.0, FLOOR),
+            Layer::TrainFront,
+            Nudge(0.6),
+            art.sprite(Look::Frost),
+            Hides(art.bounds(Look::Frost)),
+        ));
     }
 
     // One lamp to a car, so that everything in it has one clear shadow.
@@ -393,143 +353,240 @@ pub fn show_parts(
     }
 }
 
-type Arrangement = (
-    Option<Intruder>,
-    Vec<BelongingId>,
-    Vec<(BelongingId, usize)>,
-    usize,
-);
+/// Everything that decides what stands where and how it looks.
+type Arrangement = (Vec<Belonging>, Option<Haunt>, usize);
 
-/// Rebuilds the loose things whenever what stands where has changed.
+/// Puts the things into the train anew whenever something about them has changed.
 pub fn arrange_belongings(
     mut commands: Commands,
     art: Res<Art>,
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
-    items: Query<(Entity, &Item, &Pos)>,
+    fitted: Query<Entity, With<Fitted>>,
     mut arranged: Local<Option<Arrangement>>,
+    mut was_loose: Local<bool>,
 ) {
-    let wanted = (
-        run.intruder.map(without_counters),
-        run.lost_belongings.clone(),
-        run.shifted.clone(),
-        run.cars_open,
-    );
-    if arranged.as_ref() == Some(&wanted) && !items.is_empty() {
-        return;
-    }
-    *arranged = Some(wanted);
-
-    let hiding_place = items
-        .iter()
-        .find(|(_, item, _)| item.fake)
-        .map(|(.., pos)| pos.tile);
-    if let (Some(Intruder::Loose { in_a_coat, .. }), Some(tile)) = (run.intruder, hiding_place) {
+    let loose = match run.intruder {
+        Some(Intruder::Loose {
+            in_a_coat, from, ..
+        }) => Some((in_a_coat, from)),
+        _ => None,
+    };
+    if let Some((in_a_coat, from)) = loose.filter(|_| !*was_loose) {
         let mut stranger = new_stranger(true);
         if in_a_coat {
             let players = run.crew.len();
             let who = run.rng.usize(0..players);
             wear_coat(&mut stranger, who);
         }
-        spawn_stranger(&mut commands, &art, tile, stranger);
+        spawn_stranger(&mut commands, &art, from.as_vec2() + 0.5, stranger);
     }
-    for (entity, ..) in &items {
+    *was_loose = loose.is_some();
+
+    let wanted = (run.belongings.clone(), run.haunt(), run.cars_open);
+    if arranged.as_ref() == Some(&wanted) && !fitted.is_empty() {
+        return;
+    }
+    *arranged = Some(wanted);
+    for entity in &fitted {
         commands.entity(entity).despawn();
     }
-
     ground.cars_open = run.cars_open;
-    ground.aboard_blocked = FIXTURES
-        .iter()
-        .flat_map(|fixture| fixture.tiles)
-        .map(|&(x, y)| IVec2::new(x, y))
-        .collect();
-
-    for id in (0..BELONGINGS.len()).filter(|&id| BELONGINGS[id].car < run.cars_open) {
-        let belonging = &BELONGINGS[id];
-        let place = run.place(id);
-        let disguise = match run.intruder {
-            Some(Intruder::Posing {
-                belonging,
-                disguise,
-                ..
-            }) if belonging == id => Some(disguise),
-            _ => None,
-        };
-        let mut put = |pos: Pos, fake: bool| {
-            let mut entity = commands.spawn((
-                crate::InRun,
-                Shown {
-                    car: belonging.car,
-                    when: When::Inside,
-                },
-                Item {
-                    belonging: id,
-                    fake,
-                },
-                Action::Belonging,
-                pos,
-                Layer::Train,
-                Nudge(if pos.height > FLOOR { 0.4 } else { 0.0 }),
-                art.sprite(belonging.look),
-            ));
-            if fake {
-                entity.insert(Late);
-            }
-            if belonging.look == Look::Lantern {
-                entity.insert(Glow {
-                    color: LAMP_COLOR,
-                    radius: 110.0,
-                    power: 0.55,
-                    flicker: if fake { 0.0 } else { 0.15 },
-                    lift: 6.0,
-                    in_train: true,
-                    halo: None,
-                });
-            }
-            let in_the_way = !matches!(belonging.look, Look::Boots | Look::Lantern);
-            if pos.height == FLOOR && in_the_way {
-                ground.aboard_blocked.insert(pos.tile.floor().as_ivec2());
-            }
-            entity.id()
-        };
-        // A copy stays even after the real thing is gone.
-        if run.has(id) && disguise != Some(Disguise::Swap) {
-            put(place, false);
+    ground.aboard_blocked = blocked_tiles(&run);
+    for thing in &run.belongings {
+        let disguise = run.copy_of(thing.id);
+        if disguise != Some(Disguise::Swap) && !thing.is_lifted {
+            stand(&mut commands, &art, &run, thing, thing.place, false);
         }
-        match disguise {
-            None => {}
-            Some(Disguise::Double(spot)) => {
-                put(belonging.spots[spot], true);
-            }
-            Some(Disguise::Swap) => {
-                let copy = put(place, true);
-                let (mut sprite, mut anchor) = art.sprite(belonging.look);
-                sprite.flip_x = true;
-                anchor.0.x = -anchor.0.x;
-                commands.entity(copy).insert((sprite, anchor));
-            }
-        }
+        let copy = match disguise {
+            None => continue,
+            Some(Disguise::Double(place)) => place,
+            Some(Disguise::Swap) => Place {
+                turned: !thing.place.turned,
+                ..thing.place
+            },
+        };
+        stand(&mut commands, &art, &run, thing, copy, true);
+    }
+    if let Some(Haunt::Wall { cell }) = run.haunt() {
+        leave_wet_prints(&mut commands, &art, &ground, cell);
     }
 }
 
-fn without_counters(intruder: Intruder) -> Intruder {
-    match intruder {
-        Intruder::Posing {
-            belonging,
-            disguise,
-            ..
-        } => Intruder::Posing {
-            belonging,
-            disguise,
-            tunnels: 0,
-            stolen: 0,
-        },
-        Intruder::Loose { in_a_coat, .. } => Intruder::Loose {
-            stolen: 0,
-            in_a_coat,
-        },
-        Intruder::Aboard => Intruder::Aboard,
+fn stand(
+    commands: &mut Commands,
+    art: &Art,
+    run: &Run,
+    thing: &Belonging,
+    place: Place,
+    fake: bool,
+) {
+    let kind = thing.kind;
+    let pos = place.pos(kind);
+    let shown = Shown {
+        car: place.car(kind),
+        when: When::Inside,
+    };
+    let is_long = place.cells(kind).len() > 1;
+    let nudge = match kind {
+        _ if kind.make().on_the_wall => 0.4,
+        // So that whoever stands beside it is not drawn behind it.
+        _ if is_long && kind != Kind::Stove => -0.6,
+        _ => 0.0,
+    };
+    let (mut sprite, anchor) = dressed(art, kind, place.turned);
+    let is_frozen = run.is_frozen(thing.id);
+    if is_frozen {
+        sprite.color = Color::srgb(0.66, 0.95, 1.5);
     }
+    let mut entity = commands.spawn((
+        crate::InRun,
+        Fitted,
+        shown,
+        Item {
+            id: thing.id,
+            kind,
+            fake,
+        },
+        // A copy never does what the real one does.
+        if fake {
+            Action::Belonging
+        } else {
+            kind.action()
+        },
+        pos,
+        Layer::Train,
+        Nudge(nudge),
+        sprite,
+        anchor,
+    ));
+    if fake {
+        entity.insert(Late);
+    }
+    if kind == Kind::Lantern {
+        entity.insert(Glow {
+            color: LAMP_COLOR,
+            radius: 110.0,
+            power: 0.55,
+            flicker: if fake { 0.0 } else { 0.15 },
+            lift: 6.0,
+            in_train: true,
+            halo: None,
+        });
+    }
+    if is_frozen {
+        commands.spawn((
+            crate::InRun,
+            Fitted,
+            shown,
+            pos,
+            Layer::Train,
+            Visibility::default(),
+            Soft,
+            Glow {
+                color: Vec3::new(0.3, 0.7, 1.0),
+                radius: 70.0,
+                power: 0.7,
+                flicker: 0.05,
+                lift: 8.0,
+                in_train: false,
+                halo: None,
+            },
+        ));
+    }
+    if kind == Kind::Stove {
+        // The fire shines from the stove door, so that the stove does not stand in its light.
+        let door = if place.turned { Vec2::X } else { Vec2::Y } * 0.6;
+        let is_wrong = run.is_burning_wrong(thing.id);
+        commands.spawn((
+            crate::InRun,
+            Fitted,
+            shown,
+            Pos {
+                tile: pos.tile + door,
+                ..pos
+            },
+            Layer::Train,
+            Visibility::default(),
+            Embers,
+            Glow {
+                color: if is_wrong {
+                    Vec3::new(0.35, 1.0, 0.55)
+                } else {
+                    Vec3::new(1.0, 0.42, 0.16)
+                },
+                radius: 150.0,
+                power: 0.85,
+                flicker: if is_wrong { 0.7 } else { 0.2 },
+                lift: 13.0,
+                in_train: false,
+                halo: Some(Halo {
+                    radius: 34.0,
+                    power: if is_wrong { 0.5 } else { 0.22 },
+                    lift: 13.0,
+                }),
+            },
+        ));
+    }
+}
+
+/// From the side door to the place where they stop, and a puddle there.
+fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: IVec2) {
+    let end = cell.as_vec2() + 0.5;
+    let shown = Shown {
+        car: car_at(end.y),
+        when: When::Inside,
+    };
+    let mut at = Vec2::new(TRAIN_WIDTH - 0.4, DOOR_Y + 0.5);
+    let mut left_foot = false;
+    for _ in 0..80 {
+        let next = ground.next_step(at, end, true).unwrap_or(end);
+        let way = (next - at).normalize_or(Vec2::NEG_X);
+        for along in [0.0, 0.5] {
+            left_foot = !left_foot;
+            let side = way.perp() * if left_foot { 0.14 } else { -0.14 };
+            let (mut sprite, anchor) = art.sprite(Look::Dot);
+            sprite.custom_size = Some(Vec2::new(4.0, 2.0));
+            sprite.color = Color::srgba(0.08, 0.14, 0.24, 0.75);
+            let tile = at + (next - at) * along + side;
+            commands.spawn((
+                crate::InRun,
+                Fitted,
+                Shown {
+                    car: car_at(tile.y),
+                    ..shown
+                },
+                Pos {
+                    tile,
+                    height: FLOOR + 0.5,
+                },
+                Layer::Train,
+                Nudge(-8.0),
+                sprite,
+                anchor,
+            ));
+        }
+        at = next;
+        if at.distance(end) < 0.1 {
+            break;
+        }
+    }
+    let (mut puddle, anchor) = art.sprite(Look::Scorch);
+    puddle.color = Color::srgb(0.5, 0.75, 1.3);
+    commands.spawn((
+        crate::InRun,
+        Fitted,
+        shown,
+        Action::Hollow,
+        Pos {
+            tile: end,
+            height: FLOOR + 0.5,
+        },
+        Layer::Train,
+        Nudge(-7.0),
+        puddle,
+        anchor,
+    ));
 }
 
 /// The lamps swing across the car and a little along it.

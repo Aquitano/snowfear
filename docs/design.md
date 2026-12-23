@@ -1,5 +1,7 @@
 # Design notes after the second pass
 
+The loop has changed since these were written. You now start with an empty car, build and place things yourself, and lose everything when all players die. What the game does today is in [playtest.md](playtest.md). Where the two disagree, that one is right. The kit page, the key and the prices below are gone.
+
 These notes give away the whole prototype. Three designers looked at it independently, one at the rules and numbers, one at suspicion, one by playing. This is what they agree on, where they differ, and what I decided. Nothing below the section "Later" was built then. One passenger is in the game by now, and so is playing with two, which has [its own notes](coop.md).
 
 ## Why a wrong chair works

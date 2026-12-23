@@ -5,12 +5,14 @@ use bevy::prelude::*;
 use crate::{
     controls::Controls,
     effects::Say,
-    gear::{Gear, Kit},
+    furnish::{Placing, What},
+    gear::Gear,
     player::Player,
     run::{Destination, Journey, NAMES, Run, Screen, Upgrade},
     sky::{clock, part_of_day},
     sound::{By, Cue},
     stops::Stop,
+    train::{BUILT, Kind},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -18,8 +20,11 @@ pub enum MenuKind {
     Routes,
     Bench,
     Pause,
-    Kit,
+    Build,
 }
+
+/// How many rows a page shows at once.
+pub const ROWS: usize = 5;
 
 /// What one player reads.
 #[derive(Default, Clone)]
@@ -42,9 +47,17 @@ impl Menu {
 
     /// Puts away what stands in the car, because they are needed elsewhere.
     pub fn look_up(&mut self) {
-        if matches!(self.kind, Some(MenuKind::Routes | MenuKind::Bench)) {
+        if matches!(
+            self.kind,
+            Some(MenuKind::Routes | MenuKind::Bench | MenuKind::Build)
+        ) {
             self.kind = None;
         }
+    }
+
+    /// The first row that is shown. A long list moves on with the cursor.
+    pub fn first_row(&self) -> usize {
+        (self.cursor + 1).saturating_sub(ROWS)
     }
 
     /// What can be chosen on the open page.
@@ -114,7 +127,7 @@ impl MenuKind {
             MenuKind::Routes => "ROUTE",
             MenuKind::Bench => "BENCH",
             MenuKind::Pause => "PAUSE",
-            MenuKind::Kit => "KIT",
+            MenuKind::Build => "BUILD",
         }
     }
 
@@ -124,7 +137,7 @@ impl MenuKind {
             MenuKind::Bench => format!("Scrap: {}", run.scrap),
             MenuKind::Pause if run.is_together() => "Both players must pause.".into(),
             MenuKind::Pause => String::new(),
-            MenuKind::Kit => String::new(),
+            MenuKind::Build => format!("Wood: {}  Scrap: {}", run.wood, run.scrap),
         }
     }
 
@@ -132,7 +145,8 @@ impl MenuKind {
         match self {
             MenuKind::Routes => ["coal", "hours", "arrival"],
             MenuKind::Bench => ["scrap", "", ""],
-            MenuKind::Pause | MenuKind::Kit => [""; 3],
+            MenuKind::Build => ["wood", "scrap", ""],
+            MenuKind::Pause => [""; 3],
         }
     }
 }
@@ -200,15 +214,38 @@ fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
                 }
             })
             .collect(),
-        MenuKind::Kit => Kit::ALL
-            .iter()
-            .map(|kit| MenuRow {
-                label: kit.name().into(),
+        MenuKind::Build => {
+            let found = run.unpacked.iter().map(|kind| MenuRow {
+                label: capital(kind.make().name),
                 cells: default(),
-                detail: kit.about(),
+                detail: kind.make().about,
                 enabled: true,
-            })
-            .collect(),
+            });
+            let built = BUILT.iter().map(|&kind| {
+                let make = kind.make();
+                let is_heated = |car| run.is_heated(car);
+                let is_needed = kind != Kind::Stove || !(0..run.cars_open).all(is_heated);
+                let number = |amount: u32| match amount {
+                    0 => String::new(),
+                    _ => amount.to_string(),
+                };
+                MenuRow {
+                    label: capital(make.name),
+                    cells: [
+                        number(make.cost.wood),
+                        number(make.cost.scrap),
+                        String::new(),
+                    ],
+                    detail: if is_needed {
+                        make.about
+                    } else {
+                        "Every open car has one."
+                    },
+                    enabled: is_needed && run.can_afford(make.cost),
+                }
+            });
+            found.chain(built).collect()
+        }
         MenuKind::Pause => [("Keep going", ""), ("Start over", "End this run.")]
             .into_iter()
             .map(|(label, detail)| MenuRow {
@@ -221,24 +258,31 @@ fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
     }
 }
 
+fn capital(name: &str) -> String {
+    let (first, rest) = name.split_at(1);
+    first.to_uppercase() + rest
+}
+
 pub fn use_menu(
     mut menus: ResMut<Menus>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut screen: ResMut<NextState<Screen>>,
-    players: Query<(&Player, &Controls)>,
+    mut players: Query<(&mut Player, &Controls)>,
 ) {
-    for (player, controls) in &players {
+    let outside: Vec<usize> = players
+        .iter()
+        .filter(|(player, _)| !player.aboard)
+        .map(|(player, _)| player.who)
+        .collect();
+    for (mut player, controls) in &mut players {
         let who = player.who;
         let mut cue = |cue| {
             cues.write(By(who, cue));
         };
         let menu = &mut menus.0[who];
-        menu.outside = players
-            .iter()
-            .find(|(other, _)| other.who != who && !other.aboard)
-            .map(|(other, _)| other.who);
+        menu.outside = outside.iter().find(|other| **other != who).copied();
         let Some(kind) = menu.kind else {
             if controls.pause {
                 menu.open(MenuKind::Pause);
@@ -247,35 +291,32 @@ pub fn use_menu(
             continue;
         };
         // Walking off closes what stands in the car, and so does somebody grabbing the player.
-        let is_furniture = matches!(kind, MenuKind::Routes | MenuKind::Bench);
+        let is_furniture = matches!(kind, MenuKind::Routes | MenuKind::Bench | MenuKind::Build);
         let torn_away = player.dazed > 0.0 || !player.is_up();
         // The other one has set the points already.
         let too_late = kind == MenuKind::Routes && matches!(run.journey, Journey::Leg { .. });
         let mouse = &controls.mouse;
         let closes = controls.pause || mouse.clicked && mouse.beside;
-        if kind != MenuKind::Kit && closes
-            || is_furniture && (controls.step.x != 0 || torn_away || too_late)
-        {
+        if closes || is_furniture && (controls.step.x != 0 || torn_away || too_late) {
             menu.kind = None;
             cue(Cue::MenuClose);
             continue;
         }
         let rows = menu.rows(&run, who);
-        let sideways = if kind == MenuKind::Kit {
-            controls.step.x
-        } else {
-            0
-        };
-        let step = controls.step.y + sideways;
+        // The other one may have put up a find that was listed here.
+        menu.cursor = menu.cursor.min(rows.len() - 1);
+        let step = controls.step.y;
         if step != 0 {
             menu.cursor = (menu.cursor as i32 + step).rem_euclid(rows.len() as i32) as usize;
             cue(Cue::MenuMove);
         }
-        let by_digit = controls.digit.filter(|digit| *digit < rows.len());
+        // Keys and mouse mean the rows that are shown.
+        let first = menu.first_row();
+        let by_digit = (controls.digit.map(|digit| first + digit)).filter(|row| *row < rows.len());
         if let Some(row) = by_digit {
             menu.cursor = row;
         }
-        let under_mouse = mouse.row.filter(|row| *row < rows.len());
+        let under_mouse = (mouse.row.map(|row| first + row)).filter(|row| *row < rows.len());
         if let Some(row) = under_mouse
             && menu.cursor != row
         {
@@ -305,13 +346,13 @@ pub fn use_menu(
                 run.buy(who, Upgrade::ALL[menu.cursor]);
                 cue(Cue::Repair);
             }
-            MenuKind::Kit => {
-                run.crew[who].equip(Kit::ALL[menu.cursor]);
+            MenuKind::Build => {
+                let what = match menu.cursor.checked_sub(run.unpacked.len()) {
+                    None => What::Unpacked(run.unpacked[menu.cursor]),
+                    Some(built) => What::New(BUILT[built]),
+                };
+                player.placing = Some(Placing::new(what));
                 menu.kind = None;
-                // Alone, the opening has the first words.
-                if run.is_together() {
-                    say.write(Say::to(who, "Home for two. Keep your things close."));
-                }
             }
             MenuKind::Pause => {
                 let start_over = menu.cursor == 1;

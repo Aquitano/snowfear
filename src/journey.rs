@@ -8,20 +8,18 @@ use crate::{
     controls::NewPage,
     effects::{Effects, Say},
     ground::Ground,
+    haunt::{Haunt, Intruder, Stolen},
     hud::Message,
-    interact::Action,
     iso::Pos,
     menu::Menus,
     own::Own,
     player::{Player, Stance, stand_up},
     ride::Ride,
-    run::{
-        CROSSING_SECONDS, Destination, Ending, Intruder, Journey, LEG_SECONDS, NAMES, Run, Screen,
-    },
+    run::{CROSSING_SECONDS, Destination, Ending, Journey, LEG_SECONDS, NAMES, Run, Screen},
     sky::{Sky, daylight},
     stops::{AtStop, Stop, bounds, indoors, spawn_stop},
     strangers::{Stranger, new_stranger, spawn_stranger},
-    train::{BELONGINGS, DOOR_Y, TRAIN_WIDTH},
+    train::{DOOR_Y, TRAIN_WIDTH},
     view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
 
@@ -40,6 +38,8 @@ const CROSSING_TUNNELS: [f32; 2] = [CROSSING_SECONDS * 0.8, CROSSING_SECONDS * 0
 /// Late dusk, when the lamps already count and the ruins still throw long shadows.
 const TITLE_HOUR: f32 = 16.5;
 const WAKE_AT: f32 = 12.0;
+/// The warmth of somebody who was given up.
+const BACK_WITH: f32 = 40.0;
 /// Hours on the clock for each second at a stop.
 const HOURS_PER_SECOND: f32 = 0.03;
 /// While somebody is out in the storm and there are two of them, another stranger comes every so many seconds.
@@ -61,23 +61,17 @@ pub struct Motion {
     pub followed: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Wake {
-    Rested,
-    FoundInTheSnow,
-}
-
-/// Fades to black, changes something, and fades back.
+/// Fades to black while somebody sleeps, and back.
 #[derive(Resource, Default)]
 pub struct Blackout {
-    running: Option<(f32, Wake)>,
+    running: Option<f32>,
 }
 
 const BLACKOUT_SECONDS: f32 = 1.6;
 
 impl Blackout {
-    pub fn start(&mut self, wake: Wake) {
-        self.running = Some((0.0, wake));
+    pub fn start(&mut self) {
+        self.running = Some(0.0);
     }
 
     pub fn is_running(&self) -> bool {
@@ -85,7 +79,7 @@ impl Blackout {
     }
 
     fn darkness(&self) -> f32 {
-        self.running.map_or(0.0, |(at, _)| {
+        self.running.map_or(0.0, |at| {
             (at.min(BLACKOUT_SECONDS - at) * 2.2).clamp(0.0, 1.0)
         })
     }
@@ -120,11 +114,8 @@ fn distance_left(left: f32) -> f32 {
     }
 }
 
-fn near_any(places: Vec<Vec2>) -> impl Fn(usize, usize) -> bool {
-    move |belonging, spot| {
-        let spot = BELONGINGS[belonging].spots[spot].tile;
-        places.iter().any(|at| spot.distance(*at) < 1.5)
-    }
+fn near_any(people: Vec<Vec2>) -> impl Fn(Vec2) -> bool {
+    move |place| people.iter().any(|at| place.distance(*at) < 1.5)
 }
 
 pub fn travel(
@@ -217,7 +208,12 @@ fn step_leg(
     for &tunnel in tunnels(to) {
         if left > tunnel && after <= tunnel {
             let was_loose = matches!(run.intruder, Some(Intruder::Loose { .. }));
+            let was_wrong_fire = matches!(run.haunt(), Some(Haunt::Fire { .. }));
             run.pass_tunnel(near_any(players.iter().map(|pos| pos.tile).collect()));
+            let is_wrong_fire = matches!(run.haunt(), Some(Haunt::Fire { .. }));
+            if is_wrong_fire && !was_wrong_fire {
+                say.write(Say::new("The stove hisses."));
+            }
             let in_a_coat = matches!(
                 run.intruder,
                 Some(Intruder::Loose {
@@ -239,8 +235,9 @@ fn step_leg(
             let eaten = run.feed_intruder();
             run.journey = Journey::Docked(stop);
             say.write(Say::new(match eaten {
-                0 => format!("{}. Stopped.", stop.name()),
-                _ => format!("{}. {eaten} coal missing.", stop.name()),
+                Stolen { coal: 0, wood: 0 } => format!("{}. Stopped.", stop.name()),
+                Stolen { coal: 0, wood } => format!("{}. {wood} wood missing.", stop.name()),
+                Stolen { coal, .. } => format!("{}. {coal} coal missing.", stop.name()),
             }));
         }
         Destination::Gap => {
@@ -255,97 +252,103 @@ fn step_leg(
 
 /// The train leaves once everybody who can still be waited for is back aboard.
 pub fn set_off(
-    mut commands: Commands,
     mut run: ResMut<Run>,
     mut motion: ResMut<Motion>,
     mut say: MessageWriter<Say>,
     blackout: Res<Blackout>,
-    mut players: Query<(Entity, &mut Player, &mut Pos)>,
+    mut players: Query<(&mut Player, &mut Pos)>,
 ) {
     let docked = matches!(run.journey, Journey::Docked(_));
     let somebody_waits = players
         .iter()
-        .any(|(_, player, _)| !player.aboard && player.stance != Stance::Lost);
-    let somebody_is_in = players.iter().any(|(_, player, _)| player.aboard);
+        .any(|(player, _)| !player.aboard && player.stance != Stance::Lost);
+    let somebody_is_in = players
+        .iter()
+        .any(|(player, _)| player.aboard && player.stance != Stance::Lost);
     let ready = docked && motion.outside_for > 0.0 && somebody_is_in && !somebody_waits;
-    if !ready || blackout.is_running() {
+    // Until the storm comes there is time to go back out for coal.
+    let looks_for_coal = run.is_stranded(&[]) && motion.outside_for < STORM_AFTER;
+    if !ready || looks_for_coal || blackout.is_running() {
         return;
     }
-    for (entity, mut player, mut pos) in &mut players {
+    for (mut player, mut pos) in &mut players {
         if player.aboard {
             continue;
         }
         motion.followed = true;
-        player.stance = Stance::Down { left: 0.0 };
-        commands.entity(entity).insert(Action::HelpUp);
+        player.left_at = run.tunnels;
         let by_the_door = Vec2::new(TRAIN_WIDTH - 0.8, DOOR_Y);
         player.climb_in(&mut pos, by_the_door, Vec2::NEG_X);
-        let name = NAMES[player.who];
         say.write(Say::new(format!(
-            "The train moves. {name} is by the door. Nobody brought {name} in."
+            "The train leaves without {}.",
+            NAMES[player.who]
         )));
     }
     run.finish_trip(motion.followed);
 }
 
-pub fn run_blackout(
+/// Whoever was left behind is back after the next tunnel. Nobody knows how.
+pub fn bring_back(
     mut commands: Commands,
+    mut run: ResMut<Run>,
+    mut say: MessageWriter<Say>,
+    mut players: Query<(Entity, &mut Player)>,
+) {
+    for (entity, mut player) in &mut players {
+        let is_left = player.aboard && player.stance == Stance::Lost;
+        if !is_left || run.tunnels == player.left_at {
+            continue;
+        }
+        stand_up(&mut commands, entity, &mut player);
+        let person = &mut run.crew[player.who];
+        person.warmth = BACK_WITH;
+        person.is_wounded = false;
+        let name = NAMES[player.who];
+        say.write(Say::new(format!(
+            "{name} stands by the door. Nobody opened it."
+        )));
+    }
+}
+
+pub fn run_blackout(
     time: Res<Time>,
     mut blackout: ResMut<Blackout>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
-    mut players: Query<(Entity, &mut Player, &mut Pos)>,
+    mut players: Query<(&mut Player, &Pos)>,
 ) {
-    let Some((at, wake)) = &mut blackout.running else {
+    let Some(at) = &mut blackout.running else {
         return;
     };
     let half = BLACKOUT_SECONDS / 2.0;
     let before = *at;
     *at += time.delta_secs().min(0.05);
-    let (now, wake) = (*at, *wake);
+    let now = *at;
     if before < half && now >= half {
-        match wake {
-            Wake::Rested => {
-                if let Journey::Leg { to, left } = run.journey {
-                    let places: Vec<Vec2> = players.iter().map(|(.., pos)| pos.tile).collect();
-                    for _ in tunnels(to)
-                        .iter()
-                        .filter(|tunnel| (WAKE_AT..left).contains(*tunnel))
-                    {
-                        run.pass_tunnel(near_any(places.clone()));
-                    }
-                    let slept = left - left.min(WAKE_AT);
-                    run.hour += Run::travel_hours(to) * slept / leg_seconds(to);
-                    run.journey = Journey::Leg {
-                        to,
-                        left: left - slept,
-                    };
-                }
-                for (_, mut player, _) in &mut players {
-                    player.resting = false;
-                    run.crew[player.who].frostbite = 0.0;
-                    run.warm(player.who, f32::INFINITY);
-                }
-                say.write(Say::new("You sleep until the wheels change their note."));
+        if let Journey::Leg { to, left } = run.journey {
+            let places: Vec<Vec2> = players.iter().map(|(_, pos)| pos.tile).collect();
+            for _ in tunnels(to)
+                .iter()
+                .filter(|tunnel| (WAKE_AT..left).contains(*tunnel))
+            {
+                run.pass_tunnel(near_any(places.clone()));
             }
-            Wake::FoundInTheSnow => {
-                run.finish_trip(true);
-                for (entity, mut player, mut pos) in &mut players {
-                    let person = &mut run.crew[player.who];
-                    person.bag.clear();
-                    person.warmth = 45.0;
-                    let apart = Vec2::NEG_Y * player.who as f32;
-                    let by_the_door = Vec2::new(TRAIN_WIDTH - 0.8, DOOR_Y) + apart;
-                    player.climb_in(&mut pos, by_the_door, Vec2::X);
-                    stand_up(&mut commands, entity, &mut player);
-                }
-                say.write(Say::new(if run.is_together() {
-                    "You wake by the door. Your bags are gone."
-                } else {
-                    "You wake by the door. Your bag is gone."
-                }));
+            let slept = left - left.min(WAKE_AT);
+            run.hour += Run::travel_hours(to) * slept / leg_seconds(to);
+            run.journey = Journey::Leg {
+                to,
+                left: left - slept,
+            };
+        }
+        for (mut player, _) in &mut players {
+            player.resting = false;
+            let person = &mut run.crew[player.who];
+            person.frostbite = 0.0;
+            if !person.is_wounded {
+                run.warm(player.who, f32::INFINITY);
             }
         }
+        say.write(Say::new("You sleep until the wheels change their note."));
     }
     if now >= BLACKOUT_SECONDS {
         blackout.running = None;
@@ -484,32 +487,4 @@ pub fn reset(
     };
     *blackout = Blackout::default();
     *ground = Ground::default();
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_tunnel_leaves_the_places_next_to_either_player_alone() {
-        let at = BELONGINGS[0].spots[0].tile;
-        let far = at + Vec2::Y * 9.0;
-        for crew in [[at, far], [far, at]] {
-            assert!(near_any(crew.to_vec())(0, 0));
-        }
-        assert!(!near_any(vec![far, far])(0, 0));
-
-        // Everything is next to somebody, so nothing can change.
-        for seed in 0..20 {
-            let mut run = Run::new(seed, 2);
-            run.trips = 5;
-            run.cars_open = 3;
-            run.intruder = Some(Intruder::Aboard);
-            run.pass_tunnel(|_, _| true);
-            assert_eq!(run.intruder, Some(Intruder::Aboard));
-            run.intruder = None;
-            run.pass_tunnel(|_, _| true);
-            assert!(run.shifted.is_empty());
-        }
-    }
 }

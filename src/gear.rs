@@ -45,43 +45,6 @@ impl Gear {
     }
 }
 
-/// What the player leaves home with. Each is worth five scrap at the workbench.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Kit {
-    Signalman,
-    Stoker,
-    Trapper,
-}
-
-impl Kit {
-    pub const ALL: [Kit; 3] = [Kit::Signalman, Kit::Stoker, Kit::Trapper];
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Kit::Signalman => "Signalman",
-            Kit::Stoker => "Stoker",
-            Kit::Trapper => "Trapper",
-        }
-    }
-
-    pub fn about(self) -> &'static str {
-        match self {
-            Kit::Signalman => "5 flares. The light drives them back.",
-            Kit::Stoker => "1 flare, 2 fire cans. Warmth outside, but it draws them close.",
-            Kit::Trapper => "3 flares, 1 fire can.",
-        }
-    }
-
-    /// How many of each kind of gear, in the order of `Gear::ALL`.
-    pub fn contents(self) -> [u32; 2] {
-        match self {
-            Kit::Signalman => [5, 0],
-            Kit::Stoker => [1, 2],
-            Kit::Trapper => [3, 1],
-        }
-    }
-}
-
 impl Person {
     pub fn count(&self, gear: Gear) -> u32 {
         self.gear[gear as usize]
@@ -89,10 +52,6 @@ impl Person {
 
     pub fn count_mut(&mut self, gear: Gear) -> &mut u32 {
         &mut self.gear[gear as usize]
-    }
-
-    pub fn equip(&mut self, kit: Kit) {
-        self.gear = kit.contents();
     }
 }
 
@@ -127,7 +86,7 @@ pub fn use_gear(
         .flat_map(|player| Gear::ALL.map(|gear| (player, gear)))
         .filter(|((.., controls, _), gear)| controls.gear[*gear as usize].just);
     for ((player, pos, _, target), gear) in wanted {
-        if menu.holds(player.who) || !player.is_up() {
+        if menu.holds(player.who) || !player.is_up() || player.placing.is_some() {
             continue;
         }
         let who = player.who;
@@ -157,7 +116,7 @@ pub fn use_gear(
                 && (target.action == Some(Action::Belonging)
                     || strangers.iter().any(|stranger| stranger.aboard));
             if !is_held_to_something {
-                tell("Not aboard. One fire is enough.".into());
+                tell("Not in here.".into());
             }
             continue;
         }

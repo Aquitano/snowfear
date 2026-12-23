@@ -19,6 +19,10 @@ pub enum Button {
     Hit,
     Drop,
     Gear(Gear),
+    /// Opens the page of things to build, or takes up what stands in front of the player.
+    Build,
+    /// Shares its key with the fire can, which is of no use aboard.
+    Turn,
 }
 
 impl Button {
@@ -28,7 +32,8 @@ impl Button {
             Button::Hit => "SPACE",
             Button::Drop => "Q",
             Button::Gear(Gear::Flare) => "F",
-            Button::Gear(Gear::FireCan) => "R",
+            Button::Gear(Gear::FireCan) | Button::Turn => "R",
+            Button::Build => "B",
         }
     }
 
@@ -42,12 +47,14 @@ impl Button {
             Button::Hit => 5,
             Button::Drop => 6,
             Button::Gear(gear) => 7 + gear as usize,
+            Button::Turn => 8,
+            Button::Build => 9,
         }
     }
 }
 
 /// Each line is one bit of an `Input`. First up, down, left and right.
-const KEYS: [&[KeyCode]; 16] = [
+const KEYS: [&[KeyCode]; 17] = [
     &[KeyCode::KeyW, KeyCode::ArrowUp],
     &[KeyCode::KeyS, KeyCode::ArrowDown],
     &[KeyCode::KeyA, KeyCode::ArrowLeft],
@@ -57,6 +64,7 @@ const KEYS: [&[KeyCode]; 16] = [
     &[KeyCode::KeyQ],
     &[KeyCode::KeyF],
     &[KeyCode::KeyR],
+    &[KeyCode::KeyB],
     &[KeyCode::Escape],
     &[KeyCode::Enter],
     &[KeyCode::Digit1],
@@ -65,13 +73,13 @@ const KEYS: [&[KeyCode]; 16] = [
     &[KeyCode::Digit4],
     &[KeyCode::Digit5],
 ];
-const PAUSE: usize = 9;
-const ENTER: usize = 10;
-const DIGITS: std::ops::Range<usize> = 11..16;
+const PAUSE: usize = 10;
+const ENTER: usize = 11;
+const DIGITS: std::ops::Range<usize> = 12..17;
 /// The mouse, after the keys: a click, whether it was beside the page, and the row under it.
-const CLICK: usize = 16;
-const BESIDE: usize = 17;
-const ROW: usize = 18;
+const CLICK: usize = 17;
+const BESIDE: usize = 18;
+const ROW: usize = 19;
 
 /// Everything somebody holds down during one step, small enough to send to the other computer.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -141,6 +149,8 @@ pub struct Controls {
     pub drop: Press,
     /// One for each kind of gear, in the order of `Gear::ALL`.
     pub gear: [Press; 2],
+    pub build: Press,
+    pub turn: Press,
     pub confirm: bool,
     /// Opens the pause page, or closes whatever is open.
     pub pause: bool,
@@ -167,6 +177,8 @@ impl Controls {
             hit: press(Button::Hit),
             drop: press(Button::Drop),
             gear: Gear::ALL.map(|gear| press(Button::Gear(gear))),
+            build: press(Button::Build),
+            turn: press(Button::Turn),
             confirm: went_down(Button::Use.bit()) || went_down(ENTER),
             pause: went_down(PAUSE),
             step: IVec2::new(step_right - step_left, step_down - step_up),
@@ -283,7 +295,7 @@ mod tests {
 
     #[test]
     fn every_button_has_its_own_key() {
-        let buttons = [Button::Use, Button::Hit, Button::Drop];
+        let buttons = [Button::Use, Button::Hit, Button::Drop, Button::Build];
         let gear = Gear::ALL.map(Button::Gear);
         let keys: Vec<KeyCode> = buttons.into_iter().chain(gear).map(Button::key).collect();
         for (index, key) in keys.iter().enumerate() {

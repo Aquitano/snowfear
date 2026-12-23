@@ -17,7 +17,6 @@ use crate::{
     stops::{AtStop, Stop},
     strangers::Stranger,
     traces::{Treads, breath_shows, breathe_out},
-    train::{BELONGINGS, BelongingId},
 };
 
 const NAME: &str = "Hanne";
@@ -29,7 +28,6 @@ const MEETING: [&str; 3] = [
 ];
 const TAKEN: &str = "Thank you. I don't need much room.";
 const WARM: &str = "It's warm in here. I had forgotten I own ears.";
-const CARRIED: &str = "You're heavier than you look. I left your bag.";
 /// What she did in the dark, one for each tunnel.
 const WORK: [&str; 5] = [
     "After a tunnel, I feel the wall. It is dry.",
@@ -71,39 +69,12 @@ fn waiting_place(stop: Stop) -> Vec2 {
     }
 }
 
-/// Where she stands after a tunnel if something is wrong with her, and which belonging has moved to
-/// which of its spots, right beside her.
-struct Stand {
-    tile: Vec2,
-    faces: Vec2,
-    beside: (BelongingId, usize),
-}
-
-const CHAIR: BelongingId = 0;
-const CRATE: BelongingId = 1;
-const BOOTS: BelongingId = 2;
-
-const STANDS: [Stand; 4] = [
-    Stand {
-        tile: Vec2::new(1.5, 3.4),
-        faces: Vec2::NEG_X,
-        beside: (BOOTS, 1),
-    },
-    Stand {
-        tile: Vec2::new(1.5, 6.3),
-        faces: Vec2::NEG_X,
-        beside: (CHAIR, 0),
-    },
-    Stand {
-        tile: Vec2::new(2.5, 4.4),
-        faces: Vec2::NEG_ONE,
-        beside: (CHAIR, 1),
-    },
-    Stand {
-        tile: Vec2::new(2.5, 3.6),
-        faces: Vec2::NEG_X,
-        beside: (CRATE, 0),
-    },
+/// Where she stands after a tunnel if something is wrong with her, and which way she looks.
+const STANDS: [(Vec2, Vec2); 4] = [
+    (Vec2::new(1.5, 3.4), Vec2::NEG_X),
+    (Vec2::new(1.5, 6.3), Vec2::NEG_X),
+    (Vec2::new(2.5, 4.4), Vec2::NEG_ONE),
+    (Vec2::new(2.5, 3.6), Vec2::NEG_X),
 ];
 
 const NOTICES: f32 = 4.5;
@@ -141,8 +112,6 @@ pub struct Guest {
     tunnels: usize,
     /// She only knows what happened up to the evening she came aboard.
     pub wrong: bool,
-    /// She came aboard with the player on her back.
-    carried_player: bool,
     /// Where she stands since the last tunnel, until the train stops.
     stand: Option<usize>,
     last_stand: Option<usize>,
@@ -158,16 +127,6 @@ impl Guest {
         self.wrong && self.tunnels > 0
     }
 
-    /// Whether something that hides at this place would stand in her way.
-    pub fn is_near(&self, tile: Vec2) -> bool {
-        let stand = self.stand.map(|stand| STANDS[stand].tile);
-        self.is_aboard()
-            && [Some(SEAT), Some(BY_THE_DOOR), stand]
-                .into_iter()
-                .flatten()
-                .any(|place| place.distance(tile) < 0.8)
-    }
-
     fn tell_about_herself(&mut self) -> &'static str {
         let line = MEETING[self.heard.min(MEETING.len() - 1)];
         self.heard = (self.heard + 1).min(MEETING.len());
@@ -179,7 +138,7 @@ impl Guest {
         match self.stand {
             _ if self.stage == Stage::Leaving => (DOORSTEP, Vec2::X),
             _ if docked => (BY_THE_DOOR, Vec2::X),
-            Some(stand) => (STANDS[stand].tile, STANDS[stand].faces),
+            Some(stand) => STANDS[stand],
             None => (SEAT, Vec2::Y),
         }
     }
@@ -202,7 +161,6 @@ impl Run {
         match guest.stage {
             Stage::Waiting | Stage::Following => guest.tell_about_herself(),
             _ if guest.tunnels == 0 => match nth {
-                0 if guest.carried_player => CARRIED,
                 1.. if guest.heard < MEETING.len() => guest.tell_about_herself(),
                 _ => WARM,
             },
@@ -217,52 +175,29 @@ impl Run {
         }
     }
 
-    /// What she does in the dark of a tunnel. Says whether something moved to another spot with her.
-    pub fn pass_tunnel_with_guest(
-        &mut self,
-        near_player: &impl Fn(BelongingId, usize) -> bool,
-    ) -> bool {
+    /// What she does in the dark of a tunnel.
+    pub fn pass_tunnel_with_guest(&mut self) {
         if self.guest.stage != Stage::Aboard {
-            return false;
+            return;
         }
         self.guest.tunnels += 1;
         self.guest.spoken = 0;
         if !self.guest.wrong {
-            return false;
+            return;
         }
         let is_free = |tile: Vec2| {
-            (0..BELONGINGS.len())
-                .filter(|&id| self.has(id))
-                .all(|id| self.place(id).tile.distance(tile) > 0.6)
+            self.belongings
+                .iter()
+                .flat_map(|thing| thing.place.cells(thing.kind))
+                .all(|cell| cell != tile.floor().as_ivec2())
         };
-        let can_move = |(id, spot): (BelongingId, usize)| {
-            self.has(id) && !self.is_disguised_as(id) && !self.shifted.contains(&(id, spot))
-        };
-        // Best where something can move next to her, and then where she did not stand last time.
-        let ranked: Vec<(usize, (bool, bool))> = STANDS
-            .iter()
-            .enumerate()
-            .filter(|(_, stand)| {
-                let (id, spot) = stand.beside;
-                !near_player(id, spot) && is_free(stand.tile)
-            })
-            .map(|(index, stand)| {
-                let is_new = self.guest.last_stand != Some(index);
-                (index, (can_move(stand.beside), is_new))
-            })
+        let free: Vec<usize> = (0..STANDS.len())
+            .filter(|&stand| is_free(STANDS[stand].0) && self.guest.last_stand != Some(stand))
             .collect();
-        let best = ranked.iter().map(|&(_, rank)| rank).max();
-        let good = ranked.iter().filter(|&&(_, rank)| Some(rank) == best);
-        let Some(&(index, (moves, _))) = self.rng.choice(good.collect::<Vec<_>>()) else {
-            return false;
-        };
-        self.guest.stand = Some(index);
-        self.guest.last_stand = Some(index);
-        if moves {
-            let (id, spot) = STANDS[index].beside;
-            self.shift(id, spot);
+        if let Some(&stand) = self.rng.choice(&free) {
+            self.guest.stand = Some(stand);
+            self.guest.last_stand = Some(stand);
         }
-        moves
     }
 }
 
@@ -420,7 +355,6 @@ pub fn move_guest(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    blackout: Res<Blackout>,
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     player: Single<(&Player, &Pos), Without<Body>>,
@@ -446,7 +380,6 @@ pub fn move_guest(
             run.guest.stage = Stage::Aboard;
             run.guest.wrong = run.rng.bool();
             run.guest.spoken = 0;
-            run.guest.carried_player = blackout.is_running();
             *pos = Pos {
                 tile: BY_THE_DOOR,
                 height: FLOOR,

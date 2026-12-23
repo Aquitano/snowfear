@@ -18,6 +18,7 @@ use crate::{
     sledge::Sledge,
     strangers::{new_stranger, spawn_stranger},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
+    train::Kind,
     view::{Glow, Halo},
 };
 
@@ -60,7 +61,7 @@ impl Stop {
 
     pub fn about(self) -> &'static str {
         match self {
-            Stop::Halt => "A coal shed and a locked storeroom.",
+            Stop::Halt => "A coal shed. Something is locked away.",
             Stop::Post => "Two huts. The crew left their tools.",
             Stop::ColdStore => "A big warehouse. Heavy loads, long walk.",
         }
@@ -84,7 +85,7 @@ impl Stop {
 }
 
 // = platform   . floor   , trodden snow   # wall   J jammed door
-// c coal   s scrap   l locker   b crate to smash   K, P lockers with the key and the pry bar
+// c coal   s scrap   w wood   l locker   b crate to smash   K, P lockers with keepsakes and the pry bar
 // T tree   o boulder   R rubble   d drift   W vehicle   C container   H tank   S sign   L lamp
 // q queue rail   B bench   h loudspeakers   i instrument box   a snow stake   I pillar   p pallets
 // e broken sledge   F fence with a coat
@@ -92,7 +93,7 @@ impl Stop {
 
 const HALT: &str = "\
 == T       d  o    T
-==               d   T
+==      w        d   T
 ==  ##########     T
 ==  #l..#...K#
 ==  #...#....#    s
@@ -108,20 +109,20 @@ const HALT: &str = "\
 ==           #c.c#   T
 ==B      q   #...#
 ==L          #c..#    T
-==    W      ##..#
+==    W    m ##..#
 ==h                  T
 ==   s    b      G   
 ==      b      m    T
 ==  H        T     o
 ==                    T
-==T     T      d   T  ";
+==T     T  w   d   T  ";
 
 const POST: &str = "\
 ==     a    a   T   T
 ==                   T
 ==  a        #######
 ==           #l...P#
-==  s        #.....# T
+==  s     w  #.....# T
 ==           #..b..#
 ==     i     ###..##  F
 ==         Y
@@ -134,8 +135,8 @@ const POST: &str = "\
 ==  ##..#       L
 ==  #s.l#            T
 ==  #...#    i    b
-==  #..b#          s
-==  #####   m        T
+==  #..b#   w      s
+==  #####   m    m   T
 ==                G
 ==     b  i     W
 ==  a              T
@@ -160,7 +161,7 @@ const COLD_STORE: &str = "\
 == #l...b....n...l#
 == ######..########  T
 ==
-==L     ,,        p
+==L w   ,,    w   p
 ==   W  ,,   m   s
 ==             b     T
 ==  p      C
@@ -259,6 +260,8 @@ pub struct Plot {
 #[derive(Component)]
 pub struct Hides(pub Rect);
 
+const FIND_IN_A_LOCKER: f32 = 0.55;
+
 /// Pictures of at least this height, in pixels, can cover a person.
 const HIDES_A_PERSON: f32 = 58.0;
 
@@ -307,7 +310,9 @@ pub enum ContainerKind {
     CoalHeap,
     ScrapPile,
     Locker,
-    KeyLocker,
+    WoodPile,
+    /// Always has something for the train in it, as long as there is something left.
+    Keepsakes,
     BarLocker,
 }
 
@@ -539,11 +544,24 @@ fn is_bay_number(x: f32, y: f32) -> bool {
     })
 }
 
-fn roll(run: &mut Run, kind: ContainerKind, first_visit: bool) -> Option<Loot> {
+/// What is in it. `finds` are the things that nobody has found yet, in the order they turn up.
+fn roll(
+    run: &mut Run,
+    kind: ContainerKind,
+    first_visit: bool,
+    finds: &mut Vec<Kind>,
+) -> Option<Loot> {
     match kind {
-        ContainerKind::KeyLocker => return (!run.has_key).then_some(Loot::CarKey),
-        ContainerKind::BarLocker => return None,
+        ContainerKind::Keepsakes => return finds.pop().map(Loot::Find),
+        ContainerKind::BarLocker if !run.has_bar => return None,
         _ => {}
+    }
+    let is_locker = matches!(kind, ContainerKind::Locker | ContainerKind::BarLocker);
+    if is_locker
+        && run.rng.f32() < FIND_IN_A_LOCKER
+        && let Some(find) = finds.pop()
+    {
+        return Some(Loot::Find(find));
     }
     if !first_visit && run.rng.f32() < 0.35 {
         return None;
@@ -551,6 +569,7 @@ fn roll(run: &mut Run, kind: ContainerKind, first_visit: bool) -> Option<Loot> {
     Some(match kind {
         ContainerKind::CoalHeap => Loot::Coal,
         ContainerKind::ScrapPile => Loot::Scrap,
+        ContainerKind::WoodPile => Loot::Wood,
         _ => match run.rng.u8(0..10) {
             0..=2 => Loot::Coal,
             3..=5 => Loot::Scrap,
@@ -614,6 +633,15 @@ pub fn spawn_stop(
         }
     }
 
+    let mut finds = run.still_out_there();
+    run.rng.shuffle(&mut finds);
+    // What is known from the last run turns up first, but not at once.
+    if let Some(known) = run.from_last_train.filter(|_| run.trips > 0)
+        && let Some(index) = finds.iter().position(|kind| *kind == known)
+    {
+        finds.remove(index);
+        finds.push(known);
+    }
     let mut strangers = Vec::new();
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
@@ -655,12 +683,9 @@ pub fn spawn_stop(
             }
             b'I' => stand(Look::Pillar, IVec2::ZERO),
             b'q' => stand(Look::QueueRail, IVec2::ZERO),
-            b'B' => stand(Look::Bench, IVec2::ZERO),
             b'h' => stand(Look::Loudspeakers, IVec2::ZERO),
             b'i' => stand(Look::InstrumentBox, IVec2::ZERO),
             b'a' => stand(Look::SnowStake, IVec2::ZERO),
-            b'p' => stand(Look::PalletStack, IVec2::ZERO),
-            b'e' => stand(Look::BrokenSledge, IVec2::ZERO),
             b'F' => stand(Look::CoatOnFence, IVec2::ZERO),
             b'T' => stand(Look::Tree(tree), IVec2::ZERO),
             b'o' => stand(Look::Boulder, IVec2::ZERO),
@@ -715,8 +740,13 @@ pub fn spawn_stop(
                     }),
                 });
             }
-            b'b' => {
-                let smashable = put(Look::SupplyCrate);
+            b'b' | b'B' | b'p' | b'e' => {
+                let smashable = put(match symbol {
+                    b'B' => Look::Bench,
+                    b'p' => Look::PalletStack,
+                    b'e' => Look::BrokenSledge,
+                    _ => Look::SupplyCrate,
+                });
                 commands
                     .entity(smashable)
                     .insert((Smashable, Action::Smash));
@@ -733,14 +763,15 @@ pub fn spawn_stop(
             }
             b'c' => container = Some((put(Look::CoalHeap), ContainerKind::CoalHeap)),
             b's' => container = Some((put(Look::ScrapPile), ContainerKind::ScrapPile)),
+            b'w' => container = Some((put(Look::WoodPile), ContainerKind::WoodPile)),
             b'l' => container = Some((put(Look::Locker { open: false }), ContainerKind::Locker)),
-            b'K' => container = Some((put(Look::Locker { open: false }), ContainerKind::KeyLocker)),
+            b'K' => container = Some((put(Look::Locker { open: false }), ContainerKind::Keepsakes)),
             b'P' => container = Some((put(Look::Locker { open: false }), ContainerKind::BarLocker)),
             b'm' | b'n' => strangers.push(tile),
             b'G' if run.is_together() && (first_visit || run.rng.bool()) => {
                 let (load, amount) = match stop {
                     Stop::Halt => (Loot::Coal, 5),
-                    Stop::Post => (Loot::Scrap, 5),
+                    Stop::Post => (Loot::Wood, 6),
                     Stop::ColdStore => (Loot::Coal, 8),
                 };
                 let sledge = Sledge {
@@ -754,7 +785,7 @@ pub fn spawn_stop(
             _ => {}
         }
         if let Some((entity, kind)) = container {
-            let loot = roll(run, kind, first_visit);
+            let loot = roll(run, kind, first_visit, &mut finds);
             commands
                 .entity(entity)
                 .insert((Action::Search, Container { loot, kind }));
@@ -766,12 +797,13 @@ pub fn spawn_stop(
         }
     }
 
-    // Hardly anybody is left out there, and nobody at the first two stops. Two people find one more.
-    let count = match (run.trips, stop) {
-        (0 | 1, _) => 0,
-        (4.., Stop::ColdStore) => 2 + run.is_together() as usize,
-        _ => 1 + run.is_together() as usize,
-    };
+    // Nobody is there on the first trip. After that there are more and more, and one more for two.
+    let count = match run.trips {
+        0 => 0,
+        1 => 1,
+        2..=5 => 2,
+        _ => 3,
+    } + (run.trips > 0 && run.is_together()) as usize;
     run.rng.shuffle(&mut strangers);
     for tile in strangers.into_iter().take(count) {
         let tile = tile + Vec2::Y * offset;

@@ -12,11 +12,11 @@ The players are Amber and Teal, after their coats. They share the train and ever
 
 Close together you lose a third less warmth. Far apart you search twice as much. Neither is always right, and choosing is what a trip is about.
 
-At zero warmth you fall and your bag spills. You can still crawl, and if the door is near you might make it. Otherwise the other one has 35 seconds to come and pull you up, which costs them 12 of their own warmth. A fire can beside you stops that clock while it burns. After that you are lost and the train may leave. You will be lying by the door anyway. Nobody carried you in, and something else came along with you.
+At zero warmth you fall and your bag spills. You can still crawl, and if the door is near you might make it. Otherwise the other one has 35 seconds to come and pull you up, which costs them 12 of their own warmth. A fire can beside you stops that clock while it burns. After that you are lost and the train may leave. After the next tunnel you stand by the door with 40 warmth. Nobody opened it, and something else came along with you. If neither of you can get up any more, the run is over.
 
-Strangers behave differently too. Alone, one grabs you and stumbles back. With two it holds on, and the cold runs into you until your partner hits it. A flare at your feet also makes it let go. If nobody does anything, it costs about what a grab costs alone, and you get a moment before the next one can take hold. There is one more of them at every stop from the third trip on.
+Strangers behave differently too. Alone, one grabs you and stumbles back. With two it holds on, and the cold runs into you until your partner hits it. A flare at your feet also makes it let go. If nobody does anything, it costs about what a grab costs alone, and you get a moment before the next one can take hold. There is one more of them at every stop from the second trip on.
 
-Each of you picks a kit. If your belt is out of something and the other one stands next to you with some left, your key for it takes one from theirs. Dropping a sack next to somebody with room in the bag hands it over.
+If your belt is out of something and the other one stands next to you with some left, your key for it takes one from theirs. Dropping a sack next to somebody with room in the bag hands it over.
 
 The first time you come to a stop there is a sledge with two ropes, later about every other time. It brings home as much as half a bag to a full one, and takes no room in yours. One person can move it, but no faster than somebody crawls, and by day that takes up to a third of their warmth. Two make good time and lose less than a tenth. Swinging at something means letting go of the rope first.
 
@@ -24,7 +24,7 @@ The train leaves when everybody who can still be waited for is back. The first o
 
 ## Aboard
 
-Half of the things are not yours. Only the owner knows the detail that gives a copy away, and the other one just reads "Only Teal knows what to look for". So nobody can clear the train alone with the look key. What both of you can still do is watch the car lurch, because a copy follows late whoever owns it. Destroy something real and its owner is the one who gets colder, which is worth an argument.
+A thing belongs to whoever built it or put it up. Only the owner knows the detail that gives a copy away, and the other one just reads "Only Teal knows what to look for". So nobody can clear the train alone with the look key. What both of you can still do is watch the car lurch, because a copy follows late whoever owns it. Destroy something real and its owner is the one who gets colder, which is worth an argument.
 
 This is an answer to the test "two cars, one tunnel" in the [design notes](design.md). It asks whether people need each other's observations. Without ownership one player can walk over, press E and decide.
 
@@ -36,7 +36,7 @@ Time skips when both are at the bunk, and not before.
 
 ## Numbers
 
-The train needs twice as much of everything, starts with twice as much coal, and the thing aboard eats twice as much. Upgrades cost what they cost alone but fit one person, so somebody has to go without for a while. All of this follows the size of the crew, and with a crew of one every number is what it was.
+The train needs twice as much of everything, starts with twice as much coal, and most of what comes aboard takes twice as much. Furniture and upgrades cost what they cost alone but an upgrade fits one person, so somebody has to go without for a while. All of this follows the size of the crew, and with a crew of one every number is what it was.
 
 ## Two computers
 

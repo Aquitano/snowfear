@@ -20,7 +20,7 @@ use crate::{
     gear::Gear,
     goal::{Goal, goal},
     guest::AT_THE_END,
-    interact::{Action, REACH, prompts},
+    interact::{Action, REACH, placing_prompts, prompts},
     intro::Opening,
     iso::{Pos, project},
     journey::Blackout,
@@ -141,6 +141,7 @@ pub struct Tally {
 #[derive(Clone, Copy)]
 enum Stock {
     Coal,
+    Wood,
     Scrap,
     Gear(Gear),
 }
@@ -292,6 +293,7 @@ fn key_of(name: &str) -> Option<KeyCode> {
         "2" => Some(KeyCode::Digit2),
         "H" => Some(KeyCode::KeyH),
         "J" => Some(KeyCode::KeyJ),
+        "B" => Some(KeyCode::KeyB),
         _ => None,
     }
 }
@@ -352,7 +354,7 @@ pub fn spawn_hud(
             spawn_top(
                 hud,
                 font,
-                [Loot::Coal, Loot::Scrap].map(|loot| goods.icon(loot, &art)),
+                [Loot::Coal, Loot::Wood, Loot::Scrap].map(|loot| goods.icon(loot, &art)),
                 strip,
             );
             spawn_waiting(hud, font);
@@ -518,7 +520,7 @@ fn spawn_waiting(hud: &mut ChildSpawnerCommands, font: &Font) {
 fn spawn_top(
     hud: &mut ChildSpawnerCommands,
     font: &Font,
-    [coal, scrap]: [Handle<Image>; 2],
+    [coal, wood, scrap]: [Handle<Image>; 3],
     strip: Handle<Image>,
 ) {
     let side = |justify_content| Node {
@@ -549,9 +551,11 @@ fn spawn_top(
             .with_children(|left| {
                 left.spawn((Plate::Steel.node(), plate()))
                     .with_children(|row| {
-                        for (icon, name, of) in
-                            [(coal, "coal", Stock::Coal), (scrap, "scrap", Stock::Scrap)]
-                        {
+                        for (icon, name, of) in [
+                            (coal, "coal", Stock::Coal),
+                            (wood, "wood", Stock::Wood),
+                            (scrap, "scrap", Stock::Scrap),
+                        ] {
                             row.spawn((ImageNode::new(icon),));
                             row.spawn((Tally::new(of, None), lettering(font, "", 1.0, TEXT)));
                             row.spawn((
@@ -1006,6 +1010,10 @@ fn last_words(ending: Ending, run: &Run) -> String {
         (Ending::OutOfCoal, true) => "The stove goes out.\nYou sit back to back. It helps.",
         (Ending::Taken, false) => "The train keeps moving.\nSomeone else feeds the stove.",
         (Ending::Taken, true) => "The train keeps moving.\nTwo others feed the stove.",
+        (Ending::Frozen, false) => "You sit down in the snow.\nIt is not cold any more.",
+        (Ending::Frozen, true) => {
+            "You sit down in the snow, close together.\nThe train waits. Then it doesn't."
+        }
         (Ending::CrossedAlone, false) => {
             "You cross the Gap.\nYou count what is yours, twice. Nothing else is aboard."
         }
@@ -1065,7 +1073,9 @@ pub fn offer_prompts(
     )>,
 ) {
     let target = &own.target;
-    let prompts = if mouse.far.is_some() || own.menu.is_open() || blackout.is_running() {
+    let prompts = if own.player.placing.is_some() && !own.menu.is_open() {
+        placing_prompts(&run, &own.player, own.tile, mouse.over)
+    } else if mouse.far.is_some() || own.menu.is_open() || blackout.is_running() {
         Vec::new()
     } else {
         prompts(target, &run, &own.player, own.mate)
@@ -1164,6 +1174,7 @@ pub fn count_stock(
     for (mut tally, mut text, mut color) in &mut tallies {
         let now = match tally.of {
             Stock::Coal => run.coal,
+            Stock::Wood => run.wood,
             Stock::Scrap => run.scrap,
             Stock::Gear(gear) => own.person.count(gear),
         };
@@ -1286,7 +1297,8 @@ pub fn point_out(
     if let Some((mate, shown)) = mate {
         let state = match mate.stance {
             Stance::Up => "",
-            _ => " down",
+            Stance::Down { .. } => " down",
+            Stance::Lost => " is gone",
         };
         put(&mut text, format!("{}{state}", mate.name()));
         color.set_if_neq(TextColor(COATS[mate.who]));

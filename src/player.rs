@@ -5,6 +5,7 @@ use crate::{
     cold::{Exposure, Stage},
     controls::{Button, Controls},
     effects::{Effects, Say, spray},
+    furnish::{Placing, put_back},
     gear::Gear,
     ground::Ground,
     interact::{Action, Target},
@@ -16,7 +17,7 @@ use crate::{
     sledge,
     sound::{By, Cue},
     stops::Smashable,
-    strangers::Stranger,
+    strangers::{BLACK_BLOOD, Blow, Stranger},
     traces::Treads,
     train::TRAIN_WIDTH,
     view::{Glow, Mood},
@@ -42,6 +43,14 @@ pub struct Player {
     pub rope: Option<Entity>,
     /// Waiting at the bunk for the other one.
     pub resting: bool,
+    /// What they are about to put down.
+    pub placing: Option<Placing>,
+    /// Something hunts aboard.
+    pub is_threatened: bool,
+    /// Seconds until the next drop falls from a wound.
+    pub drips_in: f32,
+    /// How many tunnels the train had passed when they were left behind.
+    pub left_at: u32,
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -75,6 +84,10 @@ impl Player {
             slips_for: 0.0,
             rope: None,
             resting: false,
+            placing: None,
+            is_threatened: false,
+            drips_in: 0.0,
+            left_at: 0,
         }
     }
 
@@ -136,6 +149,8 @@ pub struct BurningFlare {
 pub struct Dropped(pub Loot);
 
 pub const SWING_SECONDS: f32 = 0.55;
+/// Longer than a stranger needs to grab.
+const GLANCED_SECONDS: f32 = 0.85;
 const SWING_VISIBLE_UNTIL: f32 = 0.3;
 const REACH: f32 = 1.6;
 const OWN_LIGHT: f32 = 0.36;
@@ -279,23 +294,30 @@ pub fn swing(
     }
 
     let mut broken = Vec::new();
+    let mut glanced = Vec::new();
     for (who, aboard, facing, from, aimed_at) in swings {
         cues.write(By(who, Cue::Swing));
         let in_reach = |target: Vec2| swing_reaches(from, facing, target);
         for (mut stranger, mut at) in &mut strangers {
             if stranger.aboard == aboard && in_reach(at.tile) {
-                stranger.take_hit(if run.has_bar { 2 } else { 1 });
-                let shove = (at.tile - from).normalize_or_zero() * 0.9;
+                let blow = stranger.take_hit(if run.has_bar { 2 } else { 1 });
+                let is_thrown = blow == Blow::Throws;
+                if blow == Blow::Glances {
+                    glanced.push(who);
+                    say.write(Say::to(who, "Too soon. Strike when it reaches for you."));
+                }
+                let push = if is_thrown { 1.0 } else { 0.25 };
+                let shove = (at.tile - from).normalize_or_zero() * push;
                 at.tile = ground.slide(at.tile, shove, stranger.aboard);
                 spray(
                     &mut commands,
                     &art,
                     *at,
                     Layer::NearSide,
-                    Color::srgb_u8(200, 210, 220),
-                    10,
+                    BLACK_BLOOD,
+                    if is_thrown { 30 } else { 9 },
                 );
-                effects.jolt(who, 2.0);
+                effects.jolt(who, if is_thrown { 5.0 } else { 1.5 });
                 cues.write(By(who, Cue::Hit));
             }
         }
@@ -334,14 +356,19 @@ pub fn swing(
             effects.jolt(who, 1.5);
             cues.write(By(who, Cue::Smash));
             let found = match run.rng.u8(0..10) {
-                0..=3 => Some(Loot::Scrap),
-                4..=5 => Some(Loot::Coal),
-                6 => Some(Loot::Flare),
+                0..=6 => Some(Loot::Wood),
+                7 => Some(Loot::Coal),
+                8 => Some(Loot::Flare),
                 _ => None,
             };
             if let Some(loot) = found {
                 drop_loot(&mut commands, &art, loot, at.tile);
             }
+        }
+    }
+    for (mut player, ..) in &mut players {
+        if glanced.contains(&player.who) {
+            player.swing = GLANCED_SECONDS;
         }
     }
 }
@@ -350,7 +377,8 @@ pub fn loot_look(loot: Loot) -> Look {
     match loot {
         Loot::Coal => Look::CoalSack,
         Loot::Scrap => Look::ScrapSack,
-        Loot::CarKey => Look::CarKey,
+        Loot::Wood => Look::Planks,
+        Loot::Find(kind) => kind.make().look,
         Loot::Flare => Gear::Flare.look(),
         Loot::FireCan => Gear::FireCan.look(),
     }
@@ -448,6 +476,9 @@ pub fn fall(
     player.stance = Stance::Down { left: DOWN_SECONDS };
     player.rope = None;
     player.resting = false;
+    if let Some(placing) = player.placing.take() {
+        put_back(run, placing);
+    }
     commands.entity(entity).insert(Action::HelpUp);
 }
 
@@ -511,9 +542,16 @@ pub fn pose_players(
         &mut Layer,
         &mut Sprite,
         &mut bevy::sprite::Anchor,
+        &mut Visibility,
     )>,
 ) {
-    for (player, mut pos, mut layer, mut sprite, mut anchor) in &mut players {
+    for (player, mut pos, mut layer, mut sprite, mut anchor, mut visibility) in &mut players {
+        // Nobody sees them again before the next tunnel.
+        let is_gone = player.aboard && player.stance == Stance::Lost;
+        visibility.set_if_neq(match is_gone {
+            true => Visibility::Hidden,
+            false => Visibility::Inherited,
+        });
         pos.height = if player.aboard {
             FLOOR
         } else {

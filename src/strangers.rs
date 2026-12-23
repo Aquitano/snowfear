@@ -2,14 +2,16 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
+    blood::{Blood, bleed, leave_stain},
     controls::Controls,
     effects::{Effects, Say, spray},
     gear::{BurningCan, Gear},
     ground::Ground,
+    haunt::Intruder,
     iso::{Layer, Pos, by_place},
     menu::Menus,
     player::{BurningFlare, Player, direction_index, drop_loot},
-    run::{Intruder, Journey, NAMES, Run},
+    run::{Journey, Loot, NAMES, Run},
     sound::{By, Cue, CueAt},
     traces::Treads,
 };
@@ -32,39 +34,74 @@ enum Mood {
     Idle(f32),
     Hunting,
     Reaching(f32),
+    /// Steps back after a blow of its own. It is on its guard.
+    Circling(f32),
     /// Has a player by the shoulders, for so many seconds more.
     Holding(f32, usize),
     Stunned(f32),
 }
 
-const SIGHT: f32 = 5.5;
-const LOSES_SIGHT: f32 = 9.0;
+/// What a hit does to a stranger.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Blow {
+    Throws,
+    Lands,
+    /// It was on its guard, and grabs before whoever swung is ready again.
+    Glances,
+}
+
+const SIGHT: f32 = 6.5;
+const LOSES_SIGHT: f32 = 11.0;
 const FLARE_FEAR: f32 = 4.2;
+/// How far away fresh blood draws it.
+const SMELLS_BLOOD: f32 = 7.0;
 /// How far a fire can is seen, and how close they come to it.
 const FIRE_LURE: f32 = 9.0;
 const FIRE_CIRCLE: f32 = 2.4;
-pub const HUNTING_SPEED: f32 = 2.85;
+/// Nearly as fast as somebody with an empty bag, and faster than anybody with three things in it.
+pub const HUNTING_SPEED: f32 = 3.15;
+const SPEED_ABOARD: f32 = 2.7;
+const TRACKING_SPEED: f32 = 2.2;
 const GRAB_REACH: f32 = 1.05;
-const REACH_SECONDS: f32 = 0.45;
-const GRAB_COLD: f32 = 26.0;
+/// It draws back its arm for this long. A blow in that time throws it off, and no other does.
+pub const REACH_SECONDS: f32 = 0.5;
+const LUNGE_SPEED: f32 = 1.7;
+const CIRCLING_SECONDS: f32 = 0.9;
+/// Whoever is still hitting it by then has hit it once too often.
+const GETTING_UP_SECONDS: f32 = 0.5;
+const GRAB_COLD: f32 = 20.0;
+const HEALTH: i32 = 14;
 /// Left alone with it, being held costs about as much as being grabbed does without a partner.
 const HOLD_SECONDS: f32 = 2.4;
 const HOLD_COLD_PER_SECOND: f32 = 11.0;
 /// After being let go nobody gets hold of the same player for this long. Without it two strangers
 /// could pass someone from one to the other until they fall.
 const SLIPS_SECONDS: f32 = 1.6;
+pub const BLACK_BLOOD: Color = Color::srgb(0.13, 0.015, 0.03);
 
 impl Stranger {
-    pub fn take_hit(&mut self, damage: i32) {
+    pub fn take_hit(&mut self, damage: i32) -> Blow {
         self.coat = None;
-        self.health -= damage;
-        self.mood = Mood::Stunned(if damage > 1 { 1.5 } else { 0.9 });
+        let (weight, blow, mood) = match self.mood {
+            Mood::Reaching(_) | Mood::Holding(..) => (3, Blow::Throws, Mood::Stunned(1.4)),
+            Mood::Stunned(_) => (1, Blow::Lands, self.mood),
+            _ => (1, Blow::Glances, Mood::Reaching(REACH_SECONDS)),
+        };
+        self.health -= damage * weight;
+        self.mood = mood;
+        blow
+    }
+
+    /// Whether a blow now would throw it off.
+    #[cfg(test)]
+    pub fn is_open_to_a_blow(&self) -> bool {
+        matches!(self.mood, Mood::Reaching(_))
     }
 
     pub fn is_hunting(&self) -> bool {
         matches!(
             self.mood,
-            Mood::Hunting | Mood::Reaching(_) | Mood::Holding(..)
+            Mood::Hunting | Mood::Reaching(_) | Mood::Holding(..) | Mood::Circling(_)
         )
     }
 }
@@ -79,7 +116,7 @@ pub fn new_stranger(aboard: bool) -> Stranger {
     Stranger {
         aboard,
         coat: None,
-        health: if aboard { 5 } else { 4 },
+        health: HEALTH,
         mood: if aboard {
             Mood::Stunned(0.9)
         } else {
@@ -142,12 +179,15 @@ pub fn hunt(
     mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
     flares: Query<&Pos, (With<BurningFlare>, Without<Stranger>)>,
     fires: Query<&Pos, (With<BurningCan>, Without<Stranger>)>,
+    trail: Query<(&Blood, &Pos), Without<Stranger>>,
     mut strangers: Query<(Entity, &mut Stranger, &mut Pos)>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let together = run.is_together();
+    let is_aboard = strangers.iter().any(|(_, stranger, _)| stranger.aboard);
     for (mut player, _) in &mut players {
         player.held = false;
+        player.is_threatened = player.aboard && is_aboard;
     }
     let docked = matches!(run.journey, Journey::Docked(_));
     let on_their_feet: Vec<usize> = players
@@ -172,21 +212,18 @@ pub fn hunt(
             } else {
                 Layer::NearSide
             };
-            spray(
-                &mut commands,
-                &art,
-                *pos,
-                layer,
-                Color::srgb_u8(214, 220, 224),
-                40,
-            );
-            effects.jolt_all(3.0);
+            spray(&mut commands, &art, *pos, layer, BLACK_BLOOD, 60);
+            leave_stain(&mut commands, &art, *pos, layer, BLACK_BLOOD);
+            effects.jolt_all(4.0);
             if stranger.aboard {
-                if let Some(Intruder::Loose { stolen, .. }) = run.intruder {
-                    run.coal += stolen;
+                if matches!(run.intruder, Some(Intruder::Loose { .. })) {
+                    run.drive_out();
                 }
-                run.intruder = None;
-                say.write(Say::new("It breaks apart. Coal spills out."));
+                say.write(Say::new("It comes apart. What it ate is still in there."));
+            } else {
+                for (loot, aside) in [(Loot::Coal, 0.3), (Loot::Scrap, -0.3)] {
+                    drop_loot(&mut commands, &art, loot, pos.tile + Vec2::new(aside, 0.1));
+                }
             }
             continue;
         }
@@ -207,12 +244,32 @@ pub fn hunt(
             )
         };
 
+        // Along the trail towards whoever has left it.
+        let scent = trail
+            .iter()
+            .filter(|(_, at)| (0.5..SMELLS_BLOOD).contains(&at.tile.distance(pos.tile)))
+            .max_by(|(a, at_a), (b, at_b)| a.left.total_cmp(&b.left).then(by_place(at_a, at_b)))
+            .map(|(_, at)| at.tile);
+
         stranger.think_in -= dt;
         let mut speed = 0.0;
         stranger.mood = match stranger.mood {
             Mood::Stunned(left) if left > 0.0 => Mood::Stunned(left - dt),
-            Mood::Stunned(_) if stranger.aboard || distance < SIGHT => Mood::Hunting,
+            Mood::Stunned(_) if stranger.aboard || distance < SIGHT => {
+                Mood::Circling(GETTING_UP_SECONDS)
+            }
             Mood::Stunned(_) => Mood::Idle(0.0),
+            Mood::Circling(left) if left > 0.0 => {
+                if let Some((_, at, _)) = prey {
+                    let away = (pos.tile - at).normalize_or(Vec2::X);
+                    let around = (away + away.perp() * 0.8).normalize();
+                    pos.tile = ground.slide(pos.tile, around * 1.5 * dt, stranger.aboard);
+                    stranger.facing = -away;
+                    stranger.stride += dt * 5.0;
+                }
+                Mood::Circling(left - dt)
+            }
+            Mood::Circling(_) => Mood::Hunting,
             _ if flare.is_some() => {
                 let away = pos.tile - flare.unwrap_or(pos.tile);
                 pos.tile = ground.slide(
@@ -224,7 +281,14 @@ pub fn hunt(
                 stranger.stride += dt * 8.0;
                 Mood::Idle(1.5)
             }
-            Mood::Reaching(left) if left > 0.0 => Mood::Reaching(left - dt),
+            Mood::Reaching(left) if left > 0.0 => {
+                if let Some((_, at, _)) = prey.filter(|_| distance > 0.7) {
+                    let way = (at - pos.tile).normalize_or_zero();
+                    pos.tile = ground.slide(pos.tile, way * LUNGE_SPEED * dt, stranger.aboard);
+                    stranger.facing = way;
+                }
+                Mood::Reaching(left - dt)
+            }
             Mood::Reaching(_) => {
                 stranger.coat = None;
                 let caught = prey.filter(|_| distance < GRAB_REACH + 0.25);
@@ -248,10 +312,12 @@ pub fn hunt(
                         run.crew[player.who].warmth -= GRAB_COLD;
                         cues.write(By(player.who, Cue::Grabbed));
                         shake_off(&mut commands, &art, &mut run, &mut player, at);
-                        effects.jolt(player.who, 5.0);
-                        Mood::Stunned(1.1)
+                        bleed(&mut commands, &art, &mut run, &mut say, player.who, *at);
+                        effects.jolt(player.who, 7.0);
+                        Mood::Circling(CIRCLING_SECONDS)
                     }
-                    None => Mood::Stunned(1.1),
+                    // Whoever steps aside in time gets a moment to hit it.
+                    None => Mood::Stunned(0.8),
                 }
             }
             Mood::Holding(left, who) => match find(&mut players, who) {
@@ -265,7 +331,8 @@ pub fn hunt(
                         Mood::Holding(left - dt, who)
                     } else {
                         shake_off(&mut commands, &art, &mut run, &mut player, at);
-                        Mood::Stunned(1.1)
+                        bleed(&mut commands, &art, &mut run, &mut say, who, *at);
+                        Mood::Circling(CIRCLING_SECONDS)
                     }
                 }
                 _ => Mood::Stunned(1.1),
@@ -277,12 +344,25 @@ pub fn hunt(
                     stranger.goal =
                         prey.and_then(|(_, at, _)| ground.next_step(pos.tile, at, stranger.aboard));
                 }
-                speed = if stranger.aboard { 2.3 } else { HUNTING_SPEED };
+                speed = if stranger.aboard {
+                    SPEED_ABOARD
+                } else {
+                    HUNTING_SPEED
+                };
                 Mood::Hunting
             }
             Mood::Hunting => Mood::Idle(1.0),
             Mood::Idle(_) if distance < SIGHT => Mood::Hunting,
             Mood::Idle(left) if left > 0.0 => Mood::Idle(left - dt),
+            Mood::Idle(_) if fire.is_none() && !stranger.aboard && scent.is_some() => {
+                if stranger.think_in <= 0.0 {
+                    stranger.think_in = 0.3;
+                    stranger.goal =
+                        scent.and_then(|blood| ground.next_step(pos.tile, blood, false));
+                }
+                speed = TRACKING_SPEED;
+                Mood::Idle(0.0)
+            }
             Mood::Idle(_) => {
                 if stranger.think_in <= 0.0 {
                     stranger.think_in = if fire.is_some() { 0.5 } else { 1.6 };
@@ -356,7 +436,8 @@ pub fn pose_strangers(
         };
         let direction = direction_index(stranger.facing);
         let color = match stranger.mood {
-            Mood::Stunned(_) if stranger.coat.is_none() => Color::srgb(0.75, 0.8, 1.2),
+            Mood::Stunned(_) if stranger.coat.is_none() => Color::srgb(0.7, 0.75, 1.1),
+            Mood::Reaching(_) if stranger.coat.is_none() => Color::srgb(1.7, 0.75, 0.6),
             _ => Color::WHITE,
         };
         let look = match stranger.coat {

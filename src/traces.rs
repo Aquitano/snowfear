@@ -14,7 +14,7 @@ use crate::{
     run::{Journey, Run},
     stops::{AtStop, MAP_CORNER},
     strangers::Stranger,
-    train::{DOOR_Y, TRAIN_WIDTH},
+    train::{DOOR_Y, TRAIN_WIDTH, car_at},
 };
 
 const SNOW: Color = Color::srgb(0.86, 0.92, 0.97);
@@ -61,10 +61,12 @@ pub fn breathe(
     }
 }
 
-/// Outside, and aboard at the open side door.
+/// Outside, aboard at the open side door, and in every car without a fire.
 pub fn breath_shows(aboard: bool, at: Vec2, run: &Run) -> bool {
     let door = Vec2::new(TRAIN_WIDTH, DOOR_Y);
-    !aboard || matches!(run.journey, Journey::Docked(_)) && at.distance(door) < DOOR_LETS_COLD_IN
+    let is_by_the_open_door =
+        matches!(run.journey, Journey::Docked(_)) && at.distance(door) < DOOR_LETS_COLD_IN;
+    !aboard || is_by_the_open_door || run.is_cold_in(car_at(at.y))
 }
 
 pub fn breathe_out(commands: &mut Commands, art: &Art, pos: Pos, facing: Vec2, layer: Layer) {

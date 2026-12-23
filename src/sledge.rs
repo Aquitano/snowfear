@@ -16,7 +16,7 @@ use crate::{
 #[derive(Component)]
 pub struct Sledge {
     pub load: Loot,
-    /// How much coal or scrap is on it.
+    /// How much of it there is.
     pub amount: u32,
     pub along_x: bool,
 }
@@ -108,6 +108,10 @@ pub fn haul(
             Loot::Coal => {
                 run.coal += sledge.amount;
                 "coal"
+            }
+            Loot::Wood => {
+                run.wood += sledge.amount;
+                "wood"
             }
             _ => {
                 run.scrap += sledge.amount;

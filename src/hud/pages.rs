@@ -1,4 +1,4 @@
-//! The pages: routes, workbench, kit and pause.
+//! The pages: routes, workbench, things to build, and pause.
 
 use bevy::prelude::*;
 
@@ -7,15 +7,12 @@ use super::{
     lettering, placed, put,
 };
 use crate::{
-    art::Art,
-    gear::{Gear, Kit},
-    menu::{MenuKind, MenuRow},
+    menu::{MenuKind, MenuRow, ROWS},
     own::Own,
     run::{Run, Screen},
     sound::{By, Cue},
 };
 
-const ROWS: usize = 5;
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 72.0];
 const REFUSAL_SHOWS: f32 = 0.35;
 const CONTROLS: [[(&str, &str); 5]; 2] = [
@@ -29,8 +26,8 @@ const CONTROLS: [[(&str, &str); 5]; 2] = [
     [
         ("F", "flare"),
         ("R", "fire can"),
+        ("B", "build"),
         ("M", "sound"),
-        ("", ""),
         ("", ""),
     ],
 ];
@@ -49,7 +46,6 @@ pub struct Backdrop;
 #[derive(Component)]
 pub enum Part {
     Table,
-    Kits,
     Controls,
     /// How to leave the page.
     Back,
@@ -72,7 +68,6 @@ pub enum Line {
 pub fn turn_page(
     mut commands: Commands,
     font: Res<Font>,
-    art: Res<Art>,
     own: Res<Own>,
     screen: Res<State<Screen>>,
     backdrop: Option<Single<Entity, With<Backdrop>>>,
@@ -80,12 +75,12 @@ pub fn turn_page(
     let is_open = own.menu.is_open() && *screen.get() != Screen::Over;
     match backdrop {
         Some(backdrop) if !is_open => commands.entity(*backdrop).despawn(),
-        None if is_open => spawn_pages(&mut commands, &font, &art),
+        None if is_open => spawn_pages(&mut commands, &font),
         _ => {}
     }
 }
 
-fn spawn_pages(commands: &mut Commands, font: &Font, art: &Art) {
+fn spawn_pages(commands: &mut Commands, font: &Font) {
     commands
         .spawn((
             Backdrop,
@@ -129,7 +124,6 @@ fn spawn_pages(commands: &mut Commands, font: &Font, art: &Art) {
                         head.spawn((Line::Note, lettering(font, "", 1.0, DIM)));
                     });
                     spawn_table(page, font);
-                    spawn_kits(page, font, art);
                     page.spawn((
                         Part::Controls,
                         Node {
@@ -243,68 +237,6 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
     });
 }
 
-fn spawn_kits(page: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
-    page.spawn((
-        Part::Kits,
-        Node {
-            column_gap: px(4),
-            ..default()
-        },
-    ))
-    .with_children(|cards| {
-        for (index, kit) in Kit::ALL.into_iter().enumerate() {
-            cards
-                .spawn((
-                    Pick(index),
-                    Plate::Card { lit: false }.node(),
-                    Node {
-                        width: px(116),
-                        min_width: px(0),
-                        padding: UiRect::all(px(5)),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: px(4),
-                        ..default()
-                    },
-                ))
-                .with_children(|card| {
-                    card.spawn(Node {
-                        align_items: AlignItems::Center,
-                        column_gap: px(4),
-                        ..default()
-                    })
-                    .with_children(|head| {
-                        cap(head, font, ["1", "2", "3"][index]);
-                        head.spawn((Line::Label(index), lettering(font, kit.name(), 1.0, TEXT)));
-                    });
-                    card.spawn((
-                        Plate::Socket.node(),
-                        Node {
-                            height: px(24),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                    ))
-                    .with_children(|shelf| {
-                        for (gear, count) in Gear::ALL.into_iter().zip(kit.contents()) {
-                            for _ in 0..count {
-                                shelf.spawn((
-                                    ImageNode::new(art.image(gear.look())),
-                                    Node {
-                                        max_height: px(20),
-                                        max_width: px(20),
-                                        ..default()
-                                    },
-                                ));
-                            }
-                        }
-                    });
-                    card.spawn(lettering(font, kit.about(), 1.0, DIM));
-                });
-        }
-    });
-}
-
 pub fn fill_pages(
     time: Res<Time<Real>>,
     run: Res<Run>,
@@ -325,13 +257,11 @@ pub fn fill_pages(
     let menu = &own.menu;
     let rows = menu.rows(&run, own.player.who);
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
-    let is_kit = menu.kind == Some(MenuKind::Kit);
+    let first = menu.first_row();
     for (part, mut node) in &mut parts {
         let visible = match part {
-            Part::Table => !is_kit,
-            Part::Kits => is_kit,
+            Part::Table | Part::Back => true,
             Part::Controls => menu.kind == Some(MenuKind::Pause),
-            Part::Back => !is_kit,
             Part::Headings => !headings[0].is_empty(),
             Part::Column(column) => !headings[*column].is_empty(),
         };
@@ -341,12 +271,9 @@ pub fn fill_pages(
         return;
     };
     for (pick, mut node, mut plate) in &mut picks {
-        super::show(&mut node, pick.0 < rows.len());
-        let lit = menu.cursor == pick.0;
-        plate.set_if_neq(match *plate {
-            Plate::Card { .. } => Plate::Card { lit },
-            _ => Plate::Row { lit },
-        });
+        super::show(&mut node, first + pick.0 < rows.len());
+        let lit = menu.cursor == first + pick.0;
+        plate.set_if_neq(Plate::Row { lit });
     }
     let tint = |index: usize, row: &MenuRow| match (row.enabled, menu.cursor == index) {
         (false, true) if *refused > 0.0 => REFUSED,
@@ -364,11 +291,13 @@ pub fn fill_pages(
                 .get(menu.cursor)
                 .map_or(String::new(), |row| row.detail.into()),
             Line::Label(index) => {
+                let index = first + index;
                 let Some(row) = rows.get(index) else { continue };
                 color.set_if_neq(TextColor(tint(index, row)));
                 row.label.clone()
             }
             Line::Cell(index, column) => {
+                let index = first + index;
                 let Some(row) = rows.get(index) else { continue };
                 color.set_if_neq(TextColor(tint(index, row)));
                 row.cells[column].clone()

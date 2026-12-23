@@ -6,7 +6,7 @@ Created in [T3 Code](https://t3.codes).
 
 You live on a train that crosses a frozen country, alone or with a friend. You choose where it stops, get out, and carry back what you can before the cold gets you.
 
-This is a playable prototype. A run should take 10 to 15 minutes. Read [docs/playtest.md](docs/playtest.md) only after your first run, because it gives away what happens.
+This is a playable prototype. You start with a stove and an empty car, and build the rest. If everybody dies, the run is over and the next one starts from nothing. Read [docs/playtest.md](docs/playtest.md) only after your first run, because it gives away what happens.
 
 ## Run it
 
@@ -32,6 +32,7 @@ mise run play
 | F | Light a flare outside. Aboard, hold it to something. |
 | R | Light a fire can and set it down, outside only |
 | Q | Drop the last thing you picked up |
+| B | Aboard, build something or move what is in front of you. R turns it, E puts it down, Q cancels. |
 | ESC | Pause, or close a menu |
 
 The mouse works too, together with the keys, as long as you play alone. Point at a thing in reach to see what you can do with it. Click any thing to walk there and use it, or hold the button on open ground to walk. The right button hits.

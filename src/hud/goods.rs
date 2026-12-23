@@ -9,7 +9,7 @@ use crate::{
     run::Loot,
 };
 
-/// The coal, scrap and key icons.
+/// The coal, wood and scrap icons.
 #[derive(Resource)]
 pub struct Goods([Handle<Image>; 3]);
 
@@ -46,20 +46,20 @@ const SCRAP_WHEEL: &str = "\
 ..##.#1#.##..
 .....###.....";
 
-const BRASS_KEY: &str = "\
+const BOARDS: &str = "\
 .............
-..####.......
-.#4433#......
-#43##33#.....
-#4#..#3######
-#4#..#3344433
-#33##32222222
-.#3322###2#2#
-..####..#2#2#
-........#2#2#
-........###1#
-..........###
-.............";
+.........###.
+.......##34#.
+.....##3322#.
+...##3322##..
+.##3322##34#.
+#3322##3322#.
+#22##3322##..
+.##3322##34#.
+#3322##3322#.
+#22##3322##..
+.#.#22##.....
+....##.......";
 
 impl Goods {
     pub fn draw(images: &mut Assets<Image>) -> Self {
@@ -69,8 +69,8 @@ impl Goods {
                     COAL_LUMPS,
                     [0x0b0d12, 0x171c24, 0x2b333e, 0x56626e, 0x9fb0ba],
                 ),
+                (BOARDS, WOOD),
                 (SCRAP_WHEEL, RUST),
-                (BRASS_KEY, BRASS),
             ]
             .map(|(rows, ramp)| {
                 let rows: Vec<&[u8]> = rows.lines().map(str::as_bytes).collect();
@@ -86,11 +86,11 @@ impl Goods {
     }
 
     pub fn icon(&self, loot: Loot, art: &Art) -> Handle<Image> {
-        let [coal, scrap, key] = &self.0;
+        let [coal, wood, scrap] = &self.0;
         match loot {
             Loot::Coal => coal.clone(),
             Loot::Scrap => scrap.clone(),
-            Loot::CarKey => key.clone(),
+            Loot::Wood => wood.clone(),
             gear => art.image(loot_look(gear)),
         }
     }

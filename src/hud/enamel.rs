@@ -24,9 +24,6 @@ pub enum Plate {
     Row {
         lit: bool,
     },
-    Card {
-        lit: bool,
-    },
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -130,14 +127,6 @@ impl Plate {
             Plate::Row { lit: true } => match edge {
                 0 => (tone(&OCHRE, 3.2), 255),
                 _ => (tone(&OCHRE, 1.0 + stains * 0.4), 255),
-            },
-            Plate::Card { lit } => match edge {
-                0 if lit => (tone(&OCHRE, 3.6), 255),
-                0 => (IRON[0], 255),
-                1 if lit => (tone(&OCHRE, 2.6), 255),
-                1 => (bevel(&HULL, 1.6, 0.6), 255),
-                _ if lit => (tone(&HULL, 1.2 + stains * 0.6), 255),
-                _ => (tone(&HULL, 0.7 + stains * 0.5), 255),
             },
         }
     }

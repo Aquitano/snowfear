@@ -62,6 +62,8 @@ pub struct Mouse {
     pub heading: Option<Vec2>,
     /// The player keeps facing this way during a swing, even while walking another way.
     pub faces: Option<Vec2>,
+    /// The place on the floor under it, while somebody puts something down.
+    pub over: Option<Vec2>,
     /// The mouse was used after the last walking key.
     leads: bool,
     cursor: Option<Vec2>,
@@ -174,6 +176,27 @@ fn point(
     if has_stepped && player.swing == 0.0 {
         mouse.faces = None;
     }
+
+    if player.placing.is_some() {
+        let at = cursor
+            .filter(|_| mouse.leads && !pointer.is_taken())
+            .map(|at| unproject(under_cursor(at, &window, &camera), FLOOR));
+        let down = mouse.key_down.take();
+        *mouse = Mouse {
+            leads: mouse.leads,
+            cursor,
+            over: at,
+            key_down: down,
+            ..default()
+        };
+        if at.is_some() && buttons.just_pressed(MouseButton::Left) {
+            mouse.press(&mut keys, KeyCode::KeyE, None);
+        } else if at.is_some() && buttons.just_pressed(MouseButton::Right) {
+            mouse.press(&mut keys, KeyCode::KeyR, None);
+        }
+        return;
+    }
+    mouse.over = None;
 
     let in_danger = strangers.iter().any(|(_, other, _)| other.aboard == aboard);
     let is_offered =

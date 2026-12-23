@@ -183,6 +183,55 @@ pub fn picture() -> Model {
         .outlined()
 }
 
+/// Four people in front of something pale.
+pub fn portrait() -> Model {
+    let mut model = Model::new()
+        .cuboid([0.0, -6.5, 5.0], [1.5, 6.5, 19.0], plain(BRASS).grimy(0.5))
+        .cuboid([1.5, -5.0, 6.5], [2.0, 5.0, 17.5], plain(PAPER));
+    for (y, top) in [(-3.4, 14.0), (-1.2, 15.0), (1.2, 12.0), (3.2, 11.0)] {
+        model = model
+            .cuboid([2.0, y - 1.0, 6.5], [2.3, y + 1.0, top - 2.0], plain(COAL))
+            .cuboid([2.0, y - 0.7, top - 2.0], [2.4, y + 0.7, top], plain(SKIN));
+    }
+    model.outlined()
+}
+
+pub fn toy_train() -> Model {
+    let mut model = Model::new();
+    for (y, length, paint) in [(-5.5, 2.4, RED), (0.0, 2.0, GREEN), (5.0, 2.0, OCHRE)] {
+        model = model
+            .cuboid(
+                [-1.8, y - length, 1.0],
+                [1.8, y + length, 4.5],
+                plain(paint),
+            )
+            .cylinder([-2.2, y - 1.2, 1.2], 0, 1.2, 4.4, plain(COAL))
+            .cylinder([-2.2, y + 1.2, 1.2], 0, 1.2, 4.4, plain(COAL));
+    }
+    model
+        .cuboid([-1.6, -5.0, 4.5], [1.6, -3.4, 8.0], plain(RED))
+        .cylinder([0.0, -7.0, 4.5], 2, 0.9, 3.0, plain(COAL))
+        .shadow([0.0, 0.0], [5.0, 9.0])
+        .outlined()
+}
+
+/// Boards of different lengths, three to a layer.
+pub fn planks(count: usize) -> Model {
+    let mut model = Model::new();
+    for index in 0..count {
+        let (layer, beside) = ((index / 3) as f32, (index % 3) as f32 - 1.0);
+        let along = 9.0 - (index * 5 % 4) as f32;
+        let x = beside * 4.0 + layer * 0.6;
+        let ramp = if index % 4 == 1 { DARK_WOOD } else { WOOD };
+        model = model.cuboid(
+            [x - 1.7, -along, layer * 2.6],
+            [x + 1.7, along - 1.0, layer * 2.6 + 2.2],
+            plain(ramp).snowed(if count > 3 { 0.4 } else { 0.0 }),
+        );
+    }
+    model.shadow([0.0, 0.0], [8.0, 11.0]).outlined()
+}
+
 /// How far above the floor the bulb of a hanging lamp is.
 pub const HANGING_LAMP: f32 = 38.0;
 
@@ -1069,55 +1118,58 @@ pub fn sledge(coal: bool, along_x: bool) -> Model {
 }
 
 /// Frames 0 to 3 walk, frame 4 reaches for the player.
+/// Frozen flesh in what is left of a stoker's harness, red to the elbows, with a fire where the heart
+/// was.
 pub fn stranger(direction: u8, frame: u8) -> Model {
     let facing = Facing::new(direction);
     let at = |forward, right, up| facing.at(forward, right, up);
-    let stride = [0.0, 6.0, 0.0, -6.0, 3.0][frame as usize];
-    let skin = plain(PALE);
-    let (hand_forward, hand_up) = if frame == 4 { (13.0, 34.0) } else { (3.0, 9.0) };
-    Model::new()
-        .capsule(
-            at(0.0, -2.2, 24.0),
-            at(2.0 + stride * 0.5, -3.0, 13.0),
-            1.6,
-            skin,
+    let stride = [0.0, 7.0, 0.0, -7.0, 4.0][frame as usize];
+    let strikes = frame == 4;
+    let skin = plain(PALE).grimy(0.5);
+    let gore = plain(GORE);
+    let iron = plain(IRON).grimy(0.8).rusty(0.9);
+    let rags = plain(COAL).grimy(0.9).snowed(0.25);
+    let mut model = Model::new();
+    for side in [-1.0, 1.0] {
+        let step = stride * side;
+        let knee = at(3.0 + step * 0.5, 3.2 * side, 13.0);
+        model = model
+            .capsule(at(0.0, 2.6 * side, 24.0), knee, 2.2, rags)
+            .capsule(knee, at(step, 3.0 * side, 1.8), 1.5, skin);
+        let elbow = at(6.0, 8.0 * side, 27.0);
+        let (forward, up) = if strikes {
+            (15.0, 38.0 - 5.0 * side)
+        } else {
+            (5.0 - step * 0.6, 10.0)
+        };
+        let hand = at(forward, 6.0 * side, up);
+        model = model
+            .capsule(at(3.0, 5.5 * side, 41.0), elbow, 2.0, skin)
+            .capsule(elbow, hand, 1.7, gore);
+        // Spikes where the fingers were.
+        for finger in [-1.6, 0.0, 1.6] {
+            let reach = if strikes { (5.5, 2.0) } else { (1.5, -5.0) };
+            let tip = at(forward + reach.0, 6.0 * side + finger, up + reach.1);
+            model = model.capsule(hand, tip, 0.6, iron);
+        }
+        model = model.ellipsoid(at(2.0, 6.0 * side, 43.0), [3.4, 3.4, 2.8], iron);
+    }
+    model
+        .capsule(at(0.0, 0.0, 25.0), at(3.0, 0.0, 41.0), 4.6, rags)
+        .ellipsoid(at(3.2, 0.0, 36.0), [4.6, 4.6, 5.0], skin)
+        // Bent pipes out of the back.
+        .capsule(at(-2.0, -2.4, 38.0), at(-6.0, -3.0, 50.0), 1.0, iron)
+        .capsule(at(-2.0, 2.4, 38.0), at(-5.0, 3.4, 46.0), 1.0, iron)
+        .ellipsoid(
+            at(7.4, 0.0, 36.0),
+            [1.6, 1.6, 2.6],
+            textured(EMBER, Texture::Glowing),
         )
-        .capsule(
-            at(2.0 + stride * 0.5, -3.0, 13.0),
-            at(stride, -2.6, 1.5),
-            1.3,
-            skin,
-        )
-        .capsule(
-            at(0.0, 2.2, 24.0),
-            at(2.0 - stride * 0.5, 3.0, 13.0),
-            1.6,
-            skin,
-        )
-        .capsule(
-            at(2.0 - stride * 0.5, 3.0, 13.0),
-            at(-stride, 2.6, 1.5),
-            1.3,
-            skin,
-        )
-        .capsule(at(0.0, 0.0, 25.0), at(3.0, 0.0, 41.0), 3.3, skin)
-        .capsule(at(3.0, -4.5, 41.0), at(5.0, -6.5, 26.0), 1.4, skin)
-        .capsule(
-            at(5.0, -6.5, 26.0),
-            at(hand_forward - stride * 0.5, -5.0, hand_up),
-            1.1,
-            skin,
-        )
-        .capsule(at(3.0, 4.5, 41.0), at(5.0, 6.5, 26.0), 1.4, skin)
-        .capsule(
-            at(5.0, 6.5, 26.0),
-            at(hand_forward + stride * 0.5, 5.0, hand_up),
-            1.1,
-            skin,
-        )
-        .ellipsoid(at(6.0, 0.0, 47.0), [3.6, 3.6, 5.4], skin)
-        .ellipsoid(at(9.0, -1.4, 47.5), [1.0, 1.0, 1.8], plain(COAL))
-        .ellipsoid(at(9.0, 1.4, 47.5), [1.0, 1.0, 1.8], plain(COAL))
-        .shadow([0.0, 0.0], [9.0, 9.0])
+        .capsule(at(7.8, -3.0, 38.0), at(7.8, 3.0, 34.0), 0.7, iron)
+        .ellipsoid(at(7.0, 0.0, 48.0), [3.8, 3.8, 4.8], skin)
+        .ellipsoid(at(9.6, 0.0, 45.0), [2.2, 2.4, 2.4], gore)
+        .ellipsoid(at(10.0, -1.6, 49.0), [1.0, 1.0, 1.2], plain(COAL))
+        .ellipsoid(at(10.0, 1.6, 49.0), [1.0, 1.0, 1.2], plain(COAL))
+        .shadow([0.0, 0.0], [10.0, 10.0])
         .outlined()
 }

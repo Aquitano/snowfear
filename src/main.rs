@@ -1,12 +1,15 @@
 mod art;
+mod blood;
 mod cold;
 mod controls;
 mod effects;
 mod frost;
+mod furnish;
 mod gear;
 mod goal;
 mod ground;
 mod guest;
+mod haunt;
 mod hud;
 mod interact;
 mod intro;
@@ -191,13 +194,7 @@ fn rules(app: &mut App) {
                 controls::hand_out,
                 start_run.run_if(in_state(Screen::Title)),
                 back_to_title.run_if(in_state(Screen::Over)),
-                // The scene goes first, so the key that picks the kit does not also skip it.
-                (
-                    intro::play,
-                    menu::use_menu.run_if(|menus: Res<menu::Menus>| menus.holds(0)),
-                )
-                    .chain()
-                    .run_if(in_state(Screen::Opening)),
+                intro::play.run_if(in_state(Screen::Opening)),
             )
                 .chain()
                 .before(Playing),
@@ -212,6 +209,9 @@ fn rules(app: &mut App) {
                     interact::act_on_train,
                     interact::act_outside,
                     interact::act_on_belongings,
+                    interact::break_the_wall,
+                    blood::work_at_stove,
+                    furnish::furnish,
                     guest::talk,
                     guest::take_gift,
                 )
@@ -225,11 +225,14 @@ fn rules(app: &mut App) {
                     gear::use_gear,
                     player::burn_flares,
                     gear::burn_cans,
+                    blood::drip,
                 )
                     .chain(),
                 (strangers::burn_stranger, strangers::hunt).chain(),
                 (
                     journey::set_off,
+                    journey::bring_back,
+                    haunt::eat_from_the_stove,
                     journey::run_blackout,
                     cold::pass_time_outside,
                     cold::feel_the_cold,
@@ -253,6 +256,7 @@ fn rules(app: &mut App) {
                 interact::pick_target.run_if(in_state(Screen::Playing)),
                 own::look_after_own,
                 room::show_parts,
+                furnish::show_ghosts,
                 (
                     player::pose_players,
                     player::dim_own_light,
@@ -297,7 +301,12 @@ fn build_world(
         commands.entity(entity).despawn();
     }
     // Two see the stores of two on the title page already, or the run would begin with a gain.
-    *run = Run::new(run.rng.u64(..), party.players());
+    let mut next = Run::new(run.rng.u64(..), party.players());
+    // Only alone, because two computers do not know what the other one has played before.
+    if party.players() == 1 {
+        next.from_last_train = run.a_memory().or(run.from_last_train);
+    }
+    *run = next;
     room::spawn_train(&mut commands, &art);
     player::spawn_player(&mut commands, &art, 0);
     scenery::spawn_scenery(&mut commands, &art, &mut run.rng);
@@ -313,8 +322,6 @@ fn start_run(
     mut run: ResMut<Run>,
     mut mood: ResMut<view::Mood>,
     mut say: MessageWriter<effects::Say>,
-    mut menus: ResMut<menu::Menus>,
-    mut page: ResMut<controls::NewPage>,
     mut screen: ResMut<NextState<Screen>>,
 ) {
     let players = party.players();
@@ -334,11 +341,14 @@ fn start_run(
             "Two trips done. The workshop is open. Choose the next stop.",
         ));
     } else {
+        let from_last_train = run.from_last_train.filter(|_| players == 1);
         *run = Run::new(seed, players);
-        for menu in &mut menus.0[..players] {
-            menu.open(menu::MenuKind::Kit);
+        run.from_last_train = from_last_train;
+        if players > 1 {
+            say.write(effects::Say::new(
+                "Home for two. There is not much in it yet.",
+            ));
         }
-        page.show();
     }
     if players > 1 {
         player::spawn_player(&mut commands, &art, 1);

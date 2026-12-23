@@ -11,7 +11,6 @@ use crate::{
     effects::{Say, spray},
     hud::{Message, pointer::Pointer},
     iso::{Layer, Pos},
-    menu::Menus,
     player::{Player, SWING_SECONDS},
     run::Screen,
     sound::{By, Cue, CueAt},
@@ -107,7 +106,7 @@ const WAY: [Vec2; 3] = [
 /// The radio stands in the car behind the door.
 const RADIO_TILE: Vec2 = Vec2::new(2.0, 11.0);
 
-/// The hint to skip appears by then, and a second click on the kit page does not count as one.
+/// The hint to skip appears by then, and a second click on the title page does not count as one.
 const SKIP_FROM: f32 = 0.8;
 
 #[derive(Resource, Default)]
@@ -182,7 +181,7 @@ pub struct Voices<'w> {
 
 pub fn play(
     mut commands: Commands,
-    (art, time, menus): (Res<Art>, Res<Time>, Res<Menus>),
+    (art, time): (Res<Art>, Res<Time>),
     hands: Res<Hands>,
     mut pointer: ResMut<Pointer>,
     mut opening: ResMut<Opening>,
@@ -193,9 +192,6 @@ pub fn play(
     player: Single<(&mut Player, &mut Pos)>,
 ) {
     let (mut player, mut pos) = player.into_inner();
-    if menus.holds(player.who) {
-        return;
-    }
     if opening.seen {
         mood.fade = 1.0;
         voices

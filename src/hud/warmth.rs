@@ -84,7 +84,7 @@ pub fn show_warmth(
     if outside || in_danger || change < 0.0 || own.person.warmth < limit - 0.1 {
         watch.stays = watch.stays.max(STAYS_WHEN_WELL);
     }
-    if limit < watch.limit || outside && limit < 100.0 {
+    if limit < watch.limit || outside && limit < watch.limit {
         watch.stays = STAYS_AFTER_A_LOSS;
     }
     watch.limit = limit;
@@ -141,6 +141,7 @@ pub fn show_warmth(
 pub fn air_word(air: Air) -> &'static str {
     match air {
         Air::Aboard => "On the train",
+        Air::Unheated => "No heat in here",
         Air::ByAFire => "By the fire",
         Air::Sheltered => "Out of the wind",
         Air::Open => "Open wind",

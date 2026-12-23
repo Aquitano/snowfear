@@ -1,7 +1,10 @@
-//! What stands where in the train.
+//! The cars, and everything that can stand in them.
+
+use bevy::prelude::*;
 
 use crate::{
     art::{Look, models::FLOOR},
+    interact::Action,
     iso::Pos,
 };
 
@@ -23,190 +26,387 @@ pub fn car_at(y: f32) -> usize {
     ((y.max(0.0) + 0.7) / CAR_PITCH) as usize
 }
 
-pub type BelongingId = usize;
-
-/// Something that is yours. The strangers copy these.
-pub struct Belonging {
-    pub car: usize,
-    pub look: Look,
-    pub home: Pos,
-    /// Other places it could stand.
-    pub spots: &'static [Pos],
-    pub name: &'static str,
-    pub note: &'static str,
-    /// What you read on a copy.
-    pub wrong_note: &'static str,
+/// Something that can be built or found, and then stands where somebody has put it.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Kind {
+    Stool,
+    Bunk,
+    Stove,
+    Table,
+    Workbench,
+    Lake,
+    Portrait,
+    Radio,
+    Cactus,
+    Clock,
+    Lantern,
+    Coat,
+    Boots,
+    Chair,
+    Pears,
+    Toy,
 }
 
-const fn floor(x: f32, y: f32) -> Pos {
-    Pos::new(x, y, FLOOR)
-}
-
-/// On the far wall, in front of a pillar between two windows.
-const fn wall(y: f32, height: f32) -> Pos {
-    Pos::new(0.04, y, FLOOR + height)
-}
-
-pub static BELONGINGS: &[Belonging] = &[
-    Belonging {
-        car: 0,
-        look: Look::Chair,
-        home: floor(1.55, 5.7),
-        spots: &[floor(1.55, 7.2), floor(3.45, 4.4)],
-        name: "chair",
-        note: "One leg is short. A ticket props it up.",
-        wrong_note: "One leg is short. A coin props it up.",
-    },
-    Belonging {
-        car: 0,
-        look: Look::SupplyCrate,
-        home: floor(3.45, 2.5),
-        spots: &[floor(3.45, 3.6), floor(0.5, 7.6)],
-        name: "crate",
-        note: "Tinned pears. Eleven left. Three nails in the lid.",
-        wrong_note: "Tinned pears. Eleven left. Four nails in the lid.",
-    },
-    Belonging {
-        car: 0,
-        look: Look::Boots,
-        home: floor(3.4, 5.6),
-        spots: &[floor(3.4, 8.4), floor(1.5, 4.4)],
-        name: "boots",
-        note: "Dry pair. The left lace is wire.",
-        wrong_note: "Dry pair. The right lace is wire.",
-    },
-    Belonging {
-        car: 0,
-        look: Look::Coat,
-        home: wall(4.5, 6.0),
-        spots: &[wall(8.65, 6.0)],
-        name: "coat",
-        note: "A conductor's coat. The third button is missing.",
-        wrong_note: "A conductor's coat. The fourth button is missing.",
-    },
-    Belonging {
-        car: 0,
-        look: Look::Lantern,
-        home: Pos::new(0.55, 6.45, FLOOR + 19.5),
-        spots: &[floor(3.45, 7.8), floor(3.5, 1.6)],
-        name: "lantern",
-        note: "The glass is cracked. The flame leans left.",
-        wrong_note: "The glass is clear. The flame leans left.",
-    },
-    Belonging {
-        car: 1,
-        look: Look::Stool,
-        home: floor(1.55, 12.6),
-        spots: &[floor(3.45, 13.4), floor(1.5, 17.4)],
-        name: "stool",
-        note: "M.K. is carved into the seat.",
-        wrong_note: "M.L. is carved into the seat.",
-    },
-    Belonging {
-        car: 1,
-        look: Look::Radio,
-        home: floor(0.5, 15.4),
-        spots: &[floor(0.5, 17.6), floor(3.4, 15.6)],
-        name: "radio",
-        note: "Static. Slow tapping underneath.",
-        wrong_note: "Static. Fast tapping underneath.",
-    },
-    Belonging {
-        car: 1,
-        look: Look::Cactus,
-        home: floor(3.45, 11.5),
-        spots: &[floor(3.45, 17.6), floor(0.5, 14.4)],
-        name: "cactus",
-        note: "Alive. It leans toward the window.",
-        wrong_note: "Alive. It leans toward the door.",
-    },
-    Belonging {
-        car: 1,
-        look: Look::Bucket,
-        home: floor(0.5, 16.6),
-        spots: &[floor(3.45, 12.5), floor(0.5, 18.5)],
-        name: "ash bucket",
-        note: "Ash from this morning. Still warm.",
-        wrong_note: "Ash from this morning. Cold.",
-    },
-    Belonging {
-        car: 1,
-        look: Look::Picture,
-        home: wall(14.4, 5.0),
-        spots: &[wall(16.6, 5.0)],
-        name: "picture",
-        note: "A summer lake. One boat.",
-        wrong_note: "A summer lake. Two boats.",
-    },
-    Belonging {
-        car: 2,
-        look: Look::Clock,
-        home: wall(24.5, 10.0),
-        spots: &[wall(26.7, 10.0)],
-        name: "clock",
-        note: "Four minutes slow.",
-        wrong_note: "Three minutes slow.",
-    },
-    Belonging {
-        car: 2,
-        look: Look::SupplyCrate,
-        home: floor(0.5, 23.5),
-        spots: &[floor(3.45, 23.5), floor(0.5, 26.5)],
-        name: "crate",
-        note: "Signal lamps in straw. One cracked.",
-        wrong_note: "Signal lamps in straw. None cracked.",
-    },
+/// What can be built from wood and scrap, in the order of the page.
+pub const BUILT: [Kind; 5] = [
+    Kind::Stool,
+    Kind::Bunk,
+    Kind::Stove,
+    Kind::Workbench,
+    Kind::Table,
 ];
 
+/// What only turns up out there. There is one of each.
+pub const FOUND: [Kind; 11] = [
+    Kind::Lake,
+    Kind::Portrait,
+    Kind::Radio,
+    Kind::Cactus,
+    Kind::Clock,
+    Kind::Lantern,
+    Kind::Coat,
+    Kind::Boots,
+    Kind::Chair,
+    Kind::Pears,
+    Kind::Toy,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Cost {
+    pub wood: u32,
+    pub scrap: u32,
+}
+
+const fn cost(wood: u32, scrap: u32) -> Cost {
+    Cost { wood, scrap }
+}
+
+/// A detail of the real thing, and what a copy makes of it.
+type Mark = (&'static str, &'static str);
+
+pub struct Make {
+    pub look: Look,
+    pub name: &'static str,
+    /// Nothing for what can only be found.
+    pub cost: Cost,
+    pub about: &'static str,
+    /// In tiles, across the car and along it.
+    pub size: IVec2,
+    /// Hangs on a pillar of the far wall and takes no floor.
+    pub on_the_wall: bool,
+    pub in_the_way: bool,
+    /// How much warmth everybody can hold because it is there.
+    pub comfort: f32,
+    pub marks: &'static [Mark],
+}
+
+const TILE: IVec2 = IVec2::ONE;
+const LONG: IVec2 = IVec2::new(1, 2);
+
+const fn found(look: Look, name: &'static str, marks: &'static [Mark]) -> Make {
+    Make {
+        look,
+        name,
+        cost: cost(0, 0),
+        about: "Found. It makes the car feel lived in.",
+        size: TILE,
+        on_the_wall: false,
+        in_the_way: true,
+        comfort: 3.0,
+        marks,
+    }
+}
+
+const fn hung(make: Make) -> Make {
+    Make {
+        on_the_wall: true,
+        in_the_way: false,
+        ..make
+    }
+}
+
+const fn small(make: Make) -> Make {
+    Make {
+        in_the_way: false,
+        ..make
+    }
+}
+
+static STOOL: Make = Make {
+    cost: cost(2, 0),
+    about: "Somewhere to sit.",
+    ..found(
+        Look::Stool,
+        "stool",
+        &[
+            (
+                "You split the seat with the last nail.",
+                "The seat has no split in it.",
+            ),
+            (
+                "One leg is shorter. You left it.",
+                "All the legs are the same.",
+            ),
+            (
+                "The seat is a crate lid. It says ICE.",
+                "The seat is a crate lid. It says ICF.",
+            ),
+        ],
+    )
+};
+static BUNK: Make = Make {
+    cost: cost(4, 0),
+    about: "Sleep through a ride. Heals frostbite.",
+    size: LONG,
+    comfort: 5.0,
+    ..found(Look::Bunk, "bunk", &[])
+};
+static STOVE: Make = Make {
+    cost: cost(0, 6),
+    about: "Heats one more car. Burns 1 coal every ride.",
+    size: IVec2::new(2, 1),
+    ..found(Look::Stove, "stove", &[])
+};
+static TABLE: Make = Make {
+    cost: cost(4, 0),
+    about: "Somewhere to eat.",
+    size: LONG,
+    comfort: 4.0,
+    ..found(
+        Look::Table,
+        "table",
+        &[
+            (
+                "Three boards, one of them green.",
+                "Three boards, all of them green.",
+            ),
+            (
+                "You cut a notch for each night.",
+                "There is one notch too many.",
+            ),
+        ],
+    )
+};
+static WORKBENCH: Make = Make {
+    cost: cost(4, 3),
+    about: "Make flares, fire cans and better clothes.",
+    size: LONG,
+    comfort: 2.0,
+    ..found(Look::Workbench, "workbench", &[])
+};
+static LAKE: Make = hung(found(
+    Look::Picture,
+    "picture",
+    &[(
+        "A summer lake. One boat.",
+        "A summer lake. The boat is empty.",
+    )],
+));
+static PORTRAIT: Make = hung(found(
+    Look::Portrait,
+    "portrait",
+    &[(
+        "A family of four. They look at the camera.",
+        "A family of five. They look at you.",
+    )],
+));
+static RADIO: Make = found(
+    Look::Radio,
+    "radio",
+    &[(
+        "Static. Slow tapping underneath.",
+        "Static. The tapping stops when you listen.",
+    )],
+);
+static CACTUS: Make = found(
+    Look::Cactus,
+    "cactus",
+    &[(
+        "Alive. It leans toward the window.",
+        "Alive. It leans toward you.",
+    )],
+);
+static CLOCK: Make = hung(found(
+    Look::Clock,
+    "clock",
+    &[("Four minutes slow.", "Exactly on time.")],
+));
+static LANTERN: Make = small(found(
+    Look::Lantern,
+    "lantern",
+    &[(
+        "The glass is cracked. The flame flickers.",
+        "The glass is cracked. The flame stands still.",
+    )],
+));
+static COAT: Make = hung(found(
+    Look::Coat,
+    "coat",
+    &[(
+        "A conductor's coat. The third button is missing.",
+        "A conductor's coat. Every button is there.",
+    )],
+));
+static BOOTS: Make = small(found(
+    Look::Boots,
+    "boots",
+    &[("The left lace is wire.", "Two left boots.")],
+));
+static CHAIR: Make = found(
+    Look::Chair,
+    "chair",
+    &[(
+        "One leg is short. A ticket props it up.",
+        "One leg is short. Nothing props it up.",
+    )],
+);
+static PEARS: Make = found(
+    Look::SupplyCrate,
+    "crate",
+    &[(
+        "Tinned pears. Eleven left.",
+        "Tinned pears. The tins are warm.",
+    )],
+);
+static TOY: Make = small(found(
+    Look::Toy,
+    "toy train",
+    &[(
+        "A wooden engine and two cars.",
+        "A wooden engine and three cars.",
+    )],
+));
+
+impl Kind {
+    pub fn make(self) -> &'static Make {
+        match self {
+            Kind::Stool => &STOOL,
+            Kind::Bunk => &BUNK,
+            Kind::Stove => &STOVE,
+            Kind::Table => &TABLE,
+            Kind::Workbench => &WORKBENCH,
+            Kind::Lake => &LAKE,
+            Kind::Portrait => &PORTRAIT,
+            Kind::Radio => &RADIO,
+            Kind::Cactus => &CACTUS,
+            Kind::Clock => &CLOCK,
+            Kind::Lantern => &LANTERN,
+            Kind::Coat => &COAT,
+            Kind::Boots => &BOOTS,
+            Kind::Chair => &CHAIR,
+            Kind::Pears => &PEARS,
+            Kind::Toy => &TOY,
+        }
+    }
+
+    /// What somebody in front of it does with the key.
+    pub fn action(self) -> Action {
+        match self {
+            Kind::Stove => Action::Stove,
+            Kind::Bunk => Action::Bunk,
+            Kind::Workbench => Action::Workbench,
+            _ => Action::Belonging,
+        }
+    }
+}
+
+/// Where something stands, by its first tile. Turned things lie across the car.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Place {
+    pub cell: IVec2,
+    pub turned: bool,
+}
+
+/// The pillars between the windows, measured from the start of a car.
+const PILLARS: [f32; 4] = [2.375, 4.5, 6.625, 8.65];
+
+impl Place {
+    pub const fn new(x: i32, y: i32) -> Self {
+        Self {
+            cell: IVec2::new(x, y),
+            turned: false,
+        }
+    }
+
+    /// On the wall, `cell.y` counts the pillars of the whole train.
+    fn pillar(self) -> f32 {
+        let count = PILLARS.len() as i32;
+        car_start(self.cell.y.div_euclid(count) as usize)
+            + PILLARS[self.cell.y.rem_euclid(count) as usize]
+    }
+
+    /// The free pillar closest to somebody in this car.
+    pub fn on_the_wall_near(y: f32) -> Self {
+        let car = car_at(y);
+        let nearest = (0..PILLARS.len())
+            .min_by(|a, b| {
+                let away = |pillar: usize| (car_start(car) + PILLARS[pillar] - y).abs();
+                away(*a).total_cmp(&away(*b))
+            })
+            .unwrap_or(0);
+        Self::new(-1, (car * PILLARS.len() + nearest) as i32)
+    }
+
+    fn size(self, kind: Kind) -> IVec2 {
+        let size = kind.make().size;
+        if self.turned { size.yx() } else { size }
+    }
+
+    /// The tiles it takes, also when people can step over it.
+    pub fn cells(self, kind: Kind) -> Vec<IVec2> {
+        if kind.make().on_the_wall {
+            return Vec::new();
+        }
+        let size = self.size(kind);
+        (0..size.x)
+            .flat_map(|x| (0..size.y).map(move |y| IVec2::new(x, y)))
+            .map(|by| self.cell + by)
+            .collect()
+    }
+
+    pub fn pos(self, kind: Kind) -> Pos {
+        if kind.make().on_the_wall {
+            return Pos::new(0.04, self.pillar(), FLOOR + 6.0);
+        }
+        let middle = self.cell.as_vec2() + self.size(kind).as_vec2() / 2.0;
+        Pos::new(middle.x, middle.y, FLOOR)
+    }
+
+    pub fn car(self, kind: Kind) -> usize {
+        car_at(self.pos(kind).tile.y)
+    }
+}
+
+/// Belongs to the train and cannot be moved.
 pub struct Fixture {
     pub car: usize,
     pub look: Look,
     pub at: Pos,
-    pub nudge: f32,
+    pub action: Action,
     pub tiles: &'static [(i32, i32)],
 }
 
 pub static FIXTURES: &[Fixture] = &[
     Fixture {
         car: 0,
-        look: Look::Stove,
-        at: floor(1.0, 0.55),
-        nudge: 0.0,
-        tiles: &[(0, 0), (1, 0)],
-    },
-    Fixture {
-        car: 0,
         look: Look::RouteTable,
-        at: floor(3.4, 0.6),
-        nudge: 0.0,
+        at: Pos::new(3.4, 0.6, FLOOR),
+        action: Action::RouteTable,
         tiles: &[(3, 0)],
-    },
-    Fixture {
-        car: 0,
-        look: Look::Bunk,
-        at: floor(0.55, 2.6),
-        nudge: -0.6,
-        tiles: &[(0, 1), (0, 2), (0, 3)],
-    },
-    Fixture {
-        car: 0,
-        look: Look::Table,
-        at: floor(0.6, 5.9),
-        nudge: -0.6,
-        tiles: &[(0, 5), (0, 6)],
-    },
-    Fixture {
-        car: 1,
-        look: Look::Workbench,
-        at: floor(0.55, 12.4),
-        nudge: -0.6,
-        tiles: &[(0, 11), (0, 12), (0, 13)],
     },
     Fixture {
         car: 2,
         look: Look::PloughLever,
-        at: floor(0.6, 21.0),
-        nudge: 0.0,
+        at: Pos::new(0.6, 21.0, FLOOR),
+        action: Action::PloughLever,
         tiles: &[(0, 20), (0, 21)],
     },
+];
+
+/// Tiles that stay free: the doorstep with the way to it, and the seat between stove and route table.
+pub const KEPT_FREE: [IVec2; 4] = [
+    IVec2::new(3, 7),
+    IVec2::new(2, 7),
+    IVec2::new(3, 1),
+    IVec2::new(2, 0),
 ];

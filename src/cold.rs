@@ -4,16 +4,18 @@ use bevy::prelude::*;
 
 use crate::{
     art::Art,
-    effects::Say,
+    blood::close_wound,
+    effects::{Effects, Say},
     ground::Ground,
     iso::Pos,
-    journey::{Blackout, Motion, Wake},
+    journey::{Blackout, Motion},
     menu::Menus,
     player::{Mate, Player, Stance, fall, other_than, stand_up},
     run::{Ending, Journey, NAMES, Person, Run},
     sky::daylight,
     sound::{By, Cue},
     strangers::Stranger,
+    train::car_at,
 };
 
 pub const STORM_AFTER: f32 = 100.0;
@@ -26,6 +28,13 @@ const STORM_COLD: f32 = 1.8;
 const SHELTERED_COLD: f32 = 0.5;
 const LINED_COLD: f32 = 0.65;
 const WARM_UP_PER_SECOND: f32 = 14.0;
+/// In a car without a stove.
+const UNHEATED_PER_SECOND: f32 = 1.4;
+const WOUNDED_COLD: f32 = 2.0;
+/// A wound does not let anybody get warm, not even aboard.
+const BLEEDS_PER_SECOND: f32 = 0.8;
+/// Seconds beside a fire outside until it has closed a wound.
+const CLOSES_AFTER: f32 = 1.5;
 /// Frostbite sets in each time this many seconds have been spent numb.
 const BITE_SECONDS: f32 = 3.0;
 const BITE: f32 = 4.0;
@@ -49,6 +58,8 @@ pub struct Warms {
 pub enum Air {
     #[default]
     Aboard,
+    /// In a car nobody heats.
+    Unheated,
     ByAFire,
     /// Inside a ruin, out of the wind.
     Sheltered,
@@ -98,6 +109,7 @@ pub struct Exposure {
     /// The worst stage of this trip, so that each one is announced once.
     worst: Stage,
     numb_for: f32,
+    at_the_fire_for: f32,
 }
 
 /// The storm comes so many seconds after the first step outside, and going back in does not stop it.
@@ -133,7 +145,8 @@ pub fn feel_the_cold(
     art: Res<Art>,
     mut run: ResMut<Run>,
     motion: Res<Motion>,
-    mut blackout: ResMut<Blackout>,
+    blackout: Res<Blackout>,
+    mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut menus: ResMut<Menus>,
@@ -158,23 +171,40 @@ pub fn feel_the_cold(
     for (entity, mut player, pos, mut exposure) in &mut players {
         let who = player.who;
         if player.aboard {
-            *exposure = Exposure::default();
+            if player.stance == Stance::Lost {
+                continue;
+            }
+            let is_cold = run.is_cold_in(car_at(pos.tile.y));
+            *exposure = Exposure {
+                air: if is_cold { Air::Unheated } else { Air::Aboard },
+                ..default()
+            };
             if run.crew[who].warmth <= 0.0 && player.is_up() {
+                cues.write(By(who, Cue::Collapse));
                 if together {
                     fall(&mut commands, &art, &mut run, entity, &mut player, pos);
-                    cues.write(By(who, Cue::Collapse));
                     tell_of_fall(&mut say, &mut menus, who, other_than(&crew, who));
                     note_fall(&mut crew, who, player.stance);
                 } else {
-                    run.ending = Some(Ending::Taken);
+                    run.ending = Some(if danger_aboard {
+                        Ending::Taken
+                    } else {
+                        Ending::Frozen
+                    });
                 }
-            } else if !danger_aboard {
-                exposure.per_second = WARM_UP_PER_SECOND;
-                run.warm(who, WARM_UP_PER_SECOND * dt);
-                let enough = STANDS_UP_AT.min(run.max_warmth(who));
-                if !player.is_up() && run.crew[who].warmth >= enough {
-                    stand_up(&mut commands, entity, &mut player);
-                }
+                continue;
+            }
+            exposure.per_second = match (is_cold, run.crew[who].is_wounded) {
+                (true, _) if player.is_up() => -UNHEATED_PER_SECOND,
+                (_, true) if player.is_up() => -BLEEDS_PER_SECOND,
+                (true, _) => 0.0,
+                _ if danger_aboard => 0.0,
+                _ => WARM_UP_PER_SECOND,
+            };
+            run.warm(who, exposure.per_second * dt);
+            let enough = STANDS_UP_AT.min(run.max_warmth(who));
+            if !player.is_up() && run.crew[who].warmth >= enough {
+                stand_up(&mut commands, entity, &mut player);
             }
             continue;
         }
@@ -207,6 +237,22 @@ pub fn feel_the_cold(
             }
             Stance::Lost => continue,
         }
+        exposure.at_the_fire_for = match by_a_fire {
+            Some(_) => exposure.at_the_fire_for + dt,
+            None => 0.0,
+        };
+        if run.crew[who].is_wounded && exposure.at_the_fire_for > CLOSES_AFTER {
+            close_wound(
+                &mut commands,
+                &art,
+                &mut run,
+                &mut effects,
+                &mut say,
+                &mut cues,
+                who,
+                *pos,
+            );
+        }
         let only_if = |holds: bool, factor: f32| if holds { factor } else { 1.0 };
         exposure.per_second = match by_a_fire {
             Some((_, warms)) => warms.per_second,
@@ -217,6 +263,7 @@ pub fn feel_the_cold(
                     * only_if(sheltered, SHELTERED_COLD)
                     * only_if(run.crew[who].lined_coat, LINED_COLD)
                     * only_if(exposure.huddled, HUDDLED_COLD)
+                    * only_if(run.crew[who].is_wounded, WOUNDED_COLD)
             }
         };
         run.warm(who, exposure.per_second * dt);
@@ -227,8 +274,7 @@ pub fn feel_the_cold(
                 tell_of_fall(&mut say, &mut menus, who, other_than(&crew, who));
                 note_fall(&mut crew, who, player.stance);
             } else {
-                run.crew[who].warmth = 1.0;
-                blackout.start(Wake::FoundInTheSnow);
+                run.ending = Some(Ending::Frozen);
             }
             continue;
         }
@@ -269,14 +315,23 @@ pub fn feel_the_cold(
         }
     }
 
-    if !together || players.iter().any(|(_, player, ..)| player.is_up()) {
+    if !together || run.ending.is_some() {
         return;
     }
-    let somebody_is_in = players.iter().any(|(_, player, ..)| player.aboard);
-    if somebody_is_in && danger_aboard {
-        run.ending = Some(Ending::Taken);
-    } else if !somebody_is_in {
-        blackout.start(Wake::FoundInTheSnow);
+    // Whoever lies in a warm car gets up again, if nothing is there with them.
+    let has_hope = players.iter().any(|(_, player, pos, _)| {
+        let recovers = player.aboard
+            && player.stance != Stance::Lost
+            && !danger_aboard
+            && !run.is_cold_in(car_at(pos.tile.y));
+        player.is_up() || recovers
+    });
+    if !has_hope {
+        run.ending = Some(if danger_aboard {
+            Ending::Taken
+        } else {
+            Ending::Frozen
+        });
     }
 }
 
