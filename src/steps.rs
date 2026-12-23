@@ -60,6 +60,12 @@ pub fn run_steps(world: &mut World) {
             clock
                 .time
                 .advance_by(if stands_still { Duration::ZERO } else { LENGTH });
+            // The picture does not flicker or shake either.
+            let mut pictures = world.resource_mut::<Time<Virtual>>();
+            match stands_still {
+                true => pictures.pause(),
+                false => pictures.unpause(),
+            }
             step(world, clock.time);
             world.resource_scope(|world, mut party: Mut<Party>| party.compare(world));
         }

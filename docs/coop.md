@@ -24,7 +24,7 @@ The train leaves when everybody who can still be waited for is back. The first o
 
 ## Aboard
 
-Half of the things are not yours. Only the owner knows the detail that gives a copy away, and the other one just reads "Only Teal knows how it should look". So nobody can clear the train alone with the look key. What both of you can still do is watch the car lurch, because a copy follows late whoever owns it. Destroy something real and its owner is the one who gets colder, which is worth an argument.
+Half of the things are not yours. Only the owner knows the detail that gives a copy away, and the other one just reads "Only Teal knows what to look for". So nobody can clear the train alone with the look key. What both of you can still do is watch the car lurch, because a copy follows late whoever owns it. Destroy something real and its owner is the one who gets colder, which is worth an argument.
 
 This is an answer to the test "two cars, one tunnel" in the [design notes](design.md). It asks whether people need each other's observations. Without ownership one player can walk over, press E and decide.
 

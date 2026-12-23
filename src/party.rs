@@ -31,6 +31,8 @@ pub struct Party {
     contact: Contact,
     /// How the last call went.
     news: String,
+    /// They have just met, and the world begins anew for both.
+    has_met: bool,
 }
 
 #[derive(Default)]
@@ -257,6 +259,9 @@ fn find_code(text: &str) -> Option<&str> {
 /// Hears what comes from the other side. Runs once a frame, before the steps.
 pub fn keep_in_touch(world: &mut World) {
     world.resource_scope(|world, mut party: Mut<Party>| party.hear(world));
+    if std::mem::take(&mut world.resource_mut::<Party>().has_met) {
+        world.run_schedule(OnEnter(Screen::Title));
+    }
 }
 
 impl Party {
@@ -311,7 +316,7 @@ impl Party {
             world.resource_mut::<Run>().rng.seed(seed);
             world.insert_resource(Hands::default());
             world.insert_resource(Clock::default());
-            world.run_schedule(OnEnter(Screen::Title));
+            self.has_met = true;
             return;
         }
         let Contact::Together(friend) = &mut self.contact else {

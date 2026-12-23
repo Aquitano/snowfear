@@ -120,6 +120,9 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, mate: Option<Mate>) 
         Action::RouteTable => Prompt::press(use_key, "Route table"),
         Action::Bunk => match keeps_awake(run) {
             None => match mate {
+                Some(mate) if player.resting => {
+                    Prompt::refused(use_key, format!("Waiting for {} to sleep", mate.name()))
+                }
                 Some(mate) if mate.resting => {
                     Prompt::press(use_key, format!("Sleep ({} is waiting)", mate.name()))
                 }
@@ -621,7 +624,7 @@ pub fn act_on_belongings(
         if controls.grab.just {
             let line = if owner != who {
                 format!(
-                    "{0}'s {name}. Only {0} knows how it should look.",
+                    "{0}'s {name}. Only {0} knows what to look for.",
                     NAMES[owner]
                 )
             } else if item.fake {

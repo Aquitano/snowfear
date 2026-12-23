@@ -122,7 +122,7 @@ impl MenuKind {
         match self {
             MenuKind::Routes => format!("The engine burns coal. You have {}.", run.coal),
             MenuKind::Bench => format!("You have {} scrap.", run.scrap),
-            MenuKind::Pause if run.is_together() => "The train goes on until both pause.".into(),
+            MenuKind::Pause if run.is_together() => "The train only stops when both pause.".into(),
             MenuKind::Pause => String::new(),
             MenuKind::Kit => "One coat, one job, one set of tools.".into(),
         }

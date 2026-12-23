@@ -141,6 +141,12 @@ fn rules(app: &mut App) {
                 art::draw_everything.run_if(not(resource_exists::<Art>)),
                 journey::reset,
                 build_world,
+                // The first picture comes before the first step.
+                own::look_after_own,
+                room::show_parts,
+                journey::set_mood,
+                scenery::repeat_ground,
+                iso::place_sprites,
             )
                 .chain(),
         )
@@ -241,6 +247,7 @@ fn rules(app: &mut App) {
 fn build_world(
     mut commands: Commands,
     art: Res<Art>,
+    party: Res<Party>,
     mut run: ResMut<Run>,
     leftovers: Query<Entity, With<InRun>>,
     stop_parts: Query<Entity, (With<stops::AtStop>, Without<InRun>)>,
@@ -248,7 +255,7 @@ fn build_world(
     for entity in leftovers.iter().chain(&stop_parts) {
         commands.entity(entity).despawn();
     }
-    *run = Run::new(run.rng.u64(..), 1);
+    *run = Run::new(run.rng.u64(..), party.players());
     room::spawn_train(&mut commands, &art);
     player::spawn_player(&mut commands, &art, 0);
     scenery::spawn_scenery(&mut commands, &art, &mut run.rng);

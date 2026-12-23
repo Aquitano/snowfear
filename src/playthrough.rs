@@ -487,12 +487,15 @@ fn time_stands_still_when_both_pause() {
 #[test]
 fn alone_the_pause_is_a_pause() {
     let mut game = Game::alone();
+    let pictures = |game: &Game| game.res::<Time<Virtual>>().elapsed();
     game.run().depart(Destination::Stop(Stop::Post));
     game.wait(1.0);
     game.tap((AMBER, KeyCode::Escape));
-    let before = game.run().hour;
+    game.wait(0.1);
+    let before = (game.run().hour, pictures(&game));
     game.wait(1.0);
-    assert_eq!(game.run().hour, before);
+    assert_eq!((game.run().hour, pictures(&game)), before);
+    let (before, _) = before;
     game.tap((AMBER, KeyCode::Digit1));
     game.wait(1.0);
     assert!(game.run().hour > before);
@@ -1646,4 +1649,32 @@ fn helping_never_brings_the_helper_down() {
     game.hold(USE[AMBER], 1.6);
     assert_eq!(game.stance(TEAL), Stance::Up);
     assert_eq!(game.stance(AMBER), Stance::Up);
+}
+
+/// The world is in its place in every picture, also before the first step.
+#[test]
+fn nothing_lies_at_the_origin_on_the_title() {
+    // More pictures than steps, so that some come between two steps.
+    let mut app = computer(Duration::from_secs_f32(1.0 / 144.0));
+    let check = |app: &mut App, pictures: usize| {
+        for _ in 0..pictures {
+            app.update();
+            let world = app.world_mut();
+            let mut sprites = world.query_filtered::<(&Transform, &Pos), With<Sprite>>();
+            let unplaced = sprites
+                .iter(world)
+                .filter(|(place, pos)| place.translation == Vec3::ZERO && pos.tile != Vec2::ZERO)
+                .count();
+            assert_eq!(unplaced, 0);
+        }
+    };
+    check(&mut app, 20);
+    app.world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>()
+        .press(KeyCode::KeyE);
+    check(&mut app, 200);
+    app.world_mut()
+        .resource_mut::<NextState<Screen>>()
+        .set(Screen::Title);
+    check(&mut app, 20);
 }

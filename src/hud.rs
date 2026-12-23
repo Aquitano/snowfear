@@ -316,11 +316,13 @@ pub fn spawn_hud(
             ));
             hud.spawn((
                 NameTag,
+                BackgroundColor(Color::srgba(0.02, 0.025, 0.05, 0.6)),
                 lettering(font, "", 1.0, TEXT),
                 Visibility::Hidden,
                 placed(Node {
                     left: percent(50),
                     top: percent(50),
+                    padding: UiRect::horizontal(px(3)),
                     ..default()
                 }),
             ));
@@ -835,7 +837,11 @@ pub fn show_panels(
             Panel::Course => !matches!(run.journey, Journey::Rolling),
             Panel::Strip => matches!(run.journey, Journey::Leg { .. }),
             Panel::Message(line) => *line < message.0.len() && !is_reading,
-            Panel::Goal => !is_reading && goal(&run, own.player.who, !outside) != Goal::default(),
+            Panel::Goal => {
+                own.player.is_up()
+                    && !is_reading
+                    && goal(&run, own.player.who, !outside) != Goal::default()
+            }
             Panel::Outside => outside,
             Panel::Title => screen == Screen::Title,
             Panel::Begin => !party.is_calling(),

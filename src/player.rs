@@ -384,6 +384,8 @@ pub fn use_bag(
                 run.crew[other.who].bag.push(loot);
                 let line = format!("{} hands you {}.", NAMES[who], loot.name());
                 say.write(Say::to(other.who, line));
+                let line = format!("You hand {} {}.", other.name(), loot.name());
+                say.write(Say::to(who, line));
             }
             None => {
                 let behind = pos.tile - player.facing * 0.5;

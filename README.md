@@ -10,7 +10,7 @@ This is a playable prototype. A run should take 10 to 15 minutes. Read [docs/pla
 
 ## Run it
 
-You need [mise](https://mise.jdx.dev). On Linux you also need a C compiler. mise installs Rust and the other tools from `mise.toml`.
+You need [mise](https://mise.jdx.dev). You also need a C compiler: on Windows the C++ Build Tools of Visual Studio, on a Mac the command line tools of Xcode, on Linux gcc or clang. mise installs Rust and the other tools from `mise.toml`.
 
 ```sh
 mise trust
