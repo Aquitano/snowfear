@@ -8,6 +8,7 @@ use crate::{
         models::{CEILING, FLOOR},
         raster::image_of,
     },
+    guest,
     iso::{Layer, Pos, project},
     player::Player,
     relief::Footprints,
@@ -292,5 +293,6 @@ impl Plugin for LampsPlugin {
         app.init_resource::<Lamps>().init_resource::<Figures>();
         app.register_required_components::<Player, Shade>();
         app.register_required_components::<Stranger, Shade>();
+        app.register_required_components::<guest::Body, Shade>();
     }
 }
