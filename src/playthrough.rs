@@ -39,7 +39,7 @@ use crate::{
     steps::Step,
     stops::{AtStop, Container, Stop},
     strangers::{Stranger, new_stranger, spawn_stranger},
-    train::{CARS, DOOR_Y, Kind, Place, TRAIN_WIDTH},
+    train::{DOOR_Y, Kind, Place, TRAIN_WIDTH},
     view::{Focus, Mood},
 };
 
@@ -817,8 +817,17 @@ fn furniture_leaves_the_next_door_free() {
         ..Place::new(1, 8)
     };
     assert!(refusal(&run, Kind::Bunk, across, None, &[]).is_some());
-    run.cars_open = CARS;
-    assert_eq!(refusal(&run, Kind::Bunk, Place::new(0, 4), None, &[]), None);
+
+    // A picture over a whole row of furniture is still in reach.
+    run.settle(Kind::Bunk, Place::new(0, 3), 0);
+    run.settle(Kind::Stool, Place::new(0, 5), 0);
+    let above = Place::on_the_wall_near(4.5);
+    assert_eq!(refusal(&run, Kind::Lake, above, None, &[]), None);
+    run.settle(Kind::Lake, above, 0);
+    assert_eq!(
+        refusal(&run, Kind::Stool, Place::new(0, 6), None, &[]),
+        None
+    );
 }
 
 #[test]

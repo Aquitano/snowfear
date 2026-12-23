@@ -192,7 +192,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, mate: Option<Mate>) 
         }
         Action::StepOut => Prompt::refused(use_key, "Train is moving"),
         Action::Board if !player.is_up() => Prompt::press(use_key, "Board"),
-        Action::Board if mate.is_none() && run.is_stranded(&person.bag) => {
+        Action::Board
+            if run.is_stranded(&person.bag)
+                && mate.is_none_or(|mate| mate.aboard || mate.stance == Stance::Lost) =>
+        {
             Prompt::press(use_key, "Board. Too little coal to leave")
         }
         Action::Board => {

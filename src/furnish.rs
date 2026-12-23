@@ -26,7 +26,7 @@ use crate::{
 /// How far away something can be put down, in tiles.
 const ARM: f32 = 3.4;
 /// Everything has to stay within this of a tile somebody can stand on.
-const WITHIN_REACH: f32 = 1.45;
+const WITHIN_REACH: f32 = 1.5;
 const DOORSTEP: IVec2 = KEPT_FREE[0];
 /// Half of the room a person takes.
 const BODY: f32 = 0.3;
@@ -177,7 +177,7 @@ pub fn refusal(
         return Some("One stove to a car");
     }
     if !kind.make().in_the_way {
-        return None;
+        return (!leaves_a_way(run, kind, place, moving)).then_some("Out of reach");
     }
     let cells = place.cells(kind);
     let is_on_somebody = people.iter().any(|at| {
@@ -236,7 +236,13 @@ pub fn walkable_near(run: &Run, at: Vec2) -> IVec2 {
 fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> bool {
     let cars = (run.cars_open + 1).min(CARS);
     let mut blocked = tiles_under(run, |thing| Some(thing.id) != moving);
-    blocked.extend(place.cells(kind));
+    if kind.make().in_the_way {
+        blocked.extend(place.cells(kind));
+    }
+    let prints = match run.haunt() {
+        Some(Haunt::Wall { cell }) => Some(cell.as_vec2() + 0.5),
+        _ => None,
+    };
     let seen = reachable(blocked, cars);
     let is_near = |at: Vec2| {
         seen.iter()
@@ -256,6 +262,7 @@ fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> boo
         .chain(copy(run).map(|(kind, place)| place.pos(kind).tile))
         .chain([place.pos(kind).tile])
         .chain(car_ends)
+        .chain(prints)
         .all(is_near)
 }
 
