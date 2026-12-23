@@ -1,7 +1,7 @@
 //! Draws models built from simple solids as isometric pixel sprites.
 //! Model space uses pixels: 16 units per tile along x and y, 1 unit per screen pixel along z.
 
-use super::palette::{RUST, SNOW};
+use super::palette::{COAL, GLASS, LINEN, RUST, SNOW, WOOD};
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
@@ -23,6 +23,10 @@ pub enum Texture {
     /// Paint that has come off in flakes and shows the given metal.
     Flaking(Ramp),
     Bricks,
+    /// Concrete panels with one window each, of the given width and height.
+    Panels(f32, f32),
+    /// The hollow side of a bowl that faces +y, with its middle at this height and this radius.
+    Bowl(f32, f32),
     /// Snow that settles into the ground around it.
     Snow,
     /// Shade does not depend on the light, for lamps and embers.
@@ -36,6 +40,7 @@ pub struct Material {
     grime: f32,
     rust: f32,
     snow: f32,
+    stains_from: f32,
 }
 
 pub const fn plain(ramp: Ramp) -> Material {
@@ -49,6 +54,7 @@ pub const fn textured(ramp: Ramp, texture: Texture) -> Material {
         grime: 0.25,
         rust: 0.0,
         snow: 0.0,
+        stains_from: 0.0,
     }
 }
 
@@ -65,6 +71,14 @@ impl Material {
     /// Snow lying on top and ice climbing up from the ground, 0 to 1.
     pub const fn snowed(self, snow: f32) -> Self {
         Self { snow, ..self }
+    }
+
+    /// Takes stains and snow from another place, so that equal pieces in a row do not repeat.
+    pub const fn stained_from(self, stains_from: f32) -> Self {
+        Self {
+            stains_from,
+            ..self
+        }
     }
 }
 
@@ -348,8 +362,42 @@ pub fn image_of(width: u32, height: u32, pixels: Vec<u8>, format: TextureFormat)
         TextureDimension::D2,
         pixels,
         format,
-        RenderAssetUsages::RENDER_WORLD,
+        // The pointer and its mark look at the pixels again.
+        RenderAssetUsages::default(),
     )
+}
+
+/// Shadows on the ground are fainter than this.
+const SOLID_FROM: u8 = 200;
+
+fn alpha_at(image: &Image, at: IVec2) -> Option<u8> {
+    let size = image.size().as_ivec2();
+    let is_inside = at.cmpge(IVec2::ZERO).all() && at.cmplt(size).all();
+    let pixel = is_inside.then(|| (at.y * size.x + at.x) as usize)?;
+    image.data.as_ref()?.get(pixel * 4 + 3).copied()
+}
+
+/// Whether a pixel of a picture belongs to the thing it shows.
+pub fn is_solid(image: &Image, at: IVec2) -> bool {
+    alpha_at(image, at).is_some_and(|alpha| alpha >= SOLID_FROM)
+}
+
+/// A white line, one pixel wide, around what a picture shows.
+pub fn outline_of(picture: &Image) -> Image {
+    let size = picture.size();
+    let mut pixels = Vec::with_capacity((size.x * size.y * 4) as usize);
+    for row in 0..size.y as i32 {
+        for column in 0..size.x as i32 {
+            let at = IVec2::new(column, row);
+            let beside = [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y]
+                .into_iter()
+                .filter(|_| !is_solid(picture, at))
+                .find(|step| is_solid(picture, at + *step))
+                .and_then(|step| alpha_at(picture, at + step));
+            pixels.extend(beside.map_or([0; 4], |alpha| [255, 255, 255, alpha]));
+        }
+    }
+    image(size.x, size.y, pixels)
 }
 
 /// Paints flat ground. `color` receives model x and y and returns 0xRRGGBB, or None to leave a hole.
@@ -418,6 +466,20 @@ pub fn mix(from: u32, to: u32, share: f32) -> u32 {
             .round() as u8
     }))
 }
+
+/// The digits as 3 by 5 blocks, read from the top left.
+pub const DIGITS: [u16; 10] = [
+    0b111_101_101_101_111,
+    0b010_110_010_010_111,
+    0b111_001_111_100_111,
+    0b111_001_011_001_111,
+    0b101_101_111_001_001,
+    0b111_100_111_001_111,
+    0b111_100_111_101_111,
+    0b111_001_010_010_010,
+    0b111_101_111_101_111,
+    0b111_101_111_001_111,
+];
 
 fn main_axis(normal: Vec3) -> usize {
     normal.abs().max_position()
@@ -489,6 +551,51 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
                 _ => 0.0,
             }
         }
+        Texture::Panels(width, height) => {
+            let (column, row) = (
+                (across / width).floor() as i32,
+                (up / height).floor() as i32,
+            );
+            let (from_side, from_below) = (across.rem_euclid(*width), up.rem_euclid(*height));
+            let (left, right) = (width * 0.25, width * 0.75);
+            let (sill, lintel) = (height * 0.32, height * 0.8);
+            let in_window = upright
+                && (left..right).contains(&from_side)
+                && (sill..lintel).contains(&from_below);
+            let state = noise(column * 7 + axis as i32, row * 5);
+            if in_window {
+                let framed = from_side - left < 1.0 || lintel - from_below < 1.0;
+                let bar = (from_side - width * 0.5).abs() < 0.5;
+                (ramp, level) = match state {
+                    ..0.16 => (&WOOD, 0.9 + noise(up as i32 / 3, column) * 0.7),
+                    0.16..0.24 => (&LINEN, 0.5 + from_side / width),
+                    0.24..0.42 => (&COAL, 0.2),
+                    _ => (&GLASS, 0.6 + from_below / height * 1.6),
+                };
+                if framed || bar { -0.7 } else { 0.0 }
+            } else if upright
+                && from_below < sill
+                && sill - from_below < 1.5
+                && (left - 1.0..right + 1.0).contains(&from_side)
+            {
+                ramp = &SNOW;
+                0.2
+            } else if from_side < 1.0 || from_below < 1.0 {
+                -0.9
+            } else {
+                state * 0.8 - 0.4
+            }
+        }
+        Texture::Bowl(middle, radius) if axis == 1 => {
+            let hollow = Vec3::new(-point.x, 0.0, middle - point.z) / *radius;
+            level = 0.1
+                + (hollow + Vec3::Y * 0.75)
+                    .normalize()
+                    .dot(Vec3::new(0.7, 1.2, 2.3));
+            let ring = (hollow.length() * 5.0).fract() < 0.07;
+            if ring { -0.5 } else { 0.0 }
+        }
+        Texture::Bowl(..) => 0.0,
         Texture::Snow => {
             let settled = 1.0 - (point.z / 5.0).clamp(0.0, 1.0);
             let ridge = clouds(
@@ -501,6 +608,7 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
         }
     };
 
+    let across = across + material.stains_from;
     let grime = material.grime;
     level += (clouds(across / 12.0, up / 12.0) - 0.5) * (0.5 + grime * 1.6);
     if upright {

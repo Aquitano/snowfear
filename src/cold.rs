@@ -18,7 +18,7 @@ pub const STORM_AFTER: f32 = 100.0;
 /// Seconds outside after which gusts announce the storm.
 pub const GUSTS_AFTER: f32 = 80.0;
 /// Lost each second in the open, by day.
-const COLD_PER_SECOND: f32 = 0.8;
+const COLD_PER_SECOND: f32 = 0.9;
 const NIGHT_COLD: f32 = 1.25;
 const STORM_COLD: f32 = 1.8;
 const SHELTERED_COLD: f32 = 0.5;

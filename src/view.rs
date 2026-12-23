@@ -32,6 +32,7 @@ impl Plugin for ViewPlugin {
         app.add_plugins(Material2dPlugin::<LightMaterial>::default())
             .init_resource::<Mood>()
             .init_resource::<Focus>()
+            .init_resource::<Outlook>()
             .add_systems(PreStartup, spawn_cameras)
             .add_systems(PostUpdate, (fit_canvas, aim_camera, shine).chain());
     }
@@ -88,6 +89,13 @@ impl Default for Mood {
 /// Where the camera looks, in tiles.
 #[derive(Resource, Default)]
 pub struct Focus(pub Vec2);
+
+/// A place outside the train that is looked at instead of the player.
+#[derive(Resource, Default, PartialEq)]
+pub struct Outlook(pub Option<Vec2>);
+
+/// Beside the engine.
+pub const TITLE_VIEW: Vec2 = Vec2::new(6.0, -8.5);
 
 #[derive(ShaderType, Clone, Copy, Default, Debug)]
 struct Light {
@@ -169,6 +177,14 @@ pub fn zoom(window: UVec2) -> f32 {
     let by_height = (window.y as f32 / CANVAS_HEIGHT).round();
     let by_width = (window.x as f32 / CANVAS_MIN_WIDTH).floor();
     by_height.min(by_width).max(1.0)
+}
+
+/// The place of the world camera's plane that shows under a cursor, both in physical pixels of the
+/// window and with the canvas around its middle.
+pub fn under_cursor(cursor: Vec2, window: &Window, camera: &Transform) -> Vec2 {
+    let size = window.physical_size();
+    let from_middle = (cursor - size.as_vec2() / 2.0) / zoom(size);
+    camera.translation.truncate() + Vec2::new(from_middle.x, -from_middle.y)
 }
 
 fn fit_canvas(

@@ -8,12 +8,26 @@ use crate::{
 };
 
 /// A line of text for the player.
-#[derive(Message, Clone)]
-pub struct Say(pub String);
+#[derive(Message, Clone, PartialEq)]
+pub struct Say {
+    pub line: String,
+    /// Shown in front of the line. Without one it is what the player thinks or sees.
+    pub speaker: Option<&'static str>,
+}
 
 impl Say {
     pub fn new(line: impl Into<String>) -> Self {
-        Self(line.into())
+        Self {
+            line: line.into(),
+            speaker: None,
+        }
+    }
+
+    pub fn by(speaker: &'static str, line: impl Into<String>) -> Self {
+        Self {
+            speaker: Some(speaker),
+            ..Self::new(line)
+        }
     }
 }
 

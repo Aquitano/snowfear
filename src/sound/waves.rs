@@ -569,6 +569,16 @@ fn bells(seconds: f32, seed: u64) -> Wave {
     mixed
 }
 
+fn static_air(seed: u64, seconds: f32, envelope: impl Fn(f32) -> f32) -> Wave {
+    hiss(seed, seconds, 1350.0, 0.7, envelope)
+}
+
+/// What is left of a sound after a small speaker and a wall.
+fn over_the_air(wave: Wave) -> Wave {
+    let mut speaker = Filter::new(420.0, 0.7);
+    muffle(wave.into_iter().map(|x| speaker.high(x)).collect(), 1900.0)
+}
+
 fn paper(seed: u64, seconds: f32) -> Wave {
     grit(seed, seconds, 0.0014, (2600.0, 0.6), |t| {
         1800.0 * swell(t, seconds)
@@ -832,6 +842,25 @@ impl Cue {
                     strike(&[(110.0, 0.32, 1.0), (164.0, 0.26, 0.5), (220.0, 0.12, 0.25)]),
                 ),
             ]),
+            // A click, the air, three notes. All of it has to come through a door.
+            Cue::RadioOpens => {
+                let note = |hz: f32| strike(&[(hz, 0.2, 1.0), (hz * 2.76, 0.07, 0.3)]);
+                over_the_air(layer([
+                    (0.0, 0.8, knock(420.0)),
+                    (0.02, 0.5, static_air(440, 2.2, |t| pluck(t, 0.05, 0.4))),
+                    (0.25, 0.8, note(784.0)),
+                    (0.55, 0.8, note(659.0)),
+                    (0.85, 1.0, note(988.0)),
+                ]))
+            }
+            Cue::RadioSpeaks => {
+                let air = |t: f32| (0.35 + 0.65 * wander(t, 0.37, 1.0)) * swell(t, 2.6).sqrt();
+                over_the_air(static_air(441, 2.6, air))
+            }
+            Cue::RadioCloses => over_the_air(layer([
+                (0.0, 0.6, static_air(442, 0.32, |t| (t / 0.04).min(1.0))),
+                (0.32, 1.0, knock(360.0)),
+            ])),
             Cue::Lurch => layer([
                 (0.0, 1.0, thud(49.0, 0.16)),
                 (0.02, 0.6, muffle(coupler(0.8), 1300.0)),

@@ -3,7 +3,7 @@
 use super::{
     models::{CAR, FLOOR},
     palette::*,
-    raster::{Cut, Material, Model, Texture, cut, plain, textured},
+    raster::{Cut, DIGITS, Material, Model, Texture, cut, plain, textured},
 };
 
 const NEAR: f32 = 69.0;
@@ -37,23 +37,11 @@ fn bogie(model: Model, y: f32) -> Model {
 
 /// Painted digits, 3 by 5 blocks each, read from left to right by the viewer.
 fn stencil(model: Model, digits: &[u8], y: f32, z: f32) -> Model {
-    const SHAPES: [u16; 10] = [
-        0b111_101_101_101_111,
-        0b010_110_010_010_111,
-        0b111_001_111_100_111,
-        0b111_001_011_001_111,
-        0b101_101_111_001_001,
-        0b111_100_111_001_111,
-        0b111_100_111_101_111,
-        0b111_001_010_010_010,
-        0b111_101_111_101_111,
-        0b111_101_111_001_111,
-    ];
     let paint = plain(LINEN).grimy(1.0);
     let size = 2.2;
     let mut model = model;
     for (place, digit) in digits.iter().enumerate() {
-        for block in (0..15).filter(|block| SHAPES[*digit as usize] >> (14 - block) & 1 == 1) {
+        for block in (0..15).filter(|block| DIGITS[*digit as usize] >> (14 - block) & 1 == 1) {
             let left = y - (place as f32 * 4.0 + (block % 3) as f32) * size;
             let top = z - (block / 3) as f32 * size;
             model = model.cuboid(

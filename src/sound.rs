@@ -21,7 +21,7 @@ use crate::{
     sky::daylight,
     strangers::Stranger,
     train::TRAIN_WIDTH,
-    view::{Focus, Mood},
+    view::{Focus, Mood, Outlook},
 };
 use mix::{Director, Scene, Walker, Work};
 use speaker::Speaker;
@@ -67,6 +67,10 @@ pub enum Cue {
     /// A belonging that was none gets up.
     CopyRises,
     LostBelonging,
+    /// The radio in the next car wakes up, says something, and goes back to sleep.
+    RadioOpens,
+    RadioSpeaks,
+    RadioCloses,
     /// The car lurches over a set of points.
     Lurch,
     Collapse,
@@ -146,16 +150,16 @@ fn play(
     (volume, time): (Res<Volume>, Res<Time<Real>>),
     (screen, menu, target): (Res<State<Screen>>, Res<Menu>, Res<Target>),
     (run, motion, ground): (Res<Run>, Res<Motion>, Res<Ground>),
-    (mood, focus): (Res<Mood>, Res<Focus>),
+    (mood, focus, outlook): (Res<Mood>, Res<Focus>, Res<Outlook>),
     (mut cues, mut cues_elsewhere): (MessageReader<Cue>, MessageReader<CueAt>),
     player: Query<(&Player, &Pos)>,
     stove: Query<(&Pos, &Action)>,
     warm: Query<(&Pos, Has<BurningFlare>), With<Warms>>,
     strangers: Query<(Entity, &Stranger, &Pos)>,
 ) {
-    let title = *screen.get() == Screen::Title;
+    let looks_on = outlook.0.is_some();
     let (at, aboard, stride) = match player.single() {
-        Ok((player, pos)) if !title => (pos.tile, player.aboard, player.stride),
+        Ok((player, pos)) if !looks_on => (pos.tile, player.aboard, player.stride),
         _ => (focus.0, false, 0.0),
     };
     let nearest = |places: &mut dyn Iterator<Item = Vec2>| {
@@ -164,7 +168,7 @@ fn play(
             .min_by(|a, b| a.length().total_cmp(&b.length()))
     };
     // The hull keeps the sound of a fire on its own side.
-    let same_side = |tile: &Vec2| !title && (tile.x < TRAIN_WIDTH) == aboard;
+    let same_side = |tile: &Vec2| !looks_on && (tile.x < TRAIN_WIDTH) == aboard;
     let stove = stove
         .iter()
         .filter(|(_, action)| **action == Action::Stove)
@@ -192,7 +196,7 @@ fn play(
         sheltered: !aboard && ground.indoors.contains(&at.floor().as_ivec2()),
         storm: ((motion.outside_for - STORM_AFTER) / 8.0).clamp(0.0, 1.0),
         daylight: daylight(run.hour),
-        warmth: if title { 100.0 } else { run.warmth },
+        warmth: if looks_on { 100.0 } else { run.warmth },
         stride,
         fire: nearest(&mut stove.chain(lit(false)).filter(same_side)),
         flare: nearest(&mut lit(true).filter(same_side)),
@@ -203,7 +207,7 @@ fn play(
         },
         strangers: strangers
             .iter()
-            .filter(|(_, stranger, _)| stranger.aboard == aboard && !title)
+            .filter(|(_, stranger, _)| stranger.aboard == aboard && !looks_on)
             .map(|(who, stranger, pos)| Walker {
                 who,
                 away: pos.tile - at,

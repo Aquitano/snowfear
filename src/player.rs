@@ -8,6 +8,7 @@ use crate::{
     ground::Ground,
     iso::{Layer, Pos, screen_to_tile_direction},
     menu::Menu,
+    mouse::Mouse,
     run::{Loot, Run},
     sound::Cue,
     stops::Smashable,
@@ -36,7 +37,7 @@ pub struct BurningFlare {
 #[derive(Component)]
 pub struct Dropped(pub Loot);
 
-const SWING_SECONDS: f32 = 0.55;
+pub const SWING_SECONDS: f32 = 0.55;
 const SWING_VISIBLE_UNTIL: f32 = 0.3;
 const REACH: f32 = 1.6;
 pub const FLARE_SECONDS: f32 = 8.0;
@@ -78,6 +79,7 @@ pub fn walk(
     ground: Res<Ground>,
     run: Res<Run>,
     menu: Res<Menu>,
+    mouse: Res<Mouse>,
     player: Single<(&mut Player, &mut Pos)>,
 ) {
     let (mut player, mut pos) = player.into_inner();
@@ -91,12 +93,17 @@ pub fn walk(
             - pressed([KeyCode::KeyA, KeyCode::ArrowLeft]),
         pressed([KeyCode::KeyW, KeyCode::ArrowUp]) - pressed([KeyCode::KeyS, KeyCode::ArrowDown]),
     );
-    let direction = screen_to_tile_direction(input);
+    let by_keys = screen_to_tile_direction(input);
+    let direction = if by_keys == Vec2::ZERO {
+        mouse.heading.unwrap_or_default()
+    } else {
+        by_keys
+    };
     if direction == Vec2::ZERO || menu.is_open() || player.dazed > 0.0 {
         player.stride = 0.0;
         return;
     }
-    player.facing = direction;
+    player.facing = mouse.faces.unwrap_or(direction);
     let speed = run.walking_speed()
         * if player.swing > SWING_VISIBLE_UNTIL {
             0.4

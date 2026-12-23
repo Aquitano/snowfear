@@ -1,75 +1,105 @@
-//! What stands in the snow: trees, masts, wrecks and ruins.
+//! What stands in the snow: trees, masts and wrecks.
 
 use bevy::prelude::*;
 
 use super::{
-    Ruin,
     palette::*,
     raster::{Material, Model, Texture, cut, plain, textured},
 };
 
-const DRIFTED: Material = textured(SNOW, Texture::Snow);
-const CONCRETE: Material = plain(STONE).grimy(0.9).snowed(0.35);
-const STEEL: Material = plain(IRON).grimy(0.8).rusty(0.55).snowed(0.25);
+pub const DRIFTED: Material = textured(SNOW, Texture::Snow);
+pub const CONCRETE: Material = plain(STONE).grimy(0.9).snowed(0.35);
+pub const STEEL: Material = plain(IRON).grimy(0.8).rusty(0.55).snowed(0.25);
 
 /// A mound that hides where something meets the ground.
-fn banked(model: Model, half: [f32; 2]) -> Model {
+pub fn banked(model: Model, half: [f32; 2]) -> Model {
     let [x, y] = half;
     model
         .ellipsoid([x * 0.7, y * 0.3, 0.0], [x * 0.7, y * 0.9, 6.0], DRIFTED)
         .ellipsoid([-x * 0.1, y * 0.8, 0.0], [x, y * 0.5, 7.0], DRIFTED)
 }
 
-/// Every seed grows a different tree. Seed 3 is dead.
-pub fn conifer(seed: u8) -> Model {
+/// Every seed grows a different tree, and none of them is well. Seeds 2 and 3 are dead.
+pub fn tree(seed: u8) -> Model {
     let mut rng = fastrand::Rng::with_seed(seed as u64 * 7 + 3);
-    let is_dead = seed == 3;
-    let height = [104.0, 86.0, 122.0, 92.0][seed as usize];
-    let lean = Vec2::new(rng.f32() - 0.5, rng.f32() - 0.5) * 7.0;
-    let trunk = |z: f32| (lean * (z / height)).extend(z);
+    let is_dead = seed >= 2;
+    let height = [104.0, 70.0, 96.0, 84.0][seed as usize];
+    // Years of the same wind have bent them all the same way.
+    let bend = [9.0, 5.0, 40.0, 12.0][seed as usize];
+    let trunk = |z: f32| {
+        let share = z / height;
+        Vec3::new(bend * 0.3 * share, bend * share * share, z)
+    };
     let bark = plain(DARK_WOOD).grimy(0.8).snowed(0.35);
-    let mut model = Model::new()
-        .capsule(trunk(0.0), trunk(height * 0.6), 2.2, bark)
-        .capsule(trunk(height * 0.6), trunk(height), 1.1, bark);
-    let whorls = if is_dead { 9 } else { 15 };
+    let mut model = Model::new();
+    let joints = 5;
+    for joint in 0..joints {
+        let at = |joint: i32| trunk(height * joint as f32 / joints as f32);
+        let thick = 2.8 - joint as f32 * 0.4;
+        model = model.capsule(at(joint), at(joint + 1), thick, bark);
+    }
+    let whorls = if is_dead { 9 } else { 13 };
+    let reach_at = |share: f32| 17.0 * (1.0 - share).powf(0.8) + 2.0;
     for whorl in 0..whorls {
         let share = whorl as f32 / whorls as f32;
-        let z = height * (0.14 + share * 0.84);
-        let reach = 19.0 * (1.0 - share).powf(0.8) + 2.5;
+        let from = trunk(height * (0.2 + share * 0.78));
         let turn = rng.f32() * std::f32::consts::TAU;
-        let count = if is_dead { 2 } else { 6 };
+        let count = if is_dead { 2 } else { 5 };
         for branch in 0..count {
-            if rng.f32() < 0.14 {
+            if rng.f32() < if is_dead { 0.1 } else { 0.38 } {
                 continue;
             }
             let angle = turn + branch as f32 / count as f32 * std::f32::consts::TAU;
-            let length = reach * (0.65 + rng.f32() * 0.5);
-            let droop = if is_dead { 0.1 } else { 0.42 };
+            let length = reach_at(share) * (0.5 + rng.f32() * 0.6);
             let out = Vec2::from_angle(angle) * length;
-            let from = trunk(z);
-            let to = from + out.extend(-length * droop);
             if is_dead {
-                model = model.capsule(from, to * Vec3::new(0.7, 0.7, 1.0), 0.7, bark);
+                let to = from + (out * 0.8).extend(length * (rng.f32() * 0.5 - 0.35));
+                model = model.capsule(from, to, 0.8, bark);
+                if whorl % 3 == 0 {
+                    model = model.capsule(to, to - Vec3::Z * 7.0, 0.8, plain(ICE));
+                }
                 continue;
             }
-            let thick = 1.2 + reach * 0.13;
+            let to = from + out.extend(-length * 0.62);
+            let thick = 1.1 + reach_at(share) * 0.1;
             model = model.capsule(from, to, thick, plain(NEEDLES).grimy(1.0));
-            if rng.f32() < 0.72 {
+            if rng.f32() < 0.45 {
                 let lift = Vec3::Z * (thick * 0.55);
                 model = model.capsule(
-                    from.lerp(to, 0.35) + lift,
+                    from.lerp(to, 0.5) + lift,
                     to + lift,
                     thick * 0.75,
-                    plain(SNOW).grimy(0.7),
+                    plain(SNOW).grimy(1.0),
                 );
             }
         }
     }
-    banked(model, [9.0, 8.0]).shadow([0.0, 0.0], [17.0, 17.0])
+    banked(model, [9.0, 8.0]).shadow([0.0, 0.0], [13.0, 13.0])
 }
 
-/// A mast of the dead overhead line, with the wires to the next one.
-pub fn mast(spacing: f32) -> Model {
+/// The forest went into the boilers when the coal stopped coming.
+pub fn stumps() -> Model {
+    let bark = plain(DARK_WOOD).grimy(0.8).snowed(0.4);
+    let cut_face = plain(WOOD).grimy(0.9).snowed(0.55);
+    let mut model = Model::new();
+    for (x, y, height) in [
+        (-26.0, -34.0, 11.0),
+        (4.0, -30.0, 8.0),
+        (-22.0, 2.0, 9.0),
+        (8.0, 6.0, 12.0),
+        (-18.0, 36.0, 7.0),
+        (12.0, 38.0, 10.0),
+    ] {
+        model = model
+            .cylinder([x, y, 0.0], 2, 4.2, height, bark)
+            .cylinder([x, y, height], 2, 3.4, 0.5, cut_face)
+            .ellipsoid([x + 2.0, y + 3.0, 0.0], [7.0, 7.0, 4.0], DRIFTED);
+    }
+    model
+}
+
+/// A mast of the dead overhead line.
+pub fn mast() -> Model {
     let height = 112.0;
     let mut model = Model::new();
     for (x, y) in [(-3.0, -3.0), (3.0, -3.0), (-3.0, 3.0), (3.0, 3.0)] {
@@ -97,29 +127,36 @@ pub fn mast(spacing: f32) -> Model {
         .capsule([0.0, 0.0, 110.0], [30.0, 0.0, 106.0], 0.6, STEEL)
         .cylinder([26.0, 0.0, 98.0], 2, 1.6, 7.0, plain(RUST))
         .cuboid([-5.0, -5.0, 0.0], [5.0, 5.0, 5.0], CONCRETE);
+    banked(model, [8.0, 8.0])
+}
+
+/// Pieces of wire between two masts. One long piece could not be drawn in the right order with
+/// what stands behind its ends.
+pub const WIRE_PIECES: u8 = 4;
+
+/// Both wires over one piece of the way to the next mast, counted from the front.
+pub fn wires(piece: u8, spacing: f32) -> Model {
+    const PARTS: i32 = 2;
+    let length = spacing / WIRE_PIECES as f32;
+    let mut model = Model::new();
     for (x, z) in [(26.0, 97.0), (0.0, 111.0)] {
-        for part in 0..8 {
-            let sag = |share: f32| z - 26.0 * share * (1.0 - share);
-            let (from, to) = (part as f32 / 8.0, (part + 1) as f32 / 8.0);
-            model = model.capsule(
-                [x, from * spacing, sag(from)],
-                [x, to * spacing, sag(to)],
-                0.45,
-                plain(COAL),
-            );
+        let at = |part: i32| {
+            let along = part as f32 / PARTS as f32;
+            let share = (piece as f32 + along) / WIRE_PIECES as f32;
+            let sag = 26.0 * share * (1.0 - share);
+            Vec3::new(x, (along - 0.5) * length, z - sag)
+        };
+        for part in 0..PARTS {
+            model = model.capsule(at(part), at(part + 1), 0.45, plain(COAL));
         }
     }
-    banked(model, [8.0, 8.0])
+    model
 }
 
 pub fn drift(large: bool) -> Model {
     let size = if large { 2.1 } else { 1.0 };
     Model::new()
-        .ellipsoid(
-            [0.0, 0.0, -2.0],
-            [13.0 * size, 24.0 * size, 11.0 * size.sqrt()],
-            DRIFTED,
-        )
+        .ellipsoid([0.0, 0.0, -2.0], [13.0 * size, 24.0 * size, 9.0], DRIFTED)
         .ellipsoid(
             [9.0 * size, 12.0 * size, -2.0],
             [10.0 * size, 19.0 * size, 7.0],
@@ -204,29 +241,40 @@ pub fn vehicle() -> Model {
     banked(model, [18.0, 30.0]).shadow([0.0, 0.0], [21.0, 36.0])
 }
 
-/// Freight boxes, some half sunk.
-pub fn container(paint: u8) -> Model {
+/// Half of a freight box, some half sunk. A whole one is too long to be drawn in one piece.
+pub fn container(paint: u8, is_front: bool) -> Model {
     let ramp = [TEAL, RED, IRON][paint as usize];
     let sunk = [0.0, 9.0, 3.0][paint as usize];
     let side = textured(ramp, Texture::Folds(5.0))
         .grimy(1.0)
         .rusty(0.7)
-        .snowed(0.3);
+        .snowed(0.3)
+        .stained_from(if is_front { 40.0 } else { 0.0 });
     let frame = plain(ramp).grimy(1.0).rusty(0.8);
     let top = 38.0 - sunk;
+    let half = CONTAINER_HALF;
     let model = Model::new()
-        .cuboid([-16.0, -40.0, 0.0], [16.0, 40.0, top - 1.0], side)
+        .cuboid([-16.0, -half, 0.0], [16.0, half, top - 1.0], side)
         .cuboid(
-            [-17.0, -41.0, top - 3.0],
-            [17.0, 41.0, top],
+            [-17.0, -half, top - 3.0],
+            [17.0, half, top],
             frame.snowed(0.9),
-        )
-        .cuboid([14.0, 38.0, 0.0], [17.0, 41.0, top], frame)
-        .cuboid([14.0, -41.0, 0.0], [17.0, -38.0, top], frame)
-        .cuboid([-17.0, 38.0, 0.0], [-14.0, 41.0, top], frame)
-        .cuboid([-1.0, 40.0, 0.0], [1.0, 41.5, top - 3.0], frame);
-    banked(model, [18.0, 41.0]).shadow([0.0, 0.0], [23.0, 48.0])
+        );
+    if !is_front {
+        return model
+            .cuboid([14.0, -half, 0.0], [17.0, 3.0 - half, top], frame)
+            .ellipsoid([12.0, 0.0, 0.0], [12.0, 20.0, 6.0], DRIFTED);
+    }
+    model
+        .cuboid([14.0, half - 3.0, 0.0], [17.0, half, top], frame)
+        .cuboid([-17.0, half - 3.0, 0.0], [-14.0, half, top], frame)
+        .cuboid([-1.0, half, 0.0], [1.0, half + 1.0, top - 3.0], frame)
+        .ellipsoid([12.0, 4.0, 0.0], [12.0, 19.0, 6.0], DRIFTED)
+        .ellipsoid([-2.0, half, 0.0], [18.0, 11.0, 7.0], DRIFTED)
 }
+
+/// Half the length of one half of a container, in pixels.
+pub const CONTAINER_HALF: f32 = 20.0;
 
 /// A wagon of some other train, off its rails for good.
 pub fn dead_wagon() -> Model {
@@ -263,62 +311,6 @@ pub fn dead_wagon() -> Model {
     banked(model, [32.0, 88.0])
         .ellipsoid([30.0, -50.0, 0.0], [18.0, 40.0, 16.0], DRIFTED)
         .shadow([0.0, 0.0], [34.0, 94.0])
-}
-
-/// The shell of an apartment block or works, open to the wind.
-pub fn tower(storeys: u8) -> Model {
-    let wall = textured(STONE, Texture::Plates(26.0, 24.0))
-        .grimy(1.0)
-        .rusty(0.12)
-        .snowed(0.4);
-    let hole = plain(COAL).snowed(0.35);
-    let top = storeys as f32 * 26.0;
-    let mut model = Model::new()
-        .carved(
-            [-40.0, -56.0, 0.0],
-            [40.0, 20.0, top],
-            &[cut([0.35, 0.25, 1.0], [0.0, 0.0, top - 6.0])],
-            wall,
-        )
-        .carved(
-            [-40.0, 20.0, 0.0],
-            [40.0, 56.0, top - 36.0],
-            &[cut([0.5, 0.5, 1.0], [0.0, 30.0, top - 44.0])],
-            wall,
-        );
-    for storey in 0..storeys - 1 {
-        let z = storey as f32 * 26.0 + 8.0;
-        for bay in 0..4 {
-            let y = -50.0 + bay as f32 * 26.0;
-            if y > 14.0 && storey + 2 >= storeys {
-                continue;
-            }
-            model = model
-                .cuboid([40.0, y, z], [40.4, y + 15.0, z + 14.0], hole)
-                .cuboid(
-                    [40.0, y - 1.0, z - 2.0],
-                    [43.0, y + 16.0, z],
-                    CONCRETE.snowed(0.9),
-                );
-        }
-        for bay in 0..3 {
-            let x = -34.0 + bay as f32 * 25.0;
-            if storey + 2 < storeys {
-                model = model.cuboid([x, 56.0, z], [x + 14.0, 56.4, z + 14.0], hole);
-            }
-        }
-    }
-    let bar = plain(RUST);
-    for bar_at in 0..6 {
-        let at = bar_at as f32 * 13.0 - 34.0;
-        model = model.capsule(
-            [at, 10.0, top - 14.0 - at * 0.3],
-            [at + 2.0, 12.0, top + 6.0 - at * 0.3],
-            0.6,
-            bar,
-        );
-    }
-    banked(model, [46.0, 60.0]).ellipsoid([44.0, 10.0, 0.0], [26.0, 50.0, 22.0], DRIFTED)
 }
 
 pub fn tank() -> Model {
@@ -415,42 +407,6 @@ pub fn sign() -> Model {
         (10.0, 15.0),
     ] {
         model = model.cuboid([3.4, from, 32.0], [3.6, to, 36.5], letters);
-    }
-    model
-}
-
-/// One tile of a ruined wall. Its top is broken off unevenly.
-pub fn ruin_wall(ruin: Ruin, tall: bool, worn: u8) -> Model {
-    let (ramp, texture) = match ruin {
-        Ruin::Brick => (BRICK, Texture::Bricks),
-        Ruin::Sheet => (TEAL, Texture::Folds(4.0)),
-        Ruin::Concrete => (STONE, Texture::Plates(16.0, 13.0)),
-    };
-    let rust = if ruin == Ruin::Sheet { 0.75 } else { 0.0 };
-    let wall = textured(ramp, texture).grimy(1.0).rusty(rust).snowed(0.4);
-    let core = plain(ramp).grimy(1.0).snowed(0.95);
-    let mut rng = fastrand::Rng::with_seed(worn as u64 * 5 + ruin as u64);
-    let full = if tall { 50.0 - worn as f32 * 5.0 } else { 9.0 };
-    let mut model = Model::new();
-    for (x, y) in [(-8.0, -8.0), (0.0, -8.0), (-8.0, 0.0), (0.0, 0.0)] {
-        let loss = if tall { 9.0 + worn as f32 * 3.0 } else { 2.0 };
-        let top = full - (rng.f32() * loss).floor();
-        model = model
-            .cuboid([x, y, 0.0], [x + 8.0, y + 8.0, top - 1.0], wall)
-            .cuboid([x, y, top - 1.0], [x + 8.0, y + 8.0, top], core);
-    }
-    if ruin == Ruin::Concrete && worn == 2 && tall {
-        for at in [-5.0, 0.0, 5.0] {
-            model = model.capsule(
-                [at, 0.0, full - 8.0],
-                [at + 2.0, -1.0, full + 5.0],
-                0.6,
-                plain(RUST),
-            );
-        }
-    }
-    if tall {
-        model = model.ellipsoid([6.0, 6.0, 0.0], [6.0, 7.0, 3.5], DRIFTED);
     }
     model
 }

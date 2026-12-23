@@ -5,15 +5,16 @@ use bevy::{platform::collections::HashSet, prelude::*};
 
 use crate::{
     art::{
-        Art, CONIFERS, Look, Ruin,
+        Art, Look, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, TREES, WallKind,
         palette::*,
-        raster::{self, tone},
+        raster::{self, DIGITS, tone},
     },
     interact::Action,
     iso::{Layer, Nudge, Pos, project},
     player::Player,
     run::{Loot, Run},
     strangers::spawn_stranger,
+    things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
     view::{Glow, Halo},
 };
 
@@ -82,6 +83,8 @@ impl Stop {
 // = platform   . floor   , trodden snow   # wall   J jammed door
 // c coal   s scrap   l locker   b crate to smash   K, P lockers with the key and the pry bar
 // T tree   o boulder   R rubble   d drift   W vehicle   C container   H tank   S sign   L lamp
+// q queue rail   B bench   h loudspeakers   i instrument box   a snow stake   I pillar   p pallets
+// e sledge   F fence with a coat
 // Y radio mast   m, n stranger on snow or floor
 
 const HALT: &str = "\
@@ -91,7 +94,7 @@ const HALT: &str = "\
 ==  #l..#...K#
 ==  #...#....#    s
 ==L #...#....#
-==  #.b.##J###   R
+==  #.b.##J###   e
 ==  #....s...#
 ==S #........#  T
 ==  ##..######      C
@@ -100,40 +103,40 @@ const HALT: &str = "\
 ==,,,,,,,,,,,,,,
 ==      ,,   #####
 ==           #c.c#   T
-==       o   #...#
+==B      q   #...#
 ==L          #c..#    T
 ==    W      ##..#
-==                   T
+==h                  T
 ==   s    b          
 ==      b      m    T
-==  H        T     R
+==  H        T     o
 ==                    T
 ==T     T      d   T  ";
 
 const POST: &str = "\
-==     T    d   T   T
+==     a    a   T   T
 ==                   T
-==  T        #######
+==  a        #######
 ==           #l...P#
 ==  s        #.....# T
 ==           #..b..#
-==     o     ###..##  T
+==     i     ###..##  F
 ==         Y
 ==              ,,
 ==L        m    ,,   T
 ==           ,,,,,
-==,,,,,,,,,,,,,,   o
-==,,,,,,,,,,         d
+==,,,,,,,,,,,,,,   i
+==,,,,,,,,,,         a
 ==    ,,
 ==  ##..#       L
 ==  #s.l#            T
-==  #...#    R    b
+==  #...#    i    b
 ==  #..b#          s
 ==  #####   m        T
 ==
-==     b  o     W
-==  d              T
-==      T   d         T";
+==     b  i     W
+==  a              T
+==      T   i         T";
 
 const COLD_STORE: &str = "\
 ==  T   d       T
@@ -142,27 +145,110 @@ const COLD_STORE: &str = "\
 == #s.....l#....c.#
 == #...b...#..n...#  T
 == #.......#......#
-== #..####....##..#
+== #..I###....I#..#
 == #..#ss......#c.#
 == #..#.....b.....#
 == #......n.......#
-== #..##..##..##..#  H
+== #..I#..##..I#..#  H
 ==,..............s#
 ==,......b........#
-== #..##..##..##..#   T
+== #..I#..##..I#..#   T
 == #..............#
 == #l...b....n...l#
 == ######..########  T
 ==
-==L     ,,        o
+==L     ,,        p
 ==   W  ,,   m   s
 ==             b     T
-==  d      C
-==T              d    ";
+==  p      C
+==T              p    ";
+
+/// Lengths of the rails between the pillars of the cold store, in tiles.
+pub const HOOK_RAILS: [u8; 2] = [3, 4];
+
+/// What stands beyond the edges of the map, where nobody can go.
+fn backdrop(stop: Stop) -> Vec<Thing> {
+    let place = |(look, x, y): (Look, f32, f32)| Thing::new(look, x, y);
+    match stop {
+        Stop::Halt => {
+            let mut things: Vec<Thing> = [
+                (Look::MissingBlock, 24.5, -11.6),
+                (Look::LaidTable, 27.5, 1.5),
+                (Look::Stumps, 30.0, 6.5),
+                (Look::Stumps, 30.0, 12.0),
+                (Look::Tree(3), 28.0, 9.5),
+                (Look::GuardBox, 27.5, -3.5),
+                (Look::Barriers, 27.0, 17.0),
+                (Look::Stumps, 18.0, 23.5),
+                (Look::Tree(2), 11.5, 21.5),
+            ]
+            .map(place)
+            .into();
+            things.extend(portal(-8.0));
+            for (x, number) in [(12.5, 11), (18.5, 12), (30.5, 14)] {
+                things.extend(numbered_block(number, Vec2::new(x, -11.6)));
+            }
+            things.push(lit_window(Vec2::new(18.5, -11.6), 2, 1));
+            things
+        }
+        Stop::Post => {
+            let mut things: Vec<Thing> = [
+                (Look::SoundMirror, 12.0, -7.0),
+                (Look::SnowStake, 6.5, -8.0),
+                (Look::SnowStake, 22.0, -8.0),
+                (Look::Tree(2), 24.0, -9.0),
+                (Look::SnowStake, 14.0, 21.0),
+                (Look::Drift { large: true }, 20.0, 23.0),
+            ]
+            .map(place)
+            .into();
+            for row in 0..8 {
+                for column in 0..4 {
+                    if !matches!((column, row), (1, 2) | (0, 5) | (2, 5)) {
+                        let (x, y) = (column as f32 * 3.0, row as f32 * 3.0);
+                        things.push(Thing::new(Look::InstrumentBox, 27.5 + x, y - 4.0));
+                    }
+                }
+            }
+            things
+        }
+        Stop::ColdStore => {
+            let mut things: Vec<Thing> = [
+                (Look::Silo, 14.5, -7.6),
+                (Look::Silo, 19.5, -7.6),
+                (Look::SiloBase, 24.5, -7.6),
+                (Look::Silo, 29.5, -7.6),
+                (Look::PalletStack, 27.5, 4.5),
+                (Look::PalletStack, 28.0, 6.0),
+                (Look::Vehicle, 29.5, 0.5),
+                (Look::Mounds, 29.0, 10.0),
+                (Look::Mounds, 29.0, 15.0),
+                (Look::PerimeterWall, 33.0, -2.0),
+                (Look::PerimeterWall, 33.0, 6.0),
+                (Look::PerimeterWall, 33.0, 14.0),
+                (Look::Drift { large: true }, 16.0, 23.0),
+                (Look::HookRail(4), 10.5, 3.5),
+                (Look::HookRail(3), 10.5, 7.0),
+                (Look::HookRail(4), 18.5, 3.5),
+                (Look::HookRail(3), 18.5, 7.0),
+            ]
+            .map(place)
+            .into();
+            things.extend(coal_bridge(-7.0));
+            things
+        }
+    }
+}
 
 /// Follows the scenery while the train brakes and pulls away.
 #[derive(Component)]
 pub struct AtStop;
+
+/// The land of a stop, which starts at its place and runs this many tiles along the track.
+#[derive(Component)]
+pub struct Plot {
+    pub length: f32,
+}
 
 /// Goes half transparent while the player is behind it. Holds the picture's area around its place.
 #[derive(Component)]
@@ -170,6 +256,10 @@ pub struct Hides(pub Rect);
 
 /// Pictures of at least this height, in pixels, can cover a person.
 const HIDES_A_PERSON: f32 = 58.0;
+
+fn moved(area: Rect, by: Vec2) -> Rect {
+    Rect::from_corners(area.min + by, area.max + by)
+}
 
 pub fn see_through(
     time: Res<Time>,
@@ -183,7 +273,7 @@ pub fn see_through(
     let body = Rect::from_corners(feet + Vec2::new(-6.0, 6.0), feet + Vec2::new(6.0, 40.0));
     for (pos, hides, mut sprite) in &mut things {
         let place = project(pos.tile, pos.height);
-        let area = Rect::from_corners(hides.0.min + place, hides.0.max + place);
+        let area = moved(hides.0, place);
         let in_front = pos.tile.element_sum() > at.tile.element_sum() + 0.3;
         let covers = in_front && !area.intersect(body).is_empty();
         let goal = if covers { 0.38 } else { 1.0 };
@@ -252,6 +342,47 @@ impl Map {
         self.rows.iter().map(|row| row.len()).max().unwrap_or(0) as i32
     }
 
+    fn wall(&self, stop: Stop, column: i32, row: i32) -> Option<Look> {
+        let goes_on = |x: i32, y: i32| matches!(self.at(column + x, row + y), b'#' | b'J');
+        if self.at(column, row) != b'#' {
+            return None;
+        }
+        let arms = [
+            (1, 0, TO_RIGHT),
+            (-1, 0, TO_LEFT),
+            (0, 1, TO_FRONT),
+            (0, -1, TO_BACK),
+        ]
+        .into_iter()
+        .filter(|&(x, y, _)| goes_on(x, y))
+        .fold(0, |arms, (.., side)| arms | side);
+        let hides_room = [(-1, 0), (0, -1), (-1, -1)]
+            .iter()
+            .any(|(x, y)| self.is_indoors(column + x, row + y));
+        let ruin = stop.ruin();
+        let is_straight = arms == TO_LEFT | TO_RIGHT || arms == TO_BACK | TO_FRONT;
+        let kind = match (ruin, column + row) {
+            _ if hides_room => WallKind::Low,
+            _ if arms.count_ones() < 2 => WallKind::Broken,
+            _ if !is_straight => WallKind::Plain,
+            (Ruin::Concrete, at) if at % 5 != 0 => WallKind::Coils,
+            (Ruin::Brick | Ruin::Sheet, at) if at % 3 == 1 => WallKind::Window,
+            _ => WallKind::Plain,
+        };
+        Some(Look::Wall {
+            ruin,
+            arms,
+            kind,
+            worn: (raster::noise(column * 7 + row, row * 13 + stop as i32) * 3.0) as u8,
+        })
+    }
+
+    /// The ground right under the walls of a building.
+    fn is_footing(&self, column: i32, row: i32) -> bool {
+        matches!(self.at(column, row), b'#' | b'I')
+            && (-1..=1).any(|x| (-1..=1).any(|y| self.is_indoors(column + x, row + y)))
+    }
+
     /// Objects stand on whatever their neighbours stand on.
     fn is_indoors(&self, column: i32, row: i32) -> bool {
         match self.at(column, row) {
@@ -262,6 +393,19 @@ impl Map {
             _ => false,
         }
     }
+}
+
+/// Every wall tile that some stop needs.
+pub fn walls() -> HashSet<Look> {
+    Stop::ALL
+        .into_iter()
+        .flat_map(|stop| {
+            let map = Map::of(stop);
+            map.cells()
+                .filter_map(|(cell, _)| map.wall(stop, cell.x, cell.y))
+                .collect::<Vec<_>>()
+        })
+        .collect()
 }
 
 pub fn bounds(stop: Stop) -> IRect {
@@ -276,13 +420,21 @@ pub fn bounds(stop: Stop) -> IRect {
 pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
     let map = Map::of(stop);
     let size = Vec2::new(map.width() as f32, map.rows.len() as f32) * 16.0;
+    let middles = |wanted: u8| -> Vec<Vec2> {
+        map.cells()
+            .filter(|(_, symbol)| *symbol == wanted)
+            .map(|(cell, _)| cell.as_vec2() * 16.0 + 8.0)
+            .collect()
+    };
+    let (coal, vehicles) = (middles(b'c'), middles(b'W'));
     raster::ground(size.x, size.y, |x, y| {
+        let here = Vec2::new(x, y);
         let cell = |x: f32, y: f32| ((x / 16.0) as i32, (y / 16.0) as i32);
         let (column, row) = cell(x, y);
         let grit = raster::noise(x as i32, y as i32);
         let stains = raster::clouds(x / 14.0, y / 14.0);
         let snow = raster::clouds(x / 22.0 + 40.0, y / 22.0);
-        let blown = |cover: f32| (snow > cover).then(|| tone(&SNOW, 0.9 + snow * 2.2));
+        let blown = |cover: f32| (snow > cover).then(|| tone(&SNOW, 0.7 + snow * 2.2));
         if column < 2 {
             let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
             let crack = (raster::clouds(x / 30.0, y / 30.0 + 9.0) - 0.5).abs() < 0.006;
@@ -314,16 +466,67 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
                 }
                 Stop::ColdStore => {
                     let seam = x.rem_euclid(32.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
-                    tone(&STONE, if seam { 0.3 } else { level })
+                    let frozen = raster::clouds(x / 34.0 + 9.0, y / 34.0) > 0.6;
+                    match (seam, is_bay_number(x, y) && grit < 0.85) {
+                        (true, _) => tone(&STONE, 0.3),
+                        (_, true) => tone(&OCHRE, level + 0.6),
+                        _ if frozen => tone(&ICE, level + 0.2),
+                        _ => tone(&STONE, level),
+                    }
                 }
             }));
+        }
+        if map.is_footing(column, row) {
+            return blown(0.56).or(Some(tone(&STONE, 0.5 + stains * 1.3 + grit * 0.3)));
+        }
+        if coal
+            .iter()
+            .any(|heap| heap.distance(here) + stains * 40.0 < 48.0)
+        {
+            return Some(tone(&COAL, 1.2 + stains * 2.0 + grit));
+        }
+        // Whatever was parked here came from the far side and sank in.
+        let wander = (raster::smooth_noise(y / 40.0, 7.0) - 0.5) * 14.0;
+        let is_rut = vehicles.iter().any(|vehicle| {
+            let from = here - vehicle;
+            (-120.0..0.0).contains(&from.y)
+                && ((from.x + wander).abs() - 10.0).abs() < 4.0
+                && stains < 0.6
+        });
+        if is_rut {
+            let tread = y.rem_euclid(4.0) < 2.0;
+            return Some(tone(&SOOT, if tread { 1.2 } else { 2.1 } + grit * 0.4));
         }
         // Feet have worn the paths, so their edges are ragged.
         let ragged = |phase: f32| (raster::smooth_noise(x / 6.0 + phase, y / 6.0) - 0.5) * 14.0;
         let (column, row) = cell((x + ragged(0.0)).max(0.0), (y + ragged(50.0)).max(0.0));
         let step = raster::noise((x / 4.0) as i32, (y / 4.0) as i32);
-        (map.at(column, row) == b',' && step > 0.25)
-            .then(|| tone(&SNOW, 0.9 + step * 0.9 + grit * 0.4))
+        (map.at(column, row) == b',' && step > 0.2)
+            .then(|| tone(&SOOT, 1.3 + step * 1.0 + grit * 0.4))
+    })
+}
+
+/// Numbers of the bays on the floor of the cold store, each at the tile where it starts.
+const BAYS: [(i32, i32, usize); 6] = [
+    (4, 5, 1),
+    (11, 5, 2),
+    (4, 9, 3),
+    (12, 9, 4),
+    (8, 11, 5),
+    (12, 14, 6),
+];
+
+fn is_bay_number(x: f32, y: f32) -> bool {
+    const SIZE: f32 = 5.0;
+    BAYS.iter().any(|&(column, row, number)| {
+        // The digits read along +y, like the lettering on the train.
+        let across = ((row + 1) * 16) as f32 - y;
+        let down = x - (column * 16) as f32;
+        let block = Vec2::new(across, down) / SIZE;
+        block.cmpge(Vec2::ZERO).all()
+            && block.x < 3.0
+            && block.y < 5.0
+            && DIGITS[number] >> (14 - (block.y as i32 * 3 + block.x as i32)) & 1 == 1
     })
 }
 
@@ -376,23 +579,40 @@ pub fn spawn_stop(
     let corner = MAP_CORNER.as_vec2();
     commands.spawn((
         AtStop,
+        Plot {
+            length: map.rows.len() as f32,
+        },
         shifted(corner, 0.0),
         Layer::Ground,
         Nudge(30.0),
         art.sprite(Look::StopGround(stop)),
     ));
 
+    for thing in backdrop(stop) {
+        let mut entity = commands.spawn((
+            AtStop,
+            shifted(thing.at.tile, thing.at.height),
+            thing.layer,
+            Nudge(thing.nudge),
+            art.sprite(thing.look),
+        ));
+        if let Some(glow) = thing.glow {
+            entity.insert(glow);
+        }
+    }
+
     let mut strangers = Vec::new();
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
         let tile = corner + cell.as_vec2() + 0.5;
-        let tree = (raster::noise(column * 3 + 1, row * 5) * CONIFERS as f32) as u8;
-        let worn = (raster::noise(column * 7 + row, row * 13 + stop as i32) * 3.0) as u8;
-        let mut put = |look: Look| -> Entity {
+        let tree = (raster::noise(column * 3 + 1, row * 5) * TREES as f32) as u8;
+        let mut put_at = |look: Look, tile: Vec2| -> Entity {
             let mut thing = commands.spawn((
                 AtStop,
                 shifted(tile, 0.0),
                 Layer::NearSide,
+                // A tank is so wide that a tree at its corner would tie with it.
+                Nudge(if look == Look::Tank { -0.5 } else { 0.0 }),
                 art.sprite(look),
             ));
             let area = art.bounds(look);
@@ -401,33 +621,54 @@ pub fn spawn_stop(
             }
             thing.id()
         };
-        let mut stand = |look: Look, reach: IVec2| {
-            put(look);
+        let mut block = |reach: IVec2| {
             for x in -reach.x..=reach.x {
                 for y in -reach.y..=reach.y {
                     blocked.insert(MAP_CORNER + cell + IVec2::new(x, y));
                 }
             }
         };
+        let mut put = |look: Look| put_at(look, tile);
+        let mut stand = |look: Look, reach: IVec2| {
+            put(look);
+            block(reach);
+        };
         let mut container = None;
         match symbol {
             b'#' => {
-                let hides_room = [(-1, 0), (0, -1), (-1, -1)]
-                    .iter()
-                    .any(|(x, y)| map.is_indoors(column + x, row + y));
-                put(Look::Wall {
-                    ruin: stop.ruin(),
-                    tall: !hides_room,
-                    worn,
-                });
+                if let Some(wall) = map.wall(stop, column, row) {
+                    put(wall);
+                }
             }
-            b'T' => stand(Look::Conifer(tree), IVec2::ZERO),
+            b'I' => stand(Look::Pillar, IVec2::ZERO),
+            b'q' => stand(Look::QueueRail, IVec2::ZERO),
+            b'B' => stand(Look::Bench, IVec2::ZERO),
+            b'h' => stand(Look::Loudspeakers, IVec2::ZERO),
+            b'i' => stand(Look::InstrumentBox, IVec2::ZERO),
+            b'a' => stand(Look::SnowStake, IVec2::ZERO),
+            b'p' => stand(Look::PalletStack, IVec2::ZERO),
+            b'e' => stand(Look::Sledge, IVec2::ZERO),
+            b'F' => stand(Look::CoatOnFence, IVec2::ZERO),
+            b'T' => stand(Look::Tree(tree), IVec2::ZERO),
             b'o' => stand(Look::Boulder, IVec2::ZERO),
             b'R' => stand(Look::Rubble, IVec2::ZERO),
             b'd' => stand(Look::Drift { large: false }, IVec2::ZERO),
             b'S' => stand(Look::Sign, IVec2::ZERO),
             b'W' => stand(Look::Vehicle, IVec2::Y),
-            b'C' => stand(Look::Container(stop as u8), IVec2::new(1, 2)),
+            b'C' => {
+                block(IVec2::new(1, 2));
+                let halves = things::container(stop as u8, tile.x, tile.y).map(|half| {
+                    let from_middle = project(half.at.tile - tile, 0.0);
+                    let area = moved(art.bounds(half.look), from_middle);
+                    (put_at(half.look, half.at.tile), from_middle, area)
+                });
+                let whole = halves[0].2.union(halves[1].2);
+                for (half, from_middle, _) in halves {
+                    // Both turn transparent together.
+                    let area = moved(whole, -from_middle);
+                    commands.entity(half).insert(Hides(area));
+                }
+            }
             b'H' => stand(Look::Tank, IVec2::ONE),
             b'Y' => {
                 let mast = put(Look::RadioMast);

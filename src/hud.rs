@@ -20,12 +20,15 @@ use crate::{
     gear::Gear,
     goal::{Goal, goal},
     interact::{Action, REACH, Target, prompts},
+    intro::Opening,
     iso::{Pos, project},
     journey::Blackout,
     menu::Menu,
+    mouse::Mouse,
     player::Player,
     run::{Destination, Ending, Journey, LOAD_DRAG, Loot, Run, Screen},
     sky::{clock, part_of_day},
+    sound::Volume,
     strangers::HUNTING_SPEED,
     view::{WorldCamera, zoom},
 };
@@ -49,6 +52,8 @@ const BAG_SLOTS: usize = 6;
 const PROMPT_SLOTS: usize = 3;
 /// Above the instruments in the bottom corners.
 const MESSAGES_FROM_BOTTOM: f32 = 56.0;
+/// Where there are none, the lines leave the picture free.
+const SUBTITLES_FROM_BOTTOM: f32 = 26.0;
 const CHANGE_SHOWS: f32 = 3.0;
 
 #[derive(Resource)]
@@ -66,18 +71,26 @@ pub enum Readout {
     Goal,
     Air,
     Load,
+    Speaker(usize),
     Message(usize),
     Ending,
+    Sound,
 }
 
 #[derive(Component)]
 pub enum Panel {
+    /// Everything but the title and the last page.
     Playing,
+    /// What the player reads while in control.
+    Instruments,
     Course,
     Strip,
     Goal,
     Outside,
+    Messages,
     Message(usize),
+    Speaker(usize),
+    Skip,
     Title,
     Over,
 }
@@ -132,7 +145,13 @@ pub struct Marker;
 
 /// Lines of text on screen, the newest last.
 #[derive(Resource, Default)]
-pub struct Message(Vec<(String, f32)>);
+pub struct Message(Vec<(Say, f32)>);
+
+impl Message {
+    pub fn clear(&mut self) {
+        self.0.clear();
+    }
+}
 
 const MESSAGE_LINES: usize = 2;
 
@@ -304,6 +323,7 @@ pub fn spawn_hud(
             );
             spawn_messages(hud, font);
             spawn_bottom(hud, font, &art, dial);
+            spawn_skip(hud, font);
             pages::spawn_pages(hud, font, &art);
         });
     commands.insert_resource(goods);
@@ -371,7 +391,10 @@ fn legend(
         ))
         .with_children(|choice| {
             cap(choice, font, key);
-            choice.spawn(lettering(font, label, 1.0, color));
+            let mut words = choice.spawn(lettering(font, label, 1.0, color));
+            if key == "M" {
+                words.insert(Readout::Sound);
+            }
         });
 }
 
@@ -448,13 +471,16 @@ fn spawn_top(
         align_items: AlignItems::Center,
         ..default()
     };
-    hud.spawn(placed(Node {
-        top: px(4),
-        left: px(4),
-        right: px(4),
-        column_gap: px(4),
-        ..default()
-    }))
+    hud.spawn((
+        Panel::Instruments,
+        placed(Node {
+            top: px(4),
+            left: px(4),
+            right: px(4),
+            column_gap: px(4),
+            ..default()
+        }),
+    ))
     .with_children(|top| {
         top.spawn(side(JustifyContent::FlexStart))
             .with_children(|left| {
@@ -517,46 +543,75 @@ fn spawn_top(
 }
 
 fn spawn_messages(hud: &mut ChildSpawnerCommands, font: &Font) {
-    hud.spawn(placed(Node {
-        bottom: px(MESSAGES_FROM_BOTTOM),
-        left: px(4),
-        right: px(4),
-        flex_direction: FlexDirection::Column,
-        align_items: AlignItems::Center,
-        row_gap: px(2),
-        ..default()
-    }))
+    hud.spawn((
+        Panel::Messages,
+        placed(Node {
+            left: px(4),
+            right: px(4),
+            flex_direction: FlexDirection::Column,
+            align_items: AlignItems::Center,
+            row_gap: px(2),
+            ..default()
+        }),
+    ))
     .with_children(|column| {
         for line in 0..MESSAGE_LINES {
             column
                 .spawn((
                     Panel::Message(line),
+                    Presses(None),
                     Plate::Note.node(),
                     Node {
                         max_width: px(260),
                         padding: UiRect::axes(px(7), px(2)),
+                        align_items: AlignItems::Center,
+                        column_gap: px(5),
                         ..default()
                     },
                 ))
-                .with_child((
-                    Readout::Message(line),
-                    lettering(font, "", 1.0, TEXT),
-                    TextLayout::justify(Justify::Center),
-                ));
+                .with_children(|note| {
+                    note.spawn((
+                        Panel::Speaker(line),
+                        Readout::Speaker(line),
+                        lettering(font, "", 1.0, ACCENT),
+                    ));
+                    note.spawn((
+                        Readout::Message(line),
+                        lettering(font, "", 1.0, TEXT),
+                        TextLayout::justify(Justify::Center),
+                    ));
+                });
         }
     });
 }
 
+fn spawn_skip(hud: &mut ChildSpawnerCommands, font: &Font) {
+    hud.spawn((
+        Panel::Skip,
+        Plate::Note.node(),
+        placed(Node {
+            right: px(4),
+            bottom: px(4),
+            padding: UiRect::axes(px(5), px(2)),
+            ..default()
+        }),
+    ))
+    .with_children(|corner| choice(corner, font, "ESC", "skip", DIM));
+}
+
 fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Handle<Image>) {
     const BELT_WIDTH: f32 = 72.0;
-    hud.spawn(placed(Node {
-        bottom: px(4),
-        left: px(4),
-        right: px(4),
-        align_items: AlignItems::FlexEnd,
-        column_gap: px(4),
-        ..default()
-    }))
+    hud.spawn((
+        Panel::Instruments,
+        placed(Node {
+            bottom: px(4),
+            left: px(4),
+            right: px(4),
+            align_items: AlignItems::FlexEnd,
+            column_gap: px(4),
+            ..default()
+        }),
+    ))
     .with_children(|bottom| {
         bottom
             .spawn(Node {
@@ -751,6 +806,7 @@ pub fn show_panels(
     message: Res<Message>,
     run: Res<Run>,
     menu: Res<Menu>,
+    opening: Res<Opening>,
     player: Query<&Player>,
     mut panels: Query<(&Panel, &mut Node)>,
 ) {
@@ -758,10 +814,26 @@ pub fn show_panels(
     let outside = player.single().is_ok_and(|player| !player.aboard);
     for (panel, mut node) in &mut panels {
         let visible = match panel {
-            Panel::Playing => screen == Screen::Playing,
+            Panel::Playing => matches!(screen, Screen::Opening | Screen::Playing),
+            Panel::Instruments => screen == Screen::Playing,
             Panel::Course => !matches!(run.journey, Journey::Rolling),
             Panel::Strip => matches!(run.journey, Journey::Leg { .. }),
-            Panel::Message(line) => *line < message.0.len() && !menu.is_open(),
+            Panel::Messages => {
+                let bottom = match screen {
+                    Screen::Opening => px(SUBTITLES_FROM_BOTTOM),
+                    _ => px(MESSAGES_FROM_BOTTOM),
+                };
+                if node.bottom != bottom {
+                    node.bottom = bottom;
+                }
+                !menu.is_open()
+            }
+            Panel::Message(line) => *line < message.0.len(),
+            Panel::Speaker(line) => message
+                .0
+                .get(*line)
+                .is_some_and(|(said, _)| said.speaker.is_some()),
+            Panel::Skip => screen == Screen::Opening && opening.can_be_skipped(),
             Panel::Goal => !menu.is_open() && goal(&run, !outside) != Goal::default(),
             Panel::Outside => outside,
             Panel::Title => screen == Screen::Title,
@@ -778,12 +850,12 @@ pub fn hear(time: Res<Time>, mut said: MessageReader<Say>, mut message: ResMut<M
         *left -= time.delta_secs();
     }
     lines.retain(|(_, left)| *left > 0.0);
-    for Say(line) in said.read() {
-        lines.retain(|(other, _)| other != line);
+    for say in said.read() {
+        lines.retain(|(other, _)| other != say);
         for (_, left) in lines.iter_mut() {
             *left = left.min(2.5);
         }
-        lines.push((line.clone(), 1.8 + line.len() as f32 * 0.05));
+        lines.push((say.clone(), 2.0 + say.line.len() as f32 * 0.05));
         let old = lines.len().saturating_sub(MESSAGE_LINES);
         lines.drain(..old);
     }
@@ -793,6 +865,7 @@ pub fn write_readouts(
     run: Res<Run>,
     message: Res<Message>,
     exposure: Res<Exposure>,
+    volume: Res<Volume>,
     player: Query<&Player>,
     mut readouts: Query<(&Readout, &mut Text, &mut TextColor)>,
 ) {
@@ -813,6 +886,8 @@ pub fn write_readouts(
                 } => "THE GAP".into(),
                 Journey::Rolling => String::new(),
             },
+            Readout::Sound if volume.muted => "sound off".into(),
+            Readout::Sound => "sound on".into(),
             Readout::Air => air_word(exposure.air).into(),
             Readout::Load => {
                 let drag = LOAD_DRAG * run.bag.len() as f32;
@@ -823,11 +898,17 @@ pub fn write_readouts(
                     share => format!("Load: {share}% slower"),
                 }
             }
+            Readout::Speaker(line) => {
+                match message.0.get(line).and_then(|(said, _)| said.speaker) {
+                    Some(speaker) => speaker.into(),
+                    None => continue,
+                }
+            }
             Readout::Message(line) => {
                 let is_newest = line + 1 == message.0.len();
                 color.set_if_neq(TextColor(if is_newest { TEXT } else { DIM }));
                 match message.0.get(line) {
-                    Some((line, _)) => line.clone(),
+                    Some((said, _)) => said.line.clone(),
                     None => continue,
                 }
             }
@@ -857,6 +938,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
 
 pub fn offer_prompts(
     target: Res<Target>,
+    mouse: Res<Mouse>,
     run: Res<Run>,
     menu: Res<Menu>,
     blackout: Res<Blackout>,
@@ -869,11 +951,15 @@ pub fn offer_prompts(
         Option<&mut Presses>,
     )>,
 ) {
-    let prompts = if menu.is_open() || blackout.is_running() {
+    let is_far = mouse.far.is_some();
+    let mut prompts = if menu.is_open() || blackout.is_running() {
         Vec::new()
     } else {
-        prompts(&target, &run)
+        prompts(mouse.far.as_ref().unwrap_or(&target), &run)
     };
+    if is_far {
+        prompts.truncate(1);
+    }
     for (part, mut node, text, color, cap, presses) in &mut parts {
         let (PromptPart::Whole(slot)
         | PromptPart::Hold(slot)
@@ -885,7 +971,8 @@ pub fn offer_prompts(
         if let PromptPart::Whole(_) = part {
             show(&mut node, prompt.is_some());
             if let Some(mut presses) = presses {
-                presses.set_if_neq(Presses(prompt.map(|prompt| prompt.key)));
+                let key = prompt.filter(|_| !is_far).map(|prompt| prompt.key);
+                presses.set_if_neq(Presses(key));
             }
         }
         let Some(prompt) = prompt else { continue };
@@ -897,7 +984,7 @@ pub fn offer_prompts(
                     cap.set_if_neq(Cap {
                         key: Some(prompt.key),
                         is_held: prompt.is_held,
-                        is_refused: prompt.is_refused,
+                        is_refused: prompt.is_refused || is_far,
                     });
                 }
             }
@@ -925,7 +1012,11 @@ pub fn offer_prompts(
             PromptPart::Label(_) => {
                 if let (Some(mut text), Some(mut color)) = (text, color) {
                     put(&mut text, prompt.label.clone());
-                    color.set_if_neq(TextColor(if prompt.is_refused { DIM } else { TEXT }));
+                    color.set_if_neq(TextColor(if prompt.is_refused || is_far {
+                        DIM
+                    } else {
+                        TEXT
+                    }));
                 }
             }
         }
@@ -1046,6 +1137,7 @@ pub fn fill_bag(
 pub fn point_out(
     time: Res<Time<Real>>,
     run: Res<Run>,
+    screen: Res<State<Screen>>,
     menu: Res<Menu>,
     ui_scale: Res<UiScale>,
     window: Single<&Window, With<PrimaryWindow>>,
@@ -1058,7 +1150,8 @@ pub fn point_out(
     let place = player.single().ok().and_then(|(player, from)| {
         let place = goal(&run, player.aboard).place?;
         let (_, at) = places.iter().find(|(action, _)| **action == place)?;
-        (!menu.is_open() && at.tile.distance(from.tile) > REACH).then_some((place, at))
+        let is_wanted = *screen.get() == Screen::Playing && !menu.is_open();
+        (is_wanted && at.tile.distance(from.tile) > REACH).then_some((place, at))
     });
     visibility.set_if_neq(if place.is_some() {
         Visibility::Inherited

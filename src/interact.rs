@@ -9,6 +9,7 @@ use crate::{
     iso::{Layer, Nudge, Pos},
     journey::{Blackout, Wake},
     menu::{Menu, MenuKind},
+    mouse::Mouse,
     player::{Dropped, Player, swing_reaches},
     room::Item,
     run::{Destination, Disguise, HEATING_SCRAP, Intruder, Journey, Loot, PLOUGH_SCRAP, Run},
@@ -46,6 +47,17 @@ pub struct Target {
     pub held_by: Option<KeyCode>,
     /// The key went down on this target. Holding on after one thing breaks does not break the next.
     pressed_here: bool,
+}
+
+impl Target {
+    pub fn new(entity: Entity, action: Action, loot: Option<Loot>) -> Self {
+        Self {
+            entity: Some(entity),
+            action: Some(action),
+            loot,
+            ..default()
+        }
+    }
 }
 
 pub const REACH: f32 = 1.55;
@@ -173,8 +185,22 @@ fn keeps_awake(run: &Run) -> Option<Refusal> {
     }
 }
 
+/// Whether a thing is on the player's side of the wall and still good for something.
+pub fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run, is_fighting: bool) -> bool {
+    let is_done = matches!(action, Action::CarDoor(car) if car < run.cars_open);
+    (at.x < TRAIN_WIDTH) == aboard && !is_done && !(is_fighting && action == Action::Belonging)
+}
+
+pub fn reaches(action: Action, from: Vec2, facing: Vec2, at: Vec2) -> bool {
+    match action {
+        Action::Smash => swing_reaches(from, facing, at),
+        _ => from.distance(at) < REACH,
+    }
+}
+
 pub fn pick_target(
     menu: Res<Menu>,
+    mouse: Res<Mouse>,
     run: Res<Run>,
     player: Single<(&Player, &Pos)>,
     strangers: Query<&Stranger>,
@@ -188,18 +214,21 @@ pub fn pick_target(
         .any(|stranger| stranger.aboard && player.aboard);
     let best = options
         .iter()
-        .filter(|(_, at, action)| {
-            let same_side = (at.tile.x < TRAIN_WIDTH) == player.aboard;
-            let is_done = matches!(action, Action::CarDoor(car) if *car < run.cars_open);
-            same_side && !is_done && !menu.is_open() && !(fighting && **action == Action::Belonging)
+        .filter(|(entity, at, action)| {
+            !menu.is_open()
+                && mouse.pick.is_none_or(|pick| pick == *entity)
+                && is_on_offer(**action, at.tile, player.aboard, &run, fighting)
         })
         .filter_map(|(entity, at, action)| {
             let away = at.tile - pos.tile;
             let ahead = away.normalize_or_zero().dot(player.facing);
-            let in_reach = match action {
-                Action::Smash => swing_reaches(pos.tile, player.facing, at.tile),
-                _ => away.length() < REACH,
+            // The player turns to what the mouse picks before anything happens to it.
+            let facing = if mouse.pick.is_some() {
+                away.normalize_or(player.facing)
+            } else {
+                player.facing
             };
+            let in_reach = reaches(*action, pos.tile, facing, at.tile);
             // The things lying around do not take the key from the fixture or door behind them.
             let comes_first = ahead > 0.5 && *action != Action::Belonging;
             let score = away.length() - ahead * 0.45;

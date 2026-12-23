@@ -1,25 +1,47 @@
-//! Snow, trees and poles that pass by.
+//! The country that passes by.
 
-use bevy::prelude::*;
+use std::ops::Range;
+
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    art::{Art, CONIFERS, GROUND_CHUNK, Look, MAST_SPACING, TRACK_EDGE},
+    art::{
+        Art, GROUND_CHUNK, Look, MAIN_LENGTH, MAST_SPACING, MainPart, TRACK_EDGE, TREES,
+        WIRE_PIECES, raster::noise,
+    },
     effects::Particle,
-    ground::Ground,
     iso::{Layer, Nudge, Pos},
     journey::Motion,
+    stops::Plot,
+    things::{Thing, coal_bridge, container, lit_window, lonely_light, numbered_block, portal},
     view::Focus,
 };
 
 const BEHIND: f32 = 60.0;
 const AHEAD: f32 = -50.0;
-/// The land beside the track is dealt out in stretches of this many tiles.
-const STRETCH: f32 = 10.0;
+/// The longest thing reaches this far from its place.
+const HALF_LENGTH: f32 = 8.0;
 
+/// Something that stands beside the line and goes by.
 #[derive(Component)]
 pub struct Passing {
-    near: bool,
+    room: Room,
 }
+
+/// What a thing gives way to while the train is at a stop.
+#[derive(Clone, Copy, PartialEq)]
+enum Room {
+    /// The far side stays as it is.
+    Stays,
+    /// Stands where the stop is.
+    ForStop,
+    /// Hangs over the track and must not end up above the cars.
+    ForTrain,
+}
+
+/// The masts of the overhead line come back at the front again and again.
+#[derive(Component)]
+pub struct Recurring;
 
 /// A tile of snow or track that follows the camera in whole chunks.
 #[derive(Component)]
@@ -31,60 +53,307 @@ pub struct Repeating {
 #[derive(Component)]
 pub struct Smoke;
 
-#[derive(Clone, Copy)]
-enum Land {
+/// What the country looks like for a while.
+#[derive(Clone, Copy, PartialEq)]
+enum Scene {
+    Plain,
+    Mains,
+    Portal,
+    Estate,
+    Cooling,
+    Boilers,
+    Sidings,
+    Felled,
+    Checkpoint,
+    Pylons,
     Forest,
-    Open,
-    Ruins,
-    Works,
-    Freight,
-    Wagon,
 }
 
-impl Land {
-    /// What stands in one stretch on the far side, relative to where the stretch begins.
-    fn fill(self, rng: &mut fastrand::Rng) -> Vec<(f32, f32, Look)> {
-        let tree = |rng: &mut fastrand::Rng| Look::Conifer(rng.u8(0..CONIFERS));
-        let mut things = match self {
-            Land::Forest => {
-                let mut trees = Vec::new();
-                for _ in 0..4 {
-                    let (x, y) = (-4.4 - rng.f32() * 9.0, rng.f32() * STRETCH);
-                    for _ in 0..rng.u8(2..5) {
-                        let apart = Vec2::new(rng.f32() - 0.5, rng.f32() - 0.5) * 3.4;
-                        trees.push(((x + apart.x).min(-3.6), y + apart.y, tree(rng)));
+const SIGHTS: [Scene; 10] = [
+    Scene::Mains,
+    Scene::Estate,
+    Scene::Portal,
+    Scene::Cooling,
+    Scene::Boilers,
+    Scene::Sidings,
+    Scene::Felled,
+    Scene::Checkpoint,
+    Scene::Pylons,
+    Scene::Forest,
+];
+
+impl Scene {
+    /// Everything in this scene, with y counted from its front, and its length in tiles.
+    fn fill(self, rng: &mut fastrand::Rng) -> (Vec<Thing>, f32) {
+        let mut things = Vec::new();
+        let mut put = |thing: Thing| things.push(thing);
+        let between = |rng: &mut fastrand::Rng, range: Range<f32>| {
+            range.start + rng.f32() * (range.end - range.start)
+        };
+        let main_at = -5.6;
+        let length = match self {
+            Scene::Plain => {
+                let length = between(rng, 24.0..52.0);
+                if rng.bool() {
+                    put(Thing::new(Look::Marker, -3.6, between(rng, 14.0..20.0)));
+                }
+                match rng.u8(0..10) {
+                    0..3 => traces(rng, 7.0).into_iter().for_each(&mut put),
+                    3..5 => out_of_place(rng, 7.0).into_iter().for_each(&mut put),
+                    5..8 => {
+                        let x = between(rng, -10.0..-5.0);
+                        put(Thing::new(Look::Tree(rng.u8(2..TREES)), x, 7.0));
+                    }
+                    _ => {}
+                }
+                length
+            }
+            Scene::Mains => {
+                let pieces = rng.u8(5..8);
+                let burst = rng.u8(1..pieces - 2);
+                for piece in 0..pieces {
+                    let part = match piece {
+                        _ if piece == pieces - 1 => MainPart::Torn,
+                        _ if piece == burst => MainPart::Burst,
+                        _ => MainPart::Whole,
+                    };
+                    let y = (piece as f32 + 0.5) * MAIN_LENGTH;
+                    put(Thing::new(Look::HeatingMain(part), main_at, y));
+                }
+                pieces as f32 * MAIN_LENGTH
+            }
+            Scene::Portal => {
+                for piece in 0..3 {
+                    let part = if piece == 2 {
+                        MainPart::Torn
+                    } else {
+                        MainPart::Whole
+                    };
+                    let y = (piece as f32 + 0.5) * MAIN_LENGTH;
+                    put(Thing::new(Look::HeatingMain(part), main_at, y));
+                }
+                portal(12.0).into_iter().for_each(&mut put);
+                put(Thing::new(Look::Drift { large: true }, 12.0, 14.0));
+                24.0
+            }
+            Scene::Estate => {
+                let (blocks, apart) = (5, 13.0);
+                let first = rng.u8(20..90);
+                let missing = rng.u8(1..blocks);
+                let open = rng.u8(0..blocks);
+                for index in 0..blocks {
+                    let at = Vec2::new(-7.6, 6.0 + index as f32 * apart);
+                    if index == missing {
+                        put(Thing::new(Look::MissingBlock, at.x, at.y));
+                        continue;
+                    }
+                    if index == open {
+                        put(Thing::new(Look::HousingBlock { open: true }, at.x, at.y));
+                        continue;
+                    }
+                    numbered_block(first + index, at)
+                        .into_iter()
+                        .for_each(&mut put);
+                    if rng.u8(0..3) == 0 {
+                        let bay = rng.choice([-4, -2, 1, 2]).unwrap_or(1);
+                        put(lit_window(at, bay, rng.i32(1..4)));
                     }
                 }
-                trees
+                put(Thing::new(Look::Loudspeakers, -4.0, 12.6));
+                blocks as f32 * apart
             }
-            Land::Open => vec![(-6.0, 3.0, Look::Boulder), (-9.0, 7.0, tree(rng))],
-            Land::Ruins => vec![
-                (-9.5, 5.0, Look::Tower(if rng.bool() { 4 } else { 6 })),
-                (-5.0, 1.5, Look::Rubble),
-                (-5.4, 7.6, Look::Rubble),
-                (-4.6, 4.2, Look::Boulder),
-            ],
-            Land::Works => vec![
-                (-7.0, 3.0, Look::Tank),
-                (-6.4, 7.6, Look::Container(rng.u8(0..3))),
-                (-10.0, 7.0, Look::Container(rng.u8(0..3))),
-            ],
-            Land::Freight => vec![
-                (-5.4, 3.0, Look::Container(0)),
-                (-8.4, 4.4, Look::Container(1)),
-                (-5.6, 8.0, Look::Vehicle),
-            ],
-            Land::Wagon => vec![(-6.6, 5.0, Look::DeadWagon), (-11.0, 2.0, tree(rng))],
+            Scene::Cooling => {
+                for y in [8.0, 21.0, 34.0] {
+                    put(Thing::new(Look::CoolingTower, -9.6, y));
+                }
+                for y in [1.0, 14.5, 27.5, 40.0] {
+                    let at = between(rng, -4.6..-3.6);
+                    put(Thing::new(Look::Barriers, at, y));
+                }
+                44.0
+            }
+            Scene::Boilers => {
+                put(Thing::new(Look::BoilerHouse, -8.2, 8.0));
+                put(Thing::new(Look::Chimney, -7.6, 18.0));
+                put(Thing::new(Look::Chimney, -7.6, 23.0));
+                coal_bridge(29.0).into_iter().for_each(&mut put);
+                container(2, -9.0, 31.0).into_iter().for_each(&mut put);
+                36.0
+            }
+            Scene::Sidings => {
+                let missing = rng.u8(1..4);
+                for index in 0..5 {
+                    let y = 6.0 + index as f32 * 11.4;
+                    if index != missing {
+                        put(Thing::new(Look::DeadWagon, -6.4, y));
+                    }
+                    if index % 2 == 0 {
+                        let paint = rng.u8(0..3);
+                        container(paint, -12.4, y + 2.0)
+                            .into_iter()
+                            .for_each(&mut put);
+                    }
+                }
+                57.0
+            }
+            Scene::Felled => {
+                for index in 0..6 {
+                    let y = 4.0 + index as f32 * 7.4;
+                    put(Thing::new(Look::Stumps, -6.0, y));
+                    put(Thing::new(Look::Stumps, -11.0, y + 2.0));
+                    put(Thing::new(Look::Stumps, 11.0, y + 1.0));
+                }
+                let y = between(rng, 10.0..30.0);
+                put(Thing::new(Look::Tree(2), -8.4, y));
+                put(Thing::new(Look::Vehicle, -4.8, y + 9.0));
+                46.0
+            }
+            Scene::Checkpoint => {
+                for y in [4.0, 12.0, 28.0, 36.0] {
+                    put(Thing::new(Look::PerimeterWall, -5.0, y));
+                }
+                put(Thing::new(Look::Watchtower, -8.2, 17.0));
+                put(Thing::new(Look::GuardBox, -4.4, 17.6));
+                put(Thing::new(Look::Barriers, -4.4, 20.6));
+                put(Thing::new(Look::Loudspeakers, -3.8, 23.4));
+                put(Thing::new(Look::Barriers, 8.6, 20.6));
+                40.0
+            }
+            Scene::Pylons => {
+                for y in [8.0, 28.0, 48.0] {
+                    put(Thing::new(Look::Pylon, -8.0, y));
+                }
+                put(Thing::new(Look::Marker, -3.6, 18.0));
+                56.0
+            }
+            Scene::Forest => {
+                for index in 0..7 {
+                    let y = 3.0 + index as f32 * 5.6;
+                    for _ in 0..rng.u8(3..6) {
+                        let (x, apart) = (between(rng, -12.0..-3.8), between(rng, -2.6..2.6));
+                        put(Thing::new(Look::Tree(rng.u8(0..TREES)), x, y + apart));
+                    }
+                }
+                put(Thing::new(Look::Tree(1), 10.0, 14.0));
+                42.0
+            }
         };
-        for _ in 0..2 {
-            let large = rng.bool();
-            things.push((
-                -4.5 - rng.f32() * 9.0,
-                rng.f32() * STRETCH,
-                Look::Drift { large },
-            ));
+        // One larger thing near the camera at most, and drifts at a distance from it.
+        let landmark = rng.f32() * length;
+        let x = between(rng, 10.0..15.0);
+        match rng.u8(0..8) {
+            0 => container(rng.u8(0..3), x, landmark)
+                .into_iter()
+                .for_each(&mut put),
+            1 => put(Thing::new(Look::Boulder, x, landmark)),
+            2 => put(Thing::new(Look::Barriers, x, landmark)),
+            3 => put(Thing::new(Look::Rubble, x, landmark)),
+            _ => {}
         }
-        things
+        for index in 0..(length / 9.0) as u8 {
+            let y = (index as f32 + rng.f32() * 0.4) * 9.0;
+            if (y - landmark).abs() > 7.0 && self != Scene::Felled {
+                let large = rng.bool();
+                let x = between(rng, 9.5..17.0);
+                put(Thing::new(Look::Drift { large }, x, y));
+            }
+            if self == Scene::Plain && y > 22.0 {
+                let large = rng.bool();
+                put(Thing::new(
+                    Look::Drift { large },
+                    between(rng, -13.0..-5.5),
+                    y,
+                ));
+            }
+        }
+        (things, length.round())
+    }
+}
+
+/// Somebody was here once.
+fn traces(rng: &mut fastrand::Rng, y: f32) -> Vec<Thing> {
+    match rng.u8(0..4) {
+        0 => vec![Thing::new(Look::Sledge, -4.4, y)],
+        1 => vec![Thing::new(Look::CoatOnFence, -4.4, y)],
+        2 => vec![Thing::new(Look::LaidTable, -5.6, y)],
+        _ => [0.0, 5.0, 10.0]
+            .map(|further| Thing::new(Look::Mounds, -6.0, y + further))
+            .into(),
+    }
+}
+
+/// Now and then something is not right, and it is gone before one can be sure.
+fn out_of_place(rng: &mut fastrand::Rng, y: f32) -> Vec<Thing> {
+    match rng.u8(0..4) {
+        0 => vec![Thing::new(Look::Chair, -3.8, y)],
+        1 => vec![Thing {
+            glow: Some(lonely_light(61.0)),
+            ..Thing::new(Look::LampPost, -7.0, y)
+        }],
+        2 => vec![
+            Thing::new(Look::Vehicle, -6.0, y),
+            Thing::new(Look::Vehicle, -5.6, y + 0.7),
+        ],
+        _ => vec![
+            Thing::new(Look::Tree(3), -5.0, y),
+            Thing::new(Look::Tree(3), -5.0, y + 1.6),
+            Thing::new(Look::Tree(3), -5.0, y + 3.2),
+        ],
+    }
+}
+
+/// Deals out the country ahead of the train.
+#[derive(Resource)]
+pub struct Country {
+    /// Everything behind this place has been dealt out.
+    front: f32,
+    was_plain: bool,
+    /// Sights still to come, the next one last.
+    coming: Vec<Scene>,
+    rng: fastrand::Rng,
+}
+
+impl Country {
+    fn next_scene(&mut self) -> Scene {
+        self.was_plain = !self.was_plain;
+        if self.was_plain {
+            return Scene::Plain;
+        }
+        if self.coming.is_empty() {
+            self.coming = SIGHTS.to_vec();
+            self.rng.shuffle(&mut self.coming);
+        }
+        self.coming.pop().unwrap_or(Scene::Plain)
+    }
+
+    fn deal(&mut self, commands: &mut Commands, art: &Art) {
+        while self.front > AHEAD - HALF_LENGTH {
+            let (things, length) = self.next_scene().fill(&mut self.rng);
+            self.front -= length;
+            for thing in things {
+                let mut at = thing.at;
+                at.tile.y += self.front;
+                // Places on whole pixels, so that nothing shivers against its neighbours.
+                at.tile = (at.tile * 8.0).round() / 8.0;
+                let room = match (thing.crosses, thing.layer) {
+                    (true, _) => Room::ForTrain,
+                    (_, Layer::NearSide) => Room::ForStop,
+                    _ => Room::Stays,
+                };
+                let mut entity = commands.spawn((
+                    crate::InRun,
+                    Passing { room },
+                    at,
+                    thing.layer,
+                    Nudge(thing.nudge),
+                    Visibility::default(),
+                    art.sprite(thing.look),
+                ));
+                if let Some(glow) = thing.glow {
+                    entity.insert(glow);
+                }
+            }
+        }
     }
 }
 
@@ -100,7 +369,7 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
                 Pos::default(),
                 Layer::Ground,
                 Nudge(-30.0),
-                art.sprite(Look::Snowfield),
+                art.sprite(Look::Snowfield(0)),
             ));
         }
     }
@@ -117,95 +386,106 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
             art.sprite(Look::Track),
         ));
     }
-
-    let mut pass = |x: f32, y: f32, look: Look| {
-        let near = x > 0.0;
+    for index in 0..((BEHIND - AHEAD) / MAST_SPACING) as i32 {
         commands.spawn((
             crate::InRun,
-            Passing { near },
-            Pos::new(x, y, 0.0),
-            if near {
-                Layer::NearSide
-            } else {
-                Layer::FarSide
-            },
-            Visibility::default(),
-            art.sprite(look),
+            Recurring,
+            Pos::new(-2.0, AHEAD + index as f32 * MAST_SPACING, 0.0),
+            Layer::FarSide,
+            art.sprite(Look::Mast),
         ));
+        for piece in 0..WIRE_PIECES {
+            let middle = (piece as f32 + 0.5) / WIRE_PIECES as f32;
+            commands.spawn((
+                crate::InRun,
+                Recurring,
+                Pos::new(-2.0, AHEAD + (index as f32 + middle) * MAST_SPACING, 0.0),
+                Layer::FarSide,
+                // Nothing on the far side stands in front of them.
+                Nudge(2.0),
+                art.sprite(Look::Wires(piece)),
+            ));
+        }
+    }
+    let mut country = Country {
+        front: BEHIND,
+        was_plain: true,
+        coming: vec![Scene::Estate, Scene::Mains],
+        rng: rng.fork(),
     };
-    let stretches = ((BEHIND - AHEAD) / STRETCH) as usize;
-    for index in 0..stretches * 10 / MAST_SPACING as usize {
-        pass(-2.0, AHEAD + index as f32 * MAST_SPACING, Look::Mast);
-    }
-    let mut lands = [
-        Land::Forest,
-        Land::Ruins,
-        Land::Forest,
-        Land::Wagon,
-        Land::Open,
-        Land::Freight,
-        Land::Forest,
-        Land::Ruins,
-        Land::Works,
-        Land::Forest,
-        Land::Open,
-    ];
-    rng.shuffle(&mut lands[2..]);
-    for (index, land) in lands.into_iter().take(stretches).enumerate() {
-        let start = AHEAD + index as f32 * STRETCH;
-        for (x, y, look) in land.fill(rng) {
-            pass(x, start + y, look);
-        }
-        for _ in 0..3 {
-            let large = rng.bool();
-            let x = 7.5 + rng.f32() * 11.0;
-            pass(x, start + rng.f32() * STRETCH, Look::Drift { large });
-        }
-        let look = match index % 4 {
-            0 => Look::Container(rng.u8(0..3)),
-            1 => Look::Boulder,
-            2 => Look::Vehicle,
-            _ => Look::Rubble,
-        };
-        pass(10.0 + rng.f32() * 6.0, start + rng.f32() * STRETCH, look);
-    }
+    country.deal(commands, art);
+    commands.insert_resource(country);
 }
 
 pub fn pass_by(
+    mut commands: Commands,
     motion: Res<Motion>,
     time: Res<Time>,
-    ground: Res<Ground>,
-    mut passing: Query<(&Passing, &mut Pos, &mut Visibility)>,
+    art: Res<Art>,
+    mut country: ResMut<Country>,
+    plots: Query<(&Pos, &Plot), (Without<Passing>, Without<Recurring>)>,
+    mut passing: Query<(Entity, &Passing, &mut Pos, &mut Visibility)>,
+    mut masts: Query<&mut Pos, (With<Recurring>, Without<Passing>)>,
 ) {
     let step = motion.speed * time.delta_secs().min(0.05);
-    for (thing, mut pos, mut visibility) in &mut passing {
+    for mut pos in &mut masts {
         pos.tile.y += step;
         if pos.tile.y > BEHIND {
             pos.tile.y += AHEAD - BEHIND;
         }
-        let covered = thing.near && ground.stop.is_some();
-        visibility.set_if_neq(if covered {
+    }
+    let plot = plots.single().ok();
+    for (entity, thing, mut pos, mut visibility) in &mut passing {
+        pos.tile.y += step;
+        if pos.tile.y > BEHIND + HALF_LENGTH {
+            commands.entity(entity).despawn();
+        }
+        let gives_way = plot.is_some_and(|(start, plot)| {
+            let from_start = pos.tile.y - start.tile.y;
+            match thing.room {
+                Room::Stays => false,
+                Room::ForStop => (-14.0..plot.length + 6.0).contains(&from_start),
+                Room::ForTrain => (-16.0..plot.length + 20.0).contains(&from_start),
+            }
+        });
+        visibility.set_if_neq(if gives_way {
             Visibility::Hidden
         } else {
             Visibility::Inherited
         });
     }
+    country.front += step;
+    country.deal(&mut commands, &art);
 }
 
 pub fn repeat_ground(
     motion: Res<Motion>,
     focus: Res<Focus>,
-    mut chunks: Query<(&Repeating, &mut Pos)>,
+    art: Res<Art>,
+    mut chunks: Query<(&Repeating, &mut Pos, &mut Sprite, &mut Anchor)>,
 ) {
     let scroll = motion.odometer.rem_euclid(GROUND_CHUNK);
+    let passed = (motion.odometer / GROUND_CHUNK).floor();
     let home = ((focus.0 - Vec2::Y * scroll) / GROUND_CHUNK).floor();
-    for (chunk, mut pos) in &mut chunks {
-        let x = if chunk.track {
-            -TRACK_EDGE
-        } else {
-            (chunk.cell.x + home.x) * GROUND_CHUNK
+    for (chunk, mut pos, mut sprite, mut anchor) in &mut chunks {
+        let row = chunk.cell.y + home.y;
+        if chunk.track {
+            pos.tile = Vec2::new(-TRACK_EDGE, row * GROUND_CHUNK + scroll);
+            continue;
+        }
+        let column = chunk.cell.x + home.x;
+        pos.tile = Vec2::new(column, row) * GROUND_CHUNK + Vec2::Y * scroll;
+        let kind = match noise(column as i32, (row - passed) as i32) {
+            ..0.14 => 1,
+            ..0.4 => 2,
+            _ => 0,
         };
-        pos.tile = Vec2::new(x, (chunk.cell.y + home.y) * GROUND_CHUNK + scroll);
+        art.repaint(
+            Look::Snowfield(kind),
+            Color::WHITE,
+            &mut sprite,
+            &mut anchor,
+        );
     }
 }
 

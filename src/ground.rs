@@ -53,15 +53,15 @@ impl Ground {
         }
     }
 
+    fn fits(&self, at: Vec2, aboard: bool) -> bool {
+        [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
+            .iter()
+            .all(|&(x, y)| self.is_open((at + Vec2::new(x, y) * BODY).floor().as_ivec2(), aboard))
+    }
+
     /// Moves a body and lets it slide along whatever is in the way.
     pub fn slide(&self, from: Vec2, step: Vec2, aboard: bool) -> Vec2 {
-        let fits = |at: Vec2| {
-            [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
-                .iter()
-                .all(|&(x, y)| {
-                    self.is_open((at + Vec2::new(x, y) * BODY).floor().as_ivec2(), aboard)
-                })
-        };
+        let fits = |at: Vec2| self.fits(at, aboard);
         let mut at = from;
         for step in [Vec2::X * step.x, Vec2::Y * step.y] {
             // A body that is already stuck may always move, so nothing can trap it.
@@ -74,9 +74,28 @@ impl Ground {
 
     /// The next tile centre on the shortest way to `to`.
     pub fn next_step(&self, from: Vec2, to: Vec2, aboard: bool) -> Option<Vec2> {
+        self.path(from, to, aboard)?.first().copied()
+    }
+
+    /// The step to take towards `to`, which cuts the corners of the way there.
+    pub fn way(&self, from: Vec2, to: Vec2, aboard: bool) -> Option<Vec2> {
+        let is_clear = |at: Vec2| {
+            let steps = (from.distance(at) / (BODY / 2.0)).ceil();
+            (1..=steps as u32).all(|step| self.fits(from.lerp(at, step as f32 / steps), aboard))
+        };
+        if is_clear(to) {
+            return Some(to - from);
+        }
+        let path = self.path(from, to, aboard)?;
+        let seen = path.iter().take_while(|at| is_clear(**at)).last();
+        seen.or(path.first()).map(|at| at - from)
+    }
+
+    /// The tile centres on the shortest way to `to`. The last tile may be blocked.
+    fn path(&self, from: Vec2, to: Vec2, aboard: bool) -> Option<Vec<Vec2>> {
         let (start, goal) = (from.floor().as_ivec2(), to.floor().as_ivec2());
         if start == goal {
-            return Some(to);
+            return Some(vec![to]);
         }
         let mut came_from = HashMap::from([(goal, goal)]);
         let mut queue = VecDeque::from([goal]);
@@ -84,7 +103,11 @@ impl Ground {
             for side in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
                 let next = cell + side;
                 if next == start {
-                    return Some(cell.as_vec2() + 0.5);
+                    let mut path = vec![cell];
+                    while let Some(&cell) = path.last().filter(|cell| **cell != goal) {
+                        path.push(came_from[&cell]);
+                    }
+                    return Some(path.iter().map(|cell| cell.as_vec2() + 0.5).collect());
                 }
                 if self.is_open(next, aboard) && !came_from.contains_key(&next) {
                     came_from.insert(next, cell);

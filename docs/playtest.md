@@ -4,6 +4,8 @@ These notes give away the whole prototype. Play one run first.
 
 ## What happens in a run
 
+The first run of a session begins with a scene of half a minute, which ESC, SPACE, E, Enter or a click skips. `docs/opening.md` has its lines. Later runs begin at once.
+
 1. The first trip is quiet. Nothing boards the train. No strangers are outside at the first two stops. After that there is one at a stop, and two at the Cold store from the fifth trip on.
 2. After the second trip, something always comes aboard. In the next tunnel the lights go out, and one of your belongings has a double.
 3. Each time the train arrives, it has eaten 1 or 2 coal.
@@ -32,7 +34,7 @@ Aboard, a line rings and breaks when something takes a new place within 1.5 tile
 
 ## The cold
 
-Outside you lose 0.8 warmth a second by day and a quarter more at night. A ruin halves that, the coat lining takes off a third, and the storm after 100 seconds nearly doubles it. Gusts announce the storm from 80 seconds on. A fire gives warmth back.
+Outside you lose 0.9 warmth a second by day and a quarter more at night. A ruin halves that, the coat lining takes off a third, and the storm after 100 seconds nearly doubles it. Gusts announce the storm from 80 seconds on. A fire gives warmth back.
 
 | Warmth | What happens |
 | --- | --- |

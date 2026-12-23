@@ -172,7 +172,7 @@ const SWING_SECONDS: f32 = 1.4;
 impl BellWire {
     fn look(&self) -> Look {
         let state = match self.swings {
-            left if left > 0.0 && (left * 9.0) as u32 % 2 == 0 => WireState::SwingsBack,
+            left if left > 0.0 && ((left * 9.0) as u32).is_multiple_of(2) => WireState::SwingsBack,
             left if left > 0.0 => WireState::SwingsForth,
             _ if self.broken => WireState::Broken,
             _ => WireState::Set,
@@ -209,7 +209,7 @@ pub fn use_gear(
     }
     let (player, pos) = *player;
     let mut tell = |line: String| {
-        say.write(Say(line));
+        say.write(Say::new(line));
     };
     for gear in Gear::ALL {
         if !keys.just_pressed(gear.key()) {

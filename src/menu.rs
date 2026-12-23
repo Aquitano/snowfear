@@ -289,9 +289,6 @@ pub fn use_menu(
         MenuKind::Kit => {
             run.equip(Kit::ALL[menu.cursor]);
             menu.kind = None;
-            say.write(Say::new(
-                "Home. One car of it, anyway. The rest is still frozen shut.",
-            ));
         }
         MenuKind::Pause => {
             let start_over = menu.cursor == 1;

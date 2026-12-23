@@ -29,7 +29,7 @@ const CONTROLS: [[(&str, &str); 5]; 2] = [
         ("F", "flare"),
         ("R", "fire can"),
         ("G", "bell line"),
-        ("M", "sound on/off"),
+        ("M", "sound on"),
         ("", ""),
     ],
 ];
@@ -84,7 +84,7 @@ pub fn spawn_pages(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
                 Plate::Page.node(),
                 Node {
                     max_width: percent(98),
-                    padding: UiRect::all(px(12)),
+                    padding: UiRect::all(px(11)),
                     flex_direction: FlexDirection::Column,
                     row_gap: px(4),
                     ..default()
@@ -153,6 +153,8 @@ pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font) {
                         }
                     });
             }
+            let mouse = "Mouse: point at things. Left walks and uses, right hits.";
+            lines.spawn(lettering(font, mouse, 1.0, DIM));
         });
 }
 
@@ -213,7 +215,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
                 width: px(270),
                 margin: UiRect::top(px(3)),
                 padding: UiRect::horizontal(px(3)),
-                min_height: px(28),
+                min_height: px(24),
                 ..default()
             },
         ));
@@ -325,7 +327,8 @@ pub fn fill_pages(
     }
     let tint = |index: usize, row: &MenuRow| match (row.enabled, menu.cursor == index) {
         (false, true) if *refused > 0.0 => REFUSED,
-        (false, _) => Color::srgb(0.45, 0.47, 0.52),
+        (false, true) => Color::srgb(0.66, 0.60, 0.50),
+        (false, false) => Color::srgb(0.45, 0.47, 0.52),
         (true, true) => ACCENT,
         (true, false) => TEXT,
     };

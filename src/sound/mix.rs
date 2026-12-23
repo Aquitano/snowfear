@@ -397,9 +397,11 @@ fn loudness(cue: Cue) -> f32 {
     match cue {
         Cue::MenuMove => 0.07,
         Cue::MenuOpen | Cue::MenuClose | Cue::MenuConfirm | Cue::MenuRefuse => 0.13,
-        Cue::LookAt => 0.2,
+        Cue::LookAt | Cue::RadioSpeaks => 0.2,
         Cue::BellSet | Cue::FireOut | Cue::Swing => 0.4,
-        Cue::PickUp | Cue::Empty | Cue::Found | Cue::Drop => 0.5,
+        Cue::PickUp | Cue::Empty | Cue::Found | Cue::Drop | Cue::RadioOpens | Cue::RadioCloses => {
+            0.5
+        }
         Cue::Repair | Cue::DoorStuck | Cue::FireLit => 0.6,
         Cue::StepOut | Cue::StepIn | Cue::LostBelonging | Cue::Lurch => 0.75,
         Cue::FlareLit | Cue::Smash | Cue::CopyBurns | Cue::CarOpens => 0.85,

@@ -7,6 +7,7 @@ use crate::{
     cold::STORM_AFTER,
     effects::{Effects, Say},
     ground::Ground,
+    hud::Message,
     interact::Target,
     iso::Pos,
     menu::Menu,
@@ -15,7 +16,7 @@ use crate::{
     sky::daylight,
     stops::{AtStop, indoors, spawn_stop},
     train::{BELONGINGS, DOOR_Y, TRAIN_WIDTH},
-    view::{Focus, Mood},
+    view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
 
 pub const TOP_SPEED: f32 = 7.0;
@@ -290,7 +291,7 @@ fn tunnel_darkness(journey: Journey) -> f32 {
 
 pub fn set_mood(
     time: Res<Time>,
-    screen: Res<State<Screen>>,
+    outlook: Res<Outlook>,
     run: Res<Run>,
     motion: Res<Motion>,
     blackout: Res<Blackout>,
@@ -300,10 +301,9 @@ pub fn set_mood(
     mut focus: ResMut<Focus>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    let title = *screen.get() == Screen::Title;
-    let (aboard, at) = match player.single() {
-        Ok((player, pos)) if !title => (player.aboard, pos.tile),
-        _ => (false, Vec2::new(6.0, -8.5)),
+    let (aboard, at) = match (outlook.0, player.single()) {
+        (None, Ok((player, pos))) => (player.aboard, pos.tile),
+        (outlook, _) => (false, outlook.unwrap_or(TITLE_VIEW)),
     };
     let storm = ((motion.outside_for - STORM_AFTER) / 8.0).clamp(0.0, 1.0);
     let dusk = Vec3::new(0.21, 0.30, 0.42) * (0.55 + 0.9 * daylight(run.hour));
@@ -323,7 +323,7 @@ pub fn set_mood(
     mood.shake = effects.jolt;
 
     let jump = focus.0.distance(at) > 14.0;
-    let follow = if jump || title {
+    let follow = if jump || outlook.is_changed() {
         1.0
     } else {
         1.0 - (-7.0 * dt).exp()
@@ -337,7 +337,11 @@ pub fn reset(
     mut ground: ResMut<Ground>,
     mut menu: ResMut<Menu>,
     mut target: ResMut<Target>,
+    mut outlook: ResMut<Outlook>,
+    mut message: ResMut<Message>,
 ) {
+    outlook.0 = Some(TITLE_VIEW);
+    message.clear();
     *menu = Menu::default();
     *target = Target::default();
     *motion = Motion {

@@ -49,6 +49,13 @@ pub fn project(tile: Vec2, height: f32) -> Vec2 {
     )
 }
 
+/// The tile that shows at a place on the screen plane, for ground at this height.
+pub fn unproject(at: Vec2, height: f32) -> Vec2 {
+    let across = at.x / HALF_TILE.x;
+    let down = (height - at.y) / HALF_TILE.y;
+    Vec2::new(down + across, down - across) / 2.0
+}
+
 /// Turns a screen direction (x right, y up) into the tile direction that moves the same way.
 pub fn screen_to_tile_direction(screen: Vec2) -> Vec2 {
     Vec2::new(screen.x - screen.y, -screen.x - screen.y).normalize_or_zero()

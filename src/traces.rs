@@ -127,7 +127,7 @@ pub fn shiver(time: Res<Time>, run: Res<Run>, mut player: Single<&mut Transform,
         Stage::Numb => 0.9,
     };
     let seconds = time.elapsed_secs();
-    if seconds % every < 0.5 && (seconds * 24.0) as u32 % 2 == 0 {
+    if seconds % every < 0.5 && ((seconds * 24.0) as u32).is_multiple_of(2) {
         player.translation.x += 1.0;
     }
 }

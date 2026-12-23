@@ -22,6 +22,8 @@ pub const LOAD_DRAG: f32 = 0.24;
 pub enum Screen {
     #[default]
     Title,
+    /// The kit page, and the opening scene behind it.
+    Opening,
     Playing,
     Over,
 }

@@ -35,7 +35,9 @@ mise run play
 | Q | Drop the last thing you picked up |
 | ESC | Pause, or close a menu |
 
-The bottom of the screen shows what the keys do with the thing in front of you.
+The mouse works too, together with the keys. Point at a thing to see what you can do with it. Click it to walk there and use it, or hold the button on open ground to walk. The right button hits.
+
+The bottom of the screen shows what the keys do with the thing in front of you, or with the one you point at.
 
 ## Start again
 

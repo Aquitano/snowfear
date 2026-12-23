@@ -1,4 +1,7 @@
+mod district;
+mod halts;
 mod hull;
+mod leftovers;
 pub mod models;
 pub mod palette;
 pub mod raster;
@@ -10,12 +13,17 @@ use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     iso,
-    stops::{Stop, paint_ground},
+    stops::{self, Stop, paint_ground},
     train::TRAIN_CARS,
 };
+pub use district::{
+    BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, MAIN_LENGTH, MainPart, PORTAL_LEG, Part,
+};
+pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
 use models::*;
 use palette::*;
-use raster::{Model, blend, clouds, ground, noise, tone};
+use raster::{Model, Ramp, blend, clouds, ground, mix, noise, tone};
+pub use wilds::{CONTAINER_HALF, WIRE_PIECES};
 
 /// Every picture the game can show.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -37,6 +45,9 @@ pub enum Look {
     RouteTable,
     Workbench,
     PloughLever,
+    /// The side door from inside and from outside. Never drawn, only pointed at.
+    Doorstep,
+    SideDoor,
     CarDoor,
     Frost,
     CarShell,
@@ -53,23 +64,65 @@ pub enum Look {
     Engine {
         plough: bool,
     },
-    Conifer(u8),
+    Tree(u8),
+    Stumps,
     Mast,
+    /// The wires over one piece of the way from a mast to the next.
+    Wires(u8),
     Drift {
         large: bool,
     },
     Boulder,
     Rubble,
     Vehicle,
-    Container(u8),
+    /// Half a container, the one at the front or the one behind it.
+    Container {
+        paint: u8,
+        front: bool,
+    },
     DeadWagon,
-    Tower(u8),
+    HeatingMain(MainPart),
+    /// The main climbing over the track.
+    Portal(Part),
+    CoalBridge(Part),
+    HousingBlock {
+        open: bool,
+    },
+    MissingBlock,
+    LitWindow,
+    Digit(u8),
+    CoolingTower,
+    Chimney,
+    BoilerHouse,
+    PerimeterWall,
+    Watchtower,
+    Pylon,
+    Loudspeakers,
+    Barriers,
+    GuardBox,
+    Marker,
+    Pillar,
+    /// A rail of the given length in tiles.
+    HookRail(u8),
+    QueueRail,
+    Bench,
+    InstrumentBox,
+    SnowStake,
+    SoundMirror,
+    Silo,
+    SiloBase,
+    PalletStack,
+    Sledge,
+    CoatOnFence,
+    LaidTable,
+    Mounds,
     Tank,
     RadioMast,
     Sign,
     Wall {
         ruin: Ruin,
-        tall: bool,
+        arms: u8,
+        kind: WallKind,
         worn: u8,
     },
     StuckDoor {
@@ -110,7 +163,8 @@ pub enum Look {
         direction: u8,
         frame: u8,
     },
-    Snowfield,
+    /// The same snow every time, with something different in the middle.
+    Snowfield(u8),
     Track,
     StopGround(Stop),
     Dot,
@@ -140,9 +194,10 @@ pub enum WireState {
 pub const GROUND_CHUNK: f32 = 16.0;
 /// Distance between two masts of the overhead line, in tiles.
 pub const MAST_SPACING: f32 = 11.0;
-/// The track bed reaches this far to the left of the train, in tiles.
-pub const TRACK_EDGE: f32 = 2.5;
-pub const CONIFERS: u8 = 4;
+/// The track bed and its soot reach this far to the left of the train, in tiles.
+pub const TRACK_EDGE: f32 = 4.5;
+pub const TREES: u8 = 4;
+const SNOWFIELDS: u8 = 3;
 
 #[derive(Clone)]
 pub struct Picture {
@@ -227,9 +282,43 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::LockedCar, hull::locked_car()),
         (Look::Engine { plough: false }, hull::engine(false)),
         (Look::Engine { plough: true }, hull::engine(true)),
-        (Look::Mast, wilds::mast(MAST_SPACING * 16.0)),
+        (Look::Mast, wilds::mast()),
         (Look::Drift { large: false }, wilds::drift(false)),
         (Look::Drift { large: true }, wilds::drift(true)),
+        (Look::Stumps, wilds::stumps()),
+        (
+            Look::HousingBlock { open: false },
+            district::housing_block(false),
+        ),
+        (
+            Look::HousingBlock { open: true },
+            district::housing_block(true),
+        ),
+        (Look::MissingBlock, district::missing_block()),
+        (Look::LitWindow, district::lit_window()),
+        (Look::CoolingTower, district::cooling_tower()),
+        (Look::Chimney, district::chimney()),
+        (Look::BoilerHouse, district::boiler_house()),
+        (Look::PerimeterWall, district::perimeter_wall()),
+        (Look::Watchtower, district::watchtower()),
+        (Look::Pylon, district::pylon()),
+        (Look::Loudspeakers, district::loudspeakers()),
+        (Look::Barriers, district::barriers()),
+        (Look::GuardBox, district::guard_box()),
+        (Look::Marker, district::marker()),
+        (Look::Pillar, halts::pillar()),
+        (Look::QueueRail, halts::queue_rail()),
+        (Look::Bench, halts::bench()),
+        (Look::InstrumentBox, halts::instrument_box()),
+        (Look::SnowStake, halts::snow_stake()),
+        (Look::SoundMirror, halts::sound_mirror()),
+        (Look::Silo, halts::silo()),
+        (Look::SiloBase, halts::silo_base()),
+        (Look::PalletStack, halts::pallet_stack()),
+        (Look::Sledge, leftovers::sledge()),
+        (Look::CoatOnFence, leftovers::coat_on_a_fence()),
+        (Look::LaidTable, leftovers::laid_table()),
+        (Look::Mounds, leftovers::mounds()),
         (Look::Boulder, wilds::boulder()),
         (Look::Rubble, wilds::rubble()),
         (Look::Vehicle, wilds::vehicle()),
@@ -263,17 +352,36 @@ fn all_models() -> Vec<(Look, Model)> {
             ));
         }
     }
-    models.extend((0..CONIFERS).map(|seed| (Look::Conifer(seed), wilds::conifer(seed))));
-    models.extend((0..3).map(|paint| (Look::Container(paint), wilds::container(paint))));
-    models.extend([4, 6].map(|storeys| (Look::Tower(storeys), wilds::tower(storeys))));
-    for ruin in [Ruin::Brick, Ruin::Sheet, Ruin::Concrete] {
-        for tall in [false, true] {
-            for worn in 0..3 {
-                models.push((
-                    Look::Wall { ruin, tall, worn },
-                    wilds::ruin_wall(ruin, tall, worn),
-                ));
-            }
+    models.extend((0..TREES).map(|seed| (Look::Tree(seed), wilds::tree(seed))));
+    for paint in 0..3 {
+        for front in [false, true] {
+            models.push((
+                Look::Container { paint, front },
+                wilds::container(paint, front),
+            ));
+        }
+    }
+    for part in Part::ALL {
+        models.push((Look::Portal(part), district::portal(part)));
+        models.push((Look::CoalBridge(part), district::coal_bridge(part)));
+    }
+    models.extend((0..WIRE_PIECES).map(|piece| {
+        let wires = wilds::wires(piece, MAST_SPACING * 16.0);
+        (Look::Wires(piece), wires)
+    }));
+    models
+        .extend(MainPart::ALL.map(|part| (Look::HeatingMain(part), district::heating_main(part))));
+    models.extend((0..10).map(|digit| (Look::Digit(digit), district::digit(digit))));
+    models.extend(stops::HOOK_RAILS.map(|tiles| (Look::HookRail(tiles), halts::hook_rail(tiles))));
+    for look in stops::walls() {
+        if let Look::Wall {
+            ruin,
+            arms,
+            kind,
+            worn,
+        } = look
+        {
+            models.push((look, halts::wall(ruin, arms, kind, worn)));
         }
     }
     for direction in 0..4 {
@@ -329,10 +437,12 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         add(look, model.draw());
     }
     let chunk = GROUND_CHUNK * 16.0;
-    add(
-        Look::Snowfield,
-        ground(chunk, chunk, |x, y| Some(snow(x, y))),
-    );
+    for kind in 0..SNOWFIELDS {
+        add(
+            Look::Snowfield(kind),
+            ground(chunk, chunk, |x, y| Some(snow(x, y, kind))),
+        );
+    }
     add(Look::Track, ground(TRACK_WIDTH, chunk, track));
     for seed in 0..3 {
         add(Look::Puff(seed), puff(seed));
@@ -341,41 +451,89 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     for stop in Stop::ALL {
         add(Look::StopGround(stop), paint_ground(stop));
     }
+    add(Look::Doorstep, doorstep().draw());
+    add(Look::SideDoor, side_door().draw());
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
     add(Look::Streak, streak());
     commands.insert_resource(Art(pictures));
 }
 
-/// How high the snow lies. Repeats every ground chunk, with ridges carved across the screen.
-fn snow_height(x: f32, y: f32) -> f32 {
+/// Noise that repeats every ground chunk, in patches that lie across the screen.
+fn patches(wide: f32, high: f32, seed: i32, x: f32, y: f32) -> f32 {
     let period = GROUND_CHUNK * 16.0;
-    let layer = |wide: f32, high: f32, seed: i32, x: f32, y: f32| {
-        let (columns, rows) = ((period / wide) as i32, (period / high) as i32);
-        blend((x - y) / wide, (x + y) / high, |column, row| {
-            // One chunk further along x moves by (columns, rows), along y by (-columns, rows).
-            let chunks = row.div_euclid(rows);
-            let column = (column - chunks * columns).rem_euclid(2 * columns);
-            noise(column + seed * 97, row.rem_euclid(rows) + seed * 31)
-        })
-    };
-    let bend = layer(64.0, 64.0, 1, x, y) * 34.0;
-    let (x, y) = (x + bend, y + bend * 0.4);
-    layer(128.0, 64.0, 2, x, y) * 1.5
-        + layer(64.0, 32.0, 6, x, y) * 0.9
-        + layer(32.0, 16.0, 3, x, y) * 0.7
-        + layer(16.0, 8.0, 4, x, y) * 0.3
-        + layer(8.0, 4.0, 5, x, y) * 0.16
+    let (columns, rows) = ((period / wide) as i32, (period / high) as i32);
+    blend((x - y) / wide, (x + y) / high, |column, row| {
+        // One chunk further along x moves by (columns, rows), along y by (-columns, rows).
+        let chunks = row.div_euclid(rows);
+        let column = (column - chunks * columns).rem_euclid(2 * columns);
+        noise(column + seed * 97, row.rem_euclid(rows) + seed * 31)
+    })
 }
 
-pub fn snow(x: f32, y: f32) -> u32 {
+/// How high the snow lies, with ridges carved by the wind.
+fn snow_height(x: f32, y: f32) -> f32 {
+    let bend = patches(64.0, 64.0, 1, x, y) * 34.0;
+    let (x, y) = (x + bend, y + bend * 0.4);
+    patches(128.0, 64.0, 2, x, y) * 1.5
+        + patches(64.0, 32.0, 6, x, y) * 0.9
+        + patches(32.0, 16.0, 3, x, y) * 0.7
+        + patches(16.0, 8.0, 4, x, y) * 0.3
+        + patches(8.0, 4.0, 5, x, y) * 0.16
+}
+
+/// How bright the snow is at a place, as a level of its ramp.
+fn snow_level(x: f32, y: f32) -> f32 {
     let height = snow_height(x, y);
     let slope = height - snow_height(x - 2.5, y - 2.5);
-    tone(&SNOW, 1.5 + height * 0.38 - slope * 1.9)
+    1.45 + height * 0.38 - slope * 2.1
 }
 
-const TRACK_WIDTH: f32 = 160.0;
+/// Snow with some share of another ground in it, in steps so that few colours are in use.
+fn dirty(ramp: &Ramp, level: f32, share: f32) -> u32 {
+    let share = (share.clamp(0.0, 1.0) * 4.0).round() / 4.0;
+    mix(tone(&SNOW, level), tone(ramp, level), share)
+}
 
-/// Ballast, half buried sleepers, rails, and the banks the plough has thrown up on both sides.
+/// Open ground. Kind 1 has a sheet of ice in it, kind 2 an old turning place.
+fn snow(x: f32, y: f32, kind: u8) -> u32 {
+    let level = snow_level(x, y);
+    let grit = noise(x as i32, y as i32) - 0.5;
+    let dirt = patches(64.0, 32.0, 7, x, y) * 0.62
+        + patches(16.0, 8.0, 8, x, y) * 0.28
+        + patches(8.0, 4.0, 9, x, y) * 0.1;
+    let from_middle = Vec2::new(x, y) - GROUND_CHUNK * 8.0;
+    let ragged = (patches(32.0, 16.0, 10, x, y) - 0.5) * 60.0;
+    let away = from_middle.length() + ragged;
+    if kind == 1 && away < 52.0 {
+        let crack = (patches(64.0, 16.0, 12, x, y) - 0.5).abs() < 0.01;
+        let shine = clouds((x - y) / 40.0, (x + y) / 9.0);
+        return match (away > 48.0 || shine > 0.66, crack) {
+            (true, _) => tone(&SNOW, level + 0.4),
+            (_, true) => tone(&ICE, 2.2),
+            _ => tone(&ICE, 0.5 + shine * 1.5),
+        };
+    }
+    if kind == 2 {
+        // The ruts of something heavy that turned round here.
+        let rut = |radius: f32| (from_middle.length() - radius).abs() < 3.2;
+        let tread = (from_middle.to_angle() * 40.0).sin() > -0.2;
+        if (rut(58.0) || rut(76.0)) && dirt < 0.6 {
+            return dirty(&SOOT, level - if tread { 1.2 } else { 0.5 }, 0.75);
+        }
+        if away < 46.0 {
+            return dirty(&SOIL, level - 0.5 + grit * 0.6, (46.0 - away) / 24.0);
+        }
+    }
+    if dirt > 0.64 {
+        return dirty(&SOIL, level - 0.3 + grit * 0.7, (dirt - 0.62) * 9.0);
+    }
+    dirty(&SOOT, level, (dirt - 0.46) * 4.0 + grit * 0.15)
+}
+
+const TRACK_WIDTH: f32 = 224.0;
+
+/// Ballast, half buried sleepers, rails, the banks the plough has thrown up on both sides, and
+/// the soot that has settled beside them.
 fn track(x: f32, y: f32) -> Option<u32> {
     let period = GROUND_CHUNK * 16.0;
     let along = |cells: f32, seed: f32| {
@@ -385,30 +543,42 @@ fn track(x: f32, y: f32) -> Option<u32> {
         })
     };
     let x = x - TRACK_EDGE * 16.0;
+    let grit = noise(x as i32, y as i32);
     let wander = (along(8.0, 1.0) - 0.5) * 9.0 + (along(32.0, 5.0) - 0.5) * 4.0;
     let from_middle = (x - 32.0).abs();
     let bank = (from_middle + wander - 43.0) / 24.0;
+    let fallout = along(32.0, x / 9.0 + 60.0) * 0.55 + along(64.0, x / 4.0 + 90.0) * 0.45;
     if bank > 1.0 {
-        return None;
+        let thin = (from_middle - 60.0) / 52.0;
+        let share = 0.6 + fallout * 0.7 - thin * 1.1;
+        return (share > 0.12).then(|| dirty(&SOOT, snow_level(x, y) + grit * 0.2, share));
     }
     if bank > 0.0 {
         let inner = if x < 32.0 { 1.0 } else { -0.4 };
         let lit = (bank * std::f32::consts::PI).cos() * inner;
         let lumps = along(64.0, 9.0) - 0.5;
-        let level = 2.5 + lit * 1.0 * (1.0 - bank * 0.6) + lumps * (1.0 - bank);
-        return Some(tone(&SNOW, level));
+        let level = 2.5 + lit * (1.0 - bank * 0.6) + lumps * (1.0 - bank);
+        return Some(dirty(
+            &SOOT,
+            level,
+            0.35 + fallout * 0.9 - (bank - 0.5).abs() * 0.4,
+        ));
     }
     let rail = (from_middle - 18.0).abs();
     if rail < 1.8 {
         return Some(tone(&IRON, if rail < 0.8 { 3.4 } else { 1.2 }));
     }
     let blown = clouds(x / 9.0 + 3.0, 2.0) * 0.4 + along(16.0, x / 14.0 + 20.0) * 0.6;
-    let cover = blown + (from_middle / 43.0).powi(4) * 0.5;
+    let cover = blown + (from_middle / 43.0).powi(4) * 0.4;
     let sleeper = y.rem_euclid(16.0) < 7.0 && from_middle < 30.0;
-    if cover > if sleeper { 0.66 } else { 0.5 } {
-        return Some(tone(&SNOW, 1.2 + cover * 1.3));
+    if cover > if sleeper { 0.74 } else { 0.6 } {
+        let ramp = if fallout > 0.5 { &SOOT } else { &SNOW };
+        return Some(tone(ramp, 1.2 + cover * 1.3));
     }
-    let grit = noise(x as i32, y as i32);
+    let oil = from_middle < 4.0 + along(16.0, 70.0) * 8.0 && along(8.0, 80.0) > 0.4;
+    if oil {
+        return Some(tone(&COAL, if sleeper { 2.2 } else { 1.2 } + grit * 0.7));
+    }
     Some(if sleeper {
         let edge = y.rem_euclid(16.0) < 1.0;
         tone(&STONE, if edge { 2.7 } else { 1.6 + grit * 0.5 })

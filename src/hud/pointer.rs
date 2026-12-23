@@ -5,7 +5,8 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use super::{Cap, enamel::Plate};
 use crate::menu::Menu;
 
-/// A click on this node presses the key, for as long as the button is down.
+/// A click on this node presses the key, for as long as the button is down. Without a key
+/// a plate is only to be read, and the click goes to the world behind it.
 #[derive(Component, Clone, Copy, PartialEq)]
 pub struct Presses(pub Option<KeyCode>);
 
@@ -23,13 +24,18 @@ impl Pointer {
     pub fn is_taken(&self) -> bool {
         self.over_interface || self.pressed_on_interface
     }
+
+    /// Whatever the button is doing now is spent, until it is up again.
+    pub fn take(&mut self) {
+        self.pressed_on_interface = true;
+    }
 }
 
 pub fn read_pointer(
     window: Single<&Window, With<PrimaryWindow>>,
     mouse: Res<ButtonInput<MouseButton>>,
     menu: Res<Menu>,
-    plates: Query<(&ComputedNode, &UiGlobalTransform), With<Plate>>,
+    plates: Query<(&Plate, Option<&Presses>, &ComputedNode, &UiGlobalTransform)>,
     buttons: Query<(Entity, &Presses, &ComputedNode, &UiGlobalTransform)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut pointer: ResMut<Pointer>,
@@ -43,8 +49,11 @@ pub fn read_pointer(
         .find(|(_, presses, node, place)| presses.0.is_some() && is_over(node, place))
         .filter(|(_, presses, ..)| !menu.is_open() || is_for_pages(presses));
     pointer.over = over.map(|(entity, ..)| entity);
-    pointer.over_interface =
-        menu.is_open() || plates.iter().any(|(node, place)| is_over(node, place));
+    pointer.over_interface = menu.is_open()
+        || plates.iter().any(|(plate, presses, node, place)| {
+            let is_seen_through = matches!(plate, Plate::Cap(_)) || presses == Some(&Presses(None));
+            !is_seen_through && is_over(node, place)
+        });
 
     if mouse.just_pressed(MouseButton::Left) {
         pointer.pressed_on_interface = pointer.over_interface;

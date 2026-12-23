@@ -9,14 +9,14 @@ use crate::{
     iso::{Layer, Nudge, Pos},
     player::Player,
     ride::Late,
-    run::{Disguise, Intruder, Run, Screen},
+    run::{Disguise, Intruder, Run},
     stops::Hides,
     strangers::spawn_stranger,
     traces::Embers,
     train::{
         BELONGINGS, BelongingId, CARS, DOOR_Y, FIXTURES, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start,
     },
-    view::{Glow, Halo},
+    view::{Glow, Halo, Outlook},
 };
 
 /// When a part of the train is drawn.
@@ -144,15 +144,26 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
         }
     }
 
+    // The mouse needs a picture to point at, and the wall that holds the door is cut away.
+    let unseen = |look: Look| {
+        let (sprite, anchor) = art.sprite(look);
+        let color = Color::NONE;
+        (Sprite { color, ..sprite }, anchor)
+    };
     commands.spawn((
         crate::InRun,
         Action::StepOut,
         Pos::new(TRAIN_WIDTH - 0.1, DOOR_Y, FLOOR),
+        Layer::TrainFront,
+        unseen(Look::Doorstep),
     ));
     commands.spawn((
         crate::InRun,
         Action::Board,
         Pos::new(TRAIN_WIDTH + 0.3, DOOR_Y, FLOOR),
+        Layer::TrainFront,
+        Nudge(8.0),
+        unseen(Look::SideDoor),
     ));
 }
 
@@ -309,12 +320,12 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
 
 pub fn show_parts(
     run: Res<Run>,
-    screen: Res<State<Screen>>,
+    outlook: Res<Outlook>,
     player: Query<(&Player, &Pos)>,
     mut parts: Query<(&Shown, &mut Visibility)>,
 ) {
     let (inside, y) = match player.single() {
-        Ok((player, pos)) => (player.aboard && *screen.get() != Screen::Title, pos.tile.y),
+        Ok((player, pos)) => (player.aboard && outlook.0.is_none(), pos.tile.y),
         Err(_) => (false, 0.0),
     };
     for (shown, mut visibility) in &mut parts {

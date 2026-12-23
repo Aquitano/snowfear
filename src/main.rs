@@ -7,9 +7,11 @@ mod goal;
 mod ground;
 mod hud;
 mod interact;
+mod intro;
 mod iso;
 mod journey;
 mod menu;
+mod mouse;
 mod player;
 mod ride;
 mod room;
@@ -20,6 +22,7 @@ mod snow;
 mod sound;
 mod stops;
 mod strangers;
+mod things;
 mod traces;
 mod train;
 mod view;
@@ -54,7 +57,7 @@ fn main() {
                     ..default()
                 }),
         )
-        .add_plugins((view::ViewPlugin, sound::SoundPlugin))
+        .add_plugins((view::ViewPlugin, sound::SoundPlugin, mouse::MousePlugin))
         .init_state::<Screen>()
         .insert_resource(Run::new(1))
         .init_resource::<effects::Effects>()
@@ -63,6 +66,7 @@ fn main() {
         .init_resource::<hud::pointer::Pointer>()
         .init_resource::<menu::Menu>()
         .init_resource::<interact::Target>()
+        .init_resource::<intro::Opening>()
         .init_resource::<cold::Exposure>()
         .init_resource::<ride::Ride>()
         .init_resource::<journey::Blackout>()
@@ -83,6 +87,19 @@ fn main() {
         )
         .add_systems(Update, start_run.run_if(in_state(Screen::Title)))
         .add_systems(Update, back_to_title.run_if(in_state(Screen::Over)))
+        .add_systems(OnEnter(Screen::Opening), intro::rewind)
+        .add_systems(OnEnter(Screen::Playing), intro::look_inside)
+        .add_systems(
+            Update,
+            // The scene goes first, so the key that picks the kit does not also skip it.
+            (
+                intro::play,
+                menu::use_menu.run_if(|menu: Res<menu::Menu>| menu.is_open()),
+            )
+                .chain()
+                .before(Playing)
+                .run_if(in_state(Screen::Opening)),
+        )
         .configure_sets(Update, Playing.run_if(in_state(Screen::Playing)))
         .add_systems(
             Update,
@@ -200,19 +217,21 @@ fn start_run(
     mut screen: ResMut<NextState<Screen>>,
 ) {
     let seed = time.elapsed().as_nanos() as u64;
-    *run = if keys.any_just_pressed([KeyCode::KeyE, KeyCode::Enter]) {
+    let next = if keys.any_just_pressed([KeyCode::KeyE, KeyCode::Enter]) {
+        *run = Run::new(seed);
         menu.open(menu::MenuKind::Kit);
-        Run::new(seed)
+        Screen::Opening
     } else if keys.just_pressed(KeyCode::Digit2) {
         say.write(effects::Say::new(
             "Two trips done. The workshop is open. Choose the next stop.",
         ));
-        Run::new_two_trips_in(seed)
+        *run = Run::new_two_trips_in(seed);
+        Screen::Playing
     } else {
         return;
     };
     mood.fade = 1.0;
-    screen.set(Screen::Playing);
+    screen.set(next);
 }
 
 fn back_to_title(keys: Res<ButtonInput<KeyCode>>, mut screen: ResMut<NextState<Screen>>) {
