@@ -995,6 +995,7 @@ dependencies = [
  "bevy_anti_alias",
  "bevy_app",
  "bevy_asset",
+ "bevy_audio",
  "bevy_camera",
  "bevy_color",
  "bevy_core_pipeline",
@@ -4534,6 +4535,8 @@ version = "0.1.0"
 dependencies = [
  "bevy",
  "fastrand",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

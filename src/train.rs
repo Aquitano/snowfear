@@ -88,7 +88,7 @@ pub static BELONGINGS: &[Belonging] = &[
         car: 0,
         look: Look::Lantern,
         home: Pos::new(0.55, 6.45, FLOOR + 19.5),
-        spots: &[floor(2.5, 8.5), floor(3.5, 1.6)],
+        spots: &[floor(3.45, 7.8), floor(3.5, 1.6)],
         name: "lantern",
         note: "The glass is cracked. The flame leans over in every bend.",
         wrong_note: "The flame stands straight up. It gives no heat.",

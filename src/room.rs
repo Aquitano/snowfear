@@ -7,11 +7,12 @@ use crate::{
     ground::Ground,
     interact::Action,
     iso::{Layer, Nudge, Pos},
-    journey::Motion,
     player::Player,
+    ride::Late,
     run::{Disguise, Intruder, Run, Screen},
     stops::Hides,
     strangers::spawn_stranger,
+    traces::Embers,
     train::{
         BELONGINGS, BelongingId, CARS, DOOR_Y, FIXTURES, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start,
     },
@@ -40,19 +41,12 @@ enum When {
     Plough(bool),
 }
 
-/// Stands loose in the car and hops when the train crosses a rail joint.
-#[derive(Component)]
-pub struct Rattles {
-    rest: f32,
-}
-
 #[derive(Component, Clone, Copy)]
 pub struct Item {
     pub belonging: BelongingId,
     pub fake: bool,
 }
 
-const RAIL_LENGTH: f32 = 9.0;
 const LAMP_COLOR: Vec3 = Vec3::new(1.0, 0.7, 0.42);
 const COLD_LAMP_COLOR: Vec3 = Vec3::new(0.66, 0.88, 1.0);
 
@@ -77,6 +71,7 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
         commands.spawn((
             crate::InRun,
             at,
+            Layer::Train,
             Visibility::default(),
             Glow {
                 color: COLD_LAMP_COLOR,
@@ -111,15 +106,13 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
             fixture.at,
             Layer::Train,
             Nudge(fixture.nudge),
-            Rattles {
-                rest: fixture.at.height,
-            },
             art.sprite(fixture.look),
         ));
         match fixture.look {
             Look::Stove => {
                 entity.insert((
                     Action::Stove,
+                    Embers,
                     Glow {
                         color: Vec3::new(1.0, 0.42, 0.16),
                         radius: 120.0,
@@ -238,6 +231,7 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
                 when: When::Inside,
             },
             Pos::new(2.0, start + y, FLOOR),
+            Layer::Train,
             Visibility::default(),
             Glow {
                 color: LAMP_COLOR,
@@ -294,6 +288,7 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
                 when: When::ClosedFromOutside { lit: true },
             },
             Pos::new(4.6, start + y, 0.0),
+            Layer::Train,
             Visibility::default(),
             Glow {
                 color,
@@ -386,10 +381,7 @@ pub fn arrange_belongings(
 
     for id in (0..BELONGINGS.len()).filter(|&id| BELONGINGS[id].car < run.cars_open) {
         let belonging = &BELONGINGS[id];
-        let place = match run.shifted.iter().find(|(other, _)| *other == id) {
-            Some((_, spot)) => belonging.spots[*spot],
-            None => belonging.home,
-        };
+        let place = run.place(id);
         let disguise = match run.intruder {
             Some(Intruder::Posing {
                 belonging,
@@ -415,8 +407,8 @@ pub fn arrange_belongings(
                 Nudge(if pos.height > FLOOR { 0.4 } else { 0.0 }),
                 art.sprite(belonging.look),
             ));
-            if !fake {
-                entity.insert(Rattles { rest: pos.height });
+            if fake {
+                entity.insert(Late);
             }
             if belonging.look == Look::Lantern {
                 entity.insert(Glow {
@@ -469,17 +461,5 @@ fn without_counters(intruder: Intruder) -> Intruder {
         },
         Intruder::Loose { .. } => Intruder::Loose { stolen: 0 },
         Intruder::Aboard => Intruder::Aboard,
-    }
-}
-
-/// The wheels hit each rail joint twice, front of the train first.
-pub fn rattle(motion: Res<Motion>, mut things: Query<(&Rattles, &mut Pos)>) {
-    for (rattles, mut pos) in &mut things {
-        let along = (motion.odometer - pos.tile.y).rem_euclid(RAIL_LENGTH);
-        let hit = motion.speed > 1.0 && (along < 0.7 || (1.5..2.2).contains(&along));
-        let height = rattles.rest + if hit { 1.0 } else { 0.0 };
-        if pos.height != height {
-            pos.height = height;
-        }
     }
 }

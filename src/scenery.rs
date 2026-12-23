@@ -1,4 +1,4 @@
-//! Snow, trees and poles that pass by, and falling snow.
+//! Snow, trees and poles that pass by.
 
 use bevy::prelude::*;
 
@@ -6,11 +6,9 @@ use crate::{
     art::{Art, CONIFERS, GROUND_CHUNK, Look, MAST_SPACING, TRACK_EDGE},
     effects::Particle,
     ground::Ground,
-    iso::{Layer, Nudge, Pos, set_place},
+    iso::{Layer, Nudge, Pos},
     journey::Motion,
-    player::Player,
-    run::Screen,
-    view::{Focus, WorldCamera},
+    view::Focus,
 };
 
 const BEHIND: f32 = 60.0;
@@ -29,17 +27,6 @@ pub struct Repeating {
     cell: Vec2,
     track: bool,
 }
-
-#[derive(Component)]
-pub struct Flake {
-    speed: f32,
-    /// The flake leaves on one side and comes back on the other of an area this large.
-    area: Vec2,
-}
-
-/// Exact position of a flake, since what is drawn is rounded to whole pixels.
-#[derive(Component)]
-pub struct Exact(Vec2);
 
 #[derive(Component)]
 pub struct Smoke;
@@ -182,37 +169,6 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
         };
         pass(10.0 + rng.f32() * 6.0, start + rng.f32() * STRETCH, look);
     }
-
-    for index in 0..14 {
-        let (mut sprite, anchor) = art.sprite(Look::Gust(rng.u8(0..3)));
-        sprite.color = Color::srgba(1.0, 1.0, 1.0, 0.45);
-        commands.spawn((
-            crate::InRun,
-            Flake {
-                speed: 0.8 + index as f32 * 0.05,
-                area: Vec2::new(900.0, 620.0),
-            },
-            Exact(Vec2::new(rng.f32() * 900.0, rng.f32() * 620.0)),
-            sprite,
-            anchor,
-        ));
-    }
-    for index in 0..150 {
-        let (mut sprite, anchor) = art.sprite(Look::Dot);
-        let near = index % 3 == 0;
-        sprite.custom_size = Some(Vec2::splat(if near { 2.0 } else { 1.0 }));
-        sprite.color = Color::srgba(0.93, 0.96, 1.0, if near { 0.8 } else { 0.55 });
-        commands.spawn((
-            crate::InRun,
-            Flake {
-                speed: if near { 1.4 } else { 1.0 },
-                area: Vec2::new(520.0, 320.0),
-            },
-            Exact(Vec2::new(rng.f32() * 600.0, rng.f32() * 400.0)),
-            sprite,
-            anchor,
-        ));
-    }
 }
 
 pub fn pass_by(
@@ -250,29 +206,6 @@ pub fn repeat_ground(
             (chunk.cell.x + home.x) * GROUND_CHUNK
         };
         pos.tile = Vec2::new(x, (chunk.cell.y + home.y) * GROUND_CHUNK + scroll);
-    }
-}
-
-pub fn snowfall(
-    time: Res<Time>,
-    motion: Res<Motion>,
-    screen: Res<State<Screen>>,
-    player: Query<&Player>,
-    camera: Single<&Transform, (With<WorldCamera>, Without<Flake>)>,
-    mut flakes: Query<(&Flake, &mut Transform, &mut Exact, Option<&mut Mesh2d>)>,
-) {
-    let dt = time.delta_secs().min(0.05);
-    let indoors =
-        *screen.get() != Screen::Title && player.single().is_ok_and(|player| player.aboard);
-    let depth = if indoors { 190.0 } else { 600.0 };
-    // The world runs towards the lower left while the train moves.
-    let wind = Vec2::new(-26.0 - motion.speed * 16.0, -44.0 - motion.speed * 8.0);
-    for (flake, mut transform, mut at, mut mesh) in &mut flakes {
-        at.0 += wind * flake.speed * dt;
-        let corner = camera.translation.truncate() - flake.area / 2.0;
-        let wrapped = (at.0 - corner).rem_euclid(flake.area) + corner;
-        at.0 = wrapped;
-        set_place(&mut transform, mesh.as_mut(), wrapped.round().extend(depth));
     }
 }
 

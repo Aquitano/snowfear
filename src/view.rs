@@ -11,7 +11,12 @@ use bevy::{
     window::PrimaryWindow,
 };
 
-use crate::iso::{Pos, project};
+use crate::{
+    frost::frost_image,
+    iso::{Layer, Pos, project},
+    player::Player,
+    ride::{Late, Ride},
+};
 
 const SCREEN: RenderLayers = RenderLayers::layer(1);
 /// The canvas is about this high, so a person fills a bit under a fifth of the screen.
@@ -108,6 +113,8 @@ struct LightMaterial {
     #[texture(1)]
     #[sampler(2)]
     canvas: Handle<Image>,
+    #[texture(3)]
+    frost: Handle<Image>,
 }
 
 impl Material2d for LightMaterial {
@@ -151,9 +158,17 @@ fn spawn_cameras(
         MeshMaterial2d(materials.add(LightMaterial {
             lighting: Lighting::default(),
             canvas,
+            frost: images.add(frost_image(UVec2::splat(2))),
         })),
         SCREEN,
     ));
+}
+
+/// Screen pixels for each pixel of the canvas.
+pub fn zoom(window: UVec2) -> f32 {
+    let by_height = (window.y as f32 / CANVAS_HEIGHT).round();
+    let by_width = (window.x as f32 / CANVAS_MIN_WIDTH).floor();
+    by_height.min(by_width).max(1.0)
 }
 
 fn fit_canvas(
@@ -162,7 +177,6 @@ fn fit_canvas(
     canvas: Single<(&mut Transform, &MeshMaterial2d<LightMaterial>), With<Canvas>>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<LightMaterial>>,
-    mut ui_scale: ResMut<UiScale>,
     mut fitted: Local<(UVec2, f32)>,
 ) {
     let physical = window.physical_size();
@@ -171,9 +185,7 @@ fn fit_canvas(
         return;
     }
     *fitted = wanted;
-    let by_height = (physical.y as f32 / CANVAS_HEIGHT).round();
-    let by_width = (physical.x as f32 / CANVAS_MIN_WIDTH).floor();
-    let zoom = by_height.min(by_width).max(1.0);
+    let zoom = zoom(physical);
     // An even canvas keeps the world camera on whole pixels.
     let size = (physical.as_vec2() / zoom / 2.0).ceil().as_uvec2() * 2;
     let image = images.add(canvas_image(size));
@@ -181,25 +193,34 @@ fn fit_canvas(
     let (mut transform, material) = canvas.into_inner();
     if let Some(mut material) = materials.get_mut(&material.0) {
         material.canvas = image;
+        material.frost = images.add(frost_image(size));
         material.lighting.canvas.x = size.x as f32;
         material.lighting.canvas.y = size.y as f32;
     }
     let pixel = zoom / window.scale_factor();
     transform.scale = (size.as_vec2() * pixel).extend(1.0);
-    ui_scale.0 = pixel;
 }
 
-fn aim_camera(
+pub fn aim_camera(
     focus: Res<Focus>,
     mood: Res<Mood>,
     time: Res<Time>,
+    player: Option<Single<&Pos, With<Player>>>,
     mut camera: Single<&mut Transform, With<WorldCamera>>,
+    mut ahead: Local<Vec2>,
 ) {
     let jolt = Vec2::new(
         (time.elapsed_secs() * 71.0).sin(),
         (time.elapsed_secs() * 57.0).cos(),
     ) * mood.shake;
-    let target = (project(focus.0, 26.0) + jolt).round();
+    let Some(player) = player else { return };
+    // The camera steps in the same frames as the player, or the player would shiver on the screen.
+    let at = project(player.tile, 26.0);
+    let wanted = project(focus.0, 26.0) - at;
+    if wanted.distance(*ahead) > 0.8 {
+        *ahead = wanted.round();
+    }
+    let target = at.round() + *ahead + jolt.round();
     camera.translation = target.extend(camera.translation.z);
 }
 
@@ -207,7 +228,15 @@ fn shine(
     mood: Res<Mood>,
     time: Res<Time>,
     camera: Single<&Transform, With<WorldCamera>>,
-    glows: Query<(Entity, &Pos, &Glow, &InheritedVisibility)>,
+    ride: Res<Ride>,
+    glows: Query<(
+        Entity,
+        &Pos,
+        &Glow,
+        &InheritedVisibility,
+        Option<&Layer>,
+        Has<Late>,
+    )>,
     mut materials: ResMut<Assets<LightMaterial>>,
 ) {
     let Some((_, material)) = materials.iter_mut().next() else {
@@ -218,9 +247,10 @@ fn shine(
     let center = lighting.canvas.xy() / 2.0;
     let mut lights: Vec<Light> = glows
         .iter()
-        .filter(|(.., visible)| visible.get())
-        .filter_map(|(entity, pos, glow, _)| {
-            let offset = project(pos.tile, pos.height + glow.lift) - camera.translation.truncate();
+        .filter(|(_, _, _, visible, ..)| visible.get())
+        .filter_map(|(entity, pos, glow, _, layer, late)| {
+            let lifted = pos.height + layer.map_or(0.0, |layer| ride.lift(*layer, late));
+            let offset = project(pos.tile, lifted + glow.lift) - camera.translation.truncate();
             let at = Vec2::new(center.x + offset.x, center.y - offset.y);
             let phase = entity.index_u32() as f32 * 1.7;
             let flicker =

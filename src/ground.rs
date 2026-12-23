@@ -16,6 +16,8 @@ use crate::{
 pub struct Ground {
     pub aboard_blocked: HashSet<IVec2>,
     pub outside_blocked: HashSet<IVec2>,
+    /// Tiles of the stop with a floor and walls around them.
+    pub indoors: HashSet<IVec2>,
     pub stop: Option<Stop>,
     pub cars_open: usize,
 }

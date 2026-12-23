@@ -87,6 +87,18 @@ pub enum Look {
     ScrapSack,
     CarKey,
     FlareStick,
+    FireCan {
+        lit: bool,
+    },
+    /// A fire can that has gone out.
+    BurntCan,
+    /// A bell line rolled up, as it hangs on the belt.
+    BellLine,
+    /// A bell line between its pegs. The direction is that of the wire, 0 to 3.
+    BellWire {
+        direction: u8,
+        state: WireState,
+    },
     Scorch,
     Survivor {
         direction: u8,
@@ -102,6 +114,8 @@ pub enum Look {
     Track,
     StopGround(Stop),
     Dot,
+    /// A flake in a strong wind.
+    Streak,
     /// A soft cloud of steam or blown snow.
     Puff(u8),
     /// A long veil of snow blown over the ground.
@@ -113,6 +127,14 @@ pub enum Ruin {
     Brick,
     Sheet,
     Concrete,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum WireState {
+    Set,
+    SwingsBack,
+    SwingsForth,
+    Broken,
 }
 
 pub const GROUND_CHUNK: f32 = 16.0;
@@ -227,6 +249,10 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::ScrapSack, sack(IRON)),
         (Look::CarKey, sack(BRASS)),
         (Look::FlareStick, flare_stick()),
+        (Look::FireCan { lit: false }, fire_can(COAL)),
+        (Look::FireCan { lit: true }, burning_can()),
+        (Look::BurntCan, fire_can(STONE)),
+        (Look::BellLine, bell_coil()),
         (Look::Scorch, scorch()),
     ];
     for number in 1..=TRAIN_CARS {
@@ -248,6 +274,19 @@ fn all_models() -> Vec<(Look, Model)> {
                     wilds::ruin_wall(ruin, tall, worn),
                 ));
             }
+        }
+    }
+    for direction in 0..4 {
+        for state in [
+            WireState::Set,
+            WireState::SwingsBack,
+            WireState::SwingsForth,
+            WireState::Broken,
+        ] {
+            models.push((
+                Look::BellWire { direction, state },
+                bell_wire(direction, state),
+            ));
         }
     }
     for direction in 0..8 {
@@ -303,6 +342,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         add(Look::StopGround(stop), paint_ground(stop));
     }
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
+    add(Look::Streak, streak());
     commands.insert_resource(Art(pictures));
 }
 
@@ -375,6 +415,16 @@ fn track(x: f32, y: f32) -> Option<u32> {
     } else {
         tone(&STONE, 0.3 + grit * 1.1)
     })
+}
+
+fn streak() -> (Image, Vec2) {
+    let rows = ["......###", "...####..", "###......"];
+    let pixels = rows
+        .iter()
+        .flat_map(|row| row.bytes())
+        .flat_map(|cell| [255, 255, 255, if cell == b'#' { 255 } else { 0 }])
+        .collect();
+    (raster::image(9, 3, pixels), Vec2::new(4.0, 1.0))
 }
 
 fn puff(seed: u8) -> (Image, Vec2) {

@@ -45,6 +45,15 @@ impl Stop {
         }
     }
 
+    /// How long the train takes to get there, on the clock.
+    pub fn hours(self) -> f32 {
+        match self {
+            Stop::Halt => 2.0,
+            Stop::Post => 3.0,
+            Stop::ColdStore => 4.0,
+        }
+    }
+
     pub fn about(self) -> &'static str {
         match self {
             Stop::Halt => "A small station with a coal shed. The storeroom is locked.",
@@ -332,10 +341,21 @@ fn roll(run: &mut Run, kind: ContainerKind, first_visit: bool) -> Option<Loot> {
         ContainerKind::ScrapPile => Loot::Scrap,
         _ => match run.rng.u8(0..10) {
             0..=2 => Loot::Coal,
-            3..=6 => Loot::Scrap,
-            _ => Loot::Flare,
+            3..=5 => Loot::Scrap,
+            6..=7 => Loot::Flare,
+            8 => Loot::FireCan,
+            _ => Loot::BellLine,
         },
     })
+}
+
+/// Tiles of a stop that lie inside its buildings.
+pub fn indoors(stop: Stop) -> HashSet<IVec2> {
+    let map = Map::of(stop);
+    map.cells()
+        .filter(|(cell, _)| map.is_indoors(cell.x, cell.y))
+        .map(|(cell, _)| MAP_CORNER + cell)
+        .collect()
 }
 
 /// Builds the stop and returns the tiles nobody can walk on.
@@ -478,17 +498,16 @@ pub fn spawn_stop(
         }
     }
 
-    if run.trips > 0 {
-        run.rng.shuffle(&mut strangers);
-        let count = match stop {
-            Stop::Halt => 1,
-            Stop::Post => 2,
-            Stop::ColdStore => 3,
-        };
-        for tile in strangers.into_iter().take(count) {
-            let stranger = spawn_stranger(commands, art, tile + Vec2::Y * offset, false);
-            commands.entity(stranger).insert(AtStop);
-        }
+    // Hardly anybody is left out there, and nobody at the first two stops.
+    let count = match (run.trips, stop) {
+        (0 | 1, _) => 0,
+        (4.., Stop::ColdStore) => 2,
+        _ => 1,
+    };
+    run.rng.shuffle(&mut strangers);
+    for tile in strangers.into_iter().take(count) {
+        let stranger = spawn_stranger(commands, art, tile + Vec2::Y * offset, false);
+        commands.entity(stranger).insert(AtStop);
     }
     run.visits[stop as usize] += 1;
     blocked

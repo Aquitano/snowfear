@@ -2,15 +2,19 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
+    cold::Stage,
     effects::{Effects, spray},
+    gear::Gear,
     ground::Ground,
-    interact::Menu,
     iso::{Layer, Pos, screen_to_tile_direction},
+    menu::Menu,
     run::{Loot, Run},
+    sound::Cue,
     stops::Smashable,
     strangers::Stranger,
+    traces::Treads,
     train::TRAIN_WIDTH,
-    view::{Glow, Halo},
+    view::Glow,
 };
 
 #[derive(Component)]
@@ -47,6 +51,7 @@ pub fn spawn_player(commands: &mut Commands, art: &Art) {
             swing: 0.0,
             dazed: 0.0,
         },
+        Treads::default(),
         Pos::new(2.5, 3.4, FLOOR),
         Layer::Train,
         art.sprite(Look::Survivor {
@@ -121,6 +126,7 @@ pub fn swing(
     mut run: ResMut<Run>,
     menu: Res<Menu>,
     mut effects: ResMut<Effects>,
+    mut cues: MessageWriter<Cue>,
     player: Single<(&mut Player, &Pos), Without<Stranger>>,
     mut strangers: Query<(&mut Stranger, &mut Pos)>,
     smashables: Query<(Entity, &Pos), (With<Smashable>, Without<Stranger>, Without<Player>)>,
@@ -136,6 +142,7 @@ pub fn swing(
         return;
     }
     player.swing = SWING_SECONDS;
+    cues.write(Cue::Swing);
     let in_reach = |target: Vec2| swing_reaches(pos.tile, player.facing, target);
     for (mut stranger, mut at) in &mut strangers {
         if stranger.aboard == player.aboard && in_reach(at.tile) {
@@ -151,6 +158,7 @@ pub fn swing(
                 10,
             );
             effects.jolt = 2.0;
+            cues.write(Cue::Hit);
         }
     }
     if player.aboard {
@@ -171,6 +179,7 @@ pub fn swing(
             14,
         );
         effects.jolt = 1.5;
+        cues.write(Cue::Smash);
         let found = match run.rng.u8(0..10) {
             0..=3 => Some(Loot::Scrap),
             4..=5 => Some(Loot::Coal),
@@ -183,13 +192,18 @@ pub fn swing(
     }
 }
 
-pub fn drop_loot(commands: &mut Commands, art: &Art, loot: Loot, tile: Vec2) {
-    let look = match loot {
+pub fn loot_look(loot: Loot) -> Look {
+    match loot {
         Loot::Coal => Look::CoalSack,
         Loot::Scrap => Look::ScrapSack,
-        Loot::Flare => Look::FlareStick,
         Loot::CarKey => Look::CarKey,
-    };
+        Loot::Flare => Gear::Flare.look(),
+        Loot::FireCan => Gear::FireCan.look(),
+        Loot::BellLine => Gear::BellLine.look(),
+    }
+}
+
+pub fn drop_loot(commands: &mut Commands, art: &Art, loot: Loot, tile: Vec2) {
     commands.spawn((
         crate::InRun,
         crate::stops::AtStop,
@@ -197,15 +211,16 @@ pub fn drop_loot(commands: &mut Commands, art: &Art, loot: Loot, tile: Vec2) {
         crate::interact::Action::PickUp,
         Pos::new(tile.x, tile.y, 0.0),
         Layer::NearSide,
-        art.sprite(look),
+        art.sprite(loot_look(loot)),
     ));
 }
 
-pub fn use_bag_and_flares(
+pub fn use_bag(
     mut commands: Commands,
     art: Res<Art>,
     keys: Res<ButtonInput<KeyCode>>,
     mut run: ResMut<Run>,
+    mut cues: MessageWriter<Cue>,
     menu: Res<Menu>,
     player: Single<(&Player, &Pos)>,
 ) {
@@ -218,36 +233,8 @@ pub fn use_bag_and_flares(
     {
         let behind = pos.tile - player.facing * 0.5;
         let beside_the_train = behind.max(Vec2::new(TRAIN_WIDTH + 0.2, f32::MIN));
+        cues.write(Cue::Drop);
         drop_loot(&mut commands, &art, loot, beside_the_train);
-    }
-    if keys.just_pressed(KeyCode::KeyF) && run.flares > 0 {
-        run.flares -= 1;
-        commands.spawn((
-            crate::InRun,
-            crate::stops::AtStop,
-            BurningFlare {
-                left: FLARE_SECONDS,
-            },
-            Pos {
-                tile: pos.tile + player.facing * 0.7,
-                height: 0.0,
-            },
-            Layer::NearSide,
-            art.sprite(Look::FlareStick),
-            Glow {
-                color: Vec3::new(1.0, 0.2, 0.22),
-                radius: 170.0,
-                power: 1.6,
-                flicker: 0.25,
-                lift: 6.0,
-                in_train: false,
-                halo: Some(Halo {
-                    radius: 60.0,
-                    power: 0.5,
-                    lift: 4.0,
-                }),
-            },
-        ));
     }
 }
 
@@ -257,7 +244,7 @@ pub fn burn_flares(
     mut flares: Query<(Entity, &mut BurningFlare)>,
 ) {
     for (entity, mut flare) in &mut flares {
-        flare.left -= time.delta_secs();
+        flare.left -= time.delta_secs().min(0.05);
         if flare.left <= 0.0 {
             commands.entity(entity).despawn();
         }
@@ -306,7 +293,11 @@ pub fn pose_player(
     let color = if player.dazed > 0.0 {
         Color::srgb(1.6, 0.8, 0.8)
     } else {
-        Color::WHITE
+        match Stage::of(run.warmth) {
+            Stage::Warm | Stage::Chilled => Color::WHITE,
+            Stage::Freezing => Color::srgb(0.86, 0.95, 1.12),
+            Stage::Numb => Color::srgb(0.76, 0.9, 1.14),
+        }
     };
     art.repaint(look, color, &mut sprite, &mut anchor);
 }

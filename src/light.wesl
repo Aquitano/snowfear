@@ -20,17 +20,24 @@ struct Lighting {
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> lighting: Lighting;
 @group(constants::MATERIAL_BIND_GROUP) @binding(1) var canvas: texture_2d<f32>;
 @group(constants::MATERIAL_BIND_GROUP) @binding(2) var canvas_sampler: sampler;
+// Red is the cold at which the ice reaches a pixel, green its brightness.
+@group(constants::MATERIAL_BIND_GROUP) @binding(3) var frost: texture_2d<f32>;
 
 fn hash(p: vec2<f32>) -> f32 {
     return fract(sin(dot(p, vec2<f32>(12.9898, 78.233))) * 43758.547);
 }
 
-fn smooth_noise(p: vec2<f32>) -> f32 {
-    let cell = floor(p);
-    let ease = smoothstep(vec2<f32>(0.0), vec2<f32>(1.0), p - cell);
-    let upper = mix(hash(cell), hash(cell + vec2<f32>(1.0, 0.0)), ease.x);
-    let lower = mix(hash(cell + vec2<f32>(0.0, 1.0)), hash(cell + vec2<f32>(1.0, 1.0)), ease.x);
-    return mix(upper, lower, ease.y);
+// Crystals creep over the picture as the cold rises, and thicken in steps behind their tips.
+fn ice(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    let crystal = textureLoad(frost, vec2<i32>(pixel), 0);
+    let grown = lighting.canvas.z - crystal.r;
+    if grown <= 0.0 {
+        return color;
+    }
+    let thick = min(floor(grown * 12.0) / 6.0, 1.0);
+    let cover = 0.12 + 0.4 * crystal.g + 0.35 * thick;
+    let tint = mix(vec3<f32>(0.2, 0.31, 0.42), vec3<f32>(0.6, 0.74, 0.84), crystal.g);
+    return mix(color, tint, cover);
 }
 
 @fragment
@@ -58,11 +65,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     color = mix(vec3<f32>(dot(color, vec3<f32>(0.3, 0.5, 0.2))), color, 0.9);
 
     let center = abs(mesh.uv - 0.5) * 2.0;
-    let crystals = smooth_noise(pixel / 13.0) * 0.5 + smooth_noise(pixel / 5.0) * 0.3
-        + smooth_noise(pixel / 2.0) * 0.2;
-    let rim = max(center.x, center.y) + length(center) * 0.25 + (crystals - 0.5) * 0.5;
-    let frost = smoothstep(1.45 - lighting.canvas.z * 0.65, 1.75 - lighting.canvas.z * 0.45, rim);
-    color = mix(color, vec3<f32>(0.33, 0.46, 0.58), floor(frost * 6.0) / 6.0 * 0.8);
+    color = ice(color, pixel);
 
     color *= 1.0 - smoothstep(0.6, 1.5, length(center)) * 0.6;
     return vec4<f32>(color * (1.0 - lighting.canvas.w), 1.0);

@@ -3,6 +3,12 @@
 
 use bevy::{prelude::*, sprite::Anchor};
 
+use crate::{
+    journey::Motion,
+    player::Player,
+    ride::{Late, Ride},
+};
+
 pub const HALF_TILE: Vec2 = Vec2::new(16.0, 8.0);
 
 /// Tile position of an entity, plus its height above the ground in pixels.
@@ -60,16 +66,28 @@ fn depth(tile: Vec2, layer: Layer, nudge: f32) -> f32 {
 }
 
 pub fn place_sprites(
+    ride: Res<Ride>,
+    motion: Res<Motion>,
     mut sprites: Query<(
         &Pos,
         &Layer,
         Option<&Nudge>,
+        Has<Late>,
+        Has<Player>,
         &mut Transform,
         Option<&mut Mesh2d>,
     )>,
 ) {
-    for (pos, layer, nudge, mut transform, mut mesh) in &mut sprites {
-        let at = project(pos.tile, pos.height).round();
+    // The land scrolls in one piece. Rounded one by one, its parts would shiver against each other.
+    let scroll = project(Vec2::Y * motion.odometer, 0.0);
+    let scroll_rest = scroll - scroll.round();
+    for (pos, layer, nudge, late, is_player, mut transform, mut mesh) in &mut sprites {
+        let shift = match layer {
+            Layer::Train | Layer::TrainFront => Vec2::Y * ride.lift(*layer, late),
+            _ if is_player => Vec2::ZERO,
+            _ => -scroll_rest,
+        };
+        let at = (project(pos.tile, pos.height) + shift).round();
         let nudge = nudge.map_or(0.0, |nudge| nudge.0);
         let target = at.extend(depth(pos.tile, *layer, nudge));
         set_place(&mut transform, mesh.as_mut(), target);

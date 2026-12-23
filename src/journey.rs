@@ -4,31 +4,34 @@ use bevy::prelude::*;
 
 use crate::{
     art::Art,
+    cold::STORM_AFTER,
     effects::{Effects, Say},
     ground::Ground,
-    interact::{Menu, Target},
+    interact::Target,
     iso::Pos,
-    player::{BurningFlare, Player},
+    menu::Menu,
+    player::Player,
     run::{CROSSING_SECONDS, Destination, Ending, Journey, LEG_SECONDS, Run, Screen},
-    stops::{AtStop, spawn_stop},
-    strangers::Stranger,
+    sky::daylight,
+    stops::{AtStop, indoors, spawn_stop},
     train::{BELONGINGS, DOOR_Y, TRAIN_WIDTH},
     view::{Focus, Mood},
 };
 
-const TOP_SPEED: f32 = 7.0;
+pub const TOP_SPEED: f32 = 7.0;
+/// Tiles per second gained each second, first while the couplings run tight and then with all cars.
+const TAKING_UP_SLACK: f32 = 0.3;
+const PULLING_AWAY: f32 = 1.1;
+const COUPLINGS_TIGHT_AT: f32 = 0.25;
 const BRAKING_SECONDS: f32 = 6.0;
 const STOP_APPEARS_AT: f32 = 46.0;
-const TUNNEL_SECONDS: f32 = 3.4;
+pub const TUNNEL_SECONDS: f32 = 3.4;
 /// Seconds before arrival at which the middle of a tunnel is reached.
 const TUNNELS: [f32; 1] = [LEG_SECONDS * 0.6];
 const CROSSING_TUNNELS: [f32; 2] = [CROSSING_SECONDS * 0.8, CROSSING_SECONDS * 0.4];
 const WAKE_AT: f32 = 12.0;
-
-const STORM_AFTER: f32 = 100.0;
-const COLD_PER_SECOND: f32 = 0.85;
-const STORM_COLD: f32 = 1.8;
-const WARM_UP_PER_SECOND: f32 = 14.0;
+/// Hours on the clock for each second at a stop.
+const HOURS_PER_SECOND: f32 = 0.03;
 
 #[derive(Resource, Default)]
 pub struct Motion {
@@ -37,7 +40,8 @@ pub struct Motion {
     pub odometer: f32,
     /// How far the stop is from where it will be when the train stands. Negative while ahead.
     stop_offset: f32,
-    outside_for: f32,
+    /// Seconds since the player stepped out.
+    pub outside_for: f32,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -52,7 +56,7 @@ pub struct Blackout {
     running: Option<(f32, Wake)>,
 }
 
-const BLACKOUT_SECONDS: f32 = 3.0;
+const BLACKOUT_SECONDS: f32 = 1.6;
 
 impl Blackout {
     pub fn start(&mut self, wake: Wake) {
@@ -65,15 +69,22 @@ impl Blackout {
 
     fn darkness(&self) -> f32 {
         self.running.map_or(0.0, |(at, _)| {
-            (at.min(BLACKOUT_SECONDS - at) * 1.4).clamp(0.0, 1.0)
+            (at.min(BLACKOUT_SECONDS - at) * 2.2).clamp(0.0, 1.0)
         })
     }
 }
 
-fn tunnels(to: Destination) -> &'static [f32] {
+pub fn tunnels(to: Destination) -> &'static [f32] {
     match to {
         Destination::Stop(_) => &TUNNELS,
         Destination::Gap => &CROSSING_TUNNELS,
+    }
+}
+
+pub fn leg_seconds(to: Destination) -> f32 {
+    match to {
+        Destination::Stop(_) => LEG_SECONDS,
+        Destination::Gap => CROSSING_SECONDS,
     }
 }
 
@@ -104,7 +115,10 @@ pub fn travel(
     let dt = time.delta_secs().min(0.05);
     let before = motion.stop_offset;
     match run.journey {
-        Journey::Docked(_) => motion.speed = 0.0,
+        Journey::Docked(_) => {
+            motion.speed = 0.0;
+            run.hour += HOURS_PER_SECOND * dt;
+        }
         Journey::Leg {
             to: Destination::Stop(stop),
             left,
@@ -116,9 +130,10 @@ pub fn travel(
                     commands.entity(entity).despawn();
                 }
             }
-            motion.speed = TOP_SPEED * (left / BRAKING_SECONDS).min(1.0);
+            motion.speed = TOP_SPEED * ((left + dt / 2.0) / BRAKING_SECONDS).min(1.0);
             if ahead < STOP_APPEARS_AT && ground.stop.is_none() {
                 motion.stop_offset = -ahead;
+                ground.indoors = indoors(stop);
                 ground.outside_blocked = spawn_stop(&mut commands, &art, &mut run, stop, -ahead);
                 ground.stop = Some(stop);
                 motion.odometer += motion.speed * dt;
@@ -128,7 +143,12 @@ pub fn travel(
             motion.stop_offset = -ahead;
         }
         _ => {
-            motion.speed = (motion.speed + 1.6 * dt).min(TOP_SPEED);
+            let pull = if motion.speed < COUPLINGS_TIGHT_AT {
+                TAKING_UP_SLACK
+            } else {
+                PULLING_AWAY
+            };
+            motion.speed = (motion.speed + pull * dt).min(TOP_SPEED);
             motion.stop_offset += motion.speed * dt;
             if motion.stop_offset > STOP_APPEARS_AT && ground.stop.is_some() {
                 ground.stop = None;
@@ -161,6 +181,7 @@ fn step_leg(
         return;
     };
     let after = left - dt;
+    run.hour += Run::travel_hours(to) * dt / leg_seconds(to);
     for &tunnel in tunnels(to) {
         if left > tunnel && after <= tunnel {
             let at = player.single().map_or(Vec2::ZERO, |pos| pos.tile);
@@ -218,11 +239,14 @@ pub fn run_blackout(
                     {
                         run.pass_tunnel(near_player(pos.tile));
                     }
+                    let slept = left - left.min(WAKE_AT);
+                    run.hour += Run::travel_hours(to) * slept / leg_seconds(to);
                     run.journey = Journey::Leg {
                         to,
-                        left: left.min(WAKE_AT),
+                        left: left - slept,
                     };
                 }
+                run.frostbite = 0.0;
                 run.warmth = run.max_warmth();
                 say.write(Say::new(
                     "You sleep. The wheels change their note and you are awake again.",
@@ -243,56 +267,6 @@ pub fn run_blackout(
     }
     if now >= BLACKOUT_SECONDS {
         blackout.running = None;
-    }
-}
-
-pub fn feel_the_cold(
-    time: Res<Time>,
-    mut run: ResMut<Run>,
-    mut motion: ResMut<Motion>,
-    mut blackout: ResMut<Blackout>,
-    mut say: MessageWriter<Say>,
-    player: Single<(&Player, &Pos)>,
-    flares: Query<&Pos, With<BurningFlare>>,
-    strangers: Query<&Stranger>,
-) {
-    let dt = time.delta_secs().min(0.05);
-    let (player, pos) = *player;
-    if blackout.is_running() {
-        return;
-    }
-    if player.aboard {
-        motion.outside_for = 0.0;
-        if run.warmth <= 0.0 {
-            run.ending = Some(Ending::Taken);
-        } else if !strangers.iter().any(|stranger| stranger.aboard) {
-            run.warmth = (run.warmth + WARM_UP_PER_SECOND * dt).min(run.max_warmth());
-        }
-        return;
-    }
-    let before = motion.outside_for;
-    motion.outside_for += dt;
-    if before < STORM_AFTER && motion.outside_for >= STORM_AFTER {
-        say.write(Say::new("The storm is here. Get back."));
-    }
-    let storm = if motion.outside_for > STORM_AFTER {
-        STORM_COLD
-    } else {
-        1.0
-    };
-    let coat = if run.lined_coat { 0.65 } else { 1.0 };
-    let by_a_flare = flares
-        .iter()
-        .any(|flare| flare.tile.distance(pos.tile) < 2.5);
-    run.warmth += if by_a_flare {
-        3.0
-    } else {
-        -COLD_PER_SECOND * storm * coat
-    } * dt;
-    run.warmth = run.warmth.min(run.max_warmth());
-    if run.warmth <= 0.0 {
-        run.warmth = 1.0;
-        blackout.start(Wake::FoundInTheSnow);
     }
 }
 
@@ -332,7 +306,7 @@ pub fn set_mood(
         _ => (false, Vec2::new(6.0, -8.5)),
     };
     let storm = ((motion.outside_for - STORM_AFTER) / 8.0).clamp(0.0, 1.0);
-    let dusk = Vec3::new(0.21, 0.30, 0.42);
+    let dusk = Vec3::new(0.21, 0.30, 0.42) * (0.55 + 0.9 * daylight(run.hour));
     let ambient = if aboard {
         Vec3::new(0.13, 0.18, 0.28)
     } else {
@@ -341,12 +315,7 @@ pub fn set_mood(
     let tunnel = tunnel_darkness(run.journey);
     mood.tunnel = tunnel;
     mood.ambient = ambient * (1.0 - tunnel * 0.97);
-    mood.cold = if title {
-        0.0
-    } else {
-        ((70.0 - run.warmth) / 70.0).clamp(0.0, 1.0)
-    };
-    let settled = (mood.fade - dt * 1.2).max(0.0);
+    let settled = (mood.fade - dt * 2.6).max(0.0);
     mood.fade = blackout
         .darkness()
         .max(if blackout.is_running() { 0.0 } else { settled });

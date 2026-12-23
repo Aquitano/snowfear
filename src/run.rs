@@ -3,8 +3,10 @@
 use bevy::prelude::*;
 
 use crate::{
+    gear::Gear,
+    iso::Pos,
     stops::Stop,
-    train::{BELONGINGS, BelongingId},
+    train::{BELONGINGS, Belonging, BelongingId},
 };
 
 pub const LEG_SECONDS: f32 = 42.0;
@@ -12,6 +14,9 @@ pub const CROSSING_SECONDS: f32 = 58.0;
 pub const CROSSING_COAL: u32 = 6;
 pub const HEATING_SCRAP: u32 = 4;
 pub const PLOUGH_SCRAP: u32 = 6;
+const FIRST_HOUR: f32 = 9.0;
+/// Tiles per second lost for each thing in the bag.
+pub const LOAD_DRAG: f32 = 0.24;
 
 #[derive(States, Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Screen {
@@ -26,6 +31,8 @@ pub enum Loot {
     Coal,
     Scrap,
     Flare,
+    FireCan,
+    BellLine,
     CarKey,
 }
 
@@ -35,7 +42,19 @@ impl Loot {
             Loot::Coal => "a sack of coal",
             Loot::Scrap => "scrap metal",
             Loot::Flare => "a flare",
+            Loot::FireCan => "a fire can",
+            Loot::BellLine => "a bell line",
             Loot::CarKey => "a brass key, stamped CAR 3",
+        }
+    }
+
+    /// Gear hangs on the belt and takes no room in the bag.
+    pub fn gear(self) -> Option<Gear> {
+        match self {
+            Loot::Flare => Some(Gear::Flare),
+            Loot::FireCan => Some(Gear::FireCan),
+            Loot::BellLine => Some(Gear::BellLine),
+            Loot::Coal | Loot::Scrap | Loot::CarKey => None,
         }
     }
 }
@@ -89,15 +108,17 @@ pub enum Ending {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Upgrade {
-    Flare,
+    Gear(Gear),
     Bag,
     Lining,
     Cleats,
 }
 
 impl Upgrade {
-    pub const ALL: [Upgrade; 4] = [
-        Upgrade::Flare,
+    pub const ALL: [Upgrade; 6] = [
+        Upgrade::Gear(Gear::Flare),
+        Upgrade::Gear(Gear::FireCan),
+        Upgrade::Gear(Gear::BellLine),
         Upgrade::Bag,
         Upgrade::Lining,
         Upgrade::Cleats,
@@ -105,7 +126,8 @@ impl Upgrade {
 
     pub fn cost(self) -> u32 {
         match self {
-            Upgrade::Flare => 1,
+            Upgrade::Gear(Gear::Flare) => 1,
+            Upgrade::Gear(Gear::FireCan | Gear::BellLine) => 2,
             Upgrade::Bag | Upgrade::Lining => 4,
             Upgrade::Cleats => 3,
         }
@@ -117,6 +139,12 @@ pub struct Run {
     pub coal: u32,
     pub scrap: u32,
     pub flares: u32,
+    pub fire_cans: u32,
+    pub bell_lines: u32,
+    /// Hours since the midnight before the run began.
+    pub hour: f32,
+    /// Warmth the player cannot get back before they have slept.
+    pub frostbite: f32,
     pub bag: Vec<Loot>,
     pub warmth: f32,
     /// Expeditions finished, with or without loot.
@@ -127,6 +155,8 @@ pub struct Run {
     pub lost_belongings: Vec<BelongingId>,
     /// Belongings that slid to another spot on their own. Nothing is wrong with these.
     pub shifted: Vec<(BelongingId, usize)>,
+    /// Where something took a new place in the dark, until the bell lines have noticed.
+    pub stirred: Option<Vec2>,
     pub cars_open: usize,
     pub has_bar: bool,
     pub has_key: bool,
@@ -144,7 +174,11 @@ impl Run {
         Self {
             coal: 5,
             scrap: 0,
-            flares: 2,
+            flares: 0,
+            fire_cans: 0,
+            bell_lines: 0,
+            hour: FIRST_HOUR,
+            frostbite: 0.0,
             bag: Vec::new(),
             warmth: 100.0,
             trips: 0,
@@ -153,6 +187,7 @@ impl Run {
             intruder: None,
             lost_belongings: Vec::new(),
             shifted: Vec::new(),
+            stirred: None,
             cars_open: 1,
             has_bar: false,
             has_key: false,
@@ -171,6 +206,9 @@ impl Run {
         Self {
             scrap: 3,
             flares: 3,
+            fire_cans: 1,
+            bell_lines: 1,
+            hour: FIRST_HOUR + 10.0,
             trips: 2,
             visits: [1, 1, 0],
             cars_open: 2,
@@ -184,19 +222,28 @@ impl Run {
         if self.big_bag { 6 } else { 4 }
     }
 
-    pub fn max_warmth(&self) -> f32 {
-        100.0 - 12.0 * self.lost_belongings.len() as f32
+    pub fn is_bag_full(&self) -> bool {
+        self.bag.len() >= self.bag_size()
     }
 
-    /// Tiles per second. From four items on, the strangers are faster.
+    /// Whether the player already knows their things well enough to destroy one.
+    pub fn may_destroy(&self) -> bool {
+        self.trips >= 1
+    }
+
+    pub fn max_warmth(&self) -> f32 {
+        100.0 - 12.0 * self.lost_belongings.len() as f32 - self.frostbite
+    }
+
+    /// Tiles per second. From four items on, the strangers are faster, and from two when freezing.
     pub fn walking_speed(&self) -> f32 {
         let base = if self.cleats { 3.9 } else { 3.6 };
-        base - 0.24 * self.bag.len() as f32
+        (base - LOAD_DRAG * self.bag.len() as f32) * (1.0 - 0.1 * self.stiffness())
     }
 
     pub fn owns(&self, upgrade: Upgrade) -> bool {
         match upgrade {
-            Upgrade::Flare => false,
+            Upgrade::Gear(_) => false,
             Upgrade::Bag => self.big_bag,
             Upgrade::Lining => self.lined_coat,
             Upgrade::Cleats => self.cleats,
@@ -209,7 +256,7 @@ impl Run {
         }
         self.scrap -= upgrade.cost();
         match upgrade {
-            Upgrade::Flare => self.flares += 1,
+            Upgrade::Gear(gear) => *self.count_mut(gear) += 1,
             Upgrade::Bag => self.big_bag = true,
             Upgrade::Lining => self.lined_coat = true,
             Upgrade::Cleats => self.cleats = true,
@@ -220,6 +267,14 @@ impl Run {
         match to {
             Destination::Stop(stop) => stop.coal(),
             Destination::Gap => CROSSING_COAL,
+        }
+    }
+
+    /// Hours on the clock, not the seconds the player waits.
+    pub fn travel_hours(to: Destination) -> f32 {
+        match to {
+            Destination::Stop(stop) => stop.hours(),
+            Destination::Gap => 6.0,
         }
     }
 
@@ -236,13 +291,26 @@ impl Run {
         self.journey = Journey::Leg { to, left };
     }
 
+    /// Says whether there was room for it.
+    pub fn take(&mut self, loot: Loot) -> bool {
+        if let Some(gear) = loot.gear() {
+            *self.count_mut(gear) += 1;
+            return true;
+        }
+        let has_room = !self.is_bag_full();
+        if has_room {
+            self.bag.push(loot);
+        }
+        has_room
+    }
+
     pub fn unload_bag(&mut self) {
         for loot in std::mem::take(&mut self.bag) {
             match loot {
                 Loot::Coal => self.coal += 2,
                 Loot::Scrap => self.scrap += 2,
-                Loot::Flare => self.flares += 1,
                 Loot::CarKey => self.has_key = true,
+                Loot::Flare | Loot::FireCan | Loot::BellLine => {}
             }
         }
     }
@@ -267,6 +335,15 @@ impl Run {
     pub fn has(&self, belonging: BelongingId) -> bool {
         let car = BELONGINGS[belonging].car;
         car < self.cars_open && !self.lost_belongings.contains(&belonging)
+    }
+
+    /// Where the real one stands.
+    pub fn place(&self, belonging: BelongingId) -> Pos {
+        let Belonging { home, spots, .. } = &BELONGINGS[belonging];
+        match self.shifted.iter().find(|(other, _)| *other == belonging) {
+            Some((_, spot)) => spots[*spot],
+            None => *home,
+        }
     }
 
     fn is_disguised_as(&self, belonging: BelongingId) -> bool {
@@ -308,6 +385,11 @@ impl Run {
         } else {
             Disguise::Double(spot)
         };
+        let place = match disguise {
+            Disguise::Double(spot) => BELONGINGS[belonging].spots[spot],
+            Disguise::Swap => self.place(belonging),
+        };
+        self.stirred = Some(place.tile);
         self.intruder = Some(Intruder::Posing {
             belonging,
             disguise,
@@ -322,9 +404,11 @@ impl Run {
         }
         let id = self.rng.usize(0..BELONGINGS.len());
         let spot = self.rng.usize(0..BELONGINGS[id].spots.len());
-        if self.has(id) && !near_player(id, spot) {
+        let moves = !self.shifted.contains(&(id, spot));
+        if self.has(id) && moves && !near_player(id, spot) {
             self.shifted.retain(|(other, _)| *other != id);
             self.shifted.push((id, spot));
+            self.stirred = Some(BELONGINGS[id].spots[spot].tile);
         }
     }
 

@@ -1,20 +1,33 @@
 mod art;
+mod cold;
 mod effects;
+mod frost;
+mod gear;
+mod goal;
 mod ground;
 mod hud;
 mod interact;
 mod iso;
 mod journey;
+mod menu;
 mod player;
+mod ride;
 mod room;
 mod run;
 mod scenery;
+mod sky;
+mod snow;
+mod sound;
 mod stops;
 mod strangers;
+mod traces;
 mod train;
 mod view;
 
-use bevy::{prelude::*, window::WindowResolution};
+use bevy::{
+    asset::AssetEventSystems, input::InputSystems, prelude::*, ui::UiSystems,
+    window::WindowResolution,
+};
 
 use art::Art;
 use run::{Run, Screen};
@@ -41,20 +54,24 @@ fn main() {
                     ..default()
                 }),
         )
-        .add_plugins(view::ViewPlugin)
+        .add_plugins((view::ViewPlugin, sound::SoundPlugin))
         .init_state::<Screen>()
         .insert_resource(Run::new(1))
         .init_resource::<effects::Effects>()
         .init_resource::<ground::Ground>()
         .init_resource::<hud::Message>()
-        .init_resource::<interact::Menu>()
+        .init_resource::<hud::pointer::Pointer>()
+        .init_resource::<menu::Menu>()
         .init_resource::<interact::Target>()
+        .init_resource::<cold::Exposure>()
+        .init_resource::<ride::Ride>()
         .init_resource::<journey::Blackout>()
         .init_resource::<journey::Motion>()
         .add_message::<effects::Say>()
         .add_systems(PreStartup, hud::load_font)
         .add_systems(Startup, hud::spawn_hud)
-        .add_systems(Update, interact::hold_time.after(Playing))
+        .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
+        .add_systems(Update, menu::hold_time.after(Playing))
         .add_systems(
             OnEnter(Screen::Title),
             (
@@ -73,7 +90,7 @@ fn main() {
                 (
                     // The menu goes first, so the key that opens it does not also confirm a row.
                     interact::pick_target,
-                    interact::use_menu,
+                    menu::use_menu,
                     interact::act_on_train,
                     interact::act_outside,
                     interact::act_on_belongings,
@@ -82,17 +99,14 @@ fn main() {
                 (
                     player::walk,
                     player::swing,
-                    player::use_bag_and_flares,
+                    player::use_bag,
+                    gear::use_gear,
                     player::burn_flares,
+                    gear::burn_cans,
                 )
                     .chain(),
-                (strangers::burn_stranger, strangers::hunt).chain(),
-                (
-                    journey::run_blackout,
-                    journey::feel_the_cold,
-                    journey::finish,
-                )
-                    .chain(),
+                (strangers::burn_stranger, strangers::hunt, gear::ring_bells).chain(),
+                (journey::run_blackout, cold::feel_the_cold, journey::finish).chain(),
             )
                 .chain()
                 .in_set(Playing),
@@ -101,19 +115,28 @@ fn main() {
             Update,
             (
                 journey::travel.run_if(not(in_state(Screen::Over))),
+                ride::feel_the_rails,
                 room::arrange_belongings,
-                room::rattle,
                 room::show_parts,
                 player::pose_player,
                 strangers::pose_strangers,
-                effects::move_particles,
-                journey::set_mood,
+                (
+                    traces::breathe,
+                    traces::thaw,
+                    traces::leave_prints,
+                    traces::fill_prints,
+                    traces::throw_sparks,
+                )
+                    .chain(),
+                (effects::move_particles, effects::fade_clouds).chain(),
+                (journey::set_mood, frost::creep).chain(),
                 scenery::pass_by,
                 scenery::repeat_ground,
                 scenery::smoke,
-                scenery::snowfall,
                 stops::see_through,
+                snow::snowfall,
                 iso::place_sprites,
+                traces::shiver,
             )
                 .chain()
                 .after(Playing),
@@ -124,11 +147,28 @@ fn main() {
                 hud::hear,
                 hud::show_panels,
                 hud::write_readouts,
-                hud::fill_gauges,
+                hud::offer_prompts,
+                hud::pointer::light_caps,
+                hud::count_stock,
+                hud::course::draw_course,
+                hud::warmth::show_warmth,
+                hud::pages::fill_pages,
                 hud::fill_bag,
             )
                 .chain()
                 .after(Playing),
+        )
+        .add_systems(
+            PostUpdate,
+            (
+                hud::fit_window.before(UiSystems::Prepare),
+                hud::point_out
+                    .after(view::aim_camera)
+                    .before(UiSystems::Layout),
+                hud::enamel::paint_plates
+                    .after(UiSystems::Layout)
+                    .before(AssetEventSystems),
+            ),
         )
         .run();
 }
@@ -147,6 +187,7 @@ fn build_world(
     room::spawn_train(&mut commands, &art);
     player::spawn_player(&mut commands, &art);
     scenery::spawn_scenery(&mut commands, &art, &mut run.rng);
+    snow::spawn_snow(&mut commands, &art, &mut run.rng);
 }
 
 fn start_run(
@@ -155,13 +196,12 @@ fn start_run(
     mut run: ResMut<Run>,
     mut mood: ResMut<view::Mood>,
     mut say: MessageWriter<effects::Say>,
+    mut menu: ResMut<menu::Menu>,
     mut screen: ResMut<NextState<Screen>>,
 ) {
     let seed = time.elapsed().as_nanos() as u64;
     *run = if keys.any_just_pressed([KeyCode::KeyE, KeyCode::Enter]) {
-        say.write(effects::Say::new(
-            "Home. One car of it, anyway. The rest is still frozen shut.",
-        ));
+        menu.open(menu::MenuKind::Kit);
         Run::new(seed)
     } else if keys.just_pressed(KeyCode::Digit2) {
         say.write(effects::Say::new(

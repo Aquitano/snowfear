@@ -1,0 +1,226 @@
+//! Plates, key caps and the marker, drawn pixel by pixel at the size they are shown.
+
+use bevy::{platform::collections::HashMap, prelude::*};
+
+use crate::art::{
+    palette::*,
+    raster::{self, Ramp, clouds, tone},
+};
+
+/// What a node is made of.
+#[derive(Component, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Plate {
+    /// Riveted steel, for instruments.
+    Steel,
+    /// Dark enamel with a pale line around it, for pages.
+    Page,
+    /// Dark enamel, for lines of text.
+    Note,
+    /// White enamel, like the signs on a platform.
+    Sign,
+    Ticket,
+    Socket,
+    Cap(CapState),
+    Row {
+        lit: bool,
+    },
+    Card {
+        lit: bool,
+    },
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum CapState {
+    Ready,
+    Hovered,
+    Down,
+    /// The key does nothing useful right now.
+    Dead,
+}
+
+impl Plate {
+    pub fn node(self) -> impl Bundle {
+        (
+            self,
+            ImageNode {
+                image_mode: NodeImageMode::Stretch,
+                visual_box: VisualBox::BorderBox,
+                ..default()
+            },
+        )
+    }
+
+    /// The colour at a pixel and how solid it is, 0 to 255.
+    fn pixel(self, at: IVec2, size: IVec2) -> (u32, u8) {
+        let from_end = size - 1 - at;
+        let edge = at.min_element().min(from_end.min_element());
+        let cut_corner = at.min(from_end).element_sum() == 0;
+        if cut_corner {
+            return (0, 0);
+        }
+        let upper = at.min_element() <= from_end.min_element();
+        let point = at.as_vec2();
+        let stains = clouds(point.x * 0.11 + size.x as f32, point.y * 0.17);
+        let flakes = clouds(point.x * 0.31 + size.x as f32 * 1.7, point.y * 0.33);
+        let is_chipped = |hold: f32| flakes - edge.min(5) as f32 * 0.05 > hold;
+        let bevel = |ramp: &Ramp, level: f32, step: f32| {
+            tone(ramp, if upper { level + step } else { level - step })
+        };
+        match self {
+            Plate::Steel => match edge {
+                0 => (IRON[0], 255),
+                1 => (bevel(&HULL, 2.0, 0.9), 255),
+                _ => match rivet(at, size, 3) {
+                    Some(level) => (tone(&HULL, level), 255),
+                    None if is_chipped(0.62) => (tone(&RUST, 0.6 + stains), 245),
+                    None => (tone(&HULL, 0.7 + stains * 0.8), 235),
+                },
+            },
+            Plate::Page => match edge {
+                0 => (IRON[0], 255),
+                1 => (bevel(&HULL, 2.4, 0.9), 255),
+                2 | 3 => (tone(&HULL, 1.7), 255),
+                4 => (bevel(&HULL, 0.7, -0.6), 255),
+                _ => match rivet(at, size, 7) {
+                    Some(level) => (tone(&HULL, level), 255),
+                    None if edge == 6 && !is_chipped(0.36) => (tone(&LINEN, 1.5), 255),
+                    None => (tone(&GLASS, 0.5 + stains * 0.7), 246),
+                },
+            },
+            Plate::Note => match edge {
+                0 => (IRON[0], 255),
+                1 => (bevel(&HULL, 1.8, 0.5), 255),
+                _ => (tone(&GLASS, 0.5 + stains * 0.7), 240),
+            },
+            Plate::Sign => match edge {
+                0 => (IRON[0], 255),
+                _ if is_chipped(0.56) => (tone(&RUST, 0.7 + stains * 1.2), 255),
+                1 => (bevel(&PALE, 2.6, 0.5), 255),
+                _ => (tone(&PALE, 2.5 + stains * 0.6), 255),
+            },
+            Plate::Ticket => {
+                let along = from_end.y.min(at.y);
+                let is_punched = at.x <= 1 && along % 4 == 1;
+                match edge {
+                    _ if is_punched => (0, 0),
+                    0 => (tone(&PAPER, 0.8), 255),
+                    _ => (tone(&PAPER, 1.9 + stains * 0.7), 250),
+                }
+            }
+            Plate::Socket => match edge {
+                0 => (bevel(&HULL, 1.4, -1.2), 255),
+                _ => (tone(&COAL, 1.0 + stains * 0.5), 235),
+            },
+            Plate::Cap(state) => {
+                let (face, thick) = match state {
+                    CapState::Ready => (PALE, 2),
+                    CapState::Hovered => (LAMPLIGHT, 2),
+                    CapState::Down => (LAMPLIGHT, 1),
+                    CapState::Dead => (STONE, 2),
+                };
+                let below = from_end.y;
+                match edge {
+                    0 => (IRON[0], 255),
+                    _ if below <= thick => (tone(&face, 1.1), 255),
+                    1 if upper => (tone(&face, 3.4), 255),
+                    _ => (tone(&face, 2.6), 255),
+                }
+            }
+            Plate::Row { lit: false } => (tone(&GLASS, 1.6), if edge == 0 { 0 } else { 110 }),
+            Plate::Row { lit: true } => match edge {
+                0 => (tone(&OCHRE, 3.2), 255),
+                _ => (tone(&OCHRE, 1.0 + stains * 0.4), 255),
+            },
+            Plate::Card { lit } => match edge {
+                0 if lit => (tone(&OCHRE, 3.6), 255),
+                0 => (IRON[0], 255),
+                1 if lit => (tone(&OCHRE, 2.6), 255),
+                1 => (bevel(&HULL, 1.6, 0.6), 255),
+                _ if lit => (tone(&HULL, 1.2 + stains * 0.6), 255),
+                _ => (tone(&HULL, 0.7 + stains * 0.5), 255),
+            },
+        }
+    }
+
+    /// Pixels keep their size, so where the node is not a whole number of them, a seam in the
+    /// middle takes up the rest.
+    fn draw(self, screen: UVec2, zoom: f32) -> Image {
+        let size = (screen.as_vec2() / zoom).ceil().as_ivec2();
+        let pixels: Vec<(u32, u8)> = (0..size.x * size.y)
+            .map(|index| self.pixel(IVec2::new(index % size.x, index / size.x), size))
+            .collect();
+        draw(screen, |at| {
+            let from_end = screen.as_ivec2() - 1 - at;
+            let start = (at.as_vec2() / zoom).as_ivec2();
+            let end = size - 1 - (from_end.as_vec2() / zoom).as_ivec2();
+            let x = if at.x < from_end.x { start.x } else { end.x };
+            let y = if at.y < from_end.y { start.y } else { end.y };
+            pixels[(y * size.x + x) as usize]
+        })
+    }
+}
+
+/// Two by two pixels in each corner, lit from the upper left.
+fn rivet(at: IVec2, size: IVec2, inset: i32) -> Option<f32> {
+    if size.min_element() < inset * 2 + 6 {
+        return None;
+    }
+    let within = |at: i32, size: i32| [at - inset, at - (size - inset - 2)];
+    let column = within(at.x, size.x)
+        .into_iter()
+        .find(|c| (0..2).contains(c))?;
+    let row = within(at.y, size.y)
+        .into_iter()
+        .find(|r| (0..2).contains(r))?;
+    Some(3.4 - (column + row) as f32 * 1.4)
+}
+
+pub fn draw(size: UVec2, color: impl Fn(IVec2) -> (u32, u8)) -> Image {
+    let mut pixels = Vec::with_capacity((size.x * size.y * 4) as usize);
+    for y in 0..size.y as i32 {
+        for x in 0..size.x as i32 {
+            let (rgb, alpha) = color(IVec2::new(x, y));
+            let [_, r, g, b] = rgb.to_be_bytes();
+            pixels.extend([r, g, b, alpha]);
+        }
+    }
+    raster::image(size.x, size.y, pixels)
+}
+
+/// Runs between layout and drawing, so a plate never shows at the wrong size.
+pub fn paint_plates(
+    mut images: ResMut<Assets<Image>>,
+    mut plates: Query<
+        (&Plate, &ComputedNode, &mut ImageNode),
+        Or<(Changed<Plate>, Changed<ComputedNode>)>,
+    >,
+    mut painted: Local<HashMap<(Plate, UVec2), Handle<Image>>>,
+) {
+    for (plate, computed, mut node) in &mut plates {
+        let size = computed.size.round().as_uvec2();
+        if size.min_element() == 0 {
+            continue;
+        }
+        let image = painted
+            .entry((*plate, size))
+            .or_insert_with(|| images.add(plate.draw(size, computed.inverse_scale_factor.recip())));
+        if node.image != *image {
+            node.image = image.clone();
+        }
+    }
+}
+
+pub const MARKER_SIZE: UVec2 = UVec2::new(11, 8);
+
+/// An arrow that points down.
+pub fn marker() -> Image {
+    draw(MARKER_SIZE, |at| {
+        let from_middle = (at.x - 5).abs();
+        let depth = 6 - from_middle - at.y;
+        match depth {
+            1.. if from_middle < 5 && at.y > 0 => (tone(&LAMPLIGHT, 3.2 - at.y as f32 * 0.5), 255),
+            -1.. => (IRON[0], 255),
+            _ => (0, 0),
+        }
+    })
+}

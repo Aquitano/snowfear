@@ -29,7 +29,9 @@ mise run play
 | WASD or arrow keys | Walk |
 | E | Use what is in front of you. Hold it to search or pry. |
 | SPACE | Hit |
-| F | Light a flare outside |
+| F | Light a flare outside. Aboard, hold it to something. |
+| R | Light a fire can and set it down, outside only |
+| G | Set a bell line in front of you, outside or aboard. E takes it up again. |
 | Q | Drop the last thing you picked up |
 | ESC | Pause, or close a menu |
 

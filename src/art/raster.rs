@@ -335,6 +335,10 @@ impl Model {
 }
 
 pub fn image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
+    image_of(width, height, pixels, TextureFormat::Rgba8UnormSrgb)
+}
+
+pub fn image_of(width: u32, height: u32, pixels: Vec<u8>, format: TextureFormat) -> Image {
     Image::new(
         Extent3d {
             width,
@@ -343,7 +347,7 @@ pub fn image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
         },
         TextureDimension::D2,
         pixels,
-        TextureFormat::Rgba8UnormSrgb,
+        format,
         RenderAssetUsages::RENDER_WORLD,
     )
 }

@@ -3,11 +3,14 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look, models::FLOOR},
     effects::{Effects, Say, spray},
+    gear::BurningCan,
     ground::Ground,
-    interact::Menu,
     iso::{Layer, Pos},
+    menu::Menu,
     player::{BurningFlare, Player, direction_index, drop_loot},
     run::{Intruder, Journey, Run},
+    sound::Cue,
+    traces::Treads,
 };
 
 #[derive(Component)]
@@ -32,7 +35,10 @@ enum Mood {
 const SIGHT: f32 = 5.5;
 const LOSES_SIGHT: f32 = 9.0;
 const FLARE_FEAR: f32 = 4.2;
-const HUNTING_SPEED: f32 = 2.85;
+/// How far a fire can is seen, and how close they come to it.
+const FIRE_LURE: f32 = 9.0;
+const FIRE_CIRCLE: f32 = 2.4;
+pub const HUNTING_SPEED: f32 = 2.85;
 const GRAB_REACH: f32 = 1.05;
 const REACH_SECONDS: f32 = 0.45;
 const GRAB_COLD: f32 = 26.0;
@@ -41,6 +47,10 @@ impl Stranger {
     pub fn take_hit(&mut self, damage: i32) {
         self.health -= damage;
         self.mood = Mood::Stunned(if damage > 1 { 1.5 } else { 0.9 });
+    }
+
+    pub fn stumble(&mut self) {
+        self.mood = Mood::Stunned(1.5);
     }
 
     pub fn is_hunting(&self) -> bool {
@@ -65,6 +75,7 @@ pub fn spawn_stranger(commands: &mut Commands, art: &Art, tile: Vec2, aboard: bo
                 goal: None,
                 think_in: 0.0,
             },
+            Treads::default(),
             Pos {
                 tile,
                 height: if aboard { FLOOR } else { 0.0 },
@@ -82,6 +93,13 @@ pub fn spawn_stranger(commands: &mut Commands, art: &Art, tile: Vec2, aboard: bo
         .id()
 }
 
+fn nearest<'a>(places: impl Iterator<Item = &'a Pos>, to: Vec2, within: f32) -> Option<Vec2> {
+    places
+        .map(|place| place.tile)
+        .filter(|place| place.distance(to) < within)
+        .min_by(|a, b| a.distance(to).total_cmp(&b.distance(to)))
+}
+
 pub fn hunt(
     mut commands: Commands,
     time: Res<Time>,
@@ -90,8 +108,10 @@ pub fn hunt(
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<Cue>,
     player: Single<(&mut Player, &Pos), Without<Stranger>>,
     flares: Query<&Pos, (With<BurningFlare>, Without<Stranger>)>,
+    fires: Query<&Pos, (With<BurningCan>, Without<Stranger>)>,
     mut strangers: Query<(Entity, &mut Stranger, &mut Pos)>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -103,6 +123,7 @@ pub fn hunt(
             continue;
         }
         if stranger.health <= 0 {
+            cues.write(Cue::StrangerFalls);
             commands.entity(entity).despawn();
             let layer = if stranger.aboard {
                 Layer::Train
@@ -132,19 +153,23 @@ pub fn hunt(
 
         let same_side = stranger.aboard == player.aboard;
         let distance = pos.tile.distance(prey.tile);
-        let nearest_flare = flares
-            .iter()
-            .map(|flare| flare.tile)
-            .filter(|flare| !stranger.aboard && flare.distance(pos.tile) < FLARE_FEAR)
-            .min_by(|a, b| a.distance(pos.tile).total_cmp(&b.distance(pos.tile)));
+        let (flare, fire) = if stranger.aboard {
+            (None, None)
+        } else {
+            (
+                nearest(flares.iter(), pos.tile, FLARE_FEAR),
+                nearest(fires.iter(), pos.tile, FIRE_LURE),
+            )
+        };
 
         stranger.think_in -= dt;
         let mut speed = 0.0;
         stranger.mood = match stranger.mood {
             Mood::Stunned(left) if left > 0.0 => Mood::Stunned(left - dt),
-            Mood::Stunned(_) => Mood::Hunting,
-            _ if nearest_flare.is_some() => {
-                let away = pos.tile - nearest_flare.unwrap_or(pos.tile);
+            Mood::Stunned(_) if stranger.aboard || distance < SIGHT => Mood::Hunting,
+            Mood::Stunned(_) => Mood::Idle(0.0),
+            _ if flare.is_some() => {
+                let away = pos.tile - flare.unwrap_or(pos.tile);
                 pos.tile = ground.slide(
                     pos.tile,
                     away.normalize_or(Vec2::X) * 3.2 * dt,
@@ -158,6 +183,7 @@ pub fn hunt(
             Mood::Reaching(_) => {
                 if same_side && distance < GRAB_REACH + 0.25 {
                     run.warmth -= GRAB_COLD;
+                    cues.write(Cue::Grabbed);
                     player.dazed = 0.35;
                     effects.jolt = 5.0;
                     if !player.aboard
@@ -182,11 +208,14 @@ pub fn hunt(
             Mood::Idle(left) if left > 0.0 => Mood::Idle(left - dt),
             Mood::Idle(_) => {
                 if stranger.think_in <= 0.0 {
-                    stranger.think_in = 1.6;
+                    stranger.think_in = if fire.is_some() { 0.5 } else { 1.6 };
                     let turn = Vec2::from_angle(run.rng.f32() * std::f32::consts::TAU);
-                    stranger.goal = Some(pos.tile + turn * 2.5);
+                    let wander = pos.tile + turn * 2.5;
+                    stranger.goal = fire
+                        .and_then(|fire| ground.next_step(pos.tile, fire, false))
+                        .or(Some(wander));
                 }
-                speed = 0.9;
+                speed = if fire.is_some() { 1.3 } else { 0.9 };
                 Mood::Idle(0.0)
             }
         };
@@ -197,11 +226,27 @@ pub fn hunt(
             let way = goal - pos.tile;
             if way.length() > 0.08 {
                 let step = way.normalize() * (speed * dt).min(way.length());
+                let step = fire.map_or(step, |fire| keep_out(pos.tile, step, fire));
                 pos.tile = ground.slide(pos.tile, step, stranger.aboard);
                 stranger.facing = way;
-                stranger.stride += speed * dt * 2.2;
+                stranger.stride = if step.length() > speed * dt * 0.3 {
+                    stranger.stride + speed * dt * 2.2
+                } else {
+                    0.0
+                };
             }
         }
+    }
+}
+
+/// Bends a step around the light of a fire, or back out of it.
+fn keep_out(from: Vec2, step: Vec2, fire: Vec2) -> Vec2 {
+    let out = (from - fire).normalize_or(Vec2::X);
+    let inwards = step.dot(-out);
+    match from.distance(fire) {
+        near if near < FIRE_CIRCLE - 0.2 => out * step.length(),
+        near if near < FIRE_CIRCLE && inwards > 0.0 => step + out * inwards,
+        _ => step,
     }
 }
 

@@ -3,10 +3,11 @@
 use bevy::prelude::*;
 
 use super::{
+    WireState,
     palette::*,
     raster::{Material, Model, Texture, plain, textured},
 };
-use crate::train::CAR_LENGTH;
+use crate::{gear::WIRE_HALF, train::CAR_LENGTH};
 
 const DECK: Material = textured(IRON, Texture::Plates(24.0, 16.0))
     .grimy(1.0)
@@ -17,8 +18,11 @@ const PANELS: Material = textured(LINING, Texture::Plates(17.0, 23.0))
 const FRAME: Material = plain(IRON).grimy(0.8).rusty(0.35);
 const FROSTED: Material = plain(IRON).snowed(0.95);
 const SNOWY: Material = textured(SNOW, Texture::Snow);
-const JACKET: Material = plain(OCHRE).grimy(0.9);
+const JACKET: Material = plain(OCHRE).grimy(0.2);
 const LAMP: Material = textured(LAMPLIGHT, Texture::Glowing);
+
+/// Darker than embers in a stove, so that a small thing keeps its shape while it glows.
+const COALS: [u32; 5] = [0x5a1408, 0x8f2410, 0xc9441a, 0xe8672a, 0xffa648];
 
 /// Height of a train floor above the snow.
 pub const FLOOR: f32 = 12.0;
@@ -38,14 +42,15 @@ fn legs(model: Model, half: [f32; 2], height: f32, material: Material) -> Model 
         })
 }
 
+/// Faces the table, which stands on the far side of it.
 pub fn chair() -> Model {
-    legs(Model::new(), [4.0, 4.0], 12.0, plain(WOOD))
-        .cuboid([-5.5, -5.5, 11.0], [5.5, 5.5, 13.0], plain(WOOD))
-        .cuboid([-4.5, -4.5, 13.0], [4.5, 4.5, 14.5], plain(RED))
-        .cuboid([-5.5, -5.5, 13.0], [-3.5, -3.5, 27.0], plain(WOOD))
-        .cuboid([-5.5, 3.5, 13.0], [-3.5, 5.5, 27.0], plain(WOOD))
-        .cuboid([-5.5, -5.5, 23.0], [-3.5, 5.5, 28.0], plain(WOOD))
-        .cuboid([-5.5, -5.5, 17.0], [-4.0, 5.5, 20.0], plain(WOOD))
+    legs(Model::new(), [3.6, 3.6], 9.0, plain(WOOD))
+        .cuboid([-5.0, -5.0, 8.5], [5.0, 5.0, 10.0], plain(WOOD))
+        .cuboid([-4.4, -4.2, 10.0], [3.4, 4.2, 11.2], plain(RED))
+        .cuboid([3.6, -5.0, 10.0], [5.0, -3.6, 22.0], plain(WOOD))
+        .cuboid([3.6, 3.6, 10.0], [5.0, 5.0, 22.0], plain(WOOD))
+        .cuboid([3.6, -5.0, 18.5], [5.0, 5.0, 22.5], plain(WOOD))
+        .cuboid([3.6, -5.0, 13.5], [4.8, 5.0, 15.5], plain(WOOD))
         .shadow([0.0, 0.0], [9.0, 9.0])
         .outlined()
 }
@@ -486,6 +491,129 @@ pub fn flare_stick() -> Model {
         .outlined()
 }
 
+/// A tin with holes punched in its side and something in it.
+pub fn fire_can(filling: [u32; 5]) -> Model {
+    let tin = plain(IRON).grimy(0.6).rusty(0.7);
+    Model::new()
+        .cylinder([0.0, 0.0, 0.0], 2, 4.2, 9.0, tin)
+        .cylinder([0.0, 0.0, 5.2], 2, 4.4, 2.8, plain(RED).grimy(0.6))
+        .cylinder([0.0, 0.0, 9.0], 2, 4.7, 1.2, plain(IRON))
+        .cylinder([0.0, 0.0, 9.6], 2, 3.7, 0.8, plain(filling))
+        .capsule([0.0, -4.6, 9.0], [0.0, 0.0, 15.0], 0.5, plain(IRON))
+        .capsule([0.0, 0.0, 15.0], [0.0, 4.6, 9.0], 0.5, plain(IRON))
+        .shadow([0.0, 0.0], [7.0, 7.0])
+        .outlined()
+}
+
+pub fn burning_can() -> Model {
+    let coals = textured(COALS, Texture::Glowing);
+    [-2.6, 1.0]
+        .into_iter()
+        .fold(fire_can(COALS), |model, side| {
+            model
+                .cuboid([3.0, side, 3.0], [4.6, side + 1.2, 5.0], coals)
+                .cuboid([side, 3.0, 3.0], [side + 1.2, 4.6, 5.0], coals)
+        })
+        .ellipsoid([0.0, 0.0, 10.4], [3.4, 3.4, 1.6], coals)
+        .ellipsoid(
+            [1.0, -1.4, 12.0],
+            [1.3, 1.3, 3.6],
+            textured(EMBER, Texture::Glowing),
+        )
+}
+
+pub fn bell_coil() -> Model {
+    let turn = |index: usize| {
+        let at = Vec2::from_angle(index as f32 * std::f32::consts::FRAC_PI_4) * 4.6;
+        Vec3::new(0.0, at.x, 6.5 + at.y)
+    };
+    (0..8)
+        .fold(Model::new(), |model, index| {
+            model.capsule(turn(index), turn(index + 1), 1.0, plain(IRON))
+        })
+        .ellipsoid([1.6, -3.4, 3.4], [2.4, 2.4, 2.6], plain(BRASS))
+        .ellipsoid([1.6, 3.0, 2.8], [2.4, 2.4, 2.6], plain(BRASS))
+        .outlined()
+}
+
+pub fn bell_wire(direction: u8, state: WireState) -> Model {
+    let facing = Facing::new(direction);
+    let end = WIRE_HALF * 16.0;
+    let (peg, wire, bell) = (plain(WOOD), plain(LINEN), plain(BRASS));
+    let swing = match state {
+        WireState::Set => 0.0,
+        WireState::SwingsBack => -1.7,
+        WireState::SwingsForth => 1.7,
+        WireState::Broken => {
+            return Model::new()
+                .capsule(
+                    facing.at(-end, 0.0, 0.0),
+                    facing.at(-end, 0.0, 9.0),
+                    1.0,
+                    peg,
+                )
+                .capsule(
+                    facing.at(end, 0.0, 1.0),
+                    facing.at(end - 7.0, 3.0, 1.0),
+                    1.0,
+                    peg,
+                )
+                .capsule(
+                    facing.at(-end, 0.0, 8.0),
+                    facing.at(-end + 4.0, 1.0, 0.5),
+                    0.5,
+                    wire,
+                )
+                .capsule(
+                    facing.at(-end + 4.0, 1.0, 0.5),
+                    facing.at(-3.0, 4.0, 0.5),
+                    0.5,
+                    wire,
+                )
+                .capsule(
+                    facing.at(0.0, 1.0, 0.5),
+                    facing.at(end - 7.0, 3.0, 0.5),
+                    0.5,
+                    wire,
+                )
+                .ellipsoid(facing.at(-5.0, 3.6, 1.5), [1.7, 1.7, 1.7], bell)
+                .ellipsoid(facing.at(1.0, -2.0, 1.5), [1.7, 1.7, 1.7], bell)
+                .outlined();
+        }
+    };
+    let strung = Model::new()
+        .capsule(
+            facing.at(-end, 0.0, 0.0),
+            facing.at(-end, 0.0, 10.0),
+            1.0,
+            peg,
+        )
+        .capsule(
+            facing.at(end, 0.0, 0.0),
+            facing.at(end, 0.0, 10.0),
+            1.0,
+            peg,
+        )
+        .capsule(
+            facing.at(-end, 0.0, 9.0),
+            facing.at(0.0, 0.0, 7.5),
+            0.5,
+            wire,
+        )
+        .capsule(
+            facing.at(0.0, 0.0, 7.5),
+            facing.at(end, 0.0, 9.0),
+            0.5,
+            wire,
+        );
+    [-7.5, 0.0, 7.5]
+        .into_iter()
+        .fold(strung, |model, along| {
+            model.ellipsoid(facing.at(along, swing, 5.2), [1.7, 1.7, 2.0], bell)
+        })
+        .outlined()
+}
+
 pub fn scorch() -> Model {
     Model::new().shadow([0.0, 0.0], [9.0, 9.0])
 }
@@ -498,7 +626,11 @@ struct Facing {
 
 impl Facing {
     fn new(direction: u8) -> Self {
-        let forward = Vec2::from_angle(direction as f32 * std::f32::consts::FRAC_PI_4);
+        Self::towards(direction as f32)
+    }
+
+    fn towards(direction: f32) -> Self {
+        let forward = Vec2::from_angle(direction * std::f32::consts::FRAC_PI_4);
         Self {
             forward,
             right: -forward.perp(),
@@ -510,106 +642,165 @@ impl Facing {
     }
 }
 
+const CAP: Material = plain(DENIM).grimy(0.6);
+const FLEECE: Material = plain([0x352d29, 0x594e45, 0x807263, 0xa79883, 0xcbbda4]);
+const MITTEN: Material = plain([0x2f2a2c, 0x534b4a, 0x7c7168, 0xa3978a, 0xc6bba9]);
+const FAR_JACKET: Material = plain([0x1c130d, 0x382613, 0x5c3f1d, 0x80602c, 0x9f8049]).grimy(0.2);
+const FAR_DENIM: Material = plain([0x0b0f16, 0x141b25, 0x212a37, 0x344050, 0x506072]).grimy(0.3);
+const BEARD: Material = plain([0x2a201c, 0x483831, 0x6c5a4e, 0x938376, 0xbcb0a2]);
+const NOSE: Material = plain([0x5f3530, 0x935645, 0xc17f63, 0xdba383, 0xf0c9a8]);
+const RUDDY: Material = plain([0x5a2a2a, 0x8a4238, 0xb4634d, 0xcb7f63, 0xe0a283]);
+const MOUTH: Material = plain([0x2e1614, 0x451f1c, 0x5c2c27, 0x733a33, 0x8a4a41]);
+const EYE: Material = plain([0x12141b, 0x181b24, 0x202632, 0x333f4e, 0x4d5e70]);
+
 /// Frames 0 to 3 walk, frame 4 swings the pry bar or shovel.
 pub fn survivor(direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
     let facing = Facing::new(direction);
     let at = |forward, right, up| facing.at(forward, right, up);
-    let stride = [0.0, 4.5, 0.0, -4.5, 2.0][frame as usize];
+    let stride: f32 = [0.0, 5.0, 0.0, -5.0, 3.0][frame as usize];
     let bob = if frame == 1 || frame == 3 { -1.0 } else { 0.0 };
-    let swinging = frame == 4;
-    let tool = plain(if has_bar { RED } else { WOOD });
+    let lean = [0.0, 1.0, 0.5, 1.0, 2.0][frame as usize];
+    // Shoulders and face turn towards the viewer, so that he never becomes a narrow post.
+    let turn = [0.6, 0.0, -0.6, -0.8, 0.6, 0.0, -0.6, 0.8][direction as usize];
+    let chest = Facing::towards(direction as f32 + turn * 0.6);
+    let body = |forward, right, up: f32| {
+        chest.at(forward, right, up + bob) + at(lean * (up - 14.0) / 20.0, 0.0, 0.0)
+    };
+    // The head moves in whole screen pixels, or the eyes would change shape from frame to frame.
+    let shift = facing.forward * lean;
+    let across = (shift.x - shift.y).round() / 2.0;
+    let down = ((shift.x + shift.y) / 2.0).round();
+    let neck = at(0.8, 0.0, 36.0) + Vec3::new(down + across, down - across, bob);
+    let face_shows = !(4..=6).contains(&direction);
+    let gaze = Facing::towards(direction as f32 + if face_shows { turn } else { 0.0 });
+    let head = |forward, right, up| neck + gaze.at(forward, right, up);
+    let trail = stride.abs() * 0.5 + if frame == 2 { 1.5 } else { 0.0 };
 
     let mut model = Model::new()
+        .cylinder(body(0.0, 0.0, 14.5).to_array(), 2, 4.0, 12.5, JACKET)
+        .cylinder(body(0.0, 0.0, 19.0).to_array(), 2, 4.2, 1.6, plain(LEATHER))
+        .capsule(body(0.0, -3.4, 27.0), body(0.0, 3.4, 27.0), 2.9, JACKET)
+        .ellipsoid(body(0.5, 0.0, 30.3), [4.2, 4.2, 2.3], plain(RED))
         .capsule(
-            at(0.0, -2.4, 15.0),
-            at(stride, -2.4, 4.0),
-            2.0,
-            plain(DENIM).grimy(1.0),
-        )
-        .capsule(at(0.0, 2.4, 15.0), at(-stride, 2.4, 4.0), 2.0, plain(DENIM))
-        .capsule(
-            at(stride - 0.5, -2.4, 2.4),
-            at(stride + 1.6, -2.4, 2.2),
-            2.3,
-            plain(LEATHER),
-        )
-        .capsule(
-            at(-stride - 0.5, 2.4, 2.4),
-            at(-stride + 1.6, 2.4, 2.2),
-            2.3,
-            plain(LEATHER),
-        )
-        .capsule(
-            at(0.0, -1.2, 17.0 + bob),
-            at(0.0, -1.2, 25.0 + bob),
-            4.0,
-            JACKET,
-        )
-        .capsule(
-            at(0.0, 1.2, 17.0 + bob),
-            at(0.0, 1.2, 25.0 + bob),
-            4.0,
-            JACKET,
-        )
-        .ellipsoid(at(0.4, 0.0, 28.5 + bob), [4.6, 4.6, 2.2], plain(RED))
-        .capsule(
-            at(-3.8, 1.5, 28.0 + bob),
-            at(-5.0 - stride.abs() * 0.4, 2.5, 22.0 + bob),
+            body(-2.4, -2.4, 29.8),
+            body(-4.4 - trail, -3.4, 22.0 + trail),
             1.2,
             plain(RED),
         )
-        .ellipsoid(at(0.0, 0.0, 34.0 + bob), [5.2, 5.2, 5.6], JACKET)
-        .ellipsoid(at(1.3, 0.0, 33.6 + bob), [4.9, 4.9, 4.9], plain(LINEN))
-        .ellipsoid(at(3.1, 0.0, 33.2 + bob), [4.0, 4.0, 4.3], plain(SKIN))
-        .ellipsoid(at(6.2, -1.7, 33.8 + bob), [0.9, 0.9, 1.3], plain(COAL))
-        .ellipsoid(at(6.2, 1.7, 33.8 + bob), [0.9, 0.9, 1.3], plain(COAL))
-        .capsule(
-            at(0.0, -5.4, 26.0 + bob),
-            at(-stride * 0.8, -6.4, 17.5 + bob),
-            1.9,
-            JACKET,
-        )
-        .ellipsoid(
-            at(-stride * 0.8, -6.4, 16.0 + bob),
-            [1.9, 1.9, 1.9],
-            plain(LEATHER),
-        )
+        .ellipsoid(head(0.0, 0.0, 0.0), [3.7, 3.7, 4.6], plain(SKIN))
+        .ellipsoid(head(-1.4, 0.0, 2.8), [3.8, 3.8, 3.8], CAP)
+        .capsule(head(1.3, -2.1, 3.7), head(1.3, 2.1, 3.7), 1.6, FLEECE)
         .shadow([0.0, 0.0], [8.0, 8.0])
         .outlined();
-    if load > 0 {
-        let bulk = 2.4 + load as f32 * 1.1;
-        model = model.ellipsoid(
-            at(-5.0 - load as f32 * 0.7, 0.0, 22.0 + bob),
-            [bulk, bulk, bulk + 2.0],
-            plain(GREEN),
-        );
+
+    if face_shows {
+        model = model
+            .ellipsoid(head(0.9, 0.0, -3.2), [3.2, 3.2, 3.1], BEARD)
+            .ellipsoid(head(3.8, 0.0, -2.9), [0.7, 0.7, 0.5], MOUTH)
+            .ellipsoid(head(3.9, 0.0, -0.4), [0.7, 0.7, 1.6], NOSE);
     }
-    if swinging {
-        model
-            .capsule(at(0.0, 5.4, 26.0), at(7.0, 3.5, 23.0), 1.9, JACKET)
-            .ellipsoid(at(8.0, 3.0, 23.0), [2.0, 2.0, 2.0], plain(LEATHER))
-            .capsule(at(8.0, 3.0, 23.0), at(18.0, -3.0, 20.0), 1.2, tool)
-            .ellipsoid(at(18.5, -3.4, 20.0), [2.4, 2.4, 2.4], plain(IRON))
-    } else {
-        model
+    for side in [-1.0, 1.0] {
+        let far_in_profile = (direction == 3 && side == -1.0) || (direction == 7 && side == 1.0);
+        if far_in_profile {
+            continue;
+        }
+        model = model.ellipsoid(head(-0.7, side * 3.7, 0.2), [1.4, 1.4, 3.7], CAP);
+        if face_shows {
+            model = model
+                .ellipsoid(head(2.3, side * 2.1, -0.4), [0.8, 0.8, 1.0], RUDDY)
+                .ellipsoid(head(3.8, side * 1.5, 1.2), [0.36, 0.36, 1.0], EYE);
+        }
+    }
+
+    // Legs and arms, each with a joint. The ones further from the viewer are darker.
+    for side in [-1.0, 1.0] {
+        let depth = side * (facing.right.x + facing.right.y);
+        let (sleeve, trouser) = if depth < -0.1 {
+            (FAR_JACKET, FAR_DENIM)
+        } else {
+            (JACKET, plain(DENIM).grimy(0.4))
+        };
+        let step = if frame == 0 {
+            side * 1.2
+        } else {
+            -side * stride
+        };
+        let lift = match frame {
+            1 | 3 if step < 0.0 => 2.0,
+            2 if side > 0.0 => 2.5,
+            _ => 0.0,
+        };
+        let knee = at(step * 0.5 + 0.6 + lift * 0.7, side * 2.6, 8.8 + lift * 0.4);
+        model = model
+            .capsule(at(0.0, side * 2.0, 14.5), knee, 2.0, trouser)
+            .capsule(knee, at(step - 0.4, side * 2.8, 4.0 + lift), 1.7, trouser)
             .capsule(
-                at(0.0, 5.4, 26.0 + bob),
-                at(stride * 0.8, 6.4, 17.5 + bob),
-                1.9,
-                JACKET,
-            )
-            .ellipsoid(
-                at(stride * 0.8, 6.4, 16.0 + bob),
-                [1.9, 1.9, 1.9],
+                at(step - 0.6, side * 2.8, 2.8 + lift),
+                at(step + 2.0, side * 3.1, 2.1 + lift * 0.3),
+                2.2,
                 plain(LEATHER),
-            )
-            .capsule(
-                at(stride * 0.8 - 2.0, 6.8, 11.0 + bob),
-                at(stride * 0.8 + 3.0, 6.8, 21.0 + bob),
-                1.0,
-                tool,
-            )
+            );
+        if frame == 4 && side > 0.0 {
+            continue;
+        }
+        let swing = side * stride;
+        let elbow = body(-1.2 + swing * 0.4, side * 6.9, 22.2);
+        let wrist = body(1.0 + swing, side * 6.7, 18.0 + swing.abs() * 0.3);
+        model = model
+            .capsule(body(0.0, side * 5.6, 27.0), elbow, 1.8, sleeve)
+            .capsule(elbow, wrist, 1.6, sleeve)
+            .ellipsoid(wrist + Vec3::new(0.0, 0.0, -1.6), [1.9, 1.9, 2.2], MITTEN);
     }
+
+    let fill = load as f32;
+    let bulk = 2.4 + fill * 0.8;
+    let pack = -3.0 - bulk * 0.7;
+    let top = 23.0 + fill * 2.4;
+    model = model
+        .capsule(
+            body(pack, -1.8, 20.0 + fill * 0.6),
+            body(pack, 1.8, 20.0 + fill * 0.6),
+            bulk,
+            plain(GREEN).grimy(0.4),
+        )
+        .capsule(
+            body(pack, -2.4, top),
+            body(pack, 2.4, top),
+            1.6 + fill * 0.5,
+            plain(LEATHER),
+        );
+
+    let (tool, blade) = if has_bar { (RED, 1.2) } else { (WOOD, 1.9) };
+    if frame < 4 {
+        let hand = 1.0 + stride;
+        let up = 16.8 + stride.abs() * 0.3;
+        let grip = |along: f32| body(hand + along, 7.2, up + along * 0.8);
+        return model
+            .capsule(grip(4.5), grip(-5.0), 0.9, plain(tool))
+            .capsule(grip(-5.0), grip(-7.2), blade, plain(IRON));
+    }
+    let (elbow, hand, end, tip) = if matches!(direction, 4 | 5) {
+        // Away from the viewer the tool would vanish behind him, so he raises it beside his head.
+        (
+            at(2.0, 8.5, 27.0),
+            at(4.5, 8.4, 33.0),
+            at(10.0, 7.0, 40.0),
+            at(12.0, 6.5, 42.5),
+        )
+    } else {
+        (
+            at(3.0, 7.5, 24.0),
+            at(8.0, 3.5, 24.0),
+            at(17.0, -2.4, 21.0),
+            at(19.5, -4.0, 20.2),
+        )
+    };
+    model
+        .capsule(body(0.0, 5.6, 27.0), elbow, 1.8, JACKET)
+        .capsule(elbow, hand, 1.6, JACKET)
+        .ellipsoid(hand, [1.9, 1.9, 2.0], MITTEN)
+        .capsule(hand, end, 0.9, plain(tool))
+        .capsule(end, tip, blade, plain(IRON))
 }
 
 /// Frames 0 to 3 walk, frame 4 reaches for the player.
