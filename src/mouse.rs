@@ -56,8 +56,8 @@ impl Plugin for MousePlugin {
 pub struct Mouse {
     /// The thing the mouse means. Without one, the target is what the player faces.
     pub pick: Option<Entity>,
-    /// The same thing while it is out of reach, only to be shown.
-    pub far: Option<Target>,
+    /// The same thing while it is out of reach. It gets an outline and no keys.
+    pub far: Option<Entity>,
     /// Where to walk while no key says otherwise, as a direction on the ground.
     pub heading: Option<Vec2>,
     /// The player keeps facing this way during a swing, even while walking another way.
@@ -266,8 +266,7 @@ fn point(
     let hits = buttons.just_pressed(MouseButton::Right) && in_world.is_some() && may_hit
         || buttons.just_pressed(MouseButton::Left) && mouse.foe.is_some();
     // The keys that need a direction take it from the pointer too.
-    let aims = may_hit && keys.any_just_pressed([KeyCode::Space, KeyCode::KeyF, KeyCode::KeyR])
-        || keys.just_pressed(KeyCode::KeyG);
+    let aims = may_hit && keys.any_just_pressed([KeyCode::Space, KeyCode::KeyF, KeyCode::KeyR]);
     if let Some(aim) = aim
         && (hits || aims && mouse.leads)
     {
@@ -275,6 +274,8 @@ fn point(
     }
     if hits {
         mouse.order = None;
+        // A blow at something else must not land on what the mouse chose before.
+        mouse.chosen = mouse.chosen.filter(|chosen| hovered == Some(*chosen));
         mouse.press(&mut keys, KeyCode::Space, None);
     }
 
@@ -293,11 +294,6 @@ fn point(
         mouse.pick = None;
     }
 
-    let show = |entity: Entity| {
-        let (_, action, _) = things.get(entity).ok()?;
-        let loot = dropped.get(entity).ok().map(|dropped| dropped.0);
-        Some(Target::new(entity, *action, loot))
-    };
     mouse.heading = None;
     match mouse.order {
         None => {}
@@ -318,8 +314,10 @@ fn point(
             if let Some(at) = place_of(thing) {
                 mouse.face(&mut player, towards(at));
             }
-            let offers =
-                show(thing).map_or(Vec::new(), |target| prompts(&target, &run, &player, None));
+            let offers = things.get(thing).map_or(Vec::new(), |(_, action, _)| {
+                let loot = dropped.get(thing).ok().map(|dropped| dropped.0);
+                prompts(&Target::new(thing, *action, loot), &run, &player, None)
+            });
             if let Some(first) = offers.first() {
                 let can_hold = offers
                     .iter()
@@ -338,7 +336,7 @@ fn point(
             }
         }
     }
-    mouse.far = mouse.pick.filter(|pick| !is_in_reach(*pick)).and_then(show);
+    mouse.far = mouse.pick.filter(|pick| !is_in_reach(*pick));
 }
 
 /// From a pixel to the nearest one that is part of the picture, if that is close enough.
@@ -387,8 +385,7 @@ fn mark(
 ) {
     let (mut sprite, mut anchor, mut transform, mut pos, mut visibility, mut mesh) =
         mark.into_inner();
-    let far = mouse.far.as_ref().and_then(|far| far.entity);
-    let entity = mouse.foe.or(far).or(own.target.entity);
+    let entity = mouse.foe.or(mouse.far).or(own.target.entity);
     let is_shown = *screen.get() == Screen::Playing && !own.menu.is_open();
     let Some((source, source_anchor, place, source_pos)) = entity
         .filter(|_| is_shown)
@@ -406,7 +403,7 @@ fn mark(
     let Some(outline) = outlines.get(&id) else {
         return;
     };
-    let is_far = mouse.foe.is_none() && far.is_some();
+    let is_far = mouse.foe.is_none() && mouse.far.is_some();
     let [red, green, blue] = (MARK * if is_far { FAR_MARK } else { 1.0 }).to_array();
     let color = Color::srgb(red, green, blue);
     if sprite.image != *outline || sprite.color != color || sprite.flip_x != source.flip_x {

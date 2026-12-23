@@ -15,22 +15,22 @@ use crate::{
     sound::{By, Cue},
 };
 
-const ROWS: usize = 6;
+const ROWS: usize = 5;
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 72.0];
 const REFUSAL_SHOWS: f32 = 0.35;
 const CONTROLS: [[(&str, &str); 5]; 2] = [
     [
-        ("WASD", "walk"),
+        ("WASD", "move"),
         ("E", "use"),
-        ("SPACE", "hit"),
+        ("SPACE", "strike"),
         ("Q", "drop"),
         ("ESC", "pause"),
     ],
     [
         ("F", "flare"),
         ("R", "fire can"),
-        ("G", "bell line"),
-        ("M", "sound on"),
+        ("M", "sound"),
+        ("", ""),
         ("", ""),
     ],
 ];
@@ -174,7 +174,7 @@ pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font) {
                         }
                     });
             }
-            let mouse = "Mouse: point at things. Left walks and uses, right hits.";
+            let mouse = "Mouse: move, use, strike.";
             lines.spawn(lettering(font, mouse, 1.0, DIM));
         });
 }
@@ -218,7 +218,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
             table
                 .spawn((Pick(index), Plate::Row { lit: false }.node(), columns()))
                 .with_children(|row| {
-                    cap(row, font, ["1", "2", "3", "4", "5", "6"][index]);
+                    cap(row, font, ["1", "2", "3", "4", "5"][index]);
                     row.spawn((Line::Label(index), lettering(font, "", 1.0, TEXT)));
                     row.spawn(space());
                     for column in 0..CELL_WIDTHS.len() {
@@ -282,7 +282,6 @@ fn spawn_kits(page: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
                             height: px(24),
                             justify_content: JustifyContent::Center,
                             align_items: AlignItems::Center,
-                            column_gap: px(3),
                             ..default()
                         },
                     ))

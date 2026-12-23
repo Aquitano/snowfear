@@ -285,7 +285,6 @@ fn key_of(name: &str) -> Option<KeyCode> {
         "E" => Some(KeyCode::KeyE),
         "F" => Some(KeyCode::KeyF),
         "R" => Some(KeyCode::KeyR),
-        "G" => Some(KeyCode::KeyG),
         "Q" => Some(KeyCode::KeyQ),
         "M" => Some(KeyCode::KeyM),
         "SPACE" => Some(KeyCode::Space),
@@ -390,7 +389,7 @@ pub fn spawn_hud(
                     lettering(font, "", 1.0, TEXT),
                     TextLayout::justify(Justify::Center),
                 ));
-                choice(page, font, "E", "Back to the title", ACCENT);
+                choice(page, font, "E", "Title", ACCENT);
             });
         });
 }
@@ -462,23 +461,16 @@ fn spawn_title(commands: &mut Commands, font: &Font) {
                     ))
                     .with_child(sized_ink(font, "SNOWFEAR", 3.0, INK));
                 });
-            title.spawn(lettering(
-                font,
-                "The last warm thing on the line is your train.",
-                1.0,
-                TEXT,
-            ));
             let row = || Node {
                 column_gap: px(12),
                 ..default()
             };
             title.spawn((Panel::Begin, row())).with_children(|row| {
                 choice(row, font, "E", "Begin", ACCENT);
-                choice(row, font, "2", "Begin two trips in, for replays", DIM);
             });
             title.spawn((Panel::Telephone, row())).with_children(|row| {
-                choice(row, font, "H", "Host for a friend", ACCENT);
-                choice(row, font, "J", "Join with a code", ACCENT);
+                choice(row, font, "H", "Host", ACCENT);
+                choice(row, font, "J", "Join", ACCENT);
             });
             title.spawn((
                 Panel::News,
@@ -491,13 +483,7 @@ fn spawn_title(commands: &mut Commands, font: &Font) {
             ));
             title
                 .spawn((Panel::HangUp, row()))
-                .with_children(|row| choice(row, font, "ESC", "Hang up", DIM));
-            title
-                .spawn(Node {
-                    margin: UiRect::top(px(4)),
-                    ..default()
-                })
-                .with_children(|parent| pages::spawn_controls(parent, font));
+                .with_children(|row| choice(row, font, "ESC", "Leave", DIM));
         });
 }
 
@@ -524,7 +510,7 @@ fn spawn_waiting(hud: &mut ChildSpawnerCommands, font: &Font) {
             ))
             .with_children(|note| {
                 note.spawn((Readout::Waiting, lettering(font, "", 1.0, TEXT)));
-                choice(note, font, "ESC", "leave", DIM);
+                choice(note, font, "ESC", "Leave", DIM);
             });
     });
 }
@@ -658,7 +644,7 @@ fn spawn_skip(hud: &mut ChildSpawnerCommands, font: &Font) {
             ..default()
         }),
     ))
-    .with_children(|corner| choice(corner, font, "ESC", "skip", DIM));
+    .with_children(|corner| choice(corner, font, "ESC", "Skip", DIM));
 }
 
 fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Handle<Image>) {
@@ -743,7 +729,7 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Ha
                     width: px(BELT_WIDTH),
                     flex_shrink: 0.0,
                     padding: UiRect::axes(px(6), px(3)),
-                    justify_content: JustifyContent::SpaceBetween,
+                    justify_content: JustifyContent::SpaceEvenly,
                     ..default()
                 },
             ))
@@ -975,7 +961,7 @@ pub fn write_readouts(
             Readout::Air => match own.player.is_up() {
                 true if own.exposure.huddled => "Close together",
                 true => air_word(own.exposure.air),
-                false => "In the snow",
+                false => "Snow",
             }
             .into(),
             Readout::Load => {
@@ -983,8 +969,8 @@ pub fn write_readouts(
                 let speed = own.person.walking_speed();
                 color.set_if_neq(TextColor(if speed < HUNTING_SPEED { REFUSED } else { DIM }));
                 match (100.0 * drag / (speed + drag)).round() {
-                    0.0 => "Bag is empty".into(),
-                    share => format!("Load: {share}% slower"),
+                    0.0 => "Bag empty".into(),
+                    share => format!("Bag slows you {share}%"),
                 }
             }
             Readout::Speaker(line) => {
@@ -1006,7 +992,7 @@ pub fn write_readouts(
                 .map_or(String::new(), |ending| last_words(ending, &run)),
             Readout::News => party.title_line(),
             Readout::Waiting => match party.waits_for() {
-                Some(name) => format!("Nothing comes from {name}. Waiting."),
+                Some(name) => format!("Waiting for {name}."),
                 None => continue,
             },
         };
@@ -1016,29 +1002,19 @@ pub fn write_readouts(
 
 fn last_words(ending: Ending, run: &Run) -> String {
     let story = match (ending, run.is_together()) {
-        (Ending::OutOfCoal, false) => {
-            "The stove goes out.\nThe train rolls on for a while, because trains do."
-        }
-        (Ending::OutOfCoal, true) => {
-            "The stove goes out.\nYou sit down back to back. It helps, for a while."
-        }
-        (Ending::Taken, false) => {
-            "The train keeps its schedule.\nSomebody feeds the stove. It is not you."
-        }
-        (Ending::Taken, true) => {
-            "The train keeps its schedule.\nTwo people feed the stove. Neither of them is you."
-        }
+        (Ending::OutOfCoal, false) => "The stove goes out.\nThe train keeps moving.",
+        (Ending::OutOfCoal, true) => "The stove goes out.\nYou sit back to back. It helps.",
+        (Ending::Taken, false) => "The train keeps moving.\nSomeone else feeds the stove.",
+        (Ending::Taken, true) => "The train keeps moving.\nTwo others feed the stove.",
         (Ending::CrossedAlone, false) => {
-            "You cross the Gap.\nYou count what is yours, twice. It is all there, and nothing else is."
+            "You cross the Gap.\nYou count what is yours, twice. Nothing else is aboard."
         }
-        (Ending::CrossedAlone, true) => {
-            "You cross the Gap.\nYou count each other, twice. Two. You laugh about it, and count again."
-        }
+        (Ending::CrossedAlone, true) => "You cross the Gap.\nYou count each other, twice. Two.",
         (Ending::CrossedTogether, false) => {
-            "You cross the Gap.\nWhen you step down into the snow, two sets of footprints leave the train."
+            "You cross the Gap.\nTwo sets of footprints lead into the snow."
         }
         (Ending::CrossedTogether, true) => {
-            "You cross the Gap.\nWhen you step down into the snow, three sets of footprints leave the train."
+            "You cross the Gap.\nThree sets of footprints lead into the snow."
         }
     };
     let guest = match ending {
@@ -1089,16 +1065,11 @@ pub fn offer_prompts(
     )>,
 ) {
     let target = &own.target;
-    let is_far = mouse.far.is_some();
-    let mut prompts = if own.menu.is_open() || blackout.is_running() {
+    let prompts = if mouse.far.is_some() || own.menu.is_open() || blackout.is_running() {
         Vec::new()
     } else {
-        let shown = mouse.far.as_ref().unwrap_or(target);
-        prompts(shown, &run, &own.player, own.mate)
+        prompts(target, &run, &own.player, own.mate)
     };
-    if is_far {
-        prompts.truncate(1);
-    }
     for (part, mut node, text, color, cap, presses) in &mut parts {
         let (PromptPart::Whole(slot)
         | PromptPart::Hold(slot)
@@ -1110,7 +1081,7 @@ pub fn offer_prompts(
         if let PromptPart::Whole(_) = part {
             show(&mut node, prompt.is_some());
             if let Some(mut presses) = presses {
-                let key = prompt.filter(|_| !is_far).map(|prompt| prompt.button.key());
+                let key = prompt.map(|prompt| prompt.button.key());
                 presses.set_if_neq(Presses(key));
             }
         }
@@ -1123,7 +1094,7 @@ pub fn offer_prompts(
                     cap.set_if_neq(Cap {
                         key: Some(prompt.button.key()),
                         is_held: prompt.is_held,
-                        is_refused: prompt.is_refused || is_far,
+                        is_refused: prompt.is_refused,
                     });
                 }
             }
@@ -1146,11 +1117,7 @@ pub fn offer_prompts(
             PromptPart::Label(_) => {
                 if let (Some(mut text), Some(mut color)) = (text, color) {
                     put(&mut text, prompt.label.clone());
-                    color.set_if_neq(TextColor(if prompt.is_refused || is_far {
-                        DIM
-                    } else {
-                        TEXT
-                    }));
+                    color.set_if_neq(TextColor(if prompt.is_refused { DIM } else { TEXT }));
                 }
             }
         }
@@ -1319,7 +1286,7 @@ pub fn point_out(
     if let Some((mate, shown)) = mate {
         let state = match mate.stance {
             Stance::Up => "",
-            _ => " is down",
+            _ => " down",
         };
         put(&mut text, format!("{}{state}", mate.name()));
         color.set_if_neq(TextColor(COATS[mate.who]));

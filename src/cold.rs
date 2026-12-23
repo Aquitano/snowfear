@@ -121,7 +121,7 @@ pub fn pass_time_outside(
     }
     let passes = |mark: f32| before < mark && motion.outside_for >= mark;
     if passes(GUSTS_AFTER) {
-        say.write(Say::new("The gusts are coming closer together. A storm."));
+        say.write(Say::new("The wind is picking up. A storm is coming."));
     } else if passes(STORM_AFTER) {
         say.write(Say::new("The storm is here. Get back."));
     }
@@ -201,10 +201,7 @@ pub fn feel_the_cold(
                 if *left <= 0.0 {
                     player.stance = Stance::Lost;
                     commands.entity(entity).remove::<crate::interact::Action>();
-                    say.write(Say::new(format!(
-                        "{} does not answer any more.",
-                        NAMES[who]
-                    )));
+                    say.write(Say::new(format!("{} does not answer.", NAMES[who])));
                 }
                 continue;
             }
@@ -250,7 +247,7 @@ pub fn feel_the_cold(
                     ));
                 }
                 Stage::Numb => {
-                    say.write(Say::to(who, "You cannot feel your feet. Get warm."));
+                    say.write(Say::to(who, "You can't feel your feet. Get warm."));
                 }
             }
         }
@@ -265,7 +262,7 @@ pub fn feel_the_cold(
             if person.frostbite == 0.0 {
                 say.write(Say::to(
                     who,
-                    "Two fingers have gone white. Only sleep brings them back.",
+                    "Two fingers have gone white. Sleep brings them back.",
                 ));
             }
             person.frostbite = (person.frostbite + BITE).min(MOST_FROSTBITE);

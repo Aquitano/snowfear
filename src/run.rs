@@ -38,7 +38,6 @@ pub enum Loot {
     Scrap,
     Flare,
     FireCan,
-    BellLine,
     CarKey,
 }
 
@@ -49,7 +48,6 @@ impl Loot {
             Loot::Scrap => "scrap metal",
             Loot::Flare => "a flare",
             Loot::FireCan => "a fire can",
-            Loot::BellLine => "a bell line",
             Loot::CarKey => "a brass key, stamped CAR 3",
         }
     }
@@ -59,7 +57,6 @@ impl Loot {
         match self {
             Loot::Flare => Some(Gear::Flare),
             Loot::FireCan => Some(Gear::FireCan),
-            Loot::BellLine => Some(Gear::BellLine),
             Loot::Coal | Loot::Scrap | Loot::CarKey => None,
         }
     }
@@ -123,10 +120,9 @@ pub enum Upgrade {
 }
 
 impl Upgrade {
-    pub const ALL: [Upgrade; 6] = [
+    pub const ALL: [Upgrade; 5] = [
         Upgrade::Gear(Gear::Flare),
         Upgrade::Gear(Gear::FireCan),
-        Upgrade::Gear(Gear::BellLine),
         Upgrade::Bag,
         Upgrade::Lining,
         Upgrade::Cleats,
@@ -135,7 +131,7 @@ impl Upgrade {
     pub fn cost(self) -> u32 {
         match self {
             Upgrade::Gear(Gear::Flare) => 1,
-            Upgrade::Gear(Gear::FireCan | Gear::BellLine) => 2,
+            Upgrade::Gear(Gear::FireCan) => 2,
             Upgrade::Bag | Upgrade::Lining => 4,
             Upgrade::Cleats => 3,
         }
@@ -150,7 +146,7 @@ pub struct Person {
     pub frostbite: f32,
     pub bag: Vec<Loot>,
     /// On the belt, in the order of `Gear::ALL`.
-    pub gear: [u32; 3],
+    pub gear: [u32; 2],
     pub big_bag: bool,
     pub lined_coat: bool,
     pub cleats: bool,
@@ -177,7 +173,7 @@ impl Person {
             warmth: 100.0,
             frostbite: 0.0,
             bag: Vec::new(),
-            gear: [0; 3],
+            gear: [0; 2],
             big_bag: false,
             lined_coat: false,
             cleats: false,
@@ -238,8 +234,6 @@ pub struct Run {
     pub lost_belongings: Vec<BelongingId>,
     /// Belongings that slid to another spot on their own. Nothing is wrong with these.
     pub shifted: Vec<(BelongingId, usize)>,
-    /// Where something took a new place in the dark, until the bell lines have noticed.
-    pub stirred: Option<Vec2>,
     pub cars_open: usize,
     pub has_bar: bool,
     pub has_key: bool,
@@ -264,7 +258,6 @@ impl Run {
             intruder: None,
             lost_belongings: Vec::new(),
             shifted: Vec::new(),
-            stirred: None,
             cars_open: 1,
             has_bar: false,
             has_key: false,
@@ -292,7 +285,7 @@ impl Run {
             first.equip(Kit::Signalman);
             second.equip(Kit::Stoker);
         } else {
-            run.crew[0].gear = [3, 1, 1];
+            run.crew[0].gear = [3, 2];
         }
         run
     }
@@ -387,7 +380,7 @@ impl Run {
                 Loot::Coal => self.coal += 2,
                 Loot::Scrap => self.scrap += 2,
                 Loot::CarKey => self.has_key = true,
-                Loot::Flare | Loot::FireCan | Loot::BellLine => {}
+                Loot::Flare | Loot::FireCan => {}
             }
         }
     }
@@ -430,8 +423,9 @@ impl Run {
 
     /// What happens in the dark of a tunnel. `near_player` tells which spots would be noticed.
     pub fn pass_tunnel(&mut self, near_player: impl Fn(BelongingId, usize) -> bool) {
-        self.pass_tunnel_with_guest(&near_player);
+        let something_has_moved = self.pass_tunnel_with_guest(&near_player);
         match self.intruder {
+            None if something_has_moved => {}
             None => self.shift_something(near_player),
             Some(Intruder::Aboard) => self.pose(0, 0, near_player),
             Some(Intruder::Posing {
@@ -468,11 +462,6 @@ impl Run {
         } else {
             Disguise::Double(spot)
         };
-        let place = match disguise {
-            Disguise::Double(spot) => BELONGINGS[belonging].spots[spot],
-            Disguise::Swap => self.place(belonging),
-        };
-        self.stirred = Some(place.tile);
         self.intruder = Some(Intruder::Posing {
             belonging,
             disguise,
@@ -482,8 +471,7 @@ impl Run {
     }
 
     fn shift_something(&mut self, near_player: impl Fn(BelongingId, usize) -> bool) {
-        let something_has_moved = self.stirred.is_some();
-        if self.trips < 3 || something_has_moved || self.rng.f32() > 0.4 {
+        if self.trips < 3 || self.rng.f32() > 0.4 {
             return;
         }
         let id = self.rng.usize(0..BELONGINGS.len());
@@ -499,7 +487,6 @@ impl Run {
     pub fn shift(&mut self, id: BelongingId, spot: usize) {
         self.shifted.retain(|(other, _)| *other != id);
         self.shifted.push((id, spot));
-        self.stirred = Some(BELONGINGS[id].spots[spot].tile);
     }
 
     /// Returns how much coal is missing from the tender.

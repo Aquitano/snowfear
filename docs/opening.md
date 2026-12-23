@@ -1,6 +1,6 @@
 # The opening
 
-About half a minute in the normal game world, the first time a run begins. It plays after the kit page and hands over to the player without a cut. ESC, SPACE, E, Enter or a click skips it. It never plays twice in one session, and never before "Begin two trips in". The beats are in `src/intro.rs`.
+About half a minute in the normal game world, the first time a run begins. It plays after the kit page and hands over to the player without a cut. ESC, SPACE, E, Enter or a click skips it. It never plays twice in one session, and never before the replay key is pressed. The beats are in `src/intro.rs`.
 
 | Seconds | What happens |
 | --- | --- |
@@ -20,14 +20,14 @@ The times count from the moment the kit page closes. A recording may run until t
 
 | Id | Second | Speaker | Line | How |
 | --- | --- | --- | --- | --- |
-| `radio_01` | 5.2 | Radio | Weather post. Automatic report, nine o'clock. | A recorded official, years old. Even, slightly too friendly. |
-| `radio_02` | 11.6 | Radio | Temperature: below the scale. | No weight on it. The machine sees no problem. |
+| `radio_01` | 5.2 | Radio | Weather post. Nine o'clock report. | A recorded official, years old. Even, slightly too friendly. |
+| `radio_02` | 11.6 | Radio | Temperature: below scale. | No weight on it. The machine sees no problem. |
 | `him_01` | 14.8 | Him | The relief crew is expected shortly. | Under his breath while he works, in the voice of the announcer. |
 | `radio_03` | 16.6 | Radio | The relief crew is expected shortly. | As he did it, or he did it as this. The same pauses. |
 | `him_02` | 19.8 | Him | Mast light: out. | The same game, half a word already on the next shovel. |
 | `radio_04` | 21.3 | Radio | Mast light: on. | Exactly like every other line. Do not lean on "on". |
 | `him_03` | 26.1 | Him | Say that again. | Quiet, close to the door. He knows it will not. |
-| `him_04` | 29.4 | Him | Weather post, light on. I'd like to see that. | To himself. Dry, a little pleased. Also heard after a skip. |
+| `him_04` | 29.4 | Him | Weather post. Light on. I'd like to see it. | To himself. Dry, a little pleased. Also heard after a skip. |
 
 Record the radio lines clean. The door and the small speaker belong in the game.
 

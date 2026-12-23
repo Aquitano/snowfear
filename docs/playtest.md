@@ -18,19 +18,16 @@ Hold F to burn it, which costs one flare. Hold SPACE to smash it, which starts a
 
 ## Gear
 
-Gear hangs on the belt, takes no room in the bag and works as soon as you find it. You start with one of three kits, each worth 5 scrap. "Outside" is how long you last from full warmth to collapse, with everything lit and the storm after 100 seconds. Without gear it is 110 seconds.
+Gear hangs on the belt, takes no room in the bag and works as soon as you find it. You start with one of three kits, each worth 5 scrap. "Outside" is how long you last from full warmth to collapse, with everything lit and the storm after 100 seconds. Without gear it is 107 seconds.
 
-| Kit | Flares | Fire cans | Bell lines | Outside |
-| --- | --- | --- | --- | --- |
-| Signalman | 3 | 0 | 1 | 139 seconds, and three scares or burnt copies |
-| Stoker | 1 | 2 | 0 | 216 seconds, but both fires draw strangers |
-| Trapper | 1 | 1 | 1 | 168 seconds, and a lure with a trip wire |
+| Kit | Flares | Fire cans | Outside |
+| --- | --- | --- | --- |
+| Signalman | 5 | 0 | 156 seconds, and five scares or burnt copies |
+| Stoker | 1 | 2 | 216 seconds, but both fires draw strangers |
+| Trapper | 3 | 1 | 184 seconds, and one fire to draw strangers away |
 
 - Flare (F, 1 scrap): burns 8 seconds. Strangers within 4 tiles run from it.
 - Fire can (R, 2 scrap): burns 36 seconds and gives back 43 warmth within 2 tiles. Strangers up to 9 tiles away come to it. Even one that hunts you waits at the edge, so you are safe near the middle until it goes out. Then they are 2 tiles away.
-- Bell line (G, 2 scrap): a stranger who crosses it rings it, breaks it and stands stunned for 1.5 seconds. That is enough to get out of sight.
-
-Aboard, a line rings and breaks when something takes a new place within 1.5 tiles of it in a tunnel. That can be the copy or one of your own things. A lurch of the train also rings it about one time in three, but then it stays up.
 
 ## The passenger
 
@@ -94,7 +91,6 @@ What changes, and why, is in [coop.md](coop.md). It also has a list of what to w
 - Do they check with E, or do they burn on a hunch?
 - Do they go back to Halt 14 without being told?
 - Do they notice that a fire brings company, and do they use that?
-- Do they set a line aboard, and what do they make of it when it rings?
 - Do they leave loot behind because the cold or a stranger is close?
 - Do they take her along, and what do they give as the reason?
 - After the second tunnel with her, can they say what she did and what she said on the platform?

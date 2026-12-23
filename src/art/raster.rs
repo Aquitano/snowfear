@@ -35,6 +35,9 @@ pub enum Texture {
     Snow,
     /// Shade does not depend on the light, for lamps and embers.
     Glowing,
+    /// Never stained, for heads. Stains stay where they are in the world, so they would flicker over
+    /// a face that walks.
+    Clean,
 }
 
 #[derive(Clone, Copy)]
@@ -49,6 +52,10 @@ pub struct Material {
 
 pub const fn plain(ramp: Ramp) -> Material {
     textured(ramp, Texture::Plain)
+}
+
+pub const fn clean(ramp: Ramp) -> Material {
+    textured(ramp, Texture::Clean)
 }
 
 pub const fn textured(ramp: Ramp, texture: Texture) -> Material {
@@ -130,6 +137,14 @@ pub struct Model {
     outline: bool,
     shadow: Option<(Vec2, Vec2)>,
     roof: Option<(Vec3, Vec3)>,
+    dots: Vec<Dot>,
+}
+
+/// Whole pixels painted onto a solid.
+struct Dot {
+    place: Vec3,
+    size: IVec2,
+    color: u32,
 }
 
 impl Shape {
@@ -191,6 +206,17 @@ impl Model {
     /// A roof that is cut away in the picture. It still keeps the sky out and casts a shadow.
     pub fn roofed(mut self, min: [f32; 3], max: [f32; 3]) -> Self {
         self.roof = Some((min.into(), max.into()));
+        self
+    }
+
+    /// Paints whole pixels around a place on the surface of a solid, for eyes and the like. A solid
+    /// this small would change its shape with every direction.
+    pub fn dot(mut self, place: Vec3, size: [i32; 2], color: u32) -> Self {
+        self.dots.push(Dot {
+            place,
+            size: size.into(),
+            color,
+        });
         self
     }
 
@@ -326,6 +352,16 @@ impl Model {
                 .count() as f32
                 / AROUND.len() as f32
         };
+        let dot_at = |column: i32, row: i32, along: f32| {
+            let pixel = bounds.min + Vec2::new(column as f32 + 0.5, row as f32 + 0.5);
+            self.dots.iter().rev().find(|dot| {
+                let corner = (on_screen(dot.place) - dot.size.as_vec2() / 2.0).round();
+                let inside = pixel - corner;
+                inside.cmpge(Vec2::ZERO).all()
+                    && inside.cmplt(dot.size.as_vec2()).all()
+                    && along < dot.place.z + DOT_DEPTH
+            })
+        };
         let mut pixels = Vec::with_capacity(hits.len() * 4);
         for row in 0..height {
             for column in 0..width {
@@ -349,12 +385,17 @@ impl Model {
                 let on_rim = matches!(shape, Shape::Cuboid { .. })
                     && ((axis == 2 && !meets(column, row + 1, 2))
                         || (axis == 1 && meets(column + 1, row, 0)));
-                let color = paint(
-                    material,
-                    start(column, row) + hit.along,
-                    hit.normal,
-                    on_rim,
-                    occlusion(column, row, hit.along),
+                let color = dot_at(column, row, hit.along).map_or_else(
+                    || {
+                        paint(
+                            material,
+                            start(column, row) + hit.along,
+                            hit.normal,
+                            on_rim,
+                            occlusion(column, row, hit.along),
+                        )
+                    },
+                    |dot| dot.color,
                 );
                 let [_, red, green, blue] = color.to_be_bytes();
                 pixels.extend([red, green, blue, solid(hit.along)]);
@@ -362,6 +403,22 @@ impl Model {
         }
         (image(width as u32, height as u32, pixels), -bounds.min)
     }
+}
+
+/// A solid that is this much closer to the viewer than a dot hides it.
+const DOT_DEPTH: f32 = 3.0;
+
+/// Where a place shows, in pixels from where the model stands.
+fn on_screen(place: Vec3) -> Vec2 {
+    Vec2::new(place.x - place.y, (place.x + place.y) / 2.0 - place.z)
+}
+
+/// The place closest to this one that shows at the corner of a pixel. What moves by such steps
+/// keeps every one of its pixels.
+pub fn on_whole_pixel(place: Vec3) -> Vec3 {
+    let up = place.z.round();
+    let Vec2 { x, y } = on_screen(place).round();
+    Vec3::new(y + up + x / 2.0, y + up - x / 2.0, up)
 }
 
 /// Everything above this counts as being at this height.
@@ -521,7 +578,11 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
         return tone(&material.ramp, 2.6 + clouds(across / 4.0, up / 4.0) * 1.8);
     }
     let upright = axis != 2;
-    let mut level = 0.45 + normal.dot(Vec3::new(0.9, 1.6, 2.5)) - occlusion * 1.3;
+    let light = 0.45 + normal.dot(Vec3::new(0.9, 1.6, 2.5));
+    if let Texture::Clean = material.texture {
+        return tone(&material.ramp, light);
+    }
+    let mut level = light - occlusion * 1.3;
     let mut ramp = &material.ramp;
     let cell = |width: f32, height: f32| {
         let shift = (up / height).floor() * width * 0.5;
@@ -531,7 +592,7 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
         )
     };
     level += match &material.texture {
-        Texture::Plain | Texture::Glowing => 0.0,
+        Texture::Plain | Texture::Glowing | Texture::Clean => 0.0,
         Texture::Planks(along, every) => {
             let gap = axis != *along && point[*along].rem_euclid(*every) < 1.0;
             let board = (point[*along] / every).floor();

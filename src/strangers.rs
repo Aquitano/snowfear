@@ -61,11 +61,6 @@ impl Stranger {
         self.mood = Mood::Stunned(if damage > 1 { 1.5 } else { 0.9 });
     }
 
-    pub fn stumble(&mut self) {
-        self.coat = None;
-        self.mood = Mood::Stunned(1.5);
-    }
-
     pub fn is_hunting(&self) -> bool {
         matches!(
             self.mood,
@@ -191,9 +186,7 @@ pub fn hunt(
                     run.coal += stolen;
                 }
                 run.intruder = None;
-                say.write(Say::new(
-                    "It comes apart like wet snow. There is coal inside it, still black.",
-                ));
+                say.write(Say::new("It breaks apart. Coal spills out."));
             }
             continue;
         }
@@ -246,7 +239,7 @@ pub fn hunt(
                             menus.0[*helper].look_up();
                             say.write(Say::to(
                                 *helper,
-                                format!("It has {}. Hit it.", NAMES[player.who]),
+                                format!("{} is caught. Strike it.", NAMES[player.who]),
                             ));
                         }
                         Mood::Holding(HOLD_SECONDS, player.who)

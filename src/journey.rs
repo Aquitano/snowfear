@@ -226,7 +226,7 @@ fn step_leg(
                 })
             );
             if in_a_coat && !was_loose {
-                say.write(Say::new("The lights come back. Count yourselves."));
+                say.write(Say::new("The lights come back. Count heads."));
             }
         }
     }
@@ -239,11 +239,8 @@ fn step_leg(
             let eaten = run.feed_intruder();
             run.journey = Journey::Docked(stop);
             say.write(Say::new(match eaten {
-                0 => format!("{}. The train stands.", stop.name()),
-                _ => format!(
-                    "{}. The tender is {eaten} coal lighter than you left it.",
-                    stop.name()
-                ),
+                0 => format!("{}. Stopped.", stop.name()),
+                _ => format!("{}. {eaten} coal missing.", stop.name()),
             }));
         }
         Destination::Gap => {
@@ -285,7 +282,7 @@ pub fn set_off(
         player.climb_in(&mut pos, by_the_door, Vec2::NEG_X);
         let name = NAMES[player.who];
         say.write(Say::new(format!(
-            "The train moves. {name} is lying by the door. Nobody carried {name} in."
+            "The train moves. {name} is by the door. Nobody brought {name} in."
         )));
     }
     run.finish_trip(motion.followed);
@@ -329,9 +326,7 @@ pub fn run_blackout(
                     run.crew[player.who].frostbite = 0.0;
                     run.warm(player.who, f32::INFINITY);
                 }
-                say.write(Say::new(
-                    "You sleep. The wheels change their note and you are awake again.",
-                ));
+                say.write(Say::new("You sleep until the wheels change their note."));
             }
             Wake::FoundInTheSnow => {
                 run.finish_trip(true);
@@ -345,9 +340,9 @@ pub fn run_blackout(
                     stand_up(&mut commands, entity, &mut player);
                 }
                 say.write(Say::new(if run.is_together() {
-                    "You both wake on the floor by the door. Your bags are gone. Neither of you carried the other."
+                    "You wake by the door. Your bags are gone."
                 } else {
-                    "You wake on the floor by the door. Your bag is gone. You do not remember climbing in."
+                    "You wake by the door. Your bag is gone."
                 }));
             }
         }

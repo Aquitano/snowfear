@@ -29,7 +29,6 @@ impl Button {
             Button::Drop => "Q",
             Button::Gear(Gear::Flare) => "F",
             Button::Gear(Gear::FireCan) => "R",
-            Button::Gear(Gear::BellLine) => "G",
         }
     }
 
@@ -48,7 +47,7 @@ impl Button {
 }
 
 /// Each line is one bit of an `Input`. First up, down, left and right.
-const KEYS: [&[KeyCode]; 18] = [
+const KEYS: [&[KeyCode]; 16] = [
     &[KeyCode::KeyW, KeyCode::ArrowUp],
     &[KeyCode::KeyS, KeyCode::ArrowDown],
     &[KeyCode::KeyA, KeyCode::ArrowLeft],
@@ -58,7 +57,6 @@ const KEYS: [&[KeyCode]; 18] = [
     &[KeyCode::KeyQ],
     &[KeyCode::KeyF],
     &[KeyCode::KeyR],
-    &[KeyCode::KeyG],
     &[KeyCode::Escape],
     &[KeyCode::Enter],
     &[KeyCode::Digit1],
@@ -66,15 +64,14 @@ const KEYS: [&[KeyCode]; 18] = [
     &[KeyCode::Digit3],
     &[KeyCode::Digit4],
     &[KeyCode::Digit5],
-    &[KeyCode::Digit6],
 ];
-const PAUSE: usize = 10;
-const ENTER: usize = 11;
-const DIGITS: std::ops::Range<usize> = 12..18;
+const PAUSE: usize = 9;
+const ENTER: usize = 10;
+const DIGITS: std::ops::Range<usize> = 11..16;
 /// The mouse, after the keys: a click, whether it was beside the page, and the row under it.
-const CLICK: usize = 18;
-const BESIDE: usize = 19;
-const ROW: usize = 20;
+const CLICK: usize = 16;
+const BESIDE: usize = 17;
+const ROW: usize = 18;
 
 /// Everything somebody holds down during one step, small enough to send to the other computer.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -143,7 +140,7 @@ pub struct Controls {
     pub hit: Press,
     pub drop: Press,
     /// One for each kind of gear, in the order of `Gear::ALL`.
-    pub gear: [Press; 3],
+    pub gear: [Press; 2],
     pub confirm: bool,
     /// Opens the pause page, or closes whatever is open.
     pub pause: bool,

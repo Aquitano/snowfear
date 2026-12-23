@@ -256,13 +256,13 @@ pub fn swing(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut players: Query<(&mut Player, &Pos, &Controls), Without<Stranger>>,
+    mut players: Query<(&mut Player, &Pos, &Controls, &Target), Without<Stranger>>,
     mut strangers: Query<(&mut Stranger, &mut Pos)>,
     smashables: Query<(Entity, &Pos), (With<Smashable>, Without<Stranger>, Without<Player>)>,
     mut ground: ResMut<Ground>,
 ) {
     let mut swings = Vec::new();
-    for (mut player, pos, controls) in &mut players {
+    for (mut player, pos, controls, target) in &mut players {
         let danger_aboard = strangers
             .iter()
             .any(|(stranger, _)| stranger.aboard == player.aboard);
@@ -274,11 +274,12 @@ pub fn swing(
         }
         player.swing = SWING_SECONDS;
         player.rope = None;
-        swings.push((player.who, player.aboard, player.facing, pos.tile));
+        let aimed_at = target.entity;
+        swings.push((player.who, player.aboard, player.facing, pos.tile, aimed_at));
     }
 
     let mut broken = Vec::new();
-    for (who, aboard, facing, from) in swings {
+    for (who, aboard, facing, from, aimed_at) in swings {
         cues.write(By(who, Cue::Swing));
         let in_reach = |target: Vec2| swing_reaches(from, facing, target);
         for (mut stranger, mut at) in &mut strangers {
@@ -298,7 +299,7 @@ pub fn swing(
                 cues.write(By(who, Cue::Hit));
             }
         }
-        for (mut other, at, _) in &mut players {
+        for (mut other, at, ..) in &mut players {
             let hit = other.who != who && other.aboard == aboard && in_reach(at.tile);
             // Nobody minds a knock while something has hold of them.
             if hit && other.is_up() && !other.held {
@@ -307,14 +308,16 @@ pub fn swing(
                 effects.jolt(who, 1.5);
                 effects.jolt(other.who, 1.5);
                 cues.write(By(who, Cue::Hit));
-                say.write(Say::to(who, format!("That was {}.", NAMES[other.who])));
+                say.write(Say::to(who, format!("You hit {}.", NAMES[other.who])));
             }
         }
         if aboard {
             continue;
         }
         for (entity, at) in smashables.iter().sort_by::<&Pos>(|a, b| by_place(a, b)) {
-            if !in_reach(at.tile) || broken.contains(&entity) {
+            // The prompt has promised this one, even if the last step led away from it.
+            let is_hit = in_reach(at.tile) || aimed_at == Some(entity);
+            if !is_hit || broken.contains(&entity) {
                 continue;
             }
             broken.push(entity);
@@ -350,7 +353,6 @@ pub fn loot_look(loot: Loot) -> Look {
         Loot::CarKey => Look::CarKey,
         Loot::Flare => Gear::Flare.look(),
         Loot::FireCan => Gear::FireCan.look(),
-        Loot::BellLine => Gear::BellLine.look(),
     }
 }
 
@@ -399,9 +401,9 @@ pub fn use_bag(
         match taker {
             Some(other) => {
                 run.crew[other.who].bag.push(loot);
-                let line = format!("{} hands you {}.", NAMES[who], loot.name());
+                let line = format!("{} gives you {}.", NAMES[who], loot.name());
                 say.write(Say::to(other.who, line));
-                let line = format!("You hand {} {}.", other.name(), loot.name());
+                let line = format!("You give {} {}.", other.name(), loot.name());
                 say.write(Say::to(who, line));
             }
             None => {
@@ -490,10 +492,7 @@ pub fn help_up(
         helper.tally.helped += 1;
         say.write(Say::to(
             player.who,
-            format!(
-                "{} pulls you up. Some of the warmth is not yours.",
-                NAMES[by]
-            ),
+            format!("{} pulls you up. You share the warmth.", NAMES[by]),
         ));
     }
 }

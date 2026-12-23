@@ -126,7 +126,7 @@ pub fn haul(
         let snow = Color::srgb_u8(214, 220, 224);
         spray(&mut commands, &art, *pos, Layer::NearSide, snow, 18);
         say.write(Say::new(format!(
-            "The sledge is empty. +{} {what}.",
+            "Sledge unloaded. +{} {what}.",
             sledge.amount
         )));
     }

@@ -227,7 +227,7 @@ fn rules(app: &mut App) {
                     gear::burn_cans,
                 )
                     .chain(),
-                (strangers::burn_stranger, strangers::hunt, gear::ring_bells).chain(),
+                (strangers::burn_stranger, strangers::hunt).chain(),
                 (
                     journey::set_off,
                     journey::run_blackout,
@@ -248,7 +248,10 @@ fn rules(app: &mut App) {
                 journey::travel.run_if(not(in_state(Screen::Over))),
                 ride::feel_the_rails,
                 room::arrange_belongings,
-                (room::swing_lamps, own::look_after_own).chain(),
+                room::swing_lamps,
+                // Once more, so that the prompts show what the keys will find in the next step.
+                interact::pick_target.run_if(in_state(Screen::Playing)),
+                own::look_after_own,
                 room::show_parts,
                 (
                     player::pose_players,

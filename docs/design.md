@@ -4,18 +4,18 @@ These notes give away the whole prototype. Three designers looked at it independ
 
 ## Why a wrong chair works
 
-You are the only record of your own room. The tunnel is the right moment, because people miss large changes across a short gap unless they were watching that thing. So the fear is "I should know this, and I am not sure I do". It needs two halves. The room has to be familiar, which takes two quiet trips in which nothing is wrong. And the evidence has to have an ordinary reason too, which is why your own things sometimes slide, and why the bells also ring when the car only lurches.
+You are the only record of your own room. The tunnel is the right moment, because people miss large changes across a short gap unless they were watching that thing. So the fear is "I should know this, and I am not sure I do". It needs two halves. The room has to be familiar, which takes two quiet trips in which nothing is wrong. And the evidence has to have an ordinary reason too, which is why your own things sometimes slide.
 
 It wears off when the game remembers for the player. Today E still does that. Every copy has one fixed wrong sentence, so pressing E on everything finds it for free.
 
 ## The choices in one real run
 
-1. **The kit.** Three flares and a bell line, or two fire cans and one flare, or one of each. More safety from strangers, or more time outside.
+1. **The kit.** Five flares, or two fire cans and one flare, or one can and three flares. More safety from strangers, or more time outside.
 2. **The first stop.** Halt 14 costs 1 coal and gives coal back. The Weather post costs 2 and has the pry bar. The route table shows when you arrive and whether it will be light.
 3. **The fourth sack.** With three things in the bag you are a little faster than a stranger, with four a little slower. This is the best number in the game.
 4. **Fire or flare.** A fire can keeps you warm for 36 seconds and draws idle strangers. A flare drives them off for 8.
 5. **Sleep.** It brings back lost warmth and cures frostbite. It also means you did not see the tunnel.
-6. **After the tunnel.** Look, ask, hang a bell line beside the suspect, or burn it. Burning the wrong thing costs 12 warmth for the rest of the run.
+6. **After the tunnel.** Look, ask, or burn it. Burning the wrong thing costs 12 warmth for the rest of the run.
 
 ## Where the three agree
 

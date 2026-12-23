@@ -5,8 +5,8 @@ use std::f32::consts::TAU;
 use super::{
     Cue,
     synth::{
-        Filter, Noise, RATE, Wave, add, blow, creak, echo, finish, grit, hiss, layer, muffle,
-        pluck, render, seamless, strike, swell, wander,
+        Filter, Noise, RATE, Wave, blow, creak, echo, finish, grit, hiss, layer, muffle, pluck,
+        render, seamless, strike, swell, wander,
     },
 };
 
@@ -550,25 +550,6 @@ fn rattle_of_ice(seconds: f32, pulses: impl Fn(f32) -> f32, hz: f32) -> Wave {
     layer([(0.0, 1.0, clicks), (0.0, 0.3, breath)])
 }
 
-fn bells(seconds: f32, seed: u64) -> Wave {
-    let mut noise = Noise::new(seed);
-    let mut mixed = Wave::new();
-    for bell in [1.0, 1.122, 0.891] {
-        let ring = strike(&[
-            (1660.0 * bell, 0.16, 1.0),
-            (3370.0 * bell, 0.1, 0.5),
-            (4890.0 * bell, 0.05, 0.35),
-        ]);
-        let mut at = noise.unit() * 0.05;
-        while at < seconds {
-            let gain = (1.0 - at / seconds) * (0.4 + 0.6 * noise.unit());
-            add(&mut mixed, at, gain, &ring);
-            at += 0.07 + 0.1 * noise.unit();
-        }
-    }
-    mixed
-}
-
 fn static_air(seed: u64, seconds: f32, envelope: impl Fn(f32) -> f32) -> Wave {
     hiss(seed, seconds, 1350.0, 0.7, envelope)
 }
@@ -781,11 +762,6 @@ impl Cue {
                     strike(&[(900.0, 0.02, 1.0), (2100.0, 0.015, 0.5)]),
                 ),
             ]),
-            Cue::BellSet => layer([
-                (0.0, 0.7, hiss(430, 0.18, 1400.0, 0.7, |t| swell(t, 0.18))),
-                (0.12, 1.0, muffle(bells(0.22, 431), 2600.0)),
-            ]),
-            Cue::BellRings => bells(1.15, 432),
             Cue::Grabbed => layer([
                 (0.0, 1.0, thud(64.0, 0.1)),
                 (

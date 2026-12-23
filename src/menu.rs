@@ -62,7 +62,7 @@ impl Menu {
     pub fn note(&self, run: &Run) -> String {
         match (self.kind, self.waits_for()) {
             (None, _) => String::new(),
-            (_, Some(who)) => format!("The train waits for {}.", NAMES[who]),
+            (_, Some(who)) => format!("Waiting for {}.", NAMES[who]),
             (Some(kind), None) => kind.note(run),
         }
     }
@@ -111,26 +111,26 @@ pub struct MenuRow {
 impl MenuKind {
     pub fn title(self) -> &'static str {
         match self {
-            MenuKind::Routes => "WHERE TO",
-            MenuKind::Bench => "WORKBENCH",
-            MenuKind::Pause => "PAUSED",
-            MenuKind::Kit => "WHAT DID YOU KEEP?",
+            MenuKind::Routes => "ROUTE",
+            MenuKind::Bench => "BENCH",
+            MenuKind::Pause => "PAUSE",
+            MenuKind::Kit => "KIT",
         }
     }
 
     fn note(self, run: &Run) -> String {
         match self {
-            MenuKind::Routes => format!("The engine burns coal. You have {}.", run.coal),
-            MenuKind::Bench => format!("You have {} scrap.", run.scrap),
-            MenuKind::Pause if run.is_together() => "The train only stops when both pause.".into(),
+            MenuKind::Routes => format!("Coal: {}", run.coal),
+            MenuKind::Bench => format!("Scrap: {}", run.scrap),
+            MenuKind::Pause if run.is_together() => "Both players must pause.".into(),
             MenuKind::Pause => String::new(),
-            MenuKind::Kit => "One coat, one job, one set of tools.".into(),
+            MenuKind::Kit => String::new(),
         }
     }
 
     pub fn headings(self) -> [&'static str; 3] {
         match self {
-            MenuKind::Routes => ["coal", "hours", "you arrive"],
+            MenuKind::Routes => ["coal", "hours", "arrival"],
             MenuKind::Bench => ["scrap", "", ""],
             MenuKind::Pause | MenuKind::Kit => [""; 3],
         }
@@ -152,12 +152,9 @@ fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
                 let (name, detail) = match to {
                     Destination::Stop(stop) => (stop.name(), stop.about()),
                     Destination::Gap if run.plough => {
-                        ("The Gap", "The line south. Nobody has come back up it.")
+                        ("The Gap", "The south line. Nobody comes back.")
                     }
-                    Destination::Gap => (
-                        "The Gap",
-                        "The line south is snowed in. It needs a working plough.",
-                    ),
+                    Destination::Gap => ("The Gap", "Snowed in. Repair the plough."),
                 };
                 let hours = Run::travel_hours(to);
                 let arrival = run.hour + hours;
@@ -177,28 +174,22 @@ fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
             .iter()
             .map(|&upgrade| {
                 let (name, detail) = match upgrade {
-                    Upgrade::Gear(Gear::Flare) => (
-                        "Flare",
-                        "They keep away from it. It burns whatever you hold it to.",
-                    ),
-                    Upgrade::Gear(Gear::FireCan) => (
-                        "Fire can",
-                        "Warm for half a minute, outside. They come to look.",
-                    ),
-                    Upgrade::Gear(Gear::BellLine) => (
-                        "Bell line",
-                        "Rings once when something passes, and trips it. Works aboard too.",
-                    ),
-                    Upgrade::Bag => ("Bigger bag", "Carry six things instead of four."),
-                    Upgrade::Lining => ("Coat lining", "You lose a third less warmth outside."),
-                    Upgrade::Cleats => ("Ice cleats", "You walk faster."),
+                    Upgrade::Gear(Gear::Flare) => {
+                        ("Flare", "Drives them back. Burns what it touches.")
+                    }
+                    Upgrade::Gear(Gear::FireCan) => {
+                        ("Fire can", "A short fire outside. It draws them close.")
+                    }
+                    Upgrade::Bag => ("Bigger bag", "Carry six items."),
+                    Upgrade::Lining => ("Coat lining", "Lose less warmth outside."),
+                    Upgrade::Cleats => ("Ice cleats", "Walk faster."),
                 };
                 let owned = run.crew[who].owns(upgrade);
                 MenuRow {
                     label: name.into(),
                     cells: [
                         match owned {
-                            true => "done".into(),
+                            true => "owned".into(),
                             false => upgrade.cost().to_string(),
                         },
                         String::new(),
@@ -218,18 +209,15 @@ fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
                 enabled: true,
             })
             .collect(),
-        MenuKind::Pause => [
-            ("Keep going", ""),
-            ("Start over", "This run is lost. Back to the title."),
-        ]
-        .into_iter()
-        .map(|(label, detail)| MenuRow {
-            label: label.into(),
-            cells: default(),
-            detail,
-            enabled: true,
-        })
-        .collect(),
+        MenuKind::Pause => [("Keep going", ""), ("Start over", "End this run.")]
+            .into_iter()
+            .map(|(label, detail)| MenuRow {
+                label: label.into(),
+                cells: default(),
+                detail,
+                enabled: true,
+            })
+            .collect(),
     }
 }
 
@@ -309,10 +297,8 @@ pub fn use_menu(
                 run.depart(to);
                 menu.kind = None;
                 say.write(match to {
-                    Destination::Stop(stop) => Say::new(format!("Points set for {}.", stop.name())),
-                    Destination::Gap => {
-                        Say::new("Points set for the Gap. Whatever is aboard crosses with you.")
-                    }
+                    Destination::Stop(stop) => Say::new(format!("Route set for {}.", stop.name())),
+                    Destination::Gap => Say::new("Route set for the Gap."),
                 });
             }
             MenuKind::Bench => {
@@ -324,10 +310,7 @@ pub fn use_menu(
                 menu.kind = None;
                 // Alone, the opening has the first words.
                 if run.is_together() {
-                    say.write(Say::to(
-                        who,
-                        "Home, for two. Half of what stands here is yours. Remember how it looks.",
-                    ));
+                    say.write(Say::to(who, "Home for two. Keep your things close."));
                 }
             }
             MenuKind::Pause => {
