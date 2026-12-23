@@ -58,8 +58,6 @@ pub enum Cue {
     FlareLit,
     FireLit,
     FireOut,
-    BellSet,
-    BellRings,
     /// Somebody gets hold of the player.
     Grabbed,
     StrangerFalls,

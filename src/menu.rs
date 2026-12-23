@@ -185,10 +185,6 @@ fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
                         "Fire can",
                         "Warm for half a minute, outside. They come to look.",
                     ),
-                    Upgrade::Gear(Gear::BellLine) => (
-                        "Bell line",
-                        "Rings once when something passes, and trips it. Works aboard too.",
-                    ),
                     Upgrade::Bag => ("Bigger bag", "Carry six things instead of four."),
                     Upgrade::Lining => ("Coat lining", "You lose a third less warmth outside."),
                     Upgrade::Cleats => ("Ice cleats", "You walk faster."),

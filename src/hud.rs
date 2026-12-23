@@ -285,7 +285,6 @@ fn key_of(name: &str) -> Option<KeyCode> {
         "E" => Some(KeyCode::KeyE),
         "F" => Some(KeyCode::KeyF),
         "R" => Some(KeyCode::KeyR),
-        "G" => Some(KeyCode::KeyG),
         "Q" => Some(KeyCode::KeyQ),
         "M" => Some(KeyCode::KeyM),
         "SPACE" => Some(KeyCode::Space),
@@ -1089,16 +1088,11 @@ pub fn offer_prompts(
     )>,
 ) {
     let target = &own.target;
-    let is_far = mouse.far.is_some();
-    let mut prompts = if own.menu.is_open() || blackout.is_running() {
+    let prompts = if mouse.far.is_some() || own.menu.is_open() || blackout.is_running() {
         Vec::new()
     } else {
-        let shown = mouse.far.as_ref().unwrap_or(target);
-        prompts(shown, &run, &own.player, own.mate)
+        prompts(target, &run, &own.player, own.mate)
     };
-    if is_far {
-        prompts.truncate(1);
-    }
     for (part, mut node, text, color, cap, presses) in &mut parts {
         let (PromptPart::Whole(slot)
         | PromptPart::Hold(slot)
@@ -1110,7 +1104,7 @@ pub fn offer_prompts(
         if let PromptPart::Whole(_) = part {
             show(&mut node, prompt.is_some());
             if let Some(mut presses) = presses {
-                let key = prompt.filter(|_| !is_far).map(|prompt| prompt.button.key());
+                let key = prompt.map(|prompt| prompt.button.key());
                 presses.set_if_neq(Presses(key));
             }
         }
@@ -1123,7 +1117,7 @@ pub fn offer_prompts(
                     cap.set_if_neq(Cap {
                         key: Some(prompt.button.key()),
                         is_held: prompt.is_held,
-                        is_refused: prompt.is_refused || is_far,
+                        is_refused: prompt.is_refused,
                     });
                 }
             }
@@ -1146,11 +1140,7 @@ pub fn offer_prompts(
             PromptPart::Label(_) => {
                 if let (Some(mut text), Some(mut color)) = (text, color) {
                     put(&mut text, prompt.label.clone());
-                    color.set_if_neq(TextColor(if prompt.is_refused || is_far {
-                        DIM
-                    } else {
-                        TEXT
-                    }));
+                    color.set_if_neq(TextColor(if prompt.is_refused { DIM } else { TEXT }));
                 }
             }
         }

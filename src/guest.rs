@@ -224,15 +224,18 @@ impl Run {
         }
     }
 
-    /// What she does in the dark of a tunnel.
-    pub fn pass_tunnel_with_guest(&mut self, near_player: &impl Fn(BelongingId, usize) -> bool) {
+    /// What she does in the dark of a tunnel. Says whether something moved to another spot with her.
+    pub fn pass_tunnel_with_guest(
+        &mut self,
+        near_player: &impl Fn(BelongingId, usize) -> bool,
+    ) -> bool {
         if self.guest.stage != Stage::Aboard {
-            return;
+            return false;
         }
         self.guest.tunnels += 1;
         self.guest.spoken = 0;
         if !self.guest.wrong {
-            return;
+            return false;
         }
         let is_free = |tile: Vec2| {
             (0..BELONGINGS.len())
@@ -258,7 +261,7 @@ impl Run {
         let best = ranked.iter().map(|&(_, rank)| rank).max();
         let good = ranked.iter().filter(|&&(_, rank)| Some(rank) == best);
         let Some(&(index, (moves, _))) = self.rng.choice(good.collect::<Vec<_>>()) else {
-            return;
+            return false;
         };
         self.guest.stand = Some(index);
         self.guest.last_stand = Some(index);
@@ -266,6 +269,7 @@ impl Run {
             let (id, spot) = STANDS[index].beside;
             self.shift(id, spot);
         }
+        moves
     }
 }
 

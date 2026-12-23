@@ -111,11 +111,20 @@ impl Prompt {
     }
 }
 
-/// Everything the player can do with the target right now.
+/// Everything the player can do with the target right now. Each key does what it says in the next step.
 pub fn prompts(target: &Target, run: &Run, player: &Player, mate: Option<Mate>) -> Vec<Prompt> {
     let Some(action) = target.action else {
         return Vec::new();
     };
+    let has_no_hand_free = match action {
+        Action::Smash => player.swing > 0.0,
+        // A page closes at once in the hands of someone who staggers.
+        Action::RouteTable | Action::Workbench => player.dazed > 0.0,
+        _ => false,
+    };
+    if player.held || has_no_hand_free {
+        return Vec::new();
+    }
     let person = &run.crew[player.who];
     let use_key = Button::Use;
     let mend = |what: &str, cost: u32| {
@@ -589,10 +598,9 @@ pub fn act_outside(
                     container.loot = None;
                     let line = match loot.gear() {
                         Some(gear) => format!(
-                            "You take {}. {} {}.",
+                            "You take {}. {} lights it.",
                             loot.name(),
-                            Button::Gear(gear).name(),
-                            gear.key_does()
+                            Button::Gear(gear).name()
                         ),
                         None => format!("You take {}.", loot.name()),
                     };

@@ -555,8 +555,7 @@ fn roll(run: &mut Run, kind: ContainerKind, first_visit: bool) -> Option<Loot> {
             0..=2 => Loot::Coal,
             3..=5 => Loot::Scrap,
             6..=7 => Loot::Flare,
-            8 => Loot::FireCan,
-            _ => Loot::BellLine,
+            _ => Loot::FireCan,
         },
     })
 }

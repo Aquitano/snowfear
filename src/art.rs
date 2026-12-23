@@ -147,13 +147,6 @@ pub enum Look {
     },
     /// A fire can that has gone out.
     BurntCan,
-    /// A bell line rolled up, as it hangs on the belt.
-    BellLine,
-    /// A bell line between its pegs. The direction is that of the wire, 0 to 3.
-    BellWire {
-        direction: u8,
-        state: WireState,
-    },
     Scorch,
     Survivor {
         /// Which player.
@@ -202,14 +195,6 @@ pub enum Ruin {
 
 /// Heights stay below 190, so a lower alpha is a hole in the picture.
 pub const SOLID: SpriteAlphaMode = SpriteAlphaMode::Mask(0.2);
-
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
-pub enum WireState {
-    Set,
-    SwingsBack,
-    SwingsForth,
-    Broken,
-}
 
 pub const GROUND_CHUNK: f32 = 16.0;
 /// Distance between two masts of the overhead line, in tiles.
@@ -398,7 +383,6 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::FireCan { lit: false }, fire_can(COAL)),
         (Look::FireCan { lit: true }, burning_can()),
         (Look::BurntCan, fire_can(STONE)),
-        (Look::BellLine, bell_coil()),
         (Look::Scorch, scorch()),
     ];
     for number in 1..=TRAIN_CARS {
@@ -444,19 +428,6 @@ fn all_models() -> Vec<(Look, Model)> {
     for coal in [false, true] {
         for along_x in [false, true] {
             models.push((Look::Sledge { coal, along_x }, sledge(coal, along_x)));
-        }
-    }
-    for direction in 0..4 {
-        for state in [
-            WireState::Set,
-            WireState::SwingsBack,
-            WireState::SwingsForth,
-            WireState::Broken,
-        ] {
-            models.push((
-                Look::BellWire { direction, state },
-                bell_wire(direction, state),
-            ));
         }
     }
     for direction in 0..8 {

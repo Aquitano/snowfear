@@ -61,11 +61,6 @@ impl Stranger {
         self.mood = Mood::Stunned(if damage > 1 { 1.5 } else { 0.9 });
     }
 
-    pub fn stumble(&mut self) {
-        self.coat = None;
-        self.mood = Mood::Stunned(1.5);
-    }
-
     pub fn is_hunting(&self) -> bool {
         matches!(
             self.mood,

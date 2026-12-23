@@ -3,11 +3,10 @@
 use bevy::prelude::*;
 
 use super::{
-    WireState,
     palette::*,
     raster::{Material, Model, Texture, cut, plain, textured},
 };
-use crate::{gear::WIRE_HALF, train::CAR_LENGTH};
+use crate::train::CAR_LENGTH;
 
 const DECK: Material = textured(IRON, Texture::Plates(24.0, 16.0))
     .grimy(1.0)
@@ -586,98 +585,6 @@ pub fn burning_can() -> Model {
             [1.3, 1.3, 3.6],
             textured(EMBER, Texture::Glowing),
         )
-}
-
-pub fn bell_coil() -> Model {
-    let turn = |index: usize| {
-        let at = Vec2::from_angle(index as f32 * std::f32::consts::FRAC_PI_4) * 4.6;
-        Vec3::new(0.0, at.x, 6.5 + at.y)
-    };
-    (0..8)
-        .fold(Model::new(), |model, index| {
-            model.capsule(turn(index), turn(index + 1), 1.0, plain(IRON))
-        })
-        .ellipsoid([1.6, -3.4, 3.4], [2.4, 2.4, 2.6], plain(BRASS))
-        .ellipsoid([1.6, 3.0, 2.8], [2.4, 2.4, 2.6], plain(BRASS))
-        .outlined()
-}
-
-pub fn bell_wire(direction: u8, state: WireState) -> Model {
-    let facing = Facing::new(direction);
-    let end = WIRE_HALF * 16.0;
-    let (peg, wire, bell) = (plain(WOOD), plain(LINEN), plain(BRASS));
-    let swing = match state {
-        WireState::Set => 0.0,
-        WireState::SwingsBack => -1.7,
-        WireState::SwingsForth => 1.7,
-        WireState::Broken => {
-            return Model::new()
-                .capsule(
-                    facing.at(-end, 0.0, 0.0),
-                    facing.at(-end, 0.0, 9.0),
-                    1.0,
-                    peg,
-                )
-                .capsule(
-                    facing.at(end, 0.0, 1.0),
-                    facing.at(end - 7.0, 3.0, 1.0),
-                    1.0,
-                    peg,
-                )
-                .capsule(
-                    facing.at(-end, 0.0, 8.0),
-                    facing.at(-end + 4.0, 1.0, 0.5),
-                    0.5,
-                    wire,
-                )
-                .capsule(
-                    facing.at(-end + 4.0, 1.0, 0.5),
-                    facing.at(-3.0, 4.0, 0.5),
-                    0.5,
-                    wire,
-                )
-                .capsule(
-                    facing.at(0.0, 1.0, 0.5),
-                    facing.at(end - 7.0, 3.0, 0.5),
-                    0.5,
-                    wire,
-                )
-                .ellipsoid(facing.at(-5.0, 3.6, 1.5), [1.7, 1.7, 1.7], bell)
-                .ellipsoid(facing.at(1.0, -2.0, 1.5), [1.7, 1.7, 1.7], bell)
-                .outlined();
-        }
-    };
-    let strung = Model::new()
-        .capsule(
-            facing.at(-end, 0.0, 0.0),
-            facing.at(-end, 0.0, 10.0),
-            1.0,
-            peg,
-        )
-        .capsule(
-            facing.at(end, 0.0, 0.0),
-            facing.at(end, 0.0, 10.0),
-            1.0,
-            peg,
-        )
-        .capsule(
-            facing.at(-end, 0.0, 9.0),
-            facing.at(0.0, 0.0, 7.5),
-            0.5,
-            wire,
-        )
-        .capsule(
-            facing.at(0.0, 0.0, 7.5),
-            facing.at(end, 0.0, 9.0),
-            0.5,
-            wire,
-        );
-    [-7.5, 0.0, 7.5]
-        .into_iter()
-        .fold(strung, |model, along| {
-            model.ellipsoid(facing.at(along, swing, 5.2), [1.7, 1.7, 2.0], bell)
-        })
-        .outlined()
 }
 
 pub fn scorch() -> Model {

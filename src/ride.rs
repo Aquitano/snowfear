@@ -39,8 +39,6 @@ pub struct Ride {
     since_points: f32,
     speed: f32,
     pull: f32,
-    /// In this step.
-    pub lurched: bool,
 }
 
 impl Ride {
@@ -67,7 +65,6 @@ pub fn feel_the_rails(
     mut cues: MessageWriter<By>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    ride.lurched = false;
     if dt == 0.0 {
         return;
     }
@@ -89,7 +86,6 @@ pub fn feel_the_rails(
     if (jerked || points) && ride.lurch == 0.0 {
         ride.lurch = LATE_SECONDS + LURCH_SECONDS;
         ride.swing += LURCH_PUSH;
-        ride.lurched = true;
         cues.write_batch((0..run.crew.len()).map(|who| By(who, Cue::Lurch)));
     }
     ride.heave = f32::from(ride.lurch > LATE_SECONDS);
