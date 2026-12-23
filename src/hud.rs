@@ -55,8 +55,10 @@ const PROMPT_SLOTS: usize = 3;
 /// Above the instruments in the bottom corners.
 const MESSAGES_FROM_BOTTOM: f32 = 56.0;
 const CHANGE_SHOWS: f32 = 3.0;
-/// Two of these and a gap have to fit next to each other.
-const CORNER_WIDTH: f32 = 206.0;
+/// Two of these and a gap fit next to each other in every window.
+const CORNER_WIDTH: Val = Val::Vw(48.4);
+/// More slots than this make a second row. Two bags fit between two dials.
+const SLOTS_IN_A_CORNER: usize = 4;
 /// Below the instruments at the top.
 const SHARED_MESSAGES_FROM_TOP: f32 = 46.0;
 /// How close to the line between two views a marker comes.
@@ -663,7 +665,7 @@ fn spawn_messages(hud: &mut ChildSpawnerCommands, font: &Font) {
         bottom: px(MESSAGES_FROM_BOTTOM),
         ..message_column()
     }))
-    .with_children(|column| spawn_lines(column, font, Channel::Everybody, 260.0));
+    .with_children(|column| spawn_lines(column, font, Channel::Everybody, px(260)));
 }
 
 /// Two players read their own lines in their corners, so what both should hear is at the top.
@@ -672,7 +674,7 @@ fn spawn_shared_messages(hud: &mut ChildSpawnerCommands, font: &Font) {
         top: px(SHARED_MESSAGES_FROM_TOP),
         ..message_column()
     }))
-    .with_children(|column| spawn_lines(column, font, Channel::Everybody, 240.0));
+    .with_children(|column| spawn_lines(column, font, Channel::Everybody, px(240)));
 }
 
 fn message_column() -> Node {
@@ -686,14 +688,14 @@ fn message_column() -> Node {
     }
 }
 
-fn spawn_lines(column: &mut ChildSpawnerCommands, font: &Font, channel: Channel, width: f32) {
+fn spawn_lines(column: &mut ChildSpawnerCommands, font: &Font, channel: Channel, width: Val) {
     for line in 0..MESSAGE_LINES {
         column
             .spawn((
                 Panel::Message(channel, line),
                 Plate::Note.node(),
                 Node {
-                    max_width: px(width),
+                    max_width: width,
                     padding: UiRect::axes(px(7), px(2)),
                     ..default()
                 },
@@ -730,7 +732,7 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: &H
                 spawn_outside(left, 6.0)
                     .insert(Panel::Outside(0))
                     .with_children(|column| {
-                        spawn_bag(column, font, 0, 16.0);
+                        spawn_bag(column, font, 0, 16.0, BAG_SLOTS);
                         column.spawn((Readout::Load, lettering(font, "", 1.0, DIM)));
                     });
             });
@@ -770,7 +772,7 @@ fn spawn_corner(
         bottom: px(4),
         left: edge(is_left),
         right: edge(!is_left),
-        max_width: px(CORNER_WIDTH),
+        max_width: CORNER_WIDTH,
         flex_direction: FlexDirection::Column,
         align_items: if is_left {
             AlignItems::FlexStart
@@ -802,8 +804,11 @@ fn spawn_corner(
         corner
             .spawn(Node {
                 flex_direction: along,
-                align_items: AlignItems::FlexEnd,
+                // In a narrow window the bag goes on top.
+                flex_wrap: FlexWrap::WrapReverse,
+                align_items: AlignItems::FlexStart,
                 column_gap: px(2),
+                row_gap: px(2),
                 ..default()
             })
             .with_children(|row| {
@@ -811,7 +816,7 @@ fn spawn_corner(
                 spawn_dial(row, dial, who);
                 spawn_outside(row, 4.0)
                     .insert(Panel::Outside(who))
-                    .with_children(|column| spawn_bag(column, font, who, 13.0));
+                    .with_children(|column| spawn_bag(column, font, who, 13.0, SLOTS_IN_A_CORNER));
             });
     });
 }
@@ -871,11 +876,20 @@ fn spawn_belt(parent: &mut ChildSpawnerCommands, font: &Font, art: &Art, who: us
         });
 }
 
-fn spawn_bag(column: &mut ChildSpawnerCommands, font: &Font, who: usize, side: f32) {
+fn spawn_bag(
+    column: &mut ChildSpawnerCommands,
+    font: &Font,
+    who: usize,
+    side: f32,
+    in_a_row: usize,
+) {
     column.spawn((Readout::Air(who), lettering(font, "", 1.0, TEXT)));
     column
         .spawn(Node {
+            max_width: px((side + 1.0) * in_a_row as f32),
+            flex_wrap: FlexWrap::Wrap,
             column_gap: px(1),
+            row_gap: px(1),
             ..default()
         })
         .with_children(|row| {
@@ -1103,7 +1117,7 @@ pub fn write_readouts(
                 .find(|(player, _)| player.who == who)
                 .map_or(String::new(), |(player, exposure)| {
                     match player.is_up() {
-                        true if exposure.huddled => "Close together",
+                        true if exposure.huddled => "Together",
                         true => air_word(exposure.air),
                         false => "In the snow",
                     }

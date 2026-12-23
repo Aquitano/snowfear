@@ -13,6 +13,7 @@ use crate::{
     menu::{Menu, MenuKind, MenuRow, menu_rows},
     run::{NAMES, Run},
     sound::Cue,
+    view::Views,
 };
 
 const ROWS: usize = 6;
@@ -55,6 +56,8 @@ pub enum Part {
     Headings,
     /// Gone from pages that do not need it.
     Column(usize),
+    /// What the row under the cursor is good for.
+    Detail,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -231,6 +234,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
                 });
         }
         table.spawn((
+            Part::Detail,
             Line::Detail,
             lettering(font, "", 1.0, DIM),
             Node {
@@ -311,6 +315,7 @@ pub fn fill_pages(
     time: Res<Time<Real>>,
     run: Res<Run>,
     menu: Res<Menu>,
+    views: Res<Views>,
     mut cues: MessageReader<Cue>,
     mut refused: Local<f32>,
     mut parts: Query<(&Part, &mut Node), Without<Pick>>,
@@ -326,14 +331,20 @@ pub fn fill_pages(
         .map_or(Vec::new(), |kind| menu_rows(kind, &run, menu.who));
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
     let is_kit = menu.kind == Some(MenuKind::Kit);
+    // With the keys of two players this page is so tall that the detail has to go to the top.
+    let is_tall = menu.kind == Some(MenuKind::Pause) && run.is_together();
+    let detail = || {
+        let row = rows.get(menu.cursor);
+        row.map_or(String::new(), |row| row.detail.into())
+    };
     for (part, mut node) in &mut parts {
         if let Part::Backdrop = part {
-            // One of two players goes on while the other reads.
+            // One of two players goes on while the other reads, and has to see where.
             let is_furniture = matches!(menu.kind, Some(MenuKind::Routes | MenuKind::Bench));
-            let place = match (is_furniture && run.is_together(), menu.who) {
-                (false, _) => JustifyContent::Center,
-                (true, 0) => JustifyContent::FlexStart,
-                (true, _) => JustifyContent::FlexEnd,
+            let place = match is_furniture && run.is_together() {
+                false => JustifyContent::Center,
+                true if views.is_on_the_left(menu.who) => JustifyContent::FlexStart,
+                true => JustifyContent::FlexEnd,
             };
             if node.justify_content != place {
                 node.justify_content = place;
@@ -348,6 +359,7 @@ pub fn fill_pages(
             Part::Back => !is_kit,
             Part::Headings => !headings[0].is_empty(),
             Part::Column(column) => !headings[column].is_empty(),
+            Part::Detail => !is_tall,
         };
         super::show(&mut node, visible);
     }
@@ -371,11 +383,10 @@ pub fn fill_pages(
     for (line, mut text, mut color) in &mut lines {
         let words = match *line {
             Line::Title => kind.title().into(),
+            Line::Note if is_tall => detail(),
             Line::Note => kind.note(&run, menu.who),
             Line::Heading(column) => headings[column].into(),
-            Line::Detail => rows
-                .get(menu.cursor)
-                .map_or(String::new(), |row| row.detail.into()),
+            Line::Detail => detail(),
             Line::Label(index) => {
                 let Some(row) = rows.get(index) else { continue };
                 color.set_if_neq(TextColor(tint(index, row)));

@@ -53,7 +53,7 @@ Press C on the title page, or Y on a gamepad. Both of you play on one screen, wh
 | Fire can | R | I |
 | Bell line | G | U |
 
-The first gamepad belongs to Teal and the second one to Amber, and the keys keep working. The screen always shows the buttons of whatever you used last.
+The first gamepad belongs to Teal and the second one to Amber, and the keys keep working. A gamepad that loses its connection comes back to the same player. The screen always shows the buttons of whatever you used last.
 
 You share the train and what is stored in it. Warmth, bag and belt are your own. Half of the things in the train are not yours, so ask before you burn one. The rest is in [docs/coop.md](docs/coop.md), which gives everything away, so play first.
 

@@ -218,28 +218,32 @@ pub fn use_menu(
 ) {
     let mut wants = Wants::default();
     for (player, controls) in &players {
-        wants.pause |= controls.pause;
         if menu.is_open() && menu.listens_to(player.who) {
-            wants.cancel |= controls.cancel;
+            wants.cancel |= controls.cancel || controls.pause;
             wants.confirm |= controls.confirm;
             wants.step += controls.step;
             wants.digit = wants.digit.or(controls.digit);
         }
     }
+    let is_furniture = matches!(menu.kind, Some(MenuKind::Routes | MenuKind::Bench));
+    // Somebody reading closes the page with this key. The other one still wants to pause.
+    let pausing = players
+        .iter()
+        .find(|(_, controls)| controls.pause)
+        .filter(|_| menu.kind.is_none() || is_furniture && !wants.cancel);
+    if let Some((player, _)) = pausing {
+        menu.open(MenuKind::Pause, player.who);
+        cues.write(Cue::MenuOpen);
+        return;
+    }
     let Some(kind) = menu.kind else {
-        let pausing = players.iter().find(|(_, controls)| controls.pause);
-        if let Some((player, _)) = pausing {
-            menu.open(MenuKind::Pause, player.who);
-            cues.write(Cue::MenuOpen);
-        }
         return;
     };
     // Walking off closes what stands in the car, and so does somebody grabbing the player.
-    let is_furniture = matches!(kind, MenuKind::Routes | MenuKind::Bench);
     let torn_away = players
         .iter()
         .any(|(player, _)| player.who == menu.who && (player.dazed > 0.0 || !player.is_up()));
-    let closes = wants.pause || wants.cancel || mouse.clicked && mouse.beside;
+    let closes = wants.cancel || mouse.clicked && mouse.beside;
     if kind != MenuKind::Kit && closes || is_furniture && (wants.step.x != 0 || torn_away) {
         menu.kind = None;
         cues.write(Cue::MenuClose);
@@ -327,7 +331,6 @@ pub fn use_menu(
 /// What everybody who can work the page asks of it.
 #[derive(Default)]
 struct Wants {
-    pause: bool,
     cancel: bool,
     confirm: bool,
     step: IVec2,

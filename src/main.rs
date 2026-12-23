@@ -106,6 +106,7 @@ fn rules(app: &mut App) {
         .init_resource::<ground::Ground>()
         .init_resource::<menu::Menu>()
         .init_resource::<menu::Mouse>()
+        .init_resource::<controls::Seats>()
         .init_resource::<ride::Ride>()
         .init_resource::<journey::Blackout>()
         .init_resource::<journey::Motion>()

@@ -189,35 +189,61 @@ const DIGITS: [KeyCode; 6] = [
 ];
 const STICK_REST: f32 = 0.35;
 
-/// Alone, every device is yours. The first gamepad goes to the second player, so that one gamepad
-/// is enough for both to have room.
-fn pad_of(pad: usize, players: usize) -> usize {
-    if players == 1 { 0 } else { (pad + 1) % players }
+/// Which gamepad belongs to which of two players. A pad that drops out keeps its place, so nobody
+/// finds themselves in the other coat when a battery is empty.
+#[derive(Resource, Default)]
+pub struct Seats(Vec<(Entity, usize)>);
+
+impl Seats {
+    /// Gives every new pad to the player with fewer of them. The first one goes to the second
+    /// player, so that one gamepad is enough for both to have room.
+    fn seat(&mut self, connected: &[Entity]) {
+        for pad in connected {
+            if self.of(*pad).is_some() {
+                continue;
+            }
+            let pads_of = |who: usize| {
+                let own =
+                    |(pad, owner): &&(Entity, usize)| *owner == who && connected.contains(pad);
+                self.0.iter().filter(own).count()
+            };
+            let who = usize::from(pads_of(1) <= pads_of(0));
+            self.0.push((*pad, who));
+        }
+    }
+
+    fn of(&self, pad: Entity) -> Option<usize> {
+        let seat = self.0.iter().find(|(other, _)| *other == pad);
+        seat.map(|(_, who)| *who)
+    }
 }
 
 pub fn read_controls(
     keyboard: Res<ButtonInput<KeyCode>>,
     pads: Query<(Entity, &Gamepad)>,
     run: Res<Run>,
+    mut seats: ResMut<Seats>,
     mut players: Query<(&Player, &mut Controls)>,
 ) {
-    let mut pads: Vec<(Entity, &Gamepad)> = pads.iter().collect();
-    pads.sort_by_key(|(entity, _)| *entity);
     let together = run.is_together();
+    if together {
+        let connected: Vec<Entity> = pads.iter().map(|(pad, _)| pad).collect();
+        seats.seat(&connected);
+    }
     for (player, mut controls) in &mut players {
         let half = match (together, player.who) {
             (false, _) => Device::Keyboard,
             (true, 0) => Device::LeftHalf,
             (true, _) => Device::RightHalf,
         };
+        // Alone, every device is yours.
         let own_pads: Vec<&Gamepad> = pads
             .iter()
-            .enumerate()
-            .filter(|(index, _)| pad_of(*index, run.crew.len()) == player.who)
-            .map(|(_, (_, pad))| *pad)
+            .filter(|(pad, _)| !together || seats.of(*pad) == Some(player.who))
+            .map(|(_, pad)| pad)
             .collect();
 
-        let typed = from_keyboard(&keyboard, half, player.who == 0);
+        let typed = from_keyboard(&keyboard, half);
         let mut wanted = typed.clone();
         let mut on_pad = false;
         for pad in &own_pads {
@@ -295,8 +321,8 @@ impl Controls {
     }
 }
 
-/// Both halves have the number keys. Escape belongs to the first player, or it would count twice.
-fn from_keyboard(keyboard: &ButtonInput<KeyCode>, half: Device, first: bool) -> Controls {
+/// Both halves have the number keys and Escape.
+fn from_keyboard(keyboard: &ButtonInput<KeyCode>, half: Device) -> Controls {
     let press = |button: Button| {
         let key = half.key(button);
         Press {
@@ -317,7 +343,7 @@ fn from_keyboard(keyboard: &ButtonInput<KeyCode>, half: Device, first: bool) -> 
         Device::RightHalf => press(Button::Use).or(enter),
         _ => press(Button::Use),
     };
-    let escape = first && press(Button::Pause).just;
+    let escape = press(Button::Pause).just;
     Controls {
         walk: IVec2::new(held(right) - held(left), held(up) - held(down)).as_vec2(),
         grab,
@@ -367,9 +393,19 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_first_gamepad_goes_to_the_second_player() {
-        assert_eq!([pad_of(0, 1), pad_of(1, 1)], [0, 0]);
-        assert_eq!([pad_of(0, 2), pad_of(1, 2)], [1, 0]);
+    fn a_gamepad_stays_with_its_player() {
+        let mut world = World::new();
+        let [first, second, third] = [(); 3].map(|()| world.spawn_empty().id());
+        let mut seats = Seats::default();
+        let mut owners = |connected: &[Entity]| {
+            seats.seat(connected);
+            [first, second, third].map(|pad| seats.of(pad))
+        };
+        assert_eq!(owners(&[first]), [Some(1), None, None]);
+        assert_eq!(owners(&[first, second]), [Some(1), Some(0), None]);
+        assert_eq!(owners(&[second]), [Some(1), Some(0), None]);
+        // Somebody picks up another one instead of the empty one.
+        assert_eq!(owners(&[second, third]), [Some(1), Some(0), Some(1)]);
     }
 
     #[test]

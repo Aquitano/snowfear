@@ -11,6 +11,7 @@ use bevy::{
 use crate::{
     art::Art,
     cold::{Air, Exposure},
+    controls::Controls,
     effects::Say,
     gear::{BellWire, BurningCan, Gear},
     ground::Ground,
@@ -271,6 +272,41 @@ impl Game {
         assert!(self.player(who, |player, _, _| player.rope.is_some()));
     }
 
+    fn plug_in_a_gamepad(&mut self) -> Entity {
+        self.app.world_mut().spawn(Gamepad::default()).id()
+    }
+
+    /// Whoever swings when the button for it goes down on this gamepad.
+    fn plays_with(&mut self, pad: Entity) -> Option<usize> {
+        let mut hit = |down: bool| {
+            let mut gamepad = self.app.world_mut().get_mut::<Gamepad>(pad)?;
+            match down {
+                true => gamepad.digital_mut().press(GamepadButton::West),
+                false => gamepad.digital_mut().release(GamepadButton::West),
+            }
+            self.frame();
+            let world = self.app.world_mut();
+            let mut players = world.query::<(&Player, &Controls)>();
+            let hits = |(_, controls): &(&Player, &Controls)| controls.hit.held;
+            let who = players.iter(world).find(hits);
+            who.map(|(player, _)| player.who)
+        };
+        let who = hit(true);
+        hit(false);
+        who
+    }
+
+    fn press_on(&mut self, pad: Entity, button: GamepadButton) {
+        let world = self.app.world_mut();
+        let mut gamepad = world.get_mut::<Gamepad>(pad).expect("a gamepad");
+        gamepad.digital_mut().press(button);
+        self.frame();
+        let world = self.app.world_mut();
+        let mut gamepad = world.get_mut::<Gamepad>(pad).expect("a gamepad");
+        gamepad.digital_mut().reset(button);
+        self.frame();
+    }
+
     fn send_strangers_away(&mut self) {
         let world = self.app.world_mut();
         let mut strangers = world.query_filtered::<Entity, With<Stranger>>();
@@ -363,6 +399,60 @@ fn each_half_of_the_keyboard_moves_one_player() {
     game.hold(KeyCode::KeyS, 0.3);
     assert_ne!(game.place(AMBER), amber);
     assert_eq!(game.place(TEAL), teal);
+}
+
+#[test]
+fn a_gamepad_never_changes_sides() {
+    let mut game = Game::together();
+    let first = game.plug_in_a_gamepad();
+    assert_eq!(game.plays_with(first), Some(TEAL));
+    let second = game.plug_in_a_gamepad();
+    assert_eq!(game.plays_with(first), Some(TEAL));
+    assert_eq!(game.plays_with(second), Some(AMBER));
+
+    // This is what the engine does when the connection is lost.
+    game.app.world_mut().entity_mut(first).remove::<Gamepad>();
+    game.frame();
+    assert_eq!(game.plays_with(second), Some(AMBER));
+    let world = game.app.world_mut();
+    world.entity_mut(first).insert(Gamepad::default());
+    assert_eq!(game.plays_with(first), Some(TEAL));
+}
+
+#[test]
+fn two_gamepads_from_the_start_have_an_order() {
+    let mut game = Game::alone();
+    let pads = [(); 2].map(|()| game.plug_in_a_gamepad());
+    assert_eq!(pads.map(|pad| game.plays_with(pad)), [Some(AMBER); 2]);
+    game.tap(KeyCode::Escape);
+    game.tap(KeyCode::Digit2);
+    game.wait(0.2);
+    game.tap(KeyCode::KeyC);
+    game.wait(0.2);
+    assert_eq!(
+        pads.map(|pad| game.plays_with(pad)),
+        [Some(TEAL), Some(AMBER)]
+    );
+}
+
+#[test]
+fn one_can_pause_while_the_other_reads() {
+    let mut game = Game::together();
+    let pad = game.plug_in_a_gamepad();
+    let open = |game: &Game| game.res::<Menu>().kind;
+    game.go_to(AMBER, Action::RouteTable);
+    game.tap(USE[AMBER]);
+    game.press_on(pad, GamepadButton::Start);
+    assert_eq!(open(&game), Some(MenuKind::Pause));
+    game.press_on(pad, GamepadButton::Start);
+    assert_eq!(open(&game), None);
+
+    // Escape is on the keyboard they share, so it goes back for whoever reads.
+    game.go_to(TEAL, Action::RouteTable);
+    game.tap(USE[TEAL]);
+    assert_eq!(open(&game), Some(MenuKind::Routes));
+    game.tap(KeyCode::Escape);
+    assert_eq!(open(&game), None);
 }
 
 #[test]
