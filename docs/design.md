@@ -1,6 +1,6 @@
 # Design notes after the second pass
 
-These notes give away the whole prototype. Three designers looked at it independently, one at the rules and numbers, one at suspicion, one by playing. This is what they agree on, where they differ, and what I decided. Nothing below the section "Later" is built.
+These notes give away the whole prototype. Three designers looked at it independently, one at the rules and numbers, one at suspicion, one by playing. This is what they agree on, where they differ, and what I decided. Nothing below the section "Later" is built, except for one passenger.
 
 ## Why a wrong chair works
 
@@ -70,7 +70,7 @@ A wrong person is not badly made. They are late. They know you up to a certain e
 
 Being wrong hurts both ways. If you put off a real person, nobody watches while you sleep. If you keep a wrong one, every report from their watch is worthless.
 
-**Smallest test, before any system.** After the second trip one person sits in the workshop. A coin decides what they are. E gives their own words and no verdict. Their breath shows at the open door, or it does not. One belonging has moved while you slept, or not. At the next two stops you let them stay or put them off. It works if two of three players go back to check something and can name what they saw.
+**Smallest test, before any system.** A first version of this is in the game now, with one woman who waits at the second stop. `playtest.md` says how it works. The original sketch: After the second trip one person sits in the workshop. A coin decides what they are. E gives their own words and no verdict. Their breath shows at the open door, or it does not. One belonging has moved while you slept, or not. At the next two stops you let them stay or put them off. It works if two of three players go back to check something and can name what they saw.
 
 What the code should respect until then: one thing aboard at a time, a disguise that can point at a person as well as a belonging, and boarding, tunnel and sleep as the only moments when it acts.
 

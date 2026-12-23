@@ -14,12 +14,15 @@ use crate::{
     run::{Journey, Run},
     stops::{AtStop, MAP_CORNER},
     strangers::Stranger,
+    train::{DOOR_Y, TRAIN_WIDTH},
 };
 
 const SNOW: Color = Color::srgb(0.86, 0.92, 0.97);
 const BREATH: Color = Color::srgb(0.94, 0.98, 1.0);
 const WATER: Color = Color::srgb(0.55, 0.72, 0.85);
 const MOUTH: f32 = 32.0;
+/// In tiles from the side door.
+const DOOR_LETS_COLD_IN: f32 = 1.8;
 const PLATFORM_ENDS: f32 = MAP_CORNER.x as f32 + 2.0;
 const STEP: f32 = 0.45;
 const PRINT_SECONDS: f32 = 30.0;
@@ -37,7 +40,8 @@ pub fn breathe(
     *next -= time.delta_secs();
     let (player, pos, layer) = *player;
     let stage = Stage::of(run.warmth);
-    if *next > 0.0 || player.aboard && stage == Stage::Warm {
+    let is_cold = stage > Stage::Warm || breath_shows(player.aboard, pos.tile, &run);
+    if *next > 0.0 || !is_cold {
         return;
     }
     *next = match stage {
@@ -45,13 +49,23 @@ pub fn breathe(
         Stage::Freezing => 1.3,
         Stage::Numb => 0.9,
     };
+    breathe_out(&mut commands, &art, *pos, player.facing, *layer);
+}
+
+/// Outside, and aboard at the open side door.
+pub fn breath_shows(aboard: bool, at: Vec2, run: &Run) -> bool {
+    let door = Vec2::new(TRAIN_WIDTH, DOOR_Y);
+    !aboard || matches!(run.journey, Journey::Docked(_)) && at.distance(door) < DOOR_LETS_COLD_IN
+}
+
+pub fn breathe_out(commands: &mut Commands, art: &Art, pos: Pos, facing: Vec2, layer: Layer) {
     for index in 0..5 {
         let index = index as f32;
-        let aside = player.facing.perp() * (index * 2.4).sin() * 0.12;
+        let aside = facing.perp() * (index * 2.4).sin() * 0.12;
         commands.spawn((
-            speck(&art, BREATH, 1.0),
+            speck(art, BREATH, 1.0),
             Particle {
-                drift: player.facing * (0.25 + index * 0.13) + aside,
+                drift: facing * (0.25 + index * 0.13) + aside,
                 rise: 4.0 + index * 1.5,
                 gravity: 0.0,
                 left: 1.1,
@@ -63,10 +77,10 @@ pub fn breathe(
                 alpha: 0.75,
             },
             Pos {
-                tile: pos.tile + player.facing * 0.45 + aside,
+                tile: pos.tile + facing * 0.45 + aside,
                 height: pos.height + MOUTH,
             },
-            *layer,
+            layer,
             Nudge(0.6),
         ));
     }

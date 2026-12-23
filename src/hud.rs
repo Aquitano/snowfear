@@ -19,6 +19,7 @@ use crate::{
     effects::Say,
     gear::Gear,
     goal::{Goal, goal},
+    guest::AT_THE_END,
     interact::{Action, REACH, Target, prompts},
     intro::Opening,
     iso::{Pos, project},
@@ -925,7 +926,13 @@ fn last_words(ending: Ending, run: &Run) -> String {
             "You cross the Gap.\nWhen you step down into the snow, two sets of footprints leave the train."
         }
     };
-    format!("{story}\n\n{} trips", run.trips)
+    let guest = match ending {
+        Ending::CrossedAlone | Ending::CrossedTogether if run.guest.is_aboard() => {
+            format!("\n{AT_THE_END}")
+        }
+        _ => String::new(),
+    };
+    format!("{story}{guest}\n\n{} trips", run.trips)
 }
 
 pub fn offer_prompts(
