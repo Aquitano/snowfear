@@ -2,8 +2,12 @@
 
 use bevy::{prelude::*, window::PrimaryWindow};
 
-use super::{Cap, enamel::Plate};
-use crate::menu::Menu;
+use super::{
+    Cap,
+    enamel::Plate,
+    pages::{Pick, Sheet},
+};
+use crate::menu::{Menu, Mouse};
 
 /// A click on this node presses the key, for as long as the button is down.
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -20,6 +24,7 @@ pub struct Pointer {
 impl Pointer {
     /// The world must leave this click alone. Holds until the button is up again, even if the click
     /// has closed the page it was meant for.
+    #[expect(dead_code, reason = "clicks in the world do nothing yet")]
     pub fn is_taken(&self) -> bool {
         self.over_interface || self.pressed_on_interface
     }
@@ -61,11 +66,36 @@ pub fn read_pointer(
     }
 }
 
+/// Finds out what the mouse does on the open page.
+pub fn point_at_page(
+    window: Single<&Window, With<PrimaryWindow>>,
+    buttons: Res<ButtonInput<MouseButton>>,
+    mut moves: MessageReader<CursorMoved>,
+    picks: Query<(&Pick, &ComputedNode, &UiGlobalTransform)>,
+    sheet: Single<(&ComputedNode, &UiGlobalTransform), With<Sheet>>,
+    mut mouse: ResMut<Mouse>,
+) {
+    let moved = moves.read().count() > 0;
+    let clicked = buttons.just_pressed(MouseButton::Left);
+    let at = window.physical_cursor_position();
+    let (sheet, sheet_place) = *sheet;
+    *mouse = Mouse {
+        row: at.filter(|_| moved || clicked).and_then(|at| {
+            picks
+                .iter()
+                .find(|(_, node, place)| node.contains_point(**place, at))
+                .map(|(pick, ..)| pick.0)
+        }),
+        clicked,
+        beside: at.is_some_and(|at| !sheet.contains_point(*sheet_place, at)),
+    };
+}
+
 /// The belt lies partly under a page.
 fn is_for_pages(presses: &Presses) -> bool {
     matches!(
         presses.0,
-        Some(KeyCode::KeyE | KeyCode::Escape | KeyCode::KeyM)
+        Some(KeyCode::KeyE | KeyCode::KeyL | KeyCode::Escape | KeyCode::KeyM)
     )
 }
 

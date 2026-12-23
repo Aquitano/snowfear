@@ -7,15 +7,15 @@ use bevy::{prelude::*, render::render_resource::TextureFormat};
 use crate::{
     art::raster::{image_of, noise},
     cold::{Air, Exposure},
+    player::Player,
     run::Run,
-    view::Mood,
 };
 
 /// Warmth at which the first crystals show.
 const FIRST_ICE: f32 = 60.0;
 const CREEPS_PER_SECOND: f32 = 0.16;
 const MELTS_PER_SECOND: f32 = 0.45;
-/// Ice left on the screen while a fire warms the player.
+/// Ice left on the screen while a fire warms them.
 const LEFT_BY_A_FIRE: f32 = 0.55;
 
 /// Half axes of the oval that never freezes over, as a share of the screen.
@@ -28,14 +28,18 @@ const EDGE_PER_CRYSTAL: usize = 11;
 const PLATE: Vec2 = Vec2::new(17.0, 13.0);
 const CLEAR_FOREVER: f32 = 1.0;
 
-pub fn creep(time: Res<Time>, run: Res<Run>, exposure: Res<Exposure>, mut mood: ResMut<Mood>) {
-    let left = match exposure.air {
-        Air::ByAFire => LEFT_BY_A_FIRE,
-        _ => 1.0,
-    };
-    let goal = ((FIRST_ICE - run.warmth) / FIRST_ICE).clamp(0.0, 1.0) * left;
+pub fn creep(time: Res<Time>, run: Res<Run>, mut players: Query<(&Player, &mut Exposure)>) {
     let dt = time.delta_secs();
-    mood.cold += (goal - mood.cold).clamp(-MELTS_PER_SECOND * dt, CREEPS_PER_SECOND * dt);
+    for (player, mut exposure) in &mut players {
+        let left = match exposure.air {
+            Air::ByAFire => LEFT_BY_A_FIRE,
+            _ => 1.0,
+        };
+        let warmth = run.crew[player.who].warmth;
+        let goal = ((FIRST_ICE - warmth) / FIRST_ICE).clamp(0.0, 1.0) * left;
+        let grown = goal - exposure.ice;
+        exposure.ice += grown.clamp(-MELTS_PER_SECOND * dt, CREEPS_PER_SECOND * dt);
+    }
 }
 
 struct Pane {

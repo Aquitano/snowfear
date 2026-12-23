@@ -34,11 +34,20 @@ pub struct Scene {
     pub storm: f32,
     pub daylight: f32,
     pub warmth: f32,
-    pub stride: f32,
+    pub feet: [Feet; 2],
     pub fire: Option<Vec2>,
     pub flare: Option<Vec2>,
     pub work: Option<Work>,
     pub strangers: Vec<Walker>,
+}
+
+/// Of one player.
+#[derive(Clone, Copy, Default)]
+pub struct Feet {
+    pub stride: f32,
+    pub away: Vec2,
+    pub aboard: bool,
+    pub sheltered: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -53,6 +62,7 @@ pub struct Walker {
     /// Where it stands, so that its steps can be counted.
     pub tile: Vec2,
     pub hunting: bool,
+    pub aboard: bool,
 }
 
 /// What the director remembers about somebody else's feet.
@@ -74,7 +84,7 @@ pub struct Director {
     rail: f32,
     tunnel: f32,
     braking: f32,
-    step: u32,
+    steps: [u32; 2],
     until_breath: f32,
     until_beat: f32,
     until_work: f32,
@@ -291,22 +301,26 @@ impl Director {
     }
 
     fn walk(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
-        let step = (scene.stride / 2.0) as u32;
-        if step != self.step && scene.stride > 0.0 && step > 0 {
-            // One foot comes down harder than the other.
-            let share = if step.is_multiple_of(2) { 1.0 } else { 0.5 };
-            let n = self.rng.u8(0..4);
-            let (sound, gain) = if scene.aboard {
-                (Sound::FloorStep(n), 0.3)
-            } else if scene.sheltered {
-                (Sound::FloorStep(n), 0.38)
-            } else {
-                (Sound::SnowStep(n), 0.5)
-            };
-            let level = Level::new(self.about(gain * share, 0.2), 0.0, self.about(1.0, 0.06));
-            speaker.play(sound, level);
+        for (who, feet) in scene.feet.iter().enumerate() {
+            let step = (feet.stride / 2.0) as u32;
+            if step != self.steps[who] && feet.stride > 0.0 && step > 0 {
+                // One foot comes down harder than the other.
+                let share = if step.is_multiple_of(2) { 1.0 } else { 0.5 };
+                let share = share * near(feet.away, 20.0);
+                let n = self.rng.u8(0..4);
+                let (sound, gain) = if feet.aboard {
+                    (Sound::FloorStep(n), 0.3)
+                } else if feet.sheltered {
+                    (Sound::FloorStep(n), 0.38)
+                } else {
+                    (Sound::SnowStep(n), 0.5)
+                };
+                let gain = self.about(gain * share, 0.2);
+                let level = Level::new(gain, pan(feet.away), self.about(1.0, 0.06));
+                speaker.play(sound, level);
+            }
+            self.steps[who] = step;
         }
-        self.step = step;
 
         self.until_work = (self.until_work - dt).max(0.0);
         match scene.work {
@@ -364,7 +378,7 @@ impl Director {
             let rate = 0.92 + 0.16 * self.rng.f32();
             if trail.walked > 0.95 {
                 trail.walked = 0.0;
-                let (sound, rate) = if scene.aboard {
+                let (sound, rate) = if walker.aboard {
                     (Sound::FloorStep(0), rate * 0.72)
                 } else {
                     (Sound::StrangerStep, rate)

@@ -3,34 +3,33 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, INK, REFUSED, TEXT, cap, choice, enamel::Plate, ink, key_of, legend,
-    lettering, placed, put,
+    ACCENT, COATS, DIM, Font, INK, REFUSED, Shown, Shows, TEXT, cap, choice_for, enamel::Plate,
+    ink, legend, legend_for, lettering, placed, put,
 };
 use crate::{
     art::Art,
+    controls::Button,
     gear::{Gear, Kit},
     menu::{Menu, MenuKind, MenuRow, menu_rows},
-    run::Run,
+    run::{NAMES, Run},
     sound::Cue,
 };
 
 const ROWS: usize = 6;
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 72.0];
 const REFUSAL_SHOWS: f32 = 0.35;
-const CONTROLS: [[(&str, &str); 5]; 2] = [
-    [
-        ("WASD", "walk"),
-        ("E", "use"),
-        ("SPACE", "hit"),
-        ("Q", "drop"),
-        ("ESC", "pause"),
+const CONTROLS: [&[(Shown, &str)]; 2] = [
+    &[
+        (Shown::Walk, "walk"),
+        (Shown::Press(Button::Use), "use"),
+        (Shown::Press(Button::Hit), "hit"),
+        (Shown::Press(Button::Drop), "drop"),
+        (Shown::Press(Button::Pause), "pause"),
     ],
-    [
-        ("F", "flare"),
-        ("R", "fire can"),
-        ("G", "bell line"),
-        ("M", "sound on/off"),
-        ("", ""),
+    &[
+        (Shown::Press(Button::Gear(Gear::Flare)), "flare"),
+        (Shown::Press(Button::Gear(Gear::FireCan)), "fire can"),
+        (Shown::Press(Button::Gear(Gear::BellLine)), "bell line"),
     ],
 ];
 
@@ -47,7 +46,10 @@ pub enum Part {
     Backdrop,
     Table,
     Kits,
-    Controls,
+    /// What a player can press.
+    Controls(usize),
+    /// Whose keys they are, if there are two.
+    Name,
     /// How to leave the page.
     Back,
     Headings,
@@ -109,30 +111,35 @@ pub fn spawn_pages(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
                 });
                 spawn_table(page, font);
                 spawn_kits(page, font, art);
-                page.spawn((
-                    Part::Controls,
-                    Node {
-                        margin: UiRect::top(px(4)),
-                        ..default()
-                    },
-                ))
-                .with_children(|parent| spawn_controls(parent, font));
+                for who in 0..2 {
+                    page.spawn((
+                        Part::Controls(who),
+                        Node {
+                            margin: UiRect::top(px(4)),
+                            ..default()
+                        },
+                    ))
+                    .with_children(|parent| spawn_controls(parent, font, who));
+                }
                 page.spawn(Node {
                     column_gap: px(8),
                     ..default()
                 })
                 .with_children(|hints| {
-                    choice(hints, font, "E", "choose", DIM);
+                    let choose = Shown::Press(Button::Use);
+                    choice_for(hints, font, None, choose, "choose", DIM);
                     hints
                         .spawn((Part::Back, Node::default()))
-                        .with_children(|back| choice(back, font, "ESC", "back", DIM));
+                        .with_children(|back| {
+                            choice_for(back, font, None, Shown::Back, "back", DIM)
+                        });
                 });
             });
     });
 }
 
-/// What each key does.
-pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font) {
+/// What each key of a player does.
+pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font, who: usize) {
     parent
         .spawn(Node {
             flex_direction: FlexDirection::Column,
@@ -140,16 +147,33 @@ pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font) {
             ..default()
         })
         .with_children(|lines| {
-            for keys in CONTROLS {
+            for (index, keys) in CONTROLS.into_iter().enumerate() {
                 lines
                     .spawn(Node {
                         column_gap: px(7),
                         ..default()
                     })
                     .with_children(|line| {
-                        for (key, label) in keys.into_iter().filter(|(key, _)| !key.is_empty()) {
-                            let presses = key_of(key).filter(|key| *key == KeyCode::KeyM);
-                            legend(line, font, key, label, DIM, presses);
+                        if index == 0 {
+                            line.spawn((
+                                Part::Name,
+                                Node {
+                                    display: Display::None,
+                                    ..default()
+                                },
+                            ))
+                            .with_child(lettering(font, NAMES[who], 1.0, COATS[who]));
+                        }
+                        for (what, label) in keys {
+                            let shows = Shows {
+                                who: Some(who),
+                                what: *what,
+                                is_clickable: false,
+                            };
+                            legend_for(line, font, shows, label, DIM);
+                        }
+                        if index == 1 && who == 0 {
+                            legend(line, font, "M", "sound on/off", DIM, Some(KeyCode::KeyM));
                         }
                     });
             }
@@ -297,18 +321,33 @@ pub fn fill_pages(
     if cues.read().any(|cue| *cue == Cue::MenuRefuse) {
         *refused = REFUSAL_SHOWS;
     }
-    let rows = menu.kind.map_or(Vec::new(), |kind| menu_rows(kind, &run));
+    let rows = menu
+        .kind
+        .map_or(Vec::new(), |kind| menu_rows(kind, &run, menu.who));
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
     let is_kit = menu.kind == Some(MenuKind::Kit);
     for (part, mut node) in &mut parts {
-        let visible = match part {
+        if let Part::Backdrop = part {
+            // One of two players goes on while the other reads.
+            let is_furniture = matches!(menu.kind, Some(MenuKind::Routes | MenuKind::Bench));
+            let place = match (is_furniture && run.is_together(), menu.who) {
+                (false, _) => JustifyContent::Center,
+                (true, 0) => JustifyContent::FlexStart,
+                (true, _) => JustifyContent::FlexEnd,
+            };
+            if node.justify_content != place {
+                node.justify_content = place;
+            }
+        }
+        let visible = match *part {
             Part::Backdrop => menu.is_open(),
             Part::Table => !is_kit,
             Part::Kits => is_kit,
-            Part::Controls => menu.kind == Some(MenuKind::Pause),
+            Part::Controls(who) => menu.kind == Some(MenuKind::Pause) && who < run.crew.len(),
+            Part::Name => run.is_together(),
             Part::Back => !is_kit,
             Part::Headings => !headings[0].is_empty(),
-            Part::Column(column) => !headings[*column].is_empty(),
+            Part::Column(column) => !headings[column].is_empty(),
         };
         super::show(&mut node, visible);
     }
@@ -332,7 +371,7 @@ pub fn fill_pages(
     for (line, mut text, mut color) in &mut lines {
         let words = match *line {
             Line::Title => kind.title().into(),
-            Line::Note => kind.note(&run),
+            Line::Note => kind.note(&run, menu.who),
             Line::Heading(column) => headings[column].into(),
             Line::Detail => rows
                 .get(menu.cursor)

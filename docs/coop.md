@@ -1,0 +1,66 @@
+# Two on the train
+
+These notes give away how co-op works, like the playtest notes do for the rest. They say what the two players do for each other and why, so the rules can be argued with.
+
+## The idea
+
+Alone, the game asks whether you trust your own memory. With two it should ask whether you trust each other's. So the second player is more than extra hands. Every rule below is there because it makes someone on the sofa say either "come here, I need you" or "are you sure that is yours?"
+
+The players are Amber and Teal, after their coats. They share the train and everything stored in it. Warmth, frostbite, bag, belt and upgrades belong to each of them alone.
+
+## Outside
+
+Close together you lose a third less warmth. Far apart you search twice as much. Neither is always right, and choosing is what a trip is about.
+
+At zero warmth you fall and your bag spills. You can still crawl, and if the door is near you might make it. Otherwise the other one has 35 seconds to come and pull you up, which costs them 12 of their own warmth. A fire can beside you stops that clock while it burns. After that you are lost and the train may leave. You will be lying by the door anyway. Nobody carried you in, and something else came along with you.
+
+Strangers behave differently too. Alone, one grabs you and stumbles back. With two it holds on, and the cold runs into you until your partner hits it. A flare at your feet also makes it let go. If nobody does anything, it costs about what a grab costs alone. There is one more of them at every stop from the third trip on.
+
+Each of you picks a kit. If your belt is out of something and the other one stands next to you with some left, your key for it takes one from theirs. Dropping a sack next to somebody with room in the bag hands it over.
+
+Every stop has a sledge with more on it than fits in a bag, and two ropes. One person can move it, but so slowly that the cold usually wins. Two make good time. Swinging at something means letting go of the rope first.
+
+The train leaves when everybody who can still be waited for is back. The first one in can empty the bag, warm up and go out again. The storm does not care who is inside: it comes 100 seconds after the first step into the snow, and while it blows, more strangers keep walking in.
+
+## Aboard
+
+Half of the things are not yours. Only the owner knows the detail that gives a copy away, and the other one just reads "Only Teal knows how it should look". So nobody can clear the train alone with the look key. What both of you can still do is watch the car lurch, because a copy follows late whoever owns it. Destroy something real and its owner is the one who gets colder, which is worth an argument.
+
+This is an answer to the test "two cars, one tunnel" in the [design notes](design.md). It asks whether people need each other's observations. Without ownership one player can walk over, press E and decide.
+
+Nothing changes within reach of a person while a tunnel passes. Two people in two cars leave it less room.
+
+When it stops hiding, the lights come back and there are three of you. It wears one of the two coats. Its breath does not show, and the first hit takes the coat off it. Hit your friend instead and they only stagger.
+
+Time skips when both are at the bunk, and not before.
+
+## Numbers
+
+The train needs twice as much of everything, starts with twice as much coal, and the thing aboard eats twice as much. Upgrades cost what they cost alone but fit one person, so somebody has to go without for a while. All of this follows the size of the crew, and with a crew of one every number is what it was.
+
+## The screen
+
+There is one picture while you are near each other. When you part it splits, along a line that turns with the direction the other one is in. The line tells you where to run. It closes again without a cut.
+
+What concerns both is said at the top. What only one of you noticed is said in that player's corner, next to their own warmth, bag and belt.
+
+One of you can read the route table or the workbench while the other goes on. The page opens on the side of whoever opened it. Only the kits and the pause stop both.
+
+There is one pair of speakers. You hear what is closest to either of you, and the wind belongs to whoever is outside.
+
+## What to watch for
+
+- Do they say whose thing it is out loud, or does each one check in silence?
+- Does anyone pick up the sledge on the first trip without being told?
+- Who goes back when one falls, and do they argue about it?
+- Do they split up after the first time a stranger holds one of them?
+- Do they notice that there are three, and how?
+- Can each of them find their own corner of the screen in a fright?
+
+## What is not in here
+
+Playing over the network. The rules read a `Controls` component and never a keyboard, so a remote player would be one more source for it. What is missing is a way for two browsers to find each other, and somebody has to host that.
+
+Joining in the middle of a run. The doubled prices would make it unfair in one direction or the other.
+
+More than two. The crew is a list, but the screen and the ownership of things assume a pair.

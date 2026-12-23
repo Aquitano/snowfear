@@ -58,7 +58,11 @@ There are four endings. You can run out of coal, be caught aboard, or cross the 
 
 ## Play the later part again
 
-Press 2 on the title page. You start after two trips with the workshop open, the pry bar in hand and something already aboard.
+Press 2 on the title page, or 3 for two players. You start after two trips with the workshop open, the pry bar in hand and something already aboard.
+
+## With two players
+
+What changes, and why, is in [coop.md](coop.md). It also has a list of what to watch for.
 
 ## What to watch for
 

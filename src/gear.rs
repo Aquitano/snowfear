@@ -5,14 +5,15 @@ use bevy::{prelude::*, sprite::Anchor};
 use crate::{
     art::{Art, Look, WireState, models::FLOOR},
     cold::Warms,
+    controls::{Button, Controls},
     effects::{Effects, Say},
     ground::Ground,
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos},
     journey::Blackout,
     menu::Menu,
-    player::{BurningFlare, Dropped, FLARE_SECONDS, Player, direction_index},
-    run::{Loot, Run},
+    player::{BurningFlare, Dropped, FLARE_SECONDS, Mate, Player, direction_index, other_than},
+    run::{Loot, NAMES, Person, Run},
     sound::{Cue, CueAt},
     stops::AtStop,
     strangers::Stranger,
@@ -37,23 +38,6 @@ impl Gear {
             Gear::Flare => "flare",
             Gear::FireCan => "fire can",
             Gear::BellLine => "bell line",
-        }
-    }
-
-    pub fn key(self) -> KeyCode {
-        match self {
-            Gear::Flare => KeyCode::KeyF,
-            Gear::FireCan => KeyCode::KeyR,
-            Gear::BellLine => KeyCode::KeyG,
-        }
-    }
-
-    /// What the key is called on screen.
-    pub fn key_name(self) -> &'static str {
-        match self {
-            Gear::Flare => "F",
-            Gear::FireCan => "R",
-            Gear::BellLine => "G",
         }
     }
 
@@ -116,25 +100,17 @@ impl Kit {
     }
 }
 
-impl Run {
+impl Person {
     pub fn count(&self, gear: Gear) -> u32 {
-        match gear {
-            Gear::Flare => self.flares,
-            Gear::FireCan => self.fire_cans,
-            Gear::BellLine => self.bell_lines,
-        }
+        self.gear[gear as usize]
     }
 
     pub fn count_mut(&mut self, gear: Gear) -> &mut u32 {
-        match gear {
-            Gear::Flare => &mut self.flares,
-            Gear::FireCan => &mut self.fire_cans,
-            Gear::BellLine => &mut self.bell_lines,
-        }
+        &mut self.gear[gear as usize]
     }
 
     pub fn equip(&mut self, kit: Kit) {
-        [self.flares, self.fire_cans, self.bell_lines] = kit.contents();
+        self.gear = kit.contents();
     }
 }
 
@@ -172,7 +148,7 @@ const SWING_SECONDS: f32 = 1.4;
 impl BellWire {
     fn look(&self) -> Look {
         let state = match self.swings {
-            left if left > 0.0 && (left * 9.0) as u32 % 2 == 0 => WireState::SwingsBack,
+            left if left > 0.0 && ((left * 9.0) as u32).is_multiple_of(2) => WireState::SwingsBack,
             left if left > 0.0 => WireState::SwingsForth,
             _ if self.broken => WireState::Broken,
             _ => WireState::Set,
@@ -194,29 +170,46 @@ impl BellWire {
 pub fn use_gear(
     mut commands: Commands,
     art: Res<Art>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut run: ResMut<Run>,
     ground: Res<Ground>,
     menu: Res<Menu>,
-    target: Res<Target>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<Cue>,
-    player: Single<(&Player, &Pos)>,
+    players: Query<(&Player, &Pos, &Controls, &Target)>,
     strangers: Query<&Stranger>,
 ) {
-    if menu.is_open() {
-        return;
-    }
-    let (player, pos) = *player;
-    let mut tell = |line: String| {
-        say.write(Say(line));
-    };
-    for gear in Gear::ALL {
-        if !keys.just_pressed(gear.key()) {
+    let crew: Vec<Mate> = players
+        .iter()
+        .map(|(player, pos, ..)| Mate::of(player, pos))
+        .collect();
+    let wanted = players
+        .iter()
+        .flat_map(|player| Gear::ALL.map(|gear| (player, gear)))
+        .filter(|((.., controls, _), gear)| controls.press(Button::Gear(*gear)).just);
+    for ((player, pos, _, target), gear) in wanted {
+        if menu.holds(player.who) || !player.is_up() {
             continue;
         }
-        if run.count(gear) == 0 {
-            tell(format!("No {} left.", gear.name()));
+        let who = player.who;
+        let mut tell = |line: String| {
+            say.write(Say::to(who, line));
+        };
+        if run.crew[who].count(gear) == 0 {
+            let lender = other_than(&crew, who).filter(|other| {
+                other.can_hand_over(player.aboard, pos.tile) && run.crew[other.who].count(gear) > 0
+            });
+            let Some(lender) = lender else {
+                tell(format!("No {} left.", gear.name()));
+                continue;
+            };
+            *run.crew[lender.who].count_mut(gear) -= 1;
+            *run.crew[who].count_mut(gear) += 1;
+            cues.write(Cue::PickUp);
+            tell(format!("{} hands you a {}.", lender.name(), gear.name()));
+            say.write(Say::to(
+                lender.who,
+                format!("{} takes a {} from your belt.", NAMES[who], gear.name()),
+            ));
             continue;
         }
         if player.aboard && gear != Gear::BellLine {
@@ -228,7 +221,7 @@ pub fn use_gear(
             }
             continue;
         }
-        *run.count_mut(gear) -= 1;
+        *run.crew[who].count_mut(gear) -= 1;
         let mut ahead = ground.slide(pos.tile, player.facing * 0.8, player.aboard);
         if !player.aboard {
             ahead.x = ahead.x.max(TRAIN_WIDTH + 0.3);

@@ -4,7 +4,7 @@
 
 Created in [T3 Code](https://t3.codes).
 
-You live on a train that crosses a frozen country. You choose where it stops, get out, and carry back what you can before the cold gets you.
+You live on a train that crosses a frozen country, alone or with a friend. You choose where it stops, get out, and carry back what you can before the cold gets you.
 
 This is a playable prototype. A run should take 10 to 15 minutes. Read [docs/playtest.md](docs/playtest.md) only after your first run, because it gives away what happens.
 
@@ -20,7 +20,7 @@ mise run play
 
 `mise run web` builds `dist/snowfear.html`. It is one file that opens in any browser with WebGL 2, without a server.
 
-`mise run check` checks the formatting and runs the lints.
+`mise run check` checks the formatting, runs the lints and plays the game without a window, alone and with two.
 
 ## Controls
 
@@ -36,6 +36,26 @@ mise run play
 | ESC | Pause, or close a menu |
 
 The bottom of the screen shows what the keys do with the thing in front of you.
+
+A gamepad works too: stick or D-pad to walk, A to use, X to hit, Y for a flare, RB for a fire can, LB for a bell line, B to drop, START to pause.
+
+## Two players
+
+Press C on the title page, or Y on a gamepad. Both of you play on one screen, which splits when you walk apart. Amber sits on the left, Teal on the right.
+
+| | Amber | Teal |
+| --- | --- | --- |
+| Walk | WASD | Arrow keys |
+| Use | E | L or Enter |
+| Hit | SPACE | K |
+| Drop | Q | P |
+| Flare | F | O |
+| Fire can | R | I |
+| Bell line | G | U |
+
+The first gamepad belongs to Teal and the second one to Amber, and the keys keep working. The screen always shows the buttons of whatever you used last.
+
+You share the train and what is stored in it. Warmth, bag and belt are your own. Half of the things in the train are not yours, so ask before you burn one. The rest is in [docs/coop.md](docs/coop.md), which gives everything away, so play first.
 
 ## Start again
 

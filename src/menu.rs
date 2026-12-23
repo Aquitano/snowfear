@@ -1,13 +1,13 @@
 //! Pages with a few rows to pick from.
 
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::prelude::*;
 
 use crate::{
+    controls::{Controls, Press},
     effects::Say,
     gear::{Gear, Kit},
-    hud::pages::{Pick, Sheet},
     player::Player,
-    run::{Destination, Run, Screen, Upgrade},
+    run::{Destination, NAMES, Run, Screen, Upgrade},
     sky::{clock, part_of_day},
     sound::Cue,
     stops::Stop,
@@ -25,6 +25,8 @@ pub enum MenuKind {
 pub struct Menu {
     pub kind: Option<MenuKind>,
     pub cursor: usize,
+    /// The player it belongs to.
+    pub who: usize,
 }
 
 impl Menu {
@@ -32,12 +34,37 @@ impl Menu {
         self.kind.is_some()
     }
 
-    pub fn open(&mut self, kind: MenuKind) {
+    /// Whether this player has to stand still for it. The other one can go on.
+    pub fn holds(&self, who: usize) -> bool {
+        match self.kind {
+            None => false,
+            Some(MenuKind::Pause | MenuKind::Kit) => true,
+            Some(MenuKind::Routes | MenuKind::Bench) => self.who == who,
+        }
+    }
+
+    /// Whether this player can work it.
+    pub fn listens_to(&self, who: usize) -> bool {
+        self.kind == Some(MenuKind::Pause) || self.who == who
+    }
+
+    pub fn open(&mut self, kind: MenuKind, who: usize) {
         *self = Self {
             kind: Some(kind),
             cursor: 0,
+            who,
         };
     }
+}
+
+/// What the mouse does on the open page.
+#[derive(Resource, Default)]
+pub struct Mouse {
+    /// The row under it, if it has just moved or clicked.
+    pub row: Option<usize>,
+    pub clicked: bool,
+    /// It is not over the page.
+    pub beside: bool,
 }
 
 pub struct MenuRow {
@@ -59,8 +86,15 @@ impl MenuKind {
     }
 
     /// Next to the title.
-    pub fn note(self, run: &Run) -> String {
+    pub fn note(self, run: &Run, who: usize) -> String {
         match self {
+            MenuKind::Bench if run.is_together() => {
+                format!(
+                    "You have {} scrap. What {} buys is theirs.",
+                    run.scrap, NAMES[who]
+                )
+            }
+            MenuKind::Kit if run.is_together() => format!("{} chooses.", NAMES[who]),
             MenuKind::Routes => format!("The engine burns coal. You have {}.", run.coal),
             MenuKind::Bench => format!("You have {} scrap.", run.scrap),
             MenuKind::Pause => String::new(),
@@ -84,7 +118,7 @@ const DESTINATIONS: [Destination; 4] = [
     Destination::Gap,
 ];
 
-pub fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
+pub fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
     match kind {
         MenuKind::Routes => DESTINATIONS
             .iter()
@@ -133,7 +167,7 @@ pub fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                     Upgrade::Lining => ("Coat lining", "You lose a third less warmth outside."),
                     Upgrade::Cleats => ("Ice cleats", "You walk faster."),
                 };
-                let owned = run.owns(upgrade);
+                let owned = run.crew[who].owns(upgrade);
                 MenuRow {
                     label: name.into(),
                     cells: [
@@ -174,94 +208,67 @@ pub fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
 }
 
 pub fn use_menu(
-    keys: Res<ButtonInput<KeyCode>>,
     mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<Cue>,
     mut screen: ResMut<NextState<Screen>>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    mouse: Res<ButtonInput<MouseButton>>,
-    mut mouse_moves: MessageReader<CursorMoved>,
-    picks: Query<(&Pick, &ComputedNode, &UiGlobalTransform)>,
-    sheet: Single<(&ComputedNode, &UiGlobalTransform), With<Sheet>>,
-    player: Single<&Player>,
+    mouse: Res<Mouse>,
+    mut players: Query<(&Player, &mut Controls)>,
 ) {
-    let mouse_moved = mouse_moves.read().count() > 0;
+    let mut wants = Wants::default();
+    for (player, controls) in &players {
+        wants.pause |= controls.pause;
+        if menu.is_open() && menu.listens_to(player.who) {
+            wants.cancel |= controls.cancel;
+            wants.confirm |= controls.confirm;
+            wants.step += controls.step;
+            wants.digit = wants.digit.or(controls.digit);
+        }
+    }
     let Some(kind) = menu.kind else {
-        if keys.just_pressed(KeyCode::Escape) {
-            menu.open(MenuKind::Pause);
+        let pausing = players.iter().find(|(_, controls)| controls.pause);
+        if let Some((player, _)) = pausing {
+            menu.open(MenuKind::Pause, player.who);
             cues.write(Cue::MenuOpen);
         }
         return;
     };
     // Walking off closes what stands in the car, and so does somebody grabbing the player.
     let is_furniture = matches!(kind, MenuKind::Routes | MenuKind::Bench);
-    let walks_off = keys.any_just_pressed([
-        KeyCode::KeyA,
-        KeyCode::KeyD,
-        KeyCode::ArrowLeft,
-        KeyCode::ArrowRight,
-    ]);
-    let clicked = mouse.just_pressed(MouseButton::Left);
-    let (sheet, sheet_place) = *sheet;
-    let clicks_beside = clicked
-        && window
-            .physical_cursor_position()
-            .is_some_and(|at| !sheet.contains_point(*sheet_place, at));
-    if kind != MenuKind::Kit && (keys.just_pressed(KeyCode::Escape) || clicks_beside)
-        || is_furniture && (walks_off || player.dazed > 0.0)
-    {
+    let torn_away = players
+        .iter()
+        .any(|(player, _)| player.who == menu.who && (player.dazed > 0.0 || !player.is_up()));
+    let closes = wants.pause || wants.cancel || mouse.clicked && mouse.beside;
+    if kind != MenuKind::Kit && closes || is_furniture && (wants.step.x != 0 || torn_away) {
         menu.kind = None;
         cues.write(Cue::MenuClose);
+        for (_, mut controls) in &mut players {
+            // On a gamepad the button that closes a page also drops things.
+            controls.drop = Press::default();
+        }
         return;
     }
-    let rows = menu_rows(kind, &run);
+    let who = menu.who;
+    let rows = menu_rows(kind, &run, who);
     let sideways = kind == MenuKind::Kit;
-    if keys.any_just_pressed([KeyCode::KeyS, KeyCode::ArrowDown])
-        || sideways && keys.any_just_pressed([KeyCode::KeyD, KeyCode::ArrowRight])
-    {
-        menu.cursor = (menu.cursor + 1) % rows.len();
+    let step = wants.step.y + if sideways { wants.step.x } else { 0 };
+    if step != 0 {
+        menu.cursor = (menu.cursor as i32 + step).rem_euclid(rows.len() as i32) as usize;
         cues.write(Cue::MenuMove);
     }
-    if keys.any_just_pressed([KeyCode::KeyW, KeyCode::ArrowUp])
-        || sideways && keys.any_just_pressed([KeyCode::KeyA, KeyCode::ArrowLeft])
-    {
-        menu.cursor = (menu.cursor + rows.len() - 1) % rows.len();
-        cues.write(Cue::MenuMove);
-    }
-    let digits = [
-        KeyCode::Digit1,
-        KeyCode::Digit2,
-        KeyCode::Digit3,
-        KeyCode::Digit4,
-        KeyCode::Digit5,
-        KeyCode::Digit6,
-    ];
-    let by_digit = digits[..rows.len()]
-        .iter()
-        .position(|digit| keys.just_pressed(*digit));
+    let by_digit = wants.digit.filter(|digit| *digit < rows.len());
     if let Some(row) = by_digit {
         menu.cursor = row;
     }
-    let under_mouse = window
-        .physical_cursor_position()
-        .filter(|_| mouse_moved || clicked)
-        .and_then(|at| {
-            picks
-                .iter()
-                .find(|(pick, node, place)| pick.0 < rows.len() && node.contains_point(**place, at))
-                .map(|(pick, ..)| pick.0)
-        });
+    let under_mouse = mouse.row.filter(|row| *row < rows.len());
     if let Some(row) = under_mouse
         && menu.cursor != row
     {
         menu.cursor = row;
         cues.write(Cue::MenuMove);
     }
-    let confirmed = by_digit.is_some()
-        || clicked && under_mouse.is_some()
-        || keys.any_just_pressed([KeyCode::KeyE, KeyCode::Enter]);
+    let confirmed = by_digit.is_some() || mouse.clicked && under_mouse.is_some() || wants.confirm;
     if !confirmed {
         return;
     }
@@ -283,15 +290,21 @@ pub fn use_menu(
             });
         }
         MenuKind::Bench => {
-            run.buy(Upgrade::ALL[menu.cursor]);
+            run.buy(who, Upgrade::ALL[menu.cursor]);
             cues.write(Cue::Repair);
         }
         MenuKind::Kit => {
-            run.equip(Kit::ALL[menu.cursor]);
+            run.crew[who].equip(Kit::ALL[menu.cursor]);
             menu.kind = None;
-            say.write(Say::new(
-                "Home. One car of it, anyway. The rest is still frozen shut.",
-            ));
+            if who + 1 < run.crew.len() {
+                menu.open(MenuKind::Kit, who + 1);
+                return;
+            }
+            say.write(Say::new(if run.is_together() {
+                "Home, for two. Half of what stands here is yours. Remember how it looks."
+            } else {
+                "Home. One car of it, anyway. The rest is still frozen shut."
+            }));
         }
         MenuKind::Pause => {
             let start_over = menu.cursor == 1;
@@ -301,6 +314,16 @@ pub fn use_menu(
             }
         }
     }
+}
+
+/// What everybody who can work the page asks of it.
+#[derive(Default)]
+struct Wants {
+    pause: bool,
+    cancel: bool,
+    confirm: bool,
+    step: IVec2,
+    digit: Option<usize>,
 }
 
 /// The world stands still behind the pause page only. Other menus are part of the world.

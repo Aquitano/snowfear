@@ -1,4 +1,5 @@
-//! Renders the world to a small canvas, then lights and enlarges it in one shader pass.
+//! Renders the world to a small canvas, then lights and enlarges it in one shader pass. For two
+//! players who are far apart there are two canvases, and each covers one side of a line.
 
 use bevy::{
     asset::embedded_asset,
@@ -14,15 +15,20 @@ use bevy::{
 use crate::{
     frost::frost_image,
     iso::{Layer, Pos, project},
-    player::Player,
     ride::{Late, Ride},
 };
 
 const SCREEN: RenderLayers = RenderLayers::layer(1);
+/// Things on layer 0 are in both views. Each view also has a layer of its own.
+const OWN_LAYER: [usize; 2] = [2, 3];
 /// The canvas is about this high, so a person fills a bit under a fifth of the screen.
 const CANVAS_HEIGHT: f32 = 240.0;
 const CANVAS_MIN_WIDTH: f32 = 340.0;
 const MAX_LIGHTS: usize = 24;
+/// The camera looks at the middle of a person, not at their feet.
+const EYE_HEIGHT: f32 = 26.0;
+/// Of the line between two views, in canvas pixels.
+const LINE_WIDTH: f32 = 3.0;
 
 pub struct ViewPlugin;
 
@@ -31,7 +37,7 @@ impl Plugin for ViewPlugin {
         embedded_asset!(app, "light.wesl");
         app.add_plugins(Material2dPlugin::<LightMaterial>::default())
             .init_resource::<Mood>()
-            .init_resource::<Focus>()
+            .init_resource::<Views>()
             .add_systems(PreStartup, spawn_cameras)
             .add_systems(PostUpdate, (fit_canvas, aim_camera, shine).chain());
     }
@@ -63,11 +69,8 @@ pub struct Halo {
 
 #[derive(Resource)]
 pub struct Mood {
-    pub ambient: Vec3,
     /// 1 = every lamp in the train is out.
     pub tunnel: f32,
-    /// Frost creeping in from the screen edges, 0 to 1.
-    pub cold: f32,
     /// 1 = black screen.
     pub fade: f32,
     pub shake: f32,
@@ -76,18 +79,112 @@ pub struct Mood {
 impl Default for Mood {
     fn default() -> Self {
         Self {
-            ambient: Vec3::ONE,
             tunnel: 0.0,
-            cold: 0.0,
             fade: 1.0,
             shake: 0.0,
         }
     }
 }
 
-/// Where the camera looks, in tiles.
-#[derive(Resource, Default)]
-pub struct Focus(pub Vec2);
+/// What one player sees, or both while they are close to each other.
+#[derive(Clone, Copy)]
+pub struct Eye {
+    /// Where the camera looks, in canvas pixels.
+    pub center: Vec2,
+    /// Where the player is.
+    pub player: Vec2,
+    pub ambient: Vec3,
+    /// Frost creeping in from the screen edges, 0 to 1.
+    pub cold: f32,
+    /// The train is cut open.
+    pub aboard: bool,
+}
+
+#[derive(Resource)]
+pub struct Views {
+    pub eyes: [Eye; 2],
+    /// The second eye is in use and covers its side of the screen.
+    pub split: bool,
+    /// Direction on the screen from the first to the second player, y up.
+    pub toward_second: Vec2,
+    /// Size of a canvas in pixels.
+    pub size: Vec2,
+}
+
+impl Default for Views {
+    fn default() -> Self {
+        let eye = Eye {
+            center: Vec2::ZERO,
+            player: Vec2::ZERO,
+            ambient: Vec3::ONE,
+            cold: 0.0,
+            aboard: false,
+        };
+        Self {
+            eyes: [eye; 2],
+            split: false,
+            toward_second: Vec2::X,
+            size: Vec2::new(427.0, 240.0),
+        }
+    }
+}
+
+impl Views {
+    /// Decides whether one picture is enough. Then it has to do for both players.
+    pub fn settle(&mut self, two_players: bool) {
+        self.split = two_players && self.gap() > 1.0;
+        if two_players && !self.split {
+            let [first, second] = self.eyes;
+            self.eyes[0] = Eye {
+                ambient: first.ambient.lerp(second.ambient, 0.5),
+                cold: first.cold.max(second.cold),
+                aboard: first.aboard || second.aboard,
+                ..first
+            };
+        }
+    }
+
+    fn gap(&self) -> f32 {
+        self.eyes[0].center.distance(self.eyes[1].center)
+    }
+
+    pub fn middle(&self) -> Vec2 {
+        match self.split {
+            true => self.eyes[0].center.midpoint(self.eyes[1].center),
+            false => self.eyes[0].center,
+        }
+    }
+}
+
+pub struct Framing {
+    pub centers: [Vec2; 2],
+    pub toward_second: Vec2,
+}
+
+/// Where two cameras have to look so that both players are in the picture. Up to a certain distance
+/// both look at the same place. Beyond it each player stays where they are on the screen, so the
+/// picture comes apart and closes again without a jump.
+pub fn frame_two(first: Vec2, second: Vec2, canvas: Vec2) -> Framing {
+    let apart = second - first;
+    let toward_second = apart.normalize_or(Vec2::X);
+    let room = canvas * Vec2::new(0.3, 0.24);
+    let farthest = (toward_second / room).length().recip();
+    let offset = toward_second * (apart.length() / 2.0).min(farthest);
+    Framing {
+        centers: [first + offset, second - offset],
+        toward_second,
+    }
+}
+
+/// The layers for something that only shows up in some views.
+pub fn layers_for([first, second]: [bool; 2]) -> RenderLayers {
+    match (first, second) {
+        (true, true) => RenderLayers::layer(0),
+        (true, false) => RenderLayers::layer(OWN_LAYER[0]),
+        (false, true) => RenderLayers::layer(OWN_LAYER[1]),
+        (false, false) => RenderLayers::none(),
+    }
+}
 
 #[derive(ShaderType, Clone, Copy, Default, Debug)]
 struct Light {
@@ -103,6 +200,9 @@ struct Lighting {
     canvas: Vec4,
     /// Number of lights, seconds.
     count: Vec4,
+    /// Direction towards the second view with y up, half the width of the line, and which view this
+    /// is: 0 for the only one, else 1 or 2.
+    split: Vec4,
     lights: [Light; MAX_LIGHTS],
 }
 
@@ -123,11 +223,12 @@ impl Material2d for LightMaterial {
     }
 }
 
+/// Draws the view with this number.
 #[derive(Component)]
-pub struct WorldCamera;
+pub struct WorldCamera(pub usize);
 
 #[derive(Component)]
-struct Canvas;
+pub struct Canvas(usize);
 
 fn canvas_image(size: UVec2) -> Image {
     Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None)
@@ -139,29 +240,36 @@ fn spawn_cameras(
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<LightMaterial>>,
 ) {
-    let canvas = images.add(canvas_image(UVec2::new(427, 240)));
-    commands.spawn((
-        Camera2d,
-        Camera {
-            order: -1,
-            clear_color: ClearColorConfig::Custom(Color::srgb_u8(60, 80, 100)),
-            ..default()
-        },
-        RenderTarget::Image(canvas.clone().into()),
-        Msaa::Off,
-        WorldCamera,
-    ));
+    let frost = images.add(frost_image(UVec2::splat(2)));
+    for (view, own_layer) in OWN_LAYER.into_iter().enumerate() {
+        let canvas = images.add(canvas_image(UVec2::new(427, 240)));
+        commands.spawn((
+            Camera2d,
+            Camera {
+                order: -1 - view as isize,
+                is_active: view == 0,
+                clear_color: ClearColorConfig::Custom(Color::srgb_u8(60, 80, 100)),
+                ..default()
+            },
+            RenderTarget::Image(canvas.clone().into()),
+            Msaa::Off,
+            WorldCamera(view),
+            RenderLayers::from_layers(&[0, own_layer]),
+        ));
+        commands.spawn((
+            Canvas(view),
+            Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))),
+            MeshMaterial2d(materials.add(LightMaterial {
+                lighting: Lighting::default(),
+                canvas,
+                frost: frost.clone(),
+            })),
+            Transform::from_xyz(0.0, 0.0, view as f32),
+            Visibility::default(),
+            SCREEN,
+        ));
+    }
     commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera, SCREEN));
-    commands.spawn((
-        Canvas,
-        Mesh2d(meshes.add(Rectangle::new(1.0, 1.0))),
-        MeshMaterial2d(materials.add(LightMaterial {
-            lighting: Lighting::default(),
-            canvas,
-            frost: images.add(frost_image(UVec2::splat(2))),
-        })),
-        SCREEN,
-    ));
 }
 
 /// Screen pixels for each pixel of the canvas.
@@ -173,10 +281,11 @@ pub fn zoom(window: UVec2) -> f32 {
 
 fn fit_canvas(
     window: Single<&Window, With<PrimaryWindow>>,
-    mut world_camera: Single<&mut RenderTarget, With<WorldCamera>>,
-    canvas: Single<(&mut Transform, &MeshMaterial2d<LightMaterial>), With<Canvas>>,
+    mut world_cameras: Query<(&WorldCamera, &mut RenderTarget)>,
+    mut canvases: Query<(&Canvas, &mut Transform, &MeshMaterial2d<LightMaterial>)>,
     mut images: ResMut<Assets<Image>>,
     mut materials: ResMut<Assets<LightMaterial>>,
+    mut views: ResMut<Views>,
     mut fitted: Local<(UVec2, f32)>,
 ) {
     let physical = window.physical_size();
@@ -188,101 +297,189 @@ fn fit_canvas(
     let zoom = zoom(physical);
     // An even canvas keeps the world camera on whole pixels.
     let size = (physical.as_vec2() / zoom / 2.0).ceil().as_uvec2() * 2;
-    let image = images.add(canvas_image(size));
-    **world_camera = RenderTarget::Image(image.clone().into());
-    let (mut transform, material) = canvas.into_inner();
-    if let Some(mut material) = materials.get_mut(&material.0) {
-        material.canvas = image;
-        material.frost = images.add(frost_image(size));
-        material.lighting.canvas.x = size.x as f32;
-        material.lighting.canvas.y = size.y as f32;
-    }
     let pixel = zoom / window.scale_factor();
-    transform.scale = (size.as_vec2() * pixel).extend(1.0);
+    let frost = images.add(frost_image(size));
+    for (canvas, mut transform, material) in &mut canvases {
+        let image = images.add(canvas_image(size));
+        for (camera, mut target) in &mut world_cameras {
+            if camera.0 == canvas.0 {
+                *target = RenderTarget::Image(image.clone().into());
+            }
+        }
+        if let Some(mut material) = materials.get_mut(&material.0) {
+            material.canvas = image;
+            material.frost = frost.clone();
+            material.lighting.canvas.x = size.x as f32;
+            material.lighting.canvas.y = size.y as f32;
+        }
+        transform.scale = (size.as_vec2() * pixel).extend(1.0);
+    }
+    views.size = size.as_vec2();
 }
 
 pub fn aim_camera(
-    focus: Res<Focus>,
+    views: Res<Views>,
     mood: Res<Mood>,
     time: Res<Time>,
-    player: Option<Single<&Pos, With<Player>>>,
-    mut camera: Single<&mut Transform, With<WorldCamera>>,
-    mut ahead: Local<Vec2>,
+    mut cameras: Query<(&WorldCamera, &mut Camera, &mut Transform)>,
+    mut canvases: Query<(&Canvas, &mut Visibility)>,
+    mut ahead: Local<[Vec2; 2]>,
 ) {
     let jolt = Vec2::new(
         (time.elapsed_secs() * 71.0).sin(),
         (time.elapsed_secs() * 57.0).cos(),
     ) * mood.shake;
-    let Some(player) = player else { return };
-    // The camera steps in the same frames as the player, or the player would shiver on the screen.
-    let at = project(player.tile, 26.0);
-    let wanted = project(focus.0, 26.0) - at;
-    if wanted.distance(*ahead) > 0.8 {
-        *ahead = wanted.round();
+    let in_use = |view: usize| view == 0 || views.split;
+    for (view, mut camera, mut transform) in &mut cameras {
+        if camera.is_active != in_use(view.0) {
+            camera.is_active = in_use(view.0);
+        }
+        // The camera steps in the same frames as the player, or the player would shiver on the
+        // screen.
+        let eye = &views.eyes[view.0];
+        let ahead = &mut ahead[view.0];
+        let wanted = eye.center - eye.player;
+        if wanted.distance(*ahead) > 0.8 {
+            *ahead = wanted.round();
+        }
+        let target = (eye.player + Vec2::Y * EYE_HEIGHT).round() + *ahead + jolt.round();
+        transform.translation = target.extend(transform.translation.z);
     }
-    let target = at.round() + *ahead + jolt.round();
-    camera.translation = target.extend(camera.translation.z);
+    for (canvas, mut visibility) in &mut canvases {
+        visibility.set_if_neq(if in_use(canvas.0) {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
+    }
 }
 
 fn shine(
     mood: Res<Mood>,
+    views: Res<Views>,
     time: Res<Time>,
-    camera: Single<&Transform, With<WorldCamera>>,
     ride: Res<Ride>,
+    cameras: Query<(&WorldCamera, &Transform, &RenderLayers)>,
+    canvases: Query<(&Canvas, &MeshMaterial2d<LightMaterial>)>,
     glows: Query<(
         Entity,
         &Pos,
         &Glow,
         &InheritedVisibility,
+        Option<&RenderLayers>,
         Option<&Layer>,
         Has<Late>,
     )>,
     mut materials: ResMut<Assets<LightMaterial>>,
 ) {
-    let Some((_, material)) = materials.iter_mut().next() else {
-        return;
-    };
     let seconds = time.elapsed_secs();
-    let lighting = &mut material.lighting;
-    let center = lighting.canvas.xy() / 2.0;
-    let mut lights: Vec<Light> = glows
-        .iter()
-        .filter(|(_, _, _, visible, ..)| visible.get())
-        .filter_map(|(entity, pos, glow, _, layer, late)| {
-            let lifted = pos.height + layer.map_or(0.0, |layer| ride.lift(*layer, late));
-            let offset = project(pos.tile, lifted + glow.lift) - camera.translation.truncate();
-            let at = Vec2::new(center.x + offset.x, center.y - offset.y);
-            let phase = entity.index_u32() as f32 * 1.7;
-            let flicker =
-                ((seconds * 9.0 + phase).sin() + (seconds * 23.0 + phase * 2.0).sin()) * 0.5;
-            let dimmed = if glow.in_train {
-                1.0 - mood.tunnel
-            } else {
-                1.0
-            };
-            let power = glow.power * (1.0 + flicker * glow.flicker) * dimmed;
-            let on_screen = at.cmpge(-Vec2::splat(glow.radius)).all()
-                && at.cmple(center * 2.0 + glow.radius).all();
-            let halo = glow.halo.map_or(Vec4::new(0.0, 0.0, 1.0, 0.0), |halo| {
-                let lift = halo.lift - glow.lift;
-                Vec4::new(at.x, at.y - lift, halo.radius, halo.power * dimmed)
-            });
-            (on_screen && power > 0.01).then(|| Light {
-                place: Vec4::new(at.x, at.y, glow.radius, power),
-                color: glow.color.extend(0.0),
-                halo,
+    for (view, camera, seen) in &cameras {
+        if !(view.0 == 0 || views.split) {
+            continue;
+        }
+        let Some(mut material) = canvases
+            .iter()
+            .find(|(canvas, _)| canvas.0 == view.0)
+            .and_then(|(_, material)| materials.get_mut(&material.0))
+        else {
+            continue;
+        };
+        let eye = &views.eyes[view.0];
+        let lighting = &mut material.lighting;
+        let center = lighting.canvas.xy() / 2.0;
+        let mut lights: Vec<Light> = glows
+            .iter()
+            .filter(|(_, _, _, visible, layers, ..)| {
+                visible.get() && layers.unwrap_or_default().intersects(seen)
             })
-        })
-        .collect();
-    lights.sort_by(|a, b| {
-        let distance = |light: &Light| light.place.xy().distance(center) - light.place.z;
-        distance(a).total_cmp(&distance(b))
-    });
-    lights.truncate(MAX_LIGHTS);
-    lighting.ambient = mood.ambient.extend(1.0);
-    lighting.canvas.z = mood.cold;
-    lighting.canvas.w = mood.fade;
-    lighting.count = Vec4::new(lights.len() as f32, seconds, 0.0, 0.0);
-    lighting.lights = [Light::default(); MAX_LIGHTS];
-    lighting.lights[..lights.len()].copy_from_slice(&lights);
+            .filter_map(|(entity, pos, glow, _, _, layer, late)| {
+                let lifted = pos.height + layer.map_or(0.0, |layer| ride.lift(*layer, late));
+                let offset = project(pos.tile, lifted + glow.lift) - camera.translation.truncate();
+                let at = Vec2::new(center.x + offset.x, center.y - offset.y);
+                let phase = entity.index_u32() as f32 * 1.7;
+                let flicker =
+                    ((seconds * 9.0 + phase).sin() + (seconds * 23.0 + phase * 2.0).sin()) * 0.5;
+                let dimmed = if glow.in_train {
+                    1.0 - mood.tunnel
+                } else {
+                    1.0
+                };
+                let power = glow.power * (1.0 + flicker * glow.flicker) * dimmed;
+                let on_screen = at.cmpge(-Vec2::splat(glow.radius)).all()
+                    && at.cmple(center * 2.0 + glow.radius).all();
+                let halo = glow.halo.map_or(Vec4::new(0.0, 0.0, 1.0, 0.0), |halo| {
+                    let lift = halo.lift - glow.lift;
+                    Vec4::new(at.x, at.y - lift, halo.radius, halo.power * dimmed)
+                });
+                (on_screen && power > 0.01).then(|| Light {
+                    place: Vec4::new(at.x, at.y, glow.radius, power),
+                    color: glow.color.extend(0.0),
+                    halo,
+                })
+            })
+            .collect();
+        lights.sort_by(|a, b| {
+            let distance = |light: &Light| light.place.xy().distance(center) - light.place.z;
+            distance(a).total_cmp(&distance(b))
+        });
+        lights.truncate(MAX_LIGHTS);
+        lighting.ambient = eye.ambient.extend(1.0);
+        lighting.canvas.z = eye.cold;
+        lighting.canvas.w = mood.fade;
+        lighting.count = Vec4::new(lights.len() as f32, seconds, 0.0, 0.0);
+        lighting.split = match views.split {
+            true => {
+                let line = (views.gap() / 24.0).min(1.0) * LINE_WIDTH / 2.0;
+                views.toward_second.extend(line).extend(view.0 as f32 + 1.0)
+            }
+            false => Vec4::ZERO,
+        };
+        lighting.lights = [Light::default(); MAX_LIGHTS];
+        lighting.lights[..lights.len()].copy_from_slice(&lights);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CANVAS: Vec2 = Vec2::new(427.0, 240.0);
+
+    #[test]
+    fn close_players_share_one_picture() {
+        let (first, second) = (Vec2::new(10.0, 0.0), Vec2::new(110.0, -40.0));
+        let [a, b] = frame_two(first, second, CANVAS).centers;
+        assert!(a.distance(b) < 0.01);
+        assert!(a.distance(first.midpoint(second)) < 0.01);
+    }
+
+    #[test]
+    fn far_players_stay_on_their_side_of_the_line() {
+        for angle in 0..16 {
+            let way = Vec2::from_angle(angle as f32 * std::f32::consts::PI / 8.0);
+            let (first, second) = (Vec2::new(5.0, 7.0), Vec2::new(5.0, 7.0) + way * 500.0);
+            let framing = frame_two(first, second, CANVAS);
+            for (index, player) in [first, second].into_iter().enumerate() {
+                let on_screen = player - framing.centers[index];
+                let side = on_screen.dot(framing.toward_second);
+                assert!(if index == 0 {
+                    side < -40.0
+                } else {
+                    side > 40.0
+                });
+                assert!(on_screen.abs().cmplt(CANVAS / 2.0 - 40.0).all());
+            }
+        }
+    }
+
+    #[test]
+    fn the_picture_does_not_jump_when_it_comes_apart() {
+        let mut last = frame_two(Vec2::ZERO, Vec2::ZERO, CANVAS).centers;
+        for step in 1..600 {
+            let centers = frame_two(Vec2::ZERO, Vec2::X * step as f32, CANVAS).centers;
+            assert!(centers[0].distance(last[0]) <= 1.01);
+            assert!(centers[1].distance(last[1]) <= 1.01);
+            last = centers;
+        }
+    }
 }

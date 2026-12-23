@@ -1,0 +1,961 @@
+//! Plays the game without a window. Keys go down and up like they do for a person, and the clock
+//! runs in steps of one frame.
+
+use std::time::Duration;
+
+use bevy::{
+    ecs::schedule::SingleThreadedExecutor, platform::collections::HashSet, prelude::*,
+    time::TimeUpdateStrategy,
+};
+
+use crate::{
+    art::Art,
+    cold::{Air, Exposure},
+    effects::Say,
+    gear::{BellWire, BurningCan, Gear},
+    ground::Ground,
+    interact::{Action, Target},
+    iso::Pos,
+    journey::Motion,
+    menu::{Menu, MenuKind},
+    player::{Player, Stance},
+    room::Item,
+    run::{Destination, Disguise, Ending, Intruder, Journey, Loot, Run, Screen},
+    sledge::Sledge,
+    stops::{AtStop, Container, Stop},
+    strangers::{Stranger, new_stranger, spawn_stranger},
+    train::DOOR_Y,
+    view::{Mood, Views},
+};
+
+const FRAME: f32 = 1.0 / 30.0;
+const AMBER: usize = 0;
+const TEAL: usize = 1;
+/// What each player presses to use something, to hit, and to give something away.
+const USE: [KeyCode; 2] = [KeyCode::KeyE, KeyCode::KeyL];
+const HIT: [KeyCode; 2] = [KeyCode::Space, KeyCode::KeyK];
+const DROP: [KeyCode; 2] = [KeyCode::KeyQ, KeyCode::KeyP];
+const FLARE: [KeyCode; 2] = [KeyCode::KeyF, KeyCode::KeyO];
+const FIRE_CAN: [KeyCode; 2] = [KeyCode::KeyR, KeyCode::KeyI];
+const BELL_LINE: [KeyCode; 2] = [KeyCode::KeyG, KeyCode::KeyU];
+
+#[derive(Resource, Default)]
+struct Heard(Vec<(Option<usize>, String)>);
+
+struct Game {
+    app: App,
+}
+
+impl Game {
+    /// Starts at the title and picks a way to begin with the given key.
+    fn begin(key: KeyCode) -> Self {
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::state::app::StatesPlugin,
+            TransformPlugin,
+        ))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            FRAME,
+        )))
+        .init_resource::<ButtonInput<KeyCode>>()
+        .init_resource::<Mood>()
+        .init_resource::<Views>()
+        .init_resource::<Heard>()
+        .insert_resource(Art::blank())
+        .add_plugins(crate::rules)
+        .add_systems(
+            PostUpdate,
+            |mut said: MessageReader<Say>, mut heard: ResMut<Heard>| {
+                for Say { line, to } in said.read() {
+                    heard.0.push((*to, line.clone()));
+                }
+            },
+        );
+        // The world of a test is so small that handing it to other threads costs more than it saves.
+        let mut schedules = app.world_mut().resource_mut::<Schedules>();
+        for (_, schedule) in schedules.iter_mut() {
+            schedule.set_executor(SingleThreadedExecutor::new());
+        }
+        let mut game = Self { app };
+        game.wait(0.1);
+        game.tap(key);
+        game.wait(0.1);
+        assert_eq!(*game.res::<State<Screen>>().get(), Screen::Playing);
+        game
+    }
+
+    /// With the first kit.
+    fn alone() -> Self {
+        let mut game = Self::begin(KeyCode::KeyE);
+        game.tap(KeyCode::Digit1);
+        assert!(!game.res::<Menu>().is_open());
+        game
+    }
+
+    /// Amber has the flares and Teal the fire cans.
+    fn together() -> Self {
+        let mut game = Self::begin(KeyCode::KeyC);
+        game.tap(KeyCode::Digit1);
+        game.tap(KeyCode::Digit2);
+        assert!(!game.res::<Menu>().is_open());
+        game
+    }
+
+    /// Two players at a stop, still aboard, with nobody else around.
+    fn together_at(stop: Stop) -> Self {
+        let mut game = Self::together();
+        game.arrive(stop);
+        game
+    }
+
+    fn arrive(&mut self, stop: Stop) {
+        self.run().depart(Destination::Stop(stop));
+        self.wait(45.0);
+        assert_eq!(self.run().journey, Journey::Docked(stop));
+    }
+
+    fn res<R: Resource>(&self) -> &R {
+        self.app.world().resource::<R>()
+    }
+
+    fn run(&mut self) -> Mut<'_, Run> {
+        self.app.world_mut().resource_mut::<Run>()
+    }
+
+    fn keys(&mut self) -> Mut<'_, ButtonInput<KeyCode>> {
+        self.app.world_mut().resource_mut::<ButtonInput<KeyCode>>()
+    }
+
+    fn frame(&mut self) {
+        self.app.update();
+        self.keys().clear();
+    }
+
+    fn wait(&mut self, seconds: f32) {
+        for _ in 0..(seconds / FRAME).ceil() as usize {
+            self.frame();
+        }
+    }
+
+    fn press(&mut self, key: KeyCode) {
+        self.keys().press(key);
+    }
+
+    fn release(&mut self, key: KeyCode) {
+        self.keys().release(key);
+    }
+
+    fn tap(&mut self, key: KeyCode) {
+        self.press(key);
+        self.frame();
+        self.release(key);
+        self.frame();
+    }
+
+    fn hold(&mut self, key: KeyCode, seconds: f32) {
+        self.press(key);
+        self.wait(seconds);
+        self.release(key);
+        self.frame();
+    }
+
+    fn player<T>(&mut self, who: usize, get: impl Fn(&Player, &Pos, &Target) -> T) -> T {
+        let world = self.app.world_mut();
+        let mut players = world.query::<(&Player, &Pos, &Target)>();
+        let (player, pos, target) = players
+            .iter(world)
+            .find(|(player, ..)| player.who == who)
+            .expect("the player is there");
+        get(player, pos, target)
+    }
+
+    fn aboard(&mut self, who: usize) -> bool {
+        self.player(who, |player, _, _| player.aboard)
+    }
+
+    fn stance(&mut self, who: usize) -> Stance {
+        self.player(who, |player, _, _| player.stance)
+    }
+
+    fn place(&mut self, who: usize) -> Vec2 {
+        self.player(who, |_, pos, _| pos.tile)
+    }
+
+    fn put(&mut self, who: usize, tile: Vec2, facing: Vec2) {
+        let world = self.app.world_mut();
+        let mut players = world.query::<(&mut Player, &mut Pos)>();
+        for (mut player, mut pos) in players.iter_mut(world) {
+            if player.who == who {
+                pos.tile = tile;
+                player.facing = facing;
+            }
+        }
+    }
+
+    /// Walks up to the first thing with this action and stands in front of it.
+    fn go_to(&mut self, who: usize, action: Action) -> Entity {
+        let world = self.app.world_mut();
+        let mut things = world.query::<(Entity, &Pos, &Action)>();
+        let (entity, tile) = things
+            .iter(world)
+            .find(|(.., other)| **other == action)
+            .map(|(entity, pos, _)| (entity, pos.tile))
+            .expect("there is such a thing");
+        self.stand_before(who, tile);
+        entity
+    }
+
+    fn stand_before(&mut self, who: usize, tile: Vec2) {
+        let aboard = self.aboard(who);
+        let away = if aboard {
+            // The middle of the train.
+            (Vec2::new(2.0, tile.y) - tile).normalize_or(Vec2::Y) * 0.8
+        } else {
+            Vec2::X * 0.8
+        };
+        self.put(who, tile + away, -away);
+        self.frame();
+    }
+
+    fn step_out(&mut self, who: usize) {
+        self.go_to(who, Action::StepOut);
+        self.tap(USE[who]);
+        assert!(!self.aboard(who));
+    }
+
+    fn board(&mut self, who: usize) {
+        self.put(who, Vec2::new(4.8, DOOR_Y), Vec2::NEG_X);
+        self.frame();
+        self.tap(USE[who]);
+        assert!(self.aboard(who));
+    }
+
+    fn add_stranger(&mut self, tile: Vec2, stranger: Stranger) {
+        let world = self.app.world_mut();
+        world.resource_scope(|world, art: Mut<Art>| {
+            let mut commands = world.commands();
+            spawn_stranger(&mut commands, &art, tile, stranger);
+        });
+        world.flush();
+    }
+
+    fn strangers(&mut self) -> Vec<Option<usize>> {
+        let world = self.app.world_mut();
+        let mut strangers = world.query::<&Stranger>();
+        strangers
+            .iter(world)
+            .map(|stranger| stranger.coat)
+            .collect()
+    }
+
+    fn send_strangers_away(&mut self) {
+        let world = self.app.world_mut();
+        let mut strangers = world.query_filtered::<Entity, With<Stranger>>();
+        for entity in strangers.iter(world).collect::<Vec<_>>() {
+            world.despawn(entity);
+        }
+    }
+
+    fn heard(&self, to: Option<usize>, part: &str) -> bool {
+        let heard = &self.res::<Heard>().0;
+        heard
+            .iter()
+            .any(|(who, line)| *who == to && line.contains(part))
+    }
+
+    fn lying_around(&mut self, action: Action) -> usize {
+        let world = self.app.world_mut();
+        let mut things = world.query::<&Action>();
+        things.iter(world).filter(|other| **other == action).count()
+    }
+}
+
+#[test]
+fn a_trip_alone_goes_as_before() {
+    let mut game = Game::alone();
+    assert_eq!(game.run().crew.len(), 1);
+    game.go_to(AMBER, Action::RouteTable);
+    game.tap(KeyCode::KeyE);
+    assert!(game.res::<Menu>().is_open());
+    game.tap(KeyCode::Digit1);
+    assert_eq!(game.run().coal, 4);
+    game.wait(43.0);
+    assert_eq!(game.run().journey, Journey::Docked(Stop::Halt));
+
+    game.step_out(AMBER);
+    game.run().crew[0].bag = vec![Loot::Coal, Loot::Scrap];
+    game.wait(2.0);
+    assert!(game.run().crew[0].warmth < 99.0);
+    game.board(AMBER);
+    assert_eq!(game.run().journey, Journey::Rolling);
+    assert_eq!((game.run().coal, game.run().scrap), (6, 2));
+    assert_eq!(game.run().trips, 1);
+    assert!(game.run().crew[0].bag.is_empty());
+}
+
+#[test]
+fn alone_the_cold_still_ends_a_trip_in_a_blackout() {
+    let mut game = Game::alone();
+    game.arrive(Stop::Post);
+    game.step_out(AMBER);
+    game.run().crew[0].warmth = 0.5;
+    game.wait(5.0);
+    assert!(game.aboard(AMBER));
+    assert_eq!(game.run().trips, 1);
+    assert!(game.heard(None, "You do not remember climbing in"));
+}
+
+#[test]
+fn alone_a_stranger_grabs_once() {
+    let mut game = Game::alone();
+    game.arrive(Stop::Post);
+    game.step_out(AMBER);
+    let at = game.place(AMBER);
+    game.add_stranger(at + Vec2::X, new_stranger(false));
+    game.wait(1.0);
+    let warmth = game.run().crew[0].warmth;
+    assert!((70.0..75.0).contains(&warmth), "{warmth}");
+}
+
+#[test]
+fn alone_there_is_no_sledge() {
+    let mut game = Game::alone();
+    for stop in Stop::ALL {
+        game.arrive(stop);
+        assert_eq!(game.lying_around(Action::Sledge), 0);
+        game.run().coal = 20;
+        game.step_out(AMBER);
+        game.board(AMBER);
+    }
+}
+
+#[test]
+fn each_half_of_the_keyboard_moves_one_player() {
+    let mut game = Game::together();
+    let (amber, teal) = (game.place(AMBER), game.place(TEAL));
+    game.hold(KeyCode::ArrowDown, 0.3);
+    assert_eq!(game.place(AMBER), amber);
+    assert_ne!(game.place(TEAL), teal);
+    let teal = game.place(TEAL);
+    game.hold(KeyCode::KeyS, 0.3);
+    assert_ne!(game.place(AMBER), amber);
+    assert_eq!(game.place(TEAL), teal);
+}
+
+#[test]
+fn one_chooses_the_stop_while_the_other_walks() {
+    let mut game = Game::together();
+    game.go_to(AMBER, Action::RouteTable);
+    game.tap(USE[AMBER]);
+    assert!(game.res::<Menu>().is_open());
+    let (amber, teal) = (game.place(AMBER), game.place(TEAL));
+    game.hold(KeyCode::KeyW, 0.3);
+    game.hold(KeyCode::ArrowDown, 0.3);
+    assert_eq!(game.place(AMBER), amber);
+    assert_ne!(game.place(TEAL), teal);
+    // The other one's keys do not work in it.
+    game.tap(USE[TEAL]);
+    assert_eq!(game.run().journey, Journey::Rolling);
+    game.tap(KeyCode::Escape);
+    assert!(!game.res::<Menu>().is_open());
+
+    game.go_to(TEAL, Action::RouteTable);
+    game.tap(USE[TEAL]);
+    assert!(game.res::<Menu>().is_open());
+    game.tap(USE[TEAL]);
+    assert!(matches!(game.run().journey, Journey::Leg { .. }));
+}
+
+#[test]
+fn the_train_waits_for_both() {
+    let mut game = Game::together_at(Stop::Halt);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.run().crew[AMBER].bag = vec![Loot::Coal];
+    let coal = game.run().coal;
+    game.board(AMBER);
+    assert_eq!(game.run().coal, coal + 2);
+    game.wait(3.0);
+    assert_eq!(game.run().journey, Journey::Docked(Stop::Halt));
+    assert!(game.heard(Some(AMBER), "waits for Teal"));
+
+    // The first one can go out again.
+    game.step_out(AMBER);
+    game.board(TEAL);
+    assert_eq!(game.run().journey, Journey::Docked(Stop::Halt));
+    game.board(AMBER);
+    assert_eq!(game.run().journey, Journey::Rolling);
+    assert_eq!(game.run().trips, 1);
+}
+
+#[test]
+fn going_back_in_does_not_stop_the_storm() {
+    let mut game = Game::together_at(Stop::Halt);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.wait(5.0);
+    game.board(AMBER);
+    game.wait(5.0);
+    assert!(game.res::<Motion>().outside_for > 9.0);
+}
+
+#[test]
+fn the_storm_brings_company() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.app.world_mut().resource_mut::<Motion>().outside_for = 99.0;
+    game.wait(2.0);
+    assert!(game.heard(None, "The storm is here"));
+    assert_eq!(game.strangers().len(), 1);
+}
+
+#[test]
+fn two_people_keep_each_other_warm() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.put(TEAL, Vec2::new(5.5, 8.0), Vec2::X);
+    game.wait(4.0);
+    let close = 100.0 - game.run().crew[AMBER].warmth;
+    game.put(TEAL, Vec2::new(5.5, 1.0), Vec2::X);
+    let before = game.run().crew[AMBER].warmth;
+    game.wait(4.0);
+    let apart = before - game.run().crew[AMBER].warmth;
+    assert!(close < apart * 0.75, "{close} close, {apart} apart");
+}
+
+#[test]
+fn someone_in_the_snow_can_be_pulled_up() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.run().crew[TEAL].bag = vec![Loot::Coal, Loot::Scrap];
+    game.run().crew[TEAL].warmth = 0.01;
+    game.wait(0.2);
+    assert!(matches!(game.stance(TEAL), Stance::Down { .. }));
+    assert!(game.run().crew[TEAL].bag.is_empty());
+    assert_eq!(game.lying_around(Action::PickUp), 2);
+    assert!(game.heard(Some(AMBER), "Teal is down"));
+
+    let fallen = game.place(TEAL);
+    game.put(AMBER, fallen + Vec2::X * 1.2, Vec2::NEG_X);
+    game.frame();
+    let action = game.player(AMBER, |_, _, target| target.action);
+    assert_eq!(action, Some(Action::HelpUp), "over the things lying around");
+    let before = game.run().crew[AMBER].warmth;
+    game.hold(USE[AMBER], 1.6);
+    assert_eq!(game.stance(TEAL), Stance::Up);
+    let crew = game.run().crew.clone();
+    assert!((25.0..=30.0).contains(&crew[TEAL].warmth));
+    assert!(before - crew[AMBER].warmth > 11.0);
+    assert_eq!((crew[TEAL].tally.fell, crew[AMBER].tally.helped), (1, 1));
+    assert_eq!(game.lying_around(Action::HelpUp), 0);
+}
+
+#[test]
+fn someone_in_the_snow_can_crawl_home() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.run().crew[TEAL].warmth = 0.01;
+    game.put(TEAL, Vec2::new(6.4, DOOR_Y), Vec2::X);
+    game.wait(0.2);
+    // Up and left on the screen is towards the train.
+    game.press(KeyCode::ArrowUp);
+    game.press(KeyCode::ArrowLeft);
+    game.wait(2.0);
+    game.release(KeyCode::ArrowUp);
+    game.release(KeyCode::ArrowLeft);
+    game.tap(USE[TEAL]);
+    assert!(game.aboard(TEAL));
+    game.wait(3.0);
+    assert_eq!(game.stance(TEAL), Stance::Up);
+    assert_eq!(game.run().journey, Journey::Docked(Stop::Post));
+}
+
+#[test]
+fn someone_left_behind_lies_by_the_door() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.put(TEAL, Vec2::new(12.0, 6.0), Vec2::X);
+    game.run().crew[TEAL].warmth = 0.01;
+    game.wait(1.0);
+    game.board(AMBER);
+    game.wait(2.0);
+    assert_eq!(game.run().journey, Journey::Docked(Stop::Post));
+    game.wait(35.0);
+    assert_eq!(game.run().journey, Journey::Rolling);
+    assert!(game.aboard(TEAL));
+    assert!(game.heard(None, "Nobody carried Teal in"));
+    game.wait(4.0);
+    assert_eq!(game.stance(TEAL), Stance::Up);
+}
+
+#[test]
+fn when_both_fall_the_trip_is_over_and_the_run_is_not() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    for who in [AMBER, TEAL] {
+        game.run().crew[who].warmth = 0.01;
+    }
+    game.wait(5.0);
+    assert!(game.aboard(AMBER) && game.aboard(TEAL));
+    assert_eq!(
+        (game.stance(AMBER), game.stance(TEAL)),
+        (Stance::Up, Stance::Up)
+    );
+    assert_eq!(game.run().trips, 1);
+    assert_eq!(game.run().ending, None);
+}
+
+#[test]
+fn a_partner_can_hit_what_holds_you() {
+    let cost = |helped: bool| {
+        let mut game = Game::together_at(Stop::Post);
+        game.step_out(AMBER);
+        game.step_out(TEAL);
+        let amber = Vec2::new(7.0, 7.5);
+        game.put(AMBER, amber, Vec2::X);
+        game.put(TEAL, amber + Vec2::new(1.0, 3.5), Vec2::NEG_Y);
+        game.add_stranger(amber + Vec2::X, new_stranger(false));
+        game.wait(0.9);
+        assert!(game.player(AMBER, |player, _, _| player.held));
+        assert!(game.heard(Some(TEAL), "It has Amber"));
+        game.put(TEAL, amber + Vec2::new(1.0, 1.2), Vec2::NEG_Y);
+        game.frame();
+        if helped {
+            game.tap(HIT[TEAL]);
+            game.wait(0.1);
+            assert!(!game.player(AMBER, |player, _, _| player.held));
+        } else {
+            game.wait(0.8);
+        }
+        game.wait(1.6);
+        100.0 - game.run().crew[AMBER].warmth
+    };
+    let (helped, left_alone) = (cost(true), cost(false));
+    assert!(helped < 12.0, "{helped}");
+    assert!((24.0..34.0).contains(&left_alone), "{left_alone}");
+}
+
+#[test]
+fn hitting_a_friend_only_makes_them_stagger() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.put(AMBER, Vec2::new(7.0, 7.5), Vec2::X);
+    game.put(TEAL, Vec2::new(8.0, 7.5), Vec2::X);
+    game.frame();
+    let before = game.run().crew[TEAL].warmth;
+    game.tap(HIT[AMBER]);
+    assert!(game.player(TEAL, |player, _, _| player.dazed) > 0.0);
+    assert!(before - game.run().crew[TEAL].warmth < 0.5);
+    assert!(game.heard(Some(AMBER), "That was Teal"));
+}
+
+#[test]
+fn things_go_from_hand_to_hand() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.run().crew[AMBER].bag = vec![Loot::Scrap, Loot::Coal];
+    game.run().crew[TEAL].bag = vec![Loot::Scrap; 3];
+    game.tap(DROP[AMBER]);
+    assert_eq!(game.run().crew[TEAL].bag.last(), Some(&Loot::Coal));
+    // Now that bag is full, so the next one lands in the snow.
+    game.tap(DROP[AMBER]);
+    assert_eq!(game.run().crew[TEAL].bag.len(), 4);
+    assert_eq!(game.lying_around(Action::PickUp), 1);
+}
+
+#[test]
+fn two_pull_the_sledge_to_the_door() {
+    let seconds = |hands: usize| {
+        let mut game = Game::together_at(Stop::Post);
+        game.step_out(AMBER);
+        game.step_out(TEAL);
+        let start = Vec2::new(13.5, 6.5);
+        let world = game.app.world_mut();
+        let mut sledges = world.query_filtered::<&mut Pos, With<Sledge>>();
+        sledges.single_mut(world).expect("one sledge").tile = start;
+        for (who, use_key) in USE.into_iter().enumerate().take(hands) {
+            game.put(who, start + Vec2::new(-1.0, who as f32 * 0.6), Vec2::X);
+            game.frame();
+            game.tap(use_key);
+            assert!(game.player(who, |player, _, _| player.rope.is_some()));
+        }
+        // Up and left on the screen is towards the train.
+        for key in [
+            KeyCode::KeyW,
+            KeyCode::KeyA,
+            KeyCode::ArrowUp,
+            KeyCode::ArrowLeft,
+        ] {
+            game.press(key);
+        }
+        let scrap = game.run().scrap;
+        let mut seconds = 0.0;
+        while game.run().scrap == scrap {
+            game.frame();
+            for who in 0..2 {
+                game.run().crew[who].warmth = 100.0;
+            }
+            seconds += FRAME;
+            assert!(seconds < 30.0, "the sledge never arrives");
+        }
+        assert_eq!(game.run().scrap, scrap + 5);
+        assert!(game.player(AMBER, |player, _, _| player.rope.is_none()));
+        seconds
+    };
+    let (alone, together) = (seconds(1), seconds(2));
+    assert!(together < 5.0, "{together}");
+    assert!(alone > 2.0 * together, "{alone} against {together}");
+}
+
+/// Every sledge has to be able to reach the door, with room for the people in front of it.
+#[test]
+fn there_is_a_way_home_for_every_sledge() {
+    for stop in Stop::ALL {
+        let mut game = Game::together_at(stop);
+        let world = game.app.world_mut();
+        let mut sledges = world.query_filtered::<&Pos, With<Sledge>>();
+        let from = sledges.single(world).expect("one sledge").tile;
+        let door = Vec2::new(5.5, DOOR_Y + 0.5);
+        let ground = game.res::<Ground>();
+        let mut at = from;
+        let mut seen = HashSet::new();
+        while at.distance(door) > 1.2 {
+            assert!(
+                seen.insert(at.floor().as_ivec2()),
+                "{stop:?} goes in circles"
+            );
+            at = ground.next_step(at, door, false).expect("a way");
+        }
+    }
+}
+
+#[test]
+fn only_the_owner_knows_a_thing() {
+    let mut game = Game::together();
+    // The chair is Amber's.
+    let world = game.app.world_mut();
+    let mut items = world.query::<(&Item, &Pos)>();
+    let chair = items
+        .iter(world)
+        .find(|(item, _)| item.belonging == 0)
+        .map(|(_, pos)| pos.tile)
+        .expect("a chair");
+    game.stand_before(TEAL, chair);
+    game.tap(USE[TEAL]);
+    assert!(game.heard(Some(TEAL), "Only Amber knows"));
+    game.put(TEAL, Vec2::new(2.0, 8.0), Vec2::X);
+    game.stand_before(AMBER, chair);
+    game.tap(USE[AMBER]);
+    assert!(game.heard(Some(AMBER), "One leg is short"));
+
+    game.hold(HIT[AMBER], 1.0);
+    assert!(game.run().lost_belongings.is_empty(), "not before a trip");
+    game.run().trips = 1;
+    game.hold(HIT[AMBER], 1.0);
+    assert_eq!(game.run().lost_belongings, [0]);
+    assert_eq!(
+        (game.run().max_warmth(AMBER), game.run().max_warmth(TEAL)),
+        (88.0, 100.0)
+    );
+}
+
+#[test]
+fn sleep_takes_two() {
+    let mut game = Game::together();
+    game.run().depart(Destination::Stop(Stop::Halt));
+    game.wait(2.0);
+    game.go_to(AMBER, Action::Bunk);
+    game.tap(USE[AMBER]);
+    game.wait(4.0);
+    assert!(matches!(game.run().journey, Journey::Leg { left, .. } if left > 30.0));
+    assert!(game.heard(Some(TEAL), "Amber wants to sleep"));
+    game.go_to(TEAL, Action::Bunk);
+    game.tap(USE[TEAL]);
+    game.wait(3.2);
+    assert!(matches!(game.run().journey, Journey::Leg { left, .. } if left < 12.0));
+}
+
+#[test]
+fn it_wears_a_coat_until_it_is_hit() {
+    let mut game = Game::together();
+    game.run().intruder = Some(Intruder::Posing {
+        belonging: 2,
+        disguise: Disguise::Double(0),
+        tunnels: 1,
+        stolen: 3,
+    });
+    game.run().trips = 3;
+    game.wait(0.1);
+    for who in [AMBER, TEAL] {
+        game.put(who, Vec2::new(2.0, 1.5 + who as f32), Vec2::Y);
+    }
+    game.run().depart(Destination::Stop(Stop::Halt));
+    game.wait(17.5);
+    assert!(game.heard(None, "Count yourselves"));
+    let coats = game.strangers();
+    assert!(matches!(coats[..], [Some(_)]), "{coats:?}");
+
+    let coal = game.run().coal;
+    game.run().has_bar = true;
+    for _ in 0..200 {
+        // Face it, whoever it goes for.
+        let world = game.app.world_mut();
+        let mut strangers = world.query_filtered::<&Pos, With<Stranger>>();
+        let Some(at) = strangers.iter(world).next().map(|pos| pos.tile) else {
+            break;
+        };
+        for (who, hit) in HIT.into_iter().enumerate() {
+            let away = (game.place(who) - at).normalize_or(Vec2::NEG_Y);
+            game.put(who, at + away, -away);
+            game.run().crew[who].warmth = 100.0;
+            game.press(hit);
+        }
+        game.frame();
+        for hit in HIT {
+            game.release(hit);
+        }
+        game.wait(0.1);
+    }
+    assert!(game.strangers().is_empty());
+    assert_eq!(game.run().intruder, None);
+    assert_eq!(game.run().coal, coal + 3);
+}
+
+#[test]
+fn both_down_aboard_with_it_ends_the_run() {
+    let mut game = Game::together();
+    game.run().intruder = Some(Intruder::Loose {
+        stolen: 0,
+        in_a_coat: false,
+    });
+    game.add_stranger(Vec2::new(2.5, 8.0), new_stranger(true));
+    game.run().crew[AMBER].warmth = 0.0;
+    game.wait(0.1);
+    assert_eq!(game.run().ending, None);
+    assert!(matches!(game.stance(AMBER), Stance::Down { .. }));
+    game.run().crew[TEAL].warmth = 0.0;
+    game.wait(0.1);
+    assert_eq!(game.run().ending, Some(Ending::Taken));
+    assert_eq!(*game.res::<State<Screen>>().get(), Screen::Over);
+}
+
+#[test]
+fn each_of_two_chooses_a_kit() {
+    let mut game = Game::begin(KeyCode::KeyC);
+    let page = |game: &Game| {
+        let menu = game.res::<Menu>();
+        (menu.kind, menu.who)
+    };
+    assert_eq!(page(&game), (Some(MenuKind::Kit), AMBER));
+    // Teal cannot choose for Amber.
+    game.tap(USE[TEAL]);
+    assert_eq!(page(&game), (Some(MenuKind::Kit), AMBER));
+    game.tap(KeyCode::KeyD);
+    game.tap(USE[AMBER]);
+    assert_eq!(page(&game), (Some(MenuKind::Kit), TEAL));
+    game.tap(KeyCode::ArrowRight);
+    game.tap(KeyCode::ArrowRight);
+    game.tap(USE[TEAL]);
+    assert!(!game.res::<Menu>().is_open());
+    let gear = [AMBER, TEAL].map(|who| game.run().crew[who].gear);
+    assert_eq!(gear, [[1, 2, 0], [1, 1, 1]]);
+}
+
+#[test]
+fn gear_goes_from_belt_to_belt() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    let cans = |game: &mut Game| [AMBER, TEAL].map(|who| game.run().crew[who].count(Gear::FireCan));
+    assert_eq!(cans(&mut game), [0, 2]);
+    game.put(AMBER, Vec2::new(6.0, 9.0), Vec2::X);
+    game.put(TEAL, Vec2::new(6.0, 2.0), Vec2::X);
+    game.tap(FIRE_CAN[AMBER]);
+    assert_eq!(cans(&mut game), [0, 2], "too far away");
+    game.put(TEAL, Vec2::new(6.0, 8.0), Vec2::X);
+    game.tap(FIRE_CAN[AMBER]);
+    assert_eq!(cans(&mut game), [1, 1]);
+    assert!(game.heard(Some(AMBER), "Teal hands you a fire can"));
+    game.tap(FIRE_CAN[AMBER]);
+    assert_eq!(cans(&mut game), [0, 1]);
+}
+
+#[test]
+fn a_fire_can_warms_both() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.put(AMBER, Vec2::new(8.0, 7.0), Vec2::X);
+    game.put(TEAL, Vec2::new(8.0, 8.0), Vec2::X);
+    for who in [AMBER, TEAL] {
+        game.run().crew[who].warmth = 50.0;
+    }
+    game.tap(FIRE_CAN[TEAL]);
+    game.wait(3.0);
+    let world = game.app.world_mut();
+    assert_eq!(world.query::<&BurningCan>().iter(world).count(), 1);
+    for who in [AMBER, TEAL] {
+        let warmth = game.run().crew[who].warmth;
+        assert!(warmth > 52.0, "{warmth}");
+    }
+}
+
+#[test]
+fn a_bell_line_of_either_trips_a_stranger() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.put(AMBER, Vec2::new(8.0, 7.5), Vec2::X);
+    game.put(TEAL, Vec2::new(7.0, 7.5), Vec2::X);
+    game.tap(BELL_LINE[TEAL]);
+    assert!(game.heard(Some(TEAL), "Amber hands you a bell line"));
+    game.put(TEAL, Vec2::new(8.6, 7.5), Vec2::X);
+    game.tap(BELL_LINE[TEAL]);
+    let world = game.app.world_mut();
+    assert_eq!(world.query::<&BellWire>().iter(world).count(), 1);
+}
+
+#[test]
+fn each_has_their_own_frostbite() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.put(AMBER, Vec2::new(6.0, 2.0), Vec2::X);
+    game.put(TEAL, Vec2::new(6.0, 9.0), Vec2::X);
+    game.run().crew[TEAL].warmth = 12.0;
+    game.wait(4.0);
+    let limits = [game.run().max_warmth(AMBER), game.run().max_warmth(TEAL)];
+    assert_eq!(limits, [100.0, 96.0]);
+    assert!(game.heard(Some(TEAL), "Two fingers"));
+    let world = game.app.world_mut();
+    let mut exposures = world.query::<(&Player, &Exposure)>();
+    for (player, exposure) in exposures.iter(world) {
+        assert_eq!(exposure.air, Air::Open);
+        assert_eq!(exposure.ice > 0.1, player.who == TEAL);
+    }
+
+    game.board(TEAL);
+    game.board(AMBER);
+    game.run().depart(Destination::Stop(Stop::Halt));
+    game.wait(2.0);
+    for who in [AMBER, TEAL] {
+        game.go_to(who, Action::Bunk);
+        game.tap(USE[who]);
+    }
+    game.wait(5.0);
+    assert_eq!(game.run().max_warmth(TEAL), 100.0);
+}
+
+/// Someone who has fallen lives longer by a fire, so the other one can go for help.
+#[test]
+fn a_fire_keeps_someone_who_fell() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    game.put(AMBER, Vec2::new(8.0, 7.0), Vec2::X);
+    game.put(TEAL, Vec2::new(8.0, 8.0), Vec2::X);
+    game.tap(FIRE_CAN[TEAL]);
+    game.run().crew[AMBER].warmth = -5.0;
+    game.wait(0.1);
+    let left = |game: &mut Game| match game.stance(AMBER) {
+        Stance::Down { left } => left,
+        other => panic!("{other:?}"),
+    };
+    let before = left(&mut game);
+    game.wait(3.0);
+    assert_eq!(left(&mut game), before);
+}
+
+#[test]
+fn starting_over_leaves_nobody_behind() {
+    let mut game = Game::together_at(Stop::Halt);
+    game.step_out(TEAL);
+    game.tap(KeyCode::Escape);
+    game.tap(KeyCode::Digit2);
+    game.wait(0.2);
+    assert_eq!(*game.res::<State<Screen>>().get(), Screen::Title);
+    let world = game.app.world_mut();
+    assert_eq!(world.query::<&Player>().iter(world).count(), 1);
+    assert_eq!(world.query::<&AtStop>().iter(world).count(), 0);
+    assert_eq!(world.query::<&Container>().iter(world).count(), 0);
+    game.tap(KeyCode::KeyE);
+    game.wait(0.2);
+    assert_eq!(game.run().crew.len(), 1);
+    assert!(game.res::<Menu>().is_open());
+}
+
+/// Two people who press everything for some minutes. Nothing may break, whatever they do.
+#[test]
+fn two_people_press_everything() {
+    let keys = [
+        KeyCode::KeyW,
+        KeyCode::KeyA,
+        KeyCode::KeyS,
+        KeyCode::KeyD,
+        KeyCode::ArrowUp,
+        KeyCode::ArrowDown,
+        KeyCode::ArrowLeft,
+        KeyCode::ArrowRight,
+        USE[0],
+        USE[1],
+        USE[0],
+        USE[1],
+        HIT[0],
+        HIT[1],
+        FLARE[0],
+        FLARE[1],
+        FIRE_CAN[0],
+        FIRE_CAN[1],
+        BELL_LINE[0],
+        BELL_LINE[1],
+        DROP[0],
+        DROP[1],
+        KeyCode::Digit1,
+    ];
+    let (mut trips, mut fell) = (0, 0);
+    for seed in 0..6 {
+        let mut rng = fastrand::Rng::with_seed(seed);
+        let mut game = Game::begin(KeyCode::Digit3);
+        for round in 0..400 {
+            let stop = Stop::ALL[round % 3];
+            if game.run().journey == Journey::Rolling && round % 10 == 0 {
+                game.run().coal = 20;
+                game.run().depart(Destination::Stop(stop));
+            }
+            for _ in 0..4 {
+                let key = keys[rng.usize(0..keys.len())];
+                if rng.bool() {
+                    game.press(key);
+                } else {
+                    game.release(key);
+                }
+            }
+            game.wait(rng.f32());
+            if *game.res::<State<Screen>>().get() != Screen::Playing {
+                break;
+            }
+            let run = game.run();
+            for (who, person) in run.crew.iter().enumerate() {
+                assert!(person.bag.len() <= person.bag_size());
+                assert!(person.warmth <= run.max_warmth(who) + 0.01);
+            }
+            for who in 0..2 {
+                assert!(game.place(who).is_finite());
+            }
+        }
+        game.send_strangers_away();
+        let run = game.run();
+        trips += run.trips - 2.min(run.trips);
+        fell += run.crew.iter().map(|person| person.tally.fell).sum::<u32>();
+    }
+    assert!(trips > 0 && fell > 0, "{trips} trips, {fell} falls");
+}

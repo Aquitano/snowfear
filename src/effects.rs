@@ -7,13 +7,26 @@ use crate::{
     iso::{Layer, Nudge, Pos},
 };
 
-/// A line of text for the player.
+/// A line of text for everybody, or for one player.
 #[derive(Message, Clone)]
-pub struct Say(pub String);
+pub struct Say {
+    pub line: String,
+    pub to: Option<usize>,
+}
 
 impl Say {
     pub fn new(line: impl Into<String>) -> Self {
-        Self(line.into())
+        Self {
+            line: line.into(),
+            to: None,
+        }
+    }
+
+    pub fn to(who: usize, line: impl Into<String>) -> Self {
+        Self {
+            line: line.into(),
+            to: Some(who),
+        }
     }
 }
 
