@@ -9,7 +9,7 @@ use crate::{
     iso::{Layer, Nudge, Pos},
     player::Player,
     run::{Journey, Loot, Run},
-    sound::Cue,
+    sound::{By, Cue},
     train::{DOOR_Y, TRAIN_WIDTH},
 };
 
@@ -72,7 +72,7 @@ pub fn haul(
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
     mut sledges: Query<(
         Entity,
         &mut Sledge,
@@ -104,7 +104,6 @@ pub fn haul(
         if !pulled || pos.tile.distance(door) > LOADING_REACH {
             continue;
         }
-        cues.write(Cue::Found);
         let what = match sledge.load {
             Loot::Coal => {
                 run.coal += sledge.amount;
@@ -119,12 +118,13 @@ pub fn haul(
             if player.rope == Some(entity) {
                 player.rope = None;
                 run.crew[player.who].tally.carried += 1;
+                effects.jolt(player.who, 2.5);
+                cues.write(By(player.who, Cue::Found));
             }
         }
         commands.entity(entity).despawn();
         let snow = Color::srgb_u8(214, 220, 224);
         spray(&mut commands, &art, *pos, Layer::NearSide, snow, 18);
-        effects.jolt = 2.5;
         say.write(Say::new(format!(
             "The sledge is empty. +{} {what}.",
             sledge.amount

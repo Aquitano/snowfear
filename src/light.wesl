@@ -14,9 +14,6 @@ struct Lighting {
     canvas: vec4<f32>,
     // Number of lights, seconds.
     count: vec4<f32>,
-    // Direction towards the second view with y up, half the width of the line, and which view this
-    // is: 0 for the only one, else 1 or 2.
-    split: vec4<f32>,
     lights: array<Light, 24>,
 }
 
@@ -47,12 +44,6 @@ fn ice(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let size = lighting.canvas.xy;
     let pixel = floor(mesh.uv * size);
-    let split = lighting.split;
-    let side = dot((pixel + 0.5 - size / 2.0) * vec2<f32>(1.0, -1.0), split.xy);
-    // The second view lies on top of the first one and leaves its side free.
-    if split.w > 1.5 && side < 0.0 {
-        discard;
-    }
     let scene = textureSampleLevel(canvas, canvas_sampler, (pixel + 0.5) / size, 0.0).rgb;
 
     var light = lighting.ambient.rgb;
@@ -77,8 +68,5 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     color = ice(color, pixel);
 
     color *= 1.0 - smoothstep(0.6, 1.5, length(center)) * 0.6;
-    if split.w > 0.5 && abs(side) < split.z {
-        color = vec3<f32>(0.004, 0.006, 0.012);
-    }
     return vec4<f32>(color * (1.0 - lighting.canvas.w), 1.0);
 }

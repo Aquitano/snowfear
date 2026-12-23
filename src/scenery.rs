@@ -6,9 +6,9 @@ use crate::{
     art::{Art, CONIFERS, GROUND_CHUNK, Look, MAST_SPACING, TRACK_EDGE},
     effects::Particle,
     ground::Ground,
-    iso::{Layer, Nudge, Pos, unproject},
+    iso::{Layer, Nudge, Pos},
     journey::Motion,
-    view::Views,
+    view::Focus,
 };
 
 const BEHIND: f32 = 60.0;
@@ -194,11 +194,11 @@ pub fn pass_by(
 
 pub fn repeat_ground(
     motion: Res<Motion>,
-    views: Res<Views>,
+    focus: Res<Focus>,
     mut chunks: Query<(&Repeating, &mut Pos)>,
 ) {
     let scroll = motion.odometer.rem_euclid(GROUND_CHUNK);
-    let home = ((unproject(views.middle()) - Vec2::Y * scroll) / GROUND_CHUNK).floor();
+    let home = ((focus.0 - Vec2::Y * scroll) / GROUND_CHUNK).floor();
     for (chunk, mut pos) in &mut chunks {
         let x = if chunk.track {
             -TRACK_EDGE

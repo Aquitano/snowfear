@@ -7,14 +7,14 @@ use crate::{
     gear::{BurningCan, Gear},
     ground::Ground,
     iso::{Layer, Pos},
-    menu::Menu,
+    menu::Menus,
     player::{BurningFlare, Player, direction_index, drop_loot},
     run::{Intruder, Journey, NAMES, Run},
-    sound::Cue,
+    sound::{By, Cue, CueAt},
     traces::Treads,
 };
 
-#[derive(Component)]
+#[derive(Component, Debug)]
 pub struct Stranger {
     pub aboard: bool,
     /// The player whose looks it has taken, until something touches it.
@@ -27,7 +27,7 @@ pub struct Stranger {
     think_in: f32,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Debug)]
 enum Mood {
     Idle(f32),
     Hunting,
@@ -141,7 +141,8 @@ pub fn hunt(
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    (mut cues, mut cues_there): (MessageWriter<By>, MessageWriter<CueAt>),
+    mut menus: ResMut<Menus>,
     mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
     flares: Query<&Pos, (With<BurningFlare>, Without<Stranger>)>,
     fires: Query<&Pos, (With<BurningCan>, Without<Stranger>)>,
@@ -164,7 +165,10 @@ pub fn hunt(
             continue;
         }
         if stranger.health <= 0 {
-            cues.write(Cue::StrangerFalls);
+            cues_there.write(CueAt {
+                cue: Cue::StrangerFalls,
+                tile: pos.tile,
+            });
             commands.entity(entity).despawn();
             let layer = if stranger.aboard {
                 Layer::Train
@@ -179,7 +183,7 @@ pub fn hunt(
                 Color::srgb_u8(214, 220, 224),
                 40,
             );
-            effects.jolt = 3.0;
+            effects.jolt_all(3.0);
             if stranger.aboard {
                 if let Some(Intruder::Loose { stolen, .. }) = run.intruder {
                     run.coal += stolen;
@@ -233,10 +237,11 @@ pub fn hunt(
                     Some((player, _)) if together && player.slips_for > 0.0 => Mood::Stunned(1.1),
                     Some((mut player, _)) if together => {
                         player.slips_for = SLIPS_SECONDS;
-                        cues.write(Cue::Grabbed);
-                        effects.jolt = 5.0;
+                        cues.write(By(player.who, Cue::Grabbed));
+                        effects.jolt(player.who, 5.0);
                         player.rope = None;
                         for helper in on_their_feet.iter().filter(|who| **who != player.who) {
+                            menus.0[*helper].look_up();
                             say.write(Say::to(
                                 *helper,
                                 format!("It has {}. Hit it.", NAMES[player.who]),
@@ -246,9 +251,9 @@ pub fn hunt(
                     }
                     Some((mut player, at)) => {
                         run.crew[player.who].warmth -= GRAB_COLD;
-                        cues.write(Cue::Grabbed);
+                        cues.write(By(player.who, Cue::Grabbed));
                         shake_off(&mut commands, &art, &mut run, &mut player, at);
-                        effects.jolt = 5.0;
+                        effects.jolt(player.who, 5.0);
                         Mood::Stunned(1.1)
                     }
                     None => Mood::Stunned(1.1),
@@ -260,7 +265,7 @@ pub fn hunt(
                     player.slips_for = SLIPS_SECONDS;
                     player.dazed = player.dazed.max(0.1);
                     run.crew[who].warmth -= HOLD_COLD_PER_SECOND * dt;
-                    effects.jolt = effects.jolt.max(0.8);
+                    effects.jolt(who, 0.8);
                     if left > 0.0 {
                         Mood::Holding(left - dt, who)
                     } else {
@@ -378,7 +383,7 @@ pub fn burn_stranger(
     mut commands: Commands,
     art: Res<Art>,
     mut run: ResMut<Run>,
-    menu: Res<Menu>,
+    menu: Res<Menus>,
     players: Query<(&Player, &Pos, &Controls)>,
     mut strangers: Query<(&mut Stranger, &Pos)>,
 ) {

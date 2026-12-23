@@ -162,6 +162,12 @@ pub struct Tally {
     pub helped: u32,
 }
 
+impl Default for Person {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Person {
     fn new() -> Self {
         Self {
@@ -213,7 +219,7 @@ impl Person {
     }
 }
 
-#[derive(Resource)]
+#[derive(Resource, Debug)]
 pub struct Run {
     pub coal: u32,
     pub scrap: u32,

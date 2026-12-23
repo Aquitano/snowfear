@@ -9,10 +9,10 @@ use crate::{
     ground::Ground,
     interact::{Action, Target},
     iso::{Layer, Pos, screen_to_tile_direction},
-    menu::Menu,
+    menu::Menus,
     run::{Loot, NAMES, Run},
     sledge,
-    sound::Cue,
+    sound::{By, Cue},
     stops::Smashable,
     strangers::Stranger,
     traces::Treads,
@@ -20,7 +20,7 @@ use crate::{
     view::Glow,
 };
 
-#[derive(Component)]
+#[derive(Component, Clone, Debug)]
 pub struct Player {
     /// Place in the crew. The first player is 0.
     pub who: usize,
@@ -51,6 +51,12 @@ pub enum Stance {
     },
     /// Nobody came. The train may leave.
     Lost,
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self::new(0)
+    }
 }
 
 impl Player {
@@ -173,7 +179,7 @@ pub fn walk(
     time: Res<Time>,
     ground: Res<Ground>,
     run: Res<Run>,
-    menu: Res<Menu>,
+    menu: Res<Menus>,
     mut players: Query<(&mut Player, &mut Pos, &Controls)>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -236,10 +242,10 @@ pub fn swing(
     mut commands: Commands,
     art: Res<Art>,
     mut run: ResMut<Run>,
-    menu: Res<Menu>,
+    menu: Res<Menus>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
     mut players: Query<(&mut Player, &Pos, &Controls), Without<Stranger>>,
     mut strangers: Query<(&mut Stranger, &mut Pos)>,
     smashables: Query<(Entity, &Pos), (With<Smashable>, Without<Stranger>, Without<Player>)>,
@@ -263,7 +269,7 @@ pub fn swing(
 
     let mut broken = Vec::new();
     for (who, aboard, facing, from) in swings {
-        cues.write(Cue::Swing);
+        cues.write(By(who, Cue::Swing));
         let in_reach = |target: Vec2| swing_reaches(from, facing, target);
         for (mut stranger, mut at) in &mut strangers {
             if stranger.aboard == aboard && in_reach(at.tile) {
@@ -278,8 +284,8 @@ pub fn swing(
                     Color::srgb_u8(200, 210, 220),
                     10,
                 );
-                effects.jolt = 2.0;
-                cues.write(Cue::Hit);
+                effects.jolt(who, 2.0);
+                cues.write(By(who, Cue::Hit));
             }
         }
         for (mut other, at, _) in &mut players {
@@ -288,8 +294,9 @@ pub fn swing(
             if hit && other.is_up() && !other.held {
                 other.dazed = 0.35;
                 other.rope = None;
-                effects.jolt = 1.5;
-                cues.write(Cue::Hit);
+                effects.jolt(who, 1.5);
+                effects.jolt(other.who, 1.5);
+                cues.write(By(who, Cue::Hit));
                 say.write(Say::to(who, format!("That was {}.", NAMES[other.who])));
             }
         }
@@ -311,8 +318,8 @@ pub fn swing(
                 Color::srgb_u8(156, 106, 67),
                 14,
             );
-            effects.jolt = 1.5;
-            cues.write(Cue::Smash);
+            effects.jolt(who, 1.5);
+            cues.write(By(who, Cue::Smash));
             let found = match run.rng.u8(0..10) {
                 0..=3 => Some(Loot::Scrap),
                 4..=5 => Some(Loot::Coal),
@@ -358,8 +365,8 @@ pub fn use_bag(
     mut commands: Commands,
     art: Res<Art>,
     mut run: ResMut<Run>,
-    mut cues: MessageWriter<Cue>,
-    menu: Res<Menu>,
+    mut cues: MessageWriter<By>,
+    menu: Res<Menus>,
     mut say: MessageWriter<Say>,
     players: Query<(&Player, &Pos, &Controls)>,
 ) {
@@ -375,7 +382,7 @@ pub fn use_bag(
         let Some(loot) = run.crew[who].bag.pop() else {
             continue;
         };
-        cues.write(Cue::Drop);
+        cues.write(By(who, Cue::Drop));
         let taker = other_than(&crew, who).filter(|other| {
             other.can_hand_over(false, pos.tile) && !run.crew[other.who].is_bag_full()
         });
@@ -439,7 +446,7 @@ pub fn help_up(
     mut commands: Commands,
     time: Res<Time>,
     mut run: ResMut<Run>,
-    menu: Res<Menu>,
+    menu: Res<Menus>,
     mut say: MessageWriter<Say>,
     mut players: Query<(Entity, &mut Player, &Controls, &mut Target)>,
 ) {

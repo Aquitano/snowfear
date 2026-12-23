@@ -4,13 +4,15 @@ use bevy::prelude::*;
 
 use crate::{
     art::Art,
-    cold::{Exposure, STORM_AFTER},
+    cold::STORM_AFTER,
     effects::{Effects, Say},
     ground::Ground,
     interact::Action,
-    iso::{Pos, project, unproject},
-    menu::Menu,
+    iso::Pos,
+    menu::Menus,
+    own::Own,
     player::{Player, Stance, stand_up},
+    ride::Ride,
     run::{
         CROSSING_SECONDS, Destination, Ending, Intruder, Journey, LEG_SECONDS, NAMES, Run, Screen,
     },
@@ -18,7 +20,7 @@ use crate::{
     stops::{AtStop, Stop, bounds, indoors, spawn_stop},
     strangers::{Stranger, new_stranger, spawn_stranger},
     train::{BELONGINGS, DOOR_Y, TRAIN_WIDTH},
-    view::{Mood, Views, frame_two},
+    view::{Focus, Mood},
 };
 
 pub const TOP_SPEED: f32 = 7.0;
@@ -393,7 +395,7 @@ pub fn finish(run: Res<Run>, blackout: Res<Blackout>, mut screen: ResMut<NextSta
 }
 
 /// How far into a tunnel the train is, 0 to 1.
-fn tunnel_darkness(journey: Journey) -> f32 {
+pub fn tunnel_darkness(journey: Journey) -> f32 {
     let Journey::Leg { to, left } = journey else {
         return 0.0;
     };
@@ -410,77 +412,56 @@ pub fn set_mood(
     run: Res<Run>,
     motion: Res<Motion>,
     blackout: Res<Blackout>,
+    own: Res<Own>,
     mut effects: ResMut<Effects>,
-    players: Query<(&Player, &Pos, &Exposure)>,
     mut mood: ResMut<Mood>,
-    mut views: ResMut<Views>,
+    mut focus: ResMut<Focus>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let title = *screen.get() == Screen::Title;
-    let tunnel = tunnel_darkness(run.journey);
-    mood.tunnel = tunnel;
-
+    let (aboard, at) = match title {
+        false => (own.player.aboard, own.tile),
+        true => (false, Vec2::new(6.0, -8.5)),
+    };
     let storm = ((motion.outside_for - STORM_AFTER) / 8.0).clamp(0.0, 1.0);
     let dusk = Vec3::new(0.21, 0.30, 0.42) * (0.55 + 0.9 * daylight(run.hour));
-    let dusk = dusk.lerp(Vec3::new(0.12, 0.17, 0.25), storm);
-    let ambient = |aboard: bool| {
-        let light = if aboard {
-            Vec3::new(0.13, 0.18, 0.28)
-        } else {
-            dusk
-        };
-        light * (1.0 - tunnel * 0.97)
+    let ambient = if aboard {
+        Vec3::new(0.13, 0.18, 0.28)
+    } else {
+        dusk.lerp(Vec3::new(0.12, 0.17, 0.25), storm)
     };
-    let mut crew: Vec<(usize, Vec2, bool, f32)> = players
-        .iter()
-        .map(|(player, pos, exposure)| {
-            let at = project(pos.tile, 0.0);
-            (player.who, at, player.aboard, exposure.ice)
-        })
-        .collect();
-    crew.sort_by_key(|(who, ..)| *who);
-
-    let goals = match crew.as_slice() {
-        [(_, first, ..), (_, second, ..)] if !title => {
-            let framing = frame_two(*first, *second, views.size);
-            views.toward_second = framing.toward_second;
-            framing.centers
-        }
-        [(_, alone, ..), ..] if !title => [*alone; 2],
-        _ => [project(Vec2::new(6.0, -8.5), 0.0); 2],
-    };
-    for (view, (_, at, aboard, ice)) in views.eyes.iter_mut().zip(&crew) {
-        view.player = *at;
-        view.aboard = *aboard && !title;
-        view.ambient = ambient(view.aboard);
-        view.cold = *ice;
-    }
-    for (view, goal) in views.eyes.iter_mut().zip(goals) {
-        let jump = unproject(view.center - goal).length() > 14.0;
-        let follow = if jump || title {
-            1.0
-        } else {
-            1.0 - (-7.0 * dt).exp()
-        };
-        view.center = view.center.lerp(goal, follow);
-    }
-    views.settle(crew.len() > 1 && !title);
-
+    let tunnel = tunnel_darkness(run.journey);
+    mood.tunnel = tunnel;
+    mood.ambient = ambient * (1.0 - tunnel * 0.97);
     let settled = (mood.fade - dt * 2.6).max(0.0);
     mood.fade = blackout
         .darkness()
         .max(if blackout.is_running() { 0.0 } else { settled });
-    effects.jolt = (effects.jolt - dt * 9.0).max(0.0);
-    mood.shake = effects.jolt;
+    for jolt in &mut effects.jolts {
+        *jolt = (*jolt - dt * 9.0).max(0.0);
+    }
+    mood.shake = effects.jolts[own.player.who];
+
+    let jump = focus.0.distance(at) > 14.0;
+    let follow = if jump || title {
+        1.0
+    } else {
+        1.0 - (-7.0 * dt).exp()
+    };
+    focus.0 = focus.0.lerp(at, follow);
 }
 
 pub fn reset(
     mut motion: ResMut<Motion>,
     mut blackout: ResMut<Blackout>,
     mut ground: ResMut<Ground>,
-    mut menu: ResMut<Menu>,
+    mut ride: ResMut<Ride>,
+    mut effects: ResMut<Effects>,
+    mut menus: ResMut<Menus>,
 ) {
-    *menu = Menu::default();
+    *menus = Menus::default();
+    *ride = Ride::default();
+    *effects = Effects::default();
     *motion = Motion {
         speed: TOP_SPEED,
         stop_offset: STOP_APPEARS_AT + 1.0,

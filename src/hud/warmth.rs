@@ -5,18 +5,18 @@ use bevy::prelude::*;
 use super::enamel::draw;
 use crate::{
     art::{palette::*, raster::Ramp, raster::tone},
-    cold::{Air, Exposure, Stage},
-    player::Player,
+    cold::{Air, Stage},
+    own::Own,
     run::{Run, Screen},
     strangers::Stranger,
 };
 
-/// Around the gauge of a player.
+/// Around the gauge and what is written next to it.
 #[derive(Component)]
-pub struct WarmthPanel(pub usize);
+pub struct WarmthPanel;
 
 #[derive(Component)]
-pub struct Dial(pub usize);
+pub struct Dial;
 
 pub const DIAL_SIZE: u32 = 43;
 const MARKS: [f32; 3] = [15.0, 35.0, 60.0];
@@ -51,103 +51,90 @@ pub fn show_warmth(
     time: Res<Time>,
     run: Res<Run>,
     screen: Res<State<Screen>>,
-    players: Query<(&Player, &Exposure)>,
+    own: Res<Own>,
     strangers: Query<&Stranger>,
     mut images: ResMut<Assets<Image>>,
-    mut dials: Query<(&Dial, &ImageNode, &mut UiTransform)>,
-    mut panels: Query<(&WarmthPanel, &mut Node)>,
-    mut watches: Local<[Watch; 2]>,
+    mut dial: Single<(&ImageNode, &mut UiTransform), With<Dial>>,
+    mut panel: Single<&mut Node, With<WarmthPanel>>,
+    mut watch: Local<Watch>,
 ) {
     let dt = time.delta_secs();
+    let limit = run.max_warmth(own.player.who);
+    if *screen.get() != Screen::Playing {
+        *watch = Watch {
+            warmth: own.person.warmth,
+            limit,
+            ..default()
+        };
+        return;
+    }
+    let change = own.person.warmth - watch.warmth;
+    if change < -BITE {
+        watch.lost_from = watch.warmth;
+        watch.bitten = BITE_SHOWS;
+    }
+    watch.bitten = (watch.bitten - dt).max(0.0);
+    if watch.bitten == 0.0 {
+        watch.lost_from = (watch.lost_from - 60.0 * dt).max(own.person.warmth);
+    }
+
+    let outside = !own.player.aboard;
     let in_danger = strangers.iter().any(|stranger| stranger.aboard);
-    for (player, exposure) in &players {
-        let who = player.who;
-        let warmth = run.crew[who].warmth;
-        let watch = &mut watches[who];
-        let limit = run.max_warmth(who);
-        if *screen.get() != Screen::Playing {
-            *watch = Watch {
-                warmth,
-                limit,
-                ..default()
-            };
-            continue;
-        }
-        let change = warmth - watch.warmth;
-        if change < -BITE {
-            watch.lost_from = watch.warmth;
-            watch.bitten = BITE_SHOWS;
-        }
-        watch.bitten = (watch.bitten - dt).max(0.0);
-        if watch.bitten == 0.0 {
-            watch.lost_from = (watch.lost_from - 60.0 * dt).max(warmth);
-        }
+    watch.stays = (watch.stays - dt).max(0.0);
+    if outside || in_danger || change < 0.0 || own.person.warmth < limit - 0.1 {
+        watch.stays = watch.stays.max(STAYS_WHEN_WELL);
+    }
+    if limit < watch.limit || outside && limit < 100.0 {
+        watch.stays = STAYS_AFTER_A_LOSS;
+    }
+    watch.limit = limit;
+    let display = if watch.stays > 0.0 {
+        Display::Flex
+    } else {
+        Display::None
+    };
+    if panel.display != display {
+        panel.display = display;
+    }
 
-        let outside = !player.aboard;
-        watch.stays = (watch.stays - dt).max(0.0);
-        if outside || in_danger || change < 0.0 || warmth < limit - 0.1 {
-            watch.stays = watch.stays.max(STAYS_WHEN_WELL);
-        }
-        if limit < watch.limit || outside && limit < 100.0 {
-            watch.stays = STAYS_AFTER_A_LOSS;
-        }
-        watch.limit = limit;
-        let display = if watch.stays > 0.0 {
-            Display::Flex
+    let shake = if watch.bitten > 0.0 {
+        let swing = (watch.bitten * 70.0).sin() * watch.bitten * 6.0;
+        Val2::px(swing.round(), 0.0)
+    } else {
+        Val2::ZERO
+    };
+    let (picture, transform) = &mut *dial;
+    if transform.translation != shake {
+        transform.translation = shake;
+    }
+
+    let speed = match own.exposure.per_second.abs() {
+        ..1.0 => 1,
+        ..4.0 => 2,
+        _ => 3,
+    };
+    let trend = match change {
+        _ if watch.bitten > 0.0 => -3,
+        0.0 => 0,
+        0.0.. => speed,
+        _ => -speed,
+    };
+    let numb = Stage::of(own.person.warmth) == Stage::Numb;
+    let reading = Reading {
+        level: own.person.warmth.ceil() as i32,
+        limit: limit.round() as i32,
+        lost_from: watch.lost_from.ceil() as i32,
+        trend: if dt == 0.0 {
+            watch.drawn.map_or(0, |drawn| drawn.trend)
         } else {
-            Display::None
-        };
-        for (_, mut panel) in panels.iter_mut().filter(|(panel, _)| panel.0 == who) {
-            if panel.display != display {
-                panel.display = display;
-            }
-        }
-
-        let shake = if watch.bitten > 0.0 {
-            let swing = (watch.bitten * 70.0).sin() * watch.bitten * 6.0;
-            Val2::px(swing.round(), 0.0)
-        } else {
-            Val2::ZERO
-        };
-        let mut picture = None;
-        for (_, image, mut transform) in dials.iter_mut().filter(|(dial, ..)| dial.0 == who) {
-            picture = Some(image.image.id());
-            if transform.translation != shake {
-                transform.translation = shake;
-            }
-        }
-
-        let speed = match exposure.per_second.abs() {
-            ..1.0 => 1,
-            ..4.0 => 2,
-            _ => 3,
-        };
-        let trend = match change {
-            _ if watch.bitten > 0.0 => -3,
-            0.0 => 0,
-            0.0.. => speed,
-            _ => -speed,
-        };
-        let numb = Stage::of(warmth) == Stage::Numb;
-        let reading = Reading {
-            level: warmth.ceil() as i32,
-            limit: limit.round() as i32,
-            lost_from: watch.lost_from.ceil() as i32,
-            trend: if dt == 0.0 {
-                watch.drawn.map_or(0, |drawn| drawn.trend)
-            } else {
-                trend
-            },
-            alarm: numb && (time.elapsed_secs() * 3.0) as i32 % 2 == 0,
-        };
-        watch.warmth = warmth;
-        if let Some(picture) = picture
-            && watch.stays > 0.0
-            && watch.drawn != Some(reading)
-        {
-            watch.drawn = Some(reading);
-            let _ = images.insert(picture, reading.draw());
-        }
+            trend
+        },
+        alarm: numb && (time.elapsed_secs() * 3.0) as i32 % 2 == 0,
+    };
+    watch.warmth = own.person.warmth;
+    if watch.stays > 0.0 && watch.drawn != Some(reading) {
+        watch.drawn = Some(reading);
+        let _ = images.insert(picture.image.id(), reading.draw());
     }
 }
 

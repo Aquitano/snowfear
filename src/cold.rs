@@ -8,10 +8,11 @@ use crate::{
     ground::Ground,
     iso::Pos,
     journey::{Blackout, Motion, Wake},
+    menu::Menus,
     player::{Mate, Player, Stance, fall, other_than, stand_up},
     run::{Ending, Journey, NAMES, Person, Run},
     sky::daylight,
-    sound::Cue,
+    sound::{By, Cue},
     strangers::Stranger,
 };
 
@@ -87,15 +88,13 @@ impl Person {
 }
 
 /// What the weather is doing to one player.
-#[derive(Component, Default)]
+#[derive(Component, Default, Clone)]
 pub struct Exposure {
     pub air: Air,
     /// The other one is close enough to keep some of the cold off.
     pub huddled: bool,
     /// Warmth won or lost each second.
     pub per_second: f32,
-    /// How far the ice has grown over what they see, 0 to 1.
-    pub ice: f32,
     /// The worst stage of this trip, so that each one is announced once.
     worst: Stage,
     numb_for: f32,
@@ -136,7 +135,8 @@ pub fn feel_the_cold(
     motion: Res<Motion>,
     mut blackout: ResMut<Blackout>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
+    mut menus: ResMut<Menus>,
     mut players: Query<(Entity, &mut Player, &Pos, &mut Exposure)>,
     ground: Res<Ground>,
     fires: Query<(&Pos, &Warms)>,
@@ -158,15 +158,12 @@ pub fn feel_the_cold(
     for (entity, mut player, pos, mut exposure) in &mut players {
         let who = player.who;
         if player.aboard {
-            *exposure = Exposure {
-                ice: exposure.ice,
-                ..default()
-            };
+            *exposure = Exposure::default();
             if run.crew[who].warmth <= 0.0 && player.is_up() {
                 if together {
                     fall(&mut commands, &art, &mut run, entity, &mut player, pos);
-                    cues.write(Cue::Collapse);
-                    tell_of_fall(&mut say, who, other_than(&crew, who));
+                    cues.write(By(who, Cue::Collapse));
+                    tell_of_fall(&mut say, &mut menus, who, other_than(&crew, who));
                     note_fall(&mut crew, who, player.stance);
                 } else {
                     run.ending = Some(Ending::Taken);
@@ -226,10 +223,10 @@ pub fn feel_the_cold(
         };
         run.warm(who, exposure.per_second * dt);
         if run.crew[who].warmth <= 0.0 {
-            cues.write(Cue::Collapse);
+            cues.write(By(who, Cue::Collapse));
             if together {
                 fall(&mut commands, &art, &mut run, entity, &mut player, pos);
-                tell_of_fall(&mut say, who, other_than(&crew, who));
+                tell_of_fall(&mut say, &mut menus, who, other_than(&crew, who));
                 note_fall(&mut crew, who, player.stance);
             } else {
                 run.crew[who].warmth = 1.0;
@@ -297,7 +294,7 @@ fn note_fall(crew: &mut [Mate], who: usize, stance: Stance) {
 }
 
 /// Nobody is told to help who lies in the snow themselves.
-fn tell_of_fall(say: &mut MessageWriter<Say>, who: usize, mate: Option<Mate>) {
+fn tell_of_fall(say: &mut MessageWriter<Say>, menus: &mut Menus, who: usize, mate: Option<Mate>) {
     let Some(mate) = mate.filter(|mate| mate.stance == Stance::Up) else {
         say.write(Say::to(who, "Your legs are gone. Crawl."));
         return;
@@ -306,6 +303,7 @@ fn tell_of_fall(say: &mut MessageWriter<Say>, who: usize, mate: Option<Mate>) {
         who,
         format!("Your legs are gone. Crawl, or wait for {}.", mate.name()),
     ));
+    menus.0[mate.who].look_up();
     say.write(Say::to(
         mate.who,
         format!("{} is down. Pull {} up.", NAMES[who], NAMES[who]),

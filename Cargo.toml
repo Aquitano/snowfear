@@ -8,17 +8,25 @@ rust-version = "1.97"
 bevy = { version = "0.20.1", default-features = false, features = [
     "2d_bevy_render",
     "ui_bevy_render",
-    "bevy_gilrs",
     "bevy_winit",
+    # Sine and cosine come out the same on every computer, so two of them stay in the same world.
+    "libm",
     "multi_threaded",
     "std",
     "webgl2",
     "x11",
 ] }
 fastrand = "2"
+tokio = { version = "1", features = ["sync"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-bevy = { version = "0.20.1", default-features = false, features = ["bevy_audio"] }
+anyhow = "1"
+bevy = { version = "0.20.1", default-features = false, features = [
+    "bevy_audio",
+    "system_clipboard",
+] }
+tailcat = "0.1.0"
+tokio = { version = "1", features = ["io-util", "rt-multi-thread", "time"] }
 
 # On the web the browser mixes the sound, because Bevy's mixer would share a thread with the frames.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

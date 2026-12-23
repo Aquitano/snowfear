@@ -12,23 +12,24 @@ use bevy::prelude::*;
 use crate::{
     cold::{STORM_AFTER, Warms},
     ground::Ground,
-    interact::{Action, Target},
-    iso::{Pos, unproject},
+    interact::Action,
+    iso::Pos,
     journey::Motion,
-    menu::{Menu, MenuKind},
-    player::{BurningFlare, Player, Stance},
+    menu::MenuKind,
+    own::Own,
+    player::BurningFlare,
     run::{Run, Screen},
     sky::daylight,
     strangers::Stranger,
     train::TRAIN_WIDTH,
-    view::{Mood, Views},
+    view::{Focus, Mood},
 };
-use mix::{Director, Feet, Scene, Walker, Work};
+use mix::{Director, Scene, Walker, Work};
 use speaker::Speaker;
 use waves::Sound;
 
 /// Something that makes a sound once. What sounds all the time follows the state of the world.
-#[derive(Message, Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Cue {
     MenuOpen,
     MenuMove,
@@ -72,7 +73,28 @@ pub enum Cue {
     Collapse,
 }
 
-/// A cue that comes from somewhere else than the player.
+impl Cue {
+    /// Only in the ears of the one it belongs to.
+    fn is_private(self) -> bool {
+        matches!(
+            self,
+            Cue::MenuOpen
+                | Cue::MenuMove
+                | Cue::MenuConfirm
+                | Cue::MenuRefuse
+                | Cue::MenuClose
+                | Cue::LookAt
+                | Cue::Empty
+                | Cue::Lurch
+        )
+    }
+}
+
+/// Something that a player does or that happens to them.
+#[derive(Message, Clone, Copy, PartialEq, Eq, Debug)]
+pub struct By(pub usize, pub Cue);
+
+/// A cue that comes from somewhere else than a player.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct CueAt {
     pub cue: Cue,
@@ -138,49 +160,30 @@ fn warm_up(mut speaker: NonSendMut<Speaker>, mut made: Local<usize>) {
     }
 }
 
-type Listeners<'w, 's> = Query<'w, 's, (&'static Player, &'static Pos, &'static Target)>;
-
 fn play(
     mut speaker: NonSendMut<Speaker>,
     mut director: Local<Director>,
     (volume, time): (Res<Volume>, Res<Time<Real>>),
-    (screen, menu): (Res<State<Screen>>, Res<Menu>),
+    (screen, own): (Res<State<Screen>>, Res<Own>),
     (run, motion, ground): (Res<Run>, Res<Motion>, Res<Ground>),
-    (mood, views): (Res<Mood>, Res<Views>),
-    (mut cues, mut cues_elsewhere): (MessageReader<Cue>, MessageReader<CueAt>),
-    players: Listeners,
+    (mood, focus): (Res<Mood>, Res<Focus>),
+    (mut cues, mut cues_elsewhere): (MessageReader<By>, MessageReader<CueAt>),
     stove: Query<(&Pos, &Action)>,
     warm: Query<(&Pos, Has<BurningFlare>), With<Warms>>,
     strangers: Query<(Entity, &Stranger, &Pos)>,
 ) {
     let title = *screen.get() == Screen::Title;
-    let mut crew: Vec<(&Player, Vec2)> = players
-        .iter()
-        .filter(|_| !title)
-        .map(|(player, pos, _)| (player, pos.tile))
-        .collect();
-    crew.sort_by_key(|(player, _)| player.who);
-    // Two people share one pair of speakers. The snow is where they need their ears.
-    let listener = crew
-        .iter()
-        .find(|(player, _)| !player.aboard && player.is_up())
-        .or(crew.first());
-    let (at, aboard) = match listener {
-        Some((player, tile)) => (*tile, player.aboard),
-        None => (unproject(views.middle()), false),
-    };
-    // From the closest pair of ears on the same side. The hull keeps the sound of a fire in.
-    let from_ears = |tile: Vec2, inside: bool| {
-        crew.iter()
-            .filter(|(player, _)| player.aboard == inside && player.stance != Stance::Lost)
-            .map(|(_, ears)| tile - *ears)
-            .min_by(|a, b| a.length().total_cmp(&b.length()))
+    let (at, aboard, stride) = match title {
+        false => (own.tile, own.player.aboard, own.player.stride),
+        true => (focus.0, false, 0.0),
     };
     let nearest = |places: &mut dyn Iterator<Item = Vec2>| {
         places
-            .filter_map(|tile| from_ears(tile, tile.x < TRAIN_WIDTH))
+            .map(|tile| tile - at)
             .min_by(|a, b| a.length().total_cmp(&b.length()))
     };
+    // The hull keeps the sound of a fire on its own side.
+    let same_side = |tile: &Vec2| !title && (tile.x < TRAIN_WIDTH) == aboard;
     let stove = stove
         .iter()
         .filter(|(_, action)| **action == Action::Stove)
@@ -190,22 +193,8 @@ fn play(
             .filter(move |(_, flare)| *flare == flares)
             .map(|(pos, _)| pos.tile)
     };
-    let mut feet = [Feet::default(); 2];
-    for (player, tile) in &crew {
-        feet[player.who] = Feet {
-            stride: player.stride,
-            away: *tile - at,
-            aboard: player.aboard,
-            sheltered: !player.aboard && ground.indoors.contains(&tile.floor().as_ivec2()),
-        };
-    }
-    let coldest = run
-        .crew
-        .iter()
-        .map(|person| person.warmth)
-        .fold(100.0, f32::min);
     let scene = Scene {
-        paused: menu.kind == Some(MenuKind::Pause),
+        paused: own.mate.is_none() && own.menu.kind == Some(MenuKind::Pause),
         asleep: match screen.get() {
             Screen::Over => 0.7,
             _ => mood.fade,
@@ -222,40 +211,37 @@ fn play(
         sheltered: !aboard && ground.indoors.contains(&at.floor().as_ivec2()),
         storm: ((motion.outside_for - STORM_AFTER) / 8.0).clamp(0.0, 1.0),
         daylight: daylight(run.hour),
-        warmth: if title { 100.0 } else { coldest },
-        feet,
-        fire: nearest(&mut stove.chain(lit(false))),
-        flare: nearest(&mut lit(true)),
-        work: players
-            .iter()
-            .filter(|(.., target)| target.held > 0.0)
-            .find_map(|(.., target)| match target.action {
-                Some(Action::Search) => Some(Work::Rummage),
-                Some(Action::StuckDoor) => Some(Work::Pry),
-                _ => None,
-            }),
+        warmth: if title { 100.0 } else { own.person.warmth },
+        stride,
+        fire: nearest(&mut stove.chain(lit(false)).filter(same_side)),
+        flare: nearest(&mut lit(true).filter(same_side)),
+        work: match own.target.action {
+            Some(Action::Search) if own.target.held > 0.0 => Some(Work::Rummage),
+            Some(Action::StuckDoor) if own.target.held > 0.0 => Some(Work::Pry),
+            _ => None,
+        },
         strangers: strangers
             .iter()
-            .filter_map(|(who, stranger, pos)| {
-                Some(Walker {
-                    who,
-                    away: from_ears(pos.tile, stranger.aboard)?,
-                    tile: pos.tile,
-                    hunting: stranger.is_hunting(),
-                    aboard: stranger.aboard,
-                })
+            .filter(|(_, stranger, _)| stranger.aboard == aboard && !title)
+            .map(|(who, stranger, pos)| Walker {
+                who,
+                away: pos.tile - at,
+                tile: pos.tile,
+                hunting: stranger.is_hunting(),
             })
             .collect(),
     };
     speaker.set_master(if volume.muted { 0.0 } else { MASTER });
     director.step(&scene, time.delta_secs().min(0.1), &mut speaker);
-    for cue in cues.read() {
-        let away = if *cue == Cue::Lurch {
-            scene.train
-        } else {
-            Vec2::ZERO
+    for By(who, cue) in cues.read() {
+        let away = match own.mate {
+            _ if *cue == Cue::Lurch => scene.train,
+            Some(mate) if mate.who == *who => mate.tile - at,
+            _ => Vec2::ZERO,
         };
-        director.cue(*cue, away, &mut speaker);
+        if *who == own.player.who || !cue.is_private() {
+            director.cue(*cue, away, &mut speaker);
+        }
     }
     for CueAt { cue, tile } in cues_elsewhere.read() {
         director.cue(*cue, *tile - at, &mut speaker);

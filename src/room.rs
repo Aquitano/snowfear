@@ -1,27 +1,26 @@
 //! The train itself: its cars, and the things standing in them.
 
-use bevy::{camera::visibility::RenderLayers, prelude::*};
+use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
     ground::Ground,
     interact::Action,
     iso::{Layer, Nudge, Pos},
-    player::Player,
+    own::Own,
     ride::Late,
-    run::{Disguise, Intruder, Run},
+    run::{Disguise, Intruder, Run, Screen},
     stops::Hides,
     strangers::{new_stranger, spawn_stranger, wear_coat},
     traces::Embers,
     train::{
         BELONGINGS, BelongingId, CARS, DOOR_Y, FIXTURES, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start,
     },
-    view::{Glow, Halo, Views, layers_for},
+    view::{Glow, Halo},
 };
 
 /// When a part of the train is drawn.
 #[derive(Component, Clone, Copy)]
-#[require(RenderLayers)]
 pub struct Shown {
     car: usize,
     when: When,
@@ -308,36 +307,28 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
     }
 }
 
-/// Each view cuts the train open for the player in it. In a shared view one of them is enough.
 pub fn show_parts(
     run: Res<Run>,
-    views: Res<Views>,
-    players: Query<(&Player, &Pos)>,
-    mut parts: Query<(&Shown, &mut Visibility, &mut RenderLayers)>,
+    screen: Res<State<Screen>>,
+    own: Res<Own>,
+    mut parts: Query<(&Shown, &mut Visibility)>,
 ) {
-    let seen = |view: usize| {
-        let cars = players
-            .iter()
-            .filter(|(player, _)| player.aboard && (!views.split || player.who == view))
-            .map(|(_, pos)| car_at(pos.tile.y));
-        (views.eyes[view].aboard, cars.min().unwrap_or(0))
-    };
-    let seen = [seen(0), seen(usize::from(views.split))];
-    for (shown, mut visibility, mut layers) in &mut parts {
+    let inside = own.player.aboard && *screen.get() != Screen::Title;
+    let car = car_at(own.tile.y);
+    for (shown, mut visibility) in &mut parts {
         let open = shown.car < run.cars_open;
-        let visible = seen.map(|(inside, car)| match shown.when {
+        let visible = match shown.when {
             When::ClosedFromOutside { lit } => !inside && lit == open,
             When::LockedFromInside => inside && !open,
             When::Inside => inside && open,
             When::InsideThisCarOrBehind => inside && open && car >= shown.car,
             When::Plough(plough) => plough == run.plough,
-        });
-        visibility.set_if_neq(if visible.contains(&true) {
+        };
+        visibility.set_if_neq(if visible {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         });
-        layers.set_if_neq(layers_for(visible));
     }
 }
 

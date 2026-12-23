@@ -12,7 +12,7 @@ use crate::{
 pub const HALF_TILE: Vec2 = Vec2::new(16.0, 8.0);
 
 /// Tile position of an entity, plus its height above the ground in pixels.
-#[derive(Component, Clone, Copy, Default)]
+#[derive(Component, Clone, Copy, Default, Debug)]
 pub struct Pos {
     pub tile: Vec2,
     pub height: f32,
@@ -47,12 +47,6 @@ pub fn project(tile: Vec2, height: f32) -> Vec2 {
         (tile.x - tile.y) * HALF_TILE.x,
         height - (tile.x + tile.y) * HALF_TILE.y,
     )
-}
-
-/// The tile at this place on the ground.
-pub fn unproject(at: Vec2) -> Vec2 {
-    let (across, down) = (at.x / HALF_TILE.x, -at.y / HALF_TILE.y);
-    Vec2::new(down + across, down - across) / 2.0
 }
 
 /// Turns a screen direction (x right, y up) into the tile direction that moves the same way.

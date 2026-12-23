@@ -1,24 +1,30 @@
 //! Plays the game without a window. Keys go down and up like they do for a person, and the clock
 //! runs in steps of one frame.
 
-use std::time::Duration;
+use std::{collections::VecDeque, time::Duration};
 
 use bevy::{
-    ecs::schedule::SingleThreadedExecutor, platform::collections::HashSet, prelude::*,
+    ecs::schedule::SingleThreadedExecutor,
+    platform::collections::{HashMap, HashSet},
+    prelude::*,
     time::TimeUpdateStrategy,
 };
+
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::{
     art::Art,
     cold::{Air, Exposure},
-    controls::{Controls, Device},
+    controls::Input,
     effects::Say,
     gear::{BellWire, BurningCan, Gear},
     ground::Ground,
     interact::{Action, Target},
     iso::{Pos, project},
     journey::Motion,
-    menu::{Menu, MenuKind},
+    link::{Link, News, Note},
+    menu::{Menu, MenuKind, Menus},
+    party::{Party, add_up},
     player::{Player, Stance},
     room::Item,
     run::{Destination, Disguise, Ending, Intruder, Journey, Loot, Run, Screen},
@@ -26,79 +32,117 @@ use crate::{
     stops::{AtStop, Container, Stop},
     strangers::{Stranger, new_stranger, spawn_stranger},
     train::DOOR_Y,
-    view::Views,
+    view::{Focus, Mood},
 };
 
-const FRAME: f32 = 1.0 / 30.0;
+const FRAME: f32 = 1.0 / 60.0;
 const AMBER: usize = 0;
 const TEAL: usize = 1;
-/// What each player presses to use something, to hit, and to give something away.
-const USE: [KeyCode; 2] = [KeyCode::KeyE, KeyCode::KeyL];
-const HIT: [KeyCode; 2] = [KeyCode::Space, KeyCode::KeyK];
-const DROP: [KeyCode; 2] = [KeyCode::KeyQ, KeyCode::KeyP];
-const FLARE: [KeyCode; 2] = [KeyCode::KeyF, KeyCode::KeyO];
-const FIRE_CAN: [KeyCode; 2] = [KeyCode::KeyR, KeyCode::KeyI];
-const BELL_LINE: [KeyCode; 2] = [KeyCode::KeyG, KeyCode::KeyU];
+/// Somebody and a key on their own keyboard.
+type Key = (usize, KeyCode);
+
+const fn keys(key: KeyCode) -> [Key; 2] {
+    [(AMBER, key), (TEAL, key)]
+}
+
+const USE: [Key; 2] = keys(KeyCode::KeyE);
+const HIT: [Key; 2] = keys(KeyCode::Space);
+const DROP: [Key; 2] = keys(KeyCode::KeyQ);
+const FLARE: [Key; 2] = keys(KeyCode::KeyF);
+const FIRE_CAN: [Key; 2] = keys(KeyCode::KeyR);
+const BELL_LINE: [Key; 2] = keys(KeyCode::KeyG);
 
 #[derive(Resource, Default)]
 struct Heard(Vec<(Option<usize>, String)>);
 
+/// The game as it runs on Amber's computer. Teal is at the other end of a wire.
 struct Game {
     app: App,
+    teal: Option<Wire>,
+}
+
+struct Wire {
+    keyboard: ButtonInput<KeyCode>,
+    tell: UnboundedSender<News>,
+    _notes: UnboundedReceiver<Note>,
+}
+
+/// Without a window.
+fn computer(frame: Duration) -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::state::app::StatesPlugin,
+        TransformPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
+    .init_resource::<ButtonInput<KeyCode>>()
+    .init_resource::<Heard>()
+    .insert_resource(Art::blank())
+    .add_plugins(crate::rules)
+    .add_systems(
+        PostUpdate,
+        |mut said: MessageReader<Say>, mut heard: ResMut<Heard>| {
+            for Say { line, to } in said.read() {
+                heard.0.push((*to, line.clone()));
+            }
+        },
+    );
+    // The world of a test is so small that handing it to other threads costs more than it saves.
+    let mut schedules = app.world_mut().resource_mut::<Schedules>();
+    for (_, schedule) in schedules.iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
+    app
 }
 
 impl Game {
-    /// Starts at the title and picks a way to begin with the given key.
-    fn begin(key: KeyCode) -> Self {
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            bevy::state::app::StatesPlugin,
-            TransformPlugin,
-        ))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
-            FRAME,
-        )))
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<Heard>()
-        .insert_resource(Art::blank())
-        .add_plugins(crate::rules)
-        .add_systems(
-            PostUpdate,
-            |mut said: MessageReader<Say>, mut heard: ResMut<Heard>| {
-                for Say { line, to } in said.read() {
-                    heard.0.push((*to, line.clone()));
-                }
-            },
-        );
-        // The world of a test is so small that handing it to other threads costs more than it saves.
-        let mut schedules = app.world_mut().resource_mut::<Schedules>();
-        for (_, schedule) in schedules.iter_mut() {
-            schedule.set_executor(SingleThreadedExecutor::new());
-        }
-        let mut game = Self { app };
+    /// Begins at the title with the given key.
+    fn begin(players: usize, key: KeyCode) -> Self {
+        let mut game = Self {
+            app: computer(Duration::from_secs_f32(FRAME)),
+            teal: None,
+        };
         game.wait(0.1);
-        game.tap(key);
+        if players > 1 {
+            let (link, notes, tell) = Link::loose();
+            let start = Note::Start { seed: 5, delay: 0 };
+            tell.send(News::Note(start)).unwrap();
+            let mut party = game.app.world_mut().resource_mut::<Party>();
+            party.call(AMBER, link);
+            game.teal = Some(Wire {
+                keyboard: default(),
+                tell,
+                _notes: notes,
+            });
+            game.wait(0.1);
+        }
+        game.tap((AMBER, key));
         game.wait(0.1);
         assert_eq!(*game.res::<State<Screen>>().get(), Screen::Playing);
+        assert_eq!(game.run().crew.len(), players);
         game
     }
 
     /// With the first kit.
     fn alone() -> Self {
-        let mut game = Self::begin(KeyCode::KeyE);
-        game.tap(KeyCode::Digit1);
-        assert!(!game.res::<Menu>().is_open());
+        let mut game = Self::begin(1, KeyCode::KeyE);
+        game.tap((AMBER, KeyCode::Digit1));
+        assert!(!game.menu(AMBER).is_open());
         game
     }
 
     /// Amber has the flares and Teal the fire cans.
     fn together() -> Self {
-        let mut game = Self::begin(KeyCode::KeyC);
-        game.tap(KeyCode::Digit1);
-        game.tap(KeyCode::Digit2);
-        assert!(!game.res::<Menu>().is_open());
+        let mut game = Self::begin(2, KeyCode::KeyE);
+        game.tap((AMBER, KeyCode::Digit1));
+        game.tap((TEAL, KeyCode::Digit2));
+        assert!(!game.menu(AMBER).is_open() && !game.menu(TEAL).is_open());
         game
+    }
+
+    fn menu(&self, who: usize) -> &Menu {
+        &self.res::<Menus>().0[who]
     }
 
     /// Two players at a stop, still aboard, with nobody else around.
@@ -122,13 +166,27 @@ impl Game {
         self.app.world_mut().resource_mut::<Run>()
     }
 
-    fn keys(&mut self) -> Mut<'_, ButtonInput<KeyCode>> {
-        self.app.world_mut().resource_mut::<ButtonInput<KeyCode>>()
+    fn keyboard(&mut self, who: usize) -> &mut ButtonInput<KeyCode> {
+        match &mut self.teal {
+            Some(teal) if who == TEAL => &mut teal.keyboard,
+            _ => self
+                .app
+                .world_mut()
+                .resource_mut::<ButtonInput<KeyCode>>()
+                .into_inner(),
+        }
     }
 
     fn frame(&mut self) {
+        if let Some(teal) = &mut self.teal {
+            let input = Input::of(&teal.keyboard);
+            let keys = Note::Keys { input, in_store: 0 };
+            teal.tell.send(News::Note(keys)).unwrap();
+        }
         self.app.update();
-        self.keys().clear();
+        for who in [AMBER, TEAL] {
+            self.keyboard(who).clear();
+        }
     }
 
     fn wait(&mut self, seconds: f32) {
@@ -137,22 +195,22 @@ impl Game {
         }
     }
 
-    fn press(&mut self, key: KeyCode) {
-        self.keys().press(key);
+    fn press(&mut self, (who, key): Key) {
+        self.keyboard(who).press(key);
     }
 
-    fn release(&mut self, key: KeyCode) {
-        self.keys().release(key);
+    fn release(&mut self, (who, key): Key) {
+        self.keyboard(who).release(key);
     }
 
-    fn tap(&mut self, key: KeyCode) {
+    fn tap(&mut self, key: Key) {
         self.press(key);
         self.frame();
         self.release(key);
         self.frame();
     }
 
-    fn hold(&mut self, key: KeyCode, seconds: f32) {
+    fn hold(&mut self, key: Key, seconds: f32) {
         self.press(key);
         self.wait(seconds);
         self.release(key);
@@ -273,41 +331,6 @@ impl Game {
         assert!(self.player(who, |player, _, _| player.rope.is_some()));
     }
 
-    fn plug_in_a_gamepad(&mut self) -> Entity {
-        self.app.world_mut().spawn(Gamepad::default()).id()
-    }
-
-    /// Whoever swings when the button for it goes down on this gamepad.
-    fn plays_with(&mut self, pad: Entity) -> Option<usize> {
-        let mut hit = |down: bool| {
-            let mut gamepad = self.app.world_mut().get_mut::<Gamepad>(pad)?;
-            match down {
-                true => gamepad.digital_mut().press(GamepadButton::West),
-                false => gamepad.digital_mut().release(GamepadButton::West),
-            }
-            self.frame();
-            let world = self.app.world_mut();
-            let mut players = world.query::<(&Player, &Controls)>();
-            let hits = |(_, controls): &(&Player, &Controls)| controls.hit.held;
-            let who = players.iter(world).find(hits);
-            who.map(|(player, _)| player.who)
-        };
-        let who = hit(true);
-        hit(false);
-        who
-    }
-
-    fn press_on(&mut self, pad: Entity, button: GamepadButton) {
-        let world = self.app.world_mut();
-        let mut gamepad = world.get_mut::<Gamepad>(pad).expect("a gamepad");
-        gamepad.digital_mut().press(button);
-        self.frame();
-        let world = self.app.world_mut();
-        let mut gamepad = world.get_mut::<Gamepad>(pad).expect("a gamepad");
-        gamepad.digital_mut().reset(button);
-        self.frame();
-    }
-
     fn send_strangers_away(&mut self) {
         let world = self.app.world_mut();
         let mut strangers = world.query_filtered::<Entity, With<Stranger>>();
@@ -335,9 +358,9 @@ fn a_trip_alone_goes_as_before() {
     let mut game = Game::alone();
     assert_eq!(game.run().crew.len(), 1);
     game.go_to(AMBER, Action::RouteTable);
-    game.tap(KeyCode::KeyE);
-    assert!(game.res::<Menu>().is_open());
-    game.tap(KeyCode::Digit1);
+    game.tap((AMBER, KeyCode::KeyE));
+    assert!(game.menu(AMBER).is_open());
+    game.tap((AMBER, KeyCode::Digit1));
     assert_eq!(game.run().coal, 4);
     game.wait(43.0);
     assert_eq!(game.run().journey, Journey::Docked(Stop::Halt));
@@ -355,10 +378,10 @@ fn a_trip_alone_goes_as_before() {
 
 #[test]
 fn alone_the_camera_glides_from_the_title_to_the_player() {
-    let mut game = Game::begin(KeyCode::KeyE);
+    let mut game = Game::begin(1, KeyCode::KeyE);
     let mut away = || {
         let at = project(game.place(AMBER), 0.0);
-        let away = game.res::<Views>().eyes[0].center.distance(at);
+        let away = project(game.res::<Focus>().0, 0.0).distance(at);
         game.wait(1.5);
         away
     };
@@ -403,114 +426,75 @@ fn alone_there_is_no_sledge() {
 }
 
 #[test]
-fn each_half_of_the_keyboard_moves_one_player() {
+fn each_computer_moves_one_player() {
     let mut game = Game::together();
     let (amber, teal) = (game.place(AMBER), game.place(TEAL));
-    game.hold(KeyCode::ArrowDown, 0.3);
+    game.hold((TEAL, KeyCode::KeyS), 0.3);
     assert_eq!(game.place(AMBER), amber);
     assert_ne!(game.place(TEAL), teal);
     let teal = game.place(TEAL);
-    game.hold(KeyCode::KeyS, 0.3);
+    game.hold((AMBER, KeyCode::KeyS), 0.3);
     assert_ne!(game.place(AMBER), amber);
     assert_eq!(game.place(TEAL), teal);
 }
 
 #[test]
-fn a_gamepad_never_changes_sides() {
-    let mut game = Game::together();
-    let first = game.plug_in_a_gamepad();
-    assert_eq!(game.plays_with(first), Some(TEAL));
-    let second = game.plug_in_a_gamepad();
-    assert_eq!(game.plays_with(first), Some(TEAL));
-    assert_eq!(game.plays_with(second), Some(AMBER));
-
-    // This is what the engine does when the connection is lost.
-    game.app.world_mut().entity_mut(first).remove::<Gamepad>();
-    game.frame();
-    assert_eq!(game.plays_with(second), Some(AMBER));
-    let world = game.app.world_mut();
-    world.entity_mut(first).insert(Gamepad::default());
-    assert_eq!(game.plays_with(first), Some(TEAL));
-}
-
-#[test]
-fn two_gamepads_from_the_start_have_an_order() {
-    let mut game = Game::alone();
-    let pads = [(); 2].map(|()| game.plug_in_a_gamepad());
-    assert_eq!(pads.map(|pad| game.plays_with(pad)), [Some(AMBER); 2]);
-    game.tap(KeyCode::Escape);
-    game.tap(KeyCode::Digit2);
-    game.wait(0.2);
-    game.tap(KeyCode::KeyC);
-    game.wait(0.2);
-    assert_eq!(
-        pads.map(|pad| game.plays_with(pad)),
-        [Some(TEAL), Some(AMBER)]
-    );
-}
-
-#[test]
-fn one_can_pause_while_the_other_reads() {
-    let mut game = Game::together();
-    let pad = game.plug_in_a_gamepad();
-    let open = |game: &Game| game.res::<Menu>().kind;
-    game.go_to(AMBER, Action::RouteTable);
-    game.tap(USE[AMBER]);
-    game.press_on(pad, GamepadButton::Start);
-    assert_eq!(open(&game), Some(MenuKind::Pause));
-    game.press_on(pad, GamepadButton::Start);
-    assert_eq!(open(&game), None);
-
-    // Escape is on the keyboard they share, so it goes back for whoever reads.
-    game.go_to(TEAL, Action::RouteTable);
-    game.tap(USE[TEAL]);
-    assert_eq!(open(&game), Some(MenuKind::Routes));
-    game.tap(KeyCode::Escape);
-    assert_eq!(open(&game), None);
-}
-
-#[test]
-fn escape_does_not_take_the_gamepad_away() {
-    let mut game = Game::together();
-    let pad = game.plug_in_a_gamepad();
-    game.press_on(pad, GamepadButton::West);
-    let mut devices = |key: KeyCode| {
-        game.tap(key);
-        let world = game.app.world_mut();
-        let mut players = world.query::<(&Player, &Controls)>();
-        let mut devices = [Device::Keyboard; 2];
-        for (player, controls) in players.iter(world) {
-            devices[player.who] = controls.device;
-        }
-        devices
-    };
-    assert_eq!(devices(KeyCode::Escape), [Device::LeftHalf, Device::Pad]);
-    assert_eq!(devices(KeyCode::Escape), [Device::LeftHalf, Device::Pad]);
-    assert_eq!(devices(USE[TEAL]), [Device::LeftHalf, Device::RightHalf]);
-}
-
-#[test]
-fn one_chooses_the_stop_while_the_other_walks() {
+fn each_has_their_own_page() {
     let mut game = Game::together();
     game.go_to(AMBER, Action::RouteTable);
     game.tap(USE[AMBER]);
-    assert!(game.res::<Menu>().is_open());
+    assert!(game.menu(AMBER).is_open() && !game.menu(TEAL).is_open());
     let (amber, teal) = (game.place(AMBER), game.place(TEAL));
-    game.hold(KeyCode::KeyW, 0.3);
-    game.hold(KeyCode::ArrowDown, 0.3);
+    game.hold((AMBER, KeyCode::KeyW), 0.3);
+    game.hold((TEAL, KeyCode::KeyS), 0.3);
     assert_eq!(game.place(AMBER), amber);
     assert_ne!(game.place(TEAL), teal);
-    // The other one's keys do not work in it.
-    game.tap(USE[TEAL]);
-    assert_eq!(game.run().journey, Journey::Rolling);
-    game.tap(KeyCode::Escape);
-    assert!(!game.res::<Menu>().is_open());
 
+    // Both can read the route table. When one of them has chosen, it closes for the other one.
     game.go_to(TEAL, Action::RouteTable);
     game.tap(USE[TEAL]);
-    assert!(game.res::<Menu>().is_open());
-    game.tap(USE[TEAL]);
+    assert!(game.menu(AMBER).is_open() && game.menu(TEAL).is_open());
+    let coal = game.run().coal;
+    for who in [AMBER, TEAL] {
+        game.press((who, KeyCode::Digit1));
+    }
+    game.wait(0.1);
     assert!(matches!(game.run().journey, Journey::Leg { .. }));
+    assert_eq!(game.run().coal, coal - 2);
+    assert!(!game.menu(AMBER).is_open() && !game.menu(TEAL).is_open());
+}
+
+#[test]
+fn time_stands_still_when_both_pause() {
+    let mut game = Game::together();
+    game.run().depart(Destination::Stop(Stop::Post));
+    game.wait(0.5);
+    game.tap((AMBER, KeyCode::Escape));
+    assert_eq!(game.menu(AMBER).kind, Some(MenuKind::Pause));
+    let before = game.run().hour;
+    game.wait(1.0);
+    assert!(game.run().hour > before);
+    game.tap((TEAL, KeyCode::Escape));
+    let before = game.run().hour;
+    game.wait(1.0);
+    assert_eq!(game.run().hour, before);
+    game.tap((TEAL, KeyCode::Escape));
+    game.wait(1.0);
+    assert!(game.run().hour > before);
+}
+
+#[test]
+fn alone_the_pause_is_a_pause() {
+    let mut game = Game::alone();
+    game.run().depart(Destination::Stop(Stop::Post));
+    game.wait(1.0);
+    game.tap((AMBER, KeyCode::Escape));
+    let before = game.run().hour;
+    game.wait(1.0);
+    assert_eq!(game.run().hour, before);
+    game.tap((AMBER, KeyCode::Digit1));
+    game.wait(1.0);
+    assert!(game.run().hour > before);
 }
 
 #[test]
@@ -609,11 +593,11 @@ fn someone_in_the_snow_can_crawl_home() {
     game.put(TEAL, Vec2::new(6.4, DOOR_Y), Vec2::X);
     game.wait(0.2);
     // Up and left on the screen is towards the train.
-    game.press(KeyCode::ArrowUp);
-    game.press(KeyCode::ArrowLeft);
+    game.press((TEAL, KeyCode::KeyW));
+    game.press((TEAL, KeyCode::KeyA));
     game.wait(2.0);
-    game.release(KeyCode::ArrowUp);
-    game.release(KeyCode::ArrowLeft);
+    game.release((TEAL, KeyCode::KeyW));
+    game.release((TEAL, KeyCode::KeyA));
     game.tap(USE[TEAL]);
     assert!(game.aboard(TEAL));
     game.wait(3.0);
@@ -669,15 +653,15 @@ fn a_call_for_help_closes_the_page() {
     game.go_to(TEAL, Action::RouteTable);
     game.tap(USE[TEAL]);
     game.wait(1.0);
-    assert!(game.res::<Menu>().is_open());
+    assert!(game.menu(TEAL).is_open());
     game.run().crew[AMBER].warmth = 0.01;
     game.wait(0.2);
     assert!(game.heard(Some(TEAL), "Pull Amber up"));
-    assert!(!game.res::<Menu>().is_open());
+    assert!(!game.menu(TEAL).is_open());
     // It is one call. Whoever wants to read all the same can.
     game.tap(USE[TEAL]);
     game.wait(0.5);
-    assert!(game.res::<Menu>().is_open());
+    assert!(game.menu(TEAL).is_open());
 }
 
 #[test]
@@ -775,10 +759,10 @@ fn two_pull_the_sledge_to_the_door() {
         }
         // Up and left on the screen is towards the train.
         for key in [
-            KeyCode::KeyW,
-            KeyCode::KeyA,
-            KeyCode::ArrowUp,
-            KeyCode::ArrowLeft,
+            (AMBER, KeyCode::KeyW),
+            (AMBER, KeyCode::KeyA),
+            (TEAL, KeyCode::KeyW),
+            (TEAL, KeyCode::KeyA),
         ] {
             game.press(key);
         }
@@ -938,22 +922,16 @@ fn both_down_aboard_with_it_ends_the_run() {
 
 #[test]
 fn each_of_two_chooses_a_kit() {
-    let mut game = Game::begin(KeyCode::KeyC);
-    let page = |game: &Game| {
-        let menu = game.res::<Menu>();
-        (menu.kind, menu.who)
-    };
-    assert_eq!(page(&game), (Some(MenuKind::Kit), AMBER));
-    // Teal cannot choose for Amber.
-    game.tap(USE[TEAL]);
-    assert_eq!(page(&game), (Some(MenuKind::Kit), AMBER));
-    game.tap(KeyCode::KeyD);
+    let mut game = Game::begin(2, KeyCode::KeyE);
+    let pages = |game: &Game| [AMBER, TEAL].map(|who| game.menu(who).kind);
+    assert_eq!(pages(&game), [Some(MenuKind::Kit); 2]);
+    game.tap((AMBER, KeyCode::KeyD));
     game.tap(USE[AMBER]);
-    assert_eq!(page(&game), (Some(MenuKind::Kit), TEAL));
-    game.tap(KeyCode::ArrowRight);
-    game.tap(KeyCode::ArrowRight);
+    assert_eq!(pages(&game), [None, Some(MenuKind::Kit)]);
+    game.tap((TEAL, KeyCode::KeyD));
+    game.tap((TEAL, KeyCode::KeyD));
     game.tap(USE[TEAL]);
-    assert!(!game.res::<Menu>().is_open());
+    assert_eq!(pages(&game), [None; 2]);
     let gear = [AMBER, TEAL].map(|who| game.run().crew[who].gear);
     assert_eq!(gear, [[1, 2, 0], [1, 1, 1]]);
 }
@@ -1028,11 +1006,14 @@ fn each_has_their_own_frostbite() {
     assert_eq!(limits, [100.0, 96.0]);
     assert!(game.heard(Some(TEAL), "Two fingers"));
     let world = game.app.world_mut();
-    let mut exposures = world.query::<(&Player, &Exposure)>();
-    for (player, exposure) in exposures.iter(world) {
-        assert_eq!(exposure.air, Air::Open);
-        assert_eq!(exposure.ice > 0.1, player.who == TEAL);
-    }
+    let mut exposures = world.query::<&Exposure>();
+    assert!(
+        exposures
+            .iter(world)
+            .all(|exposure| exposure.air == Air::Open)
+    );
+    // The ice on this screen is Amber's, and Amber is warm.
+    assert_eq!(game.res::<Mood>().cold, 0.0);
 
     game.board(TEAL);
     game.board(AMBER);
@@ -1070,32 +1051,33 @@ fn a_fire_keeps_someone_who_fell() {
 fn starting_over_leaves_nobody_behind() {
     let mut game = Game::together_at(Stop::Halt);
     game.step_out(TEAL);
-    game.tap(KeyCode::Escape);
-    game.tap(KeyCode::Digit2);
+    game.tap((AMBER, KeyCode::Escape));
+    game.tap((AMBER, KeyCode::Digit2));
     game.wait(0.2);
     assert_eq!(*game.res::<State<Screen>>().get(), Screen::Title);
     let world = game.app.world_mut();
     assert_eq!(world.query::<&Player>().iter(world).count(), 1);
     assert_eq!(world.query::<&AtStop>().iter(world).count(), 0);
     assert_eq!(world.query::<&Container>().iter(world).count(), 0);
-    game.tap(KeyCode::KeyE);
+    game.tap((AMBER, KeyCode::KeyE));
     game.wait(0.2);
-    assert_eq!(game.run().crew.len(), 1);
-    assert!(game.res::<Menu>().is_open());
+    // Whoever is still connected begins again together.
+    assert_eq!(game.run().crew.len(), 2);
+    assert!(game.menu(AMBER).is_open() && game.menu(TEAL).is_open());
 }
 
 /// Two people who press everything for some minutes. Nothing may break, whatever they do.
 #[test]
 fn two_people_press_everything() {
     let keys = [
-        KeyCode::KeyW,
-        KeyCode::KeyA,
-        KeyCode::KeyS,
-        KeyCode::KeyD,
-        KeyCode::ArrowUp,
-        KeyCode::ArrowDown,
-        KeyCode::ArrowLeft,
-        KeyCode::ArrowRight,
+        (AMBER, KeyCode::KeyW),
+        (AMBER, KeyCode::KeyA),
+        (AMBER, KeyCode::KeyS),
+        (AMBER, KeyCode::KeyD),
+        (TEAL, KeyCode::KeyW),
+        (TEAL, KeyCode::KeyS),
+        (TEAL, KeyCode::KeyA),
+        (TEAL, KeyCode::KeyD),
         USE[0],
         USE[1],
         USE[0],
@@ -1110,12 +1092,12 @@ fn two_people_press_everything() {
         BELL_LINE[1],
         DROP[0],
         DROP[1],
-        KeyCode::Digit1,
+        (AMBER, KeyCode::Digit1),
     ];
     let (mut trips, mut fell) = (0, 0);
     for seed in 0..6 {
         let mut rng = fastrand::Rng::with_seed(seed);
-        let mut game = Game::begin(KeyCode::Digit3);
+        let mut game = Game::begin(2, KeyCode::Digit2);
         for round in 0..400 {
             let stop = Stop::ALL[round % 3];
             if game.run().journey == Journey::Rolling && round % 10 == 0 {
@@ -1159,14 +1141,14 @@ fn nobody_sets_the_points_while_the_other_one_is_out() {
     // The page is open already when Amber leaves.
     game.step_out(AMBER);
     let coal = game.run().coal;
-    game.tap(KeyCode::Digit1);
+    game.tap((TEAL, KeyCode::Digit1));
     assert_eq!(game.run().journey, Journey::Docked(Stop::Post));
     assert_eq!(game.run().coal, coal);
-    let note = game.res::<Menu>().note(game.res::<Run>());
+    let note = game.menu(TEAL).note(game.res::<Run>());
     assert_eq!(note, "The train waits for Amber.");
     game.board(AMBER);
     assert_eq!(game.run().journey, Journey::Rolling);
-    game.tap(KeyCode::Digit1);
+    game.tap((TEAL, KeyCode::Digit1));
     assert!(matches!(game.run().journey, Journey::Leg { .. }));
 }
 
@@ -1379,6 +1361,143 @@ fn one_person_pays_for_the_sledge_with_warmth() {
                 costs.contains(&cost),
                 "{stop:?}, {hands}: {cost} in {seconds} s"
             );
+        }
+    }
+}
+
+/// Two computers, and a wire between them on which everything takes a while.
+struct Pair {
+    computers: [App; 2],
+    ends: [(UnboundedReceiver<Note>, UnboundedSender<News>); 2],
+    /// Notes on their way to each computer, and the tick at which they get there.
+    on_the_way: [VecDeque<(usize, Note)>; 2],
+    rng: fastrand::Rng,
+    ticks: usize,
+}
+
+impl Pair {
+    /// The second one is slower and shows fewer pictures.
+    fn meet(seed: u64, frames: [Duration; 2]) -> Self {
+        let mut computers = frames.map(computer);
+        let mut rng = fastrand::Rng::with_seed(seed);
+        // Nobody comes with a fresh game. What they did before must not matter.
+        for (index, app) in computers.iter_mut().enumerate() {
+            for _ in 0..rng.usize(3..40) {
+                app.update();
+            }
+            if index == 1 {
+                press_at_random(app, &mut rng, 400);
+                app.insert_resource(ButtonInput::<KeyCode>::default());
+                app.world_mut()
+                    .resource_mut::<NextState<Screen>>()
+                    .set(Screen::Title);
+                app.update();
+            }
+        }
+        let ends = [AMBER, TEAL].map(|who| {
+            let (link, notes, tell) = Link::loose();
+            let start = Note::Start { seed, delay: 4 };
+            tell.send(News::Note(start)).unwrap();
+            let mut party = computers[who].world_mut().resource_mut::<Party>();
+            party.call(who, link);
+            (notes, tell)
+        });
+        Self {
+            computers,
+            ends,
+            on_the_way: default(),
+            rng,
+            ticks: 0,
+        }
+    }
+
+    /// Carries the notes from one to the other. They stay in order but not in time.
+    fn carry(&mut self) {
+        self.ticks += 1;
+        for from in 0..2 {
+            let to = 1 - from;
+            while let Ok(note) = self.ends[from].0.try_recv() {
+                let arrives = self.ticks + self.rng.usize(1..6);
+                self.on_the_way[to].push_back((arrives, note));
+            }
+            while let Some((arrives, note)) = self.on_the_way[to].front()
+                && *arrives <= self.ticks
+            {
+                self.ends[to].1.send(News::Note(*note)).unwrap();
+                self.on_the_way[to].pop_front();
+            }
+        }
+    }
+}
+
+const ANY_KEY: [KeyCode; 14] = [
+    KeyCode::KeyW,
+    KeyCode::KeyA,
+    KeyCode::KeyS,
+    KeyCode::KeyD,
+    KeyCode::KeyE,
+    KeyCode::KeyE,
+    KeyCode::KeyE,
+    KeyCode::Space,
+    KeyCode::KeyF,
+    KeyCode::KeyR,
+    KeyCode::KeyG,
+    KeyCode::KeyQ,
+    KeyCode::Digit1,
+    KeyCode::Digit2,
+];
+
+fn press_at_random(app: &mut App, rng: &mut fastrand::Rng, frames: usize) {
+    for frame in 0..frames {
+        let mut keyboard = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+        keyboard.clear();
+        if frame % 8 == 0 {
+            let key = ANY_KEY[rng.usize(0..ANY_KEY.len())];
+            if rng.bool() {
+                keyboard.press(key);
+            } else {
+                keyboard.release(key);
+            }
+        }
+        app.update();
+    }
+}
+
+/// The heart of playing together. Each computer knows only its own keyboard, they draw at different
+/// speeds, the notes are late, and one of them has played alone before.
+#[test]
+fn two_computers_stay_in_the_same_world() {
+    for seed in 0..6 {
+        let frames = [16_667, 23_000].map(Duration::from_micros);
+        let mut pair = Pair::meet(seed, frames);
+        let mut sums: [HashMap<u32, u64>; 2] = default();
+        let mut began = 0;
+        for tick in 0..60 * 90 {
+            pair.carry();
+            for (who, sums) in sums.iter_mut().enumerate() {
+                let app = &mut pair.computers[who];
+                if tick % 1200 == 1199 {
+                    // Without coal they would not get far. Both computers do it in the same step.
+                    began = began.max(app.world().resource::<Run>().trips);
+                }
+                press_at_random(app, &mut pair.rng, 1);
+                if !app.world().resource::<Party>().is_together() {
+                    assert!(tick < 5, "seed {seed}: they lost each other after {tick}");
+                    continue;
+                }
+                let steps = app.world().resource::<Party>().steps();
+                sums.insert(steps, add_up(app.world_mut()));
+            }
+        }
+        let [here, there] = sums;
+        let both: Vec<u32> = here
+            .keys()
+            .copied()
+            .filter(|step| there.contains_key(step))
+            .collect();
+        assert!(both.len() > 2000, "seed {seed}: only {} steps", both.len());
+        for step in both {
+            assert_eq!(here[&step], there[&step], "seed {seed}, step {step}");
         }
     }
 }

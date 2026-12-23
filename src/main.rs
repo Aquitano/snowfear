@@ -10,7 +10,10 @@ mod hud;
 mod interact;
 mod iso;
 mod journey;
+mod link;
 mod menu;
+mod own;
+mod party;
 mod player;
 #[cfg(test)]
 mod playthrough;
@@ -22,6 +25,7 @@ mod sky;
 mod sledge;
 mod snow;
 mod sound;
+mod steps;
 mod stops;
 mod strangers;
 mod traces;
@@ -34,7 +38,10 @@ use bevy::{
 };
 
 use art::Art;
+use controls::Hands;
+use party::Party;
 use run::{Run, Screen};
+use steps::Step;
 
 /// Everything that belongs to one playthrough and goes away with it.
 #[derive(Component)]
@@ -59,32 +66,33 @@ fn main() {
             }),
     )
     .add_plugins((view::ViewPlugin, sound::SoundPlugin, rules))
-    .init_resource::<hud::Messages>()
-    .init_resource::<hud::pages::PageSide>()
+    .init_resource::<hud::Message>()
     .init_resource::<hud::pointer::Pointer>()
     .add_systems(PreStartup, hud::load_font)
     .add_systems(Startup, hud::spawn_hud)
     .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
-    .add_systems(Update, hud::pointer::point_at_page.before(Playing))
+    .add_systems(
+        Update,
+        (hud::pointer::point_at_page, party::use_telephone)
+            .chain()
+            .before(party::keep_in_touch),
+    )
+    .add_systems(Step, hud::hear.after(own::look_after_own))
     .add_systems(
         Update,
         (
-            hud::hear,
             hud::show_panels,
             hud::write_readouts,
-            hud::name_caps,
             hud::offer_prompts,
             hud::pointer::light_caps,
             hud::count_stock,
             hud::course::draw_course,
             hud::warmth::show_warmth,
-            hud::pages::choose_side,
             hud::pages::fill_pages,
-            hud::make_room,
             hud::fill_bag,
         )
             .chain()
-            .after(Playing),
+            .after(steps::run_steps),
     )
     .add_systems(
         PostUpdate,
@@ -101,24 +109,29 @@ fn main() {
     .run();
 }
 
-/// Everything but the window, the lights, the sound and the text on top. The tests play with this alone.
+/// Everything but the window, the lights, the sound and the text on top. The tests play with this
+/// alone.
 fn rules(app: &mut App) {
     app.init_state::<Screen>()
+        .init_schedule(Step)
         .insert_resource(Run::new(1, 1))
+        .init_resource::<Party>()
+        .init_resource::<Hands>()
+        .init_resource::<controls::Fingers>()
+        .init_resource::<steps::Clock>()
+        .init_resource::<own::Own>()
         .init_resource::<effects::Effects>()
         .init_resource::<ground::Ground>()
-        .init_resource::<menu::Menu>()
+        .init_resource::<menu::Menus>()
         .init_resource::<menu::Mouse>()
-        .init_resource::<controls::Seats>()
         .init_resource::<ride::Ride>()
         .init_resource::<journey::Blackout>()
         .init_resource::<journey::Motion>()
         .init_resource::<view::Mood>()
-        .init_resource::<view::Views>()
+        .init_resource::<view::Focus>()
         .add_message::<effects::Say>()
-        .add_message::<sound::Cue>()
+        .add_message::<sound::By>()
         .add_message::<sound::CueAt>()
-        .add_systems(Update, menu::hold_time.after(Playing))
         .add_systems(
             OnEnter(Screen::Title),
             (
@@ -128,12 +141,28 @@ fn rules(app: &mut App) {
             )
                 .chain(),
         )
-        .add_systems(Update, controls::read_controls.before(Playing))
-        .add_systems(Update, start_run.run_if(in_state(Screen::Title)))
-        .add_systems(Update, back_to_title.run_if(in_state(Screen::Over)))
-        .configure_sets(Update, Playing.run_if(in_state(Screen::Playing)))
         .add_systems(
             Update,
+            (
+                controls::read_keyboard,
+                party::keep_in_touch,
+                steps::run_steps,
+            )
+                .chain(),
+        )
+        .configure_sets(Step, Playing.run_if(in_state(Screen::Playing)))
+        .add_systems(
+            Step,
+            (
+                controls::hand_out,
+                start_run.run_if(in_state(Screen::Title)),
+                back_to_title.run_if(in_state(Screen::Over)),
+            )
+                .chain()
+                .before(Playing),
+        )
+        .add_systems(
+            Step,
             (
                 (
                     // The menu goes first, so the key that opens it does not also confirm a row.
@@ -170,13 +199,12 @@ fn rules(app: &mut App) {
                 .in_set(Playing),
         )
         .add_systems(
-            Update,
+            Step,
             (
                 journey::travel.run_if(not(in_state(Screen::Over))),
                 ride::feel_the_rails,
                 room::arrange_belongings,
-                // What is drawn depends on where everybody looks from now, not a frame ago.
-                (frost::creep, journey::set_mood).chain(),
+                own::look_after_own,
                 room::show_parts,
                 (
                     player::pose_players,
@@ -193,6 +221,7 @@ fn rules(app: &mut App) {
                 )
                     .chain(),
                 (effects::move_particles, effects::fade_clouds).chain(),
+                (journey::set_mood, frost::creep).chain(),
                 scenery::pass_by,
                 scenery::repeat_ground,
                 scenery::smoke,
@@ -220,38 +249,32 @@ fn build_world(
     room::spawn_train(&mut commands, &art);
     player::spawn_player(&mut commands, &art, 0);
     scenery::spawn_scenery(&mut commands, &art, &mut run.rng);
-    snow::spawn_snow(&mut commands, &art, &mut run.rng, 0);
+    snow::spawn_snow(&mut commands, &art, &mut run.rng);
 }
 
 fn start_run(
     mut commands: Commands,
     art: Res<Art>,
-    keys: Res<ButtonInput<KeyCode>>,
-    pads: Query<&Gamepad>,
+    party: Res<Party>,
+    hands: Res<Hands>,
     time: Res<Time<Real>>,
     mut run: ResMut<Run>,
     mut mood: ResMut<view::Mood>,
     mut say: MessageWriter<effects::Say>,
-    mut menu: ResMut<menu::Menu>,
+    mut menus: ResMut<menu::Menus>,
     mut screen: ResMut<NextState<Screen>>,
 ) {
-    let on_pad = |button| pads.iter().any(|pad| pad.just_pressed(button));
-    let alone = keys.any_just_pressed([KeyCode::KeyE, KeyCode::Enter])
-        || on_pad(GamepadButton::South)
-        || on_pad(GamepadButton::Start);
-    let together = keys.just_pressed(KeyCode::KeyC) || on_pad(GamepadButton::North);
-    let (players, later) = if alone {
-        (1, false)
-    } else if together {
-        (2, false)
-    } else if keys.just_pressed(KeyCode::Digit2) {
-        (1, true)
-    } else if keys.just_pressed(KeyCode::Digit3) {
-        (2, true)
-    } else {
+    let players = party.players();
+    let begins = hands.0.iter().any(|hand| hand.confirm);
+    let later = hands.0.iter().any(|hand| hand.digit == Some(1));
+    if party.is_calling() || !begins && !later {
         return;
+    }
+    // Two computers have to draw the same lots, and only know the same dice.
+    let seed = match players {
+        1 => time.elapsed().as_nanos() as u64,
+        _ => run.rng.u64(..),
     };
-    let seed = time.elapsed().as_nanos() as u64;
     if later {
         *run = Run::new_two_trips_in(seed, players);
         say.write(effects::Say::new(
@@ -259,11 +282,12 @@ fn start_run(
         ));
     } else {
         *run = Run::new(seed, players);
-        menu.open(menu::MenuKind::Kit, 0);
+        for menu in &mut menus.0[..players] {
+            menu.open(menu::MenuKind::Kit);
+        }
     }
     if players > 1 {
         player::spawn_player(&mut commands, &art, 1);
-        snow::spawn_snow(&mut commands, &art, &mut run.rng, 1);
         for who in 0..players {
             sledge::spawn_rope(&mut commands, &art, who);
         }
@@ -272,15 +296,8 @@ fn start_run(
     screen.set(Screen::Playing);
 }
 
-fn back_to_title(
-    keys: Res<ButtonInput<KeyCode>>,
-    pads: Query<&Gamepad>,
-    mut screen: ResMut<NextState<Screen>>,
-) {
-    let on_pad = pads
-        .iter()
-        .any(|pad| pad.just_pressed(GamepadButton::South));
-    if on_pad || keys.any_just_pressed([KeyCode::KeyE, KeyCode::Enter]) {
+fn back_to_title(hands: Res<Hands>, mut screen: ResMut<NextState<Screen>>) {
+    if hands.0.iter().any(|hand| hand.confirm) {
         screen.set(Screen::Title);
     }
 }

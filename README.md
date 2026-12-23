@@ -37,23 +37,17 @@ mise run play
 
 The bottom of the screen shows what the keys do with the thing in front of you.
 
-A gamepad works too: stick or D-pad to walk, A to use, X to hit, Y for a flare, RB for a fire can, LB for a bell line, B to drop, START to pause.
+## With a friend
 
-## Two players
+Each of you opens the game in your own window, on your own computer. You need the desktop version, and both of you the same one.
 
-Press C on the title page, or Y on a gamepad. Both of you play on one screen, which splits when you walk apart. Amber sits on the left, Teal on the right.
+1. One of you presses H on the title page. The game gets a code and copies it.
+2. Send the code to the other one in any chat.
+3. The other one copies it and presses J.
 
-| | Amber | Teal |
-| --- | --- | --- |
-| Walk | WASD | Arrow keys |
-| Use | E | L or Enter |
-| Hit | SPACE | K |
-| Drop | Q | P |
-| Flare | F | O |
-| Fire can | R | I |
-| Bell line | G | U |
+When both are there, E begins for both. Whoever hosts is Amber, the other one is Teal.
 
-The first gamepad belongs to Teal and the second one to Amber, and the keys keep working. A gamepad that loses its connection comes back to the same player. The screen always shows the buttons of whatever you used last.
+The connection runs over [tailcat](https://github.com/tailscale/tailcat), which is built into the game. It needs no account and no server. It connects the two computers directly if their networks allow that, and otherwise goes through relays that Tailscale runs for free. The code works like a password: it is new every time, and only the first one who uses it gets in.
 
 You share the train and what is stored in it. Warmth, bag and belt are your own. Half of the things in the train are not yours, so ask before you burn one. The rest is in [docs/coop.md](docs/coop.md), which gives everything away, so play first.
 

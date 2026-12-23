@@ -11,10 +11,11 @@ use crate::{
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos},
     journey::Blackout,
-    menu::Menu,
+    menu::Menus,
     player::{BurningFlare, Dropped, FLARE_SECONDS, Mate, Player, direction_index, other_than},
+    ride::Ride,
     run::{Loot, NAMES, Person, Run},
-    sound::{Cue, CueAt},
+    sound::{By, Cue, CueAt},
     stops::AtStop,
     strangers::Stranger,
     train::TRAIN_WIDTH,
@@ -172,9 +173,9 @@ pub fn use_gear(
     art: Res<Art>,
     mut run: ResMut<Run>,
     ground: Res<Ground>,
-    menu: Res<Menu>,
+    menu: Res<Menus>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
     players: Query<(&Player, &Pos, &Controls, &Target)>,
     strangers: Query<&Stranger>,
 ) {
@@ -204,7 +205,7 @@ pub fn use_gear(
             };
             *run.crew[lender.who].count_mut(gear) -= 1;
             *run.crew[who].count_mut(gear) += 1;
-            cues.write(Cue::PickUp);
+            cues.write(By(who, Cue::PickUp));
             tell(format!("{} hands you a {}.", lender.name(), gear.name()));
             say.write(Say::to(
                 lender.who,
@@ -228,16 +229,16 @@ pub fn use_gear(
         }
         match gear {
             Gear::Flare => {
-                cues.write(Cue::FlareLit);
+                cues.write(By(who, Cue::FlareLit));
                 light_flare(&mut commands, &art, ahead);
             }
             Gear::FireCan => {
-                cues.write(Cue::FireLit);
+                cues.write(By(who, Cue::FireLit));
                 tell("The coal catches. It will burn for half a minute.".into());
                 light_can(&mut commands, &art, ahead);
             }
             Gear::BellLine => {
-                cues.write(Cue::BellSet);
+                cues.write(By(who, Cue::BellSet));
                 set_wire(&mut commands, &art, ahead, player);
             }
         }
@@ -370,14 +371,13 @@ pub fn ring_bells(
     blackout: Res<Blackout>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageReader<Cue>,
+    ride: Res<Ride>,
     mut rings: MessageWriter<CueAt>,
     mut wires: Query<(Entity, &mut BellWire, &Pos, &mut Sprite, &mut Anchor)>,
     mut strangers: Query<(&mut Stranger, &Pos)>,
 ) {
     let stirred = run.stirred.take();
-    let lurched = cues.read().any(|cue| *cue == Cue::Lurch);
-    let shaken = lurched && stirred.is_none() && run.rng.f32() < LURCH_RINGS;
+    let shaken = ride.lurched && stirred.is_none() && run.rng.f32() < LURCH_RINGS;
     for (entity, mut wire, pos, mut sprite, mut anchor) in &mut wires {
         if wire.swings > 0.0 {
             wire.swings -= time.delta_secs();
@@ -397,7 +397,7 @@ pub fn ring_bells(
         }
         if let Some((mut stranger, _)) = tripped {
             stranger.stumble();
-            effects.jolt = 1.0;
+            effects.jolt_all(1.0);
         }
         wire.swings = SWING_SECONDS;
         rings.write(CueAt {

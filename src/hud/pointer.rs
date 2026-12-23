@@ -7,7 +7,7 @@ use super::{
     enamel::Plate,
     pages::{Pick, Sheet},
 };
-use crate::menu::{Menu, Mouse};
+use crate::{menu::Mouse, own::Own};
 
 /// A click on this node presses the key, for as long as the button is down.
 #[derive(Component, Clone, Copy, PartialEq)]
@@ -33,7 +33,7 @@ impl Pointer {
 pub fn read_pointer(
     window: Single<&Window, With<PrimaryWindow>>,
     mouse: Res<ButtonInput<MouseButton>>,
-    menu: Res<Menu>,
+    own: Res<Own>,
     plates: Query<(&ComputedNode, &UiGlobalTransform), With<Plate>>,
     buttons: Query<(Entity, &Presses, &ComputedNode, &UiGlobalTransform)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
@@ -46,10 +46,10 @@ pub fn read_pointer(
     let over = buttons
         .iter()
         .find(|(_, presses, node, place)| presses.0.is_some() && is_over(node, place))
-        .filter(|(_, presses, ..)| !menu.is_open() || is_for_pages(presses));
+        .filter(|(_, presses, ..)| !own.menu.is_open() || is_for_pages(presses));
     pointer.over = over.map(|(entity, ..)| entity);
     pointer.over_interface =
-        menu.is_open() || plates.iter().any(|(node, place)| is_over(node, place));
+        own.menu.is_open() || plates.iter().any(|(node, place)| is_over(node, place));
 
     if mouse.just_pressed(MouseButton::Left) {
         pointer.pressed_on_interface = pointer.over_interface;
@@ -95,7 +95,7 @@ pub fn point_at_page(
 fn is_for_pages(presses: &Presses) -> bool {
     matches!(
         presses.0,
-        Some(KeyCode::KeyE | KeyCode::KeyL | KeyCode::Escape | KeyCode::KeyM)
+        Some(KeyCode::KeyE | KeyCode::Escape | KeyCode::KeyM)
     )
 }
 

@@ -4,7 +4,7 @@ These notes give away how co-op works, like the playtest notes do for the rest. 
 
 ## The idea
 
-Alone, the game asks whether you trust your own memory. With two it should ask whether you trust each other's. So the second player is more than extra hands. Every rule below is there because it makes someone on the sofa say either "come here, I need you" or "are you sure that is yours?"
+Alone, the game asks whether you trust your own memory. With two it should ask whether you trust each other's. So the second player is more than extra hands. Every rule below is there because it makes someone say either "come here, I need you" or "are you sure that is yours?"
 
 The players are Amber and Teal, after their coats. They share the train and everything stored in it. Warmth, frostbite, bag, belt and upgrades belong to each of them alone.
 
@@ -38,15 +38,21 @@ Time skips when both are at the bunk, and not before.
 
 The train needs twice as much of everything, starts with twice as much coal, and the thing aboard eats twice as much. Upgrades cost what they cost alone but fit one person, so somebody has to go without for a while. All of this follows the size of the crew, and with a crew of one every number is what it was.
 
-## The screen
+## Two computers
 
-There is one picture while you are near each other. When you part it splits, along a line that turns with the direction the other one is in. The line tells you where to run. It closes again without a jump, and the light and the frost of the two halves run into each other while it does.
+Each player has their own window and sees what is around them, not what is around the other one. When the other one is out of your sight, their name stands at the edge of the screen on the way to them. What only one of you notices is said on that screen alone.
 
-What concerns both is said at the top. What only one of you noticed is said in that player's corner, next to their own warmth, bag and belt.
+Everybody has their own pages. One of you can read the route table or the workbench while the other one goes on. The page closes when the other one falls or is grabbed, because then you are needed. The world only stands still when both of you pause.
 
-One of you can read the route table or the workbench while the other goes on. The page keeps to the side where the other one is not. If their corner would be under it, it moves to the free side for as long as the page is open. It closes when the other one falls or is grabbed, because then they are needed. Only the kits and the pause stop both, and the other one can pause while somebody reads.
+Both computers run the whole game and tell each other nothing but the keys. A step of the game happens when both know what the other one does in it. So a rule that works alone works for two, and nobody has to write network code for it. There are three things to keep in mind when you add one:
 
-There is one pair of speakers. You hear what is closest to either of you, and the wind belongs to whoever is outside.
+- It has to run in the `Step` schedule and take its time from there, never from the frame.
+- It reads `Controls`, never the keyboard, and draws its lots from `Run::rng`.
+- It must not depend on the player at this computer. `Own` is for the picture, the sound and the interface.
+
+If the two worlds become different all the same, both notice within a second or two and stop. The test `two_computers_stay_in_the_same_world` looks for that with random keys, different frame rates and a slow line.
+
+A key counts a few steps after it was pressed, so that it has reached the other side by then. The game measures the way when you connect. It is 3 steps at least, which is a twentieth of a second.
 
 ## What to watch for
 
@@ -55,12 +61,13 @@ There is one pair of speakers. You hear what is closest to either of you, and th
 - Who goes back when one falls, and do they argue about it?
 - Do they split up after the first time a stranger holds one of them?
 - Do they notice that there are three, and how?
-- Can each of them find their own corner of the screen in a fright?
+- Do they talk about where they are, now that they cannot see each other?
+- Does a hit feel late?
 
 ## What is not in here
 
-Playing over the network. The rules read a `Controls` component and never a keyboard, so a remote player would be one more source for it. What is missing is a way for two browsers to find each other, and somebody has to host that.
+Playing from a browser. There tailcat only works through the relays, and its Rust version does not publish that part yet.
 
-Joining in the middle of a run. The doubled prices would make it unfair in one direction or the other.
+Coming back into a run. If one of you closes the window, the run is over for both.
 
-More than two. The crew is a list, but the screen and the ownership of things assume a pair.
+More than two. The crew is a list, but the ownership of things and the prices assume a pair.

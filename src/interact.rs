@@ -10,12 +10,12 @@ use crate::{
     ground::Ground,
     iso::{Layer, Nudge, Pos},
     journey::{Blackout, Motion, Wake},
-    menu::{Menu, MenuKind},
+    menu::{MenuKind, Menus},
     player::{Dropped, Mate, Player, Stance, other_than, swing_reaches},
     room::Item,
     run::{Destination, Disguise, Intruder, Journey, Loot, NAMES, Run},
     sledge::Sledge,
-    sound::Cue,
+    sound::{By, Cue},
     stops::{Container, ContainerKind, StuckDoor},
     strangers::Stranger,
     train::{BELONGINGS, DOOR_Y, TRAIN_WIDTH},
@@ -43,7 +43,7 @@ pub enum Action {
 }
 
 /// What a player is about to use.
-#[derive(Component, Default)]
+#[derive(Component, Default, Clone)]
 pub struct Target {
     pub entity: Option<Entity>,
     pub action: Option<Action>,
@@ -98,13 +98,7 @@ impl Prompt {
 }
 
 /// Everything the player can do with the target right now.
-pub fn prompts(
-    target: &Target,
-    run: &Run,
-    player: &Player,
-    mate: Option<Mate>,
-    controls: &Controls,
-) -> Vec<Prompt> {
+pub fn prompts(target: &Target, run: &Run, player: &Player, mate: Option<Mate>) -> Vec<Prompt> {
     let Some(action) = target.action else {
         return Vec::new();
     };
@@ -177,7 +171,7 @@ pub fn prompts(
             let name = target.loot.map_or("it", Loot::name);
             let goes_in_the_bag = target.loot.is_some_and(|loot| loot.gear().is_none());
             if goes_in_the_bag && person.is_bag_full() {
-                let key = controls.name(Button::Drop);
+                let key = Button::Drop.name();
                 Prompt::refused(use_key, format!("Bag is full ({key} drops)"))
             } else {
                 Prompt::press(use_key, format!("Take {name}"))
@@ -226,7 +220,7 @@ fn keeps_awake(run: &Run) -> Option<Refusal> {
 }
 
 pub fn pick_target(
-    menu: Res<Menu>,
+    menu: Res<Menus>,
     run: Res<Run>,
     mut players: Query<(Entity, &Player, &Pos, &mut Target)>,
     strangers: Query<&Stranger>,
@@ -295,12 +289,12 @@ pub fn pick_target(
 
 /// Fixtures and doors of the train, and the doorstep.
 pub fn act_on_train(
-    mut menu: ResMut<Menu>,
+    mut menu: ResMut<Menus>,
     mut run: ResMut<Run>,
     mut motion: ResMut<Motion>,
     mut blackout: ResMut<Blackout>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
     ground: Res<Ground>,
     mut players: Query<(&mut Player, &mut Pos, &Controls, &Target)>,
     strangers: Query<(&Stranger, &Pos), Without<Player>>,
@@ -331,16 +325,14 @@ pub fn act_on_train(
                 Journey::Leg { .. } => {
                     tell("The points are set. No turning round on a single line.")
                 }
-                _ if menu.is_open() => tell("One thing at a time."),
                 _ => {
-                    menu.open(MenuKind::Routes, who);
-                    cues.write(Cue::MenuOpen);
+                    menu.0[who].open(MenuKind::Routes);
+                    cues.write(By(who, Cue::MenuOpen));
                 }
             },
-            Some(Action::Workbench) if menu.is_open() => tell("One thing at a time."),
             Some(Action::Workbench) => {
-                menu.open(MenuKind::Bench, who);
-                cues.write(Cue::MenuOpen);
+                menu.0[who].open(MenuKind::Bench);
+                cues.write(By(who, Cue::MenuOpen));
             }
             Some(Action::Bunk) => match (keeps_awake(&run), mate) {
                 (Some(refusal), _) => tell(refusal.line),
@@ -360,7 +352,7 @@ pub fn act_on_train(
             Some(Action::PloughLever) if run.scrap >= run.plough_scrap() => {
                 run.scrap -= run.plough_scrap();
                 run.plough = true;
-                cues.write(Cue::Repair);
+                cues.write(By(who, Cue::Repair));
                 say.write(Say::new(
                     "The plough drops and bites. The line south is open.",
                 ));
@@ -371,7 +363,7 @@ pub fn act_on_train(
             Some(Action::CarDoor(1)) if run.scrap >= run.heating_scrap() => {
                 run.scrap -= run.heating_scrap();
                 run.cars_open = 2;
-                cues.write(Cue::CarOpens);
+                cues.write(By(who, Cue::CarOpens));
                 say.write(Say::new(
                     "The pipes knock. The ice lets go of the door. A workshop, and somebody's things.",
                 ));
@@ -379,7 +371,7 @@ pub fn act_on_train(
             Some(Action::CarDoor(1)) => tell("Frozen shut. The heating pipe behind it has burst."),
             Some(Action::CarDoor(_)) if run.has_key => {
                 run.cars_open = 3;
-                cues.write(Cue::CarOpens);
+                cues.write(By(who, Cue::CarOpens));
                 say.write(Say::new("The brass key turns. The plough controls."));
             }
             Some(Action::CarDoor(_)) => {
@@ -387,7 +379,7 @@ pub fn act_on_train(
             }
             Some(Action::StepOut) if matches!(run.journey, Journey::Docked(_)) => {
                 player.aboard = false;
-                cues.write(Cue::StepOut);
+                cues.write(By(who, Cue::StepOut));
                 player.facing = Vec2::X;
                 // Two people do not land on the same spot.
                 pos.tile = Vec2::new(TRAIN_WIDTH + 0.7, DOOR_Y + who as f32 * 0.5);
@@ -413,7 +405,7 @@ pub fn act_on_train(
                     }
                 });
                 run.unload_bag(who);
-                cues.write(Cue::StepIn);
+                cues.write(By(who, Cue::StepIn));
                 let inside = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y);
                 player.climb_in(&mut pos, inside, Vec2::NEG_X);
             }
@@ -443,12 +435,12 @@ pub fn act_outside(
     mut commands: Commands,
     art: Res<Art>,
     time: Res<Time>,
-    menu: Res<Menu>,
+    menu: Res<Menus>,
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
     mut players: Query<(&mut Player, &Controls, &mut Target)>,
     mut containers: Query<(&mut Container, &Pos)>,
     doors: Query<(&StuckDoor, &Pos)>,
@@ -477,7 +469,7 @@ pub fn act_outside(
             Action::StuckDoor if run.has_bar => PRY_SECONDS,
             Action::StuckDoor => {
                 if controls.grab.just {
-                    cues.write(Cue::DoorStuck);
+                    cues.write(By(who, Cue::DoorStuck));
                     say.write(Say::to(
                         who,
                         "Jammed solid. You would need something to lever it with.",
@@ -487,7 +479,7 @@ pub fn act_outside(
             }
             Action::Sledge => {
                 if controls.grab.just {
-                    cues.write(Cue::PickUp);
+                    cues.write(By(who, Cue::PickUp));
                     player.rope = match player.rope {
                         Some(_) => None,
                         None => sledges.contains(entity).then_some(entity),
@@ -518,12 +510,12 @@ pub fn act_outside(
             Action::PickUp => {
                 if let Ok(Dropped(loot)) = dropped.get(entity) {
                     if !run.crew[who].take(*loot) {
-                        let key = controls.name(Button::Drop);
+                        let key = Button::Drop.name();
                         let line = format!("Your bag is full. {key} drops something.");
                         say.write(Say::to(who, line));
                         continue;
                     }
-                    cues.write(Cue::PickUp);
+                    cues.write(By(who, Cue::PickUp));
                     used.push(entity);
                     commands.entity(entity).despawn();
                 }
@@ -534,7 +526,7 @@ pub fn act_outside(
                 };
                 if container.kind == ContainerKind::BarLocker && !run.has_bar {
                     run.has_bar = true;
-                    cues.write(Cue::Found);
+                    cues.write(By(who, Cue::Found));
                     say.write(Say::new(if run.is_together() {
                         "Two pry bars, one each. They open doors, and they hit harder than a shovel."
                     } else {
@@ -548,20 +540,20 @@ pub fn act_outside(
                         ));
                         continue;
                     }
-                    cues.write(Cue::Found);
+                    cues.write(By(who, Cue::Found));
                     container.loot = None;
                     let line = match loot.gear() {
                         Some(gear) => format!(
                             "You take {}. {} {}.",
                             loot.name(),
-                            controls.name(Button::Gear(gear)),
+                            Button::Gear(gear).name(),
                             gear.key_does()
                         ),
                         None => format!("You take {}.", loot.name()),
                     };
                     say.write(Say::to(who, line));
                 } else {
-                    cues.write(Cue::Empty);
+                    cues.write(By(who, Cue::Empty));
                     say.write(Say::to(who, "Empty."));
                 }
                 used.push(entity);
@@ -577,7 +569,7 @@ pub fn act_outside(
             Action::StuckDoor => {
                 if let Ok((door, at)) = doors.get(entity) {
                     run.storeroom_open = true;
-                    cues.write(Cue::DoorGives);
+                    cues.write(By(who, Cue::DoorGives));
                     used.push(entity);
                     ground.outside_blocked.remove(&door.cell);
                     commands.entity(entity).despawn();
@@ -589,7 +581,7 @@ pub fn act_outside(
                         Color::srgb_u8(143, 42, 47),
                         20,
                     );
-                    effects.jolt = 4.0;
+                    effects.jolt(who, 4.0);
                     say.write(Say::new("The door gives."));
                 }
             }
@@ -603,30 +595,31 @@ pub fn act_on_belongings(
     mut commands: Commands,
     art: Res<Art>,
     time: Res<Time>,
-    menu: Res<Menu>,
+    menu: Res<Menus>,
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<Cue>,
+    mut cues: MessageWriter<By>,
     mut players: Query<(&Player, &Controls, &mut Target)>,
     items: Query<(&Item, &Pos)>,
 ) {
     let mut used = Vec::new();
     for (player, controls, mut target) in &mut players {
+        let who = player.who;
         let Some(entity) = target.entity.filter(|entity| !used.contains(entity)) else {
             continue;
         };
         let Ok((item, pos)) = items.get(entity) else {
             continue;
         };
-        if menu.holds(player.who) {
+        if menu.holds(who) {
             continue;
         }
         let belonging = &BELONGINGS[item.belonging];
         let owner = run.owner(item.belonging);
         let name = belonging.name;
         if controls.grab.just {
-            let line = if owner != player.who {
+            let line = if owner != who {
                 format!(
                     "{0}'s {name}. Only {0} knows how it should look.",
                     NAMES[owner]
@@ -636,14 +629,14 @@ pub fn act_on_belongings(
             } else {
                 belonging.note.into()
             };
-            cues.write(Cue::LookAt);
-            say.write(Say::to(player.who, line));
+            cues.write(By(who, Cue::LookAt));
+            say.write(Say::to(who, line));
         }
         if !run.may_destroy() {
             continue;
         }
         let flare = controls.press(Button::Gear(Gear::Flare));
-        let burning = flare.held && run.crew[player.who].count(Gear::Flare) > 0;
+        let burning = flare.held && run.crew[who].count(Gear::Flare) > 0;
         target.pressed_here |= flare.just || controls.hit.just;
         if !target.pressed_here || !burning && !controls.hit.held {
             target.held = 0.0;
@@ -661,9 +654,9 @@ pub fn act_on_belongings(
         target.held = 0.0;
         target.pressed_here = false;
         used.push(entity);
-        effects.jolt = 3.0;
+        effects.jolt(who, 3.0);
         let color = if burning {
-            *run.crew[player.who].count_mut(Gear::Flare) -= 1;
+            *run.crew[who].count_mut(Gear::Flare) -= 1;
             Color::srgb_u8(255, 154, 80)
         } else {
             Color::srgb_u8(156, 106, 67)
@@ -683,7 +676,7 @@ pub fn act_on_belongings(
         let line = match (disguise, burning) {
             (Some((disguise, stolen)), true) => {
                 run.intruder = None;
-                cues.write(Cue::CopyBurns);
+                cues.write(By(who, Cue::CopyBurns));
                 run.coal += stolen;
                 leave_scorch(&mut commands, &art, *pos);
                 let left = match disguise {
@@ -703,12 +696,12 @@ pub fn act_on_belongings(
                     stolen,
                     in_a_coat: false,
                 });
-                cues.write(Cue::CopyRises);
+                cues.write(By(who, Cue::CopyRises));
                 format!("The {name} gets up.")
             }
             (None, _) => {
                 run.lost_belongings.push(item.belonging);
-                cues.write(Cue::LostBelonging);
+                cues.write(By(who, Cue::LostBelonging));
                 run.warm(owner, 0.0);
                 if burning {
                     leave_scorch(&mut commands, &art, *pos);
