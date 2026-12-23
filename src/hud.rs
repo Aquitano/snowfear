@@ -58,7 +58,9 @@ const MESSAGES_FROM_BOTTOM: f32 = 56.0;
 const CHANGE_SHOWS: f32 = 3.0;
 /// Two of these and a gap fit next to each other in every window.
 const CORNER_WIDTH: Val = Val::Vw(48.4);
-const CORNER_BESIDE_A_PAGE: Val = Val::Vw(39.0);
+const BESIDE_A_PAGE: Val = Val::Vw(39.0);
+/// As much as a page and its borders cover.
+const BEHIND_A_PAGE: Val = Val::Vw(59.0);
 /// More slots than this make a second row. Two bags fit between two dials.
 const SLOTS_IN_A_CORNER: usize = 4;
 /// Below the instruments at the top.
@@ -108,13 +110,18 @@ pub enum Channel {
     Only(usize),
 }
 
-/// The warmth, bag and belt of one of two players.
+/// What makes room for the page of one of two players.
 #[derive(Component)]
-pub struct Corner(usize);
-
-/// A row in a corner. The first thing in it is at the edge of the screen.
-#[derive(Component)]
-pub struct CornerRow(usize);
+pub enum Movable {
+    /// The warmth, bag and belt of a player.
+    Corner(usize),
+    /// In a corner. The first thing in it is at the edge of the screen.
+    Row(usize),
+    /// A line of text, and how wide it gets without a page next to it.
+    Line(Val),
+    /// The lines for both.
+    SharedLines,
+}
 
 #[derive(Component)]
 pub struct BagSlot {
@@ -680,10 +687,13 @@ fn spawn_messages(hud: &mut ChildSpawnerCommands, font: &Font) {
 
 /// Two players read their own lines in their corners, so what both should hear is at the top.
 fn spawn_shared_messages(hud: &mut ChildSpawnerCommands, font: &Font) {
-    hud.spawn(placed(Node {
-        top: px(SHARED_MESSAGES_FROM_TOP),
-        ..message_column()
-    }))
+    hud.spawn((
+        Movable::SharedLines,
+        placed(Node {
+            top: px(SHARED_MESSAGES_FROM_TOP),
+            ..message_column()
+        }),
+    ))
     .with_children(|column| spawn_lines(column, font, Channel::Everybody, px(240)));
 }
 
@@ -703,6 +713,7 @@ fn spawn_lines(column: &mut ChildSpawnerCommands, font: &Font, channel: Channel,
         column
             .spawn((
                 Panel::Message(channel, line),
+                Movable::Line(width),
                 Plate::Note.node(),
                 Node {
                     max_width: width,
@@ -771,9 +782,9 @@ fn spawn_corner(
     dial: &Handle<Image>,
     who: usize,
 ) {
-    // `seat_corners` finds the side.
+    // `make_room` finds the side.
     hud.spawn((
-        Corner(who),
+        Movable::Corner(who),
         placed(Node {
             bottom: px(4),
             flex_direction: FlexDirection::Column,
@@ -784,7 +795,7 @@ fn spawn_corner(
     .with_children(|corner| {
         spawn_lines(corner, font, Channel::Only(who), CORNER_WIDTH);
         corner
-            .spawn((CornerRow(who), prompt_row()))
+            .spawn((Movable::Row(who), prompt_row()))
             .with_children(|row| {
                 row.spawn((
                     lettering(font, NAMES[who], 1.0, COATS[who]),
@@ -799,7 +810,7 @@ fn spawn_corner(
             });
         corner
             .spawn((
-                CornerRow(who),
+                Movable::Row(who),
                 Node {
                     // In a narrow window the bag goes on top.
                     flex_wrap: FlexWrap::WrapReverse,
@@ -821,47 +832,48 @@ fn spawn_corner(
 
 /// The first player is at home on the left. While one of them reads, the other one's corner goes to
 /// the side without the page, and takes the place of the reader's own if it has to.
-pub fn seat_corners(
-    menu: Res<Menu>,
-    page: Res<PageSide>,
-    mut corners: Query<(&Corner, &mut Node), Without<CornerRow>>,
-    mut rows: Query<(&CornerRow, &mut Node)>,
-) {
+pub fn make_room(menu: Res<Menu>, page: Res<PageSide>, mut movables: Query<(&Movable, &mut Node)>) {
     let is_left = |who: usize| match page.0 {
         Some(page_is_left) if !menu.holds(who) => !page_is_left,
         _ => who == 0,
     };
-    for (Corner(who), mut node) in &mut corners {
-        let edge = |is_here: bool| if is_here { px(4) } else { auto() };
-        let is_taken = menu.holds(*who) && is_left(*who) == is_left(1 - who) && page.0.is_some();
-        let wanted = Node {
-            left: edge(is_left(*who)),
-            right: edge(!is_left(*who)),
-            max_width: match page.0 {
-                Some(_) => CORNER_BESIDE_A_PAGE,
-                None => CORNER_WIDTH,
-            },
-            align_items: match is_left(*who) {
-                true => AlignItems::FlexStart,
-                false => AlignItems::FlexEnd,
-            },
-            display: match is_taken {
-                true => Display::None,
-                false => Display::Flex,
-            },
-            ..Node::clone(&node)
-        };
+    let edge = |is_here: bool| if is_here { px(4) } else { auto() };
+    let width = |usual: Val| match page.0 {
+        Some(_) => BESIDE_A_PAGE,
+        None => usual,
+    };
+    for (movable, mut node) in &mut movables {
+        let mut wanted = Node::clone(&node);
+        match *movable {
+            Movable::Corner(who) => {
+                let is_taken = page.0.is_some() && menu.holds(who) && is_left(0) == is_left(1);
+                wanted.left = edge(is_left(who));
+                wanted.right = edge(!is_left(who));
+                wanted.max_width = width(CORNER_WIDTH);
+                wanted.align_items = match is_left(who) {
+                    true => AlignItems::FlexStart,
+                    false => AlignItems::FlexEnd,
+                };
+                wanted.display = match is_taken {
+                    true => Display::None,
+                    false => Display::Flex,
+                };
+            }
+            Movable::Row(who) => {
+                wanted.flex_direction = match is_left(who) {
+                    true => FlexDirection::Row,
+                    false => FlexDirection::RowReverse,
+                }
+            }
+            Movable::Line(usual) => wanted.max_width = width(usual),
+            Movable::SharedLines => {
+                let page_or_edge = |is_page: bool| if is_page { BEHIND_A_PAGE } else { px(4) };
+                wanted.left = page_or_edge(page.0 == Some(true));
+                wanted.right = page_or_edge(page.0 == Some(false));
+            }
+        }
         if *node != wanted {
             *node = wanted;
-        }
-    }
-    for (CornerRow(who), mut node) in &mut rows {
-        let along = match is_left(*who) {
-            true => FlexDirection::Row,
-            false => FlexDirection::RowReverse,
-        };
-        if node.flex_direction != along {
-            node.flex_direction = along;
         }
     }
 }

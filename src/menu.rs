@@ -237,8 +237,20 @@ pub fn use_menu(
     mut cues: MessageWriter<Cue>,
     mut screen: ResMut<NextState<Screen>>,
     mouse: Res<Mouse>,
+    mut in_trouble: Local<Vec<usize>>,
     mut players: Query<(&Player, &mut Controls)>,
 ) {
+    let known = std::mem::take(&mut *in_trouble);
+    in_trouble.extend(
+        players
+            .iter()
+            .filter(|(player, _)| player.held || !player.is_up())
+            .map(|(player, _)| player.who),
+    );
+    // Nobody reads on when the other one falls or is grabbed, or they would miss the call.
+    let is_called = in_trouble
+        .iter()
+        .any(|who| *who != menu.who && !known.contains(who));
     let outside = players.iter().find(|(player, _)| !player.aboard);
     menu.outside = outside.map(|(player, _)| player.who);
     let mut wants = Wants::default();
@@ -269,7 +281,9 @@ pub fn use_menu(
         .iter()
         .any(|(player, _)| player.who == menu.who && (player.dazed > 0.0 || !player.is_up()));
     let closes = wants.cancel || mouse.clicked && mouse.beside;
-    if kind != MenuKind::Kit && closes || is_furniture && (wants.step.x != 0 || torn_away) {
+    if kind != MenuKind::Kit && closes
+        || is_furniture && (wants.step.x != 0 || torn_away || is_called)
+    {
         menu.kind = None;
         cues.write(Cue::MenuClose);
         for (_, mut controls) in &mut players {

@@ -663,6 +663,24 @@ fn when_both_fall_the_trip_is_over_and_the_run_is_not() {
 }
 
 #[test]
+fn a_call_for_help_closes_the_page() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.go_to(TEAL, Action::RouteTable);
+    game.tap(USE[TEAL]);
+    game.wait(1.0);
+    assert!(game.res::<Menu>().is_open());
+    game.run().crew[AMBER].warmth = 0.01;
+    game.wait(0.2);
+    assert!(game.heard(Some(TEAL), "Pull Amber up"));
+    assert!(!game.res::<Menu>().is_open());
+    // It is one call. Whoever wants to read all the same can.
+    game.tap(USE[TEAL]);
+    game.wait(0.5);
+    assert!(game.res::<Menu>().is_open());
+}
+
+#[test]
 fn nobody_asks_someone_in_the_snow_for_help() {
     let mut game = Game::together_at(Stop::Post);
     game.step_out(AMBER);

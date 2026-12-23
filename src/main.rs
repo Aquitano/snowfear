@@ -80,7 +80,7 @@ fn main() {
             hud::warmth::show_warmth,
             hud::pages::choose_side,
             hud::pages::fill_pages,
-            hud::seat_corners,
+            hud::make_room,
             hud::fill_bag,
         )
             .chain()

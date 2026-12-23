@@ -44,7 +44,7 @@ There is one picture while you are near each other. When you part it splits, alo
 
 What concerns both is said at the top. What only one of you noticed is said in that player's corner, next to their own warmth, bag and belt.
 
-One of you can read the route table or the workbench while the other goes on. The page keeps to the side where the other one is not. If their corner would be under it, it moves to the free side for as long as the page is open. Only the kits and the pause stop both, and anybody can pause at any time.
+One of you can read the route table or the workbench while the other goes on. The page keeps to the side where the other one is not. If their corner would be under it, it moves to the free side for as long as the page is open. It closes when the other one falls or is grabbed, because then they are needed. Only the kits and the pause stop both, and the other one can pause while somebody reads.
 
 There is one pair of speakers. You hear what is closest to either of you, and the wind belongs to whoever is outside.
 
