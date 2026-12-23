@@ -1,16 +1,18 @@
-//! What the weather does to the player.
+//! What the weather does to the players.
 
 use bevy::prelude::*;
 
 use crate::{
+    art::Art,
     effects::Say,
     ground::Ground,
     iso::Pos,
     journey::{Blackout, Motion, Wake},
-    player::Player,
-    run::{Ending, Run},
+    menu::Menus,
+    player::{Mate, Player, Stance, fall, other_than, stand_up},
+    run::{Ending, Journey, NAMES, Person, Run},
     sky::daylight,
-    sound::Cue,
+    sound::{By, Cue},
     strangers::Stranger,
 };
 
@@ -28,6 +30,11 @@ const WARM_UP_PER_SECOND: f32 = 14.0;
 const BITE_SECONDS: f32 = 3.0;
 const BITE: f32 = 4.0;
 const MOST_FROSTBITE: f32 = 24.0;
+/// Two people this close, in tiles, share some of their warmth.
+const HUDDLE_REACH: f32 = 1.8;
+const HUDDLED_COLD: f32 = 0.65;
+/// Someone who fell and got back into the warm train stands up at this warmth.
+const STANDS_UP_AT: f32 = 30.0;
 
 /// Gives off heat to whoever stands close.
 #[derive(Component, Clone, Copy)]
@@ -69,7 +76,7 @@ impl Stage {
     }
 }
 
-impl Run {
+impl Person {
     /// 1 when the cold has got into the hands and legs, 0 while they still work.
     pub fn stiffness(&self) -> f32 {
         if Stage::of(self.warmth) >= Stage::Freezing {
@@ -80,10 +87,12 @@ impl Run {
     }
 }
 
-#[derive(Resource, Default)]
+/// What the weather is doing to one player.
+#[derive(Component, Default, Clone)]
 pub struct Exposure {
     pub air: Air,
-    pub stage: Stage,
+    /// The other one is close enough to keep some of the cold off.
+    pub huddled: bool,
     /// Warmth won or lost each second.
     pub per_second: f32,
     /// The worst stage of this trip, so that each one is announced once.
@@ -91,105 +100,213 @@ pub struct Exposure {
     numb_for: f32,
 }
 
-pub fn feel_the_cold(
+/// The storm comes so many seconds after the first step outside, and going back in does not stop it.
+pub fn pass_time_outside(
     time: Res<Time>,
-    mut run: ResMut<Run>,
+    run: Res<Run>,
+    blackout: Res<Blackout>,
     mut motion: ResMut<Motion>,
-    mut blackout: ResMut<Blackout>,
     mut say: MessageWriter<Say>,
-    player: Single<(&Player, &Pos)>,
-    ground: Res<Ground>,
-    mut exposure: ResMut<Exposure>,
-    mut cues: MessageWriter<Cue>,
-    fires: Query<(&Pos, &Warms)>,
-    strangers: Query<&Stranger>,
+    players: Query<&Player>,
 ) {
-    let dt = time.delta_secs().min(0.05);
-    let (player, pos) = *player;
-    exposure.stage = Stage::of(run.warmth);
     if blackout.is_running() {
         return;
     }
-    if player.aboard {
-        motion.outside_for = 0.0;
-        exposure.air = Air::Aboard;
-        exposure.per_second = 0.0;
-        exposure.worst = Stage::Warm;
-        exposure.numb_for = 0.0;
-        if run.warmth <= 0.0 {
-            run.ending = Some(Ending::Taken);
-        } else if !strangers.iter().any(|stranger| stranger.aboard) {
-            exposure.per_second = WARM_UP_PER_SECOND;
-            run.warmth = (run.warmth + WARM_UP_PER_SECOND * dt).min(run.max_warmth());
-        }
-        return;
-    }
     let before = motion.outside_for;
-    motion.outside_for += dt;
+    if !matches!(run.journey, Journey::Docked(_)) {
+        motion.outside_for = 0.0;
+        motion.followed = false;
+    } else if before > 0.0 || players.iter().any(|player| !player.aboard) {
+        motion.outside_for += time.delta_secs().min(0.05);
+    }
     let passes = |mark: f32| before < mark && motion.outside_for >= mark;
     if passes(GUSTS_AFTER) {
         say.write(Say::new("The gusts are coming closer together. A storm."));
     } else if passes(STORM_AFTER) {
         say.write(Say::new("The storm is here. Get back."));
     }
-    let storm = motion.outside_for > STORM_AFTER;
-    let sheltered = ground.indoors.contains(&pos.tile.floor().as_ivec2());
-    let by_a_fire = fires
+}
+
+pub fn feel_the_cold(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut run: ResMut<Run>,
+    motion: Res<Motion>,
+    mut blackout: ResMut<Blackout>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    mut menus: ResMut<Menus>,
+    mut players: Query<(Entity, &mut Player, &Pos, &mut Exposure)>,
+    ground: Res<Ground>,
+    fires: Query<(&Pos, &Warms)>,
+    strangers: Query<&Stranger>,
+) {
+    if blackout.is_running() {
+        return;
+    }
+    let dt = time.delta_secs().min(0.05);
+    let together = run.is_together();
+    // The second player has to know about it when the first one falls in the same moment.
+    let mut crew: Vec<Mate> = players
         .iter()
-        .find(|(fire, warms)| fire.tile.distance(pos.tile) < warms.reach);
-    exposure.air = match by_a_fire {
-        Some(_) => Air::ByAFire,
-        None if sheltered => Air::Sheltered,
-        None if storm => Air::Storm,
-        None => Air::Open,
-    };
-    let only_if = |holds: bool, factor: f32| if holds { factor } else { 1.0 };
-    exposure.per_second = match by_a_fire {
-        Some((_, warms)) => warms.per_second,
-        None => {
-            -COLD_PER_SECOND
-                * NIGHT_COLD.lerp(1.0, daylight(run.hour))
-                * only_if(storm, STORM_COLD)
-                * only_if(sheltered, SHELTERED_COLD)
-                * only_if(run.lined_coat, LINED_COLD)
+        .map(|(_, player, pos, _)| Mate::of(player, pos))
+        .collect();
+    let danger_aboard = strangers.iter().any(|stranger| stranger.aboard);
+    let storm = motion.outside_for > STORM_AFTER;
+
+    for (entity, mut player, pos, mut exposure) in &mut players {
+        let who = player.who;
+        if player.aboard {
+            *exposure = Exposure::default();
+            if run.crew[who].warmth <= 0.0 && player.is_up() {
+                if together {
+                    fall(&mut commands, &art, &mut run, entity, &mut player, pos);
+                    cues.write(By(who, Cue::Collapse));
+                    tell_of_fall(&mut say, &mut menus, who, other_than(&crew, who));
+                    note_fall(&mut crew, who, player.stance);
+                } else {
+                    run.ending = Some(Ending::Taken);
+                }
+            } else if !danger_aboard {
+                exposure.per_second = WARM_UP_PER_SECOND;
+                run.warm(who, WARM_UP_PER_SECOND * dt);
+                let enough = STANDS_UP_AT.min(run.max_warmth(who));
+                if !player.is_up() && run.crew[who].warmth >= enough {
+                    stand_up(&mut commands, entity, &mut player);
+                }
+            }
+            continue;
         }
-    };
-    run.warmth += exposure.per_second * dt;
-    run.warmth = run.warmth.min(run.max_warmth());
-    if run.warmth <= 0.0 {
-        run.warmth = 1.0;
+        let sheltered = ground.indoors.contains(&pos.tile.floor().as_ivec2());
+        let by_a_fire = fires
+            .iter()
+            .filter(|(fire, warms)| fire.tile.distance(pos.tile) < warms.reach)
+            .max_by(|(_, a), (_, b)| a.per_second.total_cmp(&b.per_second));
+        exposure.air = match by_a_fire {
+            Some(_) => Air::ByAFire,
+            None if sheltered => Air::Sheltered,
+            None if storm => Air::Storm,
+            None => Air::Open,
+        };
+        exposure.huddled = other_than(&crew, who).is_some_and(|other| keeps_warm(pos.tile, &other));
+        match &mut player.stance {
+            Stance::Up => {}
+            Stance::Down { left } => {
+                exposure.per_second = 0.0;
+                // A fire next to them does not bring them back, but it buys time.
+                if by_a_fire.is_none() {
+                    *left -= dt;
+                }
+                if *left <= 0.0 {
+                    player.stance = Stance::Lost;
+                    commands.entity(entity).remove::<crate::interact::Action>();
+                    say.write(Say::new(format!(
+                        "{} does not answer any more.",
+                        NAMES[who]
+                    )));
+                }
+                continue;
+            }
+            Stance::Lost => continue,
+        }
+        let only_if = |holds: bool, factor: f32| if holds { factor } else { 1.0 };
+        exposure.per_second = match by_a_fire {
+            Some((_, warms)) => warms.per_second,
+            None => {
+                -COLD_PER_SECOND
+                    * NIGHT_COLD.lerp(1.0, daylight(run.hour))
+                    * only_if(storm, STORM_COLD)
+                    * only_if(sheltered, SHELTERED_COLD)
+                    * only_if(run.crew[who].lined_coat, LINED_COLD)
+                    * only_if(exposure.huddled, HUDDLED_COLD)
+            }
+        };
+        run.warm(who, exposure.per_second * dt);
+        if run.crew[who].warmth <= 0.0 {
+            cues.write(By(who, Cue::Collapse));
+            if together {
+                fall(&mut commands, &art, &mut run, entity, &mut player, pos);
+                tell_of_fall(&mut say, &mut menus, who, other_than(&crew, who));
+                note_fall(&mut crew, who, player.stance);
+            } else {
+                run.crew[who].warmth = 1.0;
+                blackout.start(Wake::FoundInTheSnow);
+            }
+            continue;
+        }
+        let stage = Stage::of(run.crew[who].warmth);
+        if stage > exposure.worst {
+            exposure.worst = stage;
+            match stage {
+                Stage::Warm => {}
+                Stage::Chilled => {
+                    say.write(Say::to(who, "The cold is through your coat."));
+                }
+                Stage::Freezing => {
+                    say.write(Say::to(
+                        who,
+                        "Your hands are stiff. Everything takes longer.",
+                    ));
+                }
+                Stage::Numb => {
+                    say.write(Say::to(who, "You cannot feel your feet. Get warm."));
+                }
+            }
+        }
+        if stage < Stage::Numb || by_a_fire.is_some() {
+            exposure.numb_for = 0.0;
+            continue;
+        }
+        exposure.numb_for += dt;
+        let person = &mut run.crew[who];
+        if exposure.numb_for >= BITE_SECONDS && person.frostbite < MOST_FROSTBITE {
+            exposure.numb_for = 0.0;
+            if person.frostbite == 0.0 {
+                say.write(Say::to(
+                    who,
+                    "Two fingers have gone white. Only sleep brings them back.",
+                ));
+            }
+            person.frostbite = (person.frostbite + BITE).min(MOST_FROSTBITE);
+        }
+    }
+
+    if !together || players.iter().any(|(_, player, ..)| player.is_up()) {
+        return;
+    }
+    let somebody_is_in = players.iter().any(|(_, player, ..)| player.aboard);
+    if somebody_is_in && danger_aboard {
+        run.ending = Some(Ending::Taken);
+    } else if !somebody_is_in {
         blackout.start(Wake::FoundInTheSnow);
-        cues.write(Cue::Collapse);
+    }
+}
+
+/// Whether someone at this place loses less warmth because of the other player.
+pub fn keeps_warm(tile: Vec2, other: &Mate) -> bool {
+    !other.aboard && other.stance != Stance::Lost && other.tile.distance(tile) < HUDDLE_REACH
+}
+
+fn note_fall(crew: &mut [Mate], who: usize, stance: Stance) {
+    if let Some(own) = crew.iter_mut().find(|mate| mate.who == who) {
+        own.stance = stance;
+    }
+}
+
+/// Nobody is told to help who lies in the snow themselves.
+fn tell_of_fall(say: &mut MessageWriter<Say>, menus: &mut Menus, who: usize, mate: Option<Mate>) {
+    let Some(mate) = mate.filter(|mate| mate.stance == Stance::Up) else {
+        say.write(Say::to(who, "Your legs are gone. Crawl."));
         return;
-    }
-    let stage = Stage::of(run.warmth);
-    if stage > exposure.worst {
-        exposure.worst = stage;
-        match stage {
-            Stage::Warm => {}
-            Stage::Chilled => {
-                say.write(Say::new("The cold is through your coat."));
-            }
-            Stage::Freezing => {
-                say.write(Say::new("Your hands are stiff. Everything takes longer."));
-            }
-            Stage::Numb => {
-                say.write(Say::new("You cannot feel your feet. Get warm."));
-            }
-        }
-    }
-    if stage < Stage::Numb || by_a_fire.is_some() {
-        exposure.numb_for = 0.0;
-        return;
-    }
-    exposure.numb_for += dt;
-    if exposure.numb_for >= BITE_SECONDS && run.frostbite < MOST_FROSTBITE {
-        exposure.numb_for = 0.0;
-        if run.frostbite == 0.0 {
-            say.write(Say::new(
-                "Two fingers have gone white. Only sleep brings them back.",
-            ));
-        }
-        run.frostbite = (run.frostbite + BITE).min(MOST_FROSTBITE);
-    }
+    };
+    say.write(Say::to(
+        who,
+        format!("Your legs are gone. Crawl, or wait for {}.", mate.name()),
+    ));
+    menus.0[mate.who].look_up();
+    say.write(Say::to(
+        mate.who,
+        format!("{} is down. Pull {} up.", NAMES[who], NAMES[who]),
+    ));
 }

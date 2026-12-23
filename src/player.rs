@@ -2,14 +2,17 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
-    cold::Stage,
-    effects::{Effects, spray},
+    cold::{Exposure, Stage},
+    controls::{Button, Controls},
+    effects::{Effects, Say, spray},
     gear::Gear,
     ground::Ground,
-    iso::{Layer, Pos, screen_to_tile_direction},
-    menu::Menu,
-    run::{Loot, Run},
-    sound::Cue,
+    interact::{Action, Target},
+    iso::{Layer, Pos, by_place, screen_to_tile_direction},
+    menu::Menus,
+    run::{Loot, NAMES, Run},
+    sledge,
+    sound::{By, Cue},
     stops::Smashable,
     strangers::Stranger,
     traces::Treads,
@@ -17,8 +20,10 @@ use crate::{
     view::Glow,
 };
 
-#[derive(Component)]
+#[derive(Component, Clone, Debug)]
 pub struct Player {
+    /// Place in the crew. The first player is 0.
+    pub who: usize,
     pub aboard: bool,
     pub facing: Vec2,
     pub stride: f32,
@@ -26,6 +31,98 @@ pub struct Player {
     pub swing: f32,
     /// Knocked off balance.
     pub dazed: f32,
+    pub stance: Stance,
+    /// A stranger has hold of them.
+    pub held: bool,
+    /// Seconds in which no other stranger gets hold of them.
+    pub slips_for: f32,
+    /// The sledge whose rope they have over the shoulder.
+    pub rope: Option<Entity>,
+    /// Waiting at the bunk for the other one.
+    pub resting: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Stance {
+    Up,
+    /// Fallen from the cold, with seconds left for the other one to come. Only happens to two.
+    Down {
+        left: f32,
+    },
+    /// Nobody came. The train may leave.
+    Lost,
+}
+
+impl Default for Player {
+    fn default() -> Self {
+        Self::new(0)
+    }
+}
+
+impl Player {
+    fn new(who: usize) -> Self {
+        Self {
+            who,
+            aboard: true,
+            facing: Vec2::Y,
+            stride: 0.0,
+            swing: 0.0,
+            dazed: 0.0,
+            stance: Stance::Up,
+            held: false,
+            slips_for: 0.0,
+            rope: None,
+            resting: false,
+        }
+    }
+
+    pub fn is_up(&self) -> bool {
+        self.stance == Stance::Up
+    }
+
+    pub fn climb_in(&mut self, pos: &mut Pos, tile: Vec2, facing: Vec2) {
+        self.aboard = true;
+        self.rope = None;
+        self.facing = facing;
+        pos.tile = tile;
+    }
+}
+
+/// What the other player needs to know about someone.
+#[derive(Clone, Copy)]
+pub struct Mate {
+    pub who: usize,
+    pub tile: Vec2,
+    pub aboard: bool,
+    pub stance: Stance,
+    pub resting: bool,
+}
+
+impl Mate {
+    pub fn of(player: &Player, pos: &Pos) -> Self {
+        Self {
+            who: player.who,
+            tile: pos.tile,
+            aboard: player.aboard,
+            stance: player.stance,
+            resting: player.resting,
+        }
+    }
+
+    pub fn name(&self) -> &'static str {
+        NAMES[self.who]
+    }
+
+    /// Whether something can go from hand to hand between them and someone here.
+    pub fn can_hand_over(&self, aboard: bool, tile: Vec2) -> bool {
+        self.aboard == aboard
+            && self.stance == Stance::Up
+            && self.tile.distance(tile) < HAND_OVER_REACH
+    }
+}
+
+pub fn other_than(crew: &[Mate], who: usize) -> Option<Mate> {
+    crew.iter().find(|mate| mate.who != who).copied()
 }
 
 #[derive(Component)]
@@ -41,20 +138,26 @@ const SWING_VISIBLE_UNTIL: f32 = 0.3;
 const REACH: f32 = 1.6;
 pub const FLARE_SECONDS: f32 = 8.0;
 
-pub fn spawn_player(commands: &mut Commands, art: &Art) {
+const CRAWLING_SPEED: f32 = 0.6;
+/// How long someone lies in the snow before it is too late.
+pub const DOWN_SECONDS: f32 = 35.0;
+const HELP_SECONDS: f32 = 1.4;
+const HELPED_WARMTH: f32 = 30.0;
+const HELP_COST: f32 = 12.0;
+const HAND_OVER_REACH: f32 = 1.6;
+
+pub fn spawn_player(commands: &mut Commands, art: &Art, who: usize) {
     commands.spawn((
         crate::InRun,
-        Player {
-            aboard: true,
-            facing: Vec2::Y,
-            stride: 0.0,
-            swing: 0.0,
-            dazed: 0.0,
-        },
+        Player::new(who),
+        Controls::default(),
+        Target::default(),
+        Exposure::default(),
         Treads::default(),
-        Pos::new(2.5, 3.4, FLOOR),
+        Pos::new(2.5, 3.4 + who as f32 * 1.4, FLOOR),
         Layer::Train,
         art.sprite(Look::Survivor {
+            coat: who as u8,
             direction: 2,
             frame: 0,
             load: 0,
@@ -74,43 +177,52 @@ pub fn spawn_player(commands: &mut Commands, art: &Art) {
 
 pub fn walk(
     time: Res<Time>,
-    keys: Res<ButtonInput<KeyCode>>,
     ground: Res<Ground>,
     run: Res<Run>,
-    menu: Res<Menu>,
-    player: Single<(&mut Player, &mut Pos)>,
+    menu: Res<Menus>,
+    mut players: Query<(&mut Player, &mut Pos, &Controls)>,
 ) {
-    let (mut player, mut pos) = player.into_inner();
     let dt = time.delta_secs().min(0.05);
-    player.swing = (player.swing - dt).max(0.0);
-    player.dazed = (player.dazed - dt).max(0.0);
+    let pulled: Vec<Entity> = players
+        .iter()
+        .filter(|(.., controls)| controls.walk != Vec2::ZERO)
+        .filter_map(|(player, ..)| player.rope)
+        .collect();
+    for (mut player, mut pos, controls) in &mut players {
+        player.swing = (player.swing - dt).max(0.0);
+        player.dazed = (player.dazed - dt).max(0.0);
+        player.slips_for = (player.slips_for - dt).max(0.0);
 
-    let pressed = |options: [KeyCode; 2]| keys.any_pressed(options) as i32 as f32;
-    let input = Vec2::new(
-        pressed([KeyCode::KeyD, KeyCode::ArrowRight])
-            - pressed([KeyCode::KeyA, KeyCode::ArrowLeft]),
-        pressed([KeyCode::KeyW, KeyCode::ArrowUp]) - pressed([KeyCode::KeyS, KeyCode::ArrowDown]),
-    );
-    let direction = screen_to_tile_direction(input);
-    if direction == Vec2::ZERO || menu.is_open() || player.dazed > 0.0 {
-        player.stride = 0.0;
-        return;
-    }
-    player.facing = direction;
-    let speed = run.walking_speed()
-        * if player.swing > SWING_VISIBLE_UNTIL {
+        let direction = screen_to_tile_direction(controls.walk);
+        let stuck = player.dazed > 0.0 || player.stance == Stance::Lost;
+        if direction == Vec2::ZERO || menu.holds(player.who) || stuck {
+            player.stride = 0.0;
+            continue;
+        }
+        player.facing = direction;
+        player.resting = false;
+        let hands = pulled
+            .iter()
+            .filter(|rope| player.rope == Some(**rope))
+            .count();
+        let speed = match (player.stance, hands) {
+            (Stance::Down { .. }, _) => CRAWLING_SPEED,
+            (_, 0) => run.crew[player.who].walking_speed(),
+            (_, hands) => sledge::pace(hands),
+        } * if player.swing > SWING_VISIBLE_UNTIL {
             0.4
         } else {
             1.0
         };
-    let before = pos.tile;
-    pos.tile = ground.slide(pos.tile, direction * speed * dt, player.aboard);
-    let moved = pos.tile.distance(before);
-    player.stride = if moved > 0.0 {
-        player.stride + moved * 2.6
-    } else {
-        0.0
-    };
+        let before = pos.tile;
+        pos.tile = ground.slide(pos.tile, direction * speed * dt, player.aboard);
+        let moved = pos.tile.distance(before);
+        player.stride = if moved > 0.0 {
+            player.stride + moved * 2.6
+        } else {
+            0.0
+        };
+    }
 }
 
 /// Whether a swing from here hits something there.
@@ -122,72 +234,94 @@ pub fn swing_reaches(from: Vec2, facing: Vec2, target: Vec2) -> bool {
 pub fn swing(
     mut commands: Commands,
     art: Res<Art>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut run: ResMut<Run>,
-    menu: Res<Menu>,
+    menu: Res<Menus>,
     mut effects: ResMut<Effects>,
-    mut cues: MessageWriter<Cue>,
-    player: Single<(&mut Player, &Pos), Without<Stranger>>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    mut players: Query<(&mut Player, &Pos, &Controls), Without<Stranger>>,
     mut strangers: Query<(&mut Stranger, &mut Pos)>,
     smashables: Query<(Entity, &Pos), (With<Smashable>, Without<Stranger>, Without<Player>)>,
     mut ground: ResMut<Ground>,
 ) {
-    let (mut player, pos) = player.into_inner();
-    let danger_aboard = strangers
-        .iter()
-        .any(|(stranger, _)| stranger.aboard == player.aboard);
-    // Aboard, the swing key only works against someone. Breaking your own things takes a long press.
-    let may_swing = !player.aboard || danger_aboard;
-    if !keys.just_pressed(KeyCode::Space) || !may_swing || menu.is_open() || player.swing > 0.0 {
-        return;
+    let mut swings = Vec::new();
+    for (mut player, pos, controls) in &mut players {
+        let danger_aboard = strangers
+            .iter()
+            .any(|(stranger, _)| stranger.aboard == player.aboard);
+        // Aboard, the swing key only works against someone. Breaking your own things takes a long press.
+        let may_swing = !player.aboard || danger_aboard;
+        let busy = menu.holds(player.who) || player.swing > 0.0 || !player.is_up();
+        if !controls.hit.just || !may_swing || busy || player.held {
+            continue;
+        }
+        player.swing = SWING_SECONDS;
+        player.rope = None;
+        swings.push((player.who, player.aboard, player.facing, pos.tile));
     }
-    player.swing = SWING_SECONDS;
-    cues.write(Cue::Swing);
-    let in_reach = |target: Vec2| swing_reaches(pos.tile, player.facing, target);
-    for (mut stranger, mut at) in &mut strangers {
-        if stranger.aboard == player.aboard && in_reach(at.tile) {
-            stranger.take_hit(if run.has_bar { 2 } else { 1 });
-            let shove = (at.tile - pos.tile).normalize_or_zero() * 0.9;
-            at.tile = ground.slide(at.tile, shove, stranger.aboard);
+
+    let mut broken = Vec::new();
+    for (who, aboard, facing, from) in swings {
+        cues.write(By(who, Cue::Swing));
+        let in_reach = |target: Vec2| swing_reaches(from, facing, target);
+        for (mut stranger, mut at) in &mut strangers {
+            if stranger.aboard == aboard && in_reach(at.tile) {
+                stranger.take_hit(if run.has_bar { 2 } else { 1 });
+                let shove = (at.tile - from).normalize_or_zero() * 0.9;
+                at.tile = ground.slide(at.tile, shove, stranger.aboard);
+                spray(
+                    &mut commands,
+                    &art,
+                    *at,
+                    Layer::NearSide,
+                    Color::srgb_u8(200, 210, 220),
+                    10,
+                );
+                effects.jolt(who, 2.0);
+                cues.write(By(who, Cue::Hit));
+            }
+        }
+        for (mut other, at, _) in &mut players {
+            let hit = other.who != who && other.aboard == aboard && in_reach(at.tile);
+            // Nobody minds a knock while something has hold of them.
+            if hit && other.is_up() && !other.held {
+                other.dazed = 0.35;
+                other.rope = None;
+                effects.jolt(who, 1.5);
+                effects.jolt(other.who, 1.5);
+                cues.write(By(who, Cue::Hit));
+                say.write(Say::to(who, format!("That was {}.", NAMES[other.who])));
+            }
+        }
+        if aboard {
+            continue;
+        }
+        for (entity, at) in smashables.iter().sort_by::<&Pos>(|a, b| by_place(a, b)) {
+            if !in_reach(at.tile) || broken.contains(&entity) {
+                continue;
+            }
+            broken.push(entity);
+            commands.entity(entity).despawn();
+            ground.outside_blocked.remove(&at.tile.floor().as_ivec2());
             spray(
                 &mut commands,
                 &art,
                 *at,
                 Layer::NearSide,
-                Color::srgb_u8(200, 210, 220),
-                10,
+                Color::srgb_u8(156, 106, 67),
+                14,
             );
-            effects.jolt = 2.0;
-            cues.write(Cue::Hit);
-        }
-    }
-    if player.aboard {
-        return;
-    }
-    for (entity, at) in &smashables {
-        if !in_reach(at.tile) {
-            continue;
-        }
-        commands.entity(entity).despawn();
-        ground.outside_blocked.remove(&at.tile.floor().as_ivec2());
-        spray(
-            &mut commands,
-            &art,
-            *at,
-            Layer::NearSide,
-            Color::srgb_u8(156, 106, 67),
-            14,
-        );
-        effects.jolt = 1.5;
-        cues.write(Cue::Smash);
-        let found = match run.rng.u8(0..10) {
-            0..=3 => Some(Loot::Scrap),
-            4..=5 => Some(Loot::Coal),
-            6 => Some(Loot::Flare),
-            _ => None,
-        };
-        if let Some(loot) = found {
-            drop_loot(&mut commands, &art, loot, at.tile);
+            effects.jolt(who, 1.5);
+            cues.write(By(who, Cue::Smash));
+            let found = match run.rng.u8(0..10) {
+                0..=3 => Some(Loot::Scrap),
+                4..=5 => Some(Loot::Coal),
+                6 => Some(Loot::Flare),
+                _ => None,
+            };
+            if let Some(loot) = found {
+                drop_loot(&mut commands, &art, loot, at.tile);
+            }
         }
     }
 }
@@ -208,33 +342,56 @@ pub fn drop_loot(commands: &mut Commands, art: &Art, loot: Loot, tile: Vec2) {
         crate::InRun,
         crate::stops::AtStop,
         Dropped(loot),
-        crate::interact::Action::PickUp,
+        Action::PickUp,
         Pos::new(tile.x, tile.y, 0.0),
         Layer::NearSide,
         art.sprite(loot_look(loot)),
     ));
 }
 
+/// Where something can lie so that nobody loses it under the wheels.
+fn beside_the_train(tile: Vec2) -> Vec2 {
+    tile.max(Vec2::new(TRAIN_WIDTH + 0.2, f32::MIN))
+}
+
 pub fn use_bag(
     mut commands: Commands,
     art: Res<Art>,
-    keys: Res<ButtonInput<KeyCode>>,
     mut run: ResMut<Run>,
-    mut cues: MessageWriter<Cue>,
-    menu: Res<Menu>,
-    player: Single<(&Player, &Pos)>,
+    mut cues: MessageWriter<By>,
+    menu: Res<Menus>,
+    mut say: MessageWriter<Say>,
+    players: Query<(&Player, &Pos, &Controls)>,
 ) {
-    let (player, pos) = player.into_inner();
-    if player.aboard || menu.is_open() {
-        return;
-    }
-    if keys.just_pressed(KeyCode::KeyQ)
-        && let Some(loot) = run.bag.pop()
-    {
-        let behind = pos.tile - player.facing * 0.5;
-        let beside_the_train = behind.max(Vec2::new(TRAIN_WIDTH + 0.2, f32::MIN));
-        cues.write(Cue::Drop);
-        drop_loot(&mut commands, &art, loot, beside_the_train);
+    let crew: Vec<Mate> = players
+        .iter()
+        .map(|(player, pos, _)| Mate::of(player, pos))
+        .collect();
+    for (player, pos, controls) in &players {
+        let who = player.who;
+        if player.aboard || menu.holds(who) || !player.is_up() || !controls.drop.just {
+            continue;
+        }
+        let Some(loot) = run.crew[who].bag.pop() else {
+            continue;
+        };
+        cues.write(By(who, Cue::Drop));
+        let taker = other_than(&crew, who).filter(|other| {
+            other.can_hand_over(false, pos.tile) && !run.crew[other.who].is_bag_full()
+        });
+        match taker {
+            Some(other) => {
+                run.crew[other.who].bag.push(loot);
+                let line = format!("{} hands you {}.", NAMES[who], loot.name());
+                say.write(Say::to(other.who, line));
+                let line = format!("You hand {} {}.", other.name(), loot.name());
+                say.write(Say::to(who, line));
+            }
+            None => {
+                let behind = pos.tile - player.facing * 0.5;
+                drop_loot(&mut commands, &art, loot, beside_the_train(behind));
+            }
+        }
     }
 }
 
@@ -251,15 +408,88 @@ pub fn burn_flares(
     }
 }
 
+/// Goes down from the cold. What was in the bag lies around for the other one to pick up.
+pub fn fall(
+    commands: &mut Commands,
+    art: &Art,
+    run: &mut Run,
+    entity: Entity,
+    player: &mut Player,
+    pos: &Pos,
+) {
+    let person = &mut run.crew[player.who];
+    person.warmth = 0.0;
+    person.tally.fell += 1;
+    if !player.aboard {
+        for (index, loot) in std::mem::take(&mut person.bag).into_iter().enumerate() {
+            let away = Vec2::from_angle(index as f32 * 2.4) * 0.6;
+            drop_loot(commands, art, loot, beside_the_train(pos.tile + away));
+        }
+    }
+    player.stance = Stance::Down { left: DOWN_SECONDS };
+    player.rope = None;
+    player.resting = false;
+    commands.entity(entity).insert(Action::HelpUp);
+}
+
+pub fn stand_up(commands: &mut Commands, entity: Entity, player: &mut Player) {
+    player.stance = Stance::Up;
+    commands.entity(entity).remove::<Action>();
+}
+
+pub fn help_up(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut run: ResMut<Run>,
+    menu: Res<Menus>,
+    mut say: MessageWriter<Say>,
+    mut players: Query<(Entity, &mut Player, &Controls, &mut Target)>,
+) {
+    let mut helped = Vec::new();
+    for (_, player, controls, mut target) in &mut players {
+        if target.action != Some(Action::HelpUp) || !player.is_up() || menu.holds(player.who) {
+            continue;
+        }
+        if !controls.grab.held || player.held {
+            target.held = 0.0;
+            continue;
+        }
+        target.held_by = Some(Button::Use);
+        target.held += time.delta_secs() / HELP_SECONDS;
+        if target.held >= 1.0 {
+            target.held = 0.0;
+            helped.extend(target.entity.map(|entity| (entity, player.who)));
+        }
+    }
+    for (fallen, by) in helped {
+        let Ok((entity, mut player, ..)) = players.get_mut(fallen) else {
+            continue;
+        };
+        stand_up(&mut commands, entity, &mut player);
+        run.warm(player.who, HELPED_WARMTH);
+        let helper = &mut run.crew[by];
+        // Helping never brings the helper down as well.
+        helper.warmth = (helper.warmth - HELP_COST).max(helper.warmth.min(5.0));
+        helper.tally.helped += 1;
+        say.write(Say::to(
+            player.who,
+            format!(
+                "{} pulls you up. Some of the warmth is not yours.",
+                NAMES[by]
+            ),
+        ));
+    }
+}
+
 pub fn direction_index(facing: Vec2) -> u8 {
     let eighth = facing.to_angle() / std::f32::consts::FRAC_PI_4;
     (eighth.round() as i32).rem_euclid(8) as u8
 }
 
-pub fn pose_player(
+pub fn pose_players(
     art: Res<Art>,
     run: Res<Run>,
-    player: Single<(
+    mut players: Query<(
         &Player,
         &mut Pos,
         &mut Layer,
@@ -267,37 +497,46 @@ pub fn pose_player(
         &mut bevy::sprite::Anchor,
     )>,
 ) {
-    let (player, mut pos, mut layer, mut sprite, mut anchor) = player.into_inner();
-    pos.height = if player.aboard {
-        FLOOR
-    } else {
-        // Down the step beside the door.
-        (FLOOR - (pos.tile.x - TRAIN_WIDTH - 0.4) * 16.0).clamp(0.0, FLOOR)
-    };
-    layer.set_if_neq(if player.aboard {
-        Layer::Train
-    } else {
-        Layer::NearSide
-    });
-    let frame = match player.swing {
-        left if left > SWING_VISIBLE_UNTIL => 4,
-        _ if player.stride > 0.0 => (player.stride as u32 % 4) as u8,
-        _ => 0,
-    };
-    let look = Look::Survivor {
-        direction: direction_index(player.facing),
-        frame,
-        load: run.bag.len().div_ceil(2).min(2) as u8,
-        bar: run.has_bar,
-    };
-    let color = if player.dazed > 0.0 {
-        Color::srgb(1.6, 0.8, 0.8)
-    } else {
-        match Stage::of(run.warmth) {
-            Stage::Warm | Stage::Chilled => Color::WHITE,
-            Stage::Freezing => Color::srgb(0.86, 0.95, 1.12),
-            Stage::Numb => Color::srgb(0.76, 0.9, 1.14),
-        }
-    };
-    art.repaint(look, color, &mut sprite, &mut anchor);
+    for (player, mut pos, mut layer, mut sprite, mut anchor) in &mut players {
+        pos.height = if player.aboard {
+            FLOOR
+        } else {
+            // Down the step beside the door.
+            (FLOOR - (pos.tile.x - TRAIN_WIDTH - 0.4) * 16.0).clamp(0.0, FLOOR)
+        };
+        layer.set_if_neq(if player.aboard {
+            Layer::Train
+        } else {
+            Layer::NearSide
+        });
+        let frame = match player.swing {
+            left if left > SWING_VISIBLE_UNTIL => 4,
+            _ if player.stride > 0.0 => (player.stride as u32 % 4) as u8,
+            _ => 0,
+        };
+        let person = &run.crew[player.who];
+        let coat = player.who as u8;
+        let direction = direction_index(player.facing);
+        let look = if player.is_up() {
+            Look::Survivor {
+                coat,
+                direction,
+                frame,
+                load: person.bag.len().div_ceil(2).min(2) as u8,
+                bar: run.has_bar,
+            }
+        } else {
+            Look::Fallen { coat, direction }
+        };
+        let color = if player.dazed > 0.0 {
+            Color::srgb(1.6, 0.8, 0.8)
+        } else {
+            match Stage::of(person.warmth) {
+                Stage::Warm | Stage::Chilled => Color::WHITE,
+                Stage::Freezing => Color::srgb(0.86, 0.95, 1.12),
+                Stage::Numb => Color::srgb(0.76, 0.9, 1.14),
+            }
+        };
+        art.repaint(look, color, &mut sprite, &mut anchor);
+    }
 }

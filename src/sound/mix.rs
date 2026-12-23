@@ -73,6 +73,9 @@ pub struct Director {
     speed: f32,
     rail: f32,
     tunnel: f32,
+    /// Tiles per second lost each second.
+    slowing: f32,
+    same_speed_for: f32,
     braking: f32,
     step: u32,
     until_breath: f32,
@@ -114,9 +117,16 @@ impl Director {
     }
 
     fn hold_beds(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
-        let slowing = (self.speed - scene.speed) / dt.max(0.001);
+        // On a fast screen the train keeps its speed for some pictures and then changes it at once.
+        self.same_speed_for += dt;
+        if scene.speed != self.speed {
+            self.slowing = (self.speed - scene.speed) / self.same_speed_for.max(0.001);
+            self.same_speed_for = 0.0;
+        } else if self.same_speed_for > 0.1 {
+            self.slowing = 0.0;
+        }
         let braking = if scene.speed > 0.0 {
-            (slowing / 0.8).clamp(0.0, 1.0)
+            (self.slowing / 0.8).clamp(0.0, 1.0)
         } else {
             0.0
         };

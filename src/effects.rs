@@ -7,20 +7,43 @@ use crate::{
     iso::{Layer, Nudge, Pos},
 };
 
-/// A line of text for the player.
+/// A line of text for everybody, or for one player.
 #[derive(Message, Clone)]
-pub struct Say(pub String);
+pub struct Say {
+    pub line: String,
+    pub to: Option<usize>,
+}
 
 impl Say {
     pub fn new(line: impl Into<String>) -> Self {
-        Self(line.into())
+        Self {
+            line: line.into(),
+            to: None,
+        }
+    }
+
+    pub fn to(who: usize, line: impl Into<String>) -> Self {
+        Self {
+            line: line.into(),
+            to: Some(who),
+        }
     }
 }
 
 #[derive(Resource, Default)]
 pub struct Effects {
-    /// Camera shake in pixels, dies down on its own.
-    pub jolt: f32,
+    /// How much the picture of each player shakes, in pixels. Dies down on its own.
+    pub jolts: [f32; 2],
+}
+
+impl Effects {
+    pub fn jolt(&mut self, who: usize, pixels: f32) {
+        self.jolts[who] = self.jolts[who].max(pixels);
+    }
+
+    pub fn jolt_all(&mut self, pixels: f32) {
+        self.jolts = self.jolts.map(|jolt| jolt.max(pixels));
+    }
 }
 
 #[derive(Component)]

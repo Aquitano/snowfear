@@ -13,7 +13,8 @@ use crate::{
     iso::{Layer, Nudge, Pos, project},
     player::Player,
     run::{Loot, Run},
-    strangers::spawn_stranger,
+    sledge::Sledge,
+    strangers::{new_stranger, spawn_stranger},
     view::{Glow, Halo},
 };
 
@@ -82,7 +83,7 @@ impl Stop {
 // = platform   . floor   , trodden snow   # wall   J jammed door
 // c coal   s scrap   l locker   b crate to smash   K, P lockers with the key and the pry bar
 // T tree   o boulder   R rubble   d drift   W vehicle   C container   H tank   S sign   L lamp
-// Y radio mast   m, n stranger on snow or floor
+// Y radio mast   m, n stranger on snow or floor   G sledge, only for two players
 
 const HALT: &str = "\
 == T       d  T    T
@@ -104,7 +105,7 @@ const HALT: &str = "\
 ==L          #c..#    T
 ==    W      ##..#
 ==                   T
-==   s    b          
+==   s    b      G   
 ==      b      m    T
 ==  H        T     R
 ==                    T
@@ -130,7 +131,7 @@ const POST: &str = "\
 ==  #...#    R    b
 ==  #..b#          s
 ==  #####   m        T
-==
+==                G
 ==     b  o     W
 ==  d              T
 ==      T   d         T";
@@ -150,7 +151,7 @@ const COLD_STORE: &str = "\
 ==,..............s#
 ==,......b........#
 == #..##..##..##..#   T
-== #..............#
+== #...........G..#
 == #l...b....n...l#
 == ######..########  T
 ==
@@ -164,7 +165,7 @@ const COLD_STORE: &str = "\
 #[derive(Component)]
 pub struct AtStop;
 
-/// Goes half transparent while the player is behind it. Holds the picture's area around its place.
+/// Goes half transparent while a player is behind it. Holds the picture's area around its place.
 #[derive(Component)]
 pub struct Hides(pub Rect);
 
@@ -173,19 +174,23 @@ const HIDES_A_PERSON: f32 = 58.0;
 
 pub fn see_through(
     time: Res<Time>,
-    player: Query<&Pos, With<Player>>,
+    players: Query<&Pos, With<Player>>,
     mut things: Query<(&Pos, &Hides, &mut Sprite)>,
 ) {
-    let Ok(at) = player.single() else {
-        return;
-    };
-    let feet = project(at.tile, at.height);
-    let body = Rect::from_corners(feet + Vec2::new(-6.0, 6.0), feet + Vec2::new(6.0, 40.0));
+    let bodies: Vec<(f32, Rect)> = players
+        .iter()
+        .map(|at| {
+            let feet = project(at.tile, at.height);
+            let body = Rect::from_corners(feet + Vec2::new(-6.0, 6.0), feet + Vec2::new(6.0, 40.0));
+            (at.tile.element_sum(), body)
+        })
+        .collect();
     for (pos, hides, mut sprite) in &mut things {
         let place = project(pos.tile, pos.height);
         let area = Rect::from_corners(hides.0.min + place, hides.0.max + place);
-        let in_front = pos.tile.element_sum() > at.tile.element_sum() + 0.3;
-        let covers = in_front && !area.intersect(body).is_empty();
+        let covers = bodies.iter().any(|(depth, body)| {
+            pos.tile.element_sum() > depth + 0.3 && !area.intersect(*body).is_empty()
+        });
         let goal = if covers { 0.38 } else { 1.0 };
         let alpha = sprite.color.alpha();
         if alpha != goal {
@@ -256,7 +261,7 @@ impl Map {
     fn is_indoors(&self, column: i32, row: i32) -> bool {
         match self.at(column, row) {
             b'.' | b'n' | b'J' | b'K' | b'P' | b'l' => true,
-            b'c' | b's' | b'b' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            b'c' | b's' | b'b' | b'G' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 .iter()
                 .any(|(x, y)| matches!(self.at(column + x, row + y), b'.' | b'n')),
             _ => false,
@@ -483,6 +488,20 @@ pub fn spawn_stop(
             b'K' => container = Some((put(Look::Locker { open: false }), ContainerKind::KeyLocker)),
             b'P' => container = Some((put(Look::Locker { open: false }), ContainerKind::BarLocker)),
             b'm' | b'n' => strangers.push(tile),
+            b'G' if run.is_together() && (first_visit || run.rng.bool()) => {
+                let (load, amount) = match stop {
+                    Stop::Halt => (Loot::Coal, 5),
+                    Stop::Post => (Loot::Scrap, 5),
+                    Stop::ColdStore => (Loot::Coal, 8),
+                };
+                let sledge = Sledge {
+                    load,
+                    amount,
+                    along_x: true,
+                };
+                let entity = put(sledge.look());
+                commands.entity(entity).insert((Action::Sledge, sledge));
+            }
             _ => {}
         }
         if let Some((entity, kind)) = container {
@@ -491,22 +510,23 @@ pub fn spawn_stop(
                 .entity(entity)
                 .insert((Action::Search, Container { loot, kind }));
         }
-        let is_open = matches!(symbol, b' ' | b'=' | b',' | b'.' | b'm' | b'n')
+        let is_open = matches!(symbol, b' ' | b'=' | b',' | b'.' | b'm' | b'n' | b'G')
             || (symbol == b'J' && run.storeroom_open);
         if !is_open {
             blocked.insert(MAP_CORNER + cell);
         }
     }
 
-    // Hardly anybody is left out there, and nobody at the first two stops.
+    // Hardly anybody is left out there, and nobody at the first two stops. Two people find one more.
     let count = match (run.trips, stop) {
         (0 | 1, _) => 0,
-        (4.., Stop::ColdStore) => 2,
-        _ => 1,
+        (4.., Stop::ColdStore) => 2 + run.is_together() as usize,
+        _ => 1 + run.is_together() as usize,
     };
     run.rng.shuffle(&mut strangers);
     for tile in strangers.into_iter().take(count) {
-        let stranger = spawn_stranger(commands, art, tile + Vec2::Y * offset, false);
+        let tile = tile + Vec2::Y * offset;
+        let stranger = spawn_stranger(commands, art, tile, new_stranger(false));
         commands.entity(stranger).insert(AtStop);
     }
     run.visits[stop as usize] += 1;

@@ -7,11 +7,11 @@ use crate::{
     ground::Ground,
     interact::Action,
     iso::{Layer, Nudge, Pos},
-    player::Player,
+    own::Own,
     ride::Late,
     run::{Disguise, Intruder, Run, Screen},
     stops::Hides,
-    strangers::spawn_stranger,
+    strangers::{new_stranger, spawn_stranger, wear_coat},
     traces::Embers,
     train::{
         BELONGINGS, BelongingId, CARS, DOOR_Y, FIXTURES, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start,
@@ -310,20 +310,18 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
 pub fn show_parts(
     run: Res<Run>,
     screen: Res<State<Screen>>,
-    player: Query<(&Player, &Pos)>,
+    own: Res<Own>,
     mut parts: Query<(&Shown, &mut Visibility)>,
 ) {
-    let (inside, y) = match player.single() {
-        Ok((player, pos)) => (player.aboard && *screen.get() != Screen::Title, pos.tile.y),
-        Err(_) => (false, 0.0),
-    };
+    let inside = own.player.aboard && *screen.get() != Screen::Title;
+    let car = car_at(own.tile.y);
     for (shown, mut visibility) in &mut parts {
         let open = shown.car < run.cars_open;
         let visible = match shown.when {
             When::ClosedFromOutside { lit } => !inside && lit == open,
             When::LockedFromInside => inside && !open,
             When::Inside => inside && open,
-            When::InsideThisCarOrBehind => inside && open && car_at(y) >= shown.car,
+            When::InsideThisCarOrBehind => inside && open && car >= shown.car,
             When::Plough(plough) => plough == run.plough,
         };
         visibility.set_if_neq(if visible {
@@ -345,7 +343,7 @@ type Arrangement = (
 pub fn arrange_belongings(
     mut commands: Commands,
     art: Res<Art>,
-    run: Res<Run>,
+    mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     items: Query<(Entity, &Item, &Pos)>,
     mut arranged: Local<Option<Arrangement>>,
@@ -365,8 +363,14 @@ pub fn arrange_belongings(
         .iter()
         .find(|(_, item, _)| item.fake)
         .map(|(.., pos)| pos.tile);
-    if let (Some(Intruder::Loose { .. }), Some(tile)) = (run.intruder, hiding_place) {
-        spawn_stranger(&mut commands, &art, tile, true);
+    if let (Some(Intruder::Loose { in_a_coat, .. }), Some(tile)) = (run.intruder, hiding_place) {
+        let mut stranger = new_stranger(true);
+        if in_a_coat {
+            let players = run.crew.len();
+            let who = run.rng.usize(0..players);
+            wear_coat(&mut stranger, who);
+        }
+        spawn_stranger(&mut commands, &art, tile, stranger);
     }
     for (entity, ..) in &items {
         commands.entity(entity).despawn();
@@ -459,7 +463,10 @@ fn without_counters(intruder: Intruder) -> Intruder {
             tunnels: 0,
             stolen: 0,
         },
-        Intruder::Loose { .. } => Intruder::Loose { stolen: 0 },
+        Intruder::Loose { in_a_coat, .. } => Intruder::Loose {
+            stolen: 0,
+            in_a_coat,
+        },
         Intruder::Aboard => Intruder::Aboard,
     }
 }

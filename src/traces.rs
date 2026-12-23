@@ -31,44 +31,47 @@ pub fn breathe(
     time: Res<Time>,
     art: Res<Art>,
     run: Res<Run>,
-    player: Single<(&Player, &Pos, &Layer)>,
-    mut next: Local<f32>,
+    players: Query<(&Player, &Pos, &Layer)>,
+    mut next: Local<[f32; 2]>,
 ) {
-    *next -= time.delta_secs();
-    let (player, pos, layer) = *player;
-    let stage = Stage::of(run.warmth);
-    if *next > 0.0 || player.aboard && stage == Stage::Warm {
-        return;
-    }
-    *next = match stage {
-        Stage::Warm | Stage::Chilled => 2.2,
-        Stage::Freezing => 1.3,
-        Stage::Numb => 0.9,
-    };
-    for index in 0..5 {
-        let index = index as f32;
-        let aside = player.facing.perp() * (index * 2.4).sin() * 0.12;
-        commands.spawn((
-            speck(&art, BREATH, 1.0),
-            Particle {
-                drift: player.facing * (0.25 + index * 0.13) + aside,
-                rise: 4.0 + index * 1.5,
-                gravity: 0.0,
-                left: 1.1,
-            },
-            Cloud {
-                seconds: 1.1,
-                from: Vec2::splat(2.0),
-                to: Vec2::new(5.0, 4.0),
-                alpha: 0.75,
-            },
-            Pos {
-                tile: pos.tile + player.facing * 0.45 + aside,
-                height: pos.height + MOUTH,
-            },
-            *layer,
-            Nudge(0.6),
-        ));
+    for (player, pos, layer) in &players {
+        let next = &mut next[player.who];
+        *next -= time.delta_secs();
+        let stage = Stage::of(run.crew[player.who].warmth);
+        if *next > 0.0 || player.aboard && stage == Stage::Warm {
+            continue;
+        }
+        *next = match stage {
+            Stage::Warm | Stage::Chilled => 2.2,
+            Stage::Freezing => 1.3,
+            Stage::Numb => 0.9,
+        };
+        let mouth = if player.is_up() { MOUTH } else { 6.0 };
+        for index in 0..5 {
+            let index = index as f32;
+            let aside = player.facing.perp() * (index * 2.4).sin() * 0.12;
+            commands.spawn((
+                speck(&art, BREATH, 1.0),
+                Particle {
+                    drift: player.facing * (0.25 + index * 0.13) + aside,
+                    rise: 4.0 + index * 1.5,
+                    gravity: 0.0,
+                    left: 1.1,
+                },
+                Cloud {
+                    seconds: 1.1,
+                    from: Vec2::splat(2.0),
+                    to: Vec2::new(5.0, 4.0),
+                    alpha: 0.75,
+                },
+                Pos {
+                    tile: pos.tile + player.facing * 0.45 + aside,
+                    height: pos.height + mouth,
+                },
+                *layer,
+                Nudge(0.6),
+            ));
+        }
     }
 }
 
@@ -78,57 +81,60 @@ pub fn thaw(
     time: Res<Time>,
     art: Res<Art>,
     run: Res<Run>,
-    exposure: Res<Exposure>,
-    player: Single<(&Player, &Pos, &Layer)>,
-    mut was_outside: Local<bool>,
-    mut next: Local<f32>,
+    players: Query<(&Player, &Pos, &Layer, &Exposure)>,
+    mut was_outside: Local<[bool; 2]>,
+    mut next: Local<[f32; 2]>,
 ) {
-    let (player, pos, layer) = *player;
-    let mut fall = |spin: f32, push: f32, height: f32, color: Color| {
-        let around = Vec2::from_angle(spin);
-        commands.spawn((
-            speck(&art, color, 1.0),
-            Particle {
-                drift: around * push,
-                rise: push * 14.0,
-                gravity: 150.0,
-                left: 1.4,
-            },
-            Settles(pos.height),
-            Pos {
-                tile: pos.tile + around * 0.2,
-                height: pos.height + height,
-            },
-            *layer,
-            Nudge(0.6),
-        ));
-    };
-    if player.aboard && *was_outside {
-        for index in 0..26 {
-            let index = index as f32;
-            fall(index * 2.4, 0.3 + index % 4.0 * 0.3, 12.0 + index, SNOW);
+    for (player, pos, layer, exposure) in &players {
+        let who = player.who;
+        let mut fall = |spin: f32, push: f32, height: f32, color: Color| {
+            let around = Vec2::from_angle(spin);
+            commands.spawn((
+                speck(&art, color, 1.0),
+                Particle {
+                    drift: around * push,
+                    rise: push * 14.0,
+                    gravity: 150.0,
+                    left: 1.4,
+                },
+                Settles(pos.height),
+                Pos {
+                    tile: pos.tile + around * 0.2,
+                    height: pos.height + height,
+                },
+                *layer,
+                Nudge(0.6),
+            ));
+        };
+        if player.aboard && was_outside[who] {
+            for index in 0..26 {
+                let index = index as f32;
+                fall(index * 2.4, 0.3 + index % 4.0 * 0.3, 12.0 + index, SNOW);
+            }
         }
-    }
-    *was_outside = !player.aboard;
-    *next -= time.delta_secs();
-    let warming = exposure.per_second > 0.0 && run.warmth < run.max_warmth() - 1.0;
-    if warming && *next <= 0.0 {
-        *next = 0.16;
-        let spin = time.elapsed_secs() * 40.0;
-        fall(spin, 0.0, 14.0 + spin % 12.0, WATER);
+        was_outside[who] = !player.aboard;
+        next[who] -= time.delta_secs();
+        let has_ice = run.crew[who].warmth < run.max_warmth(who) - 1.0;
+        if exposure.per_second > 0.0 && has_ice && next[who] <= 0.0 {
+            next[who] = 0.16;
+            let spin = time.elapsed_secs() * 40.0 + who as f32;
+            fall(spin, 0.0, 14.0 + spin % 12.0, WATER);
+        }
     }
 }
 
 /// Shakes with cold, a pixel to the side in short fits. Runs after the sprites have been placed.
-pub fn shiver(time: Res<Time>, run: Res<Run>, mut player: Single<&mut Transform, With<Player>>) {
-    let every = match Stage::of(run.warmth) {
-        Stage::Warm | Stage::Chilled => return,
-        Stage::Freezing => 2.0,
-        Stage::Numb => 0.9,
-    };
-    let seconds = time.elapsed_secs();
-    if seconds % every < 0.5 && (seconds * 24.0) as u32 % 2 == 0 {
-        player.translation.x += 1.0;
+pub fn shiver(time: Res<Time>, run: Res<Run>, mut players: Query<(&Player, &mut Transform)>) {
+    for (player, mut transform) in &mut players {
+        let every = match Stage::of(run.crew[player.who].warmth) {
+            Stage::Warm | Stage::Chilled => continue,
+            Stage::Freezing => 2.0,
+            Stage::Numb => 0.9,
+        };
+        let seconds = time.elapsed_secs() + player.who as f32 * 0.7;
+        if seconds % every < 0.5 && ((seconds * 24.0) as u32).is_multiple_of(2) {
+            transform.translation.x += 1.0;
+        }
     }
 }
 
@@ -251,7 +257,7 @@ pub fn throw_sparks(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    target: Res<Target>,
+    targets: Query<&Target>,
     fires: Query<(&Pos, &Layer, &InheritedVisibility), Or<(With<Warms>, With<Embers>)>>,
     places: Query<&Pos>,
     mut next: Local<f32>,
@@ -285,10 +291,10 @@ pub fn throw_sparks(
         };
         spark(from, *layer, spin, particle);
     }
-    let pried = (target.action == Some(Action::StuckDoor) && target.held > 0.0)
-        .then_some(target.entity)
-        .flatten()
-        .and_then(|entity| places.get(entity).ok());
+    let pried = targets
+        .iter()
+        .find(|target| target.action == Some(Action::StuckDoor) && target.held > 0.0)
+        .and_then(|target| places.get(target.entity?).ok());
     if let Some(pos) = pried {
         for index in 0..3 {
             let spin = seed + index as f32 * 2.2;

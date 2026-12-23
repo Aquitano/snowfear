@@ -1,6 +1,8 @@
 //! World space is measured in tiles: +x runs to the lower right of the screen, +y to the lower left.
 //! The train lies along y with its nose at y = 0, so it drives towards the upper right.
 
+use std::cmp::Ordering;
+
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
@@ -12,7 +14,7 @@ use crate::{
 pub const HALF_TILE: Vec2 = Vec2::new(16.0, 8.0);
 
 /// Tile position of an entity, plus its height above the ground in pixels.
-#[derive(Component, Clone, Copy, Default)]
+#[derive(Component, Clone, Copy, Default, Debug)]
 pub struct Pos {
     pub tile: Vec2,
     pub height: f32,
@@ -25,6 +27,14 @@ impl Pos {
             height,
         }
     }
+}
+
+/// An order that is the same on every computer. The one in which a query gives its entities is not: it
+/// depends on what has been played before and on how many pictures a second there are. So where a
+/// rule draws a lot for each entity or takes the first one that fits, it has to ask for this one.
+pub fn by_place(a: &Pos, b: &Pos) -> Ordering {
+    let [(ax, ay), (bx, by)] = [a, b].map(|pos| pos.tile.into());
+    f32::total_cmp(&ax, &bx).then(f32::total_cmp(&ay, &by))
 }
 
 /// Draw order groups. Nothing behind the train ever overlaps something in front of it, so each side

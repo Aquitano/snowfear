@@ -15,16 +15,17 @@ use bevy::{
 
 use crate::{
     art::Art,
-    cold::Exposure,
+    controls::Button,
     effects::Say,
     gear::Gear,
     goal::{Goal, goal},
-    interact::{Action, REACH, Target, prompts},
+    interact::{Action, REACH, prompts},
     iso::{Pos, project},
     journey::Blackout,
-    menu::Menu,
-    player::Player,
-    run::{Destination, Ending, Journey, LOAD_DRAG, Loot, Run, Screen},
+    own::Own,
+    party::Party,
+    player::Stance,
+    run::{Destination, Ending, Journey, LOAD_DRAG, Loot, NAMES, Run, Screen},
     sky::{clock, part_of_day},
     strangers::HUNTING_SPEED,
     view::{WorldCamera, zoom},
@@ -39,6 +40,8 @@ const TEXT: Color = Color::srgb(0.93, 0.90, 0.82);
 const DIM: Color = Color::srgb(0.62, 0.66, 0.70);
 const ACCENT: Color = Color::srgb(1.0, 0.80, 0.42);
 const REFUSED: Color = Color::srgb(1.0, 0.42, 0.34);
+/// The two players have the colours of their coats.
+const COATS: [Color; 2] = [Color::srgb(0.96, 0.72, 0.34), Color::srgb(0.42, 0.86, 0.82)];
 const INK: Color = Color::srgb(0.09, 0.09, 0.11);
 /// The letters are drawn on a grid of this many cells for each size of the font. They only stay even
 /// if a cell covers whole pixels of the screen.
@@ -68,6 +71,8 @@ pub enum Readout {
     Load,
     Message(usize),
     Ending,
+    News,
+    Waiting,
 }
 
 #[derive(Component)]
@@ -80,6 +85,13 @@ pub enum Panel {
     Message(usize),
     Title,
     Over,
+    Begin,
+    /// The ways to play with somebody else, or to stop that.
+    Telephone,
+    HangUp,
+    News,
+    /// Nothing comes from the other player.
+    Waiting,
 }
 
 #[derive(Component)]
@@ -129,6 +141,10 @@ pub struct GearIcon(Gear);
 /// Points at the place the goal names.
 #[derive(Component)]
 pub struct Marker;
+
+/// The name of the other player, on the way to them.
+#[derive(Component)]
+pub struct NameTag;
 
 /// Lines of text on screen, the newest last.
 #[derive(Resource, Default)]
@@ -251,6 +267,8 @@ fn key_of(name: &str) -> Option<KeyCode> {
         "SPACE" => Some(KeyCode::Space),
         "ESC" => Some(KeyCode::Escape),
         "2" => Some(KeyCode::Digit2),
+        "H" => Some(KeyCode::KeyH),
+        "J" => Some(KeyCode::KeyJ),
         _ => None,
     }
 }
@@ -296,6 +314,18 @@ pub fn spawn_hud(
                     ..default()
                 }),
             ));
+            hud.spawn((
+                NameTag,
+                BackgroundColor(Color::srgba(0.02, 0.025, 0.05, 0.6)),
+                lettering(font, "", 1.0, TEXT),
+                Visibility::Hidden,
+                placed(Node {
+                    left: percent(50),
+                    top: percent(50),
+                    padding: UiRect::horizontal(px(3)),
+                    ..default()
+                }),
+            ));
             spawn_top(
                 hud,
                 font,
@@ -303,6 +333,7 @@ pub fn spawn_hud(
                 strip,
             );
             spawn_messages(hud, font);
+            spawn_waiting(hud, font);
             spawn_bottom(hud, font, &art, dial);
             pages::spawn_pages(hud, font, &art);
         });
@@ -411,15 +442,30 @@ fn spawn_title(commands: &mut Commands, font: &Font) {
                 1.0,
                 TEXT,
             ));
-            title
-                .spawn(Node {
-                    column_gap: px(12),
+            let row = || Node {
+                column_gap: px(12),
+                ..default()
+            };
+            title.spawn((Panel::Begin, row())).with_children(|row| {
+                choice(row, font, "E", "Begin", ACCENT);
+                choice(row, font, "2", "Begin two trips in, for replays", DIM);
+            });
+            title.spawn((Panel::Telephone, row())).with_children(|row| {
+                choice(row, font, "H", "Host for a friend", ACCENT);
+                choice(row, font, "J", "Join with a code", ACCENT);
+            });
+            title.spawn((
+                Panel::News,
+                Readout::News,
+                lettering(font, "", 1.0, TEXT),
+                Node {
+                    max_width: px(280),
                     ..default()
-                })
-                .with_children(|row| {
-                    choice(row, font, "E", "Begin", ACCENT);
-                    choice(row, font, "2", "Begin two trips in, for replays", DIM);
-                });
+                },
+            ));
+            title
+                .spawn((Panel::HangUp, row()))
+                .with_children(|row| choice(row, font, "ESC", "Hang up", DIM));
             title
                 .spawn(Node {
                     margin: UiRect::top(px(4)),
@@ -427,6 +473,34 @@ fn spawn_title(commands: &mut Commands, font: &Font) {
                 })
                 .with_children(|parent| pages::spawn_controls(parent, font));
         });
+}
+
+/// Lies over everything while the connection is silent.
+fn spawn_waiting(hud: &mut ChildSpawnerCommands, font: &Font) {
+    hud.spawn((
+        Panel::Waiting,
+        GlobalZIndex(2),
+        Node {
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..full_screen()
+        },
+    ))
+    .with_children(|screen| {
+        screen
+            .spawn((
+                Plate::Note.node(),
+                Node {
+                    padding: UiRect::axes(px(8), px(4)),
+                    column_gap: px(8),
+                    ..default()
+                },
+            ))
+            .with_children(|note| {
+                note.spawn((Readout::Waiting, lettering(font, "", 1.0, TEXT)));
+                choice(note, font, "ESC", "leave", DIM);
+            });
+    });
 }
 
 fn spawn_top(
@@ -658,7 +732,7 @@ fn spawn_bag(column: &mut ChildSpawnerCommands, font: &Font) {
 
 fn spawn_gear(belt: &mut ChildSpawnerCommands, font: &Font, art: &Art, gear: Gear) {
     belt.spawn((
-        Presses(Some(gear.key())),
+        Presses(Some(Button::Gear(gear).key())),
         Node {
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
@@ -698,7 +772,7 @@ fn spawn_gear(belt: &mut ChildSpawnerCommands, font: &Font, art: &Art, gear: Gea
                     }),
                 ));
             });
-        cap(column, font, gear.key_name());
+        cap(column, font, Button::Gear(gear).name());
     });
 }
 
@@ -750,21 +824,31 @@ pub fn show_panels(
     screen: Res<State<Screen>>,
     message: Res<Message>,
     run: Res<Run>,
-    menu: Res<Menu>,
-    player: Query<&Player>,
+    party: Res<Party>,
+    own: Res<Own>,
     mut panels: Query<(&Panel, &mut Node)>,
 ) {
     let screen = *screen.get();
-    let outside = player.single().is_ok_and(|player| !player.aboard);
+    let outside = !own.player.aboard;
+    let is_reading = own.menu.is_open();
     for (panel, mut node) in &mut panels {
         let visible = match panel {
             Panel::Playing => screen == Screen::Playing,
             Panel::Course => !matches!(run.journey, Journey::Rolling),
             Panel::Strip => matches!(run.journey, Journey::Leg { .. }),
-            Panel::Message(line) => *line < message.0.len() && !menu.is_open(),
-            Panel::Goal => !menu.is_open() && goal(&run, !outside) != Goal::default(),
+            Panel::Message(line) => *line < message.0.len() && !is_reading,
+            Panel::Goal => {
+                own.player.is_up()
+                    && !is_reading
+                    && goal(&run, own.player.who, !outside) != Goal::default()
+            }
             Panel::Outside => outside,
             Panel::Title => screen == Screen::Title,
+            Panel::Begin => !party.is_calling(),
+            Panel::Telephone => party.is_alone(),
+            Panel::HangUp => !party.is_alone(),
+            Panel::News => !party.title_line().is_empty(),
+            Panel::Waiting => party.waits_for().is_some(),
             Panel::Over => screen == Screen::Over,
         };
         show(&mut node, visible);
@@ -772,13 +856,21 @@ pub fn show_panels(
 }
 
 /// A new line pushes the one before it up and cuts its time short, but does not swallow it.
-pub fn hear(time: Res<Time>, mut said: MessageReader<Say>, mut message: ResMut<Message>) {
+pub fn hear(
+    time: Res<Time>,
+    own: Res<Own>,
+    mut said: MessageReader<Say>,
+    mut message: ResMut<Message>,
+) {
     let lines = &mut message.0;
     for (_, left) in lines.iter_mut() {
         *left -= time.delta_secs();
     }
     lines.retain(|(_, left)| *left > 0.0);
-    for Say(line) in said.read() {
+    for Say { line, to } in said.read() {
+        if to.is_some_and(|who| who != own.player.who) {
+            continue;
+        }
         lines.retain(|(other, _)| other != line);
         for (_, left) in lines.iter_mut() {
             *left = left.min(2.5);
@@ -792,15 +884,14 @@ pub fn hear(time: Res<Time>, mut said: MessageReader<Say>, mut message: ResMut<M
 pub fn write_readouts(
     run: Res<Run>,
     message: Res<Message>,
-    exposure: Res<Exposure>,
-    player: Query<&Player>,
+    party: Res<Party>,
+    own: Res<Own>,
     mut readouts: Query<(&Readout, &mut Text, &mut TextColor)>,
 ) {
-    let aboard = player.single().is_ok_and(|player| player.aboard);
     for (readout, mut text, mut color) in &mut readouts {
         let line = match *readout {
             Readout::Clock => format!("{} {}", clock(run.hour), part_of_day(run.hour)),
-            Readout::Goal => goal(&run, aboard).line,
+            Readout::Goal => goal(&run, own.player.who, own.player.aboard).line,
             Readout::Course => match run.journey {
                 Journey::Leg {
                     to: Destination::Stop(stop),
@@ -813,10 +904,15 @@ pub fn write_readouts(
                 } => "THE GAP".into(),
                 Journey::Rolling => String::new(),
             },
-            Readout::Air => air_word(exposure.air).into(),
+            Readout::Air => match own.player.is_up() {
+                true if own.exposure.huddled => "Close together",
+                true => air_word(own.exposure.air),
+                false => "In the snow",
+            }
+            .into(),
             Readout::Load => {
-                let drag = LOAD_DRAG * run.bag.len() as f32;
-                let speed = run.walking_speed();
+                let drag = LOAD_DRAG * own.person.bag.len() as f32;
+                let speed = own.person.walking_speed();
                 color.set_if_neq(TextColor(if speed < HUNTING_SPEED { REFUSED } else { DIM }));
                 match (100.0 * drag / (speed + drag)).round() {
                     0.0 => "Bag is empty".into(),
@@ -834,31 +930,73 @@ pub fn write_readouts(
             Readout::Ending => run
                 .ending
                 .map_or(String::new(), |ending| last_words(ending, &run)),
+            Readout::News => party.title_line(),
+            Readout::Waiting => match party.waits_for() {
+                Some(name) => format!("Nothing comes from {name}. Waiting."),
+                None => continue,
+            },
         };
         put(&mut text, line);
     }
 }
 
 fn last_words(ending: Ending, run: &Run) -> String {
-    let story = match ending {
-        Ending::OutOfCoal => {
+    let story = match (ending, run.is_together()) {
+        (Ending::OutOfCoal, false) => {
             "The stove goes out.\nThe train rolls on for a while, because trains do."
         }
-        Ending::Taken => "The train keeps its schedule.\nSomebody feeds the stove. It is not you.",
-        Ending::CrossedAlone => {
+        (Ending::OutOfCoal, true) => {
+            "The stove goes out.\nYou sit down back to back. It helps, for a while."
+        }
+        (Ending::Taken, false) => {
+            "The train keeps its schedule.\nSomebody feeds the stove. It is not you."
+        }
+        (Ending::Taken, true) => {
+            "The train keeps its schedule.\nTwo people feed the stove. Neither of them is you."
+        }
+        (Ending::CrossedAlone, false) => {
             "You cross the Gap.\nYou count what is yours, twice. It is all there, and nothing else is."
         }
-        Ending::CrossedTogether => {
+        (Ending::CrossedAlone, true) => {
+            "You cross the Gap.\nYou count each other, twice. Two. You laugh about it, and count again."
+        }
+        (Ending::CrossedTogether, false) => {
             "You cross the Gap.\nWhen you step down into the snow, two sets of footprints leave the train."
         }
+        (Ending::CrossedTogether, true) => {
+            "You cross the Gap.\nWhen you step down into the snow, three sets of footprints leave the train."
+        }
     };
-    format!("{story}\n\n{} trips", run.trips)
+    let mut tallies = String::new();
+    if run.is_together() {
+        for (who, person) in run.crew.iter().enumerate() {
+            let tally = person.tally;
+            tallies += &format!(
+                "\n{} carried {}, fell {}, pulled {} up {}",
+                NAMES[who],
+                tally.carried,
+                times(tally.fell),
+                NAMES[1 - who],
+                times(tally.helped),
+            );
+        }
+    }
+    let trips = run.trips;
+    format!("{story}\n\n{trips} trips{tallies}")
+}
+
+fn times(count: u32) -> String {
+    match count {
+        0 => "never".into(),
+        1 => "once".into(),
+        2 => "twice".into(),
+        _ => format!("{count} times"),
+    }
 }
 
 pub fn offer_prompts(
-    target: Res<Target>,
     run: Res<Run>,
-    menu: Res<Menu>,
+    own: Res<Own>,
     blackout: Res<Blackout>,
     mut parts: Query<(
         &PromptPart,
@@ -869,10 +1007,11 @@ pub fn offer_prompts(
         Option<&mut Presses>,
     )>,
 ) {
-    let prompts = if menu.is_open() || blackout.is_running() {
+    let target = &own.target;
+    let prompts = if own.menu.is_open() || blackout.is_running() {
         Vec::new()
     } else {
-        prompts(&target, &run)
+        prompts(target, &run, &own.player, own.mate)
     };
     for (part, mut node, text, color, cap, presses) in &mut parts {
         let (PromptPart::Whole(slot)
@@ -885,7 +1024,7 @@ pub fn offer_prompts(
         if let PromptPart::Whole(_) = part {
             show(&mut node, prompt.is_some());
             if let Some(mut presses) = presses {
-                presses.set_if_neq(Presses(prompt.map(|prompt| prompt.key)));
+                presses.set_if_neq(Presses(prompt.map(|prompt| prompt.button.key())));
             }
         }
         let Some(prompt) = prompt else { continue };
@@ -895,14 +1034,14 @@ pub fn offer_prompts(
             PromptPart::Cap(_) => {
                 if let Some(mut cap) = cap {
                     cap.set_if_neq(Cap {
-                        key: Some(prompt.key),
+                        key: Some(prompt.button.key()),
                         is_held: prompt.is_held,
                         is_refused: prompt.is_refused,
                     });
                 }
             }
             PromptPart::Filling(_) => {
-                let share = if target.held_by == Some(prompt.key) {
+                let share = if target.held_by == Some(prompt.button) {
                     target.held.clamp(0.0, 1.0)
                 } else {
                     0.0
@@ -913,13 +1052,8 @@ pub fn offer_prompts(
                 }
             }
             PromptPart::Letter(_) => {
-                let name = match prompt.key {
-                    KeyCode::Space => "SPACE",
-                    KeyCode::KeyF => "F",
-                    _ => "E",
-                };
                 if let Some(mut text) = text {
-                    put(&mut text, name.into());
+                    put(&mut text, prompt.button.name().into());
                 }
             }
             PromptPart::Label(_) => {
@@ -963,6 +1097,7 @@ impl Tally {
 pub fn count_stock(
     time: Res<Time>,
     run: Res<Run>,
+    own: Res<Own>,
     screen: Res<State<Screen>>,
     mut tallies: Query<(&mut Tally, &mut Text, &mut TextColor)>,
     mut icons: Query<(&GearIcon, &mut ImageNode)>,
@@ -972,7 +1107,7 @@ pub fn count_stock(
         let now = match tally.of {
             Stock::Coal => run.coal,
             Stock::Scrap => run.scrap,
-            Stock::Gear(gear) => run.count(gear),
+            Stock::Gear(gear) => own.person.count(gear),
         };
         if !is_playing {
             tally.left = 0.0;
@@ -1002,7 +1137,7 @@ pub fn count_stock(
         }));
     }
     for (GearIcon(gear), mut icon) in &mut icons {
-        let tint = if run.count(*gear) > 0 {
+        let tint = if own.person.count(*gear) > 0 {
             Color::WHITE
         } else {
             Color::srgba(0.6, 0.65, 0.75, 0.4)
@@ -1014,21 +1149,21 @@ pub fn count_stock(
 }
 
 pub fn fill_bag(
-    run: Res<Run>,
+    own: Res<Own>,
     art: Res<Art>,
     goods: Res<Goods>,
     mut slots: Query<(&BagSlot, &Children, &mut Node)>,
     mut icons: Query<(&mut ImageNode, &mut Visibility)>,
 ) {
     for (slot, children, mut node) in &mut slots {
-        show(&mut node, slot.0 < run.bag_size());
+        show(&mut node, slot.0 < own.person.bag_size());
         let Some((mut icon, mut visibility)) = children
             .first()
             .and_then(|&child| icons.get_mut(child).ok())
         else {
             continue;
         };
-        let loot = run.bag.get(slot.0);
+        let loot = own.person.bag.get(slot.0);
         visibility.set_if_neq(if loot.is_some() {
             Visibility::Inherited
         } else {
@@ -1042,29 +1177,73 @@ pub fn fill_bag(
     }
 }
 
-/// Keeps the marker over the place the goal names, or at the edge of the screen on the way there.
+/// Keeps the marker over the place the goal names, or at the edge of the screen on the way there. The
+/// name of the other player does the same while they are out of sight.
 pub fn point_out(
     time: Res<Time<Real>>,
     run: Res<Run>,
-    menu: Res<Menu>,
+    own: Res<Own>,
     ui_scale: Res<UiScale>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<&Transform, With<WorldCamera>>,
-    player: Query<(&Player, &Pos)>,
     places: Query<(&Action, &Pos)>,
     marker: Single<(&mut UiTransform, &mut Visibility), With<Marker>>,
+    name: Single<
+        (
+            &mut UiTransform,
+            &mut Visibility,
+            &ComputedNode,
+            &mut Text,
+            &mut TextColor,
+        ),
+        (With<NameTag>, Without<Marker>),
+    >,
 ) {
+    let canvas_pixel = zoom(window.physical_size()) / window.scale_factor();
+    let half = window.size() / ui_scale.0 / 2.0;
+    // Where to draw it, measured from the middle of the screen, and how far beyond the edge it is.
+    let on_screen = |tile: Vec2, height: f32| {
+        let offset = project(tile, height) - camera.translation.truncate();
+        let wanted = Vec2::new(offset.x, -offset.y) * canvas_pixel / ui_scale.0;
+        let (min, max) = (
+            Vec2::new(12.0, 38.0) - half,
+            half - Vec2::new(12.0, MESSAGES_FROM_BOTTOM),
+        );
+        let shown = wanted.clamp(min, max);
+        (shown, wanted - shown)
+    };
+    let is_visible = |visible: bool| match visible {
+        true => Visibility::Inherited,
+        false => Visibility::Hidden,
+    };
+    let is_reading = own.menu.is_open();
+
+    let (mut transform, mut visibility, node, mut text, mut color) = name.into_inner();
+    let mate = own.mate.filter(|_| !is_reading).and_then(|mate| {
+        let (shown, beyond) = on_screen(mate.tile, 44.0);
+        (beyond != Vec2::ZERO || mate.stance != Stance::Up).then_some((mate, shown))
+    });
+    visibility.set_if_neq(is_visible(mate.is_some()));
+    if let Some((mate, shown)) = mate {
+        let state = match mate.stance {
+            Stance::Up => "",
+            _ => " is down",
+        };
+        put(&mut text, format!("{}{state}", mate.name()));
+        color.set_if_neq(TextColor(COATS[mate.who]));
+        let size = node.size() * node.inverse_scale_factor();
+        let room = (half - size / 2.0 - 4.0).max(Vec2::ZERO);
+        let place = (shown.clamp(-room, room) - size / 2.0).round();
+        transform.set_if_neq(UiTransform::from_translation(Val2::px(place.x, place.y)));
+    }
+
     let (mut transform, mut visibility) = marker.into_inner();
-    let place = player.single().ok().and_then(|(player, from)| {
-        let place = goal(&run, player.aboard).place?;
-        let (_, at) = places.iter().find(|(action, _)| **action == place)?;
-        (!menu.is_open() && at.tile.distance(from.tile) > REACH).then_some((place, at))
-    });
-    visibility.set_if_neq(if place.is_some() {
-        Visibility::Inherited
-    } else {
-        Visibility::Hidden
-    });
+    let place = goal(&run, own.player.who, own.player.aboard)
+        .place
+        .filter(|_| !is_reading)
+        .and_then(|place| places.iter().find(|(action, _)| **action == place))
+        .filter(|(_, at)| at.tile.distance(own.tile) > REACH);
+    visibility.set_if_neq(is_visible(place.is_some()));
     let Some((action, at)) = place else {
         return;
     };
@@ -1074,16 +1253,7 @@ pub fn point_out(
         Action::StepOut => 14.0,
         _ => 42.0,
     };
-    let offset = project(at.tile, at.height + above) - camera.translation.truncate();
-    let canvas_pixel = zoom(window.physical_size()) / window.scale_factor();
-    let wanted = Vec2::new(offset.x, -offset.y) * canvas_pixel / ui_scale.0;
-    let half = window.size() / ui_scale.0 / 2.0;
-    let (min, max) = (
-        Vec2::new(12.0, 38.0) - half,
-        half - Vec2::new(12.0, MESSAGES_FROM_BOTTOM),
-    );
-    let shown = wanted.clamp(min, max);
-    let beyond = wanted - shown;
+    let (shown, beyond) = on_screen(at.tile, at.height + above);
     let quarter_turns = match beyond {
         Vec2 { x: 0.0, y: 0.0.. } => 0.0,
         Vec2 { x, y } if x.abs() > y.abs() => -x.signum(),

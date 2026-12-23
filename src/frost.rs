@@ -6,8 +6,8 @@ use bevy::{prelude::*, render::render_resource::TextureFormat};
 
 use crate::{
     art::raster::{image_of, noise},
-    cold::{Air, Exposure},
-    run::Run,
+    cold::Air,
+    own::Own,
     view::Mood,
 };
 
@@ -28,12 +28,12 @@ const EDGE_PER_CRYSTAL: usize = 11;
 const PLATE: Vec2 = Vec2::new(17.0, 13.0);
 const CLEAR_FOREVER: f32 = 1.0;
 
-pub fn creep(time: Res<Time>, run: Res<Run>, exposure: Res<Exposure>, mut mood: ResMut<Mood>) {
-    let left = match exposure.air {
+pub fn creep(time: Res<Time>, own: Res<Own>, mut mood: ResMut<Mood>) {
+    let left = match own.exposure.air {
         Air::ByAFire => LEFT_BY_A_FIRE,
         _ => 1.0,
     };
-    let goal = ((FIRST_ICE - run.warmth) / FIRST_ICE).clamp(0.0, 1.0) * left;
+    let goal = ((FIRST_ICE - own.person.warmth) / FIRST_ICE).clamp(0.0, 1.0) * left;
     let dt = time.delta_secs();
     mood.cold += (goal - mood.cold).clamp(-MELTS_PER_SECOND * dt, CREEPS_PER_SECOND * dt);
 }

@@ -6,9 +6,9 @@ use crate::{
     art::{Art, Look},
     cold::{GUSTS_AFTER, STORM_AFTER},
     ground::Ground,
-    iso::{Pos, set_place},
+    iso::set_place,
     journey::Motion,
-    player::Player,
+    own::Own,
     run::Screen,
     view::WorldCamera,
 };
@@ -88,7 +88,7 @@ pub fn snowfall(
     motion: Res<Motion>,
     ground: Res<Ground>,
     screen: Res<State<Screen>>,
-    player: Query<(&Player, &Pos)>,
+    own: Res<Own>,
     camera: Single<&Transform, (With<WorldCamera>, Without<Flake>)>,
     mut flakes: Query<(
         &Flake,
@@ -104,10 +104,8 @@ pub fn snowfall(
 ) {
     let dt = time.delta_secs().min(0.05);
     let title = *screen.get() == Screen::Title;
-    let (aboard, sheltered) = player.single().map_or((false, false), |(player, pos)| {
-        let cell = pos.tile.floor().as_ivec2();
-        (player.aboard && !title, ground.indoors.contains(&cell))
-    });
+    let aboard = own.player.aboard && !title;
+    let sheltered = ground.indoors.contains(&own.tile.floor().as_ivec2());
     let coming = ((motion.outside_for - GUSTS_AFTER) / (STORM_AFTER - GUSTS_AFTER)).clamp(0.0, 1.0);
     let storm = coming == 1.0;
     let goal = match (aboard || title, sheltered) {
