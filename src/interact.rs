@@ -34,6 +34,8 @@ pub enum Action {
     StuckDoor,
     PickUp,
     Smash,
+    Guest,
+    Gift,
 }
 
 #[derive(Resource, Default)]
@@ -150,6 +152,8 @@ pub fn prompts(target: &Target, run: &Run) -> Vec<Prompt> {
             }
         }
         Action::Smash => Prompt::press(KeyCode::Space, "Smash"),
+        Action::Guest => Prompt::press(use_key, "Talk"),
+        Action::Gift => Prompt::press(use_key, "Take it"),
     };
     let mut prompts = vec![first];
     if action == Action::Belonging && run.may_destroy() {
@@ -157,6 +161,10 @@ pub fn prompts(target: &Target, run: &Run) -> Vec<Prompt> {
             prompts.push(Prompt::hold(KeyCode::KeyF, "Burn it"));
         }
         prompts.push(Prompt::hold(KeyCode::Space, "Smash it"));
+    }
+    if action == Action::Guest {
+        let offer = run.guest_offer();
+        prompts.extend(offer.map(|offer| Prompt::hold(use_key, offer)));
     }
     prompts
 }
@@ -188,7 +196,8 @@ fn keeps_awake(run: &Run) -> Option<Refusal> {
 /// Whether a thing is on the player's side of the wall and still good for something.
 pub fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run, is_fighting: bool) -> bool {
     let is_done = matches!(action, Action::CarDoor(car) if car < run.cars_open);
-    (at.x < TRAIN_WIDTH) == aboard && !is_done && !(is_fighting && action == Action::Belonging)
+    let can_wait = matches!(action, Action::Belonging | Action::Guest);
+    (at.x < TRAIN_WIDTH) == aboard && !is_done && !(is_fighting && can_wait)
 }
 
 pub fn reaches(action: Action, from: Vec2, facing: Vec2, at: Vec2) -> bool {
@@ -231,7 +240,9 @@ pub fn pick_target(
             let in_reach = reaches(*action, pos.tile, facing, at.tile);
             // The things lying around do not take the key from the fixture or door behind them.
             let comes_first = ahead > 0.5 && *action != Action::Belonging;
-            let score = away.length() - ahead * 0.45;
+            // A person beside a thing does not take the key from it.
+            let steps_back = if *action == Action::Guest { 0.35 } else { 0.0 };
+            let score = away.length() - ahead * 0.45 + steps_back;
             in_reach.then_some((entity, *action, (!comes_first, score)))
         })
         .min_by(|(.., a), (.., b)| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));

@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     gear::Gear,
+    guest::Guest,
     iso::Pos,
     stops::Stop,
     train::{BELONGINGS, Belonging, BelongingId},
@@ -168,6 +169,7 @@ pub struct Run {
     pub cleats: bool,
     pub plough: bool,
     pub ending: Option<Ending>,
+    pub guest: Guest,
     pub rng: fastrand::Rng,
 }
 
@@ -199,6 +201,7 @@ impl Run {
             cleats: false,
             plough: false,
             ending: None,
+            guest: Guest::default(),
             rng: fastrand::Rng::with_seed(seed),
         }
     }
@@ -348,12 +351,13 @@ impl Run {
         }
     }
 
-    fn is_disguised_as(&self, belonging: BelongingId) -> bool {
+    pub fn is_disguised_as(&self, belonging: BelongingId) -> bool {
         matches!(self.intruder, Some(Intruder::Posing { belonging: other, .. }) if other == belonging)
     }
 
     /// What happens in the dark of a tunnel. `near_player` tells which spots would be noticed.
     pub fn pass_tunnel(&mut self, near_player: impl Fn(BelongingId, usize) -> bool) {
+        self.pass_tunnel_with_guest(&near_player);
         match self.intruder {
             None => self.shift_something(near_player),
             Some(Intruder::Aboard) => self.pose(0, 0, near_player),
@@ -377,6 +381,7 @@ impl Run {
             .filter(|&id| self.has(id) && !self.is_disguised_as(id))
             .flat_map(|id| (0..BELONGINGS[id].spots.len()).map(move |spot| (id, spot)))
             .filter(|&(id, spot)| !self.shifted.contains(&(id, spot)) && !near_player(id, spot))
+            .filter(|&(id, spot)| !self.guest.is_near(BELONGINGS[id].spots[spot].tile))
             .collect();
         let Some(&(belonging, spot)) = self.rng.choice(&candidates) else {
             return;
@@ -401,17 +406,24 @@ impl Run {
     }
 
     fn shift_something(&mut self, near_player: impl Fn(BelongingId, usize) -> bool) {
-        if self.trips < 3 || self.rng.f32() > 0.4 {
+        let something_has_moved = self.stirred.is_some();
+        if self.trips < 3 || something_has_moved || self.rng.f32() > 0.4 {
             return;
         }
         let id = self.rng.usize(0..BELONGINGS.len());
         let spot = self.rng.usize(0..BELONGINGS[id].spots.len());
         let moves = !self.shifted.contains(&(id, spot));
-        if self.has(id) && moves && !near_player(id, spot) {
-            self.shifted.retain(|(other, _)| *other != id);
-            self.shifted.push((id, spot));
-            self.stirred = Some(BELONGINGS[id].spots[spot].tile);
+        let in_her_way = self.guest.is_near(BELONGINGS[id].spots[spot].tile);
+        if self.has(id) && moves && !near_player(id, spot) && !in_her_way {
+            self.shift(id, spot);
         }
+    }
+
+    /// Moves something of the player's to another of its spots.
+    pub fn shift(&mut self, id: BelongingId, spot: usize) {
+        self.shifted.retain(|(other, _)| *other != id);
+        self.shifted.push((id, spot));
+        self.stirred = Some(BELONGINGS[id].spots[spot].tile);
     }
 
     /// Returns how much coal is missing from the tender.

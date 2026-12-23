@@ -32,6 +32,28 @@ Gear hangs on the belt, takes no room in the bag and works as soon as you find i
 
 Aboard, a line rings and breaks when something takes a new place within 1.5 tiles of it in a tunnel. That can be the copy or one of your own things. A lurch of the train also rings it about one time in three, but then it stays up.
 
+## The passenger
+
+At the second stop of a run somebody waits on the platform beside a lamp. Hanne Voss has a suitcase, a burned left hand and a sister beyond the Gap. If you do not speak to her, she is at the next stop too, and after that she is gone.
+
+- Press E to talk. She has three things to say about herself. After the first one you can hold E to take her along. Walking off is a no, and she is not there again.
+- She follows you and boards when you board. If you collapse on the way, you wake up aboard and she is there.
+- She sits between the stove and the route table. When the train stands, she goes to the side door for some air. She takes no part in a fight.
+- At any stop you can hold E on her to ask her to get off.
+
+When she boards, a coin decides whether something is wrong with her. The game never says so. Until the first tunnel there is no difference.
+
+| | Ordinary | Wrong |
+| --- | --- | --- |
+| After a tunnel | Stands at her seat for ten seconds with her face to the front wall, then sits down again | Stands somewhere else in the car, with her face to a wall or to your bunk, until the train stops |
+| Your things | Stay where they are | The chair, the crate or the boots have moved next to her |
+| What she says | Something new after each tunnel, and something about the stop you are going to | The lines from the platform again, word for word |
+| At the open side door | You can see her breath | You cannot |
+| On arrival | Four times in ten a mended clamp lies beside her seat, worth 1 scrap | Nothing |
+| When she gets off | Leaves a flare beside her seat | Leaves nothing |
+
+Your own things can also slide without her, from the third trip on, and coal can go missing for another reason. She never takes any and never attacks. If she is still aboard at the Gap, the ending has one more sentence.
+
 ## The cold
 
 Outside you lose 0.9 warmth a second by day and a quarter more at night. A ruin halves that, the coat lining takes off a third, and the storm after 100 seconds nearly doubles it. Gusts announce the storm from 80 seconds on. A fire gives warmth back.
@@ -70,3 +92,6 @@ Press 2 on the title page. You start after two trips with the workshop open, the
 - Do they notice that a fire brings company, and do they use that?
 - Do they set a line aboard, and what do they make of it when it rings?
 - Do they leave loot behind because the cold or a stranger is close?
+- Do they take her along, and what do they give as the reason?
+- After the second tunnel with her, can they say what she did and what she said on the platform?
+- Do they blame her for the missing coal?

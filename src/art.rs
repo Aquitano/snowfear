@@ -163,6 +163,10 @@ pub enum Look {
         direction: u8,
         frame: u8,
     },
+    Traveller {
+        direction: u8,
+        frame: u8,
+    },
     /// The same snow every time, with something different in the middle.
     Snowfield(u8),
     Track,
@@ -398,6 +402,12 @@ fn all_models() -> Vec<(Look, Model)> {
         }
     }
     for direction in 0..8 {
+        for frame in 0..4 {
+            models.push((
+                Look::Traveller { direction, frame },
+                traveller(direction, frame),
+            ));
+        }
         for frame in 0..5 {
             models.push((
                 Look::Stranger { direction, frame },

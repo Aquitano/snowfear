@@ -652,6 +652,9 @@ impl Facing {
     }
 }
 
+/// How far a face turns out of each direction, in eighths, so that it shows from the side.
+const TOWARDS_VIEWER: [f32; 8] = [0.6, 0.0, -0.6, -0.8, 0.6, 0.0, -0.6, 0.8];
+
 const CAP: Material = plain(DENIM).grimy(0.6);
 const FLEECE: Material = plain([0x352d29, 0x594e45, 0x807263, 0xa79883, 0xcbbda4]);
 const MITTEN: Material = plain([0x2f2a2c, 0x534b4a, 0x7c7168, 0xa3978a, 0xc6bba9]);
@@ -671,7 +674,7 @@ pub fn survivor(direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
     let bob = if frame == 1 || frame == 3 { -1.0 } else { 0.0 };
     let lean = [0.0, 1.0, 0.5, 1.0, 2.0][frame as usize];
     // Shoulders and face turn towards the viewer, so that he never becomes a narrow post.
-    let turn = [0.6, 0.0, -0.6, -0.8, 0.6, 0.0, -0.6, 0.8][direction as usize];
+    let turn = TOWARDS_VIEWER[direction as usize];
     let chest = Facing::towards(direction as f32 + turn * 0.6);
     let body = |forward, right, up: f32| {
         chest.at(forward, right, up + bob) + at(lean * (up - 14.0) / 20.0, 0.0, 0.0)
@@ -811,6 +814,107 @@ pub fn survivor(direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
         .ellipsoid(hand, [1.9, 1.9, 2.0], MITTEN)
         .capsule(hand, end, 0.9, plain(tool))
         .capsule(end, tip, blade, plain(IRON))
+}
+
+const RAILWAY_COAT: Material = plain(NAVY).grimy(0.4);
+const HEADSCARF: Material = plain(PLUM);
+const BANDAGE: Material = plain(LINEN);
+
+/// Frame 0 stands, 1 and 2 are the two steps of a walk, 3 sits on the suitcase.
+pub fn traveller(direction: u8, frame: u8) -> Model {
+    let facing = Facing::new(direction);
+    let gaze = Facing::towards(direction as f32 + TOWARDS_VIEWER[direction as usize]);
+    let at = |forward, right, up| facing.at(forward, right, up);
+    let sits = frame == 3;
+    let stride: f32 = [0.0, 3.6, -3.6, 0.0][frame as usize];
+    let down = if sits { 9.0 } else { stride.abs() * 0.25 };
+    let body = |forward, right, up: f32| at(forward, right, up - down);
+    let head = |forward, right, up| body(1.0, 0.0, 34.0) + gaze.at(forward, right, up);
+    let boots = plain(LEATHER);
+    let mut model = Model::new()
+        .shadow([0.0, 0.0], [8.0, 8.0])
+        .outlined()
+        .capsule(
+            body(0.0, -1.6, 25.5),
+            body(0.0, 1.6, 25.5),
+            3.3,
+            RAILWAY_COAT,
+        )
+        .ellipsoid(body(0.2, 0.0, 28.8), [4.0, 4.0, 2.2], HEADSCARF);
+    let case = plain(LEATHER).grimy(0.6);
+    let (case_at, lift) = if sits { (0.0, 0.0) } else { (6.6, 1.0) };
+    let end = |forward: f32, up: f32| at(forward, case_at, up + lift);
+    for up in [2.2, 3.7, 5.2, 6.7] {
+        model = model.capsule(end(-4.6, up), end(4.6, up), 2.0, case);
+    }
+    for strap in [-2.8, 2.8] {
+        model = model.capsule(
+            end(strap, 2.6),
+            end(strap, 6.4),
+            2.3,
+            plain(OCHRE).grimy(0.8),
+        );
+    }
+    model = model.capsule(end(-1.4, 9.6), end(1.4, 9.6), 0.7, plain(BRASS));
+    model = if sits {
+        [-2.0, 2.0].into_iter().fold(model, |model, side| {
+            model
+                .capsule(at(0.0, side, 11.5), at(6.0, side, 11.0), 2.7, RAILWAY_COAT)
+                .capsule(at(6.4, side, 10.5), at(6.6, side, 4.0), 2.2, RAILWAY_COAT)
+                .capsule(at(6.4, side, 2.0), at(8.6, side, 1.9), 1.9, boots)
+        })
+    } else {
+        model
+            .capsule(
+                at(stride - 0.6, -2.0, 2.4),
+                at(stride + 1.6, -2.0, 2.0),
+                2.0,
+                boots,
+            )
+            .capsule(
+                at(-stride - 0.6, 2.0, 2.4),
+                at(1.6 - stride, 2.0, 2.0),
+                2.0,
+                boots,
+            )
+            .cylinder(at(0.0, 0.0, 6.0).to_array(), 2, 5.2, 7.0, RAILWAY_COAT)
+            .cylinder(at(0.0, 0.0, 12.0).to_array(), 2, 4.5, 13.0, RAILWAY_COAT)
+    };
+    let (left_hand, right_hand) = if sits {
+        (at(5.6, -1.6, 14.4), at(5.6, 1.6, 14.0))
+    } else {
+        (body(0.6 - stride * 0.6, -5.6, 14.6), at(0.4, 6.2, 12.6))
+    };
+    model = model
+        .capsule(body(0.0, -4.2, 25.8), left_hand, 1.7, RAILWAY_COAT)
+        .capsule(body(0.0, 4.2, 25.8), right_hand, 1.7, RAILWAY_COAT)
+        .ellipsoid(left_hand - Vec3::Z * 1.4, [1.9, 1.9, 2.1], BANDAGE)
+        .ellipsoid(right_hand - Vec3::Z * 1.2, [1.7, 1.7, 1.8], boots)
+        .ellipsoid(head(-1.2, 0.0, 0.6), [4.4, 4.4, 5.0], HEADSCARF);
+    let face_shows = !(4..=6).contains(&direction);
+    if !face_shows {
+        return model.capsule(
+            head(-4.4, -1.0, -3.0),
+            head(-4.8, -1.4, -7.0),
+            1.3,
+            HEADSCARF,
+        );
+    }
+    model = model
+        .ellipsoid(head(1.2, 0.0, -0.6), [3.5, 3.5, 4.2], plain(SKIN))
+        .ellipsoid(head(0.8, 0.0, 3.0), [3.7, 3.4, 2.2], plain(GREY_HAIR))
+        .ellipsoid(body(3.4, 0.0, 28.0), [1.5, 1.5, 1.7], HEADSCARF)
+        .ellipsoid(body(4.4, 0.0, 22.5), [0.6, 0.6, 0.7], plain(BRASS))
+        .ellipsoid(body(4.6, 0.0, 18.5), [0.6, 0.6, 0.7], plain(BRASS))
+        .ellipsoid(head(4.6, 0.0, -0.8), [0.7, 0.7, 1.3], NOSE)
+        .ellipsoid(head(4.3, 0.0, -3.1), [0.7, 0.7, 0.4], MOUTH);
+    for side in [-1.0, 1.0] {
+        let far_in_profile = (direction == 3 && side == -1.0) || (direction == 7 && side == 1.0);
+        if !far_in_profile {
+            model = model.ellipsoid(head(4.3, side * 1.5, 0.7), [0.36, 0.36, 0.8], EYE);
+        }
+    }
+    model
 }
 
 /// Frames 0 to 3 walk, frame 4 reaches for the player.

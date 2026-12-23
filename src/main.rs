@@ -5,6 +5,7 @@ mod frost;
 mod gear;
 mod goal;
 mod ground;
+mod guest;
 mod hud;
 mod interact;
 mod intro;
@@ -111,6 +112,8 @@ fn main() {
                     interact::act_on_train,
                     interact::act_outside,
                     interact::act_on_belongings,
+                    guest::talk,
+                    guest::take_gift,
                 )
                     .chain(),
                 (
@@ -124,6 +127,7 @@ fn main() {
                     .chain(),
                 (strangers::burn_stranger, strangers::hunt, gear::ring_bells).chain(),
                 (journey::run_blackout, cold::feel_the_cold, journey::finish).chain(),
+                guest::move_guest,
             )
                 .chain()
                 .in_set(Playing),
@@ -136,9 +140,10 @@ fn main() {
                 room::arrange_belongings,
                 room::show_parts,
                 player::pose_player,
-                strangers::pose_strangers,
+                (strangers::pose_strangers, guest::pose_guest).chain(),
                 (
                     traces::breathe,
+                    guest::breathe,
                     traces::thaw,
                     traces::leave_prints,
                     traces::fill_prints,
@@ -153,7 +158,7 @@ fn main() {
                 stops::see_through,
                 snow::snowfall,
                 iso::place_sprites,
-                traces::shiver,
+                (guest::shiver, traces::shiver).chain(),
             )
                 .chain()
                 .after(Playing),

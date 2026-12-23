@@ -9,6 +9,7 @@ use crate::{
         palette::*,
         raster::{self, DIGITS, tone},
     },
+    guest::spawn_guest,
     interact::Action,
     iso::{Layer, Nudge, Pos, project},
     player::Player,
@@ -750,6 +751,7 @@ pub fn spawn_stop(
         let stranger = spawn_stranger(commands, art, tile + Vec2::Y * offset, false);
         commands.entity(stranger).insert(AtStop);
     }
+    spawn_guest(commands, art, run, stop, offset);
     run.visits[stop as usize] += 1;
     blocked
 }
