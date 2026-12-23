@@ -16,7 +16,7 @@ use crate::{
     gear::{BellWire, BurningCan, Gear},
     ground::Ground,
     interact::{Action, Target},
-    iso::Pos,
+    iso::{Pos, project},
     journey::Motion,
     menu::{Menu, MenuKind},
     player::{Player, Stance},
@@ -26,6 +26,7 @@ use crate::{
     stops::{AtStop, Container, Stop},
     strangers::{Stranger, new_stranger, spawn_stranger},
     train::DOOR_Y,
+    view::Views,
 };
 
 const FRAME: f32 = 1.0 / 30.0;
@@ -350,6 +351,19 @@ fn a_trip_alone_goes_as_before() {
     assert_eq!((game.run().coal, game.run().scrap), (6, 2));
     assert_eq!(game.run().trips, 1);
     assert!(game.run().crew[0].bag.is_empty());
+}
+
+#[test]
+fn alone_the_camera_glides_from_the_title_to_the_player() {
+    let mut game = Game::begin(KeyCode::KeyE);
+    let mut away = || {
+        let at = project(game.place(AMBER), 0.0);
+        let away = game.res::<Views>().eyes[0].center.distance(at);
+        game.wait(1.5);
+        away
+    };
+    let (first, later) = (away(), away());
+    assert!(first > 30.0 && later < 1.0, "{first}, then {later}");
 }
 
 #[test]

@@ -8,7 +8,7 @@ use crate::{
     effects::{Effects, Say},
     ground::Ground,
     interact::Action,
-    iso::{Pos, project},
+    iso::{Pos, project, unproject},
     menu::Menu,
     player::{Player, Stance, stand_up},
     run::{
@@ -456,7 +456,7 @@ pub fn set_mood(
         view.cold = *ice;
     }
     for (view, goal) in views.eyes.iter_mut().zip(goals) {
-        let jump = view.center.distance(goal) > 250.0;
+        let jump = unproject(view.center - goal).length() > 14.0;
         let follow = if jump || title {
             1.0
         } else {
