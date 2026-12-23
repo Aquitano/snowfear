@@ -248,7 +248,7 @@ pub fn read_controls(
         let mut on_pad = false;
         for pad in &own_pads {
             let pressed = from_pad(pad);
-            on_pad |= pressed.is_active();
+            on_pad |= pressed.is_active() || pressed.pause;
             wanted = wanted.merge(pressed);
         }
         // A stick has no moment at which it goes down, so the menu cursor moves when it leaves rest.
@@ -261,9 +261,11 @@ pub fn read_controls(
                 false => IVec2::ZERO,
             };
         }
+        // Two players share the Escape key, so it does not tell whose hands are on the keyboard.
+        let typing = typed.is_active() || !together && typed.pause;
         wanted.device = if on_pad {
             Device::Pad
-        } else if typed.is_active() || own_pads.is_empty() {
+        } else if typing || own_pads.is_empty() {
             half
         } else if controls.device == Device::Keyboard && together {
             // Nothing pressed yet. Whoever has a gamepad will want to read its buttons.
@@ -294,8 +296,10 @@ impl Controls {
         self.device.name(button)
     }
 
+    /// Whether anything but the pause button is down.
     fn is_active(&self) -> bool {
-        self.walk != Vec2::ZERO || Button::ALL.iter().any(|button| self.press(*button).held)
+        let is_down = |button: &Button| *button != Button::Pause && self.press(*button).held;
+        self.walk != Vec2::ZERO || Button::ALL.iter().any(is_down)
     }
 
     fn merge(self, other: Controls) -> Controls {

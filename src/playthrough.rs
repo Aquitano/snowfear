@@ -11,7 +11,7 @@ use bevy::{
 use crate::{
     art::Art,
     cold::{Air, Exposure},
-    controls::Controls,
+    controls::{Controls, Device},
     effects::Say,
     gear::{BellWire, BurningCan, Gear},
     ground::Ground,
@@ -467,6 +467,26 @@ fn one_can_pause_while_the_other_reads() {
     assert_eq!(open(&game), Some(MenuKind::Routes));
     game.tap(KeyCode::Escape);
     assert_eq!(open(&game), None);
+}
+
+#[test]
+fn escape_does_not_take_the_gamepad_away() {
+    let mut game = Game::together();
+    let pad = game.plug_in_a_gamepad();
+    game.press_on(pad, GamepadButton::West);
+    let mut devices = |key: KeyCode| {
+        game.tap(key);
+        let world = game.app.world_mut();
+        let mut players = world.query::<(&Player, &Controls)>();
+        let mut devices = [Device::Keyboard; 2];
+        for (player, controls) in players.iter(world) {
+            devices[player.who] = controls.device;
+        }
+        devices
+    };
+    assert_eq!(devices(KeyCode::Escape), [Device::LeftHalf, Device::Pad]);
+    assert_eq!(devices(KeyCode::Escape), [Device::LeftHalf, Device::Pad]);
+    assert_eq!(devices(USE[TEAL]), [Device::LeftHalf, Device::RightHalf]);
 }
 
 #[test]
@@ -1124,7 +1144,8 @@ fn nobody_sets_the_points_while_the_other_one_is_out() {
     game.tap(KeyCode::Digit1);
     assert_eq!(game.run().journey, Journey::Docked(Stop::Post));
     assert_eq!(game.run().coal, coal);
-    assert!(game.heard(Some(TEAL), "Not without Amber"));
+    let note = game.res::<Menu>().note(game.res::<Run>());
+    assert_eq!(note, "The train waits for Amber.");
     game.board(AMBER);
     assert_eq!(game.run().journey, Journey::Rolling);
     game.tap(KeyCode::Digit1);
@@ -1167,9 +1188,12 @@ fn the_heating_is_paid_for_once() {
     let mut game = Game::together();
     game.run().scrap = 20;
     let left = 20 - game.run().heating_scrap();
+    // Both have to stand there before either key goes down, or they would not press together.
     for who in [AMBER, TEAL] {
         game.go_to(who, Action::CarDoor(1));
-        game.press(USE[who]);
+    }
+    for key in USE {
+        game.press(key);
     }
     game.frame();
     assert_eq!((game.run().cars_open, game.run().scrap), (2, left));

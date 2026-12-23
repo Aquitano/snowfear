@@ -27,6 +27,8 @@ pub struct Menu {
     pub cursor: usize,
     /// The player it belongs to.
     pub who: usize,
+    /// Who is out there while it is read. The train does not leave without them.
+    pub outside: Option<usize>,
 }
 
 impl Menu {
@@ -53,7 +55,32 @@ impl Menu {
             kind: Some(kind),
             cursor: 0,
             who,
+            outside: self.outside,
         };
+    }
+
+    /// What can be chosen on the open page.
+    pub fn rows(&self, run: &Run) -> Vec<MenuRow> {
+        let mut rows = self
+            .kind
+            .map_or(Vec::new(), |kind| menu_rows(kind, run, self.who));
+        for row in &mut rows {
+            row.enabled &= self.waits_for().is_none();
+        }
+        rows
+    }
+
+    /// Next to the title.
+    pub fn note(&self, run: &Run) -> String {
+        match (self.kind, self.waits_for()) {
+            (None, _) => String::new(),
+            (_, Some(who)) => format!("The train waits for {}.", NAMES[who]),
+            (Some(kind), None) => kind.note(run, self.who),
+        }
+    }
+
+    fn waits_for(&self) -> Option<usize> {
+        self.outside.filter(|_| self.kind == Some(MenuKind::Routes))
     }
 }
 
@@ -85,14 +112,10 @@ impl MenuKind {
         }
     }
 
-    /// Next to the title.
-    pub fn note(self, run: &Run, who: usize) -> String {
+    fn note(self, run: &Run, who: usize) -> String {
         match self {
             MenuKind::Bench if run.is_together() => {
-                format!(
-                    "You have {} scrap. What {} buys is theirs.",
-                    run.scrap, NAMES[who]
-                )
+                format!("You have {} scrap. This is for {}.", run.scrap, NAMES[who])
             }
             MenuKind::Kit if run.is_together() => format!("{} chooses.", NAMES[who]),
             MenuKind::Routes => format!("The engine burns coal. You have {}.", run.coal),
@@ -118,7 +141,7 @@ const DESTINATIONS: [Destination; 4] = [
     Destination::Gap,
 ];
 
-pub fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
+fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
     match kind {
         MenuKind::Routes => DESTINATIONS
             .iter()
@@ -216,6 +239,8 @@ pub fn use_menu(
     mouse: Res<Mouse>,
     mut players: Query<(&Player, &mut Controls)>,
 ) {
+    let outside = players.iter().find(|(player, _)| !player.aboard);
+    menu.outside = outside.map(|(player, _)| player.who);
     let mut wants = Wants::default();
     for (player, controls) in &players {
         if menu.is_open() && menu.listens_to(player.who) {
@@ -254,7 +279,7 @@ pub fn use_menu(
         return;
     }
     let who = menu.who;
-    let rows = menu_rows(kind, &run, who);
+    let rows = menu.rows(&run);
     let sideways = kind == MenuKind::Kit;
     let step = wants.step.y + if sideways { wants.step.x } else { 0 };
     if step != 0 {
@@ -278,14 +303,6 @@ pub fn use_menu(
     }
     if !rows[menu.cursor].enabled {
         cues.write(Cue::MenuRefuse);
-        return;
-    }
-    // The other one can step out while the page is open, so this is the place to look.
-    let outside = players.iter().find(|(player, _)| !player.aboard);
-    if let (MenuKind::Routes, Some((player, _))) = (kind, outside) {
-        cues.write(Cue::MenuRefuse);
-        let line = format!("Not without {}.", NAMES[player.who]);
-        say.write(Say::to(who, line));
         return;
     }
     cues.write(Cue::MenuConfirm);

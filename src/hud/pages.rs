@@ -10,14 +10,18 @@ use crate::{
     art::Art,
     controls::Button,
     gear::{Gear, Kit},
-    menu::{Menu, MenuKind, MenuRow, menu_rows},
+    menu::{Menu, MenuKind, MenuRow},
     run::{NAMES, Run},
     sound::Cue,
     view::Views,
 };
 
 const ROWS: usize = 6;
+const ROW_WIDTH: f32 = 270.0;
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 72.0];
+/// A page next to a player who goes on. More than two fifths of the window stay free.
+const NARROW_ROW: Val = Val::Vw(51.0);
+const NARROW_CELL_WIDTHS: [f32; 3] = [26.0, 0.0, 50.0];
 const REFUSAL_SHOWS: f32 = 0.35;
 const CONTROLS: [&[(Shown, &str)]; 2] = [
     &[
@@ -42,9 +46,11 @@ pub struct Pick(pub usize);
 #[derive(Component)]
 pub struct Sheet;
 
-#[derive(Component)]
+#[derive(Component, Clone, Copy)]
 pub enum Part {
     Backdrop,
+    Sheet,
+    Head,
     Table,
     Kits,
     /// What a player can press.
@@ -70,6 +76,35 @@ pub enum Line {
     Detail,
 }
 
+/// Whether the page of one of two players is on the left. In the middle there is nobody next to it.
+#[derive(Resource, Default, Clone, Copy, PartialEq)]
+pub struct PageSide(pub Option<bool>);
+
+/// Puts a page where the other player is not.
+pub fn choose_side(run: Res<Run>, menu: Res<Menu>, views: Res<Views>, mut side: ResMut<PageSide>) {
+    let is_furniture = matches!(menu.kind, Some(MenuKind::Routes | MenuKind::Bench));
+    let [first, second] = views.eyes.map(|eye| eye.player.x);
+    let toward_other = if menu.who == 0 {
+        second - first
+    } else {
+        first - second
+    };
+    let next = (is_furniture && run.is_together())
+        .then(|| belongs_on_the_left(menu.who, toward_other, side.0));
+    side.set_if_neq(PageSide(next));
+}
+
+/// `toward_other` is how far to the right of the reader the other player is, in canvas pixels. An
+/// open page only changes sides when they are clearly behind it.
+fn belongs_on_the_left(who: usize, toward_other: f32, is_left: Option<bool>) -> bool {
+    match is_left {
+        None if toward_other.abs() < 8.0 => who == 0,
+        None => toward_other > 0.0,
+        Some(true) => toward_other > -40.0,
+        Some(false) => toward_other > 40.0,
+    }
+}
+
 pub fn spawn_pages(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
     hud.spawn((
         Part::Backdrop,
@@ -86,6 +121,7 @@ pub fn spawn_pages(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
         backdrop
             .spawn((
                 Sheet,
+                Part::Sheet,
                 Plate::Page.node(),
                 Node {
                     max_width: percent(98),
@@ -96,11 +132,15 @@ pub fn spawn_pages(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
                 },
             ))
             .with_children(|page| {
-                page.spawn(Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(8),
-                    ..default()
-                })
+                page.spawn((
+                    Part::Head,
+                    Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(8),
+                        row_gap: px(2),
+                        ..default()
+                    },
+                ))
                 .with_children(|head| {
                     head.spawn((
                         Plate::Sign.node(),
@@ -185,7 +225,7 @@ pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font, who: usize
 
 fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
     let columns = || Node {
-        width: px(270),
+        width: px(ROW_WIDTH),
         padding: UiRect::axes(px(3), px(1)),
         align_items: AlignItems::Center,
         column_gap: px(5),
@@ -238,7 +278,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
             Line::Detail,
             lettering(font, "", 1.0, DIM),
             Node {
-                width: px(270),
+                width: px(ROW_WIDTH),
                 margin: UiRect::top(px(3)),
                 padding: UiRect::horizontal(px(3)),
                 min_height: px(28),
@@ -311,11 +351,61 @@ fn spawn_kits(page: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
     });
 }
 
+/// Gives a part of a page the size it has in the middle, or next to a player who goes on.
+fn fit(part: Part, side: Option<bool>, node: &mut Mut<Node>) {
+    let is_narrow = side.is_some();
+    let mut wanted = Node::clone(node);
+    match part {
+        Part::Backdrop => {
+            wanted.justify_content = match side {
+                None => JustifyContent::Center,
+                Some(true) => JustifyContent::FlexStart,
+                Some(false) => JustifyContent::FlexEnd,
+            }
+        }
+        Part::Sheet => {
+            wanted.padding = UiRect::all(px(if is_narrow { 8 } else { 12 }));
+            wanted.row_gap = px(if is_narrow { 2 } else { 4 });
+        }
+        Part::Head if is_narrow => {
+            wanted.flex_wrap = FlexWrap::Wrap;
+            wanted.width = NARROW_ROW;
+            wanted.max_width = px(ROW_WIDTH);
+        }
+        Part::Head => {
+            wanted.flex_wrap = FlexWrap::NoWrap;
+            wanted.width = auto();
+            wanted.max_width = auto();
+        }
+        Part::Headings | Part::Detail => return set_row_width(is_narrow, node),
+        Part::Column(column) => {
+            wanted.width = px(match is_narrow {
+                true => NARROW_CELL_WIDTHS[column],
+                false => CELL_WIDTHS[column],
+            })
+        }
+        _ => return,
+    }
+    if **node != wanted {
+        **node = wanted;
+    }
+}
+
+fn set_row_width(is_narrow: bool, node: &mut Mut<Node>) {
+    let (width, max_width) = match is_narrow {
+        true => (NARROW_ROW, px(ROW_WIDTH)),
+        false => (px(ROW_WIDTH), auto()),
+    };
+    if (node.width, node.max_width) != (width, max_width) {
+        (node.width, node.max_width) = (width, max_width);
+    }
+}
+
 pub fn fill_pages(
     time: Res<Time<Real>>,
     run: Res<Run>,
     menu: Res<Menu>,
-    views: Res<Views>,
+    side: Res<PageSide>,
     mut cues: MessageReader<Cue>,
     mut refused: Local<f32>,
     mut parts: Query<(&Part, &mut Node), Without<Pick>>,
@@ -326,9 +416,8 @@ pub fn fill_pages(
     if cues.read().any(|cue| *cue == Cue::MenuRefuse) {
         *refused = REFUSAL_SHOWS;
     }
-    let rows = menu
-        .kind
-        .map_or(Vec::new(), |kind| menu_rows(kind, &run, menu.who));
+    let rows = menu.rows(&run);
+    let is_narrow = side.0.is_some();
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
     let is_kit = menu.kind == Some(MenuKind::Kit);
     // With the keys of two players this page is so tall that the detail has to go to the top.
@@ -338,26 +427,19 @@ pub fn fill_pages(
         row.map_or(String::new(), |row| row.detail.into())
     };
     for (part, mut node) in &mut parts {
-        if let Part::Backdrop = part {
-            // One of two players goes on while the other reads, and has to see where.
-            let is_furniture = matches!(menu.kind, Some(MenuKind::Routes | MenuKind::Bench));
-            let place = match is_furniture && run.is_together() {
-                false => JustifyContent::Center,
-                true if views.is_on_the_left(menu.who) => JustifyContent::FlexStart,
-                true => JustifyContent::FlexEnd,
-            };
-            if node.justify_content != place {
-                node.justify_content = place;
-            }
-        }
+        fit(*part, side.0, &mut node);
         let visible = match *part {
             Part::Backdrop => menu.is_open(),
+            Part::Sheet | Part::Head => true,
             Part::Table => !is_kit,
             Part::Kits => is_kit,
             Part::Controls(who) => menu.kind == Some(MenuKind::Pause) && who < run.crew.len(),
             Part::Name => run.is_together(),
             Part::Back => !is_kit,
+            // On a narrow workbench the note says already what the numbers are.
+            Part::Headings if is_narrow => menu.kind == Some(MenuKind::Routes),
             Part::Headings => !headings[0].is_empty(),
+            Part::Column(column) if is_narrow && NARROW_CELL_WIDTHS[column] == 0.0 => false,
             Part::Column(column) => !headings[column].is_empty(),
             Part::Detail => !is_tall,
         };
@@ -368,6 +450,9 @@ pub fn fill_pages(
     };
     for (pick, mut node, mut plate) in &mut picks {
         super::show(&mut node, pick.0 < rows.len());
+        if let Plate::Row { .. } = *plate {
+            set_row_width(is_narrow, &mut node);
+        }
         let lit = menu.cursor == pick.0;
         plate.set_if_neq(match *plate {
             Plate::Card { .. } => Plate::Card { lit },
@@ -384,7 +469,7 @@ pub fn fill_pages(
         let words = match *line {
             Line::Title => kind.title().into(),
             Line::Note if is_tall => detail(),
-            Line::Note => kind.note(&run, menu.who),
+            Line::Note => menu.note(&run),
             Line::Heading(column) => headings[column].into(),
             Line::Detail => detail(),
             Line::Label(index) => {
@@ -399,5 +484,28 @@ pub fn fill_pages(
             }
         };
         put(&mut text, words);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_page_is_not_in_front_of_the_other_player() {
+        for who in 0..2 {
+            assert!(belongs_on_the_left(who, 90.0, None));
+            assert!(!belongs_on_the_left(who, -90.0, None));
+            // Next to each other, everybody is at home on their side.
+            assert_eq!(belongs_on_the_left(who, 3.0, None), who == 0);
+        }
+    }
+
+    #[test]
+    fn an_open_page_stays_until_somebody_is_behind_it() {
+        assert!(belongs_on_the_left(1, -20.0, Some(true)));
+        assert!(!belongs_on_the_left(1, -60.0, Some(true)));
+        assert!(!belongs_on_the_left(0, 20.0, Some(false)));
+        assert!(belongs_on_the_left(0, 60.0, Some(false)));
     }
 }

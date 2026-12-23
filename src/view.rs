@@ -36,8 +36,6 @@ impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "light.wesl");
         app.add_plugins(Material2dPlugin::<LightMaterial>::default())
-            .init_resource::<Mood>()
-            .init_resource::<Views>()
             .add_systems(PreStartup, spawn_cameras)
             .add_systems(PostUpdate, (fit_canvas, aim_camera, shine).chain());
     }
@@ -162,13 +160,6 @@ impl Views {
 
     fn gap(&self) -> f32 {
         self.eyes[0].center.distance(self.eyes[1].center)
-    }
-
-    /// Where the picture of a player is. The first one is at home on the left, unless they have
-    /// gone to the right of the other one.
-    pub fn is_on_the_left(&self, who: usize) -> bool {
-        let swapped = self.split && self.toward_second.x < 0.0;
-        (who == 0) != swapped
     }
 
     pub fn middle(&self) -> Vec2 {
@@ -493,17 +484,6 @@ mod tests {
                 assert!(on_screen.abs().cmplt(CANVAS / 2.0 - 40.0).all());
             }
         }
-    }
-
-    #[test]
-    fn each_player_has_a_side() {
-        let mut views = Views {
-            toward_second: Vec2::new(-1.0, 0.2),
-            ..default()
-        };
-        assert_eq!([0, 1].map(|who| views.is_on_the_left(who)), [true, false]);
-        views.split = true;
-        assert_eq!([0, 1].map(|who| views.is_on_the_left(who)), [false, true]);
     }
 
     #[test]

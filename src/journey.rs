@@ -489,3 +489,31 @@ pub fn reset(
     *blackout = Blackout::default();
     *ground = Ground::default();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_tunnel_leaves_the_places_next_to_either_player_alone() {
+        let at = BELONGINGS[0].spots[0].tile;
+        let far = at + Vec2::Y * 9.0;
+        for crew in [[at, far], [far, at]] {
+            assert!(near_any(crew.to_vec())(0, 0));
+        }
+        assert!(!near_any(vec![far, far])(0, 0));
+
+        // Everything is next to somebody, so nothing can change.
+        for seed in 0..20 {
+            let mut run = Run::new(seed, 2);
+            run.trips = 5;
+            run.cars_open = 3;
+            run.intruder = Some(Intruder::Aboard);
+            run.pass_tunnel(|_, _| true);
+            assert_eq!(run.intruder, Some(Intruder::Aboard));
+            run.intruder = None;
+            run.pass_tunnel(|_, _| true);
+            assert!(run.shifted.is_empty());
+        }
+    }
+}

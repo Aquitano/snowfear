@@ -60,6 +60,7 @@ fn main() {
     )
     .add_plugins((view::ViewPlugin, sound::SoundPlugin, rules))
     .init_resource::<hud::Messages>()
+    .init_resource::<hud::pages::PageSide>()
     .init_resource::<hud::pointer::Pointer>()
     .add_systems(PreStartup, hud::load_font)
     .add_systems(Startup, hud::spawn_hud)
@@ -77,7 +78,9 @@ fn main() {
             hud::count_stock,
             hud::course::draw_course,
             hud::warmth::show_warmth,
+            hud::pages::choose_side,
             hud::pages::fill_pages,
+            hud::seat_corners,
             hud::fill_bag,
         )
             .chain()

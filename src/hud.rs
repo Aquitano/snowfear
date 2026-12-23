@@ -35,6 +35,7 @@ use crate::{
 use course::{Strip, blank_strip};
 use enamel::{CapState, MARKER_SIZE, Plate, marker};
 use goods::Goods;
+use pages::PageSide;
 use pointer::Presses;
 use warmth::{DIAL_SIZE, Dial, WarmthPanel, air_word, blank_dial};
 
@@ -57,6 +58,7 @@ const MESSAGES_FROM_BOTTOM: f32 = 56.0;
 const CHANGE_SHOWS: f32 = 3.0;
 /// Two of these and a gap fit next to each other in every window.
 const CORNER_WIDTH: Val = Val::Vw(48.4);
+const CORNER_BESIDE_A_PAGE: Val = Val::Vw(39.0);
 /// More slots than this make a second row. Two bags fit between two dials.
 const SLOTS_IN_A_CORNER: usize = 4;
 /// Below the instruments at the top.
@@ -105,6 +107,14 @@ pub enum Channel {
     Everybody,
     Only(usize),
 }
+
+/// The warmth, bag and belt of one of two players.
+#[derive(Component)]
+pub struct Corner(usize);
+
+/// A row in a corner. The first thing in it is at the edge of the screen.
+#[derive(Component)]
+pub struct CornerRow(usize);
 
 #[derive(Component)]
 pub struct BagSlot {
@@ -761,34 +771,20 @@ fn spawn_corner(
     dial: &Handle<Image>,
     who: usize,
 ) {
-    let is_left = who == 0;
-    let along = if is_left {
-        FlexDirection::Row
-    } else {
-        FlexDirection::RowReverse
-    };
-    let edge = |is_here: bool| if is_here { px(4) } else { auto() };
-    hud.spawn(placed(Node {
-        bottom: px(4),
-        left: edge(is_left),
-        right: edge(!is_left),
-        max_width: CORNER_WIDTH,
-        flex_direction: FlexDirection::Column,
-        align_items: if is_left {
-            AlignItems::FlexStart
-        } else {
-            AlignItems::FlexEnd
-        },
-        row_gap: px(2),
-        ..default()
-    }))
+    // `seat_corners` finds the side.
+    hud.spawn((
+        Corner(who),
+        placed(Node {
+            bottom: px(4),
+            flex_direction: FlexDirection::Column,
+            row_gap: px(2),
+            ..default()
+        }),
+    ))
     .with_children(|corner| {
         spawn_lines(corner, font, Channel::Only(who), CORNER_WIDTH);
         corner
-            .spawn(Node {
-                flex_direction: along,
-                ..prompt_row()
-            })
+            .spawn((CornerRow(who), prompt_row()))
             .with_children(|row| {
                 row.spawn((
                     lettering(font, NAMES[who], 1.0, COATS[who]),
@@ -802,15 +798,17 @@ fn spawn_corner(
                 }
             });
         corner
-            .spawn(Node {
-                flex_direction: along,
-                // In a narrow window the bag goes on top.
-                flex_wrap: FlexWrap::WrapReverse,
-                align_items: AlignItems::FlexStart,
-                column_gap: px(2),
-                row_gap: px(2),
-                ..default()
-            })
+            .spawn((
+                CornerRow(who),
+                Node {
+                    // In a narrow window the bag goes on top.
+                    flex_wrap: FlexWrap::WrapReverse,
+                    align_items: AlignItems::FlexStart,
+                    column_gap: px(2),
+                    row_gap: px(2),
+                    ..default()
+                },
+            ))
             .with_children(|row| {
                 spawn_belt(row, font, art, who, 66.0);
                 spawn_dial(row, dial, who);
@@ -819,6 +817,53 @@ fn spawn_corner(
                     .with_children(|column| spawn_bag(column, font, who, 13.0, SLOTS_IN_A_CORNER));
             });
     });
+}
+
+/// The first player is at home on the left. While one of them reads, the other one's corner goes to
+/// the side without the page, and takes the place of the reader's own if it has to.
+pub fn seat_corners(
+    menu: Res<Menu>,
+    page: Res<PageSide>,
+    mut corners: Query<(&Corner, &mut Node), Without<CornerRow>>,
+    mut rows: Query<(&CornerRow, &mut Node)>,
+) {
+    let is_left = |who: usize| match page.0 {
+        Some(page_is_left) if !menu.holds(who) => !page_is_left,
+        _ => who == 0,
+    };
+    for (Corner(who), mut node) in &mut corners {
+        let edge = |is_here: bool| if is_here { px(4) } else { auto() };
+        let is_taken = menu.holds(*who) && is_left(*who) == is_left(1 - who) && page.0.is_some();
+        let wanted = Node {
+            left: edge(is_left(*who)),
+            right: edge(!is_left(*who)),
+            max_width: match page.0 {
+                Some(_) => CORNER_BESIDE_A_PAGE,
+                None => CORNER_WIDTH,
+            },
+            align_items: match is_left(*who) {
+                true => AlignItems::FlexStart,
+                false => AlignItems::FlexEnd,
+            },
+            display: match is_taken {
+                true => Display::None,
+                false => Display::Flex,
+            },
+            ..Node::clone(&node)
+        };
+        if *node != wanted {
+            *node = wanted;
+        }
+    }
+    for (CornerRow(who), mut node) in &mut rows {
+        let along = match is_left(*who) {
+            true => FlexDirection::Row,
+            false => FlexDirection::RowReverse,
+        };
+        if node.flex_direction != along {
+            node.flex_direction = along;
+        }
+    }
 }
 
 fn prompt_row() -> Node {
