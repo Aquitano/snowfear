@@ -457,7 +457,11 @@ fn a_key_does_what_its_prompt_says() {
             let key = (AMBER, offer.button.key());
             game.press(key);
             game.frame();
-            let has_begun = game.player(AMBER, |_, _, target| target.held > 0.0);
+            // Walking on lets go of what a key only starts.
+            let takes_time = offer.is_held || action == Action::Search;
+            let has_begun = game.player(AMBER, |_, _, target| {
+                target.held > 0.0 || takes_time && target.entity != Some(thing)
+            });
             game.release(key);
             game.release(way);
             game.frame();

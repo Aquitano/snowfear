@@ -20,11 +20,11 @@ Hold F to burn it, which costs one flare. Hold SPACE to smash it, which starts a
 
 Gear hangs on the belt, takes no room in the bag and works as soon as you find it. You start with one of three kits, each worth 5 scrap. "Outside" is how long you last from full warmth to collapse, with everything lit and the storm after 100 seconds. Without gear it is 110 seconds.
 
-| Kit | Flares | Fire cans | Bell lines | Outside |
-| --- | --- | --- | --- | --- |
-| Signalman | 3 | 0 | 1 | 139 seconds, and three scares or burnt copies |
-| Stoker | 1 | 2 | 0 | 216 seconds, but both fires draw strangers |
-| Trapper | 1 | 1 | 1 | 168 seconds, and a lure with a trip wire |
+| Kit | Flares | Fire cans | Outside |
+| --- | --- | --- | --- |
+| Signalman | 5 | 0 | about 158 seconds, and five scares or burnt copies |
+| Stoker | 1 | 2 | 216 seconds, but both fires draw strangers |
+| Trapper | 3 | 1 | about 187 seconds, and one fire to draw strangers away |
 
 - Flare (F, 1 scrap): burns 8 seconds. Strangers within 4 tiles run from it.
 - Fire can (R, 2 scrap): burns 36 seconds and gives back 43 warmth within 2 tiles. Strangers up to 9 tiles away come to it. Even one that hunts you waits at the edge, so you are safe near the middle until it goes out. Then they are 2 tiles away.
