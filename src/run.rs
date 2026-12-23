@@ -8,6 +8,7 @@ use crate::{
     iso::Pos,
     stops::Stop,
     train::{BELONGINGS, Belonging, BelongingId},
+    wardrobe::Skin,
 };
 
 pub const LEG_SECONDS: f32 = 42.0;
@@ -19,7 +20,7 @@ const FIRST_HOUR: f32 = 9.0;
 /// Tiles per second lost for each thing in the bag.
 pub const LOAD_DRAG: f32 = 0.24;
 
-/// The players, after their coats. Alone, nobody has a name.
+/// The players, after the bands around their arms. Alone, nobody has a name.
 pub const NAMES: [&str; 2] = ["Amber", "Teal"];
 
 #[derive(States, Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
@@ -224,6 +225,8 @@ pub struct Run {
     pub scrap: u32,
     /// One or two players.
     pub crew: Vec<Person>,
+    /// What each of them looks like.
+    pub skins: Vec<Skin>,
     /// Hours since the midnight before the run began.
     pub hour: f32,
     /// Expeditions finished, with or without loot.
@@ -251,6 +254,7 @@ impl Run {
             coal: 5 * share,
             scrap: 0,
             crew: vec![Person::new(); players],
+            skins: Skin::ALL[..players].to_vec(),
             hour: FIRST_HOUR,
             trips: 0,
             visits: [0; 3],
@@ -292,6 +296,11 @@ impl Run {
 
     pub fn is_together(&self) -> bool {
         self.crew.len() > 1
+    }
+
+    /// The band around someone's arms. Alone there is nobody to tell apart.
+    pub fn band(&self, who: usize) -> Option<u8> {
+        self.is_together().then_some(who as u8)
     }
 
     /// Two people need twice as much of everything.

@@ -149,7 +149,7 @@ const HELPED_WARMTH: f32 = 30.0;
 const HELP_COST: f32 = 12.0;
 const HAND_OVER_REACH: f32 = 1.6;
 
-pub fn spawn_player(commands: &mut Commands, art: &Art, who: usize) {
+pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run, who: usize) {
     commands.spawn((
         crate::InRun,
         Player::new(who),
@@ -160,7 +160,8 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, who: usize) {
         Pos::new(2.5, 3.4 + who as f32 * 1.4, FLOOR),
         Layer::Train,
         art.sprite(Look::Survivor {
-            coat: who as u8,
+            skin: run.skins[who],
+            band: run.band(who),
             direction: 2,
             frame: 0,
             load: 0,
@@ -531,18 +532,24 @@ pub fn pose_players(
             _ => 0,
         };
         let person = &run.crew[player.who];
-        let coat = player.who as u8;
+        let skin = run.skins[player.who];
+        let band = run.band(player.who);
         let direction = direction_index(player.facing);
         let look = if player.is_up() {
             Look::Survivor {
-                coat,
+                skin,
+                band,
                 direction,
                 frame,
                 load: person.bag.len().div_ceil(2).min(2) as u8,
                 bar: run.has_bar,
             }
         } else {
-            Look::Fallen { coat, direction }
+            Look::Fallen {
+                skin,
+                band,
+                direction,
+            }
         };
         let color = if player.dazed > 0.0 {
             Color::srgb(1.6, 0.8, 0.8)

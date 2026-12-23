@@ -26,7 +26,7 @@ struct Lighting {
     // First column of the relief map and its side.
     map: vec4<f32>,
     camera: vec4<f32>,
-    // Canvas width and height, cold, fade.
+    // Canvas width and height in pixels of the world, cold, fade. The picture itself is finer.
     canvas: vec4<f32>,
     // Number of lights, seconds, number of figures.
     count: vec4<f32>,
@@ -127,7 +127,7 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
         let offset = start - figure.place.xyz;
         let along = -dot(offset.xy, way);
         let aside = length(offset.xy + way * along);
-        let is_own = length(place.xy - figure.place.xy) < 9.0 && place.z > figure.place.z + 2.0;
+        let is_own = length(place.xy - figure.place.xy) < 13.0 && place.z > figure.place.z + 2.0;
         if is_own || aside > 24.0 || along < -24.0 || along > reach + 24.0 {
             continue;
         }
@@ -219,7 +219,9 @@ fn ice(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let size = lighting.canvas.xy;
     let pixel = floor(mesh.uv * size);
-    let scene = textureLoad(canvas, vec2<i32>(pixel), 0);
+    let fine = vec2<f32>(textureDimensions(canvas));
+    let texel = floor(mesh.uv * fine);
+    let scene = textureLoad(canvas, vec2<i32>(texel), 0);
 
     let height = round((1.0 - scene.a) * 255.0);
     let screen = pixel + 0.5 - size / 2.0 + lighting.camera.xy;
@@ -263,7 +265,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         // Edges with nothing right behind them catch the light, which picks figures out of the dark.
         let towards = normalize(vec2<f32>(beam_from.x - beam_from.y, (beam_from.x + beam_from.y) * 0.5 - beam_from.z));
         let step = round(towards);
-        let beside = clamp(vec2<i32>(pixel + step), vec2<i32>(0), vec2<i32>(size) - 1);
+        let beside = clamp(vec2<i32>(texel + step * fine / size), vec2<i32>(0), vec2<i32>(fine) - 1);
         let behind = height - (1.0 - textureLoad(canvas, beside, 0).a) * 255.0;
         air += beam * RIM * smoothstep(8.0, 14.0, behind * 3.0 - step.y * 2.0);
     }

@@ -6,7 +6,7 @@ These notes give away how co-op works, like the playtest notes do for the rest. 
 
 Alone, the game asks whether you trust your own memory. With two it should ask whether you trust each other's. So the second player is more than extra hands. Every rule below is there because it makes someone say either "come here, I need you" or "are you sure that is yours?"
 
-The players are Amber and Teal, after their coats. They share the train and everything stored in it. Warmth, frostbite, bag, belt and upgrades belong to each of them alone.
+The players are Amber and Teal, after the bands around their arms. Who they are changes with every run: the game deals each of them one of nine survivors, never the same one twice, and nobody who was there in the run before. They share the train and everything stored in it. Warmth, frostbite, bag, belt and upgrades belong to each of them alone.
 
 ## Outside
 
@@ -30,7 +30,7 @@ This is an answer to the test "two cars, one tunnel" in the [design notes](desig
 
 Nothing moves to a place within reach of a person while a tunnel passes. Two people in two cars leave it less room.
 
-When it stops hiding, the lights come back and there are three of you. It wears one of the two coats. Its breath does not show, and the first hit takes the coat off it. Hit your friend instead and they only stagger.
+When it stops hiding, the lights come back and there are three of you. It looks like one of the two, down to the band around the arm. Its breath does not show, and the first hit takes the disguise off it. Hit your friend instead and they only stagger.
 
 Time skips when both are at the bunk, and not before.
 
@@ -75,4 +75,4 @@ Playing from a browser. There tailcat only works through the relays, and its Rus
 
 Coming back into a run. If one of you closes the window, the run is over for both.
 
-More than two. The rules follow the size of the crew, but much of the code knows only "me" and "the other one", and there are two coats.
+More than two. The rules follow the size of the crew, but much of the code knows only "me" and "the other one", and there are two arm bands.

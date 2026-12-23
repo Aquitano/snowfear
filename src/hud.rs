@@ -44,8 +44,8 @@ const TEXT: Color = Color::srgb(0.93, 0.90, 0.82);
 const DIM: Color = Color::srgb(0.62, 0.66, 0.70);
 const ACCENT: Color = Color::srgb(1.0, 0.80, 0.42);
 const REFUSED: Color = Color::srgb(1.0, 0.42, 0.34);
-/// The two players have the colours of their coats.
-const COATS: [Color; 2] = [Color::srgb(0.96, 0.72, 0.34), Color::srgb(0.42, 0.86, 0.82)];
+/// The two players have the colours of the bands around their arms.
+const BANDS: [Color; 2] = [Color::srgb(0.96, 0.72, 0.34), Color::srgb(0.42, 0.86, 0.82)];
 const INK: Color = Color::srgb(0.09, 0.09, 0.11);
 /// The letters are drawn on a grid of this many cells for each size of the font. They only stay even
 /// if a cell covers whole pixels of the screen.
@@ -1289,7 +1289,7 @@ pub fn point_out(
             _ => " down",
         };
         put(&mut text, format!("{}{state}", mate.name()));
-        color.set_if_neq(TextColor(COATS[mate.who]));
+        color.set_if_neq(TextColor(BANDS[mate.who]));
         let size = node.size() * node.inverse_scale_factor();
         let room = (half - size / 2.0 - 4.0).max(Vec2::ZERO);
         let place = (shown.clamp(-room, room) - size / 2.0).round();

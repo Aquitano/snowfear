@@ -361,7 +361,8 @@ pub fn pose_strangers(
         };
         let look = match stranger.coat {
             Some(who) => Look::Survivor {
-                coat: who as u8,
+                skin: run.skins[who],
+                band: Some(who as u8),
                 direction,
                 frame,
                 load: 0,
