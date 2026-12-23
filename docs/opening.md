@@ -22,8 +22,8 @@ The times count from the moment the kit page closes. A recording may run until t
 | --- | --- | --- | --- | --- |
 | `radio_01` | 5.2 | Radio | Weather post. Nine o'clock report. | A recorded official, years old. Even, slightly too friendly. |
 | `radio_02` | 11.6 | Radio | Temperature: below scale. | No weight on it. The machine sees no problem. |
-| `him_01` | 14.8 | Him | Relief crew due. | Under his breath while he works, in the voice of the announcer. |
-| `radio_03` | 16.6 | Radio | Relief crew due. | As he did it, or he did it as this. The same pauses. |
+| `him_01` | 14.8 | Him | The relief crew is expected shortly. | Under his breath while he works, in the voice of the announcer. |
+| `radio_03` | 16.6 | Radio | The relief crew is expected shortly. | As he did it, or he did it as this. The same pauses. |
 | `him_02` | 19.8 | Him | Mast light: out. | The same game, half a word already on the next shovel. |
 | `radio_04` | 21.3 | Radio | Mast light: on. | Exactly like every other line. Do not lean on "on". |
 | `him_03` | 26.1 | Him | Say that again. | Quiet, close to the door. He knows it will not. |

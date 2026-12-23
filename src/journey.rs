@@ -211,7 +211,7 @@ fn step_leg(
                 })
             );
             if in_a_coat && !was_loose {
-                say.write(Say::new("The lights return. Count heads."));
+                say.write(Say::new("The lights come back. Count heads."));
             }
         }
     }
@@ -311,7 +311,7 @@ pub fn run_blackout(
                     run.crew[player.who].frostbite = 0.0;
                     run.warm(player.who, f32::INFINITY);
                 }
-                say.write(Say::new("You sleep. The wheels change. You wake."));
+                say.write(Say::new("You sleep until the wheels change their note."));
             }
             Wake::FoundInTheSnow => {
                 run.finish_trip(true);

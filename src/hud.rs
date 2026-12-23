@@ -960,7 +960,7 @@ pub fn write_readouts(
             Readout::Sound if volume.muted => "sound off".into(),
             Readout::Sound => "sound on".into(),
             Readout::Air => match own.player.is_up() {
-                true if own.exposure.huddled => "Together",
+                true if own.exposure.huddled => "Close together",
                 true => air_word(own.exposure.air),
                 false => "Snow",
             }
@@ -1007,8 +1007,10 @@ fn last_words(ending: Ending, run: &Run) -> String {
         (Ending::OutOfCoal, true) => "The stove goes out.\nYou sit back to back. It helps.",
         (Ending::Taken, false) => "The train keeps moving.\nSomeone else feeds the stove.",
         (Ending::Taken, true) => "The train keeps moving.\nTwo others feed the stove.",
-        (Ending::CrossedAlone, false) => "You cross the Gap.\nYour things are still with you.",
-        (Ending::CrossedAlone, true) => "You cross the Gap.\nYou are both here.",
+        (Ending::CrossedAlone, false) => {
+            "You cross the Gap.\nYou count what is yours, twice. Nothing else is aboard."
+        }
+        (Ending::CrossedAlone, true) => "You cross the Gap.\nYou count each other, twice. Two.",
         (Ending::CrossedTogether, false) => {
             "You cross the Gap.\nTwo sets of footprints lead into the snow."
         }

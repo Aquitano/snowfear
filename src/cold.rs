@@ -121,9 +121,9 @@ pub fn pass_time_outside(
     }
     let passes = |mark: f32| before < mark && motion.outside_for >= mark;
     if passes(GUSTS_AFTER) {
-        say.write(Say::new("The wind tightens. Storm coming."));
+        say.write(Say::new("The wind is picking up. A storm is coming."));
     } else if passes(STORM_AFTER) {
-        say.write(Say::new("Storm. Get back."));
+        say.write(Say::new("The storm is here. Get back."));
     }
 }
 
@@ -238,13 +238,16 @@ pub fn feel_the_cold(
             match stage {
                 Stage::Warm => {}
                 Stage::Chilled => {
-                    say.write(Say::to(who, "Cold through your coat."));
+                    say.write(Say::to(who, "The cold is through your coat."));
                 }
                 Stage::Freezing => {
-                    say.write(Say::to(who, "Hands stiff. Everything takes longer."));
+                    say.write(Say::to(
+                        who,
+                        "Your hands are stiff. Everything takes longer.",
+                    ));
                 }
                 Stage::Numb => {
-                    say.write(Say::to(who, "Feet numb. Get warm."));
+                    say.write(Say::to(who, "You can't feel your feet. Get warm."));
                 }
             }
         }
@@ -257,7 +260,10 @@ pub fn feel_the_cold(
         if exposure.numb_for >= BITE_SECONDS && person.frostbite < MOST_FROSTBITE {
             exposure.numb_for = 0.0;
             if person.frostbite == 0.0 {
-                say.write(Say::to(who, "Two fingers white. Sleep will restore them."));
+                say.write(Say::to(
+                    who,
+                    "Two fingers have gone white. Sleep brings them back.",
+                ));
             }
             person.frostbite = (person.frostbite + BITE).min(MOST_FROSTBITE);
         }
@@ -288,16 +294,16 @@ fn note_fall(crew: &mut [Mate], who: usize, stance: Stance) {
 /// Nobody is told to help who lies in the snow themselves.
 fn tell_of_fall(say: &mut MessageWriter<Say>, menus: &mut Menus, who: usize, mate: Option<Mate>) {
     let Some(mate) = mate.filter(|mate| mate.stance == Stance::Up) else {
-        say.write(Say::to(who, "Legs gone. Crawl."));
+        say.write(Say::to(who, "Your legs are gone. Crawl."));
         return;
     };
     say.write(Say::to(
         who,
-        format!("Legs gone. Crawl or wait for {}.", mate.name()),
+        format!("Your legs are gone. Crawl, or wait for {}.", mate.name()),
     ));
     menus.0[mate.who].look_up();
     say.write(Say::to(
         mate.who,
-        format!("{} down. Pull {} up.", NAMES[who], NAMES[who]),
+        format!("{} is down. Pull {} up.", NAMES[who], NAMES[who]),
     ));
 }

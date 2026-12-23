@@ -27,8 +27,8 @@ const MEETING: [&str; 3] = [
     "My sister lives past the Gap in Lauben.",
     "I burned my left hand. I can still shovel.",
 ];
-const TAKEN: &str = "Thank you. I need little room.";
-const WARM: &str = "Warm in here. I had forgotten my ears.";
+const TAKEN: &str = "Thank you. I don't need much room.";
+const WARM: &str = "It's warm in here. I had forgotten I own ears.";
 const CARRIED: &str = "You're heavier than you look. I left your bag.";
 /// What she did in the dark, one for each tunnel.
 const WORK: [&str; 5] = [
@@ -190,7 +190,7 @@ impl Run {
     pub fn guest_offer(&self) -> Option<&'static str> {
         match self.guest.stage {
             Stage::Waiting if self.guest.heard > 0 => Some("Invite aboard"),
-            Stage::Aboard if matches!(self.journey, Journey::Docked(_)) => Some("Ask her off"),
+            Stage::Aboard if matches!(self.journey, Journey::Docked(_)) => Some("Ask her to leave"),
             _ => None,
         }
     }
@@ -395,7 +395,7 @@ pub fn take_gift(
         run.scrap += 1;
         commands.entity(entity).despawn();
         cues.write(By(player.who, Cue::PickUp));
-        say.write(Say::new("Wire-repaired clamp. 1 scrap."));
+        say.write(Say::new("A pipe clamp, mended with wire. 1 scrap."));
     }
 }
 

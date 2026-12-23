@@ -149,7 +149,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, mate: Option<Mate>) 
         Action::PloughLever => mend("plough", run.plough_scrap()),
         Action::CarDoor(1) => mend("heating", run.heating_scrap()),
         Action::CarDoor(_) if run.has_key => Prompt::press(use_key, "Unlock door"),
-        Action::CarDoor(_) => Prompt::press(use_key, "Open door"),
+        Action::CarDoor(_) => Prompt::press(use_key, "Try door"),
         Action::StepOut if matches!(run.journey, Journey::Docked(_)) => {
             Prompt::press(use_key, "Step outside")
         }
@@ -159,16 +159,16 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, mate: Option<Mate>) 
             let go = if person.bag.is_empty() {
                 "Board"
             } else {
-                "Bring aboard"
+                "Unload"
             };
             let then = match mate {
                 Some(mate) if mate.stance == Stance::Lost => {
-                    format!("leave {}", mate.name())
+                    format!("leave {} behind", mate.name())
                 }
                 Some(mate) if !mate.aboard => format!("wait for {}", mate.name()),
                 _ => "leave".into(),
             };
-            Prompt::press(use_key, format!("{go}, then {then}"))
+            Prompt::press(use_key, format!("{go} and {then}"))
         }
         Action::Belonging => Prompt::press(
             use_key,
@@ -183,7 +183,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, mate: Option<Mate>) 
         Action::Search if person.is_bag_full() => Prompt::press(use_key, "Search. Bag full"),
         Action::Search => Prompt::press(use_key, "Search"),
         Action::StuckDoor if run.has_bar => Prompt::hold(use_key, "Pry open"),
-        Action::StuckDoor => Prompt::press(use_key, "Open door"),
+        Action::StuckDoor => Prompt::press(use_key, "Try door"),
         Action::PickUp => {
             let name = target.loot.map_or("it", Loot::name);
             let goes_in_the_bag = target.loot.is_some_and(|loot| loot.gear().is_none());
@@ -209,7 +209,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, mate: Option<Mate>) 
         if person.count(Gear::Flare) > 0 {
             prompts.push(Prompt::hold(Button::Gear(Gear::Flare), "Burn"));
         }
-        prompts.push(Prompt::hold(Button::Hit, "Strike"));
+        prompts.push(Prompt::hold(Button::Hit, "Smash"));
     }
     if action == Action::Guest {
         let offer = run.guest_offer();
@@ -383,14 +383,14 @@ pub fn act_on_train(
                 }
                 (None, _) => blackout.start(Wake::Rested),
             },
-            Some(Action::PloughLever) if run.plough => tell("Plough ready."),
+            Some(Action::PloughLever) if run.plough => tell("The plough is ready."),
             Some(Action::PloughLever) if run.scrap >= run.plough_scrap() => {
                 run.scrap -= run.plough_scrap();
                 run.plough = true;
                 cues.write(By(who, Cue::Repair));
-                say.write(Say::new("Plough down. South line open."));
+                say.write(Say::new("The plough drops. The south line is open."));
             }
-            Some(Action::PloughLever) => tell("Plough link broken."),
+            Some(Action::PloughLever) => tell("The plough linkage is broken."),
             // The other one opened it a moment ago.
             Some(Action::CarDoor(car)) if car < run.cars_open => {}
             Some(Action::CarDoor(1)) if run.scrap >= run.heating_scrap() => {
@@ -413,8 +413,8 @@ pub fn act_on_train(
                 // Two people do not land on the same spot.
                 pos.tile = Vec2::new(TRAIN_WIDTH + 0.7, DOOR_Y + who as f32 * 0.5);
             }
-            Some(Action::StepOut) if ground.stop.is_some() => tell("Train is moving."),
-            Some(Action::StepOut) => tell("Snow outside."),
+            Some(Action::StepOut) if ground.stop.is_some() => tell("The train is moving."),
+            Some(Action::StepOut) => tell("Nothing but snow out there."),
             Some(Action::Board) => {
                 motion.followed |= strangers.iter().any(|(stranger, at)| {
                     stranger.is_hunting() && at.tile.distance(pos.tile) < 7.0
@@ -422,8 +422,8 @@ pub fn act_on_train(
                 let brought = what_is_in(&run.crew[who].bag);
                 let waiting = mate.filter(|mate| !mate.aboard && mate.stance != Stance::Lost);
                 tell(&match (brought, waiting) {
-                    (None, None) => "Aboard. Empty-handed.".into(),
-                    (Some(brought), None) => format!("Aboard. {brought}."),
+                    (None, None) => "Back aboard, empty-handed.".into(),
+                    (Some(brought), None) => format!("Back aboard. {brought}."),
                     (None, Some(mate)) => {
                         format!("Waiting for {}.", mate.name())
                     }
@@ -453,7 +453,7 @@ fn what_is_in(bag: &[Loot]) -> Option<String> {
         }
     }
     if count(Loot::CarKey) > 0 {
-        lines.push("car 3 key".into());
+        lines.push("the key to car 3".into());
     }
     (!bag.is_empty()).then(|| lines.join(", "))
 }
@@ -552,9 +552,9 @@ pub fn act_outside(
                     run.has_bar = true;
                     cues.write(By(who, Cue::Found));
                     say.write(Say::new(if run.is_together() {
-                        "Two pry bars. Open doors. Hit hard."
+                        "Two pry bars, one each. They open doors and hit hard."
                     } else {
-                        "A pry bar. Opens doors. Hits hard."
+                        "A pry bar. It opens doors and hits hard."
                     }));
                 } else if let Some(loot) = container.loot {
                     if !run.crew[who].take(loot) {
@@ -573,7 +573,7 @@ pub fn act_outside(
                             Button::Gear(gear).name(),
                             gear.key_does()
                         ),
-                        None => format!("Taken: {}.", loot.name()),
+                        None => format!("You take {}.", loot.name()),
                     };
                     say.write(Say::to(who, line));
                 } else {
@@ -606,7 +606,7 @@ pub fn act_outside(
                         20,
                     );
                     effects.jolt(who, 4.0);
-                    say.write(Say::new("Door open."));
+                    say.write(Say::new("The door gives."));
                 }
             }
             _ => {}
@@ -644,7 +644,10 @@ pub fn act_on_belongings(
         let name = belonging.name;
         if controls.grab.just {
             let line = if owner != who {
-                format!("{0}'s {name}.", NAMES[owner])
+                format!(
+                    "{0}'s {name}. Only {0} can tell if it is wrong.",
+                    NAMES[owner]
+                )
             } else if item.fake {
                 belonging.wrong_note.into()
             } else {
@@ -710,7 +713,7 @@ pub fn act_on_belongings(
                     }
                     Disguise::Swap => format!("Your {name} was behind the stove."),
                 };
-                format!("It runs. {left}")
+                format!("It screams and runs. {left}")
             }
             (Some((_, stolen)), false) => {
                 run.intruder = Some(Intruder::Loose {

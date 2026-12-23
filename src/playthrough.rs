@@ -454,7 +454,7 @@ fn a_passenger_comes_along_with_someone_alone() {
     game.tap(USE[AMBER]);
     assert!(game.heard(None, "I'm Hanne Voss"));
     game.hold(USE[AMBER], 1.0);
-    assert!(game.heard(None, "I need little room"));
+    assert!(game.heard(None, "I don't need much room"));
     game.board(AMBER);
     game.wait(0.1);
     assert!(game.run().guest.is_aboard());
@@ -635,7 +635,7 @@ fn the_storm_brings_company() {
     game.step_out(TEAL);
     game.app.world_mut().resource_mut::<Motion>().outside_for = 99.0;
     game.wait(2.0);
-    assert!(game.heard(None, "Storm. Get back"));
+    assert!(game.heard(None, "The storm is here. Get back"));
     assert_eq!(game.strangers().len(), 1);
 }
 
@@ -665,7 +665,7 @@ fn someone_in_the_snow_can_be_pulled_up() {
     assert!(matches!(game.stance(TEAL), Stance::Down { .. }));
     assert!(game.run().crew[TEAL].bag.is_empty());
     assert_eq!(game.lying_around(Action::PickUp), 2);
-    assert!(game.heard(Some(AMBER), "Teal down"));
+    assert!(game.heard(Some(AMBER), "Teal is down"));
 
     let fallen = game.place(TEAL);
     game.put(AMBER, fallen + Vec2::X * 1.2, Vec2::NEG_X);
@@ -1105,7 +1105,7 @@ fn each_has_their_own_frostbite() {
     game.wait(4.0);
     let limits = [game.run().max_warmth(AMBER), game.run().max_warmth(TEAL)];
     assert_eq!(limits, [100.0, 96.0]);
-    assert!(game.heard(Some(TEAL), "Two fingers white"));
+    assert!(game.heard(Some(TEAL), "Two fingers have gone white"));
     let world = game.app.world_mut();
     let mut exposures = world.query::<&Exposure>();
     assert!(
@@ -1376,7 +1376,7 @@ fn alone_the_storm_brings_nobody() {
     game.step_out(AMBER);
     game.app.world_mut().resource_mut::<Motion>().outside_for = 99.0;
     game.wait(2.0);
-    assert!(game.heard(None, "Storm. Get back"));
+    assert!(game.heard(None, "The storm is here. Get back"));
     assert!(game.strangers().is_empty());
 }
 

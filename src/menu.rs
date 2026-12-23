@@ -151,7 +151,9 @@ fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
             .map(|&to| {
                 let (name, detail) = match to {
                     Destination::Stop(stop) => (stop.name(), stop.about()),
-                    Destination::Gap if run.plough => ("The Gap", "The south line. No return."),
+                    Destination::Gap if run.plough => {
+                        ("The Gap", "The south line. Nobody comes back.")
+                    }
                     Destination::Gap => ("The Gap", "Snowed in. Repair the plough."),
                 };
                 let hours = Run::travel_hours(to);
@@ -176,7 +178,7 @@ fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
                         ("Flare", "Drives them back. Burns what it touches.")
                     }
                     Upgrade::Gear(Gear::FireCan) => {
-                        ("Fire can", "A short fire outside. Draws them close.")
+                        ("Fire can", "A short fire outside. It draws them close.")
                     }
                     Upgrade::Gear(Gear::BellLine) => (
                         "Bell line",
@@ -184,7 +186,7 @@ fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
                     ),
                     Upgrade::Bag => ("Bigger bag", "Carry six items."),
                     Upgrade::Lining => ("Coat lining", "Lose less warmth outside."),
-                    Upgrade::Cleats => ("Ice cleats", "Walk faster on ice."),
+                    Upgrade::Cleats => ("Ice cleats", "Walk faster."),
                 };
                 let owned = run.crew[who].owns(upgrade);
                 MenuRow {

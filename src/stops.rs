@@ -60,9 +60,9 @@ impl Stop {
 
     pub fn about(self) -> &'static str {
         match self {
-            Stop::Halt => "Station. Coal shed. Storeroom locked.",
-            Stop::Post => "Two huts. Tools left behind.",
-            Stop::ColdStore => "Warehouse. Heavy loads. Long walk.",
+            Stop::Halt => "A coal shed and a locked storeroom.",
+            Stop::Post => "Two huts. The crew left their tools.",
+            Stop::ColdStore => "A big warehouse. Heavy loads, long walk.",
         }
     }
 
