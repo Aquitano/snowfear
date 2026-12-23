@@ -63,15 +63,10 @@ const fn shovel(at: f32) -> Beat {
 const BEATS: &[Beat] = &[
     radio(3.8, Cue::RadioOpens),
     radio(5.2, Cue::RadioSpeaks),
-    line(
-        5.2,
-        "radio_01",
-        RADIO,
-        "Weather post. Automatic report, nine o'clock.",
-    ),
+    line(5.2, "radio_01", RADIO, "Weather post. Nine o'clock report."),
     shovel(10.8),
     radio(11.6, Cue::RadioSpeaks),
-    line(11.6, "radio_02", RADIO, "Temperature: below the scale."),
+    line(11.6, "radio_02", RADIO, "Temperature: below scale."),
     shovel(12.9),
     line(14.8, "him_01", HIM, "The relief crew is expected shortly."),
     radio(16.6, Cue::RadioSpeaks),
@@ -89,7 +84,7 @@ const BEATS: &[Beat] = &[
     radio(27.9, Cue::RadioCloses),
 ];
 /// Spoken as the player takes over, watched or skipped, so it has to make sense on its own.
-const LAST_LINE: &str = "Weather post, light on. I'd like to see that.";
+const LAST_LINE: &str = "Weather post. Light on. I'd like to see it.";
 const LAST_WORD_AT: f32 = 29.4;
 
 const INSIDE_AT: f32 = 10.0;
@@ -203,9 +198,9 @@ pub fn play(
     }
     if opening.seen {
         mood.fade = 1.0;
-        voices.say.write(Say::new(
-            "Home. One car of it, anyway. The rest is still frozen shut.",
-        ));
+        voices
+            .say
+            .write(Say::new("Home. One car. The rest is frozen."));
         screen.set(Screen::Playing);
         return;
     }

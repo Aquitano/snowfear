@@ -20,16 +20,16 @@ const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 72.0];
 const REFUSAL_SHOWS: f32 = 0.35;
 const CONTROLS: [[(&str, &str); 5]; 2] = [
     [
-        ("WASD", "walk"),
+        ("WASD", "move"),
         ("E", "use"),
-        ("SPACE", "hit"),
+        ("SPACE", "strike"),
         ("Q", "drop"),
         ("ESC", "pause"),
     ],
     [
         ("F", "flare"),
         ("R", "fire can"),
-        ("M", "sound on"),
+        ("M", "sound"),
         ("", ""),
         ("", ""),
     ],
@@ -174,7 +174,7 @@ pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font) {
                         }
                     });
             }
-            let mouse = "Mouse: point at things. Left walks and uses, right hits.";
+            let mouse = "Mouse: move, use, strike.";
             lines.spawn(lettering(font, mouse, 1.0, DIM));
         });
 }

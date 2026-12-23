@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::{
     palette::*,
-    raster::{Material, Model, Texture, cut, plain, textured},
+    raster::{Material, Model, Texture, clean, cut, on_whole_pixel, plain, textured},
 };
 use crate::train::CAR_LENGTH;
 
@@ -615,18 +615,97 @@ impl Facing {
     }
 }
 
-/// How far a face turns out of each direction, in eighths, so that it shows from the side.
+/// How far shoulders turn out of each direction, in eighths, so that nobody becomes a narrow post.
 const TOWARDS_VIEWER: [f32; 8] = [0.6, 0.0, -0.6, -0.8, 0.6, 0.0, -0.6, 0.8];
+/// The same for heads. From the side only one eye shows, and the nose stands out.
+const HEAD_TOWARDS_VIEWER: [f32; 8] = [0.5, 0.0, -0.5, -0.45, 0.0, 0.0, 0.0, 0.45];
 
-const CAP: Material = plain(DENIM).grimy(0.6);
-const FLEECE: Material = plain([0x352d29, 0x594e45, 0x807263, 0xa79883, 0xcbbda4]);
 const MITTEN: Material = plain([0x2f2a2c, 0x534b4a, 0x7c7168, 0xa3978a, 0xc6bba9]);
 const FAR_DENIM: Material = plain([0x0b0f16, 0x141b25, 0x212a37, 0x344050, 0x506072]).grimy(0.3);
-const BEARD: Material = plain([0x2a201c, 0x483831, 0x6c5a4e, 0x938376, 0xbcb0a2]);
-const NOSE: Material = plain([0x5f3530, 0x935645, 0xc17f63, 0xdba383, 0xf0c9a8]);
-const RUDDY: Material = plain([0x5a2a2a, 0x8a4238, 0xb4634d, 0xcb7f63, 0xe0a283]);
-const MOUTH: Material = plain([0x2e1614, 0x451f1c, 0x5c2c27, 0x733a33, 0x8a4a41]);
-const EYE: Material = plain([0x12141b, 0x181b24, 0x202632, 0x333f4e, 0x4d5e70]);
+
+const FACE: Material = clean(SKIN);
+const BROWN_FUR: Material = clean([0x3a2a20, 0x402f24, 0x4d382b, 0x6c513d, 0x8d7057]);
+const PALE_FUR: Material = clean([0x6a5d51, 0x71645a, 0x807263, 0xa79883, 0xcbbda4]);
+const BEARD: Material = clean([0x21160f, 0x2b1d16, 0x3a281e, 0x4f392b, 0x6a4f3c]);
+const BROWN_HAIR: Material = clean([0x1e120f, 0x36201a, 0x553226, 0x774a34, 0x996647]);
+const PUPIL: u32 = 0x14131a;
+const TIRED_SKIN: u32 = 0xa8705a;
+const RED_NOSE: u32 = 0xc9765c;
+const LIPS: u32 = 0x8a4a40;
+
+/// A head that keeps every pixel while its owner walks.
+struct Head {
+    direction: u8,
+    middle: Vec3,
+    gaze: Facing,
+}
+
+impl Head {
+    fn new(direction: u8, middle: Vec3) -> Self {
+        let turn = HEAD_TOWARDS_VIEWER[direction as usize];
+        Self {
+            direction,
+            middle: on_whole_pixel(middle),
+            gaze: Facing::towards(direction as f32 + turn),
+        }
+    }
+
+    fn at(&self, forward: f32, right: f32, up: f32) -> Vec3 {
+        self.middle + self.gaze.at(forward, right, up)
+    }
+
+    fn shows_face(&self) -> bool {
+        !(4..=6).contains(&self.direction)
+    }
+
+    fn is_in_profile(&self) -> bool {
+        matches!(self.direction, 3 | 7)
+    }
+
+    /// Whether the left (-1) or right (1) half of the face is turned away from the viewer.
+    fn is_far(&self, side: f32) -> bool {
+        match self.direction {
+            0 | 7 => side > 0.0,
+            2 | 3 => side < 0.0,
+            _ => false,
+        }
+    }
+
+    fn skull(&self, model: Model) -> Model {
+        model.ellipsoid(self.at(0.0, 0.0, 0.0), [4.1, 4.1, 5.2], FACE)
+    }
+
+    /// Eyes with tired skin below them and a nose red from the cold. Few and clear, because a face
+    /// is ten pixels wide.
+    fn features(&self, mut model: Model) -> Model {
+        for side in [-1.0, 1.0] {
+            if self.is_in_profile() && self.is_far(side) {
+                continue;
+            }
+            let forward = if self.is_in_profile() { 2.9 } else { 3.4 };
+            let aside = side * if self.is_far(side) { 1.45 } else { 1.7 };
+            model = model.dot(self.at(forward, aside, 1.4), [1, 2], PUPIL).dot(
+                self.at(forward, aside + side * 0.3, -0.2),
+                [2, 1],
+                TIRED_SKIN,
+            );
+        }
+        if self.is_in_profile() {
+            model.ellipsoid(self.at(4.2, 0.0, 0.0), [0.85, 0.85, 1.3], FACE)
+        } else {
+            model.dot(self.at(4.0, 0.0, -0.2), [2, 1], RED_NOSE)
+        }
+    }
+
+    fn mouth(&self, model: Model) -> Model {
+        let aside = match self.direction {
+            3 => 0.8,
+            7 => -0.8,
+            _ => 0.0,
+        };
+        model.dot(self.at(3.6, aside, -2.0), [2, 1], LIPS)
+    }
+}
 
 /// What tells the two players apart.
 #[derive(Clone, Copy)]
@@ -636,8 +715,10 @@ struct Coat {
     far_jacket: Material,
     scarf: Material,
     cap: Material,
-    /// Around the mouth: a beard, or the scarf pulled up.
-    chin: Material,
+    brim: Material,
+    /// Over the ears and the neck: the flaps of the cap, or hair.
+    sides: Material,
+    beard: Option<Material>,
 }
 
 const COATS: [Coat; 2] = [
@@ -645,17 +726,45 @@ const COATS: [Coat; 2] = [
         jacket: plain(OCHRE).grimy(0.2),
         far_jacket: plain([0x1c130d, 0x382613, 0x5c3f1d, 0x80602c, 0x9f8049]).grimy(0.2),
         scarf: plain(RED),
-        cap: CAP,
-        chin: BEARD,
+        cap: clean(DENIM),
+        brim: BROWN_FUR,
+        sides: clean(DENIM),
+        beard: Some(BEARD),
     },
     Coat {
         jacket: plain(PETROL).grimy(0.2),
         far_jacket: plain([0x071a1e, 0x0b3034, 0x134c50, 0x246b6e, 0x57938d]).grimy(0.2),
         scarf: plain(PAPER),
-        cap: plain(RED).grimy(0.3),
-        chin: plain(PAPER),
+        cap: clean(RED),
+        brim: PALE_FUR,
+        sides: BROWN_HAIR,
+        beard: None,
     },
 ];
+
+impl Coat {
+    fn head(&self, head: &Head, model: Model) -> Model {
+        let mut model = head
+            .skull(model)
+            .ellipsoid(head.at(-0.8, 0.0, 5.4), [4.3, 4.3, 3.3], self.cap)
+            .ellipsoid(head.at(-0.5, 0.0, 5.0), [4.9, 4.9, 2.3], self.brim)
+            .ellipsoid(head.at(-1.6, 0.0, 0.8), [3.9, 3.9, 5.4], self.sides);
+        for side in [-1.0, 1.0] {
+            if !head.is_far(side) {
+                model =
+                    model.ellipsoid(head.at(-1.4, side * 3.9, -0.2), [1.4, 1.4, 3.4], self.sides);
+            }
+        }
+        if !head.shows_face() {
+            return model;
+        }
+        model = head.features(model);
+        match self.beard {
+            Some(beard) => model.ellipsoid(head.at(0.6, 0.0, -4.0), [3.9, 3.9, 2.9], beard),
+            None => head.mouth(model),
+        }
+    }
+}
 
 /// Frames 0 to 3 walk, frame 4 swings the pry bar or shovel.
 pub fn survivor(coat: u8, direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
@@ -665,62 +774,34 @@ pub fn survivor(coat: u8, direction: u8, frame: u8, load: u8, has_bar: bool) -> 
     let stride: f32 = [0.0, 5.0, 0.0, -5.0, 3.0][frame as usize];
     let bob = if frame == 1 || frame == 3 { -1.0 } else { 0.0 };
     let lean = [0.0, 1.0, 0.5, 1.0, 2.0][frame as usize];
-    // Shoulders and face turn towards the viewer, so that nobody ever becomes a narrow post.
     let turn = TOWARDS_VIEWER[direction as usize];
     let chest = Facing::towards(direction as f32 + turn * 0.6);
     let body = |forward, right, up: f32| {
         chest.at(forward, right, up + bob) + at(lean * (up - 14.0) / 20.0, 0.0, 0.0)
     };
-    // The head moves in whole screen pixels, or the eyes would change shape from frame to frame.
-    let shift = facing.forward * lean;
-    let across = (shift.x - shift.y).round() / 2.0;
-    let down = ((shift.x + shift.y) / 2.0).round();
-    let neck = at(0.8, 0.0, 36.0) + Vec3::new(down + across, down - across, bob);
-    let face_shows = !(4..=6).contains(&direction);
-    let gaze = Facing::towards(direction as f32 + if face_shows { turn } else { 0.0 });
-    let head = |forward, right, up| neck + gaze.at(forward, right, up);
+    let head = Head::new(direction, at(0.6 + lean, 0.0, 37.0 + bob));
     let trail = stride.abs() * 0.5 + if frame == 2 { 1.5 } else { 0.0 };
 
-    let mut model = Model::new()
-        .cylinder(body(0.0, 0.0, 14.5).to_array(), 2, 4.0, 12.5, coat.jacket)
+    let model = Model::new()
+        .cylinder(body(0.0, 0.0, 13.0).to_array(), 2, 4.4, 6.5, coat.jacket)
+        .cylinder(body(0.0, 0.0, 19.0).to_array(), 2, 3.9, 8.0, coat.jacket)
         .cylinder(body(0.0, 0.0, 19.0).to_array(), 2, 4.2, 1.6, plain(LEATHER))
         .capsule(
-            body(0.0, -3.4, 27.0),
-            body(0.0, 3.4, 27.0),
+            body(0.0, -3.0, 26.8),
+            body(0.0, 3.0, 26.8),
             2.9,
             coat.jacket,
         )
-        .ellipsoid(body(0.5, 0.0, 30.3), [4.2, 4.2, 2.3], coat.scarf)
+        .ellipsoid(body(0.3, 0.0, 29.8), [4.2, 4.2, 2.0], coat.scarf)
         .capsule(
             body(-2.4, -2.4, 29.8),
             body(-4.4 - trail, -3.4, 22.0 + trail),
             1.2,
             coat.scarf,
         )
-        .ellipsoid(head(0.0, 0.0, 0.0), [3.7, 3.7, 4.6], plain(SKIN))
-        .ellipsoid(head(-1.4, 0.0, 2.8), [3.8, 3.8, 3.8], coat.cap)
-        .capsule(head(1.3, -2.1, 3.7), head(1.3, 2.1, 3.7), 1.6, FLEECE)
         .shadow([0.0, 0.0], [8.0, 8.0])
         .outlined();
-
-    if face_shows {
-        model = model
-            .ellipsoid(head(0.9, 0.0, -3.2), [3.2, 3.2, 3.1], coat.chin)
-            .ellipsoid(head(3.8, 0.0, -2.9), [0.7, 0.7, 0.5], MOUTH)
-            .ellipsoid(head(3.9, 0.0, -0.4), [0.7, 0.7, 1.6], NOSE);
-    }
-    for side in [-1.0, 1.0] {
-        let far_in_profile = (direction == 3 && side == -1.0) || (direction == 7 && side == 1.0);
-        if far_in_profile {
-            continue;
-        }
-        model = model.ellipsoid(head(-0.7, side * 3.7, 0.2), [1.4, 1.4, 3.7], coat.cap);
-        if face_shows {
-            model = model
-                .ellipsoid(head(2.3, side * 2.1, -0.4), [0.8, 0.8, 1.0], RUDDY)
-                .ellipsoid(head(3.8, side * 1.5, 1.2), [0.36, 0.36, 1.0], EYE);
-        }
-    }
+    let mut model = coat.head(&head, model);
 
     // Legs and arms, each with a joint. The ones further from the viewer are darker.
     for side in [-1.0, 1.0] {
@@ -754,10 +835,10 @@ pub fn survivor(coat: u8, direction: u8, frame: u8, load: u8, has_bar: bool) -> 
             continue;
         }
         let swing = side * stride;
-        let elbow = body(-1.2 + swing * 0.4, side * 6.9, 22.2);
-        let wrist = body(1.0 + swing, side * 6.7, 18.0 + swing.abs() * 0.3);
+        let elbow = body(-1.2 + swing * 0.4, side * 6.2, 22.2);
+        let wrist = body(1.0 + swing, side * 6.1, 18.0 + swing.abs() * 0.3);
         model = model
-            .capsule(body(0.0, side * 5.6, 27.0), elbow, 1.8, sleeve)
+            .capsule(body(0.0, side * 5.0, 26.8), elbow, 1.8, sleeve)
             .capsule(elbow, wrist, 1.6, sleeve)
             .ellipsoid(wrist + Vec3::new(0.0, 0.0, -1.6), [1.9, 1.9, 2.2], MITTEN);
     }
@@ -784,7 +865,7 @@ pub fn survivor(coat: u8, direction: u8, frame: u8, load: u8, has_bar: bool) -> 
     if frame < 4 {
         let hand = 1.0 + stride;
         let up = 16.8 + stride.abs() * 0.3;
-        let grip = |along: f32| body(hand + along, 7.2, up + along * 0.8);
+        let grip = |along: f32| body(hand + along, 6.6, up + along * 0.8);
         return model
             .capsule(grip(4.5), grip(-5.0), 0.9, plain(tool))
             .capsule(grip(-5.0), grip(-7.2), blade, plain(IRON));
@@ -806,7 +887,7 @@ pub fn survivor(coat: u8, direction: u8, frame: u8, load: u8, has_bar: bool) -> 
         )
     };
     model
-        .capsule(body(0.0, 5.6, 27.0), elbow, 1.8, coat.jacket)
+        .capsule(body(0.0, 5.0, 26.8), elbow, 1.8, coat.jacket)
         .capsule(elbow, hand, 1.6, coat.jacket)
         .ellipsoid(hand, [1.9, 1.9, 2.0], MITTEN)
         .capsule(hand, end, 0.9, plain(tool))
@@ -814,19 +895,18 @@ pub fn survivor(coat: u8, direction: u8, frame: u8, load: u8, has_bar: bool) -> 
 }
 
 const RAILWAY_COAT: Material = plain(NAVY).grimy(0.4);
-const HEADSCARF: Material = plain(PLUM);
+const HEADSCARF: Material = clean(PLUM);
 const BANDAGE: Material = plain(LINEN);
 
 /// Frame 0 stands, 1 and 2 are the two steps of a walk, 3 sits on the suitcase.
 pub fn traveller(direction: u8, frame: u8) -> Model {
     let facing = Facing::new(direction);
-    let gaze = Facing::towards(direction as f32 + TOWARDS_VIEWER[direction as usize]);
     let at = |forward, right, up| facing.at(forward, right, up);
     let sits = frame == 3;
     let stride: f32 = [0.0, 3.6, -3.6, 0.0][frame as usize];
     let down = if sits { 9.0 } else { stride.abs() * 0.25 };
     let body = |forward, right, up: f32| at(forward, right, up - down);
-    let head = |forward, right, up| body(1.0, 0.0, 34.0) + gaze.at(forward, right, up);
+    let head = Head::new(direction, body(0.6, 0.0, 35.0));
     let boots = plain(LEATHER);
     let mut model = Model::new()
         .shadow([0.0, 0.0], [8.0, 8.0])
@@ -887,37 +967,32 @@ pub fn traveller(direction: u8, frame: u8) -> Model {
         .capsule(body(0.0, 4.2, 25.8), right_hand, 1.7, RAILWAY_COAT)
         .ellipsoid(left_hand - Vec3::Z * 1.4, [1.9, 1.9, 2.1], BANDAGE)
         .ellipsoid(right_hand - Vec3::Z * 1.2, [1.7, 1.7, 1.8], boots)
-        .ellipsoid(head(-1.2, 0.0, 0.6), [4.4, 4.4, 5.0], HEADSCARF);
-    let face_shows = !(4..=6).contains(&direction);
-    if !face_shows {
+        .ellipsoid(head.at(-1.3, 0.0, 1.6), [4.8, 4.8, 5.7], HEADSCARF);
+    if !head.shows_face() {
         return model.capsule(
-            head(-4.4, -1.0, -3.0),
-            head(-4.8, -1.4, -7.0),
+            head.at(-4.4, -1.0, -3.0),
+            head.at(-4.8, -1.4, -7.0),
             1.3,
             HEADSCARF,
         );
     }
-    model = model
-        .ellipsoid(head(1.2, 0.0, -0.6), [3.5, 3.5, 4.2], plain(SKIN))
-        .ellipsoid(head(0.8, 0.0, 3.0), [3.7, 3.4, 2.2], plain(GREY_HAIR))
+    model = head
+        .skull(model)
+        .ellipsoid(head.at(0.9, 0.0, 4.9), [3.7, 3.7, 2.4], clean(GREY_HAIR))
         .ellipsoid(body(3.4, 0.0, 28.0), [1.5, 1.5, 1.7], HEADSCARF)
         .ellipsoid(body(4.4, 0.0, 22.5), [0.6, 0.6, 0.7], plain(BRASS))
-        .ellipsoid(body(4.6, 0.0, 18.5), [0.6, 0.6, 0.7], plain(BRASS))
-        .ellipsoid(head(4.6, 0.0, -0.8), [0.7, 0.7, 1.3], NOSE)
-        .ellipsoid(head(4.3, 0.0, -3.1), [0.7, 0.7, 0.4], MOUTH);
-    for side in [-1.0, 1.0] {
-        let far_in_profile = (direction == 3 && side == -1.0) || (direction == 7 && side == 1.0);
-        if !far_in_profile {
-            model = model.ellipsoid(head(4.3, side * 1.5, 0.7), [0.36, 0.36, 0.8], EYE);
-        }
-    }
-    model
+        .ellipsoid(body(4.6, 0.0, 18.5), [0.6, 0.6, 0.7], plain(BRASS));
+    head.mouth(head.features(model))
 }
 
 /// Lies in the snow with one arm stretched out.
 pub fn fallen(coat: u8, direction: u8) -> Model {
     let Coat {
-        jacket, scarf, cap, ..
+        jacket,
+        scarf,
+        cap,
+        sides,
+        ..
     } = COATS[coat as usize];
     let facing = Facing::new(direction);
     let at = |forward, right, up| facing.at(forward, right, up);
@@ -929,7 +1004,7 @@ pub fn fallen(coat: u8, direction: u8) -> Model {
         .capsule(at(-5.0, -1.4, 4.2), at(4.0, -1.4, 4.4), 4.1, jacket)
         .capsule(at(-5.0, 1.4, 4.2), at(4.0, 1.4, 4.4), 4.1, jacket)
         .ellipsoid(at(6.8, 0.0, 5.0), [3.6, 3.6, 3.0], scarf)
-        .ellipsoid(at(10.6, 0.0, 5.0), [4.0, 4.0, 4.0], plain(SKIN))
+        .ellipsoid(at(10.6, 0.0, 5.0), [4.0, 4.0, 4.0], sides)
         .ellipsoid(at(12.0, 0.0, 5.6), [4.2, 4.2, 4.2], cap)
         .capsule(at(5.0, 5.0, 3.6), at(15.0, 7.5, 2.2), 1.9, jacket)
         .ellipsoid(at(17.0, 7.8, 2.2), [1.9, 1.9, 1.9], plain(LEATHER))

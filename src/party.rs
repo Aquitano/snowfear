@@ -78,10 +78,10 @@ impl Party {
     pub fn title_line(&self) -> String {
         match &self.contact {
             Contact::Together(_) if self.me == 0 => {
-                format!("{} is here. E begins for both of you.", NAMES[1])
+                format!("{} joined. Press E.", NAMES[1])
             }
             Contact::Together(_) => {
-                format!("You are with {}. E begins for both of you.", NAMES[0])
+                format!("Joined {}. Press E.", NAMES[0])
             }
             _ => self.news.clone(),
         }
@@ -94,13 +94,13 @@ impl Party {
     pub fn host(&mut self, seed: u64) {
         self.me = 0;
         self.contact = Contact::Calling(Link::host(seed));
-        self.news = "Getting a code for the other one...".into();
+        self.news = "Making a code...".into();
     }
 
     pub fn join(&mut self, code: &str) {
         self.me = 1;
         self.contact = Contact::Calling(Link::join(code.into()));
-        self.news = "Calling...".into();
+        self.news = "Joining...".into();
     }
 
     /// Waits at the end of a link that somebody else has made.
@@ -234,7 +234,7 @@ pub fn use_telephone(
     let calls = keys.any_just_pressed([KeyCode::KeyH, KeyCode::KeyJ]);
     // tailcat has no straight way from a browser to another computer.
     if cfg!(target_arch = "wasm32") && calls {
-        party.news = "Two can play in the desktop version, not in a browser.".into();
+        party.news = "Two-player needs the desktop game.".into();
         return;
     }
     if keys.just_pressed(KeyCode::Escape) && !is_alone && (is_title || party.waits_for().is_some())
@@ -247,7 +247,7 @@ pub fn use_telephone(
         let copied = clipboard.fetch_text().poll_result();
         match copied.and_then(Result::ok).as_deref().map(find_code) {
             Some(Some(code)) => party.join(code),
-            _ => party.news = "Copy the code of the other one first, then press J.".into(),
+            _ => party.news = "Copy the host code, then press J.".into(),
         }
     }
 }
@@ -279,9 +279,9 @@ impl Party {
                 News::Code(code) => {
                     let copied = world.resource_mut::<Clipboard>().set_text(code).is_ok();
                     self.news = if copied {
-                        "The code is copied. Send it to the other one and wait here."
+                        "Code copied. Send it, then wait."
                     } else {
-                        "The code could not be copied. ESC and try again."
+                        "Could not copy code. Press ESC."
                     }
                     .into();
                 }
@@ -291,7 +291,7 @@ impl Party {
                     let name = NAMES[1 - self.me];
                     self.leave(match why {
                         Some(why) => format!("{why}."),
-                        None if was_together => format!("{name} has left."),
+                        None if was_together => format!("{name} left."),
                         None => String::new(),
                     });
                     world.resource_mut::<NextState<Screen>>().set(Screen::Title);
@@ -334,14 +334,14 @@ impl Party {
             _ => {}
         }
         if friend.coming[1 - self.me].len().max(friend.sums[1].len()) > MOST_IN_STORE {
-            self.leave("The other game sends too much. Connect again.");
+            self.leave("Connection is out of sync. Reconnect.");
             world.resource_mut::<NextState<Screen>>().set(Screen::Title);
             return;
         }
         while let [Some(here), Some(there)] = [friend.sums[0].front(), friend.sums[1].front()] {
             if here != there {
                 error!("The worlds are different after step {}", here.0);
-                self.leave("Your two trains are no longer the same. Connect again.");
+                self.leave("The trains are out of sync. Reconnect.");
                 world.resource_mut::<NextState<Screen>>().set(Screen::Title);
                 return;
             }
