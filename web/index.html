@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Snowfear</title>
+    <style>
+      html,
+      body {
+        margin: 0;
+        height: 100%;
+        overflow: hidden;
+        background: #090b16;
+        color: #c9c2b2;
+        font: 14px/1.5 ui-monospace, monospace;
+      }
+      canvas {
+        display: block;
+        outline: none;
+      }
+      #status {
+        position: fixed;
+        inset: 0;
+        display: grid;
+        place-items: center;
+        pointer-events: none;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="status">Loading</div>
+    <script id="game" type="application/octet-stream">/*GAME*/</script>
+    <script>/*LOADER*/</script>
+    <script>
+      const status = document.getElementById("status");
+      const start = async () => {
+        const packed = Uint8Array.from(atob(document.getElementById("game").textContent), (c) => c.charCodeAt(0));
+        const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
+        const bytes = await new Response(stream).arrayBuffer();
+        new MutationObserver((_, observer) => {
+          const canvas = document.querySelector("canvas");
+          if (!canvas) return;
+          observer.disconnect();
+          status.remove();
+          canvas.focus();
+        }).observe(document.body, { childList: true });
+        await wasm_bindgen({ module_or_path: bytes });
+      };
+      start().catch((error) => {
+        // Bevy leaves the start function through an exception that is not an error.
+        if (String(error).includes("Using exceptions for control flow")) return;
+        status.textContent = `The game could not start: ${error}`;
+      });
+    </script>
+  </body>
+</html>

@@ -1,0 +1,630 @@
+//! Draws models built from simple solids as isometric pixel sprites.
+//! Model space uses pixels: 16 units per tile along x and y, 1 unit per screen pixel along z.
+
+use super::palette::{RUST, SNOW};
+use bevy::{
+    asset::RenderAssetUsages,
+    prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
+};
+
+/// Five colours from shadow to highlight, as 0xRRGGBB. Tones between them are mixed.
+pub type Ramp = [u32; 5];
+
+#[derive(Clone, Copy)]
+pub enum Texture {
+    Plain,
+    /// Boards every `n` pixels along the given axis (0 = x, 1 = y, 2 = z), with grain.
+    Planks(usize, f32),
+    /// Riveted sheets of the given width and height.
+    Plates(f32, f32),
+    /// Corrugated metal, louvres and bellows with one fold every `n` pixels.
+    Folds(f32),
+    /// Paint that has come off in flakes and shows the given metal.
+    Flaking(Ramp),
+    Bricks,
+    /// Snow that settles into the ground around it.
+    Snow,
+    /// Shade does not depend on the light, for lamps and embers.
+    Glowing,
+}
+
+#[derive(Clone, Copy)]
+pub struct Material {
+    pub ramp: Ramp,
+    pub texture: Texture,
+    grime: f32,
+    rust: f32,
+    snow: f32,
+}
+
+pub const fn plain(ramp: Ramp) -> Material {
+    textured(ramp, Texture::Plain)
+}
+
+pub const fn textured(ramp: Ramp, texture: Texture) -> Material {
+    Material {
+        ramp,
+        texture,
+        grime: 0.25,
+        rust: 0.0,
+        snow: 0.0,
+    }
+}
+
+impl Material {
+    /// Stains, run marks and chipped edges, 0 to 1.
+    pub const fn grimy(self, grime: f32) -> Self {
+        Self { grime, ..self }
+    }
+
+    pub const fn rusty(self, rust: f32) -> Self {
+        Self { rust, ..self }
+    }
+
+    /// Snow lying on top and ice climbing up from the ground, 0 to 1.
+    pub const fn snowed(self, snow: f32) -> Self {
+        Self { snow, ..self }
+    }
+}
+
+/// Keeps the side of a solid where `normal · point <= reach`.
+#[derive(Clone, Copy)]
+pub struct Cut {
+    normal: Vec3,
+    reach: f32,
+}
+
+/// A cut through the given point.
+pub const fn cut(normal: [f32; 3], through: [f32; 3]) -> Cut {
+    Cut {
+        normal: Vec3::from_array(normal),
+        reach: normal[0] * through[0] + normal[1] * through[1] + normal[2] * through[2],
+    }
+}
+
+enum Shape {
+    Cuboid {
+        min: Vec3,
+        max: Vec3,
+        cuts: Vec<Cut>,
+    },
+    Ellipsoid {
+        center: Vec3,
+        radii: Vec3,
+    },
+    Cylinder {
+        base: Vec3,
+        axis: usize,
+        radius: f32,
+        length: f32,
+    },
+    Capsule {
+        from: Vec3,
+        to: Vec3,
+        radius: f32,
+    },
+}
+
+#[derive(Default)]
+pub struct Model {
+    solids: Vec<(Shape, Material)>,
+    outline: bool,
+    shadow: Option<(Vec2, Vec2)>,
+}
+
+struct Hit {
+    along: f32,
+    normal: Vec3,
+}
+
+impl Model {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Adds a dark one pixel outline, for things the player should pick out at a glance.
+    pub fn outlined(mut self) -> Self {
+        self.outline = true;
+        self
+    }
+
+    pub fn shadow(mut self, center: [f32; 2], radii: [f32; 2]) -> Self {
+        self.shadow = Some((center.into(), radii.into()));
+        self
+    }
+
+    pub fn cuboid(self, min: [f32; 3], max: [f32; 3], material: Material) -> Self {
+        self.carved(min, max, &[], material)
+    }
+
+    pub fn carved(
+        mut self,
+        min: [f32; 3],
+        max: [f32; 3],
+        cuts: &[Cut],
+        material: Material,
+    ) -> Self {
+        let shape = Shape::Cuboid {
+            min: min.into(),
+            max: max.into(),
+            cuts: cuts.to_vec(),
+        };
+        self.solids.push((shape, material));
+        self
+    }
+
+    pub fn ellipsoid(
+        mut self,
+        center: impl Into<Vec3>,
+        radii: [f32; 3],
+        material: Material,
+    ) -> Self {
+        let shape = Shape::Ellipsoid {
+            center: center.into(),
+            radii: radii.into(),
+        };
+        self.solids.push((shape, material));
+        self
+    }
+
+    pub fn cylinder(
+        mut self,
+        base: [f32; 3],
+        axis: usize,
+        radius: f32,
+        length: f32,
+        material: Material,
+    ) -> Self {
+        let shape = Shape::Cylinder {
+            base: base.into(),
+            axis,
+            radius,
+            length,
+        };
+        self.solids.push((shape, material));
+        self
+    }
+
+    pub fn capsule(
+        mut self,
+        from: impl Into<Vec3>,
+        to: impl Into<Vec3>,
+        radius: f32,
+        material: Material,
+    ) -> Self {
+        let shape = Shape::Capsule {
+            from: from.into(),
+            to: to.into(),
+            radius,
+        };
+        self.solids.push((shape, material));
+        self
+    }
+
+    fn bounds(&self) -> Rect {
+        let mut bounds = Rect::EMPTY;
+        let mut add = |min: Vec3, max: Vec3| {
+            bounds = bounds.union(Rect::new(
+                min.x - max.y,
+                (min.x + min.y) / 2.0 - max.z,
+                max.x - min.y,
+                (max.x + max.y) / 2.0 - min.z,
+            ));
+        };
+        for (shape, _) in &self.solids {
+            match *shape {
+                Shape::Cuboid { min, max, .. } => add(min, max),
+                Shape::Ellipsoid { center, radii } => add(center - radii, center + radii),
+                Shape::Cylinder {
+                    base,
+                    axis,
+                    radius,
+                    length,
+                } => {
+                    let mut min = base - Vec3::splat(radius);
+                    let mut max = base + Vec3::splat(radius);
+                    min[axis] = base[axis];
+                    max[axis] = base[axis] + length;
+                    add(min, max);
+                }
+                Shape::Capsule { from, to, radius } => add(
+                    from.min(to) - Vec3::splat(radius),
+                    from.max(to) + Vec3::splat(radius),
+                ),
+            }
+        }
+        if let Some((center, radii)) = self.shadow {
+            add((center - radii).extend(0.0), (center + radii).extend(0.0));
+        }
+        Rect::from_corners(bounds.min.floor() - 2.0, bounds.max.ceil() + 2.0)
+    }
+
+    /// Returns the image and the pixel in it that shows model position (0, 0, 0).
+    pub fn draw(&self) -> (Image, Vec2) {
+        let bounds = self.bounds();
+        let (width, height) = (bounds.width() as i32, bounds.height() as i32);
+        let mut hits: Vec<Option<(usize, Hit)>> = Vec::with_capacity((width * height) as usize);
+        let start = |column: i32, row: i32| {
+            let at = bounds.min + Vec2::new(column as f32 + 0.5, row as f32 + 0.5);
+            Vec3::new(at.y + at.x / 2.0, at.y - at.x / 2.0, 0.0)
+        };
+        for row in 0..height {
+            for column in 0..width {
+                let start = start(column, row);
+                hits.push(
+                    self.solids
+                        .iter()
+                        .enumerate()
+                        .filter_map(|(index, (shape, _))| Some((index, hit(shape, start)?)))
+                        .max_by(|(_, a), (_, b)| a.along.total_cmp(&b.along)),
+                );
+            }
+        }
+
+        let at = |column: i32, row: i32| {
+            let inside = (0..width).contains(&column) && (0..height).contains(&row);
+            inside
+                .then(|| hits[(row * width + column) as usize].as_ref())
+                .flatten()
+        };
+        // Pixels sink into shade where something close by stands in front of them.
+        let occlusion = |column: i32, row: i32, along: f32| {
+            const AROUND: [(i32, i32); 12] = [
+                (1, 0),
+                (-1, 0),
+                (0, 1),
+                (0, -1),
+                (3, 0),
+                (-3, 0),
+                (0, 3),
+                (0, -3),
+                (2, 2),
+                (-2, 2),
+                (2, -2),
+                (-2, -2),
+            ];
+            AROUND
+                .iter()
+                .filter_map(|(x, y)| at(column + x, row + y))
+                .filter(|(_, other)| (1.5..16.0).contains(&(other.along - along)))
+                .count() as f32
+                / AROUND.len() as f32
+        };
+        let mut pixels = Vec::with_capacity(hits.len() * 4);
+        for row in 0..height {
+            for column in 0..width {
+                let Some((index, hit)) = at(column, row) else {
+                    let edge = self.outline
+                        && [(0, 1), (0, -1), (1, 0), (-1, 0)]
+                            .iter()
+                            .any(|(dx, dy)| at(column + dx, row + dy).is_some());
+                    let shadow = self.shadow.map_or(2.0, |(center, radii)| {
+                        ((start(column, row).truncate() - center) / radii).length()
+                    });
+                    pixels.extend(match (edge, shadow) {
+                        (true, _) => [8, 10, 16, 255],
+                        (false, ..0.7) => [6, 11, 20, 130],
+                        (false, ..1.0) => [6, 11, 20, 70],
+                        _ => [0; 4],
+                    });
+                    continue;
+                };
+                let (shape, material) = &self.solids[*index];
+                let axis = main_axis(hit.normal);
+                let meets = |column: i32, row: i32, axis: usize| {
+                    at(column, row)
+                        .is_some_and(|(other, hit)| other == index && main_axis(hit.normal) == axis)
+                };
+                let on_rim = matches!(shape, Shape::Cuboid { .. })
+                    && ((axis == 2 && !meets(column, row + 1, 2))
+                        || (axis == 1 && meets(column + 1, row, 0)));
+                let color = paint(
+                    material,
+                    start(column, row) + hit.along,
+                    hit.normal,
+                    on_rim,
+                    occlusion(column, row, hit.along),
+                );
+                let [_, red, green, blue] = color.to_be_bytes();
+                pixels.extend([red, green, blue, 255]);
+            }
+        }
+        (image(width as u32, height as u32, pixels), -bounds.min)
+    }
+}
+
+pub fn image(width: u32, height: u32, pixels: Vec<u8>) -> Image {
+    Image::new(
+        Extent3d {
+            width,
+            height,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::RENDER_WORLD,
+    )
+}
+
+/// Paints flat ground. `color` receives model x and y and returns 0xRRGGBB, or None to leave a hole.
+/// Returns the image and the pixel that shows (0, 0).
+pub fn ground(width: f32, depth: f32, color: impl Fn(f32, f32) -> Option<u32>) -> (Image, Vec2) {
+    let (columns, rows) = ((width + depth) as u32, ((width + depth) / 2.0) as u32);
+    let mut pixels = Vec::with_capacity((columns * rows * 4) as usize);
+    for row in 0..rows {
+        for column in 0..columns {
+            let at = Vec2::new(column as f32 + 0.5 - depth, row as f32 + 0.5);
+            let (x, y) = (at.y + at.x / 2.0, at.y - at.x / 2.0);
+            let inside = (0.0..width).contains(&x) && (0.0..depth).contains(&y);
+            pixels.extend(match inside.then(|| color(x, y)).flatten() {
+                Some(color) => {
+                    let [_, red, green, blue] = color.to_be_bytes();
+                    [red, green, blue, 255]
+                }
+                None => [0; 4],
+            });
+        }
+    }
+    (image(columns, rows, pixels), Vec2::new(depth, 0.0))
+}
+
+pub fn noise(x: i32, y: i32) -> f32 {
+    let mut hash = (x.wrapping_mul(374_761_393)).wrapping_add(y.wrapping_mul(668_265_263)) as u32;
+    hash = (hash ^ (hash >> 13)).wrapping_mul(1_274_126_177);
+    ((hash ^ (hash >> 16)) & 0xffff) as f32 / 65_536.0
+}
+
+/// Noise without hard steps, between 0 and 1.
+pub fn smooth_noise(x: f32, y: f32) -> f32 {
+    blend(x, y, noise)
+}
+
+/// Mixes the values at the four grid points around a position.
+pub fn blend(x: f32, y: f32, value: impl Fn(i32, i32) -> f32) -> f32 {
+    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
+    let (column, row) = (x.floor(), y.floor());
+    let (right, down) = (ease(x - column), ease(y - row));
+    let (column, row) = (column as i32, row as i32);
+    let upper = value(column, row).lerp(value(column + 1, row), right);
+    let lower = value(column, row + 1).lerp(value(column + 1, row + 1), right);
+    upper.lerp(lower, down)
+}
+
+/// Three layers of smooth noise, between 0 and 1.
+pub fn clouds(x: f32, y: f32) -> f32 {
+    smooth_noise(x, y) * 0.55
+        + smooth_noise(x * 2.1 + 17.0, y * 2.1 + 5.0) * 0.3
+        + smooth_noise(x * 4.3 + 41.0, y * 4.3 + 23.0) * 0.15
+}
+
+/// The colour at a level between 0 and 4, in thirds of a step so that few colours are in use.
+pub fn tone(ramp: &Ramp, level: f32) -> u32 {
+    let level = (level.clamp(0.0, 4.0) * 3.0).round() / 3.0;
+    let index = (level as usize).min(3);
+    mix(ramp[index], ramp[index + 1], level - index as f32)
+}
+
+pub fn mix(from: u32, to: u32, share: f32) -> u32 {
+    let (from, to) = (from.to_be_bytes(), to.to_be_bytes());
+    u32::from_be_bytes(std::array::from_fn(|channel| {
+        (from[channel] as f32)
+            .lerp(to[channel] as f32, share)
+            .round() as u8
+    }))
+}
+
+fn main_axis(normal: Vec3) -> usize {
+    normal.abs().max_position()
+}
+
+fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion: f32) -> u32 {
+    let axis = main_axis(normal);
+    let (across, up) = match axis {
+        0 => (point.y, point.z),
+        1 => (point.x + 57.0, point.z),
+        _ => (point.x, point.y),
+    };
+    if let Texture::Glowing = material.texture {
+        return tone(&material.ramp, 2.6 + clouds(across / 4.0, up / 4.0) * 1.8);
+    }
+    let upright = axis != 2;
+    let mut level = 0.45 + normal.dot(Vec3::new(0.9, 1.6, 2.5)) - occlusion * 1.3;
+    let mut ramp = &material.ramp;
+    let cell = |width: f32, height: f32| {
+        let shift = (up / height).floor() * width * 0.5;
+        (
+            ((across + shift) / width).floor() as i32,
+            (up / height).floor() as i32,
+        )
+    };
+    level += match &material.texture {
+        Texture::Plain | Texture::Glowing => 0.0,
+        Texture::Planks(along, every) => {
+            let gap = axis != *along && point[*along].rem_euclid(*every) < 1.0;
+            let board = (point[*along] / every).floor();
+            let length = if *along == 0 { point.y } else { point.x };
+            let grain = smooth_noise(
+                length / 9.0 + point.z / 9.0,
+                board * 7.3 + point[*along] / 1.5,
+            );
+            if gap { -1.0 } else { grain * 0.9 - 0.5 }
+        }
+        Texture::Plates(width, height) => {
+            let (column, row) = cell(*width, *height);
+            let shift = row as f32 * width * 0.5;
+            let from_side = (across + shift).rem_euclid(*width);
+            let from_below = up.rem_euclid(*height);
+            let rivet = (from_side - 2.5).abs() < 0.6 && from_below.rem_euclid(5.0) < 1.0;
+            if from_side < 1.0 || from_below < 1.0 {
+                -0.8
+            } else if rivet || from_below > height - 1.0 {
+                0.5
+            } else {
+                noise(column * 5 + axis as i32, row) * 0.7 - 0.35
+            }
+        }
+        Texture::Folds(every) => {
+            let at = (if upright { across } else { up }).rem_euclid(*every) / every;
+            if at < 0.35 { -0.8 } else { 0.3 }
+        }
+        Texture::Flaking(metal) => {
+            if clouds(across / 5.0 + 3.0, up / 3.0) > 0.52 {
+                ramp = metal;
+            }
+            0.0
+        }
+        Texture::Bricks => {
+            let course = (point.z / 4.0).floor();
+            let along = (if axis == 0 { point.y } else { point.x }) + course * 4.0;
+            let joint = along.rem_euclid(8.0) < 1.0 || point.z.rem_euclid(4.0) < 1.0;
+            match (upright, joint) {
+                (true, true) => -0.8,
+                (true, false) => noise((along / 8.0).floor() as i32, course as i32) - 0.4,
+                _ => 0.0,
+            }
+        }
+        Texture::Snow => {
+            let settled = 1.0 - (point.z / 5.0).clamp(0.0, 1.0);
+            let ridge = clouds(
+                (point.x - point.y) / 26.0,
+                (point.x + point.y) / 9.0 + point.z / 5.0,
+            );
+            level = 1.7 + normal.dot(Vec3::new(-0.3, 0.5, 1.0)) - occlusion;
+            level = level.lerp(2.4, settled);
+            ridge * 1.2 - 0.6
+        }
+    };
+
+    let grime = material.grime;
+    level += (clouds(across / 12.0, up / 12.0) - 0.5) * (0.5 + grime * 1.6);
+    if upright {
+        let run = smooth_noise(across / 1.8, up / 30.0) - 0.5;
+        level -= run.max(0.0) * grime * 2.6;
+    }
+    if on_rim && noise((across + up) as i32, axis as i32) > grime * 0.5 {
+        level += 0.7;
+    }
+    let mut color = tone(ramp, level);
+
+    if material.rust > 0.0 {
+        let run = if upright { 16.0 } else { 7.0 };
+        let patch = clouds(across / 6.0 + 31.0, up / run + 7.0);
+        let share = ((patch - 0.80 + material.rust * 0.34) * 9.0).clamp(0.0, 0.85);
+        color = mix(color, tone(&RUST, level + 0.5), (share * 4.0).round() / 4.0);
+    }
+    if material.snow > 0.0 {
+        let cover = clouds(across / 10.0 + 11.0, up / 10.0);
+        let share = if normal.z > 0.45 {
+            (material.snow * 1.25 - cover) * 7.0
+        } else {
+            let climb = material.snow * (6.0 + 26.0 * smooth_noise(across / 5.0, 3.0));
+            let ice = smooth_noise(across / 1.6 + 9.0, up / 40.0) - 0.98 + material.snow * 0.3;
+            ((climb - point.z) / 9.0).max(ice * 4.0).min(0.8)
+        };
+        let share = (share.clamp(0.0, 1.0) * 4.0).round() / 4.0;
+        color = mix(color, tone(&SNOW, level * 0.6 + 1.0 + cover), share);
+    }
+    color
+}
+
+/// The view ray through `start` runs along (1, 1, 1). A larger `along` is closer to the viewer.
+fn hit(shape: &Shape, start: Vec3) -> Option<Hit> {
+    match *shape {
+        Shape::Cuboid { min, max, ref cuts } => {
+            let enter = max - start;
+            let mut along = enter.min_element();
+            let mut leave = (min - start).max_element();
+            let mut normal = Vec3::ZERO;
+            normal[enter.min_position()] = 1.0;
+            for cut in cuts {
+                let speed = cut.normal.element_sum();
+                let at = (cut.reach - cut.normal.dot(start)) / speed;
+                if speed < 0.0 {
+                    leave = leave.max(at);
+                } else if at < along {
+                    along = at;
+                    normal = cut.normal.normalize();
+                }
+            }
+            (along > leave).then_some(Hit { along, normal })
+        }
+        Shape::Ellipsoid { center, radii } => {
+            let direction = Vec3::ONE / radii;
+            let offset = (start - center) / radii;
+            let along = larger_root(
+                direction.length_squared(),
+                offset.dot(direction),
+                offset.length_squared() - 1.0,
+            )?;
+            let normal = ((start + along - center) / (radii * radii)).normalize();
+            Some(Hit { along, normal })
+        }
+        Shape::Cylinder {
+            base,
+            axis,
+            radius,
+            length,
+        } => {
+            let mut across = Vec3::ONE;
+            across[axis] = 0.0;
+            let offset = (start - base) * across;
+            let cap = base[axis] + length - start[axis];
+            if (offset + cap * across).length() <= radius {
+                let mut normal = Vec3::ZERO;
+                normal[axis] = 1.0;
+                return Some(Hit { along: cap, normal });
+            }
+            let along = larger_root(
+                2.0,
+                offset.dot(across),
+                offset.length_squared() - radius * radius,
+            )?;
+            let reach = start[axis] + along - base[axis];
+            (0.0..=length).contains(&reach).then(|| Hit {
+                along,
+                normal: ((offset + along * across) / radius).normalize(),
+            })
+        }
+        Shape::Capsule { from, to, radius } => {
+            let bone = to - from;
+            let offset = start - from;
+            let bone_sq = bone.length_squared().max(1e-4);
+            let (ray_on_bone, offset_on_bone) =
+                (bone.element_sum() / bone_sq, offset.dot(bone) / bone_sq);
+            let direction = Vec3::ONE - bone * ray_on_bone;
+            let across = offset - bone * offset_on_bone;
+            let side = larger_root(
+                direction.length_squared(),
+                across.dot(direction),
+                across.length_squared() - radius * radius,
+            )
+            .filter(|along| (0.0..=1.0).contains(&(offset_on_bone + along * ray_on_bone)));
+            let ends = [from, to].map(|center| {
+                let offset = start - center;
+                larger_root(
+                    3.0,
+                    offset.element_sum(),
+                    offset.length_squared() - radius * radius,
+                )
+            });
+            let along = [side, ends[0], ends[1]]
+                .into_iter()
+                .flatten()
+                .max_by(f32::total_cmp)?;
+            let point = start + along;
+            let on_bone = ((point - from).dot(bone) / bone_sq).clamp(0.0, 1.0);
+            Some(Hit {
+                along,
+                normal: (point - from - bone * on_bone).normalize(),
+            })
+        }
+    }
+}
+
+/// Larger solution of a t^2 + 2 b t + c = 0.
+fn larger_root(a: f32, b: f32, c: f32) -> Option<f32> {
+    let discriminant = b * b - a * c;
+    (a > 1e-6 && discriminant >= 0.0).then(|| (discriminant.sqrt() - b) / a)
+}

@@ -1,0 +1,22 @@
+[tools]
+rust = { version = "1.100.1", targets = "wasm32-unknown-unknown", components = "clippy,rustfmt" }
+bun = "1.4.5"
+"github:wasm-bindgen/wasm-bindgen" = "0.2.130"
+"github:WebAssembly/binaryen" = "version_134"
+
+[tasks.play]
+description = "Run the game in a native window"
+run = "cargo run --release"
+
+[tasks.web]
+description = "Build dist/snowfear.html, one file that runs in any browser"
+run = [
+    "cargo build --release --target wasm32-unknown-unknown",
+    "wasm-bindgen --target no-modules --no-typescript --out-dir target/web target/wasm32-unknown-unknown/release/snowfear.wasm",
+    "wasm-opt -Oz --enable-bulk-memory --enable-reference-types --enable-multivalue --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals -o target/web/snowfear.wasm target/web/snowfear_bg.wasm",
+    "bun web/pack.ts",
+]
+
+[tasks.check]
+description = "Formatting and lints"
+run = ["cargo fmt --check", "cargo clippy -- -D warnings"]

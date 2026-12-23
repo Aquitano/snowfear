@@ -1,0 +1,369 @@
+//! The train as it looks from outside. x = 69 is the side facing the viewer.
+
+use super::{
+    models::{CAR, FLOOR},
+    palette::*,
+    raster::{Cut, Material, Model, Texture, cut, plain, textured},
+};
+
+const NEAR: f32 = 69.0;
+const FAR: f32 = -5.0;
+const ROOF: f32 = 80.0;
+
+const ARMOUR: Material = textured(HULL, Texture::Plates(36.0, 17.0))
+    .grimy(0.8)
+    .rusty(0.42)
+    .snowed(0.5);
+const FRAME: Material = plain(IRON).grimy(0.7).rusty(0.4);
+const UNDERSIDE: Material = plain(COAL).snowed(0.25);
+const LOUVRES: Material = textured(IRON, Texture::Folds(3.0)).grimy(0.6).rusty(0.3);
+const STRIPE: Material = textured(OCHRE, Texture::Flaking(HULL)).grimy(0.9);
+const HAZARD: Material = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.7);
+const ROOF_GEAR: Material = plain(IRON).grimy(0.7).rusty(0.35).snowed(0.6);
+const COLD_LAMP: Material = textured(COLD_LIGHT, Texture::Glowing);
+
+const NEAR_CHAMFER: Cut = cut([1.0, 0.0, 1.0], [NEAR, 0.0, 64.0]);
+const FAR_CHAMFER: Cut = cut([-1.0, 0.0, 1.0], [FAR, 0.0, 64.0]);
+const TUCK: Cut = cut([1.0, 0.0, -0.5], [NEAR, 0.0, 24.0]);
+
+fn bogie(model: Model, y: f32) -> Model {
+    model
+        .cuboid([54.0, y - 20.0, 5.0], [63.0, y + 20.0, 10.0], FRAME)
+        .cylinder([57.0, y - 11.0, 7.0], 0, 7.0, 6.0, plain(IRON).snowed(0.4))
+        .cylinder([57.0, y + 11.0, 7.0], 0, 7.0, 6.0, plain(IRON).snowed(0.4))
+        .cylinder([63.0, y - 11.0, 7.0], 0, 2.5, 1.5, plain(RUST))
+        .cylinder([63.0, y + 11.0, 7.0], 0, 2.5, 1.5, plain(RUST))
+}
+
+/// Painted digits, 3 by 5 blocks each, read from left to right by the viewer.
+fn stencil(model: Model, digits: &[u8], y: f32, z: f32) -> Model {
+    const SHAPES: [u16; 10] = [
+        0b111_101_101_101_111,
+        0b010_110_010_010_111,
+        0b111_001_111_100_111,
+        0b111_001_011_001_111,
+        0b101_101_111_001_001,
+        0b111_100_111_001_111,
+        0b111_100_111_101_111,
+        0b111_001_010_010_010,
+        0b111_101_111_101_111,
+        0b111_101_111_001_111,
+    ];
+    let paint = plain(LINEN).grimy(1.0);
+    let size = 2.2;
+    let mut model = model;
+    for (place, digit) in digits.iter().enumerate() {
+        for block in (0..15).filter(|block| SHAPES[*digit as usize] >> (14 - block) & 1 == 1) {
+            let left = y - (place as f32 * 4.0 + (block % 3) as f32) * size;
+            let top = z - (block / 3) as f32 * size;
+            model = model.cuboid(
+                [NEAR, left - size, top - size],
+                [NEAR + 0.3, left, top],
+                paint,
+            );
+        }
+    }
+    model
+}
+
+/// A whole car. `number` is painted on its side.
+pub fn closed_car(number: u8, lit: bool) -> Model {
+    let glass = if lit {
+        textured(LAMPLIGHT, Texture::Glowing)
+    } else {
+        plain(GLASS).grimy(0.5).snowed(0.35)
+    };
+    let mut model = Model::new()
+        .cuboid([2.0, 2.0, 1.0], [56.0, CAR, 12.0], UNDERSIDE)
+        .carved(
+            [2.0, -14.0, 10.0],
+            [62.0, -2.0, 72.0],
+            &[
+                cut([1.0, 0.0, 1.0], [62.0, 0.0, 58.0]),
+                cut([-1.0, 0.0, 1.0], [2.0, 0.0, 58.0]),
+            ],
+            textured(RUBBER, Texture::Folds(4.0)).snowed(0.3),
+        )
+        .carved(
+            [FAR, -2.0, 9.0],
+            [NEAR, CAR + 2.0, ROOF],
+            &[NEAR_CHAMFER, FAR_CHAMFER, TUCK],
+            ARMOUR,
+        )
+        .cuboid(
+            [NEAR, -2.0, 60.0],
+            [NEAR + 1.5, CAR + 2.0, 63.0],
+            FRAME.snowed(0.5),
+        )
+        .cuboid([NEAR, -2.0, 27.0], [NEAR + 0.4, CAR + 2.0, 32.0], STRIPE)
+        .cylinder([NEAR, -2.0, 20.5], 1, 1.7, CAR + 4.0, FRAME)
+        .cylinder(
+            [NEAR - 2.0, -2.0, 15.5],
+            1,
+            1.5,
+            100.0,
+            plain(RUST).grimy(0.6),
+        );
+    for y in [-2.0, 32.0, 65.0, 96.0, 127.0, CAR - 1.0] {
+        model = model.cuboid([NEAR, y, 24.0], [NEAR + 2.0, y + 3.0, 62.0], FRAME);
+    }
+    for y in [9.0, 42.0, 74.0] {
+        model = model
+            .cuboid([NEAR, y - 2.0, 37.0], [NEAR + 1.6, y + 18.0, 54.0], FRAME)
+            .cuboid([NEAR + 1.6, y, 39.0], [NEAR + 2.0, y + 16.0, 52.0], glass)
+            .cuboid(
+                [NEAR + 1.6, y + 7.5, 39.0],
+                [NEAR + 2.4, y + 8.5, 52.0],
+                FRAME,
+            );
+    }
+    model = model
+        .cuboid(
+            [NEAR - 6.0, 4.0, 11.0],
+            [NEAR + 3.0, 28.0, 22.0],
+            LOUVRES.snowed(0.4),
+        )
+        .cuboid(
+            [NEAR - 6.0, 66.0, 11.0],
+            [NEAR + 3.0, 92.0, 22.0],
+            FRAME.snowed(0.45),
+        )
+        .cuboid(
+            [NEAR + 3.0, 78.0, 13.0],
+            [NEAR + 3.6, 79.5, 21.0],
+            plain(BRASS),
+        )
+        // The side door, its lamp and its step.
+        .cuboid([NEAR, 98.0, 10.0], [NEAR + 2.5, 126.0, 57.0], FRAME)
+        .cuboid(
+            [NEAR + 2.5, 101.0, 12.0],
+            [NEAR + 3.0, 123.0, 54.0],
+            textured(HULL, Texture::Plates(11.0, 40.0))
+                .grimy(0.8)
+                .rusty(0.4)
+                .snowed(0.3),
+        )
+        .cuboid([NEAR + 3.0, 105.0, 38.0], [NEAR + 3.4, 119.0, 49.0], glass)
+        .cuboid([NEAR + 3.0, 101.0, 12.0], [NEAR + 3.3, 123.0, 16.0], HAZARD)
+        .cuboid(
+            [NEAR + 3.0, 103.0, 24.0],
+            [NEAR + 4.5, 105.0, 33.0],
+            plain(BRASS),
+        )
+        .cuboid([NEAR, 106.0, 57.0], [NEAR + 5.0, 118.0, 59.5], COLD_LAMP)
+        .cuboid(
+            [NEAR - 2.0, 100.0, 4.0],
+            [NEAR + 6.0, 124.0, 7.0],
+            textured(IRON, Texture::Folds(3.0)).rusty(0.4).snowed(0.4),
+        )
+        .cuboid(
+            [NEAR - 1.0, 40.0, 11.0],
+            [NEAR + 1.5, 45.0, 13.5],
+            COLD_LAMP,
+        )
+        // On the roof.
+        .cuboid([14.0, 14.0, ROOF], [44.0, 48.0, ROOF + 8.0], ROOF_GEAR)
+        .cuboid([44.0, 18.0, ROOF + 1.0], [44.6, 44.0, ROOF + 6.0], LOUVRES)
+        .cylinder([49.0, 0.0, ROOF + 1.5], 1, 2.4, CAR - 2.0, ROOF_GEAR)
+        .cylinder([6.0, 0.0, ROOF + 1.0], 1, 2.0, CAR - 2.0, ROOF_GEAR)
+        .cylinder([28.0, 70.0, ROOF], 2, 8.0, 5.0, ROOF_GEAR)
+        .cylinder([28.0, 92.0, ROOF], 2, 8.0, 5.0, ROOF_GEAR)
+        .cuboid([16.0, 110.0, ROOF], [40.0, 134.0, ROOF + 5.0], ROOF_GEAR)
+        // Seen from behind on the last car.
+        .cuboid([18.0, CAR + 2.0, 12.0], [48.0, CAR + 3.5, 58.0], FRAME)
+        .cuboid([21.0, CAR + 3.5, 12.0], [45.0, CAR + 4.0, 55.0], ARMOUR)
+        .cuboid([56.0, CAR + 2.0, 44.0], [62.0, CAR + 4.0, 50.0], plain(RED));
+    model = stencil(model, &[0, number], 145.0, 52.0);
+    bogie(bogie(model, 24.0), CAR - 24.0)
+}
+
+/// A locked car while the player is inside the train, cut low so that it hides nothing.
+pub fn locked_car() -> Model {
+    let top = FLOOR + 8.0;
+    let model = Model::new()
+        .cuboid([2.0, 2.0, 1.0], [56.0, CAR, 12.0], UNDERSIDE)
+        .carved([FAR, -2.0, 9.0], [NEAR, CAR + 2.0, top], &[TUCK], ARMOUR)
+        .cuboid(
+            [0.0, 2.0, top],
+            [64.0, CAR - 2.0, top + 0.5],
+            plain(COAL).snowed(0.55),
+        )
+        .carved(
+            [2.0, CAR + 2.0, 10.0],
+            [62.0, CAR + 14.0, top],
+            &[],
+            textured(RUBBER, Texture::Folds(4.0)).snowed(0.3),
+        );
+    bogie(bogie(model, 24.0), CAR - 24.0)
+}
+
+const TIP: f32 = -232.0;
+
+/// The engine ahead of the first car. Its plough is half torn off until it is repaired.
+pub fn engine(has_plough: bool) -> Model {
+    let rake = cut([0.0, -28.0, 104.0], [0.0, -84.0, 90.0]);
+    let near_taper = cut([80.0, -14.0, 0.0], [NEAR + 2.0, -112.0, 0.0]);
+    let far_taper = cut([-80.0, -14.0, 0.0], [FAR - 2.0, -112.0, 0.0]);
+    let near_chamfer = cut([1.0, 0.0, 1.0], [NEAR + 2.0, 0.0, 70.0]);
+    let far_chamfer = cut([-1.0, 0.0, 1.0], [FAR - 2.0, 0.0, 70.0]);
+    let raised = cut([0.0, -28.0, 104.0], [0.0, -84.0, 91.0]);
+    let lip = cut([0.0, -100.0, 60.0], [0.0, -206.0, 57.0]);
+    let mut model = Model::new()
+        .cuboid([4.0, TIP + 10.0, 1.0], [56.0, -4.0, 12.0], UNDERSIDE)
+        .carved(
+            [2.0, -16.0, 10.0],
+            [62.0, -1.0, 72.0],
+            &[cut([1.0, 0.0, 1.0], [62.0, 0.0, 58.0])],
+            textured(RUBBER, Texture::Folds(4.0)).snowed(0.3),
+        )
+        .carved(
+            [FAR - 2.0, TIP, 10.0],
+            [NEAR + 2.0, -14.0, 90.0],
+            &[
+                rake,
+                lip,
+                near_taper,
+                far_taper,
+                near_chamfer,
+                far_chamfer,
+                TUCK,
+            ],
+            ARMOUR,
+        )
+        // Visor and marker strips lie flush on the raked bow.
+        .carved(
+            [12.0, -128.0, 40.0],
+            [52.0, -104.0, 91.0],
+            &[raised],
+            plain(GLASS).grimy(0.3).snowed(0.2),
+        )
+        .carved(
+            [28.0, -204.0, 30.0],
+            [36.0, -134.0, 91.0],
+            &[raised],
+            HAZARD,
+        )
+        // Machinery along the back.
+        .carved(
+            [12.0, -80.0, 90.0],
+            [52.0, -22.0, 101.0],
+            &[
+                cut([1.0, 0.0, 1.0], [52.0, 0.0, 95.0]),
+                cut([-1.0, 0.0, 1.0], [12.0, 0.0, 95.0]),
+            ],
+            textured(HULL, Texture::Plates(18.0, 14.0))
+                .grimy(0.8)
+                .rusty(0.4)
+                .snowed(0.55),
+        )
+        .cuboid(
+            [22.0, -72.0, 101.0],
+            [42.0, -54.0, 104.0],
+            LOUVRES.snowed(0.2),
+        )
+        .cuboid(
+            [22.0, -46.0, 101.0],
+            [42.0, -28.0, 104.0],
+            LOUVRES.snowed(0.2),
+        )
+        // Along the flank.
+        .cuboid(
+            [NEAR + 2.0, -108.0, 62.0],
+            [NEAR + 3.5, -14.0, 65.0],
+            FRAME.snowed(0.5),
+        )
+        .cuboid(
+            [NEAR + 2.0, -110.0, 27.0],
+            [NEAR + 2.4, -14.0, 32.0],
+            STRIPE,
+        )
+        .cylinder([NEAR + 3.0, -122.0, 19.0], 1, 4.0, 104.0, FRAME.snowed(0.3))
+        .cylinder(
+            [NEAR + 2.0, -104.0, 36.5],
+            1,
+            1.8,
+            90.0,
+            plain(RUST).grimy(0.6),
+        );
+    for y in [-106.0, -76.0, -46.0, -17.0] {
+        model = model
+            .cuboid([NEAR + 2.0, y, 24.0], [NEAR + 4.0, y + 3.0, 64.0], FRAME)
+            .cuboid(
+                [NEAR, y - 1.0, 14.0],
+                [NEAR + 8.0, y + 4.0, 24.0],
+                FRAME.snowed(0.4),
+            );
+    }
+    for y in [-99.0, -69.0] {
+        model = model
+            .cuboid(
+                [NEAR + 2.0, y - 2.0, 40.0],
+                [NEAR + 3.5, y + 20.0, 60.0],
+                FRAME,
+            )
+            .cuboid([NEAR + 3.5, y, 42.0], [NEAR + 4.0, y + 18.0, 58.0], LOUVRES);
+    }
+    model = model
+        .cuboid([NEAR + 2.0, -40.0, 40.0], [NEAR + 3.0, -22.0, 60.0], FRAME)
+        .cuboid([NEAR + 3.0, -38.0, 14.0], [NEAR + 4.5, -36.0, 62.0], FRAME)
+        .cuboid([NEAR + 3.0, -26.0, 14.0], [NEAR + 4.5, -24.0, 62.0], FRAME);
+    for rung in 0..8 {
+        let z = 17.0 + rung as f32 * 6.0;
+        model = model.cuboid([NEAR + 3.5, -37.0, z], [NEAR + 4.5, -25.0, z + 1.2], FRAME);
+    }
+    // Headlamps in the taper of the bow.
+    model = model
+        .cuboid([50.0, -192.0, 32.0], [61.0, -168.0, 46.0], FRAME)
+        .cuboid([61.0, -189.0, 35.0], [62.0, -171.0, 43.0], COLD_LAMP)
+        .cuboid([58.0, -72.0, 76.0], [66.0, -62.0, 82.0], FRAME)
+        .cuboid([66.0, -71.0, 77.0], [66.6, -63.0, 81.0], COLD_LAMP);
+    for y in [-34.0, -78.0, -122.0] {
+        model = bogie(model, y);
+    }
+    plough(model, has_plough)
+}
+
+fn plough(model: Model, is_whole: bool) -> Model {
+    let near = cut([58.0, -40.0, 0.0], [82.0, -204.0, 0.0]);
+    let far = cut([-58.0, -40.0, 0.0], [-18.0, -204.0, 0.0]);
+    let slope = cut([0.0, -26.0, 76.0], [0.0, -196.0, 40.0]);
+    let blade = plain(IRON).grimy(0.8).rusty(0.75).snowed(0.4);
+    let broken = model
+        .carved(
+            [-20.0, -272.0, 0.0],
+            [30.0, -196.0, 40.0],
+            &[near, far, slope],
+            blade,
+        )
+        .carved(
+            [30.0, -222.0, 0.0],
+            [60.0, -196.0, 22.0],
+            &[near, cut([1.0, 0.0, 1.6], [30.0, 0.0, 22.0])],
+            blade,
+        );
+    if !is_whole {
+        return broken
+            .capsule([44.0, -218.0, 12.0], [70.0, -224.0, 3.0], 1.6, blade)
+            .carved(
+                [62.0, -240.0, 0.0],
+                [88.0, -220.0, 12.0],
+                &[cut([0.6, 0.4, 1.0], [72.0, -230.0, 10.0])],
+                blade,
+            );
+    }
+    broken
+        .carved(
+            [30.0, -272.0, 0.0],
+            [82.0, -194.0, 41.0],
+            &[near, cut([0.0, -26.0, 76.0], [0.0, -196.0, 41.0])],
+            textured(IRON, Texture::Plates(18.0, 14.0))
+                .grimy(0.4)
+                .snowed(0.25),
+        )
+        .carved(
+            [30.0, -214.0, 0.0],
+            [82.0, -206.0, 42.0],
+            &[near, cut([0.0, -26.0, 76.0], [0.0, -196.0, 42.0])],
+            HAZARD,
+        )
+}

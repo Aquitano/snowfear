@@ -1,0 +1,96 @@
+//! World space is measured in tiles: +x runs to the lower right of the screen, +y to the lower left.
+//! The train lies along y with its nose at y = 0, so it drives towards the upper right.
+
+use bevy::{prelude::*, sprite::Anchor};
+
+pub const HALF_TILE: Vec2 = Vec2::new(16.0, 8.0);
+
+/// Tile position of an entity, plus its height above the ground in pixels.
+#[derive(Component, Clone, Copy, Default)]
+pub struct Pos {
+    pub tile: Vec2,
+    pub height: f32,
+}
+
+impl Pos {
+    pub const fn new(x: f32, y: f32, height: f32) -> Self {
+        Self {
+            tile: Vec2::new(x, y),
+            height,
+        }
+    }
+}
+
+/// Draw order groups. Nothing behind the train ever overlaps something in front of it, so each side
+/// sorts on its own.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub enum Layer {
+    Ground,
+    FarSide,
+    Train,
+    TrainFront,
+    NearSide,
+}
+
+/// Added to the sort depth, in tiles.
+#[derive(Component, Clone, Copy, Default)]
+pub struct Nudge(pub f32);
+
+pub fn project(tile: Vec2, height: f32) -> Vec2 {
+    Vec2::new(
+        (tile.x - tile.y) * HALF_TILE.x,
+        height - (tile.x + tile.y) * HALF_TILE.y,
+    )
+}
+
+/// Turns a screen direction (x right, y up) into the tile direction that moves the same way.
+pub fn screen_to_tile_direction(screen: Vec2) -> Vec2 {
+    Vec2::new(screen.x - screen.y, -screen.x - screen.y).normalize_or_zero()
+}
+
+fn depth(tile: Vec2, layer: Layer, nudge: f32) -> f32 {
+    let base = match layer {
+        Layer::Ground => 0.0,
+        Layer::FarSide => 100.0,
+        Layer::Train => 200.0,
+        Layer::TrainFront => 300.0,
+        Layer::NearSide => 400.0,
+    };
+    base + (tile.x + tile.y + nudge + 60.0) * 0.5
+}
+
+pub fn place_sprites(
+    mut sprites: Query<(
+        &Pos,
+        &Layer,
+        Option<&Nudge>,
+        &mut Transform,
+        Option<&mut Mesh2d>,
+    )>,
+) {
+    for (pos, layer, nudge, mut transform, mut mesh) in &mut sprites {
+        let at = project(pos.tile, pos.height).round();
+        let nudge = nudge.map_or(0.0, |nudge| nudge.0);
+        let target = at.extend(depth(pos.tile, *layer, nudge));
+        set_place(&mut transform, mesh.as_mut(), target);
+    }
+}
+
+/// Moves a sprite and keeps its draw order right. Bevy 0.20 sorts a sprite again only when its mesh
+/// or material changes, so a new depth has to mark the mesh.
+pub fn set_place(transform: &mut Mut<Transform>, mesh: Option<&mut Mut<Mesh2d>>, target: Vec3) {
+    if transform.translation == target {
+        return;
+    }
+    if transform.translation.z != target.z
+        && let Some(mesh) = mesh
+    {
+        mesh.set_changed();
+    }
+    transform.translation = target;
+}
+
+/// Anchor that puts `origin` (pixels from the top left of the image) on the entity position.
+pub fn anchor_at(origin: Vec2, size: Vec2) -> Anchor {
+    Anchor(Vec2::new(origin.x / size.x - 0.5, 0.5 - origin.y / size.y))
+}
