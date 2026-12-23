@@ -191,9 +191,7 @@ pub fn hunt(
                     run.coal += stolen;
                 }
                 run.intruder = None;
-                say.write(Say::new(
-                    "It comes apart like wet snow. There is coal inside it, still black.",
-                ));
+                say.write(Say::new("It breaks apart. Coal spills out."));
             }
             continue;
         }
@@ -246,7 +244,7 @@ pub fn hunt(
                             menus.0[*helper].look_up();
                             say.write(Say::to(
                                 *helper,
-                                format!("It has {}. Hit it.", NAMES[player.who]),
+                                format!("{} is caught. Strike it.", NAMES[player.who]),
                             ));
                         }
                         Mood::Holding(HOLD_SECONDS, player.who)

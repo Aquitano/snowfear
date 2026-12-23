@@ -79,14 +79,10 @@ impl Kit {
 
     pub fn about(self) -> &'static str {
         match self {
-            Kit::Signalman => {
-                "Your first job. 3 flares, which they keep away from, and a bell line that rings and trips whatever crosses it."
-            }
-            Kit::Stoker => {
-                "Your last job. 1 flare and 2 fire cans. A can warms you for half a minute outside. They come to look at it."
-            }
+            Kit::Signalman => "3 flares and a bell line that rings and trips whatever crosses it.",
+            Kit::Stoker => "1 flare, 2 fire cans.",
             Kit::Trapper => {
-                "Your father's. 1 flare, a fire can they come to look at, and a bell line to trip them on the way."
+                "1 flare, a fire can they come to look at, and a bell line to trip them on the way."
             }
         }
     }
@@ -200,16 +196,16 @@ pub fn use_gear(
                 other.can_hand_over(player.aboard, pos.tile) && run.crew[other.who].count(gear) > 0
             });
             let Some(lender) = lender else {
-                tell(format!("No {} left.", gear.name()));
+                tell(format!("No {}.", gear.name()));
                 continue;
             };
             *run.crew[lender.who].count_mut(gear) -= 1;
             *run.crew[who].count_mut(gear) += 1;
             cues.write(By(who, Cue::PickUp));
-            tell(format!("{} hands you a {}.", lender.name(), gear.name()));
+            tell(format!("{} gives you a {}.", lender.name(), gear.name()));
             say.write(Say::to(
                 lender.who,
-                format!("{} takes a {} from your belt.", NAMES[who], gear.name()),
+                format!("{} takes your {}.", NAMES[who], gear.name()),
             ));
             continue;
         }
@@ -218,7 +214,7 @@ pub fn use_gear(
                 && (target.action == Some(Action::Belonging)
                     || strangers.iter().any(|stranger| stranger.aboard));
             if !is_held_to_something {
-                tell("Not in here. One fire aboard is enough.".into());
+                tell("Not aboard. One fire is enough.".into());
             }
             continue;
         }
@@ -234,7 +230,7 @@ pub fn use_gear(
             }
             Gear::FireCan => {
                 cues.write(By(who, Cue::FireLit));
-                tell("The coal catches. It will burn for half a minute.".into());
+                tell("The fire catches.".into());
                 light_can(&mut commands, &art, ahead);
             }
             Gear::BellLine => {

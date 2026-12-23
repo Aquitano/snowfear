@@ -23,39 +23,34 @@ use crate::{
 const NAME: &str = "Hanne";
 
 const MEETING: [&str; 3] = [
-    "My name is Voss. I used to walk this line and check the bolts. I left home nine days ago.",
-    "I am trying to get to my sister in Lauben. It is past the Gap, if it is still there.",
-    "I burned my left hand on a kettle. It looks worse than it is. I can shovel with the right.",
+    "I'm Hanne Voss. I checked this line. I left home nine days ago.",
+    "My sister lives past the Gap in Lauben.",
+    "I burned my left hand. I can still shovel.",
 ];
-const TAKEN: &str = "Thank you. I do not need much room.";
-const WARM: &str = "It is warm in here. I had forgotten I own ears.";
-const CARRIED: &str = "You are heavier than you look. I had to leave your bag.";
+const TAKEN: &str = "Thank you. I need little room.";
+const WARM: &str = "Warm in here. I had forgotten my ears.";
+const CARRIED: &str = "You're heavier than you look. I left your bag.";
 /// What she did in the dark, one for each tunnel.
 const WORK: [&str; 5] = [
-    "I get up after a tunnel and feel the wall. If it is wet, the roof is going. It is dry.",
-    "I swept the ash out while it was dark. It gives the good hand something to do.",
-    "Ten days now. I slept for an hour, and for once I took my boots off.",
-    "The burn is closing. By Lauben I shall have two hands again.",
-    "I wound my watch in there. That is how I know I was not asleep.",
+    "After a tunnel, I feel the wall. It is dry.",
+    "I swept the ash out. The good hand needed work.",
+    "Ten days. I slept an hour with my boots off.",
+    "The burn is closing. I may have two hands in Lauben.",
+    "I wound my watch in there. I was awake.",
 ];
-const NO_COURSE: &str =
-    "You choose. I have been to every place on this line, and I was cold in all of them.";
-const AT_A_STOP: &str = "I want some air, and to see who is out there. Mostly it is nobody.";
-const GOODBYE: &str = "Go on. Do not let the stove go out on my account.";
-pub const AT_THE_END: &str = "Hanne Voss asks if she may stay until it is light.";
+const NO_COURSE: &str = "You choose. Every stop on this line is cold.";
+const AT_A_STOP: &str = "I need air. There is usually nobody out there.";
+const GOODBYE: &str = "Go on. Keep the stove lit.";
+pub const AT_THE_END: &str = "Hanne asks to stay until dawn.";
 
 fn about(to: Destination) -> &'static str {
     match to {
-        Destination::Stop(Stop::Halt) => {
-            "Halt 14. They let me paint the sign there once. Only once."
-        }
-        Destination::Stop(Stop::Post) => {
-            "The weather post. They used to ring every morning to tell us it was cold."
-        }
+        Destination::Stop(Stop::Halt) => "Halt 14. I painted that sign once.",
+        Destination::Stop(Stop::Post) => "The weather post. They rang every morning.",
         Destination::Stop(Stop::ColdStore) => {
-            "The cold store. In summer we used to find reasons to go in there."
+            "The cold store. In summer, we found reasons to go inside."
         }
-        Destination::Gap => "My sister will say I am late. She says it when I am early.",
+        Destination::Gap => "My sister will call me late. She always does.",
     }
 }
 
@@ -194,10 +189,8 @@ impl Run {
     /// What holding the key on her does.
     pub fn guest_offer(&self) -> Option<&'static str> {
         match self.guest.stage {
-            Stage::Waiting if self.guest.heard > 0 => Some("Take her along"),
-            Stage::Aboard if matches!(self.journey, Journey::Docked(_)) => {
-                Some("Ask her to get off")
-            }
+            Stage::Waiting if self.guest.heard > 0 => Some("Invite aboard"),
+            Stage::Aboard if matches!(self.journey, Journey::Docked(_)) => Some("Ask her off"),
             _ => None,
         }
     }
@@ -372,7 +365,7 @@ pub fn talk(
         }
         let (stage, answer) = match run.guest.stage {
             Stage::Waiting => (Stage::Following, Say::by(NAME, TAKEN)),
-            _ => (Stage::Leaving, Say::new("She nods and picks up her case.")),
+            _ => (Stage::Leaving, Say::new("She picks up her case.")),
         };
         run.guest.stage = stage;
         commands.entity(entity).remove::<Action>();
@@ -402,7 +395,7 @@ pub fn take_gift(
         run.scrap += 1;
         commands.entity(entity).despawn();
         cues.write(By(player.who, Cue::PickUp));
-        say.write(Say::new("A pipe clamp, mended with wire. 1 scrap."));
+        say.write(Say::new("Wire-repaired clamp. 1 scrap."));
     }
 }
 

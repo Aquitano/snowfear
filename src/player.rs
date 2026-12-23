@@ -307,7 +307,7 @@ pub fn swing(
                 effects.jolt(who, 1.5);
                 effects.jolt(other.who, 1.5);
                 cues.write(By(who, Cue::Hit));
-                say.write(Say::to(who, format!("That was {}.", NAMES[other.who])));
+                say.write(Say::to(who, format!("You hit {}.", NAMES[other.who])));
             }
         }
         if aboard {
@@ -399,9 +399,9 @@ pub fn use_bag(
         match taker {
             Some(other) => {
                 run.crew[other.who].bag.push(loot);
-                let line = format!("{} hands you {}.", NAMES[who], loot.name());
+                let line = format!("{} gives you {}.", NAMES[who], loot.name());
                 say.write(Say::to(other.who, line));
-                let line = format!("You hand {} {}.", other.name(), loot.name());
+                let line = format!("You give {} {}.", other.name(), loot.name());
                 say.write(Say::to(who, line));
             }
             None => {
@@ -490,10 +490,7 @@ pub fn help_up(
         helper.tally.helped += 1;
         say.write(Say::to(
             player.who,
-            format!(
-                "{} pulls you up. Some of the warmth is not yours.",
-                NAMES[by]
-            ),
+            format!("{} pulls you up. You share the warmth.", NAMES[by]),
         ));
     }
 }

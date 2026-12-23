@@ -54,8 +54,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: floor(1.55, 5.7),
         spots: &[floor(1.55, 7.2), floor(3.45, 4.4)],
         name: "chair",
-        note: "Your chair. One leg is short, so there is a folded ticket under it.",
-        wrong_note: "Your chair. It stands perfectly level.",
+        note: "One leg is short. A ticket props it up.",
+        wrong_note: "One leg is short. A coin props it up.",
     },
     Belonging {
         car: 0,
@@ -63,8 +63,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: floor(3.45, 2.5),
         spots: &[floor(3.45, 3.6), floor(0.5, 7.6)],
         name: "crate",
-        note: "Tinned pears. Eleven left. You have been saving them.",
-        wrong_note: "Tinned pears. Eleven left. The lid has no nails in it.",
+        note: "Tinned pears. Eleven left. Three nails in the lid.",
+        wrong_note: "Tinned pears. Eleven left. Four nails in the lid.",
     },
     Belonging {
         car: 0,
@@ -72,8 +72,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: floor(3.4, 5.6),
         spots: &[floor(3.4, 8.4), floor(1.5, 4.4)],
         name: "boots",
-        note: "Your dry pair. The left lace is a bit of wire.",
-        wrong_note: "Your dry pair. Two left feet.",
+        note: "Dry pair. The left lace is wire.",
+        wrong_note: "Dry pair. The right lace is wire.",
     },
     Belonging {
         car: 0,
@@ -82,7 +82,7 @@ pub static BELONGINGS: &[Belonging] = &[
         spots: &[wall(8.65, 6.0)],
         name: "coat",
         note: "A conductor's coat. The third button is missing.",
-        wrong_note: "A conductor's coat. Every button is there.",
+        wrong_note: "A conductor's coat. The fourth button is missing.",
     },
     Belonging {
         car: 0,
@@ -90,8 +90,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: Pos::new(0.55, 6.45, FLOOR + 19.5),
         spots: &[floor(3.45, 7.8), floor(3.5, 1.6)],
         name: "lantern",
-        note: "The glass is cracked. The flame leans over in every bend.",
-        wrong_note: "The flame stands straight up. It gives no heat.",
+        note: "The glass is cracked. The flame leans left.",
+        wrong_note: "The glass is clear. The flame leans left.",
     },
     Belonging {
         car: 1,
@@ -99,8 +99,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: floor(1.55, 12.6),
         spots: &[floor(3.45, 13.4), floor(1.5, 17.4)],
         name: "stool",
-        note: "Somebody carved M.K. into the seat, before your time.",
-        wrong_note: "The seat is smooth.",
+        note: "M.K. is carved into the seat.",
+        wrong_note: "M.L. is carved into the seat.",
     },
     Belonging {
         car: 1,
@@ -108,8 +108,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: floor(0.5, 15.4),
         spots: &[floor(0.5, 17.6), floor(3.4, 15.6)],
         name: "radio",
-        note: "Static, and slow tapping underneath. It has never stopped.",
-        wrong_note: "Static. The tapping has stopped.",
+        note: "Static. Slow tapping underneath.",
+        wrong_note: "Static. Fast tapping underneath.",
     },
     Belonging {
         car: 1,
@@ -117,8 +117,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: floor(3.45, 11.5),
         spots: &[floor(3.45, 17.6), floor(0.5, 14.4)],
         name: "cactus",
-        note: "Alive, against all advice. It leans towards the light.",
-        wrong_note: "It leans towards you.",
+        note: "Alive. It leans toward the window.",
+        wrong_note: "Alive. It leans toward the door.",
     },
     Belonging {
         car: 1,
@@ -127,7 +127,7 @@ pub static BELONGINGS: &[Belonging] = &[
         spots: &[floor(3.45, 12.5), floor(0.5, 18.5)],
         name: "ash bucket",
         note: "Ash from this morning. Still warm.",
-        wrong_note: "Ash from this morning. Cold as a rail.",
+        wrong_note: "Ash from this morning. Cold.",
     },
     Belonging {
         car: 1,
@@ -135,8 +135,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: wall(14.4, 5.0),
         spots: &[wall(16.6, 5.0)],
         name: "picture",
-        note: "A lake in summer. One boat.",
-        wrong_note: "A lake in summer. Two boats.",
+        note: "A summer lake. One boat.",
+        wrong_note: "A summer lake. Two boats.",
     },
     Belonging {
         car: 2,
@@ -144,8 +144,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: wall(24.5, 10.0),
         spots: &[wall(26.7, 10.0)],
         name: "clock",
-        note: "Four minutes slow. You like it that way.",
-        wrong_note: "It shows exactly the right time.",
+        note: "Four minutes slow.",
+        wrong_note: "Three minutes slow.",
     },
     Belonging {
         car: 2,
@@ -153,8 +153,8 @@ pub static BELONGINGS: &[Belonging] = &[
         home: floor(0.5, 23.5),
         spots: &[floor(3.45, 23.5), floor(0.5, 26.5)],
         name: "crate",
-        note: "Signal lamps in straw. One is broken.",
-        wrong_note: "Signal lamps in straw. The straw is damp and warm.",
+        note: "Signal lamps in straw. One cracked.",
+        wrong_note: "Signal lamps in straw. None cracked.",
     },
 ];
 

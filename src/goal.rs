@@ -24,48 +24,40 @@ pub fn goal(run: &Run, who: usize, aboard: bool) -> Goal {
     };
     let is_new = run.trips == 0;
     match run.journey {
-        _ if !aboard && person.is_bag_full() => {
-            to("The bag is full. Back to the lit door.", Action::Board)
-        }
+        _ if !aboard && person.is_bag_full() => to("Bag full. Return to the train.", Action::Board),
         _ if !aboard && run.trips >= 2 => Goal::default(),
         _ if !aboard && person.bag.is_empty() && is_new && run.is_together() => {
-            only("Search for coal and scrap. The sledge takes both of you.")
+            only("Find coal and scrap. Use the sledge together.")
         }
-        _ if !aboard && person.bag.is_empty() => only("Search for coal and scrap."),
-        _ if !aboard => to("Carry it back to the lit door.", Action::Board),
+        _ if !aboard && person.bag.is_empty() => only("Find coal and scrap."),
+        _ if !aboard => to("Return to the train.", Action::Board),
         Journey::Docked(_) if is_new => to(
-            "Out by the side door. Coal feeds the train, scrap mends it.",
+            "Go outside. Coal feeds the train. Scrap repairs it.",
             Action::StepOut,
         ),
-        Journey::Docked(_) => to("Out by the side door.", Action::StepOut),
-        Journey::Leg { .. } if is_new => only("Look around. You arrive in a minute."),
+        Journey::Docked(_) => to("Go outside.", Action::StepOut),
+        Journey::Leg { .. } if is_new => only("Look around."),
         _ if run.cars_open == 1 && run.scrap >= run.heating_scrap() => to(
-            &format!(
-                "Mend the heating at the frozen door, {} scrap.",
-                run.heating_scrap()
-            ),
+            &format!("Repair heating. {} scrap.", run.heating_scrap()),
             Action::CarDoor(1),
         ),
         Journey::Leg { .. } => Goal::default(),
-        Journey::Rolling if is_new => to(
-            "Choose a stop at the route table, by the stove.",
-            Action::RouteTable,
-        ),
+        Journey::Rolling if is_new => to("Set a route.", Action::RouteTable),
         Journey::Rolling if run.cars_open == 1 => to(
             &format!(
-                "Find scrap. The frozen door takes {}, you have {}.",
+                "Find scrap. Heating costs {}. You have {}.",
                 run.heating_scrap(),
                 run.scrap
             ),
             Action::RouteTable,
         ),
-        Journey::Rolling if run.cars_open == 2 && !run.has_key => only("Find the key to car 3."),
-        Journey::Rolling if run.cars_open == 2 => only("Open car 3. You have the key."),
+        Journey::Rolling if run.cars_open == 2 && !run.has_key => only("Find the car 3 key."),
+        Journey::Rolling if run.cars_open == 2 => only("Open car 3."),
         Journey::Rolling if !run.plough => {
-            only(&format!("Mend the plough, {} scrap.", run.plough_scrap()))
+            only(&format!("Repair plough. {} scrap.", run.plough_scrap()))
         }
         Journey::Rolling => only(&format!(
-            "Cross the Gap, {} coal.",
+            "Cross the Gap. {} coal.",
             run.coal_cost(Destination::Gap)
         )),
     }

@@ -421,7 +421,7 @@ fn the_opening_ends_at_the_frozen_door_watched_or_skipped() {
     let mut skipped = Game::alone();
     for game in [&mut watched, &mut skipped] {
         assert_eq!(*game.res::<State<Screen>>().get(), Screen::Playing);
-        assert!(game.heard(None, "I'd like to see that"));
+        assert!(game.heard(None, "I'd like to see it"));
         let at = game.place(AMBER);
         assert!(at.distance(Vec2::new(2.4, 7.47)) < 0.01, "{at}");
         game.hold((AMBER, KeyCode::KeyW), 0.3);
@@ -452,9 +452,9 @@ fn a_passenger_comes_along_with_someone_alone() {
     }
     game.go_to(AMBER, Action::Guest);
     game.tap(USE[AMBER]);
-    assert!(game.heard(None, "My name is Voss"));
+    assert!(game.heard(None, "I'm Hanne Voss"));
     game.hold(USE[AMBER], 1.0);
-    assert!(game.heard(None, "I do not need much room"));
+    assert!(game.heard(None, "I need little room"));
     game.board(AMBER);
     game.wait(0.1);
     assert!(game.run().guest.is_aboard());
@@ -493,7 +493,7 @@ fn alone_the_cold_still_ends_a_trip_in_a_blackout() {
     game.wait(5.0);
     assert!(game.aboard(AMBER));
     assert_eq!(game.run().trips, 1);
-    assert!(game.heard(None, "You do not remember climbing in"));
+    assert!(game.heard(None, "Your bag is gone"));
 }
 
 #[test]
@@ -606,7 +606,7 @@ fn the_train_waits_for_both() {
     assert_eq!(game.run().coal, coal + 2);
     game.wait(3.0);
     assert_eq!(game.run().journey, Journey::Docked(Stop::Halt));
-    assert!(game.heard(Some(AMBER), "waits for Teal"));
+    assert!(game.heard(Some(AMBER), "Waiting for Teal"));
 
     // The first one can go out again.
     game.step_out(AMBER);
@@ -635,7 +635,7 @@ fn the_storm_brings_company() {
     game.step_out(TEAL);
     game.app.world_mut().resource_mut::<Motion>().outside_for = 99.0;
     game.wait(2.0);
-    assert!(game.heard(None, "The storm is here"));
+    assert!(game.heard(None, "Storm. Get back"));
     assert_eq!(game.strangers().len(), 1);
 }
 
@@ -665,7 +665,7 @@ fn someone_in_the_snow_can_be_pulled_up() {
     assert!(matches!(game.stance(TEAL), Stance::Down { .. }));
     assert!(game.run().crew[TEAL].bag.is_empty());
     assert_eq!(game.lying_around(Action::PickUp), 2);
-    assert!(game.heard(Some(AMBER), "Teal is down"));
+    assert!(game.heard(Some(AMBER), "Teal down"));
 
     let fallen = game.place(TEAL);
     game.put(AMBER, fallen + Vec2::X * 1.2, Vec2::NEG_X);
@@ -720,7 +720,7 @@ fn someone_left_behind_lies_by_the_door() {
     assert_eq!(game.run().intruder, Some(Intruder::Aboard));
     assert_eq!(game.run().journey, Journey::Rolling);
     assert!(game.aboard(TEAL));
-    assert!(game.heard(None, "Nobody carried Teal in"));
+    assert!(game.heard(None, "Nobody brought Teal in"));
     game.wait(4.0);
     assert_eq!(game.stance(TEAL), Stance::Up);
 }
@@ -776,7 +776,7 @@ fn nobody_asks_someone_in_the_snow_for_help() {
     game.add_stranger(amber + Vec2::X, new_stranger(false));
     game.wait(0.9);
     assert!(game.player(AMBER, |player, _, _| player.held));
-    assert!(!game.heard(Some(TEAL), "It has Amber"));
+    assert!(!game.heard(Some(TEAL), "Amber is caught"));
 }
 
 #[test]
@@ -791,7 +791,7 @@ fn a_partner_can_hit_what_holds_you() {
         game.add_stranger(amber + Vec2::X, new_stranger(false));
         game.wait(0.9);
         assert!(game.player(AMBER, |player, _, _| player.held));
-        assert!(game.heard(Some(TEAL), "It has Amber"));
+        assert!(game.heard(Some(TEAL), "Amber is caught"));
         game.put(TEAL, amber + Vec2::new(1.0, 1.2), Vec2::NEG_Y);
         game.frame();
         if helped {
@@ -821,7 +821,7 @@ fn hitting_a_friend_only_makes_them_stagger() {
     game.tap(HIT[AMBER]);
     assert!(game.player(TEAL, |player, _, _| player.dazed) > 0.0);
     assert!(before - game.run().crew[TEAL].warmth < 0.5);
-    assert!(game.heard(Some(AMBER), "That was Teal"));
+    assert!(game.heard(Some(AMBER), "You hit Teal"));
 }
 
 #[test]
@@ -918,7 +918,7 @@ fn only_the_owner_knows_a_thing() {
         .expect("a chair");
     game.stand_before(TEAL, chair);
     game.tap(USE[TEAL]);
-    assert!(game.heard(Some(TEAL), "Only Amber knows"));
+    assert!(game.heard(Some(TEAL), "Amber's"));
     game.put(TEAL, Vec2::new(2.0, 8.0), Vec2::X);
     game.stand_before(AMBER, chair);
     game.tap(USE[AMBER]);
@@ -944,7 +944,7 @@ fn sleep_takes_two() {
     game.tap(USE[AMBER]);
     game.wait(4.0);
     assert!(matches!(game.run().journey, Journey::Leg { left, .. } if left > 30.0));
-    assert!(game.heard(Some(TEAL), "Amber wants to sleep"));
+    assert!(game.heard(Some(TEAL), "Amber is waiting"));
     game.go_to(TEAL, Action::Bunk);
     game.tap(USE[TEAL]);
     game.wait(3.2);
@@ -967,7 +967,7 @@ fn it_wears_a_coat_until_it_is_hit() {
     }
     game.run().depart(Destination::Stop(Stop::Halt));
     game.wait(17.5);
-    assert!(game.heard(None, "Count yourselves"));
+    assert!(game.heard(None, "Count heads"));
     let coats = game.strangers();
     assert!(matches!(coats[..], [Some(_)]), "{coats:?}");
     game.face_the_stranger(AMBER);
@@ -1051,7 +1051,7 @@ fn gear_goes_from_belt_to_belt() {
     game.put(TEAL, Vec2::new(6.0, 8.0), Vec2::X);
     game.tap(FIRE_CAN[AMBER]);
     assert_eq!(cans(&mut game), [1, 1]);
-    assert!(game.heard(Some(AMBER), "Teal hands you a fire can"));
+    assert!(game.heard(Some(AMBER), "Teal gives you a fire can"));
     game.tap(FIRE_CAN[AMBER]);
     assert_eq!(cans(&mut game), [0, 1]);
 }
@@ -1084,7 +1084,7 @@ fn a_bell_line_of_either_trips_a_stranger() {
     game.put(AMBER, Vec2::new(8.0, 7.5), Vec2::X);
     game.put(TEAL, Vec2::new(7.0, 7.5), Vec2::X);
     game.tap(BELL_LINE[TEAL]);
-    assert!(game.heard(Some(TEAL), "Amber hands you a bell line"));
+    assert!(game.heard(Some(TEAL), "Amber gives you a bell line"));
     game.put(TEAL, Vec2::new(8.6, 7.5), Vec2::X);
     game.tap(BELL_LINE[TEAL]);
     let world = game.app.world_mut();
@@ -1105,7 +1105,7 @@ fn each_has_their_own_frostbite() {
     game.wait(4.0);
     let limits = [game.run().max_warmth(AMBER), game.run().max_warmth(TEAL)];
     assert_eq!(limits, [100.0, 96.0]);
-    assert!(game.heard(Some(TEAL), "Two fingers"));
+    assert!(game.heard(Some(TEAL), "Two fingers white"));
     let world = game.app.world_mut();
     let mut exposures = world.query::<&Exposure>();
     assert!(
@@ -1247,7 +1247,7 @@ fn nobody_sets_the_points_while_the_other_one_is_out() {
     assert_eq!(game.run().journey, Journey::Docked(Stop::Post));
     assert_eq!(game.run().coal, coal);
     let note = game.menu(TEAL).note(game.res::<Run>());
-    assert_eq!(note, "The train waits for Amber.");
+    assert_eq!(note, "Waiting for Amber.");
     game.board(AMBER);
     assert_eq!(game.run().journey, Journey::Rolling);
     game.tap((TEAL, KeyCode::Digit1));
@@ -1277,12 +1277,12 @@ fn only_the_owner_can_tell_a_copy() {
     };
     game.stand_before(TEAL, chair);
     game.tap(USE[TEAL]);
-    assert!(game.heard(Some(TEAL), "Only Amber knows"));
+    assert!(game.heard(Some(TEAL), "Amber's"));
     game.put(TEAL, Vec2::new(2.0, 8.0), Vec2::X);
     game.stand_before(AMBER, chair);
     game.tap(USE[AMBER]);
-    assert!(game.heard(Some(AMBER), "It stands perfectly level"));
-    assert!(!game.heard(Some(TEAL), "It stands perfectly level"));
+    assert!(game.heard(Some(AMBER), "One leg is short. A coin props it up"));
+    assert!(!game.heard(Some(TEAL), "One leg is short. A coin props it up"));
 }
 
 #[test]
@@ -1376,7 +1376,7 @@ fn alone_the_storm_brings_nobody() {
     game.step_out(AMBER);
     game.app.world_mut().resource_mut::<Motion>().outside_for = 99.0;
     game.wait(2.0);
-    assert!(game.heard(None, "The storm is here"));
+    assert!(game.heard(None, "Storm. Get back"));
     assert!(game.strangers().is_empty());
 }
 
@@ -1782,7 +1782,7 @@ fn two_different_worlds_do_not_go_on() {
     pair.computers[1].world_mut().resource_mut::<Run>().coal += 1;
     for (together, line) in wait(&mut pair, 5) {
         assert!(!together);
-        assert!(line.contains("no longer the same"), "{line}");
+        assert!(line.contains("out of sync"), "{line}");
     }
 }
 
@@ -1793,7 +1793,7 @@ fn when_the_other_one_leaves_the_title_says_so() {
     teal.tell.send(News::Gone(None)).unwrap();
     game.wait(0.2);
     assert_eq!(*game.res::<State<Screen>>().get(), Screen::Title);
-    assert_eq!(game.res::<Party>().title_line(), "Teal has left.");
+    assert_eq!(game.res::<Party>().title_line(), "Teal left.");
     game.tap((AMBER, KeyCode::KeyE));
     game.wait(0.1);
     assert_eq!(game.run().crew.len(), 1);
