@@ -24,22 +24,26 @@ use crate::{
         SOLID,
         raster::{COLUMN, Footprint, add_stretch, image_of},
     },
-    iso::{Layer, Pos},
-    journey::Motion,
-    lamps::{Lamps, MAX_LAMPS, Shade},
+    iso::{Layer, Pos, drawn_tile},
+    lamps::{Lamps, Shade},
+    ride::{Late, Ride},
     view::{Focus, Mood},
 };
 
-/// Columns along one side of the map. It has to reach past the corners of the screen, so that
-/// things out of sight still throw their shadows into it.
-pub const MAP_SIDE: i32 = 320;
-const COLUMNS_PER_TILE: f32 = 8.0;
+/// Columns along one side of the map. It has to reach past the corners of the screen by `BEAM_REACH`
+/// towards the sun, and by the radius of a lamp on the other sides. If not, the shadow of something
+/// out of sight comes and goes when the map moves on.
+pub const MAP_SIDE: i32 = 384;
+/// How far the middle of the map is from the middle of the screen, in columns towards the sun.
+const SUNWARD: f32 = 32.0;
+pub const COLUMNS_PER_TILE: f32 = 8.0;
 /// Columns along one side of a block. The light pass jumps over blocks with nothing tall in them.
 const BLOCK: i32 = 8;
 /// A finer square inside a block, for places that are full of things.
 const PATCH: i32 = 4;
-/// How far away something can still stand in the sun, in pixels of model space.
-const BEAM_REACH: f32 = 260.0;
+/// How far away something can still stand in the sun, in pixels of model space. The light pass lets
+/// longer shadows fade out before.
+const BEAM_REACH: f32 = 176.0;
 
 pub struct ReliefPlugin;
 
@@ -153,15 +157,26 @@ type Stamp = (AssetId<Image>, IVec2, u8, bool);
 /// place in `Figures`.
 pub fn map_surroundings(
     focus: Res<Focus>,
-    motion: Res<Motion>,
+    ride: Res<Ride>,
     mood: Res<Mood>,
     footprints: Res<Footprints>,
     mut map: ResMut<ReliefMap>,
     mut images: ResMut<Assets<Image>>,
-    things: Query<(&Pos, &Sprite, &Layer, &InheritedVisibility), Without<Shade>>,
+    things: Query<
+        (
+            &Pos,
+            &Transform,
+            &Sprite,
+            &Layer,
+            Has<Late>,
+            &InheritedVisibility,
+        ),
+        Without<Shade>,
+    >,
     mut drawn: Local<(Vec<Stamp>, Vec3)>,
 ) {
-    let middle = (focus.0 * COLUMNS_PER_TILE / BLOCK as f32)
+    let sunward = mood.sky.from.truncate().normalize_or_zero() * SUNWARD;
+    let middle = ((focus.0 * COLUMNS_PER_TILE + sunward) / BLOCK as f32)
         .round()
         .as_ivec2()
         * BLOCK;
@@ -169,15 +184,11 @@ pub fn map_surroundings(
     let stamps: Vec<Stamp> = things
         .iter()
         .filter(|(.., visible)| visible.get())
-        .filter_map(|(pos, sprite, layer, _)| {
+        .filter_map(|(pos, transform, sprite, layer, late, _)| {
             let id = sprite.image.id();
             let footprint = footprints.get(&id)?;
-            // What scrolls by is rounded in one piece, or shadows would shiver against each other.
-            let is_land = !matches!(layer, Layer::Train | Layer::TrainFront);
-            let scroll = Vec2::Y * if is_land { motion.odometer } else { 0.0 };
-            let place = ((pos.tile - scroll) * COLUMNS_PER_TILE).round()
-                + (scroll * COLUMNS_PER_TILE).round();
-            let place = place.as_ivec2() - map.corner;
+            let tile = drawn_tile(transform, pos, ride.lift(*layer, late));
+            let place = (tile * COLUMNS_PER_TILE + 0.5).floor().as_ivec2() - map.corner;
             let corner = place + turned(footprint.corner, sprite.flip_x);
             let end = corner + turned(footprint.size, sprite.flip_x);
             let is_near =
@@ -232,7 +243,8 @@ impl ReliefMap {
             return;
         }
         self.lamps = lamps;
-        let mut ways = vec![0; (PATCHES * PATCHES * 2) as usize * MAX_LAMPS];
+        let count = self.lamps.len().max(1);
+        let mut ways = vec![0; (PATCHES * PATCHES * 2) as usize * count];
         let corner = self.corner.as_vec2() * COLUMN;
         for (index, lamp) in self
             .lamps
@@ -258,7 +270,7 @@ impl ReliefMap {
                 }
             }
         }
-        let height = PATCHES as u32 * MAX_LAMPS as u32;
+        let height = PATCHES as u32 * count as u32;
         // The map keeps the handle alive, so this cannot fail.
         let _ = images.insert(
             self.ways.id(),
@@ -380,22 +392,28 @@ impl Sheet {
         let last = IVec2::splat(PATCHES - 1);
         let cells = || (0..PATCHES * PATCHES).map(|at| IVec2::new(at % PATCHES, at / PATCHES));
         let texel = |at: IVec2| (at.y * MAP_SIDE + at.x) as usize * 4;
+        let mut lows = vec![u8::MAX; (PATCHES * PATCHES) as usize];
+        let (columns, _) = self.solids.as_chunks::<4>();
+        for (y, row) in columns.chunks(MAP_SIDE as usize).enumerate() {
+            let lows = &mut lows[y / PATCH as usize * PATCHES as usize..];
+            for (low, columns) in lows.iter_mut().zip(row.chunks(PATCH as usize)) {
+                *low = columns.iter().fold(*low, |low, column| low.min(column[1]));
+            }
+        }
         let tops: Vec<u8> = cells()
             .map(|patch| self.floors[texel(patch * PATCH + IVec2::Y) + 3])
             .collect();
         cells()
             .map(|patch| {
-                let low = (0..PATCH * PATCH)
-                    .map(|at| {
-                        self.solids[texel(patch * PATCH + IVec2::new(at % PATCH, at / PATCH)) + 1]
-                    })
-                    .min();
                 let (from, to) = ((patch - 1).max(IVec2::ZERO), (patch + 1).min(last));
                 let high = (from.y..=to.y)
                     .flat_map(|y| (from.x..=to.x).map(move |x| (y * PATCHES + x) as usize))
                     .map(|at| tops[at])
                     .max();
-                (low.unwrap_or(0), high.unwrap_or(0))
+                (
+                    lows[(patch.y * PATCHES + patch.x) as usize],
+                    high.unwrap_or(0),
+                )
             })
             .collect()
     }

@@ -13,7 +13,7 @@ use bevy::{
 
 use crate::{
     frost::frost_image,
-    iso::project,
+    iso::{project, to_pixel},
     lamps::{Figures, Lamps, MAX_FIGURES, MAX_LAMPS, choose_shades, gather_figures, gather_lamps},
     own::Own,
     relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
@@ -342,7 +342,7 @@ pub fn aim_camera(
     if wanted.distance(*ahead) > 0.8 {
         *ahead = wanted.round();
     }
-    let target = at.round() + *ahead + jolt.round();
+    let target = to_pixel(at) + *ahead + jolt.round();
     camera.translation = target.extend(camera.translation.z);
 }
 

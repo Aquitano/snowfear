@@ -47,57 +47,44 @@ const fn sky(fill: [f32; 3], beam: [f32; 3], from: [f32; 3]) -> Sky {
     }
 }
 
-const NIGHT: Sky = sky(
-    [0.028, 0.042, 0.085],
-    [0.07, 0.105, 0.18],
-    [-0.42, -0.91, 0.8],
-);
+const NIGHT: Sky = sky([0.028, 0.042, 0.085], [0.07, 0.105, 0.18], MOON);
 const NO_BEAM: [f32; 3] = [0.0; 3];
 
-/// The sky at certain hours. In between it changes evenly. The sun stays low, comes up over the
-/// front of the train and goes down behind its end. It never stands level with the slopes of the
-/// roofs for long, where every rounded pixel would throw a shadow.
-const SKIES: [(f32, Sky); 12] = [
+/// Where the light comes from. The sun is low, comes up over the front of the train and goes down
+/// behind its end.
+const MOON: [f32; 3] = [-0.42, -0.91, 0.8];
+const DAWN: [f32; 3] = [-0.2, -0.98, 0.34];
+const MORNING: [f32; 3] = [-0.42, -0.91, 0.68];
+const AFTERNOON: [f32; 3] = [-0.6, 0.8, 0.75];
+const DUSK: [f32; 3] = [-0.18, 0.98, 0.3];
+
+/// The sky at certain hours. In between the light changes evenly, but the sun and the moon stand
+/// still while they shine. They only move on below the horizon or behind a cloud, which lets about as
+/// much light through, but from all sides. If not, every shadow outside would jump by a pixel or two
+/// all day.
+const SKIES: [(f32, Sky); 18] = [
     (0.0, NIGHT),
     (6.0, NIGHT),
-    (6.6, sky([0.06, 0.09, 0.14], NO_BEAM, [-0.2, -0.98, 0.2])),
-    (
-        7.8,
-        sky([0.13, 0.19, 0.22], [0.50, 0.41, 0.24], [-0.2, -0.98, 0.34]),
-    ),
-    (
-        9.2,
-        sky([0.19, 0.27, 0.36], [0.49, 0.43, 0.30], [-0.42, -0.91, 0.68]),
-    ),
-    (
-        10.4,
-        sky([0.23, 0.32, 0.44], [0.48, 0.45, 0.34], [-0.9, -0.44, 0.65]),
-    ),
-    (
-        13.5,
-        sky([0.23, 0.32, 0.44], [0.48, 0.45, 0.34], [-0.6, 0.8, 0.75]),
-    ),
-    (
-        16.2,
-        sky([0.12, 0.10, 0.22], [0.92, 0.34, 0.11], [-0.18, 0.98, 0.3]),
-    ),
-    (17.4, sky([0.07, 0.07, 0.16], NO_BEAM, [-0.18, 0.98, 0.16])),
-    (17.5, sky([0.07, 0.07, 0.16], NO_BEAM, [-0.42, -0.91, 0.8])),
+    (6.6, sky([0.06, 0.09, 0.14], NO_BEAM, DAWN)),
+    (7.8, sky([0.13, 0.19, 0.22], [0.50, 0.41, 0.24], DAWN)),
+    (8.3, sky([0.16, 0.22, 0.28], [0.50, 0.42, 0.27], DAWN)),
+    (8.6, sky([0.44, 0.47, 0.46], NO_BEAM, MORNING)),
+    (9.0, sky([0.19, 0.27, 0.36], [0.49, 0.43, 0.30], MORNING)),
+    (10.4, sky([0.23, 0.32, 0.44], [0.48, 0.45, 0.34], MORNING)),
+    (12.2, sky([0.23, 0.32, 0.44], [0.48, 0.45, 0.34], MORNING)),
+    (12.6, sky([0.49, 0.57, 0.63], NO_BEAM, AFTERNOON)),
+    (13.1, sky([0.23, 0.32, 0.44], [0.48, 0.45, 0.34], AFTERNOON)),
+    (14.8, sky([0.17, 0.20, 0.32], [0.70, 0.39, 0.22], AFTERNOON)),
+    (15.2, sky([0.52, 0.37, 0.39], NO_BEAM, DUSK)),
+    (15.8, sky([0.13, 0.12, 0.24], [0.88, 0.35, 0.13], DUSK)),
+    (16.2, sky([0.12, 0.10, 0.22], [0.92, 0.34, 0.11], DUSK)),
+    (17.4, sky([0.07, 0.07, 0.16], NO_BEAM, MOON)),
     (18.6, NIGHT),
     (24.0, NIGHT),
 ];
 
 impl Sky {
     pub fn at(hour: f32) -> Self {
-        // Shadows move on every few minutes instead of creeping all the time.
-        let from = Self::between((hour * 20.0).round() / 20.0).from;
-        Self {
-            from,
-            ..Self::between(hour)
-        }
-    }
-
-    fn between(hour: f32) -> Self {
         let hour = hour.rem_euclid(24.0);
         let next = SKIES.partition_point(|(from, _)| *from <= hour);
         let [(from, before), (to, after)] = [next - 1, next].map(|index| SKIES[index]);
@@ -108,7 +95,7 @@ impl Sky {
         Self {
             fill: self.fill.lerp(other.fill, share),
             beam: self.beam.lerp(other.beam, share),
-            from: self.from.lerp(other.from, share),
+            from: self.from,
         }
     }
 
@@ -128,6 +115,22 @@ impl Sky {
             fill: self.fill * share,
             beam: self.beam * share,
             ..self
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_sun_and_the_moon_stand_still_while_they_shine() {
+        let mut before = Sky::at(0.0);
+        for minute in 1..=24 * 60 {
+            let now = Sky::at(minute as f32 / 60.0);
+            let shines = before.beam.max_element().min(now.beam.max_element()) > 0.05;
+            assert!(!shines || now.from == before.from, "at minute {minute}");
+            before = now;
         }
     }
 }

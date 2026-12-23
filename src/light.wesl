@@ -55,7 +55,12 @@ struct Lighting {
 const COLUMN: f32 = 2.0;
 const BLOCK: i32 = 8;
 const PATCH: i32 = 4;
-const STEPS: i32 = 56;
+const STEPS: i32 = 100;
+// The shadow of the sun or moon thins out between these distances. The map ends soon after.
+const THINS_FROM: f32 = 120.0;
+const BEAM_REACH: f32 = 176.0;
+// Farther than any light reaches.
+const NEVER: f32 = 10000.0;
 // A lamp is this large, so its own housing does not put it out.
 const LAMP: f32 = 11.0;
 // Nor does the post it stands on.
@@ -147,10 +152,13 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
 
 // Walks from a point towards a light, along the ground in the direction `way` and up by `rise` per
 // pixel, between two distances. Returns how much of the light gets through. `blur` widens the edge
-// with the distance. `roofs` is 1 when a roof can be in the way.
-fn open_way(start: vec3<f32>, way: vec2<f32>, rise: f32, near: f32, reach: f32, blur: f32, roofs: i32) -> f32 {
+// with the distance, and from `thins` on what stands in the way counts less and less. `roofs` is 1
+// when a roof can be in the way.
+fn open_way(start: vec3<f32>, way: vec2<f32>, rise: f32, near: f32, reach: f32, blur: f32, thins: f32, roofs: i32) -> f32 {
     let stride = min(COLUMN, 2.5 / max(abs(rise), 0.01));
-    var at = near;
+    // Always looks at multiples of the stride, however the blocks lie. If not, shadows shimmer while
+    // the land moves under the blocks.
+    var at = ceil(near / stride) * stride;
     var open = 1.0;
     var block = vec2<i32>(-1);
     var patch_here = vec2<i32>(-1);
@@ -170,7 +178,7 @@ fn open_way(start: vec3<f32>, way: vec2<f32>, rise: f32, near: f32, reach: f32, 
             let through = way_out(place, block, BLOCK, way);
             let edge = blur * (at + through) + 0.8;
             if min(height, height + rise * min(through, reach - at)) >= highest + edge {
-                at += through;
+                at = ceil((at + through) / stride) * stride;
                 continue;
             }
         }
@@ -180,12 +188,12 @@ fn open_way(start: vec3<f32>, way: vec2<f32>, rise: f32, near: f32, reach: f32, 
             let through = way_out(place, patch_here, PATCH, way);
             let edge = blur * (at + through) + 0.8;
             if min(height, height + rise * min(through, reach - at)) >= highest + edge {
-                at += through;
+                at = ceil((at + through) / stride) * stride;
                 continue;
             }
         }
         let solid = textureLoad(solids, column, 0) * 255.0;
-        open = min(open, gap_to(solid, height) / (blur * at + 0.8));
+        open = min(open, max(gap_to(solid, height) / (blur * at + 0.8), (at - thins) / (BEAM_REACH - THINS_FROM)));
         if open <= 0.0 {
             return 0.0;
         }
@@ -246,7 +254,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         let block = column / BLOCK * BLOCK;
         let near = textureLoad(floors, block + vec2<i32>(2, 0), 0).a * 255.0 * COLUMN;
         let far = textureLoad(floors, block + vec2<i32>(3, 0), 0).a * 255.0 * COLUMN;
-        var open = open_way(start, beam_from.xy, beam_from.z, near, far, 0.06, 1);
+        var open = open_way(start, beam_from.xy, beam_from.z, near, min(far, BEAM_REACH), 0.06, THINS_FROM, 1);
         if open > 0.0 && !is_indoors {
             open *= past_figures(place, start, beam_from.xy, beam_from.z, 200.0, 0.06, BEAM);
         }
@@ -305,7 +313,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             let rise = to_light.z / flat;
             let blocked = textureLoad(ways, column / PATCH + vec2<i32>(0, i * i32(lighting.map.z) / PATCH), 0).rg * 255.0;
             if blocked.y > 0.0 {
-                open = open_way(start, way, rise, max(blocked.x, 1.5), min(far, blocked.y), 0.08, 0);
+                open = open_way(start, way, rise, max(blocked.x, 1.5), min(far, blocked.y), 0.08, NEVER, 0);
             }
             if open > 0.0 {
                 open *= past_figures(place, start, way, rise, far, 0.08, i);

@@ -8,7 +8,7 @@ use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 use crate::{
     journey::Motion,
     player::Player,
-    relief::GHOST,
+    relief::{COLUMNS_PER_TILE, GHOST},
     ride::{Late, Ride},
 };
 
@@ -49,6 +49,12 @@ pub enum Layer {
     NearSide,
 }
 
+impl Layer {
+    pub fn is_train(self) -> bool {
+        matches!(self, Layer::Train | Layer::TrainFront)
+    }
+}
+
 /// Added to the sort depth, in tiles.
 #[derive(Component, Clone, Copy, Default)]
 pub struct Nudge(pub f32);
@@ -65,6 +71,21 @@ pub fn unproject(at: Vec2, height: f32) -> Vec2 {
     let across = at.x / HALF_TILE.x;
     let down = (height - at.y) / HALF_TILE.y;
     Vec2::new(down + across, down - across) / 2.0
+}
+
+/// The nearest whole pixels. Halves always go up, so that things that move together also do so when
+/// they pass zero.
+pub fn to_pixel(at: Vec2) -> Vec2 {
+    (at + 0.5).floor()
+}
+
+/// The tile at which something has been drawn. It is a little beside its exact place, because
+/// pictures are on whole pixels. Its light has to come from here, or shadows slide under the feet.
+pub fn drawn_tile(transform: &Transform, pos: &Pos, lift: f32) -> Vec2 {
+    unproject(
+        transform.translation.truncate(),
+        pos.height.max(0.0).round() + lift,
+    )
 }
 
 /// Turns a screen direction (x right, y up) into the tile direction that moves the same way.
@@ -98,15 +119,19 @@ pub fn place_sprites(
     )>,
 ) {
     // The land scrolls in one piece. Rounded one by one, its parts would shiver against each other.
-    let scroll = project(Vec2::Y * motion.odometer, 0.0);
-    let scroll_rest = scroll - scroll.round();
+    // It moves on by whole columns, so that the light pass sees it the same way after every step.
+    let columns = motion.odometer * COLUMNS_PER_TILE;
+    let scroll_rest = project(
+        Vec2::Y * (columns - columns.round()) / COLUMNS_PER_TILE,
+        0.0,
+    );
     for (pos, layer, nudge, late, is_player, mut transform, mut mesh, tag) in &mut sprites {
         let shift = match layer {
-            Layer::Train | Layer::TrainFront => Vec2::Y * ride.lift(*layer, late),
+            _ if layer.is_train() => Vec2::Y * ride.lift(*layer, late),
             _ if is_player => Vec2::ZERO,
             _ => -scroll_rest,
         };
-        let at = (project(pos.tile, pos.height) + shift).round();
+        let at = to_pixel(project(pos.tile, pos.height) + shift);
         let nudge = nudge.map_or(0.0, |nudge| nudge.0);
         let target = at.extend(depth(pos.tile, *layer, nudge));
         set_place(&mut transform, mesh.as_mut(), target);

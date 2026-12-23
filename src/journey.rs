@@ -25,7 +25,8 @@ use crate::{
     view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
 
-pub const TOP_SPEED: f32 = 7.0;
+/// Exactly one column of the light pass in each step, so the land glides evenly.
+pub const TOP_SPEED: f32 = 7.5;
 /// Tiles per second gained each second, first while the couplings run tight and then with all cars.
 const TAKING_UP_SLACK: f32 = 0.3;
 const PULLING_AWAY: f32 = 1.1;
@@ -49,6 +50,8 @@ const STORM_STRANGERS: usize = 6;
 pub struct Motion {
     /// Tiles per second.
     pub speed: f32,
+    /// Tiles in this step.
+    pub moved: f32,
     pub odometer: f32,
     /// How far the stop is from where it will be when the train stands. Negative while ahead.
     stop_offset: f32,
@@ -102,6 +105,12 @@ pub fn leg_seconds(to: Destination) -> f32 {
     }
 }
 
+/// Rounded so that sums of it stay exact. Everything that moves along with the land then keeps its
+/// distance to it.
+fn exact(tiles: f32) -> f32 {
+    (tiles * 1024.0).round() / 1024.0
+}
+
 /// Distance still to go when the train brakes evenly over the last seconds.
 fn distance_left(left: f32) -> f32 {
     if left < BRAKING_SECONDS {
@@ -140,7 +149,7 @@ pub fn travel(
             to: Destination::Stop(stop),
             left,
         } if left < BRAKING_SECONDS + 4.0 => {
-            let ahead = distance_left(left);
+            let ahead = exact(distance_left(left));
             // After a nap right behind the last stop, that one may still be around.
             if motion.stop_offset > 0.0 && ground.stop.take().is_some() {
                 for (entity, _) in &stop_parts {
@@ -153,7 +162,8 @@ pub fn travel(
                 ground.indoors = indoors(stop);
                 ground.outside_blocked = spawn_stop(&mut commands, &art, &mut run, stop, -ahead);
                 ground.stop = Some(stop);
-                motion.odometer += motion.speed * dt;
+                motion.moved = exact(motion.speed * dt);
+                motion.odometer += motion.moved;
                 step_leg(&mut run, left, dt, &mut say, &players);
                 return;
             }
@@ -166,7 +176,7 @@ pub fn travel(
                 PULLING_AWAY
             };
             motion.speed = (motion.speed + pull * dt).min(TOP_SPEED);
-            motion.stop_offset += motion.speed * dt;
+            motion.stop_offset += exact(motion.speed * dt);
             if motion.stop_offset > STOP_APPEARS_AT && ground.stop.is_some() {
                 ground.stop = None;
                 for (entity, _) in &stop_parts {
@@ -175,8 +185,13 @@ pub fn travel(
             }
         }
     }
-    motion.odometer += motion.speed * dt;
     let moved = motion.stop_offset - before;
+    motion.moved = if ground.stop.is_some() {
+        moved
+    } else {
+        exact(motion.speed * dt)
+    };
+    motion.odometer += motion.moved;
     if moved != 0.0 {
         for (_, mut pos) in &mut stop_parts {
             pos.tile.y += moved;

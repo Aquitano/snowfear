@@ -420,14 +420,13 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
 pub fn pass_by(
     mut commands: Commands,
     motion: Res<Motion>,
-    time: Res<Time>,
     art: Res<Art>,
     mut country: ResMut<Country>,
     plots: Query<(&Pos, &Plot), (Without<Passing>, Without<Recurring>)>,
     mut passing: Query<(Entity, &Passing, &mut Pos, &mut Visibility)>,
     mut masts: Query<&mut Pos, (With<Recurring>, Without<Passing>)>,
 ) {
-    let step = motion.speed * time.delta_secs().min(0.05);
+    let step = motion.moved;
     for mut pos in &mut masts {
         pos.tile.y += step;
         if pos.tile.y > BEHIND {

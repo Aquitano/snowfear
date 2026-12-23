@@ -9,7 +9,7 @@ use crate::{
         raster::image_of,
     },
     guest,
-    iso::{Layer, Pos, project},
+    iso::{Layer, Pos, drawn_tile, project},
     player::Player,
     relief::Footprints,
     ride::{Late, Ride},
@@ -73,7 +73,7 @@ pub fn gather_lamps(
         &Pos,
         &Glow,
         &InheritedVisibility,
-        Option<&Layer>,
+        Option<(&Layer, &Transform)>,
         (Has<Late>, Has<Soft>, Has<ThroughWindows>),
     )>,
     mut lamps: ResMut<Lamps>,
@@ -82,24 +82,31 @@ pub fn gather_lamps(
     let half = view.physical_target_size().unwrap_or_default().as_vec2() / 2.0;
     let seconds = time.elapsed_secs();
     let mut found = Vec::new();
-    for (entity, pos, glow, visible, layer, (late, soft, through_windows)) in &glows {
+    for (entity, pos, glow, visible, drawn, (late, soft, through_windows)) in &glows {
         let dimmed = if glow.in_train {
             1.0 - mood.tunnel
         } else {
             1.0
         };
         let steady = glow.power * dimmed;
-        let floor = pos.height + layer.map_or(0.0, |layer| ride.lift(*layer, late));
+        let floor = pos.height + drawn.map_or(0.0, |(layer, _)| ride.lift(*layer, late));
         let away = project(pos.tile, floor) - camera.translation.truncate();
-        if !visible.get() || steady < 0.01 || away.abs().cmpgt(half + glow.radius).any() {
+        // A lamp high up is off the screen long before the light it throws on the ground.
+        let below = Vec2::new(away.x, away.y.min((away.y - floor).max(0.0)));
+        let is_far = below.abs().cmpgt(half + glow.radius).any();
+        if !visible.get() || steady < 0.01 || is_far {
             continue;
         }
         let height = floor + glow.halo.map_or(glow.lift, |halo| halo.lift);
+        let tile = match drawn {
+            Some((layer, transform)) if !layer.is_train() => drawn_tile(transform, pos, 0.0),
+            _ => pos.tile,
+        };
         let phase = entity.index_u32() as f32 * 1.7;
         let flicker = ((seconds * 9.0 + phase).sin() + (seconds * 23.0 + phase * 2.0).sin()) * 0.5;
         let lamp = Lamp {
             entity,
-            place: (pos.tile * 16.0).extend(height),
+            place: (tile * 16.0).extend(height),
             radius: glow.radius / CANVAS_PER_PIXEL,
             color: glow.color,
             power: steady * (1.0 + flicker * glow.flicker),
@@ -224,11 +231,18 @@ impl FromWorld for Figures {
 
 pub fn gather_figures(
     camera: Single<&Transform, With<WorldCamera>>,
+    ride: Res<Ride>,
     lamps: Res<Lamps>,
     footprints: Res<Footprints>,
     mut images: ResMut<Assets<Image>>,
     mut figures: ResMut<Figures>,
-    people: Query<(&Pos, &Sprite, &Shade, &InheritedVisibility)>,
+    people: Query<(
+        &Pos,
+        &Sprite,
+        (&Layer, &Transform),
+        &Shade,
+        &InheritedVisibility,
+    )>,
     mut drawn: Local<Vec<AssetId<Image>>>,
 ) {
     let center = camera.translation.truncate();
@@ -242,8 +256,9 @@ pub fn gather_figures(
     near.truncate(MAX_FIGURES);
     figures.all = near
         .iter()
-        .map(|(pos, sprite, shade, _)| Figure {
-            place: (pos.tile * 16.0).extend(pos.height),
+        .map(|(pos, sprite, (layer, transform), shade, _)| Figure {
+            place: (drawn_tile(transform, pos, ride.lift(**layer, false)) * 16.0)
+                .extend(pos.height.round()),
             corner: footprints[&sprite.image.id()].corner,
             lamp: shade
                 .lamp
