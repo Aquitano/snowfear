@@ -150,6 +150,11 @@ pub fn hunt(
         player.held = false;
     }
     let docked = matches!(run.journey, Journey::Docked(_));
+    let on_their_feet: Vec<usize> = players
+        .iter()
+        .filter(|(player, _)| player.is_up())
+        .map(|(player, _)| player.who)
+        .collect();
     for (entity, mut stranger, mut pos) in &mut strangers {
         // While the train brakes or pulls away, the stop is not where its map says.
         if !stranger.aboard && !docked {
@@ -226,10 +231,12 @@ pub fn hunt(
                         cues.write(Cue::Grabbed);
                         effects.jolt = 5.0;
                         player.rope = None;
-                        say.write(Say::to(
-                            1 - player.who,
-                            format!("It has {}. Hit it.", NAMES[player.who]),
-                        ));
+                        for helper in on_their_feet.iter().filter(|who| **who != player.who) {
+                            say.write(Say::to(
+                                *helper,
+                                format!("It has {}. Hit it.", NAMES[player.who]),
+                            ));
+                        }
                         Mood::Holding(HOLD_SECONDS, player.who)
                     }
                     Some((mut player, at)) => {

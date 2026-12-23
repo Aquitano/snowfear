@@ -3,7 +3,7 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look, models::FLOOR},
     cold::{Exposure, Stage},
-    controls::Controls,
+    controls::{Button, Controls},
     effects::{Effects, Say, spray},
     gear::Gear,
     ground::Ground,
@@ -448,6 +448,7 @@ pub fn help_up(
             target.held = 0.0;
             continue;
         }
+        target.held_by = Some(Button::Use);
         target.held += time.delta_secs() / HELP_SECONDS;
         if target.held >= 1.0 {
             target.held = 0.0;

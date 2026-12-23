@@ -503,6 +503,7 @@ fn when_both_fall_the_trip_is_over_and_the_run_is_not() {
         game.run().crew[who].warmth = 0.01;
     }
     game.wait(5.0);
+    assert!(!game.heard(Some(AMBER), "Pull Teal up"));
     assert!(game.aboard(AMBER) && game.aboard(TEAL));
     assert_eq!(
         (game.stance(AMBER), game.stance(TEAL)),
@@ -510,6 +511,23 @@ fn when_both_fall_the_trip_is_over_and_the_run_is_not() {
     );
     assert_eq!(game.run().trips, 1);
     assert_eq!(game.run().ending, None);
+}
+
+#[test]
+fn nobody_asks_someone_in_the_snow_for_help() {
+    let mut game = Game::together_at(Stop::Post);
+    game.step_out(AMBER);
+    game.step_out(TEAL);
+    let amber = Vec2::new(7.0, 7.5);
+    game.put(AMBER, amber, Vec2::X);
+    game.put(TEAL, amber + Vec2::new(1.0, 3.5), Vec2::NEG_Y);
+    game.run().crew[TEAL].warmth = 0.01;
+    game.wait(0.2);
+    assert!(game.heard(Some(AMBER), "Pull Teal up"));
+    game.add_stranger(amber + Vec2::X, new_stranger(false));
+    game.wait(0.9);
+    assert!(game.player(AMBER, |player, _, _| player.held));
+    assert!(!game.heard(Some(TEAL), "It has Amber"));
 }
 
 #[test]

@@ -147,7 +147,8 @@ pub fn feel_the_cold(
     }
     let dt = time.delta_secs().min(0.05);
     let together = run.is_together();
-    let crew: Vec<Mate> = players
+    // The second player has to know about it when the first one falls in the same moment.
+    let mut crew: Vec<Mate> = players
         .iter()
         .map(|(_, player, pos, _)| Mate::of(player, pos))
         .collect();
@@ -165,7 +166,8 @@ pub fn feel_the_cold(
                 if together {
                     fall(&mut commands, &art, &mut run, entity, &mut player, pos);
                     cues.write(Cue::Collapse);
-                    tell_of_fall(&mut say, who);
+                    tell_of_fall(&mut say, who, other_than(&crew, who));
+                    note_fall(&mut crew, who, player.stance);
                 } else {
                     run.ending = Some(Ending::Taken);
                 }
@@ -226,7 +228,8 @@ pub fn feel_the_cold(
             cues.write(Cue::Collapse);
             if together {
                 fall(&mut commands, &art, &mut run, entity, &mut player, pos);
-                tell_of_fall(&mut say, who);
+                tell_of_fall(&mut say, who, other_than(&crew, who));
+                note_fall(&mut crew, who, player.stance);
             } else {
                 run.crew[who].warmth = 1.0;
                 blackout.start(Wake::FoundInTheSnow);
@@ -286,13 +289,24 @@ pub fn keeps_warm(tile: Vec2, other: &Mate) -> bool {
     !other.aboard && other.stance != Stance::Lost && other.tile.distance(tile) < HUDDLE_REACH
 }
 
-fn tell_of_fall(say: &mut MessageWriter<Say>, who: usize) {
+fn note_fall(crew: &mut [Mate], who: usize, stance: Stance) {
+    if let Some(own) = crew.iter_mut().find(|mate| mate.who == who) {
+        own.stance = stance;
+    }
+}
+
+/// Nobody is told to help who lies in the snow themselves.
+fn tell_of_fall(say: &mut MessageWriter<Say>, who: usize, mate: Option<Mate>) {
+    let Some(mate) = mate.filter(|mate| mate.stance == Stance::Up) else {
+        say.write(Say::to(who, "Your legs are gone. Crawl."));
+        return;
+    };
     say.write(Say::to(
         who,
-        format!("Your legs are gone. Crawl, or wait for {}.", NAMES[1 - who]),
+        format!("Your legs are gone. Crawl, or wait for {}.", mate.name()),
     ));
     say.write(Say::to(
-        1 - who,
+        mate.who,
         format!("{} is down. Pull {} up.", NAMES[who], NAMES[who]),
     ));
 }
