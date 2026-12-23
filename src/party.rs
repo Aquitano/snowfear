@@ -226,6 +226,12 @@ pub fn use_telephone(
 ) {
     let is_title = *screen.get() == Screen::Title;
     let is_alone = party.is_alone();
+    let calls = keys.any_just_pressed([KeyCode::KeyH, KeyCode::KeyJ]);
+    // tailcat has no straight way from a browser to another computer.
+    if cfg!(target_arch = "wasm32") && calls {
+        party.news = "Two can play in the desktop version, not in a browser.".into();
+        return;
+    }
     if keys.just_pressed(KeyCode::Escape) && !is_alone && (is_title || party.waits_for().is_some())
     {
         party.leave("");

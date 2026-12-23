@@ -29,6 +29,7 @@ use crate::{
     room::Item,
     run::{Destination, Disguise, Ending, Intruder, Journey, Loot, Run, Screen},
     sledge::Sledge,
+    steps::Step,
     stops::{AtStop, Container, Stop},
     strangers::{Stranger, new_stranger, spawn_stranger},
     train::DOOR_Y,
@@ -1379,6 +1380,9 @@ impl Pair {
     /// The second one is slower and shows fewer pictures.
     fn meet(seed: u64, frames: [Duration; 2]) -> Self {
         let mut computers = frames.map(computer);
+        for app in &mut computers {
+            app.add_systems(Step, hurry);
+        }
         let mut rng = fastrand::Rng::with_seed(seed);
         // Nobody comes with a fresh game. What they did before must not matter.
         for (index, app) in computers.iter_mut().enumerate() {
@@ -1463,23 +1467,48 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng, frames: usize) {
     }
 }
 
+/// Sends the two from stop to stop and out into the snow. It goes by nothing but the state of the
+/// run, or the two computers would not do it in the same step.
+fn hurry(
+    screen: Res<State<Screen>>,
+    motion: Res<Motion>,
+    mut run: ResMut<Run>,
+    mut players: Query<(&mut Player, &mut Pos)>,
+) {
+    if *screen.get() != Screen::Playing || !run.is_together() {
+        return;
+    }
+    match run.journey {
+        Journey::Rolling => {
+            let stop = Stop::ALL[run.trips as usize % 3];
+            run.coal = 20;
+            run.depart(Destination::Stop(stop));
+        }
+        Journey::Leg { to, left } if left > 3.0 => run.journey = Journey::Leg { to, left: 3.0 },
+        Journey::Leg { .. } => {}
+        Journey::Docked(_) if motion.outside_for == 0.0 => {
+            for (mut player, mut pos) in &mut players {
+                player.aboard = false;
+                pos.tile = Vec2::new(7.0 + 3.0 * player.who as f32, 7.5);
+            }
+        }
+        Journey::Docked(_) => {}
+    }
+}
+
 /// The heart of playing together. Each computer knows only its own keyboard, they draw at different
 /// speeds, the notes are late, and one of them has played alone before.
 #[test]
 fn two_computers_stay_in_the_same_world() {
-    for seed in 0..6 {
+    let (mut trips, mut fell) = (0, 0);
+    for seed in 0..8 {
         let frames = [16_667, 23_000].map(Duration::from_micros);
         let mut pair = Pair::meet(seed, frames);
         let mut sums: [HashMap<u32, u64>; 2] = default();
-        let mut began = 0;
         for tick in 0..60 * 90 {
             pair.carry();
             for (who, sums) in sums.iter_mut().enumerate() {
                 let app = &mut pair.computers[who];
-                if tick % 1200 == 1199 {
-                    // Without coal they would not get far. Both computers do it in the same step.
-                    began = began.max(app.world().resource::<Run>().trips);
-                }
                 press_at_random(app, &mut pair.rng, 1);
                 if !app.world().resource::<Party>().is_together() {
                     assert!(tick < 5, "seed {seed}: they lost each other after {tick}");
@@ -1489,6 +1518,9 @@ fn two_computers_stay_in_the_same_world() {
                 sums.insert(steps, add_up(app.world_mut()));
             }
         }
+        let run = pair.computers[0].world().resource::<Run>();
+        trips += run.trips;
+        fell += run.crew.iter().map(|person| person.tally.fell).sum::<u32>();
         let [here, there] = sums;
         let both: Vec<u32> = here
             .keys()
@@ -1500,4 +1532,5 @@ fn two_computers_stay_in_the_same_world() {
             assert_eq!(here[&step], there[&step], "seed {seed}, step {step}");
         }
     }
+    assert!(trips >= 5 && fell > 0, "{trips} trips, {fell} falls");
 }

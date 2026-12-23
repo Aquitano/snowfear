@@ -477,21 +477,27 @@ fn spawn_title(commands: &mut Commands, font: &Font) {
 fn spawn_waiting(hud: &mut ChildSpawnerCommands, font: &Font) {
     hud.spawn((
         Panel::Waiting,
-        Plate::Note.node(),
         GlobalZIndex(2),
-        placed(Node {
-            top: percent(40),
-            align_self: AlignSelf::Center,
-            justify_self: JustifySelf::Center,
-            padding: UiRect::axes(px(8), px(4)),
-            column_gap: px(8),
+        Node {
+            justify_content: JustifyContent::Center,
             align_items: AlignItems::Center,
-            ..default()
-        }),
+            ..full_screen()
+        },
     ))
-    .with_children(|note| {
-        note.spawn((Readout::Waiting, lettering(font, "", 1.0, TEXT)));
-        choice(note, font, "ESC", "leave", DIM);
+    .with_children(|screen| {
+        screen
+            .spawn((
+                Plate::Note.node(),
+                Node {
+                    padding: UiRect::axes(px(8), px(4)),
+                    column_gap: px(8),
+                    ..default()
+                },
+            ))
+            .with_children(|note| {
+                note.spawn((Readout::Waiting, lettering(font, "", 1.0, TEXT)));
+                choice(note, font, "ESC", "leave", DIM);
+            });
     });
 }
 

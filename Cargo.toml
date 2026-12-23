@@ -8,6 +8,7 @@ rust-version = "1.97"
 bevy = { version = "0.20.1", default-features = false, features = [
     "2d_bevy_render",
     "ui_bevy_render",
+    "bevy_clipboard",
     "bevy_winit",
     # Sine and cosine come out the same on every computer, so two of them stay in the same world.
     "libm",

@@ -1,5 +1,8 @@
 //! The connection to the computer of the other player, as the game sees it: notes go out, news come in.
 
+// In a browser there is nobody at the other end.
+#![cfg_attr(target_arch = "wasm32", allow(dead_code))]
+
 #[cfg(not(target_arch = "wasm32"))]
 mod tunnel;
 
@@ -8,8 +11,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-#[cfg(any(test, target_arch = "wasm32"))]
-use tokio::sync::mpsc;
 use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use crate::controls::Input;
@@ -58,21 +59,12 @@ pub struct Link {
 impl Link {
     #[cfg(target_arch = "wasm32")]
     pub fn host(_seed: u64) -> Self {
-        Self::nowhere()
+        unreachable!("a browser has no telephone")
     }
 
     #[cfg(target_arch = "wasm32")]
     pub fn join(_code: String) -> Self {
-        Self::nowhere()
-    }
-
-    /// From a browser tailcat has no straight way to another computer.
-    #[cfg(target_arch = "wasm32")]
-    fn nowhere() -> Self {
-        let (link, _, tell) = Self::loose();
-        let why = "Two can play in the desktop version, not in a browser.";
-        let _ = tell.send(News::Gone(Some(why.into())));
-        link
+        unreachable!("a browser has no telephone")
     }
 
     pub fn send(&self, note: Note) {
@@ -87,10 +79,11 @@ impl Link {
     }
 
     /// An end with nothing behind it yet: what is sent comes out, and what goes in is heard.
-    #[cfg(any(test, target_arch = "wasm32"))]
+    #[cfg(test)]
     pub fn loose() -> (Self, UnboundedReceiver<Note>, UnboundedSender<News>) {
-        let (out, notes) = mpsc::unbounded_channel();
-        let (tell, news) = mpsc::unbounded_channel();
+        use tokio::sync::mpsc::unbounded_channel;
+        let (out, notes) = unbounded_channel();
+        let (tell, news) = unbounded_channel();
         let link = Self {
             out: Some(out),
             news,
