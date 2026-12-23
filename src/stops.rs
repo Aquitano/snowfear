@@ -88,7 +88,7 @@ impl Stop {
 // Y radio mast   m, n stranger on snow or floor
 
 const HALT: &str = "\
-== T       d  T    T
+== T       d  o    T
 ==               d   T
 ==  ##########     T
 ==  #l..#...K#
@@ -172,7 +172,7 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
     match stop {
         Stop::Halt => {
             let mut things: Vec<Thing> = [
-                (Look::MissingBlock, 24.5, -11.6),
+                (Look::MissingBlock, 25.5, -11.6),
                 (Look::LaidTable, 27.5, 1.5),
                 (Look::Stumps, 30.0, 6.5),
                 (Look::Stumps, 30.0, 12.0),
@@ -185,10 +185,10 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             .map(place)
             .into();
             things.extend(portal(-8.0));
-            for (x, number) in [(12.5, 11), (18.5, 12), (30.5, 14)] {
+            for (x, number) in [(13.5, 11), (19.5, 12), (31.5, 14)] {
                 things.extend(numbered_block(number, Vec2::new(x, -11.6)));
             }
-            things.push(lit_window(Vec2::new(18.5, -11.6), 2, 1));
+            things.push(lit_window(Vec2::new(19.5, -11.6), 2, 1));
             things
         }
         Stop::Post => {
@@ -248,6 +248,8 @@ pub struct AtStop;
 #[derive(Component)]
 pub struct Plot {
     pub length: f32,
+    /// Where something of the stop crosses the track, counted from the start.
+    pub crossing: Option<f32>,
 }
 
 /// Goes half transparent while the player is behind it. Holds the picture's area around its place.
@@ -577,10 +579,15 @@ pub fn spawn_stop(
         height,
     };
     let corner = MAP_CORNER.as_vec2();
+    let scene = backdrop(stop);
     commands.spawn((
         AtStop,
         Plot {
             length: map.rows.len() as f32,
+            crossing: scene
+                .iter()
+                .find(|thing| thing.crosses)
+                .map(|thing| thing.at.tile.y - corner.y),
         },
         shifted(corner, 0.0),
         Layer::Ground,
@@ -588,7 +595,7 @@ pub fn spawn_stop(
         art.sprite(Look::StopGround(stop)),
     ));
 
-    for thing in backdrop(stop) {
+    for thing in scene {
         let mut entity = commands.spawn((
             AtStop,
             shifted(thing.at.tile, thing.at.height),

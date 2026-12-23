@@ -169,6 +169,7 @@ fn main() {
                 hud::count_stock,
                 hud::course::draw_course,
                 hud::warmth::show_warmth,
+                hud::pages::turn_page,
                 hud::pages::fill_pages,
                 hud::fill_bag,
             )

@@ -69,7 +69,7 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
         height,
     } = ruin.masonry(worn as f32 * 64.0);
     // A wall along the platform would stand in front of the open car if it were any higher.
-    let height = if arms & (TO_LEFT | TO_RIGHT) == 0 {
+    let height = if arms & (TO_LEFT | TO_RIGHT) == 0 || arms & TO_BACK != 0 {
         height.min(62.0)
     } else {
         height

@@ -10,7 +10,7 @@ use crate::{
     art::Art,
     gear::{Gear, Kit},
     menu::{Menu, MenuKind, MenuRow, menu_rows},
-    run::Run,
+    run::{Run, Screen},
     sound::Cue,
 };
 
@@ -43,8 +43,10 @@ pub struct Pick(pub usize);
 pub struct Sheet;
 
 #[derive(Component)]
+pub struct Backdrop;
+
+#[derive(Component)]
 pub enum Part {
-    Backdrop,
     Table,
     Kits,
     Controls,
@@ -65,70 +67,88 @@ pub enum Line {
     Detail,
 }
 
-pub fn spawn_pages(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
-    hud.spawn((
-        Part::Backdrop,
-        placed(Node {
-            width: percent(100),
-            height: percent(100),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            ..default()
-        }),
-        GlobalZIndex(1),
-    ))
-    .with_children(|backdrop| {
-        backdrop
-            .spawn((
-                Sheet,
-                Plate::Page.node(),
-                Node {
-                    max_width: percent(98),
-                    padding: UiRect::all(px(11)),
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(4),
-                    ..default()
-                },
-            ))
-            .with_children(|page| {
-                page.spawn(Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(8),
-                    ..default()
-                })
-                .with_children(|head| {
-                    head.spawn((
-                        Plate::Sign.node(),
-                        Node {
-                            padding: UiRect::axes(px(6), px(1)),
-                            ..default()
-                        },
-                    ))
-                    .with_child((Line::Title, ink(font, "", INK)));
-                    head.spawn((Line::Note, lettering(font, "", 1.0, DIM)));
-                });
-                spawn_table(page, font);
-                spawn_kits(page, font, art);
-                page.spawn((
-                    Part::Controls,
+/// Pages are only there while one is open. Nodes cost time even when nobody sees them.
+pub fn turn_page(
+    mut commands: Commands,
+    font: Res<Font>,
+    art: Res<Art>,
+    menu: Res<Menu>,
+    screen: Res<State<Screen>>,
+    backdrop: Option<Single<Entity, With<Backdrop>>>,
+) {
+    let is_open = menu.is_open() && *screen.get() != Screen::Over;
+    match backdrop {
+        Some(backdrop) if !is_open => commands.entity(*backdrop).despawn(),
+        None if is_open => spawn_pages(&mut commands, &font, &art),
+        _ => {}
+    }
+}
+
+fn spawn_pages(commands: &mut Commands, font: &Font, art: &Art) {
+    commands
+        .spawn((
+            Backdrop,
+            placed(Node {
+                width: percent(100),
+                height: percent(100),
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            }),
+            GlobalZIndex(1),
+        ))
+        .with_children(|backdrop| {
+            backdrop
+                .spawn((
+                    Sheet,
+                    Plate::Page.node(),
                     Node {
-                        margin: UiRect::top(px(4)),
+                        max_width: percent(98),
+                        padding: UiRect::all(px(11)),
+                        flex_direction: FlexDirection::Column,
+                        row_gap: px(4),
                         ..default()
                     },
                 ))
-                .with_children(|parent| spawn_controls(parent, font));
-                page.spawn(Node {
-                    column_gap: px(8),
-                    ..default()
-                })
-                .with_children(|hints| {
-                    choice(hints, font, "E", "choose", DIM);
-                    hints
-                        .spawn((Part::Back, Node::default()))
-                        .with_children(|back| choice(back, font, "ESC", "back", DIM));
+                .with_children(|page| {
+                    page.spawn(Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(8),
+                        ..default()
+                    })
+                    .with_children(|head| {
+                        head.spawn((
+                            Plate::Sign.node(),
+                            Node {
+                                padding: UiRect::axes(px(6), px(1)),
+                                ..default()
+                            },
+                        ))
+                        .with_child((Line::Title, ink(font, "", INK)));
+                        head.spawn((Line::Note, lettering(font, "", 1.0, DIM)));
+                    });
+                    spawn_table(page, font);
+                    spawn_kits(page, font, art);
+                    page.spawn((
+                        Part::Controls,
+                        Node {
+                            margin: UiRect::top(px(4)),
+                            ..default()
+                        },
+                    ))
+                    .with_children(|parent| spawn_controls(parent, font));
+                    page.spawn(Node {
+                        column_gap: px(8),
+                        ..default()
+                    })
+                    .with_children(|hints| {
+                        choice(hints, font, "E", "choose", DIM);
+                        hints
+                            .spawn((Part::Back, Node::default()))
+                            .with_children(|back| choice(back, font, "ESC", "back", DIM));
+                    });
                 });
-            });
-    });
+        });
 }
 
 /// What each key does.
@@ -304,7 +324,6 @@ pub fn fill_pages(
     let is_kit = menu.kind == Some(MenuKind::Kit);
     for (part, mut node) in &mut parts {
         let visible = match part {
-            Part::Backdrop => menu.is_open(),
             Part::Table => !is_kit,
             Part::Kits => is_kit,
             Part::Controls => menu.kind == Some(MenuKind::Pause),

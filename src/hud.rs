@@ -50,10 +50,8 @@ const CELLS_PER_LINE: f32 = 20.0;
 const BAG_SLOTS: usize = 6;
 /// A prompt has at most this many keys.
 const PROMPT_SLOTS: usize = 3;
-/// Above the instruments in the bottom corners.
-const MESSAGES_FROM_BOTTOM: f32 = 56.0;
-/// Where there are none, the lines leave the picture free.
-const SUBTITLES_FROM_BOTTOM: f32 = 26.0;
+/// The instruments in the bottom corners.
+const BOTTOM_HEIGHT: f32 = 56.0;
 const CHANGE_SHOWS: f32 = 3.0;
 
 #[derive(Resource)]
@@ -87,7 +85,6 @@ pub enum Panel {
     Strip,
     Goal,
     Outside,
-    Messages,
     Message(usize),
     Speaker(usize),
     Skip,
@@ -166,19 +163,26 @@ pub fn load_font(mut commands: Commands, mut fonts: ResMut<Assets<bevy::text::Fo
 pub fn fit_window(
     window: Single<&Window, With<PrimaryWindow>>,
     mut ui_scale: ResMut<UiScale>,
-    mut letters: Query<(&Letters, &mut TextFont, &mut LineHeight)>,
+    mut letters: Query<(Ref<Letters>, &mut TextFont, &mut LineHeight)>,
     mut fitted: Local<(UVec2, f32)>,
 ) {
     let wanted = (window.physical_size(), window.scale_factor());
-    if wanted == *fitted || wanted.0.min_element() == 0 {
+    if wanted.0.min_element() == 0 {
         return;
     }
+    let is_resized = wanted != *fitted;
     *fitted = wanted;
     // Letters cannot be drawn at half their grid, so a small window gets larger instruments.
     let zoom = zoom(wanted.0).max(2.0);
-    ui_scale.0 = zoom / window.scale_factor();
+    if is_resized {
+        ui_scale.0 = zoom / window.scale_factor();
+    }
     let cell = (zoom / 2.0).round() / zoom;
-    for (Letters(lines_high), mut font, mut line_height) in &mut letters {
+    for (letters, mut font, mut line_height) in &mut letters {
+        if !is_resized && !letters.is_added() {
+            continue;
+        }
+        let lines_high = letters.0;
         font.font_size = FontSize::Px(CELLS_PER_SIZE * cell * lines_high);
         *line_height = LineHeight::Px((CELLS_PER_LINE * cell * lines_high).ceil());
     }
@@ -321,10 +325,8 @@ pub fn spawn_hud(
                 [Loot::Coal, Loot::Scrap].map(|loot| goods.icon(loot, &art)),
                 strip,
             );
-            spawn_messages(hud, font);
             spawn_bottom(hud, font, &art, dial);
             spawn_skip(hud, font);
-            pages::spawn_pages(hud, font, &art);
         });
     commands.insert_resource(goods);
     spawn_title(&mut commands, font);
@@ -542,47 +544,32 @@ fn spawn_top(
     });
 }
 
-fn spawn_messages(hud: &mut ChildSpawnerCommands, font: &Font) {
-    hud.spawn((
-        Panel::Messages,
-        placed(Node {
-            left: px(4),
-            right: px(4),
-            flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(2),
-            ..default()
-        }),
-    ))
-    .with_children(|column| {
-        for line in 0..MESSAGE_LINES {
-            column
-                .spawn((
-                    Panel::Message(line),
-                    Presses(None),
-                    Plate::Note.node(),
-                    Node {
-                        max_width: px(260),
-                        padding: UiRect::axes(px(7), px(2)),
-                        align_items: AlignItems::Center,
-                        column_gap: px(5),
-                        ..default()
-                    },
-                ))
-                .with_children(|note| {
-                    note.spawn((
-                        Panel::Speaker(line),
-                        Readout::Speaker(line),
-                        lettering(font, "", 1.0, ACCENT),
-                    ));
-                    note.spawn((
-                        Readout::Message(line),
-                        lettering(font, "", 1.0, TEXT),
-                        TextLayout::justify(Justify::Center),
-                    ));
-                });
-        }
-    });
+fn spawn_message(column: &mut ChildSpawnerCommands, font: &Font, line: usize) {
+    column
+        .spawn((
+            Panel::Message(line),
+            Presses(None),
+            Plate::Note.node(),
+            Node {
+                max_width: px(260),
+                padding: UiRect::axes(px(7), px(2)),
+                align_items: AlignItems::Center,
+                column_gap: px(5),
+                ..default()
+            },
+        ))
+        .with_children(|note| {
+            note.spawn((
+                Panel::Speaker(line),
+                Readout::Speaker(line),
+                lettering(font, "", 1.0, ACCENT),
+            ));
+            note.spawn((
+                Readout::Message(line),
+                lettering(font, "", 1.0, TEXT),
+                TextLayout::justify(Justify::Center),
+            ));
+        });
 }
 
 fn spawn_skip(hud: &mut ChildSpawnerCommands, font: &Font) {
@@ -601,26 +588,26 @@ fn spawn_skip(hud: &mut ChildSpawnerCommands, font: &Font) {
 
 fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Handle<Image>) {
     const BELT_WIDTH: f32 = 72.0;
-    hud.spawn((
-        Panel::Instruments,
-        placed(Node {
-            bottom: px(4),
-            left: px(4),
-            right: px(4),
-            align_items: AlignItems::FlexEnd,
-            column_gap: px(4),
-            ..default()
-        }),
-    ))
+    hud.spawn(placed(Node {
+        bottom: px(4),
+        left: px(4),
+        right: px(4),
+        align_items: AlignItems::FlexEnd,
+        column_gap: px(4),
+        ..default()
+    }))
     .with_children(|bottom| {
         bottom
-            .spawn(Node {
-                min_width: px(BELT_WIDTH),
-                flex_shrink: 0.0,
-                align_items: AlignItems::FlexEnd,
-                column_gap: px(2),
-                ..default()
-            })
+            .spawn((
+                Panel::Instruments,
+                Node {
+                    min_width: px(BELT_WIDTH),
+                    flex_shrink: 0.0,
+                    align_items: AlignItems::FlexEnd,
+                    column_gap: px(2),
+                    ..default()
+                },
+            ))
             .with_children(|left| {
                 left.spawn((WarmthPanel, Node::default())).with_child((
                     Dial,
@@ -647,20 +634,35 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Ha
             .spawn(Node {
                 flex_grow: 1.0,
                 flex_basis: px(0),
-                flex_wrap: FlexWrap::Wrap,
-                justify_content: JustifyContent::Center,
+                flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                column_gap: px(3),
                 row_gap: px(2),
                 ..default()
             })
-            .with_children(|row| {
-                for slot in 0..PROMPT_SLOTS {
-                    spawn_prompt(row, font, slot);
+            .with_children(|column| {
+                for line in 0..MESSAGE_LINES {
+                    spawn_message(column, font, line);
                 }
+                column
+                    .spawn(Node {
+                        // Room for a prompt, so that the lines above stay where they are.
+                        min_height: px(20),
+                        flex_wrap: FlexWrap::Wrap,
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        column_gap: px(3),
+                        row_gap: px(2),
+                        ..default()
+                    })
+                    .with_children(|row| {
+                        for slot in 0..PROMPT_SLOTS {
+                            spawn_prompt(row, font, slot);
+                        }
+                    });
             });
         bottom
             .spawn((
+                Panel::Instruments,
                 Plate::Steel.node(),
                 Node {
                     width: px(BELT_WIDTH),
@@ -818,17 +820,7 @@ pub fn show_panels(
             Panel::Instruments => screen == Screen::Playing,
             Panel::Course => !matches!(run.journey, Journey::Rolling),
             Panel::Strip => matches!(run.journey, Journey::Leg { .. }),
-            Panel::Messages => {
-                let bottom = match screen {
-                    Screen::Opening => px(SUBTITLES_FROM_BOTTOM),
-                    _ => px(MESSAGES_FROM_BOTTOM),
-                };
-                if node.bottom != bottom {
-                    node.bottom = bottom;
-                }
-                !menu.is_open()
-            }
-            Panel::Message(line) => *line < message.0.len(),
+            Panel::Message(line) => *line < message.0.len() && !menu.is_open(),
             Panel::Speaker(line) => message
                 .0
                 .get(*line)
@@ -1173,7 +1165,7 @@ pub fn point_out(
     let half = window.size() / ui_scale.0 / 2.0;
     let (min, max) = (
         Vec2::new(12.0, 38.0) - half,
-        half - Vec2::new(12.0, MESSAGES_FROM_BOTTOM),
+        half - Vec2::new(12.0, BOTTOM_HEIGHT),
     );
     let shown = wanted.clamp(min, max);
     let beyond = wanted - shown;

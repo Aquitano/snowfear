@@ -31,8 +31,8 @@ pub struct Passing {
 /// What a thing gives way to while the train is at a stop.
 #[derive(Clone, Copy, PartialEq)]
 enum Room {
-    /// The far side stays as it is.
-    Stays,
+    /// On the far side, where a stop has nothing but the leg of what crosses the track.
+    ForLeg,
     /// Stands where the stop is.
     ForStop,
     /// Hangs over the track and must not end up above the cars.
@@ -338,7 +338,7 @@ impl Country {
                 let room = match (thing.crosses, thing.layer) {
                     (true, _) => Room::ForTrain,
                     (_, Layer::NearSide) => Room::ForStop,
-                    _ => Room::Stays,
+                    _ => Room::ForLeg,
                 };
                 let mut entity = commands.spawn((
                     crate::InRun,
@@ -443,7 +443,9 @@ pub fn pass_by(
         let gives_way = plot.is_some_and(|(start, plot)| {
             let from_start = pos.tile.y - start.tile.y;
             match thing.room {
-                Room::Stays => false,
+                Room::ForLeg => plot
+                    .crossing
+                    .is_some_and(|crossing| (from_start - crossing).abs() < HALF_LENGTH),
                 Room::ForStop => (-14.0..plot.length + 6.0).contains(&from_start),
                 Room::ForTrain => (-16.0..plot.length + 20.0).contains(&from_start),
             }

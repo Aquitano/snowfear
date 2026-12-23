@@ -184,7 +184,7 @@ pub fn use_menu(
     mouse: Res<ButtonInput<MouseButton>>,
     mut mouse_moves: MessageReader<CursorMoved>,
     picks: Query<(&Pick, &ComputedNode, &UiGlobalTransform)>,
-    sheet: Single<(&ComputedNode, &UiGlobalTransform), With<Sheet>>,
+    sheet: Option<Single<(&ComputedNode, &UiGlobalTransform), With<Sheet>>>,
     player: Single<&Player>,
 ) {
     let mouse_moved = mouse_moves.read().count() > 0;
@@ -204,11 +204,13 @@ pub fn use_menu(
         KeyCode::ArrowRight,
     ]);
     let clicked = mouse.just_pressed(MouseButton::Left);
-    let (sheet, sheet_place) = *sheet;
     let clicks_beside = clicked
-        && window
-            .physical_cursor_position()
-            .is_some_and(|at| !sheet.contains_point(*sheet_place, at));
+        && sheet.is_some_and(|sheet| {
+            let (node, place) = *sheet;
+            window
+                .physical_cursor_position()
+                .is_some_and(|at| !node.contains_point(*place, at))
+        });
     if kind != MenuKind::Kit && (keys.just_pressed(KeyCode::Escape) || clicks_beside)
         || is_furniture && (walks_off || player.dazed > 0.0)
     {
