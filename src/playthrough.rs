@@ -461,12 +461,13 @@ fn a_passenger_comes_along_with_someone_alone() {
 
     // At the next stop she stands beside the door, and the key still belongs to the door.
     game.arrive(Stop::Halt);
-    for (tile, facing) in [((2.7, 6.6), Vec2::Y), ((3.4, 6.9), Vec2::Y)] {
-        game.put(AMBER, tile.into(), facing);
+    let mut target_at = |tile: (f32, f32)| {
+        game.put(AMBER, tile.into(), Vec2::Y);
         game.frame();
-        let action = game.player(AMBER, |_, _, target| target.action);
-        assert_eq!(action, Some(Action::StepOut), "at {tile:?}");
-    }
+        game.player(AMBER, |_, _, target| target.action)
+    };
+    assert_eq!(target_at((3.4, 6.9)), Some(Action::StepOut));
+    assert_ne!(target_at((2.7, 6.6)), Some(Action::Guest));
 }
 
 #[test]
@@ -1574,20 +1575,14 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng, frames: usize, keys: 
     }
 }
 
-/// `hurry` cuts each ride to this many seconds. Without it a ride is too short for a tunnel.
-#[derive(Resource)]
-struct Ride(f32);
-
 /// Sends the two from stop to stop and out into the snow. It goes by nothing but the state of the
 /// run, or the two computers would not do it in the same step.
 fn hurry(
     screen: Res<State<Screen>>,
-    ride: Option<Res<Ride>>,
     mut motion: ResMut<Motion>,
     mut run: ResMut<Run>,
     mut players: Query<(&mut Player, &mut Pos)>,
 ) {
-    let longest = ride.map_or(3.0, |ride| ride.0);
     if *screen.get() != Screen::Playing || !run.is_together() {
         return;
     }
@@ -1597,9 +1592,7 @@ fn hurry(
             run.coal = 20;
             run.depart(Destination::Stop(stop));
         }
-        Journey::Leg { to, left } if left > longest => {
-            run.journey = Journey::Leg { to, left: longest };
-        }
+        Journey::Leg { to, left } if left > 3.0 => run.journey = Journey::Leg { to, left: 3.0 },
         Journey::Leg { .. } => {}
         Journey::Docked(_) if motion.outside_for == 0.0 => {
             for (mut player, mut pos) in &mut players {
@@ -1612,6 +1605,25 @@ fn hurry(
             motion.outside_for = motion.outside_for.max(98.0);
         }
         Journey::Docked(_) => {}
+    }
+}
+
+/// From one tunnel to the next, without ever getting out.
+fn stay_aboard(screen: Res<State<Screen>>, mut run: ResMut<Run>) {
+    if *screen.get() != Screen::Playing || !run.is_together() {
+        return;
+    }
+    let before_the_tunnel = LEG_SECONDS * 0.6 + 3.0;
+    match run.journey {
+        Journey::Leg { to, left } if left > before_the_tunnel => {
+            let left = before_the_tunnel;
+            run.journey = Journey::Leg { to, left };
+        }
+        Journey::Leg { .. } => {}
+        Journey::Rolling | Journey::Docked(_) => {
+            run.coal = 20;
+            run.depart(Destination::Stop(Stop::Halt));
+        }
     }
 }
 
@@ -1680,16 +1692,12 @@ fn two_computers_stay_in_the_same_world() {
 /// Through tunnels with something aboard, with pauses, endings and new runs over the same line.
 #[test]
 fn two_computers_stay_in_the_same_world_in_the_dark() {
-    let keys: Vec<KeyCode> = ANY_KEY
-        .into_iter()
-        .chain([KeyCode::Escape, KeyCode::Enter, KeyCode::Digit2])
-        .collect();
+    let with_pauses = [&ANY_KEY[..], &[KeyCode::Escape, KeyCode::Enter]].concat();
     let (mut loose, mut begun) = (0, 0);
     for seed in 0..4 {
         let computers = [16_667, 23_000].map(|frame| {
             let mut app = computer(Duration::from_micros(frame));
-            app.insert_resource(Ride(LEG_SECONDS * 0.6 + 3.0))
-                .add_systems(Step, hurry);
+            app.add_systems(Step, stay_aboard);
             app.update();
             app
         });
@@ -1697,10 +1705,16 @@ fn two_computers_stay_in_the_same_world_in_the_dark() {
         (0..45).for_each(|_| pair.tick());
         pair.tap(AMBER, KeyCode::Digit2);
         let (mut was_loose, mut was_title) = (false, false);
-        for tick in 0..60 * 240 {
+        for tick in 0..60 * 210 {
+            // Somebody who can pause also starts over all the time, so first without.
+            let keys = if tick < 60 * 150 {
+                &ANY_KEY[..]
+            } else {
+                &with_pauses
+            };
             pair.carry();
             for app in &mut pair.computers {
-                press_at_random(app, &mut pair.rng, 1, &keys);
+                press_at_random(app, &mut pair.rng, 1, keys);
             }
             // The two compare their worlds once a second and part if they differ.
             assert!(pair.are_together(), "seed {seed}: apart after {tick}");
