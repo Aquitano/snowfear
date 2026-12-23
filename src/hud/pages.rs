@@ -282,7 +282,6 @@ fn spawn_kits(page: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
                             height: px(24),
                             justify_content: JustifyContent::Center,
                             align_items: AlignItems::Center,
-                            column_gap: px(3),
                             ..default()
                         },
                     ))

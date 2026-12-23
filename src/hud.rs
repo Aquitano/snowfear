@@ -729,7 +729,7 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Ha
                     width: px(BELT_WIDTH),
                     flex_shrink: 0.0,
                     padding: UiRect::axes(px(6), px(3)),
-                    justify_content: JustifyContent::SpaceBetween,
+                    justify_content: JustifyContent::SpaceEvenly,
                     ..default()
                 },
             ))

@@ -481,7 +481,9 @@ fn a_key_does_what_its_prompt_says() {
             game.wait(0.2);
         }
     }
-    eprintln!("{used:?}");
+    for action in ["Search", "Smash", "Belonging", "Stove"] {
+        assert!(used.contains_key(action), "nobody tried {action}");
+    }
 }
 
 #[test]
@@ -2101,32 +2103,3 @@ fn a_second_start_changes_nothing() {
     assert!(game.res::<Party>().is_together());
     assert_eq!(*game.res::<State<Screen>>().get(), Screen::Playing);
 }
-
-// SCRATCH-BEGIN
-#[test]
-fn scratch_seconds_outside() {
-    for gear in [[0, 0], [3, 0], [1, 1], [1, 2], [5, 0], [3, 1]] {
-        let mut game = Game::alone();
-        game.arrive(Stop::Post);
-        game.step_out(AMBER);
-        game.run().crew[AMBER].gear = gear;
-        game.put(AMBER, Vec2::new(8.0, 7.5), Vec2::X);
-        let mut seconds = 0.0;
-        while game.run().trips == 0 && seconds < 300.0 {
-            let world = game.app.world_mut();
-            let burns = world.query::<&Warms>().iter(world).count() > 0;
-            let run = game.run();
-            let cold = run.crew[AMBER].warmth < 50.0;
-            let [flares, cans] = run.crew[AMBER].gear;
-            if cold && !burns && cans > 0 {
-                game.tap(FIRE_CAN[AMBER]);
-            } else if cold && !burns && flares > 0 {
-                game.tap(FLARE[AMBER]);
-            }
-            game.frame();
-            seconds += FRAME;
-        }
-        eprintln!("OUTSIDE {gear:?} {seconds:.0}");
-    }
-}
-// SCRATCH-END

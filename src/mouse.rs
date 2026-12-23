@@ -274,6 +274,8 @@ fn point(
     }
     if hits {
         mouse.order = None;
+        // A blow at something else must not land on what the mouse chose before.
+        mouse.chosen = mouse.chosen.filter(|chosen| hovered == Some(*chosen));
         mouse.press(&mut keys, KeyCode::Space, None);
     }
 
