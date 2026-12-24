@@ -68,7 +68,7 @@ pub fn throw(commands: &mut Commands, art: &Art, flying: Flying) {
 }
 
 /// What the key has been feeding since it went down.
-#[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
+#[derive(Resource, Default, Clone, PartialEq, Debug)]
 pub struct Feeding {
     mouth: Option<Mouth>,
     /// What went into the fire first. Nobody means to burn wood after the last coal.
@@ -78,6 +78,17 @@ pub struct Feeding {
     wait: f32,
     /// The key may have gone down before the game began, and that press counts too.
     is_carried_over: bool,
+    /// Has got its last piece and waits for the bang, whatever the key does.
+    done: Vec<Socket>,
+}
+
+impl Feeding {
+    fn let_go(&mut self) {
+        *self = Self {
+            done: std::mem::take(&mut self.done),
+            ..default()
+        };
+    }
 }
 
 /// Seconds for which a key has to stay down when it only skipped the opening.
@@ -147,13 +158,11 @@ pub fn feed(
     feeding.wait = (feeding.wait - time.delta_secs()).max(0.0);
     let key = controls.of(Button::Use);
     if key.just || feeding.is_carried_over && key.held && feeding.wait == 0.0 {
-        *feeding = Feeding {
-            mouth: target.mouth,
-            ..default()
-        };
+        feeding.let_go();
+        feeding.mouth = target.mouth;
     }
     if !key.held || !is_able {
-        *feeding = Feeding::default();
+        feeding.let_go();
         return;
     }
     // The key stays with what it began with, and does nothing else once that is done.
@@ -316,16 +325,16 @@ pub fn finish(
     mut radio: MessageWriter<Radio>,
     mut chance: ResMut<Chance>,
     mut shows: MessageWriter<ShowsOff>,
-    mut done: Local<Vec<Socket>>,
+    mut feeding: ResMut<Feeding>,
 ) {
     for Finished(socket) in finished.read() {
-        done.push(*socket);
+        feeding.done.push(*socket);
         effects.freeze(HOLDS_STILL);
     }
     if effects.freeze > 0 {
         return;
     }
-    for socket in std::mem::take(&mut *done) {
+    for socket in std::mem::take(&mut feeding.done) {
         let mut embers = 2;
         let at = match socket {
             Socket::Thing(id) => {
@@ -473,5 +482,27 @@ impl Run {
                 self.known.push(recipe);
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
+    use super::*;
+
+    #[test]
+    fn what_is_done_outlasts_the_key_but_not_the_run() {
+        let mut world = World::new();
+        world.insert_resource(Feeding {
+            streak: 3,
+            done: vec![Socket::Door],
+            ..default()
+        });
+        world.resource_mut::<Feeding>().let_go();
+        let feeding = world.resource::<Feeding>();
+        assert_eq!((feeding.streak, feeding.done.len()), (0, 1));
+        world.run_system_once(carry_the_key_over).unwrap();
+        assert!(world.resource::<Feeding>().done.is_empty());
     }
 }

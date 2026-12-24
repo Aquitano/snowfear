@@ -349,12 +349,30 @@ fn whoever_kills_the_driver_has_won() {
     game.run().rival.is_called = true;
     game.wait_until(20.0, |game| game.run().rival.is_beside());
     let world = game.0.world_mut();
-    let mut strangers = world.query::<&mut Stranger>();
-    for mut stranger in strangers.iter_mut(world) {
+    let mut strangers = world.query::<(Entity, &mut Stranger)>();
+    let mut others = Vec::new();
+    for (entity, mut stranger) in strangers.iter_mut(world) {
         if stranger.breed == Breed::Driver {
             stranger.set_health(0.0);
+        } else {
+            others.push(entity);
         }
     }
+    // The watchdog would shoot some of them, and their bodies would count too.
+    for entity in others {
+        world.despawn(entity);
+    }
+    game.wait(0.1);
+    assert_eq!(game.run().ending, Some(Ending::TookTheSeat));
+    let bodies = |game: &mut Game| {
+        let world = game.0.world_mut();
+        world.query::<&Body>().iter(world).count()
+    };
+    assert_eq!(bodies(&mut game), 0, "he is still falling");
+    game.run().me.warmth = 0.0;
+    game.wait_until(8.0, |game| bodies(game) == 1);
+    game.wait(0.5);
+    assert_eq!(game.screen(), Screen::Playing, "time to see him lie there");
     game.wait_until(8.0, |game| game.screen() == Screen::Over);
     assert_eq!(game.run().ending, Some(Ending::TookTheSeat));
     assert_eq!(game.run().legacy.line, 1);
