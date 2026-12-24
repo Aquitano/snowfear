@@ -101,6 +101,8 @@ pub enum Cue {
     CopyRises,
     LostBelonging,
     Knocks,
+    /// The warmth gauge, when something aboard takes the warmth.
+    Ticks,
     GlassBreaks,
     /// The other train, a long way off, closer, and beside this one.
     HornFar,

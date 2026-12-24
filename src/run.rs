@@ -113,13 +113,21 @@ pub enum Ending {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Toll {
     Cold,
+    /// Something in the train that draws the warmth out of a car.
+    Drain,
     Strangers,
     Wound,
     Boiler,
 }
 
 impl Toll {
-    pub const ALL: [Toll; 4] = [Toll::Cold, Toll::Strangers, Toll::Wound, Toll::Boiler];
+    pub const ALL: [Toll; 5] = [
+        Toll::Cold,
+        Toll::Drain,
+        Toll::Strangers,
+        Toll::Wound,
+        Toll::Boiler,
+    ];
 }
 
 /// The one who plays, and what they have with them.

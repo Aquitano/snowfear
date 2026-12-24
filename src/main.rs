@@ -34,6 +34,7 @@ mod playthrough;
 mod relief;
 mod ride;
 mod rival;
+mod rime;
 mod room;
 mod run;
 mod scenery;
@@ -271,6 +272,8 @@ fn rules(app: &mut App) {
                     journey::watch_the_sun,
                     draught::beat,
                     journey::finish,
+                    rime::grow,
+                    rime::tick,
                 )
                     .chain(),
             )

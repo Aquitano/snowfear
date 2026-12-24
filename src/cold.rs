@@ -85,6 +85,10 @@ pub struct Exposure {
     pub air: Air,
     /// Warmth won or lost each second.
     pub per_second: f32,
+    /// Something in this car takes the warmth, although the stove burns.
+    pub is_drained: bool,
+    /// How many times the gauge has ticked because of that.
+    pub ticks: u32,
     /// The worst stage so far, so that each one is announced once.
     worst: Stage,
 }
@@ -106,7 +110,9 @@ pub fn feel_the_cold(
     let (player, pos, mut exposure) = player.into_inner();
     let only_if = |holds: bool, factor: f32| if holds { factor } else { 1.0 };
     if player.aboard {
-        let is_cold = run.is_cold_in(car_at(pos.tile.y));
+        let car = car_at(pos.tile.y);
+        let is_cold = run.is_cold_in(car);
+        exposure.is_drained = run.is_heated(car) && run.is_drained(car);
         exposure.air = if is_cold { Air::Unheated } else { Air::Aboard };
         exposure.per_second = match (is_cold, run.me.is_wounded) {
             (true, _) => -UNHEATED_PER_SECOND,
@@ -119,6 +125,7 @@ pub fn feel_the_cold(
             run.me.tin = TIN_LASTS;
         }
     } else {
+        exposure.is_drained = false;
         let is_sheltered =
             ground.deck.is_none() && ground.indoors.contains(&pos.tile.floor().as_ivec2());
         let is_stormy = motion.storm > 0.5;
@@ -155,7 +162,12 @@ pub fn feel_the_cold(
             _ => 1.0 - 1.0 / WOUND_CHILLS,
         };
         run.lose(-change * by_the_wound, Toll::Wound);
-        run.lose(-change * (1.0 - by_the_wound), Toll::Cold);
+        let rest = if exposure.is_drained {
+            Toll::Drain
+        } else {
+            Toll::Cold
+        };
+        run.lose(-change * (1.0 - by_the_wound), rest);
     } else {
         run.warm(change);
     }

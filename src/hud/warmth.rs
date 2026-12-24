@@ -18,6 +18,7 @@ const MARKS: [f32; 3] = [15.0, 35.0, 60.0];
 /// A loss of this much at once is a bite, not the weather.
 const BITE: f32 = 3.0;
 const BITE_SHOWS: f32 = 0.5;
+const TICK_SHOWS: f32 = 0.12;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 struct Reading {
@@ -35,6 +36,8 @@ pub struct Watch {
     warmth: f32,
     lost_from: f32,
     bitten: f32,
+    ticks: u32,
+    ticked: f32,
     drawn: Option<Reading>,
 }
 
@@ -66,7 +69,15 @@ pub fn show_warmth(
         watch.lost_from = (watch.lost_from - 60.0 * dt).max(run.warmth_share());
     }
 
-    let shake = if watch.bitten > 0.0 {
+    if own.exposure.ticks != watch.ticks {
+        watch.ticks = own.exposure.ticks;
+        watch.ticked = TICK_SHOWS;
+    }
+    watch.ticked = (watch.ticked - dt).max(0.0);
+
+    let shake = if watch.ticked > 0.0 {
+        Val2::px(0.0, 1.0)
+    } else if watch.bitten > 0.0 {
         let swing = (watch.bitten * 70.0).sin() * watch.bitten * 6.0;
         Val2::px(swing.round(), 0.0)
     } else {
@@ -90,7 +101,11 @@ pub fn show_warmth(
     };
     let numb = Stage::of(run.warmth_share()) == Stage::Numb;
     let reading = Reading {
-        level: run.warmth_share().ceil() as i32,
+        // The needle falls from mark to mark and does not glide.
+        level: match own.exposure.is_drained {
+            true => (run.warmth_share() / 2.0).ceil() as i32 * 2,
+            false => run.warmth_share().ceil() as i32,
+        },
         limit: limit.round() as i32,
         lost_from: watch.lost_from.ceil() as i32,
         trend: if dt == 0.0 {
@@ -98,7 +113,7 @@ pub fn show_warmth(
         } else {
             trend
         },
-        alarm: numb && (time.elapsed_secs() * 3.0) as i32 % 2 == 0,
+        alarm: watch.ticked > 0.0 || numb && (time.elapsed_secs() * 3.0) as i32 % 2 == 0,
     };
     watch.warmth = run.warmth_share();
     if watch.drawn != Some(reading) {

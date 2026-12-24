@@ -14,6 +14,7 @@ use crate::{
     flare::BurningFlare,
     furnish::walkable_near,
     goal::{Entry, Wish},
+    haunt::{Haunt, Intruder, Stolen},
     interact::Action,
     iso::Pos,
     journey::Motion,
@@ -23,6 +24,7 @@ use crate::{
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::Player,
+    rime::Crystal,
     rival::{Phase, Rival},
     run::{Ending, Journey, Loot, Run, Screen, Socket, Toll},
     stops::Stop,
@@ -697,6 +699,31 @@ fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
     game.work(window, 1.0);
     assert!(!is_open(&mut game));
     assert!(game.run().fire_lasts() > lasts * 1.8);
+}
+
+#[test]
+fn the_cold_thing_shows_itself_to_whoever_looks() {
+    let mut game = Game::at_the_halt();
+    let cost = Kind::Cactus.make().cost;
+    game.run().settle(Kind::Cactus, Place::new(3, 6), cost);
+    let thing = game.run().belongings.last().unwrap().id;
+    game.run().intruder = Some(Intruder::Posing {
+        haunt: Haunt::Cold { thing },
+        tunnels: 0,
+        stolen: Stolen::default(),
+    });
+    game.wait(20.0);
+    let taken = game.run().me.tolls[Toll::Drain as usize];
+    assert!(taken > 10.0, "{taken}");
+    let world = game.0.world_mut();
+    let mut crystals = world.query_filtered::<&Pos, With<Crystal>>();
+    let around = Vec2::new(3.5, 6.5);
+    assert!(crystals.iter(world).count() > 60);
+    assert!(
+        crystals
+            .iter(world)
+            .all(|at| at.tile.distance(around) < 3.0)
+    );
 }
 
 #[test]

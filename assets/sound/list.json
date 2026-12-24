@@ -735,6 +735,20 @@
   },
   {
    "sound": {
+    "Cue": "Ticks"
+   },
+   "name": "ticks",
+   "files": [
+    "ticks_1.flac",
+    "ticks_2.flac",
+    "ticks_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.5,
+   "heard": "The needle of the gauge drops by one mark: a dry tick, like ice on glass."
+  },
+  {
+   "sound": {
     "Cue": "GlassBreaks"
    },
    "name": "glass_breaks",

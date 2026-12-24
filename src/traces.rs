@@ -40,11 +40,13 @@ pub fn breathe(
     let (player, pos, layer) = *player;
     *next -= time.delta_secs();
     let stage = Stage::of(run.warmth_share());
-    let is_cold = stage > Stage::Warm || breath_shows(player.aboard, pos.tile, &run);
-    if *next > 0.0 || !is_cold {
+    if *next > 0.0 || !breath_shows(player.aboard, pos.tile, &run) {
         return;
     }
+    let is_drained = player.aboard && run.is_drained(car_at(pos.tile.y));
     *next = match stage {
+        // The only place aboard with breath in the air, so nobody should have to wait for it.
+        _ if is_drained => 1.0,
         Stage::Warm | Stage::Chilled => 2.2,
         Stage::Freezing => 1.3,
         Stage::Numb => 0.9,

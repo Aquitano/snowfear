@@ -86,13 +86,17 @@ impl Run {
 
     /// Whether people lose warmth in this car.
     pub fn is_cold_in(&self, car: usize) -> bool {
-        let is_drained = match self.haunt() {
+        self.is_drained(car) || !self.is_heated(car)
+    }
+
+    /// Whether the thing that draws the warmth stands in this car.
+    pub fn is_drained(&self, car: usize) -> bool {
+        match self.haunt() {
             Some(Haunt::Cold { thing }) => self
                 .belonging(thing)
                 .is_some_and(|thing| !thing.is_lifted && thing.car() == car),
             _ => false,
-        };
-        is_drained || !self.is_heated(car)
+        }
     }
 
     /// What happens in the dark of a tunnel. `is_seen` tells which places somebody would notice.

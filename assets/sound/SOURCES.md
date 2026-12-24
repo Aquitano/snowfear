@@ -2,7 +2,7 @@
 
 Every sound here is layered and shaped from 177 recordings. All of them are CC0 1.0 (public domain). The licence was read on 2026-12-24 at the address given for each collection. Nothing here needs to be credited.
 
-Three things in the sounds are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
+The ticks of the warmth gauge (`ticks`) are calculated and use no recording. In the others three things are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
 
 ## USC Sound Effects Archive
 

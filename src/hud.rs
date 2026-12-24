@@ -24,6 +24,7 @@ use crate::{
     fire::{ABOUT_TO_BURST, Notch, TOO_HOT},
     goal::{marked, missing},
     interact::{Action, REACH, placing_prompts, prompts},
+    haunt::Haunt,
     intro::Opening,
     iso::{Pos, project},
     journey::{Motion, arrives_in},
@@ -1247,6 +1248,7 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
             Some((Toll::Boiler, _)) => "SCALDED",
             _ => "FROZEN",
         },
+            Some((Toll::Drain, _)) => "DRAINED",
         Ending::CarriedOff => "CARRIED OFF",
         Ending::TookTheSeat => "THE SEAT IS WARM",
     }
@@ -1254,8 +1256,21 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
 
 fn last_words(ending: Ending, run: &Run) -> String {
     let story = match ending {
+/// What sat in the car and drew the warmth out of it.
+fn drain(run: &Run) -> String {
+    match run.haunt() {
+        Some(Haunt::Cold { thing }) => run.belonging(thing).map_or("something".into(), |thing| {
+            format!("the {}", thing.kind.make().name)
+        }),
+        _ => "something".into(),
+    }
+}
+
         Ending::Frozen => {
             "You sit down in the snow. A train stops for you.\nSomebody in it needs a coat."
+        Ending::Frozen if run.worst_tolls().first().map(|(toll, _)| *toll) == Some(Toll::Drain) => {
+            "The stove was still burning. You sat beside it.\nThe frost had started somewhere else."
+        }
         }
         Ending::Killed => "They carry what is left to the engine.\nThere is a free seat.",
         Ending::CarriedOff => {
@@ -1273,6 +1288,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
                 Toll::Cold => "the cold",
                 Toll::Strangers => "strangers",
                 Toll::Wound => "your wound",
+                Toll::Drain => return format!("{} in your car {taken:.0}", drain(run)),
                 Toll::Boiler => "the boiler",
             };
             format!("{who} {taken:.0}")
