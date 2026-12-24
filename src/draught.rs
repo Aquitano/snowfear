@@ -5,11 +5,11 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, models::FLOOR},
     controls::{Button, Controls},
-    effects::{Effects, Say, spray},
+    effects::{Effects, Particle, Say, Settles, speck},
     fire::steam,
     furnish::walkable_near,
     interact::{Action, REACH, Target},
-    iso::{Layer, Pos},
+    iso::{Layer, Nudge, Pos},
     menu::Menu,
     player::Player,
     run::{Journey, Run},
@@ -21,12 +21,15 @@ use crate::{
 /// Seconds of a ride that are left when the wind gets in, before the tunnel and after it.
 const COMES_WITH_LEFT: [f32; 2] = [45.0, 25.0];
 const SHUT_SECONDS: f32 = 0.8;
-const GUSTS_EVERY: f32 = 0.16;
+const FLAKES_EVERY: f32 = 0.018;
+/// Flakes from one puff of cold air to the next.
+const PUFF_AFTER: u32 = 7;
 
 /// A window that stands open.
 #[derive(Component)]
 pub struct Draught {
-    next_gust: f32,
+    next_flake: f32,
+    flakes: u32,
 }
 
 /// Where the wind can get in: windows somebody can walk up to.
@@ -73,7 +76,10 @@ pub fn throw_open(
     ));
     commands.spawn((
         crate::InRun,
-        Draught { next_gust: 0.0 },
+        Draught {
+            next_flake: 0.0,
+            flakes: 0,
+        },
         Action::Window,
         Pos {
             tile,
@@ -98,23 +104,47 @@ pub fn blow(
     mut draughts: Query<(&mut Draught, &Pos)>,
 ) {
     for (mut draught, at) in &mut draughts {
-        draught.next_gust -= time.delta_secs();
-        if draught.next_gust > 0.0 {
+        draught.next_flake -= time.delta_secs();
+        if draught.next_flake > 0.0 {
             continue;
         }
-        draught.next_gust = GUSTS_EVERY;
-        steam(
-            &mut commands,
-            &art,
-            *at,
+        draught.next_flake = FLAKES_EVERY;
+        draught.flakes = draught.flakes.wrapping_add(1);
+        if draught.flakes.is_multiple_of(PUFF_AFTER) {
+            steam(
+                &mut commands,
+                &art,
+                *at,
+                Layer::Train,
+                Vec2::X * 3.0,
+                1,
+                0.7,
+                0.9,
+            );
+        }
+        // Uneven, so that they do not come in one line after the other.
+        let uneven = |by: f32| (draught.flakes as f32 * by).fract();
+        let (across, up, speed) = (uneven(0.618), uneven(0.414), uneven(0.732));
+        commands.spawn((
+            speck(
+                &art,
+                Color::srgb(0.85, 0.93, 1.0),
+                1.0 + (draught.flakes % 2) as f32,
+            ),
+            Particle {
+                drift: Vec2::new(2.0 + 2.4 * speed, across - 0.5),
+                rise: 6.0,
+                gravity: 45.0,
+                left: 0.9,
+            },
+            Settles(FLOOR),
+            Pos {
+                tile: at.tile + Vec2::Y * (across - 0.5) * 1.2,
+                height: at.height + 12.0 * up,
+            },
             Layer::Train,
-            Vec2::X * 2.5,
-            1,
-            0.5,
-            0.9,
-        );
-        let snow = Color::srgb(0.85, 0.93, 1.0);
-        spray(&mut commands, &art, *at, Layer::Train, snow, 3);
+            Nudge(1.0),
+        ));
     }
 }
 
