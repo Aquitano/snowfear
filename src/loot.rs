@@ -113,7 +113,7 @@ pub fn batter(mut things: Query<(&Rich, &mut Transform), Changed<Rich>>) {
             RichKind::Locker | RichKind::Door | RichKind::Chest => (0.12, 0.05),
             _ => (0.5, 0.04),
         };
-        let side = if thing.taken as u32 % 2 == 0 {
+        let side = if (thing.taken as u32).is_multiple_of(2) {
             1.0
         } else {
             -1.0
