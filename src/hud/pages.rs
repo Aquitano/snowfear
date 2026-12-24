@@ -15,19 +15,16 @@ use crate::{
     menu::{Menu, MenuKind, MenuRow, ROWS},
     run::{Run, Screen},
     sound::{By, Cue},
+    train::Kind,
 };
 
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 40.0];
 const WIDTH: f32 = 290.0;
 const REFUSAL_SHOWS: f32 = 0.35;
 const CONTROLS: [&[(&str, &str)]; 4] = [
+    &[("WASD", "walk"), ("SPACE", "dash"), ("E", "use things")],
     &[
-        ("WASD", "walk"),
-        ("SPACE", "dash"),
-        ("E", "everything the hands do"),
-    ],
-    &[
-        ("LEFT", "use what is in your hand"),
+        ("LEFT", "use what you hold"),
         ("RIGHT", "strike with the bar"),
     ],
     &[("1", ""), ("2", ""), ("3", "quick slots"), ("R", "load")],
@@ -385,7 +382,8 @@ pub fn fill_pages(
             Line::Choice => match kind {
                 MenuKind::Recipes => rows.get(menu.cursor).map_or("", |row| row.verb),
                 MenuKind::Routes => "go there",
-                MenuKind::Bench(_) => "lay it on the bench",
+                MenuKind::Bench(Kind::Stand) => "lay it in the gun vice",
+                MenuKind::Bench(_) => "lay it on the workbench",
                 _ => "choose",
             }
             .into(),

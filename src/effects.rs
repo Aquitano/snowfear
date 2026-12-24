@@ -17,6 +17,13 @@ pub struct Say {
     pub speaker: Option<&'static str>,
 }
 
+/// Something the hands have just made, shown for a moment where it came from.
+#[derive(Message, Clone)]
+pub struct Gain {
+    pub line: String,
+    pub at: Pos,
+}
+
 impl Say {
     pub fn new(line: impl Into<String>) -> Self {
         Self {

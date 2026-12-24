@@ -6,7 +6,7 @@ use crate::{
     art::{Art, models::FLOOR},
     blood::{StoveWork, stove_work},
     controls::{Button, Controls},
-    effects::{Effects, Say, spray},
+    effects::{Effects, Gain, Say, spray},
     feed::{Flying, Lands, Mouth, next_piece, throw},
     fire::{Notch, steam},
     furnish::{ARM, why_not},
@@ -140,7 +140,7 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
     let missing = crate::goal::missing(run, socket).unwrap_or_default();
     match next {
         Ok(_) => Prompt::hold(Button::Use, format!("Put pieces into the {name}")),
-        Err(_) => Prompt::refused(Button::Use, format!("The {name} takes {missing} more")),
+        Err(_) => Prompt::refused(Button::Use, format!("The {name} needs {missing} more")),
     }
 }
 
@@ -178,7 +178,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::Heating(car) => Some(Prompt::press(
                 key,
                 format!(
-                    "Turn the heating of car {} {}",
+                    "Turn car {} heating {}",
                     car + 1,
                     on_off(run.fire.feeds[car].heating)
                 ),
@@ -186,7 +186,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::Lamps(car) => Some(Prompt::press(
                 key,
                 format!(
-                    "Turn the lamps of car {} {}",
+                    "Turn car {} lamps {}",
                     car + 1,
                     on_off(run.fire.feeds[car].lamps)
                 ),
@@ -201,7 +201,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                     target.kind.and_then(|bench| pinned_for(run, bench)),
                     target.kind,
                 ) {
-                    (Some(recipe), _) => format!("Begin: {}", recipe.name().to_lowercase()),
+                    (Some(recipe), _) => format!("Start: {}", recipe.name().to_lowercase()),
                     (_, Some(Kind::Stand)) => "Make parts for a gun".into(),
                     _ => "Make something".into(),
                 },
@@ -400,6 +400,7 @@ pub fn use_target(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
+    mut gains: MessageWriter<Gain>,
     player: Single<(&mut Player, &mut Pos, &Target)>,
     items: Query<&Item>,
 ) {
@@ -516,7 +517,8 @@ pub fn use_target(
         Action::Press if run.scrap > 0 => {
             run.scrap -= 1;
             let more = if run.has(Perk::Fingers) { 2 } else { 0 };
-            run.rounds += ROUNDS_PER_SCRAP + more;
+            let made = ROUNDS_PER_SCRAP + more;
+            run.rounds += made;
             cues.write(by(Cue::Stamps));
             effects.jolt(3.5);
             let brass = Color::srgb(1.0, 0.8, 0.35);
@@ -525,6 +527,10 @@ pub fn use_target(
                 height: FLOOR + 6.0,
             };
             spray(&mut commands, &art, at, Layer::Train, brass, 12);
+            gains.write(Gain {
+                line: format!("+{made} rounds"),
+                at,
+            });
         }
         Action::Press => {
             cues.write(by(Cue::MenuRefuse));
@@ -592,6 +598,7 @@ pub fn work_at_the_boiler(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
+    mut gains: MessageWriter<Gain>,
     player: Single<(&mut Player, &Pos, &mut Target)>,
 ) {
     let (mut player, pos, mut target) = player.into_inner();
@@ -633,6 +640,13 @@ pub fn work_at_the_boiler(
     if scrapes {
         run.scrapes += 1;
         cues.write(by(Cue::Taken));
+        gains.write(Gain {
+            line: "+1 coal".into(),
+            at: Pos {
+                tile: target.at,
+                height: FLOOR + 6.0,
+            },
+        });
         // Straight into the fire, or the key would have to come up in between.
         throw(
             &mut commands,

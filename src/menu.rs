@@ -70,7 +70,7 @@ impl Pocket {
             Pocket::Item(Item::Gun(gun)) => gun.name(),
             Pocket::Item(Item::Flare) => "Flares",
             Pocket::Part(part) => part.recipe().name(),
-            Pocket::Worn(Recipe::Edge) => "Bar, sharpened",
+            Pocket::Worn(Recipe::Edge) => "Sharp bar",
             Pocket::Worn(recipe) => recipe.name(),
         }
     }
@@ -79,11 +79,11 @@ impl Pocket {
     pub fn about(self) -> &'static str {
         match self {
             Pocket::Goods(Loot::Coal, ..) => "Goes into the stove. One piece burns for 15 seconds.",
-            Pocket::Goods(Loot::Wood, ..) => {
-                "For building. In need it burns too, but not for long."
+            Pocket::Goods(Loot::Wood, ..) => "For building. It also burns, but not for long.",
+            Pocket::Goods(Loot::Scrap, ..) => {
+                "For building, and for rounds at the cartridge press."
             }
-            Pocket::Goods(Loot::Scrap, ..) => "For building, and for rounds at the press.",
-            Pocket::Goods(..) => "Every gun takes them.",
+            Pocket::Goods(..) => "All guns use them.",
             Pocket::Item(Item::Flare) => {
                 "Throw one with the left button. Nothing comes near while it burns."
             }
@@ -422,7 +422,7 @@ fn pick_entry(
                     let Cost { wood, scrap } = make.cost;
                     say.write(Say::new(match run.can_begin(kind) {
                         true => why_not.into(),
-                        false => format!("The {} takes {wood} wood and {scrap} scrap.", make.name),
+                        false => format!("That takes {wood} wood and {scrap} scrap."),
                     }));
                 }
                 return;
@@ -473,7 +473,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             if recipes.is_empty() {
                 let why = match bench {
                     Kind::Stand if run.me.guns.is_empty() => "You need a gun first.",
-                    _ => "The other train carries drawings of more.",
+                    _ => "The other train carries more drawings.",
                 };
                 return vec![MenuRow {
                     enabled: false,
@@ -524,7 +524,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                 enabled: false,
                 ..plain(
                     format!("{unknown} more you do not know"),
-                    "Drawings are in the chests of the other train, and some come with a level.",
+                    "Find drawings in the other train's chests. Some come with a level.",
                 )
             });
             known.chain(rest).collect()

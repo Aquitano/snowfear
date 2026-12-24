@@ -504,7 +504,7 @@ pub fn shoot(
         && !menu.is_open();
     if run.me.item().is_none() && click.just && is_able {
         say.write(Say::new(
-            "Nothing in this hand yet. The right button strikes with the bar.",
+            "Nothing in your hand yet. RIGHT CLICK swings the bar.",
         ));
     }
     let Some(held) = run.me.gun() else { return };

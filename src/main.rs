@@ -129,7 +129,7 @@ fn main() {
         PostUpdate,
         (
             hud::fit_window.before(UiSystems::Prepare),
-            hud::point_out
+            (hud::point_out, hud::show_gains)
                 .after(view::aim_camera)
                 .before(UiSystems::Layout),
             hud::enamel::paint_plates
@@ -170,6 +170,7 @@ fn rules(app: &mut App) {
         .init_resource::<view::Focus>()
         .init_resource::<view::Outlook>()
         .add_message::<effects::Say>()
+        .add_message::<effects::Gain>()
         .add_message::<feed::Finished>()
         .add_message::<feed::ShowsOff>()
         .add_message::<rival::Radio>()

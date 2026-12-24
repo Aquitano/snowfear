@@ -171,12 +171,12 @@ fn spawn_pack(
                                 right.spawn((
                                     lettering(
                                         font,
-                                        "Only the bar, on the right button.",
+                                        "Only the bar. RIGHT CLICK swings it.",
                                         1.0,
                                         TEXT,
                                     ),
                                     Node {
-                                        width: px(140),
+                                        width: px(150),
                                         ..default()
                                     },
                                 ));
@@ -202,7 +202,7 @@ fn spawn_pack(
                         ..default()
                     })
                     .with_children(|hints| {
-                        choice(hints, font, "E", "take in hand, fit part", DIM);
+                        choice(hints, font, "E", "take or fit", DIM);
                         choice(hints, font, "1", "to", DIM);
                         choice(hints, font, "3", "put into slot", DIM);
                         choice(hints, font, "D", "recipes", DIM);

@@ -71,8 +71,8 @@ impl Wish {
         match self {
             Wish::Build(_) if run.pinned_plan().is_none() => "Drawn. Hold E.",
             Wish::Build(_) => "Ready. Press B.",
-            Wish::Make(recipe) if recipe.bench() == Kind::Stand => "Go to the vice.",
-            Wish::Make(_) => "Go to the bench.",
+            Wish::Make(recipe) if recipe.bench() == Kind::Stand => "Go to the gun vice.",
+            Wish::Make(_) => "Go to the workbench.",
             Wish::Door => "Go to its door.",
         }
     }

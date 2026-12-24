@@ -356,7 +356,7 @@ pub fn gather(
     let side = ground.side(player.aboard);
     let is_full = run.is_bag_full();
     if is_full && !*was_full {
-        say.write(Say::new("The bag is full. Everything in it slows you."));
+        say.write(Say::new("Your bag is full and slows you down."));
     }
     *was_full = is_full;
     streak.1 -= dt;
@@ -491,10 +491,7 @@ fn take(
                 run.known.push(recipe);
             }
             cues.write(by(Cue::Found));
-            banner.show(
-                recipe.name(),
-                "A drawing. It is on the page of recipes now.",
-            );
+            banner.show(recipe.name(), "A drawing. You find it under recipes now.");
         }
     }
 }

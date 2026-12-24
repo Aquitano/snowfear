@@ -158,7 +158,7 @@ static PRESS: Make = Make {
     comfort: 0.0,
     ..found(
         Look::Press,
-        "press",
+        "cartridge press",
         "Cartridge press",
         &[("It smells of hot iron.", "It smells of breath.")],
     )

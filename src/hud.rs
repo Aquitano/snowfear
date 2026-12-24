@@ -19,7 +19,7 @@ use bevy::{
 use crate::{
     arms::Item,
     art::{Art, Look},
-    effects::{Banner, Say},
+    effects::{Banner, Gain, Say},
     feed::Mouth,
     fire::{ABOUT_TO_BURST, Notch, TOO_HOT},
     goal::{marked, missing},
@@ -188,6 +188,10 @@ pub struct Marker;
 /// Hangs over something unfinished and says what it still takes.
 #[derive(Component)]
 pub struct Need;
+
+/// Rises from where something has just been made and says how much.
+#[derive(Component)]
+pub struct Gained;
 
 /// Lines of text on screen, the newest last.
 #[derive(Resource, Default)]
@@ -372,6 +376,12 @@ pub fn spawn_hud(
                     height: px(MARKER_SIZE.y),
                     ..in_the_middle()
                 }),
+            ));
+            hud.spawn((
+                Gained,
+                lettering(font, "", 1.0, ACCENT),
+                Visibility::Hidden,
+                placed(in_the_middle()),
             ));
             hud.spawn((
                 Need,
@@ -684,7 +694,7 @@ fn spawn_pinned(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<I
             Panel::Pinned,
             Plate::Ticket.node(),
             Node {
-                max_width: px(116),
+                max_width: px(136),
                 padding: UiRect::new(px(8), px(7), px(2), px(3)),
                 flex_direction: FlexDirection::Column,
                 ..default()
@@ -1390,6 +1400,63 @@ pub fn show_icons(
     }
 }
 
+/// Where a place of the world is on the screen, measured from its middle.
+fn on_screen(at: Pos, window: &Window, ui_scale: &UiScale, camera: &Transform) -> Vec2 {
+    let canvas_pixel = zoom(window.physical_size()) / window.scale_factor();
+    let offset = project(at.tile, at.height) - camera.translation.truncate();
+    Vec2::new(offset.x, -offset.y) * canvas_pixel / ui_scale.0
+}
+
+pub fn show_gains(
+    time: Res<Time<Real>>,
+    screen: Res<State<Screen>>,
+    ui_scale: Res<UiScale>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<&Transform, With<WorldCamera>>,
+    mut gains: MessageReader<Gain>,
+    mut shown: Local<Option<(Pos, f32)>>,
+    label: Single<
+        (
+            &mut UiTransform,
+            &mut Visibility,
+            &ComputedNode,
+            &mut Text,
+            &mut TextColor,
+        ),
+        With<Gained>,
+    >,
+) {
+    const LASTS: f32 = 1.1;
+    const RISES: f32 = 16.0;
+    let (mut transform, mut visibility, node, mut text, mut color) = label.into_inner();
+    if let Some(gain) = gains.read().last() {
+        put(&mut text, gain.line.clone());
+        *shown = Some((gain.at, 0.0));
+    }
+    if let Some((_, age)) = &mut *shown {
+        *age += time.delta_secs();
+    }
+    let is_playing = *screen.get() == Screen::Playing;
+    *shown = shown.filter(|(_, age)| *age < LASTS && is_playing);
+    visibility.set_if_neq(match *shown {
+        Some(_) => Visibility::Inherited,
+        None => Visibility::Hidden,
+    });
+    let Some((from, age)) = *shown else {
+        return;
+    };
+    let share = age / LASTS;
+    let at = Pos {
+        height: from.height + 44.0 + RISES * share.sqrt(),
+        ..from
+    };
+    let size = node.size() * node.inverse_scale_factor();
+    let place = (on_screen(at, &window, &ui_scale, &camera) - size / 2.0).round();
+    transform.set_if_neq(UiTransform::from_translation(Val2::px(place.x, place.y)));
+    let faded = ACCENT.with_alpha(((1.0 - share) * 3.0).min(1.0));
+    color.set_if_neq(TextColor(faded));
+}
+
 /// Keeps the marker over a place that is urgent, or at the edge of the screen on the way there,
 /// and says over something unfinished what it takes.
 pub fn point_out(
@@ -1408,13 +1475,8 @@ pub fn point_out(
         (With<Need>, Without<Marker>),
     >,
 ) {
-    let canvas_pixel = zoom(window.physical_size()) / window.scale_factor();
     let half = window.size() / ui_scale.0 / 2.0;
-    // Measured from the middle of the screen.
-    let on_screen = |tile: Vec2, height: f32| {
-        let offset = project(tile, height) - camera.translation.truncate();
-        Vec2::new(offset.x, -offset.y) * canvas_pixel / ui_scale.0
-    };
+    let on_screen = |tile, height| on_screen(Pos { tile, height }, &window, &ui_scale, &camera);
     let is_visible = |visible: bool| match visible {
         true => Visibility::Inherited,
         false => Visibility::Hidden,

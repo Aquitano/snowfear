@@ -396,7 +396,7 @@ pub fn burn(
                         Journey::Leg { .. } if arrives_in(&run).is_none() => {
                             "The train stops. It gets cold and dark."
                         }
-                        Journey::Leg { .. } => "The train only just rolls to the stop.",
+                        Journey::Leg { .. } => "The train barely reaches the stop.",
                         _ => "It gets cold and dark in here.",
                     },
                 );
