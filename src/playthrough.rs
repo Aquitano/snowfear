@@ -8,7 +8,7 @@ use bevy::{ecs::schedule::SingleThreadedExecutor, prelude::*, time::TimeUpdateSt
 use crate::{
     arms::Item,
     art::{Art, models::FLOOR},
-    fire::Fire,
+    fire::{Fire, Notch},
     flare::BurningFlare,
     iso::Pos,
     journey::Motion,
@@ -194,6 +194,22 @@ fn a_train_without_fire_stands_until_somebody_feeds_it() {
     game.wait(2.0);
     assert_eq!(game.run().journey, journey);
     assert!(game.run().is_cold_in(0));
+}
+
+#[test]
+fn whoever_only_throws_in_coal_at_full_loses_the_boiler() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let mut run = game.run();
+    run.coal = 60;
+    run.fire = Fire {
+        notch: Notch::Full,
+        ..Fire::burning(100.0)
+    };
+    let stove = game.run().stove().tile;
+    game.aim(stove);
+    game.keys().press(KeyCode::KeyE);
+    game.wait_until(40.0, |game| game.run().fire.notch == Notch::Low);
 }
 
 #[test]

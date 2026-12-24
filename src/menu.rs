@@ -150,7 +150,7 @@ pub struct Menu {
     pub kind: Option<MenuKind>,
     pub cursor: usize,
     /// Seconds it has been open.
-    age: f32,
+    pub age: f32,
 }
 
 /// A page that opens by itself takes no key before this, so nobody chooses what they have not seen.
@@ -355,6 +355,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .iter()
             .map(|card| MenuRow {
                 cells: [card.kind().into(), String::new(), String::new()],
+                look: Some(card.look()),
                 ..plain(card.name(), card.about())
             })
             .collect(),

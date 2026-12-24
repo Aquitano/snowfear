@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use super::{ACCENT, DIM, Font, TEXT, cap, enamel::Plate, lettering, pages::Pick, placed};
 use crate::{
+    art::Art,
     menu::{Menu, MenuKind},
     run::Run,
 };
@@ -15,9 +16,14 @@ pub struct Hand;
 #[derive(Component)]
 pub struct Card;
 
+/// Seconds between two cards, and how long each of them slides in.
+const DEALT_AFTER: f32 = 0.08;
+const DEALT_IN: f32 = 0.3;
+
 pub fn show_cards(
     mut commands: Commands,
     font: Res<Font>,
+    art: Res<Art>,
     menu: Res<Menu>,
     run: Res<Run>,
     hand: Option<Single<Entity, With<Hand>>>,
@@ -26,20 +32,22 @@ pub fn show_cards(
     let is_open = menu.kind == Some(MenuKind::Learn);
     match hand {
         Some(hand) if !is_open => commands.entity(*hand).despawn(),
-        None if is_open => deal(&mut commands, &font, &menu, &run),
+        None if is_open => deal(&mut commands, &font, &art, &menu, &run),
         _ => {}
     }
     for (pick, mut plate, mut transform) in &mut cards {
         let is_chosen = pick.0 == menu.cursor;
         plate.set_if_neq(if is_chosen { Plate::Page } else { Plate::Note });
-        let lifted = Val2::px(0.0, if is_chosen { -5.0 } else { 0.0 });
+        let landed: f32 = ((menu.age - pick.0 as f32 * DEALT_AFTER) / DEALT_IN).clamp(0.0, 1.0);
+        let below = (1.0 - landed).powi(3) * 170.0;
+        let lifted = Val2::px(0.0, below.round() - if is_chosen { 5.0 } else { 0.0 });
         if transform.translation != lifted {
             transform.translation = lifted;
         }
     }
 }
 
-fn deal(commands: &mut Commands, font: &Font, menu: &Menu, run: &Run) {
+fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run) {
     commands
         .spawn((
             Hand,
@@ -74,7 +82,7 @@ fn deal(commands: &mut Commands, font: &Font, menu: &Menu, run: &Run) {
                         Plate::Note.node(),
                         Node {
                             width: px(102),
-                            height: px(118),
+                            height: px(142),
                             padding: UiRect::all(px(9)),
                             flex_direction: FlexDirection::Column,
                             align_items: AlignItems::Center,
@@ -85,6 +93,23 @@ fn deal(commands: &mut Commands, font: &Font, menu: &Menu, run: &Run) {
                     .with_children(|page| {
                         let [kind, ..] = &card.cells;
                         page.spawn(lettering(font, kind, 1.0, DIM));
+                        page.spawn(Node {
+                            height: px(28),
+                            align_items: AlignItems::Center,
+                            ..default()
+                        })
+                        .with_children(|frame| {
+                            if let Some(look) = card.look {
+                                frame.spawn((
+                                    ImageNode::new(art.image(look)),
+                                    Node {
+                                        max_width: px(44),
+                                        max_height: px(28),
+                                        ..default()
+                                    },
+                                ));
+                            }
+                        });
                         page.spawn((
                             lettering(font, &card.label, 1.0, ACCENT),
                             TextLayout::justify(Justify::Center),

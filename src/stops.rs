@@ -67,7 +67,7 @@ impl Stop {
             Stop::Halt => "A coal shed behind the platform.",
             Stop::Post => "Two huts. The crew left everything.",
             Stop::ColdStore => "A big warehouse. A long way back.",
-            Stop::Yard => "Dead trucks. They come apart if you hit them.",
+            Stop::Yard => "Dead trucks. They come apart in pieces.",
             Stop::Timber => "Trees, a hut, and not much else.",
         }
     }

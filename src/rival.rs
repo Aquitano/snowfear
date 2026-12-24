@@ -222,7 +222,10 @@ fn line_for(run: &mut Run, about: Radio) -> Option<String> {
         Radio::Near => vec![
             "I can see your lamp.".into(),
             "Stay a little. The snow is soft.".into(),
-            format!("{coal} pieces of coal. I counted the smoke."),
+            match coal {
+                0 => "Your chimney smokes. I like that.".into(),
+                _ => format!("{coal} pieces of coal. I counted the smoke."),
+            },
         ],
         Radio::Lost => vec![
             "Run. You will need all of that coal.".into(),
@@ -231,7 +234,10 @@ fn line_for(run: &mut Run, about: Radio) -> Option<String> {
         Radio::Comes => vec![
             "Open the side door. It is only me.".into(),
             "They have not eaten since your last stop.".into(),
-            format!("{kills} of mine. I will take {kills} of you."),
+            match kills {
+                0 => "You have not met them yet. You will.".into(),
+                _ => format!("{kills} of mine. I will take {kills} of you."),
+            },
         ],
         Radio::Cut => vec![
             "That was not my car. That was theirs.".into(),
@@ -321,7 +327,7 @@ pub fn follow(
     let end = car_start(usize::from(TRAIN_CARS)) + 3.0;
     for (lamp, mut at) in &mut lamps {
         match run.rival.gap {
-            Some(gap) => at.tile.y = end + gap / 9.0,
+            Some(gap) => at.tile.y = far_lamp(end, gap),
             None => commands.entity(lamp).despawn(),
         }
     }
@@ -362,11 +368,11 @@ pub fn follow(
                         "Turn the fire up to full and get away, or let it come.",
                     );
                     radio.write(Radio::Near);
-                    spawn_far_lamp(&mut commands, end + now / 9.0);
+                    spawn_far_lamp(&mut commands, far_lamp(end, now));
                     let may_look = player.aboard && !player.is_threatened && !menu.is_open();
                     run.rival.glance = if may_look { GLANCE_SECONDS } else { -1.0 };
                     if may_look {
-                        outlook.set_if_neq(Outlook(Some(Vec2::new(5.0, end + 8.0))));
+                        outlook.set_if_neq(Outlook(Some(Vec2::new(4.0, end + 3.0))));
                     }
                 }
                 if now > LOST {
@@ -463,6 +469,11 @@ pub fn follow(
     }
     let reaches = 1.0 - (-1.4 * dt).exp();
     motion.storm += (wants_storm - motion.storm) * reaches;
+}
+
+/// Where the lamp is drawn behind the last car. Nearer than it is, so that it fits into the picture.
+fn far_lamp(end: f32, gap: f32) -> f32 {
+    end + 1.0 + gap / 26.0
 }
 
 fn spawn_far_lamp(commands: &mut Commands, y: f32) {

@@ -63,6 +63,25 @@ impl Perk {
         }
     }
 
+    fn look(self) -> Look {
+        match self {
+            Perk::Skin => Look::Lantern,
+            Perk::Legs => Look::Boots,
+            Perk::Coat => Look::Coat,
+            Perk::Pockets => Look::ScrapSack,
+            Perk::Stoker => Look::Lump,
+            Perk::Hands => Look::Bar,
+            Perk::Butcher => Look::Gib(0),
+            Perk::Blood => Look::Ember,
+            Perk::Fingers => Look::RoundsBox,
+            Perk::Slip => Look::Slash(2),
+            Perk::Magnet => Look::Cog,
+            Perk::Heart => Look::Stove,
+            Perk::Nerves => Look::Gun(Gun::Longarm),
+            Perk::Hoarder => Look::Board,
+        }
+    }
+
     fn most(self) -> usize {
         match self {
             Perk::Skin | Perk::Legs | Perk::Pockets | Perk::Hands | Perk::Hoarder => 3,
@@ -245,6 +264,14 @@ impl Card {
             Card::Perk(perk) => perk.words().1,
             Card::Recipe(recipe) => recipe.about(),
             Card::Plan(kind) => kind.make().about,
+        }
+    }
+
+    pub fn look(self) -> Look {
+        match self {
+            Card::Perk(perk) => perk.look(),
+            Card::Recipe(recipe) => recipe.look(),
+            Card::Plan(kind) => kind.make().look,
         }
     }
 }

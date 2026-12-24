@@ -335,7 +335,6 @@ pub fn pick_target(
             // Things that only stand there do not take the key from the others.
             let steps_back = match action {
                 Action::Belonging | Action::Hollow => 0.7,
-                Action::Stove if run.is_burning() && !run.can_stoke() => 0.7,
                 Action::Plan if takes_pieces && run.is_burning() => -1.3,
                 _ => 0.0,
             };
@@ -575,7 +574,10 @@ pub fn work_at_the_boiler(
     if !scrapes && !vents || menu.is_open() {
         return;
     }
-    if !controls.of(Button::Use).held {
+    let key = controls.of(Button::Use);
+    // A key that is still down from throwing coal in does not open the valve as well.
+    let goes_on = key.just || target.held > 0.0 || scrapes;
+    if !key.held || !goes_on {
         target.held = 0.0;
         return;
     }
