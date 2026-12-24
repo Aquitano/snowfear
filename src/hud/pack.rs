@@ -6,19 +6,18 @@ use bevy::prelude::*;
 use super::{
     ACCENT, DIM, Font, INK, REFUSED, TEXT, cap, choice,
     enamel::Plate,
-    goods::Goods,
-    ink, item_look, lettering,
+    ink, lettering,
     pages::{Pick, Sheet},
     placed,
 };
 use crate::{
     arms::{Held, Item},
-    art::{Art, Look},
+    art::{Art, icons::SIDE},
     menu::{Menu, MenuKind, Pocket},
     run::{Run, SLOTS, Screen},
 };
 
-const CELL: Vec2 = Vec2::new(36.0, 31.0);
+const CELL: Vec2 = Vec2::new(36.0, 39.0);
 const COLUMNS: usize = 5;
 
 #[derive(Component)]
@@ -33,7 +32,7 @@ type Content = (Vec<Pocket>, Vec<Held>, [Option<Item>; SLOTS], usize);
 
 pub fn show_pack(
     mut commands: Commands,
-    (font, art, goods): (Res<Font>, Res<Art>, Res<Goods>),
+    (font, art): (Res<Font>, Res<Art>),
     menu: Res<Menu>,
     run: Res<Run>,
     screen: Res<State<Screen>>,
@@ -63,7 +62,7 @@ pub fn show_pack(
         if let Some(page) = page {
             commands.entity(*page).despawn();
         }
-        spawn_pack(&mut commands, &font, &art, &goods, &run, &content);
+        spawn_pack(&mut commands, &font, &art, &run, &content);
         *shown = Some(content);
         *told = None;
         return;
@@ -106,7 +105,6 @@ fn spawn_pack(
     commands: &mut Commands,
     font: &Font,
     art: &Art,
-    goods: &Goods,
     run: &Run,
     (pockets, guns, slots, hand): &Content,
 ) {
@@ -159,7 +157,7 @@ fn spawn_pack(
                                 .with_children(|cells| {
                                     for index in line * COLUMNS..(line + 1) * COLUMNS {
                                         let thing = things.get(index);
-                                        spawn_cell(cells, font, art, goods, run, index, thing);
+                                        spawn_cell(cells, font, art, run, index, thing);
                                     }
                                 });
                             }
@@ -226,18 +224,10 @@ pub fn tab(head: &mut ChildSpawnerCommands, font: &Font, name: &str, is_open: bo
     }
 }
 
-fn picture(art: &Art, goods: &Goods, pocket: Pocket) -> Handle<Image> {
-    match pocket {
-        Pocket::Goods(loot, ..) => goods.icon(loot, art),
-        _ => art.image(pocket.look()),
-    }
-}
-
 fn spawn_cell(
     cells: &mut ChildSpawnerCommands,
     font: &Font,
     art: &Art,
-    goods: &Goods,
     run: &Run,
     index: usize,
     pocket: Option<&Pocket>,
@@ -248,7 +238,7 @@ fn spawn_cell(
         flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
         justify_content: JustifyContent::SpaceBetween,
-        padding: UiRect::new(px(2), px(2), px(3), px(0)),
+        padding: UiRect::new(px(2), px(2), px(2), px(1)),
         ..default()
     };
     let Some(pocket) = pocket else {
@@ -258,14 +248,7 @@ fn spawn_cell(
     cells
         .spawn((Pick(index), Plate::Row { lit: false }.node(), node))
         .with_children(|cell| {
-            cell.spawn((
-                ImageNode::new(picture(art, goods, *pocket)),
-                Node {
-                    max_width: px(26),
-                    max_height: px(17),
-                    ..default()
-                },
-            ));
+            cell.spawn(ImageNode::new(art.icon(pocket.icon())));
             let (count, color) = match *pocket {
                 Pocket::Goods(_, 0, stored) => (stored.to_string(), TEXT),
                 Pocket::Goods(_, carried, stored) => (format!("{stored}+{carried}"), ACCENT),
@@ -290,7 +273,6 @@ fn spawn_slots(
             ..row()
         })
         .with_children(|line| {
-            line.spawn(lettering(font, "Quick slots", 1.0, DIM));
             for (index, item) in slots.iter().enumerate() {
                 cap(line, font, ["1", "2", "3"][index]);
                 let plate = if index == hand {
@@ -301,8 +283,8 @@ fn spawn_slots(
                 line.spawn((
                     plate.node(),
                     Node {
-                        width: px(30),
-                        height: px(16),
+                        width: px(2.0 * SIDE + 2.0),
+                        height: px(SIDE + 2.0),
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
                         ..default()
@@ -310,14 +292,7 @@ fn spawn_slots(
                 ))
                 .with_children(|place| {
                     if let Some(item) = item {
-                        place.spawn((
-                            ImageNode::new(art.image(item_look(*item))),
-                            Node {
-                                max_width: px(26),
-                                max_height: px(12),
-                                ..default()
-                            },
-                        ));
+                        place.spawn(ImageNode::new(art.icon((*item).into())));
                     }
                 });
             }
@@ -350,7 +325,7 @@ fn spawn_gun(
                     None => held.gun.name().into(),
                 };
                 side.spawn(lettering(font, &name, 1.0, TEXT));
-                side.spawn(ImageNode::new(art.image(Look::Gun(held.gun))));
+                side.spawn(ImageNode::new(art.icon(held.gun.into())));
             });
             line.spawn(Node {
                 column_gap: px(2),
@@ -362,8 +337,8 @@ fn spawn_gun(
                         .spawn((
                             Plate::Socket.node(),
                             Node {
-                                width: px(20),
-                                height: px(20),
+                                width: px(SIDE + 2.0),
+                                height: px(SIDE + 2.0),
                                 justify_content: JustifyContent::Center,
                                 align_items: AlignItems::Center,
                                 ..default()
@@ -371,14 +346,7 @@ fn spawn_gun(
                         ))
                         .with_children(|place| {
                             if let Some(part) = part {
-                                place.spawn((
-                                    ImageNode::new(art.image(Look::Fitting(part))),
-                                    Node {
-                                        max_width: px(16),
-                                        max_height: px(16),
-                                        ..default()
-                                    },
-                                ));
+                                place.spawn(ImageNode::new(art.icon(part.into())));
                             }
                         });
                 }

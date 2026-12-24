@@ -5,6 +5,7 @@ mod district;
 pub mod figures;
 mod halts;
 mod hull;
+pub mod icons;
 mod leftovers;
 pub mod models;
 pub mod palette;
@@ -32,6 +33,7 @@ pub use district::{
 };
 use figures::{Half, Legs, Pose, Sheet, Tool};
 pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
+use icons::Icon;
 use models::*;
 use palette::*;
 use raster::{Model, Ramp, blend, clouds, ground, mix, noise, tone};
@@ -41,6 +43,8 @@ pub use wilds::{CONTAINER_HALF, WIRE_PIECES};
 /// Every picture the game can show.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Look {
+    /// Not in the world, only on the pages and in the corner.
+    Icon(Icon),
     Chair,
     Stool,
     Table,
@@ -321,6 +325,11 @@ impl Art {
             .chain((0..SNOWFIELDS).map(Look::Snowfield))
             .chain(seeded)
             .chain(Gun::ALL.map(Look::Gun))
+            .chain(
+                icons::cut_all()
+                    .into_iter()
+                    .map(|(icon, _)| Look::Icon(icon)),
+            )
             .chain((0..8).map(Look::Slash))
             .chain(Planned::all().map(Look::Plan))
             .chain(Stop::ALL.map(Look::StopGround));
@@ -339,6 +348,10 @@ impl Art {
 
     pub fn image(&self, look: Look) -> Handle<Image> {
         self.0[&look].image.clone()
+    }
+
+    pub fn icon(&self, icon: Icon) -> Handle<Image> {
+        self.image(Look::Icon(icon))
     }
 
     /// In pixels of the world.
@@ -727,6 +740,9 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     }
     for direction in 0..8 {
         add(Look::Slash(direction), arsenal::slash(direction));
+    }
+    for (icon, picture) in icons::cut_all() {
+        add(Look::Icon(icon), (picture, Vec2::ZERO));
     }
     for cut in creatures::cut_all() {
         let look = cut.look();

@@ -47,6 +47,10 @@ People come from `assets/figures`: one sheet for each of them, pictures of what 
 
 A sheet has 19 columns (8 for the legs, 10 for the upper body, 1 lying dead), further ones if the notes give a `carry_walk` for the arms while walking, and 5 rows (down, down-right, right, up-right, up). The game mirrors the other three directions.
 
+## Pictures of things
+
+Everything on the pages, the cards, in the corner and in the quick slots comes from `assets/icons`. `assets/icons/paint.py` paints it: things are 24 by 24 pixels, weapons 48 by 24. They are shown at whole multiples only, so a place for one has to have its size.
+
 ## Pictures of what comes at you
 
 This gives away what you will meet. `assets/figures/strangers` has one sheet for each creature and `strangers.json` with its cell, the place of its feet, and the frames of everything it does. The game draws any frame the notes name, so a longer walk or another wind-up needs no change in the code. `double` and `driver` hold the sheets of the people in another state, laid out like the originals. `assets/figures/paint/make_strangers.py` paints all of them.

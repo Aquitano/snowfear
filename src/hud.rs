@@ -3,7 +3,6 @@
 pub mod cards;
 pub mod course;
 pub mod enamel;
-pub mod goods;
 mod line;
 pub mod pack;
 pub mod pages;
@@ -18,7 +17,7 @@ use bevy::{
 
 use crate::{
     arms::Item,
-    art::{Art, Look},
+    art::{Art, icons},
     country::degrees,
     effects::{Banner, Gain, Say},
     feed::Mouth,
@@ -34,14 +33,13 @@ use crate::{
     mouse::Aim,
     own::Own,
     rival::Phase,
-    run::{Ending, Journey, Loot, Run, SLOTS, Screen, Toll},
+    run::{Ending, Journey, Run, SLOTS, Screen, Toll},
     sound::Volume,
     strangers::Stranger,
     view::{WorldCamera, zoom},
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, Plate, marker};
-use goods::Goods;
 use pointer::Presses;
 use warmth::{DIAL_SIZE, Dial, blank_dial};
 
@@ -162,7 +160,6 @@ pub fn jump(time: Res<Time<Real>>, mut numbers: Query<(&mut Jumps, Ref<Text>, &m
 /// A small picture that follows what the player has.
 #[derive(Component, Clone, Copy)]
 pub enum Icon {
-    Weapon,
     Slot(usize),
     Pinned,
 }
@@ -361,8 +358,7 @@ pub fn spawn_hud(
     let strip = images.add(blank_strip());
     let chase = images.add(blank_chase());
     let marker = images.add(marker());
-    let goods = Goods::draw(&mut images);
-    let pieces = [Loot::Wood, Loot::Scrap].map(|loot| goods.icon(loot, &art));
+    let pieces = [icons::Icon::Wood, icons::Icon::Scrap].map(|icon| art.icon(icon));
 
     commands
         .spawn((Panel::Playing, full_screen()))
@@ -404,7 +400,6 @@ pub fn spawn_hud(
             spawn_bottom(hud, font, dial);
             spawn_skip(hud, font);
         });
-    commands.insert_resource(goods);
     spawn_title(&mut commands, font);
     spawn_last_page(&mut commands, font);
 }
@@ -723,14 +718,7 @@ fn spawn_pinned(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<I
                     ..default()
                 })
                 .with_children(|row| {
-                    row.spawn((
-                        Icon::Pinned,
-                        ImageNode::default(),
-                        Node {
-                            height: px(16),
-                            ..default()
-                        },
-                    ));
+                    row.spawn((Icon::Pinned, ImageNode::default()));
                     row.spawn((Readout::Pinned, ink(font, "", INK)));
                 });
             ticket
@@ -905,7 +893,6 @@ fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
         ..default()
     };
     belt.spawn(row()).with_children(|line| {
-        line.spawn((Icon::Weapon, ImageNode::default()));
         line.spawn((Readout::Gun, lettering(font, "", 1.0, DIM)));
     });
     belt.spawn((Readout::Rounds, lettering(font, "", 1.5, TEXT)));
@@ -916,7 +903,7 @@ fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
                     Panel::Slot(slot),
                     Plate::Row { lit: false }.node(),
                     Node {
-                        height: px(15),
+                        height: px(icons::SIDE + 2.0),
                         padding: UiRect::horizontal(px(3)),
                         align_items: AlignItems::Center,
                         column_gap: px(2),
@@ -928,15 +915,7 @@ fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
                         Readout::Slot(slot),
                         lettering(font, ["1", "2", "3"][slot], 1.0, DIM),
                     ));
-                    place.spawn((
-                        Icon::Slot(slot),
-                        ImageNode::default(),
-                        Node {
-                            max_width: px(18),
-                            max_height: px(9),
-                            ..default()
-                        },
-                    ));
+                    place.spawn((Icon::Slot(slot), ImageNode::default()));
                 });
         }
     });
@@ -1418,26 +1397,18 @@ pub fn fill_bars(run: Res<Run>, mut bars: Query<(&Bar, &mut Node, &mut Backgroun
     }
 }
 
-fn item_look(item: Item) -> Look {
-    match item {
-        Item::Gun(gun) => Look::Gun(gun),
-        Item::Flare => Look::FlareStick,
-    }
-}
-
 pub fn show_icons(
     run: Res<Run>,
     art: Res<Art>,
     mut icons: Query<(&Icon, &mut ImageNode, &mut Node)>,
 ) {
     for (icon, mut picture, mut node) in &mut icons {
-        let look = match *icon {
-            Icon::Weapon => run.me.item().map(item_look),
-            Icon::Slot(slot) => run.me.slots[slot].map(item_look),
-            Icon::Pinned => run.pinned.map(|wish| wish.look()),
+        let wanted = match *icon {
+            Icon::Slot(slot) => run.me.slots[slot].map(icons::Icon::from),
+            Icon::Pinned => run.pinned.map(|wish| wish.icon()),
         };
-        show(&mut node, look.is_some());
-        let image = look.map_or_else(default, |look| art.image(look));
+        show(&mut node, wanted.is_some());
+        let image = wanted.map_or_else(default, |icon| art.icon(icon));
         if picture.image != image {
             picture.image = image;
         }

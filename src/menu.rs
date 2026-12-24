@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     arms::{Gun, Item, Part},
-    art::Look,
+    art::icons::Icon,
     controls::{Button, Controls},
     country::degrees,
     effects::{Banner, Say},
@@ -13,7 +13,6 @@ use crate::{
     haunt::Disguise,
     journey::{hours_to, ride_lasts},
     learn::Recipe,
-    loot::loot_look,
     player::Player,
     run::{Job, Loot, Run, SLOTS, Screen},
     sound::{By, Cue, by},
@@ -37,7 +36,7 @@ pub enum MenuKind {
 }
 
 /// How many rows a page shows at once.
-pub const ROWS: usize = 7;
+pub const ROWS: usize = 5;
 
 /// Something on the page of the pack that can be picked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,13 +51,15 @@ pub enum Pocket {
 }
 
 impl Pocket {
-    pub fn look(self) -> Look {
+    pub fn icon(self) -> Icon {
         match self {
-            Pocket::Goods(loot, ..) => loot_look(loot),
-            Pocket::Item(Item::Gun(gun)) => Look::Gun(gun),
-            Pocket::Item(Item::Flare) => Look::FlareStick,
-            Pocket::Part(part) => Look::Fitting(part),
-            Pocket::Worn(recipe) => recipe.look(),
+            Pocket::Goods(Loot::Coal, ..) => Icon::Coal,
+            Pocket::Goods(Loot::Wood, ..) => Icon::Wood,
+            Pocket::Goods(Loot::Scrap, ..) => Icon::Scrap,
+            Pocket::Goods(..) => Icon::Rounds,
+            Pocket::Item(item) => item.into(),
+            Pocket::Part(part) => part.into(),
+            Pocket::Worn(recipe) => recipe.icon(),
         }
     }
 
@@ -236,7 +237,7 @@ pub struct MenuRow {
     /// Under the headings of the page.
     pub cells: [String; 3],
     pub detail: String,
-    pub look: Option<Look>,
+    pub icon: Option<Icon>,
     pub enabled: bool,
     /// What the key does with it.
     pub verb: &'static str,
@@ -323,7 +324,7 @@ fn plain(label: impl Into<String>, detail: impl Into<String>) -> MenuRow {
         label: label.into(),
         cells: default(),
         detail: detail.into(),
-        look: None,
+        icon: None,
         enabled: true,
         verb: "choose",
     }
@@ -334,7 +335,7 @@ fn entry_row(entry: Entry, run: &Run) -> MenuRow {
     match entry {
         Entry::Found(kind) => MenuRow {
             cells: word("found"),
-            look: Some(kind.make().look),
+            icon: Some(kind.icon()),
             verb: "put it up",
             ..plain(kind.make().title, kind.make().about)
         },
@@ -345,7 +346,7 @@ fn entry_row(entry: Entry, run: &Run) -> MenuRow {
             let make = thing.kind.make();
             MenuRow {
                 cells: word("move"),
-                look: Some(make.look),
+                icon: Some(thing.kind.icon()),
                 verb: "move it",
                 ..plain(
                     make.title,
@@ -366,7 +367,7 @@ fn entry_row(entry: Entry, run: &Run) -> MenuRow {
             let name = wish.name(run);
             MenuRow {
                 cells,
-                look: Some(wish.look()),
+                icon: Some(wish.icon()),
                 verb: match wish {
                     Wish::Build(_) if drawn.is_some() => "move the drawing",
                     Wish::Build(kind) if run.can_begin(kind) => "place it",
@@ -490,7 +491,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                     let name = recipe.name();
                     MenuRow {
                         cells: prices(recipe.cost()),
-                        look: Some(recipe.look()),
+                        icon: Some(recipe.icon()),
                         ..plain(
                             if is_lying_there {
                                 format!("{name} (begun)")
@@ -508,7 +509,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .iter()
             .map(|card| MenuRow {
                 cells: [card.kind().into(), String::new(), String::new()],
-                look: Some(card.look()),
+                icon: Some(card.icon()),
                 ..plain(card.name(), card.about())
             })
             .collect(),
@@ -516,7 +517,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .pockets()
             .into_iter()
             .map(|pocket| MenuRow {
-                look: Some(pocket.look()),
+                icon: Some(pocket.icon()),
                 ..plain(pocket.name(), pocket.about())
             })
             .collect(),

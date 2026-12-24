@@ -2,7 +2,7 @@
 //! the screen.
 
 use crate::{
-    art::Look,
+    art::icons::Icon,
     cold::Stage,
     interact::Action,
     learn::Recipe,
@@ -77,11 +77,11 @@ impl Wish {
         }
     }
 
-    pub fn look(self) -> Look {
+    pub fn icon(self) -> Icon {
         match self {
-            Wish::Build(kind) => kind.make().look,
-            Wish::Make(recipe) => recipe.look(),
-            Wish::Door => Look::CarDoor,
+            Wish::Build(kind) => kind.icon(),
+            Wish::Make(recipe) => recipe.icon(),
+            Wish::Door => Icon::Door,
         }
     }
 
