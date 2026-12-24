@@ -2,7 +2,7 @@
 import numpy as np
 
 from colours import BLACK, INK, RAMP
-from kit import CELL, FEET, SIDES, Figure, Seen, grid, noise, on_screen, see, shifted, tones
+from kit import CELL, Lying, grid, noise, on_screen, see, shifted, tones
 
 TORSO, HOOD, HEAD, FACE, SCARF, BAG, STRAP, RIGHT_ARM, LEFT_ARM, RIGHT_HAND, LEFT_HAND = range(11)
 RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART = range(11, 17)
@@ -190,7 +190,7 @@ def sleeve(figure, direction, shoulder, elbow, wrist, part, coat, band=None, thi
     if band is not None:
         # A band of cloth that throws light back, sewn around the upper arm.
         on = seen.mask & (puff == 1)
-        value = 0.62 + 0.75 * (seen.light - 0.55) + 0.10 * patches(seen, 31, 3.2, 3.0)
+        value = 0.56 + 0.75 * (seen.light - 0.55) + 0.10 * patches(seen, 31, 3.2, 3.0)
         colours[on] = tones(band, np.clip(value, 0.05, 0.99))[on]
         colours[on & (seen.light < 0.34)] = RAMP[band][0]
     colours[seen.mask & (along > length + 0.5)] = INK
@@ -244,18 +244,18 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
     in two points."""
     t = np.array([0.42, 0.7, 1.0, 1.45, 1.95, 2.5, np.pi])  # angle from the front
     inner_f = np.array([13.8, 12.4, 9.4, 3.8, -3.2, -7.0, -8.0])
-    inner_r = np.array([4.6, 6.8, 8.6, 10.6, 10.2, 6.6, 0.0])
+    inner_r = np.array([3.8, 6.0, 8.2, 10.4, 10.2, 6.6, 0.0])
     inner_u = np.array([44, 47.5, 52.5, 59, 65.5, 70, 71.5]) + breath
     outer_f = np.array([15.0, 15.2, 13.2, 5.6, -6.0, -13.2, -15.8])
-    outer_r = np.array([6.0, 10.6, 14.8, 18.4, 17.6, 11.4, 0.0])
-    outer_u = np.array([42.5, 45, 49.5, 54.5, 55.5, 52, 49.5]) + breath
+    outer_r = np.array([5.4, 12.0, 17.0, 19.0, 17.6, 11.4, 0.0])
+    outer_u = np.array([40.5, 45, 50, 54.5, 55.5, 52, 49.5]) + breath
 
     def surface(angle, across):
         a, side = np.abs(angle), np.sign(angle)
         # The edge is made of tufts of uneven length.
-        tuft = np.interp((angle * 3.1) % 1, [0, 0.6, 1], [0.0, 1.0, 0.0]) + 0.8 * np.interp((angle * 5.3 + 0.3) % 1, [0, 0.35, 1], [0, 1, 0])
+        tuft = np.interp((a * 3.7) % 1, [0, 0.7, 1], [0.0, 1.0, 0.0]) + 0.8 * np.interp((a * 6.1 + side * 0.17 + 0.3) % 1, [0, 0.3, 1], [0, 1, 0])
         width = np.interp(a, t, np.sqrt((outer_f - inner_f) ** 2 + (outer_r - inner_r) ** 2 + (outer_u - inner_u) ** 2))
-        s = across * (1 + 2.6 / (width + 2) * (tuft - 0.9) * np.clip(across * 3 - 1.6, 0, 1))
+        s = across * (1 + 3.6 / (width + 2) * (tuft - 0.9) * np.clip(across * 3 - 1.6, 0, 1))
         pick = lambda inner, outer: np.interp(a, t, inner) * (1 - s) + np.interp(a, t, outer) * s
         bulge = np.sin(np.pi * np.clip(s, 0, 1)) ** 0.8
         way_f, way_r = np.cos(a), np.sin(a)
@@ -271,7 +271,7 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
     angle, across = seen.u, seen.v
     strands = noise(angle * 9 + across * 1.5, across * 4, 3) * 0.6 + noise(angle * 17, across * 6, 8) * 0.4
     value = 0.80 + 0.42 * (seen.light - 0.6) + 0.10 * strands * np.interp(across, [0, 0.5, 1], [0.6, 0.5, 1.6])
-    value -= np.interp(across, [0, 0.08, 0.18, 0.55, 0.8, 1.05], [0.36, 0.14, 0, 0, 0.24, 0.5])
+    value -= np.interp(across, [0, 0.08, 0.18, 0.5, 0.78, 1.05], [0.36, 0.14, 0, 0.02, 0.24, 0.5])
     # Behind, the hood lies folded: a roll around the neck and the hood itself below it.
     behind = np.clip((np.abs(angle) - 1.5) * 2, 0, 1)
     fold = 0.36 + 0.05 * np.cos(angle * 2) + 0.03 * noise(angle * 5, angle * 0, 13)
@@ -443,6 +443,15 @@ def face(figure, direction, head, name):
     figure.stamp(x + dx, y + dy, np.where(np.isin(there, [FOLD_PART] if name == "right" else [FOLD_PART, HOOD]), -1, drawn), HEAD, depth + 12)
 
 
+def closed_eyes(figure, direction, head):
+    """The lids of somebody who lies there, each a short dark line across the face."""
+    for side in (-3.4, 3.4):
+        for along in np.linspace(-1.4, 1.4, 6):
+            x, y, _ = on_screen(direction, *head.at([9.2, side + along, 0.6])).astype(int)
+            if figure.part[y, x] == HEAD:
+                figure.cells[y, x] = RAMP["jacket"][1]
+
+
 # ---- bag ------------------------------------------------------------------------------------------
 
 def bag(figure, direction, chest, leather):
@@ -542,12 +551,13 @@ def boot(figure, direction, ankle, turn, pitch, part, leather="dark"):
     welt = seen.mask & (high < 0.3) & (high >= 0.12)
     colours[welt] = RAMP[leather][2]
     # Seen from below the sole has treads.
-    treads = np.where((np.floor(along / 1.9).astype(int) % 2 == 0) & (abs(pitch) > 0.3), RAMP[leather][0], BLACK)
-    colours[seen.mask & (sole == 1)] = np.where(seen.normal[..., 2] > 0.72, treads, INK)[seen.mask & (sole == 1)]
+    treads = np.where((np.floor(along / 1.9).astype(int) % 2 == 0) & ((abs(pitch) > 0.3) | isinstance(direction, Lying)), RAMP[leather][0], BLACK)
+    colours[seen.mask & (sole == 1)] = np.where(seen.normal[..., 2] > (0.45 if isinstance(direction, Lying) else 0.72), treads, INK)[seen.mask & (sole == 1)]
     x, y = np.meshgrid(np.arange(CELL), np.arange(CELL))
-    spot = ((along - 9.6) / 2.5) ** 2 + ((seen.u - 1.5) / 0.55) ** 2 + 0.25 * noise(x, y, 19)
+    spot = ((along - 10.0) / 2.2) ** 2 + ((seen.u - 1.5) / 0.5) ** 2 + 0.25 * noise(x, y, 19)
     shine = seen.mask & (spot < 1) & (seen.light > 0.6)
     colours[shine] = RAMP["band"][2]
-    colours[shine & (spot < 0.35)] = RAMP["band"][3]
+    colours[shine & (spot < 0.25)] = RAMP["band"][3]
+    colours[shine & (spot > 0.75)] = RAMP["band"][1]
     colours[shine & ~shifted(shine, 1, 0, False)] = RAMP["band"][1]
     figure.add(seen, colours, part, nearer=0.6)

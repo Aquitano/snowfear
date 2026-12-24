@@ -10,8 +10,13 @@ sheets.
 """
 import base64
 import json
+import os
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
+
+# The work is shared out by cell, so the libraries need no threads of their own.
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import numpy as np
 from PIL import Image
@@ -227,7 +232,7 @@ def page(first, text):
 
 
 def main():
-    with ProcessPoolExecutor(6) as pool:
+    with ProcessPoolExecutor(4) as pool:
         sets = [Set(person, pool) for person in PEOPLE]
     for person_set in sets:
         print(person_set.check())

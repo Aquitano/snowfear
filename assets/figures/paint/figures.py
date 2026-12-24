@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 import body
 import weapons
 from colours import BLACK, INK
-from kit import CELL, SIDES, FEET, Figure, Lying, on_screen, outline, part_lines, shifted, tidy
+from kit import CELL, SIDES, FEET, Figure, Lying, drop_specks, on_screen, outline, part_lines, shifted, tidy
 from original import read
 
 GAITS = ["stand", *(f"walk_{i}" for i in range(1, 7)), "dash"]
@@ -24,9 +24,16 @@ STEP = 20.0
 WALK = [(STEP / 2, 0.6, -0.28), (STEP / 6, 0, 0), (-STEP / 6, 0, 0), (-STEP / 2, 1.2, 0.5), (-STEP / 5, 6.4, 0.5), (STEP / 3.4, 4.2, -0.12)]
 
 
-def feet_of(gait):
+# Seen from the side he turns a little towards the one who looks, as everybody in the reference does,
+# and stands with one foot ahead, so that chest, face and both legs can be made out.
+OPEN = {2: 0.38, 3: 0.12}
+APART = {2: 4.0, 3: 1.5}
+
+
+def feet_of(gait, direction=None):
     if gait == "stand":
-        return [(0.0, 0, 0), (0.0, 0, 0)]
+        apart = APART.get(direction, 0.0)
+        return [(-apart, 0, 0), (apart, 0, 0)]
     if gait == "dash":
         return [(12.0, 1.0, -0.2), (-13.0, 5.5, 0.9)]
     step = int(gait[-1]) - 1
@@ -52,18 +59,19 @@ def upper_move(direction, gait):
     return [int(np.floor(v + 0.5)) for v in moved[:2]]
 
 
-def paint_legs(figure, view, hips, feet, bone=body.THIGH):
+def paint_legs(figure, view, hips, feet, bone=body.THIGH, turn=0.0):
     for side, foot, leg, boot in zip((1, -1), feet, (body.RIGHT_LEG, body.LEFT_LEG), (body.RIGHT_BOOT, body.LEFT_BOOT)):
         ahead, lift, tip = foot
         hip = hips + [0, side * 7.0, 29.0]
         ankle = np.array([ahead - 1.5, side * 10.5, 9.0 + lift])
         ankle = body.leg(figure, view, hip, ankle, [1, side * 0.2, 0], leg, bone=bone)
-        body.boot(figure, view, ankle, side * 0.14, tip, boot)
+        body.boot(figure, view, ankle, side * 0.14 + turn, tip, boot)
 
 
 def legs(person, direction, gait):
     figure = Figure()
-    paint_legs(figure, direction, hips_of(gait), feet_of(gait), 10.4 if gait == "stand" else body.THIGH)
+    paint_legs(figure, direction, hips_of(gait), feet_of(gait, direction), 10.4 if gait == "stand" else body.THIGH, OPEN.get(direction, 0) * 0.6)
+    drop_specks(figure)
     part_lines(figure)
     cells = outline(tidy(figure.cells))
     if direction == CORNER_VIEW and gait == "stand":
@@ -176,6 +184,7 @@ def shoulders(chest, bearing):
 def paint_upper(figure, view, person, stance, weapon=None, bearing=None, from_reference=True):
     """Paints the upper body. Returns where the right hand holds something and the far end of the weapon."""
     bearing = bearing or BEARINGS[stance]
+    bearing = replace(bearing, turn=bearing.turn + (0 if isinstance(view, Lying) or bearing.turn > 0.2 else OPEN.get(view, 0)))
     chest = body.Frame(bearing.shift, bearing.turn, bearing.lean, bearing.tip)
     breath = bearing.breath
     body.torso(figure, view, chest, person.coat, breath)
@@ -187,6 +196,8 @@ def paint_upper(figure, view, person, stance, weapon=None, bearing=None, from_re
     body.cap(figure, view, head)
     if not isinstance(view, Lying):
         body.face(figure, view, head, ["down", "down_right", "right", "up_right", "up"][view])
+    else:
+        body.closed_eyes(figure, view, head)
     body.bag(figure, view, chest, person.leather)
     if view == CORNER_VIEW and from_reference:
         set_in_original(figure, person, chest, head, bearing)
@@ -261,6 +272,7 @@ def set_in_original(figure, person, chest, head, bearing):
 def upper(person, direction, stance, weapon=None):
     figure = Figure()
     grip, tip = paint_upper(figure, direction, person, stance, weapon)
+    drop_specks(figure)
     part_lines(figure)
     cells = outline(tidy(figure.cells, (BLACK, INK)), SKY)
     if direction == CORNER_VIEW and stance in ("idle", "breathing"):
@@ -288,5 +300,6 @@ def fallen(person):
     paint_legs(figure, view, np.zeros(3), [(-3.0, 0, 0.3), (-2.0, 3, 0.2)])
     limp = Bearing(right=(-4, 28, 40), left=(-3, -24, 58), reach=(1.1, 1.1), nod=0.0, elbows=((0, 0.3, -1), (0, -0.3, -1)))
     paint_upper(figure, view, person, "idle", bearing=limp, from_reference=False)
+    drop_specks(figure)
     part_lines(figure)
     return outline(tidy(figure.cells))

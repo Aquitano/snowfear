@@ -102,7 +102,8 @@ def see(direction, surface, u, v, both_sides=False):
 
 
 def grid(u0, u1, v0, v1, n=260, m=200):
-    return np.meshgrid(np.linspace(u0, u1, n), np.linspace(v0, v1, m))
+    # A little more than two spots of the cloth for each pixel leaves no holes.
+    return np.meshgrid(np.linspace(u0, u1, round(n * 0.7)), np.linspace(v0, v1, round(m * 0.7)))
 
 
 def tones(ramp, value):
@@ -169,6 +170,37 @@ def part_lines(figure, step=0.0):
         shade |= near & ~line & (shifted(figure.part, dx, dy, -1) == figure.part)
     figure.cells[shade] = DARKER[figure.cells[shade]]
     figure.cells[line] = BLACK
+
+
+def drop_specks(figure, least=7):
+    """Gives slivers of a piece that show between others to what surrounds them."""
+    seen = np.zeros((CELL, CELL), bool)
+    for y, x in zip(*np.nonzero(figure.part >= 0)):
+        if seen[y, x]:
+            continue
+        part, group, rim, queue = figure.part[y, x], [], [], [(y, x)]
+        seen[y, x] = True
+        while queue:
+            at = queue.pop()
+            group.append(at)
+            for dx, dy in SIDES:
+                near = at[0] + dy, at[1] + dx
+                if not (0 <= near[0] < CELL and 0 <= near[1] < CELL):
+                    continue
+                if figure.part[near] != part:
+                    rim.append(near)
+                elif not seen[near]:
+                    seen[near] = True
+                    queue.append(near)
+        if len(group) >= least:
+            continue
+        rim = [at for at in rim if figure.part[at] >= 0]
+        for at in group:
+            if rim:
+                source = min(rim, key=lambda r: abs(r[0] - at[0]) + abs(r[1] - at[1]))
+                figure.cells[at], figure.part[at], figure.depth[at] = figure.cells[source], figure.part[source], figure.depth[source]
+            else:
+                figure.cells[at], figure.part[at], figure.depth[at] = -1, -1, -1e9
 
 
 def outline(cells, rim_above=None):
