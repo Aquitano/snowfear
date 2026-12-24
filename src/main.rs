@@ -314,7 +314,7 @@ fn deal_anew(time: Res<Time<Real>>, mut wardrobe: ResMut<Wardrobe>, mut run: Res
     // The time of the frame is still zero on the first title page, so this asks the clock itself.
     let seed = time.startup().elapsed().as_nanos() as u64;
     let legacy = run.legacy;
-    let [mine, other] = wardrobe.deal(seed, legacy.skin);
+    let [mine, other] = wardrobe.deal(seed, legacy.skin, &art::figures::people());
     *run = Run::new(seed, legacy);
     run.skins = [mine, other];
 }

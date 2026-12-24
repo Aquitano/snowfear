@@ -5,7 +5,7 @@ use serde::Deserialize;
 
 use crate::{
     art::{Art, Look, figures::Figures, models::FLOOR},
-    body::muzzle,
+    body::{muzzle, on_screen_by},
     controls::{Button, Controls},
     dread::Face,
     effects::{Effects, Particle, Say, flash, speck, spray},
@@ -577,6 +577,21 @@ pub fn shoot(
         1.9,
         0.05,
     );
+    let ahead = project(player.facing, 0.0).normalize_or(Vec2::X);
+    for (far, size) in [(-2.0, 5.0), (2.0, 3.0), (5.0, 2.0)] {
+        commands.spawn((
+            speck(&art, Color::srgb(1.7, 1.3, 0.6), size),
+            Particle {
+                drift: Vec2::ZERO,
+                rise: 0.0,
+                gravity: 0.0,
+                left: 0.05,
+            },
+            on_screen_by(muzzle, ahead * far),
+            Layer::NearSide,
+            Nudge(1.1),
+        ));
+    }
     // The empty case.
     let aside = player.facing.perp();
     commands.spawn((

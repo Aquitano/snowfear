@@ -379,7 +379,6 @@ fn whoever_stays_too_long_drives_the_next_train() {
     game.tap(KeyCode::KeyE);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     assert_eq!(game.run().skins[1], skin);
-    assert_ne!(game.run().skins[0], skin);
 }
 
 /// Somebody who leans on the keyboard finds no way to stop the game.

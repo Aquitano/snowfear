@@ -7,7 +7,7 @@ use crate::{
     arms::Gun,
     art::{
         Art, Look,
-        figures::{Figures, Half, Legs, Pose, Tool, drawn_as},
+        figures::{Figures, Half, Legs, Pose, Tool},
     },
     iso::{Layer, Nudge, Pos, project},
     wardrobe::Skin,
@@ -31,7 +31,7 @@ pub struct Stance {
 impl Stance {
     pub fn of(skin: Skin) -> Self {
         Self {
-            skin: drawn_as(skin),
+            skin,
             way: 1,
             legs: Legs::Stand,
             facing: 1,
@@ -91,7 +91,7 @@ pub fn spawn_above(commands: &mut Commands, art: &Art, of: Entity) {
 }
 
 /// Moves a place by pixels of the screen, x to the right and y up.
-fn on_screen_by(pos: Pos, by: Vec2) -> Pos {
+pub fn on_screen_by(pos: Pos, by: Vec2) -> Pos {
     Pos {
         tile: pos.tile + Vec2::new(by.x, -by.x) / 32.0,
         height: pos.height + by.y,
@@ -133,16 +133,24 @@ pub fn dress(
             commands.entity(entity).despawn();
             continue;
         };
-        let look = match (part.is_tool, stance.tool) {
+        let look = |pose: Pose| match (part.is_tool, stance.tool) {
             _ if stance.is_dead => None,
-            (false, _) => Some(stance.figure(Half::Body(stance.pose), stance.facing)),
+            (false, _) => Some(stance.figure(Half::Body(pose), stance.facing)),
             (true, tool) => tool.map(|tool| Look::Carried {
                 tool,
-                pose: stance.pose,
+                pose,
                 direction: stance.facing,
             }),
         };
-        let Some(look) = look.filter(|look| art.has(*look)) else {
+        let swinging = match (stance.pose, stance.legs) {
+            (Pose::Idle | Pose::Breathing, Legs::Walk(step)) => look(Pose::Swings(step)),
+            _ => None,
+        };
+        let is_drawn = |look: &Look| art.has(*look);
+        let look = swinging
+            .filter(is_drawn)
+            .or_else(|| look(stance.pose).filter(is_drawn));
+        let Some(look) = look else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };

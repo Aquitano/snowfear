@@ -1,5 +1,5 @@
 //! Drawn figures from `assets/figures`: legs and upper body apart, five directions, and weapons that
-//! sit in the hand. Whoever has no sheet yet looks like the lineman.
+//! sit in the hand. Whoever has no sheet that can be used looks like the lineman.
 
 use bevy::{
     asset::RenderAssetUsages,
@@ -75,6 +75,8 @@ pub enum Pose {
     Reaches,
     Carries,
     Hurt,
+    /// The arms swing along with this frame of the walk. Not every set of sheets has them.
+    Swings(u8),
 }
 
 /// What somebody can hold.
@@ -105,7 +107,8 @@ impl Tool {
 }
 
 impl Pose {
-    pub const ALL: [Pose; 10] = [
+    /// In the order of the sheet.
+    const DRAWN: [Pose; 10] = [
         Pose::Idle,
         Pose::Breathing,
         Pose::Pistol,
@@ -117,6 +120,12 @@ impl Pose {
         Pose::Carries,
         Pose::Hurt,
     ];
+
+    pub fn all() -> impl Iterator<Item = Self> {
+        Self::DRAWN
+            .into_iter()
+            .chain((0..Legs::STEPS).map(Pose::Swings))
+    }
 
     fn name(self) -> &'static str {
         match self {
@@ -130,6 +139,17 @@ impl Pose {
             Pose::Reaches => "hands_forward",
             Pose::Carries => "carrying",
             Pose::Hurt => "hurt",
+            Pose::Swings(step) => {
+                const NAMES: [&str; Legs::STEPS as usize] = [
+                    "carry_walk_1",
+                    "carry_walk_2",
+                    "carry_walk_3",
+                    "carry_walk_4",
+                    "carry_walk_5",
+                    "carry_walk_6",
+                ];
+                NAMES[usize::from(step % Legs::STEPS)]
+            }
         }
     }
 
@@ -154,15 +174,23 @@ impl Half {
     pub fn all() -> impl Iterator<Item = Self> {
         Legs::all()
             .map(Half::Legs)
-            .chain(Pose::ALL.map(Half::Body))
+            .chain(Pose::all().map(Half::Body))
             .chain([Half::Dead])
     }
 
-    fn column(self) -> u32 {
+    /// Nothing if the sheets do not have it.
+    fn column(self, notes: &Notes) -> Option<u32> {
         match self {
-            Half::Legs(legs) => legs.column(),
-            Half::Body(pose) => FIRST_POSE + pose as u32,
-            Half::Dead => DEAD,
+            Half::Legs(legs) => Some(legs.column()),
+            Half::Body(Pose::Swings(step)) => {
+                let walk = notes.carry_walk.as_ref()?;
+                (u32::from(step) < walk.frames).then_some(walk.first_column + u32::from(step))
+            }
+            Half::Body(pose) => {
+                let place = Pose::DRAWN.iter().position(|other| *other == pose)?;
+                Some(FIRST_POSE + place as u32)
+            }
+            Half::Dead => Some(DEAD),
         }
     }
 }
@@ -195,10 +223,20 @@ struct Notes {
     scale: f32,
     cell: [u32; 2],
     feet: Point,
+    /// The files of everybody who has been drawn, by name.
+    people: HashMap<String, String>,
+    #[serde(default)]
+    carry_walk: Option<CarryWalk>,
     hands: HashMap<String, HashMap<String, HandAt>>,
     /// For each direction of the legs how far every one of their columns moves the upper body.
     upper_moves: HashMap<String, Vec<Point>>,
     weapons: Weapons,
+}
+
+#[derive(Deserialize)]
+struct CarryWalk {
+    first_column: u32,
+    frames: u32,
 }
 
 #[derive(Deserialize)]
@@ -294,8 +332,7 @@ impl Notes {
                 .into_iter()
                 .filter(|tool| tool.name() == picture.weapon);
             tools.flat_map(move |tool| {
-                Pose::ALL
-                    .into_iter()
+                Pose::all()
                     .filter(|pose| picture.fits.iter().any(|name| name == pose.name()))
                     .map(move |pose| (tool, pose, picture))
             })
@@ -323,52 +360,69 @@ fn decode(png: &[u8]) -> Option<Image> {
     .ok()
 }
 
-fn sheet_name(skin: Skin) -> String {
-    format!("{skin:?}.png").to_lowercase()
-}
-
-/// Whose sheet somebody uses.
-pub fn drawn_as(skin: Skin) -> Skin {
-    match file(&sheet_name(skin)) {
-        Some(_) => skin,
-        None => Skin::Lineman,
+impl Notes {
+    fn sheet_of(&self, skin: Skin) -> Option<&'static [u8]> {
+        file(self.people.get(&format!("{skin:?}").to_lowercase())?)
     }
 }
 
-/// One cell with heights in its alpha, as every solid picture has them, as if it were painted on a
-/// board that stands on the line of the feet.
+/// Everybody who has been drawn.
+pub fn people() -> Vec<Skin> {
+    let notes = notes();
+    let is_drawn = |skin: &Skin| {
+        notes
+            .as_ref()
+            .is_some_and(|notes| notes.sheet_of(*skin).is_some())
+    };
+    Skin::ALL.into_iter().filter(is_drawn).collect()
+}
+
+/// The painted part of one cell, and where the origin of the cell is in it. The alpha holds heights,
+/// as in every solid picture, as if it were painted on a board that stands on the line of the feet.
 fn cut(
     sheet: &Image,
     [wide, high]: [u32; 2],
     at: UVec2,
     mirrored: bool,
-    feet: f32,
+    origin: Vec2,
     scale: f32,
-) -> Image {
+) -> (Image, Vec2) {
     let texels = sheet.data.as_deref().unwrap_or_default();
-    let mut pixels = Vec::with_capacity((wide * high * 4) as usize);
-    for y in 0..high {
-        let height = ((feet - y as f32).max(0.0) / scale) as u8 + 1;
-        for x in 0..wide {
-            let x = if mirrored { wide - 1 - x } else { x };
-            let from = (((at.y * high + y) * sheet.width() + at.x * wide + x) * 4) as usize;
-            match texels.get(from..from + 4) {
-                Some(&[red, green, blue, alpha]) if alpha > 0 => {
-                    pixels.extend([red, green, blue, 255 - height]);
-                }
-                _ => pixels.extend([0; 4]),
+    let texel = |x: u32, y: u32| -> Option<[u8; 3]> {
+        let x = if mirrored { wide - 1 - x } else { x };
+        let from = (((at.y * high + y) * sheet.width() + at.x * wide + x) * 4) as usize;
+        match texels.get(from..from + 4) {
+            Some(&[red, green, blue, alpha]) if alpha > 0 => Some([red, green, blue]),
+            _ => None,
+        }
+    };
+    let painted = (0..high)
+        .flat_map(|y| (0..wide).map(move |x| UVec2::new(x, y)))
+        .filter(|at| texel(at.x, at.y).is_some());
+    let (min, max) = painted
+        .map(|at| (at, at))
+        .reduce(|(min, max), (at, _)| (min.min(at), max.max(at)))
+        .unwrap_or_default();
+    let size = max - min + 1;
+    let mut pixels = Vec::with_capacity((size.element_product() * 4) as usize);
+    for y in min.y..=max.y {
+        let height = ((origin.y - y as f32).max(0.0) / scale) as u8 + 1;
+        for x in min.x..=max.x {
+            match texel(x, y) {
+                Some([red, green, blue]) => pixels.extend([red, green, blue, 255 - height]),
+                None => pixels.extend([0; 4]),
             }
         }
     }
-    raster::image(wide, high, pixels)
-}
-
-fn mirror(origin: Vec2, wide: u32, is_mirrored: bool) -> Vec2 {
-    if is_mirrored {
-        Vec2::new(wide as f32 - origin.x, origin.y)
+    let x = if mirrored {
+        wide as f32 - origin.x
     } else {
-        origin
-    }
+        origin.x
+    };
+    (
+        raster::image(size.x, size.y, pixels),
+        Vec2::new(x, origin.y) - min.as_vec2(),
+    )
 }
 
 /// A sheet that somebody has drawn, with what the notes say about all of them.
@@ -378,12 +432,16 @@ pub struct Sheet {
 }
 
 impl Sheet {
+    /// Nothing if there is none, or if it does not fit the notes.
     pub fn of(skin: Skin) -> Option<Self> {
-        let picture = decode(file(&sheet_name(skin))?)?;
-        Some(Self {
-            picture,
-            notes: notes()?,
-        })
+        let notes = notes()?;
+        let picture = decode(notes.sheet_of(skin)?)?;
+        let least = UVec2::new(DEAD + 1, ROWS.len() as u32) * UVec2::from(notes.cell);
+        if picture.size().cmplt(least).any() {
+            warn!("the sheet of {skin:?} is smaller than the notes say");
+            return None;
+        }
+        Some(Self { picture, notes })
     }
 
     pub fn scale(&self) -> f32 {
@@ -391,15 +449,14 @@ impl Sheet {
     }
 
     /// Half of a figure, and the place in the picture where it stands.
-    pub fn half(&self, half: Half, direction: u8) -> (Image, Vec2) {
+    pub fn half(&self, half: Half, direction: u8) -> Option<(Image, Vec2)> {
         let Notes {
             scale, cell, feet, ..
         } = self.notes;
         let (row, mirrored) = row(direction);
         let row = if half == Half::Dead { 0 } else { row };
-        let at = UVec2::new(half.column(), row as u32);
-        let image = cut(&self.picture, cell, at, mirrored, feet[1], scale);
-        (image, mirror(feet.into(), cell[0], mirrored))
+        let at = UVec2::new(half.column(&self.notes)?, row as u32);
+        Some(cut(&self.picture, cell, at, mirrored, feet.into(), scale))
     }
 }
 
@@ -428,12 +485,13 @@ pub fn weapons() -> Vec<Carried> {
             };
             let at = UVec2::new(held.column, row as u32);
             let cell = notes.weapons.cell;
+            let (image, origin) = cut(&sheet, cell, at, mirrored, origin, notes.scale);
             drawn.push(Carried {
                 tool,
                 pose,
                 direction,
-                image: cut(&sheet, cell, at, mirrored, origin.y, notes.scale),
-                origin: mirror(origin, cell[0], mirrored),
+                image,
+                origin,
                 scale: notes.scale,
             });
         }
@@ -465,10 +523,23 @@ mod tests {
 
     #[test]
     fn the_sheets_fit_the_layout() {
-        for skin in Skin::ALL {
-            let Sheet { picture, notes } = Sheet::of(drawn_as(skin)).unwrap();
-            let cells = UVec2::new(19, 5) * UVec2::from(notes.cell);
-            assert_eq!(picture.size(), cells, "{skin:?}");
+        let people = people();
+        assert!(
+            people.contains(&Skin::Lineman),
+            "everybody falls back on him"
+        );
+        for skin in people {
+            let sheet = Sheet::of(skin).unwrap();
+            for half in Legs::all()
+                .map(Half::Legs)
+                .chain(Pose::DRAWN.map(Half::Body))
+            {
+                for direction in 0..8 {
+                    let (image, _) = sheet.half(half, direction).unwrap();
+                    let is_painted = image.size().min_element() > 8;
+                    assert!(is_painted, "{skin:?} {half:?} {direction}");
+                }
+            }
         }
         let figures = read_figures();
         for direction in 0..8 {
