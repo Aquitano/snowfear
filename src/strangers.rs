@@ -16,7 +16,7 @@ use crate::{
     flare::BurningFlare,
     ground::{Ground, Side},
     haunt::Intruder,
-    iso::{Layer, Nudge, Pos, by_place},
+    iso::{Layer, Nudge, Pos},
     journey::Motion,
     learn::Perk,
     loot::{Chance, drop_loot},
@@ -372,12 +372,14 @@ pub fn choose_wave(rng: &mut fastrand::Rng, mut budget: u32, rank: u32) -> Vec<B
     wave
 }
 
-fn nearest<'a>(places: impl Iterator<Item = &'a Pos>, to: Vec2, within: f32) -> Option<Vec2> {
-    let away = |place: &Pos| place.tile.distance(to);
-    places
-        .filter(|place| away(place) < within)
-        .min_by(|a, b| away(a).total_cmp(&away(b)).then(by_place(a, b)))
-        .map(|place| place.tile)
+/// The way out of the light of all flares around a place, the closest one counting most.
+fn away_from_all<'a>(flares: impl Iterator<Item = &'a Pos>, from: Vec2) -> Option<Vec2> {
+    flares
+        .map(|flare| from - flare.tile)
+        .filter(|away| away.length() < FLARE_FEAR)
+        .map(|away| away.normalize_or(Vec2::X) * (FLARE_FEAR - away.length()))
+        .reduce(|a, b| a + b)
+        .map(|away| away.normalize_or(Vec2::X))
 }
 
 fn is_looked_at(player: &Player, from: Vec2, at: Vec2) -> bool {
@@ -516,7 +518,7 @@ pub fn hunt(
 
         let flare = match other.aboard {
             true => None,
-            false => nearest(flares.iter(), pos.tile, FLARE_FEAR),
+            false => away_from_all(flares.iter(), pos.tile),
         };
         other.think_in -= dt;
         let mut speed = 0.0;
@@ -544,8 +546,8 @@ pub fn hunt(
             }
             Mood::Circling(_) => Mood::Hunting,
             _ if flare.is_some() && other.breed != Breed::Driver => {
-                let flee = pos.tile - flare.unwrap_or(pos.tile);
-                let step = flee.normalize_or(Vec2::X) * 3.4 * dt;
+                let flee = flare.unwrap_or(Vec2::X);
+                let step = flee * 3.4 * dt;
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = flee;
                 other.stride += dt * 8.0;
@@ -1046,6 +1048,19 @@ mod tests {
                 assert!(rank >= 2 || !wave.contains(&Breed::Brute));
             }
         }
+    }
+
+    #[test]
+    fn between_two_flares_the_way_out_is_to_the_side() {
+        let flares = [Pos::new(0.0, 0.0, 0.0), Pos::new(4.0, 0.0, 0.0)];
+        let mut at = Vec2::new(2.2, 0.4);
+        for _ in 0..100 {
+            let Some(way) = away_from_all(flares.iter(), at) else {
+                return;
+            };
+            at += way * 0.1;
+        }
+        panic!("still in the light at {at}");
     }
 
     #[test]
