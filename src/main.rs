@@ -292,6 +292,7 @@ fn rules(app: &mut App) {
                     strangers::pose_strangers,
                     strangers::give_signs,
                     bodies::pose_falling,
+                    rival::pose_prisoners,
                     body::dress,
                 )
                     .chain(),

@@ -22,6 +22,10 @@ pub enum Creature {
     Brute,
     /// At a window of the train. It has no body.
     Face,
+    /// The pieces that fly off, one in each frame.
+    Remains,
+    /// Alive, in a cage.
+    Passenger,
 }
 
 /// What has taken the place of somebody.
@@ -190,7 +194,7 @@ impl Cut {
     }
 }
 
-/// Every frame of every creature. A face only has the direction 0.
+/// Every frame of every creature. What has only been drawn from one side has the directions 0 and 2.
 pub fn cut_all() -> impl Iterator<Item = Cut> {
     let notes = notes();
     let scale = notes.as_ref().map_or(1.0, |notes| notes.scale);
@@ -206,8 +210,8 @@ pub fn cut_all() -> impl Iterator<Item = Cut> {
                 let row = about.directions.iter().position(|name| name == ROWS[row]);
                 let is_flat = act == Act::Dead || act == Act::Die && index + 1 == frames.count;
                 let stands = match who {
-                    Creature::Face if direction > 0 => continue,
                     Creature::Face => Stands::AlongTheWall,
+                    Creature::Remains => Stands::Lies,
                     _ if is_flat => Stands::Lies,
                     _ => Stands::Upright,
                 };
@@ -319,6 +323,8 @@ mod tests {
             (Creature::Face, Act::Idle),
             (Creature::Face, Act::Knock),
             (Creature::Face, Act::Hit),
+            (Creature::Remains, Act::Idle),
+            (Creature::Passenger, Act::Idle),
         ];
         use Creature::*;
         let acts = [Walker, Crawler, Shooter, Brute]
@@ -346,6 +352,7 @@ mod tests {
                 .sum::<usize>()
         };
         let whole: usize = [Walker, Crawler, Shooter, Brute].map(of).iter().sum();
-        assert_eq!(frames, whole * 8 + of(Face));
+        let one_sided: usize = [Face, Remains, Passenger].map(of).iter().sum();
+        assert_eq!(frames, whole * 8 + one_sided * 2);
     }
 }

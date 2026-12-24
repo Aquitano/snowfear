@@ -177,13 +177,11 @@ pub enum Look {
         frame: u8,
         direction: u8,
     },
-    Gib(u8),
     Press,
     GunStand,
     Watchdog,
     DeckCar,
     RedLamp,
-    Cage,
     Chest {
         open: bool,
     },
@@ -500,7 +498,6 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Watchdog, arsenal::watchdog()),
         (Look::DeckCar, arsenal::deck_car()),
         (Look::RedLamp, arsenal::red_lamp()),
-        (Look::Cage, arsenal::cage()),
         (Look::Chest { open: false }, arsenal::chest(false)),
         (Look::Chest { open: true }, arsenal::chest(true)),
         (Look::Lever, arsenal::coupling_lever()),
@@ -567,7 +564,6 @@ fn all_models() -> Vec<(Look, Model)> {
             models.push((look, halts::wall(ruin, arms, kind, worn)));
         }
     }
-    models.extend((0..3).map(|kind| (Look::Gib(kind), arsenal::gib(kind))));
     models
 }
 

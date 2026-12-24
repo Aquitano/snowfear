@@ -2,10 +2,14 @@
 //! lamp. A hot fire gets away from it. When it has caught up it comes alongside, and it gets shorter
 //! with every car that is cut off.
 
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    art::{Art, GROUND_CHUNK, Look, TRACK_EDGE, models::FLOOR},
+    art::{
+        Art, GROUND_CHUNK, Look, TRACK_EDGE,
+        creatures::{Act, Creature, Creatures},
+        models::FLOOR,
+    },
     controls::{Button, Controls},
     effects::{Banner, Effects, Particle, Say, flash, ring, spray},
     ground::{Deck, Ground, Side},
@@ -687,7 +691,8 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
             OnRival,
             pos(cage.x, start + cage.y, FLOOR),
             near,
-            art.sprite(Look::Cage),
+            art.sprite(prisoner(0)),
+            Prisoner,
         ));
         let chest = CHEST.as_vec2() + 0.5;
         let mut yields = vec![
@@ -794,6 +799,31 @@ fn spawn_lever(commands: &mut Commands, art: &Art, cars: usize, from: Vec2) {
             halo: None,
         },
     ));
+}
+
+/// Somebody in a cage.
+#[derive(Component)]
+pub struct Prisoner;
+
+fn prisoner(frame: u8) -> Look {
+    Look::Creature {
+        who: Creature::Passenger,
+        frame,
+        direction: 0,
+    }
+}
+
+pub fn pose_prisoners(
+    time: Res<Time>,
+    art: Res<Art>,
+    creatures: Res<Creatures>,
+    mut prisoners: Query<(&mut Sprite, &mut Anchor), With<Prisoner>>,
+) {
+    let seconds = time.elapsed_secs();
+    let look = prisoner(creatures.frame(Creature::Passenger, Act::Idle, seconds, 0.0));
+    for (mut sprite, mut anchor) in &mut prisoners {
+        art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
+    }
 }
 
 /// More of them climb up at the far end.

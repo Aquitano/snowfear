@@ -16,7 +16,6 @@ const DANGER: Material = textured(
     [0x8a0c0c, 0xc81a14, 0xf23a24, 0xff7a4e, 0xffd0a0],
     Texture::Glowing,
 );
-const FLESH: Material = plain(PALE);
 
 pub fn press() -> Model {
     Model::new()
@@ -150,24 +149,6 @@ pub fn red_lamp() -> Model {
         .outlined()
 }
 
-/// A passenger of the other train.
-pub fn cage() -> Model {
-    let mut model = Model::new()
-        .cuboid([-7.0, -7.0, 0.0], [7.0, 7.0, 2.0], RUSTED)
-        .ellipsoid([-1.0, 0.0, 9.0], [4.0, 4.0, 7.0], plain(DENIM).snowed(0.4))
-        .ellipsoid([0.5, 0.0, 18.0], [3.2, 3.2, 3.8], FLESH.snowed(0.3))
-        .capsule([1.0, 3.0, 13.0], [6.0, 5.5, 20.0], 1.2, FLESH)
-        .capsule([2.0, -3.0, 4.0], [6.0, -3.0, 3.0], 1.8, plain(COAL))
-        .cuboid([-7.5, -7.5, 30.0], [7.5, 7.5, 32.0], RUSTED);
-    for step in 0..4 {
-        let at = -6.5 + step as f32 * 4.3;
-        for (x, y) in [(at, 6.5), (6.5, at), (at, -6.5), (-6.5, at)] {
-            model = model.cylinder([x, y, 2.0], 2, 0.6, 28.0, RUSTED);
-        }
-    }
-    model.shadow([0.0, 0.0], [11.0, 11.0]).outlined()
-}
-
 pub fn chest(open: bool) -> Model {
     let tin = plain(OCHRE).grimy(0.8).rusty(0.6);
     let mut model = Model::new()
@@ -194,22 +175,6 @@ pub fn coupling_lever() -> Model {
         .ellipsoid([3.0, 5.0, 26.0], [3.0, 3.0, 3.0], DANGER)
         .shadow([0.0, 0.0], [9.0, 7.0])
         .outlined()
-}
-
-pub fn gib(kind: u8) -> Model {
-    let (meat, bone) = (plain(GORE), plain(PALE));
-    match kind {
-        0 => Model::new()
-            .capsule([-3.0, 0.0, 2.0], [2.0, 1.0, 2.0], 1.7, meat)
-            .capsule([2.0, 1.0, 2.0], [5.0, 2.0, 3.0], 0.9, bone),
-        1 => Model::new()
-            .ellipsoid([0.0, 0.0, 2.5], [3.2, 2.6, 2.6], meat)
-            .capsule([0.0, 0.0, 3.0], [0.0, 4.0, 5.0], 0.8, bone),
-        _ => Model::new()
-            .ellipsoid([0.0, 0.0, 3.0], [2.8, 2.8, 3.2], bone)
-            .ellipsoid([1.8, 0.8, 3.0], [1.4, 1.6, 1.6], plain(COAL)),
-    }
-    .outlined()
 }
 
 pub fn lump() -> Model {

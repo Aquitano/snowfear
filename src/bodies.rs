@@ -6,7 +6,7 @@ use crate::{
     arms::bleed_out,
     art::{
         Art, Look,
-        creatures::{Act, Creatures},
+        creatures::{Act, Creature, Creatures},
         figures::{Legs, Pose},
         raster,
     },
@@ -36,6 +36,10 @@ const MOST_BODIES: usize = 12;
 const PERSON_FALLS: f32 = 0.55;
 /// The share of the time after which it lies on the floor.
 const LANDS_AT: f32 = 2.0 / 3.0;
+/// Of the pieces that fly off, in pixels a second each second.
+const GRAVITY: f32 = 330.0;
+/// Different pieces that fly off.
+const PIECES: u8 = 3;
 const SNOWED_IN: f32 = 60.0;
 /// Steps in which the snow covers a body.
 const COVERS: u8 = 5;
@@ -140,6 +144,7 @@ pub fn fall(
             burst(
                 &mut commands,
                 &art,
+                &ground,
                 &mut run,
                 &mut chance,
                 &mut effects,
@@ -155,6 +160,7 @@ pub fn fall(
 fn burst(
     commands: &mut Commands,
     art: &Art,
+    ground: &Ground,
     run: &mut Run,
     chance: &mut Chance,
     effects: &mut Effects,
@@ -187,12 +193,17 @@ fn burst(
     });
     for piece in 0..if is_big { 9 } else { 4 } {
         let way = Vec2::from_angle(chance.0.f32() * std::f32::consts::TAU);
+        let rise = 70.0 + 80.0 * chance.0.f32();
+        let flies_for = 2.0 * rise / GRAVITY;
+        let throw = way * (1.0 + 2.0 * chance.0.f32()) * flies_for;
+        // None of them goes through a wall or stays in the air beside a car.
+        let lands_at = ground.slide(at.tile, throw, side == Side::Train);
         let mut gib = commands.spawn((
             crate::InRun,
             Particle {
-                drift: way * (1.0 + 2.0 * chance.0.f32()),
-                rise: 70.0 + 80.0 * chance.0.f32(),
-                gravity: 330.0,
+                drift: (lands_at - at.tile) / flies_for,
+                rise,
+                gravity: GRAVITY,
                 left: 24.0,
             },
             Settles(side.floor()),
@@ -201,7 +212,12 @@ fn burst(
                 ..at
             },
             layer,
-            art.sprite(Look::Gib(piece % 3)),
+            art.sprite(Look::Creature {
+                who: Creature::Remains,
+                frame: piece % PIECES,
+                // As it is and mirrored.
+                direction: piece / PIECES % 2 * 2,
+            }),
         ));
         match side {
             Side::Snow => {

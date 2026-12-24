@@ -871,6 +871,164 @@ class Face(Creature):
             limb(look, [palm + [-1, 0, -4], palm + [-6, side * 1.5, -15]], [3.4, 3.0], ARM + index, lambda seen, share: bloodied(seen, skin(seen, 527, 0.44), share - 0.35, 529))
 
 
+class Remains(Creature):
+    """What flies off when one of them bursts: a hand at a splintered bone, a shoulder in its rusted plate,
+    and half a head."""
+
+    name = "remains"
+    about = "Three pieces that fly off when one of them bursts. Every frame of idle is a piece of its own, not a movement."
+    directions = (1,)
+    tiles = 0.0
+    opened = {}
+
+    def frames(self):
+        return {"idle": Frames(tuple(Pose(jaw=float(piece)) for piece in range(3)), 0.0)}
+
+    def paint(self, look, pose):
+        (self.hand, self.shoulder, self.skull)[int(pose.jaw)](look)
+
+    def hand(self, look):
+        meat = lambda seen, share: bloodied(seen, frosted(seen, skin(seen, 601, 0.46), 0.20, 603), 0.55 - 1.7 * share, 605)
+        limb(look, [[-13, -4, 5], [-4, -1, 6]], [1.5, 2.0], EXTRA, lambda seen, share: tones("dead", np.clip(0.62 + 0.6 * (seen.light - 0.5) + 0.2 * share, 0, 0.99)), nearer=1.0)
+        limb(look, [[-6, -1.5, 6], [2, 0, 6.5], [9, 2, 4.5]], [4.6, 4.2, 3.0], ARM, meat)
+        claws(look, np.array([9.0, 2.0, 4.5]), [0.9, 0.35, 0.1], 0.9, HAND, length=11.0)
+
+    def shoulder(self, look):
+        bone = Bone([0, 0, 6], 0.5, 0.3, 0.2)
+        lump(look, bone, np.array([-3.0, 0, -1.0]), np.array([8.5, 8.0, 5.0]), CHEST, lambda seen, around, up: bloodied(seen, skin(seen, 611, 0.40), 0.5 - up, 613))
+
+        def plate(seen, around, up):
+            seen.mask &= up > -0.15 + 0.12 * np.sin(around * 5)
+            colours = iron(seen, 615, 0.36)
+            colours[(np.abs(up - 0.12) < 0.07) & (np.sin(around * 7) > 0.55)] = RAMP["iron"][4]
+            return frosted(seen, bloodied(seen, colours, -0.15 - up, 617), 0.22, 619)
+
+        lump(look, bone, np.array([1.0, 0, 0.0]), np.array([10.5, 10.0, 5.2]), SHOULDER, plate, nearer=0.8)
+        for aside, long in ((-4.0, 9.0), (0.5, 12.0), (4.5, 8.0)):
+            root = bone.at([-8.0, aside, -1.0])
+            limb(look, [root, root + [-long * 0.6, aside * 0.2, 2.0], root + [-long, aside * 0.4, -2.5]], [1.7, 1.5, 0.9], EXTRA, lambda seen, share: tones("dead", np.clip(0.60 + 0.6 * (seen.light - 0.5) - 0.2 * share, 0, 0.99)), detail=(60, 40))
+
+    def skull(self, look):
+        head = Bone([0, 0, 8], 0.10, -0.30, 0.42)
+
+        def face(seen, around, up):
+            aside = np.abs(around)
+            colours = skin(seen, 621, 0.50)
+            broken = up > 0.60 + 0.22 * np.sin(around * 4) + 0.15 * noise(around * 5, 0 * up, 623)
+            colours = frosted(seen, bloodied(seen, colours, up - 0.30, 625), 0.10, 627)
+            colours[broken] = tones("gore", np.clip(0.18 + 0.5 * (seen.light - 0.4), 0, 0.9))[broken]
+            colours[seams(seen, broken.astype(int))] = RAMP["dead"][4]
+            colours[((aside - 0.55) / 0.34) ** 2 + ((up - 0.12) / 0.24) ** 2 < 1] = BLACK
+            colours[(aside < 0.62) & (up < -0.36)] = BLACK
+            colours[(aside < 0.60) & (up < -0.36) & (up > -0.58) & ((around * 6.5) % 1 < 0.62)] = RAMP["dead"][5]
+            return colours
+
+        lump(look, head, np.zeros(3), np.array([9.0, 7.8, 9.6]), HEAD, face)
+
+
+class Passenger(Creature):
+    """Somebody who is still alive, in a cage that is too low to stand in, wrapped in a blanket that has
+    frozen. One hand holds a bar, the other reaches out."""
+
+    name = "passenger"
+    about = "A prisoner on the train behind, with the cage around them. Harmless and alive. The feet are the middle of the cage."
+    directions = (1,)
+    tiles = 0.0
+    opened = {}
+    HALF, HIGH = 17.0, 62.0
+
+    def frames(self):
+        base = Pose(hips=(-2, 0, 5), lean=0.26, nod=-0.05, tilt=0.10, look=-0.05, hands=((17, 6, 30), (30, -6, 26)), spread=0.6)
+        return {"idle": Frames((base, replace(base, hips=(-2, 0, 4), nod=0.03, hands=((17, 6, 30), (29, -6, 25))),
+                                replace(base, nod=-0.20, tilt=-0.08, look=0.10, hands=((17, 6, 30), (33, -7, 30)), spread=1.0), replace(base, nod=0.34, tilt=0.16, hands=((17, 6, 30), (28, -6, 20)), spread=0.2)), 0.7, True)}
+
+    def paint(self, look, pose):
+        self.body(look, pose)
+        self.cage(look)
+
+    def body(self, look, pose):
+        bone = Bone(pose.hips, pose.turn, pose.lean)
+        for index, side in SIDES:
+            knee, toe = np.array([8.0, side * 6.5, 17.0]), np.array([10.0, side * 6.0, 5.0])
+            limb(look, [bone.at([0, side * 5, 2]), knee, toe], [6.4, 6.0, 4.6], LEG + index, lambda seen, share: frosted(seen, cloth(seen, 641, "navy", middle=0.50), 0.14, 643))
+            lump(look, Bone(toe), np.array([2.5, 0, -1.2]), np.array([7.0, 4.4, 3.8]), BOOT + index, lambda seen, around, up: tones("rags", np.clip(0.4 + 0.8 * (seen.light - 0.5), 0, 0.99)), square=0.8)
+
+        def blanket(seen, angle, up):
+            colours = cloth(seen, 645, "wrap", fold=0.35 * np.cos(angle * 7), middle=0.72)
+            stripe = np.abs(up - 9) < 1.6
+            colours[stripe] = cloth(seen, 647, "wine", middle=0.60)[stripe]
+            opening = np.abs(angle) < 0.34 - 0.006 * up
+            colours[opening] = cloth(seen, 649, "teal", middle=0.42)[opening]
+            colours[seams(seen, opening.astype(int))] = INK
+            return frosted(seen, colours, 0.26, 651)
+
+        trunk(look, bone, [-4, 6, 18, 27, 33], [16.0, 15.0, 13.5, 11.0, 6.0], [13.0, 12.0, 10.5, 9.0, 5.5], CHEST, blanket, torn=5.0, seed=4)
+        top = bone.at([3.0, 0, 41.0])
+        head = Bone(top, pose.turn + pose.look, pose.nod, pose.tilt)
+
+        def face(seen, around, up):
+            aside = np.abs(around)
+            colours = tones("skin", np.clip(0.70 + 0.95 * (seen.light - 0.52), 0.02, 0.97))
+            hair = (up > 0.52 + 0.25 * noise(around * 5, 0 * up, 653)) | (aside > 1.35)
+            colours[hair] = cloth(seen, 655, "dark", middle=0.50)[hair]
+            beard = (up < -0.34) & (aside < 1.4) & ~hair
+            colours[beard] = cloth(seen, 657, "grey", middle=0.62)[beard]
+            eye = ((aside - 0.42) / 0.20) ** 2 + ((up - 0.10) / 0.12) ** 2
+            colours[eye < 1.9] = RAMP["skin"][0]
+            colours[eye < 0.9] = RAMP["frost"][3]
+            colours[((aside - 0.42) / 0.09) ** 2 + ((up - 0.10) / 0.12) ** 2 < 1] = BLACK
+            colours[(aside < 0.24) & (np.abs(up + 0.46) < 0.09)] = BLACK
+            return colours
+
+        lump(look, head, np.zeros(3), np.array([9.0, 8.8, 10.0]), HEAD, face, nearer=1.0)
+
+        def hood(seen, around, up):
+            seen.mask &= (np.abs(around) > 1.02 - 0.45 * np.clip(-up, 0, 1)) | (up > 0.66)
+            return frosted(seen, cloth(seen, 659, "wrap", fold=0.3 * np.cos(around * 5), middle=0.68), 0.30, 661)
+
+        lump(look, head, np.array([-1.6, 0, 0.4]), np.array([11.4, 11.2, 12.2]), JAW, hood, nearer=0.6)
+        for index, side in SIDES:
+            hand = np.array(pose.hands[index], float)
+            shoulder = bone.at([3.0, side * 10.5, 26])
+            elbow = bend(shoulder, hand, [-0.5, 0.0, -1.0], 15.0, 16.0)[0]
+            limb(look, [shoulder, elbow, hand], [5.2, 4.8, 4.2, 3.4], ARM + index, lambda seen, share: frosted(seen, cloth(seen, 663, "teal", middle=0.52), 0.16, 665), nearer=1.0)
+            warm = lambda seen, share=0: tones("skin", np.clip(0.55 + 0.9 * (seen.light - 0.52), 0.02, 0.97))
+            lump(look, Bone(hand), np.array([1.0, 0, 0]), np.array([3.6, 3.4, 3.6]), HAND + index, lambda seen, around, up: warm(seen), nearer=1.6)
+            for finger in range(4):
+                spread = (finger - 1.5) * 0.36 * pose.spread
+                if index == RIGHT:
+                    root = hand + [1.5, 0, (finger - 1.5) * 1.9]
+                    line = [root, root + [3.2, -1.2, 0], root + [1.2, -3.2, 0]]
+                else:
+                    way = np.array([0.95, np.sin(spread) * 1.4, 0.25 - 0.10 * abs(finger - 1.5)])
+                    line = [hand + [2.0, spread * 4, 0.5], hand + [2.0, spread * 4, 0.5] + way * 4.5, hand + [2.0, spread * 4, -0.6] + way * 8.5]
+                limb(look, line, [1.25, 1.2, 1.0], HAND + index, warm, nearer=2.4, detail=(40, 30))
+
+    def cage(self, look):
+        half, high = self.HALF, self.HIGH
+        rusty = lambda seed: lambda seen, share: frosted(seen, iron(seen, seed, 0.42, 0.50), 0.16, seed + 1)
+
+        def slab(seen, around, up):
+            return frosted(seen, iron(seen, 671, 0.44, 0.46), 0.20, 673)
+
+        lump(look, Bone([0, 0, 2.0]), np.zeros(3), np.array([half + 2.5, half + 2.5, 2.6]), SKIRT, slab, square=0.16)
+        corners = [(-1, -1), (-1, 1), (1, 1), (1, -1)]
+        for number, (a, b) in enumerate(zip(corners, corners[1:] + corners[:1])):
+            a, b = np.array(a) * half, np.array(b) * half
+            # Fewer bars in front, so that one sees who is in there.
+            count = 3 if number in (1, 2) else 4
+            for step in range(count):
+                x, y = a + (b - a) * step / count
+                wide = 1.7 if step == 0 else 0.8
+                limb(look, [[x, y, 3], [x, y, high]], [wide, wide], PIPE + 10 + number * 4 + step, rusty(675 + number), detail=(170, 30))
+            limb(look, [[*a, high], [*b, high]], [2.2, 2.2], ICE + 40 + number, rusty(683 + number), detail=(120, 30))
+        for step in (-0.5, 0.0, 0.5):
+            limb(look, [[-half, step * half * 1.2, high], [half, step * half * 1.2, high]], [1.1, 1.1], ICE + 60 + int(step * 4), rusty(691), detail=(120, 30))
+        lump(look, Bone([half + 1.8, 9.5, 33.0]), np.zeros(3), np.array([2.4, 4.0, 4.6]), EXTRA, lambda seen, around, up: iron(seen, 695, 0.12, 0.66), nearer=2.0, square=0.7)
+        edge = [[half, y, high - 1.5] for y in (-14.0, -9.5, -4.5, 9.0, 13.5)] + [[x, half, high - 1.5] for x in (-11.0, -3.0, 4.5, 10.0)]
+        icicles(look, edge, [7, 10, 5, 8, 6, 8, 12, 5, 7], ICE)
+
+
 # ---- those that look like people ----------------------------------------------------------------------
 
 FLESH_TONES = np.unique(PALETTE[np.concatenate([RAMP[name] for name in ("skin", "bald", "pale", "pink")])], axis=0)
@@ -1001,5 +1159,5 @@ class Driver(Guise):
         cell[glow, :3] = (cell[glow, :3] * 0.55 + PALETTE[RAMP["burnt"][3]] * 0.45).astype(np.uint8)
 
 
-CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face()]
+CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face(), Remains(), Passenger()]
 GUISES = [Double(), Driver()]
