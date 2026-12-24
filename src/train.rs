@@ -297,7 +297,7 @@ impl Kind {
         }
     }
 
-    /// What somebody in front of it does with the key.
+    /// What somebody in front of it does with a click.
     pub fn action(self) -> Action {
         match self {
             Kind::Stove => Action::Stove,
@@ -336,16 +336,17 @@ impl Place {
             + PILLARS[self.cell.y.rem_euclid(count) as usize]
     }
 
-    /// The free pillar closest to somebody in this car.
+    /// Every pillar of the first cars.
+    pub fn on_the_walls(cars: usize) -> impl Iterator<Item = Self> {
+        (0..cars * PILLARS.len()).map(|pillar| Self::new(-1, pillar as i32))
+    }
+
+    #[cfg(test)]
     pub fn on_the_wall_near(y: f32) -> Self {
-        let car = car_at(y);
-        let nearest = (0..PILLARS.len())
-            .min_by(|a, b| {
-                let away = |pillar: usize| (car_start(car) + PILLARS[pillar] - y).abs();
-                away(*a).total_cmp(&away(*b))
-            })
-            .unwrap_or(0);
-        Self::new(-1, (car * PILLARS.len() + nearest) as i32)
+        let away = |place: &Self| (place.pillar() - y).abs();
+        Self::on_the_walls(CARS)
+            .min_by(|a, b| away(a).total_cmp(&away(b)))
+            .unwrap()
     }
 
     fn size(self, kind: Kind) -> IVec2 {

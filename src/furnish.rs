@@ -9,10 +9,11 @@ use crate::{
     art::{Art, Look, Planned},
     controls::{Button, Controls},
     effects::{Say, spray},
+    goal::Wish,
     ground::Ground,
     haunt::{Disguise, Haunt},
     iso::{Layer, Nudge, Pos},
-    menu::{Menu, MenuKind},
+    menu::Menu,
     mouse::Aim,
     player::Player,
     run::{Belonging, Run},
@@ -23,13 +24,17 @@ use crate::{
     },
 };
 
-/// How far away something can be put down, in tiles.
+/// From how far away pieces can be thrown into a blueprint, in tiles.
 pub const ARM: f32 = 3.4;
 /// Everything has to stay within this of a tile somebody can stand on.
 const WITHIN_REACH: f32 = 1.5;
 const DOORSTEP: IVec2 = KEPT_FREE[1];
 /// What is only drawn so far.
 pub const BLUEPRINT: Color = Color::srgb(0.25, 0.8, 2.8);
+/// Where something does not fit it goes to the nearest place where it does, if one is this close to
+/// the pointer. The pillars are farther apart than the tiles.
+const SLIPS: f32 = 1.5;
+const SLIPS_ON_THE_WALL: f32 = 2.2;
 /// Half of the room a person takes.
 const BODY: f32 = 0.3;
 
@@ -47,8 +52,9 @@ pub enum What {
 pub struct Placing {
     pub what: What,
     pub turned: bool,
-    /// Taken up in this step, so the key that did it does not also put it down.
-    is_new: bool,
+    /// Where it would stand now, and why it cannot.
+    pub place: Place,
+    pub refused: Option<&'static str>,
 }
 
 impl Placing {
@@ -56,7 +62,8 @@ impl Placing {
         Self {
             what,
             turned: false,
-            is_new: true,
+            place: Place::new(0, 0),
+            refused: Some(NO_ROOM),
         }
     }
 
@@ -77,23 +84,72 @@ impl Placing {
         }
     }
 
-    /// Where it would stand now.
-    pub fn place(self, kind: Kind, player: &Player, tile: Vec2, over: Option<Vec2>) -> Place {
+    /// Finds the place under the pointer, or the nearest one beside it where it fits.
+    fn look_for_a_place(&mut self, run: &Run, kind: Kind, player: &Player, at: Vec2, aim: &Aim) {
         let make = kind.make();
-        if make.on_the_wall {
-            return Place::on_the_wall_near(over.unwrap_or(tile).y);
-        }
-        let turned = self.turned;
-        let size = if turned { make.size.yx() } else { make.size }.as_vec2();
-        let ahead = player.facing.normalize_or(Vec2::Y);
-        let middle = over
-            .unwrap_or_else(|| tile + ahead * (0.75 + (ahead.abs() * size).element_sum() / 2.0));
-        Place {
-            cell: (middle - size / 2.0).round().as_ivec2(),
-            turned,
-        }
+        let options = if make.on_the_wall {
+            // Whoever points at the wall points at a place behind the floor.
+            let along = aim.over.map_or(at.y, |over| over.y - over.x);
+            pillars_near(run, kind, along)
+        } else {
+            let size = if self.turned {
+                make.size.yx()
+            } else {
+                make.size
+            };
+            let half = size.as_vec2() / 2.0;
+            let ahead = player.facing.normalize_or(Vec2::Y);
+            let wanted = aim
+                .over
+                .unwrap_or_else(|| at + ahead * (0.75 + (ahead.abs() * half).element_sum()));
+            let end = car_start(run.cars_open - 1) + CAR_LENGTH;
+            let within = wanted.clamp(half, Vec2::new(TRAIN_WIDTH, end) - half);
+            tiles_near((within - half).round().as_ivec2(), self.turned, |place| {
+                place.pos(kind).tile.distance(within)
+            })
+        };
+        let moving = match self.what {
+            What::Lifted(id) => Some(id),
+            _ => None,
+        };
+        let why_not = |place: Place| refusal(run, kind, place, moving, Some(at));
+        let Some(&first) = options.first() else {
+            return;
+        };
+        let refused = why_not(first);
+        let free = match refused {
+            None => Some(first),
+            Some(_) => options[1..]
+                .iter()
+                .copied()
+                .find(|place| why_not(*place).is_none()),
+        };
+        self.place = free.unwrap_or(first);
+        self.refused = refused.filter(|_| free.is_none());
     }
 }
+
+/// The nearest first.
+fn tiles_near(cell: IVec2, turned: bool, away: impl Fn(Place) -> f32) -> Vec<Place> {
+    let mut places: Vec<Place> = (-2..=2)
+        .flat_map(|x| (-2..=2).map(move |y| cell + IVec2::new(x, y)))
+        .map(|cell| Place { cell, turned })
+        .filter(|place| place.cell == cell || away(*place) < SLIPS)
+        .collect();
+    places.sort_by(|a, b| away(*a).total_cmp(&away(*b)));
+    places
+}
+
+fn pillars_near(run: &Run, kind: Kind, along: f32) -> Vec<Place> {
+    let away = |place: &Place| (place.pos(kind).tile.y - along).abs();
+    let mut places: Vec<Place> = Place::on_the_walls(run.cars_open).collect();
+    places.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    let nearest = places.first().map_or(0.0, away);
+    places.retain(|place| away(place) <= nearest.max(SLIPS_ON_THE_WALL));
+    places
+}
+
+const NO_ROOM: &str = "No room here";
 
 /// Whether the tiles or the pillar are free. `moving` is not in its own way. What somebody else
 /// carries keeps its place, so that it can always go back.
@@ -181,7 +237,7 @@ pub fn refusal(
     at: Option<Vec2>,
 ) -> Option<&'static str> {
     if !fits(run, kind, place, moving) {
-        return Some("No room");
+        return Some(NO_ROOM);
     }
     if !kind.make().in_the_way {
         return (!leaves_a_way(run, kind, place, moving)).then_some("Out of reach");
@@ -256,22 +312,25 @@ fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> boo
             run.belongings
                 .iter()
                 .filter(|thing| Some(thing.id) != moving)
-                .map(|thing| thing.tile()),
+                .map(|thing| (thing.kind, thing.place))
+                .chain(copy(run))
+                .chain([(kind, place)])
+                // What hangs over a machine is seen from in front of it.
+                .filter(|(kind, _)| !kind.make().on_the_wall)
+                .map(|(kind, place)| place.pos(kind).tile),
         )
-        .chain(copy(run).map(|(kind, place)| place.pos(kind).tile))
-        .chain([place.pos(kind).tile])
         .chain(car_ends)
         .chain(prints)
         .all(is_near)
 }
 
-/// Turning things and putting them down. The page of recipes gives them into the hands.
+/// Turning things and putting them down. The page of things to make gives them into the hands.
 pub fn furnish(
     mut commands: Commands,
     art: Res<Art>,
     aim: Res<Aim>,
-    controls: Res<Controls>,
-    mut menu: ResMut<Menu>,
+    mut controls: ResMut<Controls>,
+    menu: Res<Menu>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
@@ -279,50 +338,40 @@ pub fn furnish(
     strangers: Query<&Stranger>,
 ) {
     let (mut player, pos) = player.into_inner();
+    let Some(mut placing) = player.placing else {
+        return;
+    };
     let in_danger = strangers.iter().any(|stranger| stranger.aboard);
     let is_free = player.aboard && player.dazed == 0.0 && !in_danger && !menu.is_open();
-    let builds = controls.of(Button::Build).just;
-    let Some(mut placing) = player.placing else {
-        if !builds {
-            return;
-        }
-        if menu.kind == Some(MenuKind::Recipes) {
-            menu.kind = None;
-            cues.write(by(Cue::MenuClose));
-        } else if !menu.is_open() {
-            menu.open(MenuKind::Recipes, &run);
-            menu.go_to(run.first_building());
-            cues.write(by(Cue::MenuOpen));
-        }
-        return;
-    };
-    let kind = placing.kind(&run).filter(|_| is_free);
-    let puts_back = !placing.is_new && (builds || controls.pause);
-    let Some(kind) = kind.filter(|_| !puts_back) else {
+    let goes_back = controls.of(Button::Hit).just || controls.pause;
+    let kind = placing.kind(&run).filter(|_| is_free && !goes_back);
+    let Some(kind) = kind else {
         put_back(&mut run, placing);
         player.placing = None;
+        // The button that takes it back does not strike at anything as well.
+        controls.spend(Button::Hit);
         cues.write(by(Cue::Drop));
+        if in_danger {
+            say.write(Say::new("Not while something is in here."));
+        }
         return;
     };
-    let turns = controls.of(Button::Reload).just;
-    if !placing.is_new && turns && !kind.make().on_the_wall {
+    if controls.of(Button::Reload).just && !kind.make().on_the_wall {
         placing.turned = !placing.turned;
         cues.write(by(Cue::MenuMove));
     }
-    let puts_down = !placing.is_new && controls.of(Button::Use).just;
-    placing.is_new = false;
+    placing.look_for_a_place(&run, kind, &player, pos.tile, &aim);
     player.placing = Some(placing);
-    if !puts_down {
+    if !controls.of(Button::Use).just {
         return;
     }
-    let place = placing.place(kind, &player, pos.tile, aim.over);
-    if why_not(&run, placing, kind, place, pos.tile).is_some() {
+    controls.spend(Button::Use);
+    if placing.refused.is_some() {
         cues.write(by(Cue::MenuRefuse));
         return;
     }
+    let place = placing.place;
     player.placing = None;
-    // The key that puts it down does not also throw something in.
-    player.busy = true;
     let is_plan = matches!(placing.what, What::Plan(_));
     if let Some(line) = put_down(&mut run, placing.what, place) {
         say.write(Say::new(line));
@@ -350,24 +399,6 @@ pub fn furnish(
     }
 }
 
-/// The reason a player reads under the thing they hold up.
-pub fn why_not(
-    run: &Run,
-    placing: Placing,
-    kind: Kind,
-    place: Place,
-    from: Vec2,
-) -> Option<&'static str> {
-    if place.pos(kind).tile.distance(from) > ARM {
-        return Some("Too far");
-    }
-    let moving = match placing.what {
-        What::Lifted(id) => Some(id),
-        _ => None,
-    };
-    refusal(run, kind, place, moving, Some(from))
-}
-
 pub fn put_back(run: &mut Run, placing: Placing) {
     if let What::Lifted(id) = placing.what
         && let Some(thing) = run.belonging_mut(id)
@@ -393,6 +424,7 @@ fn put_down(run: &mut Run, what: What, place: Place) -> Option<&'static str> {
         }
         What::Plan(kind) => {
             run.settle(kind, place, Cost::default());
+            run.goal = Some(Wish::Build(kind));
             None
         }
     }
@@ -406,15 +438,12 @@ pub fn show_ghost(
     mut commands: Commands,
     art: Res<Art>,
     run: Res<Run>,
-    aim: Res<Aim>,
-    player: Single<(&Player, &Pos), Without<Ghost>>,
+    player: Single<&Player>,
     mut ghosts: Query<(Entity, &mut Pos, &mut Sprite, &mut Anchor), With<Ghost>>,
 ) {
-    let (player, at) = *player;
     let wanted = player.placing.and_then(|placing| {
         let kind = placing.kind(&run)?;
-        let place = placing.place(kind, player, at.tile, aim.over);
-        let can_stand = why_not(&run, placing, kind, place, at.tile).is_none();
+        let (place, can_stand) = (placing.place, placing.refused.is_none());
         let look = match placing.what {
             What::Plan(_) => Look::Plan(Planned::Thing(kind)),
             _ => kind.make().look,
@@ -496,6 +525,54 @@ mod tests {
         assert!(can_stand(&run, Kind::Lake, place));
         run.settle(Kind::Lake, place, Cost::default());
         assert!(!can_stand(&run, Kind::Clock, place));
+        assert!(can_stand(&run, Kind::Clock, Place::on_the_wall_near(6.6)));
+    }
+
+    /// Three machines and a cactus stand in the car, and somebody holds up what they have found.
+    #[test]
+    fn there_is_a_place_beside_the_pointer_in_a_car_that_is_half_full() {
+        let mut run = Run::new(1, Legacy::default());
+        for (kind, x, y) in [
+            (Kind::Workbench, 0, 3),
+            (Kind::Press, 3, 3),
+            (Kind::Stand, 0, 6),
+            (Kind::Cactus, 3, 5),
+        ] {
+            run.settle(kind, Place::new(x, y), Cost::default());
+        }
+        let player = Player::default();
+        for kind in [Kind::Chair, Kind::Lantern, Kind::Lake] {
+            let mut refused = Vec::new();
+            for at in [
+                Vec2::new(2.4, 7.4),
+                Vec2::new(1.9, 4.5),
+                Vec2::new(1.9, 2.0),
+            ] {
+                for (x, y) in (0..16).flat_map(|x| (0..36).map(move |y| (x, y))) {
+                    let over = Vec2::new(x as f32, y as f32) / 4.0 + 0.12;
+                    let aim = Aim {
+                        over: Some(over),
+                        ..default()
+                    };
+                    let mut placing = Placing::new(What::Unpacked(kind));
+                    placing.look_for_a_place(&run, kind, &player, at, &aim);
+                    refused.extend(placing.refused.map(|why| (over, why)));
+                }
+            }
+            let share = refused.len() as f32 / (3 * 16 * 36) as f32;
+            assert!(share < 0.1, "{kind:?} {share} {:?}", refused.first());
+        }
+    }
+
+    #[test]
+    fn a_picture_hangs_over_a_machine() {
+        let mut run = Run::new(1, Legacy::default());
+        let cost = Cost::default();
+        run.settle(Kind::Lake, Place::on_the_wall_near(4.4), cost);
+        for y in [3, 5] {
+            assert!(can_stand(&run, Kind::Workbench, Place::new(0, y)), "{y}");
+            run.settle(Kind::Workbench, Place::new(0, y), cost);
+        }
         assert!(can_stand(&run, Kind::Clock, Place::on_the_wall_near(6.6)));
     }
 }

@@ -4,9 +4,9 @@ These notes give away the whole prototype. Play one round first.
 
 ## The loop
 
-1. The train stands dead in the snow. The first coal wakes it: lamps, then warmth, then the wheels.
-2. At a stop you go out until the cold drives you back, warm up aboard and go out again. E breaks things open blow by blow, and every blow throws out a piece.
-3. At home E throws the pieces into blueprints. The workbench comes first, then the gun, the cartridge press and the gun vice. The door to car 2 is a blueprint too.
+1. In the night the other train thunders past, and its wind tears the fire out of the stove. That takes 12 seconds, once for each time the page is loaded, and ESC jumps to its end. Then the train stands dead in the dark. The first coal wakes it: lamps, then warmth, then the wheels. It rolls out into the morning.
+2. At a stop you go out until the cold drives you back, warm up aboard and go out again. The left button breaks things open blow by blow, and every blow throws out a piece.
+3. At home the bag empties itself into the stores. E opens the page with everything there is to make. A click on a machine hangs it on the pointer, a click on a weapon or part lays its blueprint on the bench. Holding the left button on a blueprint throws the pieces in. The workbench comes first, then the gun, the cartridge press and the gun vice. The door to car 2 is a blueprint too.
 4. You pick one of two stops at the route table. On the ride you keep the fire going, shut the windows that the wind throws open, and decide how far to open the regulator.
 5. On the second ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then the distance is on the screen. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
 6. It has three cars. On the last one stands the driver. Whoever kills him has won the round.
@@ -24,7 +24,7 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Boiler at full | Too hot after about 14 s, about to burst after 21 s, bursts after 26 s. It cools in 11 s |
 | Burst | Half the fire is gone, the nearest machine turns back into half a blueprint, whoever stands close loses up to 38 warmth |
 | Fire at a stop | Burns at 0.2 of the usual, so a full stove lasts 250 s |
-| Open window | Twice on a ride without the other train, after about 18 and 38 s. The fire burns twice as fast until somebody holds E there for 0.8 s |
+| Open window | Twice on a ride without the other train, after about 18 and 38 s. The fire burns twice as fast until somebody holds the left button there for 0.8 s |
 | Car 2 and 3 | Heating costs 0.2 and lamps 0.12 of the fire each |
 | Cold outside | 1.3 of 100 warmth per second, so 77 s. More at night and in a storm. The fur coat takes a quarter off, the ember tin halves it for the first 25 s |
 | Colder country | The first three stops are gentle. From the fourth on the open takes 1.3 times as much, 0.3 more with each stop and up to 0.3 more in the wind of a place, at most three times. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
@@ -55,10 +55,10 @@ After the third stop something always gets in, and later about one time in three
 
 | Kind | What you notice | How to end it |
 | --- | --- | --- |
-| Copy | One thing too many, or one that is mirrored. It moves late when the train lurches. Using it costs you | Hit it, then fight |
-| Fire | The stove burns green and eats twice as much | Hold E at the stove |
+| Copy | One thing too many, or one that is mirrored. It moves late when the train lurches. Using it costs you | Strike it with the right button, then fight |
+| Fire | The stove burns green and eats twice as much | Hold the left button at the stove |
 | Cold | The warmth ticks down beside a burning stove, two at a time and with a sound. You see your breath in that car only. Frost grows on the floor around one of your things | Move it next to the stove |
-| Wall | Wet prints that end at a wall | Hold E there, then fight |
+| Wall | Wet prints that end at a wall | Hold the left button there, then fight |
 
 - From the third ride on, faces can come to the windows. Hit them before the fourth knock.
 - In a tunnel something with your face can stand in the train. It moves only while you look away.
@@ -77,7 +77,8 @@ On the desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` sets what the last round left: v
 - Do they go back in to warm up and out again, or leave after one trip?
 - Do they open the fire to full on purpose, and do they turn it down in time?
 - Do they throw a flare at a later stop without being told?
-- What do they pin first, and do they find with B how to place it?
+- What do they lay out first, and do they find out alone how to put up what they have found?
+- Do they ever fire a shot when they wanted to work, or the other way round?
 - Do they shut the window, or do they shovel against it?
 - Do they run from the other train, or wait for it?
 - Do they still shoot or throw anything in by accident?

@@ -142,7 +142,11 @@ impl Director {
             error_once!("There is no recording for {sound:?}");
             return;
         };
-        let rate = self.about(level.rate, 0.03);
+        // A scale only sounds like one if its notes are exact.
+        let rate = match sound {
+            Sound::Cue(Cue::Part | Cue::Built) => level.rate,
+            _ => self.about(level.rate, 0.03),
+        };
         speaker.play(clip, Level::new(level.gain * volume, level.pan, rate));
     }
 

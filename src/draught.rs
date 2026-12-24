@@ -27,7 +27,7 @@ const FLAKES_AT_ONCE: u32 = 3;
 const PUFF_AFTER: u32 = 18;
 
 /// A window that stands open.
-#[derive(Component)]
+#[derive(Component, Default)]
 pub struct Draught {
     flakes: u32,
 }

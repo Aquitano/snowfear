@@ -20,6 +20,7 @@ use crate::{
     learn::Perk,
     menu::Menu,
     mouse::Aim,
+    rival::leap_from,
     run::{Ending, Run, Toll},
     sound::{By, Cue, by},
     strangers::{Leap, Stranger},
@@ -52,7 +53,7 @@ pub struct Player {
     pub leap: Option<Leap>,
     /// The hands have done something in this step already.
     pub busy: bool,
-    /// The key went down on something outside, and strikes at it until it comes up.
+    /// The button went down on something outside, and strikes at it until it comes up.
     pub is_breaking: bool,
     /// Seconds the hands still reach forward, and the gun still jumps.
     pub reach: f32,
@@ -234,6 +235,17 @@ pub fn walk(
         return;
     }
     let dashes = controls.of(Button::Dash).just && player.rests == 0.0 && player.dazed == 0.0;
+    // At the open side it goes over to the other train, unless the feet want to go elsewhere.
+    let over = leap_from(&run, player.aboard, pos.tile).filter(|to| {
+        let outwards = (to.x - pos.tile.x).signum();
+        direction.x * outwards >= 0.0
+    });
+    if let Some(to) = over.filter(|_| dashes && !menu.is_open()) {
+        cues.write(by(Cue::Leaps));
+        let (from, home) = (pos.tile, !player.aboard);
+        leap(&mut player, from, to, home);
+        return;
+    }
     if dashes && !menu.is_open() {
         let farther = if run.has(Perk::Slip) { 1.45 } else { 1.0 };
         let way = if direction == Vec2::ZERO {
@@ -274,7 +286,7 @@ pub fn walk(
     };
 }
 
-pub fn leap(player: &mut Player, from: Vec2, to: Vec2, aboard: bool) {
+fn leap(player: &mut Player, from: Vec2, to: Vec2, aboard: bool) {
     player.dash = None;
     player.facing = (to - from).normalize_or(player.facing);
     player.leap = Some(Leap {
@@ -377,11 +389,12 @@ pub fn pose_player(
     time: Res<Time>,
     run: Res<Run>,
     ground: Res<Ground>,
-    player: Single<(&Player, &mut Pos, &mut Layer, &mut Stance)>,
+    player: Single<(&Player, &Target, &mut Pos, &mut Layer, &mut Stance)>,
 ) {
-    /// Pixels a gun hangs lower while it is loaded.
+    /// Pixels a gun hangs lower while it is loaded, or while the hands have something else to do.
     const LOADS_LOWER: f32 = 4.0;
-    let (player, mut pos, mut layer, mut stance) = player.into_inner();
+    const RESTS_LOWER: f32 = 6.0;
+    let (player, target, mut pos, mut layer, mut stance) = player.into_inner();
     let side = ground.side(player.aboard);
     if player.leap.is_none() {
         pos.height = match side {
@@ -406,10 +419,10 @@ pub fn pose_player(
     let pose = player.pose(held, load, time.elapsed_secs());
     let (way, legs) = player.legs();
     let back = -project(player.facing, 0.0).normalize_or_zero() * player.recoil * 30.0;
-    let lowered = if run.me.loading > 0.0 {
-        LOADS_LOWER
-    } else {
-        0.0
+    let lowered = match target.action {
+        Some(_) => RESTS_LOWER,
+        None if run.me.loading > 0.0 => LOADS_LOWER,
+        None => 0.0,
     };
     let wanted = Stance {
         way,

@@ -26,6 +26,11 @@ use crate::{
 const SLOWEST: f32 = 0.24;
 const FASTEST: f32 = 0.085;
 
+/// Pieces without a break until everything about it is as strong as it gets.
+const HOT_AFTER: f32 = 9.0;
+/// A project with more pieces than this goes up in smaller steps.
+const NOTES: f32 = 14.0;
+
 /// Seconds for which what is in the last car stands still while it is watched.
 const BRUTE_STARES: f32 = 3.0;
 
@@ -39,8 +44,8 @@ pub enum Mouth {
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lands {
     In(Mouth),
-    /// Into the stores of the train.
-    Away,
+    /// What has just been made goes into the hands of the player, wherever they are.
+    InTheHands,
 }
 
 /// A piece on its way through the air.
@@ -54,6 +59,8 @@ pub struct Flying {
     pub lands: Lands,
     /// How high the sound of it is.
     pub pitch: f32,
+    /// 0 to 1, more with every piece thrown without a break.
+    pub heat: f32,
 }
 
 pub fn throw(commands: &mut Commands, art: &Art, flying: Flying) {
@@ -76,8 +83,6 @@ pub struct Feeding {
     /// Pieces thrown without letting go.
     streak: u32,
     wait: f32,
-    /// The key may have gone down before the game began, and that press counts too.
-    is_carried_over: bool,
     /// Has got its last piece and waits for the bang, whatever the key does.
     done: Vec<Socket>,
 }
@@ -89,17 +94,6 @@ impl Feeding {
             ..default()
         };
     }
-}
-
-/// Seconds for which a key has to stay down when it only skipped the opening.
-const CARRIED_OVER_FOR: f32 = 0.3;
-
-pub fn carry_the_key_over(mut feeding: ResMut<Feeding>) {
-    *feeding = Feeding {
-        wait: CARRIED_OVER_FOR,
-        is_carried_over: true,
-        ..default()
-    };
 }
 
 fn on_the_way(flying: &Query<&Flying>, mouth: Mouth) -> Cost {
@@ -157,7 +151,7 @@ pub fn feed(
         player.leap.is_none() && player.placing.is_none() && player.dazed == 0.0 && !menu.is_open();
     feeding.wait = (feeding.wait - time.delta_secs()).max(0.0);
     let key = controls.of(Button::Use);
-    if key.just || feeding.is_carried_over && key.held && feeding.wait == 0.0 {
+    if key.just {
         // At a full stove the key waits until there is room.
         let is_full = target.action == Some(Action::Stove) && !run.can_stoke();
         feeding.let_go();
@@ -229,6 +223,7 @@ pub fn feed(
             seconds: 0.17,
             lands: Lands::In(mouth),
             pitch: 0.75 + 0.6 * share,
+            heat: (feeding.streak as f32 / HOT_AFTER).min(1.0),
         },
     );
     player.facing = (at - pos.tile).normalize_or(player.facing);
@@ -240,6 +235,45 @@ pub fn feed(
 #[derive(Message, Clone, Copy)]
 pub struct Finished(pub Socket);
 
+/// A piece has landed in something, with so much heat.
+#[derive(Message, Clone, Copy)]
+pub struct Landed(Socket, f32);
+
+/// The picture of something unfinished.
+#[derive(Component, Clone, Copy)]
+pub struct Unfinished(pub Socket);
+
+/// Glows from the piece that has just landed in it.
+#[derive(Component)]
+pub struct Struck(f32);
+
+/// Whatever takes a piece gives a jolt and glows for a moment. It has been drawn anew with it.
+pub fn take_the_blow(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut landed: MessageReader<Landed>,
+    parts: Query<(Entity, &Unfinished)>,
+    mut struck: Query<(Entity, &mut Struck, &mut Sprite)>,
+) {
+    /// Seconds.
+    const GLOWS: f32 = 0.18;
+    for (entity, mut glow, mut sprite) in &mut struck {
+        glow.0 -= time.delta_secs() / GLOWS;
+        let share = glow.0.max(0.0);
+        sprite.color = Color::srgb(1.0 + 1.6 * share, 1.0 + 1.3 * share, 1.0 + 0.8 * share);
+        if share == 0.0 {
+            commands.entity(entity).remove::<Struck>();
+        }
+    }
+    for Landed(socket, heat) in landed.read() {
+        for (entity, _) in parts.iter().filter(|(_, part)| part.0 == *socket) {
+            commands
+                .entity(entity)
+                .insert((Trembles(0.17 + 0.13 * heat), Struck(1.0)));
+        }
+    }
+}
+
 pub fn fly(
     mut commands: Commands,
     time: Res<Time>,
@@ -248,12 +282,24 @@ pub fn fly(
     mut effects: ResMut<Effects>,
     mut cues: MessageWriter<By>,
     mut finished: MessageWriter<Finished>,
+    mut landed: MessageWriter<Landed>,
+    player: Single<&Pos, (With<Player>, Without<Flying>)>,
     mut flying: Query<(Entity, &mut Flying, &mut Pos)>,
 ) {
     for (entity, mut piece, mut pos) in &mut flying {
+        if piece.lands == Lands::InTheHands {
+            piece.to = Pos {
+                height: player.height + 18.0,
+                ..**player
+            };
+        }
         piece.at += time.delta_secs() / piece.seconds;
         let share = piece.at.min(1.0);
-        let arc = (share * std::f32::consts::PI).sin() * 16.0;
+        let high = match piece.lands {
+            Lands::InTheHands => 34.0,
+            Lands::In(_) => 16.0,
+        };
+        let arc = (share * std::f32::consts::PI).sin() * high;
         *pos = Pos {
             tile: piece.from.tile.lerp(piece.to.tile, share),
             height: piece.from.height.lerp(piece.to.height, share) + arc,
@@ -264,11 +310,15 @@ pub fn fly(
         commands.entity(entity).despawn();
         let at = piece.to;
         match piece.lands {
-            Lands::Away => {
-                if let Some(stock) = run.stock(piece.loot) {
-                    *stock += 1;
+            Lands::InTheHands => {
+                if let Loot::Made(recipe) = piece.loot {
+                    run.finish_recipe(recipe);
                 }
-                cues.write(By(Cue::Counted, piece.pitch));
+                cues.write(by(Cue::Loaded));
+                effects.jolt(3.0);
+                let brass = Color::srgb(1.0, 0.8, 0.35);
+                spray(&mut commands, &art, at, Layer::Train, brass, 12);
+                flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 110.0, 1.4, 0.2);
             }
             Lands::In(Mouth::Fire) => {
                 run.stoke(piece.loot == Loot::Coal);
@@ -295,9 +345,15 @@ pub fn fly(
                 }
                 let is_done = run.pay(socket, piece.loot);
                 cues.write(By(Cue::DroppedIn, piece.pitch));
-                effects.jolt(1.2);
+                cues.write(By(Cue::Part, note(&run, socket)));
+                landed.write(Landed(socket, piece.heat));
+                effects.jolt(1.0 + 2.0 * piece.heat);
                 let dust = Color::srgb(0.55, 0.85, 1.4);
-                spray(&mut commands, &art, at, Layer::Train, dust, 4);
+                let sparks = 4 + (10.0 * piece.heat) as usize;
+                spray(&mut commands, &art, at, Layer::Train, dust, sparks);
+                let blue = Vec3::new(0.45, 0.75, 1.0);
+                let (radius, power) = (70.0 + 110.0 * piece.heat, 0.5 + 1.5 * piece.heat);
+                flash(&mut commands, at, blue, radius, power, 0.16);
                 if is_done {
                     finished.write(Finished(socket));
                 }
@@ -306,10 +362,23 @@ pub fn fly(
     }
 }
 
+/// One note higher with every piece that is in it.
+fn note(run: &Run, socket: Socket) -> f32 {
+    let Some((cost, paid)) = run.project(socket) else {
+        return 2.0;
+    };
+    let (whole, there) = (cost.wood + cost.scrap, paid.wood + paid.scrap);
+    let step = (NOTES / whole as f32).min(1.0);
+    2.0_f32.powf((there as f32 - 1.0) * step / 12.0)
+}
+
 /// Steps in which everything holds still after the last piece, before the bang.
-const HOLDS_STILL: u32 = 10;
+const HOLDS_STILL: u32 = 12;
 /// Seconds after the bang until a new machine does for the first time what it is there for.
 const SHOWS_AFTER: f32 = 0.3;
+
+/// Seconds in which what has been made jumps from the bench into the hands.
+const JUMPS_FOR: f32 = 0.45;
 
 /// Something new stands in the train, by its number.
 #[derive(Message, Clone, Copy)]
@@ -345,9 +414,7 @@ pub fn finish(
                 };
                 let make = thing.kind.make();
                 banner.show(make.title, make.about);
-                if run.pinned == Some(Wish::Build(thing.kind)) {
-                    run.pinned = None;
-                }
+                run.reach_goal(Wish::Build(thing.kind));
                 if thing.kind == Kind::Press && !run.has_made_any_round() {
                     run.rounds += 12;
                 }
@@ -363,25 +430,40 @@ pub fn finish(
                 let Some(job) = run.job_mut(bench).take() else {
                     continue;
                 };
-                run.finish_recipe(job.recipe);
+                run.reach_goal(Wish::Make(job.recipe));
                 banner.show(job.recipe.name(), job.recipe.about());
                 if job.recipe.gun().is_some() {
                     embers = 3;
                     run.rounds += 24;
                     radio.write(Radio::Armed);
                 }
-                run.belongings
-                    .iter()
-                    .find(|thing| thing.kind == bench)
-                    .map_or(Pos::default(), |thing| thing.place.pos(bench))
+                let table = run.belongings.iter().find(|thing| thing.kind == bench);
+                let at = table.map_or(Pos::default(), |thing| thing.place.pos(bench));
+                let from = Pos {
+                    height: at.height + 24.0,
+                    ..at
+                };
+                throw(
+                    &mut commands,
+                    &art,
+                    Flying {
+                        loot: Loot::Made(job.recipe),
+                        from,
+                        to: from,
+                        at: 0.0,
+                        seconds: JUMPS_FOR,
+                        lands: Lands::InTheHands,
+                        pitch: 1.0,
+                        heat: 1.0,
+                    },
+                );
+                at
             }
             Socket::Door => {
                 run.cars_open += 1;
                 run.door_paid = Cost::default();
                 run.lessons += 1;
-                if run.pinned == Some(Wish::Door) {
-                    run.pinned = None;
-                }
+                run.reach_goal(Wish::Door);
                 embers = 4;
                 cues.write(by(Cue::CarOpens));
                 let start = car_start(run.cars_open - 1);
@@ -410,13 +492,14 @@ pub fn finish(
             }
         };
         cues.write(by(Cue::Boom));
+        cues.write(by(Cue::Built));
         effects.jolt(9.0);
         let warm = Color::srgb(1.0, 0.82, 0.5);
         let dust = Color::srgb(0.55, 0.5, 0.45);
         ring(&mut commands, &art, at, Layer::Train, warm, 2.2);
         ring(&mut commands, &art, at, Layer::Train, dust, 3.4);
         spray(&mut commands, &art, at, Layer::Train, warm, 44);
-        flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 300.0, 3.4, 0.5);
+        flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 380.0, 4.2, 0.7);
         let beside = Vec2::new(at.tile.x.clamp(0.8, TRAIN_WIDTH - 0.8), at.tile.y);
         for _ in 0..embers {
             drop_loot(&mut commands, &art, &mut chance, Loot::Ember, beside, None);
@@ -489,22 +572,16 @@ impl Run {
 
 #[cfg(test)]
 mod tests {
-    use bevy::ecs::system::RunSystemOnce;
-
     use super::*;
 
     #[test]
-    fn what_is_done_outlasts_the_key_but_not_the_run() {
-        let mut world = World::new();
-        world.insert_resource(Feeding {
+    fn what_is_done_outlasts_the_key() {
+        let mut feeding = Feeding {
             streak: 3,
             done: vec![Socket::Door],
             ..default()
-        });
-        world.resource_mut::<Feeding>().let_go();
-        let feeding = world.resource::<Feeding>();
+        };
+        feeding.let_go();
         assert_eq!((feeding.streak, feeding.done.len()), (0, 1));
-        world.run_system_once(carry_the_key_over).unwrap();
-        assert!(world.resource::<Feeding>().done.is_empty());
     }
 }

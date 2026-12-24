@@ -1,9 +1,8 @@
-//! Flares. Nothing comes near one while it burns, so they buy time. The left button throws them.
+//! Flares. Nothing comes near one while it burns, so they buy time.
 
 use bevy::prelude::*;
 
 use crate::{
-    arms::Item,
     art::{Art, Look},
     cold::Warms,
     controls::{Button, Controls},
@@ -73,8 +72,7 @@ pub fn throw_flare(
         && player.placing.is_none()
         && player.dazed == 0.0
         && !player.busy;
-    let throws = controls.of(Button::Fire).just && run.me.item() == Some(Item::Flare);
-    if !throws || !is_able {
+    if !controls.of(Button::Flare).just || !is_able {
         return;
     }
     if player.aboard {

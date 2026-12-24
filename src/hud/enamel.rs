@@ -21,6 +21,11 @@ pub enum Plate {
     Ticket,
     Socket,
     Cap(CapState),
+    /// A small mouse with one of its buttons lit.
+    Mouse {
+        is_right: bool,
+        state: CapState,
+    },
     Row {
         lit: bool,
     },
@@ -52,7 +57,7 @@ impl Plate {
         let from_end = size - 1 - at;
         let edge = at.min_element().min(from_end.min_element());
         let cut_corner = at.min(from_end).element_sum() == 0;
-        if cut_corner {
+        if cut_corner && !matches!(self, Plate::Mouse { .. }) {
             return (0, 0);
         }
         let upper = at.min_element() <= from_end.min_element();
@@ -121,6 +126,21 @@ impl Plate {
                     _ if below <= thick => (tone(&face, 1.1), 255),
                     1 if upper => (tone(&face, 3.4), 255),
                     _ => (tone(&face, 2.6), 255),
+                }
+            }
+            Plate::Mouse { is_right, state } => {
+                let (lit, face) = match state {
+                    CapState::Ready => (tone(&OCHRE, 3.2), PALE),
+                    CapState::Hovered | CapState::Down => (tone(&LAMPLIGHT, 3.4), LAMPLIGHT),
+                    CapState::Dead => (tone(&STONE, 3.2), STONE),
+                };
+                match MOUSE[at.y as usize % MOUSE.len()][at.x as usize % MOUSE_SIZE.x as usize] {
+                    b'#' => (IRON[0], 255),
+                    b'l' if !is_right => (lit, 255),
+                    b'r' if is_right => (lit, 255),
+                    b'l' | b'r' => (tone(&face, 1.2), 255),
+                    b'o' => (tone(&face, 2.6), 255),
+                    _ => (0, 0),
                 }
             }
             Plate::Row { lit: false } => (tone(&GLASS, 1.6), if edge == 0 { 0 } else { 110 }),
@@ -198,6 +218,26 @@ pub fn paint_plates(
         }
     }
 }
+
+pub const MOUSE_SIZE: UVec2 = UVec2::new(11, 14);
+
+/// Its left and its right button, and the rest of it.
+const MOUSE: [&[u8; 11]; 14] = [
+    b"..#######..",
+    b".#lll#rrr#.",
+    b"#llll#rrrr#",
+    b"#llll#rrrr#",
+    b"#llll#rrrr#",
+    b"#llll#rrrr#",
+    b"###########",
+    b"#ooooooooo#",
+    b"#ooooooooo#",
+    b"#ooooooooo#",
+    b"#ooooooooo#",
+    b"#ooooooooo#",
+    b".#ooooooo#.",
+    b"..#######..",
+];
 
 pub const MARKER_SIZE: UVec2 = UVec2::new(11, 8);
 

@@ -28,18 +28,18 @@ mise run play
 | --- | --- |
 | WASD or arrow keys | Walk |
 | Mouse | Aim |
-| Left button | Use what is in your hand: shoot, or throw a flare |
-| Right button | Strike with the bar |
-| E | Everything the hands do: search, break open, throw in coal, fill a blueprint, use a machine. Hold it to go on. |
-| SPACE | Dash |
+| Left button | What the pointer is on, if it is in reach and outlined: search, break open, throw in coal or pieces, set down, open, shut, pull. Hold it to go on. Anywhere else, and with a creature under the pointer or close enough to strike, it uses the weapon in your hand. |
+| Right button | Strike with the bar. While you place something, take it back. |
+| E | The page with everything you can build, make, put up or move |
+| F | Throw a flare at the pointer |
+| SPACE | Dash. At the open side it jumps over to the other train and back. |
 | R | Load the gun. While you place something, turn it. |
-| 1, 2, 3 | Quick slots |
-| B | Open the page of recipes at the buildings. E there places one, or moves one that stands. |
-| TAB | Pack and recipes |
+| 1, 2, 3 | Weapons |
+| TAB | Pack |
 | M | Sound on or off |
 | ESC | Pause, or close a page |
 
-On the title page, 2 starts in the middle of a round and 3 shortly before the other train comes.
+A click on the title page begins a round. 2 starts in the middle of a round and 3 shortly before the other train comes.
 
 ## Pictures of people
 

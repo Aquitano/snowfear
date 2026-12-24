@@ -4,9 +4,8 @@
 use bevy::prelude::*;
 
 use crate::{
-    art::{Art, Look, models::FLOOR},
+    art::{Art, Look},
     effects::{Banner, Effects, Say, chunks, ring, spray},
-    feed::{Flying, Lands, throw},
     ground::{Ground, Side},
     iso::{Nudge, Pos},
     learn::Perk,
@@ -465,10 +464,7 @@ fn take(
         }
         Loot::Flare => {
             if run.me.flares == 0 {
-                banner.show(
-                    "Flare",
-                    "Throw it with the left button. Nothing comes near its light.",
-                );
+                banner.show("Flare", "F throws it. Nothing comes near its light.");
             }
             run.take_flares(1);
             cues.write(By(Cue::Taken, 1.4));
@@ -476,7 +472,10 @@ fn take(
         Loot::Find(kind) => {
             run.unpacked.push(kind);
             cues.write(by(Cue::Found));
-            banner.show(kind.make().title, "Put it up at home. Press B.");
+            banner.show(
+                kind.make().title,
+                "Press E in the train. It is on top, under Found.",
+            );
         }
         Loot::Made(recipe) => {
             run.finish_recipe(recipe);
@@ -491,21 +490,21 @@ fn take(
                 run.known.push(recipe);
             }
             cues.write(by(Cue::Found));
-            banner.show(recipe.name(), "A drawing. You find it under recipes now.");
+            banner.show(recipe.name(), "A drawing. Press E to see it.");
         }
     }
 }
 
-/// Back in the train the bag empties itself, one piece after another.
+/// Back in the train the bag empties itself into the stores, one piece after another. Only the numbers
+/// show it.
 pub fn unload(
-    mut commands: Commands,
     time: Res<Time>,
-    art: Res<Art>,
     mut run: ResMut<Run>,
-    player: Single<(&Player, &Pos)>,
+    player: Single<&Player>,
+    mut cues: MessageWriter<By>,
     mut next: Local<(f32, u32)>,
 ) {
-    let (player, at) = *player;
+    const EVERY: f32 = 0.055;
     next.0 -= time.delta_secs();
     if !player.aboard || player.leap.is_some() || run.me.bag.is_empty() {
         next.1 = 0;
@@ -514,28 +513,12 @@ pub fn unload(
     if next.0 > 0.0 {
         return;
     }
-    next.0 = 0.055;
+    next.0 = EVERY;
     next.1 += 1;
     run.me.bag.sort();
     let Some(loot) = run.me.bag.pop() else { return };
-    let side = Vec2::new(-0.9, 0.35 * ((next.1 % 5) as f32 - 2.0));
-    throw(
-        &mut commands,
-        &art,
-        Flying {
-            loot,
-            from: Pos {
-                tile: at.tile,
-                height: at.height + 24.0,
-            },
-            to: Pos {
-                tile: at.tile + side,
-                height: FLOOR + 2.0,
-            },
-            at: 0.0,
-            seconds: 0.26,
-            lands: Lands::Away,
-            pitch: 0.8 + 0.055 * next.1.min(18) as f32,
-        },
-    );
+    if let Some(stock) = run.stock(loot) {
+        *stock += 1;
+    }
+    cues.write(By(Cue::Counted, 0.8 + 0.055 * next.1.min(18) as f32));
 }

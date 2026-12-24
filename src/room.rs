@@ -7,10 +7,12 @@ use crate::{
         Art, Look, Planned,
         models::{FLOOR, HANGING_LAMP},
     },
+    feed::Unfinished,
     furnish::{BLUEPRINT, blocked_tiles, dressed},
     ground::Ground,
     haunt::{Disguise, Haunt, Intruder},
     interact::Action,
+    intro::EngineLamp,
     iso::{Layer, Nudge, Pos},
     journey::Motion,
     lamps::{Soft, ThroughWindows},
@@ -98,6 +100,10 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
         Pos::new(3.9, -11.25, 39.0),
         Layer::Train,
         Visibility::default(),
+        EngineLamp {
+            order: 0,
+            power: 1.5,
+        },
         lamp(190.0, 1.5, 40.0),
     ));
     commands.spawn((
@@ -106,6 +112,10 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
         Layer::Train,
         Visibility::default(),
         Soft,
+        EngineLamp {
+            order: 1,
+            power: 0.6,
+        },
         lamp(70.0, 0.6, 20.0),
     ));
 
@@ -495,12 +505,14 @@ fn lay_on_the_bench(commands: &mut Commands, art: &Art, run: &Run, bench: Kind) 
         drawn,
         anchor,
     ));
+    let part = Unfinished(Socket::Job(bench));
     if share > 0.0 {
         let (done, anchor) = art.lower_part(look, share);
         commands.spawn((
             crate::InRun,
             Fitted,
             shown,
+            part,
             pos,
             Layer::Train,
             Nudge(1.3),
@@ -550,7 +562,8 @@ fn stand(
                 done.flip_x = true;
                 anchor.0.x = -anchor.0.x;
             }
-            commands.spawn((common(), Nudge(nudge + 0.4), done, anchor));
+            let part = Unfinished(Socket::Thing(thing.id));
+            commands.spawn((common(), part, Nudge(nudge + 0.4), done, anchor));
         }
         let id = thing.id;
         // One can move it, but not use it.

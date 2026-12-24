@@ -322,6 +322,30 @@
   },
   {
    "sound": {
+    "Cue": "Part"
+   },
+   "name": "part",
+   "files": [
+    "part_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.24,
+   "heard": "Under a piece that drops in: a struck note, one higher for each piece."
+  },
+  {
+   "sound": {
+    "Cue": "Built"
+   },
+   "name": "built",
+   "files": [
+    "built_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.5,
+   "heard": "Under the bang of the last piece: a chord that rings through the car."
+  },
+  {
+   "sound": {
     "Cue": "Boom"
    },
    "name": "boom",

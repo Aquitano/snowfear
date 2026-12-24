@@ -1,18 +1,19 @@
 //! The page of the pack: everything there is as pictures in a grid, the weapons with their parts, and
-//! the quick slots.
+//! the slots for them.
 
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, INK, REFUSED, TEXT, cap, choice,
+    ACCENT, DIM, Font, INK, LEFT, REFUSED, TEXT, cap, choice,
     enamel::Plate,
     goods::Goods,
-    ink, item_look, lettering,
+    ink, legend, lettering,
     pages::{Pick, Sheet},
     placed,
+    pointer::Presses,
 };
 use crate::{
-    arms::{Held, Item},
+    arms::{Held, Item, Part},
     art::{Art, Look},
     menu::{Menu, MenuKind, Pocket},
     run::{Run, SLOTS, Screen},
@@ -86,7 +87,7 @@ pub fn show_pack(
         .with_children(|about| tell(about, &font, &run, *pocket));
 }
 
-fn row() -> Node {
+pub fn row() -> Node {
     Node {
         align_items: AlignItems::Center,
         column_gap: px(5),
@@ -94,7 +95,7 @@ fn row() -> Node {
     }
 }
 
-fn column() -> Node {
+pub fn column() -> Node {
     Node {
         flex_direction: FlexDirection::Column,
         row_gap: px(3),
@@ -110,7 +111,8 @@ fn spawn_pack(
     run: &Run,
     (pockets, guns, slots, hand): &Content,
 ) {
-    let first_gun = pockets.len() - guns.len();
+    // The bar comes before the guns.
+    let first_weapon = pockets.len() - guns.len() - 1;
     commands
         .spawn((
             PackPage,
@@ -135,8 +137,8 @@ fn spawn_pack(
                 ))
                 .with_children(|page| {
                     page.spawn(row()).with_children(|head| {
+                        tab(head, font, "BUILD", false);
                         tab(head, font, "PACK", true);
-                        tab(head, font, "RECIPES", false);
                         let carried = match run.me.bag.len() {
                             0 => String::new(),
                             carried => format!("Bag {carried} of {}", run.bag_size()),
@@ -149,7 +151,7 @@ fn spawn_pack(
                     })
                     .with_children(|body| {
                         body.spawn(column()).with_children(|left| {
-                            let things = &pockets[..first_gun];
+                            let things = &pockets[..first_weapon];
                             let cells = things.len().next_multiple_of(COLUMNS).max(COLUMNS * 2);
                             for line in 0..cells / COLUMNS {
                                 left.spawn(Node {
@@ -167,25 +169,14 @@ fn spawn_pack(
                         });
                         body.spawn(column()).with_children(|right| {
                             right.spawn(lettering(font, "Weapons", 1.0, DIM));
-                            if guns.is_empty() {
-                                right.spawn((
-                                    lettering(
-                                        font,
-                                        "Only the bar. RIGHT CLICK swings it.",
-                                        1.0,
-                                        TEXT,
-                                    ),
-                                    Node {
-                                        width: px(150),
-                                        ..default()
-                                    },
-                                ));
-                            }
+                            let slot_of =
+                                |item: Item| slots.iter().position(|slot| *slot == Some(item));
+                            let slot = slot_of(Item::Bar);
+                            spawn_weapon(right, font, art, first_weapon, Item::Bar, &[], slot);
                             for (index, held) in guns.iter().enumerate() {
-                                let slot = slots
-                                    .iter()
-                                    .position(|slot| *slot == Some(Item::Gun(held.gun)));
-                                spawn_gun(right, font, art, first_gun + index, held, slot);
+                                let gun = Item::Gun(held.gun);
+                                let row = first_weapon + 1 + index;
+                                spawn_weapon(right, font, art, row, gun, &held.parts, slot_of(gun));
                             }
                         });
                     });
@@ -202,16 +193,17 @@ fn spawn_pack(
                         ..default()
                     })
                     .with_children(|hints| {
-                        choice(hints, font, "E", "take or fit", DIM);
+                        legend(hints, font, LEFT, "take or fit", DIM, None);
                         choice(hints, font, "1", "to", DIM);
                         choice(hints, font, "3", "put into slot", DIM);
-                        choice(hints, font, "D", "recipes", DIM);
+                        choice(hints, font, "E", "build", DIM);
                         choice(hints, font, "TAB", "close", DIM);
                     });
                 });
         });
 }
 
+/// One of the two pages that lie behind each other. A click on the other one opens it.
 pub fn tab(head: &mut ChildSpawnerCommands, font: &Font, name: &str, is_open: bool) {
     let node = Node {
         padding: UiRect::axes(px(6), px(1)),
@@ -221,7 +213,12 @@ pub fn tab(head: &mut ChildSpawnerCommands, font: &Font, name: &str, is_open: bo
         head.spawn((Plate::Sign.node(), node))
             .with_child(ink(font, name, INK));
     } else {
-        head.spawn((Plate::Note.node(), node))
+        let key = if name == "PACK" {
+            KeyCode::Tab
+        } else {
+            KeyCode::KeyE
+        };
+        head.spawn((Presses(Some(key)), Plate::Note.node(), node))
             .with_child(lettering(font, name, 1.0, DIM));
     }
 }
@@ -269,7 +266,7 @@ fn spawn_cell(
             let (count, color) = match *pocket {
                 Pocket::Goods(_, 0, stored) => (stored.to_string(), TEXT),
                 Pocket::Goods(_, carried, stored) => (format!("{stored}+{carried}"), ACCENT),
-                Pocket::Item(Item::Flare) => (run.me.flares.to_string(), TEXT),
+                Pocket::Flares => (run.me.flares.to_string(), TEXT),
                 Pocket::Part(_) => ("loose".into(), ACCENT),
                 Pocket::Item(_) | Pocket::Worn(_) => (String::new(), TEXT),
             };
@@ -290,7 +287,7 @@ fn spawn_slots(
             ..row()
         })
         .with_children(|line| {
-            line.spawn(lettering(font, "Quick slots", 1.0, DIM));
+            line.spawn(lettering(font, "Slots", 1.0, DIM));
             for (index, item) in slots.iter().enumerate() {
                 cap(line, font, ["1", "2", "3"][index]);
                 let plate = if index == hand {
@@ -311,7 +308,7 @@ fn spawn_slots(
                 .with_children(|place| {
                     if let Some(item) = item {
                         place.spawn((
-                            ImageNode::new(art.image(item_look(*item))),
+                            ImageNode::new(art.image(item.look())),
                             Node {
                                 max_width: px(26),
                                 max_height: px(12),
@@ -324,12 +321,13 @@ fn spawn_slots(
         });
 }
 
-fn spawn_gun(
+fn spawn_weapon(
     parent: &mut ChildSpawnerCommands,
     font: &Font,
     art: &Art,
     index: usize,
-    held: &Held,
+    weapon: Item,
+    parts: &[Option<Part>],
     slot: Option<usize>,
 ) {
     parent
@@ -346,18 +344,18 @@ fn spawn_gun(
         .with_children(|line| {
             line.spawn(column()).with_children(|side| {
                 let name = match slot {
-                    Some(slot) => format!("{}  {}", slot + 1, held.gun.name()),
-                    None => held.gun.name().into(),
+                    Some(slot) => format!("{}  {}", slot + 1, weapon.name()),
+                    None => weapon.name().into(),
                 };
                 side.spawn(lettering(font, &name, 1.0, TEXT));
-                side.spawn(ImageNode::new(art.image(Look::Gun(held.gun))));
+                side.spawn(ImageNode::new(art.image(weapon.look())));
             });
             line.spawn(Node {
                 column_gap: px(2),
                 ..default()
             })
             .with_children(|places| {
-                for part in held.parts {
+                for part in parts.iter().copied() {
                     places
                         .spawn((
                             Plate::Socket.node(),

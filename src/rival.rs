@@ -13,7 +13,7 @@ use crate::{
     controls::{Button, Controls},
     effects::{Banner, Effects, Particle, Say, flash, ring, spray},
     ground::{Deck, Ground, Side},
-    interact::{Action, Target},
+    interact::{Action, REACH, Target},
     iso::{Layer, Nudge, Pos},
     journey::Motion,
     lamps::Soft,
@@ -746,14 +746,6 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
     if cars > 1 {
         spawn_lever(commands, art, cars, from);
     }
-    commands.spawn((
-        crate::InRun,
-        OnRival,
-        Action::LeapBack,
-        pos(0.35, DOOR_Y, FLOOR),
-        near,
-        Visibility::default(),
-    ));
 
     let rank = run.rival.rank();
     let mut crew = Vec::new();
@@ -981,13 +973,12 @@ pub fn tear_up_snow(
     ));
 }
 
-/// Whether somebody could jump over now, and to where.
-pub fn leap_over(run: &Run, aboard: bool) -> Option<Vec2> {
-    run.rival.is_beside().then_some(if aboard {
-        Vec2::new(DECK_X + 0.6, DOOR_Y)
-    } else {
-        Vec2::new(TRAIN_WIDTH - 0.7, DOOR_Y)
-    })
+/// Whether somebody could jump over from here now, and to where.
+pub fn leap_from(run: &Run, aboard: bool, at: Vec2) -> Option<Vec2> {
+    let home = Vec2::new(TRAIN_WIDTH - 0.7, DOOR_Y);
+    let there = Vec2::new(DECK_X + 0.6, DOOR_Y);
+    let (from, to) = if aboard { (home, there) } else { (there, home) };
+    (run.rival.is_beside() && at.distance(from) < REACH).then_some(to)
 }
 
 #[cfg(test)]

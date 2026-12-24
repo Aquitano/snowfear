@@ -39,9 +39,8 @@ impl Pointer {
         self.over_interface || self.pressed_on_interface
     }
 
-    /// Whatever the button is doing now is spent, until it is up again.
-    pub fn take(&mut self) {
-        self.pressed_on_interface = true;
+    pub fn is_on_a_key(&self) -> bool {
+        self.over.is_some()
     }
 }
 
@@ -55,7 +54,7 @@ pub fn read_pointer(
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut pointer: ResMut<Pointer>,
 ) {
-    // While somebody plays, every click is a shot.
+    // While somebody plays, every click belongs to the world.
     let is_in_the_world = *screen.get() == Screen::Playing && !menu.is_open();
     let at = window
         .physical_cursor_position()
@@ -70,7 +69,8 @@ pub fn read_pointer(
     pointer.over = over.map(|(entity, ..)| entity);
     pointer.over_interface = menu.is_open()
         || plates.iter().any(|(plate, presses, node, place)| {
-            let is_seen_through = matches!(plate, Plate::Cap(_)) || presses == Some(&Presses(None));
+            let is_seen_through = matches!(plate, Plate::Cap(_) | Plate::Mouse { .. })
+                || presses == Some(&Presses(None));
             !is_seen_through && is_over(node, place)
         });
 
@@ -147,7 +147,6 @@ fn is_for_pages(presses: &Presses) -> bool {
         presses.0,
         Some(
             KeyCode::KeyE
-                | KeyCode::KeyD
                 | KeyCode::Tab
                 | KeyCode::Escape
                 | KeyCode::KeyM
@@ -160,11 +159,12 @@ fn is_for_pages(presses: &Presses) -> bool {
 
 pub fn light_caps(
     keys: Res<ButtonInput<KeyCode>>,
+    buttons: Res<ButtonInput<MouseButton>>,
     pointer: Res<Pointer>,
     mut caps: Query<(&Cap, &ChildOf, &mut Plate)>,
 ) {
     for (cap, parent, mut plate) in &mut caps {
         let is_hovered = pointer.over == Some(parent.0);
-        plate.set_if_neq(Plate::Cap(cap.state(&keys, is_hovered)));
+        plate.set_if_neq(cap.plate(cap.state(&keys, &buttons, is_hovered)));
     }
 }

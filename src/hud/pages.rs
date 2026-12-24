@@ -1,13 +1,12 @@
-//! The pages: routes, workbench, things to build, and pause.
+//! The pages that are a list: routes and pause.
 
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, INK, REFUSED, TEXT, cap, choice,
+    ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, cap, choice,
     enamel::Plate,
-    ink, key_of, legend, lettering,
+    ink, legend, lettering,
     line::{self, LineMap},
-    pack::tab,
     placed, put,
 };
 use crate::{
@@ -15,20 +14,28 @@ use crate::{
     menu::{Menu, MenuKind, MenuRow, ROWS},
     run::{Run, Screen},
     sound::{By, Cue},
-    train::Kind,
 };
 
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 40.0];
 const WIDTH: f32 = 290.0;
 const REFUSAL_SHOWS: f32 = 0.35;
-const CONTROLS: [&[(&str, &str)]; 4] = [
-    &[("WASD", "walk"), ("SPACE", "dash"), ("E", "use things")],
+const CONTROLS: [&[(&str, &str)]; 5] = [
     &[
-        ("LEFT", "use what you hold"),
-        ("RIGHT", "strike with the bar"),
+        (LEFT, "use what is there, or shoot"),
+        (RIGHT, "strike with the bar"),
     ],
-    &[("1", ""), ("2", ""), ("3", "quick slots"), ("R", "load")],
-    &[("B", "build"), ("TAB", "pack and recipes"), ("M", "")],
+    &[
+        ("WASD", "walk"),
+        ("SPACE", "dash, or jump over to the other train"),
+    ],
+    &[("E", "build"), ("TAB", "pack"), ("F", "throw a flare")],
+    &[
+        ("1", ""),
+        ("2", ""),
+        ("3", "weapons"),
+        ("R", "load, or turn"),
+    ],
+    &[("M", "")],
 ];
 
 /// A row or card that the mouse can point at.
@@ -53,8 +60,6 @@ pub enum Part {
     Column(usize),
     /// The line with the ways on.
     Map,
-    /// The other page that lies behind this one.
-    PackTab,
     Picture(usize),
     /// Keeps the names in line, whatever the pictures are like.
     PictureFrame,
@@ -72,7 +77,7 @@ pub enum Line {
     Cell(usize, usize),
     Hint(usize),
     Detail,
-    /// What the key does with a row.
+    /// What a click does with a row.
     Choice,
     /// How many rows do not fit on the page.
     More,
@@ -87,8 +92,8 @@ pub fn turn_page(
     mut images: ResMut<Assets<Image>>,
     backdrop: Option<Single<Entity, With<Backdrop>>>,
 ) {
-    // The pack and the cards of a level have pages of their own.
-    let is_table = !matches!(menu.kind, None | Some(MenuKind::Pack | MenuKind::Learn));
+    // The others have pages of their own.
+    let is_table = matches!(menu.kind, Some(MenuKind::Routes | MenuKind::Pause));
     let is_open = is_table && *screen.get() != Screen::Over;
     match backdrop {
         Some(backdrop) if !is_open => commands.entity(*backdrop).despawn(),
@@ -130,8 +135,6 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
                         ..default()
                     })
                     .with_children(|head| {
-                        head.spawn((Part::PackTab, Node::default()))
-                            .with_children(|other| tab(other, font, "PACK", false));
                         head.spawn((
                             Plate::Sign.node(),
                             Node {
@@ -172,7 +175,7 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
                                 ..default()
                             })
                             .with_children(|pick| {
-                                cap(pick, font, "E");
+                                cap(pick, font, LEFT);
                                 pick.spawn((Line::Choice, lettering(font, "", 1.0, DIM)));
                             });
                         hints
@@ -201,7 +204,7 @@ pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font) {
                     })
                     .with_children(|line| {
                         for (key, label) in keys.iter().copied() {
-                            let presses = key_of(key).filter(|key| *key == KeyCode::KeyM);
+                            let presses = (key == "M").then_some(KeyCode::KeyM);
                             legend(line, font, key, label, DIM, presses);
                         }
                     });
@@ -332,7 +335,6 @@ pub fn fill_pages(
             Part::Headings => !headings[1].is_empty(),
             Part::Column(column) => !headings[*column].is_empty(),
             Part::Map => is_a_route,
-            Part::PackTab => menu.kind == Some(MenuKind::Recipes),
             Part::PictureFrame => rows.iter().any(|row| row.look.is_some()),
             Part::Hint => is_a_route,
             Part::Detail => !is_a_route,
@@ -379,14 +381,8 @@ pub fn fill_pages(
             Line::Hint(index) => rows
                 .get(first + index)
                 .map_or(String::new(), |row| row.detail.clone()),
-            Line::Choice => match kind {
-                MenuKind::Recipes => rows.get(menu.cursor).map_or("", |row| row.verb),
-                MenuKind::Routes => "go there",
-                MenuKind::Bench(Kind::Stand) => "lay it in the gun vice",
-                MenuKind::Bench(_) => "lay it on the workbench",
-                _ => "choose",
-            }
-            .into(),
+            Line::Choice if is_a_route => "go there".into(),
+            Line::Choice => "choose".into(),
             Line::More => match menu.hidden(rows.len()) {
                 (0, 0) => String::new(),
                 (0, below) => format!("{below} more below"),

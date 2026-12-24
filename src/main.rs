@@ -122,6 +122,7 @@ fn main() {
             hud::pages::fill_pages,
             hud::pages::draw_route,
             hud::pack::show_pack,
+            hud::craft::show_craft,
             hud::cards::show_cards,
             hud::show_icons,
         )
@@ -176,6 +177,7 @@ fn rules(app: &mut App) {
         .add_message::<effects::Say>()
         .add_message::<effects::Gain>()
         .add_message::<feed::Finished>()
+        .add_message::<feed::Landed>()
         .add_message::<feed::ShowsOff>()
         .add_message::<rival::Radio>()
         .add_message::<sound::By>()
@@ -199,11 +201,7 @@ fn rules(app: &mut App) {
             )
                 .chain(),
         )
-        .add_systems(OnEnter(Screen::Opening), intro::rewind)
-        .add_systems(
-            OnEnter(Screen::Playing),
-            (intro::look_inside, feed::carry_the_key_over),
-        )
+        .add_systems(OnEnter(Screen::Playing), intro::look_inside)
         .add_systems(OnEnter(Screen::Over), remember)
         .add_systems(Update, (controls::read_hands, steps::run_steps).chain())
         .configure_sets(Step, Playing.run_if(in_state(Screen::Playing)))
@@ -212,7 +210,6 @@ fn rules(app: &mut App) {
             (
                 start_run.run_if(in_state(Screen::Title)),
                 back_to_title.run_if(in_state(Screen::Over)),
-                intro::play.run_if(in_state(Screen::Opening)),
             )
                 .chain()
                 .before(Playing),
@@ -221,9 +218,11 @@ fn rules(app: &mut App) {
             Step,
             (
                 (
+                    intro::play,
                     player::free_hands,
                     // The page goes first, so the key that opens it does not also confirm a row.
                     interact::pick_target,
+                    interact::take_hold,
                     menu::use_menu,
                     menu::offer_lessons,
                     furnish::furnish,
@@ -274,6 +273,7 @@ fn rules(app: &mut App) {
                     cold::feel_the_cold,
                     rime::grow,
                     rime::tick,
+                    intro::bring_the_morning,
                     journey::watch_the_sun,
                     journey::finish,
                 )
@@ -287,12 +287,13 @@ fn rules(app: &mut App) {
             (
                 journey::travel.run_if(not(in_state(Screen::Over))),
                 ride::feel_the_rails,
-                room::arrange_belongings,
+                (room::arrange_belongings, feed::take_the_blow).chain(),
                 room::swing_lamps,
                 (
                     room::glow_with_the_fire,
                     room::spill_light,
                     room::set_levers,
+                    intro::light_the_engine,
                 )
                     .chain(),
                 // Once more, so that the prompts show what the keys will find in the next step.
@@ -370,12 +371,16 @@ const FIRST_RIDE: f32 = 14.0;
 fn start_run(
     mut commands: Commands,
     controls: Res<Controls>,
+    pointer: Res<hud::pointer::Pointer>,
     again: Option<Res<Again>>,
     mut run: ResMut<Run>,
     mut motion: ResMut<journey::Motion>,
+    mut opening: ResMut<intro::Opening>,
     mut screen: ResMut<NextState<Screen>>,
 ) {
-    let is_new = controls.confirm || again.is_some();
+    // A click anywhere begins, but not one on another key of the title page.
+    let is_clicked = controls.mouse.clicked && !pointer.is_on_a_key();
+    let is_new = controls.confirm || is_clicked || again.is_some();
     commands.remove_resource::<Again>();
     let begin = match (is_new, controls.digit) {
         (true, _) => Run::new,
@@ -391,17 +396,10 @@ fn start_run(
     if controls.digit == Some(2) {
         run.rival = Rival::new(legacy).close_by(2, 1);
     }
-    if let run::Journey::Leg { left, .. } = &mut run.journey
-        && is_new
-    {
-        *left = FIRST_RIDE;
+    if is_new {
+        opening.begin(&mut run, &mut motion);
     }
-    motion.speed = if is_new { 0.0 } else { motion.speed };
-    screen.set(if is_new {
-        Screen::Opening
-    } else {
-        Screen::Playing
-    });
+    screen.set(Screen::Playing);
 }
 
 /// What this round leaves to the next one.

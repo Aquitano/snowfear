@@ -2,6 +2,7 @@
 
 pub mod cards;
 pub mod course;
+pub mod craft;
 pub mod enamel;
 pub mod goods;
 mod line;
@@ -19,6 +20,7 @@ use bevy::{
 use crate::{
     arms::Item,
     art::{Art, Look},
+    controls::Physical,
     country::degrees,
     effects::{Banner, Gain, Say},
     feed::Mouth,
@@ -31,7 +33,6 @@ use crate::{
     journey::{Motion, arrives_in},
     legacy::Legacy,
     menu::Menu,
-    mouse::Aim,
     own::Own,
     rival::Phase,
     run::{Ending, Journey, Loot, Run, SLOTS, Screen, Toll},
@@ -40,7 +41,7 @@ use crate::{
     view::{WorldCamera, zoom},
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
-use enamel::{CapState, MARKER_SIZE, Plate, marker};
+use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, marker};
 use goods::Goods;
 use pointer::Presses;
 use warmth::{DIAL_SIZE, Dial, blank_dial};
@@ -83,11 +84,14 @@ pub enum Readout {
     Level,
     /// How full the bag is.
     Bag,
-    Pinned,
-    /// Wood or scrap for what is pinned.
+    /// Coal, wood and scrap in the train.
+    Store(usize),
+    Goal,
+    /// Wood or scrap for what is laid out.
     Pieces(usize),
     Gun,
     Rounds,
+    Flares,
     Slot(usize),
     Speaker(usize),
     Message(usize),
@@ -110,16 +114,17 @@ pub enum Panel {
     Chase,
     Boiler,
     Bag,
-    Pinned,
+    Stores,
+    Goal,
     Pieces(usize),
     Weapon,
     Slot(usize),
+    Flares,
     Message(usize),
     Speaker(usize),
     Banner,
     /// The name of the stop, out of the way of whatever waits there.
     Place,
-    Skip,
     Title,
     Legacy,
     Over,
@@ -164,13 +169,13 @@ pub fn jump(time: Res<Time<Real>>, mut numbers: Query<(&mut Jumps, Ref<Text>, &m
 pub enum Icon {
     Weapon,
     Slot(usize),
-    Pinned,
+    Goal,
 }
 
-/// A picture of a key that goes down with the real one.
+/// A picture of a key or of the mouse that goes down with the real one.
 #[derive(Component, PartialEq)]
 pub struct Cap {
-    key: Option<KeyCode>,
+    press: Option<Physical>,
     /// Fills up instead of going down.
     is_held: bool,
     is_refused: bool,
@@ -190,7 +195,7 @@ pub enum PromptPart {
 #[derive(Component)]
 pub struct Marker;
 
-/// Hangs over something unfinished and says what it still takes.
+/// Hangs over something unfinished and says what it still takes, or why something does not fit.
 #[derive(Component)]
 pub struct Need;
 
@@ -308,7 +313,8 @@ fn show(node: &mut Mut<Node>, visible: bool) {
 
 fn cap_node() -> Node {
     Node {
-        min_width: px(11),
+        min_width: px(MOUSE_SIZE.x),
+        min_height: px(MOUSE_SIZE.y),
         padding: UiRect {
             left: px(3),
             right: px(3),
@@ -321,33 +327,40 @@ fn cap_node() -> Node {
     }
 }
 
-fn key_of(name: &str) -> Option<KeyCode> {
-    match name {
-        "E" => Some(KeyCode::KeyE),
-        "D" => Some(KeyCode::KeyD),
-        "B" => Some(KeyCode::KeyB),
-        "M" => Some(KeyCode::KeyM),
-        "TAB" => Some(KeyCode::Tab),
-        "ESC" => Some(KeyCode::Escape),
-        "1" => Some(KeyCode::Digit1),
-        "2" => Some(KeyCode::Digit2),
-        "3" => Some(KeyCode::Digit3),
-        _ => None,
-    }
+/// What is pressed where this is written on a cap. Nothing is written on the mouse.
+fn press_of(name: &str) -> Option<Physical> {
+    let key = match name {
+        LEFT => return Some(Physical::Mouse(MouseButton::Left)),
+        RIGHT => return Some(Physical::Mouse(MouseButton::Right)),
+        "E" => KeyCode::KeyE,
+        "F" => KeyCode::KeyF,
+        "M" => KeyCode::KeyM,
+        "TAB" => KeyCode::Tab,
+        "ESC" => KeyCode::Escape,
+        "1" => KeyCode::Digit1,
+        "2" => KeyCode::Digit2,
+        "3" => KeyCode::Digit3,
+        _ => return None,
+    };
+    Some(Physical::Key(key))
 }
 
+/// Shown as the small mouse.
+const LEFT: &str = "left";
+const RIGHT: &str = "right";
+
 fn cap(parent: &mut ChildSpawnerCommands, font: &Font, name: &'static str) {
-    parent
-        .spawn((
-            Cap {
-                key: key_of(name),
-                is_held: false,
-                is_refused: false,
-            },
-            Plate::Cap(CapState::Ready).node(),
-            cap_node(),
-        ))
-        .with_child(ink(font, name, INK));
+    let cap = Cap {
+        press: press_of(name),
+        is_held: false,
+        is_refused: false,
+    };
+    let is_mouse = matches!(cap.press, Some(Physical::Mouse(_)));
+    let plate = cap.plate(CapState::Ready);
+    let mut node = parent.spawn((cap, plate.node(), cap_node()));
+    if !is_mouse {
+        node.with_child(ink(font, name, INK));
+    }
 }
 
 pub fn spawn_hud(
@@ -363,6 +376,7 @@ pub fn spawn_hud(
     let marker = images.add(marker());
     let goods = Goods::draw(&mut images);
     let pieces = [Loot::Wood, Loot::Scrap].map(|loot| goods.icon(loot, &art));
+    let stores = [Loot::Coal, Loot::Wood, Loot::Scrap].map(|loot| goods.icon(loot, &art));
 
     commands
         .spawn((Panel::Playing, full_screen()))
@@ -401,8 +415,7 @@ pub fn spawn_hud(
             spawn_top(hud, font, pieces, strip, chase);
             spawn_banner(hud, font, Panel::Banner, 23.0, 3.0);
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
-            spawn_bottom(hud, font, dial);
-            spawn_skip(hud, font);
+            spawn_bottom(hud, font, dial, stores, art.image(Look::FlareStick));
         });
     commands.insert_resource(goods);
     spawn_title(&mut commands, font);
@@ -444,7 +457,7 @@ fn spawn_last_page(commands: &mut Commands, font: &Font) {
                     ..default()
                 })
                 .with_children(|row| {
-                    choice(row, font, "E", "Again", ACCENT);
+                    legend(row, font, LEFT, "Again", ACCENT, Some(KeyCode::Enter));
                     choice(row, font, "ESC", "Title", DIM);
                 });
             });
@@ -459,7 +472,11 @@ fn choice(
     label: &str,
     color: Color,
 ) {
-    legend(parent, font, key, label, color, key_of(key));
+    let key_code = match press_of(key) {
+        Some(Physical::Key(code)) => Some(code),
+        _ => None,
+    };
+    legend(parent, font, key, label, color, key_code);
 }
 
 fn legend(
@@ -527,7 +544,7 @@ fn spawn_title(commands: &mut Commands, font: &Font) {
                     ..default()
                 },
             ));
-            choice(title, font, "E", "Begin", ACCENT);
+            choice(title, font, LEFT, "Begin", ACCENT);
             title
                 .spawn(Node {
                     column_gap: px(10),
@@ -666,7 +683,7 @@ fn spawn_top(
                 });
         });
         top.spawn(side(AlignItems::FlexEnd))
-            .with_children(|right| spawn_pinned(right, font, pieces));
+            .with_children(|right| spawn_goal(right, font, pieces));
     });
 }
 
@@ -703,10 +720,10 @@ fn spawn_fire(left: &mut ChildSpawnerCommands, font: &Font) {
         });
 }
 
-fn spawn_pinned(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<Image>; 2]) {
+fn spawn_goal(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<Image>; 2]) {
     right
         .spawn((
-            Panel::Pinned,
+            Panel::Goal,
             Plate::Ticket.node(),
             Node {
                 max_width: px(136),
@@ -724,14 +741,14 @@ fn spawn_pinned(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<I
                 })
                 .with_children(|row| {
                     row.spawn((
-                        Icon::Pinned,
+                        Icon::Goal,
                         ImageNode::default(),
                         Node {
                             height: px(16),
                             ..default()
                         },
                     ));
-                    row.spawn((Readout::Pinned, ink(font, "", INK)));
+                    row.spawn((Readout::Goal, ink(font, "", INK)));
                 });
             ticket
                 .spawn(Node {
@@ -789,21 +806,13 @@ fn spawn_message(column: &mut ChildSpawnerCommands, font: &Font, line: usize) {
         });
 }
 
-fn spawn_skip(hud: &mut ChildSpawnerCommands, font: &Font) {
-    hud.spawn((
-        Panel::Skip,
-        Plate::Note.node(),
-        placed(Node {
-            right: px(4),
-            bottom: px(4),
-            padding: UiRect::axes(px(5), px(2)),
-            ..default()
-        }),
-    ))
-    .with_children(|corner| choice(corner, font, "ESC", "Skip", DIM));
-}
-
-fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, dial: Handle<Image>) {
+fn spawn_bottom(
+    hud: &mut ChildSpawnerCommands,
+    font: &Font,
+    dial: Handle<Image>,
+    stores: [Handle<Image>; 3],
+    flare: Handle<Image>,
+) {
     const SIDE_WIDTH: f32 = 104.0;
     let column = |align_items| Node {
         width: px(SIDE_WIDTH),
@@ -834,19 +843,28 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, dial: Handle<Image>
                         ..default()
                     },
                 ));
-                left.spawn((
-                    Panel::Bag,
-                    Plate::Note.node(),
-                    Node {
-                        padding: UiRect::axes(px(5), px(1)),
-                        ..default()
-                    },
-                ))
-                .with_child((
-                    Readout::Bag,
-                    Jumps::default(),
-                    lettering(font, "", 1.0, TEXT),
-                ));
+                left.spawn(Node {
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(2),
+                    ..default()
+                })
+                .with_children(|column| {
+                    column
+                        .spawn((
+                            Panel::Bag,
+                            Plate::Note.node(),
+                            Node {
+                                padding: UiRect::axes(px(5), px(1)),
+                                ..default()
+                            },
+                        ))
+                        .with_child((
+                            Readout::Bag,
+                            Jumps::default(),
+                            lettering(font, "", 1.0, TEXT),
+                        ));
+                    spawn_stores(column, font, stores);
+                });
             });
         bottom
             .spawn(Node {
@@ -893,7 +911,10 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, dial: Handle<Image>
                             ..default()
                         },
                     ))
-                    .with_children(|belt| spawn_weapon(belt, font));
+                    .with_children(|belt| {
+                        spawn_weapon(belt, font);
+                        spawn_flares(belt, font, flare);
+                    });
             });
     });
 }
@@ -942,6 +963,57 @@ fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
     });
 }
 
+fn spawn_stores(column: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<Image>; 3]) {
+    column
+        .spawn((
+            Panel::Stores,
+            Plate::Note.node(),
+            Node {
+                padding: UiRect::axes(px(4), px(2)),
+                flex_direction: FlexDirection::Column,
+                ..default()
+            },
+        ))
+        .with_children(|plate| {
+            for (index, icon) in icons.into_iter().enumerate() {
+                plate
+                    .spawn(Node {
+                        align_items: AlignItems::Center,
+                        column_gap: px(4),
+                        ..default()
+                    })
+                    .with_children(|line| {
+                        line.spawn(ImageNode::new(icon));
+                        line.spawn((
+                            Readout::Store(index),
+                            Jumps::default(),
+                            lettering(font, "", 1.0, TEXT),
+                        ));
+                    });
+            }
+        });
+}
+
+fn spawn_flares(belt: &mut ChildSpawnerCommands, font: &Font, look: Handle<Image>) {
+    belt.spawn((
+        Panel::Flares,
+        Node {
+            align_items: AlignItems::Center,
+            column_gap: px(4),
+            ..default()
+        },
+    ))
+    .with_children(|line| {
+        cap(line, font, "F");
+        line.spawn(ImageNode::new(look));
+        line.spawn((
+            Readout::Flares,
+            Jumps::default(),
+            lettering(font, "", 1.0, TEXT),
+        ));
+    });
+}
+
 fn spawn_prompt(row: &mut ChildSpawnerCommands, font: &Font, slot: usize) {
     row.spawn((
         PromptPart::Whole(slot),
@@ -961,28 +1033,26 @@ fn spawn_prompt(row: &mut ChildSpawnerCommands, font: &Font, slot: usize) {
             .spawn((
                 PromptPart::Cap(slot),
                 Cap {
-                    key: None,
+                    press: None,
                     is_held: false,
                     is_refused: false,
                 },
                 Plate::Cap(CapState::Ready).node(),
                 cap_node(),
             ))
-            .with_children(|cap| {
-                cap.spawn((
-                    PromptPart::Filling(slot),
-                    placed(Node {
-                        left: px(1),
-                        top: px(1),
-                        bottom: px(3),
-                        width: px(0),
-                        ..default()
-                    }),
-                    BackgroundColor(Color::srgb(0.94, 0.55, 0.16)),
-                ));
-                cap.spawn((PromptPart::Letter(slot), ink(font, "", INK)));
-            });
+            .with_child((PromptPart::Letter(slot), ink(font, "", INK)));
         prompt.spawn((PromptPart::Label(slot), lettering(font, "", 1.0, TEXT)));
+        prompt.spawn((
+            PromptPart::Filling(slot),
+            placed(Node {
+                left: px(1),
+                bottom: px(1),
+                height: px(2),
+                width: px(0),
+                ..default()
+            }),
+            BackgroundColor(FIRE),
+        ));
     });
 }
 
@@ -990,6 +1060,7 @@ pub fn show_panels(
     screen: Res<State<Screen>>,
     message: Res<Message>,
     run: Res<Run>,
+    own: Res<Own>,
     opening: Res<Opening>,
     menu: Res<Menu>,
     banner: Res<Banner>,
@@ -999,17 +1070,17 @@ pub fn show_panels(
     let is_reading = menu.is_open();
     for (panel, mut node, plate) in &mut panels {
         let visible = match panel {
-            Panel::Playing => matches!(screen, Screen::Opening | Screen::Playing),
-            Panel::Instruments => screen == Screen::Playing,
+            Panel::Playing => screen == Screen::Playing && !opening.is_on(),
+            // Before the first coal there is one thing to do, and nothing else on the screen.
+            Panel::Instruments => run.trips > 0 || run.fire.awake > 0.0,
             Panel::Now => !matches!(run.journey, Journey::Rolling),
             Panel::Strip => matches!(run.journey, Journey::Leg { .. }) && run.rival.phase.is_none(),
             Panel::Chase => run.rival.distance().is_some(),
             Panel::Boiler => run.fire.pressure > 0.04,
             Panel::Bag => !run.me.bag.is_empty() && !is_reading,
-            Panel::Pinned => !is_reading && (run.pinned.is_some() || !run.has_pinned),
-            Panel::Pieces(index) => run
-                .pinned
-                .is_some_and(|wish| wish.pieces(&run)[*index].2 > 0),
+            Panel::Stores => own.player.aboard && !is_reading,
+            Panel::Goal => !is_reading,
+            Panel::Pieces(index) => run.goal.is_some_and(|wish| wish.pieces(&run)[*index].2 > 0),
             Panel::Weapon => run.me.slots.iter().any(Option::is_some),
             Panel::Slot(slot) => {
                 if let Some(mut plate) = plate {
@@ -1018,12 +1089,12 @@ pub fn show_panels(
                 }
                 run.me.slots[*slot].is_some()
             }
+            Panel::Flares => run.me.flares > 0,
             Panel::Message(line) => *line < message.0.len() && !is_reading,
             Panel::Speaker(line) => message
                 .0
                 .get(*line)
                 .is_some_and(|(said, _)| said.speaker.is_some()),
-            Panel::Skip => screen == Screen::Opening && opening.can_be_skipped(),
             Panel::Banner | Panel::Place => {
                 banner.left > 0.0
                     && banner.is_place == matches!(panel, Panel::Place)
@@ -1155,32 +1226,29 @@ pub fn write_readouts(
                 let slows = if is_heavy { "\nslows you" } else { "" };
                 format!("{carried} of {room}{slows}")
             }
+            Readout::Store(index) => [run.coal, run.wood, run.scrap][index].to_string(),
             Readout::Level => format!("Level {}", run.level),
-            Readout::Pinned => match run.pinned {
+            Readout::Goal => match run.goal {
                 Some(wish) if wish.is_affordable(&run) => {
                     format!("{}\n{}", wish.name(&run), wish.ready(&run))
                 }
                 Some(wish) => wish.name(&run),
-                None => "TAB: pick a recipe".into(),
+                None => "E: build".into(),
             },
-            Readout::Pieces(index) => run.pinned.map_or(String::new(), |wish| {
+            Readout::Pieces(index) => run.goal.map_or(String::new(), |wish| {
                 let (_, there, cost) = wish.pieces(&run)[index];
                 format!("{there}/{cost}")
             }),
-            Readout::Gun => match run.me.item() {
-                Some(Item::Gun(gun)) => gun.name().into(),
-                Some(Item::Flare) => "Flares".into(),
-                None => String::new(),
-            },
+            Readout::Gun => run.me.item().map_or("", Item::name).into(),
+            Readout::Flares => run.me.flares.to_string(),
             Readout::Rounds => {
-                let (line, is_dry) = match (run.me.gun(), run.me.item()) {
-                    (Some(_), _) if run.me.loading > 0.0 => (format!("... / {}", run.rounds), true),
-                    (Some(held), _) => {
+                let (line, is_dry) = match run.me.gun() {
+                    Some(_) if run.me.loading > 0.0 => (format!("... / {}", run.rounds), true),
+                    Some(held) => {
                         let line = format!("{} / {}", held.loaded, run.rounds);
                         (line, held.loaded == 0)
                     }
-                    (_, Some(Item::Flare)) => (run.me.flares.to_string(), run.me.flares == 0),
-                    _ => (String::new(), false),
+                    None => (String::new(), false),
                 };
                 color.set_if_neq(TextColor(if is_dry { REFUSED } else { TEXT }));
                 line
@@ -1317,7 +1385,6 @@ fn last_words(ending: Ending, run: &Run) -> String {
 
 pub fn offer_prompts(
     screen: Res<State<Screen>>,
-    aim: Res<Aim>,
     run: Res<Run>,
     own: Res<Own>,
     menu: Res<Menu>,
@@ -1332,10 +1399,10 @@ pub fn offer_prompts(
     let target = &own.target;
     let prompts = if menu.is_open() || *screen.get() != Screen::Playing {
         Vec::new()
-    } else if own.player.placing.is_some() {
-        placing_prompts(&run, &own.player, own.tile, aim.over)
+    } else if let Some(placing) = own.player.placing {
+        placing_prompts(&run, placing)
     } else {
-        prompts(target, &run, &own.player)
+        prompts(target, &run, &own.player, own.tile)
     };
     for (part, mut node, text, color, cap) in &mut parts {
         let (PromptPart::Whole(slot)
@@ -1355,7 +1422,7 @@ pub fn offer_prompts(
             PromptPart::Cap(_) => {
                 if let Some(mut cap) = cap {
                     cap.set_if_neq(Cap {
-                        key: prompt.button.key(),
+                        press: Some(prompt.button.press()),
                         is_held: prompt.is_held,
                         is_refused: prompt.is_refused,
                     });
@@ -1367,7 +1434,7 @@ pub fn offer_prompts(
                 } else {
                     0.0
                 };
-                let width = percent(share * 85.0);
+                let width = percent(share * 99.0);
                 if node.width != width {
                     node.width = width;
                 }
@@ -1388,17 +1455,34 @@ pub fn offer_prompts(
 }
 
 impl Cap {
-    fn state(&self, keys: &ButtonInput<KeyCode>, is_hovered: bool) -> CapState {
-        let is_down = self
-            .key
-            .is_some_and(|key| keys.pressed(key) || keys.just_pressed(key));
+    fn state(
+        &self,
+        keys: &ButtonInput<KeyCode>,
+        buttons: &ButtonInput<MouseButton>,
+        is_hovered: bool,
+    ) -> CapState {
+        let is_down = match self.press {
+            Some(Physical::Key(key)) => keys.pressed(key) || keys.just_pressed(key),
+            Some(Physical::Mouse(button)) => buttons.pressed(button),
+            None => false,
+        };
         match self {
             Cap {
                 is_refused: true, ..
             } => CapState::Dead,
-            Cap { is_held: false, .. } if is_down => CapState::Down,
+            _ if is_down => CapState::Down,
             _ if is_hovered => CapState::Hovered,
             _ => CapState::Ready,
+        }
+    }
+
+    fn plate(&self, state: CapState) -> Plate {
+        match self.press {
+            Some(Physical::Mouse(button)) => Plate::Mouse {
+                is_right: button == MouseButton::Right,
+                state,
+            },
+            _ => Plate::Cap(state),
         }
     }
 }
@@ -1418,13 +1502,6 @@ pub fn fill_bars(run: Res<Run>, mut bars: Query<(&Bar, &mut Node, &mut Backgroun
     }
 }
 
-fn item_look(item: Item) -> Look {
-    match item {
-        Item::Gun(gun) => Look::Gun(gun),
-        Item::Flare => Look::FlareStick,
-    }
-}
-
 pub fn show_icons(
     run: Res<Run>,
     art: Res<Art>,
@@ -1432,9 +1509,9 @@ pub fn show_icons(
 ) {
     for (icon, mut picture, mut node) in &mut icons {
         let look = match *icon {
-            Icon::Weapon => run.me.item().map(item_look),
-            Icon::Slot(slot) => run.me.slots[slot].map(item_look),
-            Icon::Pinned => run.pinned.map(|wish| wish.look()),
+            Icon::Weapon => run.me.item().map(Item::look),
+            Icon::Slot(slot) => run.me.slots[slot].map(Item::look),
+            Icon::Goal => run.goal.map(|wish| wish.look()),
         };
         show(&mut node, look.is_some());
         let image = look.map_or_else(default, |look| art.image(look));
@@ -1515,7 +1592,13 @@ pub fn point_out(
     places: Query<(&Action, &Pos)>,
     marker: Single<(&mut UiTransform, &mut Visibility), With<Marker>>,
     need: Single<
-        (&mut UiTransform, &mut Visibility, &ComputedNode, &mut Text),
+        (
+            &mut UiTransform,
+            &mut Visibility,
+            &ComputedNode,
+            &mut Text,
+            &mut TextColor,
+        ),
         (With<Need>, Without<Marker>),
     >,
 ) {
@@ -1527,16 +1610,21 @@ pub fn point_out(
     };
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
 
-    let (mut transform, mut visibility, node, mut text) = need.into_inner();
-    let wanted = own.target.mouth.filter(|_| is_playing).and_then(|mouth| {
-        let Mouth::Socket(socket) = mouth else {
-            return None;
-        };
-        Some((missing(&run, socket)?, own.target.at))
+    let (mut transform, mut visibility, node, mut text, mut color) = need.into_inner();
+    let needs = || match own.target.mouth {
+        Some(Mouth::Socket(socket)) => Some((missing(&run, socket)?, own.target.at, PLAN)),
+        _ => None,
+    };
+    // What does not fit says why, right where it is held up.
+    let refused = own.player.placing.and_then(|placing| {
+        let at = placing.place.pos(placing.kind(&run)?).tile;
+        Some((placing.refused?.to_owned(), at, REFUSED))
     });
+    let wanted = refused.or_else(needs).filter(|_| is_playing);
     visibility.set_if_neq(is_visible(wanted.is_some()));
-    if let Some((line, at)) = wanted {
+    if let Some((line, at, tint)) = wanted {
         put(&mut text, line);
+        color.set_if_neq(TextColor(tint));
         let size = node.size() * node.inverse_scale_factor();
         let place = (on_screen(at, 66.0) - size / 2.0).round();
         transform.set_if_neq(UiTransform::from_translation(Val2::px(place.x, place.y)));

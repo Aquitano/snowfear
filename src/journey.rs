@@ -333,7 +333,7 @@ pub fn watch_the_sun(
     if has_passed(NIGHT_AT) {
         say.write(Say::new("It is night. Do not stay out long."));
     }
-    if has_passed(DAWN_AT) {
+    if has_passed(DAWN_AT) && run.trips > 0 {
         say.write(Say::new("The sun comes up. It gets warmer outside."));
     }
 }

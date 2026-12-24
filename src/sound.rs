@@ -17,6 +17,7 @@ use crate::{
     flare::BurningFlare,
     ground::Ground,
     interact::Action,
+    intro::Opening,
     iso::Pos,
     journey::Motion,
     menu::Menu,
@@ -49,6 +50,9 @@ pub enum Cue {
     /// A piece that lands in something unfinished, and the last one of all.
     DroppedIn,
     Boom,
+    /// Under them: a note that is one higher with each piece, and a chord.
+    Part,
+    Built,
     /// The press.
     Stamps,
     /// Out into the snow, and back in.
@@ -202,7 +206,7 @@ fn play(
     mut speaker: NonSendMut<Speaker>,
     mut director: Local<Director>,
     (volume, time): (Res<Volume>, Res<Time<Real>>),
-    (screen, own, menu): (Res<State<Screen>>, Res<Own>, Res<Menu>),
+    (screen, own, menu, opening): (Res<State<Screen>>, Res<Own>, Res<Menu>, Res<Opening>),
     (run, motion, ground): (Res<Run>, Res<Motion>, Res<Ground>),
     (mood, focus, outlook): (Res<Mood>, Res<Focus>, Res<Outlook>),
     (mut cues, mut cues_elsewhere): (MessageReader<By>, MessageReader<CueAt>),
@@ -249,7 +253,8 @@ fn play(
         beside: run
             .rival
             .place()
-            .map(|place| Vec2::new((place.x - at.x).max(0.0), place.y)),
+            .map(|place| Vec2::new((place.x - at.x).max(0.0), place.y))
+            .or_else(|| opening.passing(at)),
         sheltered: !aboard && ground.indoors.contains(&at.floor().as_ivec2()),
         storm: motion.storm,
         daylight: daylight(run.hour),

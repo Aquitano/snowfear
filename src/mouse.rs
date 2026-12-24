@@ -12,9 +12,10 @@ use bevy::{
 
 use crate::{
     art::{SOLID, models::FLOOR, raster},
-    hud::pointer::{Pointer, read_pointer},
+    hud::pointer::read_pointer,
     interact::Action,
     iso::{Layer, Pos, project, set_place, unproject},
+    loot::Rich,
     menu::Menu,
     own::Own,
     run::Screen,
@@ -35,6 +36,8 @@ pub struct Aim {
     pub at: Option<Vec2>,
     /// The place on the floor under it, while something is about to be put down.
     pub over: Option<Vec2>,
+    /// What can be used and is drawn there, the best first.
+    pub on: Vec<Entity>,
 }
 
 pub struct MousePlugin;
@@ -50,14 +53,15 @@ impl Plugin for MousePlugin {
 fn point(
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<&Transform, With<WorldCamera>>,
-    pointer: Res<Pointer>,
     screen: Res<State<Screen>>,
     menu: Res<Menu>,
     own: Res<Own>,
     strangers: Query<(&Stranger, &Pos)>,
+    things: Query<(Entity, &Sprite, &Anchor, &Transform), Or<(With<Action>, With<Rich>)>>,
+    images: Res<Assets<Image>>,
     mut aim: ResMut<Aim>,
 ) {
-    let is_free = *screen.get() == Screen::Playing && !menu.is_open() && !pointer.is_taken();
+    let is_free = *screen.get() == Screen::Playing && !menu.is_open();
     let at = window
         .physical_cursor_position()
         .filter(|_| is_free)
@@ -81,6 +85,45 @@ fn point(
     let on_floor = unproject(at, floor);
     aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(tile, _)| tile));
     aim.over = own.player.placing.is_some().then_some(on_floor);
+    let mut on: Vec<(bool, f32, Entity)> = things
+        .iter()
+        .filter_map(|(entity, sprite, anchor, place)| {
+            let is_exact = hit(images.get(&sprite.image)?, sprite, *anchor, place, at)?;
+            Some((is_exact, place.translation.z, entity))
+        })
+        .collect();
+    on.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+    aim.on = on.into_iter().map(|(.., entity)| entity).collect();
+}
+
+/// Whether a place is on what a picture shows, or at least right beside it. Small things are hard to
+/// meet otherwise.
+fn hit(
+    image: &Image,
+    sprite: &Sprite,
+    anchor: Anchor,
+    place: &Transform,
+    at: Vec2,
+) -> Option<bool> {
+    const BESIDE: f32 = 3.0;
+    let size = image.size().as_vec2();
+    let from_middle = at - (place.translation.truncate() - anchor.as_vec() * size);
+    if (from_middle.abs() - size / 2.0).max_element() > BESIDE {
+        return None;
+    }
+    let across = if sprite.flip_x { -1.0 } else { 1.0 };
+    let pixel = Vec2::new(from_middle.x * across, -from_middle.y) + size / 2.0;
+    let is_solid = |at: Vec2| raster::is_solid(image, at.floor().as_ivec2());
+    let is_beside = || {
+        (0..8).any(|eighth| {
+            let around = Vec2::from_angle(eighth as f32 * std::f32::consts::FRAC_PI_4);
+            is_solid(pixel + around * BESIDE)
+        })
+    };
+    match is_solid(pixel) {
+        true => Some(true),
+        false => is_beside().then_some(false),
+    }
 }
 
 /// The light line around the thing that would be used.

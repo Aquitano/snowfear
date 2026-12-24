@@ -39,8 +39,6 @@ pub const SLOTS: usize = 3;
 pub enum Screen {
     #[default]
     Title,
-    /// The scene before the first round.
-    Opening,
     Playing,
     Over,
 }
@@ -162,7 +160,7 @@ impl Default for Person {
             bag: Vec::new(),
             flares: 0,
             guns: Vec::new(),
-            slots: [None; SLOTS],
+            slots: [Some(Item::Bar), None, None],
             hand: 0,
             loading: 0.0,
             got_up: false,
@@ -192,7 +190,9 @@ impl Person {
         if self.slots.contains(&Some(item)) {
             return None;
         }
-        let free = self.slots.iter().position(Option::is_none)?;
+        // The right button strikes with the bar even if it has no slot.
+        let place = |item: Option<Item>| self.slots.iter().position(|other| *other == item);
+        let free = place(None).or(place(Some(Item::Bar)))?;
         self.slots[free] = Some(item);
         Some(free)
     }
@@ -304,8 +304,8 @@ pub struct Run {
     pub made: Vec<Recipe>,
     /// Parts that are on no weapon.
     pub loose: Vec<Part>,
-    /// What the player wants to have next.
-    pub pinned: Option<Wish>,
+    /// What is laid out and still takes pieces. The corner of the screen shows it.
+    pub goal: Option<Wish>,
     pub perks: Vec<Perk>,
     /// Kinds of things that can be built.
     pub plans: Vec<Kind>,
@@ -321,10 +321,8 @@ pub struct Run {
     pub is_lied_to: bool,
     /// A window stands open, and the fire burns against the wind.
     pub is_draughty: bool,
-    /// What the page of recipes has shown already.
+    /// What the page of things to make has shown already.
     pub seen: Vec<Wish>,
-    /// The player has pinned something without being told.
-    pub has_pinned: bool,
     pub tally: Tally,
     pub legacy: Legacy,
     pub rng: fastrand::Rng,
@@ -371,7 +369,7 @@ impl Run {
             ],
             made: Vec::new(),
             loose: Vec::new(),
-            pinned: Some(Wish::Build(Kind::Workbench)),
+            goal: Some(Wish::Build(Kind::Workbench)),
             perks: Vec::new(),
             plans: vec![Kind::Workbench],
             level: 1,
@@ -384,7 +382,6 @@ impl Run {
             is_lied_to: false,
             is_draughty: false,
             seen: Vec::new(),
-            has_pinned: false,
             tally: Tally::default(),
             legacy,
             rng: fastrand::Rng::with_seed(seed),
@@ -407,7 +404,7 @@ impl Run {
         run.fire = Fire::burning(45.0);
         run.lessons = 2;
         run.rival = Rival::new(legacy).resting();
-        run.pinned = None;
+        run.goal = None;
         for (kind, x, y) in [
             (Kind::Workbench, 0, 3),
             (Kind::Press, 3, 3),
@@ -562,7 +559,6 @@ impl Run {
 
     pub fn take_flares(&mut self, count: u32) {
         self.me.flares += count;
-        self.me.sling(Item::Flare);
         if !self.known.contains(&Recipe::Flares) {
             self.known.push(Recipe::Flares);
         }
@@ -668,9 +664,7 @@ impl Run {
         if !recipe.can_be_repeated() && !self.has_made(recipe) {
             self.made.push(recipe);
         }
-        if self.pinned == Some(Wish::Make(recipe)) {
-            self.pinned = None;
-        }
+        self.reach_goal(Wish::Make(recipe));
         if let Some(part) = recipe.part() {
             self.loose.push(part);
             // Onto the weapon in the hand, if there is nothing in that place yet.
@@ -749,7 +743,8 @@ impl Run {
             return false;
         }
         thing.cracks = 0;
-        let cost = thing.kind.make().cost;
+        let kind = thing.kind;
+        let cost = kind.make().cost;
         if cost == Cost::default() {
             self.belongings.retain(|other| other.id != id);
         } else {
@@ -758,6 +753,7 @@ impl Run {
                 wood: cost.wood / 2,
                 scrap: cost.scrap / 2,
             };
+            self.goal.get_or_insert(Wish::Build(kind));
         }
         self.warm(0.0);
         true
@@ -884,11 +880,11 @@ mod tests {
     fn what_goes_into_a_slot_changes_places_with_what_was_there() {
         let mut run = run();
         run.take_gun(Gun::Nailer);
-        run.take_flares(3);
-        run.me.assign(Item::Flare, 0);
+        assert_eq!(run.me.item(), Some(Item::Gun(Gun::Nailer)));
+        run.me.assign(Item::Gun(Gun::Nailer), 0);
         assert_eq!(
             run.me.slots,
-            [Some(Item::Flare), Some(Item::Gun(Gun::Nailer)), None]
+            [Some(Item::Gun(Gun::Nailer)), Some(Item::Bar), None]
         );
     }
 

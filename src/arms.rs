@@ -66,8 +66,24 @@ impl Part {
 /// Something the left button uses.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Item {
+    Bar,
     Gun(Gun),
-    Flare,
+}
+
+impl Item {
+    pub fn look(self) -> Look {
+        match self {
+            Item::Bar => Look::Bar,
+            Item::Gun(gun) => Look::Gun(gun),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Item::Bar => "Bar",
+            Item::Gun(gun) => gun.name(),
+        }
+    }
 }
 
 /// A gun, what is loaded, and what is fitted to it.
@@ -331,14 +347,15 @@ pub fn swing(
     if !is_able {
         return;
     }
-    let by_bar = controls.of(Button::Hit);
+    let by_right = controls.of(Button::Hit).held;
+    let by_left = controls.of(Button::Fire).held && run.me.item() == Some(Item::Bar);
     // The hands break open what is in front of them, wherever the pointer is.
     let work = target
         .entity
         .filter(|_| player.is_breaking && target.action == Some(Action::Rich))
         .and_then(|entity| rich.get(entity).ok())
         .map(|(.., at)| at.tile);
-    if !by_bar.held && work.is_none() {
+    if !by_right && !by_left && work.is_none() {
         return;
     }
     let from = pos.tile;
@@ -426,7 +443,7 @@ pub fn swing(
         );
     }
     let is_calm = !foe_is_near && run.rival.phase.is_none();
-    let may_break = player.aboard && by_bar.held && is_calm && !has_hit && run.may_destroy();
+    let may_break = player.aboard && by_right && is_calm && !has_hit && run.may_destroy();
     let item = target.entity.and_then(|entity| items.get(entity).ok());
     let is_solid =
         |item: &&Standing| item.fake || run.belonging(item.id).is_some_and(|it| it.is_built());
@@ -513,11 +530,6 @@ pub fn shoot(
         && player.placing.is_none()
         && !player.busy
         && !menu.is_open();
-    if run.me.item().is_none() && click.just && is_able {
-        say.write(Say::new(
-            "Nothing in your hand yet. RIGHT CLICK swings the bar.",
-        ));
-    }
     let Some(held) = run.me.gun() else { return };
     let (gun, shape) = (held.gun, held.gun.shape());
     let quick = 0.75_f32.powi(run.count(Perk::Fingers) as i32);

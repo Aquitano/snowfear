@@ -12,11 +12,12 @@ use crate::{
     effects::Banner,
     fire::{Fire, Notch},
     flare::BurningFlare,
-    furnish::walkable_near,
+    furnish::{What, walkable_near},
     goal::{Entry, Wish},
     ground::Ground,
     haunt::{Haunt, Intruder, Stolen},
     interact::Action,
+    intro::{Opening, Passing},
     iso::{Pos, project},
     journey::Motion,
     learn::Recipe,
@@ -42,7 +43,7 @@ impl Game {
     fn begin(key: KeyCode) -> Self {
         let mut game = Self::at_the_title();
         game.tap(key);
-        game.wait_until(20.0, |game| game.screen() == Screen::Playing);
+        game.wait_until(20.0, |game| game.is_in_control());
         game.wait(0.1);
         game
     }
@@ -69,6 +70,7 @@ impl Game {
         let mut game = Self(app);
         game.wait(0.1);
         game.run().legacy = Legacy::default();
+        game.0.world_mut().resource_mut::<Opening>().seen = true;
         game
     }
 
@@ -111,14 +113,52 @@ impl Game {
         self.0.insert_resource(Aim {
             at: Some(at),
             over: Some(at),
+            ..default()
         });
     }
 
-    /// Holds the key of the hands while looking at a tile.
+    /// Holds the left button on a tile.
     fn work(&mut self, at: Vec2, seconds: f32) {
         self.aim(at);
         self.frame();
-        self.hold(KeyCode::KeyE, seconds);
+        self.press(MouseButton::Left, seconds);
+    }
+
+    fn press(&mut self, button: MouseButton, seconds: f32) {
+        self.buttons().press(button);
+        self.wait(seconds);
+        self.buttons().release(button);
+        self.frame();
+    }
+
+    fn click(&mut self, at: Vec2) {
+        self.work(at, 0.05);
+    }
+
+    fn open_page(&mut self) -> Option<MenuKind> {
+        self.0.world().resource::<Menu>().kind
+    }
+
+    /// Opens the page of things to make and takes a row.
+    fn pick(&mut self, wanted: Entry) {
+        self.tap(KeyCode::KeyE);
+        assert_eq!(self.open_page(), Some(MenuKind::Craft));
+        let entries = self.run().entries();
+        let row = entries.iter().position(|entry| *entry == wanted).unwrap();
+        self.0.world_mut().resource_mut::<Menu>().cursor = row;
+        self.tap(KeyCode::Enter);
+        assert_eq!(self.open_page(), None);
+    }
+
+    fn place(&mut self) -> Vec2 {
+        let world = self.0.world_mut();
+        let mut players = world.query_filtered::<&Pos, With<Player>>();
+        players.single(world).unwrap().tile
+    }
+
+    fn player(&mut self) -> Player {
+        let world = self.0.world_mut();
+        world.query::<&Player>().single(world).unwrap().clone()
     }
 
     fn keys(&mut self) -> Mut<'_, ButtonInput<KeyCode>> {
@@ -143,6 +183,10 @@ impl Game {
         let (mut player, mut pos) = players.single_mut(world).unwrap();
         player.aboard = aboard;
         *pos = Pos { tile, height };
+    }
+
+    fn is_in_control(&mut self) -> bool {
+        self.screen() == Screen::Playing && !self.0.world().resource::<Opening>().is_on()
     }
 
     fn clear_the_deck(&mut self) {
@@ -210,7 +254,7 @@ impl Game {
 
 #[test]
 fn the_dead_train_wakes_with_the_first_coal_and_drives_to_the_halt() {
-    let mut game = Game::begin(KeyCode::KeyE);
+    let mut game = Game::begin(KeyCode::Enter);
     game.wait(3.0);
     let speed = |game: &mut Game| game.0.world().resource::<Motion>().speed;
     assert_eq!(speed(&mut game), 0.0);
@@ -253,7 +297,7 @@ fn whoever_only_throws_in_coal_at_full_loses_the_boiler() {
     };
     let stove = game.run().stove().tile;
     game.aim(stove);
-    game.keys().press(KeyCode::KeyE);
+    game.buttons().press(MouseButton::Left);
     game.wait_until(40.0, |game| game.run().fire.notch == Notch::Low);
 }
 
@@ -272,7 +316,7 @@ fn a_blueprint_is_filled_piece_by_piece() {
     game.work(bench.tile(), 3.0);
     game.wait(0.6);
     assert!(game.run().has_built(Kind::Workbench));
-    assert_eq!(game.run().pinned, None);
+    assert_eq!(game.run().goal, None);
     assert_eq!((game.run().wood, game.run().scrap), (0, 0));
 }
 
@@ -322,29 +366,54 @@ fn nothing_steps_into_the_light_of_a_flare() {
         }
     }
     assert_eq!(game.run().me.flares, 3);
-    assert!(game.run().me.slots.contains(&Some(Item::Flare)));
+    let light = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut lights = world.query_filtered::<(), With<BurningFlare>>();
+        lights.iter(world).count()
+    };
+    game.clear_the_deck();
+    let burn = light(&mut game);
+    game.aim(Vec2::new(9.0, 9.0));
+    game.tap(KeyCode::KeyF);
+    game.wait(0.6);
+    assert_eq!((game.run().me.flares, light(&mut game)), (2, burn + 1));
 }
 
-/// The hands never fire, and the weapon never works.
+/// The left button does what the pointer is on, and never both things in one press.
 #[test]
-fn each_button_does_its_own_thing() {
+fn the_pointer_decides_between_work_and_a_shot() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
     let stove = game.run().stove().tile;
-    game.put(stove + Vec2::new(0.4, 1.2), FLOOR, true);
+    let me = stove + Vec2::new(0.4, 1.2);
+    game.put(me, FLOOR, true);
     game.run().fire.fuel = 20.0;
-    let (coal, loaded) = (game.run().coal, game.run().me.gun().unwrap().loaded);
+    let left = |game: &mut Game| (game.run().coal, game.run().me.gun().unwrap().loaded);
+    let (coal, loaded) = left(&mut game);
+    game.work(stove, 0.05);
+    game.wait(0.5);
+    assert_eq!(left(&mut game), (coal - 1, loaded));
+    // The button stays down while the pointer leaves the stove.
     game.aim(stove);
+    game.frame();
     game.buttons().press(MouseButton::Left);
-    game.wait(0.1);
+    game.wait(0.05);
+    game.aim(Vec2::new(2.0, 8.0));
+    game.wait(0.05);
     game.buttons().release(MouseButton::Left);
     game.wait(0.5);
-    assert_eq!(game.run().coal, coal);
-    assert_eq!(game.run().me.gun().unwrap().loaded, loaded - 1);
-    game.work(stove, 0.3);
-    game.wait(0.5);
-    assert!(game.run().coal < coal);
-    assert_eq!(game.run().me.gun().unwrap().loaded, loaded - 1);
+    let (coal, loaded_now) = left(&mut game);
+    assert_eq!(loaded_now, loaded);
+    game.click(Vec2::new(2.0, 8.0));
+    assert_eq!(left(&mut game), (coal, loaded - 1));
+    // Somebody comes between the player and the stove.
+    let world = game.0.world_mut();
+    let other = new_stranger(Breed::Walker, true);
+    spawn_stranger(&mut world.commands(), &Art::blank(), stove, FLOOR, other);
+    world.flush();
+    game.wait(0.3);
+    game.click(stove);
+    assert_eq!(left(&mut game), (coal, loaded - 2));
 }
 
 #[test]
@@ -422,7 +491,7 @@ fn cutting_a_car_loose_makes_the_other_train_shorter() {
     let cars = game.run().rival.cars;
     let lever = Vec2::new(9.0, (cars - 1) as f32 * CAR_PITCH - 0.8);
     game.put(lever - Vec2::Y * 0.8, FLOOR, false);
-    game.hold(KeyCode::KeyE, 2.2);
+    game.work(lever, 2.2);
     assert_eq!(game.run().rival.cars, cars - 1);
     assert_eq!(game.run().tally.cars_cut, 1);
 }
@@ -439,23 +508,27 @@ fn whoever_stays_too_long_drives_the_next_train() {
     assert_eq!(game.run().ending, Some(Ending::CarriedOff));
     assert_eq!(game.run().legacy.skin, Some(skin));
     game.wait(1.5);
-    game.tap(KeyCode::KeyE);
+    game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     assert_eq!(game.run().skins[1], skin);
 }
 
 #[test]
-fn the_key_that_skips_the_opening_also_throws_in_the_first_coal() {
+fn the_other_train_takes_the_fire_before_the_first_word() {
     let mut game = Game::at_the_title();
-    game.tap(KeyCode::KeyE);
-    game.wait(1.5);
-    assert_eq!(game.screen(), Screen::Opening);
-    let coal = game.run().coal;
-    let stove = game.run().stove().tile;
-    game.aim(stove);
-    game.hold(KeyCode::KeyE, 1.0);
-    game.wait(0.5);
-    assert!(game.run().coal < coal && game.run().is_burning());
+    game.0.world_mut().resource_mut::<Opening>().seen = false;
+    game.tap(KeyCode::Enter);
+    game.wait_until(2.0, |game| game.screen() == Screen::Playing);
+    let from = game.place();
+    game.hold(KeyCode::KeyS, 0.5);
+    assert!(game.place().distance(from) > 0.5, "the feet are free");
+    assert!(game.run().is_burning() && game.run().is_lit(0));
+    game.wait_until(16.0, Game::is_in_control);
+    assert!(!game.run().is_burning() && !game.run().is_lit(0));
+    assert_eq!(game.0.world().resource::<Motion>().speed, 0.0);
+    assert_eq!(game.run().warmth_share().round(), 100.0);
+    let world = game.0.world_mut();
+    assert_eq!(world.query::<&Passing>().iter(world).count(), 0);
 }
 
 #[test]
@@ -476,43 +549,37 @@ fn a_number_on_a_page_leaves_the_weapon_alone() {
     game.skip_lessons();
     let mut run = game.run();
     run.take_gun(Gun::Scattergun);
-    run.me.hand = 0;
+    let hand = run.me.hand;
     run.me.loading = 0.9;
-    game.tap(KeyCode::Tab);
-    assert_eq!(
-        game.0.world().resource::<Menu>().kind,
-        Some(MenuKind::Recipes)
-    );
-    game.tap(KeyCode::Digit3);
-    assert!(game.run().pinned.is_some());
-    assert_eq!(game.run().me.hand, 0);
+    game.tap(KeyCode::KeyE);
+    assert_eq!(game.open_page(), Some(MenuKind::Craft));
+    game.tap(KeyCode::Digit1);
+    game.tap(KeyCode::KeyE);
+    assert_eq!((game.open_page(), game.run().me.hand), (None, hand));
     assert!(game.run().me.loading > 0.0);
 }
 
 #[test]
-fn what_is_pinned_takes_the_place_of_what_was_begun() {
+fn a_weapon_is_laid_out_from_anywhere_and_replaces_what_was_begun() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
     let mut run = game.run();
     run.lay_out(Recipe::Coat);
     run.pay(Socket::Job(Kind::Workbench), Loot::Wood);
-    run.pinned = Some(Wish::Make(Recipe::Edge));
     let wood = run.wood;
-    let bench = run
-        .belongings
-        .iter()
-        .find(|it| it.kind == Kind::Workbench)
-        .unwrap()
-        .tile();
+    game.put(Vec2::new(2.0, 14.0), FLOOR, true);
+    game.pick(Entry::Wish(Wish::Make(Recipe::Edge)));
+    let mut run = game.run();
+    assert_eq!(run.job(Kind::Workbench).unwrap().recipe, Recipe::Edge);
+    assert_eq!(run.goal, Some(Wish::Make(Recipe::Edge)));
+    assert_eq!(run.wood, wood + 1);
+    // The bench opens the page once there is nothing to put in.
+    (run.wood, run.scrap) = (0, 0);
+    let bench = run.belongings.iter().find(|it| it.kind == Kind::Workbench);
+    let bench = bench.unwrap().tile();
     game.put(bench + Vec2::new(1.3, 0.0), FLOOR, true);
-    game.aim(bench);
-    game.frame();
-    game.tap(KeyCode::KeyE);
-    assert_eq!(
-        game.run().job(Kind::Workbench).unwrap().recipe,
-        Recipe::Edge
-    );
-    assert_eq!(game.run().wood, wood + 1);
+    game.click(bench);
+    assert_eq!(game.open_page(), Some(MenuKind::Craft));
 }
 
 #[test]
@@ -615,8 +682,8 @@ fn walking_does_not_skip_the_middle_of_a_tunnel() {
 fn any_keys_in_any_order() {
     use KeyCode::*;
     const KEYS: [KeyCode; 17] = [
-        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, KeyE, Space, KeyB, Tab, KeyR, Digit1,
-        Digit2, Escape,
+        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, Enter, Space, KeyF, Tab, KeyR,
+        Digit1, Digit2, Escape,
     ];
     for begin in [Digit2, Digit3] {
         let mut game = Game::begin(begin);
@@ -625,10 +692,7 @@ fn any_keys_in_any_order() {
         for _ in 0..900 {
             let key = KEYS[rng.usize(..KEYS.len())];
             let at = Vec2::new(rng.f32() * 14.0 - 1.0, rng.f32() * 28.0);
-            game.0.insert_resource(Aim {
-                at: Some(at),
-                over: Some(at),
-            });
+            game.aim(at);
             let button = [MouseButton::Left, MouseButton::Right][rng.usize(..2)];
             game.buttons().press(button);
             game.hold(key, 0.05 + rng.f32() * 0.4);
@@ -748,7 +812,7 @@ fn a_window_does_not_fly_open_because_of_the_last_round() {
     game.run().ending = Some(Ending::Frozen);
     game.wait_until(8.0, |game| game.screen() == Screen::Over);
     game.wait(1.5);
-    game.tap(KeyCode::KeyE);
+    game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     game.wait(0.5);
     assert!(!game.run().is_draughty);
@@ -904,7 +968,7 @@ fn what_is_in_the_last_car_gives_a_fair_chance() {
     (run.wood, run.scrap) = (5, 5);
     let at = Vec2::new(2.0, 2.0 * CAR_PITCH - 1.0);
     game.put(at - Vec2::Y, FLOOR, true);
-    game.work(at + Vec2::Y * 4.0, 0.4);
+    game.work(at, 0.4);
     game.wait_until(2.0, |game| game.run().cars_open == 3);
     game.wait(3.0);
     assert_eq!(game.run().me.tolls[Toll::Strangers as usize], 0.0);
@@ -924,7 +988,7 @@ fn the_first_gun_comes_with_rounds() {
     run.lay_out(Recipe::Nailer);
     game.put(bench.tile() + Vec2::new(1.4, 0.0), FLOOR, true);
     game.work(bench.tile(), 3.0);
-    game.wait(0.6);
+    game.wait(1.2);
     assert_eq!(game.run().rounds, 24);
     assert_eq!(game.run().me.gun().unwrap().loaded, 8);
 }
@@ -943,50 +1007,42 @@ fn an_empty_train_says_that_it_leaves() {
     });
     game.wait(10.0);
     assert!(game.run().rival.is_beside());
-    game.aim(door + Vec2::X * 2.0);
-    game.frame();
-    game.tap(KeyCode::KeyE);
+    game.tap(KeyCode::Space);
     game.wait(0.8);
-    let world = game.0.world_mut();
-    let mut players = world.query::<&Player>();
-    assert!(!players.single(world).unwrap().aboard, "over there");
+    assert!(!game.player().aboard, "over there");
+    game.tap(KeyCode::Space);
+    game.wait(0.8);
+    assert!(game.player().aboard, "and back");
 }
 
 #[test]
-fn b_opens_the_buildings_and_e_places_one() {
+fn a_blueprint_and_a_found_chair_are_set_down_with_one_click_each() {
     let mut game = Game::at_the_halt();
-    let kind = |game: &mut Game| game.0.world().resource::<Menu>().kind;
-    let is_placing = |game: &mut Game| {
-        let world = game.0.world_mut();
-        let mut players = world.query::<&Player>();
-        players.single(world).unwrap().placing.is_some()
-    };
     game.put(Vec2::new(2.0, 6.0), FLOOR, true);
-    // With nothing to pay it is not placed, and stays pinned or not.
-    game.tap(KeyCode::KeyB);
-    assert_eq!(kind(&mut game), Some(MenuKind::Recipes));
-    game.tap(KeyCode::KeyE);
-    assert!(!is_placing(&mut game) && kind(&mut game).is_none());
-    game.run().pinned = Some(Wish::Build(Kind::Workbench));
-    game.run().wood = 1;
-    game.tap(KeyCode::KeyB);
-    game.tap(KeyCode::KeyE);
-    assert!(is_placing(&mut game));
-    game.aim(Vec2::new(0.5, 4.0));
-    game.frame();
-    game.tap(KeyCode::KeyE);
-    assert!(!is_placing(&mut game));
+    // Nothing to pay with is no obstacle.
+    assert_eq!((game.run().wood, game.run().scrap), (0, 0));
+    game.pick(Entry::Wish(Wish::Make(Recipe::Nailer)));
+    assert_eq!(
+        game.player().placing.unwrap().what,
+        What::Plan(Kind::Workbench)
+    );
+    game.click(Vec2::new(0.5, 4.0));
+    assert!(game.player().placing.is_none());
     let bench = *game.run().belongings.last().unwrap();
     assert_eq!((bench.kind, bench.is_built()), (Kind::Workbench, false));
-    // Once it stands, its own row moves it.
     game.run().belongings.last_mut().unwrap().paid = Kind::Workbench.make().cost;
-    let row = Entry::Standing(bench.id);
-    let row = game.run().entries().iter().position(|it| *it == row);
-    game.tap(KeyCode::KeyB);
-    game.0
-        .world_mut()
-        .resource_mut::<Menu>()
-        .go_to(row.unwrap());
-    game.tap(KeyCode::KeyE);
-    assert!(is_placing(&mut game) && game.run().belonging(bench.id).unwrap().is_lifted);
+    game.run().unpacked = vec![Kind::Chair];
+    game.pick(Entry::Found(Kind::Chair));
+    // On the bench there is no room, but right beside it.
+    game.click(bench.tile());
+    assert!(game.player().placing.is_none());
+    assert_eq!(game.run().belongings.last().unwrap().kind, Kind::Chair);
+    // The right button puts back what was lifted, and strikes at nothing.
+    game.run().trips = 3;
+    game.pick(Entry::Standing(bench.id));
+    assert!(game.run().belonging(bench.id).unwrap().is_lifted);
+    game.aim(bench.tile());
+    game.press(MouseButton::Right, 1.5);
+    let bench = *game.run().belonging(bench.id).unwrap();
+    assert_eq!((bench.is_lifted, bench.cracks), (false, 0));
 }
