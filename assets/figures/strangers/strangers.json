@@ -1,0 +1,136 @@
+{
+ "about": "Whatever comes at the player, one picture a frame. A row for each direction; down_left, left and up_left are the mirrored pictures of down_right, right and up_right. Numbers are pixels of the sheets, y down. 'first' is the column of the first frame, 'seconds' how long each stays.",
+ "scale": 2,
+ "creatures": {
+  "walker": {
+   "about": "The most frequent one. The queue on the platform is made of it as well.",
+   "sheet": "walker.png",
+   "cell": [172, 178],
+   "feet": [86, 152],
+   "directions": ["down", "down_right", "right", "up_right", "up"],
+   "tiles_per_walk": 1.8,
+   "frames": {
+    "idle": {"first": 0, "count": 4, "seconds": 0.28, "loops": true},
+    "walk": {"first": 4, "count": 6, "loops": true},
+    "wind": {"first": 10, "count": 2, "seconds": 0.12},
+    "attack": {"first": 12, "count": 2, "seconds": 0.11},
+    "leap": {"first": 14, "count": 1},
+    "hit": {"first": 15, "count": 1, "seconds": 0.09},
+    "reel": {"first": 16, "count": 2, "seconds": 0.22, "loops": true},
+    "die": {"first": 18, "count": 3, "seconds": 0.17},
+    "dead": {"first": 21, "count": 1},
+    "waiting": {"first": 22, "count": 2, "seconds": 1.6, "loops": true}
+   }
+  },
+  "crawler": {
+   "about": "Half of somebody, fast, and it jumps. It rears up before that.",
+   "sheet": "crawler.png",
+   "cell": [164, 154],
+   "feet": [82, 109],
+   "directions": ["down", "down_right", "right", "up_right", "up"],
+   "tiles_per_walk": 1.5,
+   "frames": {
+    "idle": {"first": 0, "count": 4, "seconds": 0.24, "loops": true},
+    "walk": {"first": 4, "count": 6, "loops": true},
+    "wind": {"first": 10, "count": 2, "seconds": 0.1},
+    "attack": {"first": 12, "count": 2, "seconds": 0.14},
+    "leap": {"first": 14, "count": 1},
+    "hit": {"first": 15, "count": 1, "seconds": 0.09},
+    "reel": {"first": 16, "count": 2, "seconds": 0.2, "loops": true},
+    "die": {"first": 18, "count": 3, "seconds": 0.14},
+    "dead": {"first": 21, "count": 1}
+   }
+  },
+  "shooter": {
+   "about": "Keeps away and fires nails. It levels the gun and its muzzle glows before it does. The gun is part of it, so none has to be put into its hand.",
+   "sheet": "shooter.png",
+   "cell": [154, 157],
+   "feet": [77, 126],
+   "directions": ["down", "down_right", "right", "up_right", "up"],
+   "tiles_per_walk": 1.8,
+   "frames": {
+    "idle": {"first": 0, "count": 4, "seconds": 0.4, "loops": true},
+    "walk": {"first": 4, "count": 6, "loops": true},
+    "wind": {"first": 10, "count": 2, "seconds": 0.2},
+    "attack": {"first": 12, "count": 2, "seconds": 0.065},
+    "leap": {"first": 14, "count": 1},
+    "hit": {"first": 15, "count": 1, "seconds": 0.09},
+    "reel": {"first": 16, "count": 2, "seconds": 0.22, "loops": true},
+    "die": {"first": 18, "count": 3, "seconds": 0.17},
+    "dead": {"first": 21, "count": 1}
+   },
+   "muzzle": {
+    "down": [67, 71],
+    "down_right": [110, 69],
+    "right": [128, 48],
+    "up_right": [126, 28],
+    "up": [86, 18]
+   }
+  },
+  "brute": {
+   "about": "Slow until it charges with its head down. Lifts the hammer over its head and the door in its chest blazes before a blow.",
+   "sheet": "brute.png",
+   "cell": [198, 210],
+   "feet": [99, 168],
+   "directions": ["down", "down_right", "right", "up_right", "up"],
+   "tiles_per_walk": 2.0,
+   "frames": {
+    "idle": {"first": 0, "count": 4, "seconds": 0.34, "loops": true},
+    "walk": {"first": 4, "count": 6, "loops": true},
+    "wind": {"first": 10, "count": 2, "seconds": 0.16},
+    "attack": {"first": 12, "count": 2, "seconds": 0.12},
+    "rush": {"first": 14, "count": 4, "seconds": 0.07, "loops": true},
+    "leap": {"first": 18, "count": 1},
+    "hit": {"first": 19, "count": 1, "seconds": 0.09},
+    "reel": {"first": 20, "count": 2, "seconds": 0.3, "loops": true},
+    "die": {"first": 22, "count": 3, "seconds": 0.24},
+    "dead": {"first": 25, "count": 1}
+   }
+  },
+  "face": {
+   "about": "Looks in through a window, so it is seen from one side only. Its feet are the middle of the window's lower edge. It has no body.",
+   "sheet": "face.png",
+   "cell": [98, 92],
+   "feet": [49, 76],
+   "directions": ["down_right"],
+   "tiles_per_walk": 0.0,
+   "frames": {
+    "idle": {"first": 0, "count": 4, "seconds": 0.45, "loops": true},
+    "knock": {"first": 4, "count": 2, "seconds": 0.12},
+    "hit": {"first": 6, "count": 1, "seconds": 0.12}
+   }
+  }
+ },
+ "guises": {
+  "double": {
+   "about": "Looks like the player and moves only while nobody looks. The same person in colder colours, and there is no face. Lay it out like the sheets in figures.json; the tint that the code gives it is not needed any more.",
+   "layout": "as the people in figures.json, whose weapons fit",
+   "sheets": {
+    "lineman": "double/lineman.png",
+    "officer": "double/officer.png",
+    "trapper": "double/trapper.png",
+    "welder": "double/welder.png",
+    "student": "double/student.png",
+    "hunter": "double/hunter.png",
+    "miner": "double/miner.png",
+    "hiker": "double/hiker.png",
+    "drifter": "double/drifter.png"
+   }
+  },
+  "driver": {
+   "about": "Drives the train behind. One of the people as well, scorched, with a fire where the face was. Lay it out like the sheets in figures.json, whose weapons fit; the tint that the code gives him is not needed any more.",
+   "layout": "as the people in figures.json, whose weapons fit",
+   "sheets": {
+    "lineman": "driver/lineman.png",
+    "officer": "driver/officer.png",
+    "trapper": "driver/trapper.png",
+    "welder": "driver/welder.png",
+    "student": "driver/student.png",
+    "hunter": "driver/hunter.png",
+    "miner": "driver/miner.png",
+    "hiker": "driver/hiker.png",
+    "drifter": "driver/drifter.png"
+   }
+  }
+ }
+}
