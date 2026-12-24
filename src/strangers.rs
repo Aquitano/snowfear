@@ -1079,9 +1079,14 @@ const JERKS: f32 = 0.2;
 /// ground, its shoulders jerk, and steam and sparks shoot out of its back.
 pub fn give_signs(
     mut commands: Commands,
+    time: Res<Time>,
     art: Res<Art>,
     mut strangers: Query<(Entity, &Stranger, &Pos, &Layer, &mut Glow)>,
 ) {
+    // While everything holds still, a sign that has just begun would begin again in every step.
+    if time.delta_secs() == 0.0 {
+        return;
+    }
     for (entity, other, pos, layer, mut glow) in &mut strangers {
         let Fire(radius, power, lift) = other.fire();
         if (glow.radius, glow.power) != (radius, power) {
@@ -1135,6 +1140,8 @@ pub fn give_signs(
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
 
     #[test]
@@ -1161,6 +1168,33 @@ mod tests {
             at += way * 0.1;
         }
         panic!("still in the light at {at}");
+    }
+
+    #[test]
+    fn a_sign_waits_while_time_stands_still() {
+        let mut world = World::new();
+        world.insert_resource(Art::blank());
+        world.init_resource::<Time>();
+        let mut other = new_stranger(Breed::Walker, false);
+        other.act = Act::Wind;
+        let glow = Glow {
+            color: EMBERS,
+            radius: 0.0,
+            power: 0.0,
+            flicker: 0.0,
+            lift: 0.0,
+            in_train: false,
+            halo: None,
+        };
+        world.spawn((other, Pos::default(), Layer::Train, glow));
+        let sparks = |world: &mut World| {
+            world.run_system_once(give_signs).unwrap();
+            world.query::<&Particle>().iter(world).count()
+        };
+        assert_eq!(sparks(&mut world), 0);
+        let mut time = world.resource_mut::<Time>();
+        time.advance_by(std::time::Duration::from_millis(16));
+        assert_eq!(sparks(&mut world), 14);
     }
 
     #[test]

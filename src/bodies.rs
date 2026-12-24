@@ -85,6 +85,9 @@ pub fn begin_to_fall(
     let breed = other.breed;
     let is_big = is_big(breed);
     run.tally.kills += 1;
+    if breed == Breed::Driver {
+        run.ending.get_or_insert(Ending::TookTheSeat);
+    }
     bleed_out(
         commands,
         art,
@@ -235,9 +238,6 @@ fn burst(
     }
     if run.has(Perk::Blood) {
         run.warm(6.0);
-    }
-    if breed == Breed::Driver {
-        run.ending = Some(Ending::TookTheSeat);
     }
     if side == Side::Train && matches!(run.intruder, Some(Intruder::Loose { .. })) {
         run.drive_out();

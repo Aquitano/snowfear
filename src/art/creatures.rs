@@ -181,7 +181,7 @@ pub struct Cut {
     /// And where it stands, in pixels of the picture.
     pub picture: (Image, Vec2),
     pub scale: f32,
-    pub footprint: Footprint,
+    pub footprint: Option<Footprint>,
 }
 
 impl Cut {
@@ -226,9 +226,11 @@ pub fn cut_all() -> impl Iterator<Item = Cut> {
                     who,
                     frame,
                     direction,
-                    footprint: match stands {
-                        Stands::Upright => outline_from_above(&picture, scale),
-                        _ => lying(),
+                    footprint: match (who, stands) {
+                        // Too small to throw a shadow.
+                        (Creature::Remains, _) => None,
+                        (_, Stands::Upright) => Some(outline_from_above(&picture, scale)),
+                        _ => Some(lying()),
                     },
                     picture,
                     scale,
@@ -342,6 +344,7 @@ mod tests {
             let is_painted = cut.picture.0.size().min_element() > 16;
             let (who, frame) = (cut.who, cut.frame);
             assert!(is_painted, "{who:?} {frame} {}", cut.direction);
+            assert_eq!(cut.footprint.is_none(), who == Remains, "{who:?}");
         }
         let of = |who| {
             let acts = creatures

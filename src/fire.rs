@@ -194,9 +194,14 @@ impl Run {
         self.fire.notch.burns() * (1.0 + cars) * eaten * wind * stands
     }
 
+    /// At a stop, and while the other train is alongside, so that the fire outlasts the meeting.
+    fn only_stays_warm(&self) -> bool {
+        self.is_docked() || self.rival.is_beside()
+    }
+
     /// Until the fire goes out, if nobody touches anything.
     pub fn fire_lasts(&self) -> f32 {
-        self.fire.fuel / self.burn_rate(self.is_docked())
+        self.fire.fuel / self.burn_rate(self.only_stays_warm())
     }
 
     /// The same for a ride that begins now, and how many pieces of coal it takes on top of that.
@@ -250,7 +255,7 @@ impl Run {
     pub fn burn(&mut self, dt: f32) -> Vec<FireNews> {
         let mut news = Vec::new();
         let was_burning = self.is_burning();
-        self.fire.fuel = (self.fire.fuel - self.burn_rate(self.is_docked()) * dt).max(0.0);
+        self.fire.fuel = (self.fire.fuel - self.burn_rate(self.only_stays_warm()) * dt).max(0.0);
         if was_burning && !self.is_burning() {
             news.push(FireNews::GoesOut);
         }
@@ -507,7 +512,7 @@ pub fn burn(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{legacy::Legacy, stops::Stop};
+    use crate::{legacy::Legacy, rival::Phase, stops::Stop};
 
     fn riding(notch: Notch) -> Run {
         let mut run = Run::new(1, Legacy::default());
@@ -536,6 +541,14 @@ mod tests {
         }
         assert!((passed - promised).abs() < 0.2);
         assert_eq!(run.pace(), 0.0, "the train stands");
+    }
+
+    #[test]
+    fn the_fire_burns_as_at_a_stop_while_the_other_train_is_alongside() {
+        let mut run = riding(Notch::Normal);
+        let alone = run.fire_lasts();
+        run.rival.phase = Some(Phase::Beside(40.0));
+        assert!((run.fire_lasts() * AT_A_STOP - alone).abs() < 0.01);
     }
 
     #[test]

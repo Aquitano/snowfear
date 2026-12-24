@@ -732,7 +732,9 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     for cut in creatures::cut_all() {
         let look = cut.look();
         let picture = drawn(cut.picture, cut.scale, &mut images);
-        footprints.insert(picture.image.id(), cut.footprint);
+        if let Some(footprint) = cut.footprint {
+            footprints.insert(picture.image.id(), footprint);
+        }
         pictures.insert(look, picture);
     }
     for planned in Planned::all() {
