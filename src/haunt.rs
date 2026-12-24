@@ -5,15 +5,12 @@ use bevy::prelude::*;
 
 use crate::{
     furnish::{refusal, walkable_near},
-    run::{Journey, PER_LOAD, Run},
-    sound::{Cue, CueAt},
+    run::Run,
     train::{CAR_LENGTH, CAR_PITCH, Kind, Place, TRAIN_WIDTH},
 };
 
 /// A thing this close to a burning stove thaws, in tiles between their middles.
 const THAWS_WITHIN: f32 = 2.4;
-/// Seconds on the way after which the fire has eaten another piece of coal.
-const EATS_EVERY: f32 = 13.0;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Disguise {
@@ -58,8 +55,6 @@ pub enum Intruder {
     },
     Loose {
         stolen: Stolen,
-        /// It has taken the shape of one of two players.
-        in_a_coat: bool,
         /// Where it came out.
         from: IVec2,
     },
@@ -97,13 +92,12 @@ impl Run {
                 .is_some_and(|thing| !thing.is_lifted && thing.car() == car),
             _ => false,
         };
-        is_drained || !self.is_heated(car)
+        is_drained || !self.is_burning()
     }
 
     /// What happens in the dark of a tunnel. `is_seen` tells which places somebody would notice.
     pub fn pass_tunnel(&mut self, is_seen: impl Fn(Vec2) -> bool) {
         self.tunnels += 1;
-        self.pass_tunnel_with_guest();
         match self.intruder {
             None => self.turn_something(is_seen),
             Some(Intruder::Aboard) => self.settle_in(is_seen),
@@ -125,7 +119,6 @@ impl Run {
             Some(Intruder::Posing { haunt, stolen, .. }) => {
                 self.intruder = Some(Intruder::Loose {
                     stolen,
-                    in_a_coat: self.is_together(),
                     from: self.hiding_place(haunt),
                 });
             }
@@ -156,20 +149,18 @@ impl Run {
     /// Picks what it will be this time. Nobody knows before.
     fn settle_in(&mut self, is_seen: impl Fn(Vec2) -> bool) {
         let copy = self.copy_something(&is_seen);
-        let fire =
-            self.any_of(|run, thing| thing.kind == Kind::Stove && run.is_heated(thing.car()));
+        let fire = self.any_of(|run, thing| thing.kind == Kind::Stove && run.is_burning());
         let cold = self.any_of(|run, thing| {
             thing.kind != Kind::Stove
                 && !thing.kind.make().on_the_wall
                 && !run.is_by_a_stove(thing.id)
-                && run.is_heated(thing.car())
         });
         let walls: Vec<IVec2> = self
             .cells()
             .filter(|cell| cell.x == 0)
             .filter(|cell| {
                 let place = Place::new(cell.x, cell.y);
-                refusal(self, Kind::Stool, place, None, &[]).is_none()
+                refusal(self, Kind::Chair, place, None, None).is_none()
             })
             .filter(|cell| !is_seen(cell.as_vec2() + 0.5))
             .collect();
@@ -192,7 +183,6 @@ impl Run {
             return;
         };
         self.last_haunt = Some(haunt);
-        self.eats_in = EATS_EVERY / 2.0;
         self.intruder = Some(Intruder::Posing {
             haunt,
             tunnels: 0,
@@ -251,7 +241,7 @@ impl Run {
             let free: Vec<Place> = places
                 .into_iter()
                 .filter(|place| place.car(thing.kind) == thing.car())
-                .filter(|place| refusal(self, thing.kind, *place, None, &[]).is_none())
+                .filter(|place| refusal(self, thing.kind, *place, None, None).is_none())
                 .filter(|place| !is_seen(place.pos(thing.kind).tile))
                 .collect();
             if let Some(place) = self.rng.choice(&free) {
@@ -264,7 +254,7 @@ impl Run {
         None
     }
 
-    /// Something of the players' faces the other way after a tunnel. Nothing is wrong with it.
+    /// Something of the player's faces the other way after a tunnel. Nothing is wrong with it.
     fn turn_something(&mut self, is_seen: impl Fn(Vec2) -> bool) {
         if self.trips < 3 || self.rng.f32() > 0.3 {
             return;
@@ -317,7 +307,6 @@ impl Run {
         if let Some(Intruder::Posing { haunt, stolen, .. }) = self.intruder {
             self.intruder = Some(Intruder::Loose {
                 stolen,
-                in_a_coat: false,
                 from: self.hiding_place(haunt),
             });
         }
@@ -325,7 +314,6 @@ impl Run {
 
     /// Takes its share at the end of a ride. Returns what is missing.
     pub fn feed_intruder(&mut self) -> Stolen {
-        let share = self.crew.len() as u32;
         let (coal, wood) = (self.coal, self.wood);
         let Some(Intruder::Posing {
             haunt,
@@ -335,14 +323,14 @@ impl Run {
         else {
             return Stolen::default();
         };
-        let hunger = (*tunnels + 1) * share;
+        let hunger = 2 * (*tunnels + 1);
         let taken = match haunt {
             Haunt::Copy { .. } => Stolen {
                 coal: hunger.min(coal),
                 wood: 0,
             },
             Haunt::Wall { .. } => {
-                let wood = (hunger * PER_LOAD).min(wood);
+                let wood = (2 * hunger).min(wood);
                 let coal = if wood == 0 { hunger.min(coal) } else { 0 };
                 Stolen { coal, wood }
             }
@@ -356,51 +344,24 @@ impl Run {
     }
 }
 
-/// While the train runs, a wrong fire burns through the coal, and everybody can watch the number.
-pub fn eat_from_the_stove(time: Res<Time>, mut run: ResMut<Run>, mut cues: MessageWriter<CueAt>) {
-    let (Some(Haunt::Fire { stove }), Journey::Leg { .. }) = (run.haunt(), run.journey) else {
-        return;
-    };
-    run.eats_in -= time.delta_secs().min(0.05);
-    if run.eats_in > 0.0 || run.coal == 0 {
-        return;
-    }
-    run.coal -= 1;
-    let Some(Intruder::Posing {
-        stolen, tunnels, ..
-    }) = &mut run.intruder
-    else {
-        return;
-    };
-    stolen.coal += 1;
-    let every = EATS_EVERY / (*tunnels + 1) as f32;
-    run.eats_in = every;
-    if let Some(stove) = run.belonging(stove) {
-        cues.write(CueAt {
-            cue: Cue::FireOut,
-            tile: stove.tile(),
-        });
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::run::Belonging;
+    use crate::{legacy::Legacy, run::Belonging};
 
     const NOBODY: fn(Vec2) -> bool = |_| false;
 
-    fn furnished(seed: u64, players: usize) -> Run {
-        let mut run = Run::new(seed, players);
+    fn furnished(seed: u64) -> Run {
+        let mut run = Run::new(seed, Legacy::default());
         run.trips = 2;
         run.coal = 20;
         run.intruder = Some(Intruder::Aboard);
         for (kind, x, y) in [
-            (Kind::Stool, 2, 4),
+            (Kind::Chair, 2, 4),
             (Kind::Cactus, 0, 6),
-            (Kind::Bunk, 3, 4),
+            (Kind::Workbench, 3, 4),
         ] {
-            run.settle(kind, Place::new(x, y), 0);
+            run.settle(kind, Place::new(x, y), kind.make().cost);
         }
         run
     }
@@ -409,7 +370,7 @@ mod tests {
     fn the_first_one_is_different_from_run_to_run() {
         let mut seen: Vec<Haunt> = Vec::new();
         for seed in 0..60 {
-            let mut run = furnished(seed, 1);
+            let mut run = furnished(seed);
             run.pass_tunnel(NOBODY);
             let haunt = run.haunt().expect("something happens");
             if !seen.iter().any(|other| other.is_like(haunt)) {
@@ -422,7 +383,7 @@ mod tests {
     #[test]
     fn the_next_one_does_something_else() {
         for seed in 0..40 {
-            let mut run = furnished(seed, 1);
+            let mut run = furnished(seed);
             run.pass_tunnel(NOBODY);
             let first = run.haunt().unwrap();
             run.drive_out();
@@ -434,22 +395,17 @@ mod tests {
 
     #[test]
     fn left_alone_it_comes_out_at_the_third_tunnel() {
-        for (players, expected) in [(1, false), (2, true)] {
-            let mut run = furnished(3, players);
-            for _ in 0..3 {
-                assert!(!matches!(run.intruder, Some(Intruder::Loose { .. })));
-                run.pass_tunnel(NOBODY);
-            }
-            assert!(matches!(
-                run.intruder,
-                Some(Intruder::Loose { in_a_coat, .. }) if in_a_coat == expected
-            ));
+        let mut run = furnished(3);
+        for _ in 0..3 {
+            assert!(!matches!(run.intruder, Some(Intruder::Loose { .. })));
+            run.pass_tunnel(NOBODY);
         }
+        assert!(matches!(run.intruder, Some(Intruder::Loose { .. })));
     }
 
     #[test]
     fn what_it_took_comes_back() {
-        let mut run = furnished(1, 2);
+        let mut run = furnished(1);
         run.intruder = Some(Intruder::Posing {
             haunt: Haunt::Copy {
                 of: 1,
@@ -466,7 +422,7 @@ mod tests {
 
     #[test]
     fn a_frozen_thing_thaws_beside_the_stove() {
-        let mut run = furnished(1, 1);
+        let mut run = furnished(1);
         run.intruder = Some(Intruder::Posing {
             haunt: Haunt::Cold { thing: 2 },
             tunnels: 0,
@@ -480,7 +436,7 @@ mod tests {
     #[test]
     fn nothing_changes_where_somebody_would_see_it() {
         for seed in 0..20 {
-            let mut run = furnished(seed, 1);
+            let mut run = furnished(seed);
             run.pass_tunnel(|_| true);
             assert!(!matches!(
                 run.haunt(),

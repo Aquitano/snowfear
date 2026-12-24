@@ -1,0 +1,131 @@
+//! What is left of a round when it is over. The next one meets it again: whoever died, or won, drives
+//! the train behind.
+
+use crate::{
+    arms::Gun,
+    run::{Ending, Run},
+    wardrobe::Skin,
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Legacy {
+    pub rounds: u32,
+    /// Rounds won. Each one makes the train behind stronger.
+    pub line: u32,
+    /// Who drives it now, and with which gun.
+    pub skin: Option<Skin>,
+    pub gun: Option<Gun>,
+    pub best_level: u32,
+}
+
+impl Legacy {
+    pub fn after(run: &Run) -> Self {
+        let has_won = run.ending == Some(Ending::TookTheSeat);
+        Self {
+            rounds: run.legacy.rounds + 1,
+            line: run.legacy.line + u32::from(has_won),
+            skin: Some(run.skins[0]),
+            gun: run.me.gun().map(|held| held.gun),
+            best_level: run.legacy.best_level.max(run.level),
+        }
+    }
+
+    fn write(self) -> String {
+        let skin = self.skin.map_or(-1, |skin| skin as i32);
+        let gun = self.gun.map_or(-1, |gun| gun as i32);
+        let Self {
+            rounds,
+            line,
+            best_level,
+            ..
+        } = self;
+        format!("1 {rounds} {line} {skin} {gun} {best_level}")
+    }
+
+    fn read(text: &str) -> Option<Self> {
+        let numbers: Vec<i32> = text
+            .split_whitespace()
+            .map(|word| word.parse().ok())
+            .collect::<Option<_>>()?;
+        let &[1, rounds, line, skin, gun, best_level] = numbers.as_slice() else {
+            return None;
+        };
+        let at = |index: i32| usize::try_from(index).ok();
+        Some(Self {
+            rounds: rounds.try_into().ok()?,
+            line: line.try_into().ok()?,
+            skin: at(skin).and_then(|index| Skin::ALL.get(index)).copied(),
+            gun: at(gun).and_then(|index| Gun::ALL.get(index)).copied(),
+            best_level: best_level.try_into().ok()?,
+        })
+    }
+
+    /// From the browser, if it keeps something for this page.
+    #[cfg(target_arch = "wasm32")]
+    pub fn load() -> Self {
+        let kept = store().and_then(|store| store.get_item(KEY).ok().flatten());
+        kept.and_then(|text| Self::read(&text)).unwrap_or_default()
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn save(self) {
+        if let Some(store) = store() {
+            // A browser that keeps nothing only forgets the last round.
+            let _ = store.set_item(KEY, &self.write());
+        }
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn load() -> Self {
+        std::env::var("SNOWFEAR_LEGACY")
+            .ok()
+            .and_then(|text| Self::read(&text))
+            .unwrap_or_default()
+    }
+
+    /// The desktop game remembers it as long as it is open.
+    #[cfg(not(target_arch = "wasm32"))]
+    pub fn save(self) {
+        bevy::log::info!("The next round begins with SNOWFEAR_LEGACY=\"{}\"", self.write());
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+const KEY: &str = "snowfear-train-behind";
+
+#[cfg(target_arch = "wasm32")]
+fn store() -> Option<web_sys::Storage> {
+    web_sys::window()?.local_storage().ok()?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_written_can_be_read_again() {
+        let legacy = Legacy {
+            rounds: 4,
+            line: 1,
+            skin: Some(Skin::Hunter),
+            gun: Some(Gun::Scattergun),
+            best_level: 9,
+        };
+        for legacy in [legacy, Legacy::default()] {
+            assert_eq!(Legacy::read(&legacy.write()), Some(legacy));
+        }
+        assert_eq!(Legacy::read("2 1 1 1 1 1"), None);
+        assert_eq!(Legacy::read("nonsense"), None);
+    }
+
+    #[test]
+    fn whoever_wins_drives_the_next_train() {
+        let mut run = Run::new(1, Legacy::default());
+        run.skins = [Skin::Miner, Skin::Hiker];
+        run.ending = Some(Ending::Frozen);
+        let lost = Legacy::after(&run);
+        assert_eq!((lost.rounds, lost.line, lost.skin), (1, 0, Some(Skin::Miner)));
+        run.ending = Some(Ending::TookTheSeat);
+        assert_eq!(Legacy::after(&run).line, 1);
+    }
+}

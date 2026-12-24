@@ -1,0 +1,455 @@
+//! What there is to get outside, how it breaks out of the ground, and how it gets into the bag.
+//! Everything out there is opened the same way: hit it until it gives.
+
+use bevy::prelude::*;
+
+use crate::{
+    art::{Art, Look, models::FLOOR},
+    effects::{Banner, Effects, Say, ring, spray},
+    feed::{Flying, Lands, throw},
+    ground::{Ground, Side},
+    iso::{Nudge, Pos},
+    learn::Perk,
+    player::Player,
+    rival::OnRival,
+    run::{Loot, Run},
+    sound::{By, Cue, by},
+    stops::AtStop,
+    view::Glow,
+};
+
+/// Dice for things that only have to look random.
+#[derive(Resource)]
+pub struct Chance(pub fastrand::Rng);
+
+impl Default for Chance {
+    fn default() -> Self {
+        Self(fastrand::Rng::with_seed(9))
+    }
+}
+
+/// Gives something when it is hit.
+#[derive(Component, Clone, Debug)]
+pub struct Rich {
+    pub kind: RichKind,
+    /// Blows it still takes.
+    pub left: f32,
+    /// What jumps out along the way, and at the end.
+    pub yields: Vec<Loot>,
+    /// The tile it keeps blocked.
+    pub cell: Option<IVec2>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum RichKind {
+    Coal,
+    Scrap,
+    Wood,
+    Tree,
+    Crate,
+    Locker,
+    Wreck,
+    Door,
+    Chest,
+}
+
+impl RichKind {
+    fn color(self) -> Color {
+        match self {
+            RichKind::Coal => Color::srgb(0.08, 0.09, 0.11),
+            RichKind::Scrap | RichKind::Wreck => Color::srgb(0.75, 0.5, 0.3),
+            RichKind::Wood | RichKind::Tree | RichKind::Crate => Color::srgb_u8(156, 106, 67),
+            RichKind::Locker | RichKind::Door | RichKind::Chest => Color::srgb(0.5, 0.58, 0.66),
+        }
+    }
+
+    fn cue(self) -> Cue {
+        match self {
+            RichKind::Coal => Cue::HitsCoal,
+            RichKind::Wood | RichKind::Tree | RichKind::Crate => Cue::HitsWood,
+            _ => Cue::HitsIron,
+        }
+    }
+
+    /// What stays behind.
+    fn leaves(self) -> Option<Look> {
+        match self {
+            RichKind::Coal | RichKind::Scrap | RichKind::Wood => Some(Look::Leavings),
+            RichKind::Tree => Some(Look::Stump),
+            RichKind::Locker => Some(Look::Locker { open: true }),
+            RichKind::Chest => Some(Look::Chest { open: true }),
+            RichKind::Wreck => Some(Look::Vehicle),
+            RichKind::Crate | RichKind::Door => None,
+        }
+    }
+}
+
+/// Still trembles from a blow.
+#[derive(Component)]
+pub struct Trembles(pub f32);
+
+/// Lies around or is on its way down.
+#[derive(Component)]
+pub struct Drop {
+    pub loot: Loot,
+    push: Vec2,
+    rise: f32,
+    floor: f32,
+    /// Seconds until it can be taken.
+    rests: f32,
+    /// Flies to the player.
+    comes: bool,
+    shine: f32,
+}
+
+pub fn loot_look(loot: Loot) -> Look {
+    match loot {
+        Loot::Coal => Look::Lump,
+        Loot::Scrap => Look::Cog,
+        Loot::Wood => Look::Board,
+        Loot::Ember => Look::Ember,
+        Loot::Rounds => Look::RoundsBox,
+        Loot::Flare => Look::FlareStick,
+        Loot::Drawing(_) => Look::Drawing,
+        Loot::Find(kind) => kind.make().look,
+    }
+}
+
+/// Lets something jump out of a place. `ground` says on which side of the wall it lies, without one it
+/// is in the train.
+pub fn drop_loot(
+    commands: &mut Commands,
+    art: &Art,
+    chance: &mut Chance,
+    loot: Loot,
+    tile: Vec2,
+    side: Option<Side>,
+) {
+    let side = side.unwrap_or(Side::Train);
+    let rng = &mut chance.0;
+    let push = Vec2::from_angle(rng.f32() * std::f32::consts::TAU) * (0.8 + 1.7 * rng.f32());
+    let floor = side.floor();
+    let mut drop = commands.spawn((
+        crate::InRun,
+        Drop {
+            loot,
+            push,
+            rise: 70.0 + 50.0 * rng.f32(),
+            floor,
+            rests: 0.4,
+            comes: false,
+            shine: rng.f32() * 6.0,
+        },
+        Pos {
+            tile,
+            height: floor + 8.0,
+        },
+        side.layer(),
+        Nudge(0.2),
+        art.sprite(loot_look(loot)),
+    ));
+    match side {
+        Side::Snow => drop.insert(AtStop),
+        Side::Deck => drop.insert(OnRival),
+        Side::Train => &mut drop,
+    };
+    let glow = match loot {
+        Loot::Ember => Some((Vec3::new(1.0, 0.45, 0.15), 44.0, 0.55)),
+        Loot::Drawing(_) | Loot::Find(_) => Some((Vec3::new(0.5, 0.8, 1.0), 54.0, 0.6)),
+        _ => None,
+    };
+    if let Some((color, radius, power)) = glow {
+        drop.insert((
+            crate::lamps::Soft,
+            Glow {
+                color,
+                radius,
+                power,
+                flicker: 0.2,
+                lift: 6.0,
+                in_train: false,
+                halo: None,
+            },
+        ));
+    }
+}
+
+/// A blow against everything rich in reach. Says whether it hit something.
+pub fn strike(
+    commands: &mut Commands,
+    art: &Art,
+    run: &Run,
+    ground: &mut Ground,
+    chance: &mut Chance,
+    effects: &mut Effects,
+    cues: &mut MessageWriter<By>,
+    rich: &mut Query<(Entity, &mut Rich, &Pos)>,
+    side: Side,
+    hits: impl Fn(Vec2) -> bool,
+) -> bool {
+    let mut has_hit = false;
+    let blow = 1.0 + 0.5 * run.count(Perk::Hands) as f32;
+    for (entity, mut thing, at) in rich.iter_mut().filter(|(.., at)| hits(at.tile)) {
+        has_hit = true;
+        let whole = thing.left.max(1.0);
+        thing.left -= blow;
+        let layer = side.layer();
+        let is_open = thing.left <= 0.0;
+        cues.write(By(thing.kind.cue(), 1.0 + 0.12 * (3.0 - whole).max(0.0)));
+        spray(commands, art, *at, layer, thing.kind.color(), if is_open { 22 } else { 8 });
+        effects.jolt(if is_open { 3.0 } else { 1.5 });
+        let falls = if is_open {
+            thing.yields.len()
+        } else {
+            // One piece for a blow, and the rest at the end.
+            usize::from(thing.yields.len() > 1 && thing.kind != RichKind::Locker)
+        };
+        for loot in thing.yields.drain(..falls) {
+            drop_loot(commands, art, chance, loot, at.tile, Some(side));
+        }
+        if !is_open {
+            commands.entity(entity).insert(Trembles(0.22));
+            continue;
+        }
+        effects.freeze(2);
+        cues.write(by(Cue::Breaks));
+        if let Some(cell) = thing.cell
+            && matches!(thing.kind, RichKind::Crate | RichKind::Door | RichKind::Tree)
+        {
+            ground.unblock(cell);
+        }
+        if thing.kind == RichKind::Chest {
+            ring(commands, art, *at, layer, Color::srgb(0.6, 0.85, 1.0), 1.6);
+        }
+        match thing.kind.leaves() {
+            Some(look) => {
+                commands
+                    .entity(entity)
+                    .remove::<(Rich, Trembles, crate::stops::Hides)>()
+                    .insert(art.sprite(look));
+            }
+            None => commands.entity(entity).despawn(),
+        }
+    }
+    has_hit
+}
+
+pub fn tremble(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut things: Query<(Entity, &mut Trembles, &mut Transform)>,
+) {
+    for (entity, mut trembles, mut transform) in &mut things {
+        trembles.0 -= time.delta_secs();
+        if trembles.0 <= 0.0 {
+            commands.entity(entity).remove::<Trembles>();
+            continue;
+        }
+        let swing = (trembles.0 * 75.0).sin() * trembles.0 * 14.0;
+        transform.translation.x += swing.round();
+    }
+}
+
+const GRAVITY: f32 = 380.0;
+const PULLS_FROM: f32 = 1.7;
+const TAKES_AT: f32 = 0.5;
+
+/// Things fall, bounce, and come to whoever is close.
+pub fn gather(
+    mut commands: Commands,
+    time: Res<Time>,
+    ground: Res<Ground>,
+    mut run: ResMut<Run>,
+    mut banner: ResMut<Banner>,
+    mut effects: ResMut<Effects>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    player: Single<(&Player, &Pos), Without<Drop>>,
+    mut drops: Query<(Entity, &mut Drop, &mut Pos)>,
+    mut streak: Local<(u32, f32)>,
+    mut was_full: Local<bool>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    let (player, at) = *player;
+    let side = ground.side(player.aboard);
+    let is_full = run.is_bag_full();
+    if is_full && !*was_full {
+        say.write(Say::new("The bag is full. Everything in it slows you."));
+    }
+    *was_full = is_full;
+    streak.1 -= dt;
+    if streak.1 <= 0.0 {
+        streak.0 = 0;
+    }
+    let mut room = run.bag_size().saturating_sub(run.me.bag.len());
+    for (entity, mut drop, mut pos) in &mut drops {
+        drop.rests = (drop.rests - dt).max(0.0);
+        drop.shine += dt;
+        let is_here = (drop.floor > 0.0 || side == Side::Snow)
+            && (side == Side::Snow || (pos.tile.x < crate::train::TRAIN_WIDTH) == player.aboard);
+        let goes_in = drop.loot.goes_in_the_bag() && !player.aboard;
+        let reach = PULLS_FROM
+            + if run.has(Perk::Magnet) { 2.6 } else { 0.0 }
+            + if goes_in { 0.0 } else { 0.9 };
+        let away = at.tile - pos.tile;
+        let wants = is_here && drop.rests == 0.0 && away.length() < reach && (!goes_in || room > 0);
+        if wants || drop.comes && is_here && (!goes_in || room > 0) {
+            drop.comes = true;
+            let step = away.normalize_or_zero() * (5.0 + 9.0 / away.length().max(0.4)) * dt;
+            pos.tile += step.clamp_length_max(away.length());
+            let hand = at.height + 14.0;
+            pos.height += (hand - pos.height) * (10.0 * dt).min(1.0);
+            if away.length() > TAKES_AT {
+                continue;
+            }
+            commands.entity(entity).despawn();
+            streak.0 += 1;
+            streak.1 = 1.2;
+            let pitch = 0.9 + 0.07 * streak.0.min(14) as f32;
+            take(&mut run, &mut banner, &mut effects, &mut cues, drop.loot, player.aboard, pitch);
+            if goes_in {
+                room = room.saturating_sub(1);
+            }
+            continue;
+        }
+        drop.comes = false;
+        if pos.height <= drop.floor && drop.rise <= 0.0 {
+            // A little life in what is worth most.
+            if drop.loot == Loot::Ember {
+                pos.height = drop.floor + (drop.shine * 5.0).sin().max(0.0) * 2.0;
+            }
+            continue;
+        }
+        drop.rise -= GRAVITY * dt;
+        pos.height += drop.rise * dt;
+        pos.tile = match side {
+            Side::Snow => ground.slide(pos.tile, drop.push * dt, false),
+            _ => pos.tile + drop.push * dt * 0.5,
+        };
+        if pos.height <= drop.floor {
+            pos.height = drop.floor;
+            drop.rise = if drop.rise < -60.0 { -drop.rise * 0.35 } else { 0.0 };
+            drop.push *= 0.5;
+        }
+    }
+}
+
+fn take(
+    run: &mut Run,
+    banner: &mut Banner,
+    effects: &mut Effects,
+    cues: &mut MessageWriter<By>,
+    loot: Loot,
+    aboard: bool,
+    pitch: f32,
+) {
+    match loot {
+        Loot::Coal | Loot::Wood | Loot::Scrap if !aboard => {
+            run.me.bag.push(loot);
+            cues.write(By(Cue::Taken, pitch));
+        }
+        Loot::Coal | Loot::Wood | Loot::Scrap => {
+            if let Some(stock) = run.stock(loot) {
+                *stock += 1;
+            }
+            cues.write(By(Cue::Taken, pitch));
+        }
+        Loot::Ember => {
+            cues.write(By(Cue::EmberTaken, pitch));
+            if run.take_ember() {
+                cues.write(by(Cue::LevelUp));
+                effects.jolt(3.0);
+                banner.show(format!("Level {}", run.level), "You have learnt something.");
+            }
+        }
+        Loot::Rounds => {
+            run.rounds += 8;
+            cues.write(By(Cue::Taken, 0.8));
+        }
+        Loot::Flare => {
+            run.me.flares += 1;
+            cues.write(By(Cue::Taken, 1.4));
+        }
+        Loot::Find(kind) => {
+            run.unpacked.push(kind);
+            cues.write(by(Cue::Found));
+            banner.show(kind.make().title, "Put it up at home. Press B.");
+        }
+        Loot::Drawing(recipe) => {
+            if !run.known.contains(&recipe) {
+                run.known.push(recipe);
+            }
+            cues.write(by(Cue::Found));
+            banner.show(recipe.name(), "You can make this now.");
+        }
+    }
+}
+
+/// Back in the train the bag empties itself, one piece after another.
+pub fn unload(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut run: ResMut<Run>,
+    player: Single<(&Player, &Pos)>,
+    mut next: Local<(f32, u32)>,
+) {
+    let (player, at) = *player;
+    next.0 -= time.delta_secs();
+    if !player.aboard || player.leap.is_some() || run.me.bag.is_empty() {
+        next.1 = 0;
+        return;
+    }
+    if next.0 > 0.0 {
+        return;
+    }
+    next.0 = 0.055;
+    next.1 += 1;
+    run.me.bag.sort();
+    let Some(loot) = run.me.bag.pop() else { return };
+    let side = Vec2::new(-0.9, 0.35 * ((next.1 % 5) as f32 - 2.0));
+    throw(
+        &mut commands,
+        &art,
+        Flying {
+            loot,
+            from: Pos {
+                tile: at.tile,
+                height: at.height + 24.0,
+            },
+            to: Pos {
+                tile: at.tile + side,
+                height: FLOOR + 2.0,
+            },
+            at: 0.0,
+            seconds: 0.26,
+            lands: Lands::Away,
+            pitch: 0.8 + 0.055 * next.1.min(18) as f32,
+        },
+    );
+}
+
+/// Lets everything in the bag fall, to be faster.
+pub fn drop_the_bag(
+    mut commands: Commands,
+    art: Res<Art>,
+    controls: Res<crate::controls::Controls>,
+    ground: Res<Ground>,
+    mut run: ResMut<Run>,
+    mut chance: ResMut<Chance>,
+    mut cues: MessageWriter<By>,
+    player: Single<(&Player, &Pos)>,
+) {
+    let (player, at) = *player;
+    let is_pressed = controls.of(crate::controls::Button::Drop).just;
+    if player.aboard || !is_pressed || run.me.bag.is_empty() {
+        return;
+    }
+    cues.write(by(Cue::Drop));
+    let behind = at.tile - player.facing * 2.4;
+    let side = ground.side(false);
+    for loot in std::mem::take(&mut run.me.bag) {
+        drop_loot(&mut commands, &art, &mut chance, loot, behind, Some(side));
+    }
+}
+

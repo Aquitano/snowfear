@@ -1,113 +1,33 @@
-//! The opening: the train from outside, then the man in it and a report he knows by heart. What is
-//! on screen follows from the seconds alone, so skipping only has to go to the last of them.
+//! The opening: along the train from the engine to its end, and what is behind it. What is on screen
+//! follows from the seconds alone, so skipping only has to go to the last of them.
 
-use std::f32::consts::FRAC_PI_4;
-
-use bevy::{ecs::system::SystemParam, prelude::*};
+use bevy::prelude::*;
 
 use crate::{
-    art::{Art, models::FLOOR},
-    controls::Hands,
-    effects::{Say, spray},
+    controls::{Button, Controls},
+    effects::Say,
     hud::{Message, pointer::Pointer},
     iso::{Layer, Pos},
-    player::{Player, SWING_SECONDS},
+    lamps::Soft,
+    rival::Radio,
     run::Screen,
-    sound::{By, Cue, CueAt},
-    view::{Mood, Outlook, TITLE_VIEW},
+    sound::{By, Cue, by},
+    view::{Glow, Halo, Mood, Outlook, TITLE_VIEW},
 };
 
 const RADIO: &str = "RADIO";
-const HIM: &str = "YOU";
-
-struct Beat {
-    at: f32,
-    act: Act,
-}
-
-enum Act {
-    Line {
-        /// The name of its recording. Listed in `docs/opening.md`.
-        #[expect(dead_code, reason = "there are no recordings yet")]
-        id: &'static str,
-        speaker: &'static str,
-        line: &'static str,
-    },
-    /// Heard through the frozen door.
-    Radio(Cue),
-    Shovel,
-}
-
-const fn line(at: f32, id: &'static str, speaker: &'static str, line: &'static str) -> Beat {
-    Beat {
-        at,
-        act: Act::Line { id, speaker, line },
-    }
-}
-
-const fn radio(at: f32, cue: Cue) -> Beat {
-    Beat {
-        at,
-        act: Act::Radio(cue),
-    }
-}
-
-const fn shovel(at: f32) -> Beat {
-    Beat {
-        at,
-        act: Act::Shovel,
-    }
-}
-
-const BEATS: &[Beat] = &[
-    radio(3.8, Cue::RadioOpens),
-    radio(5.2, Cue::RadioSpeaks),
-    line(5.2, "radio_01", RADIO, "Weather post. Nine o'clock report."),
-    shovel(10.8),
-    radio(11.6, Cue::RadioSpeaks),
-    line(11.6, "radio_02", RADIO, "Temperature: below scale."),
-    shovel(12.9),
-    line(14.8, "him_01", HIM, "The relief crew is expected shortly."),
-    radio(16.6, Cue::RadioSpeaks),
-    line(
-        16.6,
-        "radio_03",
-        RADIO,
-        "The relief crew is expected shortly.",
-    ),
-    shovel(18.0),
-    line(19.8, "him_02", HIM, "Mast light: out."),
-    radio(21.3, Cue::RadioSpeaks),
-    line(21.3, "radio_04", RADIO, "Mast light: on."),
-    line(26.1, "him_03", HIM, "Say that again."),
-    radio(27.9, Cue::RadioCloses),
-];
-/// Spoken as the player takes over, watched or skipped, so it has to make sense on its own.
-const LAST_LINE: &str = "Weather post. Light on. I'd like to see it.";
-const LAST_WORD_AT: f32 = 29.4;
-
-const INSIDE_AT: f32 = 10.0;
-const GOES_DARK: f32 = 0.5;
-
-const SHOVEL_SECONDS: f32 = 0.45;
-const STOVE_DOOR: Pos = Pos::new(1.0, 1.4, FLOOR);
-const LOOKS_UP_AT: f32 = 21.8;
-const TURNS_AT: f32 = 22.7;
-const TURN_STEP: f32 = 0.1;
-const WALKS_AT: f32 = 23.2;
-/// Tiles per second.
-const PACE: f32 = 2.4;
-/// From the stove to the frozen door, around the crate and the chair.
-const WAY: [Vec2; 3] = [
-    Vec2::new(1.4, 1.9),
-    Vec2::new(2.4, 3.2),
-    Vec2::new(2.4, 7.47),
-];
-/// The radio stands in the car behind the door.
-const RADIO_TILE: Vec2 = Vec2::new(2.0, 11.0);
-
-/// The hint to skip appears by then, and a second click on the title page does not count as one.
+/// Behind the last car, where nothing is but the track.
+const BEHIND: Vec2 = Vec2::new(5.0, 74.0);
+const GLIDES_UNTIL: f32 = 6.6;
+const HORN_AT: f32 = 6.0;
+const ENDS_AT: f32 = 9.6;
+/// A second click on the title page does not count as skipping.
 const SKIP_FROM: f32 = 0.8;
+const LINES: [(f32, &str); 3] = [
+    (0.9, "Keep the fire up. Do not wait for anyone."),
+    (4.4, "There is a train behind you."),
+    (7.4, "It has not stopped in nine years."),
+];
 
 #[derive(Resource, Default)]
 pub struct Opening {
@@ -121,146 +41,97 @@ impl Opening {
     }
 }
 
-struct Pose {
-    tile: Vec2,
-    facing: Vec2,
-    stride: f32,
-}
+/// The lamp of the train behind, a long way off.
+#[derive(Component)]
+pub struct FarLamp;
 
-fn pose(at: f32) -> Pose {
-    let mut walked = (at - WALKS_AT).max(0.0) * PACE;
-    let stride = walked * 2.6;
-    for leg in WAY.windows(2) {
-        let (from, to) = (leg[0], leg[1]);
-        let length = from.distance(to);
-        if walked > 0.0 && walked < length {
-            return Pose {
-                tile: from.lerp(to, walked / length),
-                facing: (to - from).normalize(),
-                stride,
-            };
-        }
-        walked -= length;
-    }
-    let has_arrived = walked >= 0.0;
-    let eighths = match at {
-        _ if has_arrived => 2.0,
-        ..LOOKS_UP_AT => -2.0,
-        ..TURNS_AT => -1.0,
-        _ => ((at - TURNS_AT) / TURN_STEP).floor().min(1.0),
-    };
-    Pose {
-        tile: WAY[if has_arrived { WAY.len() - 1 } else { 0 }],
-        facing: Vec2::from_angle(eighths * FRAC_PI_4),
-        stride: 0.0,
-    }
-}
-
-/// Along the train from the engine to the car he is in, so that only its roof goes when the picture
-/// comes back.
-fn view(at: f32) -> Option<Vec2> {
-    let share = EaseFunction::SmoothStep.sample_clamped(at / INSIDE_AT);
-    (at < INSIDE_AT).then(|| TITLE_VIEW.lerp(WAY[0], share))
-}
-
-pub fn rewind(mut opening: ResMut<Opening>) {
+pub fn rewind(mut commands: Commands, mut opening: ResMut<Opening>) {
     opening.at = 0.0;
+    commands.spawn((
+        crate::InRun,
+        FarLamp,
+        Pos::new(2.0, 92.0, 30.0),
+        Layer::NearSide,
+        Visibility::default(),
+        Soft,
+        Glow {
+            color: Vec3::new(1.0, 0.2, 0.12),
+            radius: 260.0,
+            power: 1.4,
+            flicker: 0.1,
+            lift: 0.0,
+            in_train: false,
+            halo: Some(Halo {
+                radius: 60.0,
+                power: 1.0,
+                lift: 0.0,
+            }),
+        },
+    ));
 }
 
-pub fn look_inside(mut outlook: ResMut<Outlook>) {
+pub fn look_inside(
+    mut commands: Commands,
+    mut outlook: ResMut<Outlook>,
+    mut mood: ResMut<Mood>,
+    lamps: Query<Entity, With<FarLamp>>,
+) {
     outlook.set_if_neq(Outlook(None));
-}
-
-#[derive(SystemParam)]
-pub struct Voices<'w> {
-    message: ResMut<'w, Message>,
-    say: MessageWriter<'w, Say>,
-    cues: MessageWriter<'w, By>,
-    cues_elsewhere: MessageWriter<'w, CueAt>,
+    mood.fade = 1.0;
+    for lamp in &lamps {
+        commands.entity(lamp).despawn();
+    }
 }
 
 pub fn play(
-    mut commands: Commands,
-    (art, time): (Res<Art>, Res<Time>),
-    hands: Res<Hands>,
+    time: Res<Time>,
+    controls: Res<Controls>,
     mut pointer: ResMut<Pointer>,
     mut opening: ResMut<Opening>,
-    mut voices: Voices,
+    mut message: ResMut<Message>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    mut radio: MessageWriter<Radio>,
     mut mood: ResMut<Mood>,
     mut outlook: ResMut<Outlook>,
     mut screen: ResMut<NextState<Screen>>,
-    player: Single<(&mut Player, &mut Pos)>,
+    mut lamps: Query<&mut Pos, With<FarLamp>>,
 ) {
-    let (mut player, mut pos) = player.into_inner();
-    if opening.seen {
-        mood.fade = 1.0;
-        voices
-            .say
-            .write(Say::new("Home. One car. The rest is frozen."));
+    let before = opening.at;
+    opening.at += time.delta_secs();
+    let clicked = controls.mouse.clicked;
+    let is_skipped = opening.can_be_skipped()
+        && (clicked || controls.pause || controls.confirm || controls.of(Button::Dash).just);
+    if clicked {
+        pointer.take();
+    }
+    if opening.seen || is_skipped || opening.at >= ENDS_AT {
+        if opening.seen {
+            radio.write(Radio::Begins);
+        }
+        opening.seen = true;
+        message.clear();
         screen.set(Screen::Playing);
         return;
     }
-
-    let before = opening.at;
-    opening.at += time.delta_secs();
-    let hand = &hands.0[player.who];
-    let clicked = hand.mouse.clicked;
-    let is_skipped =
-        opening.can_be_skipped() && (clicked || hand.pause || hand.hit.just || hand.confirm);
-    if is_skipped {
-        mood.fade = 1.0;
-        voices.message.clear();
-        opening.at = LAST_WORD_AT;
-        if clicked {
-            pointer.take();
-        }
-    }
     let at = opening.at;
-
-    player.swing = 0.0;
-    if !is_skipped {
-        for beat in BEATS.iter().filter(|beat| (before..at).contains(&beat.at)) {
-            match beat.act {
-                Act::Line { speaker, line, .. } => {
-                    voices.say.write(Say::by(speaker, line));
-                }
-                Act::Radio(cue) => {
-                    voices.cues_elsewhere.write(CueAt {
-                        cue,
-                        tile: RADIO_TILE,
-                    });
-                }
-                Act::Shovel => {
-                    voices.cues.write(By(player.who, Cue::Drop));
-                    let hot = Color::srgb(1.0, 0.6, 0.2);
-                    spray(&mut commands, &art, STOVE_DOOR, Layer::Train, hot, 6);
-                }
-            }
-        }
+    for (_, line) in LINES.iter().filter(|(when, _)| (before..at).contains(when)) {
+        cues.write(by(Cue::RadioSpeaks));
+        say.write(Say::by(RADIO, *line));
     }
-    let shovels = BEATS.iter().any(|beat| {
-        matches!(beat.act, Act::Shovel) && (beat.at..beat.at + SHOVEL_SECONDS).contains(&at)
-    });
-    if shovels {
-        player.swing = SWING_SECONDS;
+    if (before..at).contains(&HORN_AT) {
+        cues.write(by(Cue::HornFar));
     }
-    let Pose {
-        tile,
-        facing,
-        stride,
-    } = pose(at);
-    pos.tile = tile;
-    player.facing = facing;
-    player.stride = stride;
-
-    outlook.set_if_neq(Outlook(view(at)));
-    if at < INSIDE_AT {
-        let darkness = 1.0 - (INSIDE_AT - at) / GOES_DARK;
-        mood.fade = mood.fade.max(darkness);
+    if (before..at).contains(&(ENDS_AT - 1.0)) {
+        cues.write(by(Cue::Horn));
     }
-    if at >= LAST_WORD_AT {
-        opening.seen = true;
-        voices.say.write(Say::by(HIM, LAST_LINE));
-        screen.set(Screen::Playing);
+    let share = EaseFunction::SmoothStep.sample_clamped(at / GLIDES_UNTIL);
+    outlook.set_if_neq(Outlook(Some(TITLE_VIEW.lerp(BEHIND, share))));
+    // It comes closer while one looks.
+    for mut lamp in &mut lamps {
+        lamp.tile.y = 92.0 - 9.0 * (at / ENDS_AT).powi(3);
+    }
+    if at > ENDS_AT - 0.45 {
+        mood.fade = mood.fade.max((at - ENDS_AT + 0.45) / 0.4);
     }
 }

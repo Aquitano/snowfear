@@ -2,7 +2,8 @@
 
 use crate::{
     interact::Action,
-    run::{Destination, Journey, Run},
+    learn::Recipe,
+    run::{Journey, Run, Socket},
     train::{CARS, Kind},
 };
 
@@ -13,61 +14,95 @@ pub struct Goal {
     pub place: Option<Action>,
 }
 
-pub fn goal(run: &Run, who: usize, aboard: bool) -> Goal {
-    let person = &run.crew[who];
+/// What something unfinished still takes, in words.
+pub fn missing(run: &Run, socket: Socket) -> Option<String> {
+    let (cost, paid) = run.project(socket)?;
+    Some(match (cost.wood - paid.wood, cost.scrap - paid.scrap) {
+        (wood, 0) => format!("{wood} wood"),
+        (0, scrap) => format!("{scrap} scrap"),
+        (wood, scrap) => format!("{wood} wood, {scrap} scrap"),
+    })
+}
+
+pub fn goal(run: &Run, aboard: bool) -> Goal {
     let to = |line: &str, place: Action| Goal {
         line: line.into(),
-        place: (run.trips < 2).then_some(place),
+        place: (run.trips < 3).then_some(place),
     };
-    let only = |line: &str| Goal {
-        line: line.into(),
-        place: None,
-    };
-    let is_new = run.trips == 0;
-    let has = |kind: Kind| run.belongings.iter().any(|thing| thing.kind == kind);
-    match run.journey {
-        _ if aboard && person.is_wounded => Goal {
-            line: "You're bleeding. Burn it shut at the stove.".into(),
+    let only = |line: String| Goal { line, place: None };
+    if run.is_lied_to {
+        return only("Turn around.".into());
+    }
+    if run.rival.phase.is_some() {
+        return match (run.rival.is_beside(), aboard) {
+            (true, false) if run.rival.is_last() => only("Kill him.".into()),
+            (true, false) => Goal {
+                line: "Cut the last car loose. Then jump back.".into(),
+                place: Some(Action::Coupling),
+            },
+            (true, true) if run.rival.is_last() => only("He is over there. Kill him.".into()),
+            (true, true) => to("Hold them off, or jump over.", Action::StepOut),
+            _ => only("Get ready.".into()),
+        };
+    }
+    if aboard && run.me.is_wounded {
+        return Goal {
+            line: "You bleed. Hold E at the stove.".into(),
             place: Some(Action::Stove),
-        },
-        _ if !aboard && person.is_wounded => only("You're bleeding. Get to a fire."),
-        Journey::Docked(_) if run.is_stranded(&person.bag) => {
-            only("Not enough coal to leave. Find some.")
-        }
-        _ if !aboard && person.is_bag_full() => to("Bag full. Return to the train.", Action::Board),
-        _ if !aboard && run.trips >= 2 => Goal::default(),
-        _ if !aboard && person.bag.is_empty() => only("Find wood and coal."),
-        _ if !aboard => to("Return to the train.", Action::Board),
-        Journey::Docked(_) if is_new => to("Go outside. Find wood and coal.", Action::StepOut),
-        Journey::Docked(_) => to("Go outside.", Action::StepOut),
-        _ if !run.unpacked.is_empty() => only("Put up what you found. Press B."),
-        _ if !has(Kind::Bunk) && run.wood >= Kind::Bunk.make().cost.wood => {
-            only("Build a bunk. Press B.")
-        }
-        _ if !has(Kind::Stool) && run.wood >= Kind::Stool.make().cost.wood => {
-            only("Build a stool. Press B.")
-        }
-        Journey::Rolling if is_new => to("Set a route.", Action::RouteTable),
-        _ if !has(Kind::Bunk) => only("A bunk takes 4 wood."),
-        _ if (1..run.cars_open).any(|car| !run.is_heated(car)) => {
-            let scrap = Kind::Stove.make().cost.scrap;
-            only(&format!(
-                "Too cold back there. A stove takes {scrap} scrap."
-            ))
-        }
-        _ if run.cars_open < CARS => {
-            let left = run.door_still_takes();
-            let car = run.cars_open + 1;
-            only(&match (left.wood, left.scrap) {
-                (wood, 0) => format!("Open car {car}. {wood} wood to go."),
-                (0, scrap) => format!("Open car {car}. {scrap} scrap to go."),
-                (wood, scrap) => format!("Open car {car}. {wood} wood, {scrap} scrap to go."),
+        };
+    }
+    let unfinished = run
+        .belongings
+        .iter()
+        .find(|thing| !thing.is_built())
+        .map(|thing| (thing.kind.make().name, Socket::Thing(thing.id)))
+        .or_else(|| {
+            [Kind::Workbench, Kind::Stand].into_iter().find_map(|bench| {
+                let job = run.job(bench)?;
+                Some((job.recipe.name(), Socket::Job(bench)))
             })
+        })
+        .and_then(|(name, socket)| Some((name, missing(run, socket)?)));
+    if !aboard {
+        return match unfinished {
+            _ if run.rival.is_here => to("Get aboard.", Action::Board),
+            _ if run.is_bag_full() => to("Bag full. Take it home.", Action::Board),
+            Some((name, missing)) => only(format!("For the {name}: {missing}.")),
+            None if run.trips == 0 => only("Hit heaps, trees and crates. Bring coal and wood.".into()),
+            None => Goal::default(),
+        };
+    }
+    let is_docked = matches!(run.journey, Journey::Docked(_));
+    match unfinished {
+        _ if run.heat < 14.0 && run.coal > 0 => to("The fire is dying. Throw coal in.", Action::Stove),
+        _ if run.trips == 0 && !is_docked => {
+            to("Click the stove to throw coal in.", Action::Stove)
         }
-        _ if !run.plough => only(&format!("Repair the plough. {} scrap.", run.plough_scrap())),
-        _ => only(&format!(
-            "Cross the Gap. {} coal.",
-            run.coal_cost(Destination::Gap)
-        )),
+        Some((name, missing)) => only(format!("Click the {name}: {missing}.")),
+        _ if !run.unpacked.is_empty() => only("Put up what you found. Press B.".into()),
+        _ if run.belongings.len() == 1 && run.wood + run.scrap > 0 => {
+            only("Draw a workbench. Press B.".into())
+        }
+        _ if is_docked && run.trips == 0 && run.wood == 0 => {
+            to("Go outside.", Action::StepOut)
+        }
+        _ if run.has_built(Kind::Workbench) && !run.has_made(Recipe::Nailer) => {
+            to("Make a gun at the workbench.", Action::Bench)
+        }
+        _ if run.plans.contains(&Kind::Press) && !run.has_built(Kind::Press) => {
+            only("Draw a round press. Press B.".into())
+        }
+        _ if run.plans.contains(&Kind::Stand) && !run.has_built(Kind::Stand) => {
+            only("Draw a gun stand. Press B.".into())
+        }
+        _ if is_docked => to("Choose the next stop.", Action::RouteTable),
+        _ if run.cars_open < CARS => {
+            let missing = missing(run, Socket::Door).unwrap_or_default();
+            only(format!("Open car {}: {missing}.", run.cars_open + 1))
+        }
+        _ => only(match run.rival.cars {
+            1 => "Stop the train behind you.".into(),
+            cars => format!("Stop the train behind you. {cars} cars left."),
+        }),
     }
 }

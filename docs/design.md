@@ -1,8 +1,8 @@
 # Design notes after the second pass
 
-The loop has changed since these were written. You now start with an empty car, build and place things yourself, and lose everything when all players die. What the game does today is in [playtest.md](playtest.md). Where the two disagree, that one is right. The kit page, the key and the prices below are gone.
+These notes belong to an earlier version. The loop has changed completely since: a second train follows you, and the way to win is to take it apart. What the game does today is in [playtest.md](playtest.md). Where the two disagree, that one is right.
 
-These notes give away the whole prototype. Three designers looked at it independently, one at the rules and numbers, one at suspicion, one by playing. This is what they agree on, where they differ, and what I decided. Nothing below the section "Later" was built then. One passenger is in the game by now, and so is playing with two, which has [its own notes](coop.md).
+These notes give away the whole prototype. Three designers looked at it independently, one at the rules and numbers, one at suspicion, one by playing. This is what they agree on, where they differ, and what I decided. Nothing below the section "Later" was built then. The passenger and playing with two were built later and are not part of this version.
 
 ## Why a wrong chair works
 
@@ -72,7 +72,7 @@ A wrong person is not badly made. They are late. They know you up to a certain e
 
 Being wrong hurts both ways. If you put off a real person, nobody watches while you sleep. If you keep a wrong one, every report from their watch is worthless.
 
-**Smallest test, before any system.** A first version of this is in the game now, with one woman who waits at the second stop. `playtest.md` says how it works. The original sketch: After the second trip one person sits in the workshop. A coin decides what they are. E gives their own words and no verdict. Their breath shows at the open door, or it does not. One belonging has moved while you slept, or not. At the next two stops you let them stay or put them off. It works if two of three players go back to check something and can name what they saw.
+**Smallest test, before any system.** After the second trip one person sits in the workshop. A coin decides what they are. E gives their own words and no verdict. Their breath shows at the open door, or it does not. One belonging has moved while you slept, or not. At the next two stops you let them stay or put them off. It works if two of three players go back to check something and can name what they saw.
 
 What the code should respect until then: one thing aboard at a time, a disguise that can point at a person as well as a belonging, and boarding, tunnel and sleep as the only moments when it acts.
 

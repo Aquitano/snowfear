@@ -1,131 +1,310 @@
+//! Everything that comes at the player. All of them warn before they strike, and whoever hits them in
+//! that moment throws them off their feet.
+
 use bevy::prelude::*;
 
 use crate::{
+    arms::{Gun, bleed_out, spawn_in_hand, spawn_nail},
     art::{Art, Look, models::FLOOR},
-    blood::{Blood, bleed, leave_stain},
-    controls::Controls,
-    effects::{Effects, Say, spray},
-    gear::{BurningCan, Gear},
-    ground::Ground,
+    blood::{Blood, leave_stain},
+    effects::{Effects, Particle, Say, Settles, flash},
+    ground::{Ground, Side},
     haunt::Intruder,
-    iso::{Layer, Pos, by_place},
-    menu::Menus,
-    player::{BurningFlare, Player, direction_index, drop_loot},
-    run::{Journey, Loot, NAMES, Run},
+    iso::{Layer, Nudge, Pos, by_place},
+    journey::Motion,
+    learn::Perk,
+    loot::{Chance, drop_loot},
+    player::{BurningFlare, Player, direction_index, hurt},
+    rival::{DECK_X, OnRival, Radio},
+    run::{Ending, Journey, Loot, Run},
     sound::{By, Cue, CueAt},
+    stops::AtStop,
     traces::Treads,
+    train::{CAR_PITCH, TRAIN_WIDTH, car_start},
 };
 
-#[derive(Component, Debug)]
-pub struct Stranger {
-    pub aboard: bool,
-    /// The player whose looks it has taken, until something touches it.
-    pub coat: Option<usize>,
-    health: i32,
-    mood: Mood,
-    facing: Vec2,
-    stride: f32,
-    goal: Option<Vec2>,
-    think_in: f32,
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Breed {
+    Walker,
+    /// On all fours. Fast, and jumps.
+    Crawler,
+    /// Slow until it charges.
+    Brute,
+    /// Keeps away and fires nails.
+    Shooter,
+    /// Looks like the player, and only moves while nobody looks.
+    Double,
+    /// Drives the train behind.
+    Driver,
+}
+
+struct Traits {
+    health: f32,
+    /// Tiles per second.
+    speed: f32,
+    /// Seconds of warning.
+    winds: f32,
+    /// In tiles.
+    reach: f32,
+    damage: f32,
+    embers: u32,
+    /// 1 takes the full push of a blow.
+    light: f32,
+    girth: f32,
+}
+
+impl Breed {
+    fn traits(self) -> Traits {
+        match self {
+            Breed::Walker => Traits {
+                health: 12.0,
+                speed: 2.85,
+                winds: 0.5,
+                reach: 1.1,
+                damage: 15.0,
+                embers: 2,
+                light: 1.0,
+                girth: 0.55,
+            },
+            Breed::Crawler => Traits {
+                health: 6.0,
+                speed: 4.1,
+                winds: 0.38,
+                reach: 2.6,
+                damage: 9.0,
+                embers: 1,
+                light: 1.3,
+                girth: 0.55,
+            },
+            Breed::Brute => Traits {
+                health: 58.0,
+                speed: 1.9,
+                winds: 0.75,
+                reach: 1.5,
+                damage: 30.0,
+                embers: 7,
+                light: 0.25,
+                girth: 0.8,
+            },
+            Breed::Shooter => Traits {
+                health: 11.0,
+                speed: 2.5,
+                winds: 0.8,
+                reach: 9.0,
+                damage: 12.0,
+                embers: 3,
+                light: 1.0,
+                girth: 0.55,
+            },
+            Breed::Double => Traits {
+                health: 26.0,
+                speed: 5.2,
+                winds: 0.12,
+                reach: 1.0,
+                damage: 34.0,
+                embers: 8,
+                light: 0.0,
+                girth: 0.5,
+            },
+            Breed::Driver => Traits {
+                health: 210.0,
+                speed: 3.1,
+                winds: 0.6,
+                reach: 9.0,
+                damage: 14.0,
+                embers: 0,
+                light: 0.2,
+                girth: 0.55,
+            },
+        }
+    }
+
+    /// What a wave pays for it.
+    pub fn price(self) -> u32 {
+        match self {
+            Breed::Crawler => 1,
+            Breed::Walker => 2,
+            Breed::Shooter => 3,
+            Breed::Brute => 7,
+            Breed::Double | Breed::Driver => 99,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 enum Mood {
+    /// Stands in line until something wakes it.
+    Waiting,
     Idle(f32),
     Hunting,
-    Reaching(f32),
-    /// Steps back after a blow of its own. It is on its guard.
+    Winding(f32),
+    /// Goes straight on, whatever is in the way.
+    Rushing(f32, Vec2),
+    /// So many nails are still to come.
+    Firing(f32, u32),
+    /// Steps back after a blow of its own.
     Circling(f32),
-    /// Has a player by the shoulders, for so many seconds more.
-    Holding(f32, usize),
-    Stunned(f32),
+    Reeling(f32),
+    /// Takes something in the train apart.
+    Wrecking(f32),
 }
 
-/// What a hit does to a stranger.
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Blow {
-    Throws,
-    Lands,
-    /// It was on its guard, and grabs before whoever swung is ready again.
-    Glances,
+/// From one train to the other.
+#[derive(Clone, Copy, Debug)]
+pub struct Leap {
+    pub from: Vec2,
+    pub to: Vec2,
+    /// 0 to 1.
+    pub at: f32,
+    pub seconds: f32,
+    /// On which side it ends.
+    pub aboard: bool,
 }
 
-const SIGHT: f32 = 6.5;
-const LOSES_SIGHT: f32 = 11.0;
-const FLARE_FEAR: f32 = 4.2;
+impl Leap {
+    pub const HIGHEST: f32 = 26.0;
+
+    /// Goes on, and returns where that is and whether it is over.
+    pub fn go_on(&mut self, dt: f32) -> (Pos, bool) {
+        self.at = (self.at + dt / self.seconds).min(1.0);
+        let up = (self.at * std::f32::consts::PI).sin() * Self::HIGHEST;
+        let pos = Pos {
+            tile: self.from.lerp(self.to, self.at),
+            height: FLOOR + up,
+        };
+        (pos, self.at >= 1.0)
+    }
+}
+
+#[derive(Component, Debug)]
+pub struct Stranger {
+    pub breed: Breed,
+    pub aboard: bool,
+    pub facing: Vec2,
+    /// Seconds for which it still burns.
+    pub burns: f32,
+    health: f32,
+    mood: Mood,
+    stride: f32,
+    goal: Option<Vec2>,
+    think_in: f32,
+    shove: Vec2,
+    /// Turns white for a moment when it is hit.
+    flinch: f32,
+    leap: Option<Leap>,
+    /// How many times it has fired since it last rushed.
+    bursts: u32,
+    has_called: bool,
+}
+
+const SIGHT: f32 = 7.0;
+const LOSES_SIGHT: f32 = 14.0;
+const FLARE_FEAR: f32 = 4.0;
 /// How far away fresh blood draws it.
-const SMELLS_BLOOD: f32 = 7.0;
-/// How far a fire can is seen, and how close they come to it.
-const FIRE_LURE: f32 = 9.0;
-const FIRE_CIRCLE: f32 = 2.4;
-/// Nearly as fast as somebody with an empty bag, and faster than anybody with three things in it.
-pub const HUNTING_SPEED: f32 = 3.15;
-const SPEED_ABOARD: f32 = 2.7;
-const TRACKING_SPEED: f32 = 2.2;
-const GRAB_REACH: f32 = 1.05;
-/// It draws back its arm for this long. A blow in that time throws it off, and no other does.
-pub const REACH_SECONDS: f32 = 0.5;
-const LUNGE_SPEED: f32 = 1.7;
-const CIRCLING_SECONDS: f32 = 0.9;
-/// Whoever is still hitting it by then has hit it once too often.
-const GETTING_UP_SECONDS: f32 = 0.5;
-const GRAB_COLD: f32 = 20.0;
-const HEALTH: i32 = 14;
-/// Left alone with it, being held costs about as much as being grabbed does without a partner.
-const HOLD_SECONDS: f32 = 2.4;
-const HOLD_COLD_PER_SECOND: f32 = 11.0;
-/// After being let go nobody gets hold of the same player for this long. Without it two strangers
-/// could pass someone from one to the other until they fall.
-const SLIPS_SECONDS: f32 = 1.6;
+const SMELLS_BLOOD: f32 = 9.0;
+const RUSHES: f32 = 8.0;
+const LEAP_SECONDS: f32 = 0.5;
+const WRECKS_IN: f32 = 4.0;
 pub const BLACK_BLOOD: Color = Color::srgb(0.13, 0.015, 0.03);
 
 impl Stranger {
-    pub fn take_hit(&mut self, damage: i32) -> Blow {
-        self.coat = None;
-        let (weight, blow, mood) = match self.mood {
-            Mood::Reaching(_) | Mood::Holding(..) => (3, Blow::Throws, Mood::Stunned(1.4)),
-            Mood::Stunned(_) => (1, Blow::Lands, self.mood),
-            _ => (1, Blow::Glances, Mood::Reaching(REACH_SECONDS)),
-        };
-        self.health -= damage * weight;
-        self.mood = mood;
-        blow
+    pub fn health_share(&self) -> f32 {
+        (self.health / self.breed.traits().health).clamp(0.0, 1.0)
     }
 
-    /// Whether a blow now would throw it off.
-    #[cfg(test)]
-    pub fn is_open_to_a_blow(&self) -> bool {
-        matches!(self.mood, Mood::Reaching(_))
+    pub fn set_health(&mut self, health: f32) {
+        self.health = health;
+    }
+
+    pub fn health(&self) -> f32 {
+        self.health
+    }
+
+    pub fn most_health(breed: Breed) -> f32 {
+        breed.traits().health
+    }
+
+    /// Whether it is after somebody, or would be.
+    pub fn is_awake(&self) -> bool {
+        self.mood != Mood::Waiting && self.health > 0.0
     }
 
     pub fn is_hunting(&self) -> bool {
-        matches!(
-            self.mood,
-            Mood::Hunting | Mood::Reaching(_) | Mood::Holding(..) | Mood::Circling(_)
-        )
+        !matches!(self.mood, Mood::Waiting | Mood::Idle(_)) && self.health > 0.0
+    }
+
+    pub fn can_be_hurt(&self) -> bool {
+        self.health > 0.0
+    }
+
+    /// Whether a blow now would throw it off its feet.
+    pub fn is_open(&self) -> bool {
+        matches!(self.mood, Mood::Winding(_)) && self.breed != Breed::Double
+    }
+
+    pub fn girth(&self) -> f32 {
+        self.breed.traits().girth
+    }
+
+    pub fn wait(mut self) -> Self {
+        self.mood = Mood::Waiting;
+        self
+    }
+
+    pub fn hunt_at_once(mut self) -> Self {
+        self.mood = Mood::Hunting;
+        self
+    }
+
+    pub fn wake(&mut self) {
+        if self.mood == Mood::Waiting {
+            self.mood = Mood::Hunting;
+        }
+    }
+
+    pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool) {
+        let traits = self.breed.traits();
+        self.health -= damage;
+        self.flinch = 0.09;
+        self.shove += push * traits.light;
+        if is_thrown && self.breed != Breed::Driver {
+            self.mood = Mood::Reeling(1.1);
+        } else if matches!(self.mood, Mood::Waiting | Mood::Idle(_)) {
+            self.mood = Mood::Hunting;
+        } else if traits.light >= 1.0 && matches!(self.mood, Mood::Hunting | Mood::Circling(_)) {
+            // The light ones stagger from anything.
+            self.mood = Mood::Reeling(0.16);
+        }
+    }
+
+    pub fn shows_gun(&self) -> bool {
+        matches!(self.breed, Breed::Shooter | Breed::Driver) && self.leap.is_none()
+    }
+
+    pub fn gun(&self) -> Gun {
+        match self.breed {
+            Breed::Driver => Gun::Organ,
+            _ => Gun::Longarm,
+        }
     }
 }
 
-/// It stands among the players and waits to be counted.
-pub fn wear_coat(stranger: &mut Stranger, who: usize) {
-    stranger.coat = Some(who);
-    stranger.mood = Mood::Stunned(1.8);
-}
-
-pub fn new_stranger(aboard: bool) -> Stranger {
+pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
     Stranger {
+        breed,
         aboard,
-        coat: None,
-        health: HEALTH,
-        mood: if aboard {
-            Mood::Stunned(0.9)
-        } else {
-            Mood::Idle(1.0)
-        },
         facing: Vec2::Y,
+        burns: 0.0,
+        health: breed.traits().health,
+        mood: if aboard { Mood::Reeling(0.6) } else { Mood::Idle(1.0) },
         stride: 0.0,
         goal: None,
         think_in: 0.0,
+        shove: Vec2::ZERO,
+        flinch: 0.0,
+        leap: None,
+        bursts: 0,
+        has_called: false,
     }
 }
 
@@ -133,29 +312,57 @@ pub fn spawn_stranger(
     commands: &mut Commands,
     art: &Art,
     tile: Vec2,
+    height: f32,
     stranger: Stranger,
 ) -> Entity {
-    let aboard = stranger.aboard;
-    commands
+    let layer = if stranger.aboard {
+        Layer::Train
+    } else {
+        Layer::NearSide
+    };
+    let has_gun = matches!(stranger.breed, Breed::Shooter | Breed::Driver);
+    let entity = commands
         .spawn((
             crate::InRun,
             stranger,
             Treads::default(),
-            Pos {
-                tile,
-                height: if aboard { FLOOR } else { 0.0 },
-            },
-            if aboard {
-                Layer::Train
-            } else {
-                Layer::NearSide
-            },
+            Pos { tile, height },
+            layer,
             art.sprite(Look::Stranger {
                 direction: 2,
                 frame: 0,
             }),
         ))
-        .id()
+        .id();
+    if has_gun {
+        spawn_in_hand(commands, art, Some(entity));
+    }
+    entity
+}
+
+/// Spends what a wave may cost on whatever the round has got to.
+pub fn choose_wave(rng: &mut fastrand::Rng, mut budget: u32, rank: u32) -> Vec<Breed> {
+    let mut open = vec![Breed::Crawler, Breed::Walker];
+    if rank >= 1 {
+        open.push(Breed::Shooter);
+    }
+    if rank >= 2 {
+        open.push(Breed::Brute);
+    }
+    let mut wave = Vec::new();
+    while budget > 0 {
+        let affordable: Vec<Breed> = open
+            .iter()
+            .copied()
+            .filter(|breed| breed.price() <= budget)
+            .collect();
+        let Some(breed) = rng.choice(&affordable).copied() else {
+            break;
+        };
+        budget -= breed.price();
+        wave.push(breed);
+    }
+    wave
 }
 
 fn nearest<'a>(places: impl Iterator<Item = &'a Pos>, to: Vec2, within: f32) -> Option<Vec2> {
@@ -166,261 +373,534 @@ fn nearest<'a>(places: impl Iterator<Item = &'a Pos>, to: Vec2, within: f32) -> 
         .map(|place| place.tile)
 }
 
+fn is_looked_at(player: &Player, from: Vec2, at: Vec2) -> bool {
+    (at - from).normalize_or_zero().dot(player.facing) > 0.25
+}
+
 pub fn hunt(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
     ground: Res<Ground>,
+    motion: Res<Motion>,
     mut run: ResMut<Run>,
+    mut chance: ResMut<Chance>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
-    (mut cues, mut cues_there): (MessageWriter<By>, MessageWriter<CueAt>),
-    mut menus: ResMut<Menus>,
-    mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
+    (mut cues, mut cues_there, mut radio): (
+        MessageWriter<By>,
+        MessageWriter<CueAt>,
+        MessageWriter<Radio>,
+    ),
+    player: Single<(&mut Player, &Pos), Without<Stranger>>,
     flares: Query<&Pos, (With<BurningFlare>, Without<Stranger>)>,
-    fires: Query<&Pos, (With<BurningCan>, Without<Stranger>)>,
     trail: Query<(&Blood, &Pos), Without<Stranger>>,
-    mut strangers: Query<(Entity, &mut Stranger, &mut Pos)>,
+    mut strangers: Query<(Entity, &mut Stranger, &mut Pos, &mut Layer)>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    let together = run.is_together();
-    let is_aboard = strangers.iter().any(|(_, stranger, _)| stranger.aboard);
-    for (mut player, _) in &mut players {
-        player.held = false;
-        player.is_threatened = player.aboard && is_aboard;
+    if dt == 0.0 {
+        return;
     }
-    let docked = matches!(run.journey, Journey::Docked(_));
-    let on_their_feet: Vec<usize> = players
+    let (mut player, at) = player.into_inner();
+    let at = *at;
+    let is_beside = run.rival.is_beside();
+    let is_docked = matches!(run.journey, Journey::Docked(_));
+    player.is_threatened = player.aboard
+        && strangers
+            .iter()
+            .any(|(_, other, ..)| other.aboard && other.is_awake());
+    let crowd: Vec<(Entity, Vec2)> = strangers
         .iter()
-        .filter(|(player, _)| player.is_up())
-        .map(|(player, _)| player.who)
+        .map(|(entity, _, pos, _)| (entity, pos.tile))
         .collect();
-    let in_order = strangers.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
-    for (entity, mut stranger, mut pos) in in_order {
-        // While the train brakes or pulls away, the stop is not where its map says.
-        if !stranger.aboard && !docked {
+    let mut calls = 0;
+    for (entity, mut other, mut pos, mut layer) in &mut strangers {
+        let traits = other.breed.traits();
+        let side = ground.side(other.aboard);
+        // While a train brakes or pulls up, what is outside is not where the maps say.
+        if !other.aboard && !is_docked && !is_beside {
             continue;
         }
-        if stranger.health <= 0 {
-            cues_there.write(CueAt {
-                cue: Cue::StrangerFalls,
-                tile: pos.tile,
-            });
+        if let Some(leap) = &mut other.leap {
+            let (place, is_over) = leap.go_on(dt);
+            let aboard = leap.aboard;
+            *pos = place;
+            layer.set_if_neq(Layer::NearSide);
+            if is_over {
+                other.leap = None;
+                other.aboard = aboard;
+                other.mood = Mood::Circling(0.15);
+                let side = ground.side(aboard);
+                layer.set_if_neq(side.layer());
+                pos.height = side.floor();
+                commands.entity(entity).remove::<OnRival>();
+                effects.jolt(2.5);
+                cues_there.write(CueAt {
+                    cue: Cue::Lands,
+                    tile: pos.tile,
+                });
+            }
+            continue;
+        }
+        if other.burns > 0.0 {
+            other.burns -= dt;
+            other.health -= 2.6 * dt;
+            if chance.0.f32() < dt * 14.0 {
+                let around = Vec2::from_angle(chance.0.f32() * 6.3) * 0.25;
+                let fire = Pos {
+                    tile: pos.tile + around,
+                    height: pos.height + 10.0 + chance.0.f32() * 22.0,
+                };
+                commands.spawn((
+                    crate::effects::speck(&art, Color::srgb(1.6, 0.7, 0.2), 2.0),
+                    Particle {
+                        drift: around,
+                        rise: 30.0,
+                        gravity: -20.0,
+                        left: 0.4,
+                    },
+                    fire,
+                    *layer,
+                    Nudge(1.0),
+                ));
+            }
+        }
+        if other.health <= 0.0 {
+            die(
+                &mut commands,
+                &art,
+                &mut run,
+                &mut chance,
+                &mut effects,
+                &mut say,
+                &mut cues_there,
+                other.breed,
+                *pos,
+                side,
+            );
+            if other.breed == Breed::Driver {
+                run.ending = Some(Ending::TookTheSeat);
+            }
             commands.entity(entity).despawn();
-            let layer = if stranger.aboard {
-                Layer::Train
-            } else {
-                Layer::NearSide
-            };
-            spray(&mut commands, &art, *pos, layer, BLACK_BLOOD, 60);
-            leave_stain(&mut commands, &art, *pos, layer, BLACK_BLOOD);
-            effects.jolt_all(4.0);
-            if stranger.aboard {
-                if matches!(run.intruder, Some(Intruder::Loose { .. })) {
-                    run.drive_out();
-                }
-                say.write(Say::new("It comes apart. What it ate is still in there."));
-            } else {
-                for (loot, aside) in [(Loot::Coal, 0.3), (Loot::Scrap, -0.3)] {
-                    drop_loot(&mut commands, &art, loot, pos.tile + Vec2::new(aside, 0.1));
-                }
-            }
             continue;
         }
+        other.flinch = (other.flinch - dt).max(0.0);
+        if other.shove.length() > 0.2 {
+            pos.tile = ground.slide(pos.tile, other.shove * dt, other.aboard);
+            let slows = (-9.0 * dt).exp();
+            other.shove *= slows;
+        }
 
-        // It does not care about those who have fallen already.
-        let prey = players
-            .iter()
-            .filter(|(player, _)| player.aboard == stranger.aboard && player.is_up())
-            .map(|(player, at)| (player.who, at.tile, at.tile.distance(pos.tile)))
-            .min_by(|(who_a, _, a), (who_b, _, b)| a.total_cmp(b).then(who_a.cmp(who_b)));
-        let distance = prey.map_or(f32::INFINITY, |(.., distance)| distance);
-        let (flare, fire) = if stranger.aboard {
-            (None, None)
-        } else {
-            (
-                nearest(flares.iter(), pos.tile, FLARE_FEAR),
-                nearest(fires.iter(), pos.tile, FIRE_LURE),
-            )
-        };
+        let sees = player.aboard == other.aboard && player.leap.is_none();
+        let away = at.tile - pos.tile;
+        let distance = if sees { away.length() } else { f32::INFINITY };
+        let across = away.length();
+        let towards = away.normalize_or(Vec2::Y);
 
-        // Along the trail towards whoever has left it.
-        let scent = trail
-            .iter()
-            .filter(|(_, at)| (0.5..SMELLS_BLOOD).contains(&at.tile.distance(pos.tile)))
-            .max_by(|(a, at_a), (b, at_b)| a.left.total_cmp(&b.left).then(by_place(at_a, at_b)))
-            .map(|(_, at)| at.tile);
-
-        stranger.think_in -= dt;
-        let mut speed = 0.0;
-        stranger.mood = match stranger.mood {
-            Mood::Stunned(left) if left > 0.0 => Mood::Stunned(left - dt),
-            Mood::Stunned(_) if stranger.aboard || distance < SIGHT => {
-                Mood::Circling(GETTING_UP_SECONDS)
+        if other.breed == Breed::Double {
+            // It holds still while somebody looks, unless the lights are out.
+            let is_seen = is_looked_at(&player, at.tile, pos.tile) && effects.dark <= 0.0;
+            if other.flinch > 0.08 {
+                effects.dark = effects.dark.max(0.35);
             }
-            Mood::Stunned(_) => Mood::Idle(0.0),
-            Mood::Circling(left) if left > 0.0 => {
-                if let Some((_, at, _)) = prey {
-                    let away = (pos.tile - at).normalize_or(Vec2::X);
-                    let around = (away + away.perp() * 0.8).normalize();
-                    pos.tile = ground.slide(pos.tile, around * 1.5 * dt, stranger.aboard);
-                    stranger.facing = -away;
-                    stranger.stride += dt * 5.0;
+            other.facing = towards;
+            if is_seen && sees {
+                other.stride = 0.0;
+                continue;
+            }
+        }
+
+        let flare = match other.aboard {
+            true => None,
+            false => nearest(flares.iter(), pos.tile, FLARE_FEAR),
+        };
+        other.think_in -= dt;
+        let mut speed = 0.0;
+        let is_ranged = matches!(other.breed, Breed::Shooter | Breed::Driver);
+        let reach = traits.reach;
+        // Those on the other train want to get over, or fire from where they are.
+        let must_cross = side == Side::Deck && player.aboard && is_beside;
+        other.mood = match other.mood {
+            Mood::Waiting => {
+                if motion.storm > 0.5 || distance < 1.6 {
+                    calls += 1;
+                    Mood::Hunting
+                } else {
+                    Mood::Waiting
                 }
+            }
+            Mood::Reeling(left) if left > 0.0 => Mood::Reeling(left - dt),
+            Mood::Reeling(_) => Mood::Hunting,
+            Mood::Circling(left) if left > 0.0 => {
+                let around = (-towards + towards.perp() * 0.8).normalize();
+                pos.tile = ground.slide(pos.tile, around * 1.6 * dt, other.aboard);
+                other.facing = towards;
+                other.stride += dt * 5.0;
                 Mood::Circling(left - dt)
             }
             Mood::Circling(_) => Mood::Hunting,
-            _ if flare.is_some() => {
-                let away = pos.tile - flare.unwrap_or(pos.tile);
-                pos.tile = ground.slide(
-                    pos.tile,
-                    away.normalize_or(Vec2::X) * 3.2 * dt,
-                    stranger.aboard,
-                );
-                stranger.facing = away;
-                stranger.stride += dt * 8.0;
-                Mood::Idle(1.5)
+            _ if flare.is_some() && other.breed != Breed::Driver => {
+                let flee = pos.tile - flare.unwrap_or(pos.tile);
+                let step = flee.normalize_or(Vec2::X) * 3.4 * dt;
+                pos.tile = ground.slide(pos.tile, step, other.aboard);
+                other.facing = flee;
+                other.stride += dt * 8.0;
+                Mood::Idle(0.6)
             }
-            Mood::Reaching(left) if left > 0.0 => {
-                if let Some((_, at, _)) = prey.filter(|_| distance > 0.7) {
-                    let way = (at - pos.tile).normalize_or_zero();
-                    pos.tile = ground.slide(pos.tile, way * LUNGE_SPEED * dt, stranger.aboard);
-                    stranger.facing = way;
+            Mood::Winding(left) if left > 0.0 => {
+                other.facing = towards;
+                Mood::Winding(left - dt)
+            }
+            Mood::Winding(_) if must_cross && !is_ranged => {
+                other.leap = Some(Leap {
+                    from: pos.tile,
+                    to: Vec2::new(TRAIN_WIDTH - 0.7, pos.tile.y),
+                    at: 0.0,
+                    seconds: LEAP_SECONDS,
+                    aboard: true,
+                });
+                cues_there.write(CueAt {
+                    cue: Cue::Leaps,
+                    tile: pos.tile,
+                });
+                Mood::Hunting
+            }
+            Mood::Winding(_) => match other.breed {
+                Breed::Shooter => Mood::Firing(0.0, 1),
+                Breed::Driver if other.bursts >= 2 && sees => {
+                    other.bursts = 0;
+                    Mood::Rushing(0.5, towards)
                 }
-                Mood::Reaching(left - dt)
-            }
-            Mood::Reaching(_) => {
-                stranger.coat = None;
-                let caught = prey.filter(|_| distance < GRAB_REACH + 0.25);
-                match caught.and_then(|(who, ..)| find(&mut players, who)) {
-                    Some((player, _)) if together && player.slips_for > 0.0 => Mood::Stunned(1.1),
-                    Some((mut player, _)) if together => {
-                        player.slips_for = SLIPS_SECONDS;
-                        cues.write(By(player.who, Cue::Grabbed));
-                        effects.jolt(player.who, 5.0);
-                        player.rope = None;
-                        for helper in on_their_feet.iter().filter(|who| **who != player.who) {
-                            menus.0[*helper].look_up();
-                            say.write(Say::to(
-                                *helper,
-                                format!("{} is caught. Strike it.", NAMES[player.who]),
-                            ));
+                Breed::Driver => {
+                    other.bursts += 1;
+                    let more = if other.health_share() < 0.5 { 9 } else { 5 };
+                    Mood::Firing(0.0, more)
+                }
+                Breed::Crawler => Mood::Rushing(0.34, towards),
+                Breed::Brute if distance > traits.reach => Mood::Rushing(0.9, towards),
+                _ if distance < traits.reach + 0.35 => {
+                    strike(
+                        &mut commands,
+                        &art,
+                        &mut run,
+                        &mut player,
+                        &mut effects,
+                        &mut say,
+                        &mut cues,
+                        at,
+                        &traits,
+                        towards,
+                    );
+                    match other.breed {
+                        Breed::Double => {
+                            // It has got what it came for.
+                            other.health = 0.0;
+                            effects.dark = 0.8;
+                            Mood::Hunting
                         }
-                        Mood::Holding(HOLD_SECONDS, player.who)
+                        _ => Mood::Circling(0.8),
                     }
-                    Some((mut player, at)) => {
-                        run.crew[player.who].warmth -= GRAB_COLD;
-                        cues.write(By(player.who, Cue::Grabbed));
-                        shake_off(&mut commands, &art, &mut run, &mut player, at);
-                        bleed(&mut commands, &art, &mut run, &mut say, player.who, *at);
-                        effects.jolt(player.who, 7.0);
-                        Mood::Circling(CIRCLING_SECONDS)
-                    }
-                    // Whoever steps aside in time gets a moment to hit it.
-                    None => Mood::Stunned(0.8),
+                }
+                // Whoever steps aside in time gets a moment to hit it.
+                _ => Mood::Reeling(0.55),
+            },
+            Mood::Rushing(left, way) if left > 0.0 => {
+                let before = pos.tile;
+                let runs = way * RUSHES * dt;
+                pos.tile = ground.slide(pos.tile, runs, other.aboard);
+                other.facing = way;
+                other.stride += dt * 16.0;
+                let is_stopped = before.distance(pos.tile) < runs.length() * 0.35;
+                if distance < 0.95 && !player.is_dashing() {
+                    strike(
+                        &mut commands,
+                        &art,
+                        &mut run,
+                        &mut player,
+                        &mut effects,
+                        &mut say,
+                        &mut cues,
+                        at,
+                        &traits,
+                        way,
+                    );
+                    Mood::Circling(0.7)
+                } else if is_stopped && other.breed == Breed::Brute {
+                    effects.jolt(6.0);
+                    cues_there.write(CueAt {
+                        cue: Cue::Lands,
+                        tile: pos.tile,
+                    });
+                    Mood::Reeling(1.4)
+                } else {
+                    Mood::Rushing(left - dt, way)
                 }
             }
-            Mood::Holding(left, who) => match find(&mut players, who) {
-                Some((mut player, at)) if player.is_up() && player.aboard == stranger.aboard => {
-                    player.held = true;
-                    player.slips_for = SLIPS_SECONDS;
-                    player.dazed = player.dazed.max(0.1);
-                    run.crew[who].warmth -= HOLD_COLD_PER_SECOND * dt;
-                    effects.jolt(who, 0.8);
-                    if left > 0.0 {
-                        Mood::Holding(left - dt, who)
-                    } else {
-                        shake_off(&mut commands, &art, &mut run, &mut player, at);
-                        bleed(&mut commands, &art, &mut run, &mut say, who, *at);
-                        Mood::Circling(CIRCLING_SECONDS)
-                    }
-                }
-                _ => Mood::Stunned(1.1),
-            },
-            Mood::Hunting if distance < GRAB_REACH => Mood::Reaching(REACH_SECONDS),
-            Mood::Hunting if prey.is_some() && (stranger.aboard || distance < LOSES_SIGHT) => {
-                if stranger.think_in <= 0.0 {
-                    stranger.think_in = 0.2;
-                    stranger.goal =
-                        prey.and_then(|(_, at, _)| ground.next_step(pos.tile, at, stranger.aboard));
-                }
-                speed = if stranger.aboard {
-                    SPEED_ABOARD
-                } else {
-                    HUNTING_SPEED
+            Mood::Rushing(..) => Mood::Reeling(0.3),
+            Mood::Firing(wait, left) if wait > 0.0 => {
+                other.facing = towards;
+                Mood::Firing(wait - dt, left)
+            }
+            Mood::Firing(_, 0) => Mood::Circling(if other.breed == Breed::Driver { 0.5 } else { 1.3 }),
+            Mood::Firing(_, left) => {
+                let loose = if other.breed == Breed::Driver { 0.34 } else { 0.08 };
+                let turn = (chance.0.f32() - 0.5) * loose;
+                let way = Vec2::from_angle(turn).rotate(towards);
+                spawn_nail(&mut commands, &art, *pos, way, traits.damage);
+                let muzzle = Pos {
+                    tile: pos.tile + way * 0.8,
+                    height: pos.height,
                 };
+                let red = Vec3::new(1.0, 0.4, 0.2);
+                flash(&mut commands, muzzle, red, 120.0, 1.5, 0.06);
+                cues_there.write(CueAt {
+                    cue: Cue::Shot(Gun::Longarm),
+                    tile: pos.tile,
+                });
+                Mood::Firing(0.13, left - 1)
+            }
+            Mood::Wrecking(left) => {
+                let is_alone = other.aboard && !player.aboard;
+                if !is_alone {
+                    Mood::Hunting
+                } else if left > 0.0 {
+                    other.stride += dt * 6.0;
+                    Mood::Wrecking(left - dt)
+                } else {
+                    let broken = run
+                        .belongings
+                        .iter()
+                        .filter(|thing| thing.id > 0 && thing.is_built())
+                        .min_by(|a, b| {
+                            let away = |tile: Vec2| tile.distance(pos.tile);
+                            away(a.tile()).total_cmp(&away(b.tile()))
+                        })
+                        .map(|thing| (thing.id, thing.kind));
+                    if let Some((id, kind)) = broken {
+                        while !run.crack(id) {}
+                        effects.jolt(3.0);
+                        cues_there.write(CueAt {
+                            cue: Cue::LostBelonging,
+                            tile: pos.tile,
+                        });
+                        say.write(Say::new(format!("It has broken your {}.", kind.make().name)));
+                    }
+                    Mood::Wrecking(WRECKS_IN)
+                }
+            }
+            Mood::Hunting if other.aboard && !player.aboard => Mood::Wrecking(WRECKS_IN),
+            Mood::Hunting if must_cross => {
+                // To the edge, beside a car that is open.
+                let last = car_start(run.cars_open - 1) + CAR_PITCH - 1.8;
+                let edge = Vec2::new(
+                    DECK_X + if is_ranged { 1.6 } else { 0.4 },
+                    (at.tile.y + (entity.index_u32() % 5) as f32 - 2.0).clamp(0.6, last),
+                );
+                if pos.tile.distance(edge) < 0.45 {
+                    other.facing = towards;
+                    Mood::Winding(traits.winds)
+                } else {
+                    if other.think_in <= 0.0 {
+                        other.think_in = 0.25;
+                        other.goal = ground.next_step(pos.tile, edge, false);
+                    }
+                    speed = traits.speed * 1.15;
+                    Mood::Hunting
+                }
+            }
+            Mood::Hunting if is_ranged && across < reach && distance > 2.2 => {
+                if other.breed == Breed::Driver && distance > 5.5 {
+                    speed = traits.speed;
+                    other.goal = ground.next_step(pos.tile, at.tile, other.aboard);
+                }
+                if other.think_in <= 0.0 {
+                    other.think_in = 0.5;
+                    Mood::Winding(traits.winds)
+                } else {
+                    Mood::Hunting
+                }
+            }
+            Mood::Hunting if is_ranged && distance <= 2.2 => {
+                let step = -towards * traits.speed * dt;
+                pos.tile = ground.slide(pos.tile, step, other.aboard);
+                other.facing = towards;
+                other.stride += dt * 7.0;
+                if other.think_in <= 0.0 {
+                    other.think_in = 1.0;
+                    Mood::Winding(traits.winds * 0.7)
+                } else {
+                    Mood::Hunting
+                }
+            }
+            Mood::Hunting if distance < reach => Mood::Winding(traits.winds),
+            Mood::Hunting if other.breed == Breed::Brute && (3.0..5.5).contains(&distance) => {
+                cues_there.write(CueAt {
+                    cue: Cue::Roars,
+                    tile: pos.tile,
+                });
+                Mood::Winding(traits.winds)
+            }
+            Mood::Hunting if distance < LOSES_SIGHT || other.aboard || is_beside => {
+                if other.think_in <= 0.0 {
+                    other.think_in = 0.2;
+                    other.goal = ground.next_step(pos.tile, at.tile, other.aboard);
+                }
+                speed = traits.speed;
                 Mood::Hunting
             }
             Mood::Hunting => Mood::Idle(1.0),
-            Mood::Idle(_) if distance < SIGHT => Mood::Hunting,
+            Mood::Idle(_) if distance < SIGHT || is_beside || other.aboard => Mood::Hunting,
             Mood::Idle(left) if left > 0.0 => Mood::Idle(left - dt),
-            Mood::Idle(_) if fire.is_none() && !stranger.aboard && scent.is_some() => {
-                if stranger.think_in <= 0.0 {
-                    stranger.think_in = 0.3;
-                    stranger.goal =
-                        scent.and_then(|blood| ground.next_step(pos.tile, blood, false));
-                }
-                speed = TRACKING_SPEED;
-                Mood::Idle(0.0)
-            }
             Mood::Idle(_) => {
-                if stranger.think_in <= 0.0 {
-                    stranger.think_in = if fire.is_some() { 0.5 } else { 1.6 };
+                if other.think_in <= 0.0 {
+                    // Along the trail towards whoever has left it.
+                    let scent = trail
+                        .iter()
+                        .filter(|(_, at)| (0.5..SMELLS_BLOOD).contains(&at.tile.distance(pos.tile)))
+                        .max_by(|(a, _), (b, _)| a.left.total_cmp(&b.left))
+                        .and_then(|(_, at)| ground.next_step(pos.tile, at.tile, false));
+                    other.think_in = if scent.is_some() { 0.3 } else { 1.6 };
                     let turn = Vec2::from_angle(run.rng.f32() * std::f32::consts::TAU);
-                    let wander = pos.tile + turn * 2.5;
-                    stranger.goal = fire
-                        .and_then(|fire| ground.next_step(pos.tile, fire, false))
-                        .or(Some(wander));
+                    other.goal = scent.or(Some(pos.tile + turn * 2.5));
                 }
-                speed = if fire.is_some() { 1.3 } else { 0.9 };
+                speed = traits.speed * 0.4;
                 Mood::Idle(0.0)
             }
         };
+        if other.breed == Breed::Driver && other.health_share() < 0.55 && !other.has_called {
+            other.has_called = true;
+            effects.dark = 3.0;
+            calls += 100;
+            radio.write(Radio::Halved);
+        }
 
         if speed > 0.0
-            && let Some(goal) = stranger.goal
+            && let Some(goal) = other.goal
         {
             let way = goal - pos.tile;
             if way.length() > 0.08 {
-                let step = way.normalize() * (speed * dt).min(way.length());
-                let step = fire.map_or(step, |fire| keep_out(pos.tile, step, fire));
-                pos.tile = ground.slide(pos.tile, step, stranger.aboard);
-                stranger.facing = way;
-                stranger.stride = if step.length() > speed * dt * 0.3 {
-                    stranger.stride + speed * dt * 2.2
-                } else {
-                    0.0
-                };
+                // They keep out of each other's way.
+                let apart: Vec2 = crowd
+                    .iter()
+                    .filter(|(who, there)| *who != entity && there.distance(pos.tile) < 0.75)
+                    .map(|(_, there)| (pos.tile - *there).normalize_or(Vec2::X) * 0.7)
+                    .sum();
+                let step = (way.normalize() + apart).normalize_or_zero()
+                    * (speed * dt).min(way.length());
+                pos.tile = ground.slide(pos.tile, step, other.aboard);
+                other.facing = way;
+                other.stride += speed * dt * 2.2;
             }
+        }
+    }
+    if calls > 0 {
+        for (_, mut other, ..) in &mut strangers {
+            other.wake();
+        }
+    }
+    if calls >= 100 && ground.deck.is_some() {
+        for index in 0..4 {
+            let tile = Vec2::new(DECK_X + 1.0 + (index % 2) as f32 * 2.0, 0.8 + index as f32 * 2.0);
+            let crawler = new_stranger(Breed::Crawler, false).hunt_at_once();
+            let entity = spawn_stranger(&mut commands, &art, tile, FLOOR, crawler);
+            commands.entity(entity).insert(OnRival);
         }
     }
 }
 
-fn find<'a>(
-    players: &'a mut Query<(&mut Player, &Pos), Without<Stranger>>,
-    who: usize,
-) -> Option<(Mut<'a, Player>, &'a Pos)> {
-    players.iter_mut().find(|(player, _)| player.who == who)
-}
-
-/// The end of a grab. Outside it costs something from the bag.
-fn shake_off(commands: &mut Commands, art: &Art, run: &mut Run, player: &mut Player, at: &Pos) {
-    player.dazed = 0.35;
-    if !player.aboard
-        && let Some(loot) = run.crew[player.who].bag.pop()
-    {
-        drop_loot(commands, art, loot, at.tile);
+fn strike(
+    commands: &mut Commands,
+    art: &Art,
+    run: &mut Run,
+    player: &mut Player,
+    effects: &mut Effects,
+    say: &mut MessageWriter<Say>,
+    cues: &mut MessageWriter<By>,
+    at: Pos,
+    traits: &Traits,
+    way: Vec2,
+) {
+    let push = way * (4.0 + traits.damage * 0.25);
+    let damage = traits.damage;
+    if hurt(commands, art, run, player, effects, say, cues, at, damage, push) && damage > 12.0 {
+        run.me.is_wounded = true;
     }
 }
 
-/// Bends a step around the light of a fire, or back out of it.
-fn keep_out(from: Vec2, step: Vec2, fire: Vec2) -> Vec2 {
-    let out = (from - fire).normalize_or(Vec2::X);
-    let inwards = step.dot(-out);
-    match from.distance(fire) {
-        near if near < FIRE_CIRCLE - 0.2 => out * step.length(),
-        near if near < FIRE_CIRCLE && inwards > 0.0 => step + out * inwards,
-        _ => step,
+/// Comes apart, and drops what it was worth.
+fn die(
+    commands: &mut Commands,
+    art: &Art,
+    run: &mut Run,
+    chance: &mut Chance,
+    effects: &mut Effects,
+    say: &mut MessageWriter<Say>,
+    cues: &mut MessageWriter<CueAt>,
+    breed: Breed,
+    at: Pos,
+    side: Side,
+) {
+    let layer = side.layer();
+    run.tally.kills += 1;
+    let is_big = matches!(breed, Breed::Brute | Breed::Driver | Breed::Double);
+    bleed_out(commands, art, at, layer, if is_big { 60 } else { 34 });
+    leave_stain(commands, art, at, side, BLACK_BLOOD);
+    effects.jolt(if is_big { 9.0 } else { 4.0 });
+    effects.freeze(if is_big { 8 } else { 3 });
+    cues.write(CueAt {
+        cue: if is_big { Cue::Roars } else { Cue::StrangerFalls },
+        tile: at.tile,
+    });
+    for piece in 0..if is_big { 9 } else { 4 } {
+        let way = Vec2::from_angle(chance.0.f32() * std::f32::consts::TAU);
+        let mut gib = commands.spawn((
+            crate::InRun,
+            Particle {
+                drift: way * (1.0 + 2.0 * chance.0.f32()),
+                rise: 70.0 + 80.0 * chance.0.f32(),
+                gravity: 330.0,
+                left: 24.0,
+            },
+            Settles(side.floor()),
+            Pos {
+                height: at.height + 14.0,
+                ..at
+            },
+            layer,
+            art.sprite(Look::Gib(piece % 3)),
+        ));
+        match side {
+            Side::Snow => {
+                gib.insert(AtStop);
+            }
+            Side::Deck => {
+                gib.insert(OnRival);
+            }
+            Side::Train => {}
+        }
+    }
+    let rng = &mut chance.0;
+    let mut drops = vec![Loot::Ember; breed.traits().embers as usize];
+    let times = if run.has(Perk::Butcher) { 2 } else { 1 };
+    for _ in 0..times {
+        drops.extend(match breed {
+            Breed::Walker => vec![*rng.choice(&[Loot::Coal, Loot::Scrap]).unwrap_or(&Loot::Coal)],
+            Breed::Crawler if rng.bool() => vec![Loot::Coal],
+            Breed::Crawler | Breed::Driver => Vec::new(),
+            Breed::Shooter => vec![Loot::Rounds, Loot::Scrap],
+            Breed::Brute => vec![Loot::Scrap, Loot::Scrap, Loot::Scrap, Loot::Coal, Loot::Coal],
+            Breed::Double => vec![Loot::Coal; 4],
+        });
+    }
+    for loot in drops {
+        drop_loot(commands, art, chance, loot, at.tile, Some(side));
+    }
+    if run.has(Perk::Blood) {
+        run.warm(6.0);
+    }
+    if side == Side::Train && matches!(run.intruder, Some(Intruder::Loose { .. })) {
+        run.drive_out();
+        say.write(Say::new("It comes apart. What it ate is still in there."));
     }
 }
 
@@ -429,65 +909,68 @@ pub fn pose_strangers(
     run: Res<Run>,
     mut strangers: Query<(&Stranger, &mut Sprite, &mut bevy::sprite::Anchor)>,
 ) {
-    for (stranger, mut sprite, mut anchor) in &mut strangers {
-        let frame = match stranger.mood {
-            Mood::Reaching(_) | Mood::Holding(..) => 4,
-            _ => (stranger.stride as u32 % 4) as u8,
+    for (other, mut sprite, mut anchor) in &mut strangers {
+        let frame = match other.mood {
+            _ if other.leap.is_some() => 4,
+            Mood::Winding(_) | Mood::Rushing(..) if other.breed != Breed::Shooter => 4,
+            Mood::Wrecking(_) if (other.stride as u32).is_multiple_of(2) => 4,
+            _ => (other.stride as u32 % 4) as u8,
         };
-        let direction = direction_index(stranger.facing);
-        let color = match stranger.mood {
-            Mood::Stunned(_) if stranger.coat.is_none() => Color::srgb(0.7, 0.75, 1.1),
-            Mood::Reaching(_) if stranger.coat.is_none() => Color::srgb(1.7, 0.75, 0.6),
+        let direction = direction_index(other.facing);
+        let bare = match other.breed {
+            Breed::Driver => Color::srgb(0.95, 0.55, 0.5),
+            Breed::Double => Color::srgb(0.72, 0.8, 0.95),
+            Breed::Shooter => Color::srgb(1.0, 0.86, 0.6),
             _ => Color::WHITE,
         };
-        let look = match stranger.coat {
-            Some(who) => Look::Survivor {
-                skin: run.skins[who],
-                band: Some(who as u8),
+        let color = match other.mood {
+            _ if other.flinch > 0.0 => Color::srgb(3.0, 2.6, 2.4),
+            Mood::Reeling(left) if left > 0.2 => Color::srgb(0.7, 0.75, 1.1),
+            Mood::Winding(_) if other.breed != Breed::Double => Color::srgb(1.9, 0.75, 0.55),
+            _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
+            _ => bare,
+        };
+        let look = match other.breed {
+            Breed::Walker | Breed::Shooter => Look::Stranger { direction, frame },
+            Breed::Crawler => Look::Crawler { direction, frame },
+            Breed::Brute => Look::Brute { direction, frame },
+            Breed::Double | Breed::Driver => Look::Survivor {
+                skin: run.skins[usize::from(other.breed == Breed::Driver)],
                 direction,
                 frame,
                 load: 0,
-                bar: run.has_bar,
+                bar: true,
             },
-            None => Look::Stranger { direction, frame },
         };
         art.repaint(look, color, &mut sprite, &mut anchor);
     }
 }
 
-/// Aboard, a flare is held against whoever is in reach.
-pub fn burn_stranger(
-    mut commands: Commands,
-    art: Res<Art>,
-    mut run: ResMut<Run>,
-    menu: Res<Menus>,
-    players: Query<(&Player, &Pos, &Controls)>,
-    mut strangers: Query<(&mut Stranger, &Pos)>,
-) {
-    for (player, at, controls) in &players {
-        let able = player.aboard && player.is_up() && !menu.holds(player.who);
-        let person = &mut run.crew[player.who];
-        let lights_one = controls.gear[Gear::Flare as usize].just;
-        if !able || person.count(Gear::Flare) == 0 || !lights_one {
-            continue;
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_wave_never_costs_more_than_it_may() {
+        let mut rng = fastrand::Rng::with_seed(3);
+        for budget in 0..40 {
+            for rank in 0..4 {
+                let wave = choose_wave(&mut rng, budget, rank);
+                let price: u32 = wave.iter().map(|breed| breed.price()).sum();
+                assert_eq!(price, budget, "there is always a crawler to fill it up");
+                assert!(rank >= 2 || !wave.contains(&Breed::Brute));
+            }
         }
-        let in_reach = strangers
-            .iter_mut()
-            .filter(|(stranger, pos)| {
-                stranger.aboard && stranger.health > 0 && pos.tile.distance(at.tile) < 2.6
-            })
-            .min_by(|(_, a), (_, b)| by_place(a, b));
-        if let Some((mut stranger, pos)) = in_reach {
-            *person.count_mut(Gear::Flare) -= 1;
-            stranger.health = 0;
-            spray(
-                &mut commands,
-                &art,
-                *pos,
-                Layer::Train,
-                Color::srgb_u8(255, 120, 90),
-                30,
-            );
-        }
+    }
+
+    #[test]
+    fn a_blow_in_the_right_moment_throws_it_off() {
+        let mut other = new_stranger(Breed::Walker, false).hunt_at_once();
+        assert!(!other.is_open());
+        other.mood = Mood::Winding(0.3);
+        assert!(other.is_open());
+        other.hurt(3.0, Vec2::X, true);
+        assert!(matches!(other.mood, Mood::Reeling(left) if left > 1.0));
+        assert_eq!(other.health(), Stranger::most_health(Breed::Walker) - 3.0);
     }
 }

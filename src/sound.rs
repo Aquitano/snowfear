@@ -10,12 +10,13 @@ mod waves;
 use bevy::prelude::*;
 
 use crate::{
-    cold::{STORM_AFTER, Warms},
+    arms::Gun,
+    cold::Warms,
     ground::Ground,
     interact::Action,
     iso::Pos,
     journey::Motion,
-    menu::Menus,
+    menu::Menu,
     own::Own,
     player::BurningFlare,
     run::{Run, Screen},
@@ -36,67 +37,80 @@ pub enum Cue {
     MenuConfirm,
     MenuRefuse,
     MenuClose,
+    /// A plan drawn on the floor.
+    Chalk,
+    /// A piece that is put away, and one that goes into the fire.
+    Counted,
+    Stoked,
+    /// A piece that lands in something unfinished, and the last one of all.
+    DroppedIn,
+    Boom,
+    /// The press.
+    Stamps,
     /// Out into the snow, and back in.
     StepOut,
     StepIn,
-    DoorStuck,
-    /// A jammed door that gives.
     DoorGives,
     /// A car of the train that opens.
     CarOpens,
-    /// Steel on steel, for repairs.
-    Repair,
     LookAt,
     Found,
-    Empty,
     PickUp,
     Drop,
     Swing,
     /// A swing that lands on somebody.
     Hit,
-    Smash,
+    HitsCoal,
+    HitsWood,
+    HitsIron,
+    /// Something that has been hit often enough.
+    Breaks,
+    Taken,
+    EmberTaken,
+    LevelUp,
+    Shot(Gun),
+    Loads,
+    Loaded,
+    /// Nothing left to load.
+    Clicks,
+    Flesh,
+    Dashes,
+    Leaps,
+    Lands,
     FlareLit,
-    FireLit,
     FireOut,
     /// Somebody gets hold of the player.
     Grabbed,
+    Roars,
     StrangerFalls,
     /// A belonging that was none burns.
     CopyBurns,
     /// A belonging that was none gets up.
     CopyRises,
     LostBelonging,
-    /// The radio in the next car wakes up, says something, and goes back to sleep.
-    RadioOpens,
+    Knocks,
+    GlassBreaks,
+    /// The other train, a long way off and beside this one.
+    HornFar,
+    Horn,
+    /// The whistle of this train.
+    Whistle,
+    Uncoupled,
     RadioSpeaks,
-    RadioCloses,
     /// The car lurches over a set of points.
     Lurch,
     Collapse,
 }
 
-impl Cue {
-    /// Only in the ears of the one it belongs to.
-    fn is_private(self) -> bool {
-        matches!(
-            self,
-            Cue::MenuOpen
-                | Cue::MenuMove
-                | Cue::MenuConfirm
-                | Cue::MenuRefuse
-                | Cue::MenuClose
-                | Cue::LookAt
-                | Cue::Empty
-                | Cue::Lurch
-        )
-    }
+/// Something that the player does or that happens to them, and how high it sounds.
+#[derive(Message, Clone, Copy, PartialEq, Debug)]
+pub struct By(pub Cue, pub f32);
+
+pub fn by(cue: Cue) -> By {
+    By(cue, 1.0)
 }
 
-/// Something that a player does or that happens to them.
-#[derive(Message, Clone, Copy, PartialEq, Eq, Debug)]
-pub struct By(pub usize, pub Cue);
-
-/// A cue that comes from somewhere else than a player.
+/// A cue that comes from somewhere else than the player.
 #[derive(Message, Clone, Copy, Debug)]
 pub struct CueAt {
     pub cue: Cue,
@@ -166,7 +180,7 @@ fn play(
     mut speaker: NonSendMut<Speaker>,
     mut director: Local<Director>,
     (volume, time): (Res<Volume>, Res<Time<Real>>),
-    (screen, own, menus): (Res<State<Screen>>, Res<Own>, Res<Menus>),
+    (screen, own, menu): (Res<State<Screen>>, Res<Own>, Res<Menu>),
     (run, motion, ground): (Res<Run>, Res<Motion>, Res<Ground>),
     (mood, focus, outlook): (Res<Mood>, Res<Focus>, Res<Outlook>),
     (mut cues, mut cues_elsewhere): (MessageReader<By>, MessageReader<CueAt>),
@@ -196,7 +210,7 @@ fn play(
             .map(|(pos, _)| pos.tile)
     };
     let scene = Scene {
-        paused: menus.is_paused(run.crew.len()),
+        paused: menu.stops_the_world(),
         asleep: match screen.get() {
             Screen::Over => 0.7,
             _ => mood.fade,
@@ -205,23 +219,25 @@ fn play(
         speed: motion.speed,
         rail: motion.odometer - at.y,
         tunnel: mood.tunnel,
-        train: if aboard {
+        train: if aboard || own.on_deck {
             Vec2::ZERO
         } else {
             Vec2::X * (TRAIN_WIDTH - at.x)
         },
         sheltered: !aboard && ground.indoors.contains(&at.floor().as_ivec2()),
-        storm: ((motion.outside_for - STORM_AFTER) / 8.0).clamp(0.0, 1.0),
+        storm: motion.storm,
         daylight: daylight(run.hour),
-        warmth: if looks_on { 100.0 } else { own.person.warmth },
+        warmth: if looks_on {
+            100.0
+        } else {
+            100.0 * run.warmth_share()
+        },
         stride,
         fire: nearest(&mut stove.chain(lit(false)).filter(same_side)),
         flare: nearest(&mut lit(true).filter(same_side)),
-        work: match own.target.action {
-            Some(Action::Search) if own.target.held > 0.0 => Some(Work::Rummage),
-            Some(Action::StuckDoor) if own.target.held > 0.0 => Some(Work::Pry),
-            _ => None,
-        },
+        work: (own.target.action == Some(Action::Coupling) && own.target.held > 0.0)
+            .then_some(Work::Pry),
+        heat: run.heat / 100.0,
         strangers: strangers
             .iter()
             .filter(|(_, stranger, _)| stranger.aboard == aboard && !looks_on)
@@ -235,17 +251,15 @@ fn play(
     };
     speaker.set_master(if volume.muted { 0.0 } else { MASTER });
     director.step(&scene, time.delta_secs().min(0.1), &mut speaker);
-    for By(who, cue) in cues.read() {
-        let away = match own.mate {
-            _ if *cue == Cue::Lurch => scene.train,
-            Some(mate) if mate.who == *who => mate.tile - at,
-            _ => Vec2::ZERO,
+    for By(cue, pitch) in cues.read() {
+        let away = if *cue == Cue::Lurch {
+            scene.train
+        } else {
+            Vec2::ZERO
         };
-        if *who == own.player.who || !cue.is_private() {
-            director.cue(*cue, away, &mut speaker);
-        }
+        director.cue(*cue, away, *pitch, &mut speaker);
     }
     for CueAt { cue, tile } in cues_elsewhere.read() {
-        director.cue(*cue, *tile - at, &mut speaker);
+        director.cue(*cue, *tile - at, 1.0, &mut speaker);
     }
 }

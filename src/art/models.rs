@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::{
     palette::*,
-    raster::{Material, Model, Texture, clean, cut, on_whole_pixel, plain, textured},
+    raster::{Material, Model, Texture, cut, plain, textured},
 };
 use crate::train::CAR_LENGTH;
 
@@ -18,9 +18,6 @@ const FRAME: Material = plain(IRON).grimy(0.8).rusty(0.35);
 const FROSTED: Material = plain(IRON).snowed(0.95);
 const SNOWY: Material = textured(SNOW, Texture::Snow);
 const LAMP: Material = textured(LAMPLIGHT, Texture::Glowing);
-
-/// Darker than embers in a stove, so that a small thing keeps its shape while it glows.
-const COALS: [u32; 5] = [0x5a1408, 0x8f2410, 0xc9441a, 0xe8672a, 0xffa648];
 
 /// Height of a train floor above the snow.
 pub const FLOOR: f32 = 12.0;
@@ -506,15 +503,6 @@ pub fn workbench() -> Model {
         .outlined()
 }
 
-pub fn plough_lever() -> Model {
-    Model::new()
-        .cuboid([-7.0, -7.0, 0.0], [7.0, 7.0, 6.0], plain(IRON))
-        .cylinder([0.0, 0.0, 6.0], 2, 5.0, 8.0, plain(HULL))
-        .capsule([0.0, 0.0, 14.0], [-3.0, 7.0, 32.0], 1.4, plain(IRON))
-        .ellipsoid([-3.0, 7.0, 33.0], [2.8, 2.8, 2.8], plain(RED))
-        .outlined()
-}
-
 pub fn stuck_door(along_x: bool) -> Model {
     let (min, max) = if along_x {
         ([-8.0, -2.5, 0.0], [8.0, 2.5, 34.0])
@@ -605,293 +593,28 @@ pub fn flare_stick() -> Model {
         .outlined()
 }
 
-/// A tin with holes punched in its side and something in it.
-pub fn fire_can(filling: [u32; 5]) -> Model {
-    let tin = plain(IRON).grimy(0.6).rusty(0.7);
-    Model::new()
-        .cylinder([0.0, 0.0, 0.0], 2, 4.2, 9.0, tin)
-        .cylinder([0.0, 0.0, 5.2], 2, 4.4, 2.8, plain(RED).grimy(0.6))
-        .cylinder([0.0, 0.0, 9.0], 2, 4.7, 1.2, plain(IRON))
-        .cylinder([0.0, 0.0, 9.6], 2, 3.7, 0.8, plain(filling))
-        .capsule([0.0, -4.6, 9.0], [0.0, 0.0, 15.0], 0.5, plain(IRON))
-        .capsule([0.0, 0.0, 15.0], [0.0, 4.6, 9.0], 0.5, plain(IRON))
-        .shadow([0.0, 0.0], [7.0, 7.0])
-        .outlined()
-}
-
-pub fn burning_can() -> Model {
-    let coals = textured(COALS, Texture::Glowing);
-    [-2.6, 1.0]
-        .into_iter()
-        .fold(fire_can(COALS), |model, side| {
-            model
-                .cuboid([3.0, side, 3.0], [4.6, side + 1.2, 5.0], coals)
-                .cuboid([side, 3.0, 3.0], [side + 1.2, 4.6, 5.0], coals)
-        })
-        .ellipsoid([0.0, 0.0, 10.4], [3.4, 3.4, 1.6], coals)
-        .ellipsoid(
-            [1.0, -1.4, 12.0],
-            [1.3, 1.3, 3.6],
-            textured(EMBER, Texture::Glowing),
-        )
-}
-
 pub fn scorch() -> Model {
     Model::new().shadow([0.0, 0.0], [9.0, 9.0])
 }
 
 /// Rotates points given as (forward, right, up) towards one of eight tile directions.
-struct Facing {
+pub struct Facing {
     forward: Vec2,
     right: Vec2,
 }
 
 impl Facing {
-    fn new(direction: u8) -> Self {
-        Self::towards(direction as f32)
-    }
-
-    fn towards(direction: f32) -> Self {
-        let forward = Vec2::from_angle(direction * std::f32::consts::FRAC_PI_4);
+    pub fn new(direction: u8) -> Self {
+        let forward = Vec2::from_angle(direction as f32 * std::f32::consts::FRAC_PI_4);
         Self {
             forward,
             right: -forward.perp(),
         }
     }
 
-    fn at(&self, forward: f32, right: f32, up: f32) -> Vec3 {
+    pub fn at(&self, forward: f32, right: f32, up: f32) -> Vec3 {
         (self.forward * forward + self.right * right).extend(up)
     }
-}
-
-/// How far a head turns out of each direction, in eighths. From the side only one eye shows, and the
-/// nose stands out.
-const HEAD_TOWARDS_VIEWER: [f32; 8] = [0.5, 0.0, -0.5, -0.45, 0.0, 0.0, 0.0, 0.45];
-
-const FACE: Material = clean(SKIN);
-const PUPIL: u32 = 0x14131a;
-const TIRED_SKIN: u32 = 0xa8705a;
-const RED_NOSE: u32 = 0xc9765c;
-const LIPS: u32 = 0x8a4a40;
-
-/// A head that keeps every pixel while its owner walks.
-struct Head {
-    direction: u8,
-    middle: Vec3,
-    gaze: Facing,
-}
-
-impl Head {
-    fn new(direction: u8, middle: Vec3) -> Self {
-        let turn = HEAD_TOWARDS_VIEWER[direction as usize];
-        Self {
-            direction,
-            middle: on_whole_pixel(middle),
-            gaze: Facing::towards(direction as f32 + turn),
-        }
-    }
-
-    fn at(&self, forward: f32, right: f32, up: f32) -> Vec3 {
-        self.middle + self.gaze.at(forward, right, up)
-    }
-
-    fn shows_face(&self) -> bool {
-        !(4..=6).contains(&self.direction)
-    }
-
-    fn is_in_profile(&self) -> bool {
-        matches!(self.direction, 3 | 7)
-    }
-
-    /// Whether the left (-1) or right (1) half of the face is turned away from the viewer.
-    fn is_far(&self, side: f32) -> bool {
-        match self.direction {
-            0 | 7 => side > 0.0,
-            2 | 3 => side < 0.0,
-            _ => false,
-        }
-    }
-
-    fn skull(&self, model: Model) -> Model {
-        model.ellipsoid(self.at(0.0, 0.0, 0.0), [4.1, 4.1, 5.2], FACE)
-    }
-
-    /// Eyes with tired skin below them and a nose red from the cold. Few and clear, because a face
-    /// is ten pixels wide.
-    fn features(&self, mut model: Model) -> Model {
-        for side in [-1.0, 1.0] {
-            if self.is_in_profile() && self.is_far(side) {
-                continue;
-            }
-            let forward = if self.is_in_profile() { 2.9 } else { 3.4 };
-            let aside = side * if self.is_far(side) { 1.45 } else { 1.7 };
-            model = model.dot(self.at(forward, aside, 1.4), [1, 2], PUPIL).dot(
-                self.at(forward, aside + side * 0.3, -0.2),
-                [2, 1],
-                TIRED_SKIN,
-            );
-        }
-        if self.is_in_profile() {
-            model.ellipsoid(self.at(4.2, 0.0, 0.0), [0.85, 0.85, 1.3], FACE)
-        } else {
-            model.dot(self.at(4.0, 0.0, -0.2), [2, 1], RED_NOSE)
-        }
-    }
-
-    fn mouth(&self, model: Model) -> Model {
-        let aside = match self.direction {
-            3 => 0.8,
-            7 => -0.8,
-            _ => 0.0,
-        };
-        model.dot(self.at(3.6, aside, -2.0), [2, 1], LIPS)
-    }
-}
-
-const RAILWAY_COAT: Material = plain(NAVY).grimy(0.4);
-const HEADSCARF: Material = clean(PLUM);
-const BANDAGE: Material = plain(LINEN);
-
-/// Frame 0 stands, 1 and 2 are the two steps of a walk, 3 sits on the suitcase.
-pub fn traveller(direction: u8, frame: u8) -> Model {
-    let facing = Facing::new(direction);
-    let at = |forward, right, up| facing.at(forward, right, up);
-    let sits = frame == 3;
-    let stride: f32 = [0.0, 3.6, -3.6, 0.0][frame as usize];
-    let down = if sits { 9.0 } else { stride.abs() * 0.25 };
-    let body = |forward, right, up: f32| at(forward, right, up - down);
-    let head = Head::new(direction, body(0.6, 0.0, 35.0));
-    let boots = plain(LEATHER);
-    let mut model = Model::new()
-        .shadow([0.0, 0.0], [8.0, 8.0])
-        .outlined()
-        .capsule(
-            body(0.0, -1.6, 25.5),
-            body(0.0, 1.6, 25.5),
-            3.3,
-            RAILWAY_COAT,
-        )
-        .ellipsoid(body(0.2, 0.0, 28.8), [4.0, 4.0, 2.2], HEADSCARF);
-    let case = plain(LEATHER).grimy(0.6);
-    let (case_at, lift) = if sits { (0.0, 0.0) } else { (6.6, 1.0) };
-    let end = |forward: f32, up: f32| at(forward, case_at, up + lift);
-    for up in [2.2, 3.7, 5.2, 6.7] {
-        model = model.capsule(end(-4.6, up), end(4.6, up), 2.0, case);
-    }
-    for strap in [-2.8, 2.8] {
-        model = model.capsule(
-            end(strap, 2.6),
-            end(strap, 6.4),
-            2.3,
-            plain(OCHRE).grimy(0.8),
-        );
-    }
-    model = model.capsule(end(-1.4, 9.6), end(1.4, 9.6), 0.7, plain(BRASS));
-    model = if sits {
-        [-2.0, 2.0].into_iter().fold(model, |model, side| {
-            model
-                .capsule(at(0.0, side, 11.5), at(6.0, side, 11.0), 2.7, RAILWAY_COAT)
-                .capsule(at(6.4, side, 10.5), at(6.6, side, 4.0), 2.2, RAILWAY_COAT)
-                .capsule(at(6.4, side, 2.0), at(8.6, side, 1.9), 1.9, boots)
-        })
-    } else {
-        model
-            .capsule(
-                at(stride - 0.6, -2.0, 2.4),
-                at(stride + 1.6, -2.0, 2.0),
-                2.0,
-                boots,
-            )
-            .capsule(
-                at(-stride - 0.6, 2.0, 2.4),
-                at(1.6 - stride, 2.0, 2.0),
-                2.0,
-                boots,
-            )
-            .cylinder(at(0.0, 0.0, 6.0).to_array(), 2, 5.2, 7.0, RAILWAY_COAT)
-            .cylinder(at(0.0, 0.0, 12.0).to_array(), 2, 4.5, 13.0, RAILWAY_COAT)
-    };
-    let (left_hand, right_hand) = if sits {
-        (at(5.6, -1.6, 14.4), at(5.6, 1.6, 14.0))
-    } else {
-        (body(0.6 - stride * 0.6, -5.6, 14.6), at(0.4, 6.2, 12.6))
-    };
-    model = model
-        .capsule(body(0.0, -4.2, 25.8), left_hand, 1.7, RAILWAY_COAT)
-        .capsule(body(0.0, 4.2, 25.8), right_hand, 1.7, RAILWAY_COAT)
-        .ellipsoid(left_hand - Vec3::Z * 1.4, [1.9, 1.9, 2.1], BANDAGE)
-        .ellipsoid(right_hand - Vec3::Z * 1.2, [1.7, 1.7, 1.8], boots)
-        .ellipsoid(head.at(-1.3, 0.0, 1.6), [4.8, 4.8, 5.7], HEADSCARF);
-    if !head.shows_face() {
-        return model.capsule(
-            head.at(-4.4, -1.0, -3.0),
-            head.at(-4.8, -1.4, -7.0),
-            1.3,
-            HEADSCARF,
-        );
-    }
-    model = head
-        .skull(model)
-        .ellipsoid(head.at(0.9, 0.0, 4.9), [3.7, 3.7, 2.4], clean(GREY_HAIR))
-        .ellipsoid(body(3.4, 0.0, 28.0), [1.5, 1.5, 1.7], HEADSCARF)
-        .ellipsoid(body(4.4, 0.0, 22.5), [0.6, 0.6, 0.7], plain(BRASS))
-        .ellipsoid(body(4.6, 0.0, 18.5), [0.6, 0.6, 0.7], plain(BRASS));
-    head.mouth(head.features(model))
-}
-
-/// Runners, a deck of boards and a heap that is tied down.
-pub fn sledge(coal: bool, along_x: bool) -> Model {
-    // Written down lying along x.
-    let turn = |[x, y, z]: [f32; 3]| if along_x { [x, y, z] } else { [y, x, z] };
-    let boards = textured(WOOD, Texture::Planks(if along_x { 0 } else { 1 }, 4.0)).grimy(0.8);
-    let load = plain(if coal { COAL } else { IRON }).grimy(1.0);
-    let load = if coal { load } else { load.rusty(0.9) };
-    let runner = |model: Model, y: f32| {
-        model
-            .cuboid(
-                turn([-13.0, y - 1.0, 0.0]),
-                turn([13.0, y + 1.0, 2.0]),
-                plain(IRON),
-            )
-            .cuboid(
-                turn([-9.0, y - 1.0, 2.0]),
-                turn([-7.0, y + 1.0, 5.0]),
-                plain(DARK_WOOD),
-            )
-            .cuboid(
-                turn([7.0, y - 1.0, 2.0]),
-                turn([9.0, y + 1.0, 5.0]),
-                plain(DARK_WOOD),
-            )
-    };
-    let heap = |model: Model, center: [f32; 3], radii: [f32; 3]| {
-        model.ellipsoid(turn(center), turn(radii), load)
-    };
-    let model = runner(runner(Model::new(), -5.0), 5.0).cuboid(
-        turn([-12.0, -7.0, 5.0]),
-        turn([12.0, 7.0, 7.0]),
-        boards,
-    );
-    let model = heap(model, [0.0, 0.0, 7.0], [10.5, 6.5, 8.0]);
-    let model = heap(model, [-4.0, 1.0, 11.0], [5.0, 4.5, 6.0]);
-    heap(model, [5.0, -1.0, 10.0], [4.5, 4.5, 5.0])
-        .capsule(
-            turn([-3.0, -6.8, 7.0]),
-            turn([-3.0, 0.0, 17.5]),
-            0.7,
-            plain(LINEN),
-        )
-        .capsule(
-            turn([-3.0, 0.0, 17.5]),
-            turn([-3.0, 6.8, 7.0]),
-            0.7,
-            plain(LINEN),
-        )
-        .shadow(
-            [0.0, 0.0],
-            if along_x { [17.0, 11.0] } else { [11.0, 17.0] },
-        )
-        .outlined()
 }
 
 /// Frames 0 to 3 walk, frame 4 reaches for the player.

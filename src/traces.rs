@@ -4,10 +4,9 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look},
-    cold::{Exposure, STORM_AFTER, Stage, Warms},
+    cold::{Exposure, Stage, Warms},
     effects::{Cloud, Particle, Settles, speck},
     ground::Ground,
-    interact::{Action, Target},
     iso::{Layer, Nudge, Pos},
     journey::Motion,
     player::Player,
@@ -21,8 +20,6 @@ const SNOW: Color = Color::srgb(0.86, 0.92, 0.97);
 const BREATH: Color = Color::srgb(0.94, 0.98, 1.0);
 const WATER: Color = Color::srgb(0.55, 0.72, 0.85);
 const MOUTH: f32 = 32.0;
-/// How much closer to the ground the mouth of somebody in the snow is.
-const LYING_LOWER: f32 = 26.0;
 /// In tiles from the side door.
 const DOOR_LETS_COLD_IN: f32 = 1.8;
 const PLATFORM_ENDS: f32 = MAP_CORNER.x as f32 + 2.0;
@@ -36,29 +33,22 @@ pub fn breathe(
     time: Res<Time>,
     art: Res<Art>,
     run: Res<Run>,
-    players: Query<(&Player, &Pos, &Layer)>,
-    mut next: Local<[f32; 2]>,
+    player: Single<(&Player, &Pos, &Layer)>,
+    mut next: Local<f32>,
 ) {
-    for (player, pos, layer) in &players {
-        let next = &mut next[player.who];
-        *next -= time.delta_secs();
-        let stage = Stage::of(run.crew[player.who].warmth);
-        let is_cold = stage > Stage::Warm || breath_shows(player.aboard, pos.tile, &run);
-        if *next > 0.0 || !is_cold {
-            continue;
-        }
-        *next = match stage {
-            Stage::Warm | Stage::Chilled => 2.2,
-            Stage::Freezing => 1.3,
-            Stage::Numb => 0.9,
-        };
-        let lowered = if player.is_up() { 0.0 } else { LYING_LOWER };
-        let head = Pos {
-            height: pos.height - lowered,
-            ..*pos
-        };
-        breathe_out(&mut commands, &art, head, player.facing, *layer);
+    let (player, pos, layer) = *player;
+    *next -= time.delta_secs();
+    let stage = Stage::of(run.warmth_share());
+    let is_cold = stage > Stage::Warm || breath_shows(player.aboard, pos.tile, &run);
+    if *next > 0.0 || !is_cold {
+        return;
     }
+    *next = match stage {
+        Stage::Warm | Stage::Chilled => 2.2,
+        Stage::Freezing => 1.3,
+        Stage::Numb => 0.9,
+    };
+    breathe_out(&mut commands, &art, *pos, player.facing, *layer);
 }
 
 /// Outside, aboard at the open side door, and in every car without a fire.
@@ -103,60 +93,60 @@ pub fn thaw(
     time: Res<Time>,
     art: Res<Art>,
     run: Res<Run>,
-    players: Query<(&Player, &Pos, &Layer, &Exposure)>,
-    mut was_outside: Local<[bool; 2]>,
-    mut next: Local<[f32; 2]>,
+    player: Single<(&Player, &Pos, &Layer, &Exposure)>,
+    mut was_outside: Local<bool>,
+    mut next: Local<f32>,
 ) {
-    for (player, pos, layer, exposure) in &players {
-        let who = player.who;
-        let mut fall = |spin: f32, push: f32, height: f32, color: Color| {
-            let around = Vec2::from_angle(spin);
-            commands.spawn((
-                speck(&art, color, 1.0),
-                Particle {
-                    drift: around * push,
-                    rise: push * 14.0,
-                    gravity: 150.0,
-                    left: 1.4,
-                },
-                Settles(pos.height),
-                Pos {
-                    tile: pos.tile + around * 0.2,
-                    height: pos.height + height,
-                },
-                *layer,
-                Nudge(0.6),
-            ));
-        };
-        if player.aboard && was_outside[who] {
-            for index in 0..26 {
-                let index = index as f32;
-                fall(index * 2.4, 0.3 + index % 4.0 * 0.3, 12.0 + index, SNOW);
-            }
+    let (player, pos, layer, exposure) = *player;
+    let mut fall = |spin: f32, push: f32, height: f32, color: Color| {
+        let around = Vec2::from_angle(spin);
+        commands.spawn((
+            speck(&art, color, 1.0),
+            Particle {
+                drift: around * push,
+                rise: push * 14.0,
+                gravity: 150.0,
+                left: 1.4,
+            },
+            Settles(pos.height),
+            Pos {
+                tile: pos.tile + around * 0.2,
+                height: pos.height + height,
+            },
+            *layer,
+            Nudge(0.6),
+        ));
+    };
+    if player.aboard && *was_outside {
+        for index in 0..26 {
+            let index = index as f32;
+            fall(index * 2.4, 0.3 + index % 4.0 * 0.3, 12.0 + index, SNOW);
         }
-        was_outside[who] = !player.aboard;
-        next[who] -= time.delta_secs();
-        let has_ice = run.crew[who].warmth < run.max_warmth(who) - 1.0;
-        if exposure.per_second > 0.0 && has_ice && next[who] <= 0.0 {
-            next[who] = 0.16;
-            let spin = time.elapsed_secs() * 40.0 + who as f32;
-            fall(spin, 0.0, 14.0 + spin % 12.0, WATER);
-        }
+    }
+    *was_outside = !player.aboard;
+    *next -= time.delta_secs();
+    let has_ice = run.me.warmth < run.max_warmth() - 1.0;
+    if exposure.per_second > 0.0 && has_ice && *next <= 0.0 {
+        *next = 0.16;
+        let spin = time.elapsed_secs() * 40.0;
+        fall(spin, 0.0, 14.0 + spin % 12.0, WATER);
     }
 }
 
 /// Shakes with cold, a pixel to the side in short fits. Runs after the sprites have been placed.
-pub fn shiver(time: Res<Time>, run: Res<Run>, mut players: Query<(&Player, &mut Transform)>) {
-    for (player, mut transform) in &mut players {
-        let every = match Stage::of(run.crew[player.who].warmth) {
-            Stage::Warm | Stage::Chilled => continue,
-            Stage::Freezing => 2.0,
-            Stage::Numb => 0.9,
-        };
-        let seconds = time.elapsed_secs() + player.who as f32 * 0.7;
-        if seconds % every < 0.5 && ((seconds * 24.0) as u32).is_multiple_of(2) {
-            transform.translation.x += 1.0;
-        }
+pub fn shiver(
+    time: Res<Time>,
+    run: Res<Run>,
+    mut player: Single<&mut Transform, With<Player>>,
+) {
+    let every = match Stage::of(run.warmth_share()) {
+        Stage::Warm | Stage::Chilled => return,
+        Stage::Freezing => 2.0,
+        Stage::Numb => 0.9,
+    };
+    let seconds = time.elapsed_secs();
+    if seconds % every < 0.5 && ((seconds * 24.0) as u32).is_multiple_of(2) {
+        player.translation.x += 1.0;
     }
 }
 
@@ -252,7 +242,7 @@ pub fn fill_prints(
     motion: Res<Motion>,
     mut prints: Query<(Entity, &mut Print, &mut Sprite)>,
 ) {
-    let speed = if motion.outside_for > STORM_AFTER {
+    let speed = if motion.storm > 0.5 {
         4.0
     } else {
         1.0
@@ -274,14 +264,12 @@ pub fn fill_prints(
 #[derive(Component)]
 pub struct Embers;
 
-/// Sparks over everything that burns, and from a door under the pry bar.
+/// Sparks over everything that burns.
 pub fn throw_sparks(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    targets: Query<&Target>,
     fires: Query<(&Pos, &Layer, &InheritedVisibility), Or<(With<Warms>, With<Embers>)>>,
-    places: Query<&Pos>,
     mut next: Local<f32>,
 ) {
     *next -= time.delta_secs();
@@ -312,25 +300,5 @@ pub fn throw_sparks(
             left: 0.8 + spin.cos() * 0.3,
         };
         spark(from, *layer, spin, particle);
-    }
-    let pried = targets
-        .iter()
-        .find(|target| target.action == Some(Action::StuckDoor) && target.held > 0.0)
-        .and_then(|target| places.get(target.entity?).ok());
-    if let Some(pos) = pried {
-        for index in 0..3 {
-            let spin = seed + index as f32 * 2.2;
-            let from = Pos {
-                tile: pos.tile + Vec2::splat(0.4),
-                height: 20.0,
-            };
-            let particle = Particle {
-                drift: Vec2::from_angle(spin) * 1.6,
-                rise: 40.0,
-                gravity: 240.0,
-                left: 0.45,
-            };
-            spark(from, Layer::NearSide, spin, particle);
-        }
     }
 }

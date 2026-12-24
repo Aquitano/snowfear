@@ -4,7 +4,6 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look},
-    cold::{GUSTS_AFTER, STORM_AFTER},
     ground::Ground,
     iso::set_place,
     journey::Motion,
@@ -105,8 +104,8 @@ pub fn snowfall(
     let looks_on = outlook.0.is_some();
     let aboard = own.player.aboard && !looks_on;
     let sheltered = ground.indoors.contains(&own.tile.floor().as_ivec2());
-    let coming = ((motion.outside_for - GUSTS_AFTER) / (STORM_AFTER - GUSTS_AFTER)).clamp(0.0, 1.0);
-    let storm = coming == 1.0;
+    let coming = motion.storm;
+    let storm = coming > 0.9;
     let goal = match (aboard || looks_on, sheltered) {
         (true, _) => 0.35 + motion.speed * 0.03,
         (_, true) => 0.1 + coming * 0.12,

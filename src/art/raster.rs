@@ -35,9 +35,6 @@ pub enum Texture {
     Snow,
     /// Shade does not depend on the light, for lamps and embers.
     Glowing,
-    /// Never stained, for heads. Stains stay where they are in the world, so they would flicker over
-    /// a face that walks.
-    Clean,
 }
 
 #[derive(Clone, Copy)]
@@ -52,10 +49,6 @@ pub struct Material {
 
 pub const fn plain(ramp: Ramp) -> Material {
     textured(ramp, Texture::Plain)
-}
-
-pub const fn clean(ramp: Ramp) -> Material {
-    textured(ramp, Texture::Clean)
 }
 
 pub const fn textured(ramp: Ramp, texture: Texture) -> Material {
@@ -413,14 +406,6 @@ fn on_screen(place: Vec3) -> Vec2 {
     Vec2::new(place.x - place.y, (place.x + place.y) / 2.0 - place.z)
 }
 
-/// The place closest to this one that shows at the corner of a pixel. What moves by such steps
-/// keeps every one of its pixels.
-pub fn on_whole_pixel(place: Vec3) -> Vec3 {
-    let up = place.z.round();
-    let Vec2 { x, y } = on_screen(place).round();
-    Vec3::new(y + up + x / 2.0, y + up - x / 2.0, up)
-}
-
 /// Everything above this counts as being at this height.
 const HIGHEST: u8 = 190;
 
@@ -579,9 +564,6 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
     }
     let upright = axis != 2;
     let light = 0.45 + normal.dot(Vec3::new(0.9, 1.6, 2.5));
-    if let Texture::Clean = material.texture {
-        return tone(&material.ramp, light);
-    }
     let mut level = light - occlusion * 1.3;
     let mut ramp = &material.ramp;
     let cell = |width: f32, height: f32| {
@@ -592,7 +574,7 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
         )
     };
     level += match &material.texture {
-        Texture::Plain | Texture::Glowing | Texture::Clean => 0.0,
+        Texture::Plain | Texture::Glowing => 0.0,
         Texture::Planks(along, every) => {
             let gap = axis != *along && point[*along].rem_euclid(*every) < 1.0;
             let board = (point[*along] / every).floor();

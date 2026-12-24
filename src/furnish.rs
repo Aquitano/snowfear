@@ -1,5 +1,5 @@
 //! Building things and putting them somewhere. What somebody is about to place is seen before it
-//! stands there, and it follows the way they face, so two players need no mouse for it.
+//! stands there, and it follows the pointer.
 
 use std::collections::VecDeque;
 
@@ -7,20 +7,20 @@ use bevy::{platform::collections::HashSet, prelude::*, sprite::Anchor};
 
 use crate::{
     art::Art,
-    controls::Controls,
+    controls::{Button, Controls},
     effects::{Say, spray},
     ground::Ground,
     haunt::{Disguise, Haunt},
     interact::Target,
     iso::{Layer, Nudge, Pos},
-    menu::{MenuKind, Menus},
-    mouse::Mouse,
+    menu::{Menu, MenuKind},
+    mouse::Aim,
     player::Player,
     room::Item,
-    run::{Belonging, Journey, Run},
-    sound::{By, Cue},
+    run::{Belonging, Run},
+    sound::{By, Cue, by},
     strangers::Stranger,
-    train::{CAR_LENGTH, CARS, FIXTURES, KEPT_FREE, Kind, Place, TRAIN_WIDTH, car_at, car_start},
+    train::{CAR_LENGTH, CARS, Cost, FIXTURES, KEPT_FREE, Kind, Place, TRAIN_WIDTH, car_at, car_start},
 };
 
 /// How far away something can be put down, in tiles.
@@ -28,12 +28,15 @@ const ARM: f32 = 3.4;
 /// Everything has to stay within this of a tile somebody can stand on.
 const WITHIN_REACH: f32 = 1.5;
 const DOORSTEP: IVec2 = KEPT_FREE[0];
+/// What is only drawn so far.
+pub const BLUEPRINT: Color = Color::srgba(0.4, 0.85, 1.9, 0.62);
 /// Half of the room a person takes.
 const BODY: f32 = 0.3;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum What {
-    New(Kind),
+    /// The outline of something that is not there yet.
+    Plan(Kind),
     Unpacked(Kind),
     /// Something that stood in the train already.
     Lifted(u32),
@@ -59,7 +62,7 @@ impl Placing {
 
     pub fn kind(self, run: &Run) -> Option<Kind> {
         match self.what {
-            What::New(kind) | What::Unpacked(kind) => Some(kind),
+            What::Plan(kind) | What::Unpacked(kind) => Some(kind),
             What::Lifted(id) => run.belonging(id).map(|thing| thing.kind),
         }
     }
@@ -165,39 +168,25 @@ pub fn refusal(
     kind: Kind,
     place: Place,
     moving: Option<u32>,
-    people: &[Vec2],
+    at: Option<Vec2>,
 ) -> Option<&'static str> {
     if !fits(run, kind, place, moving) {
         return Some("No room");
-    }
-    let has_stove = run.belongings.iter().any(|thing| {
-        thing.kind == Kind::Stove && Some(thing.id) != moving && thing.car() == place.car(kind)
-    });
-    if kind == Kind::Stove && has_stove {
-        return Some("One stove to a car");
     }
     if !kind.make().in_the_way {
         return (!leaves_a_way(run, kind, place, moving)).then_some("Out of reach");
     }
     let cells = place.cells(kind);
-    let is_on_somebody = people.iter().any(|at| {
+    let is_on_somebody = at.is_some_and(|at| {
         cells.iter().any(|cell| {
-            let away = (*at - (cell.as_vec2() + 0.5)).abs();
+            let away = (at - (cell.as_vec2() + 0.5)).abs();
             away.max_element() < 0.5 + BODY
         })
     });
     if is_on_somebody {
-        return Some("Someone is in the way");
+        return Some("You stand there");
     }
-    if !leaves_a_way(run, kind, place, moving) {
-        return Some("Blocks the way");
-    }
-    // Under way nobody can fetch more.
-    let is_too_hungry = kind == Kind::Stove
-        && moving.is_none()
-        && run.journey == Journey::Rolling
-        && run.coal <= run.least_coal();
-    is_too_hungry.then_some("Too little coal for it")
+    (!leaves_a_way(run, kind, place, moving)).then_some("Blocks the way")
 }
 
 /// The tiles somebody can walk to from the side door.
@@ -270,112 +259,98 @@ fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> boo
 pub fn furnish(
     mut commands: Commands,
     art: Res<Art>,
-    mouse: Res<Mouse>,
-    mut menus: ResMut<Menus>,
+    aim: Res<Aim>,
+    controls: Res<Controls>,
+    mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut players: Query<(&mut Player, &Pos, &Controls, &Target)>,
+    player: Single<(&mut Player, &Pos, &Target)>,
     items: Query<&Item>,
     strangers: Query<&Stranger>,
 ) {
-    let people: Vec<Vec2> = players
-        .iter()
-        .filter(|(player, ..)| player.aboard)
-        .map(|(_, pos, ..)| pos.tile)
-        .collect();
+    let (mut player, pos, target) = player.into_inner();
     let in_danger = strangers.iter().any(|stranger| stranger.aboard);
-    for (mut player, pos, controls, target) in &mut players {
-        let who = player.who;
-        let is_free = player.aboard
-            && player.is_up()
-            && player.dazed == 0.0
-            && !in_danger
-            && !menus.holds(who);
-        let Some(mut placing) = player.placing else {
-            if menus.0[who].kind == Some(MenuKind::Build) && controls.build.just {
-                menus.0[who].kind = None;
-                cues.write(By(who, Cue::MenuClose));
-                continue;
+    let is_free = player.aboard && player.dazed == 0.0 && !in_danger && !menu.is_open();
+    let builds = controls.of(Button::Build).just;
+    let Some(mut placing) = player.placing else {
+        if menu.kind == Some(MenuKind::Build) && builds {
+            menu.kind = None;
+            cues.write(by(Cue::MenuClose));
+            return;
+        }
+        if !is_free || !builds {
+            return;
+        }
+        let item = target.entity.and_then(|entity| items.get(entity).ok());
+        match item {
+            Some(item) if item.fake => {
+                run.flush_out();
+                cues.write(by(Cue::CopyRises));
+                say.write(Say::new("It holds on to your hands."));
             }
-            if !is_free || !controls.build.just {
-                continue;
-            }
-            let item = target.entity.and_then(|entity| items.get(entity).ok());
-            match item {
-                Some(item) if item.fake => {
-                    run.flush_out();
-                    cues.write(By(who, Cue::CopyRises));
-                    say.write(Say::new("It holds on to your hands."));
-                }
-                Some(item) => {
-                    if let Some(thing) = run.belonging_mut(item.id) {
-                        thing.is_lifted = true;
-                        player.placing = Some(Placing {
-                            turned: thing.place.turned,
-                            ..Placing::new(What::Lifted(item.id))
-                        });
-                        cues.write(By(who, Cue::PickUp));
-                    }
-                }
-                None => {
-                    menus.0[who].open(MenuKind::Build);
-                    cues.write(By(who, Cue::MenuOpen));
+            Some(item) => {
+                if let Some(thing) = run.belonging_mut(item.id) {
+                    thing.is_lifted = true;
+                    player.placing = Some(Placing {
+                        turned: thing.place.turned,
+                        ..Placing::new(What::Lifted(item.id))
+                    });
+                    cues.write(by(Cue::PickUp));
                 }
             }
-            continue;
-        };
-        let kind = placing.kind(&run).filter(|_| is_free);
-        let puts_back = !placing.is_new && (controls.drop.just || controls.build.just);
-        let Some(kind) = kind.filter(|_| !puts_back) else {
-            put_back(&mut run, placing);
-            player.placing = None;
-            cues.write(By(who, Cue::Drop));
-            continue;
-        };
-        if !placing.is_new && controls.turn.just && !kind.make().on_the_wall {
-            placing.turned = !placing.turned;
-            cues.write(By(who, Cue::MenuMove));
+            None => {
+                menu.open(MenuKind::Build);
+                cues.write(by(Cue::MenuOpen));
+            }
         }
-        let puts_down = controls.grab.just && !placing.is_new;
-        placing.is_new = false;
-        player.placing = Some(placing);
-        if !puts_down {
-            continue;
-        }
-        let place = placing.place(kind, &player, pos.tile, mouse.over);
-        if why_not(&run, placing, kind, place, pos.tile, &people).is_some() {
-            cues.write(By(who, Cue::MenuRefuse));
-            continue;
-        }
+        return;
+    };
+    let kind = placing.kind(&run).filter(|_| is_free);
+    let puts_back = !placing.is_new && (controls.of(Button::Drop).just || builds);
+    let Some(kind) = kind.filter(|_| !puts_back) else {
+        put_back(&mut run, placing);
         player.placing = None;
-        let line = put_down(&mut run, placing.what, kind, place, who);
-        cues.write(By(
-            who,
-            match placing.what {
-                What::New(_) => Cue::Repair,
-                _ => Cue::Drop,
-            },
-        ));
-        if let Some(line) = line {
-            say.write(Say::to(who, line));
-        }
-        let dust = Color::srgb_u8(156, 126, 97);
-        spray(&mut commands, &art, place.pos(kind), Layer::Train, dust, 8);
-        if run.is_thawing() {
-            run.drive_out();
-            cues.write(By(who, Cue::CopyBurns));
-            say.write(Say::new("The ice runs off it. Something else does too."));
-            let water = Color::srgb(0.55, 0.72, 0.85);
-            spray(
-                &mut commands,
-                &art,
-                place.pos(kind),
-                Layer::Train,
-                water,
-                40,
-            );
-        }
+        cues.write(by(Cue::Drop));
+        return;
+    };
+    let turns = controls.of(Button::Reload).just || controls.of(Button::Hit).just;
+    if !placing.is_new && turns && !kind.make().on_the_wall {
+        placing.turned = !placing.turned;
+        cues.write(by(Cue::MenuMove));
+    }
+    let puts_down =
+        !placing.is_new && (controls.of(Button::Use).just || controls.of(Button::Fire).just);
+    placing.is_new = false;
+    player.placing = Some(placing);
+    if !puts_down {
+        return;
+    }
+    let place = placing.place(kind, &player, pos.tile, aim.over);
+    if why_not(&run, placing, kind, place, pos.tile).is_some() {
+        cues.write(by(Cue::MenuRefuse));
+        return;
+    }
+    player.placing = None;
+    // The click that puts it down does not also throw something in.
+    player.busy = true;
+    let is_plan = matches!(placing.what, What::Plan(_));
+    if let Some(line) = put_down(&mut run, placing.what, place) {
+        say.write(Say::new(line));
+    }
+    cues.write(by(if is_plan { Cue::Chalk } else { Cue::Drop }));
+    let dust = if is_plan {
+        Color::srgb(0.55, 0.85, 1.4)
+    } else {
+        Color::srgb_u8(156, 126, 97)
+    };
+    spray(&mut commands, &art, place.pos(kind), Layer::Train, dust, 10);
+    if run.is_thawing() {
+        run.drive_out();
+        cues.write(by(Cue::CopyBurns));
+        say.write(Say::new("The ice runs off it. Something else does too."));
+        let water = Color::srgb(0.55, 0.72, 0.85);
+        spray(&mut commands, &art, place.pos(kind), Layer::Train, water, 40);
     }
 }
 
@@ -386,7 +361,6 @@ pub fn why_not(
     kind: Kind,
     place: Place,
     from: Vec2,
-    people: &[Vec2],
 ) -> Option<&'static str> {
     if place.pos(kind).tile.distance(from) > ARM {
         return Some("Too far");
@@ -395,10 +369,7 @@ pub fn why_not(
         What::Lifted(id) => Some(id),
         _ => None,
     };
-    if matches!(placing.what, What::New(_)) && !run.can_afford(kind.make().cost) {
-        return Some("Not enough material");
-    }
-    refusal(run, kind, place, moving, people)
+    refusal(run, kind, place, moving, Some(from))
 }
 
 pub fn put_back(run: &mut Run, placing: Placing) {
@@ -409,91 +380,64 @@ pub fn put_back(run: &mut Run, placing: Placing) {
     }
 }
 
-/// Returns what its new owner notices about it, to remember.
-fn put_down(
-    run: &mut Run,
-    what: What,
-    kind: Kind,
-    place: Place,
-    who: usize,
-) -> Option<&'static str> {
+/// Returns what its owner notices about it, to remember.
+fn put_down(run: &mut Run, what: What, place: Place) -> Option<&'static str> {
     match what {
         What::Lifted(id) => {
             let thing = run.belonging_mut(id)?;
             thing.place = place;
             thing.is_lifted = false;
-            return None;
+            None
         }
         What::Unpacked(kind) => {
-            // The other one has unpacked it a moment ago.
             let index = run.unpacked.iter().position(|other| *other == kind)?;
             run.unpacked.remove(index);
+            let thing = run.settle(kind, place, Cost::default());
+            kind.make().marks.get(thing.mark).map(|(note, _)| *note)
         }
-        What::New(kind) => {
-            let cost = kind.make().cost;
-            run.wood -= cost.wood;
-            run.scrap -= cost.scrap;
+        What::Plan(kind) => {
+            run.settle(kind, place, Cost::default());
+            None
         }
     }
-    let thing = run.settle(kind, place, who);
-    let mark = kind.make().marks.get(thing.mark);
-    Some(match kind {
-        Kind::Stove => "It draws. The car warms up.",
-        Kind::Bunk => "Your own bed.",
-        Kind::Workbench => "You can make flares now.",
-        _ => mark.map_or("Done.", |(note, _)| note),
-    })
 }
 
 /// Shows where the thing in somebody's hands would stand.
 #[derive(Component)]
-pub struct Ghost(usize);
+pub struct Ghost;
 
-pub fn show_ghosts(
+pub fn show_ghost(
     mut commands: Commands,
     art: Res<Art>,
     run: Res<Run>,
-    mouse: Res<Mouse>,
-    players: Query<(&Player, &Pos), Without<Ghost>>,
-    mut ghosts: Query<(Entity, &Ghost, &mut Pos, &mut Sprite, &mut Anchor)>,
+    aim: Res<Aim>,
+    player: Single<(&Player, &Pos), Without<Ghost>>,
+    mut ghosts: Query<(Entity, &mut Pos, &mut Sprite, &mut Anchor), With<Ghost>>,
 ) {
-    let people: Vec<Vec2> = players
-        .iter()
-        .filter(|(player, _)| player.aboard)
-        .map(|(_, pos)| pos.tile)
-        .collect();
-    let wanted = |who: usize| {
-        let (player, pos) = players.iter().find(|(player, _)| player.who == who)?;
-        let placing = player.placing?;
+    let (player, at) = *player;
+    let wanted = player.placing.and_then(|placing| {
         let kind = placing.kind(&run)?;
-        let place = placing.place(kind, player, pos.tile, mouse.over);
-        let can_stand = why_not(&run, placing, kind, place, pos.tile, &people).is_none();
+        let place = placing.place(kind, player, at.tile, aim.over);
+        let can_stand = why_not(&run, placing, kind, place, at.tile).is_none();
         let (sprite, anchor) = dressed(&art, kind, place.turned);
-        let color = if can_stand {
-            Color::srgba(0.75, 1.25, 0.9, 0.7)
-        } else {
-            Color::srgba(1.4, 0.45, 0.4, 0.6)
+        let color = match (can_stand, placing.what) {
+            (false, _) => Color::srgba(1.4, 0.45, 0.4, 0.6),
+            (true, What::Plan(_)) => BLUEPRINT,
+            (true, _) => Color::srgba(0.75, 1.25, 0.9, 0.7),
         };
         Some((place.pos(kind), Sprite { color, ..sprite }, anchor))
-    };
-    let mut shown = [false; 2];
-    for (entity, ghost, mut pos, mut sprite, mut anchor) in &mut ghosts {
-        let Some((place, look, at)) = wanted(ghost.0) else {
-            commands.entity(entity).despawn();
-            continue;
-        };
-        shown[ghost.0] = true;
-        *pos = place;
-        if sprite.image != look.image || sprite.color != look.color || sprite.flip_x != look.flip_x
-        {
+    });
+    match (ghosts.single_mut(), wanted) {
+        (Ok((entity, ..)), None) => commands.entity(entity).despawn(),
+        (Ok((_, mut pos, mut sprite, mut anchor)), Some((place, look, at))) => {
+            *pos = place;
             *sprite = look;
             *anchor = at;
         }
-    }
-    for (who, is_shown) in shown.into_iter().enumerate() {
-        if let Some(ghost) = wanted(who).filter(|_| !is_shown) {
-            commands.spawn((crate::InRun, Ghost(who), Layer::Train, Nudge(1.5), ghost));
+        (Err(_), Some(ghost)) => {
+            commands.spawn((crate::InRun, Ghost, Layer::Train, Nudge(1.5), ghost));
         }
+        (Err(_), None) => {}
     }
 }
 
@@ -510,68 +454,35 @@ pub fn dressed(art: &Art, kind: Kind, turned: bool) -> (Sprite, Anchor) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::legacy::Legacy;
 
     fn can_stand(run: &Run, kind: Kind, place: Place) -> bool {
-        refusal(run, kind, place, None, &[]).is_none()
+        refusal(run, kind, place, None, None).is_none()
     }
 
     #[test]
     fn nothing_can_shut_the_way_through_the_train() {
-        let mut run = Run::new(1, 1);
-        assert!(can_stand(&run, Kind::Bunk, Place::new(0, 3)));
-        assert!(
-            !can_stand(&run, Kind::Bunk, Place::new(3, 6)),
-            "the doorstep"
-        );
-        assert!(
-            !can_stand(&run, Kind::Stool, Place::new(0, 0)),
-            "in the stove"
-        );
-        assert!(
-            !can_stand(&run, Kind::Stool, Place::new(1, 11)),
-            "a closed car"
-        );
+        let mut run = Run::new(1, Legacy::default());
+        let cost = Cost::default();
+        assert!(can_stand(&run, Kind::Workbench, Place::new(0, 3)));
+        assert!(!can_stand(&run, Kind::Workbench, Place::new(3, 6)), "the doorstep");
+        assert!(!can_stand(&run, Kind::Chair, Place::new(0, 0)), "in the stove");
+        assert!(!can_stand(&run, Kind::Chair, Place::new(1, 11)), "a closed car");
         for x in 0..3 {
-            assert!(can_stand(&run, Kind::Stool, Place::new(x, 4)));
-            run.settle(Kind::Stool, Place::new(x, 4), 0);
+            assert!(can_stand(&run, Kind::Press, Place::new(x, 4)));
+            run.settle(Kind::Press, Place::new(x, 4), cost);
         }
-        assert!(
-            !can_stand(&run, Kind::Stool, Place::new(3, 4)),
-            "a wall of stools"
-        );
-        assert!(
-            can_stand(&run, Kind::Boots, Place::new(3, 4)),
-            "one can step over boots"
-        );
-    }
-
-    #[test]
-    fn every_car_takes_one_stove() {
-        let mut run = Run::new(1, 1);
-        assert!(!can_stand(&run, Kind::Stove, Place::new(0, 4)));
-        run.cars_open = 2;
-        assert!(can_stand(&run, Kind::Stove, Place::new(0, 12)));
+        assert!(!can_stand(&run, Kind::Press, Place::new(3, 4)), "a wall");
+        assert!(can_stand(&run, Kind::Boots, Place::new(3, 4)), "one can step over boots");
     }
 
     #[test]
     fn a_pillar_holds_one_thing() {
-        let mut run = Run::new(1, 1);
+        let mut run = Run::new(1, Legacy::default());
         let place = Place::on_the_wall_near(4.4);
         assert!(can_stand(&run, Kind::Lake, place));
-        run.settle(Kind::Lake, place, 0);
+        run.settle(Kind::Lake, place, Cost::default());
         assert!(!can_stand(&run, Kind::Clock, place));
         assert!(can_stand(&run, Kind::Clock, Place::on_the_wall_near(6.6)));
-    }
-
-    #[test]
-    fn a_turned_bunk_lies_across_the_car() {
-        let place = Place {
-            cell: IVec2::new(1, 3),
-            turned: true,
-        };
-        assert_eq!(
-            place.cells(Kind::Bunk),
-            [IVec2::new(1, 3), IVec2::new(2, 3)]
-        );
     }
 }

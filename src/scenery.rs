@@ -12,6 +12,7 @@ use crate::{
     effects::Particle,
     iso::{Layer, Nudge, Pos},
     journey::Motion,
+    run::Run,
     stops::Plot,
     things::{Thing, coal_bridge, container, lit_window, lonely_light, numbered_block, portal},
     view::Focus,
@@ -422,6 +423,7 @@ pub fn pass_by(
     motion: Res<Motion>,
     art: Res<Art>,
     mut country: ResMut<Country>,
+    run: Res<Run>,
     plots: Query<(&Pos, &Plot), (Without<Passing>, Without<Recurring>)>,
     mut passing: Query<(Entity, &Passing, &mut Pos, &mut Visibility)>,
     mut masts: Query<&mut Pos, (With<Recurring>, Without<Passing>)>,
@@ -439,7 +441,9 @@ pub fn pass_by(
         if pos.tile.y > BEHIND + HALF_LENGTH {
             commands.entity(entity).despawn();
         }
-        let gives_way = plot.is_some_and(|(start, plot)| {
+        // The other track lies where these stand.
+        let is_in_the_way = run.rival.phase.is_some() && thing.room == Room::Stop;
+        let gives_way = is_in_the_way || plot.is_some_and(|(start, plot)| {
             let from_start = pos.tile.y - start.tile.y;
             match thing.room {
                 Room::Leg => plot

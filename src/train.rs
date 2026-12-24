@@ -29,11 +29,11 @@ pub fn car_at(y: f32) -> usize {
 /// Something that can be built or found, and then stands where somebody has put it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Kind {
-    Stool,
-    Bunk,
     Stove,
-    Table,
     Workbench,
+    Press,
+    Stand,
+    Watchdog,
     Lake,
     Portrait,
     Radio,
@@ -46,15 +46,6 @@ pub enum Kind {
     Pears,
     Toy,
 }
-
-/// What can be built from wood and scrap, in the order of the page.
-pub const BUILT: [Kind; 5] = [
-    Kind::Stool,
-    Kind::Bunk,
-    Kind::Stove,
-    Kind::Workbench,
-    Kind::Table,
-];
 
 /// What only turns up out there. There is one of each.
 pub const FOUND: [Kind; 11] = [
@@ -87,6 +78,8 @@ type Mark = (&'static str, &'static str);
 pub struct Make {
     pub look: Look,
     pub name: &'static str,
+    /// The same in large letters.
+    pub title: &'static str,
     /// Nothing for what can only be found.
     pub cost: Cost,
     pub about: &'static str,
@@ -103,16 +96,17 @@ pub struct Make {
 const TILE: IVec2 = IVec2::ONE;
 const LONG: IVec2 = IVec2::new(1, 2);
 
-const fn found(look: Look, name: &'static str, marks: &'static [Mark]) -> Make {
+const fn found(look: Look, name: &'static str, title: &'static str, marks: &'static [Mark]) -> Make {
     Make {
         look,
         name,
+        title,
         cost: cost(0, 0),
-        about: "Found. It makes the car feel lived in.",
+        about: "Yours now. You hold a little more warmth.",
         size: TILE,
         on_the_wall: false,
         in_the_way: true,
-        comfort: 3.0,
+        comfort: 4.0,
         marks,
     }
 }
@@ -132,71 +126,59 @@ const fn small(make: Make) -> Make {
     }
 }
 
-static STOOL: Make = Make {
-    cost: cost(2, 0),
-    about: "Somewhere to sit.",
-    ..found(
-        Look::Stool,
-        "stool",
-        &[
-            (
-                "You split the seat with the last nail.",
-                "The seat has no split in it.",
-            ),
-            (
-                "One leg is shorter. You left it.",
-                "All the legs are the same.",
-            ),
-            (
-                "The seat is a crate lid. It says ICE.",
-                "The seat is a crate lid. It says ICF.",
-            ),
-        ],
-    )
-};
-static BUNK: Make = Make {
-    cost: cost(4, 0),
-    about: "Sleep through a ride. Heals frostbite.",
-    size: LONG,
-    comfort: 5.0,
-    ..found(Look::Bunk, "bunk", &[])
-};
 static STOVE: Make = Make {
-    cost: cost(0, 6),
-    about: "Heats one more car. Burns 1 coal every ride.",
     size: IVec2::new(2, 1),
-    ..found(Look::Stove, "stove", &[])
-};
-static TABLE: Make = Make {
-    cost: cost(4, 0),
-    about: "Somewhere to eat.",
-    size: LONG,
-    comfort: 4.0,
-    ..found(
-        Look::Table,
-        "table",
-        &[
-            (
-                "Three boards, one of them green.",
-                "Three boards, all of them green.",
-            ),
-            (
-                "You cut a notch for each night.",
-                "There is one notch too many.",
-            ),
-        ],
-    )
+    comfort: 0.0,
+    ..found(Look::Stove, "stove", "Stove", &[])
 };
 static WORKBENCH: Make = Make {
     cost: cost(4, 3),
-    about: "Make flares, fire cans and better clothes.",
+    about: "Everything else is made on it.",
     size: LONG,
-    comfort: 2.0,
-    ..found(Look::Workbench, "workbench", &[])
+    comfort: 0.0,
+    ..found(
+        Look::Workbench,
+        "workbench",
+        "Workbench",
+        &[(
+            "Your tools, in the order you left them.",
+            "Your tools. The order is better than yours.",
+        )],
+    )
+};
+static PRESS: Make = Make {
+    cost: cost(2, 6),
+    about: "Stamps rounds out of scrap.",
+    comfort: 0.0,
+    ..found(
+        Look::Press,
+        "press",
+        "Round press",
+        &[("It smells of hot iron.", "It smells of breath.")],
+    )
+};
+static STAND: Make = Make {
+    cost: cost(5, 9),
+    about: "Better barrels, drums and rounds for every gun.",
+    size: LONG,
+    comfort: 0.0,
+    ..found(
+        Look::GunStand,
+        "gun stand",
+        "Gun stand",
+        &[("Four hooks for guns.", "Four hooks. They close a little.")],
+    )
+};
+static WATCHDOG: Make = Make {
+    cost: cost(2, 12),
+    about: "Shoots whatever comes aboard. Takes your rounds.",
+    comfort: 0.0,
+    ..found(Look::Watchdog, "watchdog", "Watchdog", &[])
 };
 static LAKE: Make = hung(found(
     Look::Picture,
     "picture",
+    "Picture",
     &[(
         "A summer lake. One boat.",
         "A summer lake. The boat is empty.",
@@ -205,6 +187,7 @@ static LAKE: Make = hung(found(
 static PORTRAIT: Make = hung(found(
     Look::Portrait,
     "portrait",
+    "Portrait",
     &[(
         "A family of four. They look at the camera.",
         "A family of five. They look at you.",
@@ -213,6 +196,7 @@ static PORTRAIT: Make = hung(found(
 static RADIO: Make = found(
     Look::Radio,
     "radio",
+    "Radio",
     &[(
         "Static. Slow tapping underneath.",
         "Static. The tapping stops when you listen.",
@@ -221,6 +205,7 @@ static RADIO: Make = found(
 static CACTUS: Make = found(
     Look::Cactus,
     "cactus",
+    "Cactus",
     &[(
         "Alive. It leans toward the window.",
         "Alive. It leans toward you.",
@@ -229,11 +214,13 @@ static CACTUS: Make = found(
 static CLOCK: Make = hung(found(
     Look::Clock,
     "clock",
+    "Clock",
     &[("Four minutes slow.", "Exactly on time.")],
 ));
 static LANTERN: Make = small(found(
     Look::Lantern,
     "lantern",
+    "Lantern",
     &[(
         "The glass is cracked. The flame flickers.",
         "The glass is cracked. The flame stands still.",
@@ -242,6 +229,7 @@ static LANTERN: Make = small(found(
 static COAT: Make = hung(found(
     Look::Coat,
     "coat",
+    "Coat",
     &[(
         "A conductor's coat. The third button is missing.",
         "A conductor's coat. Every button is there.",
@@ -250,11 +238,13 @@ static COAT: Make = hung(found(
 static BOOTS: Make = small(found(
     Look::Boots,
     "boots",
+    "Boots",
     &[("The left lace is wire.", "Two left boots.")],
 ));
 static CHAIR: Make = found(
     Look::Chair,
     "chair",
+    "Chair",
     &[(
         "One leg is short. A ticket props it up.",
         "One leg is short. Nothing props it up.",
@@ -263,6 +253,7 @@ static CHAIR: Make = found(
 static PEARS: Make = found(
     Look::SupplyCrate,
     "crate",
+    "Tinned pears",
     &[(
         "Tinned pears. Eleven left.",
         "Tinned pears. The tins are warm.",
@@ -271,6 +262,7 @@ static PEARS: Make = found(
 static TOY: Make = small(found(
     Look::Toy,
     "toy train",
+    "Toy train",
     &[(
         "A wooden engine and two cars.",
         "A wooden engine and three cars.",
@@ -280,11 +272,11 @@ static TOY: Make = small(found(
 impl Kind {
     pub fn make(self) -> &'static Make {
         match self {
-            Kind::Stool => &STOOL,
-            Kind::Bunk => &BUNK,
             Kind::Stove => &STOVE,
-            Kind::Table => &TABLE,
             Kind::Workbench => &WORKBENCH,
+            Kind::Press => &PRESS,
+            Kind::Stand => &STAND,
+            Kind::Watchdog => &WATCHDOG,
             Kind::Lake => &LAKE,
             Kind::Portrait => &PORTRAIT,
             Kind::Radio => &RADIO,
@@ -303,8 +295,8 @@ impl Kind {
     pub fn action(self) -> Action {
         match self {
             Kind::Stove => Action::Stove,
-            Kind::Bunk => Action::Bunk,
-            Kind::Workbench => Action::Workbench,
+            Kind::Workbench | Kind::Stand => Action::Bench,
+            Kind::Press => Action::Press,
             _ => Action::Belonging,
         }
     }
@@ -393,13 +385,6 @@ pub static FIXTURES: &[Fixture] = &[
         at: Pos::new(3.4, 0.6, FLOOR),
         action: Action::RouteTable,
         tiles: &[(3, 0)],
-    },
-    Fixture {
-        car: 2,
-        look: Look::PloughLever,
-        at: Pos::new(0.6, 21.0, FLOOR),
-        action: Action::PloughLever,
-        tiles: &[(0, 20), (0, 21)],
     },
 ];
 

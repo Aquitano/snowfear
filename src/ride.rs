@@ -6,7 +6,7 @@ use crate::{
     iso::Layer,
     journey::{Motion, TOP_SPEED, tunnel_darkness},
     run::Run,
-    sound::{By, Cue},
+    sound::{By, Cue, by},
 };
 
 pub const RAIL_LENGTH: f32 = 9.0;
@@ -86,7 +86,7 @@ pub fn feel_the_rails(
     if (jerked || points) && ride.lurch == 0.0 {
         ride.lurch = LATE_SECONDS + LURCH_SECONDS;
         ride.swing += LURCH_PUSH;
-        cues.write_batch((0..run.crew.len()).map(|who| By(who, Cue::Lurch)));
+        cues.write(by(Cue::Lurch));
     }
     ride.heave = f32::from(ride.lurch > LATE_SECONDS);
     ride.late_heave = f32::from(ride.lurch > 0.0 && ride.lurch <= LURCH_SECONDS);

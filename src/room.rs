@@ -7,7 +7,7 @@ use crate::{
         Art, Look,
         models::{FLOOR, HANGING_LAMP},
     },
-    furnish::{blocked_tiles, dressed},
+    furnish::{BLUEPRINT, blocked_tiles, dressed},
     ground::Ground,
     haunt::{Disguise, Haunt, Intruder},
     interact::Action,
@@ -15,11 +15,13 @@ use crate::{
     lamps::{Soft, ThroughWindows},
     own::Own,
     ride::{Late, Ride},
-    run::{Belonging, Run},
+    run::{Belonging, Job, Run, Socket, WHITE_HOT},
     stops::Hides,
-    strangers::{new_stranger, spawn_stranger, wear_coat},
+    strangers::{Breed, new_stranger, spawn_stranger},
     traces::Embers,
-    train::{CARS, DOOR_Y, FIXTURES, Kind, Place, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start},
+    train::{
+        CARS, Cost, DOOR_Y, FIXTURES, Kind, Place, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start,
+    },
     view::{Glow, Halo, Outlook},
 };
 
@@ -44,7 +46,7 @@ enum When {
     InUse,
     /// Walls that would hide the car ahead.
     InsideThisCarOrBehind,
-    Plough(bool),
+    Always,
 }
 
 /// Swings from the ceiling around this place while the train moves.
@@ -66,19 +68,17 @@ const LAMP_COLOR: Vec3 = Vec3::new(1.0, 0.7, 0.42);
 const COLD_LAMP_COLOR: Vec3 = Vec3::new(0.66, 0.88, 1.0);
 
 pub fn spawn_train(commands: &mut Commands, art: &Art) {
-    for plough in [false, true] {
-        commands.spawn((
-            crate::InRun,
-            Shown {
-                car: 0,
-                when: When::Plough(plough),
-            },
-            Pos::new(0.0, 0.0, 0.0),
-            Layer::Train,
-            Nudge(-30.0),
-            art.sprite(Look::Engine { plough }),
-        ));
-    }
+    commands.spawn((
+        crate::InRun,
+        Shown {
+            car: 0,
+            when: When::Always,
+        },
+        Pos::new(0.0, 0.0, 0.0),
+        Layer::Train,
+        Nudge(-30.0),
+        art.sprite(Look::Engine { plough: false }),
+    ));
     let lamp = |radius, power, halo| Glow {
         color: COLD_LAMP_COLOR,
         radius,
@@ -343,7 +343,7 @@ pub fn show_parts(
             When::Inside => inside && open,
             When::InUse => open,
             When::InsideThisCarOrBehind => inside && open && car >= shown.car,
-            When::Plough(plough) => plough == run.plough,
+            When::Always => true,
         };
         visibility.set_if_neq(if visible {
             Visibility::Inherited
@@ -354,36 +354,37 @@ pub fn show_parts(
 }
 
 /// Everything that decides what stands where and how it looks.
-type Arrangement = (Vec<Belonging>, Option<Haunt>, usize);
+type Arrangement = (Vec<Belonging>, Option<Haunt>, usize, [Option<Job>; 2], Cost);
 
 /// Puts the things into the train anew whenever something about them has changed.
 pub fn arrange_belongings(
     mut commands: Commands,
     art: Res<Art>,
-    mut run: ResMut<Run>,
+    run: Res<Run>,
     mut ground: ResMut<Ground>,
     fitted: Query<Entity, With<Fitted>>,
     mut arranged: Local<Option<Arrangement>>,
     mut was_loose: Local<bool>,
 ) {
     let loose = match run.intruder {
-        Some(Intruder::Loose {
-            in_a_coat, from, ..
-        }) => Some((in_a_coat, from)),
+        Some(Intruder::Loose { from, .. }) => Some(from),
         _ => None,
     };
-    if let Some((in_a_coat, from)) = loose.filter(|_| !*was_loose) {
-        let mut stranger = new_stranger(true);
-        if in_a_coat {
-            let players = run.crew.len();
-            let who = run.rng.usize(0..players);
-            wear_coat(&mut stranger, who);
-        }
-        spawn_stranger(&mut commands, &art, from.as_vec2() + 0.5, stranger);
+    if let Some(from) = loose.filter(|_| !*was_loose) {
+        // The longer the round goes on, the larger it has grown in there.
+        let breed = if run.trips > 5 { Breed::Brute } else { Breed::Walker };
+        let tile = from.as_vec2() + 0.5;
+        spawn_stranger(&mut commands, &art, tile, FLOOR, new_stranger(breed, true));
     }
     *was_loose = loose.is_some();
 
-    let wanted = (run.belongings.clone(), run.haunt(), run.cars_open);
+    let wanted = (
+        run.belongings.clone(),
+        run.haunt(),
+        run.cars_open,
+        run.jobs,
+        run.door_paid,
+    );
     if arranged.as_ref() == Some(&wanted) && !fitted.is_empty() {
         return;
     }
@@ -408,9 +409,53 @@ pub fn arrange_belongings(
         };
         stand(&mut commands, &art, &run, thing, copy, true);
     }
+    for bench in [Kind::Workbench, Kind::Stand] {
+        lay_on_the_bench(&mut commands, &art, &run, bench);
+    }
     if let Some(Haunt::Wall { cell }) = run.haunt() {
         leave_wet_prints(&mut commands, &art, &ground, cell);
     }
+}
+
+/// What is being made lies on its bench, as far as it is done.
+fn lay_on_the_bench(commands: &mut Commands, art: &Art, run: &Run, bench: Kind) {
+    let table = run
+        .belongings
+        .iter()
+        .find(|thing| thing.kind == bench && thing.is_built() && !thing.is_lifted);
+    let Some((job, table)) = run.job(bench).zip(table) else {
+        return;
+    };
+    let look = job
+        .recipe
+        .gun()
+        .map_or(Look::Part, Look::Gun);
+    let pos = Pos {
+        height: FLOOR + 23.0,
+        ..table.place.pos(bench)
+    };
+    let shown = Shown {
+        car: table.car(),
+        when: When::Inside,
+    };
+    let share = share_paid(run, Socket::Job(bench));
+    let (mut drawn, anchor) = art.sprite(look);
+    drawn.color = BLUEPRINT;
+    let size = drawn.custom_size.map(|size| size * 1.6);
+    drawn.custom_size = size;
+    commands.spawn((crate::InRun, Fitted, shown, pos, Layer::Train, Nudge(1.0), drawn, anchor));
+    if share > 0.0 {
+        let (mut done, anchor) = art.lower_part(look, share);
+        done.custom_size = done.custom_size.map(|size| size * 1.6);
+        commands.spawn((crate::InRun, Fitted, shown, pos, Layer::Train, Nudge(1.3), done, anchor));
+    }
+}
+
+/// How much of something unfinished is there, 0 to 1.
+fn share_paid(run: &Run, socket: Socket) -> f32 {
+    run.project(socket).map_or(1.0, |(cost, paid)| {
+        (paid.wood + paid.scrap) as f32 / (cost.wood + cost.scrap).max(1) as f32
+    })
 }
 
 fn stand(
@@ -435,6 +480,30 @@ fn stand(
         _ => 0.0,
     };
     let (mut sprite, anchor) = dressed(art, kind, place.turned);
+    if !thing.is_built() {
+        sprite.color = BLUEPRINT;
+        let share = share_paid(run, Socket::Thing(thing.id));
+        let common = || (crate::InRun, Fitted, shown, pos, Layer::Train);
+        if share > 0.0 {
+            let (mut done, mut anchor) = art.lower_part(kind.make().look, share);
+            if place.turned {
+                done.flip_x = true;
+                anchor.0.x = -anchor.0.x;
+            }
+            commands.spawn((common(), Nudge(nudge + 0.4), done, anchor));
+        }
+        let id = thing.id;
+        // One can move it, but not use it.
+        commands.spawn((
+            common(),
+            Nudge(nudge),
+            Item { id, kind, fake },
+            Action::Plan,
+            sprite,
+            anchor,
+        ));
+        return;
+    }
     let is_frozen = run.is_frozen(thing.id);
     if is_frozen {
         sprite.color = Color::srgb(0.66, 0.95, 1.5);
@@ -448,12 +517,8 @@ fn stand(
             kind,
             fake,
         },
-        // A copy never does what the real one does.
-        if fake {
-            Action::Belonging
-        } else {
-            kind.action()
-        },
+        // Nobody can tell from the key that it is a copy.
+        kind.action(),
         pos,
         Layer::Train,
         Nudge(nudge),
@@ -473,6 +538,20 @@ fn stand(
             in_train: true,
             halo: None,
         });
+    }
+    if kind == Kind::Watchdog {
+        entity.insert((
+            Soft,
+            Glow {
+                color: Vec3::new(0.4, 0.9, 1.0),
+                radius: 46.0,
+                power: 0.6,
+                flicker: 0.1,
+                lift: 20.0,
+                in_train: false,
+                halo: None,
+            },
+        ));
     }
     if is_frozen {
         commands.spawn((
@@ -593,5 +672,37 @@ fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: I
 pub fn swing_lamps(ride: Res<Ride>, mut lamps: Query<(&Hangs, &mut Pos)>) {
     for (hangs, mut pos) in &mut lamps {
         pos.tile = hangs.0 + Vec2::new(0.42, 0.14) * ride.sway;
+    }
+}
+
+/// The light of the fire follows how hot it is.
+pub fn glow_with_the_fire(
+    time: Res<Time>,
+    run: Res<Run>,
+    mut fires: Query<(&mut Glow, &mut Visibility), With<Embers>>,
+) {
+    let share = run.heat / 100.0;
+    let is_white = run.heat >= WHITE_HOT;
+    let is_wrong = matches!(run.haunt(), Some(Haunt::Fire { .. }));
+    for (mut glow, mut visibility) in &mut fires {
+        let aim = if run.is_burning() { 0.35 + 0.95 * share } else { 0.0 };
+        glow.power += (aim - glow.power) * (6.0 * time.delta_secs()).min(1.0);
+        glow.radius = 100.0 + 90.0 * share;
+        if !is_wrong {
+            glow.color = if is_white {
+                Vec3::new(1.0, 0.74, 0.46)
+            } else {
+                Vec3::new(1.0, 0.42, 0.16)
+            };
+        }
+        if let Some(halo) = &mut glow.halo {
+            halo.power = aim * if is_white { 0.7 } else { 0.3 };
+        }
+        // Without a fire there are no sparks either.
+        visibility.set_if_neq(if run.is_burning() {
+            Visibility::Inherited
+        } else {
+            Visibility::Hidden
+        });
     }
 }

@@ -32,23 +32,19 @@ impl Skin {
 /// Remembers who was there last, so that somebody else comes next.
 #[derive(Resource, Default)]
 pub struct Wardrobe {
-    worn: Vec<Skin>,
+    worn: Option<Skin>,
 }
 
 impl Wardrobe {
-    /// A different look for each player, and none from the time before as long as there are enough.
-    pub fn deal(&mut self, seed: u64, players: usize) -> Vec<Skin> {
-        let mut free: Vec<Skin> = Skin::ALL
-            .into_iter()
-            .filter(|skin| !self.worn.contains(skin))
-            .collect();
-        if free.len() < players {
-            free = Skin::ALL.to_vec();
-        }
-        fastrand::Rng::with_seed(seed).shuffle(&mut free);
-        free.truncate(players);
-        self.worn = free.clone();
-        free
+    /// Who plays, and who drives the other train. That one is whoever played last, if anybody did.
+    pub fn deal(&mut self, seed: u64, driver: Option<Skin>) -> [Skin; 2] {
+        let mut rng = fastrand::Rng::with_seed(seed);
+        let mut free = Skin::ALL.to_vec();
+        free.retain(|skin| Some(*skin) != self.worn && Some(*skin) != driver);
+        rng.shuffle(&mut free);
+        let dealt = [free[0], driver.unwrap_or(free[1])];
+        self.worn = Some(dealt[0]);
+        dealt
     }
 }
 
@@ -57,16 +53,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn nobody_looks_like_the_other_one_or_like_anybody_from_the_run_before() {
+    fn nobody_meets_themselves_or_comes_twice_in_a_row() {
         let mut wardrobe = Wardrobe::default();
-        let mut seen = wardrobe.deal(0, 2);
-        for seed in 1..200 {
-            let before = wardrobe.worn.clone();
-            let dealt = wardrobe.deal(seed, 2);
-            assert_ne!(dealt[0], dealt[1]);
-            assert!(dealt.iter().all(|skin| !before.contains(skin)));
-            seen.extend(dealt);
+        let mut before = None;
+        for seed in 0..200 {
+            let [mine, other] = wardrobe.deal(seed, before);
+            assert_ne!(mine, other);
+            assert!(before.is_none_or(|driver| driver == other && driver != mine));
+            before = Some(mine);
         }
-        assert!(Skin::ALL.iter().all(|skin| seen.contains(skin)));
     }
 }

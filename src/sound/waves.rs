@@ -2,6 +2,8 @@
 
 use std::f32::consts::TAU;
 
+use crate::arms::Gun;
+
 use super::{
     Cue,
     synth::{
@@ -26,7 +28,6 @@ pub enum Sound {
     Heartbeat,
     Shiver,
     FarIce,
-    Rummage,
     Strain,
     StrangerStep,
     StrangerNotices,
@@ -91,7 +92,6 @@ impl Sound {
                 Sound::Heartbeat,
                 Sound::Shiver,
                 Sound::FarIce,
-                Sound::Rummage,
                 Sound::Strain,
                 Sound::StrangerStep,
                 Sound::StrangerNotices,
@@ -210,25 +210,6 @@ impl Sound {
             }
             Sound::Shiver => shiver(),
             Sound::FarIce => far_ice(),
-            Sound::Rummage => layer([
-                (
-                    0.0,
-                    0.8,
-                    grit(170, 0.3, 0.003, (1500.0, 0.7), |t| {
-                        700.0 * wander(t, 0.17, 1.0)
-                    }),
-                ),
-                (
-                    0.04,
-                    0.35,
-                    strike(&[(1430.0, 0.03, 1.0), (2210.0, 0.02, 0.5)]),
-                ),
-                (
-                    0.17,
-                    0.6,
-                    strike(&[(240.0, 0.025, 1.0), (410.0, 0.02, 0.5)]),
-                ),
-            ]),
             Sound::Strain => creak(
                 180,
                 0.42,
@@ -603,6 +584,64 @@ fn splinters(seed: u64, seconds: f32) -> Wave {
     })
 }
 
+fn shot(gun: Gun) -> Wave {
+    let crack = |seed: u64, hz: f32, decay: f32| hiss(seed, decay * 7.0, hz, 0.5, |t| pluck(t, 0.0006, decay));
+    match gun {
+        // Air pressure and a steel pin.
+        Gun::Nailer => layer([
+            (0.0, 1.0, crack(800, 1900.0, 0.014)),
+            (0.0, 0.8, thud(118.0, 0.04)),
+            (0.0, 0.5, steel_on_steel(1.1)),
+            (0.03, 0.4, crack(801, 3300.0, 0.05)),
+        ]),
+        Gun::Scattergun => echo(
+            layer([
+                (0.0, 1.0, crack(810, 900.0, 0.05)),
+                (0.0, 1.0, thud(58.0, 0.13)),
+                (0.0, 0.6, crack(811, 2600.0, 0.02)),
+                (0.02, 0.4, splinters(812, 0.3)),
+            ]),
+            0.7,
+            1300.0,
+            0.3,
+        ),
+        Gun::Longarm => echo(
+            layer([
+                (0.0, 1.0, crack(820, 2400.0, 0.022)),
+                (0.0, 0.9, thud(70.0, 0.11)),
+                (0.0, 0.6, crack(821, 700.0, 0.07)),
+            ]),
+            1.5,
+            1800.0,
+            0.45,
+        ),
+        Gun::Organ => layer([
+            (0.0, 1.0, crack(830, 1300.0, 0.018)),
+            (0.0, 0.8, thud(92.0, 0.035)),
+            (0.0, 0.35, steel_on_steel(0.8)),
+        ]),
+    }
+}
+
+/// Three reeds that are not quite in tune, for a train nobody wants to hear.
+fn horn(seconds: f32) -> Wave {
+    let mut phases = [0.0_f32; 4];
+    let (mut throat, mut air) = (Filter::new(760.0, 0.8), Noise::new(840));
+    render(seconds, |t| {
+        let strength = (t / 0.12).min(1.0) * ((seconds - t) / 0.45).clamp(0.0, 1.0);
+        let sag = 1.0 - 0.05 * (1.0 - ((seconds - t) / 0.5).clamp(0.0, 1.0));
+        let reeds: f32 = [110.0, 155.6, 164.2, 233.1]
+            .iter()
+            .zip(&mut phases)
+            .map(|(hz, phase)| {
+                *phase = (*phase + hz * sag / RATE as f32) % 1.0;
+                *phase * 2.0 - 1.0
+            })
+            .sum();
+        (throat.low(reeds + air.next() * 0.25) * 0.8).tanh() * strength
+    })
+}
+
 impl Cue {
     fn make(self) -> Wave {
         match self {
@@ -627,12 +666,6 @@ impl Cue {
                 (0.33, 0.5, latch(0.75)),
                 (0.46, 0.35, latch(1.1)),
             ]),
-            Cue::DoorStuck => layer([
-                (0.0, 0.8, latch(0.7)),
-                (0.0, 0.6, thud(105.0, 0.03)),
-                (0.13, 1.0, latch(0.66)),
-                (0.24, 0.6, latch(0.72)),
-            ]),
             Cue::DoorGives => layer([
                 (
                     0.0,
@@ -651,11 +684,6 @@ impl Cue {
                 (0.5, 0.8, splinters(330, 0.25)),
                 (0.62, 1.0, door_runs(0.6)),
                 (1.2, 0.8, thud(70.0, 0.1)),
-            ]),
-            Cue::Repair => layer([
-                (0.0, 0.7, steel_on_steel(1.0)),
-                (0.27, 1.0, steel_on_steel(0.97)),
-                (0.56, 0.85, steel_on_steel(1.02)),
             ]),
             Cue::LookAt => layer([
                 (0.0, 1.0, hiss(340, 0.13, 780.0, 0.7, |t| swell(t, 0.13))),
@@ -677,14 +705,6 @@ impl Cue {
                     1.0,
                     strike(&[(1570.0, 0.07, 1.0), (3690.0, 0.05, 0.4)]),
                 ),
-            ]),
-            Cue::Empty => layer([
-                (
-                    0.0,
-                    1.0,
-                    strike(&[(148.0, 0.07, 1.0), (392.0, 0.05, 0.6), (655.0, 0.04, 0.35)]),
-                ),
-                (0.16, 0.5, strike(&[(141.0, 0.06, 1.0), (377.0, 0.05, 0.6)])),
             ]),
             Cue::PickUp => layer([
                 (0.0, 1.0, hiss(360, 0.16, 1100.0, 0.7, |t| swell(t, 0.16))),
@@ -716,16 +736,6 @@ impl Cue {
                     hiss(391, 0.08, 700.0, 0.7, |t| pluck(t, 0.001, 0.016)),
                 ),
             ]),
-            Cue::Smash => layer([
-                (
-                    0.0,
-                    0.7,
-                    strike(&[(172.0, 0.04, 1.0), (389.0, 0.03, 0.8), (743.0, 0.02, 0.5)]),
-                ),
-                (0.0, 1.0, splinters(400, 0.45)),
-                (0.13, 0.4, knock(480.0)),
-                (0.24, 0.25, knock(610.0)),
-            ]),
             Cue::FlareLit => layer([
                 (0.0, 0.5, grit(410, 0.14, 0.002, (3000.0, 0.8), |_| 3000.0)),
                 (
@@ -737,21 +747,6 @@ impl Cue {
                     0.13,
                     0.8,
                     hiss(412, 0.6, 260.0, 0.8, |t| pluck(t, 0.02, 0.12)),
-                ),
-            ]),
-            Cue::FireLit => layer([
-                (0.0, 0.5, grit(420, 0.1, 0.002, (2600.0, 0.8), |_| 2200.0)),
-                (
-                    0.16,
-                    1.0,
-                    hiss(421, 0.9, 210.0, 0.7, |t| pluck(t, 0.07, 0.18)),
-                ),
-                (
-                    0.2,
-                    0.5,
-                    grit(422, 0.8, 0.0015, (2400.0, 0.8), |t| {
-                        90.0 * pluck(t, 0.05, 0.3)
-                    }),
                 ),
             ]),
             Cue::FireOut => layer([
@@ -818,25 +813,180 @@ impl Cue {
                     strike(&[(110.0, 0.32, 1.0), (164.0, 0.26, 0.5), (220.0, 0.12, 0.25)]),
                 ),
             ]),
-            // A click, the air, three notes. All of it has to come through a door.
-            Cue::RadioOpens => {
-                let note = |hz: f32| strike(&[(hz, 0.2, 1.0), (hz * 2.76, 0.07, 0.3)]);
-                over_the_air(layer([
-                    (0.0, 0.8, knock(420.0)),
-                    (0.02, 0.5, static_air(440, 2.2, |t| pluck(t, 0.05, 0.4))),
-                    (0.25, 0.8, note(784.0)),
-                    (0.55, 0.8, note(659.0)),
-                    (0.85, 1.0, note(988.0)),
-                ]))
-            }
             Cue::RadioSpeaks => {
                 let air = |t: f32| (0.35 + 0.65 * wander(t, 0.37, 1.0)) * swell(t, 2.6).sqrt();
                 over_the_air(static_air(441, 2.6, air))
             }
-            Cue::RadioCloses => over_the_air(layer([
-                (0.0, 0.6, static_air(442, 0.32, |t| (t / 0.04).min(1.0))),
-                (0.32, 1.0, knock(360.0)),
-            ])),
+            Cue::Chalk => layer([
+                (0.0, 1.0, grit(600, 0.16, 0.0016, (3100.0, 1.0), |t| 2600.0 * swell(t, 0.16))),
+                (0.18, 0.8, grit(601, 0.12, 0.0016, (3600.0, 1.0), |t| 2600.0 * swell(t, 0.12))),
+                (0.3, 0.3, knock(330.0)),
+            ]),
+            Cue::Counted => layer([
+                (0.0, 1.0, strike(&[(520.0, 0.03, 1.0), (1240.0, 0.03, 0.6)])),
+                (0.0, 0.4, knock(180.0)),
+            ]),
+            // Coal through the door, then the fire takes it.
+            Cue::Stoked => layer([
+                (0.0, 0.7, strike(&[(310.0, 0.03, 1.0), (890.0, 0.03, 0.5)])),
+                (0.02, 0.5, splinters(610, 0.14)),
+                (0.05, 1.0, hiss(611, 0.7, 230.0, 0.7, |t| pluck(t, 0.05, 0.14))),
+                (0.08, 0.4, grit(612, 0.5, 0.0012, (2700.0, 0.8), |t| 160.0 * pluck(t, 0.03, 0.2))),
+            ]),
+            Cue::DroppedIn => layer([
+                (0.0, 1.0, thud(120.0, 0.045)),
+                (0.0, 0.8, strike(&[(440.0, 0.06, 1.0), (1108.0, 0.05, 0.5), (1760.0, 0.03, 0.3)])),
+                (0.0, 0.4, splinters(620, 0.07)),
+            ]),
+            Cue::Boom => echo(
+                layer([
+                    (0.0, 1.0, thud(44.0, 0.3)),
+                    (0.0, 0.9, thud(78.0, 0.12)),
+                    (0.0, 0.7, steel_on_steel(0.5)),
+                    (0.0, 0.6, splinters(630, 0.5)),
+                    (0.03, 0.6, hiss(631, 1.2, 340.0, 0.6, |t| pluck(t, 0.01, 0.25))),
+                    // A chord that says it is finished.
+                    (0.05, 0.5, strike(&[(220.0, 0.5, 1.0), (330.0, 0.42, 0.8), (440.0, 0.36, 0.6)])),
+                    (0.05, 0.25, strike(&[(660.0, 0.3, 1.0), (880.0, 0.24, 0.6)])),
+                ]),
+                0.9,
+                1500.0,
+                0.3,
+            ),
+            Cue::Stamps => layer([
+                (0.0, 0.5, latch(0.8)),
+                (0.1, 1.0, thud(66.0, 0.09)),
+                (0.1, 0.8, steel_on_steel(0.72)),
+                (0.2, 0.35, strike(&[(2300.0, 0.05, 1.0), (3150.0, 0.04, 0.6)])),
+                (0.27, 0.25, strike(&[(2500.0, 0.05, 1.0), (3400.0, 0.04, 0.6)])),
+            ]),
+            Cue::HitsCoal => layer([
+                (0.0, 1.0, splinters(640, 0.16)),
+                (0.0, 0.8, strike(&[(610.0, 0.018, 1.0), (1420.0, 0.012, 0.6)])),
+                (0.0, 0.7, thud(105.0, 0.035)),
+            ]),
+            Cue::HitsWood => layer([
+                (0.0, 1.0, strike(&[(190.0, 0.03, 1.0), (430.0, 0.022, 0.7), (770.0, 0.014, 0.4)])),
+                (0.0, 0.6, splinters(650, 0.12)),
+                (0.0, 0.5, thud(98.0, 0.03)),
+            ]),
+            Cue::HitsIron => layer([
+                (0.0, 1.0, steel_on_steel(0.86)),
+                (0.0, 0.5, strike(&[(330.0, 0.09, 1.0), (742.0, 0.08, 0.6)])),
+                (0.0, 0.5, thud(110.0, 0.03)),
+            ]),
+            Cue::Breaks => layer([
+                (0.0, 1.0, splinters(660, 0.42)),
+                (0.0, 0.9, thud(72.0, 0.1)),
+                (0.03, 0.5, strike(&[(260.0, 0.05, 1.0), (590.0, 0.04, 0.6)])),
+                (0.16, 0.4, knock(480.0)),
+                (0.26, 0.3, knock(620.0)),
+            ]),
+            Cue::Taken => layer([
+                (0.0, 1.0, strike(&[(690.0, 0.035, 1.0), (1380.0, 0.03, 0.45)])),
+                (0.0, 0.25, paper(670, 0.05)),
+            ]),
+            Cue::EmberTaken => layer([
+                (0.0, 1.0, strike(&[(1046.0, 0.08, 1.0), (2093.0, 0.06, 0.35)])),
+                (0.0, 0.3, hiss(680, 0.16, 3400.0, 0.8, |t| pluck(t, 0.01, 0.04))),
+            ]),
+            Cue::LevelUp => {
+                let note = |hz: f32| strike(&[(hz, 0.34, 1.0), (hz * 2.0, 0.2, 0.4), (hz * 3.01, 0.1, 0.2)]);
+                echo(
+                    layer([
+                        (0.0, 0.6, thud(62.0, 0.14)),
+                        (0.0, 0.7, note(293.7)),
+                        (0.09, 0.7, note(440.0)),
+                        (0.18, 0.8, note(587.3)),
+                        (0.27, 1.0, note(880.0)),
+                    ]),
+                    0.8,
+                    2200.0,
+                    0.25,
+                )
+            }
+            Cue::Shot(gun) => shot(gun),
+            Cue::Loads => layer([(0.0, 1.0, latch(0.9)), (0.1, 0.6, steel_on_steel(0.8))]),
+            Cue::Loaded => layer([
+                (0.0, 0.7, latch(0.75)),
+                (0.07, 1.0, steel_on_steel(0.62)),
+                (0.1, 0.7, thud(130.0, 0.03)),
+            ]),
+            Cue::Clicks => layer([(0.0, 1.0, latch(1.5))]),
+            Cue::Flesh => layer([
+                (0.0, 1.0, thud(96.0, 0.045)),
+                (0.0, 0.9, grit(690, 0.16, 0.005, (760.0, 0.7), |t| 1500.0 * pluck(t, 0.003, 0.04))),
+                (0.02, 0.4, hiss(691, 0.14, 420.0, 1.2, |t| pluck(t, 0.004, 0.03))),
+            ]),
+            Cue::Dashes => layer([
+                (0.0, 1.0, hiss(700, 0.24, 640.0, 1.0, |t| swell(t, 0.24))),
+                (0.0, 0.5, grit(701, 0.2, 0.002, (1500.0, 0.6), |t| 1800.0 * swell(t, 0.18))),
+            ]),
+            Cue::Leaps => layer([
+                (0.0, 0.7, thud(110.0, 0.04)),
+                (0.03, 1.0, hiss(710, 0.5, 520.0, 1.1, |t| swell(t, 0.5))),
+            ]),
+            Cue::Lands => layer([
+                (0.0, 1.0, thud(62.0, 0.09)),
+                (0.0, 0.7, strike(&[(148.0, 0.05, 1.0), (377.0, 0.04, 0.6)])),
+                (0.0, 0.4, splinters(720, 0.1)),
+            ]),
+            Cue::Roars => {
+                let (mut phase, mut throat, mut chest) =
+                    (0.0_f32, Filter::new(480.0, 2.4), Filter::new(150.0, 1.5));
+                let mut noise = Noise::new(730);
+                let seconds = 1.25;
+                let roar = render(seconds, |t| {
+                    let hz = 58.0 - 18.0 * t / seconds + 5.0 * wander(t, 0.11, 2.0);
+                    phase = (phase + hz / RATE as f32) % 1.0;
+                    let push = (noise.next() * 0.7 + 1.2 * (-phase * 6.0).exp()) * swell(t, seconds).sqrt();
+                    ((throat.band(push) * 1.3 + chest.band(push) * 1.6) * 2.4).tanh()
+                });
+                echo(roar, 0.8, 900.0, 0.3)
+            }
+            Cue::Knocks => layer([
+                (0.0, 0.9, strike(&[(208.0, 0.035, 1.0), (930.0, 0.03, 0.5), (1720.0, 0.02, 0.3)])),
+                (0.21, 0.8, strike(&[(202.0, 0.035, 1.0), (910.0, 0.03, 0.5), (1700.0, 0.02, 0.3)])),
+                (0.55, 1.0, strike(&[(196.0, 0.04, 1.0), (890.0, 0.03, 0.5), (1650.0, 0.02, 0.3)])),
+            ]),
+            Cue::GlassBreaks => layer([
+                (0.0, 0.8, thud(90.0, 0.05)),
+                (0.0, 1.0, grit(740, 0.6, 0.0018, (4300.0, 1.2), |t| 1100.0 * pluck(t, 0.002, 0.12))),
+                (0.01, 0.5, strike(&[(3120.0, 0.06, 1.0), (4470.0, 0.05, 0.8), (5230.0, 0.04, 0.6)])),
+                (0.18, 0.3, strike(&[(3900.0, 0.05, 1.0), (5600.0, 0.04, 0.6)])),
+            ]),
+            Cue::Horn => horn(2.4),
+            Cue::HornFar => muffle(echo(horn(2.8), 3.0, 700.0, 0.9), 620.0),
+            Cue::Whistle => {
+                let (mut air, mut steam) = (Noise::new(750), Filter::new(2600.0, 0.8));
+                let mut phases = [0.0_f32; 3];
+                let blow = render(1.9, |t| {
+                    let strength = pluck(t, 0.09, 1.4) * ((1.9 - t) / 0.25).clamp(0.0, 1.0);
+                    let sing: f32 = [622.0, 740.0, 932.0]
+                        .iter()
+                        .zip(&mut phases)
+                        .map(|(hz, phase)| {
+                            *phase += hz * (0.97 + 0.03 * (t / 0.15).min(1.0)) / RATE as f32;
+                            (TAU * *phase).sin()
+                        })
+                        .sum();
+                    (sing * 0.5 + steam.band(air.next()) * 0.9) * strength
+                });
+                echo(blow, 1.6, 1400.0, 0.4)
+            }
+            Cue::Uncoupled => echo(
+                layer([
+                    (0.0, 0.8, steel_on_steel(0.45)),
+                    (0.0, 1.0, thud(46.0, 0.24)),
+                    (0.05, 0.9, coupler(0.62)),
+                    (0.22, 0.6, coupler(0.55)),
+                    (0.1, 0.7, sigh(1.9)),
+                    (0.2, 0.5, creak(760, 1.3, &[(520.0, 9.0), (890.0, 12.0)], |t| 90.0 - 50.0 * t)),
+                ]),
+                1.1,
+                1200.0,
+                0.3,
+            ),
             Cue::Lurch => layer([
                 (0.0, 1.0, thud(49.0, 0.16)),
                 (0.02, 0.6, muffle(coupler(0.8), 1300.0)),

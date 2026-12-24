@@ -1,50 +1,45 @@
-//! Getting from stop to stop, tunnels, sleep and the cold.
+//! Getting from stop to stop: how fast the fire drives the train, tunnels, and the light outside.
 
 use bevy::prelude::*;
 
 use crate::{
     art::Art,
-    cold::STORM_AFTER,
-    controls::NewPage,
-    effects::{Effects, Say},
+    dread::Dread,
+    effects::{Banner, Effects, Say},
+    feed::Feeding,
     ground::Ground,
-    haunt::{Haunt, Intruder, Stolen},
+    haunt::{Haunt, Stolen},
     hud::Message,
     iso::Pos,
-    menu::Menus,
+    menu::Menu,
     own::Own,
-    player::{Player, Stance, stand_up},
+    player::Player,
     ride::Ride,
-    run::{CROSSING_SECONDS, Destination, Ending, Journey, LEG_SECONDS, NAMES, Run, Screen},
+    rival::OnRival,
+    run::{Journey, LEG_SECONDS, Run, Screen},
     sky::{Sky, daylight},
-    stops::{AtStop, Stop, bounds, indoors, spawn_stop},
-    strangers::{Stranger, new_stranger, spawn_stranger},
-    train::{DOOR_Y, TRAIN_WIDTH},
+    sound::{By, Cue, by},
+    stops::{AtStop, indoors, spawn_stop},
     view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
 
-/// Exactly one column of the light pass in each step, so the land glides evenly.
+/// Exactly one column of the light pass in each step, so the land glides evenly. A white fire drives
+/// twice as fast.
 pub const TOP_SPEED: f32 = 7.5;
 /// Tiles per second gained each second, first while the couplings run tight and then with all cars.
 const TAKING_UP_SLACK: f32 = 0.3;
-const PULLING_AWAY: f32 = 1.1;
+const PULLING_AWAY: f32 = 1.6;
 const COUPLINGS_TIGHT_AT: f32 = 0.25;
 const BRAKING_SECONDS: f32 = 6.0;
+const ARRIVING: f32 = BRAKING_SECONDS + 4.0;
 const STOP_APPEARS_AT: f32 = 46.0;
 pub const TUNNEL_SECONDS: f32 = 3.4;
-/// Seconds before arrival at which the middle of a tunnel is reached.
-const TUNNELS: [f32; 1] = [LEG_SECONDS * 0.6];
-const CROSSING_TUNNELS: [f32; 2] = [CROSSING_SECONDS * 0.8, CROSSING_SECONDS * 0.4];
+/// Seconds before arrival at which the middle of the tunnel is reached.
+pub const TUNNEL: f32 = LEG_SECONDS * 0.6;
 /// Late dusk, when the lamps already count and the ruins still throw long shadows.
 const TITLE_HOUR: f32 = 16.5;
-const WAKE_AT: f32 = 12.0;
-/// The warmth of somebody who was given up.
-const BACK_WITH: f32 = 40.0;
 /// Hours on the clock for each second at a stop.
-const HOURS_PER_SECOND: f32 = 0.03;
-/// While somebody is out in the storm and there are two of them, another stranger comes every so many seconds.
-const STORM_STRANGER_EVERY: f32 = 22.0;
-const STORM_STRANGERS: usize = 6;
+const HOURS_PER_SECOND: f32 = 0.025;
 
 #[derive(Resource, Default)]
 pub struct Motion {
@@ -55,48 +50,8 @@ pub struct Motion {
     pub odometer: f32,
     /// How far the stop is from where it will be when the train stands. Negative while ahead.
     stop_offset: f32,
-    /// Seconds since the first player got out. Going back in does not stop the storm.
-    pub outside_for: f32,
-    /// Something was close behind when a player got back in.
-    pub followed: bool,
-}
-
-/// Fades to black while somebody sleeps, and back.
-#[derive(Resource, Default)]
-pub struct Blackout {
-    running: Option<f32>,
-}
-
-const BLACKOUT_SECONDS: f32 = 1.6;
-
-impl Blackout {
-    pub fn start(&mut self) {
-        self.running = Some(0.0);
-    }
-
-    pub fn is_running(&self) -> bool {
-        self.running.is_some()
-    }
-
-    fn darkness(&self) -> f32 {
-        self.running.map_or(0.0, |at| {
-            (at.min(BLACKOUT_SECONDS - at) * 2.2).clamp(0.0, 1.0)
-        })
-    }
-}
-
-pub fn tunnels(to: Destination) -> &'static [f32] {
-    match to {
-        Destination::Stop(_) => &TUNNELS,
-        Destination::Gap => &CROSSING_TUNNELS,
-    }
-}
-
-pub fn leg_seconds(to: Destination) -> f32 {
-    match to {
-        Destination::Stop(_) => LEG_SECONDS,
-        Destination::Gap => CROSSING_SECONDS,
-    }
+    /// The weather that the other train brings with it, 0 to 1.
+    pub storm: f32,
 }
 
 /// Rounded so that sums of it stay exact. Everything that moves along with the land then keeps its
@@ -114,8 +69,19 @@ fn distance_left(left: f32) -> f32 {
     }
 }
 
-fn near_any(people: Vec<Vec2>) -> impl Fn(Vec2) -> bool {
-    move |place| people.iter().any(|at| place.distance(*at) < 1.5)
+/// How fast the time to the next stop passes. The last bit always takes as long as it takes.
+fn pace(run: &Run, left: f32) -> f32 {
+    let share = ((left - ARRIVING) / 4.0).clamp(0.0, 1.0);
+    1.0 + (run.pace() - 1.0) * share
+}
+
+pub fn burn_down(time: Res<Time>, mut run: ResMut<Run>, mut cues: MessageWriter<By>, mut say: MessageWriter<Say>) {
+    let before = run.heat;
+    run.cool_down(time.delta_secs().min(0.05));
+    if before > 0.0 && run.heat == 0.0 {
+        cues.write(by(Cue::FireOut));
+        say.write(Say::new("The fire is out. It gets cold, and the train crawls."));
+    }
 }
 
 pub fn travel(
@@ -125,23 +91,23 @@ pub fn travel(
     mut run: ResMut<Run>,
     mut motion: ResMut<Motion>,
     mut ground: ResMut<Ground>,
+    mut dread: ResMut<Dread>,
     mut say: MessageWriter<Say>,
-    players: Query<&Pos, (With<Player>, Without<AtStop>)>,
+    mut banner: ResMut<Banner>,
+    player: Single<&Pos, (With<Player>, Without<AtStop>)>,
     mut stop_parts: Query<(Entity, &mut Pos), With<AtStop>>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let before = motion.stop_offset;
+    let is_held_up = run.rival.phase.is_some();
     match run.journey {
         Journey::Docked(_) => {
             motion.speed = 0.0;
             run.hour += HOURS_PER_SECOND * dt;
         }
-        Journey::Leg {
-            to: Destination::Stop(stop),
-            left,
-        } if left < BRAKING_SECONDS + 4.0 => {
+        Journey::Leg { to, left } if left < ARRIVING => {
             let ahead = exact(distance_left(left));
-            // After a nap right behind the last stop, that one may still be around.
+            // The last stop may still be around.
             if motion.stop_offset > 0.0 && ground.stop.take().is_some() {
                 for (entity, _) in &stop_parts {
                     commands.entity(entity).despawn();
@@ -150,23 +116,33 @@ pub fn travel(
             motion.speed = TOP_SPEED * ((left + dt / 2.0) / BRAKING_SECONDS).min(1.0);
             if ahead < STOP_APPEARS_AT && ground.stop.is_none() {
                 motion.stop_offset = -ahead;
-                ground.indoors = indoors(stop);
-                ground.outside_blocked = spawn_stop(&mut commands, &art, &mut run, stop, -ahead);
-                ground.stop = Some(stop);
+                ground.indoors = indoors(to);
+                let (blocked, cover) = spawn_stop(&mut commands, &art, &mut run, to, -ahead);
+                (ground.outside_blocked, ground.cover) = (blocked, cover);
+                ground.stop = Some(to);
                 motion.moved = exact(motion.speed * dt);
                 motion.odometer += motion.moved;
-                step_leg(&mut run, left, dt, &mut say, &players);
+                step_leg(&mut run, dt, &mut dread, &mut say, &mut banner, player.tile);
                 return;
             }
             motion.stop_offset = -ahead;
         }
         _ => {
+            let wanted = TOP_SPEED
+                * match run.journey {
+                    Journey::Leg { left, .. } if !is_held_up => pace(&run, left),
+                    _ => 1.0,
+                };
             let pull = if motion.speed < COUPLINGS_TIGHT_AT {
                 TAKING_UP_SLACK
             } else {
                 PULLING_AWAY
             };
-            motion.speed = (motion.speed + pull * dt).min(TOP_SPEED);
+            motion.speed = if motion.speed < wanted {
+                (motion.speed + pull * dt).min(wanted)
+            } else {
+                (motion.speed - 1.5 * dt).max(wanted)
+            };
             motion.stop_offset += exact(motion.speed * dt);
             if motion.stop_offset > STOP_APPEARS_AT && ground.stop.is_some() {
                 ground.stop = None;
@@ -188,239 +164,70 @@ pub fn travel(
             pos.tile.y += moved;
         }
     }
-    if let Journey::Leg { left, .. } = run.journey {
-        step_leg(&mut run, left, dt, &mut say, &players);
+    if !is_held_up {
+        step_leg(&mut run, dt, &mut dread, &mut say, &mut banner, player.tile);
     }
 }
 
 fn step_leg(
     run: &mut Run,
-    left: f32,
     dt: f32,
+    dread: &mut Dread,
     say: &mut MessageWriter<Say>,
-    players: &Query<&Pos, (With<Player>, Without<AtStop>)>,
+    banner: &mut Banner,
+    at: Vec2,
 ) {
-    let Journey::Leg { to, .. } = run.journey else {
+    let Journey::Leg { to, left } = run.journey else {
         return;
     };
-    let after = left - dt;
-    run.hour += Run::travel_hours(to) * dt / leg_seconds(to);
-    for &tunnel in tunnels(to) {
-        if left > tunnel && after <= tunnel {
-            let was_loose = matches!(run.intruder, Some(Intruder::Loose { .. }));
-            let was_wrong_fire = matches!(run.haunt(), Some(Haunt::Fire { .. }));
-            run.pass_tunnel(near_any(players.iter().map(|pos| pos.tile).collect()));
-            let is_wrong_fire = matches!(run.haunt(), Some(Haunt::Fire { .. }));
-            if is_wrong_fire && !was_wrong_fire {
-                say.write(Say::new("The stove hisses."));
-            }
-            let in_a_coat = matches!(
-                run.intruder,
-                Some(Intruder::Loose {
-                    in_a_coat: true,
-                    ..
-                })
-            );
-            if in_a_coat && !was_loose {
-                say.write(Say::new("The lights come back. Count heads."));
-            }
+    let after = left - dt * pace(run, left);
+    run.hour += to.hours() * (left - after) / LEG_SECONDS;
+    if left > TUNNEL && after <= TUNNEL {
+        let was_wrong_fire = matches!(run.haunt(), Some(Haunt::Fire { .. }));
+        run.pass_tunnel(|place| place.distance(at) < 1.5);
+        if !was_wrong_fire && matches!(run.haunt(), Some(Haunt::Fire { .. })) {
+            say.write(Say::new("The stove hisses."));
         }
+        dread.pass_tunnel(run);
     }
     if after > 0.0 {
         run.journey = Journey::Leg { to, left: after };
         return;
     }
-    match to {
-        Destination::Stop(stop) => {
-            let eaten = run.feed_intruder();
-            run.journey = Journey::Docked(stop);
-            say.write(Say::new(match eaten {
-                Stolen { coal: 0, wood: 0 } => format!("{}. Stopped.", stop.name()),
-                Stolen { coal: 0, wood } => format!("{}. {wood} wood missing.", stop.name()),
-                Stolen { coal, .. } => format!("{}. {coal} coal missing.", stop.name()),
-            }));
+    let eaten = run.feed_intruder();
+    run.journey = Journey::Docked(to);
+    run.rival.gap = run.rival.gap.max(16.0);
+    run.deal_forks();
+    banner.show(to.name(), to.about());
+    match eaten {
+        Stolen { coal: 0, wood: 0 } => {}
+        Stolen { coal: 0, wood } => {
+            say.write(Say::new(format!("{wood} wood missing.")));
         }
-        Destination::Gap => {
-            run.ending = Some(if run.intruder.is_none() {
-                Ending::CrossedAlone
-            } else {
-                Ending::CrossedTogether
-            });
+        Stolen { coal, .. } => {
+            say.write(Say::new(format!("{coal} coal missing.")));
         }
     }
 }
 
-/// The train leaves once everybody who can still be waited for is back aboard.
-pub fn set_off(
-    mut run: ResMut<Run>,
-    mut motion: ResMut<Motion>,
-    mut say: MessageWriter<Say>,
-    blackout: Res<Blackout>,
-    mut players: Query<(&mut Player, &mut Pos)>,
-) {
-    let docked = matches!(run.journey, Journey::Docked(_));
-    let somebody_waits = players
-        .iter()
-        .any(|(player, _)| !player.aboard && player.stance != Stance::Lost);
-    let somebody_is_in = players
-        .iter()
-        .any(|(player, _)| player.aboard && player.stance != Stance::Lost);
-    let ready = docked && motion.outside_for > 0.0 && somebody_is_in && !somebody_waits;
-    // Until the storm comes there is time to go back out for coal.
-    let looks_for_coal = run.is_stranded(&[]) && motion.outside_for < STORM_AFTER;
-    if !ready || looks_for_coal || blackout.is_running() {
+pub fn finish(run: Res<Run>, mut left: Local<f32>, time: Res<Time<Real>>, mut screen: ResMut<NextState<Screen>>) {
+    if run.ending.is_none() {
+        *left = 1.6;
         return;
     }
-    for (mut player, mut pos) in &mut players {
-        if player.aboard {
-            continue;
-        }
-        motion.followed = true;
-        player.left_at = run.tunnels;
-        let by_the_door = Vec2::new(TRAIN_WIDTH - 0.8, DOOR_Y);
-        player.climb_in(&mut pos, by_the_door, Vec2::NEG_X);
-        say.write(Say::new(format!(
-            "The train leaves without {}.",
-            NAMES[player.who]
-        )));
-    }
-    run.finish_trip(motion.followed);
-}
-
-/// Whoever was left behind is back after the next tunnel. Nobody knows how.
-pub fn bring_back(
-    mut commands: Commands,
-    mut run: ResMut<Run>,
-    mut say: MessageWriter<Say>,
-    mut players: Query<(Entity, &mut Player)>,
-) {
-    for (entity, mut player) in &mut players {
-        let is_left = player.aboard && player.stance == Stance::Lost;
-        if !is_left || run.tunnels == player.left_at {
-            continue;
-        }
-        stand_up(&mut commands, entity, &mut player);
-        let person = &mut run.crew[player.who];
-        person.warmth = BACK_WITH;
-        person.is_wounded = false;
-        let name = NAMES[player.who];
-        say.write(Say::new(format!(
-            "{name} stands by the door. Nobody opened it."
-        )));
-    }
-}
-
-pub fn run_blackout(
-    time: Res<Time>,
-    mut blackout: ResMut<Blackout>,
-    mut run: ResMut<Run>,
-    mut say: MessageWriter<Say>,
-    mut players: Query<(&mut Player, &Pos)>,
-) {
-    let Some(at) = &mut blackout.running else {
-        return;
-    };
-    let half = BLACKOUT_SECONDS / 2.0;
-    let before = *at;
-    *at += time.delta_secs().min(0.05);
-    let now = *at;
-    if before < half && now >= half {
-        if let Journey::Leg { to, left } = run.journey {
-            let places: Vec<Vec2> = players.iter().map(|(_, pos)| pos.tile).collect();
-            for _ in tunnels(to)
-                .iter()
-                .filter(|tunnel| (WAKE_AT..left).contains(*tunnel))
-            {
-                run.pass_tunnel(near_any(places.clone()));
-            }
-            let slept = left - left.min(WAKE_AT);
-            run.hour += Run::travel_hours(to) * slept / leg_seconds(to);
-            run.journey = Journey::Leg {
-                to,
-                left: left - slept,
-            };
-        }
-        for (mut player, _) in &mut players {
-            player.resting = false;
-            let person = &mut run.crew[player.who];
-            person.frostbite = 0.0;
-            if !person.is_wounded {
-                run.warm(player.who, f32::INFINITY);
-            }
-        }
-        say.write(Say::new("You sleep until the wheels change their note."));
-    }
-    if now >= BLACKOUT_SECONDS {
-        blackout.running = None;
-    }
-}
-
-/// The longer two people stay out in the storm, the more company they have.
-pub fn send_strangers(
-    mut commands: Commands,
-    art: Res<Art>,
-    time: Res<Time>,
-    mut run: ResMut<Run>,
-    motion: Res<Motion>,
-    ground: Res<Ground>,
-    players: Query<(&Player, &Pos)>,
-    strangers: Query<&Stranger>,
-) {
-    let Journey::Docked(stop) = run.journey else {
-        return;
-    };
-    let blowing = motion.outside_for - STORM_AFTER;
-    let dt = time.delta_secs().min(0.05);
-    let due = blowing > 0.0 && blowing.rem_euclid(STORM_STRANGER_EVERY) < dt;
-    let outside: Vec<Vec2> = players
-        .iter()
-        .filter(|(player, _)| !player.aboard)
-        .map(|(_, pos)| pos.tile)
-        .collect();
-    let already = strangers.iter().filter(|stranger| !stranger.aboard).count();
-    if !run.is_together() || !due || outside.is_empty() || already >= STORM_STRANGERS {
-        return;
-    }
-    let places = places_in_the_storm(&ground, stop, &outside);
-    if let Some(tile) = run.rng.choice(&places) {
-        let stranger = spawn_stranger(&mut commands, &art, *tile, new_stranger(false));
-        commands.entity(stranger).insert(AtStop);
-    }
-}
-
-/// Free tiles just out of sight of everybody.
-fn places_in_the_storm(ground: &Ground, stop: Stop, outside: &[Vec2]) -> Vec<Vec2> {
-    let area = bounds(stop);
-    (area.min.y..=area.max.y)
-        .flat_map(|y| (area.min.x + 2..=area.max.x).map(move |x| IVec2::new(x, y)))
-        .filter(|cell| ground.is_open(*cell, false))
-        .map(|cell| cell.as_vec2() + 0.5)
-        .filter(|tile| {
-            let nearest = outside
-                .iter()
-                .map(|at| at.distance(*tile))
-                .fold(f32::INFINITY, f32::min);
-            (7.0..11.0).contains(&nearest)
-        })
-        .collect()
-}
-
-pub fn finish(run: Res<Run>, blackout: Res<Blackout>, mut screen: ResMut<NextState<Screen>>) {
-    if run.ending.is_some() && !blackout.is_running() {
+    // Long enough to see what happened.
+    *left -= time.delta_secs();
+    if *left <= 0.0 {
         screen.set(Screen::Over);
     }
 }
 
 /// How far into a tunnel the train is, 0 to 1.
 pub fn tunnel_darkness(journey: Journey) -> f32 {
-    let Journey::Leg { to, left } = journey else {
+    let Journey::Leg { left, .. } = journey else {
         return 0.0;
     };
-    let nearest = tunnels(to)
-        .iter()
-        .map(|tunnel| (left - tunnel).abs())
-        .fold(f32::INFINITY, f32::min);
-    ((TUNNEL_SECONDS / 2.0 - nearest) * 3.0).clamp(0.0, 1.0)
+    ((TUNNEL_SECONDS / 2.0 - (left - TUNNEL).abs()) * 3.0).clamp(0.0, 1.0)
 }
 
 pub fn set_mood(
@@ -428,7 +235,6 @@ pub fn set_mood(
     (screen, outlook): (Res<State<Screen>>, Res<Outlook>),
     run: Res<Run>,
     motion: Res<Motion>,
-    blackout: Res<Blackout>,
     own: Res<Own>,
     mut effects: ResMut<Effects>,
     mut mood: ResMut<Mood>,
@@ -437,22 +243,22 @@ pub fn set_mood(
     let dt = time.delta_secs().min(0.05);
     let title = *screen.get() == Screen::Title;
     let at = outlook.0.unwrap_or(own.tile);
-    let storm = ((motion.outside_for - STORM_AFTER) / 8.0).clamp(0.0, 1.0);
     let hour = if title { TITLE_HOUR } else { run.hour };
     let tunnel = tunnel_darkness(run.journey);
     let outside = 1.0 - tunnel * 0.98;
-    mood.tunnel = tunnel;
-    mood.sky = Sky::at(hour).clouded(storm).dimmed(outside);
-    mood.indoors =
-        Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour)) * outside;
-    let settled = (mood.fade - dt * 2.6).max(0.0);
-    mood.fade = blackout
-        .darkness()
-        .max(if blackout.is_running() { 0.0 } else { settled });
-    for jolt in &mut effects.jolts {
-        *jolt = (*jolt - dt * 9.0).max(0.0);
-    }
-    mood.shake = effects.jolts[own.player.who];
+    effects.dark = (effects.dark - dt).max(0.0);
+    let flickers = effects.dark > 0.0 && (time.elapsed_secs() * 21.0).sin() > -0.7;
+    mood.tunnel = if flickers { 1.0 } else { tunnel };
+    mood.sky = Sky::at(hour).clouded(motion.storm).dimmed(outside);
+    let lamps_out = if flickers { 0.35 } else { 1.0 };
+    mood.indoors = Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour))
+        * outside
+        * lamps_out;
+    mood.fade = (mood.fade - dt * 2.6).max(0.0);
+    effects.jolt = (effects.jolt - dt * 16.0).max(0.0);
+    effects.kick *= (-18.0 * dt).exp();
+    mood.shake = effects.jolt.min(14.0);
+    mood.push = effects.kick;
 
     let jump = focus.0.distance(at) > 14.0;
     let follow = if jump || outlook.is_changed() {
@@ -464,27 +270,34 @@ pub fn set_mood(
 }
 
 pub fn reset(
+    mut commands: Commands,
     mut motion: ResMut<Motion>,
-    mut blackout: ResMut<Blackout>,
     mut ground: ResMut<Ground>,
     mut ride: ResMut<Ride>,
     mut effects: ResMut<Effects>,
-    mut menus: ResMut<Menus>,
+    mut banner: ResMut<Banner>,
+    mut dread: ResMut<Dread>,
+    mut feeding: ResMut<Feeding>,
+    mut menu: ResMut<Menu>,
     mut outlook: ResMut<Outlook>,
     mut message: ResMut<Message>,
-    mut page: ResMut<NewPage>,
+    parts: Query<Entity, With<OnRival>>,
 ) {
+    for entity in &parts {
+        commands.entity(entity).try_despawn();
+    }
     outlook.0 = Some(TITLE_VIEW);
     message.clear();
-    page.show();
-    *menus = Menus::default();
+    *menu = Menu::default();
     *ride = Ride::default();
     *effects = Effects::default();
+    *banner = Banner::default();
+    *dread = Dread::default();
+    *feeding = Feeding::default();
     *motion = Motion {
         speed: TOP_SPEED,
         stop_offset: STOP_APPEARS_AT + 1.0,
         ..default()
     };
-    *blackout = Blackout::default();
     *ground = Ground::default();
 }

@@ -7,7 +7,10 @@ use super::{
     enamel::Plate,
     pages::{Pick, Sheet},
 };
-use crate::{menu::Mouse, own::Own};
+use crate::{
+    menu::{Menu, Mouse},
+    run::Screen,
+};
 
 /// The second half of a double click comes within this many seconds.
 pub const DOUBLE_CLICK: f32 = 0.35;
@@ -41,22 +44,27 @@ impl Pointer {
 pub fn read_pointer(
     window: Single<&Window, With<PrimaryWindow>>,
     mouse: Res<ButtonInput<MouseButton>>,
-    own: Res<Own>,
+    menu: Res<Menu>,
+    screen: Res<State<Screen>>,
     plates: Query<(&Plate, Option<&Presses>, &ComputedNode, &UiGlobalTransform)>,
     buttons: Query<(Entity, &Presses, &ComputedNode, &UiGlobalTransform)>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut pointer: ResMut<Pointer>,
 ) {
-    let at = window.physical_cursor_position();
+    // While somebody plays, every click is a shot.
+    let is_in_the_world = *screen.get() == Screen::Playing && !menu.is_open();
+    let at = window
+        .physical_cursor_position()
+        .filter(|_| !is_in_the_world);
     let is_over = |node: &ComputedNode, place: &UiGlobalTransform| {
         at.is_some_and(|at| node.contains_point(*place, at))
     };
     let over = buttons
         .iter()
         .find(|(_, presses, node, place)| presses.0.is_some() && is_over(node, place))
-        .filter(|(_, presses, ..)| !own.menu.is_open() || is_for_pages(presses));
+        .filter(|(_, presses, ..)| !menu.is_open() || is_for_pages(presses));
     pointer.over = over.map(|(entity, ..)| entity);
-    pointer.over_interface = own.menu.is_open()
+    pointer.over_interface = menu.is_open()
         || plates.iter().any(|(plate, presses, node, place)| {
             let is_seen_through = matches!(plate, Plate::Cap(_)) || presses == Some(&Presses(None));
             !is_seen_through && is_over(node, place)
@@ -112,7 +120,7 @@ pub fn point_at_page(
     };
 }
 
-/// The belt lies partly under a page.
+/// The instruments lie partly under a page.
 fn is_for_pages(presses: &Presses) -> bool {
     matches!(
         presses.0,

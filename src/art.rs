@@ -1,3 +1,4 @@
+mod arsenal;
 pub mod crew;
 mod district;
 mod halts;
@@ -13,6 +14,7 @@ use std::collections::HashMap;
 use bevy::{prelude::*, sprite::Anchor, sprite::SpriteAlphaMode};
 
 use crate::{
+    arms::Gun,
     iso,
     relief::Footprints,
     run::Run,
@@ -51,7 +53,6 @@ pub enum Look {
     Bunk,
     RouteTable,
     Workbench,
-    PloughLever,
     /// The side door from inside and from outside. Never drawn, only pointed at.
     Doorstep,
     SideDoor,
@@ -148,39 +149,51 @@ pub enum Look {
     Planks,
     WoodPile,
     FlareStick,
-    FireCan {
-        lit: bool,
-    },
-    /// A fire can that has gone out.
-    BurntCan,
     Scorch,
     Survivor {
         skin: Skin,
-        /// Which player, when there are two to tell apart.
-        band: Option<u8>,
         direction: u8,
         frame: u8,
         load: u8,
         bar: bool,
     },
-    /// A player who lies in the snow.
-    Fallen {
-        skin: Skin,
-        band: Option<u8>,
-        direction: u8,
-    },
     Stranger {
         direction: u8,
         frame: u8,
     },
-    Traveller {
+    Crawler {
         direction: u8,
         frame: u8,
     },
-    Sledge {
-        coal: bool,
-        along_x: bool,
+    Brute {
+        direction: u8,
+        frame: u8,
     },
+    Gib(u8),
+    Press,
+    GunStand,
+    Watchdog,
+    DeckCar,
+    RedLamp,
+    Cage,
+    Chest {
+        open: bool,
+    },
+    Lever,
+    /// Somebody at a window.
+    Face,
+    Lump,
+    Cog,
+    Board,
+    Ember,
+    RoundsBox,
+    Drawing,
+    Stump,
+    /// Something small that is being made.
+    Part,
+    Gun(Gun),
+    /// The bar on its way through the air, towards one of eight directions.
+    Slash(u8),
     /// The same snow every time, with something different in the middle.
     Snowfield(u8),
     Track,
@@ -246,11 +259,7 @@ impl Art {
             Look::Streak,
         ];
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
-        let crew = Skin::ALL.into_iter().flat_map(|skin| {
-            [None, Some(0), Some(1)]
-                .into_iter()
-                .flat_map(move |band| crew_looks(skin, band))
-        });
+        let crew = Skin::ALL.into_iter().flat_map(crew_looks);
         let looks = all_models()
             .into_iter()
             .map(|(look, _)| look)
@@ -258,6 +267,8 @@ impl Art {
             .chain(flat)
             .chain((0..SNOWFIELDS).map(Look::Snowfield))
             .chain(seeded)
+            .chain(Gun::ALL.map(Look::Gun))
+            .chain((0..8).map(Look::Slash))
             .chain(Stop::ALL.map(Look::StopGround));
         let blank = Picture {
             image: Handle::default(),
@@ -285,6 +296,21 @@ impl Art {
             },
             iso::anchor_at(picture.origin, picture.size),
         )
+    }
+
+    /// The lower part of a picture, for something that grows from the floor up.
+    pub fn lower_part(&self, look: Look, share: f32) -> (Sprite, Anchor) {
+        let Picture {
+            origin, size, kind, ..
+        } = self.0[&look];
+        let height = (size.y * share).round().clamp(1.0, size.y);
+        let hidden = size.y - height;
+        let fine = if kind == Kind::Person { crew::FINE } else { 1.0 };
+        let (mut sprite, _) = self.sprite(look);
+        sprite.rect = Some(Rect::new(0.0, hidden * fine, size.x * fine, size.y * fine));
+        sprite.custom_size = Some(Vec2::new(size.x, height));
+        let anchor = iso::anchor_at(origin - Vec2::Y * hidden, Vec2::new(size.x, height));
+        (sprite, anchor)
     }
 
     /// The area a picture covers around the place of its entity, with y upwards. Its sides are
@@ -336,7 +362,6 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Bunk, bunk()),
         (Look::RouteTable, route_table()),
         (Look::Workbench, workbench()),
-        (Look::PloughLever, plough_lever()),
         (Look::CarDoor, car_door()),
         (Look::Frost, frost()),
         (Look::CarShell, car_shell()),
@@ -407,9 +432,24 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Portrait, portrait()),
         (Look::Toy, toy_train()),
         (Look::FlareStick, flare_stick()),
-        (Look::FireCan { lit: false }, fire_can(COAL)),
-        (Look::FireCan { lit: true }, burning_can()),
-        (Look::BurntCan, fire_can(STONE)),
+        (Look::Press, arsenal::press()),
+        (Look::GunStand, arsenal::gun_stand()),
+        (Look::Watchdog, arsenal::watchdog()),
+        (Look::DeckCar, arsenal::deck_car()),
+        (Look::RedLamp, arsenal::red_lamp()),
+        (Look::Cage, arsenal::cage()),
+        (Look::Chest { open: false }, arsenal::chest(false)),
+        (Look::Chest { open: true }, arsenal::chest(true)),
+        (Look::Lever, arsenal::coupling_lever()),
+        (Look::Face, arsenal::face()),
+        (Look::Lump, arsenal::lump()),
+        (Look::Cog, arsenal::cog()),
+        (Look::Board, arsenal::board()),
+        (Look::Ember, arsenal::ember()),
+        (Look::RoundsBox, arsenal::rounds_box()),
+        (Look::Drawing, arsenal::drawing()),
+        (Look::Stump, arsenal::stump()),
+        (Look::Part, arsenal::part()),
         (Look::Scorch, scorch()),
     ];
     for number in 1..=TRAIN_CARS {
@@ -452,19 +492,17 @@ fn all_models() -> Vec<(Look, Model)> {
             models.push((look, halts::wall(ruin, arms, kind, worn)));
         }
     }
-    for coal in [false, true] {
-        for along_x in [false, true] {
-            models.push((Look::Sledge { coal, along_x }, sledge(coal, along_x)));
-        }
-    }
+    models.extend((0..3).map(|kind| (Look::Gib(kind), arsenal::gib(kind))));
     for direction in 0..8 {
-        for frame in 0..4 {
-            models.push((
-                Look::Traveller { direction, frame },
-                traveller(direction, frame),
-            ));
-        }
         for frame in 0..5 {
+            models.push((
+                Look::Crawler { direction, frame },
+                arsenal::crawler(direction, frame),
+            ));
+            models.push((
+                Look::Brute { direction, frame },
+                arsenal::brute(direction, frame),
+            ));
             models.push((
                 Look::Stranger { direction, frame },
                 stranger(direction, frame),
@@ -474,20 +512,14 @@ fn all_models() -> Vec<(Look, Model)> {
     models
 }
 
-/// Every pose of one player.
-fn crew_looks(skin: Skin, band: Option<u8>) -> Vec<Look> {
+/// Every pose of one of them.
+fn crew_looks(skin: Skin) -> Vec<Look> {
     let mut looks = Vec::new();
     for direction in 0..8 {
-        looks.push(Look::Fallen {
-            skin,
-            band,
-            direction,
-        });
         for frame in 0..5 {
             for load in 0..3 {
                 looks.extend([false, true].map(|bar| Look::Survivor {
                     skin,
-                    band,
                     direction,
                     frame,
                     load,
@@ -506,8 +538,8 @@ pub fn draw_crew(
     mut images: ResMut<Assets<Image>>,
     mut footprints: ResMut<Footprints>,
 ) {
-    for (who, skin) in run.skins.iter().enumerate() {
-        let looks = crew_looks(*skin, run.band(who));
+    for skin in &run.skins {
+        let looks = crew_looks(*skin);
         if looks.iter().all(|look| art.0.contains_key(look)) {
             continue;
         }
@@ -519,10 +551,10 @@ pub fn draw_crew(
                 continue;
             };
             let picture = cut.entry(cell).or_insert_with(|| {
-                let (image, origin) = crew::cut(&sheet, cell, run.band(who));
+                let (image, origin) = crew::cut(&sheet, cell);
                 let size = image.size_f32() / crew::FINE;
                 let image = images.add(image);
-                footprints.insert(image.id(), crew::stand_in(cell).footprint());
+                footprints.insert(image.id(), crew::stand_in().footprint());
                 Picture {
                     image,
                     origin,
@@ -543,7 +575,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         let image = images.add(image);
         let id = image.id();
         let kind = match look {
-            Look::Dot | Look::Streak | Look::Puff(_) | Look::Gust(_) => Kind::Haze,
+            Look::Dot | Look::Streak | Look::Puff(_) | Look::Gust(_) | Look::Slash(_) => Kind::Haze,
             _ => Kind::Solid,
         };
         pictures.insert(
@@ -586,6 +618,12 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     add(Look::SideDoor, side_door().draw());
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
     add(Look::Streak, streak());
+    for gun in Gun::ALL {
+        add(Look::Gun(gun), arsenal::gun(gun));
+    }
+    for direction in 0..8 {
+        add(Look::Slash(direction), arsenal::slash(direction));
+    }
     commands.insert_resource(Art(pictures));
     commands.insert_resource(footprints);
 }

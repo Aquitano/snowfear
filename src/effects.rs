@@ -1,19 +1,20 @@
-//! Short lived things: particles, camera jolts, lines of text.
+//! Short lived things: particles, camera jolts, lines of text, large letters.
 
 use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
     iso::{Layer, Nudge, Pos},
+    lamps::Soft,
+    view::Glow,
 };
 
-/// A line of text for everybody, or for one player.
+/// A line of text.
 #[derive(Message, Clone, PartialEq)]
 pub struct Say {
     pub line: String,
     /// Shown in front of the line. Without one it is what the player thinks or sees.
     pub speaker: Option<&'static str>,
-    pub to: Option<usize>,
 }
 
 impl Say {
@@ -21,7 +22,6 @@ impl Say {
         Self {
             line: line.into(),
             speaker: None,
-            to: None,
         }
     }
 
@@ -31,28 +31,52 @@ impl Say {
             ..Self::new(line)
         }
     }
-
-    pub fn to(who: usize, line: impl Into<String>) -> Self {
-        Self {
-            to: Some(who),
-            ..Self::new(line)
-        }
-    }
 }
 
 #[derive(Resource, Default)]
 pub struct Effects {
-    /// How much the picture of each player shakes, in pixels. Dies down on its own.
-    pub jolts: [f32; 2],
+    /// How much the picture shakes, in pixels. Dies down on its own.
+    pub jolt: f32,
+    /// The picture is pushed this way, in pixels, and comes back at once.
+    pub kick: Vec2,
+    /// Steps in which the world holds its breath.
+    pub freeze: u32,
+    /// Seconds in which every lamp of the train is out.
+    pub dark: f32,
 }
 
 impl Effects {
-    pub fn jolt(&mut self, who: usize, pixels: f32) {
-        self.jolts[who] = self.jolts[who].max(pixels);
+    pub fn jolt(&mut self, pixels: f32) {
+        self.jolt = self.jolt.max(pixels);
     }
 
-    pub fn jolt_all(&mut self, pixels: f32) {
-        self.jolts = self.jolts.map(|jolt| jolt.max(pixels));
+    pub fn freeze(&mut self, steps: u32) {
+        self.freeze = self.freeze.max(steps);
+    }
+}
+
+/// Large letters over the picture, for things worth stopping for.
+#[derive(Resource, Default)]
+pub struct Banner {
+    pub title: String,
+    pub line: String,
+    pub is_bad: bool,
+    pub left: f32,
+}
+
+impl Banner {
+    pub fn show(&mut self, title: impl Into<String>, line: impl Into<String>) {
+        *self = Self {
+            title: title.into().to_uppercase(),
+            line: line.into(),
+            is_bad: false,
+            left: 2.8,
+        };
+    }
+
+    pub fn warn(&mut self, title: impl Into<String>, line: impl Into<String>) {
+        self.show(title, line);
+        self.is_bad = true;
     }
 }
 
@@ -94,7 +118,7 @@ pub fn spray(
     color: Color,
     count: usize,
 ) {
-    let ground = if layer == Layer::Train { FLOOR } else { 0.0 };
+    let ground = if from.height >= FLOOR { FLOOR } else { 0.0 };
     for index in 0..count {
         let spin = index as f32 * 2.4;
         let push = 0.6 + (index % 5) as f32 * 0.55;
@@ -118,6 +142,61 @@ pub fn spray(
             Nudge(1.0),
         ));
     }
+}
+
+/// A ring of dust that runs outwards over the floor.
+pub fn ring(commands: &mut Commands, art: &Art, from: Pos, layer: Layer, color: Color, reach: f32) {
+    const PUFFS: usize = 22;
+    for index in 0..PUFFS {
+        let around = Vec2::from_angle(index as f32 / PUFFS as f32 * std::f32::consts::TAU);
+        let seconds = 0.45 + (index % 3) as f32 * 0.08;
+        commands.spawn((
+            speck(art, color, 3.0),
+            Particle {
+                drift: around * reach / seconds,
+                rise: 8.0,
+                gravity: 0.0,
+                left: seconds,
+            },
+            Cloud {
+                seconds,
+                from: Vec2::new(4.0, 3.0),
+                to: Vec2::new(9.0, 6.0),
+                alpha: 0.8,
+            },
+            Pos {
+                tile: from.tile + around * 0.4,
+                height: from.height + 2.0,
+            },
+            layer,
+            Nudge(0.4),
+        ));
+    }
+}
+
+/// Light that is gone in a moment.
+pub fn flash(commands: &mut Commands, at: Pos, color: Vec3, radius: f32, power: f32, seconds: f32) {
+    commands.spawn((
+        crate::InRun,
+        at,
+        Visibility::default(),
+        Soft,
+        Particle {
+            drift: Vec2::ZERO,
+            rise: 0.0,
+            gravity: 0.0,
+            left: seconds,
+        },
+        Glow {
+            color,
+            radius,
+            power,
+            flicker: 0.0,
+            lift: 14.0,
+            in_train: false,
+            halo: None,
+        },
+    ));
 }
 
 pub fn move_particles(

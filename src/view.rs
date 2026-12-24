@@ -94,6 +94,8 @@ pub struct Mood {
     /// 1 = black screen.
     pub fade: f32,
     pub shake: f32,
+    /// The picture is pushed this far, in pixels.
+    pub push: Vec2,
 }
 
 impl Default for Mood {
@@ -105,6 +107,7 @@ impl Default for Mood {
             cold: 0.0,
             fade: 1.0,
             shake: 0.0,
+            push: Vec2::ZERO,
         }
     }
 }
@@ -343,7 +346,8 @@ pub fn aim_camera(
     let jolt = Vec2::new(
         (time.elapsed_secs() * 71.0).sin(),
         (time.elapsed_secs() * 57.0).cos(),
-    ) * mood.shake;
+    ) * mood.shake
+        + mood.push;
     // The camera steps in the same frames as the player, or the player would shiver on the screen.
     let at = project(own.tile, 26.0);
     let wanted = project(focus.0, 26.0) - at;

@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use super::enamel::draw;
 use crate::{
     art::{Art, palette::*, raster::tone},
-    player::loot_look,
+    loot::loot_look,
     run::Loot,
 };
 

@@ -59,29 +59,29 @@ pub fn show_warmth(
     mut watch: Local<Watch>,
 ) {
     let dt = time.delta_secs();
-    let limit = run.max_warmth(own.player.who);
+    let limit = run.max_warmth();
     if *screen.get() != Screen::Playing {
         *watch = Watch {
-            warmth: own.person.warmth,
+            warmth: run.warmth_share(),
             limit,
             ..default()
         };
         return;
     }
-    let change = own.person.warmth - watch.warmth;
+    let change = run.warmth_share() - watch.warmth;
     if change < -BITE {
         watch.lost_from = watch.warmth;
         watch.bitten = BITE_SHOWS;
     }
     watch.bitten = (watch.bitten - dt).max(0.0);
     if watch.bitten == 0.0 {
-        watch.lost_from = (watch.lost_from - 60.0 * dt).max(own.person.warmth);
+        watch.lost_from = (watch.lost_from - 60.0 * dt).max(run.warmth_share());
     }
 
     let outside = !own.player.aboard;
-    let in_danger = strangers.iter().any(|stranger| stranger.aboard);
+    let in_danger = strangers.iter().any(|stranger| stranger.aboard && stranger.is_awake());
     watch.stays = (watch.stays - dt).max(0.0);
-    if outside || in_danger || change < 0.0 || own.person.warmth < limit - 0.1 {
+    if outside || in_danger || change < 0.0 || run.warmth_share() < 100.0 * (limit - 0.1) / limit {
         watch.stays = watch.stays.max(STAYS_WHEN_WELL);
     }
     if limit < watch.limit || outside && limit < watch.limit {
@@ -119,9 +119,9 @@ pub fn show_warmth(
         0.0.. => speed,
         _ => -speed,
     };
-    let numb = Stage::of(own.person.warmth) == Stage::Numb;
+    let numb = Stage::of(run.warmth_share()) == Stage::Numb;
     let reading = Reading {
-        level: own.person.warmth.ceil() as i32,
+        level: run.warmth_share().ceil() as i32,
         limit: limit.round() as i32,
         lost_from: watch.lost_from.ceil() as i32,
         trend: if dt == 0.0 {
@@ -131,7 +131,7 @@ pub fn show_warmth(
         },
         alarm: numb && (time.elapsed_secs() * 3.0) as i32 % 2 == 0,
     };
-    watch.warmth = own.person.warmth;
+    watch.warmth = run.warmth_share();
     if watch.stays > 0.0 && watch.drawn != Some(reading) {
         watch.drawn = Some(reading);
         let _ = images.insert(picture.image.id(), reading.draw());

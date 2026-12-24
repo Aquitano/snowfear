@@ -1,14 +1,15 @@
+mod arms;
 mod art;
 mod blood;
 mod cold;
 mod controls;
+mod dread;
 mod effects;
+mod feed;
 mod frost;
 mod furnish;
-mod gear;
 mod goal;
 mod ground;
-mod guest;
 mod haunt;
 mod hud;
 mod interact;
@@ -16,21 +17,22 @@ mod intro;
 mod iso;
 mod journey;
 mod lamps;
-mod link;
+mod learn;
+mod legacy;
+mod loot;
 mod menu;
 mod mouse;
 mod own;
-mod party;
 mod player;
 #[cfg(test)]
 mod playthrough;
 mod relief;
 mod ride;
+mod rival;
 mod room;
 mod run;
 mod scenery;
 mod sky;
-mod sledge;
 mod snow;
 mod sound;
 mod steps;
@@ -48,13 +50,14 @@ use bevy::{
 };
 
 use art::Art;
-use controls::Hands;
-use party::Party;
+use controls::Controls;
+use legacy::Legacy;
 use run::{Run, Screen};
 use steps::Step;
+use stops::Stop;
 use wardrobe::Wardrobe;
 
-/// Everything that belongs to one playthrough and goes away with it.
+/// Everything that belongs to one round and goes away with it.
 #[derive(Component)]
 pub struct InRun;
 
@@ -89,9 +92,7 @@ fn main() {
     .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
     .add_systems(
         Update,
-        (hud::pointer::point_at_page, party::use_telephone)
-            .chain()
-            .before(controls::read_keyboard),
+        hud::pointer::point_at_page.before(controls::read_hands),
     )
     // These two count time or compare with the step before.
     .add_systems(
@@ -106,10 +107,12 @@ fn main() {
             hud::offer_prompts,
             hud::pointer::light_caps,
             hud::count_stock,
+            hud::fill_bars,
             hud::course::draw_course,
+            hud::course::draw_chase,
             hud::pages::turn_page,
             hud::pages::fill_pages,
-            hud::fill_bag,
+            hud::show_gun,
         )
             .chain()
             .after(steps::run_steps),
@@ -134,29 +137,32 @@ fn main() {
 fn rules(app: &mut App) {
     app.init_state::<Screen>()
         .init_schedule(Step)
-        .insert_resource(Run::new(1, 1))
-        .init_resource::<Party>()
+        .insert_resource(Run::new(1, Legacy::load()))
         .init_resource::<Wardrobe>()
-        .init_resource::<Hands>()
+        .init_resource::<Controls>()
         .init_resource::<controls::Fingers>()
-        .init_resource::<controls::NewPage>()
         .init_resource::<steps::Clock>()
         .init_resource::<own::Own>()
         .init_resource::<effects::Effects>()
+        .init_resource::<effects::Banner>()
+        .init_resource::<dread::Dread>()
+        .init_resource::<feed::Feeding>()
+        .init_resource::<loot::Chance>()
         .init_resource::<ground::Ground>()
         .init_resource::<hud::Message>()
         .init_resource::<hud::pointer::Pointer>()
         .init_resource::<intro::Opening>()
-        .init_resource::<menu::Menus>()
+        .init_resource::<menu::Menu>()
         .init_resource::<menu::Mouse>()
-        .init_resource::<mouse::Mouse>()
+        .init_resource::<mouse::Aim>()
         .init_resource::<ride::Ride>()
-        .init_resource::<journey::Blackout>()
         .init_resource::<journey::Motion>()
         .init_resource::<view::Mood>()
         .init_resource::<view::Focus>()
         .init_resource::<view::Outlook>()
         .add_message::<effects::Say>()
+        .add_message::<feed::Finished>()
+        .add_message::<rival::Radio>()
         .add_message::<sound::By>()
         .add_message::<sound::CueAt>()
         .add_systems(
@@ -177,26 +183,16 @@ fn rules(app: &mut App) {
                 .chain(),
         )
         .add_systems(OnEnter(Screen::Opening), intro::rewind)
-        .add_systems(
-            OnEnter(Screen::Over),
-            |mut page: ResMut<controls::NewPage>| page.show(),
-        )
         .add_systems(OnEnter(Screen::Playing), intro::look_inside)
+        .add_systems(OnEnter(Screen::Over), remember)
         .add_systems(
             Update,
-            (
-                controls::read_keyboard,
-                party::keep_in_touch,
-                steps::run_steps,
-            )
-                .chain(),
+            (controls::read_hands, steps::run_steps).chain(),
         )
         .configure_sets(Step, Playing.run_if(in_state(Screen::Playing)))
         .add_systems(
             Step,
             (
-                controls::look_first,
-                controls::hand_out,
                 start_run.run_if(in_state(Screen::Title)),
                 back_to_title.run_if(in_state(Screen::Over)),
                 intro::play.run_if(in_state(Screen::Opening)),
@@ -208,44 +204,51 @@ fn rules(app: &mut App) {
             Step,
             (
                 (
-                    // The menu goes first, so the key that opens it does not also confirm a row.
+                    player::free_hands,
+                    // The page goes first, so the key that opens it does not also confirm a row.
                     interact::pick_target,
                     menu::use_menu,
-                    interact::act_on_train,
-                    interact::act_outside,
-                    interact::act_on_belongings,
+                    menu::offer_lessons,
+                    furnish::furnish,
+                    interact::use_target,
                     interact::break_the_wall,
                     blood::work_at_stove,
-                    furnish::furnish,
-                    guest::talk,
-                    guest::take_gift,
+                    rival::cut_loose,
                 )
                     .chain(),
                 (
-                    player::help_up,
+                    feed::feed,
+                    feed::fly,
+                    feed::finish,
+                    arms::swing,
+                    arms::shoot,
+                    player::light_flare,
+                    loot::drop_the_bag,
+                )
+                    .chain(),
+                (
                     player::walk,
-                    sledge::haul,
-                    player::swing,
-                    player::use_bag,
-                    gear::use_gear,
                     player::burn_flares,
-                    gear::burn_cans,
+                    arms::keep_watch,
+                    arms::fly_bullets,
+                    strangers::hunt,
+                    loot::gather,
+                    loot::unload,
                     blood::drip,
                 )
                     .chain(),
-                (strangers::burn_stranger, strangers::hunt).chain(),
                 (
-                    journey::set_off,
-                    journey::bring_back,
-                    haunt::eat_from_the_stove,
-                    journey::run_blackout,
-                    cold::pass_time_outside,
+                    rival::follow,
+                    rival::pull_up,
+                    rival::tear_up_snow,
+                    rival::speak,
+                    dread::haunt_the_ride,
+                    dread::knock,
+                    journey::burn_down,
                     cold::feel_the_cold,
-                    journey::send_strangers,
                     journey::finish,
                 )
                     .chain(),
-                guest::move_guest,
             )
                 .chain()
                 .in_set(Playing),
@@ -257,22 +260,21 @@ fn rules(app: &mut App) {
                 ride::feel_the_rails,
                 room::arrange_belongings,
                 room::swing_lamps,
+                room::glow_with_the_fire,
                 // Once more, so that the prompts show what the keys will find in the next step.
                 interact::pick_target.run_if(in_state(Screen::Playing)),
                 own::look_after_own,
                 room::show_parts,
-                furnish::show_ghosts,
+                furnish::show_ghost,
                 (
-                    player::pose_players,
+                    player::pose_player,
                     player::dim_own_light,
-                    sledge::pose_ropes,
                     strangers::pose_strangers,
-                    guest::pose_guest,
+                    arms::pose_guns,
                 )
                     .chain(),
                 (
                     traces::breathe,
-                    guest::breathe,
                     traces::thaw,
                     traces::leave_prints,
                     traces::fill_prints,
@@ -287,31 +289,21 @@ fn rules(app: &mut App) {
                 stops::see_through,
                 snow::snowfall,
                 iso::place_sprites,
-                (guest::shiver, traces::shiver).chain(),
+                (traces::shiver, loot::tremble).chain(),
             )
                 .chain()
                 .after(Playing),
         );
 }
 
-fn deal_anew(
-    party: Res<Party>,
-    time: Res<Time<Real>>,
-    mut wardrobe: ResMut<Wardrobe>,
-    mut run: ResMut<Run>,
-) {
-    let (seed, players) = (run.rng.u64(..), party.players());
-    // The dice fall alike whenever the game opens, but two computers know nothing else in common. The
-    // time of the frame is still zero on the first title page, so this asks the clock itself.
-    let look = match players {
-        1 => time.startup().elapsed().as_nanos() as u64,
-        _ => seed,
-    };
-    // Two see the stores of two on the title page already, or the run would begin with a gain.
-    *run = Run {
-        skins: wardrobe.deal(look, players),
-        ..Run::new(seed, players)
-    };
+/// Who plays this time, and who drives the train behind.
+fn deal_anew(time: Res<Time<Real>>, mut wardrobe: ResMut<Wardrobe>, mut run: ResMut<Run>) {
+    // The time of the frame is still zero on the first title page, so this asks the clock itself.
+    let seed = time.startup().elapsed().as_nanos() as u64;
+    let legacy = run.legacy;
+    let [mine, other] = wardrobe.deal(seed, legacy.skin);
+    *run = Run::new(seed, legacy);
+    run.skins = [mine, other];
 }
 
 fn build_world(
@@ -322,71 +314,70 @@ fn build_world(
     stop_parts: Query<Entity, (With<stops::AtStop>, Without<InRun>)>,
 ) {
     for entity in leftovers.iter().chain(&stop_parts) {
-        commands.entity(entity).despawn();
+        commands.entity(entity).try_despawn();
     }
     room::spawn_train(&mut commands, &art);
-    player::spawn_player(&mut commands, &art, &run, 0);
+    player::spawn_player(&mut commands, &art, &run);
+    arms::spawn_in_hand(&mut commands, &art, None);
     scenery::spawn_scenery(&mut commands, &art, &mut run.rng);
     snow::spawn_snow(&mut commands, &art, &mut run.rng);
 }
 
+/// Seconds until the first stop, enough to find the stove.
+const FIRST_RIDE: f32 = 17.0;
+
 fn start_run(
     mut commands: Commands,
-    art: Res<Art>,
-    party: Res<Party>,
-    hands: Res<Hands>,
-    time: Res<Time<Real>>,
+    controls: Res<Controls>,
+    again: Option<Res<Again>>,
     mut run: ResMut<Run>,
-    mut mood: ResMut<view::Mood>,
-    mut say: MessageWriter<effects::Say>,
     mut screen: ResMut<NextState<Screen>>,
 ) {
-    let players = party.players();
-    let begins = hands.0.iter().any(|hand| hand.confirm);
-    let later = hands.0.iter().any(|hand| hand.digit == Some(1));
-    if party.is_calling() || !begins && !later {
-        return;
-    }
-    // Two computers have to draw the same lots, and only know the same dice.
-    let seed = match players {
-        1 => time.elapsed().as_nanos() as u64,
-        _ => run.rng.u64(..),
+    let is_new = controls.confirm || again.is_some();
+    commands.remove_resource::<Again>();
+    let begin = match (is_new, controls.digit) {
+        (true, _) => Run::new,
+        (_, Some(1)) => Run::new_later,
+        (_, Some(2)) => Run::new_last,
+        _ => return,
     };
     // Whoever stood on the title page sets off.
-    let skins = std::mem::take(&mut run.skins);
-    if later {
-        *run = Run::new_two_trips_in(seed, players);
-        say.write(effects::Say::new(
-            "Two trips done. The workshop is open. Choose the next stop.",
-        ));
-    } else {
-        let from_last_train = run.from_last_train.filter(|_| players == 1);
-        *run = Run::new(seed, players);
-        run.from_last_train = from_last_train;
-        if players > 1 {
-            say.write(effects::Say::new(
-                "Home for two. There is not much in it yet.",
-            ));
-        }
-    }
+    let (seed, legacy, skins) = (run.rng.u64(..), run.legacy, run.skins);
+    *run = begin(seed, legacy);
     run.skins = skins;
-    if players > 1 {
-        player::spawn_player(&mut commands, &art, &run, 1);
-        for who in 0..players {
-            sledge::spawn_rope(&mut commands, &art, who);
-        }
+    run.depart(if is_new { Stop::Halt } else { Stop::Post });
+    if let run::Journey::Leg { left, .. } = &mut run.journey
+        && is_new
+    {
+        *left = FIRST_RIDE;
     }
-    mood.fade = 1.0;
-    // The opening shows one man on his own.
-    screen.set(if players == 1 && !later {
+    screen.set(if is_new {
         Screen::Opening
     } else {
         Screen::Playing
     });
 }
 
-fn back_to_title(hands: Res<Hands>, mut screen: ResMut<NextState<Screen>>) {
-    if hands.0.iter().any(|hand| hand.confirm) {
+/// What this round leaves to the next one.
+fn remember(mut run: ResMut<Run>) {
+    let legacy = Legacy::after(&run);
+    legacy.save();
+    run.legacy = legacy;
+}
+
+/// Somebody does not want to see the title page in between.
+#[derive(Resource)]
+struct Again;
+
+fn back_to_title(
+    mut commands: Commands,
+    controls: Res<Controls>,
+    mut screen: ResMut<NextState<Screen>>,
+) {
+    if controls.confirm {
+        commands.insert_resource(Again);
+    }
+    if controls.confirm || controls.pause {
         screen.set(Screen::Title);
     }
 }

@@ -17,16 +17,10 @@ use crate::wardrobe::Skin;
 /// How many pixels a person has for each one of the world.
 pub const FINE: f32 = 2.0;
 
-/// One pose in a sheet, and the place in it where somebody stands. The bands around the arms are in
-/// a second row below.
+/// One pose in a sheet, and the place in it where somebody stands. The bands that a
+/// second player would wear are in a row below and not in use.
 const CELL: UVec2 = UVec2::new(136, 116);
 const FEET: UVec2 = UVec2::new(62, 98);
-const FALLEN: u32 = 18;
-
-/// The two players have bands around their arms in the colours the game calls them by.
-const BANDS: [[f32; 3]; 2] = [[215.0, 140.0, 50.0], [60.0, 170.0, 165.0]];
-/// The bands are painted in greys around this one.
-const BAND_GREY: f32 = 115.0;
 
 /// Which pose of a sheet, and whether it is turned over.
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -49,7 +43,6 @@ pub fn cell(look: Look) -> Option<Cell> {
             let pose = if frame < 4 { frame } else { 4 + u8::from(bar) };
             (u32::from(load * 6 + pose), direction)
         }
-        Look::Fallen { direction, .. } => (FALLEN, direction),
         _ => return None,
     };
     Some(Cell {
@@ -84,7 +77,7 @@ pub fn sheet(skin: Skin) -> Image {
 
 /// Returns the picture and the place in it where they stand, in pixels of the world. As in every
 /// solid picture the alpha is 255 minus the height above the floor.
-pub fn cut(sheet: &Image, cell: Cell, band: Option<u8>) -> (Image, Vec2) {
+pub fn cut(sheet: &Image, cell: Cell) -> (Image, Vec2) {
     let texels = sheet.data.as_deref().unwrap_or_default();
     let texel = |column: u32, row: u32| -> [u8; 4] {
         let at = ((row * sheet.width() + cell.column * CELL.x + column) * 4) as usize;
@@ -103,14 +96,7 @@ pub fn cut(sheet: &Image, cell: Cell, band: Option<u8>) -> (Image, Vec2) {
                 pixels.extend([0; 4]);
                 continue;
             }
-            let [grey, _, _, on_band] = texel(column, row + CELL.y);
-            let color = match band {
-                Some(who) if on_band > 0 => BANDS[who as usize]
-                    .map(|channel| (channel * grey as f32 / BAND_GREY).min(255.0) as u8),
-                _ => [red, green, blue],
-            };
-            pixels.extend(color);
-            pixels.push(255 - height(cell, row));
+            pixels.extend([red, green, blue, 255 - height(row)]);
         }
     }
     let feet = if cell.mirrored {
@@ -125,27 +111,13 @@ pub fn cut(sheet: &Image, cell: Cell, band: Option<u8>) -> (Image, Vec2) {
 }
 
 /// How high above the floor a row is, as if they were painted on a board that stands there.
-fn height(cell: Cell, row: u32) -> u8 {
-    if cell.column == FALLEN {
-        return 5;
-    }
+fn height(row: u32) -> u8 {
     (FEET.y.saturating_sub(row) as f32 / FINE) as u8 + 1
 }
 
 /// What stands in the light in their place. It runs along the board they are painted on.
-pub fn stand_in(cell: Cell) -> Model {
+pub fn stand_in() -> Model {
     let cloth = plain(DENIM);
-    if cell.column == FALLEN {
-        let lengthwise = if cell.mirrored { Vec3::Y } else { Vec3::X };
-        return Model::new()
-            .capsule(
-                lengthwise * -13.0 + Vec3::Z * 4.0,
-                lengthwise * 13.0 + Vec3::Z * 4.0,
-                5.0,
-                cloth,
-            )
-            .shadow([0.0, 0.0], [15.0, 15.0]);
-    }
     let across = |half: f32, up: f32| [Vec3::new(-half, half, up), Vec3::new(half, -half, up)];
     let [left, right] = across(3.0, 3.0);
     let [left_hip, right_hip] = across(2.4, 14.0);

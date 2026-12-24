@@ -7,7 +7,7 @@ use super::{
     synth::wander,
     waves::{Bed, Room, Sound},
 };
-use crate::{journey::TOP_SPEED, ride::RAIL_LENGTH};
+use crate::{arms::Gun, journey::TOP_SPEED, ride::RAIL_LENGTH};
 
 /// Between the two bogies of a car, in tiles.
 const BOGIES: f32 = 1.5;
@@ -36,12 +36,13 @@ pub struct Scene {
     pub fire: Option<Vec2>,
     pub flare: Option<Vec2>,
     pub work: Option<Work>,
+    /// How hot the stove is, 0 to 1.
+    pub heat: f32,
     pub strangers: Vec<Walker>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 pub enum Work {
-    Rummage,
     Pry,
 }
 
@@ -108,9 +109,9 @@ impl Director {
         self.tunnel = scene.tunnel;
     }
 
-    pub fn cue(&mut self, cue: Cue, away: Vec2, speaker: &mut Speaker) {
+    pub fn cue(&mut self, cue: Cue, away: Vec2, pitch: f32, speaker: &mut Speaker) {
         let far = 0.25 + 0.75 * near(away, 24.0);
-        let level = Level::new(loudness(cue) * far, pan(away), self.about(1.0, 0.03));
+        let level = Level::new(loudness(cue) * far, pan(away), self.about(pitch, 0.02));
         speaker.play(Sound::Cue(cue), level);
     }
 
@@ -214,7 +215,7 @@ impl Director {
                 ),
             ),
             (Bed::Steam, Level::new(steam, side, 1.0 + 0.6 * moving)),
-            (Bed::Fire, source(scene.fire, 0.28, 7.0)),
+            (Bed::Fire, source(scene.fire, 0.12 + 0.36 * scene.heat, 7.0)),
             (Bed::Flare, source(scene.flare, 0.4, 14.0)),
             (Bed::Wind, Level::new(wind, -wide, low)),
             (Bed::FarWind, Level::new(wind * 0.8, wide, low)),
@@ -321,7 +322,6 @@ impl Director {
             None => self.until_work = 0.0,
             Some(work) if self.until_work == 0.0 => {
                 let sound = match work {
-                    Work::Rummage => Sound::Rummage,
                     Work::Pry => Sound::Strain,
                 };
                 speaker.play(sound, Level::new(0.4, 0.0, self.about(1.0, 0.08)));
@@ -406,15 +406,26 @@ fn loudness(cue: Cue) -> f32 {
         Cue::MenuMove => 0.07,
         Cue::MenuOpen | Cue::MenuClose | Cue::MenuConfirm | Cue::MenuRefuse => 0.13,
         Cue::LookAt | Cue::RadioSpeaks => 0.2,
-        Cue::FireOut | Cue::Swing => 0.4,
-        Cue::PickUp | Cue::Empty | Cue::Found | Cue::Drop | Cue::RadioOpens | Cue::RadioCloses => {
-            0.5
-        }
-        Cue::Repair | Cue::DoorStuck | Cue::FireLit => 0.6,
-        Cue::StepOut | Cue::StepIn | Cue::LostBelonging | Cue::Lurch => 0.75,
-        Cue::FlareLit | Cue::Smash | Cue::CopyBurns | Cue::CarOpens => 0.85,
-        Cue::Hit | Cue::StrangerFalls | Cue::Collapse => 0.95,
-        Cue::DoorGives | Cue::CopyRises => 1.1,
-        Cue::Grabbed => 1.25,
+        Cue::Counted | Cue::Loads | Cue::Clicks | Cue::Chalk => 0.35,
+        Cue::FireOut | Cue::Swing | Cue::Dashes | Cue::Taken | Cue::EmberTaken => 0.4,
+        Cue::PickUp | Cue::Found | Cue::Drop | Cue::Loaded | Cue::Leaps | Cue::Stoked => 0.5,
+        Cue::DroppedIn | Cue::Flesh | Cue::HitsCoal | Cue::HitsWood | Cue::HitsIron => 0.65,
+        Cue::StepOut
+        | Cue::StepIn
+        | Cue::LostBelonging
+        | Cue::Lurch
+        | Cue::Lands
+        | Cue::HornFar => 0.75,
+        Cue::FlareLit
+        | Cue::CopyBurns
+        | Cue::CarOpens
+        | Cue::Stamps
+        | Cue::Breaks
+        | Cue::Whistle
+        | Cue::Knocks
+        | Cue::Shot(Gun::Organ) => 0.8,
+        Cue::Hit | Cue::StrangerFalls | Cue::Collapse | Cue::LevelUp | Cue::GlassBreaks => 0.95,
+        Cue::DoorGives | Cue::CopyRises | Cue::Roars | Cue::Shot(Gun::Nailer) => 1.0,
+        Cue::Grabbed | Cue::Uncoupled | Cue::Boom | Cue::Horn | Cue::Shot(_) => 1.25,
     }
 }

@@ -9,14 +9,13 @@ use crate::{
         palette::*,
         raster::{self, DIGITS, tone},
     },
-    guest::spawn_guest,
-    interact::Action,
     iso::{Layer, Nudge, Pos, project},
     lamps::Soft,
+    learn::Perk,
+    loot::{Rich, RichKind},
     player::Player,
     run::{Loot, Run},
-    sledge::Sledge,
-    strangers::{new_stranger, spawn_stranger},
+    strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
     train::Kind,
     view::{Glow, Halo},
@@ -29,48 +28,63 @@ pub enum Stop {
     Halt,
     Post,
     ColdStore,
+    Yard,
+    Timber,
 }
 
 impl Stop {
-    pub const ALL: [Stop; 3] = [Stop::Halt, Stop::Post, Stop::ColdStore];
+    pub const ALL: [Stop; 5] = [
+        Stop::Halt,
+        Stop::Post,
+        Stop::ColdStore,
+        Stop::Yard,
+        Stop::Timber,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Stop::Halt => "Halt 14",
             Stop::Post => "Weather post",
             Stop::ColdStore => "Cold store",
-        }
-    }
-
-    pub fn coal(self) -> u32 {
-        match self {
-            Stop::Halt => 1,
-            Stop::Post => 2,
-            Stop::ColdStore => 3,
+            Stop::Yard => "Breaker's yard",
+            Stop::Timber => "Timber camp",
         }
     }
 
     /// How long the train takes to get there, on the clock.
     pub fn hours(self) -> f32 {
         match self {
-            Stop::Halt => 2.0,
-            Stop::Post => 3.0,
-            Stop::ColdStore => 4.0,
+            Stop::Halt | Stop::Timber => 1.5,
+            Stop::Post | Stop::Yard => 2.0,
+            Stop::ColdStore => 2.5,
         }
     }
 
     pub fn about(self) -> &'static str {
         match self {
-            Stop::Halt => "A coal shed. Something is locked away.",
-            Stop::Post => "Two huts. The crew left their tools.",
-            Stop::ColdStore => "A big warehouse. Heavy loads, long walk.",
+            Stop::Halt => "A coal shed behind the platform.",
+            Stop::Post => "Two huts. The crew left everything.",
+            Stop::ColdStore => "A big warehouse. A long way back.",
+            Stop::Yard => "Dead trucks. They come apart if you hit them.",
+            Stop::Timber => "Trees, a hut, and not much else.",
+        }
+    }
+
+    /// How much coal, wood and scrap there is, 1 to 4.
+    pub fn riches(self) -> [u8; 3] {
+        match self {
+            Stop::Halt => [3, 2, 1],
+            Stop::Post => [1, 2, 2],
+            Stop::ColdStore => [3, 1, 3],
+            Stop::Yard => [2, 1, 4],
+            Stop::Timber => [1, 4, 1],
         }
     }
 
     fn ruin(self) -> Ruin {
         match self {
-            Stop::Halt => Ruin::Brick,
-            Stop::Post => Ruin::Sheet,
+            Stop::Halt | Stop::Yard => Ruin::Brick,
+            Stop::Post | Stop::Timber => Ruin::Sheet,
             Stop::ColdStore => Ruin::Concrete,
         }
     }
@@ -80,16 +94,18 @@ impl Stop {
             Stop::Halt => HALT,
             Stop::Post => POST,
             Stop::ColdStore => COLD_STORE,
+            Stop::Yard => YARD,
+            Stop::Timber => TIMBER,
         }
     }
 }
 
 // = platform   . floor   , trodden snow   # wall   J jammed door
-// c coal   s scrap   w wood   l locker   b crate to smash   K, P lockers with keepsakes and the pry bar
+// c coal   s scrap   w wood   l locker   b crate to smash   K, P lockers with keepsakes
 // T tree   o boulder   R rubble   d drift   W vehicle   C container   H tank   S sign   L lamp
 // q queue rail   B bench   h loudspeakers   i instrument box   a snow stake   I pillar   p pallets
 // e broken sledge   F fence with a coat
-// Y radio mast   m, n stranger on snow or floor   G sledge, only for two players
+// Y radio mast   m, n stranger on snow or floor
 
 const HALT: &str = "\
 == T       d  o    T
@@ -111,7 +127,7 @@ const HALT: &str = "\
 ==L          #c..#    T
 ==    W    m ##..#
 ==h                  T
-==   s    b      G   
+==   s    b          
 ==      b      m    T
 ==  H        T     o
 ==                    T
@@ -137,7 +153,7 @@ const POST: &str = "\
 ==  #...#    i    b
 ==  #..b#   w      s
 ==  #####   m    m   T
-==                G
+==
 ==     b  i     W
 ==  a              T
 ==      T   i         T";
@@ -157,7 +173,7 @@ const COLD_STORE: &str = "\
 ==,..............s#
 ==,......b........#
 == #..I#..##..I#..#   T
-== #...........G..#
+== #.........c....#
 == #l...b....n...l#
 == ######..########  T
 ==
@@ -166,6 +182,49 @@ const COLD_STORE: &str = "\
 ==             b     T
 ==  p      C
 ==T              p    ";
+
+const YARD: &str = "\
+==  T               T
+==    W        C      T
+==         s
+==  s              b
+==L    W   ####J###
+==         #l..s.K#   o
+==     b   #......#
+==  s      #c...b.#  T
+==,,,,,    ###..###
+==,,,,,,,,,,,,,,,   W
+==  b  W     ,,
+==           ,,  s   T
+==L   c   m     W
+==                 b
+==  W    s   W      T
+==     m       s
+==        b      m  W
+==  T  s     c
+==             T   T
+==  W    T b      T   T";
+
+const TIMBER: &str = "\
+==  T  T    T   T  T
+==  T     T    T    T
+==    w     m    T
+==  T    T     w    T
+==L     #####    T
+==   T  #l.K#  T    T
+==      #...#     w
+==,,,,  ##..#  T
+==,,,,,,,,,,        T
+==  T     ,,   T  T
+==     w     T      T
+==  T    T      m
+==L    b     w    T
+==  T      T    T   T
+==    c  T    s     T
+==  T     m   T   T
+==     w    T     w
+==  T    T     T    T
+==     T    T    T";
 
 /// Lengths of the rails between the pillars of the cold store, in tiles.
 pub const HOOK_RAILS: [u8; 2] = [3, 4];
@@ -216,6 +275,42 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             }
             things
         }
+        Stop::Yard => {
+            let mut things: Vec<Thing> = [
+                (Look::DeadWagon, 28.0, 2.0),
+                (Look::DeadWagon, 28.0, 13.5),
+                (Look::Vehicle, 25.5, -7.0),
+                (Look::Vehicle, 21.0, -7.5),
+                (Look::Barriers, 16.0, -7.0),
+                (Look::PerimeterWall, 33.0, -2.0),
+                (Look::PerimeterWall, 33.0, 6.0),
+                (Look::PerimeterWall, 33.0, 14.0),
+                (Look::Mounds, 14.0, 20.5),
+                (Look::Vehicle, 21.0, 21.0),
+            ]
+            .map(place)
+            .into();
+            things.extend(things::container(1, 11.0, -8.5));
+            things
+        }
+        Stop::Timber => {
+            let mut things: Vec<Thing> = [
+                (Look::Stumps, 28.0, -2.0),
+                (Look::Stumps, 28.0, 4.5),
+                (Look::Stumps, 28.0, 11.0),
+                (Look::Stumps, 13.0, -8.5),
+                (Look::Stumps, 20.0, -8.5),
+                (Look::Stumps, 13.0, 21.0),
+                (Look::Stumps, 20.0, 21.0),
+            ]
+            .map(place)
+            .into();
+            for index in 0..7 {
+                let along = index as f32 * 4.0 - 7.0;
+                things.push(Thing::new(Look::Tree(index % 4), 32.0 + (index % 3) as f32, along));
+            }
+            things
+        }
         Stop::ColdStore => {
             let mut things: Vec<Thing> = [
                 (Look::Silo, 14.5, -7.6),
@@ -260,7 +355,7 @@ pub struct Plot {
 #[derive(Component)]
 pub struct Hides(pub Rect);
 
-const FIND_IN_A_LOCKER: f32 = 0.55;
+const FIND_IN_A_LOCKER: f32 = 0.4;
 
 /// Pictures of at least this height, in pixels, can cover a person.
 const HIDES_A_PERSON: f32 = 58.0;
@@ -271,10 +366,10 @@ fn moved(area: Rect, by: Vec2) -> Rect {
 
 pub fn see_through(
     time: Res<Time>,
-    players: Query<&Pos, With<Player>>,
+    people: Query<&Pos, Or<(With<Player>, With<Stranger>)>>,
     mut things: Query<(&Pos, &Hides, &mut Sprite)>,
 ) {
-    let bodies: Vec<(f32, Rect)> = players
+    let bodies: Vec<(f32, Rect)> = people
         .iter()
         .map(|at| {
             let feet = project(at.tile, at.height);
@@ -297,31 +392,6 @@ pub fn see_through(
                 .set_alpha(alpha + (goal - alpha).clamp(-step, step));
         }
     }
-}
-
-#[derive(Component)]
-pub struct Container {
-    pub loot: Option<Loot>,
-    pub kind: ContainerKind,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum ContainerKind {
-    CoalHeap,
-    ScrapPile,
-    Locker,
-    WoodPile,
-    /// Always has something for the train in it, as long as there is something left.
-    Keepsakes,
-    BarLocker,
-}
-
-#[derive(Component)]
-pub struct Smashable;
-
-#[derive(Component)]
-pub struct StuckDoor {
-    pub cell: IVec2,
 }
 
 struct Map {
@@ -401,7 +471,7 @@ impl Map {
     fn is_indoors(&self, column: i32, row: i32) -> bool {
         match self.at(column, row) {
             b'.' | b'n' | b'J' | b'K' | b'P' | b'l' => true,
-            b'c' | b's' | b'b' | b'G' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            b'c' | b's' | b'b' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 .iter()
                 .any(|(x, y)| matches!(self.at(column + x, row + y), b'.' | b'n')),
             _ => false,
@@ -465,11 +535,11 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         if map.is_indoors(column, row) {
             let level = 0.5 + stains * 1.7 + grit * 0.3;
             return blown(0.63).or(Some(match stop {
-                Stop::Post => {
+                Stop::Post | Stop::Timber => {
                     let gap = y.rem_euclid(5.0) < 1.0;
                     tone(&WOOD, if gap { 0.4 } else { level })
                 }
-                Stop::Halt => {
+                Stop::Halt | Stop::Yard => {
                     let tile = (x / 8.0) as i32 + (y / 8.0) as i32;
                     let missing = raster::noise((x / 8.0) as i32, (y / 8.0) as i32) > 0.84;
                     match (missing, tile % 2 == 0) {
@@ -544,39 +614,42 @@ fn is_bay_number(x: f32, y: f32) -> bool {
     })
 }
 
-/// What is in it. `finds` are the things that nobody has found yet, in the order they turn up.
-fn roll(
-    run: &mut Run,
-    kind: ContainerKind,
-    first_visit: bool,
-    finds: &mut Vec<Kind>,
-) -> Option<Loot> {
+/// What jumps out of it. `finds` are the things that nobody has found yet, in the order they turn up.
+fn fill(run: &mut Run, kind: RichKind, symbol: u8, finds: &mut Vec<Kind>) -> (f32, Vec<Loot>) {
+    let more = run.count(Perk::Hoarder);
+    let heap = |loot: Loot, count: usize| vec![loot; count + more];
+    let has_gun = run.me.gun().is_some();
+    let small = |rng: &mut fastrand::Rng| match rng.u8(0..10) {
+        0..=2 => Loot::Coal,
+        3..=4 => Loot::Scrap,
+        5..=6 if has_gun => Loot::Rounds,
+        7 => Loot::Flare,
+        _ => Loot::Wood,
+    };
     match kind {
-        ContainerKind::Keepsakes => return finds.pop().map(Loot::Find),
-        ContainerKind::BarLocker if !run.has_bar => return None,
-        _ => {}
+        RichKind::Coal => (3.0, heap(Loot::Coal, 3)),
+        RichKind::Scrap => (3.0, heap(Loot::Scrap, 3)),
+        RichKind::Wood => (2.0, heap(Loot::Wood, 3)),
+        RichKind::Tree => (3.0, heap(Loot::Wood, 2)),
+        RichKind::Wreck => {
+            let mut yields = heap(Loot::Scrap, 5);
+            yields.push(Loot::Coal);
+            (6.0, yields)
+        }
+        RichKind::Crate if symbol == b'b' => {
+            (1.0, vec![small(&mut run.rng), small(&mut run.rng)])
+        }
+        RichKind::Crate => (1.0, heap(Loot::Wood, 2)),
+        RichKind::Door => (4.0, Vec::new()),
+        RichKind::Locker | RichKind::Chest => {
+            let mut yields = vec![Loot::Scrap, small(&mut run.rng)];
+            let is_kept = matches!(symbol, b'K' | b'P');
+            if is_kept || run.rng.f32() < FIND_IN_A_LOCKER {
+                yields.extend(finds.pop().map(Loot::Find));
+            }
+            (2.0, yields)
+        }
     }
-    let is_locker = matches!(kind, ContainerKind::Locker | ContainerKind::BarLocker);
-    if is_locker
-        && run.rng.f32() < FIND_IN_A_LOCKER
-        && let Some(find) = finds.pop()
-    {
-        return Some(Loot::Find(find));
-    }
-    if !first_visit && run.rng.f32() < 0.35 {
-        return None;
-    }
-    Some(match kind {
-        ContainerKind::CoalHeap => Loot::Coal,
-        ContainerKind::ScrapPile => Loot::Scrap,
-        ContainerKind::WoodPile => Loot::Wood,
-        _ => match run.rng.u8(0..10) {
-            0..=2 => Loot::Coal,
-            3..=5 => Loot::Scrap,
-            6..=7 => Loot::Flare,
-            _ => Loot::FireCan,
-        },
-    })
 }
 
 /// Tiles of a stop that lie inside its buildings.
@@ -588,17 +661,17 @@ pub fn indoors(stop: Stop) -> HashSet<IVec2> {
         .collect()
 }
 
-/// Builds the stop and returns the tiles nobody can walk on.
+/// Builds the stop and returns the tiles nobody can walk on, and those that stop a bullet.
 pub fn spawn_stop(
     commands: &mut Commands,
     art: &Art,
     run: &mut Run,
     stop: Stop,
     offset: f32,
-) -> HashSet<IVec2> {
+) -> (HashSet<IVec2>, HashSet<IVec2>) {
     let map = Map::of(stop);
-    let first_visit = run.visits[stop as usize] == 0;
     let mut blocked = HashSet::default();
+    let mut cover = HashSet::default();
     let shifted = |tile: Vec2, height: f32| Pos {
         tile: tile + Vec2::Y * offset,
         height,
@@ -635,14 +708,7 @@ pub fn spawn_stop(
 
     let mut finds = run.still_out_there();
     run.rng.shuffle(&mut finds);
-    // What is known from the last run turns up first, but not at once.
-    if let Some(known) = run.from_last_train.filter(|_| run.trips > 0)
-        && let Some(index) = finds.iter().position(|kind| *kind == known)
-    {
-        finds.remove(index);
-        finds.push(known);
-    }
-    let mut strangers = Vec::new();
+    let mut places = Vec::new();
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
         let tile = corner + cell.as_vec2() + 0.5;
@@ -674,7 +740,7 @@ pub fn spawn_stop(
             put(look);
             block(reach);
         };
-        let mut container = None;
+        let mut rich = None;
         match symbol {
             b'#' => {
                 if let Some(wall) = map.wall(stop, column, row) {
@@ -687,15 +753,18 @@ pub fn spawn_stop(
             b'i' => stand(Look::InstrumentBox, IVec2::ZERO),
             b'a' => stand(Look::SnowStake, IVec2::ZERO),
             b'F' => stand(Look::CoatOnFence, IVec2::ZERO),
-            b'T' => stand(Look::Tree(tree), IVec2::ZERO),
+            b'T' => rich = Some((put(Look::Tree(tree)), RichKind::Tree)),
             b'o' => stand(Look::Boulder, IVec2::ZERO),
             b'R' => stand(Look::Rubble, IVec2::ZERO),
             b'd' => stand(Look::Drift { large: false }, IVec2::ZERO),
             b'S' => stand(Look::Sign, IVec2::ZERO),
-            b'W' => stand(Look::Vehicle, IVec2::Y),
+            b'W' => {
+                rich = Some((put(Look::Vehicle), RichKind::Wreck));
+                block(IVec2::Y);
+            }
             b'C' => {
                 block(IVec2::new(1, 2));
-                let halves = things::container(stop as u8, tile.x, tile.y).map(|half| {
+                let halves = things::container(stop as u8 % 3, tile.x, tile.y).map(|half| {
                     let from_middle = project(half.at.tile - tile, 0.0);
                     let area = moved(art.bounds(half.look), from_middle);
                     (put_at(half.look, half.at.tile), from_middle, area)
@@ -741,76 +810,114 @@ pub fn spawn_stop(
                 });
             }
             b'b' | b'B' | b'p' | b'e' => {
-                let smashable = put(match symbol {
+                let look = match symbol {
                     b'B' => Look::Bench,
                     b'p' => Look::PalletStack,
                     b'e' => Look::BrokenSledge,
                     _ => Look::SupplyCrate,
-                });
-                commands
-                    .entity(smashable)
-                    .insert((Smashable, Action::Smash));
+                };
+                rich = Some((put(look), RichKind::Crate));
             }
-            b'J' if !run.storeroom_open => {
+            b'J' => {
                 let along_x = map.at(column - 1, row) == b'#';
-                let door = put(Look::StuckDoor { along_x });
-                commands.entity(door).insert((
-                    Action::StuckDoor,
-                    StuckDoor {
-                        cell: MAP_CORNER + cell,
-                    },
-                ));
+                rich = Some((put(Look::StuckDoor { along_x }), RichKind::Door));
             }
-            b'c' => container = Some((put(Look::CoalHeap), ContainerKind::CoalHeap)),
-            b's' => container = Some((put(Look::ScrapPile), ContainerKind::ScrapPile)),
-            b'w' => container = Some((put(Look::WoodPile), ContainerKind::WoodPile)),
-            b'l' => container = Some((put(Look::Locker { open: false }), ContainerKind::Locker)),
-            b'K' => container = Some((put(Look::Locker { open: false }), ContainerKind::Keepsakes)),
-            b'P' => container = Some((put(Look::Locker { open: false }), ContainerKind::BarLocker)),
-            b'm' | b'n' => strangers.push(tile),
-            b'G' if run.is_together() && (first_visit || run.rng.bool()) => {
-                let (load, amount) = match stop {
-                    Stop::Halt => (Loot::Coal, 5),
-                    Stop::Post => (Loot::Wood, 6),
-                    Stop::ColdStore => (Loot::Coal, 8),
-                };
-                let sledge = Sledge {
-                    load,
-                    amount,
-                    along_x: true,
-                };
-                let entity = put(sledge.look());
-                commands.entity(entity).insert((Action::Sledge, sledge));
+            b'c' => rich = Some((put(Look::CoalHeap), RichKind::Coal)),
+            b's' => rich = Some((put(Look::ScrapPile), RichKind::Scrap)),
+            b'w' => rich = Some((put(Look::WoodPile), RichKind::Wood)),
+            b'l' | b'K' | b'P' => {
+                rich = Some((put(Look::Locker { open: false }), RichKind::Locker));
             }
+            b'm' | b'n' => places.push(tile),
             _ => {}
         }
-        if let Some((entity, kind)) = container {
-            let loot = roll(run, kind, first_visit, &mut finds);
-            commands
-                .entity(entity)
-                .insert((Action::Search, Container { loot, kind }));
+        let own_cell = MAP_CORNER + cell;
+        if let Some((entity, kind)) = rich {
+            let (left, yields) = fill(run, kind, symbol, &mut finds);
+            commands.entity(entity).insert(Rich {
+                kind,
+                left,
+                yields,
+                cell: Some(own_cell),
+            });
         }
-        let is_open = matches!(symbol, b' ' | b'=' | b',' | b'.' | b'm' | b'n' | b'G')
-            || (symbol == b'J' && run.storeroom_open);
+        if matches!(symbol, b'#' | b'I' | b'H' | b'W' | b'C' | b'J') {
+            cover.insert(own_cell);
+        }
+        let is_open = matches!(symbol, b' ' | b'=' | b',' | b'.' | b'm' | b'n');
         if !is_open {
-            blocked.insert(MAP_CORNER + cell);
+            blocked.insert(own_cell);
         }
     }
 
-    // Nobody is there on the first trip. After that there are more and more, and one more for two.
-    let count = match run.trips {
-        0 => 0,
-        1 => 1,
-        2..=5 => 2,
-        _ => 3,
-    } + (run.trips > 0 && run.is_together()) as usize;
-    run.rng.shuffle(&mut strangers);
-    for tile in strangers.into_iter().take(count) {
-        let tile = tile + Vec2::Y * offset;
-        let stranger = spawn_stranger(commands, art, tile, new_stranger(false));
-        commands.entity(stranger).insert(AtStop);
+    let has_a_queue = run.forks.iter().any(|fork| fork.stop == stop && fork.has_a_queue);
+    if has_a_queue {
+        // They stand along the platform and look at the train.
+        for index in 0..9 {
+            let tile = Vec2::new(6.5, -2.5 + index as f32 * 1.9 + offset);
+            let other = new_stranger(Breed::Walker, false).wait();
+            let entity = spawn_stranger(commands, art, tile, 0.0, other);
+            commands.entity(entity).insert(AtStop);
+        }
+        return (blocked, cover);
     }
-    spawn_guest(commands, art, run, stop, offset);
-    run.visits[stop as usize] += 1;
-    blocked
+    let rank = run.trips / 3;
+    let crowd = match run.trips {
+        0 => vec![Breed::Crawler],
+        trips => choose_wave(&mut run.rng, 2 + trips + trips / 2, rank),
+    };
+    run.rng.shuffle(&mut places);
+    for (index, breed) in crowd.into_iter().enumerate() {
+        let Some(tile) = places.get(index % places.len().max(1)) else {
+            break;
+        };
+        let aside = Vec2::new((index / places.len()) as f32 * 0.6, 0.0);
+        let tile = *tile + aside + Vec2::Y * offset;
+        let entity = spawn_stranger(commands, art, tile, 0.0, new_stranger(breed, false));
+        commands.entity(entity).insert(AtStop);
+    }
+    (blocked, cover)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{ground::Ground, train::DOOR_Y};
+
+    /// Somebody who steps out of the door gets to everything that can be hit, if they open doors.
+    #[test]
+    fn everything_rich_can_be_reached() {
+        for stop in Stop::ALL {
+            let map = Map::of(stop);
+            let is_rich = |symbol: u8| b"cswlKPbBpeTWJ".contains(&symbol);
+            let mut blocked = HashSet::default();
+            for (cell, symbol) in map.cells() {
+                let reach = match symbol {
+                    b'W' => IVec2::Y,
+                    b'C' => IVec2::new(1, 2),
+                    b'H' => IVec2::ONE,
+                    b' ' | b'=' | b',' | b'.' | b'm' | b'n' | b'J' => continue,
+                    _ => IVec2::ZERO,
+                };
+                for x in -reach.x..=reach.x {
+                    for y in -reach.y..=reach.y {
+                        blocked.insert(MAP_CORNER + cell + IVec2::new(x, y));
+                    }
+                }
+            }
+            let ground = Ground {
+                outside_blocked: blocked,
+                stop: Some(stop),
+                ..default()
+            };
+            let door = Vec2::new(4.7, DOOR_Y);
+            for (cell, symbol) in map.cells().filter(|(_, symbol)| is_rich(*symbol)) {
+                // Trees on the edge of the map only close it.
+                let is_edge = symbol == b'T';
+                let at = (MAP_CORNER + cell).as_vec2() + 0.5;
+                let is_reached = ground.way(door, at, false).is_some();
+                assert!(is_edge || is_reached, "{stop:?} {} at {cell}", symbol as char);
+            }
+        }
+    }
 }

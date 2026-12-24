@@ -6,53 +6,53 @@ use crate::{
     controls::Controls,
     effects::Say,
     furnish::{Placing, What},
-    gear::Gear,
+    learn::Recipe,
     player::Player,
-    run::{Destination, Journey, NAMES, Run, Screen, Upgrade},
-    sky::{clock, part_of_day},
-    sound::{By, Cue},
-    stops::Stop,
-    train::{BUILT, Kind},
+    rival::Radio,
+    run::{Job, Journey, Loot, Run, Screen},
+    sound::{By, Cue, by},
+    train::{Cost, Kind},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuKind {
     Routes,
-    Bench,
-    Pause,
+    /// What this kind of bench can make.
+    Bench(Kind),
     Build,
+    /// Three cards, one of them stays.
+    Learn,
+    Pause,
 }
 
 /// How many rows a page shows at once.
-pub const ROWS: usize = 5;
+pub const ROWS: usize = 6;
 
-/// What one player reads.
-#[derive(Default, Clone)]
+#[derive(Resource, Default, Clone)]
 pub struct Menu {
     pub kind: Option<MenuKind>,
     pub cursor: usize,
-    /// Who is out there while it is read. The train does not leave without them.
-    outside: Option<usize>,
+    /// Seconds it has been open.
+    age: f32,
 }
+
+/// A page that opens by itself takes no key before this, so nobody chooses what they have not seen.
+const TIME_TO_LOOK: f32 = 0.45;
 
 impl Menu {
     pub fn is_open(&self) -> bool {
         self.kind.is_some()
     }
 
-    pub fn open(&mut self, kind: MenuKind) {
-        self.kind = Some(kind);
-        self.cursor = 0;
+    pub fn stops_the_world(&self) -> bool {
+        matches!(self.kind, Some(MenuKind::Pause | MenuKind::Learn))
     }
 
-    /// Puts away what stands in the car, because they are needed elsewhere.
-    pub fn look_up(&mut self) {
-        if matches!(
-            self.kind,
-            Some(MenuKind::Routes | MenuKind::Bench | MenuKind::Build)
-        ) {
-            self.kind = None;
-        }
+    pub fn open(&mut self, kind: MenuKind) {
+        *self = Self {
+            kind: Some(kind),
+            ..default()
+        };
     }
 
     /// The first row that is shown. A long list moves on with the cursor.
@@ -61,45 +61,8 @@ impl Menu {
     }
 
     /// What can be chosen on the open page.
-    pub fn rows(&self, run: &Run, who: usize) -> Vec<MenuRow> {
-        let mut rows = self
-            .kind
-            .map_or(Vec::new(), |kind| menu_rows(kind, run, who));
-        for row in &mut rows {
-            row.enabled &= self.waits_for().is_none();
-        }
-        rows
-    }
-
-    /// Next to the title.
-    pub fn note(&self, run: &Run) -> String {
-        match (self.kind, self.waits_for()) {
-            (None, _) => String::new(),
-            (_, Some(who)) => format!("Waiting for {}.", NAMES[who]),
-            (Some(kind), None) => kind.note(run),
-        }
-    }
-
-    fn waits_for(&self) -> Option<usize> {
-        self.outside.filter(|_| self.kind == Some(MenuKind::Routes))
-    }
-}
-
-/// One for each player.
-#[derive(Resource, Default)]
-pub struct Menus(pub [Menu; 2]);
-
-impl Menus {
-    /// Whether this player has to stand still for a page.
-    pub fn holds(&self, who: usize) -> bool {
-        self.0[who].is_open()
-    }
-
-    /// The world stands still when everybody pauses. Other pages are part of the world.
-    pub fn is_paused(&self, players: usize) -> bool {
-        self.0[..players]
-            .iter()
-            .all(|menu| menu.kind == Some(MenuKind::Pause))
+    pub fn rows(&self, run: &Run) -> Vec<MenuRow> {
+        self.kind.map_or(Vec::new(), |kind| menu_rows(kind, run))
     }
 }
 
@@ -125,242 +88,309 @@ impl MenuKind {
     pub fn title(self) -> &'static str {
         match self {
             MenuKind::Routes => "ROUTE",
-            MenuKind::Bench => "BENCH",
-            MenuKind::Pause => "PAUSE",
+            MenuKind::Bench(Kind::Stand) => "GUN STAND",
+            MenuKind::Bench(_) => "WORKBENCH",
             MenuKind::Build => "BUILD",
+            MenuKind::Learn => "YOU LEARN",
+            MenuKind::Pause => "PAUSE",
         }
     }
 
-    fn note(self, run: &Run) -> String {
+    pub fn note(self, run: &Run) -> String {
         match self {
-            MenuKind::Routes => format!("Coal: {}", run.coal),
-            MenuKind::Bench => format!("Scrap: {}", run.scrap),
-            MenuKind::Pause if run.is_together() => "Both players must pause.".into(),
+            MenuKind::Routes => format!("{:.0} seconds ahead", run.rival.gap),
+            MenuKind::Learn if run.trips == 0 && run.level == 1 => {
+                "You have been here before.".into()
+            }
+            MenuKind::Learn => format!("Level {}. Take one.", run.level),
+            MenuKind::Bench(_) | MenuKind::Build => {
+                format!("Wood: {}  Scrap: {}", run.wood, run.scrap)
+            }
             MenuKind::Pause => String::new(),
-            MenuKind::Build => format!("Wood: {}  Scrap: {}", run.wood, run.scrap),
         }
     }
 
     pub fn headings(self) -> [&'static str; 3] {
         match self {
-            MenuKind::Routes => ["coal", "hours", "arrival"],
-            MenuKind::Bench => ["scrap", "", ""],
-            MenuKind::Build => ["wood", "scrap", ""],
+            MenuKind::Routes => ["coal", "wood", "scrap"],
+            MenuKind::Bench(_) | MenuKind::Build => ["wood", "scrap", ""],
+            MenuKind::Learn => ["", "", " "],
             MenuKind::Pause => [""; 3],
         }
     }
 }
 
-const DESTINATIONS: [Destination; 4] = [
-    Destination::Stop(Stop::Halt),
-    Destination::Stop(Stop::Post),
-    Destination::Stop(Stop::ColdStore),
-    Destination::Gap,
-];
+fn dots(count: u8) -> String {
+    "*".repeat(count as usize)
+}
 
-fn menu_rows(kind: MenuKind, run: &Run, who: usize) -> Vec<MenuRow> {
+fn prices(cost: Cost) -> [String; 3] {
+    let number = |amount: u32| match amount {
+        0 => String::new(),
+        _ => amount.to_string(),
+    };
+    [number(cost.wood), number(cost.scrap), String::new()]
+}
+
+fn recipes(run: &Run, bench: Kind) -> Vec<Recipe> {
+    run.known
+        .iter()
+        .copied()
+        .filter(|recipe| recipe.bench() == bench && !run.has_made(*recipe))
+        .collect()
+}
+
+fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
+    let plain = |label: &str, detail: &'static str| MenuRow {
+        label: label.into(),
+        cells: default(),
+        detail,
+        enabled: true,
+    };
     match kind {
-        MenuKind::Routes => DESTINATIONS
+        MenuKind::Routes if matches!(run.journey, Journey::Leg { .. }) => vec![
+            plain("Leave it", "Keep driving."),
+            MenuRow {
+                enabled: !run.rival.is_called && run.rival.phase.is_none(),
+                ..plain("Blow the whistle", "It will hear you, and come at once.")
+            },
+        ],
+        MenuKind::Routes => run
+            .forks
             .iter()
-            .map(|&to| {
-                let (name, detail) = match to {
-                    Destination::Stop(stop) => (stop.name(), stop.about()),
-                    Destination::Gap if run.plough => {
-                        ("The Gap", "The south line. Nobody comes back.")
-                    }
-                    Destination::Gap => ("The Gap", "Snowed in. Repair the plough."),
-                };
-                let hours = Run::travel_hours(to);
-                let arrival = run.hour + hours;
+            .map(|fork| {
+                let [coal, wood, scrap] = fork.stop.riches();
                 MenuRow {
-                    label: name.into(),
-                    cells: [
-                        run.coal_cost(to).to_string(),
-                        format!("{hours:.0}"),
-                        format!("{}, {}", clock(arrival), part_of_day(arrival)),
-                    ],
-                    detail,
-                    enabled: run.can_travel(to),
-                }
-            })
-            .collect(),
-        MenuKind::Bench => Upgrade::ALL
-            .iter()
-            .map(|&upgrade| {
-                let (name, detail) = match upgrade {
-                    Upgrade::Gear(Gear::Flare) => {
-                        ("Flare", "Drives them back. Burns what it touches.")
-                    }
-                    Upgrade::Gear(Gear::FireCan) => {
-                        ("Fire can", "A short fire outside. It draws them close.")
-                    }
-                    Upgrade::Bag => ("Bigger bag", "Carry six items."),
-                    Upgrade::Lining => ("Coat lining", "Lose less warmth outside."),
-                    Upgrade::Cleats => ("Ice cleats", "Walk faster."),
-                };
-                let owned = run.crew[who].owns(upgrade);
-                MenuRow {
-                    label: name.into(),
-                    cells: [
-                        match owned {
-                            true => "owned".into(),
-                            false => upgrade.cost().to_string(),
-                        },
-                        String::new(),
-                        String::new(),
-                    ],
-                    detail,
-                    enabled: !owned && run.scrap >= upgrade.cost(),
-                }
-            })
-            .collect(),
-        MenuKind::Build => {
-            let found = run.unpacked.iter().map(|kind| MenuRow {
-                label: capital(kind.make().name),
-                cells: default(),
-                detail: kind.make().about,
-                enabled: true,
-            });
-            let built = BUILT.iter().map(|&kind| {
-                let make = kind.make();
-                let is_heated = |car| run.is_heated(car);
-                let is_needed = kind != Kind::Stove || !(0..run.cars_open).all(is_heated);
-                let number = |amount: u32| match amount {
-                    0 => String::new(),
-                    _ => amount.to_string(),
-                };
-                MenuRow {
-                    label: capital(make.name),
-                    cells: [
-                        number(make.cost.wood),
-                        number(make.cost.scrap),
-                        String::new(),
-                    ],
-                    detail: if is_needed {
-                        make.about
+                    label: fork.stop.name().into(),
+                    cells: [dots(coal), dots(wood), dots(scrap)],
+                    detail: if fork.has_a_queue {
+                        "Many tracks in the snow there. All of them end."
                     } else {
-                        "Every open car has one."
+                        fork.stop.about()
                     },
-                    enabled: is_needed && run.can_afford(make.cost),
+                    enabled: true,
                 }
-            });
-            found.chain(built).collect()
-        }
-        MenuKind::Pause => [("Keep going", ""), ("Start over", "End this run.")]
-            .into_iter()
-            .map(|(label, detail)| MenuRow {
-                label: label.into(),
-                cells: default(),
-                detail,
-                enabled: true,
             })
             .collect(),
+        MenuKind::Bench(bench) => {
+            let recipes = recipes(run, bench);
+            if recipes.is_empty() {
+                return vec![MenuRow {
+                    enabled: false,
+                    ..plain("Nothing to make", "Drawings are in the chests of the other train.")
+                }];
+            }
+            recipes
+                .into_iter()
+                .map(|recipe| {
+                    let is_lying_there = run.job(bench).is_some_and(|job| job.recipe == recipe);
+                    MenuRow {
+                        label: if is_lying_there {
+                            format!("{} (begun)", recipe.name())
+                        } else {
+                            recipe.name().into()
+                        },
+                        cells: prices(recipe.cost()),
+                        detail: recipe.about(),
+                        enabled: true,
+                    }
+                })
+                .collect()
+        }
+        MenuKind::Build => {
+            let found = run
+                .unpacked
+                .iter()
+                .map(|kind| plain(kind.make().title, kind.make().about));
+            let plans = run.plans.iter().map(|&kind| {
+                let make = kind.make();
+                // A second watchdog is always welcome.
+                let is_there = kind != Kind::Watchdog
+                    && run.belongings.iter().any(|thing| thing.kind == kind);
+                MenuRow {
+                    label: make.title.into(),
+                    cells: prices(make.cost),
+                    detail: if is_there { "You have one." } else { make.about },
+                    enabled: !is_there,
+                }
+            });
+            found.chain(plans).collect()
+        }
+        MenuKind::Learn => run
+            .cards
+            .iter()
+            .map(|card| MenuRow {
+                cells: [String::new(), String::new(), card.kind().into()],
+                ..plain(card.name(), card.about())
+            })
+            .collect(),
+        MenuKind::Pause => vec![
+            plain("Keep going", ""),
+            plain("Give up", "End this round."),
+        ],
     }
 }
 
-fn capital(name: &str) -> String {
-    let (first, rest) = name.split_at(1);
-    first.to_uppercase() + rest
+/// Offers something to learn as soon as nothing is after the player.
+pub fn offer_lessons(
+    time: Res<Time>,
+    mut run: ResMut<Run>,
+    mut menu: ResMut<Menu>,
+    player: Single<&Player>,
+    strangers: Query<&crate::strangers::Stranger>,
+    mut calm_for: Local<f32>,
+) {
+    let is_calm = !strangers.iter().any(|other| other.is_hunting())
+        && player.leap.is_none()
+        && player.placing.is_none();
+    *calm_for = if is_calm { *calm_for + time.delta_secs() } else { 0.0 };
+    let is_due = run.lessons > 0 && run.ending.is_none() && *calm_for > 0.9;
+    if !is_due || menu.is_open() {
+        return;
+    }
+    run.deal_cards();
+    if run.cards.is_empty() {
+        run.lessons = 0;
+        return;
+    }
+    menu.open(MenuKind::Learn);
 }
 
 pub fn use_menu(
-    mut menus: ResMut<Menus>,
+    time: Res<Time<Real>>,
+    controls: Res<Controls>,
+    mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
+    mut radio: MessageWriter<Radio>,
     mut screen: ResMut<NextState<Screen>>,
-    mut players: Query<(&mut Player, &Controls)>,
+    mut player: Single<&mut Player>,
 ) {
-    let outside: Vec<usize> = players
-        .iter()
-        .filter(|(player, _)| !player.aboard)
-        .map(|(player, _)| player.who)
-        .collect();
-    for (mut player, controls) in &mut players {
-        let who = player.who;
-        let mut cue = |cue| {
-            cues.write(By(who, cue));
-        };
-        let menu = &mut menus.0[who];
-        menu.outside = outside.iter().find(|other| **other != who).copied();
-        let Some(kind) = menu.kind else {
-            if controls.pause {
-                menu.open(MenuKind::Pause);
-                cue(Cue::MenuOpen);
+    let Some(kind) = menu.kind else {
+        if controls.pause && player.placing.is_none() {
+            menu.open(MenuKind::Pause);
+            cues.write(by(Cue::MenuOpen));
+        }
+        return;
+    };
+    menu.age += time.delta_secs().min(0.05);
+    let mouse = &controls.mouse;
+    // Nobody gets away from a lesson, and somebody who is pushed does not read on.
+    let may_close = kind != MenuKind::Learn;
+    let closes = controls.pause || mouse.clicked && mouse.beside;
+    let is_torn_away = player.dazed > 0.0 && kind != MenuKind::Pause;
+    if may_close && (closes || is_torn_away) {
+        menu.kind = None;
+        cues.write(by(Cue::MenuClose));
+        return;
+    }
+    let rows = menu.rows(&run);
+    if rows.is_empty() {
+        menu.kind = None;
+        return;
+    }
+    menu.cursor = menu.cursor.min(rows.len() - 1);
+    if controls.step != 0 {
+        menu.cursor = (menu.cursor as i32 + controls.step).rem_euclid(rows.len() as i32) as usize;
+        cues.write(by(Cue::MenuMove));
+    }
+    // Keys and mouse mean the rows that are shown.
+    let first = menu.first_row();
+    let is_a_row = |row: &usize| *row < rows.len();
+    let by_digit = controls.digit.map(|digit| first + digit).filter(is_a_row);
+    if let Some(row) = by_digit {
+        menu.cursor = row;
+    }
+    let under_mouse = mouse.row.map(|row| first + row).filter(is_a_row);
+    if let Some(row) = under_mouse
+        && menu.cursor != row
+    {
+        menu.cursor = row;
+        cues.write(by(Cue::MenuMove));
+    }
+    let clicked = mouse.clicked && under_mouse.is_some();
+    if by_digit.is_none() && !clicked && !controls.confirm {
+        return;
+    }
+    if kind == MenuKind::Learn && menu.age < TIME_TO_LOOK {
+        return;
+    }
+    if !rows[menu.cursor].enabled {
+        cues.write(by(Cue::MenuRefuse));
+        return;
+    }
+    cues.write(by(Cue::MenuConfirm));
+    let row = menu.cursor;
+    menu.kind = None;
+    match kind {
+        MenuKind::Routes if matches!(run.journey, Journey::Leg { .. }) => {
+            if row == 1 {
+                run.rival.is_called = true;
+                cues.write(by(Cue::Whistle));
+                radio.write(Radio::Called);
             }
-            continue;
-        };
-        // Walking off closes what stands in the car, and so does somebody grabbing the player.
-        let is_furniture = matches!(kind, MenuKind::Routes | MenuKind::Bench | MenuKind::Build);
-        let torn_away = player.dazed > 0.0 || !player.is_up();
-        // The other one has set the points already.
-        let too_late = kind == MenuKind::Routes && matches!(run.journey, Journey::Leg { .. });
-        let mouse = &controls.mouse;
-        let closes = controls.pause || mouse.clicked && mouse.beside;
-        if closes || is_furniture && (controls.step.x != 0 || torn_away || too_late) {
-            menu.kind = None;
-            cue(Cue::MenuClose);
-            continue;
         }
-        let rows = menu.rows(&run, who);
-        // The other one may have put up a find that was listed here.
-        menu.cursor = menu.cursor.min(rows.len() - 1);
-        let step = controls.step.y;
-        if step != 0 {
-            menu.cursor = (menu.cursor as i32 + step).rem_euclid(rows.len() as i32) as usize;
-            cue(Cue::MenuMove);
+        MenuKind::Routes => {
+            let Some(fork) = run.forks.get(row).copied() else {
+                return;
+            };
+            run.depart(fork.stop);
+            run.forks = vec![fork];
+            say.write(Say::new(format!("Next stop: {}.", fork.stop.name())));
         }
-        // Keys and mouse mean the rows that are shown.
-        let first = menu.first_row();
-        let by_digit = (controls.digit.map(|digit| first + digit)).filter(|row| *row < rows.len());
-        if let Some(row) = by_digit {
-            menu.cursor = row;
-        }
-        let under_mouse = (mouse.row.map(|row| first + row)).filter(|row| *row < rows.len());
-        if let Some(row) = under_mouse
-            && menu.cursor != row
-        {
-            menu.cursor = row;
-            cue(Cue::MenuMove);
-        }
-        let clicked = mouse.clicked && under_mouse.is_some();
-        if by_digit.is_none() && !clicked && !controls.confirm {
-            continue;
-        }
-        if !rows[menu.cursor].enabled {
-            cue(Cue::MenuRefuse);
-            continue;
-        }
-        cue(Cue::MenuConfirm);
-        match kind {
-            MenuKind::Routes => {
-                let to = DESTINATIONS[menu.cursor];
-                run.depart(to);
-                menu.kind = None;
-                say.write(match to {
-                    Destination::Stop(stop) => Say::new(format!("Route set for {}.", stop.name())),
-                    Destination::Gap => Say::new("Route set for the Gap."),
-                });
+        MenuKind::Bench(bench) => {
+            let Some(recipe) = recipes(&run, bench).get(row).copied() else {
+                return;
+            };
+            let old = run.job(bench);
+            if old.is_some_and(|job| job.recipe == recipe) {
+                return;
             }
-            MenuKind::Bench => {
-                run.buy(who, Upgrade::ALL[menu.cursor]);
-                cue(Cue::Repair);
+            // What was put into the last one comes back.
+            if let Some(Job { paid, .. }) = old {
+                run.wood += paid.wood;
+                run.scrap += paid.scrap;
             }
-            MenuKind::Build => {
-                let what = match menu.cursor.checked_sub(run.unpacked.len()) {
-                    None => What::Unpacked(run.unpacked[menu.cursor]),
-                    Some(built) => What::New(BUILT[built]),
-                };
-                player.placing = Some(Placing::new(what));
-                menu.kind = None;
+            *run.job_mut(bench) = Some(Job {
+                recipe,
+                paid: Cost::default(),
+            });
+            cues.write(by(Cue::Chalk));
+            if run.wood + run.scrap > 0 {
+                say.write(Say::new("Click the bench to drop the pieces in."));
             }
-            MenuKind::Pause => {
-                let start_over = menu.cursor == 1;
-                menu.kind = None;
-                if start_over {
-                    screen.set(Screen::Title);
-                }
+        }
+        MenuKind::Build => {
+            let what = match row.checked_sub(run.unpacked.len()) {
+                None => What::Unpacked(run.unpacked[row]),
+                Some(plan) => What::Plan(run.plans[plan]),
+            };
+            player.placing = Some(Placing::new(what));
+        }
+        MenuKind::Learn => {
+            let Some(card) = run.cards.get(row).copied() else {
+                return;
+            };
+            run.learn(card);
+            cues.write(by(Cue::LevelUp));
+        }
+        MenuKind::Pause => {
+            if row == 1 {
+                screen.set(Screen::Title);
             }
+        }
+    }
+}
+
+impl Run {
+    /// What lies in the stores, for the numbers on top.
+    pub fn stored(&self, loot: Loot) -> u32 {
+        match loot {
+            Loot::Coal => self.coal,
+            Loot::Wood => self.wood,
+            Loot::Scrap => self.scrap,
+            _ => self.rounds,
         }
     }
 }

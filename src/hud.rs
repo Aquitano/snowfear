@@ -14,27 +14,23 @@ use bevy::{
 };
 
 use crate::{
-    art::Art,
-    controls::Button,
-    effects::Say,
-    gear::Gear,
-    goal::{Goal, goal},
-    guest::AT_THE_END,
+    art::{Art, Look},
+    effects::{Banner, Say},
+    feed::{Feeding, Mouth},
+    goal::{Goal, goal, missing},
     interact::{Action, REACH, placing_prompts, prompts},
     intro::Opening,
     iso::{Pos, project},
-    journey::Blackout,
-    mouse::Mouse,
+    legacy::Legacy,
+    menu::Menu,
+    mouse::Aim,
     own::Own,
-    party::Party,
-    player::Stance,
-    run::{Destination, Ending, Journey, LOAD_DRAG, Loot, NAMES, Run, Screen},
-    sky::{clock, part_of_day},
+    rival::NEAR,
+    run::{Ending, HOTTEST, Journey, Loot, Run, Screen, WHITE_HOT},
     sound::Volume,
-    strangers::HUNTING_SPEED,
     view::{WorldCamera, zoom},
 };
-use course::{Strip, blank_strip};
+use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, Plate, marker};
 use goods::Goods;
 use pointer::Presses;
@@ -44,14 +40,15 @@ const TEXT: Color = Color::srgb(0.93, 0.90, 0.82);
 const DIM: Color = Color::srgb(0.62, 0.66, 0.70);
 const ACCENT: Color = Color::srgb(1.0, 0.80, 0.42);
 const REFUSED: Color = Color::srgb(1.0, 0.42, 0.34);
-/// The two players have the colours of the bands around their arms.
-const BANDS: [Color; 2] = [Color::srgb(0.96, 0.72, 0.34), Color::srgb(0.42, 0.86, 0.82)];
+const PLAN: Color = Color::srgb(0.55, 0.86, 1.0);
+const FIRE: Color = Color::srgb(0.94, 0.45, 0.14);
+const WHITE_FIRE: Color = Color::srgb(1.0, 0.93, 0.74);
+const EMBERS: Color = Color::srgb(0.95, 0.66, 0.22);
 const INK: Color = Color::srgb(0.09, 0.09, 0.11);
 /// The letters are drawn on a grid of this many cells for each size of the font. They only stay even
 /// if a cell covers whole pixels of the screen.
 const CELLS_PER_SIZE: f32 = 1400.0 / 75.0;
 const CELLS_PER_LINE: f32 = 20.0;
-const BAG_SLOTS: usize = 6;
 /// A prompt has at most this many keys.
 const PROMPT_SLOTS: usize = 3;
 /// The instruments in the bottom corners.
@@ -68,17 +65,22 @@ pub struct Letters(f32);
 /// Text that a system rewrites.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum Readout {
-    Clock,
     Course,
+    Gap,
     Goal,
     Air,
     Load,
+    Level,
+    Gun,
+    Rounds,
     Speaker(usize),
     Message(usize),
+    BannerTitle,
+    BannerLine,
     Ending,
+    EndingTitle,
+    Legacy,
     Sound,
-    News,
-    Waiting,
 }
 
 #[derive(Component)]
@@ -89,24 +91,29 @@ pub enum Panel {
     Instruments,
     Course,
     Strip,
+    Chase,
     Goal,
-    Outside,
+    Bag,
+    Gun,
+    Embers,
     Message(usize),
     Speaker(usize),
+    Banner,
     Skip,
     Title,
+    Legacy,
     Over,
-    Begin,
-    /// The ways to play with somebody else, or to stop that.
-    Telephone,
-    HangUp,
-    News,
-    /// Nothing comes from the other player.
-    Waiting,
+}
+
+/// The coloured part of a gauge, as wide as what it shows.
+#[derive(Component, Clone, Copy)]
+pub enum Bar {
+    Fire,
+    Embers,
 }
 
 #[derive(Component)]
-pub struct BagSlot(usize);
+pub struct GunPicture;
 
 /// A picture of a key that goes down with the real one.
 #[derive(Component, PartialEq)]
@@ -131,8 +138,6 @@ pub enum PromptPart {
 #[derive(Component)]
 pub struct Tally {
     of: Stock,
-    /// Stands here until the number changes, then the change does.
-    name: Option<&'static str>,
     known: u32,
     change: i32,
     left: f32,
@@ -140,23 +145,17 @@ pub struct Tally {
 
 #[derive(Clone, Copy)]
 enum Stock {
-    Coal,
-    Wood,
-    Scrap,
-    Gear(Gear),
+    Stored(Loot),
+    Flares,
 }
-
-/// The icon of a kind of gear on the belt.
-#[derive(Component)]
-pub struct GearIcon(Gear);
 
 /// Points at the place the goal names.
 #[derive(Component)]
 pub struct Marker;
 
-/// The name of the other player, on the way to them.
+/// Hangs over something unfinished and says what it still takes.
 #[derive(Component)]
-pub struct NameTag;
+pub struct Need;
 
 /// Lines of text on screen, the newest last.
 #[derive(Resource, Default)]
@@ -285,15 +284,11 @@ fn key_of(name: &str) -> Option<KeyCode> {
     match name {
         "E" => Some(KeyCode::KeyE),
         "F" => Some(KeyCode::KeyF),
-        "R" => Some(KeyCode::KeyR),
-        "Q" => Some(KeyCode::KeyQ),
         "M" => Some(KeyCode::KeyM),
-        "SPACE" => Some(KeyCode::Space),
+        "X" => Some(KeyCode::KeyX),
         "ESC" => Some(KeyCode::Escape),
         "2" => Some(KeyCode::Digit2),
-        "H" => Some(KeyCode::KeyH),
-        "J" => Some(KeyCode::KeyJ),
-        "B" => Some(KeyCode::KeyB),
+        "3" => Some(KeyCode::Digit3),
         _ => None,
     }
 }
@@ -321,48 +316,50 @@ pub fn spawn_hud(
     let font = &*font;
     let dial = images.add(blank_dial());
     let strip = images.add(blank_strip());
+    let chase = images.add(blank_chase());
     let marker = images.add(marker());
     let goods = Goods::draw(&mut images);
+    let stores = [Loot::Coal, Loot::Wood, Loot::Scrap].map(|loot| (goods.icon(loot, &art), loot));
 
     commands
         .spawn((Panel::Playing, full_screen()))
         .with_children(|hud| {
+            let in_the_middle = || Node {
+                left: percent(50),
+                top: percent(50),
+                ..default()
+            };
             hud.spawn((
                 Marker,
                 ImageNode::new(marker),
                 Visibility::Hidden,
                 placed(Node {
-                    left: percent(50),
-                    top: percent(50),
                     width: px(MARKER_SIZE.x),
                     height: px(MARKER_SIZE.y),
-                    ..default()
+                    ..in_the_middle()
                 }),
             ));
             hud.spawn((
-                NameTag,
-                BackgroundColor(Color::srgba(0.02, 0.025, 0.05, 0.6)),
-                lettering(font, "", 1.0, TEXT),
+                Need,
+                BackgroundColor(Color::srgba(0.02, 0.05, 0.09, 0.7)),
+                lettering(font, "", 1.0, PLAN),
                 Visibility::Hidden,
                 placed(Node {
-                    left: percent(50),
-                    top: percent(50),
-                    padding: UiRect::horizontal(px(3)),
-                    ..default()
+                    padding: UiRect::horizontal(px(4)),
+                    ..in_the_middle()
                 }),
             ));
-            spawn_top(
-                hud,
-                font,
-                [Loot::Coal, Loot::Wood, Loot::Scrap].map(|loot| goods.icon(loot, &art)),
-                strip,
-            );
-            spawn_waiting(hud, font);
+            spawn_top(hud, font, stores, strip, chase);
+            spawn_banner(hud, font);
             spawn_bottom(hud, font, &art, dial);
             spawn_skip(hud, font);
         });
     commands.insert_resource(goods);
     spawn_title(&mut commands, font);
+    spawn_last_page(&mut commands, font);
+}
+
+fn spawn_last_page(commands: &mut Commands, font: &Font) {
     commands
         .spawn((
             Panel::Over,
@@ -371,27 +368,35 @@ pub fn spawn_hud(
                 align_items: AlignItems::Center,
                 ..full_screen()
             },
-            BackgroundColor(Color::srgba(0.02, 0.025, 0.05, 0.75)),
+            BackgroundColor(Color::srgba(0.02, 0.02, 0.04, 0.78)),
         ))
         .with_children(|over| {
             over.spawn((
                 Plate::Page.node(),
                 Node {
-                    max_width: px(300),
+                    max_width: px(310),
                     padding: UiRect::all(px(16)),
                     flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    row_gap: px(10),
+                    row_gap: px(7),
                     ..default()
                 },
             ))
             .with_children(|page| {
+                page.spawn((Readout::EndingTitle, lettering(font, "", 2.0, REFUSED)));
                 page.spawn((
                     Readout::Ending,
                     lettering(font, "", 1.0, TEXT),
                     TextLayout::justify(Justify::Center),
                 ));
-                choice(page, font, "E", "Title", ACCENT);
+                page.spawn(Node {
+                    column_gap: px(14),
+                    ..default()
+                })
+                .with_children(|row| {
+                    choice(row, font, "E", "Again", ACCENT);
+                    choice(row, font, "ESC", "Title", DIM);
+                });
             });
         });
 }
@@ -463,76 +468,105 @@ fn spawn_title(commands: &mut Commands, font: &Font) {
                     ))
                     .with_child(sized_ink(font, "SNOWFEAR", 3.0, INK));
                 });
-            let row = || Node {
-                column_gap: px(12),
-                ..default()
-            };
-            title.spawn((Panel::Begin, row())).with_children(|row| {
-                choice(row, font, "E", "Begin", ACCENT);
-            });
-            title.spawn((Panel::Telephone, row())).with_children(|row| {
-                choice(row, font, "H", "Host", ACCENT);
-                choice(row, font, "J", "Join", ACCENT);
-            });
             title.spawn((
-                Panel::News,
-                Readout::News,
-                lettering(font, "", 1.0, TEXT),
+                Panel::Legacy,
+                Readout::Legacy,
+                lettering(font, "", 1.0, REFUSED),
                 Node {
-                    max_width: px(280),
+                    max_width: px(190),
                     ..default()
                 },
             ));
+            choice(title, font, "E", "Begin", ACCENT);
             title
-                .spawn((Panel::HangUp, row()))
-                .with_children(|row| choice(row, font, "ESC", "Leave", DIM));
+                .spawn(Node {
+                    column_gap: px(10),
+                    ..default()
+                })
+                .with_children(|row| {
+                    choice(row, font, "2", "Later", DIM);
+                    choice(row, font, "3", "The end", DIM);
+                    choice(row, font, "M", "", DIM);
+                });
         });
 }
 
-/// Lies over everything while the connection is silent.
-fn spawn_waiting(hud: &mut ChildSpawnerCommands, font: &Font) {
+fn spawn_banner(hud: &mut ChildSpawnerCommands, font: &Font) {
     hud.spawn((
-        Panel::Waiting,
-        GlobalZIndex(2),
-        Node {
-            justify_content: JustifyContent::Center,
+        Panel::Banner,
+        placed(Node {
+            top: percent(23),
+            left: px(0),
+            right: px(0),
+            flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
-            ..full_screen()
-        },
+            ..default()
+        }),
     ))
-    .with_children(|screen| {
-        screen
-            .spawn((
-                Plate::Note.node(),
-                Node {
-                    padding: UiRect::axes(px(8), px(4)),
-                    column_gap: px(8),
-                    ..default()
-                },
-            ))
-            .with_children(|note| {
-                note.spawn((Readout::Waiting, lettering(font, "", 1.0, TEXT)));
-                choice(note, font, "ESC", "Leave", DIM);
-            });
+    .with_children(|banner| {
+        banner.spawn((Readout::BannerTitle, lettering(font, "", 3.0, ACCENT)));
+        banner.spawn((Readout::BannerLine, lettering(font, "", 1.0, TEXT)));
     });
 }
+
+/// A dark groove with something in it that grows to the right.
+fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32, marks: &[f32]) {
+    parent
+        .spawn((
+            Plate::Socket.node(),
+            Node {
+                width: px(74),
+                height: px(height),
+                ..default()
+            },
+        ))
+        .with_children(|groove| {
+            groove.spawn((
+                bar,
+                BackgroundColor(FIRE),
+                placed(Node {
+                    left: px(1),
+                    top: px(1),
+                    bottom: px(1),
+                    width: px(0),
+                    ..default()
+                }),
+            ));
+            for mark in marks {
+                groove.spawn((
+                    BackgroundColor(Color::srgba(0.95, 0.92, 0.84, 0.75)),
+                    placed(Node {
+                        left: px(1.0 + BAR_WIDTH * mark),
+                        top: px(1),
+                        bottom: px(1),
+                        width: px(1),
+                        ..default()
+                    }),
+                ));
+            }
+        });
+}
+
+const BAR_WIDTH: f32 = 72.0;
 
 fn spawn_top(
     hud: &mut ChildSpawnerCommands,
     font: &Font,
-    [coal, wood, scrap]: [Handle<Image>; 3],
+    stores: [(Handle<Image>, Loot); 3],
     strip: Handle<Image>,
+    chase: Handle<Image>,
 ) {
-    let side = |justify_content| Node {
+    let side = |align_items| Node {
         flex_basis: px(0),
         flex_grow: 1.0,
-        justify_content,
-        align_items: AlignItems::FlexStart,
+        flex_direction: FlexDirection::Column,
+        align_items,
+        row_gap: px(2),
         ..default()
     };
     let plate = || Node {
-        padding: UiRect::axes(px(7), px(2)),
-        column_gap: px(3),
+        padding: UiRect::axes(px(6), px(1)),
+        column_gap: px(4),
         align_items: AlignItems::Center,
         ..default()
     };
@@ -547,29 +581,45 @@ fn spawn_top(
         }),
     ))
     .with_children(|top| {
-        top.spawn(side(JustifyContent::FlexStart))
-            .with_children(|left| {
-                left.spawn((Plate::Steel.node(), plate()))
-                    .with_children(|row| {
-                        for (icon, name, of) in [
-                            (coal, "coal", Stock::Coal),
-                            (wood, "wood", Stock::Wood),
-                            (scrap, "scrap", Stock::Scrap),
-                        ] {
-                            row.spawn((ImageNode::new(icon),));
-                            row.spawn((Tally::new(of, None), lettering(font, "", 1.0, TEXT)));
-                            row.spawn((
-                                Tally::new(of, Some(name)),
-                                lettering(font, name, 1.0, DIM),
-                                Node {
-                                    min_width: px(26),
-                                    margin: UiRect::right(px(3)),
-                                    ..default()
-                                },
-                            ));
-                        }
-                    });
-            });
+        top.spawn(side(AlignItems::FlexStart)).with_children(|left| {
+            left.spawn((Plate::Steel.node(), plate()))
+                .with_children(|row| {
+                    for (icon, loot) in stores {
+                        row.spawn(ImageNode::new(icon));
+                        row.spawn((
+                            Tally::new(Stock::Stored(loot)),
+                            lettering(font, "", 1.0, TEXT),
+                            Node {
+                                min_width: px(17),
+                                ..default()
+                            },
+                        ));
+                    }
+                });
+            left.spawn((Plate::Steel.node(), plate()))
+                .with_children(|row| {
+                    row.spawn((
+                        lettering(font, "Fire", 1.0, DIM),
+                        Node {
+                            min_width: px(30),
+                            ..default()
+                        },
+                    ));
+                    gauge(row, Bar::Fire, 9.0, &[0.28, WHITE_HOT / HOTTEST]);
+                });
+            left.spawn((Panel::Embers, Plate::Steel.node(), plate()))
+                .with_children(|row| {
+                    row.spawn((
+                        Readout::Level,
+                        lettering(font, "", 1.0, DIM),
+                        Node {
+                            min_width: px(30),
+                            ..default()
+                        },
+                    ));
+                    gauge(row, Bar::Embers, 5.0, &[]);
+                });
+        });
         top.spawn(Node {
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
@@ -577,35 +627,44 @@ fn spawn_top(
             ..default()
         })
         .with_children(|column| {
-            column.spawn(Node::default()).with_children(|row| {
-                row.spawn((Plate::Steel.node(), plate()))
-                    .with_child((Readout::Clock, lettering(font, "", 1.0, TEXT)));
-                row.spawn((Panel::Course, Plate::Sign.node(), plate()))
-                    .with_child((Readout::Course, ink(font, "", INK)));
-            });
+            column
+                .spawn((Panel::Chase, Plate::Steel.node(), plate()))
+                .with_children(|row| {
+                    row.spawn((Chase, ImageNode::new(chase)));
+                    row.spawn((
+                        Readout::Gap,
+                        lettering(font, "", 1.0, TEXT),
+                        Node {
+                            min_width: px(26),
+                            ..default()
+                        },
+                    ));
+                });
+            column
+                .spawn((Panel::Course, Plate::Sign.node(), plate()))
+                .with_child((Readout::Course, ink(font, "", INK)));
             column
                 .spawn((Panel::Strip, Node::default()))
                 .with_child((Strip, ImageNode::new(strip)));
         });
-        top.spawn(side(JustifyContent::FlexEnd))
-            .with_children(|right| {
-                right
-                    .spawn((
-                        Panel::Goal,
-                        Plate::Ticket.node(),
-                        Node {
-                            max_width: px(145),
-                            padding: UiRect {
-                                left: px(8),
-                                right: px(6),
-                                top: px(2),
-                                bottom: px(2),
-                            },
-                            ..default()
+        top.spawn(side(AlignItems::FlexEnd)).with_children(|right| {
+            right
+                .spawn((
+                    Panel::Goal,
+                    Plate::Ticket.node(),
+                    Node {
+                        max_width: px(138),
+                        padding: UiRect {
+                            left: px(8),
+                            right: px(6),
+                            top: px(2),
+                            bottom: px(2),
                         },
-                    ))
-                    .with_child((Readout::Goal, ink(font, "", INK)));
-            });
+                        ..default()
+                    },
+                ))
+                .with_child((Readout::Goal, ink(font, "", INK)));
+        });
     });
 }
 
@@ -652,7 +711,15 @@ fn spawn_skip(hud: &mut ChildSpawnerCommands, font: &Font) {
 }
 
 fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Handle<Image>) {
-    const BELT_WIDTH: f32 = 72.0;
+    const SIDE_WIDTH: f32 = 104.0;
+    let column = |align_items| Node {
+        width: px(SIDE_WIDTH),
+        flex_shrink: 0.0,
+        align_items: AlignItems::FlexEnd,
+        justify_content: align_items,
+        column_gap: px(2),
+        ..default()
+    };
     hud.spawn(placed(Node {
         bottom: px(4),
         left: px(4),
@@ -663,16 +730,7 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Ha
     }))
     .with_children(|bottom| {
         bottom
-            .spawn((
-                Panel::Instruments,
-                Node {
-                    min_width: px(BELT_WIDTH),
-                    flex_shrink: 0.0,
-                    align_items: AlignItems::FlexEnd,
-                    column_gap: px(2),
-                    ..default()
-                },
-            ))
+            .spawn((Panel::Instruments, column(JustifyContent::FlexStart)))
             .with_children(|left| {
                 left.spawn((WarmthPanel, Node::default())).with_child((
                     Dial,
@@ -684,16 +742,18 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Ha
                     },
                 ));
                 left.spawn((
-                    Panel::Outside,
+                    Panel::Bag,
                     Plate::Steel.node(),
                     Node {
                         padding: UiRect::axes(px(6), px(1)),
                         flex_direction: FlexDirection::Column,
-                        row_gap: px(1),
                         ..default()
                     },
                 ))
-                .with_children(|column| spawn_bag(column, font));
+                .with_children(|bag| {
+                    bag.spawn((Readout::Air, lettering(font, "", 1.0, DIM)));
+                    bag.spawn((Readout::Load, lettering(font, "", 1.0, TEXT)));
+                });
             });
         bottom
             .spawn(Node {
@@ -726,101 +786,48 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, art: &Art, dial: Ha
                     });
             });
         bottom
-            .spawn((
-                Panel::Instruments,
-                Plate::Steel.node(),
-                Node {
-                    width: px(BELT_WIDTH),
-                    flex_shrink: 0.0,
-                    padding: UiRect::axes(px(6), px(3)),
-                    justify_content: JustifyContent::SpaceEvenly,
-                    ..default()
-                },
-            ))
-            .with_children(|belt| {
-                for gear in Gear::ALL {
-                    spawn_gear(belt, font, art, gear);
-                }
+            .spawn((Panel::Instruments, column(JustifyContent::FlexEnd)))
+            .with_children(|right| {
+                right
+                    .spawn((
+                        Plate::Steel.node(),
+                        Node {
+                            padding: UiRect::axes(px(6), px(2)),
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::FlexEnd,
+                            ..default()
+                        },
+                    ))
+                    .with_children(|belt| spawn_belt(belt, font, art));
             });
     });
 }
 
-fn spawn_bag(column: &mut ChildSpawnerCommands, font: &Font) {
-    column.spawn((Readout::Air, lettering(font, "", 1.0, TEXT)));
-    column
-        .spawn(Node {
-            column_gap: px(1),
-            ..default()
-        })
-        .with_children(|row| {
-            for slot in 0..BAG_SLOTS {
-                row.spawn((
-                    BagSlot(slot),
-                    Plate::Socket.node(),
-                    Node {
-                        width: px(16),
-                        height: px(16),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ))
-                .with_child((
-                    ImageNode::default(),
-                    Node {
-                        max_height: px(13),
-                        max_width: px(13),
-                        ..default()
-                    },
-                ));
-            }
-        });
-    column.spawn((Readout::Load, lettering(font, "", 1.0, DIM)));
-}
-
-fn spawn_gear(belt: &mut ChildSpawnerCommands, font: &Font, art: &Art, gear: Gear) {
+fn spawn_belt(belt: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
+    let row = || Node {
+        align_items: AlignItems::Center,
+        column_gap: px(5),
+        ..default()
+    };
     belt.spawn((
-        Presses(Some(Button::Gear(gear).key())),
+        Panel::Gun,
         Node {
             flex_direction: FlexDirection::Column,
-            align_items: AlignItems::Center,
-            row_gap: px(1),
+            align_items: AlignItems::FlexEnd,
             ..default()
         },
     ))
-    .with_children(|column| {
-        column
-            .spawn((
-                Plate::Socket.node(),
-                Node {
-                    width: px(18),
-                    height: px(18),
-                    justify_content: JustifyContent::Center,
-                    align_items: AlignItems::Center,
-                    ..default()
-                },
-            ))
-            .with_children(|socket| {
-                socket.spawn((
-                    GearIcon(gear),
-                    ImageNode::new(art.image(gear.look())),
-                    Node {
-                        max_height: px(15),
-                        max_width: px(15),
-                        ..default()
-                    },
-                ));
-                socket.spawn((
-                    Tally::new(Stock::Gear(gear), None),
-                    lettering(font, "", 1.0, TEXT),
-                    placed(Node {
-                        right: px(1),
-                        bottom: px(-3),
-                        ..default()
-                    }),
-                ));
-            });
-        cap(column, font, Button::Gear(gear).name());
+    .with_children(|gun| {
+        gun.spawn(row()).with_children(|line| {
+            line.spawn((GunPicture, ImageNode::default()));
+            line.spawn((Readout::Gun, lettering(font, "", 1.0, DIM)));
+        });
+        gun.spawn((Readout::Rounds, lettering(font, "", 1.5, TEXT)));
+    });
+    belt.spawn(row()).with_children(|flares| {
+        cap(flares, font, "F");
+        flares.spawn(ImageNode::new(art.image(Look::FlareStick)));
+        flares.spawn((Tally::new(Stock::Flares), lettering(font, "", 1.0, TEXT)));
     });
 }
 
@@ -873,37 +880,36 @@ pub fn show_panels(
     message: Res<Message>,
     run: Res<Run>,
     opening: Res<Opening>,
-    party: Res<Party>,
     own: Res<Own>,
+    menu: Res<Menu>,
+    banner: Res<Banner>,
     mut panels: Query<(&Panel, &mut Node)>,
 ) {
     let screen = *screen.get();
-    let outside = !own.player.aboard;
-    let is_reading = own.menu.is_open();
+    let aboard = own.player.aboard;
+    let is_reading = menu.is_open();
     for (panel, mut node) in &mut panels {
         let visible = match panel {
             Panel::Playing => matches!(screen, Screen::Opening | Screen::Playing),
             Panel::Instruments => screen == Screen::Playing,
             Panel::Course => !matches!(run.journey, Journey::Rolling),
-            Panel::Strip => matches!(run.journey, Journey::Leg { .. }),
+            Panel::Strip => {
+                matches!(run.journey, Journey::Leg { .. }) && run.rival.phase.is_none()
+            }
+            Panel::Chase => !matches!(run.journey, Journey::Rolling),
             Panel::Message(line) => *line < message.0.len() && !is_reading,
             Panel::Speaker(line) => message
                 .0
                 .get(*line)
                 .is_some_and(|(said, _)| said.speaker.is_some()),
             Panel::Skip => screen == Screen::Opening && opening.can_be_skipped(),
-            Panel::Goal => {
-                own.player.is_up()
-                    && !is_reading
-                    && goal(&run, own.player.who, !outside) != Goal::default()
-            }
-            Panel::Outside => outside,
+            Panel::Goal => !is_reading && goal(&run, aboard) != Goal::default(),
+            Panel::Bag => !aboard || !run.me.bag.is_empty(),
+            Panel::Gun => run.me.gun().is_some(),
+            Panel::Embers => run.level > 1 || run.embers > 0,
+            Panel::Banner => banner.left > 0.0 && !is_reading && screen == Screen::Playing,
             Panel::Title => screen == Screen::Title,
-            Panel::Begin => !party.is_calling(),
-            Panel::Telephone => party.is_alone(),
-            Panel::HangUp => !party.is_alone(),
-            Panel::News => !party.title_line().is_empty(),
-            Panel::Waiting => party.waits_for().is_some(),
+            Panel::Legacy => run.legacy.rounds > 0,
             Panel::Over => screen == Screen::Over,
         };
         show(&mut node, visible);
@@ -913,19 +919,19 @@ pub fn show_panels(
 /// A new line pushes the one before it up and cuts its time short, but does not swallow it.
 pub fn hear(
     time: Res<Time>,
-    own: Res<Own>,
     mut said: MessageReader<Say>,
     mut message: ResMut<Message>,
+    mut banner: ResMut<Banner>,
 ) {
+    if banner.left > 0.0 {
+        banner.left -= time.delta_secs();
+    }
     let lines = &mut message.0;
     for (_, left) in lines.iter_mut() {
         *left -= time.delta_secs();
     }
     lines.retain(|(_, left)| *left > 0.0);
     for say in said.read() {
-        if say.to.is_some_and(|who| who != own.player.who) {
-            continue;
-        }
         lines.retain(|(other, _)| other != say);
         for (_, left) in lines.iter_mut() {
             *left = left.min(2.5);
@@ -940,41 +946,54 @@ pub fn write_readouts(
     run: Res<Run>,
     message: Res<Message>,
     volume: Res<Volume>,
-    party: Res<Party>,
+    banner: Res<Banner>,
     own: Res<Own>,
     mut readouts: Query<(&Readout, &mut Text, &mut TextColor)>,
 ) {
     for (readout, mut text, mut color) in &mut readouts {
         let line = match *readout {
-            Readout::Clock => format!("{} {}", clock(run.hour), part_of_day(run.hour)),
-            Readout::Goal => goal(&run, own.player.who, own.player.aboard).line,
+            Readout::Goal => goal(&run, own.player.aboard).line,
             Readout::Course => match run.journey {
-                Journey::Leg {
-                    to: Destination::Stop(stop),
-                    ..
+                Journey::Leg { to, left } => {
+                    format!("{} in {:.0} s", to.name().to_uppercase(), left.ceil())
                 }
-                | Journey::Docked(stop) => stop.name().to_uppercase(),
-                Journey::Leg {
-                    to: Destination::Gap,
-                    ..
-                } => "THE GAP".into(),
+                Journey::Docked(stop) => stop.name().to_uppercase(),
                 Journey::Rolling => String::new(),
             },
+            Readout::Gap => {
+                let seconds = run.rival.time_left().unwrap_or(run.rival.gap);
+                let is_urgent = run.rival.phase.is_some() || run.rival.is_here || seconds < NEAR;
+                color.set_if_neq(TextColor(if is_urgent { REFUSED } else { TEXT }));
+                match run.rival.is_here {
+                    true => "here".into(),
+                    false => format!("{:.0} s", seconds.ceil()),
+                }
+            }
             Readout::Sound if volume.muted => "sound off".into(),
             Readout::Sound => "sound on".into(),
-            Readout::Air => match own.player.is_up() {
-                true if own.exposure.huddled => "Close together",
-                true => air_word(own.exposure.air),
-                false => "Snow",
+            Readout::Air => match own.on_deck {
+                true => "His train",
+                false => air_word(own.exposure.air),
             }
             .into(),
             Readout::Load => {
-                let drag = LOAD_DRAG * own.person.bag.len() as f32;
-                let speed = own.person.walking_speed();
-                color.set_if_neq(TextColor(if speed < HUNTING_SPEED { REFUSED } else { DIM }));
-                match (100.0 * drag / (speed + drag)).round() {
-                    0.0 => "Bag empty".into(),
-                    share => format!("Bag slows you {share}%"),
+                color.set_if_neq(TextColor(if run.is_bag_full() { REFUSED } else { TEXT }));
+                format!("Bag {}/{}", run.me.bag.len(), run.bag_size())
+            }
+            Readout::Level => format!("Lv {}", run.level),
+            Readout::Gun => run.me.gun().map_or(String::new(), |held| {
+                match run.me.guns.len() {
+                    1 => held.gun.name().into(),
+                    _ => format!("{} X", held.gun.name()),
+                }
+            }),
+            Readout::Rounds => {
+                let loaded = run.me.gun().map_or(0, |held| held.loaded);
+                let is_dry = loaded == 0;
+                color.set_if_neq(TextColor(if is_dry { REFUSED } else { TEXT }));
+                match run.me.loading > 0.0 {
+                    true => format!("... / {}", run.rounds),
+                    false => format!("{loaded} / {}", run.rounds),
                 }
             }
             Readout::Speaker(line) => {
@@ -991,96 +1010,91 @@ pub fn write_readouts(
                     None => continue,
                 }
             }
+            Readout::BannerTitle => {
+                color.set_if_neq(TextColor(if banner.is_bad { REFUSED } else { ACCENT }));
+                banner.title.clone()
+            }
+            Readout::BannerLine => banner.line.clone(),
+            Readout::EndingTitle => {
+                let has_won = run.ending == Some(Ending::TookTheSeat);
+                color.set_if_neq(TextColor(if has_won { ACCENT } else { REFUSED }));
+                run.ending.map_or("", ending_title).into()
+            }
             Readout::Ending => run
                 .ending
                 .map_or(String::new(), |ending| last_words(ending, &run)),
-            Readout::News => party.title_line(),
-            Readout::Waiting => match party.waits_for() {
-                Some(name) => format!("Waiting for {name}."),
-                None => continue,
-            },
+            Readout::Legacy => whose_train(&run.legacy),
         };
         put(&mut text, line);
     }
 }
 
-fn last_words(ending: Ending, run: &Run) -> String {
-    let story = match (ending, run.is_together()) {
-        (Ending::OutOfCoal, false) => "The stove goes out.\nThe train keeps moving.",
-        (Ending::OutOfCoal, true) => "The stove goes out.\nYou sit back to back. It helps.",
-        (Ending::Taken, false) => "The train keeps moving.\nSomeone else feeds the stove.",
-        (Ending::Taken, true) => "The train keeps moving.\nTwo others feed the stove.",
-        (Ending::Frozen, false) => "You sit down in the snow.\nIt is not cold any more.",
-        (Ending::Frozen, true) => {
-            "You sit down in the snow, close together.\nThe train waits. Then it doesn't."
-        }
-        (Ending::CrossedAlone, false) => {
-            "You cross the Gap.\nYou count what is yours, twice. Nothing else is aboard."
-        }
-        (Ending::CrossedAlone, true) => "You cross the Gap.\nYou count each other, twice. Two.",
-        (Ending::CrossedTogether, false) => {
-            "You cross the Gap.\nTwo sets of footprints lead into the snow."
-        }
-        (Ending::CrossedTogether, true) => {
-            "You cross the Gap.\nThree sets of footprints lead into the snow."
-        }
+/// Who waits for the next one on the title page.
+fn whose_train(legacy: &Legacy) -> String {
+    let driver = match legacy.gun {
+        Some(gun) => format!("You drive the train behind. You still have the {}.", gun.name()),
+        None => "You drive the train behind.".into(),
     };
-    let guest = match ending {
-        Ending::CrossedAlone | Ending::CrossedTogether if run.guest.is_aboard() => {
-            format!("\n{AT_THE_END}")
-        }
-        _ => String::new(),
-    };
-    let mut tallies = String::new();
-    if run.is_together() {
-        for (who, person) in run.crew.iter().enumerate() {
-            let tally = person.tally;
-            tallies += &format!(
-                "\n{} carried {}, fell {}, pulled {} up {}",
-                NAMES[who],
-                tally.carried,
-                times(tally.fell),
-                NAMES[1 - who],
-                times(tally.helped),
-            );
-        }
+    match legacy.line {
+        0 => driver,
+        line => format!("{driver} Seats taken: {line}."),
     }
-    let trips = run.trips;
-    format!("{story}{guest}\n\n{trips} trips{tallies}")
 }
 
-fn times(count: u32) -> String {
-    match count {
-        0 => "never".into(),
-        1 => "once".into(),
-        2 => "twice".into(),
-        _ => format!("{count} times"),
+fn ending_title(ending: Ending) -> &'static str {
+    match ending {
+        Ending::Frozen => "FROZEN",
+        Ending::Killed => "TORN OPEN",
+        Ending::CarriedOff => "CARRIED OFF",
+        Ending::TookTheSeat => "THE SEAT IS WARM",
     }
+}
+
+fn last_words(ending: Ending, run: &Run) -> String {
+    let story = match ending {
+        Ending::Frozen => "You sit down in the snow. A train stops for you.\nSomebody in it needs a coat.",
+        Ending::Killed => "They carry what is left to the engine.\nThere is a free seat.",
+        Ending::CarriedOff => "The tracks part. Your lamp gets smaller.\nHe shows you how the stove works.",
+        Ending::TookTheSeat => {
+            "He falls between the cars. You stop his train.\nYou only sit down for a moment."
+        }
+    };
+    let next = "The next one will find you behind them.";
+    let tally = run.tally;
+    format!(
+        "{story}\n{next}\n\nStops {}   Kills {}   Cars cut {}\nCoal burnt {}   Level {}   Best {}",
+        run.trips,
+        tally.kills,
+        tally.cars_cut,
+        tally.coal_burnt,
+        run.level,
+        run.legacy.best_level.max(run.level),
+    )
 }
 
 pub fn offer_prompts(
-    mouse: Res<Mouse>,
+    aim: Res<Aim>,
     run: Res<Run>,
     own: Res<Own>,
-    blackout: Res<Blackout>,
+    menu: Res<Menu>,
+    feeding: Res<Feeding>,
     mut parts: Query<(
         &PromptPart,
         &mut Node,
         Option<&mut Text>,
         Option<&mut TextColor>,
         Option<&mut Cap>,
-        Option<&mut Presses>,
     )>,
 ) {
     let target = &own.target;
-    let prompts = if own.player.placing.is_some() && !own.menu.is_open() {
-        placing_prompts(&run, &own.player, own.tile, mouse.over)
-    } else if mouse.far.is_some() || own.menu.is_open() || blackout.is_running() {
+    let prompts = if menu.is_open() {
         Vec::new()
+    } else if own.player.placing.is_some() {
+        placing_prompts(&run, &own.player, own.tile, aim.over)
     } else {
-        prompts(target, &run, &own.player, own.mate)
+        prompts(target, &feeding, &run, &own.player)
     };
-    for (part, mut node, text, color, cap, presses) in &mut parts {
+    for (part, mut node, text, color, cap) in &mut parts {
         let (PromptPart::Whole(slot)
         | PromptPart::Hold(slot)
         | PromptPart::Cap(slot)
@@ -1090,10 +1104,6 @@ pub fn offer_prompts(
         let prompt = prompts.get(slot);
         if let PromptPart::Whole(_) = part {
             show(&mut node, prompt.is_some());
-            if let Some(mut presses) = presses {
-                let key = prompt.map(|prompt| prompt.button.key());
-                presses.set_if_neq(Presses(key));
-            }
         }
         let Some(prompt) = prompt else { continue };
         match part {
@@ -1102,7 +1112,7 @@ pub fn offer_prompts(
             PromptPart::Cap(_) => {
                 if let Some(mut cap) = cap {
                     cap.set_if_neq(Cap {
-                        key: Some(prompt.button.key()),
+                        key: prompt.button.key(),
                         is_held: prompt.is_held,
                         is_refused: prompt.is_refused,
                     });
@@ -1151,10 +1161,9 @@ impl Cap {
 }
 
 impl Tally {
-    fn new(of: Stock, name: Option<&'static str>) -> Self {
+    fn new(of: Stock) -> Self {
         Self {
             of,
-            name,
             known: 0,
             change: 0,
             left: 0.0,
@@ -1165,18 +1174,14 @@ impl Tally {
 pub fn count_stock(
     time: Res<Time>,
     run: Res<Run>,
-    own: Res<Own>,
     screen: Res<State<Screen>>,
     mut tallies: Query<(&mut Tally, &mut Text, &mut TextColor)>,
-    mut icons: Query<(&GearIcon, &mut ImageNode)>,
 ) {
     let is_playing = *screen.get() == Screen::Playing;
     for (mut tally, mut text, mut color) in &mut tallies {
         let now = match tally.of {
-            Stock::Coal => run.coal,
-            Stock::Wood => run.wood,
-            Stock::Scrap => run.scrap,
-            Stock::Gear(gear) => own.person.count(gear),
+            Stock::Stored(loot) => run.stored(loot),
+            Stock::Flares => run.me.flares,
         };
         if !is_playing {
             tally.left = 0.0;
@@ -1189,130 +1194,99 @@ pub fn count_stock(
         if tally.known != now {
             tally.known = now;
         }
-        let is_fresh = tally.left > 0.0;
-        put(
-            &mut text,
-            match tally.name {
-                None => now.to_string(),
-                Some(_) if is_fresh => format!("{:+}", tally.change),
-                Some(name) => name.into(),
-            },
-        );
+        put(&mut text, now.to_string());
         color.set_if_neq(TextColor(match tally.change {
-            _ if !is_fresh && (now == 0 || tally.name.is_some()) => DIM,
-            _ if !is_fresh => TEXT,
+            _ if tally.left <= 0.0 => {
+                if now == 0 {
+                    DIM
+                } else {
+                    TEXT
+                }
+            }
             ..0 => REFUSED,
             _ => ACCENT,
         }));
     }
-    for (GearIcon(gear), mut icon) in &mut icons {
-        let tint = if own.person.count(*gear) > 0 {
-            Color::WHITE
-        } else {
-            Color::srgba(0.6, 0.65, 0.75, 0.4)
+}
+
+pub fn fill_bars(run: Res<Run>, mut bars: Query<(&Bar, &mut Node, &mut BackgroundColor)>) {
+    for (bar, mut node, mut color) in &mut bars {
+        let (share, wanted) = match bar {
+            Bar::Fire if run.heat >= WHITE_HOT => (run.heat / HOTTEST, WHITE_FIRE),
+            Bar::Fire => (run.heat / HOTTEST, FIRE),
+            Bar::Embers => (run.embers as f32 / run.embers_needed() as f32, EMBERS),
         };
-        if icon.color != tint {
-            icon.color = tint;
+        let width = px((share * BAR_WIDTH).round());
+        if node.width != width {
+            node.width = width;
         }
+        color.set_if_neq(BackgroundColor(wanted));
     }
 }
 
-pub fn fill_bag(
-    own: Res<Own>,
+pub fn show_gun(
+    run: Res<Run>,
     art: Res<Art>,
-    goods: Res<Goods>,
-    mut slots: Query<(&BagSlot, &Children, &mut Node)>,
-    mut icons: Query<(&mut ImageNode, &mut Visibility)>,
+    mut picture: Single<&mut ImageNode, With<GunPicture>>,
 ) {
-    for (slot, children, mut node) in &mut slots {
-        show(&mut node, slot.0 < own.person.bag_size());
-        let Some((mut icon, mut visibility)) = children
-            .first()
-            .and_then(|&child| icons.get_mut(child).ok())
-        else {
-            continue;
-        };
-        let loot = own.person.bag.get(slot.0);
-        visibility.set_if_neq(if loot.is_some() {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
-        if let Some(image) = loot.map(|loot| goods.icon(*loot, &art))
-            && icon.image != image
-        {
-            icon.image = image;
-        }
+    let Some(held) = run.me.gun() else { return };
+    let image = art.image(Look::Gun(held.gun));
+    if picture.image != image {
+        picture.image = image;
     }
 }
 
-/// Keeps the marker over the place the goal names, or at the edge of the screen on the way there. The
-/// name of the other player does the same while they are out of sight.
+/// Keeps the marker over the place the goal names, or at the edge of the screen on the way there,
+/// and says over something unfinished what it takes.
 pub fn point_out(
     time: Res<Time<Real>>,
     run: Res<Run>,
     screen: Res<State<Screen>>,
     own: Res<Own>,
+    menu: Res<Menu>,
+    feeding: Res<Feeding>,
     ui_scale: Res<UiScale>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<&Transform, With<WorldCamera>>,
     places: Query<(&Action, &Pos)>,
     marker: Single<(&mut UiTransform, &mut Visibility), With<Marker>>,
-    name: Single<
-        (
-            &mut UiTransform,
-            &mut Visibility,
-            &ComputedNode,
-            &mut Text,
-            &mut TextColor,
-        ),
-        (With<NameTag>, Without<Marker>),
+    need: Single<
+        (&mut UiTransform, &mut Visibility, &ComputedNode, &mut Text),
+        (With<Need>, Without<Marker>),
     >,
 ) {
     let canvas_pixel = zoom(window.physical_size()) / window.scale_factor();
     let half = window.size() / ui_scale.0 / 2.0;
-    // Where to draw it, measured from the middle of the screen, and how far beyond the edge it is.
+    // Measured from the middle of the screen.
     let on_screen = |tile: Vec2, height: f32| {
         let offset = project(tile, height) - camera.translation.truncate();
-        let wanted = Vec2::new(offset.x, -offset.y) * canvas_pixel / ui_scale.0;
-        let (min, max) = (
-            Vec2::new(12.0, 38.0) - half,
-            half - Vec2::new(12.0, BOTTOM_HEIGHT),
-        );
-        let shown = wanted.clamp(min, max);
-        (shown, wanted - shown)
+        Vec2::new(offset.x, -offset.y) * canvas_pixel / ui_scale.0
     };
     let is_visible = |visible: bool| match visible {
         true => Visibility::Inherited,
         false => Visibility::Hidden,
     };
-    let is_reading = own.menu.is_open();
+    let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
 
-    let (mut transform, mut visibility, node, mut text, mut color) = name.into_inner();
-    let mate = own.mate.filter(|_| !is_reading).and_then(|mate| {
-        let (shown, beyond) = on_screen(mate.tile, 44.0);
-        (beyond != Vec2::ZERO || mate.stance != Stance::Up).then_some((mate, shown))
-    });
-    visibility.set_if_neq(is_visible(mate.is_some()));
-    if let Some((mate, shown)) = mate {
-        let state = match mate.stance {
-            Stance::Up => "",
-            Stance::Down { .. } => " down",
-            Stance::Lost => " is gone",
+    let (mut transform, mut visibility, node, mut text) = need.into_inner();
+    let wanted = feeding.mouth.filter(|_| is_playing).and_then(|(mouth, at)| {
+        let Mouth::Socket(socket) = mouth else {
+            return None;
         };
-        put(&mut text, format!("{}{state}", mate.name()));
-        color.set_if_neq(TextColor(BANDS[mate.who]));
+        Some((missing(&run, socket)?, at))
+    });
+    visibility.set_if_neq(is_visible(wanted.is_some()));
+    if let Some((line, at)) = wanted {
+        put(&mut text, line);
         let size = node.size() * node.inverse_scale_factor();
-        let room = (half - size / 2.0 - 4.0).max(Vec2::ZERO);
-        let place = (shown.clamp(-room, room) - size / 2.0).round();
+        let place = (on_screen(at, 66.0) - size / 2.0).round();
         transform.set_if_neq(UiTransform::from_translation(Val2::px(place.x, place.y)));
     }
 
     let (mut transform, mut visibility) = marker.into_inner();
-    let is_wanted = *screen.get() == Screen::Playing && !is_reading;
-    let place = goal(&run, own.player.who, own.player.aboard)
+    let place = goal(&run, own.player.aboard)
         .place
-        .filter(|_| is_wanted)
+        .filter(|_| is_playing)
         .and_then(|place| places.iter().find(|(action, _)| **action == place))
         .filter(|(_, at)| at.tile.distance(own.tile) > REACH);
     visibility.set_if_neq(is_visible(place.is_some()));
@@ -1320,13 +1294,17 @@ pub fn point_out(
         return;
     };
     let above = match action {
-        Action::RouteTable => 28.0,
+        Action::RouteTable | Action::Coupling => 28.0,
         Action::Board => 48.0,
         Action::StepOut => 14.0,
         _ => 42.0,
     };
-    let (shown, beyond) = on_screen(at.tile, at.height + above);
-    let quarter_turns = match beyond {
+    let wanted = on_screen(at.tile, at.height + above);
+    let shown = wanted.clamp(
+        Vec2::new(12.0, 52.0) - half,
+        half - Vec2::new(12.0, BOTTOM_HEIGHT),
+    );
+    let quarter_turns = match wanted - shown {
         Vec2 { x: 0.0, y: 0.0.. } => 0.0,
         Vec2 { x, y } if x.abs() > y.abs() => -x.signum(),
         Vec2 { y: 0.0.., .. } => 0.0,

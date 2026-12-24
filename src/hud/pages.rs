@@ -7,29 +7,17 @@ use super::{
     lettering, placed, put,
 };
 use crate::{
-    menu::{MenuKind, MenuRow, ROWS},
-    own::Own,
+    menu::{Menu, MenuKind, MenuRow, ROWS},
     run::{Run, Screen},
     sound::{By, Cue},
 };
 
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 72.0];
 const REFUSAL_SHOWS: f32 = 0.35;
-const CONTROLS: [[(&str, &str); 5]; 2] = [
-    [
-        ("WASD", "move"),
-        ("E", "use"),
-        ("SPACE", "strike"),
-        ("Q", "drop"),
-        ("ESC", "pause"),
-    ],
-    [
-        ("F", "flare"),
-        ("R", "fire can"),
-        ("B", "build"),
-        ("M", "sound"),
-        ("", ""),
-    ],
+const CONTROLS: [&[(&str, &str)]; 3] = [
+    &[("WASD", "move"), ("CLICK", "shoot, feed"), ("RIGHT", "swing the bar")],
+    &[("E", "use"), ("SPACE", "dash"), ("R", "load"), ("X", "next gun")],
+    &[("B", "build"), ("F", "flare"), ("Q", "drop the bag"), ("M", "")],
 ];
 
 /// A row or card that the mouse can point at.
@@ -68,11 +56,11 @@ pub enum Line {
 pub fn turn_page(
     mut commands: Commands,
     font: Res<Font>,
-    own: Res<Own>,
+    menu: Res<Menu>,
     screen: Res<State<Screen>>,
     backdrop: Option<Single<Entity, With<Backdrop>>>,
 ) {
-    let is_open = own.menu.is_open() && *screen.get() != Screen::Over;
+    let is_open = menu.is_open() && *screen.get() != Screen::Over;
     match backdrop {
         Some(backdrop) if !is_open => commands.entity(*backdrop).despawn(),
         None if is_open => spawn_pages(&mut commands, &font),
@@ -162,14 +150,12 @@ pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font) {
                         ..default()
                     })
                     .with_children(|line| {
-                        for (key, label) in keys.into_iter().filter(|(key, _)| !key.is_empty()) {
+                        for (key, label) in keys.iter().copied() {
                             let presses = key_of(key).filter(|key| *key == KeyCode::KeyM);
                             legend(line, font, key, label, DIM, presses);
                         }
                     });
             }
-            let mouse = "Mouse: move, use, strike.";
-            lines.spawn(lettering(font, mouse, 1.0, DIM));
         });
 }
 
@@ -212,7 +198,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
             table
                 .spawn((Pick(index), Plate::Row { lit: false }.node(), columns()))
                 .with_children(|row| {
-                    cap(row, font, ["1", "2", "3", "4", "5"][index]);
+                    cap(row, font, ["1", "2", "3", "4", "5", "6"][index]);
                     row.spawn((Line::Label(index), lettering(font, "", 1.0, TEXT)));
                     row.spawn(space());
                     for column in 0..CELL_WIDTHS.len() {
@@ -240,7 +226,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
 pub fn fill_pages(
     time: Res<Time<Real>>,
     run: Res<Run>,
-    own: Res<Own>,
+    menu: Res<Menu>,
     mut cues: MessageReader<By>,
     mut refused: Local<f32>,
     mut parts: Query<(&Part, &mut Node), Without<Pick>>,
@@ -250,19 +236,19 @@ pub fn fill_pages(
     *refused = (*refused - time.delta_secs()).max(0.0);
     if cues
         .read()
-        .any(|cue| *cue == By(own.player.who, Cue::MenuRefuse))
+        .any(|cue| cue.0 == Cue::MenuRefuse)
     {
         *refused = REFUSAL_SHOWS;
     }
-    let menu = &own.menu;
-    let rows = menu.rows(&run, own.player.who);
+    let rows = menu.rows(&run);
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
     let first = menu.first_row();
     for (part, mut node) in &mut parts {
         let visible = match part {
-            Part::Table | Part::Back => true,
+            Part::Table => true,
+            Part::Back => menu.kind != Some(MenuKind::Learn),
             Part::Controls => menu.kind == Some(MenuKind::Pause),
-            Part::Headings => !headings[0].is_empty(),
+            Part::Headings => !headings[1].is_empty(),
             Part::Column(column) => !headings[*column].is_empty(),
         };
         super::show(&mut node, visible);
@@ -285,7 +271,7 @@ pub fn fill_pages(
     for (line, mut text, mut color) in &mut lines {
         let words = match *line {
             Line::Title => kind.title().into(),
-            Line::Note => menu.note(&run),
+            Line::Note => kind.note(&run),
             Line::Heading(column) => headings[column].into(),
             Line::Detail => rows
                 .get(menu.cursor)
