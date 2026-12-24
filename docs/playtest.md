@@ -7,8 +7,8 @@ These notes give away the whole prototype. Play one round first.
 1. The train stands dead in the snow. The first coal wakes it: lamps, then warmth, then the wheels.
 2. At a stop you go out until the cold drives you back, warm up aboard and go out again. E breaks things open blow by blow, and every blow throws out a piece.
 3. At home E throws the pieces into blueprints. The workbench comes first, then the gun, the cartridge press and the gun vice. The door to car 2 is a blueprint too.
-4. You pick one of two stops at the route table. On the ride you keep the fire going and decide how far to open it.
-5. Now and then the other train comes. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then the distance is on the screen. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
+4. You pick one of two stops at the route table. On the ride you keep the fire going, shut the windows that the wind throws open, and decide how far to open the regulator.
+5. On the second ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then the distance is on the screen. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
 6. It has three cars. On the last one stands the driver. Whoever kills him has won the round.
 
 Whoever dies or wins drives the other train in the next round, with the same face and the last gun. Each win makes that train stronger.
@@ -18,15 +18,19 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Thing | Value |
 | --- | --- |
 | Coal at the start | 6 |
-| One coal | 15 s of fire at normal. The stove holds 110 s, the better stove 176 s |
+| One coal | 15 s of fire at normal, one wood 5 s. The stove holds 50 s, the better stove 110 s |
+| Coal dust | The first scraping takes 2.2 s and gives one coal. Each further one takes twice as long, at most 12 s, until real coal comes aboard |
 | Regulator | Low burns half and drives at 0.55. Full burns 2.3 times as much and drives at 1.9 |
 | Boiler at full | Too hot after about 14 s, about to burst after 21 s, bursts after 26 s. It cools in 11 s |
 | Burst | Half the fire is gone, the nearest machine turns back into half a blueprint, whoever stands close loses up to 38 warmth |
-| Fire at a stop | Burns at 0.4 of the usual |
+| Fire at a stop | Burns at 0.2 of the usual, so a full stove lasts 250 s |
+| Open window | Twice on a ride without the other train, after about 18 and 38 s. The fire burns twice as fast until somebody holds E there for 0.8 s |
 | Car 2 and 3 | Heating costs 0.2 and lamps 0.12 of the fire each |
 | Cold outside | 1.3 of 100 warmth per second, so 77 s. More at night and in a storm. The fur coat takes a quarter off, the ember tin keeps you warm for 25 s |
-| Ride at normal | 60 s |
-| Bag | 10 pieces, each slows you down a little |
+| Ride at normal | 60 s, the first one about 20 s |
+| Day | Starts at 9:00. The clock waits before 16:24 until the second stop is over. Dusk at 16:12, night at 17:24, sunrise at 7:48. Rides pass twice as fast at night |
+| First creature | Warns for 0.7 s at the first stop and steps back after a hit |
+| Bag | 10 pieces. The plate beside the warmth says when they slow you down |
 | Door to car 2, car 3 | 8 wood and 6 scrap, 14 wood and 14 scrap |
 | Other train | Not before the second stop with a gun, the fourth without. After a meeting it rests for 3 rides, after losing you for 2 |
 | Flare | Strangers stay 4.4 tiles away while it burns |
@@ -51,7 +55,7 @@ After the third stop something always gets in, and later about one time in three
 - From the third ride on, faces can come to the windows. Hit them before the fourth knock.
 - In a tunnel something with your face can stand in the train. It moves only while you look away.
 - From the third stop on, a stop can have a queue. They wait until somebody comes too close.
-- Car 3 is not empty.
+- Car 3 is not empty. What waits there stands still for the first 3 seconds while somebody looks at it.
 
 ## For testing
 
@@ -65,6 +69,7 @@ On the desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` sets what the last round left: v
 - Do they go back in to warm up and out again, or leave after one trip?
 - Do they open the fire to full on purpose, and do they turn it down in time?
 - Do they throw a flare at a later stop without being told?
-- What do they pin first, and do they open the page of recipes at all?
+- What do they pin first, and do they find with B how to place it?
+- Do they shut the window, or do they shovel against it?
 - Do they run from the other train, or wait for it?
 - Do they still shoot or throw anything in by accident?

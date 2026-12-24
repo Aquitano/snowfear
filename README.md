@@ -34,7 +34,7 @@ mise run play
 | SPACE | Dash |
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Quick slots |
-| B | Aboard: draw what is pinned, or move what is in front of you |
+| B | Open the page of recipes at the buildings. E there places one, or moves one that stands. |
 | TAB | Pack and recipes |
 | M | Sound on or off |
 | ESC | Pause, or close a page |
