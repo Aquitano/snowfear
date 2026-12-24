@@ -476,7 +476,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             if recipes.is_empty() {
                 let why = match bench {
                     Kind::Stand if run.me.guns.is_empty() => "You need a gun first.",
-                    _ => "The other train carries more drawings.",
+                    _ => "Find drawings in lockers and in the other train's chests.",
                 };
                 return vec![MenuRow {
                     enabled: false,
@@ -527,7 +527,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                 enabled: false,
                 ..plain(
                     format!("{unknown} more you do not know"),
-                    "Find drawings in the other train's chests. Some come with a level.",
+                    "Find drawings in lockers and in the other train's chests. Some come with a level.",
                 )
             });
             known.chain(rest).collect()
