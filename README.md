@@ -4,9 +4,9 @@
 
 Created in [T3 Code](https://t3.codes).
 
-You drive a train across a frozen country, and there is another train behind you. It does not stop. You feed the fire by hand, get out for coal and wood while the clock runs, and build the train you need for the moment it pulls up beside you. Then you climb over and take it apart, car by car.
+You drive an old train across a frozen country. One coal fire gives it warmth, speed and power. You choose a stop, go out into the cold, break things open, fight, carry home what you find, and build the next machine or weapon with it. Now and then another train finds you.
 
-This is a playable prototype for one person. A round lasts 15 to 25 minutes. When you die, the round is over, and the next one remembers who you were. Read [docs/playtest.md](docs/playtest.md) only after your first round, because it gives away what happens.
+This is a playable prototype for one person with mouse and keyboard. A round lasts 20 to 30 minutes by design, which nobody has measured yet. When you die, the round is over, and the next one remembers who you were. Read [docs/playtest.md](docs/playtest.md) only after your first round, because it gives away what happens.
 
 ## Run it
 
@@ -28,16 +28,18 @@ mise run play
 | --- | --- |
 | WASD or arrow keys | Walk |
 | Mouse | Aim |
-| Left button | Shoot. At the stove, a blueprint or a bench: throw in the next piece. Hold it for more. |
-| Right button | Swing the bar. Outside, everything that holds something opens this way. |
-| E | Use what is in front of you |
+| Left button | Use what is in your hand: shoot, or throw a flare |
+| Right button | Strike with the bar |
+| E | Everything the hands do: search, break open, throw in coal, fill a blueprint, use a machine. Hold it to go on. |
 | SPACE | Dash |
-| R | Load the gun. Turns what you are about to put down. |
-| X | Next gun |
-| F | Light a flare |
-| B | Aboard: draw something new, or move what is in front of you |
-| Q | Drop the bag, or cancel |
-| M | Sound on or off |
+| R | Load the gun. While you place something, turn it. |
+| 1, 2, 3 | Quick slots |
+| B | Aboard: draw what is pinned, or move what is in front of you |
+| TAB | Pack and recipes |
 | ESC | Pause, or close a page |
 
-On the title page, 2 starts in the middle of a round and 3 right before its end.
+On the title page, 2 starts in the middle of a round and 3 shortly before the other train comes.
+
+## Pictures of people
+
+People come from `assets/figures`. A sheet `<name>.png` that lies there with `figures.json` is built in and used for the character of that name. Without a sheet the game cuts the painted pictures into legs and upper body. A sheet has cells of 72 x 72 pixels, 19 columns (8 for the legs, 10 for the upper body, 1 lying dead) and 5 rows (down, down-right, right, up-right, up). The feet stand at 36, 60. `figures.json` names the hand point for each pose.

@@ -10,6 +10,7 @@ use crate::{
     feed::{Mouth, next_piece},
     fire::{Notch, steam},
     furnish::{ARM, why_not},
+    goal::Wish,
     haunt::Haunt,
     iso::{Layer, Pos, by_place},
     learn::Perk,
@@ -222,12 +223,17 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
     }
     // Whoever has something to do there does not want to carry it away.
     let has_work = target.mouth.is_some() || target.action == Some(Action::Stove);
-    let build = match (run.pinned_plan(), target.kind.filter(|_| !has_work)) {
+    let plan = run
+        .pinned_plan()
+        .filter(|kind| Wish::Build(*kind).is_affordable(run));
+    let build = match (plan, target.kind.filter(|_| !has_work)) {
         _ if !run.unpacked.is_empty() && target.thing.is_none() => {
             Some("Put up what you found".into())
         }
         (Some(plan), _) if !has_work => Some(format!("Draw the {}", plan.make().name)),
-        (None, Some(kind)) => Some(format!("Move the {}", kind.make().name)),
+        (None, Some(kind)) if run.pinned_plan().is_none() => {
+            Some(format!("Move the {}", kind.make().name))
+        }
         _ => None,
     };
     prompts.extend(build.map(|label| Prompt::press(Button::Build, label)));
@@ -384,11 +390,18 @@ pub fn use_target(
         && player.leap.is_none()
         && player.dazed == 0.0
         && run.ending.is_none();
-    if !controls.of(Button::Use).just || !is_able {
+    if !is_able {
+        return;
+    }
+    let key = controls.of(Button::Use);
+    // Whoever walks up with the key down goes on working.
+    if key.held && target.action == Some(Action::Rich) {
+        player.is_breaking = true;
+    }
+    if !key.just {
         return;
     }
     // A page or a jump is no work for hands that have something to put in.
-    player.is_breaking = target.action == Some(Action::Rich);
     let Some(action) = target.action.filter(|_| target.mouth.is_none()) else {
         return;
     };
@@ -425,7 +438,7 @@ pub fn use_target(
             let bench = target.kind.unwrap_or(Kind::Workbench);
             player.reach = 0.3;
             // What is pinned goes straight onto the bench it is made on.
-            if let Some(crate::goal::Wish::Make(recipe)) = run.pinned
+            if let Some(Wish::Make(recipe)) = run.pinned
                 && recipe.bench() == bench
                 && run.job(bench).is_none()
             {
