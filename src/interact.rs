@@ -660,7 +660,16 @@ pub fn work_at_the_boiler(
         tile: target.at,
         height: FLOOR + 14.0,
     };
-    steam(&mut commands, &art, valve, Vec2::X, 22, 1.2, 1.8);
+    steam(
+        &mut commands,
+        &art,
+        valve,
+        Layer::Train,
+        Vec2::X,
+        22,
+        1.2,
+        1.8,
+    );
 }
 
 /// Breaking open the place where the wet prints end.

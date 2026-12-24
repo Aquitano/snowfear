@@ -127,6 +127,33 @@ pub enum Bar {
     Embers,
 }
 
+/// Jumps when the number in it goes up.
+#[derive(Component, Default)]
+pub struct Jumps {
+    number: u32,
+    at: f32,
+}
+
+pub fn jump(time: Res<Time<Real>>, mut numbers: Query<(&mut Jumps, Ref<Text>, &mut UiTransform)>) {
+    /// Seconds until it is small again.
+    const LASTS: f32 = 0.22;
+    for (mut jumps, text, mut transform) in &mut numbers {
+        if text.is_changed() {
+            let digits = |letter: &char| letter.is_ascii_digit();
+            let start: String = text.chars().take_while(digits).collect();
+            let number = start.parse().unwrap_or(0);
+            if number > jumps.number {
+                jumps.at = LASTS;
+            }
+            jumps.number = number;
+        }
+        if jumps.at > 0.0 {
+            jumps.at = (jumps.at - time.delta_secs()).max(0.0);
+            transform.scale = Vec2::splat(1.0 + 0.55 * jumps.at / LASTS);
+        }
+    }
+}
+
 /// A small picture that follows what the player has.
 #[derive(Component, Clone, Copy)]
 pub enum Icon {
@@ -698,7 +725,11 @@ fn spawn_pinned(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<I
                         ))
                         .with_children(|piece| {
                             piece.spawn(ImageNode::new(icon));
-                            piece.spawn((Readout::Pieces(index), ink(font, "", INK)));
+                            piece.spawn((
+                                Readout::Pieces(index),
+                                Jumps::default(),
+                                ink(font, "", INK),
+                            ));
                         });
                     }
                 });
@@ -786,7 +817,11 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, dial: Handle<Image>
                         ..default()
                     },
                 ))
-                .with_child((Readout::Bag, lettering(font, "", 1.0, TEXT)));
+                .with_child((
+                    Readout::Bag,
+                    Jumps::default(),
+                    lettering(font, "", 1.0, TEXT),
+                ));
             });
         bottom
             .spawn(Node {

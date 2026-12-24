@@ -841,6 +841,7 @@ pub fn spawn_stop(
             commands.entity(entity).insert(Rich {
                 kind,
                 left,
+                taken: 0.0,
                 yields,
                 cell: Some(own_cell),
             });

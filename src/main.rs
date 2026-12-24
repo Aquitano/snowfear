@@ -108,6 +108,7 @@ fn main() {
         (
             hud::show_panels,
             hud::write_readouts,
+            hud::jump,
             hud::offer_prompts,
             hud::pointer::light_caps,
             hud::fill_bars,
@@ -169,6 +170,7 @@ fn rules(app: &mut App) {
         .init_resource::<view::Outlook>()
         .add_message::<effects::Say>()
         .add_message::<feed::Finished>()
+        .add_message::<feed::ShowsOff>()
         .add_message::<rival::Radio>()
         .add_message::<sound::By>()
         .add_message::<sound::CueAt>()
@@ -230,6 +232,7 @@ fn rules(app: &mut App) {
                     feed::feed,
                     feed::fly,
                     feed::finish,
+                    feed::show_off,
                     arms::swing,
                     arms::change_hands,
                     arms::shoot,
@@ -298,7 +301,12 @@ fn rules(app: &mut App) {
                     traces::throw_sparks,
                 )
                     .chain(),
-                (effects::move_particles, effects::fade_clouds).chain(),
+                (
+                    effects::move_particles,
+                    effects::fade_clouds,
+                    effects::fade_lights,
+                )
+                    .chain(),
                 (journey::set_mood, frost::creep).chain(),
                 (scenery::pass_by, scenery::pass_tunnel).chain(),
                 scenery::repeat_ground,
@@ -306,7 +314,7 @@ fn rules(app: &mut App) {
                 stops::see_through,
                 snow::snowfall,
                 iso::place_sprites,
-                (traces::shiver, loot::tremble).chain(),
+                (traces::shiver, loot::batter, loot::tremble).chain(),
             )
                 .chain()
                 .after(Playing),
