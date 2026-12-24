@@ -7,10 +7,10 @@ from colours import BLACK, INK, RAMP
 from kit import CELL, Lying, grid, noise, on_screen, see, shifted, tones
 
 TORSO, HOOD, HEAD, FACE, SCARF, BAG, STRAP, RIGHT_ARM, LEFT_ARM, RIGHT_HAND, LEFT_HAND = range(11)
-RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART, SHELL, COLLAR = range(11, 19)
+RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART, SHELL, COLLAR, FLAP = range(11, 20)
 WAIST = 24.0
 # Pieces of a hat that lie over the face.
-OVER_BROW = [FOLD_PART]
+OVER_BROW = [FOLD_PART, FLAP]
 # Pieces that stand up around the neck and hide a part of it.
 AROUND_NECK = [HOOD, COLLAR]
 
@@ -54,6 +54,12 @@ def patches(seen, seed, du, dv):
     return 0.6 * noise(seen.u / du, seen.v / dv, seed) + 0.4 * noise(seen.u / du * 2.1 + 9, seen.v / dv * 1.7, seed + 7)
 
 
+def checks(seen):
+    """The darker stripes of a plaid, crossing each other on the cloth."""
+    along, across = (seen.u / 8.6) % 1 < 0.27, ((seen.v + 2) / 8.8) % 1 < 0.27
+    return 0.16 * along + 0.15 * across
+
+
 def down_filled(seen, puff, share, seam, seed, dim=0.0, ramp="jacket"):
     """Quilted cloth: each puff is lit at its upper part and sinks into the seam below it.
 
@@ -78,7 +84,7 @@ HEM, TOP = 24.0, 58.0
 LEVELS = [HEM - 1, 32.0, 41.0, 49.5, TOP + 3]
 
 
-def torso(figure, direction, chest, coat, breath=0.0, wide=1.0, deep=1.0, plaid=None):
+def torso(figure, direction, chest, coat, breath=0.0, wide=1.0, deep=1.0, plaid=False):
     def surface(angle, up):
         share = (up - HEM) / (TOP - HEM)
         full = np.interp(share, [0, 0.12, 0.45, 0.75, 0.9, 1], [0.93, 1.0, 1.03, 0.94, 0.74, 0.35])
@@ -99,7 +105,7 @@ def torso(figure, direction, chest, coat, breath=0.0, wide=1.0, deep=1.0, plaid=
     # Where the coat turns away its lengthwise seams would crowd into one black stripe.
     lengthwise &= seen.normal[..., 2] > 0.42
     seam = across | (lengthwise & (front | (up < 50)))
-    colours = down_filled(seen, puff, 1 - level % 1, seam, 11, ramp=coat)
+    colours = down_filled(seen, puff, 1 - level % 1, seam, 11, dim=checks(seen) if plaid else 0.0, ramp=coat)
     # The two edges of the flap over the zip are the deepest lines of the jacket.
     colours[lengthwise & (np.abs(angle) < 0.3)] = INK
     colours[seen.mask & (up < HEM + 1.6)] = RAMP[coat][1]
@@ -186,6 +192,7 @@ class Sleeves:
     band: str | None = None
     patch: str | None = None
     thick: float = 1.0
+    plaid: bool = False
     # The sleeve underneath, where the one above ends in rags.
     under: str = "dark"
 
@@ -222,7 +229,7 @@ def sleeve(figure, direction, shoulder, elbow, wrist, part, wears, right):
     seen_v = seen.v
     seen.v = seen_v * 9
     if wears.kind == "quilted":
-        colours = down_filled(seen, puff, level % 1, seam, 23 + part, ramp=wears.ramp)
+        colours = down_filled(seen, puff, level % 1, seam, 23 + part, dim=checks(seen) if wears.plaid else 0.0, ramp=wears.ramp)
         # The seams around the upper arm are shallow, the one above the cuff is deep.
         shallow = seam & (puff < (1 if band is None else 2))
         colours[shallow] = RAMP[wears.ramp][1]

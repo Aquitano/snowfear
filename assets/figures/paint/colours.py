@@ -15,6 +15,8 @@ RAMPS = {
     "brass": "6b573f 8d7552",
     "rim": "242c3b 333c52 46526e 4d6186 7f7c90",
     "bald": "2a1f1e 41302c 4f3a34 5c433a 6d4f45",
+    "olive": "242321 2f2d29 383731 403e35 4f4c42 5f5b4e",
+    "plaid": "241d1d 2f2523 3a2d29 44352e 4c3b33 554439",
     "gilt": "4b3c2f 675747 7a6550",
     "piping": "473d3c 5f534e",
     "steel": "3a444c 5c676e 8c979c",

@@ -258,4 +258,75 @@ class Officer(Person):
         wardrobe.epaulettes(w, self.build.shoulder)
 
 
-PEOPLE = [Lineman(), Officer()]
+# ---- the trapper ------------------------------------------------------------------------------------
+
+class Trapper(Person):
+    """A hat with ear flaps, a quilted plaid jacket and a full grey beard."""
+
+    name = "trapper"
+    corner = (885, 13)
+    size = (267, 405)
+    feet = (32, 82)
+    near_arm = ((0, 14), (13, 14), (14, 28), (22, 33), (22, 42), (20, 46), (20, 72), (0, 72))
+    far_arm = ((50, 28), (61, 28), (61, 60), (49, 61), (49, 52), (50, 40))
+    head = ((19, 6), (24, 0), (41, 0), (49, 5), (52, 10), (52, 20), (55, 23), (54, 28), (50, 30), (47, 34), (43, 41), (40, 41), (34, 37), (30, 32), (22, 32), (14, 28), (14, 18), (18, 14))
+    collar = ()
+    upper = ((0, 0), (61, 0), (61, 59), (50, 60), (47, 61), (44, 64), (36, 67), (20, 68), (18, 70), (8, 70), (0, 66))
+
+    wears = ("olive", "plaid", "skin")
+    build = Build(shoulder=17.6, wide=1.04, deep=1.02)
+    sleeves = Sleeves("plaid", plaid=True)
+
+    FACES = {
+        "down": (-8, 7, """
+            kkkkkkkkkkkkkkkk
+            kk1kk122221kk1kk
+            kk22kk2332kk22kk
+            kb232233332232bk
+            kbbc2c2442c2cbbk
+            abbccdd11ddccbba
+            abccddckkcddccba
+            abbccdccccdccbba
+            abccdccddccdccba
+            .abccdccccdccba.
+            .aabccdccdccbaa.
+            ..aabccddccbaa..
+            ...aabccccbaa...
+            ....aabccbaa....
+            ......abba......"""),
+        "right": (-1, 7, """
+            kkkkkkkkkkkkk..
+            k11122kkk12kk..
+            k1222332k123k..
+            kb122332223332k
+            abcc222dd2233k.
+            abccdddddd21kk.
+            abbcdccdddddck.
+            .abccdcccckkck.
+            .abbcdcccdddck.
+            ..abbccdccdcck.
+            ...aabbccccck..
+            ....aabbcccbk..
+            ......aabbbk...
+            ........kkk...."""),
+        "up_right": (6, 6, """
+            k21k
+            k32k
+            kcdk
+            kbck
+            .kbk"""),
+    }
+
+    def trunk(self, w):
+        body.torso(w.figure, w.view, w.chest, "plaid", w.breath, self.build.wide, self.build.deep, plaid=True)
+        body.hood_shell(w.figure, w.view, w.chest, "olive", w.breath)
+
+    def dress(self, w):
+        self.trunk(w)
+        body.skull(w.figure, w.view, w.head, beard=False)
+        wardrobe.long_beard(w, "band")
+        wardrobe.ear_flap_hat(w, "olive")
+        w.face(self.FACES, body.letters("skin", "band"), 9.4)
+
+
+PEOPLE = [Lineman(), Officer(), Trapper()]
