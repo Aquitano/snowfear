@@ -412,7 +412,7 @@ fn no_coal_is_thrown_into_a_full_stove() {
     let stove = run.stove().tile;
     // Long enough for several pieces to be in the air at once.
     game.work(stove, 3.0);
-    assert_eq!(game.run().coal, 13);
+    assert_eq!(game.run().coal, 17);
 }
 
 #[test]
@@ -591,4 +591,23 @@ fn any_keys_in_any_order() {
         }
         assert!(seen.contains(&MenuKind::Learn));
     }
+}
+
+#[test]
+fn scraping_dust_together_brings_the_fire_back() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let mut run = game.run();
+    (run.coal, run.wood) = (0, 0);
+    run.fire = Fire::dead();
+    let stove = run.stove().tile;
+    game.put(stove + Vec2::new(0.4, 1.2), FLOOR, true);
+    game.work(stove, 2.6);
+    game.wait(0.5);
+    assert!(game.run().is_burning());
+    // The next one takes twice as long.
+    game.run().fire.fuel = 0.0;
+    game.work(stove, 2.6);
+    game.wait(0.5);
+    assert!(!game.run().is_burning());
 }

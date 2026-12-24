@@ -26,7 +26,8 @@ const DOORS: [Cost; CARS - 1] = [
     },
 ];
 const HOLDS_WARMTH: f32 = 100.0;
-const FIRST_HOUR: f32 = 13.6;
+/// Early enough for two stops in daylight.
+const FIRST_HOUR: f32 = 9.0;
 const BAG: usize = 10;
 /// Tiles per second.
 const WALKS: f32 = 3.75;
@@ -289,6 +290,8 @@ pub struct Run {
     /// Things to learn that have not been chosen yet.
     pub lessons: u32,
     pub cards: Vec<Card>,
+    /// How many times in a row dust had to do instead of coal.
+    pub scrapes: u32,
     pub ending: Option<Ending>,
     /// Something else writes on the ticket in the corner.
     pub is_lied_to: bool,
@@ -350,6 +353,7 @@ impl Run {
             // Whoever has been here before remembers something.
             lessons: u32::from(legacy.rounds > 0),
             cards: Vec::new(),
+            scrapes: 0,
             ending: None,
             is_lied_to: false,
             seen: Vec::new(),
@@ -372,8 +376,8 @@ impl Run {
         run.rounds = 60;
         run.trips = 4;
         run.level = 4;
-        run.hour += 9.0;
-        run.fire = Fire::burning(80.0);
+        run.hour = 22.6;
+        run.fire = Fire::burning(45.0);
         run.lessons = 2;
         run.rival = Rival::new(legacy).resting();
         run.pinned = None;
@@ -446,6 +450,10 @@ impl Run {
 
     pub fn bag_size(&self) -> usize {
         BAG + 6 * self.count(Perk::Pockets)
+    }
+
+    pub fn is_docked(&self) -> bool {
+        matches!(self.journey, Journey::Docked(_))
     }
 
     pub fn is_bag_full(&self) -> bool {

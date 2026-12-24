@@ -998,7 +998,11 @@ fn now(run: &Run, motion: &Motion) -> String {
     }
     match run.journey {
         Journey::Rolling => String::new(),
-        Journey::Docked(stop) => stop.name().to_uppercase(),
+        Journey::Docked(stop) => {
+            let minutes = (run.hour.rem_euclid(24.0) * 60.0) as u32;
+            let name = stop.name().to_uppercase();
+            format!("{name}   {}:{:02}", minutes / 60, minutes % 60)
+        }
         Journey::Leg { .. } if motion.is_in_a_tunnel() => "TUNNEL".into(),
         Journey::Leg { to, .. } => match arrives_in(run) {
             Some(left) => format!("{} IN {:.0} S", to.name().to_uppercase(), left.ceil()),
@@ -1028,6 +1032,7 @@ pub fn write_readouts(
                 let is_short = lasts < SHORT;
                 color.set_if_neq(TextColor(if is_short { REFUSED } else { TEXT }));
                 match run.is_burning() {
+                    true if run.is_docked() => format!("Fire: {:.0} s at the stop", lasts.ceil()),
                     true => format!("Fire: {:.0} s left", lasts.ceil()),
                     false => "Fire: out".into(),
                 }

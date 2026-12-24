@@ -32,6 +32,8 @@ const HORN: f32 = 480.0;
 const HORN_AGAIN: f32 = 360.0;
 const LAMP: f32 = 240.0;
 const LOST: f32 = 600.0;
+/// On the ride before it can come it is only heard, this many seconds before the stop.
+const FAR_HORN_AT: f32 = 22.0;
 /// Metres a second at the normal notch, and how much faster it is than that.
 const METRES: f32 = 30.0;
 const HUNTS_AT: f32 = 1.45;
@@ -399,6 +401,15 @@ pub fn follow(
                         radio.write(Radio::Lost);
                     }
                 }
+            }
+            let is_only_heard = run.trips + 1 == FIRST_AFTER && before.is_none();
+            if is_only_heard && left <= FAR_HORN_AT && !run.rival.is_noticed {
+                run.rival.is_noticed = true;
+                cues_there.write(CueAt {
+                    cue: Cue::HornFar,
+                    tile: Vec2::new(2.0, 40.0),
+                });
+                say.write(Say::new("A horn, very far away. There is another train."));
             }
             let is_due = run.rival.gap == Some(0.0) || run.rival.is_called;
             if is_due && left > TOO_LATE && motion.tunnel.is_none() {

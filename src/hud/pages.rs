@@ -370,7 +370,11 @@ pub fn fill_pages(
     for (line, mut text, mut color) in &mut lines {
         let words = match *line {
             Line::Title => kind.title().into(),
-            Line::Note => kind.note(&run),
+            Line::Note => {
+                let is_urgent = kind.is_urgent(&run);
+                color.set_if_neq(TextColor(if is_urgent { REFUSED } else { DIM }));
+                kind.note(&run)
+            }
             Line::Heading(column) => headings[column].into(),
             Line::Detail => rows
                 .get(menu.cursor)

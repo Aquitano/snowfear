@@ -9,6 +9,7 @@ use crate::{
     effects::{Banner, Say},
     furnish::{Placing, What},
     goal::Wish,
+    journey::ride_lasts,
     learn::Recipe,
     loot::loot_look,
     player::Player,
@@ -249,7 +250,17 @@ impl MenuKind {
 
     pub fn note(self, run: &Run) -> String {
         match self {
-            MenuKind::Routes => format!("Coal: {}", run.coal),
+            MenuKind::Routes => {
+                let ride = ride_lasts(run.fire.notch);
+                let (fire, needs) = run.fire_for_a_ride();
+                let coal = run.coal;
+                let reaches = match needs {
+                    0 => "It reaches.".into(),
+                    _ if coal < needs => format!("TOO SHORT: takes {needs} coal, you have {coal}."),
+                    _ => format!("Takes {needs} more coal, you have {coal}."),
+                };
+                format!("Ride {ride:.0} s, fire {fire:.0} s.\n{reaches}")
+            }
             MenuKind::Learn if run.trips == 0 && run.level == 1 => {
                 "You have been here before.".into()
             }
@@ -263,6 +274,11 @@ impl MenuKind {
             },
             MenuKind::Pause => String::new(),
         }
+    }
+
+    /// Whether the note is something to worry about.
+    pub fn is_urgent(self, run: &Run) -> bool {
+        self == MenuKind::Routes && run.fire_for_a_ride().1 > run.coal
     }
 
     pub fn headings(self) -> [&'static str; 3] {

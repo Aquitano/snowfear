@@ -8,6 +8,7 @@ use crate::{
         palette::*,
         raster::{mix, tone},
     },
+    journey::hours_to,
     run::{Journey, LEG_SECONDS, Run},
     sky::daylight,
     stops::Stop,
@@ -104,7 +105,7 @@ pub fn draw_course(
             4 | 8 => (IRON[0], 255),
             5..=7 if at.x == 0 || at.x == SIZE.x as i32 - 1 => (IRON[0], 255),
             5..=7 => {
-                let hour = run.hour + (share - share_done) * to.hours();
+                let hour = run.hour + (share - share_done) * hours_to(to, run.hour);
                 let light = (daylight(hour) * 6.0).round() / 6.0;
                 let is_behind = at.x < train;
                 let color = mix(NIGHT, DAY, light);
