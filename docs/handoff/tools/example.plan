@@ -1,0 +1,9 @@
+4 key 2
+3 shot 1-two-trips
+0 down s
+1 up s
+1 shot 2-walked
+0 move 300,250
+1 shot 3-pointing
+0 key Escape
+1 shot 4-pause
