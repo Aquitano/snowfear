@@ -7,7 +7,7 @@ from PIL import Image, ImageDraw
 import body
 import weapons
 from colours import BLACK, INK
-from kit import CELL, SIDES, FEET, Figure, Lying, drop_specks, on_screen, outline, part_lines, shifted, tidy
+from kit import CELL, DIRECTIONS, SIDES, FEET, Figure, Lying, drop_specks, on_screen, outline, part_lines, shifted, tidy
 from original import read
 
 GAITS = ["stand", *(f"walk_{i}" for i in range(1, 7)), "dash"]
@@ -188,19 +188,20 @@ def paint_upper(figure, view, person, stance, weapon=None, bearing=None, from_re
     chest = body.Frame(bearing.shift, bearing.turn, bearing.lean, bearing.tip)
     breath = bearing.breath
     body.torso(figure, view, chest, person.coat, breath)
-    body.strap(figure, view, chest)
-    body.scarf(figure, view, chest, person.wool, breath)
-    body.hood(figure, view, chest, person.fur, breath)
     head = body.Head(chest, bearing.look - bearing.turn, bearing.nod, breath)
-    body.skull(figure, view, head)
-    body.cap(figure, view, head)
-    if not isinstance(view, Lying):
-        body.face(figure, view, head, ["down", "down_right", "right", "up_right", "up"][view])
-    else:
-        body.closed_eyes(figure, view, head)
-    body.bag(figure, view, chest, person.leather)
     if view == CORNER_VIEW and from_reference:
-        set_in_original(figure, person, chest, head, bearing)
+        set_in_original(figure, person, chest, head)
+    else:
+        body.strap(figure, view, chest)
+        body.scarf(figure, view, chest, person.wool, breath)
+        body.hood(figure, view, chest, person.fur, breath)
+        body.skull(figure, view, head)
+        body.cap(figure, view, head)
+        if isinstance(view, Lying):
+            body.closed_eyes(figure, view, head)
+        else:
+            body.face(figure, view, head, DIRECTIONS[view])
+        body.bag(figure, view, chest, person.leather)
 
     grip = None
     for index, side in enumerate((1, -1)):
@@ -227,8 +228,8 @@ def moved(array, dx, dy, empty):
     return shifted(array, -dx, -dy, empty)
 
 
-def set_in_original(figure, person, chest, head, bearing):
-    """Lays the head, the fur and the chest of the reference over the painted ones, moved as they are."""
+def set_in_original(figure, person, chest, head):
+    """Lays the head, the fur and the chest of the reference on the painted coat, moved as he moves."""
     cells = cell_of(person)
     solid = cells >= 0
     arms = cut(person, person.near_arm) | cut(person, person.far_arm)
@@ -250,17 +251,15 @@ def set_in_original(figure, person, chest, head, bearing):
     by = {name: on_screen(CORNER_VIEW, chest.at(spot)) - on_screen(CORNER_VIEW, still.at(spot)) for name, spot in spots.items()}
     by["head"] = on_screen(CORNER_VIEW, *head.at([0, 0, 0])) - on_screen(CORNER_VIEW, *body.Head(still, nod=0.12).at([0, 0, 0]))
     by["collar"] = by["head"] * 0.7 + by["collar"] * 0.3
-    for name, mask, kinds, depth in (
-        ("chest", solid & upper & ~arms & ~top & ~collar, [body.BAG, body.STRAP], 6.0),
-        ("collar", solid & collar & ~top, [body.HOOD, body.SCARF], 38.0),
-        ("head", solid & top, [body.HEAD, body.FOLD_PART], 46.0),
+    for name, mask, depth in (
+        ("chest", solid & upper & ~arms & ~top & ~collar, 6.0),
+        ("collar", solid & (collar | top), 38.0),
+        # The head turns on its own, over what is painted under it.
+        ("head", solid & top, 46.0),
     ):
         dx, dy = (int(np.floor(v + 0.5)) for v in by[name][:2])
         here = moved(mask, dx, dy, False)
         base = moved(cells, dx, dy, -1)
-        # What was painted for the piece and is not covered by it goes away, so no second edge shows.
-        stale = np.isin(figure.part, kinds) & ~here
-        figure.cells[stale], figure.part[stale], figure.depth[stale] = -1, -1, -1e9
         figure.cells[here] = base[here]
         # One piece with the painted chest: its lines are drawn already.
         figure.part[here] = body.TORSO

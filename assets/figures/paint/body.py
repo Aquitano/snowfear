@@ -255,7 +255,8 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
         # The edge is made of tufts of uneven length.
         tuft = np.interp((a * 3.7) % 1, [0, 0.7, 1], [0.0, 1.0, 0.0]) + 0.8 * np.interp((a * 6.1 + side * 0.17 + 0.3) % 1, [0, 0.3, 1], [0, 1, 0])
         width = np.interp(a, t, np.sqrt((outer_f - inner_f) ** 2 + (outer_r - inner_r) ** 2 + (outer_u - inner_u) ** 2))
-        s = across * (1 + 3.6 / (width + 2) * (tuft - 0.9) * np.clip(across * 3 - 1.6, 0, 1))
+        ragged = np.interp(a, [0.42, 1.0, 1.4, 1.8, 2.2], [3.6, 3.4, 1.4, 1.4, 3.4])
+        s = across * (1 + ragged / (width + 2) * (tuft - 0.9) * np.clip(across * 3 - 1.6, 0, 1))
         pick = lambda inner, outer: np.interp(a, t, inner) * (1 - s) + np.interp(a, t, outer) * s
         bulge = np.sin(np.pi * np.clip(s, 0, 1)) ** 0.8
         way_f, way_r = np.cos(a), np.sin(a)
