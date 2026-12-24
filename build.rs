@@ -1,7 +1,12 @@
 //! Gives the game a number that changes with its rules. Two computers only stay in the same world if
 //! theirs is the same. Also puts the drawn figures and the recorded sounds into the game.
 
-use std::{env, fmt::Write, fs, path::Path};
+use std::{
+    env,
+    fmt::Write,
+    fs,
+    path::{Path, PathBuf},
+};
 
 fn main() {
     println!("cargo::rerun-if-changed=src");
@@ -21,19 +26,14 @@ fn include_folder(name: &str, notes_name: &str) {
     let root = env::var("CARGO_MANIFEST_DIR").expect("cargo sets it");
     let folder = Path::new(&root).join("assets").join(name);
     let notes = fs::read_to_string(folder.join(notes_name)).unwrap_or_default();
-    let entries = fs::read_dir(folder);
-    let mut paths: Vec<_> = entries
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|entry| entry.path())
-        .collect();
+    let mut paths = files_in(&folder);
     paths.sort();
     let mut list = String::from("&[");
     for path in paths {
-        let file = path.file_name().and_then(|name| name.to_str());
+        let file = path.strip_prefix(&folder).ok().and_then(Path::to_str);
+        let file = file.map(|file| file.replace('\\', "/"));
         // Files that the notes do not name are only there to look at.
-        let is_named = |name: &&str| notes.contains(&format!("{name:?}"));
+        let is_named = |name: &String| notes.contains(&format!("{name:?}"));
         let Some(file) = file.filter(|name| *name == notes_name || is_named(name)) else {
             continue;
         };
@@ -43,6 +43,18 @@ fn include_folder(name: &str, notes_name: &str) {
     let out = env::var("OUT_DIR").expect("cargo sets it");
     fs::write(Path::new(&out).join(format!("{name}.rs")), list)
         .expect("the build folder can be written");
+}
+
+/// Also those in the folders inside. Empty if the folder is not there.
+fn files_in(folder: &Path) -> Vec<PathBuf> {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    entries
+        .map(|entry| entry.path())
+        .flat_map(|path| match path.is_dir() {
+            true => files_in(&path),
+            false => vec![path],
+        })
+        .collect()
 }
 
 fn add(path: &Path, hash: &mut u64) {

@@ -10,6 +10,7 @@ use crate::{
         figures::{Figures, Half, Legs, Pose, Tool},
     },
     iso::{Layer, Nudge, Pos, project},
+    player::direction_index,
     wardrobe::Skin,
 };
 
@@ -102,12 +103,13 @@ pub fn on_screen_by(pos: Pos, by: Vec2) -> Pos {
 pub const MUZZLE_AHEAD: f32 = 0.7;
 
 /// Where a shot leaves the gun, in front of the body and as high as it is drawn.
-pub fn muzzle(figures: &Figures, gun: Gun, at: Pos, facing: Vec2, direction: u8) -> Pos {
+pub fn muzzle(figures: &Figures, skin: Skin, gun: Gun, at: Pos, facing: Vec2) -> Pos {
+    let direction = direction_index(facing);
     let ahead = Pos {
         tile: at.tile + facing * MUZZLE_AHEAD,
         ..at
     };
-    let tip = figures.tip(Tool::Gun(gun), Pose::with(gun), direction);
+    let tip = figures.tip(skin, Tool::Gun(gun), Pose::with(gun), direction);
     let tip = tip.unwrap_or(project(facing * MUZZLE_AHEAD, 17.0));
     on_screen_by(ahead, tip - project(facing * MUZZLE_AHEAD, 0.0))
 }
@@ -139,6 +141,7 @@ pub fn dress(
             _ if stance.is_dead => None,
             (false, _) => Some(stance.figure(Half::Body(pose), stance.facing)),
             (true, tool) => tool.map(|tool| Look::Carried {
+                skin: stance.skin,
                 tool,
                 pose,
                 direction: stance.facing,

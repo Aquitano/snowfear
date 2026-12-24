@@ -163,6 +163,7 @@ pub enum Look {
     },
     /// Something in the hands of a figure.
     Carried {
+        skin: Skin,
         tool: Tool,
         pose: Pose,
         direction: u8,
@@ -605,8 +606,7 @@ pub fn draw_crew(
     mut images: ResMut<Assets<Image>>,
     mut footprints: ResMut<Footprints>,
 ) {
-    let is_over =
-        |look: &Look| matches!(look, Look::Figure { skin, .. } if !run.skins.contains(skin));
+    let is_over = |look: &Look| matches!(look, Look::Figure { skin, .. } | Look::Carried { skin, .. } if !run.skins.contains(skin));
     art.0.retain(|look, _| !is_over(look));
     for skin in run.skins {
         let stands = Look::Figure {
@@ -636,6 +636,16 @@ pub fn draw_crew(
             }
             art.0.insert(look, picture);
         }
+        for held in figures::weapons(skin) {
+            let look = Look::Carried {
+                skin,
+                tool: held.tool,
+                pose: held.pose,
+                direction: held.direction,
+            };
+            let picture = drawn((held.image, held.origin), held.scale, &mut images);
+            art.0.insert(look, picture);
+        }
     }
 }
 
@@ -650,21 +660,8 @@ fn drawn((image, origin): (Image, Vec2), scale: f32, images: &mut Assets<Image>)
     }
 }
 
-/// Reads what somebody has drawn, if anybody has.
-pub fn take_in_figures(
-    mut commands: Commands,
-    mut art: ResMut<Art>,
-    mut images: ResMut<Assets<Image>>,
-) {
-    for held in figures::weapons() {
-        let look = Look::Carried {
-            tool: held.tool,
-            pose: held.pose,
-            direction: held.direction,
-        };
-        let picture = drawn((held.image, held.origin), held.scale, &mut images);
-        art.0.insert(look, picture);
-    }
+/// Reads what the notes say about whoever has been drawn, if anybody has.
+pub fn take_in_figures(mut commands: Commands) {
     commands.insert_resource(figures::read_figures());
 }
 

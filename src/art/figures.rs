@@ -227,9 +227,19 @@ struct Notes {
     people: HashMap<String, String>,
     #[serde(default)]
     carry_walk: Option<CarryWalk>,
-    hands: HashMap<String, HashMap<String, HandAt>>,
+    /// The hands of whoever is not in `by_person`.
+    #[serde(flatten)]
+    hold: Hold,
+    #[serde(default)]
+    by_person: HashMap<String, Hold>,
     /// For each direction of the legs how far every one of their columns moves the upper body.
     upper_moves: HashMap<String, Vec<Point>>,
+}
+
+/// Where the hands are, and the weapons that are cut to fit them.
+#[derive(Deserialize)]
+struct Hold {
+    hands: HashMap<String, HashMap<String, HandAt>>,
     weapons: Weapons,
 }
 
@@ -246,6 +256,7 @@ struct HandAt {
 
 #[derive(Deserialize)]
 struct Weapons {
+    image: String,
     cell: [u32; 2],
     pictures: Vec<WeaponNotes>,
 }
@@ -265,7 +276,7 @@ struct WeaponNotes {
 #[derive(Resource, Default)]
 pub struct Figures {
     moves: HashMap<(Legs, u8), Vec2>,
-    tips: HashMap<(Tool, Pose, u8), Vec2>,
+    tips: HashMap<(Skin, Tool, Pose, u8), Vec2>,
 }
 
 impl Figures {
@@ -278,8 +289,8 @@ impl Figures {
     }
 
     /// Where the muzzle or the claw is.
-    pub fn tip(&self, tool: Tool, pose: Pose, direction: u8) -> Option<Vec2> {
-        self.tips.get(&(tool, pose, direction)).copied()
+    pub fn tip(&self, skin: Skin, tool: Tool, pose: Pose, direction: u8) -> Option<Vec2> {
+        self.tips.get(&(skin, tool, pose, direction)).copied()
     }
 }
 
@@ -312,19 +323,21 @@ pub fn read_figures() -> Figures {
                 figures.moves.insert((legs, direction), moves);
             }
         }
-        for (tool, pose, held) in notes.held() {
-            if let Some((origin, [x, y])) =
-                notes.origin(held, pose, row).zip(held.tip.get(ROWS[row]))
-            {
-                let tip = Vec2::new((x - origin.x) * side, origin.y - y) / notes.scale;
-                figures.tips.insert((tool, pose, direction), tip);
+        for skin in Skin::ALL {
+            let hold = notes.hold(skin);
+            for (tool, pose, held) in hold.held() {
+                let origin = hold.origin(notes.feet, held, pose, row);
+                if let Some((origin, [x, y])) = origin.zip(held.tip.get(ROWS[row])) {
+                    let tip = Vec2::new((x - origin.x) * side, origin.y - y) / notes.scale;
+                    figures.tips.insert((skin, tool, pose, direction), tip);
+                }
             }
         }
     }
     figures
 }
 
-impl Notes {
+impl Hold {
     /// Every way in which something can be held.
     fn held(&self) -> impl Iterator<Item = (Tool, Pose, &WeaponNotes)> {
         self.weapons.pictures.iter().flat_map(|picture| {
@@ -340,10 +353,10 @@ impl Notes {
     }
 
     /// Where the feet are in the picture of a weapon, once its grip lies in the hand.
-    fn origin(&self, held: &WeaponNotes, pose: Pose, row: usize) -> Option<Vec2> {
+    fn origin(&self, feet: Point, held: &WeaponNotes, pose: Pose, row: usize) -> Option<Vec2> {
         let hand = self.hands.get(pose.name())?.get(ROWS[row])?;
         let grip = held.grip.get(ROWS[row])?;
-        Some(Vec2::from(self.feet) + Vec2::from(*grip) - Vec2::from(hand.at))
+        Some(Vec2::from(feet) + Vec2::from(*grip) - Vec2::from(hand.at))
     }
 }
 
@@ -360,9 +373,17 @@ fn decode(png: &[u8]) -> Option<Image> {
     .ok()
 }
 
+fn name_of(skin: Skin) -> String {
+    format!("{skin:?}").to_lowercase()
+}
+
 impl Notes {
     fn sheet_of(&self, skin: Skin) -> Option<&'static [u8]> {
-        file(self.people.get(&format!("{skin:?}").to_lowercase())?)
+        file(self.people.get(&name_of(skin))?)
+    }
+
+    fn hold(&self, skin: Skin) -> &Hold {
+        self.by_person.get(&name_of(skin)).unwrap_or(&self.hold)
     }
 }
 
@@ -471,20 +492,24 @@ pub struct Carried {
     pub scale: f32,
 }
 
-pub fn weapons() -> Vec<Carried> {
-    let sheet = file("weapons.png").and_then(decode);
-    let Some((notes, sheet)) = notes().zip(sheet) else {
+/// Everything as this one holds it.
+pub fn weapons(skin: Skin) -> Vec<Carried> {
+    let Some(notes) = notes() else {
+        return Vec::new();
+    };
+    let hold = notes.hold(skin);
+    let Some(sheet) = file(&hold.weapons.image).and_then(decode) else {
         return Vec::new();
     };
     let mut drawn = Vec::new();
-    for (tool, pose, held) in notes.held() {
+    for (tool, pose, held) in hold.held() {
         for direction in 0..8 {
             let (row, mirrored) = row(direction);
-            let Some(origin) = notes.origin(held, pose, row) else {
+            let Some(origin) = hold.origin(notes.feet, held, pose, row) else {
                 continue;
             };
             let at = UVec2::new(held.column, row as u32);
-            let cell = notes.weapons.cell;
+            let cell = hold.weapons.cell;
             let (image, origin) = cut(&sheet, cell, at, mirrored, origin, notes.scale);
             drawn.push(Carried {
                 tool,
@@ -530,15 +555,17 @@ mod tests {
         );
         for skin in people {
             let sheet = Sheet::of(skin).unwrap();
-            for half in Legs::all()
-                .map(Half::Legs)
-                .chain(Pose::DRAWN.map(Half::Body))
-            {
+            for half in Half::all().filter(|half| *half != Half::Dead) {
                 for direction in 0..8 {
                     let (image, _) = sheet.half(half, direction).unwrap();
                     let is_painted = image.size().min_element() > 8;
                     assert!(is_painted, "{skin:?} {half:?} {direction}");
                 }
+            }
+            let held = weapons(skin);
+            for pose in (0..Legs::STEPS).map(Pose::Swings) {
+                let bars = held.iter().filter(|it| it.pose == pose);
+                assert_eq!(bars.count(), 8, "{skin:?} swings the bar along");
             }
         }
         let figures = read_figures();
@@ -546,9 +573,13 @@ mod tests {
             for legs in Legs::all() {
                 assert!(figures.moves.contains_key(&(legs, direction)), "{legs:?}");
             }
-            for gun in Gun::ALL {
-                let tip = figures.tip(Tool::Gun(gun), Pose::with(gun), direction);
-                assert!(tip.is_some_and(|tip| tip.y > 5.0), "{gun:?} {direction}");
+            for (skin, gun) in Skin::ALL
+                .iter()
+                .flat_map(|skin| Gun::ALL.map(|gun| (*skin, gun)))
+            {
+                let tip = figures.tip(skin, Tool::Gun(gun), Pose::with(gun), direction);
+                let is_up = tip.is_some_and(|tip| tip.y > 5.0);
+                assert!(is_up, "{skin:?} {gun:?} {direction}");
             }
         }
     }

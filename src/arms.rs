@@ -542,8 +542,7 @@ pub fn shoot(
     }
     let is_third = run.has(Perk::Nerves) && trigger.shots.is_multiple_of(3);
     let barrel = held.barrel();
-    let direction = direction_index(player.facing);
-    let muzzle = muzzle(&figures, gun, *pos, player.facing, direction);
+    let muzzle = muzzle(&figures, run.skins[0], gun, *pos, player.facing);
     for pellet in 0..shape.pellets {
         let even = match shape.pellets {
             1 => 0.0,

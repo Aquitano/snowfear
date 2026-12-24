@@ -997,7 +997,8 @@ pub fn pose_strangers(
         };
         let direction = direction_index(other.facing);
         let bare = match other.breed {
-            Breed::Driver => Color::srgb(0.95, 0.55, 0.5),
+            // Only if too few have been drawn for him to be somebody else.
+            Breed::Driver if run.skins[0] == run.skins[1] => Color::srgb(0.95, 0.55, 0.5),
             Breed::Double => Color::srgb(0.72, 0.8, 0.95),
             Breed::Shooter => Color::srgb(1.0, 0.86, 0.6),
             _ => Color::WHITE,
