@@ -20,7 +20,7 @@ use crate::{
     player::{Player, hurt, leap},
     rival::leap_over,
     room::Item,
-    run::{Journey, Loot, Run, Socket},
+    run::{Journey, Loot, Run, Socket, Toll},
     sound::{By, Cue, by},
     train::{Cost, DOOR_Y, Kind, TRAIN_WIDTH},
 };
@@ -446,7 +446,7 @@ pub fn use_target(
             &mut say,
             &mut cues,
             *pos,
-            18.0,
+            (18.0, Toll::Strangers),
             push,
         );
         say.write(Say::new(format!("The {} bites.", item.kind.make().name)));

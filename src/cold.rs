@@ -9,7 +9,7 @@ use crate::{
     journey::Motion,
     learn::{Perk, Recipe},
     player::Player,
-    run::{Ending, Journey, Run},
+    run::{Ending, Journey, Run, Toll},
     sky::daylight,
     sound::{By, Cue, by},
     train::car_at,
@@ -33,6 +33,8 @@ const WARM_UP_IN_DANGER: f32 = 1.2;
 const UNHEATED_PER_SECOND: f32 = 0.8;
 /// A wound does not let anybody get warm, not even aboard.
 const BLEEDS_PER_SECOND: f32 = 0.7;
+/// How much colder the open is with one.
+const WOUND_CHILLS: f32 = 1.8;
 
 /// Gives off heat to whoever stands close.
 #[derive(Component, Clone, Copy)]
@@ -142,10 +144,21 @@ pub fn feel_the_cold(
                 * LINED_COLD.powi(coats)
                 * only_if(run.has_made(Recipe::Coat), COAT_COLD)
                 * only_if(is_tin_warm, TIN_COLD)
-                * only_if(run.me.is_wounded, 1.8),
+                * only_if(run.me.is_wounded, WOUND_CHILLS),
         );
     }
-    run.warm(exposure.per_second * dt);
+    let change = exposure.per_second * dt;
+    if change < 0.0 {
+        let by_the_wound = match (run.me.is_wounded, exposure.air) {
+            (false, _) | (_, Air::Unheated) => 0.0,
+            (_, Air::Aboard) => 1.0,
+            _ => 1.0 - 1.0 / WOUND_CHILLS,
+        };
+        run.lose(-change * by_the_wound, Toll::Wound);
+        run.lose(-change * (1.0 - by_the_wound), Toll::Cold);
+    } else {
+        run.warm(change);
+    }
     if run.me.warmth <= 0.0 {
         cues.write(by(Cue::Collapse));
         run.ending = Some(Ending::Frozen);

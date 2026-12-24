@@ -109,10 +109,25 @@ pub enum Ending {
     TookTheSeat,
 }
 
+/// What takes warmth.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Toll {
+    Cold,
+    Strangers,
+    Wound,
+    Boiler,
+}
+
+impl Toll {
+    pub const ALL: [Toll; 4] = [Toll::Cold, Toll::Strangers, Toll::Wound, Toll::Boiler];
+}
+
 /// The one who plays, and what they have with them.
 #[derive(Clone, Debug)]
 pub struct Person {
     pub warmth: f32,
+    /// How much of what is missing each `Toll` has taken.
+    pub tolls: [f32; Toll::ALL.len()],
     /// Bleeds until a fire closes it.
     pub is_wounded: bool,
     pub bag: Vec<Loot>,
@@ -134,6 +149,7 @@ impl Default for Person {
     fn default() -> Self {
         Self {
             warmth: HOLDS_WARMTH,
+            tolls: [0.0; Toll::ALL.len()],
             is_wounded: false,
             bag: Vec::new(),
             flares: 0,
@@ -484,7 +500,26 @@ impl Run {
     }
 
     pub fn warm(&mut self, by: f32) {
+        let missing = (self.max_warmth() - self.me.warmth).max(0.01);
         self.me.warmth = (self.me.warmth + by).min(self.max_warmth());
+        let still = (self.max_warmth() - self.me.warmth) / missing;
+        self.me.tolls = self.me.tolls.map(|taken| taken * still.clamp(0.0, 1.0));
+    }
+
+    pub fn lose(&mut self, by: f32, to: Toll) {
+        self.me.warmth -= by;
+        self.me.tolls[to as usize] += by;
+    }
+
+    /// What has taken the most, and how much each of them took.
+    pub fn worst_tolls(&self) -> Vec<(Toll, f32)> {
+        let mut tolls: Vec<(Toll, f32)> = Toll::ALL
+            .into_iter()
+            .map(|toll| (toll, self.me.tolls[toll as usize]))
+            .filter(|(_, taken)| *taken >= 1.0)
+            .collect();
+        tolls.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+        tolls
     }
 
     /// What one blow with the bar does.

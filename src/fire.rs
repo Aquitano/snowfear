@@ -11,7 +11,7 @@ use crate::{
     journey::{arrives_in, ride_lasts},
     learn::{Perk, Recipe},
     player::{Player, hurt},
-    run::{Journey, Run},
+    run::{Journey, Run, Toll},
     sound::{By, Cue, CueAt, by},
     train::{CARS, Cost, Kind, car_at},
 };
@@ -462,7 +462,7 @@ pub fn burn(
                         &mut say,
                         &mut cues,
                         *at,
-                        damage,
+                        (damage, Toll::Boiler),
                         push,
                     );
                 }

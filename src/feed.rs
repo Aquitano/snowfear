@@ -24,6 +24,9 @@ use crate::{
 const SLOWEST: f32 = 0.24;
 const FASTEST: f32 = 0.085;
 
+/// Seconds for which what is in the last car stands still while it is watched.
+const BRUTE_STARES: f32 = 3.0;
+
 /// What takes pieces.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Mouth {
@@ -365,7 +368,7 @@ pub fn finish(
                         drop_loot(&mut commands, &art, &mut chance, loot, inside, None);
                     }
                     let tile = Vec2::new(2.0, start + 6.5);
-                    let brute = new_stranger(Breed::Brute, true);
+                    let brute = new_stranger(Breed::Brute, true).stare(BRUTE_STARES);
                     spawn_stranger(&mut commands, &art, tile, FLOOR, brute);
                 }
                 Pos::new(2.0, start - 1.0, FLOOR)

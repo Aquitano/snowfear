@@ -31,7 +31,8 @@ use crate::{
     menu::Menu,
     mouse::Aim,
     own::Own,
-    run::{Ending, Journey, Loot, Run, SLOTS, Screen},
+    rival::Phase,
+    run::{Ending, Journey, Loot, Run, SLOTS, Screen, Toll},
     sound::Volume,
     view::{WorldCamera, zoom},
 };
@@ -993,8 +994,10 @@ fn now(run: &Run, motion: &Motion) -> String {
     if let Some(left) = run.rival.time_left() {
         return format!("THE TRACKS SPLIT IN {:.0} S", left.ceil());
     }
-    if run.rival.phase.is_some() {
-        return "IT COMES ALONGSIDE".into();
+    match run.rival.phase {
+        Some(Phase::Parting(_)) => return "THE TRACKS PART".into(),
+        Some(_) => return "IT COMES ALONGSIDE".into(),
+        None => {}
     }
     match run.journey {
         Journey::Rolling => String::new(),
@@ -1113,7 +1116,9 @@ pub fn write_readouts(
             Readout::EndingTitle => {
                 let has_won = run.ending == Some(Ending::TookTheSeat);
                 color.set_if_neq(TextColor(if has_won { ACCENT } else { REFUSED }));
-                run.ending.map_or("", ending_title).into()
+                run.ending
+                    .map_or("", |ending| ending_title(ending, &run))
+                    .into()
             }
             Readout::Ending => run
                 .ending
@@ -1139,10 +1144,14 @@ fn whose_train(legacy: &Legacy) -> String {
     }
 }
 
-fn ending_title(ending: Ending) -> &'static str {
+fn ending_title(ending: Ending, run: &Run) -> &'static str {
     match ending {
-        Ending::Frozen => "FROZEN",
-        Ending::Killed => "TORN OPEN",
+        Ending::Frozen | Ending::Killed => match run.worst_tolls().first() {
+            Some((Toll::Strangers, _)) => "TORN OPEN",
+            Some((Toll::Wound, _)) => "BLED OUT",
+            Some((Toll::Boiler, _)) => "SCALDED",
+            _ => "FROZEN",
+        },
         Ending::CarriedOff => "CARRIED OFF",
         Ending::TookTheSeat => "THE SEAT IS WARM",
     }
@@ -1160,6 +1169,25 @@ fn last_words(ending: Ending, run: &Run) -> String {
         Ending::TookTheSeat => {
             "He falls between the cars. You stop his train.\nYou only sit down for a moment."
         }
+    };
+    let taken: Vec<String> = run
+        .worst_tolls()
+        .into_iter()
+        .map(|(toll, taken)| {
+            let who = match toll {
+                Toll::Cold => "the cold",
+                Toll::Strangers => "strangers",
+                Toll::Wound => "your wound",
+                Toll::Boiler => "the boiler",
+            };
+            format!("{who} {taken:.0}")
+        })
+        .collect();
+    let story = match ending {
+        Ending::Frozen | Ending::Killed => {
+            format!("{story}\n\nWarmth taken by {}.", taken.join(", "))
+        }
+        _ => story.into(),
     };
     let next = "The next one will find you behind them.";
     let tally = run.tally;
