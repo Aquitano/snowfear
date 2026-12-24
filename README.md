@@ -36,6 +36,7 @@ mise run play
 | 1, 2, 3 | Quick slots |
 | B | Aboard: draw what is pinned, or move what is in front of you |
 | TAB | Pack and recipes |
+| M | Sound on or off |
 | ESC | Pause, or close a page |
 
 On the title page, 2 starts in the middle of a round and 3 shortly before the other train comes.
