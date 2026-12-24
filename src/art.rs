@@ -1,6 +1,5 @@
 mod arsenal;
 mod boiler;
-pub mod crew;
 mod district;
 pub mod figures;
 mod halts;
@@ -29,7 +28,7 @@ use crate::{
 pub use district::{
     BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, MAIN_LENGTH, MainPart, PORTAL_LEG, Part,
 };
-use figures::{Figures, Half};
+use figures::{Half, Pose, Sheet, Tool};
 pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
 use models::*;
 use palette::*;
@@ -156,21 +155,18 @@ pub enum Look {
     WoodPile,
     FlareStick,
     Scorch,
-    Survivor {
-        skin: Skin,
-        direction: u8,
-        frame: u8,
-        load: u8,
-        bar: bool,
-    },
     /// Legs or upper body of somebody who has been drawn.
     Figure {
         skin: Skin,
         half: Half,
         direction: u8,
     },
-    /// A drawn gun, held towards one of eight directions.
-    Carried(Gun, u8),
+    /// Something in the hands of a figure.
+    Carried {
+        tool: Tool,
+        pose: Pose,
+        direction: u8,
+    },
     Stranger {
         direction: u8,
         frame: u8,
@@ -290,14 +286,14 @@ pub struct Picture {
     /// In pixels of the world.
     pub size: Vec2,
     paint: Paint,
+    /// It has more than one pixel for each one of the world.
+    is_fine: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
 enum Paint {
     /// Its alpha holds heights.
     Solid,
-    /// The same, drawn more finely than the rest of the world.
-    Person,
     /// Clouds and specks that let the ground shine through.
     Haze,
 }
@@ -317,7 +313,7 @@ impl Art {
             Look::Streak,
         ];
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
-        let crew = Skin::ALL.into_iter().flat_map(crew_looks);
+        let crew = figure_looks(Skin::Lineman);
         let looks = all_models()
             .into_iter()
             .map(|(look, _)| look)
@@ -334,6 +330,7 @@ impl Art {
             origin: Vec2::ZERO,
             size: Vec2::ONE,
             paint: Paint::Solid,
+            is_fine: false,
         };
         Self(looks.map(|look| (look, blank.clone())).collect())
     }
@@ -346,15 +343,20 @@ impl Art {
         self.0[&look].image.clone()
     }
 
+    /// In pixels of the world.
+    pub fn size(&self, look: Look) -> Vec2 {
+        self.0[&look].size
+    }
+
     pub fn sprite(&self, look: Look) -> (Sprite, Anchor) {
         let picture = &self.0[&look];
         (
             Sprite {
                 alpha_mode: match picture.paint {
-                    Paint::Solid | Paint::Person => SOLID,
+                    Paint::Solid => SOLID,
                     Paint::Haze => SpriteAlphaMode::Blend,
                 },
-                custom_size: (picture.paint == Paint::Person).then_some(picture.size),
+                custom_size: picture.is_fine.then_some(picture.size),
                 ..Sprite::from_image(picture.image.clone())
             },
             iso::anchor_at(picture.origin, picture.size),
@@ -363,41 +365,14 @@ impl Art {
 
     /// The lower part of a picture, for something that grows from the floor up.
     pub fn lower_part(&self, look: Look, share: f32) -> (Sprite, Anchor) {
-        let Picture {
-            origin,
-            size,
-            paint,
-            ..
-        } = self.0[&look];
+        let Picture { origin, size, .. } = self.0[&look];
         let height = (size.y * share).round().clamp(1.0, size.y);
         let hidden = size.y - height;
-        let fine = if paint == Paint::Person {
-            crew::FINE
-        } else {
-            1.0
-        };
         let (mut sprite, _) = self.sprite(look);
-        sprite.rect = Some(Rect::new(0.0, hidden * fine, size.x * fine, size.y * fine));
+        sprite.rect = Some(Rect::new(0.0, hidden, size.x, size.y));
         sprite.custom_size = Some(Vec2::new(size.x, height));
         let anchor = iso::anchor_at(origin - Vec2::Y * hidden, Vec2::new(size.x, height));
         (sprite, anchor)
-    }
-
-    /// The upper or lower part of a person, cut at this height above the floor.
-    pub fn cut_person(&self, look: Look, waist: f32, is_upper: bool) -> (Sprite, Anchor) {
-        let Picture { origin, size, .. } = self.0[&look];
-        let cut = (origin.y - waist).clamp(0.0, size.y);
-        let (top, bottom) = if is_upper { (0.0, cut) } else { (cut, size.y) };
-        let (mut sprite, _) = self.sprite(look);
-        sprite.rect = Some(Rect::new(
-            0.0,
-            top * crew::FINE,
-            size.x * crew::FINE,
-            bottom * crew::FINE,
-        ));
-        let shown = Vec2::new(size.x, bottom - top);
-        sprite.custom_size = Some(shown);
-        (sprite, iso::anchor_at(origin - Vec2::Y * top, shown))
     }
 
     /// The area a picture covers around the place of its entity, with y upwards. Its sides are
@@ -612,23 +587,15 @@ fn all_models() -> Vec<(Look, Model)> {
     models
 }
 
-/// Every pose of one of them.
-fn crew_looks(skin: Skin) -> Vec<Look> {
-    let mut looks = Vec::new();
-    for direction in 0..8 {
-        for frame in 0..5 {
-            for load in 0..3 {
-                looks.extend([false, true].map(|bar| Look::Survivor {
-                    skin,
-                    direction,
-                    frame,
-                    load,
-                    bar,
-                }));
-            }
-        }
-    }
-    looks
+/// Every half of one of them.
+fn figure_looks(skin: Skin) -> impl Iterator<Item = Look> {
+    Half::all().flat_map(move |half| {
+        (0..8).map(move |direction| Look::Figure {
+            skin,
+            half,
+            direction,
+        })
+    })
 }
 
 /// Cuts out the people of this run. Nobody needs the others yet.
@@ -638,58 +605,37 @@ pub fn draw_crew(
     mut images: ResMut<Assets<Image>>,
     mut footprints: ResMut<Footprints>,
 ) {
-    for skin in &run.skins {
-        let looks = crew_looks(*skin);
-        if looks.iter().all(|look| art.0.contains_key(look)) {
+    for skin in run.skins.map(figures::drawn_as) {
+        if figure_looks(skin).all(|look| art.has(look)) {
             continue;
         }
-        let sheet = crew::sheet(*skin);
-        // Several directions share a picture.
-        let mut cut = HashMap::new();
-        for look in looks {
-            let Some(cell) = crew::cell(look) else {
-                continue;
-            };
-            let picture = cut.entry(cell).or_insert_with(|| {
-                let (image, origin) = crew::cut(&sheet, cell);
-                let size = image.size_f32() / crew::FINE;
-                let image = images.add(image);
-                footprints.insert(image.id(), crew::stand_in().footprint());
-                Picture {
-                    image,
-                    origin,
-                    size,
-                    paint: Paint::Person,
-                }
-            });
-            art.0.insert(look, picture.clone());
-        }
-        let Some(sheet) = figures::sheet(*skin) else {
+        let Some(sheet) = Sheet::of(skin) else {
             continue;
         };
-        for half in Half::all() {
-            for direction in 0..8 {
-                let look = Look::Figure {
-                    skin: *skin,
-                    half,
-                    direction,
-                };
-                let picture = drawn(figures::half(&sheet, half, direction), &mut images);
-                if let Half::Legs(_) = half {
-                    footprints.insert(picture.image.id(), crew::stand_in().footprint());
-                }
-                art.0.insert(look, picture);
+        for look in figure_looks(skin) {
+            let Look::Figure {
+                half, direction, ..
+            } = look
+            else {
+                continue;
+            };
+            let picture = drawn(sheet.half(half, direction), sheet.scale(), &mut images);
+            if let Half::Legs(_) = half {
+                footprints.insert(picture.image.id(), figures::stand_in().footprint());
             }
+            art.0.insert(look, picture);
         }
     }
 }
 
-fn drawn((image, origin): (Image, Vec2), images: &mut Assets<Image>) -> Picture {
+/// `origin` counts in pixels of the picture.
+fn drawn((image, origin): (Image, Vec2), scale: f32, images: &mut Assets<Image>) -> Picture {
     Picture {
-        size: image.size_f32(),
+        size: image.size_f32() / scale,
         image: images.add(image),
-        origin,
+        origin: origin / scale,
         paint: Paint::Solid,
+        is_fine: scale != 1.0,
     }
 }
 
@@ -699,12 +645,16 @@ pub fn take_in_figures(
     mut art: ResMut<Art>,
     mut images: ResMut<Assets<Image>>,
 ) {
-    for (gun, direction, image, grip) in figures::weapons() {
-        let picture = drawn((image, grip), &mut images);
-        art.0.insert(Look::Carried(gun, direction), picture);
+    for held in figures::weapons() {
+        let look = Look::Carried {
+            tool: held.tool,
+            pose: held.pose,
+            direction: held.direction,
+        };
+        let picture = drawn((held.image, held.origin), held.scale, &mut images);
+        art.0.insert(look, picture);
     }
-    let figures: Figures = figures::read_figures();
-    commands.insert_resource(figures);
+    commands.insert_resource(figures::read_figures());
 }
 
 pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands) {
@@ -727,6 +677,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
                 origin,
                 size,
                 paint,
+                is_fine: false,
             },
         );
         id

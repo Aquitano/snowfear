@@ -43,4 +43,6 @@ On the title page, 2 starts in the middle of a round and 3 shortly before the ot
 
 ## Pictures of people
 
-People come from `assets/figures`. A sheet `<name>.png` that lies there with `figures.json` is built in and used for the character of that name. Without a sheet the game cuts the painted pictures into legs and upper body. A sheet has cells of 72 x 72 pixels, 19 columns (8 for the legs, 10 for the upper body, 1 lying dead) and 5 rows (down, down-right, right, up-right, up). The feet stand at 36, 60. `figures.json` names the hand point for each pose.
+People come from `assets/figures`: one sheet for each of them, `weapons.png` for what they hold, and `figures.json` with the hand points and the names of the files. A sheet that the notes name is used for the character with the same name, everybody else looks like the lineman. `scale` in the notes says how many pixels the pictures have for each one of the world. It is 1 if it is missing, and up to 2 is visible.
+
+A sheet has 19 columns (8 for the legs, 10 for the upper body, 1 lying dead) and 5 rows (down, down-right, right, up-right, up). The game mirrors the other three directions.

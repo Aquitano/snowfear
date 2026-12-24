@@ -17,7 +17,9 @@ fn include_figures() {
     // Cargo runs this again for a folder that is not there yet.
     println!("cargo::rerun-if-changed=assets/figures");
     let root = env::var("CARGO_MANIFEST_DIR").expect("cargo sets it");
-    let entries = fs::read_dir(Path::new(&root).join("assets/figures"));
+    let folder = Path::new(&root).join("assets/figures");
+    let notes = fs::read_to_string(folder.join("figures.json")).unwrap_or_default();
+    let entries = fs::read_dir(folder);
     let mut paths: Vec<_> = entries
         .into_iter()
         .flatten()
@@ -28,9 +30,9 @@ fn include_figures() {
     let mut list = String::from("&[");
     for path in paths {
         let name = path.file_name().and_then(|name| name.to_str());
-        let Some(name) = name.filter(|name| {
-            !name.contains("preview") && (name.ends_with(".png") || name.ends_with(".json"))
-        }) else {
+        // Pictures that the notes do not name are only there to look at.
+        let is_named = |name: &&str| notes.contains(&format!("{name:?}"));
+        let Some(name) = name.filter(|name| *name == "figures.json" || is_named(name)) else {
             continue;
         };
         write!(list, "({name:?}, include_bytes!({path:?}) as &[u8]),").expect("a string grows");

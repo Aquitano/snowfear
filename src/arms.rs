@@ -4,6 +4,7 @@ use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     art::{Art, Look, figures::Figures, models::FLOOR},
+    body::muzzle,
     controls::{Button, Controls},
     dread::Face,
     effects::{Effects, Particle, Say, flash, speck, spray},
@@ -14,7 +15,7 @@ use crate::{
     loot::{Chance, Rich, strike},
     menu::Menu,
     mouse::Aim,
-    player::{Player, direction_index, hurt, weapon_hand},
+    player::{Player, direction_index, hurt},
     room::Item as Standing,
     run::Run,
     sound::{By, Cue, CueAt, by},
@@ -220,6 +221,8 @@ pub struct Bullet {
 const BULLET_SPEED: f32 = 34.0;
 const NAIL_SPEED: f32 = 9.5;
 const MUZZLE: f32 = 17.0;
+/// Closer than this, in tiles, a shot goes where the player looks.
+const MEETS_FROM: f32 = 2.0;
 
 pub fn spawn_nail(commands: &mut Commands, art: &Art, from: Pos, way: Vec2, damage: f32) {
     let bullet = Bullet {
@@ -232,7 +235,15 @@ pub fn spawn_nail(commands: &mut Commands, art: &Art, from: Pos, way: Vec2, dama
         is_theirs: true,
         has_hit: Vec::new(),
     };
-    spawn_bullet(commands, art, from, bullet, Color::srgb(3.0, 0.9, 0.5), 7.0);
+    let color = Color::srgb(3.0, 0.9, 0.5);
+    spawn_bullet(commands, art, at_the_chest(from), bullet, color, 7.0);
+}
+
+fn at_the_chest(pos: Pos) -> Pos {
+    Pos {
+        height: pos.height + MUZZLE,
+        ..pos
+    }
 }
 
 fn spawn_bullet(
@@ -250,10 +261,7 @@ fn spawn_bullet(
     commands.spawn((
         crate::InRun,
         bullet,
-        Pos {
-            height: from.height + MUZZLE,
-            ..from
-        },
+        from,
         Layer::NearSide,
         Nudge(1.0),
         Transform::from_rotation(Quat::from_rotation_z(way.to_angle())),
@@ -389,7 +397,8 @@ pub fn swing(
             hits,
         );
     }
-    let may_break = player.aboard && by_bar.held && !foe_is_near && !has_hit && run.may_destroy();
+    let is_calm = !foe_is_near && run.rival.phase.is_none();
+    let may_break = player.aboard && by_bar.held && is_calm && !has_hit && run.may_destroy();
     let item = target.entity.and_then(|entity| items.get(entity).ok());
     if let Some(item) = item.filter(|item| may_break && item.kind != Kind::Stove) {
         cues.write(by(Cue::HitsWood));
@@ -452,6 +461,7 @@ pub fn shoot(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
+    figures: Res<Figures>,
     aim: Res<Aim>,
     menu: Res<Menu>,
     controls: Res<Controls>,
@@ -520,20 +530,26 @@ pub fn shoot(
     }
     let is_third = run.has(Perk::Nerves) && trigger.shots.is_multiple_of(3);
     let barrel = held.barrel();
+    let direction = direction_index(player.facing);
+    let muzzle = muzzle(&figures, gun, *pos, player.facing, direction);
+    // The muzzle is beside the line of sight, so shots at something farther away meet it there.
+    let straight = aim
+        .at
+        .filter(|at| at.distance(pos.tile) > MEETS_FROM)
+        .map_or(player.facing, |at| {
+            (at - muzzle.tile).normalize_or(player.facing)
+        });
     for pellet in 0..shape.pellets {
         let even = match shape.pellets {
             1 => 0.0,
             many => pellet as f32 / (many - 1) as f32 * 2.0 - 1.0,
         };
         let loose = (chance.0.f32() - 0.5) * shape.spread * 0.8;
-        let way = Vec2::from_angle(even * shape.spread + loose).rotate(player.facing);
+        let way = Vec2::from_angle(even * shape.spread + loose).rotate(straight);
         spawn_bullet(
             &mut commands,
             &art,
-            Pos {
-                tile: pos.tile + player.facing * 0.7,
-                height: pos.height,
-            },
+            muzzle,
             Bullet {
                 velocity: way * BULLET_SPEED,
                 left: shape.reach * barrel,
@@ -552,10 +568,6 @@ pub fn shoot(
             if shape.pellets > 1 { 6.0 } else { 14.0 },
         );
     }
-    let muzzle = Pos {
-        tile: pos.tile + player.facing * 0.9,
-        height: pos.height,
-    };
     flash(
         &mut commands,
         muzzle,
@@ -736,7 +748,7 @@ pub fn keep_watch(
             has_hit: Vec::new(),
         };
         let color = Color::srgb(1.6, 3.0, 3.4);
-        spawn_bullet(&mut commands, &art, dog, bullet, color, 10.0);
+        spawn_bullet(&mut commands, &art, at_the_chest(dog), bullet, color, 10.0);
         flash(
             &mut commands,
             dog,
@@ -753,22 +765,13 @@ pub fn keep_watch(
     *wait = if has_shot { 0.45 } else { 0.15 };
 }
 
-/// The gun in somebody's hands, drawn over them.
+/// The gun of a creature. The same picture turns with its arm.
 #[derive(Component)]
 pub struct InHand {
-    /// Without one it is the player's.
-    pub of: Option<Entity>,
+    of: Entity,
 }
 
-/// Moves a place by pixels of the screen, x to the right and y up.
-fn on_screen_by(pos: Pos, by: Vec2) -> Pos {
-    Pos {
-        tile: pos.tile + Vec2::new(by.x, -by.x) / 32.0,
-        height: pos.height + by.y,
-    }
-}
-
-pub fn spawn_in_hand(commands: &mut Commands, art: &Art, of: Option<Entity>) {
+pub fn spawn_in_hand(commands: &mut Commands, art: &Art, of: Entity) {
     commands.spawn((
         crate::InRun,
         InHand { of },
@@ -776,32 +779,13 @@ pub fn spawn_in_hand(commands: &mut Commands, art: &Art, of: Option<Entity>) {
         Layer::Train,
         Nudge(0.5),
         Visibility::Hidden,
-        art.sprite(Look::Gun(Gun::Nailer)),
+        art.sprite(Look::Gun(Gun::Longarm)),
     ));
-}
-
-/// How somebody holds a gun in this moment.
-struct Grip {
-    gun: Gun,
-    facing: Vec2,
-    at: Pos,
-    layer: Layer,
-    is_shown: bool,
-    /// Loading lowers it, in radians.
-    dips: f32,
-    /// Pixels it jumps back by.
-    recoil: f32,
-    /// Where the hand is on the screen, and whether that is behind the body.
-    hand: Option<(Vec2, bool)>,
 }
 
 pub fn pose_guns(
     mut commands: Commands,
     art: Res<Art>,
-    figures: Res<Figures>,
-    run: Res<Run>,
-    menu: Res<Menu>,
-    player: Single<(&Player, &Pos, &Layer), Without<InHand>>,
     strangers: Query<(&Stranger, &Pos, &Layer), Without<InHand>>,
     mut guns: Query<(
         Entity,
@@ -827,82 +811,26 @@ pub fn pose_guns(
         mut visibility,
     ) in &mut guns
     {
-        let grip = match gun.of {
-            None => {
-                let (player, at, on) = *player;
-                let held = run.me.gun().unwrap_or(Held::full(Gun::Nailer));
-                Grip {
-                    gun: held.gun,
-                    facing: player.facing,
-                    at: *at,
-                    layer: *on,
-                    is_shown: run.me.gun().is_some()
-                        && player.swing == 0.0
-                        && player.reach == 0.0
-                        && player.dazed == 0.0
-                        && player.placing.is_none()
-                        && player.leap.is_none()
-                        && !menu.is_open(),
-                    dips: if run.me.loading > 0.0 { 0.6 } else { 0.0 },
-                    recoil: player.recoil * 30.0,
-                    hand: weapon_hand(&figures, &art, &run, player, held),
-                }
-            }
-            Some(who) => {
-                let Ok((other, at, on)) = strangers.get(who) else {
-                    commands.entity(entity).despawn();
-                    continue;
-                };
-                Grip {
-                    gun: other.gun(),
-                    facing: other.facing,
-                    at: *at,
-                    layer: *on,
-                    is_shown: other.shows_gun(),
-                    dips: 0.0,
-                    recoil: 0.0,
-                    hand: None,
-                }
-            }
-        };
-        visibility.set_if_neq(if grip.is_shown {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
-        let on_screen = project(grip.facing, 0.0).normalize_or(Vec2::X);
-        let is_left = on_screen.x < 0.0;
-        layer.set_if_neq(grip.layer);
-        let is_behind = grip.hand.map_or(on_screen.y > 0.35, |(_, behind)| behind);
-        nudge.0 = if is_behind { -0.8 } else { 1.2 };
-        let drawn = Look::Carried(grip.gun, direction_index(grip.facing));
-        if let Some((hand, _)) = grip.hand
-            && art.has(drawn)
-        {
-            *pos = on_screen_by(grip.at, hand - on_screen * grip.recoil);
-            let (wanted, wanted_anchor) = art.sprite(drawn);
-            if sprite.image != wanted.image {
-                *sprite = wanted;
-            }
-            anchor.set_if_neq(wanted_anchor);
-            let dips = if is_left { grip.dips } else { -grip.dips };
-            transform.rotation = Quat::from_rotation_z(dips);
+        let Ok((other, at, on)) = strangers.get(gun.of) else {
+            commands.entity(entity).despawn();
             continue;
-        }
-        // Without a drawing for each direction the same picture turns with the arm.
-        let angle = on_screen.to_angle() + if is_left { grip.dips } else { -grip.dips };
-        *pos = match grip.hand {
-            Some((hand, _)) => on_screen_by(grip.at, hand - on_screen * grip.recoil),
-            None => on_screen_by(
-                Pos {
-                    // Things that are higher are closer to the viewer.
-                    tile: grip.at.tile + grip.facing * 0.22,
-                    height: grip.at.height + if is_behind { 12.0 } else { 17.0 },
-                },
-                -on_screen * grip.recoil,
-            ),
         };
-        let (mut wanted, wanted_anchor) = art.sprite(Look::Gun(grip.gun));
+        visibility.set_if_neq(if other.is_leaping() {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
+        layer.set_if_neq(*on);
+        let on_screen = project(other.facing, 0.0).normalize_or(Vec2::X);
+        let is_left = on_screen.x < 0.0;
+        let is_behind = on_screen.y > 0.35;
+        nudge.0 = if is_behind { -0.8 } else { 1.2 };
+        *pos = Pos {
+            // Things that are higher are closer to the viewer.
+            tile: at.tile + other.facing * 0.22,
+            height: at.height + if is_behind { 12.0 } else { 17.0 },
+        };
+        let (mut wanted, wanted_anchor) = art.sprite(Look::Gun(Gun::Longarm));
         wanted.flip_y = is_left;
         if sprite.image != wanted.image || sprite.flip_y != wanted.flip_y {
             *sprite = wanted;
@@ -912,6 +840,6 @@ pub fn pose_guns(
         } else {
             wanted_anchor.0
         };
-        transform.rotation = Quat::from_rotation_z(angle);
+        transform.rotation = Quat::from_rotation_z(on_screen.to_angle());
     }
 }
