@@ -410,7 +410,11 @@ fn shine(
     for (place, figure) in lighting.figures.iter_mut().zip(&figures.all) {
         *place = Figure {
             place: figure.place.extend(figure.lamp as f32),
-            corner: figure.corner.as_vec2().extend(figure.strength).extend(0.0),
+            corner: figure
+                .corner
+                .as_vec2()
+                .extend(figure.strength)
+                .extend(f32::from(figure.is_painted)),
         };
     }
 }

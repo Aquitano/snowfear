@@ -28,7 +28,7 @@ use crate::{
 pub use district::{
     BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, MAIN_LENGTH, MainPart, PORTAL_LEG, Part,
 };
-use figures::{Half, Pose, Sheet, Tool};
+use figures::{Half, Legs, Pose, Sheet, Tool};
 pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
 use models::*;
 use palette::*;
@@ -313,7 +313,7 @@ impl Art {
             Look::Streak,
         ];
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
-        let crew = figure_looks(Skin::Lineman);
+        let crew = Skin::ALL.into_iter().flat_map(figure_looks);
         let looks = all_models()
             .into_iter()
             .map(|(look, _)| look)
@@ -605,11 +605,19 @@ pub fn draw_crew(
     mut images: ResMut<Assets<Image>>,
     mut footprints: ResMut<Footprints>,
 ) {
-    for skin in run.skins.map(figures::drawn_as) {
-        if figure_looks(skin).all(|look| art.has(look)) {
+    let is_over =
+        |look: &Look| matches!(look, Look::Figure { skin, .. } if !run.skins.contains(skin));
+    art.0.retain(|look, _| !is_over(look));
+    for skin in run.skins {
+        let stands = Look::Figure {
+            skin,
+            half: Half::Legs(Legs::Stand),
+            direction: 0,
+        };
+        if art.has(stands) {
             continue;
         }
-        let Some(sheet) = Sheet::of(skin) else {
+        let Some(sheet) = Sheet::of(skin).or_else(|| Sheet::of(Skin::Lineman)) else {
             continue;
         };
         for look in figure_looks(skin) {
@@ -619,7 +627,10 @@ pub fn draw_crew(
             else {
                 continue;
             };
-            let picture = drawn(sheet.half(half, direction), sheet.scale(), &mut images);
+            let Some(cut) = sheet.half(half, direction) else {
+                continue;
+            };
+            let picture = drawn(cut, sheet.scale(), &mut images);
             if let Half::Legs(_) = half {
                 footprints.insert(picture.image.id(), figures::stand_in().footprint());
             }

@@ -13,6 +13,7 @@ struct Figure {
     // Position in model space, and the light in which it casts a shadow.
     place: vec4<f32>,
     // First column of its picture from above, counted from where it stands. How dark its shadow is.
+    // Whether it is painted on a board instead of modelled.
     corner: vec4<f32>,
 }
 
@@ -127,7 +128,7 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
         let offset = start - figure.place.xyz;
         let along = -dot(offset.xy, way);
         let aside = length(offset.xy + way * along);
-        let is_own = length(place.xy - figure.place.xy) < 13.0 && place.z > figure.place.z + 2.0;
+        let is_own = length(place.xy - figure.place.xy) < 15.0 && place.z > figure.place.z + 2.0;
         if is_own || aside > 24.0 || along < -24.0 || along > reach + 24.0 {
             continue;
         }
@@ -227,7 +228,17 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let screen = pixel + 0.5 - size / 2.0 + lighting.camera.xy;
     let place = vec3<f32>(vec2<f32>(0.5, -0.5) * screen.x + screen.y + height, height);
     // What the viewer sees has free air towards the viewer, so rays start a little closer.
-    let start = place + 3.0;
+    var start = place + 3.0;
+    // Who is painted on a board gets the light of the middle of the body. The ends of the board can
+    // be in a wall or outside of the train.
+    for (var i = 0; i < i32(lighting.count.z); i++) {
+        let figure = lighting.figures[i];
+        let from_feet = place.xy - figure.place.xy;
+        let is_on_board = abs(from_feet.x + from_feet.y) < 7.0 && abs(from_feet.x) < 24.0;
+        if figure.corner.w > 0.5 && is_on_board && height > figure.place.z + 0.5 && height < figure.place.z + 60.0 {
+            start = vec3<f32>(figure.place.xy + clamp(from_feet, vec2<f32>(-2.0), vec2<f32>(2.0)) + 1.5, start.z);
+        }
+    }
 
     let column = clamp(column_at(start.xy), vec2<i32>(0), vec2<i32>(i32(lighting.map.z) - 1));
     let floor_here = textureLoad(floors, column, 0);
@@ -239,7 +250,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     var contact = 1.0 - select(0.0, under.r, on_floor);
     for (var i = 0; i < i32(lighting.count.z); i++) {
         let figure = lighting.figures[i].place.xyz;
-        let away = length(place.xy - figure.xy) / 8.5;
+        let away = length(place.xy - figure.xy) / 10.5;
         // People stay a little lighter than the night around them, so nobody comes out of nowhere.
         let cell = vec2<i32>(floor((place.xy - figure.xy - 1.0) / COLUMN) - lighting.figures[i].corner.xy);
         if !is_indoors && height > figure.z + 2.0 && all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(FIGURE_SIDE)) {
