@@ -77,6 +77,8 @@ pub enum Line {
     Detail,
     /// What the key does with a row.
     Choice,
+    /// How many rows do not fit on the page.
+    More,
 }
 
 /// Pages are only there while one is open. Nodes cost time even when nobody sees them.
@@ -179,6 +181,7 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
                         hints
                             .spawn((Part::Back, Node::default()))
                             .with_children(|back| choice(back, font, "ESC", "back", DIM));
+                        hints.spawn((Line::More, lettering(font, "", 1.0, ACCENT)));
                     });
                 });
         });
@@ -383,6 +386,12 @@ pub fn fill_pages(
                 _ => "choose",
             }
             .into(),
+            Line::More => match menu.hidden(rows.len()) {
+                (0, 0) => String::new(),
+                (0, below) => format!("{below} more below"),
+                (above, 0) => format!("{above} more above"),
+                (above, below) => format!("{above} above, {below} below"),
+            },
             Line::Label(index) => {
                 let index = first + index;
                 let Some(row) = rows.get(index) else { continue };

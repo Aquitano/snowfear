@@ -292,6 +292,8 @@ pub struct Run {
     pub ending: Option<Ending>,
     /// Something else writes on the ticket in the corner.
     pub is_lied_to: bool,
+    /// What the page of recipes has shown already.
+    pub seen: Vec<Wish>,
     /// The player has pinned something without being told.
     pub has_pinned: bool,
     pub tally: Tally,
@@ -350,12 +352,14 @@ impl Run {
             cards: Vec::new(),
             ending: None,
             is_lied_to: false,
+            seen: Vec::new(),
             has_pinned: false,
             tally: Tally::default(),
             legacy,
             rng: fastrand::Rng::with_seed(seed),
         };
         run.deal_forks();
+        run.see_wishes();
         run
     }
 
@@ -388,6 +392,7 @@ impl Run {
         run.made.push(Recipe::Nailer);
         run.take_flares(3);
         run.cars_open = 2;
+        run.see_wishes();
         run
     }
 
@@ -402,6 +407,7 @@ impl Run {
         for recipe in [Recipe::Scattergun, Recipe::Drum, Recipe::Coat, Recipe::Tin] {
             run.finish_recipe(recipe);
         }
+        run.see_wishes();
         run
     }
 
@@ -675,6 +681,10 @@ impl Run {
         let Some(thing) = self.belonging_mut(id) else {
             return false;
         };
+        // Lines on the floor cannot be broken.
+        if !thing.is_built() {
+            return false;
+        }
         thing.cracks += 1;
         if thing.cracks < 3 {
             return false;
@@ -791,6 +801,8 @@ mod tests {
         assert!(!run.crack(press.id) && !run.crack(press.id) && run.crack(press.id));
         let (whole, paid) = run.project(Socket::Thing(press.id)).unwrap();
         assert_eq!((whole, paid.scrap), (cost, cost.scrap / 2));
+        assert!(!(0..9).any(|_| run.crack(press.id)), "not even a blueprint");
+        assert_eq!(run.project(Socket::Thing(press.id)), Some((whole, paid)));
     }
 
     #[test]

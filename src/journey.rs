@@ -19,6 +19,7 @@ use crate::{
     run::{Journey, LEG_SECONDS, Run, Screen},
     sky::{Sky, daylight},
     sound::{By, Cue, by},
+    steps,
     stops::{AtStop, SHOWS_FLARES_AT, indoors, spawn_stop},
     view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
@@ -63,6 +64,8 @@ pub struct Motion {
     pub storm: f32,
     /// Where the mouth of the tunnel is through which this ride goes.
     pub tunnel: Option<f32>,
+    /// The player has had the middle of it.
+    is_past_the_middle: bool,
     /// How dark the tunnel makes it where the player is, 0 to 1.
     pub darkness: f32,
 }
@@ -202,7 +205,9 @@ pub fn travel(
         let now = before + motion.moved;
         motion.tunnel = Some(now);
         let middle = player.tile.y + TUNNEL_LENGTH / 2.0;
-        if before < middle && now >= middle {
+        // The player walks too, so the middle can jump over the place where it was a step ago.
+        if now >= middle && !motion.is_past_the_middle {
+            motion.is_past_the_middle = true;
             pass_the_dark(&mut run, &mut dread, &mut say, player.tile);
         }
         if now > TUNNEL_GONE + TUNNEL_LENGTH {
@@ -256,6 +261,7 @@ fn step_leg(
         let is_the_first = run.tunnels == 0 && run.trips > 0;
         if is_the_first || run.rng.f32() < TUNNELS {
             motion.tunnel = Some(TUNNEL_FROM);
+            motion.is_past_the_middle = false;
         }
     }
     if after > 0.0 {
@@ -282,18 +288,13 @@ fn step_leg(
     }
 }
 
-pub fn finish(
-    run: Res<Run>,
-    mut left: Local<f32>,
-    time: Res<Time<Real>>,
-    mut screen: ResMut<NextState<Screen>>,
-) {
+pub fn finish(run: Res<Run>, mut left: Local<f32>, mut screen: ResMut<NextState<Screen>>) {
     if run.ending.is_none() {
         *left = 1.6;
         return;
     }
     // Long enough to see what happened.
-    *left -= time.delta_secs();
+    *left -= steps::SECONDS;
     if *left <= 0.0 {
         screen.set(Screen::Over);
     }

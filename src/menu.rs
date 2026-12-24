@@ -14,6 +14,7 @@ use crate::{
     player::Player,
     run::{Job, Loot, Run, SLOTS, Screen},
     sound::{By, Cue, by},
+    steps,
     strangers::Stranger,
     train::{Cost, Kind},
 };
@@ -149,6 +150,8 @@ impl Run {
 pub struct Menu {
     pub kind: Option<MenuKind>,
     pub cursor: usize,
+    /// The first row that is shown.
+    top: usize,
     /// Seconds it has been open.
     pub age: f32,
 }
@@ -173,15 +176,34 @@ impl Menu {
             cursor: rows.iter().position(|row| row.enabled).unwrap_or(0),
             ..default()
         };
+        self.keep_in_sight();
     }
 
-    /// The first row that is shown. A long list moves on with the cursor.
     pub fn first_row(&self) -> usize {
         match self.kind {
             // Everything has a place of its own there.
             Some(MenuKind::Pack) => 0,
-            _ => (self.cursor + 1).saturating_sub(ROWS),
+            _ => self.top,
         }
+    }
+
+    /// Moves a long list just as far as the cursor needs it.
+    fn keep_in_sight(&mut self) {
+        let least = (self.cursor + 1).saturating_sub(ROWS);
+        self.top = self.top.clamp(least, self.cursor);
+    }
+
+    /// Moves a long list under the mouse, and takes the cursor along.
+    fn scroll(&mut self, by: i32, rows: usize) {
+        let most = rows.saturating_sub(ROWS);
+        self.top = self.top.saturating_add_signed(by as isize).min(most);
+        self.cursor = self.cursor.clamp(self.top, self.top + ROWS - 1);
+    }
+
+    /// How many rows there are above and below those that are shown.
+    pub fn hidden(&self, rows: usize) -> (usize, usize) {
+        let first = self.first_row();
+        (first, rows.saturating_sub(first + ROWS))
     }
 
     /// What can be chosen on the open page.
@@ -196,6 +218,8 @@ pub struct Mouse {
     /// The row under it, if it has just moved or clicked.
     pub row: Option<usize>,
     pub clicked: bool,
+    /// Rows the wheel has turned down.
+    pub scroll: i32,
     /// It is not over the page.
     pub beside: bool,
 }
@@ -377,11 +401,16 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                     _ => "",
                 }
                 .into();
+                let name = wish.name(run);
                 MenuRow {
                     cells,
                     look: Some(wish.look()),
                     ..plain(
-                        wish.name(run),
+                        if run.is_new(wish) {
+                            format!("{name} (new)")
+                        } else {
+                            name
+                        },
                         format!("{} Made {}.", wish.about(), wish.place()),
                     )
                 }
@@ -433,8 +462,7 @@ pub fn offer_lessons(
 }
 
 pub fn use_menu(
-    time: Res<Time<Real>>,
-    controls: Res<Controls>,
+    mut controls: ResMut<Controls>,
     mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
@@ -460,13 +488,18 @@ pub fn use_menu(
         }
         return;
     };
-    menu.age += time.delta_secs().min(0.05);
+    menu.age += steps::SECONDS;
+    // A number that picks a row does not also change the weapon once the page is gone.
+    let digit = controls.digit.take();
     let mouse = &controls.mouse;
     // Nobody gets away from a lesson, and somebody who is pushed does not read on.
     let may_close = kind != MenuKind::Learn;
     let is_pack = matches!(kind, MenuKind::Pack | MenuKind::Recipes);
     let closes = controls.pause || mouse.clicked && mouse.beside || is_pack && wants_pack;
     let is_torn_away = player.dazed > 0.0 && kind != MenuKind::Pause;
+    if kind == MenuKind::Recipes && (closes || controls.turn != 0) {
+        run.see_wishes();
+    }
     if may_close && (closes || is_torn_away) {
         menu.kind = None;
         cues.write(by(Cue::MenuClose));
@@ -491,11 +524,14 @@ pub fn use_menu(
         menu.cursor = (menu.cursor as i32 + controls.step).rem_euclid(rows.len() as i32) as usize;
         cues.write(by(Cue::MenuMove));
     }
+    menu.keep_in_sight();
+    if mouse.scroll != 0 && kind != MenuKind::Pack {
+        menu.scroll(mouse.scroll, rows.len());
+    }
     // Keys and mouse mean the rows that are shown.
     let first = menu.first_row();
     let is_a_row = |row: &usize| *row < rows.len();
-    let by_digit = controls
-        .digit
+    let by_digit = digit
         .filter(|_| kind != MenuKind::Pack)
         .map(|digit| first + digit)
         .filter(is_a_row);
@@ -510,7 +546,7 @@ pub fn use_menu(
         cues.write(by(Cue::MenuMove));
     }
     if kind == MenuKind::Pack
-        && let Some(slot) = controls.digit.filter(|slot| *slot < SLOTS)
+        && let Some(slot) = digit.filter(|slot| *slot < SLOTS)
     {
         if let Some(Pocket::Item(item)) = run.pockets().get(menu.cursor).copied() {
             run.me.assign(item, slot);
@@ -546,6 +582,7 @@ pub fn use_menu(
             let wish = run.wishes().get(row).copied();
             run.pinned = wish.filter(|wish| run.pinned != Some(*wish));
             run.has_pinned = true;
+            run.see_wishes();
         }
         MenuKind::Routes => {
             let Some(fork) = run.forks.get(row).copied() else {
@@ -612,5 +649,29 @@ fn use_pocket(run: &mut Run, pocket: Pocket, say: &mut MessageWriter<Say>) {
             run.fit(held.gun, part);
         }
         Pocket::Goods(..) | Pocket::Worn(_) => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_long_list_only_moves_when_it_has_to() {
+        let rows = ROWS + 4;
+        let mut menu = Menu {
+            cursor: ROWS + 1,
+            ..default()
+        };
+        menu.keep_in_sight();
+        assert_eq!((menu.first_row(), menu.hidden(rows)), (2, (2, 2)));
+        // The mouse points at the first row that is shown.
+        menu.cursor = 2;
+        menu.keep_in_sight();
+        assert_eq!(menu.first_row(), 2);
+        menu.scroll(99, rows);
+        assert_eq!((menu.cursor, menu.hidden(rows)), (4, (4, 0)));
+        menu.scroll(-99, rows);
+        assert_eq!((menu.cursor, menu.hidden(rows)), (4, (0, 4)));
     }
 }

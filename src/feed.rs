@@ -71,6 +71,19 @@ pub struct Feeding {
     /// Pieces thrown without letting go.
     streak: u32,
     wait: f32,
+    /// The key may have gone down before the game began, and that press counts too.
+    is_carried_over: bool,
+}
+
+/// Seconds for which a key has to stay down when it only skipped the opening.
+const CARRIED_OVER_FOR: f32 = 0.3;
+
+pub fn carry_the_key_over(mut feeding: ResMut<Feeding>) {
+    *feeding = Feeding {
+        wait: CARRIED_OVER_FOR,
+        is_carried_over: true,
+        ..default()
+    };
 }
 
 fn on_the_way(flying: &Query<&Flying>, mouth: Mouth) -> Cost {
@@ -89,7 +102,8 @@ fn on_the_way(flying: &Query<&Flying>, mouth: Mouth) -> Cost {
 /// The next piece something takes, if there is one in the stores. The error is what is missing.
 pub fn next_piece(run: &Run, mouth: Mouth, coming: Cost) -> Result<Loot, Option<&'static str>> {
     match mouth {
-        Mouth::Fire if !run.can_stoke() => Err(None),
+        // Whatever is no wood counts as scrap on its way, and for the fire that is coal.
+        Mouth::Fire if !run.has_room_for_more(coming.scrap, coming.wood) => Err(None),
         Mouth::Fire if run.coal > 0 => Ok(Loot::Coal),
         Mouth::Fire if run.wood > 0 => Ok(Loot::Wood),
         Mouth::Fire => Err(Some("No coal left.")),
@@ -127,7 +141,7 @@ pub fn feed(
         player.leap.is_none() && player.placing.is_none() && player.dazed == 0.0 && !menu.is_open();
     feeding.wait = (feeding.wait - time.delta_secs()).max(0.0);
     let key = controls.of(Button::Use);
-    if key.just {
+    if key.just || feeding.is_carried_over && key.held && feeding.wait == 0.0 {
         *feeding = Feeding {
             mouth: target.mouth,
             ..default()

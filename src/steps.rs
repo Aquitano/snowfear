@@ -15,6 +15,8 @@ use crate::{
 pub struct Step;
 
 pub const PER_SECOND: u32 = 60;
+/// What a step takes, also while the world stands still.
+pub const SECONDS: f32 = 1.0 / PER_SECOND as f32;
 const LENGTH: Duration = Duration::from_nanos(1_000_000_000 / PER_SECOND as u64);
 /// A step may come this much too early, in seconds. On a screen with as many pictures a second as
 /// there are steps, a picture that is a little late would get none otherwise, and the next one two.

@@ -6,21 +6,24 @@ use std::time::Duration;
 use bevy::{ecs::schedule::SingleThreadedExecutor, prelude::*, time::TimeUpdateStrategy};
 
 use crate::{
-    arms::Item,
+    arms::{Gun, Item},
     art::{Art, models::FLOOR},
+    effects::Banner,
     fire::{Fire, Notch},
     flare::BurningFlare,
+    goal::Wish,
     iso::Pos,
     journey::Motion,
+    learn::Recipe,
     legacy::Legacy,
     loot::{Rich, RichKind},
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::Player,
     rival::Phase,
-    run::{Ending, Journey, Run, Screen, Socket},
+    run::{Ending, Journey, Loot, Run, Screen, Socket},
     stops::Stop,
-    strangers::{Breed, Stranger},
+    strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{CAR_PITCH, Cost, Kind, Place},
 };
 
@@ -31,6 +34,14 @@ struct Game(App);
 impl Game {
     /// Begins at the title with the given key.
     fn begin(key: KeyCode) -> Self {
+        let mut game = Self::at_the_title();
+        game.tap(key);
+        game.wait_until(20.0, |game| game.screen() == Screen::Playing);
+        game.wait(0.1);
+        game
+    }
+
+    fn at_the_title() -> Self {
         let mut app = App::new();
         app.add_plugins((
             MinimalPlugins,
@@ -52,9 +63,6 @@ impl Game {
         let mut game = Self(app);
         game.wait(0.1);
         game.run().legacy = Legacy::default();
-        game.tap(key);
-        game.wait_until(20.0, |game| game.screen() == Screen::Playing);
-        game.wait(0.1);
         game
     }
 
@@ -379,6 +387,172 @@ fn whoever_stays_too_long_drives_the_next_train() {
     game.tap(KeyCode::KeyE);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     assert_eq!(game.run().skins[1], skin);
+}
+
+#[test]
+fn the_key_that_skips_the_opening_also_throws_in_the_first_coal() {
+    let mut game = Game::at_the_title();
+    game.tap(KeyCode::KeyE);
+    game.wait(1.5);
+    assert_eq!(game.screen(), Screen::Opening);
+    let coal = game.run().coal;
+    let stove = game.run().stove().tile;
+    game.aim(stove);
+    game.hold(KeyCode::KeyE, 1.0);
+    game.wait(0.5);
+    assert!(game.run().coal < coal && game.run().is_burning());
+}
+
+#[test]
+fn no_coal_is_thrown_into_a_full_stove() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let mut run = game.run();
+    (run.coal, run.fire) = (20, Fire::burning(10.0));
+    let stove = run.stove().tile;
+    // Long enough for several pieces to be in the air at once.
+    game.work(stove, 3.0);
+    assert_eq!(game.run().coal, 13);
+}
+
+#[test]
+fn a_number_on_a_page_leaves_the_weapon_alone() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let mut run = game.run();
+    run.take_gun(Gun::Scattergun);
+    run.me.hand = 0;
+    run.me.loading = 0.9;
+    game.tap(KeyCode::Tab);
+    assert_eq!(
+        game.0.world().resource::<Menu>().kind,
+        Some(MenuKind::Recipes)
+    );
+    game.tap(KeyCode::Digit3);
+    assert!(game.run().pinned.is_some());
+    assert_eq!(game.run().me.hand, 0);
+    assert!(game.run().me.loading > 0.0);
+}
+
+#[test]
+fn what_is_pinned_takes_the_place_of_what_was_begun() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let mut run = game.run();
+    run.lay_out(Recipe::Coat);
+    run.pay(Socket::Job(Kind::Workbench), Loot::Wood);
+    run.pinned = Some(Wish::Make(Recipe::Edge));
+    let wood = run.wood;
+    let bench = run
+        .belongings
+        .iter()
+        .find(|it| it.kind == Kind::Workbench)
+        .unwrap()
+        .tile();
+    game.put(bench + Vec2::new(1.3, 0.0), FLOOR, true);
+    game.aim(bench);
+    game.frame();
+    game.tap(KeyCode::KeyE);
+    assert_eq!(
+        game.run().job(Kind::Workbench).unwrap().recipe,
+        Recipe::Edge
+    );
+    assert_eq!(game.run().wood, wood + 1);
+}
+
+#[test]
+fn a_shot_hits_whoever_stands_right_in_front() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    // The muzzle is beside the body only where the hands have been drawn.
+    game.0.insert_resource(crate::art::figures::read_figures());
+    let me = Vec2::new(1.9, 5.0);
+    for gun in Gun::ALL {
+        let mut run = game.run();
+        run.take_gun(gun);
+        run.me.assign(Item::Gun(gun), 0);
+        run.me.hand = 0;
+        for eighth in 0..8 {
+            let prey = me + Vec2::from_angle(eighth as f32 * std::f32::consts::FRAC_PI_4) * 0.8;
+            // Until the last shot is over.
+            game.clear_the_deck();
+            game.wait(0.8);
+            game.put(me, FLOOR, true);
+            let mut run = game.run();
+            run.me.loading = 0.0;
+            run.me.held_mut(gun).unwrap().loaded = 1;
+            let world = game.0.world_mut();
+            let other = new_stranger(Breed::Walker, true);
+            spawn_stranger(&mut world.commands(), &Art::blank(), prey, FLOOR, other);
+            world.flush();
+            game.aim(prey);
+            game.buttons().press(MouseButton::Left);
+            game.wait(0.1);
+            game.buttons().release(MouseButton::Left);
+            let world = game.0.world_mut();
+            let mut strangers = world.query::<&Stranger>();
+            let is_hit = strangers
+                .iter(world)
+                .all(|it| it.health() < Stranger::most_health(Breed::Walker));
+            assert!(is_hit, "{gun:?} {eighth}");
+        }
+    }
+}
+
+#[test]
+fn nobody_gets_away_from_what_they_have_not_noticed() {
+    for (gap, is_told) in [(599.0, false), (481.0, true)] {
+        let mut game = Game::begin(KeyCode::Digit3);
+        game.skip_lessons();
+        game.run().rival.gap = Some(gap);
+        game.wait(0.3);
+        game.run().fire.notch = Notch::Full;
+        let mut told = false;
+        game.wait_until(20.0, |game| {
+            let mut run = game.run();
+            run.fire.fuel = 100.0;
+            run.fire.pressure = 0.0;
+            let is_gone = run.rival.gap.is_none();
+            told |= game.0.world().resource::<Banner>().title == "YOU GOT AWAY";
+            is_gone
+        });
+        assert_eq!(told, is_told, "{gap}");
+    }
+}
+
+#[test]
+fn a_slow_computer_shows_the_end_as_long_as_a_fast_one() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let slow = Duration::from_millis(50);
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(slow));
+    game.run().ending = Some(Ending::Killed);
+    let mut frames = 0;
+    while game.screen() != Screen::Over {
+        game.frame();
+        frames += 1;
+    }
+    assert!((30..36).contains(&frames), "{frames} frames of a twentieth");
+    game.tap(KeyCode::KeyE);
+    assert_eq!(game.screen(), Screen::Over, "a tap from the fight");
+}
+
+#[test]
+fn walking_does_not_skip_the_middle_of_a_tunnel() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let place = |game: &mut Game| game.0.world().resource::<Motion>().tunnel;
+    game.wait_until(60.0, |game| {
+        game.run().fire.fuel = 100.0;
+        place(game).is_some_and(|mouth| mouth > 33.5)
+    });
+    assert_eq!(game.run().tunnels, 0);
+    // The middle was a hair away, and one step along the car puts it behind the player.
+    let mouth = place(&mut game).unwrap();
+    game.put(Vec2::new(2.0, mouth - 32.0 - 0.2), FLOOR, true);
+    game.frame();
+    assert_eq!(game.run().tunnels, 1);
 }
 
 /// Somebody who leans on the keyboard finds no way to stop the game.

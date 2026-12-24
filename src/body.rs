@@ -98,16 +98,18 @@ pub fn on_screen_by(pos: Pos, by: Vec2) -> Pos {
     }
 }
 
+/// Tiles from the body to the muzzle.
+pub const MUZZLE_AHEAD: f32 = 0.7;
+
 /// Where a shot leaves the gun, in front of the body and as high as it is drawn.
 pub fn muzzle(figures: &Figures, gun: Gun, at: Pos, facing: Vec2, direction: u8) -> Pos {
-    const AHEAD: f32 = 0.7;
     let ahead = Pos {
-        tile: at.tile + facing * AHEAD,
+        tile: at.tile + facing * MUZZLE_AHEAD,
         ..at
     };
     let tip = figures.tip(Tool::Gun(gun), Pose::with(gun), direction);
-    let tip = tip.unwrap_or(project(facing * AHEAD, 17.0));
-    on_screen_by(ahead, tip - project(facing * AHEAD, 0.0))
+    let tip = tip.unwrap_or(project(facing * MUZZLE_AHEAD, 17.0));
+    on_screen_by(ahead, tip - project(facing * MUZZLE_AHEAD, 0.0))
 }
 
 pub fn dress(

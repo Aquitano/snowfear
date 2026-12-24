@@ -13,7 +13,7 @@ use crate::{
     goal::Wish,
     haunt::Haunt,
     iso::{Layer, Pos, by_place},
-    learn::Perk,
+    learn::{Perk, Recipe},
     loot::Rich,
     menu::{Menu, MenuKind},
     mouse::Aim,
@@ -191,9 +191,13 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
             Action::Bench => Some(Prompt::press(
                 key,
-                match target.kind {
-                    Some(Kind::Stand) => "Make parts for a gun",
-                    _ => "Make something",
+                match (
+                    target.kind.and_then(|bench| pinned_for(run, bench)),
+                    target.kind,
+                ) {
+                    (Some(recipe), _) => format!("Begin: {}", recipe.name().to_lowercase()),
+                    (_, Some(Kind::Stand)) => "Make parts for a gun".into(),
+                    _ => "Make something".into(),
                 },
             )),
             Action::Press if run.scrap == 0 => {
@@ -265,6 +269,17 @@ pub fn placing_prompts(run: &Run, player: &Player, tile: Vec2, over: Option<Vec2
     prompts
 }
 
+/// What is pinned and could lie on this bench, but does not yet.
+fn pinned_for(run: &Run, bench: Kind) -> Option<Recipe> {
+    match run.pinned {
+        Some(Wish::Make(recipe)) if recipe.bench() == bench => {
+            let is_new = run.job(bench).is_none_or(|job| job.recipe != recipe);
+            is_new.then_some(recipe)
+        }
+        _ => None,
+    }
+}
+
 /// What of it takes pieces now.
 fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
     if item.is_some_and(|item| item.fake) {
@@ -279,6 +294,7 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
         Action::Plan => Socket::Thing(item?.id),
         Action::CarDoor(car) if car == run.cars_open => Socket::Door,
         // Without a piece to put in, the key opens the page to choose something else.
+        Action::Bench if pinned_for(run, item?.kind).is_some() => return None,
         Action::Bench => {
             let socket = Socket::Job(item?.kind);
             next_piece(run, Mouth::Socket(socket), Cost::default()).ok()?;
@@ -438,10 +454,7 @@ pub fn use_target(
             let bench = target.kind.unwrap_or(Kind::Workbench);
             player.reach = 0.3;
             // What is pinned goes straight onto the bench it is made on.
-            if let Some(Wish::Make(recipe)) = run.pinned
-                && recipe.bench() == bench
-                && run.job(bench).is_none()
-            {
+            if let Some(recipe) = pinned_for(&run, bench) {
                 run.lay_out(recipe);
                 cues.write(by(Cue::Chalk));
                 return;

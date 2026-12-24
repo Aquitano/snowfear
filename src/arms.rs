@@ -4,7 +4,7 @@ use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     art::{Art, Look, figures::Figures, models::FLOOR},
-    body::{muzzle, on_screen_by},
+    body::{MUZZLE_AHEAD, muzzle, on_screen_by},
     controls::{Button, Controls},
     dread::Face,
     effects::{Effects, Particle, Say, flash, speck, spray},
@@ -207,6 +207,11 @@ impl Gun {
 /// On its way, from the player or from the other side.
 #[derive(Component)]
 pub struct Bullet {
+    /// Where it hits something.
+    at: Vec2,
+    /// How far beside it is drawn at first, since a gun is held in one hand.
+    beside: Vec2,
+    gone: f32,
     velocity: Vec2,
     /// Tiles it still goes.
     left: f32,
@@ -221,11 +226,14 @@ pub struct Bullet {
 const BULLET_SPEED: f32 = 34.0;
 const NAIL_SPEED: f32 = 9.5;
 const MUZZLE: f32 = 17.0;
-/// Closer than this, in tiles, a shot goes where the player looks.
-const MEETS_FROM: f32 = 2.0;
+/// Tiles after which a bullet is drawn where it flies.
+const MEETS_AFTER: f32 = 3.0;
 
 pub fn spawn_nail(commands: &mut Commands, art: &Art, from: Pos, way: Vec2, damage: f32) {
     let bullet = Bullet {
+        at: from.tile,
+        beside: Vec2::ZERO,
+        gone: 0.0,
         velocity: way * NAIL_SPEED,
         left: 13.0,
         damage,
@@ -400,6 +408,9 @@ pub fn swing(
     let is_calm = !foe_is_near && run.rival.phase.is_none();
     let may_break = player.aboard && by_bar.held && is_calm && !has_hit && run.may_destroy();
     let item = target.entity.and_then(|entity| items.get(entity).ok());
+    let is_solid =
+        |item: &&Standing| item.fake || run.belonging(item.id).is_some_and(|it| it.is_built());
+    let item = item.filter(is_solid);
     if let Some(item) = item.filter(|item| may_break && item.kind != Kind::Stove) {
         cues.write(by(Cue::HitsWood));
         effects.jolt(2.0);
@@ -532,27 +543,24 @@ pub fn shoot(
     let barrel = held.barrel();
     let direction = direction_index(player.facing);
     let muzzle = muzzle(&figures, gun, *pos, player.facing, direction);
-    // The muzzle is beside the line of sight, so shots at something farther away meet it there.
-    let straight = aim
-        .at
-        .filter(|at| at.distance(pos.tile) > MEETS_FROM)
-        .map_or(player.facing, |at| {
-            (at - muzzle.tile).normalize_or(player.facing)
-        });
     for pellet in 0..shape.pellets {
         let even = match shape.pellets {
             1 => 0.0,
             many => pellet as f32 / (many - 1) as f32 * 2.0 - 1.0,
         };
         let loose = (chance.0.f32() - 0.5) * shape.spread * 0.8;
-        let way = Vec2::from_angle(even * shape.spread + loose).rotate(straight);
+        let way = Vec2::from_angle(even * shape.spread + loose).rotate(player.facing);
         spawn_bullet(
             &mut commands,
             &art,
             muzzle,
+            // It begins at the body, or it would miss whoever stands closer than the muzzle.
             Bullet {
+                at: pos.tile,
+                beside: muzzle.tile - pos.tile - player.facing * MUZZLE_AHEAD,
+                gone: 0.0,
                 velocity: way * BULLET_SPEED,
-                left: shape.reach * barrel,
+                left: shape.reach * barrel + MUZZLE_AHEAD,
                 damage: shape.damage * barrel * if is_third { 3.0 } else { 1.0 },
                 pierces: shape.pierces,
                 shove: shape.shove,
@@ -643,9 +651,12 @@ pub fn fly_bullets(
             let step = goes.min(STRIDE);
             goes -= step;
             bullet.left -= step;
-            pos.tile += way * step;
+            bullet.gone += step;
+            bullet.at += way * step;
+            let beside = bullet.beside * (1.0 - bullet.gone / MEETS_AFTER).max(0.0);
+            pos.tile = bullet.at + beside;
             if bullet.is_theirs {
-                if pos.tile.distance(at.tile) < 0.45 && !player.is_dashing() {
+                if bullet.at.distance(at.tile) < 0.45 && !player.is_dashing() {
                     is_spent = true;
                     let push = way * bullet.shove;
                     hurt(
@@ -663,7 +674,7 @@ pub fn fly_bullets(
                 }
             } else {
                 for (who, mut other, there) in &mut strangers {
-                    let is_close = there.tile.distance(pos.tile) < other.girth();
+                    let is_close = there.tile.distance(bullet.at) < other.girth();
                     if !is_close || !other.can_be_hurt() || bullet.has_hit.contains(&who) {
                         continue;
                     }
@@ -692,14 +703,14 @@ pub fn fly_bullets(
                     }
                 }
                 for (mut face, there) in &mut faces {
-                    if player.aboard && there.tile.distance(pos.tile) < 0.8 {
+                    if player.aboard && there.tile.distance(bullet.at) < 0.8 {
                         face.is_hit = true;
                         is_spent = true;
                     }
                 }
             }
-            let is_in_the_wall = player.aboard && pos.tile.x < -0.1;
-            let cell = pos.tile.floor().as_ivec2();
+            let is_in_the_wall = player.aboard && bullet.at.x < -0.1;
+            let cell = bullet.at.floor().as_ivec2();
             if is_in_the_wall || ground.deck.is_none() && ground.cover.contains(&cell) {
                 is_spent = true;
                 let sparks = Color::srgb(1.0, 0.75, 0.4);
@@ -753,6 +764,9 @@ pub fn keep_watch(
         run.rounds -= 1;
         let way = (at.tile - dog.tile).normalize_or(Vec2::Y);
         let bullet = Bullet {
+            at: dog.tile,
+            beside: Vec2::ZERO,
+            gone: 0.0,
             velocity: way * BULLET_SPEED,
             left: 9.0,
             damage: 3.5,

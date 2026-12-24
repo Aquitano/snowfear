@@ -1003,7 +1003,7 @@ fn now(run: &Run, motion: &Motion) -> String {
         Journey::Leg { to, .. } => match arrives_in(run) {
             Some(left) => format!("{} IN {:.0} S", to.name().to_uppercase(), left.ceil()),
             None if run.is_burning() => "GETTING UP STEAM".into(),
-            None => "THE TRAIN STANDS. NO FIRE.".into(),
+            None => "THE TRAIN STANDS".into(),
         },
     }
 }

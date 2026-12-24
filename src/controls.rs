@@ -131,10 +131,12 @@ pub fn read_hands(
     }
     fingers.down = down;
     fingers.since_last_step.0 |= down.0;
+    let scroll = fingers.mouse.scroll + mouse.scroll;
     // A click belongs to the place where it happened, wherever the mouse goes after it.
     if !fingers.mouse.clicked && (mouse.clicked || mouse.row.is_some()) {
         fingers.mouse = mouse.clone();
     }
+    fingers.mouse.scroll = scroll;
 }
 
 #[derive(Resource, Clone, Default, Debug)]

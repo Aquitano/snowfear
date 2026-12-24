@@ -192,7 +192,10 @@ fn rules(app: &mut App) {
                 .chain(),
         )
         .add_systems(OnEnter(Screen::Opening), intro::rewind)
-        .add_systems(OnEnter(Screen::Playing), intro::look_inside)
+        .add_systems(
+            OnEnter(Screen::Playing),
+            (intro::look_inside, feed::carry_the_key_over),
+        )
         .add_systems(OnEnter(Screen::Over), remember)
         .add_systems(Update, (controls::read_hands, steps::run_steps).chain())
         .configure_sets(Step, Playing.run_if(in_state(Screen::Playing)))
@@ -390,11 +393,17 @@ fn back_to_title(
     mut commands: Commands,
     controls: Res<Controls>,
     mut screen: ResMut<NextState<Screen>>,
+    mut shown_for: Local<f32>,
 ) {
+    /// Whoever was still hitting the keys gets to see the page.
+    const TIME_TO_LOOK: f32 = 0.6;
+    *shown_for += steps::SECONDS;
+    if *shown_for < TIME_TO_LOOK || !controls.confirm && !controls.pause {
+        return;
+    }
+    *shown_for = 0.0;
     if controls.confirm {
         commands.insert_resource(Again);
     }
-    if controls.confirm || controls.pause {
-        screen.set(Screen::Title);
-    }
+    screen.set(Screen::Title);
 }

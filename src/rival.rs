@@ -67,7 +67,7 @@ pub enum Phase {
 #[derive(Clone, Debug)]
 pub struct Rival {
     /// Metres behind, while it hunts.
-    gap: Option<f32>,
+    pub gap: Option<f32>,
     /// Rides until it hunts again.
     rests: u32,
     pub cars: usize,
@@ -86,6 +86,8 @@ pub struct Rival {
     quiet_for: f32,
     /// Seconds for which the picture still looks back at its lamp.
     glance: f32,
+    /// Its horn has been heard or its lamp seen on this ride.
+    is_noticed: bool,
 }
 
 impl Rival {
@@ -103,6 +105,7 @@ impl Rival {
             line: legacy.line,
             quiet_for: 0.0,
             glance: 0.0,
+            is_noticed: false,
         }
     }
 
@@ -123,6 +126,7 @@ impl Rival {
     pub fn set_off(&mut self, trips: u32, is_armed: bool) {
         self.gap = None;
         self.glance = 0.0;
+        self.is_noticed = false;
         if self.rests > 0 {
             self.rests -= 1;
             return;
@@ -336,9 +340,11 @@ pub fn follow(
             // It does not stop where this train stops.
             if run.rival.gap.take().is_some() && !run.rival.is_beside() {
                 run.rival.rests = RESTS_AFTER_LOSING;
-                cues.write(by(Cue::HornFar));
-                banner.show("You got away", "It went past on the other track.");
-                radio.write(Radio::Lost);
+                if run.rival.is_noticed {
+                    cues.write(by(Cue::HornFar));
+                    banner.show("You got away", "It went past on the other track.");
+                    radio.write(Radio::Lost);
+                }
             }
         }
         (Journey::Leg { left, .. }, None) => {
@@ -347,6 +353,7 @@ pub fn follow(
                 let now = before + (run.pace() - run.rival.pace()) * METRES * dt;
                 let passes = |mark: f32| before > mark && now <= mark;
                 run.rival.gap = Some(now.max(0.0));
+                run.rival.is_noticed |= passes(HORN) || passes(HORN_AGAIN) || now <= LAMP;
                 if passes(HORN) {
                     cues_there.write(CueAt {
                         cue: Cue::HornFar,
@@ -378,8 +385,14 @@ pub fn follow(
                 if now > LOST {
                     run.rival.gap = None;
                     run.rival.rests = RESTS_AFTER_LOSING;
-                    banner.show("You got away", "Its lamp is gone.");
-                    radio.write(Radio::Lost);
+                    if run.rival.is_noticed {
+                        let gone = match run.rival.glance {
+                            0.0 => "Its horn is gone.",
+                            _ => "Its lamp is gone.",
+                        };
+                        banner.show("You got away", gone);
+                        radio.write(Radio::Lost);
+                    }
                 }
             }
             let is_due = run.rival.gap == Some(0.0) || run.rival.is_called;

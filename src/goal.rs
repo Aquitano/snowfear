@@ -125,7 +125,7 @@ impl Run {
         }
     }
 
-    /// Everything the player knows how to get and does not have yet.
+    /// Everything the player knows how to get and does not have yet, what is new first.
     pub fn wishes(&self) -> Vec<Wish> {
         let builds = self
             .plans
@@ -138,7 +138,22 @@ impl Run {
             .filter(|recipe| self.can_use(**recipe))
             .map(|recipe| Wish::Make(*recipe));
         let door = (self.cars_open < CARS && self.has_built(Kind::Workbench)).then_some(Wish::Door);
-        builds.chain(door).chain(makes).collect()
+        let mut wishes: Vec<Wish> = builds.chain(door).chain(makes).collect();
+        wishes.sort_by_key(|wish| !self.is_new(*wish));
+        wishes
+    }
+
+    /// Whether it was not on the page of recipes yet when the player looked there last.
+    pub fn is_new(&self, wish: Wish) -> bool {
+        !self.seen.contains(&wish)
+    }
+
+    pub fn see_wishes(&mut self) {
+        for wish in self.wishes() {
+            if self.is_new(wish) {
+                self.seen.push(wish);
+            }
+        }
     }
 }
 
@@ -190,5 +205,15 @@ mod tests {
         run.wood = 10;
         run.scrap = 10;
         assert!(wish.is_affordable(&run));
+    }
+
+    #[test]
+    fn what_was_just_learnt_is_on_top_until_it_has_been_seen() {
+        let mut run = Run::new(1, Legacy::default());
+        assert!(!run.wishes().into_iter().any(|wish| run.is_new(wish)));
+        run.known.push(Recipe::Scattergun);
+        assert_eq!(run.wishes()[0], Wish::Make(Recipe::Scattergun));
+        run.see_wishes();
+        assert_ne!(run.wishes()[0], Wish::Make(Recipe::Scattergun));
     }
 }

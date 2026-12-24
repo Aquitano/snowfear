@@ -207,13 +207,22 @@ impl Run {
     }
 
     pub fn can_stoke(&self) -> bool {
-        self.fire.fuel < self.most_fuel() - COAL_GIVES * 0.5
+        self.has_room_for_more(0, 0)
+    }
+
+    /// Whether there is still room once everything has landed that is in the air.
+    pub fn has_room_for_more(&self, coal: u32, wood: u32) -> bool {
+        let coming = coal as f32 * self.gives(true) + wood as f32 * self.gives(false);
+        self.fire.fuel + coming < self.most_fuel() - COAL_GIVES * 0.5
+    }
+
+    fn gives(&self, is_coal: bool) -> f32 {
+        let stoker = 1.0 + 0.4 * self.count(Perk::Stoker) as f32;
+        stoker * if is_coal { COAL_GIVES } else { WOOD_GIVES }
     }
 
     pub fn stoke(&mut self, is_coal: bool) {
-        let stoker = 1.0 + 0.4 * self.count(Perk::Stoker) as f32;
-        let gives = if is_coal { COAL_GIVES } else { WOOD_GIVES };
-        self.fire.fuel = (self.fire.fuel + gives * stoker).min(self.most_fuel());
+        self.fire.fuel = (self.fire.fuel + self.gives(is_coal)).min(self.most_fuel());
         self.tally.coal_burnt += u32::from(is_coal);
     }
 
