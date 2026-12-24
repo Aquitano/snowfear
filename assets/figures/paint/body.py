@@ -193,8 +193,9 @@ class Sleeves:
     patch: str | None = None
     thick: float = 1.0
     plaid: bool = False
-    # The sleeve underneath, where the one above ends in rags.
+    # The sleeve underneath, where the one above ends in rags, and an older one that shows between.
     under: str = "dark"
+    torn: str | None = None
 
 
 # Where the seams run around a sleeve, as shares of its length.
@@ -282,13 +283,18 @@ def ragged_sleeve(figure, direction, shoulder, elbow, wrist, part, wears, right)
 
     far = 0.80
     surface, _ = tube([shoulder, elbow, wrist], lambda u: np.interp(u / length, [0, 0.25, 0.7, 1], [9.4, 10.2, 10.4, 11.4]) * wears.thick)
-    seen = see(direction, surface, *grid(-9 * wears.thick, length * 1.12, -np.pi, np.pi, 280, 260), both_sides=True)
+    seen = see(direction, surface, *grid(-9.4 * wears.thick, length * 1.12, -np.pi, np.pi, 280, 260), both_sides=True)
     turn = seen.v
     teeth = np.abs(((turn * 1.45 + part) % 1) - 0.5) * 2 + 0.55 * np.abs(((turn * 2.9 + 0.3) % 1) - 0.5) * 2
     seen.mask &= seen.u < length * far + 6.5 * (teeth - 0.55)
     spot = patch_spot(seen, surface, length, shoulder, right) if wears.patch and right else None
     seen.v = turn * 9
     colours = woven(seen, 23 + part, wears.ramp, fold=0.35 * np.sin(turn * 5.8 + seen.u * 0.25) * np.clip(seen.u / length, 0, 1))
+    if wears.torn:
+        older = seen.u > length * (0.40 + 0.13 * teeth)
+        value = 0.62 + 0.5 * (seen.light - 0.5) + 0.12 * np.sin(turn * 5.8)
+        colours[older] = tones(wears.torn, np.clip(value, 0.05, 0.99))[older]
+        colours[seams(seen, older.astype(int))] = INK
     if spot is not None:
         sewn_on(seen, colours, spot, wears.patch)
     figure.add(seen, colours, part, nearer=0.6)

@@ -554,3 +554,30 @@ def rolled_mat(w, ramp, middle=(-17.0, 0, 62.5), half=15.0, radius=7.2):
         colours = tones(ramp, np.clip(0.55 + 0.4 * (seen.light - 0.5) + 0.05 * (seen.u / radius), 0.05, 0.99))
         colours[((seen.u / 2.7 + seen.v / (2 * np.pi)) % 1 < 0.34) & (seen.u > 0.8)] = RAMP[ramp][0]
         w.figure.add(seen, colours, MAT, nearer=1.6)
+
+
+def ragged_coat(w, cut, ramp, seed, torn=6.0, out=0.0, nearer=0.0):
+    """Cloth around the trunk that ends in long torn strips."""
+    def cloth(seen, angle, up):
+        strip = angle * 13 / 7.4 + 0.3 * noise(0 * up, up / 9, seed) + seed
+        teeth = np.abs((strip % 1) - 0.5) * 2
+        depth = 0.45 + 0.55 * np.abs(np.sin(np.floor(strip) * 2.4 + seed))
+        seen.mask &= up > cut.hem + torn * (1 - depth) + torn * 1.5 * teeth**1.6 * depth
+        colours = woven(seen, seed, ramp, fold=0.45 * np.cos(strip * 2 * np.pi) * np.clip((cut.hem + 24 - up) / 14, 0, 1), dim=0.02)
+        slit = (teeth > 0.93) & (up < cut.hem + torn + 7 * depth)
+        colours[slit] = BLACK
+        colours[shifted(slit, 1, 0, False) & ~slit] = RAMP[ramp][0]
+        return colours
+
+    garment(w, cut, cloth, body.TORSO, out=out, nearer=nearer)
+
+
+def torn_cape(w, ramp):
+    """What hangs from a hood over the shoulders, in tatters."""
+    def cloth(seen, angle, across):
+        return woven(seen, 251, ramp, fold=0.4 * np.cos(angle * 6 + 0.5), dim=0.04)
+
+    loft(w, [0.05, 0.6, 1.1, 1.6, 2.2, np.pi],
+         [(9.0, 0.4, 53), (8.0, 4.5, 55), (5.0, 7.5, 58), (0.0, 8.8, 61), (-5.0, 7.0, 62), (-7.5, 0, 63)],
+         [(14.2, 0.5, 45), (13.2, 8.5, 47), (9.5, 15.5, 49), (0.0, 19.0, 50.5), (-10.0, 13.0, 47), (-14.6, 0, 43)],
+         cloth, thick=1.6, nearer=3.0, ragged=0.30, reach=1.15)

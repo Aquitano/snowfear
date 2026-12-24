@@ -670,4 +670,70 @@ class Hiker(Person):
         w.face(self.FACES, body.letters("bald"), 9.0)
 
 
-PEOPLE = [Lineman(), Officer(), Trapper(), Welder(), Student(), Hunter(), Miner(), Hiker()]
+# ---- the drifter ------------------------------------------------------------------------------------
+
+class Drifter(Person):
+    """Rags in layers, a hood, and a cloth wound over the face up to the eyes."""
+
+    name = "drifter"
+    corner = (868, 839)
+    size = (319, 410)
+    feet = (33, 84)
+    near_arm = ((9, 29), (14, 26), (22, 30), (25, 36), (24, 44), (25, 54), (24, 62), (20, 68), (14, 72), (14, 81), (0, 81), (0, 40), (5, 34))
+    # With the bar that he holds there.
+    far_arm = ((47, 38), (54, 38), (75, 28), (75, 73), (45, 73), (45, 52), (46, 44))
+    head = ((19, 20), (19, 13), (25, 6), (31, 0), (40, 0), (47, 5), (55, 11), (55, 18), (52, 26), (50, 31), (45, 37), (40, 36), (36, 31), (31, 26), (25, 23))
+    collar = ((10, 27), (14, 21), (19, 18), (25, 23), (31, 26), (36, 31), (40, 37), (46, 37), (50, 31), (53, 23), (55, 26), (52, 34), (50, 38), (42, 42), (34, 40), (26, 36), (18, 30))
+    upper = ((0, 0), (75, 0), (75, 72), (50, 72), (45, 71), (33, 68), (31, 73), (29, 80), (17, 80), (15, 73), (11, 75), (0, 78))
+    arms_as_painted = False
+
+    wears = ("rags", "rust", "wrap", "skin")
+    build = Build(shoulder=16.6, wide=0.94, deep=0.94)
+    sleeves = Sleeves("rags", "rags", patch="wrap", thick=0.95, under="dark", torn="rust")
+    gloves = "rags"
+    under_coat = Cut(hem=11.0, wide=0.94, deep=0.94, flare=1.06)
+    cut = Cut(hem=20.0, wide=0.96, deep=0.96, flare=1.06)
+
+    FACES = {
+        "down": (-8, -1, """
+            kkkkkkkkkkkkkkkk
+            kkk1122222211kkk
+            kkk2kk1331kk2kkk
+            kkk23k2442k32kkk
+            kkbcddeeeeddcbkk
+            .kbcdeeeeeedcbk.
+            .kbbccddddccbbk.
+            .kkbcdeeeedcbkk.
+            ..kbbccddccbbk..
+            ..kkbbccccbbkk..
+            ....kkkkkkkk...."""),
+        "right": (3, -1, """
+            kkkkkkkkkk.
+            kk1222kk2k.
+            kk2332k133k
+            kbcdddddeek
+            kbcdeeeeeek
+            kbbccddddek
+            .kbcdeeeek.
+            .kkbbccdck.
+            ..kkbbbbk..
+            ....kkkk..."""),
+    }
+
+    def trunk(self, w):
+        wardrobe.ragged_coat(w, self.under_coat, "rust", 3, torn=7.0)
+        wardrobe.ragged_coat(w, self.cut, "rags", 8, torn=9.0, out=1.2, nearer=0.4)
+        if not w.under:
+            wardrobe.band_over(w, self.cut, (-0.66, 56), (1.30, 25), "rust", 2.1, 1.8, edges=False, nearer=0.8)
+        wardrobe.band_over(w, self.cut, (np.pi + 0.66, 56), (np.pi - 1.30, 25), "rust", 2.1, 1.8, edges=False, nearer=0.8)
+
+    def dress(self, w):
+        self.trunk(w)
+        wardrobe.torn_cape(w, "rags")
+        wardrobe.hood_up(w, "rags", opening=(0.98, 0.80, -0.18), lift=2.4, lining="rust", mantle=False)
+        if w.lying:
+            wardrobe.beard(w, "wrap", (2.6, 0, -4.4), (8.8, 8.6, 7.4))
+        w.face(self.FACES, body.letters("skin", "wrap"))
+
+
+PEOPLE = [Lineman(), Officer(), Trapper(), Welder(), Student(), Hunter(), Miner(), Hiker(), Drifter()]
