@@ -181,10 +181,19 @@ def shoulders(chest, bearing):
     return [chest.at([0, side * 17.5, 51 + lift]) for side in (1, -1)]
 
 
+def opened(bearing, turn, arms_too):
+    """Turned to his right by an angle. Hands that do nothing go along, the others stay on their work."""
+    c, s = np.cos(turn), np.sin(turn)
+    around = lambda hand: (hand[0] * c - hand[1] * s, hand[0] * s + hand[1] * c, hand[2])
+    hands = {"right": around(bearing.right), "left": around(bearing.left)} if arms_too else {}
+    return replace(bearing, turn=bearing.turn + turn, **hands)
+
+
 def paint_upper(figure, view, person, stance, weapon=None, bearing=None, from_reference=True):
     """Paints the upper body. Returns where the right hand holds something and the far end of the weapon."""
     bearing = bearing or BEARINGS[stance]
-    bearing = replace(bearing, turn=bearing.turn + (0 if isinstance(view, Lying) or bearing.turn > 0.2 else OPEN.get(view, 0)))
+    if not isinstance(view, Lying) and bearing.turn <= 0.2:
+        bearing = opened(bearing, OPEN.get(view, 0.0), stance in ("idle", "breathing"))
     chest = body.Frame(bearing.shift, bearing.turn, bearing.lean, bearing.tip)
     breath = bearing.breath
     body.torso(figure, view, chest, person.coat, breath)
@@ -192,16 +201,20 @@ def paint_upper(figure, view, person, stance, weapon=None, bearing=None, from_re
     if view == CORNER_VIEW and from_reference:
         set_in_original(figure, person, chest, head)
     else:
-        body.strap(figure, view, chest)
-        body.scarf(figure, view, chest, person.wool, breath)
-        body.hood(figure, view, chest, person.fur, breath)
+        if person.leather:
+            body.strap(figure, view, chest)
+        if person.wool:
+            body.scarf(figure, view, chest, person.wool, breath)
+        if person.fur:
+            body.hood(figure, view, chest, person.fur, breath)
         body.skull(figure, view, head)
         body.cap(figure, view, head)
         if isinstance(view, Lying):
             body.closed_eyes(figure, view, head)
         else:
             body.face(figure, view, head, DIRECTIONS[view])
-        body.bag(figure, view, chest, person.leather)
+        if person.leather:
+            body.bag(figure, view, chest, person.leather)
 
     grip = None
     for index, side in enumerate((1, -1)):

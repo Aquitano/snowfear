@@ -18,11 +18,12 @@ class Person:
     collar: tuple
     upper: tuple
     bag_there: tuple
+    # The colours of what he wears, by their names in colours.py. None is left off.
     coat: str = "jacket"
     band: str | None = "band"
-    fur: str = "fur"
-    wool: str = "scarf"
-    leather: str = "bag"
+    fur: str | None = "fur"
+    wool: str | None = "scarf"
+    leather: str | None = "bag"
 
 
 LINEMAN = Person(

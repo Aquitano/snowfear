@@ -214,9 +214,8 @@ def outline(cells, rim_above=None):
     if rim_above is None:
         return out
     rows = np.arange(CELL)[:, None] < rim_above
-    # Sky is what has nothing for some pixels up and to the left.
-    open_sky = ~solid & ~ring
     below = ring & rows & (shifted(solid, 0, 1, False) | shifted(solid, 1, 0, False) | shifted(solid, 1, 1, False))
+    # Sky is what has nothing for some pixels up and to the left.
     clear = np.ones_like(solid)
     for far in range(1, 5):
         clear &= ~shifted(solid, -far, -far, False)

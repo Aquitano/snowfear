@@ -17,8 +17,8 @@
     "up": [[0, 0], [-1, 0], [0, 1], [1, 2], [1, 0], [0, 1], [-1, 2], [0, 2]]
   },
   "hands": {
-    "idle": {"down": {"at": [52, 94], "behind": false}, "down_right": {"at": [56, 103], "behind": false}, "right": {"at": [75, 100], "behind": false}, "up_right": {"at": [93, 101], "behind": false}, "up": {"at": [92, 91], "behind": false}},
-    "breathing": {"down": {"at": [52, 94], "behind": false}, "down_right": {"at": [56, 103], "behind": false}, "right": {"at": [75, 99], "behind": false}, "up_right": {"at": [93, 100], "behind": false}, "up": {"at": [92, 91], "behind": false}},
+    "idle": {"down": {"at": [52, 94], "behind": false}, "down_right": {"at": [56, 103], "behind": false}, "right": {"at": [67, 101], "behind": false}, "up_right": {"at": [90, 102], "behind": false}, "up": {"at": [92, 91], "behind": false}},
+    "breathing": {"down": {"at": [52, 94], "behind": false}, "down_right": {"at": [56, 103], "behind": false}, "right": {"at": [67, 101], "behind": false}, "up_right": {"at": [90, 102], "behind": false}, "up": {"at": [92, 91], "behind": false}},
     "pistol": {"down": {"at": [58, 90], "behind": false}, "down_right": {"at": [82, 93], "behind": false}, "right": {"at": [100, 81], "behind": false}, "up_right": {"at": [108, 70], "behind": false}, "up": {"at": [86, 60], "behind": false}},
     "long_gun": {"down": {"at": [58, 89], "behind": false}, "down_right": {"at": [74, 93], "behind": false}, "right": {"at": [90, 85], "behind": false}, "up_right": {"at": [99, 78], "behind": false}, "up": {"at": [86, 69], "behind": false}},
     "strike_1": {"down": {"at": [54, 45], "behind": false}, "down_right": {"at": [53, 53], "behind": false}, "right": {"at": [69, 54], "behind": false}, "up_right": {"at": [86, 56], "behind": false}, "up": {"at": [90, 48], "behind": false}},
@@ -32,7 +32,7 @@
     "image": "weapons.png",
     "cell": [192, 192],
     "pictures": [
-      {"column": 0, "weapon": "pry_bar", "fits": ["idle", "breathing"], "grip": {"down": [76, 118], "down_right": [80, 127], "right": [99, 124], "up_right": [117, 125], "up": [116, 115]}, "tip": {"down": [75, 144], "down_right": [97, 149], "right": [124, 137], "up_right": [136, 129], "up": [117, 116]}},
+      {"column": 0, "weapon": "pry_bar", "fits": ["idle", "breathing"], "grip": {"down": [76, 118], "down_right": [80, 127], "right": [91, 125], "up_right": [114, 126], "up": [116, 115]}, "tip": {"down": [75, 144], "down_right": [97, 149], "right": [116, 139], "up_right": [133, 130], "up": [117, 116]}},
       {"column": 1, "weapon": "pry_bar", "fits": ["strike_1"], "grip": {"down": [78, 69], "down_right": [77, 77], "right": [93, 78], "up_right": [110, 80], "up": [114, 72]}, "tip": {"down": [73, 38], "down_right": [63, 51], "right": [79, 57], "up_right": [104, 63], "up": [119, 56]}},
       {"column": 2, "weapon": "pry_bar", "fits": ["strike_2"], "grip": {"down": [90, 119], "down_right": [115, 118], "right": [126, 106], "up_right": [125, 94], "up": [102, 88]}, "tip": {"down": [96, 143], "down_right": [137, 136], "right": [151, 114], "up_right": [139, 94], "up": [96, 86]}},
       {"column": 3, "weapon": "pry_bar", "fits": ["strike_3"], "grip": {"down": [106, 127], "down_right": [123, 119], "right": [117, 110], "up_right": [106, 101], "up": [86, 103]}, "tip": {"down": [126, 147], "down_right": [146, 131], "right": [130, 114], "up_right": [100, 104], "up": [66, 111]}},

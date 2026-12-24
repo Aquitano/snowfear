@@ -84,6 +84,8 @@ def torso(figure, direction, chest, coat, breath=0.0):
     across = seams(seen, puff) & ~placket
     lengthwise = seams(seen, np.where(front, panel, 9 + (np.abs(angle) > 1.9)))
     seen.u, seen.v = angle * 13, up
+    # Where the coat turns away its lengthwise seams would crowd into one black stripe.
+    lengthwise &= seen.normal[..., 2] > 0.42
     seam = across | (lengthwise & (front | (up < 50)))
     colours = down_filled(seen, puff, 1 - level % 1, seam, 11, ramp=coat)
     # The two edges of the flap over the zip are the deepest lines of the jacket.
@@ -247,7 +249,7 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
     inner_r = np.array([3.8, 6.0, 8.2, 10.4, 10.2, 6.6, 0.0])
     inner_u = np.array([44, 47.5, 52.5, 59, 65.5, 70, 71.5]) + breath
     outer_f = np.array([15.0, 15.2, 13.2, 5.6, -6.0, -13.2, -15.8])
-    outer_r = np.array([5.4, 12.0, 17.0, 19.0, 17.6, 11.4, 0.0])
+    outer_r = np.array([5.4, 12.0, 16.6, 17.2, 16.8, 11.4, 0.0])
     outer_u = np.array([40.5, 45, 50, 54.5, 55.5, 52, 49.5]) + breath
 
     def surface(angle, across):
@@ -270,6 +272,9 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
     around, across = grid(0.42, 2 * np.pi - 0.42, 0, 1.12, 900, 160)
     seen = see(direction, surface, np.where(around > np.pi, around - 2 * np.pi, around), across, both_sides=True)
     angle, across = seen.u, seen.v
+    if direction in (3, 4):
+        # From behind, the points on the chest would look out past the shoulders like thorns.
+        seen.mask &= np.abs(angle) > 1.25
     strands = noise(angle * 9 + across * 1.5, across * 4, 3) * 0.6 + noise(angle * 17, across * 6, 8) * 0.4
     value = 0.80 + 0.42 * (seen.light - 0.6) + 0.10 * strands * np.interp(across, [0, 0.5, 1], [0.6, 0.5, 1.6])
     value -= np.interp(across, [0, 0.08, 0.18, 0.5, 0.78, 1.05], [0.36, 0.14, 0, 0.02, 0.24, 0.5])

@@ -4,7 +4,7 @@ import numpy as np
 
 from colours import BLACK, INK, RAMP
 from body import WEAPON, drawing, tube, unit
-from kit import CELL, Seen, grid, noise, on_screen, see, shifted, tones
+from kit import CELL, Seen, grid, noise, on_screen, see, tones
 
 STEEL, WOOD, RED, BRASS = RAMP["steel"], RAMP["wood"], RAMP["red"], RAMP["brass"]
 LETTERS = {
@@ -115,12 +115,11 @@ def pry_bar(figure, direction, grip, way):
     claw = np.cross(aside, way)
     grip = np.asarray(grip, float)
     end = grip + way * 25
-    shaft = [grip - way * 8, end]
+    shaft = [grip - way * 6, end]
     hook = [end, end + way * 3.0 + claw * 0.8, end + way * 4.6 + claw * 3.4, end + way * 3.4 + claw * 7.2]
-    foot = [grip - way * 7.4, grip - way * 10.5 - claw * 0.6, grip - way * 12.6 - claw * 2.8]
+    foot = [grip - way * 5.6, grip - way * 7.6 - claw * 0.5, grip - way * 9.0 - claw * 2.0]
     for points, ramp, thick in ((shaft, RED[[0, 1, 1]], 1.75), (hook, STEEL, 1.7), (foot, STEEL, 1.6)):
         surface, length = tube(points, lambda u, thick=thick: np.full_like(np.asarray(u, float), thick))
-        middle = np.asarray(points[0])
 
         def placed(u, v):
             center, around = surface(u, v)
@@ -131,7 +130,7 @@ def pry_bar(figure, direction, grip, way):
         colours = tones(ramp, np.clip(value, 0.02, 0.99))
         if ramp is not STEEL:
             # The fingers close in front of the shaft.
-            seen.depth[np.abs(seen.u - 8) < 5] -= 9
+            seen.depth[np.abs(seen.u - 6) < 5] -= 9
             worn = seen.mask & (noise(seen.u / 2.2, seen.u * 0, 63) > 0.72)
             colours[worn] = STEEL[0]
             colours[seen.mask & (value > 0.80) & ~worn] = RAMP["skin"][0]
