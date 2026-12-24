@@ -7,7 +7,7 @@ use bevy::{ecs::schedule::SingleThreadedExecutor, prelude::*, time::TimeUpdateSt
 
 use crate::{
     arms::{Gun, Item},
-    art::{Art, models::FLOOR},
+    art::{Art, creatures::read_creatures, models::FLOOR},
     bodies::Body,
     effects::Banner,
     fire::{Fire, Notch},
@@ -697,6 +697,54 @@ fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
     game.work(window, 1.0);
     assert!(!is_open(&mut game));
     assert!(game.run().fire_lasts() > lasts * 1.8);
+}
+
+#[test]
+fn whoever_steps_aside_in_time_is_not_run_over() {
+    for steps_aside in [true, false] {
+        let mut game = Game::begin(KeyCode::Digit2);
+        game.skip_lessons();
+        let mut run = game.run();
+        run.belongings.retain(|thing| thing.kind == Kind::Stove);
+        run.warm(500.0);
+        let whole = run.me.warmth;
+        game.put(Vec2::new(2.0, 4.5), FLOOR, true);
+        let world = game.0.world_mut();
+        let brute = new_stranger(Breed::Brute, true).hunt_at_once();
+        let from = Vec2::new(2.0, 9.0);
+        spawn_stranger(&mut world.commands(), &Art::blank(), from, FLOOR, brute);
+        world.flush();
+        game.wait(0.45);
+        if steps_aside {
+            game.keys().press(KeyCode::KeyD);
+            game.keys().press(KeyCode::KeyS);
+        }
+        game.wait(1.0);
+        let is_hurt = game.run().me.warmth < whole - 10.0;
+        assert_eq!(is_hurt, !steps_aside);
+    }
+}
+
+#[test]
+fn a_kill_pays_before_the_body_lies_still() {
+    for breed in [Breed::Crawler, Breed::Walker, Breed::Shooter, Breed::Brute] {
+        let mut game = Game::at_the_halt();
+        game.0.insert_resource(read_creatures());
+        game.clear_the_deck();
+        game.put(Vec2::new(7.0, 7.5), 0.0, false);
+        let world = game.0.world_mut();
+        let mut other = new_stranger(breed, false);
+        other.set_health(0.0);
+        let at = Vec2::new(9.5, 7.5);
+        spawn_stranger(&mut world.commands(), &Art::blank(), at, 0.0, other);
+        world.flush();
+        let embers = |game: &mut Game| {
+            let world = game.0.world_mut();
+            let mut drops = world.query::<&Drop>();
+            drops.iter(world).any(|drop| drop.loot == Loot::Ember)
+        };
+        game.wait_until(0.4, embers);
+    }
 }
 
 #[test]

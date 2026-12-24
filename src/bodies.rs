@@ -36,6 +36,8 @@ const MOST_BODIES: usize = 12;
 const PERSON_FALLS: f32 = 0.55;
 /// The share of the time after which it lies on the floor.
 const LANDS_AT: f32 = 2.0 / 3.0;
+/// Whoever has killed something heavy does not wait until it is down for what it was worth.
+const SPILLS_AFTER: f32 = 0.2;
 /// Of the pieces that fly off, in pixels a second each second.
 const GRAVITY: f32 = 330.0;
 /// Different pieces that fly off.
@@ -53,6 +55,7 @@ pub struct Falling {
     shove: Vec2,
     since: f32,
     seconds: f32,
+    has_spilled: bool,
     has_landed: bool,
 }
 
@@ -118,6 +121,7 @@ pub fn begin_to_fall(
             shove,
             since: 0.0,
             seconds,
+            has_spilled: false,
             has_landed: false,
         });
 }
@@ -140,7 +144,18 @@ pub fn fall(
         let is_aboard = body.side == Side::Train;
         pos.tile = ground.slide(pos.tile, body.shove * dt, is_aboard);
         body.shove *= (-5.0 * dt).exp();
-        if !body.has_landed && body.since >= body.seconds * LANDS_AT {
+        let lands_at = body.seconds * LANDS_AT;
+        if !body.has_spilled && body.since >= lands_at.min(SPILLS_AFTER) {
+            body.has_spilled = true;
+            spill(
+                &mut commands,
+                &art,
+                &mut run,
+                &mut chance,
+                (body.breed, *pos, body.side),
+            );
+        }
+        if !body.has_landed && body.since >= lands_at {
             body.has_landed = true;
             // Somebody who lies there throws no shadow.
             commands.entity(entity).remove::<Shade>();
@@ -159,7 +174,25 @@ pub fn fall(
     }
 }
 
-/// It hits the floor, and everything it was worth jumps out.
+/// Everything it was worth jumps out.
+fn spill(
+    commands: &mut Commands,
+    art: &Art,
+    run: &mut Run,
+    chance: &mut Chance,
+    (breed, at, side): (Breed, Pos, Side),
+) {
+    bleed_out(commands, art, at, side.layer(), 12);
+    let times = if run.has(Perk::Butcher) { 2 } else { 1 };
+    for loot in worth(breed, times, &mut chance.0) {
+        drop_loot(commands, art, chance, loot, at.tile, Some(side));
+    }
+    if run.has(Perk::Blood) {
+        run.warm(6.0);
+    }
+}
+
+/// It hits the floor.
 fn burst(
     commands: &mut Commands,
     art: &Art,
@@ -231,13 +264,6 @@ fn burst(
             }
             Side::Train => {}
         }
-    }
-    let times = if run.has(Perk::Butcher) { 2 } else { 1 };
-    for loot in worth(breed, times, &mut chance.0) {
-        drop_loot(commands, art, chance, loot, at.tile, Some(side));
-    }
-    if run.has(Perk::Blood) {
-        run.warm(6.0);
     }
     if side == Side::Train && matches!(run.intruder, Some(Intruder::Loose { .. })) {
         run.drive_out();

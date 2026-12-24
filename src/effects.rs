@@ -68,6 +68,8 @@ pub struct Banner {
     pub title: String,
     pub line: String,
     pub is_bad: bool,
+    /// Says where one is. Smaller, higher up, and gone as soon as something hunts the player.
+    pub is_place: bool,
     pub left: f32,
 }
 
@@ -77,8 +79,14 @@ impl Banner {
             title: title.into().to_uppercase(),
             line: line.into(),
             is_bad: false,
+            is_place: false,
             left: 2.8,
         };
+    }
+
+    pub fn name_place(&mut self, title: impl Into<String>, line: impl Into<String>) {
+        self.show(title, line);
+        self.is_place = true;
     }
 
     pub fn warn(&mut self, title: impl Into<String>, line: impl Into<String>) {

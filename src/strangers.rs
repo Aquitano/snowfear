@@ -235,6 +235,8 @@ pub struct Stranger {
     leap: Option<Leap>,
     /// How many times it has fired since it last rushed.
     bursts: u32,
+    /// What it winds up for is a charge and not a blow.
+    charges: bool,
     has_called: bool,
     /// Seconds for which it stands still while somebody looks at it.
     stares: f32,
@@ -254,6 +256,10 @@ const BLOW_SECONDS: f32 = 0.24;
 const STANDS_AFTER: f32 = 0.1;
 /// From the middle of the player to where something meets them, in tiles.
 const PLAYER_GIRTH: f32 = 0.4;
+/// Seconds before a charge in which it no longer turns, so that there is a way past it.
+const HEADS_DOWN: f32 = 0.45;
+/// The share of its width with which it runs somebody over.
+const RUNS_OVER: f32 = 0.5;
 /// The fire that is in all of them.
 pub const EMBERS: Vec3 = Vec3::new(1.0, 0.3, 0.07);
 /// The one without a face has something colder in it.
@@ -374,6 +380,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         flinch: 0.0,
         leap: None,
         bursts: 0,
+        charges: false,
         has_called: false,
         stares: 0.0,
     }
@@ -635,7 +642,9 @@ pub fn hunt(
                 Mood::Idle(0.6)
             }
             Mood::Winding(left) if left > 0.0 => {
-                other.facing = towards;
+                if !other.charges || left > HEADS_DOWN {
+                    other.facing = towards;
+                }
                 Mood::Winding(left - dt)
             }
             Mood::Winding(_) if must_cross && !is_ranged => {
@@ -664,7 +673,7 @@ pub fn hunt(
                     Mood::Firing(0.0, more)
                 }
                 Breed::Crawler => Mood::Rushing(0.34, towards),
-                Breed::Brute if distance > traits.reach => Mood::Rushing(0.9, towards),
+                Breed::Brute if other.charges => Mood::Rushing(0.9, other.facing),
                 _ if distance < traits.reach + 0.35 => {
                     other.follows_through = BLOW_SECONDS;
                     strike(
@@ -702,7 +711,7 @@ pub fn hunt(
                 other.facing = way;
                 other.stride += RUSHES * dt;
                 let is_stopped = before.distance(pos.tile) < runs.length() * 0.35;
-                if distance < traits.girth + PLAYER_GIRTH && !player.is_dashing() {
+                if distance < traits.girth * RUNS_OVER + PLAYER_GIRTH && !player.is_dashing() {
                     other.follows_through = BLOW_SECONDS;
                     strike(
                         &mut commands,
@@ -835,12 +844,16 @@ pub fn hunt(
                     Mood::Hunting
                 }
             }
-            Mood::Hunting if distance < reach => Mood::Winding(traits.winds),
+            Mood::Hunting if distance < reach => {
+                other.charges = false;
+                Mood::Winding(traits.winds)
+            }
             Mood::Hunting if other.breed == Breed::Brute && (3.0..5.5).contains(&distance) => {
                 cues_there.write(CueAt {
                     cue: Cue::Roars,
                     tile: pos.tile,
                 });
+                other.charges = true;
                 Mood::Winding(traits.winds)
             }
             Mood::Hunting if distance < LOSES_SIGHT || other.aboard || is_beside => {

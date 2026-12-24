@@ -293,7 +293,7 @@ fn step_leg(
     let eaten = run.feed_intruder();
     run.journey = Journey::Docked(to);
     run.deal_forks();
-    banner.show(to.name(), to.about());
+    banner.name_place(to.name(), to.about());
     if run.trips == SHOWS_FLARES_AT {
         say.write(Say::new(
             "A flare burns out there. They stay out of its light.",

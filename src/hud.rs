@@ -34,6 +34,7 @@ use crate::{
     rival::Phase,
     run::{Ending, Journey, Loot, Run, SLOTS, Screen, Toll},
     sound::Volume,
+    strangers::Stranger,
     view::{WorldCamera, zoom},
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
@@ -114,6 +115,8 @@ pub enum Panel {
     Message(usize),
     Speaker(usize),
     Banner,
+    /// The name of the stop, out of the way of whatever waits there.
+    Place,
     Skip,
     Title,
     Legacy,
@@ -394,7 +397,8 @@ pub fn spawn_hud(
                 }),
             ));
             spawn_top(hud, font, pieces, strip, chase);
-            spawn_banner(hud, font);
+            spawn_banner(hud, font, Panel::Banner, 23.0, 3.0);
+            spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
             spawn_bottom(hud, font, dial);
             spawn_skip(hud, font);
         });
@@ -535,11 +539,17 @@ fn spawn_title(commands: &mut Commands, font: &Font) {
         });
 }
 
-fn spawn_banner(hud: &mut ChildSpawnerCommands, font: &Font) {
+fn spawn_banner(
+    hud: &mut ChildSpawnerCommands,
+    font: &Font,
+    panel: Panel,
+    top: f32,
+    lines_high: f32,
+) {
     hud.spawn((
-        Panel::Banner,
+        panel,
         placed(Node {
-            top: percent(23),
+            top: percent(top),
             left: px(0),
             right: px(0),
             flex_direction: FlexDirection::Column,
@@ -548,7 +558,10 @@ fn spawn_banner(hud: &mut ChildSpawnerCommands, font: &Font) {
         }),
     ))
     .with_children(|banner| {
-        banner.spawn((Readout::BannerTitle, lettering(font, "", 3.0, ACCENT)));
+        banner.spawn((
+            Readout::BannerTitle,
+            lettering(font, "", lines_high, ACCENT),
+        ));
         banner.spawn((Readout::BannerLine, lettering(font, "", 1.0, TEXT)));
     });
 }
@@ -1009,7 +1022,12 @@ pub fn show_panels(
                 .get(*line)
                 .is_some_and(|(said, _)| said.speaker.is_some()),
             Panel::Skip => screen == Screen::Opening && opening.can_be_skipped(),
-            Panel::Banner => banner.left > 0.0 && !is_reading && screen == Screen::Playing,
+            Panel::Banner | Panel::Place => {
+                banner.left > 0.0
+                    && banner.is_place == matches!(panel, Panel::Place)
+                    && !is_reading
+                    && screen == Screen::Playing
+            }
             Panel::Title => screen == Screen::Title,
             Panel::Legacy => run.legacy.rounds > 0,
             Panel::Over => screen == Screen::Over,
@@ -1024,7 +1042,15 @@ pub fn hear(
     mut said: MessageReader<Say>,
     mut message: ResMut<Message>,
     mut banner: ResMut<Banner>,
+    own: Res<Own>,
+    strangers: Query<&Stranger>,
 ) {
+    let is_hunted = strangers
+        .iter()
+        .any(|other| other.is_hunting() && other.aboard == own.player.aboard);
+    if banner.is_place && is_hunted {
+        banner.left = 0.0;
+    }
     if banner.left > 0.0 {
         banner.left -= time.delta_secs();
     }
