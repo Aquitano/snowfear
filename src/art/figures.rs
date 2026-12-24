@@ -96,13 +96,14 @@ impl Tool {
         Tool::Gun(Gun::Organ),
     ];
 
-    /// Its name in the notes. Nobody has drawn the organ gun yet.
+    /// Its name in the notes.
     fn name(self) -> &'static str {
         match self {
             Tool::Bar => "pry_bar",
             Tool::Gun(Gun::Nailer) => "nail_gun",
             Tool::Gun(Gun::Scattergun) => "sawn_off",
-            Tool::Gun(Gun::Longarm | Gun::Organ) => "rifle",
+            Tool::Gun(Gun::Longarm) => "rifle",
+            Tool::Gun(Gun::Organ) => "organ_gun",
         }
     }
 }

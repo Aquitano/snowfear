@@ -147,7 +147,7 @@ def outline(cells, sky=None):
 
 # The letters of the files: these for everybody, and in the order of what he wears the ones below.
 COMMON = {"line": "kK", "dark": "01234", "band": "5678", "shine": "9", "rim": "rstuv"}
-CLOTH, SECOND, THIRD, FACE, BROWN, METAL, GLASS = "ABCDEF", "LMNOPQ", "abcdef", "STUVW", "ghij", "xyz", "mnpq"
+CLOTH, SECOND, THIRD, FACE, BROWN, METAL, GLASS = "ABCDEF", "LMNOPQ", "abcdef", "STUVW", "ghij", "xyz", "mnpqo"
 LETTERS = {
     "lineman": {"jacket": CLOTH, "fur": SECOND, "scarf": THIRD, "skin": FACE, "bag": BROWN},
     "officer": {"piping": THIRD, "bald": "QRSTU", "gilt": METAL},
@@ -160,6 +160,7 @@ LETTERS = {
     "drifter": {"rags": CLOTH, "rust": SECOND, "wrap": THIRD, "skin": FACE, "steel": GLASS, "red": "XY"},
     "face": {"dead": CLOTH, "gore": SECOND, "frost": GLASS},
     "passenger": {"skin": FACE, "wrap": THIRD},
+    "organ_gun": {"steel": CLOTH, "ember": GLASS, "wood": BROWN},
 }
 BRASS = {"x": RAMP["brass"][0], "y": RAMP["brass"][1], "z": RAMP["helmet"][-1]}
 
