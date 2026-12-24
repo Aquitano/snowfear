@@ -40,6 +40,7 @@ HELD = [
     ("nail_gun", ["pistol"]),
     ("sawn_off", ["long_gun"]),
     ("rifle", ["long_gun"]),
+    ("organ_gun", ["long_gun"]),
     *(("pry_bar", [stance]) for stance in SWINGS_ALONG),
 ]
 # The columns of the upper body: the poses, then the arms that swing, behind the one who lies dead.

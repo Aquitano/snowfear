@@ -2,14 +2,16 @@
 that the same drawing can be seen from every direction. The pry bar is a bent rod."""
 import numpy as np
 
+import small
 from colours import BLACK, INK, RAMP
 from body import WEAPON, drawing, tube, unit
 from kit import CELL, Seen, grid, noise, on_screen, see, tones
 
-STEEL, WOOD, RED, BRASS = RAMP["steel"], RAMP["wood"], RAMP["red"], RAMP["brass"]
+STEEL, WOOD, RED, BRASS, EMBER = RAMP["steel"], RAMP["wood"], RAMP["red"], RAMP["brass"], RAMP["ember"]
 LETTERS = {
     ".": -1, "k": INK, "K": BLACK, "d": STEEL[0], "m": STEEL[1], "s": STEEL[2], "g": RAMP["dark"][2],
     "b": RAMP["jacket"][1], "w": WOOD[0], "W": WOOD[1], "y": BRASS[0], "Y": BRASS[1],
+    "e": EMBER[1], "E": EMBER[2], "F": EMBER[3], "G": EMBER[4],
 }  # fmt: skip
 
 # The drawing, the column and row the hand closes around, and half the thickness of each row.
@@ -55,11 +57,44 @@ GUNS = {
         ..wwwwwbbb.....kkkk..................................
         ..bwwbb..............................................
         ..bbb................................................""", (14, 6), [0.6, 1.6, 2.2, 2.4, 2.4, 2.2, 2.0, 1.8, 1.7, 1.6, 1.4]),
+    # Each barrel is three light rows and a dark one, so that at half the size it is one of each.
+    "organ_gun": ("""
+        ....dEFEFEFd....ssssskksssssssssssskksssssss
+        ..dmmmmmmmmmmd..mmmmmkkmmmmmmmmmmmmkkmmmmmmm
+        .dmmssssssssmmd.mmmmmkkmmmmmmmmmmmmkkmmmmmmm
+        .dmkkkkkkkkkkmd.kkkkkkkkkkkkkkkkkkkkkkkkkkkk
+        .dmkeEEFFEEekmd.ssssskksssssssssssskksssssss
+        .dmkEFFGGFFEkmd.mmmmmkkmmmmmmmmmmmmkkmmmmmmm
+        .dmkEFFGGFFEkmd.mmmmmkkmmmmmmmmmmmmkkmmmmmmm
+        .dmkeEEFFEEekmd.kkkkkkkkkkkkkkkkkkkkkkkkkkkk
+        .dmkkkkkkkkkkmd.ssssskksssssssssssskksssssss
+        .ddmmmmmmmmmmdd.mmmmmkkmmmmmmmmmmmmkkmmmmmmm
+        ..dddddddddddd..mmmmmkkmmmmmmmmmmmmkkmmmmmmm
+        ..kkkkkkkkkkkk..kkkkkkkkkkkkkkkkkkkkkkkkkkkk
+        ....WWWkk..kYYYYYYYk........................
+        ....WWwkkkkkYyyyyyyk........................
+        ...WWwwk...kYyyyyyyk........................
+        ...WWwk....kyyyyyyyk........................
+        ..WWwwk....kkkkkkkkk........................
+        ..WWwk......................................
+        ..kkkk......................................""", (6, 14), [3.4, 4.4, 4.8, 4.8, 4.8, 4.8, 4.8, 4.8, 4.8, 4.8, 4.4, 3.8, 2.0, 2.0, 2.0, 2.0, 2.0, 1.8, 1.6]),
 }  # fmt: skip
 
 
-# The bores in the front end: how far aside, in which row, how wide. Two barrels have a groove between.
-BORES = {"nail_gun": ([0], 4, 1.1), "sawn_off": ([-2.0, 2.0], 2.6, 1.35), "rifle": ([0], 3, 1.0)}
+# The bores in the front end: how far aside, in which rows, how wide. Two barrels have a groove between.
+BORES = {
+    "nail_gun": ([0], [4], 1.1), "sawn_off": ([-2.0, 2.0], [2.6], 1.35), "rifle": ([0], [3], 1.0),
+    "organ_gun": ([-2.4, 2.4], [1, 5, 9], 1.5),
+}  # fmt: skip
+# The row in which a shot leaves.
+MUZZLES = {"nail_gun": 2, "sawn_off": 2, "rifle": 2, "organ_gun": 5}
+
+
+def on_the_grid(direction, name, grip):
+    """Where the hand is on the screen. A gun with pixels set by hand lies on the pixels of the world, so
+    that they fit it in every hand."""
+    at = on_screen(direction, np.asarray(grip, float))[:2]
+    return np.round(at / 2) * 2 if name in small.LETTERS else at
 
 
 def gun(figure, direction, name, grip, way):
@@ -80,7 +115,7 @@ def gun(figure, direction, name, grip, way):
     lighter[int(RAMP["jacket"][1])] = int(WOOD[0])
     top = (rows == 0) | (drawn[np.maximum(rows - 1, 0), columns] < 0)
     clouds = []
-    asides, bore, wide = BORES[name]
+    asides, bores, wide = BORES[name]
     for sa in steps:
         for sb in steps:
             # The two flat sides, then the upper edge of whatever has nothing above it.
@@ -97,19 +132,22 @@ def gun(figure, direction, name, grip, way):
             last = columns == np.array([columns[rows == r].max() for r in rows])
             for sc in np.linspace(-1, 1, 9):
                 aside, height = sc * half[last], rows[last] + sb
-                hole = np.any([np.hypot(aside - a, height - bore - 0.5) < wide for a in asides], axis=0)
+                hole = np.any([np.hypot(aside - a, height - bore - 0.5) < wide for a in asides for bore in bores], axis=0)
                 front = np.where(np.isin(colour[last], STEEL), STEEL[1], colour[last])
                 clouds.append((columns[last] + 1.0, height, aside, np.where(hole & (columns[last] > column + 8), BLACK, front)))
     along, down, across, colour = (np.concatenate(part) for part in zip(*clouds))
     offset = (along - column - 0.5)[:, None] * way + across[:, None] * side + (row + 0.5 - down)[:, None] * up
     screen = on_screen(direction, np.asarray(grip, float), offset)
+    aside = on_the_grid(direction, name, grip) - on_screen(direction, np.asarray(grip, float))[:2]
+    screen[:, :2] += aside
     x, y, depth = np.floor(screen[:, 0]).astype(int), np.floor(screen[:, 1]).astype(int), screen[:, 2]
     keep = (x >= 0) & (x < CELL) & (y >= 0) & (y < CELL)
     order = np.argsort(depth[keep], kind="stable")
     at = (y[keep][order], x[keep][order])
     out.mask[at], out.depth[at], picked[at] = True, depth[keep][order], colour[keep][order]
     figure.add(out, picked, WEAPON)
-    muzzle = on_screen(direction, np.asarray(grip, float), (drawn.shape[1] - column) * way + (row - 2) * up)
+    muzzle = on_screen(direction, np.asarray(grip, float), (drawn.shape[1] - column) * way + (row - MUZZLES[name]) * up)
+    muzzle[:2] += aside
     return muzzle
 
 

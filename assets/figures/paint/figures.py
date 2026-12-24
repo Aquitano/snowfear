@@ -394,6 +394,9 @@ def upper(person, direction, stance, weapon=None):
     done = np.zeros_like(free)
     for along in ("chest", "head"):
         cells = small.set_by_hand(cells, person.name, DIRECTIONS[direction], along, moves[along], free, done)
+    if weapon in small.LETTERS:
+        at = in_world(weapons.on_the_grid(direction, weapon, grip))
+        cells = small.set_by_hand(cells, weapon, DIRECTIONS[direction], "held", at, part == body.WEAPON)
     part = np.where((cells >= 0) & (part < 0), body.HEAD, part)
     cells = small.outline(small.part_lines(cells, depth, part, done & free, ARMS), SKY)
     if direction == CORNER_VIEW and stance == "idle" and person.arms_as_painted:
