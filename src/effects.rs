@@ -215,7 +215,7 @@ pub fn ring(commands: &mut Commands, art: &Art, from: Pos, layer: Layer, color: 
     }
 }
 
-/// Light that gets weaker over the life of its particle.
+/// Light that gets weaker in the second half of the life of its particle.
 #[derive(Component)]
 pub struct Fades {
     power: f32,
@@ -224,7 +224,7 @@ pub struct Fades {
 
 pub fn fade_lights(mut lights: Query<(&Fades, &Particle, &mut Glow)>) {
     for (fades, particle, mut glow) in &mut lights {
-        glow.power = fades.power * (particle.left / fades.seconds).clamp(0.0, 1.0);
+        glow.power = fades.power * (2.0 * particle.left / fades.seconds).clamp(0.0, 1.0);
     }
 }
 

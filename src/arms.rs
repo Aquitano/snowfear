@@ -588,10 +588,10 @@ pub fn shoot(
         &mut commands,
         muzzle,
         Vec3::new(1.0, 0.75, 0.4),
-        // Everything around is seen for a moment.
-        230.0 + 14.0 * shape.kick,
-        3.2,
-        0.04,
+        // Everything around is seen for a moment, but a fast gun must not flicker.
+        170.0 + 20.0 * shape.kick,
+        1.0 + 0.28 * shape.kick,
+        0.06,
     );
     let ahead = project(player.facing, 0.0).normalize_or(Vec2::X);
     for (far, size) in [(-2.0, 5.0), (2.0, 3.0), (5.0, 2.0)] {

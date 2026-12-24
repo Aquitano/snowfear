@@ -109,7 +109,7 @@ pub fn batter(mut things: Query<(&Rich, &mut Transform), Changed<Rich>>) {
         }
         let share = thing.left / (thing.left + thing.taken);
         let (sinks, leans) = match thing.kind {
-            RichKind::Tree => (0.06, 0.16),
+            RichKind::Tree => (0.06, 0.24),
             RichKind::Locker | RichKind::Door | RichKind::Chest => (0.12, 0.05),
             _ => (0.5, 0.04),
         };

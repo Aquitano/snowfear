@@ -271,8 +271,8 @@ pub fn fly(
                 // The whole car lights up, brighter with every piece.
                 let glow = Vec3::new(1.0, 0.5, 0.2);
                 let share = run.fire.fuel / run.most_fuel();
-                let (radius, power) = (200.0 + 160.0 * share, 0.8 + 1.7 * share);
-                flash(&mut commands, at, glow, radius, power, 0.34);
+                let (radius, power) = (220.0 + 180.0 * share, 1.2 + 2.2 * share);
+                flash(&mut commands, at, glow, radius, power, 0.4);
             }
             Lands::In(Mouth::Socket(socket)) => {
                 if run.project(socket).is_none() {
