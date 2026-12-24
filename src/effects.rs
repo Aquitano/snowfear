@@ -41,6 +41,8 @@ pub struct Effects {
     pub kick: Vec2,
     /// Steps in which the world holds its breath.
     pub freeze: u32,
+    /// Seconds for which the lamps aboard still flicker.
+    pub flicker: f32,
 }
 
 impl Effects {
@@ -142,6 +144,47 @@ pub fn spray(
     }
 }
 
+/// Pieces large enough to be seen flying, which stay on the ground for a while.
+pub fn chunks(
+    commands: &mut Commands,
+    art: &Art,
+    from: Pos,
+    layer: Layer,
+    color: Color,
+    count: usize,
+) {
+    let ground = if from.height >= FLOOR { FLOOR } else { 0.0 };
+    for index in 0..count {
+        let spin = index as f32 * 2.4 + from.tile.x;
+        let shade = 0.55 + (index % 4) as f32 * 0.2;
+        let color = LinearRgba::from(color) * shade;
+        let (mut sprite, anchor) = art.sprite(Look::Dot);
+        sprite.color = color.with_alpha(1.0).into();
+        sprite.custom_size = Some(Vec2::new(
+            3.0 + (index % 3) as f32 * 2.0,
+            2.0 + (index % 2) as f32,
+        ));
+        commands.spawn((
+            crate::InRun,
+            sprite,
+            anchor,
+            Particle {
+                drift: Vec2::from_angle(spin) * (1.2 + (index % 4) as f32 * 0.6),
+                rise: 80.0 + (index % 5) as f32 * 22.0,
+                gravity: 340.0,
+                left: 1.1 + (index % 5) as f32 * 0.3,
+            },
+            Settles(ground),
+            Pos {
+                tile: from.tile,
+                height: from.height + 10.0,
+            },
+            layer,
+            Nudge(1.1),
+        ));
+    }
+}
+
 /// A ring of dust that runs outwards over the floor.
 pub fn ring(commands: &mut Commands, art: &Art, from: Pos, layer: Layer, color: Color, reach: f32) {
     const PUFFS: usize = 22;
@@ -172,6 +215,19 @@ pub fn ring(commands: &mut Commands, art: &Art, from: Pos, layer: Layer, color: 
     }
 }
 
+/// Light that gets weaker in the second half of the life of its particle.
+#[derive(Component)]
+pub struct Fades {
+    power: f32,
+    seconds: f32,
+}
+
+pub fn fade_lights(mut lights: Query<(&Fades, &Particle, &mut Glow)>) {
+    for (fades, particle, mut glow) in &mut lights {
+        glow.power = fades.power * (2.0 * particle.left / fades.seconds).clamp(0.0, 1.0);
+    }
+}
+
 /// Light that is gone in a moment.
 pub fn flash(commands: &mut Commands, at: Pos, color: Vec3, radius: f32, power: f32, seconds: f32) {
     commands.spawn((
@@ -185,6 +241,7 @@ pub fn flash(commands: &mut Commands, at: Pos, color: Vec3, radius: f32, power: 
             gravity: 0.0,
             left: seconds,
         },
+        Fades { power, seconds },
         Glow {
             color,
             radius,

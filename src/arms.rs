@@ -9,6 +9,7 @@ use crate::{
     controls::{Button, Controls},
     dread::Face,
     effects::{Effects, Particle, Say, flash, speck, spray},
+    fire::steam,
     ground::{Ground, Side},
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos, project},
@@ -153,8 +154,8 @@ impl Gun {
                 spread: 0.03,
                 reach: 11.0,
                 pierces: 1,
-                shove: 2.6,
-                kick: 3.0,
+                shove: 4.2,
+                kick: 4.0,
             },
             Gun::Scattergun => Shape {
                 holds: 2,
@@ -165,8 +166,8 @@ impl Gun {
                 spread: 0.26,
                 reach: 6.5,
                 pierces: 2,
-                shove: 5.5,
-                kick: 8.0,
+                shove: 6.5,
+                kick: 10.0,
             },
             Gun::Longarm => Shape {
                 holds: 4,
@@ -177,8 +178,8 @@ impl Gun {
                 spread: 0.0,
                 reach: 18.0,
                 pierces: 6,
-                shove: 5.0,
-                kick: 7.0,
+                shove: 8.0,
+                kick: 9.0,
             },
             Gun::Organ => Shape {
                 holds: 36,
@@ -189,8 +190,8 @@ impl Gun {
                 spread: 0.11,
                 reach: 10.0,
                 pierces: 1,
-                shove: 1.5,
-                kick: 2.2,
+                shove: 2.2,
+                kick: 2.6,
             },
         }
     }
@@ -393,8 +394,15 @@ pub fn swing(
             side.layer(),
             if is_open { 26 } else { 11 },
         );
-        effects.jolt(if is_open { 6.0 } else { 3.0 });
-        effects.freeze(if is_open { 5 } else { 2 });
+        effects.jolt(if is_open { 5.0 } else { 2.0 });
+        let is_the_last = other.health() <= 0.0;
+        effects.freeze(match is_the_last {
+            true => 8,
+            false if is_open => 6,
+            false => 3,
+        });
+        effects.kick =
+            project(facing, 0.0).normalize_or_zero() * if is_the_last { 5.0 } else { 2.5 };
         cues.write(By(Cue::Hit, if is_open { 0.8 } else { 1.05 }));
     }
     for (mut face, at) in &mut faces {
@@ -547,7 +555,7 @@ pub fn shoot(
         held.loaded -= 1;
     }
     player.busy = true;
-    player.recoil = 0.12;
+    player.recoil = 0.11 + 0.011 * shape.kick;
     if let Some(at) = aim.at {
         player.facing = (at - pos.tile).normalize_or(player.facing);
     }
@@ -591,9 +599,10 @@ pub fn shoot(
         &mut commands,
         muzzle,
         Vec3::new(1.0, 0.75, 0.4),
-        150.0 + 8.0 * shape.kick,
-        1.9,
-        0.05,
+        // Everything around is seen for a moment, but a fast gun must not flicker.
+        170.0 + 20.0 * shape.kick,
+        1.0 + 0.28 * shape.kick,
+        0.06,
     );
     let ahead = project(player.facing, 0.0).normalize_or(Vec2::X);
     for (far, size) in [(-2.0, 5.0), (2.0, 3.0), (5.0, 2.0)] {
@@ -609,6 +618,22 @@ pub fn shoot(
             Layer::NearSide,
             Nudge(1.1),
         ));
+    }
+    if shape.kick > 5.0 {
+        let smoke = Pos {
+            height: muzzle.height - 4.0,
+            ..muzzle
+        };
+        steam(
+            &mut commands,
+            &art,
+            smoke,
+            Layer::NearSide,
+            player.facing,
+            3,
+            0.35,
+            0.5,
+        );
     }
     // The empty case.
     let aside = player.facing.perp();

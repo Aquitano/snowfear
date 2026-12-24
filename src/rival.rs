@@ -50,6 +50,8 @@ const FIRST_UNARMED: u32 = 4;
 /// Closer to the next stop than this, in seconds, it does not come alongside any more.
 const TOO_LATE: f32 = 13.0;
 const GLANCE_SECONDS: f32 = 2.2;
+/// Longer than the glance, so that it is still seen aboard.
+const LAMPS_FLICKER: f32 = 3.4;
 const COMES_IN: f32 = 4.6;
 const STAYS: f32 = 70.0;
 const LAST_STAYS: f32 = 150.0;
@@ -383,6 +385,7 @@ pub fn follow(
                 if now <= LAMP && is_new {
                     cues.write(by(Cue::Horn));
                     effects.jolt(3.0);
+                    effects.flicker = LAMPS_FLICKER;
                     banner.warn(
                         "A lamp behind you",
                         "Turn the fire up to full and get away, or let it come.",
@@ -723,6 +726,7 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
             Rich {
                 kind: RichKind::Chest,
                 left: 2.0,
+                taken: 0.0,
                 yields,
                 cell: None,
             },

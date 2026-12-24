@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
-    effects::{Banner, Effects, Say, ring, spray},
+    effects::{Banner, Effects, Say, chunks, ring, spray},
     feed::{Flying, Lands, throw},
     ground::{Ground, Side},
     iso::{Nudge, Pos},
@@ -34,6 +34,8 @@ pub struct Rich {
     pub kind: RichKind,
     /// Blows it still takes.
     pub left: f32,
+    /// Blows it has taken.
+    pub taken: f32,
     /// What jumps out along the way, and at the end.
     pub yields: Vec<Loot>,
     /// The tile it keeps blocked.
@@ -99,6 +101,28 @@ impl RichKind {
     }
 }
 
+/// Sinks and leans over with every blow, until it gives.
+pub fn batter(mut things: Query<(&Rich, &mut Transform), Changed<Rich>>) {
+    for (thing, mut transform) in &mut things {
+        if thing.taken == 0.0 {
+            continue;
+        }
+        let share = thing.left / (thing.left + thing.taken);
+        let (sinks, leans) = match thing.kind {
+            RichKind::Tree => (0.06, 0.24),
+            RichKind::Locker | RichKind::Door | RichKind::Chest => (0.12, 0.05),
+            _ => (0.5, 0.04),
+        };
+        let side = if thing.taken as u32 % 2 == 0 {
+            1.0
+        } else {
+            -1.0
+        };
+        transform.scale = Vec3::new(1.0 + 0.12 * sinks, 1.0 - sinks * (1.0 - share), 1.0);
+        transform.rotation = Quat::from_rotation_z(leans * (1.0 - share) * side);
+    }
+}
+
 /// Still trembles from a blow.
 #[derive(Component)]
 pub struct Trembles(pub f32);
@@ -152,7 +176,8 @@ pub fn drop_loot(
             push,
             rise: 70.0 + 50.0 * rng.f32(),
             floor,
-            rests: 0.4,
+            // Not all at once, so that each one is heard when it arrives.
+            rests: 0.3 + 0.45 * rng.f32(),
             comes: false,
             shine: rng.f32() * 6.0,
         },
@@ -231,6 +256,7 @@ pub fn strike(
         has_hit = true;
         let whole = thing.left.max(1.0);
         thing.left -= blow;
+        thing.taken += blow;
         let layer = side.layer();
         let is_open = thing.left <= 0.0;
         cues.write(By(thing.kind.cue(), 1.0 + 0.12 * (3.0 - whole).max(0.0)));
@@ -242,7 +268,9 @@ pub fn strike(
             thing.kind.color(),
             if is_open { 22 } else { 8 },
         );
-        effects.jolt(if is_open { 3.0 } else { 1.5 });
+        let pieces = if is_open { 14 } else { 4 };
+        chunks(commands, art, *at, layer, thing.kind.color(), pieces);
+        effects.jolt(if is_open { 3.5 } else { 1.5 });
         let falls = if is_open {
             thing.yields.len()
         } else {
@@ -253,10 +281,16 @@ pub fn strike(
             drop_loot(commands, art, chance, loot, at.tile, Some(side));
         }
         if !is_open {
+            effects.freeze(2);
             commands.entity(entity).insert(Trembles(0.22));
             continue;
         }
-        effects.freeze(2);
+        effects.freeze(5);
+        let dust = match side {
+            Side::Snow => Color::srgb(0.8, 0.86, 0.92),
+            _ => Color::srgb(0.5, 0.46, 0.42),
+        };
+        ring(commands, art, *at, layer, dust, 1.3);
         cues.write(by(Cue::Breaks));
         if let Some(cell) = thing.cell
             && matches!(
@@ -274,7 +308,7 @@ pub fn strike(
                 commands
                     .entity(entity)
                     .remove::<(Rich, Trembles, crate::stops::Hides)>()
-                    .insert(art.sprite(look));
+                    .insert((art.sprite(look), Transform::default()));
             }
             None => commands.entity(entity).despawn(),
         }
@@ -344,7 +378,10 @@ pub fn gather(
         if wants || drop.comes && is_here && (!goes_in || room > 0) {
             drop.comes = true;
             let step = away.normalize_or_zero() * (5.0 + 9.0 / away.length().max(0.4)) * dt;
-            pos.tile += step.clamp_length_max(away.length());
+            // In a curve, to the side to which it has jumped.
+            let side = away.perp_dot(drop.push).signum();
+            let bend = away.normalize_or_zero().perp() * side * 2.4 * away.length().min(1.6);
+            pos.tile += step.clamp_length_max(away.length()) + bend * dt;
             let hand = at.height + 14.0;
             pos.height += (hand - pos.height) * (10.0 * dt).min(1.0);
             if away.length() > TAKES_AT {

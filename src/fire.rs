@@ -322,6 +322,7 @@ pub fn steam(
     commands: &mut Commands,
     art: &Art,
     from: Pos,
+    layer: Layer,
     way: Vec2,
     count: usize,
     size: f32,
@@ -351,7 +352,7 @@ pub fn steam(
                 tile: from.tile + Vec2::from_angle(spin) * 0.15,
                 height: from.height + 4.0,
             },
-            Layer::Train,
+            layer,
             Nudge(6.0),
             sprite,
             anchor,
@@ -428,7 +429,16 @@ pub fn burn(
                 effects.jolt(14.0);
                 effects.freeze(6);
                 banner.warn("The boiler has burst", "Half the fire is gone.");
-                steam(&mut commands, &art, boiler, Vec2::Y, 34, 1.6, 2.6);
+                steam(
+                    &mut commands,
+                    &art,
+                    boiler,
+                    Layer::Train,
+                    Vec2::Y,
+                    34,
+                    1.6,
+                    2.6,
+                );
                 let hot = Color::srgb(1.0, 0.6, 0.25);
                 spray(&mut commands, &art, stove, Layer::Train, hot, 60);
                 ring(&mut commands, &art, stove, Layer::Train, hot, 3.0);
@@ -479,6 +489,7 @@ pub fn burn(
             &mut commands,
             &art,
             boiler,
+            Layer::Train,
             Vec2::Y,
             count,
             0.5 + 0.5 * pressure,

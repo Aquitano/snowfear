@@ -4,16 +4,18 @@
 use bevy::prelude::*;
 
 use crate::{
+    arms::Gun,
     art::{Art, models::FLOOR},
     controls::{Button, Controls},
     effects::{Banner, Effects, Say, flash, ring, spray},
     goal::Wish,
     interact::Target,
     iso::{Layer, Nudge, Pos},
-    loot::{Chance, drop_loot, loot_look},
+    loot::{Chance, Trembles, drop_loot, loot_look},
     menu::Menu,
     player::Player,
     rival::Radio,
+    room::Item,
     run::{Loot, Run, Socket},
     sound::{By, Cue, by},
     strangers::{Breed, new_stranger, spawn_stranger},
@@ -266,8 +268,11 @@ pub fn fly(
                 effects.jolt(1.0);
                 let hot = Color::srgb(1.0, 0.6, 0.2);
                 spray(&mut commands, &art, at, Layer::Train, hot, 7);
+                // The whole car lights up, brighter with every piece.
                 let glow = Vec3::new(1.0, 0.5, 0.2);
-                flash(&mut commands, at, glow, 130.0, 0.9, 0.12);
+                let share = run.fire.fuel / run.most_fuel();
+                let (radius, power) = (220.0 + 180.0 * share, 1.2 + 2.2 * share);
+                flash(&mut commands, at, glow, radius, power, 0.4);
             }
             Lands::In(Mouth::Socket(socket)) => {
                 if run.project(socket).is_none() {
@@ -290,6 +295,15 @@ pub fn fly(
     }
 }
 
+/// Steps in which everything holds still after the last piece, before the bang.
+const HOLDS_STILL: u32 = 10;
+/// Seconds after the bang until a new machine does for the first time what it is there for.
+const SHOWS_AFTER: f32 = 0.3;
+
+/// Something new stands in the train, by its number.
+#[derive(Message, Clone, Copy)]
+pub struct ShowsOff(pub u32);
+
 /// The moment all of it was for.
 pub fn finish(
     mut commands: Commands,
@@ -301,10 +315,19 @@ pub fn finish(
     mut cues: MessageWriter<By>,
     mut radio: MessageWriter<Radio>,
     mut chance: ResMut<Chance>,
+    mut shows: MessageWriter<ShowsOff>,
+    mut done: Local<Vec<Socket>>,
 ) {
     for Finished(socket) in finished.read() {
+        done.push(*socket);
+        effects.freeze(HOLDS_STILL);
+    }
+    if effects.freeze > 0 {
+        return;
+    }
+    for socket in std::mem::take(&mut *done) {
         let mut embers = 2;
-        let at = match *socket {
+        let at = match socket {
             Socket::Thing(id) => {
                 let Some(thing) = run.belonging(id).copied() else {
                     continue;
@@ -322,6 +345,7 @@ pub fn finish(
                     run.know_a_part();
                 }
                 radio.write(Radio::Built(thing.kind));
+                shows.write(ShowsOff(id));
                 thing.place.pos(thing.kind)
             }
             Socket::Job(bench) => {
@@ -376,23 +400,64 @@ pub fn finish(
         };
         cues.write(by(Cue::Boom));
         effects.jolt(9.0);
-        effects.freeze(4);
         let warm = Color::srgb(1.0, 0.82, 0.5);
+        let dust = Color::srgb(0.55, 0.5, 0.45);
         ring(&mut commands, &art, at, Layer::Train, warm, 2.2);
+        ring(&mut commands, &art, at, Layer::Train, dust, 3.4);
         spray(&mut commands, &art, at, Layer::Train, warm, 44);
-        flash(
-            &mut commands,
-            at,
-            Vec3::new(1.0, 0.8, 0.5),
-            230.0,
-            2.6,
-            0.22,
-        );
+        flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 300.0, 3.4, 0.5);
         let beside = Vec2::new(at.tile.x.clamp(0.8, TRAIN_WIDTH - 0.8), at.tile.y);
         for _ in 0..embers {
             drop_loot(&mut commands, &art, &mut chance, Loot::Ember, beside, None);
         }
     }
+}
+
+/// A new machine does once what it is there for.
+pub fn show_off(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    run: Res<Run>,
+    mut shows: MessageReader<ShowsOff>,
+    mut effects: ResMut<Effects>,
+    mut cues: MessageWriter<By>,
+    items: Query<(Entity, &Item)>,
+    mut waiting: Local<Vec<(f32, u32)>>,
+) {
+    waiting.extend(shows.read().map(|ShowsOff(id)| (SHOWS_AFTER, *id)));
+    let dt = time.delta_secs();
+    waiting.retain_mut(|(left, id)| {
+        *left -= dt;
+        if *left > 0.0 {
+            return true;
+        }
+        let Some(thing) = run.belonging(*id) else {
+            return false;
+        };
+        let at = thing.place.pos(thing.kind);
+        let brass = Color::srgb(1.0, 0.8, 0.35);
+        let (cue, color) = match thing.kind {
+            Kind::Press => (Cue::Stamps, brass),
+            Kind::Workbench => (Cue::HitsWood, Color::srgb_u8(156, 106, 67)),
+            Kind::Stand => (Cue::HitsIron, Color::srgb(1.6, 1.1, 0.5)),
+            Kind::Watchdog => (Cue::Shot(Gun::Nailer), Color::srgb(0.8, 1.6, 1.8)),
+            _ => return false,
+        };
+        cues.write(by(cue));
+        effects.jolt(3.0);
+        spray(&mut commands, &art, at, Layer::Train, color, 14);
+        if thing.kind == Kind::Watchdog {
+            let light = Vec3::new(0.5, 0.9, 1.0);
+            flash(&mut commands, at, light, 160.0, 2.0, 0.08);
+        }
+        for (entity, item) in &items {
+            if item.id == *id {
+                commands.entity(entity).insert(Trembles(0.35));
+            }
+        }
+        false
+    });
 }
 
 impl Run {

@@ -377,6 +377,16 @@ pub fn set_mood(
             *lamps = now + (wanted - now) * (speed * dt).min(1.0);
         }
     }
+    if effects.flicker > 0.0 {
+        effects.flicker -= dt;
+        let at = time.elapsed_secs();
+        let is_dark = (at * 47.0).sin() + (at * 29.0).sin() > 0.1;
+        for (car, lamps) in mood.lamps.iter_mut().enumerate() {
+            if run.is_lit(car) {
+                *lamps = if is_dark { 0.2 } else { 1.0 };
+            }
+        }
+    }
     mood.sky = Sky::at(hour).clouded(motion.storm).dimmed(outside);
     mood.indoors =
         Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour)) * outside;
