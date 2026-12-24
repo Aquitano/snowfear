@@ -708,7 +708,7 @@ fn spawn_message(column: &mut ChildSpawnerCommands, font: &Font, line: usize) {
             Presses(None),
             Plate::Note.node(),
             Node {
-                max_width: px(260),
+                max_width: px(200),
                 padding: UiRect::axes(px(7), px(2)),
                 align_items: AlignItems::Center,
                 column_gap: px(5),
@@ -1045,13 +1045,14 @@ pub fn write_readouts(
             Readout::Boiler => match run.fire.pressure {
                 ABOUT_TO_BURST.. => "It will burst. Open the valve.",
                 TOO_HOT.. => "Boiler too hot",
+                _ if run.fire.notch != Notch::Full || !run.is_burning() => "Boiler cooling down",
                 _ => "Boiler getting hot",
             }
             .into(),
             Readout::Level => format!("Level {}", run.level),
             Readout::Pinned => match run.pinned {
                 Some(wish) if wish.is_affordable(&run) => {
-                    format!("{}\nAll there, {}.", wish.name(&run), wish.place())
+                    format!("{}\n{}", wish.name(&run), wish.ready(&run))
                 }
                 Some(wish) => wish.name(&run),
                 None => "TAB: pick a recipe".into(),

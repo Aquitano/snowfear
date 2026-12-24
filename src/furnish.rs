@@ -26,12 +26,12 @@ use crate::{
 };
 
 /// How far away something can be put down, in tiles.
-const ARM: f32 = 3.4;
+pub const ARM: f32 = 3.4;
 /// Everything has to stay within this of a tile somebody can stand on.
 const WITHIN_REACH: f32 = 1.5;
 const DOORSTEP: IVec2 = KEPT_FREE[1];
 /// What is only drawn so far.
-pub const BLUEPRINT: Color = Color::srgb(0.9, 2.4, 4.2);
+pub const BLUEPRINT: Color = Color::srgb(0.25, 0.8, 2.8);
 /// Half of the room a person takes.
 const BODY: f32 = 0.3;
 
@@ -284,6 +284,14 @@ pub fn furnish(
         if !is_free || !builds {
             return;
         }
+        // What is pinned comes into the hands at once, and before anything is moved.
+        if run.unpacked.is_empty()
+            && let Some(kind) = run.pinned_plan()
+        {
+            player.placing = Some(Placing::new(What::Plan(kind)));
+            cues.write(by(Cue::PickUp));
+            return;
+        }
         let item = target.entity.and_then(|entity| items.get(entity).ok());
         match item {
             Some(item) if item.fake => {
@@ -300,12 +308,6 @@ pub fn furnish(
                     });
                     cues.write(by(Cue::PickUp));
                 }
-            }
-            // What is pinned comes into the hands at once.
-            None if run.pinned_plan().is_some() && run.unpacked.is_empty() => {
-                let plan = run.pinned_plan().map(|kind| Placing::new(What::Plan(kind)));
-                player.placing = plan;
-                cues.write(by(Cue::PickUp));
             }
             None => {
                 menu.open(MenuKind::Build, &run);

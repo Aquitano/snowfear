@@ -19,7 +19,7 @@ use crate::{
     run::{Journey, LEG_SECONDS, Run, Screen},
     sky::{Sky, daylight},
     sound::{By, Cue, by},
-    stops::{AtStop, indoors, spawn_stop},
+    stops::{AtStop, SHOWS_FLARES_AT, indoors, spawn_stop},
     view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
 
@@ -266,6 +266,11 @@ fn step_leg(
     run.journey = Journey::Docked(to);
     run.deal_forks();
     banner.show(to.name(), to.about());
+    if run.trips == SHOWS_FLARES_AT {
+        say.write(Say::new(
+            "A flare burns out there. They stay out of its light.",
+        ));
+    }
     match eaten {
         Stolen { coal: 0, wood: 0 } => {}
         Stolen { coal: 0, wood } => {

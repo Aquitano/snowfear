@@ -6,8 +6,10 @@ use std::time::Duration;
 use bevy::{ecs::schedule::SingleThreadedExecutor, prelude::*, time::TimeUpdateStrategy};
 
 use crate::{
+    arms::Item,
     art::{Art, models::FLOOR},
     fire::Fire,
+    flare::BurningFlare,
     iso::Pos,
     journey::Motion,
     legacy::Legacy,
@@ -233,6 +235,33 @@ fn what_is_broken_open_outside_comes_home() {
     game.wait(4.0);
     assert!(game.run().me.bag.is_empty());
     assert!(game.run().coal > coal);
+}
+
+/// The second stop shows what a flare does before the player owns one.
+#[test]
+fn nothing_steps_into_the_light_of_a_flare() {
+    let mut game = Game::at_the_halt();
+    game.run().trips = 0;
+    game.run().depart(Stop::Post);
+    game.run().fire = Fire::burning(500.0);
+    game.wait_until(90.0, |game| {
+        game.run().journey == Journey::Docked(Stop::Post)
+    });
+    assert_eq!(game.run().me.flares, 0);
+    game.put(Vec2::new(8.0, 6.6), 0.0, false);
+    for _ in 0..200 {
+        game.wait(0.1);
+        game.run().warm(100.0);
+        let world = game.0.world_mut();
+        let mut lights = world.query_filtered::<&Pos, With<BurningFlare>>();
+        let light = lights.single(world).unwrap().tile;
+        let mut strangers = world.query::<(&Stranger, &Pos)>();
+        for (_, at) in strangers.iter(world) {
+            assert!(at.tile.distance(light) > 3.0);
+        }
+    }
+    assert_eq!(game.run().me.flares, 3);
+    assert!(game.run().me.slots.contains(&Some(Item::Flare)));
 }
 
 /// The hands never fire, and the weapon never works.

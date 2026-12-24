@@ -13,6 +13,7 @@ use bevy::{
 use crate::{
     art::{SOLID, models::FLOOR, raster},
     hud::pointer::{Pointer, read_pointer},
+    interact::Action,
     iso::{Layer, Pos, project, set_place, unproject},
     menu::Menu,
     own::Own,
@@ -125,7 +126,8 @@ fn mark(
     let Some((source, source_anchor, place, source_pos)) = own
         .target
         .entity
-        .filter(|_| is_shown)
+        // A blueprint glows by itself.
+        .filter(|_| is_shown && own.target.action != Some(Action::Plan))
         .and_then(|entity| marked.get(entity).ok())
         // Something half finished has no outline of its own.
         .filter(|(source, ..)| source.rect.is_none() && source.color.alpha() > 0.0)

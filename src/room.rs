@@ -12,6 +12,7 @@ use crate::{
     haunt::{Disguise, Haunt, Intruder},
     interact::Action,
     iso::{Layer, Nudge, Pos},
+    journey::Motion,
     lamps::{Soft, ThroughWindows},
     own::Own,
     ride::{Late, Ride},
@@ -110,6 +111,7 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
 
     for car in 0..CARS {
         spawn_car(commands, art, car);
+        spawn_spills(commands, car);
     }
     for car in 0..TRAIN_CARS as usize {
         spawn_closed_car(commands, art, car);
@@ -265,6 +267,39 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
             halo: None,
         },
     ));
+}
+
+/// What falls out of the lit windows onto the walls of a tunnel.
+#[derive(Component)]
+pub struct Spill(usize);
+
+fn spawn_spills(commands: &mut Commands, car: usize) {
+    for (x, y) in [(-1.3, 2.4), (-1.3, 6.6), (5.3, 4.6)] {
+        commands.spawn((
+            crate::InRun,
+            Spill(car),
+            Pos::new(x, car_start(car) + y, FLOOR + 22.0),
+            Layer::Train,
+            Visibility::default(),
+            Soft,
+            Glow {
+                color: LAMP_COLOR,
+                radius: 118.0,
+                power: 0.0,
+                flicker: 0.04,
+                lift: 0.0,
+                in_train: false,
+                halo: None,
+            },
+        ));
+    }
+}
+
+pub fn spill_light(run: Res<Run>, motion: Res<Motion>, mut spills: Query<(&Spill, &mut Glow)>) {
+    for (Spill(car), mut glow) in &mut spills {
+        let is_lit = *car < run.cars_open && run.is_lit(*car);
+        glow.power = if is_lit { 0.75 * motion.darkness } else { 0.0 };
+    }
 }
 
 /// What a car looks like while nobody is in it, or while it is still locked.

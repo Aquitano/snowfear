@@ -8,6 +8,7 @@ use crate::{
     effects::{Banner, Cloud, Effects, Particle, Say, flash, ring, spray},
     haunt::Haunt,
     iso::{Layer, Nudge, Pos},
+    journey::arrives_in,
     learn::{Perk, Recipe},
     player::{Player, hurt},
     run::{Journey, Run},
@@ -369,13 +370,14 @@ pub fn burn(
         match news {
             FireNews::GoesOut => {
                 cues.write(by(Cue::FireOut));
-                let moves = matches!(run.journey, Journey::Leg { .. });
                 banner.warn(
                     "The fire is out",
-                    if moves {
-                        "The train stops. It gets cold and dark."
-                    } else {
-                        "It gets cold and dark in here."
+                    match run.journey {
+                        Journey::Leg { .. } if arrives_in(&run).is_none() => {
+                            "The train stops. It gets cold and dark."
+                        }
+                        Journey::Leg { .. } => "The train only just rolls to the stop.",
+                        _ => "It gets cold and dark in here.",
                     },
                 );
             }
@@ -395,9 +397,7 @@ pub fn burn(
             }
             FireNews::TooHot => {
                 cues.write(by(Cue::BoilerWarns));
-                say.write(Say::new(
-                    "The boiler gets too hot. Turn it down or open the red valve.",
-                ));
+                say.write(Say::new("The boiler gets too hot. Turn it down."));
             }
             FireNews::AboutToBurst => {
                 cues.write(by(Cue::BoilerWarns));

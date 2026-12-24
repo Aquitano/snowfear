@@ -159,19 +159,19 @@ static PRESS: Make = Make {
     ..found(
         Look::Press,
         "press",
-        "Round press",
+        "Cartridge press",
         &[("It smells of hot iron.", "It smells of breath.")],
     )
 };
 static STAND: Make = Make {
     cost: cost(5, 9),
-    about: "Better barrels, drums and rounds for every gun.",
+    about: "Makes parts that fit on a gun.",
     size: LONG,
     comfort: 0.0,
     ..found(
         Look::GunStand,
-        "gun stand",
-        "Gun stand",
+        "gun vice",
+        "Gun vice",
         &[("Four hooks for guns.", "Four hooks. They close a little.")],
     )
 };

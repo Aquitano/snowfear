@@ -200,7 +200,7 @@ pub struct Stranger {
 
 const SIGHT: f32 = 7.0;
 const LOSES_SIGHT: f32 = 14.0;
-const FLARE_FEAR: f32 = 4.0;
+const FLARE_FEAR: f32 = 4.4;
 /// How far away fresh blood draws it.
 const SMELLS_BLOOD: f32 = 9.0;
 const RUSHES: f32 = 8.0;

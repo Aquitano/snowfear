@@ -191,6 +191,27 @@ pub fn drop_loot(
     }
 }
 
+/// Puts something on the snow of a stop, where it waits for whoever comes by.
+pub fn lay_down(commands: &mut Commands, art: &Art, loot: Loot, tile: Vec2) {
+    commands.spawn((
+        crate::InRun,
+        AtStop,
+        Drop {
+            loot,
+            push: Vec2::ZERO,
+            rise: 0.0,
+            floor: 0.0,
+            rests: 0.0,
+            comes: false,
+            shine: 0.0,
+        },
+        Pos { tile, height: 0.0 },
+        Side::Snow.layer(),
+        Nudge(0.2),
+        art.sprite(loot_look(loot)),
+    ));
+}
+
 /// A blow against everything rich in reach. Says whether it hit something.
 pub fn strike(
     commands: &mut Commands,

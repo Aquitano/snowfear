@@ -56,6 +56,17 @@ impl Wish {
         }
     }
 
+    /// What to do once all pieces are there.
+    pub fn ready(self, run: &Run) -> &'static str {
+        match self {
+            Wish::Build(_) if run.pinned_plan().is_none() => "Drawn. Hold E.",
+            Wish::Build(_) => "Ready. Press B.",
+            Wish::Make(recipe) if recipe.bench() == Kind::Stand => "Ready. Use the vice.",
+            Wish::Make(_) => "Ready. Use the bench.",
+            Wish::Door => "Ready. Use its door.",
+        }
+    }
+
     pub fn look(self) -> Look {
         match self {
             Wish::Build(kind) => kind.make().look,

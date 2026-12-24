@@ -9,10 +9,12 @@ use crate::{
         palette::*,
         raster::{self, DIGITS, tone},
     },
+    flare::light_flare,
+    ground::Side,
     iso::{Layer, Nudge, Pos, project},
     lamps::Soft,
     learn::Perk,
-    loot::{Rich, RichKind},
+    loot::{Rich, RichKind, lay_down},
     player::Player,
     run::{Loot, Run},
     strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
@@ -866,6 +868,10 @@ pub fn spawn_stop(
         }
         return (blocked, cover);
     }
+    if run.trips == SHOWS_FLARES_AT {
+        lie_in_the_light(commands, art, offset);
+        return (blocked, cover);
+    }
     let rank = run.trips / 3;
     let crowd = match run.trips {
         0 => vec![Breed::Crawler],
@@ -882,6 +888,40 @@ pub fn spawn_stop(
         commands.entity(entity).insert(AtStop);
     }
     (blocked, cover)
+}
+
+/// The second stop shows what a flare is good for before anybody has one: somebody has left one
+/// burning, and what stands around it does not come closer.
+pub const SHOWS_FLARES_AT: u32 = 1;
+const FLARE_AT: Vec2 = Vec2::new(8.5, 6.6);
+const FLARE_LASTS: f32 = 75.0;
+
+fn lie_in_the_light(commands: &mut Commands, art: &Art, offset: f32) {
+    let middle = FLARE_AT + Vec2::Y * offset;
+    light_flare(commands, art, middle, Side::Snow, FLARE_LASTS);
+    commands.spawn((
+        AtStop,
+        Pos {
+            tile: middle + Vec2::new(0.9, -0.4),
+            height: 0.0,
+        },
+        Layer::NearSide,
+        art.sprite(Look::CoalSack),
+    ));
+    for index in 0..3 {
+        let aside = Vec2::from_angle(index as f32 * 2.1) * 0.5;
+        lay_down(commands, art, Loot::Flare, middle + aside);
+    }
+    let around = [
+        (Breed::Walker, Vec2::new(5.2, -2.6)),
+        (Breed::Crawler, Vec2::new(5.8, 1.6)),
+        (Breed::Crawler, Vec2::new(1.0, 5.6)),
+    ];
+    for (breed, from) in around {
+        let other = new_stranger(breed, false).hunt_at_once();
+        let entity = spawn_stranger(commands, art, middle + from, 0.0, other);
+        commands.entity(entity).insert(AtStop);
+    }
 }
 
 #[cfg(test)]

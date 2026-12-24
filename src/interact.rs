@@ -9,7 +9,7 @@ use crate::{
     effects::{Effects, Say, spray},
     feed::{Mouth, next_piece},
     fire::{Notch, steam},
-    furnish::why_not,
+    furnish::{ARM, why_not},
     haunt::Haunt,
     iso::{Layer, Pos, by_place},
     learn::Perk,
@@ -217,25 +217,20 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
         },
     };
     let mut prompts: Vec<Prompt> = first.into_iter().collect();
-    if player.aboard && !player.is_threatened {
-        // Whoever has something to do there does not want to carry it away.
-        let has_work = target.mouth.is_some() || target.action == Some(Action::Stove);
-        if let Some(kind) = target.kind.filter(|_| target.thing.is_some() && !has_work) {
-            prompts.push(Prompt::press(
-                Button::Build,
-                format!("Move the {}", kind.make().name),
-            ));
-        } else if target.action.is_none() && !run.unpacked.is_empty() {
-            prompts.push(Prompt::press(Button::Build, "Put up what you found"));
-        } else if target.action.is_none()
-            && let Some(kind) = run.pinned_plan()
-        {
-            prompts.push(Prompt::press(
-                Button::Build,
-                format!("Draw the {}", kind.make().name),
-            ));
-        }
+    if !player.aboard || player.is_threatened {
+        return prompts;
     }
+    // Whoever has something to do there does not want to carry it away.
+    let has_work = target.mouth.is_some() || target.action == Some(Action::Stove);
+    let build = match (run.pinned_plan(), target.kind.filter(|_| !has_work)) {
+        _ if !run.unpacked.is_empty() && target.thing.is_none() => {
+            Some("Put up what you found".into())
+        }
+        (Some(plan), _) if !has_work => Some(format!("Draw the {}", plan.make().name)),
+        (None, Some(kind)) => Some(format!("Move the {}", kind.make().name)),
+        _ => None,
+    };
+    prompts.extend(build.map(|label| Prompt::press(Button::Build, label)));
     prompts
 }
 
@@ -254,7 +249,7 @@ pub fn placing_prompts(run: &Run, player: &Player, tile: Vec2, over: Option<Vec2
     };
     let place = placing.place(kind, player, tile, over);
     let mut prompts = vec![match why_not(run, placing, kind, place, tile) {
-        None => Prompt::press(Button::Use, format!("Put the {} here", kind.make().name)),
+        None => Prompt::press(Button::Use, "Put it here"),
         Some(reason) => Prompt::refused(Button::Use, reason),
     }];
     if !kind.make().on_the_wall {
@@ -327,12 +322,21 @@ pub fn pick_target(
         })
         .filter_map(|(entity, at, action)| {
             let away = at.tile - pos.tile;
-            let in_reach = away.length() < REACH;
+            let mouth = mouth_of(*action, items.get(entity).ok(), &run);
+            let takes_pieces =
+                mouth.is_some_and(|mouth| next_piece(&run, mouth, Cost::default()).is_ok());
+            let reach = match action {
+                Action::Plan => ARM,
+                _ => REACH,
+            };
+            let in_reach = away.length() < reach;
             let from_pointer = aim.at.map_or(2.0, |aim| aim.distance(at.tile)).min(3.0);
             let ahead = away.normalize_or_zero().dot(player.facing);
             // Things that only stand there do not take the key from the others.
             let steps_back = match action {
                 Action::Belonging | Action::Hollow => 0.7,
+                Action::Stove if run.is_burning() && !run.can_stoke() => 0.7,
+                Action::Plan if takes_pieces && run.is_burning() => -1.3,
                 _ => 0.0,
             };
             let score = away.length() - ahead * 0.45 + from_pointer * 0.3 + steps_back;
@@ -449,9 +453,7 @@ pub fn use_target(
                 say.write(Say::new(match run.fire.notch {
                     Notch::Low => format!("Fire low. Slow, and it lasts {lasts:.0} seconds."),
                     Notch::Normal => format!("Fire normal. It lasts {lasts:.0} seconds."),
-                    Notch::Full => format!(
-                        "Fire at full. Fast, and gone in {lasts:.0} seconds. Watch the boiler."
-                    ),
+                    Notch::Full => format!("Fire at full. Fast, and gone in {lasts:.0} seconds."),
                 }));
             }
         }

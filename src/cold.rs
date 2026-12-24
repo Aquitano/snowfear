@@ -159,6 +159,7 @@ pub fn feel_the_cold(
         exposure.worst = stage;
         let line = match stage {
             Stage::Warm | Stage::Chilled => return,
+            Stage::Freezing if player.aboard => "You can barely stand.",
             Stage::Freezing => "Your hands are stiff. Go in and get warm.",
             Stage::Numb => "You can't feel your feet.",
         };

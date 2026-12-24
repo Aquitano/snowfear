@@ -266,7 +266,12 @@ fn rules(app: &mut App) {
                 ride::feel_the_rails,
                 room::arrange_belongings,
                 room::swing_lamps,
-                (room::glow_with_the_fire, room::set_levers).chain(),
+                (
+                    room::glow_with_the_fire,
+                    room::spill_light,
+                    room::set_levers,
+                )
+                    .chain(),
                 // Once more, so that the prompts show what the keys will find in the next step.
                 interact::pick_target.run_if(in_state(Screen::Playing)),
                 own::look_after_own,
