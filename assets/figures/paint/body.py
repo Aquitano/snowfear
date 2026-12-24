@@ -5,7 +5,7 @@ from colours import BLACK, INK, RAMP
 from kit import CELL, Lying, grid, noise, on_screen, see, shifted, tones
 
 TORSO, HOOD, HEAD, FACE, SCARF, BAG, STRAP, RIGHT_ARM, LEFT_ARM, RIGHT_HAND, LEFT_HAND = range(11)
-RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART = range(11, 17)
+RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART, SHELL = range(11, 18)
 WAIST = 24.0
 
 
@@ -248,9 +248,9 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
     inner_f = np.array([13.8, 12.4, 9.4, 3.8, -3.2, -7.0, -8.0])
     inner_r = np.array([3.8, 6.0, 8.2, 10.4, 10.2, 6.6, 0.0])
     inner_u = np.array([44, 47.5, 52.5, 59, 65.5, 70, 71.5]) + breath
-    outer_f = np.array([15.0, 15.2, 13.2, 5.6, -6.0, -13.2, -15.8])
-    outer_r = np.array([5.4, 12.0, 16.6, 17.2, 16.8, 11.4, 0.0])
-    outer_u = np.array([40.5, 45, 50, 54.5, 55.5, 52, 49.5]) + breath
+    outer_f = np.array([15.0, 15.2, 13.2, 5.2, -5.0, -11.4, -13.4])
+    outer_r = np.array([5.4, 12.0, 16.2, 16.0, 14.6, 9.6, 0.0])
+    outer_u = np.array([40.5, 45, 50, 55, 57.5, 58, 58.0]) + breath
 
     def surface(angle, across):
         a, side = np.abs(angle), np.sign(angle)
@@ -288,6 +288,26 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
     colours = tones(fur, np.clip(value, 0.02, 0.99))
     figure.add(seen, colours, HOOD, nearer=nearer)
     return seen
+
+
+def hood_shell(figure, direction, chest, coat, breath=0.0):
+    """The hood itself, of the cloth of the coat, hanging on the back below its edge of fur."""
+    def surface(a, b):
+        low = np.clip(-np.sin(b), 0, 1)
+        # It ends in a blunt point, as a hood does that nobody wears.
+        wide = 12.2 * (1 - 0.34 * low**1.6)
+        return chest.at(np.stack([
+            -9.0 + 7.6 * np.cos(b) * np.cos(a) - 1.5 * low, wide * np.cos(b) ** 0.8 * np.sin(a),
+            54.5 + breath + np.where(np.sin(b) > 0, 8.0, 12.5) * np.sin(b)], -1))
+
+    seen = see(direction, surface, *grid(-np.pi, np.pi, -np.pi / 2, np.pi / 2, 260, 170))
+    behind = np.where(seen.u > 0, seen.u - np.pi, seen.u + np.pi)
+    level = np.interp(seen.v, [-np.pi / 2, -0.62, 0.2, np.pi / 2], [2, 1, 0, -1])
+    puff = np.floor(level).astype(int)
+    seam = seams(seen, puff) | seams(seen, (behind > 0).astype(int))
+    seen.u, seen.v = seen.u * 10, seen.v * 10
+    colours = down_filled(seen, puff, level % 1, seam, 71, dim=0.03, ramp=coat)
+    figure.add(seen, colours, SHELL, nearer=3.0)
 
 
 def scarf(figure, direction, chest, wool, breath=0.0):

@@ -32,17 +32,17 @@ GUNS = {
         ....dddddddddk........
         ....kddddddkk.........""", (6, 10), [1.6, 2.6, 3.2, 3.4, 3.4, 3.2, 2.4, 1.8, 1.6, 1.8, 1.8, 1.8, 1.8, 1.8, 2.0, 1.8]),
     "sawn_off": ("""
-        ............k................kk
-        ..........dmmsmmmmsmmmmmsmmmmmk
-        .........dmmmmmmmmmmmmmmmmmmmdd
-        ........ddmdddkkkkkkkkkkkkkkkdd
-        ....WWWwddmmddWWWWWWWWWdddddddk
-        ..WWWwwwwddddwWwwWwwwWwb.......
-        .WWwwwwwwbkkdbwwwwwwwwb........
-        WWwwwwwbb.k.kkbbbbbbbb.........
-        Wwwwwbb...kkkk.................
-        wwwbb..........................
-        bbb............................""", (8, 6), [0.6, 2.8, 3.0, 2.8, 2.6, 2.2, 2.0, 1.8, 1.6, 1.4, 1.2]),
+        ............k.....................k
+        ..........dmmmmmmmmmmmmmmmmmmmmmmmm
+        .........dmmmmmmmmmsmmmmmmmsmmmmmmm
+        ........ddmdddddddddddddddddddddddm
+        ....WWWwddmmdkddddddddddddddddddddd
+        ..WWWwwwwddddWWWWWWWWWWWb..........
+        .WWwwwwwwbkkdwwWwwwwWwwwb..........
+        WWwwwwwbb.k.kbwwwwwwwwbb...........
+        Wwwwwbb...kkkkbbbbbbbb.............
+        wwwbb..............................
+        bbb................................""", (8, 6), [0.6, 3.6, 4.0, 4.0, 3.4, 2.8, 2.4, 2.0, 1.6, 1.4, 1.2]),
     "rifle": ("""
         .................k................................k..
         ...............dmmsmdd...........................kk..
@@ -58,7 +58,8 @@ GUNS = {
 }  # fmt: skip
 
 
-BORES = {"nail_gun": [0], "sawn_off": [-1.5, 1.5], "rifle": [0]}
+# The bores in the front end: how far aside, in which row, how wide. Two barrels have a groove between.
+BORES = {"nail_gun": ([0], 4, 1.1), "sawn_off": ([-2.0, 2.0], 2.6, 1.35), "rifle": ([0], 3, 1.0)}
 
 
 def gun(figure, direction, name, grip, way):
@@ -79,6 +80,7 @@ def gun(figure, direction, name, grip, way):
     lighter[int(RAMP["jacket"][1])] = int(WOOD[0])
     top = (rows == 0) | (drawn[np.maximum(rows - 1, 0), columns] < 0)
     clouds = []
+    asides, bore, wide = BORES[name]
     for sa in steps:
         for sb in steps:
             # The two flat sides, then the upper edge of whatever has nothing above it.
@@ -86,10 +88,18 @@ def gun(figure, direction, name, grip, way):
                 clouds.append((columns + sa, rows + sb, sign * half, colour))
             shine = np.array([lighter.get(int(c), int(c)) for c in colour])
             for across in np.linspace(-1, 1, 14):
-                clouds.append((columns[top] + sa, rows[top] + 0.0, across * half[top], shine[top]))
+                tone = shine[top]
+                if len(asides) > 1:
+                    barrel = (rows[top] <= 2) & (columns[top] > column + 4)
+                    tone = np.where(barrel & (abs(across) < 0.16), INK, np.where(barrel, np.where((abs(across) > 0.4) & (abs(across) < 0.62), STEEL[1], STEEL[0]), tone))
+                clouds.append((columns[top] + sa, rows[top] + 0.0, across * half[top], tone))
             # The front end.
             last = columns == np.array([columns[rows == r].max() for r in rows])
-            clouds.append((columns[last] + 1.0, rows[last] + sb, (sa * 2 - 1) * half[last], np.where(np.isin(colour[last], STEEL), STEEL[0], colour[last])))
+            for sc in np.linspace(-1, 1, 9):
+                aside, height = sc * half[last], rows[last] + sb
+                hole = np.any([np.hypot(aside - a, height - bore - 0.5) < wide for a in asides], axis=0)
+                front = np.where(np.isin(colour[last], STEEL), STEEL[1], colour[last])
+                clouds.append((columns[last] + 1.0, height, aside, np.where(hole & (columns[last] > column + 8), BLACK, front)))
     along, down, across, colour = (np.concatenate(part) for part in zip(*clouds))
     offset = (along - column - 0.5)[:, None] * way + across[:, None] * side + (row + 0.5 - down)[:, None] * up
     screen = on_screen(direction, np.asarray(grip, float), offset)
@@ -99,11 +109,6 @@ def gun(figure, direction, name, grip, way):
     at = (y[keep][order], x[keep][order])
     out.mask[at], out.depth[at], picked[at] = True, depth[keep][order], colour[keep][order]
     figure.add(out, picked, WEAPON)
-    # The bore, two of them side by side in the shotgun.
-    if direction == 0:
-        for aside in BORES[name]:
-            x, y, _ = on_screen(direction, np.asarray(grip, float), (drawn.shape[1] - column) * way + (row - 1.5) * up + aside * side)
-            figure.cells[int(y), int(x)] = BLACK
     muzzle = on_screen(direction, np.asarray(grip, float), (drawn.shape[1] - column) * way + (row - 2) * up)
     return muzzle
 

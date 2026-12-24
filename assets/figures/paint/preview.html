@@ -10,11 +10,11 @@
   b { color: #dfe7e7; font-weight: normal; }
 </style>
 <canvas id="view" width="640" height="400"></canvas>
-<p><b>WASD</b> walk &nbsp; <b>mouse</b> aim &nbsp; <b>1</b> pry bar &nbsp; <b>2</b> nail gun &nbsp; <b>3</b> sawn-off &nbsp; <b>4</b> rifle &nbsp; <b>0</b> empty hands &nbsp; <b>click</b> strike or shoot &nbsp; <b>E</b> throw coal &nbsp; <b>Shift</b> dash</p>
+<p><b>WASD</b> walk &nbsp; <b>mouse</b> aim &nbsp; <b>1</b> pry bar &nbsp; <b>2</b> nail gun &nbsp; <b>3</b> sawn-off &nbsp; <b>4</b> rifle &nbsp; <b>0</b> empty hands &nbsp; <b>5</b> <b>6</b> other person &nbsp; <b>click</b> strike or shoot &nbsp; <b>E</b> throw coal &nbsp; <b>Shift</b> dash</p>
 <p id="state"></p>
 <script>
 const FIGURES = /*FIGURES*/null;
-const SHEETS = { people: "/*PEOPLE*/", weapons: "/*WEAPONS*/" };
+const SHEETS = /*SHEETS*/null;
 
 const view = document.getElementById("view");
 const pen = view.getContext("2d");
@@ -35,13 +35,14 @@ function load(source) {
   image.src = source;
   return image;
 }
-const people = load(SHEETS.people);
-const weapons = load(SHEETS.weapons);
+const NAMES = Object.keys(FIGURES.people);
+const people = Object.fromEntries(NAMES.map((name) => [name, load(SHEETS.people[name])]));
+const weapons = Object.fromEntries(NAMES.map((name) => [name, load(SHEETS.weapons[name])]));
 
 const keys = new Set();
 const mouse = { x: 440, y: 240 };
 const player = {
-  x: 0, y: 0, walked: 0, facing: 1, moving: 0, weapon: "pry_bar",
+  x: 0, y: 0, walked: 0, facing: 1, moving: 0, weapon: "pry_bar", name: NAMES[0],
   action: null, since: 0, dash: 0, shots: [],
 };
 
@@ -49,6 +50,8 @@ addEventListener("keydown", (event) => {
   keys.add(event.code);
   const digit = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(event.code);
   if (digit >= 0) player.weapon = WEAPONS[digit];
+  const other = { Digit5: -1, Digit6: 1 }[event.code];
+  if (other) player.name = NAMES[(NAMES.indexOf(player.name) + other + NAMES.length) % NAMES.length];
   if (event.code === "Digit0") player.weapon = null;
   if (event.code === "KeyE") act("throw");
   if (event.code.startsWith("Shift") && player.dash <= 0) player.dash = 0.22;
@@ -107,12 +110,19 @@ function step(dt) {
   player.shots = player.shots.filter((shot) => (shot.left -= dt) > 0);
 }
 
-function stance(now) {
+/** Hands and weapons of the person, or those that hold for everybody. */
+function own() {
+  return FIGURES.by_person[player.name] ?? FIGURES;
+}
+
+function stance(now, walking) {
   if (player.action === "throw") return "hands_forward";
   if (player.action === "strike") {
     return player.since < 0.14 ? "strike_1" : player.since < 0.24 ? "strike_2" : "strike_3";
   }
   if (AIMING[player.weapon]) return AIMING[player.weapon];
+  // With nothing to aim, the arms swing with the legs.
+  if (walking) return `carry_walk_${walking}`;
   return Math.floor(now / 1100) % 2 ? "breathing" : "idle";
 }
 
@@ -137,15 +147,17 @@ function cell(sheet, column, row, width, height, x, y, mirrored) {
 }
 
 function columnOf(name) {
+  const swinging = /^carry_walk_(\d)$/.exec(name);
+  if (swinging) return FIGURES.carry_walk.first_column + Number(swinging[1]) - 1;
   return FIGURES.legs.length + FIGURES.upper.indexOf(name);
 }
 
 function picture(name) {
-  return FIGURES.weapons.pictures.find((picture) => picture.weapon === player.weapon && picture.fits.includes(name));
+  return own().weapons.pictures.find((picture) => picture.weapon === player.weapon && picture.fits.includes(name));
 }
 
 function shoot() {
-  const held = picture(stance(0));
+  const held = picture(stance(0, 0));
   if (!held) return;
   const [row, mirrored] = AROUND[player.facing];
   const direction = FIGURES.directions[row];
@@ -178,9 +190,10 @@ function draw(now) {
 
   const under = legs();
   const [legRow, legMirrored] = AROUND[under.way];
-  cell(people, under.column, legRow, CELL_W, CELL_H, left, top, legMirrored);
+  cell(people[player.name], under.column, legRow, CELL_W, CELL_H, left, top, legMirrored);
 
-  const name = stance(now);
+  const walks = under.column >= 1 && under.column <= FIGURES.walk.frames;
+  const name = stance(now, walks ? under.column : 0);
   const [row, mirrored] = AROUND[player.facing];
   const direction = FIGURES.directions[row];
   let [moveX, moveY] = FIGURES.upper_moves[FIGURES.directions[legRow]][under.column];
@@ -189,15 +202,15 @@ function draw(now) {
   const side = mirrored ? -1 : 1;
   const back = [[0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]][row];
   moveX += kick * back[0] * side; moveY += kick * back[1];
-  cell(people, columnOf(name), row, CELL_W, CELL_H, left + moveX, top + moveY, mirrored);
+  cell(people[player.name], columnOf(name), row, CELL_W, CELL_H, left + moveX, top + moveY, mirrored);
 
   const held = picture(name);
-  const hand = FIGURES.hands[name][direction].at;
+  const hand = own().hands[name][direction].at;
   if (held) {
     const [gx, gy] = held.grip[direction];
     // The grip of the picture goes on the hand. Mirrored, both are counted from the other edge.
     const x = mirrored ? left + (CELL_W - hand[0]) - (WEAPON_W - gx) : left + hand[0] - gx;
-    cell(weapons, held.column, row, WEAPON_W, WEAPON_H, x + moveX, top + hand[1] - gy + moveY, mirrored);
+    cell(weapons[player.name], held.column, row, WEAPON_W, WEAPON_H, x + moveX, top + hand[1] - gy + moveY, mirrored);
   }
   for (const shot of player.shots) {
     const handX = left + (mirrored ? CELL_W - hand[0] : hand[0]) + moveX, handY = top + hand[1] + moveY;
@@ -211,7 +224,7 @@ function draw(now) {
     pen.lineTo(fromX + shot.dx / length * 90 * SCALE, fromY + shot.dy / length * 90 * SCALE); pen.stroke();
   }
   document.getElementById("state").textContent =
-    `aims ${FIGURES.directions[row]}${mirrored ? " (mirrored)" : ""} · legs ${FIGURES.legs[under.column]} · upper ${name} · ${player.weapon ?? "empty hands"}`;
+    `${player.name} · aims ${FIGURES.directions[row]}${mirrored ? " (mirrored)" : ""} · legs ${FIGURES.legs[under.column]} · upper ${name} · ${player.weapon ?? "empty hands"}`;
 }
 
 let last = performance.now();
@@ -221,6 +234,6 @@ function frame(now) {
   draw(now);
   requestAnimationFrame(frame);
 }
-Promise.all([people.decode(), weapons.decode()]).then(() => requestAnimationFrame(frame));
+Promise.all([...Object.values(people), ...Object.values(weapons)].map((image) => image.decode())).then(() => requestAnimationFrame(frame));
 </script>
 </html>

@@ -12,6 +12,8 @@ from original import read
 
 GAITS = ["stand", *(f"walk_{i}" for i in range(1, 7)), "dash"]
 STANCES = ["idle", "breathing", "pistol", "long_gun", "strike_1", "strike_2", "strike_3", "hands_forward", "carrying", "hurt"]
+# The upper body of somebody who walks with empty hands or with the bar, one for each step of the legs.
+SWINGS_ALONG = [f"carry_walk_{i}" for i in range(1, 7)]
 SKY = 78
 CORNER_VIEW = 1  # the direction the reference is drawn from
 
@@ -165,6 +167,12 @@ BEARINGS = {
                     elbows=((-0.3, 0.8, -0.4), (0, -0.8, -0.5)), reach=(1.05, 1.05)),
 }
 
+for _step, (_ahead, _, _) in enumerate(WALK):
+    # A hand goes forward while the foot of its side goes back.
+    _right, _left = -_ahead / 10, -WALK[(_step + 3) % 6][0] / 10
+    _wrist = lambda s, side: (1.5 + 8.5 * s, side * (19.8 - 1.6 * max(s, 0)), 31.5 + 1.2 * abs(s) + 1.6 * max(s, 0))
+    BEARINGS[SWINGS_ALONG[_step]] = Bearing(right=_wrist(_right, 1), left=_wrist(_left, -1), turn=0.07 * _left, reach=(1.06, 1.06))
+
 
 def hold(figure, view, weapon, grip, swing):
     if weapon == "pry_bar":
@@ -193,7 +201,7 @@ def paint_upper(figure, view, person, stance, weapon=None, bearing=None, from_re
     """Paints the upper body. Returns where the right hand holds something and the far end of the weapon."""
     bearing = bearing or BEARINGS[stance]
     if not isinstance(view, Lying) and bearing.turn <= 0.2:
-        bearing = opened(bearing, OPEN.get(view, 0.0), stance in ("idle", "breathing"))
+        bearing = opened(bearing, OPEN.get(view, 0.0), stance in ("idle", "breathing", *SWINGS_ALONG))
     chest = body.Frame(bearing.shift, bearing.turn, bearing.lean, bearing.tip)
     breath = bearing.breath
     body.torso(figure, view, chest, person.coat, breath)
@@ -206,6 +214,7 @@ def paint_upper(figure, view, person, stance, weapon=None, bearing=None, from_re
         if person.wool:
             body.scarf(figure, view, chest, person.wool, breath)
         if person.fur:
+            body.hood_shell(figure, view, chest, person.coat, breath)
             body.hood(figure, view, chest, person.fur, breath)
         body.skull(figure, view, head)
         body.cap(figure, view, head)

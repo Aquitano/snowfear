@@ -4,26 +4,21 @@
 # ///
 """Reads the people off assets/survivors/reference.png and paints them from every side.
 
-`uv run assets/figures/paint/make.py` writes assets/figures: a sheet for each person of people.py, the
-weapons, figures.json, and the pictures to look at them. It stops when a figure breaks a rule of the
-sheets.
+`uv run assets/figures/paint/make.py [name ...]` paints the people of people.py, all or those that are
+named, and writes assets/figures: the sheet of each, the weapons cut to fit his hands, figures.json, and
+the pictures to look at them. It stops when a figure breaks a rule of the sheets.
 """
 import base64
 import json
-import os
-from concurrent.futures import ProcessPoolExecutor
+import sys
 from pathlib import Path
-
-# The work is shared out by cell, so the libraries need no threads of their own.
-os.environ.setdefault("OMP_NUM_THREADS", "1")
-os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
 import numpy as np
 from PIL import Image
 
 import figures
 from colours import picture
-from figures import GAITS, STANCES, moved
+from figures import GAITS, STANCES, SWINGS_ALONG, moved
 from kit import CELL, DIRECTIONS, FEET
 from original import REFERENCE, STEP
 from people import PEOPLE
@@ -41,41 +36,27 @@ HELD = [
     ("nail_gun", ["pistol"]),
     ("sawn_off", ["long_gun"]),
     ("rifle", ["long_gun"]),
+    *(("pry_bar", [stance]) for stance in SWINGS_ALONG),
 ]
+# The columns of the upper body: the poses, then the arms that swing, behind the one who lies dead.
+ALL_STANCES = STANCES + SWINGS_ALONG
 DUSK, SNOW, CAR = (0x34, 0x3C, 0x4E, 255), (0xA9, 0xB8, 0xC1, 255), (0x17, 0x22, 0x2A, 255)
-
-
-def paint(job):
-    kind, person, direction, what = job
-    if kind == "legs":
-        return figures.legs(person, direction, what)
-    if kind == "upper":
-        return figures.upper(person, direction, what)
-    if kind == "held":
-        weapon, stances = HELD[what]
-        return figures.upper(person, direction, stances[0], weapon)
-    return figures.fallen(person)
 
 
 class Set:
     """All cells of one person."""
 
-    def __init__(self, person, pool):
+    def __init__(self, person):
         rows = range(len(DIRECTIONS))
-        jobs = [("legs", person, d, gait) for d in rows for gait in GAITS]
-        jobs += [("upper", person, d, stance) for d in rows for stance in STANCES]
-        jobs += [("held", person, d, index) for d in rows for index in range(len(HELD))]
-        jobs += [("fallen", person, 0, None)]
-        done = dict(zip([(kind, d, what) for kind, _, d, what in jobs], pool.map(paint, jobs)))
         self.person = person
-        self.legs = {(d, g): done["legs", d, g] for d in rows for g in GAITS}
-        self.upper = {(d, s): done["upper", d, s] for d in rows for s in STANCES}
-        self.fallen = done["fallen", 0, None]
+        self.legs = {(d, g): figures.legs(person, d, g) for d in rows for g in GAITS}
+        self.upper = {(d, s): figures.upper(person, d, s) for d in rows for s in ALL_STANCES}
+        self.fallen = figures.fallen(person)
         # A weapon is what is different once he holds it: cut by the hands and the body in front.
         self.held = {}
         for d in rows:
-            for index, (_, stances) in enumerate(HELD):
-                armed, grip, tip = done["held", d, index]
+            for index, (weapon, stances) in enumerate(HELD):
+                armed, grip, tip = figures.upper(person, d, stances[0], weapon)
                 bare = self.upper[d, stances[0]][0]
                 self.held[d, index] = np.where(armed != bare, armed, -1), grip, tip
 
@@ -93,10 +74,12 @@ class Set:
         return cells
 
     def sheet(self):
-        columns = len(GAITS) + len(STANCES) + 1
+        columns = len(GAITS) + len(STANCES) + 1 + len(SWINGS_ALONG)
         cells = np.full((CELL * len(DIRECTIONS), CELL * columns), -1)
         for d in range(len(DIRECTIONS)):
-            row = [self.legs[d, g] for g in GAITS] + [self.upper[d, s][0] for s in STANCES] + ([self.fallen] if d == 0 else [])
+            dead = self.fallen if d == 0 else np.full((CELL, CELL), -1)
+            row = [self.legs[d, g] for g in GAITS] + [self.upper[d, s][0] for s in STANCES]
+            row += [dead] + [self.upper[d, s][0] for s in SWINGS_ALONG]
             for column, cell in enumerate(row):
                 cells[d * CELL : (d + 1) * CELL, column * CELL : (column + 1) * CELL] = cell
         return cells
@@ -129,31 +112,20 @@ def whole(at):
     return [int(np.floor(v + 0.5)) for v in at[:2]]
 
 
-def description(sets):
-    first = sets[0]
+def holds(person_set, image):
+    """Where the hands of one person are, and the weapons that are cut to fit them."""
     d_of = list(enumerate(DIRECTIONS))
     in_wide = lambda at: [v + MARGIN for v in whole(at)]
     return {
-        "about": "A person is drawn in three steps: the cell of the legs, on it the cell of the upper body moved by upper_moves of the legs, on that the picture of the weapon with its grip on the hand. Pictures of weapons are cut where the body is in front of them, so they always go on top. Pixels are counted in the sheets, of which `scale` make one pixel of the world.",
-        "scale": 2,
-        "cell": [CELL, CELL],
-        "feet": list(FEET),
-        "directions": DIRECTIONS,
-        "legs": GAITS,
-        "upper": STANCES,
-        "dead": {"column": len(GAITS) + len(STANCES), "row": 0},
-        "walk": {"frames": 6, "world_pixels": figures.STEP, "tiles": figures.STEP / 16},
-        "people": {s.person.name: f"{s.person.name}.png" for s in sets},
-        "upper_moves": {name: [figures.upper_move(d, g) for g in GAITS] for d, name in d_of},
-        "hands": {s: {name: {"at": whole(first.upper[d, s][1]), "behind": False} for d, name in d_of} for s in STANCES},
+        "hands": {s: {name: {"at": whole(person_set.upper[d, s][1]), "behind": False} for d, name in d_of} for s in ALL_STANCES},
         "weapons": {
-            "image": "weapons.png",
+            "image": image,
             "cell": [WIDE, WIDE],
             "pictures": [
                 {
                     "column": index, "weapon": weapon, "fits": stances,
-                    "grip": {name: in_wide(first.held[d, index][1]) for d, name in d_of},
-                    "tip": {name: in_wide(first.held[d, index][2]) for d, name in d_of},
+                    "grip": {name: in_wide(person_set.held[d, index][1]) for d, name in d_of},
+                    "tip": {name: in_wide(person_set.held[d, index][2]) for d, name in d_of},
                 }
                 for index, (weapon, stances) in enumerate(HELD)
             ],
@@ -161,9 +133,29 @@ def description(sets):
     }  # fmt: skip
 
 
+def description(people, first, others):
+    """What the game has to know. `first` holds for everybody who has no entry of his own in `others`."""
+    return {
+        "about": "A person is drawn in three steps: the cell of the legs, on it the cell of the upper body moved by upper_moves of the legs, on that the picture of the weapon with its grip on the hand. Pictures of weapons are cut where the body is in front of them, so they always go on top. Pixels are counted in the sheets, of which `scale` make one pixel of the world. Walking with empty hands or the pry bar, the arms swing with the legs: walk_n goes with carry_walk_n. Hands and weapons are those of by_person where he has an entry there.",
+        "scale": 2,
+        "cell": [CELL, CELL],
+        "feet": list(FEET),
+        "directions": DIRECTIONS,
+        "legs": GAITS,
+        "upper": STANCES,
+        "dead": {"column": len(GAITS) + len(STANCES), "row": 0},
+        "carry_walk": {"first_column": len(GAITS) + len(STANCES) + 1, "frames": len(SWINGS_ALONG)},
+        "walk": {"frames": 6, "world_pixels": figures.STEP, "tiles": figures.STEP / 16},
+        "people": {name: f"{name}.png" for name in people},
+        "upper_moves": {name: [figures.upper_move(d, g) for g in GAITS] for d, name in enumerate(DIRECTIONS)},
+        **first,
+        "by_person": others,
+    }
+
+
 def as_text(value, depth=0):
     """JSON with a line for each entry of the two outer levels, so that a change can be read."""
-    if depth > 1 or not isinstance(value, dict):
+    if not isinstance(value, dict):
         return json.dumps(value)
     pad = "  " * (depth + 1)
     lines = []
@@ -171,7 +163,9 @@ def as_text(value, depth=0):
         if key == "pictures":
             text = "[\n" + ",\n".join(f"{pad}  {json.dumps(entry)}" for entry in inner) + f"\n{pad}]"
         else:
-            text = as_text(inner, depth + 1) if key in ("hands", "weapons", "upper_moves") else json.dumps(inner)
+            nested = isinstance(inner, dict) and any(isinstance(v, (dict, list)) for v in inner.values())
+            # The points of one pose are one line.
+            text = as_text(inner, depth + 1) if nested and key not in ALL_STANCES else json.dumps(inner)
         lines.append(f"{pad}{json.dumps(key)}: {text}")
     return "{\n" + ",\n".join(lines) + "\n" + "  " * depth + "}"
 
@@ -210,7 +204,7 @@ def comparison(person_set):
 
 def overview(person_set):
     """Every direction in a row: standing, walking, each weapon, the blow, and the other poses."""
-    poses = [("stand", "idle", None)] + [(f"walk_{i}", "idle", None) for i in range(1, 7)]
+    poses = [("stand", "idle", None)] + [(f"walk_{i}", f"carry_walk_{i}", None) for i in range(1, 7)]
     poses += [("stand", "idle", 0), ("stand", "pistol", 4), ("stand", "long_gun", 5), ("stand", "long_gun", 6)]
     poses += [("stand", "strike_1", 1), ("walk_1", "strike_2", 2), ("walk_2", "strike_3", 3)]
     poses += [("stand", s, None) for s in ("hands_forward", "carrying", "hurt")] + [("dash", "idle", None)]
@@ -225,27 +219,60 @@ def overview(person_set):
     return enlarged(out, 2)
 
 
-def page(first, text):
+def everybody(names):
+    """All of them standing side by side, a row for each direction."""
+    step, tall, foot = 82, 112, 96
+    out = on(DUSK, (step * len(names), tall * len(DIRECTIONS)))
+    for column, name in enumerate(names):
+        sheet = Image.open(OUT / f"{name}.png")
+        for d in range(len(DIRECTIONS)):
+            for cell in (0, len(GAITS)):
+                x, y = cell * CELL + FEET[0] - step // 2, d * CELL + FEET[1] - foot
+                out.alpha_composite(sheet.crop((x, y, x + step, y + tall)), (column * step, d * tall))
+    return enlarged(out, 3)
+
+
+def page(names, text):
     inside = lambda name: "data:image/png;base64," + base64.b64encode((OUT / name).read_bytes()).decode()
-    template = (HERE / "preview.html").read_text()
-    return template.replace("/*FIGURES*/null", text).replace("/*PEOPLE*/", inside(f"{first}.png")).replace("/*WEAPONS*/", inside("weapons.png"))
+    weapons = {name: inside(weapons_of(name)) for name in names}
+    sheets = {"people": {name: inside(f"{name}.png") for name in names}, "weapons": weapons}
+    return (HERE / "preview.html").read_text().replace("/*FIGURES*/null", text).replace("/*SHEETS*/null", json.dumps(sheets))
+
+
+def weapons_of(name):
+    return "weapons.png" if name == PEOPLE[0].name else f"weapons/{name}.png"
 
 
 def main():
-    with ProcessPoolExecutor(4) as pool:
-        sets = [Set(person, pool) for person in PEOPLE]
-    for person_set in sets:
-        print(person_set.check())
-        name = person_set.person.name
+    wanted = sys.argv[1:] or [person.name for person in PEOPLE]
+    file = OUT / "figures.json"
+    known = json.loads(file.read_text()) if file.exists() else {}
+    first, others = {key: known.get(key) for key in ("hands", "weapons")}, known.get("by_person", {})
+    for folder in ("weapons", "compare"):
+        (OUT / folder).mkdir(exist_ok=True)
+    for person in PEOPLE:
+        name = person.name
+        if name not in wanted:
+            continue
+        person_set = Set(person)
+        print(person_set.check(), flush=True)
         Image.fromarray(picture(person_set.sheet())).save(OUT / f"{name}.png", optimize=True)
-        overview(person_set).save(OUT / f"{name}-preview.png", optimize=True)
-    # Everybody holds things in the same places, so the weapons are cut once, for the first.
-    Image.fromarray(picture(sets[0].weapons())).save(OUT / "weapons.png", optimize=True)
-    comparison(sets[0]).save(OUT / "compare.png", optimize=True)
-    text = as_text(description(sets))
+        Image.fromarray(picture(person_set.weapons())).save(OUT / weapons_of(name), optimize=True)
+        entry = holds(person_set, weapons_of(name))
+        if person is PEOPLE[0]:
+            first = entry
+            comparison(person_set).save(OUT / "compare.png", optimize=True)
+            overview(person_set).save(OUT / f"{name}-preview.png", optimize=True)
+        else:
+            others[name] = entry
+            comparison(person_set).save(OUT / "compare" / f"{name}.png", optimize=True)
+    names = [person.name for person in PEOPLE if (OUT / f"{person.name}.png").exists()]
+    text = as_text(description(names, first, {name: others[name] for name in names if name in others}))
     json.loads(text)
-    (OUT / "figures.json").write_text(text + "\n")
-    (OUT / "preview.html").write_text(page(PEOPLE[0].name, text))
+    file.write_text(text + "\n")
+    (OUT / "preview.html").write_text(page(names, text))
+    if len(names) > 1:
+        everybody(names).save(OUT / "everybody.png", optimize=True)
 
 
 if __name__ == "__main__":
