@@ -8,10 +8,10 @@ use crate::{
     effects::{Banner, Cloud, Effects, Particle, Say, flash, ring, spray},
     haunt::Haunt,
     iso::{Layer, Nudge, Pos},
-    journey::arrives_in,
+    journey::{arrives_in, ride_lasts},
     learn::{Perk, Recipe},
     player::{Player, hurt},
-    run::{Journey, Run},
+    run::{Journey, Run, Toll},
     sound::{By, Cue, CueAt, by},
     train::{CARS, Cost, Kind, car_at},
 };
@@ -89,10 +89,13 @@ const WARMTH_AFTER: f32 = 2.2;
 const WHEELS_AFTER: f32 = 3.4;
 /// It stays under steam for a moment longer than it burns.
 const FULLY_AWAKE: f32 = 5.0;
-const HOLDS: f32 = 110.0;
+/// Less than a ride takes, so somebody has to see to it under way.
+const HOLDS: f32 = 50.0;
+const BETTER_HOLDS: f32 = 110.0;
 const COAL_GIVES: f32 = 15.0;
 const WOOD_GIVES: f32 = 5.0;
-const AT_A_STOP: f32 = 0.4;
+/// The train stands and only has to stay warm.
+const AT_A_STOP: f32 = 0.2;
 /// What the heating and the lamps of another car add.
 const HEATING_BURNS: f32 = 0.2;
 const LAMPS_BURN: f32 = 0.12;
@@ -165,16 +168,15 @@ impl Run {
     }
 
     pub fn most_fuel(&self) -> f32 {
-        HOLDS
-            * if self.has_made(Recipe::Stove) {
-                1.6
-            } else {
-                1.0
-            }
+        if self.has_made(Recipe::Stove) {
+            BETTER_HOLDS
+        } else {
+            HOLDS
+        }
     }
 
-    /// Seconds of fuel that go in a second.
-    fn burn_rate(&self) -> f32 {
+    /// Seconds of fuel that go in a second, standing at a stop or under way.
+    fn burn_rate(&self, stands: bool) -> f32 {
         let cars: f32 = self.fire.feeds[1..self.cars_open.max(1)]
             .iter()
             .map(|feed| {
@@ -185,16 +187,21 @@ impl Run {
             Some(Haunt::Fire { .. }) => 2.0,
             _ => 1.0,
         };
-        let stands = match self.journey {
-            Journey::Docked(_) => AT_A_STOP,
-            _ => 1.0,
-        };
+        let stands = if stands { AT_A_STOP } else { 1.0 };
         self.fire.notch.burns() * (1.0 + cars) * eaten * stands
     }
 
     /// Until the fire goes out, if nobody touches anything.
     pub fn fire_lasts(&self) -> f32 {
-        self.fire.fuel / self.burn_rate()
+        self.fire.fuel / self.burn_rate(self.is_docked())
+    }
+
+    /// The same for a ride that begins now, and how many pieces of coal it takes on top of that.
+    pub fn fire_for_a_ride(&self) -> (f32, u32) {
+        let rate = self.burn_rate(false);
+        let lasts = self.fire.fuel / rate;
+        let lacks = (ride_lasts(self.fire.notch) - lasts).max(0.0);
+        (lasts, (lacks * rate / self.gives(true)).ceil() as u32)
     }
 
     /// How fast the train wants to run, 1 is the normal notch.
@@ -240,7 +247,7 @@ impl Run {
     pub fn burn(&mut self, dt: f32) -> Vec<FireNews> {
         let mut news = Vec::new();
         let was_burning = self.is_burning();
-        self.fire.fuel = (self.fire.fuel - self.burn_rate() * dt).max(0.0);
+        self.fire.fuel = (self.fire.fuel - self.burn_rate(self.is_docked()) * dt).max(0.0);
         if was_burning && !self.is_burning() {
             news.push(FireNews::GoesOut);
         }
@@ -455,7 +462,7 @@ pub fn burn(
                         &mut say,
                         &mut cues,
                         *at,
-                        damage,
+                        (damage, Toll::Boiler),
                         push,
                     );
                 }

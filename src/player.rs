@@ -20,7 +20,7 @@ use crate::{
     learn::Perk,
     menu::Menu,
     mouse::Aim,
-    run::{Ending, Run},
+    run::{Ending, Run, Toll},
     sound::{By, Cue, by},
     strangers::{Leap, Stranger},
     traces::Treads,
@@ -296,7 +296,7 @@ pub fn hurt(
     say: &mut MessageWriter<Say>,
     cues: &mut MessageWriter<By>,
     at: Pos,
-    damage: f32,
+    (damage, toll): (f32, Toll),
     push: Vec2,
 ) -> bool {
     let is_safe = player.is_dashing() || player.leap.is_some() || player.spared > 0.0;
@@ -304,7 +304,7 @@ pub fn hurt(
         return false;
     }
     player.spared = 0.55;
-    run.me.warmth -= damage;
+    run.lose(damage, toll);
     player.dazed = player.dazed.max(0.16);
     player.shove += push;
     effects.jolt(4.0 + damage * 0.2);

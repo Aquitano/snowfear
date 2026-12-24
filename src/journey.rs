@@ -7,6 +7,7 @@ use crate::{
     dread::Dread,
     effects::{Banner, Effects, Say},
     feed::Feeding,
+    fire::Notch,
     ground::Ground,
     haunt::{Haunt, Stolen},
     hud::Message,
@@ -20,7 +21,7 @@ use crate::{
     sky::{Sky, daylight},
     sound::{By, Cue, by},
     steps,
-    stops::{AtStop, SHOWS_FLARES_AT, indoors, spawn_stop},
+    stops::{AtStop, SHOWS_FLARES_AT, Stop, indoors, spawn_stop},
     view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
 
@@ -49,7 +50,13 @@ const TUNNELS: f32 = 0.55;
 /// Late dusk, when the lamps already count and the ruins still throw long shadows.
 const TITLE_HOUR: f32 = 16.5;
 /// Hours on the clock for each second at a stop.
-const HOURS_PER_SECOND: f32 = 0.025;
+const HOURS_PER_SECOND: f32 = 0.0125;
+/// The sun does not go down before the second stop is over.
+const WAITS_UNTIL: f32 = 16.4;
+/// Hours at which the sun is about to go down, has gone, and is back.
+const DUSK_AT: f32 = 16.2;
+const NIGHT_AT: f32 = 17.4;
+const DAWN_AT: f32 = 7.8;
 
 #[derive(Resource, Default)]
 pub struct Motion {
@@ -105,6 +112,16 @@ fn pace(run: &Run, left: f32) -> f32 {
     1.0 + (run.pace() - 1.0) * share
 }
 
+/// Seconds that a whole ride takes with the fire like this.
+pub fn ride_lasts(notch: Notch) -> f32 {
+    ARRIVING + (LEG_SECONDS - ARRIVING) / notch.pace()
+}
+
+/// Hours on the clock from one stop to the next. Nights go by faster than days.
+pub fn hours_to(to: Stop, hour: f32) -> f32 {
+    to.hours() * if daylight(hour) == 0.0 { 2.0 } else { 1.0 }
+}
+
 /// Seconds until the next stop, if the fire goes on like this.
 pub fn arrives_in(run: &Run) -> Option<f32> {
     let Journey::Leg { left, .. } = run.journey else {
@@ -140,7 +157,12 @@ pub fn travel(
     match run.journey {
         Journey::Docked(_) => {
             motion.speed = 0.0;
-            run.hour += HOURS_PER_SECOND * dt;
+            let slows = if run.trips < 2 {
+                (WAITS_UNTIL - run.hour).clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            run.hour += HOURS_PER_SECOND * slows * dt;
         }
         Journey::Leg { to, left } if left < ARRIVING => {
             let ahead = exact(distance_left(left));
@@ -255,7 +277,7 @@ fn step_leg(
         dt * motion.speed / TOP_SPEED
     };
     let after = left - passes;
-    run.hour += to.hours() * passes / LEG_SECONDS;
+    run.hour += hours_to(to, run.hour) * passes / LEG_SECONDS;
     let is_the_place = left > TUNNEL && after <= TUNNEL;
     if is_the_place && !run.rival.is_hunting() {
         let is_the_first = run.tunnels == 0 && run.trips > 0;
@@ -285,6 +307,34 @@ fn step_leg(
         Stolen { coal, .. } => {
             say.write(Say::new(format!("{coal} coal missing.")));
         }
+    }
+}
+
+/// The night has a sign ahead, and so has its end.
+pub fn watch_the_sun(
+    run: Res<Run>,
+    mut banner: ResMut<Banner>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    mut before: Local<f32>,
+) {
+    let was = std::mem::replace(&mut *before, run.hour);
+    let has_passed = |at: f32| {
+        let days = |hour: f32| ((hour - at) / 24.0).floor();
+        run.hour - was < 1.0 && days(run.hour) > days(was)
+    };
+    if has_passed(DUSK_AT) {
+        cues.write(by(Cue::Whistle));
+        banner.warn(
+            "The sun goes down",
+            "Soon it is dark, and a third colder outside.",
+        );
+    }
+    if has_passed(NIGHT_AT) {
+        say.write(Say::new("It is night. Do not stay out long."));
+    }
+    if has_passed(DAWN_AT) {
+        say.write(Say::new("The sun comes up. It gets warmer outside."));
     }
 }
 

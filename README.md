@@ -43,7 +43,7 @@ On the title page, 2 starts in the middle of a round and 3 shortly before the ot
 
 ## Pictures of people
 
-People come from `assets/figures`: one sheet for each of them, `weapons.png` for what they hold, and `figures.json` with the hand points and the names of the files. A run picks its person from the `people` that the notes name. One whose sheet is missing is left out, and one whose sheet cannot be read looks like the lineman. `scale` in the notes says how many pixels the pictures have for each one of the world. It is 1 if it is missing, and up to 2 is visible.
+People come from `assets/figures`: one sheet for each of them, pictures of what they hold, and `figures.json` with the hand points and the names of the files. `by_person` in it has the hands and weapons of one person and comes before those for everybody. `assets/figures/paint` paints all of it. A run picks its person from the `people` that the notes name. One whose sheet is missing is left out, and one whose sheet cannot be read looks like the lineman. `scale` in the notes says how many pixels the pictures have for each one of the world. It is 1 if it is missing, and up to 2 is visible.
 
 A sheet has 19 columns (8 for the legs, 10 for the upper body, 1 lying dead), further ones if the notes give a `carry_walk` for the arms while walking, and 5 rows (down, down-right, right, up-right, up). The game mirrors the other three directions.
 

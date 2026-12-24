@@ -7,7 +7,7 @@ use crate::{
     blood::{StoveWork, stove_work},
     controls::{Button, Controls},
     effects::{Effects, Say, spray},
-    feed::{Mouth, next_piece},
+    feed::{Flying, Lands, Mouth, next_piece, throw},
     fire::{Notch, steam},
     furnish::{ARM, why_not},
     goal::Wish,
@@ -20,7 +20,7 @@ use crate::{
     player::{Player, hurt, leap},
     rival::leap_over,
     room::Item,
-    run::{Journey, Loot, Run, Socket},
+    run::{Journey, Loot, Run, Socket, Toll},
     sound::{By, Cue, by},
     train::{Cost, DOOR_Y, Kind, TRAIN_WIDTH},
 };
@@ -76,7 +76,9 @@ pub struct Target {
 pub const REACH: f32 = 1.7;
 const BREAK_SECONDS: f32 = 0.8;
 const VENT_SECONDS: f32 = 0.7;
+/// Dust gets rarer with every time, until real coal comes aboard.
 const SCRAPE_SECONDS: f32 = 2.2;
+const MOST_SCRAPE_SECONDS: f32 = 12.0;
 /// The valve is only worth a hand once there is some pressure.
 const WORTH_VENTING: f32 = 0.12;
 /// Rounds stamped out of one piece of scrap.
@@ -155,7 +157,8 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                 Some(StoveWork::Wound) => Some(Prompt::hold(key, "Burn the wound shut")),
                 Some(StoveWork::Rake) => Some(Prompt::hold(key, "Rake out the fire")),
                 None if is_scraping(run) => {
-                    Some(Prompt::hold(key, "Scrape the last coal dust together"))
+                    let label = format!("Scrape coal dust together ({:.0} s)", scraping_takes(run));
+                    Some(Prompt::hold(key, label))
                 }
                 None if !run.can_stoke() => Some(Prompt::refused(key, "The stove is full")),
                 None => Some(Prompt::refused(key, "No coal left")),
@@ -225,20 +228,13 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
     if !player.aboard || player.is_threatened {
         return prompts;
     }
-    // Whoever has something to do there does not want to carry it away.
-    let has_work = target.mouth.is_some() || target.action == Some(Action::Stove);
     let plan = run
         .pinned_plan()
         .filter(|kind| Wish::Build(*kind).is_affordable(run));
-    let build = match (plan, target.kind.filter(|_| !has_work)) {
-        _ if !run.unpacked.is_empty() && target.thing.is_none() => {
-            Some("Put up what you found".into())
-        }
-        (Some(plan), _) if !has_work => Some(format!("Draw the {}", plan.make().name)),
-        (None, Some(kind)) if run.pinned_plan().is_none() => {
-            Some(format!("Move the {}", kind.make().name))
-        }
-        _ => None,
+    let build = match plan {
+        _ if !run.unpacked.is_empty() => Some("Put up what you found".into()),
+        Some(plan) => Some(format!("Build the {}", plan.make().name)),
+        None => None,
     };
     prompts.extend(build.map(|label| Prompt::press(Button::Build, label)));
     prompts
@@ -247,6 +243,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
 /// Nothing burns and nothing is left that could.
 fn is_scraping(run: &Run) -> bool {
     run.coal == 0 && run.wood == 0 && run.fire.fuel < 4.0
+}
+
+fn scraping_takes(run: &Run) -> f32 {
+    (SCRAPE_SECONDS * 2.0_f32.powi(run.scrapes.min(9) as i32)).min(MOST_SCRAPE_SECONDS)
 }
 
 /// What the keys do while somebody holds something up.
@@ -439,7 +439,7 @@ pub fn use_target(
             &mut say,
             &mut cues,
             *pos,
-            18.0,
+            (18.0, Toll::Strangers),
             push,
         );
         say.write(Say::new(format!("The {} bites.", item.kind.make().name)));
@@ -560,7 +560,7 @@ pub fn use_target(
             let make = item.kind.make();
             let line = match make.marks.get(thing.mark) {
                 _ if run.is_frozen(thing.id) => {
-                    "It is colder than the window. The stove might help.".into()
+                    "It is colder than the window. Move it to the stove, with B.".into()
                 }
                 Some((_, wrong)) if item.fake => (*wrong).into(),
                 Some((note, _)) => (*note).into(),
@@ -589,9 +589,12 @@ pub fn work_at_the_boiler(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    player: Single<(&mut Player, &mut Target)>,
+    player: Single<(&mut Player, &Pos, &mut Target)>,
 ) {
-    let (mut player, mut target) = player.into_inner();
+    let (mut player, pos, mut target) = player.into_inner();
+    if run.coal > 0 {
+        run.scrapes = 0;
+    }
     let scrapes = target.action == Some(Action::Stove)
         && target.mouth.is_none()
         && stove_work(&run, target.thing).is_none()
@@ -608,7 +611,11 @@ pub fn work_at_the_boiler(
         return;
     }
     player.reach = 0.2;
-    let seconds = if vents { VENT_SECONDS } else { SCRAPE_SECONDS };
+    let seconds = if vents {
+        VENT_SECONDS
+    } else {
+        scraping_takes(&run)
+    };
     let ticks = |held: f32| (held * 5.0) as u32;
     let before = ticks(target.held);
     target.held_by = Some(Button::Use);
@@ -621,8 +628,28 @@ pub fn work_at_the_boiler(
     }
     target.held = 0.0;
     if scrapes {
-        run.coal += 1;
+        run.scrapes += 1;
         cues.write(by(Cue::Taken));
+        // Straight into the fire, or the key would have to come up in between.
+        throw(
+            &mut commands,
+            &art,
+            Flying {
+                loot: Loot::Coal,
+                from: Pos {
+                    height: pos.height + 18.0,
+                    ..*pos
+                },
+                to: Pos {
+                    tile: target.at + Vec2::new(0.0, 0.5),
+                    height: FLOOR + 10.0,
+                },
+                at: 0.0,
+                seconds: 0.2,
+                lands: Lands::In(Mouth::Fire),
+                pitch: 0.75,
+            },
+        );
         return;
     }
     run.vent();

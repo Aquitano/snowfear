@@ -23,7 +23,7 @@ use crate::{
     loot::{Chance, Trembles},
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
-    run::{Journey, Run},
+    run::{Journey, Run, Toll},
     sound::{By, Cue, CueAt},
     traces::Treads,
     train::{CAR_PITCH, TRAIN_WIDTH, car_start},
@@ -113,7 +113,7 @@ impl Breed {
             Breed::Double => Traits {
                 health: 26.0,
                 speed: 5.2,
-                winds: 0.12,
+                winds: 0.35,
                 reach: 1.0,
                 damage: 34.0,
                 embers: 8,
@@ -236,6 +236,8 @@ pub struct Stranger {
     /// How many times it has fired since it last rushed.
     bursts: u32,
     has_called: bool,
+    /// Seconds for which it stands still while somebody looks at it.
+    stares: f32,
 }
 
 const DRIVERS_GUN: Gun = Gun::Organ;
@@ -254,6 +256,11 @@ const STANDS_AFTER: f32 = 0.1;
 const PLAYER_GIRTH: f32 = 0.4;
 /// The fire that is in all of them.
 pub const EMBERS: Vec3 = Vec3::new(1.0, 0.3, 0.07);
+/// The one without a face has something colder in it.
+const COLD: Vec3 = Vec3::new(0.6, 0.85, 1.0);
+/// Seconds of warning at the first stop, and for how long it steps back after it has hit.
+const FIRST_WARNS: f32 = 0.7;
+const FIRST_STEPS_BACK: f32 = 5.0;
 pub const BLACK_BLOOD: Color = Color::srgb(0.13, 0.015, 0.03);
 
 impl Stranger {
@@ -311,6 +318,11 @@ impl Stranger {
         self
     }
 
+    pub fn stare(mut self, seconds: f32) -> Self {
+        self.stares = seconds;
+        self
+    }
+
     pub fn hunt_at_once(mut self) -> Self {
         self.mood = Mood::Hunting;
         self
@@ -363,6 +375,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         leap: None,
         bursts: 0,
         has_called: false,
+        stares: 0.0,
     }
 }
 
@@ -378,6 +391,10 @@ pub fn spawn_stranger(
     } else {
         Layer::NearSide
     };
+    let color = match stranger.breed {
+        Breed::Double => COLD,
+        _ => EMBERS,
+    };
     commands
         .spawn((
             crate::InRun,
@@ -389,7 +406,7 @@ pub fn spawn_stranger(
             art.sprite(Look::Dot),
             Soft,
             Glow {
-                color: EMBERS,
+                color,
                 radius: 0.0,
                 power: 0.0,
                 flicker: 0.12,
@@ -478,8 +495,13 @@ pub fn hunt(
         .map(|(entity, _, pos, _)| (entity, pos.tile))
         .collect();
     let mut calls = 0;
+    // The very first one gives a newcomer time to see what is coming.
+    let is_the_first = is_docked && run.trips == 0;
     for (entity, mut other, mut pos, mut layer) in &mut strangers {
-        let traits = other.breed.traits();
+        let mut traits = other.breed.traits();
+        if is_the_first {
+            traits.winds = FIRST_WARNS;
+        }
         let side = ground.side(other.aboard);
         // While a train brakes or pulls up, what is outside is not where the maps say.
         if !other.aboard && !is_docked && !is_beside {
@@ -564,6 +586,15 @@ pub fn hunt(
             if is_seen && sees {
                 continue;
             }
+        }
+
+        if other.flinch > 0.0 {
+            other.stares = 0.0;
+        }
+        if other.stares > 0.0 && sees && is_looked_at(&player, at.tile, pos.tile) {
+            other.stares -= dt;
+            other.facing = towards;
+            continue;
         }
 
         let flare = match other.aboard {
@@ -685,7 +716,7 @@ pub fn hunt(
                         &traits,
                         way,
                     );
-                    Mood::Circling(0.7)
+                    Mood::Circling(if is_the_first { FIRST_STEPS_BACK } else { 0.7 })
                 } else if is_stopped && other.breed == Breed::Brute {
                     effects.jolt(6.0);
                     cues_there.write(CueAt {
@@ -899,10 +930,10 @@ fn strike(
     way: Vec2,
 ) {
     let push = way * (4.0 + traits.damage * 0.25);
-    let damage = traits.damage;
+    let damage = (traits.damage, Toll::Strangers);
     if hurt(
         commands, art, run, player, effects, say, cues, at, damage, push,
-    ) && damage > 12.0
+    ) && traits.damage > 12.0
     {
         run.me.is_wounded = true;
     }
@@ -1028,6 +1059,7 @@ impl Stranger {
     fn fire(&self) -> Fire {
         let is_big = self.breed == Breed::Brute;
         match self.act {
+            Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
             Act::Wind => Fire(72.0, 2.2, 18.0),

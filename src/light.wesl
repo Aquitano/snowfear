@@ -68,6 +68,9 @@ const POST: f32 = 6.0;
 const RIM: f32 = 0.5;
 // Half the length, half the thickness and the height of the board on which somebody is painted.
 const BOARD: vec3<f32> = vec3<f32>(28.0, 7.0, 95.0);
+// The edge of a person towards the strongest lamp, and what is left of it where nothing shines.
+const PERSON_RIM: f32 = 0.36;
+const PERSON_RIM_IN_THE_DARK: vec3<f32> = vec3<f32>(0.15, 0.19, 0.24);
 const PERSON_AT_NIGHT: vec3<f32> = vec3<f32>(0.2, 0.235, 0.29);
 // Between these heights everything under a roof is inside the train.
 const FLOOR: f32 = 10.0;
@@ -110,6 +113,19 @@ fn gap_to(solid: vec4<f32>, height: f32) -> f32 {
     let low = max(solid.x - height, height - solid.y);
     let high = max(solid.z - height, height - solid.w);
     return select(min(low, high), low, solid.w == 0.0);
+}
+
+// Whether nothing stands right behind a pixel in this direction of the screen, 0 to 1.
+fn edge_towards(towards: vec2<f32>, texel: vec2<f32>, height: f32, fine: vec2<f32>) -> f32 {
+    let step = round(normalize(towards));
+    let beside = clamp(vec2<i32>(texel + step * fine / lighting.canvas.xy), vec2<i32>(0), vec2<i32>(fine) - 1);
+    let behind = height - (1.0 - textureLoad(canvas, beside, 0).a) * 255.0;
+    return smoothstep(8.0, 14.0, behind * 3.0 - step.y * 2.0);
+}
+
+// A direction of the model on the screen, y down.
+fn on_screen(way: vec3<f32>) -> vec2<f32> {
+    return vec2<f32>(way.x - way.y, (way.x + way.y) * 0.5 - way.z);
 }
 
 fn toned(open: f32) -> f32 {
@@ -235,12 +251,15 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let place = vec3<f32>(vec2<f32>(0.5, -0.5) * screen.x + screen.y + height, height);
     // What the viewer sees has free air towards the viewer, so rays start a little closer.
     var start = place + 3.0;
+    var is_person = false;
     // People get the light of the middle of the body, for they are painted on a board whose ends can
     // be in a wall or outside of the train.
     for (var i = 0; i < i32(lighting.count.z); i++) {
         let figure = lighting.figures[i];
         let from_feet = place - figure.place.xyz;
         if is_on_board(from_feet) {
+            // Not the wall right beside them.
+            is_person = is_person || (abs(from_feet.x + from_feet.y) < 4.5 && abs(from_feet.x) < 1.0 - figure.corner.x * COLUMN);
             start = vec3<f32>(figure.place.xy + clamp(from_feet.xy, vec2<f32>(-2.0), vec2<f32>(2.0)) + 1.5, start.z);
         }
     }
@@ -279,12 +298,10 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         let beam = lighting.beam.rgb * open;
         light += beam;
         // Edges with nothing right behind them catch the light, which picks figures out of the dark.
-        let towards = normalize(vec2<f32>(beam_from.x - beam_from.y, (beam_from.x + beam_from.y) * 0.5 - beam_from.z));
-        let step = round(towards);
-        let beside = clamp(vec2<i32>(texel + step * fine / size), vec2<i32>(0), vec2<i32>(fine) - 1);
-        let behind = height - (1.0 - textureLoad(canvas, beside, 0).a) * 255.0;
-        air += beam * RIM * smoothstep(8.0, 14.0, behind * 3.0 - step.y * 2.0);
+        air += beam * RIM * edge_towards(on_screen(beam_from), texel, height, fine);
     }
+    var brightest = vec3<f32>(0.0);
+    var towards_brightest = vec2<f32>(0.0, -1.0);
     let count = i32(lighting.count.x);
     for (var i = 0; i < count; i++) {
         let source = lighting.lights[i];
@@ -338,7 +355,22 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
                 open *= past_figures(place, start, way, rise, far, 0.08, i);
             }
         }
-        light += source.color.rgb * power * open;
+        let shine = source.color.rgb * power * open;
+        light += shine;
+        if shine.g > brightest.g {
+            brightest = shine;
+            towards_brightest = on_screen(to_light);
+        }
+    }
+    if is_person {
+        let dark = 1.0 - min(max(light.r, max(light.g, light.b)), 1.0);
+        let faint = PERSON_RIM_IN_THE_DARK * dark;
+        var rim = brightest * PERSON_RIM;
+        if faint.g > rim.g {
+            rim = faint;
+            towards_brightest = vec2<f32>(-1.0, -1.0);
+        }
+        air += rim * edge_towards(towards_brightest, texel, height, fine);
     }
 
     // A little grain keeps wide pools of light from banding.

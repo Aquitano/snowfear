@@ -260,6 +260,7 @@ fn rules(app: &mut App) {
                     dread::knock,
                     fire::burn,
                     cold::feel_the_cold,
+                    journey::watch_the_sun,
                     journey::finish,
                 )
                     .chain(),

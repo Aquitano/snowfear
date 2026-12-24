@@ -32,6 +32,8 @@ const HORN: f32 = 480.0;
 const HORN_AGAIN: f32 = 360.0;
 const LAMP: f32 = 240.0;
 const LOST: f32 = 600.0;
+/// On the ride before it can come it is only heard, this many seconds before the stop.
+const FAR_HORN_AT: f32 = 22.0;
 /// Metres a second at the normal notch, and how much faster it is than that.
 const METRES: f32 = 30.0;
 const HUNTS_AT: f32 = 1.45;
@@ -48,6 +50,8 @@ const COMES_IN: f32 = 4.6;
 const STAYS: f32 = 70.0;
 const LAST_STAYS: f32 = 150.0;
 const PARTS_IN: f32 = 5.0;
+/// Seconds without anybody on their feet after which it wants to leave.
+const QUIET_UNTIL: f32 = 7.0;
 const WARNS_AT: f32 = 15.0;
 const HELP_EVERY: f32 = 14.0;
 const CUT_SECONDS: f32 = 1.3;
@@ -400,6 +404,15 @@ pub fn follow(
                     }
                 }
             }
+            let is_only_heard = run.trips + 1 == FIRST_AFTER && before.is_none();
+            if is_only_heard && left <= FAR_HORN_AT && !run.rival.is_noticed {
+                run.rival.is_noticed = true;
+                cues_there.write(CueAt {
+                    cue: Cue::HornFar,
+                    tile: Vec2::new(2.0, 40.0),
+                });
+                say.write(Say::new("A horn, very far away. There is another train."));
+            }
             let is_due = run.rival.gap == Some(0.0) || run.rival.is_called;
             if is_due && left > TOO_LATE && motion.tunnel.is_none() {
                 run.rival.gap = None;
@@ -437,9 +450,12 @@ pub fn follow(
                     })
                 }
                 Phase::Beside(left) => {
+                    // Nobody is left over there, so it does not stay for long. It still says so.
+                    let is_done = run.rival.quiet_for > QUIET_UNTIL && left > WARNS_AT;
+                    let left = if is_done { WARNS_AT + dt / 2.0 } else { left };
                     let now = left - dt;
                     run.rival.next_wave -= dt;
-                    if run.rival.next_wave <= 0.0 && now > 12.0 {
+                    if run.rival.next_wave <= 0.0 && now > WARNS_AT {
                         run.rival.next_wave = HELP_EVERY;
                         send_help(&mut commands, &art, &mut run);
                     }
@@ -450,10 +466,15 @@ pub fn follow(
                         0.0
                     };
                     if left > WARNS_AT && now <= WARNS_AT {
-                        banner.warn("The tracks split", "15 seconds. Get back aboard.");
+                        let hurry = if player.aboard {
+                            "15 seconds. The last chance to jump over."
+                        } else {
+                            "15 seconds. Get back aboard."
+                        };
+                        banner.warn("The tracks split", hurry);
                         cues.write(by(Cue::Horn));
                     }
-                    if now > 0.0 && run.rival.quiet_for < 7.0 {
+                    if now > 0.0 {
                         Phase::Beside(now)
                     } else {
                         let is_over_there = !player.aboard || player.leap.is_some();

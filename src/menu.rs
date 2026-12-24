@@ -8,7 +8,9 @@ use crate::{
     controls::{Button, Controls},
     effects::{Banner, Say},
     furnish::{Placing, What},
-    goal::Wish,
+    goal::{Entry, Wish},
+    haunt::Disguise,
+    journey::ride_lasts,
     learn::Recipe,
     loot::loot_look,
     player::Player,
@@ -24,7 +26,6 @@ pub enum MenuKind {
     Routes,
     /// What this kind of bench can make.
     Bench(Kind),
-    Build,
     /// Three cards, one of them stays.
     Learn,
     /// What the player and the train have.
@@ -179,6 +180,11 @@ impl Menu {
         self.keep_in_sight();
     }
 
+    pub fn go_to(&mut self, row: usize) {
+        self.cursor = row;
+        self.keep_in_sight();
+    }
+
     pub fn first_row(&self) -> usize {
         match self.kind {
             // Everything has a place of its own there.
@@ -231,6 +237,8 @@ pub struct MenuRow {
     pub detail: String,
     pub look: Option<Look>,
     pub enabled: bool,
+    /// What the key does with it.
+    pub verb: &'static str,
 }
 
 impl MenuKind {
@@ -239,7 +247,6 @@ impl MenuKind {
             MenuKind::Routes => "ROUTE",
             MenuKind::Bench(Kind::Stand) => "GUN VICE",
             MenuKind::Bench(_) => "WORKBENCH",
-            MenuKind::Build => "BUILD",
             MenuKind::Learn => "YOU LEARN",
             MenuKind::Pack => "PACK",
             MenuKind::Recipes => "RECIPES",
@@ -249,12 +256,22 @@ impl MenuKind {
 
     pub fn note(self, run: &Run) -> String {
         match self {
-            MenuKind::Routes => format!("Coal: {}", run.coal),
+            MenuKind::Routes => {
+                let ride = ride_lasts(run.fire.notch);
+                let (fire, needs) = run.fire_for_a_ride();
+                let coal = run.coal;
+                let reaches = match needs {
+                    0 => "It reaches.".into(),
+                    _ if coal < needs => format!("TOO SHORT: takes {needs} coal, you have {coal}."),
+                    _ => format!("Takes {needs} more coal, you have {coal}."),
+                };
+                format!("Ride {ride:.0} s, fire {fire:.0} s.\n{reaches}")
+            }
             MenuKind::Learn if run.trips == 0 && run.level == 1 => {
                 "You have been here before.".into()
             }
             MenuKind::Learn => format!("Level {}. Take one.", run.level),
-            MenuKind::Bench(_) | MenuKind::Build | MenuKind::Recipes => {
+            MenuKind::Bench(_) | MenuKind::Recipes => {
                 format!("Wood: {}  Scrap: {}", run.wood, run.scrap)
             }
             MenuKind::Pack => match run.me.bag.len() {
@@ -265,10 +282,15 @@ impl MenuKind {
         }
     }
 
+    /// Whether the note is something to worry about.
+    pub fn is_urgent(self, run: &Run) -> bool {
+        self == MenuKind::Routes && run.fire_for_a_ride().1 > run.coal
+    }
+
     pub fn headings(self) -> [&'static str; 3] {
         match self {
             MenuKind::Routes => ["coal", "wood", "scrap"],
-            MenuKind::Bench(_) | MenuKind::Build => ["wood", "scrap", ""],
+            MenuKind::Bench(_) => ["wood", "scrap", ""],
             MenuKind::Recipes => ["wood", "scrap", " "],
             MenuKind::Learn | MenuKind::Pack | MenuKind::Pause => [""; 3],
         }
@@ -302,7 +324,135 @@ fn plain(label: impl Into<String>, detail: impl Into<String>) -> MenuRow {
         detail: detail.into(),
         look: None,
         enabled: true,
+        verb: "choose",
     }
+}
+
+fn entry_row(entry: Entry, run: &Run) -> MenuRow {
+    let word = |word: &str| [String::new(), String::new(), word.into()];
+    match entry {
+        Entry::Found(kind) => MenuRow {
+            cells: word("found"),
+            look: Some(kind.make().look),
+            verb: "put it up",
+            ..plain(kind.make().title, kind.make().about)
+        },
+        Entry::Standing(id) => {
+            let Some(thing) = run.belonging(id) else {
+                return plain("", "");
+            };
+            let make = thing.kind.make();
+            MenuRow {
+                cells: word("move"),
+                look: Some(make.look),
+                verb: "move it",
+                ..plain(
+                    make.title,
+                    format!("Stands in car {}. {}", thing.car() + 1, make.about),
+                )
+            }
+        }
+        Entry::Wish(wish) => {
+            let drawn = drawn(run, wish);
+            let mut cells = prices(wish.cost(run));
+            cells[2] = match (run.pinned == Some(wish), wish.is_affordable(run)) {
+                _ if drawn.is_some() => "drawn",
+                (true, _) => "pinned",
+                (_, true) => "enough",
+                _ => "",
+            }
+            .into();
+            let name = wish.name(run);
+            MenuRow {
+                cells,
+                look: Some(wish.look()),
+                verb: match wish {
+                    Wish::Build(_) if drawn.is_some() => "move the drawing",
+                    Wish::Build(kind) if run.can_begin(kind) => "place it",
+                    _ => "pin or unpin",
+                },
+                ..plain(
+                    if run.is_new(wish) {
+                        format!("{name} (new)")
+                    } else {
+                        name
+                    },
+                    format!("{} Made {}.", wish.about(), wish.place()),
+                )
+            }
+        }
+    }
+}
+
+/// The blueprint of it that already lies in the train.
+fn drawn(run: &Run, wish: Wish) -> Option<u32> {
+    run.belongings
+        .iter()
+        .find(|thing| wish == Wish::Build(thing.kind) && !thing.is_built())
+        .map(|thing| thing.id)
+}
+
+/// Pins a recipe, or gives into the hands what can stand in the train.
+fn pick_entry(
+    run: &mut Run,
+    player: &mut Player,
+    entry: Entry,
+    say: &mut MessageWriter<Say>,
+    cues: &mut MessageWriter<By>,
+) {
+    let is_free = player.aboard && !player.is_threatened;
+    let why_not = if player.aboard {
+        "Not while something is in here."
+    } else {
+        "That only works in the train."
+    };
+    let (kind, takes_up) = match entry {
+        Entry::Wish(wish) => {
+            let plan = match wish {
+                Wish::Build(kind) => Some(kind),
+                _ => None,
+            };
+            let id = drawn(run, wish);
+            let begins = plan.filter(|kind| is_free && run.can_begin(*kind));
+            if id.is_none() && begins.is_none() {
+                run.has_pinned = true;
+                run.pinned = (run.pinned != Some(wish)).then_some(wish);
+                if let (Some(kind), Some(_)) = (plan, run.pinned) {
+                    let make = kind.make();
+                    let Cost { wood, scrap } = make.cost;
+                    say.write(Say::new(match run.can_begin(kind) {
+                        true => why_not.into(),
+                        false => format!("The {} takes {wood} wood and {scrap} scrap.", make.name),
+                    }));
+                }
+                return;
+            }
+            run.has_pinned = true;
+            run.pinned = Some(wish);
+            (plan, id)
+        }
+        Entry::Found(kind) => (Some(kind), None),
+        Entry::Standing(id) => (None, Some(id)),
+    };
+    if !is_free {
+        say.write(Say::new(why_not));
+        return;
+    }
+    if let Some(id) = takes_up {
+        if run.copy_of(id) == Some(Disguise::Swap) {
+            run.flush_out();
+            cues.write(by(Cue::CopyRises));
+            say.write(Say::new("It holds on to your hands."));
+            return;
+        }
+        player.placing = Placing::lift(run, id);
+    } else if let Some(kind) = kind {
+        player.placing = Some(Placing::new(match entry {
+            Entry::Found(_) => What::Unpacked(kind),
+            _ => What::Plan(kind),
+        }));
+    }
+    cues.write(by(Cue::PickUp));
 }
 
 fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
@@ -350,30 +500,6 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                 })
                 .collect()
         }
-        MenuKind::Build => {
-            let found = run.unpacked.iter().map(|kind| MenuRow {
-                look: Some(kind.make().look),
-                ..plain(kind.make().title, kind.make().about)
-            });
-            let plans = run.plans.iter().map(|&kind| {
-                let make = kind.make();
-                // A second watchdog is always welcome.
-                let is_there =
-                    kind != Kind::Watchdog && run.belongings.iter().any(|thing| thing.kind == kind);
-                let about = if is_there {
-                    "You have one."
-                } else {
-                    make.about
-                };
-                MenuRow {
-                    cells: prices(make.cost),
-                    look: Some(make.look),
-                    enabled: !is_there,
-                    ..plain(make.title, about)
-                }
-            });
-            found.chain(plans).collect()
-        }
         MenuKind::Learn => run
             .cards
             .iter()
@@ -392,29 +518,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             })
             .collect(),
         MenuKind::Recipes => {
-            let known = run.wishes().into_iter().map(|wish| {
-                let is_pinned = run.pinned == Some(wish);
-                let mut cells = prices(wish.cost(run));
-                cells[2] = match (is_pinned, wish.is_affordable(run)) {
-                    (true, _) => "pinned",
-                    (_, true) => "enough",
-                    _ => "",
-                }
-                .into();
-                let name = wish.name(run);
-                MenuRow {
-                    cells,
-                    look: Some(wish.look()),
-                    ..plain(
-                        if run.is_new(wish) {
-                            format!("{name} (new)")
-                        } else {
-                            name
-                        },
-                        format!("{} Made {}.", wish.about(), wish.place()),
-                    )
-                }
-            });
+            let known = run.entries().into_iter().map(|entry| entry_row(entry, run));
             let unknown = run.unknown_recipes().len();
             let rest = (unknown > 0).then(|| MenuRow {
                 enabled: false,
@@ -579,10 +683,11 @@ pub fn use_menu(
     match kind {
         MenuKind::Pack => {}
         MenuKind::Recipes => {
-            let wish = run.wishes().get(row).copied();
-            run.pinned = wish.filter(|wish| run.pinned != Some(*wish));
-            run.has_pinned = true;
+            let entry = run.entries().get(row).copied();
             run.see_wishes();
+            if let Some(entry) = entry {
+                pick_entry(&mut run, &mut player, entry, &mut say, &mut cues);
+            }
         }
         MenuKind::Routes => {
             let Some(fork) = run.forks.get(row).copied() else {
@@ -601,16 +706,6 @@ pub fn use_menu(
                 run.lay_out(recipe);
                 cues.write(by(Cue::Chalk));
             }
-        }
-        MenuKind::Build => {
-            let what = match row.checked_sub(run.unpacked.len()) {
-                None => What::Unpacked(run.unpacked[row]),
-                Some(plan) => What::Plan(run.plans[plan]),
-            };
-            if let What::Plan(kind) = what {
-                run.pinned = Some(Wish::Build(kind));
-            }
-            player.placing = Some(Placing::new(what));
         }
         MenuKind::Learn => {
             let Some(card) = run.cards.get(row).copied() else {

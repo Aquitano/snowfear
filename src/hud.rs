@@ -31,7 +31,8 @@ use crate::{
     menu::Menu,
     mouse::Aim,
     own::Own,
-    run::{Ending, Journey, Loot, Run, SLOTS, Screen},
+    rival::Phase,
+    run::{Ending, Journey, Loot, Run, SLOTS, Screen, Toll},
     sound::Volume,
     view::{WorldCamera, zoom},
 };
@@ -77,6 +78,8 @@ pub enum Readout {
     Notch,
     Boiler,
     Level,
+    /// How full the bag is.
+    Bag,
     Pinned,
     /// Wood or scrap for what is pinned.
     Pieces(usize),
@@ -103,6 +106,7 @@ pub enum Panel {
     Strip,
     Chase,
     Boiler,
+    Bag,
     Pinned,
     Pieces(usize),
     Weapon,
@@ -774,6 +778,15 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, dial: Handle<Image>
                         ..default()
                     },
                 ));
+                left.spawn((
+                    Panel::Bag,
+                    Plate::Note.node(),
+                    Node {
+                        padding: UiRect::axes(px(5), px(1)),
+                        ..default()
+                    },
+                ))
+                .with_child((Readout::Bag, lettering(font, "", 1.0, TEXT)));
             });
         bottom
             .spawn(Node {
@@ -932,6 +945,7 @@ pub fn show_panels(
             Panel::Strip => matches!(run.journey, Journey::Leg { .. }) && run.rival.phase.is_none(),
             Panel::Chase => run.rival.distance().is_some(),
             Panel::Boiler => run.fire.pressure > 0.04,
+            Panel::Bag => !run.me.bag.is_empty() && !is_reading,
             Panel::Pinned => !is_reading && (run.pinned.is_some() || !run.has_pinned),
             Panel::Pieces(index) => run
                 .pinned
@@ -993,12 +1007,18 @@ fn now(run: &Run, motion: &Motion) -> String {
     if let Some(left) = run.rival.time_left() {
         return format!("THE TRACKS SPLIT IN {:.0} S", left.ceil());
     }
-    if run.rival.phase.is_some() {
-        return "IT COMES ALONGSIDE".into();
+    match run.rival.phase {
+        Some(Phase::Parting(_)) => return "THE TRACKS PART".into(),
+        Some(_) => return "IT COMES ALONGSIDE".into(),
+        None => {}
     }
     match run.journey {
         Journey::Rolling => String::new(),
-        Journey::Docked(stop) => stop.name().to_uppercase(),
+        Journey::Docked(stop) => {
+            let minutes = (run.hour.rem_euclid(24.0) * 60.0) as u32;
+            let name = stop.name().to_uppercase();
+            format!("{name}   {}:{:02}", minutes / 60, minutes % 60)
+        }
         Journey::Leg { .. } if motion.is_in_a_tunnel() => "TUNNEL".into(),
         Journey::Leg { to, .. } => match arrives_in(run) {
             Some(left) => format!("{} IN {:.0} S", to.name().to_uppercase(), left.ceil()),
@@ -1028,6 +1048,7 @@ pub fn write_readouts(
                 let is_short = lasts < SHORT;
                 color.set_if_neq(TextColor(if is_short { REFUSED } else { TEXT }));
                 match run.is_burning() {
+                    true if run.is_docked() => format!("Fire: {:.0} s at the stop", lasts.ceil()),
                     true => format!("Fire: {:.0} s left", lasts.ceil()),
                     false => "Fire: out".into(),
                 }
@@ -1049,6 +1070,17 @@ pub fn write_readouts(
                 _ => "Boiler getting hot",
             }
             .into(),
+            Readout::Bag => {
+                let (carried, room) = (run.me.bag.len(), run.bag_size());
+                let is_heavy = run.is_slowed_by_the_bag();
+                color.set_if_neq(TextColor(match run.is_bag_full() {
+                    true => REFUSED,
+                    false if is_heavy => ACCENT,
+                    false => TEXT,
+                }));
+                let slows = if is_heavy { "\nslows you" } else { "" };
+                format!("{carried} of {room}{slows}")
+            }
             Readout::Level => format!("Level {}", run.level),
             Readout::Pinned => match run.pinned {
                 Some(wish) if wish.is_affordable(&run) => {
@@ -1108,7 +1140,9 @@ pub fn write_readouts(
             Readout::EndingTitle => {
                 let has_won = run.ending == Some(Ending::TookTheSeat);
                 color.set_if_neq(TextColor(if has_won { ACCENT } else { REFUSED }));
-                run.ending.map_or("", ending_title).into()
+                run.ending
+                    .map_or("", |ending| ending_title(ending, &run))
+                    .into()
             }
             Readout::Ending => run
                 .ending
@@ -1134,10 +1168,14 @@ fn whose_train(legacy: &Legacy) -> String {
     }
 }
 
-fn ending_title(ending: Ending) -> &'static str {
+fn ending_title(ending: Ending, run: &Run) -> &'static str {
     match ending {
-        Ending::Frozen => "FROZEN",
-        Ending::Killed => "TORN OPEN",
+        Ending::Frozen | Ending::Killed => match run.worst_tolls().first() {
+            Some((Toll::Strangers, _)) => "TORN OPEN",
+            Some((Toll::Wound, _)) => "BLED OUT",
+            Some((Toll::Boiler, _)) => "SCALDED",
+            _ => "FROZEN",
+        },
         Ending::CarriedOff => "CARRIED OFF",
         Ending::TookTheSeat => "THE SEAT IS WARM",
     }
@@ -1155,6 +1193,25 @@ fn last_words(ending: Ending, run: &Run) -> String {
         Ending::TookTheSeat => {
             "He falls between the cars. You stop his train.\nYou only sit down for a moment."
         }
+    };
+    let taken: Vec<String> = run
+        .worst_tolls()
+        .into_iter()
+        .map(|(toll, taken)| {
+            let who = match toll {
+                Toll::Cold => "the cold",
+                Toll::Strangers => "strangers",
+                Toll::Wound => "your wound",
+                Toll::Boiler => "the boiler",
+            };
+            format!("{who} {taken:.0}")
+        })
+        .collect();
+    let story = match ending {
+        Ending::Frozen | Ending::Killed => {
+            format!("{story}\n\nWarmth taken by {}.", taken.join(", "))
+        }
+        _ => story.into(),
     };
     let next = "The next one will find you behind them.";
     let tally = run.tally;

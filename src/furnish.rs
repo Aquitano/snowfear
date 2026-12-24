@@ -11,12 +11,10 @@ use crate::{
     effects::{Say, spray},
     ground::Ground,
     haunt::{Disguise, Haunt},
-    interact::Target,
     iso::{Layer, Nudge, Pos},
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::Player,
-    room::Item,
     run::{Belonging, Run},
     sound::{By, Cue, by},
     strangers::Stranger,
@@ -60,6 +58,16 @@ impl Placing {
             turned: false,
             is_new: true,
         }
+    }
+
+    /// Takes something up that stands in the train already.
+    pub fn lift(run: &mut Run, id: u32) -> Option<Self> {
+        let thing = run.belonging_mut(id)?;
+        thing.is_lifted = true;
+        Some(Self {
+            turned: thing.place.turned,
+            ..Self::new(What::Lifted(id))
+        })
     }
 
     pub fn kind(self, run: &Run) -> Option<Kind> {
@@ -257,7 +265,7 @@ fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> boo
         .all(is_near)
 }
 
-/// Taking things up, turning them and putting them down.
+/// Turning things and putting them down. The page of recipes gives them into the hands.
 pub fn furnish(
     mut commands: Commands,
     art: Res<Art>,
@@ -267,52 +275,24 @@ pub fn furnish(
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    player: Single<(&mut Player, &Pos, &Target)>,
-    items: Query<&Item>,
+    player: Single<(&mut Player, &Pos)>,
     strangers: Query<&Stranger>,
 ) {
-    let (mut player, pos, target) = player.into_inner();
+    let (mut player, pos) = player.into_inner();
     let in_danger = strangers.iter().any(|stranger| stranger.aboard);
     let is_free = player.aboard && player.dazed == 0.0 && !in_danger && !menu.is_open();
     let builds = controls.of(Button::Build).just;
     let Some(mut placing) = player.placing else {
-        if menu.kind == Some(MenuKind::Build) && builds {
+        if !builds {
+            return;
+        }
+        if menu.kind == Some(MenuKind::Recipes) {
             menu.kind = None;
             cues.write(by(Cue::MenuClose));
-            return;
-        }
-        if !is_free || !builds {
-            return;
-        }
-        // What is pinned comes into the hands at once, and before anything is moved.
-        if run.unpacked.is_empty()
-            && let Some(kind) = run.pinned_plan()
-        {
-            player.placing = Some(Placing::new(What::Plan(kind)));
-            cues.write(by(Cue::PickUp));
-            return;
-        }
-        let item = target.entity.and_then(|entity| items.get(entity).ok());
-        match item {
-            Some(item) if item.fake => {
-                run.flush_out();
-                cues.write(by(Cue::CopyRises));
-                say.write(Say::new("It holds on to your hands."));
-            }
-            Some(item) => {
-                if let Some(thing) = run.belonging_mut(item.id) {
-                    thing.is_lifted = true;
-                    player.placing = Some(Placing {
-                        turned: thing.place.turned,
-                        ..Placing::new(What::Lifted(item.id))
-                    });
-                    cues.write(by(Cue::PickUp));
-                }
-            }
-            None => {
-                menu.open(MenuKind::Build, &run);
-                cues.write(by(Cue::MenuOpen));
-            }
+        } else if !menu.is_open() {
+            menu.open(MenuKind::Recipes, &run);
+            menu.go_to(run.first_building());
+            cues.write(by(Cue::MenuOpen));
         }
         return;
     };

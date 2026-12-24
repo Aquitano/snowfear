@@ -18,7 +18,7 @@ use crate::{
     mouse::Aim,
     player::{Player, direction_index, hurt},
     room::Item as Standing,
-    run::Run,
+    run::{Run, Toll},
     sound::{By, Cue, CueAt, by},
     strangers::{BLACK_BLOOD, Stranger},
     train::Kind,
@@ -679,7 +679,7 @@ pub fn fly_bullets(
                         &mut say,
                         &mut cues,
                         *at,
-                        bullet.damage,
+                        (bullet.damage, Toll::Strangers),
                         push,
                     );
                 }

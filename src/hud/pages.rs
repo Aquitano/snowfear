@@ -370,7 +370,11 @@ pub fn fill_pages(
     for (line, mut text, mut color) in &mut lines {
         let words = match *line {
             Line::Title => kind.title().into(),
-            Line::Note => kind.note(&run),
+            Line::Note => {
+                let is_urgent = kind.is_urgent(&run);
+                color.set_if_neq(TextColor(if is_urgent { REFUSED } else { DIM }));
+                kind.note(&run)
+            }
             Line::Heading(column) => headings[column].into(),
             Line::Detail => rows
                 .get(menu.cursor)
@@ -379,9 +383,8 @@ pub fn fill_pages(
                 .get(first + index)
                 .map_or(String::new(), |row| row.detail.clone()),
             Line::Choice => match kind {
-                MenuKind::Recipes => "pin or unpin",
+                MenuKind::Recipes => rows.get(menu.cursor).map_or("", |row| row.verb),
                 MenuKind::Routes => "go there",
-                MenuKind::Build => "draw it",
                 MenuKind::Bench(_) => "lay it on the bench",
                 _ => "choose",
             }
