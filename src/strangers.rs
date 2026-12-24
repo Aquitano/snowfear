@@ -14,8 +14,9 @@ use crate::{
     blood::Blood,
     bodies::begin_to_fall,
     body::{Stance, ahead_at, legs_under, muzzle, spawn_above},
-    effects::{Cloud, Effects, Particle, Say, flash, speck},
+    effects::{Cloud, Effects, Particle, Say, flash, speck, spray},
     flare::BurningFlare,
+    furnish::walkable_near,
     ground::{Ground, Side},
     iso::{Layer, Nudge, Pos, project},
     journey::Motion,
@@ -23,10 +24,10 @@ use crate::{
     loot::{Chance, Trembles},
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
-    run::{Journey, Run, Toll},
+    run::{Belonging, Journey, Run, Toll},
     sound::{By, Cue, CueAt},
     traces::Treads,
-    train::{CAR_PITCH, TRAIN_WIDTH, car_start},
+    train::{CAR_PITCH, Kind, TRAIN_WIDTH, car_start},
     view::Glow,
 };
 
@@ -242,6 +243,10 @@ pub struct Stranger {
     has_called: bool,
     /// Seconds for which it stands still while somebody looks at it.
     stares: f32,
+    /// What it wants to take apart in the train, by its number.
+    prey: Option<u32>,
+    /// It has made up its mind about that.
+    has_chosen: bool,
 }
 
 const DRIVERS_GUN: Gun = Gun::Organ;
@@ -253,6 +258,18 @@ const SMELLS_BLOOD: f32 = 9.0;
 const RUSHES: f32 = 8.0;
 const LEAP_SECONDS: f32 = 0.5;
 const WRECKS_IN: f32 = 7.0;
+/// The share of those who jump over that go for the train and not for the player, the seconds between
+/// two of their blows, and the fire that goes out of the stove with each of them.
+const RAIDS: f32 = 0.75;
+const RAID_BLOW: f32 = 0.7;
+const FIRE_LOST: f32 = 9.0;
+/// How much faster they run on their own deck, and what is left of their warning before the jump.
+const STORMS: f32 = 1.7;
+const JUMPS_AFTER: f32 = 0.5;
+/// Seconds between two nails from the other train.
+const LOADS_ON_DECK: f32 = 4.7;
+/// A thing is taken apart from this close, in tiles.
+const TAKES_APART_FROM: f32 = 1.25;
 const BLOW_SECONDS: f32 = 0.24;
 /// Whoever has not moved for this long stands.
 const STANDS_AFTER: f32 = 0.1;
@@ -347,9 +364,14 @@ impl Stranger {
         self.health -= damage;
         self.flinch = 0.09;
         self.shove += push * traits.light;
+        // Whoever is hit at it turns to the one who did it. On the way there nothing stops them.
+        let was_raiding = self.prey.is_some() && matches!(self.mood, Mood::Wrecking(_));
+        if was_raiding {
+            self.prey = None;
+        }
         if is_thrown && self.breed != Breed::Driver {
             self.mood = Mood::Reeling(1.1);
-        } else if matches!(self.mood, Mood::Waiting | Mood::Idle(_)) {
+        } else if was_raiding || matches!(self.mood, Mood::Waiting | Mood::Idle(_)) {
             self.mood = Mood::Hunting;
         } else if traits.light >= 1.0 && matches!(self.mood, Mood::Hunting | Mood::Circling(_)) {
             // The light ones stagger from anything.
@@ -386,6 +408,8 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         solid: 1.0,
         has_called: false,
         stares: 0.0,
+        prey: None,
+        has_chosen: false,
     }
 }
 
@@ -458,6 +482,23 @@ pub fn spend(rng: &mut fastrand::Rng, mut budget: u32, open: &[Breed]) -> Vec<Br
     wave
 }
 
+/// What somebody goes for who wants to stop this train: the watchdog first, then the stove, then any
+/// machine.
+fn something_to_break(run: &Run, rng: &mut fastrand::Rng) -> Option<u32> {
+    let wanted = |thing: &&Belonging| match thing.kind {
+        Kind::Watchdog if thing.is_built() => 4,
+        Kind::Stove if run.is_burning() => 2,
+        Kind::Workbench | Kind::Press | Kind::Stand if thing.is_built() => 2,
+        _ => 0,
+    };
+    let things = run
+        .belongings
+        .iter()
+        .filter(|thing| !thing.is_lifted)
+        .flat_map(|thing| std::iter::repeat_n(thing.id, wanted(&thing)));
+    rng.choice(things.collect::<Vec<_>>())
+}
+
 /// The way out of the light of all flares around a place, the closest one counting most.
 fn away_from_all<'a>(flares: impl Iterator<Item = &'a Pos>, from: Vec2) -> Option<Vec2> {
     flares
@@ -466,6 +507,55 @@ fn away_from_all<'a>(flares: impl Iterator<Item = &'a Pos>, from: Vec2) -> Optio
         .map(|away| away.normalize_or(Vec2::X) * (FLARE_FEAR - away.length()))
         .reduce(|a, b| a + b)
         .map(|away| away.normalize_or(Vec2::X))
+}
+
+/// One blow against something in the train. Three of them break a machine, and each one against the stove
+/// tears a part of the fire out.
+fn take_apart(
+    commands: &mut Commands,
+    art: &Art,
+    run: &mut Run,
+    effects: &mut Effects,
+    say: &mut MessageWriter<Say>,
+    cues: &mut MessageWriter<CueAt>,
+    thing: Belonging,
+) {
+    let at = thing.place.pos(thing.kind);
+    let name = thing.kind.make().name;
+    let mut sounds = |cue: Cue| {
+        cues.write(CueAt { cue, tile: at.tile });
+    };
+    effects.jolt(2.5);
+    sounds(Cue::HitsIron);
+    if thing.kind == Kind::Stove {
+        run.fire.fuel = (run.fire.fuel - FIRE_LOST).max(0.0);
+        sounds(Cue::FireFlares);
+        spray(
+            commands,
+            art,
+            at,
+            Layer::Train,
+            Color::srgb(1.6, 0.8, 0.3),
+            26,
+        );
+        say.write(Say::new("They tear the fire out of the stove."));
+        return;
+    }
+    spray(
+        commands,
+        art,
+        at,
+        Layer::Train,
+        Color::srgb(1.4, 1.0, 0.6),
+        16,
+    );
+    if run.crack(thing.id) {
+        sounds(Cue::LostBelonging);
+        effects.jolt(5.0);
+        say.write(Say::new(format!("They have broken your {name}.")));
+    } else if thing.cracks == 0 {
+        say.write(Say::new(format!("They break your {name}.")));
+    }
 }
 
 fn is_looked_at(player: &Player, from: Vec2, at: Vec2) -> bool {
@@ -752,6 +842,9 @@ pub fn hunt(
             }
             Mood::Firing(_, 0) => Mood::Circling(if other.breed == Breed::Driver {
                 0.5
+            } else if must_cross {
+                // From over there it is only there to keep the player on their feet.
+                LOADS_ON_DECK
             } else {
                 1.3
             }),
@@ -776,6 +869,55 @@ pub fn hunt(
                     tile: pos.tile,
                 });
                 Mood::Firing(0.13, left - 1)
+            }
+            Mood::Wrecking(left) if other.prey.is_some() => {
+                let prey = other.prey.unwrap_or_default();
+                let thing = run.belonging(prey).copied();
+                let thing = thing.filter(|thing| {
+                    let is_there = thing.is_built() && !thing.is_lifted;
+                    is_there && (thing.kind != Kind::Stove || run.is_burning())
+                });
+                match thing {
+                    None => {
+                        other.prey = None;
+                        Mood::Hunting
+                    }
+                    Some(_) if left > 0.0 => Mood::Wrecking(left - dt),
+                    Some(thing) => {
+                        take_apart(
+                            &mut commands,
+                            &art,
+                            &mut run,
+                            &mut effects,
+                            &mut say,
+                            &mut cues_there,
+                            thing,
+                        );
+                        other.follows_through = BLOW_SECONDS;
+                        Mood::Wrecking(RAID_BLOW)
+                    }
+                }
+            }
+            Mood::Hunting if other.aboard && other.prey.is_some() => {
+                let thing = run.belonging(other.prey.unwrap_or_default());
+                let Some(at_thing) = thing.map(|thing| thing.tile()) else {
+                    other.prey = None;
+                    continue;
+                };
+                let beside = walkable_near(&run, at_thing).as_vec2() + 0.5;
+                let is_there = pos.tile.distance(at_thing) < TAKES_APART_FROM
+                    || pos.tile.distance(beside) < 0.7;
+                if is_there {
+                    other.facing = (at_thing - pos.tile).normalize_or(other.facing);
+                    Mood::Wrecking(RAID_BLOW * 0.5)
+                } else {
+                    if other.think_in <= 0.0 {
+                        other.think_in = 0.25;
+                        other.goal = ground.next_step(pos.tile, beside, true);
+                    }
+                    speed = traits.speed;
+                    Mood::Hunting
+                }
             }
             Mood::Wrecking(left) => {
                 let is_alone = other.aboard && !player.aboard;
@@ -810,21 +952,29 @@ pub fn hunt(
             }
             Mood::Hunting if other.aboard && !player.aboard => Mood::Wrecking(WRECKS_IN),
             Mood::Hunting if must_cross => {
-                // To the edge, beside a car that is open.
+                if !std::mem::replace(&mut other.has_chosen, true)
+                    && !is_ranged
+                    && chance.0.f32() < RAIDS
+                {
+                    other.prey = something_to_break(&run, &mut chance.0);
+                }
+                // To the edge, beside a car that is open. Whoever wants something jumps right to it.
                 let last = car_start(run.cars_open - 1) + CAR_PITCH - 1.8;
+                let prey = other.prey.and_then(|prey| run.belonging(prey));
+                let along = prey.map_or(at.tile.y, |thing| thing.tile().y);
                 let edge = Vec2::new(
                     DECK_X + if is_ranged { 1.6 } else { 0.4 },
-                    (at.tile.y + (entity.index_u32() % 5) as f32 - 2.0).clamp(0.6, last),
+                    (along + (entity.index_u32() % 5) as f32 - 2.0).clamp(0.6, last),
                 );
                 if pos.tile.distance(edge) < 0.45 {
                     other.facing = towards;
-                    Mood::Winding(traits.winds)
+                    Mood::Winding(traits.winds * if is_ranged { 1.0 } else { JUMPS_AFTER })
                 } else {
                     if other.think_in <= 0.0 {
                         other.think_in = 0.25;
                         other.goal = ground.next_step(pos.tile, edge, false);
                     }
-                    speed = traits.speed * 1.15;
+                    speed = traits.speed * STORMS;
                     Mood::Hunting
                 }
             }

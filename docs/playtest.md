@@ -37,7 +37,11 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | First creature | Warns for 0.7 s at the first stop and steps back after a hit |
 | Brute | Lifts its hammer for 0.75 s. Before a charge it no longer turns in the last 0.45 s, and it hits what is within 0.95 tiles of its way. Whoever steps back from a blow is not charged |
 | Kill | What it is worth jumps out 0.33 s after the last blow at the latest |
-| Other train alongside | The fire burns as at a stop |
+| Other train alongside | The fire burns as at a stop, and the stove gives next to no warmth back |
+| Its crew | One shooter among the first, then 3 waves, 8 s apart, and one more for each rank. It leaves early only after the last of them. Three of four who jump over go for the watchdog, a machine or the stove. A machine breaks after three blows, a blow against the stove costs 9 s of fire. Whoever is hit while at it turns to you |
+| First meeting | With the scattergun and one watchdog a played bot kept about half of its warmth on average and lost one machine or had one damaged. Single rounds lay anywhere between death and no loss. Whoever stands still dies |
+| Scattergun | All of its force up to 2 tiles, a fifth from 4 tiles on. Loading takes 1.9 s for two shots |
+| Watchdog | Sees 8 tiles, only in the half it faces. Dots on the floor show it while you place it, R turns it. Every shot is one of your rounds |
 | Bag | 10 pieces. The plate beside the warmth says when they slow you down |
 | Door to car 2, car 3 | 8 wood and 6 scrap, 14 wood and 14 scrap |
 | Other train | Not before the second stop with a gun, the fourth without. After a meeting it rests for 3 rides, after losing you for 2 |

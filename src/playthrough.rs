@@ -1000,6 +1000,7 @@ fn an_empty_train_says_that_it_leaves() {
     game.skip_lessons();
     game.meet();
     game.run().fire.fuel = 500.0;
+    game.run().rival.waves = 0;
     let door = Vec2::new(3.6, 7.5);
     game.put(door, FLOOR, true);
     game.wait_until(12.0, |game| {

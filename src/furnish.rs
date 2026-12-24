@@ -6,9 +6,9 @@ use std::collections::VecDeque;
 use bevy::{platform::collections::HashSet, prelude::*, sprite::Anchor};
 
 use crate::{
-    art::{Art, Look, Planned},
+    art::{Art, Look, Planned, models::FLOOR},
     controls::{Button, Controls},
-    effects::{Say, spray},
+    effects::{Say, speck, spray},
     goal::Wish,
     ground::Ground,
     haunt::{Disguise, Haunt},
@@ -468,6 +468,54 @@ pub fn show_ghost(
             commands.spawn((crate::InRun, Ghost, Layer::Train, Nudge(1.5), ghost));
         }
         (Err(_), None) => {}
+    }
+}
+
+/// A dot on the ground in front of a watchdog that is being placed.
+#[derive(Component)]
+pub struct Sight;
+
+/// Tiles from the watchdog to each row of dots, and dots in a row.
+const SIGHT_ROWS: [f32; 3] = [1.6, 2.6, 3.6];
+const SIGHT_DOTS: usize = 9;
+
+/// Shows which half a watchdog would look at.
+pub fn show_sight(
+    mut commands: Commands,
+    art: Res<Art>,
+    run: Res<Run>,
+    player: Single<&Player>,
+    dots: Query<Entity, With<Sight>>,
+    mut shown: Local<Option<Place>>,
+) {
+    let wanted = player
+        .placing
+        .filter(|placing| placing.kind(&run) == Some(Kind::Watchdog))
+        .map(|placing| placing.place);
+    if *shown == wanted {
+        return;
+    }
+    *shown = wanted;
+    for dot in &dots {
+        commands.entity(dot).despawn();
+    }
+    let Some(place) = wanted else { return };
+    let dog = place.pos(Kind::Watchdog);
+    for row in SIGHT_ROWS {
+        for index in 0..SIGHT_DOTS {
+            let turn = (index as f32 + 0.5) / SIGHT_DOTS as f32 - 0.5;
+            let way = Vec2::from_angle(turn * std::f32::consts::PI).rotate(place.faces());
+            commands.spawn((
+                Sight,
+                speck(&art, Color::srgb(0.8, 1.4, 2.2), 2.0),
+                Pos {
+                    tile: dog.tile + way * row,
+                    height: FLOOR + 1.0,
+                },
+                Layer::Train,
+                Nudge(1.0),
+            ));
+        }
     }
 }
 

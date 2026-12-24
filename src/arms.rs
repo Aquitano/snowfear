@@ -147,7 +147,12 @@ struct Shape {
     /// Tiles per second it gives whoever it hits.
     shove: f32,
     kick: f32,
+    /// Hits with all it has up to the first of these tiles, and with little from the second on.
+    fades: Option<[f32; 2]>,
 }
+
+/// What is left of a hit where a shot has faded.
+const FADED: f32 = 0.2;
 
 impl Gun {
     pub const ALL: [Gun; 4] = [Gun::Nailer, Gun::Scattergun, Gun::Longarm, Gun::Organ];
@@ -165,18 +170,20 @@ impl Gun {
                 pierces: 1,
                 shove: 4.2,
                 kick: 4.0,
+                fades: None,
             },
             Gun::Scattergun => Shape {
                 holds: 2,
                 every: 0.36,
-                loads: 1.25,
-                damage: 3.2,
+                loads: 1.9,
+                damage: 3.6,
                 pellets: 8,
                 spread: 0.26,
                 reach: 6.5,
                 pierces: 2,
                 shove: 6.5,
                 kick: 10.0,
+                fades: Some([2.0, 4.0]),
             },
             Gun::Longarm => Shape {
                 holds: 4,
@@ -189,6 +196,7 @@ impl Gun {
                 pierces: 6,
                 shove: 8.0,
                 kick: 9.0,
+                fades: None,
             },
             Gun::Organ => Shape {
                 holds: 36,
@@ -201,6 +209,7 @@ impl Gun {
                 pierces: 1,
                 shove: 2.2,
                 kick: 2.6,
+                fades: None,
             },
         }
     }
@@ -229,9 +238,20 @@ pub struct Bullet {
     damage: f32,
     pierces: u32,
     shove: f32,
+    fades: Option<[f32; 2]>,
     is_hot: bool,
     is_theirs: bool,
     has_hit: Vec<Entity>,
+}
+
+impl Bullet {
+    /// How much of it is left after the way it has come, 0 to 1.
+    fn force(&self) -> f32 {
+        self.fades.map_or(1.0, |[full, faded]| {
+            let share = ((self.gone - full) / (faded - full)).clamp(0.0, 1.0);
+            1.0 + (FADED - 1.0) * share
+        })
+    }
 }
 
 const BULLET_SPEED: f32 = 34.0;
@@ -258,6 +278,7 @@ pub fn spawn_nail(
         damage,
         pierces: 1,
         shove: 3.0,
+        fades: None,
         is_hot: false,
         is_theirs: true,
         has_hit: Vec::new(),
@@ -588,6 +609,7 @@ pub fn shoot(
                 damage: shape.damage * barrel * if is_third { 3.0 } else { 1.0 },
                 pierces: shape.pierces,
                 shove: shape.shove,
+                fades: shape.fades.map(|tiles| tiles.map(|tile| tile * barrel)),
                 is_hot: held.has(Part::Hot),
                 is_theirs: false,
                 has_hit: Vec::new(),
@@ -720,7 +742,9 @@ pub fn fly_bullets(
                         continue;
                     }
                     let is_open = other.is_open();
-                    other.hurt(bullet.damage, way * bullet.shove, false);
+                    let force = bullet.force();
+                    let push = way * bullet.shove * force;
+                    other.hurt(bullet.damage * force, push, false);
                     if bullet.is_hot {
                         other.burns = 3.0;
                     }
@@ -764,43 +788,59 @@ pub fn fly_bullets(
     }
 }
 
-/// Every watchdog looks for something to shoot at.
+/// How far it sees, in tiles.
+const WATCHES: f32 = 8.0;
+
+/// Every watchdog looks for something to shoot at, in the half it faces.
 pub fn keep_watch(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
     mut run: ResMut<Run>,
     mut cues: MessageWriter<CueAt>,
+    mut say: MessageWriter<Say>,
     strangers: Query<(&Stranger, &Pos)>,
     mut wait: Local<f32>,
+    mut is_told: Local<bool>,
 ) {
     *wait -= time.delta_secs();
-    let dogs: Vec<Pos> = run
+    let dogs: Vec<(Pos, Vec2)> = run
         .belongings
         .iter()
         .filter(|thing| thing.kind == Kind::Watchdog && thing.is_built() && !thing.is_lifted)
-        .map(|thing| thing.place.pos(thing.kind))
+        .map(|thing| (thing.place.pos(thing.kind), thing.place.faces()))
         .collect();
     if *wait > 0.0 || dogs.is_empty() {
         return;
     }
     let mut has_shot = false;
-    for dog in dogs {
+    for (dog, faces) in dogs {
         let prey = strangers
             .iter()
             .filter(|(other, at)| {
                 other.is_awake()
                     && other.can_be_hurt()
                     && at.height >= FLOOR
-                    && at.tile.distance(dog.tile) < 8.0
+                    && at.tile.distance(dog.tile) < WATCHES
+                    && (at.tile - dog.tile).dot(faces) > 0.0
             })
             .min_by(|(_, a), (_, b)| {
                 let away = |pos: &Pos| pos.tile.distance(dog.tile);
                 away(a).total_cmp(&away(b))
             });
-        let Some((_, at)) = prey.filter(|_| run.rounds > 0) else {
+        let Some((_, at)) = prey else { continue };
+        if run.rounds == 0 {
+            if !*is_told {
+                *is_told = true;
+                cues.write(CueAt {
+                    cue: Cue::Clicks,
+                    tile: dog.tile,
+                });
+                say.write(Say::new("The watchdog has no rounds left."));
+            }
             continue;
-        };
+        }
+        *is_told = false;
         has_shot = true;
         run.rounds -= 1;
         let way = (at.tile - dog.tile).normalize_or(Vec2::Y);
@@ -813,6 +853,7 @@ pub fn keep_watch(
             damage: 3.5,
             pierces: 1,
             shove: 2.0,
+            fades: None,
             is_hot: false,
             is_theirs: false,
             has_hit: Vec::new(),

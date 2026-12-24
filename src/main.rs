@@ -300,7 +300,7 @@ fn rules(app: &mut App) {
                 interact::pick_target.run_if(in_state(Screen::Playing)),
                 own::look_after_own,
                 room::show_parts,
-                furnish::show_ghost,
+                (furnish::show_ghost, furnish::show_sight).chain(),
                 (
                     player::pose_player,
                     player::dim_own_light,

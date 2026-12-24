@@ -59,7 +59,9 @@ const PARTS_IN: f32 = 5.0;
 /// Seconds without anybody on their feet after which it wants to leave.
 const QUIET_UNTIL: f32 = 7.0;
 const WARNS_AT: f32 = 15.0;
-const HELP_EVERY: f32 = 14.0;
+const HELP_EVERY: f32 = 8.0;
+/// Waves that follow the first, and one more for each rank.
+const WAVES: u32 = 3;
 const CUT_SECONDS: f32 = 1.3;
 const CARS: usize = 3;
 const RED: Vec3 = Vec3::new(1.0, 0.16, 0.1);
@@ -89,6 +91,8 @@ pub struct Rival {
     /// What the driver has left, once somebody has hurt him.
     driver_health: Option<f32>,
     next_wave: f32,
+    /// How many of them are still to come.
+    pub waves: u32,
     /// Where it is, from where it runs beside the train.
     offset: Vec2,
     /// Rounds won before this one make it stronger.
@@ -111,6 +115,7 @@ impl Rival {
             is_called: false,
             driver_health: None,
             next_wave: 0.0,
+            waves: 0,
             offset: Vec2::ZERO,
             line: legacy.line,
             quiet_for: 0.0,
@@ -449,6 +454,7 @@ pub fn follow(
                     effects.jolt(7.0);
                     cues.write(by(Cue::Lurch));
                     run.rival.next_wave = HELP_EVERY;
+                    run.rival.waves = WAVES + run.rival.rank();
                     run.rival.quiet_for = 0.0;
                     Phase::Beside(if run.rival.is_last() {
                         LAST_STAYS
@@ -458,12 +464,15 @@ pub fn follow(
                 }
                 Phase::Beside(left) => {
                     // Nobody is left over there, so it does not stay for long. It still says so.
-                    let is_done = run.rival.quiet_for > QUIET_UNTIL && left > WARNS_AT;
+                    let is_done = run.rival.quiet_for > QUIET_UNTIL
+                        && left > WARNS_AT
+                        && run.rival.waves == 0;
                     let left = if is_done { WARNS_AT + dt / 2.0 } else { left };
                     let now = left - dt;
                     run.rival.next_wave -= dt;
-                    if run.rival.next_wave <= 0.0 && now > WARNS_AT {
+                    if run.rival.next_wave <= 0.0 && now > WARNS_AT && run.rival.waves > 0 {
                         run.rival.next_wave = HELP_EVERY;
+                        run.rival.waves -= 1;
                         send_help(&mut commands, &art, &mut run);
                     }
                     let is_quiet = strangers.iter().all(|(other, _)| !other.is_awake());
@@ -754,6 +763,8 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
         let wave = choose_wave(&mut run.rng, budget, rank);
         crew.extend(wave.into_iter().map(|breed| (breed, car)));
     }
+    // One of them has a gun from the first meeting on, or one could wait for all of them at home.
+    crew.push((Breed::Shooter, 0));
     for (index, (breed, car)) in crew.into_iter().enumerate() {
         let spot = Vec2::new(
             0.6 + (index % 3) as f32 * 0.9,
@@ -826,7 +837,7 @@ pub fn pose_prisoners(
 fn send_help(commands: &mut Commands, art: &Art, run: &mut Run) {
     let rank = run.rival.rank();
     let end = car_start(run.rival.cars) - 1.8;
-    for breed in choose_wave(&mut run.rng, 2 + rank, rank) {
+    for breed in choose_wave(&mut run.rng, 6 + 2 * rank, rank) {
         let tile = Vec2::new(
             DECK_X + 0.7 + run.rng.f32() * 1.8,
             end - run.rng.f32() * 2.0,

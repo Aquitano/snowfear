@@ -30,6 +30,9 @@ const TIN_COLD: f32 = 0.5;
 const WARM_UP_PER_SECOND: f32 = 9.0;
 /// Aboard while something else is in there too.
 const WARM_UP_IN_DANGER: f32 = 1.2;
+/// The wind between the two trains takes nearly all that the stove gives, so what a meeting costs is
+/// still felt when it is over.
+const WARM_UP_BESIDE: f32 = 0.1;
 /// In the train without a fire.
 const UNHEATED_PER_SECOND: f32 = 0.8;
 /// A wound does not let anybody get warm, not even aboard.
@@ -127,6 +130,7 @@ pub fn feel_the_cold(
         exposure.per_second = match (is_cold, run.me.is_wounded) {
             (true, _) => -UNHEATED_PER_SECOND,
             (_, true) => -BLEEDS_PER_SECOND,
+            _ if run.rival.phase.is_some() => WARM_UP_BESIDE,
             _ if player.is_threatened => WARM_UP_IN_DANGER,
             _ if run.has_made(Recipe::Stove) => 2.0 * WARM_UP_PER_SECOND / chill,
             _ => WARM_UP_PER_SECOND / chill,

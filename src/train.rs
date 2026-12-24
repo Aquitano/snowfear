@@ -177,7 +177,7 @@ static STAND: Make = Make {
 };
 static WATCHDOG: Make = Make {
     cost: cost(2, 12),
-    about: "Shoots whatever comes aboard. Takes your rounds.",
+    about: "Shoots whatever comes aboard, but only in the half it faces. Takes your rounds.",
     comfort: 0.0,
     ..found(Look::Watchdog, "watchdog", "Watchdog", &[])
 };
@@ -393,6 +393,11 @@ impl Place {
         }
         let middle = self.cell.as_vec2() + self.size(kind).as_vec2() / 2.0;
         Pos::new(middle.x, middle.y, FLOOR)
+    }
+
+    /// Where the front of it is turned.
+    pub fn faces(self) -> Vec2 {
+        if self.turned { Vec2::X } else { Vec2::Y }
     }
 
     pub fn car(self, kind: Kind) -> usize {

@@ -582,6 +582,10 @@ fn stand(
     if is_frozen {
         sprite.color = Color::srgb(0.66, 0.95, 1.5);
     }
+    // What has taken a blow shows it.
+    if thing.cracks > 0 {
+        sprite.color = Color::srgb(0.72, 0.6, 0.56);
+    }
     let mut entity = commands.spawn((
         crate::InRun,
         Fitted,
@@ -649,7 +653,7 @@ fn stand(
     }
     if kind == Kind::Stove {
         // The fire shines from the stove door, so that the stove does not stand in its light.
-        let door = if place.turned { Vec2::X } else { Vec2::Y } * 0.6;
+        let door = place.faces() * 0.6;
         let is_wrong = run.is_burning_wrong(thing.id);
         commands.spawn((
             crate::InRun,
