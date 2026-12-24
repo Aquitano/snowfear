@@ -30,6 +30,9 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Ride at normal | 60 s, the first one about 20 s |
 | Day | Starts at 9:00. The clock waits before 16:24 until the second stop is over. Dusk at 16:12, night at 17:24, sunrise at 7:48. Rides pass twice as fast at night |
 | First creature | Warns for 0.7 s at the first stop and steps back after a hit |
+| Brute | Lifts its hammer for 0.75 s. Before a charge it no longer turns in the last 0.45 s, and it hits what is within 0.95 tiles of its way. Whoever steps back from a blow is not charged |
+| Kill | What it is worth jumps out 0.33 s after the last blow at the latest |
+| Other train alongside | The fire burns as at a stop |
 | Bag | 10 pieces. The plate beside the warmth says when they slow you down |
 | Door to car 2, car 3 | 8 wood and 6 scrap, 14 wood and 14 scrap |
 | Other train | Not before the second stop with a gun, the fourth without. After a meeting it rests for 3 rides, after losing you for 2 |
