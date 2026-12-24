@@ -25,8 +25,8 @@ use crate::{
 
 /// A body is hit where it is, not where its feet are.
 const CHEST: f32 = 18.0;
-/// The pointer means a body this close to it, in pixels of the world.
-const SNAPS: f32 = 15.0;
+/// The pointer means a body this close to it, in pixels of the world for each tile of its girth.
+const SNAPS: f32 = 27.0;
 const MARK: Color = Color::srgb(1.0, 0.95, 0.78);
 
 #[derive(Resource, Default)]
@@ -72,11 +72,9 @@ fn point(
     let body = strangers
         .iter()
         .filter(|(other, _)| other.can_be_hurt())
-        .map(|(_, there)| {
-            (
-                there.tile,
-                project(there.tile, there.height + CHEST).distance(at),
-            )
+        .map(|(other, there)| {
+            let middle = project(there.tile, there.height + other.chest());
+            (there.tile, middle.distance(at) / other.girth())
         })
         .filter(|(_, away)| *away < SNAPS)
         .min_by(|a, b| a.1.total_cmp(&b.1));

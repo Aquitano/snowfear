@@ -16,6 +16,7 @@ fn main() {
     add(Path::new("Cargo.lock"), &mut hash);
     println!("cargo::rustc-env=SNOWFEAR_BUILD={hash}");
     include_folder("figures", "figures.json");
+    include_folder("figures/strangers", "strangers.json");
     include_folder("sound", "list.json");
 }
 
@@ -41,7 +42,9 @@ fn include_folder(name: &str, notes_name: &str) {
     }
     list.push(']');
     let out = env::var("OUT_DIR").expect("cargo sets it");
-    fs::write(Path::new(&out).join(format!("{name}.rs")), list)
+    let last = folder.file_name().and_then(|name| name.to_str());
+    let last = last.expect("the folder has a name");
+    fs::write(Path::new(&out).join(format!("{last}.rs")), list)
         .expect("the build folder can be written");
 }
 

@@ -1,6 +1,7 @@
 mod arms;
 mod art;
 mod blood;
+mod bodies;
 mod body;
 mod cold;
 mod controls;
@@ -52,7 +53,7 @@ use bevy::{
     window::WindowResolution,
 };
 
-use art::{Art, figures::Figures};
+use art::{Art, creatures::Creatures, figures::Figures};
 use controls::Controls;
 use legacy::Legacy;
 use rival::Rival;
@@ -152,6 +153,7 @@ fn rules(app: &mut App) {
         .init_resource::<effects::Effects>()
         .init_resource::<effects::Banner>()
         .init_resource::<Figures>()
+        .init_resource::<Creatures>()
         .init_resource::<dread::Dread>()
         .init_resource::<feed::Feeding>()
         .init_resource::<loot::Chance>()
@@ -242,6 +244,8 @@ fn rules(app: &mut App) {
                     arms::keep_watch,
                     arms::fly_bullets,
                     strangers::hunt,
+                    bodies::fall,
+                    bodies::lie,
                     loot::gather,
                     loot::unload,
                     blood::drip,
@@ -285,7 +289,8 @@ fn rules(app: &mut App) {
                     player::pose_player,
                     player::dim_own_light,
                     strangers::pose_strangers,
-                    arms::pose_guns,
+                    strangers::give_signs,
+                    bodies::pose_falling,
                     body::dress,
                 )
                     .chain(),

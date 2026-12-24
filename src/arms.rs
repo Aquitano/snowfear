@@ -1,6 +1,6 @@
 //! The bar, the guns, and everything that flies out of them.
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::prelude::*;
 use serde::Deserialize;
 
 use crate::{
@@ -230,10 +230,18 @@ const MUZZLE: f32 = 17.0;
 /// Tiles after which a bullet is drawn where it flies.
 const MEETS_AFTER: f32 = 3.0;
 
-pub fn spawn_nail(commands: &mut Commands, art: &Art, from: Pos, way: Vec2, damage: f32) {
+/// Starts at the muzzle, and hits what is in the way of the body that fires it.
+pub fn spawn_nail(
+    commands: &mut Commands,
+    art: &Art,
+    from: Vec2,
+    muzzle: Pos,
+    way: Vec2,
+    damage: f32,
+) {
     let bullet = Bullet {
-        at: from.tile,
-        beside: Vec2::ZERO,
+        at: from,
+        beside: muzzle.tile - from,
         gone: 0.0,
         velocity: way * NAIL_SPEED,
         left: 13.0,
@@ -245,7 +253,7 @@ pub fn spawn_nail(commands: &mut Commands, art: &Art, from: Pos, way: Vec2, dama
         has_hit: Vec::new(),
     };
     let color = Color::srgb(3.0, 0.9, 0.5);
-    spawn_bullet(commands, art, at_the_chest(from), bullet, color, 7.0);
+    spawn_bullet(commands, art, muzzle, bullet, color, 7.0);
 }
 
 fn at_the_chest(pos: Pos) -> Pos {
@@ -367,7 +375,10 @@ pub fn swing(
     let hits = |at: Vec2| swing_reaches(from, facing, at);
     let mut has_hit = false;
     for (mut other, at) in &mut strangers {
-        if other.aboard != player.aboard || !hits(at.tile) || !other.can_be_hurt() {
+        if other.aboard != player.aboard
+            || !hits(other.nearest(at.tile, from))
+            || !other.can_be_hurt()
+        {
             continue;
         }
         has_hit = true;
@@ -792,83 +803,4 @@ pub fn keep_watch(
         });
     }
     *wait = if has_shot { 0.45 } else { 0.15 };
-}
-
-/// The gun of a creature. The same picture turns with its arm.
-#[derive(Component)]
-pub struct InHand {
-    of: Entity,
-}
-
-pub fn spawn_in_hand(commands: &mut Commands, art: &Art, of: Entity) {
-    commands.spawn((
-        crate::InRun,
-        InHand { of },
-        Pos::default(),
-        Layer::Train,
-        Nudge(0.5),
-        Visibility::Hidden,
-        art.sprite(Look::Gun(Gun::Longarm)),
-    ));
-}
-
-pub fn pose_guns(
-    mut commands: Commands,
-    art: Res<Art>,
-    strangers: Query<(&Stranger, &Pos, &Layer), Without<InHand>>,
-    mut guns: Query<(
-        Entity,
-        &InHand,
-        &mut Pos,
-        &mut Layer,
-        &mut Nudge,
-        &mut Transform,
-        &mut Sprite,
-        &mut Anchor,
-        &mut Visibility,
-    )>,
-) {
-    for (
-        entity,
-        gun,
-        mut pos,
-        mut layer,
-        mut nudge,
-        mut transform,
-        mut sprite,
-        mut anchor,
-        mut visibility,
-    ) in &mut guns
-    {
-        let Ok((other, at, on)) = strangers.get(gun.of) else {
-            commands.entity(entity).despawn();
-            continue;
-        };
-        visibility.set_if_neq(if other.is_leaping() {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        });
-        layer.set_if_neq(*on);
-        let on_screen = project(other.facing, 0.0).normalize_or(Vec2::X);
-        let is_left = on_screen.x < 0.0;
-        let is_behind = on_screen.y > 0.35;
-        nudge.0 = if is_behind { -0.8 } else { 1.2 };
-        *pos = Pos {
-            // Things that are higher are closer to the viewer.
-            tile: at.tile + other.facing * 0.22,
-            height: at.height + if is_behind { 12.0 } else { 17.0 },
-        };
-        let (mut wanted, wanted_anchor) = art.sprite(Look::Gun(Gun::Longarm));
-        wanted.flip_y = is_left;
-        if sprite.image != wanted.image || sprite.flip_y != wanted.flip_y {
-            *sprite = wanted;
-        }
-        anchor.0 = if is_left {
-            Vec2::new(wanted_anchor.0.x, -wanted_anchor.0.y)
-        } else {
-            wanted_anchor.0
-        };
-        transform.rotation = Quat::from_rotation_z(on_screen.to_angle());
-    }
 }

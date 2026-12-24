@@ -1,9 +1,13 @@
 //! What comes in the dark while the train runs. None of it is announced.
 
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    art::{Art, Look, models::FLOOR},
+    art::{
+        Art, Look,
+        creatures::{Act, Creature, Creatures},
+        models::FLOOR,
+    },
     effects::{Effects, Say, spray},
     iso::{Layer, Nudge, Pos},
     lamps::Soft,
@@ -19,14 +23,39 @@ use crate::{
 #[derive(Component)]
 pub struct Face {
     pub is_hit: bool,
+    /// It has been hit and is only seen for so many seconds more.
+    left: Option<f32>,
     knocks: u32,
     wait: f32,
+    since_knock: f32,
+}
+
+impl Face {
+    fn look(&self, creatures: &Creatures) -> Look {
+        let knocks_for = creatures.seconds(Creature::Face, Act::Knock);
+        let act = match self.left {
+            Some(_) => Act::Hit,
+            None if self.knocks > 0 && self.since_knock < knocks_for => Act::Knock,
+            None => Act::Idle,
+        };
+        Look::Creature {
+            who: Creature::Face,
+            frame: creatures.frame(Creature::Face, act, self.since_knock, 0.0),
+            direction: 0,
+        }
+    }
 }
 
 /// The middle of the windows of the first car.
 const WINDOWS: [f32; 4] = [1.32, 3.44, 5.56, 7.68];
 const KNOCKS: u32 = 4;
 const KNOCKS_EVERY: f32 = 1.35;
+/// How long one sees that it has been hit.
+const REELS_FOR: f32 = 0.16;
+/// Tiles from the wall to where it stands outside. Seen from inside, that moves it along the wall.
+const BEHIND: f32 = 0.45;
+/// How high over the floor it stands, so that its eyes are under the rail of the windows.
+const STANDS_AT: f32 = 13.0;
 
 /// What is still to come on this ride.
 #[derive(Resource, Default, Debug)]
@@ -60,6 +89,7 @@ pub fn haunt_the_ride(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
+    creatures: Res<Creatures>,
     mut run: ResMut<Run>,
     mut dread: ResMut<Dread>,
     mut say: MessageWriter<Say>,
@@ -105,24 +135,28 @@ pub fn haunt_the_ride(
         dread.has_knocked = true;
         say.write(Say::new("Something knocks at the window."));
     }
+    let face = Face {
+        is_hit: false,
+        left: None,
+        knocks: 0,
+        wait: 0.5,
+        since_knock: 0.0,
+    };
+    let look = face.look(&creatures);
     commands.spawn((
         crate::InRun,
-        Face {
-            is_hit: false,
-            knocks: 0,
-            wait: 0.5,
-        },
-        Pos::new(-0.45, y, FLOOR + 19.0),
+        face,
+        Pos::new(-BEHIND, y - BEHIND, FLOOR + STANDS_AT),
         Layer::Train,
         Nudge(-26.0),
-        art.sprite(Look::Face),
+        art.sprite(look),
         Soft,
         Glow {
             color: Vec3::new(0.7, 0.85, 1.0),
             radius: 40.0,
-            power: 0.8,
+            power: 1.6,
             flicker: 0.1,
-            lift: 4.0,
+            lift: 14.0,
             in_train: false,
             halo: None,
         },
@@ -138,15 +172,27 @@ pub fn knock(
     mut effects: ResMut<Effects>,
     mut cues: MessageWriter<By>,
     mut cues_there: MessageWriter<CueAt>,
-    mut faces: Query<(Entity, &mut Face, &mut Pos)>,
+    creatures: Res<Creatures>,
+    mut faces: Query<(Entity, &mut Face, &mut Pos, &mut Sprite, &mut Anchor)>,
 ) {
     let is_docked = matches!(run.journey, Journey::Docked(_));
-    for (entity, mut face, mut pos) in &mut faces {
-        let y = pos.tile.y;
+    let dt = time.delta_secs();
+    for (entity, mut face, mut pos, mut sprite, mut anchor) in &mut faces {
+        face.since_knock += dt;
+        let look = face.look(&creatures);
+        art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
+        if let Some(left) = &mut face.left {
+            *left -= dt;
+            if *left <= 0.0 {
+                commands.entity(entity).despawn();
+            }
+            continue;
+        }
+        let y = pos.tile.y + BEHIND;
         let inside = Pos::new(0.7, y, FLOOR);
         let at_the_window = Pos::new(0.1, y, FLOOR + 14.0);
         if face.is_hit {
-            commands.entity(entity).despawn();
+            face.left = Some(REELS_FOR);
             cues.write(by(Cue::GlassBreaks));
             cues.write(by(Cue::Flesh));
             effects.jolt(5.0);
@@ -175,15 +221,16 @@ pub fn knock(
             commands.entity(entity).despawn();
             continue;
         }
-        face.wait -= time.delta_secs();
+        face.wait -= dt;
         // It leans against the glass with every knock.
         let leans = (face.wait / KNOCKS_EVERY).clamp(0.0, 1.0);
-        pos.tile.x = -0.45 + 0.2 * leans.powi(6);
+        pos.tile.x = -BEHIND + 0.2 * leans.powi(6);
         if face.wait > 0.0 {
             continue;
         }
         face.wait = KNOCKS_EVERY - 0.18 * face.knocks as f32;
         face.knocks += 1;
+        face.since_knock = 0.0;
         let tile = Vec2::new(0.0, y);
         if face.knocks <= KNOCKS {
             cues_there.write(CueAt {
