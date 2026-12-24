@@ -377,19 +377,23 @@ pub fn set_mood(
             *lamps = now + (wanted - now) * (speed * dt).min(1.0);
         }
     }
+    let mut flickers = 1.0;
     if effects.flicker > 0.0 {
         effects.flicker -= dt;
         let at = time.elapsed_secs();
-        let is_dark = (at * 47.0).sin() + (at * 29.0).sin() > 0.1;
+        let is_dark = (at * 17.0).sin() + (at * 11.0).sin() > 0.1;
         for (car, lamps) in mood.lamps.iter_mut().enumerate() {
             if run.is_lit(car) {
-                *lamps = if is_dark { 0.2 } else { 1.0 };
+                *lamps = if is_dark { 0.0 } else { 1.0 };
             }
         }
+        // By day the lamps alone would not be missed, so the whole room goes dark with them.
+        flickers = if is_dark { 0.3 } else { 1.25 };
     }
     mood.sky = Sky::at(hour).clouded(motion.storm).dimmed(outside);
-    mood.indoors =
-        Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour)) * outside;
+    mood.indoors = Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour))
+        * outside
+        * flickers;
     mood.fade = (mood.fade - dt * 2.6).max(0.0);
     effects.jolt = (effects.jolt - dt * 16.0).max(0.0);
     effects.kick *= (-18.0 * dt).exp();
