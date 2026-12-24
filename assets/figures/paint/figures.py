@@ -224,7 +224,7 @@ def paint_upper(figure, view, person, stance, bearing=None, from_reference=True)
     breath = bearing.breath
     head = body.Head(chest, bearing.look - bearing.turn, bearing.nod, breath)
     under = view == CORNER_VIEW and from_reference
-    w = Wearer(figure, view, chest, head, breath, under)
+    w = Wearer(figure, view, chest, head, breath, under, body.Frame(bearing.shift, 0.0, bearing.lean, bearing.tip) if under else None)
     if under:
         person.trunk(w)
         set_in_original(figure, person, chest, head)

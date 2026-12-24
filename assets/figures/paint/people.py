@@ -75,10 +75,13 @@ class Wearer:
     breath: float = 0.0
     # Whether the chest of the reference comes on top, so that only plain cloth is wanted.
     under: bool = False
+    # What the things on his back hang on. The chest of the reference moves without turning, and so do they.
+    back: object = None
     lying: bool = field(init=False)
 
     def __post_init__(self):
         self.lying = isinstance(self.view, Lying)
+        self.back = self.back or self.chest
 
     def face(self, faces, colours, eyes=9.2):
         if self.lying:
@@ -567,7 +570,7 @@ class Miner(Person):
     corner = (69, 833)
     size = (244, 416)
     feet = (31, 85)
-    near_arm = ((0, 22), (9, 22), (14, 26), (19, 32), (21, 38), (19, 45), (18, 50), (17, 60), (17, 75), (0, 75))
+    near_arm = ((0, 15), (21, 15), (22, 22), (18, 27), (19, 32), (21, 38), (19, 45), (18, 50), (17, 60), (17, 75), (0, 75))
     far_arm = ((47, 22), (52, 26), (54, 40), (54, 62), (47, 62), (46, 50), (48, 38))
     head = ((21, 11), (24, 6), (30, 0), (38, 0), (46, 6), (51, 8), (52, 18), (47, 22), (46, 30), (43, 33), (37, 34), (33, 31), (29, 25), (26, 20), (21, 15))
     collar = ()
@@ -602,18 +605,69 @@ class Miner(Person):
     def trunk(self, w):
         wardrobe.garment(w, self.cut, self.cloth)
         for side in (1, -1):
-            wardrobe.band_over(w, self.cut, (side * 0.50, 47), (side * 0.80, 58), "dark", 2.3, 1.2, wardrobe.APRON, nearer=1.2)
-            wardrobe.band_over(w, self.cut, (np.pi - side * 0.80, 58), (np.pi + side * 0.40, 40), "dark", 2.3, 0.9, wardrobe.APRON, nearer=1.0)
+            wardrobe.band_over(w, self.cut, (side * 0.50, 47), (side * 0.80, 58), "dark", 2.3, 1.2, wardrobe.APRON, edges=False, nearer=1.2)
+            wardrobe.band_over(w, self.cut, (np.pi - side * 0.80, 58), (np.pi + side * 0.46, 37), "dark", 2.3, 0.9, wardrobe.APRON, edges=False, nearer=1.0)
             if not w.under:
-                wardrobe.buckle(w, self.cut, side * 0.50, 47, 6, 7, "brass")
+                wardrobe.buckle(w, self.cut, side * 0.50, 47, 5, 6, "brass")
 
     def dress(self, w):
         self.trunk(w)
-        wardrobe.wrench(w, self.cut, 1.0, 28)
+        wardrobe.wrench(w, self.cut, 0.66, 26)
         body.skull(w.figure, w.view, w.head, beard=False)
+        wardrobe.beard(w, "band", (-2.2, 0, -0.5), (8.6, 9.4, 9.0))
         wardrobe.long_beard(w, "band", 9.0)
         wardrobe.helmet(w, "helmet", "lens")
         w.face(self.FACES, body.letters("skin", "band"), 9.4)
 
 
-PEOPLE = [Lineman(), Officer(), Trapper(), Welder(), Student(), Hunter(), Miner()]
+# ---- the hiker --------------------------------------------------------------------------------------
+
+class Hiker(Person):
+    """Dreadlocks, and a big pack with a rolled mat on top."""
+
+    name = "hiker"
+    corner = (451, 829)
+    size = (289, 420)
+    feet = (38, 86)
+    near_arm = ((10, 29), (16, 27), (22, 28), (28, 32), (31, 38), (30, 46), (29, 50), (28, 54), (27, 62), (27, 75), (9, 75), (9, 56), (11, 46))
+    far_arm = ((57, 31), (62, 31), (66, 42), (66, 60), (60, 64), (55, 60), (56, 50), (57, 42))
+    head = ((30, 11), (27, 8), (28, 4), (33, 0), (43, 0), (48, 3), (54, 5), (58, 12), (59, 20), (57, 28), (54, 33), (50, 34), (46, 32), (41, 28), (39, 25), (36, 21), (34, 15))
+    collar = ((20, 22), (24, 17), (31, 11), (34, 15), (39, 25), (46, 32), (50, 35), (54, 33), (57, 25), (61, 26), (61, 30), (57, 34), (54, 38), (51, 43), (48, 40), (40, 35), (30, 28))
+    upper = ((0, 0), (66, 0), (66, 60), (60, 64), (53, 63), (50, 67), (42, 68), (38, 72), (0, 72))
+    hip = ((27, 53), (38, 53), (38, 69), (27, 69))
+
+    wears = ("teal", "canvas", "bald", "brass")
+    build = Build(shoulder=17.0, wide=0.98, deep=0.98)
+    sleeves = Sleeves("teal", thick=0.97)
+    cut = Cut(wide=0.98, deep=0.98)
+
+    FACES = Officer.FACES
+
+    def trunk(self, w):
+        wardrobe.backpack(w, "canvas")
+        wardrobe.rolled_mat(w, "canvas")
+        body.torso(w.figure, w.view, w.chest, "teal", w.breath, self.build.wide, self.build.deep)
+        for side in (1, -1):
+            wardrobe.band_over(w, self.cut, (side * 0.72, 58), (side * 1.12, 33), "canvas", 2.4, 1.6, wardrobe.APRON, edges=False, nearer=1.4)
+
+    def collar_cloth(self, seen, angle, across):
+        colours = woven(seen, 241, "teal", dim=-0.04)
+        colours[(across > 0.80) & (across < 0.88)] = RAMP["teal"][0]
+        colours[across < 0.08] = INK
+        return colours
+
+    def dress(self, w):
+        self.trunk(w)
+        wardrobe.pouch(w, self.cut, 0.85, 29, "canvas", 8, 12)
+        wardrobe.loft(
+            w, [0.2, 0.55, 0.9, 1.4, 1.95, 2.55, np.pi],
+            [(13.6, 1.0, 40), (12.6, 4.4, 47), (10.4, 7.4, 55), (4.6, 9.8, 62), (-3.4, 9.6, 66), (-7.4, 6.2, 67.5), (-8.8, 0, 68)],
+            [(14.6, 4.0, 40), (15.0, 9.6, 47.5), (13.0, 13.0, 53), (5.0, 14.0, 57), (-5.4, 12.6, 57), (-10.4, 9.0, 56.5), (-12.0, 0, 56)],
+            self.collar_cloth, thick=2.4, behind_from=1.25)
+        wardrobe.bald(w, "bald", 0.97, 3.0)
+        wardrobe.beard(w, "dark", radii=(7.4, 6.6, 6.0))
+        wardrobe.dreadlocks(w)
+        w.face(self.FACES, body.letters("bald"), 9.0)
+
+
+PEOPLE = [Lineman(), Officer(), Trapper(), Welder(), Student(), Hunter(), Miner(), Hiker()]

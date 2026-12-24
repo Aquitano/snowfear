@@ -397,7 +397,7 @@ def scarf_end(w, cut, wool, angle=-0.12, top=51.0, bottom=23.0, half=4.4):
 
 def helmet(w, ramp, lens):
     """A hard hat with a ridge from front to back, a brim all around, and a lamp in front."""
-    surface, uv = body.ball([-0.4, 0, 5.4], [12.6, 11.8, 11.4], 0.94)
+    surface, uv = body.ball([-0.4, 0, 7.4], [12.6, 11.8, 10.4], 0.94)
     seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *uv)
     seen.mask &= seen.v > -0.05
     aside = np.abs(np.cos(seen.v) * np.sin(seen.u))
@@ -409,8 +409,8 @@ def helmet(w, ramp, lens):
     w.figure.add(seen, colours, body.FOLD_PART)
 
     def brim(a, s):
-        r = 11.6 + (2.8 + 2.4 * np.clip(np.cos(a), 0, 1) ** 2) * s
-        return w.head.at(np.stack([-0.4 + r * 1.05 * np.cos(a), r * np.sin(a), 5.4 - 2.2 * s], -1))
+        r = 11.6 + (2.8 + 1.8 * np.clip(np.cos(a), 0, 1) ** 2) * s
+        return w.head.at(np.stack([-0.4 + r * 1.05 * np.cos(a), r * np.sin(a), 7.4 - 2.0 * s], -1))
 
     seen = see(w.view, brim, *grid(-np.pi, np.pi, 0, 1, 420, 60), both_sides=True)
     value = 0.62 + 0.5 * (seen.light - 0.55) + 0.12 * (seen.v > 0.6)
@@ -418,8 +418,8 @@ def helmet(w, ramp, lens):
     colours[seen.v < 0.16] = RAMP[ramp][0]
     w.figure.add(seen, colours, body.FOLD_PART, nearer=1.0)
 
-    points = np.array([[9.0, 0, 10.2], [15.4, 0, 9.4]]) @ w.head.axes
-    line, length = body.tube(points, lambda u: 4.9 + 0 * u)
+    points = np.array([[9.0, 0, 10.6], [14.6, 0, 10.2]]) @ w.head.axes
+    line, length = body.tube(points, lambda u: 4.5 + 0 * u)
 
     def housing(u, v):
         center, around = line(u, v)
@@ -429,11 +429,11 @@ def helmet(w, ramp, lens):
     w.figure.add(seen, tones("dark", np.clip(0.45 + 0.8 * (seen.light - 0.55), 0.05, 0.99)), LAMP, nearer=2.0)
 
     def glass(r, a):
-        return w.head.at(np.stack([15.5 + 0 * r, r * np.cos(a), 9.4 + r * np.sin(a)], -1))
+        return w.head.at(np.stack([14.8 + 0 * r, r * np.cos(a), 10.2 + r * np.sin(a)], -1))
 
-    seen = see(w.view, glass, *grid(0, 4.9, -np.pi, np.pi, 60, 160))
+    seen = see(w.view, glass, *grid(0, 4.5, -np.pi, np.pi, 60, 160))
     colours = tones(lens, np.clip(0.75 - 0.10 * (seen.u - 1.0) + 0.3 * np.sin(seen.v - 0.6) * seen.u / 4, 0, 0.99))
-    colours[seen.u > 3.5] = RAMP["dark"][1]
+    colours[seen.u > 3.2] = RAMP["dark"][1]
     w.figure.add(seen, colours, LAMP, nearer=2.4)
 
 
@@ -463,3 +463,94 @@ def wrench(w, cut, angle, up):
     """An open wrench that hangs from a loop at the hip."""
     drawn = body.drawing(WRENCH, body.letters())
     stamp_on(w, cut.at(np.float64(angle), np.float64(up), 2.0), [np.cos(angle), np.sin(angle), 0], drawn, 0.05, 8.0)
+
+
+def lock_of_hair(w, points, thick, ramp, shade, part=body.FOLD_PART, nearer=1.0):
+    """One matted lock along a line given in the coordinates of the head."""
+    points = np.asarray(points, float) @ w.head.axes
+    line, length = body.tube(points, lambda u: np.interp(u, [0, 3], [thick * 0.8, thick]))
+
+    def surface(u, v):
+        center, around = line(u, v)
+        return w.head.center, center + around
+
+    seen = see(w.view, surface, *grid(-1, length + 1.5, -np.pi, np.pi, 130, 60), both_sides=True)
+    value = 0.42 + shade + 0.8 * (seen.light - 0.55) + 0.05 * np.sin(seen.u * 1.1 + 40 * shade)
+    colours = tones(ramp, np.clip(value, 0.02, 0.95))
+    # The gap to the next lock, on the side that lies in shade.
+    colours[(seen.normal[..., 2] < 0.58) & (seen.light < 0.80)] = BLACK
+    w.figure.add(seen, colours, part, nearer)
+
+
+def dreadlocks(w, ramp="dark"):
+    """Matted locks drawn back over the head, a knot of them on the crown, the rest hanging on the neck."""
+    surface, uv = body.ball([-0.8, 0, 3.4], [10.0, 9.6, 10.0])
+    seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *uv)
+    seen.mask &= ~((np.abs(seen.u) < 1.35) & (seen.v < 1.02)) & (seen.v > -0.75)
+    w.figure.add(seen, np.where(seen.mask, INK, BLACK), body.FOLD_PART, nearer=0.4)
+    chance = np.random.default_rng(5)
+    # Seen from above, on somebody who lies there, the hairline would be out of sight.
+    brow = np.array([2.6, 0, -3.4]) if w.lying else np.zeros(3)
+    for number, s in enumerate(np.linspace(-1, 1, 7)):
+        a, arch, start = 1.18 * s, 3.6 * s * s, chance.uniform(-1.2, 1.2)
+        # Their ends come to lie on what he carries on his back, every other one farther down.
+        end = chance.uniform(0.0, 0.3) + 0.7 * (number % 2)
+        lock_of_hair(w, [
+            brow + [5.6 * np.cos(a) - start, 9.0 * np.sin(a), 12.8 - 5.4 * abs(s) + start], (1.0, 8.4 * s, 14.2 - arch), (-5.6, 8.8 * s, 12.6 - arch),
+            (-12.0, 9.6 * s, 7.6 - arch * 0.4), (-15.0 - 4.0 * end, 10.6 * s, 6.0 - 3.0 * end), (-16.0 - 7.0 * end, 11.4 * s, 3.4 - 4.5 * end)], 2.3, ramp, chance.uniform(-0.09, 0.09))
+    for side in (1, -1):
+        for f, low, forward in ((-2.4, -5.0, -0.6), (-7.0, -7.5, -1.2)):
+            low += chance.uniform(-1.5, 1.5)
+            lock_of_hair(w, [(f - 1.5, side * 8.4, 9.0), (f, side * 10.6, 2.0), (f + forward, side * 11.6, low)], 2.1, ramp, chance.uniform(-0.05, 0.12), nearer=3.0)
+    for f, r, u in ((-14.0, 5.0, 13.0), (-15.5, -2.5, 14.0), (-12.5, 1.5, 17.0), (-9.5, -6.5, 14.5), (-8.0, 4.0, 17.5)):
+        lock_of_hair(w, [(-4.5, 0, 12.0), ((f - 4.5) / 2, r * 0.7, u), (f, r, u - 1.5)], 2.2, ramp, chance.uniform(-0.05, 0.12), nearer=1.4)
+
+
+def backpack(w, ramp, middle=(-21.5, 0, 41.0), radii=(8.8, 13.4, 14.6)):
+    """A big canvas pack with a flap that two straps hold down, and a pocket below."""
+    def boxy(a, b):
+        way = np.stack([np.cos(b) * np.cos(a), np.cos(b) * np.sin(a), np.sin(b)], -1)
+        return way / ((np.abs(way) ** 3.4).sum(-1, keepdims=True) ** (1 / 3.4))
+
+    around = grid(-np.pi, np.pi, -np.pi / 2, np.pi / 2, 320, 200)
+    seen = see(w.view, lambda a, b: w.back.at(boxy(a, b) * radii + middle), *around)
+    _, aside, high = np.moveaxis(boxy(seen.u, seen.v), -1, 0)
+    behind = np.cos(seen.u) < 0.35
+    flap, pocket = (high > 0.12) & behind, (high < -0.22) & (np.abs(aside) < 0.62) & behind
+    seen.u, seen.v = seen.u * 13, seen.v * 13
+    value = 0.50 + 0.6 * (seen.light - 0.52) + 0.07 * noise(seen.u / 4, seen.v / 4, 221) + 0.10 * flap + 0.05 * pocket
+    colours = tones(ramp, np.clip(value, 0.03, 0.97))
+    tied = behind & (np.abs(np.abs(aside) - 0.42) < 0.085) & (high > -0.30)
+    colours[tied] = RAMP["dark"][2]
+    colours[seams(seen, tied.astype(int)) & behind] = INK
+    for piece in (flap, pocket):
+        colours[seams(seen, piece.astype(int)) & ~tied] = INK
+    colours[tied & (np.abs(high + 0.10) < 0.07)] = RAMP["brass"][1]
+    w.figure.add(seen, colours, PACK)
+
+
+def rolled_mat(w, ramp, middle=(-17.0, 0, 62.5), half=15.0, radius=7.2):
+    """A sleeping mat rolled up and tied across the top of the pack."""
+    points = np.array([[middle[0], -half, middle[2]], [middle[0], half, middle[2]]])
+    line, length = body.tube(points, lambda u: radius + 0 * u)
+
+    def roll(u, v):
+        center, around = line(u, v)
+        return w.back.at(center + around)
+
+    seen = see(w.view, roll, *grid(0, length, -np.pi, np.pi, 220, 180), both_sides=True)
+    tied = np.abs(np.abs(seen.u - length / 2) - 8.0) < 1.3
+    value = 0.62 + 0.62 * (seen.light - 0.55) + 0.05 * noise(seen.u / 4, seen.v * 3, 231)
+    colours = tones(ramp, np.clip(value, 0.05, 0.99))
+    colours[tied] = RAMP["dark"][1]
+    w.figure.add(seen, colours, MAT, nearer=1.0)
+    for side in (1, -1):
+        def end(r, a):
+            return w.back.at(np.stack([middle[0] + r * np.cos(a), side * half + 0 * r, middle[2] + r * np.sin(a)], -1))
+
+        seen = see(w.view, end, *grid(0, radius, -np.pi, np.pi, 70, 200), both_sides=True)
+        if not faces_viewer(w, [0, side, 0], 0.1):
+            continue
+        colours = tones(ramp, np.clip(0.55 + 0.4 * (seen.light - 0.5) + 0.05 * (seen.u / radius), 0.05, 0.99))
+        colours[((seen.u / 2.7 + seen.v / (2 * np.pi)) % 1 < 0.34) & (seen.u > 0.8)] = RAMP[ramp][0]
+        w.figure.add(seen, colours, MAT, nearer=1.6)

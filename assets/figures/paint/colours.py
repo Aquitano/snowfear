@@ -26,6 +26,8 @@ RAMPS = {
     "helmet": "4b3f38 6b5137 8f6835 a1773f ae8547",
     "lens": "776655 a38762 c3a67c",
     "shirt": "211f21 2a2729 332e2f 3d3535 483f3e",
+    "teal": "1a1f22 23292d 2b3338 343f45 404d54",
+    "canvas": "27241f 35312c 433c33 4e453a 5f5343",
     "gilt": "4b3c2f 675747 7a6550",
     "piping": "473d3c 5f534e",
     "steel": "3a444c 5c676e 8c979c",
