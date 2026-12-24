@@ -26,7 +26,7 @@ struct Lighting {
     // First column of the relief map and its side.
     map: vec4<f32>,
     camera: vec4<f32>,
-    // Canvas width and height in pixels of the world, cold, fade. The picture itself is finer.
+    // Canvas width and height, cold, fade.
     canvas: vec4<f32>,
     // Number of lights, seconds, number of figures.
     count: vec4<f32>,
@@ -116,9 +116,9 @@ fn gap_to(solid: vec4<f32>, height: f32) -> f32 {
 }
 
 // Whether nothing stands right behind a pixel in this direction of the screen, 0 to 1.
-fn edge_towards(towards: vec2<f32>, texel: vec2<f32>, height: f32, fine: vec2<f32>) -> f32 {
+fn edge_towards(towards: vec2<f32>, pixel: vec2<f32>, height: f32) -> f32 {
     let step = round(normalize(towards));
-    let beside = clamp(vec2<i32>(texel + step * fine / lighting.canvas.xy), vec2<i32>(0), vec2<i32>(fine) - 1);
+    let beside = clamp(vec2<i32>(pixel + step), vec2<i32>(0), vec2<i32>(lighting.canvas.xy) - 1);
     let behind = height - (1.0 - textureLoad(canvas, beside, 0).a) * 255.0;
     return smoothstep(8.0, 14.0, behind * 3.0 - step.y * 2.0);
 }
@@ -242,9 +242,7 @@ fn ice(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let size = lighting.canvas.xy;
     let pixel = floor(mesh.uv * size);
-    let fine = vec2<f32>(textureDimensions(canvas));
-    let texel = floor(mesh.uv * fine);
-    let scene = textureLoad(canvas, vec2<i32>(texel), 0);
+    let scene = textureLoad(canvas, vec2<i32>(pixel), 0);
 
     let height = round((1.0 - scene.a) * 255.0);
     let screen = pixel + 0.5 - size / 2.0 + lighting.camera.xy;
@@ -298,7 +296,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         let beam = lighting.beam.rgb * open;
         light += beam;
         // Edges with nothing right behind them catch the light, which picks figures out of the dark.
-        air += beam * RIM * edge_towards(on_screen(beam_from), texel, height, fine);
+        air += beam * RIM * edge_towards(on_screen(beam_from), pixel, height);
     }
     var brightest = vec3<f32>(0.0);
     var towards_brightest = vec2<f32>(0.0, -1.0);
@@ -370,7 +368,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             rim = faint;
             towards_brightest = vec2<f32>(-1.0, -1.0);
         }
-        air += rim * edge_towards(towards_brightest, texel, height, fine);
+        air += rim * edge_towards(towards_brightest, pixel, height);
     }
 
     // A little grain keeps wide pools of light from banding.

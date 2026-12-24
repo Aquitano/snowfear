@@ -2,7 +2,7 @@
 
 use crate::{
     arms::{Gun, Part},
-    art::{Look, creatures::Creature},
+    art::{Look, icons::Icon},
     run::Run,
     train::{Cost, Kind},
 };
@@ -27,7 +27,7 @@ pub enum Perk {
 }
 
 impl Perk {
-    const ALL: [Perk; 14] = [
+    pub const ALL: [Perk; 14] = [
         Perk::Skin,
         Perk::Legs,
         Perk::Coat,
@@ -63,26 +63,22 @@ impl Perk {
         }
     }
 
-    fn look(self) -> Look {
+    pub fn icon(self) -> Icon {
         match self {
-            Perk::Skin => Look::Lantern,
-            Perk::Legs => Look::Boots,
-            Perk::Coat => Look::Coat,
-            Perk::Pockets => Look::ScrapSack,
-            Perk::Stoker => Look::Lump,
-            Perk::Hands => Look::Bar,
-            Perk::Butcher => Look::Creature {
-                who: Creature::Remains,
-                frame: 0,
-                direction: 0,
-            },
-            Perk::Blood => Look::Ember,
-            Perk::Fingers => Look::RoundsBox,
-            Perk::Slip => Look::Slash(2),
-            Perk::Magnet => Look::Cog,
-            Perk::Heart => Look::Stove,
-            Perk::Nerves => Look::Gun(Gun::Longarm),
-            Perk::Hoarder => Look::Board,
+            Perk::Skin => Icon::ThickSkin,
+            Perk::Legs => Icon::LongLegs,
+            Perk::Coat => Icon::FurLining,
+            Perk::Pockets => Icon::DeepPockets,
+            Perk::Stoker => Icon::Stoker,
+            Perk::Hands => Icon::HeavyHands,
+            Perk::Butcher => Icon::Butcher,
+            Perk::Blood => Icon::WarmBlood,
+            Perk::Fingers => Icon::QuickFingers,
+            Perk::Slip => Icon::SlipThrough,
+            Perk::Magnet => Icon::Greed,
+            Perk::Heart => Icon::SecondHeart,
+            Perk::Nerves => Icon::ColdNerves,
+            Perk::Hoarder => Icon::Scavenger,
         }
     }
 
@@ -207,6 +203,25 @@ impl Recipe {
         }
     }
 
+    pub fn icon(self) -> Icon {
+        match self {
+            Recipe::Nailer => Icon::Nailer,
+            Recipe::Scattergun => Icon::Scattergun,
+            Recipe::Longarm => Icon::Longarm,
+            Recipe::Organ => Icon::Organ,
+            Recipe::Edge => Icon::SharpBar,
+            Recipe::Flares => Icon::Flare,
+            Recipe::Drum => Icon::Drum,
+            Recipe::Barrel => Icon::Barrel,
+            Recipe::Hot => Icon::Hot,
+            Recipe::Spike => Icon::Spike,
+            Recipe::Coat => Icon::FurCoat,
+            Recipe::Stove => Icon::BetterStove,
+            Recipe::Tin => Icon::Tin,
+        }
+    }
+
+    /// What lies there when somebody finds one.
     pub fn look(self) -> Look {
         match self {
             Recipe::Nailer | Recipe::Scattergun | Recipe::Longarm | Recipe::Organ => {
@@ -271,11 +286,11 @@ impl Card {
         }
     }
 
-    pub fn look(self) -> Look {
+    pub fn icon(self) -> Icon {
         match self {
-            Card::Perk(perk) => perk.look(),
-            Card::Recipe(recipe) => recipe.look(),
-            Card::Plan(kind) => kind.make().look,
+            Card::Perk(perk) => perk.icon(),
+            Card::Recipe(recipe) => recipe.icon(),
+            Card::Plan(kind) => kind.icon(),
         }
     }
 }

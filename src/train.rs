@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    art::{Look, models::FLOOR},
+    art::{Look, icons::Icon, models::FLOOR},
     fire::Notch,
     interact::Action,
     iso::Pos,
@@ -276,6 +276,27 @@ static TOY: Make = small(found(
 ));
 
 impl Kind {
+    pub fn icon(self) -> Icon {
+        match self {
+            Kind::Stove => Icon::Stove,
+            Kind::Workbench => Icon::Workbench,
+            Kind::Press => Icon::Press,
+            Kind::Stand => Icon::GunVice,
+            Kind::Watchdog => Icon::Watchdog,
+            Kind::Lake => Icon::Picture,
+            Kind::Portrait => Icon::Portrait,
+            Kind::Radio => Icon::Radio,
+            Kind::Cactus => Icon::Cactus,
+            Kind::Clock => Icon::Clock,
+            Kind::Lantern => Icon::Lantern,
+            Kind::Coat => Icon::ConductorsCoat,
+            Kind::Boots => Icon::Boots,
+            Kind::Chair => Icon::Chair,
+            Kind::Pears => Icon::Pears,
+            Kind::Toy => Icon::Toy,
+        }
+    }
+
     pub fn make(self) -> &'static Make {
         match self {
             Kind::Stove => &STOVE,

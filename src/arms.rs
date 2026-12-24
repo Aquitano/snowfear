@@ -71,13 +71,6 @@ pub enum Item {
 }
 
 impl Item {
-    pub fn look(self) -> Look {
-        match self {
-            Item::Bar => Look::Bar,
-            Item::Gun(gun) => Look::Gun(gun),
-        }
-    }
-
     pub fn name(self) -> &'static str {
         match self {
             Item::Bar => "Bar",

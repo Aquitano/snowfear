@@ -1,7 +1,7 @@
 //! What there is to make, and what is laid out to be made next. Only that one is on the screen.
 
 use crate::{
-    art::Look,
+    art::icons::Icon,
     cold::Stage,
     interact::Action,
     learn::Recipe,
@@ -26,8 +26,6 @@ pub enum Entry {
     Found(Kind),
     /// Stands in the train and can be moved.
     Standing(u32),
-    /// So many more that nobody has shown the player yet.
-    Unknown(usize),
 }
 
 /// The page has its rows in these groups, in this order.
@@ -35,25 +33,20 @@ pub enum Entry {
 pub enum Group {
     Found,
     Machines,
-    Standing,
     Weapons,
     Gear,
+    Standing,
 }
 
 impl Group {
     pub fn title(self) -> &'static str {
         match self {
-            Group::Found => "Found, not put up yet",
+            Group::Found => "Found",
             Group::Machines => "Machines",
-            Group::Standing => "Move",
             Group::Weapons => "Weapons",
             Group::Gear => "Parts and gear",
+            Group::Standing => "Stands in the train",
         }
-    }
-
-    /// The left or the right half of the page.
-    pub fn column(self) -> usize {
-        usize::from(self >= Group::Weapons)
     }
 }
 
@@ -64,16 +57,9 @@ impl Entry {
             Entry::Wish(Wish::Build(_) | Wish::Door) => Group::Machines,
             Entry::Standing(_) => Group::Standing,
             Entry::Wish(Wish::Make(recipe)) if recipe.gun().is_some() => Group::Weapons,
-            Entry::Wish(Wish::Make(_)) | Entry::Unknown(_) => Group::Gear,
+            Entry::Wish(Wish::Make(_)) => Group::Gear,
         }
     }
-}
-
-/// A line on the page: the title of a group, or a row by its number.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Line {
-    Heading(Group),
-    Row(usize, Entry),
 }
 
 impl Wish {
@@ -112,11 +98,11 @@ impl Wish {
         }
     }
 
-    pub fn look(self) -> Look {
+    pub fn icon(self) -> Icon {
         match self {
-            Wish::Build(kind) => kind.make().look,
-            Wish::Make(recipe) => recipe.look(),
-            Wish::Door => Look::CarDoor,
+            Wish::Build(kind) => kind.icon(),
+            Wish::Make(recipe) => recipe.icon(),
+            Wish::Door => Icon::Door,
         }
     }
 
@@ -217,29 +203,12 @@ impl Run {
             .iter()
             .filter(|thing| thing.is_built() && thing.kind != Kind::Stove)
             .map(|thing| Entry::Standing(thing.id));
-        let unknown = Some(self.unknown_recipes().len()).filter(|count| *count > 0);
         let mut entries: Vec<Entry> = found
             .chain(self.wishes().into_iter().map(Entry::Wish))
             .chain(standing)
-            .chain(unknown.map(Entry::Unknown))
             .collect();
         entries.sort_by_key(|entry| entry.group());
         entries
-    }
-
-    /// The lines of both halves of the page.
-    pub fn page(&self) -> [Vec<Line>; 2] {
-        let mut halves = [Vec::new(), Vec::new()];
-        let mut last = None;
-        for (index, entry) in self.entries().into_iter().enumerate() {
-            let group = entry.group();
-            let half = &mut halves[group.column()];
-            if last.replace(group) != Some(group) {
-                half.push(Line::Heading(group));
-            }
-            half.push(Line::Row(index, entry));
-        }
-        halves
     }
 
     pub fn first_of(&self, group: Group) -> usize {

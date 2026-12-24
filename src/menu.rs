@@ -4,16 +4,15 @@ use bevy::prelude::*;
 
 use crate::{
     arms::{Gun, Item, Part},
-    art::Look,
+    art::icons::Icon,
     controls::{Button, Controls},
     country::degrees,
     effects::{Banner, Say},
     furnish::{Placing, What},
-    goal::{Entry, Line, Wish},
+    goal::{Entry, Wish},
     haunt::Disguise,
     journey::{hours_to, ride_lasts},
     learn::Recipe,
-    loot::loot_look,
     player::Player,
     run::{Job, Loot, Run, SLOTS, Screen},
     sound::{By, Cue, by},
@@ -34,9 +33,8 @@ pub enum MenuKind {
     Pause,
 }
 
-/// How many rows a page shows at once, and how many lines each half of the page of things to make.
-pub const ROWS: usize = 7;
-pub const LINES: usize = 9;
+/// How many rows a page shows at once.
+pub const ROWS: usize = 5;
 
 /// Something on the page of the pack that can be picked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -52,13 +50,16 @@ pub enum Pocket {
 }
 
 impl Pocket {
-    pub fn look(self) -> Look {
+    pub fn icon(self) -> Icon {
         match self {
-            Pocket::Goods(loot, ..) => loot_look(loot),
-            Pocket::Item(item) => item.look(),
-            Pocket::Flares => Look::FlareStick,
-            Pocket::Part(part) => Look::Fitting(part),
-            Pocket::Worn(recipe) => recipe.look(),
+            Pocket::Goods(Loot::Coal, ..) => Icon::Coal,
+            Pocket::Goods(Loot::Wood, ..) => Icon::Wood,
+            Pocket::Goods(Loot::Scrap, ..) => Icon::Scrap,
+            Pocket::Goods(..) => Icon::Rounds,
+            Pocket::Item(item) => item.into(),
+            Pocket::Flares => Icon::Flare,
+            Pocket::Part(part) => part.into(),
+            Pocket::Worn(recipe) => recipe.icon(),
         }
     }
 
@@ -149,8 +150,8 @@ impl Run {
 pub struct Menu {
     pub kind: Option<MenuKind>,
     pub cursor: usize,
-    /// The first row that is shown, or the first line in each half of a page.
-    tops: [usize; 2],
+    /// The first row that is shown.
+    top: usize,
     /// Seconds it has been open.
     pub age: f32,
 }
@@ -175,91 +176,51 @@ impl Menu {
             cursor: rows.iter().position(|row| row.enabled).unwrap_or(0),
             ..default()
         };
-        self.keep_in_sight(run);
+        self.keep_in_sight();
     }
 
-    pub fn go_to(&mut self, row: usize, run: &Run) {
+    pub fn go_to(&mut self, row: usize) {
         self.cursor = row;
-        self.keep_in_sight(run);
+        self.keep_in_sight();
     }
 
     pub fn first_row(&self) -> usize {
         match self.kind {
             // Everything has a place of its own there.
             Some(MenuKind::Pack | MenuKind::Craft) => 0,
-            _ => self.tops[0],
+            _ => self.top,
         }
-    }
-
-    /// The first line of each half of the page of things to make.
-    pub fn first_lines(&self) -> [usize; 2] {
-        self.tops
     }
 
     /// Moves a long list just as far as the cursor needs it.
-    fn keep_in_sight(&mut self, run: &Run) {
-        let (half, line, shown) = match self.kind {
-            Some(MenuKind::Craft) => match find(&run.page(), self.cursor) {
-                Some((half, line)) => (half, line, LINES),
-                None => return,
-            },
-            _ => (0, self.cursor, ROWS),
-        };
-        // The title of the first group is a line too.
-        let highest = if line == 1 && shown == LINES { 0 } else { line };
-        let least = (line + 1).saturating_sub(shown);
-        self.tops[half] = self.tops[half].clamp(least.min(highest), highest);
+    fn keep_in_sight(&mut self) {
+        let least = (self.cursor + 1).saturating_sub(ROWS);
+        self.top = self.top.clamp(least, self.cursor);
     }
 
     /// Moves a long list under the mouse, and takes the cursor along.
-    fn scroll(&mut self, by: i32, run: &Run) {
-        if self.kind == Some(MenuKind::Craft) {
-            let page = run.page();
-            let half = find(&page, self.cursor).map_or(0, |(half, _)| half);
-            let most = page[half].len().saturating_sub(LINES);
-            let top = self.tops[half].saturating_add_signed(by as isize).min(most);
-            self.tops[half] = top;
-            let shown = page[half].iter().enumerate().skip(top).take(LINES);
-            let rows: Vec<usize> = shown.filter_map(|(_, line)| row_of(line)).collect();
-            if let (Some(first), Some(last)) = (rows.first(), rows.last()) {
-                self.cursor = self.cursor.clamp(*first, *last);
-            }
-            return;
-        }
-        self.scroll_rows(by, self.rows(run).len());
-    }
-
-    fn scroll_rows(&mut self, by: i32, rows: usize) {
+    fn scroll(&mut self, by: i32, rows: usize) {
         let most = rows.saturating_sub(ROWS);
-        let top = self.tops[0].saturating_add_signed(by as isize).min(most);
-        self.tops[0] = top;
-        self.cursor = self.cursor.clamp(top, top + ROWS - 1);
+        self.top = self.top.saturating_add_signed(by as isize).min(most);
+        self.cursor = self.cursor.clamp(self.top, self.top + ROWS - 1);
     }
 
-    /// Up and down stay in one half of the page, left and right change it.
-    fn walk(&mut self, step: i32, turn: i32, run: &Run) {
-        let page = run.page();
-        let Some((half, line)) = find(&page, self.cursor) else {
+    /// Among the icons, left and right go to the next one, up and down to the next group.
+    fn walk(&mut self, step: i32, turn: i32, entries: &[Entry]) {
+        let count = entries.len() as i32;
+        let next = |from: usize, by: i32| (from as i32 + by).rem_euclid(count) as usize;
+        self.cursor = next(self.cursor, turn);
+        if step == 0 {
             return;
-        };
-        let rows = |half: usize| page[half].iter().filter_map(row_of).collect::<Vec<_>>();
-        let here = rows(half);
-        let at = here.iter().position(|row| *row == self.cursor).unwrap_or(0) as i32;
-        self.cursor = here[(at + step).rem_euclid(here.len() as i32) as usize];
-        if turn != 0 {
-            let shown_at = line - self.tops[half].min(line);
-            let other = 1 - half;
-            let wanted = self.tops[other] + shown_at;
-            let away = |index: &usize| index.abs_diff(wanted);
-            let near = page[other]
-                .iter()
-                .enumerate()
-                .filter_map(|(index, line)| Some((index, row_of(line)?)))
-                .min_by_key(|(index, _)| away(index));
-            if let Some((_, row)) = near {
-                self.cursor = row;
-            }
         }
+        let here = entries[self.cursor].group();
+        let is_elsewhere = |row: &usize| entries[*row].group() != here;
+        let ways = (1..count).map(|away| next(self.cursor, step * away));
+        let there = ways.into_iter().find(is_elsewhere).unwrap_or(self.cursor);
+        // The first one of it.
+        let group = entries[there].group();
+        let first = entries.iter().position(|entry| entry.group() == group);
+        self.cursor = first.unwrap_or(there);
     }
 
     /// How many rows there are above and below those that are shown.
@@ -272,21 +233,6 @@ impl Menu {
     pub fn rows(&self, run: &Run) -> Vec<MenuRow> {
         self.kind.map_or(Vec::new(), |kind| menu_rows(kind, run))
     }
-}
-
-fn row_of(line: &Line) -> Option<usize> {
-    match line {
-        Line::Row(row, _) => Some(*row),
-        Line::Heading(_) => None,
-    }
-}
-
-/// The half of the page in which a row is, and its line there.
-fn find(page: &[Vec<Line>; 2], row: usize) -> Option<(usize, usize)> {
-    page.iter().enumerate().find_map(|(half, lines)| {
-        let line = lines.iter().position(|line| row_of(line) == Some(row))?;
-        Some((half, line))
-    })
 }
 
 /// What the mouse does on the open page.
@@ -306,7 +252,7 @@ pub struct MenuRow {
     /// Under the headings of the page.
     pub cells: [String; 3],
     pub detail: String,
-    pub look: Option<Look>,
+    pub icon: Option<Icon>,
     pub enabled: bool,
 }
 
@@ -369,55 +315,23 @@ fn plain(label: impl Into<String>, detail: impl Into<String>) -> MenuRow {
         label: label.into(),
         cells: default(),
         detail: detail.into(),
-        look: None,
+        icon: None,
         enabled: true,
     }
 }
 
 fn entry_row(entry: Entry, run: &Run) -> MenuRow {
-    let (look, name, about) = match entry {
-        Entry::Found(kind) => {
-            let make = kind.make();
-            (
-                make.look,
-                make.title.into(),
-                format!("You found it. {}", make.about),
-            )
-        }
-        Entry::Standing(id) => {
-            let Some(thing) = run.belonging(id) else {
-                return plain("", "");
-            };
-            let make = thing.kind.make();
-            let car = thing.car() + 1;
-            (
-                make.look,
-                make.title.into(),
-                format!("Stands in car {car}. Click to move it."),
-            )
-        }
-        Entry::Wish(wish) => {
-            let about = match wish {
-                Wish::Make(recipe) if run.missing_bench(recipe).is_some() => {
-                    format!("{} Click to get the bench for it.", wish.about())
-                }
-                _ => wish.about().into(),
-            };
-            (wish.look(), wish.name(run), about)
-        }
-        Entry::Unknown(count) => {
-            return MenuRow {
-                enabled: false,
-                ..plain(
-                    format!("{count} more you do not know"),
-                    "Drawings lie in lockers and in the other train's chests. Some come with a level.",
-                )
-            };
-        }
-    };
-    MenuRow {
-        look: Some(look),
+    let row = |icon: Icon, name: String, about: &str| MenuRow {
+        icon: Some(icon),
         ..plain(name, about)
+    };
+    match entry {
+        Entry::Found(kind) => row(kind.icon(), kind.make().title.into(), kind.make().about),
+        Entry::Standing(id) => run.belonging(id).map_or(plain("", ""), |thing| {
+            let make = thing.kind.make();
+            row(thing.kind.icon(), make.title.into(), make.about)
+        }),
+        Entry::Wish(wish) => row(wish.icon(), wish.name(run), wish.about()),
     }
 }
 
@@ -430,7 +344,6 @@ fn pick_entry(
     cues: &mut MessageWriter<By>,
 ) {
     let mut wanted = match entry {
-        Entry::Unknown(_) => return,
         Entry::Found(kind) => What::Unpacked(kind),
         Entry::Standing(id) => What::Lifted(id),
         Entry::Wish(Wish::Build(kind)) => What::Plan(kind),
@@ -518,7 +431,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .iter()
             .map(|card| MenuRow {
                 cells: [card.kind().into(), String::new(), String::new()],
-                look: Some(card.look()),
+                icon: Some(card.icon()),
                 ..plain(card.name(), card.about())
             })
             .collect(),
@@ -526,7 +439,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .pockets()
             .into_iter()
             .map(|pocket| MenuRow {
-                look: Some(pocket.look()),
+                icon: Some(pocket.icon()),
                 ..plain(pocket.name(), pocket.about())
             })
             .collect(),
@@ -593,7 +506,7 @@ pub fn use_menu(
         if let Some(kind) = opens {
             menu.open(kind, &run);
             if kind == MenuKind::Craft {
-                menu.go_to(run.first_entry(), &run);
+                menu.go_to(run.first_entry());
             }
             cues.write(by(Cue::MenuOpen));
         }
@@ -636,16 +549,15 @@ pub fn use_menu(
     }
     menu.cursor = menu.cursor.min(rows.len() - 1);
     if is_craft && (controls.step != 0 || controls.turn != 0) {
-        menu.walk(controls.step, controls.turn, &run);
+        menu.walk(controls.step, controls.turn, &run.entries());
         cues.write(by(Cue::MenuMove));
-        menu.keep_in_sight(&run);
     } else if controls.step != 0 {
         menu.cursor = (menu.cursor as i32 + controls.step).rem_euclid(rows.len() as i32) as usize;
         cues.write(by(Cue::MenuMove));
-        menu.keep_in_sight(&run);
     }
-    if mouse.scroll != 0 && !is_pack {
-        menu.scroll(mouse.scroll, &run);
+    menu.keep_in_sight();
+    if mouse.scroll != 0 && !is_pack && !is_craft {
+        menu.scroll(mouse.scroll, rows.len());
     }
     // Keys and mouse mean the rows that are shown.
     let first = menu.first_row();
@@ -757,34 +669,19 @@ mod tests {
     #[test]
     fn a_long_list_only_moves_when_it_has_to() {
         let rows = ROWS + 4;
-        let run = Run::new(1, crate::legacy::Legacy::default());
         let mut menu = Menu {
             cursor: ROWS + 1,
             ..default()
         };
-        menu.keep_in_sight(&run);
+        menu.keep_in_sight();
         assert_eq!((menu.first_row(), menu.hidden(rows)), (2, (2, 2)));
         // The mouse points at the first row that is shown.
         menu.cursor = 2;
-        menu.keep_in_sight(&run);
+        menu.keep_in_sight();
         assert_eq!(menu.first_row(), 2);
-        menu.scroll_rows(99, rows);
+        menu.scroll(99, rows);
         assert_eq!((menu.cursor, menu.hidden(rows)), (4, (4, 0)));
-        menu.scroll_rows(-99, rows);
+        menu.scroll(-99, rows);
         assert_eq!((menu.cursor, menu.hidden(rows)), (4, (0, 4)));
-    }
-
-    #[test]
-    fn every_row_of_a_long_page_can_be_brought_into_sight() {
-        let mut run = Run::new_hunted(1, crate::legacy::Legacy::default());
-        run.unpacked = crate::train::FOUND.to_vec();
-        for row in 0..run.entries().len() {
-            let mut menu = Menu::default();
-            menu.open(MenuKind::Craft, &run);
-            menu.go_to(row, &run);
-            let (half, line) = find(&run.page(), row).unwrap();
-            let top = menu.first_lines()[half];
-            assert!((top..top + LINES).contains(&line), "{row}");
-        }
     }
 }

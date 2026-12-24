@@ -4,7 +4,6 @@ pub mod cards;
 pub mod course;
 pub mod craft;
 pub mod enamel;
-pub mod goods;
 mod line;
 pub mod pack;
 pub mod pages;
@@ -19,7 +18,7 @@ use bevy::{
 
 use crate::{
     arms::Item,
-    art::{Art, Look},
+    art::{Art, icons},
     controls::Physical,
     country::degrees,
     effects::{Banner, Gain, Say},
@@ -35,14 +34,13 @@ use crate::{
     menu::Menu,
     own::Own,
     rival::Phase,
-    run::{Ending, Journey, Loot, Run, SLOTS, Screen, Toll},
+    run::{Ending, Journey, Run, SLOTS, Screen, Toll},
     sound::Volume,
     strangers::Stranger,
     view::{WorldCamera, zoom},
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, marker};
-use goods::Goods;
 use pointer::Presses;
 use warmth::{DIAL_SIZE, Dial, blank_dial};
 
@@ -167,7 +165,6 @@ pub fn jump(time: Res<Time<Real>>, mut numbers: Query<(&mut Jumps, Ref<Text>, &m
 /// A small picture that follows what the player has.
 #[derive(Component, Clone, Copy)]
 pub enum Icon {
-    Weapon,
     Slot(usize),
     Goal,
 }
@@ -374,9 +371,10 @@ pub fn spawn_hud(
     let strip = images.add(blank_strip());
     let chase = images.add(blank_chase());
     let marker = images.add(marker());
-    let goods = Goods::draw(&mut images);
-    let pieces = [Loot::Wood, Loot::Scrap].map(|loot| goods.icon(loot, &art));
-    let stores = [Loot::Coal, Loot::Wood, Loot::Scrap].map(|loot| goods.icon(loot, &art));
+    let [coal, wood, scrap] =
+        [icons::Icon::Coal, icons::Icon::Wood, icons::Icon::Scrap].map(|icon| art.icon(icon));
+    let pieces = [wood.clone(), scrap.clone()];
+    let stores = [coal, wood, scrap];
 
     commands
         .spawn((Panel::Playing, full_screen()))
@@ -415,9 +413,8 @@ pub fn spawn_hud(
             spawn_top(hud, font, pieces, strip, chase);
             spawn_banner(hud, font, Panel::Banner, 23.0, 3.0);
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
-            spawn_bottom(hud, font, dial, stores, art.image(Look::FlareStick));
+            spawn_bottom(hud, font, dial, stores, art.icon(icons::Icon::Flare));
         });
-    commands.insert_resource(goods);
     spawn_title(&mut commands, font);
     spawn_last_page(&mut commands, font);
 }
@@ -740,14 +737,7 @@ fn spawn_goal(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<Ima
                     ..default()
                 })
                 .with_children(|row| {
-                    row.spawn((
-                        Icon::Goal,
-                        ImageNode::default(),
-                        Node {
-                            height: px(16),
-                            ..default()
-                        },
-                    ));
+                    row.spawn((Icon::Goal, ImageNode::default()));
                     row.spawn((Readout::Goal, ink(font, "", INK)));
                 });
             ticket
@@ -926,7 +916,6 @@ fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
         ..default()
     };
     belt.spawn(row()).with_children(|line| {
-        line.spawn((Icon::Weapon, ImageNode::default()));
         line.spawn((Readout::Gun, lettering(font, "", 1.0, DIM)));
     });
     belt.spawn((Readout::Rounds, lettering(font, "", 1.5, TEXT)));
@@ -937,7 +926,7 @@ fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
                     Panel::Slot(slot),
                     Plate::Row { lit: false }.node(),
                     Node {
-                        height: px(15),
+                        height: px(icons::SIDE + 2.0),
                         padding: UiRect::horizontal(px(3)),
                         align_items: AlignItems::Center,
                         column_gap: px(2),
@@ -949,15 +938,7 @@ fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
                         Readout::Slot(slot),
                         lettering(font, ["1", "2", "3"][slot], 1.0, DIM),
                     ));
-                    place.spawn((
-                        Icon::Slot(slot),
-                        ImageNode::default(),
-                        Node {
-                            max_width: px(18),
-                            max_height: px(9),
-                            ..default()
-                        },
-                    ));
+                    place.spawn((Icon::Slot(slot), ImageNode::default()));
                 });
         }
     });
@@ -978,6 +959,8 @@ fn spawn_stores(column: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<I
             for (index, icon) in icons.into_iter().enumerate() {
                 plate
                     .spawn(Node {
+                        // The icons have some air around them.
+                        height: px(icons::SIDE - 5.0),
                         align_items: AlignItems::Center,
                         column_gap: px(4),
                         ..default()
@@ -1508,13 +1491,12 @@ pub fn show_icons(
     mut icons: Query<(&Icon, &mut ImageNode, &mut Node)>,
 ) {
     for (icon, mut picture, mut node) in &mut icons {
-        let look = match *icon {
-            Icon::Weapon => run.me.item().map(Item::look),
-            Icon::Slot(slot) => run.me.slots[slot].map(Item::look),
-            Icon::Goal => run.goal.map(|wish| wish.look()),
+        let wanted = match *icon {
+            Icon::Slot(slot) => run.me.slots[slot].map(icons::Icon::from),
+            Icon::Goal => run.goal.map(|wish| wish.icon()),
         };
-        show(&mut node, look.is_some());
-        let image = look.map_or_else(default, |look| art.image(look));
+        show(&mut node, wanted.is_some());
+        let image = wanted.map_or_else(default, |icon| art.icon(icon));
         if picture.image != image {
             picture.image = image;
         }

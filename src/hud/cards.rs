@@ -99,15 +99,8 @@ fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run)
                             ..default()
                         })
                         .with_children(|frame| {
-                            if let Some(look) = card.look {
-                                frame.spawn((
-                                    ImageNode::new(art.image(look)),
-                                    Node {
-                                        max_width: px(44),
-                                        max_height: px(28),
-                                        ..default()
-                                    },
-                                ));
+                            if let Some(icon) = card.icon {
+                                frame.spawn(ImageNode::new(art.icon(icon)));
                             }
                         });
                         page.spawn((

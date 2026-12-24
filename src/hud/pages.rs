@@ -10,7 +10,7 @@ use super::{
     placed, put,
 };
 use crate::{
-    art::Art,
+    art::{Art, icons::SIDE},
     menu::{Menu, MenuKind, MenuRow, ROWS},
     run::{Run, Screen},
     sound::{By, Cue},
@@ -233,7 +233,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
         Part::Table,
         Node {
             flex_direction: FlexDirection::Column,
-            row_gap: px(2),
+            row_gap: px(1),
             ..default()
         },
     ))
@@ -254,20 +254,13 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
                     row.spawn((
                         Part::PictureFrame,
                         Node {
-                            width: px(24),
+                            width: px(2.0 * SIDE),
+                            height: px(SIDE),
                             justify_content: JustifyContent::Center,
                             ..default()
                         },
                     ))
-                    .with_child((
-                        Part::Picture(index),
-                        ImageNode::default(),
-                        Node {
-                            max_width: px(24),
-                            max_height: px(14),
-                            ..default()
-                        },
-                    ));
+                    .with_child((Part::Picture(index), ImageNode::default()));
                     row.spawn(Node {
                         flex_direction: FlexDirection::Column,
                         ..default()
@@ -335,18 +328,18 @@ pub fn fill_pages(
             Part::Headings => !headings[1].is_empty(),
             Part::Column(column) => !headings[*column].is_empty(),
             Part::Map => is_a_route,
-            Part::PictureFrame => rows.iter().any(|row| row.look.is_some()),
+            Part::PictureFrame => rows.iter().any(|row| row.icon.is_some()),
             Part::Hint => is_a_route,
             Part::Detail => !is_a_route,
             Part::Picture(index) => {
-                let look = rows.get(first + index).and_then(|row| row.look);
-                if let (Some(look), Some(mut picture)) = (look, picture) {
-                    let image = art.image(look);
+                let icon = rows.get(first + index).and_then(|row| row.icon);
+                if let (Some(icon), Some(mut picture)) = (icon, picture) {
+                    let image = art.icon(icon);
                     if picture.image != image {
                         picture.image = image;
                     }
                 }
-                look.is_some()
+                icon.is_some()
             }
         };
         super::show(&mut node, visible);

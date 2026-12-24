@@ -501,7 +501,7 @@ pub fn use_target(
                 Some(Kind::Stand) => Group::Gear,
                 _ => Group::Weapons,
             };
-            menu.go_to(run.first_of(group), &run);
+            menu.go_to(run.first_of(group));
             cues.write(by(Cue::MenuOpen));
         }
         Action::Regulator => {

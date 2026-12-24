@@ -1,6 +1,7 @@
 """The colours of the figures, measured in the reference. A sheet is made of numbers into PALETTE, and
 no person uses more than 48 of them."""
 import numpy as np
+from PIL import Image
 
 RAMPS = {
     "line": "0e0e11 161518",
@@ -44,6 +45,11 @@ RAMPS = {
     "scale": "2c1a14 4d2c1e 74432a 9a6238",
     "ember": "7a1d0f c03f18 ee7a28 ffb950 ffeba8",
     "burnt": "241210 44201a 6e2f1c 9c4a26",
+    # Only for the icons.
+    "timber": "3a2a20 553e2f 7a5f47 9a7d5e",
+    "leaf": "1f2a1e 34452e 4f6440 718553",
+    "gold": "4b3c2f 6b573f 8d7552 ae8547 d9b877",
+    "blade": "3a444c 5c676e 8c979c b9c4c6",
 }
 PALETTE, RAMP = [], {}
 for name, colours in RAMPS.items():
@@ -81,3 +87,16 @@ def picture(cells):
     out[..., 3] = 255
     out[cells < 0] = 0
     return out
+
+
+def save(cells, path):
+    """Writes numbers as a picture."""
+    write(picture(cells), path)
+
+
+def write(pixels, path):
+    """With a table of its colours, which makes the file a third as large."""
+    colours, which = np.unique(pixels.reshape(-1, 4), axis=0, return_inverse=True)
+    image = Image.fromarray(which.reshape(pixels.shape[:2]).astype(np.uint8), "P")
+    image.putpalette(colours[:, :3].astype(np.uint8).tobytes())
+    image.save(path, optimize=True, transparency=colours[:, 3].astype(np.uint8).tobytes())

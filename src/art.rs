@@ -5,6 +5,7 @@ mod district;
 pub mod figures;
 mod halts;
 mod hull;
+pub mod icons;
 mod leftovers;
 pub mod models;
 pub mod palette;
@@ -32,6 +33,7 @@ pub use district::{
 };
 use figures::{Half, Legs, Pose, Sheet, Tool};
 pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
+use icons::Icon;
 use models::*;
 use palette::*;
 use raster::{Model, Ramp, blend, clouds, ground, mix, noise, tone};
@@ -41,6 +43,8 @@ pub use wilds::{CONTAINER_HALF, WIRE_PIECES};
 /// Every picture the game can show.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Look {
+    /// Not in the world, only on the pages and in the corner.
+    Icon(Icon),
     Chair,
     Stool,
     Table,
@@ -282,8 +286,6 @@ pub struct Picture {
     /// In pixels of the world.
     pub size: Vec2,
     paint: Paint,
-    /// It has more than one pixel for each one of the world.
-    is_fine: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -323,6 +325,11 @@ impl Art {
             .chain((0..SNOWFIELDS).map(Look::Snowfield))
             .chain(seeded)
             .chain(Gun::ALL.map(Look::Gun))
+            .chain(
+                icons::cut_all()
+                    .into_iter()
+                    .map(|(icon, _)| Look::Icon(icon)),
+            )
             .chain((0..8).map(Look::Slash))
             .chain(Planned::all().map(Look::Plan))
             .chain(Stop::ALL.map(Look::StopGround));
@@ -331,7 +338,6 @@ impl Art {
             origin: Vec2::ZERO,
             size: Vec2::ONE,
             paint: Paint::Solid,
-            is_fine: false,
         };
         Self(looks.map(|look| (look, blank.clone())).collect())
     }
@@ -342,6 +348,10 @@ impl Art {
 
     pub fn image(&self, look: Look) -> Handle<Image> {
         self.0[&look].image.clone()
+    }
+
+    pub fn icon(&self, icon: Icon) -> Handle<Image> {
+        self.image(Look::Icon(icon))
     }
 
     /// In pixels of the world.
@@ -357,7 +367,6 @@ impl Art {
                     Paint::Solid => SOLID,
                     Paint::Haze => SpriteAlphaMode::Blend,
                 },
-                custom_size: picture.is_fine.then_some(picture.size),
                 ..Sprite::from_image(picture.image.clone())
             },
             iso::anchor_at(picture.origin, picture.size),
@@ -629,7 +638,7 @@ pub fn draw_crew(
             let Some(cut) = sheet.half(half, direction) else {
                 continue;
             };
-            let picture = drawn(cut, sheet.scale(), &mut images);
+            let picture = drawn(cut, &mut images);
             match half {
                 Half::Legs(_) => {
                     footprints.insert(picture.image.id(), figures::stand_in().footprint());
@@ -651,20 +660,19 @@ pub fn draw_crew(
                 pose: held.pose,
                 direction: held.direction,
             };
-            let picture = drawn((held.image, held.origin), held.scale, &mut images);
+            let picture = drawn((held.image, held.origin), &mut images);
             art.0.insert(look, picture);
         }
     }
 }
 
 /// `origin` counts in pixels of the picture.
-fn drawn((image, origin): (Image, Vec2), scale: f32, images: &mut Assets<Image>) -> Picture {
+fn drawn((image, origin): (Image, Vec2), images: &mut Assets<Image>) -> Picture {
     Picture {
-        size: image.size_f32() / scale,
+        size: image.size_f32(),
         image: images.add(image),
-        origin: origin / scale,
+        origin,
         paint: Paint::Solid,
-        is_fine: scale != 1.0,
     }
 }
 
@@ -694,7 +702,6 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
                 origin,
                 size,
                 paint,
-                is_fine: false,
             },
         );
         id
@@ -734,9 +741,12 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     for direction in 0..8 {
         add(Look::Slash(direction), arsenal::slash(direction));
     }
+    for (icon, picture) in icons::cut_all() {
+        add(Look::Icon(icon), (picture, Vec2::ZERO));
+    }
     for cut in creatures::cut_all() {
         let look = cut.look();
-        let picture = drawn(cut.picture, cut.scale, &mut images);
+        let picture = drawn(cut.picture, &mut images);
         if let Some(footprint) = cut.footprint {
             footprints.insert(picture.image.id(), footprint);
         }

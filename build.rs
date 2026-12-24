@@ -1,5 +1,6 @@
 //! Gives the game a number that changes with its rules. Two computers only stay in the same world if
-//! theirs is the same. Also puts the drawn figures and the recorded sounds into the game.
+//! theirs is the same. Also puts the drawn figures, the icons and the recorded sounds into the
+//! game.
 
 use std::{
     env,
@@ -17,6 +18,7 @@ fn main() {
     println!("cargo::rustc-env=SNOWFEAR_BUILD={hash}");
     include_folder("figures", "figures.json");
     include_folder("figures/strangers", "strangers.json");
+    include_folder("icons", "icons.json");
     include_folder("sound", "list.json");
 }
 
