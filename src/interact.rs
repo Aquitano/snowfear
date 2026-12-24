@@ -79,9 +79,12 @@ pub struct Target {
     pub is_too_far: bool,
 }
 
-pub const REACH: f32 = 1.7;
+/// From the middle of the closest tile of a thing. The pointer says which one is meant, so it can be
+/// more than an arm.
+pub const REACH: f32 = 2.0;
 /// The pointer means a thing within so many tiles, even if it is on nothing that is drawn.
 const MEANS: f32 = 0.6;
+const AT_THE_DOOR: f32 = 1.3;
 const BREAK_SECONDS: f32 = 0.8;
 const VENT_SECONDS: f32 = 0.7;
 /// Dust gets rarer with every time, until real coal comes aboard.
@@ -371,9 +374,16 @@ pub fn pick_target(
                 Action::Plan => ARM,
                 _ => REACH,
             };
-            (entity, at, *action, at.tile.distance(pos.tile) < reach)
+            let thing = item_of(entity).and_then(|item| run.belonging(item.id));
+            let cells = thing.map_or(Vec::new(), |thing| thing.place.cells(thing.kind));
+            let away = cells
+                .iter()
+                .map(|cell| (cell.as_vec2() + 0.5).distance(pos.tile))
+                .fold(at.tile.distance(pos.tile), f32::min);
+            (entity, at, *action, away < reach)
         })
         .collect();
+    let is_calm = !strangers.iter().any(|(other, _)| other.is_hunting());
     let best = offers
         .iter()
         .filter(|(.., is_in_reach)| *is_in_reach)
@@ -387,12 +397,18 @@ pub fn pick_target(
                 Some(rank) => rank as f32,
                 // The first thing that anybody does needs no aim.
                 None if is_waking && action == Action::Stove => 200.0,
+                // Whoever walks up to the door means it, unless they aim at somebody.
+                None if is_calm
+                    && matches!(action, Action::StepOut | Action::Board)
+                    && at.tile.distance(pos.tile) < AT_THE_DOOR =>
+                {
+                    300.0
+                }
                 None => 100.0 + away.filter(|away| *away < MEANS)?,
             };
             Some((entity, action, score, at))
         })
         .min_by(|(.., a, at_a), (.., b, at_b)| a.total_cmp(b).then(by_place(at_a, at_b)));
-    let is_calm = !strangers.iter().any(|(other, _)| other.is_hunting());
     target.is_too_far = best.is_none()
         && offers.iter().any(|(entity, _, action, _)| {
             aim.on.contains(entity) && (is_calm || *action == Action::Stove)

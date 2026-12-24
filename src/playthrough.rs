@@ -253,6 +253,17 @@ impl Game {
 }
 
 #[test]
+fn the_door_needs_no_aim_from_whoever_stands_at_it() {
+    let mut game = Game::at_the_halt();
+    game.put(Vec2::new(TRAIN_WIDTH - 0.4, 7.4), FLOOR, true);
+    // The pointer still lies on the floor in the middle of the car.
+    game.click(Vec2::new(2.0, 4.0));
+    assert!(!game.player().aboard, "goes out");
+    game.click(Vec2::new(12.0, 7.0));
+    assert!(game.player().aboard, "and in again");
+}
+
+#[test]
 fn the_dead_train_wakes_with_the_first_coal_and_drives_to_the_halt() {
     let mut game = Game::begin(KeyCode::Enter);
     game.wait(3.0);
