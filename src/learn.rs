@@ -167,15 +167,15 @@ impl Recipe {
             Recipe::Spike => "Fits one gun. With it the bar hits far harder.",
             Recipe::Coat => "You last a third longer outside.",
             Recipe::Stove => "Warms you twice as fast and holds more coal.",
-            Recipe::Tin => "Keeps you warm for the first 25 seconds outside. The stove fills it.",
+            Recipe::Tin => "Halves the cold for your first 25 seconds outside. The stove fills it.",
         }
     }
 
     pub fn cost(self) -> Cost {
         match self {
-            Recipe::Nailer => cost(3, 6),
-            Recipe::Scattergun => cost(6, 10),
-            Recipe::Longarm => cost(8, 12),
+            Recipe::Nailer => cost(2, 4),
+            Recipe::Scattergun => cost(5, 8),
+            Recipe::Longarm => cost(6, 9),
             Recipe::Organ => cost(4, 20),
             Recipe::Edge => cost(1, 4),
             Recipe::Flares => cost(1, 2),

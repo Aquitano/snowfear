@@ -6,11 +6,12 @@ use crate::{
     arms::{Gun, Item, Part},
     art::Look,
     controls::{Button, Controls},
+    country::degrees,
     effects::{Banner, Say},
     furnish::{Placing, What},
     goal::{Entry, Wish},
     haunt::Disguise,
-    journey::ride_lasts,
+    journey::{hours_to, ride_lasts},
     learn::Recipe,
     loot::loot_look,
     player::Player,
@@ -462,9 +463,11 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .iter()
             .map(|fork| {
                 let [coal, wood, scrap] = fork.stop.riches();
+                let arrives = run.hour + hours_to(fork.stop, run.hour);
+                let cold = degrees(fork.stop, run.trips + 1, arrives);
                 MenuRow {
                     cells: [dots(coal), dots(wood), dots(scrap)],
-                    ..plain(fork.stop.name(), fork.hint())
+                    ..plain(format!("{}  {cold}°", fork.stop.name()), fork.hint())
                 }
             })
             .collect(),

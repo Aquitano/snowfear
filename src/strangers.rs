@@ -429,7 +429,7 @@ pub fn spawn_stranger(
 }
 
 /// Spends what a wave may cost on whatever the round has got to.
-pub fn choose_wave(rng: &mut fastrand::Rng, mut budget: u32, rank: u32) -> Vec<Breed> {
+pub fn choose_wave(rng: &mut fastrand::Rng, budget: u32, rank: u32) -> Vec<Breed> {
     let mut open = vec![Breed::Crawler, Breed::Walker];
     if rank >= 1 {
         open.push(Breed::Shooter);
@@ -437,6 +437,11 @@ pub fn choose_wave(rng: &mut fastrand::Rng, mut budget: u32, rank: u32) -> Vec<B
     if rank >= 2 {
         open.push(Breed::Brute);
     }
+    spend(rng, budget, &open)
+}
+
+/// As many of these kinds as the price allows.
+pub fn spend(rng: &mut fastrand::Rng, mut budget: u32, open: &[Breed]) -> Vec<Breed> {
     let mut wave = Vec::new();
     while budget > 0 {
         let affordable: Vec<Breed> = open
@@ -1007,11 +1012,6 @@ impl Stranger {
     }
 }
 
-pub fn pose_strangers(
-    mut commands: Commands,
-    time: Res<Time>,
-    art: Res<Art>,
-    creatures: Res<Creatures>,
 /// Like the walls that go transparent for whoever is behind them.
 const SEEN_THROUGH: f32 = 0.6;
 
@@ -1022,17 +1022,22 @@ fn hides(wide: Pos, behind: Pos) -> bool {
     is_in_front && away.x.abs() < 34.0 && (-10.0..62.0).contains(&away.y)
 }
 
+pub fn pose_strangers(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    creatures: Res<Creatures>,
     run: Res<Run>,
+    player: Single<&Pos, With<Player>>,
     mut strangers: Query<(
         Entity,
         &mut Stranger,
+        &Pos,
         Option<&mut Stance>,
         &mut Sprite,
-    player: Single<&Pos, With<Player>>,
         &mut Anchor,
     )>,
 ) {
-        &Pos,
     let dt = time.delta_secs();
     for (entity, mut other, pos, stance, mut sprite, mut anchor) in &mut strangers {
         let goal = if other.breed == Breed::Brute && hides(*pos, **player) {
@@ -1065,12 +1070,12 @@ fn hides(wide: Pos, behind: Pos) -> bool {
                 frame: creatures.frame(who, act, other.acts_for, other.stride),
                 direction: direction_index(other.facing),
             };
+            let color = color.with_alpha(other.solid);
             art.repaint(look, color, &mut sprite, &mut anchor);
             continue;
         }
         let Some(mut stance) = stance else {
             let (skin, guise) = match other.breed {
-            let color = color.with_alpha(other.solid);
                 Breed::Driver => (run.skins[1], Guise::Driver),
                 _ => (run.skins[0], Guise::Double),
             };

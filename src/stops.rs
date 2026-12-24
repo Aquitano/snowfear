@@ -9,6 +9,7 @@ use crate::{
         palette::*,
         raster::{self, DIGITS, tone},
     },
+    country::{crowd, hardship, sift},
     flare::light_flare,
     ground::Side,
     iso::{Layer, Nudge, Pos, project},
@@ -17,9 +18,9 @@ use crate::{
     loot::{Rich, RichKind, lay_down},
     player::Player,
     run::{Loot, Run},
-    strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
+    strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
-    train::Kind,
+    train::{DOOR_Y, Kind},
     view::{Glow, Halo},
 };
 
@@ -59,6 +60,16 @@ impl Stop {
             Stop::Halt | Stop::Timber => 1.5,
             Stop::Post | Stop::Yard => 2.0,
             Stop::ColdStore => 2.5,
+        }
+    }
+
+    /// How much the wind adds to the cold there, once the land gets hard.
+    pub fn wind(self) -> f32 {
+        match self {
+            Stop::Halt | Stop::Yard => 0.0,
+            Stop::Timber => 0.1,
+            Stop::ColdStore => 0.2,
+            Stop::Post => 0.3,
         }
     }
 
@@ -713,6 +724,7 @@ pub fn spawn_stop(
     let mut finds = run.still_out_there();
     run.rng.shuffle(&mut finds);
     let mut places = Vec::new();
+    let mut lockers: Vec<(Entity, Rich)> = Vec::new();
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
         let tile = corner + cell.as_vec2() + 0.5;
@@ -837,14 +849,22 @@ pub fn spawn_stop(
         }
         let own_cell = MAP_CORNER + cell;
         if let Some((entity, kind)) = rich {
-            let (left, yields) = fill(run, kind, symbol, &mut finds);
-            commands.entity(entity).insert(Rich {
+            let (left, mut yields) = fill(run, kind, symbol, &mut finds);
+            if kind != RichKind::Locker {
+                sift(&mut yields, own_cell.as_vec2() + 0.5, run.trips);
+            }
+            let rich = Rich {
                 kind,
                 left,
                 taken: 0.0,
                 yields,
                 cell: Some(own_cell),
-            });
+            };
+            if kind == RichKind::Locker {
+                lockers.push((entity, rich));
+            } else {
+                commands.entity(entity).insert(rich);
+            }
         }
         if matches!(symbol, b'#' | b'I' | b'H' | b'W' | b'C' | b'J') {
             cover.insert(own_cell);
@@ -853,6 +873,21 @@ pub fn spawn_stop(
         if !is_open {
             blocked.insert(own_cell);
         }
+    }
+
+    // The first drawing lies where nobody misses it, and later ones are worth a walk.
+    let door = Vec2::new(4.7, DOOR_Y).as_ivec2();
+    let away = |locker: &Rich| locker.cell.map_or(0, |cell| cell.distance_squared(door));
+    lockers.sort_by_key(|(_, locker)| away(locker));
+    if hardship(run.trips) > 0 {
+        lockers.reverse();
+    }
+    let drawing = run.drawing_due();
+    if let Some((_, first)) = lockers.first_mut() {
+        first.yields.extend(drawing.map(Loot::Drawing));
+    }
+    for (entity, locker) in lockers {
+        commands.entity(entity).insert(locker);
     }
 
     let has_a_queue = run
@@ -873,11 +908,7 @@ pub fn spawn_stop(
         lie_in_the_light(commands, art, offset);
         return (blocked, cover);
     }
-    let rank = run.trips / 3;
-    let crowd = match run.trips {
-        0 => vec![Breed::Crawler],
-        trips => choose_wave(&mut run.rng, 2 + trips + trips / 2, rank),
-    };
+    let crowd = crowd(&mut run.rng, run.trips);
     run.rng.shuffle(&mut places);
     for (index, breed) in crowd.into_iter().enumerate() {
         let Some(tile) = places.get(index % places.len().max(1)) else {

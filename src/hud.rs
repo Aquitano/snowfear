@@ -19,12 +19,13 @@ use bevy::{
 use crate::{
     arms::Item,
     art::{Art, Look},
+    country::degrees,
     effects::{Banner, Gain, Say},
     feed::Mouth,
     fire::{ABOUT_TO_BURST, Notch, TOO_HOT},
     goal::{marked, missing},
-    interact::{Action, REACH, placing_prompts, prompts},
     haunt::Haunt,
+    interact::{Action, REACH, placing_prompts, prompts},
     intro::Opening,
     iso::{Pos, project},
     journey::{Motion, arrives_in},
@@ -1089,7 +1090,8 @@ fn now(run: &Run, motion: &Motion) -> String {
         Journey::Docked(stop) => {
             let minutes = (run.hour.rem_euclid(24.0) * 60.0) as u32;
             let name = stop.name().to_uppercase();
-            format!("{name}   {}:{:02}", minutes / 60, minutes % 60)
+            let cold = degrees(stop, run.trips, run.hour);
+            format!("{name}   {}:{:02}   {cold}°", minutes / 60, minutes % 60)
         }
         Journey::Leg { .. } if motion.is_in_a_tunnel() => "TUNNEL".into(),
         Journey::Leg { to, .. } => match arrives_in(run) {
@@ -1246,16 +1248,14 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
             Some((Toll::Strangers, _)) => "TORN OPEN",
             Some((Toll::Wound, _)) => "BLED OUT",
             Some((Toll::Boiler, _)) => "SCALDED",
+            Some((Toll::Drain, _)) => "DRAINED",
             _ => "FROZEN",
         },
-            Some((Toll::Drain, _)) => "DRAINED",
         Ending::CarriedOff => "CARRIED OFF",
         Ending::TookTheSeat => "THE SEAT IS WARM",
     }
 }
 
-fn last_words(ending: Ending, run: &Run) -> String {
-    let story = match ending {
 /// What sat in the car and drew the warmth out of it.
 fn drain(run: &Run) -> String {
     match run.haunt() {
@@ -1266,11 +1266,13 @@ fn drain(run: &Run) -> String {
     }
 }
 
-        Ending::Frozen => {
-            "You sit down in the snow. A train stops for you.\nSomebody in it needs a coat."
+fn last_words(ending: Ending, run: &Run) -> String {
+    let story = match ending {
         Ending::Frozen if run.worst_tolls().first().map(|(toll, _)| *toll) == Some(Toll::Drain) => {
             "The stove was still burning. You sat beside it.\nThe frost had started somewhere else."
         }
+        Ending::Frozen => {
+            "You sit down in the snow. A train stops for you.\nSomebody in it needs a coat."
         }
         Ending::Killed => "They carry what is left to the engine.\nThere is a free seat.",
         Ending::CarriedOff => {
@@ -1286,9 +1288,9 @@ fn drain(run: &Run) -> String {
         .map(|(toll, taken)| {
             let who = match toll {
                 Toll::Cold => "the cold",
+                Toll::Drain => return format!("{} in your car {taken:.0}", drain(run)),
                 Toll::Strangers => "strangers",
                 Toll::Wound => "your wound",
-                Toll::Drain => return format!("{} in your car {taken:.0}", drain(run)),
                 Toll::Boiler => "the boiler",
             };
             format!("{who} {taken:.0}")

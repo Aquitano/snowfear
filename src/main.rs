@@ -5,6 +5,7 @@ mod bodies;
 mod body;
 mod cold;
 mod controls;
+mod country;
 mod draught;
 mod dread;
 mod effects;
@@ -33,8 +34,8 @@ mod player;
 mod playthrough;
 mod relief;
 mod ride;
-mod rival;
 mod rime;
+mod rival;
 mod room;
 mod run;
 mod scenery;
@@ -250,6 +251,7 @@ fn rules(app: &mut App) {
                     flare::burn_flares,
                     arms::keep_watch,
                     arms::fly_bullets,
+                    country::more_come,
                     strangers::hunt,
                     bodies::fall,
                     bodies::lie,
@@ -267,13 +269,13 @@ fn rules(app: &mut App) {
                     dread::knock,
                     draught::throw_open,
                     draught::blow,
+                    draught::beat,
                     fire::burn,
                     cold::feel_the_cold,
-                    journey::watch_the_sun,
-                    draught::beat,
-                    journey::finish,
                     rime::grow,
                     rime::tick,
+                    journey::watch_the_sun,
+                    journey::finish,
                 )
                     .chain(),
             )

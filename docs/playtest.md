@@ -26,7 +26,12 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Fire at a stop | Burns at 0.2 of the usual, so a full stove lasts 250 s |
 | Open window | Twice on a ride without the other train, after about 18 and 38 s. The fire burns twice as fast until somebody holds E there for 0.8 s |
 | Car 2 and 3 | Heating costs 0.2 and lamps 0.12 of the fire each |
-| Cold outside | 1.3 of 100 warmth per second, so 77 s. More at night and in a storm. The fur coat takes a quarter off, the ember tin keeps you warm for 25 s |
+| Cold outside | 1.3 of 100 warmth per second, so 77 s. More at night and in a storm. The fur coat takes a quarter off, the ember tin halves it for the first 25 s |
+| Colder country | The first three stops are gentle. From the fourth on the open takes 1.3 times as much, 0.3 more with each stop and up to 0.3 more in the wind of a place, at most three times. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
+| Crowd | From the fourth stop on, a budget of 7 plus 5 for each hard stop, at most 34, spent on one of five mixtures. The brute can come from the fifth |
+| Noise | After 25 s outside at a hard stop, and every 15 s after that, a few more come out of the snow with a roar. Time aboard does not count |
+| Loot at a hard stop | Within 9 tiles of the door a third is left. Further than 14 tiles there are up to 3 pieces more. Lockers stay whole |
+| Second gun | The drawing for the scattergun or the longarm lies in the nearest locker of the first stop. At each hard stop the furthest locker has another one |
 | Ride at normal | 60 s, the first one about 20 s |
 | Day | Starts at 9:00. The clock waits before 16:24 until the second stop is over. Dusk at 16:12, night at 17:24, sunrise at 7:48. Rides pass twice as fast at night |
 | First creature | Warns for 0.7 s at the first stop and steps back after a hit |
@@ -52,7 +57,7 @@ After the third stop something always gets in, and later about one time in three
 | --- | --- | --- |
 | Copy | One thing too many, or one that is mirrored. It moves late when the train lurches. Using it costs you | Hit it, then fight |
 | Fire | The stove burns green and eats twice as much | Hold E at the stove |
-| Cold | One of your things is covered in frost and its car is cold | Move it next to the stove |
+| Cold | The warmth ticks down beside a burning stove, two at a time and with a sound. You see your breath in that car only. Frost grows on the floor around one of your things | Move it next to the stove |
 | Wall | Wet prints that end at a wall | Hold E there, then fight |
 
 - From the third ride on, faces can come to the windows. Hit them before the fourth knock.

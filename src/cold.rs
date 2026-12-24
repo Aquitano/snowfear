@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
+    country::chill,
     effects::Say,
     ground::Ground,
     iso::Pos,
@@ -25,7 +26,7 @@ const LINED_COLD: f32 = 0.7;
 const COAT_COLD: f32 = 0.75;
 /// How long the tin stays warm, and what the cold can do to somebody who carries it.
 pub const TIN_LASTS: f32 = 25.0;
-const TIN_COLD: f32 = 0.1;
+const TIN_COLD: f32 = 0.5;
 const WARM_UP_PER_SECOND: f32 = 9.0;
 /// Aboard while something else is in there too.
 const WARM_UP_IN_DANGER: f32 = 1.2;
@@ -35,6 +36,11 @@ const UNHEATED_PER_SECOND: f32 = 0.8;
 const BLEEDS_PER_SECOND: f32 = 0.7;
 /// How much colder the open is with one.
 const WOUND_CHILLS: f32 = 1.8;
+
+/// How much more the cold takes in the dark.
+pub fn by_night(hour: f32) -> f32 {
+    NIGHT_COLD.lerp(1.0, daylight(hour))
+}
 
 /// Gives off heat to whoever stands close.
 #[derive(Component, Clone, Copy)]
@@ -108,6 +114,10 @@ pub fn feel_the_cold(
         return;
     }
     let (player, pos, mut exposure) = player.into_inner();
+    let chill = match run.journey {
+        Journey::Docked(stop) => chill(stop, run.trips),
+        _ => 1.0,
+    };
     let only_if = |holds: bool, factor: f32| if holds { factor } else { 1.0 };
     if player.aboard {
         let car = car_at(pos.tile.y);
@@ -118,8 +128,8 @@ pub fn feel_the_cold(
             (true, _) => -UNHEATED_PER_SECOND,
             (_, true) => -BLEEDS_PER_SECOND,
             _ if player.is_threatened => WARM_UP_IN_DANGER,
-            _ if run.has_made(Recipe::Stove) => 2.0 * WARM_UP_PER_SECOND,
-            _ => WARM_UP_PER_SECOND,
+            _ if run.has_made(Recipe::Stove) => 2.0 * WARM_UP_PER_SECOND / chill,
+            _ => WARM_UP_PER_SECOND / chill,
         };
         if !is_cold && run.has_made(Recipe::Tin) {
             run.me.tin = TIN_LASTS;
@@ -145,7 +155,8 @@ pub fn feel_the_cold(
         run.me.tin = (run.me.tin - dt).max(0.0);
         exposure.per_second = by_a_fire.unwrap_or(
             -COLD_PER_SECOND
-                * NIGHT_COLD.lerp(1.0, daylight(run.hour))
+                * by_night(run.hour)
+                * chill
                 * only_if(is_stormy, STORM_COLD)
                 * only_if(is_sheltered, SHELTERED_COLD)
                 * LINED_COLD.powi(coats)
