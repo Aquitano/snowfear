@@ -17,7 +17,6 @@ use bevy::{
 };
 
 use crate::{
-    arms::Item,
     art::{Art, icons},
     controls::Physical,
     country::degrees,
@@ -87,7 +86,6 @@ pub enum Readout {
     Goal,
     /// Wood or scrap for what is laid out.
     Pieces(usize),
-    Gun,
     Rounds,
     Flares,
     Slot(usize),
@@ -894,7 +892,7 @@ fn spawn_bottom(
                         Panel::Weapon,
                         Plate::Steel.node(),
                         Node {
-                            padding: UiRect::axes(px(6), px(3)),
+                            padding: UiRect::axes(px(4), px(3)),
                             flex_direction: FlexDirection::Column,
                             align_items: AlignItems::FlexEnd,
                             row_gap: px(2),
@@ -910,24 +908,21 @@ fn spawn_bottom(
 }
 
 fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
-    let row = || Node {
-        align_items: AlignItems::Center,
-        column_gap: px(5),
+    belt.spawn((Readout::Rounds, lettering(font, "", 1.0, TEXT)));
+    // One above the other, or they would reach the prompt in the middle.
+    belt.spawn(Node {
+        flex_direction: FlexDirection::Column,
         ..default()
-    };
-    belt.spawn(row()).with_children(|line| {
-        line.spawn((Readout::Gun, lettering(font, "", 1.0, DIM)));
-    });
-    belt.spawn((Readout::Rounds, lettering(font, "", 1.5, TEXT)));
-    belt.spawn(row()).with_children(|slots| {
+    })
+    .with_children(|slots| {
         for slot in 0..SLOTS {
             slots
                 .spawn((
                     Panel::Slot(slot),
                     Plate::Row { lit: false }.node(),
                     Node {
-                        height: px(icons::SIDE + 2.0),
-                        padding: UiRect::horizontal(px(3)),
+                        height: px(icons::SIDE),
+                        padding: UiRect::horizontal(px(2)),
                         align_items: AlignItems::Center,
                         column_gap: px(2),
                         ..default()
@@ -1222,7 +1217,6 @@ pub fn write_readouts(
                 let (_, there, cost) = wish.pieces(&run)[index];
                 format!("{there}/{cost}")
             }),
-            Readout::Gun => run.me.item().map_or("", Item::name).into(),
             Readout::Flares => run.me.flares.to_string(),
             Readout::Rounds => {
                 let (line, is_dry) = match run.me.gun() {
