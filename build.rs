@@ -1,5 +1,5 @@
 //! Gives the game a number that changes with its rules. Two computers only stay in the same world if
-//! theirs is the same. Also puts every drawn figure into the game that lies in `assets/figures`.
+//! theirs is the same. Also puts the drawn figures and the recorded sounds into the game.
 
 use std::{env, fmt::Write, fs, path::Path};
 
@@ -10,15 +10,17 @@ fn main() {
     add(Path::new("src"), &mut hash);
     add(Path::new("Cargo.lock"), &mut hash);
     println!("cargo::rustc-env=SNOWFEAR_BUILD={hash}");
-    include_figures();
+    include_folder("figures", "figures.json");
+    include_folder("sound", "list.json");
 }
 
-fn include_figures() {
+/// Everything in this folder of `assets` that its notes name, and the notes.
+fn include_folder(name: &str, notes_name: &str) {
     // Cargo runs this again for a folder that is not there yet.
-    println!("cargo::rerun-if-changed=assets/figures");
+    println!("cargo::rerun-if-changed=assets/{name}");
     let root = env::var("CARGO_MANIFEST_DIR").expect("cargo sets it");
-    let folder = Path::new(&root).join("assets/figures");
-    let notes = fs::read_to_string(folder.join("figures.json")).unwrap_or_default();
+    let folder = Path::new(&root).join("assets").join(name);
+    let notes = fs::read_to_string(folder.join(notes_name)).unwrap_or_default();
     let entries = fs::read_dir(folder);
     let mut paths: Vec<_> = entries
         .into_iter()
@@ -29,17 +31,18 @@ fn include_figures() {
     paths.sort();
     let mut list = String::from("&[");
     for path in paths {
-        let name = path.file_name().and_then(|name| name.to_str());
-        // Pictures that the notes do not name are only there to look at.
+        let file = path.file_name().and_then(|name| name.to_str());
+        // Files that the notes do not name are only there to look at.
         let is_named = |name: &&str| notes.contains(&format!("{name:?}"));
-        let Some(name) = name.filter(|name| *name == "figures.json" || is_named(name)) else {
+        let Some(file) = file.filter(|name| *name == notes_name || is_named(name)) else {
             continue;
         };
-        write!(list, "({name:?}, include_bytes!({path:?}) as &[u8]),").expect("a string grows");
+        write!(list, "({file:?}, include_bytes!({path:?}) as &[u8]),").expect("a string grows");
     }
     list.push(']');
     let out = env::var("OUT_DIR").expect("cargo sets it");
-    fs::write(Path::new(&out).join("figures.rs"), list).expect("the build folder can be written");
+    fs::write(Path::new(&out).join(format!("{name}.rs")), list)
+        .expect("the build folder can be written");
 }
 
 fn add(path: &Path, hash: &mut u64) {

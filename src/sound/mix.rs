@@ -2,18 +2,24 @@
 
 use bevy::{platform::collections::HashMap, prelude::*};
 
+use std::f32::consts::TAU;
+
 use super::{
     Cue, Level, Speaker,
-    synth::wander,
-    waves::{Bed, Room, Sound},
+    library::{Bed, Library, Room, Sound},
 };
-use crate::{arms::Gun, art::figures::TWO_STEPS, journey::TOP_SPEED, ride::RAIL_LENGTH};
+use crate::{art::figures::TWO_STEPS, iso::project, journey::TOP_SPEED, ride::RAIL_LENGTH};
 
 /// Between the two bogies of a car, in tiles.
 const BOGIES: f32 = 1.5;
 const HEARING: f32 = 10.0;
 /// Where a stranger reaches for the player, in tiles.
 const ARMS_LENGTH: f32 = 1.05;
+/// Half of a wide picture, in its own pixels. Who is further away cannot be seen.
+const PICTURE: Vec2 = Vec2::new(214.0, 120.0);
+/// How far away something can lurk, in tiles, and the seconds between two such moments.
+const LURKS_WITHIN: f32 = 18.0;
+const LURKS_EVERY: f32 = 35.0;
 
 /// What there is to hear, seen from the player.
 #[derive(Default)]
@@ -28,6 +34,8 @@ pub struct Scene {
     pub tunnel: f32,
     /// From the player to the nearest side of the train.
     pub train: Vec2,
+    /// To the other train, while it is in the picture.
+    pub beside: Option<Vec2>,
     pub sheltered: bool,
     pub storm: f32,
     pub daylight: f32,
@@ -54,6 +62,8 @@ pub struct Walker {
     /// Where it stands, so that its steps can be counted.
     pub tile: Vec2,
     pub hunting: bool,
+    /// Has not noticed the player.
+    pub lurking: bool,
 }
 
 /// What the director remembers about somebody else's feet.
@@ -68,7 +78,9 @@ struct Trail {
 
 #[derive(Default)]
 pub struct Director {
+    /// Only for the ear. The world has its own.
     rng: fastrand::Rng,
+    library: Library,
     clock: f32,
     beds: HashMap<Bed, Level>,
     speed: f32,
@@ -82,12 +94,19 @@ pub struct Director {
     until_breath: f32,
     until_beat: f32,
     until_work: f32,
+    until_lurk: f32,
     trails: HashMap<Entity, Trail>,
 }
 
 /// How much is left of a sound after some tiles.
 fn near(away: Vec2, reach: f32) -> f32 {
     (1.0 - away.length() / reach).max(0.0).powf(1.5)
+}
+
+/// Wanders between 0 and 1 and takes long to come back to the same place.
+fn wander(t: f32, period: f32, phase: f32) -> f32 {
+    let turn = |share: f32, shift: f32| (TAU * t / (period * share) + phase * shift).sin();
+    0.5 + 0.25 * turn(1.0, 1.0) + 0.15 * turn(0.387, 2.3) + 0.1 * turn(0.171, 4.1)
 }
 
 /// Where on the screen something is, for the ears.
@@ -105,6 +124,7 @@ impl Director {
             self.walk(scene, dt, speaker);
             self.shiver(scene, dt, speaker);
             self.follow_strangers(scene, dt, speaker);
+            self.lurk(scene, dt, speaker);
         }
         self.speed = scene.speed;
         self.rail = scene.rail;
@@ -113,8 +133,17 @@ impl Director {
 
     pub fn cue(&mut self, cue: Cue, away: Vec2, pitch: f32, speaker: &mut Speaker) {
         let far = 0.25 + 0.75 * near(away, 24.0);
-        let level = Level::new(loudness(cue) * far, pan(away), self.about(pitch, 0.02));
-        speaker.play(Sound::Cue(cue), level);
+        self.play(Sound::Cue(cue), Level::new(far, pan(away), pitch), speaker);
+    }
+
+    /// One of the versions of a sound, never quite as high as the last time.
+    fn play(&mut self, sound: Sound, level: Level, speaker: &mut Speaker) {
+        let Some((clip, volume)) = self.library.pick(sound, &mut self.rng) else {
+            error_once!("There is no recording for {sound:?}");
+            return;
+        };
+        let rate = self.about(level.rate, 0.03);
+        speaker.play(clip, Level::new(level.gain * volume, level.pan, rate));
     }
 
     fn hold_beds(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
@@ -144,11 +173,14 @@ impl Director {
             level.gain += (aim.gain - level.gain) * follow;
             level.pan += (aim.pan - level.pan) * follow;
             level.rate += (aim.rate - level.rate) * follow;
-            speaker.hold(Sound::Bed(bed), *level);
+            if let Some((clip, volume)) = self.library.pick(Sound::Bed(bed), &mut self.rng) {
+                let gain = level.gain * volume;
+                speaker.hold(clip, Level { gain, ..*level });
+            }
         }
     }
 
-    fn beds_for(&self, scene: &Scene) -> [(Bed, Level); 12] {
+    fn beds_for(&self, scene: &Scene) -> [(Bed, Level); 13] {
         let still = |gain| Level::new(gain, 0.0, 1.0);
         let moving = (scene.speed / TOP_SPEED).clamp(0.0, 1.0);
         let pull = moving.powf(0.7);
@@ -192,6 +224,12 @@ impl Director {
                 Level::new(gain * near(away, reach), pan(away), 1.0)
             })
         };
+        // The hull keeps some of the other train out.
+        let hull = if scene.aboard { 0.6 } else { 1.0 };
+        let beside = scene.beside.map_or(still(0.0), |away| {
+            let gain = 0.5 * hull / (1.0 + (away.length() / 6.0).powi(2));
+            Level::new(gain, pan(away), 1.0)
+        });
         let hunter = scene
             .strangers
             .iter()
@@ -227,6 +265,7 @@ impl Director {
             (Bed::MuffledWind, still(walls)),
             (Bed::Howl, Level::new(howl, 0.25, low)),
             (Bed::Rasp, source(hunter, 0.6, HEARING)),
+            (Bed::Beside, beside),
         ]
     }
 
@@ -251,56 +290,50 @@ impl Director {
             if rolled && scene.speed > 0.0 && joints(scene.rail) > joints(self.rail) {
                 let gain = self.about(loud * share, 0.12) * (0.35 + 0.65 * moving) * awake;
                 let rate = self.about(rate, 0.02);
-                speaker.play(
+                self.play(
                     Sound::Joint(room),
                     Level::new(gain, pan(scene.train) * 0.7, rate),
+                    speaker,
                 );
             }
         }
 
         let jolt = Level::new(if scene.aboard { 0.8 } else { 0.4 } * awake, 0.0, 1.0);
         if scene.speed == 0.0 && (0.001..2.0).contains(&self.speed) {
-            speaker.play(Sound::Halt, jolt);
+            self.play(Sound::Halt, jolt, speaker);
         }
         if self.speed == 0.0 && (0.001..1.0).contains(&scene.speed) {
-            speaker.play(Sound::Depart, jolt);
+            self.play(Sound::Depart, jolt, speaker);
         }
         if scene.aboard && self.tunnel < 0.05 && scene.tunnel >= 0.05 {
-            speaker.play(Sound::TunnelMouth, jolt);
+            self.play(Sound::TunnelMouth, jolt, speaker);
         }
     }
 
     /// Small noises that mean nothing. They come whether or not anything is wrong.
     fn creak(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
         let awake = 1.0 - scene.asleep;
-        let mut by_chance = |rng: &mut fastrand::Rng, every: f32, sound, most: f32, pan: f32| {
-            if rng.f32() * every < dt {
-                let level = Level::new(
-                    most * (0.35 + 0.65 * rng.f32()) * awake,
-                    pan,
-                    0.9 + 0.2 * rng.f32(),
-                );
-                speaker.play(sound, level);
-            }
-        };
-        let rng = &mut self.rng;
-        let (n, side) = (rng.u8(..), rng.f32() * 1.6 - 0.8);
+        let side = self.rng.f32() * 1.6 - 0.8;
         if scene.aboard {
             let every = if scene.speed > 0.5 { 8.0 } else { 22.0 };
-            by_chance(rng, every, Sound::Creak(n % 3), 0.3, side);
-            by_chance(rng, 45.0, Sound::Pipe, 0.2, side);
+            self.by_chance(dt / every, Sound::Creak, 0.3 * awake, side, speaker);
+            self.by_chance(dt / 45.0, Sound::Pipe, 0.2 * awake, side, speaker);
         } else if scene.storm < 0.5 {
-            by_chance(rng, 30.0 + 25.0 * scene.daylight, Sound::FarIce, 0.22, side);
+            let every = 30.0 + 25.0 * scene.daylight;
+            self.by_chance(dt / every, Sound::FarIce, 0.22 * awake, side, speaker);
         }
         if let Some(fire) = scene.fire {
             let close = near(fire, 7.0);
-            by_chance(
-                rng,
-                0.7 / close.max(0.01),
-                Sound::Ember(n % 4),
-                0.4 * close,
-                pan(fire),
-            );
+            let most = 0.4 * close * awake;
+            self.by_chance(dt * close / 0.7, Sound::Ember, most, pan(fire), speaker);
+        }
+    }
+
+    fn by_chance(&mut self, chance: f32, sound: Sound, most: f32, pan: f32, speaker: &mut Speaker) {
+        if self.rng.f32() < chance {
+            let gain = most * (0.35 + 0.65 * self.rng.f32());
+            let level = Level::new(gain, pan, self.about(1.0, 0.1));
+            self.play(sound, level, speaker);
         }
     }
 
@@ -309,16 +342,15 @@ impl Director {
         if step != self.step && scene.stride > 0.0 && step > 0 {
             // One foot comes down harder than the other.
             let share = if step.is_multiple_of(2) { 1.0 } else { 0.5 };
-            let n = self.rng.u8(0..4);
             let (sound, gain) = if scene.aboard {
-                (Sound::FloorStep(n), 0.3)
+                (Sound::FloorStep, 0.3)
             } else if scene.sheltered {
-                (Sound::FloorStep(n), 0.38)
+                (Sound::FloorStep, 0.38)
             } else {
-                (Sound::SnowStep(n), 0.5)
+                (Sound::SnowStep, 0.5)
             };
             let level = Level::new(self.about(gain * share, 0.2), 0.0, self.about(1.0, 0.06));
-            speaker.play(sound, level);
+            self.play(sound, level, speaker);
         }
         self.step = step;
 
@@ -329,7 +361,8 @@ impl Director {
                 let sound = match work {
                     Work::Pry => Sound::Strain,
                 };
-                speaker.play(sound, Level::new(0.4, 0.0, self.about(1.0, 0.08)));
+                let level = Level::new(0.4, 0.0, self.about(1.0, 0.08));
+                self.play(sound, level, speaker);
                 self.until_work = 0.36;
             }
             Some(_) => {}
@@ -344,17 +377,16 @@ impl Director {
         let freezing = ((35.0 - scene.warmth) / 20.0).clamp(0.0, 1.0);
         if freezing > 0.0 && self.until_breath <= 0.0 {
             let gain = (0.14 + 0.16 * freezing) * awake;
-            speaker.play(
-                Sound::Shiver,
-                Level::new(self.about(gain, 0.15), 0.0, self.about(1.0, 0.06)),
-            );
+            let level = Level::new(self.about(gain, 0.15), 0.0, self.about(1.0, 0.06));
+            self.play(Sound::Shiver, level, speaker);
             self.until_breath = self.about(5.0 - 2.2 * freezing, 0.15);
         }
         let numb = ((15.0 - scene.warmth) / 15.0).clamp(0.0, 1.0);
         if numb > 0.0 && self.until_beat <= 0.0 {
-            speaker.play(
+            self.play(
                 Sound::Heartbeat,
                 Level::new((0.45 + 0.4 * numb) * awake, 0.0, 1.0),
+                speaker,
             );
             // The colder, the slower.
             self.until_beat = 0.95 + 0.6 * numb;
@@ -362,12 +394,12 @@ impl Director {
     }
 
     fn follow_strangers(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
-        self.trails
-            .retain(|who, _| scene.strangers.iter().any(|walker| walker.who == *who));
+        let mut trails = std::mem::take(&mut self.trails);
+        trails.retain(|who, _| scene.strangers.iter().any(|walker| walker.who == *who));
         for walker in &scene.strangers {
             let close = near(walker.away, HEARING);
             let side = pan(walker.away);
-            let trail = self.trails.entry(walker.who).or_insert(Trail {
+            let trail = trails.entry(walker.who).or_insert(Trail {
                 tile: walker.tile,
                 ..default()
             });
@@ -378,63 +410,58 @@ impl Director {
             if trail.walked > 0.95 {
                 trail.walked = 0.0;
                 let (sound, rate) = if scene.aboard {
-                    (Sound::FloorStep(0), rate * 0.72)
+                    (Sound::FloorStep, rate * 0.72)
                 } else {
                     (Sound::StrangerStep, rate)
                 };
                 let gain = if walker.hunting { 0.8 } else { 0.35 };
-                speaker.play(sound, Level::new(gain * close, side, rate));
+                self.play(sound, Level::new(gain * close, side, rate), speaker);
             }
             let at_arms_length = walker.hunting && walker.away.length() < ARMS_LENGTH;
             if trail.quiet == 0.0 && at_arms_length {
-                speaker.play(Sound::StrangerReaches, Level::new(0.8, side, rate));
+                self.play(Sound::StrangerReaches, Level::new(0.8, side, rate), speaker);
                 trail.quiet = 1.4;
             } else if trail.quiet == 0.0 && walker.hunting && !trail.hunting {
-                speaker.play(
+                self.play(
                     Sound::StrangerNotices,
                     Level::new(0.35 + 0.4 * close, side, rate),
+                    speaker,
                 );
                 trail.quiet = 3.0;
             }
             trail.hunting = walker.hunting;
+        }
+        self.trails = trails;
+    }
+
+    /// Somebody who is close, cannot be seen and has not noticed anything. It happens rarely.
+    fn lurk(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
+        let lurker = scene
+            .strangers
+            .iter()
+            .filter(|walker| walker.lurking && walker.away.length() < LURKS_WITHIN)
+            .map(|walker| walker.away)
+            .filter(|away| project(*away, 0.0).abs().cmpgt(PICTURE).any())
+            .min_by(|a, b| a.length().total_cmp(&b.length()));
+        self.until_lurk -= dt;
+        let Some(away) = lurker else {
+            // The next one does not give itself away at once.
+            self.until_lurk = self.until_lurk.max(6.0);
+            return;
+        };
+        if self.until_lurk <= 0.0 {
+            let gain = (0.3 + 0.5 * near(away, LURKS_WITHIN)) * (1.0 - scene.asleep);
+            self.play(
+                Sound::StrangerLurks,
+                Level::new(gain, pan(away), 1.0),
+                speaker,
+            );
+            self.until_lurk = self.about(LURKS_EVERY, 0.4);
         }
     }
 
     /// The same again, but never exactly.
     fn about(&mut self, value: f32, spread: f32) -> f32 {
         value * (1.0 + spread * (self.rng.f32() * 2.0 - 1.0))
-    }
-}
-
-fn loudness(cue: Cue) -> f32 {
-    match cue {
-        Cue::MenuMove => 0.07,
-        Cue::MenuOpen | Cue::MenuClose | Cue::MenuConfirm | Cue::MenuRefuse => 0.13,
-        Cue::LookAt | Cue::RadioSpeaks => 0.2,
-        Cue::WheelTurns => 0.55,
-        Cue::LampsCatch | Cue::ValveOpens => 0.6,
-        Cue::BoilerWarns | Cue::BoilerVents => 0.85,
-        Cue::BoilerBursts => 1.25,
-        Cue::Counted | Cue::Loads | Cue::Clicks | Cue::Chalk => 0.35,
-        Cue::FireOut | Cue::Swing | Cue::Dashes | Cue::Taken | Cue::EmberTaken => 0.4,
-        Cue::PickUp | Cue::Found | Cue::Drop | Cue::Loaded | Cue::Leaps | Cue::Stoked => 0.5,
-        Cue::DroppedIn | Cue::Flesh | Cue::HitsCoal | Cue::HitsWood | Cue::HitsIron => 0.65,
-        Cue::StepOut
-        | Cue::StepIn
-        | Cue::LostBelonging
-        | Cue::Lurch
-        | Cue::Lands
-        | Cue::HornFar => 0.75,
-        Cue::FlareLit
-        | Cue::CopyBurns
-        | Cue::CarOpens
-        | Cue::Stamps
-        | Cue::Breaks
-        | Cue::Whistle
-        | Cue::Knocks
-        | Cue::Shot(Gun::Organ) => 0.8,
-        Cue::Hit | Cue::StrangerFalls | Cue::Collapse | Cue::LevelUp | Cue::GlassBreaks => 0.95,
-        Cue::DoorGives | Cue::CopyRises | Cue::Roars | Cue::Shot(Gun::Nailer) => 1.0,
-        Cue::Grabbed | Cue::Uncoupled | Cue::Boom | Cue::Horn | Cue::Shot(_) => 1.25,
     }
 }

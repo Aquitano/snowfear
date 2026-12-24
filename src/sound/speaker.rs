@@ -14,7 +14,11 @@ use bevy::{
     prelude::*,
 };
 
-use super::{Level, limit, synth::RATE, waves::Sound};
+use super::{
+    Level,
+    library::{Clip, RATE},
+    limit,
+};
 
 const MOST_VOICES: usize = 48;
 /// Seconds in which a change of level is mostly done.
@@ -25,7 +29,7 @@ pub struct Speaker(Arc<Mutex<Mixer>>);
 
 #[derive(Default)]
 struct Mixer {
-    waves: HashMap<Sound, Arc<[f32]>>,
+    waves: HashMap<Clip, Arc<[f32]>>,
     voices: Vec<Voice>,
     master: f32,
     /// What `master` is on its way from.
@@ -33,7 +37,7 @@ struct Mixer {
 }
 
 struct Voice {
-    sound: Sound,
+    clip: Clip,
     wave: Arc<[f32]>,
     at: f64,
     level: Level,
@@ -58,34 +62,34 @@ impl Speaker {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Makes a sound before it is needed.
-    pub fn prepare(&mut self, sound: Sound) {
-        self.wave(sound);
+    /// Decodes a recording before it is needed.
+    pub fn prepare(&mut self, clip: Clip) {
+        self.wave(clip);
     }
 
-    fn wave(&mut self, sound: Sound) -> Arc<[f32]> {
-        if let Some(wave) = self.mixer().waves.get(&sound) {
+    fn wave(&mut self, clip: Clip) -> Arc<[f32]> {
+        if let Some(wave) = self.mixer().waves.get(&clip) {
             return wave.clone();
         }
-        let wave: Arc<[f32]> = sound.make().into();
-        self.mixer().waves.insert(sound, wave.clone());
+        let wave: Arc<[f32]> = clip.decode().into();
+        self.mixer().waves.insert(clip, wave.clone());
         wave
     }
 
-    pub fn play(&mut self, sound: Sound, level: Level) {
-        let wave = self.wave(sound);
-        self.mixer().start(sound, wave, level, false);
+    pub fn play(&mut self, clip: Clip, level: Level) {
+        let wave = self.wave(clip);
+        self.mixer().start(clip, wave, level, false);
     }
 
-    /// Changes how a bed sounds. It starts as soon as it is both needed and made.
-    pub fn hold(&mut self, sound: Sound, level: Level) {
+    /// Changes how a bed sounds. It starts as soon as it is both needed and decoded.
+    pub fn hold(&mut self, clip: Clip, level: Level) {
         let mut mixer = self.mixer();
-        if let Some(voice) = mixer.voices.iter_mut().find(|voice| voice.sound == sound) {
+        if let Some(voice) = mixer.voices.iter_mut().find(|voice| voice.clip == clip) {
             voice.level = level;
         } else if level.gain > 0.0
-            && let Some(wave) = mixer.waves.get(&sound).cloned()
+            && let Some(wave) = mixer.waves.get(&clip).cloned()
         {
-            mixer.start(sound, wave, level, true);
+            mixer.start(clip, wave, level, true);
         }
     }
 
@@ -95,13 +99,13 @@ impl Speaker {
 }
 
 impl Mixer {
-    fn start(&mut self, sound: Sound, wave: Arc<[f32]>, level: Level, looping: bool) {
+    fn start(&mut self, clip: Clip, wave: Arc<[f32]>, level: Level, looping: bool) {
         if self.voices.len() >= MOST_VOICES {
             return;
         }
         let [left, right] = level.sides();
         self.voices.push(Voice {
-            sound,
+            clip,
             wave,
             at: 0.0,
             level,

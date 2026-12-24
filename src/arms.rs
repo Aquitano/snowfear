@@ -1,6 +1,7 @@
 //! The bar, the guns, and everything that flies out of them.
 
 use bevy::{prelude::*, sprite::Anchor};
+use serde::Deserialize;
 
 use crate::{
     art::{Art, Look, figures::Figures, models::FLOOR},
@@ -23,7 +24,7 @@ use crate::{
     train::Kind,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Deserialize)]
 pub enum Gun {
     Nailer,
     Scattergun,

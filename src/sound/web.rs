@@ -10,7 +10,11 @@ use web_sys::{
     AudioParam, GainNode, StereoPannerNode,
 };
 
-use super::{Level, limit, synth::RATE, waves::Sound};
+use super::{
+    Level,
+    library::{Clip, RATE},
+    limit,
+};
 
 /// Seconds in which a change of level is mostly done.
 const SMOOTH: f64 = 0.05;
@@ -19,8 +23,8 @@ const SMOOTH: f64 = 0.05;
 #[derive(Default)]
 pub struct Speaker {
     graph: Option<Graph>,
-    waves: HashMap<Sound, AudioBuffer>,
-    beds: HashMap<Sound, Voice>,
+    waves: HashMap<Clip, AudioBuffer>,
+    beds: HashMap<Clip, Voice>,
     master: f32,
 }
 
@@ -46,38 +50,38 @@ impl Speaker {
         }
     }
 
-    /// Makes a sound before it is needed.
-    pub fn prepare(&mut self, sound: Sound) {
+    /// Decodes a recording before it is needed.
+    pub fn prepare(&mut self, clip: Clip) {
         let Some(graph) = &self.graph else { return };
-        if !self.waves.contains_key(&sound)
-            && let Ok(buffer) = graph.buffer(&sound.make())
+        if !self.waves.contains_key(&clip)
+            && let Ok(buffer) = graph.buffer(&clip.decode())
         {
-            self.waves.insert(sound, buffer);
+            self.waves.insert(clip, buffer);
         }
     }
 
-    pub fn play(&mut self, sound: Sound, level: Level) {
+    pub fn play(&mut self, clip: Clip, level: Level) {
         // Before the first key or click nothing is heard, and nothing may wait for it either.
         if !self.graph.as_ref().is_some_and(Graph::is_running) {
             return;
         }
-        self.prepare(sound);
-        if let (Some(graph), Some(wave)) = (&self.graph, self.waves.get(&sound)) {
+        self.prepare(clip);
+        if let (Some(graph), Some(wave)) = (&self.graph, self.waves.get(&clip)) {
             // Without a voice this one sound is missing, which is no reason to stop.
             let _ = graph.start(wave, level, false);
         }
     }
 
-    /// Changes how a bed sounds. It starts as soon as it is both needed and made.
-    pub fn hold(&mut self, sound: Sound, level: Level) {
+    /// Changes how a bed sounds. It starts as soon as it is both needed and decoded.
+    pub fn hold(&mut self, clip: Clip, level: Level) {
         let Some(graph) = &self.graph else { return };
-        if let Some(voice) = self.beds.get_mut(&sound) {
+        if let Some(voice) = self.beds.get_mut(&clip) {
             graph.glide(voice, level);
         } else if level.gain > 0.0
-            && let Some(wave) = self.waves.get(&sound)
+            && let Some(wave) = self.waves.get(&clip)
             && let Ok(voice) = graph.start(wave, level, true)
         {
-            self.beds.insert(sound, voice);
+            self.beds.insert(clip, voice);
         }
     }
 

@@ -110,6 +110,11 @@ impl Rival {
         matches!(self.phase, Some(Phase::Beside(_)))
     }
 
+    /// Where its near side runs while it is in the picture, and how far it still is behind.
+    pub fn place(&self) -> Option<Vec2> {
+        self.phase.map(|_| Vec2::X * DECK_X + self.offset)
+    }
+
     pub fn is_hunting(&self) -> bool {
         self.gap.is_some() || self.is_called || self.phase.is_some()
     }
@@ -355,7 +360,7 @@ pub fn follow(
                     say.write(Say::new("A horn, far behind."));
                 }
                 if passes(HORN_AGAIN) {
-                    cues.write(by(Cue::HornFar));
+                    cues.write(by(Cue::HornNear));
                     effects.jolt(1.0);
                     say.write(Say::new("The horn again. Closer."));
                 }
