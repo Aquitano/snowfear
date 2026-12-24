@@ -1,5 +1,5 @@
-//! The page of the pack: everything there is as pictures in a grid, the weapons with their parts, and
-//! the slots for them.
+//! The page of the pack: everything there is as pictures in a grid, and the weapons with their parts
+//! and the keys they lie on.
 
 use bevy::prelude::*;
 
@@ -29,7 +29,7 @@ pub struct PackPage;
 pub struct About;
 
 /// Everything that decides what the page looks like, but the cursor.
-type Content = (Vec<Pocket>, Vec<Held>, [Option<Item>; SLOTS], usize);
+type Content = (Vec<Pocket>, Vec<Held>, [Option<Item>; SLOTS]);
 
 pub fn show_pack(
     mut commands: Commands,
@@ -53,12 +53,7 @@ pub fn show_pack(
         return;
     }
     let pockets = run.pockets();
-    let content = (
-        pockets.clone(),
-        run.me.guns.clone(),
-        run.me.slots,
-        run.me.hand,
-    );
+    let content = (pockets.clone(), run.me.guns.clone(), run.me.slots);
     if shown.as_ref() != Some(&content) {
         if let Some(page) = page {
             commands.entity(*page).despawn();
@@ -107,7 +102,7 @@ fn spawn_pack(
     font: &Font,
     art: &Art,
     run: &Run,
-    (pockets, guns, slots, hand): &Content,
+    (pockets, guns, slots): &Content,
 ) {
     // The bar comes before the guns.
     let first_weapon = pockets.len() - guns.len() - 1;
@@ -142,6 +137,10 @@ fn spawn_pack(
                             carried => format!("Bag {carried} of {}", run.bag_size()),
                         };
                         head.spawn(lettering(font, &carried, 1.0, DIM));
+                        legend(head, font, LEFT, "take or fit", DIM, None);
+                        choice(head, font, "1", "to", DIM);
+                        choice(head, font, "3", "slot", DIM);
+                        choice(head, font, "TAB", "close", DIM);
                     });
                     page.spawn(Node {
                         column_gap: px(10),
@@ -163,10 +162,12 @@ fn spawn_pack(
                                     }
                                 });
                             }
-                            spawn_slots(left, font, art, slots, *hand);
                         });
-                        body.spawn(column()).with_children(|right| {
-                            right.spawn(lettering(font, "Weapons", 1.0, DIM));
+                        let tight = Node {
+                            row_gap: px(0),
+                            ..column()
+                        };
+                        body.spawn(tight).with_children(|right| {
                             let slot_of =
                                 |item: Item| slots.iter().position(|slot| *slot == Some(item));
                             let slot = slot_of(Item::Bar);
@@ -186,17 +187,6 @@ fn spawn_pack(
                             ..column()
                         },
                     ));
-                    page.spawn(Node {
-                        column_gap: px(8),
-                        ..default()
-                    })
-                    .with_children(|hints| {
-                        legend(hints, font, LEFT, "take or fit", DIM, None);
-                        choice(hints, font, "1", "to", DIM);
-                        choice(hints, font, "3", "put into slot", DIM);
-                        choice(hints, font, "E", "build", DIM);
-                        choice(hints, font, "TAB", "close", DIM);
-                    });
                 });
         });
 }
@@ -257,45 +247,6 @@ fn spawn_cell(
         });
 }
 
-fn spawn_slots(
-    parent: &mut ChildSpawnerCommands,
-    font: &Font,
-    art: &Art,
-    slots: &[Option<Item>; SLOTS],
-    hand: usize,
-) {
-    parent
-        .spawn(Node {
-            margin: UiRect::top(px(4)),
-            ..row()
-        })
-        .with_children(|line| {
-            for (index, item) in slots.iter().enumerate() {
-                cap(line, font, ["1", "2", "3"][index]);
-                let plate = if index == hand {
-                    Plate::Row { lit: true }
-                } else {
-                    Plate::Socket
-                };
-                line.spawn((
-                    plate.node(),
-                    Node {
-                        width: px(2.0 * SIDE + 2.0),
-                        height: px(SIDE + 2.0),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        ..default()
-                    },
-                ))
-                .with_children(|place| {
-                    if let Some(item) = item {
-                        place.spawn(ImageNode::new(art.icon((*item).into())));
-                    }
-                });
-            }
-        });
-}
-
 fn spawn_weapon(
     parent: &mut ChildSpawnerCommands,
     font: &Font,
@@ -310,19 +261,23 @@ fn spawn_weapon(
             Pick(index),
             Plate::Row { lit: false }.node(),
             Node {
-                width: px(150),
-                padding: UiRect::axes(px(5), px(2)),
+                width: px(140),
+                padding: UiRect::axes(px(5), px(0)),
                 justify_content: JustifyContent::SpaceBetween,
                 ..row()
             },
         ))
         .with_children(|line| {
-            line.spawn(column()).with_children(|side| {
-                let name = match slot {
-                    Some(slot) => format!("{}  {}", slot + 1, weapon.name()),
-                    None => weapon.name().into(),
-                };
-                side.spawn(lettering(font, &name, 1.0, TEXT));
+            line.spawn(row()).with_children(|side| {
+                side.spawn(Node {
+                    width: px(12),
+                    ..default()
+                })
+                .with_children(|key| {
+                    if let Some(slot) = slot {
+                        cap(key, font, ["1", "2", "3"][slot]);
+                    }
+                });
                 side.spawn(ImageNode::new(art.icon(weapon.into())));
             });
             line.spawn(Node {

@@ -22,9 +22,9 @@ use crate::{
 /// Seconds of a ride that are left when the wind gets in, before the tunnel and after it.
 const COMES_WITH_LEFT: [f32; 2] = [45.0, 25.0];
 const SHUT_SECONDS: f32 = 0.8;
-const FLAKES_AT_ONCE: u32 = 3;
+const FLAKES_AT_ONCE: u32 = 2;
 /// Flakes from one puff of cold air to the next.
-const PUFF_AFTER: u32 = 18;
+const PUFF_AFTER: u32 = 12;
 
 /// A window that stands open.
 #[derive(Component, Default)]
@@ -182,7 +182,9 @@ pub fn blow(
             let uneven = |by: f32| (draught.flakes as f32 * by).fract();
             let (across, up, speed) = (uneven(0.618), uneven(0.414), uneven(0.732));
             let stays = draught.flakes.is_multiple_of(4);
-            let (in_run, mut sprite, anchor) = speck(&art, Color::srgb(0.85, 0.93, 1.0), 1.0);
+            let tone = [0.42, 0.6, 0.85][draught.flakes as usize / 3 % 3];
+            let color = Color::srgb(tone, 1.1 * tone, 1.2 * tone);
+            let (in_run, mut sprite, anchor) = speck(&art, color, 1.0);
             // Streaks along the way they fly on the screen.
             sprite.custom_size = Some(match draught.flakes % 3 {
                 0 => Vec2::new(4.0, 1.0),

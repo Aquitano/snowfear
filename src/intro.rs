@@ -100,11 +100,11 @@ fn sweep(at: f32) -> (f32, f32) {
     let is_beside = front(at) + length() > 0.0;
     match share {
         ..0.0 => (9.5, 0.0),
-        ..1.0 => (9.5 * (1.0 - share), 0.6 + 3.4 * share * share),
+        ..1.0 => (9.5 * (1.0 - share), 1.0 + 5.0 * share * share),
         // One bright car after the other.
         _ if is_beside => {
             let is_window = front(at).rem_euclid(CAR_PITCH) < 0.6 * CAR_PITCH;
-            (4.5, if is_window { 1.9 } else { 0.5 })
+            (4.5, if is_window { 3.4 } else { 0.6 })
         }
         _ => (4.5, 0.0),
     }
@@ -264,11 +264,12 @@ fn spawn_passing(commands: &mut Commands, art: &Art) {
     commands.spawn((
         crate::InRun,
         Sweep,
-        Pos::new(0.3, 9.5, FLOOR + 30.0),
+        Soft,
+        Pos::new(0.9, 9.5, FLOOR + 30.0),
         Layer::Train,
         Visibility::default(),
         Glow {
-            color: Vec3::new(1.0, 0.5, 0.34),
+            color: Vec3::new(1.0, 0.42, 0.24),
             halo: None,
             ..lamp(190.0, 0.0)
         },
