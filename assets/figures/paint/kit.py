@@ -71,6 +71,8 @@ class Seen:
     v: np.ndarray
     normal: np.ndarray
     depth: np.ndarray
+    # Backs are plain, so they get the folds and the dirt that fronts do not need.
+    from_behind: bool = False
 
     @property
     def light(self):
@@ -94,7 +96,7 @@ def see(direction, surface, u, v, both_sides=False):
     order = np.argsort(depth, kind="stable")
     at = (y[order], x[order])
     seen = Seen(np.zeros((CELL, CELL), bool), *(np.zeros((CELL, CELL)) for _ in range(2)),
-                np.zeros((CELL, CELL, 3)), np.full((CELL, CELL), -1e9))
+                np.zeros((CELL, CELL, 3)), np.full((CELL, CELL), -1e9), not isinstance(direction, Lying) and direction in (3, 4))
     seen.mask[at] = True
     seen.u[at], seen.v[at] = u[keep][order], v[keep][order]
     seen.normal[at], seen.depth[at] = normal[keep][order], depth[order]

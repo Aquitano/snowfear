@@ -579,7 +579,7 @@ class Miner(Person):
 
     wears = ("shirt", "helmet", "lens", "skin", "brass")
     build = Build(shoulder=16.8, wide=0.96, deep=0.98)
-    sleeves = Sleeves("shirt", thick=0.96)
+    sleeves = Sleeves("shirt", "plain", thick=0.94, plaid=True)
     gloves = "shirt"
     cut = Cut(hem=22.0, wide=0.96, deep=0.98)
 
@@ -641,7 +641,38 @@ class Hiker(Person):
     sleeves = Sleeves("teal", thick=0.97)
     cut = Cut(wide=0.98, deep=0.98)
 
-    FACES = Officer.FACES
+    FACES = {
+        "down": (-8, -3, """
+            2333444444443332
+            2333344444433332
+            12kkk234432kkk21
+            121kk123321kk121
+            1223321331233221
+            1233322442233321
+            k13321155112331k
+            kb2221bbbb1222bk
+            kabbbbb11bbbbbak
+            .kabbbbbbbbbbak.
+            ..kaabbbbbbaak..
+            ....kkkkkkkk...."""),
+        "right": (-4, -3, """
+            2222233334444432.
+            2222223333444443.
+            k1k2222223kkk233k
+            k232122233k1k343.
+            k1311b2333333345k
+            k121bbb23332233kk
+            kk1bbbbb222bb21k.
+            .kabbbbbbbb111k..
+            .kaabbbbbbbbbbk..
+            ..kkaabbbbbbbk...
+            ....kkkkkkkkk...."""),
+        "up_right": (4, -1, """
+            32k3k
+            k33k3
+            k3b2k
+            .kbk."""),
+    }
 
     def trunk(self, w):
         wardrobe.backpack(w, "canvas")

@@ -203,7 +203,7 @@ def ear_flap_hat(w, ramp):
         def flap(f, up):
             # They stand away from the head, the more the lower they hang.
             bulge = np.cos(np.clip(f / 9.0, -1, 1) * 1.2)
-            return w.head.at(np.stack([f - 4.6, side * (9.0 + 6.2 * bulge + np.interp(up, [-14, -7, 1], [4.6, 3.6, 0.0])), up], -1))
+            return w.head.at(np.stack([0.86 * f - 7.4, side * (9.0 + 6.2 * bulge + np.interp(up, [-14, -7, 1], [4.6, 3.6, 0.0])), up], -1))
 
         seen = see(w.view, flap, *grid(-8.6, 8.0, -13.0, 1.6, 180, 170), both_sides=True)
         f, up = seen.u, seen.v
@@ -484,27 +484,29 @@ def lock_of_hair(w, points, thick, ramp, shade, part=body.FOLD_PART, nearer=1.0)
 
 
 def dreadlocks(w, ramp="dark"):
-    """Matted locks drawn back over the head, a knot of them on the crown, the rest hanging on the neck."""
-    surface, uv = body.ball([-0.8, 0, 3.4], [10.0, 9.6, 10.0])
+    """Matted locks in tight rows close to the skull, tied behind the crown into a short bunch that stands up."""
+    tie = unit(np.array([-0.88, 0, 0.56]))
+    aside, over = np.array([0.0, 1, 0]), np.cross(np.array([0.0, 1, 0]), tie)
+    middle, radii = np.array([0.4, 0, 3.2]), np.array([9.7, 9.1, 12.0])
+    surface, uv = body.ball(middle, radii)
     seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *uv)
-    seen.mask &= ~((np.abs(seen.u) < 1.35) & (seen.v < 1.02)) & (seen.v > -0.75)
-    w.figure.add(seen, np.where(seen.mask, INK, BLACK), body.FOLD_PART, nearer=0.4)
+    # High over the brow, around the ear, down into the neck.
+    hairline = np.interp(np.abs(seen.u), [0, 0.7, 1.05, 1.25, 1.40, 1.85, 2.0, np.pi], [0.76, 0.68, 0.48, 0.16, 0.30, 0.22, -0.55, -0.8])
+    seen.mask &= seen.v > hairline
+    way = np.stack([np.cos(seen.v) * np.cos(seen.u), np.cos(seen.v) * np.sin(seen.u), np.sin(seen.v)], -1)
+    around, far = np.arctan2(way @ aside, way @ over), np.arccos(np.clip(way @ tie, -1, 1))
+    row = around / (2 * np.pi) * 18
+    inside = np.abs((row % 1) - 0.5) * 2
+    value = 0.44 + 0.75 * (seen.light - 0.55) + 0.17 * (1 - inside) + 0.06 * np.sin(far * 13 + np.floor(row) * 2.4)
+    colours = tones(ramp, np.clip(value, 0.05, 0.95))
+    colours[(inside > 0.62) & (far > 0.25)] = BLACK
+    w.figure.add(seen, colours, body.FOLD_PART, nearer=0.8)
+
+    root = middle + tie * radii * 0.94
     chance = np.random.default_rng(5)
-    # Seen from above, on somebody who lies there, the hairline would be out of sight.
-    brow = np.array([2.6, 0, -3.4]) if w.lying else np.zeros(3)
-    for number, s in enumerate(np.linspace(-1, 1, 7)):
-        a, arch, start = 1.18 * s, 3.6 * s * s, chance.uniform(-1.2, 1.2)
-        # Their ends come to lie on what he carries on his back, every other one farther down.
-        end = chance.uniform(0.0, 0.3) + 0.7 * (number % 2)
-        lock_of_hair(w, [
-            brow + [5.6 * np.cos(a) - start, 9.0 * np.sin(a), 12.8 - 5.4 * abs(s) + start], (1.0, 8.4 * s, 14.2 - arch), (-5.6, 8.8 * s, 12.6 - arch),
-            (-12.0, 9.6 * s, 7.6 - arch * 0.4), (-15.0 - 4.0 * end, 10.6 * s, 6.0 - 3.0 * end), (-16.0 - 7.0 * end, 11.4 * s, 3.4 - 4.5 * end)], 2.3, ramp, chance.uniform(-0.09, 0.09))
-    for side in (1, -1):
-        for f, low, forward in ((-1.0, -10.0, 5.0), (-3.2, -6.0, 0.4), (-7.4, -7.5, -1.2)):
-            low += chance.uniform(-1.5, 1.5)
-            lock_of_hair(w, [(f - 1.5, side * 8.4, 9.0), (f, side * 10.6, 2.0), (f + forward, side * 11.6, low)], 2.1, ramp, chance.uniform(0.02, 0.14), nearer=4.5)
-    for f, r, u in ((-14.0, 6.0, 12.0), (-15.5, -2.5, 13.0), (-12.5, 1.5, 15.5), (-9.5, -7.5, 13.0), (-8.0, 5.0, 15.5)):
-        lock_of_hair(w, [(-4.5, 0, 12.0), ((f - 4.5) / 2, r * 0.7, u), (f, r, u - 1.5)], 2.2, ramp, chance.uniform(-0.05, 0.12), nearer=1.4)
+    for f, r, u in ((-6.5, 0.5, 5.0), (-4.0, 4.6, 5.2), (-3.5, -3.6, 6.6), (-8.0, -4.6, 2.0), (-8.2, 4.8, 1.4), (-1.5, 1.2, 5.6), (-8.0, 0.4, -1.6)):
+        tip = root + [f, r, u]
+        lock_of_hair(w, [root, root + np.array([f * 0.35, r * 0.6, u * 0.75]), tip], 1.75, ramp, chance.uniform(-0.05, 0.14), nearer=1.4)
 
 
 def backpack(w, ramp, middle=(-21.5, 0, 41.0), radii=(8.8, 13.4, 14.6)):

@@ -36,6 +36,14 @@ RAMPS = {
     "steel": "3a444c 5c676e 8c979c",
     "red": "4a2522 723c33",
     "wood": "553e2f 7a5f47",
+    # What the creatures are made of.
+    "dead": "262a33 444a55 69717a 8d9597 b3b8b1 d3d3c5",
+    "gore": "1d080b 3a0f11 5e171a 842422 a83a2e",
+    "frost": "4c6072 7690a0 a5bcc6 d5e3e6",
+    "iron": "15191d 252b30 3a4248 566067 7d888c",
+    "scale": "2c1a14 4d2c1e 74432a 9a6238",
+    "ember": "7a1d0f c03f18 ee7a28 ffb950 ffeba8",
+    "burnt": "241210 44201a 6e2f1c 9c4a26",
 }
 PALETTE, RAMP = [], {}
 for name, colours in RAMPS.items():

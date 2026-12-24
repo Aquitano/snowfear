@@ -60,12 +60,35 @@ def checks(seen):
     return 0.16 * along + 0.15 * across
 
 
+def tartan(seen, colours, ramp):
+    """The thin crossed lines of a checked shirt, on the slant."""
+    a, b = seen.u + 0.45 * seen.v, seen.v - 0.45 * seen.u
+    line = ((a % 6.6) < 1.25) | ((b % 6.6) < 1.25)
+    colours[seen.mask & line] = RAMP[ramp][np.where(seen.light > 0.62, 1, 0)][seen.mask & line]
+
+
+def worn(seen, seed, creases=1.0):
+    """What use has done to cloth: dirt in blots, creases with a light upper edge, a few scuffs."""
+    if not seen.from_behind:
+        return 0.0
+    blot = noise(seen.u / 6.5, seen.v / 7.5, seed + 301) + 0.5 * noise(seen.u / 2.4, seen.v / 2.6, seed + 302)
+    way = seen.u * 0.17 + seen.v * 0.24 + 1.5 * noise(seen.u / 11, seen.v / 11, seed + 303)
+    crease = (way % 1) * 6.2
+    there = noise(seen.u / 9, seen.v / 9, seed + 304) > 0.05
+    scuff = noise(seen.u / 1.6, seen.v / 1.8, seed + 305) > 0.86
+    return -0.13 * (blot > 0.55) + 0.10 * scuff + creases * there * (-0.17 * (crease < 1.1) + 0.11 * ((crease >= 1.1) & (crease < 2.1)))
+
+
 def down_filled(seen, puff, share, seam, seed, dim=0.0, ramp="jacket"):
     """Quilted cloth: each puff is lit at its upper part and sinks into the seam below it.
 
     puff: number of the puff in each pixel, share: 0 at its upper seam, 1 at the lower one."""
     swell = np.interp(share, [0, 0.18, 0.5, 0.8, 1], [-0.07, 0.03, 0.05, -0.03, -0.16])
-    value = 0.6 + 0.42 * (seen.light - 0.5) + swell + 0.055 * patches(seen, seed, 4.2, 3.4) - dim
+    value = 0.6 + 0.42 * (seen.light - 0.5) + swell + 0.055 * patches(seen, seed, 4.2, 3.4) - dim + worn(seen, seed, 0.35)
+    if seen.from_behind:
+        # The seams pucker the cloth beside them, and their upper edge catches the light.
+        pucker = (seen.u + 2.2 * noise(seen.u / 5, seen.v / 9, seed + 311)) % 5.4 < 1.2
+        value = value - 0.12 * pucker * ((share < 0.26) | (share > 0.80)) + 0.09 * ((share > 0.12) & (share < 0.24) & ~pucker)
     colours = tones(ramp, np.clip(value, 0.18, 0.99))
     colours[beside(seam, 0, 1) & (value < 0.62)] = RAMP[ramp][1]
     colours[seam] = np.where(seen.light[seam] > 0.62, RAMP[ramp][0], INK)
@@ -74,7 +97,7 @@ def down_filled(seen, puff, share, seam, seed, dim=0.0, ramp="jacket"):
 
 def woven(seen, seed, ramp, fold=0.0, dim=0.0):
     """Smooth heavy cloth: broad quiet tones, with folds where `fold` goes down to -1."""
-    value = 0.50 + 0.52 * (seen.light - 0.52) + 0.05 * patches(seen, seed, 5.0, 4.4) + 0.30 * np.asarray(fold) - dim
+    value = 0.50 + 0.52 * (seen.light - 0.52) + 0.05 * patches(seen, seed, 5.0, 4.4) + 0.30 * np.asarray(fold) - dim + worn(seen, seed)
     return tones(ramp, np.clip(value, 0.02, 0.97))
 
 
@@ -236,7 +259,13 @@ def sleeve(figure, direction, shoulder, elbow, wrist, part, wears, right):
         colours[shallow] = RAMP[wears.ramp][1]
     else:
         crease = np.exp(-(((along / length - 0.42 - 0.05 * np.sin(seen_v * 2)) / 0.035) ** 2)) * (np.sin(seen_v + part) > -0.2)
+        if wears.plaid:
+            # A shirt: it hangs in folds that run around the arm, and gathers above the cuff.
+            folds = np.sin(along * 0.62 + 1.3 * np.sin(seen_v + part) + 0.8 * noise(along / 4, seen_v * 2, 43))
+            crease = 0.55 * crease + 0.30 * (folds < -0.80) - 0.30 * (folds > 0.70)
         colours = woven(seen, 23 + part, wears.ramp, fold=-0.9 * crease)
+        if wears.plaid:
+            tartan(seen, colours, wears.ramp)
         colours[seam] = INK
     if band is not None:
         # A band of cloth that throws light back, sewn around the upper arm.
@@ -367,8 +396,15 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0, size=1.0):
         width = np.interp(a, t, np.sqrt((outer_f - inner_f) ** 2 + (outer_r - inner_r) ** 2 + (outer_u - inner_u) ** 2))
         ragged = np.interp(a, [0.42, 1.0, 1.4, 1.8, 2.2], [3.6, 3.4, 1.4, 1.4, 3.4])
         s = across * (1 + ragged / (width + 2) * (tuft - 0.9) * np.clip(across * 3 - 1.6, 0, 1))
+        if direction == 0:
+            # Seen from the front both edges stand against something else, so both have to be torn.
+            teeth = np.abs(((a * 3.4 + side * 0.21) % 1) - 0.5) * 2 + 0.7 * np.abs(((a * 6.3 + side * 0.4) % 1) - 0.5) * 2
+            s = across * (1 + 7.5 / (width + 2) * (teeth - 1.0) * np.clip(across * 3 - 1.8, 0, 1)) + 2.4 / (width + 2) * (teeth - 0.4) * np.clip(1 - across * 3.4, 0, 1)
         pick = lambda inner, outer: np.interp(a, t, inner) * (1 - s) + np.interp(a, t, outer) * s
         bulge = np.sin(np.pi * np.clip(s, 0, 1)) ** 0.8
+        if direction == 0:
+            # Its silhouette is the top of the roll, so that has to stand up in tufts as well.
+            bulge = bulge * (1 + 0.42 * (((a * 5.1 + 0.8 * across + side * 0.3) % 1) - 0.4))
         way_f, way_r = np.cos(a), np.sin(a)
         thick = np.interp(a, [0.42, 0.8, 1.6, np.pi], [0.8, 3.0, 5.0, 6.0]) * size
         return chest.at(np.stack([
@@ -393,6 +429,13 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0, size=1.0):
     # Tufts that throw a small shadow.
     tuft = (noise(angle * 6 + across * 2, across * 5, 51) > 0.80) & (across > 0.15)
     value -= 0.17 * tuft
+    if direction in (0, 3, 4):
+        # Tufts lie over each other like shingles, each with a dark tip below it.
+        rows = across * (2.7 if direction == 0 else 3.2) + 0.5 * noise(angle * 7, across * 3, 53)
+        row = np.floor(rows)
+        aside = (np.abs(angle) * (5.2 if direction == 0 else 4.4) + 0.5 * (row % 2) + 0.31 * row + 0.4 * noise(angle * 5, row, 54)) % 1
+        gap = (rows % 1) - (1 - np.abs(aside - 0.5) * 1.7)
+        value -= 0.24 * ((gap > 0) & (gap < 0.20)) - 0.06 * ((gap < 0) & (gap > -0.3))
     colours = tones(fur, np.clip(value, 0.02, 0.99))
     figure.add(seen, colours, HOOD, nearer=nearer)
     return seen
