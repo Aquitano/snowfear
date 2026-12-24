@@ -1,19 +1,20 @@
 //! How the land gets harder the further along the line somebody is.
 
-use bevy::prelude::*;
+use bevy::{prelude::*, window::PrimaryWindow};
 
 use crate::{
     art::Art,
     cold::by_night,
-    ground::Ground,
+    ground::{Ground, within_reach},
     iso::Pos,
     learn::Recipe,
     player::Player,
     run::{Loot, Run},
     sound::{Cue, CueAt},
     stops::{AtStop, Stop},
-    strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
+    strangers::{Breed, LOSES_SIGHT, Stranger, new_stranger, spawn_stranger, spend},
     train::DOOR_Y,
+    view::{Focus, is_out_of_the_picture},
 };
 
 /// The stops at which one learns. After them it gets colder and more crowded with each one.
@@ -27,7 +28,6 @@ const MOST_TO_SPEND: u32 = 34;
 /// Seconds outside at one stop until the noise brings more of them, and between those after that.
 const HEARD_AFTER: f32 = 25.0;
 const HEARD_EVERY: f32 = 15.0;
-const COME_FROM: f32 = 11.0;
 const MOST_AT_ONCE: usize = 16;
 
 /// 0 at the gentle stops, then 1, 2 and so on, with this many stops already behind.
@@ -85,6 +85,18 @@ pub fn sift(yields: &mut Vec<Loot>, tile: Vec2, trips: u32) {
     }
 }
 
+/// Where more of them can come from: near enough to hunt, with a way to the player, and not seen.
+fn hidden_places(ground: &Ground, player: Vec2, focus: Vec2, window: UVec2) -> Vec<Vec2> {
+    within_reach(player.floor().as_ivec2(), |cell| {
+        ground.is_open(cell, false)
+    })
+    .into_iter()
+    .map(|cell| cell.as_vec2() + 0.5)
+    .filter(|tile| tile.distance(player) < LOSES_SIGHT)
+    .filter(|tile| is_out_of_the_picture(*tile, focus, window))
+    .collect()
+}
+
 /// Whoever stays out for long at a hard stop is heard, and more of them come out of the white.
 pub fn more_come(
     mut commands: Commands,
@@ -96,6 +108,8 @@ pub fn more_come(
     mut cues: MessageWriter<CueAt>,
     player: Single<(&Player, &Pos)>,
     others: Query<(), With<Stranger>>,
+    focus: Res<Focus>,
+    window: Option<Single<&Window, With<PrimaryWindow>>>,
 ) {
     let hard = hardship(run.trips);
     if !run.is_docked() || hard == 0 {
@@ -110,23 +124,16 @@ pub fn more_come(
     if *left > 0.0 {
         return;
     }
-    let from = (0..12)
-        .map(|_| pos.tile + Vec2::from_angle(run.rng.f32() * std::f32::consts::TAU) * COME_FROM)
-        .find(|tile| {
-            tile.x > 6.0
-                && ground.is_open(tile.floor().as_ivec2(), false)
-                && ground.next_step(*tile, pos.tile, false).is_some()
-        });
-    let Some(from) = from else {
+    *left = HEARD_EVERY;
+    let window = window.map_or(UVec2::new(1280, 720), |window| window.physical_size());
+    let mut places = hidden_places(&ground, pos.tile, focus.0, window);
+    let Some(from) = run.rng.choice(&places).copied() else {
         return;
     };
-    *left = HEARD_EVERY;
+    places.sort_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
     let kinds = [Breed::Crawler, Breed::Walker];
-    for (index, breed) in spend(&mut run.rng, 2 + hard.min(5), &kinds)
-        .into_iter()
-        .enumerate()
-    {
-        let tile = from + Vec2::from_angle(index as f32 * 2.4) * 0.4 * index as f32;
+    let wave = spend(&mut run.rng, 2 + hard.min(5), &kinds);
+    for (breed, tile) in wave.into_iter().zip(places) {
         let other = new_stranger(breed, false).hunt_at_once();
         let entity = spawn_stranger(&mut commands, &art, tile, 0.0, other);
         commands.entity(entity).insert(AtStop);

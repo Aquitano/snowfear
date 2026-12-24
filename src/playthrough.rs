@@ -14,9 +14,10 @@ use crate::{
     flare::BurningFlare,
     furnish::walkable_near,
     goal::{Entry, Wish},
+    ground::Ground,
     haunt::{Haunt, Intruder, Stolen},
     interact::Action,
-    iso::Pos,
+    iso::{Pos, project},
     journey::Motion,
     learn::Recipe,
     legacy::Legacy,
@@ -167,6 +168,37 @@ impl Game {
             game.run().journey == Journey::Docked(Stop::Halt)
         });
         game
+    }
+
+    /// Standing at a stop where the country has become hard, with the other train far away.
+    fn at_a_hard_stop(stop: Stop) -> Self {
+        let mut game = Self::begin(KeyCode::Digit2);
+        game.skip_lessons();
+        let mut run = game.run();
+        run.trips = 8;
+        run.rival = Rival::new(run.legacy).resting();
+        run.fire = Fire::burning(90.0);
+        run.journey = Journey::Leg {
+            to: stop,
+            left: 12.0,
+        };
+        game.wait_until(30.0, |game| game.run().is_docked());
+        game
+    }
+
+    /// Where everybody stands who is not aboard, and whether somebody can stand there.
+    fn strangers_outside(&mut self) -> Vec<(Vec2, bool)> {
+        let world = self.0.world_mut();
+        let mut strangers = world.query::<(&Stranger, &Pos)>();
+        let ground = world.resource::<Ground>();
+        strangers
+            .iter(world)
+            .filter(|(other, _)| !other.aboard)
+            .map(|(_, at)| {
+                let is_open = ground.is_open(at.tile.floor().as_ivec2(), false);
+                (at.tile, is_open)
+            })
+            .collect()
     }
 
     /// Past the cards that come up first.
@@ -699,6 +731,59 @@ fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
     game.work(window, 1.0);
     assert!(!is_open(&mut game));
     assert!(game.run().fire_lasts() > lasts * 1.8);
+}
+
+#[test]
+fn a_window_does_not_fly_open_because_of_the_last_round() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let mut run = game.run();
+    run.rival = Rival::new(run.legacy).resting();
+    run.fire = Fire::burning(90.0);
+    run.journey = Journey::Leg {
+        to: Stop::Post,
+        left: 40.0,
+    };
+    game.wait(0.1);
+    game.run().ending = Some(Ending::Frozen);
+    game.wait_until(8.0, |game| game.screen() == Screen::Over);
+    game.wait(1.5);
+    game.tap(KeyCode::KeyE);
+    game.wait_until(12.0, |game| game.screen() == Screen::Playing);
+    game.wait(0.5);
+    assert!(!game.run().is_draughty);
+}
+
+#[test]
+fn nobody_waits_inside_a_wall() {
+    for stop in [Stop::Halt, Stop::ColdStore] {
+        let mut game = Game::at_a_hard_stop(stop);
+        let others = game.strangers_outside();
+        assert!(others.len() > 5);
+        assert!(others.iter().all(|(_, is_open)| *is_open), "{others:?}");
+    }
+}
+
+#[test]
+fn whoever_comes_to_the_noise_comes_from_outside_the_picture() {
+    let mut game = Game::at_a_hard_stop(Stop::Halt);
+    let player = Vec2::new(16.5, 5.5);
+    let mut waves = 0;
+    for _ in 0..90 * 60 {
+        game.clear_the_deck();
+        game.put(player, 0.0, false);
+        game.run().me.warmth = 100.0;
+        game.frame();
+        let others = game.strangers_outside();
+        waves += usize::from(!others.is_empty());
+        for (tile, is_open) in others {
+            assert!(is_open, "{tile}");
+            // Half of a picture of 427 by 240 pixels, and a creature of 50.
+            let away = (project(tile, 0.0) - project(player, 26.0)).abs();
+            assert!(away.x > 263.0 || away.y > 170.0, "{tile} {away}");
+        }
+    }
+    assert!(waves > 3, "{waves}");
 }
 
 #[test]

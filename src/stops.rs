@@ -11,7 +11,7 @@ use crate::{
     },
     country::{crowd, hardship, sift},
     flare::light_flare,
-    ground::Side,
+    ground::{Side, within_reach},
     iso::{Layer, Nudge, Pos, project},
     lamps::Soft,
     learn::Perk,
@@ -910,12 +910,20 @@ pub fn spawn_stop(
     }
     let crowd = crowd(&mut run.rng, run.trips);
     run.rng.shuffle(&mut places);
+    let ground = bounds(stop);
+    let is_open = |cell: IVec2| ground.contains(cell) && !blocked.contains(&cell);
+    let mut taken = HashSet::<IVec2>::default();
     for (index, breed) in crowd.into_iter().enumerate() {
-        let Some(tile) = places.get(index % places.len().max(1)) else {
+        let Some(place) = places.get(index % places.len().max(1)) else {
             break;
         };
-        let aside = Vec2::new((index / places.len()) as f32 * 0.6, 0.0);
-        let tile = *tile + aside + Vec2::Y * offset;
+        // The place itself, and then whatever is free around it.
+        let around = within_reach(place.floor().as_ivec2(), is_open);
+        let Some(cell) = around.into_iter().find(|cell| !taken.contains(cell)) else {
+            continue;
+        };
+        taken.insert(cell);
+        let tile = cell.as_vec2() + 0.5 + Vec2::Y * offset;
         let entity = spawn_stranger(commands, art, tile, 0.0, new_stranger(breed, false));
         commands.entity(entity).insert(AtStop);
     }

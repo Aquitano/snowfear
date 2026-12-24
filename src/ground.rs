@@ -79,6 +79,22 @@ fn is_floor(cell: IVec2, cars: usize, blocked: &HashSet<IVec2>) -> bool {
     }
 }
 
+/// Everything somebody can walk to from a tile, the tile itself first and then the nearest.
+pub fn within_reach(from: IVec2, is_open: impl Fn(IVec2) -> bool) -> Vec<IVec2> {
+    let mut seen = HashSet::from([from]);
+    let mut reached = vec![from];
+    let mut next = 0;
+    while let Some(cell) = reached.get(next).copied() {
+        next += 1;
+        for side in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+            if is_open(cell + side) && seen.insert(cell + side) {
+                reached.push(cell + side);
+            }
+        }
+    }
+    reached
+}
+
 impl Ground {
     /// What being aboard or not means now.
     pub fn side(&self, aboard: bool) -> Side {

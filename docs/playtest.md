@@ -29,7 +29,7 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Cold outside | 1.3 of 100 warmth per second, so 77 s. More at night and in a storm. The fur coat takes a quarter off, the ember tin halves it for the first 25 s |
 | Colder country | The first three stops are gentle. From the fourth on the open takes 1.3 times as much, 0.3 more with each stop and up to 0.3 more in the wind of a place, at most three times. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
 | Crowd | From the fourth stop on, a budget of 7 plus 5 for each hard stop, at most 34, spent on one of five mixtures. The brute can come from the fifth |
-| Noise | After 25 s outside at a hard stop, and every 15 s after that, a few more come out of the snow with a roar. Time aboard does not count |
+| Noise | After 25 s outside at a hard stop, and every 15 s after that, a few more come with a roar, always from outside the picture. Where there is no such place, none come that time. Time aboard does not count |
 | Loot at a hard stop | Within 9 tiles of the door a third is left. Further than 14 tiles there are up to 3 pieces more. Lockers stay whole |
 | Second gun | The drawing for the scattergun or the longarm lies in the nearest locker of the first stop. At each hard stop the furthest locker has another one |
 | Ride at normal | 60 s, the first one about 20 s |

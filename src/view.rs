@@ -27,6 +27,8 @@ const LIGHT_TABLE: RenderLayers = RenderLayers::layer(2);
 /// The canvas is about this high, so a person fills a bit under a fifth of the screen.
 const CANVAS_HEIGHT: f32 = 240.0;
 const CANVAS_MIN_WIDTH: f32 = 340.0;
+/// The camera looks this far above the ground.
+const EYES: f32 = 26.0;
 
 pub struct ViewPlugin;
 
@@ -291,6 +293,21 @@ pub fn zoom(window: UVec2) -> f32 {
     by_height.min(by_width).max(1.0)
 }
 
+/// Pixels of the world that a window shows. An even canvas keeps the world camera on whole pixels.
+fn canvas_size(window: UVec2) -> UVec2 {
+    (window.as_vec2() / zoom(window) / 2.0).ceil().as_uvec2() * 2
+}
+
+/// How high a person or a creature is, in pixels of the world.
+const FIGURE: f32 = 50.0;
+
+/// Whether nothing shows of somebody who stands there.
+pub fn is_out_of_the_picture(tile: Vec2, focus: Vec2, window: UVec2) -> bool {
+    let away = (project(tile, 0.0) - project(focus, EYES)).abs();
+    let edge = canvas_size(window).as_vec2() / 2.0 + FIGURE;
+    away.x > edge.x || away.y > edge.y
+}
+
 /// The place of the world camera's plane that shows under a cursor, both in physical pixels of the
 /// window and with the canvas around its middle.
 pub fn under_cursor(cursor: Vec2, window: &Window, camera: &Transform) -> Vec2 {
@@ -320,8 +337,7 @@ fn fit_canvas(
     }
     *fitted = wanted;
     let zoom = zoom(physical);
-    // An even canvas keeps the world camera on whole pixels.
-    let size = (physical.as_vec2() / zoom / 2.0).ceil().as_uvec2() * 2;
+    let size = canvas_size(physical);
     let [world, lit] = [(); 2].map(|_| images.add(canvas_image(size)));
     **world_camera = RenderTarget::Image(world.clone().into());
     **light_camera = RenderTarget::Image(lit.clone().into());
@@ -355,8 +371,8 @@ pub fn aim_camera(
     ) * mood.shake
         + mood.push;
     // The camera steps in the same frames as the player, or the player would shiver on the screen.
-    let at = project(own.tile, 26.0);
-    let wanted = project(focus.0, 26.0) - at;
+    let at = project(own.tile, EYES);
+    let wanted = project(focus.0, EYES) - at;
     if wanted.distance(*ahead) > 0.8 {
         *ahead = wanted.round();
     }
@@ -412,5 +428,30 @@ fn shine(
             place: figure.place.extend(figure.lamp as f32),
             corner: figure.corner.as_vec2().extend(figure.strength).extend(0.0),
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::iso::unproject;
+
+    #[test]
+    fn a_figure_is_out_of_the_picture_at_its_edge_on_every_screen() {
+        let focus = Vec2::new(12.0, 8.0);
+        for (window, canvas) in [
+            (UVec2::new(1280, 720), Vec2::new(428.0, 240.0)),
+            (UVec2::new(1920, 1080), Vec2::new(384.0, 216.0)),
+            (UVec2::new(2560, 1440), Vec2::new(428.0, 240.0)),
+        ] {
+            let edge = canvas / 2.0 + FIGURE;
+            for side in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
+                let is_out = |pixels: f32| {
+                    let at = project(focus, EYES) + side * (edge + pixels);
+                    is_out_of_the_picture(unproject(at, 0.0), focus, window)
+                };
+                assert!(is_out(1.0) && !is_out(-1.0), "{window} {side}");
+            }
+        }
     }
 }
