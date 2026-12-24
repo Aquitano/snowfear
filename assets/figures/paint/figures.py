@@ -1,0 +1,292 @@
+"""Puts a person together: the legs, the upper body in every pose, what he holds, and him fallen."""
+from dataclasses import dataclass, replace
+
+import numpy as np
+from PIL import Image, ImageDraw
+
+import body
+import weapons
+from colours import BLACK, INK
+from kit import CELL, SIDES, FEET, Figure, Lying, on_screen, outline, part_lines, shifted, tidy
+from original import read
+
+GAITS = ["stand", *(f"walk_{i}" for i in range(1, 7)), "dash"]
+STANCES = ["idle", "breathing", "pistol", "long_gun", "strike_1", "strike_2", "strike_3", "hands_forward", "carrying", "hurt"]
+SKY = 78
+CORNER_VIEW = 1  # the direction the reference is drawn from
+
+
+# ---- legs -----------------------------------------------------------------------------------------
+
+STEP = 20.0
+# One foot through the six frames: how far ahead it is, how high, and how far its toes point down. It
+# comes down in the first one, carries him through the second and third, and swings in the others.
+WALK = [(STEP / 2, 0.6, -0.28), (STEP / 6, 0, 0), (-STEP / 6, 0, 0), (-STEP / 2, 1.2, 0.5), (-STEP / 5, 6.4, 0.5), (STEP / 3.4, 4.2, -0.12)]
+
+
+def feet_of(gait):
+    if gait == "stand":
+        return [(0.0, 0, 0), (0.0, 0, 0)]
+    if gait == "dash":
+        return [(12.0, 1.0, -0.2), (-13.0, 5.5, 0.9)]
+    step = int(gait[-1]) - 1
+    return [WALK[step], WALK[(step + 3) % 6]]
+
+
+def hips_of(gait):
+    """How the hips move: forward, to the right, up."""
+    if gait == "stand":
+        return np.zeros(3)
+    if gait == "dash":
+        return np.array([4.0, 0, -4.0])
+    step = int(gait[-1]) - 1
+    side = 1 if step < 3 else -1
+    return np.array([0, side * [0.3, 1.2, 0.9][step % 3], [-0.6, -2.0, 0.0][step % 3]])
+
+
+def upper_move(direction, gait):
+    """The upper body follows the hips one frame late, as something heavy does."""
+    if gait.startswith("walk"):
+        gait = f"walk_{(int(gait[-1]) - 2) % 6 + 1}"
+    moved = on_screen(direction, hips_of(gait)) - on_screen(direction, [0, 0, 0])
+    return [int(np.floor(v + 0.5)) for v in moved[:2]]
+
+
+def paint_legs(figure, view, hips, feet, bone=body.THIGH):
+    for side, foot, leg, boot in zip((1, -1), feet, (body.RIGHT_LEG, body.LEFT_LEG), (body.RIGHT_BOOT, body.LEFT_BOOT)):
+        ahead, lift, tip = foot
+        hip = hips + [0, side * 7.0, 29.0]
+        ankle = np.array([ahead - 1.5, side * 10.5, 9.0 + lift])
+        ankle = body.leg(figure, view, hip, ankle, [1, side * 0.2, 0], leg, bone=bone)
+        body.boot(figure, view, ankle, side * 0.14, tip, boot)
+
+
+def legs(person, direction, gait):
+    figure = Figure()
+    paint_legs(figure, direction, hips_of(gait), feet_of(gait), 10.4 if gait == "stand" else body.THIGH)
+    part_lines(figure)
+    cells = outline(tidy(figure.cells))
+    if direction == CORNER_VIEW and gait == "stand":
+        # The boots are those of the reference. What the jacket, the bag and the hand hide there is
+        # painted, for the poses in which they are elsewhere.
+        there, _ = original(person)
+        rows, columns = np.nonzero(there)
+        beside = columns[columns < FEET[0]].min() + 1
+        solid, trousers = cell_of(person) >= 0, tidy(figure.cells)
+        painted = np.where(solid & (np.arange(CELL) >= beside), trousers, -1)
+        # The shadow that the hand and the hem throw on the trousers there goes with them.
+        shadow = there & np.isin(cell_of(person), [BLACK, INK]) & (painted >= 0)
+        shadow &= np.arange(CELL)[:, None] < rows[columns < FEET[0]].min() + 5
+        cells = outline(np.where(there & ~shadow, cell_of(person), painted))
+    return cells
+
+
+# ---- what the reference shows -----------------------------------------------------------------------
+
+_read = {}
+
+
+def cell_of(person):
+    """The person of the reference standing in a cell."""
+    if person.name not in _read:
+        drawn = read(person.corner, person.size)
+        cell = np.full((CELL, CELL), -1)
+        x, y = FEET[0] - person.feet[0], FEET[1] - person.feet[1]
+        cell[y : y + drawn.shape[0], x : x + drawn.shape[1]] = drawn
+        _read[person.name] = cell
+    return _read[person.name]
+
+
+def cut(person, polygon):
+    """The pixels of a cell inside a polygon that is given in pixels of the figure."""
+    picture = Image.new("1", (CELL, CELL))
+    x, y = FEET[0] - person.feet[0], FEET[1] - person.feet[1]
+    ImageDraw.Draw(picture).polygon([(x + a, y + b) for a, b in polygon], fill=1)
+    return np.array(picture)
+
+
+def original(person):
+    """What belongs to the legs in the reference, and what to the upper body."""
+    upper = cut(person, person.upper)
+    solid = cell_of(person) >= 0
+    return solid & ~upper, solid & upper
+
+
+# ---- the upper body ---------------------------------------------------------------------------------
+
+@dataclass(frozen=True)
+class Bearing:
+    """How the upper body is held. Hands are where the wrists are: forward, right, up."""
+
+    right: tuple = (1.5, 19.8, 31.5)
+    left: tuple = (1.5, -19.8, 31.5)
+    shift: tuple = (0, 0, 0)
+    turn: float = 0.0
+    lean: float = 0.0
+    tip: float = 0.0
+    look: float = 0.0
+    nod: float = 0.12
+    breath: float = 0.0
+    # Where the hands point, if not along the forearm, and how long the arms are in this view.
+    right_way: tuple | None = None
+    left_way: tuple | None = None
+    reach: tuple = (1.0, 1.0)
+    fists: tuple = (False, False)
+    elbows: tuple = ((-0.4, 0.6, 0), (-0.4, -0.6, 0))
+
+
+GUN = 47.0
+BEARINGS = {
+    "idle": Bearing(),
+    "breathing": Bearing(breath=1.0),
+    "pistol": Bearing(right=(26, 14, GUN - 3), left=(2, -19.8, 31.5), turn=0.3, right_way=(1, 0, 0), reach=(1.42, 1), fists=(True, False),
+                      elbows=((0, 0.6, -0.8), (-0.4, -0.6, 0))),
+    "long_gun": Bearing(right=(13.5, 14.5, GUN - 8), left=(25, 9, GUN - 7.5), turn=0.68, lean=0.08, shift=(0, -4, 0), right_way=(0.9, -0.2, 0.4),
+                        left_way=(0.45, 0.85, 0.25), reach=(1.3, 1.42), fists=(True, True), elbows=((-0.5, 0.5, -0.9), (0, -0.6, -0.9))),
+    "strike_1": Bearing(right=(-3, 18, 69), left=(14, -12, 42), turn=0.45, lean=-0.08, right_way=(0.0, -0.1, 1), reach=(1.2, 1.1),
+                        fists=(True, False), elbows=((-0.4, 0.9, 0.1), (0, -0.7, -0.7))),
+    "strike_2": Bearing(right=(24, 6, 41), left=(0, -20, 34), turn=-0.25, lean=0.26, shift=(1.5, 0, 0), right_way=(1, -0.1, -0.15),
+                        reach=(1.25, 1), fists=(True, False), elbows=((0, 0.7, -0.6), (-0.5, -0.6, 0))),
+    "strike_3": Bearing(right=(18, -7, 30), left=(-6, -19, 35), turn=-0.55, lean=0.32, shift=(2, 0, -1), right_way=(0.7, -0.7, -0.3),
+                        reach=(1.25, 1), fists=(True, False), elbows=((0.2, 0.7, -0.4), (-0.6, -0.5, 0))),
+    "hands_forward": Bearing(right=(21, 8.5, 37), left=(21, -8.5, 37), lean=0.24, shift=(1, 0, 0), reach=(1.2, 1.2), right_way=(1, -0.2, -0.1),
+                             left_way=(1, 0.2, -0.1), elbows=((0, 0.7, -0.6), (0, -0.7, -0.6))),
+    "carrying": Bearing(right=(17, 11, 34), left=(17, -11, 34), lean=-0.05, reach=(1.08, 1.08), right_way=(1, -0.4, 0.15), left_way=(1, 0.4, 0.15),
+                        elbows=((-0.3, 0.7, -0.6), (-0.3, -0.7, -0.6))),
+    "hurt": Bearing(right=(9, 19, 40), left=(13, -11, 47), lean=-0.18, turn=-0.25, tip=-0.10, shift=(-3, 0, -1), nod=0.4,
+                    elbows=((-0.3, 0.8, -0.4), (0, -0.8, -0.5)), reach=(1.05, 1.05)),
+}
+
+
+def hold(figure, view, weapon, grip, swing):
+    if weapon == "pry_bar":
+        return weapons.pry_bar(figure, view, grip, swing)
+    return weapons.gun(figure, view, weapon, grip, [1, 0, 0])
+
+
+SWINGS = {"strike_1": (-0.5, 0.2, 0.84), "strike_2": (0.9, -0.2, -0.38), "strike_3": (0.45, -0.72, -0.5)}
+CARRIED = (0.86, 0.05, -0.45)
+
+
+def shoulders(chest, bearing):
+    lift = bearing.breath * 0.6
+    return [chest.at([0, side * 17.5, 51 + lift]) for side in (1, -1)]
+
+
+def paint_upper(figure, view, person, stance, weapon=None, bearing=None, from_reference=True):
+    """Paints the upper body. Returns where the right hand holds something and the far end of the weapon."""
+    bearing = bearing or BEARINGS[stance]
+    chest = body.Frame(bearing.shift, bearing.turn, bearing.lean, bearing.tip)
+    breath = bearing.breath
+    body.torso(figure, view, chest, person.coat, breath)
+    body.strap(figure, view, chest)
+    body.scarf(figure, view, chest, person.wool, breath)
+    body.hood(figure, view, chest, person.fur, breath)
+    head = body.Head(chest, bearing.look - bearing.turn, bearing.nod, breath)
+    body.skull(figure, view, head)
+    body.cap(figure, view, head)
+    if not isinstance(view, Lying):
+        body.face(figure, view, head, ["down", "down_right", "right", "up_right", "up"][view])
+    body.bag(figure, view, chest, person.leather)
+    if view == CORNER_VIEW and from_reference:
+        set_in_original(figure, person, chest, head, bearing)
+
+    grip = None
+    for index, side in enumerate((1, -1)):
+        shoulder = shoulders(chest, bearing)[index]
+        target = np.array([bearing.right, bearing.left][index], float)
+        lengths = body.UPPER_ARM * bearing.reach[index], body.FOREARM * bearing.reach[index]
+        elbow, wrist = body.bend(shoulder, target, bearing.elbows[index], *lengths)
+        arm, hand = (body.RIGHT_ARM, body.RIGHT_HAND) if side > 0 else (body.LEFT_ARM, body.LEFT_HAND)
+        body.sleeve(figure, view, shoulder, elbow, wrist, arm, person.coat, person.band if side > 0 else None)
+        way = [bearing.right_way, bearing.left_way][index]
+        way = body.unit(way if way is not None else wrist - elbow + np.array([1.0, 0, 0]))
+        fist = bearing.fists[index]
+        body.mitten(figure, view, wrist, way, hand, fist, None if fist else [1, -side * 0.3, 0], nearer=4.0 if fist else -1.0)
+        if side > 0:
+            grip = wrist + way * 4.6
+    tip = None
+    if weapon:
+        tip = hold(figure, view, weapon, grip, SWINGS.get(stance, CARRIED))
+    x, y, _ = on_screen(view, grip)
+    return (x, y), tip
+
+
+def moved(array, dx, dy, empty):
+    return shifted(array, -dx, -dy, empty)
+
+
+def set_in_original(figure, person, chest, head, bearing):
+    """Lays the head, the fur and the chest of the reference over the painted ones, moved as they are."""
+    cells = cell_of(person)
+    solid = cells >= 0
+    arms = cut(person, person.near_arm) | cut(person, person.far_arm)
+    upper = cut(person, person.upper)
+    # The dark line between the arm and the chest belongs to the arm.
+    edge = arms.copy()
+    for _ in range(2):
+        for dx, dy in SIDES:
+            edge |= shifted(edge, dx, dy, False) & np.isin(cells, [BLACK, INK])
+    arms |= edge & ~cut(person, person.bag_there)
+    # So does the line around the whole man: the painted figure gets one of its own.
+    border = np.zeros_like(solid)
+    for dx, dy in SIDES:
+        border |= solid & ~shifted(solid, dx, dy, False)
+    solid = solid & ~border
+    top, collar = cut(person, person.head), cut(person, person.collar)
+    still = body.Frame()
+    spots = {"chest": [8, 0, 40], "collar": [4, 0, 56]}
+    by = {name: on_screen(CORNER_VIEW, chest.at(spot)) - on_screen(CORNER_VIEW, still.at(spot)) for name, spot in spots.items()}
+    by["head"] = on_screen(CORNER_VIEW, *head.at([0, 0, 0])) - on_screen(CORNER_VIEW, *body.Head(still, nod=0.12).at([0, 0, 0]))
+    by["collar"] = by["head"] * 0.7 + by["collar"] * 0.3
+    for name, mask, kinds, depth in (
+        ("chest", solid & upper & ~arms & ~top & ~collar, [body.BAG, body.STRAP], 6.0),
+        ("collar", solid & collar & ~top, [body.HOOD, body.SCARF], 38.0),
+        ("head", solid & top, [body.HEAD, body.FOLD_PART], 46.0),
+    ):
+        dx, dy = (int(np.floor(v + 0.5)) for v in by[name][:2])
+        here = moved(mask, dx, dy, False)
+        base = moved(cells, dx, dy, -1)
+        # What was painted for the piece and is not covered by it goes away, so no second edge shows.
+        stale = np.isin(figure.part, kinds) & ~here
+        figure.cells[stale], figure.part[stale], figure.depth[stale] = -1, -1, -1e9
+        figure.cells[here] = base[here]
+        # One piece with the painted chest: its lines are drawn already.
+        figure.part[here] = body.TORSO
+        lowest = -1e9 if name == "chest" else depth
+        painted = figure.depth[here]
+        figure.depth[here] = np.maximum(np.where(painted < -1e8, depth, painted), lowest)
+
+
+def upper(person, direction, stance, weapon=None):
+    figure = Figure()
+    grip, tip = paint_upper(figure, direction, person, stance, weapon)
+    part_lines(figure)
+    cells = outline(tidy(figure.cells, (BLACK, INK)), SKY)
+    if direction == CORNER_VIEW and stance in ("idle", "breathing"):
+        # Standing at ease is the reference itself.
+        still = original(person)[1]
+        there = np.where(still, cell_of(person), -1)
+        if stance == "breathing":
+            raised = cut(person, person.collar) | cut(person, person.head)
+            lifted = moved(np.where(raised & still, there, -1), 0, -1, -1)
+            there = np.where(lifted >= 0, lifted, there)
+        held = figure.part == body.WEAPON
+        cells = np.where(held, cells, there)
+        if weapon:
+            ring = np.zeros_like(held)
+            for dx, dy in SIDES:
+                ring |= shifted(held, dx, dy, False) & ~held
+            cells = np.where(ring, BLACK, cells)
+    return cells, grip, tip
+
+
+def fallen(person):
+    """Lying on his back where he fell, the head to the upper left."""
+    figure = Figure()
+    view = Lying(axes=((0, 0, 1), (0.05, 1, 0), (-1, 0.05, 0)), origin=(30, -2, 13))
+    paint_legs(figure, view, np.zeros(3), [(-3.0, 0, 0.3), (-2.0, 3, 0.2)])
+    limp = Bearing(right=(-4, 28, 40), left=(-3, -24, 58), reach=(1.1, 1.1), nod=0.0, elbows=((0, 0.3, -1), (0, -0.3, -1)))
+    paint_upper(figure, view, person, "idle", bearing=limp, from_reference=False)
+    part_lines(figure)
+    return outline(tidy(figure.cells))

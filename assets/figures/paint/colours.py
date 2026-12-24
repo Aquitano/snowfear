@@ -1,0 +1,56 @@
+"""The colours of the figures, measured in the reference. A sheet is made of numbers into PALETTE."""
+import numpy as np
+
+RAMPS = {
+    "line": "0e0e11 161518",
+    "dark": "1d1c20 242327 2b2a2e 333237 3d3b41",
+    "jacket": "2b2021 3a2924 4a322a 57392e 633f31 6d4838",
+    "fur": "4a3f39 62534a 7b6c62 8d7c70 9a897c",
+    "scarf": "182123 212c2e 2b3a3b 354a4a",
+    "skin": "5c3f35 88604e a37560 b5866f",
+    "band": "4a4746 5f5d5d 6e6d6d 7c7b7b",
+    "shine": "918f90",
+    "bag": "3d332e 4a3f39 584b44",
+    "brass": "6b573f 8d7552",
+    "rim": "242c3b 333c52 46526e 4d6186 7f7c90",
+    "steel": "3a444c 5c676e 8c979c",
+    "red": "4a2522 723c33",
+    "wood": "553e2f 7a5f47",
+}
+PALETTE, RAMP = [], {}
+for name, colours in RAMPS.items():
+    RAMP[name] = []
+    for colour in colours.split():
+        value = tuple(int(colour[i : i + 2], 16) for i in (0, 2, 4))
+        if value not in PALETTE:
+            PALETTE.append(value)
+        RAMP[name].append(PALETTE.index(value))
+PALETTE = np.array(PALETTE, np.uint8)
+assert len(PALETTE) <= 48
+RAMP = {name: np.array(ramp) for name, ramp in RAMP.items()}
+BLACK, INK = RAMP["line"]
+
+
+def lab(rgb):
+    """Colours as the eye spaces them, so that the nearest one is the one that looks nearest."""
+    c = np.asarray(rgb, float) / 255
+    c = np.where(c > 0.04045, ((c + 0.055) / 1.055) ** 2.4, c / 12.92)
+    xyz = c @ np.array([[0.4124, 0.2126, 0.0193], [0.3576, 0.7152, 0.1192], [0.1805, 0.0722, 0.9505]])
+    t = np.cbrt(xyz / [0.9505, 1, 1.089] + 1e-9)
+    return np.stack([116 * t[..., 1] - 16, 500 * (t[..., 0] - t[..., 1]), 200 * (t[..., 1] - t[..., 2])], -1)
+
+
+def nearest(rgb, among=None):
+    """The number of the palette colour that looks nearest to each colour."""
+    among = np.arange(len(PALETTE)) if among is None else np.asarray(among)
+    far = ((lab(rgb)[..., None, :] - lab(PALETTE[among])) ** 2).sum(-1)
+    return among[far.argmin(-1)]
+
+
+def picture(cells):
+    """Numbers as RGBA, below zero is nothing."""
+    out = np.zeros(cells.shape + (4,), np.uint8)
+    out[..., :3] = PALETTE[np.maximum(cells, 0)]
+    out[..., 3] = 255
+    out[cells < 0] = 0
+    return out

@@ -1,0 +1,553 @@
+"""The parts of a dressed body and how each of them is painted."""
+import numpy as np
+
+from colours import BLACK, INK, RAMP
+from kit import CELL, FEET, SIDES, Figure, Seen, grid, noise, on_screen, see, shifted, tones
+
+TORSO, HOOD, HEAD, FACE, SCARF, BAG, STRAP, RIGHT_ARM, LEFT_ARM, RIGHT_HAND, LEFT_HAND = range(11)
+RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART = range(11, 17)
+WAIST = 24.0
+
+
+def unit(v):
+    v = np.asarray(v, float)
+    return v / (np.linalg.norm(v) + 1e-9)
+
+
+class Frame:
+    """The chest: moved, turned to its right, bent forward and tipped to its right around the waist."""
+
+    def __init__(self, shift=(0, 0, 0), turn=0.0, lean=0.0, tip=0.0):
+        self.origin = np.array([0, 0, WAIST]) + shift
+        c, s = np.cos(turn), np.sin(turn)
+        f, r, u = np.array([c, s, 0]), np.array([-s, c, 0]), np.array([0, 0, 1.0])
+        c, s = np.cos(lean), np.sin(lean)
+        f, u = f * c - u * s, u * c + f * s
+        c, s = np.cos(tip), np.sin(tip)
+        self.axes = np.stack([f, r * c - u * s, u * c + r * s])
+
+    def at(self, places):
+        """Places counted from between the feet when he stands upright."""
+        return self.origin + (np.asarray(places, float) - [0, 0, WAIST]) @ self.axes
+
+
+def seams(seen, *pieces):
+    """The pixels where one piece of cloth meets the next, one pixel wide whatever the view."""
+    line = np.zeros_like(seen.mask)
+    for piece in pieces:
+        for dx, dy in ((0, 1), (1, 0)):
+            line |= seen.mask & shifted(seen.mask, dx, dy, False) & (shifted(piece, dx, dy, 0) != piece)
+    return line
+
+
+def beside(line, dx, dy):
+    return shifted(line, dx, dy, False) & ~line
+
+
+def patches(seen, seed, du, dv):
+    return 0.6 * noise(seen.u / du, seen.v / dv, seed) + 0.4 * noise(seen.u / du * 2.1 + 9, seen.v / dv * 1.7, seed + 7)
+
+
+def down_filled(seen, puff, share, seam, seed, dim=0.0, ramp="jacket"):
+    """Quilted cloth: each puff is lit at its upper part and sinks into the seam below it.
+
+    puff: number of the puff in each pixel, share: 0 at its upper seam, 1 at the lower one."""
+    swell = np.interp(share, [0, 0.18, 0.5, 0.8, 1], [-0.07, 0.03, 0.05, -0.03, -0.16])
+    value = 0.6 + 0.42 * (seen.light - 0.5) + swell + 0.055 * patches(seen, seed, 4.2, 3.4) - dim
+    colours = tones(ramp, np.clip(value, 0.18, 0.99))
+    colours[beside(seam, 0, 1) & (value < 0.62)] = RAMP[ramp][1]
+    colours[seam] = np.where(seen.light[seam] > 0.62, RAMP[ramp][0], INK)
+    return colours
+
+
+# ---- jacket -------------------------------------------------------------------------------------
+
+HEM, TOP = 24.0, 58.0
+LEVELS = [HEM - 1, 32.0, 41.0, 49.5, TOP + 3]
+
+
+def torso(figure, direction, chest, coat, breath=0.0):
+    def surface(angle, up):
+        share = (up - HEM) / (TOP - HEM)
+        full = np.interp(share, [0, 0.12, 0.45, 0.75, 0.9, 1], [0.93, 1.0, 1.03, 0.94, 0.74, 0.35])
+        level = np.interp(up, LEVELS, range(len(LEVELS)))
+        full = full * (1 + 0.035 * np.sin(np.pi * (level % 1))) * (1 + 0.03 * breath * share)
+        return chest.at(np.stack([1.0 + 13.8 * full * np.cos(angle), 15.2 * full * np.sin(angle), up + breath * share], -1))
+
+    seen = see(direction, surface, *grid(-np.pi, np.pi, HEM, TOP, 420, 160))
+    angle, up = seen.u, seen.v
+    level = np.interp(up, LEVELS, range(len(LEVELS)))
+    puff = np.floor(level).astype(int)
+    front = np.abs(angle) < 1.9
+    panel = np.digitize(angle, [-2.0, -1.0, -0.13, 0.15, 1.0, 2.0])
+    placket = np.abs(angle - 0.01) < 0.14
+    across = seams(seen, puff) & ~placket
+    lengthwise = seams(seen, np.where(front, panel, 9 + (np.abs(angle) > 1.9)))
+    seen.u, seen.v = angle * 13, up
+    seam = across | (lengthwise & (front | (up < 50)))
+    colours = down_filled(seen, puff, 1 - level % 1, seam, 11, ramp=coat)
+    # The two edges of the flap over the zip are the deepest lines of the jacket.
+    colours[lengthwise & (np.abs(angle) < 0.3)] = INK
+    colours[seen.mask & (up < HEM + 1.6)] = RAMP[coat][1]
+    figure.add(seen, colours, TORSO)
+    return seen
+
+
+def strap(figure, direction, chest):
+    """From the left shoulder to the right hip, in front and behind."""
+    for back in (False, True):
+        def surface(along, across):
+            angle = -0.62 + along * 1.62
+            up = 57 - along * 23 + across * 0.75
+            angle = angle + across * 0.045
+            if back:
+                angle = np.pi - angle
+            share = (up - HEM) / (TOP - HEM)
+            full = np.interp(share, [0, 0.12, 0.45, 0.75, 0.9, 1], [0.93, 1.0, 1.03, 0.94, 0.78, 0.5]) * 1.06
+            return chest.at(np.stack([1.0 + 13.8 * full * np.cos(angle), 15.2 * full * np.sin(angle), up], -1))
+
+        seen = see(direction, surface, *grid(0, 1, -2.6, 2.6, 300, 60), both_sides=True)
+        # The far half of the ring lies behind the body and is hidden by it.
+        value = 0.45 + 0.5 * (seen.light - 0.5) + 0.12 * noise(seen.u * 9, seen.v, 5)
+        colours = tones(RAMP["dark"][:4], value)
+        colours[np.abs(seen.v) > 1.9] = BLACK
+        figure.add(seen, colours, STRAP, nearer=0.5)
+
+
+# ---- arms ---------------------------------------------------------------------------------------
+
+UPPER_ARM, FOREARM = 10.4, 9.6
+
+
+def bend(shoulder, hand, toward, first=UPPER_ARM, second=FOREARM):
+    """The joint between two bones, bent toward a side; and the end if the target is out of reach."""
+    shoulder, hand = np.asarray(shoulder, float), np.asarray(hand, float)
+    reach = hand - shoulder
+    distance = np.clip(np.linalg.norm(reach), abs(first - second) + 0.5, first + second - 0.05)
+    way = unit(reach)
+    along = (distance**2 + first**2 - second**2) / (2 * distance)
+    aside = np.sqrt(max(first**2 - along**2, 0))
+    toward = np.asarray(toward, float)
+    toward = unit(toward - way * (toward @ way))
+    return shoulder + way * along + toward * aside, shoulder + way * distance
+
+
+def tube(points, radius):
+    """A surface around a bent line. u runs along it in pixels, v around it; the ends are round."""
+    points = np.asarray(points, float)
+    # Rounded at the joints, so that a sleeve bends like cloth and not like a pipe.
+    fine = np.concatenate([np.linspace(a, b, 40, endpoint=False) for a, b in zip(points, points[1:])] + [points[-1:]])
+    padded = np.concatenate([np.repeat(fine[:1], 8, 0), fine, np.repeat(fine[-1:], 8, 0)])
+    line = np.stack([np.convolve(padded[:, i], np.ones(17) / 17, "valid") for i in range(3)], -1)
+    line[0], line[-1] = fine[0], fine[-1]
+    far = np.r_[0, np.cumsum(np.linalg.norm(np.diff(line, axis=0), axis=1))]
+    length = far[-1]
+
+    def surface(u, v):
+        inside = np.clip(u, 0, length)
+        center = np.stack([np.interp(inside, far, line[:, i]) for i in range(3)], -1)
+        ahead = np.stack([np.interp(np.minimum(inside + 2, length), far, line[:, i]) for i in range(3)], -1)
+        behind = np.stack([np.interp(np.maximum(inside - 2, 0), far, line[:, i]) for i in range(3)], -1)
+        way = ahead - behind
+        way /= np.linalg.norm(way, axis=-1, keepdims=True) + 1e-9
+        side = np.cross(way, np.array([0.13, 0.05, 1.0]) if abs(unit(line[-1] - line[0])[2]) < 0.9 else np.array([1.0, 0.1, 0.0]))
+        side /= np.linalg.norm(side, axis=-1, keepdims=True) + 1e-9
+        other = np.cross(way, side)
+        r = radius(inside)
+        over = np.where(u < 0, u, np.where(u > length, u - length, 0))
+        slim = np.sqrt(np.clip(1 - (over / np.maximum(r, 0.1)) ** 2, 0, 1))
+        ring = side * np.cos(v)[..., None] + other * np.sin(v)[..., None]
+        return center, ring * (r * slim)[..., None] + way * over[..., None]
+
+    return surface, length
+
+
+SHARES = np.array([-0.5, 0.02, 0.36, 0.70, 1.0])
+
+
+def sleeve(figure, direction, shoulder, elbow, wrist, part, coat, band=None, thick=1.0):
+    """A quilted sleeve from the shoulder to the cuff."""
+    length = np.linalg.norm(elbow - shoulder) + np.linalg.norm(wrist - elbow)
+    edges = SHARES * length
+
+    def radius(u):
+        level = np.interp(u, edges, range(len(edges)))
+        r = np.interp(u / length, [0, 0.2, 0.55, 0.85, 1], [9.2, 10.1, 9.8, 9.0, 7.7]) * thick
+        return r * (0.965 + 0.075 * np.sin(np.pi * np.clip(level % 1, 0, 1)) ** 0.7)
+
+    surface, length = tube([shoulder, elbow, wrist], radius)
+    seen = see(direction, surface, *grid(-9, length + 1.6, -np.pi, np.pi, 260, 220), both_sides=True)
+    along = seen.u
+    level = np.interp(along, SHARES * length, range(5))
+    puff = np.floor(np.minimum(level, 3.99)).astype(int)
+    seam = seams(seen, puff)
+    seen_v = seen.v
+    seen.v = seen_v * 9
+    colours = down_filled(seen, puff, level % 1, seam, 23 + part, ramp=coat)
+    # The seams around the upper arm are shallow, the one above the cuff is deep.
+    shallow = seam & (puff < (1 if band is None else 2))
+    colours[shallow] = RAMP[coat][1]
+    if band is not None:
+        # A band of cloth that throws light back, sewn around the upper arm.
+        on = seen.mask & (puff == 1)
+        value = 0.62 + 0.75 * (seen.light - 0.55) + 0.10 * patches(seen, 31, 3.2, 3.0)
+        colours[on] = tones(band, np.clip(value, 0.05, 0.99))[on]
+        colours[on & (seen.light < 0.34)] = RAMP[band][0]
+    colours[seen.mask & (along > length + 0.5)] = INK
+    figure.add(seen, colours, part)
+    return seen
+
+
+def mitten(figure, direction, wrist, way, part, fist=False, thumb=None, nearer=-1.0):
+    """A thick mitten. `way` is where the hand points, `thumb` the side of the thumb."""
+    way = unit(way)
+    side = unit(np.cross(way, [0.1, 0.0, 1.0] if abs(way[2]) < 0.9 else [1.0, 0, 0]))
+    up = np.cross(side, way)
+    long, wide = (5.6, 5.6) if fist else (7.4, 6.3)
+    center = wrist + way * (4.4 if fist else 4.8)
+
+    def surface(a, b):
+        ball = np.stack([np.sin(b), np.cos(b) * np.cos(a), np.cos(b) * np.sin(a)], -1)
+        ball = np.sign(ball) * np.abs(ball) ** 0.88
+        return center, way * (ball[..., :1] * long) + side * (ball[..., 1:2] * wide) + up * (ball[..., 2:] * wide * 0.95)
+
+    seen = see(direction, surface, *grid(-np.pi, np.pi, -np.pi / 2, np.pi / 2, 200, 120))
+    value = 0.50 + 0.66 * (seen.light - 0.45)
+    # The fingers of a closed hand lie side by side.
+    finger = np.floor(np.cos(seen.v) * np.sin(seen.u) * 1.9 + 0.5).astype(int)
+    grooves = seams(seen, np.where(np.sin(seen.v) > -0.25, finger, 0)) if fist else np.zeros_like(seen.mask)
+    seen.u, seen.v = seen.u * 6, seen.v * 6
+    value += 0.09 * patches(seen, 41 + part, 3.0, 3.4)
+    colours = tones(RAMP["dark"][:4], np.clip(value, 0, 0.99))
+    colours[grooves] = INK
+    figure.add(seen, colours, part, nearer=nearer)
+    if thumb is not None:
+        thumb = unit(thumb)
+        root = wrist + way * 3.6 + thumb * 5.0
+
+        def nub(a, b):
+            ball = np.stack([np.sin(b), np.cos(b) * np.cos(a), np.cos(b) * np.sin(a)], -1)
+            return root, way * (ball[..., :1] * 4.6 + 0.5) + side * (ball[..., 1:2] * 2.9) + up * (ball[..., 2:] * 2.9)
+
+        seen = see(direction, nub, *grid(-np.pi, np.pi, -np.pi / 2, np.pi / 2, 120, 90))
+        colours = tones(RAMP["dark"][:4], np.clip(0.4 + 0.7 * (seen.light - 0.45), 0, 0.99))
+        ahead = seen.mask & (seen.depth > figure.depth)
+        edge = ahead & ~(shifted(ahead, 0, -1, False) & shifted(ahead, 1, 0, False) & shifted(ahead, -1, 0, False) & shifted(ahead, 0, 1, False))
+        colours[edge & (figure.part == part)] = BLACK
+        figure.add(seen, colours, part, nearer=nearer + 0.6)
+
+
+# ---- hood, scarf, head ----------------------------------------------------------------------------
+
+def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
+    """Shaggy fur around the neck. It lies high behind, hangs on the back, and runs down the chest
+    in two points."""
+    t = np.array([0.42, 0.7, 1.0, 1.45, 1.95, 2.5, np.pi])  # angle from the front
+    inner_f = np.array([13.8, 12.4, 9.4, 3.8, -3.2, -7.0, -8.0])
+    inner_r = np.array([4.6, 6.8, 8.6, 10.6, 10.2, 6.6, 0.0])
+    inner_u = np.array([44, 47.5, 52.5, 59, 65.5, 70, 71.5]) + breath
+    outer_f = np.array([15.0, 15.2, 13.2, 5.6, -6.0, -13.2, -15.8])
+    outer_r = np.array([6.0, 10.6, 14.8, 18.4, 17.6, 11.4, 0.0])
+    outer_u = np.array([42.5, 45, 49.5, 54.5, 55.5, 52, 49.5]) + breath
+
+    def surface(angle, across):
+        a, side = np.abs(angle), np.sign(angle)
+        # The edge is made of tufts of uneven length.
+        tuft = np.interp((angle * 3.1) % 1, [0, 0.6, 1], [0.0, 1.0, 0.0]) + 0.8 * np.interp((angle * 5.3 + 0.3) % 1, [0, 0.35, 1], [0, 1, 0])
+        width = np.interp(a, t, np.sqrt((outer_f - inner_f) ** 2 + (outer_r - inner_r) ** 2 + (outer_u - inner_u) ** 2))
+        s = across * (1 + 2.6 / (width + 2) * (tuft - 0.9) * np.clip(across * 3 - 1.6, 0, 1))
+        pick = lambda inner, outer: np.interp(a, t, inner) * (1 - s) + np.interp(a, t, outer) * s
+        bulge = np.sin(np.pi * np.clip(s, 0, 1)) ** 0.8
+        way_f, way_r = np.cos(a), np.sin(a)
+        thick = np.interp(a, [0.42, 0.8, 1.6, np.pi], [0.8, 3.0, 5.0, 6.0])
+        return chest.at(np.stack([
+            pick(inner_f, outer_f) + bulge * thick * way_f * 0.8,
+            side * (pick(inner_r, outer_r) + bulge * thick * way_r * 0.8),
+            pick(inner_u, outer_u) + bulge * thick * 0.75], -1))
+
+    # From the left tip around the back to the right one.
+    around, across = grid(0.42, 2 * np.pi - 0.42, 0, 1.12, 900, 160)
+    seen = see(direction, surface, np.where(around > np.pi, around - 2 * np.pi, around), across, both_sides=True)
+    angle, across = seen.u, seen.v
+    strands = noise(angle * 9 + across * 1.5, across * 4, 3) * 0.6 + noise(angle * 17, across * 6, 8) * 0.4
+    value = 0.80 + 0.42 * (seen.light - 0.6) + 0.10 * strands * np.interp(across, [0, 0.5, 1], [0.6, 0.5, 1.6])
+    value -= np.interp(across, [0, 0.08, 0.18, 0.55, 0.8, 1.05], [0.36, 0.14, 0, 0, 0.24, 0.5])
+    # Behind, the hood lies folded: a roll around the neck and the hood itself below it.
+    behind = np.clip((np.abs(angle) - 1.5) * 2, 0, 1)
+    fold = 0.36 + 0.05 * np.cos(angle * 2) + 0.03 * noise(angle * 5, angle * 0, 13)
+    value -= behind * 0.42 * np.exp(-(((across - fold) / 0.035) ** 2)) + behind * 0.16 * np.exp(-(((across - fold - 0.07) / 0.05) ** 2))
+    # Tufts that throw a small shadow.
+    tuft = (noise(angle * 6 + across * 2, across * 5, 51) > 0.80) & (across > 0.15)
+    value -= 0.17 * tuft
+    colours = tones(fur, np.clip(value, 0.02, 0.99))
+    figure.add(seen, colours, HOOD, nearer=nearer)
+    return seen
+
+
+def scarf(figure, direction, chest, wool, breath=0.0):
+    def surface(a, b):
+        r = 8.4 + 1.2 * np.sin(b * 3.1)
+        return chest.at(np.stack([
+            5.6 + (r + 0.6) * np.cos(b) * np.cos(a), (r - 0.6) * np.cos(b) * np.sin(a),
+            51.5 + breath + 10 * np.sin(b) - 5.0 * np.cos(a) * np.cos(b)], -1))
+
+    seen = see(direction, surface, *grid(-np.pi, np.pi, -1.4, 1.3, 240, 140))
+    fold = np.floor(seen.v * 3.2 + 0.25 * np.cos(seen.u)).astype(int)
+    value = 0.62 + 0.6 * (seen.light - 0.6) + 0.10 * noise(seen.u * 4, seen.v * 5, 2)
+    colours = tones(wool, np.clip(value, 0.05, 0.99))
+    colours[seams(seen, fold)] = RAMP[wool][0]
+    figure.add(seen, colours, SCARF)
+
+
+class Head:
+    """The head on its neck, turned and bowed on its own."""
+
+    def __init__(self, chest, look=0.0, nod=0.0, breath=0.0):
+        self.center = chest.at([2.0, 0, 65.0 + breath])
+        c, s = np.cos(look), np.sin(look)
+        chest_forward = chest.axes[0] * [1, 1, 0]
+        f = unit(chest_forward)
+        r = np.array([-f[1], f[0], 0])
+        f, r = f * c + r * s, r * c - f * s
+        u = np.array([0, 0, 1.0])
+        c, s = np.cos(nod), np.sin(nod)
+        self.axes = np.stack([f * c - u * s, r, u * c + f * s])
+
+    def at(self, places):
+        return self.center, np.asarray(places, float) @ self.axes
+
+
+def ball(center, radii, square=1.0):
+    def surface(a, b):
+        p = np.stack([np.cos(b) * np.cos(a), np.cos(b) * np.sin(a), np.sin(b)], -1)
+        p = np.sign(p) * np.abs(p) ** square
+        return p * radii + center
+
+    return surface, grid(-np.pi, np.pi, -np.pi / 2, np.pi / 2, 260, 160)
+
+
+def skull(figure, direction, head, beard=True):
+    surface, uv = ball([0.4, 0, -0.5], [9.4, 8.8, 10.5])
+    seen = see(direction, lambda a, b: head.at(surface(a, b)), *uv)
+    colours = tones("skin", np.clip(0.55 + 0.7 * (seen.light - 0.55), 0.05, 0.95))
+    hair = (np.abs(seen.u) > 1.25) | (seen.v < -0.3)
+    value = 0.42 + 0.5 * (seen.light - 0.5) + 0.12 * noise(seen.u * 9, seen.v * 4, 4)
+    colours[hair] = tones(np.r_[INK, RAMP["dark"][:3]], np.clip(value, 0, 0.99))[hair]
+    figure.add(seen, colours, HEAD)
+    if beard:
+        surface, uv = ball([2.6, 0, -6.8], [8.8, 7.6, 7.4])
+        seen = see(direction, lambda a, b: head.at(surface(a, b)), *uv)
+        value = 0.45 + 0.6 * (seen.light - 0.5) + 0.15 * noise(seen.u * 8, seen.v * 3, 6)
+        colours = tones(np.r_[INK, RAMP["dark"][:3]], np.clip(value, 0, 0.99))
+        figure.add(seen, colours, HEAD, nearer=0.3)
+
+
+FOLD, DOME = 12.0, 11.5
+
+
+def cap(figure, direction, head):
+    """A knitted cap: a dome of six gores and a ribbed edge that is folded up."""
+    def dome(a, b):
+        gore = np.abs(((a + 0.35) / (np.pi / 3)) % 1 - 0.5) * 2
+        r = DOME * (1 - 0.035 * gore**6 * np.cos(b))
+        return head.at(np.stack([
+            -0.6 + r * np.cos(b) * np.cos(a), r * 0.97 * np.cos(b) * np.sin(a), 10.0 + 7.6 * np.sin(b)], -1))
+
+    seen = see(direction, dome, *grid(-np.pi, np.pi, -0.1, np.pi / 2, 420, 160))
+    gores = np.floor((seen.u + 0.35) / (np.pi / 3)).astype(int)
+    seam = seams(seen, gores) & (seen.v < 1.42)
+    value = 0.50 + 0.62 * (seen.light - 0.62) + 0.09 * noise(seen.u * 6, seen.v * 5, 12)
+    colours = tones(RAMP["dark"], np.clip(value, 0.22, 0.85))
+    colours[seam] = RAMP["dark"][0]
+    figure.add(seen, colours, HEAD)
+
+    def fold(a, b):
+        r = FOLD - 0.5 * (b / 3.9) ** 4
+        return head.at(np.stack([-0.6 + r * np.cos(a), r * 0.97 * np.sin(a), 7.0 + b], -1))
+
+    seen = see(direction, fold, *grid(-np.pi, np.pi, -4.2, 4.2, 420, 90))
+    rib = np.floor(seen.u * FOLD / 2.9).astype(int)
+    furrow = seams(seen, rib)
+    value = 0.50 + 0.5 * (seen.light - 0.5) + 0.05 * noise(rib, rib * 0, 9)
+    colours = tones(RAMP["dark"], np.clip(value, 0.22, 0.75))
+    colours[furrow] = np.where(value[furrow] > 0.5, RAMP["dark"][1], RAMP["dark"][0])
+    upper = seen.mask & ~shifted(seen.mask, 0, -1, False)
+    colours[upper] = tones(RAMP["dark"], np.clip(value + 0.28, 0.4, 0.99))[upper]
+    figure.add(seen, colours, FOLD_PART, nearer=3.0)
+    rim = seen.mask & (figure.part == FOLD_PART)
+    above = shifted(rim, 0, 1, False) & ~rim & (figure.part == HEAD)
+    figure.cells[above] = INK
+
+
+# Faces are drawn by hand. Letters are the greys of the beard, numbers the skin.
+FACES = {
+    "down": (-8, 2, """
+        kkkkkkkkkkkkkkkk
+        2kkk1kkkkkk1kkk1
+        32kkkk1231kkkk21
+        321123344321121k
+        k2b22334432221bk
+        kbbb12344321bbbk
+        kabbba2332abbbak
+        kaabbba11abbbaak
+        kabbbbbbbbbbbbak
+        .kabbba11abbbak.
+        .kaabbbbbbbbaak.
+        ..kaabbccbbaak..
+        ...kaabbbbaak...
+        ....kkaaaakk...."""),
+    "right": (-4, 2, """
+        kkkkkkkkkkkkkk..
+        k21kkkkkkk1kkk..
+        k232bbkk12kk2k..
+        k3321bb122k233k.
+        k1321bbb1233343k
+        kk12bbbbb123332k
+        .kabbbbbbab122k.
+        .kabbbbbbbbaabk.
+        .kaabbbbccbbb1k.
+        ..kaabbbbccbbbbk
+        ..kkaabbbbccbbk.
+        ....kaabbbbbbak.
+        .....kkaabbaak..
+        .......kkkkkk..."""),
+    "up_right": (3, 2, """
+        kkkkkkkk
+        k21kkkk.
+        k331bb1k
+        k232bb2k
+        kk2bbb1k
+        .kabbbbk
+        ..kabbk.
+        ...kkk.."""),
+}
+LETTERS = {".": -1, "k": BLACK, "i": INK, **dict(zip("abcde", RAMP["dark"])), **dict(zip("1234", RAMP["skin"]))}
+
+
+def drawing(text, letters=LETTERS):
+    rows = [line.strip() for line in text.strip().splitlines()]
+    wide = max(map(len, rows))
+    return np.array([[letters[c] for c in row.ljust(wide, ".")] for row in rows])
+
+
+def face(figure, direction, head, name):
+    """Lays the drawn face under the fold of the cap."""
+    if name not in FACES:
+        return
+    dx, dy, text = FACES[name]
+    x, y, depth = on_screen(direction, *head.at([0.0, 0, 0]))
+    x, y = int(round(x)), int(round(y))
+    drawn = drawing(text)
+    # The fold hangs over the brow, so only what lies below it is painted.
+    there = figure.part[y + dy : y + dy + drawn.shape[0], x + dx : x + dx + drawn.shape[1]]
+    figure.stamp(x + dx, y + dy, np.where(np.isin(there, [FOLD_PART] if name == "right" else [FOLD_PART, HOOD]), -1, drawn), HEAD, depth + 12)
+
+
+# ---- bag ------------------------------------------------------------------------------------------
+
+def bag(figure, direction, chest, leather):
+    turn = 0.92
+    way, side = np.array([np.cos(turn), np.sin(turn), 0]), np.array([-np.sin(turn), np.cos(turn), 0])
+    center = np.array([11.0, 13.2, 32.5])
+    half_wide, half_high, deep = 6.6, 7.4, 3.2
+    up = np.array([0, 0, 1.0])
+
+    def flat(out, across, height):
+        """A side of the box, its corners a little rounded."""
+        slim = 1 - 0.10 * np.abs(height / half_high) ** 6
+        return chest.at(center) , (way * out[..., None] + side * (across * slim)[..., None] + up * height[..., None]) @ chest.axes
+
+    ones = lambda a: np.ones_like(a)
+    for name, surface, limits in (
+        ("side", lambda a, b: flat(a, half_wide * ones(a), b), (-deep, deep, -half_high, half_high)),
+        ("inner", lambda a, b: flat(a, -half_wide * ones(a), b), (-deep, deep, -half_high, half_high)),
+        ("top", lambda a, b: flat(b, a, half_high * ones(a)), (-half_wide, half_wide, -deep, deep)),
+        ("back", lambda a, b: flat(-deep * ones(a), a, b), (-half_wide, half_wide, -half_high, half_high)),
+        ("face", lambda a, b: flat(deep * ones(a), a, b), (-half_wide, half_wide, -half_high, half_high)),
+    ):
+        seen = see(direction, surface, *grid(*limits, 160, 160), both_sides=True)
+        a, b = seen.u, seen.v
+        grain = 0.12 * noise(a / 3, b / 3, 21)
+        ramp = np.r_[RAMP["jacket"][0], RAMP[leather]]
+        if name != "face":
+            colours = tones(ramp, np.clip({"top": 0.8, "side": 0.32, "inner": 0.3, "back": 0.4}[name] + grain * ones(a), 0.05, 0.99))
+        else:
+            value = 0.52 + grain + np.where(b > 0, 0.22, 0) + np.interp(a, [-half_wide, half_wide], [0.1, -0.12])
+            colours = tones(ramp, np.clip(value, 0.05, 0.99))
+            flap = (b > 0.2 - 0.1 * np.abs(a)).astype(int)
+            colours[seams(seen, flap)] = INK
+        figure.add(seen, colours, BAG, nearer=1.5)
+    if direction in (0, 1, 2) and WAYS[direction] @ way[:2] > 0.45:
+        x, y, _ = on_screen(direction, chest.at(center), way * deep).round().astype(int)
+        light, shade = RAMP["brass"][1], RAMP["brass"][0]
+        buckle = np.array([[light, light, light, shade], [light, INK, INK, shade], [light, INK, INK, shade], [shade, shade, shade, shade]])
+        spot = figure.part[y - 1 : y + 3, x - 2 : x + 2] == BAG
+        figure.stamp(x - 2, y - 1, np.where(spot, buckle, -1))
+
+
+# Where the one who looks stands, forward and to the right hand of the figure.
+WAYS = [(1, 0), (0.7071, 0.7071), (0, 1), (-0.7071, 0.7071), (-1, 0)]
+
+
+# ---- legs -----------------------------------------------------------------------------------------
+
+THIGH = 11.6
+
+
+def leg(figure, direction, hip, ankle, knee_toward, part, cloth="dark", bone=THIGH):
+    knee, ankle = bend(hip, ankle, knee_toward, bone, bone)
+    surface, length = tube([hip, knee, ankle], lambda u: np.interp(u / 25, [0, 0.3, 0.55, 0.9, 1], [8.6, 8.8, 8.3, 7.6, 6.8]))
+    seen = see(direction, surface, *grid(-8, length + 1, -np.pi, np.pi, 240, 200), both_sides=True)
+    # Thick cloth sags in folds over the boot, closer together the lower they are.
+    sag = seen.u + 1.6 * np.sin(seen.v + part) + 0.9 * np.sin(2.3 * seen.v)
+    fold = np.sin(2 * np.pi * np.interp(sag, [0, 8, 14, 19, 24], [0, 0.7, 1.4, 2.4, 3.6]))
+    crease = fold * np.interp(seen.u, [4, 11, 20], [0.25, 0.75, 1]) + 0.45 * noise(seen.u / 3.1, seen.v * 2.2, part)
+    value = 0.58 + 0.62 * (seen.light - 0.5) + 0.14 * crease - 0.2 * (seen.u > length - 2)
+    colours = tones(np.r_[INK, RAMP[cloth][:4]], np.clip(value, 0.02, 0.99))
+    figure.add(seen, colours, part)
+    return ankle
+
+
+def boot(figure, direction, ankle, turn, pitch, part, leather="dark"):
+    """A heavy boot: shaft, foot with a welted sole, and the worn toe that shines."""
+    c, s = np.cos(turn), np.sin(turn)
+    f, r, u = np.array([c, s, 0]), np.array([-s, c, 0]), np.array([0, 0, 1.0])
+    c, s = np.cos(pitch), np.sin(pitch)
+    f, u = f * c - u * s, u * c + f * s
+    axes = np.stack([f, r, u])
+
+    def shaft(a, up):
+        rr = np.interp(up, [-6, 0, 3], [6.8, 7.0, 7.3])
+        return ankle, np.stack([-0.6 + rr * np.cos(a), rr * 0.95 * np.sin(a), up], -1) @ axes
+
+    seen = see(direction, shaft, *grid(-np.pi, np.pi, -5, 2.6, 260, 90))
+    value = 0.42 + 0.6 * (seen.light - 0.5) + 0.10 * noise(seen.u * 4, seen.v / 2.5, 15) + 0.1 * (seen.v > 1)
+    colours = tones(np.r_[INK, RAMP[leather][:3]], np.clip(value, 0.02, 0.99))
+    colours[seen.mask & (seen.v > 2.3)] = INK
+    figure.add(seen, colours, part, nearer=0.6)
+
+    def foot(a, along):
+        half = np.interp(along, [-7.6, -6.6, -3, 3, 8, 11, 12.6, 13.2], [0.5, 4.6, 6.2, 6.7, 7.0, 5.6, 3.2, 0.4])
+        high = np.interp(along, [-7.6, -6, -2, 3, 7, 10, 12, 13.2], [2.0, 7.0, 9.4, 8.6, 7.6, 6.6, 4.8, 2.0])
+        x, z = np.cos(a), np.sin(a)
+        side = np.sign(x) * np.abs(x) ** 0.7 * half
+        up = np.where(z > 0, np.abs(z) ** 0.85 * high, z * 1.2)
+        return ankle, np.stack([along * 1.2, side, -6.6 + up], -1) @ axes
+
+    seen = see(direction, foot, *grid(-np.pi, np.pi, -7.6, 13.2, 300, 260))
+    along, high = seen.v, np.sin(seen.u)
+    value = 0.44 + 0.6 * (seen.light - 0.5) + 0.10 * noise(seen.u * 4, along / 2.6, 16)
+    colours = tones(np.r_[INK, RAMP[leather][:4]], np.clip(value, 0.02, 0.86))
+    sole = (high < 0.12).astype(int)
+    welt = seen.mask & (high < 0.3) & (high >= 0.12)
+    colours[welt] = RAMP[leather][2]
+    # Seen from below the sole has treads.
+    treads = np.where((np.floor(along / 1.9).astype(int) % 2 == 0) & (abs(pitch) > 0.3), RAMP[leather][0], BLACK)
+    colours[seen.mask & (sole == 1)] = np.where(seen.normal[..., 2] > 0.72, treads, INK)[seen.mask & (sole == 1)]
+    x, y = np.meshgrid(np.arange(CELL), np.arange(CELL))
+    spot = ((along - 9.6) / 2.5) ** 2 + ((seen.u - 1.5) / 0.55) ** 2 + 0.25 * noise(x, y, 19)
+    shine = seen.mask & (spot < 1) & (seen.light > 0.6)
+    colours[shine] = RAMP["band"][2]
+    colours[shine & (spot < 0.35)] = RAMP["band"][3]
+    colours[shine & ~shifted(shine, 1, 0, False)] = RAMP["band"][1]
+    figure.add(seen, colours, part, nearer=0.6)

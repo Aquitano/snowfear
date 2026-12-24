@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Snowfear figures</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b1016; color: #a9b8c1; font: 13px/1.5 ui-monospace, monospace; }
+  body { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; }
+  canvas { image-rendering: pixelated; width: min(96vw, 1280px); cursor: crosshair; background: #17222a; }
+  p { margin: 0; }
+  b { color: #dfe7e7; font-weight: normal; }
+</style>
+<canvas id="view" width="640" height="400"></canvas>
+<p><b>WASD</b> walk &nbsp; <b>mouse</b> aim &nbsp; <b>1</b> pry bar &nbsp; <b>2</b> nail gun &nbsp; <b>3</b> sawn-off &nbsp; <b>4</b> rifle &nbsp; <b>0</b> empty hands &nbsp; <b>click</b> strike or shoot &nbsp; <b>E</b> throw coal &nbsp; <b>Shift</b> dash</p>
+<p id="state"></p>
+<script>
+const FIGURES = /*FIGURES*/null;
+const SHEETS = { people: "/*PEOPLE*/", weapons: "/*WEAPONS*/" };
+
+const view = document.getElementById("view");
+const pen = view.getContext("2d");
+pen.imageSmoothingEnabled = false;
+const SCALE = FIGURES.scale;
+const [CELL_W, CELL_H] = FIGURES.cell;
+const [WEAPON_W, WEAPON_H] = FIGURES.weapons.cell;
+const WEAPONS = ["pry_bar", "nail_gun", "sawn_off", "rifle"];
+const AIMING = { nail_gun: "pistol", sawn_off: "long_gun", rifle: "long_gun" };
+// Around the screen from straight down, clockwise as seen by somebody who looks at it mirrored:
+// down, down right, right, up right, up, then the same three mirrored.
+const AROUND = [[0, false], [1, false], [2, false], [3, false], [4, false], [3, true], [2, true], [1, true]];
+const WALKING_SPEED = 34;
+const DASH_SPEED = 120;
+
+function load(source) {
+  const image = new Image();
+  image.src = source;
+  return image;
+}
+const people = load(SHEETS.people);
+const weapons = load(SHEETS.weapons);
+
+const keys = new Set();
+const mouse = { x: 440, y: 240 };
+const player = {
+  x: 0, y: 0, walked: 0, facing: 1, moving: 0, weapon: "pry_bar",
+  action: null, since: 0, dash: 0, shots: [],
+};
+
+addEventListener("keydown", (event) => {
+  keys.add(event.code);
+  const digit = ["Digit1", "Digit2", "Digit3", "Digit4"].indexOf(event.code);
+  if (digit >= 0) player.weapon = WEAPONS[digit];
+  if (event.code === "Digit0") player.weapon = null;
+  if (event.code === "KeyE") act("throw");
+  if (event.code.startsWith("Shift") && player.dash <= 0) player.dash = 0.22;
+});
+addEventListener("keyup", (event) => keys.delete(event.code));
+view.addEventListener("mousemove", (event) => {
+  const box = view.getBoundingClientRect();
+  mouse.x = (event.clientX - box.left) * view.width / box.width;
+  mouse.y = (event.clientY - box.top) * view.height / box.height;
+});
+view.addEventListener("mousedown", () => act(player.weapon === "pry_bar" || !player.weapon ? "strike" : "shoot"));
+
+function act(action) {
+  if (player.action && player.action !== "shoot") return;
+  player.action = action;
+  player.since = 0;
+}
+
+/** One of eight ways on the screen for a vector on the screen, where the ground is half as high as wide. */
+function wayOf(dx, dy) {
+  const turn = Math.atan2(dx, dy * 2);
+  return ((Math.round(turn / (Math.PI / 4)) % 8) + 8) % 8;
+}
+
+function onScreen(x, y) {
+  return [view.width / 2 + (x - y) * SCALE, view.height / 2 + (x + y) / 2 * SCALE];
+}
+
+function step(dt) {
+  const sx = (keys.has("KeyD") ? 1 : 0) - (keys.has("KeyA") ? 1 : 0);
+  const sy = (keys.has("KeyS") ? 1 : 0) - (keys.has("KeyW") ? 1 : 0);
+  const [px, py] = onScreen(player.x, player.y);
+  player.facing = wayOf(mouse.x - px, mouse.y - py + 24 * SCALE);
+  player.dash = Math.max(0, player.dash - dt);
+  if (sx || sy) {
+    // The keys name ways on the screen, the world lies under it at an angle.
+    const down = sx ? sy / 2 : sy;
+    let wx = down + sx / 2, wy = down - sx / 2;
+    const length = Math.hypot(wx, wy);
+    const speed = player.dash > 0 ? DASH_SPEED : WALKING_SPEED;
+    wx *= speed * dt / length; wy *= speed * dt / length;
+    player.x = Math.max(-150, Math.min(150, player.x + wx));
+    player.y = Math.max(-150, Math.min(150, player.y + wy));
+    player.moving = wayOf(sx, down);
+    player.walked += Math.hypot(wx, wy);
+  } else {
+    player.walked = 0;
+    player.moving = -1;
+  }
+  if (player.action) {
+    player.since += dt;
+    const lasts = { strike: 0.42, shoot: 0.12, throw: 0.3 }[player.action];
+    if (player.action === "shoot" && player.since === dt) shoot();
+    if (player.since >= lasts) player.action = null;
+  }
+  player.shots = player.shots.filter((shot) => (shot.left -= dt) > 0);
+}
+
+function stance(now) {
+  if (player.action === "throw") return "hands_forward";
+  if (player.action === "strike") {
+    return player.since < 0.14 ? "strike_1" : player.since < 0.24 ? "strike_2" : "strike_3";
+  }
+  if (AIMING[player.weapon]) return AIMING[player.weapon];
+  return Math.floor(now / 1100) % 2 ? "breathing" : "idle";
+}
+
+/** The legs follow the way he walks unless he would have to look over his shoulder: then he walks backwards. */
+function legs() {
+  if (player.moving < 0) return { way: player.facing, column: 0 };
+  if (player.dash > 0) return { way: player.moving, column: 7 };
+  const apart = Math.min((player.moving - player.facing + 8) % 8, (player.facing - player.moving + 8) % 8);
+  const backwards = apart > 2;
+  const frames = FIGURES.walk.frames;
+  let frame = Math.floor(player.walked / (FIGURES.walk.world_pixels / frames)) % frames;
+  if (backwards) frame = frames - 1 - frame;
+  return { way: backwards ? (player.moving + 4) % 8 : player.moving, column: 1 + frame };
+}
+
+function cell(sheet, column, row, width, height, x, y, mirrored) {
+  pen.save();
+  pen.translate(Math.round(x), Math.round(y));
+  if (mirrored) { pen.translate(width, 0); pen.scale(-1, 1); }
+  pen.drawImage(sheet, column * width, row * height, width, height, 0, 0, width, height);
+  pen.restore();
+}
+
+function columnOf(name) {
+  return FIGURES.legs.length + FIGURES.upper.indexOf(name);
+}
+
+function picture(name) {
+  return FIGURES.weapons.pictures.find((picture) => picture.weapon === player.weapon && picture.fits.includes(name));
+}
+
+function shoot() {
+  const held = picture(stance(0));
+  if (!held) return;
+  const [row, mirrored] = AROUND[player.facing];
+  const direction = FIGURES.directions[row];
+  const [gx, gy] = held.grip[direction], [tx, ty] = held.tip[direction];
+  const side = mirrored ? -1 : 1;
+  player.shots.push({ dx: (tx - gx) * side, dy: ty - gy, way: player.facing, left: 0.07 });
+}
+
+function draw(now) {
+  const half = view.width / 2;
+  pen.fillStyle = "#a9b8c1";
+  pen.fillRect(0, 0, half, view.height);
+  pen.fillStyle = "#17222a";
+  pen.fillRect(half, 0, half, view.height);
+  // Tiles, two across for one down.
+  for (let line = -12; line <= 12; line++) {
+    for (const [ax, ay, bx, by] of [[line, -12, line, 12], [-12, line, 12, line]]) {
+      const [x0, y0] = onScreen(ax * 16, ay * 16), [x1, y1] = onScreen(bx * 16, by * 16);
+      pen.strokeStyle = "rgba(60, 80, 100, 0.18)";
+      pen.lineWidth = 1;
+      pen.beginPath(); pen.moveTo(x0, y0 + 0.5); pen.lineTo(x1, y1 + 0.5); pen.stroke();
+    }
+  }
+
+  const [px, py] = onScreen(player.x, player.y);
+  const [feetX, feetY] = FIGURES.feet;
+  const left = Math.round(px) - feetX, top = Math.round(py) - feetY;
+  pen.fillStyle = "rgba(8, 10, 16, 0.35)";
+  pen.beginPath(); pen.ellipse(Math.round(px), Math.round(py) + SCALE, 13 * SCALE, 6 * SCALE, 0, 0, Math.PI * 2); pen.fill();
+
+  const under = legs();
+  const [legRow, legMirrored] = AROUND[under.way];
+  cell(people, under.column, legRow, CELL_W, CELL_H, left, top, legMirrored);
+
+  const name = stance(now);
+  const [row, mirrored] = AROUND[player.facing];
+  const direction = FIGURES.directions[row];
+  let [moveX, moveY] = FIGURES.upper_moves[FIGURES.directions[legRow]][under.column];
+  if (legMirrored) moveX = -moveX;
+  const kick = player.action === "shoot" && player.since < 0.06 ? SCALE : 0;
+  const side = mirrored ? -1 : 1;
+  const back = [[0, -1], [-1, -1], [-1, 0], [-1, 1], [0, 1]][row];
+  moveX += kick * back[0] * side; moveY += kick * back[1];
+  cell(people, columnOf(name), row, CELL_W, CELL_H, left + moveX, top + moveY, mirrored);
+
+  const held = picture(name);
+  const hand = FIGURES.hands[name][direction].at;
+  if (held) {
+    const [gx, gy] = held.grip[direction];
+    // The grip of the picture goes on the hand. Mirrored, both are counted from the other edge.
+    const x = mirrored ? left + (CELL_W - hand[0]) - (WEAPON_W - gx) : left + hand[0] - gx;
+    cell(weapons, held.column, row, WEAPON_W, WEAPON_H, x + moveX, top + hand[1] - gy + moveY, mirrored);
+  }
+  for (const shot of player.shots) {
+    const handX = left + (mirrored ? CELL_W - hand[0] : hand[0]) + moveX, handY = top + hand[1] + moveY;
+    const fromX = handX + shot.dx, fromY = handY + shot.dy;
+    const length = Math.hypot(shot.dx, shot.dy) || 1;
+    pen.fillStyle = "#fff6d2";
+    pen.fillRect(Math.round(fromX) - SCALE, Math.round(fromY) - SCALE, 3 * SCALE, 3 * SCALE);
+    pen.strokeStyle = "rgba(255, 230, 163, 0.8)";
+    pen.lineWidth = SCALE;
+    pen.beginPath(); pen.moveTo(fromX, fromY);
+    pen.lineTo(fromX + shot.dx / length * 90 * SCALE, fromY + shot.dy / length * 90 * SCALE); pen.stroke();
+  }
+  document.getElementById("state").textContent =
+    `aims ${FIGURES.directions[row]}${mirrored ? " (mirrored)" : ""} · legs ${FIGURES.legs[under.column]} · upper ${name} · ${player.weapon ?? "empty hands"}`;
+}
+
+let last = performance.now();
+function frame(now) {
+  step(Math.min(0.05, (now - last) / 1000));
+  last = now;
+  draw(now);
+  requestAnimationFrame(frame);
+}
+Promise.all([people.decode(), weapons.decode()]).then(() => requestAnimationFrame(frame));
+</script>
+</html>
