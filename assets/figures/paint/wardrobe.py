@@ -4,11 +4,11 @@ from dataclasses import dataclass
 import numpy as np
 
 import body
-from body import COLLAR, FLAP, WAYS, down_filled, seams, unit, woven
+from body import COLLAR, FLAP, WAYS, seams, unit, woven
 from colours import BLACK, INK, RAMP
-from kit import CELL, SIDES, grid, noise, on_screen, see, shifted, tones
+from kit import CELL, grid, noise, on_screen, see, shifted, tones
 
-EPAULETTE, PACK, MAT, APRON, LAMP, BRIM, TAIL, TOOL = range(20, 28)
+EPAULETTE, PACK, MAT, APRON, LAMP, TAIL = range(20, 26)
 
 
 # ---- cloth around the trunk -------------------------------------------------------------------------
@@ -478,7 +478,8 @@ def lock_of_hair(w, points, thick, ramp, shade, part=body.FOLD_PART, nearer=1.0)
     value = 0.42 + shade + 0.8 * (seen.light - 0.55) + 0.05 * np.sin(seen.u * 1.1 + 40 * shade)
     colours = tones(ramp, np.clip(value, 0.02, 0.95))
     # The gap to the next lock, on the side that lies in shade.
-    colours[(seen.normal[..., 2] < 0.58) & (seen.light < 0.80)] = BLACK
+    # From the front they run away from the eye and would be nothing but gaps.
+    colours[(seen.normal[..., 2] < (0.47 if w.view == 0 else 0.58)) & (seen.light < 0.80)] = BLACK
     w.figure.add(seen, colours, part, nearer)
 
 
@@ -499,10 +500,10 @@ def dreadlocks(w, ramp="dark"):
             brow + [5.6 * np.cos(a) - start, 9.0 * np.sin(a), 12.8 - 5.4 * abs(s) + start], (1.0, 8.4 * s, 14.2 - arch), (-5.6, 8.8 * s, 12.6 - arch),
             (-12.0, 9.6 * s, 7.6 - arch * 0.4), (-15.0 - 4.0 * end, 10.6 * s, 6.0 - 3.0 * end), (-16.0 - 7.0 * end, 11.4 * s, 3.4 - 4.5 * end)], 2.3, ramp, chance.uniform(-0.09, 0.09))
     for side in (1, -1):
-        for f, low, forward in ((-2.4, -5.0, -0.6), (-7.0, -7.5, -1.2)):
+        for f, low, forward in ((-1.0, -10.0, 5.0), (-3.2, -6.0, 0.4), (-7.4, -7.5, -1.2)):
             low += chance.uniform(-1.5, 1.5)
-            lock_of_hair(w, [(f - 1.5, side * 8.4, 9.0), (f, side * 10.6, 2.0), (f + forward, side * 11.6, low)], 2.1, ramp, chance.uniform(-0.05, 0.12), nearer=3.0)
-    for f, r, u in ((-14.0, 5.0, 13.0), (-15.5, -2.5, 14.0), (-12.5, 1.5, 17.0), (-9.5, -6.5, 14.5), (-8.0, 4.0, 17.5)):
+            lock_of_hair(w, [(f - 1.5, side * 8.4, 9.0), (f, side * 10.6, 2.0), (f + forward, side * 11.6, low)], 2.1, ramp, chance.uniform(0.02, 0.14), nearer=4.5)
+    for f, r, u in ((-14.0, 6.0, 12.0), (-15.5, -2.5, 13.0), (-12.5, 1.5, 15.5), (-9.5, -7.5, 13.0), (-8.0, 5.0, 15.5)):
         lock_of_hair(w, [(-4.5, 0, 12.0), ((f - 4.5) / 2, r * 0.7, u), (f, r, u - 1.5)], 2.2, ramp, chance.uniform(-0.05, 0.12), nearer=1.4)
 
 

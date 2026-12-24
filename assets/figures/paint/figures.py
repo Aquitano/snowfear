@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw
 import body
 import weapons
 from colours import BLACK, INK
-from kit import CELL, DIRECTIONS, SIDES, FEET, Figure, Lying, drop_specks, on_screen, outline, part_lines, shifted, tidy
+from kit import CELL, SIDES, FEET, Figure, Lying, drop_specks, on_screen, outline, part_lines, shifted, tidy
 from original import STEP, read
 from people import Build, Wearer
 

@@ -730,7 +730,7 @@ class Drifter(Person):
     def dress(self, w):
         self.trunk(w)
         wardrobe.torn_cape(w, "rags")
-        wardrobe.hood_up(w, "rags", opening=(0.98, 0.80, -0.18), lift=2.4, lining="rust", mantle=False)
+        wardrobe.hood_up(w, "rags", opening=(0.98, 0.80, -0.18), radii=(11.6, 11.4, 14.6), lift=2.6, lining="rust", mantle=False)
         if w.lying:
             wardrobe.beard(w, "wrap", (2.6, 0, -4.4), (8.8, 8.6, 7.4))
         w.face(self.FACES, body.letters("skin", "wrap"))
