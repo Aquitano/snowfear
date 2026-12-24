@@ -11,10 +11,12 @@ use crate::{
     },
     effects::Particle,
     iso::{Layer, Nudge, Pos},
-    journey::Motion,
+    journey::{Motion, TUNNEL_LENGTH},
     run::Run,
     stops::Plot,
-    things::{Thing, coal_bridge, container, lit_window, lonely_light, numbered_block, portal},
+    things::{
+        Thing, coal_bridge, container, lit_window, lonely_light, numbered_block, portal, tunnel,
+    },
     view::Focus,
 };
 
@@ -39,6 +41,10 @@ enum Room {
     /// Hangs over the track and must not end up above the cars.
     Train,
 }
+
+/// Part of a tunnel, this far from its mouth.
+#[derive(Component)]
+pub struct InTunnel(f32);
 
 /// The masts of the overhead line come back at the front again and again.
 #[derive(Component)]
@@ -426,14 +432,25 @@ pub fn pass_by(
     run: Res<Run>,
     plots: Query<(&Pos, &Plot), (Without<Passing>, Without<Recurring>)>,
     mut passing: Query<(Entity, &Passing, &mut Pos, &mut Visibility)>,
-    mut masts: Query<&mut Pos, (With<Recurring>, Without<Passing>)>,
+    mut masts: Query<(&mut Pos, &mut Visibility), (With<Recurring>, Without<Passing>)>,
 ) {
     let step = motion.moved;
-    for mut pos in &mut masts {
+    // The mountain stands where all of this would be.
+    let is_buried = |y: f32| {
+        motion
+            .tunnel
+            .is_some_and(|mouth| (mouth - TUNNEL_LENGTH - 6.0..mouth + 3.0).contains(&y))
+    };
+    for (mut pos, mut visibility) in &mut masts {
         pos.tile.y += step;
         if pos.tile.y > BEHIND {
             pos.tile.y += AHEAD - BEHIND;
         }
+        visibility.set_if_neq(if is_buried(pos.tile.y) {
+            Visibility::Hidden
+        } else {
+            Visibility::Inherited
+        });
     }
     let plot = plots.single().ok();
     for (entity, thing, mut pos, mut visibility) in &mut passing {
@@ -444,6 +461,7 @@ pub fn pass_by(
         // The other track lies where these stand.
         let is_in_the_way = run.rival.phase.is_some() && thing.room == Room::Stop;
         let gives_way = is_in_the_way
+            || is_buried(pos.tile.y)
             || plot.is_some_and(|(start, plot)| {
                 let from_start = pos.tile.y - start.tile.y;
                 match thing.room {
@@ -462,6 +480,39 @@ pub fn pass_by(
     }
     country.front += step;
     country.deal(&mut commands, &art);
+}
+
+/// Puts the mountain there when a tunnel comes, moves it along, and takes it away.
+pub fn pass_tunnel(
+    mut commands: Commands,
+    art: Res<Art>,
+    motion: Res<Motion>,
+    mut parts: Query<(Entity, &InTunnel, &mut Pos)>,
+) {
+    let Some(mouth) = motion.tunnel else {
+        for (entity, ..) in &parts {
+            commands.entity(entity).despawn();
+        }
+        return;
+    };
+    if parts.is_empty() {
+        for thing in tunnel(TUNNEL_LENGTH) {
+            commands.spawn((
+                crate::InRun,
+                InTunnel(thing.at.tile.y),
+                Pos {
+                    tile: thing.at.tile + Vec2::Y * mouth,
+                    ..thing.at
+                },
+                thing.layer,
+                Nudge(thing.nudge),
+                art.sprite(thing.look),
+            ));
+        }
+    }
+    for (_, part, mut pos) in &mut parts {
+        pos.tile.y = part.0 + mouth;
+    }
 }
 
 pub fn repeat_ground(

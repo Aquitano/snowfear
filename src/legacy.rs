@@ -25,7 +25,7 @@ impl Legacy {
             rounds: run.legacy.rounds + 1,
             line: run.legacy.line + u32::from(has_won),
             skin: Some(run.skins[0]),
-            gun: run.me.gun().map(|held| held.gun),
+            gun: run.me.guns.last().map(|held| held.gun),
             best_level: run.legacy.best_level.max(run.level),
         }
     }

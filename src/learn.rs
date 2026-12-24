@@ -1,7 +1,8 @@
 //! What the player can learn: skills, drawings of things to make, and plans for the train.
 
 use crate::{
-    arms::Gun,
+    arms::{Gun, Part},
+    art::Look,
     run::Run,
     train::{Cost, Kind},
 };
@@ -84,6 +85,10 @@ pub enum Recipe {
     Barrel,
     Hot,
     Spike,
+    Coat,
+    Stove,
+    /// A tin of embers for the pocket.
+    Tin,
 }
 
 const fn cost(wood: u32, scrap: u32) -> Cost {
@@ -91,7 +96,7 @@ const fn cost(wood: u32, scrap: u32) -> Cost {
 }
 
 impl Recipe {
-    pub const ALL: [Recipe; 10] = [
+    pub const ALL: [Recipe; 13] = [
         Recipe::Nailer,
         Recipe::Scattergun,
         Recipe::Longarm,
@@ -102,6 +107,9 @@ impl Recipe {
         Recipe::Barrel,
         Recipe::Hot,
         Recipe::Spike,
+        Recipe::Coat,
+        Recipe::Stove,
+        Recipe::Tin,
     ];
 
     pub fn name(self) -> &'static str {
@@ -116,6 +124,9 @@ impl Recipe {
             Recipe::Barrel => "Long barrel",
             Recipe::Hot => "Hot rounds",
             Recipe::Spike => "Bayonet",
+            Recipe::Coat => "Fur coat",
+            Recipe::Stove => "Better stove",
+            Recipe::Tin => "Ember tin",
         }
     }
 
@@ -124,13 +135,16 @@ impl Recipe {
             Recipe::Nailer => "Your first gun. Fires rivets.",
             Recipe::Scattergun => "Two barrels. Throws them off their feet.",
             Recipe::Longarm => "Slow. Goes through everything in a line.",
-            Recipe::Organ => "Hold it down. Eats rounds.",
+            Recipe::Organ => "Hold the button down. Eats rounds.",
             Recipe::Edge => "The bar cuts deeper.",
-            Recipe::Flares => "They fear the light.",
-            Recipe::Drum => "Every gun holds twice as many.",
-            Recipe::Barrel => "Every gun hits harder and farther.",
-            Recipe::Hot => "What you hit keeps burning.",
-            Recipe::Spike => "The bar hits far harder.",
+            Recipe::Flares => "Throw one. Nothing comes near while it burns.",
+            Recipe::Drum => "Fits one gun. It holds twice as many.",
+            Recipe::Barrel => "Fits one gun. It hits harder and farther.",
+            Recipe::Hot => "Fits one gun. What it hits keeps burning.",
+            Recipe::Spike => "Fits one gun. With it the bar hits far harder.",
+            Recipe::Coat => "You last a third longer outside.",
+            Recipe::Stove => "Warms you twice as fast and holds more coal.",
+            Recipe::Tin => "Keeps you warm for the first 25 seconds outside. The stove fills it.",
         }
     }
 
@@ -146,6 +160,9 @@ impl Recipe {
             Recipe::Barrel => cost(0, 10),
             Recipe::Hot => cost(4, 10),
             Recipe::Spike => cost(2, 8),
+            Recipe::Coat => cost(6, 3),
+            Recipe::Stove => cost(3, 12),
+            Recipe::Tin => cost(1, 5),
         }
     }
 
@@ -167,8 +184,34 @@ impl Recipe {
         }
     }
 
+    pub fn look(self) -> Look {
+        match self {
+            Recipe::Nailer | Recipe::Scattergun | Recipe::Longarm | Recipe::Organ => {
+                self.gun().map_or(Look::Part, Look::Gun)
+            }
+            Recipe::Edge => Look::Bar,
+            Recipe::Flares => Look::FlareStick,
+            Recipe::Coat => Look::Coat,
+            Recipe::Stove => Look::Stove,
+            Recipe::Tin => Look::Tin,
+            Recipe::Drum | Recipe::Barrel | Recipe::Hot | Recipe::Spike => {
+                self.part().map_or(Look::Part, Look::Fitting)
+            }
+        }
+    }
+
+    pub fn part(self) -> Option<Part> {
+        match self {
+            Recipe::Drum => Some(Part::Drum),
+            Recipe::Barrel => Some(Part::Barrel),
+            Recipe::Hot => Some(Part::Hot),
+            Recipe::Spike => Some(Part::Spike),
+            _ => None,
+        }
+    }
+
     pub fn can_be_repeated(self) -> bool {
-        self == Recipe::Flares
+        self == Recipe::Flares || self.part().is_some()
     }
 }
 
@@ -207,9 +250,17 @@ impl Card {
 }
 
 impl Run {
+    /// Whether making another one is good for anything.
+    pub fn can_use(&self, recipe: Recipe) -> bool {
+        match recipe.part() {
+            Some(part) => self.count_part(part) < self.me.guns.len(),
+            None => !self.has_made(recipe),
+        }
+    }
+
     /// Drawings that have not turned up yet.
     pub fn unknown_recipes(&self) -> Vec<Recipe> {
-        let is_open = |recipe: &Recipe| !self.known.contains(recipe);
+        let is_open = |recipe: &Recipe| !self.known.contains(recipe) && *recipe != Recipe::Flares;
         Recipe::ALL.into_iter().filter(is_open).collect()
     }
 

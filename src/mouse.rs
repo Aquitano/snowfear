@@ -12,12 +12,10 @@ use bevy::{
 
 use crate::{
     art::{SOLID, models::FLOOR, raster},
-    feed::Feeding,
     hud::pointer::{Pointer, read_pointer},
     iso::{Layer, Pos, project, set_place, unproject},
     menu::Menu,
     own::Own,
-    room::Item,
     run::Screen,
     steps::run_steps,
     strangers::Stranger,
@@ -106,10 +104,8 @@ fn mark(
     own: Res<Own>,
     screen: Res<State<Screen>>,
     menu: Res<Menu>,
-    feeding: Res<Feeding>,
     mut images: ResMut<Assets<Image>>,
     mut outlines: Local<HashMap<AssetId<Image>, Handle<Image>>>,
-    items: Query<(Entity, &Pos), (With<Item>, Without<Mark>)>,
     marked: Query<(&Sprite, &Anchor, &Transform, &Pos), Without<Mark>>,
     mark: Single<
         (
@@ -125,15 +121,10 @@ fn mark(
 ) {
     let (mut sprite, mut anchor, mut transform, mut pos, mut visibility, mut mesh) =
         mark.into_inner();
-    let fed = feeding.mouth.and_then(|(_, at)| {
-        items
-            .iter()
-            .find(|(_, there)| there.tile.distance(at) < 0.2)
-            .map(|(entity, _)| entity)
-    });
     let is_shown = *screen.get() == Screen::Playing && !menu.is_open();
-    let Some((source, source_anchor, place, source_pos)) = fed
-        .or(own.target.entity)
+    let Some((source, source_anchor, place, source_pos)) = own
+        .target
+        .entity
         .filter(|_| is_shown)
         .and_then(|entity| marked.get(entity).ok())
         // Something half finished has no outline of its own.

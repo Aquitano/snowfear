@@ -63,6 +63,21 @@ impl RichKind {
         }
     }
 
+    /// What somebody does who breaks it open.
+    pub fn verb(self) -> &'static str {
+        match self {
+            RichKind::Coal => "Dig for coal",
+            RichKind::Scrap => "Pull out scrap",
+            RichKind::Wood => "Break up the wood",
+            RichKind::Tree => "Chop the tree",
+            RichKind::Crate => "Smash the crate",
+            RichKind::Locker => "Search the locker",
+            RichKind::Wreck => "Take the truck apart",
+            RichKind::Door => "Break the door down",
+            RichKind::Chest => "Open the chest",
+        }
+    }
+
     fn cue(self) -> Cue {
         match self {
             RichKind::Coal => Cue::HitsCoal,
@@ -111,6 +126,7 @@ pub fn loot_look(loot: Loot) -> Look {
         Loot::Rounds => Look::RoundsBox,
         Loot::Flare => Look::FlareStick,
         Loot::Drawing(_) => Look::Drawing,
+        Loot::Made(recipe) => recipe.look(),
         Loot::Find(kind) => kind.make().look,
     }
 }
@@ -156,6 +172,7 @@ pub fn drop_loot(
     let glow = match loot {
         Loot::Ember => Some((Vec3::new(1.0, 0.45, 0.15), 44.0, 0.55)),
         Loot::Drawing(_) | Loot::Find(_) => Some((Vec3::new(0.5, 0.8, 1.0), 54.0, 0.6)),
+        Loot::Made(_) => Some((Vec3::new(1.0, 0.78, 0.3), 80.0, 1.0)),
         _ => None,
     };
     if let Some((color, radius, power)) = glow {
@@ -389,7 +406,13 @@ fn take(
             cues.write(By(Cue::Taken, 0.8));
         }
         Loot::Flare => {
-            run.me.flares += 1;
+            if run.me.flares == 0 {
+                banner.show(
+                    "Flare",
+                    "Throw it with the left button. Nothing comes near its light.",
+                );
+            }
+            run.take_flares(1);
             cues.write(By(Cue::Taken, 1.4));
         }
         Loot::Find(kind) => {
@@ -397,12 +420,23 @@ fn take(
             cues.write(by(Cue::Found));
             banner.show(kind.make().title, "Put it up at home. Press B.");
         }
+        Loot::Made(recipe) => {
+            run.finish_recipe(recipe);
+            cues.write(by(Cue::Found));
+            cues.write(by(Cue::Boom));
+            effects.jolt(6.0);
+            effects.freeze(4);
+            banner.show(recipe.name(), recipe.about());
+        }
         Loot::Drawing(recipe) => {
             if !run.known.contains(&recipe) {
                 run.known.push(recipe);
             }
             cues.write(by(Cue::Found));
-            banner.show(recipe.name(), "You can make this now.");
+            banner.show(
+                recipe.name(),
+                "A drawing. It is on the page of recipes now.",
+            );
         }
     }
 }
@@ -449,28 +483,4 @@ pub fn unload(
             pitch: 0.8 + 0.055 * next.1.min(18) as f32,
         },
     );
-}
-
-/// Lets everything in the bag fall, to be faster.
-pub fn drop_the_bag(
-    mut commands: Commands,
-    art: Res<Art>,
-    controls: Res<crate::controls::Controls>,
-    ground: Res<Ground>,
-    mut run: ResMut<Run>,
-    mut chance: ResMut<Chance>,
-    mut cues: MessageWriter<By>,
-    player: Single<(&Player, &Pos)>,
-) {
-    let (player, at) = *player;
-    let is_pressed = controls.of(crate::controls::Button::Drop).just;
-    if player.aboard || !is_pressed || run.me.bag.is_empty() {
-        return;
-    }
-    cues.write(by(Cue::Drop));
-    let behind = at.tile - player.facing * 2.4;
-    let side = ground.side(false);
-    for loot in std::mem::take(&mut run.me.bag) {
-        drop_loot(&mut commands, &art, &mut chance, loot, behind, Some(side));
-    }
 }

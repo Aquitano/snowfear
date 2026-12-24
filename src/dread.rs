@@ -38,15 +38,14 @@ pub struct Dread {
 }
 
 impl Dread {
-    /// Decides in the dark of a tunnel what the rest of the ride is like.
+    /// Decides in the dark of a tunnel what the rest of the ride is like. Most rides are quiet.
     pub fn pass_tunnel(&mut self, run: &mut Run) {
         let luck = run.rng.f32();
         match run.trips {
-            0 => {}
-            1 => self.expect_faces(1),
-            2 | 3 if luck < 0.6 => self.expect_faces(2),
-            4.. if luck < 0.4 => self.double_in = Some(2.0 + 3.0 * run.rng.f32()),
-            4.. if luck < 0.75 => self.expect_faces(run.trips.min(6) - 1),
+            0..=2 => {}
+            5.. if luck < 0.12 => self.double_in = Some(0.4),
+            6.. if luck < 0.3 => self.expect_faces(2),
+            _ if luck < 0.35 => self.expect_faces(1),
             _ => {}
         }
     }
@@ -63,7 +62,6 @@ pub fn haunt_the_ride(
     art: Res<Art>,
     mut run: ResMut<Run>,
     mut dread: ResMut<Dread>,
-    mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     faces: Query<&Pos, With<Face>>,
     strangers: Query<&Stranger>,
@@ -81,7 +79,6 @@ pub fn haunt_the_ride(
         *left -= dt;
         if *left <= 0.0 {
             dread.double_in = None;
-            effects.dark = 1.1;
             let last = car_start(run.cars_open - 1);
             let tile = Vec2::new(1.5, last + 8.2);
             let double = new_stranger(Breed::Double, true);

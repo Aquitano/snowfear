@@ -14,33 +14,29 @@ pub struct Press {
 /// Something the player can press.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Button {
-    /// Shoots, or drops the next piece into what stands there unfinished.
+    /// Uses the weapon in the hand, and nothing else.
     Fire,
-    /// Swings the bar.
+    /// Strikes with the bar.
     Hit,
+    /// Everything the hands do.
     Use,
     Dash,
-    Drop,
-    Flare,
     /// Loads the gun. Turns what is about to be put down.
     Reload,
     Build,
-    /// Takes the next gun.
-    Swap,
+    Pack,
 }
 
 impl Button {
     pub fn name(self) -> &'static str {
         match self {
-            Button::Fire => "CLICK",
+            Button::Fire => "LEFT",
             Button::Hit => "RIGHT",
             Button::Use => "E",
             Button::Dash => "SPACE",
-            Button::Drop => "Q",
-            Button::Flare => "F",
             Button::Reload => "R",
             Button::Build => "B",
-            Button::Swap => "X",
+            Button::Pack => "TAB",
         }
     }
 
@@ -52,16 +48,14 @@ impl Button {
 }
 
 /// Each line is one bit of an `Input`, in the order of `Button`. The mouse has the first two.
-const KEYS: [&[KeyCode]; 21] = [
+const KEYS: [&[KeyCode]; 19] = [
     &[],
     &[],
     &[KeyCode::KeyE],
     &[KeyCode::Space],
-    &[KeyCode::KeyQ],
-    &[KeyCode::KeyF],
     &[KeyCode::KeyR],
     &[KeyCode::KeyB],
-    &[KeyCode::KeyX],
+    &[KeyCode::Tab],
     &[KeyCode::KeyW, KeyCode::ArrowUp],
     &[KeyCode::KeyS, KeyCode::ArrowDown],
     &[KeyCode::KeyA, KeyCode::ArrowLeft],
@@ -75,10 +69,11 @@ const KEYS: [&[KeyCode]; 21] = [
     &[KeyCode::Digit5],
     &[KeyCode::Digit6],
 ];
-const WALK: usize = 9;
-const PAUSE: usize = 13;
-const ENTER: usize = 14;
-const DIGITS: std::ops::Range<usize> = 15..21;
+const BUTTONS: usize = 7;
+const WALK: usize = BUTTONS;
+const PAUSE: usize = WALK + 4;
+const ENTER: usize = PAUSE + 1;
+const DIGITS: std::ops::Range<usize> = ENTER + 1..KEYS.len();
 
 /// Everything that is down during one step.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -146,12 +141,14 @@ pub fn read_hands(
 pub struct Controls {
     /// Direction on the screen, x right and y up.
     pub walk: Vec2,
-    presses: [Press; 9],
+    presses: [Press; BUTTONS],
     pub confirm: bool,
     /// Opens the pause page, or closes whatever is open.
     pub pause: bool,
     /// Moves the menu cursor down.
     pub step: i32,
+    /// Turns to the page on the right, or on the left.
+    pub turn: i32,
     pub digit: Option<usize>,
     pub mouse: Mouse,
     last: Input,
@@ -175,6 +172,7 @@ impl Controls {
             confirm: went_down(Button::Use as usize) || went_down(ENTER),
             pause: went_down(PAUSE),
             step: i32::from(went_down(WALK + 1)) - i32::from(went_down(WALK)),
+            turn: i32::from(went_down(WALK + 3)) - i32::from(went_down(WALK + 2)),
             digit: DIGITS.into_iter().position(went_down),
             mouse,
             last: input,

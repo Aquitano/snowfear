@@ -41,8 +41,6 @@ pub struct Effects {
     pub kick: Vec2,
     /// Steps in which the world holds its breath.
     pub freeze: u32,
-    /// Seconds in which every lamp of the train is out.
-    pub dark: f32,
 }
 
 impl Effects {

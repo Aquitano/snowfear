@@ -1,7 +1,7 @@
 //! Gives the game a number that changes with its rules. Two computers only stay in the same world if
-//! theirs is the same.
+//! theirs is the same. Also puts every drawn figure into the game that lies in `assets/figures`.
 
-use std::{fs, path::Path};
+use std::{env, fmt::Write, fs, path::Path};
 
 fn main() {
     println!("cargo::rerun-if-changed=src");
@@ -10,6 +10,34 @@ fn main() {
     add(Path::new("src"), &mut hash);
     add(Path::new("Cargo.lock"), &mut hash);
     println!("cargo::rustc-env=SNOWFEAR_BUILD={hash}");
+    include_figures();
+}
+
+fn include_figures() {
+    // Cargo runs this again for a folder that is not there yet.
+    println!("cargo::rerun-if-changed=assets/figures");
+    let root = env::var("CARGO_MANIFEST_DIR").expect("cargo sets it");
+    let entries = fs::read_dir(Path::new(&root).join("assets/figures"));
+    let mut paths: Vec<_> = entries
+        .into_iter()
+        .flatten()
+        .flatten()
+        .map(|entry| entry.path())
+        .collect();
+    paths.sort();
+    let mut list = String::from("&[");
+    for path in paths {
+        let name = path.file_name().and_then(|name| name.to_str());
+        let Some(name) = name.filter(|name| {
+            !name.contains("preview") && (name.ends_with(".png") || name.ends_with(".json"))
+        }) else {
+            continue;
+        };
+        write!(list, "({name:?}, include_bytes!({path:?}) as &[u8]),").expect("a string grows");
+    }
+    list.push(']');
+    let out = env::var("OUT_DIR").expect("cargo sets it");
+    fs::write(Path::new(&out).join("figures.rs"), list).expect("the build folder can be written");
 }
 
 fn add(path: &Path, hash: &mut u64) {

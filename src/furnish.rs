@@ -29,7 +29,7 @@ use crate::{
 const ARM: f32 = 3.4;
 /// Everything has to stay within this of a tile somebody can stand on.
 const WITHIN_REACH: f32 = 1.5;
-const DOORSTEP: IVec2 = KEPT_FREE[0];
+const DOORSTEP: IVec2 = KEPT_FREE[1];
 /// What is only drawn so far.
 pub const BLUEPRINT: Color = Color::srgb(0.9, 2.4, 4.2);
 /// Half of the room a person takes.
@@ -301,6 +301,12 @@ pub fn furnish(
                     cues.write(by(Cue::PickUp));
                 }
             }
+            // What is pinned comes into the hands at once.
+            None if run.pinned_plan().is_some() && run.unpacked.is_empty() => {
+                let plan = run.pinned_plan().map(|kind| Placing::new(What::Plan(kind)));
+                player.placing = plan;
+                cues.write(by(Cue::PickUp));
+            }
             None => {
                 menu.open(MenuKind::Build, &run);
                 cues.write(by(Cue::MenuOpen));
@@ -309,20 +315,19 @@ pub fn furnish(
         return;
     };
     let kind = placing.kind(&run).filter(|_| is_free);
-    let puts_back = !placing.is_new && (controls.of(Button::Drop).just || builds);
+    let puts_back = !placing.is_new && (builds || controls.pause);
     let Some(kind) = kind.filter(|_| !puts_back) else {
         put_back(&mut run, placing);
         player.placing = None;
         cues.write(by(Cue::Drop));
         return;
     };
-    let turns = controls.of(Button::Reload).just || controls.of(Button::Hit).just;
+    let turns = controls.of(Button::Reload).just;
     if !placing.is_new && turns && !kind.make().on_the_wall {
         placing.turned = !placing.turned;
         cues.write(by(Cue::MenuMove));
     }
-    let puts_down =
-        !placing.is_new && (controls.of(Button::Use).just || controls.of(Button::Fire).just);
+    let puts_down = !placing.is_new && controls.of(Button::Use).just;
     placing.is_new = false;
     player.placing = Some(placing);
     if !puts_down {
@@ -334,7 +339,7 @@ pub fn furnish(
         return;
     }
     player.placing = None;
-    // The click that puts it down does not also throw something in.
+    // The key that puts it down does not also throw something in.
     player.busy = true;
     let is_plan = matches!(placing.what, What::Plan(_));
     if let Some(line) = put_down(&mut run, placing.what, place) {

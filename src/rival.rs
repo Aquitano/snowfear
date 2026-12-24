@@ -1,5 +1,6 @@
-//! The train behind. It is the clock while somebody is outside, it comes alongside when it has caught
-//! up, and it gets shorter with every car that is cut off.
+//! The other train. Now and then it hunts this one: first its horn far away, then nearer, then its
+//! lamp. A hot fire gets away from it. When it has caught up it comes alongside, and it gets shorter
+//! with every car that is cut off.
 
 use bevy::prelude::*;
 
@@ -16,30 +17,39 @@ use crate::{
     loot::{Chance, Rich, RichKind, drop_loot},
     menu::Menu,
     player::Player,
-    run::{Ending, Journey, LEG_SECONDS, Loot, Run},
-    sound::{By, Cue, by},
-    stops::{AtStop, bounds},
+    run::{Ending, Journey, Loot, Run},
+    sound::{By, Cue, CueAt, by},
     strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
-    train::{CAR_PITCH, DOOR_Y, Kind, TRAIN_WIDTH, car_start},
-    view::{Focus, Glow, Halo},
+    train::{CAR_PITCH, DOOR_Y, Kind, TRAIN_CARS, TRAIN_WIDTH, car_start},
+    view::{Focus, Glow, Halo, Outlook},
 };
 
 /// Where the other track lies.
 pub const DECK_X: f32 = 7.0;
-/// Seconds between the two trains at the start of a round, and after it has let go.
-const FIRST_GAP: f32 = 115.0;
-const NEXT_GAP: f32 = 80.0;
-const WIDEST_GAP: f32 = 170.0;
-pub const NEAR: f32 = 30.0;
-/// From here on it brings its weather with it.
-const STORM_FROM: f32 = 14.0;
+/// Metres between the two trains when the horn is heard for the first time, when it is heard again,
+/// and when the lamp shows. From then on the distance is on the screen.
+const HORN: f32 = 480.0;
+const HORN_AGAIN: f32 = 360.0;
+const LAMP: f32 = 240.0;
+const LOST: f32 = 600.0;
+/// Metres a second at the normal notch, and how much faster it is than that.
+const METRES: f32 = 30.0;
+const HUNTS_AT: f32 = 1.45;
+/// Rides without it after it has been alongside, and after it has lost this train.
+const RESTS_AFTER_MEETING: u32 = 3;
+const RESTS_AFTER_LOSING: u32 = 2;
+/// Nobody has a chance against it before this many stops, unless they have a gun.
+const FIRST_AFTER: u32 = 2;
+const FIRST_UNARMED: u32 = 4;
+/// Closer to the next stop than this, in seconds, it does not come alongside any more.
+const TOO_LATE: f32 = 13.0;
+const GLANCE_SECONDS: f32 = 2.2;
 const COMES_IN: f32 = 4.6;
 const STAYS: f32 = 70.0;
 const LAST_STAYS: f32 = 150.0;
 const PARTS_IN: f32 = 5.0;
 const WARNS_AT: f32 = 15.0;
 const HELP_EVERY: f32 = 14.0;
-const WAVE_AT_A_STOP_EVERY: f32 = 8.5;
 const CUT_SECONDS: f32 = 1.3;
 const CARS: usize = 3;
 const RED: Vec3 = Vec3::new(1.0, 0.16, 0.1);
@@ -56,15 +66,15 @@ pub enum Phase {
 
 #[derive(Clone, Debug)]
 pub struct Rival {
-    /// Seconds behind.
-    pub gap: f32,
+    /// Metres behind, while it hunts.
+    gap: Option<f32>,
+    /// Rides until it hunts again.
+    rests: u32,
     pub cars: usize,
     /// How many times it has been alongside.
     pub meetings: u32,
     pub phase: Option<Phase>,
-    /// It has reached the stop where the train stands.
-    pub is_here: bool,
-    /// The whistle has been blown for it.
+    /// Comes at once, whatever the fire does.
     pub is_called: bool,
     /// What the driver has left, once somebody has hurt him.
     driver_health: Option<f32>,
@@ -74,22 +84,25 @@ pub struct Rival {
     /// Rounds won before this one make it stronger.
     line: u32,
     quiet_for: f32,
+    /// Seconds for which the picture still looks back at its lamp.
+    glance: f32,
 }
 
 impl Rival {
     pub fn new(legacy: Legacy) -> Self {
         Self {
-            gap: FIRST_GAP,
+            gap: None,
+            rests: 0,
             cars: CARS,
             meetings: 0,
             phase: None,
-            is_here: false,
             is_called: false,
             driver_health: None,
             next_wave: 0.0,
             offset: Vec2::ZERO,
             line: legacy.line,
             quiet_for: 0.0,
+            glance: 0.0,
         }
     }
 
@@ -97,9 +110,46 @@ impl Rival {
         matches!(self.phase, Some(Phase::Beside(_)))
     }
 
-    /// 1 is as fast as a train with a good steady fire.
+    pub fn is_hunting(&self) -> bool {
+        self.gap.is_some() || self.is_called || self.phase.is_some()
+    }
+
+    /// Metres behind, once its lamp has been seen.
+    pub fn distance(&self) -> Option<f32> {
+        self.gap.filter(|gap| *gap <= LAMP || self.glance < 0.0)
+    }
+
+    /// Whether it hunts on the ride that begins now.
+    pub fn set_off(&mut self, trips: u32, is_armed: bool) {
+        self.gap = None;
+        self.glance = 0.0;
+        if self.rests > 0 {
+            self.rests -= 1;
+            return;
+        }
+        let first = if is_armed { FIRST_AFTER } else { FIRST_UNARMED };
+        if trips >= first {
+            self.gap = Some(HORN + 30.0);
+        }
+    }
+
+    /// Has been seen before and stays away for a while.
+    pub fn resting(mut self) -> Self {
+        self.rests = 2;
+        self
+    }
+
+    /// Already close when a round begins.
+    pub fn close_by(mut self, cars: usize, meetings: u32) -> Self {
+        self.gap = Some(HORN_AGAIN + 40.0);
+        self.cars = cars;
+        self.meetings = meetings;
+        self
+    }
+
+    /// 1 is as fast as a train at the normal notch.
     fn pace(&self) -> f32 {
-        0.76 + 0.05 * (self.meetings + self.line) as f32
+        HUNTS_AT + 0.05 * self.rank() as f32
     }
 
     pub fn rank(&self) -> u32 {
@@ -120,6 +170,10 @@ impl Rival {
     }
 }
 
+/// The lamp of the other train, a long way behind.
+#[derive(Component)]
+pub struct FarLamp;
+
 /// Belongs to the other train and goes where it goes.
 #[derive(Component)]
 pub struct OnRival;
@@ -138,12 +192,11 @@ pub enum Radio {
     Built(Kind),
     Armed,
     Near,
-    Here,
+    Lost,
     Comes,
     Cut,
     Halved,
     Gone,
-    Called,
     Idle,
 }
 
@@ -160,7 +213,7 @@ fn line_for(run: &mut Run, about: Radio) -> Option<String> {
             "I still have your coat on.".into(),
             "Last time you were slower. I am not.".into(),
         ],
-        Radio::Begins => vec!["There is a train behind you. It does not stop.".into()],
+        Radio::Begins => return None,
         Radio::Built(kind) => vec![
             format!("I heard hammering. A {}. For me?", kind.make().name),
             format!("I had a {} once. Look behind you.", kind.make().name),
@@ -171,7 +224,10 @@ fn line_for(run: &mut Run, about: Radio) -> Option<String> {
             "Stay a little. The snow is soft.".into(),
             format!("{coal} pieces of coal. I counted the smoke."),
         ],
-        Radio::Here => vec!["I am at the platform. Which one are you?".into()],
+        Radio::Lost => vec![
+            "Run. You will need all of that coal.".into(),
+            "You smell of smoke. I will find you.".into(),
+        ],
         Radio::Comes => vec![
             "Open the side door. It is only me.".into(),
             "They have not eaten since your last stop.".into(),
@@ -181,12 +237,11 @@ fn line_for(run: &mut Run, about: Radio) -> Option<String> {
             "That was not my car. That was theirs.".into(),
             "Lighter. Faster. Thank you.".into(),
         ],
-        Radio::Halved => vec!["Turn out the lights.".into()],
+        Radio::Halved => vec!["Come up here, all of you.".into()],
         Radio::Gone => vec![
             "The next junction, then.".into(),
-            "You smell of smoke. I will find you.".into(),
+            "I counted your lamps.".into(),
         ],
-        Radio::Called => vec!["You called?".into()],
         Radio::Idle => vec![
             "Do you count the things in your car? I do.".into(),
             "Somebody is standing behind you. No. There.".into(),
@@ -210,7 +265,9 @@ pub fn speak(
     *quiet -= dt;
     *idle += dt;
     let mut about = wanted.read().last().copied();
-    if about.is_none() && *idle > 55.0 && run.trips > 0 && run.rival.phase.is_none() {
+    // Nobody knows him before he has shown himself.
+    let is_known = run.rival.meetings > 0 || run.legacy.rounds > 0;
+    if about.is_none() && *idle > 90.0 && is_known && run.rival.phase.is_none() {
         about = Some(Radio::Idle);
     }
     let Some(about) = about.filter(|_| *quiet <= 0.0) else {
@@ -228,88 +285,108 @@ pub fn follow(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
+    menu: Res<Menu>,
     mut run: ResMut<Run>,
     mut motion: ResMut<Motion>,
     mut ground: ResMut<Ground>,
     mut effects: ResMut<Effects>,
     mut banner: ResMut<Banner>,
-    mut cues: MessageWriter<By>,
-    mut radio: MessageWriter<Radio>,
-    player: Single<(&Player, &Pos)>,
-    strangers: Query<(&Stranger, &Pos)>,
-    mut lamps: Query<&mut Glow, With<AtStop>>,
+    mut outlook: ResMut<Outlook>,
+    (mut say, mut cues, mut cues_there, mut radio): (
+        MessageWriter<Say>,
+        MessageWriter<By>,
+        MessageWriter<CueAt>,
+        MessageWriter<Radio>,
+    ),
+    player: Single<&Player>,
+    strangers: Query<(&Stranger, &Pos), Without<FarLamp>>,
+    mut lamps: Query<(Entity, &mut Pos), With<FarLamp>>,
     parts: Query<Entity, Or<(With<OnRival>, With<RivalTrack>)>>,
 ) {
     let dt = time.delta_secs().min(0.05);
     if dt == 0.0 {
         return;
     }
-    let (player, at) = *player;
-    let before = run.rival.gap;
-    let passes = |mark: f32, now: f32| before > mark && now <= mark;
+    let player = *player;
     let mut wants_storm: f32 = 0.0;
-    match (run.journey, run.rival.phase) {
-        (Journey::Rolling, _) => {}
-        (Journey::Docked(_), _) if !run.rival.is_here => {
-            run.rival.gap = (before - dt).max(0.0);
-            let now = run.rival.gap;
-            wants_storm = ((STORM_FROM + 8.0 - now) / 8.0).clamp(0.0, 1.0);
-            if passes(NEAR, now) {
-                cues.write(by(Cue::HornFar));
-                radio.write(Radio::Near);
-                banner.warn("It is close", "30 seconds.");
-            }
-            if passes(STORM_FROM, now) {
-                cues.write(by(Cue::Horn));
-                effects.jolt(3.0);
-            }
-            if now == 0.0 {
-                run.rival.is_here = true;
-                run.rival.next_wave = 1.0;
-                cues.write(by(Cue::Horn));
-                effects.jolt(8.0);
-                banner.warn("It is here", "Get aboard and drive.");
-                radio.write(Radio::Here);
-                for mut lamp in &mut lamps {
-                    lamp.color = RED;
-                    lamp.flicker = 0.5;
-                }
-            }
+    if run.rival.glance > 0.0 {
+        run.rival.glance -= dt;
+        // Whoever is attacked sees to that first.
+        let is_over = run.rival.glance <= 0.0 || player.is_threatened || player.dazed > 0.0;
+        if is_over {
+            run.rival.glance = -1.0;
+            outlook.set_if_neq(Outlook(None));
         }
-        (Journey::Docked(stop), _) => {
-            wants_storm = 1.0;
-            run.rival.next_wave -= dt;
-            let is_out = !player.aboard;
-            let company = strangers.iter().filter(|(other, _)| !other.aboard).count();
-            if run.rival.next_wave <= 0.0 && is_out && company < 9 {
-                run.rival.next_wave = WAVE_AT_A_STOP_EVERY;
-                let rank = run.rival.rank();
-                let places = places_in_the_dark(&ground, stop, at.tile);
-                for breed in choose_wave(&mut run.rng, 4 + 2 * rank, rank) {
-                    if let Some(tile) = run.rng.choice(&places) {
-                        let other = new_stranger(breed, false).hunt_at_once();
-                        let entity = spawn_stranger(&mut commands, &art, *tile, 0.0, other);
-                        commands.entity(entity).insert(AtStop);
-                    }
-                }
+    }
+    let end = car_start(usize::from(TRAIN_CARS)) + 3.0;
+    for (lamp, mut at) in &mut lamps {
+        match run.rival.gap {
+            Some(gap) => at.tile.y = end + gap / 9.0,
+            None => commands.entity(lamp).despawn(),
+        }
+    }
+    match (run.journey, run.rival.phase) {
+        (Journey::Rolling | Journey::Docked(_), _) => {
+            // It does not stop where this train stops.
+            if run.rival.gap.take().is_some() && !run.rival.is_beside() {
+                run.rival.rests = RESTS_AFTER_LOSING;
+                cues.write(by(Cue::HornFar));
+                banner.show("You got away", "It went past on the other track.");
+                radio.write(Radio::Lost);
             }
         }
         (Journey::Leg { left, .. }, None) => {
-            run.rival.is_here = false;
-            let gains = (run.pace() - run.rival.pace()) * dt;
-            run.rival.gap = (before + gains).clamp(0.0, WIDEST_GAP);
-            if passes(NEAR, run.rival.gap) {
-                cues.write(by(Cue::HornFar));
-                radio.write(Radio::Near);
+            let before = run.rival.gap;
+            if let Some(before) = before {
+                let now = before + (run.pace() - run.rival.pace()) * METRES * dt;
+                let passes = |mark: f32| before > mark && now <= mark;
+                run.rival.gap = Some(now.max(0.0));
+                if passes(HORN) {
+                    cues_there.write(CueAt {
+                        cue: Cue::HornFar,
+                        tile: Vec2::new(2.0, 40.0),
+                    });
+                    say.write(Say::new("A horn, far behind."));
+                }
+                if passes(HORN_AGAIN) {
+                    cues.write(by(Cue::HornFar));
+                    effects.jolt(1.0);
+                    say.write(Say::new("The horn again. Closer."));
+                }
+                let is_new = run.rival.glance == 0.0;
+                if now <= LAMP && is_new {
+                    cues.write(by(Cue::Horn));
+                    effects.jolt(3.0);
+                    banner.warn(
+                        "A lamp behind you",
+                        "Turn the fire up to full and get away, or let it come.",
+                    );
+                    radio.write(Radio::Near);
+                    spawn_far_lamp(&mut commands, end + now / 9.0);
+                    let may_look = player.aboard && !player.is_threatened && !menu.is_open();
+                    run.rival.glance = if may_look { GLANCE_SECONDS } else { -1.0 };
+                    if may_look {
+                        outlook.set_if_neq(Outlook(Some(Vec2::new(5.0, end + 8.0))));
+                    }
+                }
+                if now > LOST {
+                    run.rival.gap = None;
+                    run.rival.rests = RESTS_AFTER_LOSING;
+                    banner.show("You got away", "Its lamp is gone.");
+                    radio.write(Radio::Lost);
+                }
             }
-            let is_due = run.rival.gap == 0.0 || run.rival.is_called;
-            if is_due && (15.0..LEG_SECONDS - 5.0).contains(&left) {
+            let is_due = run.rival.gap == Some(0.0) || run.rival.is_called;
+            if is_due && left > TOO_LATE && motion.tunnel.is_none() {
+                run.rival.gap = None;
+                run.rival.glance = 0.0;
+                outlook.set_if_neq(Outlook(None));
                 run.rival.phase = Some(Phase::Coming(COMES_IN));
                 run.rival.offset = coming_from(1.0);
                 spawn_rival(&mut commands, &art, &mut run);
                 cues.write(by(Cue::Horn));
                 radio.write(Radio::Comes);
-                banner.warn("Beside you", "It has caught up.");
+                banner.warn("It is beside you", "They will jump over. You can too.");
                 effects.jolt(5.0);
             }
         }
@@ -379,13 +456,37 @@ pub fn follow(
                 run.rival.phase = None;
                 run.rival.is_called = false;
                 run.rival.meetings += 1;
-                run.rival.gap = NEXT_GAP - 6.0 * run.rival.rank() as f32;
+                run.rival.rests = RESTS_AFTER_MEETING;
                 radio.write(Radio::Gone);
             }
         }
     }
     let reaches = 1.0 - (-1.4 * dt).exp();
     motion.storm += (wants_storm - motion.storm) * reaches;
+}
+
+fn spawn_far_lamp(commands: &mut Commands, y: f32) {
+    commands.spawn((
+        crate::InRun,
+        FarLamp,
+        Pos::new(2.0, y, 30.0),
+        Layer::NearSide,
+        Visibility::default(),
+        Soft,
+        Glow {
+            color: Vec3::new(1.0, 0.2, 0.12),
+            radius: 300.0,
+            power: 1.7,
+            flicker: 0.1,
+            lift: 0.0,
+            in_train: false,
+            halo: Some(Halo {
+                radius: 70.0,
+                power: 1.1,
+                lift: 0.0,
+            }),
+        },
+    ));
 }
 
 /// How far it still is when this share of the way is left.
@@ -550,11 +651,15 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
             0 => vec![Loot::Flare],
             _ => vec![Loot::Rounds, Loot::Scrap, Loot::Coal, Loot::Ember],
         });
-        // The farther back, the better.
-        if car + 1 == cars || car > 0 {
+        let is_best = car + 1 == cars;
+        if is_best {
+            yields.extend([Loot::Rounds, Loot::Rounds]);
+            yields.extend([Loot::Ember; 5]);
+            yields.push(Loot::Made(run.best_prize()));
+        } else {
             yields.extend(drawings.pop().map(Loot::Drawing));
         }
-        commands.spawn((
+        let mut chest_there = commands.spawn((
             crate::InRun,
             OnRival,
             pos(chest.x, start + chest.y, FLOOR),
@@ -567,6 +672,17 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
                 cell: None,
             },
         ));
+        if is_best {
+            let gold = Vec3::new(1.0, 0.78, 0.3);
+            chest_there.insert((
+                Soft,
+                Glow {
+                    halo: None,
+                    color: gold,
+                    ..lamp(70.0, 1.0, 12.0)
+                },
+            ));
+        }
     }
     if cars > 1 {
         spawn_lever(commands, art, cars, from);
@@ -643,17 +759,6 @@ fn send_help(commands: &mut Commands, art: &Art, run: &mut Run) {
         let entity = spawn_stranger(commands, art, tile, FLOOR, other);
         commands.entity(entity).insert(OnRival);
     }
-}
-
-/// Free tiles just out of sight.
-fn places_in_the_dark(ground: &Ground, stop: crate::stops::Stop, from: Vec2) -> Vec<Vec2> {
-    let area = bounds(stop);
-    (area.min.y..=area.max.y)
-        .flat_map(|y| (area.min.x + 2..=area.max.x).map(move |x| IVec2::new(x, y)))
-        .filter(|cell| ground.is_open(*cell, false))
-        .map(|cell| cell.as_vec2() + 0.5)
-        .filter(|tile| (7.0..12.0).contains(&tile.distance(from)))
-        .collect()
 }
 
 /// The last car goes, with everybody who stands on it.
@@ -804,18 +909,41 @@ pub fn leap_over(run: &Run, aboard: bool) -> Option<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::fire::Notch;
 
     #[test]
-    fn it_gets_stronger_and_faster_each_time() {
+    fn it_comes_now_and_then_and_never_at_first() {
         let mut rival = Rival::new(Legacy::default());
-        let before = (rival.pace(), rival.rank());
-        rival.meetings += 1;
-        assert!(rival.pace() > before.0 && rival.rank() > before.1);
-        let next_line = Rival::new(Legacy {
-            line: 2,
-            ..default()
-        });
-        assert!(next_line.rank() == 2 && next_line.pace() < 1.0);
+        let hunts: Vec<bool> = (0..10)
+            .map(|trips| {
+                rival.set_off(trips, true);
+                let hunts = rival.is_hunting();
+                if hunts {
+                    rival.rests = RESTS_AFTER_MEETING;
+                }
+                hunts
+            })
+            .collect();
+        assert!(!hunts[0] && !hunts[1]);
+        let visits = hunts.iter().filter(|hunts| **hunts).count();
+        assert!((2..=3).contains(&visits), "{hunts:?}");
+    }
+
+    #[test]
+    fn only_a_full_fire_gets_away() {
+        let rival = Rival::new(Legacy::default());
+        assert!(Notch::Normal.pace() < rival.pace() && rival.pace() < Notch::Full.pace());
+        assert_eq!(rival.distance(), None);
+        let far = Rival {
+            gap: Some(HORN),
+            ..rival.clone()
+        };
+        assert_eq!(far.distance(), None, "only the horn so far");
+        let near = Rival {
+            gap: Some(LAMP - 1.0),
+            ..rival
+        };
+        assert!(near.distance().is_some());
     }
 
     #[test]

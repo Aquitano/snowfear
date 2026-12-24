@@ -8,13 +8,14 @@ use crate::{
     art::{Art, Look, models::FLOOR},
     blood::{Blood, leave_stain},
     effects::{Effects, Particle, Say, Settles, flash},
+    flare::BurningFlare,
     ground::{Ground, Side},
     haunt::Intruder,
     iso::{Layer, Nudge, Pos, by_place},
     journey::Motion,
     learn::Perk,
     loot::{Chance, drop_loot},
-    player::{BurningFlare, Player, direction_index, hurt},
+    player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
     run::{Ending, Journey, Loot, Run},
     sound::{By, Cue, CueAt},
@@ -502,11 +503,8 @@ pub fn hunt(
         let towards = away.normalize_or(Vec2::Y);
 
         if other.breed == Breed::Double {
-            // It holds still while somebody looks, unless the lights are out.
-            let is_seen = is_looked_at(&player, at.tile, pos.tile) && effects.dark <= 0.0;
-            if other.flinch > 0.08 {
-                effects.dark = effects.dark.max(0.35);
-            }
+            // It holds still while somebody looks.
+            let is_seen = is_looked_at(&player, at.tile, pos.tile);
             other.facing = towards;
             if is_seen && sees {
                 other.stride = 0.0;
@@ -599,7 +597,7 @@ pub fn hunt(
                         Breed::Double => {
                             // It has got what it came for.
                             other.health = 0.0;
-                            effects.dark = 0.8;
+                            effects.jolt(8.0);
                             Mood::Hunting
                         }
                         _ => Mood::Circling(0.8),
@@ -784,7 +782,7 @@ pub fn hunt(
         };
         if other.breed == Breed::Driver && other.health_share() < 0.55 && !other.has_called {
             other.has_called = true;
-            effects.dark = 3.0;
+            effects.jolt(8.0);
             calls += 100;
             radio.write(Radio::Halved);
         }

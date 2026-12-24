@@ -3,7 +3,9 @@
 use bevy::prelude::*;
 
 use crate::{
-    arms::{Gun, Held},
+    arms::{Gun, Held, Item, Part},
+    fire::Fire,
+    goal::Wish,
     haunt::{Haunt, Intruder},
     learn::{Card, Perk, Recipe},
     legacy::Legacy,
@@ -13,7 +15,8 @@ use crate::{
     wardrobe::Skin,
 };
 
-pub const LEG_SECONDS: f32 = 42.0;
+/// How long a ride takes at the normal notch.
+pub const LEG_SECONDS: f32 = 60.0;
 /// What it takes to open the second car, and then the third.
 const DOORS: [Cost; CARS - 1] = [
     Cost { wood: 8, scrap: 6 },
@@ -29,13 +32,7 @@ const BAG: usize = 10;
 const WALKS: f32 = 3.75;
 /// Tiles per second lost for each thing in the bag.
 const LOAD_DRAG: f32 = 0.085;
-/// How hot the fire can get, and from where on it is white.
-pub const HOTTEST: f32 = 100.0;
-pub const WHITE_HOT: f32 = 72.0;
-const COAL_HEATS: f32 = 15.0;
-/// Heat lost each second on the way, and at a stop.
-const COOLS: f32 = 1.55;
-const COOLS_AT_A_STOP: f32 = 0.45;
+pub const SLOTS: usize = 3;
 
 #[derive(States, Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Screen {
@@ -60,6 +57,8 @@ pub enum Loot {
     Find(Kind),
     /// A drawing of something that can be made.
     Drawing(Recipe),
+    /// Something that is made already.
+    Made(Recipe),
 }
 
 impl Loot {
@@ -88,6 +87,17 @@ pub struct Fork {
     pub has_a_queue: bool,
 }
 
+impl Fork {
+    /// What people say about it.
+    pub fn hint(self) -> &'static str {
+        if self.has_a_queue {
+            "Many tracks in the snow. All of them end there."
+        } else {
+            self.stop.about()
+        }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Ending {
     Frozen,
@@ -107,12 +117,16 @@ pub struct Person {
     pub bag: Vec<Loot>,
     pub flares: u32,
     pub guns: Vec<Held>,
-    /// Which of the guns is in the hand.
+    /// What the number keys bring into the hand.
+    pub slots: [Option<Item>; SLOTS],
+    /// Which of the slots is in the hand.
     pub hand: usize,
     /// Seconds until the gun is loaded.
     pub loading: f32,
     /// The second heart has been used.
     pub got_up: bool,
+    /// Seconds of warmth left in the tin.
+    pub tin: f32,
 }
 
 impl Default for Person {
@@ -121,18 +135,50 @@ impl Default for Person {
             warmth: HOLDS_WARMTH,
             is_wounded: false,
             bag: Vec::new(),
-            flares: 2,
+            flares: 0,
             guns: Vec::new(),
+            slots: [None; SLOTS],
             hand: 0,
             loading: 0.0,
             got_up: false,
+            tin: 0.0,
         }
     }
 }
 
 impl Person {
+    pub fn item(&self) -> Option<Item> {
+        self.slots[self.hand]
+    }
+
     pub fn gun(&self) -> Option<Held> {
-        self.guns.get(self.hand).copied()
+        let Some(Item::Gun(gun)) = self.item() else {
+            return None;
+        };
+        self.guns.iter().find(|held| held.gun == gun).copied()
+    }
+
+    pub fn held_mut(&mut self, gun: Gun) -> Option<&mut Held> {
+        self.guns.iter_mut().find(|held| held.gun == gun)
+    }
+
+    /// Puts something new where the keys find it, if there is room. Says which slot it got.
+    pub fn sling(&mut self, item: Item) -> Option<usize> {
+        if self.slots.contains(&Some(item)) {
+            return None;
+        }
+        let free = self.slots.iter().position(Option::is_none)?;
+        self.slots[free] = Some(item);
+        Some(free)
+    }
+
+    /// Puts something into a slot. What was in there goes where it came from.
+    pub fn assign(&mut self, item: Item, slot: usize) {
+        let from = self.slots.iter().position(|other| *other == Some(item));
+        let old = self.slots[slot].replace(item);
+        if let Some(from) = from.filter(|from| *from != slot) {
+            self.slots[from] = old;
+        }
     }
 }
 
@@ -212,8 +258,7 @@ pub struct Run {
     pub trips: u32,
     pub journey: Journey,
     pub forks: Vec<Fork>,
-    /// 0 is ash.
-    pub heat: f32,
+    pub fire: Fire,
     pub rival: Rival,
     pub intruder: Option<Intruder>,
     /// What it did last time, so that the next one does something else.
@@ -232,6 +277,10 @@ pub struct Run {
     /// Recipes that can be made, and those that have been.
     pub known: Vec<Recipe>,
     pub made: Vec<Recipe>,
+    /// Parts that are on no weapon.
+    pub loose: Vec<Part>,
+    /// What the player wants to have next.
+    pub pinned: Option<Wish>,
     pub perks: Vec<Perk>,
     /// Kinds of things that can be built.
     pub plans: Vec<Kind>,
@@ -243,6 +292,8 @@ pub struct Run {
     pub ending: Option<Ending>,
     /// Something else writes on the ticket in the corner.
     pub is_lied_to: bool,
+    /// The player has pinned something without being told.
+    pub has_pinned: bool,
     pub tally: Tally,
     pub legacy: Legacy,
     pub rng: fastrand::Rng,
@@ -251,7 +302,7 @@ pub struct Run {
 impl Run {
     pub fn new(seed: u64, legacy: Legacy) -> Self {
         let mut run = Self {
-            coal: 5,
+            coal: 6,
             wood: 0,
             scrap: 0,
             rounds: 0,
@@ -261,7 +312,7 @@ impl Run {
             trips: 0,
             journey: Journey::Rolling,
             forks: Vec::new(),
-            heat: 34.0,
+            fire: Fire::dead(),
             rival: Rival::new(legacy),
             intruder: None,
             last_haunt: None,
@@ -280,8 +331,16 @@ impl Run {
             cars_open: 1,
             door_paid: Cost::default(),
             jobs: [None; 2],
-            known: vec![Recipe::Nailer, Recipe::Edge, Recipe::Flares],
+            known: vec![
+                Recipe::Nailer,
+                Recipe::Edge,
+                Recipe::Tin,
+                Recipe::Coat,
+                Recipe::Stove,
+            ],
             made: Vec::new(),
+            loose: Vec::new(),
+            pinned: Some(Wish::Build(Kind::Workbench)),
             perks: Vec::new(),
             plans: vec![Kind::Workbench],
             level: 1,
@@ -291,6 +350,7 @@ impl Run {
             cards: Vec::new(),
             ending: None,
             is_lied_to: false,
+            has_pinned: false,
             tally: Tally::default(),
             legacy,
             rng: fastrand::Rng::with_seed(seed),
@@ -309,12 +369,10 @@ impl Run {
         run.trips = 4;
         run.level = 4;
         run.hour += 9.0;
-        run.heat = 60.0;
+        run.fire = Fire::burning(80.0);
         run.lessons = 2;
-        run.rival.gap = 45.0;
-        run.rival.cars = 2;
-        run.rival.meetings = 1;
-        run.me.flares = 4;
+        run.rival = Rival::new(legacy).resting();
+        run.pinned = None;
         for (kind, x, y) in [
             (Kind::Workbench, 0, 3),
             (Kind::Press, 3, 3),
@@ -328,24 +386,36 @@ impl Run {
             .extend([Recipe::Drum, Recipe::Barrel, Recipe::Scattergun]);
         run.take_gun(Gun::Nailer);
         run.made.push(Recipe::Nailer);
+        run.take_flares(3);
+        run.cars_open = 2;
         run
     }
 
-    /// Starts right before the last fight.
-    pub fn new_last(seed: u64, legacy: Legacy) -> Self {
+    /// Starts shortly before the other train comes.
+    pub fn new_hunted(seed: u64, legacy: Legacy) -> Self {
         let mut run = Self::new_later(seed, legacy);
-        run.trips = 7;
-        run.level = 8;
-        run.rounds = 160;
-        run.lessons = 5;
-        run.rival.cars = 1;
-        run.rival.meetings = 2;
-        run.rival.gap = 14.0;
+        run.level = 6;
+        run.rounds = 140;
+        run.coal = 16;
+        run.lessons = 4;
         run.settle(Kind::Watchdog, Place::new(3, 8), Kind::Watchdog.make().cost);
-        for recipe in [Recipe::Scattergun, Recipe::Drum] {
+        for recipe in [Recipe::Scattergun, Recipe::Drum, Recipe::Coat, Recipe::Tin] {
             run.finish_recipe(recipe);
         }
         run
+    }
+
+    /// The best thing the player does not have yet.
+    pub fn best_prize(&mut self) -> Recipe {
+        let guns = [Recipe::Scattergun, Recipe::Longarm, Recipe::Organ];
+        let gun = guns.into_iter().find(|recipe| !self.has_made(*recipe));
+        let parts = Part::ALL
+            .map(Part::recipe)
+            .into_iter()
+            .filter(|recipe| self.can_use(*recipe));
+        let parts: Vec<Recipe> = parts.collect();
+        gun.or_else(|| self.rng.choice(&parts).copied())
+            .unwrap_or(Recipe::Flares)
     }
 
     pub fn has(&self, perk: Perk) -> bool {
@@ -364,45 +434,6 @@ impl Run {
         self.belongings
             .iter()
             .any(|thing| thing.kind == kind && thing.is_built())
-    }
-
-    // The fire.
-
-    pub fn is_burning(&self) -> bool {
-        self.heat > 0.0
-    }
-
-    /// How fast the train wants to run, 1 is a good steady fire.
-    pub fn pace(&self) -> f32 {
-        match self.heat {
-            WHITE_HOT.. => 2.0,
-            28.0.. => 1.0,
-            heat => 0.4 + 0.6 * heat / 28.0,
-        }
-    }
-
-    pub fn can_stoke(&self) -> bool {
-        self.heat < HOTTEST - 1.0
-    }
-
-    pub fn stoke(&mut self) {
-        let stoker = 1.0 + 0.4 * self.count(Perk::Stoker) as f32;
-        self.heat = (self.heat + COAL_HEATS * stoker).min(HOTTEST);
-        self.tally.coal_burnt += 1;
-    }
-
-    pub fn cool_down(&mut self, dt: f32) {
-        let eaten = match self.haunt() {
-            Some(Haunt::Fire { .. }) => 2.4,
-            _ => 1.0,
-        };
-        let loses = match self.journey {
-            Journey::Docked(_) => COOLS_AT_A_STOP,
-            // A white fire eats twice as much.
-            _ if self.heat >= WHITE_HOT => COOLS * 2.2,
-            _ => COOLS,
-        };
-        self.heat = (self.heat - loses * eaten * dt).max(0.0);
     }
 
     // Bodies.
@@ -449,11 +480,8 @@ impl Run {
         } else {
             0.0
         };
-        let spike = if self.has_made(Recipe::Spike) {
-            3.0
-        } else {
-            0.0
-        };
+        let has_spike = self.me.gun().is_some_and(|held| held.has(Part::Spike));
+        let spike = if has_spike { 4.0 } else { 0.0 };
         (3.0 + edge + spike) * (1.0 + 0.5 * self.count(Perk::Hands) as f32)
     }
 
@@ -461,9 +489,42 @@ impl Run {
         if self.me.guns.iter().any(|held| held.gun == gun) {
             return;
         }
-        let loaded = gun.holds(self);
-        self.me.guns.push(Held { gun, loaded });
-        self.me.hand = self.me.guns.len() - 1;
+        self.me.guns.push(Held::full(gun));
+        if let Some(slot) = self.me.sling(Item::Gun(gun)) {
+            self.me.hand = slot;
+        }
+    }
+
+    pub fn take_flares(&mut self, count: u32) {
+        self.me.flares += count;
+        self.me.sling(Item::Flare);
+        if !self.known.contains(&Recipe::Flares) {
+            self.known.push(Recipe::Flares);
+        }
+    }
+
+    /// How many of a part there are, on weapons and off them.
+    pub fn count_part(&self, part: Part) -> usize {
+        let fitted = self.me.guns.iter().filter(|held| held.has(part)).count();
+        fitted + self.loose.iter().filter(|other| **other == part).count()
+    }
+
+    /// Fits a loose part to a weapon. What was in its place comes off.
+    pub fn fit(&mut self, gun: Gun, part: Part) -> bool {
+        let Some(index) = self.loose.iter().position(|other| *other == part) else {
+            return false;
+        };
+        let Some(held) = self.me.held_mut(gun) else {
+            return false;
+        };
+        let old = held.parts[part.place()].replace(part);
+        // A smaller magazine gives back what no longer fits.
+        let over = held.loaded.saturating_sub(held.holds());
+        held.loaded -= over;
+        self.rounds += over;
+        self.loose.remove(index);
+        self.loose.extend(old);
+        true
     }
 
     // Learning.
@@ -542,8 +603,20 @@ impl Run {
         if !recipe.can_be_repeated() && !self.has_made(recipe) {
             self.made.push(recipe);
         }
+        if self.pinned == Some(Wish::Make(recipe)) {
+            self.pinned = None;
+        }
+        if let Some(part) = recipe.part() {
+            self.loose.push(part);
+            // Onto the weapon in the hand, if there is nothing in that place yet.
+            if let Some(held) = self.me.gun()
+                && held.parts[part.place()].is_none()
+            {
+                self.fit(held.gun, part);
+            }
+        }
         match recipe {
-            Recipe::Flares => self.me.flares += 3,
+            Recipe::Flares => self.take_flares(3),
             _ => {
                 if let Some(gun) = recipe.gun() {
                     self.take_gun(gun);
@@ -637,7 +710,7 @@ impl Run {
 
     // The line.
 
-    /// Two or three stops lie ahead, never the one the train stands at.
+    /// Two stops lie ahead, never the one the train stands at.
     pub fn deal_forks(&mut self) {
         let here = match self.journey {
             Journey::Docked(stop) | Journey::Leg { to: stop, .. } => Some(stop),
@@ -651,7 +724,7 @@ impl Run {
         let trips = self.trips;
         self.forks = stops
             .into_iter()
-            .take(3)
+            .take(2)
             .map(|stop| Fork {
                 stop,
                 has_a_queue: trips >= 3 && self.rng.f32() < 0.22,
@@ -667,15 +740,17 @@ impl Run {
             to,
             left: LEG_SECONDS,
         };
+        let is_armed = !self.me.guns.is_empty();
+        self.rival.set_off(self.trips, is_armed);
     }
 
-    /// Something may have got in. The first stop is quiet, and the second never is.
+    /// Something may have got in, now and then. The first stops are quiet.
     fn finish_trip(&mut self) {
         self.trips += 1;
         let boards = match self.trips {
-            0 | 1 => false,
-            2 => true,
-            _ => self.rng.f32() < 0.5,
+            0..=2 => false,
+            3 => true,
+            _ => self.rng.f32() < 0.3,
         };
         if boards && self.intruder.is_none() {
             self.intruder = Some(Intruder::Aboard);
@@ -719,19 +794,31 @@ mod tests {
     }
 
     #[test]
-    fn a_white_fire_is_fast_and_does_not_last() {
+    fn a_part_goes_on_one_weapon_and_the_old_one_comes_off() {
         let mut run = run();
-        run.depart(Stop::Halt);
-        run.heat = 50.0;
-        let steady = run.pace();
-        run.cool_down(1.0);
-        let lost = 50.0 - run.heat;
-        run.heat = 100.0;
-        assert_eq!(run.pace(), 2.0 * steady);
-        run.cool_down(1.0);
-        assert!(100.0 - run.heat > 2.0 * lost);
-        run.heat = 0.0;
-        assert!(run.pace() < 0.5);
+        run.take_gun(Gun::Nailer);
+        run.take_gun(Gun::Scattergun);
+        let holds = run.me.gun().unwrap().holds();
+        run.finish_recipe(Recipe::Drum);
+        assert_eq!(run.me.gun().unwrap().holds(), 2 * holds);
+        assert!(!run.me.held_mut(Gun::Nailer).unwrap().has(Part::Drum));
+        run.finish_recipe(Recipe::Hot);
+        assert_eq!(run.loose, [Part::Hot], "its place is taken");
+        assert!(run.fit(Gun::Scattergun, Part::Hot));
+        assert_eq!(run.loose, [Part::Drum]);
+        assert_eq!(run.me.gun().unwrap().holds(), holds);
+    }
+
+    #[test]
+    fn what_goes_into_a_slot_changes_places_with_what_was_there() {
+        let mut run = run();
+        run.take_gun(Gun::Nailer);
+        run.take_flares(3);
+        run.me.assign(Item::Flare, 0);
+        assert_eq!(
+            run.me.slots,
+            [Some(Item::Flare), Some(Item::Gun(Gun::Nailer)), None]
+        );
     }
 
     #[test]

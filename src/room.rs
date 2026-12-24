@@ -1,6 +1,6 @@
 //! The train itself: its cars, and the things standing in them.
 
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     art::{
@@ -15,7 +15,7 @@ use crate::{
     lamps::{Soft, ThroughWindows},
     own::Own,
     ride::{Late, Ride},
-    run::{Belonging, Job, Run, Socket, WHITE_HOT},
+    run::{Belonging, Job, Run, Socket},
     stops::Hides,
     strangers::{Breed, new_stranger, spawn_stranger},
     traces::Embers,
@@ -117,6 +117,7 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
 
     for fixture in FIXTURES {
         commands.spawn((
+            Lever,
             crate::InRun,
             Shown {
                 car: fixture.car,
@@ -338,7 +339,7 @@ pub fn show_parts(
     for (shown, mut visibility) in &mut parts {
         let open = shown.car < run.cars_open;
         let visible = match shown.when {
-            When::ClosedFromOutside { lit } => !inside && lit == open,
+            When::ClosedFromOutside { lit } => !inside && lit == (open && run.is_lit(shown.car)),
             When::LockedFromInside => inside && !open,
             When::Inside => inside && open,
             When::InUse => open,
@@ -430,7 +431,11 @@ fn lay_on_the_bench(commands: &mut Commands, art: &Art, run: &Run, bench: Kind) 
     let Some((job, table)) = run.job(bench).zip(table) else {
         return;
     };
-    let planned = job.recipe.gun().map_or(Planned::Part, Planned::Gun);
+    let planned = match (job.recipe.gun(), job.recipe.part()) {
+        (Some(gun), _) => Planned::Gun(gun),
+        (_, Some(part)) => Planned::Fitting(part),
+        _ => Planned::Part,
+    };
     let look = planned.look();
     let pos = Pos {
         height: FLOOR + 23.0,
@@ -687,6 +692,27 @@ fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: I
     ));
 }
 
+/// Part of the train that shows how somebody has set it.
+#[derive(Component)]
+pub struct Lever;
+
+/// Wheels and switches look the way they are set.
+pub fn set_levers(
+    art: Res<Art>,
+    run: Res<Run>,
+    mut levers: Query<(&Action, &mut Sprite, &mut Anchor), With<Lever>>,
+) {
+    for (action, mut sprite, mut anchor) in &mut levers {
+        let look = match *action {
+            Action::Regulator => Look::Regulator(run.fire.notch),
+            Action::Heating(car) => Look::HeatingSwitch(run.fire.feeds[car].heating),
+            Action::Lamps(car) => Look::LampSwitch(run.fire.feeds[car].lamps),
+            _ => continue,
+        };
+        art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
+    }
+}
+
 /// The lamps swing across the car and a little along it.
 pub fn swing_lamps(ride: Res<Ride>, mut lamps: Query<(&Hangs, &mut Pos)>) {
     for (hangs, mut pos) in &mut lamps {
@@ -700,12 +726,12 @@ pub fn glow_with_the_fire(
     run: Res<Run>,
     mut fires: Query<(&mut Glow, &mut Visibility), With<Embers>>,
 ) {
-    let share = run.heat / 100.0;
-    let is_white = run.heat >= WHITE_HOT;
+    let share = run.fire.glow();
+    let is_white = share > 0.85;
     let is_wrong = matches!(run.haunt(), Some(Haunt::Fire { .. }));
     for (mut glow, mut visibility) in &mut fires {
         let aim = if run.is_burning() {
-            0.35 + 0.95 * share
+            0.3 + 1.0 * share + 0.5 * run.fire.pressure
         } else {
             0.0
         };

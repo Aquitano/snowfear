@@ -3,13 +3,16 @@
 use bevy::prelude::*;
 
 use crate::{
-    controls::Controls,
+    arms::{Gun, Item, Part},
+    art::Look,
+    controls::{Button, Controls},
     effects::{Banner, Say},
     furnish::{Placing, What},
+    goal::Wish,
     learn::Recipe,
+    loot::loot_look,
     player::Player,
-    rival::Radio,
-    run::{Job, Journey, Loot, Run, Screen},
+    run::{Job, Loot, Run, SLOTS, Screen},
     sound::{By, Cue, by},
     strangers::Stranger,
     train::{Cost, Kind},
@@ -23,11 +26,124 @@ pub enum MenuKind {
     Build,
     /// Three cards, one of them stays.
     Learn,
+    /// What the player and the train have.
+    Pack,
+    /// Everything that can be had, to pin one of it.
+    Recipes,
     Pause,
 }
 
 /// How many rows a page shows at once.
-pub const ROWS: usize = 6;
+pub const ROWS: usize = 7;
+
+/// Something on the page of the pack that can be picked.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Pocket {
+    /// Lies there with so many others of its kind. The first number is what the player carries.
+    Goods(Loot, u32, u32),
+    Item(Item),
+    /// Loose, and fits on the weapon in the hand.
+    Part(Part),
+    /// Worn or carried, and always in use.
+    Worn(Recipe),
+}
+
+impl Pocket {
+    pub fn look(self) -> Look {
+        match self {
+            Pocket::Goods(loot, ..) => loot_look(loot),
+            Pocket::Item(Item::Gun(gun)) => Look::Gun(gun),
+            Pocket::Item(Item::Flare) => Look::FlareStick,
+            Pocket::Part(part) => Look::Fitting(part),
+            Pocket::Worn(recipe) => recipe.look(),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Pocket::Goods(Loot::Coal, ..) => "Coal",
+            Pocket::Goods(Loot::Wood, ..) => "Wood",
+            Pocket::Goods(Loot::Scrap, ..) => "Scrap",
+            Pocket::Goods(..) => "Rounds",
+            Pocket::Item(Item::Gun(gun)) => gun.name(),
+            Pocket::Item(Item::Flare) => "Flares",
+            Pocket::Part(part) => part.recipe().name(),
+            Pocket::Worn(Recipe::Edge) => "Bar, sharpened",
+            Pocket::Worn(recipe) => recipe.name(),
+        }
+    }
+
+    /// What it is for, in one line.
+    pub fn about(self) -> &'static str {
+        match self {
+            Pocket::Goods(Loot::Coal, ..) => "Goes into the stove. One piece burns for 15 seconds.",
+            Pocket::Goods(Loot::Wood, ..) => {
+                "For building. In need it burns too, but not for long."
+            }
+            Pocket::Goods(Loot::Scrap, ..) => "For building, and for rounds at the press.",
+            Pocket::Goods(..) => "Every gun takes them.",
+            Pocket::Item(Item::Flare) => {
+                "Throw one with the left button. Nothing comes near while it burns."
+            }
+            Pocket::Item(Item::Gun(Gun::Nailer)) => Recipe::Nailer.about(),
+            Pocket::Item(Item::Gun(Gun::Scattergun)) => Recipe::Scattergun.about(),
+            Pocket::Item(Item::Gun(Gun::Longarm)) => Recipe::Longarm.about(),
+            Pocket::Item(Item::Gun(Gun::Organ)) => Recipe::Organ.about(),
+            Pocket::Part(part) => part.recipe().about(),
+            Pocket::Worn(recipe) => recipe.about(),
+        }
+    }
+}
+
+impl Run {
+    /// Everything on the page of the pack, in the order of its places: goods, then things that are
+    /// worn, then loose parts, then what fits into the quick slots.
+    pub fn pockets(&self) -> Vec<Pocket> {
+        let goods = [
+            (Loot::Coal, self.coal),
+            (Loot::Wood, self.wood),
+            (Loot::Scrap, self.scrap),
+            (Loot::Rounds, self.rounds),
+        ];
+        let goods = goods.map(|(loot, stored)| {
+            let carried = self.me.bag.iter().filter(|other| **other == loot).count();
+            Pocket::Goods(loot, carried as u32, stored)
+        });
+        let worn = [Recipe::Edge, Recipe::Coat, Recipe::Tin]
+            .into_iter()
+            .filter(|recipe| self.has_made(*recipe))
+            .map(Pocket::Worn);
+        let parts = self.loose.iter().map(|part| Pocket::Part(*part));
+        let flares = self
+            .known
+            .contains(&Recipe::Flares)
+            .then_some(Pocket::Item(Item::Flare));
+        let guns = self
+            .me
+            .guns
+            .iter()
+            .map(|held| Pocket::Item(Item::Gun(held.gun)));
+        goods
+            .into_iter()
+            .chain(worn)
+            .chain(parts)
+            .chain(flares)
+            .chain(guns)
+            .collect()
+    }
+
+    /// Lays something out on its bench to be made. What was put into the last one comes back.
+    pub fn lay_out(&mut self, recipe: Recipe) {
+        let new = Job {
+            recipe,
+            paid: Cost::default(),
+        };
+        if let Some(old) = self.job_mut(recipe.bench()).replace(new) {
+            self.wood += old.paid.wood;
+            self.scrap += old.paid.scrap;
+        }
+    }
+}
 
 #[derive(Resource, Default, Clone)]
 pub struct Menu {
@@ -61,7 +177,11 @@ impl Menu {
 
     /// The first row that is shown. A long list moves on with the cursor.
     pub fn first_row(&self) -> usize {
-        (self.cursor + 1).saturating_sub(ROWS)
+        match self.kind {
+            // Everything has a place of its own there.
+            Some(MenuKind::Pack) => 0,
+            _ => (self.cursor + 1).saturating_sub(ROWS),
+        }
     }
 
     /// What can be chosen on the open page.
@@ -84,7 +204,8 @@ pub struct MenuRow {
     pub label: String,
     /// Under the headings of the page.
     pub cells: [String; 3],
-    pub detail: &'static str,
+    pub detail: String,
+    pub look: Option<Look>,
     pub enabled: bool,
 }
 
@@ -92,24 +213,30 @@ impl MenuKind {
     pub fn title(self) -> &'static str {
         match self {
             MenuKind::Routes => "ROUTE",
-            MenuKind::Bench(Kind::Stand) => "GUN STAND",
+            MenuKind::Bench(Kind::Stand) => "GUN VICE",
             MenuKind::Bench(_) => "WORKBENCH",
             MenuKind::Build => "BUILD",
             MenuKind::Learn => "YOU LEARN",
+            MenuKind::Pack => "PACK",
+            MenuKind::Recipes => "RECIPES",
             MenuKind::Pause => "PAUSE",
         }
     }
 
     pub fn note(self, run: &Run) -> String {
         match self {
-            MenuKind::Routes => format!("{:.0} seconds ahead", run.rival.gap),
+            MenuKind::Routes => format!("Coal: {}", run.coal),
             MenuKind::Learn if run.trips == 0 && run.level == 1 => {
                 "You have been here before.".into()
             }
             MenuKind::Learn => format!("Level {}. Take one.", run.level),
-            MenuKind::Bench(_) | MenuKind::Build => {
+            MenuKind::Bench(_) | MenuKind::Build | MenuKind::Recipes => {
                 format!("Wood: {}  Scrap: {}", run.wood, run.scrap)
             }
+            MenuKind::Pack => match run.me.bag.len() {
+                0 => "Your bag is empty.".into(),
+                carried => format!("Bag: {carried} of {}", run.bag_size()),
+            },
             MenuKind::Pause => String::new(),
         }
     }
@@ -118,8 +245,8 @@ impl MenuKind {
         match self {
             MenuKind::Routes => ["coal", "wood", "scrap"],
             MenuKind::Bench(_) | MenuKind::Build => ["wood", "scrap", ""],
-            MenuKind::Learn => ["", "", " "],
-            MenuKind::Pause => [""; 3],
+            MenuKind::Recipes => ["wood", "scrap", " "],
+            MenuKind::Learn | MenuKind::Pack | MenuKind::Pause => [""; 3],
         }
     }
 }
@@ -140,89 +267,85 @@ fn recipes(run: &Run, bench: Kind) -> Vec<Recipe> {
     run.known
         .iter()
         .copied()
-        .filter(|recipe| recipe.bench() == bench && !run.has_made(*recipe))
+        .filter(|recipe| recipe.bench() == bench && run.can_use(*recipe))
         .collect()
 }
 
-fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
-    let plain = |label: &str, detail: &'static str| MenuRow {
+fn plain(label: impl Into<String>, detail: impl Into<String>) -> MenuRow {
+    MenuRow {
         label: label.into(),
         cells: default(),
-        detail,
+        detail: detail.into(),
+        look: None,
         enabled: true,
-    };
+    }
+}
+
+fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
     match kind {
-        MenuKind::Routes if matches!(run.journey, Journey::Leg { .. }) => vec![
-            plain("Leave it", "Keep driving."),
-            MenuRow {
-                enabled: !run.rival.is_called && run.rival.phase.is_none(),
-                ..plain("Blow the whistle", "It will hear you, and come at once.")
-            },
-        ],
         MenuKind::Routes => run
             .forks
             .iter()
             .map(|fork| {
                 let [coal, wood, scrap] = fork.stop.riches();
                 MenuRow {
-                    label: fork.stop.name().into(),
                     cells: [dots(coal), dots(wood), dots(scrap)],
-                    detail: if fork.has_a_queue {
-                        "Many tracks in the snow there. All of them end."
-                    } else {
-                        fork.stop.about()
-                    },
-                    enabled: true,
+                    ..plain(fork.stop.name(), fork.hint())
                 }
             })
             .collect(),
         MenuKind::Bench(bench) => {
             let recipes = recipes(run, bench);
             if recipes.is_empty() {
+                let why = match bench {
+                    Kind::Stand if run.me.guns.is_empty() => "You need a gun first.",
+                    _ => "The other train carries drawings of more.",
+                };
                 return vec![MenuRow {
                     enabled: false,
-                    ..plain(
-                        "Nothing to make",
-                        "Drawings are in the chests of the other train.",
-                    )
+                    ..plain("Nothing to make", why)
                 }];
             }
             recipes
                 .into_iter()
                 .map(|recipe| {
                     let is_lying_there = run.job(bench).is_some_and(|job| job.recipe == recipe);
+                    let name = recipe.name();
                     MenuRow {
-                        label: if is_lying_there {
-                            format!("{} (begun)", recipe.name())
-                        } else {
-                            recipe.name().into()
-                        },
                         cells: prices(recipe.cost()),
-                        detail: recipe.about(),
-                        enabled: true,
+                        look: Some(recipe.look()),
+                        ..plain(
+                            if is_lying_there {
+                                format!("{name} (begun)")
+                            } else {
+                                name.into()
+                            },
+                            recipe.about(),
+                        )
                     }
                 })
                 .collect()
         }
         MenuKind::Build => {
-            let found = run
-                .unpacked
-                .iter()
-                .map(|kind| plain(kind.make().title, kind.make().about));
+            let found = run.unpacked.iter().map(|kind| MenuRow {
+                look: Some(kind.make().look),
+                ..plain(kind.make().title, kind.make().about)
+            });
             let plans = run.plans.iter().map(|&kind| {
                 let make = kind.make();
                 // A second watchdog is always welcome.
                 let is_there =
                     kind != Kind::Watchdog && run.belongings.iter().any(|thing| thing.kind == kind);
+                let about = if is_there {
+                    "You have one."
+                } else {
+                    make.about
+                };
                 MenuRow {
-                    label: make.title.into(),
                     cells: prices(make.cost),
-                    detail: if is_there {
-                        "You have one."
-                    } else {
-                        make.about
-                    },
+                    look: Some(make.look),
                     enabled: !is_there,
+                    ..plain(make.title, about)
                 }
             });
             found.chain(plans).collect()
@@ -231,10 +354,47 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .cards
             .iter()
             .map(|card| MenuRow {
-                cells: [String::new(), String::new(), card.kind().into()],
-                ..plain(&format!("{}\n{}", card.name(), card.about()), "")
+                cells: [card.kind().into(), String::new(), String::new()],
+                ..plain(card.name(), card.about())
             })
             .collect(),
+        MenuKind::Pack => run
+            .pockets()
+            .into_iter()
+            .map(|pocket| MenuRow {
+                look: Some(pocket.look()),
+                ..plain(pocket.name(), pocket.about())
+            })
+            .collect(),
+        MenuKind::Recipes => {
+            let known = run.wishes().into_iter().map(|wish| {
+                let is_pinned = run.pinned == Some(wish);
+                let mut cells = prices(wish.cost(run));
+                cells[2] = match (is_pinned, wish.is_affordable(run)) {
+                    (true, _) => "pinned",
+                    (_, true) => "enough",
+                    _ => "",
+                }
+                .into();
+                MenuRow {
+                    cells,
+                    look: Some(wish.look()),
+                    ..plain(
+                        wish.name(run),
+                        format!("{} Made {}.", wish.about(), wish.place()),
+                    )
+                }
+            });
+            let unknown = run.unknown_recipes().len();
+            let rest = (unknown > 0).then(|| MenuRow {
+                enabled: false,
+                ..plain(
+                    format!("{unknown} more you do not know"),
+                    "Drawings are in the chests of the other train, and some come with a level.",
+                )
+            });
+            known.chain(rest).collect()
+        }
         MenuKind::Pause => vec![plain("Keep going", ""), plain("Give up", "End this round.")],
     }
 }
@@ -278,13 +438,23 @@ pub fn use_menu(
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut radio: MessageWriter<Radio>,
     mut screen: ResMut<NextState<Screen>>,
     mut player: Single<&mut Player>,
 ) {
+    let wants_pack = controls.of(Button::Pack).just;
     let Some(kind) = menu.kind else {
-        if controls.pause && player.placing.is_none() {
-            menu.open(MenuKind::Pause, &run);
+        let opens = match (controls.pause, wants_pack) {
+            _ if player.placing.is_some() => None,
+            (true, _) => Some(MenuKind::Pause),
+            // Whoever has pinned nothing most likely looks for something to pin.
+            (_, true) if run.pinned.is_none() && !run.wishes().is_empty() => {
+                Some(MenuKind::Recipes)
+            }
+            (_, true) => Some(MenuKind::Pack),
+            _ => None,
+        };
+        if let Some(kind) = opens {
+            menu.open(kind, &run);
             cues.write(by(Cue::MenuOpen));
         }
         return;
@@ -293,11 +463,21 @@ pub fn use_menu(
     let mouse = &controls.mouse;
     // Nobody gets away from a lesson, and somebody who is pushed does not read on.
     let may_close = kind != MenuKind::Learn;
-    let closes = controls.pause || mouse.clicked && mouse.beside;
+    let is_pack = matches!(kind, MenuKind::Pack | MenuKind::Recipes);
+    let closes = controls.pause || mouse.clicked && mouse.beside || is_pack && wants_pack;
     let is_torn_away = player.dazed > 0.0 && kind != MenuKind::Pause;
     if may_close && (closes || is_torn_away) {
         menu.kind = None;
         cues.write(by(Cue::MenuClose));
+        return;
+    }
+    if is_pack && controls.turn != 0 {
+        let other = match kind {
+            MenuKind::Pack => MenuKind::Recipes,
+            _ => MenuKind::Pack,
+        };
+        menu.open(other, &run);
+        cues.write(by(Cue::MenuMove));
         return;
     }
     let rows = menu.rows(&run);
@@ -313,7 +493,11 @@ pub fn use_menu(
     // Keys and mouse mean the rows that are shown.
     let first = menu.first_row();
     let is_a_row = |row: &usize| *row < rows.len();
-    let by_digit = controls.digit.map(|digit| first + digit).filter(is_a_row);
+    let by_digit = controls
+        .digit
+        .filter(|_| kind != MenuKind::Pack)
+        .map(|digit| first + digit)
+        .filter(is_a_row);
     if let Some(row) = by_digit {
         menu.cursor = row;
     }
@@ -323,6 +507,17 @@ pub fn use_menu(
     {
         menu.cursor = row;
         cues.write(by(Cue::MenuMove));
+    }
+    if kind == MenuKind::Pack
+        && let Some(slot) = controls.digit.filter(|slot| *slot < SLOTS)
+    {
+        if let Some(Pocket::Item(item)) = run.pockets().get(menu.cursor).copied() {
+            run.me.assign(item, slot);
+            cues.write(by(Cue::Loaded));
+        } else {
+            cues.write(by(Cue::MenuRefuse));
+        }
+        return;
     }
     let clicked = mouse.clicked && under_mouse.is_some();
     if by_digit.is_none() && !clicked && !controls.confirm {
@@ -337,14 +532,19 @@ pub fn use_menu(
     }
     cues.write(by(Cue::MenuConfirm));
     let row = menu.cursor;
+    if kind == MenuKind::Pack {
+        if let Some(pocket) = run.pockets().get(row).copied() {
+            use_pocket(&mut run, pocket, &mut say);
+        }
+        return;
+    }
     menu.kind = None;
     match kind {
-        MenuKind::Routes if matches!(run.journey, Journey::Leg { .. }) => {
-            if row == 1 {
-                run.rival.is_called = true;
-                cues.write(by(Cue::Whistle));
-                radio.write(Radio::Called);
-            }
+        MenuKind::Pack => {}
+        MenuKind::Recipes => {
+            let wish = run.wishes().get(row).copied();
+            run.pinned = wish.filter(|wish| run.pinned != Some(*wish));
+            run.has_pinned = true;
         }
         MenuKind::Routes => {
             let Some(fork) = run.forks.get(row).copied() else {
@@ -358,22 +558,10 @@ pub fn use_menu(
             let Some(recipe) = recipes(&run, bench).get(row).copied() else {
                 return;
             };
-            let old = run.job(bench);
-            if old.is_some_and(|job| job.recipe == recipe) {
-                return;
-            }
-            // What was put into the last one comes back.
-            if let Some(Job { paid, .. }) = old {
-                run.wood += paid.wood;
-                run.scrap += paid.scrap;
-            }
-            *run.job_mut(bench) = Some(Job {
-                recipe,
-                paid: Cost::default(),
-            });
-            cues.write(by(Cue::Chalk));
-            if run.wood + run.scrap > 0 {
-                say.write(Say::new("Click the bench to drop the pieces in."));
+            run.pinned = Some(Wish::Make(recipe));
+            if run.job(bench).is_none_or(|job| job.recipe != recipe) {
+                run.lay_out(recipe);
+                cues.write(by(Cue::Chalk));
             }
         }
         MenuKind::Build => {
@@ -381,6 +569,9 @@ pub fn use_menu(
                 None => What::Unpacked(run.unpacked[row]),
                 Some(plan) => What::Plan(run.plans[plan]),
             };
+            if let What::Plan(kind) = what {
+                run.pinned = Some(Wish::Build(kind));
+            }
             player.placing = Some(Placing::new(what));
         }
         MenuKind::Learn => {
@@ -398,14 +589,27 @@ pub fn use_menu(
     }
 }
 
-impl Run {
-    /// What lies in the stores, for the numbers on top.
-    pub fn stored(&self, loot: Loot) -> u32 {
-        match loot {
-            Loot::Coal => self.coal,
-            Loot::Wood => self.wood,
-            Loot::Scrap => self.scrap,
-            _ => self.rounds,
+/// Takes a weapon in the hand, or fits a part to the one that is there.
+fn use_pocket(run: &mut Run, pocket: Pocket, say: &mut MessageWriter<Say>) {
+    match pocket {
+        Pocket::Item(item) => {
+            let slot = run.me.slots.iter().position(|other| *other == Some(item));
+            match slot {
+                Some(slot) => run.me.hand = slot,
+                None => {
+                    let hand = run.me.hand;
+                    run.me.assign(item, hand);
+                }
+            }
+            run.me.loading = 0.0;
         }
+        Pocket::Part(part) => {
+            let Some(held) = run.me.gun() else {
+                say.write(Say::new("Take a gun into the hand first."));
+                return;
+            };
+            run.fit(held.gun, part);
+        }
+        Pocket::Goods(..) | Pocket::Worn(_) => {}
     }
 }

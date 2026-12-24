@@ -8,7 +8,6 @@ use crate::{
         palette::*,
         raster::{mix, tone},
     },
-    journey::{TUNNEL, TUNNEL_SECONDS},
     run::{Journey, LEG_SECONDS, Run},
     sky::daylight,
     stops::Stop,
@@ -29,8 +28,8 @@ pub fn blank_strip() -> Image {
 pub struct Chase;
 
 const CHASE: UVec2 = UVec2::new(96, 9);
-/// A gap of this many seconds fills the strip.
-const SHOWN: f32 = 120.0;
+/// A gap of this many metres fills the strip.
+const SHOWN: f32 = 400.0;
 const CAR: i32 = 7;
 
 pub fn blank_chase() -> Image {
@@ -45,8 +44,7 @@ pub fn draw_chase(
     mut drawn: Local<Option<(i32, usize)>>,
 ) {
     const OWN: i32 = 5 * CAR;
-    let is_close = run.rival.phase.is_some() || run.rival.is_here;
-    let gap = if is_close { 0.0 } else { run.rival.gap };
+    let gap = run.rival.distance().unwrap_or(SHOWN);
     let room = (CHASE.x as i32 - OWN - 2) as f32;
     let nose = (room * (1.0 - (gap / SHOWN).min(1.0).sqrt())) as i32 + 3;
     let cars = run.rival.cars;
@@ -102,13 +100,9 @@ pub fn draw_course(
             return (if is_rim { IRON[0] } else { LAMPLIGHT[1] }, 255);
         }
         let share = at.x as f32 / (SIZE.x - 1) as f32;
-        let seconds_left = LEG_SECONDS * (1.0 - share);
-        let in_tunnel = (seconds_left - TUNNEL).abs() < TUNNEL_SECONDS / 2.0;
         match at.y {
-            2 | 3 if in_tunnel => (tone(&STONE, 2.0), 255),
             4 | 8 => (IRON[0], 255),
             5..=7 if at.x == 0 || at.x == SIZE.x as i32 - 1 => (IRON[0], 255),
-            5..=7 if in_tunnel => (0x020305, 255),
             5..=7 => {
                 let hour = run.hour + (share - share_done) * to.hours();
                 let light = (daylight(hour) * 6.0).round() / 6.0;

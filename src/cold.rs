@@ -7,7 +7,7 @@ use crate::{
     ground::Ground,
     iso::Pos,
     journey::Motion,
-    learn::Perk,
+    learn::{Perk, Recipe},
     player::Player,
     run::{Ending, Journey, Run},
     sky::daylight,
@@ -15,17 +15,22 @@ use crate::{
     train::car_at,
 };
 
-/// Lost each second in the open, by day.
-const COLD_PER_SECOND: f32 = 0.5;
-const NIGHT_COLD: f32 = 1.4;
-const STORM_COLD: f32 = 1.7;
-const SHELTERED_COLD: f32 = 0.5;
-const LINED_COLD: f32 = 0.66;
-const WARM_UP_PER_SECOND: f32 = 7.0;
+/// Lost each second in the open, by day. It is what ends a trip outside, after a bit less than a
+/// minute without any help.
+const COLD_PER_SECOND: f32 = 1.3;
+const NIGHT_COLD: f32 = 1.3;
+const STORM_COLD: f32 = 1.5;
+const SHELTERED_COLD: f32 = 0.6;
+const LINED_COLD: f32 = 0.7;
+const COAT_COLD: f32 = 0.75;
+/// How long the tin stays warm, and what the cold can do to somebody who carries it.
+pub const TIN_LASTS: f32 = 25.0;
+const TIN_COLD: f32 = 0.1;
+const WARM_UP_PER_SECOND: f32 = 9.0;
 /// Aboard while something else is in there too.
 const WARM_UP_IN_DANGER: f32 = 1.2;
 /// In the train without a fire.
-const UNHEATED_PER_SECOND: f32 = 1.1;
+const UNHEATED_PER_SECOND: f32 = 0.8;
 /// A wound does not let anybody get warm, not even aboard.
 const BLEEDS_PER_SECOND: f32 = 0.7;
 
@@ -105,8 +110,12 @@ pub fn feel_the_cold(
             (true, _) => -UNHEATED_PER_SECOND,
             (_, true) => -BLEEDS_PER_SECOND,
             _ if player.is_threatened => WARM_UP_IN_DANGER,
+            _ if run.has_made(Recipe::Stove) => 2.0 * WARM_UP_PER_SECOND,
             _ => WARM_UP_PER_SECOND,
         };
+        if !is_cold && run.has_made(Recipe::Tin) {
+            run.me.tin = TIN_LASTS;
+        }
     } else {
         let is_sheltered =
             ground.deck.is_none() && ground.indoors.contains(&pos.tile.floor().as_ivec2());
@@ -123,12 +132,16 @@ pub fn feel_the_cold(
             None => Air::Open,
         };
         let coats = run.count(Perk::Coat) as i32;
+        let is_tin_warm = run.me.tin > 0.0;
+        run.me.tin = (run.me.tin - dt).max(0.0);
         exposure.per_second = by_a_fire.unwrap_or(
             -COLD_PER_SECOND
                 * NIGHT_COLD.lerp(1.0, daylight(run.hour))
                 * only_if(is_stormy, STORM_COLD)
                 * only_if(is_sheltered, SHELTERED_COLD)
                 * LINED_COLD.powi(coats)
+                * only_if(run.has_made(Recipe::Coat), COAT_COLD)
+                * only_if(is_tin_warm, TIN_COLD)
                 * only_if(run.me.is_wounded, 1.8),
         );
     }
@@ -146,7 +159,7 @@ pub fn feel_the_cold(
         exposure.worst = stage;
         let line = match stage {
             Stage::Warm | Stage::Chilled => return,
-            Stage::Freezing => "Your hands are stiff. Get warm.",
+            Stage::Freezing => "Your hands are stiff. Go in and get warm.",
             Stage::Numb => "You can't feel your feet.",
         };
         say.write(Say::new(line));

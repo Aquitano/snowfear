@@ -26,6 +26,7 @@ use crate::{
     },
     iso::{Layer, Pos, drawn_tile},
     lamps::{Lamps, MAX_LAMPS, Shade},
+    player::Torso,
     ride::{Late, Ride},
     view::{Focus, Mood},
 };
@@ -172,7 +173,7 @@ pub fn map_surroundings(
             Has<Late>,
             &InheritedVisibility,
         ),
-        Without<Shade>,
+        (Without<Shade>, Without<Torso>),
     >,
     mut drawn: Local<(Vec<Stamp>, Vec3)>,
 ) {

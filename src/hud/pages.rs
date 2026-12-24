@@ -3,35 +3,35 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, INK, REFUSED, TEXT, cap, choice, enamel::Plate, ink, key_of, legend,
-    lettering, placed, put,
+    ACCENT, DIM, Font, INK, REFUSED, TEXT, cap, choice,
+    enamel::Plate,
+    ink, key_of, legend, lettering,
+    line::{self, LineMap},
+    pack::tab,
+    placed, put,
 };
 use crate::{
+    art::Art,
     menu::{Menu, MenuKind, MenuRow, ROWS},
     run::{Run, Screen},
     sound::{By, Cue},
 };
 
-const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 72.0];
+const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 40.0];
+const WIDTH: f32 = 290.0;
 const REFUSAL_SHOWS: f32 = 0.35;
-const CONTROLS: [&[(&str, &str)]; 3] = [
+const CONTROLS: [&[(&str, &str)]; 4] = [
     &[
-        ("WASD", "move"),
-        ("CLICK", "shoot, feed"),
-        ("RIGHT", "swing the bar"),
-    ],
-    &[
-        ("E", "use"),
+        ("WASD", "walk"),
         ("SPACE", "dash"),
-        ("R", "load"),
-        ("X", "next gun"),
+        ("E", "everything the hands do"),
     ],
     &[
-        ("B", "build"),
-        ("F", "flare"),
-        ("Q", "drop the bag"),
-        ("M", ""),
+        ("LEFT", "use what is in your hand"),
+        ("RIGHT", "strike with the bar"),
     ],
+    &[("1", ""), ("2", ""), ("3", "quick slots"), ("R", "load")],
+    &[("B", "build"), ("TAB", "pack and recipes"), ("M", "")],
 ];
 
 /// A row or card that the mouse can point at.
@@ -54,6 +54,16 @@ pub enum Part {
     Headings,
     /// Gone from pages that do not need it.
     Column(usize),
+    /// The line with the ways on.
+    Map,
+    /// The other page that lies behind this one.
+    PackTab,
+    Picture(usize),
+    /// Keeps the names in line, whatever the pictures are like.
+    PictureFrame,
+    /// Under the name of a stop.
+    Hint,
+    Detail,
 }
 
 #[derive(Component, Clone, Copy)]
@@ -63,7 +73,10 @@ pub enum Line {
     Heading(usize),
     Label(usize),
     Cell(usize, usize),
+    Hint(usize),
     Detail,
+    /// What the key does with a row.
+    Choice,
 }
 
 /// Pages are only there while one is open. Nodes cost time even when nobody sees them.
@@ -72,17 +85,20 @@ pub fn turn_page(
     font: Res<Font>,
     menu: Res<Menu>,
     screen: Res<State<Screen>>,
+    mut images: ResMut<Assets<Image>>,
     backdrop: Option<Single<Entity, With<Backdrop>>>,
 ) {
-    let is_open = menu.is_open() && *screen.get() != Screen::Over;
+    // The pack and the cards of a level have pages of their own.
+    let is_table = !matches!(menu.kind, None | Some(MenuKind::Pack | MenuKind::Learn));
+    let is_open = is_table && *screen.get() != Screen::Over;
     match backdrop {
         Some(backdrop) if !is_open => commands.entity(*backdrop).despawn(),
-        None if is_open => spawn_pages(&mut commands, &font),
+        None if is_open => spawn_pages(&mut commands, &font, images.add(line::blank())),
         _ => {}
     }
 }
 
-fn spawn_pages(commands: &mut Commands, font: &Font) {
+fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
     commands
         .spawn((
             Backdrop,
@@ -115,6 +131,8 @@ fn spawn_pages(commands: &mut Commands, font: &Font) {
                         ..default()
                     })
                     .with_children(|head| {
+                        head.spawn((Part::PackTab, Node::default()))
+                            .with_children(|other| tab(other, font, "PACK", false));
                         head.spawn((
                             Plate::Sign.node(),
                             Node {
@@ -125,6 +143,15 @@ fn spawn_pages(commands: &mut Commands, font: &Font) {
                         .with_child((Line::Title, ink(font, "", INK)));
                         head.spawn((Line::Note, lettering(font, "", 1.0, DIM)));
                     });
+                    page.spawn((
+                        Part::Map,
+                        LineMap,
+                        ImageNode::new(map),
+                        Node {
+                            margin: UiRect::vertical(px(3)),
+                            ..default()
+                        },
+                    ));
                     spawn_table(page, font);
                     page.spawn((
                         Part::Controls,
@@ -139,7 +166,16 @@ fn spawn_pages(commands: &mut Commands, font: &Font) {
                         ..default()
                     })
                     .with_children(|hints| {
-                        choice(hints, font, "E", "choose", DIM);
+                        hints
+                            .spawn(Node {
+                                align_items: AlignItems::Center,
+                                column_gap: px(3),
+                                ..default()
+                            })
+                            .with_children(|pick| {
+                                cap(pick, font, "E");
+                                pick.spawn((Line::Choice, lettering(font, "", 1.0, DIM)));
+                            });
                         hints
                             .spawn((Part::Back, Node::default()))
                             .with_children(|back| choice(back, font, "ESC", "back", DIM));
@@ -175,7 +211,7 @@ pub fn spawn_controls(parent: &mut ChildSpawnerCommands, font: &Font) {
 
 fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
     let columns = || Node {
-        width: px(270),
+        width: px(WIDTH),
         padding: UiRect::axes(px(3), px(1)),
         align_items: AlignItems::Center,
         column_gap: px(5),
@@ -212,8 +248,39 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
             table
                 .spawn((Pick(index), Plate::Row { lit: false }.node(), columns()))
                 .with_children(|row| {
-                    cap(row, font, ["1", "2", "3", "4", "5", "6"][index]);
-                    row.spawn((Line::Label(index), lettering(font, "", 1.0, TEXT)));
+                    row.spawn((
+                        Part::PictureFrame,
+                        Node {
+                            width: px(24),
+                            justify_content: JustifyContent::Center,
+                            ..default()
+                        },
+                    ))
+                    .with_child((
+                        Part::Picture(index),
+                        ImageNode::default(),
+                        Node {
+                            max_width: px(24),
+                            max_height: px(14),
+                            ..default()
+                        },
+                    ));
+                    row.spawn(Node {
+                        flex_direction: FlexDirection::Column,
+                        ..default()
+                    })
+                    .with_children(|words| {
+                        words.spawn((Line::Label(index), lettering(font, "", 1.0, TEXT)));
+                        words.spawn((
+                            Part::Hint,
+                            Line::Hint(index),
+                            lettering(font, "", 1.0, DIM),
+                            Node {
+                                max_width: px(170),
+                                ..default()
+                            },
+                        ));
+                    });
                     row.spawn(space());
                     for column in 0..CELL_WIDTHS.len() {
                         row.spawn((Part::Column(column), cell(column))).with_child((
@@ -224,10 +291,11 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
                 });
         }
         table.spawn((
+            Part::Detail,
             Line::Detail,
             lettering(font, "", 1.0, DIM),
             Node {
-                width: px(270),
+                width: px(WIDTH),
                 margin: UiRect::top(px(3)),
                 padding: UiRect::horizontal(px(3)),
                 min_height: px(24),
@@ -241,9 +309,10 @@ pub fn fill_pages(
     time: Res<Time<Real>>,
     run: Res<Run>,
     menu: Res<Menu>,
+    art: Res<Art>,
     mut cues: MessageReader<By>,
     mut refused: Local<f32>,
-    mut parts: Query<(&Part, &mut Node), Without<Pick>>,
+    mut parts: Query<(&Part, &mut Node, Option<&mut ImageNode>), Without<Pick>>,
     mut picks: Query<(&Pick, &mut Node, &mut Plate)>,
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
 ) {
@@ -254,13 +323,29 @@ pub fn fill_pages(
     let rows = menu.rows(&run);
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
     let first = menu.first_row();
-    for (part, mut node) in &mut parts {
+    let is_a_route = menu.kind == Some(MenuKind::Routes);
+    for (part, mut node, picture) in &mut parts {
         let visible = match part {
             Part::Table => true,
-            Part::Back => menu.kind != Some(MenuKind::Learn),
+            Part::Back => true,
             Part::Controls => menu.kind == Some(MenuKind::Pause),
             Part::Headings => !headings[1].is_empty(),
             Part::Column(column) => !headings[*column].is_empty(),
+            Part::Map => is_a_route,
+            Part::PackTab => menu.kind == Some(MenuKind::Recipes),
+            Part::PictureFrame => rows.iter().any(|row| row.look.is_some()),
+            Part::Hint => is_a_route,
+            Part::Detail => !is_a_route,
+            Part::Picture(index) => {
+                let look = rows.get(first + index).and_then(|row| row.look);
+                if let (Some(look), Some(mut picture)) = (look, picture) {
+                    let image = art.image(look);
+                    if picture.image != image {
+                        picture.image = image;
+                    }
+                }
+                look.is_some()
+            }
         };
         super::show(&mut node, visible);
     }
@@ -286,7 +371,18 @@ pub fn fill_pages(
             Line::Heading(column) => headings[column].into(),
             Line::Detail => rows
                 .get(menu.cursor)
-                .map_or(String::new(), |row| row.detail.into()),
+                .map_or(String::new(), |row| row.detail.clone()),
+            Line::Hint(index) => rows
+                .get(first + index)
+                .map_or(String::new(), |row| row.detail.clone()),
+            Line::Choice => match kind {
+                MenuKind::Recipes => "pin or unpin",
+                MenuKind::Routes => "go there",
+                MenuKind::Build => "draw it",
+                MenuKind::Bench(_) => "lay it on the bench",
+                _ => "choose",
+            }
+            .into(),
             Line::Label(index) => {
                 let index = first + index;
                 let Some(row) = rows.get(index) else { continue };
@@ -303,3 +399,6 @@ pub fn fill_pages(
         put(&mut text, words);
     }
 }
+
+/// Draws the ways on, on the page of routes.
+pub use line::draw_line as draw_route;

@@ -6,6 +6,8 @@ mod controls;
 mod dread;
 mod effects;
 mod feed;
+mod fire;
+mod flare;
 mod frost;
 mod furnish;
 mod goal;
@@ -49,9 +51,10 @@ use bevy::{
     window::WindowResolution,
 };
 
-use art::Art;
+use art::{Art, figures::Figures};
 use controls::Controls;
 use legacy::Legacy;
+use rival::Rival;
 use run::{Run, Screen};
 use steps::Step;
 use stops::Stop;
@@ -106,13 +109,15 @@ fn main() {
             hud::write_readouts,
             hud::offer_prompts,
             hud::pointer::light_caps,
-            hud::count_stock,
             hud::fill_bars,
             hud::course::draw_course,
             hud::course::draw_chase,
             hud::pages::turn_page,
             hud::pages::fill_pages,
-            hud::show_gun,
+            hud::pages::draw_route,
+            hud::pack::show_pack,
+            hud::cards::show_cards,
+            hud::show_icons,
         )
             .chain()
             .after(steps::run_steps),
@@ -145,6 +150,7 @@ fn rules(app: &mut App) {
         .init_resource::<own::Own>()
         .init_resource::<effects::Effects>()
         .init_resource::<effects::Banner>()
+        .init_resource::<Figures>()
         .init_resource::<dread::Dread>()
         .init_resource::<feed::Feeding>()
         .init_resource::<loot::Chance>()
@@ -168,7 +174,9 @@ fn rules(app: &mut App) {
         .add_systems(
             OnEnter(Screen::Title),
             (
-                art::draw_everything.run_if(not(resource_exists::<Art>)),
+                (art::draw_everything, art::take_in_figures)
+                    .chain()
+                    .run_if(not(resource_exists::<Art>)),
                 journey::reset,
                 deal_anew,
                 art::draw_crew.run_if(resource_exists::<Assets<Image>>),
@@ -208,6 +216,7 @@ fn rules(app: &mut App) {
                     menu::offer_lessons,
                     furnish::furnish,
                     interact::use_target,
+                    interact::work_at_the_boiler,
                     interact::break_the_wall,
                     blood::work_at_stove,
                     rival::cut_loose,
@@ -218,14 +227,14 @@ fn rules(app: &mut App) {
                     feed::fly,
                     feed::finish,
                     arms::swing,
+                    arms::change_hands,
                     arms::shoot,
-                    player::light_flare,
-                    loot::drop_the_bag,
+                    flare::throw_flare,
                 )
                     .chain(),
                 (
                     player::walk,
-                    player::burn_flares,
+                    flare::burn_flares,
                     arms::keep_watch,
                     arms::fly_bullets,
                     strangers::hunt,
@@ -241,7 +250,7 @@ fn rules(app: &mut App) {
                     rival::speak,
                     dread::haunt_the_ride,
                     dread::knock,
-                    journey::burn_down,
+                    fire::burn,
                     cold::feel_the_cold,
                     journey::finish,
                 )
@@ -257,7 +266,7 @@ fn rules(app: &mut App) {
                 ride::feel_the_rails,
                 room::arrange_belongings,
                 room::swing_lamps,
-                room::glow_with_the_fire,
+                (room::glow_with_the_fire, room::set_levers).chain(),
                 // Once more, so that the prompts show what the keys will find in the next step.
                 interact::pick_target.run_if(in_state(Screen::Playing)),
                 own::look_after_own,
@@ -280,7 +289,7 @@ fn rules(app: &mut App) {
                     .chain(),
                 (effects::move_particles, effects::fade_clouds).chain(),
                 (journey::set_mood, frost::creep).chain(),
-                scenery::pass_by,
+                (scenery::pass_by, scenery::pass_tunnel).chain(),
                 scenery::repeat_ground,
                 scenery::smoke,
                 stops::see_through,
@@ -321,13 +330,14 @@ fn build_world(
 }
 
 /// Seconds until the first stop, enough to find the stove.
-const FIRST_RIDE: f32 = 17.0;
+const FIRST_RIDE: f32 = 19.0;
 
 fn start_run(
     mut commands: Commands,
     controls: Res<Controls>,
     again: Option<Res<Again>>,
     mut run: ResMut<Run>,
+    mut motion: ResMut<journey::Motion>,
     mut screen: ResMut<NextState<Screen>>,
 ) {
     let is_new = controls.confirm || again.is_some();
@@ -335,7 +345,7 @@ fn start_run(
     let begin = match (is_new, controls.digit) {
         (true, _) => Run::new,
         (_, Some(1)) => Run::new_later,
-        (_, Some(2)) => Run::new_last,
+        (_, Some(2)) => Run::new_hunted,
         _ => return,
     };
     // Whoever stood on the title page sets off.
@@ -343,11 +353,15 @@ fn start_run(
     *run = begin(seed, legacy);
     run.skins = skins;
     run.depart(if is_new { Stop::Halt } else { Stop::Post });
+    if controls.digit == Some(2) {
+        run.rival = Rival::new(legacy).close_by(2, 1);
+    }
     if let run::Journey::Leg { left, .. } = &mut run.journey
         && is_new
     {
         *left = FIRST_RIDE;
     }
+    motion.speed = if is_new { 0.0 } else { motion.speed };
     screen.set(if is_new {
         Screen::Opening
     } else {

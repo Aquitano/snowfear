@@ -7,26 +7,22 @@ use crate::{
     art::{Art, models::FLOOR},
     controls::{Button, Controls},
     effects::{Banner, Effects, Say, flash, ring, spray},
-    interact::Action,
+    goal::Wish,
+    interact::Target,
     iso::{Layer, Nudge, Pos},
     loot::{Chance, drop_loot, loot_look},
     menu::Menu,
-    mouse::Aim,
     player::Player,
     rival::Radio,
     run::{Loot, Run, Socket},
     sound::{By, Cue, by},
-    strangers::{Breed, Stranger, new_stranger, spawn_stranger},
+    strangers::{Breed, new_stranger, spawn_stranger},
     train::{Cost, Kind, TRAIN_WIDTH, car_start},
 };
 
-/// How far a piece can be thrown.
-const ARM: f32 = 2.5;
-/// Seconds between two pieces while the button stays down, at first and at best.
-const SLOWEST: f32 = 0.2;
-const FASTEST: f32 = 0.075;
-/// The pointer means what is this close to it, whatever else is going on.
-const MEANT: f32 = 1.15;
+/// Seconds between two pieces while the key stays down, at first and at best.
+const SLOWEST: f32 = 0.24;
+const FASTEST: f32 = 0.085;
 
 /// What takes pieces.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -66,31 +62,15 @@ pub fn throw(commands: &mut Commands, art: &Art, flying: Flying) {
     ));
 }
 
-/// What the player could feed now, for the prompt and the outline.
+/// What the key has been feeding since it went down.
 #[derive(Resource, Default, Clone, Copy, PartialEq, Debug)]
 pub struct Feeding {
-    pub mouth: Option<(Mouth, Vec2)>,
+    mouth: Option<Mouth>,
+    /// What went into the fire first. Nobody means to burn wood after the last coal.
+    fuel: Option<Loot>,
     /// Pieces thrown without letting go.
     streak: u32,
     wait: f32,
-}
-
-/// Everything unfinished, and where it is.
-fn mouths(run: &Run, fire: Option<Vec2>) -> Vec<(Mouth, Vec2)> {
-    let mut mouths: Vec<(Mouth, Vec2)> = fire.map(|at| (Mouth::Fire, at)).into_iter().collect();
-    for thing in run.belongings.iter().filter(|thing| !thing.is_lifted) {
-        mouths.push((Mouth::Socket(Socket::Thing(thing.id)), thing.tile()));
-        if matches!(thing.kind, Kind::Workbench | Kind::Stand) {
-            mouths.push((Mouth::Socket(Socket::Job(thing.kind)), thing.tile()));
-        }
-    }
-    let door = Vec2::new(2.0, car_start(run.cars_open) - 1.0);
-    mouths.push((Mouth::Socket(Socket::Door), door));
-    mouths.retain(|(mouth, _)| match mouth {
-        Mouth::Fire => true,
-        Mouth::Socket(socket) => run.project(*socket).is_some(),
-    });
-    mouths
 }
 
 fn on_the_way(flying: &Query<&Flying>, mouth: Mouth) -> Cost {
@@ -107,10 +87,11 @@ fn on_the_way(flying: &Query<&Flying>, mouth: Mouth) -> Cost {
 }
 
 /// The next piece something takes, if there is one in the stores. The error is what is missing.
-fn next_piece(run: &Run, mouth: Mouth, coming: Cost) -> Result<Loot, Option<&'static str>> {
+pub fn next_piece(run: &Run, mouth: Mouth, coming: Cost) -> Result<Loot, Option<&'static str>> {
     match mouth {
         Mouth::Fire if !run.can_stoke() => Err(None),
         Mouth::Fire if run.coal > 0 => Ok(Loot::Coal),
+        Mouth::Fire if run.wood > 0 => Ok(Loot::Wood),
         Mouth::Fire => Err(Some("No coal left.")),
         Mouth::Socket(socket) => {
             let (cost, paid) = run.project(socket).ok_or(None)?;
@@ -132,66 +113,45 @@ pub fn feed(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    aim: Res<Aim>,
     menu: Res<Menu>,
     controls: Res<Controls>,
     mut run: ResMut<Run>,
     mut feeding: ResMut<Feeding>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    player: Single<(&mut Player, &Pos)>,
-    fires: Query<(&Pos, &Action)>,
-    strangers: Query<(&Stranger, &Pos)>,
+    player: Single<(&mut Player, &Pos, &Target)>,
     flying: Query<&Flying>,
 ) {
-    let (mut player, pos) = player.into_inner();
-    let fire = fires
-        .iter()
-        .find(|(_, action)| **action == Action::Stove)
-        .map(|(at, _)| at.tile);
-    let is_able = player.aboard
-        && player.placing.is_none()
-        && player.leap.is_none()
-        && player.dazed == 0.0
-        && !menu.is_open();
-    let is_in_danger = strangers
-        .iter()
-        .any(|(other, at)| other.is_awake() && other.aboard && at.tile.distance(pos.tile) < 5.0);
-    let mouth = mouths(&run, fire)
-        .into_iter()
-        .filter(|_| is_able)
-        .filter(|(_, at)| at.distance(pos.tile) < ARM)
-        .filter_map(|(mouth, at)| {
-            let from_pointer = aim.at.map(|aim| aim.distance(at));
-            let is_meant = from_pointer.is_some_and(|away| away < MEANT);
-            let ahead = (at - pos.tile).normalize_or_zero().dot(player.facing);
-            let score = from_pointer.unwrap_or(at.distance(pos.tile) - ahead);
-            // In a fight the click is for the fight.
-            (is_meant || !is_in_danger && ahead > 0.1).then_some((mouth, at, score))
-        })
-        .min_by(|a, b| a.2.total_cmp(&b.2))
-        .map(|(mouth, at, _)| (mouth, at));
-    feeding.mouth = mouth;
+    let (mut player, pos, target) = player.into_inner();
+    let is_able =
+        player.leap.is_none() && player.placing.is_none() && player.dazed == 0.0 && !menu.is_open();
     feeding.wait = (feeding.wait - time.delta_secs()).max(0.0);
-    let click = controls.of(Button::Fire);
-    if !click.held {
-        feeding.streak = 0;
-        feeding.wait = 0.0;
+    let key = controls.of(Button::Use);
+    if key.just {
+        *feeding = Feeding {
+            mouth: target.mouth,
+            ..default()
+        };
+    }
+    if !key.held || !is_able {
+        *feeding = Feeding::default();
         return;
     }
-    // A click that began with something else stays with it.
-    if player.busy || !click.just && feeding.streak == 0 {
-        return;
-    }
-    player.busy = feeding.streak > 0 || mouth.is_some();
-    let Some((mouth, at)) = mouth.filter(|_| feeding.wait == 0.0) else {
+    // The key stays with what it began with, and does nothing else once that is done.
+    let Some(mouth) = feeding.mouth.filter(|mouth| target.mouth == Some(*mouth)) else {
         return;
     };
+    player.busy = true;
+    player.reach = 0.2;
+    if feeding.wait > 0.0 {
+        return;
+    }
+    let at = target.at;
     let coming = on_the_way(&flying, mouth);
     let loot = match next_piece(&run, mouth, coming) {
         Ok(loot) => loot,
         Err(missing) => {
-            if click.just
+            if key.just
                 && let Some(missing) = missing
             {
                 cues.write(by(Cue::MenuRefuse));
@@ -200,11 +160,14 @@ pub fn feed(
             return;
         }
     };
+    if mouth == Mouth::Fire && *feeding.fuel.get_or_insert(loot) != loot {
+        return;
+    }
     if let Some(stock) = run.stock(loot) {
         *stock -= 1;
     }
     let share = match mouth {
-        Mouth::Fire => run.heat / 100.0,
+        Mouth::Fire => run.fire.fuel / run.most_fuel(),
         Mouth::Socket(socket) => run.project(socket).map_or(1.0, |(cost, paid)| {
             let whole = (cost.wood + cost.scrap) as f32;
             (paid.wood + paid.scrap + coming.wood + coming.scrap + 1) as f32 / whole
@@ -278,7 +241,7 @@ pub fn fly(
                 cues.write(By(Cue::Counted, piece.pitch));
             }
             Lands::In(Mouth::Fire) => {
-                run.stoke();
+                run.stoke(piece.loot == Loot::Coal);
                 cues.write(By(Cue::Stoked, piece.pitch));
                 effects.jolt(1.0);
                 let hot = Color::srgb(1.0, 0.6, 0.2);
@@ -328,6 +291,9 @@ pub fn finish(
                 };
                 let make = thing.kind.make();
                 banner.show(make.title, make.about);
+                if run.pinned == Some(Wish::Build(thing.kind)) {
+                    run.pinned = None;
+                }
                 if thing.kind == Kind::Press && !run.has_made_any_round() {
                     run.rounds += 12;
                 }
@@ -358,6 +324,9 @@ pub fn finish(
                 run.cars_open += 1;
                 run.door_paid = Cost::default();
                 run.lessons += 1;
+                if run.pinned == Some(Wish::Door) {
+                    run.pinned = None;
+                }
                 embers = 4;
                 cues.write(by(Cue::CarOpens));
                 let start = car_start(run.cars_open - 1);
@@ -366,7 +335,10 @@ pub fn finish(
                     drop_loot(&mut commands, &art, &mut chance, loot, inside, None);
                 }
                 if run.cars_open == 2 {
-                    banner.show("Car 2", "The last crew left something here.");
+                    banner.show(
+                        "Car 2",
+                        "Its heating and lamps eat coal. The switches are inside.",
+                    );
                     if run.still_out_there().contains(&Kind::Radio) {
                         run.unpacked.push(Kind::Radio);
                     }

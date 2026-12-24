@@ -20,6 +20,7 @@ use crate::{
     own::Own,
     relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
     sky::Sky,
+    train::CARS,
 };
 
 const SCREEN: RenderLayers = RenderLayers::layer(1);
@@ -68,7 +69,7 @@ pub struct Glow {
     pub flicker: f32,
     /// Height above the entity in pixels, for lights without a halo.
     pub lift: f32,
-    /// Goes out in tunnels.
+    /// Gets its light from the boiler, like the car it is in.
     pub in_train: bool,
     /// Lit air around the lamp itself.
     pub halo: Option<Halo>,
@@ -87,8 +88,10 @@ pub struct Mood {
     pub sky: Sky,
     /// Light without a source in roofed places.
     pub indoors: Vec3,
-    /// 1 = every lamp in the train is out.
+    /// How far into a tunnel the train is.
     pub tunnel: f32,
+    /// How bright the lamps of each car are, 0 to 1.
+    pub lamps: [f32; CARS],
     /// Frost creeping in from the screen edges, 0 to 1.
     pub cold: f32,
     /// 1 = black screen.
@@ -104,6 +107,7 @@ impl Default for Mood {
             sky: Sky::default(),
             indoors: Vec3::ZERO,
             tunnel: 0.0,
+            lamps: [0.0; CARS],
             cold: 0.0,
             fade: 1.0,
             shake: 0.0,

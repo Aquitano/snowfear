@@ -275,9 +275,10 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         // The lit air around a lamp hangs in the plane of the lamp, behind whatever is closer.
         let from_lamp = screen - vec2<f32>(source.place.x - source.place.y, (source.place.x + source.place.y) * 0.5 - source.place.z);
         let near_lamp = dot(from_lamp, from_lamp) < source.halo.x * source.halo.x;
-        if near_lamp && height < source.place.z - from_lamp.y * 0.67 + 9.0 {
+        if near_lamp {
+            let closer = height - (source.place.z - from_lamp.y * 0.67 + 9.0);
             let glare = 1.0 - length(from_lamp) / source.halo.x;
-            air += source.color.rgb * source.halo.y * glare * glare * glare;
+            air += source.color.rgb * source.halo.y * glare * glare * glare * (1.0 - smoothstep(-5.0, 5.0, closer));
         }
 
         // Walls keep light in or out. What falls through the windows is a light of its own.

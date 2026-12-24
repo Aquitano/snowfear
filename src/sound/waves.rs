@@ -108,6 +108,9 @@ impl Sound {
                     Cue::Roars,
                     Cue::Whistle,
                     Cue::Uncoupled,
+                    Cue::BoilerWarns,
+                    Cue::BoilerBursts,
+                    Cue::BoilerVents,
                 ]
                 .map(Sound::Cue),
             )
@@ -766,7 +769,80 @@ impl Cue {
                     hiss(412, 0.6, 260.0, 0.8, |t| pluck(t, 0.02, 0.12)),
                 ),
             ]),
+            Cue::LampsCatch => layer([
+                (0.0, 0.7, latch(1.3)),
+                (0.12, 0.5, knock(880.0)),
+                (
+                    0.2,
+                    0.35,
+                    strike(&[(1240.0, 0.18, 1.0), (1866.0, 0.1, 0.4)]),
+                ),
+            ]),
+            Cue::WheelTurns => layer([
+                (
+                    0.0,
+                    0.5,
+                    creak(522, 0.26, &[(1370.0, 14.0), (2280.0, 18.0)], |t| {
+                        110.0 - 80.0 * t
+                    }),
+                ),
+                (0.2, 1.0, latch(0.8)),
+                (0.22, 0.6, thud(96.0, 0.05)),
+            ]),
+            Cue::ValveOpens => layer([
+                (
+                    0.0,
+                    0.5,
+                    creak(520, 0.35, &[(1370.0, 14.0), (2280.0, 18.0)], |t| {
+                        60.0 + 60.0 * t
+                    }),
+                ),
+                (
+                    0.25,
+                    1.0,
+                    hiss(521, 0.8, 2500.0, 0.6, |t| pluck(t, 0.06, 0.2)),
+                ),
+            ]),
+            Cue::BoilerVents => layer([
+                (0.0, 0.8, latch(0.7)),
+                (
+                    0.05,
+                    1.0,
+                    hiss(546, 2.0, 2900.0, 0.5, |t| pluck(t, 0.03, 0.6)),
+                ),
+                (
+                    0.05,
+                    0.5,
+                    hiss(547, 1.6, 420.0, 0.7, |t| pluck(t, 0.05, 0.4)),
+                ),
+            ]),
+            // Three short cries of a whistle that nobody pulls.
+            Cue::BoilerWarns => {
+                let mut throat = Filter::new(1900.0, 6.0);
+                let mut noise = Noise::new(548);
+                let mut phase = 0.0;
+                render(1.35, |t| {
+                    let at = t % 0.45;
+                    let strength = (at / 0.03).min(1.0) * ((0.32 - at) / 0.06).clamp(0.0, 1.0);
+                    phase = (phase + (1480.0 + 220.0 * at) / RATE as f32) % 1.0;
+                    let tone = (TAU * phase).sin() + 0.4 * (TAU * phase * 2.0).sin();
+                    (tone * 0.5 + throat.band(noise.next()) * 1.4) * strength
+                })
+            }
+            Cue::BoilerBursts => layer([
+                (0.0, 1.0, thud(48.0, 0.26)),
+                (0.0, 0.9, steel_on_steel(0.6)),
+                (0.0, 0.7, splinters(549, 0.6)),
+                (
+                    0.03,
+                    1.0,
+                    hiss(545, 3.0, 3100.0, 0.5, |t| pluck(t, 0.02, 1.1)),
+                ),
+                (0.5, 0.6, sigh(2.4)),
+            ]),
             Cue::FireOut => layer([
+                (0.3, 0.7, thud(40.0, 0.3)),
+                (0.1, 0.6, coupler(0.7)),
                 (0.0, 1.0, sigh(1.1)),
                 (
                     0.5,

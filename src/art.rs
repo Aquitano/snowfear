@@ -1,12 +1,15 @@
 mod arsenal;
+mod boiler;
 pub mod crew;
 mod district;
+pub mod figures;
 mod halts;
 mod hull;
 mod leftovers;
 pub mod models;
 pub mod palette;
 pub mod raster;
+mod tunnel;
 mod wilds;
 
 use std::collections::HashMap;
@@ -14,7 +17,8 @@ use std::collections::HashMap;
 use bevy::{prelude::*, sprite::Anchor, sprite::SpriteAlphaMode};
 
 use crate::{
-    arms::Gun,
+    arms::{Gun, Part as Fitting},
+    fire::Notch,
     iso,
     relief::Footprints,
     run::Run,
@@ -25,10 +29,12 @@ use crate::{
 pub use district::{
     BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, MAIN_LENGTH, MainPart, PORTAL_LEG, Part,
 };
+use figures::{Figures, Half};
 pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
 use models::*;
 use palette::*;
 use raster::{Model, Ramp, blend, clouds, ground, mix, noise, tone};
+pub use tunnel::{HALF as TUNNEL_HALF, PIECE as TUNNEL_PIECE};
 pub use wilds::{CONTAINER_HALF, WIRE_PIECES};
 
 /// Every picture the game can show.
@@ -157,6 +163,14 @@ pub enum Look {
         load: u8,
         bar: bool,
     },
+    /// Legs or upper body of somebody who has been drawn.
+    Figure {
+        skin: Skin,
+        half: Half,
+        direction: u8,
+    },
+    /// A drawn gun, held towards one of eight directions.
+    Carried(Gun, u8),
     Stranger {
         direction: u8,
         frame: u8,
@@ -191,6 +205,18 @@ pub enum Look {
     Stump,
     /// Something small that is being made.
     Part,
+    /// Something that fits on a gun.
+    Fitting(Fitting),
+    Bar,
+    Tin,
+    /// The far wall of a tunnel with the mountain above it, the cut near side, and its ends.
+    TunnelWall(u8),
+    TunnelEdge,
+    TunnelMouth(Part),
+    Regulator(Notch),
+    SteamValve,
+    HeatingSwitch(bool),
+    LampSwitch(bool),
     Gun(Gun),
     /// Something that is only drawn so far.
     Plan(Planned),
@@ -213,6 +239,7 @@ pub enum Look {
 pub enum Planned {
     Thing(Kind),
     Gun(Gun),
+    Fitting(Fitting),
     Part,
 }
 
@@ -223,6 +250,7 @@ impl Planned {
             .map(Planned::Thing)
             .into_iter()
             .chain(Gun::ALL.map(Planned::Gun))
+            .chain(Fitting::ALL.map(Planned::Fitting))
             .chain([Planned::Part])
     }
 
@@ -231,6 +259,7 @@ impl Planned {
         match self {
             Planned::Thing(kind) => kind.make().look,
             Planned::Gun(gun) => Look::Gun(gun),
+            Planned::Fitting(part) => Look::Fitting(part),
             Planned::Part => Look::Part,
         }
     }
@@ -309,6 +338,10 @@ impl Art {
         Self(looks.map(|look| (look, blank.clone())).collect())
     }
 
+    pub fn has(&self, look: Look) -> bool {
+        self.0.contains_key(&look)
+    }
+
     pub fn image(&self, look: Look) -> Handle<Image> {
         self.0[&look].image.clone()
     }
@@ -348,6 +381,23 @@ impl Art {
         sprite.custom_size = Some(Vec2::new(size.x, height));
         let anchor = iso::anchor_at(origin - Vec2::Y * hidden, Vec2::new(size.x, height));
         (sprite, anchor)
+    }
+
+    /// The upper or lower part of a person, cut at this height above the floor.
+    pub fn cut_person(&self, look: Look, waist: f32, is_upper: bool) -> (Sprite, Anchor) {
+        let Picture { origin, size, .. } = self.0[&look];
+        let cut = (origin.y - waist).clamp(0.0, size.y);
+        let (top, bottom) = if is_upper { (0.0, cut) } else { (cut, size.y) };
+        let (mut sprite, _) = self.sprite(look);
+        sprite.rect = Some(Rect::new(
+            0.0,
+            top * crew::FINE,
+            size.x * crew::FINE,
+            bottom * crew::FINE,
+        ));
+        let shown = Vec2::new(size.x, bottom - top);
+        sprite.custom_size = Some(shown);
+        (sprite, iso::anchor_at(origin - Vec2::Y * top, shown))
     }
 
     /// The area a picture covers around the place of its entity, with y upwards. Its sides are
@@ -487,8 +537,20 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Drawing, arsenal::drawing()),
         (Look::Stump, arsenal::stump()),
         (Look::Part, arsenal::part()),
+        (Look::TunnelWall(0), tunnel::wall(0)),
+        (Look::TunnelWall(1), tunnel::wall(1)),
+        (Look::TunnelEdge, tunnel::edge()),
+        (Look::Bar, boiler::bar()),
+        (Look::Tin, boiler::tin()),
+        (Look::SteamValve, boiler::steam_valve()),
         (Look::Scorch, scorch()),
     ];
+    models.extend(Notch::ALL.map(|notch| (Look::Regulator(notch), boiler::regulator(notch))));
+    models.extend(Fitting::ALL.map(|part| (Look::Fitting(part), boiler::fitting(part))));
+    for is_on in [false, true] {
+        models.push((Look::HeatingSwitch(is_on), boiler::heating_switch(is_on)));
+        models.push((Look::LampSwitch(is_on), boiler::lamp_switch(is_on)));
+    }
     for number in 1..=TRAIN_CARS {
         for lit in [false, true] {
             models.push((
@@ -509,6 +571,7 @@ fn all_models() -> Vec<(Look, Model)> {
     for part in Part::ALL {
         models.push((Look::Portal(part), district::portal(part)));
         models.push((Look::CoalBridge(part), district::coal_bridge(part)));
+        models.push((Look::TunnelMouth(part), tunnel::mouth(part)));
     }
     models.extend((0..WIRE_PIECES).map(|piece| {
         let wires = wilds::wires(piece, MAST_SPACING * 16.0);
@@ -601,7 +664,47 @@ pub fn draw_crew(
             });
             art.0.insert(look, picture.clone());
         }
+        let Some(sheet) = figures::sheet(*skin) else {
+            continue;
+        };
+        for half in Half::all() {
+            for direction in 0..8 {
+                let look = Look::Figure {
+                    skin: *skin,
+                    half,
+                    direction,
+                };
+                let picture = drawn(figures::half(&sheet, half, direction), &mut images);
+                if let Half::Legs(_) = half {
+                    footprints.insert(picture.image.id(), crew::stand_in().footprint());
+                }
+                art.0.insert(look, picture);
+            }
+        }
     }
+}
+
+fn drawn((image, origin): (Image, Vec2), images: &mut Assets<Image>) -> Picture {
+    Picture {
+        size: image.size_f32(),
+        image: images.add(image),
+        origin,
+        paint: Paint::Solid,
+    }
+}
+
+/// Reads what somebody has drawn, if anybody has.
+pub fn take_in_figures(
+    mut commands: Commands,
+    mut art: ResMut<Art>,
+    mut images: ResMut<Assets<Image>>,
+) {
+    for (gun, direction, image, grip) in figures::weapons() {
+        let picture = drawn((image, grip), &mut images);
+        art.0.insert(Look::Carried(gun, direction), picture);
+    }
+    let figures: Figures = figures::read_figures();
+    commands.insert_resource(figures);
 }
 
 pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands) {

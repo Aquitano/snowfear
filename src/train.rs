@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Look, models::FLOOR},
+    fire::Notch,
     interact::Action,
     iso::Pos,
 };
@@ -383,16 +384,43 @@ pub struct Fixture {
     pub tiles: &'static [(i32, i32)],
 }
 
-pub static FIXTURES: &[Fixture] = &[Fixture {
-    car: 0,
-    look: Look::RouteTable,
-    at: Pos::new(3.4, 0.6, FLOOR),
-    action: Action::RouteTable,
-    tiles: &[(3, 0)],
-}];
+const fn on_a_wall(car: usize, look: Look, x: f32, y: f32, action: Action) -> Fixture {
+    Fixture {
+        car,
+        look,
+        at: Pos::new(x, car as f32 * CAR_PITCH + y, FLOOR),
+        action,
+        tiles: &[],
+    }
+}
 
-/// Tiles that stay free: the doorstep with the way to it, and the seat between stove and route table.
-pub const KEPT_FREE: [IVec2; 4] = [
+/// The first car has no switches, since the stove itself warms and lights it.
+pub static FIXTURES: &[Fixture] = &[
+    Fixture {
+        car: 0,
+        look: Look::RouteTable,
+        at: Pos::new(3.4, 0.6, FLOOR),
+        action: Action::RouteTable,
+        tiles: &[(3, 0)],
+    },
+    on_a_wall(
+        0,
+        Look::Regulator(Notch::Normal),
+        2.3,
+        0.08,
+        Action::Regulator,
+    ),
+    on_a_wall(0, Look::SteamValve, 0.08, 1.75, Action::Valve),
+    on_a_wall(1, Look::HeatingSwitch(true), 0.55, 0.1, Action::Heating(1)),
+    on_a_wall(1, Look::LampSwitch(true), 3.45, 0.1, Action::Lamps(1)),
+    on_a_wall(2, Look::HeatingSwitch(true), 0.55, 0.1, Action::Heating(2)),
+    on_a_wall(2, Look::LampSwitch(true), 3.45, 0.1, Action::Lamps(2)),
+];
+
+/// Tiles that stay free: the place at the valve, the doorstep with the way to it, and the seat
+/// between stove and route table.
+pub const KEPT_FREE: [IVec2; 5] = [
+    IVec2::new(0, 1),
     IVec2::new(3, 7),
     IVec2::new(2, 7),
     IVec2::new(3, 1),

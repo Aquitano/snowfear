@@ -5,15 +5,10 @@ use bevy::prelude::*;
 use super::enamel::draw;
 use crate::{
     art::{palette::*, raster::Ramp, raster::tone},
-    cold::{Air, Stage},
+    cold::Stage,
     own::Own,
     run::{Run, Screen},
-    strangers::Stranger,
 };
-
-/// Around the gauge and what is written next to it.
-#[derive(Component)]
-pub struct WarmthPanel;
 
 #[derive(Component)]
 pub struct Dial;
@@ -23,8 +18,6 @@ const MARKS: [f32; 3] = [15.0, 35.0, 60.0];
 /// A loss of this much at once is a bite, not the weather.
 const BITE: f32 = 3.0;
 const BITE_SHOWS: f32 = 0.5;
-const STAYS_WHEN_WELL: f32 = 1.5;
-const STAYS_AFTER_A_LOSS: f32 = 4.0;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 struct Reading {
@@ -40,10 +33,8 @@ struct Reading {
 #[derive(Default)]
 pub struct Watch {
     warmth: f32,
-    limit: f32,
     lost_from: f32,
     bitten: f32,
-    stays: f32,
     drawn: Option<Reading>,
 }
 
@@ -52,10 +43,8 @@ pub fn show_warmth(
     run: Res<Run>,
     screen: Res<State<Screen>>,
     own: Res<Own>,
-    strangers: Query<&Stranger>,
     mut images: ResMut<Assets<Image>>,
     mut dial: Single<(&ImageNode, &mut UiTransform), With<Dial>>,
-    mut panel: Single<&mut Node, With<WarmthPanel>>,
     mut watch: Local<Watch>,
 ) {
     let dt = time.delta_secs();
@@ -63,7 +52,6 @@ pub fn show_warmth(
     if *screen.get() != Screen::Playing {
         *watch = Watch {
             warmth: run.warmth_share(),
-            limit,
             ..default()
         };
         return;
@@ -76,27 +64,6 @@ pub fn show_warmth(
     watch.bitten = (watch.bitten - dt).max(0.0);
     if watch.bitten == 0.0 {
         watch.lost_from = (watch.lost_from - 60.0 * dt).max(run.warmth_share());
-    }
-
-    let outside = !own.player.aboard;
-    let in_danger = strangers
-        .iter()
-        .any(|stranger| stranger.aboard && stranger.is_awake());
-    watch.stays = (watch.stays - dt).max(0.0);
-    if outside || in_danger || change < 0.0 || run.warmth_share() < 100.0 * (limit - 0.1) / limit {
-        watch.stays = watch.stays.max(STAYS_WHEN_WELL);
-    }
-    if limit < watch.limit || outside && limit < watch.limit {
-        watch.stays = STAYS_AFTER_A_LOSS;
-    }
-    watch.limit = limit;
-    let display = if watch.stays > 0.0 {
-        Display::Flex
-    } else {
-        Display::None
-    };
-    if panel.display != display {
-        panel.display = display;
     }
 
     let shake = if watch.bitten > 0.0 {
@@ -134,20 +101,9 @@ pub fn show_warmth(
         alarm: numb && (time.elapsed_secs() * 3.0) as i32 % 2 == 0,
     };
     watch.warmth = run.warmth_share();
-    if watch.stays > 0.0 && watch.drawn != Some(reading) {
+    if watch.drawn != Some(reading) {
         watch.drawn = Some(reading);
         let _ = images.insert(picture.image.id(), reading.draw());
-    }
-}
-
-pub fn air_word(air: Air) -> &'static str {
-    match air {
-        Air::Aboard => "On the train",
-        Air::Unheated => "No heat in here",
-        Air::ByAFire => "By the fire",
-        Air::Sheltered => "Out of the wind",
-        Air::Open => "Open wind",
-        Air::Storm => "Storm",
     }
 }
 

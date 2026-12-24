@@ -38,6 +38,8 @@ pub struct Scene {
     pub work: Option<Work>,
     /// How hot the stove is, 0 to 1.
     pub heat: f32,
+    /// How close the boiler is to bursting, 0 to 1.
+    pub pressure: f32,
     pub strangers: Vec<Walker>,
 }
 
@@ -156,7 +158,7 @@ impl Director {
             (
                 0.3 + 0.15 * scene.tunnel,
                 0.08 + 0.35 * scene.tunnel,
-                0.035 * (1.0 - moving),
+                0.035 * (1.0 - moving) + 0.5 * scene.pressure.powi(2),
             )
         } else {
             (
@@ -214,7 +216,10 @@ impl Director {
                     0.8 + 0.25 * moving,
                 ),
             ),
-            (Bed::Steam, Level::new(steam, side, 1.0 + 0.6 * moving)),
+            (
+                Bed::Steam,
+                Level::new(steam, side, 1.0 + 0.6 * moving + 0.5 * scene.pressure),
+            ),
             (Bed::Fire, source(scene.fire, 0.12 + 0.36 * scene.heat, 7.0)),
             (Bed::Flare, source(scene.flare, 0.4, 14.0)),
             (Bed::Wind, Level::new(wind, -wide, low)),
@@ -406,6 +411,10 @@ fn loudness(cue: Cue) -> f32 {
         Cue::MenuMove => 0.07,
         Cue::MenuOpen | Cue::MenuClose | Cue::MenuConfirm | Cue::MenuRefuse => 0.13,
         Cue::LookAt | Cue::RadioSpeaks => 0.2,
+        Cue::WheelTurns => 0.55,
+        Cue::LampsCatch | Cue::ValveOpens => 0.6,
+        Cue::BoilerWarns | Cue::BoilerVents => 0.85,
+        Cue::BoilerBursts => 1.25,
         Cue::Counted | Cue::Loads | Cue::Clicks | Cue::Chalk => 0.35,
         Cue::FireOut | Cue::Swing | Cue::Dashes | Cue::Taken | Cue::EmberTaken => 0.4,
         Cue::PickUp | Cue::Found | Cue::Drop | Cue::Loaded | Cue::Leaps | Cue::Stoked => 0.5,

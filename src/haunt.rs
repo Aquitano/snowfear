@@ -92,7 +92,7 @@ impl Run {
                 .is_some_and(|thing| !thing.is_lifted && thing.car() == car),
             _ => false,
         };
-        is_drained || !self.is_burning()
+        is_drained || !self.is_heated(car)
     }
 
     /// What happens in the dark of a tunnel. `is_seen` tells which places somebody would notice.
@@ -355,6 +355,7 @@ mod tests {
         let mut run = Run::new(seed, Legacy::default());
         run.trips = 2;
         run.coal = 20;
+        run.fire = crate::fire::Fire::burning(60.0);
         run.intruder = Some(Intruder::Aboard);
         for (kind, x, y) in [
             (Kind::Chair, 2, 4),

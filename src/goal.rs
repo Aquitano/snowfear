@@ -1,17 +1,134 @@
-//! The one thing to do next, and where.
+//! What the player wants to have next. They pick it on the page of recipes, and only that one is on
+//! the screen.
 
 use crate::{
+    art::Look,
+    cold::Stage,
     interact::Action,
     learn::Recipe,
-    run::{Journey, Run, Socket},
-    train::{CARS, Kind},
+    run::{Journey, Loot, Run, Socket},
+    train::{CARS, Cost, Kind},
 };
 
-#[derive(Default, PartialEq, Debug)]
-pub struct Goal {
-    pub line: String,
-    /// Marked on the first trips.
-    pub place: Option<Action>,
+/// Something that can be pinned.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Wish {
+    Build(Kind),
+    Make(Recipe),
+    /// The next car.
+    Door,
+}
+
+impl Wish {
+    pub fn name(self, run: &Run) -> String {
+        match self {
+            Wish::Build(kind) => kind.make().title.into(),
+            Wish::Make(recipe) => recipe.name().into(),
+            Wish::Door => format!("Open car {}", (run.cars_open + 1).min(CARS)),
+        }
+    }
+
+    pub fn about(self) -> &'static str {
+        match self {
+            Wish::Build(kind) => kind.make().about,
+            Wish::Make(recipe) => recipe.about(),
+            Wish::Door => "More room, and whatever is behind the door.",
+        }
+    }
+
+    pub fn cost(self, run: &Run) -> Cost {
+        match self {
+            Wish::Build(kind) => kind.make().cost,
+            Wish::Make(recipe) => recipe.cost(),
+            Wish::Door => run.door_cost(),
+        }
+    }
+
+    /// Where the pieces go in.
+    pub fn place(self) -> &'static str {
+        match self {
+            Wish::Build(_) => "in the train, key B",
+            Wish::Make(recipe) => match recipe.bench() {
+                Kind::Stand => "at the gun vice",
+                _ => "at the workbench",
+            },
+            Wish::Door => "at its door",
+        }
+    }
+
+    pub fn look(self) -> Look {
+        match self {
+            Wish::Build(kind) => kind.make().look,
+            Wish::Make(recipe) => recipe.look(),
+            Wish::Door => Look::CarDoor,
+        }
+    }
+
+    /// What has been put in already.
+    fn paid(self, run: &Run) -> Cost {
+        match self {
+            Wish::Build(kind) => run
+                .belongings
+                .iter()
+                .find(|thing| thing.kind == kind && !thing.is_built())
+                .map_or(Cost::default(), |thing| thing.paid),
+            Wish::Make(recipe) => run
+                .job(recipe.bench())
+                .filter(|job| job.recipe == recipe)
+                .map_or(Cost::default(), |job| job.paid),
+            Wish::Door => run.door_paid,
+        }
+    }
+
+    /// How many pieces of wood and scrap there are for it, on the player and at home, and how many
+    /// it takes.
+    pub fn pieces(self, run: &Run) -> [(Loot, u32, u32); 2] {
+        let (cost, paid) = (self.cost(run), self.paid(run));
+        let there = |loot: Loot, stored: u32, paid: u32, cost: u32| {
+            let carried = run.me.bag.iter().filter(|other| **other == loot).count() as u32;
+            (loot, (paid + stored + carried).min(cost), cost)
+        };
+        [
+            there(Loot::Wood, run.wood, paid.wood, cost.wood),
+            there(Loot::Scrap, run.scrap, paid.scrap, cost.scrap),
+        ]
+    }
+
+    pub fn is_affordable(self, run: &Run) -> bool {
+        self.pieces(run)
+            .iter()
+            .all(|(_, there, cost)| there == cost)
+    }
+}
+
+impl Run {
+    /// The pinned thing for the train, as long as nobody has drawn it.
+    pub fn pinned_plan(&self) -> Option<Kind> {
+        match self.pinned {
+            Some(Wish::Build(kind)) => self
+                .belongings
+                .iter()
+                .all(|thing| thing.kind != kind || kind == Kind::Watchdog && thing.is_built())
+                .then_some(kind),
+            _ => None,
+        }
+    }
+
+    /// Everything the player knows how to get and does not have yet.
+    pub fn wishes(&self) -> Vec<Wish> {
+        let builds = self
+            .plans
+            .iter()
+            .filter(|kind| **kind == Kind::Watchdog || !self.has_built(**kind))
+            .map(|kind| Wish::Build(*kind));
+        let makes = self
+            .known
+            .iter()
+            .filter(|recipe| self.can_use(**recipe))
+            .map(|recipe| Wish::Make(*recipe));
+        let door = (self.cars_open < CARS && self.has_built(Kind::Workbench)).then_some(Wish::Door);
+        builds.chain(door).chain(makes).collect()
+    }
 }
 
 /// What something unfinished still takes, in words.
@@ -24,87 +141,43 @@ pub fn missing(run: &Run, socket: Socket) -> Option<String> {
     })
 }
 
-pub fn goal(run: &Run, aboard: bool) -> Goal {
-    let to = |line: &str, place: Action| Goal {
-        line: line.into(),
-        place: (run.trips < 3).then_some(place),
-    };
-    let only = |line: String| Goal { line, place: None };
-    if run.is_lied_to {
-        return only("Turn around.".into());
-    }
-    if run.rival.phase.is_some() {
-        return match (run.rival.is_beside(), aboard) {
-            (true, false) if run.rival.is_last() => only("Kill him.".into()),
-            (true, false) => Goal {
-                line: "Cut the last car loose. Then jump back.".into(),
-                place: Some(Action::Coupling),
-            },
-            (true, true) if run.rival.is_last() => only("He is over there. Kill him.".into()),
-            (true, true) => to("Hold them off, or jump over.", Action::StepOut),
-            _ => only("Get ready.".into()),
-        };
-    }
-    if aboard && run.me.is_wounded {
-        return Goal {
-            line: "You bleed. Hold E at the stove.".into(),
-            place: Some(Action::Stove),
-        };
-    }
-    let unfinished = run
-        .belongings
-        .iter()
-        .find(|thing| !thing.is_built())
-        .map(|thing| (thing.kind.make().name, Socket::Thing(thing.id)))
-        .or_else(|| {
-            [Kind::Workbench, Kind::Stand]
-                .into_iter()
-                .find_map(|bench| {
-                    let job = run.job(bench)?;
-                    Some((job.recipe.name(), Socket::Job(bench)))
-                })
-        })
-        .and_then(|(name, socket)| Some((name.to_lowercase(), missing(run, socket)?)));
-    if !aboard {
-        return match unfinished {
-            _ if run.rival.is_here => to("Get aboard.", Action::Board),
-            _ if run.is_bag_full() => to("Bag full. Take it home.", Action::Board),
-            Some((name, missing)) => only(format!("For the {name}: {missing}.")),
-            None if run.trips == 0 => {
-                only("Hit heaps, trees and crates. Bring coal and wood.".into())
-            }
-            None => Goal::default(),
-        };
-    }
+/// A place that is worth an arrow, because it is urgent or nobody could know it yet.
+pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
+    let is_freezing = Stage::of(run.warmth_share()) >= Stage::Freezing;
     let is_docked = matches!(run.journey, Journey::Docked(_));
-    match unfinished {
-        _ if run.heat < 14.0 && run.coal > 0 => {
-            to("The fire is dying. Throw coal in.", Action::Stove)
-        }
-        _ if run.trips == 0 && !is_docked => to("Click the stove to throw coal in.", Action::Stove),
-        Some((name, missing)) => only(format!("Click the {name}: {missing}.")),
-        _ if !run.unpacked.is_empty() => only("Put up what you found. Press B.".into()),
-        _ if run.belongings.len() == 1 && run.wood + run.scrap > 0 => {
-            only("Draw a workbench. Press B.".into())
-        }
-        _ if is_docked && run.trips == 0 && run.wood == 0 => to("Go outside.", Action::StepOut),
-        _ if run.has_built(Kind::Workbench) && !run.has_made(Recipe::Nailer) => {
-            to("Make a gun at the workbench.", Action::Bench)
-        }
-        _ if run.plans.contains(&Kind::Press) && !run.has_built(Kind::Press) => {
-            only("Draw a round press. Press B.".into())
-        }
-        _ if run.plans.contains(&Kind::Stand) && !run.has_built(Kind::Stand) => {
-            only("Draw a gun stand. Press B.".into())
-        }
-        _ if is_docked => to("Choose the next stop.", Action::RouteTable),
-        _ if run.cars_open < CARS => {
-            let missing = missing(run, Socket::Door).unwrap_or_default();
-            only(format!("Open car {}: {missing}.", run.cars_open + 1))
-        }
-        _ => only(match run.rival.cars {
-            1 => "Stop the train behind you.".into(),
-            cars => format!("Stop the train behind you. {cars} cars left."),
-        }),
+    match aboard {
+        true if run.fire.awake == 0.0 => Some(Action::Stove),
+        true if run.me.is_wounded => Some(Action::Stove),
+        true if is_docked && run.trips == 0 && run.wood + run.scrap == 0 => Some(Action::StepOut),
+        false if run.rival.is_beside() && !run.rival.is_last() => Some(Action::Coupling),
+        false if is_docked && (is_freezing || run.is_bag_full()) => Some(Action::Board),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::legacy::Legacy;
+
+    #[test]
+    fn a_pinned_recipe_counts_what_is_carried_stored_and_paid() {
+        let mut run = Run::new(1, Legacy::default());
+        let wish = run.pinned.unwrap();
+        run.wood = 1;
+        run.me.bag = vec![Loot::Wood, Loot::Coal, Loot::Scrap];
+        let bench = run.settle(
+            Kind::Workbench,
+            crate::train::Place::new(0, 3),
+            Cost { wood: 1, scrap: 0 },
+        );
+        let cost = bench.kind.make().cost;
+        assert_eq!(
+            wish.pieces(&run),
+            [(Loot::Wood, 3, cost.wood), (Loot::Scrap, 1, cost.scrap)]
+        );
+        run.wood = 10;
+        run.scrap = 10;
+        assert!(wish.is_affordable(&run));
     }
 }

@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use crate::{
     art::{
         BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, CONTAINER_HALF, Look, PORTAL_LEG, Part,
+        TUNNEL_HALF, TUNNEL_PIECE,
     },
     iso::{Layer, Pos},
     view::{Glow, Halo},
@@ -76,6 +77,34 @@ pub fn portal(y: f32) -> [Thing; 3] {
 
 pub fn coal_bridge(y: f32) -> [Thing; 3] {
     crossing(Look::CoalBridge, BRIDGE_LEG, y)
+}
+
+/// A mountain with the track through it, cut open like the cars. Its mouth is at y = 0 and faces the
+/// train that comes from larger y.
+pub fn tunnel(length: f32) -> Vec<Thing> {
+    let pieces = (length / TUNNEL_PIECE) as i32;
+    let far = TRACK_MIDDLE - TUNNEL_HALF;
+    let near = TRACK_MIDDLE + TUNNEL_HALF;
+    let mut things = Vec::new();
+    for piece in 0..pieces {
+        let y = -(piece as f32 + 0.5) * TUNNEL_PIECE;
+        things.push(Thing::new(Look::TunnelWall(piece as u8 % 2), far, y));
+        things.push(Thing::new(Look::TunnelEdge, near, y));
+    }
+    for y in [0.0, -length] {
+        things.extend(
+            [
+                (Part::FarLeg, far, 0.6),
+                (Part::NearLeg, near, 0.6),
+                (Part::Span, TRACK_MIDDLE, 34.0),
+            ]
+            .map(|(part, x, nudge)| Thing {
+                nudge,
+                ..Thing::new(Look::TunnelMouth(part), x, y)
+            }),
+        );
+    }
+    things
 }
 
 /// A housing block with its end towards the viewer and its number on it.

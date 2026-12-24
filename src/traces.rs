@@ -9,7 +9,7 @@ use crate::{
     ground::Ground,
     iso::{Layer, Nudge, Pos},
     journey::Motion,
-    player::Player,
+    player::{Player, Torso},
     run::{Journey, Run},
     stops::{AtStop, MAP_CORNER},
     strangers::Stranger,
@@ -134,7 +134,11 @@ pub fn thaw(
 }
 
 /// Shakes with cold, a pixel to the side in short fits. Runs after the sprites have been placed.
-pub fn shiver(time: Res<Time>, run: Res<Run>, mut player: Single<&mut Transform, With<Player>>) {
+pub fn shiver(
+    time: Res<Time>,
+    run: Res<Run>,
+    mut halves: Query<&mut Transform, Or<(With<Player>, With<Torso>)>>,
+) {
     let every = match Stage::of(run.warmth_share()) {
         Stage::Warm | Stage::Chilled => return,
         Stage::Freezing => 2.0,
@@ -142,7 +146,9 @@ pub fn shiver(time: Res<Time>, run: Res<Run>, mut player: Single<&mut Transform,
     };
     let seconds = time.elapsed_secs();
     if seconds % every < 0.5 && ((seconds * 24.0) as u32).is_multiple_of(2) {
-        player.translation.x += 1.0;
+        for mut half in &mut halves {
+            half.translation.x += 1.0;
+        }
     }
 }
 

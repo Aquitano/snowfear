@@ -33,9 +33,18 @@ const COUPLINGS_TIGHT_AT: f32 = 0.25;
 const BRAKING_SECONDS: f32 = 6.0;
 const ARRIVING: f32 = BRAKING_SECONDS + 4.0;
 const STOP_APPEARS_AT: f32 = 46.0;
-pub const TUNNEL_SECONDS: f32 = 3.4;
-/// Seconds before arrival at which the middle of the tunnel is reached.
-pub const TUNNEL: f32 = LEG_SECONDS * 0.6;
+/// Seconds before arrival at which the mouth of a tunnel comes into view far ahead.
+const TUNNEL: f32 = LEG_SECONDS * 0.72;
+pub const TUNNEL_LENGTH: f32 = 64.0;
+/// Where its mouth begins, seen from the first car. The train drives towards smaller y.
+const TUNNEL_FROM: f32 = -62.0;
+/// Behind this place nobody sees its end any more.
+const TUNNEL_GONE: f32 = 60.0;
+/// Tiles over which it gets dark.
+const DUSK: f32 = 7.0;
+/// How far ahead the picture moves, so that one sees it coming.
+const LOOKS_AHEAD: f32 = 5.0;
+const TUNNELS: f32 = 0.55;
 /// Late dusk, when the lamps already count and the ruins still throw long shadows.
 const TITLE_HOUR: f32 = 16.5;
 /// Hours on the clock for each second at a stop.
@@ -52,6 +61,24 @@ pub struct Motion {
     stop_offset: f32,
     /// The weather that the other train brings with it, 0 to 1.
     pub storm: f32,
+    /// Where the mouth of the tunnel is through which this ride goes.
+    pub tunnel: Option<f32>,
+    /// How dark the tunnel makes it where the player is, 0 to 1.
+    pub darkness: f32,
+}
+
+impl Motion {
+    pub fn is_in_a_tunnel(&self) -> bool {
+        self.darkness > 0.5
+    }
+
+    /// How far inside the tunnel a place is, 0 to 1.
+    fn darkness_at(&self, y: f32) -> f32 {
+        let Some(mouth) = self.tunnel else { return 0.0 };
+        let behind_the_mouth = (mouth - y) / DUSK;
+        let before_the_end = (y - (mouth - TUNNEL_LENGTH)) / DUSK;
+        behind_the_mouth.min(before_the_end).clamp(0.0, 1.0)
+    }
 }
 
 /// Rounded so that sums of it stay exact. Everything that moves along with the land then keeps its
@@ -75,19 +102,17 @@ fn pace(run: &Run, left: f32) -> f32 {
     1.0 + (run.pace() - 1.0) * share
 }
 
-pub fn burn_down(
-    time: Res<Time>,
-    mut run: ResMut<Run>,
-    mut cues: MessageWriter<By>,
-    mut say: MessageWriter<Say>,
-) {
-    let before = run.heat;
-    run.cool_down(time.delta_secs().min(0.05));
-    if before > 0.0 && run.heat == 0.0 {
-        cues.write(by(Cue::FireOut));
-        say.write(Say::new(
-            "The fire is out. It gets cold, and the train crawls.",
-        ));
+/// Seconds until the next stop, if the fire goes on like this.
+pub fn arrives_in(run: &Run) -> Option<f32> {
+    let Journey::Leg { left, .. } = run.journey else {
+        return None;
+    };
+    let last_bit = left.min(ARRIVING);
+    let before = left - last_bit;
+    match run.pace() {
+        _ if before == 0.0 => Some(last_bit),
+        0.0 => None,
+        pace => Some(last_bit + before / pace),
     }
 }
 
@@ -99,8 +124,10 @@ pub fn travel(
     mut motion: ResMut<Motion>,
     mut ground: ResMut<Ground>,
     mut dread: ResMut<Dread>,
+    mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut banner: ResMut<Banner>,
+    mut cues: MessageWriter<By>,
     player: Single<&Pos, (With<Player>, Without<AtStop>)>,
     mut stop_parts: Query<(Entity, &mut Pos), With<AtStop>>,
 ) {
@@ -129,7 +156,7 @@ pub fn travel(
                 ground.stop = Some(to);
                 motion.moved = exact(motion.speed * dt);
                 motion.odometer += motion.moved;
-                step_leg(&mut run, dt, &mut dread, &mut say, &mut banner, player.tile);
+                step_leg(&mut run, &mut motion, dt, &mut say, &mut banner);
                 return;
             }
             motion.stop_offset = -ahead;
@@ -171,31 +198,65 @@ pub fn travel(
             pos.tile.y += moved;
         }
     }
-    if !is_held_up {
-        step_leg(&mut run, dt, &mut dread, &mut say, &mut banner, player.tile);
+    if let Some(before) = motion.tunnel {
+        let now = before + motion.moved;
+        motion.tunnel = Some(now);
+        let middle = player.tile.y + TUNNEL_LENGTH / 2.0;
+        if before < middle && now >= middle {
+            pass_the_dark(&mut run, &mut dread, &mut say, player.tile);
+        }
+        if now > TUNNEL_GONE + TUNNEL_LENGTH {
+            motion.tunnel = None;
+        }
     }
+    let was_dark = motion.darkness;
+    motion.darkness = motion.darkness_at(player.tile.y);
+    if !is_held_up {
+        let had_a_tunnel = motion.tunnel.is_some();
+        step_leg(&mut run, &mut motion, dt, &mut say, &mut banner);
+        if !had_a_tunnel && motion.tunnel.is_some() {
+            cues.write(by(Cue::Whistle));
+        }
+    }
+    if was_dark < 0.1 && motion.darkness >= 0.1 {
+        effects.jolt(3.0);
+    }
+}
+
+/// Whatever is aboard unseen uses the middle of a tunnel.
+fn pass_the_dark(run: &mut Run, dread: &mut Dread, say: &mut MessageWriter<Say>, at: Vec2) {
+    let was_wrong_fire = matches!(run.haunt(), Some(Haunt::Fire { .. }));
+    run.pass_tunnel(|place| place.distance(at) < 1.5);
+    if !was_wrong_fire && matches!(run.haunt(), Some(Haunt::Fire { .. })) {
+        say.write(Say::new("The stove hisses."));
+    }
+    dread.pass_tunnel(run);
 }
 
 fn step_leg(
     run: &mut Run,
+    motion: &mut Motion,
     dt: f32,
-    dread: &mut Dread,
     say: &mut MessageWriter<Say>,
     banner: &mut Banner,
-    at: Vec2,
 ) {
     let Journey::Leg { to, left } = run.journey else {
         return;
     };
-    let after = left - dt * pace(run, left);
-    run.hour += to.hours() * (left - after) / LEG_SECONDS;
-    if left > TUNNEL && after <= TUNNEL {
-        let was_wrong_fire = matches!(run.haunt(), Some(Haunt::Fire { .. }));
-        run.pass_tunnel(|place| place.distance(at) < 1.5);
-        if !was_wrong_fire && matches!(run.haunt(), Some(Haunt::Fire { .. })) {
-            say.write(Say::new("The stove hisses."));
+    // The way counts, not the clock, so a train that stands does not arrive.
+    let passes = if left < ARRIVING {
+        dt
+    } else {
+        dt * motion.speed / TOP_SPEED
+    };
+    let after = left - passes;
+    run.hour += to.hours() * passes / LEG_SECONDS;
+    let is_the_place = left > TUNNEL && after <= TUNNEL;
+    if is_the_place && !run.rival.is_hunting() {
+        let is_the_first = run.tunnels == 0 && run.trips > 0;
+        if is_the_first || run.rng.f32() < TUNNELS {
+            motion.tunnel = Some(TUNNEL_FROM);
         }
-        dread.pass_tunnel(run);
     }
     if after > 0.0 {
         run.journey = Journey::Leg { to, left: after };
@@ -203,7 +264,6 @@ fn step_leg(
     }
     let eaten = run.feed_intruder();
     run.journey = Journey::Docked(to);
-    run.rival.gap = run.rival.gap.max(16.0);
     run.deal_forks();
     banner.show(to.name(), to.about());
     match eaten {
@@ -234,14 +294,6 @@ pub fn finish(
     }
 }
 
-/// How far into a tunnel the train is, 0 to 1.
-pub fn tunnel_darkness(journey: Journey) -> f32 {
-    let Journey::Leg { left, .. } = journey else {
-        return 0.0;
-    };
-    ((TUNNEL_SECONDS / 2.0 - (left - TUNNEL).abs()) * 3.0).clamp(0.0, 1.0)
-}
-
 pub fn set_mood(
     time: Res<Time>,
     (screen, outlook): (Res<State<Screen>>, Res<Outlook>),
@@ -256,16 +308,22 @@ pub fn set_mood(
     let title = *screen.get() == Screen::Title;
     let at = outlook.0.unwrap_or(own.tile);
     let hour = if title { TITLE_HOUR } else { run.hour };
-    let tunnel = tunnel_darkness(run.journey);
-    let outside = 1.0 - tunnel * 0.98;
-    effects.dark = (effects.dark - dt).max(0.0);
-    let flickers = effects.dark > 0.0 && (time.elapsed_secs() * 21.0).sin() > -0.7;
-    mood.tunnel = if flickers { 1.0 } else { tunnel };
+    let tunnel = motion.darkness;
+    let outside = 1.0 - tunnel * 0.9;
+    mood.tunnel = tunnel;
+    for (car, lamps) in mood.lamps.iter_mut().enumerate() {
+        let wanted = if title || run.is_lit(car) { 1.0 } else { 0.0 };
+        let now = *lamps;
+        // They stutter when they catch, and go out like something that cools down.
+        let stutters = wanted > now && now < 0.9 && (time.elapsed_secs() * 31.0).sin() < 0.1;
+        let speed = if wanted > now { 5.0 } else { 3.0 };
+        if !stutters {
+            *lamps = now + (wanted - now) * (speed * dt).min(1.0);
+        }
+    }
     mood.sky = Sky::at(hour).clouded(motion.storm).dimmed(outside);
-    let lamps_out = if flickers { 0.35 } else { 1.0 };
-    mood.indoors = Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour))
-        * outside
-        * lamps_out;
+    mood.indoors =
+        Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour)) * outside;
     mood.fade = (mood.fade - dt * 2.6).max(0.0);
     effects.jolt = (effects.jolt - dt * 16.0).max(0.0);
     effects.kick *= (-18.0 * dt).exp();
@@ -278,7 +336,14 @@ pub fn set_mood(
     } else {
         1.0 - (-7.0 * dt).exp()
     };
-    focus.0 = focus.0.lerp(at, follow);
+    // A tunnel is seen before it swallows the train.
+    let near = motion.tunnel.map_or(0.0, |mouth| {
+        let from = mouth - at.y;
+        ((from + 48.0) / 10.0)
+            .min((4.0 - from) / 10.0)
+            .clamp(0.0, 1.0)
+    });
+    focus.0 = focus.0.lerp(at - Vec2::Y * LOOKS_AHEAD * near, follow);
 }
 
 pub fn reset(

@@ -17,7 +17,7 @@ const PANELS: Material = textured(LINING, Texture::Plates(17.0, 23.0))
 const FRAME: Material = plain(IRON).grimy(0.8).rusty(0.35);
 const FROSTED: Material = plain(IRON).snowed(0.95);
 const SNOWY: Material = textured(SNOW, Texture::Snow);
-const LAMP: Material = textured(LAMPLIGHT, Texture::Glowing);
+pub const LAMP: Material = textured(LAMPLIGHT, Texture::Glowing);
 
 /// Height of a train floor above the snow.
 pub const FLOOR: f32 = 12.0;

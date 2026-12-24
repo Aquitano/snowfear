@@ -1,0 +1,557 @@
+//! The fire: how long it lasts, how hard it burns, and what happens when that is too much. It gives
+//! warmth, light and speed, so everything that needs one of them asks here.
+
+use bevy::prelude::*;
+
+use crate::{
+    art::{Art, Look, models::FLOOR},
+    effects::{Banner, Cloud, Effects, Particle, Say, flash, ring, spray},
+    haunt::Haunt,
+    iso::{Layer, Nudge, Pos},
+    learn::{Perk, Recipe},
+    player::{Player, hurt},
+    run::{Journey, Run},
+    sound::{By, Cue, CueAt, by},
+    train::{CARS, Cost, Kind, car_at},
+};
+
+/// How far the regulator is open.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
+pub enum Notch {
+    Low,
+    #[default]
+    Normal,
+    Full,
+}
+
+impl Notch {
+    pub const ALL: [Notch; 3] = [Notch::Low, Notch::Normal, Notch::Full];
+
+    /// One turn of the wheel further.
+    pub fn next(self) -> Self {
+        match self {
+            Notch::Low => Notch::Normal,
+            Notch::Normal => Notch::Full,
+            Notch::Full => Notch::Low,
+        }
+    }
+
+    /// What it burns, 1 is a second for each second.
+    fn burns(self) -> f32 {
+        match self {
+            Notch::Low => 0.5,
+            Notch::Normal => 1.0,
+            Notch::Full => 2.3,
+        }
+    }
+
+    pub fn pace(self) -> f32 {
+        match self {
+            Notch::Low => 0.55,
+            Notch::Normal => 1.0,
+            Notch::Full => 1.9,
+        }
+    }
+
+    /// How hot the fire looks and sounds, 0 to 1.
+    fn glows(self) -> f32 {
+        match self {
+            Notch::Low => 0.3,
+            Notch::Normal => 0.6,
+            Notch::Full => 1.0,
+        }
+    }
+}
+
+/// What a car gets from the fire.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Feed {
+    pub heating: bool,
+    pub lamps: bool,
+}
+
+#[derive(Clone, Debug)]
+pub struct Fire {
+    /// Seconds it would burn at the normal notch.
+    pub fuel: f32,
+    pub notch: Notch,
+    /// 1 is where the boiler bursts.
+    pub pressure: f32,
+    /// Seconds the boiler has been under steam. Goes back down once the fire is out.
+    pub awake: f32,
+    pub feeds: [Feed; CARS],
+}
+
+/// Seconds after the first coal until each of these wakes.
+const LAMPS_AFTER: f32 = 1.0;
+const WARMTH_AFTER: f32 = 2.2;
+const WHEELS_AFTER: f32 = 3.4;
+/// It stays under steam for a moment longer than it burns.
+const FULLY_AWAKE: f32 = 5.0;
+const HOLDS: f32 = 110.0;
+const COAL_GIVES: f32 = 15.0;
+const WOOD_GIVES: f32 = 5.0;
+const AT_A_STOP: f32 = 0.4;
+/// What the heating and the lamps of another car add.
+const HEATING_BURNS: f32 = 0.2;
+const LAMPS_BURN: f32 = 0.12;
+const BUILDS_UP_IN: f32 = 26.0;
+const CALMS_IN: f32 = 11.0;
+pub const TOO_HOT: f32 = 0.55;
+pub const ABOUT_TO_BURST: f32 = 0.8;
+const VENT_COSTS: f32 = 5.0;
+
+impl Fire {
+    /// Cold since last night.
+    pub fn dead() -> Self {
+        Self {
+            fuel: 0.0,
+            notch: Notch::Normal,
+            pressure: 0.0,
+            awake: 0.0,
+            feeds: [Feed {
+                heating: true,
+                lamps: true,
+            }; CARS],
+        }
+    }
+
+    pub fn burning(seconds: f32) -> Self {
+        Self {
+            fuel: seconds,
+            awake: FULLY_AWAKE,
+            ..Self::dead()
+        }
+    }
+
+    pub fn is_burning(&self) -> bool {
+        self.fuel > 0.0
+    }
+
+    pub fn lights_lamps(&self) -> bool {
+        self.awake > LAMPS_AFTER
+    }
+
+    pub fn turns_wheels(&self) -> bool {
+        self.awake > WHEELS_AFTER && self.is_burning()
+    }
+
+    /// How hot it looks and sounds, 0 to 1.
+    pub fn glow(&self) -> f32 {
+        if !self.is_burning() {
+            return 0.0;
+        }
+        let dying = (self.fuel / 9.0).clamp(0.35, 1.0);
+        (self.notch.glows() * dying + self.pressure * 0.2).min(1.0)
+    }
+}
+
+/// What a moment by the fire came to.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum FireNews {
+    GoesOut,
+    LampsCatch,
+    GetsWarm,
+    PullsAway,
+    TooHot,
+    AboutToBurst,
+    Bursts,
+}
+
+impl Run {
+    pub fn is_burning(&self) -> bool {
+        self.fire.is_burning()
+    }
+
+    pub fn most_fuel(&self) -> f32 {
+        HOLDS
+            * if self.has_made(Recipe::Stove) {
+                1.6
+            } else {
+                1.0
+            }
+    }
+
+    /// Seconds of fuel that go in a second.
+    fn burn_rate(&self) -> f32 {
+        let cars: f32 = self.fire.feeds[1..self.cars_open.max(1)]
+            .iter()
+            .map(|feed| {
+                f32::from(feed.heating) * HEATING_BURNS + f32::from(feed.lamps) * LAMPS_BURN
+            })
+            .sum();
+        let eaten = match self.haunt() {
+            Some(Haunt::Fire { .. }) => 2.0,
+            _ => 1.0,
+        };
+        let stands = match self.journey {
+            Journey::Docked(_) => AT_A_STOP,
+            _ => 1.0,
+        };
+        self.fire.notch.burns() * (1.0 + cars) * eaten * stands
+    }
+
+    /// Until the fire goes out, if nobody touches anything.
+    pub fn fire_lasts(&self) -> f32 {
+        self.fire.fuel / self.burn_rate()
+    }
+
+    /// How fast the train wants to run, 1 is the normal notch.
+    pub fn pace(&self) -> f32 {
+        if self.fire.turns_wheels() {
+            self.fire.notch.pace()
+        } else {
+            0.0
+        }
+    }
+
+    pub fn can_stoke(&self) -> bool {
+        self.fire.fuel < self.most_fuel() - COAL_GIVES * 0.5
+    }
+
+    pub fn stoke(&mut self, is_coal: bool) {
+        let stoker = 1.0 + 0.4 * self.count(Perk::Stoker) as f32;
+        let gives = if is_coal { COAL_GIVES } else { WOOD_GIVES };
+        self.fire.fuel = (self.fire.fuel + gives * stoker).min(self.most_fuel());
+        self.tally.coal_burnt += u32::from(is_coal);
+    }
+
+    pub fn is_heated(&self, car: usize) -> bool {
+        self.is_burning()
+            && self.fire.awake > WARMTH_AFTER
+            && self.fire.feeds.get(car).is_some_and(|feed| feed.heating)
+    }
+
+    pub fn is_lit(&self, car: usize) -> bool {
+        self.fire.lights_lamps() && self.fire.feeds.get(car).is_some_and(|feed| feed.lamps)
+    }
+
+    /// Lets the fire burn for a moment and tells everything that came of it.
+    pub fn burn(&mut self, dt: f32) -> Vec<FireNews> {
+        let mut news = Vec::new();
+        let was_burning = self.is_burning();
+        self.fire.fuel = (self.fire.fuel - self.burn_rate() * dt).max(0.0);
+        if was_burning && !self.is_burning() {
+            news.push(FireNews::GoesOut);
+        }
+        let before = self.fire.awake;
+        self.fire.awake = if self.is_burning() {
+            (before + dt).min(FULLY_AWAKE)
+        } else {
+            (before - dt).max(0.0)
+        };
+        let wakes = |at: f32| before <= at && self.fire.awake > at;
+        for (at, what) in [
+            (LAMPS_AFTER, FireNews::LampsCatch),
+            (WARMTH_AFTER, FireNews::GetsWarm),
+            (WHEELS_AFTER, FireNews::PullsAway),
+        ] {
+            if wakes(at) {
+                news.push(what);
+            }
+        }
+        let before = self.fire.pressure;
+        let builds_up = self.fire.notch == Notch::Full && self.is_burning();
+        self.fire.pressure = if builds_up {
+            before + dt / BUILDS_UP_IN
+        } else {
+            (before - dt / CALMS_IN).max(0.0)
+        };
+        let passes = |at: f32| before < at && self.fire.pressure >= at;
+        if passes(TOO_HOT) {
+            news.push(FireNews::TooHot);
+        }
+        if passes(ABOUT_TO_BURST) {
+            news.push(FireNews::AboutToBurst);
+        }
+        if self.fire.pressure >= 1.0 {
+            self.fire.pressure = 0.0;
+            self.fire.notch = Notch::Low;
+            self.fire.fuel *= 0.5;
+            news.push(FireNews::Bursts);
+        }
+        news
+    }
+
+    pub fn vent(&mut self) {
+        self.fire.pressure = 0.0;
+        self.fire.fuel = (self.fire.fuel - VENT_COSTS).max(1.0);
+    }
+
+    pub fn stove(&self) -> Pos {
+        self.belongings
+            .iter()
+            .find(|thing| thing.kind == Kind::Stove)
+            .map_or(Pos::new(1.0, 0.5, FLOOR), |thing| {
+                thing.place.pos(thing.kind)
+            })
+    }
+
+    /// The machine next to the stove that a burst takes apart.
+    fn closest_to_the_stove(&self) -> Option<u32> {
+        let stove = self.stove().tile;
+        self.belongings
+            .iter()
+            .filter(|thing| thing.is_built() && thing.kind.make().cost != Cost::default())
+            .map(|thing| (thing.id, thing.tile().distance(stove)))
+            .filter(|(_, away)| *away < 4.5)
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .map(|(id, _)| id)
+    }
+}
+
+/// White steam that rolls out of a place.
+pub fn steam(
+    commands: &mut Commands,
+    art: &Art,
+    from: Pos,
+    way: Vec2,
+    count: usize,
+    size: f32,
+    seconds: f32,
+) {
+    for index in 0..count {
+        let spin = index as f32 * 2.4;
+        let push = 0.4 + (index % 5) as f32 * 0.5;
+        let (mut sprite, anchor) = art.sprite(Look::Puff((index % 3) as u8));
+        sprite.color = Color::srgba(1.0, 1.0, 1.0, 0.0);
+        let lasts = seconds * (0.7 + (index % 4) as f32 * 0.12);
+        commands.spawn((
+            crate::InRun,
+            Particle {
+                drift: way * push + Vec2::from_angle(spin) * push * 0.5,
+                rise: 14.0 + (index % 4) as f32 * 9.0,
+                gravity: 0.0,
+                left: lasts,
+            },
+            Cloud {
+                seconds: lasts,
+                from: Vec2::new(8.0, 6.0) * size,
+                to: Vec2::new(40.0, 30.0) * size,
+                alpha: 0.6,
+            },
+            Pos {
+                tile: from.tile + Vec2::from_angle(spin) * 0.15,
+                height: from.height + 4.0,
+            },
+            Layer::Train,
+            Nudge(6.0),
+            sprite,
+            anchor,
+        ));
+    }
+}
+
+pub fn burn(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut run: ResMut<Run>,
+    mut effects: ResMut<Effects>,
+    mut banner: ResMut<Banner>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    mut cues_there: MessageWriter<CueAt>,
+    player: Single<(&mut Player, &Pos)>,
+    mut next_puff: Local<f32>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    if dt == 0.0 {
+        return;
+    }
+    let (mut player, at) = player.into_inner();
+    let stove = run.stove();
+    let boiler = Pos {
+        height: FLOOR + 24.0,
+        ..stove
+    };
+    for news in run.burn(dt) {
+        match news {
+            FireNews::GoesOut => {
+                cues.write(by(Cue::FireOut));
+                let moves = matches!(run.journey, Journey::Leg { .. });
+                banner.warn(
+                    "The fire is out",
+                    if moves {
+                        "The train stops. It gets cold and dark."
+                    } else {
+                        "It gets cold and dark in here."
+                    },
+                );
+            }
+            FireNews::LampsCatch => {
+                cues.write(by(Cue::LampsCatch));
+            }
+            FireNews::GetsWarm => {
+                cues_there.write(CueAt {
+                    cue: Cue::ValveOpens,
+                    tile: stove.tile,
+                });
+            }
+            FireNews::PullsAway => {
+                if matches!(run.journey, Journey::Leg { .. }) {
+                    cues.write(by(Cue::Whistle));
+                }
+            }
+            FireNews::TooHot => {
+                cues.write(by(Cue::BoilerWarns));
+                say.write(Say::new(
+                    "The boiler gets too hot. Turn it down or open the red valve.",
+                ));
+            }
+            FireNews::AboutToBurst => {
+                cues.write(by(Cue::BoilerWarns));
+                banner.warn(
+                    "The boiler will burst",
+                    "Open the red valve or turn it down.",
+                );
+            }
+            FireNews::Bursts => {
+                cues.write(by(Cue::Boom));
+                cues.write(by(Cue::BoilerBursts));
+                effects.jolt(14.0);
+                effects.freeze(6);
+                banner.warn("The boiler has burst", "Half the fire is gone.");
+                steam(&mut commands, &art, boiler, Vec2::Y, 34, 1.6, 2.6);
+                let hot = Color::srgb(1.0, 0.6, 0.25);
+                spray(&mut commands, &art, stove, Layer::Train, hot, 60);
+                ring(&mut commands, &art, stove, Layer::Train, hot, 3.0);
+                flash(
+                    &mut commands,
+                    stove,
+                    Vec3::new(1.0, 0.8, 0.6),
+                    300.0,
+                    3.4,
+                    0.3,
+                );
+                if let Some(id) = run.closest_to_the_stove() {
+                    while !run.crack(id) {}
+                }
+                let away = at.tile.distance(stove.tile);
+                let damage = match away {
+                    _ if !player.aboard => 0.0,
+                    ..2.6 => 38.0,
+                    ..5.5 => 18.0,
+                    _ if car_at(at.tile.y) == 0 => 8.0,
+                    _ => 0.0,
+                };
+                if damage > 0.0 {
+                    let push = (at.tile - stove.tile).normalize_or(Vec2::Y) * 9.0;
+                    hurt(
+                        &mut commands,
+                        &art,
+                        &mut run,
+                        &mut player,
+                        &mut effects,
+                        &mut say,
+                        &mut cues,
+                        *at,
+                        damage,
+                        push,
+                    );
+                }
+            }
+        }
+    }
+    // It hisses out of every joint, more and more.
+    let pressure = run.fire.pressure;
+    *next_puff -= dt;
+    if pressure > 0.3 && *next_puff <= 0.0 {
+        *next_puff = 0.5 - 0.42 * pressure;
+        let count = if pressure > ABOUT_TO_BURST { 3 } else { 1 };
+        steam(
+            &mut commands,
+            &art,
+            boiler,
+            Vec2::Y,
+            count,
+            0.5 + 0.5 * pressure,
+            1.0,
+        );
+    }
+    if pressure > TOO_HOT && player.aboard {
+        effects.jolt(2.4 * (pressure - 0.4));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{legacy::Legacy, stops::Stop};
+
+    fn riding(notch: Notch) -> Run {
+        let mut run = Run::new(1, Legacy::default());
+        run.fire = Fire::burning(100.0);
+        run.fire.notch = notch;
+        run.depart(Stop::Halt);
+        run
+    }
+
+    #[test]
+    fn a_higher_notch_is_faster_and_burns_out_sooner() {
+        let [low, normal, full] = Notch::ALL.map(riding);
+        assert!(low.pace() < normal.pace() && normal.pace() < full.pace());
+        assert!(low.fire_lasts() > normal.fire_lasts() && normal.fire_lasts() > full.fire_lasts());
+    }
+
+    #[test]
+    fn the_display_tells_the_truth() {
+        let mut run = riding(Notch::Normal);
+        run.cars_open = 2;
+        let promised = run.fire_lasts();
+        let mut passed = 0.0;
+        while run.is_burning() {
+            run.burn(0.05);
+            passed += 0.05;
+        }
+        assert!((passed - promised).abs() < 0.2);
+        assert_eq!(run.pace(), 0.0, "the train stands");
+    }
+
+    #[test]
+    fn switching_a_car_off_saves_coal_and_leaves_it_cold_and_dark() {
+        let mut run = riding(Notch::Normal);
+        run.cars_open = 2;
+        let before = run.fire_lasts();
+        run.fire.feeds[1] = Feed {
+            heating: false,
+            lamps: false,
+        };
+        assert!(run.fire_lasts() > before);
+        assert!(run.is_cold_in(1) && !run.is_cold_in(0));
+        assert!(!run.is_lit(1) && run.is_lit(0));
+    }
+
+    #[test]
+    fn full_for_too_long_bursts_unless_somebody_vents() {
+        let burst = |vents: bool| {
+            let mut run = riding(Notch::Full);
+            run.fire.fuel = 1000.0;
+            (0..900).any(|step| {
+                if vents && step % 300 == 299 {
+                    run.vent();
+                }
+                run.burn(0.05).contains(&FireNews::Bursts)
+            })
+        };
+        assert!(burst(false) && !burst(true));
+    }
+
+    #[test]
+    fn a_dead_train_wakes_with_the_first_coal() {
+        let mut run = Run::new(1, Legacy::default());
+        run.depart(Stop::Halt);
+        assert!(!run.is_lit(0) && run.is_cold_in(0) && run.pace() == 0.0);
+        run.stoke(true);
+        let news: Vec<FireNews> = (0..80).flat_map(|_| run.burn(0.05)).collect();
+        assert_eq!(
+            news,
+            [
+                FireNews::LampsCatch,
+                FireNews::GetsWarm,
+                FireNews::PullsAway
+            ]
+        );
+        assert!(run.is_lit(0) && !run.is_cold_in(0) && run.pace() == 1.0);
+    }
+}

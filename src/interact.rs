@@ -7,19 +7,21 @@ use crate::{
     blood::{StoveWork, stove_work},
     controls::{Button, Controls},
     effects::{Effects, Say, spray},
-    feed::{Feeding, Mouth},
+    feed::{Mouth, next_piece},
+    fire::{Notch, steam},
     furnish::why_not,
     haunt::Haunt,
     iso::{Layer, Pos, by_place},
     learn::Perk,
+    loot::Rich,
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::{Player, hurt, leap},
     rival::leap_over,
     room::Item,
-    run::{Journey, Run, Socket},
+    run::{Journey, Loot, Run, Socket},
     sound::{By, Cue, by},
-    train::{DOOR_Y, Kind, TRAIN_WIDTH},
+    train::{Cost, DOOR_Y, Kind, TRAIN_WIDTH},
 };
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -40,6 +42,15 @@ pub enum Action {
     /// What holds the last car of the other train.
     Coupling,
     LeapBack,
+    /// Something outside that can be broken open.
+    Rich,
+    /// How far the fire is open.
+    Regulator,
+    /// Lets the steam out.
+    Valve,
+    /// The switches of a car.
+    Heating(usize),
+    Lamps(usize),
 }
 
 /// What the player is about to use.
@@ -47,16 +58,26 @@ pub enum Action {
 pub struct Target {
     pub entity: Option<Entity>,
     pub action: Option<Action>,
+    /// Where it is.
+    pub at: Vec2,
+    /// What takes pieces there.
+    pub mouth: Option<Mouth>,
     /// Which of the things in the train it is.
     pub thing: Option<u32>,
     pub kind: Option<Kind>,
     /// Progress of something that takes a moment, 0 to 1, and the button that does it.
     pub held: f32,
     pub held_by: Option<Button>,
+    /// What the hands do to it outside.
+    pub verb: &'static str,
 }
 
 pub const REACH: f32 = 1.7;
 const BREAK_SECONDS: f32 = 0.8;
+const VENT_SECONDS: f32 = 0.7;
+const SCRAPE_SECONDS: f32 = 2.2;
+/// The valve is only worth a hand once there is some pressure.
+const WORTH_VENTING: f32 = 0.12;
 /// Rounds stamped out of one piece of scrap.
 const ROUNDS_PER_SCRAP: u32 = 6;
 
@@ -94,79 +115,133 @@ impl Prompt {
     }
 }
 
-/// Everything the player can do right now.
-pub fn prompts(target: &Target, feeding: &Feeding, run: &Run, player: &Player) -> Vec<Prompt> {
+/// What the key does with what takes pieces.
+fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
+    let next = next_piece(run, mouth, Cost::default());
+    let Mouth::Socket(socket) = mouth else {
+        return match next {
+            Ok(Loot::Coal) => {
+                Prompt::hold(Button::Use, format!("Throw coal in ({} left)", run.coal))
+            }
+            _ => Prompt::hold(Button::Use, format!("Burn wood ({} left)", run.wood)),
+        };
+    };
+    let name = match socket {
+        Socket::Thing(id) => run.belonging(id).map(|thing| thing.kind.make().name.into()),
+        Socket::Job(bench) => run.job(bench).map(|job| job.recipe.name().to_lowercase()),
+        Socket::Door => Some(format!("door to car {}", run.cars_open + 1)),
+    };
+    let name = name.unwrap_or_default();
+    let missing = crate::goal::missing(run, socket).unwrap_or_default();
+    match next {
+        Ok(_) => Prompt::hold(Button::Use, format!("Put pieces into the {name}")),
+        Err(_) => Prompt::refused(Button::Use, format!("The {name} takes {missing} more")),
+    }
+}
+
+/// What the key does right now, and the other keys that do something here.
+pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
     if player.dazed > 0.0 || player.leap.is_some() {
         return Vec::new();
     }
-    let mut prompts = Vec::new();
-    match feeding.mouth {
-        Some((Mouth::Fire, _)) if !run.can_stoke() => {}
-        Some((Mouth::Fire, _)) if run.coal == 0 => {
-            prompts.push(Prompt::refused(Button::Fire, "No coal"));
-        }
-        Some((Mouth::Fire, _)) => prompts.push(Prompt::press(Button::Fire, "Throw coal in")),
-        Some((Mouth::Socket(socket), _)) => {
-            let name = match socket {
-                Socket::Thing(id) => run.belonging(id).map(|thing| thing.kind.make().name),
-                Socket::Job(bench) => run.job(bench).map(|job| job.recipe.name()),
-                Socket::Door => Some("frozen door"),
-            };
-            let name = name.unwrap_or("it").to_lowercase();
-            let has_piece = run.project(socket).is_some_and(|(cost, paid)| {
-                cost.wood > paid.wood && run.wood > 0 || cost.scrap > paid.scrap && run.scrap > 0
-            });
-            prompts.push(if has_piece {
-                Prompt::press(Button::Fire, format!("Drop pieces into the {name}"))
-            } else {
-                let missing = crate::goal::missing(run, socket).unwrap_or_default();
-                Prompt::refused(Button::Fire, format!("{name}: {missing} missing"))
-            });
-        }
-        None => {}
-    }
-    let use_key = Button::Use;
-    let first = target.action.and_then(|action| {
-        Some(match action {
-            Action::Stove => match stove_work(run, target.thing)? {
-                StoveWork::Wound => Prompt::hold(use_key, "Burn the wound shut"),
-                StoveWork::Rake => Prompt::hold(use_key, "Rake out the fire"),
+    let key = Button::Use;
+    let on_off = |is_on: bool| if is_on { "off" } else { "on" };
+    let first = match (target.mouth, target.action) {
+        (Some(mouth), _) => Some(feeding_prompt(run, mouth)),
+        (_, None) => None,
+        (_, Some(action)) => match action {
+            Action::Stove => match stove_work(run, target.thing) {
+                Some(StoveWork::Wound) => Some(Prompt::hold(key, "Burn the wound shut")),
+                Some(StoveWork::Rake) => Some(Prompt::hold(key, "Rake out the fire")),
+                None if is_scraping(run) => {
+                    Some(Prompt::hold(key, "Scrape the last coal dust together"))
+                }
+                None if !run.can_stoke() => Some(Prompt::refused(key, "The stove is full")),
+                None => Some(Prompt::refused(key, "No coal left")),
             },
-            Action::Hollow => Prompt::hold(use_key, "Break the wall open"),
-            Action::RouteTable if matches!(run.journey, Journey::Leg { .. }) => {
-                Prompt::press(use_key, "Blow the whistle")
-            }
-            Action::RouteTable => Prompt::press(use_key, "Choose the next stop"),
-            Action::Bench => Prompt::press(
-                use_key,
+            Action::Regulator => Some(Prompt::press(
+                key,
+                match run.fire.notch.next() {
+                    Notch::Low => "Turn the fire down to low: slow, saves coal",
+                    Notch::Normal => "Turn the fire up to normal",
+                    Notch::Full => "Turn the fire up to full: fast, eats coal, gets hot",
+                },
+            )),
+            Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
+            Action::Heating(car) => Some(Prompt::press(
+                key,
+                format!(
+                    "Turn the heating of car {} {}",
+                    car + 1,
+                    on_off(run.fire.feeds[car].heating)
+                ),
+            )),
+            Action::Lamps(car) => Some(Prompt::press(
+                key,
+                format!(
+                    "Turn the lamps of car {} {}",
+                    car + 1,
+                    on_off(run.fire.feeds[car].lamps)
+                ),
+            )),
+            Action::Rich => Some(Prompt::hold(key, target.verb)),
+            Action::Hollow => Some(Prompt::hold(key, "Break the wall open")),
+            Action::RouteTable if matches!(run.journey, Journey::Leg { .. }) => None,
+            Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
+            Action::Bench => Some(Prompt::press(
+                key,
                 match target.kind {
-                    Some(Kind::Stand) => "Better guns",
+                    Some(Kind::Stand) => "Make parts for a gun",
                     _ => "Make something",
                 },
-            ),
-            Action::Press if run.scrap == 0 => Prompt::refused(use_key, "Stamp rounds. No scrap"),
-            Action::Press => Prompt::press(use_key, format!("Stamp {ROUNDS_PER_SCRAP} rounds")),
-            Action::CarDoor(_) | Action::Plan => return None,
-            Action::StepOut if run.rival.is_beside() => Prompt::press(use_key, "Jump over"),
-            Action::StepOut if matches!(run.journey, Journey::Docked(_)) => {
-                Prompt::press(use_key, "Step outside")
+            )),
+            Action::Press if run.scrap == 0 => {
+                Some(Prompt::refused(key, "Stamp rounds. No scrap left"))
             }
-            Action::StepOut => return None,
-            Action::Board => Prompt::press(use_key, "Climb aboard"),
-            Action::Belonging => Prompt::press(use_key, "Look at it"),
-            Action::Coupling => Prompt::hold(use_key, "Cut the car loose"),
-            Action::LeapBack => Prompt::press(use_key, "Jump back"),
-        })
-    });
-    prompts.extend(first);
-    let can_furnish = player.aboard && !player.is_threatened;
-    if can_furnish {
-        prompts.push(match target.thing {
-            Some(_) => Prompt::press(Button::Build, "Move"),
-            None => Prompt::press(Button::Build, "Build"),
-        });
+            Action::Press => Some(Prompt::press(
+                key,
+                format!(
+                    "Stamp {ROUNDS_PER_SCRAP} rounds from 1 scrap ({} left)",
+                    run.scrap
+                ),
+            )),
+            Action::StepOut if run.rival.is_beside() => Some(Prompt::press(key, "Jump over")),
+            Action::StepOut if matches!(run.journey, Journey::Docked(_)) => {
+                Some(Prompt::press(key, "Step outside"))
+            }
+            Action::CarDoor(_) | Action::Plan | Action::StepOut => None,
+            Action::Board => Some(Prompt::press(key, "Climb aboard")),
+            Action::Belonging => Some(Prompt::press(key, "Look at it")),
+            Action::Coupling => Some(Prompt::hold(key, "Cut the car loose")),
+            Action::LeapBack => Some(Prompt::press(key, "Jump back")),
+        },
+    };
+    let mut prompts: Vec<Prompt> = first.into_iter().collect();
+    if player.aboard && !player.is_threatened {
+        // Whoever has something to do there does not want to carry it away.
+        let has_work = target.mouth.is_some() || target.action == Some(Action::Stove);
+        if let Some(kind) = target.kind.filter(|_| target.thing.is_some() && !has_work) {
+            prompts.push(Prompt::press(
+                Button::Build,
+                format!("Move the {}", kind.make().name),
+            ));
+        } else if target.action.is_none() && !run.unpacked.is_empty() {
+            prompts.push(Prompt::press(Button::Build, "Put up what you found"));
+        } else if target.action.is_none()
+            && let Some(kind) = run.pinned_plan()
+        {
+            prompts.push(Prompt::press(
+                Button::Build,
+                format!("Draw the {}", kind.make().name),
+            ));
+        }
     }
     prompts
+}
+
+/// Nothing burns and nothing is left that could.
+fn is_scraping(run: &Run) -> bool {
+    run.coal == 0 && run.wood == 0 && run.fire.fuel < 4.0
 }
 
 /// What the keys do while somebody holds something up.
@@ -179,14 +254,38 @@ pub fn placing_prompts(run: &Run, player: &Player, tile: Vec2, over: Option<Vec2
     };
     let place = placing.place(kind, player, tile, over);
     let mut prompts = vec![match why_not(run, placing, kind, place, tile) {
-        None => Prompt::press(Button::Fire, format!("Put the {} here", kind.make().name)),
-        Some(reason) => Prompt::refused(Button::Fire, reason),
+        None => Prompt::press(Button::Use, format!("Put the {} here", kind.make().name)),
+        Some(reason) => Prompt::refused(Button::Use, reason),
     }];
     if !kind.make().on_the_wall {
         prompts.push(Prompt::press(Button::Reload, "Turn"));
     }
-    prompts.push(Prompt::press(Button::Drop, "Cancel"));
+    prompts.push(Prompt::press(Button::Build, "Cancel"));
     prompts
+}
+
+/// What of it takes pieces now.
+fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
+    if item.is_some_and(|item| item.fake) {
+        return None;
+    }
+    let socket = match action {
+        Action::Stove => {
+            let is_free = stove_work(run, item.map(|item| item.id)).is_none();
+            let has_fuel = run.coal + run.wood > 0;
+            return (is_free && has_fuel && run.can_stoke()).then_some(Mouth::Fire);
+        }
+        Action::Plan => Socket::Thing(item?.id),
+        Action::CarDoor(car) if car == run.cars_open => Socket::Door,
+        // Without a piece to put in, the key opens the page to choose something else.
+        Action::Bench => {
+            let socket = Socket::Job(item?.kind);
+            next_piece(run, Mouth::Socket(socket), Cost::default()).ok()?;
+            socket
+        }
+        _ => return None,
+    };
+    run.project(socket).map(|_| Mouth::Socket(socket))
 }
 
 /// Whether a thing is on the player's side of the wall and good for something.
@@ -195,6 +294,9 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run, is_fighting: b
     let can_wait = matches!(action, Action::Belonging | Action::Hollow);
     let is_there = match action {
         Action::LeapBack | Action::Coupling => run.rival.is_beside(),
+        Action::Valve => run.fire.pressure > WORTH_VENTING,
+        Action::Heating(car) | Action::Lamps(car) => car < run.cars_open,
+        Action::RouteTable => matches!(run.journey, Journey::Docked(_)),
         Action::Board => run.rival.phase.is_none(),
         _ => true,
     };
@@ -207,12 +309,18 @@ pub fn pick_target(
     run: Res<Run>,
     player: Single<(&Player, &Pos, &mut Target)>,
     options: Query<(Entity, &Pos, &Action)>,
+    rich: Query<(Entity, &Pos, &Rich)>,
     items: Query<&Item>,
 ) {
     let (player, pos, mut target) = player.into_inner();
     let is_able = !menu.is_open() && player.placing.is_none() && player.leap.is_none();
+    let heaps = rich
+        .iter()
+        .filter(|_| !player.aboard)
+        .map(|(entity, at, _)| (entity, at, &Action::Rich));
     let best = options
         .iter()
+        .chain(heaps)
         .filter(|_| is_able)
         .filter(|(_, at, action)| {
             is_on_offer(**action, at.tile, player.aboard, &run, player.is_threatened)
@@ -227,19 +335,31 @@ pub fn pick_target(
                 Action::Belonging | Action::Hollow => 0.7,
                 _ => 0.0,
             };
-            let score = away.length() - ahead * 0.4 + from_pointer * 0.35 + steps_back;
+            let score = away.length() - ahead * 0.45 + from_pointer * 0.3 + steps_back;
             in_reach.then_some((entity, *action, score, at))
         })
         .min_by(|(.., a, at_a), (.., b, at_b)| a.total_cmp(b).then(by_place(at_a, at_b)));
     let entity = best.map(|(entity, ..)| entity);
-    if entity != target.entity {
+    let action = best.map(|(_, action, ..)| action);
+    let item = entity.and_then(|entity| items.get(entity).ok());
+    // Things in the train are put there anew with every piece that lands in one of them.
+    let is_same = action == target.action
+        && match item {
+            Some(item) => target.thing == Some(item.id),
+            None => entity == target.entity,
+        };
+    if !is_same {
         target.held = 0.0;
     }
-    let item = entity.and_then(|entity| items.get(entity).ok());
     target.thing = item.map(|item| item.id);
     target.kind = item.map(|item| item.kind);
     target.entity = entity;
-    target.action = best.map(|(_, action, ..)| action);
+    target.action = action;
+    target.at = best.map_or(pos.tile, |(.., at)| at.tile);
+    target.mouth = action.and_then(|action| mouth_of(action, item, &run));
+    target.verb = entity
+        .and_then(|entity| rich.get(entity).ok())
+        .map_or("", |(.., thing)| thing.kind.verb());
 }
 
 /// Everything a single press of the key does.
@@ -264,7 +384,11 @@ pub fn use_target(
     if !controls.of(Button::Use).just || !is_able {
         return;
     }
-    let Some(action) = target.action else { return };
+    // A page or a jump is no work for hands that have something to put in.
+    player.is_breaking = target.action == Some(Action::Rich);
+    let Some(action) = target.action.filter(|_| target.mouth.is_none()) else {
+        return;
+    };
     let item = target
         .entity
         .and_then(|entity| items.get(entity).ok())
@@ -295,11 +419,69 @@ pub fn use_target(
             cues.write(by(Cue::MenuOpen));
         }
         Action::Bench => {
-            menu.open(
-                MenuKind::Bench(target.kind.unwrap_or(Kind::Workbench)),
-                &run,
-            );
+            let bench = target.kind.unwrap_or(Kind::Workbench);
+            player.reach = 0.3;
+            // What is pinned goes straight onto the bench it is made on.
+            if let Some(crate::goal::Wish::Make(recipe)) = run.pinned
+                && recipe.bench() == bench
+                && run.job(bench).is_none()
+            {
+                run.lay_out(recipe);
+                cues.write(by(Cue::Chalk));
+                return;
+            }
+            menu.open(MenuKind::Bench(bench), &run);
             cues.write(by(Cue::MenuOpen));
+        }
+        Action::Regulator => {
+            player.reach = 0.3;
+            run.fire.notch = run.fire.notch.next();
+            cues.write(By(
+                Cue::WheelTurns,
+                match run.fire.notch {
+                    Notch::Low => 0.8,
+                    Notch::Normal => 1.0,
+                    Notch::Full => 1.25,
+                },
+            ));
+            if run.is_burning() {
+                let lasts = run.fire_lasts();
+                say.write(Say::new(match run.fire.notch {
+                    Notch::Low => format!("Fire low. Slow, and it lasts {lasts:.0} seconds."),
+                    Notch::Normal => format!("Fire normal. It lasts {lasts:.0} seconds."),
+                    Notch::Full => format!(
+                        "Fire at full. Fast, and gone in {lasts:.0} seconds. Watch the boiler."
+                    ),
+                }));
+            }
+        }
+        Action::Heating(car) | Action::Lamps(car) => {
+            player.reach = 0.3;
+            let before = run.fire_lasts();
+            let feed = &mut run.fire.feeds[car];
+            let (is_on, what) = match action {
+                Action::Heating(_) => {
+                    feed.heating = !feed.heating;
+                    (feed.heating, "Heating")
+                }
+                _ => {
+                    feed.lamps = !feed.lamps;
+                    (feed.lamps, "Lamps")
+                }
+            };
+            cues.write(by(match (is_on, action) {
+                (true, Action::Heating(_)) => Cue::ValveOpens,
+                (true, _) => Cue::LampsCatch,
+                (false, _) => Cue::WheelTurns,
+            }));
+            let state = if is_on { "on" } else { "off" };
+            let change = run.fire_lasts() - before;
+            say.write(Say::new(format!(
+                "{what} {state} in car {}. The fire lasts {:.0} seconds {}.",
+                car + 1,
+                change.abs(),
+                if change > 0.0 { "longer" } else { "less" }
+            )));
         }
         Action::Press if run.scrap > 0 => {
             run.scrap -= 1;
@@ -367,6 +549,61 @@ pub fn use_target(
 fn run_tile(run: &Run, id: u32) -> Vec2 {
     run.belonging(id)
         .map_or(Vec2::splat(2.0), |thing| thing.tile())
+}
+
+/// The valve of the boiler, and the dust in the corners of the bunker.
+pub fn work_at_the_boiler(
+    mut commands: Commands,
+    art: Res<Art>,
+    time: Res<Time>,
+    menu: Res<Menu>,
+    controls: Res<Controls>,
+    mut run: ResMut<Run>,
+    mut effects: ResMut<Effects>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    player: Single<(&mut Player, &mut Target)>,
+) {
+    let (mut player, mut target) = player.into_inner();
+    let scrapes = target.action == Some(Action::Stove)
+        && target.mouth.is_none()
+        && stove_work(&run, target.thing).is_none()
+        && is_scraping(&run);
+    let vents = target.action == Some(Action::Valve);
+    if !scrapes && !vents || menu.is_open() {
+        return;
+    }
+    if !controls.of(Button::Use).held {
+        target.held = 0.0;
+        return;
+    }
+    player.reach = 0.2;
+    let seconds = if vents { VENT_SECONDS } else { SCRAPE_SECONDS };
+    let ticks = |held: f32| (held * 5.0) as u32;
+    let before = ticks(target.held);
+    target.held_by = Some(Button::Use);
+    target.held += time.delta_secs() / seconds;
+    if scrapes && ticks(target.held) != before {
+        cues.write(by(Cue::Chalk));
+    }
+    if target.held < 1.0 {
+        return;
+    }
+    target.held = 0.0;
+    if scrapes {
+        run.coal += 1;
+        cues.write(by(Cue::Taken));
+        return;
+    }
+    run.vent();
+    effects.jolt(4.0);
+    cues.write(by(Cue::BoilerVents));
+    say.write(Say::new("The steam is out. The boiler holds."));
+    let valve = Pos {
+        tile: target.at,
+        height: FLOOR + 14.0,
+    };
+    steam(&mut commands, &art, valve, Vec2::X, 22, 1.2, 1.8);
 }
 
 /// Breaking open the place where the wet prints end.

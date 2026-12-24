@@ -3,20 +3,19 @@
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    art::{Art, Look, models::FLOOR},
+    art::{Art, Look, figures::Figures, models::FLOOR},
     controls::{Button, Controls},
     dread::Face,
     effects::{Effects, Particle, Say, flash, speck, spray},
-    feed::Feeding,
     ground::{Ground, Side},
-    interact::Target,
+    interact::{Action, Target},
     iso::{Layer, Nudge, Pos, project},
     learn::{Perk, Recipe},
     loot::{Chance, Rich, strike},
     menu::Menu,
     mouse::Aim,
-    player::{Player, direction_index, hurt},
-    room::Item,
+    player::{Player, direction_index, hurt, weapon_hand},
+    room::Item as Standing,
     run::Run,
     sound::{By, Cue, CueAt, by},
     strangers::{BLACK_BLOOD, Stranger},
@@ -31,11 +30,93 @@ pub enum Gun {
     Organ,
 }
 
-/// A gun and what is loaded.
+/// Something that fits on a gun.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Part {
+    Drum,
+    Hot,
+    Barrel,
+    Spike,
+}
+
+impl Part {
+    pub const ALL: [Part; 4] = [Part::Drum, Part::Hot, Part::Barrel, Part::Spike];
+
+    /// Which of the two places on a gun it takes, the magazine or the muzzle.
+    pub fn place(self) -> usize {
+        match self {
+            Part::Drum | Part::Hot => 0,
+            Part::Barrel | Part::Spike => 1,
+        }
+    }
+
+    pub fn recipe(self) -> Recipe {
+        match self {
+            Part::Drum => Recipe::Drum,
+            Part::Hot => Recipe::Hot,
+            Part::Barrel => Recipe::Barrel,
+            Part::Spike => Recipe::Spike,
+        }
+    }
+}
+
+/// Something the left button uses.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Item {
+    Gun(Gun),
+    Flare,
+}
+
+/// A gun, what is loaded, and what is fitted to it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Held {
     pub gun: Gun,
     pub loaded: u32,
+    pub parts: [Option<Part>; 2],
+}
+
+/// What somebody compares two guns by.
+pub struct Marks {
+    /// Of one shot with all its pellets.
+    pub harm: f32,
+    /// Shots in a second.
+    pub speed: f32,
+    /// In tiles.
+    pub reach: f32,
+    pub holds: u32,
+}
+
+impl Held {
+    pub fn full(gun: Gun) -> Self {
+        Self {
+            gun,
+            loaded: gun.shape().holds,
+            parts: [None; 2],
+        }
+    }
+
+    pub fn has(&self, part: Part) -> bool {
+        self.parts.contains(&Some(part))
+    }
+
+    pub fn holds(&self) -> u32 {
+        self.gun.shape().holds * if self.has(Part::Drum) { 2 } else { 1 }
+    }
+
+    /// What the barrel does to harm and reach.
+    fn barrel(&self) -> f32 {
+        if self.has(Part::Barrel) { 1.4 } else { 1.0 }
+    }
+
+    pub fn marks(&self) -> Marks {
+        let shape = self.gun.shape();
+        Marks {
+            harm: shape.damage * shape.pellets as f32 * self.barrel(),
+            speed: 1.0 / shape.every,
+            reach: shape.reach * self.barrel(),
+            holds: self.holds(),
+        }
+    }
 }
 
 struct Shape {
@@ -119,10 +200,6 @@ impl Gun {
             Gun::Longarm => "Longarm",
             Gun::Organ => "Organ gun",
         }
-    }
-
-    pub fn holds(self, run: &Run) -> u32 {
-        self.shape().holds * if run.has_made(Recipe::Drum) { 2 } else { 1 }
     }
 }
 
@@ -216,7 +293,7 @@ pub fn swing(
     mut strangers: Query<(&mut Stranger, &Pos)>,
     mut faces: Query<(&mut Face, &Pos)>,
     mut rich: Query<(Entity, &mut Rich, &Pos)>,
-    items: Query<&Item>,
+    items: Query<&Standing>,
 ) {
     let (mut player, pos, target) = player.into_inner();
     let is_able = player.swing == 0.0
@@ -229,27 +306,23 @@ pub fn swing(
         return;
     }
     let by_bar = controls.of(Button::Hit);
-    let click = controls.of(Button::Fire);
+    // The hands break open what is in front of them, wherever the pointer is.
+    let work = target
+        .entity
+        .filter(|_| player.is_breaking && target.action == Some(Action::Rich))
+        .and_then(|entity| rich.get(entity).ok())
+        .map(|(.., at)| at.tile);
+    if !by_bar.held && work.is_none() {
+        return;
+    }
     let from = pos.tile;
-    if let Some(at) = aim.at {
+    if let Some(at) = work.or(aim.at) {
         player.facing = (at - from).normalize_or(player.facing);
     }
     let facing = player.facing;
     let foe_is_near = strangers
         .iter()
         .any(|(other, at)| other.is_awake() && at.tile.distance(from) < 10.0);
-    let has_work = !player.aboard
-        && rich
-            .iter()
-            .any(|(.., at)| swing_reaches(from, facing, at.tile));
-    let can_shoot = run
-        .me
-        .gun()
-        .is_some_and(|held| held.loaded > 0 || run.rounds > 0);
-    let click_swings = click.held && (!can_shoot || has_work && !foe_is_near);
-    if !by_bar.held && !click_swings {
-        return;
-    }
     player.busy = true;
     player.swing = SWING_SECONDS;
     cues.write(by(Cue::Swing));
@@ -357,6 +430,24 @@ pub struct Trigger {
     shots: u32,
 }
 
+/// The number keys bring something else into the hand.
+pub fn change_hands(
+    controls: Res<Controls>,
+    menu: Res<Menu>,
+    mut run: ResMut<Run>,
+    mut cues: MessageWriter<By>,
+) {
+    let wanted = controls.digit.filter(|_| !menu.is_open());
+    let Some(slot) = wanted.filter(|slot| matches!(run.me.slots.get(*slot), Some(Some(_)))) else {
+        return;
+    };
+    if run.me.hand != slot {
+        run.me.hand = slot;
+        run.me.loading = 0.0;
+        cues.write(by(Cue::Loaded));
+    }
+}
+
 pub fn shoot(
     mut commands: Commands,
     time: Res<Time>,
@@ -364,10 +455,10 @@ pub fn shoot(
     aim: Res<Aim>,
     menu: Res<Menu>,
     controls: Res<Controls>,
-    feeding: Res<Feeding>,
     mut run: ResMut<Run>,
     mut chance: ResMut<Chance>,
     mut effects: ResMut<Effects>,
+    mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &Pos)>,
     mut trigger: Local<Trigger>,
@@ -375,61 +466,60 @@ pub fn shoot(
     let (mut player, pos) = player.into_inner();
     let dt = time.delta_secs().min(0.05);
     trigger.wait = (trigger.wait - dt).max(0.0);
-    let Some(held) = run.me.gun() else { return };
-    if controls.of(Button::Swap).just && run.me.guns.len() > 1 && !menu.is_open() {
-        run.me.hand = (run.me.hand + 1) % run.me.guns.len();
-        run.me.loading = 0.0;
-        cues.write(by(Cue::Loaded));
-        return;
-    }
-    let (gun, shape) = (held.gun, held.gun.shape());
-    let quick = 0.75_f32.powi(run.count(Perk::Fingers) as i32);
-    let hand = run.me.hand;
-    if run.me.loading > 0.0 {
-        run.me.loading -= dt;
-        if run.me.loading <= 0.0 {
-            run.me.loading = 0.0;
-            let takes = (gun.holds(&run) - held.loaded).min(run.rounds);
-            run.rounds -= takes;
-            run.me.guns[hand].loaded += takes;
-            cues.write(by(Cue::Loaded));
-        }
-        return;
-    }
+    let click = controls.of(Button::Fire);
     let is_able = player.dazed == 0.0
         && player.leap.is_none()
         && player.placing.is_none()
         && !player.busy
         && !menu.is_open();
-    let click = controls.of(Button::Fire);
+    if run.me.item().is_none() && click.just && is_able {
+        say.write(Say::new(
+            "Nothing in this hand yet. The right button strikes with the bar.",
+        ));
+    }
+    let Some(held) = run.me.gun() else { return };
+    let (gun, shape) = (held.gun, held.gun.shape());
+    let quick = 0.75_f32.powi(run.count(Perk::Fingers) as i32);
+    if run.me.loading > 0.0 {
+        run.me.loading -= dt;
+        if run.me.loading <= 0.0 {
+            run.me.loading = 0.0;
+            let takes = (held.holds() - held.loaded).min(run.rounds);
+            run.rounds -= takes;
+            if let Some(held) = run.me.held_mut(gun) {
+                held.loaded += takes;
+            }
+            cues.write(by(Cue::Loaded));
+        }
+        return;
+    }
     let wants_to_load = controls.of(Button::Reload).just && player.placing.is_none()
         || held.loaded == 0 && click.held && is_able;
-    if wants_to_load && held.loaded < gun.holds(&run) && !menu.is_open() {
+    if wants_to_load && held.loaded < held.holds() && !menu.is_open() {
         if run.rounds > 0 {
             run.me.loading = shape.loads * quick;
             cues.write(by(Cue::Loads));
         } else if click.just {
             cues.write(by(Cue::Clicks));
+            say.write(Say::new("No rounds left."));
         }
         return;
     }
-    let is_feeding = feeding.mouth.is_some() && player.busy;
-    if !click.held || !is_able || is_feeding || trigger.wait > 0.0 || held.loaded == 0 {
+    if !click.held || !is_able || trigger.wait > 0.0 || held.loaded == 0 {
         return;
     }
     trigger.wait = shape.every * quick;
     trigger.shots += 1;
-    run.me.guns[hand].loaded -= 1;
+    if let Some(held) = run.me.held_mut(gun) {
+        held.loaded -= 1;
+    }
     player.busy = true;
+    player.recoil = 0.12;
     if let Some(at) = aim.at {
         player.facing = (at - pos.tile).normalize_or(player.facing);
     }
     let is_third = run.has(Perk::Nerves) && trigger.shots.is_multiple_of(3);
-    let barrel = if run.has_made(Recipe::Barrel) {
-        1.4
-    } else {
-        1.0
-    };
+    let barrel = held.barrel();
     for pellet in 0..shape.pellets {
         let even = match shape.pellets {
             1 => 0.0,
@@ -450,7 +540,7 @@ pub fn shoot(
                 damage: shape.damage * barrel * if is_third { 3.0 } else { 1.0 },
                 pierces: shape.pierces,
                 shove: shape.shove,
-                is_hot: run.has_made(Recipe::Hot),
+                is_hot: held.has(Part::Hot),
                 is_theirs: false,
                 has_hit: Vec::new(),
             },
@@ -670,6 +760,14 @@ pub struct InHand {
     pub of: Option<Entity>,
 }
 
+/// Moves a place by pixels of the screen, x to the right and y up.
+fn on_screen_by(pos: Pos, by: Vec2) -> Pos {
+    Pos {
+        tile: pos.tile + Vec2::new(by.x, -by.x) / 32.0,
+        height: pos.height + by.y,
+    }
+}
+
 pub fn spawn_in_hand(commands: &mut Commands, art: &Art, of: Option<Entity>) {
     commands.spawn((
         crate::InRun,
@@ -682,9 +780,25 @@ pub fn spawn_in_hand(commands: &mut Commands, art: &Art, of: Option<Entity>) {
     ));
 }
 
+/// How somebody holds a gun in this moment.
+struct Grip {
+    gun: Gun,
+    facing: Vec2,
+    at: Pos,
+    layer: Layer,
+    is_shown: bool,
+    /// Loading lowers it, in radians.
+    dips: f32,
+    /// Pixels it jumps back by.
+    recoil: f32,
+    /// Where the hand is on the screen, and whether that is behind the body.
+    hand: Option<(Vec2, bool)>,
+}
+
 pub fn pose_guns(
     mut commands: Commands,
     art: Res<Art>,
+    figures: Res<Figures>,
     run: Res<Run>,
     menu: Res<Menu>,
     player: Single<(&Player, &Pos, &Layer), Without<InHand>>,
@@ -713,50 +827,82 @@ pub fn pose_guns(
         mut visibility,
     ) in &mut guns
     {
-        let (look, facing, at, on, is_shown, dips) = match gun.of {
+        let grip = match gun.of {
             None => {
                 let (player, at, on) = *player;
-                let held = run.me.gun();
-                let is_shown = held.is_some()
-                    && player.swing == 0.0
-                    && player.placing.is_none()
-                    && player.leap.is_none()
-                    && !menu.is_open();
-                let gun = held.map_or(Gun::Nailer, |held| held.gun);
-                let dips = if run.me.loading > 0.0 { 0.6 } else { 0.0 };
-                (Look::Gun(gun), player.facing, *at, *on, is_shown, dips)
+                let held = run.me.gun().unwrap_or(Held::full(Gun::Nailer));
+                Grip {
+                    gun: held.gun,
+                    facing: player.facing,
+                    at: *at,
+                    layer: *on,
+                    is_shown: run.me.gun().is_some()
+                        && player.swing == 0.0
+                        && player.reach == 0.0
+                        && player.dazed == 0.0
+                        && player.placing.is_none()
+                        && player.leap.is_none()
+                        && !menu.is_open(),
+                    dips: if run.me.loading > 0.0 { 0.6 } else { 0.0 },
+                    recoil: player.recoil * 30.0,
+                    hand: weapon_hand(&figures, &art, &run, player, held),
+                }
             }
             Some(who) => {
                 let Ok((other, at, on)) = strangers.get(who) else {
                     commands.entity(entity).despawn();
                     continue;
                 };
-                let gun = other.gun();
-                (
-                    Look::Gun(gun),
-                    other.facing,
-                    *at,
-                    *on,
-                    other.shows_gun(),
-                    0.0,
-                )
+                Grip {
+                    gun: other.gun(),
+                    facing: other.facing,
+                    at: *at,
+                    layer: *on,
+                    is_shown: other.shows_gun(),
+                    dips: 0.0,
+                    recoil: 0.0,
+                    hand: None,
+                }
             }
         };
-        visibility.set_if_neq(if is_shown {
+        visibility.set_if_neq(if grip.is_shown {
             Visibility::Inherited
         } else {
             Visibility::Hidden
         });
-        let on_screen = project(facing, 0.0).normalize_or(Vec2::X);
+        let on_screen = project(grip.facing, 0.0).normalize_or(Vec2::X);
         let is_left = on_screen.x < 0.0;
-        let angle = on_screen.to_angle() + if is_left { dips } else { -dips };
-        let is_behind = on_screen.y > 0.35;
-        // Things that are higher are closer to the viewer.
-        pos.tile = at.tile + facing * 0.22;
-        pos.height = at.height + if is_behind { 12.0 } else { 17.0 };
-        layer.set_if_neq(on);
+        layer.set_if_neq(grip.layer);
+        let is_behind = grip.hand.map_or(on_screen.y > 0.35, |(_, behind)| behind);
         nudge.0 = if is_behind { -0.8 } else { 1.2 };
-        let (mut wanted, wanted_anchor) = art.sprite(look);
+        let drawn = Look::Carried(grip.gun, direction_index(grip.facing));
+        if let Some((hand, _)) = grip.hand
+            && art.has(drawn)
+        {
+            *pos = on_screen_by(grip.at, hand - on_screen * grip.recoil);
+            let (wanted, wanted_anchor) = art.sprite(drawn);
+            if sprite.image != wanted.image {
+                *sprite = wanted;
+            }
+            anchor.set_if_neq(wanted_anchor);
+            let dips = if is_left { grip.dips } else { -grip.dips };
+            transform.rotation = Quat::from_rotation_z(dips);
+            continue;
+        }
+        // Without a drawing for each direction the same picture turns with the arm.
+        let angle = on_screen.to_angle() + if is_left { grip.dips } else { -grip.dips };
+        *pos = match grip.hand {
+            Some((hand, _)) => on_screen_by(grip.at, hand - on_screen * grip.recoil),
+            None => on_screen_by(
+                Pos {
+                    // Things that are higher are closer to the viewer.
+                    tile: grip.at.tile + grip.facing * 0.22,
+                    height: grip.at.height + if is_behind { 12.0 } else { 17.0 },
+                },
+                -on_screen * grip.recoil,
+            ),
+        };
+        let (mut wanted, wanted_anchor) = art.sprite(Look::Gun(grip.gun));
         wanted.flip_y = is_left;
         if sprite.image != wanted.image || sprite.flip_y != wanted.flip_y {
             *sprite = wanted;

@@ -1,7 +1,12 @@
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    art::{Art, Look, models::FLOOR},
+    arms::{Held, SWING_SECONDS},
+    art::{
+        Art, Look,
+        figures::{Figures, Half, Legs, Pose},
+        models::FLOOR,
+    },
     blood::bleed,
     cold::Exposure,
     controls::{Button, Controls},
@@ -16,17 +21,19 @@ use crate::{
     mouse::Aim,
     run::{Ending, Run},
     sound::{By, Cue, by},
-    stops::AtStop,
     strangers::{Leap, Stranger},
     traces::Treads,
-    train::TRAIN_WIDTH,
-    view::{Glow, Halo, Mood},
+    train::{CARS, TRAIN_WIDTH, car_at},
+    view::{Glow, Mood},
 };
 
 #[derive(Component, Clone, Debug)]
 pub struct Player {
     pub aboard: bool,
+    /// Where the upper body is turned.
     pub facing: Vec2,
+    /// Where the feet go.
+    pub feet: Vec2,
     pub stride: f32,
     /// Counts down through the visible swing, then through the recovery.
     pub swing: f32,
@@ -43,6 +50,11 @@ pub struct Player {
     pub leap: Option<Leap>,
     /// The hands have done something in this step already.
     pub busy: bool,
+    /// The key went down on something outside, and strikes at it until it comes up.
+    pub is_breaking: bool,
+    /// Seconds the hands still reach forward, and the gun still jumps.
+    pub reach: f32,
+    pub recoil: f32,
     /// What they are about to put down.
     pub placing: Option<Placing>,
     /// Something hunts aboard.
@@ -62,6 +74,7 @@ impl Default for Player {
         Self {
             aboard: true,
             facing: Vec2::Y,
+            feet: Vec2::Y,
             stride: 0.0,
             swing: 0.0,
             dazed: 0.0,
@@ -71,6 +84,9 @@ impl Default for Player {
             rests: 0.0,
             leap: None,
             busy: false,
+            is_breaking: false,
+            reach: 0.0,
+            recoil: 0.0,
             placing: None,
             is_threatened: false,
             drips_in: 0.0,
@@ -85,13 +101,11 @@ impl Player {
     }
 }
 
+/// The upper body of the player. It stands where the legs stand and turns by itself.
 #[derive(Component)]
-pub struct BurningFlare {
-    pub left: f32,
-}
+pub struct Torso;
 
 const OWN_LIGHT: f32 = 0.42;
-const FLARE_SECONDS: f32 = 9.0;
 const DASH_SECONDS: f32 = 0.17;
 const DASH_SPEED: f32 = 13.0;
 const DASH_RESTS: f32 = 0.75;
@@ -104,7 +118,7 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
         Target::default(),
         Exposure::default(),
         Treads::default(),
-        Pos::new(1.6, 2.2, FLOOR),
+        Pos::new(1.5, 1.8, FLOOR),
         Layer::Train,
         art.sprite(Look::Survivor {
             skin: run.skins[0],
@@ -124,17 +138,27 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
             halo: None,
         },
     ));
+    commands.spawn((
+        crate::InRun,
+        Torso,
+        Pos::new(1.6, 2.2, FLOOR),
+        Layer::Train,
+        Nudge(0.3),
+        art.sprite(Look::Dot),
+    ));
 }
 
-/// Aboard, the player's own light only shows once the lamps are out.
-pub fn dim_own_light(mood: Res<Mood>, player: Single<(&Player, &mut Glow)>) {
-    let (player, mut glow) = player.into_inner();
-    glow.power = OWN_LIGHT * if player.aboard { mood.tunnel } else { 1.0 };
+/// Aboard, the player's own light only shows where the lamps are out.
+pub fn dim_own_light(mood: Res<Mood>, player: Single<(&Player, &Pos, &mut Glow)>) {
+    let (player, at, mut glow) = player.into_inner();
+    let lamps = mood.lamps[car_at(at.tile.y).min(CARS - 1)];
+    glow.power = OWN_LIGHT * if player.aboard { 1.0 - lamps } else { 1.0 };
 }
 
 /// Takes the hands off whatever the last step was about.
-pub fn free_hands(mut player: Single<&mut Player>) {
+pub fn free_hands(controls: Res<Controls>, mut player: Single<&mut Player>) {
     player.busy = false;
+    player.is_breaking &= controls.of(Button::Use).held;
 }
 
 pub fn walk(
@@ -157,6 +181,8 @@ pub fn walk(
     player.dazed = (player.dazed - dt).max(0.0);
     player.spared = (player.spared - dt).max(0.0);
     player.rests = (player.rests - dt).max(0.0);
+    player.reach = (player.reach - dt).max(0.0);
+    player.recoil = (player.recoil - dt).max(0.0);
 
     if let Some(leap) = &mut player.leap {
         let (place, is_over) = leap.go_on(dt);
@@ -246,6 +272,7 @@ pub fn walk(
         player.stride = 0.0;
         return;
     }
+    player.feet = direction;
     let slowed = if player.swing > 0.0 { 0.6 } else { 1.0 };
     let before = pos.tile;
     let step = direction * run.walking_speed() * slowed * dt;
@@ -312,7 +339,7 @@ pub fn hurt(
         run.me.got_up = true;
         run.me.warmth = run.max_warmth() * 0.5;
         run.me.is_wounded = false;
-        effects.dark = 0.6;
+        effects.jolt(9.0);
         say.write(Say::new("Your heart stops. The other one does not."));
         return false;
     }
@@ -321,99 +348,62 @@ pub fn hurt(
     true
 }
 
-/// A flare drives them back for a while. Aboard it goes to the floor as well.
-pub fn light_flare(
-    mut commands: Commands,
-    art: Res<Art>,
-    controls: Res<Controls>,
-    menu: Res<Menu>,
-    ground: Res<Ground>,
-    mut run: ResMut<Run>,
-    mut say: MessageWriter<Say>,
-    mut cues: MessageWriter<By>,
-    player: Single<(&Player, &Pos)>,
-) {
-    let (player, pos) = *player;
-    if !controls.of(Button::Flare).just || menu.is_open() || player.leap.is_some() {
-        return;
-    }
-    if player.aboard {
-        say.write(Say::new("Not in here."));
-        return;
-    }
-    if run.me.flares == 0 {
-        say.write(Say::new("No flare left."));
-        return;
-    }
-    run.me.flares -= 1;
-    cues.write(by(Cue::FlareLit));
-    let mut ahead = ground.slide(pos.tile, player.facing * 0.8, false);
-    ahead.x = ahead.x.max(TRAIN_WIDTH + 0.3);
-    let side = ground.side(false);
-    let mut flare = commands.spawn((
-        crate::InRun,
-        BurningFlare {
-            left: FLARE_SECONDS,
-        },
-        crate::cold::Warms {
-            reach: 2.5,
-            per_second: 3.0,
-        },
-        Pos {
-            tile: ahead,
-            height: side.floor(),
-        },
-        side.layer(),
-        art.sprite(Look::FlareStick),
-        Glow {
-            color: Vec3::new(1.0, 0.2, 0.22),
-            radius: 170.0,
-            power: 1.6,
-            flicker: 0.25,
-            lift: 6.0,
-            in_train: false,
-            halo: Some(Halo {
-                radius: 60.0,
-                power: 0.5,
-                lift: 4.0,
-            }),
-        },
-    ));
-    match side {
-        Side::Deck => flare.insert(crate::rival::OnRival),
-        _ => flare.insert(AtStop),
-    };
-}
-
-pub fn burn_flares(
-    mut commands: Commands,
-    time: Res<Time>,
-    mut flares: Query<(Entity, &mut BurningFlare)>,
-) {
-    for (entity, mut flare) in &mut flares {
-        flare.left -= time.delta_secs().min(0.05);
-        if flare.left <= 0.0 {
-            commands.entity(entity).despawn();
-        }
-    }
-}
-
 pub fn direction_index(facing: Vec2) -> u8 {
     let eighth = facing.to_angle() / std::f32::consts::FRAC_PI_4;
     (eighth.round() as i32).rem_euclid(8) as u8
 }
 
+/// How high above the floor the painted pictures are cut in two.
+const WAIST: f32 = 19.0;
+
+impl Player {
+    fn pose(&self, held: Option<Held>, load: f32, seconds: f32) -> Pose {
+        let since_swing = SWING_SECONDS - self.swing;
+        match held {
+            _ if self.dazed > 0.0 => Pose::Hurt,
+            _ if self.swing > 0.0 && since_swing < 0.06 => Pose::Draws,
+            _ if self.is_swinging() => Pose::Strikes,
+            _ if self.swing > 0.0 => Pose::Follows,
+            _ if self.placing.is_some() => Pose::Carries,
+            _ if self.reach > 0.0 => Pose::Reaches,
+            Some(held) => Pose::with(held.gun),
+            None if load > 0.6 => Pose::Carries,
+            None if self.stride == 0.0 && seconds % 2.4 > 1.4 => Pose::Breathing,
+            None => Pose::Idle,
+        }
+    }
+
+    /// The direction the legs are turned to, and what they do. Whoever walks backwards keeps the
+    /// feet the way the body looks.
+    fn legs(&self) -> (Vec2, Legs) {
+        let is_backwards = self.feet.dot(self.facing) < -0.3;
+        let way = if is_backwards { -self.feet } else { self.feet };
+        if self.is_dashing() || self.leap.is_some() {
+            return (self.dash.map_or(self.facing, |dash| dash.way), Legs::Dash);
+        }
+        if self.stride == 0.0 {
+            // Standing legs do not twist farther than a body can.
+            let is_twisted = way.dot(self.facing) < 0.6;
+            return (if is_twisted { self.facing } else { way }, Legs::Stand);
+        }
+        let step = (self.stride * 1.4) as u32 as u8 % Legs::STEPS;
+        let step = if is_backwards {
+            Legs::STEPS - 1 - step
+        } else {
+            step
+        };
+        (way, Legs::Walk(step))
+    }
+}
+
 pub fn pose_player(
+    time: Res<Time>,
     art: Res<Art>,
+    figures: Res<Figures>,
     run: Res<Run>,
     ground: Res<Ground>,
-    player: Single<(
-        &Player,
-        &mut Pos,
-        &mut Layer,
-        &mut Sprite,
-        &mut bevy::sprite::Anchor,
-    )>,
+    player: Single<(&Player, &mut Pos, &mut Layer, &mut Sprite, &mut Anchor), Without<Torso>>,
+    torso: Single<(&mut Pos, &mut Layer, &mut Sprite, &mut Anchor), With<Torso>>,
 ) {
     let (player, mut pos, mut layer, mut sprite, mut anchor) = player.into_inner();
     let side = ground.side(player.aboard);
@@ -428,18 +418,6 @@ pub fn pose_player(
         Some(_) => Layer::NearSide,
         None => side.layer(),
     });
-    let frame = match player.stride {
-        _ if player.is_swinging() || player.leap.is_some() => 4,
-        0.0 => 0,
-        stride => (stride as u32 % 4) as u8,
-    };
-    let look = Look::Survivor {
-        skin: run.skins[0],
-        direction: direction_index(player.facing),
-        frame,
-        load: run.me.bag.len().div_ceil(4).min(2) as u8,
-        bar: true,
-    };
     let color = match run.warmth_share() {
         _ if player.dazed > 0.0 => Color::srgb(1.8, 0.7, 0.7),
         _ if player.is_dashing() => Color::srgb(1.3, 1.4, 1.6),
@@ -447,5 +425,78 @@ pub fn pose_player(
         ..35.0 => Color::srgb(0.86, 0.95, 1.12),
         _ => Color::WHITE,
     };
-    art.repaint(look, color, &mut sprite, &mut anchor);
+    let load = run.me.bag.len() as f32 / run.bag_size() as f32;
+    let pose = player.pose(run.me.gun(), load, time.elapsed_secs());
+    let (way, legs) = player.legs();
+    let (turned, facing) = (direction_index(way), direction_index(player.facing));
+
+    let skin = run.skins[0];
+    let drawn = |half: Half, direction: u8| Look::Figure {
+        skin,
+        half,
+        direction,
+    };
+    let below = drawn(Half::Legs(legs), turned);
+    let (below, above, lift) = if art.has(below) {
+        let lift = figures.lift(pose, facing, legs);
+        let above = art.sprite(drawn(Half::Body(pose), facing));
+        (art.sprite(below), above, lift)
+    } else {
+        let painted = |direction: u8, frame: u8| Look::Survivor {
+            skin,
+            direction,
+            frame,
+            load: (load * 2.4) as u8,
+            bar: true,
+        };
+        let frame = match legs {
+            Legs::Stand => 0,
+            Legs::Walk(step) => step % 4,
+            Legs::Dash => 4,
+        };
+        let strikes = matches!(pose, Pose::Strikes | Pose::Draws | Pose::Reaches);
+        let above = painted(facing, if strikes { 4 } else { 0 });
+        let lift = f32::from(matches!(legs, Legs::Walk(step) if step % 3 == 1));
+        (
+            art.cut_person(painted(turned, frame), WAIST, false),
+            art.cut_person(above, WAIST, true),
+            lift,
+        )
+    };
+    let paint = |sprite: &mut Mut<Sprite>, anchor: &mut Mut<Anchor>, wanted: (Sprite, Anchor)| {
+        let is_same =
+            sprite.image == wanted.0.image && sprite.rect == wanted.0.rect && sprite.color == color;
+        if !is_same {
+            **sprite = Sprite { color, ..wanted.0 };
+        }
+        anchor.set_if_neq(wanted.1);
+    };
+    paint(&mut sprite, &mut anchor, below);
+    let (mut torso_pos, mut torso_layer, mut torso_sprite, mut torso_anchor) = torso.into_inner();
+    *torso_pos = Pos {
+        height: pos.height + lift,
+        ..*pos
+    };
+    torso_layer.set_if_neq(*layer);
+    paint(&mut torso_sprite, &mut torso_anchor, above);
+}
+
+/// Where the weapon sits, for whoever has been drawn with a hand for it.
+pub fn weapon_hand(
+    figures: &Figures,
+    art: &Art,
+    run: &Run,
+    player: &Player,
+    gun: Held,
+) -> Option<(Vec2, bool)> {
+    let pose = Pose::with(gun.gun);
+    let direction = direction_index(player.facing);
+    let is_drawn = art.has(Look::Figure {
+        skin: run.skins[0],
+        half: Half::Body(pose),
+        direction,
+    });
+    let hand = figures.hand(pose, direction).filter(|_| is_drawn)?;
+    let lift = figures.lift(pose, direction, player.legs().1);
+    Some((hand.from_feet + Vec2::Y * lift, hand.is_behind))
 }

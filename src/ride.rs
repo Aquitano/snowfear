@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     iso::Layer,
-    journey::{Motion, TOP_SPEED, tunnel_darkness},
+    journey::{Motion, TOP_SPEED},
     run::Run,
     sound::{By, Cue, by},
 };
@@ -74,7 +74,7 @@ pub fn feel_the_rails(
     ride.pull = pull;
 
     ride.since_points += motion.speed * dt;
-    if tunnel_darkness(run.journey) > 0.0 {
+    if motion.darkness > 0.0 {
         ride.since_points = POINTS_APART - POINTS_AFTER_TUNNEL;
     }
     let points = ride.since_points > POINTS_APART;

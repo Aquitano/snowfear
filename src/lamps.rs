@@ -13,7 +13,7 @@ use crate::{
     relief::Footprints,
     ride::{Late, Ride},
     strangers::Stranger,
-    train::{CAR_LENGTH, TRAIN_WIDTH},
+    train::{CAR_LENGTH, CARS, TRAIN_WIDTH, car_at},
     view::{Glow, Mood, WorldCamera},
 };
 
@@ -83,7 +83,7 @@ pub fn gather_lamps(
     let mut found = Vec::new();
     for (entity, pos, glow, visible, (layer, transform), (late, soft, through_windows)) in &glows {
         let dimmed = if glow.in_train {
-            1.0 - mood.tunnel
+            mood.lamps[car_at(pos.tile.y).min(CARS - 1)]
         } else {
             1.0
         };
@@ -125,7 +125,7 @@ pub fn gather_lamps(
     found.truncate(MAX_LAMPS);
     lamps.0 = found.into_iter().map(|(_, lamp)| lamp).collect();
 
-    // In each car only the strongest lamp throws shadows. In a tunnel that is the stove.
+    // In each car only the strongest lamp throws shadows.
     let indoors: Vec<(Entity, f32, f32)> = lamps
         .iter()
         .filter(|lamp| lamp.reach == Reach::Indoors && lamp.casts)

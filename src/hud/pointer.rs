@@ -124,7 +124,16 @@ pub fn point_at_page(
 fn is_for_pages(presses: &Presses) -> bool {
     matches!(
         presses.0,
-        Some(KeyCode::KeyE | KeyCode::Escape | KeyCode::KeyM)
+        Some(
+            KeyCode::KeyE
+                | KeyCode::KeyD
+                | KeyCode::Tab
+                | KeyCode::Escape
+                | KeyCode::KeyM
+                | KeyCode::Digit1
+                | KeyCode::Digit2
+                | KeyCode::Digit3
+        )
     )
 }
 

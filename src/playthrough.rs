@@ -7,7 +7,9 @@ use bevy::{ecs::schedule::SingleThreadedExecutor, prelude::*, time::TimeUpdateSt
 
 use crate::{
     art::{Art, models::FLOOR},
+    fire::Fire,
     iso::Pos,
+    journey::Motion,
     legacy::Legacy,
     loot::{Rich, RichKind},
     menu::{Menu, MenuKind},
@@ -68,7 +70,7 @@ impl Game {
     }
 
     #[track_caller]
-    fn wait_until(&mut self, seconds: f32, is_so: impl Fn(&mut Self) -> bool) {
+    fn wait_until(&mut self, seconds: f32, mut is_so: impl FnMut(&mut Self) -> bool) {
         for _ in 0..(seconds / FRAME) as usize {
             if is_so(self) {
                 return;
@@ -89,16 +91,18 @@ impl Game {
         self.hold(key, 0.05);
     }
 
-    /// Holds the left button with the pointer over a tile.
-    fn click(&mut self, at: Vec2, seconds: f32) {
+    fn aim(&mut self, at: Vec2) {
         self.0.insert_resource(Aim {
             at: Some(at),
             over: Some(at),
         });
-        self.buttons().press(MouseButton::Left);
-        self.wait(seconds);
-        self.buttons().release(MouseButton::Left);
+    }
+
+    /// Holds the key of the hands while looking at a tile.
+    fn work(&mut self, at: Vec2, seconds: f32) {
+        self.aim(at);
         self.frame();
+        self.hold(KeyCode::KeyE, seconds);
     }
 
     fn keys(&mut self) -> Mut<'_, ButtonInput<KeyCode>> {
@@ -140,6 +144,16 @@ impl Game {
         self.clear_the_deck();
     }
 
+    /// Standing at the first stop, with a train that has been woken.
+    fn at_the_halt() -> Self {
+        let mut game = Self::begin(KeyCode::KeyE);
+        game.run().fire = Fire::burning(90.0);
+        game.wait_until(60.0, |game| {
+            game.run().journey == Journey::Docked(Stop::Halt)
+        });
+        game
+    }
+
     /// Past the cards that come up first.
     fn skip_lessons(&mut self) {
         self.run().lessons = 0;
@@ -148,53 +162,60 @@ impl Game {
 }
 
 #[test]
-fn the_first_ride_ends_at_the_halt() {
+fn the_dead_train_wakes_with_the_first_coal_and_drives_to_the_halt() {
     let mut game = Game::begin(KeyCode::KeyE);
+    game.wait(3.0);
+    let speed = |game: &mut Game| game.0.world().resource::<Motion>().speed;
+    assert_eq!(speed(&mut game), 0.0);
+    assert!(!game.run().is_lit(0));
+    let stove = game.run().stove().tile;
+    let coal = game.run().coal;
+    game.work(stove, 0.6);
+    game.wait(6.0);
+    assert!(game.run().coal < coal);
+    assert!(game.run().is_lit(0) && speed(&mut game) > 1.0);
     game.wait_until(60.0, |game| {
         game.run().journey == Journey::Docked(Stop::Halt)
     });
-    assert!(game.run().is_burning());
     let world = game.0.world_mut();
     let count = world.query::<&Rich>().iter(world).count();
-    assert!(count > 8, "only {count} things to hit");
+    assert!(count > 8, "only {count} things to break open");
 }
 
 #[test]
-fn coal_goes_into_the_fire_by_hand() {
-    let mut game = Game::begin(KeyCode::KeyE);
-    let stove = game.run().belongings[0].tile();
-    game.put(stove + Vec2::new(0.6, 1.1), FLOOR, true);
-    let (coal, heat) = (game.run().coal, game.run().heat);
-    game.click(stove, 0.7);
-    game.wait(0.6);
-    assert!(game.run().coal < coal);
-    assert!(game.run().heat > heat);
+fn a_train_without_fire_stands_until_somebody_feeds_it() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.run().fire.fuel = 0.5;
+    game.wait(12.0);
+    let journey = game.run().journey;
+    game.wait(2.0);
+    assert_eq!(game.run().journey, journey);
+    assert!(game.run().is_cold_in(0));
 }
 
 #[test]
 fn a_blueprint_is_filled_piece_by_piece() {
-    let mut game = Game::begin(KeyCode::KeyE);
+    let mut game = Game::at_the_halt();
     let cost = Kind::Workbench.make().cost;
     let mut run = game.run();
     (run.wood, run.scrap) = (cost.wood, cost.scrap);
     let bench = run.settle(Kind::Workbench, Place::new(0, 3), Cost::default());
     game.put(bench.tile() + Vec2::new(1.4, 0.0), FLOOR, true);
-    game.click(bench.tile(), 0.1);
+    game.work(bench.tile(), 0.1);
     game.wait(0.6);
     assert!(!game.run().has_built(Kind::Workbench));
     assert!(game.run().project(Socket::Thing(bench.id)).is_some());
-    game.click(bench.tile(), 3.0);
+    game.work(bench.tile(), 3.0);
     game.wait(0.6);
     assert!(game.run().has_built(Kind::Workbench));
+    assert_eq!(game.run().pinned, None);
     assert_eq!((game.run().wood, game.run().scrap), (0, 0));
 }
 
 #[test]
-fn what_is_hit_outside_comes_home() {
-    let mut game = Game::begin(KeyCode::KeyE);
-    game.wait_until(60.0, |game| {
-        game.run().journey == Journey::Docked(Stop::Halt)
-    });
+fn what_is_broken_open_outside_comes_home() {
+    let mut game = Game::at_the_halt();
     let world = game.0.world_mut();
     let heap = world
         .query::<(&Rich, &Pos)>()
@@ -203,7 +224,7 @@ fn what_is_hit_outside_comes_home() {
         .map(|(_, at)| at.tile)
         .unwrap();
     game.put(heap + Vec2::new(0.0, 0.9), 0.0, false);
-    game.click(heap, 4.0);
+    game.work(heap, 4.0);
     game.wait(1.5);
     let carried = game.run().me.bag.len();
     assert!(carried > 1, "the bag holds {carried}");
@@ -214,10 +235,63 @@ fn what_is_hit_outside_comes_home() {
     assert!(game.run().coal > coal);
 }
 
+/// The hands never fire, and the weapon never works.
+#[test]
+fn each_button_does_its_own_thing() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let stove = game.run().stove().tile;
+    game.put(stove + Vec2::new(0.4, 1.2), FLOOR, true);
+    game.run().fire.fuel = 20.0;
+    let (coal, loaded) = (game.run().coal, game.run().me.gun().unwrap().loaded);
+    game.aim(stove);
+    game.buttons().press(MouseButton::Left);
+    game.wait(0.1);
+    game.buttons().release(MouseButton::Left);
+    game.wait(0.5);
+    assert_eq!(game.run().coal, coal);
+    assert_eq!(game.run().me.gun().unwrap().loaded, loaded - 1);
+    game.work(stove, 0.3);
+    game.wait(0.5);
+    assert!(game.run().coal < coal);
+    assert_eq!(game.run().me.gun().unwrap().loaded, loaded - 1);
+}
+
+#[test]
+fn a_ride_can_go_through_a_tunnel_and_out_again() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.run().fire.fuel = 100.0;
+    let darkness = |game: &mut Game| game.0.world().resource::<Motion>().darkness;
+    game.wait_until(60.0, |game| {
+        game.run().fire.fuel = 100.0;
+        darkness(game) == 1.0
+    });
+    assert!(game.run().is_lit(0), "the lamps stay on");
+    game.wait_until(60.0, |game| darkness(game) == 0.0);
+    assert!(matches!(game.run().journey, Journey::Leg { .. }));
+}
+
+#[test]
+fn the_other_train_gives_notice_before_it_comes() {
+    let mut game = Game::begin(KeyCode::Digit3);
+    game.skip_lessons();
+    assert_eq!(game.run().rival.distance(), None);
+    let mut seen_behind = false;
+    game.wait_until(60.0, |game| {
+        game.run().fire.fuel = 100.0;
+        game.skip_lessons();
+        seen_behind |= game.run().rival.distance().is_some();
+        game.run().rival.is_beside()
+    });
+    assert!(seen_behind);
+}
+
 #[test]
 fn whoever_kills_the_driver_has_won() {
     let mut game = Game::begin(KeyCode::Digit3);
     game.skip_lessons();
+    game.run().rival.cars = 1;
     game.run().rival.is_called = true;
     game.wait_until(20.0, |game| game.run().rival.is_beside());
     let world = game.0.world_mut();
@@ -268,8 +342,8 @@ fn whoever_stays_too_long_drives_the_next_train() {
 fn any_keys_in_any_order() {
     use KeyCode::*;
     const KEYS: [KeyCode; 17] = [
-        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, KeyE, Space, KeyB, KeyF, KeyR, KeyQ,
-        KeyX, Digit1,
+        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, KeyE, Space, KeyB, Tab, KeyR, Digit1,
+        Digit2, Escape,
     ];
     for begin in [Digit2, Digit3] {
         let mut game = Game::begin(begin);
@@ -292,7 +366,7 @@ fn any_keys_in_any_order() {
             // Nobody is that hard to kill, but the test is about what comes after.
             let mut run = game.run();
             run.warm(100.0);
-            run.heat = run.heat.max(40.0);
+            run.fire.fuel = run.fire.fuel.max(40.0);
             if let Some(kind) = game.0.world().resource::<Menu>().kind {
                 seen.push(kind);
             }

@@ -12,13 +12,13 @@ use bevy::prelude::*;
 use crate::{
     arms::Gun,
     cold::Warms,
+    flare::BurningFlare,
     ground::Ground,
     interact::Action,
     iso::Pos,
     journey::Motion,
     menu::Menu,
     own::Own,
-    player::BurningFlare,
     run::{Run, Screen},
     sky::daylight,
     strangers::Stranger,
@@ -79,6 +79,14 @@ pub enum Cue {
     Lands,
     FlareLit,
     FireOut,
+    LampsCatch,
+    /// The regulator, and a valve that lets steam in.
+    WheelTurns,
+    ValveOpens,
+    /// The whistle of a boiler under too much pressure, and how that ends.
+    BoilerWarns,
+    BoilerVents,
+    BoilerBursts,
     /// Somebody gets hold of the player.
     Grabbed,
     Roars,
@@ -237,7 +245,8 @@ fn play(
         flare: nearest(&mut lit(true).filter(same_side)),
         work: (own.target.action == Some(Action::Coupling) && own.target.held > 0.0)
             .then_some(Work::Pry),
-        heat: run.heat / 100.0,
+        heat: run.fire.glow(),
+        pressure: run.fire.pressure,
         strangers: strangers
             .iter()
             .filter(|(_, stranger, _)| stranger.aboard == aboard && !looks_on)
