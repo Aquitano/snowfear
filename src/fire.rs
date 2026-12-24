@@ -96,6 +96,8 @@ const COAL_GIVES: f32 = 15.0;
 const WOOD_GIVES: f32 = 5.0;
 /// The train stands and only has to stay warm.
 const AT_A_STOP: f32 = 0.2;
+/// An open window makes it burn this many times as fast.
+const DRAUGHT_BURNS: f32 = 2.0;
 /// What the heating and the lamps of another car add.
 const HEATING_BURNS: f32 = 0.2;
 const LAMPS_BURN: f32 = 0.12;
@@ -188,7 +190,8 @@ impl Run {
             _ => 1.0,
         };
         let stands = if stands { AT_A_STOP } else { 1.0 };
-        self.fire.notch.burns() * (1.0 + cars) * eaten * stands
+        let wind = if self.is_draughty { DRAUGHT_BURNS } else { 1.0 };
+        self.fire.notch.burns() * (1.0 + cars) * eaten * wind * stands
     }
 
     /// Until the fire goes out, if nobody touches anything.

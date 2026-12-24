@@ -315,6 +315,9 @@ pub struct Place {
     pub turned: bool,
 }
 
+/// The middle of the windows of a car, measured from its start.
+pub const WINDOWS: [f32; 4] = [1.32, 3.44, 5.56, 7.68];
+
 /// The pillars between the windows, measured from the start of a car.
 const PILLARS: [f32; 4] = [2.375, 4.5, 6.625, 8.65];
 

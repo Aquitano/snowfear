@@ -311,6 +311,8 @@ pub struct Run {
     pub ending: Option<Ending>,
     /// Something else writes on the ticket in the corner.
     pub is_lied_to: bool,
+    /// A window stands open, and the fire burns against the wind.
+    pub is_draughty: bool,
     /// What the page of recipes has shown already.
     pub seen: Vec<Wish>,
     /// The player has pinned something without being told.
@@ -372,6 +374,7 @@ impl Run {
             scrapes: 0,
             ending: None,
             is_lied_to: false,
+            is_draughty: false,
             seen: Vec::new(),
             has_pinned: false,
             tally: Tally::default(),

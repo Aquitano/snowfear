@@ -4,6 +4,7 @@ mod blood;
 mod body;
 mod cold;
 mod controls;
+mod draught;
 mod dread;
 mod effects;
 mod feed;
@@ -224,6 +225,7 @@ fn rules(app: &mut App) {
                     interact::use_target,
                     interact::work_at_the_boiler,
                     interact::break_the_wall,
+                    draught::shut,
                     blood::work_at_stove,
                     rival::cut_loose,
                 )
@@ -257,6 +259,8 @@ fn rules(app: &mut App) {
                     rival::speak,
                     dread::haunt_the_ride,
                     dread::knock,
+                    draught::throw_open,
+                    draught::blow,
                     fire::burn,
                     cold::feel_the_cold,
                     journey::watch_the_sun,
@@ -348,7 +352,7 @@ fn build_world(
 }
 
 /// Seconds until the first stop, enough to find the stove.
-const FIRST_RIDE: f32 = 19.0;
+const FIRST_RIDE: f32 = 14.0;
 
 fn start_run(
     mut commands: Commands,

@@ -11,7 +11,7 @@ use crate::{
     run::{Journey, Loot, Run},
     sound::{By, Cue, CueAt, by},
     strangers::{BLACK_BLOOD, Breed, Stranger, new_stranger, spawn_stranger},
-    train::{TRAIN_WIDTH, car_start},
+    train::{TRAIN_WIDTH, WINDOWS, car_start},
     view::Glow,
 };
 
@@ -23,8 +23,6 @@ pub struct Face {
     wait: f32,
 }
 
-/// The middle of the windows of the first car.
-const WINDOWS: [f32; 4] = [1.32, 3.44, 5.56, 7.68];
 const KNOCKS: u32 = 4;
 const KNOCKS_EVERY: f32 = 1.35;
 

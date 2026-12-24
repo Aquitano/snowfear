@@ -49,6 +49,8 @@ pub enum Action {
     Regulator,
     /// Lets the steam out.
     Valve,
+    /// It stands open and the wind blows in.
+    Window,
     /// The switches of a car.
     Heating(usize),
     Lamps(usize),
@@ -172,6 +174,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                 },
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
+            Action::Window => Some(Prompt::hold(key, "Shut the window")),
             Action::Heating(car) => Some(Prompt::press(
                 key,
                 format!(

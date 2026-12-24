@@ -11,7 +11,9 @@ use crate::{
     effects::Banner,
     fire::{Fire, Notch},
     flare::BurningFlare,
+    furnish::walkable_near,
     goal::{Entry, Wish},
+    interact::Action,
     iso::Pos,
     journey::Motion,
     learn::Recipe,
@@ -20,7 +22,7 @@ use crate::{
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::Player,
-    rival::Phase,
+    rival::{Phase, Rival},
     run::{Ending, Journey, Loot, Run, Screen, Socket, Toll},
     stops::Stop,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
@@ -610,6 +612,31 @@ fn scraping_dust_together_brings_the_fire_back() {
     game.work(stove, 2.6);
     game.wait(0.5);
     assert!(!game.run().is_burning());
+}
+
+#[test]
+fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let mut run = game.run();
+    run.rival = Rival::new(run.legacy);
+    run.fire.fuel = 50.0;
+    let is_open = |game: &mut Game| game.run().is_draughty;
+    game.wait_until(20.0, is_open);
+    assert!(is_open(&mut game));
+    let lasts = game.run().fire_lasts();
+    let world = game.0.world_mut();
+    let window = world
+        .query::<(&Action, &Pos)>()
+        .iter(world)
+        .find(|(action, _)| **action == Action::Window)
+        .map(|(_, at)| at.tile)
+        .unwrap();
+    let beside = walkable_near(&game.run(), window).as_vec2() + 0.5;
+    game.put(beside, FLOOR, true);
+    game.work(window, 1.0);
+    assert!(!is_open(&mut game));
+    assert!(game.run().fire_lasts() > lasts * 1.8);
 }
 
 #[test]
