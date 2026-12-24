@@ -43,6 +43,16 @@ ALL_STANCES = STANCES + SWINGS_ALONG
 DUSK, SNOW, CAR = (0x34, 0x3C, 0x4E, 255), (0xA9, 0xB8, 0xC1, 255), (0x17, 0x22, 0x2A, 255)
 
 
+def heights(person):
+    """How tall he stands in each direction, which has to fit doors and other people."""
+    found = {}
+    for d, direction in enumerate(DIRECTIONS):
+        rows = np.nonzero(((figures.legs(person, d, "stand") >= 0) | (figures.upper(person, d, "idle")[0] >= 0)).any(1))[0]
+        found[direction] = int(rows.max() - rows.min() + 1)
+    assert all(90 <= height <= 100 for height in found.values()), f"{person.name} standing: {found}"
+    return found
+
+
 class Set:
     """All cells of one person."""
 
@@ -50,15 +60,16 @@ class Set:
         rows = range(len(DIRECTIONS))
         self.person = person
         self.legs = {(d, g): figures.legs(person, d, g) for d in rows for g in GAITS}
-        self.upper = {(d, s): figures.upper(person, d, s) for d in rows for s in ALL_STANCES}
         self.fallen = figures.fallen(person)
         # A weapon is what is different once he holds it: cut by the hands and the body in front.
-        self.held = {}
+        self.upper, self.held = {}, {}
         for d in rows:
-            for index, (weapon, stances) in enumerate(HELD):
-                armed, grip, tip = figures.upper(person, d, stances[0], weapon)
-                bare = self.upper[d, stances[0]][0]
-                self.held[d, index] = np.where(armed != bare, armed, -1), grip, tip
+            for stance in ALL_STANCES:
+                self.upper[d, stance] = figures.upper(person, d, stance)
+                for index, (weapon, stances) in enumerate(HELD):
+                    if stances[0] == stance:
+                        armed, grip, tip = figures.upper(person, d, stance, weapon)
+                        self.held[d, index] = np.where(armed != self.upper[d, stance][0], armed, -1), grip, tip
 
     def together(self, direction, gait="stand", stance="idle", held=None, aim=None):
         """Him as the game puts him together, in the larger cell of the weapons."""
@@ -92,20 +103,15 @@ class Set:
         return cells
 
     def check(self):
-        """The rules that every sheet has to keep."""
+        """The rules that every sheet has to keep. How tall he is has been looked at before."""
         name = self.person.name
-        heights = {}
-        for d, direction in enumerate(DIRECTIONS):
-            rows = np.nonzero((self.together(d) >= 0).any(1))[0]
-            heights[direction] = int(rows.max() - rows.min() + 1)
-        assert all(90 <= height <= 100 for height in heights.values()), f"{name} standing: {heights}"
         cells = [*self.legs.items(), *((k, v[0]) for k, v in self.upper.items()), *((k, v[0]) for k, v in self.held.items()), ("fallen", self.fallen)]
         for key, cell in cells:
             edge = np.concatenate([cell[0], cell[-1], cell[:, 0], cell[:, -1]])
             assert (edge < 0).all(), f"{name} {key} reaches out of its cell"
         colours = len(np.unique(np.concatenate([self.sheet().ravel(), self.weapons().ravel()]))) - 1
         assert colours <= 48, f"{name} has {colours} colours"
-        return f"{name}: {colours} colours, heights {heights}"
+        return f"{name}: {colours} colours"
 
 
 def whole(at):
@@ -254,8 +260,9 @@ def main():
         name = person.name
         if name not in wanted:
             continue
+        tall = heights(person)
         person_set = Set(person)
-        print(person_set.check(), flush=True)
+        print(person_set.check(), tall, flush=True)
         Image.fromarray(picture(person_set.sheet())).save(OUT / f"{name}.png", optimize=True)
         Image.fromarray(picture(person_set.weapons())).save(OUT / weapons_of(name), optimize=True)
         entry = holds(person_set, weapons_of(name))

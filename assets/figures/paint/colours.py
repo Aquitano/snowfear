@@ -1,4 +1,5 @@
-"""The colours of the figures, measured in the reference. A sheet is made of numbers into PALETTE."""
+"""The colours of the figures, measured in the reference. A sheet is made of numbers into PALETTE, and
+no person uses more than 48 of them."""
 import numpy as np
 
 RAMPS = {
@@ -13,6 +14,9 @@ RAMPS = {
     "bag": "3d332e 4a3f39 584b44",
     "brass": "6b573f 8d7552",
     "rim": "242c3b 333c52 46526e 4d6186 7f7c90",
+    "bald": "2a1f1e 41302c 4f3a34 5c433a 6d4f45",
+    "gilt": "4b3c2f 675747 7a6550",
+    "piping": "473d3c 5f534e",
     "steel": "3a444c 5c676e 8c979c",
     "red": "4a2522 723c33",
     "wood": "553e2f 7a5f47",
@@ -26,7 +30,6 @@ for name, colours in RAMPS.items():
             PALETTE.append(value)
         RAMP[name].append(PALETTE.index(value))
 PALETTE = np.array(PALETTE, np.uint8)
-assert len(PALETTE) <= 48
 RAMP = {name: np.array(ramp) for name, ramp in RAMP.items()}
 BLACK, INK = RAMP["line"]
 

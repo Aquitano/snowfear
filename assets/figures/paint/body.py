@@ -1,12 +1,18 @@
 """The parts of a dressed body and how each of them is painted."""
+from dataclasses import dataclass
+
 import numpy as np
 
 from colours import BLACK, INK, RAMP
 from kit import CELL, Lying, grid, noise, on_screen, see, shifted, tones
 
 TORSO, HOOD, HEAD, FACE, SCARF, BAG, STRAP, RIGHT_ARM, LEFT_ARM, RIGHT_HAND, LEFT_HAND = range(11)
-RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART, SHELL = range(11, 18)
+RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART, SHELL, COLLAR = range(11, 19)
 WAIST = 24.0
+# Pieces of a hat that lie over the face.
+OVER_BROW = [FOLD_PART]
+# Pieces that stand up around the neck and hide a part of it.
+AROUND_NECK = [HOOD, COLLAR]
 
 
 def unit(v):
@@ -60,19 +66,25 @@ def down_filled(seen, puff, share, seam, seed, dim=0.0, ramp="jacket"):
     return colours
 
 
+def woven(seen, seed, ramp, fold=0.0, dim=0.0):
+    """Smooth heavy cloth: broad quiet tones, with folds where `fold` goes down to -1."""
+    value = 0.50 + 0.52 * (seen.light - 0.52) + 0.05 * patches(seen, seed, 5.0, 4.4) + 0.30 * np.asarray(fold) - dim
+    return tones(ramp, np.clip(value, 0.02, 0.97))
+
+
 # ---- jacket -------------------------------------------------------------------------------------
 
 HEM, TOP = 24.0, 58.0
 LEVELS = [HEM - 1, 32.0, 41.0, 49.5, TOP + 3]
 
 
-def torso(figure, direction, chest, coat, breath=0.0):
+def torso(figure, direction, chest, coat, breath=0.0, wide=1.0, deep=1.0, plaid=None):
     def surface(angle, up):
         share = (up - HEM) / (TOP - HEM)
         full = np.interp(share, [0, 0.12, 0.45, 0.75, 0.9, 1], [0.93, 1.0, 1.03, 0.94, 0.74, 0.35])
         level = np.interp(up, LEVELS, range(len(LEVELS)))
         full = full * (1 + 0.035 * np.sin(np.pi * (level % 1))) * (1 + 0.03 * breath * share)
-        return chest.at(np.stack([1.0 + 13.8 * full * np.cos(angle), 15.2 * full * np.sin(angle), up + breath * share], -1))
+        return chest.at(np.stack([1.0 + 13.8 * deep * full * np.cos(angle), 15.2 * wide * full * np.sin(angle), up + breath * share], -1))
 
     seen = see(direction, surface, *grid(-np.pi, np.pi, HEM, TOP, 420, 160))
     angle, up = seen.u, seen.v
@@ -164,48 +176,121 @@ def tube(points, radius):
     return surface, length
 
 
-SHARES = np.array([-0.5, 0.02, 0.36, 0.70, 1.0])
+@dataclass(frozen=True)
+class Sleeves:
+    """What the arms are dressed in. `kind` is one of the painters below."""
+
+    ramp: str
+    kind: str = "quilted"
+    # A band around the right upper arm, or a patch sewn on it.
+    band: str | None = None
+    patch: str | None = None
+    thick: float = 1.0
+    # The sleeve underneath, where the one above ends in rags.
+    under: str = "dark"
 
 
-def sleeve(figure, direction, shoulder, elbow, wrist, part, coat, band=None, thick=1.0):
-    """A quilted sleeve from the shoulder to the cuff."""
+# Where the seams run around a sleeve, as shares of its length.
+SHARES = {"quilted": [-0.5, 0.02, 0.36, 0.70, 1.0], "plain": [-0.6, 0.62, 1.0], "rags": [-0.6, 1.2, 1.4]}
+
+
+def sleeve(figure, direction, shoulder, elbow, wrist, part, wears, right):
+    """A sleeve from the shoulder to the cuff."""
+    if wears.kind == "rags":
+        return ragged_sleeve(figure, direction, shoulder, elbow, wrist, part, wears, right)
+    shares = np.array(SHARES[wears.kind])
+    band = wears.band if right else None
     length = np.linalg.norm(elbow - shoulder) + np.linalg.norm(wrist - elbow)
-    edges = SHARES * length
+    edges = shares * length
 
-    def radius(u):
+    def quilted(u):
         level = np.interp(u, edges, range(len(edges)))
-        r = np.interp(u / length, [0, 0.2, 0.55, 0.85, 1], [9.2, 10.1, 9.8, 9.0, 7.7]) * thick
+        r = np.interp(u / length, [0, 0.2, 0.55, 0.85, 1], [9.2, 10.1, 9.8, 9.0, 7.7]) * wears.thick
         return r * (0.965 + 0.075 * np.sin(np.pi * np.clip(level % 1, 0, 1)) ** 0.7)
 
-    surface, length = tube([shoulder, elbow, wrist], radius)
+    def plain(u):
+        # The cuff is turned up, so it stands out from the sleeve.
+        return np.interp(u / length, [0, 0.2, 0.45, 0.6, 0.64, 0.95, 1], [9.0, 9.8, 9.2, 8.5, 9.4, 9.0, 7.8]) * wears.thick
+
+    surface, length = tube([shoulder, elbow, wrist], quilted if wears.kind == "quilted" else plain)
     seen = see(direction, surface, *grid(-9, length + 1.6, -np.pi, np.pi, 260, 220), both_sides=True)
     along = seen.u
-    level = np.interp(along, SHARES * length, range(5))
-    puff = np.floor(np.minimum(level, 3.99)).astype(int)
+    level = np.interp(along, shares * length, range(len(shares)))
+    puff = np.floor(np.minimum(level, len(shares) - 1.01)).astype(int)
     seam = seams(seen, puff)
+    spot = patch_spot(seen, surface, length, shoulder, right) if wears.patch and right else None
     seen_v = seen.v
     seen.v = seen_v * 9
-    colours = down_filled(seen, puff, level % 1, seam, 23 + part, ramp=coat)
-    # The seams around the upper arm are shallow, the one above the cuff is deep.
-    shallow = seam & (puff < (1 if band is None else 2))
-    colours[shallow] = RAMP[coat][1]
+    if wears.kind == "quilted":
+        colours = down_filled(seen, puff, level % 1, seam, 23 + part, ramp=wears.ramp)
+        # The seams around the upper arm are shallow, the one above the cuff is deep.
+        shallow = seam & (puff < (1 if band is None else 2))
+        colours[shallow] = RAMP[wears.ramp][1]
+    else:
+        crease = np.exp(-(((along / length - 0.42 - 0.05 * np.sin(seen_v * 2)) / 0.035) ** 2)) * (np.sin(seen_v + part) > -0.2)
+        colours = woven(seen, 23 + part, wears.ramp, fold=-0.9 * crease)
+        colours[seam] = INK
     if band is not None:
         # A band of cloth that throws light back, sewn around the upper arm.
         on = seen.mask & (puff == 1)
         value = 0.56 + 0.75 * (seen.light - 0.55) + 0.10 * patches(seen, 31, 3.2, 3.0)
         colours[on] = tones(band, np.clip(value, 0.05, 0.99))[on]
         colours[on & (seen.light < 0.34)] = RAMP[band][0]
+    if spot is not None:
+        sewn_on(seen, colours, spot, wears.patch)
     colours[seen.mask & (along > length + 0.5)] = INK
     figure.add(seen, colours, part)
     return seen
 
 
-def mitten(figure, direction, wrist, way, part, fist=False, thumb=None, nearer=-1.0):
+def patch_spot(seen, surface, length, shoulder, right):
+    """Whether a pixel lies on the square of cloth that is sewn on the outside of the upper arm."""
+    out = surface(seen.u, seen.v)[1]
+    out = out / (np.linalg.norm(out, axis=-1, keepdims=True) + 1e-9)
+    outward = unit([0.35, 1.0 if right else -1.0, 0.25])
+    side = np.cross(outward, [0, 0, 1.0])
+    across = np.arcsin(np.clip(out @ side, -1, 1)) * 9.5 - 0.10 * (seen.u - length * 0.2)
+    return seen.mask & (out @ outward > 0.25) & (np.abs(across) < 5.2) & (np.abs(seen.u - length * 0.16) < 5.4)
+
+
+def sewn_on(seen, colours, spot, ramp):
+    value = 0.42 + 0.7 * (seen.light - 0.5) + 0.10 * patches(seen, 81, 3.0, 3.0)
+    colours[spot] = tones(RAMP[ramp][:4], np.clip(value, 0.1, 0.99))[spot]
+    for dx, dy in SIDES:
+        colours[seen.mask & ~spot & shifted(spot, dx, dy, False)] = INK
+
+
+def ragged_sleeve(figure, direction, shoulder, elbow, wrist, part, wears, right):
+    """A sleeve that has torn off below the elbow, over a narrower one."""
+    surface, length = tube([shoulder, elbow, wrist], lambda u: np.interp(u / 20, [0, 0.5, 1], [7.0, 7.6, 7.0]) * wears.thick)
+    seen = see(direction, surface, *grid(-3, length + 1.6, -np.pi, np.pi, 260, 220), both_sides=True)
+    seen.v, turn = seen.v * 7, seen.v
+    wraps = np.sin(seen.u * 1.35 + 1.2 * np.sin(turn))
+    colours = woven(seen, 27 + part, wears.under, fold=np.where(wraps < -0.72, -1.0, 0.0))
+    colours[seen.mask & (seen.u > length + 0.5)] = INK
+    figure.add(seen, colours, part)
+
+    far = 0.80
+    surface, _ = tube([shoulder, elbow, wrist], lambda u: np.interp(u / length, [0, 0.25, 0.7, 1], [9.4, 10.2, 10.4, 11.4]) * wears.thick)
+    seen = see(direction, surface, *grid(-9, length * 1.12, -np.pi, np.pi, 280, 260), both_sides=True)
+    turn = seen.v
+    teeth = np.abs(((turn * 1.45 + part) % 1) - 0.5) * 2 + 0.55 * np.abs(((turn * 2.9 + 0.3) % 1) - 0.5) * 2
+    seen.mask &= seen.u < length * far + 6.5 * (teeth - 0.55)
+    spot = patch_spot(seen, surface, length, shoulder, right) if wears.patch and right else None
+    seen.v = turn * 9
+    colours = woven(seen, 23 + part, wears.ramp, fold=0.35 * np.sin(turn * 5.8 + seen.u * 0.25) * np.clip(seen.u / length, 0, 1))
+    if spot is not None:
+        sewn_on(seen, colours, spot, wears.patch)
+    figure.add(seen, colours, part, nearer=0.6)
+    return seen
+
+
+def mitten(figure, direction, wrist, way, part, fist=False, thumb=None, nearer=-1.0, ramp="dark", size=1.0):
     """A thick mitten. `way` is where the hand points, `thumb` the side of the thumb."""
     way = unit(way)
     side = unit(np.cross(way, [0.1, 0.0, 1.0] if abs(way[2]) < 0.9 else [1.0, 0, 0]))
     up = np.cross(side, way)
-    long, wide = (5.6, 5.6) if fist else (7.4, 6.3)
+    long, wide = (5.6, 5.6) if fist else (7.4 * size, 6.3 * size)
     center = wrist + way * (4.4 if fist else 4.8)
 
     def surface(a, b):
@@ -220,7 +305,7 @@ def mitten(figure, direction, wrist, way, part, fist=False, thumb=None, nearer=-
     grooves = seams(seen, np.where(np.sin(seen.v) > -0.25, finger, 0)) if fist else np.zeros_like(seen.mask)
     seen.u, seen.v = seen.u * 6, seen.v * 6
     value += 0.09 * patches(seen, 41 + part, 3.0, 3.4)
-    colours = tones(RAMP["dark"][:4], np.clip(value, 0, 0.99))
+    colours = tones(RAMP[ramp][:4], np.clip(value, 0, 0.99))
     colours[grooves] = INK
     figure.add(seen, colours, part, nearer=nearer)
     if thumb is not None:
@@ -232,7 +317,7 @@ def mitten(figure, direction, wrist, way, part, fist=False, thumb=None, nearer=-
             return root, way * (ball[..., :1] * 4.6 + 0.5) + side * (ball[..., 1:2] * 2.9) + up * (ball[..., 2:] * 2.9)
 
         seen = see(direction, nub, *grid(-np.pi, np.pi, -np.pi / 2, np.pi / 2, 120, 90))
-        colours = tones(RAMP["dark"][:4], np.clip(0.4 + 0.7 * (seen.light - 0.45), 0, 0.99))
+        colours = tones(RAMP[ramp][:4], np.clip(0.4 + 0.7 * (seen.light - 0.45), 0, 0.99))
         ahead = seen.mask & (seen.depth > figure.depth)
         edge = ahead & ~(shifted(ahead, 0, -1, False) & shifted(ahead, 1, 0, False) & shifted(ahead, -1, 0, False) & shifted(ahead, 0, 1, False))
         colours[edge & (figure.part == part)] = BLACK
@@ -405,75 +490,36 @@ def cap(figure, direction, head):
     figure.cells[above] = INK
 
 
-# Faces are drawn by hand. Letters are the greys of the beard, numbers the skin.
-FACES = {
-    "down": (-8, 2, """
-        kkkkkkkkkkkkkkkk
-        2kkk1kkkkkk1kkk1
-        32kkkk1231kkkk21
-        321123344321121k
-        k2b22334432221bk
-        kbbb12344321bbbk
-        kabbba2332abbbak
-        kaabbba11abbbaak
-        kabbbbbbbbbbbbak
-        .kabbba11abbbak.
-        .kaabbbbbbbbaak.
-        ..kaabbccbbaak..
-        ...kaabbbbaak...
-        ....kkaaaakk...."""),
-    "right": (-4, 2, """
-        kkkkkkkkkkkkkk..
-        k21kkkkkkk1kkk..
-        k232bbkk12kk2k..
-        k3321bb122k233k.
-        k1321bbb1233343k
-        kk12bbbbb123332k
-        .kabbbbbbab122k.
-        .kabbbbbbbbaabk.
-        .kaabbbbccbbb1k.
-        ..kaabbbbccbbbbk
-        ..kkaabbbbccbbk.
-        ....kaabbbbbbak.
-        .....kkaabbaak..
-        .......kkkkkk..."""),
-    "up_right": (3, 2, """
-        kkkkkkkk
-        k21kkkk.
-        k331bb1k
-        k232bb2k
-        kk2bbb1k
-        .kabbbbk
-        ..kabbk.
-        ...kkk.."""),
-}
-LETTERS = {".": -1, "k": BLACK, "i": INK, **dict(zip("abcde", RAMP["dark"])), **dict(zip("1234", RAMP["skin"]))}
+def letters(skin="skin", beard="dark"):
+    """What the letters of a drawn face stand for: k and i the lines, a to e the hair, 1 to 5 the skin."""
+    return {".": -1, "k": BLACK, "i": INK, **dict(zip("abcde", RAMP[beard])), **dict(zip("12345", RAMP[skin]))}
 
 
-def drawing(text, letters=LETTERS):
+def drawing(text, letters):
     rows = [line.strip() for line in text.strip().splitlines()]
     wide = max(map(len, rows))
     return np.array([[letters[c] for c in row.ljust(wide, ".")] for row in rows])
 
 
-def face(figure, direction, head, name):
-    """Lays the drawn face under the fold of the cap."""
-    if name not in FACES:
+def face(figure, direction, head, faces, name, colours):
+    """Lays a drawn face on the head, under whatever hangs over the brow."""
+    if name not in faces:
         return
-    dx, dy, text = FACES[name]
+    dx, dy, text = faces[name]
     x, y, depth = on_screen(direction, *head.at([0.0, 0, 0]))
     x, y = int(round(x)), int(round(y))
-    drawn = drawing(text)
-    # The fold hangs over the brow, so only what lies below it is painted.
+    drawn = drawing(text, colours)
     there = figure.part[y + dy : y + dy + drawn.shape[0], x + dx : x + dx + drawn.shape[1]]
-    figure.stamp(x + dx, y + dy, np.where(np.isin(there, [FOLD_PART] if name == "right" else [FOLD_PART, HOOD]), -1, drawn), HEAD, depth + 12)
+    # What hangs over the brow stays. Only from the side the beard lies over the fur.
+    covered = np.isin(there, OVER_BROW if name == "right" else OVER_BROW + AROUND_NECK)
+    figure.stamp(x + dx, y + dy, np.where(covered, -1, drawn), HEAD, depth + 12)
 
 
-def closed_eyes(figure, direction, head):
+def closed_eyes(figure, direction, head, forward=9.2):
     """The lids of somebody who lies there, each a short dark line across the face."""
     for side in (-3.4, 3.4):
         for along in np.linspace(-1.4, 1.4, 6):
-            x, y, _ = on_screen(direction, *head.at([9.2, side + along, 0.6])).astype(int)
+            x, y, _ = on_screen(direction, *head.at([forward, side + along, 0.6])).astype(int)
             if figure.part[y, x] == HEAD:
                 figure.cells[y, x] = RAMP["jacket"][1]
 
@@ -529,9 +575,9 @@ WAYS = [(1, 0), (0.7071, 0.7071), (0, 1), (-0.7071, 0.7071), (-1, 0)]
 THIGH = 11.6
 
 
-def leg(figure, direction, hip, ankle, knee_toward, part, cloth="dark", bone=THIGH):
+def leg(figure, direction, hip, ankle, knee_toward, part, cloth="dark", bone=THIGH, thick=1.0):
     knee, ankle = bend(hip, ankle, knee_toward, bone, bone)
-    surface, length = tube([hip, knee, ankle], lambda u: np.interp(u / 25, [0, 0.3, 0.55, 0.9, 1], [8.6, 8.8, 8.3, 7.6, 6.8]))
+    surface, length = tube([hip, knee, ankle], lambda u: np.interp(u / 25, [0, 0.3, 0.55, 0.9, 1], [8.6, 8.8, 8.3, 7.6, 6.8]) * thick)
     seen = see(direction, surface, *grid(-8, length + 1, -np.pi, np.pi, 240, 200), both_sides=True)
     # Thick cloth sags in folds over the boot, closer together the lower they are.
     sag = seen.u + 1.6 * np.sin(seen.v + part) + 0.9 * np.sin(2.3 * seen.v)

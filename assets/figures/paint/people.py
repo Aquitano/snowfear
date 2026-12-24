@@ -1,41 +1,261 @@
-"""Who is painted: what each person wears, and where he is in the reference. One entry a person."""
-from dataclasses import dataclass
+"""Who is painted: how each person is built, what he wears, and where he is in the reference."""
+from dataclasses import dataclass, field
+
+import numpy as np
+
+import body
+import wardrobe
+from body import Sleeves, woven
+from colours import BLACK, INK, RAMP
+from kit import DIRECTIONS, Lying
+from wardrobe import Cut
 
 
 @dataclass(frozen=True)
+class Build:
+    """How somebody differs from the lineman, who is the measure."""
+
+    shoulder: float = 17.5
+    wide: float = 1.0
+    deep: float = 1.0
+    leg: float = 1.0
+    hand: float = 1.0
+
+
 class Person:
+    """One entry a person. The cuts are polygons in pixels of the figure as it is read off the reference."""
+
     name: str
-    # The part of the reference that holds him: corner and size in pixels of the picture.
+    # The part of the reference that holds him: corner and size in pixels of the picture, and how many
+    # of its pixels make one of the figure.
     corner: tuple
     size: tuple
-    # The spot between the feet, in pixels of the figure once it is read off the reference.
+    step = 4.4
+    # The spot between the feet.
     feet: tuple
-    # Cuts, as polygons in pixels of the figure: the arms, the head, the fur with the scarf, and
-    # everything that belongs to the upper body.
     near_arm: tuple
     far_arm: tuple
     head: tuple
+    # What moves with the shoulders: fur, scarf, lapels.
     collar: tuple
+    # Everything that belongs to the upper body.
     upper: tuple
-    bag_there: tuple
-    # The colours of what he wears, by their names in colours.py. None is left off.
-    coat: str = "jacket"
-    band: str | None = "band"
-    fur: str | None = "fur"
-    wool: str | None = "scarf"
-    leather: str | None = "bag"
+    # What hangs at the hip, beside the arm, and must not be cut away with it.
+    hip = ()
+    # What the figure must not have although it is in the picture.
+    without = ()
+
+    # The ramps he is painted with, besides those that everybody has.
+    wears: tuple
+    build = Build()
+    sleeves: Sleeves
+    gloves = "dark"
+    trousers = "dark"
+
+    def trunk(self, w):
+        """What is under the pieces of the reference and shows when they move apart."""
+        raise NotImplementedError
+
+    def dress(self, w):
+        """Everything but the arms."""
+        raise NotImplementedError
+
+    def over_arms(self, w):
+        """What lies on the shoulders, over the sleeves."""
 
 
-LINEMAN = Person(
-    name="lineman",
-    corner=(75, 0),
-    size=(270, 425),
-    feet=(30, 84),
-    near_arm=((0, 18), (8, 18), (9, 28), (13, 30), (20, 34), (22, 38), (22, 48), (20, 53), (18, 54), (18, 72), (0, 72)),
-    far_arm=((49, 24), (58, 24), (58, 60), (46, 60), (46, 56), (48, 52), (48, 40), (49, 33)),
-    head=((20, 8), (24, 0), (40, 0), (47, 8), (48, 18), (46, 20), (45, 30), (41, 33), (36, 33), (31, 30), (26, 25), (22, 21), (20, 19)),
-    collar=((8, 26), (8, 18), (14, 8), (20, 8), (22, 21), (26, 25), (31, 30), (36, 33), (41, 33), (45, 30), (46, 16), (51, 16), (51, 28), (48, 35), (45, 36), (42, 41), (36, 43), (34, 43), (33, 40), (28, 39), (20, 36), (14, 31), (11, 29)),
-    upper=((0, 0), (58, 0), (58, 59), (46, 59), (45, 60), (42, 62), (38, 65), (34, 66), (33, 71), (18, 71), (18, 68), (16, 71), (0, 71)),
-    bag_there=((18, 53), (34, 53), (34, 71), (18, 71)),
-)
-PEOPLE = [LINEMAN]
+@dataclass
+class Wearer:
+    """Somebody who is being dressed: the cell, the view, and how he holds himself."""
+
+    figure: object
+    view: object
+    chest: object
+    head: object
+    breath: float = 0.0
+    # Whether the chest of the reference comes on top, so that only plain cloth is wanted.
+    under: bool = False
+    lying: bool = field(init=False)
+
+    def __post_init__(self):
+        self.lying = isinstance(self.view, Lying)
+
+    def face(self, faces, colours, eyes=9.2):
+        if self.lying:
+            body.closed_eyes(self.figure, self.view, self.head, eyes)
+        else:
+            body.face(self.figure, self.view, self.head, faces, DIRECTIONS[self.view], colours)
+
+
+# Faces are drawn by hand. Letters are the greys of the beard, numbers the skin.
+LINEMAN_FACES = {
+    "down": (-8, 2, """
+        kkkkkkkkkkkkkkkk
+        2kkk1kkkkkk1kkk1
+        32kkkk1231kkkk21
+        321123344321121k
+        k2b22334432221bk
+        kbbb12344321bbbk
+        kabbba2332abbbak
+        kaabbba11abbbaak
+        kabbbbbbbbbbbbak
+        .kabbba11abbbak.
+        .kaabbbbbbbbaak.
+        ..kaabbccbbaak..
+        ...kaabbbbaak...
+        ....kkaaaakk...."""),
+    "right": (-4, 2, """
+        kkkkkkkkkkkkkk..
+        k21kkkkkkk1kkk..
+        k232bbkk12kk2k..
+        k3321bb122k233k.
+        k1321bbb1233343k
+        kk12bbbbb123332k
+        .kabbbbbbab122k.
+        .kabbbbbbbbaabk.
+        .kaabbbbccbbb1k.
+        ..kaabbbbccbbbbk
+        ..kkaabbbbccbbk.
+        ....kaabbbbbbak.
+        .....kkaabbaak..
+        .......kkkkkk..."""),
+    "up_right": (3, 2, """
+        kkkkkkkk
+        k21kkkk.
+        k331bb1k
+        k232bb2k
+        kk2bbb1k
+        .kabbbbk
+        ..kabbk.
+        ...kkk.."""),
+}
+
+
+class Lineman(Person):
+    name = "lineman"
+    corner= (75, 0)
+    size= (270, 425)
+    feet= (30, 84)
+    near_arm= ((0, 18), (8, 18), (9, 28), (13, 30), (20, 34), (22, 38), (22, 48), (20, 53), (18, 54), (18, 72), (0, 72))
+    far_arm= ((49, 24), (58, 24), (58, 60), (46, 60), (46, 56), (48, 52), (48, 40), (49, 33))
+    head= ((20, 8), (24, 0), (40, 0), (47, 8), (48, 18), (46, 20), (45, 30), (41, 33), (36, 33), (31, 30), (26, 25), (22, 21), (20, 19))
+    collar= ((8, 26), (8, 18), (14, 8), (20, 8), (22, 21), (26, 25), (31, 30), (36, 33), (41, 33), (45, 30), (46, 16), (51, 16), (51, 28), (48, 35), (45, 36), (42, 41), (36, 43), (34, 43), (33, 40), (28, 39), (20, 36), (14, 31), (11, 29))
+    upper= ((0, 0), (58, 0), (58, 59), (46, 59), (45, 60), (42, 62), (38, 65), (34, 66), (33, 71), (18, 71), (18, 68), (16, 71), (0, 71))
+    hip= ((18, 53), (34, 53), (34, 71), (18, 71))
+
+    wears = ("jacket", "fur", "scarf", "skin", "bag", "brass")
+    sleeves = Sleeves("jacket", band="band")
+
+    def trunk(self, w):
+        body.torso(w.figure, w.view, w.chest, "jacket", w.breath)
+
+    def dress(self, w):
+        self.trunk(w)
+        body.strap(w.figure, w.view, w.chest)
+        body.scarf(w.figure, w.view, w.chest, "scarf", w.breath)
+        body.hood_shell(w.figure, w.view, w.chest, "jacket", w.breath)
+        body.hood(w.figure, w.view, w.chest, "fur", w.breath)
+        body.skull(w.figure, w.view, w.head)
+        body.cap(w.figure, w.view, w.head)
+        w.face(LINEMAN_FACES, body.letters())
+        body.bag(w.figure, w.view, w.chest, "bag")
+
+
+# ---- the officer ------------------------------------------------------------------------------------
+
+class Officer(Person):
+    """A long double-breasted coat with epaulettes and a belt, collar up, and a bald head."""
+
+    name = "officer"
+    corner = (487, 15)
+    size = (241, 409)
+    feet = (31, 83)
+    near_arm = ((0, 14), (14, 14), (18, 18), (20, 28), (20, 38), (20, 80), (0, 80))
+    far_arm = ((48, 22), (55, 22), (55, 60), (50, 60), (47, 52), (47, 38))
+    head = ((27, 0), (41, 0), (45, 8), (44, 16), (42, 24), (38, 27), (34, 25), (31, 20), (27, 16), (26, 7))
+    collar = ((19, 26), (17, 17), (17, 9), (22, 3), (28, 3), (27, 16), (31, 20), (35, 25), (38, 27), (42, 24), (44, 9), (53, 14), (50, 22), (45, 36), (40, 44), (35, 43), (24, 37), (21, 29))
+    upper = ((0, 0), (55, 0), (55, 64), (49, 66), (45, 71), (42, 71), (38, 74), (35, 78), (28, 79), (11, 80), (9, 77), (0, 72))
+
+    wears = ("bald", "piping", "gilt")
+    build = Build(shoulder=16.5, wide=0.95, deep=0.92, leg=0.95)
+    sleeves = Sleeves("dark", "plain", thick=0.93)
+    cut = Cut(hem=11.5, wide=0.95, deep=0.92, flare=1.16)
+
+    FACES = {
+        "down": (-9, -3, """
+            .1223333443333221.
+            21kkkk123321kkkk12
+            3212kk234432kk2123
+            23223323443233223 2
+            .k22331255213322k.
+            .kb22bbb11bbb22bk.
+            .kabbbb1221bbbbak.
+            .kkabbbbbbbbbbakk.
+            ..kkabbbbbbbbakk..
+            ...kkkaaaaaakkk...""".replace(" 2\n", "2\n")),
+        "right": (-4, -3, """
+            1122233334433321
+            k32122231kkkk1kk
+            k4321223321k333k
+            k2312bb23332345k
+            kk2bbbbb2332233k
+            .kabbbbbbb11bbk.
+            .kabbbbbbbb221k.
+            .kkabbbbbbbbbbk.
+            ..kkabbbbbbbbk..
+            ....kkkaaaakk..."""),
+        "up_right": (3, -1, """
+            k32k2k
+            k43k3k
+            k32b2k
+            .kkbbk
+            ..kbk."""),
+    }
+
+    def cloth(self, seen, angle, up):
+        folds = 0.45 * np.cos(angle * 6 + 0.6) * np.clip((33 - up) / 12, 0, 1)
+        colours = woven(seen, 11, "dark", fold=folds, dim=0.07)
+        panel = np.where(np.abs(angle) < 0.62, 1, 0) * (up > 33) + 2 * (angle > 0.02) * (up > 34) * (np.abs(angle) < 1.5)
+        lines = body.seams(seen, panel) & (seen.normal[..., 2] > 0.35)
+        colours[lines] = INK
+        # Below the belt the coat falls open in front, and has a slit behind.
+        colours[(np.abs(angle - 0.05) < 0.03 + np.clip(31 - up, 0, 30) * 0.013) & (up < 31)] = BLACK
+        colours[(np.abs(angle) > np.pi - 0.05) & (up < 30)] = BLACK
+        colours[(np.abs(np.abs(angle) - 2.35) < 0.05) & (up > 14) & (up < 31)] = INK
+        colours[seen.mask & (up < self.cut.hem + 1.3)] = INK
+        return colours
+
+    def trunk(self, w):
+        wardrobe.garment(w, self.cut, self.cloth)
+        wardrobe.belt(w, self.cut, 33.5)
+        if w.under:
+            return
+        wardrobe.buckle(w, self.cut, 0.0, 33.5)
+        for up in (45, 39, 27, 19):
+            for angle in (-0.62, 0.62):
+                wardrobe.button(w, self.cut, angle, up)
+        for angle in (2.6, -2.6):
+            wardrobe.button(w, self.cut, angle, 33.5)
+
+    def collar_cloth(self, seen, angle, across):
+        colours = woven(seen, 13, "dark", dim=0.02)
+        colours[across > 0.86] = np.where(seen.light > 0.62, RAMP["piping"][1], RAMP["piping"][0])[across > 0.86]
+        colours[across < 0.10] = INK
+        return colours
+
+    def dress(self, w):
+        self.trunk(w)
+        wardrobe.loft(
+            w, [0.2, 0.55, 0.9, 1.4, 1.95, 2.55, np.pi],
+            [(14.0, 1.0, 36), (13.0, 4.4, 45), (10.6, 7.4, 55), (4.6, 9.8, 63.5), (-3.4, 9.6, 69), (-7.4, 6.2, 71), (-8.8, 0, 71.5)],
+            [(14.8, 4.6, 39), (15.4, 10.6, 47), (13.4, 13.8, 54), (5.0, 14.4, 58), (-5.4, 13.0, 58), (-10.4, 9.0, 57), (-12.0, 0, 56.5)],
+            self.collar_cloth, thick=2.4, behind_from=1.25)
+        wardrobe.bald(w, "bald")
+        wardrobe.beard(w, "dark", radii=(7.4, 6.6, 6.0))
+        w.face(self.FACES, body.letters("bald"), 9.0)
+
+    def over_arms(self, w):
+        wardrobe.epaulettes(w, self.build.shoulder)
+
+
+PEOPLE = [Lineman(), Officer()]
