@@ -274,14 +274,21 @@ impl Run {
     }
 
     fn is_by_a_stove(&self, id: u32) -> bool {
-        let Some(tile) = self.belonging(id).map(|thing| thing.tile()) else {
+        let Some(thing) = self.belonging(id) else {
             return false;
         };
-        self.belongings.iter().any(|stove| {
-            stove.kind == Kind::Stove
-                && !stove.is_lifted
-                && stove.tile().distance(tile) < THAWS_WITHIN
-        })
+        // The middle of a long thing is far away from a stove that its end touches.
+        let cells = thing.place.cells(thing.kind);
+        let mut tiles: Vec<Vec2> = cells.iter().map(|cell| cell.as_vec2() + 0.5).collect();
+        tiles.push(thing.tile());
+        self.belongings
+            .iter()
+            .filter(|stove| stove.kind == Kind::Stove && !stove.is_lifted)
+            .any(|stove| {
+                tiles
+                    .iter()
+                    .any(|tile| stove.tile().distance(*tile) < THAWS_WITHIN)
+            })
     }
 
     /// Whether the thing it hides in now stands where it cannot bear it.
@@ -435,6 +442,17 @@ mod tests {
         });
         assert!(run.is_cold_in(0) && !run.is_thawing());
         run.belonging_mut(2).unwrap().place = Place::new(0, 1);
+        assert!(run.is_thawing());
+
+        // A workbench that only touches the stove with its end.
+        run.intruder = Some(Intruder::Posing {
+            haunt: Haunt::Cold { thing: 3 },
+            tunnels: 0,
+            stolen: Stolen::default(),
+        });
+        run.belonging_mut(3).unwrap().place = Place::new(0, 2);
+        let middle = run.belonging(3).unwrap().tile();
+        assert!(middle.distance(run.stove().tile) > THAWS_WITHIN);
         assert!(run.is_thawing());
     }
 
