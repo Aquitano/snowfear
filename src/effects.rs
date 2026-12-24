@@ -1,6 +1,6 @@
 //! Short lived things: particles, camera jolts, lines of text, large letters.
 
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     art::{Art, Look, models::FLOOR},
@@ -117,7 +117,7 @@ pub struct Cloud {
 }
 
 /// The picture of a small particle.
-pub fn speck(art: &Art, color: Color, size: f32) -> impl Bundle + use<> {
+pub fn speck(art: &Art, color: Color, size: f32) -> (crate::InRun, Sprite, Anchor) {
     let (mut sprite, anchor) = art.sprite(Look::Dot);
     sprite.color = color;
     sprite.custom_size = Some(Vec2::splat(size));

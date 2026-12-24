@@ -29,12 +29,12 @@ use crate::{
 /// When a part of the train is drawn.
 #[derive(Component, Clone, Copy)]
 pub struct Shown {
-    car: usize,
-    when: When,
+    pub car: usize,
+    pub when: When,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum When {
+pub enum When {
     /// Seen from outside, with lit windows once the car is in use.
     ClosedFromOutside {
         lit: bool,

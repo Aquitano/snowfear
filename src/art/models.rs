@@ -382,6 +382,38 @@ pub fn car_shell() -> Model {
     model
 }
 
+/// The shutter of a window on the far side, which has come open and beats in the wind. It hangs from
+/// the frame at the back end of the window, whose middle is the origin.
+pub fn shutter(swing: u8) -> Model {
+    let half = 13.0;
+    let angle = [0.35_f32, 0.75, 1.15][usize::from(swing).min(2)];
+    let (out, along) = angle.sin_cos();
+    let mut model = Model::new()
+        // What has blown in already, on the sill and hanging from the frame.
+        .ellipsoid([1.0, -4.0, 24.0], [2.0, 8.0, 2.2], SNOWY)
+        .ellipsoid([1.4, 6.0, 24.0], [1.8, 5.0, 1.6], SNOWY);
+    for (y, length) in [(-10.0, 5.0), (-3.0, 3.0), (2.0, 6.0), (8.0, 4.0)] {
+        let top = [0.6, y, 42.0];
+        model = model.capsule(top, [0.6, y, 42.0 - length], 0.9, plain(SNOW));
+    }
+    for step in 0..26 {
+        let from_hinge = step as f32;
+        let (x, y) = (0.6 + from_hinge * out, half - from_hinge * along);
+        let is_edge = !(2..24).contains(&step);
+        for (low, high) in [(24.0, 27.0), (27.0, 39.0), (39.0, 42.0)] {
+            let is_rail = is_edge || high - low < 4.0;
+            let boards = if (step / 5) % 2 == 0 { TEAL } else { HULL };
+            let material = match is_rail {
+                true => FRAME,
+                false => plain(boards).snowed(0.25),
+            };
+            let thick = if is_rail { 1.8 } else { 1.2 };
+            model = model.cuboid([x, y - 1.2, low], [x + thick, y + 0.6, high], material);
+        }
+    }
+    model.outlined()
+}
+
 /// A car as light meets it, whether it is shown cut open or from outside. Only its windows let light
 /// through.
 pub fn car_walls() -> Model {

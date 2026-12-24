@@ -70,6 +70,8 @@ pub enum Look {
     LastCarLip,
     Bulkhead,
     BulkheadWindow,
+    /// How far it stands open, 0 to 2.
+    Shutter(u8),
     Gangway,
     ClosedCar {
         number: u8,
@@ -430,6 +432,9 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::LastCarLip, car_lip(false)),
         (Look::Bulkhead, bulkhead(false)),
         (Look::BulkheadWindow, bulkhead(true)),
+        (Look::Shutter(0), shutter(0)),
+        (Look::Shutter(1), shutter(1)),
+        (Look::Shutter(2), shutter(2)),
         (Look::Gangway, gangway()),
         (Look::LockedCar, hull::locked_car()),
         (Look::Engine { plough: false }, hull::engine(false)),

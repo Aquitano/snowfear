@@ -1,9 +1,9 @@
 //! A window that the wind throws open. Rides on which nothing hunts have work for the hands too.
 
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    art::{Art, models::FLOOR},
+    art::{Art, Look, models::FLOOR},
     controls::{Button, Controls},
     effects::{Effects, Particle, Say, Settles, speck},
     fire::steam,
@@ -12,25 +12,36 @@ use crate::{
     iso::{Layer, Nudge, Pos},
     menu::Menu,
     player::Player,
+    room::{Shown, When},
     run::{Journey, Run},
     sound::{By, Cue, CueAt, by},
-    train::{WINDOWS, car_start},
+    train::{WINDOWS, car_at, car_start},
     view::Glow,
 };
 
 /// Seconds of a ride that are left when the wind gets in, before the tunnel and after it.
 const COMES_WITH_LEFT: [f32; 2] = [45.0, 25.0];
 const SHUT_SECONDS: f32 = 0.8;
-const FLAKES_EVERY: f32 = 0.018;
+const FLAKES_AT_ONCE: u32 = 3;
 /// Flakes from one puff of cold air to the next.
-const PUFF_AFTER: u32 = 7;
+const PUFF_AFTER: u32 = 18;
 
 /// A window that stands open.
 #[derive(Component)]
 pub struct Draught {
-    next_flake: f32,
     flakes: u32,
 }
+
+/// What hangs in the window as long as it is open, and beats.
+#[derive(Component)]
+pub struct Shutter {
+    swing: u8,
+}
+
+/// Seconds in which it swings open and falls back once.
+const BEATS_EVERY: f32 = 0.9;
+/// How far it is open through one beat.
+const BEAT: [u8; 9] = [0, 1, 2, 2, 1, 2, 2, 1, 1];
 
 /// Where the wind can get in: windows somebody can walk up to.
 fn windows(run: &Run) -> Vec<Vec2> {
@@ -45,6 +56,7 @@ fn windows(run: &Run) -> Vec<Vec2> {
 
 pub fn throw_open(
     mut commands: Commands,
+    art: Res<Art>,
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
@@ -76,10 +88,7 @@ pub fn throw_open(
     ));
     commands.spawn((
         crate::InRun,
-        Draught {
-            next_flake: 0.0,
-            flakes: 0,
-        },
+        Draught { flakes: 0 },
         Action::Window,
         Pos {
             tile,
@@ -95,56 +104,108 @@ pub fn throw_open(
             halo: None,
         },
     ));
+    commands.spawn((
+        crate::InRun,
+        Shutter { swing: 0 },
+        Pos {
+            tile: Vec2::new(0.0, tile.y),
+            height: FLOOR,
+        },
+        Layer::Train,
+        Nudge(-15.0),
+        Shown {
+            car: car_at(tile.y),
+            when: When::Inside,
+        },
+        art.sprite(Look::Shutter(0)),
+    ));
 }
 
+/// Beats against the wall, and lets the snow in.
+pub fn beat(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    run: Res<Run>,
+    mut cues: MessageWriter<CueAt>,
+    mut shutters: Query<(Entity, &mut Shutter, &Pos, &mut Sprite, &mut Anchor)>,
+) {
+    for (entity, mut shutter, at, mut sprite, mut anchor) in &mut shutters {
+        if !run.is_draughty {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        let share = (time.elapsed_secs() / BEATS_EVERY).fract();
+        let swing = BEAT[(share * BEAT.len() as f32) as usize % BEAT.len()];
+        if swing == shutter.swing {
+            continue;
+        }
+        if swing == 0 {
+            cues.write(CueAt {
+                cue: Cue::Drop,
+                tile: at.tile,
+            });
+        }
+        shutter.swing = swing;
+        art.repaint(Look::Shutter(swing), Color::WHITE, &mut sprite, &mut anchor);
+    }
+}
+
+/// A curtain of snow in the whole width of the window, and a drift that grows under it.
 pub fn blow(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
     mut draughts: Query<(&mut Draught, &Pos)>,
 ) {
+    if time.delta_secs() == 0.0 {
+        return;
+    }
     for (mut draught, at) in &mut draughts {
-        draught.next_flake -= time.delta_secs();
-        if draught.next_flake > 0.0 {
-            continue;
-        }
-        draught.next_flake = FLAKES_EVERY;
-        draught.flakes = draught.flakes.wrapping_add(1);
-        if draught.flakes.is_multiple_of(PUFF_AFTER) {
-            steam(
-                &mut commands,
-                &art,
-                *at,
+        for _ in 0..FLAKES_AT_ONCE {
+            draught.flakes = draught.flakes.wrapping_add(1);
+            if draught.flakes.is_multiple_of(PUFF_AFTER) {
+                steam(
+                    &mut commands,
+                    &art,
+                    *at,
+                    Layer::Train,
+                    Vec2::X * 3.0,
+                    1,
+                    0.8,
+                    0.8,
+                );
+            }
+            // Uneven, so that they do not come in one line after the other.
+            let uneven = |by: f32| (draught.flakes as f32 * by).fract();
+            let (across, up, speed) = (uneven(0.618), uneven(0.414), uneven(0.732));
+            let stays = draught.flakes.is_multiple_of(4);
+            let (in_run, mut sprite, anchor) = speck(&art, Color::srgb(0.85, 0.93, 1.0), 1.0);
+            // Streaks along the way they fly on the screen.
+            sprite.custom_size = Some(match draught.flakes % 3 {
+                0 => Vec2::new(4.0, 1.0),
+                1 => Vec2::new(2.0, 2.0),
+                _ => Vec2::new(3.0, 1.0),
+            });
+            commands.spawn((
+                in_run,
+                Particle {
+                    drift: Vec2::new(1.6 + 3.2 * speed * speed, (across - 0.5) * 0.8),
+                    rise: 4.0,
+                    gravity: 62.0,
+                    left: if stays { 3.5 } else { 0.75 },
+                },
+                Settles(FLOOR),
+                Pos {
+                    tile: at.tile + Vec2::Y * (across - 0.5) * 1.5,
+                    height: at.height - 2.0 + 17.0 * up,
+                },
                 Layer::Train,
-                Vec2::X * 3.0,
-                1,
-                0.7,
-                0.9,
-            );
+                Nudge(1.0),
+                sprite,
+                anchor,
+            ));
         }
-        // Uneven, so that they do not come in one line after the other.
-        let uneven = |by: f32| (draught.flakes as f32 * by).fract();
-        let (across, up, speed) = (uneven(0.618), uneven(0.414), uneven(0.732));
-        commands.spawn((
-            speck(
-                &art,
-                Color::srgb(0.85, 0.93, 1.0),
-                1.0 + (draught.flakes % 2) as f32,
-            ),
-            Particle {
-                drift: Vec2::new(2.0 + 2.4 * speed, across - 0.5),
-                rise: 6.0,
-                gravity: 45.0,
-                left: 0.9,
-            },
-            Settles(FLOOR),
-            Pos {
-                tile: at.tile + Vec2::Y * (across - 0.5) * 1.2,
-                height: at.height + 12.0 * up,
-            },
-            Layer::Train,
-            Nudge(1.0),
-        ));
     }
 }
 

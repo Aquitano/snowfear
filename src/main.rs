@@ -269,6 +269,7 @@ fn rules(app: &mut App) {
                     fire::burn,
                     cold::feel_the_cold,
                     journey::watch_the_sun,
+                    draught::beat,
                     journey::finish,
                 )
                     .chain(),
