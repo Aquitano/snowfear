@@ -282,8 +282,6 @@ pub struct Picture {
     /// In pixels of the world.
     pub size: Vec2,
     paint: Paint,
-    /// It has more than one pixel for each one of the world.
-    is_fine: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -331,7 +329,6 @@ impl Art {
             origin: Vec2::ZERO,
             size: Vec2::ONE,
             paint: Paint::Solid,
-            is_fine: false,
         };
         Self(looks.map(|look| (look, blank.clone())).collect())
     }
@@ -357,7 +354,6 @@ impl Art {
                     Paint::Solid => SOLID,
                     Paint::Haze => SpriteAlphaMode::Blend,
                 },
-                custom_size: picture.is_fine.then_some(picture.size),
                 ..Sprite::from_image(picture.image.clone())
             },
             iso::anchor_at(picture.origin, picture.size),
@@ -629,7 +625,7 @@ pub fn draw_crew(
             let Some(cut) = sheet.half(half, direction) else {
                 continue;
             };
-            let picture = drawn(cut, sheet.scale(), &mut images);
+            let picture = drawn(cut, &mut images);
             match half {
                 Half::Legs(_) => {
                     footprints.insert(picture.image.id(), figures::stand_in().footprint());
@@ -651,20 +647,19 @@ pub fn draw_crew(
                 pose: held.pose,
                 direction: held.direction,
             };
-            let picture = drawn((held.image, held.origin), held.scale, &mut images);
+            let picture = drawn((held.image, held.origin), &mut images);
             art.0.insert(look, picture);
         }
     }
 }
 
 /// `origin` counts in pixels of the picture.
-fn drawn((image, origin): (Image, Vec2), scale: f32, images: &mut Assets<Image>) -> Picture {
+fn drawn((image, origin): (Image, Vec2), images: &mut Assets<Image>) -> Picture {
     Picture {
-        size: image.size_f32() / scale,
+        size: image.size_f32(),
         image: images.add(image),
-        origin: origin / scale,
+        origin,
         paint: Paint::Solid,
-        is_fine: scale != 1.0,
     }
 }
 
@@ -694,7 +689,6 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
                 origin,
                 size,
                 paint,
-                is_fine: false,
             },
         );
         id
@@ -736,7 +730,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     }
     for cut in creatures::cut_all() {
         let look = cut.look();
-        let picture = drawn(cut.picture, cut.scale, &mut images);
+        let picture = drawn(cut.picture, &mut images);
         if let Some(footprint) = cut.footprint {
             footprints.insert(picture.image.id(), footprint);
         }

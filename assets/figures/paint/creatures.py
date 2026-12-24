@@ -100,17 +100,17 @@ class Creature:
         return Lying(axes=((0, 0, 1), (0.05, 1, 0), (-1, 0.05, 0)), origin=(46, -2, 12))
 
 
-def claws(look, wrist, way, spread, part, length=13.0, count=4, thick=1.15):
-    """Iron spikes where the fingers were."""
+def claws(look, wrist, way, spread, part, length=14.0, count=3, thick=1.6):
+    """Iron spikes where the fingers were, far enough apart to be told apart in the pixels of the world."""
     way = unit(way)
     side = unit(np.cross(way, [0.1, 0.0, 1.0] if abs(way[2]) < 0.9 else [1.0, 0, 0]))
     over = np.cross(side, way)
     for finger in range(count):
         aside = (finger - (count - 1) / 2) / max(1, (count - 1) / 2)
-        root = wrist + side * aside * 2.4
+        root = wrist + side * aside * 4.2
         joint = root + (way + side * aside * spread + over * 0.25) * length * 0.5
         tip = joint + (way + side * aside * spread * 0.4 - over * 0.45) * length * (0.62 - 0.10 * abs(aside))
-        limb(look, [root, joint, tip], [thick, thick, thick * 0.8, 0.35], part, lambda seen, share: iron(seen, 5, 0.18, 0.62 - 0.25 * (share < 0.2)), nearer=1.5, detail=(70, 40))
+        limb(look, [root, joint, tip], [thick, thick, thick, 0.8], part, lambda seen, share: iron(seen, 5, 0.05, 0.72 - 0.30 * (share < 0.25)), nearer=1.5, detail=(70, 40))
 
 
 # ---- the walker -------------------------------------------------------------------------------------
@@ -415,7 +415,7 @@ class Crawler(Creature):
 
             limb(look, [shoulder, elbow], [6.6, 5.8, 4.7, 4.4], ARM + index, sleeve)
             limb(look, [elbow, wrist], [4.0, 3.9, 3.2, 2.7, 3.4], FOREARM + index, bare, nearer=0.4)
-            claws(look, wrist, pose.claws[index], pose.spread, HAND + index, length=14.0)
+            claws(look, wrist, pose.claws[index], pose.spread, HAND + index, length=15.0)
             if pose.hands[index][2] < 40:
                 icicles(look, [elbow + [-2, 0, -3], elbow + [2, 0, -3]], (6, 9), ICE)
 
@@ -840,19 +840,19 @@ class Face(Creature):
             pressed = 1 - (across / 0.70) ** 2 - ((up - 0.12) / 0.62) ** 2 + 0.22 * noise(across * 9, up * 9, 503)
             colours[pressed > 0.35] = tones("dead", np.clip(0.74 + 0.25 * (seen.light - 0.5), 0, 0.99))[pressed > 0.35]
             strand = 0.30 * noise(across * 8, 0 * up, 505)
-            hair = (up > 0.66 + strand) | ((np.abs(across) > 0.80 + 0.4 * strand) & (up > -0.35 + strand))
+            hair = (up > 0.74 + 0.5 * strand) | ((np.abs(across) > 0.88 + 0.2 * strand) & (up > -0.10))
             colours[hair] = cloth(seen, 507, "dark", middle=0.34)[hair]
-            colours = frosted(seen, colours, 0.26, 509)
+            colours = frosted(seen, colours, 0.10, 509)
             for a, u, wide in ((-0.40, 0.34, 1.0), (0.44, 0.16, 1.25)):
-                eye = ((across - a) / (0.24 * wide)) ** 2 + ((up - u) / (0.17 * wide)) ** 2
+                eye = ((across - a) / (0.27 * wide)) ** 2 + ((up - u) / (0.20 * wide)) ** 2
                 colours[eye < 1.5] = RAMP["dead"][1]
                 colours[eye < 1.0] = BLACK
-                colours[eye < 0.10] = RAMP["frost"][3]
+                colours[eye < 0.22] = RAMP["frost"][3]
             skew = up + 0.34 - 0.42 * across
             mouth = (across + 0.10) ** 2 / 0.62**2 + (skew / gape) ** 2
-            colours = bloodied(seen, colours, 1.25 - mouth, 511)
+            colours[mouth < 1.35] = RAMP["gore"][2]
             colours[mouth < 1] = BLACK
-            teeth = (mouth < 1) & (mouth > 0.50) & (np.abs(skew) > 0.50 * gape) & ((across * 7.5) % 1 < 0.58)
+            teeth = (mouth < 1) & (mouth > 0.34) & (np.abs(skew) > 0.36 * gape) & ((across * 4.6) % 1 < 0.62)
             colours[teeth] = RAMP["dead"][5]
             return colours
 
@@ -1078,14 +1078,15 @@ def bare_skin(cell):
     shows = (cell[..., None, :3] == FLESH_TONES).all(-1).any(-1) & (cell[..., 3] > 0)
     shows[int(len(cell) * 0.56) :] = False
     # A cloth wound over the face counts as part of it, a patch on a sleeve does not.
-    cover = (cell[..., None, :3] == PALETTE[RAMP["wrap"]]).all(-1).any(-1) & grown(shows, 9)
-    if cover.sum() > 12:
+    cover = (cell[..., None, :3] == PALETTE[RAMP["wrap"]]).all(-1).any(-1) & grown(shows, 5)
+    if cover.sum() > 4:
         shows |= cover
     # Lone pixels of the same colour are cloth or leather.
-    shows &= grown(shows & np.roll(shows, 1, 0) & np.roll(shows, 1, 1), 2)
+    shows &= grown(shows & np.roll(shows, 1, 1), 1)
     solid = cell[..., 3] > 0
-    closed = ~grown(~grown(shows, 2), 2) & solid
-    return shows, shows | closed
+    # Eyes and nose lie between skin on both sides, even where a hat is right above them.
+    between = np.maximum.accumulate(shows, 1) & np.maximum.accumulate(shows[:, ::-1], 1)[:, ::-1]
+    return shows, (shows | between) & solid
 
 
 class Double(Guise):
@@ -1106,12 +1107,12 @@ class Double(Guise):
         rows, columns = np.nonzero(skin_there)
         top, bottom, left, right = rows.min(), rows.max(), columns.min(), columns.max()
         y, x = np.mgrid[0 : len(cell), 0 : len(cell)]
-        light = 0.78 - 0.42 * (y - top) / max(1, bottom - top) - 0.30 * (x - left) / max(1, right - left) + 0.07 * noise(x / 2.0, y / 2.0, 601)
+        light = 0.80 - 0.42 * (y - top) / max(1, bottom - top) - 0.30 * (x - left) / max(1, right - left)
         colours = PALETTE[tones("dead", np.clip(light, 0.18, 0.80))]
         cell[skin_there, :3] = colours[skin_there]
         if row < 3 or lies:
             # Only a seam where a mouth would close.
-            seam = skin_there & (np.abs(y - (top + 0.74 * (bottom - top)) - 0.6 * np.sin(x * 0.9)) < 0.5) & (np.abs(x - (left + right) / 2) < 0.30 * (right - left))
+            seam = skin_there & (np.abs(y - (top + 0.74 * (bottom - top)) - 0.0) < 0.5) & (np.abs(x - (left + right) / 2) < 0.30 * (right - left))
             cell[seam, :3] = PALETTE[RAMP["dead"][1]]
 
 
@@ -1129,10 +1130,10 @@ class Driver(Guise):
         # Soot from the shoulders down, ash on what faces up.
         solid = cell[..., 3] > 0
         y, x = np.mgrid[0 : len(cell), 0 : len(cell)]
-        soot = solid & (noise(x / 5.0, y / 6.0, 611) + 0.6 * noise(x / 2.0, y / 2.0, 612) > 0.62)
+        soot = solid & (noise(x / 3.0, y / 3.0, 611) > 0.62)
         cell[soot, :3] = (cell[soot, :3] * 0.62).astype(np.uint8)
-        edge = solid & ~np.roll(solid, 3, 0) & (noise(x / 1.6, y / 1.6, 613) > 0.25) & (cell[..., :3].max(-1) > 30)
-        cell[edge, :3] = PALETTE[tones("frost", 0.45 + 0.25 * noise(x, y, 614))][edge]
+        edge = solid & ~np.roll(solid, 2, 0) & (noise(x / 2.0, y / 2.0, 613) > 0.25) & (cell[..., :3].max(-1) > 30)
+        cell[edge, :3] = PALETTE[tones("frost", 0.30 + 0.0 * x)][edge]
 
     def unmask(self, cell, row, lies):
         there = self.all
@@ -1141,21 +1142,21 @@ class Driver(Guise):
         rows, columns = np.nonzero(there)
         top, bottom, left, right = rows.min(), rows.max(), columns.min(), columns.max()
         y, x = np.mgrid[0 : len(cell), 0 : len(cell)]
-        charred = 0.62 - 0.4 * (y - top) / max(1, bottom - top) + 0.16 * noise(x / 2.0, y / 2.0, 621)
+        charred = 0.62 - 0.4 * (y - top) / max(1, bottom - top) 
         cell[there, :3] = PALETTE[tones("burnt", np.clip(charred, 0.02, 0.60))][there]
         if row > 2 and not lies:
-            crack = there & (np.abs(x - (left + right) / 2 - 1.5 * np.sin(y * 0.9)) < 0.6)
+            crack = there & (np.abs(x - (left + right) / 2 - 0.7 * np.sin(y * 1.8)) < 0.6)
             cell[crack, :3] = PALETTE[RAMP["ember"][1]]
             return
         # Of a bald head only the lower half is face.
         tall, wide = bottom - top, right - left
-        middle = (left + wide * (0.5, 0.60, 0.74)[row], top + tall * (0.66 if tall > 15 else 0.48))
-        far = np.hypot((x - middle[0]) / max(3.4, wide * (0.40, 0.36, 0.26)[row]), (y - middle[1]) / max(3.6, min(tall * 0.44, 7.0)))
+        middle = (left + wide * (0.5, 0.60, 0.74)[row], top + tall * (0.66 if tall > 7 else 0.48))
+        far = np.hypot((x - middle[0]) / max(2.6, wide * (0.40, 0.36, 0.26)[row]), (y - middle[1]) / max(2.8, min(tall * 0.44, 3.8)))
         solid = cell[..., 3] > 0
         hole = solid & (far < 1.0)
         cell[solid & (far >= 1.0) & (far < 1.35), :3] = PALETTE[RAMP["burnt"][0]]
-        cell[hole, :3] = PALETTE[tones("ember", np.clip(1.02 - 0.85 * far + 0.12 * noise(x, y, 623), 0.02, 0.98))][hole]
-        glow = solid & (far >= 1.35) & (far < 3.4) & (y > middle[1]) & (noise(x / 1.7, y / 1.7, 625) + 1.6 - 0.75 * far > 0)
+        cell[hole, :3] = PALETTE[tones("ember", np.clip(1.02 - 0.85 * far, 0.02, 0.98))][hole]
+        glow = solid & (far >= 1.35) & (far < 3.4) & (y > middle[1]) & (0.5 * noise(x, y, 625) + 1.6 - 0.75 * far > 0)
         cell[glow, :3] = (cell[glow, :3] * 0.55 + PALETTE[RAMP["burnt"][3]] * 0.45).astype(np.uint8)
 
 

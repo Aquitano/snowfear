@@ -1,12 +1,11 @@
 {
  "about": "Whatever comes at the player, one picture a frame. A row for each direction; down_left, left and up_left are the mirrored pictures of down_right, right and up_right. Numbers are pixels of the sheets, y down. 'first' is the column of the first frame, 'seconds' how long each stays.",
- "scale": 2,
  "creatures": {
   "walker": {
    "about": "The most frequent one. The queue on the platform is made of it as well.",
    "sheet": "walker.png",
-   "cell": [172, 178],
-   "feet": [86, 152],
+   "cell": [88, 92],
+   "feet": [44, 78],
    "directions": ["down", "down_right", "right", "up_right", "up"],
    "tiles_per_walk": 1.8,
    "frames": {
@@ -25,8 +24,8 @@
   "crawler": {
    "about": "Half of somebody, fast, and it jumps. It rears up before that.",
    "sheet": "crawler.png",
-   "cell": [164, 154],
-   "feet": [82, 109],
+   "cell": [86, 80],
+   "feet": [43, 56],
    "directions": ["down", "down_right", "right", "up_right", "up"],
    "tiles_per_walk": 1.5,
    "frames": {
@@ -44,8 +43,8 @@
   "shooter": {
    "about": "Keeps away and fires nails. It levels the gun and its muzzle glows before it does. The gun is part of it, so none has to be put into its hand.",
    "sheet": "shooter.png",
-   "cell": [154, 157],
-   "feet": [77, 126],
+   "cell": [80, 80],
+   "feet": [40, 64],
    "directions": ["down", "down_right", "right", "up_right", "up"],
    "tiles_per_walk": 1.8,
    "frames": {
@@ -60,18 +59,18 @@
     "dead": {"first": 21, "count": 1}
    },
    "muzzle": {
-    "down": [67, 71],
-    "down_right": [110, 69],
-    "right": [128, 48],
-    "up_right": [126, 28],
-    "up": [86, 18]
+    "down": [35, 36],
+    "down_right": [56, 35],
+    "right": [65, 25],
+    "up_right": [64, 15],
+    "up": [44, 10]
    }
   },
   "brute": {
    "about": "Slow until it charges with its head down. Lifts the hammer over its head and the door in its chest blazes before a blow.",
    "sheet": "brute.png",
-   "cell": [198, 210],
-   "feet": [99, 168],
+   "cell": [100, 107],
+   "feet": [50, 85],
    "directions": ["down", "down_right", "right", "up_right", "up"],
    "tiles_per_walk": 2.0,
    "frames": {
@@ -90,8 +89,8 @@
   "face": {
    "about": "Looks in through a window, so it is seen from one side only. Its feet are the middle of the window's lower edge. It has no body.",
    "sheet": "face.png",
-   "cell": [98, 92],
-   "feet": [49, 76],
+   "cell": [52, 48],
+   "feet": [26, 39],
    "directions": ["down_right"],
    "tiles_per_walk": 0.0,
    "frames": {
@@ -103,8 +102,8 @@
   "remains": {
    "about": "Three pieces that fly off when one of them bursts. Every frame of idle is a piece of its own, not a movement.",
    "sheet": "remains.png",
-   "cell": [50, 33],
-   "feet": [25, 22],
+   "cell": [28, 19],
+   "feet": [14, 12],
    "directions": ["down_right"],
    "tiles_per_walk": 0.0,
    "frames": {
@@ -114,8 +113,8 @@
   "passenger": {
    "about": "A prisoner on the train behind, with the cage around them. Harmless and alive. The feet are the middle of the cage.",
    "sheet": "passenger.png",
-   "cell": [108, 101],
-   "feet": [54, 82],
+   "cell": [56, 52],
+   "feet": [28, 42],
    "directions": ["down_right"],
    "tiles_per_walk": 0.0,
    "frames": {

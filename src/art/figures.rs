@@ -212,16 +212,8 @@ pub(super) fn row(direction: u8) -> (usize, bool) {
 
 type Point = [f32; 2];
 
-fn one() -> f32 {
-    1.0
-}
-
 #[derive(Deserialize)]
 struct Notes {
-    /// Pixels of the pictures for each one of the world. All other numbers count in pixels of the
-    /// pictures.
-    #[serde(default = "one")]
-    scale: f32,
     cell: [u32; 2],
     feet: Point,
     /// The files of everybody who has been drawn, by name.
@@ -320,7 +312,7 @@ pub fn read_figures() -> Figures {
         for legs in Legs::all() {
             let moves = notes.upper_moves.get(ROWS[row]);
             if let Some([x, y]) = moves.and_then(|moves| moves.get(legs.column() as usize)) {
-                let moves = Vec2::new(x * side, -y) / notes.scale;
+                let moves = Vec2::new(x * side, -y);
                 figures.moves.insert((legs, direction), moves);
             }
         }
@@ -329,7 +321,7 @@ pub fn read_figures() -> Figures {
             for (tool, pose, held) in hold.held() {
                 let origin = hold.origin(notes.feet, held, pose, row);
                 if let Some((origin, [x, y])) = origin.zip(held.tip.get(ROWS[row])) {
-                    let tip = Vec2::new((x - origin.x) * side, origin.y - y) / notes.scale;
+                    let tip = Vec2::new((x - origin.x) * side, origin.y - y);
                     figures.tips.insert((skin, tool, pose, direction), tip);
                 }
             }
@@ -421,7 +413,6 @@ pub(super) fn cut(
     at: UVec2,
     mirrored: bool,
     origin: Vec2,
-    scale: f32,
     stands: Stands,
 ) -> (Image, Vec2) {
     let texels = sheet.data.as_deref().unwrap_or_default();
@@ -448,10 +439,10 @@ pub(super) fn cut(
     let mut pixels = Vec::with_capacity((size.element_product() * 4) as usize);
     for y in min.y..=max.y {
         for x in min.x..=max.x {
-            let up = (origin.y - y as f32) / scale;
+            let up = origin.y - y as f32;
             let height = match stands {
                 Stands::Upright => up,
-                Stands::AlongTheWall => up - (x as f32 - origin.x) / scale / 2.0,
+                Stands::AlongTheWall => up - (x as f32 - origin.x) / 2.0,
                 Stands::Lies => LIES_HIGH,
             };
             let height = height.max(0.0) as u8 + 1;
@@ -489,15 +480,9 @@ impl Sheet {
         Some(Self { picture, notes })
     }
 
-    pub fn scale(&self) -> f32 {
-        self.notes.scale
-    }
-
     /// Half of a figure, and the place in the picture where it stands.
     pub fn half(&self, half: Half, direction: u8) -> Option<(Image, Vec2)> {
-        let Notes {
-            scale, cell, feet, ..
-        } = self.notes;
+        let Notes { cell, feet, .. } = self.notes;
         let (row, mirrored) = row(direction);
         let (row, stands) = match half {
             Half::Dead => (0, Stands::Lies),
@@ -505,15 +490,7 @@ impl Sheet {
         };
         let at = UVec2::new(half.column(&self.notes)?, row as u32);
         let origin = feet.into();
-        Some(cut(
-            &self.picture,
-            cell,
-            at,
-            mirrored,
-            origin,
-            scale,
-            stands,
-        ))
+        Some(cut(&self.picture, cell, at, mirrored, origin, stands))
     }
 }
 
@@ -525,7 +502,6 @@ pub struct Carried {
     pub image: Image,
     /// Where the feet are, in pixels of the picture.
     pub origin: Vec2,
-    pub scale: f32,
 }
 
 /// Everything as this one holds it.
@@ -546,22 +522,13 @@ pub fn weapons(skin: Skin) -> Vec<Carried> {
             };
             let at = UVec2::new(held.column, row as u32);
             let cell = hold.weapons.cell;
-            let (image, origin) = cut(
-                &sheet,
-                cell,
-                at,
-                mirrored,
-                origin,
-                notes.scale,
-                Stands::Upright,
-            );
+            let (image, origin) = cut(&sheet, cell, at, mirrored, origin, Stands::Upright);
             drawn.push(Carried {
                 tool,
                 pose,
                 direction,
                 image,
                 origin,
-                scale: notes.scale,
             });
         }
     }

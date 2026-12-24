@@ -55,7 +55,6 @@ pub enum Act {
 
 #[derive(Deserialize)]
 struct Notes {
-    scale: f32,
     creatures: HashMap<Creature, CreatureNotes>,
     guises: HashMap<Guise, GuiseNotes>,
 }
@@ -165,7 +164,6 @@ pub fn read_creatures() -> Creatures {
             if let Some([x, y]) = about.muzzle.get(ROWS[row]) {
                 let side = if is_mirrored { -1.0 } else { 1.0 };
                 let muzzle = Vec2::new((x - about.feet[0]) * side, about.feet[1] - y);
-                let muzzle = muzzle / notes.scale;
                 creatures.muzzles.insert((who, direction), muzzle);
             }
         }
@@ -180,7 +178,6 @@ pub struct Cut {
     pub direction: u8,
     /// And where it stands, in pixels of the picture.
     pub picture: (Image, Vec2),
-    pub scale: f32,
     pub footprint: Option<Footprint>,
 }
 
@@ -196,9 +193,7 @@ impl Cut {
 
 /// Every frame of every creature. What has only been drawn from one side has the directions 0 and 2.
 pub fn cut_all() -> impl Iterator<Item = Cut> {
-    let notes = notes();
-    let scale = notes.as_ref().map_or(1.0, |notes| notes.scale);
-    let creatures = notes.into_iter().flat_map(|notes| notes.creatures);
+    let creatures = notes().into_iter().flat_map(|notes| notes.creatures);
     creatures.flat_map(move |(who, about)| {
         let sheet = file(&about.sheet).and_then(decode);
         let mut cuts = Vec::new();
@@ -221,7 +216,7 @@ pub fn cut_all() -> impl Iterator<Item = Cut> {
                 let frame = frames.first + index;
                 let at = UVec2::new(u32::from(frame), row as u32);
                 let feet = about.feet.into();
-                let picture = cut(sheet, about.cell, at, mirrored, feet, scale, stands);
+                let picture = cut(sheet, about.cell, at, mirrored, feet, stands);
                 cuts.push(Cut {
                     who,
                     frame,
@@ -229,11 +224,10 @@ pub fn cut_all() -> impl Iterator<Item = Cut> {
                     footprint: match (who, stands) {
                         // Too small to throw a shadow.
                         (Creature::Remains, _) => None,
-                        (_, Stands::Upright) => Some(outline_from_above(&picture, scale)),
+                        (_, Stands::Upright) => Some(outline_from_above(&picture)),
                         _ => Some(lying()),
                     },
                     picture,
-                    scale,
                 });
             }
         }
@@ -245,15 +239,15 @@ pub fn cut_all() -> impl Iterator<Item = Cut> {
 const HALF_THICK: f32 = 4.0;
 
 /// A board across the view with the outline of the picture, as thick as a body.
-fn outline_from_above((image, feet): &(Image, Vec2), scale: f32) -> Footprint {
+fn outline_from_above((image, feet): &(Image, Vec2)) -> Footprint {
     let size = image.size();
     let texels = image.data.as_deref().unwrap_or_default();
     let is_painted = |x: u32, y: u32| texels[((y * size.x + x) * 4 + 3) as usize] > 0;
-    // One column of the map is four pixels of the world wide on the screen.
-    let half = COLUMN * scale;
+    // One column of the map is four pixels wide on the screen.
+    let half = COLUMN;
     let stretches = |on_screen: f32| {
         let mut solid = [[0; 2]; 2];
-        let middle = feet.x + on_screen * scale;
+        let middle = feet.x + on_screen;
         let from = (middle - half).max(0.0) as u32;
         let to = ((middle + half).max(0.0) as u32).min(size.x);
         for x in from..to {
@@ -263,7 +257,7 @@ fn outline_from_above((image, feet): &(Image, Vec2), scale: f32) -> Footprint {
                 while y < size.y && is_painted(x, y) {
                     y += 1;
                 }
-                let up = |y: u32| ((feet.y - y as f32) / scale).max(0.0) as u8;
+                let up = |y: u32| (feet.y - y as f32).max(0.0) as u8;
                 if y > top {
                     add_stretch(&mut solid, [up(y), up(top)]);
                 }
@@ -272,7 +266,7 @@ fn outline_from_above((image, feet): &(Image, Vec2), scale: f32) -> Footprint {
         }
         solid
     };
-    let reach = feet.x.max(size.x as f32 - feet.x) / scale;
+    let reach = feet.x.max(size.x as f32 - feet.x);
     let side = ((reach / 2.0 + HALF_THICK) / COLUMN).ceil() as i32;
     let along: Vec<_> = (-side * 2..side * 2)
         .map(|step| stretches(step as f32 * COLUMN))
@@ -341,7 +335,7 @@ mod tests {
         let mut frames = 0;
         for cut in cut_all() {
             frames += 1;
-            let is_painted = cut.picture.0.size().min_element() > 16;
+            let is_painted = cut.picture.0.size().min_element() > 8;
             let (who, frame) = (cut.who, cut.frame);
             assert!(is_painted, "{who:?} {frame} {}", cut.direction);
             assert_eq!(cut.footprint.is_none(), who == Remains, "{who:?}");

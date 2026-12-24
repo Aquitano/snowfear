@@ -1,0 +1,61 @@
+# The same face in every frame. How far the mouth has come open is what changes.
+every still
+68 53 DDEDDDCC
+69 52 DEEEEDDDDC
+70 52 DEEEEDkkkkB
+71 51 CDEEEEDkkqkB
+72 51 CDEEEDDkkkkB
+73 51 CDkkkDDDkkCB
+74 51 CkkkkkDDDDCB
+75 51 CkkqkkDkDDCB
+76 51 CkkkkkDkDCBB
+77 51 BDkkkDDDDCNN
+78 51 BCDDDNNNkkkN
+79 51 BCCNNkFkFkkN
+80 51 BCNkkFkkkkFN
+81 51 BCNkkkkkFkN
+82 52 BCNkFkFkNN
+83 52 BBCNNNNNC
+84 54 BBCCCB
+idle_1 still
+80 51 BCNkFkFkkkkN
+81 51 BCNkkkkkkkN
+82 52 CNkkkkkkkN
+83 53 CNkFkFkN
+84 54 CNNNNN
+idle_2 still
+79 51 BCNkFkFkFkkN
+80 51 BCNkkkkkkkkN
+81 51 BCNkkkkkkkkN
+82 52 CNkkkkkkkN
+83 52 CNkkkkkkN
+84 53 CNkFkFkN
+85 54 CNNNNN
+idle_3 still
+80 51 BCNkFkFkkkkN
+81 51 BCNkkkkkkkN
+82 52 CNkkkkkkkN
+83 53 CNkFkFkN
+84 54 CNNNNN
+knock_0 still
+79 51 BCNkFkFkFkkN
+80 51 BCNkkkkkkkkN
+81 51 BCNkkkkkkkkN
+82 52 CNkkkkkkkN
+83 52 CNkkkkkkN
+84 53 CNkFkFkN
+85 54 CNNNNN
+knock_1 still
+80 51 BCNkFkFkkkkN
+81 51 BCNkkkkkkkN
+82 52 CNkkkkkkkN
+83 53 CNkFkFkN
+84 54 CNNNNN
+hit_0 still
+79 51 BCNkFkFkFkkN
+80 51 BCNkkkkkkkkN
+81 51 BCNkkkkkkkkN
+82 52 CNkkkkkkkN
+83 52 CNkkkkkkN
+84 53 CNkFkFkN
+85 54 CNNNNN

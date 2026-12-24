@@ -1,5 +1,4 @@
-//! Renders the world to a small canvas, lights it at the same size and then enlarges the result. The
-//! canvas has finer pixels than the world, which only people make use of.
+//! Renders the world to a small canvas, lights it at the same size and then enlarges the result.
 
 use bevy::{
     asset::{AssetEventSystems, embedded_asset},
@@ -216,12 +215,8 @@ struct LightTable;
 #[derive(Component)]
 struct Canvas;
 
-/// How many pixels the canvas has for each one of the world, so that people can be drawn more finely.
-const FINE: f32 = 2.0;
-
 /// For a canvas of this many pixels of the world.
 fn canvas_image(size: UVec2) -> Image {
-    let size = (size.as_vec2() * FINE).as_uvec2();
     Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None)
 }
 
@@ -243,10 +238,6 @@ fn spawn_cameras(
             clear_color: ClearColorConfig::Custom(Color::srgb_u8(60, 80, 100)),
             ..default()
         },
-        Projection::Orthographic(OrthographicProjection {
-            scale: 1.0 / FINE,
-            ..OrthographicProjection::default_2d()
-        }),
         RenderTarget::Image(canvas.clone().into()),
         Msaa::Off,
         WorldCamera,
@@ -348,7 +339,7 @@ fn fit_canvas(
         material.lighting.canvas.x = size.x as f32;
         material.lighting.canvas.y = size.y as f32;
     }
-    transform.scale = (size.as_vec2() * FINE).extend(1.0);
+    transform.scale = size.as_vec2().extend(1.0);
     let (mut transform, material) = canvas.into_inner();
     if let Some(mut material) = enlarge_materials.get_mut(&material.0) {
         material.canvas = lit;

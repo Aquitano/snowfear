@@ -5,8 +5,9 @@ from dataclasses import dataclass
 import numpy as np
 
 import kit
+import small
 from body import tube
-from colours import BLACK, INK, PALETTE, RAMP
+from colours import PALETTE, RAMP
 from kit import Lying, grid, noise, on_screen, see, tones
 
 
@@ -180,9 +181,10 @@ def ember_glow(seen, heat, seed):
 
 
 def finish(figure, sky=0.62):
-    """The lines between the pieces and the one around everything, as the people have them."""
+    """The same in the pixels of the world, with the lines that the people have."""
     kit.drop_specks(figure, 5)
-    kit.part_lines(figure)
-    return kit.outline(kit.tidy(figure.cells, (BLACK, INK)), int(kit.CELL * sky))
+    cells, depth, part = small.halve(figure.cells, figure.depth, figure.part)
+    cells = small.part_lines(small.calm(small.fewer_tones(cells)), depth, part)
+    return small.outline(cells, int(len(cells) * sky))
 
 

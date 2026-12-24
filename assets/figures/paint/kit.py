@@ -10,7 +10,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from colours import BLACK, INK, RAMP
+from colours import RAMP
 
 CELL = 144
 FEET = (72, 120)
@@ -151,27 +151,6 @@ def shifted(array, dx, dy, empty):
 
 
 SIDES = [(1, 0), (-1, 0), (0, 1), (0, -1)]
-_DARKER = {}
-for _name, _ramp in RAMP.items():
-    for _low, _high in zip(_ramp, _ramp[1:]):
-        _DARKER.setdefault(int(_high), int(_low))
-    _DARKER.setdefault(int(_ramp[0]), int(INK))
-_DARKER[int(BLACK)] = int(BLACK)
-_DARKER[int(INK)] = int(BLACK)
-DARKER = np.array([_DARKER.get(i, int(BLACK)) for i in range(max(_DARKER) + 1)])
-
-
-def part_lines(figure, step=0.0):
-    """A dark line on the farther piece wherever another piece lies in front of it, and shade beside it."""
-    line, shade = np.zeros((CELL, CELL), bool), np.zeros((CELL, CELL), bool)
-    for dx, dy in SIDES:
-        other, far = shifted(figure.part, dx, dy, -1), shifted(figure.depth, dx, dy, -1e9)
-        line |= (figure.part >= 0) & (other >= 0) & (other != figure.part) & (far > figure.depth + step)
-    for dx, dy in SIDES:
-        near = shifted(line, dx, dy, False)
-        shade |= near & ~line & (shifted(figure.part, dx, dy, -1) == figure.part)
-    figure.cells[shade] = DARKER[figure.cells[shade]]
-    figure.cells[line] = BLACK
 
 
 def drop_specks(figure, least=7):
@@ -203,44 +182,3 @@ def drop_specks(figure, least=7):
                 figure.cells[at], figure.part[at], figure.depth[at] = figure.cells[source], figure.part[source], figure.depth[source]
             else:
                 figure.cells[at], figure.part[at], figure.depth[at] = -1, -1, -1e9
-
-
-def outline(cells, rim_above=None):
-    """One dark pixel around everything. Above `rim_above` the cold light of the sky lies on what
-    faces the upper left, as in the reference."""
-    out, solid = cells.copy(), cells >= 0
-    ring = np.zeros_like(solid)
-    for dx, dy in SIDES:
-        ring |= shifted(solid, dx, dy, False) & ~solid
-    out[ring] = BLACK
-    if rim_above is None:
-        return out
-    rows = np.arange(CELL)[:, None] < rim_above
-    below = ring & rows & (shifted(solid, 0, 1, False) | shifted(solid, 1, 0, False) | shifted(solid, 1, 1, False))
-    # Sky is what has nothing for some pixels up and to the left.
-    clear = np.ones_like(solid)
-    for far in range(1, 5):
-        clear &= ~shifted(solid, -far, -far, False)
-    cold = below & clear & ~shifted(solid, -1, 0, False) & ~shifted(solid, 0, -1, False)
-    out[cold] = RAMP["rim"][0]
-    x, y = np.meshgrid(np.arange(CELL), np.arange(CELL))
-    lit = solid & (shifted(cold, 0, -1, False) | shifted(cold, -1, 0, False) & (noise(x, y / 3, 5) > -0.2))
-    lit &= noise(x / 4, y / 4, 77) > -0.55
-    fur, dark = np.isin(cells, RAMP["fur"]), np.isin(cells, np.r_[RAMP["dark"], RAMP["line"]])
-    out[lit & fur] = RAMP["rim"][4]
-    out[lit & dark] = RAMP["rim"][3]
-    out[lit & ~fur & ~dark] = RAMP["rim"][2]
-    second = solid & ~lit & dark & shifted(lit, 0, -1, False) & (noise(x / 3, y / 3, 78) > 0.1)
-    out[second] = RAMP["rim"][2]
-    return out
-
-
-def tidy(cells, keep=()):
-    """Takes away lone pixels of cloth that stand among four of one other colour."""
-    out = cells.copy()
-    around = np.stack([shifted(cells, dx, dy, -1) for dx, dy in SIDES])
-    same = (around == around[0]).all(0) & (around[0] != cells) & (cells >= 0) & (around[0] >= 0)
-    for colour in keep:
-        same &= cells != colour
-    out[same] = around[0][same]
-    return out
