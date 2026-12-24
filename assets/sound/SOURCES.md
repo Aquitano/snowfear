@@ -1,6 +1,6 @@
 # Where the sounds come from
 
-Every sound here is layered and shaped from 170 recordings. All of them are CC0 1.0 (public domain). The licence was read on 2026-12-24 at the address given for each collection. Nothing here needs to be credited.
+Every sound here is layered and shaped from 177 recordings. All of them are CC0 1.0 (public domain). The licence was read on 2026-12-24 at the address given for each collection. Nothing here needs to be credited.
 
 Three things in the sounds are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
 
@@ -21,6 +21,12 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [G26-05-Wooden Chair Break](https://archive.org/download/GOLD_TAPE_26_Crashes/G26-05-Wooden%20Chair%20Break.flac) | breaks, lost_belonging |
 | [G26-26-Crowbar Prying Squeaky Wood](https://archive.org/download/GOLD_TAPE_26_Crashes/G26-26-Crowbar%20Prying%20Squeaky%20Wood.flac) | strain |
+
+### [GOLD_TAPE_27_Creaks](https://archive.org/details/GOLD_TAPE_27_Creaks)
+
+| Recording | Used in |
+| --- | --- |
+| [G27-11-Ship Creaks](https://archive.org/download/GOLD_TAPE_27_Creaks/G27-11-Ship%20Creaks.flac) | rasp_loop, stranger_lurks |
 
 ### [GOLD_TAPE_31_Doors](https://archive.org/details/GOLD_TAPE_31_Doors)
 
@@ -45,6 +51,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | Recording | Used in |
 | --- | --- |
 | [G47-13-Train Wheels on Track](https://archive.org/download/GOLD_TAPE_47_48_49_Trains/G47-13-Train%20Wheels%20on%20Track.flac) | wheels_loop |
+| [G48-02-Interior of Moving Train](https://archive.org/download/GOLD_TAPE_47_48_49_Trains/G48-02-Interior%20of%20Moving%20Train.flac) | rumble_loop |
 | [G48-18-Steam Train Vents Steam](https://archive.org/download/GOLD_TAPE_47_48_49_Trains/G48-18-Steam%20Train%20Vents%20Steam.flac) | boiler_vents |
 | [G48-19-Riding Between Train Cars](https://archive.org/download/GOLD_TAPE_47_48_49_Trains/G48-19-Riding%20Between%20Train%20Cars.flac) | train_beside_loop |
 | [G49-06-Interior Moving Train](https://archive.org/download/GOLD_TAPE_47_48_49_Trains/G49-06-Interior%20Moving%20Train.flac) | rumble_loop |
@@ -54,8 +61,12 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | Recording | Used in |
 | --- | --- |
 | [G55-02-Chill Wind](https://archive.org/download/GOLD_TAPE_55_56_Weather-Wind/G55-02-Chill%20Wind.flac) | wind_loop |
+| [G55-06-Desolate Wind](https://archive.org/download/GOLD_TAPE_55_56_Weather-Wind/G55-06-Desolate%20Wind.flac) | far_wind_loop, wind_loop |
 | [G55-07-Howling wind](https://archive.org/download/GOLD_TAPE_55_56_Weather-Wind/G55-07-Howling%20wind.flac) | storm_loop |
-| [G55-11-Cold Wind Gusts](https://archive.org/download/GOLD_TAPE_55_56_Weather-Wind/G55-11-Cold%20Wind%20Gusts.flac) | wind_loop |
+| [G55-10-Slow Howling Wind](https://archive.org/download/GOLD_TAPE_55_56_Weather-Wind/G55-10-Slow%20Howling%20Wind.flac) | muffled_wind_loop |
+| [G56-21-Winter Wind](https://archive.org/download/GOLD_TAPE_55_56_Weather-Wind/G56-21-Winter%20Wind.flac) | far_wind_loop |
+| [G56-24-Winter Wind 2](https://archive.org/download/GOLD_TAPE_55_56_Weather-Wind/G56-24-Winter%20Wind%202.flac) | wind_loop |
+| [G56-27-Storm Wind](https://archive.org/download/GOLD_TAPE_55_56_Weather-Wind/G56-27-Storm%20Wind.flac) | storm_loop |
 
 ### [Red_Library_Air_Industry](https://archive.org/details/Red_Library_Air_Industry)
 
@@ -63,9 +74,14 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [R17-34-Close Steam](https://archive.org/download/Red_Library_Air_Industry/R17-34-Close%20Steam.flac) | boiler_warns, flare_loop, horn, horn_far, horn_near, whistle |
 | [R17-35-Steam or Compressed Air](https://archive.org/download/Red_Library_Air_Industry/R17-35-Steam%20or%20Compressed%20Air.flac) | radio_speaks |
-| [R18-50-Air Hisses in Waves](https://archive.org/download/Red_Library_Air_Industry/R18-50-Air%20Hisses%20in%20Waves.flac) | storm_loop |
 | [R19-40-Steam Hiss](https://archive.org/download/Red_Library_Air_Industry/R19-40-Steam%20Hiss.flac) | steam_loop |
 | [R28-07-Big Blasts of Air](https://archive.org/download/Red_Library_Air_Industry/R28-07-Big%20Blasts%20of%20Air.flac) | halt, tunnel_mouth |
+
+### [Red_Library_Animals_Misc](https://archive.org/details/Red_Library_Animals_Misc)
+
+| Recording | Used in |
+| --- | --- |
+| [R01-06-Big Animal Growling Performed by Human](https://archive.org/download/Red_Library_Animals_Misc/R01-06-Big%20Animal%20Growling%20Performed%20by%20Human.flac) | rasp_loop, stranger_lurks, stranger_reaches |
 
 ### [Red_Library_Bells_Horns_Whistles](https://archive.org/details/Red_Library_Bells_Horns_Whistles)
 
@@ -109,6 +125,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 
 | Recording | Used in |
 | --- | --- |
+| [R15-29-Man Grunting in Pain](https://archive.org/download/Red_Library_Fights/R15-29-Man%20Grunting%20in%20Pain.flac) | stranger_reaches |
 | [R19-27-Big Fight Punches](https://archive.org/download/Red_Library_Fights/R19-27-Big%20Fight%20Punches.flac) | flesh, grabbed, stranger_falls |
 | [R24-08-Single Thumps or Whacks](https://archive.org/download/Red_Library_Fights/R24-08-Single%20Thumps%20or%20Whacks.flac) | flesh, glass_breaks, hit |
 
@@ -119,6 +136,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | [R09-59-Clicking Fire](https://archive.org/download/Red_Library_Fire/R09-59-Clicking%20Fire.flac) | ember |
 | [R09-60-Furnace Flame](https://archive.org/download/Red_Library_Fire/R09-60-Furnace%20Flame.flac) | stove_loop |
 | [R09-65-Kindling Fire](https://archive.org/download/Red_Library_Fire/R09-65-Kindling%20Fire.flac) | stove_loop |
+| [R09-67-Small Crackling Fire](https://archive.org/download/Red_Library_Fire/R09-67-Small%20Crackling%20Fire.flac) | stove_loop |
 | [R09-68-Slightly Muffled Fire](https://archive.org/download/Red_Library_Fire/R09-68-Slightly%20Muffled%20Fire.flac) | stove_loop |
 | [R09-74-Fire Torch](https://archive.org/download/Red_Library_Fire/R09-74-Fire%20Torch.flac) | fire_flares, stoked |
 | [R27-34-Fuse Burning](https://archive.org/download/Red_Library_Fire/R27-34-Fuse%20Burning.flac) | flare_lit, flare_loop |
@@ -147,7 +165,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [R26-22-Hitting Objects on Stone Wall with Breakage](https://archive.org/download/Red_Library_Foley_Props_4/R26-22-Hitting%20Objects%20on%20Stone%20Wall%20with%20Breakage.flac) | hits_coal |
 | [R27-08-Snap and Break Large Stick or Limb](https://archive.org/download/Red_Library_Foley_Props_4/R27-08-Snap%20and%20Break%20Large%20Stick%20or%20Limb.flac) | hit, hits_wood |
-| [R27-09-Sticks or Bones Break](https://archive.org/download/Red_Library_Foley_Props_4/R27-09-Sticks%20or%20Bones%20Break.flac) | copy_rises, flesh |
+| [R27-09-Sticks or Bones Break](https://archive.org/download/Red_Library_Foley_Props_4/R27-09-Sticks%20or%20Bones%20Break.flac) | copy_rises, flesh, stranger_reaches |
 
 ### [Red_Library_Foley_Props_5](https://archive.org/details/Red_Library_Foley_Props_5)
 
@@ -186,6 +204,8 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 
 | Recording | Used in |
 | --- | --- |
+| [R03-03-Cold Wind on Ship](https://archive.org/download/Red_Library_Nature_Wind/R03-03-Cold%20Wind%20on%20Ship.flac) | storm_loop |
+| [R22-14-Classic Whistling Wind](https://archive.org/download/Red_Library_Nature_Wind/R22-14-Classic%20Whistling%20Wind.flac) | storm_loop |
 | [R22-15-Noisy Dull Wind](https://archive.org/download/Red_Library_Nature_Wind/R22-15-Noisy%20Dull%20Wind.flac) | muffled_wind_loop |
 | [R27-28-Big Cold Winter Wind](https://archive.org/download/Red_Library_Nature_Wind/R27-28-Big%20Cold%20Winter%20Wind.flac) | muffled_wind_loop, step_out |
 
@@ -203,9 +223,9 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [R16-20-Train Wheels Clacking](https://archive.org/download/Red_Library_Trains/R16-20-Train%20Wheels%20Clacking.flac) | tunnel_loop |
 | [R17-32-Inside A Train](https://archive.org/download/Red_Library_Trains/R17-32-Inside%20A%20Train.flac) | tunnel_loop |
-| [R20-46-Train Wheels Clicking on Tracks](https://archive.org/download/Red_Library_Trains/R20-46-Train%20Wheels%20Clicking%20on%20Tracks.flac) | wheels_loop |
 | [R20-47-Interior of Moving Train](https://archive.org/download/Red_Library_Trains/R20-47-Interior%20of%20Moving%20Train.flac) | rumble_loop |
-| [R29-12-Large Constant Train Moving By](https://archive.org/download/Red_Library_Trains/R29-12-Large%20Constant%20Train%20Moving%20By.flac) | train_beside_loop |
+| [R21-02-Train Cars Roll By](https://archive.org/download/Red_Library_Trains/R21-02-Train%20Cars%20Roll%20By.flac) | wheels_loop |
+| [R29-12-Large Constant Train Moving By](https://archive.org/download/Red_Library_Trains/R29-12-Large%20Constant%20Train%20Moving%20By.flac) | train_beside_loop, wheels_loop |
 
 ### [SSE_Library_AIR](https://archive.org/details/SSE_Library_AIR)
 
@@ -220,8 +240,8 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | Recording | Used in |
 | --- | --- |
 | [ANMLWcat_Lion growls close up_CS_USC](https://archive.org/download/SSE_Library_ANIMALS/CAT%20WILD/ANMLWcat_Lion%20growls%20close%20up_CS_USC.flac) | grabbed |
-| [ANMLWcat_Lion roars & snarls 1_CS_USC](https://archive.org/download/SSE_Library_ANIMALS/CAT%20WILD/ANMLWcat_Lion%20roars%20%26%20snarls%201_CS_USC.flac) | roars, stranger_reaches |
-| [ANMLWild_Porcupine puffing grunting & rattling quills_CS_USC](https://archive.org/download/SSE_Library_ANIMALS/WILD/ANMLWild_Porcupine%20puffing%20grunting%20%26%20rattling%20quills_CS_USC.flac) | stranger_lurks, stranger_notices |
+| [ANMLWcat_Lion roars & snarls 1_CS_USC](https://archive.org/download/SSE_Library_ANIMALS/CAT%20WILD/ANMLWcat_Lion%20roars%20%26%20snarls%201_CS_USC.flac) | roars |
+| [ANMLWild_Porcupine puffing grunting & rattling quills_CS_USC](https://archive.org/download/SSE_Library_ANIMALS/WILD/ANMLWild_Porcupine%20puffing%20grunting%20%26%20rattling%20quills_CS_USC.flac) | stranger_notices |
 
 ### [SSE_Library_BULLETS](https://archive.org/details/SSE_Library_BULLETS)
 
@@ -241,11 +261,9 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [CREABeast_Mythical beast groans and screams_CS_USC](https://archive.org/download/SSE_Library_CREATURES/BEAST/CREABeast_Mythical%20beast%20groans%20and%20screams_CS_USC.flac) | copy_burns, stranger_falls |
 | [CREADino_Large alligator growls; dinosaur or monster_CS_USC](https://archive.org/download/SSE_Library_CREATURES/DINOSAUR/CREADino_Large%20alligator%20growls%3B%20dinosaur%20or%20monster_CS_USC.flac) | roars |
-| [CREAHmn-WEREWOLF_Tired painful panting of a werewolf_CS_USC](https://archive.org/download/SSE_Library_CREATURES/HUMANOID/CREAHmn-WEREWOLF_Tired%20painful%20panting%20of%20a%20werewolf_CS_USC.flac) | shiver |
+| [CREAHmn-WEREWOLF_Tired painful panting of a werewolf_CS_USC](https://archive.org/download/SSE_Library_CREATURES/HUMANOID/CREAHmn-WEREWOLF_Tired%20painful%20panting%20of%20a%20werewolf_CS_USC.flac) | shiver, stranger_lurks |
 | [CREAHmn-WEREWOLF_Werewolf growls; grunts_CS_USC](https://archive.org/download/SSE_Library_CREATURES/HUMANOID/CREAHmn-WEREWOLF_Werewolf%20growls%3B%20grunts_CS_USC.flac) | copy_rises, stranger_falls, stranger_notices |
 | [CREAHmn-WEREWOLF_Werewolf; heavy breathing and growling_CS_USC](https://archive.org/download/SSE_Library_CREATURES/HUMANOID/CREAHmn-WEREWOLF_Werewolf%3B%20heavy%20breathing%20and%20growling_CS_USC.flac) | flesh, rasp_loop, stranger_reaches |
-| [CREAMisc-TREE_Giant tree groans_CS_USC](https://archive.org/download/SSE_Library_CREATURES/MISC/CREAMisc-TREE_Giant%20tree%20groans_CS_USC.flac) | stranger_lurks |
-| [CREAMnstr_Deep throated growls of a big cat slowed_CS_USC](https://archive.org/download/SSE_Library_CREATURES/MONSTER/CREAMnstr_Deep%20throated%20growls%20of%20a%20big%20cat%20slowed_CS_USC.flac) | rasp_loop, stranger_lurks |
 | [CREAMnstr_Monster Growls and roars; slowed animal growl_CS_USC](https://archive.org/download/SSE_Library_CREATURES/MONSTER/CREAMnstr_Monster%20Growls%20and%20roars%3B%20slowed%20animal%20growl_CS_USC.flac) | roars |
 
 ### [SSE_Library_DOORS](https://archive.org/details/SSE_Library_DOORS)
@@ -304,12 +322,6 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [HMNHart_Human heartbeat_CS_USC](https://archive.org/download/SSE_Library_HUMAN/HEARTBEAT/HMNHart_Human%20heartbeat_CS_USC.flac) | heartbeat |
 
-### [SSE_Library_ICE](https://archive.org/details/SSE_Library_ICE)
-
-| Recording | Used in |
-| --- | --- |
-| [ICECrsh_Dropping large piece of ice onto cement;_CS_USC](https://archive.org/download/SSE_Library_ICE/CRASH%20%26%20DEBRIS/ICECrsh_Dropping%20large%20piece%20of%20ice%20onto%20cement%3B_CS_USC.flac) | far_ice |
-
 ### [SSE_Library_MECHANICAL](https://archive.org/details/SSE_Library_MECHANICAL)
 
 | Recording | Used in |
@@ -324,7 +336,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | [METLImpt_Blacksmith hitting anvil with hammer; two_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Blacksmith%20hitting%20anvil%20with%20hammer%3B%20two_CS_USC.flac) | boom, level_up |
 | [METLImpt_Metal barrel being hit with wooden hammer;_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20barrel%20being%20hit%20with%20wooden%20hammer%3B_CS_USC.flac) | hits_iron |
 | [METLImpt_Metal hits against metal; foley_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20hits%20against%20metal%3B%20foley_CS_USC.flac) | boiler_bursts, boiler_vents, boom, door_gives, drop, dropped_in, hit, hits_iron, joint_open, loaded, shot_nailer, shot_organ, stoked, uncoupled |
-| [METLImpt_Misc metal hitting metal; good tone; bad_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Misc%20metal%20hitting%20metal%3B%20good%20tone%3B%20bad_CS_USC.flac) | boiler_vents, far_ice, pipe, stamps, valve_opens |
+| [METLImpt_Misc metal hitting metal; good tone; bad_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Misc%20metal%20hitting%20metal%3B%20good%20tone%3B%20bad_CS_USC.flac) | boiler_vents, pipe, stamps, valve_opens |
 | [METLMvmt-GIRDERS_Steel girders wrench and tear; creaking metal_CS_USC](https://archive.org/download/SSE_Library_METAL/MOVEMENT/METLMvmt-GIRDERS_Steel%20girders%20wrench%20and%20tear%3B%20creaking%20metal_CS_USC.flac) | boiler_bursts, boiler_warns, depart, lurch, strain |
 
 ### [SSE_Library_SNOW](https://archive.org/details/SSE_Library_SNOW)
@@ -372,8 +384,8 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | Recording | Used in |
 | --- | --- |
 | [WINDDsgn_Blizzard wind cold; canvas wind machine_CS_USC](https://archive.org/download/SSE_Library_WIND/DESIGNED/WINDDsgn_Blizzard%20wind%20cold%3B%20canvas%20wind%20machine_CS_USC.flac) | storm_loop |
+| [WINDDsgn_Cold wind with changing tones; very spooky_CS_USC](https://archive.org/download/SSE_Library_WIND/DESIGNED/WINDDsgn_Cold%20wind%20with%20changing%20tones%3B%20very%20spooky_CS_USC.flac) | far_wind_loop |
 | [WIND_Cold Arctic wind_CS_USC](https://archive.org/download/SSE_Library_WIND/GENERAL/WIND_Cold%20Arctic%20wind_CS_USC.flac) | wind_loop |
-| [WINDTonl_Eerie wind; strong whistling; very tonal_CS_USC](https://archive.org/download/SSE_Library_WIND/TONAL/WINDTonl_Eerie%20wind%3B%20strong%20whistling%3B%20very%20tonal_CS_USC.flac) | storm_loop |
 
 ### [SSE_Library_WOOD](https://archive.org/details/SSE_Library_WOOD)
 
@@ -381,6 +393,14 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [WOODImpt_Battering ram hits castle door; big wooden_CS_USC](https://archive.org/download/SSE_Library_WOOD/IMPACT/WOODImpt_Battering%20ram%20hits%20castle%20door%3B%20big%20wooden_CS_USC.flac) | door_gives |
 | [WOODImpt_Two people chopping a tree with axes_CS_USC](https://archive.org/download/SSE_Library_WOOD/IMPACT/WOODImpt_Two%20people%20chopping%20a%20tree%20with%20axes_CS_USC.flac) | hits_wood |
+
+## Albert Murillo, El Agua. El Hielo. Su Sonido.
+
+Recorded by Albert Murillo, published by him on archive.org. CC0 1.0, stated for each recording.
+
+| Recording | Used in |
+| --- | --- |
+| [Albert Murillo - El agua. El hielo. Su sonido. - 01 Congelación. Time Lapse](https://archive.org/details/albert-murillo-el-agua.-el-hielo.-su-sonido.-01-congelacion.-time-lapse) | far_ice |
 
 ## The Free Firearm Sound Library
 
@@ -416,7 +436,6 @@ Created by Kenney (www.kenney.nl). CC0 1.0, stated in the [License.txt](https://
 | [impact_bell_heavy_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_000.ogg) | boom, dropped_in, level_up, menu_confirm, taken |
 | [impact_bell_heavy_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_001.ogg) | boom, dropped_in, ember_taken, found, taken |
 | [impact_bell_heavy_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_002.ogg) | boom, dropped_in, ember_taken, found, lamps_catch, taken |
-| [impact_bell_heavy_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_003.ogg) | boom |
 | [impact_glass_medium_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_glass_medium_000.ogg) | knocks |
 | [impact_metal_light_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_metal_light_000.ogg) | counted |
 | [impact_metal_light_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_metal_light_001.ogg) | counted |
