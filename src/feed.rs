@@ -9,7 +9,7 @@ use crate::{
     controls::{Button, Controls},
     effects::{Banner, Effects, Say, flash, ring, spray},
     goal::Wish,
-    interact::Target,
+    interact::{Action, Target},
     iso::{Layer, Nudge, Pos},
     loot::{Chance, Trembles, drop_loot, loot_look},
     menu::Menu,
@@ -147,8 +147,10 @@ pub fn feed(
     feeding.wait = (feeding.wait - time.delta_secs()).max(0.0);
     let key = controls.of(Button::Use);
     if key.just || feeding.is_carried_over && key.held && feeding.wait == 0.0 {
+        // At a full stove the key waits until there is room.
+        let is_full = target.action == Some(Action::Stove) && !run.can_stoke();
         *feeding = Feeding {
-            mouth: target.mouth,
+            mouth: target.mouth.or(is_full.then_some(Mouth::Fire)),
             ..default()
         };
     }
