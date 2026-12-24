@@ -8,7 +8,6 @@ use crate::{
         models::{CEILING, FLOOR},
         raster::image_of,
     },
-    body::Stance,
     iso::{Layer, Pos, drawn_tile, project},
     player::Player,
     relief::Footprints,
@@ -211,8 +210,6 @@ pub struct Figure {
     /// Index of the light in which it throws a shadow, `MAX_LAMPS` for the sun or moon.
     pub lamp: usize,
     pub strength: f32,
-    /// On a board, so all of it is in one place.
-    pub is_painted: bool,
 }
 
 /// The people in sight and what they look like from above, side by side in one image.
@@ -242,7 +239,7 @@ pub fn gather_figures(
         &Pos,
         &Sprite,
         (&Layer, &Transform),
-        (&Shade, Has<Stance>),
+        &Shade,
         &InheritedVisibility,
     )>,
     mut drawn: Local<Vec<AssetId<Image>>>,
@@ -258,19 +255,16 @@ pub fn gather_figures(
     near.truncate(MAX_FIGURES);
     figures.all = near
         .iter()
-        .map(
-            |(pos, sprite, (layer, transform), (shade, is_painted), _)| Figure {
-                is_painted: *is_painted,
-                place: (drawn_tile(transform, pos, ride.lift(**layer, false)) * 16.0)
-                    .extend(pos.height.round()),
-                corner: footprints[&sprite.image.id()].corner,
-                lamp: shade
-                    .lamp
-                    .and_then(|entity| lamps.iter().position(|lamp| lamp.entity == entity))
-                    .unwrap_or(MAX_LAMPS),
-                strength: shade.strength,
-            },
-        )
+        .map(|(pos, sprite, (layer, transform), shade, _)| Figure {
+            place: (drawn_tile(transform, pos, ride.lift(**layer, false)) * 16.0)
+                .extend(pos.height.round()),
+            corner: footprints[&sprite.image.id()].corner,
+            lamp: shade
+                .lamp
+                .and_then(|entity| lamps.iter().position(|lamp| lamp.entity == entity))
+                .unwrap_or(MAX_LAMPS),
+            strength: shade.strength,
+        })
         .collect();
 
     let looks: Vec<_> = near

@@ -7,6 +7,7 @@ use crate::{
     arms::Gun,
     art::{
         Art, Look,
+        creatures::Guise,
         figures::{Figures, Half, Legs, Pose, Tool},
     },
     iso::{Layer, Nudge, Pos, project},
@@ -18,6 +19,7 @@ use crate::{
 #[derive(Component, Clone, Copy, PartialEq, Debug)]
 pub struct Stance {
     pub skin: Skin,
+    pub guise: Option<Guise>,
     pub way: u8,
     pub legs: Legs,
     pub facing: u8,
@@ -33,6 +35,7 @@ impl Stance {
     pub fn of(skin: Skin) -> Self {
         Self {
             skin,
+            guise: None,
             way: 1,
             legs: Legs::Stand,
             facing: 1,
@@ -55,6 +58,7 @@ impl Stance {
     fn figure(&self, half: Half, direction: u8) -> Look {
         Look::Figure {
             skin: self.skin,
+            guise: self.guise,
             half,
             direction,
         }
@@ -105,11 +109,16 @@ pub const MUZZLE_AHEAD: f32 = 0.7;
 /// Where a shot leaves the gun, in front of the body and as high as it is drawn.
 pub fn muzzle(figures: &Figures, skin: Skin, gun: Gun, at: Pos, facing: Vec2) -> Pos {
     let direction = direction_index(facing);
+    let tip = figures.tip(skin, Tool::Gun(gun), Pose::with(gun), direction);
+    ahead_at(tip, at, facing)
+}
+
+/// The place that far in front of a body which is drawn at the tip of its gun.
+pub fn ahead_at(tip: Option<Vec2>, at: Pos, facing: Vec2) -> Pos {
     let ahead = Pos {
         tile: at.tile + facing * MUZZLE_AHEAD,
         ..at
     };
-    let tip = figures.tip(skin, Tool::Gun(gun), Pose::with(gun), direction);
     let tip = tip.unwrap_or(project(facing * MUZZLE_AHEAD, 17.0));
     on_screen_by(ahead, tip - project(facing * MUZZLE_AHEAD, 0.0))
 }

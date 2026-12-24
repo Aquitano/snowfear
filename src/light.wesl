@@ -13,7 +13,6 @@ struct Figure {
     // Position in model space, and the light in which it casts a shadow.
     place: vec4<f32>,
     // First column of its picture from above, counted from where it stands. How dark its shadow is.
-    // Whether it is painted on a board instead of modelled.
     corner: vec4<f32>,
 }
 
@@ -67,6 +66,8 @@ const LAMP: f32 = 11.0;
 // Nor does the post it stands on.
 const POST: f32 = 6.0;
 const RIM: f32 = 0.5;
+// Half the length, half the thickness and the height of the board on which somebody is painted.
+const BOARD: vec3<f32> = vec3<f32>(28.0, 7.0, 95.0);
 // The edge of a person towards the strongest lamp, and what is left of it where nothing shines.
 const PERSON_RIM: f32 = 0.36;
 const PERSON_RIM_IN_THE_DARK: vec3<f32> = vec3<f32>(0.15, 0.19, 0.24);
@@ -132,6 +133,11 @@ fn toned(open: f32) -> f32 {
     return ceil(clamp(open, 0.0, 1.0) * 3.0) / 3.0;
 }
 
+// Whether a place, counted from the feet of a figure, is on the board on which the figure is painted.
+fn is_on_board(from_feet: vec3<f32>) -> bool {
+    return abs(from_feet.x + from_feet.y) < BOARD.y && abs(from_feet.x) < BOARD.x && from_feet.z > 0.5 && from_feet.z < BOARD.z;
+}
+
 // How much light gets past the people. Nobody casts a shadow on themselves.
 fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, reach: f32, blur: f32, lamp: i32) -> f32 {
     var past = 1.0;
@@ -144,7 +150,7 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
         let offset = start - figure.place.xyz;
         let along = -dot(offset.xy, way);
         let aside = length(offset.xy + way * along);
-        let is_own = length(place.xy - figure.place.xy) < 15.0 && place.z > figure.place.z + 2.0;
+        let is_own = is_on_board(place - figure.place.xyz) || (length(place.xy - figure.place.xy) < 15.0 && place.z > figure.place.z + 2.0);
         if is_own || aside > 24.0 || along < -24.0 || along > reach + 24.0 {
             continue;
         }
@@ -246,16 +252,15 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // What the viewer sees has free air towards the viewer, so rays start a little closer.
     var start = place + 3.0;
     var is_person = false;
-    // Who is painted on a board gets the light of the middle of the body. The ends of the board can
+    // People get the light of the middle of the body, for they are painted on a board whose ends can
     // be in a wall or outside of the train.
     for (var i = 0; i < i32(lighting.count.z); i++) {
         let figure = lighting.figures[i];
-        let from_feet = place.xy - figure.place.xy;
-        let is_on_board = abs(from_feet.x + from_feet.y) < 7.0 && abs(from_feet.x) < 24.0;
-        if figure.corner.w > 0.5 && is_on_board && height > figure.place.z + 0.5 && height < figure.place.z + 60.0 {
+        let from_feet = place - figure.place.xyz;
+        if is_on_board(from_feet) {
             // Not the wall right beside them.
-            is_person = is_person || (abs(from_feet.x + from_feet.y) < 4.5 && abs(from_feet.x) < 11.0);
-            start = vec3<f32>(figure.place.xy + clamp(from_feet, vec2<f32>(-2.0), vec2<f32>(2.0)) + 1.5, start.z);
+            is_person = is_person || (abs(from_feet.x + from_feet.y) < 4.5 && abs(from_feet.x) < 1.0 - figure.corner.x * COLUMN);
+            start = vec3<f32>(figure.place.xy + clamp(from_feet.xy, vec2<f32>(-2.0), vec2<f32>(2.0)) + 1.5, start.z);
         }
     }
 

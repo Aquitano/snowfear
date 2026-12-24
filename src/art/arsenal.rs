@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use super::{
-    models::{CAR, FLOOR, Facing},
+    models::{CAR, FLOOR},
     palette::*,
     raster::{self, Material, Model, Texture, plain, textured},
 };
@@ -16,7 +16,6 @@ const DANGER: Material = textured(
     [0x8a0c0c, 0xc81a14, 0xf23a24, 0xff7a4e, 0xffd0a0],
     Texture::Glowing,
 );
-const FLESH: Material = plain(PALE);
 
 pub fn press() -> Model {
     Model::new()
@@ -150,24 +149,6 @@ pub fn red_lamp() -> Model {
         .outlined()
 }
 
-/// A passenger of the other train.
-pub fn cage() -> Model {
-    let mut model = Model::new()
-        .cuboid([-7.0, -7.0, 0.0], [7.0, 7.0, 2.0], RUSTED)
-        .ellipsoid([-1.0, 0.0, 9.0], [4.0, 4.0, 7.0], plain(DENIM).snowed(0.4))
-        .ellipsoid([0.5, 0.0, 18.0], [3.2, 3.2, 3.8], FLESH.snowed(0.3))
-        .capsule([1.0, 3.0, 13.0], [6.0, 5.5, 20.0], 1.2, FLESH)
-        .capsule([2.0, -3.0, 4.0], [6.0, -3.0, 3.0], 1.8, plain(COAL))
-        .cuboid([-7.5, -7.5, 30.0], [7.5, 7.5, 32.0], RUSTED);
-    for step in 0..4 {
-        let at = -6.5 + step as f32 * 4.3;
-        for (x, y) in [(at, 6.5), (6.5, at), (at, -6.5), (-6.5, at)] {
-            model = model.cylinder([x, y, 2.0], 2, 0.6, 28.0, RUSTED);
-        }
-    }
-    model.shadow([0.0, 0.0], [11.0, 11.0]).outlined()
-}
-
 pub fn chest(open: bool) -> Model {
     let tin = plain(OCHRE).grimy(0.8).rusty(0.6);
     let mut model = Model::new()
@@ -194,145 +175,6 @@ pub fn coupling_lever() -> Model {
         .ellipsoid([3.0, 5.0, 26.0], [3.0, 3.0, 3.0], DANGER)
         .shadow([0.0, 0.0], [9.0, 7.0])
         .outlined()
-}
-
-/// Somebody outside a window of a train that is moving.
-pub fn face() -> Model {
-    let mut model = Model::new()
-        .ellipsoid([0.0, 0.0, 12.0], [4.0, 5.0, 7.0], FLESH)
-        .ellipsoid([3.6, 0.0, 6.6], [1.4, 2.4, 3.4], plain(COAL))
-        .ellipsoid([3.2, -2.1, 13.6], [1.4, 1.4, 1.7], plain(COAL))
-        .ellipsoid([3.2, 2.1, 13.6], [1.4, 1.4, 1.7], plain(COAL))
-        .dot(Vec3::new(4.4, -2.1, 13.6), [1, 1], 0xe8f4ff)
-        .dot(Vec3::new(4.4, 2.1, 13.6), [1, 1], 0xe8f4ff);
-    for side in [-1.0, 1.0] {
-        let palm = Vec3::new(3.0, side * 9.5, 9.0);
-        model = model.ellipsoid(palm, [1.0, 2.0, 2.4], FLESH);
-        for finger in -1..=1 {
-            let tip = palm + Vec3::new(0.0, finger as f32 * 1.9, 6.0);
-            model = model.capsule(palm, tip, 0.7, FLESH);
-        }
-    }
-    model
-}
-
-/// Half of somebody. It pulls itself along on its arms.
-pub fn crawler(direction: u8, frame: u8) -> Model {
-    let facing = Facing::new(direction);
-    let at = |forward, right, up| facing.at(forward, right, up);
-    let pull = [0.0, 5.0, 0.0, -5.0, 6.0][frame as usize];
-    let rises = if frame == 4 { 9.0 } else { 0.0 };
-    let skin = plain(PALE).grimy(0.5);
-    let gore = plain(GORE);
-    let mut model = Model::new();
-    for side in [-1.0, 1.0] {
-        let shoulder = at(3.0, 4.6 * side, 9.0 + rises);
-        let elbow = at(8.0 + pull * side * 0.4, 8.5 * side, 12.0 + rises);
-        let hand = at(13.0 + pull * side, 6.5 * side, 1.5 + rises * 1.4);
-        model = model
-            .capsule(shoulder, elbow, 1.8, skin)
-            .capsule(elbow, hand, 1.5, gore);
-        for finger in [-1.3, 1.3] {
-            let tip = hand + at(4.0, finger, 0.5);
-            model = model.capsule(hand, tip, 0.6, STEEL);
-        }
-    }
-    // What it drags behind it.
-    for (index, aside) in [-2.0, 0.5, 2.6].into_iter().enumerate() {
-        let far = -15.0 - index as f32 * 3.0 + pull * 0.3;
-        model = model.capsule(
-            at(-6.0, aside * 0.5, 4.0),
-            at(far, aside * 1.7, 1.2),
-            1.0,
-            gore,
-        );
-    }
-    model
-        .capsule(
-            at(-6.0, 0.0, 5.0),
-            at(4.0, 0.0, 8.0 + rises),
-            4.2,
-            plain(COAL).grimy(0.9),
-        )
-        .ellipsoid(at(-7.0, 0.0, 4.5), [3.2, 3.2, 3.0], gore)
-        .ellipsoid(at(8.5, 0.0, 13.0 + rises), [3.8, 3.8, 4.2], skin)
-        .ellipsoid(at(11.4, 0.0, 10.6 + rises), [1.8, 2.2, 2.6], plain(COAL))
-        .ellipsoid(at(11.4, -1.6, 14.4 + rises), [0.9, 0.9, 1.0], EMBERS)
-        .ellipsoid(at(11.4, 1.6, 14.4 + rises), [0.9, 0.9, 1.0], EMBERS)
-        .shadow([0.0, 0.0], [12.0, 12.0])
-        .outlined()
-}
-
-/// Two men wide, with a boiler door where the ribs were.
-pub fn brute(direction: u8, frame: u8) -> Model {
-    let facing = Facing::new(direction);
-    let at = |forward, right, up| facing.at(forward, right, up);
-    let stride = [0.0, 7.0, 0.0, -7.0, 5.0][frame as usize];
-    let strikes = frame == 4;
-    let skin = plain(PALE).grimy(0.7);
-    let gore = plain(GORE);
-    let apron = plain(LEATHER).grimy(1.0).snowed(0.15);
-    let mut model = Model::new();
-    for side in [-1.0, 1.0] {
-        let step = stride * side;
-        let knee = at(3.0 + step * 0.5, 6.0 * side, 14.0);
-        model = model
-            .capsule(at(0.0, 5.0 * side, 26.0), knee, 4.2, apron)
-            .capsule(knee, at(step, 6.0 * side, 3.0), 3.2, skin);
-    }
-    let left_hand = if strikes {
-        at(14.0, -9.0, 26.0)
-    } else {
-        at(5.0 + stride * 0.5, -13.0, 14.0)
-    };
-    let left_elbow = at(5.0, -14.0, 28.0);
-    let right_elbow = at(3.0, 15.0, 30.0);
-    // The hammer is his arm.
-    let (hammer_from, hammer) = if strikes {
-        (at(13.0, 10.0, 20.0), at(20.0, 6.0, 6.0))
-    } else {
-        (
-            at(6.0 - stride * 0.4, 15.0, 17.0),
-            at(8.0 - stride * 0.4, 14.0, 6.0),
-        )
-    };
-    model
-        .capsule(at(2.0, -9.0, 46.0), left_elbow, 4.0, skin)
-        .capsule(left_elbow, left_hand, 3.4, gore)
-        .capsule(at(2.0, 9.0, 46.0), right_elbow, 4.4, skin)
-        .capsule(right_elbow, hammer_from, 3.0, gore)
-        .capsule(hammer_from, hammer, 2.0, STEEL)
-        .ellipsoid(hammer, [6.0, 6.0, 5.4], plain(IRON).grimy(1.0).rusty(0.8))
-        .capsule(at(-1.0, 0.0, 27.0), at(1.0, 0.0, 43.0), 9.4, apron)
-        .ellipsoid(at(0.0, -7.5, 47.0), [6.0, 6.0, 5.0], skin)
-        .ellipsoid(at(0.0, 7.5, 47.0), [6.6, 6.6, 6.0], plain(IRON).rusty(0.9))
-        .ellipsoid(at(8.4, 0.0, 37.0), [3.4, 3.4, 5.4], EMBERS)
-        .capsule(at(11.6, -4.0, 41.0), at(11.6, 4.0, 41.0), 0.8, STEEL)
-        .capsule(at(12.0, -4.0, 37.0), at(12.0, 4.0, 37.0), 0.8, STEEL)
-        .capsule(at(11.6, -4.0, 33.0), at(11.6, 4.0, 33.0), 0.8, STEEL)
-        // A sack over the head, nailed on.
-        .ellipsoid(at(4.0, 0.0, 53.0), [4.6, 4.6, 5.6], plain(LINEN).grimy(1.0))
-        .ellipsoid(at(8.2, 0.0, 51.4), [1.0, 1.8, 1.0], gore)
-        .capsule(at(-6.0, -4.0, 44.0), at(-9.0, -5.0, 60.0), 1.6, STEEL)
-        .capsule(at(-6.0, 3.0, 44.0), at(-8.0, 4.0, 56.0), 1.6, STEEL)
-        .shadow([0.0, 0.0], [16.0, 16.0])
-        .outlined()
-}
-
-pub fn gib(kind: u8) -> Model {
-    let (meat, bone) = (plain(GORE), plain(PALE));
-    match kind {
-        0 => Model::new()
-            .capsule([-3.0, 0.0, 2.0], [2.0, 1.0, 2.0], 1.7, meat)
-            .capsule([2.0, 1.0, 2.0], [5.0, 2.0, 3.0], 0.9, bone),
-        1 => Model::new()
-            .ellipsoid([0.0, 0.0, 2.5], [3.2, 2.6, 2.6], meat)
-            .capsule([0.0, 0.0, 3.0], [0.0, 4.0, 5.0], 0.8, bone),
-        _ => Model::new()
-            .ellipsoid([0.0, 0.0, 3.0], [2.8, 2.8, 3.2], bone)
-            .ellipsoid([1.8, 0.8, 3.0], [1.4, 1.6, 1.6], plain(COAL)),
-    }
-    .outlined()
 }
 
 pub fn lump() -> Model {

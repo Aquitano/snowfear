@@ -8,6 +8,7 @@ use bevy::{ecs::schedule::SingleThreadedExecutor, prelude::*, time::TimeUpdateSt
 use crate::{
     arms::{Gun, Item},
     art::{Art, models::FLOOR},
+    bodies::Body,
     effects::Banner,
     fire::{Fire, Notch},
     flare::BurningFlare,
@@ -18,7 +19,7 @@ use crate::{
     journey::Motion,
     learn::Recipe,
     legacy::Legacy,
-    loot::{Rich, RichKind},
+    loot::{Drop, Rich, RichKind},
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::Player,
@@ -593,6 +594,47 @@ fn any_keys_in_any_order() {
         }
         assert!(seen.contains(&MenuKind::Learn));
     }
+}
+
+#[test]
+fn whoever_is_killed_falls_bursts_open_and_stays() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.0
+        .insert_resource(crate::art::creatures::read_creatures());
+    let count = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let loot = world.query::<&Drop>().iter(world).count();
+        let bodies = world.query::<&Body>().iter(world).count();
+        let others = world.query::<&Stranger>().iter(world).count();
+        (loot, bodies, others)
+    };
+    let kill = |game: &mut Game, many: usize| {
+        let world = game.0.world_mut();
+        for index in 0..many {
+            let mut other = new_stranger(Breed::Walker, true);
+            other.set_health(0.0);
+            // Too far away for the player to pick anything up.
+            let tile = Vec2::new(2.0, 11.0 + index as f32 * 0.3);
+            spawn_stranger(&mut world.commands(), &Art::blank(), tile, FLOOR, other);
+        }
+        world.flush();
+    };
+    game.put(Vec2::new(1.9, 5.0), FLOOR, true);
+    kill(&mut game, 1);
+    game.wait(0.1);
+    assert_eq!(count(&mut game), (0, 0, 0), "it is still falling");
+    game.wait(1.0);
+    let (loot, bodies, _) = count(&mut game);
+    assert!(loot > 0);
+    assert_eq!(bodies, 1);
+    kill(&mut game, 14);
+    game.wait(1.2);
+    assert_eq!(count(&mut game).1, 12);
+    game.run().journey = Journey::Docked(Stop::Post);
+    game.put(Vec2::new(8.0, 4.5), 0.0, false);
+    game.wait(0.1);
+    assert_eq!(count(&mut game).1, 0, "gone after the ride");
 }
 
 #[test]

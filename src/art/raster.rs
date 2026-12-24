@@ -3,7 +3,7 @@
 
 mod footprint;
 
-pub use footprint::{COLUMN, Footprint, add_stretch};
+pub use footprint::{COLUMN, Column, Footprint, add_stretch};
 
 use super::palette::{COAL, GLASS, LINEN, RUST, SNOW, WOOD};
 use bevy::{
@@ -130,14 +130,6 @@ pub struct Model {
     outline: bool,
     shadow: Option<(Vec2, Vec2)>,
     roof: Option<(Vec3, Vec3)>,
-    dots: Vec<Dot>,
-}
-
-/// Whole pixels painted onto a solid.
-struct Dot {
-    place: Vec3,
-    size: IVec2,
-    color: u32,
 }
 
 impl Shape {
@@ -199,17 +191,6 @@ impl Model {
     /// A roof that is cut away in the picture. It still keeps the sky out and casts a shadow.
     pub fn roofed(mut self, min: [f32; 3], max: [f32; 3]) -> Self {
         self.roof = Some((min.into(), max.into()));
-        self
-    }
-
-    /// Paints whole pixels around a place on the surface of a solid, for eyes and the like. A solid
-    /// this small would change its shape with every direction.
-    pub fn dot(mut self, place: Vec3, size: [i32; 2], color: u32) -> Self {
-        self.dots.push(Dot {
-            place,
-            size: size.into(),
-            color,
-        });
         self
     }
 
@@ -345,16 +326,6 @@ impl Model {
                 .count() as f32
                 / AROUND.len() as f32
         };
-        let dot_at = |column: i32, row: i32, along: f32| {
-            let pixel = bounds.min + Vec2::new(column as f32 + 0.5, row as f32 + 0.5);
-            self.dots.iter().rev().find(|dot| {
-                let corner = (on_screen(dot.place) - dot.size.as_vec2() / 2.0).round();
-                let inside = pixel - corner;
-                inside.cmpge(Vec2::ZERO).all()
-                    && inside.cmplt(dot.size.as_vec2()).all()
-                    && along < dot.place.z + DOT_DEPTH
-            })
-        };
         let mut pixels = Vec::with_capacity(hits.len() * 4);
         for row in 0..height {
             for column in 0..width {
@@ -378,17 +349,12 @@ impl Model {
                 let on_rim = matches!(shape, Shape::Cuboid { .. })
                     && ((axis == 2 && !meets(column, row + 1, 2))
                         || (axis == 1 && meets(column + 1, row, 0)));
-                let color = dot_at(column, row, hit.along).map_or_else(
-                    || {
-                        paint(
-                            material,
-                            start(column, row) + hit.along,
-                            hit.normal,
-                            on_rim,
-                            occlusion(column, row, hit.along),
-                        )
-                    },
-                    |dot| dot.color,
+                let color = paint(
+                    material,
+                    start(column, row) + hit.along,
+                    hit.normal,
+                    on_rim,
+                    occlusion(column, row, hit.along),
                 );
                 let [_, red, green, blue] = color.to_be_bytes();
                 pixels.extend([red, green, blue, solid(hit.along)]);
@@ -396,14 +362,6 @@ impl Model {
         }
         (image(width as u32, height as u32, pixels), -bounds.min)
     }
-}
-
-/// A solid that is this much closer to the viewer than a dot hides it.
-const DOT_DEPTH: f32 = 3.0;
-
-/// Where a place shows, in pixels from where the model stands.
-fn on_screen(place: Vec3) -> Vec2 {
-    Vec2::new(place.x - place.y, (place.x + place.y) / 2.0 - place.z)
 }
 
 /// Everything above this counts as being at this height.
@@ -448,6 +406,32 @@ pub fn is_solid(image: &Image, at: IVec2) -> bool {
 
 /// A line around a thing counts as this much higher, or the wall right behind it would hide it.
 const NEARER: u8 = 3;
+
+/// The same picture with snow on this share of it, first on what lies highest.
+pub fn snowed(picture: &Image, share: f32) -> Image {
+    let size = picture.size();
+    let mut pixels = picture.data.clone().unwrap_or_default();
+    for x in 0..size.x {
+        let mut from_top = 0;
+        for y in 0..size.y {
+            let texel = &mut pixels[((y * size.x + x) * 4) as usize..][..4];
+            if texel[3] == 0 {
+                from_top = 0;
+                continue;
+            }
+            from_top += 1;
+            let (across, down) = (x as f32, y as f32);
+            let settles = clouds(across / 9.0, down / 5.0) + 2.0 / (from_top as f32 + 3.0);
+            // The last of it still shows, or nobody would know what the mound is.
+            if settles > 1.15 - share * 0.85 {
+                let level = 2.0 + clouds(across / 5.0 + 7.0, down / 3.0) * 1.6;
+                let [_, red, green, blue] = tone(&SNOW, level).to_be_bytes();
+                texel[..3].copy_from_slice(&[red, green, blue]);
+            }
+        }
+    }
+    image(size.x, size.y, pixels)
+}
 
 /// A white line, one pixel wide, around what a picture shows.
 pub fn outline_of(picture: &Image) -> Image {

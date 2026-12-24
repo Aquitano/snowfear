@@ -2,7 +2,7 @@
 
 use crate::{
     arms::{Gun, Part},
-    art::Look,
+    art::{Look, creatures::Creature},
     run::Run,
     train::{Cost, Kind},
 };
@@ -71,7 +71,11 @@ impl Perk {
             Perk::Pockets => Look::ScrapSack,
             Perk::Stoker => Look::Lump,
             Perk::Hands => Look::Bar,
-            Perk::Butcher => Look::Gib(0),
+            Perk::Butcher => Look::Creature {
+                who: Creature::Remains,
+                frame: 0,
+                direction: 0,
+            },
             Perk::Blood => Look::Ember,
             Perk::Fingers => Look::RoundsBox,
             Perk::Slip => Look::Slash(2),

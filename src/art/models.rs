@@ -1,7 +1,5 @@
 //! Every object in the game as a model. Origins sit on the floor at the centre of the footprint.
 
-use bevy::prelude::*;
-
 use super::{
     palette::*,
     raster::{Material, Model, Texture, cut, plain, textured},
@@ -595,81 +593,4 @@ pub fn flare_stick() -> Model {
 
 pub fn scorch() -> Model {
     Model::new().shadow([0.0, 0.0], [9.0, 9.0])
-}
-
-/// Rotates points given as (forward, right, up) towards one of eight tile directions.
-pub struct Facing {
-    forward: Vec2,
-    right: Vec2,
-}
-
-impl Facing {
-    pub fn new(direction: u8) -> Self {
-        let forward = Vec2::from_angle(direction as f32 * std::f32::consts::FRAC_PI_4);
-        Self {
-            forward,
-            right: -forward.perp(),
-        }
-    }
-
-    pub fn at(&self, forward: f32, right: f32, up: f32) -> Vec3 {
-        (self.forward * forward + self.right * right).extend(up)
-    }
-}
-
-/// Frames 0 to 3 walk, frame 4 reaches for the player.
-/// Frozen flesh in what is left of a stoker's harness, red to the elbows, with a fire where the heart
-/// was.
-pub fn stranger(direction: u8, frame: u8) -> Model {
-    let facing = Facing::new(direction);
-    let at = |forward, right, up| facing.at(forward, right, up);
-    let stride = [0.0, 7.0, 0.0, -7.0, 4.0][frame as usize];
-    let strikes = frame == 4;
-    let skin = plain(PALE).grimy(0.5);
-    let gore = plain(GORE);
-    let iron = plain(IRON).grimy(0.8).rusty(0.9);
-    let rags = plain(COAL).grimy(0.9).snowed(0.25);
-    let mut model = Model::new();
-    for side in [-1.0, 1.0] {
-        let step = stride * side;
-        let knee = at(3.0 + step * 0.5, 3.2 * side, 13.0);
-        model = model
-            .capsule(at(0.0, 2.6 * side, 24.0), knee, 2.2, rags)
-            .capsule(knee, at(step, 3.0 * side, 1.8), 1.5, skin);
-        let elbow = at(6.0, 8.0 * side, 27.0);
-        let (forward, up) = if strikes {
-            (15.0, 38.0 - 5.0 * side)
-        } else {
-            (5.0 - step * 0.6, 10.0)
-        };
-        let hand = at(forward, 6.0 * side, up);
-        model = model
-            .capsule(at(3.0, 5.5 * side, 41.0), elbow, 2.0, skin)
-            .capsule(elbow, hand, 1.7, gore);
-        // Spikes where the fingers were.
-        for finger in [-1.6, 0.0, 1.6] {
-            let reach = if strikes { (5.5, 2.0) } else { (1.5, -5.0) };
-            let tip = at(forward + reach.0, 6.0 * side + finger, up + reach.1);
-            model = model.capsule(hand, tip, 0.6, iron);
-        }
-        model = model.ellipsoid(at(2.0, 6.0 * side, 43.0), [3.4, 3.4, 2.8], iron);
-    }
-    model
-        .capsule(at(0.0, 0.0, 25.0), at(3.0, 0.0, 41.0), 4.6, rags)
-        .ellipsoid(at(3.2, 0.0, 36.0), [4.6, 4.6, 5.0], skin)
-        // Bent pipes out of the back.
-        .capsule(at(-2.0, -2.4, 38.0), at(-6.0, -3.0, 50.0), 1.0, iron)
-        .capsule(at(-2.0, 2.4, 38.0), at(-5.0, 3.4, 46.0), 1.0, iron)
-        .ellipsoid(
-            at(7.4, 0.0, 36.0),
-            [1.6, 1.6, 2.6],
-            textured(EMBER, Texture::Glowing),
-        )
-        .capsule(at(7.8, -3.0, 38.0), at(7.8, 3.0, 34.0), 0.7, iron)
-        .ellipsoid(at(7.0, 0.0, 48.0), [3.8, 3.8, 4.8], skin)
-        .ellipsoid(at(9.6, 0.0, 45.0), [2.2, 2.4, 2.4], gore)
-        .ellipsoid(at(10.0, -1.6, 49.0), [1.0, 1.0, 1.2], plain(COAL))
-        .ellipsoid(at(10.0, 1.6, 49.0), [1.0, 1.0, 1.2], plain(COAL))
-        .shadow([0.0, 0.0], [10.0, 10.0])
-        .outlined()
 }

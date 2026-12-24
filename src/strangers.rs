@@ -1,32 +1,33 @@
 //! Everything that comes at the player. All of them warn before they strike, and whoever hits them in
 //! that moment throws them off their feet.
 
-use bevy::{platform::collections::HashMap, prelude::*};
+use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
-    arms::{Gun, bleed_out, spawn_in_hand, spawn_nail},
+    arms::{Gun, spawn_nail},
     art::{
         Art, Look,
-        figures::{Legs, Pose, Tool},
+        creatures::{Act, Creature, Creatures, Guise},
+        figures::{Figures, Legs, Pose, TWO_STEPS, Tool},
         models::FLOOR,
     },
-    blood::{Blood, leave_stain},
-    body::{Stance, legs_under, spawn_above},
-    effects::{Effects, Particle, Say, Settles, flash},
+    blood::Blood,
+    bodies::begin_to_fall,
+    body::{Stance, ahead_at, legs_under, muzzle, spawn_above},
+    effects::{Cloud, Effects, Particle, Say, flash, speck},
     flare::BurningFlare,
     ground::{Ground, Side},
-    haunt::Intruder,
     iso::{Layer, Nudge, Pos},
     journey::Motion,
-    learn::Perk,
-    loot::{Chance, drop_loot},
+    lamps::Soft,
+    loot::{Chance, Trembles},
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
-    run::{Ending, Journey, Loot, Run, Toll},
+    run::{Journey, Run, Toll},
     sound::{By, Cue, CueAt},
-    stops::AtStop,
     traces::Treads,
     train::{CAR_PITCH, TRAIN_WIDTH, car_start},
+    view::Glow,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -56,7 +57,10 @@ struct Traits {
     embers: u32,
     /// 1 takes the full push of a blow.
     light: f32,
+    /// From its middle to where a blow or a bullet meets it, in tiles.
     girth: f32,
+    /// How high the middle of its picture is, in pixels.
+    chest: f32,
 }
 
 impl Breed {
@@ -71,6 +75,7 @@ impl Breed {
                 embers: 2,
                 light: 1.0,
                 girth: 0.55,
+                chest: 24.0,
             },
             Breed::Crawler => Traits {
                 health: 6.0,
@@ -81,6 +86,7 @@ impl Breed {
                 embers: 1,
                 light: 1.3,
                 girth: 0.55,
+                chest: 10.0,
             },
             Breed::Brute => Traits {
                 health: 58.0,
@@ -90,7 +96,8 @@ impl Breed {
                 damage: 30.0,
                 embers: 7,
                 light: 0.25,
-                girth: 0.8,
+                girth: 1.1,
+                chest: 32.0,
             },
             Breed::Shooter => Traits {
                 health: 11.0,
@@ -101,6 +108,7 @@ impl Breed {
                 embers: 3,
                 light: 1.0,
                 girth: 0.55,
+                chest: 24.0,
             },
             Breed::Double => Traits {
                 health: 26.0,
@@ -111,6 +119,7 @@ impl Breed {
                 embers: 8,
                 light: 0.0,
                 girth: 0.5,
+                chest: 18.0,
             },
             Breed::Driver => Traits {
                 health: 210.0,
@@ -121,8 +130,25 @@ impl Breed {
                 embers: 0,
                 light: 0.2,
                 girth: 0.55,
+                chest: 18.0,
             },
         }
+    }
+
+    /// Its pictures, if it has some of its own.
+    pub fn creature(self) -> Option<Creature> {
+        match self {
+            Breed::Walker => Some(Creature::Walker),
+            Breed::Crawler => Some(Creature::Crawler),
+            Breed::Brute => Some(Creature::Brute),
+            Breed::Shooter => Some(Creature::Shooter),
+            Breed::Double | Breed::Driver => None,
+        }
+    }
+
+    /// How many embers fall out of it.
+    pub fn embers(self) -> u32 {
+        self.traits().embers
     }
 
     /// What a wave pays for it.
@@ -191,7 +217,16 @@ pub struct Stranger {
     pub burns: f32,
     health: f32,
     mood: Mood,
+    /// Tiles it has walked, less those it went backwards.
     stride: f32,
+    /// Where the stride was in the last picture, and for how many seconds it has been there.
+    stood_at: f32,
+    stands_for: f32,
+    act: Act,
+    /// Seconds since that began.
+    acts_for: f32,
+    /// Seconds for which one still sees the blow it has dealt.
+    follows_through: f32,
     goal: Option<Vec2>,
     think_in: f32,
     shove: Vec2,
@@ -205,7 +240,6 @@ pub struct Stranger {
     stares: f32,
 }
 
-const STRIDE_PER_TILE: f32 = 2.2;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
 const LOSES_SIGHT: f32 = 14.0;
@@ -215,6 +249,15 @@ const SMELLS_BLOOD: f32 = 9.0;
 const RUSHES: f32 = 8.0;
 const LEAP_SECONDS: f32 = 0.5;
 const WRECKS_IN: f32 = 7.0;
+const BLOW_SECONDS: f32 = 0.24;
+/// Whoever has not moved for this long stands.
+const STANDS_AFTER: f32 = 0.1;
+/// From the middle of the player to where something meets them, in tiles.
+const PLAYER_GIRTH: f32 = 0.4;
+/// The fire that is in all of them.
+pub const EMBERS: Vec3 = Vec3::new(1.0, 0.3, 0.07);
+/// The one without a face has something colder in it.
+const COLD: Vec3 = Vec3::new(0.6, 0.85, 1.0);
 /// Seconds of warning at the first stop, and for how long it steps back after it has hit.
 const FIRST_WARNS: f32 = 0.7;
 const FIRST_STEPS_BACK: f32 = 5.0;
@@ -259,6 +302,17 @@ impl Stranger {
         self.breed.traits().girth
     }
 
+    pub fn chest(&self) -> f32 {
+        self.breed.traits().chest
+    }
+
+    /// The place on it that a blow from there has to reach. Whoever is no wider than a person is hit
+    /// in the middle.
+    pub fn nearest(&self, at: Vec2, from: Vec2) -> Vec2 {
+        const PERSON: f32 = 0.55;
+        at + (from - at).clamp_length_max((self.girth() - PERSON).max(0.0))
+    }
+
     pub fn wait(mut self) -> Self {
         self.mood = Mood::Waiting;
         self
@@ -296,12 +350,6 @@ impl Stranger {
     }
 }
 
-impl Stranger {
-    pub fn is_leaping(&self) -> bool {
-        self.leap.is_some()
-    }
-}
-
 pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
     Stranger {
         breed,
@@ -315,6 +363,11 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
             Mood::Idle(1.0)
         },
         stride: 0.0,
+        stood_at: 0.0,
+        stands_for: STANDS_AFTER,
+        act: Act::Idle,
+        acts_for: 0.0,
+        follows_through: 0.0,
         goal: None,
         think_in: 0.0,
         shove: Vec2::ZERO,
@@ -338,24 +391,31 @@ pub fn spawn_stranger(
     } else {
         Layer::NearSide
     };
-    let has_gun = stranger.breed == Breed::Shooter;
-    let entity = commands
+    let color = match stranger.breed {
+        Breed::Double => COLD,
+        _ => EMBERS,
+    };
+    commands
         .spawn((
             crate::InRun,
             stranger,
             Treads::default(),
             Pos { tile, height },
             layer,
-            art.sprite(Look::Stranger {
-                direction: 2,
-                frame: 0,
-            }),
+            // Until it is posed for the first time.
+            art.sprite(Look::Dot),
+            Soft,
+            Glow {
+                color,
+                radius: 0.0,
+                power: 0.0,
+                flicker: 0.12,
+                lift: 0.0,
+                in_train: false,
+                halo: None,
+            },
         ))
-        .id();
-    if has_gun {
-        spawn_in_hand(commands, art, entity);
-    }
-    entity
+        .id()
 }
 
 /// Spends what a wave may cost on whatever the round has got to.
@@ -412,6 +472,7 @@ pub fn hunt(
         MessageWriter<CueAt>,
         MessageWriter<Radio>,
     ),
+    (figures, creatures): (Res<Figures>, Res<Creatures>),
     player: Single<(&mut Player, &Pos), Without<Stranger>>,
     flares: Query<&Pos, (With<BurningFlare>, Without<Stranger>)>,
     trail: Query<(&Blood, &Pos), Without<Stranger>>,
@@ -477,7 +538,7 @@ pub fn hunt(
                     height: pos.height + 10.0 + chance.0.f32() * 22.0,
                 };
                 commands.spawn((
-                    crate::effects::speck(&art, Color::srgb(1.6, 0.7, 0.2), 2.0),
+                    speck(&art, Color::srgb(1.6, 0.7, 0.2), 2.0),
                     Particle {
                         drift: around,
                         rise: 30.0,
@@ -491,25 +552,21 @@ pub fn hunt(
             }
         }
         if other.health <= 0.0 {
-            die(
+            begin_to_fall(
                 &mut commands,
                 &art,
+                &creatures,
                 &mut run,
-                &mut chance,
                 &mut effects,
-                &mut say,
                 &mut cues_there,
-                other.breed,
+                (entity, &other, other.shove),
                 *pos,
                 side,
             );
-            if other.breed == Breed::Driver {
-                run.ending = Some(Ending::TookTheSeat);
-            }
-            commands.entity(entity).despawn();
             continue;
         }
         other.flinch = (other.flinch - dt).max(0.0);
+        other.follows_through = (other.follows_through - dt).max(0.0);
         if other.shove.length() > 0.2 {
             pos.tile = ground.slide(pos.tile, other.shove * dt, other.aboard);
             let slows = (-9.0 * dt).exp();
@@ -527,7 +584,6 @@ pub fn hunt(
             let is_seen = is_looked_at(&player, at.tile, pos.tile);
             other.facing = towards;
             if is_seen && sees {
-                other.stride = 0.0;
                 continue;
             }
         }
@@ -566,7 +622,7 @@ pub fn hunt(
                 let around = (-towards + towards.perp() * 0.8).normalize();
                 pos.tile = ground.slide(pos.tile, around * 1.6 * dt, other.aboard);
                 other.facing = towards;
-                other.stride += dt * 5.0;
+                other.stride -= 1.6 * dt;
                 Mood::Circling(left - dt)
             }
             Mood::Circling(_) => Mood::Hunting,
@@ -575,7 +631,7 @@ pub fn hunt(
                 let step = flee * 3.4 * dt;
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = flee;
-                other.stride += dt * 8.0;
+                other.stride += 3.4 * dt;
                 Mood::Idle(0.6)
             }
             Mood::Winding(left) if left > 0.0 => {
@@ -610,6 +666,7 @@ pub fn hunt(
                 Breed::Crawler => Mood::Rushing(0.34, towards),
                 Breed::Brute if distance > traits.reach => Mood::Rushing(0.9, towards),
                 _ if distance < traits.reach + 0.35 => {
+                    other.follows_through = BLOW_SECONDS;
                     strike(
                         &mut commands,
                         &art,
@@ -633,16 +690,20 @@ pub fn hunt(
                     }
                 }
                 // Whoever steps aside in time gets a moment to hit it.
-                _ => Mood::Reeling(0.55),
+                _ => {
+                    other.follows_through = BLOW_SECONDS;
+                    Mood::Reeling(0.55)
+                }
             },
             Mood::Rushing(left, way) if left > 0.0 => {
                 let before = pos.tile;
                 let runs = way * RUSHES * dt;
                 pos.tile = ground.slide(pos.tile, runs, other.aboard);
                 other.facing = way;
-                other.stride += dt * 16.0;
+                other.stride += RUSHES * dt;
                 let is_stopped = before.distance(pos.tile) < runs.length() * 0.35;
-                if distance < 0.95 && !player.is_dashing() {
+                if distance < traits.girth + PLAYER_GIRTH && !player.is_dashing() {
+                    other.follows_through = BLOW_SECONDS;
                     strike(
                         &mut commands,
                         &art,
@@ -685,11 +746,12 @@ pub fn hunt(
                 };
                 let turn = (chance.0.f32() - 0.5) * loose;
                 let way = Vec2::from_angle(turn).rotate(towards);
-                spawn_nail(&mut commands, &art, *pos, way, traits.damage);
-                let muzzle = Pos {
-                    tile: pos.tile + way * 0.8,
-                    height: pos.height,
+                other.facing = way;
+                let muzzle = match other.breed.creature() {
+                    Some(who) => ahead_at(creatures.muzzle(who, direction_index(way)), *pos, way),
+                    None => muzzle(&figures, run.skins[1], DRIVERS_GUN, *pos, way),
                 };
+                spawn_nail(&mut commands, &art, pos.tile, muzzle, way, traits.damage);
                 let red = Vec3::new(1.0, 0.4, 0.2);
                 flash(&mut commands, muzzle, red, 120.0, 1.5, 0.06);
                 cues_there.write(CueAt {
@@ -703,7 +765,6 @@ pub fn hunt(
                 if !is_alone {
                     Mood::Hunting
                 } else if left > 0.0 {
-                    other.stride += dt * 6.0;
                     Mood::Wrecking(left - dt)
                 } else {
                     let broken = run
@@ -766,7 +827,7 @@ pub fn hunt(
                 let step = -towards * traits.speed * dt;
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = towards;
-                other.stride += dt * 7.0;
+                other.stride -= traits.speed * dt;
                 if other.think_in <= 0.0 {
                     other.think_in = 1.0;
                     Mood::Winding(traits.winds * 0.7)
@@ -824,14 +885,17 @@ pub fn hunt(
                 // They keep out of each other's way.
                 let apart: Vec2 = crowd
                     .iter()
-                    .filter(|(who, there)| *who != entity && there.distance(pos.tile) < 0.75)
+                    .filter(|(who, there)| {
+                        *who != entity && there.distance(pos.tile) < traits.girth + 0.2
+                    })
                     .map(|(_, there)| (pos.tile - *there).normalize_or(Vec2::X) * 0.7)
                     .sum();
                 let step =
                     (way.normalize() + apart).normalize_or_zero() * (speed * dt).min(way.length());
+                let before = pos.tile;
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = way;
-                other.stride += speed * dt * STRIDE_PER_TILE;
+                other.stride += before.distance(pos.tile);
             }
         }
     }
@@ -875,118 +939,46 @@ fn strike(
     }
 }
 
-/// Comes apart, and drops what it was worth.
-fn die(
-    commands: &mut Commands,
-    art: &Art,
-    run: &mut Run,
-    chance: &mut Chance,
-    effects: &mut Effects,
-    say: &mut MessageWriter<Say>,
-    cues: &mut MessageWriter<CueAt>,
-    breed: Breed,
-    at: Pos,
-    side: Side,
-) {
-    let layer = side.layer();
-    run.tally.kills += 1;
-    let is_big = matches!(breed, Breed::Brute | Breed::Driver | Breed::Double);
-    bleed_out(commands, art, at, layer, if is_big { 60 } else { 34 });
-    leave_stain(commands, art, at, side, BLACK_BLOOD);
-    effects.jolt(if is_big { 9.0 } else { 4.0 });
-    effects.freeze(if is_big { 8 } else { 3 });
-    cues.write(CueAt {
-        cue: if is_big {
-            Cue::Roars
-        } else {
-            Cue::StrangerFalls
-        },
-        tile: at.tile,
-    });
-    for piece in 0..if is_big { 9 } else { 4 } {
-        let way = Vec2::from_angle(chance.0.f32() * std::f32::consts::TAU);
-        let mut gib = commands.spawn((
-            crate::InRun,
-            Particle {
-                drift: way * (1.0 + 2.0 * chance.0.f32()),
-                rise: 70.0 + 80.0 * chance.0.f32(),
-                gravity: 330.0,
-                left: 24.0,
-            },
-            Settles(side.floor()),
-            Pos {
-                height: at.height + 14.0,
-                ..at
-            },
-            layer,
-            art.sprite(Look::Gib(piece % 3)),
-        ));
-        match side {
-            Side::Snow => {
-                gib.insert(AtStop);
-            }
-            Side::Deck => {
-                gib.insert(OnRival);
-            }
-            Side::Train => {}
+impl Stranger {
+    fn acting(&self) -> Act {
+        match self.mood {
+            _ if self.leap.is_some() => Act::Leap,
+            // Nothing hides the sign that it is about to strike.
+            Mood::Winding(_) => Act::Wind,
+            Mood::Rushing(..) if self.breed == Breed::Brute => Act::Rush,
+            Mood::Rushing(..) | Mood::Firing(..) => Act::Attack,
+            _ if self.flinch > 0.0 => Act::Hit,
+            _ if self.follows_through > 0.0 => Act::Attack,
+            Mood::Reeling(_) => Act::Reel,
+            Mood::Waiting => Act::Waiting,
+            Mood::Wrecking(left) if left % 0.8 < 0.5 => Act::Wind,
+            Mood::Wrecking(_) => Act::Attack,
+            _ if self.stands_for < STANDS_AFTER => Act::Walk,
+            _ => Act::Idle,
         }
     }
-    let rng = &mut chance.0;
-    let mut drops = vec![Loot::Ember; breed.traits().embers as usize];
-    let times = if run.has(Perk::Butcher) { 2 } else { 1 };
-    for _ in 0..times {
-        drops.extend(match breed {
-            Breed::Walker => vec![
-                *rng.choice(&[Loot::Coal, Loot::Scrap])
-                    .unwrap_or(&Loot::Coal),
-            ],
-            Breed::Crawler if rng.bool() => vec![Loot::Coal],
-            Breed::Crawler | Breed::Driver => Vec::new(),
-            Breed::Shooter => vec![Loot::Rounds, Loot::Scrap],
-            Breed::Brute => vec![
-                Loot::Scrap,
-                Loot::Scrap,
-                Loot::Scrap,
-                Loot::Coal,
-                Loot::Coal,
-            ],
-            Breed::Double => vec![Loot::Coal; 4],
-        });
-    }
-    for loot in drops {
-        drop_loot(commands, art, chance, loot, at.tile, Some(side));
-    }
-    if run.has(Perk::Blood) {
-        run.warm(6.0);
-    }
-    if side == Side::Train && matches!(run.intruder, Some(Intruder::Loose { .. })) {
-        run.drive_out();
-        say.write(Say::new("It comes apart. What it ate is still in there."));
-    }
-}
 
-impl Stranger {
     /// How the ones that look like people stand.
-    fn stance(&self, before: Stance, has_moved: bool) -> Stance {
+    fn stance(&self, before: Stance) -> Stance {
         let facing = direction_index(self.facing);
-        let (way, legs) = match has_moved {
-            true => legs_under(facing, facing, self.stride / STRIDE_PER_TILE),
+        let (way, legs) = match self.stands_for < STANDS_AFTER {
+            true => legs_under(facing, facing, self.stride.rem_euclid(TWO_STEPS)),
             false => (facing, Legs::Stand),
         };
-        let pose = match self.mood {
-            Mood::Reeling(_) => Pose::Hurt,
-            _ if self.leap.is_some() => Pose::Strikes,
-            Mood::Winding(_) => Pose::Draws,
-            Mood::Rushing(..) => Pose::Strikes,
+        let pose = match self.act {
+            Act::Reel | Act::Hit => Pose::Hurt,
+            Act::Wind if self.breed == Breed::Driver && self.bursts < 2 => Pose::with(DRIVERS_GUN),
+            Act::Wind => Pose::Draws,
+            _ if matches!(self.mood, Mood::Firing(..)) => Pose::with(DRIVERS_GUN),
+            Act::Leap | Act::Attack => Pose::Strikes,
             _ if self.breed == Breed::Driver => Pose::with(DRIVERS_GUN),
             _ => Pose::Idle,
         };
         Stance {
             way,
-            legs: if self.leap.is_some() {
-                Legs::Dash
-            } else {
-                legs
+            legs: match self.act {
+                Act::Leap => Legs::Dash,
+                _ => legs,
             },
             facing,
             pose,
@@ -1001,61 +993,143 @@ impl Stranger {
 
 pub fn pose_strangers(
     mut commands: Commands,
+    time: Res<Time>,
     art: Res<Art>,
+    creatures: Res<Creatures>,
     run: Res<Run>,
     mut strangers: Query<(
         Entity,
-        &Stranger,
+        &mut Stranger,
         Option<&mut Stance>,
         &mut Sprite,
-        &mut bevy::sprite::Anchor,
+        &mut Anchor,
     )>,
-    mut strides: Local<HashMap<Entity, f32>>,
 ) {
-    strides.retain(|entity, _| strangers.contains(*entity));
-    for (entity, other, stance, mut sprite, mut anchor) in &mut strangers {
-        let frame = match other.mood {
-            _ if other.leap.is_some() => 4,
-            Mood::Winding(_) | Mood::Rushing(..) if other.breed != Breed::Shooter => 4,
-            Mood::Wrecking(_) if (other.stride as u32).is_multiple_of(2) => 4,
-            _ => (other.stride as u32 % 4) as u8,
-        };
-        let direction = direction_index(other.facing);
-        let bare = match other.breed {
-            // Only if too few have been drawn for him to be somebody else.
-            Breed::Driver if run.skins[0] == run.skins[1] => Color::srgb(0.95, 0.55, 0.5),
-            Breed::Double => Color::srgb(0.72, 0.8, 0.95),
-            Breed::Shooter => Color::srgb(1.0, 0.86, 0.6),
-            _ => Color::WHITE,
-        };
+    let dt = time.delta_secs();
+    for (entity, mut other, stance, mut sprite, mut anchor) in &mut strangers {
+        if other.stride == other.stood_at {
+            other.stands_for += dt;
+        } else {
+            other.stood_at = other.stride;
+            other.stands_for = 0.0;
+        }
+        let act = other.acting();
+        if act == other.act {
+            other.acts_for += dt;
+        } else {
+            (other.act, other.acts_for) = (act, 0.0);
+        }
         let color = match other.mood {
             _ if other.flinch > 0.0 => Color::srgb(3.0, 2.6, 2.4),
-            Mood::Reeling(left) if left > 0.2 => Color::srgb(0.7, 0.75, 1.1),
-            Mood::Winding(_) if other.breed != Breed::Double => Color::srgb(1.9, 0.75, 0.55),
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
-            _ => bare,
+            _ => Color::WHITE,
         };
-        let look = match other.breed {
-            Breed::Walker | Breed::Shooter => Look::Stranger { direction, frame },
-            Breed::Crawler => Look::Crawler { direction, frame },
-            Breed::Brute => Look::Brute { direction, frame },
-            Breed::Double | Breed::Driver => {
-                let Some(mut stance) = stance else {
-                    let skin = run.skins[usize::from(other.breed == Breed::Driver)];
-                    commands.entity(entity).insert(Stance::of(skin));
-                    spawn_above(&mut commands, &art, entity);
-                    continue;
+        if let Some(who) = other.breed.creature() {
+            let look = Look::Creature {
+                who,
+                frame: creatures.frame(who, act, other.acts_for, other.stride),
+                direction: direction_index(other.facing),
+            };
+            art.repaint(look, color, &mut sprite, &mut anchor);
+            continue;
+        }
+        let Some(mut stance) = stance else {
+            let (skin, guise) = match other.breed {
+                Breed::Driver => (run.skins[1], Guise::Driver),
+                _ => (run.skins[0], Guise::Double),
+            };
+            commands.entity(entity).insert(Stance {
+                guise: Some(guise),
+                ..Stance::of(skin)
+            });
+            spawn_above(&mut commands, &art, entity);
+            continue;
+        };
+        stance.set_if_neq(Stance {
+            color,
+            ..other.stance(*stance)
+        });
+    }
+}
+
+/// How the fire in it shows: radius, power and height.
+struct Fire(f32, f32, f32);
+
+impl Stranger {
+    fn fire(&self) -> Fire {
+        let is_big = self.breed == Breed::Brute;
+        match self.act {
+            Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
+            _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
+            Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
+            Act::Wind => Fire(72.0, 2.2, 18.0),
+            Act::Attack | Act::Rush | Act::Leap if is_big => Fire(90.0, 1.2, 26.0),
+            Act::Attack | Act::Rush | Act::Leap => Fire(64.0, 1.0, 18.0),
+            _ if is_big => Fire(56.0, 0.7, 26.0),
+            _ if self.breed == Breed::Driver => Fire(44.0, 0.6, 34.0),
+            _ => Fire(0.0, 0.0, 0.0),
+        }
+    }
+}
+
+/// Seconds for which the shoulders jerk up before a blow.
+const JERKS: f32 = 0.2;
+
+/// Everything about the sign before a blow that is seen from behind too: the fire in it lights up the
+/// ground, its shoulders jerk, and steam and sparks shoot out of its back.
+pub fn give_signs(
+    mut commands: Commands,
+    art: Res<Art>,
+    mut strangers: Query<(Entity, &Stranger, &Pos, &Layer, &mut Glow)>,
+) {
+    for (entity, other, pos, layer, mut glow) in &mut strangers {
+        let Fire(radius, power, lift) = other.fire();
+        if (glow.radius, glow.power) != (radius, power) {
+            glow.radius = radius;
+            glow.power = power;
+            glow.lift = lift;
+        }
+        let begins = other.act == Act::Wind && other.acts_for == 0.0;
+        if !begins || other.breed == Breed::Double {
+            continue;
+        }
+        commands.entity(entity).insert(Trembles(JERKS));
+        let back = -other.facing.normalize_or(Vec2::Y) * 0.45;
+        for index in 0..14 {
+            let index = index as f32;
+            let aside = Vec2::from_angle(index * 2.4) * 0.3;
+            let is_steam = index < 6.0;
+            let from = Pos {
+                tile: pos.tile + back + aside * 0.4,
+                height: pos.height + other.chest() * 1.2,
+            };
+            let particle = Particle {
+                drift: aside + back,
+                rise: 46.0 + index % 4.0 * 14.0,
+                gravity: if is_steam { 50.0 } else { 90.0 },
+                left: 0.5,
+            };
+            if is_steam {
+                let steam = Cloud {
+                    seconds: 0.5,
+                    from: Vec2::splat(3.0),
+                    to: Vec2::new(10.0, 8.0),
+                    alpha: 0.5,
                 };
-                let before = strides.insert(entity, other.stride);
-                let has_moved = before.is_some_and(|before| before != other.stride);
-                stance.set_if_neq(Stance {
-                    color,
-                    ..other.stance(*stance, has_moved)
-                });
-                continue;
+                let grey = Color::srgb(0.62, 0.66, 0.72);
+                commands.spawn((
+                    speck(&art, grey, 3.0),
+                    particle,
+                    steam,
+                    from,
+                    *layer,
+                    Nudge(0.4),
+                ));
+            } else {
+                let hot = Color::srgb(2.6, 0.75, 0.15);
+                commands.spawn((speck(&art, hot, 2.0), particle, from, *layer, Nudge(0.8)));
             }
-        };
-        art.repaint(look, color, &mut sprite, &mut anchor);
+        }
     }
 }
 

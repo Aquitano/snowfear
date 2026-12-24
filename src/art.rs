@@ -1,5 +1,6 @@
 mod arsenal;
 mod boiler;
+pub mod creatures;
 mod district;
 pub mod figures;
 mod halts;
@@ -25,6 +26,7 @@ use crate::{
     train::{Kind, TRAIN_CARS},
     wardrobe::Skin,
 };
+use creatures::{Creature, Guise};
 pub use district::{
     BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, MAIN_LENGTH, MainPart, PORTAL_LEG, Part,
 };
@@ -158,6 +160,8 @@ pub enum Look {
     /// Legs or upper body of somebody who has been drawn.
     Figure {
         skin: Skin,
+        /// What it is if it only looks like somebody.
+        guise: Option<Guise>,
         half: Half,
         direction: u8,
     },
@@ -168,31 +172,20 @@ pub enum Look {
         pose: Pose,
         direction: u8,
     },
-    Stranger {
-        direction: u8,
+    Creature {
+        who: Creature,
         frame: u8,
-    },
-    Crawler {
         direction: u8,
-        frame: u8,
     },
-    Brute {
-        direction: u8,
-        frame: u8,
-    },
-    Gib(u8),
     Press,
     GunStand,
     Watchdog,
     DeckCar,
     RedLamp,
-    Cage,
     Chest {
         open: bool,
     },
     Lever,
-    /// Somebody at a window.
-    Face,
     Lump,
     Cog,
     Board,
@@ -314,11 +307,16 @@ impl Art {
             Look::Streak,
         ];
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
-        let crew = Skin::ALL.into_iter().flat_map(figure_looks);
+        let crew = Skin::ALL
+            .into_iter()
+            .flat_map(|skin| GUISES.map(|guise| (skin, guise)))
+            .flat_map(|(skin, guise)| figure_looks(skin, guise));
+        let creatures = creatures::cut_all().map(|cut| cut.look());
         let looks = all_models()
             .into_iter()
             .map(|(look, _)| look)
             .chain(crew)
+            .chain(creatures)
             .chain(flat)
             .chain((0..SNOWFIELDS).map(Look::Snowfield))
             .chain(seeded)
@@ -500,11 +498,9 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Watchdog, arsenal::watchdog()),
         (Look::DeckCar, arsenal::deck_car()),
         (Look::RedLamp, arsenal::red_lamp()),
-        (Look::Cage, arsenal::cage()),
         (Look::Chest { open: false }, arsenal::chest(false)),
         (Look::Chest { open: true }, arsenal::chest(true)),
         (Look::Lever, arsenal::coupling_lever()),
-        (Look::Face, arsenal::face()),
         (Look::Lump, arsenal::lump()),
         (Look::Cog, arsenal::cog()),
         (Look::Board, arsenal::board()),
@@ -568,31 +564,18 @@ fn all_models() -> Vec<(Look, Model)> {
             models.push((look, halts::wall(ruin, arms, kind, worn)));
         }
     }
-    models.extend((0..3).map(|kind| (Look::Gib(kind), arsenal::gib(kind))));
-    for direction in 0..8 {
-        for frame in 0..5 {
-            models.push((
-                Look::Crawler { direction, frame },
-                arsenal::crawler(direction, frame),
-            ));
-            models.push((
-                Look::Brute { direction, frame },
-                arsenal::brute(direction, frame),
-            ));
-            models.push((
-                Look::Stranger { direction, frame },
-                stranger(direction, frame),
-            ));
-        }
-    }
     models
 }
 
+#[cfg(test)]
+const GUISES: [Option<Guise>; 3] = [None, Some(Guise::Double), Some(Guise::Driver)];
+
 /// Every half of one of them.
-fn figure_looks(skin: Skin) -> impl Iterator<Item = Look> {
+fn figure_looks(skin: Skin, guise: Option<Guise>) -> impl Iterator<Item = Look> {
     Half::all().flat_map(move |half| {
         (0..8).map(move |direction| Look::Figure {
             skin,
+            guise,
             half,
             direction,
         })
@@ -606,21 +589,32 @@ pub fn draw_crew(
     mut images: ResMut<Assets<Image>>,
     mut footprints: ResMut<Footprints>,
 ) {
-    let is_over = |look: &Look| matches!(look, Look::Figure { skin, .. } | Look::Carried { skin, .. } if !run.skins.contains(skin));
-    art.0.retain(|look, _| !is_over(look));
-    for skin in run.skins {
+    let [mine, other] = run.skins;
+    let crew = [
+        (mine, None),
+        (mine, Some(Guise::Double)),
+        (other, Some(Guise::Driver)),
+    ];
+    art.0.retain(|look, _| match look {
+        Look::Figure { skin, guise, .. } => crew.contains(&(*skin, *guise)),
+        Look::Carried { skin, .. } => run.skins.contains(skin),
+        _ => true,
+    });
+    for (skin, guise) in crew {
         let stands = Look::Figure {
             skin,
+            guise,
             half: Half::Legs(Legs::Stand),
             direction: 0,
         };
         if art.has(stands) {
             continue;
         }
-        let Some(sheet) = Sheet::of(skin).or_else(|| Sheet::of(Skin::Lineman)) else {
+        let sheet = Sheet::of(skin, guise).or_else(|| Sheet::of(Skin::Lineman, guise));
+        let Some(sheet) = sheet else {
             continue;
         };
-        for look in figure_looks(skin) {
+        for look in figure_looks(skin, guise) {
             let Look::Figure {
                 half, direction, ..
             } = look
@@ -631,10 +625,19 @@ pub fn draw_crew(
                 continue;
             };
             let picture = drawn(cut, sheet.scale(), &mut images);
-            if let Half::Legs(_) = half {
-                footprints.insert(picture.image.id(), figures::stand_in().footprint());
+            match half {
+                Half::Legs(_) => {
+                    footprints.insert(picture.image.id(), figures::stand_in().footprint());
+                }
+                Half::Dead => {
+                    footprints.insert(picture.image.id(), creatures::lying());
+                }
+                Half::Body(_) => {}
             }
             art.0.insert(look, picture);
+        }
+        if guise == Some(Guise::Double) {
+            continue;
         }
         for held in figures::weapons(skin) {
             let look = Look::Carried {
@@ -660,9 +663,10 @@ fn drawn((image, origin): (Image, Vec2), scale: f32, images: &mut Assets<Image>)
     }
 }
 
-/// Reads what the notes say about whoever has been drawn, if anybody has.
+/// Reads what the notes say about everything that has been drawn.
 pub fn take_in_figures(mut commands: Commands) {
     commands.insert_resource(figures::read_figures());
+    commands.insert_resource(creatures::read_creatures());
 }
 
 pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands) {
@@ -724,6 +728,12 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     }
     for direction in 0..8 {
         add(Look::Slash(direction), arsenal::slash(direction));
+    }
+    for cut in creatures::cut_all() {
+        let look = cut.look();
+        let picture = drawn(cut.picture, cut.scale, &mut images);
+        footprints.insert(picture.image.id(), cut.footprint);
+        pictures.insert(look, picture);
     }
     for planned in Planned::all() {
         let whole = &pictures[&planned.look()];
