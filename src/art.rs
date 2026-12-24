@@ -1,3 +1,4 @@
+pub mod crew;
 mod district;
 mod halts;
 mod hull;
@@ -14,8 +15,10 @@ use bevy::{prelude::*, sprite::Anchor, sprite::SpriteAlphaMode};
 use crate::{
     iso,
     relief::Footprints,
+    run::Run,
     stops::{self, Stop, paint_ground},
     train::TRAIN_CARS,
+    wardrobe::Skin,
 };
 pub use district::{
     BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, MAIN_LENGTH, MainPart, PORTAL_LEG, Part,
@@ -152,8 +155,9 @@ pub enum Look {
     BurntCan,
     Scorch,
     Survivor {
-        /// Which player.
-        coat: u8,
+        skin: Skin,
+        /// Which player, when there are two to tell apart.
+        band: Option<u8>,
         direction: u8,
         frame: u8,
         load: u8,
@@ -161,7 +165,8 @@ pub enum Look {
     },
     /// A player who lies in the snow.
     Fallen {
-        coat: u8,
+        skin: Skin,
+        band: Option<u8>,
         direction: u8,
     },
     Stranger {
@@ -211,9 +216,19 @@ const SNOWFIELDS: u8 = 3;
 pub struct Picture {
     pub image: Handle<Image>,
     pub origin: Vec2,
+    /// In pixels of the world.
     pub size: Vec2,
-    /// Its alpha holds heights. Others are clouds and specks that let the ground shine through.
-    solid: bool,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    /// Its alpha holds heights.
+    Solid,
+    /// The same, drawn more finely than the rest of the world.
+    Person,
+    /// Clouds and specks that let the ground shine through.
+    Haze,
 }
 
 #[derive(Resource)]
@@ -231,9 +246,15 @@ impl Art {
             Look::Streak,
         ];
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
+        let crew = Skin::ALL.into_iter().flat_map(|skin| {
+            [None, Some(0), Some(1)]
+                .into_iter()
+                .flat_map(move |band| crew_looks(skin, band))
+        });
         let looks = all_models()
             .into_iter()
             .map(|(look, _)| look)
+            .chain(crew)
             .chain(flat)
             .chain((0..SNOWFIELDS).map(Look::Snowfield))
             .chain(seeded)
@@ -242,7 +263,7 @@ impl Art {
             image: Handle::default(),
             origin: Vec2::ZERO,
             size: Vec2::ONE,
-            solid: true,
+            kind: Kind::Solid,
         };
         Self(looks.map(|look| (look, blank.clone())).collect())
     }
@@ -255,11 +276,11 @@ impl Art {
         let picture = &self.0[&look];
         (
             Sprite {
-                alpha_mode: if picture.solid {
-                    SOLID
-                } else {
-                    SpriteAlphaMode::Blend
+                alpha_mode: match picture.kind {
+                    Kind::Solid | Kind::Person => SOLID,
+                    Kind::Haze => SpriteAlphaMode::Blend,
                 },
+                custom_size: (picture.kind == Kind::Person).then_some(picture.size),
                 ..Sprite::from_image(picture.image.clone())
             },
             iso::anchor_at(picture.origin, picture.size),
@@ -449,33 +470,69 @@ fn all_models() -> Vec<(Look, Model)> {
                 stranger(direction, frame),
             ));
         }
-        models
-            .extend((0..2).map(|coat| (Look::Fallen { coat, direction }, fallen(coat, direction))));
     }
-    models.extend((0..2).flat_map(survivor_models));
     models
 }
 
 /// Every pose of one player.
-fn survivor_models(coat: u8) -> Vec<(Look, Model)> {
-    let mut models = Vec::new();
+fn crew_looks(skin: Skin, band: Option<u8>) -> Vec<Look> {
+    let mut looks = Vec::new();
     for direction in 0..8 {
+        looks.push(Look::Fallen {
+            skin,
+            band,
+            direction,
+        });
         for frame in 0..5 {
             for load in 0..3 {
-                for bar in [false, true] {
-                    let look = Look::Survivor {
-                        coat,
-                        direction,
-                        frame,
-                        load,
-                        bar,
-                    };
-                    models.push((look, survivor(coat, direction, frame, load, bar)));
-                }
+                looks.extend([false, true].map(|bar| Look::Survivor {
+                    skin,
+                    band,
+                    direction,
+                    frame,
+                    load,
+                    bar,
+                }));
             }
         }
     }
-    models
+    looks
+}
+
+/// Cuts out the people of this run. Nobody needs the others yet.
+pub fn draw_crew(
+    run: Res<Run>,
+    mut art: ResMut<Art>,
+    mut images: ResMut<Assets<Image>>,
+    mut footprints: ResMut<Footprints>,
+) {
+    for (who, skin) in run.skins.iter().enumerate() {
+        let looks = crew_looks(*skin, run.band(who));
+        if looks.iter().all(|look| art.0.contains_key(look)) {
+            continue;
+        }
+        let sheet = crew::sheet(*skin);
+        // Several directions share a picture.
+        let mut cut = HashMap::new();
+        for look in looks {
+            let Some(cell) = crew::cell(look) else {
+                continue;
+            };
+            let picture = cut.entry(cell).or_insert_with(|| {
+                let (image, origin) = crew::cut(&sheet, cell, run.band(who));
+                let size = image.size_f32() / crew::FINE;
+                let image = images.add(image);
+                footprints.insert(image.id(), crew::stand_in(cell).footprint());
+                Picture {
+                    image,
+                    origin,
+                    size,
+                    kind: Kind::Person,
+                }
+            });
+            art.0.insert(look, picture.clone());
+        }
+    }
 }
 
 pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands) {
@@ -485,17 +542,17 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         let size = image.size_f32();
         let image = images.add(image);
         let id = image.id();
-        let solid = !matches!(
-            look,
-            Look::Dot | Look::Streak | Look::Puff(_) | Look::Gust(_)
-        );
+        let kind = match look {
+            Look::Dot | Look::Streak | Look::Puff(_) | Look::Gust(_) => Kind::Haze,
+            _ => Kind::Solid,
+        };
         pictures.insert(
             look,
             Picture {
                 image,
                 origin,
                 size,
-                solid,
+                kind,
             },
         );
         id

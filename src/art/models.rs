@@ -664,19 +664,11 @@ impl Facing {
     }
 }
 
-/// How far shoulders turn out of each direction, in eighths, so that nobody becomes a narrow post.
-const TOWARDS_VIEWER: [f32; 8] = [0.6, 0.0, -0.6, -0.8, 0.6, 0.0, -0.6, 0.8];
-/// The same for heads. From the side only one eye shows, and the nose stands out.
+/// How far a head turns out of each direction, in eighths. From the side only one eye shows, and the
+/// nose stands out.
 const HEAD_TOWARDS_VIEWER: [f32; 8] = [0.5, 0.0, -0.5, -0.45, 0.0, 0.0, 0.0, 0.45];
 
-const MITTEN: Material = plain([0x2f2a2c, 0x534b4a, 0x7c7168, 0xa3978a, 0xc6bba9]);
-const FAR_DENIM: Material = plain([0x0b0f16, 0x141b25, 0x212a37, 0x344050, 0x506072]).grimy(0.3);
-
 const FACE: Material = clean(SKIN);
-const BROWN_FUR: Material = clean([0x3a2a20, 0x402f24, 0x4d382b, 0x6c513d, 0x8d7057]);
-const PALE_FUR: Material = clean([0x6a5d51, 0x71645a, 0x807263, 0xa79883, 0xcbbda4]);
-const BEARD: Material = clean([0x21160f, 0x2b1d16, 0x3a281e, 0x4f392b, 0x6a4f3c]);
-const BROWN_HAIR: Material = clean([0x1e120f, 0x36201a, 0x553226, 0x774a34, 0x996647]);
 const PUPIL: u32 = 0x14131a;
 const TIRED_SKIN: u32 = 0xa8705a;
 const RED_NOSE: u32 = 0xc9765c;
@@ -754,193 +746,6 @@ impl Head {
         };
         model.dot(self.at(3.6, aside, -2.0), [2, 1], LIPS)
     }
-}
-
-/// What tells the two players apart.
-#[derive(Clone, Copy)]
-struct Coat {
-    jacket: Material,
-    /// The sleeve further from the viewer.
-    far_jacket: Material,
-    scarf: Material,
-    cap: Material,
-    brim: Material,
-    /// Over the ears and the neck: the flaps of the cap, or hair.
-    sides: Material,
-    beard: Option<Material>,
-}
-
-const COATS: [Coat; 2] = [
-    Coat {
-        jacket: plain(OCHRE).grimy(0.2),
-        far_jacket: plain([0x1c130d, 0x382613, 0x5c3f1d, 0x80602c, 0x9f8049]).grimy(0.2),
-        scarf: plain(RED),
-        cap: clean(DENIM),
-        brim: BROWN_FUR,
-        sides: clean(DENIM),
-        beard: Some(BEARD),
-    },
-    Coat {
-        jacket: plain(PETROL).grimy(0.2),
-        far_jacket: plain([0x071a1e, 0x0b3034, 0x134c50, 0x246b6e, 0x57938d]).grimy(0.2),
-        scarf: plain(PAPER),
-        cap: clean(RED),
-        brim: PALE_FUR,
-        sides: BROWN_HAIR,
-        beard: None,
-    },
-];
-
-impl Coat {
-    fn head(&self, head: &Head, model: Model) -> Model {
-        let mut model = head
-            .skull(model)
-            .ellipsoid(head.at(-0.8, 0.0, 5.4), [4.3, 4.3, 3.3], self.cap)
-            .ellipsoid(head.at(-0.5, 0.0, 5.0), [4.9, 4.9, 2.3], self.brim)
-            .ellipsoid(head.at(-1.6, 0.0, 0.8), [3.9, 3.9, 5.4], self.sides);
-        for side in [-1.0, 1.0] {
-            if !head.is_far(side) {
-                model =
-                    model.ellipsoid(head.at(-1.4, side * 3.9, -0.2), [1.4, 1.4, 3.4], self.sides);
-            }
-        }
-        if !head.shows_face() {
-            return model;
-        }
-        model = head.features(model);
-        match self.beard {
-            Some(beard) => model.ellipsoid(head.at(0.6, 0.0, -4.0), [3.9, 3.9, 2.9], beard),
-            None => head.mouth(model),
-        }
-    }
-}
-
-/// Frames 0 to 3 walk, frame 4 swings the pry bar or shovel.
-pub fn survivor(coat: u8, direction: u8, frame: u8, load: u8, has_bar: bool) -> Model {
-    let coat = &COATS[coat as usize];
-    let facing = Facing::new(direction);
-    let at = |forward, right, up| facing.at(forward, right, up);
-    let stride: f32 = [0.0, 5.0, 0.0, -5.0, 3.0][frame as usize];
-    let bob = if frame == 1 || frame == 3 { -1.0 } else { 0.0 };
-    let lean = [0.0, 1.0, 0.5, 1.0, 2.0][frame as usize];
-    let turn = TOWARDS_VIEWER[direction as usize];
-    let chest = Facing::towards(direction as f32 + turn * 0.6);
-    let body = |forward, right, up: f32| {
-        chest.at(forward, right, up + bob) + at(lean * (up - 14.0) / 20.0, 0.0, 0.0)
-    };
-    let head = Head::new(direction, at(0.6 + lean, 0.0, 37.0 + bob));
-    let trail = stride.abs() * 0.5 + if frame == 2 { 1.5 } else { 0.0 };
-
-    let model = Model::new()
-        .cylinder(body(0.0, 0.0, 13.0).to_array(), 2, 4.4, 6.5, coat.jacket)
-        .cylinder(body(0.0, 0.0, 19.0).to_array(), 2, 3.9, 8.0, coat.jacket)
-        .cylinder(body(0.0, 0.0, 19.0).to_array(), 2, 4.2, 1.6, plain(LEATHER))
-        .capsule(
-            body(0.0, -3.0, 26.8),
-            body(0.0, 3.0, 26.8),
-            2.9,
-            coat.jacket,
-        )
-        .ellipsoid(body(0.3, 0.0, 29.8), [4.2, 4.2, 2.0], coat.scarf)
-        .capsule(
-            body(-2.4, -2.4, 29.8),
-            body(-4.4 - trail, -3.4, 22.0 + trail),
-            1.2,
-            coat.scarf,
-        )
-        .shadow([0.0, 0.0], [8.0, 8.0])
-        .outlined();
-    let mut model = coat.head(&head, model);
-
-    // Legs and arms, each with a joint. The ones further from the viewer are darker.
-    for side in [-1.0, 1.0] {
-        let depth = side * (facing.right.x + facing.right.y);
-        let (sleeve, trouser) = if depth < -0.1 {
-            (coat.far_jacket, FAR_DENIM)
-        } else {
-            (coat.jacket, plain(DENIM).grimy(0.4))
-        };
-        let step = if frame == 0 {
-            side * 1.2
-        } else {
-            -side * stride
-        };
-        let lift = match frame {
-            1 | 3 if step < 0.0 => 2.0,
-            2 if side > 0.0 => 2.5,
-            _ => 0.0,
-        };
-        let knee = at(step * 0.5 + 0.6 + lift * 0.7, side * 2.6, 8.8 + lift * 0.4);
-        model = model
-            .capsule(at(0.0, side * 2.0, 14.5), knee, 2.0, trouser)
-            .capsule(knee, at(step - 0.4, side * 2.8, 4.0 + lift), 1.7, trouser)
-            .capsule(
-                at(step - 0.6, side * 2.8, 2.8 + lift),
-                at(step + 2.0, side * 3.1, 2.1 + lift * 0.3),
-                2.2,
-                plain(LEATHER),
-            );
-        if frame == 4 && side > 0.0 {
-            continue;
-        }
-        let swing = side * stride;
-        let elbow = body(-1.2 + swing * 0.4, side * 6.2, 22.2);
-        let wrist = body(1.0 + swing, side * 6.1, 18.0 + swing.abs() * 0.3);
-        model = model
-            .capsule(body(0.0, side * 5.0, 26.8), elbow, 1.8, sleeve)
-            .capsule(elbow, wrist, 1.6, sleeve)
-            .ellipsoid(wrist + Vec3::new(0.0, 0.0, -1.6), [1.9, 1.9, 2.2], MITTEN);
-    }
-
-    let fill = load as f32;
-    let bulk = 2.4 + fill * 0.8;
-    let pack = -3.0 - bulk * 0.7;
-    let top = 23.0 + fill * 2.4;
-    model = model
-        .capsule(
-            body(pack, -1.8, 20.0 + fill * 0.6),
-            body(pack, 1.8, 20.0 + fill * 0.6),
-            bulk,
-            plain(GREEN).grimy(0.4),
-        )
-        .capsule(
-            body(pack, -2.4, top),
-            body(pack, 2.4, top),
-            1.6 + fill * 0.5,
-            plain(LEATHER),
-        );
-
-    let (tool, blade) = if has_bar { (RED, 1.2) } else { (WOOD, 1.9) };
-    if frame < 4 {
-        let hand = 1.0 + stride;
-        let up = 16.8 + stride.abs() * 0.3;
-        let grip = |along: f32| body(hand + along, 6.6, up + along * 0.8);
-        return model
-            .capsule(grip(4.5), grip(-5.0), 0.9, plain(tool))
-            .capsule(grip(-5.0), grip(-7.2), blade, plain(IRON));
-    }
-    let (elbow, hand, end, tip) = if matches!(direction, 4 | 5) {
-        // Away from the viewer the tool would vanish behind him, so he raises it beside his head.
-        (
-            at(2.0, 8.5, 27.0),
-            at(4.5, 8.4, 33.0),
-            at(10.0, 7.0, 40.0),
-            at(12.0, 6.5, 42.5),
-        )
-    } else {
-        (
-            at(3.0, 7.5, 24.0),
-            at(8.0, 3.5, 24.0),
-            at(17.0, -2.4, 21.0),
-            at(19.5, -4.0, 20.2),
-        )
-    };
-    model
-        .capsule(body(0.0, 5.0, 26.8), elbow, 1.8, coat.jacket)
-        .capsule(elbow, hand, 1.6, coat.jacket)
-        .ellipsoid(hand, [1.9, 1.9, 2.0], MITTEN)
-        .capsule(hand, end, 0.9, plain(tool))
-        .capsule(end, tip, blade, plain(IRON))
 }
 
 const RAILWAY_COAT: Material = plain(NAVY).grimy(0.4);
@@ -1032,34 +837,6 @@ pub fn traveller(direction: u8, frame: u8) -> Model {
         .ellipsoid(body(4.4, 0.0, 22.5), [0.6, 0.6, 0.7], plain(BRASS))
         .ellipsoid(body(4.6, 0.0, 18.5), [0.6, 0.6, 0.7], plain(BRASS));
     head.mouth(head.features(model))
-}
-
-/// Lies in the snow with one arm stretched out.
-pub fn fallen(coat: u8, direction: u8) -> Model {
-    let Coat {
-        jacket,
-        scarf,
-        cap,
-        sides,
-        ..
-    } = COATS[coat as usize];
-    let facing = Facing::new(direction);
-    let at = |forward, right, up| facing.at(forward, right, up);
-    Model::new()
-        .capsule(at(-6.0, -2.6, 2.6), at(-17.0, -4.0, 2.0), 2.1, plain(DENIM))
-        .capsule(at(-6.0, 2.6, 2.6), at(-15.0, 5.5, 2.0), 2.1, plain(DENIM))
-        .ellipsoid(at(-18.5, -4.2, 2.4), [2.4, 2.4, 2.4], plain(LEATHER))
-        .ellipsoid(at(-16.5, 6.0, 2.4), [2.4, 2.4, 2.4], plain(LEATHER))
-        .capsule(at(-5.0, -1.4, 4.2), at(4.0, -1.4, 4.4), 4.1, jacket)
-        .capsule(at(-5.0, 1.4, 4.2), at(4.0, 1.4, 4.4), 4.1, jacket)
-        .ellipsoid(at(6.8, 0.0, 5.0), [3.6, 3.6, 3.0], scarf)
-        .ellipsoid(at(10.6, 0.0, 5.0), [4.0, 4.0, 4.0], sides)
-        .ellipsoid(at(12.0, 0.0, 5.6), [4.2, 4.2, 4.2], cap)
-        .capsule(at(5.0, 5.0, 3.6), at(15.0, 7.5, 2.2), 1.9, jacket)
-        .ellipsoid(at(17.0, 7.8, 2.2), [1.9, 1.9, 1.9], plain(LEATHER))
-        .capsule(at(3.0, -5.0, 3.4), at(-5.0, -8.0, 2.0), 1.9, jacket)
-        .shadow([0.0, 0.0], [15.0, 15.0])
-        .outlined()
 }
 
 /// Runners, a deck of boards and a heap that is tied down.

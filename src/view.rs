@@ -1,4 +1,5 @@
-//! Renders the world to a small canvas, lights it at the same size and then enlarges the result.
+//! Renders the world to a small canvas, lights it at the same size and then enlarges the result. The
+//! canvas has finer pixels than the world, which only people make use of.
 
 use bevy::{
     asset::{AssetEventSystems, embedded_asset},
@@ -12,6 +13,7 @@ use bevy::{
 };
 
 use crate::{
+    art::crew::FINE,
     frost::frost_image,
     iso::{project, to_pixel},
     lamps::{Figures, Lamps, MAX_FIGURES, MAX_LAMPS, choose_shades, gather_figures, gather_lamps},
@@ -147,7 +149,7 @@ struct Lighting {
     map: Vec4,
     /// Position of the canvas centre on the screen plane of the world.
     camera: Vec4,
-    /// Canvas width and height, cold, fade.
+    /// Canvas width and height in pixels of the world, cold, fade.
     canvas: Vec4,
     /// Number of lights, seconds, number of figures.
     count: Vec4,
@@ -206,7 +208,9 @@ struct LightTable;
 #[derive(Component)]
 struct Canvas;
 
+/// For a canvas of this many pixels of the world.
 fn canvas_image(size: UVec2) -> Image {
+    let size = (size.as_vec2() * FINE).as_uvec2();
     Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None)
 }
 
@@ -228,6 +232,10 @@ fn spawn_cameras(
             clear_color: ClearColorConfig::Custom(Color::srgb_u8(60, 80, 100)),
             ..default()
         },
+        Projection::Orthographic(OrthographicProjection {
+            scale: 1.0 / FINE,
+            ..OrthographicProjection::default_2d()
+        }),
         RenderTarget::Image(canvas.clone().into()),
         Msaa::Off,
         WorldCamera,
@@ -267,7 +275,7 @@ fn spawn_cameras(
     ));
 }
 
-/// Screen pixels for each pixel of the canvas.
+/// Screen pixels for each pixel of the world.
 pub fn zoom(window: UVec2) -> f32 {
     let by_height = (window.y as f32 / CANVAS_HEIGHT).round();
     let by_width = (window.x as f32 / CANVAS_MIN_WIDTH).floor();
@@ -315,7 +323,7 @@ fn fit_canvas(
         material.lighting.canvas.x = size.x as f32;
         material.lighting.canvas.y = size.y as f32;
     }
-    transform.scale = size.as_vec2().extend(1.0);
+    transform.scale = (size.as_vec2() * FINE).extend(1.0);
     let (mut transform, material) = canvas.into_inner();
     if let Some(mut material) = enlarge_materials.get_mut(&material.0) {
         material.canvas = lit;

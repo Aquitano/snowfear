@@ -17,6 +17,7 @@ use crate::{
     run::{NAMES, Run, Screen},
     steps::{Clock, PER_SECOND},
     strangers::Stranger,
+    wardrobe::Wardrobe,
 };
 
 /// Steps from one comparison of the two worlds to the next.
@@ -319,6 +320,7 @@ impl Party {
             world.resource_mut::<Run>().rng.seed(seed);
             world.insert_resource(Hands::default());
             world.insert_resource(Clock::default());
+            world.insert_resource(Wardrobe::default());
             self.has_met = true;
             return;
         }

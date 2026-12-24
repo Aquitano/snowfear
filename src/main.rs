@@ -40,6 +40,7 @@ mod things;
 mod traces;
 mod train;
 mod view;
+mod wardrobe;
 
 use bevy::{
     asset::AssetEventSystems, input::InputSystems, prelude::*, ui::UiSystems,
@@ -51,6 +52,7 @@ use controls::Hands;
 use party::Party;
 use run::{Run, Screen};
 use steps::Step;
+use wardrobe::Wardrobe;
 
 /// Everything that belongs to one playthrough and goes away with it.
 #[derive(Component)]
@@ -134,6 +136,7 @@ fn rules(app: &mut App) {
         .init_schedule(Step)
         .insert_resource(Run::new(1, 1))
         .init_resource::<Party>()
+        .init_resource::<Wardrobe>()
         .init_resource::<Hands>()
         .init_resource::<controls::Fingers>()
         .init_resource::<controls::NewPage>()
@@ -161,6 +164,8 @@ fn rules(app: &mut App) {
             (
                 art::draw_everything.run_if(not(resource_exists::<Art>)),
                 journey::reset,
+                deal_anew,
+                art::draw_crew.run_if(resource_exists::<Assets<Image>>),
                 build_world,
                 // The first picture comes before the first step.
                 own::look_after_own,
@@ -289,10 +294,29 @@ fn rules(app: &mut App) {
         );
 }
 
+fn deal_anew(
+    party: Res<Party>,
+    time: Res<Time<Real>>,
+    mut wardrobe: ResMut<Wardrobe>,
+    mut run: ResMut<Run>,
+) {
+    let (seed, players) = (run.rng.u64(..), party.players());
+    // The dice fall alike whenever the game opens, but two computers know nothing else in common. The
+    // time of the frame is still zero on the first title page, so this asks the clock itself.
+    let look = match players {
+        1 => time.startup().elapsed().as_nanos() as u64,
+        _ => seed,
+    };
+    // Two see the stores of two on the title page already, or the run would begin with a gain.
+    *run = Run {
+        skins: wardrobe.deal(look, players),
+        ..Run::new(seed, players)
+    };
+}
+
 fn build_world(
     mut commands: Commands,
     art: Res<Art>,
-    party: Res<Party>,
     mut run: ResMut<Run>,
     leftovers: Query<Entity, With<InRun>>,
     stop_parts: Query<Entity, (With<stops::AtStop>, Without<InRun>)>,
@@ -300,15 +324,8 @@ fn build_world(
     for entity in leftovers.iter().chain(&stop_parts) {
         commands.entity(entity).despawn();
     }
-    // Two see the stores of two on the title page already, or the run would begin with a gain.
-    let mut next = Run::new(run.rng.u64(..), party.players());
-    // Only alone, because two computers do not know what the other one has played before.
-    if party.players() == 1 {
-        next.from_last_train = run.a_memory().or(run.from_last_train);
-    }
-    *run = next;
     room::spawn_train(&mut commands, &art);
-    player::spawn_player(&mut commands, &art, 0);
+    player::spawn_player(&mut commands, &art, &run, 0);
     scenery::spawn_scenery(&mut commands, &art, &mut run.rng);
     snow::spawn_snow(&mut commands, &art, &mut run.rng);
 }
@@ -335,6 +352,8 @@ fn start_run(
         1 => time.elapsed().as_nanos() as u64,
         _ => run.rng.u64(..),
     };
+    // Whoever stood on the title page sets off.
+    let skins = std::mem::take(&mut run.skins);
     if later {
         *run = Run::new_two_trips_in(seed, players);
         say.write(effects::Say::new(
@@ -350,8 +369,9 @@ fn start_run(
             ));
         }
     }
+    run.skins = skins;
     if players > 1 {
-        player::spawn_player(&mut commands, &art, 1);
+        player::spawn_player(&mut commands, &art, &run, 1);
         for who in 0..players {
             sledge::spawn_rope(&mut commands, &art, who);
         }
