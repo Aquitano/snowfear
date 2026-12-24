@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use super::{
-    models::{CAR, Facing, FLOOR},
+    models::{CAR, FLOOR, Facing},
     palette::*,
     raster::{self, Material, Model, Texture, plain, textured},
 };
@@ -12,13 +12,20 @@ use crate::arms::Gun;
 const STEEL: Material = plain(IRON).grimy(0.8).rusty(0.35);
 const RUSTED: Material = plain(RUST).grimy(0.9).rusty(0.5);
 const EMBERS: Material = textured(EMBER, Texture::Glowing);
-const DANGER: Material = textured([0x8a0c0c, 0xc81a14, 0xf23a24, 0xff7a4e, 0xffd0a0], Texture::Glowing);
+const DANGER: Material = textured(
+    [0x8a0c0c, 0xc81a14, 0xf23a24, 0xff7a4e, 0xffd0a0],
+    Texture::Glowing,
+);
 const FLESH: Material = plain(PALE);
 
 pub fn press() -> Model {
     Model::new()
         .cuboid([-7.0, -8.0, 0.0], [7.0, 8.0, 12.0], STEEL)
-        .cuboid([-8.0, -9.0, 12.0], [8.0, 9.0, 14.0], plain(BRASS).grimy(0.8))
+        .cuboid(
+            [-8.0, -9.0, 12.0],
+            [8.0, 9.0, 14.0],
+            plain(BRASS).grimy(0.8),
+        )
         .cuboid([-5.0, -7.0, 14.0], [-1.0, -4.0, 32.0], STEEL)
         .cuboid([-5.0, 4.0, 14.0], [-1.0, 7.0, 32.0], STEEL)
         .cuboid([-6.0, -8.0, 30.0], [2.0, 8.0, 35.0], plain(RED).grimy(0.8))
@@ -33,17 +40,33 @@ pub fn press() -> Model {
 
 pub fn gun_stand() -> Model {
     let mut model = Model::new()
-        .cuboid([-7.0, -15.0, 0.0], [6.0, 15.0, 13.0], plain(DARK_WOOD).grimy(0.8))
-        .cuboid([-8.0, -16.0, 13.0], [7.0, 16.0, 16.0], plain(WOOD).grimy(0.6))
+        .cuboid(
+            [-7.0, -15.0, 0.0],
+            [6.0, 15.0, 13.0],
+            plain(DARK_WOOD).grimy(0.8),
+        )
+        .cuboid(
+            [-8.0, -16.0, 13.0],
+            [7.0, 16.0, 16.0],
+            plain(WOOD).grimy(0.6),
+        )
         .cuboid([-7.0, -15.0, 16.0], [-5.0, 15.0, 42.0], plain(DARK_WOOD))
         .cuboid([-7.0, -16.0, 40.0], [-4.0, 16.0, 43.0], STEEL);
     for (y, length) in [(-10.0, 18.0), (-3.0, 21.0), (4.0, 15.0), (11.0, 19.0)] {
         model = model
-            .cuboid([-5.0, y - 1.0, 19.0], [-3.0, y + 1.0, 19.0 + length], plain(IRON))
+            .cuboid(
+                [-5.0, y - 1.0, 19.0],
+                [-3.0, y + 1.0, 19.0 + length],
+                plain(IRON),
+            )
             .cuboid([-5.0, y - 1.5, 17.0], [-2.0, y + 1.5, 23.0], plain(LEATHER));
     }
     model
-        .cuboid([-1.0, -12.0, 16.0], [5.0, -5.0, 20.0], plain(GREEN).grimy(0.7))
+        .cuboid(
+            [-1.0, -12.0, 16.0],
+            [5.0, -5.0, 20.0],
+            plain(GREEN).grimy(0.7),
+        )
         .capsule([2.0, 2.0, 17.0], [4.0, 11.0, 17.0], 1.0, plain(BRASS))
         .shadow([0.0, 0.0], [11.0, 18.0])
         .outlined()
@@ -55,22 +78,36 @@ pub fn watchdog() -> Model {
         .capsule([0.0, 0.0, 14.0], [6.0, -5.0, 0.0], 1.1, plain(IRON))
         .capsule([0.0, 0.0, 14.0], [-7.0, 0.0, 0.0], 1.1, plain(IRON))
         .cylinder([0.0, 0.0, 13.0], 2, 3.5, 4.0, STEEL)
-        .cuboid([-6.0, -4.0, 17.0], [4.0, 4.0, 24.0], plain(OCHRE).grimy(0.8))
+        .cuboid(
+            [-6.0, -4.0, 17.0],
+            [4.0, 4.0, 24.0],
+            plain(OCHRE).grimy(0.8),
+        )
         .cylinder([4.0, -1.6, 20.5], 0, 1.3, 8.0, plain(COAL))
         .cylinder([4.0, 1.6, 20.5], 0, 1.3, 8.0, plain(COAL))
         .cuboid([1.0, -1.5, 24.0], [4.5, 1.5, 27.0], plain(COAL))
-        .cuboid([4.5, -1.0, 24.6], [5.0, 1.0, 26.4], textured(COLD_LIGHT, Texture::Glowing))
+        .cuboid(
+            [4.5, -1.0, 24.6],
+            [5.0, 1.0, 26.4],
+            textured(COLD_LIGHT, Texture::Glowing),
+        )
         .shadow([0.0, 0.0], [9.0, 9.0])
         .outlined()
 }
 
 /// An open car: a floor, chains, and what is nailed to it.
 pub fn deck_car() -> Model {
-    let floor = textured(IRON, Texture::Plates(32.0, 18.0)).grimy(1.0).rusty(0.8);
+    let floor = textured(IRON, Texture::Plates(32.0, 18.0))
+        .grimy(1.0)
+        .rusty(0.8);
     let edge = textured(RED, Texture::Flaking(IRON)).grimy(0.9);
     let top = FLOOR + 4.0;
     let mut model = Model::new()
-        .cuboid([2.0, 2.0, 1.0], [58.0, CAR - 2.0, 9.0], plain(COAL).snowed(0.25))
+        .cuboid(
+            [2.0, 2.0, 1.0],
+            [58.0, CAR - 2.0, 9.0],
+            plain(COAL).snowed(0.25),
+        )
         .cuboid([0.0, 0.0, 9.0], [64.0, CAR, FLOOR], floor)
         .cuboid([-3.0, 0.0, 5.0], [0.0, CAR, top], edge)
         .cuboid([64.0, 0.0, 5.0], [67.0, CAR, top], edge)
@@ -92,7 +129,12 @@ pub fn deck_car() -> Model {
             .cylinder([58.0, y + 11.0, 6.0], 0, 7.0, 6.0, STEEL);
     }
     // Old blood on the boards.
-    for (x, y, wide) in [(20.0, 40.0, 9.0), (28.0, 52.0, 6.0), (14.0, 98.0, 11.0), (40.0, 118.0, 7.0)] {
+    for (x, y, wide) in [
+        (20.0, 40.0, 9.0),
+        (28.0, 52.0, 6.0),
+        (14.0, 98.0, 11.0),
+        (40.0, 118.0, 7.0),
+    ] {
         model = model.ellipsoid([x, y, FLOOR - 0.4], [wide, wide * 0.7, 0.9], plain(GORE));
     }
     model
@@ -198,10 +240,20 @@ pub fn crawler(direction: u8, frame: u8) -> Model {
     // What it drags behind it.
     for (index, aside) in [-2.0, 0.5, 2.6].into_iter().enumerate() {
         let far = -15.0 - index as f32 * 3.0 + pull * 0.3;
-        model = model.capsule(at(-6.0, aside * 0.5, 4.0), at(far, aside * 1.7, 1.2), 1.0, gore);
+        model = model.capsule(
+            at(-6.0, aside * 0.5, 4.0),
+            at(far, aside * 1.7, 1.2),
+            1.0,
+            gore,
+        );
     }
     model
-        .capsule(at(-6.0, 0.0, 5.0), at(4.0, 0.0, 8.0 + rises), 4.2, plain(COAL).grimy(0.9))
+        .capsule(
+            at(-6.0, 0.0, 5.0),
+            at(4.0, 0.0, 8.0 + rises),
+            4.2,
+            plain(COAL).grimy(0.9),
+        )
         .ellipsoid(at(-7.0, 0.0, 4.5), [3.2, 3.2, 3.0], gore)
         .ellipsoid(at(8.5, 0.0, 13.0 + rises), [3.8, 3.8, 4.2], skin)
         .ellipsoid(at(11.4, 0.0, 10.6 + rises), [1.8, 2.2, 2.6], plain(COAL))
@@ -228,14 +280,21 @@ pub fn brute(direction: u8, frame: u8) -> Model {
             .capsule(at(0.0, 5.0 * side, 26.0), knee, 4.2, apron)
             .capsule(knee, at(step, 6.0 * side, 3.0), 3.2, skin);
     }
-    let left_hand = if strikes { at(14.0, -9.0, 26.0) } else { at(5.0 + stride * 0.5, -13.0, 14.0) };
+    let left_hand = if strikes {
+        at(14.0, -9.0, 26.0)
+    } else {
+        at(5.0 + stride * 0.5, -13.0, 14.0)
+    };
     let left_elbow = at(5.0, -14.0, 28.0);
     let right_elbow = at(3.0, 15.0, 30.0);
     // The hammer is his arm.
     let (hammer_from, hammer) = if strikes {
         (at(13.0, 10.0, 20.0), at(20.0, 6.0, 6.0))
     } else {
-        (at(6.0 - stride * 0.4, 15.0, 17.0), at(8.0 - stride * 0.4, 14.0, 6.0))
+        (
+            at(6.0 - stride * 0.4, 15.0, 17.0),
+            at(8.0 - stride * 0.4, 14.0, 6.0),
+        )
     };
     model
         .capsule(at(2.0, -9.0, 46.0), left_elbow, 4.0, skin)
@@ -307,7 +366,11 @@ pub fn board() -> Model {
 pub fn ember() -> Model {
     Model::new()
         .ellipsoid([0.0, 0.0, 3.0], [2.2, 2.2, 2.6], EMBERS)
-        .ellipsoid([0.0, 0.0, 6.0], [1.0, 1.0, 1.8], textured(LAMPLIGHT, Texture::Glowing))
+        .ellipsoid(
+            [0.0, 0.0, 6.0],
+            [1.0, 1.0, 1.8],
+            textured(LAMPLIGHT, Texture::Glowing),
+        )
 }
 
 pub fn rounds_box() -> Model {
@@ -333,7 +396,11 @@ pub fn stump() -> Model {
     Model::new()
         .cylinder([0.0, 0.0, 0.0], 2, 3.6, 6.0, plain(DARK_WOOD))
         .cylinder([0.0, 0.0, 6.0], 2, 3.0, 0.6, plain(WOOD))
-        .ellipsoid([0.0, 0.0, -1.0], [7.0, 7.0, 3.0], textured(SNOW, Texture::Snow))
+        .ellipsoid(
+            [0.0, 0.0, -1.0],
+            [7.0, 7.0, 3.0],
+            textured(SNOW, Texture::Snow),
+        )
 }
 
 /// Something small that is being made.
@@ -419,7 +486,10 @@ pub fn gun(gun: Gun) -> (Image, Vec2) {
             [red, green, blue, 249]
         })
         .collect();
-    (raster::image(width as u32, rows.len() as u32, pixels), grip.into())
+    (
+        raster::image(width as u32, rows.len() as u32, pixels),
+        grip.into(),
+    )
 }
 
 /// The trace of the bar through the air, an arc on the ground plane.
@@ -445,5 +515,8 @@ pub fn slash(direction: u8) -> (Image, Vec2) {
             pixels.extend([255, 255, 255, alpha]);
         }
     }
-    (raster::image(HALF.x as u32 * 2, HALF.y as u32 * 2, pixels), HALF)
+    (
+        raster::image(HALF.x as u32 * 2, HALF.y as u32 * 2, pixels),
+        HALF,
+    )
 }

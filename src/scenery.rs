@@ -443,16 +443,17 @@ pub fn pass_by(
         }
         // The other track lies where these stand.
         let is_in_the_way = run.rival.phase.is_some() && thing.room == Room::Stop;
-        let gives_way = is_in_the_way || plot.is_some_and(|(start, plot)| {
-            let from_start = pos.tile.y - start.tile.y;
-            match thing.room {
-                Room::Leg => plot
-                    .crossing
-                    .is_some_and(|crossing| (from_start - crossing).abs() < HALF_LENGTH),
-                Room::Stop => (-14.0..plot.length + 6.0).contains(&from_start),
-                Room::Train => (-16.0..plot.length + 20.0).contains(&from_start),
-            }
-        });
+        let gives_way = is_in_the_way
+            || plot.is_some_and(|(start, plot)| {
+                let from_start = pos.tile.y - start.tile.y;
+                match thing.room {
+                    Room::Leg => plot
+                        .crossing
+                        .is_some_and(|crossing| (from_start - crossing).abs() < HALF_LENGTH),
+                    Room::Stop => (-14.0..plot.length + 6.0).contains(&from_start),
+                    Room::Train => (-16.0..plot.length + 20.0).contains(&from_start),
+                }
+            });
         visibility.set_if_neq(if gives_way {
             Visibility::Hidden
         } else {

@@ -185,7 +185,7 @@ const COLD_STORE: &str = "\
 
 const YARD: &str = "\
 ==  T               T
-==    W        C      T
+==    W     C         T
 ==         s
 ==  s              b
 ==L    W   ####J###
@@ -307,7 +307,11 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             .into();
             for index in 0..7 {
                 let along = index as f32 * 4.0 - 7.0;
-                things.push(Thing::new(Look::Tree(index % 4), 32.0 + (index % 3) as f32, along));
+                things.push(Thing::new(
+                    Look::Tree(index % 4),
+                    32.0 + (index % 3) as f32,
+                    along,
+                ));
             }
             things
         }
@@ -636,9 +640,7 @@ fn fill(run: &mut Run, kind: RichKind, symbol: u8, finds: &mut Vec<Kind>) -> (f3
             yields.push(Loot::Coal);
             (6.0, yields)
         }
-        RichKind::Crate if symbol == b'b' => {
-            (1.0, vec![small(&mut run.rng), small(&mut run.rng)])
-        }
+        RichKind::Crate if symbol == b'b' => (1.0, vec![small(&mut run.rng), small(&mut run.rng)]),
         RichKind::Crate => (1.0, heap(Loot::Wood, 2)),
         RichKind::Door => (4.0, Vec::new()),
         RichKind::Locker | RichKind::Chest => {
@@ -850,7 +852,10 @@ pub fn spawn_stop(
         }
     }
 
-    let has_a_queue = run.forks.iter().any(|fork| fork.stop == stop && fork.has_a_queue);
+    let has_a_queue = run
+        .forks
+        .iter()
+        .any(|fork| fork.stop == stop && fork.has_a_queue);
     if has_a_queue {
         // They stand along the platform and look at the train.
         for index in 0..9 {
@@ -916,7 +921,11 @@ mod tests {
                 let is_edge = symbol == b'T';
                 let at = (MAP_CORNER + cell).as_vec2() + 0.5;
                 let is_reached = ground.way(door, at, false).is_some();
-                assert!(is_edge || is_reached, "{stop:?} {} at {cell}", symbol as char);
+                assert!(
+                    is_edge || is_reached,
+                    "{stop:?} {} at {cell}",
+                    symbol as char
+                );
             }
         }
     }

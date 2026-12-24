@@ -3,11 +3,11 @@
 use bevy::prelude::*;
 
 use crate::{
+    effects::Say,
     ground::Ground,
     iso::Pos,
     journey::Motion,
     learn::Perk,
-    effects::Say,
     player::Player,
     run::{Ending, Journey, Run},
     sky::daylight,
@@ -108,8 +108,8 @@ pub fn feel_the_cold(
             _ => WARM_UP_PER_SECOND,
         };
     } else {
-        let is_sheltered = ground.deck.is_none()
-            && ground.indoors.contains(&pos.tile.floor().as_ivec2());
+        let is_sheltered =
+            ground.deck.is_none() && ground.indoors.contains(&pos.tile.floor().as_ivec2());
         let is_stormy = motion.storm > 0.5;
         let by_a_fire = fires
             .iter()

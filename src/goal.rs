@@ -57,10 +57,12 @@ pub fn goal(run: &Run, aboard: bool) -> Goal {
         .find(|thing| !thing.is_built())
         .map(|thing| (thing.kind.make().name, Socket::Thing(thing.id)))
         .or_else(|| {
-            [Kind::Workbench, Kind::Stand].into_iter().find_map(|bench| {
-                let job = run.job(bench)?;
-                Some((job.recipe.name(), Socket::Job(bench)))
-            })
+            [Kind::Workbench, Kind::Stand]
+                .into_iter()
+                .find_map(|bench| {
+                    let job = run.job(bench)?;
+                    Some((job.recipe.name(), Socket::Job(bench)))
+                })
         })
         .and_then(|(name, socket)| Some((name, missing(run, socket)?)));
     if !aboard {
@@ -68,24 +70,24 @@ pub fn goal(run: &Run, aboard: bool) -> Goal {
             _ if run.rival.is_here => to("Get aboard.", Action::Board),
             _ if run.is_bag_full() => to("Bag full. Take it home.", Action::Board),
             Some((name, missing)) => only(format!("For the {name}: {missing}.")),
-            None if run.trips == 0 => only("Hit heaps, trees and crates. Bring coal and wood.".into()),
+            None if run.trips == 0 => {
+                only("Hit heaps, trees and crates. Bring coal and wood.".into())
+            }
             None => Goal::default(),
         };
     }
     let is_docked = matches!(run.journey, Journey::Docked(_));
     match unfinished {
-        _ if run.heat < 14.0 && run.coal > 0 => to("The fire is dying. Throw coal in.", Action::Stove),
-        _ if run.trips == 0 && !is_docked => {
-            to("Click the stove to throw coal in.", Action::Stove)
+        _ if run.heat < 14.0 && run.coal > 0 => {
+            to("The fire is dying. Throw coal in.", Action::Stove)
         }
+        _ if run.trips == 0 && !is_docked => to("Click the stove to throw coal in.", Action::Stove),
         Some((name, missing)) => only(format!("Click the {name}: {missing}.")),
         _ if !run.unpacked.is_empty() => only("Put up what you found. Press B.".into()),
         _ if run.belongings.len() == 1 && run.wood + run.scrap > 0 => {
             only("Draw a workbench. Press B.".into())
         }
-        _ if is_docked && run.trips == 0 && run.wood == 0 => {
-            to("Go outside.", Action::StepOut)
-        }
+        _ if is_docked && run.trips == 0 && run.wood == 0 => to("Go outside.", Action::StepOut),
         _ if run.has_built(Kind::Workbench) && !run.has_made(Recipe::Nailer) => {
             to("Make a gun at the workbench.", Action::Bench)
         }

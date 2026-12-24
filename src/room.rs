@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::{
-        Art, Look,
+        Art, Look, Planned,
         models::{FLOOR, HANGING_LAMP},
     },
     furnish::{BLUEPRINT, blocked_tiles, dressed},
@@ -372,7 +372,11 @@ pub fn arrange_belongings(
     };
     if let Some(from) = loose.filter(|_| !*was_loose) {
         // The longer the round goes on, the larger it has grown in there.
-        let breed = if run.trips > 5 { Breed::Brute } else { Breed::Walker };
+        let breed = if run.trips > 5 {
+            Breed::Brute
+        } else {
+            Breed::Walker
+        };
         let tile = from.as_vec2() + 0.5;
         spawn_stranger(&mut commands, &art, tile, FLOOR, new_stranger(breed, true));
     }
@@ -426,10 +430,8 @@ fn lay_on_the_bench(commands: &mut Commands, art: &Art, run: &Run, bench: Kind) 
     let Some((job, table)) = run.job(bench).zip(table) else {
         return;
     };
-    let look = job
-        .recipe
-        .gun()
-        .map_or(Look::Part, Look::Gun);
+    let planned = job.recipe.gun().map_or(Planned::Part, Planned::Gun);
+    let look = planned.look();
     let pos = Pos {
         height: FLOOR + 23.0,
         ..table.place.pos(bench)
@@ -439,15 +441,30 @@ fn lay_on_the_bench(commands: &mut Commands, art: &Art, run: &Run, bench: Kind) 
         when: When::Inside,
     };
     let share = share_paid(run, Socket::Job(bench));
-    let (mut drawn, anchor) = art.sprite(look);
+    let (mut drawn, anchor) = art.sprite(Look::Plan(planned));
     drawn.color = BLUEPRINT;
-    let size = drawn.custom_size.map(|size| size * 1.6);
-    drawn.custom_size = size;
-    commands.spawn((crate::InRun, Fitted, shown, pos, Layer::Train, Nudge(1.0), drawn, anchor));
+    commands.spawn((
+        crate::InRun,
+        Fitted,
+        shown,
+        pos,
+        Layer::Train,
+        Nudge(1.0),
+        drawn,
+        anchor,
+    ));
     if share > 0.0 {
-        let (mut done, anchor) = art.lower_part(look, share);
-        done.custom_size = done.custom_size.map(|size| size * 1.6);
-        commands.spawn((crate::InRun, Fitted, shown, pos, Layer::Train, Nudge(1.3), done, anchor));
+        let (done, anchor) = art.lower_part(look, share);
+        commands.spawn((
+            crate::InRun,
+            Fitted,
+            shown,
+            pos,
+            Layer::Train,
+            Nudge(1.3),
+            done,
+            anchor,
+        ));
     }
 }
 
@@ -479,8 +496,9 @@ fn stand(
         _ if is_long && kind != Kind::Stove => -0.6,
         _ => 0.0,
     };
-    let (mut sprite, anchor) = dressed(art, kind, place.turned);
     if !thing.is_built() {
+        let plan = Look::Plan(Planned::Thing(kind));
+        let (mut sprite, anchor) = dressed(art, plan, place.turned);
         sprite.color = BLUEPRINT;
         let share = share_paid(run, Socket::Thing(thing.id));
         let common = || (crate::InRun, Fitted, shown, pos, Layer::Train);
@@ -504,6 +522,7 @@ fn stand(
         ));
         return;
     }
+    let (mut sprite, anchor) = dressed(art, kind.make().look, place.turned);
     let is_frozen = run.is_frozen(thing.id);
     if is_frozen {
         sprite.color = Color::srgb(0.66, 0.95, 1.5);
@@ -685,7 +704,11 @@ pub fn glow_with_the_fire(
     let is_white = run.heat >= WHITE_HOT;
     let is_wrong = matches!(run.haunt(), Some(Haunt::Fire { .. }));
     for (mut glow, mut visibility) in &mut fires {
-        let aim = if run.is_burning() { 0.35 + 0.95 * share } else { 0.0 };
+        let aim = if run.is_burning() {
+            0.35 + 0.95 * share
+        } else {
+            0.0
+        };
         glow.power += (aim - glow.power) * (6.0 * time.delta_secs()).min(1.0);
         glow.radius = 100.0 + 90.0 * share;
         if !is_wrong {

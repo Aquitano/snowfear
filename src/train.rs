@@ -96,7 +96,12 @@ pub struct Make {
 const TILE: IVec2 = IVec2::ONE;
 const LONG: IVec2 = IVec2::new(1, 2);
 
-const fn found(look: Look, name: &'static str, title: &'static str, marks: &'static [Mark]) -> Make {
+const fn found(
+    look: Look,
+    name: &'static str,
+    title: &'static str,
+    marks: &'static [Mark],
+) -> Make {
     Make {
         look,
         name,
@@ -378,15 +383,13 @@ pub struct Fixture {
     pub tiles: &'static [(i32, i32)],
 }
 
-pub static FIXTURES: &[Fixture] = &[
-    Fixture {
-        car: 0,
-        look: Look::RouteTable,
-        at: Pos::new(3.4, 0.6, FLOOR),
-        action: Action::RouteTable,
-        tiles: &[(3, 0)],
-    },
-];
+pub static FIXTURES: &[Fixture] = &[Fixture {
+    car: 0,
+    look: Look::RouteTable,
+    at: Pos::new(3.4, 0.6, FLOOR),
+    action: Action::RouteTable,
+    tiles: &[(3, 0)],
+}];
 
 /// Tiles that stay free: the doorstep with the way to it, and the seat between stove and route table.
 pub const KEPT_FREE: [IVec2; 4] = [

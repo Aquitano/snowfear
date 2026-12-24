@@ -196,7 +196,14 @@ pub fn strike(
         let layer = side.layer();
         let is_open = thing.left <= 0.0;
         cues.write(By(thing.kind.cue(), 1.0 + 0.12 * (3.0 - whole).max(0.0)));
-        spray(commands, art, *at, layer, thing.kind.color(), if is_open { 22 } else { 8 });
+        spray(
+            commands,
+            art,
+            *at,
+            layer,
+            thing.kind.color(),
+            if is_open { 22 } else { 8 },
+        );
         effects.jolt(if is_open { 3.0 } else { 1.5 });
         let falls = if is_open {
             thing.yields.len()
@@ -214,7 +221,10 @@ pub fn strike(
         effects.freeze(2);
         cues.write(by(Cue::Breaks));
         if let Some(cell) = thing.cell
-            && matches!(thing.kind, RichKind::Crate | RichKind::Door | RichKind::Tree)
+            && matches!(
+                thing.kind,
+                RichKind::Crate | RichKind::Door | RichKind::Tree
+            )
         {
             ground.unblock(cell);
         }
@@ -306,7 +316,15 @@ pub fn gather(
             streak.0 += 1;
             streak.1 = 1.2;
             let pitch = 0.9 + 0.07 * streak.0.min(14) as f32;
-            take(&mut run, &mut banner, &mut effects, &mut cues, drop.loot, player.aboard, pitch);
+            take(
+                &mut run,
+                &mut banner,
+                &mut effects,
+                &mut cues,
+                drop.loot,
+                player.aboard,
+                pitch,
+            );
             if goes_in {
                 room = room.saturating_sub(1);
             }
@@ -328,7 +346,11 @@ pub fn gather(
         };
         if pos.height <= drop.floor {
             pos.height = drop.floor;
-            drop.rise = if drop.rise < -60.0 { -drop.rise * 0.35 } else { 0.0 };
+            drop.rise = if drop.rise < -60.0 {
+                -drop.rise * 0.35
+            } else {
+                0.0
+            };
             drop.push *= 0.5;
         }
     }
@@ -452,4 +474,3 @@ pub fn drop_the_bag(
         drop_loot(&mut commands, &art, &mut chance, loot, behind, Some(side));
     }
 }
-

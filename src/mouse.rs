@@ -3,7 +3,12 @@
 
 use std::collections::HashMap;
 
-use bevy::{input::InputSystems, prelude::*, sprite::Anchor, window::PrimaryWindow};
+use bevy::{
+    input::InputSystems,
+    prelude::*,
+    sprite::Anchor,
+    window::{CursorIcon, PrimaryWindow, SystemCursorIcon},
+};
 
 use crate::{
     art::{SOLID, models::FLOOR, raster},
@@ -68,7 +73,12 @@ fn point(
     let body = strangers
         .iter()
         .filter(|(other, _)| other.can_be_hurt())
-        .map(|(_, there)| (there.tile, project(there.tile, there.height + CHEST).distance(at)))
+        .map(|(_, there)| {
+            (
+                there.tile,
+                project(there.tile, there.height + CHEST).distance(at),
+            )
+        })
         .filter(|(_, away)| *away < SNAPS)
         .min_by(|a, b| a.1.total_cmp(&b.1));
     let on_floor = unproject(at, floor);
@@ -80,7 +90,9 @@ fn point(
 #[derive(Component)]
 struct Mark;
 
-fn spawn_mark(mut commands: Commands) {
+fn spawn_mark(mut commands: Commands, window: Single<Entity, With<PrimaryWindow>>) {
+    let cross = CursorIcon::System(SystemCursorIcon::Crosshair);
+    commands.entity(*window).insert(cross);
     commands.spawn((
         Mark,
         Sprite::default(),

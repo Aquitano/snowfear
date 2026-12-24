@@ -581,45 +581,46 @@ fn spawn_top(
         }),
     ))
     .with_children(|top| {
-        top.spawn(side(AlignItems::FlexStart)).with_children(|left| {
-            left.spawn((Plate::Steel.node(), plate()))
-                .with_children(|row| {
-                    for (icon, loot) in stores {
-                        row.spawn(ImageNode::new(icon));
+        top.spawn(side(AlignItems::FlexStart))
+            .with_children(|left| {
+                left.spawn((Plate::Steel.node(), plate()))
+                    .with_children(|row| {
+                        for (icon, loot) in stores {
+                            row.spawn(ImageNode::new(icon));
+                            row.spawn((
+                                Tally::new(Stock::Stored(loot)),
+                                lettering(font, "", 1.0, TEXT),
+                                Node {
+                                    min_width: px(17),
+                                    ..default()
+                                },
+                            ));
+                        }
+                    });
+                left.spawn((Plate::Steel.node(), plate()))
+                    .with_children(|row| {
                         row.spawn((
-                            Tally::new(Stock::Stored(loot)),
-                            lettering(font, "", 1.0, TEXT),
+                            lettering(font, "Fire", 1.0, DIM),
                             Node {
-                                min_width: px(17),
+                                min_width: px(30),
                                 ..default()
                             },
                         ));
-                    }
-                });
-            left.spawn((Plate::Steel.node(), plate()))
-                .with_children(|row| {
-                    row.spawn((
-                        lettering(font, "Fire", 1.0, DIM),
-                        Node {
-                            min_width: px(30),
-                            ..default()
-                        },
-                    ));
-                    gauge(row, Bar::Fire, 9.0, &[0.28, WHITE_HOT / HOTTEST]);
-                });
-            left.spawn((Panel::Embers, Plate::Steel.node(), plate()))
-                .with_children(|row| {
-                    row.spawn((
-                        Readout::Level,
-                        lettering(font, "", 1.0, DIM),
-                        Node {
-                            min_width: px(30),
-                            ..default()
-                        },
-                    ));
-                    gauge(row, Bar::Embers, 5.0, &[]);
-                });
-        });
+                        gauge(row, Bar::Fire, 9.0, &[0.28, WHITE_HOT / HOTTEST]);
+                    });
+                left.spawn((Panel::Embers, Plate::Steel.node(), plate()))
+                    .with_children(|row| {
+                        row.spawn((
+                            Readout::Level,
+                            lettering(font, "", 1.0, DIM),
+                            Node {
+                                min_width: px(30),
+                                ..default()
+                            },
+                        ));
+                        gauge(row, Bar::Embers, 5.0, &[]);
+                    });
+            });
         top.spawn(Node {
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
@@ -893,9 +894,7 @@ pub fn show_panels(
             Panel::Playing => matches!(screen, Screen::Opening | Screen::Playing),
             Panel::Instruments => screen == Screen::Playing,
             Panel::Course => !matches!(run.journey, Journey::Rolling),
-            Panel::Strip => {
-                matches!(run.journey, Journey::Leg { .. }) && run.rival.phase.is_none()
-            }
+            Panel::Strip => matches!(run.journey, Journey::Leg { .. }) && run.rival.phase.is_none(),
             Panel::Chase => !matches!(run.journey, Journey::Rolling),
             Panel::Message(line) => *line < message.0.len() && !is_reading,
             Panel::Speaker(line) => message
@@ -981,12 +980,13 @@ pub fn write_readouts(
                 format!("Bag {}/{}", run.me.bag.len(), run.bag_size())
             }
             Readout::Level => format!("Lv {}", run.level),
-            Readout::Gun => run.me.gun().map_or(String::new(), |held| {
-                match run.me.guns.len() {
+            Readout::Gun => run
+                .me
+                .gun()
+                .map_or(String::new(), |held| match run.me.guns.len() {
                     1 => held.gun.name().into(),
                     _ => format!("{} X", held.gun.name()),
-                }
-            }),
+                }),
             Readout::Rounds => {
                 let loaded = run.me.gun().map_or(0, |held| held.loaded);
                 let is_dry = loaded == 0;
@@ -1032,7 +1032,10 @@ pub fn write_readouts(
 /// Who waits for the next one on the title page.
 fn whose_train(legacy: &Legacy) -> String {
     let driver = match legacy.gun {
-        Some(gun) => format!("You drive the train behind. You still have the {}.", gun.name()),
+        Some(gun) => format!(
+            "You drive the train behind. You still have the {}.",
+            gun.name()
+        ),
         None => "You drive the train behind.".into(),
     };
     match legacy.line {
@@ -1052,9 +1055,13 @@ fn ending_title(ending: Ending) -> &'static str {
 
 fn last_words(ending: Ending, run: &Run) -> String {
     let story = match ending {
-        Ending::Frozen => "You sit down in the snow. A train stops for you.\nSomebody in it needs a coat.",
+        Ending::Frozen => {
+            "You sit down in the snow. A train stops for you.\nSomebody in it needs a coat."
+        }
         Ending::Killed => "They carry what is left to the engine.\nThere is a free seat.",
-        Ending::CarriedOff => "The tracks part. Your lamp gets smaller.\nHe shows you how the stove works.",
+        Ending::CarriedOff => {
+            "The tracks part. Your lamp gets smaller.\nHe shows you how the stove works."
+        }
         Ending::TookTheSeat => {
             "He falls between the cars. You stop his train.\nYou only sit down for a moment."
         }
@@ -1073,6 +1080,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
 }
 
 pub fn offer_prompts(
+    screen: Res<State<Screen>>,
     aim: Res<Aim>,
     run: Res<Run>,
     own: Res<Own>,
@@ -1087,7 +1095,7 @@ pub fn offer_prompts(
     )>,
 ) {
     let target = &own.target;
-    let prompts = if menu.is_open() {
+    let prompts = if menu.is_open() || *screen.get() != Screen::Playing {
         Vec::new()
     } else if own.player.placing.is_some() {
         placing_prompts(&run, &own.player, own.tile, aim.over)
@@ -1269,12 +1277,15 @@ pub fn point_out(
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
 
     let (mut transform, mut visibility, node, mut text) = need.into_inner();
-    let wanted = feeding.mouth.filter(|_| is_playing).and_then(|(mouth, at)| {
-        let Mouth::Socket(socket) = mouth else {
-            return None;
-        };
-        Some((missing(&run, socket)?, at))
-    });
+    let wanted = feeding
+        .mouth
+        .filter(|_| is_playing)
+        .and_then(|(mouth, at)| {
+            let Mouth::Socket(socket) = mouth else {
+                return None;
+            };
+            Some((missing(&run, socket)?, at))
+        });
     visibility.set_if_neq(is_visible(wanted.is_some()));
     if let Some((line, at)) = wanted {
         put(&mut text, line);

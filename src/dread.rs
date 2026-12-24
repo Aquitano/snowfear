@@ -69,8 +69,8 @@ pub fn haunt_the_ride(
     strangers: Query<&Stranger>,
 ) {
     run.is_lied_to = strangers.iter().any(|other| other.breed == Breed::Double);
-    let is_free = matches!(run.journey, Journey::Leg { left, .. } if left > 6.0)
-        && run.rival.phase.is_none();
+    let is_free =
+        matches!(run.journey, Journey::Leg { left, .. } if left > 6.0) && run.rival.phase.is_none();
     if !is_free {
         dread.faces = 0;
         dread.double_in = None;
@@ -154,9 +154,23 @@ pub fn knock(
             cues.write(by(Cue::Flesh));
             effects.jolt(5.0);
             effects.freeze(3);
-            spray(&mut commands, &art, at_the_window, Layer::Train, BLACK_BLOOD, 30);
+            spray(
+                &mut commands,
+                &art,
+                at_the_window,
+                Layer::Train,
+                BLACK_BLOOD,
+                30,
+            );
             for _ in 0..2 {
-                drop_loot(&mut commands, &art, &mut chance, Loot::Ember, inside.tile, None);
+                drop_loot(
+                    &mut commands,
+                    &art,
+                    &mut chance,
+                    Loot::Ember,
+                    inside.tile,
+                    None,
+                );
             }
             continue;
         }
@@ -191,7 +205,11 @@ pub fn knock(
         let glass = Color::srgb(0.7, 0.9, 1.0);
         spray(&mut commands, &art, at_the_window, Layer::Train, glass, 40);
         let tile = inside.tile.min(Vec2::new(TRAIN_WIDTH - 0.6, f32::MAX));
-        let breed = if run.trips > 4 { Breed::Walker } else { Breed::Crawler };
+        let breed = if run.trips > 4 {
+            Breed::Walker
+        } else {
+            Breed::Crawler
+        };
         spawn_stranger(&mut commands, &art, tile, FLOOR, new_stranger(breed, true));
     }
 }

@@ -79,7 +79,9 @@ pub fn show_warmth(
     }
 
     let outside = !own.player.aboard;
-    let in_danger = strangers.iter().any(|stranger| stranger.aboard && stranger.is_awake());
+    let in_danger = strangers
+        .iter()
+        .any(|stranger| stranger.aboard && stranger.is_awake());
     watch.stays = (watch.stays - dt).max(0.0);
     if outside || in_danger || change < 0.0 || run.warmth_share() < 100.0 * (limit - 0.1) / limit {
         watch.stays = watch.stays.max(STAYS_WHEN_WELL);

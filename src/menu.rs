@@ -4,13 +4,14 @@ use bevy::prelude::*;
 
 use crate::{
     controls::Controls,
-    effects::Say,
+    effects::{Banner, Say},
     furnish::{Placing, What},
     learn::Recipe,
     player::Player,
     rival::Radio,
     run::{Job, Journey, Loot, Run, Screen},
     sound::{By, Cue, by},
+    strangers::Stranger,
     train::{Cost, Kind},
 };
 
@@ -48,9 +49,12 @@ impl Menu {
         matches!(self.kind, Some(MenuKind::Pause | MenuKind::Learn))
     }
 
-    pub fn open(&mut self, kind: MenuKind) {
+    /// The cursor starts on the first thing that can be chosen.
+    pub fn open(&mut self, kind: MenuKind, run: &Run) {
+        let rows = menu_rows(kind, run);
         *self = Self {
             kind: Some(kind),
+            cursor: rows.iter().position(|row| row.enabled).unwrap_or(0),
             ..default()
         };
     }
@@ -177,7 +181,10 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             if recipes.is_empty() {
                 return vec![MenuRow {
                     enabled: false,
-                    ..plain("Nothing to make", "Drawings are in the chests of the other train.")
+                    ..plain(
+                        "Nothing to make",
+                        "Drawings are in the chests of the other train.",
+                    )
                 }];
             }
             recipes
@@ -205,12 +212,16 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             let plans = run.plans.iter().map(|&kind| {
                 let make = kind.make();
                 // A second watchdog is always welcome.
-                let is_there = kind != Kind::Watchdog
-                    && run.belongings.iter().any(|thing| thing.kind == kind);
+                let is_there =
+                    kind != Kind::Watchdog && run.belongings.iter().any(|thing| thing.kind == kind);
                 MenuRow {
                     label: make.title.into(),
                     cells: prices(make.cost),
-                    detail: if is_there { "You have one." } else { make.about },
+                    detail: if is_there {
+                        "You have one."
+                    } else {
+                        make.about
+                    },
                     enabled: !is_there,
                 }
             });
@@ -221,13 +232,10 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .iter()
             .map(|card| MenuRow {
                 cells: [String::new(), String::new(), card.kind().into()],
-                ..plain(card.name(), card.about())
+                ..plain(&format!("{}\n{}", card.name(), card.about()), "")
             })
             .collect(),
-        MenuKind::Pause => vec![
-            plain("Keep going", ""),
-            plain("Give up", "End this round."),
-        ],
+        MenuKind::Pause => vec![plain("Keep going", ""), plain("Give up", "End this round.")],
     }
 }
 
@@ -237,13 +245,20 @@ pub fn offer_lessons(
     mut run: ResMut<Run>,
     mut menu: ResMut<Menu>,
     player: Single<&Player>,
-    strangers: Query<&crate::strangers::Stranger>,
+    strangers: Query<&Stranger>,
+    banner: Res<Banner>,
     mut calm_for: Local<f32>,
 ) {
     let is_calm = !strangers.iter().any(|other| other.is_hunting())
         && player.leap.is_none()
-        && player.placing.is_none();
-    *calm_for = if is_calm { *calm_for + time.delta_secs() } else { 0.0 };
+        && player.placing.is_none()
+        // What has just been finished has its moment first.
+        && banner.left <= 0.0;
+    *calm_for = if is_calm {
+        *calm_for + time.delta_secs()
+    } else {
+        0.0
+    };
     let is_due = run.lessons > 0 && run.ending.is_none() && *calm_for > 0.9;
     if !is_due || menu.is_open() {
         return;
@@ -253,7 +268,7 @@ pub fn offer_lessons(
         run.lessons = 0;
         return;
     }
-    menu.open(MenuKind::Learn);
+    menu.open(MenuKind::Learn, &run);
 }
 
 pub fn use_menu(
@@ -269,7 +284,7 @@ pub fn use_menu(
 ) {
     let Some(kind) = menu.kind else {
         if controls.pause && player.placing.is_none() {
-            menu.open(MenuKind::Pause);
+            menu.open(MenuKind::Pause, &run);
             cues.write(by(Cue::MenuOpen));
         }
         return;

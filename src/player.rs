@@ -32,6 +32,8 @@ pub struct Player {
     pub swing: f32,
     /// Knocked off balance.
     pub dazed: f32,
+    /// Seconds in which nothing hurts, right after something did. A crowd takes turns.
+    pub spared: f32,
     /// Pushed this way, in tiles per second.
     pub shove: Vec2,
     pub dash: Option<Dash>,
@@ -63,6 +65,7 @@ impl Default for Player {
             stride: 0.0,
             swing: 0.0,
             dazed: 0.0,
+            spared: 0.0,
             shove: Vec2::ZERO,
             dash: None,
             rests: 0.0,
@@ -152,6 +155,7 @@ pub fn walk(
     let (mut player, mut pos) = player.into_inner();
     player.swing = (player.swing - dt).max(0.0);
     player.dazed = (player.dazed - dt).max(0.0);
+    player.spared = (player.spared - dt).max(0.0);
     player.rests = (player.rests - dt).max(0.0);
 
     if let Some(leap) = &mut player.leap {
@@ -217,7 +221,11 @@ pub fn walk(
     let dashes = controls.of(Button::Dash).just && player.rests == 0.0 && player.dazed == 0.0;
     if dashes && !menu.is_open() {
         let farther = if run.has(Perk::Slip) { 1.45 } else { 1.0 };
-        let way = if direction == Vec2::ZERO { player.facing } else { direction };
+        let way = if direction == Vec2::ZERO {
+            player.facing
+        } else {
+            direction
+        };
         player.dash = Some(Dash {
             way,
             left: DASH_SECONDS * farther,
@@ -230,7 +238,9 @@ pub fn walk(
     // The eyes follow the pointer, whichever way the feet go.
     let looks_at = aim.at.map(|at| at - pos.tile).and_then(Vec2::try_normalize);
     if player.swing == 0.0 && !menu.is_open() {
-        player.facing = looks_at.or(direction.try_normalize()).unwrap_or(player.facing);
+        player.facing = looks_at
+            .or(direction.try_normalize())
+            .unwrap_or(player.facing);
     }
     if direction == Vec2::ZERO || player.dazed > 0.0 {
         player.stride = 0.0;
@@ -273,17 +283,27 @@ pub fn hurt(
     damage: f32,
     push: Vec2,
 ) -> bool {
-    if player.is_dashing() || player.leap.is_some() || run.ending.is_some() {
+    let is_safe = player.is_dashing() || player.leap.is_some() || player.spared > 0.0;
+    if is_safe || run.ending.is_some() {
         return false;
     }
+    player.spared = 0.55;
     run.me.warmth -= damage;
     player.dazed = player.dazed.max(0.16);
     player.shove += push;
     effects.jolt(4.0 + damage * 0.2);
     effects.freeze(3);
     cues.write(by(Cue::Grabbed));
-    let side = if player.aboard { Side::Train } else { Side::Snow };
-    let side = if at.height > 0.0 && !player.aboard { Side::Deck } else { side };
+    let side = if player.aboard {
+        Side::Train
+    } else {
+        Side::Snow
+    };
+    let side = if at.height > 0.0 && !player.aboard {
+        Side::Deck
+    } else {
+        side
+    };
     bleed(commands, art, at, side);
     if run.me.warmth > 0.0 {
         return true;

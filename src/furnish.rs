@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use bevy::{platform::collections::HashSet, prelude::*, sprite::Anchor};
 
 use crate::{
-    art::Art,
+    art::{Art, Look, Planned},
     controls::{Button, Controls},
     effects::{Say, spray},
     ground::Ground,
@@ -20,7 +20,9 @@ use crate::{
     run::{Belonging, Run},
     sound::{By, Cue, by},
     strangers::Stranger,
-    train::{CAR_LENGTH, CARS, Cost, FIXTURES, KEPT_FREE, Kind, Place, TRAIN_WIDTH, car_at, car_start},
+    train::{
+        CAR_LENGTH, CARS, Cost, FIXTURES, KEPT_FREE, Kind, Place, TRAIN_WIDTH, car_at, car_start,
+    },
 };
 
 /// How far away something can be put down, in tiles.
@@ -29,7 +31,7 @@ const ARM: f32 = 3.4;
 const WITHIN_REACH: f32 = 1.5;
 const DOORSTEP: IVec2 = KEPT_FREE[0];
 /// What is only drawn so far.
-pub const BLUEPRINT: Color = Color::srgba(0.4, 0.85, 1.9, 0.62);
+pub const BLUEPRINT: Color = Color::srgb(0.9, 2.4, 4.2);
 /// Half of the room a person takes.
 const BODY: f32 = 0.3;
 
@@ -300,7 +302,7 @@ pub fn furnish(
                 }
             }
             None => {
-                menu.open(MenuKind::Build);
+                menu.open(MenuKind::Build, &run);
                 cues.write(by(Cue::MenuOpen));
             }
         }
@@ -350,7 +352,14 @@ pub fn furnish(
         cues.write(by(Cue::CopyBurns));
         say.write(Say::new("The ice runs off it. Something else does too."));
         let water = Color::srgb(0.55, 0.72, 0.85);
-        spray(&mut commands, &art, place.pos(kind), Layer::Train, water, 40);
+        spray(
+            &mut commands,
+            &art,
+            place.pos(kind),
+            Layer::Train,
+            water,
+            40,
+        );
     }
 }
 
@@ -419,8 +428,13 @@ pub fn show_ghost(
         let kind = placing.kind(&run)?;
         let place = placing.place(kind, player, at.tile, aim.over);
         let can_stand = why_not(&run, placing, kind, place, at.tile).is_none();
-        let (sprite, anchor) = dressed(&art, kind, place.turned);
+        let look = match placing.what {
+            What::Plan(_) => Look::Plan(Planned::Thing(kind)),
+            _ => kind.make().look,
+        };
+        let (sprite, anchor) = dressed(&art, look, place.turned);
         let color = match (can_stand, placing.what) {
+            (false, What::Plan(_)) => Color::srgb(4.0, 0.8, 0.6),
             (false, _) => Color::srgba(1.4, 0.45, 0.4, 0.6),
             (true, What::Plan(_)) => BLUEPRINT,
             (true, _) => Color::srgba(0.75, 1.25, 0.9, 0.7),
@@ -442,8 +456,8 @@ pub fn show_ghost(
 }
 
 /// A turned thing is mirrored, which in this view swaps its two sides.
-pub fn dressed(art: &Art, kind: Kind, turned: bool) -> (Sprite, Anchor) {
-    let (mut sprite, mut anchor) = art.sprite(kind.make().look);
+pub fn dressed(art: &Art, look: Look, turned: bool) -> (Sprite, Anchor) {
+    let (mut sprite, mut anchor) = art.sprite(look);
     if turned {
         sprite.flip_x = true;
         anchor.0.x = -anchor.0.x;
@@ -465,15 +479,27 @@ mod tests {
         let mut run = Run::new(1, Legacy::default());
         let cost = Cost::default();
         assert!(can_stand(&run, Kind::Workbench, Place::new(0, 3)));
-        assert!(!can_stand(&run, Kind::Workbench, Place::new(3, 6)), "the doorstep");
-        assert!(!can_stand(&run, Kind::Chair, Place::new(0, 0)), "in the stove");
-        assert!(!can_stand(&run, Kind::Chair, Place::new(1, 11)), "a closed car");
+        assert!(
+            !can_stand(&run, Kind::Workbench, Place::new(3, 6)),
+            "the doorstep"
+        );
+        assert!(
+            !can_stand(&run, Kind::Chair, Place::new(0, 0)),
+            "in the stove"
+        );
+        assert!(
+            !can_stand(&run, Kind::Chair, Place::new(1, 11)),
+            "a closed car"
+        );
         for x in 0..3 {
             assert!(can_stand(&run, Kind::Press, Place::new(x, 4)));
             run.settle(Kind::Press, Place::new(x, 4), cost);
         }
         assert!(!can_stand(&run, Kind::Press, Place::new(3, 4)), "a wall");
-        assert!(can_stand(&run, Kind::Boots, Place::new(3, 4)), "one can step over boots");
+        assert!(
+            can_stand(&run, Kind::Boots, Place::new(3, 4)),
+            "one can step over boots"
+        );
     }
 
     #[test]

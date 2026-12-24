@@ -265,7 +265,10 @@ pub fn use_target(
         return;
     }
     let Some(action) = target.action else { return };
-    let item = target.entity.and_then(|entity| items.get(entity).ok()).copied();
+    let item = target
+        .entity
+        .and_then(|entity| items.get(entity).ok())
+        .copied();
     if let Some(item) = item.filter(|item| item.fake && item.kind.action() != Action::Belonging) {
         // It only looked like something one can use.
         run.flush_out();
@@ -288,11 +291,14 @@ pub fn use_target(
     }
     match action {
         Action::RouteTable => {
-            menu.open(MenuKind::Routes);
+            menu.open(MenuKind::Routes, &run);
             cues.write(by(Cue::MenuOpen));
         }
         Action::Bench => {
-            menu.open(MenuKind::Bench(target.kind.unwrap_or(Kind::Workbench)));
+            menu.open(
+                MenuKind::Bench(target.kind.unwrap_or(Kind::Workbench)),
+                &run,
+            );
             cues.write(by(Cue::MenuOpen));
         }
         Action::Press if run.scrap > 0 => {
@@ -359,7 +365,8 @@ pub fn use_target(
 }
 
 fn run_tile(run: &Run, id: u32) -> Vec2 {
-    run.belonging(id).map_or(Vec2::splat(2.0), |thing| thing.tile())
+    run.belonging(id)
+        .map_or(Vec2::splat(2.0), |thing| thing.tile())
 }
 
 /// Breaking open the place where the wet prints end.

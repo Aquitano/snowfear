@@ -15,9 +15,23 @@ use crate::{
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 72.0];
 const REFUSAL_SHOWS: f32 = 0.35;
 const CONTROLS: [&[(&str, &str)]; 3] = [
-    &[("WASD", "move"), ("CLICK", "shoot, feed"), ("RIGHT", "swing the bar")],
-    &[("E", "use"), ("SPACE", "dash"), ("R", "load"), ("X", "next gun")],
-    &[("B", "build"), ("F", "flare"), ("Q", "drop the bag"), ("M", "")],
+    &[
+        ("WASD", "move"),
+        ("CLICK", "shoot, feed"),
+        ("RIGHT", "swing the bar"),
+    ],
+    &[
+        ("E", "use"),
+        ("SPACE", "dash"),
+        ("R", "load"),
+        ("X", "next gun"),
+    ],
+    &[
+        ("B", "build"),
+        ("F", "flare"),
+        ("Q", "drop the bag"),
+        ("M", ""),
+    ],
 ];
 
 /// A row or card that the mouse can point at.
@@ -234,10 +248,7 @@ pub fn fill_pages(
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
 ) {
     *refused = (*refused - time.delta_secs()).max(0.0);
-    if cues
-        .read()
-        .any(|cue| cue.0 == Cue::MenuRefuse)
-    {
+    if cues.read().any(|cue| cue.0 == Cue::MenuRefuse) {
         *refused = REFUSAL_SHOWS;
     }
     let rows = menu.rows(&run);

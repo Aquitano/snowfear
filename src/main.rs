@@ -185,10 +185,7 @@ fn rules(app: &mut App) {
         .add_systems(OnEnter(Screen::Opening), intro::rewind)
         .add_systems(OnEnter(Screen::Playing), intro::look_inside)
         .add_systems(OnEnter(Screen::Over), remember)
-        .add_systems(
-            Update,
-            (controls::read_hands, steps::run_steps).chain(),
-        )
+        .add_systems(Update, (controls::read_hands, steps::run_steps).chain())
         .configure_sets(Step, Playing.run_if(in_state(Screen::Playing)))
         .add_systems(
             Step,

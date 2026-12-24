@@ -329,7 +329,11 @@ pub fn follow(
                     cues.write(by(Cue::Lurch));
                     run.rival.next_wave = HELP_EVERY;
                     run.rival.quiet_for = 0.0;
-                    Phase::Beside(if run.rival.is_last() { LAST_STAYS } else { STAYS })
+                    Phase::Beside(if run.rival.is_last() {
+                        LAST_STAYS
+                    } else {
+                        STAYS
+                    })
                 }
                 Phase::Beside(left) => {
                     let now = left - dt;
@@ -494,6 +498,16 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
         Visibility::default(),
         lamp(230.0, 1.9, 0.0),
     ));
+    // The back wall of the engine would be a black hole without it.
+    commands.spawn((
+        crate::InRun,
+        OnRival,
+        pos(2.0, 0.7, 46.0),
+        near,
+        Visibility::default(),
+        Soft,
+        lamp(110.0, 0.8, 0.0),
+    ));
     let cars = run.rival.cars;
     let unknown = run.unknown_recipes();
     let mut drawings = unknown.clone();
@@ -525,7 +539,13 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
             art.sprite(Look::Cage),
         ));
         let chest = CHEST.as_vec2() + 0.5;
-        let mut yields = vec![Loot::Rounds, Loot::Scrap, Loot::Scrap, Loot::Coal, Loot::Ember];
+        let mut yields = vec![
+            Loot::Rounds,
+            Loot::Scrap,
+            Loot::Scrap,
+            Loot::Coal,
+            Loot::Ember,
+        ];
         yields.extend(match car {
             0 => vec![Loot::Flare],
             _ => vec![Loot::Rounds, Loot::Scrap, Loot::Coal, Loot::Ember],
@@ -615,7 +635,10 @@ fn send_help(commands: &mut Commands, art: &Art, run: &mut Run) {
     let rank = run.rival.rank();
     let end = car_start(run.rival.cars) - 1.8;
     for breed in choose_wave(&mut run.rng, 2 + rank, rank) {
-        let tile = Vec2::new(DECK_X + 0.7 + run.rng.f32() * 1.8, end - run.rng.f32() * 2.0);
+        let tile = Vec2::new(
+            DECK_X + 0.7 + run.rng.f32() * 1.8,
+            end - run.rng.f32() * 2.0,
+        );
         let other = new_stranger(breed, false).hunt_at_once();
         let entity = spawn_stranger(commands, art, tile, FLOOR, other);
         commands.entity(entity).insert(OnRival);
@@ -712,7 +735,14 @@ pub fn cut_loose(
     let fire = Color::srgb(1.0, 0.65, 0.3);
     spray(&mut commands, &art, from, Layer::NearSide, fire, 70);
     ring(&mut commands, &art, from, Layer::NearSide, fire, 3.0);
-    flash(&mut commands, from, Vec3::new(1.0, 0.7, 0.4), 260.0, 3.0, 0.3);
+    flash(
+        &mut commands,
+        from,
+        Vec3::new(1.0, 0.7, 0.4),
+        260.0,
+        3.0,
+        0.3,
+    );
     banner.show(
         "Cut loose",
         match cars {
@@ -725,7 +755,14 @@ pub fn cut_loose(
     cargo.extend([Loot::Scrap; 5]);
     cargo.extend([Loot::Rounds; 3]);
     for loot in cargo {
-        drop_loot(&mut commands, &art, &mut chance, loot, at.tile, Some(Side::Deck));
+        drop_loot(
+            &mut commands,
+            &art,
+            &mut chance,
+            loot,
+            at.tile,
+            Some(Side::Deck),
+        );
     }
 }
 

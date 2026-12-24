@@ -15,7 +15,13 @@ use crate::{
 
 pub const LEG_SECONDS: f32 = 42.0;
 /// What it takes to open the second car, and then the third.
-const DOORS: [Cost; CARS - 1] = [Cost { wood: 8, scrap: 6 }, Cost { wood: 14, scrap: 14 }];
+const DOORS: [Cost; CARS - 1] = [
+    Cost { wood: 8, scrap: 6 },
+    Cost {
+        wood: 14,
+        scrap: 14,
+    },
+];
 const HOLDS_WARMTH: f32 = 100.0;
 const FIRST_HOUR: f32 = 13.6;
 const BAG: usize = 10;
@@ -301,6 +307,7 @@ impl Run {
         run.scrap = 16;
         run.rounds = 60;
         run.trips = 4;
+        run.level = 4;
         run.hour += 9.0;
         run.heat = 60.0;
         run.lessons = 2;
@@ -317,7 +324,8 @@ impl Run {
             run.settle(kind, Place::new(x, y), kind.make().cost);
         }
         run.plans = vec![Kind::Workbench, Kind::Press, Kind::Stand, Kind::Watchdog];
-        run.known.extend([Recipe::Drum, Recipe::Barrel, Recipe::Scattergun]);
+        run.known
+            .extend([Recipe::Drum, Recipe::Barrel, Recipe::Scattergun]);
         run.take_gun(Gun::Nailer);
         run.made.push(Recipe::Nailer);
         run
@@ -327,16 +335,13 @@ impl Run {
     pub fn new_last(seed: u64, legacy: Legacy) -> Self {
         let mut run = Self::new_later(seed, legacy);
         run.trips = 7;
+        run.level = 8;
         run.rounds = 160;
         run.lessons = 5;
         run.rival.cars = 1;
         run.rival.meetings = 2;
         run.rival.gap = 14.0;
-        run.settle(
-            Kind::Watchdog,
-            Place::new(3, 8),
-            Kind::Watchdog.make().cost,
-        );
+        run.settle(Kind::Watchdog, Place::new(3, 8), Kind::Watchdog.make().cost);
         for recipe in [Recipe::Scattergun, Recipe::Drum] {
             run.finish_recipe(recipe);
         }
@@ -439,8 +444,16 @@ impl Run {
 
     /// What one blow with the bar does.
     pub fn blow(&self) -> f32 {
-        let edge = if self.has_made(Recipe::Edge) { 2.0 } else { 0.0 };
-        let spike = if self.has_made(Recipe::Spike) { 3.0 } else { 0.0 };
+        let edge = if self.has_made(Recipe::Edge) {
+            2.0
+        } else {
+            0.0
+        };
+        let spike = if self.has_made(Recipe::Spike) {
+            3.0
+        } else {
+            0.0
+        };
         (3.0 + edge + spike) * (1.0 + 0.5 * self.count(Perk::Hands) as f32)
     }
 

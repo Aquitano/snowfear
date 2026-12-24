@@ -285,7 +285,13 @@ pub fn swing(
         let damage = run.blow() * if is_open { 2.0 } else { 1.0 };
         let push = (at.tile - from).normalize_or(facing) * if is_open { 9.0 } else { 5.0 };
         other.hurt(damage, push, is_open);
-        bleed_out(&mut commands, &art, *at, side.layer(), if is_open { 26 } else { 11 });
+        bleed_out(
+            &mut commands,
+            &art,
+            *at,
+            side.layer(),
+            if is_open { 26 } else { 11 },
+        );
         effects.jolt(if is_open { 6.0 } else { 3.0 });
         effects.freeze(if is_open { 5 } else { 2 });
         cues.write(By(Cue::Hit, if is_open { 0.8 } else { 1.05 }));
@@ -334,7 +340,14 @@ pub fn swing(
 /// Black and red, as much as there is.
 pub fn bleed_out(commands: &mut Commands, art: &Art, at: Pos, layer: Layer, count: usize) {
     spray(commands, art, at, layer, BLACK_BLOOD, count);
-    spray(commands, art, at, layer, Color::srgb(0.45, 0.03, 0.04), count / 2);
+    spray(
+        commands,
+        art,
+        at,
+        layer,
+        Color::srgb(0.45, 0.03, 0.04),
+        count / 2,
+    );
 }
 
 /// Seconds until the next shot, and how many there have been.
@@ -412,7 +425,11 @@ pub fn shoot(
         player.facing = (at - pos.tile).normalize_or(player.facing);
     }
     let is_third = run.has(Perk::Nerves) && trigger.shots.is_multiple_of(3);
-    let barrel = if run.has_made(Recipe::Barrel) { 1.4 } else { 1.0 };
+    let barrel = if run.has_made(Recipe::Barrel) {
+        1.4
+    } else {
+        1.0
+    };
     for pellet in 0..shape.pellets {
         let even = match shape.pellets {
             1 => 0.0,
@@ -539,7 +556,13 @@ pub fn fly_bullets(
                         other.burns = 3.0;
                     }
                     let layer = ground.side(other.aboard).layer();
-                    bleed_out(&mut commands, &art, *there, layer, if is_open { 10 } else { 6 });
+                    bleed_out(
+                        &mut commands,
+                        &art,
+                        *there,
+                        layer,
+                        if is_open { 10 } else { 6 },
+                    );
                     cues_there.write(CueAt {
                         cue: Cue::Flesh,
                         tile: there.tile,
@@ -624,7 +647,14 @@ pub fn keep_watch(
         };
         let color = Color::srgb(1.6, 3.0, 3.4);
         spawn_bullet(&mut commands, &art, dog, bullet, color, 10.0);
-        flash(&mut commands, dog, Vec3::new(0.5, 0.9, 1.0), 90.0, 1.2, 0.05);
+        flash(
+            &mut commands,
+            dog,
+            Vec3::new(0.5, 0.9, 1.0),
+            90.0,
+            1.2,
+            0.05,
+        );
         cues.write(CueAt {
             cue: Cue::Shot(Gun::Nailer),
             tile: dog.tile,
@@ -671,8 +701,17 @@ pub fn pose_guns(
         &mut Visibility,
     )>,
 ) {
-    for (entity, gun, mut pos, mut layer, mut nudge, mut transform, mut sprite, mut anchor, mut visibility) in
-        &mut guns
+    for (
+        entity,
+        gun,
+        mut pos,
+        mut layer,
+        mut nudge,
+        mut transform,
+        mut sprite,
+        mut anchor,
+        mut visibility,
+    ) in &mut guns
     {
         let (look, facing, at, on, is_shown, dips) = match gun.of {
             None => {
@@ -693,7 +732,14 @@ pub fn pose_guns(
                     continue;
                 };
                 let gun = other.gun();
-                (Look::Gun(gun), other.facing, *at, *on, other.shows_gun(), 0.0)
+                (
+                    Look::Gun(gun),
+                    other.facing,
+                    *at,
+                    *on,
+                    other.shows_gun(),
+                    0.0,
+                )
             }
         };
         visibility.set_if_neq(if is_shown {

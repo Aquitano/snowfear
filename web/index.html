@@ -33,6 +33,8 @@
     <script>/*LOADER*/</script>
     <script>
       const status = document.getElementById("status");
+      // The right button swings the bar.
+      addEventListener("contextmenu", (event) => event.preventDefault());
       const start = async () => {
         const packed = Uint8Array.from(atob(document.getElementById("game").textContent), (c) => c.charCodeAt(0));
         const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));

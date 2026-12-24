@@ -54,10 +54,10 @@ impl Perk {
             Perk::Butcher => ("Butcher", "What you kill drops twice as much."),
             Perk::Blood => ("Warm blood", "Every kill gives you 6 warmth."),
             Perk::Fingers => ("Quick fingers", "You load and shoot faster."),
-            Perk::Slip => ("Slip through", "You dash farther, and hurt what you pass."),
+            Perk::Slip => ("Slip through", "You dash farther and hurt them."),
             Perk::Magnet => ("Greed", "Things come to you from far away."),
             Perk::Heart => ("Second heart", "The first time you die, you do not."),
-            Perk::Nerves => ("Cold nerves", "Every third shot hits three times as hard."),
+            Perk::Nerves => ("Cold nerves", "Every third shot does triple harm."),
             Perk::Hoarder => ("Scavenger", "Heaps and trees give one more piece."),
         }
     }

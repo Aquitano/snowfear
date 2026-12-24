@@ -51,9 +51,11 @@ pub fn run_steps(world: &mut World) {
             let mut effects = world.resource_mut::<Effects>();
             let is_frozen = effects.freeze > 0;
             effects.freeze = effects.freeze.saturating_sub(1);
-            clock
-                .time
-                .advance_by(if is_paused || is_frozen { Duration::ZERO } else { LENGTH });
+            clock.time.advance_by(if is_paused || is_frozen {
+                Duration::ZERO
+            } else {
+                LENGTH
+            });
             // The picture does not flicker or shake either.
             let mut pictures = world.resource_mut::<Time<Virtual>>();
             match is_paused {

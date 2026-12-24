@@ -388,7 +388,14 @@ pub fn finish(
         let warm = Color::srgb(1.0, 0.82, 0.5);
         ring(&mut commands, &art, at, Layer::Train, warm, 2.2);
         spray(&mut commands, &art, at, Layer::Train, warm, 44);
-        flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 230.0, 2.6, 0.22);
+        flash(
+            &mut commands,
+            at,
+            Vec3::new(1.0, 0.8, 0.5),
+            230.0,
+            2.6,
+            0.22,
+        );
         let beside = Vec2::new(at.tile.x.clamp(0.8, TRAIN_WIDTH - 0.8), at.tile.y);
         for _ in 0..embers {
             drop_loot(&mut commands, &art, &mut chance, Loot::Ember, beside, None);

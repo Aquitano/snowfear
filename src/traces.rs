@@ -134,11 +134,7 @@ pub fn thaw(
 }
 
 /// Shakes with cold, a pixel to the side in short fits. Runs after the sprites have been placed.
-pub fn shiver(
-    time: Res<Time>,
-    run: Res<Run>,
-    mut player: Single<&mut Transform, With<Player>>,
-) {
+pub fn shiver(time: Res<Time>, run: Res<Run>, mut player: Single<&mut Transform, With<Player>>) {
     let every = match Stage::of(run.warmth_share()) {
         Stage::Warm | Stage::Chilled => return,
         Stage::Freezing => 2.0,
@@ -242,11 +238,7 @@ pub fn fill_prints(
     motion: Res<Motion>,
     mut prints: Query<(Entity, &mut Print, &mut Sprite)>,
 ) {
-    let speed = if motion.storm > 0.5 {
-        4.0
-    } else {
-        1.0
-    };
+    let speed = if motion.storm > 0.5 { 4.0 } else { 1.0 };
     for (entity, mut print, mut sprite) in &mut prints {
         print.left -= time.delta_secs() * speed;
         if print.left <= 0.0 {

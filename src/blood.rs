@@ -49,12 +49,7 @@ pub fn leave_stain(commands: &mut Commands, art: &Art, at: Pos, side: Side, colo
 fn lay_down(spot: &mut EntityCommands, tile: Vec2, side: Side) {
     let height = side.floor();
     match side {
-        Side::Snow => spot.insert((
-            AtStop,
-            Pos { tile, height },
-            Layer::Ground,
-            Nudge(32.5),
-        )),
+        Side::Snow => spot.insert((AtStop, Pos { tile, height }, Layer::Ground, Nudge(32.5))),
         Side::Train => spot.insert((
             Pos {
                 tile,
@@ -154,8 +149,8 @@ pub fn work_at_stove(
     if target.action != Some(Action::Stove) {
         return;
     }
-    let work = stove_work(&run, target.thing)
-        .filter(|_| controls.of(Button::Use).held && !menu.is_open());
+    let work =
+        stove_work(&run, target.thing).filter(|_| controls.of(Button::Use).held && !menu.is_open());
     let Some(work) = work else {
         target.held = 0.0;
         return;

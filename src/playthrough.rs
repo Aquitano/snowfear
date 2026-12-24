@@ -3,22 +3,20 @@
 
 use std::time::Duration;
 
-use bevy::{
-    ecs::schedule::SingleThreadedExecutor, prelude::*, time::TimeUpdateStrategy,
-};
+use bevy::{ecs::schedule::SingleThreadedExecutor, prelude::*, time::TimeUpdateStrategy};
 
 use crate::{
     art::{Art, models::FLOOR},
     iso::Pos,
     legacy::Legacy,
-    loot::Rich,
+    loot::{Rich, RichKind},
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::Player,
     rival::Phase,
     run::{Ending, Journey, Run, Screen, Socket},
     stops::Stop,
-    strangers::Stranger,
+    strangers::{Breed, Stranger},
     train::{CAR_PITCH, Cost, Kind, Place},
 };
 
@@ -35,9 +33,9 @@ impl Game {
             bevy::state::app::StatesPlugin,
             TransformPlugin,
         ))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(
-            Duration::from_secs_f32(FRAME),
-        ))
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
+            FRAME,
+        )))
         .init_resource::<ButtonInput<KeyCode>>()
         .init_resource::<ButtonInput<MouseButton>>()
         .insert_resource(Art::blank())
@@ -137,8 +135,8 @@ impl Game {
     }
 
     fn meet(&mut self) {
-        self.run().rival.gap = 0.5;
-        self.wait_until(12.0, |game| game.run().rival.is_beside());
+        self.run().rival.is_called = true;
+        self.wait_until(20.0, |game| game.run().rival.is_beside());
         self.clear_the_deck();
     }
 
@@ -192,6 +190,49 @@ fn a_blueprint_is_filled_piece_by_piece() {
 }
 
 #[test]
+fn what_is_hit_outside_comes_home() {
+    let mut game = Game::begin(KeyCode::KeyE);
+    game.wait_until(60.0, |game| {
+        game.run().journey == Journey::Docked(Stop::Halt)
+    });
+    let world = game.0.world_mut();
+    let heap = world
+        .query::<(&Rich, &Pos)>()
+        .iter(world)
+        .find(|(rich, _)| rich.kind == RichKind::Coal)
+        .map(|(_, at)| at.tile)
+        .unwrap();
+    game.put(heap + Vec2::new(0.0, 0.9), 0.0, false);
+    game.click(heap, 4.0);
+    game.wait(1.5);
+    let carried = game.run().me.bag.len();
+    assert!(carried > 1, "the bag holds {carried}");
+    let coal = game.run().coal;
+    game.put(Vec2::new(2.0, 6.0), FLOOR, true);
+    game.wait(4.0);
+    assert!(game.run().me.bag.is_empty());
+    assert!(game.run().coal > coal);
+}
+
+#[test]
+fn whoever_kills_the_driver_has_won() {
+    let mut game = Game::begin(KeyCode::Digit3);
+    game.skip_lessons();
+    game.run().rival.is_called = true;
+    game.wait_until(20.0, |game| game.run().rival.is_beside());
+    let world = game.0.world_mut();
+    let mut strangers = world.query::<&mut Stranger>();
+    for mut stranger in strangers.iter_mut(world) {
+        if stranger.breed == Breed::Driver {
+            stranger.set_health(0.0);
+        }
+    }
+    game.wait_until(8.0, |game| game.screen() == Screen::Over);
+    assert_eq!(game.run().ending, Some(Ending::TookTheSeat));
+    assert_eq!(game.run().legacy.line, 1);
+}
+
+#[test]
 fn cutting_a_car_loose_makes_the_other_train_shorter() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
@@ -217,7 +258,7 @@ fn whoever_stays_too_long_drives_the_next_train() {
     assert_eq!(game.run().legacy.skin, Some(skin));
     game.wait(1.5);
     game.tap(KeyCode::KeyE);
-    game.wait_until(8.0, |game| game.screen() == Screen::Playing);
+    game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     assert_eq!(game.run().skins[1], skin);
     assert_ne!(game.run().skins[0], skin);
 }

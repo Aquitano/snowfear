@@ -19,7 +19,7 @@ use crate::{
     relief::Footprints,
     run::Run,
     stops::{self, Stop, paint_ground},
-    train::TRAIN_CARS,
+    train::{Kind, TRAIN_CARS},
     wardrobe::Skin,
 };
 pub use district::{
@@ -192,6 +192,8 @@ pub enum Look {
     /// Something small that is being made.
     Part,
     Gun(Gun),
+    /// Something that is only drawn so far.
+    Plan(Planned),
     /// The bar on its way through the air, towards one of eight directions.
     Slash(u8),
     /// The same snow every time, with something different in the middle.
@@ -205,6 +207,33 @@ pub enum Look {
     Puff(u8),
     /// A long veil of snow blown over the ground.
     Gust(u8),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Planned {
+    Thing(Kind),
+    Gun(Gun),
+    Part,
+}
+
+impl Planned {
+    fn all() -> impl Iterator<Item = Self> {
+        let kinds = [Kind::Workbench, Kind::Press, Kind::Stand, Kind::Watchdog];
+        kinds
+            .map(Planned::Thing)
+            .into_iter()
+            .chain(Gun::ALL.map(Planned::Gun))
+            .chain([Planned::Part])
+    }
+
+    /// What it looks like once it is finished.
+    pub fn look(self) -> Look {
+        match self {
+            Planned::Thing(kind) => kind.make().look,
+            Planned::Gun(gun) => Look::Gun(gun),
+            Planned::Part => Look::Part,
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -231,11 +260,11 @@ pub struct Picture {
     pub origin: Vec2,
     /// In pixels of the world.
     pub size: Vec2,
-    kind: Kind,
+    paint: Paint,
 }
 
 #[derive(Clone, Copy, PartialEq)]
-enum Kind {
+enum Paint {
     /// Its alpha holds heights.
     Solid,
     /// The same, drawn more finely than the rest of the world.
@@ -269,12 +298,13 @@ impl Art {
             .chain(seeded)
             .chain(Gun::ALL.map(Look::Gun))
             .chain((0..8).map(Look::Slash))
+            .chain(Planned::all().map(Look::Plan))
             .chain(Stop::ALL.map(Look::StopGround));
         let blank = Picture {
             image: Handle::default(),
             origin: Vec2::ZERO,
             size: Vec2::ONE,
-            kind: Kind::Solid,
+            paint: Paint::Solid,
         };
         Self(looks.map(|look| (look, blank.clone())).collect())
     }
@@ -287,11 +317,11 @@ impl Art {
         let picture = &self.0[&look];
         (
             Sprite {
-                alpha_mode: match picture.kind {
-                    Kind::Solid | Kind::Person => SOLID,
-                    Kind::Haze => SpriteAlphaMode::Blend,
+                alpha_mode: match picture.paint {
+                    Paint::Solid | Paint::Person => SOLID,
+                    Paint::Haze => SpriteAlphaMode::Blend,
                 },
-                custom_size: (picture.kind == Kind::Person).then_some(picture.size),
+                custom_size: (picture.paint == Paint::Person).then_some(picture.size),
                 ..Sprite::from_image(picture.image.clone())
             },
             iso::anchor_at(picture.origin, picture.size),
@@ -301,11 +331,18 @@ impl Art {
     /// The lower part of a picture, for something that grows from the floor up.
     pub fn lower_part(&self, look: Look, share: f32) -> (Sprite, Anchor) {
         let Picture {
-            origin, size, kind, ..
+            origin,
+            size,
+            paint,
+            ..
         } = self.0[&look];
         let height = (size.y * share).round().clamp(1.0, size.y);
         let hidden = size.y - height;
-        let fine = if kind == Kind::Person { crew::FINE } else { 1.0 };
+        let fine = if paint == Paint::Person {
+            crew::FINE
+        } else {
+            1.0
+        };
         let (mut sprite, _) = self.sprite(look);
         sprite.rect = Some(Rect::new(0.0, hidden * fine, size.x * fine, size.y * fine));
         sprite.custom_size = Some(Vec2::new(size.x, height));
@@ -559,7 +596,7 @@ pub fn draw_crew(
                     image,
                     origin,
                     size,
-                    kind: Kind::Person,
+                    paint: Paint::Person,
                 }
             });
             art.0.insert(look, picture.clone());
@@ -574,9 +611,11 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         let size = image.size_f32();
         let image = images.add(image);
         let id = image.id();
-        let kind = match look {
-            Look::Dot | Look::Streak | Look::Puff(_) | Look::Gust(_) | Look::Slash(_) => Kind::Haze,
-            _ => Kind::Solid,
+        let paint = match look {
+            Look::Dot | Look::Streak | Look::Puff(_) | Look::Gust(_) | Look::Slash(_) => {
+                Paint::Haze
+            }
+            _ => Paint::Solid,
         };
         pictures.insert(
             look,
@@ -584,7 +623,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
                 image,
                 origin,
                 size,
-                kind,
+                paint,
             },
         );
         id
@@ -623,6 +662,17 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     }
     for direction in 0..8 {
         add(Look::Slash(direction), arsenal::slash(direction));
+    }
+    for planned in Planned::all() {
+        let whole = &pictures[&planned.look()];
+        let Some(drawing) = images.get(&whole.image).map(raster::blueprint_of) else {
+            continue;
+        };
+        let plan = Picture {
+            image: images.add(drawing),
+            ..whole.clone()
+        };
+        pictures.insert(Look::Plan(planned), plan);
     }
     commands.insert_resource(Art(pictures));
     commands.insert_resource(footprints);

@@ -86,7 +86,10 @@ impl Legacy {
     /// The desktop game remembers it as long as it is open.
     #[cfg(not(target_arch = "wasm32"))]
     pub fn save(self) {
-        bevy::log::info!("The next round begins with SNOWFEAR_LEGACY=\"{}\"", self.write());
+        bevy::log::info!(
+            "The next round begins with SNOWFEAR_LEGACY=\"{}\"",
+            self.write()
+        );
     }
 }
 
@@ -124,7 +127,10 @@ mod tests {
         run.skins = [Skin::Miner, Skin::Hiker];
         run.ending = Some(Ending::Frozen);
         let lost = Legacy::after(&run);
-        assert_eq!((lost.rounds, lost.line, lost.skin), (1, 0, Some(Skin::Miner)));
+        assert_eq!(
+            (lost.rounds, lost.line, lost.skin),
+            (1, 0, Some(Skin::Miner))
+        );
         run.ending = Some(Ending::TookTheSeat);
         assert_eq!(Legacy::after(&run).line, 1);
     }

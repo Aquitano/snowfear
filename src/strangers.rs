@@ -204,7 +204,7 @@ const FLARE_FEAR: f32 = 4.0;
 const SMELLS_BLOOD: f32 = 9.0;
 const RUSHES: f32 = 8.0;
 const LEAP_SECONDS: f32 = 0.5;
-const WRECKS_IN: f32 = 4.0;
+const WRECKS_IN: f32 = 7.0;
 pub const BLACK_BLOOD: Color = Color::srgb(0.13, 0.015, 0.03);
 
 impl Stranger {
@@ -296,7 +296,11 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         facing: Vec2::Y,
         burns: 0.0,
         health: breed.traits().health,
-        mood: if aboard { Mood::Reeling(0.6) } else { Mood::Idle(1.0) },
+        mood: if aboard {
+            Mood::Reeling(0.6)
+        } else {
+            Mood::Idle(1.0)
+        },
         stride: 0.0,
         goal: None,
         think_in: 0.0,
@@ -641,9 +645,17 @@ pub fn hunt(
                 other.facing = towards;
                 Mood::Firing(wait - dt, left)
             }
-            Mood::Firing(_, 0) => Mood::Circling(if other.breed == Breed::Driver { 0.5 } else { 1.3 }),
+            Mood::Firing(_, 0) => Mood::Circling(if other.breed == Breed::Driver {
+                0.5
+            } else {
+                1.3
+            }),
             Mood::Firing(_, left) => {
-                let loose = if other.breed == Breed::Driver { 0.34 } else { 0.08 };
+                let loose = if other.breed == Breed::Driver {
+                    0.34
+                } else {
+                    0.08
+                };
                 let turn = (chance.0.f32() - 0.5) * loose;
                 let way = Vec2::from_angle(turn).rotate(towards);
                 spawn_nail(&mut commands, &art, *pos, way, traits.damage);
@@ -683,7 +695,10 @@ pub fn hunt(
                             cue: Cue::LostBelonging,
                             tile: pos.tile,
                         });
-                        say.write(Say::new(format!("It has broken your {}.", kind.make().name)));
+                        say.write(Say::new(format!(
+                            "It has broken your {}.",
+                            kind.make().name
+                        )));
                     }
                     Mood::Wrecking(WRECKS_IN)
                 }
@@ -785,8 +800,8 @@ pub fn hunt(
                     .filter(|(who, there)| *who != entity && there.distance(pos.tile) < 0.75)
                     .map(|(_, there)| (pos.tile - *there).normalize_or(Vec2::X) * 0.7)
                     .sum();
-                let step = (way.normalize() + apart).normalize_or_zero()
-                    * (speed * dt).min(way.length());
+                let step =
+                    (way.normalize() + apart).normalize_or_zero() * (speed * dt).min(way.length());
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = way;
                 other.stride += speed * dt * 2.2;
@@ -800,7 +815,10 @@ pub fn hunt(
     }
     if calls >= 100 && ground.deck.is_some() {
         for index in 0..4 {
-            let tile = Vec2::new(DECK_X + 1.0 + (index % 2) as f32 * 2.0, 0.8 + index as f32 * 2.0);
+            let tile = Vec2::new(
+                DECK_X + 1.0 + (index % 2) as f32 * 2.0,
+                0.8 + index as f32 * 2.0,
+            );
             let crawler = new_stranger(Breed::Crawler, false).hunt_at_once();
             let entity = spawn_stranger(&mut commands, &art, tile, FLOOR, crawler);
             commands.entity(entity).insert(OnRival);
@@ -822,7 +840,10 @@ fn strike(
 ) {
     let push = way * (4.0 + traits.damage * 0.25);
     let damage = traits.damage;
-    if hurt(commands, art, run, player, effects, say, cues, at, damage, push) && damage > 12.0 {
+    if hurt(
+        commands, art, run, player, effects, say, cues, at, damage, push,
+    ) && damage > 12.0
+    {
         run.me.is_wounded = true;
     }
 }
@@ -848,7 +869,11 @@ fn die(
     effects.jolt(if is_big { 9.0 } else { 4.0 });
     effects.freeze(if is_big { 8 } else { 3 });
     cues.write(CueAt {
-        cue: if is_big { Cue::Roars } else { Cue::StrangerFalls },
+        cue: if is_big {
+            Cue::Roars
+        } else {
+            Cue::StrangerFalls
+        },
         tile: at.tile,
     });
     for piece in 0..if is_big { 9 } else { 4 } {
@@ -884,11 +909,20 @@ fn die(
     let times = if run.has(Perk::Butcher) { 2 } else { 1 };
     for _ in 0..times {
         drops.extend(match breed {
-            Breed::Walker => vec![*rng.choice(&[Loot::Coal, Loot::Scrap]).unwrap_or(&Loot::Coal)],
+            Breed::Walker => vec![
+                *rng.choice(&[Loot::Coal, Loot::Scrap])
+                    .unwrap_or(&Loot::Coal),
+            ],
             Breed::Crawler if rng.bool() => vec![Loot::Coal],
             Breed::Crawler | Breed::Driver => Vec::new(),
             Breed::Shooter => vec![Loot::Rounds, Loot::Scrap],
-            Breed::Brute => vec![Loot::Scrap, Loot::Scrap, Loot::Scrap, Loot::Coal, Loot::Coal],
+            Breed::Brute => vec![
+                Loot::Scrap,
+                Loot::Scrap,
+                Loot::Scrap,
+                Loot::Coal,
+                Loot::Coal,
+            ],
             Breed::Double => vec![Loot::Coal; 4],
         });
     }

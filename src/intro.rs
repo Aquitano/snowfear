@@ -18,6 +18,7 @@ use crate::{
 const RADIO: &str = "RADIO";
 /// Behind the last car, where nothing is but the track.
 const BEHIND: Vec2 = Vec2::new(5.0, 74.0);
+const COMES_FROM: f32 = 86.0;
 const GLIDES_UNTIL: f32 = 6.6;
 const HORN_AT: f32 = 6.0;
 const ENDS_AT: f32 = 9.6;
@@ -50,7 +51,7 @@ pub fn rewind(mut commands: Commands, mut opening: ResMut<Opening>) {
     commands.spawn((
         crate::InRun,
         FarLamp,
-        Pos::new(2.0, 92.0, 30.0),
+        Pos::new(2.0, COMES_FROM, 30.0),
         Layer::NearSide,
         Visibility::default(),
         Soft,
@@ -129,7 +130,7 @@ pub fn play(
     outlook.set_if_neq(Outlook(Some(TITLE_VIEW.lerp(BEHIND, share))));
     // It comes closer while one looks.
     for mut lamp in &mut lamps {
-        lamp.tile.y = 92.0 - 9.0 * (at / ENDS_AT).powi(3);
+        lamp.tile.y = COMES_FROM - 10.0 * (at / ENDS_AT).powi(3);
     }
     if at > ENDS_AT - 0.45 {
         mood.fade = mood.fade.max((at - ENDS_AT + 0.45) / 0.4);

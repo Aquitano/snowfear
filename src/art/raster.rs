@@ -467,6 +467,42 @@ pub fn outline_of(picture: &Image) -> Image {
     image(size.x, size.y, pixels)
 }
 
+/// The same thing as a drawing of itself: its edges, and thin lines across what lies between them.
+pub fn blueprint_of(picture: &Image) -> Image {
+    let size = picture.size();
+    let data = picture.data.as_deref().unwrap_or_default();
+    let brightness = |at: IVec2| {
+        let index = ((at.y * size.x as i32 + at.x) * 4) as usize;
+        data[index..index + 3]
+            .iter()
+            .map(|x| *x as i32)
+            .sum::<i32>()
+    };
+    let mut pixels = Vec::with_capacity((size.x * size.y * 4) as usize);
+    for row in 0..size.y as i32 {
+        for column in 0..size.x as i32 {
+            let at = IVec2::new(column, row);
+            let Some(alpha) = alpha_at(picture, at).filter(|_| is_solid(picture, at)) else {
+                pixels.extend([0; 4]);
+                continue;
+            };
+            let is_edge = |step: IVec2| {
+                let beside = at + step;
+                !is_solid(picture, beside) || brightness(at) - brightness(beside) > 90
+            };
+            let is_line = [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y]
+                .into_iter()
+                .any(is_edge);
+            pixels.extend(match (is_line, (row + column / 2) % 4) {
+                (true, _) => [255, 255, 255, alpha],
+                (_, 0) => [120, 130, 150, alpha],
+                _ => [0; 4],
+            });
+        }
+    }
+    image(size.x, size.y, pixels)
+}
+
 /// Paints flat ground. `color` receives model x and y and returns 0xRRGGBB, or None to leave a hole.
 /// Returns the image and the pixel that shows (0, 0).
 pub fn ground(width: f32, depth: f32, color: impl Fn(f32, f32) -> Option<u32>) -> (Image, Vec2) {

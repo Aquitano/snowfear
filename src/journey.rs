@@ -75,12 +75,19 @@ fn pace(run: &Run, left: f32) -> f32 {
     1.0 + (run.pace() - 1.0) * share
 }
 
-pub fn burn_down(time: Res<Time>, mut run: ResMut<Run>, mut cues: MessageWriter<By>, mut say: MessageWriter<Say>) {
+pub fn burn_down(
+    time: Res<Time>,
+    mut run: ResMut<Run>,
+    mut cues: MessageWriter<By>,
+    mut say: MessageWriter<Say>,
+) {
     let before = run.heat;
     run.cool_down(time.delta_secs().min(0.05));
     if before > 0.0 && run.heat == 0.0 {
         cues.write(by(Cue::FireOut));
-        say.write(Say::new("The fire is out. It gets cold, and the train crawls."));
+        say.write(Say::new(
+            "The fire is out. It gets cold, and the train crawls.",
+        ));
     }
 }
 
@@ -210,7 +217,12 @@ fn step_leg(
     }
 }
 
-pub fn finish(run: Res<Run>, mut left: Local<f32>, time: Res<Time<Real>>, mut screen: ResMut<NextState<Screen>>) {
+pub fn finish(
+    run: Res<Run>,
+    mut left: Local<f32>,
+    time: Res<Time<Real>>,
+    mut screen: ResMut<NextState<Screen>>,
+) {
     if run.ending.is_none() {
         *left = 1.6;
         return;
