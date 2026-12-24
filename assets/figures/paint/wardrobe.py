@@ -8,7 +8,7 @@ from body import COLLAR, FLAP, WAYS, down_filled, seams, unit, woven
 from colours import BLACK, INK, RAMP
 from kit import CELL, SIDES, grid, noise, on_screen, see, shifted, tones
 
-EPAULETTE, PACK, MAT, APRON, GOGGLES, LAMP, BRIM, TAIL, TOOL = range(20, 29)
+EPAULETTE, PACK, MAT, APRON, LAMP, BRIM, TAIL, TOOL = range(20, 28)
 
 
 # ---- cloth around the trunk -------------------------------------------------------------------------
@@ -230,3 +230,166 @@ def long_beard(w, ramp, down=13.0):
     strands = noise(seen.u * 6 + seen.v, seen.v * 2.2, 6)
     value = 0.58 + 0.7 * (seen.light - 0.5) + 0.16 * strands
     w.figure.add(seen, tones(ramp, np.clip(value, 0.02, 0.99)), body.HEAD, nearer=2.0)
+
+
+def hood_up(w, ramp, opening=(0.86, 0.74, -0.16), radii=(11.6, 11.4, 13.6), lift=2.2, mantle=True, peak=1.5, lining=None):
+    """A hood that is worn. `opening` is how far it is open to the sides, up and down, and its middle."""
+    surface, uv = body.ball([0.4, 0, lift], np.array(radii) - 1.3, 1.0)
+    seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *uv)
+    if w.lying:
+        body.skull(w.figure, w.view, w.head)
+    else:
+        w.figure.add(seen, np.full((CELL, CELL), BLACK), body.HEAD, nearer=-1.0)
+
+    def shell(a, b):
+        p = np.stack([np.cos(b) * np.cos(a), np.cos(b) * np.sin(a), np.sin(b)], -1)
+        # The brow juts out, and behind the cloth falls in a blunt point.
+        jut = peak * np.exp(-(((b - 0.62) / 0.42) ** 2)) * np.clip(np.cos(a), 0, 1) ** 2
+        sag = 1.8 * np.exp(-(((b - 0.25) / 0.6) ** 2)) * np.clip(-np.cos(a), 0, 1)
+        return w.head.at(p * radii + np.stack([jut - sag, 0 * a, lift + 0 * a], -1))
+
+    seen = see(w.view, shell, *grid(-np.pi, np.pi, -1.25, np.pi / 2, 460, 280))
+    a, b = seen.u, seen.v
+    wide, high, middle = opening
+    edge = np.sqrt((a / wide) ** 2 + ((b - middle) / high) ** 2)
+    seen.mask &= edge > 1
+    seen.u, seen.v = a * 11, b * 12
+    fold = -0.8 * np.exp(-(((np.abs(a) - 1.75 - 0.25 * b) / 0.09) ** 2)) * (b < 0.9)
+    # The side pieces lie in shade.
+    colours = woven(seen, 131, ramp, fold=fold, dim=0.11 * ((np.abs(a) < 1.75 + 0.25 * b) & (np.abs(a) > 0.5) & (b < 0.95)))
+    rim = (edge < 1.34) & (np.cos(a) > 0)
+    value = 0.62 + 0.55 * (seen.light - 0.5)
+    colours[rim] = tones(lining or ramp, np.clip(value, 0.2, 0.97))[rim]
+    colours[seams(seen, rim.astype(int))] = INK
+    colours[seams(seen, (np.abs(a) > 1.75 + 0.25 * b).astype(int)) & (b < 0.95) & ~rim] = RAMP[ramp][0]
+    w.figure.add(seen, colours, body.FOLD_PART, nearer=1.0)
+    if mantle:
+        def cloth(seen, angle, across):
+            colours = woven(seen, 133, ramp, fold=0.35 * np.cos(angle * 5), dim=0.05)
+            colours[across > 0.93] = INK
+            return colours
+
+        loft(w, [0.05, 0.6, 1.1, 1.6, 2.2, np.pi],
+             [(9.0, 0.4, 52), (8.0, 4.5, 54), (5.0, 7.5, 57), (0.0, 8.8, 60), (-5.0, 7.0, 62), (-7.5, 0, 63)],
+             [(13.4, 0.5, 48), (11.8, 7.5, 50.5), (8.5, 13.2, 53), (0.0, 15.6, 55), (-8.0, 11.0, 53), (-13.0, 0, 49)],
+             cloth, thick=1.5, nearer=2.5, behind_from=0.9)
+
+
+def apron(w, cut, ramp):
+    """A leather apron, narrower above, burnt dark in the middle."""
+    def half(up):
+        return np.interp(up, [cut.hem, 24, 38, 46], [1.02, 1.0, 0.88, 0.56])
+
+    def leather(seen, angle, up):
+        over = np.abs(angle) - half(up)
+        seen.mask &= over < 0
+        value = 0.60 + 0.5 * (seen.light - 0.5) + 0.09 * noise(seen.u / 3.4, up / 3.2, 141) + 0.05 * noise(seen.u / 7, up / 8, 142)
+        colours = tones(ramp, np.clip(value, 0.05, 0.99))
+        burnt = ((angle - 0.10) / 0.62) ** 2 + ((up - 33) / 10.5) ** 2 + 0.35 * noise(angle * 4, up / 4, 143)
+        colours[burnt < 1] = np.where(burnt < 0.45, RAMP["dark"][1], RAMP["dark"][2])[burnt < 1]
+        hem = (over > -0.13) | (up > 44.4) | (up < cut.hem + 1.6)
+        colours[hem] = tones(ramp, np.clip(value + 0.12, 0.3, 0.99))[hem]
+        colours[(over > -0.17) & (over < -0.12) & (up < 44)] = RAMP[ramp][0]
+        return colours
+
+    garment(w, cut, leather, APRON, (-1.1, 1.1), (cut.hem, 46), 1.3, 0.8)
+
+
+def crossed_straps(w, cut, ramp, buckles="brass"):
+    """From the corners of a bib over the shoulders and crossing on the back."""
+    for side in (1, -1):
+        band_over(w, cut, (side * 0.52, 45), (side * 0.80, 58), ramp, 2.2, 1.6, APRON, nearer=1.4)
+        band_over(w, cut, (np.pi - side * 0.80, 57), (np.pi + side * 0.80, 29), ramp, 2.2, 0.9, APRON, nearer=1.0)
+        if buckles and not w.under:
+            buckle(w, cut, side * 0.52, 45.5, 6, 6, buckles)
+
+
+def pouch(w, cut, angle, up, ramp, wide=8, high=13):
+    """A small bag on the belt, drawn as it is seen from the front."""
+    drawn = np.full((high, wide), RAMP[ramp][1])
+    drawn[: high // 2, :] = RAMP[ramp][-1]
+    drawn[1 : high // 2 - 1, 1 : wide // 2] = RAMP[ramp][-2]
+    drawn[high // 2, :] = INK
+    drawn[-2:, :] = RAMP[ramp][0]
+    drawn[:, -1] = RAMP[ramp][0]
+    drawn = np.pad(drawn, 1, constant_values=BLACK)
+    drawn[[0, 0, -1, -1], [0, -1, 0, -1]] = -1
+    stamp_on(w, cut.at(np.float64(angle), np.float64(up), 2.5), [np.cos(angle), np.sin(angle), 0], drawn, 0.15, 8.0)
+
+
+LENS = """
+    .kkkk.
+    koppnk
+    kpxxnk
+    kpxynk
+    konnmk
+    .kkkk."""
+
+
+def goggles_of_the_fallen(w):
+    """Seen from above the two glasses lie beside each other across the face."""
+    for side in (4.2, -4.2):
+        x, y, depth = on_screen(w.view, *w.head.at([11.0, side, 1.0])).astype(int)
+        w.figure.stamp(x - 3, y - 3, body.drawing(LENS, body.letters()), body.HEAD, depth + 20)
+
+
+def untidy_hair(w, ramp="dark"):
+    """Thick hair that has not seen a comb: pointed locks that fall from the crown and stand off at their ends."""
+    middle, radii = np.array([-0.8, 0, 2.6]), np.array([10.0, 9.8, 9.6])
+    surface, uv = body.ball(middle, radii)
+    seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *uv)
+    seen.mask &= ~((np.abs(seen.u) < 1.05) & (seen.v < 0.6)) & (seen.v > -0.75)
+    w.figure.add(seen, tones(ramp, np.clip(0.22 + 0.4 * (seen.light - 0.5), 0, 0.9)), body.FOLD_PART, nearer=0.6)
+
+    crown = np.array([-0.45, 0.12])
+    chance = np.random.default_rng(23)
+    for layer, count, thick, off in ((0, 23, 2.7, 0.03), (1, 17, 2.5, 0.12), (2, 9, 2.2, 0.20)):
+        for number in range(count):
+            a = -np.pi + 2 * np.pi * (number + 0.5 * layer + chance.uniform(-0.25, 0.25)) / count
+            around = abs((a + np.pi) % (2 * np.pi) - np.pi)
+            low = np.interp(around, [0, 0.8, 1.2, 1.7, 2.4, np.pi], [0.56, 0.46, 0.02, -0.34, -0.50, -0.50]) + 0.36 * layer + chance.uniform(-0.17, 0.17)
+            sweep, lift, shade = chance.uniform(0.2, 0.9), chance.uniform(0.08, 0.30) + 0.17 * layer * (around > 0.7), chance.uniform(-0.10, 0.10)
+            t = np.linspace(0, 1, 7)
+            at = a + sweep * (t - 0.4) ** 2 * np.sign(t - 0.4) * 1.6
+            fall = 1.42 + (low - 1.42) * t
+            out = 1 + off + lift * t**3
+            way = np.stack([np.cos(fall) * np.cos(at) + crown[0] * (1 - t) ** 2, np.cos(fall) * np.sin(at) + crown[1] * (1 - t) ** 2, np.sin(fall)], -1)
+            points = (middle + way * radii * out[:, None]) @ w.head.axes
+            long = np.linalg.norm(np.diff(points, axis=0), axis=1).sum()
+            line, length = body.tube(points, lambda u, thick=thick, long=long: thick * np.interp(u / long, [0, 0.4, 0.7, 1], [0.7, 1, 0.8, 0.2]))
+
+            def lock(u, v):
+                center, wide = line(u, v)
+                return w.head.center, center + wide
+
+            seen = see(w.view, lock, *grid(0, length, -np.pi, np.pi, 90, 56), both_sides=True)
+            value = 0.31 + shade + 0.75 * (seen.light - 0.55) - 0.16 * (seen.u / length < 0.2)
+            w.figure.add(seen, tones(ramp, np.clip(value, 0.02, 0.85)), body.FOLD_PART, nearer=1.0)
+
+
+def wound_scarf(w, wool, neck=7.2, wide=12.6, low=50.0):
+    """A long scarf wound around the neck."""
+    def knit(seen, angle, across):
+        turn = np.floor(across * 3 + 0.35 * np.sin(angle) + 0.25 * np.sin(angle * 2 + 1)).astype(int)
+        inside = (across * 3 + 0.35 * np.sin(angle) + 0.25 * np.sin(angle * 2 + 1)) % 1
+        value = 0.44 + 0.5 * (seen.light - 0.5) + np.interp(inside, [0, 0.3, 0.7, 1], [-0.08, 0.10, 0.02, -0.2]) + 0.05 * noise(angle * 9, across * 9, 161)
+        colours = tones(wool, np.clip(value, 0.02, 0.97))
+        colours[seams(seen, turn)] = RAMP[wool][0]
+        return colours
+
+    loft(w, [0, 0.6, 1.2, 1.9, 2.6, np.pi],
+         [(neck + 3.4, 0, 57.0), (neck + 2.0, neck * 0.55, 58.5), (2.5, neck * 0.95, 61.5), (-3.0, neck * 0.95, 65.0), (-6.0, neck * 0.5, 67.0), (-7.0, 0, 67.5)],
+         [(wide + 2.4, 0, low - 2), (wide, wide * 0.58, low), (4.4, wide * 0.98, low + 4), (-4.6, wide * 0.94, low + 6.5), (-9.6, wide * 0.5, low + 6), (-11.4, 0, low + 5.5)],
+         knit, thick=3.0, nearer=4.0)
+
+
+def scarf_end(w, cut, wool, angle=-0.12, top=51.0, bottom=23.0, half=4.4):
+    """The end of the scarf that hangs down in front, with a torn fringe."""
+    def knit(seen, a, up):
+        across = (a - angle) * 13
+        teeth = np.abs(((across / 2.9) % 1) - 0.5) * 2 + 0.5 * noise(across / 1.5, 0 * across, 171)
+        seen.mask &= (np.abs(across) < half + 0.4 * noise(0 * up, up / 4, 172)) & (up > bottom + 4.0 * np.clip(teeth, 0, 1.3))
+        value = 0.52 + 0.5 * (seen.light - 0.5) + 0.12 * np.sin(across * 1.5) + 0.05 * noise(across / 2, up / 4, 173)
+        return tones(wool, np.clip(value, 0.05, 0.95))
+
+    garment(w, cut, knit, TAIL, (angle - 0.5, angle + 0.5), (bottom, top), 2.2, 2.0)

@@ -9,8 +9,8 @@ import body
 import weapons
 from colours import BLACK, INK
 from kit import CELL, DIRECTIONS, SIDES, FEET, Figure, Lying, drop_specks, on_screen, outline, part_lines, shifted, tidy
-from original import read
-from people import Wearer
+from original import STEP, read
+from people import Build, Wearer
 
 GAITS = ["stand", *(f"walk_{i}" for i in range(1, 7)), "dash"]
 STANCES = ["idle", "breathing", "pistol", "long_gun", "strike_1", "strike_2", "strike_3", "hands_forward", "carrying", "hurt"]
@@ -22,10 +22,10 @@ CORNER_VIEW = 1  # the direction the reference is drawn from
 
 # ---- legs -----------------------------------------------------------------------------------------
 
-STEP = 20.0
+STRIDE = 20.0
 # One foot through the six frames: how far ahead it is, how high, and how far its toes point down. It
 # comes down in the first one, carries him through the second and third, and swings in the others.
-WALK = [(STEP / 2, 0.6, -0.28), (STEP / 6, 0, 0), (-STEP / 6, 0, 0), (-STEP / 2, 1.2, 0.5), (-STEP / 5, 6.4, 0.5), (STEP / 3.4, 4.2, -0.12)]
+WALK = [(STRIDE / 2, 0.6, -0.28), (STRIDE / 6, 0, 0), (-STRIDE / 6, 0, 0), (-STRIDE / 2, 1.2, 0.5), (-STRIDE / 5, 6.4, 0.5), (STRIDE / 3.4, 4.2, -0.12)]
 
 
 # Seen from the side he turns a little towards the one who looks, as everybody in the reference does,
@@ -98,12 +98,17 @@ def legs(person, direction, gait):
 _read = {}
 
 
+def corner_of(person):
+    """Where the corner of the figure lies in a cell. The spots of people.py are counted at the usual step."""
+    return tuple(foot - round(own * STEP / person.step) for foot, own in zip(FEET, person.feet))
+
+
 def cell_of(person):
     """The person of the reference standing in a cell."""
     if person.name not in _read:
         drawn = read(person.corner, person.size, person.wears, person.step)
         cell = np.full((CELL, CELL), -1)
-        x, y = FEET[0] - person.feet[0], FEET[1] - person.feet[1]
+        x, y = corner_of(person)
         cell[y : y + drawn.shape[0], x : x + drawn.shape[1]] = drawn
         _read[person.name] = cell
     return _read[person.name]
@@ -114,8 +119,8 @@ def cut(person, polygon):
     picture = Image.new("1", (CELL, CELL))
     if not polygon:
         return np.array(picture)
-    x, y = FEET[0] - person.feet[0], FEET[1] - person.feet[1]
-    ImageDraw.Draw(picture).polygon([(x + a, y + b) for a, b in polygon], fill=1)
+    (x, y), larger = corner_of(person), STEP / person.step
+    ImageDraw.Draw(picture).polygon([(x + a * larger, y + b * larger) for a, b in polygon], fill=1)
     return np.array(picture)
 
 
@@ -193,6 +198,15 @@ def shoulders(chest, bearing, build):
     return [chest.at([0, side * build.shoulder, 51 + lift]) for side in (1, -1)]
 
 
+def hanging_as_he_is_wide(bearing, build):
+    """Hands that hang at the sides hang farther out on a wide man. Hands that hold something stay."""
+    def hand(place, fist):
+        aside = 0 if fist or abs(place[1]) < 17 else np.sign(place[1]) * (build.shoulder - Build().shoulder)
+        return place[0], place[1] + aside, place[2]
+
+    return replace(bearing, right=hand(bearing.right, bearing.fists[0]), left=hand(bearing.left, bearing.fists[1]))
+
+
 def opened(bearing, turn, arms_too):
     """Turned to his right by an angle. Hands that do nothing go along, the others stay on their work."""
     c, s = np.cos(turn), np.sin(turn)
@@ -203,7 +217,7 @@ def opened(bearing, turn, arms_too):
 
 def paint_upper(figure, view, person, stance, bearing=None, from_reference=True):
     """Paints the upper body. Returns where the right hand holds something."""
-    bearing = bearing or BEARINGS[stance]
+    bearing = hanging_as_he_is_wide(bearing or BEARINGS[stance], person.build)
     if not isinstance(view, Lying) and bearing.turn <= 0.2:
         bearing = opened(bearing, OPEN.get(view, 0.0), stance in ("idle", "breathing", *SWINGS_ALONG))
     chest = body.Frame(bearing.shift, bearing.turn, bearing.lean, bearing.tip)
@@ -294,7 +308,7 @@ def upper(person, direction, stance, weapon=None):
     drop_specks(figure)
     part_lines(figure)
     cells = outline(tidy(figure.cells, (BLACK, INK)), SKY)
-    if direction == CORNER_VIEW and stance in ("idle", "breathing"):
+    if direction == CORNER_VIEW and stance in ("idle", "breathing") and person.arms_as_painted:
         # Standing at ease is the reference itself.
         still = original(person)[1]
         there = np.where(still, cell_of(person), -1)

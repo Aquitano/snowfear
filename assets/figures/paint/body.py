@@ -444,10 +444,10 @@ def ball(center, radii, square=1.0):
     return surface, grid(-np.pi, np.pi, -np.pi / 2, np.pi / 2, 260, 160)
 
 
-def skull(figure, direction, head, beard=True):
+def skull(figure, direction, head, beard=True, skin="skin"):
     surface, uv = ball([0.4, 0, -0.5], [9.4, 8.8, 10.5])
     seen = see(direction, lambda a, b: head.at(surface(a, b)), *uv)
-    colours = tones("skin", np.clip(0.55 + 0.7 * (seen.light - 0.55), 0.05, 0.95))
+    colours = tones(skin, np.clip(0.55 + 0.7 * (seen.light - 0.55), 0.05, 0.95))
     hair = (np.abs(seen.u) > 1.25) | (seen.v < -0.3)
     value = 0.42 + 0.5 * (seen.light - 0.5) + 0.12 * noise(seen.u * 9, seen.v * 4, 4)
     colours[hair] = tones(np.r_[INK, RAMP["dark"][:3]], np.clip(value, 0, 0.99))[hair]
@@ -498,8 +498,10 @@ def cap(figure, direction, head):
 
 
 def letters(skin="skin", beard="dark"):
-    """What the letters of a drawn face stand for: k and i the lines, a to e the hair, 1 to 5 the skin."""
-    return {".": -1, "k": BLACK, "i": INK, **dict(zip("abcde", RAMP[beard])), **dict(zip("12345", RAMP[skin]))}
+    """What the letters of a drawn face stand for: k and i the lines, a to e the hair, 1 to 5
+    the skin, m to p pale metal, x and y dark glass and the light in it."""
+    signs = {".": -1, "k": BLACK, "i": INK, "x": RAMP["rim"][0], "y": RAMP["rim"][2], **dict(zip("mnop", RAMP["band"]))}
+    return signs | dict(zip("abcde", RAMP[beard])) | dict(zip("12345", RAMP[skin]))
 
 
 def drawing(text, letters):

@@ -20,7 +20,7 @@ import figures
 from colours import picture
 from figures import GAITS, STANCES, SWINGS_ALONG, moved
 from kit import CELL, DIRECTIONS, FEET
-from original import REFERENCE, STEP
+from original import REFERENCE
 from people import PEOPLE
 
 HERE = Path(__file__).parent
@@ -151,7 +151,7 @@ def description(people, first, others):
         "upper": STANCES,
         "dead": {"column": len(GAITS) + len(STANCES), "row": 0},
         "carry_walk": {"first_column": len(GAITS) + len(STANCES) + 1, "frames": len(SWINGS_ALONG)},
-        "walk": {"frames": 6, "world_pixels": figures.STEP, "tiles": figures.STEP / 16},
+        "walk": {"frames": 6, "world_pixels": figures.STRIDE, "tiles": figures.STRIDE / 16},
         "people": {name: f"{name}.png" for name in people},
         "upper_moves": {name: [figures.upper_move(d, g) for g in GAITS] for d, name in enumerate(DIRECTIONS)},
         **first,
@@ -193,7 +193,7 @@ def comparison(person_set):
     box, zoom = solid.getbbox(), 4
     original.putalpha(solid)
     original = original.crop(box)
-    original = original.resize([round(v / STEP * zoom) for v in original.size], Image.NEAREST)
+    original = original.resize([round(v / person.step * zoom) for v in original.size], Image.NEAREST)
     step, tall = 76, 116
     out = on(DUSK, (step * 6 * zoom, tall * 3 * zoom))
     for band, ground in enumerate((DUSK, SNOW, CAR)):
@@ -202,7 +202,7 @@ def comparison(person_set):
         for d in range(len(DIRECTIONS)):
             cell = Image.fromarray(picture(person_set.together(d)))
             x = MARGIN + FEET[0] - step // 2
-            y = MARGIN + FEET[1] - person.feet[1] - 10
+            y = MARGIN + figures.corner_of(person)[1] - 10
             cell = enlarged(cell.crop((x, y, x + step, y + tall)), zoom)
             out.alpha_composite(cell, ((d + 1) * step * zoom, band * tall * zoom))
     return out
