@@ -11,7 +11,7 @@ use crate::{
     effects::Banner,
     fire::{Fire, Notch},
     flare::BurningFlare,
-    goal::Wish,
+    goal::{Entry, Wish},
     iso::Pos,
     journey::Motion,
     learn::Recipe,
@@ -703,4 +703,43 @@ fn an_empty_train_says_that_it_leaves() {
     let world = game.0.world_mut();
     let mut players = world.query::<&Player>();
     assert!(!players.single(world).unwrap().aboard, "over there");
+}
+
+#[test]
+fn b_opens_the_buildings_and_e_places_one() {
+    let mut game = Game::at_the_halt();
+    let kind = |game: &mut Game| game.0.world().resource::<Menu>().kind;
+    let is_placing = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut players = world.query::<&Player>();
+        players.single(world).unwrap().placing.is_some()
+    };
+    game.put(Vec2::new(2.0, 6.0), FLOOR, true);
+    // With nothing to pay it is not placed, and stays pinned or not.
+    game.tap(KeyCode::KeyB);
+    assert_eq!(kind(&mut game), Some(MenuKind::Recipes));
+    game.tap(KeyCode::KeyE);
+    assert!(!is_placing(&mut game) && kind(&mut game).is_none());
+    game.run().pinned = Some(Wish::Build(Kind::Workbench));
+    game.run().wood = 1;
+    game.tap(KeyCode::KeyB);
+    game.tap(KeyCode::KeyE);
+    assert!(is_placing(&mut game));
+    game.aim(Vec2::new(0.5, 4.0));
+    game.frame();
+    game.tap(KeyCode::KeyE);
+    assert!(!is_placing(&mut game));
+    let bench = *game.run().belongings.last().unwrap();
+    assert_eq!((bench.kind, bench.is_built()), (Kind::Workbench, false));
+    // Once it stands, its own row moves it.
+    game.run().belongings.last_mut().unwrap().paid = Kind::Workbench.make().cost;
+    let row = Entry::Standing(bench.id);
+    let row = game.run().entries().iter().position(|it| *it == row);
+    game.tap(KeyCode::KeyB);
+    game.0
+        .world_mut()
+        .resource_mut::<Menu>()
+        .go_to(row.unwrap());
+    game.tap(KeyCode::KeyE);
+    assert!(is_placing(&mut game) && game.run().belonging(bench.id).unwrap().is_lifted);
 }

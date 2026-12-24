@@ -228,20 +228,13 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
     if !player.aboard || player.is_threatened {
         return prompts;
     }
-    // Whoever has something to do there does not want to carry it away.
-    let has_work = target.mouth.is_some() || target.action == Some(Action::Stove);
     let plan = run
         .pinned_plan()
         .filter(|kind| Wish::Build(*kind).is_affordable(run));
-    let build = match (plan, target.kind.filter(|_| !has_work)) {
-        _ if !run.unpacked.is_empty() && target.thing.is_none() => {
-            Some("Put up what you found".into())
-        }
-        (Some(plan), _) if !has_work => Some(format!("Draw the {}", plan.make().name)),
-        (None, Some(kind)) if run.pinned_plan().is_none() => {
-            Some(format!("Move the {}", kind.make().name))
-        }
-        _ => None,
+    let build = match plan {
+        _ if !run.unpacked.is_empty() => Some("Put up what you found".into()),
+        Some(plan) => Some(format!("Build the {}", plan.make().name)),
+        None => None,
     };
     prompts.extend(build.map(|label| Prompt::press(Button::Build, label)));
     prompts
@@ -567,7 +560,7 @@ pub fn use_target(
             let make = item.kind.make();
             let line = match make.marks.get(thing.mark) {
                 _ if run.is_frozen(thing.id) => {
-                    "It is colder than the window. The stove might help.".into()
+                    "It is colder than the window. Move it to the stove, with B.".into()
                 }
                 Some((_, wrong)) if item.fake => (*wrong).into(),
                 Some((note, _)) => (*note).into(),

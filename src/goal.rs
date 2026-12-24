@@ -19,6 +19,16 @@ pub enum Wish {
     Door,
 }
 
+/// A row on the page of recipes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Entry {
+    Wish(Wish),
+    /// Brought home and not put anywhere yet.
+    Found(Kind),
+    /// Stands in the train and can be moved.
+    Standing(u32),
+}
+
 impl Wish {
     pub fn name(self, run: &Run) -> String {
         match self {
@@ -141,6 +151,43 @@ impl Run {
         let mut wishes: Vec<Wish> = builds.chain(door).chain(makes).collect();
         wishes.sort_by_key(|wish| !self.is_new(*wish));
         wishes
+    }
+
+    /// All that is on the page of recipes: what is new, what can stand in the train, what can be
+    /// made, and what stands there already.
+    pub fn entries(&self) -> Vec<Entry> {
+        let (new, known): (Vec<Wish>, Vec<Wish>) = self
+            .wishes()
+            .into_iter()
+            .partition(|wish| self.is_new(*wish));
+        let standing = self
+            .belongings
+            .iter()
+            .filter(|thing| thing.is_built() && thing.kind != Kind::Stove);
+        new.into_iter()
+            .map(Entry::Wish)
+            .chain(self.unpacked.iter().map(|kind| Entry::Found(*kind)))
+            .chain(known.into_iter().map(Entry::Wish))
+            .chain(standing.map(|thing| Entry::Standing(thing.id)))
+            .collect()
+    }
+
+    /// Where somebody begins to read who wants to build.
+    pub fn first_building(&self) -> usize {
+        let entries = self.entries();
+        let find = |is_it: &dyn Fn(&Entry) -> bool| entries.iter().position(is_it);
+        let pinned = self.pinned_plan().map(Wish::Build).map(Entry::Wish);
+        find(&|entry| Some(*entry) == pinned)
+            .or_else(|| find(&|entry| matches!(entry, Entry::Found(_))))
+            .or_else(|| find(&|entry| matches!(entry, Entry::Wish(Wish::Build(_)))))
+            .or_else(|| find(&|entry| matches!(entry, Entry::Standing(_))))
+            .unwrap_or(0)
+    }
+
+    /// Whether there is at least one piece at home that would go into it.
+    pub fn can_begin(&self, kind: Kind) -> bool {
+        let cost = kind.make().cost;
+        cost.wood > 0 && self.wood > 0 || cost.scrap > 0 && self.scrap > 0
     }
 
     /// Whether it was not on the page of recipes yet when the player looked there last.

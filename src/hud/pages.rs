@@ -383,9 +383,8 @@ pub fn fill_pages(
                 .get(first + index)
                 .map_or(String::new(), |row| row.detail.clone()),
             Line::Choice => match kind {
-                MenuKind::Recipes => "pin or unpin",
+                MenuKind::Recipes => rows.get(menu.cursor).map_or("", |row| row.verb),
                 MenuKind::Routes => "go there",
-                MenuKind::Build => "draw it",
                 MenuKind::Bench(_) => "lay it on the bench",
                 _ => "choose",
             }
