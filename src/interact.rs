@@ -112,7 +112,7 @@ pub fn prompts(target: &Target, feeding: &Feeding, run: &Run, player: &Player) -
                 Socket::Job(bench) => run.job(bench).map(|job| job.recipe.name()),
                 Socket::Door => Some("frozen door"),
             };
-            let name = name.unwrap_or("it");
+            let name = name.unwrap_or("it").to_lowercase();
             let has_piece = run.project(socket).is_some_and(|(cost, paid)| {
                 cost.wood > paid.wood && run.wood > 0 || cost.scrap > paid.scrap && run.scrap > 0
             });

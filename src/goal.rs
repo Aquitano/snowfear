@@ -64,7 +64,7 @@ pub fn goal(run: &Run, aboard: bool) -> Goal {
                     Some((job.recipe.name(), Socket::Job(bench)))
                 })
         })
-        .and_then(|(name, socket)| Some((name, missing(run, socket)?)));
+        .and_then(|(name, socket)| Some((name.to_lowercase(), missing(run, socket)?)));
     if !aboard {
         return match unfinished {
             _ if run.rival.is_here => to("Get aboard.", Action::Board),
