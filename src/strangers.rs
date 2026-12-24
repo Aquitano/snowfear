@@ -17,7 +17,7 @@ use crate::{
     effects::{Cloud, Effects, Particle, Say, flash, speck},
     flare::BurningFlare,
     ground::{Ground, Side},
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, project},
     journey::Motion,
     lamps::Soft,
     loot::{Chance, Trembles},
@@ -237,6 +237,8 @@ pub struct Stranger {
     bursts: u32,
     /// What it winds up for is a charge and not a blow.
     charges: bool,
+    /// How much of it one sees, less while it stands between the player and the picture.
+    solid: f32,
     has_called: bool,
     /// Seconds for which it stands still while somebody looks at it.
     stares: f32,
@@ -381,6 +383,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         leap: None,
         bursts: 0,
         charges: false,
+        solid: 1.0,
         has_called: false,
         stares: 0.0,
     }
@@ -1009,17 +1012,36 @@ pub fn pose_strangers(
     time: Res<Time>,
     art: Res<Art>,
     creatures: Res<Creatures>,
+/// Like the walls that go transparent for whoever is behind them.
+const SEEN_THROUGH: f32 = 0.6;
+
+/// Whether something as wide as the brute stands in the picture before somebody.
+fn hides(wide: Pos, behind: Pos) -> bool {
+    let away = project(behind.tile, behind.height) - project(wide.tile, wide.height);
+    let is_in_front = wide.tile.element_sum() > behind.tile.element_sum();
+    is_in_front && away.x.abs() < 34.0 && (-10.0..62.0).contains(&away.y)
+}
+
     run: Res<Run>,
     mut strangers: Query<(
         Entity,
         &mut Stranger,
         Option<&mut Stance>,
         &mut Sprite,
+    player: Single<&Pos, With<Player>>,
         &mut Anchor,
     )>,
 ) {
+        &Pos,
     let dt = time.delta_secs();
-    for (entity, mut other, stance, mut sprite, mut anchor) in &mut strangers {
+    for (entity, mut other, pos, stance, mut sprite, mut anchor) in &mut strangers {
+        let goal = if other.breed == Breed::Brute && hides(*pos, **player) {
+            SEEN_THROUGH
+        } else {
+            1.0
+        };
+        let step = 5.0 * dt;
+        other.solid += (goal - other.solid).clamp(-step, step);
         if other.stride == other.stood_at {
             other.stands_for += dt;
         } else {
@@ -1048,6 +1070,7 @@ pub fn pose_strangers(
         }
         let Some(mut stance) = stance else {
             let (skin, guise) = match other.breed {
+            let color = color.with_alpha(other.solid);
                 Breed::Driver => (run.skins[1], Guise::Driver),
                 _ => (run.skins[0], Guise::Double),
             };
