@@ -78,6 +78,8 @@ pub enum Readout {
     Notch,
     Boiler,
     Level,
+    /// How full the bag is.
+    Bag,
     Pinned,
     /// Wood or scrap for what is pinned.
     Pieces(usize),
@@ -104,6 +106,7 @@ pub enum Panel {
     Strip,
     Chase,
     Boiler,
+    Bag,
     Pinned,
     Pieces(usize),
     Weapon,
@@ -775,6 +778,15 @@ fn spawn_bottom(hud: &mut ChildSpawnerCommands, font: &Font, dial: Handle<Image>
                         ..default()
                     },
                 ));
+                left.spawn((
+                    Panel::Bag,
+                    Plate::Note.node(),
+                    Node {
+                        padding: UiRect::axes(px(5), px(1)),
+                        ..default()
+                    },
+                ))
+                .with_child((Readout::Bag, lettering(font, "", 1.0, TEXT)));
             });
         bottom
             .spawn(Node {
@@ -933,6 +945,7 @@ pub fn show_panels(
             Panel::Strip => matches!(run.journey, Journey::Leg { .. }) && run.rival.phase.is_none(),
             Panel::Chase => run.rival.distance().is_some(),
             Panel::Boiler => run.fire.pressure > 0.04,
+            Panel::Bag => !run.me.bag.is_empty() && !is_reading,
             Panel::Pinned => !is_reading && (run.pinned.is_some() || !run.has_pinned),
             Panel::Pieces(index) => run
                 .pinned
@@ -1057,6 +1070,17 @@ pub fn write_readouts(
                 _ => "Boiler getting hot",
             }
             .into(),
+            Readout::Bag => {
+                let (carried, room) = (run.me.bag.len(), run.bag_size());
+                let is_heavy = run.is_slowed_by_the_bag();
+                color.set_if_neq(TextColor(match run.is_bag_full() {
+                    true => REFUSED,
+                    false if is_heavy => ACCENT,
+                    false => TEXT,
+                }));
+                let slows = if is_heavy { "\nslows you" } else { "" };
+                format!("{carried} of {room}{slows}")
+            }
             Readout::Level => format!("Level {}", run.level),
             Readout::Pinned => match run.pinned {
                 Some(wish) if wish.is_affordable(&run) => {

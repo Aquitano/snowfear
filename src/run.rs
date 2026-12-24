@@ -476,6 +476,11 @@ impl Run {
         self.me.bag.len() >= self.bag_size()
     }
 
+    /// Whether the bag takes enough speed to be felt.
+    pub fn is_slowed_by_the_bag(&self) -> bool {
+        LOAD_DRAG * self.me.bag.len() as f32 > WALKS * 0.12
+    }
+
     /// Tiles per second.
     pub fn walking_speed(&self) -> f32 {
         let base = WALKS + 0.4 * self.count(Perk::Legs) as f32;
