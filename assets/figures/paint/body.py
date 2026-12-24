@@ -4,7 +4,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from colours import BLACK, INK, RAMP
-from kit import CELL, Lying, grid, noise, on_screen, see, shifted, tones
+from kit import SIDES, CELL, Lying, grid, noise, on_screen, see, shifted, tones
 
 TORSO, HOOD, HEAD, FACE, SCARF, BAG, STRAP, RIGHT_ARM, LEFT_ARM, RIGHT_HAND, LEFT_HAND = range(11)
 RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART, SHELL, COLLAR, FLAP = range(11, 20)
@@ -220,7 +220,7 @@ def sleeve(figure, direction, shoulder, elbow, wrist, part, wears, right):
         return np.interp(u / length, [0, 0.2, 0.45, 0.6, 0.64, 0.95, 1], [9.0, 9.8, 9.2, 8.5, 9.4, 9.0, 7.8]) * wears.thick
 
     surface, length = tube([shoulder, elbow, wrist], quilted if wears.kind == "quilted" else plain)
-    seen = see(direction, surface, *grid(-9, length + 1.6, -np.pi, np.pi, 260, 220), both_sides=True)
+    seen = see(direction, surface, *grid(-9 * wears.thick, length + 1.6, -np.pi, np.pi, 260, 220), both_sides=True)
     along = seen.u
     level = np.interp(along, shares * length, range(len(shares)))
     puff = np.floor(np.minimum(level, len(shares) - 1.01)).astype(int)
@@ -261,6 +261,9 @@ def patch_spot(seen, surface, length, shoulder, right):
 
 
 def sewn_on(seen, colours, spot, ramp):
+    if spot.sum() < 14:
+        # Of a patch seen from its edge only the seam would be left.
+        return
     value = 0.42 + 0.7 * (seen.light - 0.5) + 0.10 * patches(seen, 81, 3.0, 3.0)
     colours[spot] = tones(RAMP[ramp][:4], np.clip(value, 0.1, 0.99))[spot]
     for dx, dy in SIDES:
@@ -279,7 +282,7 @@ def ragged_sleeve(figure, direction, shoulder, elbow, wrist, part, wears, right)
 
     far = 0.80
     surface, _ = tube([shoulder, elbow, wrist], lambda u: np.interp(u / length, [0, 0.25, 0.7, 1], [9.4, 10.2, 10.4, 11.4]) * wears.thick)
-    seen = see(direction, surface, *grid(-9, length * 1.12, -np.pi, np.pi, 280, 260), both_sides=True)
+    seen = see(direction, surface, *grid(-9 * wears.thick, length * 1.12, -np.pi, np.pi, 280, 260), both_sides=True)
     turn = seen.v
     teeth = np.abs(((turn * 1.45 + part) % 1) - 0.5) * 2 + 0.55 * np.abs(((turn * 2.9 + 0.3) % 1) - 0.5) * 2
     seen.mask &= seen.u < length * far + 6.5 * (teeth - 0.55)
@@ -333,7 +336,7 @@ def mitten(figure, direction, wrist, way, part, fist=False, thumb=None, nearer=-
 
 # ---- hood, scarf, head ----------------------------------------------------------------------------
 
-def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
+def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0, size=1.0):
     """Shaggy fur around the neck. It lies high behind, hangs on the back, and runs down the chest
     in two points."""
     t = np.array([0.42, 0.7, 1.0, 1.45, 1.95, 2.5, np.pi])  # angle from the front
@@ -343,6 +346,13 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
     outer_f = np.array([15.0, 15.2, 13.2, 5.2, -5.0, -11.4, -13.4])
     outer_r = np.array([5.4, 12.0, 16.2, 16.0, 14.6, 9.6, 0.0])
     outer_u = np.array([40.5, 45, 50, 55, 57.5, 58, 58.0]) + breath
+    # A larger one stands higher behind the head and lies farther out and down on the shoulders.
+    inner_f, inner_r, outer_f, outer_r = (part * size for part in (inner_f, inner_r, outer_f, outer_r))
+    outer_f = outer_f * np.interp(t, [0.42, 1.0, 1.6], [1 - 0.7 * (size - 1), 1 - 0.7 * (size - 1), 1])
+    # Its two points end as high on the chest as those of the small one.
+    front = np.interp(t, [0.42, 1.0, 1.45], [1, 0.6, 0])
+    inner_u = inner_u + (size - 1) * (20 * (t > 1.2) + 30 * front)
+    outer_u = outer_u + (size - 1) * (38 * front - 16 * (1 - front))
 
     def surface(angle, across):
         a, side = np.abs(angle), np.sign(angle)
@@ -354,7 +364,7 @@ def hood(figure, direction, chest, fur, breath=0.0, nearer=6.0):
         pick = lambda inner, outer: np.interp(a, t, inner) * (1 - s) + np.interp(a, t, outer) * s
         bulge = np.sin(np.pi * np.clip(s, 0, 1)) ** 0.8
         way_f, way_r = np.cos(a), np.sin(a)
-        thick = np.interp(a, [0.42, 0.8, 1.6, np.pi], [0.8, 3.0, 5.0, 6.0])
+        thick = np.interp(a, [0.42, 0.8, 1.6, np.pi], [0.8, 3.0, 5.0, 6.0]) * size
         return chest.at(np.stack([
             pick(inner_f, outer_f) + bulge * thick * way_f * 0.8,
             side * (pick(inner_r, outer_r) + bulge * thick * way_r * 0.8),

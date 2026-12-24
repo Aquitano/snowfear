@@ -480,4 +480,140 @@ class Student(Person):
         w.face(self.FACES, body.letters("pale"), 9.4)
 
 
-PEOPLE = [Lineman(), Officer(), Trapper(), Welder(), Student()]
+# ---- the hunter -------------------------------------------------------------------------------------
+
+class Hunter(Person):
+    """The biggest of them, bald, with a huge collar of fur and leather straps over a green jacket."""
+
+    name = "hunter"
+    corner = (868, 430)
+    size = (301, 401)
+    feet = (37, 81)
+    near_arm = ((0, 27), (10, 27), (20, 32), (26, 37), (26, 48), (24, 52), (22, 62), (22, 75), (0, 75))
+    far_arm = ((56, 29), (60, 26), (68, 30), (68, 57), (58, 57), (55, 52), (57, 40))
+    head = ((33, 5), (38, 2), (45, 2), (50, 9), (50, 16), (49, 22), (45, 25), (40, 24), (37, 21), (33, 21), (32, 16), (32, 10))
+    collar = ((5, 22), (12, 28), (19, 31), (22, 34), (28, 36), (34, 39), (40, 40), (44, 36), (47, 37), (50, 36), (54, 34), (59, 31), (63, 22), (60, 10), (50, 8), (40, 0), (20, 0), (8, 12))
+    upper = ((0, 0), (68, 0), (68, 57), (58, 58), (55, 63), (52, 68), (42, 68), (38, 71), (15, 72), (0, 72))
+    hip = ((23, 50), (35, 50), (35, 65), (23, 65))
+
+    wears = ("olive", "fur", "pink", "apron")
+    build = Build(shoulder=20.5, wide=1.20, deep=1.15, hand=1.08)
+    sleeves = Sleeves("olive", patch="fur", thick=1.10)
+    gloves = "apron"
+    cut = Cut(wide=1.20, deep=1.15)
+    skirt = Cut(hem=16.5, wide=1.20, deep=1.15, flare=1.04)
+
+    FACES = {
+        "down": (-9, -3, """
+            .1223333443333221.
+            .2kkk1233321kkk12.
+            .312kk234432kk213.
+            .3223323443233223.
+            .k22334255243322k.
+            .kk233211112332kk.
+            ..kkkk122221kkkk..
+            ..kabbbkkkkbbbak..
+            ...kaabbbbbbaak...
+            ....kkkkkkkkkk...."""),
+        "right": (-4, -3, """
+            1122233334433321
+            k32122231kkkk1kk
+            k4321223321k333k
+            k2312333332345k.
+            .k21333332233k..
+            .kk1233331112k..
+            ..kkkkk12332k...
+            ..kabbbkkkkbk...
+            ...kaabbbbbk....
+            ....kkkkkkk....."""),
+        "up_right": (3, -1, """
+            k32k2k
+            k43k3k
+            k3222k
+            .kkkk."""),
+    }
+
+    def below_the_belt(self, seen, angle, up):
+        colours = woven(seen, 191, "olive", fold=0.35 * np.cos(angle * 6 + 0.8), dim=0.04)
+        panels = np.digitize(angle, [-2.3, -1.3, -0.45, 0.45, 1.3, 2.3])
+        colours[body.seams(seen, panels) & (seen.normal[..., 2] > 0.35)] = INK
+        colours[seen.mask & (up < self.skirt.hem + 1.6)] = INK
+        return colours
+
+    def trunk(self, w):
+        body.torso(w.figure, w.view, w.chest, "olive", w.breath, self.build.wide, self.build.deep)
+        wardrobe.garment(w, self.skirt, self.below_the_belt, ups=(self.skirt.hem, 29), nearer=0.3)
+        wardrobe.belt(w, self.cut, 30, 4.6, "apron")
+        wardrobe.band_over(w, self.cut, (-0.66, 58), (0.75, 32), "apron", 2.7)
+        wardrobe.band_over(w, self.cut, (np.pi + 0.66, 58), (np.pi - 0.75, 32), "apron", 2.7)
+
+    def dress(self, w):
+        self.trunk(w)
+        wardrobe.buckle(w, self.cut, 0.12, 30, 7, 7, "fur")
+        wardrobe.pouch(w, self.cut, 0.95, 28, "apron", 9, 13)
+        body.scarf(w.figure, w.view, w.chest, "dark", w.breath)
+        body.hood(w.figure, w.view, w.chest, "fur", w.breath, size=1.08 if w.lying else 1.27)
+        wardrobe.bald(w, "pink", 1.09, 3.4)
+        wardrobe.beard(w, "dark", (2.8, 0, -6.4), (8.2, 7.6, 6.6))
+        w.face(self.FACES, body.letters("pink", "dark"), 9.0)
+
+
+# ---- the miner --------------------------------------------------------------------------------------
+
+class Miner(Person):
+    """A yellow helmet with a lamp, overalls with a pocket on the bib, and a wrench at the hip."""
+
+    name = "miner"
+    corner = (69, 833)
+    size = (244, 416)
+    feet = (31, 85)
+    near_arm = ((0, 22), (9, 22), (14, 26), (19, 32), (21, 38), (19, 45), (18, 50), (17, 60), (17, 75), (0, 75))
+    far_arm = ((47, 22), (52, 26), (54, 40), (54, 62), (47, 62), (46, 50), (48, 38))
+    head = ((21, 11), (24, 6), (30, 0), (38, 0), (46, 6), (51, 8), (52, 18), (47, 22), (46, 30), (43, 33), (37, 34), (33, 31), (29, 25), (26, 20), (21, 15))
+    collar = ()
+    upper = ((0, 0), (54, 0), (54, 61), (47, 63), (44, 65), (36, 67), (30, 70), (22, 71), (14, 72), (0, 72))
+    hip = ((17, 49), (28, 49), (28, 60), (23, 71), (17, 71))
+
+    wears = ("shirt", "helmet", "lens", "skin", "brass")
+    build = Build(shoulder=16.8, wide=0.96, deep=0.98)
+    sleeves = Sleeves("shirt", thick=0.96)
+    gloves = "shirt"
+    cut = Cut(hem=22.0, wide=0.96, deep=0.98)
+
+    FACES = Trapper.FACES
+
+    def cloth(self, seen, angle, up):
+        colours = woven(seen, 211, "shirt", fold=0.35 * np.cos(angle * 5 + up * 0.4))
+        aside = np.abs(angle)
+        # The bib in front, a smaller one behind, and low at the sides.
+        top = np.where(aside < 1.5, np.interp(aside, [0.62, 0.72, 1.15], [47, 41, 35]), np.interp(aside, [2.2, 2.7], [35, 41]))
+        overalls = up < top
+        cloth = woven(seen, 213, "dark", fold=0.35 * np.cos(angle * 4 + 1) * np.clip((36 - up) / 8, 0, 1), dim=-0.10)
+        colours[overalls] = cloth[overalls]
+        colours[body.seams(seen, overalls.astype(int))] = INK
+        colours[overalls & (up > top - 2.2) & (up < top - 1.2)] = RAMP["dark"][1]
+        pocket = (aside < 0.40) & (up > 34.5) & (up < 43.5)
+        colours[body.seams(seen, pocket.astype(int)) & (aside < 1)] = BLACK
+        flap = pocket & (up > 41)
+        colours[flap] = RAMP["dark"][4]
+        colours[body.seams(seen, flap.astype(int)) & pocket] = INK
+        return colours
+
+    def trunk(self, w):
+        wardrobe.garment(w, self.cut, self.cloth)
+        for side in (1, -1):
+            wardrobe.band_over(w, self.cut, (side * 0.50, 47), (side * 0.80, 58), "dark", 2.3, 1.2, wardrobe.APRON, nearer=1.2)
+            wardrobe.band_over(w, self.cut, (np.pi - side * 0.80, 58), (np.pi + side * 0.40, 40), "dark", 2.3, 0.9, wardrobe.APRON, nearer=1.0)
+            if not w.under:
+                wardrobe.buckle(w, self.cut, side * 0.50, 47, 6, 7, "brass")
+
+    def dress(self, w):
+        self.trunk(w)
+        wardrobe.wrench(w, self.cut, 1.0, 28)
+        body.skull(w.figure, w.view, w.head, beard=False)
+        wardrobe.long_beard(w, "band", 9.0)
+        wardrobe.helmet(w, "helmet", "lens")
+        w.face(self.FACES, body.letters("skin", "band"), 9.4)
+
+
+PEOPLE = [Lineman(), Officer(), Trapper(), Welder(), Student(), Hunter(), Miner()]

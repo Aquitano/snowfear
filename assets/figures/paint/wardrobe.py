@@ -393,3 +393,73 @@ def scarf_end(w, cut, wool, angle=-0.12, top=51.0, bottom=23.0, half=4.4):
         return tones(wool, np.clip(value, 0.05, 0.95))
 
     garment(w, cut, knit, TAIL, (angle - 0.5, angle + 0.5), (bottom, top), 2.2, 2.0)
+
+
+def helmet(w, ramp, lens):
+    """A hard hat with a ridge from front to back, a brim all around, and a lamp in front."""
+    surface, uv = body.ball([-0.4, 0, 5.4], [12.6, 11.8, 11.4], 0.94)
+    seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *uv)
+    seen.mask &= seen.v > -0.05
+    aside = np.abs(np.cos(seen.v) * np.sin(seen.u))
+    ridge = np.digitize(aside, [0.22, 0.66])
+    value = 0.50 + 0.80 * (seen.light - 0.62) + 0.10 * (ridge == 0) + 0.04 * noise(seen.u * 4, seen.v * 5, 201)
+    colours = tones(ramp, np.clip(value, 0.12, 0.99))
+    colours[seams(seen, (ridge == 0).astype(int))] = RAMP[ramp][0]
+    colours[seams(seen, (ridge == 2).astype(int)) & (np.abs(np.cos(seen.u)) > 0.25)] = RAMP[ramp][1]
+    w.figure.add(seen, colours, body.FOLD_PART)
+
+    def brim(a, s):
+        r = 11.6 + (2.8 + 2.4 * np.clip(np.cos(a), 0, 1) ** 2) * s
+        return w.head.at(np.stack([-0.4 + r * 1.05 * np.cos(a), r * np.sin(a), 5.4 - 2.2 * s], -1))
+
+    seen = see(w.view, brim, *grid(-np.pi, np.pi, 0, 1, 420, 60), both_sides=True)
+    value = 0.62 + 0.5 * (seen.light - 0.55) + 0.12 * (seen.v > 0.6)
+    colours = tones(ramp, np.clip(value, 0.2, 0.99))
+    colours[seen.v < 0.16] = RAMP[ramp][0]
+    w.figure.add(seen, colours, body.FOLD_PART, nearer=1.0)
+
+    points = np.array([[9.0, 0, 10.2], [15.4, 0, 9.4]]) @ w.head.axes
+    line, length = body.tube(points, lambda u: 4.9 + 0 * u)
+
+    def housing(u, v):
+        center, around = line(u, v)
+        return w.head.center, center + around
+
+    seen = see(w.view, housing, *grid(0, length, -np.pi, np.pi, 60, 160), both_sides=True)
+    w.figure.add(seen, tones("dark", np.clip(0.45 + 0.8 * (seen.light - 0.55), 0.05, 0.99)), LAMP, nearer=2.0)
+
+    def glass(r, a):
+        return w.head.at(np.stack([15.5 + 0 * r, r * np.cos(a), 9.4 + r * np.sin(a)], -1))
+
+    seen = see(w.view, glass, *grid(0, 4.9, -np.pi, np.pi, 60, 160))
+    colours = tones(lens, np.clip(0.75 - 0.10 * (seen.u - 1.0) + 0.3 * np.sin(seen.v - 0.6) * seen.u / 4, 0, 0.99))
+    colours[seen.u > 3.5] = RAMP["dark"][1]
+    w.figure.add(seen, colours, LAMP, nearer=2.4)
+
+
+WRENCH = """
+    ..kkk......
+    .kpokk.kkk.
+    .konk.kpokk
+    .konnkkoonk
+    .kkoopoonnk
+    ..kkonnnmk.
+    ...konnmk..
+    ...konmkk..
+    ...konmk...
+    ..konmk....
+    ..konmk....
+    ..konmk....
+    .konmk.....
+    .konmk.....
+    .kopnnk....
+    kpokonk....
+    kokknmk....
+    .kknmmk....
+    ..kkkk....."""
+
+
+def wrench(w, cut, angle, up):
+    """An open wrench that hangs from a loop at the hip."""
+    drawn = body.drawing(WRENCH, body.letters())
+    stamp_on(w, cut.at(np.float64(angle), np.float64(up), 2.0), [np.cos(angle), np.sin(angle), 0], drawn, 0.05, 8.0)

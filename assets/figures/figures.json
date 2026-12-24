@@ -9,7 +9,7 @@
   "dead": {"column": 18, "row": 0},
   "carry_walk": {"first_column": 19, "frames": 6},
   "walk": {"frames": 6, "world_pixels": 20.0, "tiles": 1.25},
-  "people": {"lineman": "lineman.png", "officer": "officer.png", "trapper": "trapper.png", "welder": "welder.png", "student": "student.png"},
+  "people": {"lineman": "lineman.png", "officer": "officer.png", "trapper": "trapper.png", "welder": "welder.png", "student": "student.png", "hunter": "hunter.png"},
   "upper_moves": {
     "down": [[0, 0], [1, 0], [0, 1], [-1, 2], [-1, 0], [0, 1], [1, 2], [0, 6]],
     "down_right": [[0, 0], [1, 0], [0, 1], [-1, 3], [-1, 0], [0, 0], [1, 1], [3, 6]],
@@ -208,6 +208,45 @@
           {"column": 10, "weapon": "pry_bar", "fits": ["carry_walk_4"], "grip": {"down": [83, 120], "down_right": [95, 124], "right": [103, 120], "up_right": [119, 114], "up": [109, 105]}, "tip": {"down": [81, 145], "down_right": [112, 146], "right": [128, 134], "up_right": [137, 119], "up": [111, 106]}},
           {"column": 11, "weapon": "pry_bar", "fits": ["carry_walk_5"], "grip": {"down": [82, 119], "down_right": [89, 125], "right": [97, 122], "up_right": [114, 120], "up": [110, 111]}, "tip": {"down": [80, 144], "down_right": [106, 147], "right": [122, 135], "up_right": [133, 124], "up": [112, 112]}},
           {"column": 12, "weapon": "pry_bar", "fits": ["carry_walk_6"], "grip": {"down": [81, 115], "down_right": [80, 122], "right": [87, 121], "up_right": [105, 125], "up": [111, 118]}, "tip": {"down": [79, 140], "down_right": [96, 144], "right": [112, 135], "up_right": [124, 129], "up": [113, 118]}}
+        ]
+      }
+    },
+    "hunter": {
+      "hands": {
+        "idle": {"down": {"at": [49, 94], "behind": false}, "down_right": {"at": [54, 104], "behind": false}, "right": {"at": [66, 102], "behind": false}, "up_right": {"at": [93, 103], "behind": false}, "up": {"at": [95, 91], "behind": false}},
+        "breathing": {"down": {"at": [49, 94], "behind": false}, "down_right": {"at": [53, 104], "behind": false}, "right": {"at": [65, 102], "behind": false}, "up_right": {"at": [93, 103], "behind": false}, "up": {"at": [95, 91], "behind": false}},
+        "pistol": {"down": {"at": [57, 89], "behind": false}, "down_right": {"at": [80, 92], "behind": false}, "right": {"at": [99, 81], "behind": false}, "up_right": {"at": [108, 71], "behind": false}, "up": {"at": [87, 61], "behind": false}},
+        "long_gun": {"down": {"at": [58, 87], "behind": false}, "down_right": {"at": [73, 91], "behind": false}, "right": {"at": [89, 84], "behind": false}, "up_right": {"at": [98, 78], "behind": false}, "up": {"at": [86, 70], "behind": false}},
+        "strike_1": {"down": {"at": [54, 45], "behind": false}, "down_right": {"at": [53, 53], "behind": false}, "right": {"at": [69, 54], "behind": false}, "up_right": {"at": [86, 56], "behind": false}, "up": {"at": [90, 48], "behind": false}},
+        "strike_2": {"down": {"at": [66, 95], "behind": false}, "down_right": {"at": [91, 94], "behind": false}, "right": {"at": [102, 82], "behind": false}, "up_right": {"at": [101, 70], "behind": false}, "up": {"at": [78, 64], "behind": false}},
+        "strike_3": {"down": {"at": [80, 101], "behind": false}, "down_right": {"at": [98, 95], "behind": false}, "right": {"at": [93, 85], "behind": false}, "up_right": {"at": [83, 77], "behind": false}, "up": {"at": [64, 78], "behind": false}},
+        "hands_forward": {"down": {"at": [64, 97], "behind": false}, "down_right": {"at": [87, 98], "behind": false}, "right": {"at": [95, 85], "behind": false}, "up_right": {"at": [101, 76], "behind": false}, "up": {"at": [80, 69], "behind": false}},
+        "carrying": {"down": {"at": [61, 92], "behind": false}, "down_right": {"at": [77, 95], "behind": false}, "right": {"at": [86, 85], "behind": false}, "up_right": {"at": [96, 80], "behind": false}, "up": {"at": [83, 72], "behind": false}},
+        "hurt": {"down": {"at": [51, 89], "behind": false}, "down_right": {"at": [64, 96], "behind": false}, "right": {"at": [84, 90], "behind": false}, "up_right": {"at": [103, 86], "behind": false}, "up": {"at": [93, 74], "behind": false}},
+        "carry_walk_1": {"down": {"at": [50, 88], "behind": false}, "down_right": {"at": [46, 99], "behind": false}, "right": {"at": [56, 99], "behind": false}, "up_right": {"at": [83, 105], "behind": false}, "up": {"at": [94, 95], "behind": false}},
+        "carry_walk_2": {"down": {"at": [50, 92], "behind": false}, "down_right": {"at": [52, 102], "behind": false}, "right": {"at": [63, 101], "behind": false}, "up_right": {"at": [89, 103], "behind": false}, "up": {"at": [94, 92], "behind": false}},
+        "carry_walk_3": {"down": {"at": [51, 95], "behind": false}, "down_right": {"at": [58, 104], "behind": false}, "right": {"at": [70, 100], "behind": false}, "up_right": {"at": [95, 99], "behind": false}, "up": {"at": [93, 88], "behind": false}},
+        "carry_walk_4": {"down": {"at": [52, 96], "behind": false}, "down_right": {"at": [65, 103], "behind": false}, "right": {"at": [77, 98], "behind": false}, "up_right": {"at": [100, 94], "behind": false}, "up": {"at": [92, 81], "behind": false}},
+        "carry_walk_5": {"down": {"at": [51, 95], "behind": false}, "down_right": {"at": [59, 103], "behind": false}, "right": {"at": [71, 100], "behind": false}, "up_right": {"at": [96, 99], "behind": false}, "up": {"at": [93, 87], "behind": false}},
+        "carry_walk_6": {"down": {"at": [50, 91], "behind": false}, "down_right": {"at": [50, 101], "behind": false}, "right": {"at": [60, 100], "behind": false}, "up_right": {"at": [87, 104], "behind": false}, "up": {"at": [94, 94], "behind": false}}
+      },
+      "weapons": {
+        "image": "weapons/hunter.png",
+        "cell": [192, 192],
+        "pictures": [
+          {"column": 0, "weapon": "pry_bar", "fits": ["idle", "breathing"], "grip": {"down": [73, 118], "down_right": [78, 128], "right": [90, 126], "up_right": [117, 127], "up": [119, 115]}, "tip": {"down": [72, 144], "down_right": [94, 151], "right": [114, 140], "up_right": [135, 132], "up": [120, 116]}},
+          {"column": 1, "weapon": "pry_bar", "fits": ["strike_1"], "grip": {"down": [78, 69], "down_right": [77, 77], "right": [93, 78], "up_right": [110, 80], "up": [114, 72]}, "tip": {"down": [73, 38], "down_right": [63, 51], "right": [79, 57], "up_right": [104, 63], "up": [119, 56]}},
+          {"column": 2, "weapon": "pry_bar", "fits": ["strike_2"], "grip": {"down": [90, 119], "down_right": [115, 118], "right": [126, 106], "up_right": [125, 94], "up": [102, 88]}, "tip": {"down": [96, 143], "down_right": [137, 136], "right": [151, 114], "up_right": [139, 94], "up": [96, 86]}},
+          {"column": 3, "weapon": "pry_bar", "fits": ["strike_3"], "grip": {"down": [104, 125], "down_right": [122, 119], "right": [117, 109], "up_right": [107, 101], "up": [88, 102]}, "tip": {"down": [125, 146], "down_right": [145, 130], "right": [130, 113], "up_right": [102, 103], "up": [67, 110]}},
+          {"column": 4, "weapon": "nail_gun", "fits": ["pistol"], "grip": {"down": [81, 113], "down_right": [104, 116], "right": [123, 105], "up_right": [132, 95], "up": [111, 85]}, "tip": {"down": [81, 113], "down_right": [116, 114], "right": [139, 97], "up_right": [143, 81], "up": [111, 69]}},
+          {"column": 5, "weapon": "sawn_off", "fits": ["long_gun"], "grip": {"down": [82, 111], "down_right": [97, 115], "right": [113, 108], "up_right": [122, 102], "up": [110, 94]}, "tip": {"down": [82, 121], "down_right": [116, 121], "right": [140, 104], "up_right": [141, 88], "up": [110, 76]}},
+          {"column": 6, "weapon": "rifle", "fits": ["long_gun"], "grip": {"down": [82, 111], "down_right": [97, 115], "right": [113, 108], "up_right": [122, 102], "up": [110, 94]}, "tip": {"down": [82, 127], "down_right": [125, 125], "right": [152, 104], "up_right": [150, 84], "up": [110, 70]}},
+          {"column": 7, "weapon": "pry_bar", "fits": ["carry_walk_1"], "grip": {"down": [74, 112], "down_right": [70, 123], "right": [80, 123], "up_right": [107, 129], "up": [118, 119]}, "tip": {"down": [73, 137], "down_right": [87, 145], "right": [105, 136], "up_right": [125, 134], "up": [119, 120]}},
+          {"column": 8, "weapon": "pry_bar", "fits": ["carry_walk_2"], "grip": {"down": [74, 116], "down_right": [76, 126], "right": [87, 125], "up_right": [113, 127], "up": [118, 116]}, "tip": {"down": [73, 142], "down_right": [93, 148], "right": [112, 138], "up_right": [132, 132], "up": [119, 117]}},
+          {"column": 9, "weapon": "pry_bar", "fits": ["carry_walk_3"], "grip": {"down": [75, 119], "down_right": [82, 128], "right": [94, 124], "up_right": [119, 123], "up": [117, 112]}, "tip": {"down": [74, 144], "down_right": [99, 150], "right": [119, 138], "up_right": [137, 128], "up": [118, 112]}},
+          {"column": 10, "weapon": "pry_bar", "fits": ["carry_walk_4"], "grip": {"down": [76, 120], "down_right": [89, 127], "right": [101, 122], "up_right": [124, 118], "up": [116, 105]}, "tip": {"down": [75, 145], "down_right": [106, 149], "right": [126, 136], "up_right": [143, 122], "up": [117, 106]}},
+          {"column": 11, "weapon": "pry_bar", "fits": ["carry_walk_5"], "grip": {"down": [75, 119], "down_right": [83, 127], "right": [95, 124], "up_right": [120, 123], "up": [117, 111]}, "tip": {"down": [74, 144], "down_right": [100, 150], "right": [119, 138], "up_right": [138, 127], "up": [118, 112]}},
+          {"column": 12, "weapon": "pry_bar", "fits": ["carry_walk_6"], "grip": {"down": [74, 115], "down_right": [74, 125], "right": [84, 124], "up_right": [111, 128], "up": [118, 118]}, "tip": {"down": [73, 140], "down_right": [90, 147], "right": [109, 138], "up_right": [129, 133], "up": [119, 118]}}
         ]
       }
     }
