@@ -24,9 +24,9 @@ use crate::{
         SOLID,
         raster::{COLUMN, Footprint, add_stretch, image_of},
     },
+    body::Above,
     iso::{Layer, Pos, drawn_tile},
     lamps::{Lamps, MAX_LAMPS, Shade},
-    player::Torso,
     ride::{Late, Ride},
     view::{Focus, Mood},
 };
@@ -173,7 +173,7 @@ pub fn map_surroundings(
             Has<Late>,
             &InheritedVisibility,
         ),
-        (Without<Shade>, Without<Torso>),
+        (Without<Shade>, Without<Above>),
     >,
     mut drawn: Local<(Vec<Stamp>, Vec3)>,
 ) {

@@ -4,12 +4,13 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look},
+    body::Above,
     cold::{Exposure, Stage, Warms},
     effects::{Cloud, Particle, Settles, speck},
     ground::Ground,
     iso::{Layer, Nudge, Pos},
     journey::Motion,
-    player::{Player, Torso},
+    player::Player,
     run::{Journey, Run},
     stops::{AtStop, MAP_CORNER},
     strangers::Stranger,
@@ -137,7 +138,8 @@ pub fn thaw(
 pub fn shiver(
     time: Res<Time>,
     run: Res<Run>,
-    mut halves: Query<&mut Transform, Or<(With<Player>, With<Torso>)>>,
+    player: Single<Entity, With<Player>>,
+    mut halves: Query<(&mut Transform, Option<&Above>), Or<(With<Player>, With<Above>)>>,
 ) {
     let every = match Stage::of(run.warmth_share()) {
         Stage::Warm | Stage::Chilled => return,
@@ -146,8 +148,10 @@ pub fn shiver(
     };
     let seconds = time.elapsed_secs();
     if seconds % every < 0.5 && ((seconds * 24.0) as u32).is_multiple_of(2) {
-        for mut half in &mut halves {
-            half.translation.x += 1.0;
+        for (mut half, above) in &mut halves {
+            if above.is_none_or(|above| above.of == *player) {
+                half.translation.x += 1.0;
+            }
         }
     }
 }

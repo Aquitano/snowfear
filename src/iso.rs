@@ -6,6 +6,7 @@ use std::cmp::Ordering;
 use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 
 use crate::{
+    body::Above,
     journey::Motion,
     player::Player,
     relief::{COLUMNS_PER_TILE, GHOST},
@@ -112,11 +113,13 @@ pub fn place_sprites(
         &Layer,
         Option<&Nudge>,
         Has<Late>,
+        Option<&Above>,
         Has<Player>,
         &mut Transform,
         Option<&mut Mesh2d>,
         Option<&mut MeshTag>,
     )>,
+    players: Query<(), With<Player>>,
 ) {
     // The land scrolls in one piece. Rounded one by one, its parts would shiver against each other.
     // It moves on by whole columns, so that the light pass sees it the same way after every step.
@@ -125,7 +128,8 @@ pub fn place_sprites(
         Vec2::Y * (columns - columns.round()) / COLUMNS_PER_TILE,
         0.0,
     );
-    for (pos, layer, nudge, late, is_player, mut transform, mut mesh, tag) in &mut sprites {
+    for (pos, layer, nudge, late, above, is_legs, mut transform, mut mesh, tag) in &mut sprites {
+        let is_player = is_legs || above.is_some_and(|above| players.contains(above.of));
         let shift = match layer {
             _ if layer.is_train() => Vec2::Y * ride.lift(*layer, late),
             _ if is_player => Vec2::ZERO,

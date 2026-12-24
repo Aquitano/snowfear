@@ -1,6 +1,7 @@
 mod arms;
 mod art;
 mod blood;
+mod body;
 mod cold;
 mod controls;
 mod dread;
@@ -282,6 +283,7 @@ fn rules(app: &mut App) {
                     player::dim_own_light,
                     strangers::pose_strangers,
                     arms::pose_guns,
+                    body::dress,
                 )
                     .chain(),
                 (
@@ -329,7 +331,6 @@ fn build_world(
     }
     room::spawn_train(&mut commands, &art);
     player::spawn_player(&mut commands, &art, &run);
-    arms::spawn_in_hand(&mut commands, &art, None);
     scenery::spawn_scenery(&mut commands, &art, &mut run.rng);
     snow::spawn_snow(&mut commands, &art, &mut run.rng);
 }

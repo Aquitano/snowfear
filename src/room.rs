@@ -127,6 +127,8 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
             },
             fixture.at,
             Layer::Train,
+            // Whoever leans on the wall is in front of what hangs there.
+            Nudge(if fixture.tiles.is_empty() { -0.8 } else { 0.0 }),
             fixture.action,
             art.sprite(fixture.look),
         ));

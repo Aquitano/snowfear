@@ -7,7 +7,7 @@ use super::{
     synth::wander,
     waves::{Bed, Room, Sound},
 };
-use crate::{arms::Gun, journey::TOP_SPEED, ride::RAIL_LENGTH};
+use crate::{arms::Gun, art::figures::TWO_STEPS, journey::TOP_SPEED, ride::RAIL_LENGTH};
 
 /// Between the two bogies of a car, in tiles.
 const BOGIES: f32 = 1.5;
@@ -305,7 +305,7 @@ impl Director {
     }
 
     fn walk(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
-        let step = (scene.stride / 2.0) as u32;
+        let step = (scene.stride / (TWO_STEPS / 2.0)) as u32;
         if step != self.step && scene.stride > 0.0 && step > 0 {
             // One foot comes down harder than the other.
             let share = if step.is_multiple_of(2) { 1.0 } else { 0.5 };

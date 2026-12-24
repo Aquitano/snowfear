@@ -13,7 +13,6 @@ use bevy::{
 };
 
 use crate::{
-    art::crew::FINE,
     frost::frost_image,
     iso::{project, to_pixel},
     lamps::{Figures, Lamps, MAX_FIGURES, MAX_LAMPS, choose_shades, gather_figures, gather_lamps},
@@ -214,6 +213,9 @@ struct LightTable;
 /// The quad that shows the lit canvas in the window.
 #[derive(Component)]
 struct Canvas;
+
+/// How many pixels the canvas has for each one of the world, so that people can be drawn more finely.
+const FINE: f32 = 2.0;
 
 /// For a canvas of this many pixels of the world.
 fn canvas_image(size: UVec2) -> Image {

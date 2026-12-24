@@ -1,17 +1,22 @@
 //! Everything that comes at the player. All of them warn before they strike, and whoever hits them in
 //! that moment throws them off their feet.
 
-use bevy::prelude::*;
+use bevy::{platform::collections::HashMap, prelude::*};
 
 use crate::{
     arms::{Gun, bleed_out, spawn_in_hand, spawn_nail},
-    art::{Art, Look, models::FLOOR},
+    art::{
+        Art, Look,
+        figures::{Legs, Pose, Tool},
+        models::FLOOR,
+    },
     blood::{Blood, leave_stain},
+    body::{Stance, legs_under, spawn_above},
     effects::{Effects, Particle, Say, Settles, flash},
     flare::BurningFlare,
     ground::{Ground, Side},
     haunt::Intruder,
-    iso::{Layer, Nudge, Pos, by_place},
+    iso::{Layer, Nudge, Pos},
     journey::Motion,
     learn::Perk,
     loot::{Chance, drop_loot},
@@ -198,6 +203,8 @@ pub struct Stranger {
     has_called: bool,
 }
 
+const STRIDE_PER_TILE: f32 = 2.2;
+const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
 const LOSES_SIGHT: f32 = 14.0;
 const FLARE_FEAR: f32 = 4.4;
@@ -277,16 +284,11 @@ impl Stranger {
             self.mood = Mood::Reeling(0.16);
         }
     }
+}
 
-    pub fn shows_gun(&self) -> bool {
-        matches!(self.breed, Breed::Shooter | Breed::Driver) && self.leap.is_none()
-    }
-
-    pub fn gun(&self) -> Gun {
-        match self.breed {
-            Breed::Driver => Gun::Organ,
-            _ => Gun::Longarm,
-        }
+impl Stranger {
+    pub fn is_leaping(&self) -> bool {
+        self.leap.is_some()
     }
 }
 
@@ -325,7 +327,7 @@ pub fn spawn_stranger(
     } else {
         Layer::NearSide
     };
-    let has_gun = matches!(stranger.breed, Breed::Shooter | Breed::Driver);
+    let has_gun = stranger.breed == Breed::Shooter;
     let entity = commands
         .spawn((
             crate::InRun,
@@ -340,7 +342,7 @@ pub fn spawn_stranger(
         ))
         .id();
     if has_gun {
-        spawn_in_hand(commands, art, Some(entity));
+        spawn_in_hand(commands, art, entity);
     }
     entity
 }
@@ -370,12 +372,14 @@ pub fn choose_wave(rng: &mut fastrand::Rng, mut budget: u32, rank: u32) -> Vec<B
     wave
 }
 
-fn nearest<'a>(places: impl Iterator<Item = &'a Pos>, to: Vec2, within: f32) -> Option<Vec2> {
-    let away = |place: &Pos| place.tile.distance(to);
-    places
-        .filter(|place| away(place) < within)
-        .min_by(|a, b| away(a).total_cmp(&away(b)).then(by_place(a, b)))
-        .map(|place| place.tile)
+/// The way out of the light of all flares around a place, the closest one counting most.
+fn away_from_all<'a>(flares: impl Iterator<Item = &'a Pos>, from: Vec2) -> Option<Vec2> {
+    flares
+        .map(|flare| from - flare.tile)
+        .filter(|away| away.length() < FLARE_FEAR)
+        .map(|away| away.normalize_or(Vec2::X) * (FLARE_FEAR - away.length()))
+        .reduce(|a, b| a + b)
+        .map(|away| away.normalize_or(Vec2::X))
 }
 
 fn is_looked_at(player: &Player, from: Vec2, at: Vec2) -> bool {
@@ -514,7 +518,7 @@ pub fn hunt(
 
         let flare = match other.aboard {
             true => None,
-            false => nearest(flares.iter(), pos.tile, FLARE_FEAR),
+            false => away_from_all(flares.iter(), pos.tile),
         };
         other.think_in -= dt;
         let mut speed = 0.0;
@@ -542,8 +546,8 @@ pub fn hunt(
             }
             Mood::Circling(_) => Mood::Hunting,
             _ if flare.is_some() && other.breed != Breed::Driver => {
-                let flee = pos.tile - flare.unwrap_or(pos.tile);
-                let step = flee.normalize_or(Vec2::X) * 3.4 * dt;
+                let flee = flare.unwrap_or(Vec2::X);
+                let step = flee * 3.4 * dt;
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = flee;
                 other.stride += dt * 8.0;
@@ -802,7 +806,7 @@ pub fn hunt(
                     (way.normalize() + apart).normalize_or_zero() * (speed * dt).min(way.length());
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = way;
-                other.stride += speed * dt * 2.2;
+                other.stride += speed * dt * STRIDE_PER_TILE;
             }
         }
     }
@@ -936,12 +940,55 @@ fn die(
     }
 }
 
+impl Stranger {
+    /// How the ones that look like people stand.
+    fn stance(&self, before: Stance, has_moved: bool) -> Stance {
+        let facing = direction_index(self.facing);
+        let (way, legs) = match has_moved {
+            true => legs_under(facing, facing, self.stride / STRIDE_PER_TILE),
+            false => (facing, Legs::Stand),
+        };
+        let pose = match self.mood {
+            Mood::Reeling(_) => Pose::Hurt,
+            _ if self.leap.is_some() => Pose::Strikes,
+            Mood::Winding(_) => Pose::Draws,
+            Mood::Rushing(..) => Pose::Strikes,
+            _ if self.breed == Breed::Driver => Pose::with(DRIVERS_GUN),
+            _ => Pose::Idle,
+        };
+        Stance {
+            way,
+            legs: if self.leap.is_some() {
+                Legs::Dash
+            } else {
+                legs
+            },
+            facing,
+            pose,
+            tool: Some(match pose {
+                Pose::Pistol | Pose::LongGun => Tool::Gun(DRIVERS_GUN),
+                _ => Tool::Bar,
+            }),
+            ..before
+        }
+    }
+}
+
 pub fn pose_strangers(
+    mut commands: Commands,
     art: Res<Art>,
     run: Res<Run>,
-    mut strangers: Query<(&Stranger, &mut Sprite, &mut bevy::sprite::Anchor)>,
+    mut strangers: Query<(
+        Entity,
+        &Stranger,
+        Option<&mut Stance>,
+        &mut Sprite,
+        &mut bevy::sprite::Anchor,
+    )>,
+    mut strides: Local<HashMap<Entity, f32>>,
 ) {
-    for (other, mut sprite, mut anchor) in &mut strangers {
+    strides.retain(|entity, _| strangers.contains(*entity));
+    for (entity, other, stance, mut sprite, mut anchor) in &mut strangers {
         let frame = match other.mood {
             _ if other.leap.is_some() => 4,
             Mood::Winding(_) | Mood::Rushing(..) if other.breed != Breed::Shooter => 4,
@@ -966,13 +1013,21 @@ pub fn pose_strangers(
             Breed::Walker | Breed::Shooter => Look::Stranger { direction, frame },
             Breed::Crawler => Look::Crawler { direction, frame },
             Breed::Brute => Look::Brute { direction, frame },
-            Breed::Double | Breed::Driver => Look::Survivor {
-                skin: run.skins[usize::from(other.breed == Breed::Driver)],
-                direction,
-                frame,
-                load: 0,
-                bar: true,
-            },
+            Breed::Double | Breed::Driver => {
+                let Some(mut stance) = stance else {
+                    let skin = run.skins[usize::from(other.breed == Breed::Driver)];
+                    commands.entity(entity).insert(Stance::of(skin));
+                    spawn_above(&mut commands, &art, entity);
+                    continue;
+                };
+                let before = strides.insert(entity, other.stride);
+                let has_moved = before.is_some_and(|before| before != other.stride);
+                stance.set_if_neq(Stance {
+                    color,
+                    ..other.stance(*stance, has_moved)
+                });
+                continue;
+            }
         };
         art.repaint(look, color, &mut sprite, &mut anchor);
     }
@@ -993,6 +1048,19 @@ mod tests {
                 assert!(rank >= 2 || !wave.contains(&Breed::Brute));
             }
         }
+    }
+
+    #[test]
+    fn between_two_flares_the_way_out_is_to_the_side() {
+        let flares = [Pos::new(0.0, 0.0, 0.0), Pos::new(4.0, 0.0, 0.0)];
+        let mut at = Vec2::new(2.2, 0.4);
+        for _ in 0..100 {
+            let Some(way) = away_from_all(flares.iter(), at) else {
+                return;
+            };
+            at += way * 0.1;
+        }
+        panic!("still in the light at {at}");
     }
 
     #[test]
