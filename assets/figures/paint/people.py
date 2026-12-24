@@ -429,9 +429,9 @@ class Student(Person):
     FACES = {
         "down": (-7, 0, """
             kakkbkakkbkakk
-            k2k1k2k32k1k2k
-            13kk12331kk231
-            23ik134431ki32
+            kk12k2k32k21kk
+            k1233k11k3321k
+            k233ik33ki332k
             k233234432332k
             k123321123321k
             .k2332222332k.
@@ -439,15 +439,13 @@ class Student(Person):
             ..k12333321k..
             ...kk2222kk..."""),
         "right": (0, 0, """
-            k3k2kkkkkkkk..
-            k32k3k2kk1kk..
-            k21k233kk13k..
-            kk1k1343k243k.
-            .kkk12344344k.
-            .kk112333321k.
-            ..k11223112k..
-            ..kk1122332k..
-            ....kk11221k..
+            ....21kkkkk...
+            ....321kkk2k..
+            ....3322k13k..
+            ....33332344k.
+            ....2333323k..
+            ....1222kk2k..
+            ....k112221k..
             ......kkkkk..."""),
         "up_right": (6, 1, """
             k2k
