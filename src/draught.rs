@@ -69,7 +69,9 @@ pub fn throw_open(
         return;
     };
     let before = std::mem::replace(&mut *left_before, left);
-    let is_due = COMES_WITH_LEFT.iter().any(|at| before > *at && left <= *at);
+    // A new round begins in the middle of a ride, and the last one may have ended in another.
+    let is_same_ride = before - left < 1.0;
+    let is_due = is_same_ride && COMES_WITH_LEFT.iter().any(|at| before > *at && left <= *at);
     if !is_due || run.is_draughty || run.rival.is_hunting() || player.is_threatened {
         return;
     }
