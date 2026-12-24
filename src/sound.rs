@@ -1,13 +1,15 @@
-//! Everything you can hear. All of it is made in code: `synth` holds the tools, `waves` the recipes,
-//! `mix` decides what plays, and a speaker for each platform plays it.
+//! Everything you can hear. `library` holds the recordings, `mix` decides what plays, and a speaker
+//! for each platform plays it.
 
+mod library;
 mod mix;
 #[cfg_attr(target_arch = "wasm32", path = "sound/web.rs")]
 mod speaker;
-mod synth;
-mod waves;
 
-use bevy::prelude::*;
+use std::time::Duration;
+
+use bevy::{platform::time::Instant, prelude::*};
+use serde::Deserialize;
 
 use crate::{
     arms::Gun,
@@ -25,12 +27,12 @@ use crate::{
     train::TRAIN_WIDTH,
     view::{Focus, Mood, Outlook},
 };
+use library::Clip;
 use mix::{Director, Scene, Walker, Work};
 use speaker::Speaker;
-use waves::Sound;
 
 /// Something that makes a sound once. What sounds all the time follows the state of the world.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize)]
 pub enum Cue {
     MenuOpen,
     MenuMove,
@@ -42,6 +44,8 @@ pub enum Cue {
     /// A piece that is put away, and one that goes into the fire.
     Counted,
     Stoked,
+    /// The fire takes the coal.
+    FireFlares,
     /// A piece that lands in something unfinished, and the last one of all.
     DroppedIn,
     Boom,
@@ -98,8 +102,9 @@ pub enum Cue {
     LostBelonging,
     Knocks,
     GlassBreaks,
-    /// The other train, a long way off and beside this one.
+    /// The other train, a long way off, closer, and beside this one.
     HornFar,
+    HornNear,
     Horn,
     /// The whistle of this train.
     Whistle,
@@ -157,6 +162,9 @@ fn limit(x: f32) -> f32 {
 /// Peaks of a busy moment just reach the bend of `limit`.
 const MASTER: f32 = 1.4;
 
+/// What decoding may take from each frame, except that one recording is always finished.
+const WARM_UP: Duration = Duration::from_millis(4);
+
 pub struct SoundPlugin;
 
 impl Plugin for SoundPlugin {
@@ -176,11 +184,15 @@ fn mute(keys: Res<ButtonInput<KeyCode>>, mut volume: ResMut<Volume>) {
     }
 }
 
-/// Makes one sound per frame, so that starting the game does not take longer.
-fn warm_up(mut speaker: NonSendMut<Speaker>, mut made: Local<usize>) {
-    if let Some(sound) = Sound::of_the_world().nth(*made) {
-        speaker.prepare(sound);
-        *made += 1;
+/// Decodes the recordings a few at a time, so that the title page does not wait for them.
+fn warm_up(mut speaker: NonSendMut<Speaker>, mut done: Local<usize>) {
+    let begun = Instant::now();
+    for clip in Clip::all().skip(*done) {
+        speaker.prepare(clip);
+        *done += 1;
+        if begun.elapsed() > WARM_UP {
+            break;
+        }
     }
 }
 
@@ -232,6 +244,10 @@ fn play(
         } else {
             Vec2::X * (TRAIN_WIDTH - at.x)
         },
+        beside: run
+            .rival
+            .place()
+            .map(|place| Vec2::new((place.x - at.x).max(0.0), place.y)),
         sheltered: !aboard && ground.indoors.contains(&at.floor().as_ivec2()),
         storm: motion.storm,
         daylight: daylight(run.hour),
@@ -255,6 +271,7 @@ fn play(
                 away: pos.tile - at,
                 tile: pos.tile,
                 hunting: stranger.is_hunting(),
+                lurking: !stranger.is_hunting() && stranger.can_be_hurt(),
             })
             .collect(),
     };

@@ -1,0 +1,1192 @@
+{
+ "volume": "What the samples are multiplied by. A cue is then as loud as it is meant to be right beside the player. Everything else comes out at one even loudness, because src/sound/mix.rs decides how much of it is heard.",
+ "sounds": [
+  {
+   "sound": {
+    "Cue": {
+     "Shot": "Nailer"
+    }
+   },
+   "name": "shot_nailer",
+   "files": [
+    "shot_nailer_1.flac",
+    "shot_nailer_2.flac",
+    "shot_nailer_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.614,
+   "heard": "A rivet goes off: a hard iron snap with a blast of air, a short crack in the cold."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Shot": "Scattergun"
+    }
+   },
+   "name": "shot_scattergun",
+   "files": [
+    "shot_scattergun_1.flac",
+    "shot_scattergun_2.flac",
+    "shot_scattergun_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.795,
+   "heard": "Both barrels: a wide blow with a deep push and a long roll over the snow."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Shot": "Longarm"
+    }
+   },
+   "name": "shot_longarm",
+   "files": [
+    "shot_longarm_1.flac",
+    "shot_longarm_2.flac",
+    "shot_longarm_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.882,
+   "heard": "One heavy round: a whip crack, a kick in the chest, then the hills answer."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Shot": "Organ"
+    }
+   },
+   "name": "shot_organ",
+   "files": [
+    "shot_organ_1.flac",
+    "shot_organ_2.flac",
+    "shot_organ_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.58,
+   "heard": "One barrel of many: dry and short, so that a held trigger becomes a rattle."
+  },
+  {
+   "sound": {
+    "Cue": "Loads"
+   },
+   "name": "loads",
+   "files": [
+    "loads_1.flac",
+    "loads_2.flac",
+    "loads_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.234,
+   "heard": "A round goes into the breech: a scrape of brass and a small iron stop."
+  },
+  {
+   "sound": {
+    "Cue": "Loaded"
+   },
+   "name": "loaded",
+   "files": [
+    "loaded_1.flac",
+    "loaded_2.flac",
+    "loaded_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.302,
+   "heard": "The lever closes: two heavy clacks of steel. Ready."
+  },
+  {
+   "sound": {
+    "Cue": "Clicks"
+   },
+   "name": "clicks",
+   "files": [
+    "clicks_1.flac",
+    "clicks_2.flac",
+    "clicks_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.246,
+   "heard": "The hammer falls on nothing."
+  },
+  {
+   "sound": {
+    "Cue": "Flesh"
+   },
+   "name": "flesh",
+   "files": [
+    "flesh_1.flac",
+    "flesh_2.flac",
+    "flesh_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.243,
+   "heard": "A round or an edge goes into a body: a dull slap, a wet tear."
+  },
+  {
+   "sound": {
+    "Cue": "Hit"
+   },
+   "name": "hit",
+   "files": [
+    "hit_1.flac",
+    "hit_2.flac",
+    "hit_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.418,
+   "heard": "The pry bar strikes home: iron, bone and weight in one blow."
+  },
+  {
+   "sound": {
+    "Cue": "StrangerFalls"
+   },
+   "name": "stranger_falls",
+   "files": [
+    "stranger_falls_1.flac",
+    "stranger_falls_2.flac",
+    "stranger_falls_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.402,
+   "heard": "It dies: a last breath out of a throat of ice, then the body drops into the snow."
+  },
+  {
+   "sound": {
+    "Cue": "HitsWood"
+   },
+   "name": "hits_wood",
+   "files": [
+    "hits_wood_1.flac",
+    "hits_wood_2.flac",
+    "hits_wood_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.206,
+   "heard": "The bar bites into planks: a dry crack and a hollow box behind it."
+  },
+  {
+   "sound": {
+    "Cue": "HitsCoal"
+   },
+   "name": "hits_coal",
+   "files": [
+    "hits_coal_1.flac",
+    "hits_coal_2.flac",
+    "hits_coal_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.219,
+   "heard": "The bar breaks into coal: brittle, with crumbs that fall."
+  },
+  {
+   "sound": {
+    "Cue": "HitsIron"
+   },
+   "name": "hits_iron",
+   "files": [
+    "hits_iron_1.flac",
+    "hits_iron_2.flac",
+    "hits_iron_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.185,
+   "heard": "Iron on iron: a clank with a cold ring."
+  },
+  {
+   "sound": {
+    "Cue": "Breaks"
+   },
+   "name": "breaks",
+   "files": [
+    "breaks_1.flac",
+    "breaks_2.flac",
+    "breaks_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.297,
+   "heard": "The crate bursts: planks split, boards fly and land in the snow."
+  },
+  {
+   "sound": {
+    "Cue": "Swing"
+   },
+   "name": "swing",
+   "files": [
+    "swing_1.flac",
+    "swing_2.flac",
+    "swing_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.132,
+   "heard": "The bar cuts through the air."
+  },
+  {
+   "sound": "Strain",
+   "name": "strain",
+   "files": [
+    "strain_1.flac",
+    "strain_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.556,
+   "heard": "The pry bar strains against iron or a nailed lid."
+  },
+  {
+   "sound": {
+    "Cue": "Taken"
+   },
+   "name": "taken",
+   "files": [
+    "taken_1.flac",
+    "taken_2.flac",
+    "taken_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.226,
+   "heard": "A piece lands in the pack: soft canvas, a warm wooden note, a grain of metal."
+  },
+  {
+   "sound": {
+    "Cue": "EmberTaken"
+   },
+   "name": "ember_taken",
+   "files": [
+    "ember_taken_1.flac",
+    "ember_taken_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.247,
+   "heard": "A glowing ember flies in: a small warm glint and a breath of fire."
+  },
+  {
+   "sound": {
+    "Cue": "Counted"
+   },
+   "name": "counted",
+   "files": [
+    "counted_1.flac",
+    "counted_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.184,
+   "heard": "A piece is put away: a short knock on the shelf."
+  },
+  {
+   "sound": {
+    "Cue": "Found"
+   },
+   "name": "found",
+   "files": [
+    "found_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.461,
+   "heard": "Something good: a lid gives, and metal glints twice."
+  },
+  {
+   "sound": {
+    "Cue": "PickUp"
+   },
+   "name": "pick_up",
+   "files": [
+    "pick_up_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.281,
+   "heard": "Cloth and strap: something is lifted."
+  },
+  {
+   "sound": {
+    "Cue": "Drop"
+   },
+   "name": "drop",
+   "files": [
+    "drop_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.144,
+   "heard": "Something heavy is set down on the boards."
+  },
+  {
+   "sound": {
+    "Cue": "DroppedIn"
+   },
+   "name": "dropped_in",
+   "files": [
+    "dropped_in_1.flac",
+    "dropped_in_2.flac",
+    "dropped_in_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.207,
+   "heard": "A piece drops into the frame: iron finds its place, a short knock with a note in it."
+  },
+  {
+   "sound": {
+    "Cue": "Boom"
+   },
+   "name": "boom",
+   "files": [
+    "boom_1.flac",
+    "boom_2.flac",
+    "boom_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.649,
+   "heard": "The last piece: a sledge of iron, the floor drops, the whole car rings. It stands."
+  },
+  {
+   "sound": {
+    "Cue": "Stamps"
+   },
+   "name": "stamps",
+   "files": [
+    "stamps_1.flac",
+    "stamps_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.368,
+   "heard": "The press: a lever, the stamp comes down, a new part drops out ringing."
+  },
+  {
+   "sound": {
+    "Cue": "LevelUp"
+   },
+   "name": "level_up",
+   "files": [
+    "level_up_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.424,
+   "heard": "A level: four struck bars that climb, over one low blow. Iron, but warm."
+  },
+  {
+   "sound": {
+    "Cue": "Chalk"
+   },
+   "name": "chalk",
+   "files": [
+    "chalk_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.171,
+   "heard": "Two strokes of chalk on iron."
+  },
+  {
+   "sound": {
+    "Cue": "Stoked"
+   },
+   "name": "stoked",
+   "files": [
+    "stoked_1.flac",
+    "stoked_2.flac",
+    "stoked_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.166,
+   "heard": "A shovel of coal goes through the iron door, the lumps tumble, the fire takes them with a deep breath."
+  },
+  {
+   "sound": {
+    "Cue": "FireFlares"
+   },
+   "name": "fire_flares",
+   "files": [
+    "fire_flares_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.125,
+   "heard": "The fire leaps up in the stove: a low roar that swells and sinks, with sparks."
+  },
+  {
+   "sound": {
+    "Cue": "BoilerWarns"
+   },
+   "name": "boiler_warns",
+   "files": [
+    "boiler_warns_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.26,
+   "heard": "The boiler cries for help: three short shrieks of a steam whistle nobody pulls, over straining iron."
+  },
+  {
+   "sound": {
+    "Cue": "BoilerVents"
+   },
+   "name": "boiler_vents",
+   "files": [
+    "boiler_vents_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.331,
+   "heard": "The valve lets go: a hard blast of steam that sinks away, and the iron creaks as it cools."
+  },
+  {
+   "sound": {
+    "Cue": "BoilerBursts"
+   },
+   "name": "boiler_bursts",
+   "files": [
+    "boiler_bursts_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.503,
+   "heard": "The boiler tears open: iron rips, a blow that takes the breath, then steam and falling plates."
+  },
+  {
+   "sound": {
+    "Cue": "WheelTurns"
+   },
+   "name": "wheel_turns",
+   "files": [
+    "wheel_turns_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.232,
+   "heard": "The regulator wheel: a dry squeak and two teeth of a ratchet."
+  },
+  {
+   "sound": {
+    "Cue": "ValveOpens"
+   },
+   "name": "valve_opens",
+   "files": [
+    "valve_opens_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.256,
+   "heard": "A valve opens and the pipes fill with steam."
+  },
+  {
+   "sound": {
+    "Cue": "LampsCatch"
+   },
+   "name": "lamps_catch",
+   "files": [
+    "lamps_catch_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.511,
+   "heard": "The lamps catch: a click, a small breath of gas, the glass hums."
+  },
+  {
+   "sound": {
+    "Cue": "FireOut"
+   },
+   "name": "fire_out",
+   "files": [
+    "fire_out_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.196,
+   "heard": "The fire dies: a hiss that shrinks to nothing."
+  },
+  {
+   "sound": {
+    "Bed": "Fire"
+   },
+   "name": "stove_loop",
+   "files": [
+    "stove_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.684,
+   "heard": "The stove: a low steady burn, wood and coal ticking."
+  },
+  {
+   "sound": {
+    "Bed": "Steam"
+   },
+   "name": "steam_loop",
+   "files": [
+    "steam_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 1.413,
+   "heard": "The engine at rest: steam leaks and the pump breathes, stroke by stroke."
+  },
+  {
+   "sound": {
+    "Cue": "HornFar"
+   },
+   "name": "horn_far",
+   "files": [
+    "horn_far_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.335,
+   "heard": "A horn, far behind the hills: only the low tones arrive, and the valley holds on to them."
+  },
+  {
+   "sound": {
+    "Cue": "HornNear"
+   },
+   "name": "horn_near",
+   "files": [
+    "horn_near_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.495,
+   "heard": "The same horn, closer now. You can make out the wrong notes in it."
+  },
+  {
+   "sound": {
+    "Cue": "Horn"
+   },
+   "name": "horn",
+   "files": [
+    "horn_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.503,
+   "heard": "The horn of the other train right beside you: seven pipes out of tune, torn at the edges, felt in the stomach."
+  },
+  {
+   "sound": {
+    "Bed": "Beside"
+   },
+   "name": "train_beside_loop",
+   "files": [
+    "train_beside_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.427,
+   "heard": "It runs beside you: the wheels, the joints of the rails, the wind between two trains."
+  },
+  {
+   "sound": {
+    "Cue": "Uncoupled"
+   },
+   "name": "uncoupled",
+   "files": [
+    "uncoupled_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.671,
+   "heard": "The coupling is cut: the pin jumps out, the iron jaws let go, the hoses blow off and the car falls behind."
+  },
+  {
+   "sound": {
+    "Cue": "Lurch"
+   },
+   "name": "lurch",
+   "files": [
+    "lurch_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.285,
+   "heard": "The car is thrown over the points: a knock from below, the frame groans, everything on the shelves jumps."
+  },
+  {
+   "sound": {
+    "Cue": "Leaps"
+   },
+   "name": "leaps",
+   "files": [
+    "leaps_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.275,
+   "heard": "A jump: cloth snaps, a foot pushes off."
+  },
+  {
+   "sound": {
+    "Cue": "Lands"
+   },
+   "name": "lands",
+   "files": [
+    "lands_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.269,
+   "heard": "Boots and weight come down hard."
+  },
+  {
+   "sound": "StrangerLurks",
+   "name": "stranger_lurks",
+   "files": [
+    "stranger_lurks_1.flac",
+    "stranger_lurks_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.504,
+   "heard": "Somebody stands in the dark and breathes too slowly. Ice creaks where he leans on it."
+  },
+  {
+   "sound": {
+    "Bed": "Rasp"
+   },
+   "name": "rasp_loop",
+   "files": [
+    "rasp_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.891,
+   "heard": "It is close and it has seen you: breath through a frozen throat, in and out, never twice the same."
+  },
+  {
+   "sound": "StrangerNotices",
+   "name": "stranger_notices",
+   "files": [
+    "stranger_notices_1.flac",
+    "stranger_notices_2.flac",
+    "stranger_notices_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.347,
+   "heard": "It has seen you: a rattle climbs in its throat and breaks off."
+  },
+  {
+   "sound": "StrangerReaches",
+   "name": "stranger_reaches",
+   "files": [
+    "stranger_reaches_1.flac",
+    "stranger_reaches_2.flac",
+    "stranger_reaches_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.32,
+   "heard": "He strikes: breath forced out of a stiff throat, joints that crack like ice, an arm that cuts the air."
+  },
+  {
+   "sound": "StrangerStep",
+   "name": "stranger_step",
+   "files": [
+    "stranger_step_1.flac",
+    "stranger_step_2.flac",
+    "stranger_step_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.417,
+   "heard": "One of them walks: a slow, dragging weight in the snow."
+  },
+  {
+   "sound": {
+    "Cue": "Roars"
+   },
+   "name": "roars",
+   "files": [
+    "roars_1.flac",
+    "roars_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.349,
+   "heard": "The big one: a roar from a chest like a boiler. You feel it before you understand it."
+  },
+  {
+   "sound": {
+    "Cue": "Grabbed"
+   },
+   "name": "grabbed",
+   "files": [
+    "grabbed_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.386,
+   "heard": "Hands close on you: cloth tears tight, a growl at your ear."
+  },
+  {
+   "sound": {
+    "Cue": "CopyRises"
+   },
+   "name": "copy_rises",
+   "files": [
+    "copy_rises_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.327,
+   "heard": "The thing that was a stove or a crate gets up: wood bends into bone."
+  },
+  {
+   "sound": {
+    "Cue": "CopyBurns"
+   },
+   "name": "copy_burns",
+   "files": [
+    "copy_burns_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.228,
+   "heard": "The copy burns: fire takes it, and it screams like steam."
+  },
+  {
+   "sound": {
+    "Cue": "LostBelonging"
+   },
+   "name": "lost_belonging",
+   "files": [
+    "lost_belonging_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.513,
+   "heard": "Something of yours is gone: wood gives way with a sad, low knock."
+  },
+  {
+   "sound": {
+    "Cue": "Knocks"
+   },
+   "name": "knocks",
+   "files": [
+    "knocks_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.353,
+   "heard": "Somebody knocks on the window of a moving train. Three times, not in a hurry."
+  },
+  {
+   "sound": {
+    "Cue": "GlassBreaks"
+   },
+   "name": "glass_breaks",
+   "files": [
+    "glass_breaks_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.434,
+   "heard": "The window goes: a crack, then a rain of pieces."
+  },
+  {
+   "sound": "SnowStep",
+   "name": "snow_step",
+   "files": [
+    "snow_step_1.flac",
+    "snow_step_2.flac",
+    "snow_step_3.flac",
+    "snow_step_4.flac"
+   ],
+   "loop": false,
+   "volume": 0.427,
+   "heard": "A boot goes through the crust and presses the snow together: crunch, then a dry squeak."
+  },
+  {
+   "sound": "FloorStep",
+   "name": "floor_step",
+   "files": [
+    "floor_step_1.flac",
+    "floor_step_2.flac",
+    "floor_step_3.flac",
+    "floor_step_4.flac"
+   ],
+   "loop": false,
+   "volume": 0.465,
+   "heard": "A boot on the boards of the car, hollow underneath."
+  },
+  {
+   "sound": {
+    "Cue": "StepOut"
+   },
+   "name": "step_out",
+   "files": [
+    "step_out_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.339,
+   "heard": "The door slides, the wind comes in, your boots land in the snow."
+  },
+  {
+   "sound": {
+    "Cue": "StepIn"
+   },
+   "name": "step_in",
+   "files": [
+    "step_in_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.339,
+   "heard": "Up onto the boards, the door shuts, the wind stays outside."
+  },
+  {
+   "sound": {
+    "Cue": "Dashes"
+   },
+   "name": "dashes",
+   "files": [
+    "dashes_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.156,
+   "heard": "A quick lunge: coat and boots."
+  },
+  {
+   "sound": "Heartbeat",
+   "name": "heartbeat",
+   "files": [
+    "heartbeat_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.327,
+   "heard": "Your heart, slow with cold."
+  },
+  {
+   "sound": "Shiver",
+   "name": "shiver",
+   "files": [
+    "shiver_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.822,
+   "heard": "Your own breath shakes."
+  },
+  {
+   "sound": {
+    "Cue": "Collapse"
+   },
+   "name": "collapse",
+   "files": [
+    "collapse_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.378,
+   "heard": "You go down: knees, then body, and the sound of the world closes."
+  },
+  {
+   "sound": {
+    "Bed": "Wind"
+   },
+   "name": "wind_loop",
+   "files": [
+    "wind_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.653,
+   "heard": "Open snow: a cold wind that never quite rests, with fine ice in it."
+  },
+  {
+   "sound": {
+    "Bed": "FarWind"
+   },
+   "name": "far_wind_loop",
+   "files": [
+    "far_wind_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.61,
+   "heard": "The wind on the other side: lower, and never in step with the first one."
+  },
+  {
+   "sound": {
+    "Bed": "Howl"
+   },
+   "name": "storm_loop",
+   "files": [
+    "storm_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.442,
+   "heard": "The storm: the wind screams in the wires and throws ice."
+  },
+  {
+   "sound": {
+    "Bed": "MuffledWind"
+   },
+   "name": "muffled_wind_loop",
+   "files": [
+    "muffled_wind_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.525,
+   "heard": "The same wind from inside: it leans on the walls of the car."
+  },
+  {
+   "sound": "FarIce",
+   "name": "far_ice",
+   "files": [
+    "far_ice_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.305,
+   "heard": "The lake cracks, a long way off: a snap, and a tone that falls and falls through the ice."
+  },
+  {
+   "sound": {
+    "Bed": "Rumble"
+   },
+   "name": "rumble_loop",
+   "files": [
+    "rumble_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.582,
+   "heard": "Inside the moving car: the floor hums, tons of iron roll underneath."
+  },
+  {
+   "sound": {
+    "Bed": "Wheels"
+   },
+   "name": "wheels_loop",
+   "files": [
+    "wheels_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.596,
+   "heard": "Steel wheels on steel rails, close."
+  },
+  {
+   "sound": {
+    "Bed": "Tunnel"
+   },
+   "name": "tunnel_loop",
+   "files": [
+    "tunnel_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.661,
+   "heard": "The tunnel throws everything back: a roaring pipe of stone."
+  },
+  {
+   "sound": {
+    "Bed": "Brakes"
+   },
+   "name": "brakes_loop",
+   "files": [
+    "brakes_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.447,
+   "heard": "The brakes bite: rusty steel sings."
+  },
+  {
+   "sound": {
+    "Joint": "Car"
+   },
+   "name": "joint_car",
+   "files": [
+    "joint_car_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.562,
+   "heard": "A rail joint from inside: a double knock through the floor."
+  },
+  {
+   "sound": {
+    "Joint": "Open"
+   },
+   "name": "joint_open",
+   "files": [
+    "joint_open_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.531,
+   "heard": "A rail joint from outside: steel on steel."
+  },
+  {
+   "sound": {
+    "Joint": "Tunnel"
+   },
+   "name": "joint_tunnel",
+   "files": [
+    "joint_tunnel_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.596,
+   "heard": "A rail joint in the tunnel: the walls repeat it."
+  },
+  {
+   "sound": "Halt",
+   "name": "halt",
+   "files": [
+    "halt_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.398,
+   "heard": "The train stops: the cars run up on each other, then the brakes breathe out."
+  },
+  {
+   "sound": "Depart",
+   "name": "depart",
+   "files": [
+    "depart_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.513,
+   "heard": "The train pulls: the slack goes out of the couplings, car by car."
+  },
+  {
+   "sound": "TunnelMouth",
+   "name": "tunnel_mouth",
+   "files": [
+    "tunnel_mouth_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.38,
+   "heard": "The tunnel swallows the train: a blow of air against the walls."
+  },
+  {
+   "sound": {
+    "Cue": "Whistle"
+   },
+   "name": "whistle",
+   "files": [
+    "whistle_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.277,
+   "heard": "The whistle of your own train: two clear pipes and a sigh of steam. A friendly sound."
+  },
+  {
+   "sound": "Creak",
+   "name": "creak",
+   "files": [
+    "creak_1.flac",
+    "creak_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.412,
+   "heard": "The car works in the cold: a board or a beam complains."
+  },
+  {
+   "sound": "Pipe",
+   "name": "pipe",
+   "files": [
+    "pipe_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.452,
+   "heard": "A pipe ticks as it cools."
+  },
+  {
+   "sound": "Ember",
+   "name": "ember",
+   "files": [
+    "ember_1.flac",
+    "ember_2.flac",
+    "ember_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.785,
+   "heard": "A spark cracks in the fire."
+  },
+  {
+   "sound": {
+    "Cue": "DoorGives"
+   },
+   "name": "door_gives",
+   "files": [
+    "door_gives_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.38,
+   "heard": "A door breaks open: the lock tears out of the wood."
+  },
+  {
+   "sound": {
+    "Cue": "CarOpens"
+   },
+   "name": "car_opens",
+   "files": [
+    "car_opens_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.311,
+   "heard": "A new car of the train opens: bolts draw back, a heavy door rolls, cold iron air behind it."
+  },
+  {
+   "sound": {
+    "Cue": "FlareLit"
+   },
+   "name": "flare_lit",
+   "files": [
+    "flare_lit_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.353,
+   "heard": "You tear the cap off a flare: a scratch, then it spits and roars."
+  },
+  {
+   "sound": {
+    "Bed": "Flare"
+   },
+   "name": "flare_loop",
+   "files": [
+    "flare_loop_1.flac"
+   ],
+   "loop": true,
+   "volume": 0.891,
+   "heard": "A flare burns in the snow: a sharp, spitting hiss."
+  },
+  {
+   "sound": {
+    "Cue": "RadioSpeaks"
+   },
+   "name": "radio_speaks",
+   "files": [
+    "radio_speaks_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.071,
+   "heard": "The radio wakes: a click and static, no voice."
+  },
+  {
+   "sound": {
+    "Cue": "MenuOpen"
+   },
+   "name": "menu_open",
+   "files": [
+    "menu_open_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.065,
+   "heard": "A page of the logbook turns."
+  },
+  {
+   "sound": {
+    "Cue": "MenuMove"
+   },
+   "name": "menu_move",
+   "files": [
+    "menu_move_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.055,
+   "heard": "A fingertip on wood."
+  },
+  {
+   "sound": {
+    "Cue": "MenuConfirm"
+   },
+   "name": "menu_confirm",
+   "files": [
+    "menu_confirm_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.096,
+   "heard": "A stamp on paper: yes."
+  },
+  {
+   "sound": {
+    "Cue": "MenuRefuse"
+   },
+   "name": "menu_refuse",
+   "files": [
+    "menu_refuse_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.082,
+   "heard": "Two dull knocks: no."
+  },
+  {
+   "sound": {
+    "Cue": "MenuClose"
+   },
+   "name": "menu_close",
+   "files": [
+    "menu_close_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.048,
+   "heard": "The book shuts."
+  },
+  {
+   "sound": {
+    "Cue": "LookAt"
+   },
+   "name": "look_at",
+   "files": [
+    "look_at_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.118,
+   "heard": "You bend closer: a rustle of the coat."
+  }
+ ]
+}

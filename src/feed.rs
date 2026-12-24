@@ -257,6 +257,9 @@ pub fn fly(
             Lands::In(Mouth::Fire) => {
                 run.stoke(piece.loot == Loot::Coal);
                 cues.write(By(Cue::Stoked, piece.pitch));
+                if piece.loot == Loot::Coal {
+                    cues.write(by(Cue::FireFlares));
+                }
                 effects.jolt(1.0);
                 let hot = Color::srgb(1.0, 0.6, 0.2);
                 spray(&mut commands, &art, at, Layer::Train, hot, 7);
