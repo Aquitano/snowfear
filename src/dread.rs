@@ -98,6 +98,9 @@ const BEHIND: f32 = 0.45;
 /// How high over the floor it stands, so that its eyes are under the rail of the windows.
 const STANDS_AT: f32 = 13.0;
 
+/// The luck above which a tunnel does not end.
+const SWALLOWED_ABOVE: f32 = 0.6;
+
 /// What is still to come on this ride.
 #[derive(Resource, Default, Debug)]
 pub struct Dread {
@@ -111,6 +114,11 @@ impl Dread {
     /// Decides in the dark of a tunnel what the rest of the ride is like. Most rides are quiet.
     pub fn pass_tunnel(&mut self, run: &mut Run) {
         let luck = run.rng.f32();
+        let is_wanted = std::mem::take(&mut run.tries.wants_throat);
+        if is_wanted || run.can_be_swallowed() && luck > SWALLOWED_ABOVE {
+            run.swallow();
+            return;
+        }
         match run.trips {
             0..=2 => {}
             5.. if luck < 0.12 => self.double_in = Some(0.4),

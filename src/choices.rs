@@ -98,6 +98,8 @@ impl MenuKind {
                 Choice::Try(Try::Visitors),
                 Choice::Try(Try::Rival),
                 Choice::Try(Try::Haunt),
+                Choice::Try(Try::Throat),
+                Choice::Try(Try::Rider),
                 Choice::Try(Try::Window),
                 Choice::Try(Try::FireOut),
                 Choice::Try(Try::Night),

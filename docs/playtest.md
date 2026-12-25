@@ -151,6 +151,15 @@ From the fourth stop on the page of routes has a third way, once in a round, dra
 - Within the hall the core burns up to 8 a second out of the scale of the gauge, at most 70. No fire brings that back, only time: 1 in 7 seconds. The case burns 0.3 a second.
 - The locker in the laboratory has a counter. At home it ticks within 7 tiles of what has got aboard.
 
+## From the middle of a round on
+
+Not more than one at a time of each kind, and some stops of rest between two of the same. Each has a row under "Make something happen".
+
+| Kind | What you notice | What it costs | How to end it |
+| --- | --- | --- | --- |
+| Tunnel, from the fifth stop on | It does not end. The same lamp comes by again and again, with somebody who holds it, each time a step nearer to the side door. The stop comes no closer | The fire burns on. At the fifth time it is aboard, and it moves only while you look away | Go slowly. On the low notch it falls behind, two steps each time, and a train that stands leaves it there too. Driving faster brings it sooner |
+| Rider, from the fourth stop on | It comes in on the back of somebody who was outside for a while. They do not get warm beside a good fire and hear a second breath. A friend sees it all the time, who carries it never does. Alone one sees it for a moment now and then | 1.3 warmth a second, aboard too, down to 15 of 100 | A friend strikes it off. Or turn your back to the stove, or to a flare, for 2.4 s. It falls down as a crawler |
+
 ## For testing
 
 The debug build (`mise run play-debug`, `mise run web-debug`) has a page for trying things out behind T and the pause: `src/tryout.rs`. On its title page, 2 starts after four stops with the first gun and the Infirmary won, and with enough in the stores for the radiator of the Armoury. 3 starts with the Armoury won too, scattergun, tin and coat, on a ride on which the other train is already near.

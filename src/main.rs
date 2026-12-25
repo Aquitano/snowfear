@@ -41,6 +41,7 @@ mod player;
 mod playthrough;
 mod relief;
 mod ride;
+mod rider;
 mod rime;
 mod rival;
 mod room;
@@ -57,6 +58,7 @@ mod steps;
 mod stops;
 mod strangers;
 mod things;
+mod throat;
 mod traces;
 mod train;
 mod tryout;
@@ -293,6 +295,7 @@ fn lay_out_steps(app: &mut App) {
     let arms = each(app, "arms", || {
         (
             arms::swing,
+            rider::strike_off,
             arms::change_hands,
             arms::shoot,
             flare::throw_flare,
@@ -307,6 +310,7 @@ fn lay_out_steps(app: &mut App) {
             cold::feel_the_cold,
             station::feel,
             rime::tick,
+            rider::ride,
         )
             .chain()
     });
@@ -359,6 +363,7 @@ fn lay_out_steps(app: &mut App) {
                     rival::pull_up,
                     rival::tear_up_snow,
                     rival::speak,
+                    throat::go_round,
                     dread::haunt_the_ride,
                     dread::knock,
                     draught::throw_open,
@@ -382,7 +387,7 @@ fn lay_out_steps(app: &mut App) {
             Step,
             (
                 journey::travel.run_if(not(in_state(Screen::Over))),
-                ride::feel_the_rails,
+                (ride::feel_the_rails, throat::show_the_lamp).chain(),
                 (room::arrange_belongings, feed::take_the_blow).chain(),
                 room::swing_lamps,
                 (
@@ -413,6 +418,7 @@ fn lay_out_steps(app: &mut App) {
                     bodies::pose_falling,
                     rival::pose_prisoners,
                     body::dress,
+                    rider::show,
                 )
                     .chain(),
                 (

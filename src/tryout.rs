@@ -40,6 +40,8 @@ pub enum Try {
     Visitors,
     Rival,
     Haunt,
+    Throat,
+    Rider,
     Window,
     FireOut,
     Night,
@@ -65,6 +67,8 @@ impl Try {
             Try::Visitors => "I stay too long",
             Try::Rival => "The other train",
             Try::Haunt => "Something gets aboard",
+            Try::Throat => "The tunnel does not end",
+            Try::Rider => "Something is on my back",
             Try::Window => "The wind opens a window",
             Try::FireOut => "The fire goes out",
             Try::Night => "Night falls",
@@ -81,6 +85,8 @@ pub struct Tries {
     pub is_unhurt: bool,
     /// The next chance is the wind's.
     pub wants_window: bool,
+    /// The next tunnel does not end.
+    pub wants_throat: bool,
     foes: usize,
 }
 
@@ -233,15 +239,28 @@ pub fn try_out(
             Try::Visitors => {
                 say.write(Say::new("They only come to a stop."));
             }
-            Try::Rival | Try::Window if run.is_docked() => {
+            Try::Rival | Try::Window | Try::Throat if run.is_docked() => {
                 say.write(Say::new("That needs a ride. Drive off first."));
             }
             Try::Rival => {
                 if let Journey::Leg { left, .. } = &mut run.journey {
                     *left = left.max(TIME_TO_COME);
                 }
+                // It does not come through a tunnel.
+                run.throat = None;
+                motion.tunnel = None;
                 run.rival.is_called = true;
             }
+            Try::Throat => {
+                if let Journey::Leg { left, .. } = &mut run.journey {
+                    *left = left.max(TIME_TO_COME);
+                }
+                // Only a train that drives gets there.
+                run.fire = Fire::burning(run.most_fuel());
+                run.tries.wants_throat = true;
+                motion.meet_a_tunnel();
+            }
+            Try::Rider => run.saddle(),
             Try::Window => run.tries.wants_window = true,
             Try::Haunt => {
                 // In a cold car there is nowhere to hide.

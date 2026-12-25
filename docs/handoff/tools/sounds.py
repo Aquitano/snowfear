@@ -334,6 +334,37 @@ def power_dies():
     finish("power_dies", -14, hall(layer((0, 1, thud(48, 0.2)), (0, 0.6, hum), *relays), 1.6, 2600, 0.25))
 
 
+def throat():
+    # A lamp on a wire and somebody's breath, drawn past the open side of a car.
+    takes = []
+    for n, hz in enumerate([196.0, 185.0], 1):
+        t = clock(2.6)
+        falls = hz * (1.06 - 0.12 / (1 + np.exp(-(t - 1.2) / 0.12)))
+        hum = np.sin(2 * np.pi * np.cumsum(falls) / RATE) + 0.4 * np.sin(4.02 * np.pi * np.cumsum(falls) / RATE)
+        near = np.exp(-(((t - 1.2) / 0.42) ** 2))
+        breath = np.interp(np.linspace(0, 1, len(t)), np.linspace(0, 1, len(recording("shiver_1"))), recording("shiver_1"))
+        air = hiss(110 + n, 2.6, 220, 1400, lambda t: np.exp(-(((t - 1.2) / 0.35) ** 2)))
+        takes.append(hall(layer((0, 0.7, hum * near), (0, 0.8, air), (0, 0.5, breath * near)), 1.6, 1800, 0.35))
+    finish("lamp_passes", -19, *takes)
+    out = hiss(120, 2.4, 90, 2400, lambda t: swell(t, 2.4) ** 2)
+    finish("throat_opens", -15, hall(layer((0, 1, out), (0.9, 0.8, thud(52, 0.2))), 2.0, 2200, 0.3))
+
+
+def rider():
+    # Right behind the ear: in, held, and out again, lower than anybody breathes.
+    takes = []
+    for n, rate in enumerate([0.62, 0.55], 1):
+        breath = between(recording("shiver_1", rate=rate), 160, 3800, 2)
+        t = np.arange(len(breath)) / RATE
+        rattle = 1 - 0.5 * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * (23 + 3 * n) * t)))
+        takes.append(layer((0, 1, breath * rattle * swell(t, t[-1])), (0.1, 0.25, hiss(130 + n, 0.9, 300, 1100, lambda t: swell(t, 0.9)))))
+    finish("rider_breathes", -23, *takes)
+    fat = hiss(140, 1.9, 1800, 9000, lambda t: swell(t, 1.9) ** 0.6 * (0.6 + 0.4 * noise(141, len(t) // 400 + 1).repeat(400)[: len(t)]))
+    finish("rider_burns", -21, layer((0, 1, fat), (0.05, 0.4, recording("shiver_1", rate=1.5))))
+    cry = recording("roars_1", rate=1.7)
+    finish("rider_falls", -14, layer((0, 1, cry), (0.18, 0.9, recording("flesh_2")), (0.2, 0.8, thud(70, 0.08))))
+
+
 if __name__ == "__main__":
-    for make in (pieces, built, hurt, bag, ice, radiator, rest, counts, alarm, power_dies):
+    for make in (pieces, built, hurt, bag, ice, radiator, rest, counts, alarm, power_dies, throat, rider):
         make()

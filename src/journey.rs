@@ -93,6 +93,12 @@ impl Motion {
         self.darkness > 0.5
     }
 
+    /// The mouth of a tunnel comes into view far ahead.
+    pub fn meet_a_tunnel(&mut self) {
+        self.tunnel = Some(TUNNEL_FROM);
+        self.is_past_the_middle = false;
+    }
+
     /// How far inside the tunnel a place is, 0 to 1.
     fn darkness_at(&self, y: f32) -> f32 {
         let Some(mouth) = self.tunnel else { return 0.0 };
@@ -170,7 +176,8 @@ pub fn travel(
         return;
     };
     let before = motion.stop_offset;
-    let is_held_up = run.rival.phase.is_some();
+    // Neither beside the other train nor in a tunnel without an end does the stop come closer.
+    let is_held_up = run.rival.phase.is_some() || run.throat.is_some();
     ground.is_door_open = run.is_docked();
     match run.journey {
         Journey::Docked(_) => {
@@ -212,7 +219,7 @@ pub fn travel(
         _ => {
             let wanted = TOP_SPEED
                 * match run.journey {
-                    Journey::Leg { left, .. } if !is_held_up => pace(&run, left),
+                    Journey::Leg { left, .. } if run.rival.phase.is_none() => pace(&run, left),
                     _ => 1.0,
                 };
             let pull = if motion.speed < COUPLINGS_TIGHT_AT {
@@ -286,6 +293,7 @@ pub fn why_no_rest(run: &Run, player: &Player) -> Option<&'static str> {
         _ if run.rival.is_heard() => "Not with that horn behind you",
         _ if run.me.is_wounded => "Burn the wound shut first",
         _ if run.is_draughty => "Shut the window first",
+        _ if run.throat.is_some() => "Not in this tunnel",
         Some(left) if lasts >= left.min(RESTS_UNTIL) => return None,
         _ => FIRE_IS_LOW,
     })
@@ -394,8 +402,7 @@ fn step_leg(
     if is_the_place && !run.rival.is_hunting() {
         let is_the_first = run.tunnels == 0 && run.trips > 0;
         if is_the_first || run.rng.f32() < TUNNELS {
-            motion.tunnel = Some(TUNNEL_FROM);
-            motion.is_past_the_middle = false;
+            motion.meet_a_tunnel();
         }
     }
     if after > 0.0 {

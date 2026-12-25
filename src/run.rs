@@ -9,9 +9,11 @@ use crate::{
     haunt::{Haunt, Intruder},
     learn::{Card, Perk, Recipe},
     legacy::Legacy,
+    rider::Rider,
     rival::Rival,
     station::Station,
     stops::Stop,
+    throat::Throat,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
     tryout::Tries,
     visitors::Visitors,
@@ -152,6 +154,8 @@ pub struct Person {
     pub is_out: bool,
     /// Lies there until the other one comes, and what of.
     pub fallen: Option<Ending>,
+    /// What sits on their back.
+    pub rider: Option<Rider>,
 }
 
 impl Default for Person {
@@ -171,6 +175,7 @@ impl Default for Person {
             dose: 0.0,
             is_out: false,
             fallen: None,
+            rider: None,
         }
     }
 }
@@ -322,6 +327,11 @@ pub struct Run {
     pub intruder: Option<Intruder>,
     /// What it did last time, so that the next one does something else.
     pub last_haunt: Option<Haunt>,
+    /// The tunnel that does not end, while the train is in it, and the trip on which that was last.
+    pub throat: Option<Throat>,
+    pub swallowed_on: Option<u32>,
+    /// The trip on which something last got on somebody's back.
+    pub ridden_on: Option<u32>,
     pub belongings: Vec<Belonging>,
     next_id: u32,
     /// Brought home and not put anywhere yet.
@@ -397,6 +407,9 @@ impl Run {
             rival: Rival::new(legacy),
             intruder: None,
             last_haunt: None,
+            throat: None,
+            swallowed_on: None,
+            ridden_on: None,
             belongings: vec![Belonging {
                 id: 0,
                 kind: Kind::Stove,
