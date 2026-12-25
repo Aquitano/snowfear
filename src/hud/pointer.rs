@@ -1,10 +1,6 @@
 //! The mouse on the interface. Everything that shows a key can be clicked, which presses that key.
 
-use bevy::{
-    input::mouse::{MouseScrollUnit, MouseWheel},
-    prelude::*,
-    window::PrimaryWindow,
-};
+use bevy::{prelude::*, window::PrimaryWindow};
 
 use super::{
     Cap,
@@ -96,27 +92,11 @@ pub fn point_at_page(
     window: Single<&Window, With<PrimaryWindow>>,
     buttons: Res<ButtonInput<MouseButton>>,
     mut moves: MessageReader<CursorMoved>,
-    mut wheel: MessageReader<MouseWheel>,
     picks: Query<(&Pick, &ComputedNode, &UiGlobalTransform)>,
     sheet: Option<Single<(&ComputedNode, &UiGlobalTransform), With<Sheet>>>,
     mut mouse: ResMut<Mouse>,
     mut open_for: Local<f32>,
-    mut turned: Local<f32>,
 ) {
-    /// A browser counts pixels, and this many of them are a row.
-    const PIXELS_PER_ROW: f32 = 40.0;
-    for turn in wheel.read() {
-        *turned -= match turn.unit {
-            MouseScrollUnit::Line => turn.y,
-            MouseScrollUnit::Pixel => turn.y / PIXELS_PER_ROW,
-        };
-    }
-    let scroll = turned.trunc();
-    *turned = if sheet.is_some() {
-        *turned - scroll
-    } else {
-        0.0
-    };
     *open_for = match sheet {
         Some(_) => *open_for + time.delta_secs(),
         None => 0.0,
@@ -133,7 +113,6 @@ pub fn point_at_page(
                 .map(|(pick, ..)| pick.0)
         }),
         clicked,
-        scroll: scroll as i32,
         beside: at.zip(sheet).is_some_and(|(at, sheet)| {
             let (node, place) = *sheet;
             !node.contains_point(*place, at)

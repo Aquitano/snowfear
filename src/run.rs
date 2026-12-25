@@ -664,6 +664,14 @@ impl Run {
         if !recipe.can_be_repeated() && !self.has_made(recipe) {
             self.made.push(recipe);
         }
+        // Nobody makes a second one, so its pieces come back off the bench.
+        let is_laid_out = |job: Job| job.recipe == recipe && !recipe.can_be_repeated();
+        if self.job(recipe.bench()).is_some_and(is_laid_out)
+            && let Some(job) = self.job_mut(recipe.bench()).take()
+        {
+            self.wood += job.paid.wood;
+            self.scrap += job.paid.scrap;
+        }
         self.reach_goal(Wish::Make(recipe));
         if let Some(part) = recipe.part() {
             self.loose.push(part);
@@ -683,6 +691,11 @@ impl Run {
                 }
             }
         }
+    }
+
+    /// The train stands dead at the beginning, and only the first coal goes on with it.
+    pub fn is_waking(&self) -> bool {
+        self.trips == 0 && self.fire.awake == 0.0
     }
 
     /// Something new that can be built. Says whether it is news.
@@ -858,6 +871,17 @@ mod tests {
         assert_eq!((whole, paid.scrap), (cost, cost.scrap / 2));
         assert!(!(0..9).any(|_| run.crack(press.id)), "not even a blueprint");
         assert_eq!(run.project(Socket::Thing(press.id)), Some((whole, paid)));
+    }
+
+    #[test]
+    fn a_gun_that_is_found_takes_its_blueprint_off_the_bench() {
+        let mut run = run();
+        (run.wood, run.scrap) = (0, 0);
+        run.lay_out(Recipe::Scattergun);
+        run.pay(Socket::Job(Kind::Workbench), Loot::Wood);
+        run.finish_recipe(Recipe::Scattergun);
+        assert_eq!(run.job(Kind::Workbench), None);
+        assert_eq!((run.wood, run.goal), (1, None));
     }
 
     #[test]

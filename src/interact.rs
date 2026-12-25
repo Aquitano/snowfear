@@ -8,7 +8,7 @@ use crate::{
     blood::{StoveWork, stove_work},
     controls::{Button, Controls},
     effects::{Effects, Gain, Say, spray},
-    feed::{Flying, Lands, Mouth, next_piece, throw},
+    feed::{Feeding, Flying, Lands, Mouth, next_piece, throw},
     fire::{Notch, steam},
     furnish::{ARM, Placing},
     goal::{Group, Wish},
@@ -352,7 +352,7 @@ pub fn pick_target(
         && player.leap.is_none()
         && !controls.is_firing()
         && (is_at_work || !is_met);
-    let is_waking = run.trips == 0 && run.fire.awake == 0.0;
+    let is_waking = run.is_waking();
     let item_of = |entity: Entity| items.get(entity).ok();
     let is_same = |entity: Entity, action: Action, target: &Target| {
         action == target.action.unwrap_or(action)
@@ -452,6 +452,7 @@ pub fn use_target(
     mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
+    feeding: Res<Feeding>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut gains: MessageWriter<Gain>,
@@ -507,18 +508,19 @@ pub fn use_target(
         return;
     }
     match action {
+        Action::Bench | Action::Press if feeding.is_resting() => {}
         Action::RouteTable => {
-            menu.open(MenuKind::Routes, &run);
+            menu.open(MenuKind::Routes);
             cues.write(by(Cue::MenuOpen));
         }
         Action::Bench => {
             player.reach = 0.3;
-            menu.open(MenuKind::Craft, &run);
+            menu.open(MenuKind::Craft);
             let group = match target.kind {
                 Some(Kind::Stand) => Group::Gear,
                 _ => Group::Weapons,
             };
-            menu.go_to(run.first_of(group));
+            menu.cursor = run.first_of(group);
             cues.write(by(Cue::MenuOpen));
         }
         Action::Regulator => {

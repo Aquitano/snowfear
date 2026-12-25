@@ -11,14 +11,12 @@ use super::{
 };
 use crate::{
     art::{Art, icons::SIDE},
-    menu::{Menu, MenuKind, MenuRow, ROWS},
+    menu::{Menu, MenuKind, ROWS},
     run::{Run, Screen},
-    sound::{By, Cue},
 };
 
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 40.0];
 const WIDTH: f32 = 290.0;
-const REFUSAL_SHOWS: f32 = 0.35;
 const CONTROLS: [&[(&str, &str)]; 5] = [
     &[
         (LEFT, "use what is there, or shoot"),
@@ -79,8 +77,6 @@ pub enum Line {
     Detail,
     /// What a click does with a row.
     Choice,
-    /// How many rows do not fit on the page.
-    More,
 }
 
 /// Pages are only there while one is open. Nodes cost time even when nobody sees them.
@@ -181,7 +177,6 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
                         hints
                             .spawn((Part::Back, Node::default()))
                             .with_children(|back| choice(back, font, "ESC", "back", DIM));
-                        hints.spawn((Line::More, lettering(font, "", 1.0, ACCENT)));
                     });
                 });
         });
@@ -302,23 +297,15 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
 }
 
 pub fn fill_pages(
-    time: Res<Time<Real>>,
     run: Res<Run>,
     menu: Res<Menu>,
     art: Res<Art>,
-    mut cues: MessageReader<By>,
-    mut refused: Local<f32>,
     mut parts: Query<(&Part, &mut Node, Option<&mut ImageNode>), Without<Pick>>,
     mut picks: Query<(&Pick, &mut Node, &mut Plate)>,
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
 ) {
-    *refused = (*refused - time.delta_secs()).max(0.0);
-    if cues.read().any(|cue| cue.0 == Cue::MenuRefuse) {
-        *refused = REFUSAL_SHOWS;
-    }
     let rows = menu.rows(&run);
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
-    let first = menu.first_row();
     let is_a_route = menu.kind == Some(MenuKind::Routes);
     for (part, mut node, picture) in &mut parts {
         let visible = match part {
@@ -332,7 +319,7 @@ pub fn fill_pages(
             Part::Hint => is_a_route,
             Part::Detail => !is_a_route,
             Part::Picture(index) => {
-                let icon = rows.get(first + index).and_then(|row| row.icon);
+                let icon = rows.get(*index).and_then(|row| row.icon);
                 if let (Some(icon), Some(mut picture)) = (icon, picture) {
                     let image = art.icon(icon);
                     if picture.image != image {
@@ -348,17 +335,11 @@ pub fn fill_pages(
         return;
     };
     for (pick, mut node, mut plate) in &mut picks {
-        super::show(&mut node, first + pick.0 < rows.len());
-        let lit = menu.cursor == first + pick.0;
+        super::show(&mut node, pick.0 < rows.len());
+        let lit = menu.cursor == pick.0;
         plate.set_if_neq(Plate::Row { lit });
     }
-    let tint = |index: usize, row: &MenuRow| match (row.enabled, menu.cursor == index) {
-        (false, true) if *refused > 0.0 => REFUSED,
-        (false, true) => Color::srgb(0.66, 0.60, 0.50),
-        (false, false) => Color::srgb(0.45, 0.47, 0.52),
-        (true, true) => ACCENT,
-        (true, false) => TEXT,
-    };
+    let tint = |index: usize| if menu.cursor == index { ACCENT } else { TEXT };
     for (line, mut text, mut color) in &mut lines {
         let words = match *line {
             Line::Title => kind.title().into(),
@@ -372,26 +353,18 @@ pub fn fill_pages(
                 .get(menu.cursor)
                 .map_or(String::new(), |row| row.detail.clone()),
             Line::Hint(index) => rows
-                .get(first + index)
+                .get(index)
                 .map_or(String::new(), |row| row.detail.clone()),
             Line::Choice if is_a_route => "go there".into(),
             Line::Choice => "choose".into(),
-            Line::More => match menu.hidden(rows.len()) {
-                (0, 0) => String::new(),
-                (0, below) => format!("{below} more below"),
-                (above, 0) => format!("{above} more above"),
-                (above, below) => format!("{above} above, {below} below"),
-            },
             Line::Label(index) => {
-                let index = first + index;
                 let Some(row) = rows.get(index) else { continue };
-                color.set_if_neq(TextColor(tint(index, row)));
+                color.set_if_neq(TextColor(tint(index)));
                 row.label.clone()
             }
             Line::Cell(index, column) => {
-                let index = first + index;
                 let Some(row) = rows.get(index) else { continue };
-                color.set_if_neq(TextColor(tint(index, row)));
+                color.set_if_neq(TextColor(tint(index)));
                 row.cells[column].clone()
             }
         };

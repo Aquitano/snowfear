@@ -805,6 +805,7 @@ pub fn keep_watch(
     mut is_told: Local<bool>,
 ) {
     *wait -= time.delta_secs();
+    *is_told &= run.rounds == 0;
     let dogs: Vec<(Pos, Vec2)> = run
         .belongings
         .iter()
@@ -841,7 +842,6 @@ pub fn keep_watch(
             }
             continue;
         }
-        *is_told = false;
         has_shot = true;
         run.rounds -= 1;
         let way = (at.tile - dog.tile).normalize_or(Vec2::Y);

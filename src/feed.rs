@@ -31,6 +31,9 @@ const HOT_AFTER: f32 = 9.0;
 /// A project with more pieces than this goes up in smaller steps.
 const NOTES: f32 = 14.0;
 
+/// Until what has been made is in the hands or has shown what it can do.
+const RESTS: f32 = 1.0;
+
 /// Seconds for which what is in the last car stands still while it is watched.
 const BRUTE_STARES: f32 = 3.0;
 
@@ -83,6 +86,8 @@ pub struct Feeding {
     /// Pieces thrown without letting go.
     streak: u32,
     wait: f32,
+    /// Seconds for which whoever has clicked once for each piece may click once too often.
+    rests: f32,
     /// Has got its last piece and waits for the bang, whatever the key does.
     done: Vec<Socket>,
 }
@@ -91,8 +96,14 @@ impl Feeding {
     fn let_go(&mut self) {
         *self = Self {
             done: std::mem::take(&mut self.done),
+            rests: self.rests,
             ..default()
         };
+    }
+
+    /// The last piece has just been thrown, and the thing has its moment.
+    pub fn is_resting(&self) -> bool {
+        self.rests > 0.0
     }
 }
 
@@ -150,8 +161,10 @@ pub fn feed(
     let is_able =
         player.leap.is_none() && player.placing.is_none() && player.dazed == 0.0 && !menu.is_open();
     feeding.wait = (feeding.wait - time.delta_secs()).max(0.0);
+    feeding.rests = (feeding.rests - time.delta_secs()).max(0.0);
     let key = controls.of(Button::Use);
-    if key.just {
+    // The button may have gone down while it still was too early for the first coal.
+    if key.just || run.is_waking() && feeding.mouth.is_none() {
         // At a full stove the key waits until there is room.
         let is_full = target.action == Some(Action::Stove) && !run.can_stoke();
         feeding.let_go();
@@ -197,6 +210,9 @@ pub fn feed(
             (paid.wood + paid.scrap + coming.wood + coming.scrap + 1) as f32 / whole
         }),
     };
+    if mouth != Mouth::Fire && share >= 1.0 {
+        feeding.rests = RESTS;
+    }
     let height = match mouth {
         Mouth::Fire => 10.0,
         Mouth::Socket(Socket::Job(_)) => 24.0,

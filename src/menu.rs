@@ -11,6 +11,7 @@ use crate::{
     furnish::{Placing, What},
     goal::{Entry, Wish},
     haunt::Disguise,
+    intro::Opening,
     journey::{hours_to, ride_lasts},
     learn::Recipe,
     player::Player,
@@ -33,8 +34,8 @@ pub enum MenuKind {
     Pause,
 }
 
-/// How many rows a page shows at once.
-pub const ROWS: usize = 5;
+/// The most rows a list has.
+pub const ROWS: usize = 2;
 
 /// Something on the page of the pack that can be picked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -150,8 +151,6 @@ impl Run {
 pub struct Menu {
     pub kind: Option<MenuKind>,
     pub cursor: usize,
-    /// The first row that is shown.
-    top: usize,
     /// Seconds it has been open.
     pub age: f32,
 }
@@ -168,41 +167,11 @@ impl Menu {
         matches!(self.kind, Some(MenuKind::Pause | MenuKind::Learn))
     }
 
-    /// The cursor starts on the first thing that can be chosen.
-    pub fn open(&mut self, kind: MenuKind, run: &Run) {
-        let rows = menu_rows(kind, run);
+    pub fn open(&mut self, kind: MenuKind) {
         *self = Self {
             kind: Some(kind),
-            cursor: rows.iter().position(|row| row.enabled).unwrap_or(0),
             ..default()
         };
-        self.keep_in_sight();
-    }
-
-    pub fn go_to(&mut self, row: usize) {
-        self.cursor = row;
-        self.keep_in_sight();
-    }
-
-    pub fn first_row(&self) -> usize {
-        match self.kind {
-            // Everything has a place of its own there.
-            Some(MenuKind::Pack | MenuKind::Craft) => 0,
-            _ => self.top,
-        }
-    }
-
-    /// Moves a long list just as far as the cursor needs it.
-    fn keep_in_sight(&mut self) {
-        let least = (self.cursor + 1).saturating_sub(ROWS);
-        self.top = self.top.clamp(least, self.cursor);
-    }
-
-    /// Moves a long list under the mouse, and takes the cursor along.
-    fn scroll(&mut self, by: i32, rows: usize) {
-        let most = rows.saturating_sub(ROWS);
-        self.top = self.top.saturating_add_signed(by as isize).min(most);
-        self.cursor = self.cursor.clamp(self.top, self.top + ROWS - 1);
     }
 
     /// Among the icons, left and right go to the next one, up and down to the next group.
@@ -223,12 +192,6 @@ impl Menu {
         self.cursor = first.unwrap_or(there);
     }
 
-    /// How many rows there are above and below those that are shown.
-    pub fn hidden(&self, rows: usize) -> (usize, usize) {
-        let first = self.first_row();
-        (first, rows.saturating_sub(first + ROWS))
-    }
-
     /// What can be chosen on the open page.
     pub fn rows(&self, run: &Run) -> Vec<MenuRow> {
         self.kind.map_or(Vec::new(), |kind| menu_rows(kind, run))
@@ -241,8 +204,6 @@ pub struct Mouse {
     /// The row under it, if it has just moved or clicked.
     pub row: Option<usize>,
     pub clicked: bool,
-    /// Rows the wheel has turned down.
-    pub scroll: i32,
     /// It is not over the page.
     pub beside: bool,
 }
@@ -253,7 +214,6 @@ pub struct MenuRow {
     pub cells: [String; 3],
     pub detail: String,
     pub icon: Option<Icon>,
-    pub enabled: bool,
 }
 
 impl MenuKind {
@@ -316,7 +276,6 @@ fn plain(label: impl Into<String>, detail: impl Into<String>) -> MenuRow {
         cells: default(),
         detail: detail.into(),
         icon: None,
-        enabled: true,
     }
 }
 
@@ -460,11 +419,15 @@ pub fn offer_lessons(
     player: Single<&Player>,
     strangers: Query<&Stranger>,
     banner: Res<Banner>,
+    opening: Res<Opening>,
     mut calm_for: Local<f32>,
 ) {
     let is_calm = !strangers.iter().any(|other| other.is_hunting())
         && player.leap.is_none()
         && player.placing.is_none()
+        && !opening.is_on()
+        // The first coal and all that wakes with it come before any page.
+        && (run.trips > 0 || run.fire.turns_wheels())
         // What has just been finished has its moment first.
         && banner.left <= 0.0;
     *calm_for = if is_calm {
@@ -481,7 +444,7 @@ pub fn offer_lessons(
         run.lessons = 0;
         return;
     }
-    menu.open(MenuKind::Learn, &run);
+    menu.open(MenuKind::Learn);
 }
 
 pub fn use_menu(
@@ -504,9 +467,9 @@ pub fn use_menu(
             _ => None,
         };
         if let Some(kind) = opens {
-            menu.open(kind, &run);
+            menu.open(kind);
             if kind == MenuKind::Craft {
-                menu.go_to(run.first_entry());
+                menu.cursor = run.first_entry();
             }
             cues.write(by(Cue::MenuOpen));
         }
@@ -538,7 +501,7 @@ pub fn use_menu(
         return;
     }
     if let Some(other) = other {
-        menu.open(other, &run);
+        menu.open(other);
         cues.write(by(Cue::MenuMove));
         return;
     }
@@ -555,21 +518,12 @@ pub fn use_menu(
         menu.cursor = (menu.cursor as i32 + controls.step).rem_euclid(rows.len() as i32) as usize;
         cues.write(by(Cue::MenuMove));
     }
-    menu.keep_in_sight();
-    if mouse.scroll != 0 && !is_pack && !is_craft {
-        menu.scroll(mouse.scroll, rows.len());
-    }
-    // Keys and mouse mean the rows that are shown.
-    let first = menu.first_row();
     let is_a_row = |row: &usize| *row < rows.len();
-    let by_digit = digit
-        .filter(|_| !is_pack && !is_craft)
-        .map(|digit| first + digit)
-        .filter(is_a_row);
+    let by_digit = digit.filter(|_| !is_pack && !is_craft).filter(is_a_row);
     if let Some(row) = by_digit {
         menu.cursor = row;
     }
-    let under_mouse = mouse.row.map(|row| first + row).filter(is_a_row);
+    let under_mouse = mouse.row.filter(is_a_row);
     if let Some(row) = under_mouse
         && menu.cursor != row
     {
@@ -590,10 +544,6 @@ pub fn use_menu(
         return;
     }
     if kind == MenuKind::Learn && menu.age < TIME_TO_LOOK {
-        return;
-    }
-    if !rows[menu.cursor].enabled {
-        cues.write(by(Cue::MenuRefuse));
         return;
     }
     cues.write(by(Cue::MenuConfirm));
@@ -659,29 +609,5 @@ fn use_pocket(run: &mut Run, pocket: Pocket, say: &mut MessageWriter<Say>) {
             run.fit(held.gun, part);
         }
         Pocket::Goods(..) | Pocket::Flares | Pocket::Worn(_) => {}
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_long_list_only_moves_when_it_has_to() {
-        let rows = ROWS + 4;
-        let mut menu = Menu {
-            cursor: ROWS + 1,
-            ..default()
-        };
-        menu.keep_in_sight();
-        assert_eq!((menu.first_row(), menu.hidden(rows)), (2, (2, 2)));
-        // The mouse points at the first row that is shown.
-        menu.cursor = 2;
-        menu.keep_in_sight();
-        assert_eq!(menu.first_row(), 2);
-        menu.scroll(99, rows);
-        assert_eq!((menu.cursor, menu.hidden(rows)), (4, (4, 0)));
-        menu.scroll(-99, rows);
-        assert_eq!((menu.cursor, menu.hidden(rows)), (4, (0, 4)));
     }
 }

@@ -583,6 +583,63 @@ fn the_other_train_takes_the_fire_before_the_first_word() {
     assert_eq!(world.query::<&Passing>().iter(world).count(), 0);
 }
 
+/// Whoever has played before has something to learn, but not in the middle of the opening.
+#[test]
+fn the_opening_comes_before_the_first_lesson() {
+    let mut game = Game::at_the_title();
+    game.0.world_mut().resource_mut::<Opening>().seen = false;
+    game.run().legacy.rounds = 1;
+    game.tap(KeyCode::Enter);
+    while !game.is_in_control() {
+        assert_eq!(game.open_page(), None);
+        game.wait(0.5);
+    }
+    game.wait(2.0);
+    assert_eq!(game.open_page(), None, "the stove comes first");
+    let stove = game.run().stove().tile;
+    game.work(stove, 0.6);
+    game.wait_until(8.0, |game| game.open_page() == Some(MenuKind::Learn));
+    game.wait(0.5);
+    game.tap(KeyCode::Digit2);
+    assert_eq!(game.open_page(), None);
+}
+
+#[test]
+fn a_button_that_is_already_down_wakes_the_train() {
+    let mut game = Game::at_the_title();
+    game.tap(KeyCode::Enter);
+    let (stove, coal) = (game.run().stove().tile, game.run().coal);
+    game.aim(stove);
+    game.buttons().press(MouseButton::Left);
+    game.wait_until(5.0, |game| game.is_in_control());
+    game.wait(1.0);
+    assert!(game.run().coal < coal);
+}
+
+/// Some click once for each piece, and once too often.
+#[test]
+fn one_click_too_many_does_nothing_to_what_is_just_done() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let run = game.run();
+    let press = run.belongings.iter().find(|it| it.kind == Kind::Press);
+    let press = *press.unwrap();
+    let cost = press.kind.make().cost;
+    let mut run = game.run();
+    run.belonging_mut(press.id).unwrap().paid = Cost::default();
+    (run.wood, run.scrap) = (cost.wood, cost.scrap + 1);
+    game.put(press.tile() + Vec2::new(-1.4, 0.0), FLOOR, true);
+    for _ in 0..cost.wood + cost.scrap + 2 {
+        game.click(press.tile());
+        game.wait(0.15);
+    }
+    game.wait(0.6);
+    assert!(game.run().has_built(Kind::Press));
+    assert_eq!(game.run().scrap, 1);
+    game.click(press.tile());
+    assert_eq!(game.run().scrap, 0, "and then it works");
+}
+
 #[test]
 fn no_coal_is_thrown_into_a_full_stove() {
     let mut game = Game::begin(KeyCode::Digit2);

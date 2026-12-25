@@ -59,7 +59,7 @@ pub enum Physical {
 }
 
 /// Each line is one bit of an `Input`, in the order of `Button`. The mouse has the first three.
-const KEYS: [&[KeyCode]; 20] = [
+const KEYS: [&[KeyCode]; 17] = [
     &[],
     &[],
     &[],
@@ -77,9 +77,6 @@ const KEYS: [&[KeyCode]; 20] = [
     &[KeyCode::Digit1],
     &[KeyCode::Digit2],
     &[KeyCode::Digit3],
-    &[KeyCode::Digit4],
-    &[KeyCode::Digit5],
-    &[KeyCode::Digit6],
 ];
 /// The left button is there twice, once for each of the things it can mean.
 const MOUSE: [MouseButton; 3] = [MouseButton::Left, MouseButton::Left, MouseButton::Right];
@@ -143,12 +140,10 @@ pub fn read_hands(
     }
     fingers.down = down;
     fingers.since_last_step.0 |= down.0;
-    let scroll = fingers.mouse.scroll + mouse.scroll;
     // A click belongs to the place where it happened, wherever the mouse goes after it.
     if !fingers.mouse.clicked && (mouse.clicked || mouse.row.is_some()) {
         fingers.mouse = mouse.clone();
     }
-    fingers.mouse.scroll = scroll;
 }
 
 #[derive(Resource, Clone, Default, Debug)]
