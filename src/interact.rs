@@ -3,7 +3,6 @@
 use bevy::{ecs::query::Allow, prelude::*};
 
 use crate::{
-    arms::swing_reaches,
     art::{Art, models::FLOOR},
     blood::{StoveWork, stove_work},
     controls::{Button, Controls},
@@ -21,7 +20,7 @@ use crate::{
     loot::Rich,
     menu::{Menu, MenuKind},
     mouse::Aim,
-    player::{Player, hurt},
+    player::{Player, hurt, is_at_the_door},
     rival::leap_from,
     room::Item,
     run::{Journey, Loot, Run, Socket, Toll},
@@ -29,7 +28,7 @@ use crate::{
     sound::{By, Cue, by},
     station::{self, Works},
     strangers::{Breed, Stranger},
-    train::{Compartment, Cost, DOOR_Y, Kind, TRAIN_WIDTH},
+    train::{Compartment, Cost, Kind, TRAIN_WIDTH},
     turns::Away,
 };
 
@@ -99,12 +98,14 @@ pub struct Target {
     pub verb: &'static str,
     /// The pointer is on something that would be used from closer by.
     pub is_too_far: bool,
+    /// The pointer is on it, and one does not only stand beside it.
+    pub is_pointed_at: bool,
 }
 
 impl Target {
     /// The thing of one's own under the pointer, if it can be carried somewhere else.
     pub fn movable(&self, run: &Run) -> Option<u32> {
-        let thing = run.belonging(self.thing?)?;
+        let thing = run.belonging(self.thing.filter(|_| self.is_pointed_at)?)?;
         thing.kind.can_be_moved().then_some(thing.id)
     }
 }
@@ -116,7 +117,8 @@ pub const REACH: f32 = 2.6;
 const MEANS: f32 = 0.6;
 /// Tiles within which somebody who attacks leaves no time for a page.
 const FIGHTS_WITHIN: f32 = 6.0;
-const AT_THE_DOOR: f32 = 1.3;
+/// Whoever stands this close to something means it if the pointer is on nothing.
+const AT_HAND: f32 = 1.4;
 const BREAK_SECONDS: f32 = 0.8;
 const VENT_SECONDS: f32 = 0.7;
 const LEVER_SECONDS: f32 = 0.7;
@@ -187,7 +189,7 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
     }
 }
 
-/// What the left button does right now, and the keys that do something here.
+/// What the key for using things does right now, and the others that do something here.
 pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<Prompt> {
     if player.dazed > 0.0 || player.leap.is_some() {
         return Vec::new();
@@ -305,10 +307,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 let carried = run.me.bag.len();
                 Some(Prompt::hold(key, format!("Empty your bag ({carried})")))
             }
-            Action::StepOut => Some(Prompt::press(key, "Step outside")),
             Action::Panelling => None,
             Action::Plan => Some(Prompt::refused(key, TOO_COLD)),
-            Action::Board => Some(Prompt::press(key, "Climb aboard")),
+            // The key for jumping goes through the door.
+            Action::StepOut | Action::Board => None,
             Action::Belonging => Some(Prompt::press(key, "Look at it")),
             Action::Coupling => Some(Prompt::hold(key, "Cut the car loose")),
             Action::Works(works) => Some(station::prompt(works, run)),
@@ -323,12 +325,19 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
         };
         prompts.push(Prompt::press(Button::Dash, label));
     }
+    if is_at_the_door(run, tile) {
+        let label = match player.aboard {
+            true => "Step outside",
+            false => "Climb aboard",
+        };
+        prompts.push(Prompt::press(Button::Dash, label));
+    }
     let wood = match target.action {
         Some(Action::Panelling) => Some(("boards", PANEL_WOOD)),
         _ => target
             .thing
             .and_then(|id| run.belonging(id))
-            .filter(|thing| thing.is_built())
+            .filter(|thing| thing.is_built() && thing.kind != Kind::Core)
             .map(|thing| (thing.kind.make().name, thing.kind.wood())),
     };
     if let Some((name, wood)) = wood.filter(|(_, wood)| run.is_out_of_coal && *wood > 0) {
@@ -343,6 +352,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
     }
     if target.movable(run).is_some() {
         prompts.push(Prompt::press(Button::Craft, "Move it"));
+        let can_break = run.may_destroy() && !run.is_out_of_coal;
+        if let Some((name, _)) = wood.filter(|_| can_break) {
+            prompts.push(Prompt::press(Button::Hit, format!("Break up the {name}")));
+        }
         return prompts;
     }
     let plan = run
@@ -363,8 +376,8 @@ pub fn placing_prompts(run: &Run, placing: Placing) -> Vec<Prompt> {
         return Vec::new();
     };
     let mut prompts = vec![match placing.refused {
-        None => Prompt::press(Button::Use, "Put it here"),
-        Some(_) => Prompt::refused(Button::Use, "Put it here"),
+        None => Prompt::press(Button::Fire, "Put it here"),
+        Some(_) => Prompt::refused(Button::Fire, "Put it here"),
     }];
     if !kind.make().on_the_wall {
         prompts.push(Prompt::press(Button::Reload, "Turn"));
@@ -389,7 +402,7 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
         Action::Plan => Socket::Thing(item?.id),
         Action::Radiator(car) if car == run.cars_open => Socket::Radiator,
         Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => return None,
-        // Without a piece to put in, a click opens the page to choose something else.
+        // Without a piece to put in, the key opens the page to choose something else.
         Action::Bench => {
             let socket = Socket::Job(item?.kind);
             next_piece(run, Mouth::Socket(socket), Cost::default()).ok()?;
@@ -410,7 +423,7 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Lever => run.is_docked() && run.rival.phase.is_none(),
         Action::Panelling => run.is_out_of_coal,
         Action::Works(works) => run.is_docked() && run.offers(works),
-        Action::Board | Action::StepOut => run.is_docked() && run.rival.phase.is_none(),
+        Action::Board | Action::StepOut => false,
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
         _ => true,
@@ -418,8 +431,8 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
     (at.x < TRAIN_WIDTH) == aboard && is_there
 }
 
-/// What the pointer is on decides. With a creature under it, or one close enough to strike, the hands
-/// belong to the weapon.
+/// What the pointer is on decides, and with nothing under it what is closest at hand. The left button
+/// belongs to the weapon, so nobody uses something by a shot, and nobody shoots at what they use.
 pub fn pick_target(
     menu: Res<Menu>,
     aim: Res<Aim>,
@@ -436,23 +449,10 @@ pub fn pick_target(
     let (player, pos, mut target) = player.into_inner();
     let key = controls.of(Button::Use);
     // Work that has begun goes on, wherever the pointer slips and whoever comes.
-    let is_at_work = key.held && !key.just && !controls.is_left_undecided();
-    let is_met = strangers.iter().any(|(other, at)| {
-        let is_meant = aim.at.is_some_and(|aim| aim.distance(at.tile) < 0.1);
-        let nearest = other.nearest(at.tile, pos.tile);
-        let is_near = other.is_awake()
-            && other.aboard == player.aboard
-            && swing_reaches(pos.tile, player.facing, nearest)
-            && ground.is_clear(pos.tile, nearest);
-        other.can_be_hurt() && (is_meant || is_near)
-    });
-    let is_able = !menu.is_open()
-        && !opening.is_on()
-        && player.placing.is_none()
-        && player.leap.is_none()
-        && !controls.is_firing()
-        && (is_at_work || !is_met);
-    // A shot that misses must not open a page while somebody is after one.
+    let is_at_work = key.held && !key.just;
+    let is_able =
+        !menu.is_open() && !opening.is_on() && player.placing.is_none() && player.leap.is_none();
+    // No page while somebody is after one.
     let is_hunted = strangers.iter().any(|(other, at)| {
         other.is_hunting()
             && other.aboard == player.aboard
@@ -479,14 +479,20 @@ pub fn pick_target(
         .chain(heaps)
         .filter(|(_, at, action)| is_able && is_on_offer(**action, at.tile, player.aboard, &run))
         .filter(|(.., action)| !(is_hunted && is_page(**action)))
-        .map(|(entity, at, action)| {
+        .filter_map(|(entity, at, action)| {
             let reach = match action {
                 // A window can be behind whatever has been put up since.
                 Action::Plan | Action::Window | Action::Radiator(_) => ARM,
-                Action::Rich | Action::Mate(_) | Action::Mains | Action::Works(_)
+                // A fallen friend or a dropped case can be right against the far side of a wall.
+                Action::Mate(_) | Action::Works(Works::Case)
+                    if !ground.is_clear(pos.tile, at.tile) =>
+                {
+                    return None;
+                }
+                Action::Rich | Action::Mains | Action::Works(_)
                     if ground.is_walled_off(pos.tile, at.tile) =>
                 {
-                    0.0
+                    return None;
                 }
                 _ => REACH,
             };
@@ -496,7 +502,7 @@ pub fn pick_target(
                 .iter()
                 .map(|cell| (cell.as_vec2() + 0.5).distance(pos.tile))
                 .fold(at.tile.distance(pos.tile), f32::min);
-            (entity, at, *action, away < reach)
+            Some((entity, at, *action, away, away < reach))
         })
         .collect();
     let is_calm = !strangers.iter().any(|(other, _)| other.is_hunting());
@@ -505,36 +511,37 @@ pub fn pick_target(
     let best = offers
         .iter()
         .filter(|(.., is_in_reach)| *is_in_reach)
-        .filter_map(|&(entity, at, action, _)| {
+        .filter_map(|&(entity, at, action, near, _)| {
             if is_at_work && is_same(entity, action, &target) {
                 return Some((entity, action, -1.0, at));
             }
             let rank = aim.on.iter().position(|other| *other == entity);
             let away = aim.at.map(|aim| aim.distance(at.tile));
+            let is_at_hand = near < AT_HAND && is_meant_from_beside(action);
             let score = match rank {
                 // Furniture stands in front of the windows, and an open one cannot wait.
                 Some(_) if action == Action::Window && !is_on_the_stove => -0.5,
                 Some(rank) => rank as f32,
                 // The first thing that anybody does needs no aim.
                 None if is_waking && action == Action::Stove => 200.0,
-                // Whoever walks up to the door means it, unless they aim at somebody.
-                None if is_calm
-                    && matches!(action, Action::StepOut | Action::Board)
-                    && at.tile.distance(pos.tile) < AT_THE_DOOR =>
-                {
-                    300.0
-                }
-                None => 100.0 + away.filter(|away| *away < MEANS)?,
+                None => match away.filter(|away| *away < MEANS) {
+                    Some(away) => 100.0 + away,
+                    // A friend who lies there comes before everything else.
+                    None if is_at_hand && matches!(action, Action::Mate(_)) => 200.0 + near,
+                    None if is_at_hand => 210.0 + near,
+                    None => return None,
+                },
             };
             Some((entity, action, score, at))
         })
         .min_by(|(.., a, at_a), (.., b, at_b)| a.total_cmp(b).then(by_place(at_a, at_b)));
     target.is_too_far = best.is_none()
-        && offers.iter().any(|(entity, _, action, _)| {
+        && offers.iter().any(|(entity, _, action, ..)| {
             aim.on.contains(entity) && (is_calm || *action == Action::Stove)
         });
     let entity = best.map(|(entity, ..)| entity);
     let action = best.map(|(_, action, ..)| action);
+    target.is_pointed_at = best.is_some_and(|(_, _, score, _)| score < 200.0);
     // Things in the train are put there anew with every piece that lands in one of them.
     let goes_on = best.is_some_and(|(entity, action, ..)| is_same(entity, action, &target));
     if !goes_on {
@@ -552,18 +559,21 @@ pub fn pick_target(
         .map_or("", |(.., thing)| thing.kind.verb());
 }
 
-/// Whoever presses the left button on something works on it until it comes up again. Anywhere else it
-/// belongs to the weapon.
-pub fn take_hold(mut controls: ResMut<Controls>, player: Single<(&Player, &Target)>) {
-    if !controls.is_left_undecided() {
-        return;
-    }
-    let (player, target) = *player;
-    let works = player.placing.is_some() || target.action.is_some() || target.is_too_far;
-    controls.take_left_for(if works { Button::Use } else { Button::Fire });
+/// What one can mean only by standing beside it. Furniture would light up all the time, and nobody
+/// should drive off, rest or turn off the heat of a car because they stand beside the stove.
+fn is_meant_from_beside(action: Action) -> bool {
+    !matches!(
+        action,
+        Action::Belonging
+            | Action::Panelling
+            | Action::Switch(_)
+            | Action::Regulator
+            | Action::Lever
+            | Action::RouteTable
+    )
 }
 
-/// Everything a single click does.
+/// Everything a single press does.
 pub fn use_target(
     mut commands: Commands,
     art: Res<Art>,
@@ -575,10 +585,10 @@ pub fn use_target(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut gains: MessageWriter<Gain>,
-    player: Single<(&mut Player, &mut Pos, &Target)>,
+    player: Single<(&mut Player, &Pos, &Target)>,
     items: Query<&Item>,
 ) {
-    let (mut player, mut pos, target) = player.into_inner();
+    let (mut player, pos, target) = player.into_inner();
     let is_able = !menu.is_open()
         && player.placing.is_none()
         && player.leap.is_none()
@@ -706,20 +716,6 @@ pub fn use_target(
         Action::Press => {
             cues.write(by(Cue::MenuRefuse));
         }
-        Action::StepOut => {
-            player.aboard = false;
-            // Somebody else could drive off in this same step.
-            run.me.is_out = true;
-            player.facing = Vec2::X;
-            pos.tile = Vec2::new(TRAIN_WIDTH + 0.7, DOOR_Y);
-            cues.write(by(Cue::StepOut));
-        }
-        Action::Board => {
-            player.aboard = true;
-            player.facing = Vec2::NEG_X;
-            pos.tile = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y);
-            cues.write(by(Cue::StepIn));
-        }
         Action::Belonging => {
             let Some((item, thing)) = item.and_then(|item| Some((item, run.belonging(item.id)?)))
             else {
@@ -728,7 +724,7 @@ pub fn use_target(
             let make = item.kind.make();
             let line = match make.marks.get(thing.mark) {
                 _ if run.is_frozen(thing.id) => {
-                    "It is colder than the window. Press E to move it to the stove.".into()
+                    "It is colder than the window. Press Q to move it to the stove.".into()
                 }
                 Some((_, wrong)) if item.fake => (*wrong).into(),
                 Some((note, _)) => (*note).into(),

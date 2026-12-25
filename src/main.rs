@@ -272,7 +272,6 @@ fn lay_out_steps(app: &mut App) {
             player::free_hands,
             // The page goes first, so the key that opens it does not also confirm a row.
             interact::pick_target,
-            interact::take_hold,
             menu::use_menu,
             menu::offer_lessons,
             furnish::furnish,

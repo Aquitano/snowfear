@@ -192,7 +192,7 @@ impl Game {
     fn work(&mut self, at: Vec2, seconds: f32) {
         self.aim(at);
         self.frame();
-        self.press(MouseButton::Left, seconds);
+        self.hold(KeyCode::KeyE, seconds);
     }
 
     fn press(&mut self, button: MouseButton, seconds: f32) {
@@ -200,6 +200,12 @@ impl Game {
         self.wait(seconds);
         self.buttons().release(button);
         self.frame();
+    }
+
+    fn shoot(&mut self, at: Vec2) {
+        self.aim(at);
+        self.frame();
+        self.press(MouseButton::Left, 0.05);
     }
 
     fn click(&mut self, at: Vec2) {
@@ -213,7 +219,7 @@ impl Game {
     /// Opens the page of what one puts up by hand and takes a row.
     fn pick(&mut self, wanted: Entry) {
         self.aim(Vec2::new(20.0, 20.0));
-        self.tap(KeyCode::KeyE);
+        self.tap(KeyCode::KeyQ);
         self.take_row(Page::Build, wanted);
     }
 
@@ -384,13 +390,15 @@ impl Game {
 }
 
 #[test]
-fn the_door_needs_no_aim_from_whoever_stands_at_it() {
+fn the_way_out_and_in_is_the_key_for_jumping() {
     let mut game = Game::at_the_halt();
     game.put(Vec2::new(TRAIN_WIDTH - 0.4, 7.4), FLOOR, true);
-    // The pointer still lies on the floor in the middle of the car.
-    game.click(Vec2::new(2.0, 4.0));
+    game.tap(KeyCode::KeyE);
+    assert!(game.player().aboard, "not by using something beside it");
+    game.tap(KeyCode::Space);
     assert!(!game.player().aboard, "goes out");
-    game.click(Vec2::new(12.0, 7.0));
+    game.wait(0.3);
+    game.tap(KeyCode::Space);
     assert!(game.player().aboard, "and in again");
 }
 
@@ -439,7 +447,7 @@ fn whoever_only_throws_in_coal_at_full_loses_the_boiler() {
     };
     let stove = game.run().stove().tile;
     game.aim(stove);
-    game.buttons().press(MouseButton::Left);
+    game.keys().press(KeyCode::KeyE);
     game.wait_until(40.0, |game| game.run().fire.notch == Notch::Low);
 }
 
@@ -562,6 +570,94 @@ fn the_bar_reaches_what_the_prompt_offers() {
     assert_eq!(game.target_action(), None, "through the wall");
 }
 
+#[test]
+fn a_press_does_one_thing_and_only_what_it_is_meant_for() {
+    let mut game = Game::at_the_halt();
+    game.run().trips = 3;
+    let place = Place::new(0, 3);
+    let bench = game
+        .run()
+        .settle(Kind::Workbench, place, Kind::Workbench.make().cost);
+    game.frame();
+    // Beside the bench, but with the pointer elsewhere.
+    game.stand_at(Kind::Workbench);
+    let here = game.place();
+    game.aim(here + Vec2::new(0.0, 3.5));
+    game.press(MouseButton::Right, 3.0);
+    let whole = game.run().belonging(bench.id).copied();
+    assert_eq!(whole.map(|it| it.cracks), Some(0), "not broken by the way");
+    // The key that takes a row does not put the thing down as well.
+    game.tap(KeyCode::KeyQ);
+    game.wait(0.6);
+    let rows = game.run().entries(Page::Build);
+    let stool = rows
+        .iter()
+        .position(|it| *it == Entry::Wish(Wish::Build(Kind::Stool)));
+    game.0.world_mut().resource_mut::<Menu>().cursor = stool.unwrap();
+    game.tap(KeyCode::KeyE);
+    assert_eq!(game.open_page(), None);
+    assert!(game.player().placing.is_some(), "still in the hands");
+}
+
+#[test]
+fn a_dodge_beside_the_door_stays_a_dodge() {
+    let mut game = Game::at_the_halt();
+    let beside = Vec2::new(TRAIN_WIDTH + 0.7, 7.9);
+    game.clear_the_deck();
+    let hunter = new_stranger(Breed::Walker, false).hunt_at_once();
+    let at = Vec2::new(TRAIN_WIDTH + 5.0, 6.2);
+    let world = game.0.world_mut();
+    spawn_stranger(&mut world.commands(), &Art::blank(), at, 0.0, hunter);
+    world.flush();
+    game.put(beside, 0.0, false);
+    game.wait(0.3);
+    // Along the train, and not at the door.
+    game.keys().press(KeyCode::KeyA);
+    game.tap(KeyCode::Space);
+    assert!(!game.player().aboard);
+    game.keys().release(KeyCode::KeyA);
+    game.wait(0.2);
+    // Straight at it, while the legs still rest from the dodge.
+    game.put(Vec2::new(TRAIN_WIDTH + 0.7, 7.1), 0.0, false);
+    game.keys().press(KeyCode::KeyW);
+    game.keys().press(KeyCode::KeyA);
+    game.wait(0.1);
+    game.tap(KeyCode::Space);
+    assert!(game.player().aboard, "in, away from it");
+}
+
+/// The cupboard of the second car is carried off, turned, and broken up in its new place.
+#[test]
+fn a_cupboard_is_moved_turned_and_broken_up() {
+    let mut game = Game::at_the_halt();
+    game.run().trips = 1;
+    game.run().fire = Fire::burning(500.0);
+    // With the forge aboard as well, which is hard to reach around.
+    game.win_cars(CARS);
+    let before = game.thing(Kind::Cabinet);
+    game.stand_at(Kind::Cabinet);
+    game.tap(KeyCode::KeyQ);
+    game.tap(KeyCode::KeyR);
+    let to = Vec2::new(0.5, 14.5);
+    game.aim(to);
+    game.frame();
+    game.press(MouseButton::Left, 0.05);
+    let after = game.thing(Kind::Cabinet);
+    assert_eq!((after.tile(), after.place.turned), (to, true));
+    assert!(!before.place.turned && !after.is_lifted);
+
+    let wood = game.run().stored(Loot::Wood);
+    game.stand_at(Kind::Cabinet);
+    for _ in 0..3 {
+        game.press(MouseButton::Right, 0.05);
+        game.wait(1.0);
+    }
+    let run = game.run();
+    assert!(run.belongings.iter().all(|it| it.kind != Kind::Cabinet));
+    game.wait(3.0);
+    assert_eq!(game.run().holds(Loot::Wood), wood + 3);
+}
+
 /// The second stop shows what a flare does before the player owns one.
 #[test]
 fn nothing_steps_into_the_light_of_a_flare() {
@@ -601,7 +697,7 @@ fn nothing_steps_into_the_light_of_a_flare() {
 
 /// The left button does what the pointer is on, and never both things in one press.
 #[test]
-fn the_pointer_decides_between_work_and_a_shot() {
+fn one_key_works_and_the_left_button_shoots() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
     let stove = game.run().stove().tile;
@@ -613,26 +709,22 @@ fn the_pointer_decides_between_work_and_a_shot() {
     game.work(stove, 0.05);
     game.wait(0.5);
     assert_eq!(left(&mut game), (coal - 1, loaded));
-    // The button stays down while the pointer leaves the stove.
+    // The key stays down while the pointer leaves the stove.
     game.aim(stove);
     game.frame();
-    game.buttons().press(MouseButton::Left);
+    game.keys().press(KeyCode::KeyE);
     game.wait(0.05);
     game.aim(Vec2::new(2.0, 8.0));
     game.wait(0.05);
-    game.buttons().release(MouseButton::Left);
+    game.keys().release(KeyCode::KeyE);
     game.wait(0.5);
     let (coal, loaded_now) = left(&mut game);
     assert_eq!(loaded_now, loaded);
-    game.click(Vec2::new(2.0, 8.0));
+    game.shoot(Vec2::new(2.0, 8.0));
     assert_eq!(left(&mut game), (coal, loaded - 1));
-    // Somebody comes between the player and the stove.
-    let world = game.0.world_mut();
-    let other = new_stranger(Breed::Walker, true);
-    spawn_stranger(&mut world.commands(), &Art::blank(), stove, FLOOR, other);
-    world.flush();
-    game.wait(0.3);
-    game.click(stove);
+    // Also with the pointer on something that one can use.
+    game.wait(0.5);
+    game.shoot(stove);
     assert_eq!(left(&mut game), (coal, loaded - 2));
 }
 
@@ -896,7 +988,7 @@ fn a_button_that_is_already_down_wakes_the_train() {
     game.tap(KeyCode::Enter);
     let (stove, coal) = (game.run().stove().tile, game.run().coal);
     game.aim(stove);
-    game.buttons().press(MouseButton::Left);
+    game.keys().press(KeyCode::KeyE);
     game.wait_until(5.0, |game| game.is_in_control());
     game.wait(1.0);
     assert!(game.run().coal < coal);
@@ -945,10 +1037,10 @@ fn a_number_on_a_page_leaves_the_weapon_alone() {
     run.take_gun(Gun::Scattergun);
     let hand = run.me.hand;
     run.me.loading = 0.9;
-    game.tap(KeyCode::KeyE);
+    game.tap(KeyCode::KeyQ);
     assert_eq!(game.open_page(), Some(MenuKind::Build));
     game.tap(KeyCode::Digit1);
-    game.tap(KeyCode::KeyE);
+    game.tap(KeyCode::KeyQ);
     assert_eq!((game.open_page(), game.run().me.hand), (None, hand));
     assert!(game.run().me.loading > 0.0);
 }
@@ -1074,8 +1166,8 @@ fn walking_does_not_skip_the_middle_of_a_tunnel() {
 fn any_keys_in_any_order() {
     use KeyCode::*;
     const KEYS: [KeyCode; 17] = [
-        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, Enter, Space, KeyF, Tab, KeyR,
-        Digit1, Digit2, Escape,
+        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, KeyQ, Space, KeyF, Tab, KeyR, Digit1,
+        Digit2, Escape,
     ];
     for begin in [Digit2, Digit3] {
         let mut game = Game::begin(begin);
@@ -1183,7 +1275,7 @@ fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
     });
     game.frame();
     assert_eq!(game.target_action(), Some(Action::Window));
-    game.press(MouseButton::Left, 1.0);
+    game.hold(KeyCode::KeyE, 1.0);
     assert!(!is_open(&mut game));
     assert!(game.run().fire_lasts() > lasts * 1.8);
 }
@@ -1241,6 +1333,46 @@ fn the_cold_thing_shows_itself_to_whoever_looks() {
         crystals
             .iter(world)
             .all(|at| at.tile.distance(around) < 3.0)
+    );
+}
+
+/// Somebody stands where nobody can get to them, and three want to.
+#[test]
+fn whoever_cannot_get_to_somebody_does_not_twitch() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.clear_the_deck();
+    let mut run = game.run();
+    run.belongings.retain(|thing| thing.kind == Kind::Stove);
+    // A row of them leaves no way through the car.
+    for x in 0..4 {
+        run.settle(Kind::Cactus, Place::new(x, 6), Kind::Cactus.make().cost);
+    }
+    game.put(Vec2::new(2.0, 3.5), FLOOR, true);
+    for index in 0..3 {
+        let world = game.0.world_mut();
+        let other = new_stranger(Breed::Walker, true).hunt_at_once();
+        let from = Vec2::new(1.0 + index as f32, 8.6);
+        spawn_stranger(&mut world.commands(), &Art::blank(), from, FLOOR, other);
+        world.flush();
+    }
+    game.wait(3.0);
+    let mut looks = std::collections::HashMap::<Entity, u8>::new();
+    let mut turns = 0;
+    for _ in 0..400 {
+        game.run().me.warmth = 90.0;
+        game.wait(1.0 / 60.0);
+        let world = game.0.world_mut();
+        for (who, other) in world.query::<(Entity, &Stranger)>().iter(world) {
+            let way = crate::player::direction_index(other.facing);
+            turns += u32::from(looks.insert(who, way).is_some_and(|before| before != way));
+        }
+    }
+    println!("{turns} turns");
+    assert!(
+        looks.len() == 3 && turns < 24,
+        "{} turn {turns} times",
+        looks.len()
     );
 }
 
@@ -1388,6 +1520,31 @@ fn giving_up_asks_once_more_and_counts_as_a_round() {
     assert_eq!((legacy.rounds, legacy.given_up, legacy.line), (1, 1, 0));
 }
 
+#[test]
+fn jumping_back_to_a_rear_car_lands_beside_the_furniture() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.meet();
+    game.put(Vec2::new(3.5, 17.5), FLOOR, true);
+    game.tap(KeyCode::Space);
+    game.wait(0.8);
+    assert!(!game.player().aboard);
+    assert_eq!(game.place().y, 17.5);
+    // The trolley occupies the tile directly across the gap.
+    game.put(Vec2::new(7.6, 12.5), FLOOR, false);
+    game.tap(KeyCode::Space);
+    game.wait(0.8);
+    assert!(game.player().aboard);
+    let back = game.place();
+    assert!((10.0..19.0).contains(&back.y));
+    assert!(
+        game.0
+            .world()
+            .resource::<Ground>()
+            .is_open(back.floor().as_ivec2(), true)
+    );
+}
+
 /// Once nobody is left on it, the other train still waits long enough for somebody to jump over.
 #[test]
 fn an_empty_train_says_that_it_leaves() {
@@ -1436,7 +1593,7 @@ fn a_blueprint_and_a_found_chair_are_set_down_with_one_click_each() {
     // The key lifts what the pointer is on. The right button puts it back, and strikes at nothing.
     game.run().trips = 3;
     game.stand_at(Kind::Workbench);
-    game.tap(KeyCode::KeyE);
+    game.tap(KeyCode::KeyQ);
     assert_eq!(game.open_page(), None);
     assert!(game.run().belonging(bench.id).unwrap().is_lifted);
     game.press(MouseButton::Right, 1.5);
@@ -1477,7 +1634,7 @@ impl Game {
         run.me.loading = 0.0;
         run.me.held_mut(Gun::Longarm).unwrap().loaded = 1;
         let other = self.stand_there(Breed::Brute, prey, prey_aboard);
-        self.click(prey);
+        self.shoot(prey);
         let loaded = self.run().me.held_mut(Gun::Longarm).unwrap().loaded;
         assert_eq!(loaded, 0, "shoots, whatever is in the way");
         self.wait(0.3);
@@ -1689,6 +1846,8 @@ impl Game {
         // Whoever lifts an arm is struck with the bar, and so is everybody while the gun is loading.
         let is_loaded = run.me.loading == 0.0 && run.me.gun().is_some_and(|gun| gun.loaded > 0);
         let strikes = is_met && away < 1.7 && (nearest.is_some_and(|(_, open)| open) || !is_loaded);
+        // Close to the open side a dash would be a jump to the other train.
+        let stays = crate::rival::leap_from(run, true, me).is_none();
         for (button, is_down) in [
             (MouseButton::Left, is_met && away < 3.5 && !strikes),
             (MouseButton::Right, strikes),
@@ -1707,8 +1866,6 @@ impl Game {
             _ if way.length() > 0.5 => self.walk_towards(way),
             _ => self.hold_only(&[]),
         }
-        // Close to the open side a dash would be a jump to the other train.
-        let stays = me.distance(Vec2::new(3.3, 7.0)) > 2.1;
         if stays && nearest.is_some_and(|(_, is_open)| is_open && !strikes && away < 2.6) {
             self.keys().press(KeyCode::Space);
         }
@@ -1807,12 +1964,12 @@ fn a_filled_radiator_wins_each_car_and_its_prize() {
         game.put(radiator + Vec2::X * 1.4, FLOOR, true);
         game.aim(radiator);
         game.frame();
-        game.buttons().press(MouseButton::Left);
+        game.keys().press(KeyCode::KeyE);
         game.wait_until(20.0, |game| {
             game.run().warm(100.0);
             game.run().cars_open > car.car()
         });
-        game.buttons().release(MouseButton::Left);
+        game.keys().release(KeyCode::KeyE);
         assert_eq!((game.run().wood, game.run().scrap), (0, 0));
         game.wait(1.2);
         game.clear_the_deck();
@@ -2436,7 +2593,7 @@ impl Bot {
                 self.game.frame();
                 self.held_for = 0.0;
             }
-            self.game.buttons().press(MouseButton::Left);
+            self.game.keys().press(KeyCode::KeyE);
         }
     }
 
@@ -2488,7 +2645,7 @@ impl Bot {
             if at.distance(door) > 0.6 {
                 self.walk_to(door);
             } else {
-                self.game.click(Vec2::new(4.3, 7.0));
+                self.game.keys().press(KeyCode::Space);
             }
             return;
         };
@@ -2511,7 +2668,7 @@ impl Bot {
             }
             self.walk_to(heap);
         }
-        self.game.buttons().press(MouseButton::Left);
+        self.game.keys().press(KeyCode::KeyE);
     }
 
     /// Everything that can be done aboard. Says whether there was something.
@@ -2663,8 +2820,12 @@ impl Bot {
                 }
                 return;
             }
-            let door = self.game.fixture(Action::StepOut);
-            self.work_on(door, Vec2::new(3.2, 7.2));
+            let door = Vec2::new(3.2, 7.2);
+            if self.game.place().distance(door) > 0.6 {
+                self.walk_to(door);
+            } else {
+                self.game.keys().press(KeyCode::Space);
+            }
         } else {
             let mut run = self.game.run();
             // It runs from the other train and turns the fire down before the boiler goes.
@@ -2706,8 +2867,12 @@ impl Bot {
                 if self.game.run().warmth_share() < 60.0 {
                     return false;
                 }
-                let door = self.game.fixture(Action::StepOut);
-                self.work_on(door, Vec2::new(3.2, 7.2));
+                let door = Vec2::new(3.2, 7.2);
+                if me.distance(door) > 0.6 {
+                    self.walk_to(door);
+                } else {
+                    self.game.keys().press(KeyCode::Space);
+                }
             }
             (false, true) => {
                 let door = Vec2::new(4.8, 7.4);
@@ -2715,7 +2880,7 @@ impl Bot {
                 if me.distance(door) > 0.6 {
                     self.walk_to(door);
                 } else {
-                    self.game.click(Vec2::new(4.3, 7.0));
+                    self.game.keys().press(KeyCode::Space);
                 }
             }
             _ => {
@@ -2723,7 +2888,7 @@ impl Bot {
                 if me.distance(at) > 1.0 {
                     self.walk_to(at);
                 } else {
-                    self.game.buttons().press(MouseButton::Left);
+                    self.game.keys().press(KeyCode::KeyE);
                 }
             }
         }

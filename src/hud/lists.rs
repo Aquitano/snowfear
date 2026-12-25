@@ -9,10 +9,12 @@ use super::{
     full_screen, lettering,
     pack::{column, row},
     pages::{Pick, Sheet},
+    pointer::Presses,
     put, show, sized_ink,
 };
 use crate::{
     choices::Choice,
+    controls::Physical,
     legacy::Legacy,
     menu::{Menu, MenuKind},
     party::Party,
@@ -45,17 +47,19 @@ pub struct Loud(Loudness);
 const KEYS: [&[(&[&str], &str)]; 2] = [
     &[
         (&["W", "A", "S", "D"], "Walk"),
-        (&[LEFT], "Use, or shoot"),
+        (&["E"], "Use, hold to work"),
+        (&[LEFT], "Shoot, or strike"),
         (&[RIGHT], "Strike with the bar"),
-        (&["SPACE"], "Dash"),
+        (&["SPACE"], "Dash, in and out"),
         (&["1", "2", "3"], "Weapons"),
     ],
     &[
-        (&["E"], "Build"),
+        (&["Q"], "Build, or move"),
         (&["TAB"], "Pack"),
         (&["R"], "Load, or turn"),
         (&["F"], "Throw a flare"),
         (&["M"], "Sound on or off"),
+        (&["-", "+"], "Cursor size"),
         (&["ESC"], "Pause"),
     ],
 ];
@@ -368,7 +372,14 @@ fn spawn_key(
                     })
                     .with_children(|keys| {
                         for name in caps {
-                            cap(keys, font, name);
+                            if let Some(Physical::Key(key @ (KeyCode::Minus | KeyCode::Equal))) =
+                                super::press_of(name)
+                            {
+                                keys.spawn((Presses(Some(key)), Node::default()))
+                                    .with_children(|button| cap(button, font, name));
+                            } else {
+                                cap(keys, font, name);
+                            }
                         }
                     });
             }

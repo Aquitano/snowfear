@@ -5,10 +5,13 @@ use std::collections::HashMap;
 
 use bevy::{
     ecs::query::Allow,
-    input::InputSystems,
+    input::{
+        InputSystems,
+        keyboard::{Key, KeyboardInput},
+    },
     prelude::*,
     sprite::Anchor,
-    window::{CursorIcon, PrimaryWindow, SystemCursorIcon},
+    window::{CursorIcon, CustomCursor, CustomCursorImage, PrimaryWindow},
 };
 
 use crate::{
@@ -42,6 +45,12 @@ const CALLS: Color = Color::srgb(1.9, 1.0, 0.35);
 /// computer like this, so both reckon with the same place.
 #[derive(Resource, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Cursor(pub Option<[i16; 2]>);
+
+#[derive(Resource)]
+struct Crosshairs {
+    small: CursorIcon,
+    large: CursorIcon,
+}
 
 const PARTS: f32 = 8.0;
 
@@ -80,7 +89,7 @@ impl Plugin for MousePlugin {
                 PreUpdate,
                 read_cursor.after(InputSystems).after(read_pointer),
             )
-            .add_systems(Update, mark.after(run_steps));
+            .add_systems(Update, (resize_cursor, mark.after(run_steps)));
     }
 }
 
@@ -100,7 +109,7 @@ pub fn point(
     controls: Res<Controls>,
     ground: Res<Ground>,
     menu: Res<Menu>,
-    player: Single<&Player>,
+    player: Single<(&Player, &Pos)>,
     strangers: Query<(&Stranger, &Pos)>,
     things: Query<
         (Entity, &Sprite, &Anchor, &Transform, &Pos, Option<&Action>),
@@ -116,6 +125,7 @@ pub fn point(
         }
         return;
     };
+    let (player, pos) = *player;
     let is_high = player.aboard || player.leap.is_some();
     // Aboard the other train the floor is as high as at home.
     let is_high = is_high || ground.side(player.aboard) == Side::Deck;
@@ -128,6 +138,7 @@ pub fn point(
             (there, middle.distance(at) / other.girth())
         })
         .filter(|(_, away)| *away < SNAPS)
+        .filter(|(there, _)| ground.is_clear(pos.tile, there.tile))
         .min_by(|a, b| a.1.total_cmp(&b.1).then(by_place(a.0, b.0)));
     let on_floor = unproject(at, floor);
     aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(there, _)| there.tile));
@@ -188,9 +199,17 @@ fn hit(
 #[derive(Component)]
 struct Mark;
 
-fn spawn_mark(mut commands: Commands, window: Single<Entity, With<PrimaryWindow>>) {
-    let cross = CursorIcon::System(SystemCursorIcon::Crosshair);
-    commands.entity(*window).insert(cross);
+fn spawn_mark(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    window: Single<Entity, With<PrimaryWindow>>,
+) {
+    let cursors = Crosshairs {
+        small: crosshair(&mut images, 32),
+        large: crosshair(&mut images, 64),
+    };
+    commands.entity(*window).insert(cursors.small.clone());
+    commands.insert_resource(cursors);
     commands.spawn((
         Mark,
         Sprite::default(),
@@ -198,6 +217,75 @@ fn spawn_mark(mut commands: Commands, window: Single<Entity, With<PrimaryWindow>
         Layer::TrainFront,
         Visibility::Hidden,
     ));
+}
+
+// A light line with a dark rim stays visible over both snow and the unlit cars.
+fn crosshair(images: &mut Assets<Image>, size: u32) -> CursorIcon {
+    let center = size / 2;
+    let scale = size / 32;
+    let mut pixels = vec![0; (size * size * 4) as usize];
+    for y in 0..size {
+        for x in 0..size {
+            let dx = x.abs_diff(center);
+            let dy = y.abs_diff(center);
+            let across = dx.min(dy);
+            let along = dx.max(dy);
+            if !(3 * scale..center).contains(&along) || across > scale + 1 {
+                continue;
+            }
+            let rim = across >= scale || along == 3 * scale || along == center - 1;
+            let color = if rim {
+                [12, 14, 19, 255]
+            } else {
+                [245, 239, 215, 255]
+            };
+            let pixel = ((y * size + x) * 4) as usize;
+            pixels[pixel..pixel + 4].copy_from_slice(&color);
+        }
+    }
+    CursorIcon::Custom(CustomCursor::Image(CustomCursorImage {
+        handle: images.add(raster::image(size, size, pixels)),
+        hotspot: (center as u16, center as u16),
+        ..default()
+    }))
+}
+
+fn resize_cursor(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut letters: MessageReader<KeyboardInput>,
+    cursors: Res<Crosshairs>,
+    mut cursor: Single<&mut CursorIcon, With<PrimaryWindow>>,
+) {
+    // Clicks on the controls page press a physical key.
+    let mut wanted = if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
+        Some(&cursors.large)
+    } else if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
+        Some(&cursors.small)
+    } else {
+        None
+    };
+    // The printed signs move between layouts. Leave the weapon keys to their weapons.
+    for event in letters.read() {
+        if !event.state.is_pressed()
+            || event.repeat
+            || matches!(
+                event.key_code,
+                KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3
+            )
+        {
+            continue;
+        }
+        if let Key::Character(sign) = &event.logical_key {
+            match sign.as_str() {
+                "+" => wanted = Some(&cursors.large),
+                "-" => wanted = Some(&cursors.small),
+                _ => {}
+            }
+        }
+    }
+    if let Some(wanted) = wanted {
+        cursor.set_if_neq(wanted.clone());
+    }
 }
 
 fn mark(

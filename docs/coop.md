@@ -10,7 +10,7 @@ The code stays the same as long as the game of the host is open, so whoever has 
 
 - Warmth, wounds, bag, flares, loaded guns and pages belong to each of you alone.
 - The train, the stores, the fire, levels and recipes belong to all of you, and each has their own skills. Nothing costs more than it does alone. A gun that is made is there for everybody. When there is something to learn, each of you sees cards of your own and takes one. A drawing is there for everybody, so once somebody has taken it, the others get another card for it. A skill that makes a kill or a piece of coal worth more counts for whoever killed or threw. Heaps give more as soon as one of you knows how.
-- Whoever has no warmth left falls and lies there. Creatures leave them alone. Any of the others pulls them up: go there and hold the left button for a moment. It costs the helper 12 warmth. The round is over when nobody stands any more.
+- Whoever has no warmth left falls and lies there. Creatures leave them alone. Any of the others pulls them up: go there and hold E for a moment. It costs the helper 12 warmth. The round is over when nobody stands any more.
 - The sickbed gives each of you one more chance a ride, as it does alone.
 - The train leaves a stop only when everybody is aboard, by the route table and by the lever.
 - Time on a ride runs faster only while all of you rest. One who gets up is enough to end it.

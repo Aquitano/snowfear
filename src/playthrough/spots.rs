@@ -27,6 +27,110 @@ impl Game {
 }
 
 #[test]
+fn every_car_opens_onto_a_connected_platform_at_every_stop() {
+    for stop in Stop::ALL {
+        let mut game = Game::at_a_new_stop(stop);
+        game.clear_the_deck();
+        for car in 0..CARS {
+            let y = car_start(car) + 7.5;
+            let inside = Vec2::new(TRAIN_WIDTH - 0.5, y);
+            game.put(inside, FLOOR, true);
+            game.tap(KeyCode::Space);
+            let outside = game.place();
+            assert!(
+                !game.player().aboard && outside.y == y,
+                "{stop:?} car {car}"
+            );
+            let ground = game.0.world().resource::<Ground>();
+            assert!(ground.is_open(outside.floor().as_ivec2(), false));
+            assert!(ground.is_clear(inside, outside));
+            assert!(game.can_walk(outside, OUTSIDE_THE_DOOR));
+            game.tap(KeyCode::Space);
+            let back = game.place();
+            assert!(game.player().aboard && back.y == y, "{stop:?} car {car}");
+            let ground = game.0.world().resource::<Ground>();
+            assert!(ground.is_open(back.floor().as_ivec2(), true));
+        }
+        let ground = game.0.world().resource::<Ground>();
+        assert!(!ground.is_open(IVec2::new(6, 37), false), "{stop:?}");
+    }
+}
+
+#[test]
+fn the_laboratory_only_opens_to_someone_who_steps_inside() {
+    use crate::{
+        iso::Layer,
+        station::{Lamp, Roof},
+    };
+
+    let mut game = Game::at_a_new_stop(Stop::Station);
+    for (tile, inside) in [
+        (Vec2::new(14.5, 1.5), false),
+        (Vec2::new(19.5, 13.5), true),
+        (Vec2::new(15.5, 14.5), false),
+    ] {
+        game.put(tile, 0.0, false);
+        game.wait(0.4);
+        let world = game.0.world_mut();
+        let mut roof = world.query_filtered::<(&Visibility, &Sprite), With<Roof>>();
+        assert!(roof.iter(world).any(|_| true));
+        for (&visible, sprite) in roof.iter(world) {
+            assert_eq!(visible == Visibility::Hidden, inside);
+            assert_eq!(sprite.color.alpha(), 1.0);
+        }
+        let mut room = world.query_filtered::<&Visibility, Or<(With<Lamp>, With<Sleeps>)>>();
+        assert!(room.iter(world).any(|_| true));
+        for &visible in room.iter(world) {
+            assert_eq!(visible == Visibility::Hidden, !inside);
+        }
+        let layer = world
+            .query_filtered::<&Layer, With<Player>>()
+            .single(world)
+            .unwrap();
+        assert_eq!(*layer == Layer::Silhouette, !inside);
+    }
+}
+
+#[test]
+fn the_last_blow_clears_the_way_through_heaps_and_trucks() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    for kind in [
+        RichKind::Coal,
+        RichKind::Wood,
+        RichKind::Scrap,
+        RichKind::Wreck,
+    ] {
+        let world = game.0.world_mut();
+        let mut rich = world.query::<(Entity, &Rich, &Pos)>();
+        let ground = world.resource::<Ground>();
+        let (entity, _, at) = rich
+            .iter(world)
+            .find(|(_, it, at)| {
+                it.kind == kind && ground.is_open(at.tile.floor().as_ivec2() + IVec2::X, false)
+            })
+            .unwrap();
+        let at = at.tile;
+        let cell = at.floor().as_ivec2();
+        game.put(at + Vec2::X, 0.0, false);
+        game.work(at, 0.1);
+        assert!(!game.0.world().resource::<Ground>().is_open(cell, false));
+        game.work(at, 3.0);
+        let ground = game.0.world().resource::<Ground>();
+        assert!(ground.is_open(cell, false), "{kind:?}");
+        if kind == RichKind::Wreck {
+            assert!(game.0.world().get::<Sprite>(entity).is_none());
+            // From one end of the truck to the other, both a shot and a person get through.
+            let end = Vec2::Y * 2.0;
+            assert!(ground.is_clear(at - end, at + end));
+            game.put(at - end, 0.0, false);
+            game.walk_towards(Vec2::Y);
+            game.wait_until(2.0, |game| game.place().y > at.y + 1.5);
+        }
+    }
+}
+
+#[test]
 fn nobody_stays_in_the_floodlight_until_it_goes_out() {
     let mut game = Game::at_a_new_stop(Stop::Signals);
     game.use_outside(Action::Mains, 1.1);

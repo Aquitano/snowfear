@@ -20,7 +20,7 @@ use crate::{
     run::{Journey, Run},
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
-    stops::{AtStop, Stop},
+    stops::{AtStop, Stop, bounds},
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, Visit, new_stranger, spawn_stranger, spend},
     train::{WINDOWS, car_start},
     view::is_out_of_the_picture,
@@ -301,19 +301,23 @@ pub fn come(
 
 /// Where they can come from: with a way to the door, and out of the picture of everybody.
 fn hidden_places(ground: &Ground, players: impl Iterator<Item = Vec2> + Clone) -> Vec<Vec2> {
-    if ground.stop.is_none() || ground.deck.is_some() {
+    let Some(stop) = ground.stop.filter(|_| ground.deck.is_none()) else {
         return Vec::new();
-    }
+    };
+    // Visitors come from the stop, never from the bare platform behind it.
+    let area = bounds(stop);
     let door = OUTSIDE_THE_DOOR.floor().as_ivec2();
-    within_reach(door, |cell| ground.is_open(cell, false))
-        .into_iter()
-        .map(|cell| cell.as_vec2() + 0.5)
-        .filter(|tile| {
-            players
-                .clone()
-                .all(|player| is_out_of_the_picture(*tile, player, PICTURE))
-        })
-        .collect()
+    within_reach(door, |cell| {
+        area.contains(cell) && ground.is_open(cell, false)
+    })
+    .into_iter()
+    .map(|cell| cell.as_vec2() + 0.5)
+    .filter(|tile| {
+        players
+            .clone()
+            .all(|player| is_out_of_the_picture(*tile, player, PICTURE))
+    })
+    .collect()
 }
 
 fn take_one(run: &mut Run, places: &mut Vec<Vec2>) -> Option<Vec2> {

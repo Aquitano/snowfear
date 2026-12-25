@@ -42,7 +42,7 @@ pub struct Rich {
     pub taken: f32,
     /// What jumps out along the way, and at the end.
     pub yields: Vec<Loot>,
-    /// The tile it keeps blocked.
+    /// The tile it keeps blocked, or the middle tile of a truck.
     pub cell: Option<IVec2>,
 }
 
@@ -97,10 +97,8 @@ impl RichKind {
         match self {
             RichKind::Coal | RichKind::Scrap | RichKind::Wood => Some(Look::Leavings),
             RichKind::Tree => Some(Look::Stump),
-            RichKind::Locker => Some(Look::Locker { open: true }),
             RichKind::Chest => Some(Look::Chest { open: true }),
-            RichKind::Wreck => Some(Look::Vehicle),
-            RichKind::Crate | RichKind::Door => None,
+            RichKind::Crate | RichKind::Locker | RichKind::Door | RichKind::Wreck => None,
         }
     }
 }
@@ -306,13 +304,12 @@ pub fn strike(
         };
         ring(commands, art, *at, layer, dust, 1.3);
         cues.write(by(Cue::Breaks));
-        if let Some(cell) = thing.cell
-            && matches!(
-                thing.kind,
-                RichKind::Crate | RichKind::Door | RichKind::Tree
-            )
-        {
+        if let Some(cell) = thing.cell {
             ground.unblock(cell);
+            if thing.kind == RichKind::Wreck {
+                ground.unblock(cell - IVec2::Y);
+                ground.unblock(cell + IVec2::Y);
+            }
             if side == Side::Train {
                 run.crates.retain(|other| *other != cell);
             }
@@ -527,7 +524,7 @@ fn take(
             cues.write(by(Cue::Found));
             banner.show(
                 kind.make().title,
-                "Press E in the train. It is on top, under Found.",
+                "Press Q in the train. It is on top, under Found.",
             );
         }
         Loot::Made(recipe) => {
@@ -550,7 +547,7 @@ fn take(
     }
 }
 
-/// Holding the left button on the crate at the door empties the bag into the stores, one piece after
+/// Holding the key on the crate at the door empties the bag into the stores, one piece after
 /// another.
 pub fn unload(
     mut commands: Commands,

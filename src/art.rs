@@ -28,7 +28,7 @@ use crate::{
     room::RIME,
     run::Run,
     stops::{self, Stop, paint_ground},
-    train::{Compartment, FIXTURES, FOUND, Kind},
+    train::{Compartment, FIXTURES, FOUND, FURNITURE, Kind},
     wardrobe::Skin,
 };
 use creatures::{Creature, Guise};
@@ -70,9 +70,6 @@ pub enum Look {
     /// Where the bag is emptied.
     Stores,
     Workbench,
-    /// The side door from inside and from outside. Never drawn, only pointed at.
-    Doorstep,
-    SideDoor,
     CarShell(Compartment),
     CarLip,
     LastCarLip,
@@ -196,9 +193,7 @@ pub enum Look {
     CoalHeap,
     /// What is left of a heap once it has been searched.
     Leavings,
-    Locker {
-        open: bool,
-    },
+    Locker,
     ScrapPile,
     LampPost,
     CoalSack,
@@ -283,6 +278,7 @@ pub enum Look {
     /// The same snow every time, with something different in the middle.
     Snowfield(u8),
     Track,
+    Platform,
     StopGround(Stop),
     Dot,
     /// A flake in a strong wind.
@@ -384,13 +380,7 @@ impl Art {
     /// Pictures without anything on them, for tests.
     #[cfg(test)]
     pub fn blank() -> Self {
-        let flat = [
-            Look::Track,
-            Look::Doorstep,
-            Look::SideDoor,
-            Look::Dot,
-            Look::Streak,
-        ];
+        let flat = [Look::Track, Look::Platform, Look::Dot, Look::Streak];
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
         let crew = Skin::ALL
             .into_iter()
@@ -594,8 +584,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::StuckDoor { along_x: false }, stuck_door(false)),
         (Look::CoalHeap, coal_heap()),
         (Look::Leavings, leavings()),
-        (Look::Locker { open: false }, locker(false)),
-        (Look::Locker { open: true }, locker(true)),
+        (Look::Locker, locker()),
         (Look::ScrapPile, scrap_pile()),
         (Look::LampPost, wilds::lamp_post()),
         (Look::Floodlight, spots::floodlight()),
@@ -763,7 +752,7 @@ fn all_that_rimes() -> impl Iterator<Item = (Look, bool)> {
         Kind::Forge,
         Kind::Watchdog,
     ];
-    let kinds = built.into_iter().chain(FOUND);
+    let kinds = built.into_iter().chain(FOUND).chain(FURNITURE);
     let things = FIXTURES
         .iter()
         .filter(|fixture| fixture.car == 1 || fixture.car > 1 && fixture.look != Look::Radiator)
@@ -923,6 +912,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         );
     }
     add(Look::Track, ground(TRACK_WIDTH, chunk, track));
+    add(Look::Platform, stops::paint_platform());
     for seed in 0..3 {
         add(Look::Puff(seed), puff(seed));
         add(Look::Gust(seed), gust(seed));
@@ -937,8 +927,6 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     for piece in crate::station::ROOF {
         add(Look::RoofPiece(piece), crate::station::paint_roof(piece));
     }
-    add(Look::Doorstep, doorstep().draw());
-    add(Look::SideDoor, side_door().draw());
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
     add(Look::Streak, streak());
     for gun in Gun::ALL {

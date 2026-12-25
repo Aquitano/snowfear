@@ -631,9 +631,14 @@ pub fn use_menu(
     if by_digit.is_none() && !clicked && !controls.confirm {
         return;
     }
-    if kind == MenuKind::Learn && menu.age < TIME_TO_LOOK {
+    // The key that has opened a page takes nothing from it with a second press.
+    let is_hasty = controls.of(Button::Use).just || kind == MenuKind::Learn;
+    if is_hasty && menu.age < TIME_TO_LOOK {
         return;
     }
+    // Neither uses nor puts down anything behind the page.
+    controls.spend(Button::Use);
+    controls.spend(Button::Fire);
     cues.write(by(Cue::MenuConfirm));
     let row = menu.cursor;
     if is_pack {

@@ -935,7 +935,7 @@ impl Run {
         self.radiator_paid = Cost::default();
         self.heating[car.car()] = true;
         self.ice[car.car()] = BROKEN_ICE;
-        for (kind, place) in car.stations() {
+        for (kind, place) in car.stations().iter().chain(car.furniture()) {
             self.settle(*kind, *place, kind.make().cost);
         }
         for recipe in car.teaches() {

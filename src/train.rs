@@ -18,11 +18,19 @@ pub const TRAIN_WIDTH: f32 = 4.0;
 pub const CARS: usize = 4;
 /// From the first car to the tip of the engine.
 pub const ENGINE_LENGTH: f32 = 14.5;
-/// Where the side door of the first car is.
+/// Distance of each side door from the front of its car.
 pub const DOOR_Y: f32 = 7.0;
 
-pub fn car_start(car: usize) -> f32 {
+pub const fn car_start(car: usize) -> f32 {
     car as f32 * CAR_PITCH
+}
+
+pub const fn doorstep(car: usize) -> IVec2 {
+    IVec2::new(TRAIN_WIDTH as i32 - 1, (car_start(car) + DOOR_Y) as i32)
+}
+
+pub fn side_door(y: f32) -> Vec2 {
+    Vec2::new(TRAIN_WIDTH, car_start(car_at(y)) + DOOR_Y)
 }
 
 pub fn car_at(y: f32) -> usize {
@@ -114,6 +122,28 @@ impl Compartment {
         }
     }
 
+    /// What was in it before, and is free to be carried around or broken up once the ice is gone.
+    pub fn furniture(self) -> &'static [(Kind, Place)] {
+        const INFIRMARY: &[(Kind, Place)] = &[
+            (Kind::Trolley, Place::new(3, 12)),
+            (Kind::Cabinet, Place::new(0, 17)),
+        ];
+        const ARMOURY: &[(Kind, Place)] = &[
+            (Kind::CoatStand, Place::new(3, 22)),
+            (Kind::GunRack, Place::new(0, 27)),
+        ];
+        const FOUNDRY: &[(Kind, Place)] = &[
+            (Kind::Anvil, Place::new(3, 32)),
+            (Kind::Moulds, Place::new(0, 30)),
+        ];
+        match self {
+            Self::Living => &[],
+            Self::Infirmary => INFIRMARY,
+            Self::Armoury => ARMOURY,
+            Self::Foundry => FOUNDRY,
+        }
+    }
+
     /// The finished thing that breaks out of the ice, and where it waits.
     pub fn prize(self) -> Option<(Loot, Pos)> {
         let at = |x: f32, y: f32, height: f32| Pos::new(x, y, FLOOR + height);
@@ -153,10 +183,10 @@ impl Compartment {
 /// The crates in the cold cars, by the tile each of them stands on.
 pub static CRATES: [(IVec2, &[Loot]); 6] = [
     (IVec2::new(3, 14), &[Loot::Coal, Loot::Coal, Loot::Coal]),
-    (IVec2::new(3, 17), &[Loot::Coal, Loot::Wood, Loot::Scrap]),
+    (IVec2::new(3, 18), &[Loot::Coal, Loot::Wood, Loot::Scrap]),
     (IVec2::new(3, 24), &[Loot::Coal, Loot::Coal, Loot::Rounds]),
     (
-        IVec2::new(3, 27),
+        IVec2::new(3, 28),
         &[Loot::Coal, Loot::Coal, Loot::Scrap, Loot::Scrap],
     ),
     (
@@ -164,7 +194,7 @@ pub static CRATES: [(IVec2, &[Loot]); 6] = [
         &[Loot::Coal, Loot::Coal, Loot::Coal, Loot::Scrap],
     ),
     (
-        IVec2::new(3, 37),
+        IVec2::new(3, 38),
         &[Loot::Coal, Loot::Coal, Loot::Coal, Loot::Rounds],
     ),
 ];
@@ -194,7 +224,23 @@ pub enum Kind {
     Toy,
     /// Out of the station that is on no map.
     Core,
+    Trolley,
+    Cabinet,
+    CoatStand,
+    GunRack,
+    Anvil,
+    Moulds,
 }
+
+/// What stands in the other cars from the beginning. It is good for its room and for its pieces.
+pub const FURNITURE: [Kind; 6] = [
+    Kind::Trolley,
+    Kind::Cabinet,
+    Kind::CoatStand,
+    Kind::GunRack,
+    Kind::Anvil,
+    Kind::Moulds,
+];
 
 /// What only turns up out there. There is one of each.
 pub const FOUND: [Kind; 11] = [
@@ -477,6 +523,26 @@ static CORE: Make = Make {
     ..found(Look::CoreCase, "core", "The core", &[])
 };
 
+const fn old(look: Look, name: &'static str, title: &'static str) -> Make {
+    Make {
+        comfort: 0.0,
+        ..found(look, name, title, &[])
+    }
+}
+
+static TROLLEY: Make = old(Look::Trolley, "trolley", "Trolley");
+static CABINET: Make = old(Look::Cabinet, "cupboard", "Cupboard");
+static COAT_STAND: Make = old(Look::CoatStand, "coat stand", "Coat stand");
+static GUN_RACK: Make = Make {
+    size: LONG,
+    ..old(Look::GunRack, "gun rack", "Gun rack")
+};
+static ANVIL: Make = old(Look::Anvil, "anvil", "Anvil");
+static MOULDS: Make = Make {
+    size: LONG,
+    ..old(Look::Moulds, "moulds", "Moulds")
+};
+
 impl Kind {
     pub fn icon(self) -> Icon {
         match self {
@@ -501,6 +567,13 @@ impl Kind {
             Kind::Pears => Icon::Pears,
             Kind::Toy => Icon::Toy,
             Kind::Core => Icon::Core,
+            // They are never on a page.
+            Kind::Trolley
+            | Kind::Cabinet
+            | Kind::CoatStand
+            | Kind::GunRack
+            | Kind::Anvil
+            | Kind::Moulds => Icon::Table,
         }
     }
 
@@ -527,19 +600,35 @@ impl Kind {
             Kind::Pears => &PEARS,
             Kind::Toy => &TOY,
             Kind::Core => &CORE,
+            Kind::Trolley => &TROLLEY,
+            Kind::Cabinet => &CABINET,
+            Kind::CoatStand => &COAT_STAND,
+            Kind::GunRack => &GUN_RACK,
+            Kind::Anvil => &ANVIL,
+            Kind::Moulds => &MOULDS,
         }
     }
 
     /// Pieces of wood that come out of it when somebody breaks it up.
     pub fn wood(self) -> u32 {
         match self {
-            Kind::Chair | Kind::Pears => 2,
+            Kind::Cabinet | Kind::GunRack => 3,
+            Kind::Chair | Kind::Pears | Kind::CoatStand => 2,
             Kind::Lake | Kind::Portrait | Kind::Clock | Kind::Toy | Kind::Coat => 1,
             _ => self.make().cost.wood,
         }
     }
 
-    /// What somebody in front of it does with a click.
+    /// Pieces of scrap that are still good then.
+    pub fn scrap(self) -> u32 {
+        match self {
+            Kind::Trolley => 2,
+            Kind::Anvil | Kind::Moulds => 3,
+            _ => self.make().cost.scrap / 2,
+        }
+    }
+
+    /// What somebody in front of it does with the key.
     pub fn action(self) -> Action {
         match self {
             Kind::Stove => Action::Stove,
@@ -673,16 +762,6 @@ const fn radiator(car: usize) -> Fixture {
     on_a_wall(car, Look::Radiator, 0.05, 5.0, Action::Radiator(car))
 }
 
-const fn furniture(look: Look, x: f32, y: f32, tiles: &'static [(i32, i32)]) -> Fixture {
-    Fixture {
-        car: (y / CAR_PITCH) as usize,
-        look,
-        at: Pos::new(x, y, FLOOR),
-        action: None,
-        tiles,
-    }
-}
-
 pub static FIXTURES: &[Fixture] = &[
     Fixture {
         car: 0,
@@ -719,21 +798,14 @@ pub static FIXTURES: &[Fixture] = &[
     on_the_board(2),
     on_the_board(3),
     radiator(1),
-    furniture(Look::Trolley, 3.5, 12.5, &[(3, 12)]),
-    furniture(Look::Cabinet, 0.5, 17.5, &[(0, 17)]),
     radiator(2),
-    furniture(Look::CoatStand, 3.5, 22.5, &[(3, 22)]),
-    furniture(Look::GunRack, 0.4, 28.0, &[(0, 27), (0, 28)]),
     radiator(3),
-    furniture(Look::Anvil, 3.5, 32.5, &[(3, 32)]),
-    furniture(Look::Moulds, 0.5, 31.0, &[(0, 30), (0, 31)]),
 ];
 
-/// Tiles that stay free: the place at the valve, the doorstep with the way to it, and the seat
+/// Tiles in the living car that stay free: the place at the valve, the way to the door, and the seat
 /// between stove, route table and lever.
-pub const KEPT_FREE: [IVec2; 5] = [
+pub const KEPT_FREE: [IVec2; 4] = [
     IVec2::new(0, 1),
-    IVec2::new(3, 7),
     IVec2::new(2, 7),
     IVec2::new(2, 1),
     IVec2::new(2, 0),

@@ -15,9 +15,9 @@ pub struct Press {
 /// Something the player can press.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Button {
-    /// The left button on something that can be used.
+    /// Whatever one stands at or points at: doors, the stove, chests, a friend who lies there.
     Use,
-    /// The left button anywhere else: whatever is in the hand.
+    /// Whatever is in the hand. Puts down what is held up.
     Fire,
     /// Strikes with the bar. Takes back what is about to be put down.
     Hit,
@@ -34,10 +34,11 @@ impl Button {
     /// What is written on its key. The mouse has a picture instead.
     pub fn name(self) -> &'static str {
         match self {
-            Button::Use | Button::Fire | Button::Hit => "",
+            Button::Fire | Button::Hit => "",
+            Button::Use => "E",
             Button::Dash => "SPACE",
             Button::Reload => "R",
-            Button::Craft => "E",
+            Button::Craft => "Q",
             Button::Flare => "F",
             Button::Pack => "TAB",
         }
@@ -45,7 +46,7 @@ impl Button {
 
     pub fn press(self) -> Physical {
         match self {
-            Button::Use | Button::Fire => Physical::Mouse(MouseButton::Left),
+            Button::Fire => Physical::Mouse(MouseButton::Left),
             Button::Hit => Physical::Mouse(MouseButton::Right),
             _ => Physical::Key(KEYS[self as usize][0]),
         }
@@ -59,14 +60,14 @@ pub enum Physical {
     Mouse(MouseButton),
 }
 
-/// Each line is one bit of an `Input`, in the order of `Button`. The mouse has the first three.
+/// Each line is one bit of an `Input`, in the order of `Button`. The mouse has the second and the third.
 const KEYS: [&[KeyCode]; 17] = [
-    &[],
+    &[KeyCode::KeyE],
     &[],
     &[],
     &[KeyCode::Space],
     &[KeyCode::KeyR],
-    &[KeyCode::KeyE],
+    &[KeyCode::KeyQ],
     &[KeyCode::KeyF],
     &[KeyCode::Tab],
     &[KeyCode::KeyW, KeyCode::ArrowUp],
@@ -79,9 +80,11 @@ const KEYS: [&[KeyCode]; 17] = [
     &[KeyCode::Digit2],
     &[KeyCode::Digit3],
 ];
-/// The left button is there twice, once for each of the things it can mean.
-const MOUSE: [MouseButton; 3] = [MouseButton::Left, MouseButton::Left, MouseButton::Right];
-const MOUSE_BITS: u32 = 0b111;
+const MOUSE: [(Button, MouseButton); 2] = [
+    (Button::Fire, MouseButton::Left),
+    (Button::Hit, MouseButton::Right),
+];
+const MOUSE_BITS: u32 = 0b110;
 const BUTTONS: usize = 8;
 const WALK: usize = BUTTONS;
 const PAUSE: usize = WALK + 4;
@@ -100,9 +103,9 @@ impl Input {
                 || keyboard.any_just_pressed(keys.iter().copied());
             u32::from(is_down) << bit
         });
-        let mouse = MOUSE.into_iter().enumerate().map(|(bit, button)| {
+        let mouse = MOUSE.into_iter().map(|(bit, button)| {
             let is_down = buttons.pressed(button) || buttons.just_pressed(button);
-            u32::from(is_down) << bit
+            u32::from(is_down) << bit as usize
         });
         Self(keys.chain(mouse).fold(0, |all, bit| all | bit))
     }
@@ -239,8 +242,6 @@ pub struct Controls {
     pub digit: Option<usize>,
     pub mouse: Mouse,
     pub cursor: Cursor,
-    /// What the left button is for, from the moment it goes down until it comes up.
-    left_is_for: Option<Button>,
     /// Has done its work and has to come up before it does anything else.
     spent: Input,
     last: Input,
@@ -248,9 +249,7 @@ pub struct Controls {
 
 impl Controls {
     pub fn of(&self, button: Button) -> Press {
-        let is_the_other = matches!(button, Button::Use | Button::Fire)
-            && self.left_is_for.is_some_and(|purpose| purpose != button);
-        if is_the_other || self.spent.has(button as usize) {
+        if self.spent.has(button as usize) {
             return Press::default();
         }
         self.presses[button as usize]
@@ -259,16 +258,6 @@ impl Controls {
     /// Whether the feet want to go somewhere or something has just been pressed.
     pub fn is_anything_new(&self) -> bool {
         self.walk != Vec2::ZERO || self.pause || self.presses.iter().any(|press| press.just)
-    }
-
-    /// Whether the left button is down and nobody has said yet what it is for.
-    pub fn is_left_undecided(&self) -> bool {
-        self.left_is_for.is_none() && self.of(Button::Use).held
-    }
-
-    /// Says what the left button is for, as long as it stays down.
-    pub fn take_left_for(&mut self, purpose: Button) {
-        self.left_is_for = Some(purpose);
     }
 
     /// Only the feet are free.
@@ -282,10 +271,6 @@ impl Controls {
         let is_paused = self.pause;
         self.only_walk();
         (self.walk, self.pause) = (Vec2::ZERO, is_paused);
-    }
-
-    pub fn is_firing(&self) -> bool {
-        self.left_is_for == Some(Button::Fire) && self.of(Button::Fire).held
     }
 
     /// A click that is not on something that presses a key.
@@ -313,16 +298,13 @@ impl Controls {
                 held: input.has(bit),
                 just: went_down(bit),
             }),
-            confirm: went_down(Button::Craft as usize) || went_down(ENTER),
+            confirm: went_down(Button::Use as usize) || went_down(ENTER),
             pause: went_down(PAUSE),
             step: i32::from(went_down(WALK + 1)) - i32::from(went_down(WALK)),
             turn: i32::from(went_down(WALK + 3)) - i32::from(went_down(WALK + 2)),
             digit: DIGITS.into_iter().position(went_down),
             mouse,
             cursor,
-            left_is_for: self
-                .left_is_for
-                .filter(|_| input.has(Button::Use as usize) && !went_down(Button::Use as usize)),
             spent: Input(self.spent.0 & input.0),
             last: input,
         }
@@ -352,24 +334,8 @@ mod tests {
         app.update();
         let mut fingers = app.world_mut().resource_mut::<Fingers>();
         let pressed = Controls::default().next(fingers.take());
-        assert!(pressed.of(Button::Craft).just && pressed.confirm);
+        assert!(pressed.of(Button::Use).just && pressed.confirm);
         let released = pressed.next(fingers.take());
-        assert!(!released.of(Button::Craft).held && !released.confirm);
-    }
-
-    #[test]
-    fn a_button_that_went_down_for_work_never_fires() {
-        let left = || Deeds {
-            input: Input(0b11),
-            ..default()
-        };
-        let mut controls = Controls::default().next(left());
-        controls.take_left_for(Button::Use);
-        let controls = controls.next(left());
-        assert!(controls.of(Button::Use).held && !controls.of(Button::Fire).held);
-        let up = controls.next(Deeds::default());
-        let mut controls = up.next(left());
-        controls.take_left_for(Button::Fire);
-        assert!(controls.of(Button::Fire).just && !controls.of(Button::Use).held);
+        assert!(!released.of(Button::Use).held && !released.confirm);
     }
 }
