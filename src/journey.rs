@@ -4,13 +4,15 @@ use bevy::prelude::*;
 
 use crate::{
     art::Art,
-    dread::Dread,
+    controls::{Button, Controls},
+    dread::{Dread, Face},
     effects::{Banner, Effects, Say},
     feed::Feeding,
     fire::Notch,
     ground::Ground,
     haunt::{Haunt, Stolen},
     hud::Message,
+    interact::{Action, Target},
     iso::Pos,
     menu::{Menu, MenuKind},
     own::Own,
@@ -36,8 +38,9 @@ const COUPLINGS_TIGHT_AT: f32 = 0.25;
 const BRAKING_SECONDS: f32 = 6.0;
 const ARRIVING: f32 = BRAKING_SECONDS + 4.0;
 const STOP_APPEARS_AT: f32 = 46.0;
-/// Seconds before arrival at which the mouth of a tunnel comes into view far ahead.
-const TUNNEL: f32 = LEG_SECONDS * 0.72;
+/// Seconds before arrival at which the mouth of a tunnel comes into view far ahead. Early enough for the
+/// mountain to be gone before the stop is there.
+const TUNNEL: f32 = LEG_SECONDS - 4.0;
 pub const TUNNEL_LENGTH: f32 = 64.0;
 /// Where its mouth begins, seen from the first car. The train drives towards smaller y.
 const TUNNEL_FROM: f32 = -62.0;
@@ -252,6 +255,62 @@ pub fn travel(
     }
     if was_dark < 0.1 && motion.darkness >= 0.1 {
         effects.jolt(3.0);
+    }
+}
+
+/// What speaks against resting now.
+pub fn why_no_rest(run: &Run, player: &Player) -> Option<&'static str> {
+    let lasts = run.fire_lasts();
+    Some(match arrives_in(run) {
+        _ if player.is_threatened => "Not while something is in here",
+        _ if run.rival.is_heard() => "Not with that horn behind you",
+        _ if run.me.is_wounded => "Burn the wound shut first",
+        _ if run.is_draughty => "Shut the window first",
+        Some(left) if lasts >= left => return None,
+        _ => "No rest. The fire does not reach the stop",
+    })
+}
+
+/// Sitting down at the route table under way, and getting up again. Time runs faster while everybody
+/// rests, until the stop comes or something happens.
+pub fn rest(
+    controls: Res<Controls>,
+    menu: Res<Menu>,
+    mut run: ResMut<Run>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    mut players: Query<(&mut Player, &Target)>,
+    faces: Query<(), With<Face>>,
+    mut warmth: Local<f32>,
+) {
+    let is_colder = run.me.warmth < std::mem::replace(&mut *warmth, run.me.warmth);
+    let is_under_way = matches!(run.journey, Journey::Leg { .. });
+    for (mut player, target) in &mut players {
+        let refused = why_no_rest(&run, &player).filter(|_| is_under_way);
+        let is_disturbed = menu.is_open() || !faces.is_empty() || run.ending.is_some();
+        if player.is_resting {
+            let gets_up = controls.is_anything_new() || is_disturbed || is_colder;
+            player.is_resting = is_under_way && refused.is_none() && !gets_up;
+            continue;
+        }
+        let sits_down = is_under_way
+            && target.action == Some(Action::RouteTable)
+            && controls.of(Button::Use).just
+            && !is_disturbed;
+        if !sits_down {
+            continue;
+        }
+        if let Some(why) = refused {
+            say.write(Say::new(format!("{why}.")));
+            cues.write(by(Cue::MenuRefuse));
+            continue;
+        }
+        player.is_resting = true;
+        cues.write(by(Cue::Drop));
+    }
+    let is_resting = !players.is_empty() && players.iter().all(|(player, _)| player.is_resting);
+    if run.is_resting != is_resting {
+        run.is_resting = is_resting;
     }
 }
 

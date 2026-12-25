@@ -8,6 +8,7 @@ use crate::{
     controls::{Controls, Fingers},
     effects::Effects,
     menu::Menu,
+    run::Run,
 };
 
 /// Everything that happens in the game happens in this schedule.
@@ -21,6 +22,9 @@ const LENGTH: Duration = Duration::from_nanos(1_000_000_000 / PER_SECOND as u64)
 /// A step may come this much too early, in seconds. On a screen with as many pictures a second as
 /// there are steps, a picture that is a little late would get none otherwise, and the next one two.
 const EARLY: f64 = 0.0025;
+/// How much faster time runs while everybody rests, and the most steps of that in one frame.
+const RESTS_FAST: u32 = 8;
+const MOST_AT_REST: u32 = 10;
 /// A slow computer falls behind the clock instead of running after it for ever.
 const MOST_PER_FRAME: u32 = 6;
 
@@ -38,13 +42,18 @@ pub fn run_steps(world: &mut World) {
     world.resource_scope(|world, mut clock: Mut<Clock>| {
         clock.owed += passed.as_secs_f64();
         let length = LENGTH.as_secs_f64();
-        let mut enough = length - EARLY;
-        for _ in 0..MOST_PER_FRAME {
-            if clock.owed < enough {
+        let mut early = EARLY;
+        for taken in 0..MOST_AT_REST {
+            let is_resting = world.resource::<Run>().is_resting;
+            if taken >= MOST_PER_FRAME && !is_resting {
+                break;
+            }
+            let costs = length / f64::from(if is_resting { RESTS_FAST } else { 1 });
+            if clock.owed < costs - early.min(costs / 2.0) {
                 return;
             }
-            enough = length;
-            clock.owed -= length;
+            early = 0.0;
+            clock.owed -= costs;
             let input = world.resource_mut::<Fingers>().take();
             let mut controls = world.resource_mut::<Controls>();
             *controls = controls.next(input);

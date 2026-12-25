@@ -966,8 +966,13 @@ fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
     let mut run = game.run();
     run.rival = Rival::new(run.legacy);
     run.fire.fuel = 50.0;
+    // Too late for a tunnel and for what waits in it.
+    run.journey = Journey::Leg {
+        to: Stop::Post,
+        left: 27.0,
+    };
     let is_open = |game: &mut Game| game.run().is_draughty;
-    game.wait_until(20.0, is_open);
+    game.wait_until(10.0, is_open);
     assert!(is_open(&mut game));
     let lasts = game.run().fire_lasts();
     let world = game.0.world_mut();
@@ -1008,7 +1013,7 @@ fn a_window_does_not_fly_open_because_of_the_last_round() {
     run.fire = Fire::burning(90.0);
     run.journey = Journey::Leg {
         to: Stop::Post,
-        left: 40.0,
+        left: 26.0,
     };
     game.wait(0.1);
     game.run().ending = Some(Ending::Frozen);
@@ -1730,4 +1735,75 @@ fn whoever_falls_gets_up_on_the_sickbed_once_and_only_while_it_is_warm() {
     assert!(game.place().distance(bed) < 3.0);
     fall(&mut game);
     assert_eq!(game.run().ending, Some(Ending::Killed), "not twice");
+}
+
+#[test]
+fn the_first_ride_is_short_and_the_others_are_not_long() {
+    let mut game = Game::begin(KeyCode::Enter);
+    let stove = game.run().stove().tile;
+    game.work(stove, 0.9);
+    let seconds = |game: &mut Game| {
+        let mut frames = 0;
+        while !game.run().is_docked() {
+            game.run().fire.fuel = 50.0;
+            game.frame();
+            frames += 1;
+        }
+        frames as f32 * FRAME
+    };
+    let first = seconds(&mut game);
+    assert!((21.0..28.0).contains(&first), "{first}");
+    game.run().depart(Stop::Post);
+    let second = seconds(&mut game);
+    assert!((34.0..41.0).contains(&second), "{second}");
+}
+
+/// Resting takes the same coal as waiting, but an eighth of the time.
+#[test]
+fn whoever_rests_at_the_table_is_at_the_stop_soon() {
+    let rides = |rests: bool| {
+        let mut game = Game::at_the_halt();
+        game.run().depart(Stop::Post);
+        game.run().fire = Fire::burning(80.0);
+        let table = game.fixture(Action::RouteTable);
+        game.put(Vec2::new(2.6, 1.6), FLOOR, true);
+        game.wait(1.0);
+        if rests {
+            game.click(table);
+            assert!(game.run().is_resting);
+        }
+        let mut frames = 0;
+        while !game.run().is_docked() {
+            game.frame();
+            frames += 1;
+        }
+        assert!(!game.run().is_resting || game.run().is_docked());
+        (frames as f32 * FRAME, game.run().fire.fuel)
+    };
+    let (slow, fuel) = rides(false);
+    let (fast, fuel_after_rest) = rides(true);
+    assert!(fast < slow / 6.0, "{fast} {slow}");
+    assert!((fuel - fuel_after_rest).abs() < 1.0);
+}
+
+#[test]
+fn nobody_rests_when_the_fire_does_not_last_or_sleeps_through_a_blow() {
+    let mut game = Game::at_the_halt();
+    game.run().depart(Stop::Post);
+    game.run().fire = Fire::burning(20.0);
+    let table = game.fixture(Action::RouteTable);
+    game.put(Vec2::new(2.6, 1.6), FLOOR, true);
+    game.wait(0.5);
+    game.click(table);
+    assert!(!game.run().is_resting, "the fire dies on the way");
+    game.run().fire = Fire::burning(80.0);
+    game.click(table);
+    assert!(game.run().is_resting);
+    game.run().lose(5.0, Toll::Strangers);
+    game.wait(0.05);
+    assert!(!game.run().is_resting, "awake");
+    game.click(table);
+    assert!(game.run().is_resting);
+    game.hold(KeyCode::KeyS, 0.1);
+    assert!(!game.run().is_resting, "gets up");
 }

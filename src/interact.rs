@@ -16,6 +16,7 @@ use crate::{
     haunt::Haunt,
     intro::Opening,
     iso::{Layer, Pos, by_place},
+    journey::why_no_rest,
     learn::Perk,
     loot::Rich,
     menu::{Menu, MenuKind},
@@ -232,7 +233,13 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::Sickbed => Some(Prompt::hold(key, "Lie down and get warm")),
             Action::Rich => Some(Prompt::hold(key, target.verb)),
             Action::Hollow => Some(Prompt::hold(key, "Break the wall open")),
-            Action::RouteTable if matches!(run.journey, Journey::Leg { .. }) => None,
+            Action::RouteTable if matches!(run.journey, Journey::Leg { .. }) => {
+                Some(match why_no_rest(run, player) {
+                    _ if player.is_resting => Prompt::press(key, "Get up"),
+                    None => Prompt::press(key, "Rest until the stop"),
+                    Some(why) => Prompt::refused(key, why),
+                })
+            }
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
             Action::Bench => {
                 let job = target.kind.and_then(|bench| Some((run.job(bench)?, bench)));
@@ -351,7 +358,6 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Coupling => run.rival.is_beside(),
         Action::Valve => run.fire.pressure > WORTH_VENTING,
         Action::Radiator(car) => car >= run.cars_open,
-        Action::RouteTable => matches!(run.journey, Journey::Docked(_)),
         Action::Stores => !run.me.bag.is_empty(),
         Action::Board | Action::StepOut => run.is_docked() && run.rival.phase.is_none(),
         // Before the first coal there is one thing to do, wherever the pointer lies.
@@ -570,7 +576,7 @@ pub fn use_target(
         Action::Switch(car) if car >= run.cars_open => {
             cues.write(by(Cue::MenuRefuse));
         }
-        Action::RouteTable => {
+        Action::RouteTable if run.is_docked() => {
             menu.open(MenuKind::Routes);
             cues.write(by(Cue::MenuOpen));
         }

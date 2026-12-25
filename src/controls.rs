@@ -177,6 +177,11 @@ impl Controls {
         self.presses[button as usize]
     }
 
+    /// Whether the feet want to go somewhere or something has just been pressed.
+    pub fn is_anything_new(&self) -> bool {
+        self.walk != Vec2::ZERO || self.pause || self.presses.iter().any(|press| press.just)
+    }
+
     /// Whether the left button is down and nobody has said yet what it is for.
     pub fn is_left_undecided(&self) -> bool {
         self.left_is_for.is_none() && self.of(Button::Use).held

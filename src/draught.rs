@@ -5,11 +5,13 @@ use bevy::{prelude::*, sprite::Anchor};
 use crate::{
     art::{Art, Look, models::FLOOR},
     controls::{Button, Controls},
+    dread::{Dread, Face},
     effects::{Effects, Particle, Say, Settles, speck},
     fire::steam,
     furnish::walkable_near,
     interact::{Action, REACH, Target},
     iso::{Layer, Nudge, Pos},
+    journey::Motion,
     menu::Menu,
     player::Player,
     room::{Shown, When},
@@ -19,8 +21,12 @@ use crate::{
     view::Glow,
 };
 
-/// Seconds of a ride that are left when the wind gets in, before the tunnel and after it.
-const COMES_WITH_LEFT: [f32; 2] = [45.0, 25.0];
+/// Seconds of a ride that are left when the wind gets in, and the same on a ride with a tunnel, which
+/// comes first.
+const COMES_WITH_LEFT: f32 = 24.0;
+const AFTER_A_TUNNEL: f32 = 12.0;
+/// The first rides have enough that is new.
+const CALM_RIDES: u32 = 2;
 const SHUT_SECONDS: f32 = 0.8;
 const FLAKES_AT_ONCE: u32 = 2;
 /// Flakes from one puff of cold air to the next.
@@ -62,7 +68,9 @@ pub fn throw_open(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
     mut left_before: Local<f32>,
-    player: Single<&Player>,
+    (motion, dread): (Res<Motion>, Res<Dread>),
+    players: Query<&Player>,
+    faces: Query<(), With<Face>>,
 ) {
     let Journey::Leg { left, .. } = run.journey else {
         *left_before = 0.0;
@@ -71,8 +79,19 @@ pub fn throw_open(
     let before = std::mem::replace(&mut *left_before, left);
     // A new round begins in the middle of a ride, and the last one may have ended in another.
     let is_same_ride = before - left < 1.0;
-    let is_due = is_same_ride && COMES_WITH_LEFT.iter().any(|at| before > *at && left <= *at);
-    if !is_due || run.is_draughty || run.rival.is_hunting() || player.is_threatened {
+    let at = match motion.tunnel {
+        Some(_) => AFTER_A_TUNNEL,
+        None => COMES_WITH_LEFT,
+    };
+    let is_due = is_same_ride && before > at && left <= at && run.trips >= CALM_RIDES;
+    // One thing at a time, and nobody is woken by the wind.
+    let is_busy = run.is_draughty
+        || run.is_resting
+        || run.rival.is_hunting()
+        || !dread.is_quiet()
+        || !faces.is_empty()
+        || players.iter().any(|player| player.is_threatened);
+    if !is_due || is_busy {
         return;
     }
     let windows = windows(&run);

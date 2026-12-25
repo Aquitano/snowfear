@@ -77,6 +77,11 @@ impl Dread {
         }
     }
 
+    /// Nothing is still to come on this ride.
+    pub fn is_quiet(&self) -> bool {
+        self.faces == 0 && self.double_in.is_none()
+    }
+
     fn expect_faces(&mut self, faces: u32) {
         self.faces = faces;
         self.next_face = 2.5;

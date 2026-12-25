@@ -16,7 +16,7 @@ use crate::{
 };
 
 /// How long a ride takes at the normal notch.
-pub const LEG_SECONDS: f32 = 60.0;
+pub const LEG_SECONDS: f32 = 35.0;
 const HOLDS_WARMTH: f32 = 100.0;
 /// Early enough for two stops in daylight.
 const FIRST_HOUR: f32 = 9.0;
@@ -324,6 +324,8 @@ pub struct Run {
     pub is_lied_to: bool,
     /// A window stands open, and the fire burns against the wind.
     pub is_draughty: bool,
+    /// Everybody rests, and time runs faster.
+    pub is_resting: bool,
     /// What the page of things to make has shown already.
     pub seen: Vec<Wish>,
     pub tally: Tally,
@@ -380,6 +382,7 @@ impl Run {
             ending: None,
             is_lied_to: false,
             is_draughty: false,
+            is_resting: false,
             seen: Vec::new(),
             tally: Tally::default(),
             legacy,

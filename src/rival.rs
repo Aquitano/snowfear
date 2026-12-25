@@ -37,15 +37,15 @@ const HORN_AGAIN: f32 = 360.0;
 const LAMP: f32 = 240.0;
 const LOST: f32 = 600.0;
 /// On the ride before it can come it is only heard, this many seconds before the stop.
-const FAR_HORN_AT: f32 = 22.0;
+const FAR_HORN_AT: f32 = 18.0;
 /// Metres a second at the normal notch, and how much faster it is than that.
-const METRES: f32 = 30.0;
+const METRES: f32 = 60.0;
 const HUNTS_AT: f32 = 1.45;
 /// Rides without it after it has been alongside, and after it has lost this train.
 const RESTS_AFTER_MEETING: u32 = 3;
 const RESTS_AFTER_LOSING: u32 = 2;
 /// Nobody has a chance against it before this many stops, unless they have a gun.
-const FIRST_AFTER: u32 = 2;
+const FIRST_AFTER: u32 = 3;
 const FIRST_UNARMED: u32 = 4;
 /// Closer to the next stop than this, in seconds, it does not come alongside any more.
 const TOO_LATE: f32 = 13.0;
@@ -135,6 +135,11 @@ impl Rival {
 
     pub fn is_hunting(&self) -> bool {
         self.gap.is_some() || self.is_called || self.phase.is_some()
+    }
+
+    /// Whether its horn has been heard on this ride, or it is here.
+    pub fn is_heard(&self) -> bool {
+        self.is_noticed || self.is_called || self.phase.is_some()
     }
 
     /// Metres behind, once its lamp has been seen.
@@ -1022,7 +1027,7 @@ mod tests {
                 hunts
             })
             .collect();
-        assert!(!hunts[0] && !hunts[1]);
+        assert!(!hunts[..FIRST_AFTER as usize].contains(&true));
         let visits = hunts.iter().filter(|hunts| **hunts).count();
         assert!((2..=3).contains(&visits), "{hunts:?}");
     }

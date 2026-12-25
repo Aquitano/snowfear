@@ -236,6 +236,7 @@ fn rules(app: &mut App) {
                     menu::offer_lessons,
                     furnish::furnish,
                     interact::use_target,
+                    journey::rest,
                     interact::work_at_the_boiler,
                     interact::break_the_wall,
                     draught::shut,
@@ -378,8 +379,9 @@ fn build_world(
     snow::spawn_snow(&mut commands, &art, &mut run.rng);
 }
 
-/// Seconds until the first stop, enough to find the stove.
-const FIRST_RIDE: f32 = 14.0;
+/// Seconds of the way to the first stop. With the fire that has to catch and the train that has to pull
+/// away it takes about 25.
+const FIRST_RIDE: f32 = 19.0;
 
 fn start_run(
     mut commands: Commands,

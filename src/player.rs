@@ -64,6 +64,8 @@ pub struct Player {
     pub is_threatened: bool,
     /// Has fallen, and opens the eyes on the sickbed.
     pub wakes: bool,
+    /// Sits at the route table until the stop comes or something happens.
+    pub is_resting: bool,
     /// Seconds until the next drop falls from a wound.
     pub drips_in: f32,
 }
@@ -95,6 +97,7 @@ impl Default for Player {
             placing: None,
             is_threatened: false,
             wakes: false,
+            is_resting: false,
             drips_in: 0.0,
         }
     }
