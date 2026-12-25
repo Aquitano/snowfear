@@ -101,6 +101,7 @@ pub fn show_lists(
             }
             Word::Label(index) => match kind.choices().get(index) {
                 Some(Choice::GiveUp) if is_asking => ("Really give up?", REFUSED),
+                Some(Choice::Begin) if party.me != 0 => ("The host begins", DIM),
                 Some(choice) if index == menu.cursor => (choice.label(), ACCENT),
                 Some(choice) => (choice.label(), TEXT),
                 None => continue,
