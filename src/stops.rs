@@ -18,6 +18,7 @@ use crate::{
     loot::{Rich, RichKind, lay_down},
     player::Player,
     run::{Loot, Run},
+    spots,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
     train::{DOOR_Y, Kind},
@@ -33,15 +34,23 @@ pub enum Stop {
     ColdStore,
     Yard,
     Timber,
+    Signals,
+    Lake,
+    Express,
+    Village,
 }
 
 impl Stop {
-    pub const ALL: [Stop; 5] = [
+    pub const ALL: [Stop; 9] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
         Stop::Yard,
         Stop::Timber,
+        Stop::Signals,
+        Stop::Lake,
+        Stop::Express,
+        Stop::Village,
     ];
 
     pub fn name(self) -> &'static str {
@@ -51,24 +60,28 @@ impl Stop {
             Stop::ColdStore => "Cold store",
             Stop::Yard => "Breaker's yard",
             Stop::Timber => "Timber camp",
+            Stop::Signals => "Signal box",
+            Stop::Lake => "Frozen lake",
+            Stop::Express => "Dead express",
+            Stop::Village => "Bell village",
         }
     }
 
     /// How long the train takes to get there, on the clock.
     pub fn hours(self) -> f32 {
         match self {
-            Stop::Halt | Stop::Timber => 1.5,
-            Stop::Post | Stop::Yard => 2.0,
-            Stop::ColdStore => 2.5,
+            Stop::Halt | Stop::Timber | Stop::Express => 1.5,
+            Stop::Post | Stop::Yard | Stop::Signals | Stop::Village => 2.0,
+            Stop::ColdStore | Stop::Lake => 2.5,
         }
     }
 
     /// How much the wind adds to the cold there, once the land gets hard.
     pub fn wind(self) -> f32 {
         match self {
-            Stop::Halt | Stop::Yard => 0.0,
-            Stop::Timber => 0.1,
-            Stop::ColdStore => 0.2,
+            Stop::Halt | Stop::Yard | Stop::Signals | Stop::Express => 0.0,
+            Stop::Timber | Stop::Village => 0.1,
+            Stop::ColdStore | Stop::Lake => 0.2,
             Stop::Post => 0.3,
         }
     }
@@ -80,6 +93,10 @@ impl Stop {
             Stop::ColdStore => "A big warehouse. A long way back.",
             Stop::Yard => "Dead trucks. They come apart in pieces.",
             Stop::Timber => "Trees, a hut, and not much else.",
+            Stop::Signals => "In a cutting without sun. The lamps are out.",
+            Stop::Lake => "A ship in the ice. Go light.",
+            Stop::Express => "All seats are taken. Be quiet.",
+            Stop::Village => "They still come when the bell rings.",
         }
     }
 
@@ -91,14 +108,29 @@ impl Stop {
             Stop::ColdStore => [3, 1, 3],
             Stop::Yard => [2, 1, 4],
             Stop::Timber => [1, 4, 1],
+            Stop::Signals => [3, 2, 3],
+            Stop::Lake => [3, 2, 3],
+            Stop::Express => [4, 2, 2],
+            Stop::Village => [3, 3, 3],
+        }
+    }
+
+    /// How much of the daylight gets down there.
+    pub fn daylight(self) -> f32 {
+        match self {
+            Stop::Signals => 0.3,
+            _ => 1.0,
         }
     }
 
     fn ruin(self) -> Ruin {
         match self {
-            Stop::Halt | Stop::Yard => Ruin::Brick,
+            Stop::Halt | Stop::Yard | Stop::Signals => Ruin::Brick,
             Stop::Post | Stop::Timber => Ruin::Sheet,
+            Stop::Village => Ruin::Log,
             Stop::ColdStore => Ruin::Concrete,
+            Stop::Lake => Ruin::Hull,
+            Stop::Express => Ruin::Coach,
         }
     }
 
@@ -109,6 +141,10 @@ impl Stop {
             Stop::ColdStore => COLD_STORE,
             Stop::Yard => YARD,
             Stop::Timber => TIMBER,
+            Stop::Signals => SIGNALS,
+            Stop::Lake => LAKE,
+            Stop::Express => EXPRESS,
+            Stop::Village => VILLAGE,
         }
     }
 }
@@ -119,6 +155,10 @@ impl Stop {
 // q queue rail   B bench   h loudspeakers   i instrument box   a snow stake   I pillar   p pallets
 // e broken sledge   F fence with a coat
 // Y radio mast   m, n stranger on snow or floor
+// V bell tower
+// u seat   N seat with somebody asleep in it
+// - ice   A bow of the ship
+// f floodlight   x switch of the floodlights   G signal cabin
 
 const HALT: &str = "\
 == T       d  o    T
@@ -239,6 +279,111 @@ const TIMBER: &str = "\
 ==  T    T     T    T
 ==     T    T    T";
 
+const SIGNALS: &str = "\
+== T     d   T       T
+==    o         T   o
+==  T   R    G   d  T
+==
+==        ########   T
+==   s    #l....c#
+==  f     #......#   T
+==        J...x..#
+==  R     #......#  R
+==        ###.####
+==   ,,,,,,,,,     f
+==,,,,     ,,,
+==,,         ,       C
+==,,    m     ,
+==,           ,,
+==     f       ,   s
+==   o        ,,   w
+==            ,,  b    T
+==  W       c  ,
+==          s  ,m   f
+==  T   b    o      ,
+==                ##.##
+==     d   T      #K..#
+==  T         T   #l.c#
+==                #####
+==      T       T      T";
+
+const LAKE: &str = "\
+==  T   --------K---  T
+==    ---------------  T
+==   ---##############
+==  ---#..........c..#
+== o---#.b....#..s...#
+==  -A-#......#....l.J  T
+==   ---..c...n....s.#
+==    -##..s..#..b...#,
+==L    -#####.########,
+==  s   ----------- ,,
+==       --------m- ,,
+==,,,  -----------  ,, T
+==,,,,-------------,,
+==     -----m------,, o
+==      ----------- ,
+==  b  ------------ ,
+==       ---------  ,  T
+==L   s   ------   ,,
+==  T       d    ,,,
+==   ,,,,,,,,,,,,,  w
+==  w     i   m    T
+==    T        T";
+
+const EXPRESS: &str = "\
+==  T     ######   T
+==        #K..c#
+==    d   #c..s#      T
+==        J...b#   s
+==        #l..l#
+==        ##..##
+==  s     ##..##
+==        #u..u#    w
+==L       #N..u#
+==        #u..N#
+==        #ul.u#      T
+==,,,     #N..u#
+==,,,,    #u..l#
+==   ,,   #N..u#
+==     ,  ##..##
+==     ,  ##..##
+==  o  ,  #u..N#
+==     ,  #N..u#  ####  T
+==  w   , #u.lu#  #P.J
+==      , #u..N#  ####
+==       ,#N..u#
+==  b    ,##..##  c
+==  T     ,,,,       T
+==      m       s
+==    T        T    T";
+
+const VILLAGE: &str = "\
+==  T     o      P   T
+==   #####    #######
+==   #l.c#    #s..l.#
+==   #.n.#    #..n..#
+==   #..b#    #.b..c#  T
+==   ##.##    ###.###
+==     ,        ,
+==L    ,,   m   ,    w
+==      ,,,,,,,,,
+==          ,
+==,,,,      ,        T
+==,,,,,,,,  V  m
+==          ,
+==  m  ,,,,,,,,,
+==     ,       ,     o
+==    ##.###   ,
+==    #...s#  ##.####
+==    #.n..#  #..n..#
+==    #c..l#  #b...s#
+==    ######  #..c.l#
+==L           #######
+==  w   T   s      d
+==                   T
+==   T     T     T";
+
 /// Lengths of the rails between the pillars of the cold store, in tiles.
 pub const HOOK_RAILS: [u8; 2] = [3, 4];
 
@@ -325,6 +470,65 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
                     32.0 + (index % 3) as f32,
                     along,
                 ));
+            }
+            things
+        }
+        Stop::Village => [
+            (Look::Stumps, 28.0, -4.0),
+            (Look::Stumps, 28.0, 14.0),
+            (Look::Tree(0), 27.0, 2.0),
+            (Look::Tree(1), 28.5, 8.5),
+            (Look::Tree(2), 27.0, 11.0),
+            (Look::Drift { large: true }, 10.5, -7.5),
+            (Look::Drift { large: true }, 22.0, -7.5),
+            (Look::SnowStake, 7.0, 20.0),
+            (Look::Stumps, 17.0, 21.5),
+        ]
+        .map(place)
+        .into(),
+        Stop::Express => [
+            (Look::Engine { plough: false }, 13.0, -5.2),
+            (Look::DeadWagon, 29.0, 1.0),
+            (Look::Stumps, 28.5, 11.0),
+            (Look::Tree(2), 27.5, 17.0),
+            (Look::Barriers, 14.5, 21.5),
+            (Look::Semaphore, 20.5, -6.5),
+            (Look::Stumps, 23.0, 21.5),
+        ]
+        .map(place)
+        .into(),
+        Stop::Lake => {
+            let mut things: Vec<Thing> = [
+                (Look::ShipBridge, 21.5, -6.6),
+                (Look::ShipMast, 13.5, -5.2),
+                (Look::Drift { large: true }, 29.0, 3.0),
+                (Look::Drift { large: true }, 29.5, 11.0),
+                (Look::Stumps, 28.0, 17.0),
+                (Look::Tree(2), 9.0, 19.0),
+                (Look::Drift { large: true }, 20.0, 20.5),
+            ]
+            .map(place)
+            .into();
+            // It stands on the deck, which is as high as the walls of the hold.
+            for thing in &mut things[..2] {
+                thing.nudge = 0.0;
+            }
+            things
+        }
+        Stop::Signals => {
+            let mut things: Vec<Thing> = [
+                (Look::Semaphore, 6.4, -8.5),
+                (Look::Semaphore, 6.4, 23.5),
+                (Look::DeadWagon, 28.5, 2.0),
+                (Look::Barriers, 27.5, 10.0),
+                (Look::Stumps, 14.0, 24.5),
+                (Look::Tree(3), 27.5, 16.0),
+            ]
+            .map(place)
+            .into();
+            for index in 0..5 {
+                let along = index as f32 * 4.6;
+                things.push(Thing::new(Look::RockFace(index % 2), 9.5 + along, -9.0));
             }
             things
         }
@@ -464,10 +668,12 @@ impl Map {
         let is_straight = arms == TO_LEFT | TO_RIGHT || arms == TO_BACK | TO_FRONT;
         let kind = match (ruin, column + row) {
             _ if hides_room => WallKind::Low,
+            _ if ruin == Ruin::Hull && arms.count_ones() < 2 => WallKind::Plain,
             _ if arms.count_ones() < 2 => WallKind::Broken,
             _ if !is_straight => WallKind::Plain,
             (Ruin::Concrete, at) if at % 5 != 0 => WallKind::Coils,
-            (Ruin::Brick | Ruin::Sheet, at) if at % 3 == 1 => WallKind::Window,
+            (Ruin::Brick | Ruin::Sheet | Ruin::Log, at) if at % 3 == 1 => WallKind::Window,
+            (Ruin::Coach, at) if at % 2 == 1 => WallKind::Window,
             _ => WallKind::Plain,
         };
         Some(Look::Wall {
@@ -484,10 +690,25 @@ impl Map {
             && (-1..=1).any(|x| (-1..=1).any(|y| self.is_indoors(column + x, row + y)))
     }
 
+    /// The strangers on it do not stand on a floe of their own.
+    fn is_ice(&self, column: i32, row: i32) -> bool {
+        let beside = || {
+            [(1, 0), (-1, 0)]
+                .iter()
+                .all(|(x, y)| self.at(column + x, row + y) == b'-')
+        };
+        match self.at(column, row) {
+            b'-' | b'A' => true,
+            b'm' | b'K' => beside(),
+            _ => false,
+        }
+    }
+
     /// Objects stand on whatever their neighbours stand on.
     fn is_indoors(&self, column: i32, row: i32) -> bool {
         match self.at(column, row) {
-            b'.' | b'n' | b'J' | b'K' | b'P' | b'l' => true,
+            b'K' if self.is_ice(column, row) => false,
+            b'.' | b'n' | b'J' | b'K' | b'P' | b'l' | b'x' | b'u' | b'N' => true,
             b'c' | b's' | b'b' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 .iter()
                 .any(|(x, y)| matches!(self.at(column + x, row + y), b'.' | b'n')),
@@ -552,17 +773,38 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         if map.is_indoors(column, row) {
             let level = 0.5 + stains * 1.7 + grit * 0.3;
             return blown(0.63).or(Some(match stop {
-                Stop::Post | Stop::Timber => {
+                Stop::Post | Stop::Timber | Stop::Village => {
                     let gap = y.rem_euclid(5.0) < 1.0;
                     tone(&WOOD, if gap { 0.4 } else { level })
                 }
-                Stop::Halt | Stop::Yard => {
+                Stop::Halt | Stop::Yard | Stop::Signals => {
                     let tile = (x / 8.0) as i32 + (y / 8.0) as i32;
                     let missing = raster::noise((x / 8.0) as i32, (y / 8.0) as i32) > 0.84;
                     match (missing, tile % 2 == 0) {
                         (true, _) => tone(&STONE, level * 0.6),
                         (_, true) => tone(&BRICK, level),
                         _ => tone(&LINING, level),
+                    }
+                }
+                Stop::Express => {
+                    // A runner along the aisle, and boards under the seats.
+                    let aisle = (10 * 16 + 3..12 * 16 - 3).contains(&(x as i32));
+                    let worn = raster::clouds(x / 9.0, y / 16.0) > 0.58;
+                    match (aisle, worn || column > 14) {
+                        (true, false) => tone(&RED, level),
+                        _ => tone(
+                            &DARK_WOOD,
+                            if x.rem_euclid(5.0) < 1.0 { 0.4 } else { level },
+                        ),
+                    }
+                }
+                Stop::Lake => {
+                    let plank = x.rem_euclid(6.0) < 1.0 || y.rem_euclid(44.0) < 1.0;
+                    let rusted = raster::clouds(x / 20.0 + 3.0, y / 20.0) > 0.55;
+                    match (plank, rusted) {
+                        (true, _) => tone(&RUST, 0.2),
+                        (_, true) => tone(&RUST, level),
+                        _ => tone(&HULL, level),
                     }
                 }
                 Stop::ColdStore => {
@@ -579,6 +821,12 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         }
         if map.is_footing(column, row) {
             return blown(0.56).or(Some(tone(&STONE, 0.5 + stains * 1.3 + grit * 0.3)));
+        }
+        // The edge of the ice winds along the shore.
+        let shore = |phase: f32| (raster::clouds(x / 18.0 + phase, y / 18.0) - 0.5) * 22.0;
+        let (over, along) = cell((x + shore(0.0)).max(0.0), (y + shore(70.0)).max(0.0));
+        if map.is_ice(over, along) {
+            return blown(0.62).or(Some(ice(x, y)));
         }
         if coal
             .iter()
@@ -605,6 +853,23 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         (map.at(column, row) == b',' && step > 0.2)
             .then(|| tone(&SOOT, 1.3 + step * 1.0 + grit * 0.4))
     })
+}
+
+/// Black where one looks into the water, milky where air has frozen in, with old cracks.
+fn ice(x: f32, y: f32) -> u32 {
+    let bend = raster::clouds(x / 40.0, y / 40.0) * 30.0;
+    let crack = |along: f32, seed: f32| {
+        let at = raster::smooth_noise(along / 26.0, seed) * 34.0;
+        ((along * 0.6 + at + x - y).rem_euclid(97.0) - 48.0).abs() < 0.6
+    };
+    let depth = raster::clouds((x + bend) / 26.0, (y - bend) / 26.0 + 30.0);
+    match crack(x + y, 3.0) || crack(x * 1.7 - y * 0.4 + 200.0, 8.0) {
+        true => tone(&ICE, 3.1),
+        false => tone(
+            &ICE,
+            0.15 + depth * 2.4 + raster::noise(x as i32, y as i32) * 0.15,
+        ),
+    }
 }
 
 /// Numbers of the bays on the floor of the cold store, each at the tile where it starts.
@@ -667,6 +932,15 @@ fn fill(run: &mut Run, kind: RichKind, symbol: u8, finds: &mut Vec<Kind>) -> (f3
     }
 }
 
+/// Tiles of a stop that only ice carries.
+pub fn ice_of(stop: Stop) -> HashSet<IVec2> {
+    let map = Map::of(stop);
+    map.cells()
+        .filter(|(cell, symbol)| *symbol != b'A' && map.is_ice(cell.x, cell.y))
+        .map(|(cell, _)| MAP_CORNER + cell)
+        .collect()
+}
+
 /// Tiles of a stop that lie inside its buildings.
 pub fn indoors(stop: Stop) -> HashSet<IVec2> {
     let map = Map::of(stop);
@@ -724,6 +998,7 @@ pub fn spawn_stop(
     let mut finds = run.still_out_there();
     run.rng.shuffle(&mut finds);
     let mut places = Vec::new();
+    let mut seats = Vec::new();
     let mut lockers: Vec<(Entity, Rich)> = Vec::new();
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
@@ -749,7 +1024,7 @@ pub fn spawn_stop(
                 for y in -reach.y..=reach.y {
                     let part = MAP_CORNER + cell + IVec2::new(x, y);
                     blocked.insert(part);
-                    if matches!(symbol, b'I' | b'H' | b'W' | b'C') {
+                    if matches!(symbol, b'I' | b'H' | b'W' | b'C' | b'G' | b'A') {
                         cover.insert(part);
                     }
                 }
@@ -797,6 +1072,20 @@ pub fn spawn_stop(
                 }
             }
             b'H' => stand(Look::Tank, IVec2::ONE),
+            b'G' => stand(Look::SignalCabin, IVec2::new(2, 1)),
+            b'A' => stand(Look::ShipBow, IVec2::Y),
+            b'V' => {
+                let bell = put(Look::BellTower);
+                commands.entity(bell).insert(spots::bell());
+            }
+            b'f' => {
+                let mast = put(Look::Floodlight);
+                commands.entity(mast).insert(spots::Floodlight);
+            }
+            b'x' => {
+                let switch = put(Look::MainsSwitch);
+                commands.entity(switch).insert(spots::mains());
+            }
             b'Y' => {
                 let mast = put(Look::RadioMast);
                 commands.entity(mast).insert(Soft).insert(Glow {
@@ -848,6 +1137,11 @@ pub fn spawn_stop(
             b'l' | b'K' | b'P' => {
                 rich = Some((put(Look::Locker { open: false }), RichKind::Locker));
             }
+            b'u' => stand(Look::Seat, IVec2::ZERO),
+            b'N' => {
+                stand(Look::Seat, IVec2::ZERO);
+                seats.push(tile);
+            }
             b'm' | b'n' => places.push(tile),
             _ => {}
         }
@@ -873,7 +1167,7 @@ pub fn spawn_stop(
         if matches!(symbol, b'#' | b'J') {
             cover.insert(own_cell);
         }
-        let is_open = matches!(symbol, b' ' | b'=' | b',' | b'.' | b'm' | b'n');
+        let is_open = matches!(symbol, b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n');
         if !is_open {
             blocked.insert(own_cell);
         }
@@ -908,6 +1202,18 @@ pub fn spawn_stop(
         }
         return (blocked, cover);
     }
+    run.rng.shuffle(&mut seats);
+    let sleepers = (3 + run.trips as usize).min(seats.len());
+    let has_sleepers = !seats.is_empty();
+    for (index, seat) in seats.into_iter().take(sleepers).enumerate() {
+        let breed = [Breed::Walker, Breed::Walker, Breed::Crawler][index % 3];
+        let tile = seat + Vec2::Y * offset;
+        let other = new_stranger(breed, false).asleep();
+        let entity = spawn_stranger(commands, art, tile, 0.0, other);
+        commands
+            .entity(entity)
+            .insert((AtStop, spots::Sleeper::default()));
+    }
     if run.trips == SHOWS_FLARES_AT {
         lie_in_the_light(commands, art, offset);
         return (blocked, cover);
@@ -920,6 +1226,10 @@ pub fn spawn_stop(
             &[Breed::Crawler, Breed::Walker],
         );
         crowd.extend(more);
+    }
+    if has_sleepers {
+        // The others are in there.
+        crowd.truncate(crowd.len().div_ceil(3));
     }
     run.rng.shuffle(&mut places);
     let ground = bounds(stop);
@@ -1001,14 +1311,15 @@ mod tests {
     fn everything_rich_can_be_reached() {
         for stop in Stop::ALL {
             let map = Map::of(stop);
-            let is_rich = |symbol: u8| b"cswlKPbBpeTWJ".contains(&symbol);
+            let is_rich = |symbol: u8| b"cswlKPbBpeTWJxV".contains(&symbol);
             let mut blocked = HashSet::default();
             for (cell, symbol) in map.cells() {
                 let reach = match symbol {
-                    b'W' => IVec2::Y,
+                    b'W' | b'A' => IVec2::Y,
                     b'C' => IVec2::new(1, 2),
                     b'H' => IVec2::ONE,
-                    b' ' | b'=' | b',' | b'.' | b'm' | b'n' | b'J' => continue,
+                    b'G' => IVec2::new(2, 1),
+                    b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n' | b'J' => continue,
                     _ => IVec2::ZERO,
                 };
                 for x in -reach.x..=reach.x {

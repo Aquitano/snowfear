@@ -11,6 +11,7 @@ mod leftovers;
 pub mod models;
 pub mod palette;
 pub mod raster;
+mod spots;
 mod tunnel;
 mod wilds;
 
@@ -140,6 +141,20 @@ pub enum Look {
     Mounds,
     Tank,
     RadioMast,
+    /// Its lamps are out.
+    Floodlight,
+    MainsSwitch,
+    SignalCabin,
+    Semaphore,
+    RockFace(u8),
+    ShipBow,
+    ShipBridge,
+    ShipMast,
+    /// Lines in the ice under somebody, 0 to 2, and then the water.
+    IceCrack(u8),
+    IceHole,
+    Seat,
+    BellTower,
     Sign,
     Wall {
         ruin: Ruin,
@@ -294,6 +309,11 @@ pub enum Ruin {
     Brick,
     Sheet,
     Concrete,
+    /// The side of a ship.
+    Hull,
+    /// The side of a passenger car.
+    Coach,
+    Log,
 }
 
 /// Heights stay below 190, so a lower alpha is a hole in the picture.
@@ -356,6 +376,8 @@ impl Art {
             .chain(flat)
             .chain((0..SNOWFIELDS).map(Look::Snowfield))
             .chain(seeded)
+            .chain((0..3).map(Look::IceCrack))
+            .chain([Look::IceHole])
             .chain(Gun::ALL.map(Look::Gun))
             .chain(
                 icons::cut_all()
@@ -541,6 +563,17 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Locker { open: true }, locker(true)),
         (Look::ScrapPile, scrap_pile()),
         (Look::LampPost, wilds::lamp_post()),
+        (Look::Floodlight, spots::floodlight()),
+        (Look::MainsSwitch, spots::mains_switch()),
+        (Look::SignalCabin, spots::signal_cabin()),
+        (Look::Semaphore, spots::semaphore()),
+        (Look::RockFace(0), spots::rock_face(0)),
+        (Look::RockFace(1), spots::rock_face(1)),
+        (Look::ShipBow, spots::ship_bow()),
+        (Look::ShipBridge, spots::ship_bridge()),
+        (Look::ShipMast, spots::ship_mast()),
+        (Look::Seat, spots::seat()),
+        (Look::BellTower, spots::bell_tower()),
         (Look::CoalSack, sack(COAL)),
         (Look::ScrapSack, sack(IRON)),
         (Look::Planks, planks(3)),
@@ -803,6 +836,8 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         // The cut that shows the inside of the train is not there for the light.
         let walls = match look {
             Look::CarShell(_) | Look::ClosedCar { .. } => car_walls(),
+            // Its bars are so thin that their shadows would only be dots.
+            Look::Floodlight => spots::floodlight_foot(),
             _ => model,
         };
         footprints.insert(id, walls.footprint());
@@ -822,6 +857,10 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     for stop in Stop::ALL {
         add(Look::StopGround(stop), paint_ground(stop));
     }
+    for stage in 0..3 {
+        add(Look::IceCrack(stage), spots::ice_crack(stage));
+    }
+    add(Look::IceHole, spots::ice_hole());
     add(Look::Doorstep, doorstep().draw());
     add(Look::SideDoor, side_door().draw());
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));

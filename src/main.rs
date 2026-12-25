@@ -51,6 +51,7 @@ mod sickbed;
 mod sky;
 mod snow;
 mod sound;
+mod spots;
 mod steps;
 mod stops;
 mod strangers;
@@ -277,6 +278,8 @@ fn lay_out_steps(app: &mut App) {
             interact::work_at_the_boiler,
             interact::break_the_wall,
             draught::shut,
+            spots::throw_the_switch,
+            spots::ring_the_bell,
             blood::work_at_stove,
             sickbed::lie_down,
             rival::cut_loose,
@@ -327,6 +330,10 @@ fn lay_out_steps(app: &mut App) {
                 (feed::fly, feed::finish, feed::show_off, arms).chain(),
                 (
                     flare::burn_flares,
+                    spots::burn_floods,
+                    spots::bear_weight,
+                    spots::sleep_lightly,
+                    spots::swing_the_bell,
                     arms::keep_watch,
                     arms::fly_bullets,
                     (visitors::come, visitors::tread).chain(),

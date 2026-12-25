@@ -311,6 +311,8 @@ pub struct Run {
     pub trips: u32,
     pub journey: Journey,
     pub forks: Vec<Fork>,
+    /// Where this round has been so far.
+    been: Vec<Stop>,
     pub fire: Fire,
     pub rival: Rival,
     pub intruder: Option<Intruder>,
@@ -384,6 +386,7 @@ impl Run {
             trips: 0,
             journey: Journey::Rolling,
             forks: Vec::new(),
+            been: Vec::new(),
             fire: Fire::dead(),
             rival: Rival::new(legacy),
             intruder: None,
@@ -970,6 +973,8 @@ impl Run {
             .filter(|stop| Some(*stop) != here)
             .collect();
         self.rng.shuffle(&mut stops);
+        // A round shows new places as long as there are any.
+        stops.sort_by_key(|stop| self.been.contains(stop));
         let trips = self.trips;
         self.forks = stops
             .into_iter()
@@ -982,6 +987,7 @@ impl Run {
     }
 
     pub fn depart(&mut self, to: Stop) {
+        self.been.push(to);
         if matches!(self.journey, Journey::Docked(_)) {
             self.finish_trip();
         }

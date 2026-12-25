@@ -24,7 +24,7 @@ use crate::{
     sky::{Sky, daylight},
     sound::{By, Cue, by},
     steps,
-    stops::{AtStop, SHOWS_FLARES_AT, Stop, indoors, spawn_stop},
+    stops::{AtStop, SHOWS_FLARES_AT, Stop, ice_of, indoors, spawn_stop},
     train::{CAR_PITCH, CARS},
     turns::Other,
     view::{Focus, Mood, Outlook, TITLE_VIEW},
@@ -194,6 +194,7 @@ pub fn travel(
             if ahead < STOP_APPEARS_AT && ground.stop.is_none() {
                 motion.stop_offset = -ahead;
                 ground.indoors = indoors(to);
+                ground.ice = ice_of(to);
                 let (blocked, cover) = spawn_stop(&mut commands, &art, &mut run, to, -ahead);
                 (ground.outside_blocked, ground.cover) = (blocked, cover);
                 ground.stop = Some(to);
@@ -463,6 +464,7 @@ pub fn set_mood(
     run: Res<Run>,
     motion: Res<Motion>,
     own: Res<Own>,
+    ground: Res<Ground>,
     mut effects: ResMut<Effects>,
     mut mood: ResMut<Mood>,
     mut focus: ResMut<Focus>,
@@ -472,7 +474,11 @@ pub fn set_mood(
     let at = outlook.0.unwrap_or(own.tile);
     let hour = if title { TITLE_HOUR } else { run.hour };
     let tunnel = motion.darkness_at(own.tile.y);
-    let outside = 1.0 - tunnel * 0.9;
+    // Some stops lie so deep that the day gets darker on the way in.
+    let near = 1.0 - (motion.stop_offset.abs() / STOP_APPEARS_AT).min(1.0);
+    let there = ground.stop.map_or(1.0, |stop| stop.daylight());
+    let shade = 1.0.lerp(there, near * daylight(hour));
+    let outside = (1.0 - tunnel * 0.9) * shade;
     mood.tunnel = tunnel;
     for (car, lamps) in mood.lamps.iter_mut().enumerate() {
         let wanted = if title || run.is_lit(car) { 1.0 } else { 0.0 };

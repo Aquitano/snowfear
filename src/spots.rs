@@ -1,0 +1,521 @@
+//! What single stops have that no other has, and what one can do with it.
+
+use bevy::{platform::collections::HashMap, prelude::*, sprite::Anchor};
+
+use crate::{
+    arms::Bullet,
+    art::{Art, Look},
+    controls::{Button, Controls},
+    effects::{Effects, Say, ring, spray},
+    flare::Shunned,
+    ground::{Ground, Side},
+    interact::{Action, Target},
+    iso::{Layer, Nudge, Pos, by_place},
+    loot::{Rich, Trembles},
+    menu::Menu,
+    party::Party,
+    player::Player,
+    run::{Run, Toll},
+    sound::{By, Cue, CueAt, by},
+    stops::AtStop,
+    strangers::{Breed, Stranger},
+    traces::breathe_out,
+    view::{Glow, Halo},
+};
+
+/// The switch of the floodlights, and for how many seconds they still burn.
+#[derive(Component, Default)]
+pub struct Mains(f32);
+
+#[derive(Component)]
+pub struct Floodlight;
+
+const SWITCH_SECONDS: f32 = 0.9;
+const FLOODS_BURN: f32 = 42.0;
+/// They go out one after the other, with so many seconds between two of them.
+const NEXT_GOES_AFTER: f32 = 3.5;
+/// So many seconds before that, a lamp begins to flicker.
+const FLICKERS_FOR: f32 = 3.0;
+const FLOOD_REACH: f32 = 7.5;
+
+pub fn mains() -> (Mains, Action) {
+    (Mains::default(), Action::Mains)
+}
+
+fn flood() -> Glow {
+    Glow {
+        color: Vec3::new(0.86, 0.95, 1.0),
+        radius: 250.0,
+        power: 1.9,
+        flicker: 0.03,
+        lift: 60.0,
+        in_train: false,
+        halo: Some(Halo {
+            radius: 46.0,
+            power: 0.75,
+            lift: 116.0,
+        }),
+    }
+}
+
+pub fn throw_the_switch(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    menu: Res<Menu>,
+    controls: Res<Controls>,
+    mut effects: ResMut<Effects>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    player: Single<(&mut Player, &mut Target)>,
+    mut switches: Query<(Entity, &mut Mains, &Pos)>,
+    mut strangers: Query<&mut Stranger>,
+) {
+    let (mut player, mut target) = player.into_inner();
+    if target.action != Some(Action::Mains) || menu.is_open() {
+        return;
+    }
+    if !controls.of(Button::Use).held {
+        target.held = 0.0;
+        return;
+    }
+    player.reach = 0.2;
+    target.held_by = Some(Button::Use);
+    target.held += time.delta_secs() / SWITCH_SECONDS;
+    if target.held < 1.0 {
+        return;
+    }
+    target.held = 0.0;
+    let Some((entity, mut mains, at)) = target.entity.and_then(|it| switches.get_mut(it).ok())
+    else {
+        return;
+    };
+    mains.0 = FLOODS_BURN;
+    // Until the lamps are out again.
+    commands.entity(entity).remove::<Action>();
+    effects.jolt(6.0);
+    cues.write(by(Cue::HitsIron));
+    let sparks = Color::srgb(1.3, 1.6, 2.0);
+    spray(&mut commands, &art, *at, Layer::NearSide, sparks, 18);
+    say.write(Say::new("Light. It will not last."));
+    // Everybody has seen that.
+    for mut other in &mut strangers {
+        if !other.aboard {
+            other.rouse();
+        }
+    }
+}
+
+pub fn burn_floods(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut cues: MessageWriter<CueAt>,
+    mut switches: Query<(Entity, &mut Mains)>,
+    mut lamps: Query<(Entity, &Pos, Option<&mut Glow>), With<Floodlight>>,
+) {
+    let Ok((switch, mut mains)) = switches.single_mut() else {
+        return;
+    };
+    if mains.0 <= 0.0 {
+        return;
+    }
+    mains.0 = (mains.0 - time.delta_secs()).max(0.0);
+    if mains.0 == 0.0 {
+        commands.entity(switch).insert(Action::Mains);
+    }
+    // The one furthest from the track goes out first, so there is a way home until the end.
+    let in_order = lamps.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (index, (lamp, at, glow)) in in_order.enumerate() {
+        let left = mains.0 - index as f32 * NEXT_GOES_AFTER;
+        let mut sounds = |cue: Cue| {
+            cues.write(CueAt { cue, tile: at.tile });
+        };
+        match glow {
+            None if left > 0.0 => {
+                commands
+                    .entity(lamp)
+                    .insert((flood(), Shunned(FLOOD_REACH)));
+                sounds(Cue::LampsCatch);
+            }
+            Some(_) if left <= 0.0 => {
+                commands.entity(lamp).remove::<(Glow, Shunned)>();
+                sounds(Cue::Clicks);
+            }
+            Some(mut glow) if left < FLICKERS_FOR && glow.flicker < 0.5 => {
+                glow.flicker = 0.85;
+                glow.power *= 0.75;
+            }
+            _ => {}
+        }
+    }
+}
+
+/// A tile of ice that has carried too much.
+#[derive(Component)]
+pub struct Crack {
+    cell: IVec2,
+    /// At 1 it breaks.
+    strain: f32,
+    stage: u8,
+    /// Seconds until the frost has closed it again, once nobody stands there any more.
+    closes_in: f32,
+    is_hole: bool,
+}
+
+/// Ice carries somebody with so many things in the bag.
+const ICE_CARRIES: usize = 5;
+const CLOSES_AFTER: f32 = 26.0;
+const HOLE_CLOSES_AFTER: f32 = 18.0;
+/// What the water takes, out of the body and out of the bag.
+const WATER_TAKES: f32 = 24.0;
+const SINKS: usize = 3;
+const BRUTE_STRAINS: f32 = 1.3;
+const BRUTE_DROWNS: f32 = 20.0;
+
+/// How much of what a tile can bear somebody uses up in a second. A full bag gets over a tile once
+/// without a stop, and a bag that is a little too heavy a few times.
+fn strain(bag: usize) -> f32 {
+    match bag.saturating_sub(ICE_CARRIES) {
+        0 => 0.0,
+        over => 0.5 + 0.25 * over as f32,
+    }
+}
+
+/// The ice of a lake cracks under a heavy bag, and under the heaviest of them too.
+pub fn bear_weight(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    party: Res<Party>,
+    mut ground: ResMut<Ground>,
+    mut run: ResMut<Run>,
+    mut effects: ResMut<Effects>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<CueAt>,
+    mut players: Query<(&mut Player, &mut Pos), Without<Crack>>,
+    mut strangers: Query<(&mut Stranger, &Pos), (Without<Crack>, Without<Player>)>,
+    mut cracks: Query<(Entity, &mut Crack, &mut Sprite, &mut Anchor)>,
+    mut has_warned: Local<[bool; 2]>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    if ground.ice.is_empty() || !run.is_docked() {
+        *has_warned = [false; 2];
+        return;
+    }
+    let turn = run.turn();
+    let mut weights = HashMap::<IVec2, f32>::default();
+    let mut press = |cell: IVec2, strain: f32| {
+        if strain > 0.0 && ground.ice.contains(&cell) {
+            *weights.entry(cell).or_default() += strain * dt;
+        }
+    };
+    let mut people: Vec<_> = players.iter_mut().collect();
+    people.sort_by_key(|(player, _)| player.who);
+    for (player, at) in &people {
+        run.turn_to(player.who);
+        if !player.aboard && run.me.fallen.is_none() {
+            press(cell_of(at), strain(run.me.bag.len()));
+        }
+    }
+    for (other, at) in &strangers {
+        if other.breed == Breed::Brute && !other.aboard {
+            press(cell_of(at), BRUTE_STRAINS);
+        }
+    }
+    let mut broken = Vec::new();
+    for (entity, mut crack, mut sprite, mut anchor) in &mut cracks {
+        match weights.remove(&crack.cell) {
+            Some(weight) if !crack.is_hole => {
+                crack.strain += weight;
+                crack.closes_in = CLOSES_AFTER;
+            }
+            _ => crack.closes_in -= dt,
+        }
+        if crack.closes_in <= 0.0 {
+            if crack.is_hole {
+                ground.unblock(crack.cell);
+            }
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if crack.is_hole {
+            continue;
+        }
+        let tile = middle(crack.cell);
+        if crack.strain >= 1.0 {
+            crack.is_hole = true;
+            crack.closes_in = HOLE_CLOSES_AFTER;
+            ground.outside_blocked.insert(crack.cell);
+            art.repaint(Look::IceHole, Color::WHITE, &mut sprite, &mut anchor);
+            broken.push(crack.cell);
+            continue;
+        }
+        let stage = (crack.strain * 3.0) as u8;
+        if stage > crack.stage {
+            crack.stage = stage;
+            art.repaint(
+                Look::IceCrack(stage),
+                Color::WHITE,
+                &mut sprite,
+                &mut anchor,
+            );
+            cues.write(CueAt {
+                cue: Cue::IceCracks,
+                tile,
+            });
+        }
+    }
+    for (cell, weight) in weights {
+        let tile = middle(cell);
+        commands.spawn((
+            crate::InRun,
+            AtStop,
+            Crack {
+                cell,
+                strain: weight,
+                stage: 0,
+                closes_in: CLOSES_AFTER,
+                is_hole: false,
+            },
+            Pos { tile, height: 0.0 },
+            Layer::Ground,
+            Nudge(32.2),
+            art.sprite(Look::IceCrack(0)),
+        ));
+        cues.write(CueAt {
+            cue: Cue::IceCracks,
+            tile,
+        });
+    }
+    for cell in &broken {
+        let at = Pos {
+            tile: middle(*cell),
+            height: 0.0,
+        };
+        let water = Color::srgb(0.5, 0.72, 0.8);
+        spray(&mut commands, &art, at, Side::Snow.layer(), water, 34);
+        ring(&mut commands, &art, at, Side::Snow.layer(), water, 1.6);
+        cues.write(CueAt {
+            cue: Cue::IceBreaks,
+            tile: at.tile,
+        });
+        for (mut other, there) in &mut strangers {
+            if cell_of(there) == *cell && !other.aboard {
+                other.hurt(BRUTE_DROWNS, Vec2::ZERO, true);
+            }
+        }
+    }
+    for (player, at) in &mut people {
+        run.turn_to(player.who);
+        let is_here = run.turn() == party.me;
+        let cell = cell_of(at);
+        if player.aboard || run.me.fallen.is_some() {
+            continue;
+        }
+        if broken.contains(&cell) {
+            // Back onto what they came from.
+            let behind = at.tile - player.feet * 0.6;
+            let around = crate::ground::within_reach(cell, |other| {
+                (other - cell).abs().max_element() <= 2 && ground.is_open(other, false)
+            });
+            let edge = around.into_iter().skip(1).map(middle).min_by(|a, b| {
+                a.distance_squared(behind)
+                    .total_cmp(&b.distance_squared(behind))
+            });
+            at.tile = edge.unwrap_or(at.tile);
+            player.dash = None;
+            player.dazed = player.dazed.max(0.7);
+            run.lose(WATER_TAKES, Toll::Cold);
+            let stays = run.me.bag.len().saturating_sub(SINKS);
+            run.me.bag.truncate(stays);
+            if is_here {
+                effects.jolt(9.0);
+                say.write(Say::new("Black water. A part of your load is gone."));
+            }
+        } else if !has_warned[player.who]
+            && ground.ice.contains(&cell)
+            && strain(run.me.bag.len()) > 0.0
+        {
+            has_warned[player.who] = true;
+            if is_here {
+                say.write(Say::new("The ice cracks. Your bag is too heavy for it."));
+            }
+        }
+    }
+    run.turn_to(turn);
+}
+
+fn cell_of(at: &Pos) -> IVec2 {
+    at.tile.floor().as_ivec2()
+}
+
+fn middle(cell: IVec2) -> Vec2 {
+    cell.as_vec2() + 0.5
+}
+
+/// Sleeps in a seat until there has been too much noise.
+#[derive(Component, Default)]
+pub struct Sleeper {
+    /// At 1 it wakes.
+    unrest: f32,
+    /// Seconds until it next stirs.
+    stirs_in: f32,
+}
+
+/// How far a noise goes, in tiles, and what is left of it at the end.
+const NOISE_REACHES: f32 = 9.0;
+const BLOW_IS: f32 = 0.34;
+const SHOT_IS: f32 = 1.4;
+const DASH_IS: f32 = 1.2;
+const SETTLES: f32 = 0.16;
+/// From here on one sees that it does not sleep well.
+const STIRS_FROM: f32 = 0.4;
+
+/// Whoever walks and works slowly gets through the whole train. Blows one after the other, a dash or
+/// a shot wake those who are near, one after the other.
+pub fn sleep_lightly(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<CueAt>,
+    blows: Query<(&Rich, &Pos), Changed<Rich>>,
+    shots: Query<&Pos, Added<Bullet>>,
+    players: Query<(&Player, &Pos)>,
+    mut sleepers: Query<(Entity, &mut Sleeper, &mut Stranger, &Pos)>,
+    mut has_warned: Local<bool>,
+) {
+    if sleepers.is_empty() {
+        *has_warned = false;
+        return;
+    }
+    let dt = time.delta_secs().min(0.05);
+    let mut noises: Vec<(Vec2, f32)> = blows
+        .iter()
+        .filter(|(rich, _)| rich.taken > 0.0)
+        .map(|(_, at)| (at.tile, BLOW_IS))
+        .chain(shots.iter().map(|at| (at.tile, SHOT_IS)))
+        .collect();
+    let dashing = players
+        .iter()
+        .filter(|(player, _)| player.is_dashing() && !player.aboard);
+    noises.extend(dashing.map(|(_, at)| (at.tile, DASH_IS * dt / 0.2)));
+    noises.sort_by(|(a, _), (b, _)| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    for (entity, mut sleeper, mut other, at) in &mut sleepers {
+        if !other.is_asleep() {
+            commands.entity(entity).remove::<Sleeper>();
+            continue;
+        }
+        let heard: f32 = noises
+            .iter()
+            .map(|(from, noise)| (noise, from.distance(at.tile) / NOISE_REACHES))
+            .filter(|(_, share)| *share < 1.0)
+            .map(|(noise, share)| noise * (1.0 - 0.7 * share))
+            .sum();
+        sleeper.unrest = (sleeper.unrest + heard - SETTLES * dt).max(0.0);
+        if sleeper.unrest >= 1.0 {
+            other.rouse();
+            commands.entity(entity).insert(Trembles(0.3));
+            cues.write(CueAt {
+                cue: Cue::Grabbed,
+                tile: at.tile,
+            });
+            continue;
+        }
+        sleeper.stirs_in -= dt;
+        if sleeper.unrest > STIRS_FROM && sleeper.stirs_in <= 0.0 {
+            sleeper.stirs_in = 1.3 - sleeper.unrest;
+            commands.entity(entity).insert(Trembles(0.2));
+            breathe_out(&mut commands, &art, *at, other.facing, Side::Snow.layer());
+            if !std::mem::replace(&mut *has_warned, true) {
+                say.write(Say::new("Somebody breathes in the seats. Quiet."));
+            }
+        }
+    }
+}
+
+/// Hangs in its tower, and for how many seconds it still swings.
+#[derive(Component, Default)]
+pub struct Bell {
+    left: f32,
+    next_stroke: f32,
+}
+
+const RING_SECONDS: f32 = 0.8;
+const BELL_SWINGS: f32 = 7.0;
+const STROKE_EVERY: f32 = 1.4;
+/// For how long they stand there and wait for more.
+const BELL_CALLS: f32 = 20.0;
+
+pub fn bell() -> (Bell, Action) {
+    (Bell::default(), Action::Bell)
+}
+
+pub fn ring_the_bell(
+    mut commands: Commands,
+    time: Res<Time>,
+    menu: Res<Menu>,
+    controls: Res<Controls>,
+    mut say: MessageWriter<Say>,
+    player: Single<(&mut Player, &mut Target)>,
+    mut bells: Query<(Entity, &mut Bell, &Pos)>,
+    mut strangers: Query<&mut Stranger>,
+) {
+    let (mut player, mut target) = player.into_inner();
+    if target.action != Some(Action::Bell) || menu.is_open() {
+        return;
+    }
+    if !controls.of(Button::Use).held {
+        target.held = 0.0;
+        return;
+    }
+    player.reach = 0.2;
+    target.held_by = Some(Button::Use);
+    target.held += time.delta_secs() / RING_SECONDS;
+    if target.held < 1.0 {
+        return;
+    }
+    target.held = 0.0;
+    let Some((entity, mut bell, at)) = target.entity.and_then(|it| bells.get_mut(it).ok()) else {
+        return;
+    };
+    *bell = Bell {
+        left: BELL_SWINGS,
+        next_stroke: 0.0,
+    };
+    commands.entity(entity).remove::<Action>();
+    say.write(Say::new("They all come to it. Do not be here."));
+    for mut other in &mut strangers {
+        if !other.aboard {
+            other.call_to(at.tile, BELL_CALLS);
+        }
+    }
+}
+
+pub fn swing_the_bell(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut effects: ResMut<Effects>,
+    mut cues: MessageWriter<CueAt>,
+    mut bells: Query<(Entity, &mut Bell, &Pos)>,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut bell, at) in &mut bells {
+        if bell.left <= 0.0 {
+            continue;
+        }
+        bell.left -= dt;
+        bell.next_stroke -= dt;
+        if bell.left <= 0.0 {
+            commands.entity(entity).insert(Action::Bell);
+        } else if bell.next_stroke <= 0.0 {
+            bell.next_stroke = STROKE_EVERY;
+            effects.jolt(2.0);
+            commands.entity(entity).insert(Trembles(0.12));
+            cues.write(CueAt {
+                cue: Cue::Bell,
+                tile: at.tile,
+            });
+        }
+    }
+}

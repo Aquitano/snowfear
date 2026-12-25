@@ -526,6 +526,30 @@
   },
   {
    "sound": {
+    "Cue": "IceCracks"
+   },
+   "name": "ice_cracks",
+   "files": [
+    "far_ice_1.flac"
+   ],
+   "loop": false,
+   "volume": 1.4,
+   "heard": "The ice of the lake gives a little, right under the feet."
+  },
+  {
+   "sound": {
+    "Cue": "Bell"
+   },
+   "name": "bell",
+   "files": [
+    "bell_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.8,
+   "heard": "A cracked village bell: a hard stroke, and a tone that beats and hangs in the cold air."
+  },
+  {
+   "sound": {
     "Cue": "Stamps"
    },
    "name": "stamps",

@@ -21,6 +21,7 @@ use crate::{
     rival::Phase,
     run::{Ending, Journey, Loot, Run, Screen},
     steps::Picture,
+    stops::Stop,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
     visitors::Near,
@@ -832,4 +833,36 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
     assert_eq!((run.players(), run.legacy), (1, own));
     assert!(!world.resource::<Opening>().seen);
     assert_eq!(world.query::<&Player>().iter(world).count(), 1);
+}
+
+/// Both do something at the places that only one stop has, with whoever lives there around them.
+#[test]
+fn what_single_stops_have_happens_on_both_computers() {
+    for stop in [Stop::Signals, Stop::Lake, Stop::Express, Stop::Village] {
+        let mut pair = Pair::playing();
+        pair.both(|world| {
+            let mut run = world.resource_mut::<Run>();
+            run.trips = 5;
+            run.lessons = 0;
+            run.tries.is_unhurt = true;
+            run.journey = Journey::Leg {
+                to: stop,
+                left: 9.0,
+            };
+            run.for_each(|run| run.me.bag = vec![Loot::Coal; 10]);
+        });
+        pair.wait(14.0);
+        let mut at = Vec2::new(16.5, 7.5);
+        pair.both(|world| {
+            let mut options = world.query::<(&Action, &Pos)>();
+            let mut options = options.iter(world);
+            let found = options.find(|(it, _)| matches!(it, Action::Mains | Action::Bell));
+            at = found.map_or(at, |(_, there)| there.tile);
+        });
+        pair.put(0, at + Vec2::new(0.0, 1.0), 0.0, false);
+        pair.put(1, at + Vec2::new(-3.0, 1.0), 0.0, false);
+        pair.work(0, at, 0.0, 1.5);
+        pair.wait(12.0);
+        assert!(pair.are_together(), "{stop:?}");
+    }
 }

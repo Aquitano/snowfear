@@ -42,6 +42,7 @@ use crate::{
     visitors::Near,
 };
 
+mod spots;
 mod together;
 
 const FRAME: f32 = 1.0 / 60.0;

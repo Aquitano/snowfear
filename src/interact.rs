@@ -69,6 +69,10 @@ pub enum Action {
     Window,
     /// The other player lies there.
     Mate,
+    /// Wakes the floodlights of a stop.
+    Mains,
+    /// Draws everybody at a stop to it.
+    Bell,
     /// The switch of a car on the board beside the stove.
     Switch(usize),
 }
@@ -265,6 +269,8 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             }
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
             Action::Mate => Some(Prompt::hold(key, "Pull your friend up")),
+            Action::Mains => Some(Prompt::hold(key, "Throw the switch")),
+            Action::Bell => Some(Prompt::hold(key, "Ring the bell")),
             Action::Bench => {
                 let job = target.kind.and_then(|bench| Some((run.job(bench)?, bench)));
                 let label = match (job, target.kind) {
@@ -458,7 +464,11 @@ pub fn pick_target(
             let reach = match action {
                 // A window can be behind whatever has been put up since.
                 Action::Plan | Action::Window | Action::Radiator(_) => ARM,
-                Action::Rich | Action::Mate if ground.is_walled_off(pos.tile, at.tile) => 0.0,
+                Action::Rich | Action::Mate | Action::Mains
+                    if ground.is_walled_off(pos.tile, at.tile) =>
+                {
+                    0.0
+                }
                 _ => REACH,
             };
             let thing = item_of(entity).and_then(|item| run.belonging(item.id));
