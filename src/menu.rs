@@ -23,7 +23,6 @@ use crate::{
     steps,
     strangers::Stranger,
     train::{Cost, Kind},
-    turns::Other,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -432,6 +431,7 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             })
             .collect(),
         MenuKind::Learn => run
+            .me
             .cards
             .iter()
             .map(|card| MenuRow {
@@ -483,16 +483,15 @@ pub fn offer_lessons(
     } else {
         0.0
     };
-    let is_due = run.lessons > 0 && run.ending.is_none() && *calm_for > 0.9;
+    let is_due = run.me.lessons > 0 && run.ending.is_none() && *calm_for > 0.9;
     if !is_due || menu.is_open() {
         return;
     }
-    // Two look at the same cards, and whoever is first takes one for both.
-    if run.cards.is_empty() {
+    if run.me.cards.is_empty() {
         run.deal_cards();
     }
-    if run.cards.is_empty() {
-        run.lessons = 0;
+    if run.me.cards.is_empty() {
+        run.me.lessons = 0;
         return;
     }
     menu.open(MenuKind::Learn);
@@ -500,7 +499,6 @@ pub fn offer_lessons(
 
 pub fn use_menu(
     mut controls: ResMut<Controls>,
-    mut away: ResMut<Other>,
     mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
@@ -576,6 +574,10 @@ pub fn use_menu(
         menu.open(other);
         cues.write(by(Cue::MenuMove));
         return;
+    }
+    // Nobody takes something that they have not seen yet.
+    if std::mem::take(&mut run.me.has_new_card) && kind == MenuKind::Learn {
+        menu.open(kind);
     }
     let rows = menu.rows(&run);
     let is_too_late = kind == MenuKind::Routes && run.is_too_late_to_choose();
@@ -662,14 +664,10 @@ pub fn use_menu(
             say.write(Say::new(format!("Next stop: {}.", fork.stop.name())));
         }
         MenuKind::Learn => {
-            let Some(card) = run.cards.get(row).copied() else {
+            let Some(card) = run.me.cards.get(row).copied() else {
                 return;
             };
             run.learn(card);
-            // The other one has not seen what comes next.
-            if away.menu.kind == Some(MenuKind::Learn) {
-                away.menu.open(MenuKind::Learn);
-            }
             cues.write(by(Cue::LevelUp));
         }
         _ => {}

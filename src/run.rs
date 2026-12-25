@@ -158,6 +158,14 @@ pub struct Person {
     pub rider: Option<Rider>,
     /// How much warmer than they are a fire that lies makes them feel, out of 100.
     pub lie: f32,
+    pub perks: Vec<Perk>,
+    /// Things to learn that they have not chosen yet.
+    pub lessons: u32,
+    /// What they can choose from now, and what it was the last time.
+    pub cards: Vec<Card>,
+    pub last_cards: Vec<Card>,
+    /// Somebody else has learnt what one of the cards was, and another one lies there now.
+    pub has_new_card: bool,
 }
 
 impl Default for Person {
@@ -179,6 +187,11 @@ impl Default for Person {
             fallen: None,
             rider: None,
             lie: 0.0,
+            perks: Vec::new(),
+            lessons: 0,
+            cards: Vec::new(),
+            last_cards: Vec::new(),
+            has_new_card: false,
         }
     }
 }
@@ -200,6 +213,10 @@ impl Mate {
 }
 
 impl Person {
+    pub fn count(&self, perk: Perk) -> usize {
+        self.perks.iter().filter(|other| **other == perk).count()
+    }
+
     pub fn item(&self) -> Option<Item> {
         self.slots[self.hand]
     }
@@ -361,12 +378,8 @@ pub struct Run {
     pub loose: Vec<Part>,
     /// What is laid out and still takes pieces. The corner of the screen shows it.
     pub goal: Option<Wish>,
-    pub perks: Vec<Perk>,
     pub level: u32,
     pub embers: u32,
-    /// Things to learn that have not been chosen yet.
-    pub lessons: u32,
-    pub cards: Vec<Card>,
     /// There is no coal, and no wood was left either when it went.
     pub is_out_of_coal: bool,
     /// That has happened before in this round.
@@ -399,7 +412,11 @@ impl Run {
             wood: 0,
             scrap: 0,
             rounds: 0,
-            me: Person::default(),
+            me: Person {
+                // Whoever has been here before remembers something.
+                lessons: u32::from(legacy.rounds > 0),
+                ..default()
+            },
             mate: None,
             turn: 0,
             skins: [Skin::Lineman, Skin::Officer],
@@ -438,12 +455,8 @@ impl Run {
             made: Vec::new(),
             loose: Vec::new(),
             goal: Some(Wish::Build(Kind::Workbench)),
-            perks: Vec::new(),
             level: 1,
             embers: 0,
-            // Whoever has been here before remembers something.
-            lessons: u32::from(legacy.rounds > 0),
-            cards: Vec::new(),
             is_out_of_coal: false,
             has_run_dry: false,
             panels_gone: 0,
@@ -475,7 +488,7 @@ impl Run {
         run.level = 4;
         run.hour = 22.6;
         run.fire = Fire::burning(45.0);
-        run.lessons = 2;
+        run.me.lessons = 2;
         run.rival = Rival::new(legacy).resting();
         run.goal = None;
         for (kind, x, y) in [(Kind::Workbench, 0, 3), (Kind::Cactus, 3, 5)] {
@@ -506,7 +519,7 @@ impl Run {
         run.level = 6;
         run.rounds = 140;
         run.coal = 16;
-        run.lessons = 4;
+        run.me.lessons = 4;
         run.settle(Kind::Watchdog, Place::new(0, 8), Kind::Watchdog.make().cost);
         run.has_won(Compartment::Armoury);
         for recipe in [Recipe::Scattergun, Recipe::Drum] {
@@ -534,14 +547,6 @@ impl Run {
         let parts: Vec<Recipe> = parts.collect();
         gun.or_else(|| self.rng.choice(&parts).copied())
             .unwrap_or(Recipe::Flares)
-    }
-
-    pub fn has(&self, perk: Perk) -> bool {
-        self.perks.contains(&perk)
-    }
-
-    pub fn count(&self, perk: Perk) -> usize {
-        self.perks.iter().filter(|other| **other == perk).count()
     }
 
     pub fn has_made(&self, recipe: Recipe) -> bool {
@@ -714,6 +719,7 @@ impl Run {
     pub fn know(&mut self, recipe: Recipe) {
         if !self.known.contains(&recipe) {
             self.known.push(recipe);
+            self.for_each(|run| run.replace_card(Card::Recipe(recipe)));
         }
     }
 
@@ -786,7 +792,7 @@ impl Run {
         if is_enough {
             self.embers = 0;
             self.level += 1;
-            self.lessons += 1;
+            self.win_lesson();
         }
         is_enough
     }
@@ -1135,7 +1141,7 @@ mod tests {
             assert!(!run.take_ember());
         }
         assert!(run.take_ember());
-        assert_eq!((run.level, run.lessons, run.embers), (2, 1, 0));
+        assert_eq!((run.level, run.me.lessons, run.embers), (2, 1, 0));
         assert!(run.embers_needed() > needed);
     }
 }

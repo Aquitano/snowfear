@@ -188,7 +188,7 @@ pub fn try_out(
                     say.write(Say::new("All cars are yours."));
                 }
             }
-            Try::Lesson => run.lessons += 1,
+            Try::Lesson => run.win_lesson(),
             Try::Further => {
                 run.trips += 5;
                 say.write(Say::new(format!("{} stops behind you.", run.trips)));

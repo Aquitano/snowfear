@@ -326,59 +326,162 @@ impl Run {
         Recipe::ALL.into_iter().filter(is_open).collect()
     }
 
+    /// Whether whoever is on turn has this skill, and how many times.
+    pub fn has(&self, perk: Perk) -> bool {
+        self.count(perk) > 0
+    }
+
+    pub fn count(&self, perk: Perk) -> usize {
+        self.me.count(perk)
+    }
+
+    /// How much a skill counts for something that this one has done. What nobody has done counts for
+    /// whoever has learnt the most, so it is the same whoever is on turn.
+    pub fn count_for(&self, who: Option<usize>, perk: Perk) -> usize {
+        let of = |who: usize| self.person(who).count(perk);
+        match who {
+            Some(who) => of(who),
+            None => (0..self.players()).map(of).max().unwrap_or(0),
+        }
+    }
+
+    /// Everybody has something to choose.
+    pub fn win_lesson(&mut self) {
+        self.for_each(|run| run.me.lessons += 1);
+    }
+
+    /// Lays three cards before whoever is on turn.
     pub fn deal_cards(&mut self) {
-        let mut skills: Vec<Card> = Perk::ALL
+        self.me.cards.clear();
+        // Always something for the body, and mostly something for the bench.
+        for is_drawing in [false, false, true] {
+            let card = self.draw_card(is_drawing);
+            self.me.cards.extend(card);
+        }
+        self.rng.shuffle(&mut self.me.cards);
+    }
+
+    /// One more card for them. What they have just seen, and a drawing that somebody else is looking
+    /// at, only comes if there is nothing else.
+    fn draw_card(&mut self, is_drawing: bool) -> Option<Card> {
+        let skills = Perk::ALL
             .into_iter()
             .filter(|perk| self.count(*perk) < perk.most())
-            .map(Card::Perk)
+            .map(Card::Perk);
+        let drawings = self.unknown_recipes().into_iter().map(Card::Recipe);
+        let mut cards: Vec<Card> = skills
+            .chain(drawings)
+            .filter(|card| !self.me.cards.contains(card))
             .collect();
-        let mut works: Vec<Card> = self
-            .unknown_recipes()
-            .into_iter()
-            .map(Card::Recipe)
-            .collect();
-        self.rng.shuffle(&mut skills);
-        self.rng.shuffle(&mut works);
-        // Always something for the body, and mostly something for the bench.
-        let mut cards: Vec<Card> = skills.iter().copied().take(2).collect();
-        cards.extend(works.first().or(skills.get(2)));
         self.rng.shuffle(&mut cards);
-        self.cards = cards;
+        let is_elsewhere = |card: &Card| {
+            let mut people = (0..self.players()).map(|who| self.person(who));
+            matches!(card, Card::Recipe(_)) && people.any(|it| it.cards.contains(card))
+        };
+        cards.into_iter().min_by_key(|card| {
+            (
+                self.me.last_cards.contains(card),
+                matches!(card, Card::Recipe(_)) != is_drawing,
+                is_elsewhere(card),
+            )
+        })
+    }
+
+    /// Somebody has learnt in the meantime what this card is.
+    pub fn replace_card(&mut self, gone: Card) {
+        let Some(place) = self.me.cards.iter().position(|card| *card == gone) else {
+            return;
+        };
+        match self.draw_card(true) {
+            Some(card) => self.me.cards[place] = card,
+            None => {
+                self.me.cards.remove(place);
+            }
+        }
+        self.me.has_new_card = true;
     }
 
     pub fn learn(&mut self, card: Card) {
+        self.me.last_cards = std::mem::take(&mut self.me.cards);
+        self.me.lessons = self.me.lessons.saturating_sub(1);
         match card {
             Card::Perk(perk) => {
-                self.perks.push(perk);
+                self.me.perks.push(perk);
                 if perk == Perk::Skin {
                     self.warm(25.0);
                 }
             }
             Card::Recipe(recipe) => self.know(recipe),
         }
-        self.lessons = self.lessons.saturating_sub(1);
-        self.cards.clear();
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::legacy::Legacy;
+    use crate::{legacy::Legacy, run::Mate, wardrobe::Skin};
 
     #[test]
     fn there_are_always_three_different_cards() {
         let mut run = Run::new(4, Legacy::default());
         for _ in 0..24 {
-            run.lessons = 1;
+            run.me.lessons = 1;
             run.deal_cards();
-            assert_eq!(run.cards.len(), 3);
-            for (index, card) in run.cards.iter().enumerate() {
-                assert!(!run.cards[..index].contains(card));
+            assert_eq!(run.me.cards.len(), 3);
+            for (index, card) in run.me.cards.iter().enumerate() {
+                assert!(!run.me.cards[..index].contains(card));
             }
-            let card = run.cards[run.rng.usize(0..3)];
+            let card = run.me.cards[run.rng.usize(0..3)];
             run.learn(card);
-            assert_eq!(run.lessons, 0);
+            assert_eq!(run.me.lessons, 0);
+        }
+    }
+
+    fn two(seed: u64) -> Run {
+        let mut run = Run::new(seed, Legacy::default());
+        run.mate = Some(Mate::new(Skin::Officer));
+        run
+    }
+
+    #[test]
+    fn what_was_not_taken_does_not_come_again_right_away() {
+        for seed in 0..40 {
+            let mut run = Run::new(seed, Legacy::default());
+            let mut before = Vec::new();
+            for _ in 0..4 {
+                run.win_lesson();
+                run.deal_cards();
+                let cards = run.me.cards.clone();
+                assert!(cards.iter().all(|card| !before.contains(card)));
+                run.learn(cards[0]);
+                before = cards;
+            }
+        }
+    }
+
+    #[test]
+    fn each_learns_their_own_skill_and_nobody_is_offered_a_drawing_that_is_known() {
+        let is_drawing = |card: &Card| matches!(card, Card::Recipe(_));
+        for seed in 0..40 {
+            let mut run = two(seed);
+            run.win_lesson();
+            run.for_each(Run::deal_cards);
+            let theirs = run.person(1).cards.clone();
+            let drawing = *run.me.cards.iter().find(|card| is_drawing(card)).unwrap();
+            assert!(!theirs.contains(&drawing), "one for each");
+            // Both look at the same one, and the first of them takes it.
+            let other = theirs.iter().position(is_drawing).unwrap();
+            run.turn_to(1);
+            run.me.cards[other] = drawing;
+            run.turn_to(0);
+            run.learn(drawing);
+            assert_eq!((run.me.lessons, run.person(1).lessons), (0, 1));
+            let cards = run.person(1).cards.clone();
+            assert!(cards.len() == 3 && !cards.contains(&drawing));
+            let skill = *cards.iter().find(|card| !is_drawing(card)).unwrap();
+            run.turn_to(1);
+            run.learn(skill);
+            assert_eq!((run.me.perks.len(), run.person(0).perks.len()), (1, 0));
         }
     }
 }

@@ -14,6 +14,7 @@ use crate::{
     intro::Opening,
     iso::{Pos, project},
     journey::Motion,
+    learn::Perk,
     legacy::Legacy,
     link::{Link, News, Note},
     lying_fire::LyingFire,
@@ -73,7 +74,10 @@ impl Pair {
         pair.wait(0.2);
         pair.tap(1, KeyCode::Digit2);
         pair.wait(0.2);
-        pair.both(|world| world.resource_mut::<Run>().lessons = 0);
+        pair.both(|world| {
+            let mut run = world.resource_mut::<Run>();
+            run.for_each(|run| run.me.lessons = 0);
+        });
         assert_eq!(pair.screen(), Screen::Playing);
         pair
     }
@@ -635,7 +639,7 @@ fn a_ride_passes_fast_only_while_both_rest_also_on_a_slow_line() {
                 player.is_resting = who.contains(&player.who);
             }
             let mut run = world.resource_mut::<Run>();
-            run.lessons = 0;
+            run.for_each(|run| run.me.lessons = 0);
             run.fire.fuel = 50.0;
             run.fire.awake = 60.0;
             run.journey = Journey::Leg {
@@ -780,6 +784,70 @@ fn a_page_is_for_one_and_the_world_waits_for_both() {
     assert!(hour(&pair) < before);
 }
 
+/// The one who reads on is not disturbed by the one who has chosen, and the world waits only for both.
+#[test]
+fn each_takes_a_card_of_their_own() {
+    let mut pair = Pair::playing();
+    pair.clear_the_deck();
+    pair.both(|world| world.resource_mut::<Run>().win_lesson());
+    for _ in 0..60 * 20 {
+        pair.tick();
+        if [0, 1].map(|who| pair.page(who)) == [Some(MenuKind::Learn); 2] {
+            break;
+        }
+    }
+    let left = |pair: &Pair| match pair.run(0).journey {
+        Journey::Leg { left, .. } => left,
+        _ => 0.0,
+    };
+    let before = left(&pair);
+    pair.wait(1.0);
+    assert_eq!(left(&pair), before, "both read");
+    let cards = pair.run(1).me.cards.clone();
+    pair.tap(0, KeyCode::Digit1);
+    pair.wait(0.5);
+    assert_eq!(
+        [0, 1].map(|who| pair.page(who)),
+        [None, Some(MenuKind::Learn)]
+    );
+    assert!(left(&pair) < before, "one of them goes on");
+    assert_eq!([0, 1].map(|who| pair.run(who).me.lessons), [0, 1]);
+    assert!(pair.run(1).me.cards.len() == 3 && cards.len() == 3);
+    pair.tap(1, KeyCode::Digit1);
+    pair.wait(1.5);
+    assert_eq!([0, 1].map(|who| pair.run(who).me.lessons), [0, 0]);
+    assert_eq!(pair.page(1), None);
+    assert!(pair.are_together());
+}
+
+/// A skill is only good for whoever has learnt it, also when both computers know about it.
+#[test]
+fn a_kill_warms_the_one_who_did_it_and_knows_how() {
+    for (killer, gets_warm) in [(0, true), (1, false)] {
+        let mut pair = Pair::playing();
+        pair.clear_the_deck();
+        pair.both(|world| {
+            let mut run = world.resource_mut::<Run>();
+            run.for_each(|run| run.me.warmth = 50.0);
+            run.turn_to(0);
+            run.me.perks.push(Perk::Blood);
+            let other = new_stranger(Breed::Crawler, true).hunt_at_once();
+            let at = Vec2::new(1.5, 5.0);
+            spawn_stranger(&mut world.commands(), &Art::blank(), at, FLOOR, other);
+            world.flush();
+            let mut strangers = world.query::<&mut Stranger>();
+            let mut other = strangers.single_mut(world).unwrap();
+            other.hurt(100.0, Vec2::X, true, Some(killer));
+        });
+        pair.wait(1.0);
+        // The car warms both of them alike.
+        let [first, second] = [0, 1].map(|who| pair.run(who).me.warmth);
+        let more = if gets_warm { 6.0 } else { 0.0 };
+        assert!((first - second - more).abs() < 0.1, "{first} {second}");
+        assert!(pair.are_together());
+    }
+}
+
 /// Somebody is over there when the tracks split, and the other one at home.
 #[test]
 fn the_other_train_takes_nobody_whose_friend_is_at_home() {
@@ -910,7 +978,7 @@ fn what_single_stops_have_happens_on_both_computers() {
         pair.both(|world| {
             let mut run = world.resource_mut::<Run>();
             run.trips = 5;
-            run.lessons = 0;
+            run.for_each(|run| run.me.lessons = 0);
             run.tries.is_unhurt = true;
             run.journey = Journey::Leg {
                 to: stop,

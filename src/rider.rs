@@ -60,7 +60,7 @@ pub fn chills(per_second: f32, share: f32) -> f32 {
 
 impl Run {
     /// Somebody of the two, whoever is on turn.
-    fn person(&self, who: usize) -> &Person {
+    pub fn person(&self, who: usize) -> &Person {
         match &self.mate {
             Some(mate) if self.turn() != who => &mate.person,
             _ => &self.me,

@@ -532,9 +532,7 @@ fn take(
             banner.show(recipe.name(), recipe.about());
         }
         Loot::Drawing(recipe) => {
-            if !run.known.contains(&recipe) {
-                run.known.push(recipe);
-            }
+            run.know(recipe);
             cues.write(by(Cue::Found));
             let bench = recipe.bench().make().title.to_lowercase();
             banner.show(
@@ -613,6 +611,7 @@ pub fn unload(
             },
             pitch: note(next.1, next.1 + run.me.bag.len() as u32),
             heat: 0.0,
+            by: Some(run.turn()),
         },
     );
 }

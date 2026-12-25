@@ -929,7 +929,7 @@ fn is_bay_number(x: f32, y: f32) -> bool {
 
 /// What jumps out of it. `finds` are the things that nobody has found yet, in the order they turn up.
 fn fill(run: &mut Run, kind: RichKind, symbol: u8, finds: &mut Vec<Kind>) -> (f32, Vec<Loot>) {
-    let more = run.count(Perk::Hoarder);
+    let more = run.count_for(None, Perk::Hoarder);
     let heap = |loot: Loot, count: usize| vec![loot; count + more];
     let has_gun = run.me.gun().is_some();
     let small = |rng: &mut fastrand::Rng| match rng.u8(0..10) {

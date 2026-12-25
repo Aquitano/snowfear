@@ -71,6 +71,8 @@ pub struct Flying {
     pub pitch: f32,
     /// 0 to 1, more with every piece thrown without a break.
     pub heat: f32,
+    /// Whose hand it comes out of, if it does.
+    pub by: Option<usize>,
 }
 
 pub fn throw(commands: &mut Commands, art: &Art, flying: Flying) {
@@ -246,6 +248,7 @@ pub fn feed(
             lands: Lands::In(mouth),
             pitch: 0.75 + 0.6 * share,
             heat: (feeding.streak as f32 / HOT_AFTER).min(1.0),
+            by: Some(run.turn()),
         },
     );
     player.facing = (at - pos.tile).normalize_or(player.facing);
@@ -371,6 +374,8 @@ pub fn fly(
                 }
             }
             Lands::In(Mouth::Fire) => {
+                // It burns as hot as whoever has thrown it knows how to.
+                run.turn_to(piece.by.unwrap_or(turn));
                 run.stoke(piece.loot == Loot::Coal);
                 cues.write(By(Cue::Stoked, piece.pitch));
                 if piece.loot == Loot::Coal {
@@ -529,6 +534,7 @@ pub fn finish(
                         lands: Lands::InTheHands,
                         pitch: 1.0,
                         heat: 1.0,
+                        by: None,
                     },
                 );
                 at
@@ -537,7 +543,7 @@ pub fn finish(
                 let Some(car) = run.win_car() else {
                     continue;
                 };
-                run.lessons += 1;
+                run.win_lesson();
                 run.reach_goal(Wish::Car);
                 embers = 4;
                 banner.show(car.title(), car.gives());
@@ -557,6 +563,7 @@ pub fn finish(
                             lands: Lands::InTheHands,
                             pitch: 1.0,
                             heat: 1.0,
+                            by: None,
                         },
                     );
                 }

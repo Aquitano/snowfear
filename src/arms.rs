@@ -242,6 +242,8 @@ pub struct Bullet {
     fades: Option<[f32; 2]>,
     is_hot: bool,
     is_theirs: bool,
+    /// Which of the players has fired it.
+    by: Option<usize>,
     has_hit: Vec<Entity>,
 }
 
@@ -282,6 +284,7 @@ pub fn spawn_nail(
         fades: None,
         is_hot: false,
         is_theirs: true,
+        by: None,
         has_hit: Vec::new(),
     };
     let color = Color::srgb(3.0, 0.9, 0.5);
@@ -425,7 +428,7 @@ pub fn swing(
         let is_open = other.is_open();
         let damage = run.blow() * if is_open { 2.0 } else { 1.0 };
         let push = (at.tile - from).normalize_or(facing) * if is_open { 9.0 } else { 5.0 };
-        other.hurt(damage, push, is_open);
+        other.hurt(damage, push, is_open, Some(run.turn()));
         bleed_out(
             &mut commands,
             &art,
@@ -662,6 +665,7 @@ pub fn shoot(
                 fades: shape.fades.map(|tiles| tiles.map(|tile| tile * barrel)),
                 is_hot: held.has(Part::Hot),
                 is_theirs: false,
+                by: Some(run.turn()),
                 has_hit: Vec::new(),
             },
             if is_third {
@@ -817,7 +821,7 @@ pub fn fly_bullets(
                     let push = way * bullet.shove * force;
                     // A load of shot is one hit for the ear, and another one if it kills.
                     let is_heard = !other.is_struck_now();
-                    other.hurt(bullet.damage * force, push, false);
+                    other.hurt(bullet.damage * force, push, false, bullet.by);
                     let cue = match other.health() <= 0.0 {
                         true => Some(Cue::Hit),
                         false => is_heard.then_some(Cue::Flesh),
@@ -957,6 +961,7 @@ pub fn keep_watch(
             fades: None,
             is_hot: false,
             is_theirs: false,
+            by: None,
             has_hit: Vec::new(),
         };
         let color = Color::srgb(1.6, 3.0, 3.4);
