@@ -21,7 +21,7 @@ use crate::{
     run::{Ending, Journey, Loot, Run, Screen},
     steps::Picture,
     strangers::Stranger,
-    train::TRAIN_WIDTH,
+    train::{Kind, TRAIN_WIDTH, car_start},
 };
 
 const SMOOTH: Duration = Duration::from_micros(16_667);
@@ -222,6 +222,7 @@ fn hurry(
             run.rival.is_called = run.trips % 2 == 1;
         }
         (Journey::Docked(_), _) if stays.0 == 1 => {
+            run.win_car();
             for (mut player, mut pos) in &mut players {
                 player.aboard = false;
                 *pos = Pos::new(7.0 + 1.5 * player.who as f32, 7.5, 0.0);
@@ -230,7 +231,9 @@ fn hurry(
         (Journey::Docked(_), _) if stays.0 > 60 * 14 => {
             for (mut player, mut pos) in &mut players {
                 (player.aboard, player.leap) = (true, None);
-                *pos = Pos::new(1.5 + player.who as f32, 7.5, FLOOR);
+                // In the newest car, which still thaws.
+                let along = car_start(run.cars_open - 1) + 1.0;
+                *pos = Pos::new(1.5 + player.who as f32, along, FLOOR);
             }
             run.for_each(|run| run.me.fallen = None);
             let to = run.forks[0].stop;
@@ -441,6 +444,37 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
     pair.wait(1.0);
     assert_eq!(pair.screen(), Screen::Playing);
     assert!(pair.are_together());
+}
+
+#[test]
+fn whoever_wakes_on_the_sickbed_is_still_the_same_one_and_can_do_it_once_a_stop() {
+    let mut pair = Pair::playing();
+    pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
+    pair.put(1, Vec2::new(8.0, 7.5), 0.0, false);
+    pair.both(|world| {
+        let mut run = world.resource_mut::<Run>();
+        while run.win_car().is_some() {}
+        run.for_each(|run| run.me.got_up = true);
+        let mut players = world.query::<&mut Player>();
+        let falls = players.iter_mut(world).find(|player| player.who == 1);
+        falls.unwrap().wakes = true;
+    });
+    pair.tick();
+    let mut things = pair.run(0).belongings.iter();
+    let bed = things.find(|thing| thing.kind == Kind::Sickbed);
+    let bed = bed.unwrap().tile();
+    pair.both(|world| {
+        let mut players = world.query::<(&Player, &Pos)>();
+        for (player, at) in players.iter(world) {
+            let is_there = player.aboard && at.tile.distance(bed) < 3.0;
+            assert_eq!(is_there, player.who == 1);
+        }
+        assert_eq!(players.iter(world).map(|it| it.0.who).sum::<usize>(), 1);
+        let mut run = world.resource_mut::<Run>();
+        let to = run.forks[0].stop;
+        run.depart(to);
+        run.for_each(|run| assert!(!run.me.got_up));
+    });
 }
 
 #[test]

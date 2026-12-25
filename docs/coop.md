@@ -11,6 +11,7 @@ The code is a secret for one evening: whoever has it first is your friend. There
 - Warmth, wounds, bag, flares, loaded guns and pages belong to each of you alone.
 - The train, the stores, the fire, levels and recipes belong to both. Nothing costs more than it does alone. A gun that is made is there for both. When there is something to learn, both see the cards, and whoever takes one takes it for both.
 - Whoever has no warmth left falls and lies there. Creatures leave them alone. The other one pulls them up: go there and hold the left button for a moment. It costs the helper 12 warmth. The round is over when both are down.
+- The sickbed gives each of you one more chance a ride, as it does alone.
 - The train leaves a stop only when both are aboard.
 - If one of you is still on the other train when the tracks split, they end up at your side door and have to be pulled up. If both are over there, both are carried off.
 - There is more company: about half as many again on the other train and out of the white, and a few more at each stop.
@@ -31,6 +32,7 @@ When you add a rule:
 - It must not depend on the order in which a query gives its entities, nor on the number of an entity. Sort with `by_place`.
 - It must not depend on the player at this computer. `Own`, `Focus`, the window and `Effects::here` are for the picture and the sound.
 - For `exp`, `sin` and the like use `bevy::math::ops`. The ones of the standard library differ from system to system.
+- Nothing that a rule waits for may be counted in `src/hud`. A banner meant for one of you says so with `is_only_for`, but its time runs for both.
 
 The test `two_computers_stay_in_the_same_world` looks for mistakes in that with random keys, different frame rates, a slow line and one computer that has played alone before.
 

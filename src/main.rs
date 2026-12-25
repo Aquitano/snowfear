@@ -394,8 +394,7 @@ fn lay_out_steps(app: &mut App) {
                 stops::see_through,
                 snow::snowfall,
                 iso::place_sprites,
-                effects::pass_banner,
-                (shivers, loot::batter, loot::tremble).chain(),
+                (effects::pass_banner, shivers, loot::batter, loot::tremble).chain(),
             )
                 .chain()
                 .after(Playing),
