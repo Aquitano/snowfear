@@ -339,7 +339,7 @@ fn play_at_random(seed: u64) -> Seen {
         ]
     };
     let mut before = [0; 5];
-    for tick in 0..60 * 130 {
+    for tick in 0..60 * 170 {
         pair.carry();
         for (who, sums) in sums.iter_mut().enumerate() {
             let app = &mut pair.computers[who];
@@ -382,7 +382,7 @@ fn play_at_random(seed: u64) -> Seen {
     }
     // Nobody may notice the line unless it is late, and even then the game goes on.
     let steps = pair.computers[0].world().resource::<Party>().steps();
-    let seconds = if is_late { 85 } else { 125 };
+    let seconds = if is_late { 110 } else { 160 };
     assert!(
         steps > 60 * seconds && compared > 600,
         "seed {seed}: {steps} steps, {compared} compared"
