@@ -7,7 +7,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use super::computer;
 use crate::{
-    art::models::FLOOR,
+    art::{Art, models::FLOOR},
+    effects::Effects,
     intro::Opening,
     iso::{Pos, project},
     journey::Motion,
@@ -20,7 +21,7 @@ use crate::{
     rival::Phase,
     run::{Ending, Journey, Loot, Run, Screen},
     steps::Picture,
-    strangers::Stranger,
+    strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
     visitors::Near,
 };
@@ -442,6 +443,27 @@ fn two_computers_stay_in_the_same_world() {
         sum(|it| it.rounds.saturating_sub(1)),
     ];
     assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+}
+
+#[test]
+fn a_blow_is_only_felt_by_the_one_it_hits() {
+    let mut pair = Pair::playing();
+    pair.put(0, Vec2::new(1.5, 2.0), FLOOR, true);
+    pair.put(1, Vec2::new(1.5, 6.5), FLOOR, true);
+    pair.both(|world| {
+        let other = new_stranger(Breed::Walker, true).hunt_at_once();
+        let at = Vec2::new(1.5, 7.5);
+        spawn_stranger(&mut world.commands(), &Art::blank(), at, FLOOR, other);
+        world.flush();
+    });
+    let mut felt = [false; 2];
+    for _ in 0..90 {
+        pair.tick();
+        for (felt, app) in felt.iter_mut().zip(&pair.computers) {
+            *felt |= app.world().resource::<Effects>().blow != Vec2::ZERO;
+        }
+    }
+    assert_eq!(felt, [false, true]);
 }
 
 #[test]

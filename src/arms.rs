@@ -318,7 +318,10 @@ fn spawn_bullet(
     ));
 }
 
-pub const SWING_SECONDS: f32 = 0.38;
+/// Where something hits a wall and nobody.
+const SPARKS: Color = Color::srgb(1.0, 0.75, 0.4);
+
+const SWING_SECONDS: f32 = 0.38;
 const SWINGS_UNTIL: f32 = 0.2;
 const REACH: f32 = 1.75;
 
@@ -408,12 +411,14 @@ pub fn swing(
     // What is outlined is hit, also at the very end of the bar.
     let hits = |at: Vec2| work == Some(at) || swing_reaches(from, facing, at);
     let mut has_hit = false;
+    let mut wall_in_the_way = None;
     for (mut other, at) in &mut strangers {
-        if other.aboard != player.aboard
-            || !hits(other.nearest(at.tile, from))
-            || !ground.is_clear(from, other.nearest(at.tile, from))
-            || !other.can_be_hurt()
-        {
+        let meets_at = other.nearest(at.tile, from);
+        if other.aboard != player.aboard || !hits(meets_at) || !other.can_be_hurt() {
+            continue;
+        }
+        if let Some(wall) = ground.wall_between(from, meets_at) {
+            wall_in_the_way.get_or_insert(wall);
             continue;
         }
         has_hit = true;
@@ -437,7 +442,24 @@ pub fn swing(
         });
         effects.kick =
             project(facing, 0.0).normalize_or_zero() * if is_the_last { 5.0 } else { 2.5 };
-        cues.write(By(Cue::Hit, if is_open { 0.8 } else { 1.05 }));
+        let pitch = match is_the_last {
+            true => 0.7,
+            false if is_open => 0.8,
+            false => 1.05,
+        };
+        cues.write(By(Cue::Hit, pitch));
+    }
+    if let Some(tile) = wall_in_the_way.filter(|_| !has_hit) {
+        let height = pos.height + 4.0;
+        spray(
+            &mut commands,
+            &art,
+            Pos { tile, height },
+            side.layer(),
+            SPARKS,
+            6,
+        );
+        cues.write(by(Cue::HitsIron));
     }
     for (mut face, at) in &mut faces {
         // It leans against the glass, and the bar goes through that.
@@ -793,7 +815,17 @@ pub fn fly_bullets(
                     let is_open = other.is_open();
                     let force = bullet.force();
                     let push = way * bullet.shove * force;
+                    // A load of shot is one hit for the ear, and another one if it kills.
+                    let is_heard = !other.is_struck_now();
                     other.hurt(bullet.damage * force, push, false);
+                    let cue = match other.health() <= 0.0 {
+                        true => Some(Cue::Hit),
+                        false => is_heard.then_some(Cue::Flesh),
+                    };
+                    cues_there.write_batch(cue.map(|cue| CueAt {
+                        cue,
+                        tile: there.tile,
+                    }));
                     if bullet.is_hot {
                         other.burns = 3.0;
                     }
@@ -805,10 +837,6 @@ pub fn fly_bullets(
                         layer,
                         if is_open { 10 } else { 6 },
                     );
-                    cues_there.write(CueAt {
-                        cue: Cue::Flesh,
-                        tile: there.tile,
-                    });
                     effects.jolt(1.5);
                     bullet.has_hit.push(who);
                     if bullet.has_hit.len() as u32 >= bullet.pierces {
@@ -825,12 +853,11 @@ pub fn fly_bullets(
             }
             if wall.is_some() && !is_spent {
                 is_spent = true;
-                let sparks = Color::srgb(1.0, 0.75, 0.4);
                 let there = Pos {
                     tile: bullet.at,
                     ..*pos
                 };
-                spray(&mut commands, &art, there, Layer::NearSide, sparks, 4);
+                spray(&mut commands, &art, there, Layer::NearSide, SPARKS, 4);
                 if *quiet == 0.0 {
                     *quiet = RINGS_EVERY;
                     cues_there.write(CueAt {
