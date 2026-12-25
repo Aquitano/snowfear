@@ -318,6 +318,10 @@ fn tell(about: &mut ChildSpawnerCommands, font: &Font, run: &Run, entry: Entry, 
             about.spawn(lettering(font, &line, 1.0, REFUSED));
         }
         if is_laid_out(wish, run) {
+            let word = match wish {
+                Wish::Make(_) => "begun",
+                _ => "placed",
+            };
             about
                 .spawn((
                     Plate::Sign.node(),
@@ -327,14 +331,15 @@ fn tell(about: &mut ChildSpawnerCommands, font: &Font, run: &Run, entry: Entry, 
                         ..default()
                     },
                 ))
-                .with_child(ink(font, "laid out", INK));
+                .with_child(ink(font, word, INK));
         }
     }
     let does = match entry {
         Entry::Found(_) => "put it up".into(),
         Entry::Wish(Wish::Build(kind)) if run.drawn(kind).is_some() => "move the drawing".into(),
         Entry::Wish(Wish::Make(Recipe::Rivets)) => format!("file {RIVETS} rounds"),
-        Entry::Wish(_) => "lay it out".into(),
+        Entry::Wish(Wish::Make(_)) => "make it".into(),
+        Entry::Wish(_) => "place it".into(),
     };
     legend(about, font, LEFT, &does, TEXT, None);
 }

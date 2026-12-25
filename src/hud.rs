@@ -429,7 +429,8 @@ pub fn spawn_hud(
                 spawn_stores(left, font, stores);
                 spawn_bag(left, font, bag);
             });
-            spawn_banner(hud, font, Panel::Banner, 23.0, 3.0);
+            // High enough to leave what it speaks of in sight.
+            spawn_banner(hud, font, Panel::Banner, 14.0, 3.0);
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
             spawn_bottom(hud, font, glass, art.icon(icons::Icon::Flare));
         });
