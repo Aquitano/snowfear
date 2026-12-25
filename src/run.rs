@@ -144,6 +144,10 @@ pub struct Person {
     pub got_up: bool,
     /// Seconds of warmth left in the tin.
     pub tin: f32,
+    /// Not aboard.
+    pub is_out: bool,
+    /// Lies there until the other one comes, and what of.
+    pub fallen: Option<Ending>,
 }
 
 impl Default for Person {
@@ -160,6 +164,24 @@ impl Default for Person {
             loading: 0.0,
             got_up: false,
             tin: 0.0,
+            is_out: false,
+            fallen: None,
+        }
+    }
+}
+
+/// The one of two whose turn it is not.
+#[derive(Clone, Debug)]
+pub struct Mate {
+    pub person: Person,
+    pub skin: Skin,
+}
+
+impl Mate {
+    pub fn new(skin: Skin) -> Self {
+        Self {
+            person: Person::default(),
+            skin,
         }
     }
 }
@@ -274,7 +296,12 @@ pub struct Run {
     pub wood: u32,
     pub scrap: u32,
     pub rounds: u32,
+    /// The one whose turn it is. Between two steps that is the player at this computer.
     pub me: Person,
+    /// The other one, if there are two.
+    pub mate: Option<Mate>,
+    /// Whose turn it is, 0 or 1.
+    turn: usize,
     /// The one who plays, and the one who drives the train behind.
     pub skins: [Skin; 2],
     /// Hours since the midnight before the round began.
@@ -348,6 +375,8 @@ impl Run {
             scrap: 0,
             rounds: 0,
             me: Person::default(),
+            mate: None,
+            turn: 0,
             skins: [Skin::Lineman, Skin::Officer],
             hour: FIRST_HOUR,
             trips: 0,
@@ -493,6 +522,54 @@ impl Run {
             .any(|thing| thing.kind == kind && thing.is_built())
     }
 
+    // Two players.
+
+    pub fn players(&self) -> usize {
+        1 + usize::from(self.mate.is_some())
+    }
+
+    pub fn turn(&self) -> usize {
+        self.turn
+    }
+
+    /// From here on `me` is this player.
+    pub fn turn_to(&mut self, who: usize) {
+        if let Some(mate) = self.mate.as_mut().filter(|_| self.turn != who) {
+            std::mem::swap(&mut self.me, &mut mate.person);
+            std::mem::swap(&mut self.skins[0], &mut mate.skin);
+            self.turn = who;
+        }
+    }
+
+    /// Does the same for everybody who plays.
+    pub fn for_each(&mut self, mut does: impl FnMut(&mut Self)) {
+        let turn = self.turn;
+        for who in 0..self.players() {
+            self.turn_to(who);
+            does(self);
+        }
+        self.turn_to(turn);
+    }
+
+    /// Two get more company, but need no more coal.
+    pub fn for_two(&self, budget: u32) -> u32 {
+        budget * (self.players() as u32 + 1) / 2
+    }
+
+    /// Whether the other one is still outside.
+    pub fn waits_for_mate(&self) -> bool {
+        self.mate.as_ref().is_some_and(|mate| mate.person.is_out)
+    }
+
+    /// Nothing keeps this one on their feet. It is over if nobody is left who could help.
+    pub fn fall(&mut self, ending: Ending) {
+        self.me.fallen = self.mate.is_some().then_some(ending);
+        let is_helped = |mate: &Mate| mate.person.fallen.is_none();
+        if !self.mate.as_ref().is_some_and(is_helped) {
+            self.ending = Some(ending);
+        }
+    }
+
     // Bodies.
 
     pub fn bag_size(&self) -> usize {
@@ -536,6 +613,9 @@ impl Run {
     }
 
     pub fn warm(&mut self, by: f32) {
+        if self.me.fallen.is_some() {
+            return;
+        }
         let missing = (self.max_warmth() - self.me.warmth).max(0.01);
         self.me.warmth = (self.me.warmth + by).min(self.max_warmth());
         let still = (self.max_warmth() - self.me.warmth) / missing;
@@ -570,7 +650,12 @@ impl Run {
         (3.0 + edge + spike) * (1.0 + 0.5 * self.count(Perk::Hands) as f32)
     }
 
+    /// What is made or found once is there for both.
     pub fn take_gun(&mut self, gun: Gun) {
+        self.for_each(|run| run.sling_gun(gun));
+    }
+
+    fn sling_gun(&mut self, gun: Gun) {
         if self.me.guns.iter().any(|held| held.gun == gun) {
             return;
         }
@@ -900,7 +985,7 @@ impl Run {
         };
         let is_armed = !self.me.guns.is_empty();
         self.rival.set_off(self.trips, is_armed);
-        self.me.got_up = false;
+        self.for_each(|run| run.me.got_up = false);
     }
 
     /// Something may have got in, now and then. The first stops are quiet.

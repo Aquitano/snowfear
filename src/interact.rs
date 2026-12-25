@@ -1,6 +1,6 @@
 //! What the player can do with the thing in front of them.
 
-use bevy::prelude::*;
+use bevy::{ecs::query::Allow, prelude::*};
 
 use crate::{
     arms::swing_reaches,
@@ -29,6 +29,7 @@ use crate::{
     sound::{By, Cue, by},
     strangers::Stranger,
     train::{Compartment, Cost, DOOR_Y, Kind, TRAIN_WIDTH},
+    turns::Away,
 };
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -66,6 +67,8 @@ pub enum Action {
     Panelling,
     /// It stands open and the wind blows in.
     Window,
+    /// The other player lies there.
+    Mate,
     /// The switch of a car on the board beside the stove.
     Switch(usize),
 }
@@ -254,7 +257,11 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::RouteTable if run.is_too_late_to_choose() => {
                 Some(Prompt::refused(key, "Too late to choose. Pull the lever"))
             }
+            Action::RouteTable if run.waits_for_mate() => {
+                Some(Prompt::refused(key, "Your friend is still outside"))
+            }
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
+            Action::Mate => Some(Prompt::hold(key, "Pull your friend up")),
             Action::Bench => {
                 let job = target.kind.and_then(|bench| Some((run.job(bench)?, bench)));
                 let label = match (job, target.kind) {
@@ -397,7 +404,7 @@ pub fn pick_target(
     opening: Res<Opening>,
     ground: Res<Ground>,
     player: Single<(&Player, &Pos, &mut Target)>,
-    options: Query<(Entity, &Pos, &Action)>,
+    options: Query<(Entity, &Pos, &Action), Allow<Away>>,
     rich: Query<(Entity, &Pos, &Rich)>,
     items: Query<&Item>,
     strangers: Query<(&Stranger, &Pos)>,
@@ -441,7 +448,7 @@ pub fn pick_target(
             let reach = match action {
                 // A window can be behind whatever has been put up since.
                 Action::Plan | Action::Window | Action::Radiator(_) => ARM,
-                Action::Rich if ground.is_walled_off(pos.tile, at.tile) => 0.0,
+                Action::Rich | Action::Mate if ground.is_walled_off(pos.tile, at.tile) => 0.0,
                 _ => REACH,
             };
             let thing = item_of(entity).and_then(|item| run.belonging(item.id));
@@ -597,6 +604,9 @@ pub fn use_target(
             cues.write(by(Cue::MenuRefuse));
         }
         Action::Switch(car) if car >= run.cars_open => {
+            cues.write(by(Cue::MenuRefuse));
+        }
+        Action::RouteTable if run.waits_for_mate() => {
             cues.write(by(Cue::MenuRefuse));
         }
         Action::RouteTable if run.is_docked() => {

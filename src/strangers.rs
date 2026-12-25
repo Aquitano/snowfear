@@ -1,7 +1,7 @@
 //! Everything that comes at the player. All of them warn before they strike, and whoever hits them in
 //! that moment throws them off their feet.
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
     arms::{Gun, spawn_nail},
@@ -18,10 +18,11 @@ use crate::{
     flare::BurningFlare,
     furnish::walkable_near,
     ground::{Ground, Side},
-    iso::{Layer, Nudge, Pos, project},
+    iso::{Layer, Nudge, Pos, by_place, project},
     journey::Motion,
     lamps::Soft,
     loot::{Chance, Trembles},
+    own::Own,
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
     run::{Belonging, Journey, Run, Toll},
@@ -257,6 +258,8 @@ pub struct Stranger {
     prey: Option<u32>,
     /// It has made up its mind about that.
     has_chosen: bool,
+    /// Which of five places beside the train it runs to, so that they do not all jump in one.
+    lane: u32,
     visit: Option<Visit>,
 }
 
@@ -468,6 +471,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         stares: 0.0,
         prey: None,
         has_chosen: false,
+        lane: 2,
         visit: None,
     }
 }
@@ -477,8 +481,10 @@ pub fn spawn_stranger(
     art: &Art,
     tile: Vec2,
     height: f32,
-    stranger: Stranger,
+    mut stranger: Stranger,
 ) -> Entity {
+    // Uneven, and the same on every computer.
+    stranger.lane = ((tile.x * 37.0 + tile.y * 91.0).abs() as u32) % 5;
     let layer = if stranger.aboard {
         Layer::Train
     } else {
@@ -655,7 +661,7 @@ pub fn hunt(
         MessageWriter<Radio>,
     ),
     (figures, creatures): (Res<Figures>, Res<Creatures>),
-    player: Single<(&mut Player, &Pos), Without<Stranger>>,
+    mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
     flares: Query<&Pos, (With<BurningFlare>, Without<Stranger>)>,
     trail: Query<(&Blood, &Pos), Without<Stranger>>,
     mut strangers: Query<(Entity, &mut Stranger, &mut Pos, &mut Layer)>,
@@ -664,22 +670,48 @@ pub fn hunt(
     if dt == 0.0 {
         return;
     }
-    let (mut player, at) = player.into_inner();
-    let at = *at;
+    let turn = run.turn();
     let is_beside = run.rival.is_beside();
     let is_docked = matches!(run.journey, Journey::Docked(_));
-    player.is_threatened = player.aboard
-        && strangers
-            .iter()
-            .any(|(_, other, ..)| other.aboard && other.is_awake());
+    let is_one_aboard = strangers
+        .iter()
+        .any(|(_, other, ..)| other.aboard && other.is_awake());
+    // Nobody goes for somebody who lies there.
+    let mut people = Vec::new();
+    for (mut player, at) in &mut players {
+        player.is_threatened = player.aboard && is_one_aboard;
+        run.turn_to(player.who);
+        if run.me.fallen.is_none() {
+            people.push((player.who, player.aboard, *at));
+        }
+    }
+    people.sort_by_key(|(who, ..)| *who);
     let crowd: Vec<(Entity, Vec2)> = strangers
         .iter()
+        .sort_by::<&Pos>(|a, b| by_place(a, b))
         .map(|(entity, _, pos, _)| (entity, pos.tile))
         .collect();
+    let mut flares: Vec<Pos> = flares.iter().copied().collect();
+    flares.sort_by(by_place);
     let mut calls = 0;
     // The very first one gives a newcomer time to see what is coming.
     let is_the_first = is_docked && run.trips == 0;
-    for (entity, mut other, mut pos, mut layer) in &mut strangers {
+    let in_order = strangers.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut other, mut pos, mut layer) in in_order {
+        // The closest one it can get at, or the closest.
+        let prey = people.iter().min_by(|(_, a, at_a), (_, b, at_b)| {
+            let away = |at: &Pos| at.tile.distance(pos.tile);
+            let is_elsewhere = |aboard: &bool| *aboard != other.aboard;
+            let by_side = is_elsewhere(a).cmp(&is_elsewhere(b));
+            by_side.then(away(at_a).total_cmp(&away(at_b)))
+        });
+        let who = prey.map_or(turn, |(who, ..)| *who);
+        let prey = players.iter_mut().find(|(player, _)| player.who == who);
+        let Some((mut player, at)) = prey else {
+            break;
+        };
+        let at = *at;
+        run.turn_to(who);
         let mut traits = other.breed.traits();
         if is_the_first {
             traits.winds = FIRST_WARNS;
@@ -754,7 +786,7 @@ pub fn hunt(
         other.follows_through = (other.follows_through - dt).max(0.0);
         if other.shove.length() > 0.2 {
             pos.tile = ground.slide(pos.tile, other.shove * dt, other.aboard);
-            let slows = (-9.0 * dt).exp();
+            let slows = ops::exp(-9.0 * dt);
             other.shove *= slows;
         }
 
@@ -796,7 +828,7 @@ pub fn hunt(
         let here = pos.tile;
         let is_clear = || ground.is_clear(here, at.tile);
         // They do not all stand in the same place.
-        let spread = (entity.index_u32() % 5) as f32 - 2.0;
+        let spread = other.lane as f32 - 2.0;
         let shoots_from = || {
             let wanted = Vec2::new(DECK_X + 1.6, ground.along_the_gap(at.tile.y + spread));
             lookout(&ground, wanted, at.tile)
@@ -1195,7 +1227,9 @@ pub fn hunt(
                     let scent = trail
                         .iter()
                         .filter(|(_, at)| (0.5..SMELLS_BLOOD).contains(&at.tile.distance(pos.tile)))
-                        .max_by(|(a, _), (b, _)| a.left.total_cmp(&b.left))
+                        .max_by(|(a, at_a), (b, at_b)| {
+                            a.left.total_cmp(&b.left).then(by_place(at_a, at_b))
+                        })
                         .and_then(|(_, at)| ground.next_step(pos.tile, at.tile, false));
                     other.think_in = if scent.is_some() { 0.3 } else { 1.6 };
                     let turn = Vec2::from_angle(run.rng.f32() * std::f32::consts::TAU);
@@ -1234,6 +1268,7 @@ pub fn hunt(
             }
         }
     }
+    run.turn_to(turn);
     if calls > 0 {
         for (_, mut other, ..) in &mut strangers {
             other.wake();
@@ -1342,7 +1377,8 @@ pub fn pose_strangers(
     art: Res<Art>,
     creatures: Res<Creatures>,
     run: Res<Run>,
-    player: Single<&Pos, With<Player>>,
+    own: Res<Own>,
+    players: Query<(&Player, &Pos)>,
     mut strangers: Query<(
         Entity,
         &mut Stranger,
@@ -1353,8 +1389,10 @@ pub fn pose_strangers(
     )>,
 ) {
     let dt = time.delta_secs();
+    let me = players.iter().find(|(it, _)| it.who == own.player.who);
+    let is_hiding = |pos: &Pos| me.is_some_and(|(_, me)| hides(*pos, *me));
     for (entity, mut other, pos, stance, mut sprite, mut anchor) in &mut strangers {
-        let goal = if other.breed == Breed::Brute && hides(*pos, **player) {
+        let goal = if other.breed == Breed::Brute && is_hiding(pos) {
             SEEN_THROUGH
         } else {
             1.0

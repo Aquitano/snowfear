@@ -1,6 +1,6 @@
 //! What happens to whoever is killed: it is hit, staggers, falls and bursts open, and stays there.
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
     arms::bleed_out,
@@ -15,14 +15,14 @@ use crate::{
     effects::{Effects, Particle, Say, Settles, flash, ring},
     ground::{Ground, Side},
     haunt::Intruder,
-    iso::Pos,
+    iso::{Pos, by_place},
     journey::Motion,
     lamps::{Shade, Soft},
     learn::Perk,
     loot::{Chance, drop_loot},
     player::{Player, direction_index},
     rival::OnRival,
-    run::{Ending, Journey, Loot, Run},
+    run::{Ending, Loot, Run},
     sound::{Cue, CueAt},
     stops::AtStop,
     strangers::{BLACK_BLOOD, Breed, EMBERS, Stranger},
@@ -142,11 +142,12 @@ pub fn fall(
     mut falling: Query<(Entity, &mut Falling, &mut Pos)>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    for (entity, mut body, mut pos) in &mut falling {
+    let in_order = falling.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut body, mut pos) in in_order {
         body.since += dt;
         let is_aboard = body.side == Side::Train;
         pos.tile = ground.slide(pos.tile, body.shove * dt, is_aboard);
-        body.shove *= (-5.0 * dt).exp();
+        body.shove *= ops::exp(-5.0 * dt);
         let lands_at = body.seconds * LANDS_AT;
         if !body.has_spilled && body.since >= lands_at.min(SPILLS_AFTER) {
             body.has_spilled = true;
@@ -198,7 +199,7 @@ fn spill(
         drop_loot(commands, art, chance, loot, at.tile, Some(side));
     }
     if run.has(Perk::Blood) {
-        run.warm(6.0);
+        run.for_each(|run| run.warm(6.0));
     }
 }
 
@@ -360,7 +361,7 @@ pub fn pose_falling(
     }
 }
 
-/// Outside the snow covers them. Those in the train are gone once the player is out of the door.
+/// Outside the snow covers them. Those in the train are gone once nobody is aboard.
 pub fn lie(
     mut commands: Commands,
     time: Res<Time>,
@@ -368,10 +369,10 @@ pub fn lie(
     ground: Res<Ground>,
     motion: Res<Motion>,
     mut images: Option<ResMut<Assets<Image>>>,
-    player: Single<&Player>,
+    players: Query<&Player>,
     mut bodies: Query<(Entity, &mut Body, &Pos, &mut Sprite)>,
 ) {
-    let is_out = matches!(run.journey, Journey::Docked(_)) && !player.aboard;
+    let is_out = run.is_docked() && players.iter().all(|player| !player.aboard);
     let speed = if motion.storm > 0.5 { 4.0 } else { 1.0 };
     let mut ages: Vec<_> = bodies
         .iter()

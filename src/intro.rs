@@ -16,6 +16,7 @@ use crate::{
     run::{Journey, Run},
     sound::{By, Cue, CueAt, by},
     train::{CAR_PITCH, WINDOWS, car_start},
+    turns::Other,
     view::{Glow, Halo, Mood, Outlook},
 };
 
@@ -129,6 +130,7 @@ pub fn play(
     time: Res<Time>,
     art: Res<Art>,
     mut controls: ResMut<Controls>,
+    mut other: ResMut<Other>,
     mut opening: ResMut<Opening>,
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
@@ -140,8 +142,9 @@ pub fn play(
     draughts: Query<Entity, With<Draught>>,
 ) {
     let Some(before) = opening.at else { return };
-    let is_skipped = controls.pause && before < AGAIN_FROM;
+    let is_skipped = (controls.pause || other.controls.pause) && before < AGAIN_FROM;
     controls.only_walk();
+    other.controls.only_walk();
     let at = if is_skipped {
         AGAIN_FROM
     } else {
@@ -153,7 +156,7 @@ pub fn play(
     if let Journey::Leg { left, .. } = &mut run.journey {
         *left = crate::FIRST_RIDE;
     }
-    run.me.warmth = run.max_warmth();
+    run.for_each(|run| run.me.warmth = run.max_warmth());
     run.fire.fuel = if at < FIRE_GOES {
         3.0 + 3.0 * (FIRE_GOES - at) / FIRE_GOES
     } else {

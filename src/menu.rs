@@ -23,6 +23,7 @@ use crate::{
     steps,
     strangers::Stranger,
     train::{Cost, Kind},
+    turns::Other,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -31,6 +32,10 @@ pub enum MenuKind {
     Title,
     /// How two get on the same train.
     Friend,
+    /// Waits for the other one, or for an answer.
+    Call,
+    /// The other one is here.
+    Together,
     Routes,
     /// Three cards, one of them stays.
     Learn,
@@ -215,13 +220,15 @@ impl Menu {
 }
 
 /// What the mouse does on the open page.
-#[derive(Resource, Default, Clone, Debug)]
+#[derive(Resource, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Mouse {
     /// The row under it, if it has just moved or clicked.
     pub row: Option<usize>,
     pub clicked: bool,
     /// It is not over the page.
     pub beside: bool,
+    /// It is on something that presses a key.
+    pub on_a_key: bool,
 }
 
 pub struct MenuRow {
@@ -236,7 +243,7 @@ impl MenuKind {
     pub fn title(self) -> &'static str {
         match self {
             MenuKind::Title => "SNOWFEAR",
-            MenuKind::Friend => "WITH A FRIEND",
+            MenuKind::Friend | MenuKind::Call | MenuKind::Together => "WITH A FRIEND",
             MenuKind::Routes => "ROUTE",
             MenuKind::Learn => "YOU LEARN",
             MenuKind::Pack => "PACK",
@@ -268,9 +275,7 @@ impl MenuKind {
                 0 => "Your bag is empty.".into(),
                 carried => format!("Bag: {carried} of {}", run.bag_size()),
             },
-            MenuKind::Title | MenuKind::Friend | MenuKind::Pause | MenuKind::Controls => {
-                String::new()
-            }
+            _ => String::new(),
         }
     }
 
@@ -435,8 +440,8 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .into_iter()
             .map(|entry| entry_row(entry, run))
             .collect(),
-        // These have choices.
-        MenuKind::Title | MenuKind::Friend | MenuKind::Pause | MenuKind::Controls => Vec::new(),
+        // The others have choices.
+        _ => Vec::new(),
     }
 }
 
@@ -468,7 +473,10 @@ pub fn offer_lessons(
     if !is_due || menu.is_open() {
         return;
     }
-    run.deal_cards();
+    // Two look at the same cards, and whoever is first takes one for both.
+    if run.cards.is_empty() {
+        run.deal_cards();
+    }
     if run.cards.is_empty() {
         run.lessons = 0;
         return;
@@ -478,6 +486,7 @@ pub fn offer_lessons(
 
 pub fn use_menu(
     mut controls: ResMut<Controls>,
+    mut away: ResMut<Other>,
     mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
@@ -630,6 +639,10 @@ pub fn use_menu(
             let Some(fork) = run.forks.get(row).copied() else {
                 return;
             };
+            // The other one may have gone out or set off in the meantime.
+            if run.waits_for_mate() || !run.is_docked() {
+                return;
+            }
             run.depart(fork.stop);
             run.forks = vec![fork];
             say.write(Say::new(format!("Next stop: {}.", fork.stop.name())));
@@ -639,9 +652,13 @@ pub fn use_menu(
                 return;
             };
             run.learn(card);
+            // The other one has not seen what comes next.
+            if away.menu.kind == Some(MenuKind::Learn) {
+                away.menu.open(MenuKind::Learn);
+            }
             cues.write(by(Cue::LevelUp));
         }
-        MenuKind::Title | MenuKind::Friend | MenuKind::Pause | MenuKind::Controls => {}
+        _ => {}
     }
 }
 

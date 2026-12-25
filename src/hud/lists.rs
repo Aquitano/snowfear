@@ -8,12 +8,13 @@ use super::{
     full_screen, lettering,
     pack::{column, row},
     pages::{Pick, Sheet},
-    put, sized_ink,
+    put, show, sized_ink,
 };
 use crate::{
     choices::Choice,
     legacy::Legacy,
     menu::{Menu, MenuKind},
+    party::Party,
     run::Run,
     volume::{Loudness, Volume},
 };
@@ -28,6 +29,8 @@ pub enum Word {
     Loudness,
     /// Beside a row that asks once more.
     Again,
+    /// How the call to the friend goes.
+    News,
 }
 
 /// One of the bars that show how loud it is, the lowest first.
@@ -62,9 +65,10 @@ pub fn show_lists(
     menu: Res<Menu>,
     run: Res<Run>,
     volume: Res<Volume>,
+    party: Res<Party>,
     pages: Query<Entity, With<ListPage>>,
     mut picks: Query<(&Pick, &mut Plate)>,
-    mut words: Query<(&Word, &mut Text, &mut TextColor)>,
+    mut words: Query<(&Word, &mut Text, &mut TextColor, &mut Node)>,
     mut bars: Query<(&Loud, &mut BackgroundColor)>,
     mut shown: Local<Option<MenuKind>>,
 ) {
@@ -85,8 +89,12 @@ pub fn show_lists(
         plate.set_if_neq(Plate::Row { lit });
     }
     let is_asking = menu.asked_at.is_some();
-    for (word, mut text, mut color) in &mut words {
+    for (word, mut text, mut color, mut node) in &mut words {
         let (line, tint) = match *word {
+            Word::News => {
+                show(&mut node, !party.news().is_empty());
+                (party.news(), ACCENT)
+            }
             Word::Label(index) => match kind.choices().get(index) {
                 Some(Choice::GiveUp) if is_asking => ("Really give up?", REFUSED),
                 Some(choice) if index == menu.cursor => (choice.label(), ACCENT),
@@ -111,7 +119,10 @@ pub fn show_lists(
 }
 
 fn spawn_list(commands: &mut Commands, font: &Font, kind: MenuKind, legacy: &Legacy) {
-    let is_in_the_corner = matches!(kind, MenuKind::Title | MenuKind::Friend);
+    let is_in_the_corner = matches!(
+        kind,
+        MenuKind::Title | MenuKind::Friend | MenuKind::Call | MenuKind::Together
+    );
     let room = Node {
         padding: UiRect::all(px(if is_in_the_corner { 10 } else { 0 })),
         justify_content: if is_in_the_corner {
@@ -186,7 +197,16 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
         MenuKind::Title if legacy.rounds > 0 => {
             vec![(whose_train(legacy), REFUSED), (record(legacy), DIM)]
         }
-        MenuKind::Friend => vec![("Two on one train.\nThis is on its way.".into(), TEXT)],
+        MenuKind::Friend if cfg!(target_arch = "wasm32") => {
+            vec![("This needs the desktop version.".into(), TEXT)]
+        }
+        MenuKind::Friend => vec![(
+            "Each of you at their own computer. One invites and sends the code. The other one \
+             copies it and joins."
+                .into(),
+            TEXT,
+        )],
+        MenuKind::Title | MenuKind::Call | MenuKind::Together => Vec::new(),
         _ => return,
     };
     page.spawn(column()).with_children(|words| {
@@ -199,6 +219,14 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
                 },
             ));
         }
+        words.spawn((
+            Word::News,
+            lettering(font, "", 1.0, ACCENT),
+            Node {
+                max_width: px(164),
+                ..default()
+            },
+        ));
     });
 }
 
@@ -228,7 +256,7 @@ fn spawn_choice(rows: &mut ChildSpawnerCommands, font: &Font, index: usize, choi
                 line.spawn((Word::Again, lettering(font, "", 1.0, TEXT)));
             }
             Choice::KeepGoing | Choice::Back => cap(line, font, "ESC"),
-            Choice::Begin | Choice::Friend | Choice::Controls => {}
+            _ => {}
         }
     });
 }

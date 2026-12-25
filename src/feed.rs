@@ -11,7 +11,7 @@ use crate::{
     fire::steam,
     goal::Wish,
     interact::{Action, Target},
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, by_place},
     loot::{Chance, Trembles, drop_loot, loot_look},
     menu::Menu,
     player::Player,
@@ -310,14 +310,19 @@ pub fn fly(
     mut cues: MessageWriter<By>,
     mut finished: MessageWriter<Finished>,
     mut landed: MessageWriter<Landed>,
-    player: Single<&Pos, (With<Player>, Without<Flying>)>,
+    players: Query<(&Player, &Pos), Without<Flying>>,
     mut flying: Query<(Entity, &mut Flying, &mut Pos)>,
 ) {
-    for (entity, mut piece, mut pos) in &mut flying {
-        if piece.lands == Lands::InTheHands {
+    let turn = run.turn();
+    let in_order = flying.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut piece, mut pos) in in_order {
+        if piece.lands == Lands::InTheHands
+            && let Some((who, hands)) = nearest_of(&players, piece.from.tile)
+        {
+            run.turn_to(who);
             piece.to = Pos {
-                height: player.height + 18.0,
-                ..**player
+                height: hands.height + 18.0,
+                ..hands
             };
         }
         piece.at += time.delta_secs() / piece.seconds;
@@ -406,6 +411,16 @@ pub fn fly(
             }
         }
     }
+    run.turn_to(turn);
+}
+
+/// Whoever stands closest to a place.
+fn nearest_of(players: &Query<(&Player, &Pos), Without<Flying>>, to: Vec2) -> Option<(usize, Pos)> {
+    let people = players.iter().map(|(player, at)| (player.who, *at));
+    people.min_by(|(a, at_a), (b, at_b)| {
+        let away = |pos: &Pos| pos.tile.distance(to);
+        away(at_a).total_cmp(&away(at_b)).then(a.cmp(b))
+    })
 }
 
 /// Steps in which everything holds still after the last piece, before the bang.

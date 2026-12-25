@@ -1,8 +1,9 @@
-//! What the player does. The rules read `Controls` and never the keyboard or the mouse.
+//! What the player does. The rules read `Controls` and never the keyboard or the mouse, so it makes no
+//! difference to them at which computer somebody sits.
 
 use bevy::prelude::*;
 
-use crate::{hud::pointer::Pointer, menu::Mouse};
+use crate::{hud::pointer::Pointer, menu::Mouse, mouse::Cursor};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Press {
@@ -111,6 +112,76 @@ impl Input {
     }
 }
 
+/// Everything somebody does in one step, small enough to send to the other computer.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Deeds {
+    input: Input,
+    mouse: Mouse,
+    cursor: Cursor,
+}
+
+impl Deeds {
+    pub const LENGTH: usize = 11;
+
+    pub fn write(self) -> [u8; Self::LENGTH] {
+        let mut bytes = [0; Self::LENGTH];
+        let Mouse {
+            row,
+            clicked,
+            beside,
+            on_a_key,
+        } = self.mouse;
+        let row = row.map_or(0, |row| row as u16 + 1);
+        let flags = [clicked, beside, on_a_key, self.cursor.0.is_some()];
+        let flags = flags
+            .iter()
+            .rev()
+            .fold(0, |all, it| all << 1 | u8::from(*it));
+        let [x, y] = self.cursor.0.unwrap_or_default();
+        bytes[..4].copy_from_slice(&self.input.0.to_le_bytes());
+        bytes[4..6].copy_from_slice(&row.to_le_bytes());
+        bytes[6] = flags;
+        bytes[7..9].copy_from_slice(&x.to_le_bytes());
+        bytes[9..].copy_from_slice(&y.to_le_bytes());
+        bytes
+    }
+
+    pub fn read(bytes: [u8; Self::LENGTH]) -> Self {
+        let [a, b, c, d, row_a, row_b, flags, x_a, x_b, y_a, y_b] = bytes;
+        let flag = |bit: u8| flags >> bit & 1 == 1;
+        let cursor = [
+            i16::from_le_bytes([x_a, x_b]),
+            i16::from_le_bytes([y_a, y_b]),
+        ];
+        Self {
+            input: Input(u32::from_le_bytes([a, b, c, d])),
+            mouse: Mouse {
+                row: u16::from_le_bytes([row_a, row_b])
+                    .checked_sub(1)
+                    .map(usize::from),
+                clicked: flag(0),
+                beside: flag(1),
+                on_a_key: flag(2),
+            },
+            cursor: Cursor(flag(3).then_some(cursor)),
+        }
+    }
+
+    #[cfg(test)]
+    pub fn any(rng: &mut fastrand::Rng) -> Self {
+        Self {
+            input: Input(rng.u32(..)),
+            mouse: Mouse {
+                row: Some(rng.usize(..300)),
+                clicked: true,
+                beside: rng.bool(),
+                on_a_key: rng.bool(),
+            },
+            cursor: Cursor(Some([rng.i16(..), rng.i16(..)])),
+        }
+    }
+}
+
 /// What the player has pressed since the last step. Several frames can pass until the next one, or
 /// none.
 #[derive(Resource, Default)]
@@ -118,12 +189,16 @@ pub struct Fingers {
     down: Input,
     since_last_step: Input,
     mouse: Mouse,
+    cursor: Cursor,
 }
 
 impl Fingers {
-    pub fn take(&mut self) -> (Input, Mouse) {
-        let input = Input(self.down.0 | std::mem::take(&mut self.since_last_step).0);
-        (input, std::mem::take(&mut self.mouse))
+    pub fn take(&mut self) -> Deeds {
+        Deeds {
+            input: Input(self.down.0 | std::mem::take(&mut self.since_last_step).0),
+            mouse: std::mem::take(&mut self.mouse),
+            cursor: self.cursor,
+        }
     }
 }
 
@@ -132,8 +207,10 @@ pub fn read_hands(
     buttons: Res<ButtonInput<MouseButton>>,
     pointer: Res<Pointer>,
     mouse: Res<Mouse>,
+    cursor: Res<Cursor>,
     mut fingers: ResMut<Fingers>,
 ) {
+    fingers.cursor = *cursor;
     let mut down = Input::of(&keyboard, &buttons);
     if pointer.is_taken() {
         down.0 &= !MOUSE_BITS;
@@ -142,7 +219,7 @@ pub fn read_hands(
     fingers.since_last_step.0 |= down.0;
     // A click belongs to the place where it happened, wherever the mouse goes after it.
     if !fingers.mouse.clicked && (mouse.clicked || mouse.row.is_some()) {
-        fingers.mouse = mouse.clone();
+        fingers.mouse = *mouse;
     }
 }
 
@@ -160,6 +237,7 @@ pub struct Controls {
     pub turn: i32,
     pub digit: Option<usize>,
     pub mouse: Mouse,
+    pub cursor: Cursor,
     /// What the left button is for, from the moment it goes down until it comes up.
     left_is_for: Option<Button>,
     /// Has done its work and has to come up before it does anything else.
@@ -198,8 +276,20 @@ impl Controls {
         (self.confirm, self.pause, self.digit) = (false, false, None);
     }
 
+    /// Lies there and can only wait, or read the page of the pause.
+    pub fn lie_still(&mut self) {
+        let is_paused = self.pause;
+        self.only_walk();
+        (self.walk, self.pause) = (Vec2::ZERO, is_paused);
+    }
+
     pub fn is_firing(&self) -> bool {
         self.left_is_for == Some(Button::Fire) && self.of(Button::Fire).held
+    }
+
+    /// A click that is not on something that presses a key.
+    pub fn clicks_beside_keys(&self) -> bool {
+        self.mouse.clicked && !self.mouse.on_a_key
     }
 
     /// Takes the button away from everything until it goes down again.
@@ -207,7 +297,12 @@ impl Controls {
         self.spent.0 |= 1 << button as usize;
     }
 
-    pub fn next(&self, (input, mouse): (Input, Mouse)) -> Self {
+    pub fn next(&self, deeds: Deeds) -> Self {
+        let Deeds {
+            input,
+            mouse,
+            cursor,
+        } = deeds;
         let went_down = |bit: usize| input.has(bit) && !self.last.has(bit);
         let [up, down, left, right] =
             [0, 1, 2, 3].map(|bit| f32::from(u8::from(input.has(WALK + bit))));
@@ -223,6 +318,7 @@ impl Controls {
             turn: i32::from(went_down(WALK + 3)) - i32::from(went_down(WALK + 2)),
             digit: DIGITS.into_iter().position(went_down),
             mouse,
+            cursor,
             left_is_for: self
                 .left_is_for
                 .filter(|_| input.has(Button::Use as usize) && !went_down(Button::Use as usize)),
@@ -243,6 +339,7 @@ mod tests {
             .init_resource::<ButtonInput<MouseButton>>()
             .init_resource::<Pointer>()
             .init_resource::<Mouse>()
+            .init_resource::<Cursor>()
             .init_resource::<Fingers>()
             .add_systems(Update, read_hands);
         let mut keyboard = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
@@ -261,12 +358,15 @@ mod tests {
 
     #[test]
     fn a_button_that_went_down_for_work_never_fires() {
-        let left = || (Input(0b11), Mouse::default());
+        let left = || Deeds {
+            input: Input(0b11),
+            ..default()
+        };
         let mut controls = Controls::default().next(left());
         controls.take_left_for(Button::Use);
         let controls = controls.next(left());
         assert!(controls.of(Button::Use).held && !controls.of(Button::Fire).held);
-        let up = controls.next((Input(0), Mouse::default()));
+        let up = controls.next(Deeds::default());
         let mut controls = up.next(left());
         controls.take_left_for(Button::Fire);
         assert!(controls.of(Button::Fire).just && !controls.of(Button::Use).held);

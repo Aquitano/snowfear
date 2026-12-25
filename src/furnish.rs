@@ -15,6 +15,7 @@ use crate::{
     iso::{Layer, Nudge, Pos},
     menu::Menu,
     mouse::Aim,
+    own::Own,
     player::Player,
     run::{Belonging, Run},
     sound::{By, Cue, by},
@@ -453,10 +454,10 @@ pub fn show_ghost(
     mut commands: Commands,
     art: Res<Art>,
     run: Res<Run>,
-    player: Single<&Player>,
+    own: Res<Own>,
     mut ghosts: Query<(Entity, &mut Pos, &mut Sprite, &mut Anchor), With<Ghost>>,
 ) {
-    let wanted = player.placing.and_then(|placing| {
+    let wanted = own.player.placing.and_then(|placing| {
         let kind = placing.kind(&run)?;
         let (place, can_stand) = (placing.place, placing.refused.is_none());
         let look = match placing.what {
@@ -499,11 +500,12 @@ pub fn show_sight(
     mut commands: Commands,
     art: Res<Art>,
     run: Res<Run>,
-    player: Single<&Player>,
+    own: Res<Own>,
     dots: Query<Entity, With<Sight>>,
     mut shown: Local<Option<Place>>,
 ) {
-    let wanted = player
+    let wanted = own
+        .player
         .placing
         .filter(|placing| placing.kind(&run) == Some(Kind::Watchdog))
         .map(|placing| placing.place);

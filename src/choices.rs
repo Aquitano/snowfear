@@ -6,6 +6,7 @@ use crate::{
     controls::Controls,
     hud::pointer::DOUBLE_CLICK,
     menu::{Menu, MenuKind},
+    party::Party,
     run::{Ending, Run},
     sound::{By, Cue, by},
     steps,
@@ -17,6 +18,11 @@ use crate::{
 pub enum Choice {
     Begin,
     Friend,
+    /// Makes a code that the friend needs.
+    Invite,
+    /// Calls the friend whose code has been copied.
+    Join,
+    HangUp,
     Sound,
     KeepGoing,
     Controls,
@@ -29,6 +35,9 @@ impl Choice {
         match self {
             Choice::Begin => "Begin",
             Choice::Friend => "With a friend",
+            Choice::Invite => "Invite a friend",
+            Choice::Join => "Join a friend",
+            Choice::HangUp => "Hang up",
             Choice::Sound => "Sound",
             Choice::KeepGoing => "Keep going",
             Choice::Controls => "Controls",
@@ -49,7 +58,12 @@ impl MenuKind {
                 Choice::Sound,
                 Choice::GiveUp,
             ],
-            MenuKind::Friend | MenuKind::Controls => &[Choice::Back],
+            // In a browser there is no way to the other computer.
+            MenuKind::Friend if cfg!(target_arch = "wasm32") => &[Choice::Back],
+            MenuKind::Friend => &[Choice::Invite, Choice::Join, Choice::Back],
+            MenuKind::Call => &[Choice::HangUp],
+            MenuKind::Together => &[Choice::Back, Choice::HangUp],
+            MenuKind::Controls => &[Choice::Back],
             MenuKind::Routes
             | MenuKind::Learn
             | MenuKind::Pack
@@ -61,7 +75,9 @@ impl MenuKind {
     /// Where ESC leads.
     fn behind(self) -> Option<MenuKind> {
         match self {
-            MenuKind::Title | MenuKind::Friend => Some(MenuKind::Title),
+            MenuKind::Title | MenuKind::Friend | MenuKind::Together => Some(MenuKind::Title),
+            // Nobody goes on while their friend is on the way.
+            MenuKind::Call => Some(MenuKind::Call),
             MenuKind::Controls => Some(MenuKind::Pause),
             _ => None,
         }
@@ -78,6 +94,7 @@ pub fn use_choices(
     mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
     mut volume: ResMut<Volume>,
+    mut party: ResMut<Party>,
     mut cues: MessageWriter<By>,
 ) {
     let Some(kind) = menu.kind else { return };
@@ -86,7 +103,9 @@ pub fn use_choices(
         return;
     }
     menu.age += steps::SECONDS;
-    let mouse = controls.mouse.clone();
+    // The other one has their own ears and their own telephone.
+    let is_here = run.turn() == party.me;
+    let mouse = controls.mouse;
     let (confirms, step, turn) = (controls.confirm, controls.step, controls.turn);
     let goes_back = controls.pause || mouse.clicked && mouse.beside;
     if kind != MenuKind::Title {
@@ -106,7 +125,7 @@ pub fn use_choices(
         cues.write(by(Cue::MenuMove));
     }
     let choice = choices[cursor];
-    if choice == Choice::Sound && turn != 0 {
+    if choice == Choice::Sound && turn != 0 && is_here {
         let to = volume.now.step(turn);
         volume.set(to);
         cues.write(by(Cue::MenuMove));
@@ -119,12 +138,26 @@ pub fn use_choices(
             cues.write(by(Cue::MenuConfirm));
             commands.insert_resource(Begin);
         }
-        Choice::Friend => go(&mut menu, Some(MenuKind::Friend), &mut cues),
+        Choice::Friend => {
+            let page = match party.is_together() {
+                true => MenuKind::Together,
+                false => MenuKind::Friend,
+            };
+            go(&mut menu, Some(page), &mut cues);
+        }
+        Choice::Invite | Choice::Join | Choice::HangUp => {
+            if is_here {
+                party.wants = Some(choice);
+            }
+            cues.write(by(Cue::MenuConfirm));
+        }
         Choice::Controls => go(&mut menu, Some(MenuKind::Controls), &mut cues),
         Choice::KeepGoing | Choice::Back => go(&mut menu, kind.behind(), &mut cues),
         Choice::Sound => {
             let to: Loudness = volume.now.next();
-            volume.set(to);
+            if is_here {
+                volume.set(to);
+            }
             cues.write(by(Cue::MenuConfirm));
         }
         Choice::GiveUp => match menu.asked_at {
@@ -153,7 +186,9 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
         Some(kind) => {
             menu.open(kind);
             let leads_there = |choice: &Choice| match choice {
-                Choice::Friend => left == Some(MenuKind::Friend),
+                Choice::Friend => {
+                    matches!(left, Some(MenuKind::Friend | MenuKind::Together))
+                }
                 Choice::Controls => left == Some(MenuKind::Controls),
                 _ => false,
             };

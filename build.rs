@@ -13,6 +13,34 @@ fn main() {
     include_folder("figures/strangers", "strangers.json");
     include_folder("icons", "icons.json");
     include_folder("sound", "list.json");
+    number_the_rules();
+}
+
+/// Gives the game a number that changes with its rules. Two computers only stay in the same world if
+/// theirs is the same.
+fn number_the_rules() {
+    let mut hash = 0xcbf2_9ce4_8422_2325;
+    for path in ["src", "assets", "Cargo.lock"] {
+        println!("cargo::rerun-if-changed={path}");
+        let mut paths = match Path::new(path).is_dir() {
+            true => files_in(Path::new(path)),
+            false => vec![path.into()],
+        };
+        paths.sort();
+        // Editors and file managers leave things of their own behind.
+        let is_ours = |path: &PathBuf| {
+            let end = path.extension().and_then(|end| end.to_str());
+            matches!(end, Some("rs" | "wesl" | "json" | "lock"))
+        };
+        for path in paths.iter().filter(|path| is_ours(path)) {
+            // Git may have changed the ends of the lines on Windows.
+            let bytes = fs::read(path).expect("a source file can be read");
+            for byte in bytes.into_iter().filter(|byte| *byte != b'\r') {
+                hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+            }
+        }
+    }
+    println!("cargo::rustc-env=SNOWFEAR_BUILD={hash}");
 }
 
 /// Everything in this folder of `assets` that its notes name, and the notes.

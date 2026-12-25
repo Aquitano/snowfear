@@ -512,14 +512,13 @@ pub fn burn(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut cues_there: MessageWriter<CueAt>,
-    player: Single<(&mut Player, &Pos)>,
+    mut players: Query<(&mut Player, &Pos)>,
     mut next_puff: Local<f32>,
 ) {
     let dt = time.delta_secs().min(0.05);
     if dt == 0.0 {
         return;
     }
-    let (mut player, at) = player.into_inner();
     let stove = run.stove();
     let boiler = Pos {
         height: FLOOR + 24.0,
@@ -595,15 +594,23 @@ pub fn burn(
                 if let Some(id) = run.closest_to_the_stove() {
                     while !run.crack(id) {}
                 }
-                let away = at.tile.distance(stove.tile);
-                let damage = match away {
-                    _ if !player.aboard || !ground.is_clear(stove.tile, at.tile) => 0.0,
-                    ..2.6 => 38.0,
-                    ..5.5 => 18.0,
-                    _ if car_at(at.tile.y) == 0 => 8.0,
-                    _ => 0.0,
-                };
-                if damage > 0.0 {
+                let turn = run.turn();
+                let in_order = players
+                    .iter_mut()
+                    .sort_by::<&Player>(|a, b| a.who.cmp(&b.who));
+                for (mut player, at) in in_order {
+                    run.turn_to(player.who);
+                    let away = at.tile.distance(stove.tile);
+                    let damage = match away {
+                        _ if !player.aboard || !ground.is_clear(stove.tile, at.tile) => 0.0,
+                        ..2.6 => 38.0,
+                        ..5.5 => 18.0,
+                        _ if car_at(at.tile.y) == 0 => 8.0,
+                        _ => 0.0,
+                    };
+                    if damage == 0.0 {
+                        continue;
+                    }
                     let push = (at.tile - stove.tile).normalize_or(Vec2::Y) * 9.0;
                     hurt(
                         &mut commands,
@@ -618,6 +625,7 @@ pub fn burn(
                         push,
                     );
                 }
+                run.turn_to(turn);
             }
         }
     }
@@ -638,7 +646,7 @@ pub fn burn(
             1.0,
         );
     }
-    if pressure > TOO_HOT && player.aboard {
+    if pressure > TOO_HOT && players.iter().any(|(player, _)| player.aboard) {
         effects.jolt(2.4 * (pressure - 0.4));
     }
 }

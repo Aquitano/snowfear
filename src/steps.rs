@@ -1,4 +1,5 @@
-//! The clock of the game. It moves in steps of the same length with every screen.
+//! The clock of the game. It moves in steps of the same length on every computer and with every
+//! screen, because two computers only stay in the same world if they count alike.
 
 use std::time::Duration;
 
@@ -8,12 +9,19 @@ use crate::{
     controls::{Controls, Fingers},
     effects::Effects,
     menu::Menu,
+    party::Party,
     run::Run,
+    turns::{Other, sit_down},
 };
 
 /// Everything that happens in the game happens in this schedule.
 #[derive(ScheduleLabel, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Step;
+
+/// What goes along with every step without being part of the game. It follows the player at this
+/// computer, and no rule may depend on it.
+#[derive(ScheduleLabel, Clone, PartialEq, Eq, Hash, Debug)]
+pub struct Picture;
 
 pub const PER_SECOND: u32 = 60;
 /// What a step takes, also while the world stands still.
@@ -36,11 +44,13 @@ pub struct Clock {
     time: Time,
 }
 
-/// Takes as many steps as the time since the last frame asks for.
+/// Takes as many steps as the time since the last frame asks for, or fewer if it is not known yet what
+/// the other player does.
 pub fn run_steps(world: &mut World) {
     let passed = world.resource::<Time<Real>>().delta();
     world.resource_scope(|world, mut clock: Mut<Clock>| {
-        clock.owed += passed.as_secs_f64();
+        let pace = world.resource::<Party>().pace();
+        clock.owed += passed.as_secs_f64() * pace;
         let length = LENGTH.as_secs_f64();
         let mut early = EARLY;
         for taken in 0..MOST_AT_REST {
@@ -52,14 +62,27 @@ pub fn run_steps(world: &mut World) {
             if clock.owed < costs - early.min(costs / 2.0) {
                 return;
             }
+            let deeds = world.resource_scope(|world, mut party: Mut<Party>| {
+                party.next(|| world.resource_mut::<Fingers>().take())
+            });
+            let Some([first, second]) = deeds else {
+                break;
+            };
             early = 0.0;
             clock.owed -= costs;
-            let input = world.resource_mut::<Fingers>().take();
+            sit_down(world, 0);
             let mut controls = world.resource_mut::<Controls>();
-            *controls = controls.next(input);
-            let is_paused = world.resource::<Menu>().stops_the_world();
+            *controls = controls.next(first);
+            let mut other = world.resource_mut::<Other>();
+            other.controls = other.controls.next(second);
+            // One of two reads while the other one goes on.
+            let has_company = world.resource::<Run>().players() > 1;
+            let is_paused = world.resource::<Menu>().stops_the_world()
+                && (!has_company || world.resource::<Other>().menu.stops_the_world());
             // A heavy blow holds everything still for a moment.
+            let here = world.resource::<Party>().me;
             let mut effects = world.resource_mut::<Effects>();
+            effects.here = here;
             let is_frozen = effects.freeze > 0;
             effects.freeze = effects.freeze.saturating_sub(1);
             clock.time.advance_by(if is_paused || is_frozen {
@@ -74,6 +97,7 @@ pub fn run_steps(world: &mut World) {
                 false => pictures.unpause(),
             }
             step(world, clock.time);
+            world.resource_scope(|world, mut party: Mut<Party>| party.compare(world));
         }
         clock.owed = clock.owed.min(length);
     });
@@ -83,5 +107,8 @@ fn step(world: &mut World, time: Time) {
     let outside = std::mem::replace(&mut *world.resource_mut::<Time>(), time);
     world.run_schedule(Step);
     world.run_schedule(StateTransition);
+    let here = world.resource::<Party>().me;
+    sit_down(world, here);
+    world.run_schedule(Picture);
     *world.resource_mut::<Time>() = outside;
 }

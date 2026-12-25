@@ -26,10 +26,13 @@ mod journey;
 mod lamps;
 mod learn;
 mod legacy;
+mod link;
 mod loot;
+mod mate;
 mod menu;
 mod mouse;
 mod own;
+mod party;
 mod player;
 #[cfg(test)]
 mod playthrough;
@@ -51,13 +54,18 @@ mod strangers;
 mod things;
 mod traces;
 mod train;
+mod turns;
 mod view;
 mod visitors;
 mod volume;
 mod wardrobe;
 
 use bevy::{
-    asset::AssetEventSystems, input::InputSystems, prelude::*, ui::UiSystems,
+    asset::AssetEventSystems,
+    ecs::schedule::{ScheduleLabel, SingleThreadedExecutor},
+    input::InputSystems,
+    prelude::*,
+    ui::UiSystems,
     window::WindowResolution,
 };
 
@@ -66,10 +74,12 @@ use choices::Begin;
 use controls::Controls;
 use legacy::Legacy;
 use menu::{Menu, MenuKind};
+use party::Party;
 use rival::Rival;
-use run::{Run, Screen};
-use steps::Step;
+use run::{Mate, Run, Screen};
+use steps::{Picture, Step};
 use stops::Stop;
+use turns::{Other, each, sit_down};
 use wardrobe::Wardrobe;
 
 /// Everything that belongs to one round and goes away with it.
@@ -107,13 +117,12 @@ fn main() {
     .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
     .add_systems(
         Update,
-        hud::pointer::point_at_page.before(controls::read_hands),
+        (hud::pointer::point_at_page, party::use_telephone)
+            .chain()
+            .before(party::keep_in_touch),
     )
     // These two count time or compare with the step before.
-    .add_systems(
-        Step,
-        (hud::hear, hud::warmth::show_warmth).after(own::look_after_own),
-    )
+    .add_systems(Picture, (hud::hear, hud::warmth::show_warmth))
     .add_systems(
         Update,
         (
@@ -134,6 +143,7 @@ fn main() {
             hud::craft::show_craft,
             hud::cards::show_cards,
             hud::show_icons,
+            hud::friend::show_waiting,
         )
             .chain()
             .after(steps::run_steps),
@@ -142,7 +152,11 @@ fn main() {
         PostUpdate,
         (
             hud::fit_window.before(UiSystems::Prepare),
-            (hud::point_out, hud::show_gains)
+            (
+                hud::point_out,
+                hud::friend::point_to_the_friend,
+                hud::show_gains,
+            )
                 .after(view::aim_camera)
                 .before(UiSystems::Layout),
             hud::enamel::paint_plates
@@ -157,8 +171,11 @@ fn main() {
 /// alone.
 fn rules(app: &mut App) {
     app.init_state::<Screen>()
-        .init_schedule(Step)
+        .init_schedule(Picture)
         .insert_resource(Run::new(1, Legacy::load()))
+        .init_resource::<Party>()
+        .init_resource::<Other>()
+        .init_resource::<bevy::clipboard::Clipboard>()
         .init_resource::<Wardrobe>()
         .init_resource::<Controls>()
         .init_resource::<controls::Fingers>()
@@ -178,6 +195,7 @@ fn rules(app: &mut App) {
         .init_resource::<Menu>()
         .init_resource::<menu::Mouse>()
         .init_resource::<mouse::Aim>()
+        .init_resource::<mouse::Cursor>()
         .init_resource::<ride::Ride>()
         .init_resource::<journey::Motion>()
         .init_resource::<view::Mood>()
@@ -213,12 +231,69 @@ fn rules(app: &mut App) {
         )
         .add_systems(OnEnter(Screen::Playing), intro::look_inside)
         .add_systems(OnEnter(Screen::Over), remember)
-        .add_systems(Update, (controls::read_hands, steps::run_steps).chain())
+        .add_systems(
+            Update,
+            (party::keep_in_touch, controls::read_hands, steps::run_steps).chain(),
+        );
+    lay_out_steps(app);
+}
+
+/// Everything that happens in a step. Rules that know only one player are `each` one's own part and
+/// run once for both of them.
+fn lay_out_steps(app: &mut App) {
+    let choices = each(app, "choices", || choices::use_choices.into_configs());
+    let hands = each(app, "hands", || {
+        (
+            mouse::point,
+            player::free_hands,
+            // The page goes first, so the key that opens it does not also confirm a row.
+            interact::pick_target,
+            interact::take_hold,
+            menu::use_menu,
+            menu::offer_lessons,
+            furnish::furnish,
+            interact::use_target,
+            journey::rest,
+            interact::work_at_the_boiler,
+            interact::break_the_wall,
+            draught::shut,
+            blood::work_at_stove,
+            sickbed::lie_down,
+            rival::cut_loose,
+            mate::pull_up,
+            feed::feed,
+        )
+            .chain()
+    });
+    let arms = each(app, "arms", || {
+        (
+            arms::swing,
+            arms::change_hands,
+            arms::shoot,
+            flare::throw_flare,
+            player::walk,
+        )
+            .chain()
+    });
+    let bags = each(app, "bags", || loot::unload.into_configs());
+    let warmth = each(app, "warmth", || {
+        (sickbed::wake_up, cold::feel_the_cold, rime::tick).chain()
+    });
+    let targets = each(app, "targets", || interact::pick_target.into_configs());
+    let poses = each(app, "poses", || {
+        (player::pose_player, player::dim_own_light).chain()
+    });
+    let traces = each(app, "traces", || (traces::breathe, traces::thaw).chain());
+    let shivers = each(app, "shivers", || traces::shiver.into_configs());
+    let mut step = Schedule::new(Step);
+    // One rule comes after the other anyway.
+    step.set_executor(SingleThreadedExecutor::new());
+    app.add_schedule(step)
         .configure_sets(Step, Playing.run_if(in_state(Screen::Playing)))
         .add_systems(
             Step,
             (
-                choices::use_choices.run_if(not(in_state(Screen::Over))),
+                choices.run_if(not(in_state(Screen::Over))),
                 start_run.run_if(in_state(Screen::Title)),
                 back_to_title.run_if(in_state(Screen::Over)),
             )
@@ -228,38 +303,9 @@ fn rules(app: &mut App) {
         .add_systems(
             Step,
             (
+                (intro::play, hands).chain(),
+                (feed::fly, feed::finish, feed::show_off, arms).chain(),
                 (
-                    intro::play,
-                    player::free_hands,
-                    // The page goes first, so the key that opens it does not also confirm a row.
-                    interact::pick_target,
-                    interact::take_hold,
-                    menu::use_menu,
-                    menu::offer_lessons,
-                    furnish::furnish,
-                    interact::use_target,
-                    journey::rest,
-                    interact::work_at_the_boiler,
-                    interact::break_the_wall,
-                    draught::shut,
-                    blood::work_at_stove,
-                    sickbed::lie_down,
-                    rival::cut_loose,
-                )
-                    .chain(),
-                (
-                    feed::feed,
-                    feed::fly,
-                    feed::finish,
-                    feed::show_off,
-                    arms::swing,
-                    arms::change_hands,
-                    arms::shoot,
-                    flare::throw_flare,
-                )
-                    .chain(),
-                (
-                    player::walk,
                     flare::burn_flares,
                     arms::keep_watch,
                     arms::fly_bullets,
@@ -268,7 +314,7 @@ fn rules(app: &mut App) {
                     bodies::fall,
                     bodies::lie,
                     loot::gather,
-                    loot::unload,
+                    bags,
                     blood::drip,
                 )
                     .chain(),
@@ -284,10 +330,9 @@ fn rules(app: &mut App) {
                     draught::beat,
                     salvage::run_dry,
                     fire::burn,
-                    sickbed::wake_up,
-                    cold::feel_the_cold,
+                    warmth,
+                    mate::lie,
                     rime::grow,
-                    rime::tick,
                     intro::bring_the_morning,
                     journey::watch_the_sun,
                     journey::finish,
@@ -314,13 +359,12 @@ fn rules(app: &mut App) {
                 )
                     .chain(),
                 // Once more, so that the prompts show what the keys will find in the next step.
-                interact::pick_target.run_if(in_state(Screen::Playing)),
+                targets.run_if(in_state(Screen::Playing)),
                 own::look_after_own,
                 room::show_parts,
                 (furnish::show_ghost, furnish::show_sight).chain(),
                 (
-                    player::pose_player,
-                    player::dim_own_light,
+                    poses,
                     strangers::pose_strangers,
                     strangers::give_signs,
                     visitors::pose_treader,
@@ -330,9 +374,8 @@ fn rules(app: &mut App) {
                 )
                     .chain(),
                 (
-                    traces::breathe,
+                    traces,
                     rime::stir,
-                    traces::thaw,
                     traces::leave_prints,
                     traces::fill_prints,
                     traces::throw_sparks,
@@ -351,21 +394,74 @@ fn rules(app: &mut App) {
                 stops::see_through,
                 snow::snowfall,
                 iso::place_sprites,
-                (traces::shiver, loot::batter, loot::tremble).chain(),
+                effects::pass_banner,
+                (shivers, loot::batter, loot::tremble).chain(),
             )
                 .chain()
                 .after(Playing),
         );
 }
 
+/// Both computers forget what they have played before and begin in the same world. Returns what only
+/// this one knows, for the time after it.
+fn begin_anew(world: &mut World, seed: u64) -> (Legacy, bool) {
+    let mut run = world.resource_mut::<Run>();
+    let legacy = std::mem::take(&mut run.legacy);
+    run.rng.seed(seed);
+    let mut opening = world.resource_mut::<intro::Opening>();
+    // It shows somebody who is alone.
+    let has_seen_it = std::mem::replace(&mut opening.seen, true);
+    world.insert_resource(Wardrobe::default());
+    world.insert_resource(Other::default());
+    world.insert_resource(Controls::default());
+    world.insert_resource(steps::Clock::default());
+    world.insert_resource(loot::Chance::default());
+    // Some rules remember something themselves, so both begin with new ones.
+    let mut fresh = App::new();
+    lay_out_steps(&mut fresh);
+    let mut fresh = fresh.world_mut().resource_mut::<Schedules>();
+    let labels: Vec<_> = fresh.iter().map(|(_, schedule)| schedule.label()).collect();
+    let mut schedules = world.resource_mut::<Schedules>();
+    for label in labels {
+        let is_ours = label == Step.intern() || turns::is_a_turn(label);
+        if let Some(schedule) = fresh.remove(label).filter(|_| is_ours) {
+            schedules.insert(schedule);
+        }
+    }
+    world.run_schedule(OnEnter(Screen::Title));
+    (legacy, has_seen_it)
+}
+
+/// The other one is gone, and this computer goes on where it was before they met.
+fn go_on_alone(world: &mut World, (legacy, has_seen_it): (Legacy, bool)) {
+    sit_down(world, 0);
+    let mut run = world.resource_mut::<Run>();
+    (run.legacy, run.mate) = (legacy, None);
+    world.resource_mut::<intro::Opening>().seen = has_seen_it;
+}
+
 /// Who plays this time, and who drives the train behind.
-fn deal_anew(time: Res<Time<Real>>, mut wardrobe: ResMut<Wardrobe>, mut run: ResMut<Run>) {
+fn deal_anew(
+    time: Res<Time<Real>>,
+    party: Res<Party>,
+    mut wardrobe: ResMut<Wardrobe>,
+    mut run: ResMut<Run>,
+) {
     // The time of the frame is still zero on the first title page, so this asks the clock itself.
-    let seed = time.startup().elapsed().as_nanos() as u64;
+    let seed = match party.is_together() {
+        true => run.rng.u64(..),
+        false => time.startup().elapsed().as_nanos() as u64,
+    };
     let legacy = run.legacy;
-    let [mine, other] = wardrobe.deal(seed, legacy.skin, &art::figures::people());
+    let people = art::figures::people();
+    let [mine, other] = wardrobe.deal(seed, legacy.skin, &people);
     *run = Run::new(seed, legacy);
     run.skins = [mine, other];
+    if party.is_together() {
+        let others: Vec<_> = people.iter().filter(|it| !run.skins.contains(it)).collect();
+        let skin = run.rng.choice(others).copied().unwrap_or(mine);
+        run.mate = Some(Mate::new(skin));
+    }
 }
 
 fn build_world(
@@ -379,7 +475,11 @@ fn build_world(
         commands.entity(entity).try_despawn();
     }
     room::spawn_train(&mut commands, &art);
-    player::spawn_player(&mut commands, &art, &run);
+    for who in 0..run.players() {
+        run.turn_to(who);
+        player::spawn_player(&mut commands, &art, &run);
+    }
+    run.turn_to(0);
     scenery::spawn_scenery(&mut commands, &art, &mut run.rng);
     snow::spawn_snow(&mut commands, &art, &mut run.rng);
 }
@@ -391,6 +491,8 @@ const FIRST_RIDE: f32 = 19.0;
 fn start_run(
     mut commands: Commands,
     controls: Res<Controls>,
+    mut other: ResMut<Other>,
+    mut party: ResMut<Party>,
     mut menu: ResMut<Menu>,
     begin: Option<Res<Begin>>,
     mut run: ResMut<Run>,
@@ -401,9 +503,11 @@ fn start_run(
     let is_new = begin.is_some();
     commands.remove_resource::<Begin>();
     // The two later starts are for testing, and are not written on the page.
-    let digit = controls
-        .digit
-        .filter(|_| menu.kind == Some(MenuKind::Title));
+    let hands = [(&*controls, menu.kind), (&other.controls, other.menu.kind)];
+    let on_the_title = hands
+        .iter()
+        .filter(|(_, page)| *page == Some(MenuKind::Title));
+    let digit = on_the_title.filter_map(|(hands, _)| hands.digit).next();
     let begin = match (is_new, digit) {
         (true, _) => Run::new,
         (_, Some(1)) => Run::new_later,
@@ -412,30 +516,41 @@ fn start_run(
     };
     // Whoever stood on the title page sets off.
     let (seed, legacy, skins) = (run.rng.u64(..), run.legacy, run.skins);
+    let mate = run.mate.take().map(|mate| mate.skin);
     *run = begin(seed, legacy);
     run.skins = skins;
+    // Both have the same with them.
+    run.mate = mate.map(|skin| Mate {
+        person: run.me.clone(),
+        skin,
+    });
     run.depart(if is_new { Stop::Halt } else { Stop::Post });
-    if controls.digit == Some(2) {
+    if !is_new && digit == Some(2) {
         run.rival = Rival::new(legacy).close_by(2, 1);
     }
     if is_new {
         opening.begin(&mut run, &mut motion);
     }
     menu.kind = None;
+    other.menu.kind = None;
+    party.forget_news();
     screen.set(Screen::Playing);
 }
 
 /// What this round leaves to the next one.
-fn remember(mut run: ResMut<Run>) {
+fn remember(party: Res<Party>, mut run: ResMut<Run>) {
     let legacy = Legacy::after(&run);
-    legacy.save();
+    // Two of them remember it as long as they stay together.
+    if !party.is_together() {
+        legacy.save();
+    }
     run.legacy = legacy;
 }
 
 fn back_to_title(
     mut commands: Commands,
     controls: Res<Controls>,
-    pointer: Res<hud::pointer::Pointer>,
+    other: Res<Other>,
     mut screen: ResMut<NextState<Screen>>,
     mut shown_for: Local<f32>,
 ) {
@@ -444,10 +559,10 @@ fn back_to_title(
     /// Shots come faster than anything else, so a click has to wait a little longer.
     const TIME_TO_LET_GO: f32 = 1.2;
     *shown_for += steps::SECONDS;
-    let is_clicked =
-        controls.mouse.clicked && !pointer.is_on_a_key() && *shown_for > TIME_TO_LET_GO;
-    let is_again = controls.confirm || is_clicked;
-    if *shown_for < TIME_TO_LOOK || !is_again && !controls.pause {
+    let hands = [&*controls, &other.controls];
+    let is_clicked = hands.iter().any(|it| it.clicks_beside_keys()) && *shown_for > TIME_TO_LET_GO;
+    let is_again = hands.iter().any(|it| it.confirm) || is_clicked;
+    if *shown_for < TIME_TO_LOOK || !is_again && !hands.iter().any(|it| it.pause) {
         return;
     }
     *shown_for = 0.0;

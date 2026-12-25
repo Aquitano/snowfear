@@ -25,6 +25,7 @@ use crate::{
     steps,
     stops::{AtStop, SHOWS_FLARES_AT, Stop, indoors, spawn_stop},
     train::{CAR_PITCH, CARS},
+    turns::Other,
     view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
 
@@ -155,10 +156,16 @@ pub fn travel(
     mut say: MessageWriter<Say>,
     mut banner: ResMut<Banner>,
     mut cues: MessageWriter<By>,
-    player: Single<&Pos, (With<Player>, Without<AtStop>)>,
+    players: Query<(&Player, &Pos), Without<AtStop>>,
     mut stop_parts: Query<(Entity, &mut Pos), With<AtStop>>,
 ) {
     let dt = time.delta_secs().min(0.05);
+    // The first of two finds the middle of the tunnel for both.
+    let mut people: Vec<(usize, Vec2)> = players.iter().map(|it| (it.0.who, it.1.tile)).collect();
+    people.sort_by_key(|(who, _)| *who);
+    let Some(&(_, first)) = people.first() else {
+        return;
+    };
     let before = motion.stop_offset;
     let is_held_up = run.rival.phase.is_some();
     ground.is_door_open = run.is_docked();
@@ -234,18 +241,18 @@ pub fn travel(
     if let Some(before) = motion.tunnel {
         let now = before + motion.moved;
         motion.tunnel = Some(now);
-        let middle = player.tile.y + TUNNEL_LENGTH / 2.0;
+        let middle = first.y + TUNNEL_LENGTH / 2.0;
         // The player walks too, so the middle can jump over the place where it was a step ago.
         if now >= middle && !motion.is_past_the_middle {
             motion.is_past_the_middle = true;
-            pass_the_dark(&mut run, &mut dread, &mut say, player.tile);
+            pass_the_dark(&mut run, &mut dread, &mut say, &people);
         }
         if now > TUNNEL_GONE + TUNNEL_LENGTH {
             motion.tunnel = None;
         }
     }
     let was_dark = motion.darkness;
-    motion.darkness = motion.darkness_at(player.tile.y);
+    motion.darkness = motion.darkness_at(first.y);
     if !is_held_up {
         let had_a_tunnel = motion.tunnel.is_some();
         step_leg(&mut run, &mut motion, dt, &mut say, &mut banner);
@@ -323,9 +330,14 @@ pub fn rest(
 }
 
 /// Whatever is aboard unseen uses the middle of a tunnel.
-fn pass_the_dark(run: &mut Run, dread: &mut Dread, say: &mut MessageWriter<Say>, at: Vec2) {
+fn pass_the_dark(
+    run: &mut Run,
+    dread: &mut Dread,
+    say: &mut MessageWriter<Say>,
+    people: &[(usize, Vec2)],
+) {
     let was_wrong_fire = matches!(run.haunt(), Some(Haunt::Fire { .. }));
-    run.pass_tunnel(|place| place.distance(at) < 1.5);
+    run.pass_tunnel(|place| people.iter().any(|(_, at)| place.distance(*at) < 1.5));
     if !was_wrong_fire && matches!(run.haunt(), Some(Haunt::Fire { .. })) {
         say.write(Say::new("The stove hisses."));
     }
@@ -436,7 +448,7 @@ pub fn set_mood(
     let title = *screen.get() == Screen::Title;
     let at = outlook.0.unwrap_or(own.tile);
     let hour = if title { TITLE_HOUR } else { run.hour };
-    let tunnel = motion.darkness;
+    let tunnel = motion.darkness_at(own.tile.y);
     let outside = 1.0 - tunnel * 0.9;
     mood.tunnel = tunnel;
     for (car, lamps) in mood.lamps.iter_mut().enumerate() {
@@ -508,7 +520,7 @@ pub fn reset(
     mut banner: ResMut<Banner>,
     mut dread: ResMut<Dread>,
     mut feeding: ResMut<Feeding>,
-    mut menu: ResMut<Menu>,
+    (mut menu, mut other): (ResMut<Menu>, ResMut<Other>),
     mut outlook: ResMut<Outlook>,
     mut message: ResMut<Message>,
     parts: Query<Entity, With<OnRival>>,
@@ -519,6 +531,8 @@ pub fn reset(
     outlook.0 = Some(TITLE_VIEW);
     message.clear();
     menu.open(MenuKind::Title);
+    other.forget();
+    other.menu.open(MenuKind::Title);
     *ride = Ride::default();
     *effects = Effects::default();
     *banner = Banner::default();

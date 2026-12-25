@@ -1,4 +1,4 @@
-use bevy::prelude::*;
+use bevy::{math::ops, prelude::*};
 
 use crate::{
     arms::{Held, SWING_SECONDS},
@@ -31,6 +31,8 @@ use crate::{
 
 #[derive(Component, Clone, Debug)]
 pub struct Player {
+    /// 0 or 1. Alone it is always the first.
+    pub who: usize,
     pub aboard: bool,
     /// Where the upper body is turned.
     pub facing: Vec2,
@@ -79,6 +81,7 @@ pub struct Dash {
 impl Default for Player {
     fn default() -> Self {
         Self {
+            who: 0,
             aboard: true,
             facing: Vec2::Y,
             feet: Vec2::Y,
@@ -123,11 +126,14 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
     let player = commands
         .spawn((
             crate::InRun,
-            Player::default(),
+            Player {
+                who: run.turn(),
+                ..default()
+            },
             Target::default(),
             Exposure::default(),
             Treads::default(),
-            Pos::new(1.5, 1.8, FLOOR),
+            Pos::new(1.5, 1.8 + 1.2 * run.turn() as f32, FLOOR),
             Layer::Train,
             art.sprite(stance.look()),
             stance,
@@ -154,7 +160,17 @@ pub fn dim_own_light(mood: Res<Mood>, player: Single<(&Player, &Pos, &mut Glow)>
 }
 
 /// Takes the hands off whatever the last step was about.
-pub fn free_hands(controls: Res<Controls>, mut player: Single<&mut Player>) {
+pub fn free_hands(
+    mut controls: ResMut<Controls>,
+    mut run: ResMut<Run>,
+    mut player: Single<&mut Player>,
+) {
+    run.me.is_out = !player.aboard;
+    if run.me.fallen.is_some() {
+        controls.lie_still();
+        // Takes everything out of the hands, and closes what is open.
+        player.dazed = 0.2;
+    }
     player.busy = false;
     player.is_breaking &= controls.of(Button::Use).held;
 }
@@ -198,7 +214,7 @@ pub fn walk(
     if player.shove.length() > 0.2 {
         let step = player.shove * dt;
         pos.tile = ground.slide(pos.tile, step, player.aboard);
-        player.shove *= (-11.0 * dt).exp();
+        player.shove *= ops::exp(-11.0 * dt);
     }
 
     let wants = screen_to_tile_direction(controls.walk);
@@ -320,7 +336,10 @@ pub fn hurt(
     (damage, toll): (f32, Toll),
     push: Vec2,
 ) -> bool {
-    let is_safe = player.is_dashing() || player.leap.is_some() || player.spared > 0.0;
+    let is_safe = player.is_dashing()
+        || player.leap.is_some()
+        || player.spared > 0.0
+        || run.me.fallen.is_some();
     if is_safe || run.ending.is_some() {
         return false;
     }
@@ -330,9 +349,12 @@ pub fn hurt(
     run.lose(damage, toll);
     player.dazed = player.dazed.max(0.16);
     player.shove += push;
-    effects.jolt(4.0 + damage * 0.2);
+    let is_here = run.turn() == effects.here;
+    if is_here {
+        effects.jolt(4.0 + damage * 0.2);
+        cues.write(by(Cue::Grabbed));
+    }
     effects.freeze(3);
-    cues.write(by(Cue::Grabbed));
     let side = if player.aboard {
         Side::Train
     } else {
@@ -352,11 +374,13 @@ pub fn hurt(
         run.me.warmth = run.max_warmth() * 0.5;
         run.me.is_wounded = false;
         player.wakes = true;
-        say.write(Say::new("Everything goes white."));
-        effects.jolt(9.0);
+        if is_here {
+            say.write(Say::new("Everything goes white."));
+            effects.jolt(9.0);
+        }
         return false;
     }
-    run.ending = Some(Ending::Killed);
+    run.fall(Ending::Killed);
     cues.write(by(Cue::Collapse));
     true
 }
@@ -420,6 +444,7 @@ pub fn pose_player(
         None => side.layer(),
     });
     let color = match run.warmth_share() {
+        _ if run.me.fallen.is_some() => Color::srgb(0.76, 0.9, 1.14),
         _ if player.dazed > 0.0 => Color::srgb(1.8, 0.7, 0.7),
         _ if player.is_dashing() => Color::srgb(1.3, 1.4, 1.6),
         ..15.0 => Color::srgb(0.76, 0.9, 1.14),
@@ -447,7 +472,8 @@ pub fn pose_player(
         },
         shift: back - Vec2::Y * lowered,
         color,
-        is_dead: matches!(run.ending, Some(Ending::Killed | Ending::Frozen)),
+        is_dead: run.me.fallen.is_some()
+            || matches!(run.ending, Some(Ending::Killed | Ending::Frozen)),
         ..*stance
     };
     stance.set_if_neq(wanted);

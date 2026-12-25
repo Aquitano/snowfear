@@ -6,6 +6,8 @@ use crate::{
     art::{Art, Look, models::FLOOR},
     iso::{Layer, Nudge, Pos},
     lamps::Soft,
+    player::Player,
+    strangers::Stranger,
     view::Glow,
 };
 
@@ -50,6 +52,9 @@ pub struct Effects {
     pub freeze: u32,
     /// Seconds for which the lamps aboard still flicker.
     pub flicker: f32,
+    /// The player at this computer, who feels what happens to them. Only the picture and the sound may
+    /// ask for it.
+    pub here: usize,
 }
 
 impl Effects {
@@ -70,6 +75,8 @@ pub struct Banner {
     pub is_bad: bool,
     /// Says where one is. Smaller, higher up, and gone as soon as something hunts the player.
     pub is_place: bool,
+    /// Without somebody it is for both players.
+    only_for: Option<usize>,
     pub left: f32,
 }
 
@@ -80,6 +87,7 @@ impl Banner {
             line: line.into(),
             is_bad: false,
             is_place: false,
+            only_for: None,
             left: 2.8,
         };
     }
@@ -92,6 +100,33 @@ impl Banner {
     pub fn warn(&mut self, title: impl Into<String>, line: impl Into<String>) {
         self.show(title, line);
         self.is_bad = true;
+    }
+
+    pub fn is_only_for(&mut self, who: usize) {
+        self.only_for = Some(who);
+    }
+
+    pub fn is_for(&self, who: usize) -> bool {
+        self.only_for.is_none_or(|only| only == who)
+    }
+}
+
+/// This is a rule, since a lesson waits for the end of the banner.
+pub fn pass_banner(
+    time: Res<Time>,
+    mut banner: ResMut<Banner>,
+    players: Query<&Player>,
+    strangers: Query<&Stranger>,
+) {
+    let is_hunted = |player: &Player| {
+        let mut hunters = strangers.iter().filter(|other| other.is_hunting());
+        hunters.any(|other| other.aboard == player.aboard)
+    };
+    if banner.is_place && players.iter().any(is_hunted) {
+        banner.left = 0.0;
+    }
+    if banner.left > 0.0 {
+        banner.left -= time.delta_secs();
     }
 }
 

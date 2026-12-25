@@ -12,7 +12,7 @@ use crate::{
     fire::steam,
     ground::{Ground, Side},
     interact::{Action, Target},
-    iso::{Layer, Nudge, Pos, project},
+    iso::{Layer, Nudge, Pos, by_place, project},
     learn::{Perk, Recipe},
     loot::{Chance, Rich, drop_loot, strike},
     menu::Menu,
@@ -726,7 +726,7 @@ pub fn fly_bullets(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut cues_there: MessageWriter<CueAt>,
-    player: Single<(&mut Player, &Pos), Without<Bullet>>,
+    mut players: Query<(&mut Player, &Pos), Without<Bullet>>,
     mut bullets: Query<(Entity, &mut Bullet, &mut Pos), Without<Stranger>>,
     mut strangers: Query<(Entity, &mut Stranger, &Pos)>,
     mut faces: Query<(&mut Face, &Pos), (Without<Bullet>, Without<Stranger>)>,
@@ -739,8 +739,14 @@ pub fn fly_bullets(
     const RINGS_EVERY: f32 = 0.06;
     let dt = time.delta_secs().min(0.05);
     *quiet = (*quiet - dt).max(0.0);
-    let (mut player, at) = player.into_inner();
-    for (entity, mut bullet, mut pos) in &mut bullets {
+    let turn = run.turn();
+    let in_order = bullets.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut bullet, mut pos) in in_order {
+        // The one it can hit is the one closest to it.
+        let Some((mut player, at)) = nearest_to(&mut players, bullet.at) else {
+            break;
+        };
+        run.turn_to(player.who);
         let mut goes = (bullet.velocity.length() * dt).min(bullet.left);
         let way = bullet.velocity.normalize_or_zero();
         let mut is_spent = false;
@@ -773,7 +779,8 @@ pub fn fly_bullets(
                     );
                 }
             } else {
-                for (who, mut other, there) in &mut strangers {
+                let in_order = strangers.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+                for (who, mut other, there) in in_order {
                     let is_close = there.tile.distance(bullet.at) < other.girth();
                     if !is_close || !other.can_be_hurt() || bullet.has_hit.contains(&who) {
                         continue;
@@ -835,6 +842,18 @@ pub fn fly_bullets(
             commands.entity(entity).despawn();
         }
     }
+    run.turn_to(turn);
+}
+
+/// Whoever of the two is closest to a place.
+fn nearest_to<'a>(
+    players: &'a mut Query<(&mut Player, &Pos), Without<Bullet>>,
+    to: Vec2,
+) -> Option<(Mut<'a, Player>, &'a Pos)> {
+    let away = |pos: &Pos| pos.tile.distance(to);
+    players
+        .iter_mut()
+        .min_by(|(a, at_a), (b, at_b)| away(at_a).total_cmp(&away(at_b)).then(a.who.cmp(&b.who)))
 }
 
 /// How far it sees, in tiles.
@@ -878,7 +897,7 @@ pub fn keep_watch(
             })
             .min_by(|(_, a), (_, b)| {
                 let away = |pos: &Pos| pos.tile.distance(dog.tile);
-                away(a).total_cmp(&away(b))
+                away(a).total_cmp(&away(b)).then(by_place(a, b))
             });
         let Some((_, at)) = prey else { continue };
         if run.rounds == 0 {

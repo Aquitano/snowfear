@@ -34,10 +34,6 @@ impl Pointer {
     pub fn is_taken(&self) -> bool {
         self.over_interface || self.pressed_on_interface
     }
-
-    pub fn is_on_a_key(&self) -> bool {
-        self.over.is_some()
-    }
 }
 
 pub fn read_pointer(
@@ -91,6 +87,7 @@ pub fn point_at_page(
     time: Res<Time<Real>>,
     window: Single<&Window, With<PrimaryWindow>>,
     buttons: Res<ButtonInput<MouseButton>>,
+    pointer: Res<Pointer>,
     mut moves: MessageReader<CursorMoved>,
     picks: Query<(&Pick, &ComputedNode, &UiGlobalTransform)>,
     sheet: Option<Single<(&ComputedNode, &UiGlobalTransform), With<Sheet>>>,
@@ -118,6 +115,7 @@ pub fn point_at_page(
             let (node, place) = *sheet;
             !node.contains_point(*place, at)
         }),
+        on_a_key: pointer.over.is_some(),
     };
 }
 

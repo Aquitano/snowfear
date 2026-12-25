@@ -4,6 +4,7 @@ pub mod cards;
 pub mod course;
 pub mod craft;
 pub mod enamel;
+pub mod friend;
 pub mod hearth;
 mod line;
 pub mod lists;
@@ -434,6 +435,7 @@ pub fn spawn_hud(
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
         });
+    friend::spawn_friend(&mut commands, font);
     spawn_last_page(&mut commands, font);
 }
 
@@ -1110,6 +1112,7 @@ pub fn show_panels(
                 .is_some_and(|(said, _)| said.speaker.is_some()),
             Panel::Banner | Panel::Place => {
                 banner.left > 0.0
+                    && banner.is_for(own.player.who)
                     && banner.is_place == matches!(panel, Panel::Place)
                     && (!is_reading || banner.is_bad && !menu.stops_the_world())
                     && screen == Screen::Playing
@@ -1121,23 +1124,7 @@ pub fn show_panels(
 }
 
 /// A new line pushes the one before it up and cuts its time short, but does not swallow it.
-pub fn hear(
-    time: Res<Time>,
-    mut said: MessageReader<Say>,
-    mut message: ResMut<Message>,
-    mut banner: ResMut<Banner>,
-    own: Res<Own>,
-    strangers: Query<&Stranger>,
-) {
-    let is_hunted = strangers
-        .iter()
-        .any(|other| other.is_hunting() && other.aboard == own.player.aboard);
-    if banner.is_place && is_hunted {
-        banner.left = 0.0;
-    }
-    if banner.left > 0.0 {
-        banner.left -= time.delta_secs();
-    }
+pub fn hear(time: Res<Time>, mut said: MessageReader<Say>, mut message: ResMut<Message>) {
     let lines = &mut message.0;
     for (_, left) in lines.iter_mut() {
         *left -= time.delta_secs();

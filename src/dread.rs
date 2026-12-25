@@ -10,7 +10,7 @@ use crate::{
     },
     effects::{Effects, Say, spray},
     furnish::walkable_near,
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, by_place},
     lamps::Soft,
     loot::{Chance, drop_loot},
     run::{Journey, Loot, Run},
@@ -226,7 +226,8 @@ pub fn knock(
 ) {
     let is_docked = matches!(run.journey, Journey::Docked(_));
     let dt = time.delta_secs();
-    for (entity, mut face, mut pos, mut sprite, mut anchor) in &mut faces {
+    let in_order = faces.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut face, mut pos, mut sprite, mut anchor) in in_order {
         face.since_knock += dt;
         let look = face.look(&creatures);
         art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);

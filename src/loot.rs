@@ -10,9 +10,10 @@ use crate::{
     feed::{Flying, Lands, throw},
     ground::{Ground, Side},
     interact::{Action, Target},
-    iso::{Nudge, Pos},
+    iso::{Nudge, Pos, by_place},
     learn::Perk,
     menu::Menu,
+    party::Party,
     player::Player,
     rival::OnRival,
     run::{Loot, Run},
@@ -261,7 +262,8 @@ pub fn strike(
         .map(|(entity, ..)| entity)
         .collect();
     let blow = 1.0 + 0.5 * run.count(Perk::Hands) as f32;
-    for (entity, mut thing, at) in rich.iter_mut().filter(|(it, ..)| reached.contains(it)) {
+    let in_order = rich.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut thing, at) in in_order.filter(|(it, ..)| reached.contains(it)) {
         has_hit = true;
         let whole = thing.left.max(1.0);
         thing.left -= blow;
@@ -361,25 +363,48 @@ pub fn gather(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    player: Single<(&Player, &Pos), Without<Drop>>,
+    party: Res<Party>,
+    players: Query<(&Player, &Pos), Without<Drop>>,
     mut drops: Query<(Entity, &mut Drop, &mut Pos)>,
-    mut streak: Local<(u32, f32)>,
-    mut was_full: Local<bool>,
+    mut streaks: Local<[(u32, f32); 2]>,
+    mut was_full: Local<[bool; 2]>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    let (player, at) = *player;
-    let side = ground.side(player.aboard);
-    let is_full = run.is_bag_full();
-    if is_full && !*was_full {
-        say.write(Say::new("Your bag is full and slows you down."));
+    let turn = run.turn();
+    run.for_each(|run| {
+        let is_full = run.is_bag_full();
+        let was_full = std::mem::replace(&mut was_full[run.turn()], is_full);
+        if is_full && !was_full && run.turn() == party.me {
+            say.write(Say::new("Your bag is full and slows you down."));
+        }
+    });
+    for streak in &mut *streaks {
+        streak.1 -= dt;
+        if streak.1 <= 0.0 {
+            streak.0 = 0;
+        }
     }
-    *was_full = is_full;
-    streak.1 -= dt;
-    if streak.1 <= 0.0 {
-        streak.0 = 0;
-    }
-    let mut room = run.bag_size().saturating_sub(run.me.bag.len());
-    for (entity, mut drop, mut pos) in &mut drops {
+    // Whoever lies there gets nothing.
+    let mut people: Vec<(&Player, &Pos)> = players.iter().collect();
+    people.sort_by_key(|(player, _)| player.who);
+    people.retain(|(player, _)| {
+        run.turn_to(player.who);
+        run.me.fallen.is_none()
+    });
+    let in_order = drops.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut drop, mut pos) in in_order {
+        // It comes to the one who is closer.
+        let away = |at: &Pos| at.tile.distance(pos.tile);
+        let nearest = people
+            .iter()
+            .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)));
+        let Some(&(player, at)) = nearest else {
+            break;
+        };
+        run.turn_to(player.who);
+        let streak = &mut streaks[player.who];
+        let side = ground.side(player.aboard);
+        let room = run.bag_size().saturating_sub(run.me.bag.len());
         drop.rests = (drop.rests - dt).max(0.0);
         drop.shine += dt;
         let is_here = (drop.floor > 0.0 || side == Side::Snow)
@@ -419,9 +444,6 @@ pub fn gather(
                 player.aboard,
                 pitch,
             );
-            if goes_in {
-                room = room.saturating_sub(1);
-            }
             continue;
         }
         drop.comes = false;
@@ -448,6 +470,7 @@ pub fn gather(
             drop.push *= 0.5;
         }
     }
+    run.turn_to(turn);
 }
 
 fn take(

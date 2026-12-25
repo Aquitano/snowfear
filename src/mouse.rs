@@ -4,6 +4,7 @@
 use std::collections::HashMap;
 
 use bevy::{
+    ecs::query::Allow,
     input::InputSystems,
     prelude::*,
     sprite::Anchor,
@@ -12,16 +13,20 @@ use bevy::{
 
 use crate::{
     art::{SOLID, models::FLOOR, raster},
+    controls::Controls,
+    ground::{Ground, Side},
     hud::pointer::read_pointer,
     interact::Action,
     intro::Opening,
-    iso::{Layer, Pos, project, set_place, unproject},
+    iso::{Layer, Pos, by_place, project, set_place, unproject},
     loot::Rich,
     menu::Menu,
     own::Own,
+    player::Player,
     run::{Run, Screen},
     steps::run_steps,
     strangers::Stranger,
+    turns::Away,
     view::{WorldCamera, under_cursor},
 };
 
@@ -33,6 +38,27 @@ const MARK: Color = Color::srgb(1.0, 0.95, 0.78);
 /// The stove before the first coal, when its line comes and goes.
 const CALLS: Color = Color::srgb(1.9, 1.0, 0.35);
 
+/// Where the pointer is in the picture of the world, in parts of a pixel. It goes to the other
+/// computer like this, so both reckon with the same place.
+#[derive(Resource, Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Cursor(pub Option<[i16; 2]>);
+
+const PARTS: f32 = 8.0;
+
+impl Cursor {
+    pub fn at(at: Vec2) -> Self {
+        // Numbers that are too large end at the largest one.
+        Self(Some(
+            (at * PARTS).round().to_array().map(|part| part as i16),
+        ))
+    }
+
+    fn place(self) -> Option<Vec2> {
+        let parts = self.0?.map(f32::from);
+        Some(Vec2::from(parts) / PARTS)
+    }
+}
+
 #[derive(Resource, Default)]
 pub struct Aim {
     /// The tile the pointer means. Without a mouse there is none.
@@ -41,6 +67,8 @@ pub struct Aim {
     pub over: Option<Vec2>,
     /// What can be used and is drawn there, the best first.
     pub on: Vec<Entity>,
+    /// Comes from a pointer, and goes with it.
+    pub is_pointed: bool,
 }
 
 pub struct MousePlugin;
@@ -48,60 +76,77 @@ pub struct MousePlugin;
 impl Plugin for MousePlugin {
     fn build(&self, app: &mut App) {
         app.add_systems(Startup, spawn_mark)
-            .add_systems(PreUpdate, point.after(InputSystems).after(read_pointer))
+            .add_systems(
+                PreUpdate,
+                read_cursor.after(InputSystems).after(read_pointer),
+            )
             .add_systems(Update, mark.after(run_steps));
     }
 }
 
-fn point(
+fn read_cursor(
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<&Transform, With<WorldCamera>>,
-    screen: Res<State<Screen>>,
+    mut cursor: ResMut<Cursor>,
+) {
+    let at = window.physical_cursor_position();
+    *cursor = at.map_or(Cursor(None), |at| {
+        Cursor::at(under_cursor(at, &window, &camera))
+    });
+}
+
+/// Finds out what the pointer means.
+pub fn point(
+    controls: Res<Controls>,
+    ground: Res<Ground>,
     menu: Res<Menu>,
-    own: Res<Own>,
+    player: Single<&Player>,
     strangers: Query<(&Stranger, &Pos)>,
     things: Query<
-        (Entity, &Sprite, &Anchor, &Transform, Option<&Action>),
-        Or<(With<Action>, With<Rich>)>,
+        (Entity, &Sprite, &Anchor, &Transform, &Pos, Option<&Action>),
+        (Or<(With<Action>, With<Rich>)>, Allow<Away>),
     >,
-    images: Res<Assets<Image>>,
+    images: Option<Res<Assets<Image>>>,
     mut aim: ResMut<Aim>,
 ) {
-    let is_free = *screen.get() == Screen::Playing && !menu.is_open();
-    let at = window
-        .physical_cursor_position()
-        .filter(|_| is_free)
-        .map(|at| under_cursor(at, &window, &camera));
+    let at = controls.cursor.place().filter(|_| !menu.is_open());
     let Some(at) = at else {
-        *aim = Aim::default();
+        if aim.is_pointed {
+            *aim = Aim::default();
+        }
         return;
     };
-    let is_high = own.player.aboard || own.player.leap.is_some();
+    let is_high = player.aboard || player.leap.is_some();
     // Aboard the other train the floor is as high as at home.
-    let floor = if is_high || own.on_deck { FLOOR } else { 0.0 };
+    let is_high = is_high || ground.side(player.aboard) == Side::Deck;
+    let floor = if is_high { FLOOR } else { 0.0 };
     let body = strangers
         .iter()
         .filter(|(other, _)| other.can_be_hurt())
         .map(|(other, there)| {
             let middle = project(there.tile, there.height + other.chest());
-            (there.tile, middle.distance(at) / other.girth())
+            (there, middle.distance(at) / other.girth())
         })
         .filter(|(_, away)| *away < SNAPS)
-        .min_by(|a, b| a.1.total_cmp(&b.1));
+        .min_by(|a, b| a.1.total_cmp(&b.1).then(by_place(a.0, b.0)));
     let on_floor = unproject(at, floor);
-    aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(tile, _)| tile));
-    aim.over = own.player.placing.is_some().then_some(on_floor);
-    let mut on: Vec<(bool, f32, Entity)> = things
+    aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(there, _)| there.tile));
+    aim.over = player.placing.is_some().then_some(on_floor);
+    aim.is_pointed = true;
+    let mut on: Vec<(bool, f32, &Pos, Entity)> = things
         .iter()
-        .filter_map(|(entity, sprite, anchor, place, action)| {
+        .filter_map(|(entity, sprite, anchor, place, pos, action)| {
             // The hole in the wall counts as well as what beats in front of it.
             let is_whole = action == Some(&Action::Window);
-            let image = images.get(&sprite.image)?;
+            let image = images.as_ref()?.get(&sprite.image)?;
             let is_exact = hit(image, sprite, *anchor, place, at, is_whole)?;
-            Some((is_exact, place.translation.z, entity))
+            Some((is_exact, place.translation.z, pos, entity))
         })
         .collect();
-    on.sort_by(|a, b| b.0.cmp(&a.0).then(b.1.total_cmp(&a.1)));
+    on.sort_by(|a, b| {
+        let by_picture = b.0.cmp(&a.0).then(b.1.total_cmp(&a.1));
+        by_picture.then(by_place(a.2, b.2))
+    });
     aim.on = on.into_iter().map(|(.., entity)| entity).collect();
 }
 

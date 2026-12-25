@@ -82,9 +82,9 @@ pub fn drip(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    run: Res<Run>,
+    mut run: ResMut<Run>,
     ground: Res<Ground>,
-    player: Single<(&mut Player, &Pos)>,
+    mut players: Query<(&mut Player, &Pos)>,
     mut drops: Query<(Entity, &mut Blood, &mut Sprite)>,
 ) {
     let dt = time.delta_secs().min(0.05);
@@ -98,22 +98,26 @@ pub fn drip(
                 .set_alpha((blood.left / 5.0 * 4.0).ceil() / 4.0 * 0.85);
         }
     }
-    let (mut player, pos) = player.into_inner();
-    if !run.me.is_wounded || player.leap.is_some() {
-        return;
+    let turn = run.turn();
+    for (mut player, pos) in &mut players {
+        run.turn_to(player.who);
+        if !run.me.is_wounded || player.leap.is_some() {
+            continue;
+        }
+        player.drips_in -= dt;
+        if player.drips_in > 0.0 {
+            continue;
+        }
+        player.drips_in = DROPS_EVERY;
+        let aside = Vec2::from_angle(pos.tile.element_sum() * 9.0) * 0.12;
+        let mut drop = commands.spawn((
+            crate::InRun,
+            Blood { left: DROP_SECONDS },
+            flat_spot(&art, RED, 3),
+        ));
+        lay_down(&mut drop, pos.tile + aside, ground.side(player.aboard));
     }
-    player.drips_in -= dt;
-    if player.drips_in > 0.0 {
-        return;
-    }
-    player.drips_in = DROPS_EVERY;
-    let aside = Vec2::from_angle(pos.tile.element_sum() * 9.0) * 0.12;
-    let mut drop = commands.spawn((
-        crate::InRun,
-        Blood { left: DROP_SECONDS },
-        flat_spot(&art, RED, 3),
-    ));
-    lay_down(&mut drop, pos.tile + aside, ground.side(player.aboard));
+    run.turn_to(turn);
 }
 
 /// Something urgent that a stove is good for.

@@ -18,7 +18,7 @@ use crate::{
     loot::{Rich, RichKind, lay_down},
     player::Player,
     run::{Loot, Run},
-    strangers::{Breed, Stranger, new_stranger, spawn_stranger},
+    strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
     train::{DOOR_Y, Kind},
     view::{Glow, Halo},
@@ -912,7 +912,15 @@ pub fn spawn_stop(
         lie_in_the_light(commands, art, offset);
         return (blocked, cover);
     }
-    let crowd = crowd(&mut run.rng, run.trips);
+    let mut crowd = crowd(&mut run.rng, run.trips);
+    if run.mate.is_some() {
+        let more = spend(
+            &mut run.rng,
+            2 + run.trips.min(6),
+            &[Breed::Crawler, Breed::Walker],
+        );
+        crowd.extend(more);
+    }
     run.rng.shuffle(&mut places);
     let ground = bounds(stop);
     let is_open = |cell: IVec2| ground.contains(cell) && !blocked.contains(&cell);

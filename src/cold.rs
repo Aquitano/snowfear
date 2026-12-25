@@ -123,6 +123,10 @@ pub fn feel_the_cold(
         return;
     }
     let (player, pos, mut exposure) = player.into_inner();
+    if run.me.fallen.is_some() {
+        exposure.per_second = 0.0;
+        return;
+    }
     let chill = match run.journey {
         Journey::Docked(stop) => chill(stop, run.trips),
         _ => 1.0,
@@ -152,6 +156,7 @@ pub fn feel_the_cold(
             if is_new && run.rival.distance().is_none() {
                 exposure.been_in[place.car()] = true;
                 banner.name_place(place.title(), place.about());
+                banner.is_only_for(player.who);
             }
         }
         let unheated = Compartment::Living.cold();
@@ -211,7 +216,7 @@ pub fn feel_the_cold(
     }
     if run.me.warmth <= 0.0 {
         cues.write(by(Cue::Collapse));
-        run.ending = Some(Ending::Frozen);
+        run.fall(Ending::Frozen);
         return;
     }
     let stage = Stage::of(run.warmth_share());

@@ -97,6 +97,7 @@ pub fn wake_up(
         put_back(&mut run, placing);
     }
     *player = Player {
+        who: player.who,
         spared: 1.0,
         ..Player::default()
     };
@@ -105,6 +106,7 @@ pub fn wake_up(
         height: Side::Train.floor(),
     };
     banner.show("You open your eyes", line);
+    banner.is_only_for(player.who);
     cues.write(by(Cue::CopyRises));
     spray(
         &mut commands,

@@ -2,7 +2,7 @@
 //! lamp. A hot fire gets away from it. When it has caught up it comes alongside, and it gets shorter
 //! with every car that is cut off.
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
     art::{
@@ -25,6 +25,7 @@ use crate::{
     sound::{By, Cue, CueAt, by},
     strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
     train::{CAR_PITCH, DOOR_Y, Kind, TRAIN_WIDTH, car_start},
+    turns::{Away, Other},
     view::{Focus, Glow, Halo, Outlook},
 };
 
@@ -330,7 +331,7 @@ pub fn follow(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    menu: Res<Menu>,
+    (menu, other): (Res<Menu>, Res<Other>),
     mut run: ResMut<Run>,
     mut motion: ResMut<Motion>,
     mut ground: ResMut<Ground>,
@@ -343,7 +344,7 @@ pub fn follow(
         MessageWriter<CueAt>,
         MessageWriter<Radio>,
     ),
-    player: Single<&Player>,
+    mut players: Query<(&mut Player, &mut Pos), (Without<FarLamp>, Without<Stranger>)>,
     strangers: Query<(&Stranger, &Pos), Without<FarLamp>>,
     mut lamps: Query<(Entity, &mut Pos), With<FarLamp>>,
     parts: Query<Entity, Or<(With<OnRival>, With<RivalTrack>)>>,
@@ -352,12 +353,15 @@ pub fn follow(
     if dt == 0.0 {
         return;
     }
-    let player = *player;
+    let are_all_aboard = players.iter().all(|(player, _)| player.aboard);
+    let are_threatened = players.iter().any(|(player, _)| player.is_threatened);
     let mut wants_storm: f32 = 0.0;
     if run.rival.glance > 0.0 {
         run.rival.glance -= dt;
         // Whoever is attacked sees to that first.
-        let is_over = run.rival.glance <= 0.0 || player.is_threatened || player.dazed > 0.0;
+        let is_over = run.rival.glance <= 0.0
+            || are_threatened
+            || players.iter().any(|(player, _)| player.dazed > 0.0);
         if is_over {
             run.rival.glance = -1.0;
             outlook.set_if_neq(Outlook(None));
@@ -412,7 +416,8 @@ pub fn follow(
                     );
                     radio.write(Radio::Near);
                     spawn_far_lamp(&mut commands, far_lamp(end, now));
-                    let may_look = player.aboard && !player.is_threatened && !menu.is_open();
+                    let is_reading = menu.is_open() || other.menu.is_open();
+                    let may_look = are_all_aboard && !are_threatened && !is_reading;
                     run.rival.glance = if may_look { GLANCE_SECONDS } else { -1.0 };
                     if may_look {
                         outlook.set_if_neq(Outlook(Some(Vec2::new(4.0, end + 3.0))));
@@ -494,13 +499,13 @@ pub fn follow(
                         send_help(&mut commands, &art, &mut run);
                     }
                     let is_quiet = strangers.iter().all(|(other, _)| !other.is_awake());
-                    run.rival.quiet_for = if is_quiet && player.aboard {
+                    run.rival.quiet_for = if is_quiet && are_all_aboard {
                         run.rival.quiet_for + dt
                     } else {
                         0.0
                     };
                     if left > WARNS_AT && now <= WARNS_AT {
-                        let hurry = if player.aboard {
+                        let hurry = if are_all_aboard {
                             "15 seconds. The last chance to jump over."
                         } else {
                             "15 seconds. Get back aboard."
@@ -511,11 +516,7 @@ pub fn follow(
                     if now > 0.0 {
                         Phase::Beside(now)
                     } else {
-                        let leap = player.leap.as_ref();
-                        let is_over_there = !leap.map_or(player.aboard, |leap| leap.aboard);
-                        if is_over_there && run.ending.is_none() {
-                            run.ending = Some(Ending::CarriedOff);
-                        }
+                        leave_behind(&mut run, &mut players);
                         let driver = strangers.iter().find(|(it, _)| it.breed == Breed::Driver);
                         run.rival.driver_health = driver.map(|(it, _)| it.health());
                         ground.deck = None;
@@ -542,8 +543,37 @@ pub fn follow(
             }
         }
     }
-    let reaches = 1.0 - (-1.4 * dt).exp();
+    let reaches = 1.0 - ops::exp(-1.4 * dt);
     motion.storm += (wants_storm - motion.storm) * reaches;
+}
+
+/// Whoever is over there when the tracks split goes with it. If somebody is still at home, they get
+/// hold of the door and are pulled along until the other one helps them in.
+fn leave_behind(
+    run: &mut Run,
+    players: &mut Query<(&mut Player, &mut Pos), (Without<FarLamp>, Without<Stranger>)>,
+) {
+    let is_over_there = |player: &Player| {
+        let leap = player.leap.as_ref();
+        !leap.map_or(player.aboard, |leap| leap.aboard)
+    };
+    if run.ending.is_some() || !players.iter().any(|(player, _)| is_over_there(player)) {
+        return;
+    }
+    if players.iter().all(|(player, _)| is_over_there(player)) {
+        run.ending = Some(Ending::CarriedOff);
+        return;
+    }
+    let turn = run.turn();
+    for (mut player, mut pos) in players.iter_mut() {
+        if is_over_there(&player) {
+            (player.aboard, player.leap) = (true, None);
+            *pos = Pos::new(TRAIN_WIDTH - 0.6, DOOR_Y, FLOOR);
+            run.turn_to(player.who);
+            run.fall(Ending::CarriedOff);
+        }
+    }
+    run.turn_to(turn);
 }
 
 /// Where the lamp is drawn behind the last car. Nearer than it is, so that it fits into the picture.
@@ -779,7 +809,7 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
     let rank = run.rival.rank();
     let mut crew = Vec::new();
     for car in 0..cars {
-        let budget = if car == 0 { 4 + 3 * rank } else { 3 + 2 * rank };
+        let budget = run.for_two(if car == 0 { 4 + 3 * rank } else { 3 + 2 * rank });
         let wave = choose_wave(&mut run.rng, budget, rank);
         crew.extend(wave.into_iter().map(|breed| (breed, car)));
     }
@@ -857,7 +887,8 @@ pub fn pose_prisoners(
 fn send_help(commands: &mut Commands, art: &Art, run: &mut Run) {
     let rank = run.rival.rank();
     let end = car_start(run.rival.cars) - 1.8;
-    for breed in choose_wave(&mut run.rng, 6 + 2 * rank, rank) {
+    let budget = run.for_two(6 + 2 * rank);
+    for breed in choose_wave(&mut run.rng, budget, rank) {
         let tile = Vec2::new(
             DECK_X + 0.7 + run.rng.f32() * 1.8,
             end - run.rng.f32() * 2.0,
@@ -883,6 +914,7 @@ pub fn cut_loose(
     mut cues: MessageWriter<By>,
     mut radio: MessageWriter<Radio>,
     player: Single<(&mut Player, &mut Pos, &mut Target)>,
+    mut mate: Query<(&Player, &mut Pos), (With<Away>, Without<OnRival>)>,
     parts: Query<(Entity, &Pos), (With<OnRival>, Without<Player>)>,
 ) {
     let (player, mut at, mut target) = player.into_inner();
@@ -929,6 +961,9 @@ pub fn cut_loose(
         }
     }
     at.tile.y = at.tile.y.min(cut - 0.35);
+    for (_, mut at) in mate.iter_mut().filter(|(mate, _)| !mate.aboard) {
+        at.tile.y = at.tile.y.min(cut - 0.35);
+    }
     if let Some(Phase::Beside(left)) = &mut run.rival.phase {
         *left += 10.0;
     }
