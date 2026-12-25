@@ -611,10 +611,10 @@ pub fn shoot(
             run.rounds -= takes;
             let gets_low = before > LOW_BOX && run.rounds <= LOW_BOX;
             if let Some(all) = run.all_of_you().filter(|_| gets_low) {
-                say.write(Say::new(format!(
-                    "Only {} rounds left for {all}.",
-                    run.rounds
-                )));
+                say.write(Say::new(match run.rounds {
+                    0 => format!("That was the last of the rounds for {all}."),
+                    left => format!("Only {left} rounds left for {all}."),
+                }));
             }
             if let Some(held) = run.me.held_mut(gun) {
                 held.loaded += takes;

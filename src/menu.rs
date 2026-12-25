@@ -23,6 +23,7 @@ use crate::{
     steps,
     strangers::Stranger,
     train::{Cost, Kind},
+    turns::Away,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -465,7 +466,7 @@ pub fn offer_lessons(
     time: Res<Time>,
     mut run: ResMut<Run>,
     mut menu: ResMut<Menu>,
-    players: Query<&Player>,
+    players: Query<&Player, Allow<Away>>,
     strangers: Query<&Stranger>,
     banner: Res<Banner>,
     opening: Res<Opening>,

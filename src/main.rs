@@ -6,6 +6,7 @@ mod art;
 mod blood;
 mod bodies;
 mod body;
+mod brink;
 mod choices;
 mod cold;
 mod controls;
@@ -152,7 +153,7 @@ fn main() {
             hud::craft::show_craft,
             hud::cards::show_cards,
             hud::show_icons,
-            hud::friend::show_waiting,
+            (hud::friend::show_waiting, hud::down::show_down).chain(),
         )
             .chain()
             .after(steps::run_steps),
@@ -433,7 +434,7 @@ fn lay_out_steps(app: &mut App) {
                     effects::fade_lights,
                 )
                     .chain(),
-                (journey::set_mood, frost::creep).chain(),
+                (journey::set_mood, frost::creep, brink::drain_the_picture).chain(),
                 (scenery::pass_by, scenery::pass_tunnel).chain(),
                 scenery::repeat_ground,
                 scenery::smoke,

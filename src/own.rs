@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::{
     cold::Exposure,
     ground::{Ground, Side},
-    interact::Target,
+    interact::{Action, Target},
     iso::Pos,
     party::Party,
     player::Player,
@@ -22,6 +22,8 @@ pub struct Own {
     pub on_deck: bool,
     /// Where the other one is, if there are two.
     pub mate: Option<Pos>,
+    /// How far they have been pulled up again, 0 to 1.
+    pub pulled: f32,
 }
 
 pub fn look_after_own(
@@ -42,5 +44,8 @@ pub fn look_after_own(
         target: target.clone(),
         on_deck: ground.side(player.aboard) == Side::Deck,
         mate: mate.map(|(_, pos, ..)| *pos),
+        pulled: mate
+            .filter(|(.., target)| target.action == Some(Action::Mate))
+            .map_or(0.0, |(.., target)| target.held),
     };
 }

@@ -105,6 +105,7 @@ impl MenuKind {
                 Choice::Try(Try::Window),
                 Choice::Try(Try::FireOut),
                 Choice::Try(Try::Cold),
+                Choice::Try(Try::Fall),
                 Choice::Try(Try::Deeper),
                 Choice::Back,
             ],

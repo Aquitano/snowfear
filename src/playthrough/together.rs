@@ -10,6 +10,7 @@ use crate::{
     art::{Art, models::FLOOR},
     effects::Effects,
     fire::Fire,
+    furnish::{Placing, What},
     interact::Action,
     intro::Opening,
     iso::{Pos, project},
@@ -23,13 +24,14 @@ use crate::{
     party::{Party, add_up, use_telephone},
     player::Player,
     rider::OnBack,
-    rival::Phase,
+    rival::{Phase, Rival},
     run::{Ending, Journey, Loot, Run, Screen},
     station::PIT_AT,
     steps::Picture,
     stops::{MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
+    turns::Away,
     visitors::Near,
 };
 
@@ -758,6 +760,38 @@ fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
     pair.work(0, Vec2::new(3.5, 8.5), FLOOR, 0.8);
     pair.wait(0.3);
     assert_eq!((pair.run(0).coal, pair.run(1).coal), (coal + 3, coal + 3));
+}
+
+#[test]
+fn a_lesson_waits_until_both_have_their_hands_free() {
+    let mut pair = Pair::playing();
+    pair.clear_the_deck();
+    pair.both(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.fire.fuel = 50.0;
+        run.trips = 1;
+        run.rival = Rival::new(run.legacy).resting();
+        run.win_lesson();
+        run.journey = Journey::Leg {
+            to: Stop::Post,
+            left: 40.0,
+        };
+        let mut players = world.query_filtered::<&mut Player, Allow<Away>>();
+        for mut player in players.iter_mut(world) {
+            player.leap = None;
+            player.placing = (player.who == 1).then(|| Placing::new(What::Plan(Kind::Workbench)));
+        }
+    });
+    pair.wait(3.0);
+    assert_eq!([pair.page(0), pair.page(1)], [None; 2]);
+    pair.both(|world| {
+        let mut players = world.query_filtered::<&mut Player, Allow<Away>>();
+        for mut player in players.iter_mut(world) {
+            player.placing = None;
+        }
+    });
+    pair.wait(2.0);
+    assert_eq!([pair.page(0), pair.page(1)], [Some(MenuKind::Learn); 2]);
 }
 
 #[test]

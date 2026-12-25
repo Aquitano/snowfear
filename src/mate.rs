@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::{
     art::Art,
     controls::{Button, Controls},
-    effects::spray,
+    effects::{flash, ring, spray},
     interact::{Action, Target},
     iso::{Layer, Pos},
     player::Player,
@@ -82,6 +82,18 @@ pub fn pull_up(
     mate.person.is_wounded = false;
     (lying.dazed, lying.spared) = (0.0, SPARED);
     cues.write(by(Cue::Lands));
+    cues.write(by(Cue::FireFlares));
     let snow = Color::srgb(0.8, 0.86, 0.92);
     spray(&mut commands, &art, *at, *layer, snow, 14);
+    let warm = Color::srgb(1.0, 0.7, 0.36);
+    spray(&mut commands, &art, *at, *layer, warm, 18);
+    ring(&mut commands, &art, *at, *layer, warm, 1.8);
+    flash(
+        &mut commands,
+        *at,
+        Vec3::new(1.0, 0.62, 0.3),
+        190.0,
+        3.6,
+        0.9,
+    );
 }

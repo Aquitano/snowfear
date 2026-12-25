@@ -18,7 +18,7 @@ use crate::{
     lying_fire::{has_room, kindle},
     menu::{Menu, MenuKind},
     player::Player,
-    run::{Journey, Run, Socket},
+    run::{Ending, Journey, Run, Socket},
     stops::{AtStop, Stop},
     strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
 };
@@ -48,6 +48,7 @@ pub enum Try {
     FireOut,
     Night,
     Cold,
+    Fall,
     /// One step further into the station.
     Deeper,
 }
@@ -76,6 +77,7 @@ impl Try {
             Try::FireOut => "The fire goes out",
             Try::Night => "Night falls",
             Try::Cold => "I am nearly frozen",
+            Try::Fall => "I fall down",
             Try::Deeper => "Further into Object 9",
         }
     }
@@ -306,6 +308,7 @@ pub fn try_out(
                 }
             },
             Try::Cold => run.me.warmth = run.max_warmth() * 0.12,
+            Try::Fall => run.fall(Ending::Killed),
         }
     }
 }

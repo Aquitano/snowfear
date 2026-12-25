@@ -96,6 +96,10 @@ pub struct Mood {
     pub lamps: [f32; CARS],
     /// Frost creeping in from the screen edges, 0 to 1.
     pub cold: f32,
+    /// How far the colours have gone out of the picture because one lies there, 0 to 1.
+    pub lifeless: f32,
+    /// How much of the warmth still runs through it after one has got up again, 1 to 0.
+    pub revival: f32,
     /// 1 = black screen.
     pub fade: f32,
     pub shake: f32,
@@ -114,6 +118,8 @@ impl Default for Mood {
             roofed: 0.0,
             lamps: [0.0; CARS],
             cold: 0.0,
+            lifeless: 0.0,
+            revival: 0.0,
             fade: 1.0,
             shake: 0.0,
             push: Vec2::ZERO,
@@ -395,8 +401,8 @@ fn shine(
         fill, beam, from, ..
     } = mood.sky;
     let center = camera.translation.truncate();
-    lighting.fill = fill.extend(0.0);
-    lighting.indoors = mood.indoors.extend(0.0);
+    lighting.fill = fill.extend(mood.lifeless);
+    lighting.indoors = mood.indoors.extend(mood.revival);
     lighting.beam = beam.extend(0.0);
     lighting.beam_from = (from / from.truncate().length()).extend(0.0);
     lighting.map = map.corner.as_vec2().extend(MAP_SIDE as f32).extend(0.0);

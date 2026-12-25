@@ -3,6 +3,7 @@
 pub mod cards;
 pub mod course;
 pub mod craft;
+pub mod down;
 pub mod enamel;
 pub mod friend;
 pub mod hearth;
@@ -435,6 +436,7 @@ pub fn spawn_hud(
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
         });
     friend::spawn_friend(&mut commands, font);
+    down::spawn_down(&mut commands, font);
     spawn_last_page(&mut commands, font);
 }
 

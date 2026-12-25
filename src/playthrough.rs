@@ -1843,6 +1843,12 @@ fn what_draws_the_warmth_does_not_stay_in_a_heap_of_pieces() {
     assert!(run.is_cold_in(0));
     while !run.crack(thing) {}
     assert!(!run.is_cold_in(0));
+    // And the next one does not move into it.
+    for _ in 0..40 {
+        run.intruder = Some(Intruder::Aboard);
+        run.settle_in(|_| false);
+        assert!(!run.is_frozen(thing));
+    }
 }
 
 #[test]

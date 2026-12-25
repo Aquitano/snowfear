@@ -675,6 +675,8 @@ pub fn turn_off(
         return;
     };
     if menu.is_open() || car >= run.cars_open || !run.heating[car] {
+        // A friend may have been faster.
+        target.held = 0.0;
         return;
     }
     let key = controls.of(Button::Use);

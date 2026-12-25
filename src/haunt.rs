@@ -157,6 +157,7 @@ impl Run {
         let cold = self.any_of(|run, thing| {
             // Whoever finds it has to be able to carry it to the stove.
             thing.kind.can_be_moved()
+                && thing.is_built()
                 && !thing.kind.make().on_the_wall
                 && !run.is_by_a_stove(thing.id)
         });

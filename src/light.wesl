@@ -17,7 +17,8 @@ struct Figure {
 }
 
 struct Lighting {
-    // Light from the open sky, and what is left of it under a roof.
+    // Light from the open sky, and what is left of it under a roof. Behind them how far the colours are
+    // gone because one lies there, and how much warmth still runs through the picture after that.
     fill: vec4<f32>,
     indoors: vec4<f32>,
     // Sun or moon, and the direction to it with a length of 1 along the ground.
@@ -263,6 +264,26 @@ fn wound(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     return mix(color, BLOOD, min(floor(deep * 3.0 + dots) / 3.0, 1.0) * 0.8);
 }
 
+// The colours go and the dark closes in with the slow beat of a heart. Whoever gets up sees warmth run
+// outwards through the picture.
+fn brink(color: vec3<f32>, from_center: f32) -> vec3<f32> {
+    let lifeless = lighting.fill.w;
+    let revival = lighting.indoors.w;
+    var seen = color;
+    if lifeless > 0.0 {
+        let grey = dot(color, vec3<f32>(0.3, 0.5, 0.2)) * vec3<f32>(0.62, 0.8, 1.0);
+        let beat = pow(0.5 + 0.5 * sin(lighting.count.y * 4.0), 6.0);
+        let dark = smoothstep(0.3 + 0.08 * beat, 1.15, from_center);
+        seen = mix(seen, grey, lifeless * 0.92) * (1.0 - dark * lifeless * 0.8);
+    }
+    if revival > 0.0 {
+        let wave = 1.0 - abs(from_center - (1.0 - revival) * 1.9) / 0.45;
+        let warm = vec3<f32>(1.0, 0.52, 0.18) * revival;
+        seen = seen * (1.0 + warm * 0.8) + warm * 0.3 * max(floor(wave * 4.0) / 4.0, 0.0);
+    }
+    return seen;
+}
+
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let size = lighting.canvas.xy;
@@ -405,6 +426,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     color = ice(color, pixel);
 
     color *= 1.0 - smoothstep(0.6, 1.5, length(center)) * 0.6;
+    color = brink(color, length(center));
     color = wound(color, pixel);
     return vec4<f32>(color * (1.0 - lighting.canvas.w), 1.0);
 }
