@@ -17,6 +17,7 @@ The code stays the same as long as the game of the host is open, so whoever has 
 - Each of you empties your own bag, and uses what is in it first. The train only counts as out of coal when neither of you has any.
 - If one of you is still on the other train when the tracks split, they end up at your side door and have to be pulled up. If both are over there, both are carried off.
 - There is more company: about half as many again on the other train and among the visitors, and a few more at each stop.
+- With three or four, only two bodies out of three or four have something on them, or the stores would fill up by themselves. Embers are on all of them.
 - The world only stands still while both of you have a page open that stops it.
 - Whoever leaves is gone, and the others play on. What was in their bag lies in the stores, and the core lies where they stood. The same happens to somebody from whom nothing has come for 10 seconds. When the host leaves it is over for all. What you remember of rounds alone comes back unchanged.
 

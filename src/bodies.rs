@@ -185,8 +185,12 @@ fn spill(
     by: Option<usize>,
 ) {
     bleed_out(commands, art, at, side.layer(), 12);
+    // More people kill more, but the train burns no more. So of three or four bodies only two have
+    // something on them.
+    let players = run.players();
+    let is_empty = players > 2 && chance.0.usize(..players) >= 2;
     // Nobody lives on those who come for them.
-    let times = match is_poor {
+    let times = match is_poor || is_empty {
         true => 0,
         false if run.count_for(by, Perk::Butcher) > 0 => 2,
         false => 1,
