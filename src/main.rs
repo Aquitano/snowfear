@@ -479,6 +479,8 @@ fn begin_anew(world: &mut World, seed: u64, legacy: Legacy) -> (Legacy, bool) {
     let mut opening = world.resource_mut::<intro::Opening>();
     // It shows somebody who is alone.
     let has_seen_it = std::mem::replace(&mut opening.seen, true);
+    // Somebody may have been in the middle of it.
+    opening.stop();
     world.insert_resource(Wardrobe::default());
     world.insert_resource(Others::default());
     world.insert_resource(Controls::default());
