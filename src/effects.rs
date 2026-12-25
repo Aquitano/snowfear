@@ -151,6 +151,30 @@ pub struct Particle {
 #[derive(Component)]
 pub struct Settles(pub f32);
 
+/// Lies there for so many seconds, gets thinner in the last of them, and is gone.
+#[derive(Component)]
+pub struct Vanishes {
+    left: f32,
+    /// How solid it is before that.
+    alpha: f32,
+}
+
+/// Seconds in which it gets thinner.
+const THINS_FOR: f32 = 2.5;
+
+impl Vanishes {
+    pub fn after(seconds: f32) -> Self {
+        Self {
+            left: seconds,
+            alpha: 1.0,
+        }
+    }
+
+    pub fn from(self, alpha: f32) -> Self {
+        Self { alpha, ..self }
+    }
+}
+
 /// Steam or breath: grows and thins out over the life of its particle.
 #[derive(Component)]
 pub struct Cloud {
@@ -332,6 +356,22 @@ pub fn move_particles(
         particle.rise -= particle.gravity * dt;
         if let Some(ground) = settles {
             pos.height = pos.height.max(ground.0);
+        }
+    }
+}
+
+pub fn vanish(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut fading: Query<(Entity, &mut Vanishes, &mut Sprite)>,
+) {
+    for (entity, mut fades, mut sprite) in &mut fading {
+        fades.left -= time.delta_secs();
+        if fades.left <= 0.0 {
+            commands.entity(entity).try_despawn();
+        } else if fades.left < THINS_FOR {
+            let alpha = fades.alpha * fades.left / THINS_FOR;
+            sprite.color.set_alpha(alpha);
         }
     }
 }

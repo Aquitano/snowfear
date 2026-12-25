@@ -1,4 +1,4 @@
-//! What happens to whoever is killed: it is hit, staggers, falls and bursts open, and stays there.
+//! What happens to whoever is killed: it is hit, staggers, falls and bursts open, and is soon gone.
 
 use bevy::{math::ops, prelude::*, sprite::Anchor};
 
@@ -8,11 +8,10 @@ use crate::{
         Art, Look,
         creatures::{Act, Creature, Creatures},
         figures::{Legs, Pose},
-        raster,
     },
     blood::leave_stain,
     body::Stance,
-    effects::{Effects, KILLED, Particle, Say, Settles, flash, ring},
+    effects::{Effects, KILLED, Particle, Say, Settles, Vanishes, flash, ring},
     ground::{Ground, Side},
     haunt::Intruder,
     iso::{Pos, by_place},
@@ -30,8 +29,9 @@ use crate::{
     view::Glow,
 };
 
-/// More than this many are never left lying around.
-const MOST_BODIES: usize = 12;
+/// Seconds until a body is gone, and a piece of it. A fight must not fill the floor.
+const LIES_FOR: f32 = 7.0;
+const PIECES_LIE_FOR: f32 = 4.0;
 /// How long somebody who looks like a person takes to fall.
 const PERSON_FALLS: f32 = 0.55;
 /// For how long one sees that the last blow was the last.
@@ -44,9 +44,6 @@ const SPILLS_AFTER: f32 = 0.2;
 const GRAVITY: f32 = 330.0;
 /// Different pieces that fly off.
 const PIECES: u8 = 3;
-const SNOWED_IN: f32 = 60.0;
-/// Steps in which the snow covers a body.
-const COVERS: u8 = 5;
 
 /// On its way to the floor.
 #[derive(Component)]
@@ -66,13 +63,7 @@ pub struct Falling {
 
 /// Lies there.
 #[derive(Component)]
-pub struct Body {
-    side: Side,
-    lies_for: f32,
-    covered: u8,
-    /// Its picture without any snow on it.
-    bare: Handle<Image>,
-}
+pub struct Body;
 
 fn is_big(breed: Breed) -> bool {
     matches!(breed, Breed::Brute | Breed::Driver | Breed::Double)
@@ -259,8 +250,9 @@ fn burst(
                 drift: (lands_at - at.tile) / flies_for,
                 rise,
                 gravity: GRAVITY,
-                left: 24.0,
+                left: PIECES_LIE_FOR,
             },
+            Vanishes::after(PIECES_LIE_FOR),
             Settles(side.floor()),
             Pos {
                 height: at.height + 6.0,
@@ -363,60 +355,7 @@ pub fn pose_falling(
             commands
                 .entity(entity)
                 .remove::<(Falling, Stance)>()
-                .insert(Body {
-                    side: body.side,
-                    lies_for: 0.0,
-                    covered: 0,
-                    bare: sprite.image.clone(),
-                });
-        }
-    }
-}
-
-/// Outside the snow covers them. Those in the train are gone once nobody is aboard.
-pub fn lie(
-    mut commands: Commands,
-    time: Res<Time>,
-    run: Res<Run>,
-    ground: Res<Ground>,
-    motion: Res<Motion>,
-    mut images: Option<ResMut<Assets<Image>>>,
-    players: Query<&Player>,
-    mut bodies: Query<(Entity, &mut Body, &Pos, &mut Sprite)>,
-) {
-    let is_out = run.is_docked() && players.iter().all(|player| !player.aboard);
-    let speed = if motion.storm > 0.5 { 4.0 } else { 1.0 };
-    let mut ages: Vec<_> = bodies
-        .iter()
-        .map(|(entity, body, ..)| (entity, body.lies_for))
-        .collect();
-    ages.sort_by(|(_, a), (_, b)| a.total_cmp(b));
-    for (oldest, _) in ages.drain(MOST_BODIES.min(ages.len())..) {
-        commands.entity(oldest).despawn();
-    }
-    for (entity, mut body, pos, mut sprite) in &mut bodies {
-        body.lies_for += time.delta_secs() * speed;
-        let is_covered = match body.side {
-            Side::Train if is_out => {
-                commands.entity(entity).try_despawn();
-                continue;
-            }
-            Side::Train => true,
-            Side::Snow => ground.indoors.contains(&pos.tile.floor().as_ivec2()),
-            Side::Deck => false,
-        };
-        let share = (body.lies_for / SNOWED_IN).min(1.0);
-        let wanted = (share * f32::from(COVERS)) as u8;
-        if is_covered || wanted <= body.covered {
-            continue;
-        }
-        body.covered = wanted;
-        let share = f32::from(wanted) / f32::from(COVERS);
-        if let Some(images) = &mut images
-            && let Some(bare) = images.get(&body.bare)
-        {
-            let snowed = raster::snowed(bare, share);
-            sprite.image = images.add(snowed);
+                .insert((Body, Vanishes::after(LIES_FOR)));
         }
     }
 }

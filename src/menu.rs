@@ -18,7 +18,7 @@ use crate::{
     learn::Recipe,
     player::Player,
     room::Item as Standing,
-    run::{Job, Loot, Run, SLOTS},
+    run::{Job, Journey, Loot, Run, SLOTS},
     sound::{By, Cue, by},
     steps,
     strangers::Stranger,
@@ -459,20 +459,25 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
     }
 }
 
-/// Offers something to learn as soon as nothing is after the player.
+/// Offers something to learn on the ride, once everybody is aboard and nothing is after them. A stop
+/// belongs to what one does there.
 pub fn offer_lessons(
     time: Res<Time>,
     mut run: ResMut<Run>,
     mut menu: ResMut<Menu>,
-    player: Single<&Player>,
+    players: Query<&Player>,
     strangers: Query<&Stranger>,
     banner: Res<Banner>,
     opening: Res<Opening>,
     mut calm_for: Local<f32>,
 ) {
     let is_calm = !strangers.iter().any(|other| other.is_hunting())
-        && player.leap.is_none()
-        && player.placing.is_none()
+        && matches!(run.journey, Journey::Leg { .. })
+        && run.rival.phase.is_none()
+        // For all at the same moment, so that the world only stops once.
+        && players
+            .iter()
+            .all(|player| player.aboard && player.leap.is_none() && player.placing.is_none())
         && !opening.is_on()
         // The first coal and all that wakes with it come before any page.
         && (run.trips > 0 || run.fire.turns_wheels())

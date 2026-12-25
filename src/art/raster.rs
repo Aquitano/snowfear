@@ -407,32 +407,6 @@ pub fn is_solid(image: &Image, at: IVec2) -> bool {
 /// A line around a thing counts as this much higher, or the wall right behind it would hide it.
 const NEARER: u8 = 3;
 
-/// The same picture with snow on this share of it, first on what lies highest.
-pub fn snowed(picture: &Image, share: f32) -> Image {
-    let size = picture.size();
-    let mut pixels = picture.data.clone().unwrap_or_default();
-    for x in 0..size.x {
-        let mut from_top = 0;
-        for y in 0..size.y {
-            let texel = &mut pixels[((y * size.x + x) * 4) as usize..][..4];
-            if texel[3] == 0 {
-                from_top = 0;
-                continue;
-            }
-            from_top += 1;
-            let (across, down) = (x as f32, y as f32);
-            let settles = clouds(across / 9.0, down / 5.0) + 2.0 / (from_top as f32 + 3.0);
-            // The last of it still shows, or nobody would know what the mound is.
-            if settles > 1.15 - share * 0.85 {
-                let level = 2.0 + clouds(across / 5.0 + 7.0, down / 3.0) * 1.6;
-                let [_, red, green, blue] = tone(&SNOW, level).to_be_bytes();
-                texel[..3].copy_from_slice(&[red, green, blue]);
-            }
-        }
-    }
-    image(size.x, size.y, pixels)
-}
-
 /// A white line, one pixel wide, around what a picture shows.
 pub fn outline_of(picture: &Image) -> Image {
     let size = picture.size();

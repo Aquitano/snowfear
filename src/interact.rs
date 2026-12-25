@@ -235,11 +235,13 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::Switch(car) => {
                 let name = Compartment::of(car).title();
                 let coal = run.coal_for_a_car();
-                let label = match run.heating[car] {
-                    true => format!("{name} off: saves {coal:.1} coal a ride, but it freezes"),
-                    false => format!("{name} on: takes {coal:.1} coal a ride"),
-                };
-                Some(Prompt::press(key, label))
+                Some(match run.heating[car] {
+                    true => Prompt::hold(
+                        key,
+                        format!("{name} off: saves {coal:.1} coal a ride, but it freezes"),
+                    ),
+                    false => Prompt::press(key, format!("{name} on: takes {coal:.1} coal a ride")),
+                })
             }
             Action::Radiator(_) => {
                 let first = run.next_car().map_or("", |car| car.title());
@@ -379,11 +381,11 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
             let has_fuel = run.holds(Loot::Coal) + run.holds(Loot::Wood) > 0;
             return (is_free && has_fuel && run.can_stoke()).then_some(Mouth::Fire);
         }
-        Action::Plan | Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => {
-            return None;
-        }
+        // What stands there already can be mended in the cold, or a car that has lost its heat would
+        // stay broken too.
         Action::Plan => Socket::Thing(item?.id),
         Action::Radiator(car) if car == run.cars_open => Socket::Radiator,
+        Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => return None,
         // Without a piece to put in, a click opens the page to choose something else.
         Action::Bench => {
             let socket = Socket::Job(item?.kind);
@@ -673,17 +675,13 @@ pub fn use_target(
                 }));
             }
         }
-        Action::Switch(car) => {
+        Action::Switch(car) if !run.heating[car] => {
             player.reach = 0.3;
-            run.heating[car] = !run.heating[car];
-            let name = Compartment::of(car).title();
-            let (cue, line) = match run.heating[car] {
-                true => (Cue::ValveOpens, "the heat goes into it again."),
-                false => (Cue::WheelTurns, "it freezes from now on."),
-            };
-            cues.write(by(cue));
+            run.heating[car] = true;
+            cues.write(by(Cue::ValveOpens));
             effects.jolt(1.5);
-            say.write(Say::new(format!("{name}: {line}")));
+            let name = Compartment::of(car).title();
+            say.write(Say::new(format!("{name}: the heat goes into it again.")));
         }
         Action::Press if run.use_up(Loot::Scrap) => {
             let more = if run.has(Perk::Fingers) { 2 } else { 0 };
