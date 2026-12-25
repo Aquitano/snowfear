@@ -20,7 +20,7 @@ use crate::{
     run::{Journey, Run},
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
-    stops::AtStop,
+    stops::{AtStop, Stop},
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, Visit, new_stranger, spawn_stranger, spend},
     train::{WINDOWS, car_start},
     view::is_out_of_the_picture,
@@ -91,7 +91,9 @@ impl Visitors {
 impl Run {
     fn first_call(&self) -> f32 {
         let calls = FIRST_CALLS[(self.trips as usize).min(FIRST_CALLS.len() - 1)];
-        calls * if self.has_the_core() { CORE_DRAWS } else { 1.0 }
+        // Not where it comes from, or they would all be at the windows as soon as it is aboard.
+        let draws = self.has_the_core() && self.journey != Journey::Docked(Stop::Station);
+        calls * if draws { CORE_DRAWS } else { 1.0 }
     }
 
     /// Their next step at a stop comes now.

@@ -92,6 +92,7 @@ pub fn wake_up(
     };
     if !player.aboard {
         run.me.bag.clear();
+        run.drop_the_core(pos.tile);
     }
     if let Some(placing) = player.placing.take() {
         put_back(&mut run, placing);

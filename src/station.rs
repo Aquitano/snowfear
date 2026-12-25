@@ -308,6 +308,13 @@ fn depth(tile: Vec2) -> f32 {
 }
 
 impl Run {
+    /// It stays where whoever carried it fell.
+    pub fn drop_the_core(&mut self, tile: Vec2) {
+        if self.carries_the_core() {
+            self.station.core = Core::Lies(tile);
+        }
+    }
+
     pub fn carries_the_core(&self) -> bool {
         self.station.core == Core::Carried(self.turn())
     }
