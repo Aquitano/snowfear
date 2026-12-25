@@ -36,7 +36,7 @@ pub fn lie(
     for (entity, player, is_lying) in &players {
         run.turn_to(player.who);
         match (run.me.fallen.is_some(), is_lying) {
-            (true, false) => commands.entity(entity).insert(Action::Mate),
+            (true, false) => commands.entity(entity).insert(Action::Mate(player.who)),
             (false, true) => commands.entity(entity).remove::<Action>(),
             _ => continue,
         };
@@ -55,7 +55,7 @@ pub fn pull_up(
     mut others: Query<(&mut Player, &Pos, &Layer), With<Away>>,
 ) {
     let (mut player, mut target) = player.into_inner();
-    if target.action != Some(Action::Mate) || player.dazed > 0.0 {
+    if !matches!(target.action, Some(Action::Mate(_))) || player.dazed > 0.0 {
         return;
     }
     // Whoever lies under the pointer.

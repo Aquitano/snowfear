@@ -89,6 +89,7 @@ use rival::Rival;
 use run::{Run, SEATS, Screen};
 use steps::{Picture, Step};
 use stops::Stop;
+use tryout::Extras;
 use turns::{Others, each, sit_down};
 use wardrobe::Wardrobe;
 
@@ -148,7 +149,7 @@ fn main() {
             hud::pages::turn_page,
             hud::pages::fill_pages,
             hud::pages::draw_route,
-            hud::lists::show_lists,
+            (hud::lists::show_lists, hud::friend::show_places).chain(),
             hud::pack::show_pack,
             hud::craft::show_craft,
             hud::cards::show_cards,
@@ -164,7 +165,7 @@ fn main() {
             hud::fit_window.before(UiSystems::Prepare),
             (
                 hud::point_out,
-                hud::friend::point_to_the_friend,
+                hud::friend::point_to_the_friends,
                 hud::show_gains,
             )
                 .after(view::aim_camera)
@@ -187,6 +188,7 @@ fn rules(app: &mut App) {
         .init_resource::<Others>()
         .init_resource::<bevy::clipboard::Clipboard>()
         .init_resource::<Wardrobe>()
+        .init_resource::<Extras>()
         .init_resource::<Controls>()
         .init_resource::<controls::Fingers>()
         .init_resource::<steps::Clock>()
@@ -251,8 +253,10 @@ fn rules(app: &mut App) {
     if tryout::IS_IN {
         app.add_systems(
             Update,
-            tryout::take_key
-                .run_if(in_state(Screen::Playing))
+            (
+                tryout::take_key.run_if(in_state(Screen::Playing)),
+                tryout::ask_in.run_if(in_state(Screen::Title)),
+            )
                 .before(controls::read_hands),
         );
     }
@@ -507,6 +511,7 @@ fn go_on_alone(world: &mut World, (legacy, has_seen_it): (Legacy, bool)) {
 fn deal_anew(
     time: Res<Time<Real>>,
     party: Res<Party>,
+    extras: Res<Extras>,
     mut wardrobe: ResMut<Wardrobe>,
     mut run: ResMut<Run>,
 ) {
@@ -522,7 +527,7 @@ fn deal_anew(
     run.driver = driver;
     let is_taken = party.seats();
     run.seat(std::array::from_fn(|who| {
-        is_taken[who].then_some(crew[who])
+        (is_taken[who] || extras.sits(who, &party)).then_some(crew[who])
     }));
 }
 
@@ -598,9 +603,9 @@ fn start_run(
 }
 
 /// What this round leaves to the next one.
-fn remember(party: Res<Party>, mut run: ResMut<Run>) {
+fn remember(party: Res<Party>, extras: Res<Extras>, mut run: ResMut<Run>) {
     // Nobody has earned what they only tried out.
-    if run.tries.is_used {
+    if run.tries.is_used || extras.are_in(&party) {
         return;
     }
     let legacy = Legacy::after(&run);

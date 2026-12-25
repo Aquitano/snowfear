@@ -6,6 +6,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::Art,
+    controls::Deeds,
     effects::Say,
     feed::Finished,
     fire::Fire,
@@ -17,10 +18,12 @@ use crate::{
     learn::Recipe,
     lying_fire::{has_room, kindle},
     menu::{Menu, MenuKind},
+    party::Party,
     player::Player,
-    run::{Ending, Journey, Run, Socket},
+    run::{Ending, Journey, Run, SEATS, Screen, Socket},
     stops::{AtStop, Stop},
     strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
+    train::car_start,
 };
 
 pub const IS_IN: bool = cfg!(any(test, feature = "debug"));
@@ -51,6 +54,9 @@ pub enum Try {
     Fall,
     /// One step further into the station.
     Deeper,
+    /// The extras.
+    Scatter,
+    Drop,
 }
 
 impl Try {
@@ -79,7 +85,58 @@ impl Try {
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
             Try::Deeper => "Further into Object 9",
+            Try::Scatter => "The others walk off",
+            Try::Drop => "One of the others falls",
         }
+    }
+}
+
+/// People without a computer, to see what a round with more of them looks like. P on the title page
+/// asks in the next one. They stand there and do nothing, but a test can press keys for them.
+#[derive(Resource, Default)]
+pub struct Extras {
+    count: usize,
+    deeds: [Deeds; SEATS],
+}
+
+impl Extras {
+    #[cfg(test)]
+    pub fn new(count: usize) -> Self {
+        Self { count, ..default() }
+    }
+
+    /// Whoever meets somebody real needs none of them.
+    pub fn are_in(&self, party: &Party) -> bool {
+        self.count > 0 && party.is_alone()
+    }
+
+    pub fn sits(&self, who: usize, party: &Party) -> bool {
+        self.are_in(party) && who <= self.count
+    }
+
+    #[cfg(test)]
+    pub fn does(&mut self, who: usize, deeds: Deeds) {
+        self.deeds[who] = deeds;
+    }
+
+    pub fn press(&self, deeds: &mut [Deeds; SEATS]) {
+        let theirs = 1..=self.count;
+        deeds[theirs.clone()].copy_from_slice(&self.deeds[theirs]);
+    }
+}
+
+pub fn ask_in(
+    keys: Res<ButtonInput<KeyCode>>,
+    party: Res<Party>,
+    mut extras: ResMut<Extras>,
+    mut opening: ResMut<Opening>,
+    mut next: ResMut<NextState<Screen>>,
+) {
+    if keys.just_pressed(KeyCode::KeyP) && party.is_alone() {
+        extras.count = (extras.count + 1) % SEATS;
+        // It shows somebody who is alone.
+        opening.seen = true;
+        next.set(Screen::Title);
     }
 }
 
@@ -106,7 +163,7 @@ const TIME_TO_COME: f32 = 30.0;
 /// the controls that two share.
 pub fn take_key(
     keys: Res<ButtonInput<KeyCode>>,
-    run: Res<Run>,
+    party: Res<Party>,
     opening: Res<Opening>,
     mut menu: ResMut<Menu>,
     mut left_at: Local<Option<(MenuKind, usize)>>,
@@ -119,7 +176,7 @@ pub fn take_key(
     let is_free = menu
         .kind
         .is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
-    let is_free = is_free && !opening.is_on() && run.players() == 1;
+    let is_free = is_free && !opening.is_on() && !party.is_together();
     if !keys.just_pressed(KeyCode::KeyT) || !is_free {
         return;
     }
@@ -132,6 +189,33 @@ pub fn take_key(
     menu.cursor = cursor;
 }
 
+/// Out into the snow in different directions, or into the cars.
+fn scatter(run: &Run, ground: &Ground, players: &mut Query<(&mut Player, &mut Pos)>) {
+    const OUT_THERE: [Vec2; SEATS - 1] = [
+        Vec2::new(17.0, 5.0),
+        Vec2::new(8.0, -7.0),
+        Vec2::new(17.0, 8.0),
+    ];
+    for (mut player, mut pos) in players {
+        let Some(place) = player.who.checked_sub(1) else {
+            continue;
+        };
+        player.aboard = !run.is_docked();
+        let (wanted, floor) = match player.aboard {
+            true => (Vec2::new(2.0, car_start(1 + place) + 3.0), Side::Train),
+            false => (OUT_THERE[place], Side::Snow),
+        };
+        let is_open = |cell| ground.is_open(cell, player.aboard);
+        let cell = within_reach(wanted.floor().as_ivec2(), is_open)
+            .into_iter()
+            .next();
+        *pos = Pos {
+            tile: cell.map_or(wanted, |cell| cell.as_vec2() + 0.5),
+            height: floor.floor(),
+        };
+    }
+}
+
 pub fn try_out(
     mut commands: Commands,
     art: Res<Art>,
@@ -141,15 +225,33 @@ pub fn try_out(
     mut motion: ResMut<Motion>,
     mut say: MessageWriter<Say>,
     mut finished: MessageWriter<Finished>,
-    player: Single<(&mut Player, &mut Pos)>,
+    mut players: Query<(&mut Player, &mut Pos)>,
     stop_parts: Query<Entity, With<AtStop>>,
 ) {
-    let (mut player, mut pos) = player.into_inner();
     let is_met = run.rival.phase.is_some();
     for wanted in tries.read() {
+        if *wanted == Try::Scatter {
+            scatter(&run, &ground, &mut players);
+            continue;
+        }
+        let me = players.iter_mut().find(|(it, _)| it.who == run.turn());
+        let Some((mut player, mut pos)) = me else {
+            return;
+        };
         run.tries.is_used = true;
         match *wanted {
-            Try::Page(_) => {}
+            Try::Page(_) | Try::Scatter => {}
+            Try::Drop => {
+                let mut others = run.taken().skip(1);
+                let next =
+                    others.find(|who| run.person(*who).is_some_and(|it| it.fallen.is_none()));
+                if let Some(who) = next {
+                    let turn = run.turn();
+                    run.turn_to(who);
+                    run.fall(Ending::Killed);
+                    run.turn_to(turn);
+                }
+            }
             Try::Supplies => {
                 (run.coal, run.wood, run.scrap) = (90, 90, 90);
                 run.rounds = run.rounds.max(200);

@@ -11,6 +11,7 @@ use crate::{
     menu::Menu,
     party::Party,
     run::{Run, SEATS},
+    tryout::{self, Extras},
     turns::{Others, sit_down},
 };
 
@@ -73,9 +74,12 @@ pub fn run_steps(world: &mut World) {
             let deeds = world.resource_scope(|world, mut party: Mut<Party>| {
                 party.next(|| world.resource_mut::<Fingers>().take())
             });
-            let Some(deeds) = deeds else {
+            let Some(mut deeds) = deeds else {
                 break;
             };
+            if tryout::IS_IN {
+                world.resource::<Extras>().press(&mut deeds);
+            }
             early = 0.0;
             clock.owed -= costs;
             taken += at_once;

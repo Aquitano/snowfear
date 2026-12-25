@@ -446,6 +446,11 @@ impl Art {
         self.pictures[&look].size
     }
 
+    /// The place in the picture that is put where its entity stands.
+    pub fn stands_at(&self, look: Look) -> Vec2 {
+        self.pictures[&look].origin
+    }
+
     pub fn sprite(&self, look: Look) -> (Sprite, Anchor) {
         Self::shown(&self.pictures[&look])
     }

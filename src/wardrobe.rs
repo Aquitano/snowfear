@@ -29,6 +29,21 @@ impl Skin {
         Skin::Hiker,
         Skin::Drifter,
     ];
+
+    /// What the others call them, behind "the".
+    pub fn name(self) -> &'static str {
+        match self {
+            Skin::Lineman => "lineman",
+            Skin::Officer => "officer",
+            Skin::Trapper => "trapper",
+            Skin::Welder => "welder",
+            Skin::Student => "student",
+            Skin::Hunter => "hunter",
+            Skin::Miner => "miner",
+            Skin::Hiker => "hiker",
+            Skin::Drifter => "drifter",
+        }
+    }
 }
 
 /// Remembers who was there last, so that somebody else comes next.

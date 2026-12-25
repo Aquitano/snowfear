@@ -5,6 +5,7 @@ use bevy::prelude::*;
 use super::{
     ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, cap,
     enamel::Plate,
+    friend::spawn_places,
     full_screen, lettering,
     pack::{column, row},
     pages::{Pick, Sheet},
@@ -32,7 +33,7 @@ pub enum Word {
     Unhurt,
     /// Beside a row that asks once more.
     Again,
-    /// How the call to the friend goes.
+    /// How the call to the others goes.
     News,
 }
 
@@ -212,14 +213,15 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
             vec![("This needs the desktop version.".into(), TEXT)]
         }
         MenuKind::Friend => vec![(
-            "Each of you at their own computer. One invites and sends the code. The other one \
-             copies it and joins."
+            "Each of you at their own computer. One invites and sends the code. The others \
+             copy it and join."
                 .into(),
             TEXT,
         )],
         MenuKind::Title | MenuKind::Call | MenuKind::Together => Vec::new(),
         _ => return,
     };
+    spawn_places(page, font);
     page.spawn(column()).with_children(|words| {
         for (line, color) in lines.iter().filter(|(line, _)| !line.is_empty()) {
             words.spawn((

@@ -37,9 +37,9 @@ impl Choice {
     pub fn label(self) -> &'static str {
         match self {
             Choice::Begin => "Begin",
-            Choice::Friend => "With a friend",
-            Choice::Invite => "Invite a friend",
-            Choice::Join => "Join a friend",
+            Choice::Friend => "With friends",
+            Choice::Invite => "Invite friends",
+            Choice::Join => "Join friends",
             Choice::HangUp => "Hang up",
             Choice::Sound => "Sound",
             Choice::KeepGoing => "Keep going",
@@ -107,6 +107,8 @@ impl MenuKind {
                 Choice::Try(Try::Cold),
                 Choice::Try(Try::Fall),
                 Choice::Try(Try::Deeper),
+                Choice::Try(Try::Scatter),
+                Choice::Try(Try::Drop),
                 Choice::Back,
             ],
             // In a browser there is no way to the other computer.
@@ -206,7 +208,7 @@ pub fn use_choices(
         }
         Choice::Controls => go(&mut menu, Some(MenuKind::Controls), &mut cues),
         // Two would have to agree on it.
-        Choice::Try(_) if run.players() > 1 => {
+        Choice::Try(_) if party.is_together() => {
             cues.write(by(Cue::MenuRefuse));
         }
         Choice::Try(Try::Page(page)) => go(&mut menu, Some(page), &mut cues),

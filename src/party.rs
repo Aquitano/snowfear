@@ -130,10 +130,7 @@ impl Party {
 
     /// What the title says about it.
     pub fn news(&self) -> &str {
-        match &self.contact {
-            Contact::Together(_) => "Your friend is here.",
-            _ => &self.news,
-        }
+        &self.news
     }
 
     pub fn forget_news(&mut self) {
@@ -147,7 +144,7 @@ impl Party {
 
     pub fn join(&mut self, code: &str) {
         self.contact = Contact::Calling(Link::join(code.into()), 1);
-        self.news = "Looking for your friend ...".into();
+        self.news = "Calling ...".into();
     }
 
     /// Waits at the end of a link that somebody else has made.
@@ -314,7 +311,7 @@ pub fn use_telephone(
                     party.join(code);
                     menu.open(MenuKind::Call);
                 }
-                _ => party.news = "Copy the code of your friend first.".into(),
+                _ => party.news = "Copy the code first.".into(),
             }
             return;
         }
@@ -359,7 +356,7 @@ impl Party {
                 News::Code(code) => {
                     let copied = world.resource_mut::<Clipboard>().set_text(code).is_ok();
                     self.news = if copied {
-                        "The code is copied. Send it to your friend and wait."
+                        "The code is copied. Send it to your friends and wait."
                     } else {
                         "The code could not be copied."
                     }
@@ -368,9 +365,10 @@ impl Party {
                 News::Note(note) => self.read(note, world),
                 News::Gone(why) => {
                     let was_together = matches!(self.contact, Contact::Together(_));
+                    let name = world.resource::<Run>().name(1 - self.me.min(1));
                     self.leave(match why {
                         Some(why) => format!("{why}."),
-                        None if was_together => "Your friend has left.".into(),
+                        None if was_together => format!("The {name} has left."),
                         None => String::new(),
                     });
                     world.resource_mut::<NextState<Screen>>().set(Screen::Title);

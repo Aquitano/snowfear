@@ -239,6 +239,32 @@ const MOUSE: [&[u8; 11]; 14] = [
     b"..#######..",
 ];
 
+const ARROW_SIZE: UVec2 = UVec2::splat(9);
+
+/// A small one that points this way, x to the right and y down. It is white, so that it can take any
+/// colour.
+pub fn arrow(way: IVec2) -> Image {
+    let is_inside = |at: IVec2| {
+        let at = at - 4;
+        let (along, across) = (at.dot(way), at.perp_dot(way).abs());
+        match way.x != 0 && way.y != 0 {
+            // The corner of a square.
+            true => (at * way).max_element() <= 2 && along >= 1,
+            false => (-1..=2).contains(&along) && across <= 2 - along,
+        }
+    };
+    draw(ARROW_SIZE, |at| {
+        let is_edge = [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y]
+            .iter()
+            .any(|step| is_inside(at + step));
+        match (is_inside(at), is_edge) {
+            (true, _) => (0xff_ff_ff, 255),
+            (false, true) => (IRON[0], 255),
+            _ => (0, 0),
+        }
+    })
+}
+
 pub const MARKER_SIZE: UVec2 = UVec2::new(11, 8);
 
 /// An arrow that points down.

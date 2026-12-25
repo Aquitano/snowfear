@@ -1,41 +1,86 @@
-//! What the screen says about the other player.
+//! What the screen says about the others: who is here, where they are, and whom everybody waits for.
 
 use bevy::{prelude::*, window::PrimaryWindow};
 
 use super::{
-    ACCENT, Font, REFUSED, TEXT, choice, enamel::Plate, lettering, on_screen, placed, put, show,
+    ACCENT, DIM, Font, REFUSED, TEXT, choice,
+    enamel::{Plate, arrow},
+    lettering, on_screen, placed, put, show,
 };
 use crate::{
+    art::{
+        Art, Look,
+        figures::{Half, Legs, Pose},
+    },
     iso::Pos,
     menu::Menu,
     own::Own,
     party::Party,
-    run::{Run, Screen},
+    run::{Run, SEATS, Screen},
     view::WorldCamera,
 };
 
-/// Where the other one is, once they are out of the picture or lie there.
-#[derive(Component)]
-pub struct Whereabouts;
+/// Everybody keeps the colour of their seat for the whole round. None of them is the red of whoever
+/// lies there.
+const SEAT_COLORS: [Color; SEATS] = [
+    Color::srgb(0.98, 0.86, 0.50),
+    Color::srgb(0.56, 0.82, 1.0),
+    Color::srgb(0.62, 0.92, 0.56),
+    Color::srgb(0.92, 0.70, 1.0),
+];
 
-/// The game stands still because nothing comes from them.
+/// Where the one from this seat is, once they are out of the picture or lie there.
+#[derive(Component)]
+pub struct Whereabouts(usize);
+
+#[derive(Component)]
+pub struct Name;
+
+/// Points out of the picture. One for each of `WAYS`.
+#[derive(Component)]
+pub struct Arrow([Handle<Image>; WAYS.len()]);
+
+const WAYS: [IVec2; 8] = [
+    IVec2::new(1, 0),
+    IVec2::new(1, 1),
+    IVec2::new(0, 1),
+    IVec2::new(-1, 1),
+    IVec2::new(-1, 0),
+    IVec2::new(-1, -1),
+    IVec2::new(0, -1),
+    IVec2::new(1, -1),
+];
+
+/// The game stands still because nothing comes from somebody.
 #[derive(Component)]
 pub struct Waiting;
+
+#[derive(Component)]
+pub struct WaitsFor;
 
 /// Pixels between the name and the edge of the picture.
 const EDGE: Vec2 = Vec2::new(24.0, 44.0);
 
-pub fn spawn_friend(commands: &mut Commands, font: &Font) {
-    commands.spawn((
-        Whereabouts,
-        Visibility::Hidden,
-        lettering(font, "", 1.0, TEXT),
-        placed(Node {
-            left: percent(50),
-            top: percent(50),
-            ..default()
-        }),
-    ));
+pub fn spawn_friend(commands: &mut Commands, font: &Font, images: &mut Assets<Image>) {
+    let arrows = WAYS.map(|way| images.add(arrow(way)));
+    for who in 0..SEATS {
+        commands
+            .spawn((
+                Whereabouts(who),
+                Visibility::Hidden,
+                placed(Node {
+                    left: percent(50),
+                    top: percent(50),
+                    align_items: AlignItems::Center,
+                    column_gap: px(3),
+                    ..default()
+                }),
+            ))
+            .with_children(|label| {
+                label.spawn((Arrow(arrows.clone()), ImageNode::new(arrows[0].clone())));
+                label.spawn((Name, lettering(font, "", 1.0, TEXT)));
+            });
+    }
     commands
         .spawn((
             Waiting,
@@ -50,16 +95,45 @@ pub fn spawn_friend(commands: &mut Commands, font: &Font) {
             }),
         ))
         .with_children(|plate| {
-            plate.spawn(lettering(font, "Waiting for your friend", 1.0, TEXT));
+            plate.spawn((WaitsFor, lettering(font, "", 1.0, TEXT)));
             choice(plate, font, "ESC", "Leave", ACCENT);
         });
 }
 
-pub fn show_waiting(party: Res<Party>, mut waiting: Single<&mut Node, With<Waiting>>) {
-    show(&mut waiting, party.is_waiting());
+/// The seat of whoever keeps everybody waiting.
+fn waits_for(party: &Party, run: &Run) -> Option<usize> {
+    let mut others = run.taken().filter(|who| *who != party.me);
+    others.next().filter(|_| party.is_waiting())
 }
 
-pub fn point_to_the_friend(
+pub fn show_waiting(
+    party: Res<Party>,
+    run: Res<Run>,
+    mut waiting: Single<&mut Node, With<Waiting>>,
+    mut line: Single<&mut Text, With<WaitsFor>>,
+) {
+    let late = waits_for(&party, &run);
+    show(&mut waiting, late.is_some());
+    if let Some(who) = late {
+        put(&mut line, format!("Waiting for the {}", run.name(who)));
+    }
+}
+
+/// Pushed towards the middle of the picture until it lies on none of the others.
+fn apart(mut label: Rect, others: &[Rect]) -> Rect {
+    let is_above = label.center().y < 0.0;
+    while let Some(other) = others.iter().find(|it| !it.intersect(label).is_empty()) {
+        let by = match is_above {
+            true => other.max.y - label.min.y,
+            false => other.min.y - label.max.y,
+        };
+        label.min.y += by;
+        label.max.y += by;
+    }
+    label
+}
+
+pub fn point_to_the_friends(
     run: Res<Run>,
     own: Res<Own>,
     menu: Res<Menu>,
@@ -67,49 +141,209 @@ pub fn point_to_the_friend(
     ui_scale: Res<UiScale>,
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<&Transform, With<WorldCamera>>,
-    label: Single<
-        (
-            &mut UiTransform,
-            &mut Visibility,
-            &ComputedNode,
-            &mut Text,
-            &mut TextColor,
-        ),
-        With<Whereabouts>,
-    >,
+    mut labels: Query<(
+        &Whereabouts,
+        &mut UiTransform,
+        &mut Visibility,
+        &mut Node,
+        &ComputedNode,
+        &Children,
+    )>,
+    mut arrows: Query<(&Arrow, &mut ImageNode, &mut Node), Without<Whereabouts>>,
+    mut names: Query<(&mut Text, &mut TextColor), With<Name>>,
 ) {
-    let (mut transform, mut visibility, node, mut text, mut color) = label.into_inner();
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
     let half = window.size() / ui_scale.0 / 2.0;
-    let others = own.others.iter().filter(|_| is_playing);
-    let shown = others.filter_map(|(who, at)| {
+    let mut placed: Vec<Rect> = Vec::new();
+    let mut labels: Vec<_> = labels.iter_mut().collect();
+    labels.sort_by_key(|(it, ..)| it.0);
+    for (Whereabouts(who), mut transform, mut visibility, mut node, computed, parts) in labels {
+        let at = own.others.iter().find(|(other, _)| other == who);
         let is_lying = run.person(*who).is_some_and(|it| it.fallen.is_some());
-        let above = Pos {
-            height: at.height + 48.0,
-            ..*at
+        let shown = at.filter(|_| is_playing).and_then(|(_, at)| {
+            let above = Pos {
+                height: at.height + 48.0,
+                ..*at
+            };
+            let wanted = on_screen(above, &window, &ui_scale, &camera);
+            let inside = wanted.clamp(EDGE - half, half - EDGE);
+            (wanted != inside || is_lying).then_some((wanted, inside))
+        });
+        let Some((wanted, inside)) = shown else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
         };
-        let wanted = on_screen(above, &window, &ui_scale, &camera);
-        let inside = wanted.clamp(EDGE - half, half - EDGE);
-        (wanted != inside || is_lying).then_some((is_lying, inside))
+        visibility.set_if_neq(Visibility::Inherited);
+        let out = wanted - inside;
+        let way = IVec2::new(
+            i32::from(out.x > 0.0) - i32::from(out.x < 0.0),
+            i32::from(out.y > 0.0) - i32::from(out.y < 0.0),
+        );
+        // The arrow is on the side to which it points.
+        let direction = match (way.x, way.y) {
+            (1, _) => FlexDirection::RowReverse,
+            (0, 1) => FlexDirection::ColumnReverse,
+            (0, -1) => FlexDirection::Column,
+            _ => FlexDirection::Row,
+        };
+        if node.flex_direction != direction {
+            node.flex_direction = direction;
+        }
+        let color = if is_lying { REFUSED } else { SEAT_COLORS[*who] };
+        for part in parts {
+            if let Ok((Arrow(ways), mut image, mut node)) = arrows.get_mut(*part) {
+                let points = WAYS.iter().position(|it| *it == way);
+                show(&mut node, points.is_some());
+                if let Some(points) = points.filter(|it| image.image != ways[*it]) {
+                    image.image = ways[points].clone();
+                }
+                if image.color != color {
+                    image.color = color;
+                }
+            }
+            if let Ok((mut text, mut tint)) = names.get_mut(*part) {
+                let is_down = if is_lying { " is down" } else { "" };
+                put(&mut text, format!("The {}{is_down}", run.name(*who)));
+                tint.set_if_neq(TextColor(color));
+            }
+        }
+        let size = computed.size() * computed.inverse_scale_factor();
+        let edge = (half - size / 2.0).max(Vec2::ZERO);
+        let label = Rect::from_center_size(inside.clamp(-edge, edge), size);
+        let label = apart(label, &placed);
+        placed.push(label);
+        let place = label.min.round();
+        transform.set_if_neq(UiTransform::from_translation(Val2::px(place.x, place.y)));
+    }
+}
+
+/// The row of places on the title page.
+#[derive(Component)]
+pub struct Places;
+
+/// A part of the picture of whoever sits there.
+#[derive(Component)]
+pub struct Portrait(usize, Half);
+
+/// The line in their colour under it.
+#[derive(Component)]
+pub struct Stripe(usize);
+
+#[derive(Component)]
+pub struct HowMany;
+
+const PLACE: Vec2 = Vec2::new(35.0, 54.0);
+/// Where the feet stand in it.
+const FEET: Vec2 = Vec2::new(17.0, 47.0);
+/// Towards whoever looks at the page.
+const LOOKS: u8 = 0;
+
+pub fn spawn_places(page: &mut ChildSpawnerCommands, font: &Font) {
+    page.spawn((
+        Places,
+        Node {
+            display: Display::None,
+            flex_direction: FlexDirection::Column,
+            row_gap: px(4),
+            ..default()
+        },
+    ))
+    .with_children(|places| {
+        places
+            .spawn(Node {
+                column_gap: px(3),
+                ..default()
+            })
+            .with_children(|row| {
+                for (who, color) in SEAT_COLORS.into_iter().enumerate() {
+                    row.spawn((
+                        Plate::Socket.node(),
+                        Node {
+                            width: px(PLACE.x),
+                            height: px(PLACE.y),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                    ))
+                    .with_children(|place| {
+                        for half in [Half::Legs(Legs::Stand), Half::Body(Pose::Idle)] {
+                            let node = placed(Node::default());
+                            place.spawn((Portrait(who, half), ImageNode::default(), node));
+                        }
+                        place.spawn((
+                            Stripe(who),
+                            BackgroundColor(color),
+                            placed(Node {
+                                left: px(1),
+                                right: px(1),
+                                bottom: px(1),
+                                height: px(2),
+                                ..default()
+                            }),
+                        ));
+                    });
+                }
+            });
+        places.spawn((HowMany, lettering(font, "", 1.0, DIM)));
     });
-    // There is one label, and whoever lies there needs it most.
-    let shown = shown.min_by_key(|(is_lying, _)| !is_lying);
-    visibility.set_if_neq(match shown {
-        Some(_) => Visibility::Inherited,
-        None => Visibility::Hidden,
-    });
-    let Some((is_lying, shown)) = shown else {
-        return;
-    };
-    let words = if is_lying {
-        "Your friend is down"
-    } else {
-        "Your friend"
-    };
-    put(&mut text, words.into());
-    color.set_if_neq(TextColor(if is_lying { REFUSED } else { TEXT }));
-    let size = node.size() * node.inverse_scale_factor();
-    let edge = (half - size / 2.0).max(Vec2::ZERO);
-    let place = (shown.clamp(-edge, edge) - size / 2.0).round();
-    transform.set_if_neq(UiTransform::from_translation(Val2::px(place.x, place.y)));
+}
+
+/// Who is here, on the pages before a round.
+pub fn show_places(
+    run: Res<Run>,
+    art: Res<Art>,
+    mut places: Query<&mut Node, With<Places>>,
+    mut portraits: Query<(&Portrait, &mut ImageNode, &mut Node), Without<Places>>,
+    mut stripes: Query<(&Stripe, &mut Node), (Without<Places>, Without<Portrait>)>,
+    mut count: Query<&mut Text, With<HowMany>>,
+) {
+    let players = run.players();
+    for mut node in &mut places {
+        show(&mut node, players > 1);
+    }
+    for mut text in &mut count {
+        put(&mut text, format!("{players} of {SEATS} are here"));
+    }
+    let skins = run.skins();
+    for (Stripe(who), mut node) in &mut stripes {
+        show(&mut node, skins[*who].is_some());
+    }
+    for (Portrait(who, half), mut image, mut node) in &mut portraits {
+        let look = skins[*who].map(|skin| Look::Figure {
+            skin,
+            guise: None,
+            half: *half,
+            direction: LOOKS,
+        });
+        let look = look.filter(|look| art.has(*look));
+        show(&mut node, look.is_some());
+        let Some(look) = look else { continue };
+        let picture = art.image(look);
+        if image.image == picture {
+            continue;
+        }
+        image.image = picture;
+        let corner = FEET - art.stands_at(look);
+        (node.left, node.top) = (px(corner.x), px(corner.y));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_on_the_same_spot_can_all_be_read() {
+        let size = Vec2::new(60.0, 12.0);
+        for height in [-100.0, 0.0, 100.0] {
+            let mut placed: Vec<Rect> = Vec::new();
+            for _ in 1..SEATS {
+                let label = Rect::from_center_size(Vec2::new(150.0, height), size);
+                let label = apart(label, &placed);
+                assert!(placed.iter().all(|it| it.intersect(label).is_empty()));
+                assert!(label.center().y.abs() <= 110.0, "towards the middle");
+                placed.push(label);
+            }
+        }
+    }
 }

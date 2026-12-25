@@ -266,6 +266,7 @@ pub fn strike_off(
         return;
     };
     run.turn_to(friend.who);
+    let name = run.name(friend.who);
     let who = (friend, *at, *layer);
     fall_off(
         &mut commands,
@@ -280,7 +281,7 @@ pub fn strike_off(
     effects.jolt(4.0);
     cues.write(by(Cue::Hit));
     cues.write(by(Cue::RiderFalls));
-    say.write(Say::new("It lets go of your friend."));
+    say.write(Say::new(format!("It lets go of the {name}.")));
 }
 
 /// Hangs on the back of this player.

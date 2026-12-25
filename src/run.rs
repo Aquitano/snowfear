@@ -394,6 +394,8 @@ pub struct Run {
     pub station: Station,
     /// Everybody rests, and time runs faster.
     pub is_resting: bool,
+    /// How many of them do.
+    pub resting: usize,
     /// What the page of things to make has shown already.
     pub seen: Vec<Wish>,
     pub tally: Tally,
@@ -464,6 +466,7 @@ impl Run {
             visitors: Visitors::default(),
             station: Station::default(),
             is_resting: false,
+            resting: 0,
             seen: Vec::new(),
             tally: Tally::default(),
             tries: Tries::default(),
@@ -600,6 +603,11 @@ impl Run {
             .map(|it| it.as_ref().map(|it| it.skin))
     }
 
+    /// What the words call whoever sits there, behind "the".
+    pub fn name(&self, who: usize) -> &'static str {
+        self.skins()[who].unwrap_or(Skin::Lineman).name()
+    }
+
     /// These are the ones who play. Each of them has with them what the first one has.
     pub fn seat(&mut self, skins: [Option<Skin>; SEATS]) {
         self.turn_to(0);
@@ -662,6 +670,37 @@ impl Run {
     /// Whether anybody else is still outside.
     pub fn waits_for_mate(&self) -> bool {
         self.others().any(|person| person.is_out)
+    }
+
+    /// Whom the train waits for.
+    pub fn still_outside(&self) -> String {
+        let others = self.taken().filter(|who| *who != self.turn);
+        let is_out = |who: &usize| self.person(*who).is_some_and(|it| it.is_out);
+        let (out, aboard): (Vec<_>, Vec<_>) = others.partition(is_out);
+        match out[..] {
+            [who] => format!("The {} is still outside", self.name(who)),
+            [one, other] if !aboard.is_empty() => format!(
+                "The {} and the {} are still outside",
+                self.name(one),
+                self.name(other)
+            ),
+            _ => "The others are still outside".into(),
+        }
+    }
+
+    /// How many rest, as long as that is not everybody.
+    pub fn who_rests(&self) -> Option<String> {
+        const NUMBERS: [&str; SEATS + 1] = ["none", "one", "two", "three", "four"];
+        let (some, all) = (self.resting, self.players());
+        let some_of_us = match some {
+            0 => return None,
+            _ if some >= all => return None,
+            1 => "One",
+            2 => "Two",
+            _ => "Three",
+        };
+        let verb = if some == 1 { "rests" } else { "rest" };
+        Some(format!("{some_of_us} of {} {verb}", NUMBERS[all]))
     }
 
     /// Nothing keeps this one on their feet. It is over if nobody is left who could help.
