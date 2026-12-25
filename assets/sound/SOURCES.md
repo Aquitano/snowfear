@@ -2,7 +2,7 @@
 
 Every sound here is layered and shaped from 176 recordings. All of them are CC0 1.0 (public domain). The licence was read on 2026-12-24 at the address given for each collection. Nothing here needs to be credited.
 
-The ticks of the warmth gauge (`ticks`), the notes of the pieces (`part_calm`, `part_quick`, `part_hot`, `part_last`) and the chord of what is finished (`built`) are calculated and use no recording. `docs/handoff/tools/sounds.py` makes the notes, the chord, `dropped_in`, `grabbed`, `unloads`, `radiator_fills`, `ice_breaks` and `rests`. In the others three things are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
+The ticks of the warmth gauge (`ticks`), the notes of the pieces (`part_calm`, `part_quick`, `part_hot`, `part_last`) and the chord of what is finished (`built`) are calculated and use no recording. `docs/handoff/tools/sounds.py` makes the notes, the chord, `dropped_in`, `grabbed`, `bagged_*`, `stowed_*`, `emptied`, `radiator_fills`, `ice_breaks` and `rests`. In the table, `bagged` stands for `bagged_coal`, `bagged_wood` and `bagged_iron`. In the others three things are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
 
 ## USC Sound Effects Archive
 
@@ -147,9 +147,9 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [R09-64-Pen or Tape Scratches](https://archive.org/download/Red_Library_Foley_Props_1/R09-64-Pen%20or%20Tape%20Scratches.flac) | chalk |
 | [R12-62-Bridle and Leather Foley](https://archive.org/download/Red_Library_Foley_Props_1/R12-62-Bridle%20and%20Leather%20Foley.flac) | pick_up |
-| [R15-81-Metal Clanking Coins](https://archive.org/download/Red_Library_Foley_Props_1/R15-81-Metal%20Clanking%20Coins.flac) | found, taken, unloads |
+| [R15-81-Metal Clanking Coins](https://archive.org/download/Red_Library_Foley_Props_1/R15-81-Metal%20Clanking%20Coins.flac) | bagged, found, taken |
 | [R16-13-Match Being Struck and Lit](https://archive.org/download/Red_Library_Foley_Props_1/R16-13-Match%20Being%20Struck%20and%20Lit.flac) | flare_lit |
-| [R17-26-Canvas Bag](https://archive.org/download/Red_Library_Foley_Props_1/R17-26-Canvas%20Bag.flac) | taken, unloads |
+| [R17-26-Canvas Bag](https://archive.org/download/Red_Library_Foley_Props_1/R17-26-Canvas%20Bag.flac) | bagged, taken |
 
 ### [Red_Library_Foley_Props_3](https://archive.org/details/Red_Library_Foley_Props_3)
 
@@ -163,8 +163,8 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 
 | Recording | Used in |
 | --- | --- |
-| [R26-22-Hitting Objects on Stone Wall with Breakage](https://archive.org/download/Red_Library_Foley_Props_4/R26-22-Hitting%20Objects%20on%20Stone%20Wall%20with%20Breakage.flac) | hits_coal |
-| [R27-08-Snap and Break Large Stick or Limb](https://archive.org/download/Red_Library_Foley_Props_4/R27-08-Snap%20and%20Break%20Large%20Stick%20or%20Limb.flac) | hit, hits_wood |
+| [R26-22-Hitting Objects on Stone Wall with Breakage](https://archive.org/download/Red_Library_Foley_Props_4/R26-22-Hitting%20Objects%20on%20Stone%20Wall%20with%20Breakage.flac) | bagged, hits_coal, stowed_coal |
+| [R27-08-Snap and Break Large Stick or Limb](https://archive.org/download/Red_Library_Foley_Props_4/R27-08-Snap%20and%20Break%20Large%20Stick%20or%20Limb.flac) | bagged, emptied, hit, hits_wood, stowed_wood |
 | [R27-09-Sticks or Bones Break](https://archive.org/download/Red_Library_Foley_Props_4/R27-09-Sticks%20or%20Bones%20Break.flac) | copy_rises, flesh, grabbed, stranger_reaches |
 
 ### [Red_Library_Foley_Props_5](https://archive.org/details/Red_Library_Foley_Props_5)
@@ -191,7 +191,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 
 | Recording | Used in |
 | --- | --- |
-| [R27-18-Axe Hits Wood Door](https://archive.org/download/Red_Library_Impacts/R27-18-Axe%20Hits%20Wood%20Door.flac) | hits_wood |
+| [R27-18-Axe Hits Wood Door](https://archive.org/download/Red_Library_Impacts/R27-18-Axe%20Hits%20Wood%20Door.flac) | bagged, emptied, hits_wood, stowed_wood |
 
 ### [Red_Library_Metal](https://archive.org/details/Red_Library_Metal)
 
@@ -213,9 +213,9 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 
 | Recording | Used in |
 | --- | --- |
-| [R08-57-Digging with Shovel](https://archive.org/download/Red_Library_Tools/R08-57-Digging%20with%20Shovel.flac) | hits_coal, stoked |
+| [R08-57-Digging with Shovel](https://archive.org/download/Red_Library_Tools/R08-57-Digging%20with%20Shovel.flac) | bagged, hits_coal, stoked, stowed_coal |
 | [R18-01-Large Ratchet Turn and Spin](https://archive.org/download/Red_Library_Tools/R18-01-Large%20Ratchet%20Turn%20and%20Spin.flac) | wheel_turns |
-| [R29-01-Dig Tunnel with Pick and Shovel](https://archive.org/download/Red_Library_Tools/R29-01-Dig%20Tunnel%20with%20Pick%20and%20Shovel.flac) | hits_coal |
+| [R29-01-Dig Tunnel with Pick and Shovel](https://archive.org/download/Red_Library_Tools/R29-01-Dig%20Tunnel%20with%20Pick%20and%20Shovel.flac) | bagged, hits_coal, stowed_coal |
 
 ### [Red_Library_Trains](https://archive.org/details/Red_Library_Trains)
 
@@ -333,8 +333,8 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [METLCrsh_Large hard metal crash; optical_CS_USC](https://archive.org/download/SSE_Library_METAL/CRASH%20%26%20DEBRIS/METLCrsh_Large%20hard%20metal%20crash%3B%20optical_CS_USC.flac) | boiler_bursts, boom, horn |
 | [METLImpt_Blacksmith hitting anvil with hammer; two_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Blacksmith%20hitting%20anvil%20with%20hammer%3B%20two_CS_USC.flac) | boom, level_up |
-| [METLImpt_Metal barrel being hit with wooden hammer;_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20barrel%20being%20hit%20with%20wooden%20hammer%3B_CS_USC.flac) | hits_iron, radiator_fills |
-| [METLImpt_Metal hits against metal; foley_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20hits%20against%20metal%3B%20foley_CS_USC.flac) | boiler_bursts, boiler_vents, boom, door_gives, drop, dropped_in, hit, hits_iron, joint_open, loaded, radiator_fills, shot_nailer, shot_organ, stoked, uncoupled |
+| [METLImpt_Metal barrel being hit with wooden hammer;_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20barrel%20being%20hit%20with%20wooden%20hammer%3B_CS_USC.flac) | bagged, hits_iron, radiator_fills, stowed_iron |
+| [METLImpt_Metal hits against metal; foley_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20hits%20against%20metal%3B%20foley_CS_USC.flac) | bagged, boiler_bursts, boiler_vents, boom, door_gives, drop, dropped_in, hit, hits_iron, joint_open, loaded, radiator_fills, shot_nailer, shot_organ, stoked, stowed_iron, uncoupled |
 | [METLImpt_Misc metal hitting metal; good tone; bad_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Misc%20metal%20hitting%20metal%3B%20good%20tone%3B%20bad_CS_USC.flac) | boiler_vents, pipe, stamps, valve_opens |
 | [METLMvmt-GIRDERS_Steel girders wrench and tear; creaking metal_CS_USC](https://archive.org/download/SSE_Library_METAL/MOVEMENT/METLMvmt-GIRDERS_Steel%20girders%20wrench%20and%20tear%3B%20creaking%20metal_CS_USC.flac) | boiler_bursts, boiler_warns, depart, lurch, strain |
 
@@ -391,7 +391,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | Recording | Used in |
 | --- | --- |
 | [WOODImpt_Battering ram hits castle door; big wooden_CS_USC](https://archive.org/download/SSE_Library_WOOD/IMPACT/WOODImpt_Battering%20ram%20hits%20castle%20door%3B%20big%20wooden_CS_USC.flac) | door_gives |
-| [WOODImpt_Two people chopping a tree with axes_CS_USC](https://archive.org/download/SSE_Library_WOOD/IMPACT/WOODImpt_Two%20people%20chopping%20a%20tree%20with%20axes_CS_USC.flac) | hits_wood |
+| [WOODImpt_Two people chopping a tree with axes_CS_USC](https://archive.org/download/SSE_Library_WOOD/IMPACT/WOODImpt_Two%20people%20chopping%20a%20tree%20with%20axes_CS_USC.flac) | bagged, emptied, hits_wood, stowed_wood |
 
 ## Albert Murillo, El Agua. El Hielo. Su Sonido.
 
@@ -432,23 +432,23 @@ Created by Kenney (www.kenney.nl). CC0 1.0, stated in the [License.txt](https://
 | [footstep_wood_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/footstep_wood_001.ogg) | floor_step |
 | [footstep_wood_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/footstep_wood_002.ogg) | floor_step |
 | [footstep_wood_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/footstep_wood_003.ogg) | floor_step |
-| [impact_bell_heavy_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_000.ogg) | boom, dropped_in, level_up, menu_confirm, taken, unloads |
-| [impact_bell_heavy_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_001.ogg) | boom, dropped_in, ember_taken, found, taken, unloads |
-| [impact_bell_heavy_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_002.ogg) | boom, dropped_in, ember_taken, found, lamps_catch, taken, unloads |
+| [impact_bell_heavy_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_000.ogg) | bagged, boom, dropped_in, level_up, menu_confirm, taken |
+| [impact_bell_heavy_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_001.ogg) | bagged, boom, dropped_in, ember_taken, found, taken |
+| [impact_bell_heavy_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_002.ogg) | bagged, boom, dropped_in, ember_taken, found, lamps_catch, taken |
 | [impact_glass_medium_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_glass_medium_000.ogg) | knocks |
-| [impact_mining_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_000.ogg) | hits_coal, stoked |
+| [impact_mining_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_000.ogg) | bagged, hits_coal, stoked, stowed_coal |
 | [impact_mining_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_001.ogg) | stoked |
-| [impact_mining_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_002.ogg) | hits_coal, stoked |
+| [impact_mining_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_002.ogg) | bagged, hits_coal, stoked, stowed_coal |
 | [impact_mining_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_003.ogg) | stoked |
-| [impact_mining_004.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_004.ogg) | hits_coal, stoked |
+| [impact_mining_004.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_004.ogg) | bagged, hits_coal, stoked, stowed_coal |
 | [impact_plate_heavy_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_plate_heavy_000.ogg) | boiler_bursts, boom |
 | [impact_plate_heavy_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_plate_heavy_001.ogg) | boiler_bursts, boom, stamps |
 | [impact_plate_heavy_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_plate_heavy_002.ogg) | boiler_bursts, stamps |
 | [impact_plate_heavy_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_plate_heavy_003.ogg) | boom |
 | [impact_wood_heavy_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_heavy_000.ogg) | lost_belonging |
-| [impact_wood_light_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_000.ogg) | breaks, dashes, dropped_in, level_up, menu_confirm, pick_up, taken, unloads |
-| [impact_wood_light_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_001.ogg) | breaks, dropped_in, found, menu_close, menu_confirm, taken, unloads |
-| [impact_wood_light_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_002.ogg) | breaks, chalk, dropped_in, taken, unloads |
+| [impact_wood_light_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_000.ogg) | bagged, breaks, dashes, dropped_in, level_up, menu_confirm, pick_up, taken |
+| [impact_wood_light_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_001.ogg) | bagged, breaks, dropped_in, found, menu_close, menu_confirm, taken |
+| [impact_wood_light_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_002.ogg) | bagged, breaks, chalk, dropped_in, taken |
 | [impact_wood_light_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_003.ogg) | breaks, menu_move |
 | [impact_wood_light_004.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_004.ogg) | breaks |
 | [impact_wood_medium_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_medium_000.ogg) | menu_refuse |
