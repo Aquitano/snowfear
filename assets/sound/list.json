@@ -1309,6 +1309,31 @@
    "loop": false,
    "volume": 0.118,
    "heard": "You bend closer: a rustle of the coat."
+  },
+  {
+   "sound": {
+    "Cue": "LampPasses"
+   },
+   "name": "lamp_passes",
+   "files": [
+    "lamp_passes_1.flac",
+    "lamp_passes_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.535,
+   "heard": "The train passes somebody who stands in a tunnel: a hum that falls, and a breath that goes along."
+  },
+  {
+   "sound": {
+    "Cue": "ThroatOpens"
+   },
+   "name": "throat_opens",
+   "files": [
+    "throat_opens_1.flac"
+   ],
+   "loop": false,
+   "volume": 1.028,
+   "heard": "The tunnel lets go: a long breath out, and air again."
   }
  ]
 }

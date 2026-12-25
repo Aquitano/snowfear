@@ -265,7 +265,7 @@ pub struct Stranger {
 
 /// In front of the side door, and right behind it.
 pub const OUTSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH + 0.7, DOOR_Y + 0.5);
-const INSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y + 0.5);
+pub const INSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y + 0.5);
 /// Closer than this, somebody who only watches comes.
 const WATCHES_UNTIL: f32 = 5.0;
 const DRIVERS_GUN: Gun = Gun::Organ;

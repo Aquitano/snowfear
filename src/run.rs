@@ -11,6 +11,7 @@ use crate::{
     legacy::Legacy,
     rival::Rival,
     stops::Stop,
+    throat::Throat,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
     tryout::Tries,
     visitors::Visitors,
@@ -316,6 +317,9 @@ pub struct Run {
     pub intruder: Option<Intruder>,
     /// What it did last time, so that the next one does something else.
     pub last_haunt: Option<Haunt>,
+    /// The tunnel that does not end, while the train is in it, and the trip on which that was last.
+    pub throat: Option<Throat>,
+    pub swallowed_on: Option<u32>,
     pub belongings: Vec<Belonging>,
     next_id: u32,
     /// Brought home and not put anywhere yet.
@@ -388,6 +392,8 @@ impl Run {
             rival: Rival::new(legacy),
             intruder: None,
             last_haunt: None,
+            throat: None,
+            swallowed_on: None,
             belongings: vec![Belonging {
                 id: 0,
                 kind: Kind::Stove,

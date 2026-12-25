@@ -125,6 +125,14 @@ After the third stop something always gets in, and later about one time in three
 - In a tunnel something with your face can stand in the train. It moves only while you look away.
 - From the third stop on, a stop can have a queue. They wait until somebody comes too close.
 
+## From the middle of a round on
+
+Not more than one at a time of each kind, and some stops of rest between two of the same. Each has a row under "Make something happen".
+
+| Kind | What you notice | What it costs | How to end it |
+| --- | --- | --- | --- |
+| Tunnel, from the fifth stop on | It does not end. The same lamp comes by again and again, with somebody who holds it, each time a step nearer to the side door. The stop comes no closer | The fire burns on. At the fifth time it is aboard, and it moves only while you look away | Go slowly. On the low notch it falls behind, two steps each time, and a train that stands leaves it there too. Driving faster brings it sooner |
+
 ## For testing
 
 The debug build (`mise run play-debug`, `mise run web-debug`) has a page for trying things out behind T and the pause: `src/tryout.rs`. On its title page, 2 starts after four stops with the first gun and the Infirmary won, and with enough in the stores for the radiator of the Armoury. 3 starts with the Armoury won too, scattergun, tin and coat, on a ride on which the other train is already near.

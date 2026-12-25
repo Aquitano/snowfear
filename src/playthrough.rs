@@ -289,6 +289,13 @@ impl Game {
         game
     }
 
+    fn strangers_aboard(&mut self) -> Vec<Breed> {
+        let world = self.0.world_mut();
+        let mut strangers = world.query::<&Stranger>();
+        let aboard = strangers.iter(world).filter(|other| other.aboard);
+        aboard.map(|other| other.breed).collect()
+    }
+
     /// Where everybody stands who is not aboard, and whether somebody can stand there.
     fn strangers_outside(&mut self) -> Vec<(Vec2, bool)> {
         let world = self.0.world_mut();
@@ -577,6 +584,54 @@ fn a_ride_can_go_through_a_tunnel_and_out_again() {
     assert!(game.run().is_lit(0), "the lamps stay on");
     game.wait_until(60.0, |game| darkness(game) == 0.0);
     assert!(matches!(game.run().journey, Journey::Leg { .. }));
+}
+
+/// Drives into a tunnel that does not end.
+fn swallowed() -> Game {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.run().tries.wants_throat = true;
+    let world = game.0.world_mut();
+    world.resource_mut::<Motion>().meet_a_tunnel();
+    game.wait_until(30.0, |game| {
+        game.run().fire.fuel = 100.0;
+        game.run().throat.is_some()
+    });
+    game
+}
+
+#[test]
+fn a_tunnel_without_an_end_lets_a_slow_train_go() {
+    let mut game = swallowed();
+    let left = |game: &mut Game| match game.run().journey {
+        Journey::Leg { left, .. } => left,
+        _ => 0.0,
+    };
+    let before = left(&mut game);
+    game.wait(14.0);
+    assert!(game.run().throat.is_some());
+    assert_eq!(left(&mut game), before, "it gets no closer to the stop");
+    game.run().fire.notch = Notch::Low;
+    game.wait_until(50.0, |game| {
+        game.run().fire.fuel = 100.0;
+        game.run().throat.is_none()
+    });
+    assert!(game.strangers_aboard().is_empty());
+    game.run().fire.notch = Notch::Normal;
+    game.wait_until(60.0, |game| {
+        game.run().fire.fuel = 100.0;
+        game.run().is_docked()
+    });
+}
+
+#[test]
+fn whoever_flees_through_a_tunnel_without_an_end_has_it_aboard() {
+    let mut game = swallowed();
+    game.wait_until(45.0, |game| {
+        game.run().fire.fuel = 100.0;
+        game.run().throat.is_none()
+    });
+    assert_eq!(game.strangers_aboard(), [Breed::Double]);
 }
 
 #[test]
@@ -2578,12 +2633,15 @@ fn everything_can_be_tried_out() {
         let there = game.0.world().resource::<Ground>().stop;
         assert_eq!(there, Some(stop), "the map of that stop");
     }
-    take(&mut game, TryEvent, Try::Fight);
     take(&mut game, TryEvent, Try::Haunt);
-    assert!(game.run().haunt().is_some());
+    let intruder = game.run().intruder;
+    assert!(game.run().haunt().is_some(), "{intruder:?}");
+    take(&mut game, TryEvent, Try::Fight);
     game.run().depart(Stop::Yard);
     take(&mut game, TryEvent, Try::Window);
     assert!(game.run().is_draughty);
+    take(&mut game, TryEvent, Try::Throat);
+    game.wait_until(30.0, |game| game.run().throat.is_some());
     take(&mut game, TryEvent, Try::Rival);
     game.wait_until(30.0, |game| game.run().rival.is_beside());
     take(&mut game, TryEvent, Try::Cold);

@@ -113,6 +113,9 @@ pub enum Cue {
     CopyRises,
     LostBelonging,
     Knocks,
+    /// Somebody with a lamp whom the train passes in a tunnel, and the tunnel that lets go of it.
+    LampPasses,
+    ThroatOpens,
     /// The warmth gauge, when something aboard takes the warmth.
     Ticks,
     GlassBreaks,

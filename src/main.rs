@@ -55,6 +55,7 @@ mod steps;
 mod stops;
 mod strangers;
 mod things;
+mod throat;
 mod traces;
 mod train;
 mod tryout;
@@ -343,6 +344,7 @@ fn lay_out_steps(app: &mut App) {
                     rival::pull_up,
                     rival::tear_up_snow,
                     rival::speak,
+                    throat::go_round,
                     dread::haunt_the_ride,
                     dread::knock,
                     draught::throw_open,
@@ -366,7 +368,7 @@ fn lay_out_steps(app: &mut App) {
             Step,
             (
                 journey::travel.run_if(not(in_state(Screen::Over))),
-                ride::feel_the_rails,
+                (ride::feel_the_rails, throat::show_the_lamp).chain(),
                 (room::arrange_belongings, feed::take_the_blow).chain(),
                 room::swing_lamps,
                 (
