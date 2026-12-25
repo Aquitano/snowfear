@@ -260,14 +260,6 @@ fn rules(app: &mut App) {
 /// Everything that happens in a step. Rules that know only one player are `each` one's own part and
 /// run once for both of them.
 fn lay_out_steps(app: &mut App) {
-    if tryout::IS_IN {
-        app.add_systems(
-            Step,
-            tryout::try_out
-                .run_if(in_state(Screen::Playing))
-                .before(Playing),
-        );
-    }
     let choices = each(app, "choices", || choices::use_choices.into_configs());
     let hands = each(app, "hands", || {
         (
@@ -460,6 +452,15 @@ fn lay_out_steps(app: &mut App) {
                 .chain()
                 .after(Playing),
         );
+    // Last, because it has to come after the page on which one chooses.
+    if tryout::IS_IN {
+        app.add_systems(
+            Step,
+            tryout::try_out
+                .run_if(in_state(Screen::Playing))
+                .before(Playing),
+        );
+    }
 }
 
 /// Both computers forget what they have played before and begin in the same world. Returns what only

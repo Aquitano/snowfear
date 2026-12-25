@@ -5,6 +5,9 @@
 // frames:N is N tenths of a second of the game, however slow the machine is. walk:ds:14 walks one tile
 // every 2.7: ds is +x, wa is -x, as is +y, wd is -y. Pictures go to OUT/shots. Others: tap move click
 // rclick press release hold holdf down up wait fps quit. One call has to stay under 20 s for each step.
+// gate stops the clock of the page, film:N:name:E then plays N frames of a 60th of a second each, takes
+// a picture of every Eth and tells how long the program worked on each, and ungate lets it run again.
+// profile starts to watch where its time goes, profiled:name writes that to OUT/name.cpuprofile.
 // Chrome dies at once on a machine without fonts. A fonts.conf that names assets/fonts helps.
 import {spawn} from "node:child_process"; import {tmpdir} from "node:os"; import {mkdtempSync,rmSync} from "node:fs";
 const [html,port,w="1280",h="720"]=process.argv.slice(2); const S=process.env.OUT??tmpdir();
@@ -40,6 +43,14 @@ const run=async a=>{const [op,x,y,z]=a.split(":");
  else if(op=="press")await down(x,y); else if(op=="release")await up(x,y);
  else if(op=="hold"){await down(x,y);await sleep(z*1000);await up(x,y)}
  else if(op=="shot"){const r=await c("Page.captureScreenshot",{format:"png"});await Bun.write(`${S}/shots/${x}.png`,Buffer.from(r.data,"base64"))}
+ else if(op=="gate")await c("Runtime.evaluate",{expression:`(()=>{if(window.G)return;const P=Performance.prototype,now=P.now,raf=window.requestAnimationFrame;const G=window.G={now,raf,t:performance.now(),q:[]};
+   P.now=function(){return G.t};window.requestAnimationFrame=f=>{G.q.push(f);return G.q.length};
+   G.step=()=>{G.t+=1000/60;const q=G.q;G.q=[];const a=now.call(performance);for(const f of q)f(G.t);return now.call(performance)-a};
+   G.off=()=>{P.now=now;window.requestAnimationFrame=raf;delete window.G;for(const f of G.q)raf.call(window,f)}})()`});
+ else if(op=="film"){const took=[];for(let i=0;i<+x;i++){const r=await c("Runtime.evaluate",{returnByValue:true,awaitPromise:true,expression:"new Promise(r=>{const a=G.now.call(performance);G.step();const c=new MessageChannel();let k=0;c.port1.onmessage=()=>++k<4?c.port2.postMessage(0):r(G.now.call(performance)-a);c.port2.postMessage(0)})"});took.push(Math.round(r.result?.value??-1));if(z&&i%z==0)await run(`shot:${y}${String(i).padStart(3,"0")}`)}return took.join(" ")}
+ else if(op=="profile"){await c("Profiler.enable");await c("Profiler.setSamplingInterval",{interval:500});await c("Profiler.start")}
+ else if(op=="profiled"){const r=await c("Profiler.stop");await Bun.write(`${S}/${x}.cpuprofile`,JSON.stringify(r.profile))}
+ else if(op=="ungate")await c("Runtime.evaluate",{expression:"G.off()"});
  else if(op=="fps"){const r=await c("Runtime.evaluate",{awaitPromise:true,returnByValue:true,expression:"new Promise(r=>{let n=0,t=performance.now();const f=()=>{n++;performance.now()-t>2000?r(n/2):requestAnimationFrame(f)};f()})"});return "fps "+r.result?.value}
  else if(op=="quit"){setTimeout(()=>{p.kill();setTimeout(()=>{rmSync(dir,{recursive:true,force:true});process.exit()},300)},50);return "bye"}
  else return "? "+a};

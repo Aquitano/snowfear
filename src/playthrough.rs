@@ -2784,6 +2784,8 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     let mut run = game.run();
     run.rival = Rival::new(run.legacy).resting();
     run.intruder = None;
+    // No tunnel without an end on the way there.
+    run.swallowed_on = Some(run.trips);
     run.coal = 60;
     run.fire = Fire::burning(200.0);
     game.wait_until(60.0, |game| {
