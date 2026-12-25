@@ -16,6 +16,7 @@ use crate::{
     journey::Motion,
     legacy::Legacy,
     link::{Link, News, Note},
+    lying_fire::LyingFire,
     menu::{Menu, MenuKind},
     mouse::Cursor,
     party::{Party, add_up, use_telephone},
@@ -212,6 +213,7 @@ fn hurry(
     mut run: ResMut<Run>,
     mut motion: ResMut<Motion>,
     mut players: Query<(&mut Player, &mut Pos)>,
+    fires: Query<&Pos, (With<LyingFire>, Without<Player>)>,
 ) {
     let was_docked = run.is_docked();
     // On each ride both sit down for a while, until one of them moves.
@@ -252,6 +254,13 @@ fn hurry(
                 *pos = Pos::new(7.0 + 1.5 * player.who as f32, 7.5, 0.0);
             }
         }
+        // One of them warms their hands for a while.
+        (Journey::Docked(_), _) if stays.0 == 60 * 5 => {
+            let first = players.iter_mut().find(|(player, _)| player.who == 0);
+            if let Some(((_, mut pos), fire)) = first.zip(fires.iter().next()) {
+                pos.tile = fire.tile + Vec2::X * 1.2;
+            }
+        }
         (Journey::Docked(_), _) if stays.0 > 60 * 14 => {
             for (mut player, mut pos) in &mut players {
                 (player.aboard, player.leap) = (true, None);
@@ -261,6 +270,7 @@ fn hurry(
             }
             run.for_each(|run| run.me.fallen = None);
             let to = run.forks[0].stop;
+            run.tries.wants_fire = true;
             run.depart(to);
             // Nobody rests with one of these around, so not on every ride.
             if run.trips % 2 == 1 {

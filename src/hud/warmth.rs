@@ -58,19 +58,19 @@ pub fn show_warmth(
     let whole = limit / run.whole_warmth();
     if *screen.get() != Screen::Playing {
         *watch = Watch {
-            warmth: run.warmth_share(),
+            warmth: run.felt_share(),
             ..default()
         };
         return;
     }
-    let change = run.warmth_share() - watch.warmth;
+    let change = run.felt_share() - watch.warmth;
     if change < -BITE {
         watch.lost_from = watch.warmth;
         watch.bitten = BITE_SHOWS;
     }
     watch.bitten = (watch.bitten - dt).max(0.0);
     if watch.bitten == 0.0 {
-        watch.lost_from = (watch.lost_from - 60.0 * dt).max(run.warmth_share());
+        watch.lost_from = (watch.lost_from - 60.0 * dt).max(run.felt_share());
     }
 
     if own.exposure.ticks != watch.ticks {
@@ -107,8 +107,8 @@ pub fn show_warmth(
     let reading = Reading {
         // The needle falls from mark to mark and does not glide.
         level: match own.exposure.is_drained {
-            true => (whole * run.warmth_share() / 2.0).ceil() as i32 * 2,
-            false => (whole * run.warmth_share()).ceil() as i32,
+            true => (whole * run.felt_share() / 2.0).ceil() as i32 * 2,
+            false => (whole * run.felt_share()).ceil() as i32,
         },
         burnt: (100.0 * (1.0 - whole)).round() as i32,
         limit: limit.round() as i32,
@@ -120,7 +120,7 @@ pub fn show_warmth(
         },
         alarm: watch.ticked > 0.0 || numb && (time.elapsed_secs() * 3.0) as i32 % 2 == 0,
     };
-    watch.warmth = run.warmth_share();
+    watch.warmth = run.felt_share();
     if watch.drawn != Some(reading) {
         watch.drawn = Some(reading);
         let _ = images.insert(picture.image.id(), reading.draw());

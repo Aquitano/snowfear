@@ -156,6 +156,8 @@ pub struct Person {
     pub fallen: Option<Ending>,
     /// What sits on their back.
     pub rider: Option<Rider>,
+    /// How much warmer than they are a fire that lies makes them feel, out of 100.
+    pub lie: f32,
 }
 
 impl Default for Person {
@@ -176,6 +178,7 @@ impl Default for Person {
             is_out: false,
             fallen: None,
             rider: None,
+            lie: 0.0,
         }
     }
 }
@@ -332,6 +335,8 @@ pub struct Run {
     pub swallowed_on: Option<u32>,
     /// The trip on which something last got on somebody's back.
     pub ridden_on: Option<u32>,
+    /// The trip on which a fire last lied to somebody.
+    pub lured_on: Option<u32>,
     pub belongings: Vec<Belonging>,
     next_id: u32,
     /// Brought home and not put anywhere yet.
@@ -410,6 +415,7 @@ impl Run {
             throat: None,
             swallowed_on: None,
             ridden_on: None,
+            lured_on: None,
             belongings: vec![Belonging {
                 id: 0,
                 kind: Kind::Stove,
