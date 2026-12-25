@@ -740,10 +740,12 @@ pub fn fly_bullets(
     let dt = time.delta_secs().min(0.05);
     *quiet = (*quiet - dt).max(0.0);
     let turn = run.turn();
+    let mut lies = [false; 2];
+    run.for_each(|run| lies[run.turn()] = run.me.fallen.is_some());
     let in_order = bullets.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
     for (entity, mut bullet, mut pos) in in_order {
         // The one it can hit is the one closest to it.
-        let Some((mut player, at)) = nearest_to(&mut players, bullet.at) else {
+        let Some((mut player, at)) = nearest_to(&mut players, lies, bullet.at) else {
             break;
         };
         run.turn_to(player.who);
@@ -845,14 +847,16 @@ pub fn fly_bullets(
     run.turn_to(turn);
 }
 
-/// Whoever of the two is closest to a place.
+/// Whoever of the two still stands and is closest to a place.
 fn nearest_to<'a>(
     players: &'a mut Query<(&mut Player, &Pos), Without<Bullet>>,
+    lies: [bool; 2],
     to: Vec2,
 ) -> Option<(Mut<'a, Player>, &'a Pos)> {
     let away = |pos: &Pos| pos.tile.distance(to);
     players
         .iter_mut()
+        .filter(|(player, _)| !lies[player.who])
         .min_by(|(a, at_a), (b, at_b)| away(at_a).total_cmp(&away(at_b)).then(a.who.cmp(&b.who)))
 }
 

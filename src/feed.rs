@@ -93,22 +93,18 @@ pub struct Feeding {
     wait: f32,
     /// Seconds for which whoever has clicked once for each piece may click once too often.
     rests: f32,
-    /// Has got its last piece and waits for the bang, whatever the key does.
-    done: Vec<Socket>,
 }
+
+/// Has got its last piece and waits for the bang. Everything holds still, for both players.
+#[derive(Resource, Default)]
+pub struct Done(pub Vec<Socket>);
 
 impl Feeding {
     fn let_go(&mut self) {
         *self = Self {
-            done: std::mem::take(&mut self.done),
             rests: self.rests,
             ..default()
         };
-    }
-
-    /// The last piece is in, and everything holds still.
-    pub fn waits_for_the_bang(&self) -> bool {
-        !self.done.is_empty()
     }
 
     /// The last piece has just been thrown, and the thing has its moment.
@@ -449,16 +445,16 @@ pub fn finish(
     mut radio: MessageWriter<Radio>,
     mut chance: ResMut<Chance>,
     mut shows: MessageWriter<ShowsOff>,
-    mut feeding: ResMut<Feeding>,
+    mut done: ResMut<Done>,
 ) {
     for Finished(socket) in finished.read() {
-        feeding.done.push(*socket);
+        done.0.push(*socket);
         effects.freeze(HOLDS_STILL);
     }
     if effects.freeze > 0 {
         return;
     }
-    for socket in std::mem::take(&mut feeding.done) {
+    for socket in std::mem::take(&mut done.0) {
         let mut embers = 2;
         let at = match socket {
             Socket::Thing(id) => {
@@ -638,20 +634,4 @@ pub fn show_off(
         }
         false
     });
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn what_is_done_outlasts_the_key() {
-        let mut feeding = Feeding {
-            streak: 3,
-            done: vec![Socket::Radiator],
-            ..default()
-        };
-        feeding.let_go();
-        assert_eq!((feeding.streak, feeding.done.len()), (0, 1));
-    }
 }

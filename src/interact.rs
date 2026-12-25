@@ -676,6 +676,8 @@ pub fn use_target(
         }
         Action::StepOut => {
             player.aboard = false;
+            // The other one could drive off in this same step.
+            run.me.is_out = true;
             player.facing = Vec2::X;
             pos.tile = Vec2::new(TRAIN_WIDTH + 0.7, DOOR_Y);
             cues.write(by(Cue::StepOut));

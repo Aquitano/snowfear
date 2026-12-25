@@ -7,7 +7,7 @@ use crate::{
     controls::{Button, Controls},
     dread::{Dread, Face},
     effects::{Banner, Effects, Say},
-    feed::Feeding,
+    feed::{Done, Feeding},
     fire::Notch,
     ground::Ground,
     haunt::{Haunt, Stolen},
@@ -540,7 +540,7 @@ pub fn reset(
     mut effects: ResMut<Effects>,
     mut banner: ResMut<Banner>,
     mut dread: ResMut<Dread>,
-    mut feeding: ResMut<Feeding>,
+    (mut feeding, mut done): (ResMut<Feeding>, ResMut<Done>),
     (mut menu, mut other): (ResMut<Menu>, ResMut<Other>),
     mut outlook: ResMut<Outlook>,
     mut message: ResMut<Message>,
@@ -559,6 +559,7 @@ pub fn reset(
     *banner = Banner::default();
     *dread = Dread::default();
     *feeding = Feeding::default();
+    done.0.clear();
     *motion = Motion {
         speed: TOP_SPEED,
         stop_offset: STOP_APPEARS_AT + 1.0,

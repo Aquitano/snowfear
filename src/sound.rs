@@ -14,14 +14,13 @@ use serde::Deserialize;
 use crate::{
     arms::Gun,
     cold::Warms,
-    feed::Feeding,
+    feed::Done,
     flare::BurningFlare,
     ground::Ground,
     interact::Action,
     intro::Opening,
     iso::Pos,
     journey::Motion,
-    menu::Menu,
     own::Own,
     run::{Run, Screen},
     sky::daylight,
@@ -223,10 +222,10 @@ fn warm_up(mut speaker: NonSendMut<Speaker>, mut done: Local<usize>) {
 fn play(
     mut speaker: NonSendMut<Speaker>,
     mut director: Local<Director>,
-    (volume, time): (Res<Volume>, Res<Time<Real>>),
-    (screen, own, menu, opening): (Res<State<Screen>>, Res<Own>, Res<Menu>, Res<Opening>),
+    (volume, time, pictures): (Res<Volume>, Res<Time<Real>>, Res<Time<Virtual>>),
+    (screen, own, opening): (Res<State<Screen>>, Res<Own>, Res<Opening>),
     (run, motion, ground): (Res<Run>, Res<Motion>, Res<Ground>),
-    (mood, focus, outlook, feeding): (Res<Mood>, Res<Focus>, Res<Outlook>, Res<Feeding>),
+    (mood, focus, outlook, done): (Res<Mood>, Res<Focus>, Res<Outlook>, Res<Done>),
     (mut cues, mut cues_elsewhere): (MessageReader<By>, MessageReader<CueAt>),
     stove: Query<(&Pos, &Action)>,
     warm: Query<(&Pos, Has<BurningFlare>), With<Warms>>,
@@ -254,11 +253,11 @@ fn play(
             .map(|(pos, _)| pos.tile)
     };
     let scene = Scene {
-        paused: menu.stops_the_world(),
+        paused: pictures.is_paused(),
         asleep: match screen.get() {
             Screen::Over => 0.7,
             // Even the train is silent before the bang.
-            _ if feeding.waits_for_the_bang() => 1.0,
+            _ if !done.0.is_empty() => 1.0,
             _ => mood.fade,
         },
         aboard,

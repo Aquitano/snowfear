@@ -187,6 +187,7 @@ fn rules(app: &mut App) {
         .init_resource::<Creatures>()
         .init_resource::<dread::Dread>()
         .init_resource::<feed::Feeding>()
+        .init_resource::<feed::Done>()
         .init_resource::<loot::Chance>()
         .init_resource::<ground::Ground>()
         .init_resource::<hud::Message>()

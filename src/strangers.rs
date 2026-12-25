@@ -211,7 +211,7 @@ impl Leap {
     /// Goes on, and returns where that is and whether it is over.
     pub fn go_on(&mut self, dt: f32) -> (Pos, bool) {
         self.at = (self.at + dt / self.seconds).min(1.0);
-        let up = (self.at * std::f32::consts::PI).sin() * Self::HIGHEST;
+        let up = ops::sin(self.at * std::f32::consts::PI) * Self::HIGHEST;
         let pos = Pos {
             tile: self.from.lerp(self.to, self.at),
             height: FLOOR + up,

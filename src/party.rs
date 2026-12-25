@@ -48,8 +48,8 @@ pub struct Party {
 enum Contact {
     #[default]
     Alone,
-    /// Waits for somebody, or for an answer.
-    Calling(Link),
+    /// Waits for somebody, or for an answer, to play as the first or the second one.
+    Calling(Link, usize),
     Together(Friend),
 }
 
@@ -86,27 +86,20 @@ impl Party {
         self.news.clear();
     }
 
-    fn is_calling(&self) -> bool {
-        matches!(self.contact, Contact::Calling(_))
-    }
-
     pub fn host(&mut self, seed: u64) {
-        self.me = 0;
-        self.contact = Contact::Calling(Link::host(seed));
+        self.contact = Contact::Calling(Link::host(seed), 0);
         self.news = "Making a code ...".into();
     }
 
     pub fn join(&mut self, code: &str) {
-        self.me = 1;
-        self.contact = Contact::Calling(Link::join(code.into()));
+        self.contact = Contact::Calling(Link::join(code.into()), 1);
         self.news = "Looking for your friend ...".into();
     }
 
     /// Waits at the end of a link that somebody else has made.
     #[cfg(test)]
     pub fn call(&mut self, me: usize, link: Link) {
-        self.me = me;
-        self.contact = Contact::Calling(link);
+        self.contact = Contact::Calling(link, me);
     }
 
     #[cfg(test)]
@@ -275,7 +268,7 @@ impl Party {
         loop {
             let link = match &mut self.contact {
                 Contact::Alone => return,
-                Contact::Calling(link) => link,
+                Contact::Calling(link, _) => link,
                 Contact::Together(friend) => &mut friend.link,
             };
             let Some(news) = link.hear() else { break };
@@ -312,17 +305,24 @@ impl Party {
         }
     }
 
+    fn break_off(&mut self, why: &str, world: &mut World) {
+        self.leave(why);
+        world.resource_mut::<NextState<Screen>>().set(Screen::Title);
+    }
+
     fn read(&mut self, note: Note, world: &mut World) {
+        const BROKEN: &str = "The connection is broken. Call again.";
         if let Note::Start { seed, delay } = note
-            && self.is_calling()
-            && let Contact::Calling(link) = std::mem::take(&mut self.contact)
+            && matches!(self.contact, Contact::Calling(..))
+            && let Contact::Calling(link, me) = std::mem::take(&mut self.contact)
         {
+            self.me = me;
             self.begin(link, delay.min(LONGEST_DELAY));
             self.has_met = Some(seed);
             return;
         }
         let Contact::Together(friend) = &mut self.contact else {
-            return;
+            return self.break_off(BROKEN, world);
         };
         match note {
             Note::Keys { deeds, in_store } => {
@@ -330,19 +330,17 @@ impl Party {
                 friend.in_store_there = in_store as usize;
             }
             Note::Sum { step, sum } => friend.sums[1].push_back((step, sum)),
-            _ => {}
+            // Whoever says anything else now is not our game.
+            _ => return self.break_off(BROKEN, world),
         }
         if friend.coming[1 - self.me].len().max(friend.sums[1].len()) > MOST_IN_STORE {
-            self.leave("The connection is broken. Call again.");
-            world.resource_mut::<NextState<Screen>>().set(Screen::Title);
-            return;
+            return self.break_off(BROKEN, world);
         }
         while let [Some(here), Some(there)] = [friend.sums[0].front(), friend.sums[1].front()] {
             if here != there {
                 error!("The worlds are different after step {}", here.0);
-                self.leave("Your two trains are no longer the same. Call again.");
-                world.resource_mut::<NextState<Screen>>().set(Screen::Title);
-                return;
+                return self
+                    .break_off("Your two trains are no longer the same. Call again.", world);
             }
             friend.sums.iter_mut().for_each(|sums| {
                 sums.pop_front();

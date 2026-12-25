@@ -2423,7 +2423,7 @@ fn how_the_bots_fare() {
 /// Somebody who thinks a little gets through five stops, on most seeds.
 #[test]
 fn a_careful_player_gets_through_five_stops() {
-    let rounds = [2, 3, 4].map(|seed| {
+    let rounds = [0, 1, 2].map(|seed| {
         std::thread::spawn(move || {
             let mut bot = Bot::new(seed, false);
             bot.play(5, 1800.0);

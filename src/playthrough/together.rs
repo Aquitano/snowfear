@@ -15,7 +15,7 @@ use crate::{
     link::{Link, News, Note},
     menu::{Menu, MenuKind},
     mouse::Cursor,
-    party::{Party, add_up},
+    party::{Party, add_up, use_telephone},
     player::Player,
     rival::Phase,
     run::{Ending, Journey, Loot, Run, Screen},
@@ -562,6 +562,32 @@ fn a_ride_passes_fast_only_while_both_rest_also_on_a_slow_line() {
     assert!(pair.are_together());
 }
 
+/// The one who sits down last still has the button down when time begins to run.
+#[test]
+fn both_sit_down_with_a_click_and_stay_there() {
+    let mut pair = Pair::playing();
+    pair.both(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.fire = crate::fire::Fire::burning(50.0);
+        run.journey = Journey::Leg {
+            to: crate::stops::Stop::Post,
+            left: 33.0,
+        };
+    });
+    pair.put(0, Vec2::new(2.6, 1.6), FLOOR, true);
+    pair.put(1, Vec2::new(2.6, 2.4), FLOOR, true);
+    pair.wait(1.0);
+    let table = crate::train::FIXTURES.iter();
+    let table = table
+        .filter(|it| it.action == Some(crate::interact::Action::RouteTable))
+        .map(|it| it.at.tile)
+        .next();
+    for who in [1, 0] {
+        pair.work(who, table.unwrap(), FLOOR, 0.4);
+    }
+    assert!(pair.run(0).is_resting && pair.run(1).is_resting);
+}
+
 #[test]
 fn the_lever_waits_for_the_other_one_and_coal_in_either_bag_is_coal() {
     let mut pair = Pair::playing();
@@ -665,6 +691,66 @@ fn the_other_train_takes_nobody_whose_friend_is_at_home() {
     assert_eq!(pair.run(0).ending, None);
     assert_eq!(pair.run(1).me.fallen, Some(Ending::CarriedOff));
     assert!(!pair.run(0).waits_for_mate(), "at the door");
+}
+
+#[test]
+fn whoever_joins_can_hang_up_as_long_as_nobody_answers() {
+    let mut guest = computer(SMOOTH);
+    guest.add_systems(Update, use_telephone.before(crate::party::keep_in_touch));
+    (0..5).for_each(|_| guest.update());
+    let (link, _notes, _tell) = Link::loose();
+    let world = guest.world_mut();
+    world.resource_mut::<Party>().call(1, link);
+    world.resource_mut::<Menu>().open(MenuKind::Call);
+    (0..20).for_each(|_| guest.update());
+    assert_eq!(
+        guest.world().resource::<Menu>().kind,
+        Some(MenuKind::Call),
+        "the page stays"
+    );
+    let mut keys = guest.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.press(KeyCode::Enter);
+    (0..5).for_each(|_| guest.update());
+    assert!(guest.world().resource::<Party>().is_alone());
+}
+
+#[test]
+fn nobody_goes_on_with_somebody_who_says_what_the_game_never_says() {
+    let mut pair = Pair::playing();
+    pair.ends[0].1.send(News::Note(Note::Ping)).unwrap();
+    pair.tick();
+    assert!(!pair.computers[0].world().resource::<Party>().is_together());
+}
+
+#[test]
+fn nobody_drives_off_in_the_step_in_which_the_other_one_goes_out() {
+    let mut pair = Pair::playing();
+    pair.both(|world| {
+        world.resource_mut::<Run>().journey = Journey::Docked(crate::stops::Stop::Post);
+    });
+    pair.clear_the_deck();
+    pair.put(0, Vec2::new(TRAIN_WIDTH - 0.8, 7.2), FLOOR, true);
+    pair.wait(0.5);
+    let is_aboard = |pair: &mut Pair| {
+        let world = pair.computers[1].world_mut();
+        let mut players = world.query::<&Player>();
+        players.iter(world).all(|player| player.aboard)
+    };
+    let door = Vec2::new(TRAIN_WIDTH, crate::train::DOOR_Y);
+    let world = pair.computers[0].world_mut();
+    world.insert_resource(Cursor::at(project(door, FLOOR + 9.0)));
+    pair.wait(0.1);
+    let mut buttons = pair.computers[0]
+        .world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>();
+    buttons.press(MouseButton::Left);
+    let mut ticks = 0;
+    while is_aboard(&mut pair) {
+        pair.tick();
+        ticks += 1;
+        assert!(ticks < 60, "nobody went out");
+    }
+    assert!(pair.run(1).waits_for_mate());
 }
 
 #[test]
