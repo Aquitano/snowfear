@@ -106,6 +106,17 @@ At 0.3 for each car nobody of six got through with two of them.
 
 The bot goes out twice at each stop, takes any way it is offered, never switches a car off, leaves the crates in the cars alone and burns wood only once the fire is out. People can do all of that better. The halt, the cold store and the yard have 10 to 22 coal, the weather post and the timber camp 1 to 4, but the timber camp has more than 100 wood, and three of those are one coal. `cargo test cars_eat -- --ignored --nocapture` prints all of it.
 
+## Stops with something of their own
+
+The route table offers places nobody has been to in this round as long as there are any.
+
+| Stop | What it has | How one plays with it | Off the way |
+| --- | --- | --- | --- |
+| Signal box | Hardly any daylight. A switch in the relay room lights four floodlights for 42 s | Nobody goes into that light, but everybody has seen it and waits at its edge. The lamps go out one after the other, the furthest from the track first. After that the switch works again | A hut in the far corner, outside the light |
+| Frozen lake | A ship in the ice, open on the side of the lake and with a stuck door at the other end | The ice carries 5 things in the bag. With more it cracks, and a full bag gets over once without a stop. In the water one loses 24 warmth and 3 things. A hole freezes over in 18 s. The brute breaks in too. The path along the far shore always carries | A locker on the ice behind the hull |
+| Dead express | Two cars full of seats, and the luggage in front | Some of the passengers only sleep. Blows one after the other, a dash or a shot wake those who are near. They stir and breathe before that. The door of the luggage car can be broken from outside, which is loud | The guard's van, its door on the far side |
+| Bell village | A bell tower in the middle of three houses | Everybody at the stop goes to the bell and stays there for 20 s, unless somebody is right in front of them or hits them | A locker behind the long house |
+
 ## The flare
 
 At the second stop a flare already burns over loose cargo, and three strangers wait around it. They do not step into its light. Three more flares lie there. When it goes out after 75 seconds, they come.
