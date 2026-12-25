@@ -24,7 +24,7 @@ use crate::{
     run::{Ending, Journey, Loot, Run},
     sound::{By, Cue, CueAt, by},
     strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
-    train::{CAR_PITCH, DOOR_Y, Kind, TRAIN_WIDTH, car_start},
+    train::{CAR_LENGTH, CAR_PITCH, DOOR_Y, Kind, TRAIN_WIDTH, car_at, car_start},
     turns::{Away, Others},
     view::{Focus, Glow, Halo, Outlook},
 };
@@ -1045,8 +1045,14 @@ const LEAPS_FROM: f32 = 2.0;
 
 /// Whether somebody could jump over from here now, and to where.
 pub fn leap_from(run: &Run, aboard: bool, at: Vec2) -> Option<Vec2> {
-    let home = Vec2::new(TRAIN_WIDTH - 0.7, DOOR_Y);
-    let there = Vec2::new(DECK_X + 0.6, DOOR_Y);
+    let car = car_at(at.y);
+    if car >= run.rival.cars {
+        return None;
+    }
+    let y =
+        at.y.clamp(car_start(car) + 0.6, car_start(car) + CAR_LENGTH - 0.6);
+    let home = Vec2::new(TRAIN_WIDTH - 0.7, y);
+    let there = Vec2::new(DECK_X + 0.6, y);
     let (from, to) = if aboard { (home, there) } else { (there, home) };
     (run.rival.is_beside() && at.distance(from) < LEAPS_FROM).then_some(to)
 }
@@ -1072,6 +1078,23 @@ mod tests {
         assert!(!hunts[..FIRST_AFTER as usize].contains(&true));
         let visits = hunts.iter().filter(|hunts| **hunts).count();
         assert!((2..=3).contains(&visits), "{hunts:?}");
+    }
+
+    #[test]
+    fn somebody_can_jump_from_any_shared_car() {
+        let mut run = Run::new(1, Legacy::default());
+        run.rival.phase = Some(Phase::Beside(0.0));
+        run.rival.cars = 2;
+
+        let second_car = Vec2::new(TRAIN_WIDTH - 0.4, 17.5);
+        assert_eq!(
+            leap_from(&run, true, second_car),
+            Some(Vec2::new(DECK_X + 0.6, second_car.y))
+        );
+        assert_eq!(
+            leap_from(&run, true, Vec2::new(TRAIN_WIDTH - 0.4, 27.5)),
+            None
+        );
     }
 
     #[test]
