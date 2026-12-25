@@ -24,19 +24,21 @@ The code is a secret for one evening: whoever has it first is your friend. There
 
 Both computers run the whole game and tell each other nothing but keys, buttons and where the pointer is, in eighths of a pixel. A step happens when both know what the other one does in it. A key counts a few steps after it was pressed, at least 3, which is a twentieth of a second. While both rest, a key counts for eight steps, because no line is fast enough for one each. Once a second they compare what their worlds add up to, and part if it differs.
 
-Most rules know only one player. They run once for each of the two, one after the other (`src/turns.rs`). While it is somebody's turn, their person is `run.me`, their `Controls`, `Menu`, `Aim` and `Feeding` lie in the usual resources, and `Single<&Player>` finds them, because the other one is `Away`.
+Most rules know only one player. They run once for each of them, one after the other (`src/turns.rs`). While it is somebody's turn, their person is `run.me`, their `Controls`, `Menu`, `Aim` and `Feeding` lie in the usual resources, and `Single<&Player>` finds them, because the others are `Away`.
+
+Inside a round everything counts seats and not two players. A seat has a number from 0 to 3 (`run::SEATS`) and keeps it for the whole round. `run.taken()` gives the numbers of those who play, `run.people()` and `run.others()` the persons, `run.person(who)` one of them, and `turns::Others` what they have on their keys and pages. `Party::seats` says who sits down for the next round. The connection and the words on the screen still know two (`docs/handoff/four-players.md`, parts 2 and 3).
 
 When you add a rule:
 
 - If it is about one player, put it into one of the `each(...)` lists in `src/main.rs` and write it as if there was only one.
-- Otherwise put it straight into `Step`. There are two players then, so ask with a `Query`, and call `run.turn_to(who)` before you touch `run.me`. Turn back at the end.
+- Otherwise put it straight into `Step`. There are several players then, so ask with a `Query`, and call `run.turn_to(who)` before you touch `run.me`. Turn back at the end.
 - It takes its time from the step, reads `Controls`, and draws lots from `Run::rng` or `Chance`.
-- It must not depend on the order in which a query gives its entities, nor on the number of an entity. Sort with `by_place`.
+- It must not depend on the order in which a query gives its entities, nor on the number of an entity. Sort with `by_place`, and players by their seat. That counts for sums as well: three numbers do not always add up to the same in another order.
 - It must not depend on the player at this computer. `Own`, `Focus`, the window and `Effects::here` are for the picture and the sound.
 - For `exp`, `sin` and the like use `bevy::math::ops`. The ones of the standard library differ from system to system.
 - Nothing that a rule waits for may be counted in `src/hud`. A banner meant for one of you says so with `is_only_for`, but its time runs for both.
 
-The test `two_computers_stay_in_the_same_world` looks for mistakes in that with random keys, different frame rates, a slow line and one computer that has played alone before.
+The test `two_computers_stay_in_the_same_world` looks for mistakes in that with random keys, different frame rates, a slow line and one computer that has played alone before. `three_and_four_stay_in_the_same_world_as_well` does it with more of them, but without a line between them: their keys lie on one table (`party::Table`).
 
 To try it on one computer, open the game twice. `SNOWFEAR_RELAYS` names the address of another list of relays. Both computers need it then.
 

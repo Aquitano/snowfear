@@ -1,6 +1,6 @@
 # Up to four on the train
 
-Plan of 2026-12-25, reviewed once by Fable. Nothing of it is built. Thomas asked for it after two could play: "plan it for up to 4 players".
+Plan of 2026-12-25, reviewed once by Fable. Part 1 is built. Thomas asked for it after two could play: "plan it for up to 4 players".
 
 ## What it is like
 - One code for the whole evening. The host makes it, and up to three friends join with it, one after the other. The title says who is here.
@@ -15,6 +15,15 @@ The lockstep stays: every computer runs the whole game, and only keys go over th
 Most rules know only one player and run once for each (`src/turns.rs`). They need no change for four. What does need one is below, and it is the whole list.
 
 ## 1. Seats instead of "me and the other one" (first, alone, no new behaviour)
+Built. What the other parts build on:
+
+- `Run`: `taken()` (numbers of the taken seats, the one place that counts them), `players()`, `person(who)`, `people()`, `others()`, `skins()`, `skin()`, `driver`, `seat(skins)` for a new round, `leave(who)` for whoever is gone.
+- `turns::Others`: `of(&run)` for the pages and keys of everybody but whoever is on turn, `all()` for every seat.
+- `Party`: `seats()` says who sits down for the next round, `next()` gives the `Deeds` of every seat. For part 2 these two are the seam. `party::Table` stands for the connection in tests and can go once three computers can really meet.
+- `Own::others`: where the others are, by seat. `hud/friend.rs` has one label for all of them, for whoever lies there first.
+
+`run.leave(who)` only empties the seat. Their figure, bag and the core are left for part 2, and so are the questions under "After somebody has left".
+
 Everything about one player gets a seat from 0 to 3. A seat keeps its number for the whole round, also when others leave, so an empty one is `None` and nothing moves up.
 
 | Where | Today | Then |

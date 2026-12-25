@@ -17,7 +17,7 @@ use crate::{
     link::{LONGEST_DELAY, Link, News, Note},
     menu::{Menu, MenuKind},
     player::Player,
-    run::{Run, Screen},
+    run::{Run, SEATS, Screen},
     steps::PER_SECOND,
     strangers::Stranger,
 };
@@ -51,6 +51,55 @@ enum Contact {
     /// Waits for somebody, or for an answer, to play as the first or the second one.
     Calling(Link, usize),
     Together(Friend),
+    #[cfg(test)]
+    AtTheTable(Table),
+}
+
+/// Stands for the connection between more than two, as long as there is none: the keys of everybody
+/// lie on one table, and there is a row for each computer from which it takes them.
+#[cfg(test)]
+#[derive(Clone)]
+pub struct Table {
+    players: usize,
+    rows: std::sync::Arc<std::sync::Mutex<Vec<[VecDeque<Deeds>; SEATS]>>>,
+    steps: u32,
+}
+
+#[cfg(test)]
+impl Table {
+    pub fn set_for(players: usize, delay: usize) -> Self {
+        let nothing = VecDeque::from(vec![Deeds::default(); delay]);
+        let row = std::array::from_fn(|_| nothing.clone());
+        Self {
+            players,
+            rows: std::sync::Arc::new(std::sync::Mutex::new(vec![row; players])),
+            steps: 0,
+        }
+    }
+
+    /// The others press nothing for ever.
+    pub fn with_nobody_else(self) -> Self {
+        for row in self.rows.lock().unwrap().iter_mut() {
+            for keys in &mut row[1..] {
+                keys.resize(10_000, Deeds::default());
+            }
+        }
+        self
+    }
+
+    fn next(&mut self, me: usize, here: impl FnOnce() -> Deeds) -> Option<[Deeds; SEATS]> {
+        let mut rows = self.rows.lock().unwrap();
+        if rows[me][..self.players].iter().any(VecDeque::is_empty) {
+            return None;
+        }
+        let deeds = here();
+        rows.iter_mut().for_each(|row| row[me].push_back(deeds));
+        self.steps += 1;
+        Some(std::array::from_fn(|who| match who < self.players {
+            true => rows[me][who].pop_front().unwrap_or_default(),
+            false => Deeds::default(),
+        }))
+    }
 }
 
 struct Friend {
@@ -71,7 +120,12 @@ impl Party {
     }
 
     pub fn is_together(&self) -> bool {
-        matches!(self.contact, Contact::Together(_))
+        match self.contact {
+            Contact::Together(_) => true,
+            #[cfg(test)]
+            Contact::AtTheTable(_) => true,
+            _ => false,
+        }
     }
 
     /// What the title says about it.
@@ -102,10 +156,19 @@ impl Party {
         self.contact = Contact::Calling(link, me);
     }
 
+    /// Everybody meets without a line between them.
+    #[cfg(test)]
+    pub fn sit_at(&mut self, table: Table, me: usize, seed: u64) {
+        self.me = me;
+        self.contact = Contact::AtTheTable(table);
+        self.has_met = Some(seed);
+    }
+
     #[cfg(test)]
     pub fn steps(&self) -> u32 {
         match &self.contact {
             Contact::Together(friend) => friend.steps,
+            Contact::AtTheTable(table) => table.steps,
             _ => 0,
         }
     }
@@ -137,11 +200,29 @@ impl Party {
         self.news.clear();
     }
 
-    /// What both do in the next step, or nothing if that is not known yet. Takes the keys of the
-    /// player here only if the step happens.
-    pub fn next(&mut self, here: impl FnOnce() -> Deeds) -> Option<[Deeds; 2]> {
-        let Contact::Together(friend) = &mut self.contact else {
-            return Some([here(), Deeds::default()]);
+    /// Which seats are taken in the next round.
+    pub fn seats(&self) -> [bool; SEATS] {
+        let players = match &self.contact {
+            Contact::Together(_) => 2,
+            #[cfg(test)]
+            Contact::AtTheTable(table) => table.players,
+            _ => 1,
+        };
+        std::array::from_fn(|who| who < players)
+    }
+
+    /// What everybody does in the next step, by their seats, or nothing if that is not known yet. Takes
+    /// the keys of the player here only if the step happens.
+    pub fn next(&mut self, here: impl FnOnce() -> Deeds) -> Option<[Deeds; SEATS]> {
+        let mut all = [Deeds::default(); SEATS];
+        let friend = match &mut self.contact {
+            Contact::Together(friend) => friend,
+            #[cfg(test)]
+            Contact::AtTheTable(table) => return table.next(self.me, here),
+            _ => {
+                all[0] = here();
+                return Some(all);
+            }
         };
         let (me, other) = (self.me, 1 - self.me);
         let theirs = friend.coming[other].pop_front()?;
@@ -152,9 +233,9 @@ impl Party {
             in_store: friend.coming[other].len() as u32,
         });
         friend.steps += 1;
-        let mut both = [theirs; 2];
-        both[me] = friend.coming[me].pop_front().unwrap_or_default();
-        Some(both)
+        all[other] = theirs;
+        all[me] = friend.coming[me].pop_front().unwrap_or_default();
+        Some(all)
     }
 
     /// Whoever is ahead of the other one goes a little slower. Otherwise they would run into the end
@@ -268,6 +349,8 @@ impl Party {
         loop {
             let link = match &mut self.contact {
                 Contact::Alone => return,
+                #[cfg(test)]
+                Contact::AtTheTable(_) => return,
                 Contact::Calling(link, _) => link,
                 Contact::Together(friend) => &mut friend.link,
             };

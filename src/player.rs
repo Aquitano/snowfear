@@ -122,7 +122,9 @@ const LEAP_SECONDS: f32 = 0.42;
 const COAT_TAKES: f32 = 0.8;
 
 pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
-    let stance = Stance::of(run.skins[0]);
+    // Two beside each other, and the next two beside them.
+    let place = UVec2::new(run.turn() as u32 / 2, run.turn() as u32 % 2).as_vec2();
+    let stance = Stance::of(run.skin());
     let player = commands
         .spawn((
             crate::InRun,
@@ -133,7 +135,7 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
             Target::default(),
             Exposure::default(),
             Treads::default(),
-            Pos::new(1.5, 1.8 + 1.2 * run.turn() as f32, FLOOR),
+            Pos::new(1.5 + place.x, 1.8 + 1.2 * place.y, FLOOR),
             Layer::Train,
             art.sprite(stance.look()),
             stance,

@@ -84,7 +84,7 @@ pub struct Banner {
     pub is_bad: bool,
     /// Says where one is. Smaller, higher up, and gone as soon as something hunts the player.
     pub is_place: bool,
-    /// Without somebody it is for both players.
+    /// Without somebody it is for everybody.
     only_for: Option<usize>,
     pub left: f32,
 }

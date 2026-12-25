@@ -19,7 +19,7 @@ use crate::{
     mouse::Aim,
     player::{Player, direction_index, hurt},
     room::Item as Standing,
-    run::{Loot, Run, Toll},
+    run::{Loot, Run, SEATS, Toll},
     salvage::{PANEL_WOOD, Panel},
     sound::{By, Cue, CueAt, by},
     strangers::{BLACK_BLOOD, Stranger},
@@ -653,7 +653,7 @@ pub fn shoot(
     }
     let is_third = run.has(Perk::Nerves) && trigger.shots.is_multiple_of(3);
     let barrel = held.barrel();
-    let muzzle = muzzle(&figures, run.skins[0], gun, *pos, player.facing);
+    let muzzle = muzzle(&figures, run.skin(), gun, *pos, player.facing);
     for pellet in 0..shape.pellets {
         let even = match shape.pellets {
             1 => 0.0,
@@ -779,7 +779,7 @@ pub fn fly_bullets(
     let dt = time.delta_secs().min(0.05);
     *quiet = (*quiet - dt).max(0.0);
     let turn = run.turn();
-    let mut lies = [false; 2];
+    let mut lies = [false; SEATS];
     run.for_each(|run| lies[run.turn()] = run.me.fallen.is_some());
     let in_order = bullets.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
     for (entity, mut bullet, mut pos) in in_order {
@@ -891,10 +891,10 @@ pub fn fly_bullets(
     run.turn_to(turn);
 }
 
-/// Whoever of the two still stands and is closest to a place.
+/// Whoever still stands and is closest to a place.
 fn nearest_to<'a>(
     players: &'a mut Query<(&mut Player, &Pos), Without<Bullet>>,
-    lies: [bool; 2],
+    lies: [bool; SEATS],
     to: Vec2,
 ) -> Option<(Mut<'a, Player>, &'a Pos)> {
     let away = |pos: &Pos| pos.tile.distance(to);

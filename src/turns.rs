@@ -1,8 +1,8 @@
-//! Two players in a game whose rules know only one. Whatever belongs to a player alone lies in its
+//! Several players in a game whose rules know only one. Whatever belongs to a player alone lies in its
 //! usual place while it is their turn: the person in `Run::me`, and `Controls`, `Menu`, `Aim` and
-//! `Feeding` as resources. A rule for one player runs once for each of them, and meanwhile the other
-//! one is `Away`, so a `Single<&Player>` finds the right one. Everything else runs once and has to
-//! ask for both.
+//! `Feeding` as resources. A rule for one player runs once for each of them, and meanwhile the others
+//! are `Away`, so a `Single<&Player>` finds the right one. Everything else runs once and has to ask
+//! for all of them.
 
 use std::mem::{swap, take};
 
@@ -23,34 +23,54 @@ use crate::{
     mouse::Aim,
     party::Party,
     player::Player,
-    run::Run,
+    run::{Run, SEATS},
     sound::{By, Cue, CueAt},
 };
 
 /// The player whose turn it is not. No query finds them, unless it says `Allow<Away>`.
 pub use bevy::ecs::entity_disabling::Disabled as Away;
 
-/// What the one who is not on turn has in the places that the other one is using.
-#[derive(Resource, Default)]
-pub struct Other {
-    /// Whose things lie in the usual places.
-    turn: usize,
+/// What a player has in the places that somebody else is using.
+#[derive(Default)]
+pub struct Place {
     pub controls: Controls,
     pub menu: Menu,
     aim: Aim,
     feeding: Feeding,
 }
 
-impl Other {
-    /// A new round begins. The keys may still be down.
-    pub fn forget(&mut self) {
-        self.menu = Menu::default();
-        self.aim = Aim::default();
-        self.feeding = Feeding::default();
+/// One for each seat. That of whoever is on turn means nothing, since their things lie in the usual
+/// places.
+#[derive(Resource, Default)]
+pub struct Others {
+    turn: usize,
+    places: [Place; SEATS],
+}
+
+impl Others {
+    /// Of everybody who plays but whoever is on turn.
+    pub fn of<'a>(&'a self, run: &Run) -> impl Iterator<Item = &'a Place> + use<'a> {
+        let others = run.taken().filter(|who| *who != self.turn);
+        others.map(|who| &self.places[who])
+    }
+
+    /// Of every seat, taken or not.
+    pub fn all(&mut self) -> impl Iterator<Item = &mut Place> {
+        self.places.iter_mut()
     }
 }
 
-/// The rules of one part of a step for one of the players. Each has their own, so that each has their
+impl Place {
+    /// A new round begins. The keys may still be down.
+    pub fn forget(&mut self) {
+        *self = Self {
+            controls: std::mem::take(&mut self.controls),
+            ..default()
+        };
+    }
+}
+
+/// The rules of one part of a step for one of the seats. Each has their own, so that each has their
 /// own `Local`s too.
 #[derive(ScheduleLabel, Clone, PartialEq, Eq, Hash, Debug)]
 pub struct Turn(&'static str, usize);
@@ -65,7 +85,7 @@ pub fn each(
     part: &'static str,
     rules: impl Fn() -> ScheduleConfigs<ScheduleSystem>,
 ) -> impl Fn(&mut World) + Send + Sync + 'static {
-    for who in 0..2 {
+    for who in 0..SEATS {
         let mut schedule = Schedule::new(Turn(part, who));
         schedule.set_executor(SingleThreadedExecutor::new());
         schedule.add_systems(rules());
@@ -85,10 +105,11 @@ fn take_turns(world: &mut World, part: &'static str) {
         .iter(world)
         .map(|(entity, player)| (entity, player.who))
         .collect();
-    for who in 0..2 {
+    let taken = world.resource::<Run>().taken();
+    for who in taken {
         sit_down(world, who);
-        let other = people.iter().find(|(_, other)| *other != who);
-        if let Some((other, _)) = other {
+        let others = people.iter().filter(|(_, other)| *other != who);
+        for (other, _) in others.clone() {
             world.entity_mut(*other).insert(Away);
         }
         if who == here {
@@ -96,7 +117,7 @@ fn take_turns(world: &mut World, part: &'static str) {
         } else {
             from_afar(world, |world| world.run_schedule(Turn(part, who)));
         }
-        if let Some((other, _)) = other {
+        for (other, _) in others {
             world.entity_mut(*other).remove::<Away>();
         }
     }
@@ -107,16 +128,20 @@ fn take_turns(world: &mut World, part: &'static str) {
 /// one at this computer, and in a step whoever is on turn.
 pub fn sit_down(world: &mut World, who: usize) {
     world.resource_mut::<Run>().turn_to(who);
-    world.resource_scope(|world, mut other: Mut<Other>| {
-        if other.turn == who {
+    world.resource_scope(|world, mut others: Mut<Others>| {
+        if others.turn == who {
             return;
         }
-        let other = &mut *other;
-        other.turn = who;
-        swap(&mut *world.resource_mut(), &mut other.controls);
-        swap(&mut *world.resource_mut(), &mut other.menu);
-        swap(&mut *world.resource_mut(), &mut other.aim);
-        swap(&mut *world.resource_mut(), &mut other.feeding);
+        let others = &mut *others;
+        let before = std::mem::replace(&mut others.turn, who);
+        // First everything back to where it belongs, and then out with the next.
+        for seat in [before, who] {
+            let place = &mut others.places[seat];
+            swap(&mut *world.resource_mut(), &mut place.controls);
+            swap(&mut *world.resource_mut(), &mut place.menu);
+            swap(&mut *world.resource_mut(), &mut place.aim);
+            swap(&mut *world.resource_mut(), &mut place.feeding);
+        }
     });
 }
 

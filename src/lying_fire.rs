@@ -165,7 +165,7 @@ pub fn kindle(commands: &mut Commands, art: &Art, run: &Run, tile: Vec2) {
         way: facing,
         facing,
         pose: Pose::Reaches,
-        ..Stance::of(run.skins[0])
+        ..Stance::of(run.skin())
     };
     let familiar = commands.spawn((
         crate::InRun,
@@ -283,16 +283,15 @@ pub fn put_out(
     }
 }
 
-/// Each of two sees the other one there. Only a picture.
+/// Everybody sees the next one there, and whoever is alone themselves. Only a picture.
 pub fn look_familiar(
     run: Res<Run>,
     own: Res<Own>,
     mut familiar: Query<&mut Stance, With<Familiar>>,
 ) {
-    let skin = match &run.mate {
-        Some(mate) if own.player.who == run.turn() => mate.skin,
-        _ => run.skins[0],
-    };
+    let after = run.taken().find(|who| *who > own.player.who);
+    let next = after.or(run.taken().next()).unwrap_or_default();
+    let skin = run.skins()[next].unwrap_or(run.skin());
     for mut stance in &mut familiar {
         if stance.skin != skin {
             stance.skin = skin;

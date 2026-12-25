@@ -156,7 +156,7 @@ pub fn use_choices(
         return;
     }
     menu.age += steps::SECONDS;
-    // The other one has their own ears and their own telephone.
+    // The others have their own ears and their own telephones.
     let is_here = run.turn() == party.me;
     let mouse = controls.mouse;
     let (confirms, step, turn) = (controls.confirm, controls.step, controls.turn);

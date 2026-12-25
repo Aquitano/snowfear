@@ -29,7 +29,9 @@ pub fn drain_the_picture(
     mut before: Local<Before>,
 ) {
     let dt = time.delta_secs();
-    let person = run.person(own.player.who);
+    let Some(person) = run.person(own.player.who) else {
+        return;
+    };
     let is_down =
         person.fallen.is_some() || matches!(run.ending, Some(Ending::Killed | Ending::Frozen));
     let now = Before {

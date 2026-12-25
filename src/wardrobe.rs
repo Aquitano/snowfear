@@ -2,6 +2,8 @@
 
 use bevy::prelude::*;
 
+use crate::run::SEATS;
+
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Skin {
     Lineman,
@@ -36,17 +38,28 @@ pub struct Wardrobe {
 }
 
 impl Wardrobe {
-    /// Who plays, and who drives the other train. That one is whoever played last, if anybody did.
-    /// `people` are those who have been drawn. If they are too few, somebody comes twice.
-    pub fn deal(&mut self, seed: u64, driver: Option<Skin>, people: &[Skin]) -> [Skin; 2] {
+    /// Somebody for each seat, and who drives the other train. That one is whoever played last, if
+    /// anybody did. `people` are those who have been drawn. If they are too few, somebody comes twice.
+    pub fn deal(
+        &mut self,
+        seed: u64,
+        driver: Option<Skin>,
+        people: &[Skin],
+    ) -> ([Skin; SEATS], Skin) {
         let mut free = people.to_vec();
         fastrand::Rng::with_seed(seed).shuffle(&mut free);
         // Who has not been there yet comes first.
         free.sort_by_key(|skin| (Some(*skin) == driver, Some(*skin) == self.worn));
         let mine = free.first().copied().unwrap_or(Skin::Lineman);
-        let other = driver.or(free.get(1).copied()).unwrap_or(mine);
+        let driver = driver.or(free.get(1).copied()).unwrap_or(mine);
         self.worn = Some(mine);
-        [mine, other]
+        free.retain(|skin| ![mine, driver].contains(skin));
+        let mut others = free.into_iter();
+        let crew = std::array::from_fn(|who| match who {
+            0 => mine,
+            _ => others.next().unwrap_or(mine),
+        });
+        (crew, driver)
     }
 }
 
@@ -59,8 +72,11 @@ mod tests {
         let mut wardrobe = Wardrobe::default();
         let mut before = None;
         for seed in 0..200 {
-            let [mine, other] = wardrobe.deal(seed, before, &Skin::ALL);
-            assert_ne!(mine, other);
+            let (crew, other) = wardrobe.deal(seed, before, &Skin::ALL);
+            let mine = crew[0];
+            let all = [crew.as_slice(), &[other]].concat();
+            let twice = (1..all.len()).any(|index| all[..index].contains(&all[index]));
+            assert!(!twice, "{all:?}");
             assert!(before.is_none_or(|driver| driver == other && driver != mine));
             before = Some(mine);
         }
@@ -71,10 +87,10 @@ mod tests {
         let mut wardrobe = Wardrobe::default();
         for seed in 0..20 {
             let few = [Skin::Lineman, Skin::Miner];
-            let [mine, other] = wardrobe.deal(seed, None, &few);
+            let ([mine, ..], other) = wardrobe.deal(seed, None, &few);
             assert!(few.contains(&mine) && few.contains(&other) && mine != other);
             let alone = wardrobe.deal(seed, Some(Skin::Lineman), &[Skin::Lineman]);
-            assert_eq!(alone, [Skin::Lineman; 2]);
+            assert_eq!(alone, ([Skin::Lineman; SEATS], Skin::Lineman));
         }
     }
 }

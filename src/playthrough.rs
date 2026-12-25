@@ -779,14 +779,14 @@ fn whoever_stays_too_long_drives_the_next_train() {
     game.meet();
     game.put(Vec2::new(8.0, 4.5), FLOOR, false);
     game.run().rival.phase = Some(Phase::Beside(0.3));
-    let skin = game.run().skins[0];
+    let skin = game.run().skin();
     game.wait_until(8.0, |game| game.screen() == Screen::Over);
     assert_eq!(game.run().ending, Some(Ending::CarriedOff));
     assert_eq!(game.run().legacy.skin, Some(skin));
     game.wait(1.5);
     game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
-    assert_eq!(game.run().skins[1], skin);
+    assert_eq!(game.run().driver, skin);
 }
 
 #[test]

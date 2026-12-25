@@ -86,10 +86,10 @@ use legacy::Legacy;
 use menu::{Menu, MenuKind};
 use party::Party;
 use rival::Rival;
-use run::{Mate, Run, Screen};
+use run::{Run, SEATS, Screen};
 use steps::{Picture, Step};
 use stops::Stop;
-use turns::{Other, each, sit_down};
+use turns::{Others, each, sit_down};
 use wardrobe::Wardrobe;
 
 /// Everything that belongs to one round and goes away with it.
@@ -184,7 +184,7 @@ fn rules(app: &mut App) {
         .init_schedule(Picture)
         .insert_resource(Run::new(1, Legacy::load()))
         .init_resource::<Party>()
-        .init_resource::<Other>()
+        .init_resource::<Others>()
         .init_resource::<bevy::clipboard::Clipboard>()
         .init_resource::<Wardrobe>()
         .init_resource::<Controls>()
@@ -259,7 +259,7 @@ fn rules(app: &mut App) {
 }
 
 /// Everything that happens in a step. Rules that know only one player are `each` one's own part and
-/// run once for both of them.
+/// run once for each of them.
 fn lay_out_steps(app: &mut App) {
     let choices = each(app, "choices", || choices::use_choices.into_configs());
     let hands = each(app, "hands", || {
@@ -464,7 +464,7 @@ fn lay_out_steps(app: &mut App) {
     }
 }
 
-/// Both computers forget what they have played before and begin in the same world. Returns what only
+/// All computers forget what they have played before and begin in the same world. Returns what only
 /// this one knows, for the time after it.
 fn begin_anew(world: &mut World, seed: u64) -> (Legacy, bool) {
     let mut run = world.resource_mut::<Run>();
@@ -474,11 +474,11 @@ fn begin_anew(world: &mut World, seed: u64) -> (Legacy, bool) {
     // It shows somebody who is alone.
     let has_seen_it = std::mem::replace(&mut opening.seen, true);
     world.insert_resource(Wardrobe::default());
-    world.insert_resource(Other::default());
+    world.insert_resource(Others::default());
     world.insert_resource(Controls::default());
     world.insert_resource(steps::Clock::default());
     world.insert_resource(loot::Chance::default());
-    // Some rules remember something themselves, so both begin with new ones.
+    // Some rules remember something themselves, so all begin with new ones.
     let mut fresh = App::new();
     lay_out_steps(&mut fresh);
     let mut fresh = fresh.world_mut().resource_mut::<Schedules>();
@@ -494,11 +494,12 @@ fn begin_anew(world: &mut World, seed: u64) -> (Legacy, bool) {
     (legacy, has_seen_it)
 }
 
-/// The other one is gone, and this computer goes on where it was before they met.
+/// The others are gone, and this computer goes on where it was before they met.
 fn go_on_alone(world: &mut World, (legacy, has_seen_it): (Legacy, bool)) {
     sit_down(world, 0);
     let mut run = world.resource_mut::<Run>();
-    (run.legacy, run.mate) = (legacy, None);
+    run.legacy = legacy;
+    (1..SEATS).for_each(|who| run.leave(who));
     world.resource_mut::<intro::Opening>().seen = has_seen_it;
 }
 
@@ -516,14 +517,13 @@ fn deal_anew(
     };
     let legacy = run.legacy;
     let people = art::figures::people();
-    let [mine, other] = wardrobe.deal(seed, legacy.skin, &people);
+    let (crew, driver) = wardrobe.deal(seed, legacy.skin, &people);
     *run = Run::new(seed, legacy);
-    run.skins = [mine, other];
-    if party.is_together() {
-        let others: Vec<_> = people.iter().filter(|it| !run.skins.contains(it)).collect();
-        let skin = run.rng.choice(others).copied().unwrap_or(mine);
-        run.mate = Some(Mate::new(skin));
-    }
+    run.driver = driver;
+    let is_taken = party.seats();
+    run.seat(std::array::from_fn(|who| {
+        is_taken[who].then_some(crew[who])
+    }));
 }
 
 fn build_world(
@@ -537,7 +537,7 @@ fn build_world(
         commands.entity(entity).try_despawn();
     }
     room::spawn_train(&mut commands, &art);
-    for who in 0..run.players() {
+    for who in run.taken() {
         run.turn_to(who);
         player::spawn_player(&mut commands, &art, &run);
     }
@@ -553,7 +553,7 @@ const FIRST_RIDE: f32 = 19.0;
 fn start_run(
     mut commands: Commands,
     controls: Res<Controls>,
-    mut other: ResMut<Other>,
+    mut others: ResMut<Others>,
     mut party: ResMut<Party>,
     mut menu: ResMut<Menu>,
     begin: Option<Res<Begin>>,
@@ -565,11 +565,11 @@ fn start_run(
     let is_new = begin.is_some();
     commands.remove_resource::<Begin>();
     // The two later starts are for testing, and are not written on the page.
-    let hands = [(&*controls, menu.kind), (&other.controls, other.menu.kind)];
-    let on_the_title = hands
-        .iter()
-        .filter(|(_, page)| *page == Some(MenuKind::Title));
-    let digit = on_the_title.filter_map(|(hands, _)| hands.digit).next();
+    let theirs = others.of(&run).map(|it| (&it.controls, it.menu.kind));
+    let digit = [(&*controls, menu.kind)]
+        .into_iter()
+        .chain(theirs)
+        .find_map(|(hands, page)| hands.digit.filter(|_| page == Some(MenuKind::Title)));
     let digit = digit.filter(|_| tryout::IS_IN);
     let begin = match (is_new, digit) {
         (true, _) => Run::new,
@@ -578,15 +578,12 @@ fn start_run(
         _ => return,
     };
     // Whoever stood on the title page sets off.
-    let (seed, legacy, skins) = (run.rng.u64(..), run.legacy, run.skins);
-    let mate = run.mate.take().map(|mate| mate.skin);
+    let (seed, legacy) = (run.rng.u64(..), run.legacy);
+    let (skins, driver) = (run.skins(), run.driver);
     *run = begin(seed, legacy);
-    run.skins = skins;
-    // Both have the same with them.
-    run.mate = mate.map(|skin| Mate {
-        person: run.me.clone(),
-        skin,
-    });
+    run.driver = driver;
+    // All of them have the same with them.
+    run.seat(skins);
     run.depart(if is_new { Stop::Halt } else { Stop::Post });
     if !is_new && digit == Some(2) {
         run.rival = Rival::new(legacy).close_by(2, 1);
@@ -595,7 +592,7 @@ fn start_run(
         opening.begin(&mut run, &mut motion);
     }
     menu.kind = None;
-    other.menu.kind = None;
+    others.all().for_each(|place| place.menu.kind = None);
     party.forget_news();
     screen.set(Screen::Playing);
 }
@@ -607,7 +604,7 @@ fn remember(party: Res<Party>, mut run: ResMut<Run>) {
         return;
     }
     let legacy = Legacy::after(&run);
-    // Two of them remember it as long as they stay together.
+    // Those who play together remember it as long as they stay together.
     if !party.is_together() {
         legacy.save();
     }
@@ -617,7 +614,8 @@ fn remember(party: Res<Party>, mut run: ResMut<Run>) {
 fn back_to_title(
     mut commands: Commands,
     controls: Res<Controls>,
-    other: Res<Other>,
+    others: Res<Others>,
+    run: Res<Run>,
     mut screen: ResMut<NextState<Screen>>,
     mut shown_for: Local<f32>,
 ) {
@@ -626,7 +624,8 @@ fn back_to_title(
     /// Shots come faster than anything else, so a click has to wait a little longer.
     const TIME_TO_LET_GO: f32 = 1.2;
     *shown_for += steps::SECONDS;
-    let hands = [&*controls, &other.controls];
+    let theirs = others.of(&run).map(|place| &place.controls);
+    let hands: Vec<&Controls> = [&*controls].into_iter().chain(theirs).collect();
     let is_clicked = hands.iter().any(|it| it.clicks_beside_keys()) && *shown_for > TIME_TO_LET_GO;
     let is_again = hands.iter().any(|it| it.confirm) || is_clicked;
     if *shown_for < TIME_TO_LOOK || !is_again && !hands.iter().any(|it| it.pause) {

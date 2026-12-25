@@ -128,9 +128,11 @@ pub fn go_round(
     if dt == 0.0 {
         return;
     }
-    // Between the two, if there are two, so that neither of them sees an end of it.
-    let count = players.iter().len().max(1) as f32;
-    let here = players.iter().map(|at| at.tile.y).sum::<f32>() / count;
+    // In the middle of everybody, so that none of them sees an end of it. Three numbers do not always
+    // add up to the same in another order.
+    let mut along: Vec<f32> = players.iter().map(|at| at.tile.y).collect();
+    along.sort_by(f32::total_cmp);
+    let here = along.iter().sum::<f32>() / along.len().max(1) as f32;
     while mouth > here + (TUNNEL_LENGTH + WALLS_REPEAT) / 2.0 {
         mouth -= WALLS_REPEAT;
     }
@@ -242,7 +244,7 @@ pub fn show_the_lamp(
         way: facing,
         facing,
         pose: Pose::Reaches,
-        ..Stance::of(run.skins[0])
+        ..Stance::of(run.skin())
     };
     let bearer = (crate::InRun, Lampbearer, body, Layer::NearSide);
     let bearer = commands.spawn((bearer, stance, art.sprite(Look::Dot))).id();

@@ -152,7 +152,7 @@ pub struct Person {
     pub dose: f32,
     /// Not aboard.
     pub is_out: bool,
-    /// Lies there until the other one comes, and what of.
+    /// Lies there until somebody comes, and what of.
     pub fallen: Option<Ending>,
     /// What sits on their back.
     pub rider: Option<Rider>,
@@ -196,20 +196,15 @@ impl Default for Person {
     }
 }
 
-/// The one of two whose turn it is not.
-#[derive(Clone, Debug)]
-pub struct Mate {
-    pub person: Person,
-    pub skin: Skin,
-}
+/// As many can play together.
+pub const SEATS: usize = 4;
 
-impl Mate {
-    pub fn new(skin: Skin) -> Self {
-        Self {
-            person: Person::default(),
-            skin,
-        }
-    }
+/// Where one of the players sits. It keeps its number for the whole round, whoever else leaves.
+#[derive(Clone, Debug)]
+struct Seat {
+    /// Nobody while it is their turn, because then they are `Run::me`.
+    person: Option<Person>,
+    skin: Skin,
 }
 
 impl Person {
@@ -328,12 +323,12 @@ pub struct Run {
     pub rounds: u32,
     /// The one whose turn it is. Between two steps that is the player at this computer.
     pub me: Person,
-    /// The other one, if there are two.
-    pub mate: Option<Mate>,
-    /// Whose turn it is, 0 or 1.
+    /// Everybody who plays. The first seat is always taken.
+    seats: [Option<Seat>; SEATS],
+    /// The seat of the one whose turn it is.
     turn: usize,
-    /// The one who plays, and the one who drives the train behind.
-    pub skins: [Skin; 2],
+    /// Who drives the train behind.
+    pub driver: Skin,
     /// Hours since the midnight before the round began.
     pub hour: f32,
     /// Stops left behind.
@@ -419,9 +414,9 @@ impl Run {
                 lessons: u32::from(legacy.rounds > 0),
                 ..default()
             },
-            mate: None,
+            seats: [const { None }; SEATS],
             turn: 0,
-            skins: [Skin::Lineman, Skin::Officer],
+            driver: Skin::Officer,
             hour: FIRST_HOUR,
             trips: 0,
             journey: Journey::Rolling,
@@ -475,6 +470,7 @@ impl Run {
             legacy,
             rng: fastrand::Rng::with_seed(seed),
         };
+        run.seat([Some(Skin::Lineman), None, None, None]);
         run.deal_forks();
         run.see_all();
         run
@@ -562,10 +558,63 @@ impl Run {
             .any(|thing| thing.kind == kind && thing.is_built())
     }
 
-    // Two players.
+    // Who plays.
+
+    /// The numbers of the seats that are taken, from the first to the last. Whatever asks who plays
+    /// asks this, and nothing else counts them.
+    pub fn taken(&self) -> impl Iterator<Item = usize> + use<> {
+        let is_taken = self.seats.each_ref().map(Option::is_some);
+        (0..SEATS).filter(move |who| is_taken[*who])
+    }
 
     pub fn players(&self) -> usize {
-        1 + usize::from(self.mate.is_some())
+        self.taken().count()
+    }
+
+    /// Whoever sits there, if anybody does.
+    pub fn person(&self, who: usize) -> Option<&Person> {
+        let seat = self.seats.get(who)?.as_ref()?;
+        Some(seat.person.as_ref().unwrap_or(&self.me))
+    }
+
+    /// Everybody who plays.
+    pub fn people(&self) -> impl Iterator<Item = &Person> {
+        self.taken().filter_map(|who| self.person(who))
+    }
+
+    /// Everybody but the one whose turn it is.
+    pub fn others(&self) -> impl Iterator<Item = &Person> {
+        let seats = self.seats.iter().flatten();
+        seats.filter_map(|seat| seat.person.as_ref())
+    }
+
+    /// What the one whose turn it is looks like.
+    pub fn skin(&self) -> Skin {
+        self.skins()[self.turn].unwrap_or(Skin::Lineman)
+    }
+
+    /// What everybody looks like, by their seats.
+    pub fn skins(&self) -> [Option<Skin>; SEATS] {
+        self.seats
+            .each_ref()
+            .map(|it| it.as_ref().map(|it| it.skin))
+    }
+
+    /// These are the ones who play. Each of them has with them what the first one has.
+    pub fn seat(&mut self, skins: [Option<Skin>; SEATS]) {
+        self.turn_to(0);
+        self.seats = std::array::from_fn(|who| {
+            skins[who].map(|skin| Seat {
+                person: (who != 0).then(|| self.me.clone()),
+                skin,
+            })
+        });
+    }
+
+    /// Whoever sat there does not play any more. It must not be their turn.
+    pub fn leave(&mut self, who: usize) {
+        debug_assert_ne!(who, self.turn);
+        self.seats[who] = None;
     }
 
     /// Whose something is that nobody has for themselves. Nothing if there is only one.
@@ -583,38 +632,42 @@ impl Run {
 
     /// From here on `me` is this player.
     pub fn turn_to(&mut self, who: usize) {
-        if let Some(mate) = self.mate.as_mut().filter(|_| self.turn != who) {
-            std::mem::swap(&mut self.me, &mut mate.person);
-            std::mem::swap(&mut self.skins[0], &mut mate.skin);
-            self.turn = who;
+        // Nobody is in there if it is their turn already.
+        let seat = self.seats[who].as_mut();
+        let Some(next) = seat.and_then(|seat| seat.person.take()) else {
+            return;
+        };
+        let before = std::mem::replace(&mut self.me, next);
+        if let Some(seat) = &mut self.seats[self.turn] {
+            seat.person = Some(before);
         }
+        self.turn = who;
     }
 
     /// Does the same for everybody who plays.
     pub fn for_each(&mut self, mut does: impl FnMut(&mut Self)) {
         let turn = self.turn;
-        for who in 0..self.players() {
+        for who in self.taken() {
             self.turn_to(who);
             does(self);
         }
         self.turn_to(turn);
     }
 
-    /// Two get more company, but need no more coal.
+    /// Two get half as much company again as one, and so on, but nobody needs more coal.
     pub fn for_two(&self, budget: u32) -> u32 {
         budget * (self.players() as u32 + 1) / 2
     }
 
-    /// Whether the other one is still outside.
+    /// Whether anybody else is still outside.
     pub fn waits_for_mate(&self) -> bool {
-        self.mate.as_ref().is_some_and(|mate| mate.person.is_out)
+        self.others().any(|person| person.is_out)
     }
 
     /// Nothing keeps this one on their feet. It is over if nobody is left who could help.
     pub fn fall(&mut self, ending: Ending) {
-        self.me.fallen = self.mate.is_some().then_some(ending);
-        let is_helped = |mate: &Mate| mate.person.fallen.is_none();
-        if !self.mate.as_ref().is_some_and(is_helped) {
+        self.me.fallen = (self.players() > 1).then_some(ending);
+        if self.others().all(|person| person.fallen.is_some()) {
             self.ending = Some(ending);
         }
     }
@@ -1163,5 +1216,26 @@ mod tests {
         assert!(run.take_ember());
         assert_eq!((run.level, run.me.lessons, run.embers), (2, 1, 0));
         assert!(run.embers_needed() > needed);
+    }
+
+    #[test]
+    fn four_keep_their_seats_and_it_is_over_when_nobody_stands() {
+        let mut run = run();
+        run.seat([Skin::Miner, Skin::Hiker, Skin::Hunter, Skin::Welder].map(Some));
+        run.for_each(|run| run.me.flares = run.turn() as u32);
+        run.leave(1);
+        assert_eq!(run.taken().collect::<Vec<_>>(), [0, 2, 3]);
+        let mut flares = Vec::new();
+        run.for_each(|run| flares.push(run.me.flares));
+        assert_eq!((flares, run.turn()), (vec![0, 2, 3], 0));
+        run.turn_to(1);
+        assert_eq!(run.turn(), 0, "nobody sits there");
+        for who in [2, 0, 3] {
+            assert_eq!(run.ending, None);
+            run.turn_to(who);
+            assert_eq!(run.skin(), run.skins()[who].unwrap());
+            run.fall(Ending::Frozen);
+        }
+        assert_eq!(run.ending, Some(Ending::Frozen));
     }
 }

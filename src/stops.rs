@@ -1250,10 +1250,11 @@ pub fn spawn_stop(
         return (blocked, cover);
     }
     let mut crowd = crowd(&mut run.rng, run.trips);
-    if run.mate.is_some() {
+    let friends = run.players() as u32 - 1;
+    if friends > 0 {
         let more = spend(
             &mut run.rng,
-            2 + run.trips.min(6),
+            friends * (2 + run.trips.min(6)),
             &[Breed::Crawler, Breed::Walker],
         );
         crowd.extend(more);

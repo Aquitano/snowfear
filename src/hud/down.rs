@@ -75,7 +75,15 @@ pub fn show_down(
     screen: Res<State<Screen>>,
     mut parts: Query<(&Down, &mut Node, Option<&mut Text>)>,
 ) {
-    let is_down = run.person(own.player.who).fallen.is_some() && run.ending.is_none();
+    let lies = |who: usize| run.person(who).is_some_and(|it| it.fallen.is_some());
+    let is_down = lies(own.player.who) && run.ending.is_none();
+    // Whoever lies there too is no help.
+    let helper = own
+        .others
+        .iter()
+        .filter(|(who, _)| !lies(*who))
+        .map(|(_, at)| at.tile.distance(own.tile))
+        .min_by(f32::total_cmp);
     let is_shown = is_down && *screen.get() == Screen::Playing && !menu.is_open();
     for (part, mut node, text) in &mut parts {
         match part {
@@ -89,11 +97,10 @@ pub fn show_down(
             }
             Down::Line => {
                 let Some(mut text) = text else { continue };
-                let line = match own.mate {
+                let line = match helper {
                     _ if own.pulled > 0.0 => "Hold on".into(),
-                    Some(at) => {
-                        let steps = at.tile.distance(own.tile).ceil();
-                        format!("Your friend can pull you up. {steps:.0} steps away")
+                    Some(away) => {
+                        format!("A friend can pull you up. {:.0} steps away", away.ceil())
                     }
                     None => String::new(),
                 };

@@ -16,7 +16,7 @@ use crate::{
     party::Party,
     player::Player,
     rival::OnRival,
-    run::{Loot, Run},
+    run::{Loot, Run, SEATS},
     sound::{By, Cue, HIGHEST, Stuff, by, note},
     stops::AtStop,
     view::Glow,
@@ -366,8 +366,8 @@ pub fn gather(
     party: Res<Party>,
     players: Query<(&Player, &Pos), Without<Drop>>,
     mut drops: Query<(Entity, &mut Drop, &mut Pos)>,
-    mut streaks: Local<[(u32, f32); 2]>,
-    mut was_full: Local<[bool; 2]>,
+    mut streaks: Local<[(u32, f32); SEATS]>,
+    mut was_full: Local<[bool; SEATS]>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let turn = run.turn();

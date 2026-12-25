@@ -797,13 +797,11 @@ pub fn draw_crew(
     mut images: ResMut<Assets<Image>>,
     mut footprints: ResMut<Footprints>,
 ) {
-    let [mine, other] = run.skins;
     let mut crew = vec![
-        (mine, None),
-        (mine, Some(Guise::Double)),
-        (other, Some(Guise::Driver)),
+        (run.skin(), Some(Guise::Double)),
+        (run.driver, Some(Guise::Driver)),
     ];
-    crew.extend(run.mate.as_ref().map(|mate| (mate.skin, None)));
+    crew.extend(run.skins().into_iter().flatten().map(|skin| (skin, None)));
     art.pictures.retain(|look, _| match look {
         Look::Figure { skin, guise, .. } => crew.contains(&(*skin, *guise)),
         Look::Carried { skin, .. } => crew.iter().any(|(other, _)| other == skin),

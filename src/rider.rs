@@ -17,7 +17,7 @@ use crate::{
     loot::{Chance, drop_loot},
     own::Own,
     player::{Player, direction_index},
-    run::{Loot, Person, Run},
+    run::{Loot, Run},
     sound::{By, Cue, by},
     stops::AtStop,
     strangers::{BLACK_BLOOD, Breed, new_stranger, spawn_stranger},
@@ -59,16 +59,8 @@ pub fn chills(per_second: f32, share: f32) -> f32 {
 }
 
 impl Run {
-    /// Somebody of the two, whoever is on turn.
-    pub fn person(&self, who: usize) -> &Person {
-        match &self.mate {
-            Some(mate) if self.turn() != who => &mate.person,
-            _ => &self.me,
-        }
-    }
-
     pub fn is_anybody_ridden(&self) -> bool {
-        (0..self.players()).any(|who| self.person(who).rider.is_some())
+        self.people().any(|person| person.rider.is_some())
     }
 
     fn can_be_ridden(&self) -> bool {
@@ -250,20 +242,29 @@ pub fn strike_off(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    players: Query<(&Player, &Pos, &Layer, Has<Away>)>,
+    player: Single<(&Player, &Pos)>,
+    others: Query<(&Player, &Pos, &Layer), With<Away>>,
 ) {
-    let mut both = players.iter();
-    let (Some(one), Some(two)) = (both.next(), both.next()) else {
-        return;
-    };
-    let ((helper, from, ..), (friend, at, layer, _)) = if one.3 { (two, one) } else { (one, two) };
-    let is_hit = helper.swing == SWING_SECONDS
-        && helper.aboard == friend.aboard
-        && swing_reaches(from.tile, helper.facing, at.tile)
-        && ground.is_clear(from.tile, at.tile);
-    if !is_hit || run.person(friend.who).rider.is_none() {
+    let (helper, from) = *player;
+    if helper.swing != SWING_SECONDS {
         return;
     }
+    let carries = |who: usize| run.person(who).is_some_and(|it| it.rider.is_some());
+    let away = |at: &Pos| at.tile.distance(from.tile);
+    let nearest = others
+        .iter()
+        .filter(|(friend, at, _)| {
+            carries(friend.who)
+                && helper.aboard == friend.aboard
+                && swing_reaches(from.tile, helper.facing, at.tile)
+                && ground.is_clear(from.tile, at.tile)
+        })
+        .min_by(|(a, at_a, _), (b, at_b, _)| {
+            away(at_a).total_cmp(&away(at_b)).then(a.who.cmp(&b.who))
+        });
+    let Some((friend, at, layer)) = nearest else {
+        return;
+    };
     run.turn_to(friend.who);
     let who = (friend, *at, *layer);
     fall_off(
@@ -307,7 +308,7 @@ pub fn show(
 ) {
     for (player, at, on) in &players {
         let back = backs.iter_mut().find(|back| back.1.0 == player.who);
-        let Some(rider) = run.person(player.who).rider else {
+        let Some(rider) = run.person(player.who).and_then(|it| it.rider) else {
             if let Some((entity, ..)) = back {
                 commands.entity(entity).despawn();
             }

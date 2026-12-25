@@ -20,32 +20,38 @@ pub struct Own {
     pub target: Target,
     /// On the other train.
     pub on_deck: bool,
-    /// Where the other one is, if there are two.
-    pub mate: Option<Pos>,
-    /// How far they have been pulled up again, 0 to 1.
+    /// Where the others are, with their seats.
+    pub others: Vec<(usize, Pos)>,
+    /// How far somebody has pulled them up again, 0 to 1.
     pub pulled: f32,
 }
 
 pub fn look_after_own(
     party: Res<Party>,
-    players: Query<(&Player, &Pos, &Exposure, &Target)>,
+    players: Query<(Entity, &Player, &Pos, &Exposure, &Target)>,
     ground: Res<Ground>,
     mut own: ResMut<Own>,
 ) {
-    let me = players.iter().find(|(player, ..)| player.who == party.me);
-    let Some((player, pos, exposure, target)) = me else {
+    let me = players
+        .iter()
+        .find(|(_, player, ..)| player.who == party.me);
+    let Some((entity, player, pos, exposure, target)) = me else {
         return;
     };
-    let mate = players.iter().find(|(player, ..)| player.who != party.me);
+    let others = || players.iter().filter(|(_, it, ..)| it.who != party.me);
+    let pulled = others()
+        .filter(|(.., target)| target.action == Some(Action::Mate) && target.entity == Some(entity))
+        .map(|(.., target)| target.held)
+        .fold(0.0, f32::max);
+    let mut others: Vec<_> = others().map(|(_, it, pos, ..)| (it.who, *pos)).collect();
+    others.sort_by_key(|(who, _)| *who);
     *own = Own {
         player: player.clone(),
         tile: pos.tile,
         exposure: exposure.clone(),
         target: target.clone(),
         on_deck: ground.side(player.aboard) == Side::Deck,
-        mate: mate.map(|(_, pos, ..)| *pos),
-        pulled: mate
-            .filter(|(.., target)| target.action == Some(Action::Mate))
-            .map_or(0.0, |(.., target)| target.held),
+        others,
+        pulled,
     };
 }

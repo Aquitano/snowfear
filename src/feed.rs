@@ -99,7 +99,7 @@ pub struct Feeding {
     rests: f32,
 }
 
-/// Has got its last piece and waits for the bang. Everything holds still, for both players.
+/// Has got its last piece and waits for the bang. Everything holds still, for everybody.
 #[derive(Resource, Default)]
 pub struct Done(pub Vec<Socket>);
 

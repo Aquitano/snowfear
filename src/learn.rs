@@ -338,10 +338,9 @@ impl Run {
     /// How much a skill counts for something that this one has done. What nobody has done counts for
     /// whoever has learnt the most, so it is the same whoever is on turn.
     pub fn count_for(&self, who: Option<usize>, perk: Perk) -> usize {
-        let of = |who: usize| self.person(who).count(perk);
-        match who {
-            Some(who) => of(who),
-            None => (0..self.players()).map(of).max().unwrap_or(0),
+        match who.and_then(|who| self.person(who)) {
+            Some(person) => person.count(perk),
+            None => self.people().map(|it| it.count(perk)).max().unwrap_or(0),
         }
     }
 
@@ -375,8 +374,7 @@ impl Run {
             .collect();
         self.rng.shuffle(&mut cards);
         let is_elsewhere = |card: &Card| {
-            let mut people = (0..self.players()).map(|who| self.person(who));
-            matches!(card, Card::Recipe(_)) && people.any(|it| it.cards.contains(card))
+            matches!(card, Card::Recipe(_)) && self.people().any(|it| it.cards.contains(card))
         };
         cards.into_iter().min_by_key(|card| {
             (
@@ -419,7 +417,7 @@ impl Run {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{legacy::Legacy, run::Mate, wardrobe::Skin};
+    use crate::{legacy::Legacy, wardrobe::Skin};
 
     #[test]
     fn there_are_always_three_different_cards() {
@@ -439,7 +437,7 @@ mod tests {
 
     fn two(seed: u64) -> Run {
         let mut run = Run::new(seed, Legacy::default());
-        run.mate = Some(Mate::new(Skin::Officer));
+        run.seat([Some(Skin::Lineman), Some(Skin::Officer), None, None]);
         run
     }
 
@@ -466,7 +464,7 @@ mod tests {
             let mut run = two(seed);
             run.win_lesson();
             run.for_each(Run::deal_cards);
-            let theirs = run.person(1).cards.clone();
+            let theirs = run.person(1).unwrap().cards.clone();
             let drawing = *run.me.cards.iter().find(|card| is_drawing(card)).unwrap();
             assert!(!theirs.contains(&drawing), "one for each");
             // Both look at the same one, and the first of them takes it.
@@ -475,13 +473,16 @@ mod tests {
             run.me.cards[other] = drawing;
             run.turn_to(0);
             run.learn(drawing);
-            assert_eq!((run.me.lessons, run.person(1).lessons), (0, 1));
-            let cards = run.person(1).cards.clone();
+            assert_eq!((run.me.lessons, run.person(1).unwrap().lessons), (0, 1));
+            let cards = run.person(1).unwrap().cards.clone();
             assert!(cards.len() == 3 && !cards.contains(&drawing));
             let skill = *cards.iter().find(|card| !is_drawing(card)).unwrap();
             run.turn_to(1);
             run.learn(skill);
-            assert_eq!((run.me.perks.len(), run.person(0).perks.len()), (1, 0));
+            assert_eq!(
+                (run.me.perks.len(), run.person(0).unwrap().perks.len()),
+                (1, 0)
+            );
         }
     }
 }

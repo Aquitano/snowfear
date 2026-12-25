@@ -6,6 +6,7 @@ use super::{
     ACCENT, Font, REFUSED, TEXT, choice, enamel::Plate, lettering, on_screen, placed, put, show,
 };
 use crate::{
+    iso::Pos,
     menu::Menu,
     own::Own,
     party::Party,
@@ -79,22 +80,27 @@ pub fn point_to_the_friend(
 ) {
     let (mut transform, mut visibility, node, mut text, mut color) = label.into_inner();
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
-    let is_lying = run
-        .mate
-        .as_ref()
-        .is_some_and(|mate| mate.person.fallen.is_some());
     let half = window.size() / ui_scale.0 / 2.0;
-    let shown = own.mate.filter(|_| is_playing).and_then(|mut at| {
-        at.height += 48.0;
-        let wanted = on_screen(at, &window, &ui_scale, &camera);
+    let others = own.others.iter().filter(|_| is_playing);
+    let shown = others.filter_map(|(who, at)| {
+        let is_lying = run.person(*who).is_some_and(|it| it.fallen.is_some());
+        let above = Pos {
+            height: at.height + 48.0,
+            ..*at
+        };
+        let wanted = on_screen(above, &window, &ui_scale, &camera);
         let inside = wanted.clamp(EDGE - half, half - EDGE);
-        (wanted != inside || is_lying).then_some(inside)
+        (wanted != inside || is_lying).then_some((is_lying, inside))
     });
+    // There is one label, and whoever lies there needs it most.
+    let shown = shown.min_by_key(|(is_lying, _)| !is_lying);
     visibility.set_if_neq(match shown {
         Some(_) => Visibility::Inherited,
         None => Visibility::Hidden,
     });
-    let Some(shown) = shown else { return };
+    let Some((is_lying, shown)) = shown else {
+        return;
+    };
     let words = if is_lying {
         "Your friend is down"
     } else {
