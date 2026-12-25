@@ -455,7 +455,7 @@ fn the_bar_reaches_what_the_prompt_offers() {
     let crate_at = world
         .query::<(&Rich, &Pos)>()
         .iter(world)
-        .find(|(rich, _)| rich.kind == RichKind::Crate)
+        .find(|(rich, at)| rich.kind == RichKind::Crate && at.tile.x > TRAIN_WIDTH)
         .map(|(_, at)| at.tile)
         .unwrap();
     for away in [1.0, 1.6, 1.9, 2.5] {
