@@ -37,9 +37,9 @@ impl Choice {
     pub fn label(self) -> &'static str {
         match self {
             Choice::Begin => "Begin",
-            Choice::Friend => "With a friend",
-            Choice::Invite => "Invite a friend",
-            Choice::Join => "Join a friend",
+            Choice::Friend => "With friends",
+            Choice::Invite => "Invite friends",
+            Choice::Join => "Join friends",
             Choice::HangUp => "Hang up",
             Choice::Sound => "Sound",
             Choice::KeepGoing => "Keep going",
@@ -76,6 +76,8 @@ impl MenuKind {
                 Choice::Try(Try::NextCar),
                 Choice::Try(Try::Lesson),
                 Choice::Try(Try::Night),
+                Choice::Try(Try::Scatter),
+                Choice::Try(Try::Drop),
                 Choice::Try(Try::Page(MenuKind::TryStop)),
                 Choice::Try(Try::Page(MenuKind::TryEvent)),
                 Choice::Back,
@@ -113,7 +115,7 @@ impl MenuKind {
             MenuKind::Friend if cfg!(target_arch = "wasm32") => &[Choice::Back],
             MenuKind::Friend => &[Choice::Invite, Choice::Join, Choice::Back],
             MenuKind::Call => &[Choice::HangUp],
-            MenuKind::Together => &[Choice::Back, Choice::HangUp],
+            MenuKind::Together => &[Choice::Back, Choice::Invite, Choice::HangUp],
             MenuKind::Controls => &[Choice::Back],
             MenuKind::Routes
             | MenuKind::Learn
@@ -187,14 +189,21 @@ pub fn use_choices(
         return;
     }
     match choice {
+        // The others only see who is here, and nobody is left behind.
+        Choice::Begin if run.turn() != 0 => {
+            if is_here {
+                party.leave_it_to_the_host();
+            }
+            cues.write(by(Cue::MenuRefuse));
+        }
         Choice::Begin => {
             cues.write(by(Cue::MenuConfirm));
             commands.insert_resource(Begin);
         }
         Choice::Friend => {
-            let page = match party.is_together() {
-                true => MenuKind::Together,
-                false => MenuKind::Friend,
+            let page = match party.is_alone() {
+                false => MenuKind::Together,
+                true => MenuKind::Friend,
             };
             go(&mut menu, Some(page), &mut cues);
         }
@@ -206,7 +215,7 @@ pub fn use_choices(
         }
         Choice::Controls => go(&mut menu, Some(MenuKind::Controls), &mut cues),
         // Two would have to agree on it.
-        Choice::Try(_) if run.players() > 1 => {
+        Choice::Try(_) if party.is_together() => {
             cues.write(by(Cue::MenuRefuse));
         }
         Choice::Try(Try::Page(page)) => go(&mut menu, Some(page), &mut cues),

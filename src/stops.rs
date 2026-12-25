@@ -9,7 +9,7 @@ use crate::{
         palette::*,
         raster::{self, DIGITS, tone},
     },
-    country::{crowd, hardship, sift},
+    country::{crowd, hardship, share_out, sift},
     flare::light_flare,
     ground::{Side, within_reach},
     iso::{Layer, Nudge, Pos, project},
@@ -1031,6 +1031,7 @@ pub fn spawn_stop(
     let mut places = Vec::new();
     let mut seats = Vec::new();
     let mut lockers: Vec<(Entity, Rich)> = Vec::new();
+    let mut owed = 0;
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
         let tile = corner + cell.as_vec2() + 0.5;
@@ -1182,6 +1183,7 @@ pub fn spawn_stop(
             if kind != RichKind::Locker {
                 sift(&mut yields, own_cell.as_vec2() + 0.5, run.trips);
             }
+            share_out(&mut yields, run.players(), &mut owed);
             let rich = Rich {
                 kind,
                 left,

@@ -347,7 +347,7 @@ pub fn agree_to_rest(
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     players: Query<&Player>,
-    mut was_one: Local<bool>,
+    mut before: Local<usize>,
 ) {
     let resting = players.iter().filter(|player| player.is_resting);
     let resting: Vec<usize> = resting.map(|player| player.who).collect();
@@ -355,14 +355,29 @@ pub fn agree_to_rest(
     if run.is_resting != is_resting {
         run.is_resting = is_resting;
     }
-    let is_one = !is_resting && !resting.is_empty();
-    if is_one && !*was_one {
-        say.write(Say::new(match resting.contains(&party.me) {
-            true => "Time runs faster once your friend rests too.",
-            false => "Your friend rests. Sit down at the route table too.",
+    let count = resting.len();
+    if run.resting != count {
+        run.resting = count;
+    }
+    if count != std::mem::replace(&mut *before, count)
+        && let Some(some) = run.who_rests()
+    {
+        let awake: Vec<usize> = run.taken().filter(|who| !resting.contains(who)).collect();
+        say.write(Say::new(match (&resting[..], &awake[..]) {
+            (_, [last]) if *last != party.me => {
+                format!("Time runs faster once the {} rests too.", run.name(*last))
+            }
+            ([first], _) if *first != party.me => format!(
+                "The {} rests. Sit down at the route table too.",
+                run.name(*first)
+            ),
+            ([_], _) => "Time runs faster once all of you rest.".into(),
+            _ if awake.contains(&party.me) => {
+                format!("{some}. Sit down at the route table too.")
+            }
+            _ => format!("{some}."),
         }));
     }
-    *was_one = is_one;
 }
 
 /// Whatever is aboard unseen uses the middle of a tunnel.

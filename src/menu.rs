@@ -30,7 +30,7 @@ use crate::{
 pub enum MenuKind {
     /// Before a round.
     Title,
-    /// How two get on the same train.
+    /// How several get on the same train.
     Friend,
     /// Waits for the other one, or for an answer.
     Call,
@@ -254,7 +254,7 @@ impl MenuKind {
     pub fn title(self) -> &'static str {
         match self {
             MenuKind::Title => "SNOWFEAR",
-            MenuKind::Friend | MenuKind::Call | MenuKind::Together => "WITH A FRIEND",
+            MenuKind::Friend | MenuKind::Call | MenuKind::Together => "WITH FRIENDS",
             MenuKind::Routes => "ROUTE",
             MenuKind::Learn => "YOU LEARN",
             MenuKind::Pack => "PACK",

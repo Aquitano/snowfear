@@ -67,8 +67,8 @@ pub enum Action {
     Panelling,
     /// It stands open and the wind blows in.
     Window,
-    /// Another player lies there.
-    Mate,
+    /// The player of this seat lies there.
+    Mate(usize),
     /// Wakes the floodlights of a stop.
     Mains,
     /// Draws everybody at a stop to it.
@@ -215,7 +215,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
             Action::Lever if run.waits_for_mate() => {
-                Some(Prompt::refused(key, "Your friend is still outside"))
+                Some(Prompt::refused(key, run.still_outside()))
             }
             Action::Lever => Some(match (run.lever_price(), run.holds(Loot::Coal)) {
                 _ if !run.can_drive_off() => {
@@ -264,9 +264,12 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::Rich => Some(Prompt::hold(key, target.verb)),
             Action::Hollow => Some(Prompt::hold(key, "Break the wall open")),
             Action::RouteTable if matches!(run.journey, Journey::Leg { .. }) => {
+                let count = run
+                    .who_rests()
+                    .map_or(String::new(), |it| format!(". {it}"));
                 Some(match why_no_rest(run, player) {
-                    _ if player.is_resting => Prompt::press(key, "Get up"),
-                    None => Prompt::press(key, "Rest until the stop"),
+                    _ if player.is_resting => Prompt::press(key, format!("Get up{count}")),
+                    None => Prompt::press(key, format!("Rest until the stop{count}")),
                     Some(why) => Prompt::refused(key, why),
                 })
             }
@@ -274,10 +277,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 Some(Prompt::refused(key, "Too late to choose. Pull the lever"))
             }
             Action::RouteTable if run.waits_for_mate() => {
-                Some(Prompt::refused(key, "Your friend is still outside"))
+                Some(Prompt::refused(key, run.still_outside()))
             }
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
-            Action::Mate => Some(Prompt::hold(key, "Pull your friend up")),
+            Action::Mate(who) => Some(Prompt::hold(key, format!("Pull the {} up", run.name(who)))),
             Action::Mains => Some(Prompt::hold(key, "Throw the switch")),
             Action::Bell => Some(Prompt::hold(key, "Ring the bell")),
             Action::Bench => {
@@ -476,7 +479,7 @@ pub fn pick_target(
             let reach = match action {
                 // A window can be behind whatever has been put up since.
                 Action::Plan | Action::Window | Action::Radiator(_) => ARM,
-                Action::Rich | Action::Mate | Action::Mains | Action::Works(_)
+                Action::Rich | Action::Mate(_) | Action::Mains | Action::Works(_)
                     if ground.is_walled_off(pos.tile, at.tile) =>
                 {
                     0.0

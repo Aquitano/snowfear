@@ -2,7 +2,7 @@
 
 ## How to play together
 
-Both need the desktop version, and the same one. One of you chooses "With a friend" and "Invite a friend". The game copies a code, which you send to your friend. They copy it and choose "Join a friend". When the title says that your friend is here, either of you begins.
+Both need the desktop version, and the same one. One of you chooses "With friends" and "Invite friends". The game copies a code, which you send to your friend. They copy it and choose "Join friends". The title shows who is here, and then either of you begins.
 
 The code is a secret for one evening: whoever has it first is your friend. There is no account and no server of ours. The two computers look for a straight way to each other, and where there is none, a public relay passes on what it cannot read.
 
@@ -28,6 +28,8 @@ Most rules know only one player. They run once for each of them, one after the o
 
 Inside a round everything counts seats and not two players. A seat has a number from 0 to 3 (`run::SEATS`) and keeps it for the whole round. `run.taken()` gives the numbers of those who play, `run.people()` and `run.others()` the persons, `run.person(who)` one of them, and `turns::Others` what they have on their keys and pages. `Party::seats` says who sits down for the next round. The connection and the words on the screen still know two (`docs/handoff/four-players.md`, parts 2 and 3).
 
+Whatever is about one of the others names them: `run.name(who)` is what stands behind "the". Each seat has a colour, on the title page and for the arrow of whoever is out of the picture (`src/hud/friend.rs`). Whom everybody waits for is asked in one place there, `waits_for`, which still takes the other one of two.
+
 When you add a rule:
 
 - If it is about one player, put it into one of the `each(...)` lists in `src/main.rs` and write it as if there was only one.
@@ -40,7 +42,7 @@ When you add a rule:
 
 The test `two_computers_stay_in_the_same_world` looks for mistakes in that with random keys, different frame rates, a slow line and one computer that has played alone before. `three_and_four_stay_in_the_same_world_as_well` does it with more of them, but without a line between them: their keys lie on one table (`party::Table`).
 
-To try it on one computer, open the game twice. `SNOWFEAR_RELAYS` names the address of another list of relays. Both computers need it then.
+To see what a round with more people looks like, press P on the title page of the debug build: each press asks in one more, up to three. They do nothing by themselves. T has "The others walk off" and "One of the others falls". To really try it on one computer, open the game twice. `SNOWFEAR_RELAYS` names the address of another list of relays. Both computers need it then.
 
 ## What is not in here
 

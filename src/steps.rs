@@ -9,8 +9,9 @@ use crate::{
     controls::{Controls, Deeds, Fingers},
     effects::Effects,
     menu::Menu,
-    party::Party,
-    run::{Run, SEATS},
+    party::{self, Next, Party},
+    run::{Run, SEATS, Screen},
+    tryout::{self, Extras},
     turns::{Others, sit_down},
 };
 
@@ -70,12 +71,26 @@ pub fn run_steps(world: &mut World) {
             if clock.owed < costs - early.min(costs / 2.0) {
                 return;
             }
-            let deeds = world.resource_scope(|world, mut party: Mut<Party>| {
-                party.next(|| world.resource_mut::<Fingers>().take())
+            let is_title = *world.resource::<State<Screen>>().get() == Screen::Title;
+            let next = world.resource_scope(|world, mut party: Mut<Party>| {
+                party.next(is_title, || world.resource_mut::<Fingers>().take())
             });
-            let Some(deeds) = deeds else {
-                break;
+            let mut deeds = match next {
+                Next::Step(deeds) => deeds,
+                Next::Wait => break,
+                Next::Left(who, why) => {
+                    party::say_goodbye(world, who, why);
+                    continue;
+                }
+                Next::Begin(start) => {
+                    *clock = Clock::default();
+                    party::begin(world, start);
+                    return;
+                }
             };
+            if tryout::IS_IN {
+                world.resource::<Extras>().press(&mut deeds);
+            }
             early = 0.0;
             clock.owed -= costs;
             taken += at_once;

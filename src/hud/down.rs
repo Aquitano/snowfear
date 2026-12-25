@@ -83,8 +83,8 @@ pub fn show_down(
         .others
         .iter()
         .filter(|(who, _)| !lies(*who))
-        .map(|(_, at)| at.tile.distance(own.tile))
-        .min_by(f32::total_cmp);
+        .map(|(who, at)| (at.tile.distance(own.tile), *who))
+        .min_by(|(a, _), (b, _)| a.total_cmp(b));
     let is_shown = is_down && *screen.get() == Screen::Playing && !menu.is_open();
     for (part, mut node, text) in &mut parts {
         match part {
@@ -100,9 +100,11 @@ pub fn show_down(
                 let Some(mut text) = text else { continue };
                 let line = match helper {
                     _ if own.pulled > 0.0 => "Hold on".into(),
-                    Some(away) => {
-                        format!("A friend can pull you up. {:.0} steps away", away.ceil())
-                    }
+                    Some((away, who)) => format!(
+                        "The {} can pull you up. {:.0} steps away",
+                        run.name(who),
+                        away.ceil()
+                    ),
                     None => String::new(),
                 };
                 put(&mut text, line);
