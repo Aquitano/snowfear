@@ -74,3 +74,32 @@ Asked for by Thomas on 2026-12-25 after playing `dcc8e5f`. `next-round.md` (appr
 ## Rules for everybody
 - Everything runs in the `Step` schedule, reads `Controls` and draws lots from `Run::rng`. No result may depend on the order of a query (`by_place`) or on the player at this computer. The game for two needs that.
 - No new materials. Few words, plain ones. No spoilers in what Thomas reads.
+
+# After the design review (Fable, 2026-12-25)
+Where this differs from the text above, this counts.
+
+## Heat and coal
+- Fire at a stop burns 0.3. The round starts with 8 coal. A car costs 0.3 of the fire, 0.15 once the Foundry's better boiler is built. A car thaws in 20 seconds and freezes in 40.
+- Radiators take their pieces from the stores like every blueprint, one piece every 0.4 s, and hang 5 tiles from the door. Warmth is the only limit. Prices, wood and scrap together: 14, 20, 36.
+- The switches of all cars are on one board beside the stove, one lamp each: won or not, warm or cold.
+- **Heat is the defence.** Visitors climb in through won cars that are cold and break the station there first. Cars that are not won yet are sealed by the ice. With all won cars warm they have to come through the side door or the windows of the first car, later and fewer.
+- Breaking the ice hands over one finished thing at once: Infirmary the ember tin, Armoury the padded coat (it takes the place of the fur coat), Foundry the better boiler's drawing. The tin makes the second radiator easier, the coat the third.
+- Every cold car shows its prize from the doorway, lit. Once the Infirmary is won one sees the Armoury's light behind it.
+- Names in the code: `Run::is_heated(car)` stays and means warm; `cars_open` stays and means the number of cars that are won.
+
+## Stations
+- Living, workbench: first gun, bar, flares, rivets (1 scrap for 3 rounds), chairs and the like. No bandage; a wound is burned shut at the stove as today.
+- Infirmary, sickbed: closes a wound, warms fast. A second life, once per stop, only while the car is warm.
+- Armoury: press (1 scrap for 8), gun vice, scattergun whose drawing lies on the vice and no longer in the first locker, longarm, parts.
+- Foundry: organ gun, watchdog, better boiler.
+
+## Stops
+- The open takes 1.6 warmth a second. What later stops add on top is capped at twice.
+- Store crate just inside the side door, a piece every 0.12 s. What ends "again and again" is the clock of the visitors: two trips fit before the first call, the third is a bet.
+- Fire out: that clock runs three times as fast. The chimney shows from outside how the fire is doing.
+- The lever costs 5 coal, or all there is, and then the ride goes at low. The stop is not chosen.
+- Pages do not stop that clock (two players), only pause does.
+
+## Rides
+- The first ride takes 25 s. The horn comes on the third ride, not the second, so the second is free for the first dash.
+- Rest only when the fire reaches the stop, and the prompt says so if not. No window flies open during a rest. Rest is never refused because of something hidden aboard. The first harm wakes.
