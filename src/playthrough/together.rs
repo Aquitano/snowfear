@@ -9,7 +9,6 @@ use super::computer;
 use crate::{
     art::{Art, models::FLOOR},
     effects::Effects,
-    interact::Action,
     intro::Opening,
     iso::{Pos, project},
     journey::Motion,
@@ -209,10 +208,14 @@ fn hurry(
     mut players: Query<(&mut Player, &mut Pos)>,
 ) {
     let was_docked = run.is_docked();
-    // Once on each ride both sit down, until one of them moves.
+    // On each ride both sit down for a while, until one of them moves.
     if let Journey::Leg { left, .. } = run.journey
-        && (13.9..14.0).contains(&left)
+        && (11.0..14.0).contains(&left)
     {
+        // Whoever plays at random has neglected everything that speaks against it.
+        run.fire.fuel = run.fire.fuel.max(30.0);
+        run.is_draughty = false;
+        run.for_each(|run| run.me.is_wounded = false);
         for (mut player, _) in &mut players {
             player.is_resting = true;
         }
@@ -272,13 +275,15 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
         MouseButton::Right,
     ];
     let world = app.world_mut();
-    // Whoever rests keeps still for a while.
-    if world.resource::<crate::own::Own>().player.is_resting {
+    // Whoever rests keeps still long enough for the other one, and so does whoever is about to sit down.
+    let sits_down = matches!(world.resource::<Run>().journey,
+        Journey::Leg { left, .. } if (13.0..15.0).contains(&left));
+    if sits_down || world.resource::<crate::own::Own>().player.is_resting {
         world.resource_mut::<ButtonInput<KeyCode>>().release_all();
         world
             .resource_mut::<ButtonInput<MouseButton>>()
             .release_all();
-        if rng.usize(..60) > 0 {
+        if sits_down || rng.usize(..240) > 0 {
             return;
         }
     }
@@ -301,15 +306,7 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     if rng.usize(..12) == 0 {
         // Around the player at this computer, where there is something to use.
         let own = world.resource::<crate::own::Own>().tile;
-        let anywhere = own + Vec2::new(rng.f32() * 8.0 - 4.0, rng.f32() * 8.0 - 4.0);
-        // Two only rest together by chance if both look at the table often enough.
-        let wants_rest = rng.bool() && !world.resource::<Run>().is_docked();
-        let table = world
-            .query::<(&Pos, &Action)>()
-            .iter(world)
-            .find(|(_, action)| **action == Action::RouteTable)
-            .map(|(at, _)| at.tile);
-        let at = table.filter(|_| wants_rest).unwrap_or(anywhere);
+        let at = own + Vec2::new(rng.f32() * 8.0 - 4.0, rng.f32() * 8.0 - 4.0);
         world.insert_resource(Cursor::at(project(at, FLOOR)));
     }
 }

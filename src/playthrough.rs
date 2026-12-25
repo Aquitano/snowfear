@@ -2578,9 +2578,9 @@ fn everything_can_be_tried_out() {
         let there = game.0.world().resource::<Ground>().stop;
         assert_eq!(there, Some(stop), "the map of that stop");
     }
-    take(&mut game, TryEvent, Try::Fight);
     take(&mut game, TryEvent, Try::Haunt);
     assert!(game.run().haunt().is_some());
+    take(&mut game, TryEvent, Try::Fight);
     game.run().depart(Stop::Yard);
     take(&mut game, TryEvent, Try::Window);
     assert!(game.run().is_draughty);
