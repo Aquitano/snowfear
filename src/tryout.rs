@@ -1,0 +1,250 @@
+//! Trying things out: a page behind the pause, or T, from which anything in the game can be had at once.
+//! Only for whoever plays alone, and a round with it is not remembered. The game that others get is built
+//! without it: `cargo build --features debug` has it in.
+
+use bevy::prelude::*;
+
+use crate::{
+    art::Art,
+    effects::Say,
+    feed::Finished,
+    fire::Fire,
+    furnish::put_back,
+    ground::{Ground, Side, within_reach},
+    intro::Opening,
+    iso::Pos,
+    journey::{ARRIVING, Motion},
+    learn::Recipe,
+    menu::{Menu, MenuKind},
+    player::Player,
+    run::{Journey, Run, Socket},
+    stops::{AtStop, Stop},
+    strangers::{Breed, new_stranger, spawn_stranger},
+};
+
+pub const IS_IN: bool = cfg!(any(test, feature = "debug"));
+
+/// A row of these pages.
+#[derive(Message, Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Try {
+    /// Leads to one of the pages.
+    Page(MenuKind),
+    Supplies,
+    Unhurt,
+    Arms,
+    NextCar,
+    Lesson,
+    Stop(Stop),
+    Further,
+    Fight,
+    Visitors,
+    Rival,
+    Haunt,
+    Window,
+    FireOut,
+    Night,
+    Cold,
+}
+
+impl Try {
+    pub fn label(self) -> &'static str {
+        match self {
+            Try::Page(MenuKind::TryStop) => "Go to a stop",
+            Try::Page(MenuKind::TryEvent) => "Make something happen",
+            Try::Page(_) => "Try things",
+            Try::Supplies => "Fill everything up",
+            Try::Unhurt => "Nothing hurts me",
+            Try::Arms => "All weapons and gear",
+            Try::NextCar => "Win the next car",
+            Try::Lesson => "Learn something",
+            Try::Stop(stop) => stop.name(),
+            Try::Further => "Five stops further on",
+            Try::Fight => "Somebody to fight",
+            Try::Visitors => "I stay too long",
+            Try::Rival => "The other train",
+            Try::Haunt => "Something gets aboard",
+            Try::Window => "The wind opens a window",
+            Try::FireOut => "The fire goes out",
+            Try::Night => "Night falls",
+            Try::Cold => "I am nearly frozen",
+        }
+    }
+}
+
+/// What has been tried in this round.
+#[derive(Clone, Debug, Default)]
+pub struct Tries {
+    pub is_used: bool,
+    pub is_unhurt: bool,
+    /// The next chance is the wind's.
+    pub wants_window: bool,
+    foes: usize,
+}
+
+const FOES: [Breed; 4] = [Breed::Crawler, Breed::Walker, Breed::Shooter, Breed::Brute];
+const FOE_FROM: f32 = 4.0;
+/// Seconds that the other train needs at least to come alongside.
+const TIME_TO_COME: f32 = 30.0;
+
+/// T opens the page where it was left, and closes it. It is no key of the game, so it does not go through
+/// the controls that two share.
+pub fn take_key(
+    keys: Res<ButtonInput<KeyCode>>,
+    run: Res<Run>,
+    opening: Res<Opening>,
+    mut menu: ResMut<Menu>,
+    mut left_at: Local<Option<(MenuKind, usize)>>,
+) {
+    let is_try =
+        |kind: MenuKind| matches!(kind, MenuKind::Try | MenuKind::TryStop | MenuKind::TryEvent);
+    if let Some(kind) = menu.kind.filter(|kind| is_try(*kind)) {
+        *left_at = Some((kind, menu.cursor));
+    }
+    let is_free = menu.kind.is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
+    let is_free = is_free && !opening.is_on() && run.players() == 1;
+    if !keys.just_pressed(KeyCode::KeyT) || !is_free {
+        return;
+    }
+    if menu.kind.is_some_and(is_try) {
+        menu.kind = None;
+        return;
+    }
+    let (kind, cursor) = left_at.unwrap_or((MenuKind::Try, 0));
+    menu.open(kind);
+    menu.cursor = cursor;
+}
+
+pub fn try_out(
+    mut commands: Commands,
+    art: Res<Art>,
+    mut tries: MessageReader<Try>,
+    mut run: ResMut<Run>,
+    mut ground: ResMut<Ground>,
+    mut motion: ResMut<Motion>,
+    mut say: MessageWriter<Say>,
+    mut finished: MessageWriter<Finished>,
+    player: Single<(&mut Player, &mut Pos)>,
+    stop_parts: Query<Entity, With<AtStop>>,
+) {
+    let (mut player, mut pos) = player.into_inner();
+    let is_met = run.rival.phase.is_some();
+    for wanted in tries.read() {
+        run.tries.is_used = true;
+        match *wanted {
+            Try::Page(_) => {}
+            Try::Supplies => {
+                (run.coal, run.wood, run.scrap) = (90, 90, 90);
+                run.rounds = run.rounds.max(200);
+                run.take_flares(5);
+                run.fire = Fire::burning(run.most_fuel());
+                // The first coal would have done it.
+                run.tally.coal_burnt = run.tally.coal_burnt.max(1);
+                run.me.is_wounded = false;
+                run.me.warmth = run.max_warmth();
+            }
+            Try::Unhurt => run.tries.is_unhurt = !run.tries.is_unhurt,
+            Try::Arms => {
+                for recipe in [
+                    Recipe::Nailer,
+                    Recipe::Scattergun,
+                    Recipe::Longarm,
+                    Recipe::Organ,
+                    Recipe::Edge,
+                    Recipe::Coat,
+                    Recipe::Tin,
+                    Recipe::Drum,
+                    Recipe::Barrel,
+                    Recipe::Hot,
+                    Recipe::Spike,
+                ] {
+                    if !run.has_made(recipe) {
+                        run.know(recipe);
+                        run.finish_recipe(recipe);
+                    }
+                }
+                run.rounds = run.rounds.max(200);
+                say.write(Say::new("You have everything. TAB shows it."));
+            }
+            Try::NextCar => {
+                if run.next_car().is_some() {
+                    finished.write(Finished(Socket::Radiator));
+                } else {
+                    say.write(Say::new("All cars are yours."));
+                }
+            }
+            Try::Lesson => run.lessons += 1,
+            Try::Further => {
+                run.trips += 5;
+                say.write(Say::new(format!("{} stops behind you.", run.trips)));
+            }
+            Try::Stop(_) if is_met => {
+                say.write(Say::new("Not while the other train is here."));
+            }
+            Try::Stop(stop) => {
+                for part in &stop_parts {
+                    commands.entity(part).despawn();
+                }
+                ground.stop = None;
+                motion.stop_offset = 0.0;
+                motion.tunnel = None;
+                if !run.is_burning() {
+                    run.fire = Fire::burning(run.most_fuel());
+                    run.tally.coal_burnt = run.tally.coal_burnt.max(1);
+                }
+                run.depart(stop);
+                run.journey = Journey::Leg {
+                    to: stop,
+                    left: ARRIVING,
+                };
+                if !player.aboard {
+                    if let Some(placing) = player.placing.take() {
+                        put_back(&mut run, placing);
+                    }
+                    player.aboard = true;
+                    *pos = Pos {
+                        tile: Vec2::new(2.0, 5.5),
+                        height: Side::Train.floor(),
+                    };
+                }
+            }
+            Try::Fight => {
+                let foe = FOES[run.tries.foes % FOES.len()];
+                run.tries.foes += 1;
+                let from = pos.tile.floor().as_ivec2();
+                let there = within_reach(from, |cell| ground.is_open(cell, player.aboard))
+                    .into_iter()
+                    .map(|cell| cell.as_vec2() + 0.5)
+                    .find(|tile| tile.distance(pos.tile) > FOE_FROM);
+                if let Some(tile) = there {
+                    let other = new_stranger(foe, player.aboard).hunt_at_once();
+                    let floor = ground.side(player.aboard).floor();
+                    let entity = spawn_stranger(&mut commands, &art, tile, floor, other);
+                    if !player.aboard && run.is_docked() {
+                        commands.entity(entity).insert(AtStop);
+                    }
+                }
+            }
+            Try::Visitors if run.is_docked() => run.call_visitors(),
+            Try::Visitors => {
+                say.write(Say::new("They only come to a stop."));
+            }
+            Try::Rival | Try::Window if run.is_docked() => {
+                say.write(Say::new("That needs a ride. Drive off first."));
+            }
+            Try::Rival => {
+                if let Journey::Leg { left, .. } = &mut run.journey {
+                    *left = left.max(TIME_TO_COME);
+                }
+                run.rival.is_called = true;
+            }
+            Try::Window => run.tries.wants_window = true,
+            Try::Haunt => {
+                run.settle_in(|_| false);
+                say.write(Say::new("Something is aboard. Look around."));
+            }
+            Try::FireOut => run.fire.fuel = 0.0,
+            Try::Night => run.hour += (22.0 - run.hour).rem_euclid(24.0),
+            Try::Cold => run.me.warmth = run.max_warmth() * 0.12,
+        }
+    }
+}

@@ -20,6 +20,8 @@ mise run play
 
 `mise run web` builds `dist/snowfear.html`. It is one file that opens in any browser with WebGL 2, without a server.
 
+`mise run play-debug` and `mise run web-debug` (`dist/snowfear-debug.html`) build the game with a page for trying anything out: T in a round, or "Try things" on the pause page. It fills the stores, wins cars, goes to any stop and calls what one would have to wait for. On its title page 2 starts in the middle of a round and 3 shortly before the other train comes. It is for one player, nothing of it goes into the record, and the normal build does not have it.
+
 `mise run check` checks the formatting, runs the lints and plays the game without a window.
 
 ## Controls
@@ -39,7 +41,7 @@ mise run play
 | M | Sound on or off. How loud it is stands on the title and on the pause page, and the browser keeps it. |
 | ESC | Pause, or one page back |
 
-The title page is a list: click a row, or go up and down with W and S and take it with ENTER. For testing, 2 on the title page starts in the middle of a round and 3 shortly before the other train comes. The page does not say so.
+The title page is a list: click a row, or go up and down with W and S and take it with ENTER.
 
 ## Pictures of people
 

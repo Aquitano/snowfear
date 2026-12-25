@@ -12,6 +12,7 @@ use crate::{
     rival::Rival,
     stops::Stop,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
+    tryout::Tries,
     visitors::Visitors,
     wardrobe::Skin,
 };
@@ -363,6 +364,7 @@ pub struct Run {
     /// What the page of things to make has shown already.
     pub seen: Vec<Wish>,
     pub tally: Tally,
+    pub tries: Tries,
     pub legacy: Legacy,
     pub rng: fastrand::Rng,
 }
@@ -424,6 +426,7 @@ impl Run {
             is_resting: false,
             seen: Vec::new(),
             tally: Tally::default(),
+            tries: Tries::default(),
             legacy,
             rng: fastrand::Rng::with_seed(seed),
         };
@@ -623,6 +626,9 @@ impl Run {
     }
 
     pub fn lose(&mut self, by: f32, to: Toll) {
+        if self.tries.is_unhurt {
+            return;
+        }
         self.me.warmth -= by;
         self.me.tolls[to as usize] += by;
     }

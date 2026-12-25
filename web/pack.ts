@@ -7,5 +7,6 @@ const packed = Buffer.from(Bun.gzipSync(wasm, { level: 9 })).toString("base64");
 const html = page
   .replace("/*LOADER*/", () => loader.replaceAll("</script", "<\\/script"))
   .replace("/*GAME*/", () => packed);
-await Bun.write("dist/snowfear.html", html);
-console.log(`dist/snowfear.html ${(html.length / 1e6).toFixed(1)} MB`);
+const out = Bun.argv[2] ?? "dist/snowfear.html";
+await Bun.write(out, html);
+console.log(`${out} ${(html.length / 1e6).toFixed(1)} MB`);

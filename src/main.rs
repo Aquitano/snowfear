@@ -54,6 +54,7 @@ mod strangers;
 mod things;
 mod traces;
 mod train;
+mod tryout;
 mod turns;
 mod view;
 mod visitors;
@@ -209,6 +210,7 @@ fn rules(app: &mut App) {
         .add_message::<feed::Landed>()
         .add_message::<feed::ShowsOff>()
         .add_message::<rival::Radio>()
+        .add_message::<tryout::Try>()
         .add_message::<sound::By>()
         .add_message::<sound::CueAt>()
         .add_systems(
@@ -237,6 +239,20 @@ fn rules(app: &mut App) {
             (party::keep_in_touch, controls::read_hands, steps::run_steps).chain(),
         );
     lay_out_steps(app);
+    if tryout::IS_IN {
+        app.add_systems(
+            Update,
+            tryout::take_key
+                .run_if(in_state(Screen::Playing))
+                .before(controls::read_hands),
+        )
+        .add_systems(
+            Step,
+            tryout::try_out
+                .run_if(in_state(Screen::Playing))
+                .before(Playing),
+        );
+    }
 }
 
 /// Everything that happens in a step. Rules that know only one player are `each` one's own part and
@@ -508,6 +524,7 @@ fn start_run(
         .iter()
         .filter(|(_, page)| *page == Some(MenuKind::Title));
     let digit = on_the_title.filter_map(|(hands, _)| hands.digit).next();
+    let digit = digit.filter(|_| tryout::IS_IN);
     let begin = match (is_new, digit) {
         (true, _) => Run::new,
         (_, Some(1)) => Run::new_later,
@@ -539,6 +556,10 @@ fn start_run(
 
 /// What this round leaves to the next one.
 fn remember(party: Res<Party>, mut run: ResMut<Run>) {
+    // Nobody has earned what they only tried out.
+    if run.tries.is_used {
+        return;
+    }
     let legacy = Legacy::after(&run);
     // Two of them remember it as long as they stay together.
     if !party.is_together() {

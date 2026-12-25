@@ -83,6 +83,7 @@ pub fn throw_open(
         Some(_) => AFTER_A_TUNNEL,
         None => COMES_WITH_LEFT,
     };
+    let is_wanted = std::mem::take(&mut run.tries.wants_window);
     let is_due = is_same_ride && before > at && left <= at && run.trips >= CALM_RIDES;
     // One thing at a time, and nobody is woken by the wind.
     let is_busy = run.is_draughty
@@ -91,7 +92,7 @@ pub fn throw_open(
         || !dread.is_quiet()
         || !faces.is_empty()
         || players.iter().any(|player| player.is_threatened);
-    if !is_due || is_busy {
+    if (!is_due || is_busy) && (!is_wanted || run.is_draughty) {
         return;
     }
     let windows = windows(&run);

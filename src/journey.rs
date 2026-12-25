@@ -38,7 +38,7 @@ const TAKING_UP_SLACK: f32 = 0.3;
 const PULLING_AWAY: f32 = 1.6;
 const COUPLINGS_TIGHT_AT: f32 = 0.25;
 const BRAKING_SECONDS: f32 = 6.0;
-const ARRIVING: f32 = BRAKING_SECONDS + 4.0;
+pub const ARRIVING: f32 = BRAKING_SECONDS + 4.0;
 const STOP_APPEARS_AT: f32 = 46.0;
 /// Seconds before arrival at which the mouth of a tunnel comes into view far ahead. Early enough for the
 /// mountain to be gone before the stop is there.
@@ -75,7 +75,7 @@ pub struct Motion {
     pub moved: f32,
     pub odometer: f32,
     /// How far the stop is from where it will be when the train stands. Negative while ahead.
-    stop_offset: f32,
+    pub stop_offset: f32,
     /// The weather that the other train brings with it, 0 to 1.
     pub storm: f32,
     /// Where the mouth of the tunnel is through which this ride goes.

@@ -16,6 +16,7 @@ use crate::{
     menu::{Menu, MenuKind},
     party::Party,
     run::Run,
+    tryout::Try,
     volume::{Loudness, Volume},
 };
 
@@ -27,6 +28,8 @@ pub enum Word {
     Label(usize),
     /// How loud it is.
     Loudness,
+    /// Whether something is switched on.
+    Unhurt,
     /// Beside a row that asks once more.
     Again,
     /// How the call to the friend goes.
@@ -102,6 +105,8 @@ pub fn show_lists(
                 None => continue,
             },
             Word::Loudness => (volume.now.name(), TEXT),
+            Word::Unhurt if run.tries.is_unhurt => ("on", ACCENT),
+            Word::Unhurt => ("off", DIM),
             Word::Again if is_asking => ("once more", TEXT),
             Word::Again => ("", TEXT),
         };
@@ -169,8 +174,10 @@ fn spawn_list(commands: &mut Commands, font: &Font, kind: MenuKind, legacy: &Leg
                     ..column()
                 })
                 .with_children(|rows| {
+                    // The longest lists would not fit otherwise.
+                    let height = if kind.choices().len() > 7 { 17.0 } else { 20.0 };
                     for (index, choice) in kind.choices().iter().enumerate() {
-                        spawn_choice(rows, font, index, *choice);
+                        spawn_choice(rows, font, index, *choice, height);
                     }
                 });
             });
@@ -230,12 +237,18 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
     });
 }
 
-fn spawn_choice(rows: &mut ChildSpawnerCommands, font: &Font, index: usize, choice: Choice) {
+fn spawn_choice(
+    rows: &mut ChildSpawnerCommands,
+    font: &Font,
+    index: usize,
+    choice: Choice,
+    height: f32,
+) {
     rows.spawn((
         Pick(index),
         Plate::Row { lit: false }.node(),
         Node {
-            min_height: px(20),
+            min_height: px(height),
             padding: UiRect::axes(px(7), px(2)),
             column_gap: px(8),
             ..row()
@@ -256,6 +269,10 @@ fn spawn_choice(rows: &mut ChildSpawnerCommands, font: &Font, index: usize, choi
                 line.spawn((Word::Again, lettering(font, "", 1.0, TEXT)));
             }
             Choice::KeepGoing | Choice::Back => cap(line, font, "ESC"),
+            Choice::Try(Try::Page(MenuKind::Try)) => cap(line, font, "T"),
+            Choice::Try(Try::Unhurt) => {
+                line.spawn((Word::Unhurt, lettering(font, "", 1.0, TEXT)));
+            }
             _ => {}
         }
     });

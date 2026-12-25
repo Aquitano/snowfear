@@ -127,7 +127,7 @@ After the third stop something always gets in, and later about one time in three
 
 ## For testing
 
-2 on the title page starts after four stops with the first gun and the Infirmary won, and with enough in the stores for the radiator of the Armoury. 3 starts with the Armoury won too, scattergun, tin and coat, on a ride on which the other train is already near.
+The debug build (`mise run play-debug`, `mise run web-debug`) has a page for trying things out behind T and the pause: `src/tryout.rs`. On its title page, 2 starts after four stops with the first gun and the Infirmary won, and with enough in the stores for the radiator of the Armoury. 3 starts with the Armoury won too, scattergun, tin and coat, on a ride on which the other train is already near.
 
 On the desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` sets what the last round left: version, rounds, wins, face, gun, best level. In the browser it is kept in the local storage of the page.
 

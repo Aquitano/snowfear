@@ -151,7 +151,7 @@ impl Run {
     }
 
     /// Picks what it will be this time. Nobody knows before.
-    fn settle_in(&mut self, is_seen: impl Fn(Vec2) -> bool) {
+    pub fn settle_in(&mut self, is_seen: impl Fn(Vec2) -> bool) {
         let copy = self.copy_something(&is_seen);
         let fire = self.any_of(|run, thing| thing.kind == Kind::Stove && run.is_burning());
         let cold = self.any_of(|run, thing| {

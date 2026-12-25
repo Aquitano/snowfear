@@ -10,6 +10,8 @@ use crate::{
     run::{Ending, Run},
     sound::{By, Cue, by},
     steps,
+    stops::Stop,
+    tryout::{self, Try},
     volume::{Loudness, Volume},
 };
 
@@ -27,6 +29,7 @@ pub enum Choice {
     KeepGoing,
     Controls,
     GiveUp,
+    Try(Try),
     Back,
 }
 
@@ -42,6 +45,7 @@ impl Choice {
             Choice::KeepGoing => "Keep going",
             Choice::Controls => "Controls",
             Choice::GiveUp => "Give up",
+            Choice::Try(what) => what.label(),
             Choice::Back => "Back",
         }
     }
@@ -52,11 +56,48 @@ impl MenuKind {
     pub fn choices(self) -> &'static [Choice] {
         match self {
             MenuKind::Title => &[Choice::Begin, Choice::Friend, Choice::Sound],
+            MenuKind::Pause if tryout::IS_IN => &[
+                Choice::KeepGoing,
+                Choice::Controls,
+                Choice::Sound,
+                Choice::Try(Try::Page(MenuKind::Try)),
+                Choice::GiveUp,
+            ],
             MenuKind::Pause => &[
                 Choice::KeepGoing,
                 Choice::Controls,
                 Choice::Sound,
                 Choice::GiveUp,
+            ],
+            MenuKind::Try => &[
+                Choice::Try(Try::Supplies),
+                Choice::Try(Try::Unhurt),
+                Choice::Try(Try::Arms),
+                Choice::Try(Try::NextCar),
+                Choice::Try(Try::Lesson),
+                Choice::Try(Try::Page(MenuKind::TryStop)),
+                Choice::Try(Try::Page(MenuKind::TryEvent)),
+                Choice::Back,
+            ],
+            MenuKind::TryStop => &[
+                Choice::Try(Try::Stop(Stop::Halt)),
+                Choice::Try(Try::Stop(Stop::Post)),
+                Choice::Try(Try::Stop(Stop::ColdStore)),
+                Choice::Try(Try::Stop(Stop::Yard)),
+                Choice::Try(Try::Stop(Stop::Timber)),
+                Choice::Try(Try::Further),
+                Choice::Back,
+            ],
+            MenuKind::TryEvent => &[
+                Choice::Try(Try::Fight),
+                Choice::Try(Try::Visitors),
+                Choice::Try(Try::Rival),
+                Choice::Try(Try::Haunt),
+                Choice::Try(Try::Window),
+                Choice::Try(Try::FireOut),
+                Choice::Try(Try::Night),
+                Choice::Try(Try::Cold),
+                Choice::Back,
             ],
             // In a browser there is no way to the other computer.
             MenuKind::Friend if cfg!(target_arch = "wasm32") => &[Choice::Back],
@@ -78,7 +119,8 @@ impl MenuKind {
             MenuKind::Title | MenuKind::Friend | MenuKind::Together => Some(MenuKind::Title),
             // Nobody goes on while their friend is on the way.
             MenuKind::Call => Some(MenuKind::Call),
-            MenuKind::Controls => Some(MenuKind::Pause),
+            MenuKind::Controls | MenuKind::Try => Some(MenuKind::Pause),
+            MenuKind::TryStop | MenuKind::TryEvent => Some(MenuKind::Try),
             _ => None,
         }
     }
@@ -96,6 +138,7 @@ pub fn use_choices(
     mut volume: ResMut<Volume>,
     mut party: ResMut<Party>,
     mut cues: MessageWriter<By>,
+    mut tries: MessageWriter<Try>,
 ) {
     let Some(kind) = menu.kind else { return };
     let choices = kind.choices();
@@ -152,6 +195,19 @@ pub fn use_choices(
             cues.write(by(Cue::MenuConfirm));
         }
         Choice::Controls => go(&mut menu, Some(MenuKind::Controls), &mut cues),
+        // Two would have to agree on it.
+        Choice::Try(_) if run.players() > 1 => {
+            cues.write(by(Cue::MenuRefuse));
+        }
+        Choice::Try(Try::Page(page)) => go(&mut menu, Some(page), &mut cues),
+        Choice::Try(what) => {
+            tries.write(what);
+            cues.write(by(Cue::MenuConfirm));
+            // Everything else one wants to see.
+            if what != Try::Unhurt {
+                menu.kind = None;
+            }
+        }
         Choice::KeepGoing | Choice::Back => go(&mut menu, kind.behind(), &mut cues),
         Choice::Sound => {
             let to: Loudness = volume.now.next();
@@ -190,6 +246,7 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
                     matches!(left, Some(MenuKind::Friend | MenuKind::Together))
                 }
                 Choice::Controls => left == Some(MenuKind::Controls),
+                Choice::Try(Try::Page(page)) => left == Some(*page),
                 _ => false,
             };
             menu.cursor = kind.choices().iter().position(leads_there).unwrap_or(0);

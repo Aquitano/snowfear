@@ -299,7 +299,15 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     if rng.usize(..12) == 0 {
         // Around the player at this computer, where there is something to use.
         let own = world.resource::<crate::own::Own>().tile;
-        let at = own + Vec2::new(rng.f32() * 8.0 - 4.0, rng.f32() * 8.0 - 4.0);
+        let anywhere = own + Vec2::new(rng.f32() * 8.0 - 4.0, rng.f32() * 8.0 - 4.0);
+        // Two only rest together by chance if both look at the table often enough.
+        let wants_rest = rng.bool() && !world.resource::<Run>().is_docked();
+        let table = world
+            .query::<(&Pos, &Action)>()
+            .iter(world)
+            .find(|(_, action)| **action == Action::RouteTable)
+            .map(|(at, _)| at.tile);
+        let at = table.filter(|_| wants_rest).unwrap_or(anywhere);
         world.insert_resource(Cursor::at(project(at, FLOOR)));
     }
 }

@@ -73,7 +73,30 @@ pub struct Visitors {
     next_wave: f32,
 }
 
+impl Visitors {
+    /// What comes next, and how long after the first call.
+    fn next(&self) -> (Near, f32) {
+        match self.near {
+            Near::Nowhere => (Near::Calling, 0.0),
+            Near::Calling => (Near::Watching, STEP),
+            Near::Watching => (Near::OnTheRoof, 2.0 * STEP),
+            Near::OnTheRoof => (Near::AtTheWindows, 3.0 * STEP),
+            Near::AtTheWindows => (Near::Inside, 4.0 * STEP),
+            Near::Inside => (Near::Inside, self.next_wave),
+        }
+    }
+}
+
 impl Run {
+    fn first_call(&self) -> f32 {
+        FIRST_CALLS[(self.trips as usize).min(FIRST_CALLS.len() - 1)]
+    }
+
+    /// Their next step at a stop comes now.
+    pub fn call_visitors(&mut self) {
+        self.visitors.clock = self.first_call() + self.visitors.next().1;
+    }
+
     /// With hands at the windows nobody has the time to choose a way.
     pub fn is_too_late_to_choose(&self) -> bool {
         self.is_docked() && self.visitors.near >= Near::AtTheWindows
@@ -151,17 +174,10 @@ pub fn come(
     run.visitors.clock += time.delta_secs() * hurry + NOISE * noise as f32;
     let first_call = match is_dead_on_the_line {
         true => ON_THE_LINE,
-        false => FIRST_CALLS[(run.trips as usize).min(FIRST_CALLS.len() - 1)],
+        false => run.first_call(),
     };
     let since = run.visitors.clock - first_call;
-    let (next, after) = match run.visitors.near {
-        Near::Nowhere => (Near::Calling, 0.0),
-        Near::Calling => (Near::Watching, STEP),
-        Near::Watching => (Near::OnTheRoof, 2.0 * STEP),
-        Near::OnTheRoof => (Near::AtTheWindows, 3.0 * STEP),
-        Near::AtTheWindows => (Near::Inside, 4.0 * STEP),
-        Near::Inside => (Near::Inside, run.visitors.next_wave),
-    };
+    let (next, after) = run.visitors.next();
     if since < after {
         return;
     }

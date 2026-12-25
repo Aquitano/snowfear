@@ -48,6 +48,10 @@ pub enum MenuKind {
     Pause,
     /// What each key does.
     Controls,
+    /// Anything in the game at once, for trying it out.
+    Try,
+    TryStop,
+    TryEvent,
 }
 
 /// The most rows a list has.
@@ -184,7 +188,14 @@ impl Menu {
     pub fn stops_the_world(&self) -> bool {
         matches!(
             self.kind,
-            Some(MenuKind::Pause | MenuKind::Controls | MenuKind::Learn)
+            Some(
+                MenuKind::Pause
+                    | MenuKind::Controls
+                    | MenuKind::Learn
+                    | MenuKind::Try
+                    | MenuKind::TryStop
+                    | MenuKind::TryEvent
+            )
         )
     }
 
@@ -251,6 +262,9 @@ impl MenuKind {
             MenuKind::Station(kind) => kind.make().title,
             MenuKind::Pause => "PAUSE",
             MenuKind::Controls => "CONTROLS",
+            MenuKind::Try => "TRY THINGS",
+            MenuKind::TryStop => "GO TO",
+            MenuKind::TryEvent => "MAKE IT HAPPEN",
         }
     }
 

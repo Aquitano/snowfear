@@ -4,6 +4,10 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.97"
 
+[features]
+# The page for trying anything out, and the starts later in a round (2 and 3 on the title).
+debug = []
+
 [dependencies]
 bevy = { version = "0.20.1", default-features = false, features = [
     "2d_bevy_render",

@@ -38,6 +38,7 @@ use crate::{
     train::{
         CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_start,
     },
+    tryout::Try,
     visitors::Near,
 };
 
@@ -2538,4 +2539,55 @@ fn what_the_cars_eat() {
     for thread in threads {
         thread.join().unwrap();
     }
+}
+
+/// Every row of the pages for trying things out does something, one after the other and in any order.
+#[test]
+fn everything_can_be_tried_out() {
+    let mut game = Game::at_the_halt();
+    let take = |game: &mut Game, page: MenuKind, wanted: Try| {
+        let rows = page.choices();
+        let row = rows.iter().position(|it| *it == Choice::Try(wanted));
+        let mut menu = game.0.world_mut().resource_mut::<Menu>();
+        menu.open(page);
+        menu.cursor = row.unwrap();
+        game.tap(KeyCode::Enter);
+        game.0.world_mut().resource_mut::<Menu>().kind = None;
+        game.wait(0.1);
+    };
+    use MenuKind::{Try as Page, TryEvent, TryStop};
+    take(&mut game, Page, Try::Unhurt);
+    take(&mut game, Page, Try::Supplies);
+    take(&mut game, Page, Try::Arms);
+    assert_eq!(game.run().me.guns.len(), 4);
+    for won in 2..=CARS {
+        take(&mut game, Page, Try::NextCar);
+        game.wait(1.0);
+        assert_eq!(game.run().cars_open, won);
+    }
+    take(&mut game, TryEvent, Try::Visitors);
+    assert_eq!(game.run().visitors.near, Near::Calling);
+    for stop in Stop::ALL {
+        // From a stop, from outside, and while the last one comes into sight.
+        game.put(Vec2::new(7.0, 7.5), 0.0, false);
+        take(&mut game, TryStop, Try::Stop(Stop::Halt));
+        game.wait(4.0);
+        take(&mut game, TryStop, Try::Stop(stop));
+        game.wait_until(20.0, |game| game.run().is_docked());
+        assert_eq!(game.run().journey, Journey::Docked(stop));
+        let there = game.0.world().resource::<Ground>().stop;
+        assert_eq!(there, Some(stop), "the map of that stop");
+    }
+    take(&mut game, TryEvent, Try::Fight);
+    take(&mut game, TryEvent, Try::Haunt);
+    assert!(game.run().haunt().is_some());
+    game.run().depart(Stop::Yard);
+    take(&mut game, TryEvent, Try::Window);
+    assert!(game.run().is_draughty);
+    take(&mut game, TryEvent, Try::Rival);
+    game.wait_until(30.0, |game| game.run().rival.is_beside());
+    take(&mut game, TryEvent, Try::Cold);
+    take(&mut game, TryEvent, Try::FireOut);
+    game.wait(20.0);
+    assert_eq!(game.run().ending, None, "nothing hurts");
 }

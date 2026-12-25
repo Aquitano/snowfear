@@ -12,9 +12,27 @@ run = "cargo run --release"
 description = "Build dist/snowfear.html, one file that runs in any browser"
 run = [
     "cargo build --release --target wasm32-unknown-unknown",
+    "mise run wasm",
+    "bun web/pack.ts",
+]
+
+[tasks.play-debug]
+description = "The same with a page for trying anything out: T, or in the pause"
+run = "cargo run --release --features debug"
+
+[tasks.web-debug]
+description = "Build dist/snowfear-debug.html, with that page"
+run = [
+    "cargo build --release --target wasm32-unknown-unknown --features debug",
+    "mise run wasm",
+    "bun web/pack.ts dist/snowfear-debug.html",
+]
+
+[tasks.wasm]
+hide = true
+run = [
     "wasm-bindgen --target no-modules --no-typescript --out-dir target/web target/wasm32-unknown-unknown/release/snowfear.wasm",
     "wasm-opt -Oz --enable-bulk-memory --enable-reference-types --enable-multivalue --enable-nontrapping-float-to-int --enable-sign-ext --enable-mutable-globals -o target/web/snowfear.wasm target/web/snowfear_bg.wasm",
-    "bun web/pack.ts",
 ]
 
 [tasks.check]
