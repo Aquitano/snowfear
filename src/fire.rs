@@ -200,7 +200,8 @@ impl Run {
 
     /// Seconds of fuel that go in a second, standing at a stop or under way.
     fn burn_rate(&self, stands: bool) -> f32 {
-        let heated = (1..self.cars_open).filter(|car| self.heating[*car]);
+        let heated = (1..self.cars_open)
+            .filter(|car| self.heating[*car] && !self.is_warmed_by_the_core(*car));
         self.burn_rate_with(heated.count(), stands)
     }
 
@@ -296,7 +297,8 @@ impl Run {
 
     /// Whether heat comes out of the pipes of a car. It can still be full of ice.
     pub fn is_fed(&self, car: usize) -> bool {
-        self.is_burning() && self.fire.awake > WARMTH_AFTER && self.is_switched_on(car)
+        let is_steamed = self.is_burning() && self.fire.awake > WARMTH_AFTER;
+        self.is_warmed_by_the_core(car) || is_steamed && self.is_switched_on(car)
     }
 
     /// Whether a car is warm, so that people and stations can work in it.

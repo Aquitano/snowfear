@@ -123,6 +123,11 @@ pub enum Cue {
     Knocks,
     /// The warmth gauge, when something aboard takes the warmth.
     Ticks,
+    /// Something that counts what nobody sees. The faster, the nearer.
+    Counts,
+    /// The horn in the station, and the moment before.
+    Alarm,
+    PowerDies,
     GlassBreaks,
     /// The other train, a long way off, closer, and beside this one.
     HornFar,

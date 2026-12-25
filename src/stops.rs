@@ -18,7 +18,7 @@ use crate::{
     loot::{Rich, RichKind, lay_down},
     player::Player,
     run::{Loot, Run},
-    spots,
+    spots, station,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
     train::{DOOR_Y, Kind},
@@ -38,10 +38,12 @@ pub enum Stop {
     Lake,
     Express,
     Village,
+    /// On no map, once in a round.
+    Station,
 }
 
 impl Stop {
-    pub const ALL: [Stop; 9] = [
+    pub const ALL: [Stop; 10] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
@@ -51,6 +53,7 @@ impl Stop {
         Stop::Lake,
         Stop::Express,
         Stop::Village,
+        Stop::Station,
     ];
 
     pub fn name(self) -> &'static str {
@@ -64,6 +67,7 @@ impl Stop {
             Stop::Lake => "Frozen lake",
             Stop::Express => "Dead express",
             Stop::Village => "Bell village",
+            Stop::Station => "Object 9",
         }
     }
 
@@ -72,7 +76,7 @@ impl Stop {
         match self {
             Stop::Halt | Stop::Timber | Stop::Express => 1.5,
             Stop::Post | Stop::Yard | Stop::Signals | Stop::Village => 2.0,
-            Stop::ColdStore | Stop::Lake => 2.5,
+            Stop::ColdStore | Stop::Lake | Stop::Station => 2.5,
         }
     }
 
@@ -82,7 +86,7 @@ impl Stop {
             Stop::Halt | Stop::Yard | Stop::Signals | Stop::Express => 0.0,
             Stop::Timber | Stop::Village => 0.1,
             Stop::ColdStore | Stop::Lake => 0.2,
-            Stop::Post => 0.3,
+            Stop::Post | Stop::Station => 0.3,
         }
     }
 
@@ -97,6 +101,7 @@ impl Stop {
             Stop::Lake => "A ship in the ice. Go light.",
             Stop::Express => "All seats are taken. Be quiet.",
             Stop::Village => "They still come when the bell rings.",
+            Stop::Station => "On no map. The snow on its roof has melted.",
         }
     }
 
@@ -112,6 +117,7 @@ impl Stop {
             Stop::Lake => [3, 2, 3],
             Stop::Express => [4, 2, 2],
             Stop::Village => [3, 3, 3],
+            Stop::Station => [2, 1, 3],
         }
     }
 
@@ -131,6 +137,7 @@ impl Stop {
             Stop::ColdStore => Ruin::Concrete,
             Stop::Lake => Ruin::Hull,
             Stop::Express => Ruin::Coach,
+            Stop::Station => Ruin::Station,
         }
     }
 
@@ -145,6 +152,7 @@ impl Stop {
             Stop::Lake => LAKE,
             Stop::Express => EXPRESS,
             Stop::Village => VILLAGE,
+            Stop::Station => station::MAP,
         }
     }
 }
@@ -391,6 +399,22 @@ pub const HOOK_RAILS: [u8; 2] = [3, 4];
 fn backdrop(stop: Stop) -> Vec<Thing> {
     let place = |(look, x, y): (Look, f32, f32)| Thing::new(look, x, y);
     match stop {
+        Stop::Station => {
+            let place = |(look, x, y): (Look, f32, f32)| Thing::new(look, x, y);
+            [
+                (Look::CoolingTower, -10.0, 5.0),
+                (Look::PerimeterWall, 42.5, 1.0),
+                (Look::PerimeterWall, 42.5, 9.0),
+                (Look::PerimeterWall, 42.5, 17.0),
+                (Look::Watchtower, 20.0, -8.5),
+                (Look::Stumps, 11.0, 22.5),
+                (Look::Barriers, 20.0, 21.5),
+                (Look::Drift { large: true }, 29.0, 23.0),
+                (Look::Pylon, 34.0, -9.0),
+            ]
+            .map(place)
+            .into()
+        }
         Stop::Halt => {
             let mut things: Vec<Thing> = [
                 (Look::MissingBlock, 25.5, -11.6),
@@ -772,7 +796,9 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         }
         if map.is_indoors(column, row) {
             let level = 0.5 + stains * 1.7 + grit * 0.3;
-            return blown(0.63).or(Some(match stop {
+            // The one place with a whole roof.
+            let cover = if stop == Stop::Station { 2.0 } else { 0.63 };
+            return blown(cover).or(Some(match stop {
                 Stop::Post | Stop::Timber | Stop::Village => {
                     let gap = y.rem_euclid(5.0) < 1.0;
                     tone(&WOOD, if gap { 0.4 } else { level })
@@ -806,6 +832,10 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
                         (_, true) => tone(&RUST, level),
                         _ => tone(&HULL, level),
                     }
+                }
+                Stop::Station => {
+                    let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(16.0) < 1.0;
+                    tone(&LINING, if seam { 0.4 } else { level })
                 }
                 Stop::ColdStore => {
                     let seam = x.rem_euclid(32.0) < 1.0 || y.rem_euclid(32.0) < 1.0;

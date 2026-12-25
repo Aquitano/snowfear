@@ -965,6 +965,45 @@
   },
   {
    "sound": {
+    "Cue": "Counts"
+   },
+   "name": "counts",
+   "files": [
+    "counts_1.flac",
+    "counts_2.flac",
+    "counts_3.flac",
+    "counts_4.flac"
+   ],
+   "loop": false,
+   "volume": 0.877,
+   "heard": "A counter in a tin box: one dry click. They come faster the nearer it is."
+  },
+  {
+   "sound": {
+    "Cue": "Alarm"
+   },
+   "name": "alarm",
+   "files": [
+    "alarm_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.188,
+   "heard": "A tired horn in a long corridor, one call."
+  },
+  {
+   "sound": {
+    "Cue": "PowerDies"
+   },
+   "name": "power_dies",
+   "files": [
+    "power_dies_1.flac"
+   ],
+   "loop": false,
+   "volume": 1.37,
+   "heard": "The power goes: a deep blow, a hum that sinks, relays that fall."
+  },
+  {
+   "sound": {
     "Cue": "GlassBreaks"
    },
    "name": "glass_breaks",

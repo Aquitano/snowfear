@@ -89,6 +89,7 @@ impl MenuKind {
                 Choice::Try(Try::Stop(Stop::Lake)),
                 Choice::Try(Try::Stop(Stop::Express)),
                 Choice::Try(Try::Stop(Stop::Village)),
+                Choice::Try(Try::Stop(Stop::Station)),
                 Choice::Try(Try::Further),
                 Choice::Back,
             ],
@@ -101,6 +102,7 @@ impl MenuKind {
                 Choice::Try(Try::FireOut),
                 Choice::Try(Try::Night),
                 Choice::Try(Try::Cold),
+                Choice::Try(Try::Deeper),
                 Choice::Back,
             ],
             // In a browser there is no way to the other computer.

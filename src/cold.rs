@@ -14,6 +14,7 @@ use crate::{
     run::{Ending, Journey, Run, Toll},
     sky::daylight,
     sound::{By, Cue, by},
+    station,
     train::{CARS, Compartment, car_at},
 };
 
@@ -180,7 +181,8 @@ pub fn feel_the_cold(
             .iter()
             .filter(|(fire, warms)| fire.tile.distance(pos.tile) < warms.reach)
             .map(|(_, warms)| warms.per_second)
-            .max_by(f32::total_cmp);
+            .max_by(f32::total_cmp)
+            .or_else(|| station::warmth(&run, &ground, pos.tile));
         exposure.air = match by_a_fire {
             Some(_) => Air::ByAFire,
             None if is_sheltered => Air::Sheltered,

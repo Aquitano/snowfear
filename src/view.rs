@@ -90,6 +90,8 @@ pub struct Mood {
     pub indoors: Vec3,
     /// How far into a tunnel the train is.
     pub tunnel: f32,
+    /// How dark a roof over the player makes it, 0 to 1.
+    pub roofed: f32,
     /// How bright the lamps of each car are, 0 to 1.
     pub lamps: [f32; CARS],
     /// Frost creeping in from the screen edges, 0 to 1.
@@ -109,6 +111,7 @@ impl Default for Mood {
             sky: Sky::default(),
             indoors: Vec3::ZERO,
             tunnel: 0.0,
+            roofed: 0.0,
             lamps: [0.0; CARS],
             cold: 0.0,
             fade: 1.0,

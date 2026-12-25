@@ -27,6 +27,7 @@ use crate::{
     run::{Journey, Loot, Run, Socket, Toll},
     salvage::PANEL_WOOD,
     sound::{By, Cue, by},
+    station::{self, Works},
     strangers::Stranger,
     train::{Compartment, Cost, DOOR_Y, Kind, TRAIN_WIDTH},
     turns::Away,
@@ -75,6 +76,8 @@ pub enum Action {
     Bell,
     /// The switch of a car on the board beside the stove.
     Switch(usize),
+    /// Something in the station that is on no map.
+    Works(Works),
 }
 
 /// What the player is about to use.
@@ -130,7 +133,7 @@ pub struct Prompt {
 }
 
 impl Prompt {
-    fn press(button: Button, label: impl Into<String>) -> Self {
+    pub fn press(button: Button, label: impl Into<String>) -> Self {
         Self {
             button,
             label: label.into(),
@@ -139,14 +142,14 @@ impl Prompt {
         }
     }
 
-    fn hold(button: Button, label: impl Into<String>) -> Self {
+    pub fn hold(button: Button, label: impl Into<String>) -> Self {
         Self {
             is_held: true,
             ..Self::press(button, label)
         }
     }
 
-    fn refused(button: Button, label: impl Into<String>) -> Self {
+    pub fn refused(button: Button, label: impl Into<String>) -> Self {
         Self {
             is_refused: true,
             ..Self::press(button, label)
@@ -301,6 +304,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::Board => Some(Prompt::press(key, "Climb aboard")),
             Action::Belonging => Some(Prompt::press(key, "Look at it")),
             Action::Coupling => Some(Prompt::hold(key, "Cut the car loose")),
+            Action::Works(works) => Some(station::prompt(works, run)),
         },
     };
     let mut prompts: Vec<Prompt> = first.into_iter().collect();
@@ -323,6 +327,9 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
     if let Some((name, wood)) = wood.filter(|(_, wood)| run.is_out_of_coal && *wood > 0) {
         let label = format!("Break up the {name} ({wood} wood)");
         prompts.push(Prompt::press(Button::Hit, label));
+    }
+    if run.carries_the_core() {
+        prompts.push(Prompt::press(Button::Hit, "Put it down"));
     }
     if !player.aboard || player.is_threatened {
         return prompts;
@@ -395,6 +402,7 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Stores => !run.me.bag.is_empty(),
         Action::Lever => run.is_docked() && run.rival.phase.is_none(),
         Action::Panelling => run.is_out_of_coal,
+        Action::Works(works) => run.is_docked() && run.offers(works),
         Action::Board | Action::StepOut => run.is_docked() && run.rival.phase.is_none(),
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
@@ -464,7 +472,7 @@ pub fn pick_target(
             let reach = match action {
                 // A window can be behind whatever has been put up since.
                 Action::Plan | Action::Window | Action::Radiator(_) => ARM,
-                Action::Rich | Action::Mate | Action::Mains
+                Action::Rich | Action::Mate | Action::Mains | Action::Works(_)
                     if ground.is_walled_off(pos.tile, at.tile) =>
                 {
                     0.0

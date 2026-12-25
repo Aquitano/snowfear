@@ -9,6 +9,8 @@ use super::computer;
 use crate::{
     art::{Art, models::FLOOR},
     effects::Effects,
+    fire::Fire,
+    interact::Action,
     intro::Opening,
     iso::{Pos, project},
     journey::Motion,
@@ -20,8 +22,9 @@ use crate::{
     player::Player,
     rival::Phase,
     run::{Ending, Journey, Loot, Run, Screen},
+    station::PIT_AT,
     steps::Picture,
-    stops::Stop,
+    stops::{MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
     visitors::Near,
@@ -865,4 +868,33 @@ fn what_single_stops_have_happens_on_both_computers() {
         pair.wait(12.0);
         assert!(pair.are_together(), "{stop:?}");
     }
+}
+
+/// One stands in the dark under the roof and takes the core, while the other one sees it from the train.
+#[test]
+fn one_takes_the_core_and_the_other_one_sees_the_same_world() {
+    let mut pair = Pair::playing();
+    pair.both(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.0);
+        run.journey = Journey::Leg {
+            to: Stop::Station,
+            left: 12.0,
+        };
+    });
+    pair.wait(14.0);
+    assert_eq!(pair.run(0).journey, Journey::Docked(Stop::Station));
+    let core = MAP_CORNER.as_vec2() + PIT_AT;
+    pair.put(1, Vec2::new(2.0, 5.0), FLOOR, true);
+    pair.put(0, core + Vec2::new(-1.6, 0.5), 0.0, false);
+    pair.work(0, core, 0.0, 3.0);
+    for who in [0, 1] {
+        assert!(format!("{:?}", pair.run(who).station).contains("Carried(0)"));
+    }
+    pair.keys(0).press(KeyCode::KeyA);
+    pair.wait(4.0);
+    assert!(pair.are_together(), "they turn round");
+    pair.wait(8.0);
+    assert!(pair.are_together(), "and more of them come");
 }

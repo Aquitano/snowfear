@@ -19,6 +19,7 @@ use crate::{
     player::Player,
     run::{Journey, Run},
     sound::{Cue, CueAt},
+    station::CORE_DRAWS,
     stops::AtStop,
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, Visit, new_stranger, spawn_stranger, spend},
     train::{WINDOWS, car_start},
@@ -89,7 +90,8 @@ impl Visitors {
 
 impl Run {
     fn first_call(&self) -> f32 {
-        FIRST_CALLS[(self.trips as usize).min(FIRST_CALLS.len() - 1)]
+        let calls = FIRST_CALLS[(self.trips as usize).min(FIRST_CALLS.len() - 1)];
+        calls * if self.has_the_core() { CORE_DRAWS } else { 1.0 }
     }
 
     /// Their next step at a stop comes now.

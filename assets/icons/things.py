@@ -367,6 +367,22 @@ def pears(icon):
     return icon
 
 
+def core(icon):
+    """A case of lead with a window that shines."""
+    icon.box("iron", (4, 2, 1), 11, 21, 8, 8, 11)
+    icon.line("gold", 3, (4, 7), (11, 10)).line("gold", 2, (11, 10), (18, 7))
+    icon.rect("blade", 3, 13, 13, 16, 16).rect("blade", 2, 6, 13, 9, 16)
+    return icon.line("line", 1, (8, 5), (8, 2)).line("line", 1, (14, 5), (14, 2)).line("iron", 4, (8, 2), (14, 2))
+
+
+def counter(icon):
+    """A yellow box with a dial, and the tube that listens."""
+    icon.box("gold", (4, 3, 1), 9, 21, 7, 7, 9)
+    icon.ball("blade", (3, 3, 2, 2), 8, 14, 3.0).line("line", 1, (8, 14), (10, 12))
+    icon.line("iron", 3, (5, 7), (5, 4)).line("iron", 3, (13, 8), (13, 5)).line("iron", 4, (5, 4), (13, 5))
+    return icon.tube("iron", (4, 2), 20, 21, 20, 9)
+
+
 def toy(icon):
     icon.box("red", (1, 1, 0), 9, 18, 6, 12, 5).box("timber", (3, 2, 1), 7, 13, 5, 4, 5)
     icon.tube("gold", (4, 3, 1), 15, 5, 15, 9).line("gold", 3, (14, 4), (18, 4)).line("ember", 1, (9, 13), (20, 8))
@@ -505,7 +521,7 @@ THINGS = {
     for draw in (
         coal, wood, scrap, rounds, drum, barrel, hot, spike, padded_coat, boots, tin,
         flare, sharp_bar, stove, better_stove, workbench, stool, table, press, gun_vice, sickbed, forge, watchdog, picture, portrait,
-        radio, cactus, clock, lantern, conductors_coat, chair, pears, toy, thick_skin, long_legs, fur_lining, deep_pockets,
+        radio, cactus, clock, lantern, conductors_coat, chair, pears, toy, core, counter, thick_skin, long_legs, fur_lining, deep_pockets,
         stoker, heavy_hands, butcher, warm_blood, quick_fingers, slip_through, greed, cold_nerves, scavenger,
     )
 }  # fmt: skip

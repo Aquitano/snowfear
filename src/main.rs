@@ -52,6 +52,7 @@ mod sky;
 mod snow;
 mod sound;
 mod spots;
+mod station;
 mod steps;
 mod stops;
 mod strangers;
@@ -278,13 +279,14 @@ fn lay_out_steps(app: &mut App) {
             interact::work_at_the_boiler,
             interact::break_the_wall,
             draught::shut,
-            spots::throw_the_switch,
-            spots::ring_the_bell,
+            (spots::throw_the_switch, spots::ring_the_bell).chain(),
             blood::work_at_stove,
             sickbed::lie_down,
+            station::work,
             rival::cut_loose,
             mate::pull_up,
             feed::feed,
+            station::carry,
         )
             .chain()
     });
@@ -300,7 +302,13 @@ fn lay_out_steps(app: &mut App) {
     });
     let bags = each(app, "bags", || loot::unload.into_configs());
     let warmth = each(app, "warmth", || {
-        (sickbed::wake_up, cold::feel_the_cold, rime::tick).chain()
+        (
+            sickbed::wake_up,
+            cold::feel_the_cold,
+            station::feel,
+            rime::tick,
+        )
+            .chain()
     });
     let targets = each(app, "targets", || interact::pick_target.into_configs());
     let poses = each(app, "poses", || {
@@ -338,6 +346,7 @@ fn lay_out_steps(app: &mut App) {
                     arms::fly_bullets,
                     (visitors::come, visitors::tread).chain(),
                     strangers::hunt,
+                    station::live,
                     bodies::fall,
                     bodies::lie,
                     loot::gather,
@@ -389,7 +398,13 @@ fn lay_out_steps(app: &mut App) {
                 targets.run_if(in_state(Screen::Playing)),
                 own::look_after_own,
                 room::show_parts,
-                (furnish::show_ghost, furnish::show_sight).chain(),
+                (
+                    furnish::show_ghost,
+                    furnish::show_sight,
+                    station::place_case,
+                    station::show,
+                )
+                    .chain(),
                 (
                     poses,
                     strangers::pose_strangers,

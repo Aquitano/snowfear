@@ -192,6 +192,8 @@ pub enum Kind {
     Chair,
     Pears,
     Toy,
+    /// Out of the station that is on no map.
+    Core,
 }
 
 /// What only turns up out there. There is one of each.
@@ -469,6 +471,12 @@ static TOY: Make = small(found(
     )],
 ));
 
+static CORE: Make = Make {
+    about: "It heats the car it stands in, without coal. They want it back.",
+    comfort: 0.0,
+    ..found(Look::CoreCase, "core", "The core", &[])
+};
+
 impl Kind {
     pub fn icon(self) -> Icon {
         match self {
@@ -492,6 +500,7 @@ impl Kind {
             Kind::Chair => Icon::Chair,
             Kind::Pears => Icon::Pears,
             Kind::Toy => Icon::Toy,
+            Kind::Core => Icon::Core,
         }
     }
 
@@ -517,6 +526,7 @@ impl Kind {
             Kind::Chair => &CHAIR,
             Kind::Pears => &PEARS,
             Kind::Toy => &TOY,
+            Kind::Core => &CORE,
         }
     }
 

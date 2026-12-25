@@ -33,6 +33,7 @@ use crate::{
     rival::{Phase, Rival},
     run::{Belonging, Ending, Journey, Loot, Run, Screen, Socket, Toll},
     salvage::{PANEL_WOOD, Panel},
+    station::{Door, Sleeps, Works},
     stops::Stop,
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, new_stranger, spawn_stranger},
     train::{
@@ -2579,6 +2580,12 @@ fn everything_can_be_tried_out() {
         let there = game.0.world().resource::<Ground>().stop;
         assert_eq!(there, Some(stop), "the map of that stop");
     }
+    for _ in 0..3 {
+        take(&mut game, TryEvent, Try::Deeper);
+        assert!(!game.player().aboard);
+        assert!(game.run().is_docked());
+    }
+    game.put(Vec2::new(2.0, 5.5), FLOOR, true);
     take(&mut game, TryEvent, Try::Haunt);
     assert!(game.run().haunt().is_some());
     take(&mut game, TryEvent, Try::Fight);
@@ -2591,4 +2598,127 @@ fn everything_can_be_tried_out() {
     take(&mut game, TryEvent, Try::FireOut);
     game.wait(20.0);
     assert_eq!(game.run().ending, None, "nothing hurts");
+}
+
+impl Game {
+    /// Where one of the parts of the station is.
+    fn part(&mut self, wanted: Works) -> Vec2 {
+        self.fixture(Action::Works(wanted))
+    }
+
+    /// Stands this far from a part of the station and holds the left button on it.
+    fn work_in_there(&mut self, wanted: Works, from: Vec2, seconds: f32) {
+        let at = self.part(wanted);
+        self.put(at + from, 0.0, false);
+        self.frame();
+        self.work(at, seconds);
+    }
+
+    fn can_walk(&mut self, from: Vec2, to: Vec2) -> bool {
+        let ground = self.0.world().resource::<Ground>();
+        ground.way(from, to, false).is_some()
+    }
+
+    /// How many of those who stood around the core are after somebody.
+    fn awake(&mut self) -> usize {
+        let world = self.0.world_mut();
+        let mut strangers = world.query_filtered::<&Stranger, With<Sleeps>>();
+        strangers.iter(world).filter(|it| it.is_hunting()).count()
+    }
+}
+
+/// From the page of routes to a car that is warm without a fire.
+#[test]
+fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
+    let mut game = Game::at_a_hard_stop(Stop::Halt);
+    let page = MenuKind::Routes;
+    assert_eq!(game.run().forks.len(), 3, "there is a third way");
+    game.0.world_mut().resource_mut::<Menu>().open(page);
+    game.0.world_mut().resource_mut::<Menu>().cursor = 2;
+    game.tap(KeyCode::Enter);
+    let mut run = game.run();
+    run.rival = Rival::new(run.legacy).resting();
+    run.intruder = None;
+    run.coal = 60;
+    run.fire = Fire::burning(200.0);
+    game.wait_until(60.0, |game| {
+        game.run().journey == Journey::Docked(Stop::Station)
+    });
+    assert_eq!(game.run().forks.len(), 2, "once in a round");
+    game.run().tries.is_unhurt = true;
+    let door = OUTSIDE_THE_DOOR;
+    let engine = game.part(Works::Engine);
+    let gate = Works::Door(Door::Gate);
+    let outside = Vec2::new(0.0, 1.2);
+
+    game.work_in_there(gate, outside, 3.0);
+    assert_eq!(game.awake(), 0);
+    let is_shut = |game: &mut Game, works: Works| {
+        let world = game.0.world_mut();
+        let mut parts = world.query::<(&Action, &Pos)>();
+        let tile = parts
+            .iter(world)
+            .find(|(it, _)| **it == Action::Works(works));
+        let cell = tile.unwrap().1.tile.floor().as_ivec2();
+        !world.resource::<Ground>().is_open(cell, false)
+    };
+    assert!(is_shut(&mut game, gate), "without its wheel");
+    game.work_in_there(Works::Wheel, Vec2::new(0.9, 0.0), 0.1);
+    game.work_in_there(gate, outside, 3.0);
+    assert!(!is_shut(&mut game, gate));
+    game.work_in_there(Works::Door(Door::Engine), outside, 0.1);
+    assert!(game.can_walk(door, engine + Vec2::new(0.0, 1.6)));
+
+    let hall = Works::Door(Door::Hall);
+    game.work_in_there(hall, Vec2::new(-1.2, 0.0), 0.1);
+    assert!(is_shut(&mut game, hall), "without power");
+    let coal = game.run().coal;
+    game.run().me.bag = vec![Loot::Coal; 5];
+    game.work_in_there(Works::Engine, Vec2::new(0.0, 1.5), 3.0);
+    assert_eq!(
+        game.run().me.bag,
+        [Loot::Coal],
+        "four pieces out of the bag"
+    );
+    assert_eq!(game.run().coal, coal);
+    game.work_in_there(Works::Door(Door::Corridor), Vec2::new(-1.2, 0.0), 0.1);
+    game.work_in_there(hall, Vec2::new(-1.2, 0.0), 0.1);
+    assert!(!is_shut(&mut game, hall));
+
+    game.run().tries.is_unhurt = false;
+    assert_eq!(game.awake(), 0, "they do not mind anybody");
+    game.work_in_there(Works::Core, Vec2::new(-1.6, 0.5), 3.0);
+    assert!(game.run().carries_the_core());
+    assert!(game.run().me.dose > 8.0, "it burns: {}", game.run().me.dose);
+    let whole = game.run().whole_warmth();
+    assert!(game.run().max_warmth() < whole);
+    game.run().tries.is_unhurt = true;
+    game.wait(3.0);
+    assert!(game.awake() > 0, "and they wake");
+    // The way home on foot, with a door shut behind.
+    let beside = game.part(hall) + Vec2::new(-1.2, 0.0);
+    game.put(beside, 0.0, false);
+    game.frame();
+    game.click(beside + Vec2::new(1.2, 0.0));
+    assert!(is_shut(&mut game, hall));
+    game.wait(5.0);
+    assert!(is_shut(&mut game, hall), "it holds for a while");
+    game.wait_until(20.0, |game| !is_shut(game, hall));
+
+    // Aboard it goes into the hands like furniture, and warms a car that is won and cold.
+    game.clear_the_deck();
+    game.win_cars(2);
+    game.put(Vec2::new(2.6, 7.4), FLOOR, true);
+    game.frame();
+    assert_eq!(game.run().unpacked, [Kind::Core]);
+    let mut run = game.run();
+    run.heating[1] = false;
+    run.ice[1] = 0.5;
+    run.fire = Fire::dead();
+    assert!(!run.is_heated(1));
+    game.put(Vec2::new(2.0, 13.5), FLOOR, true);
+    game.click(Vec2::new(2.5, 15.5));
+    assert_eq!(game.thing(Kind::Core).car(), 1);
+    game.wait_until(20.0, |game| game.run().is_heated(1));
+    assert!(!game.run().is_burning(), "and no coal");
 }

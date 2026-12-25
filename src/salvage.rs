@@ -48,7 +48,9 @@ impl Run {
     /// A blow of the player against something of their own. With the last one it is gone, and what is
     /// still good comes out of it.
     pub fn break_up(&mut self, id: u32) -> Option<Vec<Loot>> {
-        let thing = self.belonging_mut(id).filter(|thing| thing.is_built())?;
+        let thing = self
+            .belonging_mut(id)
+            .filter(|thing| thing.is_built() && thing.kind != Kind::Core)?;
         thing.cracks += 1;
         if thing.cracks < 3 {
             return None;

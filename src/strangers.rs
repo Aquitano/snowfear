@@ -594,7 +594,7 @@ fn something_to_break(run: &Run, rng: &mut fastrand::Rng, car: Option<usize>) ->
     let wanted = |thing: &&Belonging| match thing.kind {
         Kind::Watchdog if thing.is_built() => 4,
         Kind::Stove if run.is_burning() => 2,
-        Kind::Stove => 0,
+        Kind::Stove | Kind::Core => 0,
         kind if thing.is_built() && !FOUND.contains(&kind) => 2,
         _ => 0,
     };
@@ -1182,7 +1182,9 @@ pub fn hunt(
                     let broken = run
                         .belongings
                         .iter()
-                        .filter(|thing| thing.id > 0 && thing.is_built())
+                        .filter(|thing| {
+                            thing.id > 0 && thing.is_built() && thing.kind != Kind::Core
+                        })
                         .min_by(|a, b| {
                             let away = |tile: Vec2| tile.distance(pos.tile);
                             away(a.tile()).total_cmp(&away(b.tile()))
