@@ -846,7 +846,7 @@ pub fn carry(
         cues.write(by(Cue::Drop));
     }
     player.is_breaking = false;
-    for button in [Button::Hit, Button::Fire, Button::Dash] {
+    for button in [Button::Hit, Button::Fire, Button::Dash, Button::Flare] {
         controls.spend(button);
     }
 }

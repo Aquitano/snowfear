@@ -696,6 +696,9 @@ fn a_fire_that_lies_only_warms_the_needle_and_breaks_when_it_is_struck() {
     let world = game.0.world_mut();
     let mut fires = world.query_filtered::<(), With<LyingFire>>();
     assert!(fires.iter(world).next().is_none());
+    let ground = world.resource::<Ground>();
+    let cell = fire.floor().as_ivec2();
+    assert!(ground.is_open(cell, false), "nothing stands there any more");
     let mut strangers = world.query::<&Stranger>();
     assert!(
         strangers

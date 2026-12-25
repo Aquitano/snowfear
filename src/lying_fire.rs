@@ -13,8 +13,7 @@ use crate::{
     country::hardship,
     effects::{Effects, Say, chunks, speck, spray},
     flare::BurningFlare,
-    ground::Side,
-    ground::within_reach,
+    ground::{Ground, Side, within_reach},
     iso::{Layer, Nudge, Pos},
     lamps::Soft,
     loot::{Chance, drop_loot},
@@ -234,6 +233,7 @@ pub fn put_out(
     mut commands: Commands,
     art: Res<Art>,
     run: Res<Run>,
+    mut ground: ResMut<Ground>,
     mut chance: ResMut<Chance>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
@@ -254,6 +254,7 @@ pub fn put_out(
             continue;
         }
         commands.entity(entity).despawn();
+        ground.unblock(at.tile.floor().as_ivec2());
         let mut sat_there = at.tile;
         for (part, place, is_familiar) in &parts {
             if is_familiar {
