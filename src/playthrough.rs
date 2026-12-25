@@ -11,6 +11,7 @@ use crate::{
     bodies::Body,
     choices::Choice,
     cold::Exposure,
+    controls::{Fingers, read_hands},
     dread::Face,
     effects::Banner,
     fire::{Fire, Heat, Notch},
@@ -32,7 +33,7 @@ use crate::{
     player::Player,
     rime::Crystal,
     rival::{Phase, Rival},
-    run::{Belonging, Ending, Journey, Loot, Run, Screen, Socket, Toll},
+    run::{Belonging, Ending, Journey, Loot, Run, SEATS, Screen, Socket, Toll},
     salvage::{PANEL_WOOD, Panel},
     station::{Door, Sleeps, Works},
     stops::Stop,
@@ -40,7 +41,8 @@ use crate::{
     train::{
         CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_start,
     },
-    tryout::Try,
+    tryout::{Extras, Try},
+    turns::sit_down,
     visitors::Near,
 };
 
@@ -72,6 +74,13 @@ fn computer(frame: Duration) -> App {
 
 struct Game(App);
 
+/// The keyboards and mice of several people who play in one world.
+#[derive(Resource, Default)]
+struct Hands {
+    seat: usize,
+    all: [(ButtonInput<KeyCode>, ButtonInput<MouseButton>); SEATS],
+}
+
 impl Game {
     /// Begins at the title with the given key.
     fn begin(key: KeyCode) -> Self {
@@ -91,11 +100,56 @@ impl Game {
         game
     }
 
-    fn frame(&mut self) {
-        self.0.update();
+    /// At the title with so many people at one computer. `sit` says whose hands the keys are.
+    fn with_so_many(players: usize) -> Self {
+        let mut game = Self::at_the_title();
+        if players > 1 {
+            let world = game.0.world_mut();
+            world.insert_resource(Extras::new(players - 1));
+            world.insert_resource(Hands::default());
+            world.resource_mut::<NextState<Screen>>().set(Screen::Title);
+            game.0.update();
+            assert_eq!(game.run().players(), players);
+        }
+        game
+    }
+
+    /// From here on everything is about this player: the keys, `Run::me`, and where they are.
+    fn sit(&mut self, who: usize) {
         let world = self.0.world_mut();
-        world.resource_mut::<ButtonInput<KeyCode>>().clear();
-        world.resource_mut::<ButtonInput<MouseButton>>().clear();
+        if !world.contains_resource::<Hands>() {
+            return;
+        }
+        world.resource_scope(|world, mut hands: Mut<Hands>| {
+            let before = std::mem::replace(&mut hands.seat, who);
+            for seat in [before, who] {
+                let (keys, buttons) = &mut hands.all[seat];
+                std::mem::swap(&mut *world.resource_mut(), keys);
+                std::mem::swap(&mut *world.resource_mut(), buttons);
+            }
+        });
+        sit_down(world, who);
+    }
+
+    fn frame(&mut self) {
+        let seat = self.0.world().get_resource::<Hands>().map(|it| it.seat);
+        for who in 1..seat.map_or(1, |_| self.run().players()) {
+            self.sit(who);
+            let world = self.0.world_mut();
+            world.run_system_cached(read_hands).unwrap();
+            let deeds = world.resource_mut::<Fingers>().take();
+            world.resource_mut::<Extras>().does(who, deeds);
+            self.let_go_of_taps();
+        }
+        self.sit(0);
+        self.0.update();
+        self.let_go_of_taps();
+        self.sit(seat.unwrap_or(0));
+    }
+
+    fn let_go_of_taps(&mut self) {
+        self.keys().clear();
+        self.buttons().clear();
     }
 
     fn wait(&mut self, seconds: f32) {
@@ -175,13 +229,18 @@ impl Game {
 
     fn place(&mut self) -> Vec2 {
         let world = self.0.world_mut();
-        let mut players = world.query_filtered::<&Pos, With<Player>>();
-        players.single(world).unwrap().tile
+        let turn = world.resource::<Run>().turn();
+        let mut players = world.query::<(&Player, &Pos)>();
+        let mut players = players.iter(world);
+        players.find(|(it, _)| it.who == turn).unwrap().1.tile
     }
 
     fn player(&mut self) -> Player {
         let world = self.0.world_mut();
-        world.query::<&Player>().single(world).unwrap().clone()
+        let turn = world.resource::<Run>().turn();
+        let mut players = world.query::<&Player>();
+        let mut players = players.iter(world);
+        players.find(|it| it.who == turn).unwrap().clone()
     }
 
     /// Where something of the train is that cannot be moved.
@@ -194,7 +253,10 @@ impl Game {
 
     fn target_action(&mut self) -> Option<Action> {
         let world = self.0.world_mut();
-        world.query::<&Target>().single(world).unwrap().action
+        let turn = world.resource::<Run>().turn();
+        let mut players = world.query::<(&Player, &Target)>();
+        let mut players = players.iter(world);
+        players.find(|(it, _)| it.who == turn).unwrap().1.action
     }
 
     fn keys(&mut self) -> Mut<'_, ButtonInput<KeyCode>> {
@@ -1497,7 +1559,7 @@ fn a_shooter_behind_a_wall_does_not_stay_there() {
 /// How a meeting has gone for the bot.
 #[derive(Default, Debug)]
 struct Meeting {
-    /// What the crew has taken from the bot, in warmth.
+    /// What the crew has taken from all bots, in warmth.
     harm: f32,
     lost: usize,
     damaged: usize,
@@ -1538,13 +1600,17 @@ impl Game {
 
     /// A meeting, fought with the scattergun and one watchdog. The bot goes for whoever is
     /// closest aboard, keeps two tiles away and shoots only at what it sees.
-    fn play_a_meeting(seed: u64, meetings: u32) -> Meeting {
-        let mut game = Self::begin(KeyCode::Digit3);
-        game.skip_lessons();
+    fn play_a_meeting(seed: u64, meetings: u32, players: usize) -> Meeting {
+        let mut game = Self::with_so_many(players);
+        game.tap(KeyCode::Digit3);
+        game.wait_until(20.0, |game| game.is_in_control());
+        game.wait(0.1);
         let mut run = game.run();
         run.rng = fastrand::Rng::with_seed(seed);
-        run.me.assign(Item::Gun(Gun::Scattergun), 0);
-        run.me.hand = 0;
+        run.for_each(|run| {
+            run.me.assign(Item::Gun(Gun::Scattergun), 0);
+            run.me.hand = 0;
+        });
         run.fire = Fire::burning(45.0);
         run.rival = Rival::new(run.legacy);
         run.rival.meetings = meetings;
@@ -1561,13 +1627,17 @@ impl Game {
             if is_over {
                 break;
             }
-            if step % 6 == 0 {
-                game.think();
+            for who in 0..players {
+                game.sit(who);
+                game.skip_lessons();
+                if step % 6 == 0 {
+                    game.think();
+                }
+                // It always plays to the end, so that every blow counts.
+                let mut run = game.run();
+                meeting.harm += std::mem::take(&mut run.me.tolls[Toll::Strangers as usize]);
+                run.me.warmth = run.max_warmth();
             }
-            // It always plays to the end, so that every blow counts.
-            let mut run = game.run();
-            meeting.harm += std::mem::take(&mut run.me.tolls[Toll::Strangers as usize]);
-            run.me.warmth = run.max_warmth();
             game.frame();
             let world = game.0.world_mut();
             let mut strangers = world.query::<(Entity, &Stranger, &Pos)>();
@@ -1647,13 +1717,17 @@ impl Game {
 
 /// For the table in `docs/playtest.md`: `cargo test how_hard -- --ignored --nocapture`.
 fn print_how_hard(meetings: u32) {
+    (1..=SEATS).for_each(|players| print_how_hard_for(meetings, players));
+}
+
+fn print_how_hard_for(meetings: u32, players: usize) {
     const ROUNDS: u64 = 48;
     const AT_ONCE: u64 = 4;
     let played: Vec<Meeting> = std::thread::scope(|scope| {
         let rounds: Vec<_> = (0..AT_ONCE)
             .map(|first| {
                 let seeds = (first..ROUNDS).step_by(AT_ONCE as usize);
-                let play = move |seed| Game::play_a_meeting(seed, meetings);
+                let play = move |seed| Game::play_a_meeting(seed, meetings, players);
                 scope.spawn(move || seeds.map(play).collect::<Vec<_>>())
             })
             .collect();
@@ -1666,10 +1740,10 @@ fn print_how_hard(meetings: u32) {
         |of: &dyn Fn(&Meeting) -> f32| played.iter().map(of).sum::<f32>() / played.len() as f32;
     let harm = mean(&|it| it.harm);
     println!(
-        "meeting {}: harm {:.0} (give or take {:.0}), lost {:.2}, damaged {:.2}, kills {:.1}, stood {:.0} s",
+        "meeting {}, {players} players: harm for each {:.0} (give or take {:.0}), lost {:.2}, damaged {:.2}, kills {:.1}, stood {:.0} s",
         meetings + 1,
-        harm,
-        (mean(&|it| (it.harm - harm).powi(2)) / played.len() as f32).sqrt(),
+        harm / players as f32,
+        (mean(&|it| (it.harm - harm).powi(2)) / played.len() as f32).sqrt() / players as f32,
         mean(&|it| it.lost as f32),
         mean(&|it| it.damaged as f32),
         mean(&|it| it.kills as f32),
@@ -2162,6 +2236,14 @@ struct Bot {
     held_for: f32,
     /// Wins so many cars, one after each stop, and pays nothing for them.
     cars: usize,
+    /// What the others are walking to.
+    claimed: Vec<Vec2>,
+    heap: Option<Vec2>,
+    /// Has done everything it wants to do at this stop, and so have the others.
+    is_ready: bool,
+    are_ready: bool,
+    falls: u32,
+    was_down: bool,
 }
 
 /// One decision of the bot.
@@ -2169,11 +2251,19 @@ const THINKS: f32 = 0.1;
 
 impl Bot {
     fn new(seed: u64, stays: bool) -> Self {
-        let mut game = Game::at_the_title();
+        Self::among(1, seed, stays)
+    }
+
+    fn among(players: usize, seed: u64, stays: bool) -> Self {
+        let mut game = Game::with_so_many(players);
         game.0.insert_resource(read_creatures());
         game.run().rng = fastrand::Rng::with_seed(seed);
         game.tap(KeyCode::Enter);
         game.wait_until(20.0, |game| game.is_in_control());
+        Self::sitting_at(game, stays)
+    }
+
+    fn sitting_at(game: Game, stays: bool) -> Self {
         Self {
             game,
             stays,
@@ -2187,6 +2277,12 @@ impl Bot {
             owed: Vec2::ZERO,
             held_for: 0.0,
             cars: 0,
+            claimed: Vec::new(),
+            heap: None,
+            is_ready: false,
+            are_ready: true,
+            falls: 0,
+            was_down: false,
         }
     }
 
@@ -2349,10 +2445,12 @@ impl Bot {
         let at = self.game.place();
         let needs_coal = self.game.run().holds(Loot::Coal) < 9;
         let given_up = self.given_up.clone();
+        let claimed = self.claimed.clone();
         let world = self.game.0.world_mut();
         let mut rich = world.query::<(&Rich, &Pos)>();
         rich.iter(world)
             .filter(|(_, there)| there.tile.x < 26.0 && !given_up.contains(&there.tile))
+            .filter(|(_, there)| !claimed.contains(&there.tile))
             .filter(|(heap, _)| !matches!(heap.kind, RichKind::Tree | RichKind::Door))
             .map(|(heap, there)| {
                 let coal = heap.yields.iter().filter(|it| **it == Loot::Coal).count() as f32;
@@ -2369,7 +2467,11 @@ impl Bot {
         let door = Vec2::new(4.8, 7.4);
         let cold = {
             let world = self.game.0.world_mut();
-            world.query::<&Exposure>().single(world).unwrap().per_second
+            let turn = world.resource::<Run>().turn();
+            let mut players = world.query::<(&Player, &Exposure)>();
+            let mut players = players.iter(world);
+            let (_, cold) = players.find(|(it, _)| it.who == turn).unwrap();
+            cold.per_second
         };
         let run = self.game.run();
         // The way home, with something to spare.
@@ -2380,6 +2482,7 @@ impl Bot {
             return self.fight(foe, strikes);
         }
         let heap = self.next_heap().filter(|_| !has_to_go);
+        self.heap = heap;
         let Some(heap) = heap else {
             self.game.aim(door);
             if at.distance(door) > 0.6 {
@@ -2476,6 +2579,10 @@ impl Bot {
             let stove = self.game.run().stove().tile;
             return self.work_on(stove, Vec2::new(1.5, 1.9));
         }
+        self.is_ready = true;
+        if !self.are_ready || self.game.run().waits_for_mate() {
+            return;
+        }
         self.note("leaves");
         let mut run = self.game.run();
         let fork = run.forks[0];
@@ -2507,6 +2614,19 @@ impl Bot {
         self.let_go();
         self.learn();
         self.since += THINKS;
+        self.heap = None;
+        let is_down = self.game.run().me.fallen.is_some();
+        self.falls += u32::from(is_down && !self.was_down);
+        self.was_down = is_down;
+        if is_down || self.helps() {
+            return;
+        }
+        // Somebody else has pulled out of the last one.
+        if !self.game.run().is_docked() && self.is_ready {
+            self.is_ready = false;
+            self.trips_out = 0;
+            self.given_up.clear();
+        }
         let is_aboard = self.game.player().aboard;
         if is_aboard != self.was_aboard {
             self.was_aboard = is_aboard;
@@ -2556,6 +2676,60 @@ impl Bot {
         }
     }
 
+    /// Goes to a friend who lies there and pulls them up. Whoever stands in between comes first.
+    fn helps(&mut self) -> bool {
+        let (me, aboard) = (self.game.place(), self.game.player().aboard);
+        let lie: Vec<usize> = {
+            let run = self.game.run();
+            let lies = |who: &usize| run.person(*who).is_some_and(|it| it.fallen.is_some());
+            run.taken().filter(lies).collect()
+        };
+        if lie.is_empty() {
+            return false;
+        }
+        let world = self.game.0.world_mut();
+        let mut players = world.query::<(&Player, &Pos)>();
+        let lying = players
+            .iter(world)
+            .filter(|(it, _)| lie.contains(&it.who))
+            .map(|(it, at)| (at.tile, it.aboard))
+            .min_by(|(a, _), (b, _)| a.distance(me).total_cmp(&b.distance(me)));
+        let Some((at, is_inside)) = lying else {
+            return false;
+        };
+        if let Some((foe, strikes)) = self.foe().filter(|(foe, _)| foe.distance(me) < 3.5) {
+            self.fight(foe, strikes);
+            return true;
+        }
+        match (aboard, is_inside) {
+            (true, false) => {
+                if self.game.run().warmth_share() < 60.0 {
+                    return false;
+                }
+                let door = self.game.fixture(Action::StepOut);
+                self.work_on(door, Vec2::new(3.2, 7.2));
+            }
+            (false, true) => {
+                let door = Vec2::new(4.8, 7.4);
+                self.game.aim(door);
+                if me.distance(door) > 0.6 {
+                    self.walk_to(door);
+                } else {
+                    self.game.click(Vec2::new(4.3, 7.0));
+                }
+            }
+            _ => {
+                self.game.aim(at);
+                if me.distance(at) > 1.0 {
+                    self.walk_to(at);
+                } else {
+                    self.game.buttons().press(MouseButton::Left);
+                }
+            }
+        }
+        true
+    }
+
     /// Until so many stops lie behind or it is dead. Says how long that took.
     fn play(&mut self, stops: u32, at_most: f32) -> f32 {
         while self.since < at_most {
@@ -2574,6 +2748,121 @@ impl Bot {
         let tolls = self.game.run().worst_tolls();
         self.note(&format!("{ending:?} {tolls:?}"));
         self.since
+    }
+}
+
+/// Several bots in one world. Each of them thinks for itself, they only leave each other's heaps alone
+/// and leave a stop together.
+struct Band {
+    bots: Vec<Bot>,
+    /// Which of them has the game.
+    holder: usize,
+    /// The coal in the stores each time the train left a stop.
+    left_with: Vec<u32>,
+}
+
+impl Band {
+    fn new(players: usize, seed: u64) -> Self {
+        let mut bots = vec![Bot::among(players, seed, false)];
+        // The game goes to whoever thinks.
+        bots.extend((1..players).map(|_| Bot::sitting_at(Game(App::empty()), false)));
+        Self {
+            bots,
+            holder: 0,
+            left_with: Vec::new(),
+        }
+    }
+
+    fn hand_over(&mut self, to: usize) {
+        let from = std::mem::replace(&mut self.holder, to);
+        if from != to {
+            let game = std::mem::replace(&mut self.bots[from].game, Game(App::empty()));
+            self.bots[to].game = game;
+        }
+        self.bots[to].game.sit(to);
+    }
+
+    fn play(&mut self, stops: u32, at_most: f32) -> f32 {
+        let players = self.bots.len();
+        let mut seconds = 0.0;
+        while seconds < at_most {
+            for who in 0..players {
+                self.hand_over(who);
+                self.bots[who].claimed = (0..players)
+                    .filter(|other| *other != who)
+                    .filter_map(|other| self.bots[other].heap)
+                    .collect();
+                let run = self.bots[who].game.run();
+                let stands: Vec<bool> = (0..players)
+                    .map(|who| run.person(who).is_some_and(|it| it.fallen.is_none()))
+                    .collect();
+                self.bots[who].are_ready = (0..players)
+                    .all(|other| other == who || !stands[other] || self.bots[other].is_ready);
+                let (was_docked, coal) = {
+                    let run = self.bots[who].game.run();
+                    (run.is_docked(), run.coal)
+                };
+                self.bots[who].think();
+                if was_docked && !self.bots[who].game.run().is_docked() {
+                    self.left_with.push(coal);
+                }
+            }
+            self.hand_over(0);
+            let game = &mut self.bots[0].game;
+            game.wait(THINKS);
+            seconds += THINKS;
+            let run = game.run();
+            if run.ending.is_some() || run.trips >= stops && run.is_docked() {
+                break;
+            }
+        }
+        seconds
+    }
+}
+
+/// How far a band gets for each number of players: `cargo test how_the_bands -- --ignored --nocapture`.
+#[test]
+#[ignore = "a report to read, not a check"]
+fn how_the_bands_fare() {
+    const ROUNDS: u64 = 12;
+    const AT_ONCE: u64 = 4;
+    const STOPS: u32 = 8;
+    for players in 1..=SEATS {
+        let play = move |seed| {
+            let mut band = Band::new(players, seed);
+            let seconds = band.play(STOPS, 1500.0);
+            let falls: u32 = band.bots.iter().map(|bot| bot.falls).sum();
+            let mut run = band.bots[0].game.run();
+            let mut strangers = 0.0;
+            run.for_each(|run| strangers += run.me.tolls[Toll::Strangers as usize]);
+            let strangers = strangers / players as f32;
+            let (trips, kills, ending) = (run.trips, run.tally.kills, run.ending);
+            println!(
+                "{players} players, {seed}: {trips} stops in {seconds:.0} s, {ending:?}, falls {falls}, kills {kills}, strangers took {strangers:.0} from each, left with coal {:?}",
+                band.left_with
+            );
+            [trips as f32, falls as f32, strangers, kills as f32, seconds]
+        };
+        let rounds: Vec<[f32; 5]> = std::thread::scope(|scope| {
+            let threads: Vec<_> = (0..AT_ONCE)
+                .map(|first| {
+                    let seeds = (first..ROUNDS).step_by(AT_ONCE as usize);
+                    scope.spawn(move || seeds.map(play).collect::<Vec<_>>())
+                })
+                .collect();
+            let played = threads.into_iter().flat_map(|it| it.join().unwrap());
+            played.collect()
+        });
+        let mean =
+            |what: usize| rounds.iter().map(|it| it[what]).sum::<f32>() / rounds.len() as f32;
+        println!(
+            "== {players} players: stops {:.1}, falls {:.1}, strangers took {:.0} from each, kills {:.0}, {:.0} s",
+            mean(0),
+            mean(1),
+            mean(2),
+            mean(3),
+            mean(4)
+        );
     }
 }
 

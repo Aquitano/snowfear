@@ -75,6 +75,8 @@ tailcat's server already takes several streams on one address, so the code stays
 Done when: the test with random keys (`two_computers_stay_in_the_same_world`) runs with two, three and four computers with different frame rates and slow lines, somebody leaves in the middle of a round, also as the last one who stands, somebody waits at the door and gets in right after "again", and `cargo test the_internet -- --ignored` meets with three.
 
 ## 3. Seeing four people
+Built. For part 2: fill `waits_for` in `src/hud/friend.rs`, and say `run.name(who)` of whoever leaves before their seat is empty. The places on the title page follow `run.skins()` by themselves.
+
 - An arrow for each friend outside the picture, in the colour of their seat, and red for whoever lies there. Two arrows on the same spot move apart.
 - The words take the name of the person: "the welder". Nine short names, in `wardrobe.rs`.
 - Title page: the four places with the picture of whoever is there, "3 of 4 are here", and the host can begin at any time.
@@ -82,13 +84,15 @@ Done when: the test with random keys (`two_computers_stay_in_the_same_world`) ru
 - `MAX_FIGURES` (6 shadows) and `MAX_LAMPS` (24) stay. The nearest count, which is only the picture.
 
 ## 4. Balance
+The starting points are in. Not measured yet: `cargo test how_the_bands -- --ignored --nocapture` lets one to four bots play in one world, `how_hard` does the same for a meeting with the other train.
+
 Starting points, then measured with the bots (`how_the_bots`, `how_hard`) for each number of players:
 
 | | 1 | 2 (today) | 3 | 4 |
 | --- | ---: | ---: | ---: | ---: |
 | Creatures in waves (`for_two`, same formula) | 1 | 1.5 | 2 | 2.5 |
 | More of them at a stop | 0 | 2 + trips | twice that | three times that |
-| What a stop has to give | 1 | 1 | 1.25 | 1.5 |
+| What a stop has to give (`country::share_out`) | 1 | 1 | 1.25 | 1.5 |
 | Costs, coal for the fire, time until visitors | 1 | 1 | 1 | 1 |
 
 - No limit for how many come at once until the bots or a play test show that it is needed. It would be a new rule in a place where computers easily differ.
