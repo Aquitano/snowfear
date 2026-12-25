@@ -103,8 +103,7 @@ pub fn spawn_friend(commands: &mut Commands, font: &Font, images: &mut Assets<Im
 
 /// The seat of whoever keeps everybody waiting.
 fn waits_for(party: &Party, run: &Run) -> Option<usize> {
-    let mut others = run.taken().filter(|who| *who != party.me);
-    others.next().filter(|_| party.is_waiting())
+    party.waits_for().filter(|who| run.person(*who).is_some())
 }
 
 pub fn show_waiting(

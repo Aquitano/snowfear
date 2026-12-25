@@ -1,13 +1,14 @@
-//! Two computers in one process, and a wire between them on which everything takes a while.
+//! Several computers in one process, and lines between them on which everything takes a while.
 
 use std::{collections::HashMap, collections::VecDeque, time::Duration};
 
 use bevy::prelude::*;
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{Sender, UnboundedReceiver, error::TryRecvError};
 
 use super::computer;
 use crate::{
     art::{Art, models::FLOOR},
+    choices::Choice,
     effects::{Effects, Say},
     fire::Fire,
     furnish::{Placing, What},
@@ -17,11 +18,11 @@ use crate::{
     journey::Motion,
     learn::Perk,
     legacy::Legacy,
-    link::{Link, News, Note},
+    link::{Link, News, Note, Why},
     lying_fire::LyingFire,
-    menu::{Menu, MenuKind},
+    menu::{Menu, MenuKind, Mouse},
     mouse::Cursor,
-    party::{Party, Table, add_up, use_telephone},
+    party::{Party, add_up, use_telephone},
     player::Player,
     rider::OnBack,
     rival::{Phase, Rival},
@@ -38,46 +39,119 @@ use crate::{
 
 const SMOOTH: Duration = Duration::from_micros(16_667);
 
-struct Pair {
-    computers: [App; 2],
-    ends: [(UnboundedReceiver<Note>, UnboundedSender<News>); 2],
-    /// Notes on their way to each computer, and the tick at which they get there.
-    on_the_way: [VecDeque<(usize, Note)>; 2],
-    /// The longest that a note takes, in ticks.
-    slowest: usize,
+/// Computers in one process with a line from each guest to the host. The first one is the host.
+struct Group {
+    computers: Vec<App>,
+    ends: Vec<End>,
     rng: fastrand::Rng,
     ticks: usize,
+    lines: usize,
 }
 
-impl Pair {
-    /// Whatever they did before, from here on both have the same world.
-    fn meet(seed: u64, slowest: usize, delay: u32, mut computers: [App; 2]) -> Self {
-        let ends = [0, 1].map(|who| {
+type Ticks = usize;
+
+/// The other side of what a computer has for its line, or its lines.
+struct End {
+    notes: UnboundedReceiver<(usize, Note)>,
+    tell: Sender<News>,
+    /// The number that the host gives the line of this guest, and nothing if it has none.
+    line: Option<usize>,
+    /// Notes on their way to this guest and from them, and the tick at which they get there.
+    down: VecDeque<(Ticks, Note)>,
+    up: VecDeque<(Ticks, Note)>,
+    /// The longest that a note takes.
+    slowest: Ticks,
+}
+
+impl End {
+    fn new(link: (UnboundedReceiver<(usize, Note)>, Sender<News>)) -> Self {
+        Self {
+            notes: link.0,
+            tell: link.1,
+            line: None,
+            down: default(),
+            up: default(),
+            slowest: 0,
+        }
+    }
+
+    fn says(&self, news: News) {
+        // Whoever has hung up hears nothing any more.
+        let _ = self.tell.try_send(news);
+    }
+}
+
+/// The time there and back for which the host counts so many steps with one guest.
+fn way_for(delay: u32) -> Duration {
+    Duration::from_secs_f32((delay as f32 - 2.5) / 30.0)
+}
+
+impl Group {
+    /// Nobody has called anybody yet.
+    fn apart(seed: u64, mut computers: Vec<App>) -> Self {
+        let ends = computers.iter_mut().enumerate().map(|(who, app)| {
             let (link, notes, tell) = Link::loose();
-            let start = Note::Start { seed, delay };
-            tell.send(News::Note(start)).unwrap();
-            let mut party = computers[who].world_mut().resource_mut::<Party>();
-            party.call(who, link);
-            (notes, tell)
+            let mut party = app.world_mut().resource_mut::<Party>();
+            if who == 0 {
+                party.open(link, seed);
+            }
+            End::new((notes, tell))
         });
         Self {
+            ends: ends.collect(),
             computers,
-            ends,
-            on_the_way: default(),
-            slowest,
             rng: fastrand::Rng::with_seed(seed),
             ticks: 0,
+            lines: 0,
         }
+    }
+
+    /// Whatever they did before, from here on all have the same world.
+    fn meet(
+        seed: u64,
+        slowest: usize,
+        delay: u32,
+        computers: impl IntoIterator<Item = App>,
+    ) -> Self {
+        let mut group = Self::apart(seed, computers.into_iter().collect());
+        for who in 1..group.computers.len() {
+            group.join(who, slowest, way_for(delay));
+        }
+        group
+    }
+
+    /// This one calls the host, who has measured this way.
+    fn join(&mut self, who: usize, slowest: usize, way: Duration) {
+        let (link, notes, tell) = Link::loose();
+        // The page to call from is behind the title, and it stays until somebody answers.
+        let app = &mut self.computers[who];
+        let mut screen = app.world_mut().resource_mut::<NextState<Screen>>();
+        screen.set(Screen::Title);
+        app.update();
+        app.world_mut().resource_mut::<Menu>().open(MenuKind::Call);
+        app.world_mut().resource_mut::<Party>().call(link);
+        self.lines += 1;
+        self.ends[who] = End {
+            line: Some(self.lines),
+            slowest,
+            ..End::new((notes, tell))
+        };
+        self.ends[0].says(News::Here(self.lines, way));
+    }
+
+    /// This one closes the window, or hangs up.
+    fn hang_up(&mut self, who: usize) {
+        let mut party = self.computers[who].world_mut().resource_mut::<Party>();
+        party.leave("");
     }
 
     /// Two computers side by side that are always in the same step, in a round that has begun.
     fn playing() -> Self {
-        let computers = [SMOOTH; 2].map(computer);
-        let mut pair = Self::meet(3, 0, 4, computers);
+        let mut pair = Self::meet(3, 0, 4, [SMOOTH; 2].map(computer));
         pair.wait(0.2);
         pair.tap(1, KeyCode::Digit2);
         pair.wait(0.2);
-        pair.both(|world| {
+        pair.on_all(|world| {
             let mut run = world.resource_mut::<Run>();
             run.for_each(|run| run.me.lessons = 0);
         });
@@ -86,13 +160,34 @@ impl Pair {
     }
 
     fn tick(&mut self) {
+        self.tick_those(|_| true);
+    }
+
+    fn tick_those(&mut self, is_on: impl Fn(&Party) -> bool) {
         self.carry();
         for app in &mut self.computers {
+            if !is_on(app.world().resource()) {
+                continue;
+            }
             app.update();
             let world = app.world_mut();
             world.resource_mut::<ButtonInput<KeyCode>>().clear();
             world.resource_mut::<ButtonInput<MouseButton>>().clear();
         }
+    }
+
+    /// Lets those catch up who are some steps behind, so that all of them are in the same one.
+    fn level(&mut self) {
+        let at = |party: &Party| party.is_together().then(|| (party.number(), party.steps()));
+        for _ in 0..200 {
+            let all = (0..self.computers.len()).filter_map(|who| at(self.party(who)));
+            let first = all.clone().max();
+            if all.min() == first {
+                return;
+            }
+            self.tick_those(|party| at(party).is_some_and(|it| Some(it) < first));
+        }
+        panic!("they do not get to the same step");
     }
 
     fn wait(&mut self, seconds: f32) {
@@ -127,15 +222,16 @@ impl Pair {
         self.wait(0.1);
     }
 
-    /// Changes something in the world of both.
-    fn both(&mut self, mut change: impl FnMut(&mut World)) {
+    /// Changes something in the world of all of them, in the same step.
+    fn on_all(&mut self, mut change: impl FnMut(&mut World)) {
+        self.level();
         for app in &mut self.computers {
             change(app.world_mut());
         }
     }
 
     fn put(&mut self, who: usize, tile: Vec2, height: f32, aboard: bool) {
-        self.both(|world| {
+        self.on_all(|world| {
             let mut players = world.query::<(&mut Player, &mut Pos)>();
             for (mut player, mut pos) in players.iter_mut(world) {
                 if player.who == who {
@@ -147,7 +243,7 @@ impl Pair {
     }
 
     fn clear_the_deck(&mut self) {
-        self.both(|world| {
+        self.on_all(|world| {
             let mut strangers = world.query_filtered::<Entity, With<Stranger>>();
             let all: Vec<Entity> = strangers.iter(world).collect();
             all.into_iter().for_each(|it| assert!(world.despawn(it)));
@@ -162,13 +258,84 @@ impl Pair {
         self.computers[who].world().resource::<Menu>().kind
     }
 
+    fn party(&self, who: usize) -> &Party {
+        self.computers[who].world().resource()
+    }
+
+    fn steps(&self, who: usize) -> u32 {
+        self.party(who).steps()
+    }
+
     fn screen(&self) -> Screen {
-        let [here, there] = self
-            .computers
-            .each_ref()
-            .map(|app| *app.world().resource::<State<Screen>>().get());
-        assert_eq!(here, there);
-        here
+        let first = self.screen_of(0);
+        assert!((0..self.computers.len()).all(|who| self.screen_of(who) == first));
+        first
+    }
+
+    /// The host clicks on a row of the page.
+    fn click(&mut self, row: usize) {
+        self.computers[0].insert_resource(Mouse {
+            row: Some(row),
+            clicked: true,
+            ..default()
+        });
+        self.tick();
+        self.computers[0].insert_resource(Mouse::default());
+        self.wait(0.6);
+    }
+
+    fn release_everything(&mut self) {
+        for app in &mut self.computers {
+            app.insert_resource(ButtonInput::<KeyCode>::default());
+            app.insert_resource(ButtonInput::<MouseButton>::default());
+        }
+    }
+
+    /// Everybody else keeps still until the host has a round running.
+    fn wait_until_playing(&mut self) {
+        self.release_everything();
+        for _ in 0..60 {
+            let has_ended = self.run(0).ending.is_some();
+            match self.screen_of(0) {
+                Screen::Playing if !has_ended => return,
+                Screen::Playing => self.wait(0.5),
+                // "Begin" on the title, and "Back" on the page behind it.
+                Screen::Title => self.click(0),
+                Screen::Over => self.tap(0, KeyCode::Enter),
+            }
+        }
+        panic!("no round has begun");
+    }
+
+    /// The host gives up for all.
+    fn give_up(&mut self) {
+        self.release_everything();
+        for _ in 0..60 {
+            if self.screen_of(0) == Screen::Over {
+                // Nobody gets past that page before they have seen it.
+                return self.wait(0.8);
+            }
+            match self.page(0) {
+                Some(kind @ MenuKind::Pause) => {
+                    let rows = kind.choices().iter();
+                    let row = rows.clone().position(|it| *it == Choice::GiveUp);
+                    self.click(row.unwrap());
+                }
+                Some(MenuKind::Learn) => self.click(0),
+                _ => {
+                    self.tap(0, KeyCode::Escape);
+                    self.wait(0.4);
+                }
+            }
+        }
+        panic!("the round goes on with {:?}", self.page(0));
+    }
+
+    fn screen_of(&self, who: usize) -> Screen {
+        *self.computers[who]
+            .world()
+            .resource::<State<Screen>>()
+            .get()
     }
 
     fn are_together(&self) -> bool {
@@ -176,20 +343,56 @@ impl Pair {
         parties.all(|app| app.world().resource::<Party>().is_together())
     }
 
-    /// Carries the notes from one to the other. They stay in order but not in time.
+    /// Carries the notes from one to the other. On each line they stay in order but not in time.
     fn carry(&mut self) {
         self.ticks += 1;
-        for from in 0..2 {
-            let to = 1 - from;
-            while let Ok(note) = self.ends[from].0.try_recv() {
-                let takes = self.rng.usize(0..=self.slowest);
-                self.on_the_way[to].push_back((self.ticks + takes, note));
+        let (hosts, guests) = self.ends.split_at_mut(1);
+        let host = &mut hosts[0];
+        let has_hung_up = loop {
+            match host.notes.try_recv() {
+                Ok((line, note)) => {
+                    let to = guests.iter_mut().find(|guest| guest.line == Some(line));
+                    if let Some(to) = to {
+                        let takes = self.rng.usize(0..=to.slowest);
+                        to.down.push_back((self.ticks + takes, note));
+                    }
+                }
+                Err(error) => break error == TryRecvError::Disconnected,
             }
-            while let Some((arrives, note)) = self.on_the_way[to].front()
-                && *arrives <= self.ticks
-            {
-                let _ = self.ends[to].1.send(News::Note(*note));
-                self.on_the_way[to].pop_front();
+        };
+        for guest in guests {
+            let Some(line) = guest.line else { continue };
+            let mut is_over = false;
+            loop {
+                match guest.notes.try_recv() {
+                    Ok((_, note)) => {
+                        let takes = self.rng.usize(0..=guest.slowest);
+                        guest.up.push_back((self.ticks + takes, note));
+                    }
+                    Err(error) => {
+                        is_over |= error == TryRecvError::Disconnected;
+                        break;
+                    }
+                }
+            }
+            while let Some((_, note)) = guest.up.pop_front_if(|(at, _)| *at <= self.ticks) {
+                host.says(News::Note(line, note));
+            }
+            // What was said before the end still arrives.
+            if is_over && guest.up.is_empty() {
+                host.says(News::Lost(line, None));
+                guest.line = None;
+            }
+            while let Some((_, note)) = guest.down.pop_front_if(|(at, _)| *at <= self.ticks) {
+                if note == Note::Bye {
+                    guest.says(News::Gone(None));
+                    guest.line = None;
+                } else {
+                    guest.says(News::Note(0, note));
+                }
+            }
+            if has_hung_up && guest.down.is_empty() && guest.line.take().is_some() {
+                guest.says(News::Gone(None));
             }
         }
     }
@@ -350,16 +553,18 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     }
 }
 
+fn random_computer(frame: u64) -> App {
+    let mut app = computer(Duration::from_micros(frame));
+    app.init_resource::<Stays>()
+        .add_systems(Picture, hurry)
+        .add_systems(PostUpdate, draw);
+    app
+}
+
 /// The second computer shows fewer pictures, and somebody has pressed everything on it.
-fn one_has_played_alone<const COUNT: usize>(seed: u64) -> [App; COUNT] {
+fn one_has_played_alone(count: usize, seed: u64) -> Vec<App> {
     const FRAMES: [u64; 4] = [16_667, 23_000, 14_000, 33_000];
-    let mut computers = std::array::from_fn(|who| {
-        let mut app = computer(Duration::from_micros(FRAMES[who]));
-        app.init_resource::<Stays>()
-            .add_systems(Picture, hurry)
-            .add_systems(PostUpdate, draw);
-        app
-    });
+    let mut computers: Vec<App> = (0..count).map(|who| random_computer(FRAMES[who])).collect();
     let mut rng = fastrand::Rng::with_seed(seed);
     for app in &mut computers {
         (0..rng.usize(3..40)).for_each(|_| app.update());
@@ -425,64 +630,91 @@ impl Seen {
     }
 }
 
+/// Everybody presses their own keys for this many ticks, and as often as two of them have been in the
+/// same step their worlds have to be the same.
+struct Random {
+    group: Group,
+    seen: Seen,
+    before: [usize; 9],
+    /// Of each session and step the first sum, and how many had the same.
+    sums: HashMap<(u8, u32), (u64, usize)>,
+}
+
+impl Random {
+    fn new(group: Group) -> Self {
+        Self {
+            group,
+            seen: default(),
+            before: [0; 9],
+            sums: default(),
+        }
+    }
+
+    fn play(&mut self, seconds: usize) {
+        for _ in 0..60 * seconds {
+            self.group.carry();
+            for app in &mut self.group.computers {
+                press_at_random(app, &mut self.group.rng);
+                app.update();
+                let world = app.world_mut();
+                world.resource_mut::<ButtonInput<KeyCode>>().clear();
+                world.resource_mut::<ButtonInput<MouseButton>>().clear();
+                let party = world.resource::<Party>();
+                let (session, steps) = (party.number(), party.steps());
+                // They compare the rest themselves, once a second.
+                if !party.is_together() || !steps.is_multiple_of(4) {
+                    continue;
+                }
+                let sum = add_up(world);
+                let first = self.sums.entry((session, steps)).or_insert((sum, 0));
+                first.1 += 1;
+                let now = look(world);
+                assert_eq!(first.0, sum, "session {session}, step {steps}, {now:?}");
+            }
+            let now = look(self.group.computers[0].world());
+            self.seen.count(self.before, now);
+            self.before = now;
+        }
+    }
+
+    /// How many steps all of so many have compared.
+    fn compared(&self, players: usize) -> usize {
+        let all = self.sums.values();
+        all.filter(|(_, times)| *times >= players).count()
+    }
+
+    fn players(&self) -> Vec<usize> {
+        let count = self.group.computers.len();
+        (0..count)
+            .map(|who| self.group.run(who).players())
+            .collect()
+    }
+}
+
 fn play_at_random(seed: u64) -> Seen {
     // The line of every other pair has become slower than it was when they met.
     let is_late = seed % 2 == 1;
     let delay = if is_late { 4 } else { 10 };
-    let mut pair = Pair::meet(seed, 6, delay, one_has_played_alone(seed));
-    let mut sums: [HashMap<u32, u64>; 2] = default();
-    let mut seen = Seen::default();
-    let mut before = [0; 9];
-    for tick in 0..60 * 170 {
-        pair.carry();
-        for (who, sums) in sums.iter_mut().enumerate() {
-            let app = &mut pair.computers[who];
-            press_at_random(app, &mut pair.rng);
-            app.update();
-            let world = app.world_mut();
-            world.resource_mut::<ButtonInput<KeyCode>>().clear();
-            world.resource_mut::<ButtonInput<MouseButton>>().clear();
-            if !world.resource::<Party>().is_together() {
-                assert!(tick < 5, "seed {seed}: they lost each other after {tick}");
-                continue;
-            }
-            let steps = world.resource::<Party>().steps();
-            // They compare the rest themselves, once a second.
-            if steps.is_multiple_of(4) {
-                sums.insert(steps, add_up(world));
-            }
-        }
-        let now = look(pair.computers[0].world());
-        seen.count(before, now);
-        before = now;
-        let [here, there] = &sums;
-        let steps = pair.computers[1].world().resource::<Party>().steps();
-        if let (Some(here), Some(there)) = (here.get(&steps), there.get(&steps)) {
-            assert_eq!(here, there, "seed {seed}, step {steps}, {now:?}");
-        }
-    }
-    let [here, there] = sums;
+    let group = Group::meet(seed, 6, delay, one_has_played_alone(2, seed));
+    let mut random = Random::new(group);
+    random.play(170);
+    assert_eq!(random.players(), [2, 2], "seed {seed}");
     // What a Windows and a Mac have to agree on: `.github/workflows/desktop.yml` compares these.
-    for step in (600..)
-        .step_by(600)
-        .map_while(|step| here.get_key_value(&step))
-    {
-        println!("world {seed} {} {:016x}", step.0, step.1);
-    }
-    let both = here.iter().filter(|(step, _)| there.contains_key(step));
-    let mut compared = 0;
-    for (step, sum) in both {
-        assert_eq!(*sum, there[step], "seed {seed}, step {step}");
-        compared += 1;
+    for step in (600..).step_by(600) {
+        let Some((sum, _)) = random.sums.get(&(1, step)) else {
+            break;
+        };
+        println!("world {seed} {step} {sum:016x}");
     }
     // Nobody may notice the line unless it is late, and even then the game goes on.
-    let steps = pair.computers[0].world().resource::<Party>().steps();
+    let steps = random.group.steps(0);
+    let compared = random.compared(2);
     let seconds = if is_late { 110 } else { 160 };
     assert!(
         steps > 60 * seconds && compared > 600,
         "seed {seed}: {steps} steps, {compared} compared"
     );
-    seen
+    random.seen
 }
 
 /// The heart of playing together. Each computer knows only its own keys and mouse, they draw at
@@ -509,45 +741,48 @@ fn two_computers_stay_in_the_same_world() {
     assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
 }
 
-/// Any number of computers with the keys of everybody on one table. Each sits at another seat, draws at
-/// its own speed, and presses its own keys.
-fn play_at_a_table<const COUNT: usize>(seed: u64) -> Seen {
-    let table = Table::set_for(COUNT, 5);
-    let mut computers = one_has_played_alone::<COUNT>(seed);
-    for (who, app) in computers.iter_mut().enumerate() {
-        let mut party = app.world_mut().resource_mut::<Party>();
-        party.sit_at(table.clone(), who, seed);
+/// Three or four of them, each with a line of its own to the host, and the last one with a slow one.
+/// Somebody leaves in the middle of it, waits at the door, and is there again in the next round.
+fn play_with_many(count: usize, seed: u64) -> Seen {
+    let mut group = Group::apart(seed, one_has_played_alone(count, seed));
+    for who in 1..count {
+        let slowest = if who + 1 == count { 7 } else { 3 };
+        group.join(who, slowest, way_for(3 + slowest as u32));
     }
-    let mut rng = fastrand::Rng::with_seed(seed);
-    let mut sums = HashMap::<u32, (u64, usize)>::new();
-    let (mut seen, mut before) = (Seen::default(), [0; 9]);
-    for _ in 0..60 * 170 {
-        for app in &mut computers {
-            press_at_random(app, &mut rng);
-            app.update();
-            let world = app.world_mut();
-            world.resource_mut::<ButtonInput<KeyCode>>().clear();
-            world.resource_mut::<ButtonInput<MouseButton>>().clear();
-            assert_eq!(world.resource::<Run>().players(), COUNT);
-            let steps = world.resource::<Party>().steps();
-            if steps.is_multiple_of(4) {
-                let sum = add_up(world);
-                let (first, times) = sums.entry(steps).or_insert((sum, 0));
-                *times += 1;
-                let now = look(world);
-                assert_eq!(
-                    *first, sum,
-                    "seed {seed}, {COUNT} of them, step {steps}, {now:?}"
-                );
-            }
-        }
-        let now = look(computers[0].world());
-        seen.count(before, now);
-        before = now;
-    }
-    let compared = sums.values().filter(|(_, times)| *times >= COUNT).count();
-    assert!(compared > 600, "seed {seed}: {compared} compared");
-    seen
+    let mut random = Random::new(group);
+    random.play(130);
+    assert_eq!(random.players(), vec![count; count], "seed {seed}");
+    let steps = random.group.steps(0);
+    assert!(steps > 60 * 90, "seed {seed}: {steps} steps");
+    assert!(random.compared(count) > 600, "seed {seed}");
+    // The second one drops out, and the others go on with the same world.
+    random.group.wait_until_playing();
+    random.group.hang_up(1);
+    random.play(25);
+    let left = random.players();
+    assert_eq!((left[0], left[count - 1]), (count - 1, count - 1));
+    assert_eq!(left[1], 1, "alone again");
+    assert!(random.group.steps(0) > steps, "seed {seed}");
+    // They come back while the round is running, and get in when it is over.
+    random.group.wait_until_playing();
+    random.group.join(1, 3, way_for(5));
+    random.play(2);
+    assert!(random.group.party(1).news().contains("A round is running"));
+    random.group.give_up();
+    random.group.tap(0, KeyCode::Enter);
+    random.play(45);
+    let state = |who: usize| {
+        let party = random.group.party(who);
+        let news = party.news();
+        (random.group.screen_of(who), random.group.page(who), news)
+    };
+    let states: Vec<_> = (0..count).map(state).collect();
+    assert_eq!(
+        random.players(),
+        vec![count; count],
+        "seed {seed}: {states:?}"
+    );
+    random.seen
 }
 
 #[test]
@@ -555,8 +790,8 @@ fn three_and_four_stay_in_the_same_world_as_well() {
     let players: Vec<_> = (0..4)
         .map(|seed| {
             std::thread::spawn(move || match seed % 2 {
-                0 => play_at_a_table::<3>(seed),
-                _ => play_at_a_table::<4>(seed),
+                0 => play_with_many(3, seed),
+                _ => play_with_many(4, seed),
             })
         })
         .collect();
@@ -564,6 +799,7 @@ fn three_and_four_stay_in_the_same_world_as_well() {
     let sum = |of: fn(&Seen) -> usize| seen.iter().map(of).sum::<usize>();
     let all = [
         sum(|it| it.falls),
+        sum(|it| it.rescues),
         sum(|it| it.tunnels),
         sum(|it| it.stops),
         sum(|it| it.meetings),
@@ -574,77 +810,89 @@ fn three_and_four_stay_in_the_same_world_as_well() {
     assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
 }
 
-/// A round that has begun, in which only the first one presses anything.
-fn among(players: usize) -> App {
-    let mut app = computer(SMOOTH);
-    let table = Table::set_for(players, 2).with_nobody_else();
-    let mut party = app.world_mut().resource_mut::<Party>();
-    party.sit_at(table, 0, 5);
-    (0..20).for_each(|_| app.update());
-    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
-    keys.press(KeyCode::Enter);
-    (0..60).for_each(|_| app.update());
-    let screen = app.world().resource::<State<Screen>>().get();
-    assert_eq!(*screen, Screen::Playing);
-    app
+/// A round with so many that has begun.
+fn among(players: usize) -> Group {
+    let mut group = Group::meet(5, 0, 4, (0..players).map(|_| computer(SMOOTH)));
+    group.wait(0.3);
+    group.tap(0, KeyCode::Enter);
+    group.wait(0.7);
+    assert_eq!(group.screen(), Screen::Playing);
+    for who in 0..players {
+        assert_eq!(group.run(who).players(), players);
+    }
+    while group.computers[0].world().resource::<Opening>().is_on() {
+        group.tick();
+    }
+    group
+}
+
+/// Takes the feet away from somebody, on all computers.
+fn let_fall(world: &mut World, who: usize) {
+    let mut run = world.resource_mut::<Run>();
+    let turn = run.turn();
+    run.turn_to(who);
+    run.fall(Ending::Frozen);
+    run.turn_to(turn);
 }
 
 #[test]
 fn the_one_under_the_pointer_is_pulled_up() {
-    let mut app = among(4);
-    let world = app.world_mut();
+    let mut group = among(4);
     let places = [(1.5, 5.0), (1.5, 6.2), (2.7, 5.0), (2.7, 6.2)];
-    let mut players = world.query::<(&Player, &mut Pos)>();
-    for (player, mut pos) in players.iter_mut(world) {
-        let (x, y) = places[player.who];
-        *pos = Pos::new(x, y, FLOOR);
+    group.on_all(|world| {
+        let mut players = world.query::<(&Player, &mut Pos)>();
+        for (player, mut pos) in players.iter_mut(world) {
+            let (x, y) = places[player.who];
+            *pos = Pos::new(x, y, FLOOR);
+        }
+        let mut run = world.resource_mut::<Run>();
+        // Before the first coal there is nothing else to do.
+        run.fire = Fire::burning(50.0);
+        run.tally.coal_burnt = 1;
+        (1..4).for_each(|who| let_fall(world, who));
+        let run = world.resource::<Run>();
+        assert_eq!(run.ending, None, "one still stands");
+    });
+    group.work(0, Vec2::new(places[2].0, places[2].1), FLOOR, 2.0);
+    for who in 0..4 {
+        let lie = [1, 2, 3].map(|it| group.run(who).person(it).unwrap().fallen.is_some());
+        assert_eq!(lie, [true, false, true]);
     }
-    let mut run = world.resource_mut::<Run>();
-    // Before the first coal there is nothing else to do.
-    run.fire = Fire::burning(50.0);
-    run.tally.coal_burnt = 1;
-    for who in 1..4 {
-        run.turn_to(who);
-        run.fall(Ending::Frozen);
-    }
-    run.turn_to(0);
-    assert_eq!(run.ending, None, "one still stands");
-    let at = Vec2::new(places[2].0, places[2].1);
-    world.insert_resource(Cursor::at(project(at, FLOOR + 9.0)));
-    (0..6).for_each(|_| app.update());
-    let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
-    buttons.press(MouseButton::Left);
-    (0..120).for_each(|_| app.update());
-    let run = app.world().resource::<Run>();
-    let lie = [1, 2, 3].map(|who| run.person(who).unwrap().fallen.is_some());
-    assert_eq!(lie, [true, false, true]);
+    assert!(group.are_together());
 }
 
 /// With more than two it is not enough to say that somebody rests.
 #[test]
 fn everybody_who_sits_down_is_heard_of_and_whom_time_waits_for() {
-    let mut app = among(4);
-    app.insert_resource(Opening::default());
-    let mut run = app.world_mut().resource_mut::<Run>();
-    run.for_each(|run| run.me.lessons = 0);
-    run.fire.fuel = 50.0;
-    run.fire.awake = 60.0;
-    run.journey = Journey::Leg {
-        to: Stop::Halt,
-        left: 33.0,
-    };
-    let names = [0, 1, 2, 3].map(|who| run.name(who));
-    (0..10).for_each(|_| app.update());
+    let mut group = among(4);
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.for_each(|run| run.me.lessons = 0);
+        run.fire.fuel = 50.0;
+        run.fire.awake = 60.0;
+        run.journey = Journey::Leg {
+            to: Stop::Halt,
+            left: 33.0,
+        };
+    });
+    let names = [0, 1, 2, 3].map(|who| group.run(0).name(who));
+    group.wait(0.2);
     let mut sits_down = |who: usize| {
-        let world = app.world_mut();
-        world.resource_mut::<Messages<Say>>().clear();
-        let mut players = world.query::<&mut Player>();
-        let mut player = players.iter_mut(world).find(|it| it.who == who);
-        player.as_mut().unwrap().is_resting = true;
-        app.update();
-        let said = app.world().resource::<Messages<Say>>();
-        let mut said = said.iter_current_update_messages();
-        said.next().map(|say| say.line.clone())
+        group.on_all(|world| {
+            world.resource_mut::<Messages<Say>>().clear();
+            let mut players = world.query::<&mut Player>();
+            let mut player = players.iter_mut(world).find(|it| it.who == who);
+            player.as_mut().unwrap().is_resting = true;
+        });
+        for _ in 0..4 {
+            group.tick();
+            let said = group.computers[0].world().resource::<Messages<Say>>();
+            let mut said = said.iter_current_update_messages();
+            if let Some(say) = said.next() {
+                return Some(say.line.clone());
+            }
+        }
+        None
     };
     let first = format!("The {} rests. Sit down at the route table too.", names[1]);
     assert_eq!(sits_down(1), Some(first));
@@ -653,49 +901,273 @@ fn everybody_who_sits_down_is_heard_of_and_whom_time_waits_for() {
     let third = format!("Time runs faster once the {} rests too.", names[3]);
     assert_eq!(sits_down(0), Some(third));
     assert_eq!(sits_down(3), None);
-    assert!(app.world().resource::<Run>().is_resting);
+    assert!(group.run(0).is_resting);
 }
 
 #[test]
 fn a_round_begins_with_as_many_as_there_are() {
-    for players in 1..=SEATS {
-        let mut app = among(players);
-        let world = app.world_mut();
-        let mut people = world.query::<(&Player, &Pos)>();
-        let mut people: Vec<_> = people
-            .iter(world)
-            .map(|(it, at)| (it.who, at.tile))
-            .collect();
-        people.sort_by_key(|(who, _)| *who);
-        let run = world.resource::<Run>();
-        let seats: Vec<usize> = run.taken().collect();
-        assert_eq!(seats, (0..players).collect::<Vec<_>>());
-        assert_eq!(
-            people.iter().map(|(who, _)| *who).collect::<Vec<_>>(),
-            seats
-        );
-        for (index, (_, at)) in people.iter().enumerate() {
-            assert!(
-                people[..index]
-                    .iter()
-                    .all(|(_, other)| other.distance(*at) > 0.8)
+    for players in 2..=SEATS {
+        let mut group = among(players);
+        group.on_all(|world| {
+            let mut people = world.query::<(&Player, &Pos)>();
+            let mut people: Vec<_> = people
+                .iter(world)
+                .map(|(it, at)| (it.who, at.tile))
+                .collect();
+            people.sort_by_key(|(who, _)| *who);
+            let run = world.resource::<Run>();
+            let seats: Vec<usize> = run.taken().collect();
+            assert_eq!(seats, (0..players).collect::<Vec<_>>());
+            assert_eq!(
+                people.iter().map(|(who, _)| *who).collect::<Vec<_>>(),
+                seats
             );
+            for (index, (_, at)) in people.iter().enumerate() {
+                assert!(
+                    people[..index]
+                        .iter()
+                        .all(|(_, other)| other.distance(*at) > 0.8)
+                );
+            }
+            let mut skins: Vec<Skin> = run.skins().into_iter().flatten().collect();
+            skins.push(run.driver);
+            for (index, skin) in skins.iter().enumerate() {
+                assert!(!skins[..index].contains(skin), "five different people");
+            }
+        });
+        let seats: Vec<usize> = (0..players).map(|who| group.party(who).me).collect();
+        assert_eq!(seats, (0..players).collect::<Vec<_>>(), "one seat for each");
+    }
+}
+
+/// What they had for all of them stays: the bag in the stores, and the core where they stood.
+#[test]
+fn whoever_leaves_is_gone_in_the_same_step_and_the_others_go_on() {
+    let mut group = among(4);
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.0);
+        run.tally.coal_burnt = 1;
+        run.journey = Journey::Leg {
+            to: Stop::Station,
+            left: 12.0,
+        };
+    });
+    group.wait(14.0);
+    // Nobody stands beside it whom one would rather strike.
+    group.clear_the_deck();
+    let core = MAP_CORNER.as_vec2() + PIT_AT;
+    group.put(2, core + Vec2::new(-1.6, 0.5), 0.0, false);
+    group.work(2, core, 0.0, 3.0);
+    assert!(format!("{:?}", group.run(0).station).contains("Carried(2)"));
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.for_each(|run| {
+            if run.turn() == 2 {
+                run.me.bag = vec![Loot::Coal, Loot::Wood, Loot::Coal];
+            }
+        });
+    });
+    let (coal, wood) = (group.run(0).coal, group.run(0).wood);
+    group.hang_up(2);
+    group.wait(3.0);
+    for who in [0, 1, 3] {
+        let run = group.run(who);
+        assert_eq!(run.taken().collect::<Vec<_>>(), [0, 1, 3]);
+        assert_eq!((run.coal, run.wood), (coal + 2, wood + 1));
+        assert!(format!("{:?}", run.station).contains("Lies("));
+        assert!(group.party(who).is_together());
+        assert_eq!(group.party(who).seats(), [true, true, false, true]);
+        let gone = group.party(who).last_gone();
+        assert!(gone.is_some_and(|(_, why)| why == Why::Left));
+        let world = group.computers[who].world_mut();
+        assert_eq!(world.query::<&Player>().iter(world).count(), 3);
+    }
+    let sums = [0, 1, 3].map(|who| add_up(group.computers[who].world_mut()));
+    assert!(sums.iter().all(|sum| *sum == sums[0]));
+}
+
+/// Those who lie there cannot do anything, so the round would never end by itself.
+#[test]
+fn it_is_over_when_the_last_one_who_stands_leaves() {
+    let mut group = among(3);
+    group.on_all(|world| [0, 2].into_iter().for_each(|who| let_fall(world, who)));
+    group.wait(0.5);
+    assert_eq!(group.run(0).ending, None);
+    group.hang_up(1);
+    group.wait(3.0);
+    for who in [0, 2] {
+        assert_eq!(group.screen_of(who), Screen::Over);
+        assert!(group.party(who).is_together());
+    }
+    group.tap(0, KeyCode::Enter);
+    group.wait(1.0);
+    for who in [0, 2] {
+        assert_eq!(group.screen_of(who), Screen::Playing);
+        assert_eq!(group.run(who).players(), 2);
+    }
+}
+
+/// With what those who have been here have earned, and as often as somebody likes.
+#[test]
+fn whoever_comes_late_waits_at_the_door_and_gets_in_after_the_round() {
+    let mut group = Group::apart(7, [SMOOTH; 4].map(computer).into());
+    [1, 2]
+        .into_iter()
+        .for_each(|who| group.join(who, 2, way_for(4)));
+    group.wait(0.5);
+    group.tap(0, KeyCode::Enter);
+    group.wait(1.0);
+    assert_eq!(group.run(0).players(), 3);
+    let mut legacy = group.run(0).legacy;
+    for _ in 0..2 {
+        group.join(3, 2, way_for(6));
+        group.wait(1.0);
+        assert_eq!(group.screen_of(3), Screen::Title);
+        assert!(group.party(3).news().contains("A round is running"));
+        assert_eq!(group.party(0).at_the_door(), 1);
+        assert_eq!(group.run(0).players(), 3, "the others notice nothing");
+        group.give_up();
+        group.tap(0, KeyCode::Enter);
+        group.wait(1.0);
+        assert_eq!(group.screen(), Screen::Title, "first one sees who is here");
+        assert_eq!(group.party(3).seats(), [true; SEATS]);
+        assert_eq!(group.party(0).at_the_door(), 0);
+        assert_eq!(group.run(3).legacy, group.run(0).legacy);
+        assert_eq!(group.run(3).legacy.rounds, legacy.rounds + 1);
+        legacy = group.run(3).legacy;
+        group.tap(0, KeyCode::Enter);
+        group.wait(1.0);
+        assert_eq!(group.screen(), Screen::Playing);
+        for who in 0..4 {
+            assert_eq!((group.party(who).me, group.run(who).players()), (who, 4));
         }
-        let mut skins: Vec<Skin> = run.skins().into_iter().flatten().collect();
-        skins.push(run.driver);
-        for (index, skin) in skins.iter().enumerate() {
-            assert!(!skins[..index].contains(skin), "five different people");
+        group.wait(2.0);
+        assert!(group.are_together());
+        group.hang_up(3);
+        group.wait(1.0);
+        assert_eq!(group.run(0).players(), 3);
+    }
+}
+
+#[test]
+fn somebody_who_hangs_up_at_the_door_is_not_waited_for() {
+    let mut group = Group::apart(7, [SMOOTH; 3].map(computer).into());
+    group.join(1, 0, way_for(4));
+    group.wait(0.5);
+    group.tap(0, KeyCode::Enter);
+    group.wait(1.0);
+    group.join(2, 0, way_for(4));
+    group.wait(1.0);
+    group.hang_up(2);
+    group.wait(1.0);
+    group.give_up();
+    group.tap(0, KeyCode::Enter);
+    group.wait(1.0);
+    assert_eq!(
+        group.screen_of(0),
+        Screen::Playing,
+        "nobody new, no title page"
+    );
+    assert_eq!([0, 1].map(|who| group.run(who).players()), [2, 2]);
+    // The same in the very moment in which they are called in.
+    group.join(2, 0, way_for(4));
+    group.wait(0.5);
+    group.give_up();
+    group.keys(0).press(KeyCode::Enter);
+    group.tick();
+    group.hang_up(2);
+    group.keys(0).release(KeyCode::Enter);
+    group.wait(1.5);
+    assert_eq!([0, 1].map(|who| group.run(who).players()), [2, 2]);
+    assert_eq!(group.party(0).seats(), group.party(1).seats());
+    assert!([0, 1].iter().all(|who| group.party(*who).is_together()));
+}
+
+#[test]
+fn a_fifth_one_hears_that_the_train_is_full() {
+    let mut group = Group::meet(5, 0, 4, [SMOOTH; 5].map(computer));
+    group.wait(1.0);
+    assert!(group.party(4).is_alone());
+    assert!(group.party(4).news().contains("The train is full"));
+    for who in 0..4 {
+        assert_eq!(group.party(who).seats(), [true; SEATS]);
+    }
+    // When somebody goes there is room again.
+    group.hang_up(2);
+    group.wait(0.5);
+    group.join(4, 0, way_for(4));
+    group.wait(1.0);
+    assert_eq!(group.party(4).me, 2);
+    assert_eq!(group.party(4).seats(), [true; SEATS]);
+}
+
+/// Two lose each other all evening long, and nobody has to do anything but join again.
+#[test]
+fn a_guest_joins_again_as_often_as_they_like() {
+    let mut pair = Group::meet(9, 2, 5, [SMOOTH; 2].map(computer));
+    for round in 0..4 {
+        pair.wait(0.5);
+        assert!(pair.are_together(), "round {round}");
+        if round % 2 == 0 {
+            pair.tap(0, KeyCode::Enter);
+            pair.wait(1.0);
+            assert_eq!(pair.screen(), Screen::Playing);
+        }
+        pair.hang_up(1);
+        pair.wait(1.0);
+        assert_eq!(pair.run(0).players(), 1);
+        assert!(pair.party(0).news().ends_with("has left."));
+        pair.join(1, 2, way_for(5));
+        if round % 2 == 0 {
+            pair.wait(0.5);
+            pair.give_up();
+            pair.tap(0, KeyCode::Enter);
         }
     }
+}
+
+#[test]
+fn nobody_waits_for_ever_for_a_line_that_is_dead() {
+    let mut group = among(3);
+    // Nothing comes from the second one any more, and nobody says that they are gone.
+    group.ends[1].line = None;
+    group.wait(5.0);
+    for who in [0, 2] {
+        assert_eq!(group.party(who).waits_for(), Some(1));
+    }
+    let steps = group.steps(0);
+    group.wait(9.0);
+    for who in [0, 2] {
+        assert!(group.steps(who) > steps + 60);
+        assert_eq!(group.run(who).taken().collect::<Vec<_>>(), [0, 2]);
+        assert_eq!(group.party(who).waits_for(), None);
+        let gone = group.party(who).last_gone();
+        assert!(gone.is_some_and(|(_, why)| why == Why::Silent));
+    }
+}
+
+#[test]
+fn only_the_host_begins() {
+    let mut pair = Group::meet(9, 0, 4, [SMOOTH; 2].map(computer));
+    pair.wait(0.5);
+    pair.tap(1, KeyCode::Enter);
+    pair.wait(1.0);
+    assert_eq!(pair.screen(), Screen::Title);
+    assert!(pair.party(1).news().contains("begins"));
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    assert_eq!(pair.screen(), Screen::Playing);
 }
 
 /// The one who carries it has no way of seeing it, and the other one strikes it off.
 #[test]
 fn a_friend_strikes_off_what_sits_on_somebodys_back() {
-    let mut pair = Pair::playing();
+    let mut pair = Group::playing();
     pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
     pair.put(1, Vec2::new(1.5, 6.2), FLOOR, true);
-    pair.both(|world| {
+    pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         let turn = run.turn();
         run.turn_to(0);
@@ -725,10 +1197,10 @@ fn a_friend_strikes_off_what_sits_on_somebodys_back() {
 
 #[test]
 fn a_blow_is_only_felt_by_the_one_it_hits() {
-    let mut pair = Pair::playing();
+    let mut pair = Group::playing();
     pair.put(0, Vec2::new(1.5, 2.0), FLOOR, true);
     pair.put(1, Vec2::new(1.5, 6.5), FLOOR, true);
-    pair.both(|world| {
+    pair.on_all(|world| {
         let other = new_stranger(Breed::Walker, true).hunt_at_once();
         let at = Vec2::new(1.5, 7.5);
         spawn_stranger(&mut world.commands(), &Art::blank(), at, FLOOR, other);
@@ -746,7 +1218,7 @@ fn a_blow_is_only_felt_by_the_one_it_hits() {
 
 #[test]
 fn whoever_falls_is_pulled_up_by_the_other_one() {
-    let mut pair = Pair::playing();
+    let mut pair = Group::playing();
     pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
     pair.put(1, Vec2::new(1.5, 6.2), FLOOR, true);
     let fall = |world: &mut World, who: usize| {
@@ -756,7 +1228,7 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
         run.fall(Ending::Frozen);
         run.turn_to(turn);
     };
-    pair.both(|world| fall(world, 0));
+    pair.on_all(|world| fall(world, 0));
     pair.wait(1.0);
     assert!(pair.run(0).me.fallen.is_some() && pair.run(0).ending.is_none());
     assert!(!pair.run(1).waits_for_mate());
@@ -766,9 +1238,9 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
     assert!(pair.run(0).me.warmth > 20.0);
     assert!(pair.run(1).me.warmth < whole, "it costs something");
     // With nobody left it is over for both.
-    pair.both(|world| fall(world, 0));
+    pair.on_all(|world| fall(world, 0));
     pair.wait(0.5);
-    pair.both(|world| fall(world, 1));
+    pair.on_all(|world| fall(world, 1));
     pair.wait(2.5);
     assert_eq!(pair.screen(), Screen::Over);
     pair.tap(0, KeyCode::Enter);
@@ -779,10 +1251,10 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
 
 #[test]
 fn whoever_wakes_on_the_sickbed_is_still_the_same_one_and_can_do_it_once_a_stop() {
-    let mut pair = Pair::playing();
+    let mut pair = Group::playing();
     pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
     pair.put(1, Vec2::new(8.0, 7.5), 0.0, false);
-    pair.both(|world| {
+    pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         while run.win_car().is_some() {}
         run.for_each(|run| run.me.got_up = true);
@@ -794,7 +1266,7 @@ fn whoever_wakes_on_the_sickbed_is_still_the_same_one_and_can_do_it_once_a_stop(
     let mut things = pair.run(0).belongings.iter();
     let bed = things.find(|thing| thing.kind == Kind::Sickbed);
     let bed = bed.unwrap().tile();
-    pair.both(|world| {
+    pair.on_all(|world| {
         let mut players = world.query::<(&Player, &Pos)>();
         for (player, at) in players.iter(world) {
             let is_there = player.aboard && at.tile.distance(bed) < 3.0;
@@ -811,22 +1283,12 @@ fn whoever_wakes_on_the_sickbed_is_still_the_same_one_and_can_do_it_once_a_stop(
 /// One second of the line is one second of the clock, and the ride has to get much shorter all the same.
 #[test]
 fn a_ride_passes_fast_only_while_both_rest_also_on_a_slow_line() {
-    let mut pair = Pair::meet(3, 4, 8, [SMOOTH; 2].map(computer));
+    let mut pair = Group::meet(3, 4, 8, [SMOOTH; 2].map(computer));
     pair.wait(0.5);
     pair.tap(1, KeyCode::Digit2);
     pair.wait(0.5);
-    let sit_down = |pair: &mut Pair, who: &[usize]| {
-        // The notes of the two are not in the same step here.
-        while pair
-            .computers
-            .each_ref()
-            .map(|app| app.world().resource::<Party>().steps())
-            .windows(2)
-            .any(|steps| steps[0] != steps[1])
-        {
-            pair.tick();
-        }
-        pair.both(|world| {
+    let sit_down = |pair: &mut Group, who: &[usize]| {
+        pair.on_all(|world| {
             let mut players = world.query::<&mut Player>();
             for mut player in players.iter_mut(world) {
                 player.is_resting = who.contains(&player.who);
@@ -841,8 +1303,8 @@ fn a_ride_passes_fast_only_while_both_rest_also_on_a_slow_line() {
             };
         });
     };
-    let passes = |pair: &mut Pair| {
-        let left = |pair: &Pair| match pair.run(0).journey {
+    let passes = |pair: &mut Group| {
+        let left = |pair: &Group| match pair.run(0).journey {
             Journey::Leg { left, .. } => left,
             _ => 0.0,
         };
@@ -865,8 +1327,8 @@ fn a_ride_passes_fast_only_while_both_rest_also_on_a_slow_line() {
 /// The one who sits down last still has the button down when time begins to run.
 #[test]
 fn both_sit_down_with_a_click_and_stay_there() {
-    let mut pair = Pair::playing();
-    pair.both(|world| {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         run.fire = crate::fire::Fire::burning(50.0);
         run.journey = Journey::Leg {
@@ -890,8 +1352,8 @@ fn both_sit_down_with_a_click_and_stay_there() {
 
 #[test]
 fn the_lever_waits_for_the_other_one_and_coal_in_either_bag_is_coal() {
-    let mut pair = Pair::playing();
-    pair.both(|world| {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         run.journey = Journey::Docked(crate::stops::Stop::Post);
         (run.coal, run.wood) = (0, 0);
@@ -920,8 +1382,8 @@ fn the_lever_waits_for_the_other_one_and_coal_in_either_bag_is_coal() {
 
 #[test]
 fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
-    let mut pair = Pair::playing();
-    pair.both(|world| {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
         world.resource_mut::<Run>().journey = Journey::Docked(crate::stops::Stop::Post)
     });
     pair.put(0, Vec2::new(8.0, 7.5), 0.0, false);
@@ -934,7 +1396,7 @@ fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
     assert_eq!(cold, mate, "and each computer knows about both");
     assert!(pair.run(1).waits_for_mate());
     let coal = pair.run(1).coal;
-    pair.both(|world| {
+    pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         run.for_each(|run| {
             if run.turn() == 0 {
@@ -955,9 +1417,9 @@ fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
 
 #[test]
 fn a_lesson_waits_until_both_have_their_hands_free() {
-    let mut pair = Pair::playing();
+    let mut pair = Group::playing();
     pair.clear_the_deck();
-    pair.both(|world| {
+    pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         run.fire.fuel = 50.0;
         run.trips = 1;
@@ -975,7 +1437,7 @@ fn a_lesson_waits_until_both_have_their_hands_free() {
     });
     pair.wait(3.0);
     assert_eq!([pair.page(0), pair.page(1)], [None; 2]);
-    pair.both(|world| {
+    pair.on_all(|world| {
         let mut players = world.query_filtered::<&mut Player, Allow<Away>>();
         for mut player in players.iter_mut(world) {
             player.placing = None;
@@ -987,8 +1449,8 @@ fn a_lesson_waits_until_both_have_their_hands_free() {
 
 #[test]
 fn a_page_is_for_one_and_the_world_waits_for_both() {
-    let mut pair = Pair::playing();
-    let hour = |pair: &Pair| match pair.run(0).journey {
+    let mut pair = Group::playing();
+    let hour = |pair: &Group| match pair.run(0).journey {
         Journey::Leg { left, .. } => left,
         _ => 0.0,
     };
@@ -1012,16 +1474,16 @@ fn a_page_is_for_one_and_the_world_waits_for_both() {
 /// The one who reads on is not disturbed by the one who has chosen, and the world waits only for both.
 #[test]
 fn each_takes_a_card_of_their_own() {
-    let mut pair = Pair::playing();
+    let mut pair = Group::playing();
     pair.clear_the_deck();
-    pair.both(|world| world.resource_mut::<Run>().win_lesson());
+    pair.on_all(|world| world.resource_mut::<Run>().win_lesson());
     for _ in 0..60 * 20 {
         pair.tick();
         if [0, 1].map(|who| pair.page(who)) == [Some(MenuKind::Learn); 2] {
             break;
         }
     }
-    let left = |pair: &Pair| match pair.run(0).journey {
+    let left = |pair: &Group| match pair.run(0).journey {
         Journey::Leg { left, .. } => left,
         _ => 0.0,
     };
@@ -1049,9 +1511,9 @@ fn each_takes_a_card_of_their_own() {
 #[test]
 fn a_kill_warms_the_one_who_did_it_and_knows_how() {
     for (killer, gets_warm) in [(0, true), (1, false)] {
-        let mut pair = Pair::playing();
+        let mut pair = Group::playing();
         pair.clear_the_deck();
-        pair.both(|world| {
+        pair.on_all(|world| {
             let mut run = world.resource_mut::<Run>();
             run.for_each(|run| run.me.warmth = 50.0);
             run.turn_to(0);
@@ -1076,13 +1538,13 @@ fn a_kill_warms_the_one_who_did_it_and_knows_how() {
 /// Somebody is over there when the tracks split, and the other one at home.
 #[test]
 fn the_other_train_takes_nobody_whose_friend_is_at_home() {
-    let mut pair = Pair::playing();
-    pair.both(|world| world.resource_mut::<Run>().rival.is_called = true);
+    let mut pair = Group::playing();
+    pair.on_all(|world| world.resource_mut::<Run>().rival.is_called = true);
     pair.wait(6.0);
     assert!(pair.run(0).rival.is_beside());
     pair.clear_the_deck();
     pair.put(1, Vec2::new(8.0, 4.5), FLOOR, false);
-    pair.both(|world| world.resource_mut::<Run>().rival.phase = Some(Phase::Beside(0.2)));
+    pair.on_all(|world| world.resource_mut::<Run>().rival.phase = Some(Phase::Beside(0.2)));
     pair.wait(1.0);
     assert_eq!(pair.run(0).ending, None);
     assert_eq!(pair.run(1).me.fallen, Some(Ending::CarriedOff));
@@ -1096,7 +1558,7 @@ fn whoever_joins_can_hang_up_as_long_as_nobody_answers() {
     (0..5).for_each(|_| guest.update());
     let (link, _notes, _tell) = Link::loose();
     let world = guest.world_mut();
-    world.resource_mut::<Party>().call(1, link);
+    world.resource_mut::<Party>().call(link);
     world.resource_mut::<Menu>().open(MenuKind::Call);
     (0..20).for_each(|_| guest.update());
     assert_eq!(
@@ -1112,22 +1574,30 @@ fn whoever_joins_can_hang_up_as_long_as_nobody_answers() {
 
 #[test]
 fn nobody_goes_on_with_somebody_who_says_what_the_game_never_says() {
-    let mut pair = Pair::playing();
-    pair.ends[0].1.send(News::Note(Note::Ping)).unwrap();
-    pair.tick();
-    assert!(!pair.computers[0].world().resource::<Party>().is_together());
+    let mut pair = Group::playing();
+    pair.ends[0].says(News::Note(1, Note::Ping));
+    pair.wait(0.5);
+    // The host goes on alone, and the guest is told.
+    assert!(!pair.party(0).is_together() && !pair.party(1).is_together());
+    assert_eq!(pair.run(0).players(), 1);
+    assert_eq!(pair.screen_of(0), Screen::Playing);
+    assert!(pair.party(1).is_alone() && pair.party(1).news().contains("broken"));
+    let mut pair = Group::playing();
+    pair.ends[1].says(News::Note(0, Note::Ping));
+    pair.wait(0.5);
+    assert!(pair.party(1).is_alone() && !pair.party(0).is_together());
 }
 
 #[test]
 fn nobody_drives_off_in_the_step_in_which_the_other_one_goes_out() {
-    let mut pair = Pair::playing();
-    pair.both(|world| {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
         world.resource_mut::<Run>().journey = Journey::Docked(crate::stops::Stop::Post);
     });
     pair.clear_the_deck();
     pair.put(0, Vec2::new(TRAIN_WIDTH - 0.8, 7.2), FLOOR, true);
     pair.wait(0.5);
-    let is_aboard = |pair: &mut Pair| {
+    let is_aboard = |pair: &mut Group| {
         let world = pair.computers[1].world_mut();
         let mut players = world.query::<&Player>();
         players.iter(world).all(|player| player.aboard)
@@ -1151,7 +1621,7 @@ fn nobody_drives_off_in_the_step_in_which_the_other_one_goes_out() {
 
 #[test]
 fn two_different_worlds_do_not_go_on() {
-    let mut pair = Pair::playing();
+    let mut pair = Group::playing();
     pair.wait(3.0);
     assert!(pair.are_together());
     pair.computers[1].world_mut().resource_mut::<Run>().coal += 1;
@@ -1177,19 +1647,18 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
     let world = computers[1].world_mut();
     world.resource_mut::<Run>().legacy = own;
     world.resource_mut::<Opening>().seen = false;
-    let mut pair = Pair::meet(9, 0, 4, computers);
+    let mut pair = Group::meet(9, 0, 4, computers);
     pair.wait(0.2);
     pair.tap(0, KeyCode::Enter);
     pair.wait(1.5);
     assert_eq!(pair.screen(), Screen::Playing);
     assert_eq!(pair.run(1).legacy, Legacy::default());
-    let gone = format!("The {} has left.", pair.run(1).name(0));
-    pair.ends[1].1.send(News::Gone(None)).unwrap();
+    pair.ends[1].says(News::Gone(None));
     let app = &mut pair.computers[1];
     (0..20).for_each(|_| app.update());
     let world = app.world_mut();
     assert_eq!(*world.resource::<State<Screen>>().get(), Screen::Title);
-    assert_eq!(world.resource::<Party>().news(), gone);
+    assert_eq!(world.resource::<Party>().news(), "The host has left.");
     let run = world.resource::<Run>();
     assert_eq!((run.players(), run.legacy), (1, own));
     assert!(!world.resource::<Opening>().seen);
@@ -1200,8 +1669,8 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
 #[test]
 fn what_single_stops_have_happens_on_both_computers() {
     for stop in [Stop::Signals, Stop::Lake, Stop::Express, Stop::Village] {
-        let mut pair = Pair::playing();
-        pair.both(|world| {
+        let mut pair = Group::playing();
+        pair.on_all(|world| {
             let mut run = world.resource_mut::<Run>();
             run.trips = 5;
             run.for_each(|run| run.me.lessons = 0);
@@ -1214,7 +1683,7 @@ fn what_single_stops_have_happens_on_both_computers() {
         });
         pair.wait(14.0);
         let mut at = Vec2::new(16.5, 7.5);
-        pair.both(|world| {
+        pair.on_all(|world| {
             let mut options = world.query::<(&Action, &Pos)>();
             let mut options = options.iter(world);
             let found = options.find(|(it, _)| matches!(it, Action::Mains | Action::Bell));
@@ -1231,8 +1700,8 @@ fn what_single_stops_have_happens_on_both_computers() {
 /// One stands in the dark under the roof and takes the core, while the other one sees it from the train.
 #[test]
 fn one_takes_the_core_and_the_other_one_sees_the_same_world() {
-    let mut pair = Pair::playing();
-    pair.both(|world| {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         run.trips = 6;
         run.fire = Fire::burning(200.0);

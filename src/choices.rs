@@ -115,7 +115,7 @@ impl MenuKind {
             MenuKind::Friend if cfg!(target_arch = "wasm32") => &[Choice::Back],
             MenuKind::Friend => &[Choice::Invite, Choice::Join, Choice::Back],
             MenuKind::Call => &[Choice::HangUp],
-            MenuKind::Together => &[Choice::Back, Choice::HangUp],
+            MenuKind::Together => &[Choice::Back, Choice::Invite, Choice::HangUp],
             MenuKind::Controls => &[Choice::Back],
             MenuKind::Routes
             | MenuKind::Learn
@@ -189,14 +189,21 @@ pub fn use_choices(
         return;
     }
     match choice {
+        // The others only see who is here, and nobody is left behind.
+        Choice::Begin if run.turn() != 0 => {
+            if is_here {
+                party.leave_it_to_the_host();
+            }
+            cues.write(by(Cue::MenuRefuse));
+        }
         Choice::Begin => {
             cues.write(by(Cue::MenuConfirm));
             commands.insert_resource(Begin);
         }
         Choice::Friend => {
-            let page = match party.is_together() {
-                true => MenuKind::Together,
-                false => MenuKind::Friend,
+            let page = match party.is_alone() {
+                false => MenuKind::Together,
+                true => MenuKind::Friend,
             };
             go(&mut menu, Some(page), &mut cues);
         }

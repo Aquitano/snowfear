@@ -1,4 +1,5 @@
-//! The connection to the computer of the other player, as the game sees it: notes go out, news come in.
+//! The connection to the computers of the others, as the game sees it: notes go out, news come in. The
+//! host has a line to each guest, and a guest has one to the host. Guests do not know each other's.
 
 // In a browser there is nobody at the other end.
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
@@ -11,58 +12,129 @@ use std::{
     time::{Duration, Instant},
 };
 
-use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+use tokio::sync::mpsc::{Receiver, UnboundedSender};
 
-use crate::controls::Deeds;
+use crate::{controls::Deeds, legacy::Legacy, run::SEATS};
 
 /// Steps until a key counts, at most.
 pub const LONGEST_DELAY: u32 = 15;
+/// The line of a guest to the host. The host counts its own from 1.
+pub const TO_THE_HOST: usize = 0;
 /// How long the last words may take when the window closes.
 const GOODBYE: Duration = Duration::from_millis(400);
 
-/// What the two computers tell each other.
+/// Everybody begins in the same world, on the title page.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Start {
+    /// The one that ends with it. The new one has the next number.
+    pub session: u8,
+    pub seed: u64,
+    /// Every key counts this many steps after it was pressed.
+    pub delay: u32,
+    /// Who comes in. For somebody who has not been there that is everybody.
+    pub seats: [bool; SEATS],
+    /// Where the one sits who gets this.
+    pub you: usize,
+    /// What they have earned together so far.
+    pub legacy: Legacy,
+}
+
+/// Why somebody is not there any more.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Why {
+    Left,
+    /// Four are there already.
+    Full,
+    /// Their world was another one.
+    Differs,
+    /// Everybody has waited too long for them.
+    Silent,
+    /// They have said what the game never says.
+    Nonsense,
+}
+
+impl Why {
+    const ALL: [Why; 5] = [
+        Why::Left,
+        Why::Full,
+        Why::Differs,
+        Why::Silent,
+        Why::Nonsense,
+    ];
+}
+
+/// What the computers tell each other. Whatever belongs to a session has its number, because there may
+/// still be some of the last one on the way when the next one begins.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Note {
     Build(u64),
     Ping,
     Pong,
-    /// Both begin in the same world, and every key counts this many steps after it was pressed.
-    Start {
-        seed: u64,
-        delay: u32,
-    },
-    /// What the sender does in their next step, and how many of ours they have in store.
+    /// A round is running. They come in when it is over.
+    Wait,
+    /// They cannot stay, and why.
+    Out(Why),
+    Start(Start),
+    /// What the one on this seat does in their next step. How many keys of the reader the sender has
+    /// in store only means something between the host and a guest.
     Keys {
+        session: u8,
+        seat: usize,
         deeds: Deeds,
         in_store: u32,
     },
+    /// Nothing comes from this seat any more after what has come already.
+    Left {
+        session: u8,
+        seat: usize,
+        why: Why,
+    },
     /// What the world of the sender adds up to after this step.
     Sum {
+        session: u8,
         step: u32,
         sum: u64,
     },
     Bye,
 }
 
+impl Note {
+    /// The session it belongs to, if it belongs to one.
+    pub fn session(&self) -> Option<u8> {
+        match *self {
+            Note::Start(Start { session, .. })
+            | Note::Keys { session, .. }
+            | Note::Left { session, .. }
+            | Note::Sum { session, .. } => Some(session),
+            _ => None,
+        }
+    }
+}
+
 pub enum News {
     /// The host waits. Whoever has this code can join.
     Code(String),
-    Note(Note),
-    /// It is over, and why if it did not end by itself.
+    /// Somebody with the same game is at the door, and this is how long it takes to them and back.
+    Here(usize, Duration),
+    Note(usize, Note),
+    /// A line of the host has ended, and why if it did not end by itself.
+    Lost(usize, Option<String>),
+    /// All of it is over, and why if it did not end by itself.
     Gone(Option<String>),
 }
 
 pub struct Link {
-    out: Option<UnboundedSender<Note>>,
-    news: UnboundedReceiver<News>,
+    out: Option<UnboundedSender<(usize, Note)>>,
+    news: Receiver<News>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Link {
-    pub fn send(&self, note: Note) {
+    /// The host ends a line with `Note::Bye`.
+    pub fn send(&self, line: usize, note: Note) {
         if let Some(out) = &self.out {
             // If the other end is gone, the news say so.
-            let _ = out.send(note);
+            let _ = out.send((line, note));
         }
     }
 
@@ -72,10 +144,13 @@ impl Link {
 
     /// An end with nothing behind it yet: what is sent comes out, and what goes in is heard.
     #[cfg(test)]
-    pub fn loose() -> (Self, UnboundedReceiver<Note>, UnboundedSender<News>) {
-        use tokio::sync::mpsc::unbounded_channel;
-        let (out, notes) = unbounded_channel();
-        let (tell, news) = unbounded_channel();
+    pub fn loose() -> (
+        Self,
+        tokio::sync::mpsc::UnboundedReceiver<(usize, Note)>,
+        tokio::sync::mpsc::Sender<News>,
+    ) {
+        let (out, notes) = tokio::sync::mpsc::unbounded_channel();
+        let (tell, news) = tokio::sync::mpsc::channel(10_000);
         let link = Self {
             out: Some(out),
             news,
@@ -88,7 +163,7 @@ impl Link {
 /// The title offers neither of the two in a browser.
 #[cfg(target_arch = "wasm32")]
 impl Link {
-    pub fn host(_: u64) -> Self {
+    pub fn host() -> Self {
         unreachable!("nobody can call from a browser")
     }
 
@@ -98,7 +173,7 @@ impl Link {
 }
 
 impl Drop for Link {
-    /// Without a moment for the last words the other player would wait for somebody who has closed
+    /// Without a moment for the last words the other players would wait for somebody who has closed
     /// the window.
     fn drop(&mut self) {
         self.out = None;

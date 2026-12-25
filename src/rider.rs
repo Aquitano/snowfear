@@ -286,7 +286,7 @@ pub fn strike_off(
 
 /// Hangs on the back of this player.
 #[derive(Component)]
-pub struct OnBack(usize);
+pub struct OnBack(pub usize);
 
 /// Only a picture, and not the same one on both computers.
 pub fn show(

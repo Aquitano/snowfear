@@ -20,7 +20,13 @@ pub struct Legacy {
     pub given_up: u32,
 }
 
+/// Stands for no skin and no gun on the way to another computer.
+const NOBODY: u8 = u8::MAX;
+
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl Legacy {
+    pub const LENGTH: usize = 2 + 4 * 4;
+
     pub fn after(run: &Run) -> Self {
         let has_won = run.ending == Some(Ending::TookTheSeat);
         Self {
@@ -65,6 +71,37 @@ impl Legacy {
             best_level: best_level.try_into().ok()?,
             given_up: given_up.try_into().ok()?,
         })
+    }
+
+    /// For the way to another computer.
+    pub fn pack(self) -> [u8; Self::LENGTH] {
+        let skin = self.skin.map_or(NOBODY, |skin| skin as u8);
+        let gun = self.gun.map_or(NOBODY, |gun| gun as u8);
+        let mut bytes = [skin; Self::LENGTH];
+        bytes[1] = gun;
+        let numbers = [self.rounds, self.line, self.best_level, self.given_up];
+        for (place, number) in bytes[2..].chunks_exact_mut(4).zip(numbers) {
+            place.copy_from_slice(&number.to_le_bytes());
+        }
+        bytes
+    }
+
+    /// Nobody has played so often, but whatever comes over the line must not be too much to count on.
+    pub fn unpack(bytes: [u8; Self::LENGTH]) -> Self {
+        const MOST: u32 = 9999;
+        let number = |index: usize| {
+            let at = 2 + 4 * index;
+            let bytes = [bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]];
+            u32::from_le_bytes(bytes).min(MOST)
+        };
+        Self {
+            rounds: number(0),
+            line: number(1),
+            skin: Skin::ALL.get(usize::from(bytes[0])).copied(),
+            gun: Gun::ALL.get(usize::from(bytes[1])).copied(),
+            best_level: number(2),
+            given_up: number(3),
+        }
     }
 
     /// From the browser, if it keeps something for this page.
@@ -125,6 +162,7 @@ mod tests {
         };
         for legacy in [legacy, Legacy::default()] {
             assert_eq!(Legacy::read(&legacy.write()), Some(legacy));
+            assert_eq!(Legacy::unpack(legacy.pack()), legacy);
         }
         let old = Legacy {
             given_up: 0,

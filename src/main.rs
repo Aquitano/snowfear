@@ -468,11 +468,13 @@ fn lay_out_steps(app: &mut App) {
     }
 }
 
-/// All computers forget what they have played before and begin in the same world. Returns what only
-/// this one knows, for the time after it.
-fn begin_anew(world: &mut World, seed: u64) -> (Legacy, bool) {
+/// All computers forget what they have played before and begin in the same world, with what the host
+/// remembers. Returns what only this one knows, for the time after it.
+fn begin_anew(world: &mut World, seed: u64, legacy: Legacy) -> (Legacy, bool) {
+    // Whoever has just wanted a new round gets to see first who has come.
+    world.remove_resource::<Begin>();
     let mut run = world.resource_mut::<Run>();
-    let legacy = std::mem::take(&mut run.legacy);
+    let legacy = std::mem::replace(&mut run.legacy, legacy);
     run.rng.seed(seed);
     let mut opening = world.resource_mut::<intro::Opening>();
     // It shows somebody who is alone.
@@ -480,7 +482,6 @@ fn begin_anew(world: &mut World, seed: u64) -> (Legacy, bool) {
     world.insert_resource(Wardrobe::default());
     world.insert_resource(Others::default());
     world.insert_resource(Controls::default());
-    world.insert_resource(steps::Clock::default());
     world.insert_resource(loot::Chance::default());
     // Some rules remember something themselves, so all begin with new ones.
     let mut fresh = App::new();
@@ -500,11 +501,40 @@ fn begin_anew(world: &mut World, seed: u64) -> (Legacy, bool) {
 
 /// The others are gone, and this computer goes on where it was before they met.
 fn go_on_alone(world: &mut World, (legacy, has_seen_it): (Legacy, bool)) {
-    sit_down(world, 0);
-    let mut run = world.resource_mut::<Run>();
-    run.legacy = legacy;
-    (1..SEATS).for_each(|who| run.leave(who));
+    (1..SEATS).for_each(|who| see_off(world, who));
+    world.resource_mut::<Run>().legacy = legacy;
     world.resource_mut::<intro::Opening>().seen = has_seen_it;
+}
+
+/// Somebody has left. Their seat and their figure go at the same time, because every rule expects that
+/// there is one for the other. What they had for all of them stays.
+fn see_off(world: &mut World, who: usize) {
+    sit_down(world, 0);
+    let mut players = world.query::<(Entity, &player::Player, &iso::Pos)>();
+    let figure = players.iter(world).find(|(_, it, _)| it.who == who);
+    let figure = figure.map(|(entity, it, at)| (entity, it.placing, at.tile));
+    let mut backs = world.query::<(Entity, &rider::OnBack)>();
+    let backs = backs.iter(world).filter(|(_, back)| back.0 == who);
+    let backs: Vec<Entity> = backs.map(|(entity, _)| entity).collect();
+    let mut run = world.resource_mut::<Run>();
+    if let Some((_, placing, tile)) = figure {
+        run.turn_to(who);
+        run.drop_the_core(tile);
+        run.turn_to(0);
+        if let Some(placing) = placing {
+            furnish::put_back(&mut run, placing);
+        }
+    }
+    run.leave(who);
+    for entity in backs.into_iter().chain(figure.map(|(entity, ..)| entity)) {
+        world.despawn(entity);
+    }
+    let mut others = world.resource_mut::<Others>();
+    if let Some(place) = others.all().nth(who) {
+        *place = default();
+    }
+    let here = world.resource::<Party>().me;
+    sit_down(world, here);
 }
 
 /// Who plays this time, and who drives the train behind.
@@ -610,7 +640,7 @@ fn remember(party: Res<Party>, extras: Res<Extras>, mut run: ResMut<Run>) {
     }
     let legacy = Legacy::after(&run);
     // Those who play together remember it as long as they stay together.
-    if !party.is_together() {
+    if party.is_alone() {
         legacy.save();
     }
     run.legacy = legacy;
@@ -637,8 +667,9 @@ fn back_to_title(
         return;
     }
     *shown_for = 0.0;
-    // Nobody has to see the title page in between.
-    if is_again {
+    // Nobody has to see the title page in between, if the host wants it.
+    let is_wanted = controls.confirm || controls.clicks_beside_keys();
+    if is_again && is_wanted {
         commands.insert_resource(Begin);
     }
     screen.set(Screen::Title);
