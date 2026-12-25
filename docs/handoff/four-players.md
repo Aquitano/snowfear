@@ -56,6 +56,8 @@ Words that say "your friend" are in `journey.rs:361`, `interact.rs:216`, `273` a
 Done when: two players work exactly as before, and all tests pass without a change to what they check.
 
 ## 2. The connection: a star with the host in the middle
+Built. What the interface can ask `Party`: `seats()`, `me`, `news()`, `waits_for()` (the seat everybody waits for), `last_gone()` (who, and why), `at_the_door()` (only the host knows). Not built: the host cannot put somebody out by hand.
+
 tailcat's server already takes several streams on one address, so the code stays one code.
 
 - **Guests only talk to the host, and the host passes keys on.** The notes on each line arrive in the order in which they were sent, and that order is what makes leaving safe (below).
