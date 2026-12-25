@@ -26,8 +26,9 @@ use crate::{
     rival::{DECK_X, OnRival, Radio},
     run::{Belonging, Journey, Run, Toll},
     sound::{By, Cue, CueAt},
+    stops::AtStop,
     traces::Treads,
-    train::{Kind, car_start},
+    train::{DOOR_Y, FOUND, Kind, TRAIN_WIDTH, car_start},
     view::Glow,
 };
 
@@ -182,7 +183,16 @@ enum Mood {
     Wrecking(f32),
 }
 
-/// From one train to the other.
+/// Has come because the train has stood for too long.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Visit {
+    /// Stands this many tiles from the door and looks at it, until it is called or somebody comes close.
+    Watches(f32),
+    /// Goes for the train.
+    Comes,
+}
+
+/// From one train to the other, or from the snow into the train.
 #[derive(Clone, Copy, Debug)]
 pub struct Leap {
     pub from: Vec2,
@@ -247,8 +257,14 @@ pub struct Stranger {
     prey: Option<u32>,
     /// It has made up its mind about that.
     has_chosen: bool,
+    visit: Option<Visit>,
 }
 
+/// In front of the side door, and right behind it.
+pub const OUTSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH + 0.7, DOOR_Y + 0.5);
+const INSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y + 0.5);
+/// Closer than this, somebody who only watches comes.
+const WATCHES_UNTIL: f32 = 5.0;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
 pub const LOSES_SIGHT: f32 = 14.0;
@@ -311,7 +327,46 @@ impl Stranger {
     }
 
     pub fn is_hunting(&self) -> bool {
-        !matches!(self.mood, Mood::Waiting | Mood::Idle(_)) && self.health > 0.0
+        !matches!(self.mood, Mood::Waiting | Mood::Idle(_)) && self.health > 0.0 && !self.watches()
+    }
+
+    fn watches(&self) -> bool {
+        matches!(self.visit, Some(Visit::Watches(_)))
+    }
+
+    pub fn is_a_visitor(&self) -> bool {
+        self.visit.is_some()
+    }
+
+    pub fn visits(mut self, visit: Visit) -> Self {
+        self.visit = Some(visit);
+        if !self.aboard {
+            self.mood = Mood::Hunting;
+        }
+        self
+    }
+
+    /// Whether it could join those who go for the train. A line that waits only wakes by itself.
+    pub fn can_be_called(&self) -> bool {
+        self.is_awake() && self.visit != Some(Visit::Comes)
+    }
+
+    pub fn come_in(&mut self) {
+        self.visit = Some(Visit::Comes);
+        if matches!(self.mood, Mood::Idle(_)) {
+            self.mood = Mood::Hunting;
+        }
+    }
+
+    /// Most of them go for the train and not for the player. In a car that is cold all of them do, and
+    /// for what stands there.
+    pub fn choose_prey(&mut self, run: &mut Run, cold_car: Option<usize>) {
+        self.has_chosen = true;
+        if cold_car.is_some() || run.rng.f32() < RAIDS {
+            let mut rng = run.rng.fork();
+            self.prey = something_to_break(run, &mut rng, cold_car)
+                .or_else(|| something_to_break(run, &mut rng, None));
+        }
     }
 
     pub fn can_be_hurt(&self) -> bool {
@@ -362,6 +417,9 @@ impl Stranger {
     pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool) {
         let traits = self.breed.traits();
         self.health -= damage;
+        if self.watches() {
+            self.visit = Some(Visit::Comes);
+        }
         self.flinch = 0.09;
         self.shove += push * traits.light;
         // Whoever is hit at it turns to the one who did it. On the way there nothing stops them.
@@ -410,6 +468,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         stares: 0.0,
         prey: None,
         has_chosen: false,
+        visit: None,
     }
 }
 
@@ -483,19 +542,19 @@ pub fn spend(rng: &mut fastrand::Rng, mut budget: u32, open: &[Breed]) -> Vec<Br
 }
 
 /// What somebody goes for who wants to stop this train: the watchdog first, then the stove, then any
-/// machine.
-fn something_to_break(run: &Run, rng: &mut fastrand::Rng) -> Option<u32> {
+/// machine. With a car it is only what stands there.
+fn something_to_break(run: &Run, rng: &mut fastrand::Rng, car: Option<usize>) -> Option<u32> {
     let wanted = |thing: &&Belonging| match thing.kind {
         Kind::Watchdog if thing.is_built() => 4,
         Kind::Stove if run.is_burning() => 2,
-        kind if kind.home().is_some() && thing.is_built() => 2,
-        Kind::Workbench if thing.is_built() => 2,
+        Kind::Stove => 0,
+        kind if thing.is_built() && !FOUND.contains(&kind) => 2,
         _ => 0,
     };
     let things = run
         .belongings
         .iter()
-        .filter(|thing| !thing.is_lifted)
+        .filter(|thing| !thing.is_lifted && car.is_none_or(|car| thing.car() == car))
         .flat_map(|thing| std::iter::repeat_n(thing.id, wanted(&thing)));
     rng.choice(things.collect::<Vec<_>>())
 }
@@ -642,7 +701,10 @@ pub fn hunt(
                 let side = ground.side(aboard);
                 layer.set_if_neq(side.layer());
                 pos.height = side.floor();
-                commands.entity(entity).remove::<OnRival>();
+                commands.entity(entity).remove::<(OnRival, AtStop)>();
+                if other.visit.is_some() && !other.has_chosen {
+                    other.choose_prey(&mut run, None);
+                }
                 effects.jolt(2.5);
                 cues_there.write(CueAt {
                     cue: Cue::Lands,
@@ -746,6 +808,14 @@ pub fn hunt(
                 Breed::Driver => false,
                 _ => true,
             };
+        if other.watches() && distance < WATCHES_UNTIL {
+            other.visit = Some(Visit::Comes);
+        }
+        // A visitor goes for whoever is outside, and otherwise for the door.
+        let from_the_door = pos.tile.distance(OUTSIDE_THE_DOOR);
+        let must_climb = side == Side::Snow
+            && other.visit == Some(Visit::Comes)
+            && (player.aboard || across > LOSES_SIGHT);
         other.mood = match other.mood {
             Mood::Waiting => {
                 if motion.storm > 0.5 || distance < 1.6 {
@@ -795,6 +865,21 @@ pub fn hunt(
                 Mood::Hunting
             }
             Mood::Winding(_) if is_ranged && !is_clear() => Mood::Hunting,
+            Mood::Winding(_) if must_climb && from_the_door < 1.0 => {
+                other.leap = Some(Leap {
+                    from: pos.tile,
+                    to: INSIDE_THE_DOOR,
+                    at: 0.0,
+                    seconds: LEAP_SECONDS,
+                    aboard: true,
+                });
+                cues_there.write(CueAt {
+                    cue: Cue::DoorGives,
+                    tile: pos.tile,
+                });
+                Mood::Hunting
+            }
+            Mood::Winding(_) if must_climb => Mood::Hunting,
             Mood::Winding(_) => match other.breed {
                 Breed::Shooter => Mood::Firing(0.0, 1),
                 Breed::Driver if other.bursts >= 2 && sees => {
@@ -1000,7 +1085,7 @@ pub fn hunt(
                     && !is_ranged
                     && chance.0.f32() < RAIDS
                 {
-                    other.prey = something_to_break(&run, &mut chance.0);
+                    other.prey = something_to_break(&run, &mut chance.0, None);
                 }
                 // To the edge, beside a car that is open. Whoever wants something jumps right to it.
                 let prey = other.prey.and_then(|prey| run.belonging(prey));
@@ -1020,6 +1105,32 @@ pub fn hunt(
                         other.goal = ground.next_step(pos.tile, edge, false);
                     }
                     speed = traits.speed * STORMS;
+                    Mood::Hunting
+                }
+            }
+            Mood::Hunting if let Some(Visit::Watches(from)) = other.visit => {
+                if from_the_door > from {
+                    if other.think_in <= 0.0 {
+                        other.think_in = 0.3;
+                        other.goal = ground.next_step(pos.tile, OUTSIDE_THE_DOOR, false);
+                    }
+                    speed = traits.speed * 0.6;
+                } else {
+                    other.facing = OUTSIDE_THE_DOOR - pos.tile;
+                }
+                Mood::Hunting
+            }
+            Mood::Hunting if must_climb => {
+                if from_the_door < 0.5 {
+                    other.facing = Vec2::NEG_X;
+                    other.charges = false;
+                    Mood::Winding(traits.winds)
+                } else {
+                    if other.think_in <= 0.0 {
+                        other.think_in = 0.2;
+                        other.goal = ground.next_step(pos.tile, OUTSIDE_THE_DOOR, false);
+                    }
+                    speed = traits.speed;
                     Mood::Hunting
                 }
             }
@@ -1070,7 +1181,11 @@ pub fn hunt(
                 Mood::Hunting
             }
             Mood::Hunting => Mood::Idle(1.0),
-            Mood::Idle(_) if distance < SIGHT || is_beside || other.aboard => Mood::Hunting,
+            Mood::Idle(_)
+                if distance < SIGHT || is_beside || other.aboard || other.visit.is_some() =>
+            {
+                Mood::Hunting
+            }
             Mood::Idle(left) if left > 0.0 => Mood::Idle(left - dt),
             Mood::Idle(_) => {
                 if other.think_in <= 0.0 {

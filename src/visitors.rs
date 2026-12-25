@@ -1,0 +1,374 @@
+//! Whoever stays too long gets visitors. They come in steps that one hears and sees, the better the
+//! fire the later, and more of them come until the train rolls.
+
+use bevy::{prelude::*, sprite::Anchor};
+
+use crate::{
+    art::{
+        Art, Look,
+        creatures::{Act, Creature, Creatures},
+        models::{CEILING, FLOOR},
+    },
+    dread::{Face, spawn_face},
+    effects::{Banner, Effects, Particle, Say, Settles, speck},
+    ground::{Ground, within_reach},
+    iso::{Layer, Nudge, Pos, by_place},
+    journey::Motion,
+    loot::Chance,
+    own::Own,
+    player::Player,
+    run::{Journey, Run},
+    sound::{Cue, CueAt},
+    stops::AtStop,
+    strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, Visit, new_stranger, spawn_stranger, spend},
+    train::{WINDOWS, car_start},
+    view::is_out_of_the_picture,
+};
+
+/// Seconds beside a good fire until the first of them calls, at the first stop, the second and so on.
+/// Two trips outside fit into that, a third one is a bet.
+const FIRST_CALLS: [f32; 4] = [200.0, 170.0, 145.0, 120.0];
+/// The same for a train that stands dead between two stops.
+const ON_THE_LINE: f32 = 90.0;
+/// Seconds from one step to the next, and later between two waves.
+const STEP: f32 = 15.0;
+const WAVE: f32 = 20.0;
+/// How much faster they come without any fire, beside the weakest and beside the hottest one.
+const WITHOUT_A_FIRE: f32 = 3.0;
+const BY_A_WEAK_FIRE: f32 = 2.0;
+const BY_A_HOT_FIRE: f32 = 0.75;
+/// Seconds that one blow against a truck or a jammed door brings them closer.
+const NOISE: f32 = 3.0;
+const MOST_AT_ONCE: usize = 12;
+/// From here on something as heavy as a brute may be among them.
+const BRUTES_FROM: u32 = 5;
+/// Tiles from the door at which they stand and look.
+const WATCH_FROM: f32 = 7.0;
+/// The largest picture there is. No rule may ask how large the window of one player is.
+const PICTURE: UVec2 = UVec2::new(1280, 720);
+
+/// How far they have got.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Default)]
+pub enum Near {
+    #[default]
+    Nowhere,
+    Calling,
+    /// They stand at the edge of the light.
+    Watching,
+    OnTheRoof,
+    AtTheWindows,
+    /// They climb in, wave after wave.
+    Inside,
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct Visitors {
+    pub near: Near,
+    /// Seconds the train has stood here, as they pass beside a good fire.
+    clock: f32,
+    /// Blows that were heard far away since the last step.
+    pub noise: u32,
+    was_loud: bool,
+    waves: u32,
+    next_wave: f32,
+}
+
+impl Run {
+    /// How fast they come, 1 beside a good fire.
+    pub fn draws_visitors(&self) -> f32 {
+        if self.is_burning() {
+            (1.0 / self.fire.heat()).clamp(BY_A_HOT_FIRE, BY_A_WEAK_FIRE)
+        } else {
+            WITHOUT_A_FIRE
+        }
+    }
+
+    /// A won car that is cold, the way in that nobody watches. The first car is where everybody is.
+    fn cold_car(&mut self) -> Option<usize> {
+        let cold: Vec<usize> = (1..self.cars_open)
+            .filter(|car| !self.is_heated(*car))
+            .collect();
+        self.rng.choice(cold)
+    }
+
+    /// Spends what the next wave may cost.
+    fn next_visitors(&mut self) -> Vec<Breed> {
+        let hard = self.trips.min(5);
+        let waves = self.visitors.waves;
+        let budget = 2 + hard + waves * (2 + hard) / 2;
+        let kinds = [Breed::Crawler, Breed::Walker, Breed::Brute];
+        let open = if waves < BRUTES_FROM { 2 } else { 3 };
+        spend(&mut self.rng, budget, &kinds[..open])
+    }
+}
+
+pub fn come(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    creatures: Res<Creatures>,
+    ground: Res<Ground>,
+    motion: Res<Motion>,
+    mut run: ResMut<Run>,
+    mut banner: ResMut<Banner>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<CueAt>,
+    players: Query<&Pos, With<Player>>,
+    mut strangers: Query<(&mut Stranger, &Pos), Without<Player>>,
+    faces: Query<&Pos, With<Face>>,
+    roof: Query<Entity, With<Treader>>,
+) {
+    let is_dead_on_the_line = matches!(run.journey, Journey::Leg { .. })
+        && motion.speed < 0.1
+        && !run.is_burning()
+        && !run.is_waking();
+    let is_open = run.rival.phase.is_none() && (run.is_docked() || is_dead_on_the_line);
+    if !is_open {
+        if run.visitors.near >= Near::OnTheRoof {
+            say.write(Say::new("They fall off behind you."));
+            cues.write(CueAt {
+                cue: Cue::StrangerFalls,
+                tile: Vec2::new(2.0, car_start(1)),
+            });
+        }
+        for treader in &roof {
+            commands.entity(treader).despawn();
+        }
+        run.visitors = Visitors::default();
+        return;
+    }
+    let noise = std::mem::take(&mut run.visitors.noise);
+    if noise > 0 && !run.visitors.was_loud {
+        run.visitors.was_loud = true;
+        say.write(Say::new("That was loud."));
+    }
+    let hurry = run.draws_visitors();
+    run.visitors.clock += time.delta_secs() * hurry + NOISE * noise as f32;
+    let first_call = match is_dead_on_the_line {
+        true => ON_THE_LINE,
+        false => FIRST_CALLS[(run.trips as usize).min(FIRST_CALLS.len() - 1)],
+    };
+    let since = run.visitors.clock - first_call;
+    let (next, after) = match run.visitors.near {
+        Near::Nowhere => (Near::Calling, 0.0),
+        Near::Calling => (Near::Watching, STEP),
+        Near::Watching => (Near::OnTheRoof, 2.0 * STEP),
+        Near::OnTheRoof => (Near::AtTheWindows, 3.0 * STEP),
+        Near::AtTheWindows => (Near::Inside, 4.0 * STEP),
+        Near::Inside => (Near::Inside, run.visitors.next_wave),
+    };
+    if since < after {
+        return;
+    }
+    run.visitors.near = next;
+    let door = OUTSIDE_THE_DOOR;
+    let mut hidden = hidden_places(&ground, players.iter().map(|at| at.tile));
+    match next {
+        Near::Nowhere => {}
+        Near::Calling => {
+            say.write(Say::new(if run.is_burning() {
+                "Something calls, far out. The fire holds it off."
+            } else {
+                "Something calls, far out. There is no fire to hold it off."
+            }));
+            for aside in [-9.0, 7.0] {
+                cues.write(CueAt {
+                    cue: Cue::Roars,
+                    tile: door + Vec2::new(13.0, aside),
+                });
+            }
+        }
+        Near::Watching => {
+            let count = 2 + run.trips.min(4) as usize / 2;
+            for index in 0..count {
+                let Some(tile) = take_one(&mut run, &mut hidden) else {
+                    break;
+                };
+                let away = WATCH_FROM + index as f32 * 0.8;
+                let other = new_stranger(Breed::Walker, false).visits(Visit::Watches(away));
+                let entity = spawn_stranger(&mut commands, &art, tile, 0.0, other);
+                commands.entity(entity).insert(AtStop);
+            }
+            if ground.stop.is_some() {
+                say.write(Say::new("They stand at the edge of the light."));
+            }
+        }
+        Near::OnTheRoof => {
+            say.write(Say::new("Steps on the roof."));
+            commands.spawn((
+                crate::InRun,
+                Treader::default(),
+                Pos::new(2.0, 1.0, CEILING + 16.0),
+                Layer::TrainFront,
+                Nudge(8.0),
+                Visibility::Hidden,
+                art.sprite(Look::Dot),
+            ));
+        }
+        Near::AtTheWindows | Near::Inside => {
+            let is_first = next == Near::AtTheWindows;
+            if is_first {
+                banner.warn("Hands at the windows", "Drive off. They do not stop.");
+            }
+            // Those who stood and watched, and whoever is still around, go for the door.
+            let there = faces.iter().len()
+                + strangers
+                    .iter()
+                    .filter(|(other, _)| other.is_awake())
+                    .count();
+            let mut callers: Vec<_> = strangers
+                .iter_mut()
+                .filter(|(other, _)| !other.aboard && other.can_be_called())
+                .collect();
+            callers.sort_by(|(_, a), (_, b)| {
+                let away = |at: &Pos| at.tile.distance(door);
+                away(a).total_cmp(&away(b)).then(by_place(a, b))
+            });
+            let mut callers = callers.into_iter();
+            let mut windows: Vec<f32> = WINDOWS
+                .into_iter()
+                .filter(|y| faces.iter().all(|at| (at.tile.y - y).abs() > 1.0))
+                .collect();
+            run.rng.shuffle(&mut windows);
+            let cold = run.cold_car();
+            let wave = run.next_visitors();
+            for (index, breed) in wave
+                .into_iter()
+                .take(MOST_AT_ONCE.saturating_sub(there))
+                .enumerate()
+            {
+                let to_the_door = !is_first && (index % 2 == 1 || breed == Breed::Brute);
+                if to_the_door && let Some((mut other, _)) = callers.next() {
+                    other.come_in();
+                } else if let Some(car) = cold {
+                    let y = car_start(car) + WINDOWS[index % WINDOWS.len()];
+                    spawn_face(&mut commands, &art, &creatures, Face::breaks_in(breed, y));
+                } else if !to_the_door && let Some(y) = windows.pop() {
+                    spawn_face(
+                        &mut commands,
+                        &art,
+                        &creatures,
+                        Face::climbs(breed, y, is_first),
+                    );
+                } else if let Some(tile) = take_one(&mut run, &mut hidden) {
+                    let other = new_stranger(breed, false).visits(Visit::Comes);
+                    let entity = spawn_stranger(&mut commands, &art, tile, 0.0, other);
+                    commands.entity(entity).insert(AtStop);
+                }
+            }
+            run.visitors.waves += 1;
+            run.visitors.next_wave = since + if is_first { STEP } else { WAVE };
+        }
+    }
+}
+
+/// Where they can come from: with a way to the door, and out of the picture of everybody.
+fn hidden_places(ground: &Ground, players: impl Iterator<Item = Vec2> + Clone) -> Vec<Vec2> {
+    if ground.stop.is_none() || ground.deck.is_some() {
+        return Vec::new();
+    }
+    let door = OUTSIDE_THE_DOOR.floor().as_ivec2();
+    within_reach(door, |cell| ground.is_open(cell, false))
+        .into_iter()
+        .map(|cell| cell.as_vec2() + 0.5)
+        .filter(|tile| {
+            players
+                .clone()
+                .all(|player| is_out_of_the_picture(*tile, player, PICTURE))
+        })
+        .collect()
+}
+
+fn take_one(run: &mut Run, places: &mut Vec<Vec2>) -> Option<Vec2> {
+    let index = run.rng.choice(0..places.len())?;
+    Some(places.swap_remove(index))
+}
+
+/// Walks up and down on the roof of the first car.
+#[derive(Component, Default)]
+pub struct Treader {
+    walked: f32,
+    /// Seconds until the next step.
+    next: f32,
+}
+
+/// Tiles between two steps, and seconds. After some of them it stands and listens.
+const STRIDE: f32 = 0.7;
+const STEP_SECONDS: f32 = 0.42;
+const STEPS_AT_A_TIME: u32 = 9;
+const LISTENS: f32 = 2.6;
+
+/// Each step is heard inside, and dust falls from the ceiling under it.
+pub fn tread(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut chance: ResMut<Chance>,
+    mut effects: ResMut<Effects>,
+    mut cues: MessageWriter<CueAt>,
+    mut treaders: Query<(&mut Treader, &mut Pos)>,
+) {
+    for (mut treader, mut at) in &mut treaders {
+        treader.next -= time.delta_secs();
+        if treader.next > 0.0 {
+            continue;
+        }
+        treader.walked += STRIDE;
+        let steps = (treader.walked / STRIDE).round() as u32;
+        let is_done = steps.is_multiple_of(STEPS_AT_A_TIME);
+        treader.next = if is_done { LISTENS } else { STEP_SECONDS };
+        // There and back again.
+        let along = treader.walked.rem_euclid(14.0);
+        at.tile.y = 1.0 + along.min(14.0 - along);
+        cues.write(CueAt {
+            cue: Cue::Lands,
+            tile: at.tile,
+        });
+        effects.jolt(1.2);
+        for _ in 0..7 {
+            let aside = Vec2::new(chance.0.f32() - 0.5, chance.0.f32() - 0.5);
+            commands.spawn((
+                speck(&art, Color::srgb(0.6, 0.55, 0.5), 1.0),
+                Particle {
+                    drift: aside * 0.3,
+                    rise: 0.0,
+                    gravity: 70.0,
+                    left: 1.6,
+                },
+                Settles(FLOOR),
+                Pos {
+                    tile: at.tile + aside,
+                    height: CEILING - 3.0,
+                },
+                Layer::Train,
+                Nudge(1.0),
+            ));
+        }
+    }
+}
+
+/// Whoever stands outside sees it up there.
+pub fn pose_treader(
+    art: Res<Art>,
+    creatures: Res<Creatures>,
+    own: Res<Own>,
+    mut treaders: Query<(&Treader, &mut Visibility, &mut Sprite, &mut Anchor)>,
+) {
+    for (treader, mut visibility, mut sprite, mut anchor) in &mut treaders {
+        visibility.set_if_neq(match own.player.aboard {
+            true => Visibility::Hidden,
+            false => Visibility::Inherited,
+        });
+        let is_going_back = treader.walked.rem_euclid(14.0) > 7.0;
+        let act = match treader.next > STEP_SECONDS {
+            true => Act::Idle,
+            false => Act::Walk,
+        };
+        let look = Look::Creature {
+            who: Creature::Walker,
+            frame: creatures.frame(Creature::Walker, act, treader.next, treader.walked),
+            direction: if is_going_back { 6 } else { 2 },
+        };
+        art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
+    }
+}

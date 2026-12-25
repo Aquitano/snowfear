@@ -9,14 +9,16 @@ use crate::{
         models::FLOOR,
     },
     effects::{Effects, Say, spray},
+    furnish::walkable_near,
     iso::{Layer, Nudge, Pos},
     lamps::Soft,
     loot::{Chance, drop_loot},
     run::{Journey, Loot, Run},
     sound::{By, Cue, CueAt, by},
-    strangers::{BLACK_BLOOD, Breed, Stranger, new_stranger, spawn_stranger},
-    train::{TRAIN_WIDTH, WINDOWS, car_start},
+    strangers::{BLACK_BLOOD, Breed, Stranger, Visit, new_stranger, spawn_stranger},
+    train::{WINDOWS, car_at, car_start},
     view::Glow,
+    visitors::Near,
 };
 
 /// Behind a window of the far wall. It knocks a few times, and then it comes in.
@@ -28,9 +30,50 @@ pub struct Face {
     knocks: u32,
     wait: f32,
     since_knock: f32,
+    breed: Breed,
+    /// The window it is at, along the train.
+    y: f32,
+    /// Knocks until the glass breaks, and how many times as long as usual it waits between them.
+    patience: u32,
+    slow: f32,
+    /// Comes because the train stands, and not out of the dark of a ride.
+    visits: bool,
 }
 
 impl Face {
+    fn at(breed: Breed, y: f32) -> Self {
+        Self {
+            is_hit: false,
+            left: None,
+            knocks: 0,
+            wait: 0.5,
+            since_knock: 0.0,
+            breed,
+            y,
+            patience: KNOCKS,
+            slow: 1.0,
+            visits: false,
+        }
+    }
+
+    /// One of the visitors at a window behind which somebody lives. The first ones take their time.
+    pub fn climbs(breed: Breed, y: f32, is_first: bool) -> Self {
+        Self {
+            slow: if is_first { 2.6 } else { 1.2 },
+            visits: true,
+            ..Self::at(breed, y)
+        }
+    }
+
+    /// One of them at the window of a cold car. Nothing holds it up there.
+    pub fn breaks_in(breed: Breed, y: f32) -> Self {
+        Self {
+            patience: 1,
+            visits: true,
+            ..Self::at(breed, y)
+        }
+    }
+
     fn look(&self, creatures: &Creatures) -> Look {
         let knocks_for = creatures.seconds(Creature::Face, Act::Knock);
         let act = match self.left {
@@ -138,14 +181,17 @@ pub fn haunt_the_ride(
         dread.has_knocked = true;
         say.write(Say::new("Something knocks at the window."));
     }
-    let face = Face {
-        is_hit: false,
-        left: None,
-        knocks: 0,
-        wait: 0.5,
-        since_knock: 0.0,
+    let breed = if run.trips > 4 {
+        Breed::Walker
+    } else {
+        Breed::Crawler
     };
-    let look = face.look(&creatures);
+    spawn_face(&mut commands, &art, &creatures, Face::at(breed, y));
+}
+
+pub fn spawn_face(commands: &mut Commands, art: &Art, creatures: &Creatures, face: Face) {
+    let look = face.look(creatures);
+    let y = face.y;
     commands.spawn((
         crate::InRun,
         face,
@@ -170,7 +216,7 @@ pub fn knock(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    run: Res<Run>,
+    mut run: ResMut<Run>,
     mut chance: ResMut<Chance>,
     mut effects: ResMut<Effects>,
     mut cues: MessageWriter<By>,
@@ -191,7 +237,7 @@ pub fn knock(
             }
             continue;
         }
-        let y = pos.tile.y + BEHIND;
+        let y = face.y;
         let inside = Pos::new(0.7, y, FLOOR);
         let at_the_window = Pos::new(0.1, y, FLOOR + 14.0);
         if face.is_hit {
@@ -208,7 +254,7 @@ pub fn knock(
                 BLACK_BLOOD,
                 30,
             );
-            for _ in 0..2 {
+            for _ in 0..if face.visits { 1 } else { 2 } {
                 drop_loot(
                     &mut commands,
                     &art,
@@ -220,22 +266,27 @@ pub fn knock(
             }
             continue;
         }
-        if is_docked {
+        // Whoever hangs on outside falls off when the train rolls.
+        let is_gone = match face.visits {
+            true => run.visitors.near < Near::AtTheWindows,
+            false => is_docked,
+        };
+        if is_gone {
             commands.entity(entity).despawn();
             continue;
         }
         face.wait -= dt;
         // It leans against the glass with every knock.
-        let leans = (face.wait / KNOCKS_EVERY).clamp(0.0, 1.0);
+        let leans = (face.wait / (KNOCKS_EVERY * face.slow)).clamp(0.0, 1.0);
         pos.tile.x = -BEHIND + 0.2 * leans.powi(6);
         if face.wait > 0.0 {
             continue;
         }
-        face.wait = KNOCKS_EVERY - 0.18 * face.knocks as f32;
+        face.wait = (KNOCKS_EVERY - 0.18 * face.knocks as f32) * face.slow;
         face.knocks += 1;
         face.since_knock = 0.0;
         let tile = Vec2::new(0.0, y);
-        if face.knocks <= KNOCKS {
+        if face.knocks <= face.patience {
             cues_there.write(CueAt {
                 cue: Cue::Knocks,
                 tile,
@@ -251,12 +302,14 @@ pub fn knock(
         effects.jolt(7.0);
         let glass = Color::srgb(0.7, 0.9, 1.0);
         spray(&mut commands, &art, at_the_window, Layer::Train, glass, 40);
-        let tile = inside.tile.min(Vec2::new(TRAIN_WIDTH - 0.6, f32::MAX));
-        let breed = if run.trips > 4 {
-            Breed::Walker
-        } else {
-            Breed::Crawler
-        };
-        spawn_stranger(&mut commands, &art, tile, FLOOR, new_stranger(breed, true));
+        // Furniture can stand under the window.
+        let tile = walkable_near(&run, inside.tile).as_vec2() + 0.5;
+        let mut other = new_stranger(face.breed, true);
+        if face.visits {
+            let is_cold = !run.is_heated(car_at(y));
+            other = other.visits(Visit::Comes);
+            other.choose_prey(&mut run, is_cold.then_some(car_at(y)));
+        }
+        spawn_stranger(&mut commands, &art, tile, FLOOR, other);
     }
 }

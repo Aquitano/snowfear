@@ -51,6 +51,7 @@ mod things;
 mod traces;
 mod train;
 mod view;
+mod visitors;
 mod volume;
 mod wardrobe;
 
@@ -261,7 +262,7 @@ fn rules(app: &mut App) {
                     flare::burn_flares,
                     arms::keep_watch,
                     arms::fly_bullets,
-                    country::more_come,
+                    (visitors::come, visitors::tread).chain(),
                     strangers::hunt,
                     bodies::fall,
                     bodies::lie,
@@ -319,6 +320,7 @@ fn rules(app: &mut App) {
                     player::dim_own_light,
                     strangers::pose_strangers,
                     strangers::give_signs,
+                    visitors::pose_treader,
                     bodies::pose_falling,
                     rival::pose_prisoners,
                     body::dress,

@@ -12,6 +12,7 @@ use crate::{
     rival::Rival,
     stops::Stop,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
+    visitors::Visitors,
     wardrobe::Skin,
 };
 
@@ -324,6 +325,8 @@ pub struct Run {
     pub is_lied_to: bool,
     /// A window stands open, and the fire burns against the wind.
     pub is_draughty: bool,
+    /// How far those have got who come to a train that stands for too long.
+    pub visitors: Visitors,
     /// Everybody rests, and time runs faster.
     pub is_resting: bool,
     /// What the page of things to make has shown already.
@@ -382,6 +385,7 @@ impl Run {
             ending: None,
             is_lied_to: false,
             is_draughty: false,
+            visitors: Visitors::default(),
             is_resting: false,
             seen: Vec::new(),
             tally: Tally::default(),

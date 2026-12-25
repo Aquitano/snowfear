@@ -268,6 +268,9 @@ pub fn strike(
         thing.taken += blow;
         let layer = side.layer();
         let is_open = thing.left <= 0.0;
+        if matches!(thing.kind, RichKind::Wreck | RichKind::Door) {
+            run.visitors.noise += 1;
+        }
         cues.write(By(thing.kind.cue(), 1.0 + 0.12 * (3.0 - whole).max(0.0)));
         spray(
             commands,

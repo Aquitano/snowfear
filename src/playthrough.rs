@@ -10,6 +10,7 @@ use crate::{
     art::{Art, creatures::read_creatures, models::FLOOR},
     bodies::Body,
     choices::Choice,
+    dread::Face,
     effects::Banner,
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
@@ -33,6 +34,7 @@ use crate::{
     stops::Stop,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, car_start},
+    visitors::Near,
 };
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -1036,28 +1038,6 @@ fn nobody_waits_inside_a_wall() {
 }
 
 #[test]
-fn whoever_comes_to_the_noise_comes_from_outside_the_picture() {
-    let mut game = Game::at_a_hard_stop(Stop::Halt);
-    let player = Vec2::new(16.5, 5.5);
-    let mut waves = 0;
-    for _ in 0..90 * 60 {
-        game.clear_the_deck();
-        game.put(player, 0.0, false);
-        game.run().me.warmth = 100.0;
-        game.frame();
-        let others = game.strangers_outside();
-        waves += usize::from(!others.is_empty());
-        for (tile, is_open) in others {
-            assert!(is_open, "{tile}");
-            // Half of a picture of 427 by 240 pixels, and a creature of 50.
-            let away = (project(tile, 0.0) - project(player, 26.0)).abs();
-            assert!(away.x > 263.0 || away.y > 170.0, "{tile} {away}");
-        }
-    }
-    assert!(waves > 3, "{waves}");
-}
-
-#[test]
 fn the_cold_thing_shows_itself_to_whoever_looks() {
     let mut game = Game::at_the_halt();
     let cost = Kind::Cactus.make().cost;
@@ -1806,4 +1786,100 @@ fn nobody_rests_when_the_fire_does_not_last_or_sleeps_through_a_blow() {
     assert!(game.run().is_resting);
     game.hold(KeyCode::KeyS, 0.1);
     assert!(!game.run().is_resting, "gets up");
+}
+
+/// Seconds at a stop until the visitors have got this far, with the fire held at so much fuel.
+fn visitors_take(fuel: f32, near: Near) -> f32 {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    let mut frames = 0;
+    while game.run().visitors.near < near {
+        game.run().fire.fuel = fuel;
+        game.run().me.warmth = 100.0;
+        game.frame();
+        frames += 1;
+        assert!(frames < 60 * 400, "nobody comes");
+    }
+    frames as f32 * FRAME
+}
+
+#[test]
+fn a_good_fire_holds_the_visitors_off() {
+    let [good, weak, out] = [40.0, 6.0, 0.0].map(|fuel| visitors_take(fuel, Near::Inside));
+    assert!(good > 1.8 * weak && weak > 1.3 * out, "{good} {weak} {out}");
+    // Long enough for two trips and to get warm after each.
+    assert!(visitors_take(40.0, Near::Calling) > 150.0);
+}
+
+/// They find their way through every stop to the door and climb in.
+#[test]
+fn visitors_climb_in_at_every_stop() {
+    for stop in Stop::ALL {
+        let mut game = Game::at_a_hard_stop(stop);
+        game.clear_the_deck();
+        game.put(Vec2::new(2.0, 2.4), FLOOR, true);
+        game.run().fire = Fire::dead();
+        let mut came = [false; 2];
+        for _ in 0..60 * 110 {
+            game.run().me.warmth = 100.0;
+            game.frame();
+            let world = game.0.world_mut();
+            let mut strangers = world.query::<(&Stranger, &Pos)>();
+            for (_, at) in strangers.iter(world).filter(|(other, _)| other.aboard) {
+                let by_the_door = at.tile.x > 2.5 && (6.5..8.5).contains(&at.tile.y);
+                came[usize::from(by_the_door)] = true;
+            }
+            if came == [true; 2] {
+                break;
+            }
+        }
+        assert_eq!(came, [true; 2], "{stop:?}: by a window, by the door");
+    }
+}
+
+/// The first place they come in is a car that is won and cold, and they go for what stands there.
+#[test]
+fn a_cold_car_is_the_way_in() {
+    let mut game = Game::at_a_hard_stop(Stop::Halt);
+    game.clear_the_deck();
+    let mut run = game.run();
+    run.fire.feeds[1].heating = false;
+    let cost = Kind::Press.make().cost;
+    run.belongings.retain(|thing| thing.kind != Kind::Press);
+    let press = run.settle(Kind::Press, Place::new(0, 13), cost).id;
+    game.put(Vec2::new(2.0, 2.4), FLOOR, true);
+    game.wait_until(300.0, |game| {
+        let mut run = game.run();
+        run.fire.fuel = 50.0;
+        run.me.warmth = 100.0;
+        run.belonging(press).is_none_or(|press| !press.is_built())
+    });
+    assert!(game.run().visitors.near >= Near::AtTheWindows);
+    let stove = game.run().stove();
+    assert!(game.run().is_burning(), "the stove was not first {stove:?}");
+}
+
+#[test]
+fn whoever_hangs_on_outside_falls_off_when_the_train_rolls() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    game.wait_until(400.0, |game| {
+        game.run().fire.fuel = 50.0;
+        game.run().me.warmth = 100.0;
+        game.run().visitors.near == Near::AtTheWindows
+    });
+    let faces = |game: &mut Game| {
+        let world = game.0.world_mut();
+        world.query::<&Face>().iter(world).count()
+    };
+    game.wait(0.1);
+    assert!(faces(&mut game) > 0);
+    game.run().depart(Stop::Post);
+    game.wait(0.1);
+    assert_eq!(faces(&mut game), 0);
+    assert_eq!(game.run().visitors.near, Near::Nowhere);
+    game.wait(20.0);
+    let world = game.0.world_mut();
+    let mut strangers = world.query::<&Stranger>();
+    assert!(strangers.iter(world).all(|other| !other.aboard));
 }

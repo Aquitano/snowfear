@@ -1,20 +1,14 @@
 //! How the land gets harder the further along the line somebody is.
 
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::prelude::*;
 
 use crate::{
-    art::Art,
     cold::by_night,
-    ground::{Ground, within_reach},
-    iso::Pos,
     learn::Recipe,
-    player::Player,
     run::{Loot, Run},
-    sound::{Cue, CueAt},
-    stops::{AtStop, Stop},
-    strangers::{Breed, LOSES_SIGHT, Stranger, new_stranger, spawn_stranger, spend},
+    stops::Stop,
+    strangers::{Breed, spend},
     train::DOOR_Y,
-    view::{Focus, is_out_of_the_picture},
 };
 
 /// The stops at which one learns. After them it gets colder and more crowded with each one.
@@ -25,10 +19,6 @@ const COLDEST: f32 = 2.0;
 const PICKED_OVER_WITHIN: f32 = 9.0;
 const UNTOUCHED_FROM: f32 = 14.0;
 const MOST_TO_SPEND: u32 = 34;
-/// Seconds outside at one stop until the noise brings more of them, and between those after that.
-const HEARD_AFTER: f32 = 25.0;
-const HEARD_EVERY: f32 = 15.0;
-const MOST_AT_ONCE: usize = 16;
 
 /// 0 at the gentle stops, then 1, 2 and so on, with this many stops already behind.
 pub fn hardship(trips: u32) -> u32 {
@@ -83,65 +73,6 @@ pub fn sift(yields: &mut Vec<Loot>, tile: Vec2, trips: u32) {
     } else if away > UNTOUCHED_FROM {
         yields.extend(vec![yields[0]; hard.min(3)]);
     }
-}
-
-/// Where more of them can come from: near enough to hunt, with a way to the player, and not seen.
-fn hidden_places(ground: &Ground, player: Vec2, focus: Vec2, window: UVec2) -> Vec<Vec2> {
-    within_reach(player.floor().as_ivec2(), |cell| {
-        ground.is_open(cell, false)
-    })
-    .into_iter()
-    .map(|cell| cell.as_vec2() + 0.5)
-    .filter(|tile| tile.distance(player) < LOSES_SIGHT)
-    .filter(|tile| is_out_of_the_picture(*tile, focus, window))
-    .collect()
-}
-
-/// Whoever stays out for long at a hard stop is heard, and more of them come out of the white.
-pub fn more_come(
-    mut commands: Commands,
-    time: Res<Time>,
-    art: Res<Art>,
-    ground: Res<Ground>,
-    mut run: ResMut<Run>,
-    mut left: Local<f32>,
-    mut cues: MessageWriter<CueAt>,
-    player: Single<(&Player, &Pos)>,
-    others: Query<(), With<Stranger>>,
-    focus: Res<Focus>,
-    window: Option<Single<&Window, With<PrimaryWindow>>>,
-) {
-    let hard = hardship(run.trips);
-    if !run.is_docked() || hard == 0 {
-        *left = HEARD_AFTER;
-        return;
-    }
-    let (player, pos) = *player;
-    if player.aboard || others.iter().len() >= MOST_AT_ONCE {
-        return;
-    }
-    *left -= time.delta_secs();
-    if *left > 0.0 {
-        return;
-    }
-    *left = HEARD_EVERY;
-    let window = window.map_or(UVec2::new(1280, 720), |window| window.physical_size());
-    let mut places = hidden_places(&ground, pos.tile, focus.0, window);
-    let Some(from) = run.rng.choice(&places).copied() else {
-        return;
-    };
-    places.sort_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
-    let kinds = [Breed::Crawler, Breed::Walker];
-    let wave = spend(&mut run.rng, 2 + hard.min(5), &kinds);
-    for (breed, tile) in wave.into_iter().zip(places) {
-        let other = new_stranger(breed, false).hunt_at_once();
-        let entity = spawn_stranger(&mut commands, &art, tile, 0.0, other);
-        commands.entity(entity).insert(AtStop);
-    }
-    cues.write(CueAt {
-        cue: Cue::Roars,
-        tile: from,
-    });
 }
 
 impl Run {
