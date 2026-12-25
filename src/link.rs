@@ -85,6 +85,18 @@ impl Link {
     }
 }
 
+/// The title offers neither of the two in a browser.
+#[cfg(target_arch = "wasm32")]
+impl Link {
+    pub fn host(_: u64) -> Self {
+        unreachable!("nobody can call from a browser")
+    }
+
+    pub fn join(_: String) -> Self {
+        unreachable!("nobody can join from a browser")
+    }
+}
+
 impl Drop for Link {
     /// Without a moment for the last words the other player would wait for somebody who has closed
     /// the window.

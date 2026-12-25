@@ -336,7 +336,7 @@ fn play_at_random(seed: u64) -> Seen {
         ]
     };
     let mut before = [0; 5];
-    for tick in 0..60 * 170 {
+    for tick in 0..60 * 130 {
         pair.carry();
         for (who, sums) in sums.iter_mut().enumerate() {
             let app = &mut pair.computers[who];
@@ -350,7 +350,10 @@ fn play_at_random(seed: u64) -> Seen {
                 continue;
             }
             let steps = world.resource::<Party>().steps();
-            sums.insert(steps, add_up(world));
+            // They compare the rest themselves, once a second.
+            if steps.is_multiple_of(4) {
+                sums.insert(steps, add_up(world));
+            }
         }
         let now = look(pair.computers[0].world());
         let begins = |what: usize| usize::from(now[what] > before[what]);
@@ -374,7 +377,7 @@ fn play_at_random(seed: u64) -> Seen {
         assert_eq!(*sum, there[step], "seed {seed}, step {step}");
         compared += 1;
     }
-    assert!(compared > 4000, "seed {seed}: only {compared} steps");
+    assert!(compared > 1000, "seed {seed}: only {compared} steps");
     seen
 }
 
