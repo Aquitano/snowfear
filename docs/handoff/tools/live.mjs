@@ -1,7 +1,7 @@
 // Plays a built HTML in a real browser without a window. It stays open between calls, so one can look
 // at a picture and then decide what to do next.
 //   CHROME=<chrome-headless-shell> OUT=<folder> FONTCONFIG_FILE=<fonts.conf> bun live.mjs <absolute html> 9301 &
-//   curl -s -m 57 localhost:9301 -d 'click:500:300 frames:12 tap:esc shot:a'
+//   curl -s -m 57 localhost:9301 -d 'tap:enter frames:12 tap:esc shot:a'
 // frames:N is N tenths of a second of the game, however slow the machine is. walk:ds:14 walks one tile
 // every 2.7: ds is +x, wa is -x, as is +y, wd is -y. Pictures go to OUT/shots. Others: tap move click
 // rclick press release hold holdf down up wait fps quit. One call has to stay under 20 s for each step.
