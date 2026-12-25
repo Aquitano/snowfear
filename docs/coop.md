@@ -9,28 +9,29 @@ The code stays the same as long as the game of the host is open, so whoever has 
 ## The rules
 
 - Warmth, wounds, bag, flares, loaded guns and pages belong to each of you alone.
-- The train, the stores, the fire, levels and recipes belong to both, and each has their own skills. Nothing costs more than it does alone. A gun that is made is there for both. When there is something to learn, each of you sees cards of your own and takes one. A drawing is there for both, so once somebody has taken it, the other one gets another card for it. A skill that makes a kill or a piece of coal worth more counts for whoever killed or threw. Heaps give more as soon as one of you knows how.
-- Whoever has no warmth left falls and lies there. Creatures leave them alone. The other one pulls them up: go there and hold the left button for a moment. It costs the helper 12 warmth. The round is over when both are down.
+- The train, the stores, the fire, levels and recipes belong to all of you, and each has their own skills. Nothing costs more than it does alone. A gun that is made is there for everybody. When there is something to learn, each of you sees cards of your own and takes one. A drawing is there for everybody, so once somebody has taken it, the others get another card for it. A skill that makes a kill or a piece of coal worth more counts for whoever killed or threw. Heaps give more as soon as one of you knows how.
+- Whoever has no warmth left falls and lies there. Creatures leave them alone. Any of the others pulls them up: go there and hold the left button for a moment. It costs the helper 12 warmth. The round is over when nobody stands any more.
 - The sickbed gives each of you one more chance a ride, as it does alone.
-- The train leaves a stop only when both are aboard, by the route table and by the lever.
-- Time on a ride runs faster only while both of you rest. One who gets up is enough to end it.
-- Each of you empties your own bag, and uses what is in it first. The train only counts as out of coal when neither of you has any.
-- If one of you is still on the other train when the tracks split, they end up at your side door and have to be pulled up. If both are over there, both are carried off.
-- There is more company: about half as many again on the other train and among the visitors, and a few more at each stop.
-- The world only stands still while both of you have a page open that stops it.
-- Whoever leaves is gone, and the others play on. What was in their bag lies in the stores, and the core lies where they stood. The same happens to somebody from whom nothing has come for 10 seconds. When the host leaves it is over for all. What you remember of rounds alone comes back unchanged.
+- The train leaves a stop only when everybody is aboard, by the route table and by the lever.
+- Time on a ride runs faster only while all of you rest. One who gets up is enough to end it.
+- Each of you empties your own bag, and uses what is in it first. The train only counts as out of coal when none of you has any.
+- If one of you is still on the other train when the tracks split, they end up at your side door and have to be pulled up. If all of you are over there, all are carried off.
+- There is more company with each of you: half as many as for one on the other train and among the visitors, and a few more at each stop.
+- The world only stands still while all of you have a page open that stops it.
+- Whoever leaves is gone, and the others play on. What was in their bag lies in the stores, and the core lies where they stood. When the host leaves it is over for all. What you remember of rounds alone comes back unchanged, and rounds that the host plays on alone are added to it.
+- When nothing comes from somebody, everybody waits and reads for whom. After 3 seconds the host can go on without them with ESC, and after 30 seconds the game does it by itself. ESC of a guest leaves.
 
 ## How it works
 
-All computers run the whole game and tell each other nothing but keys, buttons and where the pointer is, in eighths of a pixel. Guests only have a line to the host, who passes everything on. A step happens when all know what everybody does in it. A key counts a few steps after it was pressed, at least 3, which is a twentieth of a second. While both rest, a key counts for eight steps, because no line is fast enough for one each. Once a second the host compares what the worlds add up to, and puts out whoever has another one.
+All computers run the whole game and tell each other nothing but keys, buttons and where the pointer is, in eighths of a pixel. Guests only have a line to the host, who passes everything on. A step happens when all know what everybody does in it. A key counts a few steps after it was pressed, at least 3, which is a twentieth of a second. While all rest, a key counts for eight steps, because no line is fast enough for one each. Once a second the host compares what the worlds add up to, and puts out whoever has another one.
 
 Most rules know only one player. They run once for each of them, one after the other (`src/turns.rs`). While it is somebody's turn, their person is `run.me`, their `Controls`, `Menu`, `Aim` and `Feeding` lie in the usual resources, and `Single<&Player>` finds them, because the others are `Away`.
 
 Inside a round everything counts seats and not two players. A seat has a number from 0 to 3 (`run::SEATS`) and keeps it for the whole round. `run.taken()` gives the numbers of those who play, `run.people()` and `run.others()` the persons, `run.person(who)` one of them, and `turns::Others` what they have on their keys and pages. `Party::seats` says who sits down for the next round.
 
-Joining and leaving are entries among the keys (`party::Entry`), so they come up between the same two steps everywhere. `crate::see_off` takes somebody out of the world, `crate::begin_anew` makes it new for all. Every note has the number of its session: what belongs to the last one is thrown away, and what belongs to the next one is kept until it begins.
+Joining and leaving are entries among the keys (`party::Entry`), so they come up between the same two steps everywhere. `crate::see_off` takes somebody out of the world, `crate::begin_anew` makes it new for all. Every note has the number of its session: what belongs to the last one is thrown away, and what belongs to the next one is kept until it begins. The host asks those at the door every second whether they are still there, and calls in nobody who is silent. When the one with the slowest line leaves, `Left` says how many steps earlier the keys count from there on.
 
-Whatever is about one of the others names them: `run.name(who)` is what stands behind "the". Each seat has a colour, on the title page and for the arrow of whoever is out of the picture (`src/hud/friend.rs`). Whom everybody waits for is asked in one place there, `waits_for`, which still takes the other one of two.
+Whatever is about one of the others names them: `run.name(who)` is what stands behind "the". Each seat has a colour, on the title page and for the arrow of whoever is out of the picture (`src/hud/friend.rs`). Whom everybody waits for is what `Party::waits_for` says.
 
 When you add a rule:
 
@@ -40,11 +41,11 @@ When you add a rule:
 - It must not depend on the order in which a query gives its entities, nor on the number of an entity. Sort with `by_place`, and players by their seat. That counts for sums as well: three numbers do not always add up to the same in another order.
 - It must not depend on the player at this computer. `Own`, `Focus`, the window and `Effects::here` are for the picture and the sound.
 - For `exp`, `sin` and the like use `bevy::math::ops`. The ones of the standard library differ from system to system.
-- Nothing that a rule waits for may be counted in `src/hud`. A banner meant for one of you says so with `is_only_for`, but its time runs for both.
+- Nothing that a rule waits for may be counted in `src/hud`. A banner meant for one of you says so with `is_only_for`, but its time runs for everybody.
 
 The test `two_computers_stay_in_the_same_world` looks for mistakes in that with random keys, different frame rates, a slow line and one computer that has played alone before. `three_and_four_stay_in_the_same_world_as_well` does it with more of them, and one leaves and comes back.
 
-To see what a round with more people looks like, press P on the title page of the debug build: each press asks in one more, up to three. They do nothing by themselves. T has "The others walk off" and "One of the others falls". To really try it on one computer, open the game twice. `SNOWFEAR_RELAYS` names the address of another list of relays. Both computers need it then.
+To see what a round with more people looks like, press P on the title page of the debug build: each press asks in one more, up to three. They do nothing by themselves. T has "The others walk off" and "One of the others falls". To really try it on one computer, open the game twice. `SNOWFEAR_RELAYS` names the address of another list of relays. All of them need it then.
 
 ## What is not in here
 

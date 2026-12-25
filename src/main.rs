@@ -633,12 +633,19 @@ fn start_run(
 }
 
 /// What this round leaves to the next one.
-fn remember(party: Res<Party>, extras: Res<Extras>, mut run: ResMut<Run>) {
+fn remember(mut party: ResMut<Party>, extras: Res<Extras>, mut run: ResMut<Run>) {
     // Nobody has earned what they only tried out.
     if run.tries.is_used || extras.are_in(&party) {
         return;
     }
     let legacy = Legacy::after(&run);
+    // Whoever is left over after the others have gone plays for themselves as well.
+    if let Some(own) = party.own_legacy() {
+        let together = std::mem::replace(&mut run.legacy, *own);
+        *own = Legacy::after(&run);
+        own.save();
+        run.legacy = together;
+    }
     // Those who play together remember it as long as they stay together.
     if party.is_alone() {
         legacy.save();

@@ -19,7 +19,7 @@ Built. What the other parts build on:
 
 - `Run`: `taken()` (numbers of the taken seats, the one place that counts them), `players()`, `person(who)`, `people()`, `others()`, `skins()`, `skin()`, `driver`, `seat(skins)` for a new round, `leave(who)` for whoever is gone.
 - `turns::Others`: `of(&run)` for the pages and keys of everybody but whoever is on turn, `all()` for every seat.
-- `Party`: `seats()` says who sits down for the next round, `next()` gives the `Deeds` of every seat. For part 2 these two are the seam. `party::Table` stands for the connection in tests and can go once three computers can really meet.
+- `Party`: `seats()` says who sits down for the next round, `next()` gives the `Deeds` of every seat. For part 2 these two are the seam.
 - `Own::others`: where the others are, by seat. `hud/friend.rs` has one label for all of them, for whoever lies there first.
 
 `run.leave(who)` only empties the seat. Their figure, bag and the core are left for part 2, and so are the questions under "After somebody has left".
@@ -56,7 +56,7 @@ Words that say "your friend" are in `journey.rs:361`, `interact.rs:216`, `273` a
 Done when: two players work exactly as before, and all tests pass without a change to what they check.
 
 ## 2. The connection: a star with the host in the middle
-Built. What the interface can ask `Party`: `seats()`, `me`, `news()`, `waits_for()` (the seat everybody waits for), `last_gone()` (who, and why), `at_the_door()` (only the host knows). Not built: the host cannot put somebody out by hand.
+Built. What the interface can ask `Party`: `seats()`, `me`, `news()`, `waits_for()` (the seat everybody waits for), `last_gone()` (who, and why), `at_the_door()` (only the host knows). The host can put somebody out only while everybody waits for them (`can_go_on_without()`).
 
 tailcat's server already takes several streams on one address, so the code stays one code.
 
@@ -68,7 +68,7 @@ tailcat's server already takes several streams on one address, so the code stays
 - **What the group has earned goes along.** Today a start takes the memory of earlier rounds away (`begin_anew`). The host sends its `Legacy`, six small fields, with every `Start`, so that somebody who joins does not wipe the evening. Each computer still keeps its own for the time after it.
 - **While a round runs** the host lets newcomers in at the door, compares the build, measures the way and tells them `Wait`. A fifth one hears `Full`.
 - **Delay.** From guest to guest it is two ways: half of one round trip and half of the other. The delay for all is the sum of the two slowest, where the way of the host itself is zero, plus 2 steps for two players as today and 3 for more, because keys that are passed on wait for the next frame of the host. It stays between 3 and 15. Two good lines in Germany give 4 to 6 steps, at most a tenth of a second.
-- **Leaving.** The host puts `Left { seat }` behind the last keys that it has passed on from them. A queue of keys can therefore end with "left", and everybody takes that seat out of the world in the step in which that entry comes up. It is the same step everywhere, because everybody counts the same keys. The host does the same when everybody has waited 10 s for one seat. It only counts for the seat whose empty queue the step waits for: when one line is dead nobody takes a step, so all of them are silent.
+- **Leaving.** The host puts `Left { seat }` behind the last keys that it has passed on from them. A queue of keys can therefore end with "left", and everybody takes that seat out of the world in the step in which that entry comes up. It is the same step everywhere, because everybody counts the same keys. The host does the same when everybody has waited 30 s for one seat (it was 10 s until a short gap in the host's wifi threw out everybody), and earlier if the host presses ESC after 3 s. It only counts for the seat whose empty queue the step waits for: when one line is dead nobody takes a step, so all of them are silent.
 - **After somebody has left** the rules ask once more what they otherwise ask only when something happens: whether anybody still stands (`Run::fall` asks only at a fall, and those who lie cannot do anything), whether the world still has to stand still for a page, whether all rest, and whether all are aboard. Without that a round with only fallen people would never end.
 - **Comparing.** Each guest sends the sum of its world to the host. Who differs is put out like somebody who has left, and the others play on. They are told why, not "Your friend has left".
 - **Pace.** A guest compares itself with the host, the host with the slowest guest. The plate "Waiting for ..." names whom everybody waits for.

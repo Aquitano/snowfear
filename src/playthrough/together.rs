@@ -9,6 +9,7 @@ use super::computer;
 use crate::{
     art::{Art, models::FLOOR},
     choices::Choice,
+    controls::Deeds,
     effects::{Effects, Say},
     fire::Fire,
     furnish::{Placing, What},
@@ -1188,7 +1189,7 @@ fn nobody_waits_for_ever_for_a_line_that_is_dead() {
         assert_eq!(group.party(who).waits_for(), Some(1));
     }
     let steps = group.steps(0);
-    group.wait(9.0);
+    group.wait(30.0);
     for who in [0, 2] {
         assert!(group.steps(who) > steps + 60);
         assert_eq!(group.run(who).taken().collect::<Vec<_>>(), [0, 2]);
@@ -1774,4 +1775,243 @@ fn one_takes_the_core_and_the_other_one_sees_the_same_world() {
     assert!(pair.are_together(), "they turn round");
     pair.wait(8.0);
     assert!(pair.are_together(), "and more of them come");
+}
+
+/// Everybody can press what is on the pages about the friends.
+fn with_telephones(group: &mut Group) {
+    for app in &mut group.computers {
+        app.add_systems(Update, use_telephone.before(crate::party::keep_in_touch));
+    }
+}
+
+#[test]
+fn the_host_goes_on_without_one_who_is_silent_but_not_because_of_a_hiccup() {
+    let mut group = among(4);
+    with_telephones(&mut group);
+    let line = group.ends[2].line.take();
+    group.wait(1.5);
+    assert_eq!(group.party(0).waits_for(), Some(2));
+    assert_eq!(group.party(0).can_go_on_without(), None);
+    group.tap(0, KeyCode::Escape);
+    group.ends[2].line = line;
+    group.wait(1.0);
+    assert!(group.are_together(), "it was only a hiccup");
+    // The pause that ESC has opened meanwhile.
+    group.tap(0, KeyCode::Escape);
+    group.wait(0.5);
+    assert_eq!((group.page(0), group.run(0).players()), (None, 4));
+    group.ends[2].line = None;
+    group.wait(3.5);
+    assert_eq!(group.party(0).can_go_on_without(), Some(2));
+    assert_eq!(group.party(1).can_go_on_without(), None);
+    group.tap(0, KeyCode::Escape);
+    group.wait(0.5);
+    for who in [0, 1, 3] {
+        assert_eq!(group.screen_of(who), Screen::Playing);
+        assert_eq!(group.run(who).taken().collect::<Vec<_>>(), [0, 1, 3]);
+        assert_eq!(group.page(who), None);
+    }
+}
+
+#[test]
+fn whoever_dies_at_the_door_is_not_called_in() {
+    let mut group = Group::apart(7, [SMOOTH; 3].map(computer).into());
+    group.join(1, 0, way_for(4));
+    group.wait(0.5);
+    group.tap(0, KeyCode::Enter);
+    group.wait(1.0);
+    group.join(2, 0, way_for(4));
+    group.wait(5.0);
+    assert_eq!(group.party(0).at_the_door(), 1, "they answer");
+    // The game crashes and comes back, and the host never hears of it.
+    group.ends[2].line = None;
+    group.hang_up(2);
+    group.wait(4.0);
+    assert_eq!(group.party(0).at_the_door(), 0);
+    group.join(2, 0, way_for(4));
+    group.wait(1.0);
+    assert_eq!(group.party(0).at_the_door(), 1, "once, and not twice");
+    group.give_up();
+    group.tap(0, KeyCode::Enter);
+    let steps = group.steps(0);
+    group.wait(2.0);
+    assert!(group.are_together() && group.steps(0) != steps);
+    assert_eq!(group.party(0).waits_for(), None);
+    for who in 0..3 {
+        assert_eq!(group.run(who).players(), 3);
+    }
+}
+
+#[test]
+fn one_of_four_who_crashes_and_comes_back_waits_at_the_door() {
+    let mut group = among(4);
+    group.ends[1].line = None;
+    group.wait(2.0);
+    group.hang_up(1);
+    group.join(1, 0, way_for(4));
+    group.wait(2.0);
+    assert!(group.party(1).news().contains("You are in the next one"));
+    let mut party = group.computers[0].world_mut().resource_mut::<Party>();
+    party.go_on_without(1);
+    group.wait(0.5);
+    // And once more, now that they had been at the door.
+    group.ends[1].line = None;
+    group.hang_up(1);
+    group.wait(4.0);
+    group.join(1, 0, way_for(4));
+    group.wait(0.5);
+    group.give_up();
+    group.tap(0, KeyCode::Enter);
+    group.wait(1.0);
+    assert!(group.are_together());
+    assert_eq!((group.party(1).me, group.run(0).players()), (1, 4));
+}
+
+/// The round may begin in the very moment in which they come.
+#[test]
+fn whoever_comes_while_the_host_begins_is_in_or_reads_that_they_wait() {
+    for gap in 0..12 {
+        let mut group = Group::apart(7, [SMOOTH; 3].map(computer).into());
+        group.join(1, 0, way_for(8));
+        group.wait(1.0);
+        group.keys(0).press(KeyCode::Enter);
+        (0..gap).for_each(|_| group.tick());
+        group.join(2, 0, way_for(4));
+        group.wait(0.2);
+        group.keys(0).release(KeyCode::Enter);
+        group.wait(2.0);
+        let party = group.party(2);
+        let waits = party.news().contains("A round is running");
+        assert!(party.is_together() || waits, "{gap} {:?}", party.news());
+    }
+}
+
+#[test]
+fn whoever_waits_at_the_door_hears_that_the_host_has_left() {
+    let mut group = Group::apart(7, [SMOOTH; 3].map(computer).into());
+    group.join(1, 0, way_for(4));
+    group.wait(0.5);
+    group.tap(0, KeyCode::Enter);
+    group.wait(1.0);
+    group.join(2, 0, way_for(4));
+    group.wait(1.0);
+    group.hang_up(0);
+    group.wait(1.0);
+    for who in [1, 2] {
+        assert_eq!(group.party(who).news(), "The host has left.");
+    }
+}
+
+/// The host stops at the same key as those to whom it has passed them on.
+#[test]
+fn only_whoever_floods_the_others_goes() {
+    let mut group = among(3);
+    let session = group.party(0).number();
+    for _ in 0..400 {
+        let keys = Note::Keys {
+            session,
+            seat: 1,
+            deeds: Deeds::default(),
+            in_store: 4,
+        };
+        group.ends[0].says(News::Note(1, keys));
+    }
+    group.wait(8.0);
+    assert!(group.party(1).is_alone());
+    for who in [0, 2] {
+        assert!(group.party(who).is_together());
+        assert_eq!(group.run(who).taken().collect::<Vec<_>>(), [0, 2]);
+    }
+}
+
+#[test]
+fn the_keys_count_sooner_when_the_slowest_one_has_left() {
+    let mut group = Group::apart(7, [SMOOTH; 4].map(computer).into());
+    for (who, slowest, delay) in [(1, 1, 3), (2, 6, 14), (3, 1, 4)] {
+        group.join(who, slowest, way_for(delay));
+    }
+    group.wait(1.0);
+    group.tap(0, KeyCode::Enter);
+    group.wait(1.0);
+    let before = group.party(0).delay();
+    assert_eq!(before, 15);
+    group.hang_up(2);
+    group.wait(3.0);
+    let after = [0, 1, 3].map(|who| group.party(who).delay());
+    assert_eq!(after, [5; 3]);
+    group.hang_up(1);
+    group.hang_up(3);
+    group.wait(3.0);
+    assert_eq!(group.party(0).delay(), 1, "nobody to wait for");
+    assert_eq!(group.run(0).players(), 1);
+}
+
+#[test]
+fn rounds_that_the_host_plays_on_alone_are_remembered() {
+    let mut pair = Group::meet(9, 0, 4, [SMOOTH; 2].map(computer));
+    pair.wait(0.5);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    pair.give_up();
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.5);
+    pair.hang_up(1);
+    pair.wait(1.0);
+    pair.give_up();
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.5);
+    assert_eq!(pair.run(0).legacy.rounds, 2);
+    pair.hang_up(0);
+    pair.wait(1.0);
+    let legacy = pair.run(0).legacy;
+    assert_eq!((legacy.rounds, legacy.given_up), (1, 1), "the one alone");
+    assert_eq!(pair.run(1).legacy.rounds, 0);
+}
+
+/// With lines of any length, and now and then somebody dies without a word.
+fn come_and_go(seed: u64) {
+    let mut group = Group::apart(seed, one_has_played_alone(4, seed));
+    for who in 1..4 {
+        group.join(who, 3, way_for(6));
+    }
+    let mut random = Random::new(group);
+    random.play(4);
+    let mut dice = fastrand::Rng::with_seed(seed ^ 99);
+    let mut is_here = [true; 4];
+    for _ in 0..8 {
+        random.play(dice.usize(3..9));
+        (0..dice.usize(0..40)).for_each(|_| random.group.tick());
+        let who = dice.usize(1..4);
+        if is_here[who] && dice.bool() {
+            random.group.ends[who].line = None;
+            random.play(4);
+            random.group.hang_up(who);
+            let mut party = random.group.computers[0]
+                .world_mut()
+                .resource_mut::<Party>();
+            party.go_on_without(who);
+        } else if is_here[who] {
+            random.group.hang_up(who);
+        } else {
+            let way = way_for(dice.u32(3..14));
+            random.group.join(who, dice.usize(0..7), way);
+        }
+        is_here[who] = !is_here[who];
+    }
+    random.play(4);
+    random.group.wait_until_playing();
+    random.group.give_up();
+    random.group.tap(0, KeyCode::Enter);
+    random.group.wait(2.0);
+    let all: Vec<usize> = (0..4).filter(|who| is_here[*who]).collect();
+    for who in &all {
+        let players = random.group.run(*who).players();
+        assert_eq!(players, all.len(), "seed {seed}: {who} of {all:?}");
+    }
+}
+
+#[test]
+fn all_who_come_and_go_stay_in_the_same_world() {
+    let games = [0, 2, 4].map(|seed| std::thread::spawn(move || come_and_go(seed)));
+    games.into_iter().for_each(|it| it.join().unwrap());
 }

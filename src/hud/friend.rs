@@ -59,6 +59,12 @@ pub struct Waiting;
 #[derive(Component)]
 pub struct WaitsFor;
 
+/// What ESC does meanwhile, for the host or for a guest.
+#[derive(Component)]
+pub struct WayOut {
+    is_for_the_host: bool,
+}
+
 /// Pixels between the name and the edge of the picture.
 const EDGE: Vec2 = Vec2::new(24.0, 44.0);
 
@@ -97,7 +103,11 @@ pub fn spawn_friend(commands: &mut Commands, font: &Font, images: &mut Assets<Im
         ))
         .with_children(|plate| {
             plate.spawn((WaitsFor, lettering(font, "", 1.0, TEXT)));
-            choice(plate, font, "ESC", "Leave", ACCENT);
+            for (is_for_the_host, words) in [(false, "Leave"), (true, "Go on without them")] {
+                plate
+                    .spawn((WayOut { is_for_the_host }, Node::default()))
+                    .with_children(|way| choice(way, font, "ESC", words, ACCENT));
+            }
         });
 }
 
@@ -111,11 +121,20 @@ pub fn show_waiting(
     run: Res<Run>,
     mut waiting: Single<&mut Node, With<Waiting>>,
     mut line: Single<&mut Text, With<WaitsFor>>,
+    mut ways_out: Query<(&WayOut, &mut Node), Without<Waiting>>,
 ) {
     let late = waits_for(&party, &run);
     show(&mut waiting, late.is_some());
     if let Some(who) = late {
         put(&mut line, format!("Waiting for the {}", run.name(who)));
+        for (way, mut node) in &mut ways_out {
+            // The host is asked only once it is more than a hiccup.
+            let is_open = match way.is_for_the_host {
+                true => party.can_go_on_without().is_some(),
+                false => !party.is_host(),
+            };
+            show(&mut node, is_open);
+        }
     }
 }
 

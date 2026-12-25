@@ -70,7 +70,8 @@ pub enum Note {
     Build(u64),
     Ping,
     Pong,
-    /// A round is running. They come in when it is over.
+    /// A round is running. They come in when it is over. The host says it every second, and whoever is
+    /// still at the door answers with `Pong`.
     Wait,
     /// They cannot stay, and why.
     Out(Why),
@@ -83,11 +84,13 @@ pub enum Note {
         deeds: Deeds,
         in_store: u32,
     },
-    /// Nothing comes from this seat any more after what has come already.
+    /// Nothing comes from this seat any more after what has come already. From there on every key counts
+    /// so many steps earlier, if whoever has left had the slowest line.
     Left {
         session: u8,
         seat: usize,
         why: Why,
+        sooner: u32,
     },
     /// What the world of the sender adds up to after this step.
     Sum {
