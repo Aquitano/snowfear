@@ -175,6 +175,7 @@ impl Reading {
     fn draw(self) -> Image {
         let stage = Stage::of(self.level as f32);
         let ramp: &Ramp = match stage {
+            _ if self.level <= 0 => &STONE,
             Stage::Warm => &EMBER,
             Stage::Chilled => &LAMPLIGHT,
             Stage::Freezing => &COLD_LIGHT,
