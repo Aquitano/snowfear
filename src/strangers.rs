@@ -13,8 +13,8 @@ use crate::{
     },
     blood::Blood,
     bodies::begin_to_fall,
-    body::{Stance, ahead_at, legs_under, muzzle, spawn_above},
-    effects::{Cloud, Effects, Particle, Say, flash, speck, spray},
+    body::{Above, Stance, ahead_at, legs_under, muzzle, spawn_above},
+    effects::{Cloud, Effects, Particle, STRUCK, Say, flash, speck, spray},
     flare::BurningFlare,
     furnish::walkable_near,
     ground::{Ground, Side},
@@ -242,7 +242,7 @@ pub struct Stranger {
     goal: Option<Vec2>,
     think_in: f32,
     shove: Vec2,
-    /// Turns white for a moment when it is hit.
+    /// Counts down while one sees that it has been hit.
     flinch: f32,
     leap: Option<Leap>,
     /// How many times it has fired since it last rushed.
@@ -290,6 +290,9 @@ const LOADS_ON_DECK: f32 = 4.7;
 /// A thing is taken apart from this close, in tiles.
 const TAKES_APART_FROM: f32 = 1.25;
 const BLOW_SECONDS: f32 = 0.24;
+/// For how long one sees a hit, and how many pixels it jerks back.
+const FLINCHES: f32 = 0.13;
+const JERKS_BACK: f32 = 4.0;
 /// Whoever has not moved for this long stands.
 const STANDS_AFTER: f32 = 0.1;
 /// From the middle of the player to where something meets them, in tiles.
@@ -376,6 +379,11 @@ impl Stranger {
         self.health > 0.0
     }
 
+    /// Whether something else has hit it in this step.
+    pub fn is_struck_now(&self) -> bool {
+        self.flinch == FLINCHES
+    }
+
     /// Whether a blow now would throw it off its feet.
     pub fn is_open(&self) -> bool {
         matches!(self.mood, Mood::Winding(_)) && self.breed != Breed::Double
@@ -423,7 +431,7 @@ impl Stranger {
         if self.watches() {
             self.visit = Some(Visit::Comes);
         }
-        self.flinch = 0.09;
+        self.flinch = FLINCHES;
         self.shove += push * traits.light;
         // Whoever is hit at it turns to the one who did it. On the way there nothing stops them.
         let was_raiding = self.prey.is_some() && matches!(self.mood, Mood::Wrecking(_));
@@ -1414,7 +1422,7 @@ pub fn pose_strangers(
             (other.act, other.acts_for) = (act, 0.0);
         }
         let color = match other.mood {
-            _ if other.flinch > 0.0 => Color::srgb(3.0, 2.6, 2.4),
+            _ if other.flinch > 0.0 => STRUCK,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
             _ => Color::WHITE,
         };
@@ -1454,6 +1462,7 @@ impl Stranger {
     fn fire(&self) -> Fire {
         let is_big = self.breed == Breed::Brute;
         match self.act {
+            _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
@@ -1463,6 +1472,24 @@ impl Stranger {
             _ if is_big => Fire(56.0, 0.7, 26.0),
             _ if self.breed == Breed::Driver => Fire(44.0, 0.6, 34.0),
             _ => Fire(0.0, 0.0, 0.0),
+        }
+    }
+}
+
+/// Whoever is hit jerks away from it, even if it is too heavy to be pushed. Runs after the sprites have
+/// been placed, and only the picture knows about it.
+pub fn jerk(
+    strangers: Query<&Stranger>,
+    mut parts: Query<(Entity, Option<&Above>, &mut Transform), Or<(With<Stranger>, With<Above>)>>,
+) {
+    for (entity, above, mut transform) in &mut parts {
+        let Ok(other) = strangers.get(above.map_or(entity, |above| above.of)) else {
+            continue;
+        };
+        if other.flinch > 0.0 {
+            let way = project(other.shove, 0.0).normalize_or_zero();
+            let back = way * JERKS_BACK * other.flinch / FLINCHES;
+            transform.translation += back.round().extend(0.0);
         }
     }
 }

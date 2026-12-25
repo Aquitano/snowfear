@@ -198,15 +198,56 @@ def hurt():
     )
 
 
-def crate():
-    # Wood on wood, with a short note that climbs like the pieces do.
-    takes = []
-    for n in (1, 2):
-        cloth = between(recording(f"taken_{n}"), 60, 5000)
-        note = strike([(D5, 0.07, 1), (3.93 * D5, 0.018, 0.3), (9.2 * D5, 0.006, 0.12)])
-        cloth = dip(cloth, 600, 0.6, 0.2)
-        takes.append(layer((0, 1, note), (0, 0.5, cloth), (0, 0.5, thud(150, 0.02))))
-    finish("unloads", -19, *takes)
+def goods(n):
+    """What a piece of coal, of wood and of iron sounds like at the same note, in one of three versions."""
+
+    def grain(name, seconds):
+        # From its hardest moment on.
+        wave = recording(f"{name}_{n}")
+        wave = wave[max(np.abs(wave).argmax() - 64, 0) :][: int(seconds * RATE)]
+        return wave * pluck(np.arange(len(wave)) / RATE, 0.002, seconds / 4)
+
+    off = [1, 1.03, 0.975][n - 1]
+    # Dull and gone at once. The crumbs have no brightness, so that it stays coal further up.
+    coal = layer(
+        (0, 1, strike([(D5, 0.03, 1), (1.52 * off * D5, 0.012, 0.35)])),
+        (0, 0.75, between(dip(grain("hits_coal", 0.1), D5, 0.5, 0.25), 90, 1500)),
+        (0, 0.8, thud(128 * off, 0.03)),
+    )
+    # A hollow block. Its second tone is far off, so nothing in it rings like a bar.
+    wood = layer(
+        (0, 1, strike([(D5, 0.055, 1), (2.71 * off * D5, 0.022, 0.55), (5.1 * off * D5, 0.008, 0.3)])),
+        (0, 0.4, between(dip(grain("hits_wood", 0.09), D5, 0.6, 0.2), 200, 5000)),
+    )
+    # Small and thin, with tones that do not fit each other, and a second touch as it comes to rest.
+    clink = [(D5, 0.075, 0.7), (2.76 * off * D5, 0.06, 0.6), (4.18 * D5, 0.05, 0.6), (6.3 * off * D5, 0.035, 0.6)]
+    iron = layer(
+        (0, 1, strike(clink)),
+        (0, 0.35, between(grain("hits_iron", 0.08), 1400, 9000)),
+        (0.034 + 0.007 * n, 0.3, strike([(hz, long * 0.6, gain) for hz, long, gain in clink[1:]])),
+    )
+    return {"coal": coal, "wood": wood, "iron": iron}
+
+
+def bag():
+    takes = [goods(n) for n in (1, 2, 3)]
+    for kind, loud in (("coal", -18.5), ("wood", -19), ("iron", -21)):
+        # Into the crate: boards under every piece.
+        weight = 0.2 if kind == "iron" else 0.45
+        boards = [(0, weight, thud(hz, 0.022)) for hz in (182, 174, 190)]
+        finish(f"stowed_{kind}", loud, *(layer((0, 1, take[kind]), under) for take, under in zip(takes, boards)))
+        # Into the bag: the same piece, softer, and canvas around it.
+        cloth = [between(recording(f"taken_{n}"), 60, 5000) for n in (1, 2, 3)]
+        soft = [between(take[kind], 60, 3200, 1) for take in takes]
+        finish(f"bagged_{kind}", loud - 7.5, *(layer((0, 0.8, take), (0, 0.7, wave)) for take, wave in zip(soft, cloth)))
+    # The notes begin on D, and G is where they come home. It falls where the next piece would.
+    closes = []
+    for n, lid in ((1, 104), (2, 98)):
+        block = lambda hz: strike([(hz, 0.085, 1), (3.93 * hz, 0.02, 0.22), (9.2 * hz, 0.006, 0.08)])
+        chord = [(0.12 + 0.012 * k, gain, block(hz)) for k, (hz, gain) in enumerate([(196, 1), (293.66, 0.6), (392, 0.8)])]
+        settles = between(recording(f"hits_wood_{n}", 0, 0.16), 80, 900)
+        closes.append(layer((0.12, 1, thud(lid, 0.06)), (0.12, 0.45, settles), *chord))
+    finish("emptied", -18, *closes)
 
 
 def ice():
@@ -294,5 +335,5 @@ def power_dies():
 
 
 if __name__ == "__main__":
-    for make in (pieces, built, hurt, crate, ice, radiator, rest, counts, alarm, power_dies):
+    for make in (pieces, built, hurt, bag, ice, radiator, rest, counts, alarm, power_dies):
         make()

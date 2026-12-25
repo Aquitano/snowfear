@@ -1,3 +1,6 @@
+// Without this, Windows opens a black console beside the game.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod arms;
 mod art;
 mod blood;
@@ -427,7 +430,14 @@ fn lay_out_steps(app: &mut App) {
                 stops::see_through,
                 snow::snowfall,
                 iso::place_sprites,
-                (effects::pass_banner, shivers, loot::batter, loot::tremble).chain(),
+                (
+                    effects::pass_banner,
+                    shivers,
+                    strangers::jerk,
+                    loot::batter,
+                    loot::tremble,
+                )
+                    .chain(),
             )
                 .chain()
                 .after(Playing),

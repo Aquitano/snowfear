@@ -33,6 +33,8 @@ use crate::{
 /// Exactly one column of the light pass in each step, so the land glides evenly. A white fire drives
 /// twice as fast.
 pub const TOP_SPEED: f32 = 7.5;
+/// How much of the red at the edge goes in a second. After a hard blow it takes half of one.
+const BLOW_FADES: f32 = 2.0;
 /// Tiles per second gained each second, first while the couplings run tight and then with all cars.
 const TAKING_UP_SLACK: f32 = 0.3;
 const PULLING_AWAY: f32 = 1.6;
@@ -508,6 +510,9 @@ pub fn set_mood(
     effects.kick *= (-18.0 * dt).exp();
     mood.shake = effects.jolt.min(14.0);
     mood.push = effects.kick;
+    let left = effects.blow.length() - BLOW_FADES * dt;
+    effects.blow = effects.blow.clamp_length_max(left.max(0.0));
+    mood.blow = effects.blow;
 
     let jump = focus.0.distance(at) > 14.0;
     let follow = if jump || outlook.is_changed() {

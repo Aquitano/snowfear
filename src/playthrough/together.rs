@@ -7,7 +7,8 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use super::computer;
 use crate::{
-    art::models::FLOOR,
+    art::{Art, models::FLOOR},
+    effects::Effects,
     fire::Fire,
     interact::Action,
     intro::Opening,
@@ -24,7 +25,7 @@ use crate::{
     station::PIT_AT,
     steps::Picture,
     stops::{MAP_CORNER, Stop},
-    strangers::Stranger,
+    strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
     visitors::Near,
 };
@@ -418,6 +419,13 @@ fn play_at_random(seed: u64) -> Seen {
         }
     }
     let [here, there] = sums;
+    // What a Windows and a Mac have to agree on: `.github/workflows/desktop.yml` compares these.
+    for step in (600..)
+        .step_by(600)
+        .map_while(|step| here.get_key_value(&step))
+    {
+        println!("world {seed} {} {:016x}", step.0, step.1);
+    }
     let both = here.iter().filter(|(step, _)| there.contains_key(step));
     let mut compared = 0;
     for (step, sum) in both {
@@ -454,6 +462,27 @@ fn two_computers_stay_in_the_same_world() {
         sum(|it| it.rounds.saturating_sub(1)),
     ];
     assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+}
+
+#[test]
+fn a_blow_is_only_felt_by_the_one_it_hits() {
+    let mut pair = Pair::playing();
+    pair.put(0, Vec2::new(1.5, 2.0), FLOOR, true);
+    pair.put(1, Vec2::new(1.5, 6.5), FLOOR, true);
+    pair.both(|world| {
+        let other = new_stranger(Breed::Walker, true).hunt_at_once();
+        let at = Vec2::new(1.5, 7.5);
+        spawn_stranger(&mut world.commands(), &Art::blank(), at, FLOOR, other);
+        world.flush();
+    });
+    let mut felt = [false; 2];
+    for _ in 0..90 {
+        pair.tick();
+        for (felt, app) in felt.iter_mut().zip(&pair.computers) {
+            *felt |= app.world().resource::<Effects>().blow != Vec2::ZERO;
+        }
+    }
+    assert_eq!(felt, [false, true]);
 }
 
 #[test]
