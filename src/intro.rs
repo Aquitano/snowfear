@@ -120,6 +120,8 @@ pub struct EngineLamp {
 pub fn look_inside(mut outlook: ResMut<Outlook>, mut mood: ResMut<Mood>) {
     outlook.set_if_neq(Outlook(None));
     mood.fade = 1.0;
+    // The ice in which the last one died.
+    mood.cold = 0.0;
 }
 
 pub fn play(

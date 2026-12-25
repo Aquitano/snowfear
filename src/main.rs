@@ -416,17 +416,23 @@ struct Again;
 fn back_to_title(
     mut commands: Commands,
     controls: Res<Controls>,
+    pointer: Res<hud::pointer::Pointer>,
     mut screen: ResMut<NextState<Screen>>,
     mut shown_for: Local<f32>,
 ) {
     /// Whoever was still hitting the keys gets to see the page.
     const TIME_TO_LOOK: f32 = 0.6;
+    /// Shots come faster than anything else, so a click has to wait a little longer.
+    const TIME_TO_LET_GO: f32 = 1.2;
     *shown_for += steps::SECONDS;
-    if *shown_for < TIME_TO_LOOK || !controls.confirm && !controls.pause {
+    let is_clicked =
+        controls.mouse.clicked && !pointer.is_on_a_key() && *shown_for > TIME_TO_LET_GO;
+    let is_again = controls.confirm || is_clicked;
+    if *shown_for < TIME_TO_LOOK || !is_again && !controls.pause {
         return;
     }
     *shown_for = 0.0;
-    if controls.confirm {
+    if is_again {
         commands.insert_resource(Again);
     }
     screen.set(Screen::Title);
