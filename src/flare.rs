@@ -25,6 +25,13 @@ pub struct BurningFlare {
     pub left: f32,
 }
 
+/// They keep this many tiles away from its light.
+#[derive(Component)]
+pub struct Shunned(pub f32);
+
+/// The same for a flare.
+pub const FEARED: f32 = 4.4;
+
 /// Lit and on its way.
 #[derive(Component)]
 pub struct ThrownFlare {
@@ -125,6 +132,7 @@ pub fn light_flare(
     let mut flare = commands.spawn((
         crate::InRun,
         BurningFlare { left: seconds },
+        Shunned(FEARED),
         Warms {
             reach: 2.5,
             per_second: 3.0,

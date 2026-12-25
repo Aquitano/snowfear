@@ -15,9 +15,9 @@ use crate::{
     bodies::begin_to_fall,
     body::{Above, Stance, ahead_at, legs_under, muzzle, spawn_above},
     effects::{Cloud, Effects, Particle, STRUCK, Say, flash, speck, spray},
-    flare::BurningFlare,
+    flare::{FEARED, Shunned},
     furnish::walkable_near,
-    ground::{Ground, Side},
+    ground::{Ground, Side, within_reach},
     iso::{Layer, Nudge, Pos, by_place, project},
     journey::Motion,
     lamps::Soft,
@@ -234,6 +234,7 @@ pub struct Stranger {
     /// Where the stride was in the last picture, and for how many seconds it has been there.
     stood_at: f32,
     stands_for: f32,
+    is_in_light: bool,
     act: Act,
     /// Seconds since that began.
     acts_for: f32,
@@ -271,7 +272,6 @@ const WATCHES_UNTIL: f32 = 5.0;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
 pub const LOSES_SIGHT: f32 = 14.0;
-const FLARE_FEAR: f32 = 4.4;
 /// How far away fresh blood draws it.
 const SMELLS_BLOOD: f32 = 9.0;
 const RUSHES: f32 = 8.0;
@@ -425,6 +425,13 @@ impl Stranger {
         }
     }
 
+    /// Something loud or bright has told it that somebody is there.
+    pub fn rouse(&mut self) {
+        if matches!(self.mood, Mood::Waiting | Mood::Idle(_)) {
+            self.mood = Mood::Hunting;
+        }
+    }
+
     pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool) {
         let traits = self.breed.traits();
         self.health -= damage;
@@ -464,6 +471,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         stride: 0.0,
         stood_at: 0.0,
         stands_for: STANDS_AFTER,
+        is_in_light: false,
         act: Act::Idle,
         acts_for: 0.0,
         follows_through: 0.0,
@@ -573,14 +581,29 @@ fn something_to_break(run: &Run, rng: &mut fastrand::Rng, car: Option<usize>) ->
     rng.choice(things.collect::<Vec<_>>())
 }
 
-/// The way out of the light of all flares around a place, the closest one counting most.
-fn away_from_all<'a>(flares: impl Iterator<Item = &'a Pos>, from: Vec2) -> Option<Vec2> {
-    flares
-        .map(|flare| from - flare.tile)
-        .filter(|away| away.length() < FLARE_FEAR)
-        .map(|away| away.normalize_or(Vec2::X) * (FLARE_FEAR - away.length()))
+/// The way out of all light around a place that reaches it, the closest one counting most.
+fn away_from_all<'a>(lights: impl Iterator<Item = &'a (Pos, f32)>, from: Vec2) -> Option<Vec2> {
+    lights
+        .map(|(light, reach)| (from - light.tile, reach))
+        .filter(|(away, reach)| away.length() < **reach)
+        .map(|(away, reach)| away.normalize_or(Vec2::X) * (reach - away.length()))
         .reduce(|a, b| a + b)
         .map(|away| away.normalize_or(Vec2::X))
+}
+
+/// The next step out of a light so wide that there are walls in it. Straight away from it somebody
+/// would only run against them.
+fn out_of_the_floods(ground: &Ground, lights: &[(Pos, f32)], from: Vec2) -> Option<Vec2> {
+    let covers = |light: &(Pos, f32), at: Vec2| light.0.tile.distance(at) < light.1;
+    if !lights.iter().any(|it| it.1 > FEARED && covers(it, from)) {
+        return None;
+    }
+    let is_open = |cell: IVec2| ground.is_open(cell, false);
+    let out = within_reach(from.floor().as_ivec2(), is_open)
+        .into_iter()
+        .map(|cell| cell.as_vec2() + 0.5)
+        .find(|at| !lights.iter().any(|it| covers(it, *at)))?;
+    ground.next_step(from, out, false)
 }
 
 /// One blow against something in the train. Three of them break a machine, and each one against the stove
@@ -670,7 +693,7 @@ pub fn hunt(
     ),
     (figures, creatures): (Res<Figures>, Res<Creatures>),
     mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
-    flares: Query<&Pos, (With<BurningFlare>, Without<Stranger>)>,
+    flares: Query<(&Pos, &Shunned), Without<Stranger>>,
     trail: Query<(&Blood, &Pos), Without<Stranger>>,
     mut strangers: Query<(Entity, &mut Stranger, &mut Pos, &mut Layer)>,
 ) {
@@ -699,8 +722,8 @@ pub fn hunt(
         .sort_by::<&Pos>(|a, b| by_place(a, b))
         .map(|(entity, _, pos, _)| (entity, pos.tile))
         .collect();
-    let mut flares: Vec<Pos> = flares.iter().copied().collect();
-    flares.sort_by(by_place);
+    let mut flares: Vec<(Pos, f32)> = flares.iter().map(|(at, it)| (*at, it.0)).collect();
+    flares.sort_by(|a, b| by_place(&a.0, &b.0));
     let mut calls = 0;
     // The very first one gives a newcomer time to see what is coming.
     let is_the_first = is_docked && run.trips == 0;
@@ -827,6 +850,10 @@ pub fn hunt(
             false => away_from_all(flares.iter(), pos.tile),
         };
         other.think_in -= dt;
+        // Where it wanted to go before does not count in the light.
+        if flare.is_some() != std::mem::replace(&mut other.is_in_light, flare.is_some()) {
+            other.think_in = 0.0;
+        }
         let mut speed = 0.0;
         let is_ranged = matches!(other.breed, Breed::Shooter | Breed::Driver);
         let reach = traits.reach;
@@ -877,6 +904,14 @@ pub fn hunt(
             Mood::Circling(_) => Mood::Hunting,
             _ if flare.is_some() && other.breed != Breed::Driver => {
                 let flee = flare.unwrap_or(Vec2::X);
+                if other.think_in <= 0.0 {
+                    other.think_in = 0.15;
+                    other.goal = out_of_the_floods(&ground, &flares, pos.tile);
+                }
+                let flee = other
+                    .goal
+                    .and_then(|goal| (goal - pos.tile).try_normalize())
+                    .unwrap_or(flee);
                 let step = flee * 3.4 * dt;
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = flee;
@@ -1579,7 +1614,7 @@ mod tests {
 
     #[test]
     fn between_two_flares_the_way_out_is_to_the_side() {
-        let flares = [Pos::new(0.0, 0.0, 0.0), Pos::new(4.0, 0.0, 0.0)];
+        let flares = [0.0, 4.0].map(|x| (Pos::new(x, 0.0, 0.0), 4.4));
         let mut at = Vec2::new(2.2, 0.4);
         for _ in 0..100 {
             let Some(way) = away_from_all(flares.iter(), at) else {

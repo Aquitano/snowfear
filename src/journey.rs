@@ -463,6 +463,7 @@ pub fn set_mood(
     run: Res<Run>,
     motion: Res<Motion>,
     own: Res<Own>,
+    ground: Res<Ground>,
     mut effects: ResMut<Effects>,
     mut mood: ResMut<Mood>,
     mut focus: ResMut<Focus>,
@@ -472,7 +473,11 @@ pub fn set_mood(
     let at = outlook.0.unwrap_or(own.tile);
     let hour = if title { TITLE_HOUR } else { run.hour };
     let tunnel = motion.darkness_at(own.tile.y);
-    let outside = 1.0 - tunnel * 0.9;
+    // Some stops lie so deep that the day gets darker on the way in.
+    let near = 1.0 - (motion.stop_offset.abs() / STOP_APPEARS_AT).min(1.0);
+    let there = ground.stop.map_or(1.0, |stop| stop.daylight());
+    let shade = 1.0.lerp(there, near * daylight(hour));
+    let outside = (1.0 - tunnel * 0.9) * shade;
     mood.tunnel = tunnel;
     for (car, lamps) in mood.lamps.iter_mut().enumerate() {
         let wanted = if title || run.is_lit(car) { 1.0 } else { 0.0 };

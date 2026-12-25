@@ -11,6 +11,7 @@ mod leftovers;
 pub mod models;
 pub mod palette;
 pub mod raster;
+mod spots;
 mod tunnel;
 mod wilds;
 
@@ -140,6 +141,12 @@ pub enum Look {
     Mounds,
     Tank,
     RadioMast,
+    /// Its lamps are out.
+    Floodlight,
+    MainsSwitch,
+    SignalCabin,
+    Semaphore,
+    RockFace(u8),
     Sign,
     Wall {
         ruin: Ruin,
@@ -541,6 +548,12 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Locker { open: true }, locker(true)),
         (Look::ScrapPile, scrap_pile()),
         (Look::LampPost, wilds::lamp_post()),
+        (Look::Floodlight, spots::floodlight()),
+        (Look::MainsSwitch, spots::mains_switch()),
+        (Look::SignalCabin, spots::signal_cabin()),
+        (Look::Semaphore, spots::semaphore()),
+        (Look::RockFace(0), spots::rock_face(0)),
+        (Look::RockFace(1), spots::rock_face(1)),
         (Look::CoalSack, sack(COAL)),
         (Look::ScrapSack, sack(IRON)),
         (Look::Planks, planks(3)),
@@ -803,6 +816,8 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         // The cut that shows the inside of the train is not there for the light.
         let walls = match look {
             Look::CarShell(_) | Look::ClosedCar { .. } => car_walls(),
+            // Its bars are so thin that their shadows would only be dots.
+            Look::Floodlight => spots::floodlight_foot(),
             _ => model,
         };
         footprints.insert(id, walls.footprint());

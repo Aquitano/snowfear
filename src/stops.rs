@@ -18,6 +18,7 @@ use crate::{
     loot::{Rich, RichKind, lay_down},
     player::Player,
     run::{Loot, Run},
+    spots,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
     train::{DOOR_Y, Kind},
@@ -33,15 +34,17 @@ pub enum Stop {
     ColdStore,
     Yard,
     Timber,
+    Signals,
 }
 
 impl Stop {
-    pub const ALL: [Stop; 5] = [
+    pub const ALL: [Stop; 6] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
         Stop::Yard,
         Stop::Timber,
+        Stop::Signals,
     ];
 
     pub fn name(self) -> &'static str {
@@ -51,6 +54,7 @@ impl Stop {
             Stop::ColdStore => "Cold store",
             Stop::Yard => "Breaker's yard",
             Stop::Timber => "Timber camp",
+            Stop::Signals => "Signal box",
         }
     }
 
@@ -58,7 +62,7 @@ impl Stop {
     pub fn hours(self) -> f32 {
         match self {
             Stop::Halt | Stop::Timber => 1.5,
-            Stop::Post | Stop::Yard => 2.0,
+            Stop::Post | Stop::Yard | Stop::Signals => 2.0,
             Stop::ColdStore => 2.5,
         }
     }
@@ -66,7 +70,7 @@ impl Stop {
     /// How much the wind adds to the cold there, once the land gets hard.
     pub fn wind(self) -> f32 {
         match self {
-            Stop::Halt | Stop::Yard => 0.0,
+            Stop::Halt | Stop::Yard | Stop::Signals => 0.0,
             Stop::Timber => 0.1,
             Stop::ColdStore => 0.2,
             Stop::Post => 0.3,
@@ -80,6 +84,7 @@ impl Stop {
             Stop::ColdStore => "A big warehouse. A long way back.",
             Stop::Yard => "Dead trucks. They come apart in pieces.",
             Stop::Timber => "Trees, a hut, and not much else.",
+            Stop::Signals => "In a cutting without sun. The lamps are out.",
         }
     }
 
@@ -91,12 +96,21 @@ impl Stop {
             Stop::ColdStore => [3, 1, 3],
             Stop::Yard => [2, 1, 4],
             Stop::Timber => [1, 4, 1],
+            Stop::Signals => [3, 2, 3],
+        }
+    }
+
+    /// How much of the daylight gets down there.
+    pub fn daylight(self) -> f32 {
+        match self {
+            Stop::Signals => 0.3,
+            _ => 1.0,
         }
     }
 
     fn ruin(self) -> Ruin {
         match self {
-            Stop::Halt | Stop::Yard => Ruin::Brick,
+            Stop::Halt | Stop::Yard | Stop::Signals => Ruin::Brick,
             Stop::Post | Stop::Timber => Ruin::Sheet,
             Stop::ColdStore => Ruin::Concrete,
         }
@@ -109,6 +123,7 @@ impl Stop {
             Stop::ColdStore => COLD_STORE,
             Stop::Yard => YARD,
             Stop::Timber => TIMBER,
+            Stop::Signals => SIGNALS,
         }
     }
 }
@@ -119,6 +134,7 @@ impl Stop {
 // q queue rail   B bench   h loudspeakers   i instrument box   a snow stake   I pillar   p pallets
 // e broken sledge   F fence with a coat
 // Y radio mast   m, n stranger on snow or floor
+// f floodlight   x switch of the floodlights   G signal cabin
 
 const HALT: &str = "\
 == T       d  o    T
@@ -239,6 +255,34 @@ const TIMBER: &str = "\
 ==  T    T     T    T
 ==     T    T    T";
 
+const SIGNALS: &str = "\
+== T     d   T       T
+==    o         T   o
+==  T   R    G   d  T
+==
+==        ########   T
+==   s    #l....c#
+==  f     #......#   T
+==        J...x..#
+==  R     #......#  R
+==        ###.####
+==   ,,,,,,,,,     f
+==,,,,     ,,,
+==,,         ,       C
+==,,    m     ,
+==,           ,,
+==     f       ,   s
+==   o        ,,   w
+==            ,,  b    T
+==  W       c  ,
+==          s  ,m   f
+==  T   b    o      ,
+==                ##.##
+==     d   T      #K..#
+==  T         T   #l.c#
+==                #####
+==      T       T      T";
+
 /// Lengths of the rails between the pillars of the cold store, in tiles.
 pub const HOOK_RAILS: [u8; 2] = [3, 4];
 
@@ -325,6 +369,23 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
                     32.0 + (index % 3) as f32,
                     along,
                 ));
+            }
+            things
+        }
+        Stop::Signals => {
+            let mut things: Vec<Thing> = [
+                (Look::Semaphore, 6.4, -8.5),
+                (Look::Semaphore, 6.4, 23.5),
+                (Look::DeadWagon, 28.5, 2.0),
+                (Look::Barriers, 27.5, 10.0),
+                (Look::Stumps, 14.0, 24.5),
+                (Look::Tree(3), 27.5, 16.0),
+            ]
+            .map(place)
+            .into();
+            for index in 0..5 {
+                let along = index as f32 * 4.6;
+                things.push(Thing::new(Look::RockFace(index % 2), 9.5 + along, -9.0));
             }
             things
         }
@@ -487,7 +548,7 @@ impl Map {
     /// Objects stand on whatever their neighbours stand on.
     fn is_indoors(&self, column: i32, row: i32) -> bool {
         match self.at(column, row) {
-            b'.' | b'n' | b'J' | b'K' | b'P' | b'l' => true,
+            b'.' | b'n' | b'J' | b'K' | b'P' | b'l' | b'x' => true,
             b'c' | b's' | b'b' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 .iter()
                 .any(|(x, y)| matches!(self.at(column + x, row + y), b'.' | b'n')),
@@ -556,7 +617,7 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
                     let gap = y.rem_euclid(5.0) < 1.0;
                     tone(&WOOD, if gap { 0.4 } else { level })
                 }
-                Stop::Halt | Stop::Yard => {
+                Stop::Halt | Stop::Yard | Stop::Signals => {
                     let tile = (x / 8.0) as i32 + (y / 8.0) as i32;
                     let missing = raster::noise((x / 8.0) as i32, (y / 8.0) as i32) > 0.84;
                     match (missing, tile % 2 == 0) {
@@ -749,7 +810,7 @@ pub fn spawn_stop(
                 for y in -reach.y..=reach.y {
                     let part = MAP_CORNER + cell + IVec2::new(x, y);
                     blocked.insert(part);
-                    if matches!(symbol, b'I' | b'H' | b'W' | b'C') {
+                    if matches!(symbol, b'I' | b'H' | b'W' | b'C' | b'G') {
                         cover.insert(part);
                     }
                 }
@@ -797,6 +858,15 @@ pub fn spawn_stop(
                 }
             }
             b'H' => stand(Look::Tank, IVec2::ONE),
+            b'G' => stand(Look::SignalCabin, IVec2::new(2, 1)),
+            b'f' => {
+                let mast = put(Look::Floodlight);
+                commands.entity(mast).insert(spots::Floodlight);
+            }
+            b'x' => {
+                let switch = put(Look::MainsSwitch);
+                commands.entity(switch).insert(spots::mains());
+            }
             b'Y' => {
                 let mast = put(Look::RadioMast);
                 commands.entity(mast).insert(Soft).insert(Glow {
@@ -1001,13 +1071,14 @@ mod tests {
     fn everything_rich_can_be_reached() {
         for stop in Stop::ALL {
             let map = Map::of(stop);
-            let is_rich = |symbol: u8| b"cswlKPbBpeTWJ".contains(&symbol);
+            let is_rich = |symbol: u8| b"cswlKPbBpeTWJx".contains(&symbol);
             let mut blocked = HashSet::default();
             for (cell, symbol) in map.cells() {
                 let reach = match symbol {
                     b'W' => IVec2::Y,
                     b'C' => IVec2::new(1, 2),
                     b'H' => IVec2::ONE,
+                    b'G' => IVec2::new(2, 1),
                     b' ' | b'=' | b',' | b'.' | b'm' | b'n' | b'J' => continue,
                     _ => IVec2::ZERO,
                 };
