@@ -21,10 +21,11 @@ use crate::{
     own::Own,
     ride::{Late, Ride},
     run::{BENCHES, Belonging, Job, Run, Socket},
+    salvage::Panel,
     strangers::{Breed, new_stranger, spawn_stranger},
     traces::Embers,
     train::{
-        CARS, CRATES, Compartment, Cost, DOOR_Y, FIXTURES, Kind, Place, TRAIN_WIDTH, car_at,
+        CARS, CRATES, Compartment, Cost, DOOR_Y, FIXTURES, Kind, Place, TRAIN_WIDTH, WINDOWS, car_at,
         car_start,
     },
     view::{Glow, Halo, Outlook},
@@ -177,6 +178,21 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
 
 fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
     let start = car_start(car);
+    for (index, y) in WINDOWS.into_iter().enumerate() {
+        commands.spawn((
+            crate::InRun,
+            Panel::new(car * WINDOWS.len() + index),
+            Action::Panelling,
+            Shown {
+                car,
+                when: When::Inside,
+            },
+            Pos::new(0.05, start + y, FLOOR),
+            Layer::Train,
+            Nudge(-14.0),
+            art.sprite(Look::Panelling),
+        ));
+    }
     let origin = Pos::new(0.0, start, 0.0);
     let last = car + 1 == CARS;
     let rimes = |look: Look| Rimes { look, car };

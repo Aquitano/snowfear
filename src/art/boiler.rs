@@ -89,6 +89,17 @@ pub fn steam_valve() -> Model {
     model.outlined()
 }
 
+/// A long lever in a slot on the floor, with a red handle. Whoever sees it knows that it does one thing.
+pub fn throttle() -> Model {
+    Model::new()
+        .cuboid([-3.4, -4.6, 0.0], [3.4, 4.6, 4.0], STEEL)
+        .cuboid([-3.6, -1.2, 0.6], [3.6, 1.2, 4.4], plain(OCHRE).grimy(0.4))
+        .capsule([0.0, 0.0, 4.0], [0.0, -3.0, 28.0], 1.4, plain(IRON))
+        .capsule([-3.0, -3.2, 29.5], [3.0, -3.2, 29.5], 2.0, plain(RED))
+        .shadow([0.0, 0.0], [7.0, 7.0])
+        .outlined()
+}
+
 /// An open box with a place for coal, for boards and for scrap, and a lip that one empties the bag over.
 pub fn stores() -> Model {
     let planks = textured(WOOD, Texture::Planks(2, 4.0));

@@ -258,6 +258,7 @@ pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
     match aboard {
         true if run.fire.awake == 0.0 => Some(Action::Stove),
         true if run.me.is_wounded => Some(Action::Stove),
+        true if run.is_too_late_to_choose() => Some(Action::Lever),
         true if run.is_draughty => Some(Action::Window),
         // Nobody can know where it goes before they have done it once.
         true if run.trips == 0 && !run.me.bag.is_empty() || run.is_bag_full() => {

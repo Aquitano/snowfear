@@ -13,8 +13,9 @@ use crate::{
     journey::{arrives_in, ride_lasts},
     learn::{Perk, Recipe},
     player::{Player, hurt},
-    run::{Journey, LEG_SECONDS, Run, Toll},
+    run::{Fork, Journey, LEG_SECONDS, Loot, Run, Toll},
     sound::{By, Cue, CueAt, by},
+    stops::Stop,
     train::{CARS, Compartment, Cost, Kind, car_at},
 };
 
@@ -120,6 +121,11 @@ const CALMS_IN: f32 = 11.0;
 pub const TOO_HOT: f32 = 0.55;
 pub const ABOUT_TO_BURST: f32 = 0.8;
 const VENT_COSTS: f32 = 5.0;
+/// Pieces of coal that the lever takes, and the share of their heat that is not blown out of the chimney.
+const LEVER_TAKES: u32 = 5;
+const LEVER_KEEPS: f32 = 0.5;
+/// Where the points lead if nobody sets them. Little to find, and little shelter.
+const NOT_CHOSEN: [Stop; 3] = [Stop::Post, Stop::Timber, Stop::Halt];
 
 impl Fire {
     /// Cold since last night.
@@ -397,6 +403,39 @@ impl Run {
         }
     }
 
+    /// All there is, if that is less.
+    pub fn lever_price(&self) -> u32 {
+        self.holds(Loot::Coal).min(LEVER_TAKES)
+    }
+
+    pub fn can_drive_off(&self) -> bool {
+        self.is_docked() && (self.is_burning() || self.lever_price() > 0)
+    }
+
+    /// Throws the coal in at once and leaves, with a low fire and to wherever the points lead.
+    pub fn pull_the_lever(&mut self) -> Stop {
+        for _ in 0..self.lever_price() {
+            self.use_up(Loot::Coal);
+            self.fire.fuel += LEVER_KEEPS * self.gives(true);
+            self.tally.coal_burnt += 1;
+        }
+        self.fire.fuel = self.fire.fuel.min(self.most_fuel());
+        self.fire.notch = Notch::Low;
+        self.fire.awake = FULLY_AWAKE;
+        let here = self.journey;
+        let elsewhere = NOT_CHOSEN
+            .into_iter()
+            .filter(|stop| here != Journey::Docked(*stop));
+        let to = self.rng.choice(elsewhere.collect::<Vec<_>>());
+        let to = to.unwrap_or(NOT_CHOSEN[0]);
+        self.depart(to);
+        self.forks = vec![Fork {
+            stop: to,
+            has_a_queue: false,
+        }];
+        to
+    }
+
     pub fn stove(&self) -> Pos {
         self.belongings
             .iter()
@@ -607,7 +646,7 @@ pub fn burn(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{legacy::Legacy, rival::Phase, stops::Stop};
+    use crate::{legacy::Legacy, rival::Phase};
 
     fn riding(notch: Notch) -> Run {
         let mut run = Run::new(1, Legacy::default());

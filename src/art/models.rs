@@ -456,6 +456,17 @@ pub fn bulkhead(has_window: bool) -> Model {
         .cuboid([-8.0, -4.0, height], [8.0, 0.5, height + 2.0], FROSTED)
 }
 
+/// Boards along the far wall, under a window.
+pub fn panelling() -> Model {
+    Model::new()
+        .cuboid(
+            [0.0, -14.0, 1.0],
+            [1.6, 14.0, 15.0],
+            textured(WOOD, Texture::Planks(2, 4.6)).grimy(0.5),
+        )
+        .cuboid([0.0, -14.4, 14.0], [2.4, 14.4, 16.0], plain(DARK_WOOD))
+}
+
 pub fn gangway() -> Model {
     let bellows = textured(RUBBER, Texture::Folds(4.0)).snowed(0.2);
     Model::new()

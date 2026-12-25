@@ -8,7 +8,7 @@ use crate::{
     blood::{StoveWork, stove_work},
     controls::{Button, Controls},
     effects::{Effects, Gain, Say, spray},
-    feed::{Feeding, Flying, Lands, Mouth, next_piece, throw},
+    feed::{Feeding, Mouth, next_piece},
     fire::{Notch, steam},
     furnish::{ARM, Placing, TOO_COLD},
     goal::{Page, Wish},
@@ -25,6 +25,7 @@ use crate::{
     rival::leap_from,
     room::Item,
     run::{Journey, Loot, Run, Socket, Toll},
+    salvage::PANEL_WOOD,
     sound::{By, Cue, by},
     strangers::Stranger,
     train::{Compartment, Cost, DOOR_Y, Kind, TRAIN_WIDTH},
@@ -59,6 +60,10 @@ pub enum Action {
     Regulator,
     /// Lets the steam out.
     Valve,
+    /// Drives off at once.
+    Lever,
+    /// Boards on the wall that would burn.
+    Panelling,
     /// It stands open and the wind blows in.
     Window,
     /// The switch of a car on the board beside the stove.
@@ -102,9 +107,7 @@ const MEANS: f32 = 0.6;
 const AT_THE_DOOR: f32 = 1.3;
 const BREAK_SECONDS: f32 = 0.8;
 const VENT_SECONDS: f32 = 0.7;
-/// Dust gets rarer with every time, until real coal comes aboard.
-const SCRAPE_SECONDS: f32 = 2.2;
-const MOST_SCRAPE_SECONDS: f32 = 12.0;
+const LEVER_SECONDS: f32 = 0.7;
 /// The valve is only worth a hand once there is some pressure.
 const WORTH_VENTING: f32 = 0.12;
 /// Rounds stamped out of one piece of scrap.
@@ -185,12 +188,8 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::Stove => match stove_work(run, target.thing) {
                 Some(StoveWork::Wound) => Some(Prompt::hold(key, "Burn the wound shut")),
                 Some(StoveWork::Rake) => Some(Prompt::hold(key, "Rake out the fire")),
-                None if is_scraping(run) => {
-                    let label = format!("Scrape coal dust together ({:.0} s)", scraping_takes(run));
-                    Some(Prompt::hold(key, label))
-                }
                 None if !run.can_stoke() => Some(Prompt::refused(key, "The stove is full")),
-                None => Some(Prompt::refused(key, "No coal left")),
+                None => Some(Prompt::refused(key, "No coal and no wood left")),
             },
             Action::Regulator => Some(Prompt::press(
                 key,
@@ -201,6 +200,18 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 },
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
+            Action::Lever => Some(match (run.lever_price(), run.holds(Loot::Coal)) {
+                _ if !run.can_drive_off() => {
+                    Prompt::refused(key, "Drive off at once. Nothing burns")
+                }
+                (0, _) => Prompt::hold(key, "Drive off at once"),
+                (price, coal) if price == coal => {
+                    Prompt::hold(key, format!("Drive off at once: all your coal ({coal})"))
+                }
+                (price, coal) => {
+                    Prompt::hold(key, format!("Drive off at once: {price} of {coal} coal"))
+                }
+            }),
             Action::Window => Some(Prompt::hold(key, "Shut the window")),
             Action::Switch(car) if car >= run.cars_open => {
                 let name = Compartment::of(car).title();
@@ -240,6 +251,9 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                     Some(why) => Prompt::refused(key, why),
                 })
             }
+            Action::RouteTable if run.is_too_late_to_choose() => {
+                Some(Prompt::refused(key, "Too late to choose. Pull the lever"))
+            }
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
             Action::Bench => {
                 let job = target.kind.and_then(|bench| Some((run.job(bench)?, bench)));
@@ -266,6 +280,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 Some(Prompt::hold(key, format!("Empty your bag ({carried})")))
             }
             Action::StepOut => Some(Prompt::press(key, "Step outside")),
+            Action::Panelling => None,
             Action::Plan => Some(Prompt::refused(key, TOO_COLD)),
             Action::Board => Some(Prompt::press(key, "Climb aboard")),
             Action::Belonging => Some(Prompt::press(key, "Look at it")),
@@ -280,6 +295,18 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             "Jump back"
         };
         prompts.push(Prompt::press(Button::Dash, label));
+    }
+    let wood = match target.action {
+        Some(Action::Panelling) => Some(("boards", PANEL_WOOD)),
+        _ => target
+            .thing
+            .and_then(|id| run.belonging(id))
+            .filter(|thing| thing.is_built())
+            .map(|thing| (thing.kind.make().name, thing.kind.wood())),
+    };
+    if let Some((name, wood)) = wood.filter(|(_, wood)| run.is_out_of_coal && *wood > 0) {
+        let label = format!("Break up the {name} ({wood} wood)");
+        prompts.push(Prompt::press(Button::Hit, label));
     }
     if !player.aboard || player.is_threatened {
         return prompts;
@@ -298,15 +325,6 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
     };
     prompts.extend(build.map(|label| Prompt::press(Button::Craft, label)));
     prompts
-}
-
-/// Nothing burns and nothing is left that could.
-fn is_scraping(run: &Run) -> bool {
-    run.coal == 0 && run.wood == 0 && run.fire.fuel < 4.0
-}
-
-fn scraping_takes(run: &Run) -> f32 {
-    (SCRAPE_SECONDS * 2.0_f32.powi(run.scrapes.min(9) as i32)).min(MOST_SCRAPE_SECONDS)
 }
 
 /// What the buttons do while somebody holds something up.
@@ -359,6 +377,8 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Valve => run.fire.pressure > WORTH_VENTING,
         Action::Radiator(car) => car >= run.cars_open,
         Action::Stores => !run.me.bag.is_empty(),
+        Action::Lever => run.is_docked() && run.rival.phase.is_none(),
+        Action::Panelling => run.is_out_of_coal,
         Action::Board | Action::StepOut => run.is_docked() && run.rival.phase.is_none(),
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
@@ -562,6 +582,9 @@ pub fn use_target(
     }
     match action {
         Action::Bench | Action::Press if feeding.is_resting() => {}
+        Action::RouteTable if run.is_too_late_to_choose() => {
+            cues.write(by(Cue::MenuRefuse));
+        }
         Action::Bench | Action::Press | Action::Sickbed
             if stands_still(&run, target.thing).is_some() =>
         {
@@ -681,7 +704,7 @@ fn run_tile(run: &Run, id: u32) -> Vec2 {
         .map_or(Vec2::splat(2.0), |thing| thing.tile())
 }
 
-/// The valve of the boiler, and the dust in the corners of the bunker.
+/// The valve of the boiler, and the lever that drives off at once.
 pub fn work_at_the_boiler(
     mut commands: Commands,
     art: Res<Art>,
@@ -692,76 +715,37 @@ pub fn work_at_the_boiler(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut gains: MessageWriter<Gain>,
-    player: Single<(&mut Player, &Pos, &mut Target)>,
+    player: Single<(&mut Player, &mut Target)>,
 ) {
-    let (mut player, pos, mut target) = player.into_inner();
-    if run.coal > 0 {
-        run.scrapes = 0;
-    }
-    let scrapes = target.action == Some(Action::Stove)
-        && target.mouth.is_none()
-        && stove_work(&run, target.thing).is_none()
-        && is_scraping(&run);
-    let vents = target.action == Some(Action::Valve);
-    if !scrapes && !vents || menu.is_open() {
+    let (mut player, mut target) = player.into_inner();
+    let seconds = match target.action {
+        Some(Action::Valve) => VENT_SECONDS,
+        Some(Action::Lever) if run.can_drive_off() => LEVER_SECONDS,
+        _ => return,
+    };
+    if menu.is_open() {
         return;
     }
     let key = controls.of(Button::Use);
     // A key that is still down from throwing coal in does not open the valve as well.
-    let goes_on = key.just || target.held > 0.0 || scrapes;
-    if !key.held || !goes_on {
+    if !key.held || !key.just && target.held == 0.0 {
         target.held = 0.0;
         return;
     }
     player.reach = 0.2;
-    let seconds = if vents {
-        VENT_SECONDS
-    } else {
-        scraping_takes(&run)
-    };
-    let ticks = |held: f32| (held * 5.0) as u32;
-    let before = ticks(target.held);
     target.held_by = Some(Button::Use);
     target.held += time.delta_secs() / seconds;
-    if scrapes && ticks(target.held) != before {
-        cues.write(by(Cue::Chalk));
-    }
     if target.held < 1.0 {
         return;
     }
     target.held = 0.0;
-    if scrapes {
-        run.scrapes += 1;
-        cues.write(by(Cue::Taken));
-        gains.write(Gain {
-            line: "+1 coal".into(),
-            at: Pos {
-                tile: target.at,
-                height: FLOOR + 6.0,
-            },
-        });
-        // Straight into the fire, or the key would have to come up in between.
-        throw(
-            &mut commands,
-            &art,
-            Flying {
-                loot: Loot::Coal,
-                from: Pos {
-                    height: pos.height + 18.0,
-                    ..*pos
-                },
-                to: Pos {
-                    tile: target.at + Vec2::new(0.0, 0.5),
-                    height: FLOOR + 10.0,
-                },
-                at: 0.0,
-                seconds: 0.2,
-                lands: Lands::In(Mouth::Fire),
-                pitch: 0.75,
-                heat: 0.0,
-            },
-        );
+    if target.action == Some(Action::Lever) {
+        let to = run.pull_the_lever();
+        effects.jolt(9.0);
+        cues.write(by(Cue::WheelTurns));
+        cues.write(by(Cue::FireFlares));
+        cues.write(by(Cue::Whistle));
+        say.write(Say::new(format!("Off. The points lead to {}.", to.name())));
         return;
     }
     run.vent();

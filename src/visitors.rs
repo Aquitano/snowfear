@@ -74,6 +74,11 @@ pub struct Visitors {
 }
 
 impl Run {
+    /// With hands at the windows nobody has the time to choose a way.
+    pub fn is_too_late_to_choose(&self) -> bool {
+        self.is_docked() && self.visitors.near >= Near::AtTheWindows
+    }
+
     /// How fast they come, 1 beside a good fire.
     pub fn draws_visitors(&self) -> f32 {
         if self.is_burning() {
@@ -208,7 +213,10 @@ pub fn come(
         Near::AtTheWindows | Near::Inside => {
             let is_first = next == Near::AtTheWindows;
             if is_first {
-                banner.warn("Hands at the windows", "Drive off. They do not stop.");
+                banner.warn(
+                    "Hands at the windows",
+                    "They do not stop. The lever drives off at once.",
+                );
             }
             // Those who stood and watched, and whoever is still around, go for the door.
             let there = faces.iter().len()

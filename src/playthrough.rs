@@ -10,6 +10,7 @@ use crate::{
     art::{Art, creatures::read_creatures, models::FLOOR},
     bodies::Body,
     choices::Choice,
+    cold::Exposure,
     dread::Face,
     effects::Banner,
     fire::{Fire, Heat, Notch},
@@ -31,6 +32,7 @@ use crate::{
     rime::Crystal,
     rival::{Phase, Rival},
     run::{Belonging, Ending, Journey, Loot, Run, Screen, Socket, Toll},
+    salvage::{PANEL_WOOD, Panel},
     stops::Stop,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, car_start},
@@ -940,25 +942,6 @@ fn whoever_is_killed_falls_bursts_open_and_stays() {
     game.put(Vec2::new(8.0, 4.5), 0.0, false);
     game.wait(0.1);
     assert_eq!(count(&mut game).1, 0, "gone after the ride");
-}
-
-#[test]
-fn scraping_dust_together_brings_the_fire_back() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
-    let mut run = game.run();
-    (run.coal, run.wood) = (0, 0);
-    run.fire = Fire::dead();
-    let stove = run.stove().tile;
-    game.put(stove + Vec2::new(0.4, 1.2), FLOOR, true);
-    game.work(stove, 2.6);
-    game.wait(0.5);
-    assert!(game.run().is_burning());
-    // The next one takes twice as long.
-    game.run().fire.fuel = 0.0;
-    game.work(stove, 2.6);
-    game.wait(0.5);
-    assert!(!game.run().is_burning());
 }
 
 #[test]
@@ -1882,4 +1865,467 @@ fn whoever_hangs_on_outside_falls_off_when_the_train_rolls() {
     let world = game.0.world_mut();
     let mut strangers = world.query::<&Stranger>();
     assert!(strangers.iter(world).all(|other| !other.aboard));
+}
+
+#[test]
+fn the_lever_drives_off_at_once_and_costs_what_it_says() {
+    for coal in [9, 3] {
+        let mut game = Game::at_the_halt();
+        let mut run = game.run();
+        run.coal = coal;
+        run.fire = Fire::burning(30.0);
+        run.visitors.near = Near::AtTheWindows;
+        let table = game.fixture(Action::RouteTable);
+        game.put(Vec2::new(2.6, 1.6), FLOOR, true);
+        game.click(table);
+        assert_eq!(game.open_page(), None, "nobody has the time to choose");
+        let lever = game.fixture(Action::Lever);
+        game.work(lever, 0.9);
+        assert_eq!(game.run().coal, coal.saturating_sub(5));
+        assert_eq!(game.run().fire.notch, Notch::Low);
+        assert!(matches!(game.run().journey, Journey::Leg { .. }));
+        game.wait(2.5);
+        assert!(game.0.world().resource::<Motion>().speed > 0.5, "it rolls");
+    }
+}
+
+/// Nobody is lost as long as something of the train is left.
+#[test]
+fn the_boards_on_the_wall_burn_when_the_coal_is_gone() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let mut run = game.run();
+    (run.coal, run.wood) = (0, 0);
+    run.fire = Fire::dead();
+    let boards = {
+        let world = game.0.world_mut();
+        let mut panels = world.query::<(&Panel, &Pos)>();
+        let mut first = panels.iter(world).filter(|(panel, _)| panel.index == 1);
+        first.next().unwrap().1.tile
+    };
+    let beside = walkable_near(&game.run(), boards).as_vec2() + 0.5;
+    game.put(beside, FLOOR, true);
+    game.wait(0.1);
+    assert!(game.run().has_run_dry);
+    game.aim(boards);
+    game.frame();
+    assert_eq!(game.target_action(), Some(Action::Panelling));
+    game.press(MouseButton::Right, 1.0);
+    game.wait(1.5);
+    assert_eq!(game.run().holds(Loot::Wood), PANEL_WOOD);
+    let stove = game.run().stove().tile;
+    game.put(stove + Vec2::new(0.4, 1.2), FLOOR, true);
+    game.work(stove, 0.5);
+    game.wait(0.5);
+    assert!(game.run().is_burning());
+}
+
+/// Plays a round the way a person does who thinks a little: out for what the fire and the bench need,
+/// back before the cold bites, and on before anybody climbs in.
+struct Bot {
+    game: Game,
+    /// Never leaves the first stop, and fights for it.
+    stays: bool,
+    /// Has been outside so many times at this stop.
+    trips_out: u32,
+    was_aboard: bool,
+    /// What it could not get at.
+    given_up: Vec<Vec2>,
+    at_it_for: f32,
+    report: Vec<String>,
+    since: f32,
+}
+
+/// One decision of the bot.
+const THINKS: f32 = 0.1;
+
+impl Bot {
+    fn new(seed: u64, stays: bool) -> Self {
+        let mut game = Game::at_the_title();
+        game.0.insert_resource(read_creatures());
+        game.run().rng = fastrand::Rng::with_seed(seed);
+        game.tap(KeyCode::Enter);
+        game.wait_until(20.0, |game| game.is_in_control());
+        Self {
+            game,
+            stays,
+            trips_out: 0,
+            was_aboard: true,
+            given_up: Vec::new(),
+            at_it_for: 0.0,
+            report: Vec::new(),
+            since: 0.0,
+        }
+    }
+
+    fn let_go(&mut self) {
+        self.game.keys().release_all();
+        self.game.buttons().release_all();
+    }
+
+    /// Holds down the keys that go this way.
+    fn walk(&mut self, way: Vec2) {
+        if way.length() < 0.05 {
+            return;
+        }
+        use KeyCode::{KeyA, KeyD, KeyS, KeyW};
+        let options: [&[KeyCode]; 8] = [
+            &[KeyW],
+            &[KeyW, KeyD],
+            &[KeyD],
+            &[KeyD, KeyS],
+            &[KeyS],
+            &[KeyS, KeyA],
+            &[KeyA],
+            &[KeyA, KeyW],
+        ];
+        let towards = |keys: &[KeyCode]| {
+            let has = |key: KeyCode| f32::from(u8::from(keys.contains(&key)));
+            let on_screen = Vec2::new(has(KeyD) - has(KeyA), has(KeyW) - has(KeyS));
+            screen_to_tile_direction(on_screen).dot(way.normalize())
+        };
+        let best = options
+            .into_iter()
+            .max_by(|a, b| towards(a).total_cmp(&towards(b)));
+        for key in best.unwrap() {
+            self.game.keys().press(*key);
+        }
+    }
+
+    fn walk_to(&mut self, to: Vec2) -> bool {
+        let (at, aboard) = (self.game.place(), self.game.player().aboard);
+        let way = self.game.0.world().resource::<Ground>().way(at, to, aboard);
+        match way {
+            Some(way) => self.walk(way),
+            None => return false,
+        }
+        true
+    }
+
+    /// Whoever hunts the bot from close by, the nearest first.
+    fn foe(&mut self) -> Option<(Vec2, bool)> {
+        let (at, aboard) = (self.game.place(), self.game.player().aboard);
+        let world = self.game.0.world_mut();
+        let mut strangers = world.query::<(&Stranger, &Pos)>();
+        strangers
+            .iter(world)
+            .filter(|(other, _)| other.aboard == aboard && other.is_hunting())
+            .map(|(other, there)| (there.tile, other.is_open()))
+            .filter(|(there, _)| there.distance(at) < if aboard { 9.0 } else { 6.5 })
+            .min_by(|(a, _), (b, _)| a.distance(at).total_cmp(&b.distance(at)))
+    }
+
+    fn fight(&mut self, foe: Vec2, is_about_to_strike: bool) {
+        let at = self.game.place();
+        let away = foe.distance(at);
+        self.game.aim(foe);
+        let run = self.game.run();
+        let is_loaded = run.me.gun().is_some_and(|held| held.loaded > 0) && run.me.loading == 0.0;
+        let can_load = run.me.gun().is_some() && run.rounds > 0;
+        if is_loaded {
+            self.game.buttons().press(MouseButton::Left);
+        } else if away < 1.7 {
+            self.game.buttons().press(MouseButton::Right);
+        } else if can_load {
+            self.game.keys().press(KeyCode::KeyR);
+        }
+        // Not where the blow lands, and otherwise at arm's length.
+        if is_about_to_strike && away < 2.6 {
+            self.walk((at - foe).perp());
+        } else if away < 1.2 || is_loaded && away < 3.0 {
+            self.walk(at - foe);
+        } else if !is_loaded && !can_load {
+            self.walk_to(foe);
+        }
+    }
+
+    /// Makes what there is enough for. The pages are tested elsewhere.
+    fn make_things(&mut self) {
+        let mut run = self.game.run();
+        for (kind, place) in [
+            (Kind::Workbench, Place::new(0, 3)),
+            (Kind::Press, Place::new(0, 6)),
+        ] {
+            let cost = kind.make().cost;
+            let is_next = kind == Kind::Workbench || run.has_made(Recipe::Coat);
+            let is_paid = run.wood >= cost.wood && run.scrap >= cost.scrap;
+            if run.belongings.iter().all(|it| it.kind != kind) && is_next && is_paid {
+                run.wood -= cost.wood;
+                run.scrap -= cost.scrap;
+                run.settle(kind, place, cost);
+            }
+        }
+        for recipe in [
+            Recipe::Nailer,
+            Recipe::Coat,
+            Recipe::Tin,
+            Recipe::Scattergun,
+            Recipe::Edge,
+        ] {
+            let cost = recipe.cost();
+            let is_open = run.known.contains(&recipe) && !run.has_made(recipe);
+            if !is_open || !run.has_built(Kind::Workbench) {
+                continue;
+            }
+            if run.wood >= cost.wood && run.scrap >= cost.scrap {
+                run.wood -= cost.wood;
+                run.scrap -= cost.scrap;
+                run.finish_recipe(recipe);
+                run.rounds += if recipe.gun().is_some() { 24 } else { 0 };
+            }
+            break;
+        }
+        if run.has_built(Kind::Press) && run.rounds < 40 && run.scrap > 2 {
+            run.scrap -= 1;
+            run.rounds += 6;
+        }
+        if run.lessons > 0 {
+            run.lessons -= 1;
+            run.perks.push(crate::learn::Perk::Skin);
+        }
+        *self.game.0.world_mut().resource_mut::<Menu>() = Menu::default();
+    }
+
+    /// Goes to something in the train and holds the left button on it.
+    fn work_on(&mut self, at: Vec2, from: Vec2) {
+        self.game.aim(at);
+        if self.game.place().distance(from) > 0.4 {
+            self.walk_to(from);
+        }
+        if self.game.place().distance(at) < 2.2 {
+            self.game.buttons().press(MouseButton::Left);
+        }
+    }
+
+    /// The heap that is worth the walk most.
+    fn next_heap(&mut self) -> Option<Vec2> {
+        let at = self.game.place();
+        let needs_coal = self.game.run().holds(Loot::Coal) < 9;
+        let given_up = self.given_up.clone();
+        let world = self.game.0.world_mut();
+        let mut rich = world.query::<(&Rich, &Pos)>();
+        rich.iter(world)
+            .filter(|(_, there)| there.tile.x < 26.0 && !given_up.contains(&there.tile))
+            .filter(|(heap, _)| !matches!(heap.kind, RichKind::Tree | RichKind::Door))
+            .map(|(heap, there)| {
+                let coal = heap.yields.iter().filter(|it| **it == Loot::Coal).count() as f32;
+                let rest = heap.yields.len() as f32 - coal;
+                let worth = rest + coal * if needs_coal { 3.0 } else { 0.6 };
+                (there.tile, there.tile.distance(at) + 4.0 - 2.5 * worth)
+            })
+            .min_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(tile, _)| tile)
+    }
+
+    fn outside(&mut self) {
+        let at = self.game.place();
+        let door = Vec2::new(4.8, 7.4);
+        let cold = {
+            let world = self.game.0.world_mut();
+            world.query::<&Exposure>().single(world).unwrap().per_second
+        };
+        let run = self.game.run();
+        // The way home, with something to spare.
+        let home = (at.distance(door) * 1.5 + 3.0) / run.walking_speed() * -cold;
+        let is_enough = run.me.warmth < home + 18.0 || run.is_bag_full();
+        let has_to_go = run.visitors.near >= Near::Calling;
+        if let Some((foe, strikes)) = self.foe().filter(|_| !has_to_go) {
+            return self.fight(foe, strikes);
+        }
+        let heap = self.next_heap().filter(|_| !is_enough && !has_to_go);
+        let Some(heap) = heap else {
+            self.game.aim(door);
+            if at.distance(door) > 0.6 {
+                self.walk_to(door);
+            } else {
+                self.game.click(Vec2::new(4.3, 7.0));
+            }
+            return;
+        };
+        self.game.aim(heap);
+        if at.distance(heap) > 1.6 {
+            self.at_it_for += THINKS;
+            if !self.walk_to(heap) || self.at_it_for > 14.0 {
+                self.given_up.push(heap);
+                self.at_it_for = 0.0;
+            }
+            return;
+        }
+        self.at_it_for += THINKS / 3.0;
+        if self.at_it_for > 14.0 {
+            self.given_up.push(heap);
+        }
+        self.game.buttons().press(MouseButton::Left);
+    }
+
+    /// Everything that can be done aboard. Says whether there was something.
+    fn inside(&mut self) -> bool {
+        if let Some((foe, strikes)) = self.foe() {
+            self.fight(foe, strikes);
+            return true;
+        }
+        let face = {
+            let world = self.game.0.world_mut();
+            let mut faces = world.query::<(&Face, &Pos)>();
+            faces.iter(world).map(|(_, at)| at.tile).next()
+        };
+        if let Some(face) = face {
+            self.game.aim(face);
+            self.walk_to(Vec2::new(0.9, face.y + 0.45));
+            if self.game.place().distance(face) < 1.9 {
+                self.game.buttons().press(MouseButton::Right);
+            }
+            return true;
+        }
+        self.make_things();
+        let stove = self.game.run().stove().tile;
+        let by_the_stove = Vec2::new(1.5, 1.9);
+        let run = self.game.run();
+        let has_fuel = run.holds(Loot::Coal) > 0 || !run.is_burning() && run.holds(Loot::Wood) > 0;
+        let wants = if run.is_docked() { 14.0 } else { 26.0 };
+        if run.me.is_wounded && run.is_burning() || has_fuel && run.fire.fuel < wants {
+            self.work_on(stove, by_the_stove);
+            return true;
+        }
+        if run.is_draughty {
+            let window = self.game.fixture(Action::Window);
+            self.work_on(window, Vec2::new(1.0, window.y));
+            return true;
+        }
+        if !run.me.bag.is_empty() {
+            let stores = self.game.fixture(Action::Stores);
+            self.work_on(stores, Vec2::new(2.6, 7.4));
+            return true;
+        }
+        if run.warmth_share() < 92.0 && run.is_burning() {
+            self.walk_to(by_the_stove);
+            return true;
+        }
+        false
+    }
+
+    fn drive_off(&mut self) {
+        let run = self.game.run();
+        let is_ready = run.fire.fuel > 34.0 || run.holds(Loot::Coal) == 0;
+        if run.is_too_late_to_choose() {
+            let lever = self.game.fixture(Action::Lever);
+            return self.work_on(lever, Vec2::new(2.6, 1.6));
+        }
+        if !is_ready {
+            let stove = self.game.run().stove().tile;
+            return self.work_on(stove, Vec2::new(1.5, 1.9));
+        }
+        self.note("leaves");
+        let mut run = self.game.run();
+        let fork = run.forks[0];
+        run.depart(fork.stop);
+        run.forks = vec![fork];
+        self.trips_out = 0;
+        self.given_up.clear();
+    }
+
+    fn note(&mut self, what: &str) {
+        let (since, run) = (self.since, self.game.run());
+        let line = format!(
+            "{since:5.0} s  {what:9} stop {}  out {}  warmth {:3.0}  fuel {:3.0}  coal {:2} wood {:2} scrap {:2} rounds {:3}  {:?} visitors {:?}",
+            run.trips,
+            self.trips_out,
+            run.me.warmth,
+            run.fire.fuel,
+            run.coal,
+            run.wood,
+            run.scrap,
+            run.rounds,
+            run.me.gun().map(|held| held.gun),
+            run.visitors.near,
+        );
+        self.report.push(line);
+    }
+
+    fn think(&mut self) {
+        self.let_go();
+        self.since += THINKS;
+        let is_aboard = self.game.player().aboard;
+        if is_aboard != self.was_aboard {
+            self.was_aboard = is_aboard;
+            self.trips_out += u32::from(!is_aboard);
+            self.at_it_for = 0.0;
+            self.note(if is_aboard { "comes in" } else { "goes out" });
+        }
+        if !is_aboard {
+            self.outside();
+        } else if self.game.run().is_docked() {
+            if self.inside() {
+                return;
+            }
+            let run = self.game.run();
+            let has_enough = run.holds(Loot::Coal) >= 6 && self.trips_out >= 2;
+            let is_called = run.visitors.near >= Near::Calling;
+            if self.stays {
+                // Out again as long as nobody is at the door.
+                if is_called && run.holds(Loot::Coal) + run.holds(Loot::Wood) > 0 {
+                    return;
+                }
+            } else if has_enough || is_called || self.trips_out >= 4 {
+                return self.drive_off();
+            }
+            let door = self.game.fixture(Action::StepOut);
+            self.work_on(door, Vec2::new(3.2, 7.2));
+        } else {
+            let mut run = self.game.run();
+            // It runs from the other train and turns the fire down before the boiler goes.
+            run.fire.notch = match run.rival.is_heard() && run.rival.is_hunting() {
+                true if run.fire.pressure < 0.7 => Notch::Full,
+                _ => Notch::Normal,
+            };
+            self.inside();
+        }
+    }
+
+    /// Until so many stops lie behind or it is dead. Says how long that took.
+    fn play(&mut self, stops: u32, at_most: f32) -> f32 {
+        while self.since < at_most {
+            self.think();
+            self.game.wait(THINKS);
+            let run = self.game.run();
+            if run.ending.is_some() || run.trips >= stops && run.is_docked() {
+                break;
+            }
+        }
+        let ending = self.game.run().ending;
+        let tolls = self.game.run().worst_tolls();
+        self.note(&format!("{ending:?} {tolls:?}"));
+        self.since
+    }
+}
+
+/// `cargo test bots -- --ignored --nocapture` shows how rounds go.
+#[test]
+#[ignore = "a report to read, not a check"]
+fn how_the_bots_fare() {
+    let all: Vec<u64> = (0..12).collect();
+    // The computer has other things to do as well.
+    let rounds = all.chunks(4).flat_map(|some| {
+        let threads: Vec<_> = some
+            .iter()
+            .map(|index| (index / 2, index % 2 == 1))
+            .map(|(seed, stays)| {
+                std::thread::spawn(move || {
+                    let mut bot = Bot::new(seed, stays);
+                    let seconds = bot.play(5, 1800.0);
+                    let run = bot.game.run();
+                    let end = format!("{seconds:4.0} s, {} stops, {:?}", run.trips, run.ending);
+                    (seed, stays, end, bot.report)
+                })
+            })
+            .collect();
+        threads.into_iter().map(|it| it.join().unwrap())
+    });
+    for (seed, stays, end, report) in rounds.collect::<Vec<_>>() {
+        let who = if stays { "stays" } else { "careful" };
+        println!("== {who} {seed}: {end}");
+        if seed < 2 {
+            println!("{}", report.join("\n"));
+        }
+    }
 }

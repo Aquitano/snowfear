@@ -39,6 +39,7 @@ mod rime;
 mod rival;
 mod room;
 mod run;
+mod salvage;
 mod scenery;
 mod sickbed;
 mod sky;
@@ -281,6 +282,7 @@ fn rules(app: &mut App) {
                     draught::throw_open,
                     draught::blow,
                     draught::beat,
+                    salvage::run_dry,
                     fire::burn,
                     sickbed::wake_up,
                     cold::feel_the_cold,
@@ -307,6 +309,7 @@ fn rules(app: &mut App) {
                     room::spill_light,
                     room::set_levers,
                     room::rime_over,
+                    salvage::show_what_burns,
                     intro::light_the_engine,
                 )
                     .chain(),

@@ -228,6 +228,10 @@ pub enum Look {
     Moulds,
     CoalCrate,
     IceMound,
+    /// Drives off at once.
+    Throttle,
+    /// The boards under a window.
+    Panelling,
     Gun(Gun),
     /// Something that is only drawn so far.
     Plan(Planned),
@@ -566,6 +570,8 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Bar, boiler::bar()),
         (Look::Tin, boiler::tin()),
         (Look::SteamValve, boiler::steam_valve()),
+        (Look::Throttle, boiler::throttle()),
+        (Look::Panelling, panelling()),
         (Look::Scorch, scorch()),
     ];
     models.extend(Notch::ALL.map(|notch| (Look::Regulator(notch), boiler::regulator(notch))));

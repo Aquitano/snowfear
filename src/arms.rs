@@ -14,12 +14,13 @@ use crate::{
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos, project},
     learn::{Perk, Recipe},
-    loot::{Chance, Rich, strike},
+    loot::{Chance, Rich, drop_loot, strike},
     menu::Menu,
     mouse::Aim,
     player::{Player, direction_index, hurt},
     room::Item as Standing,
-    run::{Run, Toll},
+    run::{Loot, Run, Toll},
+    salvage::{PANEL_WOOD, Panel},
     sound::{By, Cue, CueAt, by},
     strangers::{BLACK_BLOOD, Stranger},
     train::{Kind, TRAIN_WIDTH},
@@ -349,7 +350,7 @@ pub fn swing(
     mut strangers: Query<(&mut Stranger, &Pos)>,
     mut faces: Query<(&mut Face, &Pos)>,
     mut rich: Query<(Entity, &mut Rich, &Pos)>,
-    items: Query<&Standing>,
+    (items, mut panels): (Query<&Standing>, Query<&mut Panel>),
 ) {
     let (mut player, pos, target) = player.into_inner();
     let is_able = player.swing == 0.0
@@ -461,8 +462,23 @@ pub fn swing(
         from,
         on_this_side,
     );
-    let is_calm = !foe_is_near && run.rival.phase.is_none();
-    let may_break = player.aboard && by_right && is_calm && !has_hit && run.may_destroy();
+    // Whoever has no coal breaks up what they have, whoever comes.
+    let is_calm = !foe_is_near && run.rival.phase.is_none() && run.may_destroy();
+    let may_break = player.aboard && by_right && !has_hit && (is_calm || run.is_out_of_coal);
+    let mut pieces = Vec::new();
+    let panel = target.entity.filter(|_| may_break);
+    if let Some(entity) = panel
+        && let Ok(mut panel) = panels.get_mut(entity)
+    {
+        cues.write(by(Cue::HitsWood));
+        effects.jolt(2.0);
+        if panel.strike() {
+            commands.entity(entity).despawn();
+            run.panels_gone += 1;
+            cues.write(by(Cue::Breaks));
+            pieces = vec![Loot::Wood; PANEL_WOOD as usize];
+        }
+    }
     let item = target.entity.and_then(|entity| items.get(entity).ok());
     let is_solid =
         |item: &&Standing| item.fake || run.belonging(item.id).is_some_and(|it| it.is_built());
@@ -476,13 +492,20 @@ pub fn swing(
             run.flush_out();
             cues.write(by(Cue::CopyRises));
             say.write(Say::new(format!("The {} moves.", item.kind.make().name)));
-        } else if run.crack(item.id) {
-            if run.is_frozen(item.id) || run.copy_of(item.id).is_some() {
-                run.flush_out();
+        } else {
+            let is_haunted = run.is_frozen(item.id) || run.copy_of(item.id).is_some();
+            if let Some(good) = run.break_up(item.id) {
+                if is_haunted {
+                    run.flush_out();
+                }
+                pieces = good;
+                cues.write(by(Cue::LostBelonging));
+                say.write(Say::new(format!("It was your {}.", item.kind.make().name)));
             }
-            cues.write(by(Cue::LostBelonging));
-            say.write(Say::new(format!("It was your {}.", item.kind.make().name)));
         }
+    }
+    for loot in pieces {
+        drop_loot(&mut commands, &art, &mut chance, loot, target.at, None);
     }
 }
 

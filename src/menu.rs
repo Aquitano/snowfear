@@ -556,6 +556,11 @@ pub fn use_menu(
         return;
     }
     let rows = menu.rows(&run);
+    let is_too_late = kind == MenuKind::Routes && run.is_too_late_to_choose();
+    if is_too_late {
+        menu.kind = None;
+        return;
+    }
     if rows.is_empty() {
         // Somebody who has put up everything still gets to see that.
         if !is_craft {

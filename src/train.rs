@@ -520,6 +520,15 @@ impl Kind {
         }
     }
 
+    /// Pieces of wood that come out of it when somebody breaks it up.
+    pub fn wood(self) -> u32 {
+        match self {
+            Kind::Chair | Kind::Pears => 2,
+            Kind::Lake | Kind::Portrait | Kind::Clock | Kind::Toy | Kind::Coat => 1,
+            _ => self.make().cost.wood,
+        }
+    }
+
     /// What somebody in front of it does with a click.
     pub fn action(self) -> Action {
         match self {
@@ -687,6 +696,8 @@ pub static FIXTURES: &[Fixture] = &[
         0.08,
         Action::Regulator,
     ),
+    // Between the regulator and the route table.
+    on_a_wall(0, Look::Throttle, 2.9, 0.3, Action::Lever),
     on_a_wall(0, Look::SteamValve, 0.08, 1.75, Action::Valve),
     on_the_board(1),
     on_the_board(2),

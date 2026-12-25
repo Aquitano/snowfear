@@ -318,8 +318,12 @@ pub struct Run {
     /// Things to learn that have not been chosen yet.
     pub lessons: u32,
     pub cards: Vec<Card>,
-    /// How many times in a row dust had to do instead of coal.
-    pub scrapes: u32,
+    /// There is no coal, and no wood was left either when it went.
+    pub is_out_of_coal: bool,
+    /// That has happened before in this round.
+    pub has_run_dry: bool,
+    /// Boards on the walls that somebody has burnt.
+    pub panels_gone: usize,
     pub ending: Option<Ending>,
     /// Something else writes on the ticket in the corner.
     pub is_lied_to: bool,
@@ -381,7 +385,9 @@ impl Run {
             // Whoever has been here before remembers something.
             lessons: u32::from(legacy.rounds > 0),
             cards: Vec::new(),
-            scrapes: 0,
+            is_out_of_coal: false,
+            has_run_dry: false,
+            panels_gone: 0,
             ending: None,
             is_lied_to: false,
             is_draughty: false,
