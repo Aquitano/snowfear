@@ -2701,6 +2701,8 @@ fn everything_can_be_tried_out() {
         let there = game.0.world().resource::<Ground>().stop;
         assert_eq!(there, Some(stop), "the map of that stop");
     }
+    // Without a fire and without furniture there is nothing it could hide in.
+    take(&mut game, Page, Try::Supplies);
     take(&mut game, TryEvent, Try::Haunt);
     take(&mut game, TryEvent, Try::Rider);
     let fires = |game: &mut Game| {
