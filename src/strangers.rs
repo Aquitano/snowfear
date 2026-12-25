@@ -241,7 +241,7 @@ pub struct Stranger {
     /// How much of it one sees, less while it stands between the player and the picture.
     solid: f32,
     has_called: bool,
-    /// Seconds for which it stands still while somebody looks at it.
+    /// Seconds for which it stands still, unless somebody hits it.
     stares: f32,
     /// What it wants to take apart in the train, by its number.
     prey: Option<u32>,
@@ -488,7 +488,8 @@ fn something_to_break(run: &Run, rng: &mut fastrand::Rng) -> Option<u32> {
     let wanted = |thing: &&Belonging| match thing.kind {
         Kind::Watchdog if thing.is_built() => 4,
         Kind::Stove if run.is_burning() => 2,
-        Kind::Workbench | Kind::Press | Kind::Stand if thing.is_built() => 2,
+        kind if kind.home().is_some() && thing.is_built() => 2,
+        Kind::Workbench if thing.is_built() => 2,
         _ => 0,
     };
     let things = run
@@ -713,7 +714,7 @@ pub fn hunt(
         if other.flinch > 0.0 {
             other.stares = 0.0;
         }
-        if other.stares > 0.0 && sees && is_looked_at(&player, at.tile, pos.tile) {
+        if other.stares > 0.0 {
             other.stares -= dt;
             other.facing = towards;
             continue;

@@ -1,5 +1,6 @@
 //! The fire: how long it lasts, how hard it burns, and what happens when that is too much. It gives
-//! warmth, light and speed, so everything that needs one of them asks here.
+//! warmth, light and speed, so everything that needs one of them asks here. Each car behind the first
+//! one takes its share, or it freezes.
 
 use bevy::prelude::*;
 
@@ -14,7 +15,7 @@ use crate::{
     player::{Player, hurt},
     run::{Journey, LEG_SECONDS, Run, Toll},
     sound::{By, Cue, CueAt, by},
-    train::{CARS, Cost, Kind, car_at},
+    train::{CARS, Compartment, Cost, Kind, car_at},
 };
 
 /// How far the regulator is open.
@@ -65,11 +66,19 @@ impl Notch {
     }
 }
 
-/// What a car gets from the fire.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Feed {
-    pub heating: bool,
-    pub lamps: bool,
+/// How a car stands with the cold. The switches on the board show it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Heat {
+    /// Under the ice, and nobody has won it yet.
+    Sealed,
+    /// Won, but no heat gets there.
+    Frozen,
+    Thawing,
+    Warm,
+}
+
+impl Heat {
+    pub const ALL: [Heat; 4] = [Heat::Sealed, Heat::Frozen, Heat::Thawing, Heat::Warm];
 }
 
 #[derive(Clone, Debug)]
@@ -81,7 +90,6 @@ pub struct Fire {
     pub pressure: f32,
     /// Seconds the boiler has been under steam. Goes back down once the fire is out.
     pub awake: f32,
-    pub feeds: [Feed; CARS],
 }
 
 /// Seconds after the first coal until each of these wakes.
@@ -96,12 +104,15 @@ const BETTER_HOLDS: f32 = 110.0;
 const COAL_GIVES: f32 = 15.0;
 const WOOD_GIVES: f32 = 5.0;
 /// The train stands and only has to stay warm.
-const AT_A_STOP: f32 = 0.2;
+const AT_A_STOP: f32 = 0.3;
 /// An open window makes it burn this many times as fast.
 const DRAUGHT_BURNS: f32 = 2.0;
-/// What the heating and the lamps of another car add.
-const HEATING_BURNS: f32 = 0.2;
-const LAMPS_BURN: f32 = 0.12;
+/// What each car behind the first one adds with its lamps, and with the better boiler.
+const CAR_BURNS: f32 = 0.3;
+const CAR_BURNS_BETTER: f32 = 0.15;
+/// Seconds in which a car is free of ice, and in which it is full of it again.
+const THAWS_IN: f32 = 20.0;
+const FREEZES_IN: f32 = 40.0;
 const BUILDS_UP_IN: f32 = 26.0;
 const CALMS_IN: f32 = 11.0;
 pub const TOO_HOT: f32 = 0.55;
@@ -116,10 +127,6 @@ impl Fire {
             notch: Notch::Normal,
             pressure: 0.0,
             awake: 0.0,
-            feeds: [Feed {
-                heating: true,
-                lamps: true,
-            }; CARS],
         }
     }
 
@@ -180,12 +187,18 @@ impl Run {
 
     /// Seconds of fuel that go in a second, standing at a stop or under way.
     fn burn_rate(&self, stands: bool) -> f32 {
-        let cars: f32 = self.fire.feeds[1..self.cars_open.max(1)]
-            .iter()
-            .map(|feed| {
-                f32::from(feed.heating) * HEATING_BURNS + f32::from(feed.lamps) * LAMPS_BURN
-            })
-            .sum();
+        let heated = (1..self.cars_open).filter(|car| self.heating[*car]);
+        self.burn_rate_with(heated.count(), stands)
+    }
+
+    /// The same with so many cars switched on behind the first one.
+    fn burn_rate_with(&self, heated: usize, stands: bool) -> f32 {
+        let each = if self.has_made(Recipe::Stove) {
+            CAR_BURNS_BETTER
+        } else {
+            CAR_BURNS
+        };
+        let cars = heated as f32 * each;
         let eaten = match self.haunt() {
             Some(Haunt::Fire { .. }) => 2.0,
             _ => 1.0,
@@ -224,6 +237,12 @@ impl Run {
         seconds * self.burn_rate(false)
     }
 
+    /// Pieces of coal that one car eats on a whole ride.
+    pub fn coal_for_a_car(&self) -> f32 {
+        let more = self.burn_rate_with(1, false) - self.burn_rate_with(0, false);
+        more * ride_lasts(self.fire.notch) / self.gives(true)
+    }
+
     /// What one piece of coal gives.
     pub fn fuel_in_a_coal(&self) -> f32 {
         self.gives(true)
@@ -258,19 +277,67 @@ impl Run {
         self.tally.coal_burnt += u32::from(is_coal);
     }
 
+    fn is_switched_on(&self, car: usize) -> bool {
+        car < self.cars_open && self.heating[car]
+    }
+
+    /// Whether heat comes out of the pipes of a car. It can still be full of ice.
+    pub fn is_fed(&self, car: usize) -> bool {
+        self.is_burning() && self.fire.awake > WARMTH_AFTER && self.is_switched_on(car)
+    }
+
+    /// Whether a car is warm, so that people and stations can work in it.
     pub fn is_heated(&self, car: usize) -> bool {
-        self.is_burning()
-            && self.fire.awake > WARMTH_AFTER
-            && self.fire.feeds.get(car).is_some_and(|feed| feed.heating)
+        self.is_fed(car) && self.ice[car] == 0.0
     }
 
     pub fn is_lit(&self, car: usize) -> bool {
-        self.fire.lights_lamps() && self.fire.feeds.get(car).is_some_and(|feed| feed.lamps)
+        self.fire.lights_lamps() && self.is_switched_on(car)
+    }
+
+    pub fn heat(&self, car: usize) -> Heat {
+        match self.is_fed(car) {
+            _ if car >= self.cars_open => Heat::Sealed,
+            false => Heat::Frozen,
+            true if self.ice[car] > 0.0 => Heat::Thawing,
+            true => Heat::Warm,
+        }
+    }
+
+    /// Why a station in a car stands still. Nothing if it does not.
+    pub fn why_it_stands_still(&self, car: usize) -> Option<String> {
+        let name = Compartment::of(car).title();
+        match self.heat(car) {
+            Heat::Warm => None,
+            // Hands can work beside a stove that has gone out.
+            Heat::Frozen if car == 0 => None,
+            Heat::Sealed => Some("Under the ice. Its radiator comes first.".into()),
+            Heat::Frozen if !self.is_burning() => Some("No heat. The fire is out.".into()),
+            Heat::Frozen => Some(format!(
+                "Frozen. The {name} is switched off beside the stove."
+            )),
+            Heat::Thawing => Some(format!(
+                "Not yet. It thaws for {:.0} more seconds.",
+                (self.ice[car] * THAWS_IN).ceil()
+            )),
+        }
+    }
+
+    fn thaw_and_freeze(&mut self, dt: f32) {
+        for car in 1..CARS {
+            let change = if self.is_fed(car) {
+                -dt / THAWS_IN
+            } else {
+                dt / FREEZES_IN
+            };
+            self.ice[car] = (self.ice[car] + change).clamp(0.0, 1.0);
+        }
     }
 
     /// Lets the fire burn for a moment and tells everything that came of it.
     pub fn burn(&mut self, dt: f32) -> Vec<FireNews> {
         let mut news = Vec::new();
+        self.thaw_and_freeze(dt);
         let was_burning = self.is_burning();
         self.fire.fuel = (self.fire.fuel - self.burn_rate(self.only_stays_warm()) * dt).max(0.0);
         if was_burning && !self.is_burning() {
@@ -553,7 +620,7 @@ mod tests {
     #[test]
     fn the_display_tells_the_truth() {
         let mut run = riding(Notch::Normal);
-        run.cars_open = 2;
+        run.win_car();
         let promised = run.fire_lasts();
         let mut passed = 0.0;
         while run.is_burning() {
@@ -575,15 +642,36 @@ mod tests {
     #[test]
     fn switching_a_car_off_saves_coal_and_leaves_it_cold_and_dark() {
         let mut run = riding(Notch::Normal);
-        run.cars_open = 2;
+        run.win_car();
+        run.ice[1] = 0.0;
+        assert_eq!(run.heat(1), Heat::Warm);
         let before = run.fire_lasts();
-        run.fire.feeds[1] = Feed {
-            heating: false,
-            lamps: false,
-        };
-        assert!(run.fire_lasts() > before);
+        run.heating[1] = false;
+        assert!(run.fire_lasts() > before * 1.2);
         assert!(run.is_cold_in(1) && !run.is_cold_in(0));
         assert!(!run.is_lit(1) && run.is_lit(0));
+    }
+
+    #[test]
+    fn a_car_thaws_in_twenty_seconds_and_freezes_in_forty() {
+        let mut run = riding(Notch::Low);
+        run.win_car();
+        run.ice[1] = 1.0;
+        let seconds_until = |run: &mut Run, heat: Heat, ice: f32| {
+            let mut passed = 0.0_f32;
+            while run.heat(1) != heat || run.ice[1] != ice {
+                run.fire.fuel = 50.0;
+                run.burn(0.05);
+                passed += 0.05;
+            }
+            passed
+        };
+        let thaws = seconds_until(&mut run, Heat::Warm, 0.0);
+        assert!((thaws - 20.0).abs() < 0.2, "{thaws}");
+        run.heating[1] = false;
+        assert!(run.is_cold_in(1), "its station stands still at once");
+        let freezes = seconds_until(&mut run, Heat::Frozen, 1.0);
+        assert!((freezes - 40.0).abs() < 0.2, "{freezes}");
     }
 
     #[test]

@@ -1083,9 +1083,13 @@ pub fn show_panels(
             Panel::Bag => !run.me.bag.is_empty() && !is_reading,
             Panel::Stores => own.player.aboard && !is_reading,
             // Before the first stop nobody has seen wood or scrap.
-            Panel::Goal => run.goal.is_some() && (run.trips > 0 || run.is_docked()) && !is_reading,
-            Panel::Ready => run.goal.is_some_and(|wish| wish.is_affordable(&run)),
-            Panel::Pieces(index) => run.goal.is_some_and(|wish| wish.pieces(&run)[*index].2 > 0),
+            Panel::Goal => {
+                run.ticket().is_some() && (run.trips > 0 || run.is_docked()) && !is_reading
+            }
+            Panel::Ready => run.ticket().is_some_and(|wish| wish.is_affordable(&run)),
+            Panel::Pieces(index) => run
+                .ticket()
+                .is_some_and(|wish| wish.pieces(&run)[*index].2 > 0),
             Panel::Weapon => is_awake && !is_reading && run.me.slots.iter().any(Option::is_some),
             Panel::Slot(slot) => {
                 if let Some(mut plate) = plate {
@@ -1207,11 +1211,11 @@ pub fn write_readouts(
             }
             Readout::Store(index) => [run.coal, run.wood, run.scrap][index].to_string(),
             Readout::Level => format!("Level {}", run.level),
-            Readout::Goal => run.goal.map_or(String::new(), |wish| wish.name(&run)),
+            Readout::Goal => run.ticket().map_or(String::new(), |wish| wish.name(&run)),
             Readout::Ready => run
-                .goal
+                .ticket()
                 .map_or(String::new(), |wish| wish.ready(&run).into()),
-            Readout::Pieces(index) => run.goal.map_or(String::new(), |wish| {
+            Readout::Pieces(index) => run.ticket().map_or(String::new(), |wish| {
                 let (_, there, cost) = wish.pieces(&run)[index];
                 format!("{there}/{cost}")
             }),
@@ -1298,7 +1302,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
             "The stove was still burning. You sat beside it.\nThe frost had started somewhere else."
         }
         Ending::Frozen => {
-            "You sit down in the snow. A train stops for you.\nSomebody in it needs a coat."
+            "You sit down and feel warm. A train stops for you.\nSomebody in it needs a coat."
         }
         Ending::Killed => "They carry what is left to the engine.\nThere is a free seat.",
         Ending::CarriedOff => {
@@ -1471,7 +1475,7 @@ pub fn show_icons(
     for (icon, mut picture, mut node) in &mut icons {
         let wanted = match *icon {
             Icon::Slot(slot) => run.me.slots[slot].map(icons::Icon::from),
-            Icon::Goal => run.goal.map(|wish| wish.icon()),
+            Icon::Goal => run.ticket().map(|wish| wish.icon(&run)),
         };
         show(&mut node, wanted.is_some());
         let image = wanted.map_or_else(default, |icon| art.icon(icon));

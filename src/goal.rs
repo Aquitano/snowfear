@@ -6,7 +6,7 @@ use crate::{
     interact::Action,
     learn::Recipe,
     run::{Journey, Loot, Run, Socket},
-    train::{CARS, Cost, Kind},
+    train::{Cost, Kind},
 };
 
 /// Something that can be laid out.
@@ -15,7 +15,7 @@ pub enum Wish {
     Build(Kind),
     Make(Recipe),
     /// The next car.
-    Door,
+    Car,
 }
 
 /// A row on the page of things to make.
@@ -24,8 +24,13 @@ pub enum Entry {
     Wish(Wish),
     /// Brought home and not put anywhere yet.
     Found(Kind),
-    /// Stands in the train and can be moved.
-    Standing(u32),
+}
+
+/// What one puts up with one's own hands, and what is made at a station.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Page {
+    Build,
+    Station(Kind),
 }
 
 /// The page has its rows in these groups, in this order.
@@ -35,17 +40,15 @@ pub enum Group {
     Machines,
     Weapons,
     Gear,
-    Standing,
 }
 
 impl Group {
     pub fn title(self) -> &'static str {
         match self {
             Group::Found => "Found",
-            Group::Machines => "Machines",
-            Group::Weapons => "Weapons",
+            Group::Machines => "For the train",
+            Group::Weapons => "Guns",
             Group::Gear => "Parts and gear",
-            Group::Standing => "Stands in the train",
         }
     }
 }
@@ -54,8 +57,7 @@ impl Entry {
     pub fn group(self) -> Group {
         match self {
             Entry::Found(_) => Group::Found,
-            Entry::Wish(Wish::Build(_) | Wish::Door) => Group::Machines,
-            Entry::Standing(_) => Group::Standing,
+            Entry::Wish(Wish::Build(_) | Wish::Car) => Group::Machines,
             Entry::Wish(Wish::Make(recipe)) if recipe.gun().is_some() => Group::Weapons,
             Entry::Wish(Wish::Make(_)) => Group::Gear,
         }
@@ -67,7 +69,7 @@ impl Wish {
         match self {
             Wish::Build(kind) => kind.make().title.into(),
             Wish::Make(recipe) => recipe.name().into(),
-            Wish::Door => format!("Open car {}", (run.cars_open + 1).min(CARS)),
+            Wish::Car => run.next_car().map_or("", |car| car.title()).into(),
         }
     }
 
@@ -75,7 +77,7 @@ impl Wish {
         match self {
             Wish::Build(kind) => kind.make().about,
             Wish::Make(recipe) => recipe.about(),
-            Wish::Door => "More room, and whatever is behind the door.",
+            Wish::Car => "Its radiator breaks the ice.",
         }
     }
 
@@ -83,7 +85,7 @@ impl Wish {
         match self {
             Wish::Build(kind) => kind.make().cost,
             Wish::Make(recipe) => recipe.cost(),
-            Wish::Door => run.door_cost(),
+            Wish::Car => run.next_car().map_or(Cost::default(), |car| car.price()),
         }
     }
 
@@ -93,17 +95,24 @@ impl Wish {
             Wish::Build(_) if run.plan_to_draw().is_none() => "Throw the pieces in.",
             Wish::Build(_) => "Enough. Lay it out in the train.",
             Wish::Make(_) if self.paid(run) != Cost::default() => "Throw the pieces in.",
-            Wish::Make(recipe) if recipe.bench() == Kind::Stand => "Go to the gun vice.",
-            Wish::Make(_) => "Go to the workbench.",
-            Wish::Door => "Go to its door.",
+            Wish::Make(recipe) => match recipe.bench() {
+                Kind::Stand => "Go to the gun vice.",
+                Kind::Forge => "Go to the forge.",
+                _ => "Go to the workbench.",
+            },
+            Wish::Car => "Fill its radiator.",
         }
     }
 
-    pub fn icon(self) -> Icon {
+    pub fn icon(self, run: &Run) -> Icon {
         match self {
             Wish::Build(kind) => kind.icon(),
             Wish::Make(recipe) => recipe.icon(),
-            Wish::Door => Icon::Door,
+            // What one gets in there.
+            Wish::Car => run
+                .next_car()
+                .and_then(|car| car.stations().first())
+                .map_or(Icon::Stove, |(kind, _)| kind.icon()),
         }
     }
 
@@ -119,7 +128,7 @@ impl Wish {
                 .job(recipe.bench())
                 .filter(|job| job.recipe == recipe)
                 .map_or(Cost::default(), |job| job.paid),
-            Wish::Door => run.door_paid,
+            Wish::Car => run.radiator_paid,
         }
     }
 
@@ -145,6 +154,11 @@ impl Wish {
 }
 
 impl Run {
+    /// What the ticket in the corner shows: what is laid out, or else the next car.
+    pub fn ticket(&self) -> Option<Wish> {
+        self.goal.or(self.next_car().map(|_| Wish::Car))
+    }
+
     /// The thing for the train that comes next, as long as nobody has drawn it.
     pub fn plan_to_draw(&self) -> Option<Kind> {
         match self.goal {
@@ -172,58 +186,40 @@ impl Run {
         self.goal = jobs.chain(plans).find(|other| *other != wish);
     }
 
-    /// The bench a recipe needs, if it does not stand in the train yet.
-    pub fn missing_bench(&self, recipe: Recipe) -> Option<Kind> {
-        let bench = recipe.bench();
-        (!self.has_built(bench)).then_some(bench)
-    }
-
-    /// Everything the player knows how to get and does not have yet, what is new first.
-    pub fn wishes(&self) -> Vec<Wish> {
-        let builds = self
-            .plans
-            .iter()
-            .filter(|kind| **kind == Kind::Watchdog || !self.has_built(**kind))
-            .map(|kind| Wish::Build(*kind));
+    /// What can be made there, or put up by hand, what is new first.
+    pub fn wishes(&self, page: Page) -> Vec<Wish> {
+        let is_needed = |kind: &Kind| *kind == Kind::Watchdog || !self.has_built(*kind);
+        let builds: &[Kind] = match page {
+            Page::Build => &[Kind::Workbench, Kind::Stool, Kind::Table],
+            Page::Station(Kind::Forge) => &[Kind::Watchdog],
+            Page::Station(_) => &[],
+        };
+        let builds = builds.iter().copied().filter(is_needed).map(Wish::Build);
         let makes = self
             .known
             .iter()
-            .filter(|recipe| self.can_use(**recipe))
+            .filter(|recipe| page == Page::Station(recipe.bench()) && self.can_use(**recipe))
             .map(|recipe| Wish::Make(*recipe));
-        let door = (self.cars_open < CARS && self.has_built(Kind::Workbench)).then_some(Wish::Door);
-        let mut wishes: Vec<Wish> = builds.chain(door).chain(makes).collect();
+        let mut wishes: Vec<Wish> = makes.chain(builds).collect();
         wishes.sort_by_key(|wish| !self.is_new(*wish));
         wishes
     }
 
-    /// All that is on the page, group by group.
-    pub fn entries(&self) -> Vec<Entry> {
+    /// All that is on a page, group by group.
+    pub fn entries(&self, page: Page) -> Vec<Entry> {
         let found = self.unpacked.iter().map(|kind| Entry::Found(*kind));
-        let standing = self
-            .belongings
-            .iter()
-            .filter(|thing| thing.is_built() && thing.kind != Kind::Stove)
-            .map(|thing| Entry::Standing(thing.id));
         let mut entries: Vec<Entry> = found
-            .chain(self.wishes().into_iter().map(Entry::Wish))
-            .chain(standing)
+            .filter(|_| page == Page::Build)
+            .chain(self.wishes(page).into_iter().map(Entry::Wish))
             .collect();
         entries.sort_by_key(|entry| entry.group());
         entries
     }
 
-    pub fn first_of(&self, group: Group) -> usize {
-        let entries = self.entries();
-        let first = |wanted: Group| entries.iter().position(|entry| entry.group() == wanted);
-        first(group)
-            .or_else(|| first(Group::Gear))
-            .unwrap_or_default()
-    }
-
     /// Where somebody begins to read: what they have found, or what is laid out.
-    pub fn first_entry(&self) -> usize {
+    pub fn first_entry(&self, page: Page) -> usize {
         let goal = self.goal.map(Entry::Wish);
-        let entries = self.entries();
+        let entries = self.entries(page);
         match entries.first() {
             Some(Entry::Found(_)) => 0,
             _ => entries
@@ -238,8 +234,8 @@ impl Run {
         !self.seen.contains(&wish)
     }
 
-    pub fn see_wishes(&mut self) {
-        for wish in self.wishes() {
+    pub fn see_wishes(&mut self, page: Page) {
+        for wish in self.wishes(page) {
             if self.is_new(wish) {
                 self.seen.push(wish);
             }
@@ -275,7 +271,7 @@ pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::legacy::Legacy;
+    use crate::{arms::Gun, legacy::Legacy, run::BENCHES};
 
     #[test]
     fn a_goal_counts_what_is_carried_stored_and_paid() {
@@ -301,11 +297,12 @@ mod tests {
     #[test]
     fn what_was_just_learnt_is_on_top_until_it_has_been_seen() {
         let mut run = Run::new(1, Legacy::default());
-        assert!(!run.wishes().into_iter().any(|wish| run.is_new(wish)));
-        run.known.push(Recipe::Scattergun);
-        assert_eq!(run.wishes()[0], Wish::Make(Recipe::Scattergun));
-        run.see_wishes();
-        assert_ne!(run.wishes()[0], Wish::Make(Recipe::Scattergun));
+        let page = Page::Station(Kind::Workbench);
+        assert!(!run.wishes(page).into_iter().any(|wish| run.is_new(wish)));
+        run.take_flares(1);
+        assert_eq!(run.wishes(page)[0], Wish::Make(Recipe::Flares));
+        run.see_wishes(page);
+        assert_ne!(run.wishes(page)[0], Wish::Make(Recipe::Flares));
     }
 
     #[test]
@@ -316,8 +313,31 @@ mod tests {
         assert_eq!(run.goal, Some(Wish::Make(Recipe::Drum)));
         run.reach_goal(Wish::Make(Recipe::Drum));
         assert_eq!(run.goal, Some(Wish::Make(Recipe::Nailer)));
-        run.jobs = [None; 2];
+        run.jobs = [None; BENCHES.len()];
         run.reach_goal(Wish::Make(Recipe::Nailer));
         assert_eq!(run.goal, None);
+        assert_eq!(run.ticket(), Some(Wish::Car), "and then the next car");
+    }
+
+    #[test]
+    fn each_page_has_only_what_belongs_there() {
+        let mut run = Run::new(1, Legacy::default());
+        run.unpacked = vec![Kind::Chair];
+        run.take_gun(Gun::Nailer);
+        while run.win_car().is_some() {}
+        for entry in run.entries(Page::Build) {
+            let is_for_the_hands = matches!(entry, Entry::Found(_) | Entry::Wish(Wish::Build(_)));
+            assert!(is_for_the_hands, "{entry:?}");
+        }
+        for bench in BENCHES {
+            let entries = run.entries(Page::Station(bench));
+            assert!(!entries.is_empty(), "{bench:?}");
+            let is_elsewhere = |entry: &Entry| match entry {
+                Entry::Wish(Wish::Make(recipe)) => recipe.bench() != bench,
+                Entry::Wish(Wish::Build(kind)) => (*kind, bench) != (Kind::Watchdog, Kind::Forge),
+                _ => true,
+            };
+            assert!(!entries.iter().any(is_elsewhere), "{bench:?}");
+        }
     }
 }

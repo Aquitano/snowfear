@@ -1,5 +1,6 @@
 mod arsenal;
 mod boiler;
+mod cars;
 pub mod creatures;
 mod district;
 pub mod figures;
@@ -19,12 +20,13 @@ use bevy::{prelude::*, sprite::Anchor, sprite::SpriteAlphaMode};
 
 use crate::{
     arms::{Gun, Part as Fitting},
-    fire::Notch,
-    iso,
+    fire::{Heat, Notch},
+    intro, iso,
     relief::Footprints,
+    room::RIME,
     run::Run,
     stops::{self, Stop, paint_ground},
-    train::{Kind, TRAIN_CARS},
+    train::{Compartment, FIXTURES, FOUND, Kind},
     wardrobe::Skin,
 };
 use creatures::{Creature, Guise};
@@ -67,9 +69,7 @@ pub enum Look {
     /// The side door from inside and from outside. Never drawn, only pointed at.
     Doorstep,
     SideDoor,
-    CarDoor,
-    Frost,
-    CarShell,
+    CarShell(Compartment),
     CarLip,
     LastCarLip,
     Bulkhead,
@@ -81,7 +81,6 @@ pub enum Look {
         number: u8,
         lit: bool,
     },
-    LockedCar,
     Engine {
         plough: bool,
     },
@@ -211,8 +210,22 @@ pub enum Look {
     TunnelMouth(Part),
     Regulator(Notch),
     SteamValve,
-    HeatingSwitch(bool),
-    LampSwitch(bool),
+    /// On the board beside the stove.
+    CarSwitch(Compartment, Heat),
+    /// Cold iron, and the same with the heat in it.
+    Radiator,
+    HotRadiator,
+    Sickbed,
+    Trolley,
+    Cabinet,
+    CoatStand,
+    PaddedCoat,
+    GunRack,
+    Forge,
+    Anvil,
+    Moulds,
+    CoalCrate,
+    IceMound,
     Gun(Gun),
     /// Something that is only drawn so far.
     Plan(Planned),
@@ -241,7 +254,16 @@ pub enum Planned {
 
 impl Planned {
     fn all() -> impl Iterator<Item = Self> {
-        let kinds = [Kind::Workbench, Kind::Press, Kind::Stand, Kind::Watchdog];
+        let kinds = [
+            Kind::Workbench,
+            Kind::Stool,
+            Kind::Table,
+            Kind::Press,
+            Kind::Stand,
+            Kind::Sickbed,
+            Kind::Forge,
+            Kind::Watchdog,
+        ];
         kinds
             .map(Planned::Thing)
             .into_iter()
@@ -297,7 +319,11 @@ enum Paint {
 }
 
 #[derive(Resource)]
-pub struct Art(HashMap<Look, Picture>);
+pub struct Art {
+    pictures: HashMap<Look, Picture>,
+    /// What stands in the cars that freeze, with so many steps of ice on it.
+    rimed: HashMap<(Look, u8), Picture>,
+}
 
 impl Art {
     /// Pictures without anything on them, for tests.
@@ -339,15 +365,18 @@ impl Art {
             size: Vec2::ONE,
             paint: Paint::Solid,
         };
-        Self(looks.map(|look| (look, blank.clone())).collect())
+        Self {
+            pictures: looks.map(|look| (look, blank.clone())).collect(),
+            rimed: HashMap::new(),
+        }
     }
 
     pub fn has(&self, look: Look) -> bool {
-        self.0.contains_key(&look)
+        self.pictures.contains_key(&look)
     }
 
     pub fn image(&self, look: Look) -> Handle<Image> {
-        self.0[&look].image.clone()
+        self.pictures[&look].image.clone()
     }
 
     pub fn icon(&self, icon: Icon) -> Handle<Image> {
@@ -356,11 +385,20 @@ impl Art {
 
     /// In pixels of the world.
     pub fn size(&self, look: Look) -> Vec2 {
-        self.0[&look].size
+        self.pictures[&look].size
     }
 
     pub fn sprite(&self, look: Look) -> (Sprite, Anchor) {
-        let picture = &self.0[&look];
+        Self::shown(&self.pictures[&look])
+    }
+
+    /// The same with so many steps of ice on it.
+    pub fn rimed(&self, look: Look, steps: u8) -> (Sprite, Anchor) {
+        let picture = self.rimed.get(&(look, steps));
+        Self::shown(picture.unwrap_or(&self.pictures[&look]))
+    }
+
+    fn shown(picture: &Picture) -> (Sprite, Anchor) {
         (
             Sprite {
                 alpha_mode: match picture.paint {
@@ -375,7 +413,7 @@ impl Art {
 
     /// The lower part of a picture, for something that grows from the floor up.
     pub fn lower_part(&self, look: Look, share: f32) -> (Sprite, Anchor) {
-        let Picture { origin, size, .. } = self.0[&look];
+        let Picture { origin, size, .. } = self.pictures[&look];
         let height = (size.y * share).round().clamp(1.0, size.y);
         let hidden = size.y - height;
         let (mut sprite, _) = self.sprite(look);
@@ -388,7 +426,7 @@ impl Art {
     /// The area a picture covers around the place of its entity, with y upwards. Its sides are
     /// left out, since most things are narrow there.
     pub fn bounds(&self, look: Look) -> Rect {
-        let Picture { origin, size, .. } = self.0[&look];
+        let Picture { origin, size, .. } = self.pictures[&look];
         let margin = size.x * 0.18;
         Rect::new(
             margin - origin.x,
@@ -434,9 +472,6 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Bunk, bunk()),
         (Look::RouteTable, route_table()),
         (Look::Workbench, workbench()),
-        (Look::CarDoor, car_door()),
-        (Look::Frost, frost()),
-        (Look::CarShell, car_shell()),
         (Look::CarLip, car_lip(true)),
         (Look::LastCarLip, car_lip(false)),
         (Look::Bulkhead, bulkhead(false)),
@@ -445,7 +480,6 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Shutter(1), shutter(1)),
         (Look::Shutter(2), shutter(2)),
         (Look::Gangway, gangway()),
-        (Look::LockedCar, hull::locked_car()),
         (Look::Engine { plough: false }, hull::engine(false)),
         (Look::Engine { plough: true }, hull::engine(true)),
         (Look::Mast, wilds::mast()),
@@ -533,11 +567,28 @@ fn all_models() -> Vec<(Look, Model)> {
     ];
     models.extend(Notch::ALL.map(|notch| (Look::Regulator(notch), boiler::regulator(notch))));
     models.extend(Fitting::ALL.map(|part| (Look::Fitting(part), boiler::fitting(part))));
-    for is_on in [false, true] {
-        models.push((Look::HeatingSwitch(is_on), boiler::heating_switch(is_on)));
-        models.push((Look::LampSwitch(is_on), boiler::lamp_switch(is_on)));
+    for car in Compartment::ALL {
+        models.push((Look::CarShell(car), car_shell(car)));
+        for heat in Heat::ALL {
+            models.push((Look::CarSwitch(car, heat), cars::car_switch(car, heat)));
+        }
     }
-    for number in 1..=TRAIN_CARS {
+    models.extend([
+        (Look::Radiator, cars::radiator(false)),
+        (Look::HotRadiator, cars::radiator(true)),
+        (Look::Sickbed, cars::sickbed()),
+        (Look::Trolley, cars::trolley()),
+        (Look::Cabinet, cars::cabinet()),
+        (Look::CoatStand, cars::coat_stand()),
+        (Look::PaddedCoat, cars::padded_coat()),
+        (Look::GunRack, cars::gun_rack()),
+        (Look::Forge, cars::forge(true)),
+        (Look::Anvil, cars::anvil()),
+        (Look::Moulds, cars::moulds()),
+        (Look::CoalCrate, cars::coal_crate()),
+        (Look::IceMound, cars::ice_mound()),
+    ]);
+    for number in 1..=intro::CARS as u8 {
         for lit in [false, true] {
             models.push((
                 Look::ClosedCar { number, lit },
@@ -581,6 +632,37 @@ fn all_models() -> Vec<(Look, Model)> {
     models
 }
 
+/// Everything that can be under ice, and whether it is a thing of its own and not a part of the room.
+fn all_that_rimes() -> impl Iterator<Item = (Look, bool)> {
+    let rooms = Compartment::ALL.map(Look::CarShell).into_iter().chain([
+        Look::CarLip,
+        Look::LastCarLip,
+        Look::Bulkhead,
+        Look::BulkheadWindow,
+        Look::Gangway,
+    ]);
+    let built = [
+        Kind::Workbench,
+        Kind::Stool,
+        Kind::Table,
+        Kind::Press,
+        Kind::Stand,
+        Kind::Sickbed,
+        Kind::Forge,
+        Kind::Watchdog,
+    ];
+    let kinds = built.into_iter().chain(FOUND);
+    let things = FIXTURES
+        .iter()
+        .filter(|fixture| fixture.car == 1 || fixture.car > 1 && fixture.look != Look::Radiator)
+        .map(|fixture| fixture.look)
+        .chain(kinds.map(|kind| kind.make().look))
+        .chain([Look::CoalCrate, Look::HotRadiator, creatures::FROZEN]);
+    rooms
+        .map(|look| (look, false))
+        .chain(things.map(|look| (look, true)))
+}
+
 #[cfg(test)]
 const GUISES: [Option<Guise>; 3] = [None, Some(Guise::Double), Some(Guise::Driver)];
 
@@ -609,7 +691,7 @@ pub fn draw_crew(
         (mine, Some(Guise::Double)),
         (other, Some(Guise::Driver)),
     ];
-    art.0.retain(|look, _| match look {
+    art.pictures.retain(|look, _| match look {
         Look::Figure { skin, guise, .. } => crew.contains(&(*skin, *guise)),
         Look::Carried { skin, .. } => run.skins.contains(skin),
         _ => true,
@@ -648,7 +730,7 @@ pub fn draw_crew(
                 }
                 Half::Body(_) => {}
             }
-            art.0.insert(look, picture);
+            art.pictures.insert(look, picture);
         }
         if guise == Some(Guise::Double) {
             continue;
@@ -661,7 +743,7 @@ pub fn draw_crew(
                 direction: held.direction,
             };
             let picture = drawn((held.image, held.origin), &mut images);
-            art.0.insert(look, picture);
+            art.pictures.insert(look, picture);
         }
     }
 }
@@ -710,8 +792,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         let id = add(look, model.draw());
         // The cut that shows the inside of the train is not there for the light.
         let walls = match look {
-            Look::CarShell | Look::ClosedCar { .. } => car_walls(),
-            Look::LockedCar => hull::locked_walls(),
+            Look::CarShell(_) | Look::ClosedCar { .. } => car_walls(),
             _ => model,
         };
         footprints.insert(id, walls.footprint());
@@ -763,7 +844,26 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         };
         pictures.insert(Look::Plan(planned), plan);
     }
-    commands.insert_resource(Art(pictures));
+    let mut rimed = HashMap::new();
+    // Nothing glows under the ice.
+    let cold_forge = cars::forge(false).draw();
+    for (look, stands_alone) in all_that_rimes() {
+        let whole = &pictures[&look];
+        for steps in 1..=RIME {
+            let share = f32::from(steps) / f32::from(RIME);
+            let bare = match look {
+                Look::Forge => Some((&cold_forge.0, cold_forge.1)),
+                _ => images.get(&whole.image).map(|image| (image, whole.origin)),
+            };
+            let Some(bare) = bare else { continue };
+            let picture = drawn(cars::rimed(bare, share, stands_alone), &mut images);
+            if let Some(footprint) = footprints.get(&whole.image.id()).cloned() {
+                footprints.insert(picture.image.id(), footprint);
+            }
+            rimed.insert((look, steps), picture);
+        }
+    }
+    commands.insert_resource(Art { pictures, rimed });
     commands.insert_resource(footprints);
 }
 

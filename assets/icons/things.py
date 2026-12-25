@@ -116,16 +116,17 @@ def jacket(icon, ramp, tones):
     return icon
 
 
-def fur_coat(icon):
-    jacket(icon, "jacket", (5, 4, 2))
-    for y in (13, 17):
-        icon.line("jacket", 1, (7, y), (16, y))
-    icon.poly("fur", 3, (5, 4), (8, 1), (15, 1), (18, 4), (17, 8), (13, 12), (11, 12), (6, 8))
-    icon.poly("fur", 1, (13, 11), (17, 8), (18, 4), (16, 3), (14, 7))
-    icon.poly("k", 0, (9, 3), (14, 3), (12, 8), (11, 8))
-    icon.rect("fur", 3, 5, 20, 18, 22).rect("fur", 1, 13, 20, 18, 22)
-    icon.rect("fur", 3, 1, 15, 4, 17).rect("fur", 1, 19, 15, 22, 17)
-    return icon.dots("fur", 4, (6, 4), (8, 2), (10, 1), (6, 6), (6, 20), (9, 20), (2, 15)).dots("fur", 1, (8, 22), (11, 22), (8, 9))
+def padded_coat(icon):
+    jacket(icon, "gold", (3, 2, 1))
+    for y in (9, 12, 18, 21):
+        icon.line("gold", 0, (7, y), (16, y))
+    for x, y in ((2, 11), (2, 14), (19, 11), (19, 14)):
+        icon.line("gold", 0, (x, y), (x + 2, y))
+    icon.poly("fur", 3, (6, 4), (9, 2), (14, 2), (17, 4), (14, 7), (9, 7)).poly("k", 0, (10, 3), (13, 3), (12, 6), (11, 6))
+    icon.rect("timber", 1, 6, 15, 17, 16).rect("scale", 3, 11, 15, 12, 16)
+    for x in (8, 13):
+        icon.rect("iron", 3, x, 9, x + 2, 13).line("iron", 4, (x, 9), (x + 2, 9)).line("iron", 1, (x + 2, 10), (x + 2, 13))
+    return icon
 
 
 def conductors_coat(icon):
@@ -250,14 +251,39 @@ def watchdog(icon):
     return icon.rect("frost", 3, 10, 2, 12, 3).dots("frost", 1, (9, 2), (9, 3)).rect("scale", 1, 4, 9, 5, 10)
 
 
-def door(icon):
-    icon.rect("iron", 1, 4, 1, 19, 22).rect("iron", 2, 5, 2, 17, 21).rect("iron", 3, 5, 2, 7, 21).line("iron", 4, (5, 2), (17, 2)).line("iron", 4, (5, 2), (5, 21))
-    icon.rect("k", 0, 8, 4, 15, 8).rect("frost", 0, 9, 5, 14, 7).line("frost", 2, (9, 7), (11, 5)).dots("frost", 3, (10, 5))
-    icon.ball("gold", (4, 3, 2, 1), 12, 14, 4).ball("iron", (1, 1), 12, 14, 2.6)
-    icon.line("gold", 3, (12, 11), (12, 17)).line("gold", 3, (9, 14), (15, 14)).dots("gold", 4, (12, 14))
-    for y in (3, 20):
-        icon.dots("scale", 2, (6, y), (17, y))
-    return icon.rect("scale", 1, 13, 19, 16, 20).dots("scale", 1, (7, 11), (17, 10))
+def stool(icon):
+    for x0, y0, x1, y1, tone in ((7, 11, 4, 20, 2), (16, 11, 19, 20, 0), (12, 13, 12, 22, 1)):
+        icon.line("timber", tone, (x0, y0), (x1, y1), wide=2)
+    icon.line("timber", 1, (6, 16), (17, 16))
+    icon.ball("timber", (1, 1, 0), 12, 10, 9, 4.4).ball("timber", (3, 3, 2), 12, 8, 9, 4.2)
+    return icon.line("timber", 1, (6, 9), (14, 11)).line("timber", 1, (8, 6), (17, 8))
+
+
+def table(icon):
+    for x, y in ((2, 18), (12, 22), (20, 18)):
+        icon.rect("timber", 1, x, y - 8, x + 1, y).line("timber", 0, (x + 1, y - 8), (x + 1, y))
+    icon.box("timber", (3, 1, 0), 12, 15, 10, 9, 2)
+    icon.line("timber", 2, (5, 8), (14, 12)).line("timber", 2, (9, 6), (18, 10))
+    icon.poly("wrap", 4, (9, 8), (12, 6), (16, 8), (13, 10)).line("wrap", 1, (11, 8), (13, 9))
+    icon.rect("teal", 4, 6, 4, 9, 8).line("frost", 2, (6, 4), (6, 8)).line("teal", 1, (9, 5), (9, 8)).line("k", 0, (7, 4), (8, 4))
+    return icon
+
+
+def sickbed(icon):
+    icon.poly("frost", 2, (14, 1), (22, 5), (22, 14), (14, 10)).line("frost", 3, (14, 1), (22, 5)).line("frost", 1, (22, 6), (22, 14))
+    icon.line("iron", 2, (2, 16), (2, 21)).line("iron", 3, (8, 19), (8, 22)).line("iron", 1, (21, 14), (21, 18))
+    icon.box("frost", (3, 2, 1), 8, 20, 6, 14, 4)
+    icon.poly("navy", 4, (2, 13), (8, 16), (16, 12), (10, 9)).poly("navy", 3, (2, 13), (8, 16), (8, 19), (2, 16)).poly("navy", 2, (8, 16), (16, 12), (16, 15), (8, 19))
+    icon.rect("red", 1, 18, 4, 19, 10).poly("red", 1, (16, 5), (21, 7), (21, 9), (16, 7)).line("ember", 1, (18, 4), (18, 9))
+    return icon.line("frost", 3, (10, 9), (16, 12))
+
+
+def forge(icon):
+    icon.poly("iron", 2, (5, 1), (13, 1), (13, 5), (20, 9), (20, 11), (3, 11), (3, 9), (5, 6)).poly("iron", 3, (5, 1), (8, 1), (8, 6), (5, 10), (3, 10), (5, 6)).line("gold", 3, (3, 11), (20, 11))
+    icon.rect("iron", 1, 4, 12, 5, 15).rect("iron", 0, 18, 12, 19, 15)
+    icon.rect("red", 0, 3, 16, 20, 22).line("red", 1, (3, 16), (20, 16)).line("k", 0, (3, 19), (20, 19)).dots("k", 0, (7, 17), (7, 18), (14, 17), (14, 18), (10, 20), (10, 21), (17, 20), (17, 21), (4, 20), (4, 21))
+    icon.poly("ember", 0, (6, 15), (8, 12), (12, 13), (15, 12), (17, 15)).poly("ember", 2, (8, 15), (10, 13), (12, 14), (14, 13), (15, 15))
+    return icon.line("ember", 4, (10, 15), (13, 15)).dots("ember", 4, (11, 14)).dots("ember", 3, (9, 11), (14, 10))
 
 
 # ---- what lies out there ----------------------------------------------------------------------------
@@ -457,14 +483,6 @@ def heart(icon, ramp, tones, x=0, y=0):
     return icon.line(ramp, light, (x + 4, y + 9), (x + 4, y + 6)).line(ramp, light, (x + 4, y + 6), (x + 7, y + 4))
 
 
-def second_heart(icon):
-    heart(icon, "gore", (1, 3, 4))
-    icon.poly("ember", 1, (12, 16), (8, 11), (9, 8), (12, 10), (15, 8), (16, 11)).poly("ember", 2, (12, 14), (9, 11), (10, 9), (12, 11), (14, 9), (15, 11))
-    icon.dots("ember", 4, (12, 12), (11, 11), (12, 13)).dots("ember", 3, (13, 11), (13, 12), (10, 10))
-    icon.tube("iron", (4, 2), 9, 1, 9, 4).tube("iron", (3, 1), 15, 1, 15, 4)
-    return icon.line("k", 0, (6, 13), (9, 16)).line("wrap", 4, (6, 15), (8, 13)).line("wrap", 4, (8, 17), (10, 15))
-
-
 def cold_nerves(icon):
     icon.poly("dead", 4, (1, 12), (6, 7), (12, 5), (18, 7), (22, 12), (18, 17), (12, 19), (6, 17)).poly("dead", 2, (12, 19), (18, 17), (22, 12), (18, 14), (12, 17), (6, 16))
     icon.ball("frost", (2, 1, 0), 12, 12, 5.4).ball("k", (0, 0), 12, 12, 2.6).dots("frost", 3, (10, 9), (9, 10), (10, 10))
@@ -485,9 +503,9 @@ def scavenger(icon):
 THINGS = {
     draw.__name__: draw
     for draw in (
-        coal, wood, scrap, rounds, drum, barrel, hot, spike, fur_coat, boots, tin,
-        flare, sharp_bar, stove, better_stove, workbench, press, gun_vice, watchdog, door, picture, portrait,
+        coal, wood, scrap, rounds, drum, barrel, hot, spike, padded_coat, boots, tin,
+        flare, sharp_bar, stove, better_stove, workbench, stool, table, press, gun_vice, sickbed, forge, watchdog, picture, portrait,
         radio, cactus, clock, lantern, conductors_coat, chair, pears, toy, thick_skin, long_legs, fur_lining, deep_pockets,
-        stoker, heavy_hands, butcher, warm_blood, quick_fingers, slip_through, greed, second_heart, cold_nerves, scavenger,
+        stoker, heavy_hands, butcher, warm_blood, quick_fingers, slip_through, greed, cold_nerves, scavenger,
     )
 }  # fmt: skip

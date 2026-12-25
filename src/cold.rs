@@ -4,7 +4,8 @@ use bevy::prelude::*;
 
 use crate::{
     country::chill,
-    effects::Say,
+    effects::{Banner, Say},
+    fire::Heat,
     ground::Ground,
     iso::Pos,
     journey::Motion,
@@ -13,7 +14,7 @@ use crate::{
     run::{Ending, Journey, Run, Toll},
     sky::daylight,
     sound::{By, Cue, by},
-    train::car_at,
+    train::{CARS, Compartment, car_at},
 };
 
 /// Lost each second in the open, by day. It is what ends a trip outside, after a bit less than a
@@ -23,7 +24,7 @@ const NIGHT_COLD: f32 = 1.3;
 const STORM_COLD: f32 = 1.5;
 const SHELTERED_COLD: f32 = 0.6;
 const LINED_COLD: f32 = 0.7;
-const COAT_COLD: f32 = 0.75;
+const COAT_COLD: f32 = 0.67;
 /// How long the tin stays warm, and what the cold can do to somebody who carries it.
 pub const TIN_LASTS: f32 = 25.0;
 const TIN_COLD: f32 = 0.5;
@@ -33,12 +34,12 @@ const WARM_UP_IN_DANGER: f32 = 1.2;
 /// The wind between the two trains takes nearly all that the stove gives, so what a meeting costs is
 /// still felt when it is over.
 const WARM_UP_BESIDE: f32 = 0.1;
-/// In the train without a fire.
-const UNHEATED_PER_SECOND: f32 = 0.8;
 /// A wound does not let anybody get warm, not even aboard.
 const BLEEDS_PER_SECOND: f32 = 0.7;
 /// How much colder the open is with one.
 const WOUND_CHILLS: f32 = 1.8;
+/// How near a radiator already warms somebody while its car still thaws, in tiles.
+const BY_THE_RADIATOR: f32 = 2.2;
 
 /// How much more the cold takes in the dark.
 pub fn by_night(hour: f32) -> f32 {
@@ -60,6 +61,8 @@ pub enum Air {
     Aboard,
     /// In the train, but the fire is out or something draws the warmth away.
     Unheated,
+    /// Among the ice of a car that no heat has reached yet.
+    Frozen,
     ByAFire,
     /// Inside a ruin, out of the wind.
     Sheltered,
@@ -100,6 +103,8 @@ pub struct Exposure {
     pub ticks: u32,
     /// The worst stage so far, so that each one is announced once.
     worst: Stage,
+    /// Frozen cars somebody has set foot in.
+    been_in: [bool; CARS],
 }
 
 pub fn feel_the_cold(
@@ -109,6 +114,7 @@ pub fn feel_the_cold(
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
+    mut banner: ResMut<Banner>,
     player: Single<(&Player, &Pos, &mut Exposure)>,
     fires: Query<(&Pos, &Warms)>,
 ) {
@@ -122,17 +128,39 @@ pub fn feel_the_cold(
         _ => 1.0,
     };
     let only_if = |holds: bool, factor: f32| if holds { factor } else { 1.0 };
+    let shields = LINED_COLD.powi(run.count(Perk::Coat) as i32)
+        * only_if(run.has_made(Recipe::Coat), COAT_COLD)
+        * only_if(run.me.tin > 0.0, TIN_COLD)
+        * only_if(run.me.is_wounded, WOUND_CHILLS);
     if player.aboard {
         let car = car_at(pos.tile.y);
-        let is_cold = run.is_cold_in(car);
+        let place = Compartment::of(car);
+        let ice = run.ice[place.car()];
+        let is_by_the_radiator =
+            run.is_fed(car) && place.radiator().tile.distance(pos.tile) < BY_THE_RADIATOR;
+        let is_cold = run.is_cold_in(car) && !(is_by_the_radiator && ice > 0.0);
         exposure.is_drained = run.is_heated(car) && run.is_drained(car);
-        exposure.air = if is_cold { Air::Unheated } else { Air::Aboard };
+        exposure.air = match is_cold {
+            true if ice > 0.0 => Air::Frozen,
+            true => Air::Unheated,
+            false => Air::Aboard,
+        };
+        if exposure.air == Air::Frozen {
+            run.me.tin = (run.me.tin - dt).max(0.0);
+            let is_new = run.heat(car) == Heat::Sealed && !exposure.been_in[place.car()];
+            // The name would lie on the distance of the other train.
+            if is_new && run.rival.distance().is_none() {
+                exposure.been_in[place.car()] = true;
+                banner.name_place(place.title(), place.about());
+            }
+        }
+        let unheated = Compartment::Living.cold();
         exposure.per_second = match (is_cold, run.me.is_wounded) {
-            (true, _) => -UNHEATED_PER_SECOND,
+            (true, _) if ice > 0.0 => -unheated.lerp(place.cold(), ice) * shields,
+            (true, _) => -unheated,
             (_, true) => -BLEEDS_PER_SECOND,
             _ if run.rival.phase.is_some() => WARM_UP_BESIDE,
             _ if player.is_threatened => WARM_UP_IN_DANGER,
-            _ if run.has_made(Recipe::Stove) => 2.0 * WARM_UP_PER_SECOND / chill,
             _ => WARM_UP_PER_SECOND / chill,
         };
         if !is_cold && run.has_made(Recipe::Tin) {
@@ -154,8 +182,6 @@ pub fn feel_the_cold(
             None if is_stormy => Air::Storm,
             None => Air::Open,
         };
-        let coats = run.count(Perk::Coat) as i32;
-        let is_tin_warm = run.me.tin > 0.0;
         run.me.tin = (run.me.tin - dt).max(0.0);
         exposure.per_second = by_a_fire.unwrap_or(
             -COLD_PER_SECOND
@@ -163,10 +189,7 @@ pub fn feel_the_cold(
                 * chill
                 * only_if(is_stormy, STORM_COLD)
                 * only_if(is_sheltered, SHELTERED_COLD)
-                * LINED_COLD.powi(coats)
-                * only_if(run.has_made(Recipe::Coat), COAT_COLD)
-                * only_if(is_tin_warm, TIN_COLD)
-                * only_if(run.me.is_wounded, WOUND_CHILLS),
+                * shields,
         );
     }
     let change = exposure.per_second * dt;
@@ -192,13 +215,16 @@ pub fn feel_the_cold(
         return;
     }
     let stage = Stage::of(run.warmth_share());
-    if stage == Stage::Warm && matches!(run.journey, Journey::Leg { .. }) {
+    let begins_anew = player.aboard || matches!(run.journey, Journey::Leg { .. });
+    if stage == Stage::Warm && begins_anew {
         exposure.worst = Stage::Warm;
     }
     if stage > exposure.worst {
         exposure.worst = stage;
         let line = match stage {
+            Stage::Chilled if exposure.air == Air::Frozen => "This cold bites. Not much longer.",
             Stage::Warm | Stage::Chilled => return,
+            Stage::Freezing if exposure.air == Air::Frozen => "Out of here. Back to the stove.",
             Stage::Freezing if player.aboard => "You can barely stand.",
             Stage::Freezing => "Your hands are stiff. Go in and get warm.",
             Stage::Numb => "You can't feel your feet.",

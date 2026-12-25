@@ -24,7 +24,7 @@ use crate::{
     run::{Ending, Journey, Loot, Run},
     sound::{By, Cue, CueAt, by},
     strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
-    train::{CAR_PITCH, DOOR_Y, Kind, TRAIN_CARS, TRAIN_WIDTH, car_start},
+    train::{CAR_PITCH, DOOR_Y, Kind, TRAIN_WIDTH, car_start},
     view::{Focus, Glow, Halo, Outlook},
 };
 
@@ -356,7 +356,7 @@ pub fn follow(
             outlook.set_if_neq(Outlook(None));
         }
     }
-    let end = car_start(usize::from(TRAIN_CARS)) + 3.0;
+    let end = car_start(crate::train::CARS) + 3.0;
     for (lamp, mut at) in &mut lamps {
         match run.rival.gap {
             Some(gap) => at.tile.y = far_lamp(end, gap),

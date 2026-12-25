@@ -50,7 +50,11 @@ impl MenuKind {
                 Choice::GiveUp,
             ],
             MenuKind::Friend | MenuKind::Controls => &[Choice::Back],
-            MenuKind::Routes | MenuKind::Learn | MenuKind::Pack | MenuKind::Craft => &[],
+            MenuKind::Routes
+            | MenuKind::Learn
+            | MenuKind::Pack
+            | MenuKind::Build
+            | MenuKind::Station(_) => &[],
         }
     }
 

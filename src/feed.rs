@@ -7,7 +7,8 @@ use crate::{
     arms::Gun,
     art::{Art, models::FLOOR},
     controls::{Button, Controls},
-    effects::{Banner, Effects, Say, flash, ring, spray},
+    effects::{Banner, Effects, Say, chunks, flash, ring, spray},
+    fire::steam,
     goal::Wish,
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos},
@@ -19,12 +20,14 @@ use crate::{
     run::{Loot, Run, Socket},
     sound::{By, Cue, Pace, by, note},
     strangers::{Breed, new_stranger, spawn_stranger},
-    train::{Cost, Kind, TRAIN_WIDTH, car_start},
+    train::{Compartment, Cost, Kind, TRAIN_WIDTH, car_start},
 };
 
 /// Seconds between two pieces while the key stays down, at first and at best.
 const SLOWEST: f32 = 0.24;
 const FASTEST: f32 = 0.085;
+/// The same at a radiator, where the cold counts them.
+const AT_A_RADIATOR: f32 = 0.4;
 
 /// Pieces without a break until everything about it is as strong as it gets.
 const HOT_AFTER: f32 = 9.0;
@@ -32,7 +35,9 @@ const HOT_AFTER: f32 = 9.0;
 /// Until what has been made is in the hands or has shown what it can do.
 const RESTS: f32 = 1.0;
 
-/// Seconds for which what is in the last car stands still while it is watched.
+/// Where something stands in the ice of the last car, and seconds for which it still does not move
+/// after the bang. Whoever has just filled the radiator has their back to it.
+pub const FROZEN_GUEST: Vec2 = Vec2::new(0.9, 33.3);
 const BRUTE_STARES: f32 = 3.0;
 
 /// What takes pieces.
@@ -247,7 +252,10 @@ pub fn feed(
     );
     player.facing = (at - pos.tile).normalize_or(player.facing);
     feeding.streak += 1;
-    feeding.wait = (SLOWEST - feeding.streak as f32 * 0.018).max(FASTEST);
+    feeding.wait = match mouth {
+        Mouth::Socket(Socket::Radiator) => AT_A_RADIATOR,
+        _ => (SLOWEST - feeding.streak as f32 * 0.018).max(FASTEST),
+    };
 }
 
 /// Something is finished.
@@ -330,8 +338,10 @@ pub fn fly(
         let at = piece.to;
         match piece.lands {
             Lands::InTheHands => {
-                if let Loot::Made(recipe) = piece.loot {
-                    run.finish_recipe(recipe);
+                match piece.loot {
+                    Loot::Made(recipe) => run.finish_recipe(recipe),
+                    Loot::Drawing(recipe) => run.know(recipe),
+                    _ => {}
                 }
                 cues.write(by(Cue::Loaded));
                 effects.jolt(3.0);
@@ -370,7 +380,10 @@ pub fn fly(
                     _ => Pace::Calm,
                 };
                 let height = note(paid.wood + paid.scrap + 1, cost.wood + cost.scrap);
-                cues.write(by(Cue::DroppedIn));
+                cues.write(by(match socket {
+                    Socket::Radiator => Cue::RadiatorFills,
+                    _ => Cue::DroppedIn,
+                }));
                 cues.write(By(Cue::Part(pace), height));
                 landed.write(Landed(socket, piece.heat));
                 effects.jolt(1.0 + 2.0 * piece.heat);
@@ -395,6 +408,8 @@ const SHOWS_AFTER: f32 = 0.3;
 
 /// Seconds in which what has been made jumps from the bench into the hands.
 const JUMPS_FOR: f32 = 0.45;
+/// The same for what breaks out of the ice, which everybody should see coming.
+const PRIZE_FLIES_FOR: f32 = 0.9;
 
 /// Something new stands in the train, by its number.
 #[derive(Message, Clone, Copy)]
@@ -431,13 +446,6 @@ pub fn finish(
                 let make = thing.kind.make();
                 banner.show(make.title, make.about);
                 run.reach_goal(Wish::Build(thing.kind));
-                if thing.kind == Kind::Press && !run.has_made_any_round() {
-                    run.rounds += 12;
-                }
-                if thing.kind == Kind::Press {
-                    run.plan(Kind::Stand);
-                    run.know_a_part();
-                }
                 radio.write(Radio::Built(thing.kind));
                 shows.write(ShowsOff(id));
                 thing.place.pos(thing.kind)
@@ -475,36 +483,49 @@ pub fn finish(
                 );
                 at
             }
-            Socket::Door => {
-                run.cars_open += 1;
-                run.door_paid = Cost::default();
+            Socket::Radiator => {
+                let Some(car) = run.win_car() else {
+                    continue;
+                };
                 run.lessons += 1;
-                run.reach_goal(Wish::Door);
+                run.reach_goal(Wish::Car);
                 embers = 4;
+                banner.show(car.title(), car.gives());
                 cues.write(by(Cue::CarOpens));
-                let start = car_start(run.cars_open - 1);
-                let inside = Vec2::new(2.0, start + 4.0);
-                for loot in [Loot::Scrap, Loot::Scrap, Loot::Coal, Loot::Coal, Loot::Wood] {
-                    drop_loot(&mut commands, &art, &mut chance, loot, inside, None);
-                }
-                if run.cars_open == 2 {
-                    banner.show(
-                        "Car 2",
-                        "Its heating and lamps eat coal. The switches are inside.",
+                cues.write(by(Cue::IceBreaks));
+                break_the_ice(&mut commands, &art, car);
+                if let Some((loot, from)) = car.prize() {
+                    throw(
+                        &mut commands,
+                        &art,
+                        Flying {
+                            loot,
+                            from,
+                            to: from,
+                            at: 0.0,
+                            seconds: PRIZE_FLIES_FOR,
+                            lands: Lands::InTheHands,
+                            pitch: 1.0,
+                            heat: 1.0,
+                        },
                     );
-                    if run.still_out_there().contains(&Kind::Radio) {
-                        run.unpacked.push(Kind::Radio);
-                    }
-                } else {
-                    banner.warn("Car 3", "This door was locked from outside.");
-                    for loot in [Loot::Ember; 8] {
-                        drop_loot(&mut commands, &art, &mut chance, loot, inside, None);
-                    }
-                    let tile = Vec2::new(2.0, start + 6.5);
-                    let brute = new_stranger(Breed::Brute, true).stare(BRUTE_STARES);
-                    spawn_stranger(&mut commands, &art, tile, FLOOR, brute);
                 }
-                Pos::new(2.0, start - 1.0, FLOOR)
+                if car == Compartment::Foundry {
+                    let brute = new_stranger(Breed::Brute, true).stare(BRUTE_STARES);
+                    spawn_stranger(&mut commands, &art, FROZEN_GUEST, FLOOR, brute);
+                    for _ in 0..8 {
+                        drop_loot(
+                            &mut commands,
+                            &art,
+                            &mut chance,
+                            Loot::Ember,
+                            FROZEN_GUEST,
+                            None,
+                        );
+                    }
+                    banner.warn(car.title(), "The ice held something. It is free now.");
+                }
+                car.radiator()
             }
         };
         cues.write(by(Cue::Boom));
@@ -521,6 +542,36 @@ pub fn finish(
             drop_loot(&mut commands, &art, &mut chance, Loot::Ember, beside, None);
         }
     }
+}
+
+/// Everything in a car throws off its ice at once.
+fn break_the_ice(commands: &mut Commands, art: &Art, car: Compartment) {
+    let shards = [Color::srgb(0.72, 0.93, 1.25), Color::srgb(0.45, 0.66, 0.82)];
+    let start = car_start(car.car());
+    for step in 0..12 {
+        let along = start + 0.6 + step as f32 * 0.72;
+        // Along the far wall, across the floor and back again.
+        let across = [0.2, 1.6, 3.4, 2.4][step % 4];
+        let at = Pos::new(
+            across,
+            along,
+            FLOOR + if step % 4 == 0 { 26.0 } else { 6.0 },
+        );
+        chunks(commands, art, at, Layer::Train, shards[step % 2], 7);
+        spray(commands, art, at, Layer::Train, shards[0], 5);
+    }
+    let puddle = Pos::new(2.0, start + 4.5, FLOOR);
+    steam(
+        commands,
+        art,
+        puddle,
+        Layer::Train,
+        Vec2::Y * 0.4,
+        26,
+        1.7,
+        2.4,
+    );
+    flash(commands, puddle, Vec3::new(0.7, 0.92, 1.0), 420.0, 3.4, 0.6);
 }
 
 /// A new machine does once what it is there for.
@@ -546,11 +597,8 @@ pub fn show_off(
             return false;
         };
         let at = thing.place.pos(thing.kind);
-        let brass = Color::srgb(1.0, 0.8, 0.35);
         let (cue, color) = match thing.kind {
-            Kind::Press => (Cue::Stamps, brass),
             Kind::Workbench => (Cue::HitsWood, Color::srgb_u8(156, 106, 67)),
-            Kind::Stand => (Cue::HitsIron, Color::srgb(1.6, 1.1, 0.5)),
             Kind::Watchdog => (Cue::Shot(Gun::Nailer), Color::srgb(0.8, 1.6, 1.8)),
             _ => return false,
         };
@@ -570,22 +618,6 @@ pub fn show_off(
     });
 }
 
-impl Run {
-    fn has_made_any_round(&self) -> bool {
-        self.rounds > 30
-    }
-
-    /// With the first press comes the first idea of what to do with a gun.
-    fn know_a_part(&mut self) {
-        use crate::learn::Recipe;
-        for recipe in [Recipe::Drum, Recipe::Barrel] {
-            if !self.known.contains(&recipe) {
-                self.known.push(recipe);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -594,7 +626,7 @@ mod tests {
     fn what_is_done_outlasts_the_key() {
         let mut feeding = Feeding {
             streak: 3,
-            done: vec![Socket::Door],
+            done: vec![Socket::Radiator],
             ..default()
         };
         feeding.let_go();

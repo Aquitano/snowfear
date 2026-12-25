@@ -1,10 +1,11 @@
 //! Every object in the game as a model. Origins sit on the floor at the centre of the footprint.
 
 use super::{
+    cars::{Lining, dress, lining},
     palette::*,
     raster::{Material, Model, Texture, cut, plain, textured},
 };
-use crate::train::CAR_LENGTH;
+use crate::train::{CAR_LENGTH, Compartment};
 
 const DECK: Material = textured(IRON, Texture::Plates(24.0, 16.0))
     .grimy(1.0)
@@ -281,30 +282,6 @@ pub fn route_table() -> Model {
         .outlined()
 }
 
-pub fn car_door() -> Model {
-    Model::new()
-        .cuboid([-17.0, -3.0, 0.0], [17.0, 1.0, 42.0], FRAME)
-        .cuboid(
-            [-14.0, 1.0, 0.0],
-            [14.0, 2.0, 38.0],
-            textured(HULL, Texture::Plates(14.0, 19.0))
-                .grimy(1.0)
-                .rusty(0.5),
-        )
-        .cuboid(
-            [-9.0, 2.0, 22.0],
-            [9.0, 2.6, 32.0],
-            plain(GLASS).snowed(0.7),
-        )
-        .cuboid(
-            [-14.0, 2.0, 2.0],
-            [14.0, 2.4, 6.0],
-            textured(OCHRE, Texture::Flaking(IRON)).grimy(0.8),
-        )
-        .cuboid([9.0, 2.0, 14.0], [12.0, 4.0, 18.0], plain(BRASS))
-        .outlined()
-}
-
 /// The floor in front of the side door.
 pub fn doorstep() -> Model {
     Model::new().cuboid([-14.0, -12.0, 0.0], [7.0, 12.0, 1.0], FRAME)
@@ -315,39 +292,24 @@ pub fn side_door() -> Model {
     Model::new().cuboid([1.0, -14.0, -2.0], [4.0, 14.0, 45.0], FRAME)
 }
 
-/// Ice over a door that has not been opened in years.
-pub fn frost() -> Model {
-    let ice = plain(SNOW);
-    let mut model = Model::new()
-        .ellipsoid([-4.0, 4.0, 0.0], [17.0, 6.0, 8.0], SNOWY)
-        .ellipsoid([10.0, 3.0, 0.0], [9.0, 5.0, 13.0], SNOWY);
-    for (index, length) in [9.0, 17.0, 12.0, 24.0, 7.0, 14.0, 20.0, 10.0]
-        .into_iter()
-        .enumerate()
-    {
-        let x = -15.0 + index as f32 * 4.2;
-        model = model
-            .capsule([x, 2.4, 41.0], [x, 2.4, 41.0 - length * 0.6], 1.5, ice)
-            .capsule([x, 2.4, 41.0], [x, 2.4, 41.0 - length], 0.6, ice);
-    }
-    model
-}
-
 /// Floor, running gear and the far wall of one car, seen when it is cut open.
-pub fn car_shell() -> Model {
+pub fn car_shell(car: Compartment) -> Model {
+    let Lining {
+        floor,
+        carpet,
+        lower,
+        upper,
+        frame,
+    } = lining(car);
     let far = |z: f32| [-4.0, 0.0, z];
     let mut model = Model::new()
-        .cuboid([0.0, 0.0, 9.0], [64.0, CAR, FLOOR], DECK)
+        .cuboid([0.0, 0.0, 9.0], [64.0, CAR, FLOOR], floor)
         .cuboid([0.0, 0.0, 2.0], [66.0, CAR, 9.0], plain(COAL).snowed(0.3))
-        .cuboid(
-            [22.0, 24.0, FLOOR],
-            [46.0, CAR - 40.0, FLOOR + 0.5],
-            textured(TEAL, Texture::Planks(1, 6.0)).grimy(1.0),
-        )
-        .cuboid(far(FLOOR), [0.0, CAR, FLOOR + 22.0], PANELS)
-        .cuboid(far(FLOOR), [1.0, CAR, FLOOR + 4.0], FRAME)
-        .cuboid(far(FLOOR + 21.5), [1.6, CAR, FLOOR + 24.0], FRAME)
-        .cuboid(far(FLOOR + 42.0), [0.0, CAR, CEILING], PANELS)
+        .cuboid([22.0, 24.0, FLOOR], [46.0, CAR - 40.0, FLOOR + 0.5], carpet)
+        .cuboid(far(FLOOR), [0.0, CAR, FLOOR + 22.0], lower)
+        .cuboid(far(FLOOR), [1.0, CAR, FLOOR + 4.0], frame)
+        .cuboid(far(FLOOR + 21.5), [1.6, CAR, FLOOR + 24.0], frame)
+        .cuboid(far(FLOOR + 42.0), [0.0, CAR, CEILING], upper)
         .cylinder(
             [1.5, 0.0, FLOOR + 47.0],
             1,
@@ -355,7 +317,7 @@ pub fn car_shell() -> Model {
             CAR,
             plain(RUST).grimy(0.8),
         )
-        .cylinder([1.2, 0.0, FLOOR + 43.6], 1, 0.9, CAR, FRAME)
+        .cylinder([1.2, 0.0, FLOOR + 43.6], 1, 0.9, CAR, frame)
         .cuboid([-5.0, -4.0, CEILING], [1.0, CAR, CEILING + 2.0], FROSTED);
     let pillar = PILLAR;
     let bay = (CAR - pillar) / 4.0;
@@ -365,13 +327,13 @@ pub fn car_shell() -> Model {
             .cuboid(
                 [-4.0, y, FLOOR + 24.0],
                 [0.0, y + pillar, FLOOR + 42.0],
-                PANELS,
+                upper,
             )
-            .cuboid([-1.0, y, FLOOR], [1.0, y + 1.5, CEILING], FRAME)
+            .cuboid([-1.0, y, FLOOR], [1.0, y + 1.5, CEILING], frame)
             .cuboid(
                 [-1.0, y + pillar - 1.5, FLOOR],
                 [1.0, y + pillar, CEILING],
-                FRAME,
+                frame,
             );
     }
     for y in [30.0, CAR - 30.0] {
@@ -379,7 +341,7 @@ pub fn car_shell() -> Model {
             .cylinder([56.0, y - 11.0, 6.0], 0, 6.0, 8.0, plain(IRON).snowed(0.4))
             .cylinder([56.0, y + 11.0, 6.0], 0, 6.0, 8.0, plain(IRON).snowed(0.4));
     }
-    model
+    dress(model, car)
 }
 
 /// The shutter of a window on the far side, which has come open and beats in the wind. It hangs from

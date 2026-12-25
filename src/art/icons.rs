@@ -24,7 +24,7 @@ pub enum Icon {
     Barrel,
     Hot,
     Spike,
-    FurCoat,
+    PaddedCoat,
     Boots,
     Tin,
     Flare,
@@ -32,10 +32,13 @@ pub enum Icon {
     Stove,
     BetterStove,
     Workbench,
+    Stool,
+    Table,
     Press,
     GunVice,
+    Sickbed,
+    Forge,
     Watchdog,
-    Door,
     Picture,
     Portrait,
     Radio,
@@ -57,7 +60,6 @@ pub enum Icon {
     QuickFingers,
     SlipThrough,
     Greed,
-    SecondHeart,
     ColdNerves,
     Scavenger,
     Nailer,
@@ -154,17 +156,15 @@ mod tests {
         let built = [
             Kind::Stove,
             Kind::Workbench,
+            Kind::Stool,
+            Kind::Table,
             Kind::Press,
             Kind::Stand,
+            Kind::Sickbed,
+            Kind::Forge,
             Kind::Watchdog,
         ];
-        let goods = [
-            Icon::Coal,
-            Icon::Wood,
-            Icon::Scrap,
-            Icon::Rounds,
-            Icon::Door,
-        ];
+        let goods = [Icon::Coal, Icon::Wood, Icon::Scrap, Icon::Rounds];
         let things = goods
             .into_iter()
             .chain(Perk::ALL.map(Perk::icon))

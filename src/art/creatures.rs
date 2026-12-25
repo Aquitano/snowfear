@@ -171,6 +171,13 @@ pub fn read_creatures() -> Creatures {
     creatures
 }
 
+/// Who stands in the ice of the last car, turned towards the one who looks.
+pub const FROZEN: Look = Look::Creature {
+    who: Creature::Brute,
+    frame: 0,
+    direction: 1,
+};
+
 /// One frame in one of the eight directions.
 pub struct Cut {
     pub who: Creature,

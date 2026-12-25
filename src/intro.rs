@@ -22,7 +22,7 @@ use crate::{
 /// Seconds until the front of the other train is beside the stove, and how fast it is.
 const PASSES_AT: f32 = 5.4;
 const SPEED: f32 = 27.0;
-const CARS: usize = 6;
+pub const CARS: usize = 6;
 /// The track on the side of the windows.
 const TRACK_X: f32 = -8.5;
 /// Its wind has torn the fire out.

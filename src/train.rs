@@ -4,18 +4,18 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Look, icons::Icon, models::FLOOR},
-    fire::Notch,
+    fire::{Heat, Notch},
     interact::Action,
     iso::Pos,
+    learn::Recipe,
+    run::Loot,
 };
 
 pub const CAR_LENGTH: f32 = 9.0;
 /// A car plus the gangway behind it.
 pub const CAR_PITCH: f32 = 10.0;
 pub const TRAIN_WIDTH: f32 = 4.0;
-pub const CARS: usize = 3;
-/// All cars, with those that stay frozen shut.
-pub const TRAIN_CARS: u8 = 6;
+pub const CARS: usize = 4;
 /// From the first car to the tip of the engine.
 pub const ENGINE_LENGTH: f32 = 14.5;
 /// Where the side door of the first car is.
@@ -29,13 +29,157 @@ pub fn car_at(y: f32) -> usize {
     ((y.max(0.0) + 0.7) / CAR_PITCH) as usize
 }
 
+/// What a car is there for. All of them stand open from the beginning, but only the first one is warm.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
+pub enum Compartment {
+    Living,
+    Infirmary,
+    Armoury,
+    Foundry,
+}
+
+impl Compartment {
+    pub const ALL: [Self; CARS] = [Self::Living, Self::Infirmary, Self::Armoury, Self::Foundry];
+
+    pub fn of(car: usize) -> Self {
+        Self::ALL[car.min(CARS - 1)]
+    }
+
+    pub fn car(self) -> usize {
+        self as usize
+    }
+
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Living => "Living car",
+            Self::Infirmary => "Infirmary",
+            Self::Armoury => "Armoury",
+            Self::Foundry => "Foundry",
+        }
+    }
+
+    /// What somebody sees who comes into it for the first time.
+    pub fn about(self) -> &'static str {
+        match self {
+            Self::Living => "",
+            Self::Infirmary => "A bed under the ice, and colder than outside.",
+            Self::Armoury => "Guns, and a coat that nobody wears.",
+            Self::Foundry => "A forge, and something that stands in the ice.",
+        }
+    }
+
+    /// What it is good for once it is warm.
+    pub fn gives(self) -> &'static str {
+        match self {
+            Self::Living => "",
+            Self::Infirmary => "The bed closes wounds. Whoever falls gets up on it, once per stop.",
+            Self::Armoury => "Better guns, their parts, and rounds from the press.",
+            Self::Foundry => "The best gun, a watchdog, and a better boiler.",
+        }
+    }
+
+    /// What its radiator takes until the ice breaks.
+    pub fn price(self) -> Cost {
+        match self {
+            Self::Living => cost(0, 0),
+            Self::Infirmary => cost(8, 6),
+            Self::Armoury => cost(10, 10),
+            Self::Foundry => cost(14, 22),
+        }
+    }
+
+    /// Warmth it takes each second while it is frozen. The open takes less.
+    pub fn cold(self) -> f32 {
+        match self {
+            Self::Living => 0.8,
+            Self::Infirmary => 5.0,
+            Self::Armoury => 8.0,
+            Self::Foundry => 11.0,
+        }
+    }
+
+    /// What is bolted down in it.
+    pub fn stations(self) -> &'static [(Kind, Place)] {
+        const INFIRMARY: &[(Kind, Place)] = &[(Kind::Sickbed, Place::new(0, 11))];
+        const ARMOURY: &[(Kind, Place)] = &[
+            (Kind::Stand, Place::new(0, 21)),
+            (Kind::Press, Place::new(0, 23)),
+        ];
+        const FOUNDRY: &[(Kind, Place)] = &[(Kind::Forge, Place::new(0, 37))];
+        match self {
+            Self::Living => &[],
+            Self::Infirmary => INFIRMARY,
+            Self::Armoury => ARMOURY,
+            Self::Foundry => FOUNDRY,
+        }
+    }
+
+    /// The finished thing that breaks out of the ice, and where it waits.
+    pub fn prize(self) -> Option<(Loot, Pos)> {
+        let at = |x: f32, y: f32, height: f32| Pos::new(x, y, FLOOR + height);
+        match self {
+            Self::Living => None,
+            Self::Infirmary => Some((Loot::Made(Recipe::Tin), at(3.45, 12.5, 16.0))),
+            Self::Armoury => Some((Loot::Made(Recipe::Coat), at(3.4, 22.5, 0.0))),
+            Self::Foundry => Some((Loot::Drawing(Recipe::Stove), at(3.4, 32.5, 15.0))),
+        }
+    }
+
+    /// What one can make there without finding a drawing first.
+    pub fn teaches(self) -> &'static [Recipe] {
+        match self {
+            Self::Living | Self::Infirmary => &[],
+            Self::Armoury => &[Recipe::Scattergun, Recipe::Drum, Recipe::Barrel],
+            Self::Foundry => &[Recipe::Organ],
+        }
+    }
+
+    /// The colour of the lamp under which its prize waits.
+    pub fn light(self) -> Vec3 {
+        match self {
+            Self::Living => Vec3::new(1.0, 0.7, 0.42),
+            Self::Infirmary => Vec3::new(0.72, 1.0, 0.86),
+            Self::Armoury => Vec3::new(1.0, 0.8, 0.45),
+            Self::Foundry => Vec3::new(1.0, 0.46, 0.2),
+        }
+    }
+
+    /// Its radiator hangs in the middle of the far wall.
+    pub fn radiator(self) -> Pos {
+        Pos::new(0.05, car_start(self.car()) + 5.0, FLOOR)
+    }
+}
+
+/// The crates in the cold cars, by the tile each of them stands on.
+pub static CRATES: [(IVec2, &[Loot]); 6] = [
+    (IVec2::new(3, 14), &[Loot::Coal, Loot::Coal, Loot::Coal]),
+    (IVec2::new(3, 17), &[Loot::Coal, Loot::Wood, Loot::Scrap]),
+    (IVec2::new(3, 24), &[Loot::Coal, Loot::Coal, Loot::Rounds]),
+    (
+        IVec2::new(3, 27),
+        &[Loot::Coal, Loot::Coal, Loot::Scrap, Loot::Scrap],
+    ),
+    (
+        IVec2::new(3, 34),
+        &[Loot::Coal, Loot::Coal, Loot::Coal, Loot::Scrap],
+    ),
+    (
+        IVec2::new(3, 37),
+        &[Loot::Coal, Loot::Coal, Loot::Coal, Loot::Rounds],
+    ),
+];
+
 /// Something that can be built or found, and then stands where somebody has put it.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Kind {
     Stove,
     Workbench,
+    Stool,
+    Table,
     Press,
     Stand,
+    Sickbed,
+    Forge,
     Watchdog,
     Lake,
     Portrait,
@@ -141,7 +285,7 @@ static STOVE: Make = Make {
 };
 static WORKBENCH: Make = Make {
     cost: cost(4, 3),
-    about: "Everything else is made on it.",
+    about: "Small things are made on it, and your first gun.",
     size: LONG,
     comfort: 0.0,
     ..found(
@@ -151,6 +295,32 @@ static WORKBENCH: Make = Make {
         &[(
             "Your tools, in the order you left them.",
             "Your tools. The order is better than yours.",
+        )],
+    )
+};
+static STOOL: Make = Make {
+    cost: cost(3, 0),
+    about: "Somewhere to sit. You hold a little more warmth.",
+    comfort: 3.0,
+    ..found(
+        Look::Stool,
+        "stool",
+        "Stool",
+        &[("It wobbles.", "It does not wobble any more.")],
+    )
+};
+static TABLE: Make = Make {
+    cost: cost(6, 1),
+    about: "It makes a room of the car. You hold more warmth.",
+    size: LONG,
+    comfort: 7.0,
+    ..found(
+        Look::Table,
+        "table",
+        "Table",
+        &[(
+            "A cup, and a page you did not finish.",
+            "Two cups. The page is full.",
         )],
     )
 };
@@ -167,7 +337,7 @@ static PRESS: Make = Make {
 };
 static STAND: Make = Make {
     cost: cost(5, 9),
-    about: "Makes parts that fit on a gun.",
+    about: "Makes guns and the parts that fit on them.",
     size: LONG,
     comfort: 0.0,
     ..found(
@@ -177,8 +347,30 @@ static STAND: Make = Make {
         &[("Four hooks for guns.", "Four hooks. They close a little.")],
     )
 };
+static SICKBED: Make = Make {
+    cost: cost(4, 4),
+    about: "Closes wounds and warms you fast.",
+    size: LONG,
+    comfort: 0.0,
+    ..found(
+        Look::Sickbed,
+        "sickbed",
+        "Sickbed",
+        &[(
+            "The sheets are clean. They have been for years.",
+            "Somebody has just got up.",
+        )],
+    )
+};
+static FORGE: Make = Make {
+    cost: cost(6, 14),
+    about: "Makes what no bench can hold.",
+    size: IVec2::splat(2),
+    comfort: 0.0,
+    ..found(Look::Forge, "forge", "Forge", &[])
+};
 static WATCHDOG: Make = Make {
-    cost: cost(2, 12),
+    cost: cost(4, 16),
     about: "Shoots whatever comes aboard, but only in the half it faces. Takes your rounds.",
     comfort: 0.0,
     ..found(Look::Watchdog, "watchdog", "Watchdog", &[])
@@ -282,8 +474,12 @@ impl Kind {
         match self {
             Kind::Stove => Icon::Stove,
             Kind::Workbench => Icon::Workbench,
+            Kind::Stool => Icon::Stool,
+            Kind::Table => Icon::Table,
             Kind::Press => Icon::Press,
             Kind::Stand => Icon::GunVice,
+            Kind::Sickbed => Icon::Sickbed,
+            Kind::Forge => Icon::Forge,
             Kind::Watchdog => Icon::Watchdog,
             Kind::Lake => Icon::Picture,
             Kind::Portrait => Icon::Portrait,
@@ -303,8 +499,12 @@ impl Kind {
         match self {
             Kind::Stove => &STOVE,
             Kind::Workbench => &WORKBENCH,
+            Kind::Stool => &STOOL,
+            Kind::Table => &TABLE,
             Kind::Press => &PRESS,
             Kind::Stand => &STAND,
+            Kind::Sickbed => &SICKBED,
+            Kind::Forge => &FORGE,
             Kind::Watchdog => &WATCHDOG,
             Kind::Lake => &LAKE,
             Kind::Portrait => &PORTRAIT,
@@ -324,10 +524,22 @@ impl Kind {
     pub fn action(self) -> Action {
         match self {
             Kind::Stove => Action::Stove,
-            Kind::Workbench | Kind::Stand => Action::Bench,
+            Kind::Workbench | Kind::Stand | Kind::Forge => Action::Bench,
             Kind::Press => Action::Press,
+            Kind::Sickbed => Action::Sickbed,
             _ => Action::Belonging,
         }
+    }
+
+    /// The car to which it is bolted down. Nobody can carry it into another one.
+    pub fn home(self) -> Option<Compartment> {
+        Compartment::ALL
+            .into_iter()
+            .find(|car| car.stations().iter().any(|(kind, _)| *kind == self))
+    }
+
+    pub fn can_be_moved(self) -> bool {
+        self != Kind::Stove && self.home().is_none()
     }
 }
 
@@ -412,7 +624,8 @@ pub struct Fixture {
     pub car: usize,
     pub look: Look,
     pub at: Pos,
-    pub action: Action,
+    /// Nothing for what only stands there.
+    pub action: Option<Action>,
     pub tiles: &'static [(i32, i32)],
 }
 
@@ -421,18 +634,42 @@ const fn on_a_wall(car: usize, look: Look, x: f32, y: f32, action: Action) -> Fi
         car,
         look,
         at: Pos::new(x, car as f32 * CAR_PITCH + y, FLOOR),
-        action,
+        action: Some(action),
         tiles: &[],
     }
 }
 
-/// The first car has no switches, since the stove itself warms and lights it.
+/// One of the switches on the board beside the stove.
+const fn on_the_board(car: usize) -> Fixture {
+    on_a_wall(
+        0,
+        Look::CarSwitch(Compartment::ALL[car], Heat::Sealed),
+        2.55 + 0.42 * car as f32,
+        0.08,
+        Action::Switch(car),
+    )
+}
+
+const fn radiator(car: usize) -> Fixture {
+    on_a_wall(car, Look::Radiator, 0.05, 5.0, Action::Radiator(car))
+}
+
+const fn furniture(look: Look, x: f32, y: f32, tiles: &'static [(i32, i32)]) -> Fixture {
+    Fixture {
+        car: (y / CAR_PITCH) as usize,
+        look,
+        at: Pos::new(x, y, FLOOR),
+        action: None,
+        tiles,
+    }
+}
+
 pub static FIXTURES: &[Fixture] = &[
     Fixture {
         car: 0,
         look: Look::RouteTable,
         at: Pos::new(3.4, 0.6, FLOOR),
-        action: Action::RouteTable,
+        action: Some(Action::RouteTable),
         tiles: &[(3, 0)],
     },
     on_a_wall(
@@ -443,10 +680,18 @@ pub static FIXTURES: &[Fixture] = &[
         Action::Regulator,
     ),
     on_a_wall(0, Look::SteamValve, 0.08, 1.75, Action::Valve),
-    on_a_wall(1, Look::HeatingSwitch(true), 0.55, 0.1, Action::Heating(1)),
-    on_a_wall(1, Look::LampSwitch(true), 3.45, 0.1, Action::Lamps(1)),
-    on_a_wall(2, Look::HeatingSwitch(true), 0.55, 0.1, Action::Heating(2)),
-    on_a_wall(2, Look::LampSwitch(true), 3.45, 0.1, Action::Lamps(2)),
+    on_the_board(1),
+    on_the_board(2),
+    on_the_board(3),
+    radiator(1),
+    furniture(Look::Trolley, 3.5, 12.5, &[(3, 12)]),
+    furniture(Look::Cabinet, 0.5, 17.5, &[(0, 17)]),
+    radiator(2),
+    furniture(Look::CoatStand, 3.5, 22.5, &[(3, 22)]),
+    furniture(Look::GunRack, 0.4, 28.0, &[(0, 27), (0, 28)]),
+    radiator(3),
+    furniture(Look::Anvil, 3.5, 32.5, &[(3, 32)]),
+    furniture(Look::Moulds, 0.5, 31.0, &[(0, 30), (0, 31)]),
 ];
 
 /// Tiles that stay free: the place at the valve, the doorstep with the way to it, and the seat

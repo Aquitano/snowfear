@@ -10,8 +10,8 @@ use crate::{
     effects::{Effects, Gain, Say, spray},
     feed::{Feeding, Flying, Lands, Mouth, next_piece, throw},
     fire::{Notch, steam},
-    furnish::{ARM, Placing},
-    goal::{Group, Wish},
+    furnish::{ARM, Placing, TOO_COLD},
+    goal::{Page, Wish},
     ground::Ground,
     haunt::Haunt,
     intro::Opening,
@@ -26,17 +26,21 @@ use crate::{
     run::{Journey, Loot, Run, Socket, Toll},
     sound::{By, Cue, by},
     strangers::Stranger,
-    train::{Cost, DOOR_Y, Kind, TRAIN_WIDTH},
+    train::{Compartment, Cost, DOOR_Y, Kind, TRAIN_WIDTH},
 };
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Action {
     Stove,
     RouteTable,
-    /// The workbench and the gun stand.
+    /// Something on which things are made: the workbench, the gun vice and the forge.
     Bench,
     Press,
-    CarDoor(usize),
+    Sickbed,
+    /// A station in a car that nobody has won yet.
+    UnderIce,
+    /// What wins this car once it is full.
+    Radiator(usize),
     StepOut,
     Board,
     Belonging,
@@ -54,9 +58,8 @@ pub enum Action {
     Valve,
     /// It stands open and the wind blows in.
     Window,
-    /// The switches of a car.
-    Heating(usize),
-    Lamps(usize),
+    /// The switch of a car on the board beside the stove.
+    Switch(usize),
 }
 
 /// What the player is about to use.
@@ -80,6 +83,14 @@ pub struct Target {
     pub is_too_far: bool,
 }
 
+impl Target {
+    /// The thing of one's own under the pointer, if it can be carried somewhere else.
+    pub fn movable(&self, run: &Run) -> Option<u32> {
+        let thing = run.belonging(self.thing?)?;
+        thing.kind.can_be_moved().then_some(thing.id)
+    }
+}
+
 /// From the middle of the closest tile of a thing. The pointer says which one is meant, so it can be
 /// more than an arm. What lies further up in the picture looks closer than it is.
 pub const REACH: f32 = 2.6;
@@ -94,7 +105,7 @@ const MOST_SCRAPE_SECONDS: f32 = 12.0;
 /// The valve is only worth a hand once there is some pressure.
 const WORTH_VENTING: f32 = 0.12;
 /// Rounds stamped out of one piece of scrap.
-const ROUNDS_PER_SCRAP: u32 = 6;
+const ROUNDS_PER_SCRAP: u32 = 8;
 
 pub struct Prompt {
     pub button: Button,
@@ -144,7 +155,7 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
     let name = match socket {
         Socket::Thing(id) => run.belonging(id).map(|thing| thing.kind.make().name.into()),
         Socket::Job(bench) => run.job(bench).map(|job| job.recipe.name().to_lowercase()),
-        Socket::Door => Some(format!("door to car {}", run.cars_open + 1)),
+        Socket::Radiator => Some("radiator".into()),
     };
     let name = name.unwrap_or_default();
     let missing = crate::goal::missing(run, socket).unwrap_or_default();
@@ -160,7 +171,6 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
         return Vec::new();
     }
     let key = Button::Use;
-    let on_off = |is_on: bool| if is_on { "off" } else { "on" };
     let first = match (target.mouth, target.action) {
         (Some(mouth), _) => Some(feeding_prompt(run, mouth)),
         (_, None) => None,
@@ -185,22 +195,35 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
             Action::Window => Some(Prompt::hold(key, "Shut the window")),
-            Action::Heating(car) => Some(Prompt::press(
-                key,
-                format!(
-                    "Turn car {} heating {}",
-                    car + 1,
-                    on_off(run.fire.feeds[car].heating)
-                ),
-            )),
-            Action::Lamps(car) => Some(Prompt::press(
-                key,
-                format!(
-                    "Turn car {} lamps {}",
-                    car + 1,
-                    on_off(run.fire.feeds[car].lamps)
-                ),
-            )),
+            Action::Switch(car) if car >= run.cars_open => {
+                let name = Compartment::of(car).title();
+                Some(Prompt::refused(key, format!("{name}: still under the ice")))
+            }
+            Action::Switch(car) => {
+                let name = Compartment::of(car).title();
+                let coal = run.coal_for_a_car();
+                let label = match run.heating[car] {
+                    true => format!("{name} off: saves {coal:.1} coal a ride, but it freezes"),
+                    false => format!("{name} on: takes {coal:.1} coal a ride"),
+                };
+                Some(Prompt::press(key, label))
+            }
+            Action::Radiator(_) => {
+                let first = run.next_car().map_or("", |car| car.title());
+                let label = format!("The heat has to come through the {first} first");
+                Some(Prompt::refused(key, label))
+            }
+            Action::UnderIce => {
+                let label = "Under the ice. The radiator on the wall breaks it.";
+                Some(Prompt::refused(key, label))
+            }
+            Action::Bench | Action::Press | Action::Sickbed
+                if stands_still(run, target.thing).is_some() =>
+            {
+                stands_still(run, target.thing).map(|why| Prompt::refused(key, why))
+            }
+            Action::Sickbed if run.me.is_wounded => Some(Prompt::hold(key, "Close the wound")),
+            Action::Sickbed => Some(Prompt::hold(key, "Lie down and get warm")),
             Action::Rich => Some(Prompt::hold(key, target.verb)),
             Action::Hollow => Some(Prompt::hold(key, "Break the wall open")),
             Action::RouteTable if matches!(run.journey, Journey::Leg { .. }) => None,
@@ -211,8 +234,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                     // With its last piece in, it only waits for the bang.
                     (Some((job, bench)), _) => crate::goal::missing(run, Socket::Job(bench))
                         .map(|missing| format!("{} needs {missing}", job.recipe.name())),
-                    (_, Some(Kind::Stand)) => Some("Make parts for a gun".into()),
-                    _ => Some("Make something".into()),
+                    (_, kind) => kind.map(|kind| format!("Work at the {}", kind.make().name)),
                 };
                 label.map(|label| Prompt::press(key, label))
             }
@@ -227,7 +249,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 ),
             )),
             Action::StepOut => Some(Prompt::press(key, "Step outside")),
-            Action::CarDoor(_) | Action::Plan => None,
+            Action::Plan => Some(Prompt::refused(key, TOO_COLD)),
             Action::Board => Some(Prompt::press(key, "Climb aboard")),
             Action::Belonging => Some(Prompt::press(key, "Look at it")),
             Action::Coupling => Some(Prompt::hold(key, "Cut the car loose")),
@@ -243,6 +265,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
         prompts.push(Prompt::press(Button::Dash, label));
     }
     if !player.aboard || player.is_threatened {
+        return prompts;
+    }
+    if target.movable(run).is_some() {
+        prompts.push(Prompt::press(Button::Craft, "Move it"));
         return prompts;
     }
     let plan = run
@@ -293,8 +319,11 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
             let has_fuel = run.coal + run.wood > 0;
             return (is_free && has_fuel && run.can_stoke()).then_some(Mouth::Fire);
         }
+        Action::Plan | Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => {
+            return None;
+        }
         Action::Plan => Socket::Thing(item?.id),
-        Action::CarDoor(car) if car == run.cars_open => Socket::Door,
+        Action::Radiator(car) if car == run.cars_open => Socket::Radiator,
         // Without a piece to put in, a click opens the page to choose something else.
         Action::Bench => {
             let socket = Socket::Job(item?.kind);
@@ -308,18 +337,17 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
 
 /// Whether a thing is on the player's side of the wall and good for something.
 fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
-    let is_done = matches!(action, Action::CarDoor(car) if car != run.cars_open);
     let is_there = match action {
         Action::Coupling => run.rival.is_beside(),
         Action::Valve => run.fire.pressure > WORTH_VENTING,
-        Action::Heating(car) | Action::Lamps(car) => car < run.cars_open,
+        Action::Radiator(car) => car >= run.cars_open,
         Action::RouteTable => matches!(run.journey, Journey::Docked(_)),
         Action::Board | Action::StepOut => run.is_docked() && run.rival.phase.is_none(),
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
         _ => true,
     };
-    (at.x < TRAIN_WIDTH) == aboard && is_there && !is_done
+    (at.x < TRAIN_WIDTH) == aboard && is_there
 }
 
 /// What the pointer is on decides. With a creature under it, or one close enough to strike, the hands
@@ -367,7 +395,6 @@ pub fn pick_target(
     };
     let heaps = rich
         .iter()
-        .filter(|_| !player.aboard)
         .map(|(entity, at, _)| (entity, at, &Action::Rich));
     let offers: Vec<_> = options
         .iter()
@@ -376,7 +403,7 @@ pub fn pick_target(
         .map(|(entity, at, action)| {
             let reach = match action {
                 // A window can be behind whatever has been put up since.
-                Action::Plan | Action::Window => ARM,
+                Action::Plan | Action::Window | Action::Radiator(_) => ARM,
                 Action::Rich if ground.is_walled_off(pos.tile, at.tile) => 0.0,
                 _ => REACH,
             };
@@ -518,18 +545,29 @@ pub fn use_target(
     }
     match action {
         Action::Bench | Action::Press if feeding.is_resting() => {}
+        Action::Bench | Action::Press | Action::Sickbed
+            if stands_still(&run, target.thing).is_some() =>
+        {
+            cues.write(by(Cue::MenuRefuse));
+            say.write(Say::new(
+                stands_still(&run, target.thing).unwrap_or_default(),
+            ));
+        }
+        Action::Radiator(_) | Action::UnderIce | Action::Plan => {
+            cues.write(by(Cue::MenuRefuse));
+        }
+        Action::Switch(car) if car >= run.cars_open => {
+            cues.write(by(Cue::MenuRefuse));
+        }
         Action::RouteTable => {
             menu.open(MenuKind::Routes);
             cues.write(by(Cue::MenuOpen));
         }
         Action::Bench => {
+            let Some(bench) = target.kind else { return };
             player.reach = 0.3;
-            menu.open(MenuKind::Craft);
-            let group = match target.kind {
-                Some(Kind::Stand) => Group::Gear,
-                _ => Group::Weapons,
-            };
-            menu.cursor = run.first_of(group);
+            menu.open(MenuKind::Station(bench));
+            menu.cursor = run.first_entry(Page::Station(bench));
             cues.write(by(Cue::MenuOpen));
         }
         Action::Regulator => {
@@ -551,33 +589,17 @@ pub fn use_target(
                 }));
             }
         }
-        Action::Heating(car) | Action::Lamps(car) => {
+        Action::Switch(car) => {
             player.reach = 0.3;
-            let before = run.fire_lasts();
-            let feed = &mut run.fire.feeds[car];
-            let (is_on, what) = match action {
-                Action::Heating(_) => {
-                    feed.heating = !feed.heating;
-                    (feed.heating, "Heating")
-                }
-                _ => {
-                    feed.lamps = !feed.lamps;
-                    (feed.lamps, "Lamps")
-                }
+            run.heating[car] = !run.heating[car];
+            let name = Compartment::of(car).title();
+            let (cue, line) = match run.heating[car] {
+                true => (Cue::ValveOpens, "the heat goes into it again."),
+                false => (Cue::WheelTurns, "it freezes from now on."),
             };
-            cues.write(by(match (is_on, action) {
-                (true, Action::Heating(_)) => Cue::ValveOpens,
-                (true, _) => Cue::LampsCatch,
-                (false, _) => Cue::WheelTurns,
-            }));
-            let state = if is_on { "on" } else { "off" };
-            let change = run.fire_lasts() - before;
-            say.write(Say::new(format!(
-                "{what} {state} in car {}. The fire lasts {:.0} seconds {}.",
-                car + 1,
-                change.abs(),
-                if change > 0.0 { "longer" } else { "less" }
-            )));
+            cues.write(by(cue));
+            effects.jolt(1.5);
+            say.write(Say::new(format!("{name}: {line}")));
         }
         Action::Press if run.scrap > 0 => {
             run.scrap -= 1;
@@ -631,6 +653,11 @@ pub fn use_target(
         }
         _ => {}
     }
+}
+
+/// Why a thing that works does not do so where it stands.
+fn stands_still(run: &Run, thing: Option<u32>) -> Option<String> {
+    run.why_it_stands_still(run.belonging(thing?)?.car())
 }
 
 fn run_tile(run: &Run, id: u32) -> Vec2 {

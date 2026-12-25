@@ -3,7 +3,6 @@
 use bevy::prelude::*;
 
 use super::{
-    models::LAMP,
     palette::*,
     raster::{Material, Model, Texture, plain, textured},
 };
@@ -88,33 +87,6 @@ pub fn steam_valve() -> Model {
         }
     }
     model.outlined()
-}
-
-/// The heating of a car: a radiator pipe with a small wheel.
-pub fn heating_switch(is_on: bool) -> Model {
-    let pipe = if is_on { plain(RUST) } else { STEEL };
-    let eye = if is_on { HOT } else { plain(COAL) };
-    Model::new()
-        .cylinder([-3.0, 1.5, 4.0], 2, 1.6, 38.0, pipe)
-        .cylinder([3.0, 1.5, 4.0], 2, 1.6, 38.0, pipe)
-        .cuboid([-5.0, 0.0, 20.0], [5.0, 3.0, 30.0], plain(BRASS).grimy(0.7))
-        .cylinder([0.0, 3.0, 25.0], 1, 3.6, 1.4, plain(RED))
-        .cylinder([0.0, 4.2, 25.0], 1, 1.3, 0.8, eye)
-        .outlined()
-}
-
-/// The lamps of a car: a knife switch under a bulb.
-pub fn lamp_switch(is_on: bool) -> Model {
-    let up = if is_on { 6.0 } else { -5.0 };
-    let bulb = if is_on { LAMP } else { plain(STONE) };
-    Model::new()
-        .cuboid([-5.0, 0.0, 16.0], [5.0, 2.0, 32.0], plain(HULL).grimy(0.8))
-        .cuboid([-3.0, 2.0, 18.0], [3.0, 2.4, 30.0], plain(COAL))
-        .capsule([0.0, 3.0, 24.0], [0.0, 4.0, 24.0 + up], 1.1, plain(BRASS))
-        .ellipsoid([0.0, 4.4, 24.0 + up], [2.0, 1.8, 1.8], plain(OCHRE))
-        .cylinder([0.0, 1.5, 32.0], 2, 1.0, 2.0, plain(IRON))
-        .ellipsoid([0.0, 1.5, 36.0], [2.2, 2.2, 2.6], bulb)
-        .outlined()
 }
 
 pub fn fitting(part: Part) -> Model {

@@ -7,14 +7,17 @@ use crate::{
     art::icons::Icon,
     controls::{Button, Controls},
     country::degrees,
-    effects::{Banner, Say},
+    effects::{Banner, Gain, Say},
     furnish::{Placing, What},
-    goal::{Entry, Wish},
+    goal::{Entry, Page, Wish},
     haunt::Disguise,
+    interact::Target,
     intro::Opening,
+    iso::Pos,
     journey::hours_to,
     learn::Recipe,
     player::Player,
+    room::Item as Standing,
     run::{Job, Loot, Run, SLOTS},
     sound::{By, Cue, by},
     steps,
@@ -33,8 +36,10 @@ pub enum MenuKind {
     Learn,
     /// What the player and the train have.
     Pack,
-    /// Everything that can be made, put up or moved.
-    Craft,
+    /// What one puts up with one's own hands.
+    Build,
+    /// What is made at one of the stations.
+    Station(Kind),
     Pause,
     /// What each key does.
     Controls,
@@ -91,9 +96,7 @@ impl Pocket {
                 "Goes into the stove. One piece is one block of the fire."
             }
             Pocket::Goods(Loot::Wood, ..) => "For building. It also burns, but not for long.",
-            Pocket::Goods(Loot::Scrap, ..) => {
-                "For building, and for rounds at the cartridge press."
-            }
+            Pocket::Goods(Loot::Scrap, ..) => "For building, and for rounds.",
             Pocket::Goods(..) => "All guns use them.",
             Pocket::Flares => "F throws one. Nothing comes near while it burns.",
             Pocket::Item(Item::Bar) => "Never leaves you. The right button always strikes with it.",
@@ -237,7 +240,8 @@ impl MenuKind {
             MenuKind::Routes => "ROUTE",
             MenuKind::Learn => "YOU LEARN",
             MenuKind::Pack => "PACK",
-            MenuKind::Craft => "BUILD",
+            MenuKind::Build => "BUILD",
+            MenuKind::Station(kind) => kind.make().title,
             MenuKind::Pause => "PAUSE",
             MenuKind::Controls => "CONTROLS",
         }
@@ -259,7 +263,7 @@ impl MenuKind {
                 "You have been here before.".into()
             }
             MenuKind::Learn => format!("Level {}. Take one.", run.level),
-            MenuKind::Craft => format!("Wood: {}  Scrap: {}", run.wood, run.scrap),
+            MenuKind::Build | MenuKind::Station(_) => String::new(),
             MenuKind::Pack => match run.me.bag.len() {
                 0 => "Your bag is empty.".into(),
                 carried => format!("Bag: {carried} of {}", run.bag_size()),
@@ -281,6 +285,15 @@ impl MenuKind {
             _ => [""; 3],
         }
     }
+
+    /// The page of things to make, if it is one.
+    pub fn page(self) -> Option<Page> {
+        match self {
+            MenuKind::Build => Some(Page::Build),
+            MenuKind::Station(kind) => Some(Page::Station(kind)),
+            _ => None,
+        }
+    }
 }
 
 fn plain(label: impl Into<String>, detail: impl Into<String>) -> MenuRow {
@@ -299,86 +312,92 @@ fn entry_row(entry: Entry, run: &Run) -> MenuRow {
     };
     match entry {
         Entry::Found(kind) => row(kind.icon(), kind.make().title.into(), kind.make().about),
-        Entry::Standing(id) => run.belonging(id).map_or(plain("", ""), |thing| {
-            let make = thing.kind.make();
-            row(thing.kind.icon(), make.title.into(), make.about)
-        }),
-        Entry::Wish(wish) => row(wish.icon(), wish.name(run), wish.about()),
+        Entry::Wish(wish) => row(wish.icon(run), wish.name(run), wish.about()),
     }
 }
 
-/// Lays out what has been picked, or gives it into the hands if it can stand in the train.
+/// Rounds that hands file out of one piece of scrap.
+pub const RIVETS: u32 = 3;
+
+/// Lays out what has been picked, or gives it into the hands if it can stand in the train. Says whether
+/// the page is done.
 fn pick_entry(
     run: &mut Run,
     player: &mut Player,
+    at: Pos,
     entry: Entry,
     say: &mut MessageWriter<Say>,
     cues: &mut MessageWriter<By>,
-) {
-    let mut wanted = match entry {
+    gains: &mut MessageWriter<Gain>,
+) -> bool {
+    let what = match entry {
+        Entry::Wish(Wish::Make(Recipe::Rivets)) => {
+            let has_scrap = run.scrap > 0;
+            cues.write(by(match has_scrap {
+                true => Cue::HitsIron,
+                false => Cue::MenuRefuse,
+            }));
+            if has_scrap {
+                run.scrap -= 1;
+                run.rounds += RIVETS;
+                gains.write(Gain {
+                    line: format!("+{RIVETS} rounds"),
+                    at,
+                });
+            }
+            return false;
+        }
+        Entry::Wish(Wish::Make(recipe)) => {
+            let bench = recipe.bench();
+            if run.job(bench).is_none_or(|job| job.recipe != recipe) {
+                run.lay_out(recipe);
+                cues.write(by(Cue::Chalk));
+            }
+            run.goal = Some(Wish::Make(recipe));
+            return true;
+        }
+        Entry::Wish(Wish::Car) => return true,
         Entry::Found(kind) => What::Unpacked(kind),
-        Entry::Standing(id) => What::Lifted(id),
-        Entry::Wish(Wish::Build(kind)) => What::Plan(kind),
-        Entry::Wish(Wish::Door) => {
-            run.goal = Some(Wish::Door);
-            say.write(Say::new("Throw the pieces in at the door behind the car."));
-            return;
+        Entry::Wish(Wish::Build(kind)) => {
+            run.goal = Some(Wish::Build(kind));
+            match run.drawn(kind) {
+                Some(id) => What::Lifted(id),
+                None => What::Plan(kind),
+            }
         }
-        Entry::Wish(Wish::Make(recipe)) => match run.missing_bench(recipe) {
-            None => {
-                let bench = recipe.bench();
-                if run.job(bench).is_none_or(|job| job.recipe != recipe) {
-                    run.lay_out(recipe);
-                    cues.write(by(Cue::Chalk));
-                }
-                run.goal = Some(Wish::Make(recipe));
-                let name = recipe.name();
-                let bench = bench.make().name;
-                say.write(Say::new(format!("{name}: laid out on the {bench}.")));
-                return;
-            }
-            Some(bench) => {
-                // The vice only comes after the press, and nothing comes before the workbench.
-                let way = [bench, Kind::Press, Kind::Workbench];
-                let next = way
-                    .into_iter()
-                    .find(|kind| run.plans.contains(kind) && !run.has_built(*kind));
-                let next = next.unwrap_or(Kind::Workbench);
-                if run.drawn(next).is_some() {
-                    run.goal = Some(Wish::Build(next));
-                    let name = next.make().name;
-                    say.write(Say::new(format!("The {name} has to be finished first.")));
-                    return;
-                }
-                What::Plan(next)
-            }
-        },
     };
-    if let What::Plan(kind) = wanted {
-        run.goal = Some(Wish::Build(kind));
-        if let Some(id) = run.drawn(kind) {
-            wanted = What::Lifted(id);
-        }
+    if player.aboard {
+        take_up(run, player, what, false, say, cues);
+    } else {
+        say.write(Say::new("You can put it up in the train."));
     }
-    if !player.aboard || player.is_threatened {
-        say.write(Say::new(if player.aboard {
-            "Not while something is in here."
-        } else {
-            "You can put it up in the train."
-        }));
+    true
+}
+
+/// Takes something into the hands to put it somewhere.
+fn take_up(
+    run: &mut Run,
+    player: &mut Player,
+    what: What,
+    is_fake: bool,
+    say: &mut MessageWriter<Say>,
+    cues: &mut MessageWriter<By>,
+) {
+    if player.is_threatened {
+        say.write(Say::new("Not while something is in here."));
         return;
     }
-    if let What::Lifted(id) = wanted
-        && run.copy_of(id) == Some(Disguise::Swap)
+    if let What::Lifted(id) = what
+        && (is_fake || run.copy_of(id) == Some(Disguise::Swap))
     {
         run.flush_out();
         cues.write(by(Cue::CopyRises));
         say.write(Say::new("It holds on to your hands."));
         return;
     }
-    player.placing = match wanted {
+    player.placing = match what {
         What::Lifted(id) => Placing::lift(run, id),
-        _ => Some(Placing::new(wanted)),
+        _ => Some(Placing::new(what)),
     };
     cues.write(by(Cue::PickUp));
 }
@@ -411,8 +430,9 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                 ..plain(pocket.name(), pocket.about())
             })
             .collect(),
-        MenuKind::Craft => run
-            .entries()
+        MenuKind::Build | MenuKind::Station(_) => kind
+            .page()
+            .map_or(Vec::new(), |page| run.entries(page))
             .into_iter()
             .map(|entry| entry_row(entry, run))
             .collect(),
@@ -463,8 +483,11 @@ pub fn use_menu(
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut player: Single<&mut Player>,
+    mut gains: MessageWriter<Gain>,
+    player: Single<(&mut Player, &Pos, &Target)>,
+    items: Query<&Standing>,
 ) {
+    let (mut player, at, target) = player.into_inner();
     // The last page has to come, or the round is not remembered.
     if run.ending.is_some() {
         menu.kind = None;
@@ -473,17 +496,25 @@ pub fn use_menu(
     let wants_pack = controls.of(Button::Pack).just;
     let wants_craft = controls.of(Button::Craft).just;
     let Some(kind) = menu.kind else {
+        let can_lift = wants_craft && player.placing.is_none() && player.leap.is_none();
+        if let Some(id) = target.movable(&run).filter(|_| can_lift) {
+            let item = target.entity.and_then(|entity| items.get(entity).ok());
+            let is_fake = item.is_some_and(|item| item.fake);
+            let what = What::Lifted(id);
+            take_up(&mut run, &mut player, what, is_fake, &mut say, &mut cues);
+            return;
+        }
         let opens = match (controls.pause, wants_craft, wants_pack) {
             _ if player.placing.is_some() || player.leap.is_some() => None,
             (true, ..) => Some(MenuKind::Pause),
-            (_, true, _) => Some(MenuKind::Craft),
+            (_, true, _) => Some(MenuKind::Build),
             (.., true) => Some(MenuKind::Pack),
             _ => None,
         };
         if let Some(kind) = opens {
             menu.open(kind);
-            if kind == MenuKind::Craft {
-                menu.cursor = run.first_entry();
+            if let Some(page) = kind.page() {
+                menu.cursor = run.first_entry(page);
             }
             cues.write(by(Cue::MenuOpen));
         }
@@ -498,7 +529,9 @@ pub fn use_menu(
     let mouse = &controls.mouse;
     // Nobody gets away from a lesson, and somebody who is pushed does not read on.
     let may_close = kind != MenuKind::Learn;
-    let (is_pack, is_craft) = (kind == MenuKind::Pack, kind == MenuKind::Craft);
+    let is_pack = kind == MenuKind::Pack;
+    let page = kind.page();
+    let is_craft = page.is_some();
     let closes = controls.pause
         || mouse.clicked && mouse.beside
         || is_pack && wants_pack
@@ -506,11 +539,11 @@ pub fn use_menu(
     let is_torn_away = player.dazed > 0.0;
     let other = match (wants_pack, wants_craft) {
         (true, _) if is_craft => Some(MenuKind::Pack),
-        (_, true) if is_pack => Some(MenuKind::Craft),
+        (_, true) if is_pack => Some(MenuKind::Build),
         _ => None,
     };
-    if is_craft && (closes || other.is_some()) {
-        run.see_wishes();
+    if let Some(page) = page.filter(|_| closes || other.is_some()) {
+        run.see_wishes(page);
     }
     if may_close && (closes || is_torn_away) {
         menu.kind = None;
@@ -524,12 +557,15 @@ pub fn use_menu(
     }
     let rows = menu.rows(&run);
     if rows.is_empty() {
-        menu.kind = None;
+        // Somebody who has put up everything still gets to see that.
+        if !is_craft {
+            menu.kind = None;
+        }
         return;
     }
     menu.cursor = menu.cursor.min(rows.len() - 1);
-    if is_craft && (controls.step != 0 || controls.turn != 0) {
-        menu.walk(controls.step, controls.turn, &run.entries());
+    if let Some(page) = page.filter(|_| controls.step != 0 || controls.turn != 0) {
+        menu.walk(controls.step, controls.turn, &run.entries(page));
         cues.write(by(Cue::MenuMove));
     } else if controls.step != 0 {
         menu.cursor = (menu.cursor as i32 + controls.step).rem_euclid(rows.len() as i32) as usize;
@@ -571,16 +607,21 @@ pub fn use_menu(
         }
         return;
     }
+    if let Some(page) = page {
+        let entry = run.entries(page).get(row).copied();
+        run.see_wishes(page);
+        let is_done = entry.is_some_and(|entry| {
+            let (run, player) = (&mut run, &mut player);
+            pick_entry(run, player, *at, entry, &mut say, &mut cues, &mut gains)
+        });
+        if is_done {
+            menu.kind = None;
+        }
+        return;
+    }
     menu.kind = None;
     match kind {
-        MenuKind::Pack => {}
-        MenuKind::Craft => {
-            let entry = run.entries().get(row).copied();
-            run.see_wishes();
-            if let Some(entry) = entry {
-                pick_entry(&mut run, &mut player, entry, &mut say, &mut cues);
-            }
-        }
+        MenuKind::Pack | MenuKind::Build | MenuKind::Station(_) => {}
         MenuKind::Routes => {
             let Some(fork) = run.forks.get(row).copied() else {
                 return;

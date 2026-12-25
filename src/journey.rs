@@ -22,6 +22,7 @@ use crate::{
     sound::{By, Cue, by},
     steps,
     stops::{AtStop, SHOWS_FLARES_AT, Stop, indoors, spawn_stop},
+    train::{CAR_PITCH, CARS},
     view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
 
@@ -46,6 +47,9 @@ const TUNNEL_GONE: f32 = 60.0;
 const DUSK: f32 = 7.0;
 /// How far ahead the picture moves, so that one sees it coming.
 const LOOKS_AHEAD: f32 = 5.0;
+/// And so many tiles through a doorway, for whoever is this near to it.
+const PEEKS: f32 = 2.2;
+const PEEKS_WITHIN: f32 = 3.0;
 const TUNNELS: f32 = 0.55;
 /// Late dusk, when the lamps already count and the ruins still throw long shadows.
 const TITLE_HOUR: f32 = 16.5;
@@ -415,7 +419,17 @@ pub fn set_mood(
             .min((4.0 - from) / 10.0)
             .clamp(0.0, 1.0)
     });
-    focus.0 = focus.0.lerp(at - Vec2::Y * LOOKS_AHEAD * near, follow);
+    // In a doorway one looks through it. The next car lies behind the edge of the picture otherwise.
+    let doorway = (at.y / CAR_PITCH).round().clamp(1.0, (CARS - 1) as f32) * CAR_PITCH - 0.3;
+    let is_aboard = own.player.aboard && outlook.0.is_none();
+    let peeks = 1.0 - (at.y - doorway).abs() / PEEKS_WITHIN;
+    let ahead = if is_aboard {
+        peeks.max(0.0) * PEEKS
+    } else {
+        0.0
+    };
+    let looks_at = at + Vec2::Y * (ahead - LOOKS_AHEAD * near);
+    focus.0 = focus.0.lerp(looks_at, follow);
 }
 
 pub fn reset(

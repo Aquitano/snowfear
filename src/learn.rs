@@ -21,13 +21,12 @@ pub enum Perk {
     Fingers,
     Slip,
     Magnet,
-    Heart,
     Nerves,
     Hoarder,
 }
 
 impl Perk {
-    pub const ALL: [Perk; 14] = [
+    pub const ALL: [Perk; 13] = [
         Perk::Skin,
         Perk::Legs,
         Perk::Coat,
@@ -39,7 +38,6 @@ impl Perk {
         Perk::Fingers,
         Perk::Slip,
         Perk::Magnet,
-        Perk::Heart,
         Perk::Nerves,
         Perk::Hoarder,
     ];
@@ -57,7 +55,6 @@ impl Perk {
             Perk::Fingers => ("Quick fingers", "You load and shoot faster."),
             Perk::Slip => ("Slip through", "You dash farther and hurt them."),
             Perk::Magnet => ("Greed", "Things come to you from far away."),
-            Perk::Heart => ("Second heart", "You survive your first death."),
             Perk::Nerves => ("Cold nerves", "Every third shot does triple harm."),
             Perk::Hoarder => ("Scavenger", "Heaps and trees give one more piece."),
         }
@@ -76,7 +73,6 @@ impl Perk {
             Perk::Fingers => Icon::QuickFingers,
             Perk::Slip => Icon::SlipThrough,
             Perk::Magnet => Icon::Greed,
-            Perk::Heart => Icon::SecondHeart,
             Perk::Nerves => Icon::ColdNerves,
             Perk::Hoarder => Icon::Scavenger,
         }
@@ -108,6 +104,8 @@ pub enum Recipe {
     Stove,
     /// A tin of embers for the pocket.
     Tin,
+    /// A few rounds, made by hand.
+    Rivets,
 }
 
 const fn cost(wood: u32, scrap: u32) -> Cost {
@@ -115,7 +113,7 @@ const fn cost(wood: u32, scrap: u32) -> Cost {
 }
 
 impl Recipe {
-    pub const ALL: [Recipe; 13] = [
+    pub const ALL: [Recipe; 14] = [
         Recipe::Nailer,
         Recipe::Scattergun,
         Recipe::Longarm,
@@ -129,6 +127,7 @@ impl Recipe {
         Recipe::Coat,
         Recipe::Stove,
         Recipe::Tin,
+        Recipe::Rivets,
     ];
 
     pub fn name(self) -> &'static str {
@@ -143,9 +142,10 @@ impl Recipe {
             Recipe::Barrel => "Long barrel",
             Recipe::Hot => "Hot rounds",
             Recipe::Spike => "Bayonet",
-            Recipe::Coat => "Fur coat",
-            Recipe::Stove => "Better stove",
+            Recipe::Coat => "Padded coat",
+            Recipe::Stove => "Better boiler",
             Recipe::Tin => "Ember tin",
+            Recipe::Rivets => "Rivets",
         }
     }
 
@@ -161,34 +161,40 @@ impl Recipe {
             Recipe::Barrel => "Fits one gun. It hits harder and farther.",
             Recipe::Hot => "Fits one gun. What it hits keeps burning.",
             Recipe::Spike => "Fits one gun. With it the bar hits far harder.",
-            Recipe::Coat => "You last a third longer outside.",
-            Recipe::Stove => "Warms you twice as fast and holds more coal.",
-            Recipe::Tin => "Halves the cold for your first 25 seconds outside. The stove fills it.",
+            Recipe::Coat => "Keeps a third of the cold out, and takes a part of every blow.",
+            Recipe::Stove => {
+                "Each car takes half as much of the fire, and the stove holds twice as much."
+            }
+            Recipe::Tin => "Halves the cold for 25 seconds. Any warm car fills it.",
+            Recipe::Rivets => "Three rounds, filed down by hand. The press makes eight.",
         }
     }
 
     pub fn cost(self) -> Cost {
         match self {
             Recipe::Nailer => cost(2, 4),
-            Recipe::Scattergun => cost(5, 8),
-            Recipe::Longarm => cost(6, 9),
-            Recipe::Organ => cost(4, 20),
+            Recipe::Scattergun => cost(6, 10),
+            Recipe::Longarm => cost(8, 12),
+            Recipe::Organ => cost(8, 26),
             Recipe::Edge => cost(1, 4),
             Recipe::Flares => cost(1, 2),
             Recipe::Drum => cost(2, 8),
             Recipe::Barrel => cost(0, 10),
             Recipe::Hot => cost(4, 10),
             Recipe::Spike => cost(2, 8),
-            Recipe::Coat => cost(6, 3),
-            Recipe::Stove => cost(3, 12),
-            Recipe::Tin => cost(1, 5),
+            Recipe::Stove => cost(6, 18),
+            Recipe::Rivets => cost(0, 1),
+            // They break out of the ice.
+            Recipe::Coat | Recipe::Tin => cost(0, 0),
         }
     }
 
     /// The bench it is made on.
     pub fn bench(self) -> Kind {
         match self {
+            Recipe::Scattergun | Recipe::Longarm => Kind::Stand,
             Recipe::Drum | Recipe::Barrel | Recipe::Hot | Recipe::Spike => Kind::Stand,
+            Recipe::Organ | Recipe::Stove => Kind::Forge,
             _ => Kind::Workbench,
         }
     }
@@ -215,9 +221,10 @@ impl Recipe {
             Recipe::Barrel => Icon::Barrel,
             Recipe::Hot => Icon::Hot,
             Recipe::Spike => Icon::Spike,
-            Recipe::Coat => Icon::FurCoat,
+            Recipe::Coat => Icon::PaddedCoat,
             Recipe::Stove => Icon::BetterStove,
             Recipe::Tin => Icon::Tin,
+            Recipe::Rivets => Icon::Rounds,
         }
     }
 
@@ -229,9 +236,10 @@ impl Recipe {
             }
             Recipe::Edge => Look::Bar,
             Recipe::Flares => Look::FlareStick,
-            Recipe::Coat => Look::Coat,
+            Recipe::Coat => Look::PaddedCoat,
             Recipe::Stove => Look::Stove,
             Recipe::Tin => Look::Tin,
+            Recipe::Rivets => Look::RoundsBox,
             Recipe::Drum | Recipe::Barrel | Recipe::Hot | Recipe::Spike => {
                 self.part().map_or(Look::Part, Look::Fitting)
             }
@@ -249,7 +257,12 @@ impl Recipe {
     }
 
     pub fn can_be_repeated(self) -> bool {
-        self == Recipe::Flares || self.part().is_some()
+        matches!(self, Recipe::Flares | Recipe::Rivets) || self.part().is_some()
+    }
+
+    /// Whether its drawing lies around out there. The others come with a car of the train.
+    fn is_drawn_somewhere(self) -> bool {
+        matches!(self, Recipe::Longarm | Recipe::Hot | Recipe::Spike)
     }
 }
 
@@ -258,7 +271,6 @@ impl Recipe {
 pub enum Card {
     Perk(Perk),
     Recipe(Recipe),
-    Plan(Kind),
 }
 
 impl Card {
@@ -266,7 +278,6 @@ impl Card {
         match self {
             Card::Perk(_) => "skill",
             Card::Recipe(_) => "drawing",
-            Card::Plan(_) => "plan",
         }
     }
 
@@ -274,7 +285,6 @@ impl Card {
         match self {
             Card::Perk(perk) => perk.words().0,
             Card::Recipe(recipe) => recipe.name(),
-            Card::Plan(kind) => kind.make().title,
         }
     }
 
@@ -282,7 +292,6 @@ impl Card {
         match self {
             Card::Perk(perk) => perk.words().1,
             Card::Recipe(recipe) => recipe.about(),
-            Card::Plan(kind) => kind.make().about,
         }
     }
 
@@ -290,7 +299,6 @@ impl Card {
         match self {
             Card::Perk(perk) => perk.icon(),
             Card::Recipe(recipe) => recipe.icon(),
-            Card::Plan(kind) => kind.icon(),
         }
     }
 }
@@ -300,13 +308,14 @@ impl Run {
     pub fn can_use(&self, recipe: Recipe) -> bool {
         match recipe.part() {
             Some(part) => self.count_part(part) < self.me.guns.len(),
+            None if recipe == Recipe::Rivets => !self.me.guns.is_empty(),
             None => !self.has_made(recipe),
         }
     }
 
     /// Drawings that have not turned up yet.
     pub fn unknown_recipes(&self) -> Vec<Recipe> {
-        let is_open = |recipe: &Recipe| !self.known.contains(recipe) && *recipe != Recipe::Flares;
+        let is_open = |recipe: &Recipe| recipe.is_drawn_somewhere() && !self.known.contains(recipe);
         Recipe::ALL.into_iter().filter(is_open).collect()
     }
 
@@ -321,9 +330,6 @@ impl Run {
             .into_iter()
             .map(Card::Recipe)
             .collect();
-        if !self.plans.contains(&Kind::Watchdog) {
-            works.push(Card::Plan(Kind::Watchdog));
-        }
         self.rng.shuffle(&mut skills);
         self.rng.shuffle(&mut works);
         // Always something for the body, and mostly something for the bench.
@@ -341,10 +347,7 @@ impl Run {
                     self.warm(25.0);
                 }
             }
-            Card::Recipe(recipe) => self.known.push(recipe),
-            Card::Plan(kind) => {
-                self.plan(kind);
-            }
+            Card::Recipe(recipe) => self.know(recipe),
         }
         self.lessons = self.lessons.saturating_sub(1);
         self.cards.clear();

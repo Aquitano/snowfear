@@ -145,21 +145,11 @@ pub fn more_come(
 }
 
 impl Run {
-    /// A gun whose drawing has to turn up at this stop, so that nobody goes on with only one.
-    pub fn drawing_due(&mut self) -> Option<Recipe> {
-        let guns = [Recipe::Scattergun, Recipe::Longarm, Recipe::Organ];
-        let is_known = |recipe: &Recipe| self.known.contains(recipe) || self.has_made(*recipe);
-        let unknown: Vec<Recipe> = guns
-            .into_iter()
-            .filter(|recipe| !is_known(recipe))
-            .collect();
-        let has_none = unknown.len() == guns.len();
-        let is_due = has_none || hardship(self.trips) > 0;
-        // The organ gun eats more than anybody has so early.
-        let open = if has_none { 2 } else { unknown.len() };
-        is_due
-            .then(|| self.rng.choice(&unknown[..open]).copied())
-            .flatten()
+    /// The gun whose drawing has to turn up at this stop. The others come with the cars of the train.
+    pub fn drawing_due(&self) -> Option<Recipe> {
+        let gun = Recipe::Longarm;
+        let is_known = self.known.contains(&gun) || self.has_made(gun);
+        (hardship(self.trips) > 0 && !is_known).then_some(gun)
     }
 }
 
@@ -202,15 +192,12 @@ mod tests {
     }
 
     #[test]
-    fn a_second_gun_is_drawn_early() {
-        for seed in 0..20 {
-            let mut run = Run::new(seed, Legacy::default());
-            let drawing = run.drawing_due().unwrap();
-            assert!(matches!(drawing, Recipe::Scattergun | Recipe::Longarm));
-            run.known.push(drawing);
-            assert_eq!(run.drawing_due(), None);
-            run.trips = GENTLE_STOPS;
-            assert!(run.drawing_due().is_some_and(|next| next != drawing));
-        }
+    fn the_first_hard_stop_has_the_drawing_of_a_gun() {
+        let mut run = Run::new(1, Legacy::default());
+        assert_eq!(run.drawing_due(), None);
+        run.trips = GENTLE_STOPS;
+        assert_eq!(run.drawing_due(), Some(Recipe::Longarm));
+        run.know(Recipe::Longarm);
+        assert_eq!(run.drawing_due(), None);
     }
 }

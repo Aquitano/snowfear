@@ -1,18 +1,20 @@
 //! What grows on the one thing in the train that draws the warmth out of its car. Nobody says a
-//! word about it, but whoever looks finds it.
+//! word about it, but whoever looks finds it. And the air of the cars that are full of ice.
 
 use bevy::prelude::*;
 
 use crate::{
-    art::{Art, models::FLOOR},
+    art::{Art, Look, models::FLOOR},
     cold::Exposure,
-    effects::speck,
+    effects::{Cloud, Particle, Settles, speck},
+    fire::Heat,
     haunt::Haunt,
     iso::{Layer, Nudge, Pos},
+    own::Own,
     room::{Shown, When},
     run::Run,
     sound::{Cue, CueAt},
-    train::{TRAIN_WIDTH, car_at},
+    train::{CARS, Compartment, TRAIN_WIDTH, car_at, car_start},
 };
 
 /// Crystals in the end, and seconds from one to the next.
@@ -117,4 +119,115 @@ pub fn tick(
             tile: pos.tile,
         });
     }
+}
+
+/// Seconds between two of the small things that move in the air of a car.
+const STIRS_EVERY: f32 = 0.11;
+/// Farther away than this along the train nobody sees them.
+const SEEN_FROM: f32 = 13.0;
+
+/// Cold air rolls over the threshold of a frozen car and glitters in it, and water drips where it
+/// thaws.
+pub fn stir(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    run: Res<Run>,
+    own: Res<Own>,
+    mut next: Local<f32>,
+    mut count: Local<u32>,
+) {
+    *next -= time.delta_secs();
+    if *next > 0.0 || !own.player.aboard {
+        return;
+    }
+    *next = STIRS_EVERY;
+    *count = count.wrapping_add(1);
+    let turn = *count;
+    let uneven = |by: f32| (turn as f32 * by).fract();
+    for car in 1..CARS {
+        let start = car_start(car);
+        let middle = start + 4.5;
+        if (own.tile.y - middle).abs() > SEEN_FROM {
+            continue;
+        }
+        let anywhere = Vec2::new(0.2 + 3.6 * uneven(0.618), start + 0.3 + 8.4 * uneven(0.414));
+        if run.heat(car) == Heat::Thawing {
+            // From the ceiling and the far wall, less and less of it.
+            if uneven(0.271) < run.ice[car] + 0.15 {
+                commands.spawn((
+                    speck(&art, Color::srgb(0.5, 0.72, 0.95), 1.0),
+                    Particle {
+                        drift: Vec2::ZERO,
+                        rise: 0.0,
+                        gravity: 210.0,
+                        left: 0.9,
+                    },
+                    Settles(FLOOR),
+                    Pos {
+                        tile: anywhere,
+                        height: FLOOR + 46.0,
+                    },
+                    Layer::Train,
+                    Nudge(0.4),
+                ));
+            }
+            if turn.is_multiple_of(5) {
+                let from = Compartment::of(car).radiator();
+                puff(&mut commands, &art, from, Vec2::X * 0.35, 13.0, 0.3);
+            }
+            continue;
+        }
+        if run.ice[car] < 0.5 {
+            continue;
+        }
+        let glitter = Color::srgb(0.85, 1.1, 1.35).with_alpha(0.8);
+        commands.spawn((
+            speck(&art, glitter, 1.0),
+            Particle {
+                drift: Vec2::new(0.1, -0.16),
+                rise: -7.0,
+                gravity: 0.0,
+                left: 2.4,
+            },
+            Settles(FLOOR),
+            Pos {
+                tile: anywhere,
+                height: FLOOR + 12.0 + 26.0 * uneven(0.732),
+            },
+            Layer::Train,
+            Nudge(0.4),
+        ));
+        // It rolls towards the warmer side.
+        if turn.is_multiple_of(6) && run.ice[car - 1] < run.ice[car] {
+            let from = Pos::new(1.2 + 1.6 * uneven(0.618), start - 0.2, FLOOR);
+            puff(&mut commands, &art, from, Vec2::NEG_Y * 0.8, 2.0, 0.42);
+        }
+    }
+}
+
+fn puff(commands: &mut Commands, art: &Art, from: Pos, drift: Vec2, rise: f32, alpha: f32) {
+    const LASTS: f32 = 2.1;
+    let (mut sprite, anchor) = art.sprite(Look::Puff((from.tile.x * 10.0) as u8 % 3));
+    sprite.color = Color::srgba(0.86, 0.95, 1.0, 0.0);
+    commands.spawn((
+        crate::InRun,
+        Particle {
+            drift,
+            rise,
+            gravity: 0.0,
+            left: LASTS,
+        },
+        Cloud {
+            seconds: LASTS,
+            from: Vec2::new(12.0, 7.0),
+            to: Vec2::new(38.0, 16.0),
+            alpha,
+        },
+        from,
+        Layer::Train,
+        Nudge(0.8),
+        sprite,
+        anchor,
+    ));
 }

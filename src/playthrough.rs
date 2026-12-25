@@ -11,10 +11,10 @@ use crate::{
     bodies::Body,
     choices::Choice,
     effects::Banner,
-    fire::{Fire, Notch},
+    fire::{Fire, Heat, Notch},
     flare::BurningFlare,
     furnish::{What, walkable_near},
-    goal::{Entry, Wish},
+    goal::{Entry, Page, Wish},
     ground::Ground,
     haunt::{Haunt, Intruder, Stolen},
     interact::{Action, Target},
@@ -29,10 +29,10 @@ use crate::{
     player::Player,
     rime::Crystal,
     rival::{Phase, Rival},
-    run::{Ending, Journey, Loot, Run, Screen, Socket, Toll},
+    run::{Belonging, Ending, Journey, Loot, Run, Screen, Socket, Toll},
     stops::Stop,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
-    train::{CAR_PITCH, Cost, Kind, Place, TRAIN_WIDTH},
+    train::{CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, car_start},
 };
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -140,11 +140,17 @@ impl Game {
         self.0.world().resource::<Menu>().kind
     }
 
-    /// Opens the page of things to make and takes a row.
+    /// Opens the page of what one puts up by hand and takes a row.
     fn pick(&mut self, wanted: Entry) {
+        self.aim(Vec2::new(20.0, 20.0));
         self.tap(KeyCode::KeyE);
-        assert_eq!(self.open_page(), Some(MenuKind::Craft));
-        let entries = self.run().entries();
+        self.take_row(Page::Build, wanted);
+    }
+
+    fn take_row(&mut self, page: Page, wanted: Entry) {
+        let open = self.open_page().and_then(MenuKind::page);
+        assert_eq!(open, Some(page));
+        let entries = self.run().entries(page);
         let row = entries.iter().position(|entry| *entry == wanted).unwrap();
         self.0.world_mut().resource_mut::<Menu>().cursor = row;
         self.tap(KeyCode::Enter);
@@ -177,6 +183,32 @@ impl Game {
 
     fn run(&mut self) -> Mut<'_, Run> {
         self.0.world_mut().resource_mut()
+    }
+
+    /// As if so many cars had been won long ago.
+    fn win_cars(&mut self, cars: usize) {
+        let mut run = self.run();
+        while run.cars_open < cars {
+            run.win_car();
+        }
+        run.crates.clear();
+        run.ice = [0.0; CARS];
+        self.frame();
+    }
+
+    fn thing(&mut self, kind: Kind) -> Belonging {
+        let run = self.run();
+        *run.belongings.iter().find(|it| it.kind == kind).unwrap()
+    }
+
+    /// Stands in front of a thing with the pointer on it.
+    fn stand_at(&mut self, kind: Kind) -> Vec2 {
+        let at = self.thing(kind).tile();
+        let beside = walkable_near(&self.run(), at).as_vec2() + 0.5;
+        self.put(beside, FLOOR, true);
+        self.aim(at);
+        self.frame();
+        at
     }
 
     fn screen(&mut self) -> Screen {
@@ -622,14 +654,13 @@ fn a_button_that_is_already_down_wakes_the_train() {
 fn one_click_too_many_does_nothing_to_what_is_just_done() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
-    let run = game.run();
-    let press = run.belongings.iter().find(|it| it.kind == Kind::Press);
-    let press = *press.unwrap();
+    game.win_cars(3);
+    let press = game.thing(Kind::Press);
     let cost = press.kind.make().cost;
     let mut run = game.run();
     run.belonging_mut(press.id).unwrap().paid = Cost::default();
     (run.wood, run.scrap) = (cost.wood, cost.scrap + 1);
-    game.put(press.tile() + Vec2::new(-1.4, 0.0), FLOOR, true);
+    game.stand_at(Kind::Press);
     for _ in 0..cost.wood + cost.scrap + 2 {
         game.click(press.tile());
         game.wait(0.15);
@@ -662,7 +693,7 @@ fn a_number_on_a_page_leaves_the_weapon_alone() {
     let hand = run.me.hand;
     run.me.loading = 0.9;
     game.tap(KeyCode::KeyE);
-    assert_eq!(game.open_page(), Some(MenuKind::Craft));
+    assert_eq!(game.open_page(), Some(MenuKind::Build));
     game.tap(KeyCode::Digit1);
     game.tap(KeyCode::KeyE);
     assert_eq!((game.open_page(), game.run().me.hand), (None, hand));
@@ -670,26 +701,22 @@ fn a_number_on_a_page_leaves_the_weapon_alone() {
 }
 
 #[test]
-fn a_weapon_is_laid_out_from_anywhere_and_replaces_what_was_begun() {
+fn a_bench_opens_its_own_page_and_a_new_choice_replaces_what_was_begun() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
     let mut run = game.run();
-    run.lay_out(Recipe::Coat);
+    run.lay_out(Recipe::Flares);
     run.pay(Socket::Job(Kind::Workbench), Loot::Wood);
-    let wood = run.wood;
-    game.put(Vec2::new(2.0, 14.0), FLOOR, true);
-    game.pick(Entry::Wish(Wish::Make(Recipe::Edge)));
-    let mut run = game.run();
-    assert_eq!(run.job(Kind::Workbench).unwrap().recipe, Recipe::Edge);
-    assert_eq!(run.goal, Some(Wish::Make(Recipe::Edge)));
-    assert_eq!(run.wood, wood + 1);
     // The bench opens the page once there is nothing to put in.
     (run.wood, run.scrap) = (0, 0);
-    let bench = run.belongings.iter().find(|it| it.kind == Kind::Workbench);
-    let bench = bench.unwrap().tile();
-    game.put(bench + Vec2::new(1.3, 0.0), FLOOR, true);
+    let bench = game.stand_at(Kind::Workbench);
     game.click(bench);
-    assert_eq!(game.open_page(), Some(MenuKind::Craft));
+    let edge = Entry::Wish(Wish::Make(Recipe::Edge));
+    game.take_row(Page::Station(Kind::Workbench), edge);
+    let run = game.run();
+    assert_eq!(run.job(Kind::Workbench).unwrap().recipe, Recipe::Edge);
+    assert_eq!(run.goal, Some(Wish::Make(Recipe::Edge)));
+    assert_eq!(run.wood, 1);
 }
 
 #[test]
@@ -1078,23 +1105,23 @@ fn the_first_creature_leaves_time_to_see_it_coming() {
     assert!((9.0..50.0).contains(&taken), "it took {taken}");
 }
 
-/// Somebody opens the door to the last car and stands there without a weapon.
+/// Somebody wins the last car and stands there without a weapon.
 #[test]
 fn what_is_in_the_last_car_gives_a_fair_chance() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
+    game.win_cars(3);
+    let price = Compartment::Foundry.price();
     let mut run = game.run();
-    run.fire.fuel = 40.0;
-    let door = run.door_cost();
-    run.door_paid = Cost {
-        scrap: door.scrap - 1,
-        ..door
+    run.radiator_paid = Cost {
+        scrap: price.scrap - 1,
+        ..price
     };
-    (run.wood, run.scrap) = (5, 5);
-    let at = Vec2::new(2.0, 2.0 * CAR_PITCH - 1.0);
-    game.put(at - Vec2::Y, FLOOR, true);
-    game.work(at, 0.4);
-    game.wait_until(2.0, |game| game.run().cars_open == 3);
+    run.scrap = 1;
+    let radiator = Compartment::Foundry.radiator().tile;
+    game.put(radiator + Vec2::X * 1.4, FLOOR, true);
+    game.work(radiator, 0.4);
+    game.wait_until(2.0, |game| game.run().cars_open == CARS);
     game.wait(3.0);
     assert_eq!(game.run().me.tolls[Toll::Strangers as usize], 0.0);
 }
@@ -1173,7 +1200,7 @@ fn a_blueprint_and_a_found_chair_are_set_down_with_one_click_each() {
     game.put(Vec2::new(2.0, 6.0), FLOOR, true);
     // Nothing to pay with is no obstacle.
     assert_eq!((game.run().wood, game.run().scrap), (0, 0));
-    game.pick(Entry::Wish(Wish::Make(Recipe::Nailer)));
+    game.pick(Entry::Wish(Wish::Build(Kind::Workbench)));
     assert_eq!(
         game.player().placing.unwrap().what,
         What::Plan(Kind::Workbench)
@@ -1189,11 +1216,12 @@ fn a_blueprint_and_a_found_chair_are_set_down_with_one_click_each() {
     game.click(bench.tile());
     assert!(game.player().placing.is_none());
     assert_eq!(game.run().belongings.last().unwrap().kind, Kind::Chair);
-    // The right button puts back what was lifted, and strikes at nothing.
+    // The key lifts what the pointer is on. The right button puts it back, and strikes at nothing.
     game.run().trips = 3;
-    game.pick(Entry::Standing(bench.id));
+    game.stand_at(Kind::Workbench);
+    game.tap(KeyCode::KeyE);
+    assert_eq!(game.open_page(), None);
     assert!(game.run().belonging(bench.id).unwrap().is_lifted);
-    game.aim(bench.tile());
     game.press(MouseButton::Right, 1.5);
     let bench = *game.run().belonging(bench.id).unwrap();
     assert_eq!((bench.is_lifted, bench.cracks), (false, 0));
@@ -1504,4 +1532,152 @@ fn how_hard_the_first_meeting_is() {
 #[ignore = "only prints how hard the second meeting with the other train is"]
 fn how_hard_the_second_meeting_is() {
     print_how_hard(1);
+}
+
+#[test]
+fn a_frozen_car_can_be_walked_into_and_kills_whoever_stays() {
+    let mut game = Game::at_the_halt();
+    game.put(Vec2::new(2.0, 8.0), FLOOR, true);
+    // Down the picture to the left is along the train.
+    game.keys().press(KeyCode::KeyA);
+    game.hold(KeyCode::KeyS, 1.2);
+    game.keys().release(KeyCode::KeyA);
+    let inside = game.place().y;
+    assert!(inside > car_start(1) + 1.0, "only at {inside}");
+    game.wait_until(20.0, |game| game.run().warmth_share() < 35.0);
+    game.wait(4.0);
+    assert_eq!(game.run().ending, None, "there is time to get out");
+    game.wait_until(8.0, |game| game.run().ending == Some(Ending::Frozen));
+}
+
+/// What a dash is for: in, one crate, and out again.
+#[test]
+fn a_dash_brings_the_coal_of_one_crate_home() {
+    let mut game = Game::at_the_halt();
+    let coal = game.run().coal;
+    let cell = CRATES[0].0;
+    let crate_at = cell.as_vec2() + 0.5;
+    game.put(crate_at - Vec2::X * 1.3, FLOOR, true);
+    game.work(crate_at, 0.6);
+    game.wait(1.4);
+    assert!(game.run().coal >= coal + 3);
+    assert!(!game.run().crates.contains(&cell));
+    assert!(game.run().warmth_share() > 80.0);
+}
+
+#[test]
+fn a_filled_radiator_wins_each_car_and_its_prize() {
+    let mut game = Game::at_the_halt();
+    for car in &Compartment::ALL[1..] {
+        let price = car.price();
+        let mut run = game.run();
+        run.fire.fuel = 50.0;
+        run.lessons = 0;
+        (run.wood, run.scrap) = (price.wood, price.scrap);
+        let radiator = car.radiator().tile;
+        game.put(radiator + Vec2::X * 1.4, FLOOR, true);
+        game.aim(radiator);
+        game.frame();
+        game.buttons().press(MouseButton::Left);
+        game.wait_until(20.0, |game| {
+            game.run().warm(100.0);
+            game.run().cars_open > car.car()
+        });
+        game.buttons().release(MouseButton::Left);
+        assert_eq!((game.run().wood, game.run().scrap), (0, 0));
+        game.wait(1.2);
+        game.clear_the_deck();
+        let has_it = match car.prize().unwrap().0 {
+            Loot::Made(recipe) => game.run().has_made(recipe),
+            Loot::Drawing(recipe) => game.run().known.contains(&recipe),
+            _ => false,
+        };
+        assert!(has_it, "{car:?}");
+        for (kind, _) in car.stations() {
+            assert!(game.run().has_built(*kind), "{kind:?}");
+        }
+        assert_eq!(game.run().heat(car.car()), Heat::Thawing);
+        game.wait_until(20.0, |game| {
+            game.skip_lessons();
+            game.run().fire.fuel = 50.0;
+            game.run().warm(100.0);
+            game.run().heat(car.car()) == Heat::Warm
+        });
+    }
+}
+
+#[test]
+fn a_station_only_works_in_a_warm_car() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.win_cars(CARS);
+    for kind in [Kind::Press, Kind::Stand, Kind::Forge] {
+        let car = game.thing(kind).car();
+        for is_on in [false, true] {
+            let mut run = game.run();
+            run.heating[car] = is_on;
+            run.fire.fuel = 50.0;
+            run.ice[car] = 0.0;
+            (run.scrap, run.wood) = (3, 0);
+            let rounds = run.rounds;
+            let at = game.stand_at(kind);
+            game.click(at);
+            let works = game.open_page().is_some() || game.run().rounds > rounds;
+            assert_eq!(works, is_on, "{kind:?}");
+            game.skip_lessons();
+        }
+    }
+}
+
+#[test]
+fn the_board_beside_the_stove_switches_a_car_off_and_saves_the_fire() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let world = game.0.world_mut();
+    let switch = world
+        .query::<(&Action, &Pos)>()
+        .iter(world)
+        .find(|(action, _)| **action == Action::Switch(1))
+        .map(|(_, at)| at.tile)
+        .unwrap();
+    game.put(Vec2::new(2.5, 1.5), FLOOR, true);
+    let lasts = game.run().fire_lasts();
+    game.click(switch);
+    assert_eq!(game.run().heat(1), Heat::Frozen);
+    assert!(game.run().fire_lasts() > lasts * 1.2);
+    game.wait(4.0);
+    game.click(switch);
+    assert_eq!(game.run().heat(1), Heat::Thawing);
+}
+
+#[test]
+fn whoever_falls_gets_up_on_the_sickbed_once_and_only_while_it_is_warm() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let fall = |game: &mut Game| {
+        game.clear_the_deck();
+        game.put(Vec2::new(2.0, 5.0), FLOOR, true);
+        game.run().fire.fuel = 50.0;
+        game.run().me.warmth = 1.0;
+        let world = game.0.world_mut();
+        let other = new_stranger(Breed::Walker, true).hunt_at_once();
+        let beside = Vec2::new(2.0, 6.0);
+        spawn_stranger(&mut world.commands(), &Art::blank(), beside, FLOOR, other);
+        world.flush();
+        for _ in 0..240 {
+            game.frame();
+            // Only the blow is meant to kill.
+            if game.run().me.tolls[Toll::Strangers as usize] == 0.0 {
+                game.run().me.warmth = 1.0;
+            }
+        }
+        game.clear_the_deck();
+        game.run().me.tolls = default();
+    };
+    fall(&mut game);
+    assert_eq!(game.run().ending, None);
+    let bed = game.thing(Kind::Sickbed).tile();
+    assert!(game.place().distance(bed) < 3.0);
+    fall(&mut game);
+    assert_eq!(game.run().ending, Some(Ending::Killed), "not twice");
 }

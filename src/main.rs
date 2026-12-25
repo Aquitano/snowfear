@@ -40,6 +40,7 @@ mod rival;
 mod room;
 mod run;
 mod scenery;
+mod sickbed;
 mod sky;
 mod snow;
 mod sound;
@@ -239,6 +240,7 @@ fn rules(app: &mut App) {
                     interact::break_the_wall,
                     draught::shut,
                     blood::work_at_stove,
+                    sickbed::lie_down,
                     rival::cut_loose,
                 )
                     .chain(),
@@ -278,6 +280,7 @@ fn rules(app: &mut App) {
                     draught::blow,
                     draught::beat,
                     fire::burn,
+                    sickbed::wake_up,
                     cold::feel_the_cold,
                     rime::grow,
                     rime::tick,
@@ -301,6 +304,7 @@ fn rules(app: &mut App) {
                     room::glow_with_the_fire,
                     room::spill_light,
                     room::set_levers,
+                    room::rime_over,
                     intro::light_the_engine,
                 )
                     .chain(),
@@ -321,6 +325,7 @@ fn rules(app: &mut App) {
                     .chain(),
                 (
                     traces::breathe,
+                    rime::stir,
                     traces::thaw,
                     traces::leave_prints,
                     traces::fill_prints,

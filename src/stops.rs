@@ -879,7 +879,7 @@ pub fn spawn_stop(
         }
     }
 
-    // The first drawing lies where nobody misses it, and later ones are worth a walk.
+    // At a hard stop the best one is worth a walk.
     let door = Vec2::new(4.7, DOOR_Y).as_ivec2();
     let away = |locker: &Rich| locker.cell.map_or(0, |cell| cell.distance_squared(door));
     lockers.sort_by_key(|(_, locker)| away(locker));

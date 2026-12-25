@@ -58,6 +58,7 @@ pub fn add_stretch(solid: &mut [[u8; 2]; 2], [bottom, top]: [u8; 2]) {
 }
 
 /// The columns of a model, `size.x` to a row.
+#[derive(Clone)]
 pub struct Footprint {
     /// First column, counted from where the model stands.
     pub corner: IVec2,

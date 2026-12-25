@@ -20,7 +20,8 @@ use crate::{
     sound::{By, Cue, by},
     strangers::Stranger,
     train::{
-        CAR_LENGTH, CARS, Cost, FIXTURES, KEPT_FREE, Kind, Place, TRAIN_WIDTH, car_at, car_start,
+        CAR_LENGTH, CARS, Compartment, Cost, FIXTURES, KEPT_FREE, Kind, Place, TRAIN_WIDTH, car_at,
+        car_start,
     },
 };
 
@@ -90,7 +91,7 @@ impl Placing {
         let options = if make.on_the_wall {
             // Whoever points at the wall points at a place behind the floor.
             let along = aim.over.map_or(at.y, |over| over.y - over.x);
-            pillars_near(run, kind, along)
+            pillars_near(kind, along)
         } else {
             let size = if self.turned {
                 make.size.yx()
@@ -102,7 +103,7 @@ impl Placing {
             let wanted = aim
                 .over
                 .unwrap_or_else(|| at + ahead * (0.75 + (ahead.abs() * half).element_sum()));
-            let end = car_start(run.cars_open - 1) + CAR_LENGTH;
+            let end = car_start(CARS - 1) + CAR_LENGTH;
             let within = wanted.clamp(half, Vec2::new(TRAIN_WIDTH, end) - half);
             tiles_near((within - half).round().as_ivec2(), self.turned, |place| {
                 place.pos(kind).tile.distance(within)
@@ -140,9 +141,9 @@ fn tiles_near(cell: IVec2, turned: bool, away: impl Fn(Place) -> f32) -> Vec<Pla
     places
 }
 
-fn pillars_near(run: &Run, kind: Kind, along: f32) -> Vec<Place> {
+fn pillars_near(kind: Kind, along: f32) -> Vec<Place> {
     let away = |place: &Place| (place.pos(kind).tile.y - along).abs();
-    let mut places: Vec<Place> = Place::on_the_walls(run.cars_open).collect();
+    let mut places: Vec<Place> = Place::on_the_walls(CARS).collect();
     places.sort_by(|a, b| away(a).total_cmp(&away(b)));
     let nearest = places.first().map_or(0.0, away);
     places.retain(|place| away(place) <= nearest.max(SLIPS_ON_THE_WALL));
@@ -150,6 +151,7 @@ fn pillars_near(run: &Run, kind: Kind, along: f32) -> Vec<Place> {
 }
 
 const NO_ROOM: &str = "No room here";
+pub const TOO_COLD: &str = "Too cold to build";
 
 /// Whether the tiles or the pillar are free. `moving` is not in its own way. What somebody else
 /// carries keeps its place, so that it can always go back.
@@ -163,16 +165,12 @@ pub fn fits(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> bool {
     };
     if kind.make().on_the_wall {
         return place.cell.y >= 0
-            && place.car(kind) < run.cars_open
+            && run.can_build_in(place.car(kind))
             && others().all(|(other, at)| !other.make().on_the_wall || at.cell != place.cell);
     }
     let taken: Vec<IVec2> = others()
         .flat_map(|(other, at)| at.cells(other))
-        .chain(
-            FIXTURES
-                .iter()
-                .flat_map(|fixture| fixture.tiles.iter().map(|&(x, y)| IVec2::new(x, y))),
-        )
+        .chain(under_fixtures(run))
         .chain(KEPT_FREE)
         .chain(match run.haunt() {
             Some(Haunt::Wall { cell }) => Some(cell),
@@ -183,6 +181,26 @@ pub fn fits(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> bool {
         .cells(kind)
         .iter()
         .all(|cell| is_in_a_car(run, *cell) && !taken.contains(cell))
+}
+
+/// The tiles of what belongs to the train itself: fixtures, crates, and stations under the ice.
+fn under_fixtures(run: &Run) -> impl Iterator<Item = IVec2> {
+    let fixtures = FIXTURES.iter().flat_map(|fixture| fixture.tiles);
+    fixtures
+        .map(|&(x, y)| IVec2::new(x, y))
+        .chain(run.crates.iter().copied())
+        .chain(
+            under_the_ice(run)
+                .flat_map(|(kind, place)| place.cells(kind))
+                .collect::<Vec<_>>(),
+        )
+}
+
+/// The stations of the cars that nobody has won yet.
+pub fn under_the_ice(run: &Run) -> impl Iterator<Item = (Kind, Place)> {
+    Compartment::ALL[run.cars_open..]
+        .iter()
+        .flat_map(|car| car.stations().iter().copied())
 }
 
 /// The second one of something, while there is one.
@@ -201,7 +219,7 @@ fn is_in_a_car(run: &Run, cell: IVec2) -> bool {
     let car = car_at(along);
     (0..TRAIN_WIDTH as i32).contains(&cell.x)
         && cell.y >= 0
-        && car < run.cars_open
+        && run.can_build_in(car)
         && (car_start(car)..car_start(car) + CAR_LENGTH).contains(&along)
 }
 
@@ -220,11 +238,7 @@ fn tiles_under(run: &Run, counts: impl Fn(&Belonging) -> bool) -> HashSet<IVec2>
         .chain(copy(run))
         .filter(|(kind, _)| kind.make().in_the_way)
         .flat_map(|(kind, place)| place.cells(kind))
-        .chain(
-            FIXTURES
-                .iter()
-                .flat_map(|fixture| fixture.tiles.iter().map(|&(x, y)| IVec2::new(x, y))),
-        )
+        .chain(under_fixtures(run))
         .collect()
 }
 
@@ -236,6 +250,9 @@ pub fn refusal(
     moving: Option<u32>,
     at: Option<Vec2>,
 ) -> Option<&'static str> {
+    if !run.can_build_in(place.car(kind)) {
+        return Some(TOO_COLD);
+    }
     if !fits(run, kind, place, moving) {
         return Some(NO_ROOM);
     }
@@ -256,10 +273,9 @@ pub fn refusal(
 }
 
 /// The tiles somebody can walk to from the side door.
-fn reachable(aboard_blocked: HashSet<IVec2>, cars_open: usize) -> HashSet<IVec2> {
+fn reachable(aboard_blocked: HashSet<IVec2>) -> HashSet<IVec2> {
     let ground = Ground {
         aboard_blocked,
-        cars_open,
         ..default()
     };
     let mut seen = HashSet::from([DOORSTEP]);
@@ -278,7 +294,7 @@ fn reachable(aboard_blocked: HashSet<IVec2>, cars_open: usize) -> HashSet<IVec2>
 /// The nearest tile to a place that somebody can walk to.
 pub fn walkable_near(run: &Run, at: Vec2) -> IVec2 {
     let away = |cell: &IVec2| (cell.as_vec2() + 0.5).distance(at);
-    reachable(blocked_tiles(run), run.cars_open)
+    reachable(blocked_tiles(run))
         .into_iter()
         .min_by(|a, b| {
             let by_cell = (a.x, a.y).cmp(&(b.x, b.y));
@@ -287,9 +303,8 @@ pub fn walkable_near(run: &Run, at: Vec2) -> IVec2 {
         .unwrap_or(DOORSTEP)
 }
 
-/// Whether everything can still be reached from the side door, and the next car once it is open.
+/// Whether everything can still be reached from the side door, through the whole train.
 fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> bool {
-    let cars = (run.cars_open + 1).min(CARS);
     let mut blocked = tiles_under(run, |thing| Some(thing.id) != moving);
     if kind.make().in_the_way {
         blocked.extend(place.cells(kind));
@@ -298,15 +313,15 @@ fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> boo
         Some(Haunt::Wall { cell }) => Some(cell.as_vec2() + 0.5),
         _ => None,
     };
-    let seen = reachable(blocked, cars);
+    let seen = reachable(blocked);
     let is_near = |at: Vec2| {
         seen.iter()
             .any(|cell| (cell.as_vec2() + 0.5).distance(at) < WITHIN_REACH)
     };
-    let car_ends = (1..=cars).map(|car| Vec2::new(2.0, car_start(car) - 1.5));
+    let car_ends = (1..=CARS).map(|car| Vec2::new(2.0, car_start(car) - 1.5));
     FIXTURES
         .iter()
-        .filter(|fixture| fixture.car < run.cars_open)
+        .filter(|fixture| fixture.action.is_some())
         .map(|fixture| fixture.at.tile)
         .chain(
             run.belongings
@@ -553,13 +568,13 @@ mod tests {
         );
         assert!(
             !can_stand(&run, Kind::Chair, Place::new(1, 11)),
-            "a closed car"
+            "a frozen car"
         );
         for x in 0..3 {
-            assert!(can_stand(&run, Kind::Press, Place::new(x, 4)));
-            run.settle(Kind::Press, Place::new(x, 4), cost);
+            assert!(can_stand(&run, Kind::Stool, Place::new(x, 4)));
+            run.settle(Kind::Stool, Place::new(x, 4), cost);
         }
-        assert!(!can_stand(&run, Kind::Press, Place::new(3, 4)), "a wall");
+        assert!(!can_stand(&run, Kind::Stool, Place::new(3, 4)), "a wall");
         assert!(
             can_stand(&run, Kind::Boots, Place::new(3, 4)),
             "one can step over boots"
@@ -582,8 +597,8 @@ mod tests {
         let mut run = Run::new(1, Legacy::default());
         for (kind, x, y) in [
             (Kind::Workbench, 0, 3),
-            (Kind::Press, 3, 3),
-            (Kind::Stand, 0, 6),
+            (Kind::Stool, 3, 3),
+            (Kind::Table, 0, 6),
             (Kind::Cactus, 3, 5),
         ] {
             run.settle(kind, Place::new(x, y), Cost::default());

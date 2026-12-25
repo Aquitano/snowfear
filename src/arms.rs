@@ -22,7 +22,7 @@ use crate::{
     run::{Run, Toll},
     sound::{By, Cue, CueAt, by},
     strangers::{BLACK_BLOOD, Stranger},
-    train::Kind,
+    train::{Kind, TRAIN_WIDTH},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Deserialize)]
@@ -446,21 +446,21 @@ pub fn swing(
             has_hit = true;
         }
     }
-    if !player.aboard {
-        has_hit |= strike(
-            &mut commands,
-            &art,
-            &run,
-            &mut ground,
-            &mut chance,
-            &mut effects,
-            &mut cues,
-            &mut rich,
-            side,
-            from,
-            hits,
-        );
-    }
+    // Aboard there are only crates, and nothing on the other side of the wall.
+    let on_this_side = |at: Vec2| (at.x < TRAIN_WIDTH) == player.aboard && hits(at);
+    has_hit |= strike(
+        &mut commands,
+        &art,
+        &mut run,
+        &mut ground,
+        &mut chance,
+        &mut effects,
+        &mut cues,
+        &mut rich,
+        side,
+        from,
+        on_this_side,
+    );
     let is_calm = !foe_is_near && run.rival.phase.is_none();
     let may_break = player.aboard && by_right && is_calm && !has_hit && run.may_destroy();
     let item = target.entity.and_then(|entity| items.get(entity).ok());

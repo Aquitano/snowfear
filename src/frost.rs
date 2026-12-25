@@ -18,6 +18,9 @@ const CREEPS_PER_SECOND: f32 = 0.16;
 const MELTS_PER_SECOND: f32 = 0.45;
 /// Ice left on the screen while a fire warms the player.
 const LEFT_BY_A_FIRE: f32 = 0.55;
+/// It grows at once on whoever stands in a frozen car, and faster than outside.
+const IN_THE_ICE: f32 = 0.34;
+const CREEPS_IN_THE_ICE: f32 = 0.4;
 
 /// Half axes of the oval that never freezes over, as a share of the screen.
 const CLEAR: f32 = 0.41;
@@ -34,9 +37,14 @@ pub fn creep(time: Res<Time>, run: Res<Run>, own: Res<Own>, mut mood: ResMut<Moo
         Air::ByAFire => LEFT_BY_A_FIRE,
         _ => 1.0,
     };
-    let goal = ((FIRST_ICE - run.warmth_share()) / FIRST_ICE).clamp(0.0, 1.0) * left;
+    let mut goal = ((FIRST_ICE - run.warmth_share()) / FIRST_ICE).clamp(0.0, 1.0) * left;
+    let mut creeps = CREEPS_PER_SECOND;
+    if own.exposure.air == Air::Frozen {
+        goal = IN_THE_ICE + (1.0 - IN_THE_ICE) * goal;
+        creeps = CREEPS_IN_THE_ICE;
+    }
     let dt = time.delta_secs();
-    mood.cold += (goal - mood.cold).clamp(-MELTS_PER_SECOND * dt, CREEPS_PER_SECOND * dt);
+    mood.cold += (goal - mood.cold).clamp(-MELTS_PER_SECOND * dt, creeps * dt);
 }
 
 struct Pane {

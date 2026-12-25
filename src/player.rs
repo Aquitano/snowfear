@@ -17,7 +17,7 @@ use crate::{
     interact::Target,
     iso::{Layer, Nudge, Pos, project, screen_to_tile_direction},
     lamps::Soft,
-    learn::Perk,
+    learn::{Perk, Recipe},
     menu::Menu,
     mouse::Aim,
     rival::leap_from,
@@ -62,6 +62,8 @@ pub struct Player {
     pub placing: Option<Placing>,
     /// Something hunts aboard.
     pub is_threatened: bool,
+    /// Has fallen, and opens the eyes on the sickbed.
+    pub wakes: bool,
     /// Seconds until the next drop falls from a wound.
     pub drips_in: f32,
 }
@@ -92,6 +94,7 @@ impl Default for Player {
             recoil: 0.0,
             placing: None,
             is_threatened: false,
+            wakes: false,
             drips_in: 0.0,
         }
     }
@@ -109,6 +112,8 @@ const DASH_SECONDS: f32 = 0.17;
 const DASH_SPEED: f32 = 13.0;
 const DASH_RESTS: f32 = 0.75;
 const LEAP_SECONDS: f32 = 0.42;
+/// How much of a blow gets through the padded coat.
+const COAT_TAKES: f32 = 0.8;
 
 pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
     let stance = Stance::of(run.skins[0]);
@@ -317,6 +322,8 @@ pub fn hurt(
         return false;
     }
     player.spared = 0.55;
+    let is_padded = toll == Toll::Strangers && run.has_made(Recipe::Coat);
+    let damage = damage * if is_padded { COAT_TAKES } else { 1.0 };
     run.lose(damage, toll);
     player.dazed = player.dazed.max(0.16);
     player.shove += push;
@@ -337,12 +344,13 @@ pub fn hurt(
     if run.me.warmth > 0.0 {
         return true;
     }
-    if run.has(Perk::Heart) && !run.me.got_up {
+    if run.gets_up_again() {
         run.me.got_up = true;
         run.me.warmth = run.max_warmth() * 0.5;
         run.me.is_wounded = false;
+        player.wakes = true;
+        say.write(Say::new("Everything goes white."));
         effects.jolt(9.0);
-        say.write(Say::new("Your heart stops. The other one does not."));
         return false;
     }
     run.ending = Some(Ending::Killed);

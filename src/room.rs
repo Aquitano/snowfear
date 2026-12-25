@@ -5,10 +5,11 @@ use bevy::{prelude::*, sprite::Anchor};
 use crate::{
     art::{
         Art, Look, Planned,
+        creatures::FROZEN,
         models::{FLOOR, HANGING_LAMP},
     },
-    feed::Unfinished,
-    furnish::{BLUEPRINT, blocked_tiles, dressed},
+    feed::{FROZEN_GUEST, Unfinished},
+    furnish::{BLUEPRINT, blocked_tiles, dressed, under_the_ice},
     ground::Ground,
     haunt::{Disguise, Haunt, Intruder},
     interact::Action,
@@ -16,14 +17,15 @@ use crate::{
     iso::{Layer, Nudge, Pos},
     journey::Motion,
     lamps::{Soft, ThroughWindows},
+    loot::{Rich, RichKind, loot_look},
     own::Own,
     ride::{Late, Ride},
-    run::{Belonging, Job, Run, Socket},
-    stops::Hides,
+    run::{BENCHES, Belonging, Job, Run, Socket},
     strangers::{Breed, new_stranger, spawn_stranger},
     traces::Embers,
     train::{
-        CARS, Cost, DOOR_Y, FIXTURES, Kind, Place, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start,
+        CARS, CRATES, Compartment, Cost, DOOR_Y, FIXTURES, Kind, Place, TRAIN_WIDTH, car_at,
+        car_start,
     },
     view::{Glow, Halo, Outlook},
 };
@@ -41,11 +43,11 @@ pub enum When {
     ClosedFromOutside {
         lit: bool,
     },
-    /// The car is still locked and the player is inside the train.
-    LockedFromInside,
-    /// The car is open and the player is inside the train.
+    /// The player is inside the train.
     Inside,
-    /// The car is open, wherever the player is.
+    /// The same, as long as nobody has won the car.
+    UnderIce,
+    /// The car has been won, wherever the player is.
     InUse,
     /// Walls that would hide the car ahead.
     InsideThisCarOrBehind,
@@ -122,14 +124,12 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
     for car in 0..CARS {
         spawn_car(commands, art, car);
         spawn_spills(commands, car);
-    }
-    for car in 0..TRAIN_CARS as usize {
         spawn_closed_car(commands, art, car);
+        spawn_prize(commands, art, Compartment::of(car));
     }
 
     for fixture in FIXTURES {
-        commands.spawn((
-            Lever,
+        let mut entity = commands.spawn((
             crate::InRun,
             Shown {
                 car: fixture.car,
@@ -139,9 +139,17 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
             Layer::Train,
             // Whoever leans on the wall is in front of what hangs there.
             Nudge(if fixture.tiles.is_empty() { -0.8 } else { 0.0 }),
-            fixture.action,
             art.sprite(fixture.look),
         ));
+        if fixture.car > 0 {
+            entity.insert(Rimes {
+                look: fixture.look,
+                car: fixture.car,
+            });
+        }
+        if let Some(action) = fixture.action {
+            entity.insert((Lever, action));
+        }
     }
 
     // The mouse needs a picture to point at, and the wall that holds the door is cut away.
@@ -171,6 +179,7 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
     let start = car_start(car);
     let origin = Pos::new(0.0, start, 0.0);
     let last = car + 1 == CARS;
+    let rimes = |look: Look| Rimes { look, car };
     let mut part = |when: When, pos: Pos, layer: Layer, nudge: f32, look: Look| {
         commands
             .spawn((
@@ -183,9 +192,14 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
             ))
             .id()
     };
-    part(When::Inside, origin, Layer::Train, -25.0, Look::CarShell);
+    let shell = Look::CarShell(Compartment::of(car));
+    let shell = (
+        part(When::Inside, origin, Layer::Train, -25.0, shell),
+        shell,
+    );
     let lip = if last { Look::LastCarLip } else { Look::CarLip };
-    part(When::Inside, origin, Layer::TrainFront, 0.0, lip);
+    let lip = (part(When::Inside, origin, Layer::TrainFront, 0.0, lip), lip);
+    let mut iced = vec![shell, lip];
     let wall = if car == 0 {
         When::Inside
     } else {
@@ -202,37 +216,20 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         } else {
             Look::Bulkhead
         };
-        part(wall, Pos::new(x, start, FLOOR), Layer::Train, -0.6, look);
+        let at = Pos::new(x, start, FLOOR);
+        iced.push((part(wall, at, Layer::Train, -0.6, look), look));
     }
-
     if car > 0 {
         let gangway = Pos::new(0.0, start - 1.0, 0.0);
-        part(When::Inside, gangway, Layer::Train, -20.0, Look::Gangway);
-        let door = part(
-            When::LockedFromInside,
-            Pos::new(2.0, start - 1.0, FLOOR),
-            Layer::TrainFront,
-            0.5,
-            Look::CarDoor,
-        );
-        commands
-            .entity(door)
-            .insert((Action::CarDoor(car), Hides(art.bounds(Look::CarDoor))));
-        commands.spawn((
-            crate::InRun,
-            Shown {
-                car,
-                when: When::LockedFromInside,
-            },
-            Pos::new(2.0, start - 1.0, FLOOR),
-            Layer::TrainFront,
-            Nudge(0.6),
-            art.sprite(Look::Frost),
-            Hides(art.bounds(Look::Frost)),
-        ));
+        let look = Look::Gangway;
+        iced.push((part(When::Inside, gangway, Layer::Train, -20.0, look), look));
+        for (entity, look) in iced {
+            commands.entity(entity).insert(rimes(look));
+        }
     }
 
-    // One lamp to a car, so that everything in it has one clear shadow.
+    // One lamp to a car, so that everything in it has one clear shadow. Its color is that of the room.
+    let color = LAMP_COLOR.lerp(Compartment::of(car).light(), 0.55);
     let rest = Pos::new(2.0, start + 4.6, FLOOR);
     commands.spawn((
         crate::InRun,
@@ -246,7 +243,7 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         Nudge(0.6),
         art.sprite(Look::HangingLamp),
         Glow {
-            color: LAMP_COLOR,
+            color,
             radius: 170.0,
             power: 1.15,
             flicker: 0.03,
@@ -270,7 +267,7 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         Layer::Train,
         Visibility::default(),
         Glow {
-            color: LAMP_COLOR,
+            color,
             radius: 230.0,
             power: 1.5,
             flicker: 0.03,
@@ -309,12 +306,124 @@ fn spawn_spills(commands: &mut Commands, car: usize) {
 
 pub fn spill_light(run: Res<Run>, motion: Res<Motion>, mut spills: Query<(&Spill, &mut Glow)>) {
     for (Spill(car), mut glow) in &mut spills {
-        let is_lit = *car < run.cars_open && run.is_lit(*car);
-        glow.power = if is_lit { 0.75 * motion.darkness } else { 0.0 };
+        glow.power = if run.is_lit(*car) {
+            0.75 * motion.darkness
+        } else {
+            0.0
+        };
     }
 }
 
-/// What a car looks like while nobody is in it, or while it is still locked.
+/// Something in a car behind the first one, that is covered with as much ice as there is in it.
+#[derive(Component, Clone, Copy)]
+pub struct Rimes {
+    look: Look,
+    car: usize,
+}
+
+/// How many steps of ice there are. More would not be seen.
+pub const RIME: u8 = 3;
+
+fn rime_in(run: &Run, car: usize) -> u8 {
+    (run.ice[car] * f32::from(RIME)).ceil() as u8
+}
+
+/// The ice comes and goes in steps. Color and side of what it is on stay the same.
+pub fn rime_over(
+    art: Res<Art>,
+    run: Res<Run>,
+    mut things: Query<(&Rimes, &mut Sprite, &mut Anchor)>,
+) {
+    for (rimes, mut sprite, mut anchor) in &mut things {
+        let (wanted, at) = art.rimed(rimes.look, rime_in(&run, rimes.car));
+        if sprite.image == wanted.image {
+            continue;
+        }
+        sprite.image = wanted.image;
+        anchor.0 = at.0;
+        if sprite.flip_x {
+            anchor.0.x = -at.0.x;
+        }
+    }
+}
+
+/// What waits in the ice of a car, and the light that shows it from the doorway.
+fn spawn_prize(commands: &mut Commands, art: &Art, car: Compartment) {
+    let Some((loot, at)) = car.prize() else {
+        return;
+    };
+    let shown = Shown {
+        car: car.car(),
+        when: When::UnderIce,
+    };
+    let tint = car.light();
+    commands.spawn((
+        crate::InRun,
+        shown,
+        at,
+        Layer::Train,
+        Nudge(0.4),
+        art.sprite(loot_look(loot)),
+        Glow {
+            color: tint,
+            radius: 96.0,
+            power: 1.5,
+            flicker: 0.06,
+            lift: 16.0,
+            in_train: false,
+            halo: Some(Halo {
+                radius: 22.0,
+                power: 0.5,
+                lift: 10.0,
+            }),
+        },
+    ));
+    // The rest of the car only just shows.
+    commands.spawn((
+        crate::InRun,
+        shown,
+        Pos::new(1.6, car_start(car.car()) + 4.4, FLOOR),
+        Layer::Train,
+        Visibility::default(),
+        Soft,
+        Glow {
+            color: tint.lerp(COLD_LAMP_COLOR, 0.6),
+            radius: 190.0,
+            power: 0.75,
+            flicker: 0.03,
+            lift: 34.0,
+            in_train: false,
+            halo: None,
+        },
+    ));
+    if car == Compartment::Foundry {
+        let (sprite, anchor) = art.rimed(FROZEN, RIME);
+        commands.spawn((
+            crate::InRun,
+            shown,
+            Pos {
+                tile: FROZEN_GUEST,
+                height: FLOOR,
+            },
+            Layer::Train,
+            sprite,
+            anchor,
+        ));
+        commands.spawn((
+            crate::InRun,
+            shown,
+            Pos {
+                tile: FROZEN_GUEST + Vec2::splat(0.3),
+                height: FLOOR,
+            },
+            Layer::Train,
+            Nudge(0.2),
+            art.sprite(Look::IceMound),
+        ));
+    }
+}
+
+/// What a car looks like while nobody is in it.
 fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
     let start = car_start(car);
     let origin = Pos::new(0.0, start, 0.0);
@@ -332,17 +441,6 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
             art.sprite(Look::ClosedCar { number, lit }),
         ));
     }
-    commands.spawn((
-        crate::InRun,
-        Shown {
-            car,
-            when: When::LockedFromInside,
-        },
-        origin,
-        Layer::TrainFront,
-        Nudge(1.0),
-        art.sprite(Look::LockedCar),
-    ));
     // The lamp over the door, and a marker lamp under the hull.
     for (y, radius, power, lift, halo_radius) in [
         (DOOR_Y, 84.0, 0.7, 58.0, 26.0),
@@ -384,13 +482,13 @@ pub fn show_parts(
     let inside = own.player.aboard && outlook.0.is_none();
     let car = car_at(own.tile.y);
     for (shown, mut visibility) in &mut parts {
-        let open = shown.car < run.cars_open;
+        let is_won = shown.car < run.cars_open;
         let visible = match shown.when {
-            When::ClosedFromOutside { lit } => !inside && lit == (open && run.is_lit(shown.car)),
-            When::LockedFromInside => inside && !open,
-            When::Inside => inside && open,
-            When::InUse => open,
-            When::InsideThisCarOrBehind => inside && open && car >= shown.car,
+            When::ClosedFromOutside { lit } => !inside && lit == run.is_lit(shown.car),
+            When::Inside => inside,
+            When::UnderIce => inside && !is_won,
+            When::InUse => is_won,
+            When::InsideThisCarOrBehind => inside && car >= shown.car,
             When::Always => true,
         };
         visibility.set_if_neq(if visible {
@@ -402,7 +500,14 @@ pub fn show_parts(
 }
 
 /// Everything that decides what stands where and how it looks.
-type Arrangement = (Vec<Belonging>, Option<Haunt>, usize, [Option<Job>; 2], Cost);
+type Arrangement = (
+    Vec<Belonging>,
+    Option<Haunt>,
+    usize,
+    [Option<Job>; BENCHES.len()],
+    Cost,
+    Vec<IVec2>,
+);
 
 /// Puts the things into the train anew whenever something about them has changed.
 pub fn arrange_belongings(
@@ -435,7 +540,8 @@ pub fn arrange_belongings(
         run.haunt(),
         run.cars_open,
         run.jobs,
-        run.door_paid,
+        run.radiator_paid,
+        run.crates.clone(),
     );
     if arranged.as_ref() == Some(&wanted) && !fitted.is_empty() {
         return;
@@ -444,7 +550,6 @@ pub fn arrange_belongings(
     for entity in &fitted {
         commands.entity(entity).despawn();
     }
-    ground.cars_open = run.cars_open;
     ground.aboard_blocked = blocked_tiles(&run);
     for thing in &run.belongings {
         let disguise = run.copy_of(thing.id);
@@ -461,12 +566,97 @@ pub fn arrange_belongings(
         };
         stand(&mut commands, &art, &run, thing, copy, true);
     }
-    for bench in [Kind::Workbench, Kind::Stand] {
+    for bench in BENCHES {
         lay_on_the_bench(&mut commands, &art, &run, bench);
+    }
+    fill_the_radiator(&mut commands, &art, &run);
+    for (kind, place) in under_the_ice(&run) {
+        let car = place.car(kind);
+        commands.spawn((
+            crate::InRun,
+            Fitted,
+            Shown {
+                car,
+                when: When::Inside,
+            },
+            Action::UnderIce,
+            place.pos(kind),
+            Layer::Train,
+            Nudge(leans(kind, place)),
+            art.sprite(kind.make().look),
+            Rimes {
+                look: kind.make().look,
+                car,
+            },
+        ));
+    }
+    for (cell, yields) in CRATES {
+        if !run.crates.contains(&cell) {
+            continue;
+        }
+        let car = car_at(cell.y as f32 + 0.5);
+        commands.spawn((
+            crate::InRun,
+            Fitted,
+            Shown {
+                car,
+                when: When::Inside,
+            },
+            Rich {
+                kind: RichKind::Crate,
+                left: 1.0,
+                taken: 0.0,
+                yields: yields.to_vec(),
+                cell: Some(cell),
+            },
+            Pos {
+                tile: cell.as_vec2() + 0.5,
+                height: FLOOR,
+            },
+            Layer::Train,
+            art.sprite(Look::CoalCrate),
+            Rimes {
+                look: Look::CoalCrate,
+                car,
+            },
+        ));
     }
     if let Some(Haunt::Wall { cell }) = run.haunt() {
         leave_wet_prints(&mut commands, &art, &ground, cell);
     }
+}
+
+/// Its ribs come out of the ice and glow from the floor up, one piece after the other.
+fn fill_the_radiator(commands: &mut Commands, art: &Art, run: &Run) {
+    let share = share_paid(run, Socket::Radiator);
+    let Some(car) = run.next_car().filter(|_| share > 0.0) else {
+        return;
+    };
+    let (done, anchor) = art.lower_part(Look::HotRadiator, share);
+    commands.spawn((
+        crate::InRun,
+        Fitted,
+        Shown {
+            car: car.car(),
+            when: When::Inside,
+        },
+        Unfinished(Socket::Radiator),
+        car.radiator(),
+        Layer::Train,
+        Nudge(-0.5),
+        done,
+        anchor,
+        Soft,
+        Glow {
+            color: Vec3::new(1.0, 0.45, 0.18),
+            radius: 70.0 + 50.0 * share,
+            power: 0.3 + 1.1 * share,
+            flicker: 0.12,
+            lift: 10.0,
+            in_train: false,
+            halo: None,
+        },
+    ));
 }
 
 /// What is being made lies on its bench, as far as it is done.
@@ -529,6 +719,17 @@ fn share_paid(run: &Run, socket: Socket) -> f32 {
     })
 }
 
+/// Added to the draw order of a thing.
+fn leans(kind: Kind, place: Place) -> f32 {
+    match kind {
+        _ if kind.make().on_the_wall => 0.4,
+        // So that whoever stands beside it is not drawn behind it.
+        _ if kind.make().size.element_product() == 2 && kind != Kind::Stove => -0.6,
+        _ if place.cells(kind).len() > 2 => -0.3,
+        _ => 0.0,
+    }
+}
+
 fn stand(
     commands: &mut Commands,
     art: &Art,
@@ -543,13 +744,7 @@ fn stand(
         car: place.car(kind),
         when: When::Inside,
     };
-    let is_long = place.cells(kind).len() > 1;
-    let nudge = match kind {
-        _ if kind.make().on_the_wall => 0.4,
-        // So that whoever stands beside it is not drawn behind it.
-        _ if is_long && kind != Kind::Stove => -0.6,
-        _ => 0.0,
-    };
+    let nudge = leans(kind, place);
     if !thing.is_built() {
         let plan = Look::Plan(Planned::Thing(kind));
         let (mut sprite, anchor) = dressed(art, plan, place.turned);
@@ -606,6 +801,12 @@ fn stand(
     if fake {
         entity.insert(Late);
     }
+    if shown.car > 0 {
+        entity.insert(Rimes {
+            look: kind.make().look,
+            car: shown.car,
+        });
+    }
     if kind == Kind::Lantern {
         entity.insert(Glow {
             color: LAMP_COLOR,
@@ -651,6 +852,33 @@ fn stand(
             },
         ));
     }
+    if kind == Kind::Forge {
+        commands.spawn((
+            crate::InRun,
+            Fitted,
+            shown,
+            ForgeFire(shown.car),
+            Pos {
+                tile: pos.tile + Vec2::X * 1.3,
+                ..pos
+            },
+            Layer::Train,
+            Visibility::default(),
+            Glow {
+                color: Vec3::new(1.0, 0.42, 0.16),
+                radius: 170.0,
+                power: 0.0,
+                flicker: 0.16,
+                lift: 16.0,
+                in_train: false,
+                halo: Some(Halo {
+                    radius: 40.0,
+                    power: 0.2,
+                    lift: 16.0,
+                }),
+            },
+        ));
+    }
     if kind == Kind::Stove {
         // The fire shines from the stove door, so that the stove does not stand in its light.
         let door = place.faces() * 0.6;
@@ -686,6 +914,10 @@ fn stand(
         ));
     }
 }
+
+/// The light of the forge. It burns as long as its car is warm.
+#[derive(Component)]
+pub struct ForgeFire(usize);
 
 /// From the side door to the place where they stop, and a puddle there.
 fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: IVec2) {
@@ -754,13 +986,21 @@ pub struct Lever;
 pub fn set_levers(
     art: Res<Art>,
     run: Res<Run>,
-    mut levers: Query<(&Action, &mut Sprite, &mut Anchor), With<Lever>>,
+    mut levers: Query<(&Action, &mut Sprite, &mut Anchor, Option<&mut Rimes>), With<Lever>>,
 ) {
-    for (action, mut sprite, mut anchor) in &mut levers {
+    for (action, mut sprite, mut anchor, rimes) in &mut levers {
         let look = match *action {
             Action::Regulator => Look::Regulator(run.fire.notch),
-            Action::Heating(car) => Look::HeatingSwitch(run.fire.feeds[car].heating),
-            Action::Lamps(car) => Look::LampSwitch(run.fire.feeds[car].lamps),
+            Action::Switch(car) => Look::CarSwitch(Compartment::of(car), run.heat(car)),
+            Action::Radiator(car) => {
+                if let Some(mut rimes) = rimes {
+                    rimes.look = match run.is_fed(car) {
+                        true => Look::HotRadiator,
+                        false => Look::Radiator,
+                    };
+                }
+                continue;
+            }
             _ => continue,
         };
         art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
@@ -780,7 +1020,17 @@ pub fn glow_with_the_fire(
     run: Res<Run>,
     opening: Res<Opening>,
     mut fires: Query<(&mut Glow, &mut Visibility), With<Embers>>,
+    mut forges: Query<(&ForgeFire, &mut Glow), Without<Embers>>,
 ) {
+    let eases = (6.0 * time.delta_secs()).min(1.0);
+    for (ForgeFire(car), mut glow) in &mut forges {
+        let aim = if run.is_heated(*car) { 1.3 } else { 0.0 };
+        let power = glow.power + (aim - glow.power) * eases;
+        glow.power = power;
+        if let Some(halo) = &mut glow.halo {
+            halo.power = power * 0.18;
+        }
+    }
     // A last bit of it is left under the ash, and breathes until the first coal is in.
     let is_calling = run.awaits_first_coal() && !run.is_burning() && !opening.is_on();
     let breath = 0.5 + 0.5 * (time.elapsed_secs() * 3.5).sin();
@@ -795,7 +1045,7 @@ pub fn glow_with_the_fire(
         } else {
             0.0
         };
-        glow.power += (aim - glow.power) * (6.0 * time.delta_secs()).min(1.0);
+        glow.power += (aim - glow.power) * eases;
         glow.radius = 100.0 + 90.0 * share;
         if !is_wrong {
             glow.color = if is_white {

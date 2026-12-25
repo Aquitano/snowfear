@@ -240,7 +240,7 @@ pub fn lay_down(commands: &mut Commands, art: &Art, loot: Loot, tile: Vec2) {
 pub fn strike(
     commands: &mut Commands,
     art: &Art,
-    run: &Run,
+    run: &mut Run,
     ground: &mut Ground,
     chance: &mut Chance,
     effects: &mut Effects,
@@ -304,6 +304,9 @@ pub fn strike(
             )
         {
             ground.unblock(cell);
+            if side == Side::Train {
+                run.crates.retain(|other| *other != cell);
+            }
         }
         if thing.kind == RichKind::Chest {
             ring(commands, art, *at, layer, Color::srgb(0.6, 0.85, 1.0), 1.6);

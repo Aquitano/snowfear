@@ -1,5 +1,5 @@
-//! The page with everything that can be made, put up or moved, as icons in groups. What the pointer is
-//! on is described beside them, and a click lays it out.
+//! The pages on which something is chosen to be made: what one puts up with one's own hands, and one for
+//! each station with only its own recipes. What the pointer is on is described beside them.
 
 use bevy::prelude::*;
 
@@ -16,14 +16,16 @@ use crate::{
         Art,
         icons::{Icon, SIDE},
     },
-    goal::{Entry, Group, Wish},
-    menu::{Menu, MenuKind, MenuRow},
+    goal::{Entry, Group, Page, Wish},
+    learn::Recipe,
+    menu::{Menu, MenuKind, MenuRow, RIVETS},
     run::{Loot, Run, Screen},
+    train::{Compartment, Kind},
 };
 
-/// The icons, and the words beside them.
-const ICONS_WIDE: f32 = 256.0;
-const WORDS_WIDE: f32 = 132.0;
+/// The rows, and the words beside them.
+const ROWS_WIDE: f32 = 216.0;
+const WORDS_WIDE: f32 = 136.0;
 const FADED: Color = Color::srgba(1.0, 1.0, 1.0, 0.45);
 
 #[derive(Component)]
@@ -34,7 +36,7 @@ pub struct CraftPage;
 pub struct About;
 
 /// Everything that decides what the page looks like, but the cursor.
-type Content = (Vec<Entry>, [u32; 2], Vec<Loot>, Option<Wish>);
+type Content = (Page, Vec<Entry>, [u32; 2], Vec<Loot>, Option<Wish>);
 
 pub fn show_craft(
     mut commands: Commands,
@@ -48,16 +50,17 @@ pub fn show_craft(
     mut shown: Local<Option<Content>>,
     mut told: Local<Option<usize>>,
 ) {
-    let is_open = menu.kind == Some(MenuKind::Craft) && *screen.get() == Screen::Playing;
-    if !is_open {
+    let open = menu.kind.and_then(MenuKind::page);
+    let Some(open) = open.filter(|_| *screen.get() == Screen::Playing) else {
         if let Some(page) = page {
             commands.entity(*page).despawn();
         }
         (*shown, *told) = (None, None);
         return;
-    }
+    };
     let content = (
-        run.entries(),
+        open,
+        run.entries(open),
         [run.wood, run.scrap],
         run.me.bag.clone(),
         run.goal,
@@ -66,7 +69,7 @@ pub fn show_craft(
         if let Some(page) = page {
             commands.entity(*page).despawn();
         }
-        spawn_craft(&mut commands, &font, &art, &run, &content.0);
+        spawn_craft(&mut commands, &font, &art, &run, open, &content.1);
         (*shown, *told) = (Some(content), None);
         return;
     }
@@ -78,7 +81,7 @@ pub fn show_craft(
         return;
     }
     let rows = menu.rows(&run);
-    let picked = content.0.get(menu.cursor).zip(rows.get(menu.cursor));
+    let picked = content.1.get(menu.cursor).zip(rows.get(menu.cursor));
     let (Ok(about), Some((entry, words))) = (abouts.single(), picked) else {
         return;
     };
@@ -86,10 +89,17 @@ pub fn show_craft(
     commands
         .entity(about)
         .despawn_children()
-        .with_children(|about| tell(about, &font, &art, &run, *entry, words));
+        .with_children(|about| tell(about, &font, &run, *entry, words));
 }
 
-fn spawn_craft(commands: &mut Commands, font: &Font, art: &Art, run: &Run, entries: &[Entry]) {
+fn spawn_craft(
+    commands: &mut Commands,
+    font: &Font,
+    art: &Art,
+    run: &Run,
+    page: Page,
+    entries: &[Entry],
+) {
     commands
         .spawn((
             CraftPage,
@@ -113,48 +123,65 @@ fn spawn_craft(commands: &mut Commands, font: &Font, art: &Art, run: &Run, entri
                         ..column()
                     },
                 ))
-                .with_children(|page| {
-                    page.spawn(row()).with_children(|head| {
-                        tab(head, font, "BUILD", true);
-                        tab(head, font, "PACK", false);
-                        let unknown = run.unknown_recipes().len();
-                        if unknown > 0 {
-                            let line = format!("{unknown} drawings are still out there");
-                            head.spawn(lettering(font, &line, 1.0, DIM));
-                        }
-                    });
-                    page.spawn(Node {
-                        column_gap: px(8),
-                        ..default()
-                    })
-                    .with_children(|body| {
-                        body.spawn(Node {
-                            width: px(ICONS_WIDE),
-                            flex_wrap: FlexWrap::Wrap,
-                            align_content: AlignContent::FlexStart,
-                            column_gap: px(10),
-                            row_gap: px(1),
+                .with_children(|sheet| {
+                    sheet
+                        .spawn(row())
+                        .with_children(|head| spawn_head(head, font, run, page));
+                    sheet
+                        .spawn(Node {
+                            column_gap: px(9),
                             ..default()
                         })
-                        .with_children(|groups| spawn_groups(groups, font, art, run, entries));
-                        body.spawn(Node {
-                            justify_content: JustifyContent::SpaceBetween,
-                            ..column()
-                        })
-                        .with_children(|side| {
-                            side.spawn((
-                                About,
-                                Node {
-                                    width: px(WORDS_WIDE),
-                                    min_height: px(104),
-                                    ..column()
-                                },
-                            ));
-                            choice(side, font, "E", "close", DIM);
+                        .with_children(|body| {
+                            body.spawn(Node {
+                                width: px(ROWS_WIDE),
+                                ..column()
+                            })
+                            .with_children(|groups| {
+                                spawn_groups(groups, font, art, run, page, entries);
+                            });
+                            body.spawn(Node {
+                                justify_content: JustifyContent::SpaceBetween,
+                                ..column()
+                            })
+                            .with_children(|side| {
+                                side.spawn((
+                                    About,
+                                    Node {
+                                        width: px(WORDS_WIDE),
+                                        min_height: px(104),
+                                        ..column()
+                                    },
+                                ));
+                                choice(side, font, "ESC", "close", DIM);
+                            });
                         });
-                    });
                 });
         });
+}
+
+/// What the page is called, and in which car it stands.
+fn spawn_head(head: &mut ChildSpawnerCommands, font: &Font, run: &Run, page: Page) {
+    let Page::Station(kind) = page else {
+        tab(head, font, "BUILD", true);
+        tab(head, font, "PACK", false);
+        return;
+    };
+    head.spawn((
+        Plate::Sign.node(),
+        Node {
+            padding: UiRect::axes(px(6), px(1)),
+            ..default()
+        },
+    ))
+    .with_child(ink(font, &kind.make().title.to_uppercase(), INK));
+    let place = kind.home().unwrap_or(Compartment::Living).title();
+    head.spawn(lettering(font, place, 1.0, DIM));
+    let unknown = run.unknown_recipes().len();
+    if kind == Kind::Stand && unknown > 0 {
+        let line = format!("{unknown} drawings are still out there");
+        head.spawn(lettering(font, &line, 1.0, DIM));
+    }
 }
 
 fn spawn_groups(
@@ -162,121 +189,130 @@ fn spawn_groups(
     font: &Font,
     art: &Art,
     run: &Run,
+    page: Page,
     entries: &[Entry],
 ) {
+    if entries.is_empty() {
+        let line = match page {
+            Page::Build => "Nothing to put up now. What you find out there comes here.",
+            Page::Station(_) => "You have made all of it.",
+        };
+        groups.spawn(lettering(font, line, 1.0, DIM));
+        return;
+    }
     let mut first = 0;
     for group in entries.chunk_by(|a, b| a.group() == b.group()) {
         let title = group[0].group();
-        let color = if title == Group::Found { ACCENT } else { DIM };
+        let is_found = title == Group::Found;
+        // One can read the names of a few things, but what has been found can be many.
+        groups.spawn(lettering(
+            font,
+            title.title(),
+            1.0,
+            if is_found { ACCENT } else { DIM },
+        ));
         groups
             .spawn(Node {
-                flex_direction: FlexDirection::Column,
+                flex_direction: match is_found {
+                    true => FlexDirection::Row,
+                    false => FlexDirection::Column,
+                },
+                flex_wrap: FlexWrap::Wrap,
+                max_width: px(ROWS_WIDE),
                 ..default()
             })
-            .with_children(|block| {
-                block.spawn(lettering(font, title.title(), 1.0, color));
-                block
-                    .spawn(Node {
-                        flex_wrap: FlexWrap::Wrap,
-                        max_width: px(ICONS_WIDE),
-                        ..default()
-                    })
-                    .with_children(|icons| {
-                        for (index, entry) in group.iter().enumerate() {
-                            spawn_icon(icons, art, run, first + index, *entry);
-                        }
-                    });
+            .with_children(|rows| {
+                for (index, entry) in group.iter().enumerate() {
+                    spawn_entry(rows, font, art, run, first + index, *entry);
+                }
             });
         first += group.len();
     }
 }
 
-fn icon_of(entry: Entry, run: &Run) -> Option<Icon> {
-    match entry {
-        Entry::Found(kind) => Some(kind.icon()),
-        Entry::Standing(id) => run.belonging(id).map(|thing| thing.kind.icon()),
-        Entry::Wish(wish) => Some(wish.icon()),
-    }
-}
-
-fn spawn_icon(icons: &mut ChildSpawnerCommands, art: &Art, run: &Run, index: usize, entry: Entry) {
-    let Some(icon) = icon_of(entry, run) else {
-        return;
-    };
-    let is_there = match entry {
-        Entry::Wish(wish) => wish.is_affordable(run) && !lacks_a_bench(wish, run),
-        _ => true,
-    };
-    // Blue is what is laid out, and yellow what nobody has looked at yet.
-    let mark = match entry {
-        Entry::Found(_) => Some(ACCENT),
-        Entry::Wish(wish) if is_laid_out(wish, run) => Some(PLAN),
-        Entry::Wish(wish) if run.is_new(wish) => Some(ACCENT),
-        _ => None,
-    };
-    icons
-        .spawn((
-            Pick(index),
-            Plate::Row { lit: false }.node(),
-            Node {
-                padding: UiRect::all(px(1)),
-                ..default()
-            },
-        ))
-        .with_children(|cell| {
-            cell.spawn(ImageNode {
-                color: if is_there { Color::WHITE } else { FADED },
-                ..ImageNode::new(art.icon(icon))
-            });
-            if let Some(mark) = mark {
-                cell.spawn((
-                    BackgroundColor(mark),
-                    placed(Node {
-                        right: px(2),
-                        top: px(2),
-                        width: px(4),
-                        height: px(4),
-                        ..default()
-                    }),
-                ));
-            }
-        });
-}
-
-/// Name, price, what is missing, and what a click does.
-fn tell(
-    about: &mut ChildSpawnerCommands,
+fn spawn_entry(
+    rows: &mut ChildSpawnerCommands,
     font: &Font,
     art: &Art,
     run: &Run,
+    index: usize,
     entry: Entry,
-    words: &MenuRow,
 ) {
+    let wish = match entry {
+        Entry::Found(kind) => {
+            rows.spawn((
+                Pick(index),
+                Plate::Row { lit: false }.node(),
+                Node {
+                    padding: UiRect::all(px(1)),
+                    ..default()
+                },
+            ))
+            .with_child(ImageNode::new(art.icon(kind.icon())));
+            return;
+        }
+        Entry::Wish(wish) => wish,
+    };
+    let is_there = wish.is_affordable(run);
+    // Blue is what is laid out, and yellow what nobody has looked at yet.
+    let color = match is_there {
+        _ if is_laid_out(wish, run) => PLAN,
+        _ if run.is_new(wish) => ACCENT,
+        true => TEXT,
+        false => DIM,
+    };
+    rows.spawn((
+        Pick(index),
+        Plate::Row { lit: false }.node(),
+        Node {
+            width: px(ROWS_WIDE),
+            height: px(SIDE + 2.0),
+            padding: UiRect::axes(px(3), px(1)),
+            ..row()
+        },
+    ))
+    .with_children(|cells| {
+        cells.spawn(ImageNode {
+            color: if is_there { Color::WHITE } else { FADED },
+            ..ImageNode::new(art.icon(wish.icon(run)))
+        });
+        cells.spawn(lettering(font, &wish.name(run), 1.0, color));
+        cells.spawn(Node {
+            flex_grow: 1.0,
+            ..default()
+        });
+        for (loot, there, cost) in wish.pieces(run) {
+            if cost == 0 {
+                continue;
+            }
+            let color = if there < cost { REFUSED } else { TEXT };
+            cells.spawn(lettering(font, &cost.to_string(), 1.0, color));
+            cells.spawn(ImageNode::new(art.icon(icon_of(loot))));
+        }
+    });
+}
+
+fn icon_of(loot: Loot) -> Icon {
+    match loot {
+        Loot::Wood => Icon::Wood,
+        _ => Icon::Scrap,
+    }
+}
+
+/// Name, what is missing, and what a click does.
+fn tell(about: &mut ChildSpawnerCommands, font: &Font, run: &Run, entry: Entry, words: &MenuRow) {
     about.spawn(lettering(font, &words.label, 1.0, ACCENT));
+    about.spawn(lettering(font, &words.detail, 1.0, TEXT));
     if let Entry::Wish(wish) = entry {
-        let mut missing = Vec::new();
-        about
-            .spawn(Node {
-                height: px(SIDE - 4.0),
-                ..row()
+        let missing: Vec<String> = wish
+            .pieces(run)
+            .into_iter()
+            .filter(|(_, there, cost)| there < cost)
+            .map(|(loot, there, cost)| {
+                let name = if loot == Loot::Wood { "wood" } else { "scrap" };
+                format!("{} {name}", cost - there)
             })
-            .with_children(|price| {
-                for (loot, there, cost) in wish.pieces(run) {
-                    if cost == 0 {
-                        continue;
-                    }
-                    let (icon, name) = match loot {
-                        Loot::Wood => (Icon::Wood, "wood"),
-                        _ => (Icon::Scrap, "scrap"),
-                    };
-                    let color = if there < cost { REFUSED } else { TEXT };
-                    price.spawn(ImageNode::new(art.icon(icon)));
-                    price.spawn(lettering(font, &format!("{there}/{cost}"), 1.0, color));
-                    if there < cost {
-                        missing.push(format!("{} {name}", cost - there));
-                    }
-                }
-            });
+            .collect();
         if !missing.is_empty() {
             let line = format!("{} missing", missing.join(", "));
             about.spawn(lettering(font, &line, 1.0, REFUSED));
@@ -294,28 +330,13 @@ fn tell(
                 .with_child(ink(font, "laid out", INK));
         }
     }
-    about.spawn(lettering(font, &words.detail, 1.0, TEXT));
-    let (does, color) = match entry {
-        Entry::Found(_) => ("put it up".into(), TEXT),
-        Entry::Standing(_) => ("move it".into(), TEXT),
-        Entry::Wish(Wish::Door) => ("make it the next goal".into(), TEXT),
-        Entry::Wish(Wish::Build(kind)) if run.drawn(kind).is_some() => {
-            ("move the drawing".into(), TEXT)
-        }
-        Entry::Wish(Wish::Build(_)) => ("lay it out".into(), TEXT),
-        Entry::Wish(Wish::Make(recipe)) => match run.missing_bench(recipe) {
-            Some(bench) => (format!("Needs a {}", bench.make().name), REFUSED),
-            None => (
-                format!("lay it on the {}", recipe.bench().make().name),
-                TEXT,
-            ),
-        },
+    let does = match entry {
+        Entry::Found(_) => "put it up".into(),
+        Entry::Wish(Wish::Build(kind)) if run.drawn(kind).is_some() => "move the drawing".into(),
+        Entry::Wish(Wish::Make(Recipe::Rivets)) => format!("file {RIVETS} rounds"),
+        Entry::Wish(_) => "lay it out".into(),
     };
-    legend(about, font, LEFT, &does, color, None);
-}
-
-fn lacks_a_bench(wish: Wish, run: &Run) -> bool {
-    matches!(wish, Wish::Make(recipe) if run.missing_bench(recipe).is_some())
+    legend(about, font, LEFT, &does, TEXT, None);
 }
 
 fn is_laid_out(wish: Wish, run: &Run) -> bool {
@@ -324,6 +345,6 @@ fn is_laid_out(wish: Wish, run: &Run) -> bool {
         Wish::Make(recipe) => run
             .job(recipe.bench())
             .is_some_and(|job| job.recipe == recipe),
-        Wish::Door => run.goal == Some(Wish::Door),
+        Wish::Car => false,
     }
 }

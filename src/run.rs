@@ -5,26 +5,18 @@ use bevy::prelude::*;
 use crate::{
     arms::{Gun, Held, Item, Part},
     fire::Fire,
-    goal::Wish,
+    goal::{Page, Wish},
     haunt::{Haunt, Intruder},
     learn::{Card, Perk, Recipe},
     legacy::Legacy,
     rival::Rival,
     stops::Stop,
-    train::{CARS, Cost, FOUND, Kind, Place},
+    train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
     wardrobe::Skin,
 };
 
 /// How long a ride takes at the normal notch.
 pub const LEG_SECONDS: f32 = 60.0;
-/// What it takes to open the second car, and then the third.
-const DOORS: [Cost; CARS - 1] = [
-    Cost { wood: 8, scrap: 6 },
-    Cost {
-        wood: 14,
-        scrap: 14,
-    },
-];
 const HOLDS_WARMTH: f32 = 100.0;
 /// Early enough for two stops in daylight.
 const FIRST_HOUR: f32 = 9.0;
@@ -147,7 +139,7 @@ pub struct Person {
     pub hand: usize,
     /// Seconds until the gun is loaded.
     pub loading: f32,
-    /// The second heart has been used.
+    /// Has got up from the sickbed since the last stop.
     pub got_up: bool,
     /// Seconds of warmth left in the tin.
     pub tin: f32,
@@ -245,6 +237,11 @@ impl Belonging {
     }
 }
 
+/// The kinds on which something can lie that is being made.
+pub const BENCHES: [Kind; 3] = [Kind::Workbench, Kind::Stand, Kind::Forge];
+/// What is left in a car right after the bang.
+const BROKEN_ICE: f32 = 0.66;
+
 /// Something that is being made on a bench.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Job {
@@ -256,8 +253,8 @@ pub struct Job {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Socket {
     Thing(u32),
-    /// The frozen door to the next car.
-    Door,
+    /// The radiator that wins the next car.
+    Radiator,
     /// What lies on this kind of bench.
     Job(Kind),
 }
@@ -296,11 +293,17 @@ pub struct Run {
     pub unpacked: Vec<Kind>,
     /// Tunnels passed in this round.
     pub tunnels: u32,
+    /// Cars that have been won, the first one with them.
     pub cars_open: usize,
-    /// What has been put into the door of the next car already.
-    pub door_paid: Cost,
-    /// One for each of the two benches.
-    pub jobs: [Option<Job>; 2],
+    /// What has been put into the radiator of the next car already.
+    pub radiator_paid: Cost,
+    /// How each car is switched on the board, and how much ice is in it, 0 to 1.
+    pub heating: [bool; CARS],
+    pub ice: [f32; CARS],
+    /// Tiles with a crate that nobody has smashed yet.
+    pub crates: Vec<IVec2>,
+    /// One for each kind of `BENCHES`.
+    pub jobs: [Option<Job>; BENCHES.len()],
     /// Recipes that can be made, and those that have been.
     pub known: Vec<Recipe>,
     pub made: Vec<Recipe>,
@@ -309,8 +312,6 @@ pub struct Run {
     /// What is laid out and still takes pieces. The corner of the screen shows it.
     pub goal: Option<Wish>,
     pub perks: Vec<Perk>,
-    /// Kinds of things that can be built.
-    pub plans: Vec<Kind>,
     pub level: u32,
     pub embers: u32,
     /// Things to learn that have not been chosen yet.
@@ -333,7 +334,7 @@ pub struct Run {
 impl Run {
     pub fn new(seed: u64, legacy: Legacy) -> Self {
         let mut run = Self {
-            coal: 6,
+            coal: 8,
             wood: 0,
             scrap: 0,
             rounds: 0,
@@ -360,20 +361,16 @@ impl Run {
             unpacked: Vec::new(),
             tunnels: 0,
             cars_open: 1,
-            door_paid: Cost::default(),
-            jobs: [None; 2],
-            known: vec![
-                Recipe::Nailer,
-                Recipe::Edge,
-                Recipe::Tin,
-                Recipe::Coat,
-                Recipe::Stove,
-            ],
+            radiator_paid: Cost::default(),
+            heating: [true; CARS],
+            ice: std::array::from_fn(|car| if car == 0 { 0.0 } else { 1.0 }),
+            crates: CRATES.iter().map(|(cell, _)| *cell).collect(),
+            jobs: [None; BENCHES.len()],
+            known: vec![Recipe::Nailer, Recipe::Edge, Recipe::Rivets],
             made: Vec::new(),
             loose: Vec::new(),
             goal: Some(Wish::Build(Kind::Workbench)),
             perks: Vec::new(),
-            plans: vec![Kind::Workbench],
             level: 1,
             embers: 0,
             // Whoever has been here before remembers something.
@@ -389,7 +386,7 @@ impl Run {
             rng: fastrand::Rng::with_seed(seed),
         };
         run.deal_forks();
-        run.see_wishes();
+        run.see_all();
         run
     }
 
@@ -407,23 +404,26 @@ impl Run {
         run.lessons = 2;
         run.rival = Rival::new(legacy).resting();
         run.goal = None;
-        for (kind, x, y) in [
-            (Kind::Workbench, 0, 3),
-            (Kind::Press, 3, 3),
-            (Kind::Stand, 0, 6),
-            (Kind::Cactus, 3, 5),
-        ] {
+        for (kind, x, y) in [(Kind::Workbench, 0, 3), (Kind::Cactus, 3, 5)] {
             run.settle(kind, Place::new(x, y), kind.make().cost);
         }
-        run.plans = vec![Kind::Workbench, Kind::Press, Kind::Stand, Kind::Watchdog];
-        run.known
-            .extend([Recipe::Drum, Recipe::Barrel, Recipe::Scattergun]);
         run.take_gun(Gun::Nailer);
         run.made.push(Recipe::Nailer);
         run.take_flares(3);
-        run.cars_open = 2;
-        run.see_wishes();
+        run.has_won(Compartment::Infirmary);
+        run.see_all();
         run
+    }
+
+    /// As if this car, which has to be the next one, had been won long ago.
+    fn has_won(&mut self, car: Compartment) {
+        self.win_car();
+        self.ice[car.car()] = 0.0;
+        self.crates
+            .retain(|cell| car_at(cell.y as f32) != car.car());
+        if let Some((Loot::Made(prize), _)) = car.prize() {
+            self.finish_recipe(prize);
+        }
     }
 
     /// Starts shortly before the other train comes.
@@ -434,11 +434,19 @@ impl Run {
         run.coal = 16;
         run.lessons = 4;
         run.settle(Kind::Watchdog, Place::new(3, 8), Kind::Watchdog.make().cost);
-        for recipe in [Recipe::Scattergun, Recipe::Drum, Recipe::Coat, Recipe::Tin] {
+        run.has_won(Compartment::Armoury);
+        for recipe in [Recipe::Scattergun, Recipe::Drum] {
             run.finish_recipe(recipe);
         }
-        run.see_wishes();
+        run.see_all();
         run
+    }
+
+    /// What somebody can make from the beginning is no news.
+    fn see_all(&mut self) {
+        for page in [Page::Build].into_iter().chain(BENCHES.map(Page::Station)) {
+            self.see_wishes(page);
+        }
     }
 
     /// The best thing the player does not have yet.
@@ -562,8 +570,12 @@ impl Run {
 
     pub fn take_flares(&mut self, count: u32) {
         self.me.flares += count;
-        if !self.known.contains(&Recipe::Flares) {
-            self.known.push(Recipe::Flares);
+        self.know(Recipe::Flares);
+    }
+
+    pub fn know(&mut self, recipe: Recipe) {
+        if !self.known.contains(&recipe) {
+            self.known.push(recipe);
         }
     }
 
@@ -611,16 +623,42 @@ impl Run {
 
     // Building.
 
-    pub fn door_cost(&self) -> Cost {
-        DOORS[(self.cars_open - 1).min(DOORS.len() - 1)]
+    /// The car that can be won now.
+    pub fn next_car(&self) -> Option<Compartment> {
+        (self.cars_open < CARS).then(|| Compartment::of(self.cars_open))
+    }
+
+    /// The ice in the next car breaks. What stood under it can be used once it is warm.
+    pub fn win_car(&mut self) -> Option<Compartment> {
+        let car = self.next_car()?;
+        self.cars_open += 1;
+        self.radiator_paid = Cost::default();
+        self.heating[car.car()] = true;
+        self.ice[car.car()] = BROKEN_ICE;
+        for (kind, place) in car.stations() {
+            self.settle(*kind, *place, kind.make().cost);
+        }
+        for recipe in car.teaches() {
+            self.know(*recipe);
+        }
+        Some(car)
+    }
+
+    /// Whether hands can put something up there.
+    pub fn can_build_in(&self, car: usize) -> bool {
+        car == 0 || self.is_heated(car)
     }
 
     pub fn job(&self, bench: Kind) -> Option<Job> {
-        self.jobs[usize::from(bench == Kind::Stand)]
+        BENCHES
+            .iter()
+            .position(|kind| *kind == bench)
+            .and_then(|index| self.jobs[index])
     }
 
     pub fn job_mut(&mut self, bench: Kind) -> &mut Option<Job> {
-        &mut self.jobs[usize::from(bench == Kind::Stand)]
+        let index = BENCHES.iter().position(|kind| *kind == bench);
+        &mut self.jobs[index.unwrap_or_default()]
     }
 
     /// What something unfinished costs in all, and what is in it. Nothing for what is finished.
@@ -630,8 +668,7 @@ impl Run {
                 let thing = self.belonging(id)?;
                 (thing.kind.make().cost, thing.paid)
             }
-            Socket::Door if self.cars_open < CARS => (self.door_cost(), self.door_paid),
-            Socket::Door => return None,
+            Socket::Radiator => (self.next_car()?.price(), self.radiator_paid),
             Socket::Job(bench) => {
                 let job = self.job(bench)?;
                 (job.recipe.cost(), job.paid)
@@ -650,7 +687,7 @@ impl Run {
                 Some(thing) => &mut thing.paid,
                 None => return false,
             },
-            Socket::Door => &mut self.door_paid,
+            Socket::Radiator => &mut self.radiator_paid,
             Socket::Job(bench) => match self.job_mut(bench) {
                 Some(job) => &mut job.paid,
                 None => return false,
@@ -690,7 +727,6 @@ impl Run {
             _ => {
                 if let Some(gun) = recipe.gun() {
                     self.take_gun(gun);
-                    self.plan(Kind::Press);
                 }
             }
         }
@@ -704,15 +740,6 @@ impl Run {
     /// Nobody has touched the stove yet, and it is the only thing to do.
     pub fn awaits_first_coal(&self) -> bool {
         self.is_waking() && self.tally.coal_burnt == 0
-    }
-
-    /// Something new that can be built. Says whether it is news.
-    pub fn plan(&mut self, kind: Kind) -> bool {
-        let is_new = !self.plans.contains(&kind);
-        if is_new {
-            self.plans.push(kind);
-        }
-        is_new
     }
 
     pub fn stock(&mut self, loot: Loot) -> Option<&mut u32> {
@@ -828,6 +855,7 @@ impl Run {
         };
         let is_armed = !self.me.guns.is_empty();
         self.rival.set_off(self.trips, is_armed);
+        self.me.got_up = false;
     }
 
     /// Something may have got in, now and then. The first stops are quiet.
@@ -886,9 +914,9 @@ mod tests {
         let mut run = run();
         (run.wood, run.scrap) = (0, 0);
         run.lay_out(Recipe::Scattergun);
-        run.pay(Socket::Job(Kind::Workbench), Loot::Wood);
+        run.pay(Socket::Job(Kind::Stand), Loot::Wood);
         run.finish_recipe(Recipe::Scattergun);
-        assert_eq!(run.job(Kind::Workbench), None);
+        assert_eq!(run.job(Kind::Stand), None);
         assert_eq!((run.wood, run.goal), (1, None));
     }
 

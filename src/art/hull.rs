@@ -1,7 +1,7 @@
 //! The train as it looks from outside. x = 69 is the side facing the viewer.
 
 use super::{
-    models::{CAR, FLOOR},
+    models::CAR,
     palette::*,
     raster::{Cut, DIGITS, Material, Model, Texture, cut, plain, textured},
 };
@@ -162,36 +162,6 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
         .cuboid([21.0, CAR + 3.5, 12.0], [45.0, CAR + 4.0, 55.0], ARMOUR)
         .cuboid([56.0, CAR + 2.0, 44.0], [62.0, CAR + 4.0, 50.0], plain(RED));
     model = stencil(model, &[0, number], 145.0, 52.0);
-    bogie(bogie(model, 24.0), CAR - 24.0)
-}
-
-/// A locked car as light meets it.
-pub fn locked_walls() -> Model {
-    Model::new().carved(
-        [FAR, -2.0, 1.0],
-        [NEAR, CAR + 2.0, ROOF],
-        &[NEAR_CHAMFER, FAR_CHAMFER],
-        ARMOUR,
-    )
-}
-
-/// A locked car while the player is inside the train, cut low so that it hides nothing.
-pub fn locked_car() -> Model {
-    let top = FLOOR + 8.0;
-    let model = Model::new()
-        .cuboid([2.0, 2.0, 1.0], [56.0, CAR, 12.0], UNDERSIDE)
-        .carved([FAR, -2.0, 9.0], [NEAR, CAR + 2.0, top], &[TUCK], ARMOUR)
-        .cuboid(
-            [0.0, 2.0, top],
-            [64.0, CAR - 2.0, top + 0.5],
-            plain(COAL).snowed(0.55),
-        )
-        .carved(
-            [2.0, CAR + 2.0, 10.0],
-            [62.0, CAR + 14.0, top],
-            &[],
-            textured(RUBBER, Texture::Folds(4.0)).snowed(0.3),
-        );
     bogie(bogie(model, 24.0), CAR - 24.0)
 }
 
