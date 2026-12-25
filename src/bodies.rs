@@ -12,7 +12,7 @@ use crate::{
     },
     blood::leave_stain,
     body::Stance,
-    effects::{Effects, Particle, Say, Settles, flash, ring},
+    effects::{Effects, KILLED, Particle, Say, Settles, flash, ring},
     ground::{Ground, Side},
     haunt::Intruder,
     iso::{Pos, by_place},
@@ -34,6 +34,8 @@ use crate::{
 const MOST_BODIES: usize = 12;
 /// How long somebody who looks like a person takes to fall.
 const PERSON_FALLS: f32 = 0.55;
+/// For how long one sees that the last blow was the last.
+const GLOWS: f32 = 0.16;
 /// The share of the time after which it lies on the floor.
 const LANDS_AT: f32 = 2.0 / 3.0;
 /// Whoever has killed something heavy does not wait until it is down for what it was worth.
@@ -100,8 +102,8 @@ pub fn begin_to_fall(
         side.layer(),
         if is_big { 24 } else { 14 },
     );
-    flash(commands, at, EMBERS, 90.0, 1.2, 0.12);
-    effects.jolt(if is_big { 6.0 } else { 3.0 });
+    flash(commands, at, EMBERS, 120.0, 3.6, 0.24);
+    effects.jolt(if is_big { 6.0 } else { 4.0 });
     effects.freeze(if is_big { 8 } else { 3 });
     if is_big {
         cues.write(CueAt {
@@ -321,6 +323,10 @@ pub fn pose_falling(
 ) {
     for (entity, body, stance, mut sprite, mut anchor) in &mut falling {
         let is_down = body.since >= body.seconds;
+        let color = match body.since < GLOWS {
+            true => KILLED,
+            false => Color::WHITE,
+        };
         let direction = direction_index(body.facing);
         let look = match (body.breed.creature(), stance) {
             (Some(who), _) => {
@@ -338,7 +344,7 @@ pub fn pose_falling(
                     legs: Legs::Stand,
                     pose: Pose::Hurt,
                     tool: None,
-                    color: Color::WHITE,
+                    color,
                     is_dead: body.has_landed,
                     ..*stance
                 });
@@ -346,7 +352,7 @@ pub fn pose_falling(
             }
             (None, None) => continue,
         };
-        art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
+        art.repaint(look, color, &mut sprite, &mut anchor);
         if is_down {
             commands
                 .entity(entity)

@@ -11,6 +11,12 @@ use crate::{
     view::Glow,
 };
 
+/// Whoever is hit glows for a moment. A picture is multiplied by its color, so it takes this much to get
+/// black cloth out of the dark, and a light at the same place, since the night dims it again.
+pub const STRUCK: Color = Color::linear_rgb(28.0, 0.9, 0.5);
+/// The same for the blow that kills.
+pub const KILLED: Color = Color::linear_rgb(70.0, 8.0, 1.2);
+
 /// A line of text.
 #[derive(Message, Clone, PartialEq)]
 pub struct Say {
@@ -48,6 +54,9 @@ pub struct Effects {
     pub jolt: f32,
     /// The picture is pushed this way, in pixels, and comes back at once.
     pub kick: Vec2,
+    /// The side of the screen from which the player at this computer has been hit. The length says how
+    /// hard, up to 1, and goes down on its own.
+    pub blow: Vec2,
     /// Steps in which the world holds its breath.
     pub freeze: u32,
     /// Seconds for which the lamps aboard still flicker.

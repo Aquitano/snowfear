@@ -8,7 +8,7 @@ use crate::{
         creatures::{Act, Creature, Creatures},
         models::FLOOR,
     },
-    effects::{Effects, Say, spray},
+    effects::{Effects, STRUCK, Say, spray},
     furnish::walkable_near,
     iso::{Layer, Nudge, Pos, by_place},
     lamps::Soft,
@@ -230,7 +230,11 @@ pub fn knock(
     for (entity, mut face, mut pos, mut sprite, mut anchor) in in_order {
         face.since_knock += dt;
         let look = face.look(&creatures);
-        art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
+        let color = match face.left {
+            Some(_) => STRUCK,
+            None => Color::WHITE,
+        };
+        art.repaint(look, color, &mut sprite, &mut anchor);
         if let Some(left) = &mut face.left {
             *left -= dt;
             if *left <= 0.0 {

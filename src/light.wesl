@@ -25,6 +25,7 @@ struct Lighting {
     beam_from: vec4<f32>,
     // First column of the relief map and its side.
     map: vec4<f32>,
+    // Canvas centre, and the way on the screen to where a blow came from. Its length is its force.
     camera: vec4<f32>,
     // Canvas width and height, cold, fade.
     canvas: vec4<f32>,
@@ -83,6 +84,9 @@ const FIGURE_SIDE: i32 = 32;
 // The number of the light that stands for the sun or moon.
 const BEAM: i32 = 24;
 const INDOORS: f32 = 1.0;
+// How far a hard blow runs in from the edges, away from where it came from and towards it, in pixels.
+const BLEEDS: vec2<f32> = vec2<f32>(4.0, 64.0);
+const BLOOD: vec3<f32> = vec3<f32>(0.4, 0.016, 0.012);
 const THROUGH_WINDOWS: f32 = 2.0;
 
 fn hash(p: vec2<f32>) -> f32 {
@@ -238,6 +242,27 @@ fn ice(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     return mix(color, tint, cover);
 }
 
+// Red runs in from the edges, farthest on the side from which the player has been hit. It is bands of
+// dots, so nobody takes it for the ice.
+fn wound(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
+    let blow = lighting.camera.zw;
+    let force = length(blow);
+    if force < 0.02 {
+        return color;
+    }
+    let size = lighting.canvas.xy;
+    let side = 0.5 + 0.5 * dot(normalize(pixel + 0.5 - size / 2.0), blow / force);
+    let reach = force * mix(BLEEDS.x, BLEEDS.y, side * side);
+    let beside = min(pixel, size - 1.0 - pixel);
+    let deep = 1.0 - min(beside.x, beside.y) / reach;
+    if deep <= 0.0 {
+        return color;
+    }
+    let at = vec2<i32>(pixel) % 2;
+    let dots = f32((at.x * 2 + at.y * 3) % 4) / 4.0;
+    return mix(color, BLOOD, min(floor(deep * 3.0 + dots) / 3.0, 1.0) * 0.8);
+}
+
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let size = lighting.canvas.xy;
@@ -380,5 +405,6 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     color = ice(color, pixel);
 
     color *= 1.0 - smoothstep(0.6, 1.5, length(center)) * 0.6;
+    color = wound(color, pixel);
     return vec4<f32>(color * (1.0 - lighting.canvas.w), 1.0);
 }
