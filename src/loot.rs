@@ -17,7 +17,7 @@ use crate::{
     player::Player,
     rival::OnRival,
     run::{Loot, Run},
-    sound::{By, Cue, by, note},
+    sound::{By, Cue, HIGHEST, Stuff, by, note},
     stops::AtStop,
     view::Glow,
 };
@@ -434,7 +434,10 @@ pub fn gather(
             commands.entity(entity).despawn();
             streak.0 += 1;
             streak.1 = 1.2;
-            let pitch = 0.9 + 0.07 * streak.0.min(14) as f32;
+            let pitch = match drop.loot {
+                Loot::Coal | Loot::Wood | Loot::Scrap => note(streak.0.min(HIGHEST), HIGHEST),
+                _ => 0.9 + 0.07 * streak.0.min(14) as f32,
+            };
             take(
                 &mut run,
                 &mut banner,
@@ -485,13 +488,13 @@ fn take(
     match loot {
         Loot::Coal | Loot::Wood | Loot::Scrap if !aboard => {
             run.me.bag.push(loot);
-            cues.write(By(Cue::Taken, pitch));
+            cues.write(By(Cue::Bagged(Stuff::of(loot)), pitch));
         }
         Loot::Coal | Loot::Wood | Loot::Scrap => {
             if let Some(stock) = run.stock(loot) {
                 *stock += 1;
             }
-            cues.write(By(Cue::Taken, pitch));
+            cues.write(By(Cue::Bagged(Stuff::of(loot)), pitch));
         }
         Loot::Ember => {
             cues.write(By(Cue::EmberTaken, pitch));
@@ -568,28 +571,46 @@ pub fn unload(
     }
     player.busy = true;
     player.reach = 0.2;
-    if next.0 > 0.0 {
+    if next.0 > 0.0 || run.me.bag.is_empty() {
         return;
     }
+    // Coal first and scrap last, from the dullest to the brightest sound.
     run.me.bag.sort();
-    let Some(loot) = run.me.bag.pop() else { return };
+    let loot = run.me.bag.remove(0);
     *next = (EVERY, next.1 + 1);
+    // One hand after the other, out of the bag at the hip.
+    let hand = if next.1.is_multiple_of(2) {
+        0.16
+    } else {
+        -0.16
+    };
+    // Each kind has its own place in the crate, and a little room there.
+    let across = [-0.17, 0.14, 0.0][next.1 as usize % 3];
+    let along = match loot {
+        Loot::Coal => -0.22,
+        Loot::Wood => 0.06,
+        _ => 0.3,
+    };
+    // The body gives a little with each of them.
+    player.recoil = 0.06;
     throw(
         &mut commands,
         &art,
         Flying {
             loot,
             from: Pos {
-                tile: pos.tile + player.facing * 0.3,
-                height: pos.height + 18.0,
+                tile: pos.tile + player.facing * 0.3 + player.facing.perp() * hand,
+                height: pos.height + 11.0,
             },
             to: Pos {
-                tile: target.at,
-                height: FLOOR + 12.0,
+                tile: target.at + Vec2::new(across, along),
+                height: FLOOR + 11.0,
             },
             at: 0.0,
             seconds: 0.2,
-            lands: Lands::InTheStores,
+            lands: Lands::InTheStores {
+                is_last: run.me.bag.is_empty(),
+            },
             pitch: note(next.1, next.1 + run.me.bag.len() as u32),
             heat: 0.0,
         },
