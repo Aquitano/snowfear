@@ -91,7 +91,6 @@ pub fn throw_open(
     commands.spawn((
         crate::InRun,
         Draught { flakes: 0 },
-        Action::Window,
         Pos {
             tile,
             height: FLOOR + 14.0,
@@ -109,6 +108,8 @@ pub fn throw_open(
     commands.spawn((
         crate::InRun,
         Shutter { swing: 0 },
+        // What beats there is what one clicks on.
+        Action::Window,
         Pos {
             tile: Vec2::new(0.0, tile.y),
             height: FLOOR,
@@ -222,6 +223,7 @@ pub fn shut(
     mut effects: ResMut<Effects>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &mut Target)>,
+    draughts: Query<Entity, With<Draught>>,
 ) {
     let (mut player, mut target) = player.into_inner();
     if target.action != Some(Action::Window) || menu.is_open() {
@@ -241,7 +243,8 @@ pub fn shut(
     run.is_draughty = false;
     effects.jolt(2.5);
     cues.write(by(Cue::StepIn));
-    if let Some(window) = target.entity {
-        commands.entity(window).despawn();
+    // The shutter goes by itself once the window is shut.
+    for draught in &draughts {
+        commands.entity(draught).despawn();
     }
 }

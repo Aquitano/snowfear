@@ -57,7 +57,10 @@ fn point(
     menu: Res<Menu>,
     own: Res<Own>,
     strangers: Query<(&Stranger, &Pos)>,
-    things: Query<(Entity, &Sprite, &Anchor, &Transform), Or<(With<Action>, With<Rich>)>>,
+    things: Query<
+        (Entity, &Sprite, &Anchor, &Transform, Option<&Action>),
+        Or<(With<Action>, With<Rich>)>,
+    >,
     images: Res<Assets<Image>>,
     mut aim: ResMut<Aim>,
 ) {
@@ -87,8 +90,11 @@ fn point(
     aim.over = own.player.placing.is_some().then_some(on_floor);
     let mut on: Vec<(bool, f32, Entity)> = things
         .iter()
-        .filter_map(|(entity, sprite, anchor, place)| {
-            let is_exact = hit(images.get(&sprite.image)?, sprite, *anchor, place, at)?;
+        .filter_map(|(entity, sprite, anchor, place, action)| {
+            // The hole in the wall counts as well as what beats in front of it.
+            let is_whole = action == Some(&Action::Window);
+            let image = images.get(&sprite.image)?;
+            let is_exact = hit(image, sprite, *anchor, place, at, is_whole)?;
             Some((is_exact, place.translation.z, entity))
         })
         .collect();
@@ -104,12 +110,16 @@ fn hit(
     anchor: Anchor,
     place: &Transform,
     at: Vec2,
+    is_whole: bool,
 ) -> Option<bool> {
     const BESIDE: f32 = 3.0;
     let size = image.size().as_vec2();
     let from_middle = at - (place.translation.truncate() - anchor.as_vec() * size);
     if (from_middle.abs() - size / 2.0).max_element() > BESIDE {
         return None;
+    }
+    if is_whole {
+        return Some(true);
     }
     let across = if sprite.flip_x { -1.0 } else { 1.0 };
     let pixel = Vec2::new(from_middle.x * across, -from_middle.y) + size / 2.0;

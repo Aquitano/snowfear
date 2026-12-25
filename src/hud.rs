@@ -1640,6 +1640,7 @@ pub fn point_out(
         Action::RouteTable | Action::Coupling => 28.0,
         Action::Board => 48.0,
         Action::StepOut => 14.0,
+        Action::Window => 56.0,
         _ => 42.0,
     };
     let wanted = on_screen(at.tile, at.height + above);

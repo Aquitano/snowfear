@@ -893,15 +893,30 @@ fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
     assert!(is_open(&mut game));
     let lasts = game.run().fire_lasts();
     let world = game.0.world_mut();
-    let window = world
-        .query::<(&Action, &Pos)>()
+    // The pointer only finds what is drawn, so what one uses has to have the picture.
+    let (window, picture) = world
+        .query_filtered::<(Entity, &Action, &Pos), With<Sprite>>()
         .iter(world)
-        .find(|(action, _)| **action == Action::Window)
-        .map(|(_, at)| at.tile)
+        .find(|(_, action, _)| **action == Action::Window)
+        .map(|(entity, _, at)| (at.tile, entity))
+        .unwrap();
+    let bench = world
+        .query::<(Entity, &Action)>()
+        .iter(world)
+        .find(|(_, action)| **action == Action::Bench)
+        .map(|(entity, _)| entity)
         .unwrap();
     let beside = walkable_near(&game.run(), window).as_vec2() + 0.5;
     game.put(beside, FLOOR, true);
-    game.work(window, 1.0);
+    game.0.insert_resource(Aim {
+        at: Some(window + Vec2::new(3.0, 3.0)),
+        // Furniture is drawn in front of it.
+        on: vec![bench, picture],
+        ..default()
+    });
+    game.frame();
+    assert_eq!(game.target_action(), Some(Action::Window));
+    game.press(MouseButton::Left, 1.0);
     assert!(!is_open(&mut game));
     assert!(game.run().fire_lasts() > lasts * 1.8);
 }

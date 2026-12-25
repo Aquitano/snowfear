@@ -406,8 +406,9 @@ pub fn set_mood(
     } else {
         1.0 - (-7.0 * dt).exp()
     };
-    // A tunnel is seen before it swallows the train.
-    let near = motion.tunnel.map_or(0.0, |mouth| {
+    // A tunnel is seen before it swallows the train. Whoever has a window to shut needs a still picture.
+    let mouth = motion.tunnel.filter(|_| !run.is_draughty);
+    let near = mouth.map_or(0.0, |mouth| {
         let from = mouth - at.y;
         ((from + 48.0) / 10.0)
             .min((4.0 - from) / 10.0)

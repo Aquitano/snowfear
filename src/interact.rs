@@ -371,7 +371,8 @@ pub fn pick_target(
         .filter(|(_, at, action)| is_able && is_on_offer(**action, at.tile, player.aboard, &run))
         .map(|(entity, at, action)| {
             let reach = match action {
-                Action::Plan => ARM,
+                // A window can be behind whatever has been put up since.
+                Action::Plan | Action::Window => ARM,
                 Action::Rich if ground.is_walled_off(pos.tile, at.tile) => 0.0,
                 _ => REACH,
             };
@@ -385,6 +386,8 @@ pub fn pick_target(
         })
         .collect();
     let is_calm = !strangers.iter().any(|(other, _)| other.is_hunting());
+    let foremost = aim.on.first().and_then(|entity| options.get(*entity).ok());
+    let is_on_the_stove = foremost.is_some_and(|(.., action)| *action == Action::Stove);
     let best = offers
         .iter()
         .filter(|(.., is_in_reach)| *is_in_reach)
@@ -395,6 +398,8 @@ pub fn pick_target(
             let rank = aim.on.iter().position(|other| *other == entity);
             let away = aim.at.map(|aim| aim.distance(at.tile));
             let score = match rank {
+                // Furniture stands in front of the windows, and an open one cannot wait.
+                Some(_) if action == Action::Window && !is_on_the_stove => -0.5,
                 Some(rank) => rank as f32,
                 // The first thing that anybody does needs no aim.
                 None if is_waking && action == Action::Stove => 200.0,
