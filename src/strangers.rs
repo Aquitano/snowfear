@@ -264,6 +264,8 @@ pub struct Stranger {
     visit: Option<Visit>,
     /// Only noise wakes it, or a blow.
     is_asleep: bool,
+    /// Where the bell calls it to, and for how many seconds.
+    called: Option<(Vec2, f32)>,
 }
 
 /// In front of the side door, and right behind it.
@@ -273,6 +275,8 @@ const INSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y + 0.5);
 const WATCHES_UNTIL: f32 = 5.0;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
+/// Closer than this, somebody is worth more than a bell.
+const FORGETS_THE_BELL: f32 = 2.4;
 pub const LOSES_SIGHT: f32 = 14.0;
 /// How far away fresh blood draws it.
 const SMELLS_BLOOD: f32 = 9.0;
@@ -436,6 +440,13 @@ impl Stranger {
         }
     }
 
+    /// It goes to where the bell rings, unless it has somebody right in front of it.
+    pub fn call_to(&mut self, bell: Vec2, seconds: f32) {
+        self.called = Some((bell, seconds));
+        self.think_in = 0.0;
+        self.rouse();
+    }
+
     /// Something loud or bright has told it that somebody is there.
     pub fn rouse(&mut self) {
         if matches!(self.mood, Mood::Waiting | Mood::Idle(_)) {
@@ -450,6 +461,7 @@ impl Stranger {
             self.visit = Some(Visit::Comes);
         }
         self.flinch = FLINCHES;
+        self.called = None;
         self.shove += push * traits.light;
         // Whoever is hit at it turns to the one who did it. On the way there nothing stops them.
         let was_raiding = self.prey.is_some() && matches!(self.mood, Mood::Wrecking(_));
@@ -501,6 +513,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         lane: 2,
         visit: None,
         is_asleep: false,
+        called: None,
     }
 }
 
@@ -889,6 +902,30 @@ pub fn hunt(
             };
         if other.watches() && distance < WATCHES_UNTIL {
             other.visit = Some(Visit::Comes);
+        }
+        if let Some((bell, left)) = other.called {
+            other.called = (left > dt && !other.aboard).then_some((bell, left - dt));
+            let is_free = matches!(other.mood, Mood::Hunting | Mood::Idle(_));
+            if is_free && flare.is_none() && distance > FORGETS_THE_BELL {
+                // They stand around it, not on it.
+                if pos.tile.distance(bell) < 1.8 + spread.abs() * 0.4 {
+                    other.facing = bell - pos.tile;
+                    continue;
+                }
+                if other.think_in <= 0.0 {
+                    other.think_in = 0.2;
+                    other.goal = ground.next_step(pos.tile, bell, false);
+                }
+                if let Some(goal) = other.goal {
+                    let way = goal - pos.tile;
+                    let step = way.clamp_length_max(traits.speed * dt);
+                    let before = pos.tile;
+                    pos.tile = ground.slide(pos.tile, step, false);
+                    other.facing = way;
+                    other.stride += before.distance(pos.tile);
+                }
+                continue;
+            }
         }
         // A visitor goes for whoever is outside, and otherwise for the door.
         let from_the_door = pos.tile.distance(OUTSIDE_THE_DOOR);

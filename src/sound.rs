@@ -65,6 +65,8 @@ pub enum Cue {
     IceBreaks,
     /// The ice of a lake under somebody.
     IceCracks,
+    /// The bell of a village.
+    Bell,
     /// Sitting down to rest.
     Rests,
     /// The press.

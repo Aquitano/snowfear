@@ -116,3 +116,18 @@ fn passengers_sleep_until_somebody_makes_noise() {
     }
     assert!(asleep(&mut game) < all);
 }
+
+#[test]
+fn the_bell_draws_everybody_away() {
+    let mut game = Game::at_a_new_stop(Stop::Village);
+    let bell = game.use_outside(Action::Bell, 1.0);
+    game.put(Vec2::new(2.0, 2.4), FLOOR, true);
+    game.wait(11.0);
+    let others = game.strangers_outside();
+    let near = others.iter().filter(|(at, _)| at.distance(bell) < 4.5);
+    assert!(
+        others.len() > 5 && near.count() * 4 >= others.len() * 3,
+        "{others:?}"
+    );
+    assert!(others.iter().all(|(_, is_open)| *is_open), "{others:?}");
+}

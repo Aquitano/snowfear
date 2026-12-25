@@ -433,3 +433,89 @@ pub fn sleep_lightly(
         }
     }
 }
+
+/// Hangs in its tower, and for how many seconds it still swings.
+#[derive(Component, Default)]
+pub struct Bell {
+    left: f32,
+    next_stroke: f32,
+}
+
+const RING_SECONDS: f32 = 0.8;
+const BELL_SWINGS: f32 = 7.0;
+const STROKE_EVERY: f32 = 1.4;
+/// For how long they stand there and wait for more.
+const BELL_CALLS: f32 = 20.0;
+
+pub fn bell() -> (Bell, Action) {
+    (Bell::default(), Action::Bell)
+}
+
+pub fn ring_the_bell(
+    mut commands: Commands,
+    time: Res<Time>,
+    menu: Res<Menu>,
+    controls: Res<Controls>,
+    mut say: MessageWriter<Say>,
+    player: Single<(&mut Player, &mut Target)>,
+    mut bells: Query<(Entity, &mut Bell, &Pos)>,
+    mut strangers: Query<&mut Stranger>,
+) {
+    let (mut player, mut target) = player.into_inner();
+    if target.action != Some(Action::Bell) || menu.is_open() {
+        return;
+    }
+    if !controls.of(Button::Use).held {
+        target.held = 0.0;
+        return;
+    }
+    player.reach = 0.2;
+    target.held_by = Some(Button::Use);
+    target.held += time.delta_secs() / RING_SECONDS;
+    if target.held < 1.0 {
+        return;
+    }
+    target.held = 0.0;
+    let Some((entity, mut bell, at)) = target.entity.and_then(|it| bells.get_mut(it).ok()) else {
+        return;
+    };
+    *bell = Bell {
+        left: BELL_SWINGS,
+        next_stroke: 0.0,
+    };
+    commands.entity(entity).remove::<Action>();
+    say.write(Say::new("They all come to it. Do not be here."));
+    for mut other in &mut strangers {
+        if !other.aboard {
+            other.call_to(at.tile, BELL_CALLS);
+        }
+    }
+}
+
+pub fn swing_the_bell(
+    mut commands: Commands,
+    time: Res<Time>,
+    mut effects: ResMut<Effects>,
+    mut cues: MessageWriter<CueAt>,
+    mut bells: Query<(Entity, &mut Bell, &Pos)>,
+) {
+    let dt = time.delta_secs();
+    for (entity, mut bell, at) in &mut bells {
+        if bell.left <= 0.0 {
+            continue;
+        }
+        bell.left -= dt;
+        bell.next_stroke -= dt;
+        if bell.left <= 0.0 {
+            commands.entity(entity).insert(Action::Bell);
+        } else if bell.next_stroke <= 0.0 {
+            bell.next_stroke = STROKE_EVERY;
+            effects.jolt(2.0);
+            commands.entity(entity).insert(Trembles(0.12));
+            cues.write(CueAt {
+                cue: Cue::Bell,
+                tile: at.tile,
+            });
+        }
+    }
+}

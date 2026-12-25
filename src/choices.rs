@@ -88,6 +88,7 @@ impl MenuKind {
                 Choice::Try(Try::Stop(Stop::Signals)),
                 Choice::Try(Try::Stop(Stop::Lake)),
                 Choice::Try(Try::Stop(Stop::Express)),
+                Choice::Try(Try::Stop(Stop::Village)),
                 Choice::Try(Try::Further),
                 Choice::Back,
             ],

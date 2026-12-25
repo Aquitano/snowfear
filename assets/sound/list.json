@@ -538,6 +538,18 @@
   },
   {
    "sound": {
+    "Cue": "Bell"
+   },
+   "name": "bell",
+   "files": [
+    "bell_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.8,
+   "heard": "A cracked village bell: a hard stroke, and a tone that beats and hangs in the cold air."
+  },
+  {
+   "sound": {
     "Cue": "Stamps"
    },
    "name": "stamps",

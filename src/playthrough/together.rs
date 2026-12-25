@@ -841,7 +841,7 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
 /// Both do something at the places that only one stop has, with whoever lives there around them.
 #[test]
 fn what_single_stops_have_happens_on_both_computers() {
-    for stop in [Stop::Signals, Stop::Lake, Stop::Express] {
+    for stop in [Stop::Signals, Stop::Lake, Stop::Express, Stop::Village] {
         let mut pair = Pair::playing();
         pair.both(|world| {
             let mut run = world.resource_mut::<Run>();

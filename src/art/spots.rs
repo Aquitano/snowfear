@@ -364,3 +364,51 @@ pub fn seat() -> Model {
         .capsule([-7.5, 6.0, 31.0], [7.5, 6.0, 31.0], 1.0, frame)
         .shadow([0.0, 0.0], [9.0, 8.0])
 }
+
+/// Four posts and a roof over a bell, higher than any house around it.
+pub fn bell_tower() -> Model {
+    let beam = textured(DARK_WOOD, Texture::Planks(2, 9.0))
+        .grimy(1.0)
+        .snowed(0.3);
+    let shingles = textured(WOOD, Texture::Planks(2, 4.0))
+        .grimy(1.0)
+        .snowed(0.75);
+    let bronze = plain(BRASS).grimy(0.8);
+    let mut model = Model::new();
+    for (x, y) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {
+        model = model.capsule(
+            [x * 9.0, y * 9.0, 0.0],
+            [x * 6.5, y * 6.5, 112.0],
+            1.9,
+            beam,
+        );
+    }
+    for (z, wide) in [(34.0, 8.4), (70.0, 7.6), (98.0, 7.0)] {
+        model = model
+            .cuboid([-wide, wide - 1.0, z], [wide, wide + 1.0, z + 3.0], beam)
+            .cuboid([wide - 1.0, -wide, z], [wide + 1.0, wide, z + 3.0], beam);
+    }
+    model
+        .capsule([-8.6, 8.6, 6.0], [7.8, 7.8, 68.0], 0.9, beam)
+        .capsule([8.6, 8.6, 6.0], [7.8, -7.8, 68.0], 0.9, beam)
+        .cylinder([0.0, 0.0, 80.0], 2, 6.6, 3.0, bronze)
+        .cylinder([0.0, 0.0, 83.0], 2, 5.4, 6.0, bronze)
+        .ellipsoid([0.0, 0.0, 89.0], [4.8, 4.8, 5.0], bronze)
+        .capsule([0.0, 0.0, 80.0], [1.0, 1.0, 74.0], 1.4, plain(IRON))
+        // The rope hangs down to a hand.
+        .capsule([1.0, 1.0, 76.0], [4.0, 4.0, 18.0], 0.7, plain(LINEN))
+        .ellipsoid([4.0, 4.0, 17.0], [1.5, 1.5, 2.4], plain(RED))
+        .carved(
+            [-14.0, -14.0, 110.0],
+            [14.0, 14.0, 146.0],
+            &[
+                cut([1.5, 0.0, 1.0], [0.0, 0.0, 138.0]),
+                cut([-1.5, 0.0, 1.0], [0.0, 0.0, 138.0]),
+                cut([0.0, 1.5, 1.0], [0.0, 0.0, 138.0]),
+                cut([0.0, -1.5, 1.0], [0.0, 0.0, 138.0]),
+            ],
+            shingles,
+        )
+        .ellipsoid([0.0, 0.0, -1.0], [15.0, 15.0, 7.0], DRIFTED)
+        .shadow([0.0, 0.0], [13.0, 13.0])
+}

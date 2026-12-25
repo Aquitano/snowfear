@@ -54,6 +54,11 @@ impl Ruin {
                 plain(RUST),
                 58.0,
             ),
+            Ruin::Log => (
+                textured(DARK_WOOD, Texture::Planks(2, 7.0)),
+                plain(WOOD),
+                54.0,
+            ),
             Ruin::Coach => (
                 textured(GREEN, Texture::Plates(16.0, 60.0)).rusty(0.45),
                 plain(LINING),

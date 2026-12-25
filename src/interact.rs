@@ -71,6 +71,8 @@ pub enum Action {
     Mate,
     /// Wakes the floodlights of a stop.
     Mains,
+    /// Draws everybody at a stop to it.
+    Bell,
     /// The switch of a car on the board beside the stove.
     Switch(usize),
 }
@@ -268,6 +270,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
             Action::Mate => Some(Prompt::hold(key, "Pull your friend up")),
             Action::Mains => Some(Prompt::hold(key, "Throw the switch")),
+            Action::Bell => Some(Prompt::hold(key, "Ring the bell")),
             Action::Bench => {
                 let job = target.kind.and_then(|bench| Some((run.job(bench)?, bench)));
                 let label = match (job, target.kind) {

@@ -37,10 +37,11 @@ pub enum Stop {
     Signals,
     Lake,
     Express,
+    Village,
 }
 
 impl Stop {
-    pub const ALL: [Stop; 8] = [
+    pub const ALL: [Stop; 9] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
@@ -49,6 +50,7 @@ impl Stop {
         Stop::Signals,
         Stop::Lake,
         Stop::Express,
+        Stop::Village,
     ];
 
     pub fn name(self) -> &'static str {
@@ -61,6 +63,7 @@ impl Stop {
             Stop::Signals => "Signal box",
             Stop::Lake => "Frozen lake",
             Stop::Express => "Dead express",
+            Stop::Village => "Bell village",
         }
     }
 
@@ -68,7 +71,7 @@ impl Stop {
     pub fn hours(self) -> f32 {
         match self {
             Stop::Halt | Stop::Timber | Stop::Express => 1.5,
-            Stop::Post | Stop::Yard | Stop::Signals => 2.0,
+            Stop::Post | Stop::Yard | Stop::Signals | Stop::Village => 2.0,
             Stop::ColdStore | Stop::Lake => 2.5,
         }
     }
@@ -77,7 +80,7 @@ impl Stop {
     pub fn wind(self) -> f32 {
         match self {
             Stop::Halt | Stop::Yard | Stop::Signals | Stop::Express => 0.0,
-            Stop::Timber => 0.1,
+            Stop::Timber | Stop::Village => 0.1,
             Stop::ColdStore | Stop::Lake => 0.2,
             Stop::Post => 0.3,
         }
@@ -93,6 +96,7 @@ impl Stop {
             Stop::Signals => "In a cutting without sun. The lamps are out.",
             Stop::Lake => "A ship in the ice. Go light.",
             Stop::Express => "All seats are taken. Be quiet.",
+            Stop::Village => "They still come when the bell rings.",
         }
     }
 
@@ -107,6 +111,7 @@ impl Stop {
             Stop::Signals => [3, 2, 3],
             Stop::Lake => [3, 2, 3],
             Stop::Express => [4, 2, 2],
+            Stop::Village => [3, 3, 3],
         }
     }
 
@@ -122,6 +127,7 @@ impl Stop {
         match self {
             Stop::Halt | Stop::Yard | Stop::Signals => Ruin::Brick,
             Stop::Post | Stop::Timber => Ruin::Sheet,
+            Stop::Village => Ruin::Log,
             Stop::ColdStore => Ruin::Concrete,
             Stop::Lake => Ruin::Hull,
             Stop::Express => Ruin::Coach,
@@ -138,6 +144,7 @@ impl Stop {
             Stop::Signals => SIGNALS,
             Stop::Lake => LAKE,
             Stop::Express => EXPRESS,
+            Stop::Village => VILLAGE,
         }
     }
 }
@@ -148,6 +155,7 @@ impl Stop {
 // q queue rail   B bench   h loudspeakers   i instrument box   a snow stake   I pillar   p pallets
 // e broken sledge   F fence with a coat
 // Y radio mast   m, n stranger on snow or floor
+// V bell tower
 // u seat   N seat with somebody asleep in it
 // - ice   A bow of the ship
 // f floodlight   x switch of the floodlights   G signal cabin
@@ -350,6 +358,32 @@ const EXPRESS: &str = "\
 ==      m       s
 ==    T        T    T";
 
+const VILLAGE: &str = "\
+==  T     o      P   T
+==   #####    #######
+==   #l.c#    #s..l.#
+==   #.n.#    #..n..#
+==   #..b#    #.b..c#  T
+==   ##.##    ###.###
+==     ,        ,
+==L    ,,   m   ,    w
+==      ,,,,,,,,,
+==          ,
+==,,,,      ,        T
+==,,,,,,,,  V  m
+==          ,
+==  m  ,,,,,,,,,
+==     ,       ,     o
+==    ##.###   ,
+==    #...s#  ##.####
+==    #.n..#  #..n..#
+==    #c..l#  #b...s#
+==    ######  #..c.l#
+==L           #######
+==  w   T   s      d
+==                   T
+==   T     T     T";
+
 /// Lengths of the rails between the pillars of the cold store, in tiles.
 pub const HOOK_RAILS: [u8; 2] = [3, 4];
 
@@ -439,6 +473,19 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             }
             things
         }
+        Stop::Village => [
+            (Look::Stumps, 28.0, -4.0),
+            (Look::Stumps, 28.0, 14.0),
+            (Look::Tree(0), 27.0, 2.0),
+            (Look::Tree(1), 28.5, 8.5),
+            (Look::Tree(2), 27.0, 11.0),
+            (Look::Drift { large: true }, 10.5, -7.5),
+            (Look::Drift { large: true }, 22.0, -7.5),
+            (Look::SnowStake, 7.0, 20.0),
+            (Look::Stumps, 17.0, 21.5),
+        ]
+        .map(place)
+        .into(),
         Stop::Express => [
             (Look::Engine { plough: false }, 13.0, -5.2),
             (Look::DeadWagon, 29.0, 1.0),
@@ -625,7 +672,7 @@ impl Map {
             _ if arms.count_ones() < 2 => WallKind::Broken,
             _ if !is_straight => WallKind::Plain,
             (Ruin::Concrete, at) if at % 5 != 0 => WallKind::Coils,
-            (Ruin::Brick | Ruin::Sheet, at) if at % 3 == 1 => WallKind::Window,
+            (Ruin::Brick | Ruin::Sheet | Ruin::Log, at) if at % 3 == 1 => WallKind::Window,
             (Ruin::Coach, at) if at % 2 == 1 => WallKind::Window,
             _ => WallKind::Plain,
         };
@@ -726,7 +773,7 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         if map.is_indoors(column, row) {
             let level = 0.5 + stains * 1.7 + grit * 0.3;
             return blown(0.63).or(Some(match stop {
-                Stop::Post | Stop::Timber => {
+                Stop::Post | Stop::Timber | Stop::Village => {
                     let gap = y.rem_euclid(5.0) < 1.0;
                     tone(&WOOD, if gap { 0.4 } else { level })
                 }
@@ -1027,6 +1074,10 @@ pub fn spawn_stop(
             b'H' => stand(Look::Tank, IVec2::ONE),
             b'G' => stand(Look::SignalCabin, IVec2::new(2, 1)),
             b'A' => stand(Look::ShipBow, IVec2::Y),
+            b'V' => {
+                let bell = put(Look::BellTower);
+                commands.entity(bell).insert(spots::bell());
+            }
             b'f' => {
                 let mast = put(Look::Floodlight);
                 commands.entity(mast).insert(spots::Floodlight);
@@ -1260,7 +1311,7 @@ mod tests {
     fn everything_rich_can_be_reached() {
         for stop in Stop::ALL {
             let map = Map::of(stop);
-            let is_rich = |symbol: u8| b"cswlKPbBpeTWJx".contains(&symbol);
+            let is_rich = |symbol: u8| b"cswlKPbBpeTWJxV".contains(&symbol);
             let mut blocked = HashSet::default();
             for (cell, symbol) in map.cells() {
                 let reach = match symbol {
