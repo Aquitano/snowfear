@@ -40,6 +40,10 @@ fn number_the_rules() {
             }
         }
     }
+    // With the page for trying things out the pages have other rows.
+    if env::var_os("CARGO_FEATURE_DEBUG").is_some() {
+        hash ^= 1;
+    }
     println!("cargo::rustc-env=SNOWFEAR_BUILD={hash}");
 }
 
