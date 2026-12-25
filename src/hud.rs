@@ -30,7 +30,7 @@ use crate::{
     iso::{Pos, project},
     journey::{Motion, arrives_in},
     legacy::Legacy,
-    menu::Menu,
+    menu::{Menu, MenuKind},
     own::Own,
     rival::Phase,
     run::{Ending, Journey, Run, SLOTS, Screen, Toll},
@@ -1060,14 +1060,20 @@ pub fn show_panels(
 ) {
     let screen = *screen.get();
     let is_reading = menu.is_open();
+    // The title over the cards stands where the sign hangs.
+    let is_learning = menu.kind == Some(MenuKind::Learn);
     for (panel, mut node, plate) in &mut panels {
         let visible = match panel {
             Panel::Playing => screen == Screen::Playing && !opening.is_on(),
             // Before the first coal there is one thing to do, and nothing else on the screen.
             Panel::Instruments => run.trips > 0 || run.tally.coal_burnt > 0,
-            Panel::Now => !matches!(run.journey, Journey::Rolling),
-            Panel::Strip => matches!(run.journey, Journey::Leg { .. }) && run.rival.phase.is_none(),
-            Panel::Chase => run.rival.distance().is_some(),
+            Panel::Now => !matches!(run.journey, Journey::Rolling) && !is_learning,
+            Panel::Strip => {
+                matches!(run.journey, Journey::Leg { .. })
+                    && run.rival.phase.is_none()
+                    && !is_learning
+            }
+            Panel::Chase => run.rival.distance().is_some() && !is_learning,
             Panel::Boiler => run.fire.pressure > 0.04,
             Panel::Bag => !run.me.bag.is_empty() && !is_reading,
             Panel::Stores => own.player.aboard && !is_reading,

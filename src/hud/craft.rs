@@ -34,7 +34,7 @@ pub struct CraftPage;
 pub struct About;
 
 /// Everything that decides what the page looks like, but the cursor.
-type Content = (Vec<Entry>, [u32; 2], Option<Wish>);
+type Content = (Vec<Entry>, [u32; 2], Vec<Loot>, Option<Wish>);
 
 pub fn show_craft(
     mut commands: Commands,
@@ -56,7 +56,12 @@ pub fn show_craft(
         (*shown, *told) = (None, None);
         return;
     }
-    let content = (run.entries(), [run.wood, run.scrap], run.goal);
+    let content = (
+        run.entries(),
+        [run.wood, run.scrap],
+        run.me.bag.clone(),
+        run.goal,
+    );
     if shown.as_ref() != Some(&content) {
         if let Some(page) = page {
             commands.entity(*page).despawn();

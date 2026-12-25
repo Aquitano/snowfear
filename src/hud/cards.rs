@@ -81,8 +81,8 @@ fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run)
                         Pick(index),
                         Plate::Note.node(),
                         Node {
-                            width: px(102),
-                            height: px(142),
+                            width: px(118),
+                            min_height: px(142),
                             padding: UiRect::all(px(9)),
                             flex_direction: FlexDirection::Column,
                             align_items: AlignItems::Center,
