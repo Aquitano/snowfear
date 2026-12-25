@@ -13,7 +13,7 @@ use crate::{
     controls::{Button, Controls},
     effects::{Banner, Effects, Particle, Say, flash, ring, spray},
     ground::{Deck, Ground, Side},
-    interact::{Action, REACH, Target},
+    interact::{Action, Target},
     iso::{Layer, Nudge, Pos},
     journey::Motion,
     lamps::Soft,
@@ -984,12 +984,15 @@ pub fn tear_up_snow(
     ));
 }
 
+/// Further away from the open side a dash is only a dash, in tiles.
+const LEAPS_FROM: f32 = 2.0;
+
 /// Whether somebody could jump over from here now, and to where.
 pub fn leap_from(run: &Run, aboard: bool, at: Vec2) -> Option<Vec2> {
     let home = Vec2::new(TRAIN_WIDTH - 0.7, DOOR_Y);
     let there = Vec2::new(DECK_X + 0.6, DOOR_Y);
     let (from, to) = if aboard { (home, there) } else { (there, home) };
-    (run.rival.is_beside() && at.distance(from) < REACH).then_some(to)
+    (run.rival.is_beside() && at.distance(from) < LEAPS_FROM).then_some(to)
 }
 
 #[cfg(test)]

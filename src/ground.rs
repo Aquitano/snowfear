@@ -121,6 +121,15 @@ impl Ground {
         }
     }
 
+    /// Whether a wall stands between a place outside and a thing. The thing itself is no wall.
+    pub fn is_walled_off(&self, from: Vec2, to: Vec2) -> bool {
+        let steps = (from.distance(to) / 0.2).ceil();
+        self.deck.is_none()
+            && (1..steps as u32)
+                .map(|step| from.lerp(to, step as f32 / steps).floor())
+                .any(|cell| cell != to.floor() && self.cover.contains(&cell.as_ivec2()))
+    }
+
     fn fits(&self, at: Vec2, aboard: bool) -> bool {
         [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
             .iter()

@@ -16,7 +16,7 @@ use crate::{
     goal::{Entry, Wish},
     ground::Ground,
     haunt::{Haunt, Intruder, Stolen},
-    interact::Action,
+    interact::{Action, Target},
     intro::{Opening, Passing},
     iso::{Pos, project},
     journey::Motion,
@@ -31,7 +31,7 @@ use crate::{
     run::{Ending, Journey, Loot, Run, Screen, Socket, Toll},
     stops::Stop,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
-    train::{CAR_PITCH, Cost, Kind, Place},
+    train::{CAR_PITCH, Cost, Kind, Place, TRAIN_WIDTH},
 };
 
 const FRAME: f32 = 1.0 / 60.0;
@@ -159,6 +159,11 @@ impl Game {
     fn player(&mut self) -> Player {
         let world = self.0.world_mut();
         world.query::<&Player>().single(world).unwrap().clone()
+    }
+
+    fn target_action(&mut self) -> Option<Action> {
+        let world = self.0.world_mut();
+        world.query::<&Target>().single(world).unwrap().action
     }
 
     fn keys(&mut self) -> Mut<'_, ButtonInput<KeyCode>> {
@@ -351,6 +356,42 @@ fn what_is_broken_open_outside_comes_home() {
     game.wait(4.0);
     assert!(game.run().me.bag.is_empty());
     assert!(game.run().coal > coal);
+}
+
+/// Whatever is outlined gives way, also at the end of the arm.
+#[test]
+fn the_bar_reaches_what_the_prompt_offers() {
+    let mut game = Game::at_the_halt();
+    let world = game.0.world_mut();
+    let crate_at = world
+        .query::<(&Rich, &Pos)>()
+        .iter(world)
+        .find(|(rich, _)| rich.kind == RichKind::Crate)
+        .map(|(_, at)| at.tile)
+        .unwrap();
+    for away in [1.0, 1.6, 1.9, 2.5] {
+        game.put(crate_at + Vec2::Y * away, 0.0, false);
+        game.aim(crate_at);
+        game.wait(0.1);
+        assert_eq!(game.target_action(), Some(Action::Rich), "at {away}");
+    }
+    game.work(crate_at, 0.6);
+    let world = game.0.world_mut();
+    let mut rich = world.query::<(&Rich, &Pos)>();
+    assert!(rich.iter(world).all(|(_, at)| at.tile != crate_at));
+    // A wall is only one tile thick.
+    let mut lockers = rich
+        .iter(world)
+        .filter(|(rich, _)| rich.kind == RichKind::Locker);
+    let locker = lockers.next().map(|(_, at)| at.tile).unwrap();
+    let ground = world.resource::<Ground>();
+    let wall = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
+        .into_iter()
+        .find(|side| ground.cover.contains(&(locker + *side).floor().as_ivec2()));
+    game.put(locker + wall.unwrap() * 1.9, 0.0, false);
+    game.aim(locker);
+    game.wait(0.1);
+    assert_eq!(game.target_action(), None, "through the wall");
 }
 
 /// The second stop shows what a flare does before the player owns one.

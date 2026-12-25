@@ -51,6 +51,8 @@ const PLAN: Color = Color::srgb(0.55, 0.86, 1.0);
 const FIRE: Color = Color::srgb(0.94, 0.45, 0.14);
 const EMBERS: Color = Color::srgb(0.95, 0.66, 0.22);
 const INK: Color = Color::srgb(0.09, 0.09, 0.11);
+/// Behind words that stand on the picture itself.
+const SHADE: Color = Color::srgba(0.02, 0.05, 0.09, 0.7);
 /// The letters are drawn on a grid of this many cells for each size of the font. They only stay even
 /// if a cell covers whole pixels of the screen.
 const CELLS_PER_SIZE: f32 = 1400.0 / 75.0;
@@ -84,6 +86,8 @@ pub enum Readout {
     /// Coal, wood and scrap in the train.
     Store(usize),
     Goal,
+    /// What to do about it now that all pieces are there.
+    Ready,
     /// Wood or scrap for what is laid out.
     Pieces(usize),
     Rounds,
@@ -112,6 +116,7 @@ pub enum Panel {
     Bag,
     Stores,
     Goal,
+    Ready,
     Pieces(usize),
     Weapon,
     Slot(usize),
@@ -400,7 +405,7 @@ pub fn spawn_hud(
             ));
             hud.spawn((
                 Need,
-                BackgroundColor(Color::srgba(0.02, 0.05, 0.09, 0.7)),
+                BackgroundColor(SHADE),
                 lettering(font, "", 1.0, PLAN),
                 Visibility::Hidden,
                 placed(Node {
@@ -576,7 +581,15 @@ fn spawn_banner(
             Readout::BannerTitle,
             lettering(font, "", lines_high, ACCENT),
         ));
-        banner.spawn((Readout::BannerLine, lettering(font, "", 1.0, TEXT)));
+        banner.spawn((
+            Readout::BannerLine,
+            BackgroundColor(SHADE),
+            lettering(font, "", 1.0, TEXT),
+            Node {
+                padding: UiRect::horizontal(px(4)),
+                ..default()
+            },
+        ));
     });
 }
 
@@ -738,6 +751,7 @@ fn spawn_goal(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<Ima
                     row.spawn((Icon::Goal, ImageNode::default()));
                     row.spawn((Readout::Goal, ink(font, "", INK)));
                 });
+            ticket.spawn((Panel::Ready, Readout::Ready, ink(font, "", INK)));
             ticket
                 .spawn(Node {
                     column_gap: px(8),
@@ -1050,7 +1064,7 @@ pub fn show_panels(
         let visible = match panel {
             Panel::Playing => screen == Screen::Playing && !opening.is_on(),
             // Before the first coal there is one thing to do, and nothing else on the screen.
-            Panel::Instruments => run.trips > 0 || run.fire.awake > 0.0,
+            Panel::Instruments => run.trips > 0 || run.tally.coal_burnt > 0,
             Panel::Now => !matches!(run.journey, Journey::Rolling),
             Panel::Strip => matches!(run.journey, Journey::Leg { .. }) && run.rival.phase.is_none(),
             Panel::Chase => run.rival.distance().is_some(),
@@ -1058,6 +1072,7 @@ pub fn show_panels(
             Panel::Bag => !run.me.bag.is_empty() && !is_reading,
             Panel::Stores => own.player.aboard && !is_reading,
             Panel::Goal => !is_reading,
+            Panel::Ready => run.goal.is_some_and(|wish| wish.is_affordable(&run)),
             Panel::Pieces(index) => run.goal.is_some_and(|wish| wish.pieces(&run)[*index].2 > 0),
             Panel::Weapon => run.me.slots.iter().any(Option::is_some),
             Panel::Slot(slot) => {
@@ -1207,12 +1222,12 @@ pub fn write_readouts(
             Readout::Store(index) => [run.coal, run.wood, run.scrap][index].to_string(),
             Readout::Level => format!("Level {}", run.level),
             Readout::Goal => match run.goal {
-                Some(wish) if wish.is_affordable(&run) => {
-                    format!("{}\n{}", wish.name(&run), wish.ready(&run))
-                }
                 Some(wish) => wish.name(&run),
                 None => "E: build".into(),
             },
+            Readout::Ready => run
+                .goal
+                .map_or(String::new(), |wish| wish.ready(&run).into()),
             Readout::Pieces(index) => run.goal.map_or(String::new(), |wish| {
                 let (_, there, cost) = wish.pieces(&run)[index];
                 format!("{there}/{cost}")

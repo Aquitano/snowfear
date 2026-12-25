@@ -12,6 +12,7 @@ use crate::{
     fire::{Notch, steam},
     furnish::{ARM, Placing},
     goal::{Group, Wish},
+    ground::Ground,
     haunt::Haunt,
     intro::Opening,
     iso::{Layer, Pos, by_place},
@@ -80,8 +81,8 @@ pub struct Target {
 }
 
 /// From the middle of the closest tile of a thing. The pointer says which one is meant, so it can be
-/// more than an arm.
-pub const REACH: f32 = 2.0;
+/// more than an arm. What lies further up in the picture looks closer than it is.
+pub const REACH: f32 = 2.6;
 /// The pointer means a thing within so many tiles, even if it is on nothing that is drawn.
 const MEANS: f32 = 0.6;
 const AT_THE_DOOR: f32 = 1.3;
@@ -205,17 +206,15 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::RouteTable if matches!(run.journey, Journey::Leg { .. }) => None,
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
             Action::Bench => {
-                let job = target.kind.and_then(|bench| run.job(bench));
+                let job = target.kind.and_then(|bench| Some((run.job(bench)?, bench)));
                 let label = match (job, target.kind) {
-                    (Some(job), Some(bench)) => format!(
-                        "{} needs {}",
-                        job.recipe.name(),
-                        crate::goal::missing(run, Socket::Job(bench)).unwrap_or_default()
-                    ),
-                    (_, Some(Kind::Stand)) => "Make parts for a gun".into(),
-                    _ => "Make something".into(),
+                    // With its last piece in, it only waits for the bang.
+                    (Some((job, bench)), _) => crate::goal::missing(run, Socket::Job(bench))
+                        .map(|missing| format!("{} needs {missing}", job.recipe.name())),
+                    (_, Some(Kind::Stand)) => Some("Make parts for a gun".into()),
+                    _ => Some("Make something".into()),
                 };
-                Some(Prompt::press(key, label))
+                label.map(|label| Prompt::press(key, label))
             }
             Action::Press if run.scrap == 0 => {
                 Some(Prompt::refused(key, "Stamp rounds. No scrap left"))
@@ -329,6 +328,7 @@ pub fn pick_target(
     run: Res<Run>,
     controls: Res<Controls>,
     opening: Res<Opening>,
+    ground: Res<Ground>,
     player: Single<(&Player, &Pos, &mut Target)>,
     options: Query<(Entity, &Pos, &Action)>,
     rich: Query<(Entity, &Pos, &Rich)>,
@@ -372,6 +372,7 @@ pub fn pick_target(
         .map(|(entity, at, action)| {
             let reach = match action {
                 Action::Plan => ARM,
+                Action::Rich if ground.is_walled_off(pos.tile, at.tile) => 0.0,
                 _ => REACH,
             };
             let thing = item_of(entity).and_then(|item| run.belonging(item.id));

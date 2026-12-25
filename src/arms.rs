@@ -404,7 +404,8 @@ pub fn swing(
         slash.insert(crate::rival::OnRival);
     }
 
-    let hits = |at: Vec2| swing_reaches(from, facing, at);
+    // What is outlined is hit, also at the very end of the bar.
+    let hits = |at: Vec2| work == Some(at) || swing_reaches(from, facing, at);
     let mut has_hit = false;
     for (mut other, at) in &mut strangers {
         if other.aboard != player.aboard

@@ -141,7 +141,7 @@ fn spawn_craft(commands: &mut Commands, font: &Font, art: &Art, run: &Run, entri
                                 About,
                                 Node {
                                     width: px(WORDS_WIDE),
-                                    min_height: px(150),
+                                    min_height: px(104),
                                     ..column()
                                 },
                             ));

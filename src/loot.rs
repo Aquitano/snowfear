@@ -332,7 +332,7 @@ pub fn tremble(
 }
 
 const GRAVITY: f32 = 380.0;
-const PULLS_FROM: f32 = 1.7;
+const PULLS_FROM: f32 = 2.4;
 const TAKES_AT: f32 = 0.5;
 
 /// Things fall, bounce, and come to whoever is close.
