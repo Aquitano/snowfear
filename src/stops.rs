@@ -14,7 +14,7 @@ use crate::{
     ground::{Side, within_reach},
     iso::{Layer, Nudge, Pos, project},
     lamps::Soft,
-    learn::Perk,
+    learn::{Perk, Recipe},
     loot::{Rich, RichKind, lay_down},
     lying_fire,
     player::Player,
@@ -51,6 +51,7 @@ pub enum Stop {
     Village,
     Glasshouse,
     Camp,
+    Pit,
     /// On no map, once in a round.
     Station,
 }
@@ -64,7 +65,7 @@ pub enum Land {
 }
 
 impl Stop {
-    pub const ALL: [Stop; 12] = [
+    pub const ALL: [Stop; 13] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
@@ -76,6 +77,7 @@ impl Stop {
         Stop::Village,
         Stop::Glasshouse,
         Stop::Camp,
+        Stop::Pit,
         Stop::Station,
     ];
 
@@ -92,6 +94,7 @@ impl Stop {
             Stop::Village => "Bell village",
             Stop::Glasshouse => "Glasshouse",
             Stop::Camp => "Camp 12",
+            Stop::Pit => "Pit 4",
             Stop::Station => "Object 9",
         }
     }
@@ -99,7 +102,7 @@ impl Stop {
     /// How long the train takes to get there, on the clock.
     pub fn hours(self) -> f32 {
         match self {
-            Stop::Halt | Stop::Timber | Stop::Express => 1.5,
+            Stop::Halt | Stop::Timber | Stop::Express | Stop::Pit => 1.5,
             Stop::Post | Stop::Yard | Stop::Signals | Stop::Village | Stop::Glasshouse => 2.0,
             Stop::ColdStore | Stop::Lake | Stop::Camp | Stop::Station => 2.5,
         }
@@ -108,7 +111,7 @@ impl Stop {
     /// How much the wind adds to the cold there, once the land gets hard.
     pub fn wind(self) -> f32 {
         match self {
-            Stop::Halt | Stop::Yard | Stop::Signals | Stop::Express => 0.0,
+            Stop::Halt | Stop::Yard | Stop::Signals | Stop::Express | Stop::Pit => 0.0,
             Stop::Timber | Stop::Village | Stop::Glasshouse => 0.1,
             Stop::ColdStore | Stop::Lake => 0.2,
             Stop::Post | Stop::Camp | Stop::Station => 0.3,
@@ -118,9 +121,12 @@ impl Stop {
     pub fn land(self) -> Land {
         match self {
             Stop::Timber | Stop::Village | Stop::Lake | Stop::Glasshouse => Land::Woods,
-            Stop::Halt | Stop::Yard | Stop::ColdStore | Stop::Signals | Stop::Station => {
-                Land::Works
-            }
+            Stop::Halt
+            | Stop::Yard
+            | Stop::ColdStore
+            | Stop::Signals
+            | Stop::Pit
+            | Stop::Station => Land::Works,
             Stop::Post | Stop::Express | Stop::Camp => Land::Waste,
         }
     }
@@ -138,6 +144,7 @@ impl Stop {
             Stop::Village => "They still come when the bell rings.",
             Stop::Glasshouse => "Glass, and green behind it.",
             Stop::Camp => "The lamp on the tower still turns.",
+            Stop::Pit => "It goes a long way in.",
             Stop::Station => "On no map. The snow on its roof has melted.",
         }
     }
@@ -156,6 +163,7 @@ impl Stop {
             Stop::Village => [3, 3, 3],
             Stop::Glasshouse => [1, 3, 2],
             Stop::Camp => [2, 2, 3],
+            Stop::Pit => [3, 1, 2],
             Stop::Station => [2, 1, 3],
         }
     }
@@ -168,12 +176,18 @@ impl Stop {
         }
     }
 
+    /// Its houses have a whole roof.
+    pub fn is_roofed(self) -> bool {
+        matches!(self, Stop::Station | Stop::Glasshouse | Stop::Pit)
+    }
+
     fn ruin(self) -> Ruin {
         match self {
             Stop::Halt | Stop::Yard | Stop::Signals => Ruin::Brick,
             Stop::Post | Stop::Timber | Stop::Camp => Ruin::Sheet,
             Stop::Village => Ruin::Log,
             Stop::Glasshouse => Ruin::Glass,
+            Stop::Pit => Ruin::Gallery,
             Stop::ColdStore => Ruin::Concrete,
             Stop::Lake => Ruin::Hull,
             Stop::Express => Ruin::Coach,
@@ -194,6 +208,7 @@ impl Stop {
             Stop::Village => VILLAGE,
             Stop::Glasshouse => GLASSHOUSE,
             Stop::Camp => CAMP,
+            Stop::Pit => PIT,
             Stop::Station => station::MAP,
         }
     }
@@ -208,7 +223,7 @@ impl Stop {
 // V bell tower
 // u seat   N seat with somebody asleep in it
 // - ice   A bow of the ship
-// Z watchtower
+// Z watchtower   r fire basket   X solid rock
 // g bed of plants   Q what only this stop has
 // f floodlight   x switch of the floodlights   G signal cabin
 
@@ -487,9 +502,38 @@ const CAMP: &str = "\
 ==  T        d       T
 ==     T        T";
 
+const PIT: &str = "\
+==   XXXXXXXXXXXXXXXXXXXXXX
+==   XXXXXXXXXX#####XXXXXXX
+==   XXXXXXXXXX#l.s#XXXXXXX
+==   XXXXXXXXXX#.n.#XXXXXXX
+== XXXX###########.########X
+== XXXX#.....r.....r...c.c#X
+==LXXXX#.............n...Q#X
+== XXXX#....b.........c.c.#X
+== XXXX#...###########.####X
+== XXXX#...#XXXXXXXX#.n.#XXX
+== XXXX#r..#XXXXXXXX#s.K#XXX
+==,XXXX#...#XXXXXXXX#####XXX
+==,XXXX#...#XXXXXXXXXXXXXXXX
+==,,,,,,,,,,
+==        ,    b   m    T
+==   s    ,,
+==L         ,     W
+==    w     ,,        s  T
+==           ,  H
+==  o      m           w
+==L    T     w      T
+==  T     d     T     T";
+
 /// The rows on which the roofs of the houses of glass end at the front, and their first and last
 /// columns. All of them are five tiles deep.
 pub const GLASS_ROOFS: [(i32, [i32; 2]); 3] = [(5, [6, 21]), (11, [12, 19]), (19, [6, 19])];
+
+/// The row of the fire that burns on arrival.
+const PIT_ENTRANCE: i32 = 10;
+/// The corner of the hill beside the platform.
+const HILL_AT: Vec2 = Vec2::new(7.0, 8.0);
 
 /// Lengths of the rails between the pillars of the cold store, in tiles.
 pub const HOOK_RAILS: [u8; 2] = [3, 4];
@@ -633,6 +677,28 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
                         corner.y,
                     )
                 });
+            }
+            things
+        }
+        Stop::Pit => {
+            let mut things: Vec<Thing> = [
+                (Look::MineCart, 9.5, 9.6),
+                (Look::Barriers, 26.5, 9.4),
+                (Look::Mounds, 30.0, 14.0),
+                (Look::DeadWagon, 33.0, 18.0),
+                (Look::Drift { large: true }, 18.0, 21.5),
+                (Look::Stumps, 27.0, 21.0),
+                (Look::Tank, 36.0, 10.5),
+            ]
+            .map(place)
+            .into();
+            things.push(Thing::new(Look::Hill, HILL_AT.x, HILL_AT.y));
+            // The timbers that hold it up.
+            for x in [16.0, 19.0, 22.0, 25.0, 28.0] {
+                things.push(Thing::new(Look::PitProps { along_x: false }, x, 3.5));
+            }
+            for y in [4.0, 7.0] {
+                things.push(Thing::new(Look::PitProps { along_x: true }, 14.5, y));
             }
             things
         }
@@ -874,7 +940,9 @@ impl Map {
     fn is_indoors(&self, column: i32, row: i32) -> bool {
         match self.at(column, row) {
             b'K' if self.is_ice(column, row) => false,
-            b'.' | b'n' | b'J' | b'K' | b'P' | b'l' | b'x' | b'u' | b'N' | b'g' | b'Q' => true,
+            b'.' | b'n' | b'J' | b'K' | b'P' | b'l' | b'x' | b'u' | b'N' | b'g' | b'Q' | b'r' => {
+                true
+            }
             b'c' | b's' | b'b' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 .iter()
                 .any(|(x, y)| matches!(self.at(column + x, row + y), b'.' | b'n')),
@@ -936,7 +1004,7 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
             .map(|(cell, _)| cell.as_vec2() * 16.0 + 8.0)
             .collect()
     };
-    let (coal, vehicles) = (middles(b'c'), middles(b'W'));
+    let (coal, vehicles, trees) = (middles(b'c'), middles(b'W'), middles(b'T'));
     raster::ground(size.x, size.y, |x, y| {
         let here = Vec2::new(x, y);
         let cell = |x: f32, y: f32| ((x / 16.0) as i32, (y / 16.0) as i32);
@@ -951,8 +1019,7 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         if map.is_indoors(column, row) {
             let level = 0.5 + stains * 1.7 + grit * 0.3;
             // The places with a whole roof.
-            let is_roofed = matches!(stop, Stop::Station | Stop::Glasshouse);
-            let cover = if is_roofed { 2.0 } else { 0.63 };
+            let cover = if stop.is_roofed() { 2.0 } else { 0.63 };
             return blown(cover).or(Some(match stop {
                 Stop::Post | Stop::Timber | Stop::Village | Stop::Camp => {
                     let gap = y.rem_euclid(5.0) < 1.0;
@@ -967,6 +1034,10 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
                         _ => tone(&LINING, level),
                     }
                 }
+                Stop::Pit => match rails(x, y) {
+                    Some(iron) => iron,
+                    None => tone(&SOIL, stains * 1.5 + grit * 0.5),
+                },
                 Stop::Glasshouse => {
                     // Boards along the middle, and earth that has not been frozen for a long time.
                     let is_aisle = GLASS_ROOFS.iter().any(|(front, _)| row == front - 2);
@@ -1016,6 +1087,14 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         if map.is_footing(column, row) {
             return blown(0.56).or(Some(tone(&STONE, 0.5 + stains * 1.3 + grit * 0.3)));
         }
+        if stop == Stop::Pit {
+            if map.at(column, row) == b'X' {
+                return Some(tone(&COAL, stains * 1.2 + grit * 0.3));
+            }
+            if let Some(iron) = rails(x, y).filter(|_| row < 15 && snow < 0.6) {
+                return Some(iron);
+            }
+        }
         // The warmth behind the glass keeps the ground around it bare.
         if stop == Stop::Glasshouse {
             let thaw = (raster::clouds(x / 10.0, y / 10.0) - 0.3) * 26.0;
@@ -1051,6 +1130,21 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
             let tread = y.rem_euclid(4.0) < 2.0;
             return Some(tone(&SOOT, if tread { 1.2 } else { 2.1 } + grit * 0.4));
         }
+        // Under the trees the snow is thin, and beside the works it is black near the line.
+        let bare = match stop.land() {
+            Land::Woods => trees
+                .iter()
+                .map(|tree| 1.0 - here.distance(*tree) / 26.0)
+                .fold(0.0, f32::max),
+            Land::Works => 0.55 - (x - 32.0) / 176.0,
+            Land::Waste => 0.0,
+        };
+        if grit * 0.45 + stains * 0.75 < bare {
+            return Some(match stop.land() {
+                Land::Woods => tone(&SOIL, 1.1 + stains * 1.6 + grit * 0.5),
+                _ => tone(&SOOT, 1.9 + stains * 1.8 + grit * 0.4),
+            });
+        }
         // Feet have worn the paths, so their edges are ragged.
         let ragged = |phase: f32| (raster::smooth_noise(x / 6.0 + phase, y / 6.0) - 0.5) * 14.0;
         let (column, row) = cell((x + ragged(0.0)).max(0.0), (y + ragged(50.0)).max(0.0));
@@ -1063,6 +1157,29 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         };
         is_trodden.then(|| tone(&SOOT, 1.3 + step * 1.0 + grit * 0.4))
     })
+}
+
+/// The narrow track on which they brought the coal out, from the face to the platform.
+fn rails(x: f32, y: f32) -> Option<u32> {
+    let grit = raster::noise(x as i32, y as i32);
+    // Along the gallery, down to the mouth, and across to the platform.
+    let gallery = (y - 104.0, (120.0..392.0).contains(&x));
+    let down = (x - 136.0, (100.0..228.0).contains(&y));
+    let out = (y - 220.0, (32.0..140.0).contains(&x));
+    let along = |index: usize| if index == 1 { y } else { x };
+    [gallery, down, out]
+        .into_iter()
+        .enumerate()
+        .filter(|(_, (aside, is_there))| *is_there && aside.abs() < 7.0)
+        .find_map(|(index, (aside, _))| {
+            let is_rail = (aside.abs() - 4.5).abs() < 0.8;
+            let is_sleeper = along(index).rem_euclid(8.0) < 3.0;
+            match (is_rail, is_sleeper) {
+                (true, _) => Some(tone(&IRON, 2.6 + grit)),
+                (_, true) => Some(tone(&DARK_WOOD, 1.4 + grit)),
+                _ => None,
+            }
+        })
 }
 
 /// Black where one looks into the water, milky where air has frozen in, with old cracks.
@@ -1118,7 +1235,10 @@ fn fill(
     let heap = |loot: Loot, count: usize| vec![loot; count + more];
     let has_gun = run.me.gun().is_some();
     // Whoever has it already finds a little scrap there.
-    let prize = |run: &Run| finds_only_there(run, stop).map(Loot::Find);
+    let prize = |run: &Run| match stop {
+        Stop::Pit => (!run.has_made(Recipe::PitLamp)).then_some(Loot::Made(Recipe::PitLamp)),
+        _ => finds_only_there(run, stop).map(Loot::Find),
+    };
     let small = |rng: &mut fastrand::Rng| match rng.u8(0..10) {
         0..=2 => Loot::Coal,
         3..=4 => Loot::Scrap,
@@ -1169,6 +1289,7 @@ fn finds_only_there(run: &Run, stop: Stop) -> Option<Kind> {
 fn prize_look(stop: Stop) -> Look {
     match stop {
         Stop::Camp => Look::LampCase,
+        Stop::Pit => Look::MinersChest,
         _ => Look::GlassBell,
     }
 }
@@ -1245,6 +1366,11 @@ pub fn spawn_stop(
         if let Some(glow) = thing.glow {
             entity.insert(glow);
         }
+        match thing.look {
+            Look::Hill => entity.insert(spots::Hill),
+            Look::PitProps { .. } => entity.insert(spots::UnderTheHill),
+            _ => &mut entity,
+        };
     }
 
     let mut finds = run.still_out_there();
@@ -1273,6 +1399,10 @@ pub fn spawn_stop(
             let area = art.bounds(look);
             if area.height() > HIDES_A_PERSON {
                 thing.insert(Hides(area));
+            }
+            let is_wall = symbol == b'#';
+            if stop == Stop::Pit && (is_wall || map.is_indoors(column, row)) {
+                thing.insert(spots::UnderTheHill);
             }
             thing.id()
         };
@@ -1331,6 +1461,12 @@ pub fn spawn_stop(
             b'H' => stand(Look::Tank, IVec2::ONE),
             b'G' => stand(Look::SignalCabin, IVec2::new(2, 1)),
             b'A' => stand(Look::ShipBow, IVec2::Y),
+            b'r' => {
+                let is_first = row == PIT_ENTRANCE;
+                let basket = put(Look::FireBasket);
+                block(IVec2::ZERO);
+                commands.entity(basket).insert(spots::brazier(is_first));
+            }
             b'Z' => {
                 stand(Look::Watchtower, IVec2::ONE);
                 tower = Some(tile);
@@ -1435,7 +1571,7 @@ pub fn spawn_stop(
                 commands.entity(entity).insert(rich);
             }
         }
-        if matches!(symbol, b'#' | b'J') {
+        if matches!(symbol, b'#' | b'J' | b'X') {
             cover.insert(own_cell);
         }
         let is_open = matches!(symbol, b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n');
@@ -1625,7 +1761,7 @@ mod tests {
     fn everything_rich_can_be_reached() {
         for stop in Stop::ALL {
             let map = Map::of(stop);
-            let is_rich = |symbol: u8| b"cswlKPbBpeTWJxVQ".contains(&symbol);
+            let is_rich = |symbol: u8| b"cswlKPbBpeTWJxVQr".contains(&symbol);
             let mut blocked = HashSet::default();
             for (cell, symbol) in map.cells() {
                 let reach = match symbol {

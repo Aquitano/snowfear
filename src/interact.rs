@@ -73,6 +73,8 @@ pub enum Action {
     Mains,
     /// Draws everybody at a stop to it.
     Bell,
+    /// Burns for a while with one coal out of the bag.
+    Brazier,
     /// The switch of a car on the board beside the stove.
     Switch(usize),
     /// Something in the station that is on no map.
@@ -283,6 +285,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::Mate(who) => Some(Prompt::hold(key, format!("Pull the {} up", run.name(who)))),
             Action::Mains => Some(Prompt::hold(key, "Throw the switch")),
             Action::Bell => Some(Prompt::hold(key, "Ring the bell")),
+            Action::Brazier if !run.me.bag.contains(&Loot::Coal) => {
+                Some(Prompt::refused(key, "It needs a coal out of your bag"))
+            }
+            Action::Brazier => Some(Prompt::hold(key, "Light it with one coal")),
             Action::Bench => {
                 let job = target.kind.and_then(|bench| Some((run.job(bench)?, bench)));
                 let label = match (job, target.kind) {

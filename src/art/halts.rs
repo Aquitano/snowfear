@@ -65,6 +65,7 @@ impl Ruin {
                 52.0,
             ),
             Ruin::Glass => (IRONWORK, plain(BRICK), EAVES),
+            Ruin::Gallery => (plain(STONE), plain(COAL), 58.0),
             Ruin::Station => (
                 textured(PALE, Texture::Plates(8.0, 8.0)).rusty(0.15),
                 plain(PANEL),
@@ -89,6 +90,9 @@ impl Ruin {
 
 /// One tile of a wall, as an arm to every side on which it goes on.
 pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
+    if ruin == Ruin::Gallery {
+        return super::pit::wall(arms, kind == WallKind::Low, worn);
+    }
     if ruin == Ruin::Glass {
         return glass_wall(arms, kind == WallKind::Low, worn);
     }

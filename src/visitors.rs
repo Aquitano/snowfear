@@ -103,6 +103,7 @@ impl Run {
     fn is_far_from_them(&self) -> f32 {
         let place = match self.journey {
             Journey::Docked(Stop::Glasshouse) if daylight(self.hour) > 0.0 => 1.5,
+            Journey::Docked(Stop::Pit) => 1.5,
             _ => 1.0,
         };
         let is_lit = self.has_built(Kind::Searchlight);

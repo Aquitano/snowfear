@@ -26,6 +26,7 @@ use crate::{
     player::Player,
     run::{Journey, Loot, Run},
     sound::{By, Cue, CueAt, by},
+    spots::is_in_the_pit,
     stops::{AtStop, MAP_CORNER, Stop},
     strangers::{Breed, Stranger, Visit, new_stranger, spawn_stranger},
     train::Kind,
@@ -1094,7 +1095,8 @@ pub fn show(
     let is_inside = is_there && !own.player.aboard && HOUSE.contains(cell_at(own.tile));
     // Under its roof there is no day.
     let step = 2.5 * time.delta_secs();
-    let roofed = if is_inside { 1.0 } else { 0.0 };
+    let is_dark = is_inside || is_in_the_pit(&own, &ground);
+    let roofed = if is_dark { 1.0 } else { 0.0 };
     mood.roofed += (roofed - mood.roofed).clamp(-step, step);
     // Lamps and even the heads of the sleepers stand higher than the roof.
     if ground.stop == Some(Stop::Station) {

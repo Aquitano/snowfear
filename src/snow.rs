@@ -108,6 +108,8 @@ pub fn snowfall(
     let storm = coming > 0.9;
     let goal = match (aboard || looks_on, sheltered) {
         (true, _) => 0.35 + motion.speed * 0.03,
+        // Not a flake gets through a whole roof.
+        (_, true) if ground.stop.is_some_and(Stop::is_roofed) => 0.0,
         (_, true) => 0.1 + coming * 0.12,
         _ if storm => 1.0,
         _ => 0.4 + coming * 0.2,

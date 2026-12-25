@@ -413,6 +413,9 @@ pub struct Country {
     was_plain: bool,
     /// The land that the ride leads to.
     land: Land,
+    /// The first row of chunks in that land. It counts down, as the train drives towards smaller y.
+    begins_at: f32,
+    land_before: Land,
     /// Sights still to come, the next one last.
     coming: Vec<Scene>,
     rng: fastrand::Rng,
@@ -432,10 +435,20 @@ impl Country {
     }
 
     /// From here on another land lies ahead. What has been dealt out already passes by first.
-    fn lead_to(&mut self, land: Land) {
+    fn lead_to(&mut self, land: Land, odometer: f32) {
         if self.land != land {
-            self.land = land;
+            self.land_before = std::mem::replace(&mut self.land, land);
+            self.begins_at = ((self.front - odometer) / GROUND_CHUNK).floor();
             self.coming.clear();
+        }
+    }
+
+    /// Of a row of chunks, counted from where the round began.
+    fn land_at(&self, row: f32) -> Land {
+        if row <= self.begins_at {
+            self.land
+        } else {
+            self.land_before
         }
     }
 
@@ -482,7 +495,7 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
                 Pos::default(),
                 Layer::Ground,
                 Nudge(-30.0),
-                art.sprite(Look::Snowfield(0)),
+                art.sprite(Look::Snowfield(Land::Works, 0)),
             ));
         }
     }
@@ -525,6 +538,8 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
         was_plain: true,
         // The way to the first stop.
         land: Land::Works,
+        land_before: Land::Works,
+        begins_at: 0.0,
         coming: vec![Scene::Estate, Scene::Mains],
         rng: rng.fork(),
     };
@@ -587,7 +602,7 @@ pub fn pass_by(
         });
     }
     if let Journey::Leg { to, .. } = run.journey {
-        country.lead_to(to.land());
+        country.lead_to(to.land(), motion.odometer);
     }
     country.front += step;
     country.deal(&mut commands, &art);
@@ -630,6 +645,7 @@ pub fn repeat_ground(
     motion: Res<Motion>,
     focus: Res<Focus>,
     art: Res<Art>,
+    country: Res<Country>,
     mut chunks: Query<(&Repeating, &mut Pos, &mut Sprite, &mut Anchor)>,
 ) {
     let scroll = motion.odometer.rem_euclid(GROUND_CHUNK);
@@ -649,7 +665,7 @@ pub fn repeat_ground(
             _ => 0,
         };
         art.repaint(
-            Look::Snowfield(kind),
+            Look::Snowfield(country.land_at(row - passed), kind),
             Color::WHITE,
             &mut sprite,
             &mut anchor,

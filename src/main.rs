@@ -280,7 +280,12 @@ fn lay_out_steps(app: &mut App) {
             interact::work_at_the_boiler,
             interact::break_the_wall,
             draught::shut,
-            (spots::throw_the_switch, spots::ring_the_bell).chain(),
+            (
+                spots::throw_the_switch,
+                spots::ring_the_bell,
+                spots::light_a_basket,
+            )
+                .chain(),
             blood::work_at_stove,
             sickbed::lie_down,
             station::work,
@@ -347,6 +352,7 @@ fn lay_out_steps(app: &mut App) {
                         spots::burn_floods,
                         spots::turn_the_light,
                         spots::light_the_door,
+                        spots::burn_baskets,
                     )
                         .chain(),
                     spots::bear_weight,
@@ -424,6 +430,7 @@ fn lay_out_steps(app: &mut App) {
                     bodies::pose_falling,
                     rival::pose_prisoners,
                     lying_fire::look_familiar,
+                    spots::cut_the_hill_open,
                     body::dress,
                     rider::show,
                 )
