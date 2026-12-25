@@ -275,13 +275,13 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
         MouseButton::Right,
     ];
     let world = app.world_mut();
-    // Whoever rests keeps still for a while.
+    // Whoever rests keeps still long enough for the other one to sit down too.
     if world.resource::<crate::own::Own>().player.is_resting {
         world.resource_mut::<ButtonInput<KeyCode>>().release_all();
         world
             .resource_mut::<ButtonInput<MouseButton>>()
             .release_all();
-        if rng.usize(..60) > 0 {
+        if rng.usize(..240) > 0 {
             return;
         }
     }
