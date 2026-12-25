@@ -324,25 +324,29 @@ fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> boo
         seen.iter()
             .any(|cell| (cell.as_vec2() + 0.5).distance(at) < WITHIN_REACH)
     };
+    // The middle of a large machine is farther away than its side.
+    let has_a_side = |(kind, place): (Kind, Place)| {
+        let mut cells = place.cells(kind).into_iter();
+        cells.any(|cell| is_near(cell.as_vec2() + 0.5))
+    };
     let car_ends = (1..=CARS).map(|car| Vec2::new(2.0, car_start(car) - 1.5));
     FIXTURES
         .iter()
         .filter(|fixture| fixture.action.is_some())
         .map(|fixture| fixture.at.tile)
-        .chain(
-            run.belongings
-                .iter()
-                .filter(|thing| Some(thing.id) != moving)
-                .map(|thing| (thing.kind, thing.place))
-                .chain(copy(run))
-                .chain([(kind, place)])
-                // What hangs over a machine is seen from in front of it.
-                .filter(|(kind, _)| !kind.make().on_the_wall)
-                .map(|(kind, place)| place.pos(kind).tile),
-        )
         .chain(car_ends)
         .chain(prints)
         .all(is_near)
+        && run
+            .belongings
+            .iter()
+            .filter(|thing| Some(thing.id) != moving)
+            .map(|thing| (thing.kind, thing.place))
+            .chain(copy(run))
+            .chain([(kind, place)])
+            // What hangs over a machine is seen from in front of it.
+            .filter(|(kind, _)| !kind.make().on_the_wall)
+            .all(has_a_side)
 }
 
 /// Turning things and putting them down. The page of things to make gives them into the hands.

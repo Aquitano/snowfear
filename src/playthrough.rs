@@ -570,13 +570,70 @@ fn the_bar_reaches_what_the_prompt_offers() {
     assert_eq!(game.target_action(), None, "through the wall");
 }
 
+#[test]
+fn a_press_does_one_thing_and_only_what_it_is_meant_for() {
+    let mut game = Game::at_the_halt();
+    game.run().trips = 3;
+    let place = Place::new(0, 3);
+    let bench = game
+        .run()
+        .settle(Kind::Workbench, place, Kind::Workbench.make().cost);
+    game.frame();
+    // Beside the bench, but with the pointer elsewhere.
+    game.stand_at(Kind::Workbench);
+    let here = game.place();
+    game.aim(here + Vec2::new(0.0, 3.5));
+    game.press(MouseButton::Right, 3.0);
+    let whole = game.run().belonging(bench.id).copied();
+    assert_eq!(whole.map(|it| it.cracks), Some(0), "not broken by the way");
+    // The key that takes a row does not put the thing down as well.
+    game.tap(KeyCode::KeyQ);
+    game.wait(0.6);
+    let rows = game.run().entries(Page::Build);
+    let stool = rows
+        .iter()
+        .position(|it| *it == Entry::Wish(Wish::Build(Kind::Stool)));
+    game.0.world_mut().resource_mut::<Menu>().cursor = stool.unwrap();
+    game.tap(KeyCode::KeyE);
+    assert_eq!(game.open_page(), None);
+    assert!(game.player().placing.is_some(), "still in the hands");
+}
+
+#[test]
+fn a_dodge_beside_the_door_stays_a_dodge() {
+    let mut game = Game::at_the_halt();
+    let beside = Vec2::new(TRAIN_WIDTH + 0.7, 7.9);
+    game.clear_the_deck();
+    let hunter = new_stranger(Breed::Walker, false).hunt_at_once();
+    let at = Vec2::new(TRAIN_WIDTH + 5.0, 6.2);
+    let world = game.0.world_mut();
+    spawn_stranger(&mut world.commands(), &Art::blank(), at, 0.0, hunter);
+    world.flush();
+    game.put(beside, 0.0, false);
+    game.wait(0.3);
+    // Along the train, and not at the door.
+    game.keys().press(KeyCode::KeyA);
+    game.tap(KeyCode::Space);
+    assert!(!game.player().aboard);
+    game.keys().release(KeyCode::KeyA);
+    game.wait(0.2);
+    // Straight at it, while the legs still rest from the dodge.
+    game.put(Vec2::new(TRAIN_WIDTH + 0.7, 7.1), 0.0, false);
+    game.keys().press(KeyCode::KeyW);
+    game.keys().press(KeyCode::KeyA);
+    game.wait(0.1);
+    game.tap(KeyCode::Space);
+    assert!(game.player().aboard, "in, away from it");
+}
+
 /// The cupboard of the second car is carried off, turned, and broken up in its new place.
 #[test]
 fn a_cupboard_is_moved_turned_and_broken_up() {
     let mut game = Game::at_the_halt();
     game.run().trips = 1;
     game.run().fire = Fire::burning(500.0);
-    game.win_cars(2);
+    // With the forge aboard as well, which is hard to reach around.
+    game.win_cars(CARS);
     let before = game.thing(Kind::Cabinet);
     game.stand_at(Kind::Cabinet);
     game.tap(KeyCode::KeyQ);
@@ -2785,8 +2842,12 @@ impl Bot {
                 if self.game.run().warmth_share() < 60.0 {
                     return false;
                 }
-                let door = self.game.fixture(Action::StepOut);
-                self.work_on(door, Vec2::new(3.2, 7.2));
+                let door = Vec2::new(3.2, 7.2);
+                if me.distance(door) > 0.6 {
+                    self.walk_to(door);
+                } else {
+                    self.game.keys().press(KeyCode::Space);
+                }
             }
             (false, true) => {
                 let door = Vec2::new(4.8, 7.4);
@@ -2794,7 +2855,7 @@ impl Bot {
                 if me.distance(door) > 0.6 {
                     self.walk_to(door);
                 } else {
-                    self.game.click(Vec2::new(4.3, 7.0));
+                    self.game.keys().press(KeyCode::Space);
                 }
             }
             _ => {
@@ -2802,7 +2863,7 @@ impl Bot {
                 if me.distance(at) > 1.0 {
                     self.walk_to(at);
                 } else {
-                    self.game.buttons().press(MouseButton::Left);
+                    self.game.keys().press(KeyCode::KeyE);
                 }
             }
         }

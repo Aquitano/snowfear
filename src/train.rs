@@ -620,7 +620,7 @@ impl Kind {
         }
     }
 
-    /// What somebody in front of it does with a click.
+    /// What somebody in front of it does with the key.
     pub fn action(self) -> Action {
         match self {
             Kind::Stove => Action::Stove,

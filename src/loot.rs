@@ -549,7 +549,7 @@ fn take(
     }
 }
 
-/// Holding the left button on the crate at the door empties the bag into the stores, one piece after
+/// Holding the key on the crate at the door empties the bag into the stores, one piece after
 /// another.
 pub fn unload(
     mut commands: Commands,

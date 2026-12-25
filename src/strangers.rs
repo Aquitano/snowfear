@@ -1407,6 +1407,9 @@ pub fn hunt(
                     other.stride += before.distance(pos.tile);
                 }
             }
+        } else {
+            // It does not walk, so nothing holds it up.
+            other.held_up = HeldUp::default();
         }
     }
     run.turn_to(turn);

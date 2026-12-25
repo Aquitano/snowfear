@@ -261,22 +261,29 @@ pub fn walk(
         }
         return;
     }
-    let dashes = controls.of(Button::Dash).just && player.rests == 0.0 && player.dazed == 0.0;
+    let jumps = controls.of(Button::Dash).just && player.dazed == 0.0 && !menu.is_open();
+    // Nobody jumps with the core, but it goes through the door.
+    let dashes = jumps && player.rests == 0.0 && !run.carries_the_core();
     // At the open side it goes over to the other train, unless the feet want to go elsewhere.
     let over = leap_from(&run, player.aboard, pos.tile).filter(|to| {
         let outwards = (to.x - pos.tile.x).signum();
         direction.x * outwards >= 0.0
     });
-    if let Some(to) = over.filter(|_| dashes && !menu.is_open()) {
+    if let Some(to) = over.filter(|_| dashes) {
         cues.write(by(Cue::Leaps));
         let (from, home) = (pos.tile, !player.aboard);
         leap(&mut player, from, to, home);
         return;
     }
     // The same at the open door of a train that stands.
-    let outwards = if player.aboard { 1.0 } else { -1.0 };
-    let is_meant = direction == Vec2::ZERO || direction.x * outwards > 0.0;
-    if dashes && is_meant && !menu.is_open() && is_at_the_door(&run, pos.tile) {
+    let is_hunted = strangers.iter().any(|(other, _)| other.is_hunting());
+    let beyond = Vec2::new(TRAIN_WIDTH + if player.aboard { 0.7 } else { -0.7 }, DOOR_Y);
+    let is_meant = direction.try_normalize().is_none_or(|way| {
+        // Whoever dodges beside the door has to run straight at it to go through.
+        let straight = way.dot((beyond - pos.tile).normalize_or_zero());
+        straight > if is_hunted { 0.8 } else { 0.0 }
+    });
+    if jumps && is_meant && is_at_the_door(&run, pos.tile) {
         go_through_the_door(&mut run, &mut player, &mut pos);
         cues.write(by(if player.aboard {
             Cue::StepIn
@@ -285,7 +292,7 @@ pub fn walk(
         }));
         return;
     }
-    if dashes && !menu.is_open() {
+    if dashes {
         let farther = if run.has(Perk::Slip) { 1.45 } else { 1.0 };
         let way = if direction == Vec2::ZERO {
             player.facing
@@ -326,7 +333,7 @@ pub fn walk(
 }
 
 /// How close to the side door one has to stand to go through it.
-const AT_THE_DOOR: f32 = 1.6;
+const AT_THE_DOOR: f32 = 1.4;
 
 /// Whether the train stands and somebody could go in or out from here.
 pub fn is_at_the_door(run: &Run, at: Vec2) -> bool {

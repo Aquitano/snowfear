@@ -22,7 +22,7 @@ use crate::{
     loot::{Rich, RichKind},
     menu::Menu,
     own::Own,
-    player::{Player, is_at_the_door},
+    player::Player,
     run::{Journey, Loot, Run},
     sound::{By, Cue, CueAt, by},
     stops::{AtStop, MAP_CORNER, Stop},
@@ -675,7 +675,7 @@ fn look(works: Works, station: &Station) -> Look {
     }
 }
 
-/// What the left button does to all of it.
+/// What the hands do to all of it.
 pub fn work(
     mut commands: Commands,
     art: Res<Art>,
@@ -848,10 +848,6 @@ pub fn carry(
     player.is_breaking = false;
     for button in [Button::Hit, Button::Fire, Button::Flare] {
         controls.spend(button);
-    }
-    // Nobody jumps with it, but it goes through the door.
-    if !is_at_the_door(&run, pos.tile) {
-        controls.spend(Button::Dash);
     }
 }
 

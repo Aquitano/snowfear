@@ -520,7 +520,9 @@ pub fn pick_target(
                 None if is_waking && action == Action::Stove => 200.0,
                 None => match away.filter(|away| *away < MEANS) {
                     Some(away) => 100.0 + away,
-                    None if is_at_hand => 200.0 + near,
+                    // A friend who lies there comes before everything else.
+                    None if is_at_hand && matches!(action, Action::Mate(_)) => 200.0 + near,
+                    None if is_at_hand => 210.0 + near,
                     None => return None,
                 },
             };
@@ -552,11 +554,16 @@ pub fn pick_target(
 }
 
 /// What one can mean only by standing beside it. Furniture would light up all the time, and nobody
-/// should turn off the heat of a car because they stand beside the stove.
+/// should drive off, rest or turn off the heat of a car because they stand beside the stove.
 fn is_meant_from_beside(action: Action) -> bool {
     !matches!(
         action,
-        Action::Belonging | Action::Panelling | Action::Switch(_) | Action::Regulator
+        Action::Belonging
+            | Action::Panelling
+            | Action::Switch(_)
+            | Action::Regulator
+            | Action::Lever
+            | Action::RouteTable
     )
 }
 

@@ -491,7 +491,11 @@ pub fn swing(
     );
     // Whoever has no coal breaks up what they have, whoever comes.
     let is_calm = !foe_is_near && run.rival.phase.is_none() && run.may_destroy();
-    let may_break = player.aboard && by_right && !has_hit && (is_calm || run.is_out_of_coal);
+    let may_break = player.aboard
+        && by_right
+        && !has_hit
+        && target.is_pointed_at
+        && (is_calm || run.is_out_of_coal);
     let mut pieces = Vec::new();
     let panel = target.entity.filter(|_| may_break);
     if let Some(entity) = panel
