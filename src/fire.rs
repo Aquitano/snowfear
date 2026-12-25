@@ -111,8 +111,8 @@ const DRAUGHT_BURNS: f32 = 2.0;
 /// With this much fuel the stove is as hot as the regulator lets it get.
 const HOT_WITH: f32 = 25.0;
 /// What each car behind the first one adds with its lamps, and with the better boiler.
-const CAR_BURNS: f32 = 0.3;
-const CAR_BURNS_BETTER: f32 = 0.15;
+const CAR_BURNS: f32 = 0.2;
+const CAR_BURNS_BETTER: f32 = 0.1;
 /// Seconds in which a car is free of ice, and in which it is full of it again.
 const THAWS_IN: f32 = 20.0;
 const FREEZES_IN: f32 = 40.0;
@@ -693,7 +693,7 @@ mod tests {
         assert_eq!(run.heat(1), Heat::Warm);
         let before = run.fire_lasts();
         run.heating[1] = false;
-        assert!(run.fire_lasts() > before * 1.2);
+        assert!(run.fire_lasts() > before * 1.15);
         assert!(run.is_cold_in(1) && !run.is_cold_in(0));
         assert!(!run.is_lit(1) && run.is_lit(0));
     }

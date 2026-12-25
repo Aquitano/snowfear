@@ -1666,7 +1666,7 @@ fn the_board_beside_the_stove_switches_a_car_off_and_saves_the_fire() {
     let lasts = game.run().fire_lasts();
     game.click(switch);
     assert_eq!(game.run().heat(1), Heat::Frozen);
-    assert!(game.run().fire_lasts() > lasts * 1.2);
+    assert!(game.run().fire_lasts() > lasts * 1.15);
     game.wait(4.0);
     game.click(switch);
     assert_eq!(game.run().heat(1), Heat::Thawing);

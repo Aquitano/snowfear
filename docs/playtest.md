@@ -27,7 +27,7 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 - The cars are won one after the other, since the heat comes through the one before. One can walk into all of them from the beginning.
 - A radiator hangs five tiles behind the door and takes a piece every 0.4 s out of the stores. So the first one costs about 45 warmth in one go, the second one about 90 without the tin, and nobody fills the third one in one go without tin and coat.
 - With the bang two thirds of the ice are left. The radiator warms whoever stands beside it at once, the car itself after about 13 s.
-- A car that is switched on costs 0.3 of the fire with its lamps, with the better boiler 0.15. With the pointer on its switch the board says that in pieces of coal for a ride: 1.2 at the normal notch, half of it with the better boiler. It thaws in 20 s and freezes in 40 s. A station stands still from the moment its car is switched off or the fire goes out, and until the last ice is gone. It says why.
+- A car that is switched on costs 0.2 of the fire with its lamps, with the better boiler 0.1. With the pointer on its switch the board says that in pieces of coal for a ride: 0.5 at the normal notch, half of it with the better boiler. It thaws in 20 s and freezes in 40 s. A station stands still from the moment its car is switched off or the fire goes out, and until the last ice is gone. It says why.
 - Nothing can be put up in a cold car.
 - In the Foundry something stands in the ice against the far wall, right beside the radiator one has to fill, and one sees it from the door. The bang wakes it. It stands still for 3 more seconds, because whoever has just filled the radiator has their back to it. A blow wakes it at once.
 - The ticket in the corner shows the next car whenever nothing is laid out.
@@ -42,7 +42,7 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Regulator | Low burns half and drives at 0.55. Full burns 2.3 times as much and drives at 1.9 |
 | Boiler at full | Too hot after about 14 s, about to burst after 21 s, bursts after 26 s. It cools in 11 s |
 | Burst | Half the fire is gone, the nearest machine turns back into half a blueprint, whoever stands close loses up to 38 warmth |
-| Fire at a stop | Burns at 0.3 of the usual, so a full stove lasts 167 s, and 128 s with one warm car |
+| Fire at a stop | Burns at 0.3 of the usual, so a full stove lasts 167 s, and 139 s with one warm car |
 | Open window | Once on a ride, from the third one on, about 11 s after leaving, or behind the tunnel if there is one. Never while something else is going on or somebody rests. The fire burns twice as fast until somebody holds the left button there for 0.8 s |
 | Cold outside | 1.6 of 100 warmth per second, so 62 s. More at night and in a storm. The padded coat takes a third off, and a fifth of every blow. The ember tin halves it for 25 s, also in the cold cars, and fills up in any warm car |
 | Colder country | The first three stops are gentle. From the fourth on the open takes 1.3 times as much, 0.3 more with each stop and up to 0.3 more in the wind of a place, at most twice. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
@@ -96,11 +96,13 @@ A bot that works carefully in the first car alone reached five stops in 25 of 28
 
 | Warm cars behind the first | A ride | 100 s at a stop | A full stove lasts on a ride | The careful bot after six stops |
 | --- | --- | --- | --- | --- |
-| 0 | 2.3 coal | 2.0 | 50 s | Three of three, with 6 to 17 coal left |
-| 1 | 3.0 | 2.6 | 38 s | Three of three, with 0 to 4 left |
-| 2 | 3.7 | 3.2 | 31 s | None of three, out of coal at the fourth to the sixth stop |
-| 3 | 4.4 | 3.8 | 26 s | None of three, dead at the third or fourth |
-| 3 with the better boiler | 3.4 | 2.9 | 76 s | Not played |
+| 0 | 2.3 coal | 2.0 | 50 s | Six of six, with 6 to 17 coal left |
+| 1 | 2.8 | 2.4 | 42 s | Five of six, with 0 to 4 left |
+| 2 | 3.3 | 2.8 | 36 s | Three of six. The others ran out of coal or froze |
+| 3 | 3.7 | 3.2 | 31 s | Two of six, with next to nothing left |
+| 3 with the better boiler | 3.0 | 2.6 | 85 s | Not played |
+
+At 0.3 for each car nobody of six got through with two of them.
 
 The bot goes out twice at each stop, takes any way it is offered, never switches a car off, leaves the crates in the cars alone and burns wood only once the fire is out. People can do all of that better. The halt, the cold store and the yard have 10 to 22 coal, the weather post and the timber camp 1 to 4, but the timber camp has more than 100 wood, and three of those are one coal. `cargo test cars_eat -- --ignored --nocapture` prints all of it.
 
