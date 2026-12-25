@@ -5,7 +5,7 @@ Read this first, then `decisions.md` and `next-round.md` beside it. Nothing is m
 ## Where it stands
 Round 1 (`round1.md`) is finished on `proto/merged`: all seven points, one review by a fresh agent, its findings fixed, 94 tests pass, clippy is clean. Thomas has not played this version yet. The last one he played is `aa5407f`.
 
-It was played in a browser with the mouse: opening, first coal, out by the door, crate, scrap, a fight with the bar, home, workbench laid out and filled, scattergun laid out from the page and filled, a plant moved, the other train coming alongside, death, the next round, route, pause and pack pages.
+It was played in a browser with the mouse: opening, first coal, out by the door, crate, scrap, a fight with the bar, home, workbench laid out and filled, scattergun laid out from the page and filled, a found chair, lantern and picture set down, the other train coming alongside, death, the next round, route, pause and pack pages.
 
 What that playing changed on top of the brief:
 - Hands and bar reach 2.6 tiles, never through a wall. Before, things that touched the player were "too far away", and the bar missed what was outlined.
@@ -30,6 +30,6 @@ Other branches on GitHub: `exp/wreck` and `exp/trust` (experiments), `art/people
 
 ## To remember
 - He does not want to know creatures or surprises. No pictures of them, and `docs/playtest.md` is a spoiler.
-- Not checked by anybody: the sounds by ear, the frame rate on a real graphics card, how a found chair feels to set down (tests cover it, and a plant was moved in the browser). Two players do not work in any version.
+- Not checked by anybody: the sounds by ear, the frame rate on a real graphics card. Two players do not work in any version.
 - Whoever stands still when the other train comes dies within about 15 seconds. That is meant, but watch whether it is too fast for him.
 - Astra had no image or sound generator on hephaestus.
