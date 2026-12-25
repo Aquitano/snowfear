@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look},
     controls::{Button, Controls},
-    effects::{Effects, Say, spray},
+    effects::{Effects, Say, Vanishes, spray},
     ground::{Ground, Side},
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos},
@@ -25,6 +25,9 @@ pub struct Blood {
 
 const RED: Color = Color::srgb(0.42, 0.02, 0.03);
 const DROP_SECONDS: f32 = 40.0;
+const STAIN_SECONDS: f32 = 25.0;
+/// How solid all of it is on the floor.
+const STAIN: f32 = 0.85;
 const DROPS_EVERY: f32 = 0.55;
 /// Warmth that burning a wound shut costs. It never kills.
 const BURN_COST: f32 = 8.0;
@@ -35,12 +38,16 @@ pub fn bleed(commands: &mut Commands, art: &Art, at: Pos, side: Side) {
     leave_stain(commands, art, at, side, RED);
 }
 
-/// Stays for as long as the place does.
+/// Stays for a while after what left it is gone.
 pub fn leave_stain(commands: &mut Commands, art: &Art, at: Pos, side: Side, color: Color) {
     for index in 0..9 {
         let turn = Vec2::from_angle(index as f32 * 2.4);
         let tile = at.tile + turn * 0.09 * index as f32;
-        let mut spot = commands.spawn((flat_spot(art, color, 6 - index / 2), crate::InRun));
+        let mut spot = commands.spawn((
+            flat_spot(art, color, 6 - index / 2),
+            crate::InRun,
+            Vanishes::after(STAIN_SECONDS).from(STAIN),
+        ));
         lay_down(&mut spot, tile, side);
     }
 }
@@ -74,7 +81,7 @@ fn flat_spot(art: &Art, color: Color, width: i32) -> impl Bundle + use<> {
     let (mut sprite, anchor) = art.sprite(Look::Dot);
     let width = width.max(2) as f32;
     sprite.custom_size = Some(Vec2::new(width, (width / 2.0).round()));
-    sprite.color = color.with_alpha(0.85);
+    sprite.color = color.with_alpha(STAIN);
     (sprite, anchor)
 }
 
@@ -95,7 +102,7 @@ pub fn drip(
         } else if blood.left < 5.0 {
             sprite
                 .color
-                .set_alpha((blood.left / 5.0 * 4.0).ceil() / 4.0 * 0.85);
+                .set_alpha((blood.left / 5.0 * 4.0).ceil() / 4.0 * STAIN);
         }
     }
     let turn = run.turn();

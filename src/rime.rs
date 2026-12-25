@@ -1,12 +1,12 @@
-//! What grows on the one thing in the train that draws the warmth out of its car. Nobody says a
-//! word about it, but whoever looks finds it. And the air of the cars that are full of ice.
+//! What grows on the one thing in the train that draws the warmth out of its car. Whoever
+//! looks finds it. And the air of the cars that are full of ice.
 
 use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
     cold::Exposure,
-    effects::{Cloud, Particle, Settles, speck},
+    effects::{Cloud, Particle, Say, Settles, speck},
     fire::Heat,
     haunt::Haunt,
     iso::{Layer, Nudge, Pos},
@@ -24,6 +24,8 @@ const EVERY: f32 = 0.16;
 const SPREADS: f32 = 2.1;
 /// Warmth lost from one tick of the gauge to the next, out of 100.
 const TICKS_EVERY: f32 = 2.0;
+/// Ticks until somebody says it.
+const SPEAKS_AFTER: u32 = 8;
 
 #[derive(Component)]
 pub struct Crystal;
@@ -106,6 +108,7 @@ pub fn grow(
 pub fn tick(
     run: Res<Run>,
     mut cues: MessageWriter<CueAt>,
+    mut say: MessageWriter<Say>,
     player: Single<(&Pos, &mut Exposure)>,
     mut last: Local<i32>,
 ) {
@@ -114,6 +117,12 @@ pub fn tick(
     let before = std::mem::replace(&mut *last, now);
     if exposure.is_drained && now < before {
         exposure.ticks = exposure.ticks.wrapping_add(1);
+        // Whoever has stood in it for a while would otherwise take it for a broken radiator.
+        if exposure.ticks.is_multiple_of(SPEAKS_AFTER) {
+            say.write(Say::new(
+                "The pipes are hot. Something in here takes the warmth.",
+            ));
+        }
         cues.write(CueAt {
             cue: Cue::Ticks,
             tile: pos.tile,

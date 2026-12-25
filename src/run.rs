@@ -962,6 +962,13 @@ impl Run {
         }
         thing.cracks = 0;
         let kind = thing.kind;
+        // What sat in it would draw the warmth out of a heap of pieces for ever.
+        if self.is_frozen(id) {
+            self.flush_out();
+        }
+        let Some(thing) = self.belonging_mut(id) else {
+            return false;
+        };
         let cost = kind.make().cost;
         if cost == Cost::default() {
             self.belongings.retain(|other| other.id != id);

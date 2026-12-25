@@ -6,12 +6,15 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, Look, models::FLOOR},
+    controls::{Button, Controls},
     effects::{Banner, Cloud, Effects, Particle, Say, flash, ring, spray},
     ground::Ground,
     haunt::Haunt,
+    interact::{Action, Target},
     iso::{Layer, Nudge, Pos},
     journey::{arrives_in, ride_lasts},
     learn::{Perk, Recipe},
+    menu::Menu,
     player::{Player, hurt},
     run::{Fork, Journey, LEG_SECONDS, Loot, Run, Toll},
     sound::{By, Cue, CueAt, by},
@@ -116,6 +119,9 @@ const CAR_BURNS_BETTER: f32 = 0.1;
 /// Seconds in which a car is free of ice, and in which it is full of it again.
 const THAWS_IN: f32 = 20.0;
 const FREEZES_IN: f32 = 40.0;
+/// Seconds one holds the switch of a car to turn it off. It sits right beside the stove, and a car that
+/// goes cold by accident is a car that gets lost.
+const TURNS_OFF_IN: f32 = 0.8;
 const BUILDS_UP_IN: f32 = 26.0;
 const CALMS_IN: f32 = 11.0;
 pub const TOO_HOT: f32 = 0.55;
@@ -652,6 +658,43 @@ pub fn burn(
     if pressure > TOO_HOT && players.iter().any(|(player, _)| player.aboard) {
         effects.jolt(2.4 * (pressure - 0.4));
     }
+}
+
+pub fn turn_off(
+    time: Res<Time>,
+    menu: Res<Menu>,
+    controls: Res<Controls>,
+    mut run: ResMut<Run>,
+    mut effects: ResMut<Effects>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    player: Single<(&mut Player, &mut Target)>,
+) {
+    let (mut player, mut target) = player.into_inner();
+    let Some(Action::Switch(car)) = target.action else {
+        return;
+    };
+    if menu.is_open() || car >= run.cars_open || !run.heating[car] {
+        return;
+    }
+    let key = controls.of(Button::Use);
+    // Only a press that began on it counts, and not the one that has just turned it on.
+    if !key.held || !key.just && target.held == 0.0 {
+        target.held = 0.0;
+        return;
+    }
+    player.reach = 0.2;
+    target.held_by = Some(Button::Use);
+    target.held += time.delta_secs() / TURNS_OFF_IN;
+    if target.held < 1.0 {
+        return;
+    }
+    target.held = 0.0;
+    run.heating[car] = false;
+    cues.write(by(Cue::WheelTurns));
+    effects.jolt(1.5);
+    let name = Compartment::of(car).title();
+    say.write(Say::new(format!("{name}: it freezes from now on.")));
 }
 
 #[cfg(test)]

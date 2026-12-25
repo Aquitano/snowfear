@@ -1043,7 +1043,7 @@ fn any_keys_in_any_order() {
 }
 
 #[test]
-fn whoever_is_killed_falls_bursts_open_and_stays() {
+fn whoever_is_killed_falls_bursts_open_and_is_soon_gone() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
     game.0
@@ -1076,11 +1076,9 @@ fn whoever_is_killed_falls_bursts_open_and_stays() {
     assert_eq!(bodies, 1);
     kill(&mut game, 14);
     game.wait(1.2);
-    assert_eq!(count(&mut game).1, 12);
-    game.run().journey = Journey::Docked(Stop::Post);
-    game.put(Vec2::new(8.0, 4.5), 0.0, false);
-    game.wait(0.1);
-    assert_eq!(count(&mut game).1, 0, "gone after the ride");
+    assert_eq!(count(&mut game).1, 15);
+    game.wait(8.0);
+    assert_eq!(count(&mut game).1, 0, "they do not fill the floor");
 }
 
 #[test]
@@ -1800,11 +1798,64 @@ fn the_board_beside_the_stove_switches_a_car_off_and_saves_the_fire() {
     game.put(Vec2::new(2.5, 1.5), FLOOR, true);
     let lasts = game.run().fire_lasts();
     game.click(switch);
+    assert_eq!(game.run().heat(1), Heat::Warm, "not by a slip of the hand");
+    game.work(switch, 1.2);
     assert_eq!(game.run().heat(1), Heat::Frozen);
     assert!(game.run().fire_lasts() > lasts * 1.15);
     game.wait(4.0);
-    game.click(switch);
+    game.work(switch, 1.2);
     assert_eq!(game.run().heat(1), Heat::Thawing);
+}
+
+/// It is where they climb in, so this is the car in which most things get broken.
+#[test]
+fn what_is_broken_in_a_cold_car_can_be_mended() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let bed = game.thing(Kind::Sickbed).id;
+    let mut run = game.run();
+    run.heating[1] = false;
+    run.ice[1] = 1.0;
+    (run.wood, run.scrap) = (20, 20);
+    while !run.crack(bed) {}
+    assert!(!run.has_built(Kind::Sickbed));
+    game.frame();
+    let at = game.stand_at(Kind::Sickbed);
+    for _ in 0..12 {
+        game.run().me.warmth = 90.0;
+        game.work(at, 1.0);
+    }
+    assert!(game.run().has_built(Kind::Sickbed));
+}
+
+#[test]
+fn what_draws_the_warmth_does_not_stay_in_a_heap_of_pieces() {
+    let mut game = Game::at_the_halt();
+    let cost = Kind::Press.make().cost;
+    let thing = game.run().settle(Kind::Press, Place::new(0, 6), cost).id;
+    let mut run = game.run();
+    run.fire.fuel = 50.0;
+    run.intruder = Some(Intruder::Posing {
+        haunt: Haunt::Cold { thing },
+        tunnels: 0,
+        stolen: Stolen::default(),
+    });
+    assert!(run.is_cold_in(0));
+    while !run.crack(thing) {}
+    assert!(!run.is_cold_in(0));
+}
+
+#[test]
+fn a_lesson_waits_for_the_ride() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    game.put(Vec2::new(2.0, 5.0), FLOOR, true);
+    game.run().lessons = 1;
+    game.wait(3.0);
+    assert_eq!(game.open_page(), None, "a stop is for what one does there");
+    game.run().fire.fuel = 50.0;
+    game.run().depart(Stop::Post);
+    game.wait_until(8.0, |game| game.open_page() == Some(MenuKind::Learn));
 }
 
 #[test]

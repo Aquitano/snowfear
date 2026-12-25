@@ -146,6 +146,13 @@ pub fn feel_the_cold(
             run.is_fed(car) && place.radiator().tile.distance(pos.tile) < BY_THE_RADIATOR;
         let is_cold = run.is_cold_in(car) && !(is_by_the_radiator && ice > 0.0);
         exposure.is_drained = run.is_heated(car) && run.is_drained(car);
+        let was_cold = matches!(exposure.air, Air::Unheated | Air::Frozen);
+        if is_cold && !was_cold && car < run.cars_open && !run.heating[car] {
+            say.write(Say::new(format!(
+                "The {} is switched off beside the stove.",
+                place.title()
+            )));
+        }
         exposure.air = match is_cold {
             true if ice > 0.0 => Air::Frozen,
             true => Air::Unheated,
