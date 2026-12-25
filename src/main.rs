@@ -1,3 +1,6 @@
+// Without this, Windows opens a black console beside the game.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
 mod arms;
 mod art;
 mod blood;
