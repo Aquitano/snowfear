@@ -148,6 +148,12 @@ impl Game {
         self.frame();
     }
 
+    fn shoot(&mut self, at: Vec2) {
+        self.aim(at);
+        self.frame();
+        self.press(MouseButton::Left, 0.05);
+    }
+
     fn click(&mut self, at: Vec2) {
         self.work(at, 0.05);
     }
@@ -541,7 +547,7 @@ fn nothing_steps_into_the_light_of_a_flare() {
 
 /// The left button does what the pointer is on, and never both things in one press.
 #[test]
-fn the_pointer_decides_between_work_and_a_shot() {
+fn one_key_works_and_the_left_button_shoots() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
     let stove = game.run().stove().tile;
@@ -553,7 +559,7 @@ fn the_pointer_decides_between_work_and_a_shot() {
     game.work(stove, 0.05);
     game.wait(0.5);
     assert_eq!(left(&mut game), (coal - 1, loaded));
-    // The button stays down while the pointer leaves the stove.
+    // The key stays down while the pointer leaves the stove.
     game.aim(stove);
     game.frame();
     game.keys().press(KeyCode::KeyE);
@@ -564,15 +570,11 @@ fn the_pointer_decides_between_work_and_a_shot() {
     game.wait(0.5);
     let (coal, loaded_now) = left(&mut game);
     assert_eq!(loaded_now, loaded);
-    game.click(Vec2::new(2.0, 8.0));
+    game.shoot(Vec2::new(2.0, 8.0));
     assert_eq!(left(&mut game), (coal, loaded - 1));
-    // Somebody comes between the player and the stove.
-    let world = game.0.world_mut();
-    let other = new_stranger(Breed::Walker, true);
-    spawn_stranger(&mut world.commands(), &Art::blank(), stove, FLOOR, other);
-    world.flush();
-    game.wait(0.3);
-    game.click(stove);
+    // Also with the pointer on something that one can use.
+    game.wait(0.5);
+    game.shoot(stove);
     assert_eq!(left(&mut game), (coal, loaded - 2));
 }
 
@@ -1184,6 +1186,46 @@ fn the_cold_thing_shows_itself_to_whoever_looks() {
     );
 }
 
+/// Somebody stands where nobody can get to them, and three want to.
+#[test]
+fn whoever_cannot_get_to_somebody_does_not_twitch() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.clear_the_deck();
+    let mut run = game.run();
+    run.belongings.retain(|thing| thing.kind == Kind::Stove);
+    // A row of them leaves no way through the car.
+    for x in 0..4 {
+        run.settle(Kind::Cactus, Place::new(x, 6), Kind::Cactus.make().cost);
+    }
+    game.put(Vec2::new(2.0, 3.5), FLOOR, true);
+    for index in 0..3 {
+        let world = game.0.world_mut();
+        let other = new_stranger(Breed::Walker, true).hunt_at_once();
+        let from = Vec2::new(1.0 + index as f32, 8.6);
+        spawn_stranger(&mut world.commands(), &Art::blank(), from, FLOOR, other);
+        world.flush();
+    }
+    game.wait(3.0);
+    let mut looks = std::collections::HashMap::<Entity, u8>::new();
+    let mut turns = 0;
+    for _ in 0..400 {
+        game.run().me.warmth = 90.0;
+        game.wait(1.0 / 60.0);
+        let world = game.0.world_mut();
+        for (who, other) in world.query::<(Entity, &Stranger)>().iter(world) {
+            let way = crate::player::direction_index(other.facing);
+            turns += u32::from(looks.insert(who, way).is_some_and(|before| before != way));
+        }
+    }
+    println!("{turns} turns");
+    assert!(
+        looks.len() == 3 && turns < 24,
+        "{} turn {turns} times",
+        looks.len()
+    );
+}
+
 #[test]
 fn whoever_steps_aside_in_time_is_not_run_over() {
     for steps_aside in [true, false] {
@@ -1417,7 +1459,7 @@ impl Game {
         run.me.loading = 0.0;
         run.me.held_mut(Gun::Longarm).unwrap().loaded = 1;
         let other = self.stand_there(Breed::Brute, prey, prey_aboard);
-        self.click(prey);
+        self.shoot(prey);
         let loaded = self.run().me.held_mut(Gun::Longarm).unwrap().loaded;
         assert_eq!(loaded, 0, "shoots, whatever is in the way");
         self.wait(0.3);

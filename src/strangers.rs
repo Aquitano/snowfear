@@ -236,6 +236,7 @@ pub struct Stranger {
     /// Where the stride was in the last picture, and for how many seconds it has been there.
     stood_at: f32,
     stands_for: f32,
+    held_up: HeldUp,
     is_in_light: bool,
     act: Act,
     /// Seconds since that began.
@@ -270,6 +271,31 @@ pub struct Stranger {
     called: Option<(Vec2, f32)>,
 }
 
+/// Whether it gets on. Somebody who wants to go where nothing leads is pushed to and fro by the others,
+/// and with each of these small steps it would turn around and lift its feet.
+#[derive(Default, Debug)]
+struct HeldUp {
+    is_so: bool,
+    looks_again_in: f32,
+    was_at: Vec2,
+}
+
+impl HeldUp {
+    /// Seconds from one look to the next, and the share of the way that is enough.
+    const EVERY: f32 = 0.3;
+    const GETS_ON: f32 = 0.35;
+
+    fn look(&mut self, at: Vec2, speed: f32, dt: f32) -> bool {
+        self.looks_again_in -= dt;
+        if self.looks_again_in <= 0.0 {
+            self.is_so = self.was_at.distance(at) < speed * Self::EVERY * Self::GETS_ON;
+            self.looks_again_in = Self::EVERY;
+            self.was_at = at;
+        }
+        self.is_so
+    }
+}
+
 /// In front of the side door, and right behind it.
 pub const OUTSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH + 0.7, DOOR_Y + 0.5);
 pub const INSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y + 0.5);
@@ -295,9 +321,12 @@ const STORMS: f32 = 1.7;
 const JUMPS_AFTER: f32 = 0.5;
 /// Seconds between two nails from the other train.
 const LOADS_ON_DECK: f32 = 4.7;
+const AIMS_AGAIN_IN: f32 = 0.9;
 /// A thing is taken apart from this close, in tiles.
 const TAKES_APART_FROM: f32 = 1.25;
 const BLOW_SECONDS: f32 = 0.24;
+/// It only turns to a goal that is at least this far away.
+const TURNS_FROM: f32 = 0.25;
 /// For how long one sees a hit, and how many pixels it jerks back.
 const FLINCHES: f32 = 0.13;
 const JERKS_BACK: f32 = 4.0;
@@ -498,6 +527,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         stride: 0.0,
         stood_at: 0.0,
         stands_for: STANDS_AFTER,
+        held_up: HeldUp::default(),
         is_in_light: false,
         act: Act::Idle,
         acts_for: 0.0,
@@ -1007,7 +1037,11 @@ pub fn hunt(
                 Mood::Hunting
             }
             Mood::Winding(_) if must_climb => Mood::Hunting,
-            Mood::Winding(_) if is_ranged && !is_clear() => Mood::Hunting,
+            Mood::Winding(_) if is_ranged && !is_clear() => {
+                // Or it would raise and lower its arms at the edge of a wall.
+                other.think_in = AIMS_AGAIN_IN;
+                Mood::Hunting
+            }
             Mood::Winding(_) => match other.breed {
                 Breed::Shooter => Mood::Firing(0.0, 1),
                 Breed::Driver if other.bursts >= 2 && sees => {
@@ -1361,8 +1395,16 @@ pub fn hunt(
                     (way.normalize() + apart).normalize_or_zero() * (speed * dt).min(way.length());
                 let before = pos.tile;
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
-                other.facing = way;
-                other.stride += before.distance(pos.tile);
+                if other.held_up.look(pos.tile, speed, dt) {
+                    // It stands there and looks at whom it wants.
+                    other.facing = if sees { towards } else { other.facing };
+                } else {
+                    // Right in front of its goal the smallest push would turn it around.
+                    if way.length() > TURNS_FROM {
+                        other.facing = way;
+                    }
+                    other.stride += before.distance(pos.tile);
+                }
             }
         }
     }
