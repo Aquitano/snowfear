@@ -373,7 +373,11 @@ pub fn gather(
             + if run.has(Perk::Magnet) { 2.6 } else { 0.0 }
             + if goes_in { 0.0 } else { 0.9 };
         let away = at.tile - pos.tile;
-        let wants = is_here && drop.rests == 0.0 && away.length() < reach && (!goes_in || room > 0);
+        let wants = is_here
+            && drop.rests == 0.0
+            && away.length() < reach
+            && (!goes_in || room > 0)
+            && (side != Side::Snow || !ground.is_walled_off(at.tile, pos.tile));
         if wants || drop.comes && is_here && (!goes_in || room > 0) {
             drop.comes = true;
             let step = away.normalize_or_zero() * (5.0 + 9.0 / away.length().max(0.4)) * dt;

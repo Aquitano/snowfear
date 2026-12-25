@@ -230,7 +230,7 @@ const TIMBER: &str = "\
 ==,,,,,,,,,,        T
 ==  T     ,,   T  T
 ==     w     T      T
-==  T    T      m
+==       T      m
 ==L    b     w    T
 ==  T      T    T   T
 ==    c  T    s     T
@@ -935,6 +935,11 @@ pub fn spawn_stop(
 pub const SHOWS_FLARES_AT: u32 = 1;
 const FLARE_AT: Vec2 = Vec2::new(8.5, 6.6);
 const FLARE_LASTS: f32 = 75.0;
+const AROUND_THE_FLARE: [(Breed, Vec2); 3] = [
+    (Breed::Walker, Vec2::new(5.2, -2.6)),
+    (Breed::Crawler, Vec2::new(4.8, 1.6)),
+    (Breed::Crawler, Vec2::new(1.0, 5.6)),
+];
 
 fn lie_in_the_light(commands: &mut Commands, art: &Art, offset: f32) {
     let middle = FLARE_AT + Vec2::Y * offset;
@@ -952,12 +957,7 @@ fn lie_in_the_light(commands: &mut Commands, art: &Art, offset: f32) {
         let aside = Vec2::from_angle(index as f32 * 2.1) * 0.5;
         lay_down(commands, art, Loot::Flare, middle + aside);
     }
-    let around = [
-        (Breed::Walker, Vec2::new(5.2, -2.6)),
-        (Breed::Crawler, Vec2::new(5.8, 1.6)),
-        (Breed::Crawler, Vec2::new(1.0, 5.6)),
-    ];
-    for (breed, from) in around {
+    for (breed, from) in AROUND_THE_FLARE {
         let other = new_stranger(breed, false).hunt_at_once();
         let entity = spawn_stranger(commands, art, middle + from, 0.0, other);
         commands.entity(entity).insert(AtStop);
@@ -968,6 +968,21 @@ fn lie_in_the_light(commands: &mut Commands, art: &Art, offset: f32) {
 mod tests {
     use super::*;
     use crate::{ground::Ground, train::DOOR_Y};
+
+    #[test]
+    fn nothing_around_the_first_flare_stands_in_a_wall_or_a_tree() {
+        // The journey begins at the Halt, so it is never the second stop.
+        for stop in Stop::ALL.into_iter().filter(|stop| *stop != Stop::Halt) {
+            let map = Map::of(stop);
+            let beside = AROUND_THE_FLARE.map(|(_, from)| FLARE_AT + from);
+            for at in beside.into_iter().chain([FLARE_AT]) {
+                let cell = at.floor().as_ivec2() - MAP_CORNER;
+                let is_closed = |symbol: u8| b"T#I".contains(&symbol);
+                let mut there = map.cells().filter(|(other, _)| *other == cell);
+                assert!(!there.any(|(_, it)| is_closed(it)), "{stop:?} at {cell}");
+            }
+        }
+    }
 
     /// Somebody who steps out of the door gets to everything that can be hit, if they open doors.
     #[test]

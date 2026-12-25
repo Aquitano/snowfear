@@ -567,7 +567,7 @@ pub fn shoot(
         if run.rounds > 0 {
             run.me.loading = shape.loads * quick;
             cues.write(by(Cue::Loads));
-        } else if click.just {
+        } else if click.just || controls.of(Button::Reload).just {
             cues.write(by(Cue::Clicks));
             say.write(Say::new("No rounds left."));
         }

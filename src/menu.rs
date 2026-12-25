@@ -448,6 +448,11 @@ pub fn use_menu(
     mut screen: ResMut<NextState<Screen>>,
     mut player: Single<&mut Player>,
 ) {
+    // The last page has to come, or the round is not remembered.
+    if run.ending.is_some() {
+        menu.kind = None;
+        return;
+    }
     let wants_pack = controls.of(Button::Pack).just;
     let wants_craft = controls.of(Button::Craft).just;
     let Some(kind) = menu.kind else {

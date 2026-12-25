@@ -295,6 +295,9 @@ pub fn speak(
     *quiet -= dt;
     *idle += dt;
     let mut about = wanted.read().last().copied();
+    if about == Some(Radio::Begins) {
+        (*quiet, *idle) = (0.0, 0.0);
+    }
     // Nobody knows him before he has shown himself.
     let is_known = run.rival.meetings > 0 || run.legacy.rounds > 0;
     if about.is_none() && *idle > 90.0 && is_known && run.rival.phase.is_none() {
@@ -493,7 +496,8 @@ pub fn follow(
                     if now > 0.0 {
                         Phase::Beside(now)
                     } else {
-                        let is_over_there = !player.aboard || player.leap.is_some();
+                        let leap = player.leap.as_ref();
+                        let is_over_there = !leap.map_or(player.aboard, |leap| leap.aboard);
                         if is_over_there && run.ending.is_none() {
                             run.ending = Some(Ending::CarriedOff);
                         }

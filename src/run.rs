@@ -554,6 +554,7 @@ impl Run {
         self.me.guns.push(Held::full(gun));
         if let Some(slot) = self.me.sling(Item::Gun(gun)) {
             self.me.hand = slot;
+            self.me.loading = 0.0;
         }
     }
 

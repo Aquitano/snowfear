@@ -300,7 +300,10 @@ impl Run {
 
     pub fn vent(&mut self) {
         self.fire.pressure = 0.0;
-        self.fire.fuel = (self.fire.fuel - VENT_COSTS).max(1.0);
+        // It never puts the fire out, and never lights one either.
+        if self.is_burning() {
+            self.fire.fuel = (self.fire.fuel - VENT_COSTS).max(1.0);
+        }
     }
 
     pub fn stove(&self) -> Pos {
