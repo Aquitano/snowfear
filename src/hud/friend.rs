@@ -6,6 +6,7 @@ use super::{
     ACCENT, DIM, Font, REFUSED, TEXT, choice,
     enamel::{Plate, arrow},
     lettering, on_screen, placed, put, show,
+    warmth::Dial,
 };
 use crate::{
     art::{
@@ -119,16 +120,15 @@ pub fn show_waiting(
     }
 }
 
-/// Pushed towards the middle of the picture until it lies on none of the others.
+/// Pushed towards the middle of the picture until it lies on nothing that is there already.
 fn apart(mut label: Rect, others: &[Rect]) -> Rect {
     let is_above = label.center().y < 0.0;
+    let height = label.height();
     while let Some(other) = others.iter().find(|it| !it.intersect(label).is_empty()) {
-        let by = match is_above {
-            true => other.max.y - label.min.y,
-            false => other.min.y - label.max.y,
+        (label.min.y, label.max.y) = match is_above {
+            true => (other.max.y, other.max.y + height),
+            false => (other.min.y - height, other.min.y),
         };
-        label.min.y += by;
-        label.max.y += by;
     }
     label
 }
@@ -151,10 +151,18 @@ pub fn point_to_the_friends(
     )>,
     mut arrows: Query<(&Arrow, &mut ImageNode, &mut Node), Without<Whereabouts>>,
     mut names: Query<(&mut Text, &mut TextColor), With<Name>>,
+    instruments: Query<(&ComputedNode, &UiGlobalTransform), Or<(With<Plate>, With<Dial>)>>,
 ) {
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
     let half = window.size() / ui_scale.0 / 2.0;
-    let mut placed: Vec<Rect> = Vec::new();
+    let mut placed: Vec<Rect> = instruments
+        .iter()
+        .filter(|(node, _)| node.size().min_element() > 0.0)
+        .map(|(node, at)| {
+            let scale = node.inverse_scale_factor();
+            Rect::from_center_size(at.translation * scale - half, node.size() * scale)
+        })
+        .collect();
     let mut labels: Vec<_> = labels.iter_mut().collect();
     labels.sort_by_key(|(it, ..)| it.0);
     for (Whereabouts(who), mut transform, mut visibility, mut node, computed, parts) in labels {
@@ -232,6 +240,10 @@ pub struct Stripe(usize);
 #[derive(Component)]
 pub struct HowMany;
 
+/// There is no room for it beside the places.
+#[derive(Component)]
+pub struct OnlyAlone;
+
 const PLACE: Vec2 = Vec2::new(35.0, 54.0);
 /// Where the feet stand in it.
 const FEET: Vec2 = Vec2::new(17.0, 47.0);
@@ -292,14 +304,20 @@ pub fn spawn_places(page: &mut ChildSpawnerCommands, font: &Font) {
 pub fn show_places(
     run: Res<Run>,
     art: Res<Art>,
-    mut places: Query<&mut Node, With<Places>>,
-    mut portraits: Query<(&Portrait, &mut ImageNode, &mut Node), Without<Places>>,
-    mut stripes: Query<(&Stripe, &mut Node), (Without<Places>, Without<Portrait>)>,
+    mut places: Query<(&mut Node, Has<OnlyAlone>), Or<(With<Places>, With<OnlyAlone>)>>,
+    mut portraits: Query<
+        (&Portrait, &mut ImageNode, &mut Node),
+        (Without<Places>, Without<OnlyAlone>),
+    >,
+    mut stripes: Query<
+        (&Stripe, &mut Node),
+        (Without<Places>, Without<OnlyAlone>, Without<Portrait>),
+    >,
     mut count: Query<&mut Text, With<HowMany>>,
 ) {
     let players = run.players();
-    for mut node in &mut places {
-        show(&mut node, players > 1);
+    for (mut node, is_only_alone) in &mut places {
+        show(&mut node, (players == 1) == is_only_alone);
     }
     for mut text in &mut count {
         put(&mut text, format!("{players} of {SEATS} are here"));

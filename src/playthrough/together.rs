@@ -8,7 +8,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use super::computer;
 use crate::{
     art::{Art, models::FLOOR},
-    effects::Effects,
+    effects::{Effects, Say},
     fire::Fire,
     furnish::{Placing, What},
     interact::Action,
@@ -620,6 +620,42 @@ fn the_one_under_the_pointer_is_pulled_up() {
     assert_eq!(lie, [true, false, true]);
 }
 
+/// With more than two it is not enough to say that somebody rests.
+#[test]
+fn everybody_who_sits_down_is_heard_of_and_whom_time_waits_for() {
+    let mut app = among(4);
+    app.insert_resource(Opening::default());
+    let mut run = app.world_mut().resource_mut::<Run>();
+    run.for_each(|run| run.me.lessons = 0);
+    run.fire.fuel = 50.0;
+    run.fire.awake = 60.0;
+    run.journey = Journey::Leg {
+        to: Stop::Halt,
+        left: 33.0,
+    };
+    let names = [0, 1, 2, 3].map(|who| run.name(who));
+    (0..10).for_each(|_| app.update());
+    let mut sits_down = |who: usize| {
+        let world = app.world_mut();
+        world.resource_mut::<Messages<Say>>().clear();
+        let mut players = world.query::<&mut Player>();
+        let mut player = players.iter_mut(world).find(|it| it.who == who);
+        player.as_mut().unwrap().is_resting = true;
+        app.update();
+        let said = app.world().resource::<Messages<Say>>();
+        let mut said = said.iter_current_update_messages();
+        said.next().map(|say| say.line.clone())
+    };
+    let first = format!("The {} rests. Sit down at the route table too.", names[1]);
+    assert_eq!(sits_down(1), Some(first));
+    let second = "Two of four rest. Sit down at the route table too.";
+    assert_eq!(sits_down(2).as_deref(), Some(second));
+    let third = format!("Time runs faster once the {} rests too.", names[3]);
+    assert_eq!(sits_down(0), Some(third));
+    assert_eq!(sits_down(3), None);
+    assert!(app.world().resource::<Run>().is_resting);
+}
+
 #[test]
 fn a_round_begins_with_as_many_as_there_are() {
     for players in 1..=SEATS {
@@ -1147,12 +1183,13 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
     pair.wait(1.5);
     assert_eq!(pair.screen(), Screen::Playing);
     assert_eq!(pair.run(1).legacy, Legacy::default());
+    let gone = format!("The {} has left.", pair.run(1).name(0));
     pair.ends[1].1.send(News::Gone(None)).unwrap();
     let app = &mut pair.computers[1];
     (0..20).for_each(|_| app.update());
     let world = app.world_mut();
     assert_eq!(*world.resource::<State<Screen>>().get(), Screen::Title);
-    assert_eq!(world.resource::<Party>().news(), "Your friend has left.");
+    assert_eq!(world.resource::<Party>().news(), gone);
     let run = world.resource::<Run>();
     assert_eq!((run.players(), run.legacy), (1, own));
     assert!(!world.resource::<Opening>().seen);

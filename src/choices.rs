@@ -76,6 +76,8 @@ impl MenuKind {
                 Choice::Try(Try::NextCar),
                 Choice::Try(Try::Lesson),
                 Choice::Try(Try::Night),
+                Choice::Try(Try::Scatter),
+                Choice::Try(Try::Drop),
                 Choice::Try(Try::Page(MenuKind::TryStop)),
                 Choice::Try(Try::Page(MenuKind::TryEvent)),
                 Choice::Back,
@@ -107,8 +109,6 @@ impl MenuKind {
                 Choice::Try(Try::Cold),
                 Choice::Try(Try::Fall),
                 Choice::Try(Try::Deeper),
-                Choice::Try(Try::Scatter),
-                Choice::Try(Try::Drop),
                 Choice::Back,
             ],
             // In a browser there is no way to the other computer.

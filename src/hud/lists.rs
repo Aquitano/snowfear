@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use super::{
     ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, cap,
     enamel::Plate,
-    friend::spawn_places,
+    friend::{OnlyAlone, spawn_places},
     full_screen, lettering,
     pack::{column, row},
     pages::{Pick, Sheet},
@@ -225,6 +225,7 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
     page.spawn(column()).with_children(|words| {
         for (line, color) in lines.iter().filter(|(line, _)| !line.is_empty()) {
             words.spawn((
+                OnlyAlone,
                 lettering(font, line, 1.0, *color),
                 Node {
                     max_width: px(164),
