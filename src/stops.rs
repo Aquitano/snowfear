@@ -43,6 +43,14 @@ pub enum Stop {
     Station,
 }
 
+/// What the country around a stop is like, and the ride to it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Land {
+    Woods,
+    Works,
+    Waste,
+}
+
 impl Stop {
     pub const ALL: [Stop; 10] = [
         Stop::Halt,
@@ -88,6 +96,16 @@ impl Stop {
             Stop::Timber | Stop::Village => 0.1,
             Stop::ColdStore | Stop::Lake => 0.2,
             Stop::Post | Stop::Station => 0.3,
+        }
+    }
+
+    pub fn land(self) -> Land {
+        match self {
+            Stop::Timber | Stop::Village | Stop::Lake => Land::Woods,
+            Stop::Halt | Stop::Yard | Stop::ColdStore | Stop::Signals | Stop::Station => {
+                Land::Works
+            }
+            Stop::Post | Stop::Express => Land::Waste,
         }
     }
 
