@@ -16,20 +16,27 @@ from kit import CELL, DIRECTIONS, FEET, SIDES, Figure, Lying, drop_specks, on_sc
 from original import STEP, read
 from people import Build, Wearer
 
-GAITS = ["stand", *(f"walk_{i}" for i in range(1, 7)), "dash"]
+STEPS = 8
+GAITS = ["stand", *(f"walk_{i + 1}" for i in range(STEPS)), "dash"]
 STANCES = ["idle", "breathing", "pistol", "long_gun", "strike_1", "strike_2", "strike_3", "hands_forward", "carrying", "hurt"]
 # The upper body of somebody who walks with empty hands or with the bar, one for each step of the legs.
-SWINGS_ALONG = [f"carry_walk_{i}" for i in range(1, 7)]
+SWINGS_ALONG = [f"carry_walk_{i + 1}" for i in range(STEPS)]
 SKY = 39
 CORNER_VIEW = 1  # the direction the reference is drawn from
 
 
 # ---- legs -----------------------------------------------------------------------------------------
 
-STRIDE = 20.0
-# One foot through the six frames: how far ahead it is, how high, and how far its toes point down. It
-# comes down in the first one, carries him through the second and third, and swings in the others.
-WALK = [(STRIDE / 2, 0.6, -0.28), (STRIDE / 6, 0, 0), (-STRIDE / 6, 0, 0), (-STRIDE / 2, 1.2, 0.5), (-STRIDE / 5, 6.4, 0.5), (STRIDE / 3.4, 4.2, -0.12)]
+STRIDE = 30.0
+# One foot through the frames: how far ahead it is, how high, and how far its toes point down. It comes
+# down on the heel in the first one, carries him through the next three, and swings in the others.
+WALK = [
+    (STRIDE / 2, 1.0, -0.38), (STRIDE / 4, 0, 0), (0, 0, 0), (-STRIDE / 4, 0.4, 0.14),
+    (-STRIDE / 2, 3.0, 0.72), (-STRIDE / 3, 8.0, 0.85), (0, 8.4, 0.35), (STRIDE / 3, 5.0, -0.2),
+]
+# How the hips move through one step: to the side of the foot that carries, and up. They sink into it
+# and rise over it.
+HIPS = [(0.2, -1.8), (1.0, -3.0), (1.6, -0.4), (1.0, 0.9)]
 
 
 # Seen from the side he turns a little towards the one who looks, as everybody in the reference does,
@@ -45,7 +52,7 @@ def feet_of(gait, direction=None):
     if gait == "dash":
         return [(12.0, 1.0, -0.2), (-13.0, 5.5, 0.9)]
     step = int(gait[-1]) - 1
-    return [WALK[step], WALK[(step + 3) % 6]]
+    return [WALK[step], WALK[(step + STEPS // 2) % STEPS]]
 
 
 def hips_of(gait):
@@ -55,8 +62,9 @@ def hips_of(gait):
     if gait == "dash":
         return np.array([4.0, 0, -4.0])
     step = int(gait[-1]) - 1
-    side = 1 if step < 3 else -1
-    return np.array([0, side * [0.3, 1.2, 0.9][step % 3], [-0.6, -2.0, 0.0][step % 3]])
+    side = 1 if step < STEPS // 2 else -1
+    aside, up = HIPS[step % len(HIPS)]
+    return np.array([0, side * aside, up])
 
 
 def in_world(at):
@@ -67,7 +75,7 @@ def in_world(at):
 def upper_move(direction, gait):
     """The upper body follows the hips one frame late, as something heavy does."""
     if gait.startswith("walk"):
-        gait = f"walk_{(int(gait[-1]) - 2) % 6 + 1}"
+        gait = f"walk_{(int(gait[-1]) - 2) % STEPS + 1}"
     return in_world(on_screen(direction, hips_of(gait)) - on_screen(direction, [0, 0, 0]))
 
 
@@ -212,9 +220,9 @@ BEARINGS = {
 
 for _step, (_ahead, _, _) in enumerate(WALK):
     # A hand goes forward while the foot of its side goes back.
-    _right, _left = -_ahead / 10, -WALK[(_step + 3) % 6][0] / 10
-    _wrist = lambda s, side: (1.5 + 8.5 * s, side * (19.8 - 1.6 * max(s, 0)), 31.5 + 1.2 * abs(s) + 1.6 * max(s, 0))
-    BEARINGS[SWINGS_ALONG[_step]] = Bearing(right=_wrist(_right, 1), left=_wrist(_left, -1), turn=0.07 * _left, reach=(1.06, 1.06))
+    _right, _left = -_ahead / STRIDE * 2, -WALK[(_step + STEPS // 2) % STEPS][0] / STRIDE * 2
+    _wrist = lambda s, side: (1.5 + 10.5 * s, side * (19.8 - 1.6 * max(s, 0)), 31.5 + 1.2 * abs(s) + 1.6 * max(s, 0))
+    BEARINGS[SWINGS_ALONG[_step]] = Bearing(right=_wrist(_right, 1), left=_wrist(_left, -1), turn=0.13 * _left, lean=0.06, reach=(1.06, 1.06))
 
 
 def hold(figure, view, weapon, grip, swing):

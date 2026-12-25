@@ -1040,16 +1040,16 @@ class Guise:
     name: str
     about: str
 
-    def turn(self, sheet, size):
-        """The whole sheet. Its first eight columns are legs, which have no face."""
+    def turn(self, sheet, size, legs, dead):
+        """The whole sheet. Its first columns are legs, which have no face, and in one of them he lies."""
         out = sheet.copy()
         for row in range(sheet.shape[0] // size):
             for column in range(sheet.shape[1] // size):
                 cell = out[row * size : (row + 1) * size, column * size : (column + 1) * size]
                 if cell[..., 3].any():
                     self.dress(cell)
-                    if column > 7:
-                        self.unmask(cell, row, lies=column == 18)
+                    if column >= legs:
+                        self.unmask(cell, row, lies=column == dead)
         return out
 
     def dress(self, cell):

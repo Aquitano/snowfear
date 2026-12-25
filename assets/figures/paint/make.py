@@ -135,7 +135,7 @@ def description(people, first, others):
         "upper": STANCES,
         "dead": {"column": len(GAITS) + len(STANCES), "row": 0},
         "carry_walk": {"first_column": len(GAITS) + len(STANCES) + 1, "frames": len(SWINGS_ALONG)},
-        "walk": {"frames": 6, "world_pixels": figures.STRIDE, "tiles": figures.STRIDE / 16},
+        "walk": {"frames": figures.STEPS, "world_pixels": figures.STRIDE, "tiles": figures.STRIDE / 16},
         "people": {name: f"{name}.png" for name in people},
         "upper_moves": {name: [figures.upper_move(d, g) for g in GAITS] for d, name in enumerate(DIRECTIONS)},
         **first,

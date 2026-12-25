@@ -21,10 +21,10 @@ static FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/figures.rs"
 
 /// The directions of the sheets, from the top row down.
 pub(super) const ROWS: [&str; 5] = ["down", "down_right", "right", "up_right", "up"];
-const FIRST_POSE: u32 = 8;
-const DEAD: u32 = 18;
+const FIRST_POSE: u32 = 10;
+const DEAD: u32 = 20;
 /// Tiles in which both feet take one step each.
-pub const TWO_STEPS: f32 = 1.25;
+pub const TWO_STEPS: f32 = 1.875;
 
 /// What the legs do, by the columns of the sheet.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -35,7 +35,7 @@ pub enum Legs {
 }
 
 impl Legs {
-    const STEPS: u8 = 6;
+    const STEPS: u8 = 8;
 
     /// The frame after so many tiles, so that the feet stay where they are put down.
     pub fn after(tiles: f32, is_backwards: bool) -> Self {
@@ -58,7 +58,7 @@ impl Legs {
         match self {
             Legs::Stand => 0,
             Legs::Walk(step) => 1 + u32::from(step),
-            Legs::Dash => 7,
+            Legs::Dash => 1 + u32::from(Self::STEPS),
         }
     }
 }
@@ -149,6 +149,8 @@ impl Pose {
                     "carry_walk_4",
                     "carry_walk_5",
                     "carry_walk_6",
+                    "carry_walk_7",
+                    "carry_walk_8",
                 ];
                 NAMES[usize::from(step % Legs::STEPS)]
             }

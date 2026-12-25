@@ -92,7 +92,7 @@ def disguise(guise):
     sheets = {}
     for person, file in notes["people"].items():
         sheet = np.array(Image.open(PEOPLE / file).convert("RGBA"))
-        write(guise.turn(sheet, notes["cell"][0]), OUT / guise.name / file)
+        write(guise.turn(sheet, notes["cell"][0], len(notes["legs"]), notes["dead"]["column"]), OUT / guise.name / file)
         sheets[person] = f"{guise.name}/{file}"
     print(f"{guise.name}: {len(sheets)} people", flush=True)
     return {"about": guise.about, "layout": "as the people in figures.json, whose weapons fit", "sheets": sheets}

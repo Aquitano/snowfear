@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    art::{Art, Look},
+    art::{Art, Look, figures::TWO_STEPS},
     body::Above,
     cold::{Exposure, Stage, Warms},
     effects::{Cloud, Particle, Settles, speck},
@@ -24,7 +24,7 @@ const MOUTH: f32 = 32.0;
 /// In tiles from the side door.
 const DOOR_LETS_COLD_IN: f32 = 1.8;
 const PLATFORM_ENDS: f32 = MAP_CORNER.x as f32 + 2.0;
-const STEP: f32 = 0.45;
+const STEP: f32 = TWO_STEPS / 2.0;
 const PRINT_SECONDS: f32 = 30.0;
 const MOST_PRINTS: usize = 150;
 
