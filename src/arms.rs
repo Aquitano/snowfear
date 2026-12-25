@@ -321,7 +321,7 @@ fn spawn_bullet(
 /// Where something hits a wall and nobody.
 const SPARKS: Color = Color::srgb(1.0, 0.75, 0.4);
 
-const SWING_SECONDS: f32 = 0.38;
+pub const SWING_SECONDS: f32 = 0.38;
 const SWINGS_UNTIL: f32 = 0.2;
 const REACH: f32 = 1.75;
 
