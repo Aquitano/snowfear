@@ -16,25 +16,21 @@ const PANEL_BLOWS: u8 = 2;
 /// Seconds of fuel below which what burns begins to glow.
 const URGENT: f32 = 15.0;
 
-/// The boards under a window, counted from the front of the train.
+/// The boards under a window, with the blows they still take.
 #[derive(Component)]
-pub struct Panel {
-    pub index: usize,
-    left: u8,
+pub struct Panel(u8);
+
+impl Default for Panel {
+    fn default() -> Self {
+        Self(PANEL_BLOWS)
+    }
 }
 
 impl Panel {
-    pub fn new(index: usize) -> Self {
-        Self {
-            index,
-            left: PANEL_BLOWS,
-        }
-    }
-
     /// Says whether that was the last blow.
     pub fn strike(&mut self) -> bool {
-        self.left = self.left.saturating_sub(1);
-        self.left == 0
+        self.0 = self.0.saturating_sub(1);
+        self.0 == 0
     }
 }
 

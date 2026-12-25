@@ -22,6 +22,7 @@ use crate::{
     ride::{Late, Ride},
     run::{BENCHES, Belonging, Job, Run, Socket},
     salvage::Panel,
+    scenery::{PipeMouth, STOVE_PIPE},
     strangers::{Breed, new_stranger, spawn_stranger},
     traces::Embers,
     train::{
@@ -178,10 +179,10 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
 
 fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
     let start = car_start(car);
-    for (index, y) in WINDOWS.into_iter().enumerate() {
+    for y in WINDOWS {
         commands.spawn((
             crate::InRun,
-            Panel::new(car * WINDOWS.len() + index),
+            Panel::default(),
             Action::Panelling,
             Shown {
                 car,
@@ -482,6 +483,34 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
                 halo: Some(Halo {
                     radius: halo_radius,
                     power: 0.55,
+                    lift,
+                }),
+            },
+        ));
+    }
+    if car == 0 {
+        let lift = STOVE_PIPE.height;
+        commands.spawn((
+            crate::InRun,
+            PipeMouth,
+            Shown {
+                car,
+                when: When::ClosedFromOutside { lit: true },
+            },
+            Pos::new(STOVE_PIPE.tile.x, STOVE_PIPE.tile.y, 0.0),
+            Layer::Train,
+            Visibility::default(),
+            Soft,
+            Glow {
+                color: Vec3::new(1.0, 0.42, 0.16),
+                radius: 60.0,
+                power: 0.0,
+                flicker: 0.12,
+                lift,
+                in_train: false,
+                halo: Some(Halo {
+                    radius: 18.0,
+                    power: 0.0,
                     lift,
                 }),
             },

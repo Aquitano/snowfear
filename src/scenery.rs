@@ -18,7 +18,7 @@ use crate::{
     things::{
         Thing, coal_bridge, container, lit_window, lonely_light, numbered_block, portal, tunnel,
     },
-    view::Focus,
+    view::{Focus, Glow},
 };
 
 const BEHIND: f32 = 60.0;
@@ -554,7 +554,11 @@ pub fn repeat_ground(
 const STEAM_SECONDS: f32 = 2.4;
 /// The chimney of the engine, and the pipe of the stove beside the side door.
 const CHIMNEY: Pos = Pos::new(2.0, -3.9, 104.0);
-const STOVE_PIPE: Pos = Pos::new(4.5, 5.95, 79.0);
+pub const STOVE_PIPE: Pos = Pos::new(4.5, 5.95, 79.0);
+
+/// The red light in the mouth of the stove pipe. White smoke alone is lost on a roof full of snow.
+#[derive(Component)]
+pub struct PipeMouth;
 
 /// A good fire makes thick white smoke, a dying one a thin grey thread, and a dead one none.
 pub fn smoke(
@@ -565,11 +569,18 @@ pub fn smoke(
     run: Res<Run>,
     mut next: Local<f32>,
     mut puffs: Query<(&Particle, &Smoke, &mut Sprite)>,
+    mut mouth: Query<&mut Glow, With<PipeMouth>>,
 ) {
     let heat = match run.journey {
         Journey::Rolling => 1.0,
         _ => run.fire.heat().min(1.5),
     };
+    for mut glow in &mut mouth {
+        glow.power = heat;
+        if let Some(halo) = &mut glow.halo {
+            halo.power = 0.7 * heat;
+        }
+    }
     *next -= time.delta_secs();
     if *next <= 0.0 && heat > 0.0 {
         *next = if motion.speed > 1.0 { 0.12 } else { 0.3 };
@@ -591,7 +602,7 @@ pub fn smoke(
                 .id()
         };
         puff(CHIMNEY, Layer::Train, 1.0);
-        let pipe = puff(STOVE_PIPE, Layer::TrainFront, 0.6);
+        let pipe = puff(STOVE_PIPE, Layer::TrainFront, 0.9);
         // From inside, the side of the car with the pipe is cut away.
         let shown = Shown {
             car: 0,
@@ -601,9 +612,9 @@ pub fn smoke(
     }
     for (particle, smoke, mut sprite) in &mut puffs {
         let age = 1.0 - particle.left / STEAM_SECONDS;
-        let size = smoke.size * (0.35 + 0.65 * smoke.heat);
+        let size = smoke.size * (0.55 + 0.45 * smoke.heat);
         let tone = 0.35 + 0.65 * smoke.heat;
         sprite.custom_size = Some(((Vec2::new(12.0, 9.0) + age * 44.0) * size).round());
-        sprite.color = Color::srgba(tone, tone, tone, 0.6 * (1.0 - age));
+        sprite.color = Color::srgba(tone, tone, tone, 0.85 * (1.0 - age));
     }
 }
