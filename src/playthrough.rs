@@ -168,6 +168,14 @@ impl Game {
         world.query::<&Player>().single(world).unwrap().clone()
     }
 
+    /// Where something of the train is that cannot be moved.
+    fn fixture(&mut self, wanted: Action) -> Vec2 {
+        let world = self.0.world_mut();
+        let mut options = world.query::<(&Action, &Pos)>();
+        let mut found = options.iter(world).filter(|(action, _)| **action == wanted);
+        found.next().map(|(_, at)| at.tile).unwrap()
+    }
+
     fn target_action(&mut self) -> Option<Action> {
         let world = self.0.world_mut();
         world.query::<&Target>().single(world).unwrap().action
@@ -385,10 +393,52 @@ fn what_is_broken_open_outside_comes_home() {
     let carried = game.run().me.bag.len();
     assert!(carried > 1, "the bag holds {carried}");
     let coal = game.run().coal;
-    game.put(Vec2::new(2.0, 6.0), FLOOR, true);
-    game.wait(4.0);
+    game.put(Vec2::new(2.6, 7.4), FLOOR, true);
+    game.wait(2.0);
+    assert_eq!(game.run().me.bag.len(), carried, "nothing falls out of it");
+    let stores = game.fixture(Action::Stores);
+    game.work(stores, 0.1);
+    game.wait(0.5);
+    let left = game.run().me.bag.len();
+    assert!(left < carried && left > 0, "piece by piece: {left}");
+    game.work(stores, 3.0);
     assert!(game.run().me.bag.is_empty());
     assert!(game.run().coal > coal);
+}
+
+/// Whoever comes in from the cold throws what they carry straight into the fire or a blueprint.
+#[test]
+fn what_is_in_the_bag_is_used_before_the_stores() {
+    let mut game = Game::at_the_halt();
+    let cost = Kind::Workbench.make().cost;
+    let mut run = game.run();
+    run.fire = Fire::burning(20.0);
+    (run.coal, run.wood, run.scrap) = (2, 1, 0);
+    run.me.bag = vec![
+        Loot::Coal,
+        Loot::Wood,
+        Loot::Scrap,
+        Loot::Scrap,
+        Loot::Scrap,
+    ];
+    let bench = run.settle(
+        Kind::Workbench,
+        Place::new(0, 3),
+        Cost {
+            wood: cost.wood - 2,
+            scrap: 0,
+        },
+    );
+    let stove = run.stove().tile;
+    game.put(stove + Vec2::new(0.4, 1.6), FLOOR, true);
+    game.work(stove, 0.05);
+    game.wait(0.4);
+    assert!(!game.run().me.bag.contains(&Loot::Coal));
+    assert_eq!(game.run().coal, 2);
+    game.work(bench.tile(), 2.5);
+    game.wait(0.6);
+    assert!(game.run().has_built(Kind::Workbench));
+    assert!(game.run().me.bag.is_empty() && game.run().wood == 0);
 }
 
 /// Whatever is outlined gives way, also at the end of the arm.

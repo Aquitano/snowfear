@@ -4,11 +4,15 @@
 use bevy::prelude::*;
 
 use crate::{
-    art::{Art, Look},
+    art::{Art, Look, models::FLOOR},
+    controls::{Button, Controls},
     effects::{Banner, Effects, Say, chunks, ring, spray},
+    feed::{Flying, Lands, throw},
     ground::{Ground, Side},
+    interact::{Action, Target},
     iso::{Nudge, Pos},
     learn::Perk,
+    menu::Menu,
     player::Player,
     rival::OnRival,
     run::{Loot, Run},
@@ -508,30 +512,56 @@ fn take(
     }
 }
 
-/// Back in the train the bag empties itself into the stores, one piece after another. Only the numbers
-/// show it.
+/// Holding the left button on the crate at the door empties the bag into the stores, one piece after
+/// another.
 pub fn unload(
+    mut commands: Commands,
     time: Res<Time>,
+    art: Res<Art>,
+    menu: Res<Menu>,
+    controls: Res<Controls>,
     mut run: ResMut<Run>,
-    player: Single<&Player>,
-    mut cues: MessageWriter<By>,
+    player: Single<(&mut Player, &Pos, &Target)>,
+    // Seconds until the next piece, and how many there have been.
     mut next: Local<(f32, u32)>,
 ) {
-    const EVERY: f32 = 0.055;
-    next.0 -= time.delta_secs();
-    if !player.aboard || player.leap.is_some() || run.me.bag.is_empty() {
+    const EVERY: f32 = 0.12;
+    next.0 = (next.0 - time.delta_secs()).max(0.0);
+    let (mut player, pos, target) = player.into_inner();
+    let is_at_it = target.action == Some(Action::Stores)
+        && controls.of(Button::Use).held
+        && player.dazed == 0.0
+        && !menu.is_open();
+    if !is_at_it {
         next.1 = 0;
         return;
     }
+    player.busy = true;
+    player.reach = 0.2;
     if next.0 > 0.0 {
         return;
     }
-    next.0 = EVERY;
-    next.1 += 1;
     run.me.bag.sort();
     let Some(loot) = run.me.bag.pop() else { return };
-    if let Some(stock) = run.stock(loot) {
-        *stock += 1;
-    }
-    cues.write(By(Cue::Counted, 0.8 + 0.055 * next.1.min(18) as f32));
+    *next = (EVERY, next.1 + 1);
+    throw(
+        &mut commands,
+        &art,
+        Flying {
+            loot,
+            from: Pos {
+                tile: pos.tile + player.facing * 0.3,
+                height: pos.height + 18.0,
+            },
+            to: Pos {
+                tile: target.at,
+                height: FLOOR + 12.0,
+            },
+            at: 0.0,
+            seconds: 0.2,
+            lands: Lands::InTheStores,
+            pitch: 0.8 + 0.055 * next.1.min(18) as f32,
+            heat: 0.0,
+        },
+    );
 }

@@ -136,13 +136,11 @@ impl Wish {
     /// it takes.
     pub fn pieces(self, run: &Run) -> [(Loot, u32, u32); 2] {
         let (cost, paid) = (self.cost(run), self.paid(run));
-        let there = |loot: Loot, stored: u32, paid: u32, cost: u32| {
-            let carried = run.me.bag.iter().filter(|other| **other == loot).count() as u32;
-            (loot, (paid + stored + carried).min(cost), cost)
-        };
+        let there =
+            |loot: Loot, paid: u32, cost: u32| (loot, (paid + run.holds(loot)).min(cost), cost);
         [
-            there(Loot::Wood, run.wood, paid.wood, cost.wood),
-            there(Loot::Scrap, run.scrap, paid.scrap, cost.scrap),
+            there(Loot::Wood, paid.wood, cost.wood),
+            there(Loot::Scrap, paid.scrap, cost.scrap),
         ]
     }
 
@@ -261,6 +259,10 @@ pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
         true if run.fire.awake == 0.0 => Some(Action::Stove),
         true if run.me.is_wounded => Some(Action::Stove),
         true if run.is_draughty => Some(Action::Window),
+        // Nobody can know where it goes before they have done it once.
+        true if run.trips == 0 && !run.me.bag.is_empty() || run.is_bag_full() => {
+            Some(Action::Stores)
+        }
         true if is_docked && run.trips == 0 && run.wood + run.scrap == 0 => Some(Action::StepOut),
         false if run.rival.is_beside() && !run.rival.is_last() => Some(Action::Coupling),
         false if is_docked && (is_freezing || run.is_bag_full()) => Some(Action::Board),

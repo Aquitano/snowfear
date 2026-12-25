@@ -433,7 +433,7 @@ impl Run {
         run.rounds = 140;
         run.coal = 16;
         run.lessons = 4;
-        run.settle(Kind::Watchdog, Place::new(3, 8), Kind::Watchdog.make().cost);
+        run.settle(Kind::Watchdog, Place::new(0, 8), Kind::Watchdog.make().cost);
         run.has_won(Compartment::Armoury);
         for recipe in [Recipe::Scattergun, Recipe::Drum] {
             run.finish_recipe(recipe);
@@ -600,6 +600,38 @@ impl Run {
         self.rounds += over;
         self.loose.remove(index);
         self.loose.extend(old);
+        true
+    }
+
+    // What there is.
+
+    /// Pieces of something in the stores.
+    pub fn stored(&self, loot: Loot) -> u32 {
+        match loot {
+            Loot::Coal => self.coal,
+            Loot::Wood => self.wood,
+            Loot::Scrap => self.scrap,
+            Loot::Rounds => self.rounds,
+            _ => 0,
+        }
+    }
+
+    /// The same with those in the bag. All of them can be used.
+    pub fn holds(&self, loot: Loot) -> u32 {
+        let carried = self.me.bag.iter().filter(|other| **other == loot).count() as u32;
+        self.stored(loot) + carried
+    }
+
+    /// Takes one piece for something, first out of the bag. Says whether there was one.
+    pub fn use_up(&mut self, loot: Loot) -> bool {
+        if let Some(index) = self.me.bag.iter().position(|other| *other == loot) {
+            self.me.bag.remove(index);
+            return true;
+        }
+        let Some(stock) = self.stock(loot).filter(|stock| **stock > 0) else {
+            return false;
+        };
+        *stock -= 1;
         true
     }
 

@@ -252,7 +252,7 @@ impl MenuKind {
             MenuKind::Routes => {
                 // Pieces of coal, because they are what somebody can do about it.
                 let (_, needs) = run.fire_for_a_ride();
-                let coal = run.coal;
+                let coal = run.holds(Loot::Coal);
                 match needs {
                     0 => "The fire lasts until there.".into(),
                     _ if coal < needs => format!("TOO SHORT: takes {needs} coal, you have {coal}."),
@@ -276,7 +276,7 @@ impl MenuKind {
 
     /// Whether the note is something to worry about.
     pub fn is_urgent(self, run: &Run) -> bool {
-        self == MenuKind::Routes && run.fire_for_a_ride().1 > run.coal
+        self == MenuKind::Routes && run.fire_for_a_ride().1 > run.holds(Loot::Coal)
     }
 
     pub fn headings(self) -> [&'static str; 3] {

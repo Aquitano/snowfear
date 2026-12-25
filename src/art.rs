@@ -65,6 +65,8 @@ pub enum Look {
     Stove,
     Bunk,
     RouteTable,
+    /// Where the bag is emptied.
+    Stores,
     Workbench,
     /// The side door from inside and from outside. Never drawn, only pointed at.
     Doorstep,
@@ -471,6 +473,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Stove, stove()),
         (Look::Bunk, bunk()),
         (Look::RouteTable, route_table()),
+        (Look::Stores, boiler::stores()),
         (Look::Workbench, workbench()),
         (Look::CarLip, car_lip(true)),
         (Look::LastCarLip, car_lip(false)),

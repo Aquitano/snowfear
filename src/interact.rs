@@ -33,6 +33,8 @@ use crate::{
 pub enum Action {
     Stove,
     RouteTable,
+    /// The crate at the door, into which the bag is emptied.
+    Stores,
     /// Something on which things are made: the workbench, the gun vice and the forge.
     Bench,
     Press,
@@ -147,9 +149,13 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
     let Mouth::Socket(socket) = mouth else {
         return match next {
             Ok(Loot::Coal) => {
-                Prompt::hold(Button::Use, format!("Throw coal in ({} left)", run.coal))
+                let coal = run.holds(Loot::Coal);
+                Prompt::hold(Button::Use, format!("Throw coal in ({coal} left)"))
             }
-            _ => Prompt::hold(Button::Use, format!("Burn wood ({} left)", run.wood)),
+            _ => {
+                let wood = run.holds(Loot::Wood);
+                Prompt::hold(Button::Use, format!("Burn wood ({wood} left)"))
+            }
         };
     };
     let name = match socket {
@@ -238,16 +244,20 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 };
                 label.map(|label| Prompt::press(key, label))
             }
-            Action::Press if run.scrap == 0 => {
+            Action::Press if run.holds(Loot::Scrap) == 0 => {
                 Some(Prompt::refused(key, "Stamp rounds. No scrap left"))
             }
             Action::Press => Some(Prompt::press(
                 key,
                 format!(
                     "Stamp {ROUNDS_PER_SCRAP} rounds from 1 scrap ({} left)",
-                    run.scrap
+                    run.holds(Loot::Scrap)
                 ),
             )),
+            Action::Stores => {
+                let carried = run.me.bag.len();
+                Some(Prompt::hold(key, format!("Empty your bag ({carried})")))
+            }
             Action::StepOut => Some(Prompt::press(key, "Step outside")),
             Action::Plan => Some(Prompt::refused(key, TOO_COLD)),
             Action::Board => Some(Prompt::press(key, "Climb aboard")),
@@ -316,7 +326,7 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
     let socket = match action {
         Action::Stove => {
             let is_free = stove_work(run, item.map(|item| item.id)).is_none();
-            let has_fuel = run.coal + run.wood > 0;
+            let has_fuel = run.holds(Loot::Coal) + run.holds(Loot::Wood) > 0;
             return (is_free && has_fuel && run.can_stoke()).then_some(Mouth::Fire);
         }
         Action::Plan | Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => {
@@ -342,6 +352,7 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Valve => run.fire.pressure > WORTH_VENTING,
         Action::Radiator(car) => car >= run.cars_open,
         Action::RouteTable => matches!(run.journey, Journey::Docked(_)),
+        Action::Stores => !run.me.bag.is_empty(),
         Action::Board | Action::StepOut => run.is_docked() && run.rival.phase.is_none(),
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
@@ -601,8 +612,7 @@ pub fn use_target(
             effects.jolt(1.5);
             say.write(Say::new(format!("{name}: {line}")));
         }
-        Action::Press if run.scrap > 0 => {
-            run.scrap -= 1;
+        Action::Press if run.use_up(Loot::Scrap) => {
             let more = if run.has(Perk::Fingers) { 2 } else { 0 };
             let made = ROUNDS_PER_SCRAP + more;
             run.rounds += made;

@@ -672,6 +672,14 @@ pub static FIXTURES: &[Fixture] = &[
         action: Some(Action::RouteTable),
         tiles: &[(3, 0)],
     },
+    // The corner beside the side door.
+    Fixture {
+        car: 0,
+        look: Look::Stores,
+        at: Pos::new(3.5, 8.5, FLOOR),
+        action: Action::Stores,
+        tiles: &[(3, 8)],
+    },
     on_a_wall(
         0,
         Look::Regulator(Notch::Normal),

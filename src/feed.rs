@@ -52,6 +52,8 @@ pub enum Lands {
     In(Mouth),
     /// What has just been made goes into the hands of the player, wherever they are.
     InTheHands,
+    /// Out of the bag into the crate at the door.
+    InTheStores,
 }
 
 /// A piece on its way through the air.
@@ -128,13 +130,13 @@ fn on_the_way(flying: &Query<&Flying>, mouth: Mouth) -> Cost {
     cost
 }
 
-/// The next piece something takes, if there is one in the stores. The error is what is missing.
+/// The next piece something takes, if there is one in the bag or the stores. The error is what is missing.
 pub fn next_piece(run: &Run, mouth: Mouth, coming: Cost) -> Result<Loot, Option<&'static str>> {
     match mouth {
         // Whatever is no wood counts as scrap on its way, and for the fire that is coal.
         Mouth::Fire if !run.has_room_for_more(coming.scrap, coming.wood) => Err(None),
-        Mouth::Fire if run.coal > 0 => Ok(Loot::Coal),
-        Mouth::Fire if run.wood > 0 => Ok(Loot::Wood),
+        Mouth::Fire if run.holds(Loot::Coal) > 0 => Ok(Loot::Coal),
+        Mouth::Fire if run.holds(Loot::Wood) > 0 => Ok(Loot::Wood),
         Mouth::Fire => Err(Some("No coal left.")),
         Mouth::Socket(socket) => {
             let (cost, paid) = run.project(socket).ok_or(None)?;
@@ -142,8 +144,8 @@ pub fn next_piece(run: &Run, mouth: Mouth, coming: Cost) -> Result<Loot, Option<
             let scrap = cost.scrap.saturating_sub(paid.scrap + coming.scrap);
             match (wood, scrap) {
                 (0, 0) => Err(None),
-                (1.., _) if run.wood > 0 => Ok(Loot::Wood),
-                (_, 1..) if run.scrap > 0 => Ok(Loot::Scrap),
+                (1.., _) if run.holds(Loot::Wood) > 0 => Ok(Loot::Wood),
+                (_, 1..) if run.holds(Loot::Scrap) > 0 => Ok(Loot::Scrap),
                 (1.., 1..) => Err(Some("You need more wood and scrap.")),
                 (1.., _) => Err(Some("You need more wood.")),
                 _ => Err(Some("You need more scrap.")),
@@ -208,9 +210,7 @@ pub fn feed(
     if mouth == Mouth::Fire && *feeding.fuel.get_or_insert(loot) != loot {
         return;
     }
-    if let Some(stock) = run.stock(loot) {
-        *stock -= 1;
-    }
+    run.use_up(loot);
     let share = match mouth {
         Mouth::Fire => run.fire.fuel / run.most_fuel(),
         Mouth::Socket(socket) => run.project(socket).map_or(1.0, |(cost, paid)| {
@@ -324,7 +324,7 @@ pub fn fly(
         let share = piece.at.min(1.0);
         let high = match piece.lands {
             Lands::InTheHands => 34.0,
-            Lands::In(_) => 16.0,
+            Lands::In(_) | Lands::InTheStores => 16.0,
         };
         let arc = (share * std::f32::consts::PI).sin() * high;
         *pos = Pos {
@@ -348,6 +348,13 @@ pub fn fly(
                 let brass = Color::srgb(1.0, 0.8, 0.35);
                 spray(&mut commands, &art, at, Layer::Train, brass, 12);
                 flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 110.0, 1.4, 0.2);
+            }
+            Lands::InTheStores => {
+                if let Some(stock) = run.stock(piece.loot) {
+                    *stock += 1;
+                }
+                cues.write(By(Cue::Counted, piece.pitch));
+                effects.jolt(0.8);
             }
             Lands::In(Mouth::Fire) => {
                 run.stoke(piece.loot == Loot::Coal);

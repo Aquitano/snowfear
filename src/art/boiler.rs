@@ -89,6 +89,30 @@ pub fn steam_valve() -> Model {
     model.outlined()
 }
 
+/// An open box with a place for coal, for boards and for scrap, and a lip that one empties the bag over.
+pub fn stores() -> Model {
+    let planks = textured(WOOD, Texture::Planks(2, 4.0));
+    let coal = [(-3.6, -4.4), (0.4, -5.0), (3.4, -3.4), (-0.8, -2.4)];
+    let mut model = Model::new()
+        .cuboid([-7.0, -7.5, 0.0], [7.0, 7.5, 11.0], planks)
+        .cuboid([-5.8, -6.3, 11.0], [5.8, 6.3, 11.6], plain(COAL))
+        .cuboid([-7.6, -8.0, 10.0], [-5.8, 8.0, 14.0], plain(WOOD))
+        .cuboid([5.8, -8.0, 10.0], [7.6, 8.0, 14.0], plain(WOOD))
+        .cuboid([-7.6, -8.0, 10.0], [7.6, -6.4, 14.0], plain(WOOD))
+        .cuboid([-7.6, 6.4, 10.0], [7.6, 8.0, 14.0], plain(WOOD))
+        .cuboid([-7.8, -8.2, 4.0], [7.8, 8.2, 5.4], STEEL);
+    for (x, y) in coal {
+        model = model.ellipsoid([x, y, 13.0], [2.8, 2.6, 2.6], plain(COAL).grimy(0.0));
+    }
+    model
+        .cuboid([-5.4, 0.2, 11.0], [5.4, 1.6, 17.0], plain(PALE))
+        .cuboid([-4.6, 1.9, 11.0], [5.6, 3.2, 15.4], plain(WOOD))
+        .cylinder([-2.6, 5.0, 12.0], 0, 2.6, 1.6, plain(BRASS))
+        .cylinder([2.0, 4.8, 11.6], 0, 2.9, 1.6, plain(RUST))
+        .shadow([0.0, 0.0], [11.0, 11.0])
+        .outlined()
+}
+
 pub fn fitting(part: Part) -> Model {
     match part {
         Part::Drum => Model::new()
