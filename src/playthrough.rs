@@ -33,7 +33,7 @@ use crate::{
     rival::{Phase, Rival},
     run::{Belonging, Ending, Journey, Loot, Run, Screen, Socket, Toll},
     salvage::{PANEL_WOOD, Panel},
-    station::{Door, Works},
+    station::{Door, Sleeps, Works},
     stops::Stop,
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, new_stranger, spawn_stranger},
     train::{
@@ -2618,9 +2618,10 @@ impl Game {
         ground.way(from, to, false).is_some()
     }
 
-    fn hunters(&mut self) -> usize {
+    /// How many of those who stood around the core are after somebody.
+    fn awake(&mut self) -> usize {
         let world = self.0.world_mut();
-        let mut strangers = world.query::<&Stranger>();
+        let mut strangers = world.query_filtered::<&Stranger, With<Sleeps>>();
         strangers.iter(world).filter(|it| it.is_hunting()).count()
     }
 }
@@ -2650,7 +2651,7 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     let outside = Vec2::new(0.0, 1.2);
 
     game.work_in_there(gate, outside, 3.0);
-    assert_eq!(game.hunters(), 0);
+    assert_eq!(game.awake(), 0);
     let is_shut = |game: &mut Game, works: Works| {
         let world = game.0.world_mut();
         let mut parts = world.query::<(&Action, &Pos)>();
@@ -2684,15 +2685,15 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     assert!(!is_shut(&mut game, hall));
 
     game.run().tries.is_unhurt = false;
-    assert_eq!(game.hunters(), 0, "they do not mind anybody");
+    assert_eq!(game.awake(), 0, "they do not mind anybody");
     game.work_in_there(Works::Core, Vec2::new(-1.6, 0.5), 3.0);
     assert!(game.run().carries_the_core());
     assert!(game.run().me.dose > 8.0, "it burns: {}", game.run().me.dose);
     let whole = game.run().whole_warmth();
     assert!(game.run().max_warmth() < whole);
     game.run().tries.is_unhurt = true;
-    game.wait(1.0);
-    assert!(game.hunters() > 0, "and they wake");
+    game.wait(3.0);
+    assert!(game.awake() > 0, "and they wake");
     // The way home on foot, with a door shut behind.
     let beside = game.part(hall) + Vec2::new(-1.2, 0.0);
     game.put(beside, 0.0, false);

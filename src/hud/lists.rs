@@ -175,7 +175,11 @@ fn spawn_list(commands: &mut Commands, font: &Font, kind: MenuKind, legacy: &Leg
                 })
                 .with_children(|rows| {
                     // The longest lists would not fit otherwise.
-                    let height = if kind.choices().len() > 7 { 17.0 } else { 20.0 };
+                    let height = match kind.choices().len() {
+                        10.. => 15.0,
+                        8.. => 17.0,
+                        _ => 20.0,
+                    };
                     for (index, choice) in kind.choices().iter().enumerate() {
                         spawn_choice(rows, font, index, *choice, height);
                     }

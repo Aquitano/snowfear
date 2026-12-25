@@ -576,7 +576,9 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         }
         if map.is_indoors(column, row) {
             let level = 0.5 + stains * 1.7 + grit * 0.3;
-            return blown(0.63).or(Some(match stop {
+            // The one place with a whole roof.
+            let cover = if stop == Stop::Station { 2.0 } else { 0.63 };
+            return blown(cover).or(Some(match stop {
                 Stop::Post | Stop::Timber => {
                     let gap = y.rem_euclid(5.0) < 1.0;
                     tone(&WOOD, if gap { 0.4 } else { level })

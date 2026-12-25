@@ -161,8 +161,8 @@ const STEEL_HOLDS: f32 = 14.0;
 const BEATS_FROM: f32 = 1.35;
 const BEATS_EVERY: f32 = 0.8;
 /// Seconds after the core is out until the first of them turns round, and between two of them.
-const FIRST_WAKES: f32 = 1.4;
-const NEXT_WAKES: f32 = 0.45;
+const FIRST_WAKES: f32 = 3.0;
+const NEXT_WAKES: f32 = 1.3;
 /// Seconds after which more of them come out of the pit.
 const PIT_OPENS: f32 = 9.0;
 /// How fast somebody walks who has the case in both hands.
@@ -584,17 +584,21 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
         commands.spawn((
             AtStop,
             Lamp { after },
-            shifted(middle(cell)),
+            // Over the heads, not in the faces.
+            Pos {
+                height: 16.0,
+                ..shifted(middle(cell))
+            },
             Layer::NearSide,
             Nudge(1.0),
             art.sprite(Look::HangingLamp),
             Soft,
             Glow {
                 color: LAMP,
-                radius: 150.0,
+                radius: 125.0,
                 power: 0.0,
                 flicker: 0.05,
-                lift: 40.0,
+                lift: 24.0,
                 in_train: false,
                 halo: None,
             },
@@ -1115,9 +1119,9 @@ pub fn show(
             Power::On(since) if since < lamp.after => (LAMP, 0.0),
             Power::On(since) if since < lamp.after + 0.5 => {
                 let is_on = (seconds * 37.0 + lamp.after).sin() > 0.0;
-                (LAMP, if is_on { 0.9 } else { 0.1 })
+                (LAMP, if is_on { 0.7 } else { 0.1 })
             }
-            Power::On(_) => (LAMP, 0.9),
+            Power::On(_) => (LAMP, 0.7),
             Power::Gone(since) if since < 0.7 => (ALARM, 0.0),
             Power::Gone(_) => (ALARM, 0.45 + 0.35 * (seconds * 5.0).sin()),
         };
