@@ -153,32 +153,21 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
             entity.insert((Lever, action));
         }
     }
-
-    // The mouse needs a picture to point at, and the wall that holds the door is cut away.
-    let unseen = |look: Look| {
-        let (sprite, anchor) = art.sprite(look);
-        let color = Color::NONE;
-        (Sprite { color, ..sprite }, anchor)
-    };
-    commands.spawn((
-        crate::InRun,
-        Action::StepOut,
-        Pos::new(TRAIN_WIDTH - 0.1, DOOR_Y, FLOOR),
-        Layer::TrainFront,
-        unseen(Look::Doorstep),
-    ));
-    commands.spawn((
-        crate::InRun,
-        Action::Board,
-        Pos::new(TRAIN_WIDTH + 0.3, DOOR_Y, FLOOR),
-        Layer::TrainFront,
-        Nudge(8.0),
-        unseen(Look::SideDoor),
-    ));
 }
 
 fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
     let start = car_start(car);
+    // The marker points to the door. Space takes the player through it.
+    commands.spawn((
+        crate::InRun,
+        Action::StepOut,
+        Pos::new(TRAIN_WIDTH - 0.1, start + DOOR_Y, FLOOR),
+    ));
+    commands.spawn((
+        crate::InRun,
+        Action::Board,
+        Pos::new(TRAIN_WIDTH + 0.3, start + DOOR_Y, FLOOR),
+    ));
     for y in WINDOWS {
         commands.spawn((
             crate::InRun,

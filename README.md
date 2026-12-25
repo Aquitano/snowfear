@@ -38,12 +38,13 @@ GitHub then builds the game for Windows and for Macs with Apple chips, checks th
 | --- | --- |
 | WASD or arrow keys | Walk |
 | Mouse | Aim |
+| + or - | Make the cursor larger or smaller. You can also click these keys on the Controls page. |
 | E | Use what the pointer is on, or what you stand beside: search, break open, throw in coal or pieces, open, shut, pull. Hold it to go on. In lists it takes the row. |
 | Left button | The weapon in your hand. While you place something, put it down. |
 | Right button | Strike with the bar. While you place something, take it back. |
 | Q | Build: what you put up yourself. With the pointer on something of yours, move it |
 | F | Throw a flare at the pointer |
-| SPACE | Dash. At the side door it goes in and out, and at the open side it jumps over to the other train and back. |
+| SPACE | Dash. At a stop, step in or out through any car’s side door. When the other train pulls alongside, jump across or back from the open side. |
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |
 | TAB | Pack |

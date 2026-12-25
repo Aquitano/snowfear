@@ -23,9 +23,10 @@ use crate::{
     rival::leap_from,
     run::{Ending, Run, Toll},
     sound::{By, Cue, by},
+    station,
     strangers::{EMBERS, Leap, Stranger},
     traces::Treads,
-    train::{CARS, DOOR_Y, TRAIN_WIDTH, car_at},
+    train::{CARS, TRAIN_WIDTH, car_at, side_door},
     view::{Glow, Mood},
 };
 
@@ -267,17 +268,18 @@ pub fn walk(
     // At the open side it goes over to the other train, unless the feet want to go elsewhere.
     let over = leap_from(&run, player.aboard, pos.tile).filter(|to| {
         let outwards = (to.x - pos.tile.x).signum();
-        direction.x * outwards >= 0.0
+        direction == Vec2::ZERO || direction.x * outwards > 0.0
     });
     if let Some(to) = over.filter(|_| dashes) {
         cues.write(by(Cue::Leaps));
         let (from, home) = (pos.tile, !player.aboard);
+        let to = if home { ground.landing(to.y) } else { to };
         leap(&mut player, from, to, home);
         return;
     }
     // The same at the open door of a train that stands.
     let is_hunted = strangers.iter().any(|(other, _)| other.is_hunting());
-    let beyond = Vec2::new(TRAIN_WIDTH + if player.aboard { 0.7 } else { -0.7 }, DOOR_Y);
+    let beyond = side_door(pos.tile.y) + Vec2::X * if player.aboard { 0.7 } else { -0.7 };
     let is_meant = direction.try_normalize().is_none_or(|way| {
         // Whoever dodges beside the door has to run straight at it to go through.
         let straight = way.dot((beyond - pos.tile).normalize_or_zero());
@@ -337,8 +339,7 @@ const AT_THE_DOOR: f32 = 1.4;
 
 /// Whether the train stands and somebody could go in or out from here.
 pub fn is_at_the_door(run: &Run, at: Vec2) -> bool {
-    let door = Vec2::new(TRAIN_WIDTH, DOOR_Y);
-    run.is_docked() && run.rival.phase.is_none() && at.distance(door) < AT_THE_DOOR
+    run.is_docked() && run.rival.phase.is_none() && at.distance(side_door(at.y)) < AT_THE_DOOR
 }
 
 fn go_through_the_door(run: &mut Run, player: &mut Player, pos: &mut Pos) {
@@ -348,7 +349,8 @@ fn go_through_the_door(run: &mut Run, player: &mut Player, pos: &mut Pos) {
     run.me.is_out = !player.aboard;
     player.facing = Vec2::X * outwards;
     let beyond = if player.aboard { -0.6 } else { 0.7 };
-    pos.tile = Vec2::new(TRAIN_WIDTH + beyond, DOOR_Y);
+    // Land in the middle of the free tile, clear of anything on either side of the door.
+    pos.tile = side_door(pos.tile.y) + Vec2::new(beyond, 0.5);
 }
 
 fn leap(player: &mut Player, from: Vec2, to: Vec2, aboard: bool) {
@@ -484,8 +486,10 @@ pub fn pose_player(
             Side::Snow => (FLOOR - (pos.tile.x - TRAIN_WIDTH - 0.4) * 16.0).clamp(0.0, FLOOR),
         };
     }
+    let behind_roof = side == Side::Snow && station::behind_roof(&run, pos.tile);
     layer.set_if_neq(match player.leap {
         Some(_) => Layer::NearSide,
+        None if behind_roof => Layer::Silhouette,
         None => side.layer(),
     });
     let color = match run.warmth_share() {
@@ -495,6 +499,11 @@ pub fn pose_player(
         ..15.0 => Color::srgb(0.76, 0.9, 1.14),
         ..35.0 => Color::srgb(0.86, 0.95, 1.12),
         _ => Color::WHITE,
+    };
+    let color = if behind_roof {
+        color.with_alpha(0.7)
+    } else {
+        color
     };
     let held = run.me.gun();
     let load = run.me.bag.len() as f32 / run.bag_size() as f32;

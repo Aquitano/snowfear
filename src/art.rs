@@ -70,9 +70,6 @@ pub enum Look {
     /// Where the bag is emptied.
     Stores,
     Workbench,
-    /// The side door from inside and from outside. Never drawn, only pointed at.
-    Doorstep,
-    SideDoor,
     CarShell(Compartment),
     CarLip,
     LastCarLip,
@@ -281,6 +278,7 @@ pub enum Look {
     /// The same snow every time, with something different in the middle.
     Snowfield(u8),
     Track,
+    Platform,
     StopGround(Stop),
     Dot,
     /// A flake in a strong wind.
@@ -382,13 +380,7 @@ impl Art {
     /// Pictures without anything on them, for tests.
     #[cfg(test)]
     pub fn blank() -> Self {
-        let flat = [
-            Look::Track,
-            Look::Doorstep,
-            Look::SideDoor,
-            Look::Dot,
-            Look::Streak,
-        ];
+        let flat = [Look::Track, Look::Platform, Look::Dot, Look::Streak];
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
         let crew = Skin::ALL
             .into_iter()
@@ -920,6 +912,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         );
     }
     add(Look::Track, ground(TRACK_WIDTH, chunk, track));
+    add(Look::Platform, stops::paint_platform());
     for seed in 0..3 {
         add(Look::Puff(seed), puff(seed));
         add(Look::Gust(seed), gust(seed));
@@ -934,8 +927,6 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     for piece in crate::station::ROOF {
         add(Look::RoofPiece(piece), crate::station::paint_roof(piece));
     }
-    add(Look::Doorstep, doorstep().draw());
-    add(Look::SideDoor, side_door().draw());
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
     add(Look::Streak, streak());
     for gun in Gun::ALL {

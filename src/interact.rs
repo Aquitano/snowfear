@@ -479,14 +479,20 @@ pub fn pick_target(
         .chain(heaps)
         .filter(|(_, at, action)| is_able && is_on_offer(**action, at.tile, player.aboard, &run))
         .filter(|(.., action)| !(is_hunted && is_page(**action)))
-        .map(|(entity, at, action)| {
+        .filter_map(|(entity, at, action)| {
             let reach = match action {
                 // A window can be behind whatever has been put up since.
                 Action::Plan | Action::Window | Action::Radiator(_) => ARM,
-                Action::Rich | Action::Mate(_) | Action::Mains | Action::Works(_)
+                // A fallen friend or a dropped case can be right against the far side of a wall.
+                Action::Mate(_) | Action::Works(Works::Case)
+                    if !ground.is_clear(pos.tile, at.tile) =>
+                {
+                    return None;
+                }
+                Action::Rich | Action::Mains | Action::Works(_)
                     if ground.is_walled_off(pos.tile, at.tile) =>
                 {
-                    0.0
+                    return None;
                 }
                 _ => REACH,
             };
@@ -496,7 +502,7 @@ pub fn pick_target(
                 .iter()
                 .map(|cell| (cell.as_vec2() + 0.5).distance(pos.tile))
                 .fold(at.tile.distance(pos.tile), f32::min);
-            (entity, at, *action, away, away < reach)
+            Some((entity, at, *action, away, away < reach))
         })
         .collect();
     let is_calm = !strangers.iter().any(|(other, _)| other.is_hunting());

@@ -125,6 +125,14 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
             block([6.0, 8.0], [sill, lintel]);
             let frame = plain(LINEN).grimy(1.0);
             let shard = plain(GLASS).snowed(0.3);
+            // The laboratory is sealed. Keep the panes behind the frames until the roof lifts.
+            if ruin == Ruin::Station {
+                model = model.cuboid(
+                    place(-6.0, -2.0, sill),
+                    place(6.0, -1.0, lintel),
+                    plain(GLASS),
+                );
+            }
             if let Some(paint) = dado {
                 model = model.cuboid(
                     place(-8.0, THICK, 0.0),

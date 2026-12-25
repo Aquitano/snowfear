@@ -282,16 +282,6 @@ pub fn route_table() -> Model {
         .outlined()
 }
 
-/// The floor in front of the side door.
-pub fn doorstep() -> Model {
-    Model::new().cuboid([-14.0, -12.0, 0.0], [7.0, 12.0, 1.0], FRAME)
-}
-
-/// The side door of a car around the place on the platform from which it is used.
-pub fn side_door() -> Model {
-    Model::new().cuboid([1.0, -14.0, -2.0], [4.0, 14.0, 45.0], FRAME)
-}
-
 /// Floor, running gear and the far wall of one car, seen when it is cut open.
 pub fn car_shell(car: Compartment) -> Model {
     let Lining {
