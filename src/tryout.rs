@@ -241,6 +241,10 @@ pub fn try_out(
             }
             Try::Window => run.tries.wants_window = true,
             Try::Haunt => {
+                // In a cold car there is nowhere to hide.
+                if !run.is_burning() {
+                    run.fire = Fire::burning(run.most_fuel());
+                }
                 run.settle_in(|_| false);
                 say.write(Say::new("Something is aboard. Look around."));
             }
