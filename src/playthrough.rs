@@ -1850,7 +1850,7 @@ fn a_lesson_waits_for_the_ride() {
     let mut game = Game::at_the_halt();
     game.clear_the_deck();
     game.put(Vec2::new(2.0, 5.0), FLOOR, true);
-    game.run().lessons = 1;
+    game.run().me.lessons = 1;
     game.wait(3.0);
     assert_eq!(game.open_page(), None, "a stop is for what one does there");
     game.run().fire.fuel = 50.0;
