@@ -27,7 +27,7 @@ mise run play
 ## Release it
 
 ```sh
-git tag v0.2.0 && git push origin v0.2.0
+git tag v0.2.0 -m "What is new" && git push origin v0.2.0
 ```
 
 GitHub then builds the game for Windows and for Macs with Apple chips, checks that both compute the same world, and puts both files on the release page of that tag (`.github/workflows/desktop.yml`).
