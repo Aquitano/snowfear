@@ -1,18 +1,22 @@
 //! What single stops have that no other has, and what one can do with it.
 
-use bevy::prelude::*;
+use bevy::{platform::collections::HashMap, prelude::*, sprite::Anchor};
 
 use crate::{
-    art::Art,
+    art::{Art, Look},
     controls::{Button, Controls},
-    effects::{Effects, Say, spray},
+    effects::{Effects, Say, ring, spray},
     flare::Shunned,
+    ground::{Ground, Side},
     interact::{Action, Target},
-    iso::{Layer, Pos, by_place},
+    iso::{Layer, Nudge, Pos, by_place},
     menu::Menu,
+    party::Party,
     player::Player,
+    run::{Run, Toll},
     sound::{By, Cue, CueAt, by},
-    strangers::Stranger,
+    stops::AtStop,
+    strangers::{Breed, Stranger},
     view::{Glow, Halo},
 };
 
@@ -141,4 +145,207 @@ pub fn burn_floods(
             _ => {}
         }
     }
+}
+
+/// A tile of ice that has carried too much.
+#[derive(Component)]
+pub struct Crack {
+    cell: IVec2,
+    /// At 1 it breaks.
+    strain: f32,
+    stage: u8,
+    /// Seconds until the frost has closed it again, once nobody stands there any more.
+    closes_in: f32,
+    is_hole: bool,
+}
+
+/// Ice carries somebody with so many things in the bag.
+const ICE_CARRIES: usize = 5;
+const CLOSES_AFTER: f32 = 26.0;
+const HOLE_CLOSES_AFTER: f32 = 18.0;
+/// What the water takes, out of the body and out of the bag.
+const WATER_TAKES: f32 = 24.0;
+const SINKS: usize = 3;
+const BRUTE_STRAINS: f32 = 1.3;
+const BRUTE_DROWNS: f32 = 20.0;
+
+/// How much of what a tile can bear somebody uses up in a second. A full bag gets over a tile once
+/// without a stop, and a bag that is a little too heavy a few times.
+fn strain(bag: usize) -> f32 {
+    match bag.saturating_sub(ICE_CARRIES) {
+        0 => 0.0,
+        over => 0.5 + 0.25 * over as f32,
+    }
+}
+
+/// The ice of a lake cracks under a heavy bag, and under the heaviest of them too.
+pub fn bear_weight(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    party: Res<Party>,
+    mut ground: ResMut<Ground>,
+    mut run: ResMut<Run>,
+    mut effects: ResMut<Effects>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<CueAt>,
+    mut players: Query<(&mut Player, &mut Pos), Without<Crack>>,
+    mut strangers: Query<(&mut Stranger, &Pos), (Without<Crack>, Without<Player>)>,
+    mut cracks: Query<(Entity, &mut Crack, &mut Sprite, &mut Anchor)>,
+    mut has_warned: Local<[bool; 2]>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    if ground.ice.is_empty() || !run.is_docked() {
+        *has_warned = [false; 2];
+        return;
+    }
+    let turn = run.turn();
+    let mut weights = HashMap::<IVec2, f32>::default();
+    let mut press = |cell: IVec2, strain: f32| {
+        if strain > 0.0 && ground.ice.contains(&cell) {
+            *weights.entry(cell).or_default() += strain * dt;
+        }
+    };
+    let mut people: Vec<_> = players.iter_mut().collect();
+    people.sort_by_key(|(player, _)| player.who);
+    for (player, at) in &people {
+        run.turn_to(player.who);
+        if !player.aboard && run.me.fallen.is_none() {
+            press(cell_of(at), strain(run.me.bag.len()));
+        }
+    }
+    for (other, at) in &strangers {
+        if other.breed == Breed::Brute && !other.aboard {
+            press(cell_of(at), BRUTE_STRAINS);
+        }
+    }
+    let mut broken = Vec::new();
+    for (entity, mut crack, mut sprite, mut anchor) in &mut cracks {
+        match weights.remove(&crack.cell) {
+            Some(weight) if !crack.is_hole => {
+                crack.strain += weight;
+                crack.closes_in = CLOSES_AFTER;
+            }
+            _ => crack.closes_in -= dt,
+        }
+        if crack.closes_in <= 0.0 {
+            if crack.is_hole {
+                ground.unblock(crack.cell);
+            }
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if crack.is_hole {
+            continue;
+        }
+        let tile = middle(crack.cell);
+        if crack.strain >= 1.0 {
+            crack.is_hole = true;
+            crack.closes_in = HOLE_CLOSES_AFTER;
+            ground.outside_blocked.insert(crack.cell);
+            art.repaint(Look::IceHole, Color::WHITE, &mut sprite, &mut anchor);
+            broken.push(crack.cell);
+            continue;
+        }
+        let stage = (crack.strain * 3.0) as u8;
+        if stage > crack.stage {
+            crack.stage = stage;
+            art.repaint(
+                Look::IceCrack(stage),
+                Color::WHITE,
+                &mut sprite,
+                &mut anchor,
+            );
+            cues.write(CueAt {
+                cue: Cue::IceCracks,
+                tile,
+            });
+        }
+    }
+    for (cell, weight) in weights {
+        let tile = middle(cell);
+        commands.spawn((
+            crate::InRun,
+            AtStop,
+            Crack {
+                cell,
+                strain: weight,
+                stage: 0,
+                closes_in: CLOSES_AFTER,
+                is_hole: false,
+            },
+            Pos { tile, height: 0.0 },
+            Layer::Ground,
+            Nudge(32.2),
+            art.sprite(Look::IceCrack(0)),
+        ));
+        cues.write(CueAt {
+            cue: Cue::IceCracks,
+            tile,
+        });
+    }
+    for cell in &broken {
+        let at = Pos {
+            tile: middle(*cell),
+            height: 0.0,
+        };
+        let water = Color::srgb(0.5, 0.72, 0.8);
+        spray(&mut commands, &art, at, Side::Snow.layer(), water, 34);
+        ring(&mut commands, &art, at, Side::Snow.layer(), water, 1.6);
+        cues.write(CueAt {
+            cue: Cue::IceBreaks,
+            tile: at.tile,
+        });
+        for (mut other, there) in &mut strangers {
+            if cell_of(there) == *cell && !other.aboard {
+                other.hurt(BRUTE_DROWNS, Vec2::ZERO, true);
+            }
+        }
+    }
+    for (player, at) in &mut people {
+        run.turn_to(player.who);
+        let is_here = run.turn() == party.me;
+        let cell = cell_of(at);
+        if player.aboard || run.me.fallen.is_some() {
+            continue;
+        }
+        if broken.contains(&cell) {
+            // Back onto what they came from.
+            let behind = at.tile - player.feet * 0.6;
+            let around = crate::ground::within_reach(cell, |other| {
+                (other - cell).abs().max_element() <= 2 && ground.is_open(other, false)
+            });
+            let edge = around.into_iter().skip(1).map(middle).min_by(|a, b| {
+                a.distance_squared(behind)
+                    .total_cmp(&b.distance_squared(behind))
+            });
+            at.tile = edge.unwrap_or(at.tile);
+            player.dash = None;
+            player.dazed = player.dazed.max(0.7);
+            run.lose(WATER_TAKES, Toll::Cold);
+            let stays = run.me.bag.len().saturating_sub(SINKS);
+            run.me.bag.truncate(stays);
+            if is_here {
+                effects.jolt(9.0);
+                say.write(Say::new("Black water. A part of your load is gone."));
+            }
+        } else if !has_warned[player.who]
+            && ground.ice.contains(&cell)
+            && strain(run.me.bag.len()) > 0.0
+        {
+            has_warned[player.who] = true;
+            if is_here {
+                say.write(Say::new("The ice cracks. Your bag is too heavy for it."));
+            }
+        }
+    }
+    run.turn_to(turn);
+}
+
+fn cell_of(at: &Pos) -> IVec2 {
+    at.tile.floor().as_ivec2()
+}
+
+fn middle(cell: IVec2) -> Vec2 {
+    cell.as_vec2() + 0.5
 }

@@ -48,3 +48,46 @@ fn nobody_stays_in_the_floodlight_until_it_goes_out() {
     game.use_outside(Action::Mains, 1.1);
     assert_eq!(lights(&mut game).len(), 4, "it can be thrown again");
 }
+
+fn on_the_ice(load: usize) -> (Game, Vec2) {
+    let mut game = Game::at_a_new_stop(Stop::Lake);
+    game.clear_the_deck();
+    game.run().me.bag = vec![Loot::Coal; load];
+    let ice = game.0.world().resource::<Ground>().ice.clone();
+    // In the middle of the lake.
+    let cell = IVec2::new(16, 7);
+    assert!((-1..=1).all(|x| (-1..=1).all(|y| ice.contains(&(cell + IVec2::new(x, y))))));
+    let at = cell.as_vec2() + 0.5;
+    game.put(at, 0.0, false);
+    (game, at)
+}
+
+#[test]
+fn ice_carries_a_light_bag_and_breaks_under_a_full_one_that_stays() {
+    let (mut game, at) = on_the_ice(5);
+    game.wait(6.0);
+    assert_eq!((game.place(), game.run().me.bag.len()), (at, 5));
+
+    let (mut game, at) = on_the_ice(10);
+    game.wait(3.0);
+    let is_open = |game: &Game, at: Vec2| {
+        let ground = game.0.world().resource::<Ground>();
+        ground.is_open(at.floor().as_ivec2(), false)
+    };
+    assert!(!is_open(&game, at), "a hole");
+    let out = game.place();
+    assert!(is_open(&game, out) && out.distance(at) < 3.0, "{out}");
+    assert!(game.run().me.bag.len() < 10);
+    game.run().me.bag.clear();
+    game.wait(20.0);
+    assert!(is_open(&game, at), "it has frozen over");
+}
+
+#[test]
+fn a_full_bag_gets_over_the_ice_once_if_it_does_not_stop() {
+    let (mut game, at) = on_the_ice(10);
+    game.hold(KeyCode::KeyS, 1.2);
+    let over = game.place().distance(at);
+    assert!(over > 2.0, "{over}");
+    assert_eq!(game.run().me.bag.len(), 10);
+}

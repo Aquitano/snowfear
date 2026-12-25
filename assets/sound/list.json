@@ -526,6 +526,18 @@
   },
   {
    "sound": {
+    "Cue": "IceCracks"
+   },
+   "name": "ice_cracks",
+   "files": [
+    "far_ice_1.flac"
+   ],
+   "loop": false,
+   "volume": 1.4,
+   "heard": "The ice of the lake gives a little, right under the feet."
+  },
+  {
+   "sound": {
     "Cue": "Stamps"
    },
    "name": "stamps",

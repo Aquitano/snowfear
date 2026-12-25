@@ -1,8 +1,10 @@
 //! What single stops have that no other has.
 
+use bevy::prelude::*;
+
 use super::{
     palette::*,
-    raster::{Model, Texture, cut, plain, textured},
+    raster::{self, Model, Texture, cut, plain, textured, tone},
     wilds::{CONCRETE, DRIFTED, STEEL, banked},
 };
 
@@ -182,4 +184,169 @@ pub fn rock_face(seed: u8) -> Model {
         model = model.capsule([x, 19.0, top], [x + 0.5, 22.0, top - 18.0], 1.6, ice);
     }
     banked(model, [40.0, 24.0])
+}
+
+/// The bow, with the anchor still up. It points at the track.
+pub fn ship_bow() -> Model {
+    let plates = textured(HULL, Texture::Plates(14.0, 12.0))
+        .grimy(1.0)
+        .rusty(0.75)
+        .snowed(0.25);
+    let keel = textured(RED, Texture::Flaking(RUST)).grimy(1.0).snowed(0.2);
+    let wedge = |min: [f32; 3], max: [f32; 3], lean: f32, material| {
+        let sides = [
+            cut([-1.0, 1.0, lean], [min[0], 0.0, max[2]]),
+            cut([-1.0, -1.0, lean], [min[0], 0.0, max[2]]),
+        ];
+        Model::new().carved(min, max, &sides, material)
+    };
+    let mut model = wedge([-34.0, -24.0, 14.0], [24.0, 24.0, 66.0], -0.35, plates);
+    model = model
+        .carved(
+            [-22.0, -22.0, 0.0],
+            [24.0, 22.0, 14.0],
+            &[
+                cut([-1.0, 1.0, -0.35], [-16.0, 0.0, 14.0]),
+                cut([-1.0, -1.0, -0.35], [-16.0, 0.0, 14.0]),
+            ],
+            keel,
+        )
+        .capsule(
+            [-32.0, 0.0, 66.0],
+            [24.0, 24.0, 68.0],
+            1.4,
+            STEEL.snowed(0.9),
+        )
+        .capsule(
+            [-32.0, 0.0, 66.0],
+            [24.0, -24.0, 68.0],
+            1.4,
+            STEEL.snowed(0.9),
+        )
+        .capsule([-6.0, 23.0, 52.0], [-6.0, 25.0, 36.0], 1.6, STEEL)
+        .capsule([-12.0, 21.0, 38.0], [0.0, 27.0, 38.0], 1.6, STEEL)
+        .capsule([-30.0, 0.0, 66.0], [-36.0, 0.0, 88.0], 0.8, STEEL);
+    model
+        .ellipsoid([-14.0, 16.0, 0.0], [26.0, 10.0, 9.0], DRIFTED)
+        .ellipsoid([10.0, 24.0, 0.0], [18.0, 9.0, 7.0], DRIFTED)
+}
+
+/// Wheelhouse and funnel, high above the hold.
+pub fn ship_bridge() -> Model {
+    let side = textured(HULL, Texture::Plates(14.0, 12.0))
+        .grimy(1.0)
+        .rusty(0.75)
+        .snowed(0.25);
+    let white = textured(PALE, Texture::Flaking(RUST))
+        .grimy(1.0)
+        .rusty(0.5)
+        .snowed(0.3);
+    let glass = plain(GLASS).snowed(0.4);
+    let mut model = Model::new()
+        .cuboid([-44.0, -18.0, 0.0], [44.0, 18.0, 58.0], side)
+        .cuboid([-46.0, -20.0, 58.0], [46.0, 20.0, 61.0], STEEL.snowed(0.9))
+        .cuboid([-34.0, -15.0, 61.0], [30.0, 15.0, 86.0], white)
+        .cuboid([-37.0, -18.0, 86.0], [32.0, 18.0, 89.0], STEEL.snowed(0.9))
+        .cuboid([-30.0, -13.0, 89.0], [6.0, 13.0, 112.0], white)
+        .cuboid([-33.0, -16.0, 112.0], [9.0, 16.0, 115.0], STEEL.snowed(1.0))
+        .cylinder(
+            [20.0, 0.0, 89.0],
+            2,
+            9.0,
+            44.0,
+            textured(RED, Texture::Flaking(IRON)).grimy(1.0).snowed(0.1),
+        )
+        .cylinder([20.0, 0.0, 118.0], 2, 9.4, 8.0, plain(LINEN).grimy(1.0))
+        .cylinder([20.0, 0.0, 133.0], 2, 9.6, 2.0, plain(COAL));
+    for index in 0..4 {
+        let x = -28.0 + index as f32 * 8.6;
+        model = model.cuboid([x, 13.0, 97.0], [x + 6.6, 13.5, 107.0], glass);
+    }
+    for index in 0..5 {
+        let x = -28.0 + index as f32 * 12.0;
+        model = model.cylinder([x, 15.0, 74.0], 1, 3.2, 0.6, glass);
+    }
+    for x in [-45.0, -30.0, -15.0, 0.0, 15.0, 30.0, 45.0] {
+        model = model.capsule([x, 19.0, 61.0], [x, 19.0, 70.0], 0.6, STEEL);
+    }
+    model
+        .capsule(
+            [-45.0, 19.0, 70.0],
+            [45.0, 19.0, 70.0],
+            0.8,
+            STEEL.snowed(0.8),
+        )
+        .capsule([-12.0, 0.0, 115.0], [-12.0, 0.0, 146.0], 1.0, STEEL)
+}
+
+/// The mast over the hold, with the derrick that nobody has swung in.
+pub fn ship_mast() -> Model {
+    let mut model = Model::new()
+        .cylinder(
+            [0.0, 0.0, 0.0],
+            2,
+            2.6,
+            138.0,
+            plain(OCHRE).grimy(1.0).rusty(0.5),
+        )
+        .capsule([0.0, 0.0, 62.0], [44.0, 6.0, 104.0], 1.6, STEEL)
+        .capsule([0.0, 0.0, 128.0], [44.0, 6.0, 104.0], 0.5, plain(COAL))
+        .capsule([44.0, 6.0, 104.0], [44.0, 6.0, 78.0], 0.5, plain(COAL))
+        .capsule(
+            [0.0, -14.0, 118.0],
+            [0.0, 14.0, 118.0],
+            1.2,
+            STEEL.snowed(0.8),
+        );
+    for side in [-1.0, 1.0] {
+        model = model.capsule(
+            [0.0, 0.0, 130.0],
+            [-34.0, 12.0 * side, 58.0],
+            0.4,
+            plain(COAL),
+        );
+    }
+    model
+}
+
+/// Lines that run out from under the feet, more of them with every stage.
+pub fn ice_crack(stage: u8) -> (Image, Vec2) {
+    const SIDE: f32 = 26.0;
+    let (image, origin) = raster::ground(SIDE, SIDE, |x, y| {
+        let from = Vec2::new(x, y) - SIDE / 2.0;
+        let away = from.length();
+        let turn = from.to_angle() + raster::smooth_noise(away / 4.0, 5.0) * 1.1;
+        let rays = 3 + 2 * stage as i32;
+        let share = (turn / std::f32::consts::TAU).rem_euclid(1.0) * rays as f32;
+        let ray = share as i32;
+        let long = (0.5 + 0.5 * raster::noise(ray, stage as i32)) * (5.0 + 2.8 * stage as f32);
+        let is_ray = away < long && (share.fract() - 0.5).abs() * away / rays as f32 * 6.3 < 0.62;
+        let is_ring = stage > 0 && (away - 3.4 * stage as f32 - share.fract() * 2.0).abs() < 0.6;
+        match (is_ray, is_ring && raster::noise(ray, 40) > 0.35) {
+            (true, _) => Some(tone(&ICE, 3.5)),
+            (_, true) => Some(tone(&ICE, 3.0)),
+            _ => None,
+        }
+    });
+    (image, origin + Vec2::new(0.0, SIDE / 2.0))
+}
+
+/// Open water with floes at its edge.
+pub fn ice_hole() -> (Image, Vec2) {
+    const SIDE: f32 = 28.0;
+    let (image, origin) = raster::ground(SIDE, SIDE, |x, y| {
+        let from = Vec2::new(x, y) - SIDE / 2.0;
+        let edge = 9.0 + raster::smooth_noise(from.to_angle() * 2.2 + 9.0, 2.0) * 5.0;
+        let floe = raster::noise((x / 4.0) as i32, (y / 4.0) as i32) > 0.8;
+        match from.length() {
+            away if away > edge => None,
+            away if away > edge - 1.6 => Some(tone(&ICE, 3.6)),
+            away if away > edge - 4.0 && floe => Some(tone(&ICE, 2.6)),
+            _ => Some(tone(
+                &GLASS,
+                0.6 + raster::noise(x as i32 / 3, y as i32) * 0.5,
+            )),
+        }
+    });
+    (image, origin + Vec2::new(0.0, SIDE / 2.0))
 }

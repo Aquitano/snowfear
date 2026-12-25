@@ -24,7 +24,7 @@ use crate::{
     sky::{Sky, daylight},
     sound::{By, Cue, by},
     steps,
-    stops::{AtStop, SHOWS_FLARES_AT, Stop, indoors, spawn_stop},
+    stops::{AtStop, SHOWS_FLARES_AT, Stop, ice_of, indoors, spawn_stop},
     train::{CAR_PITCH, CARS},
     turns::Other,
     view::{Focus, Mood, Outlook, TITLE_VIEW},
@@ -194,6 +194,7 @@ pub fn travel(
             if ahead < STOP_APPEARS_AT && ground.stop.is_none() {
                 motion.stop_offset = -ahead;
                 ground.indoors = indoors(to);
+                ground.ice = ice_of(to);
                 let (blocked, cover) = spawn_stop(&mut commands, &art, &mut run, to, -ahead);
                 (ground.outside_blocked, ground.cover) = (blocked, cover);
                 ground.stop = Some(to);

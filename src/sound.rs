@@ -63,6 +63,8 @@ pub enum Cue {
     RadiatorFills,
     /// A whole car thaws.
     IceBreaks,
+    /// The ice of a lake under somebody.
+    IceCracks,
     /// Sitting down to rest.
     Rests,
     /// The press.

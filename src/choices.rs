@@ -86,6 +86,7 @@ impl MenuKind {
                 Choice::Try(Try::Stop(Stop::Yard)),
                 Choice::Try(Try::Stop(Stop::Timber)),
                 Choice::Try(Try::Stop(Stop::Signals)),
+                Choice::Try(Try::Stop(Stop::Lake)),
                 Choice::Try(Try::Further),
                 Choice::Back,
             ],

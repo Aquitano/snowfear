@@ -53,6 +53,8 @@ pub struct Ground {
     pub outside_blocked: HashSet<IVec2>,
     /// Tiles of the stop with a floor and walls around them.
     pub indoors: HashSet<IVec2>,
+    /// Tiles that only bear somebody who carries little.
+    pub ice: HashSet<IVec2>,
     /// The walls and trucks of the stop.
     pub cover: HashSet<IVec2>,
     pub stop: Option<Stop>,
