@@ -1,0 +1,41 @@
+# Two on the train
+
+## How to play together
+
+Both need the desktop version, and the same one. One of you chooses "With a friend" and "Invite a friend". The game copies a code, which you send to your friend. They copy it and choose "Join a friend". When the title says that your friend is here, either of you begins.
+
+The code is a secret for one evening: whoever has it first is your friend. There is no account and no server of ours. The two computers look for a straight way to each other, and where there is none, a public relay passes on what it cannot read.
+
+## The rules
+
+- Warmth, wounds, bag, flares, loaded guns and pages belong to each of you alone.
+- The train, the stores, the fire, levels and recipes belong to both. Nothing costs more than it does alone. A gun that is made is there for both. When there is something to learn, both see the cards, and whoever takes one takes it for both.
+- Whoever has no warmth left falls and lies there. Creatures leave them alone. The other one pulls them up: go there and hold the left button for a moment. It costs the helper 12 warmth. The round is over when both are down.
+- The train leaves a stop only when both are aboard.
+- If one of you is still on the other train when the tracks split, they end up at your side door and have to be pulled up. If both are over there, both are carried off.
+- There is more company: about half as many again on the other train and out of the white, and a few more at each stop.
+- The world only stands still while both of you have a page open that stops it.
+- If one of you closes the game, the round is over. What you remember of rounds alone comes back unchanged.
+
+## How it works
+
+Both computers run the whole game and tell each other nothing but keys, buttons and where the pointer is, in eighths of a pixel. A step happens when both know what the other one does in it. A key counts a few steps after it was pressed, at least 3, which is a twentieth of a second. Once a second they compare what their worlds add up to, and part if it differs.
+
+Most rules know only one player. They run once for each of the two, one after the other (`src/turns.rs`). While it is somebody's turn, their person is `run.me`, their `Controls`, `Menu`, `Aim` and `Feeding` lie in the usual resources, and `Single<&Player>` finds them, because the other one is `Away`.
+
+When you add a rule:
+
+- If it is about one player, put it into one of the `each(...)` lists in `src/main.rs` and write it as if there was only one.
+- Otherwise put it straight into `Step`. There are two players then, so ask with a `Query`, and call `run.turn_to(who)` before you touch `run.me`. Turn back at the end.
+- It takes its time from the step, reads `Controls`, and draws lots from `Run::rng` or `Chance`.
+- It must not depend on the order in which a query gives its entities, nor on the number of an entity. Sort with `by_place`.
+- It must not depend on the player at this computer. `Own`, `Focus`, the window and `Effects::here` are for the picture and the sound.
+- For `exp`, `sin` and the like use `bevy::math::ops`. The ones of the standard library differ from system to system.
+
+The test `two_computers_stay_in_the_same_world` looks for mistakes in that with random keys, different frame rates, a slow line and one computer that has played alone before.
+
+To try it on one computer, open the game twice. `SNOWFEAR_RELAYS` names the address of another list of relays. Both computers need it then.
+
+## What is not in here
+
+The old sledge, kits, things that belong to one of you, and the passenger. The opening, which shows somebody who is alone. Coming back into a round. More than two. Playing from a browser.

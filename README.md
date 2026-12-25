@@ -6,7 +6,7 @@ Created in [T3 Code](https://t3.codes).
 
 You drive an old train across a frozen country. One coal fire gives it warmth, speed and power. You choose a stop, go out into the cold, break things open, fight, carry home what you find, and build the next machine or weapon with it. Now and then another train finds you.
 
-This is a playable prototype for one person with mouse and keyboard. A round lasts 20 to 30 minutes by design, which nobody has measured yet. When you die, the round is over, and the next one remembers who you were. Read [docs/playtest.md](docs/playtest.md) only after your first round, because it gives away what happens.
+This is a playable prototype for one person with mouse and keyboard, or for two who each sit at their own computer. [docs/coop.md](docs/coop.md) says how that goes. A round lasts 20 to 30 minutes by design, which nobody has measured yet. When you die, the round is over, and the next one remembers who you were. Read [docs/playtest.md](docs/playtest.md) only after your first round, because it gives away what happens.
 
 ## Run it
 
