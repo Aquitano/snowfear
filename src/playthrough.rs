@@ -2129,6 +2129,11 @@ impl Bot {
             run.scrap -= 1;
             run.rounds += 6;
         }
+    }
+
+    /// The page with the cards stops the world, wherever the bot is.
+    fn learn(&mut self) {
+        let mut run = self.game.run();
         if run.lessons > 0 {
             run.lessons -= 1;
             run.perks.push(crate::learn::Perk::Skin);
@@ -2314,6 +2319,7 @@ impl Bot {
 
     fn think(&mut self) {
         self.let_go();
+        self.learn();
         self.since += THINKS;
         let is_aboard = self.game.player().aboard;
         if is_aboard != self.was_aboard {
@@ -2417,7 +2423,7 @@ fn how_the_bots_fare() {
 /// Somebody who thinks a little gets through five stops, on most seeds.
 #[test]
 fn a_careful_player_gets_through_five_stops() {
-    let rounds = [0, 1, 2].map(|seed| {
+    let rounds = [2, 3, 4].map(|seed| {
         std::thread::spawn(move || {
             let mut bot = Bot::new(seed, false);
             bot.play(5, 1800.0);

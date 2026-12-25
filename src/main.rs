@@ -303,7 +303,7 @@ fn lay_out_steps(app: &mut App) {
         .add_systems(
             Step,
             (
-                (intro::play, hands).chain(),
+                (intro::play, hands, journey::agree_to_rest).chain(),
                 (feed::fly, feed::finish, feed::show_off, arms).chain(),
                 (
                     flare::burn_flares,

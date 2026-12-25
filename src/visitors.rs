@@ -100,7 +100,7 @@ impl Run {
     fn next_visitors(&mut self) -> Vec<Breed> {
         let hard = self.trips.min(5);
         let waves = self.visitors.waves;
-        let budget = 2 + hard + waves * (2 + hard) / 2;
+        let budget = self.for_two(2 + hard + waves * (2 + hard) / 2);
         let kinds = [Breed::Crawler, Breed::Walker, Breed::Brute];
         let open = if waves < BRUTES_FROM { 2 } else { 3 };
         spend(&mut self.rng, budget, &kinds[..open])

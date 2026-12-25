@@ -6,7 +6,7 @@ use std::time::Duration;
 use bevy::{ecs::schedule::ScheduleLabel, prelude::*};
 
 use crate::{
-    controls::{Controls, Fingers},
+    controls::{Controls, Deeds, Fingers},
     effects::Effects,
     menu::Menu,
     party::Party,
@@ -53,54 +53,74 @@ pub fn run_steps(world: &mut World) {
         clock.owed += passed.as_secs_f64() * pace;
         let length = LENGTH.as_secs_f64();
         let mut early = EARLY;
-        for taken in 0..MOST_AT_REST {
+        let mut taken = 0;
+        while taken < MOST_AT_REST {
             let is_resting = world.resource::<Run>().is_resting;
             if taken >= MOST_PER_FRAME && !is_resting {
                 break;
             }
-            let costs = length / f64::from(if is_resting { RESTS_FAST } else { 1 });
+            // No line brings the keys for so many steps in time, so while two rest each key counts for
+            // all the steps that would be one otherwise.
+            let at_once = match is_resting && world.resource::<Party>().is_together() {
+                true => RESTS_FAST,
+                false => 1,
+            };
+            let speed = if is_resting { RESTS_FAST } else { 1 };
+            let costs = length * f64::from(at_once) / f64::from(speed);
             if clock.owed < costs - early.min(costs / 2.0) {
                 return;
             }
             let deeds = world.resource_scope(|world, mut party: Mut<Party>| {
                 party.next(|| world.resource_mut::<Fingers>().take())
             });
-            let Some([first, second]) = deeds else {
+            let Some(deeds) = deeds else {
                 break;
             };
             early = 0.0;
             clock.owed -= costs;
-            sit_down(world, 0);
-            let mut controls = world.resource_mut::<Controls>();
-            *controls = controls.next(first);
-            let mut other = world.resource_mut::<Other>();
-            other.controls = other.controls.next(second);
-            // One of two reads while the other one goes on.
-            let has_company = world.resource::<Run>().players() > 1;
-            let is_paused = world.resource::<Menu>().stops_the_world()
-                && (!has_company || world.resource::<Other>().menu.stops_the_world());
-            // A heavy blow holds everything still for a moment.
-            let here = world.resource::<Party>().me;
-            let mut effects = world.resource_mut::<Effects>();
-            effects.here = here;
-            let is_frozen = effects.freeze > 0;
-            effects.freeze = effects.freeze.saturating_sub(1);
-            clock.time.advance_by(if is_paused || is_frozen {
-                Duration::ZERO
-            } else {
-                LENGTH
-            });
-            // The picture does not flicker or shake either.
-            let mut pictures = world.resource_mut::<Time<Virtual>>();
-            match is_paused {
-                true => pictures.pause(),
-                false => pictures.unpause(),
+            taken += at_once;
+            take_step(world, &mut clock.time, deeds);
+            for _ in 1..at_once {
+                // Whoever gets up is awake at once.
+                if !world.resource::<Run>().is_resting {
+                    break;
+                }
+                take_step(world, &mut clock.time, deeds);
             }
-            step(world, clock.time);
             world.resource_scope(|world, mut party: Mut<Party>| party.compare(world));
         }
         clock.owed = clock.owed.min(length);
     });
+}
+
+fn take_step(world: &mut World, time: &mut Time, [first, second]: [Deeds; 2]) {
+    sit_down(world, 0);
+    let mut controls = world.resource_mut::<Controls>();
+    *controls = controls.next(first);
+    let mut other = world.resource_mut::<Other>();
+    other.controls = other.controls.next(second);
+    // One of two reads while the other one goes on.
+    let has_company = world.resource::<Run>().players() > 1;
+    let is_paused = world.resource::<Menu>().stops_the_world()
+        && (!has_company || world.resource::<Other>().menu.stops_the_world());
+    // A heavy blow holds everything still for a moment.
+    let here = world.resource::<Party>().me;
+    let mut effects = world.resource_mut::<Effects>();
+    effects.here = here;
+    let is_frozen = effects.freeze > 0;
+    effects.freeze = effects.freeze.saturating_sub(1);
+    time.advance_by(if is_paused || is_frozen {
+        Duration::ZERO
+    } else {
+        LENGTH
+    });
+    // The picture does not flicker or shake either.
+    let mut pictures = world.resource_mut::<Time<Virtual>>();
+    match is_paused {
+        true => pictures.pause(),
+        false => pictures.unpause(),
+    }
+    step(world, *time);
 }
 
 fn step(world: &mut World, time: Time) {

@@ -12,15 +12,17 @@ The code is a secret for one evening: whoever has it first is your friend. There
 - The train, the stores, the fire, levels and recipes belong to both. Nothing costs more than it does alone. A gun that is made is there for both. When there is something to learn, both see the cards, and whoever takes one takes it for both.
 - Whoever has no warmth left falls and lies there. Creatures leave them alone. The other one pulls them up: go there and hold the left button for a moment. It costs the helper 12 warmth. The round is over when both are down.
 - The sickbed gives each of you one more chance a ride, as it does alone.
-- The train leaves a stop only when both are aboard.
+- The train leaves a stop only when both are aboard, by the route table and by the lever.
+- Time on a ride runs faster only while both of you rest. One who gets up is enough to end it.
+- Each of you empties your own bag, and uses what is in it first. The train only counts as out of coal when neither of you has any.
 - If one of you is still on the other train when the tracks split, they end up at your side door and have to be pulled up. If both are over there, both are carried off.
-- There is more company: about half as many again on the other train and out of the white, and a few more at each stop.
+- There is more company: about half as many again on the other train and among the visitors, and a few more at each stop.
 - The world only stands still while both of you have a page open that stops it.
 - If one of you closes the game, the round is over. What you remember of rounds alone comes back unchanged.
 
 ## How it works
 
-Both computers run the whole game and tell each other nothing but keys, buttons and where the pointer is, in eighths of a pixel. A step happens when both know what the other one does in it. A key counts a few steps after it was pressed, at least 3, which is a twentieth of a second. Once a second they compare what their worlds add up to, and part if it differs.
+Both computers run the whole game and tell each other nothing but keys, buttons and where the pointer is, in eighths of a pixel. A step happens when both know what the other one does in it. A key counts a few steps after it was pressed, at least 3, which is a twentieth of a second. While both rest, a key counts for eight steps, because no line is fast enough for one each. Once a second they compare what their worlds add up to, and part if it differs.
 
 Most rules know only one player. They run once for each of the two, one after the other (`src/turns.rs`). While it is somebody's turn, their person is `run.me`, their `Controls`, `Menu`, `Aim` and `Feeding` lie in the usual resources, and `Single<&Player>` finds them, because the other one is `Away`.
 

@@ -203,6 +203,9 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 },
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
+            Action::Lever if run.waits_for_mate() => {
+                Some(Prompt::refused(key, "Your friend is still outside"))
+            }
             Action::Lever => Some(match (run.lever_price(), run.holds(Loot::Coal)) {
                 _ if !run.can_drive_off() => {
                     Prompt::refused(key, "Drive off at once. Nothing burns")

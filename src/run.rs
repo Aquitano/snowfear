@@ -933,7 +933,7 @@ impl Run {
             };
             self.goal.get_or_insert(Wish::Build(kind));
         }
-        self.warm(0.0);
+        self.for_each(|run| run.warm(0.0));
         true
     }
 

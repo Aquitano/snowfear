@@ -16,6 +16,7 @@ use crate::{
     iso::Pos,
     menu::{Menu, MenuKind},
     own::Own,
+    party::Party,
     player::Player,
     ride::Ride,
     rival::OnRival,
@@ -283,12 +284,12 @@ pub fn why_no_rest(run: &Run, player: &Player) -> Option<&'static str> {
     })
 }
 
-/// Sitting down at the route table under way, and getting up again. Time runs faster while everybody
-/// rests, until the stop comes or something happens.
+/// Sitting down at the route table under way, and getting up again when the stop comes or something
+/// happens.
 pub fn rest(
     controls: Res<Controls>,
     menu: Res<Menu>,
-    mut run: ResMut<Run>,
+    run: Res<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut players: Query<(&mut Player, &Target)>,
@@ -323,10 +324,30 @@ pub fn rest(
         player.is_resting = true;
         cues.write(by(Cue::Rests));
     }
-    let is_resting = !players.is_empty() && players.iter().all(|(player, _)| player.is_resting);
+}
+
+/// Time runs faster while everybody rests.
+pub fn agree_to_rest(
+    party: Res<Party>,
+    mut run: ResMut<Run>,
+    mut say: MessageWriter<Say>,
+    players: Query<&Player>,
+    mut was_one: Local<bool>,
+) {
+    let resting = players.iter().filter(|player| player.is_resting);
+    let resting: Vec<usize> = resting.map(|player| player.who).collect();
+    let is_resting = !resting.is_empty() && resting.len() == players.iter().len();
     if run.is_resting != is_resting {
         run.is_resting = is_resting;
     }
+    let is_one = !is_resting && !resting.is_empty();
+    if is_one && !*was_one {
+        say.write(Say::new(match resting.contains(&party.me) {
+            true => "Time runs faster once your friend rests too.",
+            false => "Your friend rests. Sit down at the route table too.",
+        }));
+    }
+    *was_one = is_one;
 }
 
 /// Whatever is aboard unseen uses the middle of a tunnel.

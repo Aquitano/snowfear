@@ -60,7 +60,7 @@ impl Run {
         } else {
             self.belongings.retain(|other| other.id != id);
         }
-        self.warm(0.0);
+        self.for_each(|run| run.warm(0.0));
         let mut pieces = vec![Loot::Wood; kind.wood() as usize];
         pieces.extend(vec![Loot::Scrap; kind.make().cost.scrap as usize / 2]);
         Some(pieces)
@@ -69,7 +69,14 @@ impl Run {
 
 /// Notices that the last piece has left the stores, and says so once.
 pub fn run_dry(mut run: ResMut<Run>, mut say: MessageWriter<Say>) {
-    let (coal, wood) = (run.holds(Loot::Coal), run.holds(Loot::Wood));
+    let (mut coal, mut wood) = (run.stored(Loot::Coal), run.stored(Loot::Wood));
+    run.for_each(|run| {
+        // What somebody carries who lies there is of no use to anybody.
+        if run.me.fallen.is_none() {
+            coal += run.holds(Loot::Coal) - run.stored(Loot::Coal);
+            wood += run.holds(Loot::Wood) - run.stored(Loot::Wood);
+        }
+    });
     if coal > 0 {
         run.is_out_of_coal = false;
         return;

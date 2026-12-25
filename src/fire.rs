@@ -409,7 +409,8 @@ impl Run {
     }
 
     pub fn can_drive_off(&self) -> bool {
-        self.is_docked() && (self.is_burning() || self.lever_price() > 0)
+        let can_burn = self.is_burning() || self.lever_price() > 0;
+        self.is_docked() && !self.waits_for_mate() && can_burn
     }
 
     /// Throws the coal in at once and leaves, with a low fire and to wherever the points lead.

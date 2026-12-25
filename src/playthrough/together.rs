@@ -22,6 +22,7 @@ use crate::{
     steps::Picture,
     strangers::Stranger,
     train::{Kind, TRAIN_WIDTH, car_start},
+    visitors::Near,
 };
 
 const SMOOTH: Duration = Duration::from_micros(16_667);
@@ -206,6 +207,18 @@ fn hurry(
     mut players: Query<(&mut Player, &mut Pos)>,
 ) {
     let was_docked = run.is_docked();
+    // Once on each ride both sit down, until one of them moves.
+    if let Journey::Leg { left, .. } = run.journey
+        && (13.9..14.0).contains(&left)
+    {
+        for (mut player, _) in &mut players {
+            player.is_resting = true;
+        }
+    }
+    // Somebody makes enough noise for all of the visitors to come within one stop.
+    if was_docked && stays.0 % 60 == 59 {
+        run.visitors.noise += if stays.0 < 60 { 70 } else { 6 };
+    }
     if *screen.get() != Screen::Playing || run.players() == 1 {
         stays.0 = 0;
         return;
@@ -257,6 +270,16 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
         MouseButton::Right,
     ];
     let world = app.world_mut();
+    // Whoever rests keeps still for a while.
+    if world.resource::<crate::own::Own>().player.is_resting {
+        world.resource_mut::<ButtonInput<KeyCode>>().release_all();
+        world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release_all();
+        if rng.usize(..60) > 0 {
+            return;
+        }
+    }
     if rng.usize(..6) == 0 {
         let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
         let key = KEYS[rng.usize(..KEYS.len())];
@@ -315,6 +338,8 @@ struct Seen {
     tunnels: usize,
     stops: usize,
     meetings: usize,
+    rests: usize,
+    visits: usize,
     rounds: usize,
 }
 
@@ -339,9 +364,11 @@ fn play_at_random(seed: u64) -> Seen {
             usize::from(run.is_docked()),
             usize::from(run.rival.is_beside()),
             usize::from(*world.resource::<State<Screen>>().get() == Screen::Playing),
+            usize::from(run.is_resting),
+            usize::from(run.visitors.near == Near::Inside),
         ]
     };
-    let mut before = [0; 5];
+    let mut before = [0; 7];
     for tick in 0..60 * 170 {
         pair.carry();
         for (who, sums) in sums.iter_mut().enumerate() {
@@ -369,6 +396,8 @@ fn play_at_random(seed: u64) -> Seen {
         seen.stops += begins(2);
         seen.meetings += begins(3);
         seen.rounds += begins(4);
+        seen.rests += begins(5);
+        seen.visits += begins(6);
         before = now;
         let [here, there] = &sums;
         let steps = pair.computers[1].world().resource::<Party>().steps();
@@ -407,6 +436,8 @@ fn two_computers_stay_in_the_same_world() {
         sum(|it| it.tunnels),
         sum(|it| it.stops),
         sum(|it| it.meetings),
+        sum(|it| it.rests),
+        sum(|it| it.visits),
         // The first one is no new one.
         sum(|it| it.rounds.saturating_sub(1)),
     ];
@@ -477,6 +508,90 @@ fn whoever_wakes_on_the_sickbed_is_still_the_same_one_and_can_do_it_once_a_stop(
     });
 }
 
+/// One second of the line is one second of the clock, and the ride has to get much shorter all the same.
+#[test]
+fn a_ride_passes_fast_only_while_both_rest_also_on_a_slow_line() {
+    let mut pair = Pair::meet(3, 4, 8, [SMOOTH; 2].map(computer));
+    pair.wait(0.5);
+    pair.tap(1, KeyCode::Digit2);
+    pair.wait(0.5);
+    let sit_down = |pair: &mut Pair, who: &[usize]| {
+        // The notes of the two are not in the same step here.
+        while pair
+            .computers
+            .each_ref()
+            .map(|app| app.world().resource::<Party>().steps())
+            .windows(2)
+            .any(|steps| steps[0] != steps[1])
+        {
+            pair.tick();
+        }
+        pair.both(|world| {
+            let mut players = world.query::<&mut Player>();
+            for mut player in players.iter_mut(world) {
+                player.is_resting = who.contains(&player.who);
+            }
+            let mut run = world.resource_mut::<Run>();
+            run.lessons = 0;
+            run.fire.fuel = 50.0;
+            run.fire.awake = 60.0;
+            run.journey = Journey::Leg {
+                to: crate::stops::Stop::Post,
+                left: 33.0,
+            };
+        });
+    };
+    let passes = |pair: &mut Pair| {
+        let left = |pair: &Pair| match pair.run(0).journey {
+            Journey::Leg { left, .. } => left,
+            _ => 0.0,
+        };
+        let before = left(pair);
+        pair.wait(1.0);
+        before - left(pair)
+    };
+    sit_down(&mut pair, &[1]);
+    let alone = passes(&mut pair);
+    assert!((0.5..1.5).contains(&alone), "{alone}");
+    sit_down(&mut pair, &[0, 1]);
+    let both = passes(&mut pair);
+    assert!(both > 6.0, "{both}");
+    pair.tap(0, KeyCode::KeyW);
+    pair.wait(0.3);
+    assert!(!pair.run(1).is_resting, "one who gets up is enough");
+    assert!(pair.are_together());
+}
+
+#[test]
+fn the_lever_waits_for_the_other_one_and_coal_in_either_bag_is_coal() {
+    let mut pair = Pair::playing();
+    pair.both(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.journey = Journey::Docked(crate::stops::Stop::Post);
+        (run.coal, run.wood) = (0, 0);
+        run.fire.fuel = 30.0;
+        run.for_each(|run| {
+            if run.turn() == 1 {
+                run.me.bag = vec![Loot::Coal; 4];
+            }
+        });
+    });
+    let lever = Vec2::new(3.6, 1.5);
+    pair.put(0, Vec2::new(2.5, 2.5), FLOOR, true);
+    pair.put(1, Vec2::new(8.0, 7.5), 0.0, false);
+    pair.clear_the_deck();
+    pair.wait(0.2);
+    assert!(!pair.run(0).is_out_of_coal, "the other one has some");
+    pair.work(0, lever, FLOOR, 1.5);
+    assert!(pair.run(0).is_docked(), "nobody is left behind");
+    pair.put(1, Vec2::new(1.5, 5.0), FLOOR, true);
+    pair.wait(0.2);
+    pair.work(0, lever, FLOOR, 1.5);
+    assert!(!pair.run(0).is_docked() && !pair.run(1).is_docked());
+    assert_eq!(pair.run(1).me.bag.len(), 4, "it is not taken from a friend");
+    assert!(pair.are_together());
+}
+
 #[test]
 fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
     let mut pair = Pair::playing();
@@ -505,7 +620,10 @@ fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
     assert_eq!((pair.run(0).me.bag.len(), pair.run(1).me.bag.len()), (3, 0));
     assert_eq!(pair.run(1).coal, coal);
     pair.put(0, Vec2::new(TRAIN_WIDTH - 0.6, 7.4), FLOOR, true);
-    pair.wait(1.0);
+    pair.wait(0.2);
+    assert_eq!(pair.run(1).coal, coal, "a bag does not empty itself");
+    pair.work(0, Vec2::new(3.5, 8.5), FLOOR, 0.8);
+    pair.wait(0.3);
     assert_eq!((pair.run(0).coal, pair.run(1).coal), (coal + 3, coal + 3));
 }
 
