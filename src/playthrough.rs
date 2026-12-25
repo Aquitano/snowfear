@@ -21,7 +21,7 @@ use crate::{
     haunt::{Haunt, Intruder, Stolen},
     interact::{Action, Target},
     intro::{Opening, Passing},
-    iso::{Pos, project, screen_to_tile_direction},
+    iso::{Pos, screen_to_tile_direction},
     journey::Motion,
     learn::Recipe,
     legacy::Legacy,
@@ -806,6 +806,8 @@ fn a_shot_hits_whoever_stands_right_in_front() {
             let mut strangers = world.query::<&Stranger>();
             let is_hit = strangers
                 .iter(world)
+                // Others may already stand at the next stop.
+                .filter(|it| it.aboard)
                 .all(|it| it.health() < Stranger::most_health(Breed::Walker));
             assert!(is_hit, "{gun:?} {eighth}");
         }

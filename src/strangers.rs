@@ -330,7 +330,7 @@ impl Stranger {
         !matches!(self.mood, Mood::Waiting | Mood::Idle(_)) && self.health > 0.0 && !self.watches()
     }
 
-    fn watches(&self) -> bool {
+    pub fn watches(&self) -> bool {
         matches!(self.visit, Some(Visit::Watches(_)))
     }
 

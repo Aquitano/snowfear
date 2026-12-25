@@ -218,11 +218,12 @@ pub fn come(
                     "They do not stop. The lever drives off at once.",
                 );
             }
-            // Those who stood and watched, and whoever is still around, go for the door.
+            // Those who stood and watched, and whoever is still around, go for the door. Whoever still
+            // watches takes no place from the others.
             let there = faces.iter().len()
                 + strangers
                     .iter()
-                    .filter(|(other, _)| other.is_awake())
+                    .filter(|(other, _)| other.is_awake() && !other.watches())
                     .count();
             let mut callers: Vec<_> = strangers
                 .iter_mut()
