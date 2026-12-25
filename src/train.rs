@@ -9,6 +9,7 @@ use crate::{
     iso::Pos,
     learn::Recipe,
     run::Loot,
+    stops::Stop,
 };
 
 pub const CAR_LENGTH: f32 = 9.0;
@@ -230,6 +231,8 @@ pub enum Kind {
     GunRack,
     Anvil,
     Moulds,
+    /// Each of these is at one stop only.
+    LemonTree,
 }
 
 /// What stands in the other cars from the beginning. It is good for its room and for its pieces.
@@ -243,7 +246,7 @@ pub const FURNITURE: [Kind; 6] = [
 ];
 
 /// What only turns up out there. There is one of each.
-pub const FOUND: [Kind; 11] = [
+pub const FOUND: [Kind; 12] = [
     Kind::Lake,
     Kind::Portrait,
     Kind::Radio,
@@ -255,6 +258,7 @@ pub const FOUND: [Kind; 11] = [
     Kind::Chair,
     Kind::Pears,
     Kind::Toy,
+    Kind::LemonTree,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -517,6 +521,20 @@ static TOY: Make = small(found(
     )],
 ));
 
+static LEMON_TREE: Make = Make {
+    about: "Alive, and it smells of summer. You hold a good deal more warmth.",
+    comfort: 10.0,
+    ..found(
+        Look::LemonTree,
+        "lemon tree",
+        "Lemon tree",
+        &[(
+            "Nine lemons. One has a bite in it.",
+            "Nine lemons. All of them have a bite in them.",
+        )],
+    )
+};
+
 static CORE: Make = Make {
     about: "It heats the car it stands in, without coal. They want it back.",
     comfort: 0.0,
@@ -567,6 +585,7 @@ impl Kind {
             Kind::Pears => Icon::Pears,
             Kind::Toy => Icon::Toy,
             Kind::Core => Icon::Core,
+            Kind::LemonTree => Icon::LemonTree,
             // They are never on a page.
             Kind::Trolley
             | Kind::Cabinet
@@ -606,6 +625,15 @@ impl Kind {
             Kind::GunRack => &GUN_RACK,
             Kind::Anvil => &ANVIL,
             Kind::Moulds => &MOULDS,
+            Kind::LemonTree => &LEMON_TREE,
+        }
+    }
+
+    /// The stop that has it, if no other one does.
+    pub fn only_at(self) -> Option<Stop> {
+        match self {
+            Kind::LemonTree => Some(Stop::Glasshouse),
+            _ => None,
         }
     }
 
@@ -613,7 +641,7 @@ impl Kind {
     pub fn wood(self) -> u32 {
         match self {
             Kind::Cabinet | Kind::GunRack => 3,
-            Kind::Chair | Kind::Pears | Kind::CoatStand => 2,
+            Kind::Chair | Kind::Pears | Kind::CoatStand | Kind::LemonTree => 2,
             Kind::Lake | Kind::Portrait | Kind::Clock | Kind::Toy | Kind::Coat => 1,
             _ => self.make().cost.wood,
         }

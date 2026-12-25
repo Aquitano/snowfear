@@ -41,6 +41,7 @@ use icons::Icon;
 use models::*;
 use palette::*;
 use raster::{Model, Ramp, blend, clouds, ground, mix, noise, tone};
+pub use spots::PLANTS;
 pub use tunnel::{HALF as TUNNEL_HALF, PIECE as TUNNEL_PIECE};
 pub use wilds::{CONTAINER_HALF, WIRE_PIECES};
 
@@ -153,6 +154,14 @@ pub enum Look {
     IceHole,
     Seat,
     BellTower,
+    PlantBed {
+        seed: u8,
+        green: bool,
+    },
+    /// The roof of a glasshouse of so many tiles.
+    GlassRoof(u8),
+    GlassBell,
+    LemonTree,
     Sign,
     Wall {
         ruin: Ruin,
@@ -338,6 +347,8 @@ pub enum Ruin {
     /// The side of a passenger car.
     Coach,
     Log,
+    /// Iron and panes. One sees through it.
+    Glass,
     Station,
 }
 
@@ -598,6 +609,8 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::ShipMast, spots::ship_mast()),
         (Look::Seat, spots::seat()),
         (Look::BellTower, spots::bell_tower()),
+        (Look::GlassBell, spots::glass_bell()),
+        (Look::LemonTree, spots::lemon_tree()),
         (Look::CoalSack, sack(COAL)),
         (Look::ScrapSack, sack(IRON)),
         (Look::Planks, planks(3)),
@@ -661,6 +674,15 @@ fn all_models() -> Vec<(Look, Model)> {
                 hull::closed_car(number, lit),
             ));
         }
+    }
+    for seed in 0..PLANTS {
+        for green in [false, true] {
+            let look = Look::PlantBed { seed, green };
+            models.push((look, spots::plant_bed(seed, green)));
+        }
+    }
+    for tiles in stops::GLASS_ROOFS.map(|(_, [first, last])| (last - first + 1) as u8) {
+        models.push((Look::GlassRoof(tiles), halts::glass_roof(tiles)));
     }
     models.extend((0..TREES).map(|seed| (Look::Tree(seed), wilds::tree(seed))));
     for paint in 0..3 {

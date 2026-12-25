@@ -3,7 +3,7 @@
 use super::{
     Ruin,
     palette::*,
-    raster::{Material, Model, Texture, cut, plain, textured},
+    raster::{Material, Model, Texture, cut, noise, plain, textured},
     wilds::{CONCRETE, DRIFTED, STEEL, banked},
 };
 
@@ -64,6 +64,7 @@ impl Ruin {
                 plain(LINING),
                 52.0,
             ),
+            Ruin::Glass => (IRONWORK, plain(BRICK), EAVES),
             Ruin::Station => (
                 textured(PALE, Texture::Plates(8.0, 8.0)).rusty(0.15),
                 plain(PANEL),
@@ -88,6 +89,9 @@ impl Ruin {
 
 /// One tile of a wall, as an arm to every side on which it goes on.
 pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
+    if ruin == Ruin::Glass {
+        return glass_wall(arms, kind == WallKind::Low, worn);
+    }
     let Masonry {
         face,
         core,
@@ -225,6 +229,140 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
             model
         }
     }
+}
+
+/// White paint on thin iron.
+const IRONWORK: Material = textured(PALE, Texture::Flaking(RUST)).grimy(0.8);
+/// Where the wall of a glasshouse ends and the roof begins, and the height of its ridge.
+const EAVES: f32 = 44.0;
+const RIDGE: f32 = 78.0;
+
+/// Panes in an iron frame on a low wall of brick. On the side of the viewer there is less glass in it.
+fn glass_wall(arms: u8, is_near: bool, worn: u8) -> Model {
+    let foot = textured(BRICK, Texture::Bricks).grimy(1.0).snowed(0.1);
+    let pane = textured(ICE, Texture::Pane(if is_near { 6 } else { 3 }));
+    let mut model = Model::new();
+    let is_corner = arms & (TO_LEFT | TO_RIGHT) != 0 && arms & (TO_BACK | TO_FRONT) != 0;
+    if is_corner || arms.count_ones() < 2 {
+        model = model.cuboid([-1.5, -1.5, 0.0], [1.5, 1.5, EAVES + 1.0], IRONWORK);
+    }
+    for (side, along_x, sign) in [
+        (TO_LEFT, true, -1.0),
+        (TO_RIGHT, true, 1.0),
+        (TO_BACK, false, -1.0),
+        (TO_FRONT, false, 1.0),
+    ] {
+        if arms & side == 0 {
+            continue;
+        }
+        // `a` runs along the wall from its middle and `b` through it.
+        let mut bar = |a: [f32; 2], b: f32, z: [f32; 2], material: Material| {
+            let (from, to) = (
+                (a[0] * sign).min(a[1] * sign),
+                (a[0] * sign).max(a[1] * sign),
+            );
+            let (min, max) = match along_x {
+                true => ([from, -b, z[0]], [to, b, z[1]]),
+                false => ([-b, from, z[0]], [b, to, z[1]]),
+            };
+            model = std::mem::take(&mut model).cuboid(min, max, material);
+        };
+        bar([0.0, 8.0], 2.5, [0.0, 9.0], foot);
+        bar([0.0, 8.0], 1.2, [9.0, 11.0], IRONWORK);
+        bar([0.0, 8.0], 0.7, [27.0, 28.5], IRONWORK);
+        bar([0.0, 8.0], 1.5, [EAVES - 1.0, EAVES + 1.5], IRONWORK);
+        bar([7.0, 8.0], 0.9, [11.0, EAVES], IRONWORK);
+        // One pane in a while is gone.
+        let is_whole = |row: u8| (worn * 5 + side * 3 + row) % 7 != 0;
+        for (row, z) in [[11.0, 27.0], [28.5, EAVES - 1.0]].into_iter().enumerate() {
+            if is_whole(row as u8) {
+                bar([0.0, 7.0], 0.3, z, pane);
+            }
+        }
+    }
+    model
+}
+
+/// The roof of a whole glasshouse of so many tiles, from the wall at the back to the one in front of it.
+/// It stands at the last tile of that one.
+pub fn glass_roof(tiles: u8) -> Model {
+    const DEEP: f32 = 64.0;
+    const HALF: f32 = DEEP / 2.0;
+    let snow = plain(SNOW).grimy(0.6);
+    let pane = |every: i32| textured(ICE, Texture::Pane(every));
+    let slope = (RIDGE - EAVES) / HALF;
+    // A place on the roof, by its share of the way down from the ridge.
+    let at = |share: f32, front: bool| {
+        let aside = if front { HALF } else { -HALF };
+        (aside * share - HALF, RIDGE - slope * share * HALF)
+    };
+    let from = -f32::from(tiles - 1) * 16.0;
+    let mut model = Model::new().cuboid(
+        [from, -HALF - 1.0, RIDGE - 1.0],
+        [0.0, -HALF + 1.0, RIDGE + 1.5],
+        IRONWORK,
+    );
+    for front in [true, false] {
+        let (y, z) = at(0.5, front);
+        model = model.cuboid([from, y - 0.6, z - 0.6], [0.0, y + 0.6, z + 0.6], IRONWORK);
+        let ((y0, z0), (y1, z1)) = (at(0.0, front), at(1.0, front));
+        for tile in 0..tiles {
+            let x = from + f32::from(tile) * 16.0;
+            model = model.capsule([x, y0, z0], [x, y1, z1], 0.9, IRONWORK);
+        }
+        for tile in 0..tiles - 1 {
+            let x = from + f32::from(tile) * 16.0;
+            // Four rows of glass from the ridge down. Some of it is gone, and on some lies snow.
+            for row in 0..4 {
+                let state = noise(
+                    i32::from(tile) * 3 + row,
+                    i32::from(tiles) + front as i32 * 9,
+                );
+                let material = match state {
+                    ..0.14 => continue,
+                    0.14..0.3 if row < 2 => snow,
+                    _ => pane(if front { 8 } else { 5 }),
+                };
+                let (a, high) = at(row as f32 / 4.0, front);
+                let (b, low) = at((row + 1) as f32 / 4.0, front);
+                // A thin slab that lies on the slope.
+                let up = if front {
+                    [0.0, slope, 1.0]
+                } else {
+                    [0.0, -slope, 1.0]
+                };
+                let down = up.map(|part: f32| -part);
+                model = model.carved(
+                    [x, a.min(b), low - 1.0],
+                    [x + 16.0, a.max(b), high + 1.0],
+                    &[
+                        cut(up, [0.0, a, high + 0.6]),
+                        cut(down, [0.0, a, high - 0.6]),
+                    ],
+                    material,
+                );
+            }
+        }
+    }
+    // The gables, with a bar in the middle of each.
+    for (x, glass) in [(from, pane(3)), (0.0, pane(6))] {
+        model = model
+            .carved(
+                [x - 0.4, -DEEP, EAVES],
+                [x + 0.4, 0.0, RIDGE],
+                &[
+                    cut([0.0, slope, 1.0], [0.0, -HALF, RIDGE]),
+                    cut([0.0, -slope, 1.0], [0.0, -HALF, RIDGE]),
+                ],
+                glass,
+            )
+            .cuboid(
+                [x - 0.8, -HALF - 0.8, EAVES],
+                [x + 0.8, -HALF + 0.8, RIDGE],
+                IRONWORK,
+            );
+    }
+    model
 }
 
 /// A pillar of a hall whose roof is gone.

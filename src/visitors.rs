@@ -18,6 +18,7 @@ use crate::{
     own::Own,
     player::Player,
     run::{Journey, Run},
+    sky::daylight,
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
     stops::{AtStop, Stop, bounds},
@@ -65,8 +66,10 @@ pub enum Near {
 #[derive(Clone, Debug, Default)]
 pub struct Visitors {
     pub near: Near,
-    /// Seconds the train has stood here, as they pass beside a good fire.
+    /// Seconds the train has stood here, as they pass beside a good fire. It begins below zero where
+    /// they need longer to come.
     clock: f32,
+    has_arrived: bool,
     /// Blows that were heard far away since the last step.
     pub noise: u32,
     was_loud: bool,
@@ -94,6 +97,14 @@ impl Run {
         // Not where it comes from, or they would all be at the windows as soon as it is aboard.
         let draws = self.has_the_core() && self.journey != Journey::Docked(Stop::Station);
         calls * if draws { CORE_DRAWS } else { 1.0 }
+    }
+
+    /// How many times as late as elsewhere the first of them calls here.
+    fn is_far_from_them(&self) -> f32 {
+        match self.journey {
+            Journey::Docked(Stop::Glasshouse) if daylight(self.hour) > 0.0 => 1.5,
+            _ => 1.0,
+        }
     }
 
     /// Their next step at a stop comes now.
@@ -173,6 +184,10 @@ pub fn come(
     if noise > 0 && !run.visitors.was_loud {
         run.visitors.was_loud = true;
         say.write(Say::new("That was loud."));
+    }
+    // Settled once, or they would all be there at once when the sun goes down.
+    if !std::mem::replace(&mut run.visitors.has_arrived, true) && !is_dead_on_the_line {
+        run.visitors.clock -= run.first_call() * (run.is_far_from_them() - 1.0);
     }
     let hurry = run.draws_visitors();
     run.visitors.clock += time.delta_secs() * hurry + NOISE * noise as f32;

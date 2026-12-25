@@ -412,3 +412,146 @@ pub fn bell_tower() -> Model {
         .ellipsoid([0.0, 0.0, -1.0], [15.0, 15.0, 7.0], DRIFTED)
         .shadow([0.0, 0.0], [13.0, 13.0])
 }
+
+/// How many beds of plants differ from each other.
+pub const PLANTS: u8 = 5;
+
+/// A trough of warm earth. In the dark everything in it is black.
+pub fn plant_bed(seed: u8, green: bool) -> Model {
+    let boards = textured(WOOD, Texture::Planks(2, 4.0)).grimy(1.0);
+    let leaf = |shade: f32| match green {
+        true => plain(LEAF).grimy(0.4 + shade * 0.6),
+        false => plain(COAL).grimy(0.4).snowed(0.12),
+    };
+    let fruit = |ramp| if green { plain(ramp) } else { plain(DARK_WOOD) };
+    let stem = if green { plain(GREEN) } else { plain(COAL) };
+    let mut rng = fastrand::Rng::with_seed(u64::from(seed) * 13 + 5);
+    let mut model = Model::new()
+        .cuboid([-7.5, -7.5, 0.0], [7.5, 7.5, 9.0], boards)
+        .cuboid([-6.5, -6.5, 9.0], [6.5, 6.5, 9.6], plain(SOIL).grimy(0.8));
+    match seed {
+        // Vines on canes.
+        0 | 1 => {
+            for (x, y) in [(-4.0, -4.0), (4.0, -3.5), (-3.5, 4.0), (4.0, 4.0)] {
+                let high = 30.0 + rng.f32() * 9.0;
+                model = model.capsule([x, y, 9.0], [x, y, high], 0.6, stem);
+                for step in 0..5 {
+                    let z = 14.0 + step as f32 * (high - 14.0) / 5.0;
+                    let out = Vec2::from_angle(rng.f32() * 6.3) * 3.2;
+                    model = model.ellipsoid(
+                        [x + out.x, y + out.y, z],
+                        [2.9, 2.9, 2.0],
+                        leaf(rng.f32()),
+                    );
+                    if step % 2 == u8::from(seed == 1) as i32 {
+                        let ripe = if seed == 0 { RED } else { OCHRE };
+                        model = model.ellipsoid(
+                            [x - out.x * 0.7, y - out.y * 0.7, z - 1.0],
+                            [1.6, 1.6, 1.8],
+                            fruit(ripe),
+                        );
+                    }
+                }
+            }
+        }
+        // Heads of cabbage.
+        2 => {
+            for (x, y) in [(-3.6, -3.6), (3.8, -3.2), (-3.2, 3.8), (3.8, 4.0)] {
+                for turn in 0..5 {
+                    let out = Vec2::from_angle(turn as f32 * 1.26 + x) * 2.2;
+                    model = model.ellipsoid(
+                        [x + out.x, y + out.y, 11.0],
+                        [2.0, 2.0, 2.8],
+                        leaf(turn as f32 / 5.0),
+                    );
+                }
+                model = model.ellipsoid([x, y, 12.5], [2.2, 2.2, 2.4], leaf(0.0));
+            }
+        }
+        // Something with leaves as long as an arm, which was once in a pot on a landing.
+        3 => {
+            for turn in 0..9 {
+                let out = Vec2::from_angle(turn as f32 * 0.7 + 0.3) * (6.0 + rng.f32() * 3.5);
+                let high = 22.0 + rng.f32() * 16.0;
+                let top = Vec3::new(out.x * 0.6, out.y * 0.6, high);
+                model = model.capsule([0.0, 0.0, 9.0], top, 1.0, leaf(0.3)).capsule(
+                    top,
+                    [out.x, out.y, high - 7.0],
+                    1.6,
+                    leaf(rng.f32()),
+                );
+            }
+        }
+        // Beans up a net.
+        _ => {
+            for row in [-4.0, 4.0] {
+                for step in 0..11 {
+                    let (x, z) = (rng.f32() * 13.0 - 6.5, 12.0 + step as f32 * 2.4);
+                    model = model.ellipsoid([x, row, z], [2.6, 1.6, 2.3], leaf(rng.f32()));
+                }
+                model = model
+                    .capsule([-6.5, row, 9.0], [-6.5, row, 40.0], 0.7, stem)
+                    .capsule([6.5, row, 9.0], [6.5, row, 40.0], 0.7, stem);
+            }
+        }
+    }
+    model.shadow([0.0, 0.0], [11.0, 11.0])
+}
+
+/// In a tub, no higher than a child.
+pub fn lemon_tree() -> Model {
+    let mut model = Model::new()
+        .cylinder(
+            [0.0, 0.0, 0.0],
+            2,
+            6.0,
+            10.0,
+            textured(WOOD, Texture::Planks(1, 3.0)),
+        )
+        .cylinder([0.0, 0.0, 2.0], 2, 6.4, 1.6, plain(IRON))
+        .cylinder([0.0, 0.0, 7.0], 2, 6.4, 1.6, plain(IRON))
+        .cylinder([0.0, 0.0, 9.6], 2, 5.2, 0.8, plain(SOIL))
+        .capsule([0.0, 0.0, 10.0], [0.6, -0.4, 20.0], 1.3, plain(DARK_WOOD));
+    for (x, y, z, wide) in [
+        (0.0, 0.0, 30.0, 7.0),
+        (4.0, -3.0, 26.0, 5.0),
+        (-4.0, 3.5, 26.0, 5.0),
+        (3.0, 4.0, 24.5, 4.6),
+        (-3.0, -4.0, 25.0, 4.6),
+        (1.0, 0.0, 36.0, 4.6),
+    ] {
+        model = model.ellipsoid([x, y, z], [wide, wide, wide * 0.8], plain(LEAF).grimy(0.9));
+    }
+    for (x, y, z) in [
+        (7.4, 0.0, 26.0),
+        (5.0, 5.8, 29.0),
+        (0.0, 8.2, 24.0),
+        (6.0, 6.5, 22.0),
+        (4.4, 2.2, 35.0),
+        (-3.0, 7.0, 31.0),
+        (8.0, -5.0, 28.0),
+    ] {
+        model = model.ellipsoid([x, y, z], [1.9, 1.9, 2.2], plain(LEMON).grimy(0.0));
+    }
+    model.shadow([0.0, 0.0], [9.0, 9.0]).outlined()
+}
+
+/// The last thing they looked after, under a glass of its own.
+pub fn glass_bell() -> Model {
+    let frame = plain(BRASS).grimy(0.2);
+    let glass = textured(COLD_LIGHT, Texture::Pane(5));
+    let mut model = lemon_tree()
+        .cylinder([0.0, 0.0, 0.0], 2, 9.6, 2.0, plain(STONE).grimy(0.5))
+        .cylinder([0.0, 0.0, 2.0], 2, 9.4, 38.0, glass)
+        .ellipsoid([0.0, 0.0, 40.0], [9.4, 9.4, 8.0], glass)
+        .ellipsoid([0.0, 0.0, 49.0], [1.8, 1.8, 1.8], frame);
+    for turn in 0..6 {
+        let out = Vec2::from_angle(turn as f32 * std::f32::consts::FRAC_PI_3) * 9.4;
+        let shoulder = [out.x * 0.75, out.y * 0.75, 45.5];
+        model = model
+            .capsule([out.x, out.y, 2.0], [out.x, out.y, 40.0], 0.5, frame)
+            .capsule([out.x, out.y, 40.0], shoulder, 0.5, frame)
+            .capsule(shoulder, [0.0, 0.0, 48.0], 0.5, frame);
+    }
+    model
+}

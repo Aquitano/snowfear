@@ -15,9 +15,10 @@ use crate::{
     menu::Menu,
     party::Party,
     player::Player,
-    run::{Run, SEATS, Toll},
+    run::{Journey, Run, SEATS, Toll},
+    sky::daylight,
     sound::{By, Cue, CueAt, by},
-    stops::AtStop,
+    stops::{AtStop, Stop},
     strangers::{Breed, Stranger},
     traces::breathe_out,
     view::{Glow, Halo},
@@ -353,6 +354,17 @@ fn middle(cell: IVec2) -> Vec2 {
     cell.as_vec2() + 0.5
 }
 
+/// What the sun gives behind the glass, in warmth a second at noon.
+const SUN_WARMS: f32 = 3.0;
+
+/// As long as the sun is up the cold does not get in there.
+pub fn warmth_behind_glass(run: &Run, ground: &Ground, tile: Vec2) -> Option<f32> {
+    let sun = daylight(run.hour);
+    let is_inside = run.journey == Journey::Docked(Stop::Glasshouse)
+        && ground.indoors.contains(&tile.floor().as_ivec2());
+    (is_inside && sun > 0.0).then_some(SUN_WARMS * sun)
+}
+
 /// Sleeps in a seat until there has been too much noise.
 #[derive(Component, Default)]
 pub struct Sleeper {
@@ -428,7 +440,7 @@ pub fn sleep_lightly(
             commands.entity(entity).insert(Trembles(0.2));
             breathe_out(&mut commands, &art, *at, other.facing, Side::Snow.layer());
             if !std::mem::replace(&mut *has_warned, true) {
-                say.write(Say::new("Somebody breathes in the seats. Quiet."));
+                say.write(Say::new("Somebody breathes in here. Quiet."));
             }
         }
     }

@@ -31,6 +31,8 @@ pub enum Texture {
     Panels(f32, f32),
     /// The hollow side of a bowl that faces +y, with its middle at this height and this radius.
     Bowl(f32, f32),
+    /// Glass. One pixel in so many shows it, and what stands behind it shines through the others.
+    Pane(i32),
     /// Snow that settles into the ground around it.
     Snow,
     /// Shade does not depend on the light, for lamps and embers.
@@ -63,6 +65,14 @@ pub const fn textured(ramp: Ramp, texture: Texture) -> Material {
 }
 
 impl Material {
+    /// Whether what lies behind shows in this pixel of a picture.
+    fn is_clear(&self, column: i32, row: i32) -> bool {
+        match self.texture {
+            Texture::Pane(every) => (column + 2 * (row / 2)).rem_euclid(every) != row % 2,
+            _ => false,
+        }
+    }
+
     /// Stains, run marks and chipped edges, 0 to 1.
     pub const fn grimy(self, grime: f32) -> Self {
         Self { grime, ..self }
@@ -291,6 +301,7 @@ impl Model {
                         .iter()
                         .enumerate()
                         .filter(|(index, _)| areas[*index].contains(pixel))
+                        .filter(|(_, (_, material))| !material.is_clear(column, row))
                         .filter_map(|(index, (shape, _))| Some((index, hit(shape, start)?)))
                         .max_by(|(_, a), (_, b)| a.along.total_cmp(&b.along)),
                 );
@@ -568,7 +579,7 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
         )
     };
     level += match &material.texture {
-        Texture::Plain | Texture::Glowing => 0.0,
+        Texture::Plain | Texture::Glowing | Texture::Pane(_) => 0.0,
         Texture::Planks(along, every) => {
             let gap = axis != *along && point[*along].rem_euclid(*every) < 1.0;
             let board = (point[*along] / every).floor();

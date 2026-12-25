@@ -330,6 +330,32 @@ def cactus(icon):
     return icon.line("scale", 0, (5, 16), (18, 16)).line("scale", 3, (7, 17), (8, 21))
 
 
+def lemon_tree(icon):
+    icon.box("timber", (3, 2, 1), 12, 23, 5, 5, 6).line("iron", 3, (7, 19), (12, 21)).line("iron", 1, (12, 21), (17, 19))
+    icon.tube("timber", (3, 1), 11, 11, 11, 15)
+    icon.ball("leaf", (3, 2, 1, 0), 7, 9, 5).ball("leaf", (3, 2, 1, 0), 17, 9, 5).ball("leaf", (3, 3, 2, 1, 0), 12, 6, 5.6)
+    for x, y in ((5, 9), (12, 5), (18, 8), (10, 11), (15, 12)):
+        icon.rect("gold", 3, x, y, x + 1, y + 1).dots("gold", 4, (x, y)).dots("gold", 1, (x + 1, y + 1))
+    return icon
+
+
+def searchlight(icon):
+    icon.line("iron", 2, (12, 17), (5, 22), wide=2).line("iron", 3, (12, 17), (18, 22), wide=2).line("iron", 1, (12, 17), (12, 22), wide=2)
+    icon.line("iron", 3, (6, 12), (8, 17)).line("iron", 3, (8, 17), (16, 17)).line("iron", 1, (16, 17), (18, 12))
+    icon.poly("iron", 2, (3, 6), (10, 2), (15, 4), (17, 15), (11, 17), (4, 13)).poly("iron", 1, (4, 13), (11, 17), (17, 15), (16, 11), (10, 14))
+    icon.ball("iron", (4, 3, 2), 15, 9, 6.6).ball("frost", (3, 3, 2, 1), 15.5, 9, 5)
+    return icon.line("wrap", 4, (13, 6), (15, 5)).dots("wrap", 4, (12, 8), (12, 9))
+
+
+def pit_lamp(icon):
+    icon.line("gold", 2, (8, 4), (11, 1)).line("gold", 3, (11, 1), (14, 1)).line("gold", 2, (14, 1), (16, 4))
+    icon.poly("gold", 2, (8, 5), (15, 5), (17, 8), (6, 8)).line("gold", 4, (8, 5), (12, 5)).rect("gold", 1, 7, 8, 16, 9)
+    icon.rect("ember", 2, 8, 10, 15, 16).ball("ember", (4, 4, 3), 11.5, 13, 2.6, 3.4)
+    icon.line("gold", 3, (7, 10), (7, 16)).line("gold", 1, (16, 10), (16, 16))
+    icon.rect("gold", 2, 6, 17, 17, 21).line("gold", 4, (6, 17), (13, 17)).line("gold", 0, (6, 21), (17, 21)).rect("gold", 1, 14, 18, 17, 20)
+    return icon
+
+
 def clock(icon):
     icon.ball("gold", (4, 3, 2, 1, 0), 12, 12, 10.4)
     icon.ball("wrap", (4, 4, 4, 3), 12, 12, 8)
@@ -522,6 +548,6 @@ THINGS = {
         coal, wood, scrap, rounds, drum, barrel, hot, spike, padded_coat, boots, tin,
         flare, sharp_bar, stove, better_stove, workbench, stool, table, press, gun_vice, sickbed, forge, watchdog, picture, portrait,
         radio, cactus, clock, lantern, conductors_coat, chair, pears, toy, core, counter, thick_skin, long_legs, fur_lining, deep_pockets,
-        stoker, heavy_hands, butcher, warm_blood, quick_fingers, slip_through, greed, cold_nerves, scavenger,
+        stoker, heavy_hands, butcher, warm_blood, quick_fingers, slip_through, greed, cold_nerves, scavenger, lemon_tree, searchlight, pit_lamp,
     )
 }  # fmt: skip

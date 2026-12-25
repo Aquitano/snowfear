@@ -1119,9 +1119,12 @@ impl Run {
     pub fn still_out_there(&self) -> Vec<Kind> {
         FOUND
             .into_iter()
-            .filter(|kind| !self.unpacked.contains(kind))
-            .filter(|kind| self.belongings.iter().all(|thing| thing.kind != *kind))
+            .filter(|kind| kind.only_at().is_none() && !self.has_found(*kind))
             .collect()
+    }
+
+    pub fn has_found(&self, kind: Kind) -> bool {
+        self.unpacked.contains(&kind) || self.belongings.iter().any(|thing| thing.kind == kind)
     }
 
     /// Whether the player already knows their things well enough to destroy one.
