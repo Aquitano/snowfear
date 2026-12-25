@@ -350,3 +350,17 @@ pub fn ice_hole() -> (Image, Vec2) {
     });
     (image, origin + Vec2::new(0.0, SIDE / 2.0))
 }
+
+/// Two places on a bench with a high back, as in every second class.
+pub fn seat() -> Model {
+    let cloth = plain(TEAL).grimy(1.0).snowed(0.15);
+    let frame = plain(IRON).grimy(0.8).rusty(0.4);
+    Model::new()
+        .cuboid([-7.0, -4.0, 0.0], [-6.0, 5.0, 8.0], frame)
+        .cuboid([6.0, -4.0, 0.0], [7.0, 5.0, 8.0], frame)
+        .cuboid([-7.5, -5.0, 8.0], [7.5, 5.0, 12.0], cloth)
+        .cuboid([-7.5, 5.0, 8.0], [7.5, 7.5, 30.0], cloth)
+        .cuboid([-7.5, 4.6, 26.0], [7.5, 7.6, 31.0], plain(LINEN).grimy(1.0))
+        .capsule([-7.5, 6.0, 31.0], [7.5, 6.0, 31.0], 1.0, frame)
+        .shadow([0.0, 0.0], [9.0, 8.0])
+}

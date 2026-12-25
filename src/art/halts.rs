@@ -54,6 +54,11 @@ impl Ruin {
                 plain(RUST),
                 58.0,
             ),
+            Ruin::Coach => (
+                textured(GREEN, Texture::Plates(16.0, 60.0)).rusty(0.45),
+                plain(LINING),
+                52.0,
+            ),
         };
         let dado = (self == Ruin::Brick).then_some(textured(GREEN, Texture::Flaking(BRICK)));
         Masonry {

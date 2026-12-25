@@ -331,6 +331,7 @@ fn lay_out_steps(app: &mut App) {
                     flare::burn_flares,
                     spots::burn_floods,
                     spots::bear_weight,
+                    spots::sleep_lightly,
                     arms::keep_watch,
                     arms::fly_bullets,
                     (visitors::come, visitors::tread).chain(),

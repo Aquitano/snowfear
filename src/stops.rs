@@ -36,10 +36,11 @@ pub enum Stop {
     Timber,
     Signals,
     Lake,
+    Express,
 }
 
 impl Stop {
-    pub const ALL: [Stop; 7] = [
+    pub const ALL: [Stop; 8] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
@@ -47,6 +48,7 @@ impl Stop {
         Stop::Timber,
         Stop::Signals,
         Stop::Lake,
+        Stop::Express,
     ];
 
     pub fn name(self) -> &'static str {
@@ -58,13 +60,14 @@ impl Stop {
             Stop::Timber => "Timber camp",
             Stop::Signals => "Signal box",
             Stop::Lake => "Frozen lake",
+            Stop::Express => "Dead express",
         }
     }
 
     /// How long the train takes to get there, on the clock.
     pub fn hours(self) -> f32 {
         match self {
-            Stop::Halt | Stop::Timber => 1.5,
+            Stop::Halt | Stop::Timber | Stop::Express => 1.5,
             Stop::Post | Stop::Yard | Stop::Signals => 2.0,
             Stop::ColdStore | Stop::Lake => 2.5,
         }
@@ -73,7 +76,7 @@ impl Stop {
     /// How much the wind adds to the cold there, once the land gets hard.
     pub fn wind(self) -> f32 {
         match self {
-            Stop::Halt | Stop::Yard | Stop::Signals => 0.0,
+            Stop::Halt | Stop::Yard | Stop::Signals | Stop::Express => 0.0,
             Stop::Timber => 0.1,
             Stop::ColdStore | Stop::Lake => 0.2,
             Stop::Post => 0.3,
@@ -89,6 +92,7 @@ impl Stop {
             Stop::Timber => "Trees, a hut, and not much else.",
             Stop::Signals => "In a cutting without sun. The lamps are out.",
             Stop::Lake => "A ship in the ice. Go light.",
+            Stop::Express => "All seats are taken. Be quiet.",
         }
     }
 
@@ -102,6 +106,7 @@ impl Stop {
             Stop::Timber => [1, 4, 1],
             Stop::Signals => [3, 2, 3],
             Stop::Lake => [3, 2, 3],
+            Stop::Express => [4, 2, 2],
         }
     }
 
@@ -119,6 +124,7 @@ impl Stop {
             Stop::Post | Stop::Timber => Ruin::Sheet,
             Stop::ColdStore => Ruin::Concrete,
             Stop::Lake => Ruin::Hull,
+            Stop::Express => Ruin::Coach,
         }
     }
 
@@ -131,6 +137,7 @@ impl Stop {
             Stop::Timber => TIMBER,
             Stop::Signals => SIGNALS,
             Stop::Lake => LAKE,
+            Stop::Express => EXPRESS,
         }
     }
 }
@@ -141,6 +148,7 @@ impl Stop {
 // q queue rail   B bench   h loudspeakers   i instrument box   a snow stake   I pillar   p pallets
 // e broken sledge   F fence with a coat
 // Y radio mast   m, n stranger on snow or floor
+// u seat   N seat with somebody asleep in it
 // - ice   A bow of the ship
 // f floodlight   x switch of the floodlights   G signal cabin
 
@@ -315,6 +323,33 @@ const LAKE: &str = "\
 ==  w     i   m    T
 ==    T        T";
 
+const EXPRESS: &str = "\
+==  T     ######   T
+==        #K..c#
+==    d   #c..s#      T
+==        J...b#   s
+==        #l..l#
+==        ##..##
+==  s     ##..##
+==        #u..u#    w
+==L       #N..u#
+==        #u..N#
+==        #ul.u#      T
+==,,,     #N..u#
+==,,,,    #u..l#
+==   ,,   #N..u#
+==     ,  ##..##
+==     ,  ##..##
+==  o  ,  #u..N#
+==     ,  #N..u#  ####  T
+==  w   , #u.lu#  #P.J
+==      , #u..N#  ####
+==       ,#N..u#
+==  b    ,##..##  c
+==  T     ,,,,       T
+==      m       s
+==    T        T    T";
+
 /// Lengths of the rails between the pillars of the cold store, in tiles.
 pub const HOOK_RAILS: [u8; 2] = [3, 4];
 
@@ -404,6 +439,17 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             }
             things
         }
+        Stop::Express => [
+            (Look::Engine { plough: false }, 13.0, -5.2),
+            (Look::DeadWagon, 29.0, 1.0),
+            (Look::Stumps, 28.5, 11.0),
+            (Look::Tree(2), 27.5, 17.0),
+            (Look::Barriers, 14.5, 21.5),
+            (Look::Semaphore, 20.5, -6.5),
+            (Look::Stumps, 23.0, 21.5),
+        ]
+        .map(place)
+        .into(),
         Stop::Lake => {
             let mut things: Vec<Thing> = [
                 (Look::ShipBridge, 21.5, -6.6),
@@ -580,6 +626,7 @@ impl Map {
             _ if !is_straight => WallKind::Plain,
             (Ruin::Concrete, at) if at % 5 != 0 => WallKind::Coils,
             (Ruin::Brick | Ruin::Sheet, at) if at % 3 == 1 => WallKind::Window,
+            (Ruin::Coach, at) if at % 2 == 1 => WallKind::Window,
             _ => WallKind::Plain,
         };
         Some(Look::Wall {
@@ -614,7 +661,7 @@ impl Map {
     fn is_indoors(&self, column: i32, row: i32) -> bool {
         match self.at(column, row) {
             b'K' if self.is_ice(column, row) => false,
-            b'.' | b'n' | b'J' | b'K' | b'P' | b'l' | b'x' => true,
+            b'.' | b'n' | b'J' | b'K' | b'P' | b'l' | b'x' | b'u' | b'N' => true,
             b'c' | b's' | b'b' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 .iter()
                 .any(|(x, y)| matches!(self.at(column + x, row + y), b'.' | b'n')),
@@ -690,6 +737,18 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
                         (true, _) => tone(&STONE, level * 0.6),
                         (_, true) => tone(&BRICK, level),
                         _ => tone(&LINING, level),
+                    }
+                }
+                Stop::Express => {
+                    // A runner along the aisle, and boards under the seats.
+                    let aisle = (10 * 16 + 3..12 * 16 - 3).contains(&(x as i32));
+                    let worn = raster::clouds(x / 9.0, y / 16.0) > 0.58;
+                    match (aisle, worn || column > 14) {
+                        (true, false) => tone(&RED, level),
+                        _ => tone(
+                            &DARK_WOOD,
+                            if x.rem_euclid(5.0) < 1.0 { 0.4 } else { level },
+                        ),
                     }
                 }
                 Stop::Lake => {
@@ -892,6 +951,7 @@ pub fn spawn_stop(
     let mut finds = run.still_out_there();
     run.rng.shuffle(&mut finds);
     let mut places = Vec::new();
+    let mut seats = Vec::new();
     let mut lockers: Vec<(Entity, Rich)> = Vec::new();
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
@@ -1026,6 +1086,11 @@ pub fn spawn_stop(
             b'l' | b'K' | b'P' => {
                 rich = Some((put(Look::Locker { open: false }), RichKind::Locker));
             }
+            b'u' => stand(Look::Seat, IVec2::ZERO),
+            b'N' => {
+                stand(Look::Seat, IVec2::ZERO);
+                seats.push(tile);
+            }
             b'm' | b'n' => places.push(tile),
             _ => {}
         }
@@ -1086,6 +1151,18 @@ pub fn spawn_stop(
         }
         return (blocked, cover);
     }
+    run.rng.shuffle(&mut seats);
+    let sleepers = (3 + run.trips as usize).min(seats.len());
+    let has_sleepers = !seats.is_empty();
+    for (index, seat) in seats.into_iter().take(sleepers).enumerate() {
+        let breed = [Breed::Walker, Breed::Walker, Breed::Crawler][index % 3];
+        let tile = seat + Vec2::Y * offset;
+        let other = new_stranger(breed, false).asleep();
+        let entity = spawn_stranger(commands, art, tile, 0.0, other);
+        commands
+            .entity(entity)
+            .insert((AtStop, spots::Sleeper::default()));
+    }
     if run.trips == SHOWS_FLARES_AT {
         lie_in_the_light(commands, art, offset);
         return (blocked, cover);
@@ -1098,6 +1175,10 @@ pub fn spawn_stop(
             &[Breed::Crawler, Breed::Walker],
         );
         crowd.extend(more);
+    }
+    if has_sleepers {
+        // The others are in there.
+        crowd.truncate(crowd.len().div_ceil(3));
     }
     run.rng.shuffle(&mut places);
     let ground = bounds(stop);

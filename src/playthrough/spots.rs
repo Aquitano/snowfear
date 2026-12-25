@@ -91,3 +91,28 @@ fn a_full_bag_gets_over_the_ice_once_if_it_does_not_stop() {
     assert!(over > 2.0, "{over}");
     assert_eq!(game.run().me.bag.len(), 10);
 }
+
+fn asleep(game: &mut Game) -> usize {
+    let world = game.0.world_mut();
+    let mut strangers = world.query::<&Stranger>();
+    strangers.iter(world).filter(|it| it.is_asleep()).count()
+}
+
+#[test]
+fn passengers_sleep_until_somebody_makes_noise() {
+    let mut game = Game::at_a_new_stop(Stop::Express);
+    let all = asleep(&mut game);
+    assert!(all >= 4, "only {all}");
+    // Right through both cars, from the open end.
+    for row in (0..15).rev() {
+        game.put(Vec2::new(15.0, 1.5 + row as f32), 0.0, false);
+        game.wait(0.4);
+    }
+    assert_eq!(asleep(&mut game), all);
+    for _ in 0..4 {
+        game.put(Vec2::new(15.0, 6.5), 0.0, false);
+        game.tap(KeyCode::Space);
+        game.wait(1.0);
+    }
+    assert!(asleep(&mut game) < all);
+}

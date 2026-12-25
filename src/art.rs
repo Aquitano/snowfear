@@ -153,6 +153,7 @@ pub enum Look {
     /// Lines in the ice under somebody, 0 to 2, and then the water.
     IceCrack(u8),
     IceHole,
+    Seat,
     Sign,
     Wall {
         ruin: Ruin,
@@ -309,6 +310,8 @@ pub enum Ruin {
     Concrete,
     /// The side of a ship.
     Hull,
+    /// The side of a passenger car.
+    Coach,
 }
 
 /// Heights stay below 190, so a lower alpha is a hole in the picture.
@@ -567,6 +570,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::ShipBow, spots::ship_bow()),
         (Look::ShipBridge, spots::ship_bridge()),
         (Look::ShipMast, spots::ship_mast()),
+        (Look::Seat, spots::seat()),
         (Look::CoalSack, sack(COAL)),
         (Look::ScrapSack, sack(IRON)),
         (Look::Planks, planks(3)),

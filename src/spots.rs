@@ -3,6 +3,7 @@
 use bevy::{platform::collections::HashMap, prelude::*, sprite::Anchor};
 
 use crate::{
+    arms::Bullet,
     art::{Art, Look},
     controls::{Button, Controls},
     effects::{Effects, Say, ring, spray},
@@ -10,6 +11,7 @@ use crate::{
     ground::{Ground, Side},
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos, by_place},
+    loot::{Rich, Trembles},
     menu::Menu,
     party::Party,
     player::Player,
@@ -17,6 +19,7 @@ use crate::{
     sound::{By, Cue, CueAt, by},
     stops::AtStop,
     strangers::{Breed, Stranger},
+    traces::breathe_out,
     view::{Glow, Halo},
 };
 
@@ -348,4 +351,85 @@ fn cell_of(at: &Pos) -> IVec2 {
 
 fn middle(cell: IVec2) -> Vec2 {
     cell.as_vec2() + 0.5
+}
+
+/// Sleeps in a seat until there has been too much noise.
+#[derive(Component, Default)]
+pub struct Sleeper {
+    /// At 1 it wakes.
+    unrest: f32,
+    /// Seconds until it next stirs.
+    stirs_in: f32,
+}
+
+/// How far a noise goes, in tiles, and what is left of it at the end.
+const NOISE_REACHES: f32 = 9.0;
+const BLOW_IS: f32 = 0.34;
+const SHOT_IS: f32 = 1.4;
+const DASH_IS: f32 = 1.2;
+const SETTLES: f32 = 0.16;
+/// From here on one sees that it does not sleep well.
+const STIRS_FROM: f32 = 0.4;
+
+/// Whoever walks and works slowly gets through the whole train. Blows one after the other, a dash or
+/// a shot wake those who are near, one after the other.
+pub fn sleep_lightly(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<CueAt>,
+    blows: Query<(&Rich, &Pos), Changed<Rich>>,
+    shots: Query<&Pos, Added<Bullet>>,
+    players: Query<(&Player, &Pos)>,
+    mut sleepers: Query<(Entity, &mut Sleeper, &mut Stranger, &Pos)>,
+    mut has_warned: Local<bool>,
+) {
+    if sleepers.is_empty() {
+        *has_warned = false;
+        return;
+    }
+    let dt = time.delta_secs().min(0.05);
+    let mut noises: Vec<(Vec2, f32)> = blows
+        .iter()
+        .filter(|(rich, _)| rich.taken > 0.0)
+        .map(|(_, at)| (at.tile, BLOW_IS))
+        .chain(shots.iter().map(|at| (at.tile, SHOT_IS)))
+        .collect();
+    let dashing = players
+        .iter()
+        .filter(|(player, _)| player.is_dashing() && !player.aboard);
+    noises.extend(dashing.map(|(_, at)| (at.tile, DASH_IS * dt / 0.2)));
+    noises.sort_by(|(a, _), (b, _)| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    for (entity, mut sleeper, mut other, at) in &mut sleepers {
+        if !other.is_asleep() {
+            commands.entity(entity).remove::<Sleeper>();
+            continue;
+        }
+        let heard: f32 = noises
+            .iter()
+            .map(|(from, noise)| (noise, from.distance(at.tile) / NOISE_REACHES))
+            .filter(|(_, share)| *share < 1.0)
+            .map(|(noise, share)| noise * (1.0 - 0.7 * share))
+            .sum();
+        sleeper.unrest = (sleeper.unrest + heard - SETTLES * dt).max(0.0);
+        if sleeper.unrest >= 1.0 {
+            other.rouse();
+            commands.entity(entity).insert(Trembles(0.3));
+            cues.write(CueAt {
+                cue: Cue::Grabbed,
+                tile: at.tile,
+            });
+            continue;
+        }
+        sleeper.stirs_in -= dt;
+        if sleeper.unrest > STIRS_FROM && sleeper.stirs_in <= 0.0 {
+            sleeper.stirs_in = 1.3 - sleeper.unrest;
+            commands.entity(entity).insert(Trembles(0.2));
+            breathe_out(&mut commands, &art, *at, other.facing, Side::Snow.layer());
+            if !std::mem::replace(&mut *has_warned, true) {
+                say.write(Say::new("Somebody breathes in the seats. Quiet."));
+            }
+        }
+    }
 }

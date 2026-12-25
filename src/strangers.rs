@@ -262,6 +262,8 @@ pub struct Stranger {
     /// Which of five places beside the train it runs to, so that they do not all jump in one.
     lane: u32,
     visit: Option<Visit>,
+    /// Only noise wakes it, or a blow.
+    is_asleep: bool,
 }
 
 /// In front of the side door, and right behind it.
@@ -409,6 +411,15 @@ impl Stranger {
         self
     }
 
+    pub fn asleep(mut self) -> Self {
+        self.is_asleep = true;
+        self.wait()
+    }
+
+    pub fn is_asleep(&self) -> bool {
+        self.is_asleep && self.mood == Mood::Waiting
+    }
+
     pub fn stare(mut self, seconds: f32) -> Self {
         self.stares = seconds;
         self
@@ -420,7 +431,7 @@ impl Stranger {
     }
 
     pub fn wake(&mut self) {
-        if self.mood == Mood::Waiting {
+        if self.mood == Mood::Waiting && !self.is_asleep {
             self.mood = Mood::Hunting;
         }
     }
@@ -489,6 +500,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         has_chosen: false,
         lane: 2,
         visit: None,
+        is_asleep: false,
     }
 }
 
@@ -885,7 +897,7 @@ pub fn hunt(
             && (player.aboard || across > LOSES_SIGHT);
         other.mood = match other.mood {
             Mood::Waiting => {
-                if motion.storm > 0.5 || distance < 1.6 {
+                if !other.is_asleep && (motion.storm > 0.5 || distance < 1.6) {
                     calls += 1;
                     Mood::Hunting
                 } else {
