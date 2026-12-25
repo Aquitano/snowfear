@@ -654,6 +654,21 @@ pub fn burn_baskets(
 #[derive(Component)]
 pub struct Hill;
 
+/// What one sees from outside of the fire behind the mouth.
+#[derive(Component)]
+pub struct Mouth;
+
+pub fn mouth() -> (Mouth, Glow) {
+    let glow = Glow {
+        radius: 120.0,
+        power: 0.0,
+        lift: 16.0,
+        halo: None,
+        ..basket_glow()
+    };
+    (Mouth, glow)
+}
+
 /// What only somebody sees who has gone in.
 #[derive(Component)]
 pub struct UnderTheHill;
@@ -676,6 +691,7 @@ pub fn cut_the_hill_open(
     mut hills: Query<&mut Visibility, (With<Hill>, Without<UnderTheHill>)>,
     mut under: Query<
         (
+            &Pos,
             &mut Visibility,
             Option<(&Brazier, &mut Sprite, &mut Anchor)>,
         ),
@@ -691,6 +707,7 @@ pub fn cut_the_hill_open(
         ),
     >,
     mut friends: Query<(&Player, &Pos, &mut Layer)>,
+    mut mouths: Query<&mut Glow, With<Mouth>>,
 ) {
     if ground.stop != Some(Stop::Pit) {
         return;
@@ -707,9 +724,14 @@ pub fn cut_the_hill_open(
     for mut visibility in &mut hills {
         visibility.set_if_neq(shown(!is_inside));
     }
-    for (mut visibility, basket) in &mut under {
+    // The basket closest to the mouth, and for how long it burns.
+    let mut entrance = (f32::MIN, 0.0);
+    for (at, mut visibility, basket) in &mut under {
         visibility.set_if_neq(shown(is_inside));
         if let Some((basket, mut sprite, mut anchor)) = basket {
+            if at.tile.y > entrance.0 {
+                entrance = (at.tile.y, basket.0);
+            }
             let flame = (time.elapsed_secs() * 7.0) as u8 % 3;
             let look = match basket.0 > 0.0 {
                 true => Look::BurningBasket(flame),
@@ -717,6 +739,14 @@ pub fn cut_the_hill_open(
             };
             art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
         }
+    }
+    for mut glow in &mut mouths {
+        let share = if is_inside {
+            0.0
+        } else {
+            (entrance.1 / TAKES_MORE).min(1.0)
+        };
+        glow.power = 1.5 * share;
     }
     for (at, mut visibility) in &mut strangers {
         visibility.set_if_neq(shown(is_inside || !is_in(at.tile)));

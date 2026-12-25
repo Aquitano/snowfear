@@ -67,19 +67,19 @@ pub fn wall(arms: u8, is_near: bool, worn: u8) -> Model {
 pub fn props(along_x: bool) -> Model {
     let place = |a: f32, b: f32, z: f32| if along_x { [a, b, z] } else { [b, a, z] };
     let mut model = Model::new();
-    for a in [-41.0, 0.0] {
+    for a in [-50.0, 0.0] {
         // Where the props stand is the near end.
         model = model.cuboid(place(a - 2.0, -2.0, 0.0), place(a + 2.0, 2.0, 50.0), TIMBER);
     }
     model
         .cuboid(
-            place(-45.0, -2.5, 50.0),
+            place(-54.0, -2.5, 50.0),
             place(4.0, 2.5, 55.0),
             TIMBER.stained_from(30.0),
         )
         .capsule(
-            place(-39.0, 0.0, 40.0),
-            place(-32.0, 0.0, 50.0),
+            place(-48.0, 0.0, 40.0),
+            place(-41.0, 0.0, 50.0),
             1.3,
             TIMBER,
         )

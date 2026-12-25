@@ -223,7 +223,7 @@ impl Stop {
 // V bell tower
 // u seat   N seat with somebody asleep in it
 // - ice   A bow of the ship
-// Z watchtower   r fire basket   X solid rock
+// Z watchtower   r fire basket   X solid rock   M mine cart
 // g bed of plants   Q what only this stop has
 // f floodlight   x switch of the floodlights   G signal cabin
 
@@ -457,9 +457,9 @@ const GLASSHOUSE: &str = "\
 ==    #g.g.g.g.g.g.Q.#
 ==    #..n.......n...#
 ==    #g.g.g.g.g.g.g.#
-==    ###.############
-==       ,     w  m T
-==L      ,  ########
+==    ##.#############
+==      ,      w  m T
+==L     ,   ########
 ==       ,  #l.g.g.#
 ==  s    ,  #..n...#
 ==       ,  J.g.g.b#
@@ -503,20 +503,20 @@ const CAMP: &str = "\
 ==     T        T";
 
 const PIT: &str = "\
-==   XXXXXXXXXXXXXXXXXXXXXX
-==   XXXXXXXXXX#####XXXXXXX
-==   XXXXXXXXXX#l.s#XXXXXXX
-==   XXXXXXXXXX#.n.#XXXXXXX
-== XXXX###########.########X
-== XXXX#.....r.....r...c.c#X
-==LXXXX#.............n...Q#X
-== XXXX#....b.........c.c.#X
-== XXXX#...###########.####X
-== XXXX#...#XXXXXXXX#.n.#XXX
-== XXXX#r..#XXXXXXXX#s.K#XXX
-==,XXXX#...#XXXXXXXX#####XXX
-==,XXXX#...#XXXXXXXXXXXXXXXX
-==,,,,,,,,,,
+==  XXXXXXXXXXXXXXXXXXXXXXXX
+==  XXXXXXXXXX#####XXXXXXXXX
+==  XXXXXXXXXX#l.s#XXXXXXXXX
+==  XXXXXXXXXX#.n.#XXXXXXXXX
+==  XXX##########.#########X
+==  XXX#.....r.....r...c.c#X
+==L XXX#.............n...Q#X
+==  XXX#....b.......c...c.#X
+==  XXX#...###########.####X
+==  XXX#...#XXXXXXXX#.n.#XXX
+==  XXX#r..#XXXXXXXX#s.K#XXX
+==, XXX#...#XXXXXXXX#####XXX
+==, XXX#...#XXXXXXXXXXXXXXXX
+==,,,M,,,,,,
 ==        ,    b   m    T
 ==   s    ,,
 ==L         ,     W
@@ -533,7 +533,7 @@ pub const GLASS_ROOFS: [(i32, [i32; 2]); 3] = [(5, [6, 21]), (11, [12, 19]), (19
 /// The row of the fire that burns on arrival.
 const PIT_ENTRANCE: i32 = 10;
 /// The corner of the hill beside the platform.
-const HILL_AT: Vec2 = Vec2::new(7.0, 8.0);
+const HILL_AT: Vec2 = Vec2::new(8.0, 8.0);
 
 /// Lengths of the rails between the pillars of the cold store, in tiles.
 pub const HOOK_RAILS: [u8; 2] = [3, 4];
@@ -682,7 +682,6 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
         }
         Stop::Pit => {
             let mut things: Vec<Thing> = [
-                (Look::MineCart, 9.5, 9.6),
                 (Look::Barriers, 26.5, 9.4),
                 (Look::Mounds, 30.0, 14.0),
                 (Look::DeadWagon, 33.0, 18.0),
@@ -694,11 +693,11 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             .into();
             things.push(Thing::new(Look::Hill, HILL_AT.x, HILL_AT.y));
             // The timbers that hold it up.
-            for x in [16.0, 19.0, 22.0, 25.0, 28.0] {
-                things.push(Thing::new(Look::PitProps { along_x: false }, x, 3.5));
+            for x in [16.0, 20.0, 25.0, 28.8] {
+                things.push(Thing::new(Look::PitProps { along_x: false }, x, 3.15));
             }
             for y in [4.0, 7.0] {
-                things.push(Thing::new(Look::PitProps { along_x: true }, 14.5, y));
+                things.push(Thing::new(Look::PitProps { along_x: true }, 15.15, y));
             }
             things
         }
@@ -1163,9 +1162,9 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
 fn rails(x: f32, y: f32) -> Option<u32> {
     let grit = raster::noise(x as i32, y as i32);
     // Along the gallery, down to the mouth, and across to the platform.
-    let gallery = (y - 104.0, (120.0..392.0).contains(&x));
-    let down = (x - 136.0, (100.0..228.0).contains(&y));
-    let out = (y - 220.0, (32.0..140.0).contains(&x));
+    let gallery = (y - 104.0, (144.0..392.0).contains(&x));
+    let down = (x - 152.0, (100.0..228.0).contains(&y));
+    let out = (y - 216.0, (32.0..156.0).contains(&x));
     let along = |index: usize| if index == 1 { y } else { x };
     [gallery, down, out]
         .into_iter()
@@ -1373,6 +1372,11 @@ pub fn spawn_stop(
         };
     }
 
+    if stop == Stop::Pit {
+        let mouth = HILL_AT + Vec2::new(5.5, 0.6);
+        commands.spawn((AtStop, shifted(mouth, 0.0), Layer::NearSide, spots::mouth()));
+    }
+
     let mut finds = run.still_out_there();
     run.rng.shuffle(&mut finds);
     let mut places = Vec::new();
@@ -1467,6 +1471,7 @@ pub fn spawn_stop(
                 block(IVec2::ZERO);
                 commands.entity(basket).insert(spots::brazier(is_first));
             }
+            b'M' => stand(Look::MineCart, IVec2::X),
             b'Z' => {
                 stand(Look::Watchtower, IVec2::ONE);
                 tower = Some(tile);
@@ -1768,6 +1773,7 @@ mod tests {
                     b'W' | b'A' => IVec2::Y,
                     b'C' => IVec2::new(1, 2),
                     b'H' | b'Z' => IVec2::ONE,
+                    b'M' => IVec2::X,
                     b'G' => IVec2::new(2, 1),
                     b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n' | b'J' => continue,
                     _ => IVec2::ZERO,
