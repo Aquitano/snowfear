@@ -660,8 +660,9 @@ fn back_to_title(
     *shown_for += steps::SECONDS;
     let theirs = others.of(&run).map(|place| &place.controls);
     let hands: Vec<&Controls> = [&*controls].into_iter().chain(theirs).collect();
-    let is_clicked = hands.iter().any(|it| it.clicks_beside_keys()) && *shown_for > TIME_TO_LET_GO;
-    let is_again = hands.iter().any(|it| it.confirm) || is_clicked;
+    // Only the host begins, here as on the title page.
+    let is_clicked = controls.clicks_beside_keys() && *shown_for > TIME_TO_LET_GO;
+    let is_again = controls.confirm || is_clicked;
     if *shown_for < TIME_TO_LOOK || !is_again && !hands.iter().any(|it| it.pause) {
         return;
     }
