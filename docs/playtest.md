@@ -133,6 +133,7 @@ Not more than one at a time of each kind, and some stops of rest between two of 
 | --- | --- | --- | --- |
 | Tunnel, from the fifth stop on | It does not end. The same lamp comes by again and again, with somebody who holds it, each time a step nearer to the side door. The stop comes no closer | The fire burns on. At the fifth time it is aboard, and it moves only while you look away | Go slowly. On the low notch it falls behind, two steps each time, and a train that stands leaves it there too. Driving faster brings it sooner |
 | Rider, from the fourth stop on | It comes in on the back of somebody who was outside for a while. They do not get warm beside a good fire and hear a second breath. A friend sees it all the time, who carries it never does. Alone one sees it for a moment now and then | 1.3 warmth a second, aboard too, down to 15 of 100 | A friend strikes it off. Or turn your back to the stove, or to a flare, for 2.4 s. It falls down as a crawler |
+| Fire in the snow, from the second hard stop after the first on | It burns in the open, and somebody you know warms their hands at it. With two each of you sees the other one there. The needle climbs, but the flame stands still, throws no sparks, and the ice at the edge of the picture grows | 1.4 warmth a second on top of the cold, and nobody sees it on the gauge until they walk away. It stops at 24 of 100 | Strike it, or throw a flare beside it. The flame breaks and leaves coal, and the one beside it gets up |
 
 ## For testing
 

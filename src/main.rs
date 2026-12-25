@@ -31,6 +31,7 @@ mod learn;
 mod legacy;
 mod link;
 mod loot;
+mod lying_fire;
 mod mate;
 mod menu;
 mod mouse;
@@ -305,6 +306,7 @@ fn lay_out_steps(app: &mut App) {
             cold::feel_the_cold,
             rime::tick,
             rider::ride,
+            lying_fire::lie,
         )
             .chain()
     });
@@ -335,6 +337,7 @@ fn lay_out_steps(app: &mut App) {
                 (intro::play, hands, journey::agree_to_rest).chain(),
                 (feed::fly, feed::finish, feed::show_off, arms).chain(),
                 (
+                    lying_fire::put_out,
                     flare::burn_flares,
                     arms::keep_watch,
                     arms::fly_bullets,
@@ -400,6 +403,7 @@ fn lay_out_steps(app: &mut App) {
                     visitors::pose_treader,
                     bodies::pose_falling,
                     rival::pose_prisoners,
+                    lying_fire::look_familiar,
                     body::dress,
                     rider::show,
                 )

@@ -294,6 +294,21 @@ def rider():
     finish("rider_falls", -14, layer((0, 1, cry), (0.18, 0.9, recording("flesh_2")), (0.2, 0.8, thud(70, 0.08))))
 
 
+def lying_fire():
+    # All the warmth goes at once: a string that is let down, and air sucked in through the teeth.
+    t = clock(1.5)
+    falls = 330 * np.exp(-t * 1.1)
+    string = np.sin(2 * np.pi * np.cumsum(falls) / RATE) * pluck(t, 0.02, 0.4)
+    teeth = recording("shiver_1", rate=0.9)
+    finish("needle_falls", -18, layer((0, 0.8, string), (0.05, 0.9, teeth), (0, 0.6, thud(58, 0.12))))
+    shatter = layer(
+        (0, 1, recording("glass_breaks_1", rate=0.8)),
+        (0.05, 0.6, recording("far_ice_1", 0.08, rate=1.2)),
+        (0.1, 0.5, hiss(150, 1.4, 200, 1500, lambda t: swell(t, 1.4) ** 2)),
+    )
+    finish("cold_fire_breaks", -14, hall(shatter, 1.2, 4500, 0.25))
+
+
 if __name__ == "__main__":
-    for make in (pieces, built, hurt, crate, ice, radiator, rest, throat, rider):
+    for make in (pieces, built, hurt, crate, ice, radiator, rest, throat, rider, lying_fire):
         make()

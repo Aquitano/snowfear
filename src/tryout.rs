@@ -15,11 +15,12 @@ use crate::{
     iso::Pos,
     journey::{ARRIVING, Motion},
     learn::Recipe,
+    lying_fire::{has_room, kindle},
     menu::{Menu, MenuKind},
     player::Player,
     run::{Journey, Run, Socket},
     stops::{AtStop, Stop},
-    strangers::{Breed, new_stranger, spawn_stranger},
+    strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
 };
 
 pub const IS_IN: bool = cfg!(any(test, feature = "debug"));
@@ -42,6 +43,7 @@ pub enum Try {
     Haunt,
     Throat,
     Rider,
+    LyingFire,
     Window,
     FireOut,
     Night,
@@ -67,6 +69,7 @@ impl Try {
             Try::Haunt => "Something gets aboard",
             Try::Throat => "The tunnel does not end",
             Try::Rider => "Something is on my back",
+            Try::LyingFire => "A fire in the snow",
             Try::Window => "The wind opens a window",
             Try::FireOut => "The fire goes out",
             Try::Night => "Night falls",
@@ -84,6 +87,8 @@ pub struct Tries {
     pub wants_window: bool,
     /// The next tunnel does not end.
     pub wants_throat: bool,
+    /// A fire that lies burns at the next stop.
+    pub wants_fire: bool,
     foes: usize,
 }
 
@@ -258,6 +263,25 @@ pub fn try_out(
                 motion.meet_a_tunnel();
             }
             Try::Rider => run.saddle(),
+            Try::LyingFire if run.is_docked() => {
+                let from = match player.aboard {
+                    true => OUTSIDE_THE_DOOR,
+                    false => pos.tile,
+                };
+                let is_open = |cell| ground.is_open(cell, false);
+                let there = within_reach(from.floor().as_ivec2(), is_open)
+                    .into_iter()
+                    .filter(|cell| has_room(*cell, is_open) && !ground.indoors.contains(cell))
+                    .find(|cell| (cell.as_vec2() + 0.5).distance(from) > FOE_FROM);
+                if let Some(cell) = there {
+                    kindle(&mut commands, &art, &run, cell.as_vec2() + 0.5);
+                    ground.outside_blocked.insert(cell);
+                }
+            }
+            Try::LyingFire => {
+                run.tries.wants_fire = true;
+                say.write(Say::new("At the next stop."));
+            }
             Try::Window => run.tries.wants_window = true,
             Try::Haunt => {
                 run.settle_in(|_| false);

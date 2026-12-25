@@ -26,6 +26,7 @@ use crate::{
     learn::Recipe,
     legacy::Legacy,
     loot::{Chance, Drop, Rich, RichKind},
+    lying_fire::LyingFire,
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::Player,
@@ -654,6 +655,51 @@ fn whoever_turns_their_back_to_the_fire_gets_rid_of_what_sits_on_it() {
     game.wait(3.0);
     assert!(game.run().me.rider.is_none());
     assert_eq!(game.strangers_aboard(), [Breed::Crawler]);
+}
+
+#[test]
+fn a_fire_that_lies_only_warms_the_needle_and_breaks_when_it_is_struck() {
+    let mut game = Game::at_the_halt();
+    game.run().tries.wants_fire = true;
+    game.run().trips = 8;
+    game.run().depart(Stop::Yard);
+    game.run().journey = Journey::Leg {
+        to: Stop::Yard,
+        left: 14.0,
+    };
+    game.wait_until(40.0, |game| {
+        game.run().fire.fuel = 50.0;
+        game.run().is_docked()
+    });
+    let world = game.0.world_mut();
+    let mut strangers = world.query_filtered::<Entity, With<Stranger>>();
+    let all: Vec<Entity> = strangers.iter(world).collect();
+    all.into_iter().for_each(|it| assert!(world.despawn(it)));
+    let mut fires = world.query_filtered::<&Pos, With<LyingFire>>();
+    let fire = fires.single(world).expect("one burns there").tile;
+
+    game.run().me.warmth = 60.0;
+    game.put(fire + Vec2::X * 1.2, 0.0, false);
+    game.aim(fire);
+    let felt = game.run().felt_share();
+    game.wait(5.0);
+    assert!(game.run().felt_share() > felt + 20.0);
+    assert!(game.run().me.warmth < 50.0);
+    game.put(fire + Vec2::X * 5.0, 0.0, false);
+    game.wait(0.1);
+    assert_eq!(game.run().felt_share(), game.run().warmth_share());
+
+    game.put(fire + Vec2::X * 1.2, 0.0, false);
+    game.press(MouseButton::Right, 0.3);
+    let world = game.0.world_mut();
+    let mut fires = world.query_filtered::<(), With<LyingFire>>();
+    assert!(fires.iter(world).next().is_none());
+    let mut strangers = world.query::<&Stranger>();
+    assert!(
+        strangers
+            .iter(world)
+            .any(|other| other.breed == Breed::Double)
+    );
 }
 
 #[test]
@@ -2657,6 +2703,14 @@ fn everything_can_be_tried_out() {
     }
     take(&mut game, TryEvent, Try::Haunt);
     take(&mut game, TryEvent, Try::Rider);
+    let fires = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut fires = world.query_filtered::<(), With<LyingFire>>();
+        fires.iter(world).count()
+    };
+    let before = fires(&mut game);
+    take(&mut game, TryEvent, Try::LyingFire);
+    assert_eq!(fires(&mut game), before + 1);
     assert!(game.run().me.rider.is_some());
     let intruder = game.run().intruder;
     assert!(game.run().haunt().is_some(), "{intruder:?}");
@@ -2665,7 +2719,11 @@ fn everything_can_be_tried_out() {
     take(&mut game, TryEvent, Try::Window);
     assert!(game.run().is_draughty);
     take(&mut game, TryEvent, Try::Throat);
-    game.wait_until(30.0, |game| game.run().throat.is_some());
+    game.wait_until(30.0, |game| {
+        // The wind blows in, and all cars are warm.
+        game.run().fire.fuel = 50.0;
+        game.run().throat.is_some()
+    });
     take(&mut game, TryEvent, Try::Rival);
     game.wait_until(30.0, |game| game.run().rival.is_beside());
     take(&mut game, TryEvent, Try::Cold);

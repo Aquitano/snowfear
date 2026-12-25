@@ -95,6 +95,7 @@ impl MenuKind {
                 Choice::Try(Try::Haunt),
                 Choice::Try(Try::Throat),
                 Choice::Try(Try::Rider),
+                Choice::Try(Try::LyingFire),
                 Choice::Try(Try::Window),
                 Choice::Try(Try::FireOut),
                 Choice::Try(Try::Night),

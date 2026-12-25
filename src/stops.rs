@@ -16,6 +16,7 @@ use crate::{
     lamps::Soft,
     learn::Perk,
     loot::{Rich, RichKind, lay_down},
+    lying_fire,
     player::Player,
     run::{Loot, Run},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
@@ -924,7 +925,8 @@ pub fn spawn_stop(
     run.rng.shuffle(&mut places);
     let ground = bounds(stop);
     let is_open = |cell: IVec2| ground.contains(cell) && !blocked.contains(&cell);
-    let mut taken = HashSet::<IVec2>::default();
+    let fire = lying_fire::light(commands, art, run, offset, is_open, &indoors(stop));
+    let mut taken: HashSet<IVec2> = fire.into_iter().collect();
     for (index, breed) in crowd.into_iter().enumerate() {
         let Some(place) = places.get(index % places.len().max(1)) else {
             break;
@@ -939,6 +941,7 @@ pub fn spawn_stop(
         let entity = spawn_stranger(commands, art, tile, 0.0, new_stranger(breed, false));
         commands.entity(entity).insert(AtStop);
     }
+    blocked.extend(fire);
     (blocked, cover)
 }
 
