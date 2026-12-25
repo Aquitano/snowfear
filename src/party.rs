@@ -32,8 +32,13 @@ const COMPARE_EVERY: u32 = PER_SECOND;
 const MOST_IN_STORE: usize = 8 * LONGEST_DELAY as usize;
 /// Waiting longer than this is worth a word.
 const PATIENCE: Duration = Duration::from_millis(700);
-/// After this the host goes on without them.
-const LONGEST_WAIT: Duration = Duration::from_secs(10);
+/// After this the host can go on without them, and calls nobody in who has been silent for so long.
+const HICCUP: Duration = Duration::from_secs(3);
+/// After this the host goes on without them anyway. Long enough for a gap in the host's own wifi, in which
+/// all of them are silent.
+const LONGEST_WAIT: Duration = Duration::from_secs(30);
+/// How often the host asks who is still at the door.
+const ASKS_EVERY: Duration = Duration::from_secs(1);
 const BROKEN: &str = "The connection is broken. Call again.";
 
 #[derive(Resource, Default)]
@@ -75,6 +80,8 @@ struct Host {
     guests: Vec<Guest>,
     /// The guests who come in with the next start, by their lines.
     called: Vec<usize>,
+    /// Steps until a key counts in this session.
+    delay: u32,
     rng: fastrand::Rng,
 }
 
@@ -85,6 +92,9 @@ struct Guest {
     /// Waits at the door as long as `is_in` is false, and has no seat if none is free yet.
     seat: Option<usize>,
     is_in: bool,
+    /// At the door: for how long nothing has come from them, and since when nobody has asked.
+    silent: Duration,
+    asked: Duration,
     /// How many of our keys they had in store when they last wrote.
     in_store: usize,
     /// What the world added up to, here and there, until the other half of the pair is known.
@@ -99,6 +109,9 @@ struct Session {
     waited: [Duration; SEATS],
     /// How many of our keys the host had in store.
     in_store_there: usize,
+    /// Steps until a key counts, and how many entries of each seat nobody reads so that it became less.
+    delay: u32,
+    skips: [u32; SEATS],
     steps: u32,
 }
 
@@ -108,8 +121,8 @@ enum Entry {
     Deeds(Deeds),
     /// Only the host says this.
     Start(Start),
-    /// There is nothing behind it.
-    Left(Why),
+    /// There is nothing behind it, and from here on keys count so many steps earlier.
+    Left(Why, u32),
 }
 
 /// What comes next in the world of everybody.
@@ -125,8 +138,12 @@ pub enum Next {
 
 impl Session {
     fn new(taken: [bool; SEATS], delay: u32) -> Self {
-        // Nobody can have pressed anything for the first steps yet.
-        let nothing = VecDeque::from(vec![Entry::Deeds(Deeds::default()); delay as usize]);
+        // Nobody can have pressed anything for the first steps yet. Everything counts as down, so that a
+        // key which somebody still holds from before is no new one.
+        let mut held = [0; Deeds::LENGTH];
+        held[..4].fill(u8::MAX);
+        let nothing = Entry::Deeds(Deeds::read(held));
+        let nothing = VecDeque::from(vec![nothing; delay as usize]);
         Self {
             taken,
             coming: taken.map(|is_taken| match is_taken {
@@ -135,7 +152,26 @@ impl Session {
             }),
             waited: default(),
             in_store_there: delay as usize,
+            delay,
+            skips: default(),
             steps: 0,
+        }
+    }
+
+    /// From here on every key counts so many steps earlier. The same entries of everybody are left out
+    /// on all computers, whether they are here already or still on the way.
+    fn count_sooner(&mut self, steps: u32) {
+        let steps = steps.min(self.delay - 1);
+        self.delay -= steps;
+        self.skips.iter_mut().for_each(|skips| *skips += steps);
+    }
+
+    fn skip(&mut self) {
+        for (coming, skips) in self.coming.iter_mut().zip(&mut self.skips) {
+            while *skips > 0 && matches!(coming.front(), Some(Entry::Deeds(_))) {
+                coming.pop_front();
+                *skips -= 1;
+            }
         }
     }
 
@@ -188,6 +224,7 @@ impl Party {
             link,
             guests: Vec::new(),
             called: Vec::new(),
+            delay: 1,
             rng: fastrand::Rng::with_seed(seed),
         });
     }
@@ -200,6 +237,12 @@ impl Party {
     #[cfg(test)]
     pub fn steps(&self) -> u32 {
         self.session.as_ref().map_or(0, |session| session.steps)
+    }
+
+    /// Steps until a key counts.
+    #[cfg(test)]
+    pub fn delay(&self) -> u32 {
+        self.session.as_ref().map_or(0, |session| session.delay)
     }
 
     #[cfg(test)]
@@ -234,6 +277,39 @@ impl Party {
         (session.waited[longest] > PATIENCE).then_some(longest)
     }
 
+    /// Whom the host can put out now, because everybody has waited long enough for them.
+    pub fn can_go_on_without(&self) -> Option<usize> {
+        let (Contact::Host(_), Some(session)) = (&self.contact, &self.session) else {
+            return None;
+        };
+        self.waits_for()
+            .filter(|who| session.waited[*who] >= HICCUP)
+    }
+
+    /// Whether the one at this computer has invited the others.
+    pub fn is_host(&self) -> bool {
+        matches!(self.contact, Contact::Host(_))
+    }
+
+    /// Only for the host. The others go on in the same round.
+    pub fn go_on_without(&mut self, who: usize) {
+        let Contact::Host(host) = &self.contact else {
+            return;
+        };
+        let line = host.inside().find(|(_, seat)| *seat == who);
+        if let Some(line) = line.map(|(guest, _)| guest.line) {
+            self.lose(line, Why::Silent);
+        }
+    }
+
+    /// What the one at this computer remembers of the rounds alone, while there is nobody else left on
+    /// the train they had together.
+    pub fn own_legacy(&mut self) -> Option<&mut Legacy> {
+        let is_left_over = !self.is_together();
+        let (legacy, _) = self.alone.as_mut()?;
+        is_left_over.then_some(legacy)
+    }
+
     /// Which seats are taken in the next round.
     pub fn seats(&self) -> [bool; SEATS] {
         let session = self.session.as_ref();
@@ -244,7 +320,7 @@ impl Party {
     #[allow(dead_code)] // For the title page and the HUD.
     pub fn at_the_door(&self) -> usize {
         match &self.contact {
-            Contact::Host(host) => host.guests.iter().filter(|guest| !guest.is_in).count(),
+            Contact::Host(host) => host.at_the_door().count(),
             _ => 0,
         }
     }
@@ -272,11 +348,13 @@ impl Party {
                 all[0] = here();
                 return Next::Step(all);
             };
+            session.skip();
             if session.seats().any(|who| session.coming[who].is_empty()) {
                 return Next::Wait;
             }
             for who in session.seats() {
-                if let Some(Entry::Left(why)) = session.coming[who].front().copied() {
+                if let Some(Entry::Left(why, sooner)) = session.coming[who].front().copied() {
+                    session.count_sooner(sooner);
                     session.taken[who] = false;
                     session.coming[who].clear();
                     session.waited[who] = Duration::ZERO;
@@ -373,6 +451,24 @@ impl Host {
         inside.filter_map(|guest| Some((guest, guest.seat?)))
     }
 
+    /// Those who wait and are still there.
+    fn at_the_door(&self) -> impl Iterator<Item = &Guest> {
+        let outside = self.guests.iter().filter(|guest| !guest.is_in);
+        outside.filter(|guest| guest.silent < HICCUP)
+    }
+
+    /// How many steps earlier the keys can count for those who are still inside.
+    fn sooner(&mut self) -> u32 {
+        let delay = match self.inside().next() {
+            Some(_) => delay_for(self.inside().map(|(guest, _)| guest.way)),
+            // Nobody has to wait for keys that come from nowhere else.
+            None => 1,
+        };
+        let sooner = self.delay.saturating_sub(delay);
+        self.delay -= sooner;
+        sooner
+    }
+
     fn tell_all_inside(&self, note: Note) {
         for (guest, _) in self.inside() {
             self.link.send(guest.line, note);
@@ -419,9 +515,10 @@ pub fn add_up(world: &mut World) -> u64 {
     sum
 }
 
-/// Does what has been chosen on the page about the friends. ESC leaves when somebody does not answer.
+/// Does what has been chosen on the page about the friends. When somebody does not answer, ESC is the way
+/// out: a guest leaves, and the host goes on without whoever that is.
 pub fn use_telephone(
-    keys: Res<ButtonInput<KeyCode>>,
+    mut keys: ResMut<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
     mut clipboard: ResMut<Clipboard>,
     mut party: ResMut<Party>,
@@ -429,6 +526,14 @@ pub fn use_telephone(
     mut next: ResMut<NextState<Screen>>,
 ) {
     let gives_up = party.is_waiting() && keys.just_pressed(KeyCode::Escape);
+    if gives_up && party.is_host() {
+        if let Some(who) = party.can_go_on_without() {
+            party.go_on_without(who);
+            // The game does not get to see it, or it would open the page of the pause.
+            keys.reset(KeyCode::Escape);
+        }
+        return;
+    }
     match party.wants.take() {
         _ if gives_up => party.leave(""),
         Some(Choice::HangUp) => party.leave(""),
@@ -486,6 +591,7 @@ pub fn keep_in_touch(world: &mut World) {
         }
         party.hear(is_title, &mut world.resource_mut::<Clipboard>());
         party.count_the_wait(passed);
+        party.ask_at_the_door(passed);
         party.call_in();
         if party.is_alone() {
             world.resource_mut::<NextState<Screen>>().set(Screen::Title);
@@ -555,8 +661,7 @@ impl Party {
                 News::Gone(why) => {
                     let news = match why {
                         Some(why) => format!("{why}."),
-                        None if self.session.is_some() => "The host has left.".into(),
-                        None => String::new(),
+                        None => "The host has left.".into(),
                     };
                     self.leave(news);
                 }
@@ -569,11 +674,6 @@ impl Party {
         let Contact::Host(host) = &mut self.contact else {
             return;
         };
-        if host.guests.len() + 1 >= SEATS {
-            host.link.send(line, Note::Out(Why::Full));
-            host.link.send(line, Note::Bye);
-            return;
-        }
         if !is_title {
             host.link.send(line, Note::Wait);
         }
@@ -582,6 +682,8 @@ impl Party {
             way,
             seat: None,
             is_in: false,
+            silent: Duration::ZERO,
+            asked: Duration::ZERO,
             in_store: 0,
             sums: default(),
         });
@@ -591,31 +693,40 @@ impl Party {
     /// keys, so that it comes up in the same step everywhere. Asks anew whenever somebody has come to
     /// the door or left it.
     fn call_in(&mut self) {
+        self.turn_away_a_fifth();
         let taken = self.seats();
         let Contact::Host(host) = &mut self.contact else {
             return;
         };
+        // A seat is kept for nobody who has gone silent at the door.
+        for guest in host.guests.iter_mut().filter(|guest| !guest.is_in) {
+            guest.seat = guest.seat.filter(|_| guest.silent < HICCUP);
+        }
         for index in 0..host.guests.len() {
             let is_free = |who: &usize| {
                 !taken[*who] && host.guests.iter().all(|guest| guest.seat != Some(*who))
             };
-            if host.guests[index].seat.is_none() {
+            let guest = &host.guests[index];
+            if guest.seat.is_none() && guest.silent < HICCUP {
                 host.guests[index].seat = (1..SEATS).find(is_free);
             }
         }
-        let at_the_door = || {
-            host.guests
-                .iter()
-                .filter(|it| !it.is_in && it.seat.is_some())
-        };
-        let lines: Vec<usize> = at_the_door().map(|guest| guest.line).collect();
+        let called = host.at_the_door().filter(|it| it.seat.is_some());
+        let lines: Vec<usize> = called.map(|guest| guest.line).collect();
         if lines == host.called {
             return;
         }
+        let seed = host.rng.u64(..);
+        let at_the_door = || host.at_the_door().filter(|it| it.seat.is_some());
         let start = Start {
             session: self.number,
-            seed: host.rng.u64(..),
-            delay: delay_for(host.guests.iter().map(|guest| guest.way)),
+            seed,
+            delay: delay_for(
+                host.inside()
+                    .map(|(guest, _)| guest)
+                    .chain(host.at_the_door())
+                    .map(|guest| guest.way),
+            ),
             seats: std::array::from_fn(|who| at_the_door().any(|it| it.seat == Some(who))),
             you: 0,
             // Everybody inside knows that already.
@@ -630,6 +741,25 @@ impl Party {
         for (guest, seat) in host.inside() {
             let start = Start { you: seat, ..start };
             host.link.send(guest.line, Note::Start(start));
+        }
+    }
+
+    /// There is no seat for whoever comes when four are here. While one of the four is silent, the new
+    /// one may well be the same person, so they wait until that is known.
+    fn turn_away_a_fifth(&mut self) {
+        let Contact::Host(host) = &self.contact else {
+            return;
+        };
+        let is_there = |guest: &&Guest| match (&self.session, guest.seat) {
+            (Some(session), Some(seat)) if guest.is_in => session.waited[seat] < PATIENCE,
+            _ => guest.silent < HICCUP,
+        };
+        if host.guests.iter().filter(is_there).count() < SEATS {
+            return;
+        }
+        let last = host.guests.iter().rfind(|guest| guest.seat.is_none());
+        if let Some(line) = last.map(|guest| guest.line) {
+            self.lose(line, Why::Full);
         }
     }
 
@@ -648,8 +778,11 @@ impl Party {
         self.news.clear();
         let mut session = Session::new(start.seats, start.delay);
         if let Contact::Host(host) = &mut self.contact {
+            host.delay = start.delay;
             for guest in &mut host.guests {
-                let Some(seat) = guest.seat.filter(|seat| start.seats[*seat]) else {
+                let is_there = guest.is_in || guest.silent < HICCUP;
+                let seat = guest.seat.filter(|seat| start.seats[*seat] && is_there);
+                let Some(seat) = seat else {
                     continue;
                 };
                 if !guest.is_in {
@@ -664,12 +797,13 @@ impl Party {
             // Somebody may have hung up after they were called.
             for seat in (1..SEATS).filter(|seat| start.seats[*seat]) {
                 if host.inside().all(|(_, other)| other != seat) {
-                    let (number, why) = (self.number, Why::Left);
-                    session.coming[seat].push_back(Entry::Left(why));
+                    let (why, sooner) = (Why::Left, host.sooner());
+                    session.coming[seat].push_back(Entry::Left(why, sooner));
                     host.tell_all_inside(Note::Left {
-                        session: number,
+                        session: self.number,
                         seat,
                         why,
+                        sooner,
                     });
                 }
             }
@@ -699,11 +833,13 @@ impl Party {
         if let Some(session) = &mut self.session
             && let Some(seat) = guest.seat.filter(|_| guest.is_in)
         {
-            session.coming[seat].push_back(Entry::Left(why));
+            let sooner = host.sooner();
+            session.coming[seat].push_back(Entry::Left(why, sooner));
             host.tell_all_inside(Note::Left {
                 session: self.number,
                 seat,
                 why,
+                sooner,
             });
         }
     }
@@ -717,15 +853,20 @@ impl Party {
     }
 
     fn read(&mut self, line: usize, note: Note) {
-        let is_known = match &self.contact {
+        let is_known = match &mut self.contact {
             Contact::Alone => return,
             Contact::Guest(_) if self.session.is_none() => {
                 return self.read_at_the_door(line, note);
             }
             Contact::Guest(_) => true,
             Contact::Host(host) => {
-                let guest = host.guests.iter().find(|guest| guest.line == line);
+                let guest = host.guests.iter_mut().find(|guest| guest.line == line);
                 let Some(guest) = guest else { return };
+                // It may have been on the way when they came in.
+                if note == Note::Pong {
+                    guest.silent = Duration::ZERO;
+                    return;
+                }
                 guest.is_in
             }
         };
@@ -775,6 +916,9 @@ impl Party {
             }
             Note::Wait if self.start.is_none() => {
                 self.news = "A round is running. You are in the next one.".into();
+                if let Contact::Guest(link) = &self.contact {
+                    link.send(TO_THE_HOST, Note::Pong);
+                }
             }
             Note::Out(why) => self.leave(words_for(why)),
             _ => match note.session().filter(|_| self.start.is_some()) {
@@ -802,15 +946,21 @@ impl Party {
                 }
                 (seat, Entry::Deeds(deeds))
             }
-            Note::Left { seat, why, .. } if is_other(seat) && seat != 0 => (seat, Entry::Left(why)),
+            Note::Left {
+                seat, why, sooner, ..
+            } if is_other(seat) && seat != 0 => (seat, Entry::Left(why, sooner)),
             Note::Start(start) if start.you == self.me => {
                 let delay = start.delay.clamp(1, LONGEST_DELAY);
                 (0, Entry::Start(Start { delay, ..start }))
             }
             _ => return false,
         };
-        session.coming[seat].push_back(entry);
-        session.coming[seat].len() <= MOST_IN_STORE
+        // The host passes on as much as it takes itself, and this one may be some steps behind.
+        let is_fine = session.coming[seat].len() < 2 * MOST_IN_STORE;
+        if is_fine {
+            session.coming[seat].push_back(entry);
+        }
+        is_fine
     }
 
     /// Says whether that is something that a guest says, and passes it on.
@@ -828,11 +978,12 @@ impl Party {
                 in_store,
                 ..
             } if guest.seat == Some(seat) => {
-                guest.in_store = in_store as usize;
-                session.coming[seat].push_back(Entry::Deeds(deeds));
-                if session.coming[seat].len() > MOST_IN_STORE {
+                // What is not passed on must not count here either.
+                if session.coming[seat].len() >= MOST_IN_STORE {
                     return false;
                 }
+                guest.in_store = in_store as usize;
+                session.coming[seat].push_back(Entry::Deeds(deeds));
                 for (other, _) in host.inside().filter(|(other, _)| other.line != line) {
                     host.link.send(other.line, note);
                 }
@@ -870,6 +1021,27 @@ impl Party {
         }
         if here.len() > MOST_IN_STORE {
             self.lose(line, Why::Nonsense);
+        }
+    }
+
+    /// Asks those at the door now and then whether they are still there.
+    fn ask_at_the_door(&mut self, passed: Duration) {
+        let Contact::Host(host) = &mut self.contact else {
+            return;
+        };
+        let mut silent = Vec::new();
+        for guest in host.guests.iter_mut().filter(|guest| !guest.is_in) {
+            guest.silent += passed;
+            guest.asked += passed;
+            if guest.silent > LONGEST_WAIT {
+                silent.push(guest.line);
+            } else if guest.asked >= ASKS_EVERY {
+                guest.asked = Duration::ZERO;
+                host.link.send(guest.line, Note::Wait);
+            }
+        }
+        for line in silent {
+            self.lose(line, Why::Silent);
         }
     }
 

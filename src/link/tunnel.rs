@@ -7,7 +7,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use anyhow::{Context, Result, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail, ensure};
 use tailcat_rust::{
     Address, Admission, Client, ClientConfig, Error, Identity, Server, ServerConfig, Stream,
 };
@@ -198,7 +198,8 @@ async fn receive(
     let why = match met {
         Ok(Some(way)) => {
             let _ = tell.send(News::Here(line, way)).await;
-            talk(stream, line, notes, tell.clone()).await;
+            // To the host it makes no difference how a guest goes.
+            let _ = talk(stream, line, notes, tell.clone()).await;
             None
         }
         Ok(None) => Some(OTHER_VERSION.into()),
@@ -232,13 +233,13 @@ async fn join(code: String, mut end: End) -> Result<()> {
     let Some((client, stream, is_same)) = end.unless_hung_up(meets).await? else {
         return Ok(());
     };
-    if is_same {
-        talk(stream, TO_THE_HOST, end.notes, end.tell).await;
-    }
+    let ended = match is_same {
+        true => talk(stream, TO_THE_HOST, end.notes, end.tell).await,
+        false => Err(anyhow!(OTHER_VERSION)),
+    };
     let _ = client.drain_tcp(GOODBYE / 2).await;
     let _ = client.close().await;
-    ensure!(is_same, OTHER_VERSION);
-    Ok(())
+    ended
 }
 
 /// Goes to the door of the host once. Says whether they have the same version.
@@ -265,18 +266,21 @@ impl End {
     }
 }
 
-/// Carries notes in both directions until one side has enough.
+/// Carries notes in both directions until one side has enough. It is a mistake if the other side goes
+/// without a word.
 async fn talk(
     stream: impl AsyncRead + AsyncWrite,
     line: usize,
     mut notes: Notes,
     tell: Sender<News>,
-) {
+) -> Result<()> {
+    const BROKEN: &str = "The line to the host is broken. Join again";
     let (mut from_there, mut to_there) = tokio::io::split(stream);
     let reads = async {
         loop {
             match read(&mut from_there).await {
-                Ok(Note::Bye) | Err(_) => return,
+                Ok(Note::Bye) => return Ok(()),
+                Err(why) => return Err(why.context(BROKEN)),
                 // While the game is slow to listen, nothing more is read from the line.
                 Ok(note) => {
                     let _ = tell.send(News::Note(line, note)).await;
@@ -291,16 +295,15 @@ async fn talk(
             while let Ok((_, note)) = notes.try_recv() {
                 bytes.extend(encode(note));
             }
-            if to_there.write_all(&bytes).await.is_err() {
-                return;
-            }
+            to_there.write_all(&bytes).await.context(BROKEN)?;
         }
         let _ = write(&mut to_there, Note::Bye).await;
         let _ = to_there.shutdown().await;
+        Ok(())
     };
     tokio::select! {
-        () = reads => {}
-        () = writes => {}
+        ended = reads => ended,
+        ended = writes => ended,
     }
 }
 
@@ -372,7 +375,7 @@ fn length(kind: u8) -> Result<usize> {
         4 => 1,
         5 => LONGEST_NOTE,
         6 => 3 + Deeds::LENGTH,
-        7 => 3,
+        7 => 4,
         8 => 13,
         _ => bail!("not a note"),
     })
@@ -409,7 +412,12 @@ fn encode(note: Note) -> Vec<u8> {
             bytes.extend(deeds.write());
             bytes
         }
-        Note::Left { session, seat, why } => vec![7, session, small(seat), why as u8],
+        Note::Left {
+            session,
+            seat,
+            why,
+            sooner,
+        } => vec![7, session, small(seat), why as u8, small(sooner as usize)],
         Note::Sum { session, step, sum } => {
             let mut bytes = vec![8, session];
             bytes.extend(step.to_le_bytes());
@@ -471,11 +479,12 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
             }
         }
         7 => {
-            let [session, who, reason] = take(bytes)?;
+            let [session, who, reason, sooner] = take(bytes)?;
             Note::Left {
                 session,
                 seat: seat(who)?,
                 why: why(reason)?,
+                sooner: u32::from(sooner),
             }
         }
         8 => {
@@ -536,6 +545,7 @@ mod tests {
                 session: 1,
                 seat: 3,
                 why: Why::Silent,
+                sooner: 7,
             },
             Note::Sum {
                 session: 3,
@@ -656,8 +666,7 @@ mod tests {
         Link::open(move |end| async move {
             let mut stream = here;
             ensure!(introduce(&mut stream).await?, OTHER_VERSION);
-            talk(stream, TO_THE_HOST, end.notes, end.tell).await;
-            Ok(())
+            talk(stream, TO_THE_HOST, end.notes, end.tell).await
         })
     }
 
@@ -696,6 +705,12 @@ mod tests {
         drop(host);
         let words: Vec<_> = guests.iter_mut().map(|it| wait_for(it, gone)).collect();
         assert_eq!(words, [None, None], "it ends for everybody");
+        // Without a goodbye it was not the host who left.
+        let (here, there) = tokio::io::duplex(1024);
+        let mut guest = Link::open(move |end| talk(here, TO_THE_HOST, end.notes, end.tell));
+        drop(there);
+        let why = wait_for(&mut guest, gone);
+        assert!(why.is_some_and(|why| why.contains("line to the host is broken")));
     }
 
     #[test]
