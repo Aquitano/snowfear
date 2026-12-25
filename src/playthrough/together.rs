@@ -1,0 +1,550 @@
+//! Two computers in one process, and a wire between them on which everything takes a while.
+
+use std::{collections::HashMap, collections::VecDeque, time::Duration};
+
+use bevy::prelude::*;
+use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
+
+use super::computer;
+use crate::{
+    art::models::FLOOR,
+    intro::Opening,
+    iso::{Pos, project},
+    journey::Motion,
+    legacy::Legacy,
+    link::{Link, News, Note},
+    menu::{Menu, MenuKind},
+    mouse::Cursor,
+    party::{Party, add_up},
+    player::Player,
+    rival::Phase,
+    run::{Ending, Journey, Loot, Run, Screen},
+    steps::Picture,
+    strangers::Stranger,
+    train::TRAIN_WIDTH,
+};
+
+const SMOOTH: Duration = Duration::from_micros(16_667);
+
+struct Pair {
+    computers: [App; 2],
+    ends: [(UnboundedReceiver<Note>, UnboundedSender<News>); 2],
+    /// Notes on their way to each computer, and the tick at which they get there.
+    on_the_way: [VecDeque<(usize, Note)>; 2],
+    /// The longest that a note takes, in ticks.
+    slowest: usize,
+    rng: fastrand::Rng,
+    ticks: usize,
+}
+
+impl Pair {
+    /// Whatever they did before, from here on both have the same world.
+    fn meet(seed: u64, slowest: usize, mut computers: [App; 2]) -> Self {
+        let ends = [0, 1].map(|who| {
+            let (link, notes, tell) = Link::loose();
+            let start = Note::Start { seed, delay: 4 };
+            tell.send(News::Note(start)).unwrap();
+            let mut party = computers[who].world_mut().resource_mut::<Party>();
+            party.call(who, link);
+            (notes, tell)
+        });
+        Self {
+            computers,
+            ends,
+            on_the_way: default(),
+            slowest,
+            rng: fastrand::Rng::with_seed(seed),
+            ticks: 0,
+        }
+    }
+
+    /// Two computers side by side that are always in the same step, in a round that has begun.
+    fn playing() -> Self {
+        let computers = [SMOOTH; 2].map(computer);
+        let mut pair = Self::meet(3, 0, computers);
+        pair.wait(0.2);
+        pair.tap(1, KeyCode::Digit2);
+        pair.wait(0.2);
+        pair.both(|world| world.resource_mut::<Run>().lessons = 0);
+        assert_eq!(pair.screen(), Screen::Playing);
+        pair
+    }
+
+    fn tick(&mut self) {
+        self.carry();
+        for app in &mut self.computers {
+            app.update();
+            let world = app.world_mut();
+            world.resource_mut::<ButtonInput<KeyCode>>().clear();
+            world.resource_mut::<ButtonInput<MouseButton>>().clear();
+        }
+    }
+
+    fn wait(&mut self, seconds: f32) {
+        (0..(seconds * 60.0) as usize).for_each(|_| self.tick());
+    }
+
+    fn keys(&mut self, who: usize) -> Mut<'_, ButtonInput<KeyCode>> {
+        self.computers[who].world_mut().resource_mut()
+    }
+
+    fn tap(&mut self, who: usize, key: KeyCode) {
+        self.keys(who).press(key);
+        self.wait(0.05);
+        self.keys(who).release(key);
+        self.wait(0.2);
+    }
+
+    /// Holds the left button of one of them on a tile of the floor.
+    fn work(&mut self, who: usize, at: Vec2, height: f32, seconds: f32) {
+        let world = self.computers[who].world_mut();
+        world.insert_resource(Cursor::at(project(at, height + 9.0)));
+        self.wait(0.1);
+        let world = self.computers[who].world_mut();
+        world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .press(MouseButton::Left);
+        self.wait(seconds);
+        let world = self.computers[who].world_mut();
+        world
+            .resource_mut::<ButtonInput<MouseButton>>()
+            .release(MouseButton::Left);
+        self.wait(0.1);
+    }
+
+    /// Changes something in the world of both.
+    fn both(&mut self, mut change: impl FnMut(&mut World)) {
+        for app in &mut self.computers {
+            change(app.world_mut());
+        }
+    }
+
+    fn put(&mut self, who: usize, tile: Vec2, height: f32, aboard: bool) {
+        self.both(|world| {
+            let mut players = world.query::<(&mut Player, &mut Pos)>();
+            for (mut player, mut pos) in players.iter_mut(world) {
+                if player.who == who {
+                    player.aboard = aboard;
+                    *pos = Pos { tile, height };
+                }
+            }
+        });
+    }
+
+    fn clear_the_deck(&mut self) {
+        self.both(|world| {
+            let mut strangers = world.query_filtered::<Entity, With<Stranger>>();
+            let all: Vec<Entity> = strangers.iter(world).collect();
+            all.into_iter().for_each(|it| assert!(world.despawn(it)));
+        });
+    }
+
+    fn run(&self, who: usize) -> &Run {
+        self.computers[who].world().resource::<Run>()
+    }
+
+    fn page(&self, who: usize) -> Option<MenuKind> {
+        self.computers[who].world().resource::<Menu>().kind
+    }
+
+    fn screen(&self) -> Screen {
+        let [here, there] = self
+            .computers
+            .each_ref()
+            .map(|app| *app.world().resource::<State<Screen>>().get());
+        assert_eq!(here, there);
+        here
+    }
+
+    fn are_together(&self) -> bool {
+        let mut parties = self.computers.iter();
+        parties.all(|app| app.world().resource::<Party>().is_together())
+    }
+
+    /// Carries the notes from one to the other. They stay in order but not in time.
+    fn carry(&mut self) {
+        self.ticks += 1;
+        for from in 0..2 {
+            let to = 1 - from;
+            while let Ok(note) = self.ends[from].0.try_recv() {
+                let takes = self.rng.usize(0..=self.slowest);
+                self.on_the_way[to].push_back((self.ticks + takes, note));
+            }
+            while let Some((arrives, note)) = self.on_the_way[to].front()
+                && *arrives <= self.ticks
+            {
+                let _ = self.ends[to].1.send(News::Note(*note));
+                self.on_the_way[to].pop_front();
+            }
+        }
+    }
+}
+
+/// Stands for what the engine does with new pictures.
+#[derive(Component)]
+struct Drawn;
+
+/// At the end of each frame the engine gives new pictures some more components. That changes the order
+/// in which a query gives the entities, and it depends on how many steps a frame has.
+fn draw(mut commands: Commands, pictures: Query<Entity, Added<Sprite>>) {
+    for picture in &pictures {
+        commands.entity(picture).insert(Drawn);
+    }
+}
+
+/// Steps in this place of the journey.
+#[derive(Resource, Default)]
+struct Stays(u32);
+
+/// Sends the two through a tunnel to a stop and out into the snow, home again, and past the other
+/// train. It goes by nothing but the state of the run, or the two computers would not do it in the
+/// same step.
+fn hurry(
+    screen: Res<State<Screen>>,
+    mut stays: ResMut<Stays>,
+    mut run: ResMut<Run>,
+    mut players: Query<(&mut Player, &mut Pos)>,
+) {
+    let was_docked = run.is_docked();
+    if *screen.get() != Screen::Playing || run.players() == 1 {
+        stays.0 = 0;
+        return;
+    }
+    // Neither the fire nor the first coal is what this is about.
+    run.fire.fuel = run.fire.fuel.max(40.0);
+    match (run.journey, run.rival.phase) {
+        (_, Some(Phase::Beside(left))) if left > 22.0 => {
+            run.rival.phase = Some(Phase::Beside(22.0));
+        }
+        (Journey::Leg { to, left }, None) if left > 45.0 => {
+            run.journey = Journey::Leg { to, left: 45.0 };
+            // Every other ride is one with the other train.
+            run.rival.is_called = run.trips % 2 == 1;
+        }
+        (Journey::Docked(_), _) if stays.0 == 1 => {
+            for (mut player, mut pos) in &mut players {
+                player.aboard = false;
+                *pos = Pos::new(7.0 + 1.5 * player.who as f32, 7.5, 0.0);
+            }
+        }
+        (Journey::Docked(_), _) if stays.0 > 60 * 14 => {
+            for (mut player, mut pos) in &mut players {
+                (player.aboard, player.leap) = (true, None);
+                *pos = Pos::new(1.5 + player.who as f32, 7.5, FLOOR);
+            }
+            run.for_each(|run| run.me.fallen = None);
+            let to = run.forks[0].stop;
+            run.depart(to);
+        }
+        _ => {}
+    }
+    stays.0 = if was_docked { stays.0 + 1 } else { 0 };
+}
+
+fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
+    use KeyCode::*;
+    const KEYS: [KeyCode; 22] = [
+        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, Enter, Space,
+        KeyF, Tab, KeyR, Digit1, Digit2, Digit3, Escape,
+    ];
+    const BUTTONS: [MouseButton; 4] = [
+        MouseButton::Left,
+        MouseButton::Left,
+        MouseButton::Left,
+        MouseButton::Right,
+    ];
+    let world = app.world_mut();
+    if rng.usize(..6) == 0 {
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        let key = KEYS[rng.usize(..KEYS.len())];
+        match rng.bool() {
+            true => keys.press(key),
+            false => keys.release(key),
+        }
+    }
+    if rng.usize(..20) == 0 {
+        let mut buttons = world.resource_mut::<ButtonInput<MouseButton>>();
+        let button = BUTTONS[rng.usize(..BUTTONS.len())];
+        match rng.usize(..3) > 0 {
+            true => buttons.press(button),
+            false => buttons.release(button),
+        }
+    }
+    if rng.usize(..12) == 0 {
+        // Around the player at this computer, where there is something to use.
+        let own = world.resource::<crate::own::Own>().tile;
+        let at = own + Vec2::new(rng.f32() * 8.0 - 4.0, rng.f32() * 8.0 - 4.0);
+        world.insert_resource(Cursor::at(project(at, FLOOR)));
+    }
+}
+
+/// The second computer shows fewer pictures, and somebody has pressed everything on it.
+fn one_has_played_alone(seed: u64) -> [App; 2] {
+    let mut computers = [16_667, 23_000].map(|frame| {
+        let mut app = computer(Duration::from_micros(frame));
+        app.init_resource::<Stays>()
+            .add_systems(Picture, hurry)
+            .add_systems(PostUpdate, draw);
+        app
+    });
+    let mut rng = fastrand::Rng::with_seed(seed);
+    for app in &mut computers {
+        (0..rng.usize(3..40)).for_each(|_| app.update());
+    }
+    let second = &mut computers[1];
+    for _ in 0..900 {
+        press_at_random(second, &mut rng);
+        second.update();
+    }
+    second.insert_resource(ButtonInput::<KeyCode>::default());
+    second.insert_resource(ButtonInput::<MouseButton>::default());
+    let world = second.world_mut();
+    world.resource_mut::<NextState<Screen>>().set(Screen::Title);
+    second.update();
+    computers
+}
+
+/// What has happened while the two played.
+#[derive(Default, Debug)]
+struct Seen {
+    falls: usize,
+    rescues: usize,
+    tunnels: usize,
+    stops: usize,
+    meetings: usize,
+    rounds: usize,
+}
+
+fn play_at_random(seed: u64) -> Seen {
+    let mut pair = Pair::meet(seed, 6, one_has_played_alone(seed));
+    let mut sums: [HashMap<u32, u64>; 2] = default();
+    let mut seen = Seen::default();
+    let look = |world: &World| {
+        let run = world.resource::<Run>();
+        let lying = usize::from(run.me.fallen.is_some())
+            + usize::from(
+                run.mate
+                    .as_ref()
+                    .is_some_and(|it| it.person.fallen.is_some()),
+            );
+        [
+            lying,
+            usize::from(world.resource::<Motion>().is_in_a_tunnel()),
+            usize::from(run.is_docked()),
+            usize::from(run.rival.is_beside()),
+            usize::from(*world.resource::<State<Screen>>().get() == Screen::Playing),
+        ]
+    };
+    let mut before = [0; 5];
+    for tick in 0..60 * 170 {
+        pair.carry();
+        for (who, sums) in sums.iter_mut().enumerate() {
+            let app = &mut pair.computers[who];
+            press_at_random(app, &mut pair.rng);
+            app.update();
+            let world = app.world_mut();
+            world.resource_mut::<ButtonInput<KeyCode>>().clear();
+            world.resource_mut::<ButtonInput<MouseButton>>().clear();
+            if !world.resource::<Party>().is_together() {
+                assert!(tick < 5, "seed {seed}: they lost each other after {tick}");
+                continue;
+            }
+            let steps = world.resource::<Party>().steps();
+            sums.insert(steps, add_up(world));
+        }
+        let now = look(pair.computers[0].world());
+        let begins = |what: usize| usize::from(now[what] > before[what]);
+        seen.falls += begins(0);
+        seen.rescues += usize::from(now[0] < before[0] && now[4] == 1 && now[2] == before[2]);
+        seen.tunnels += begins(1);
+        seen.stops += begins(2);
+        seen.meetings += begins(3);
+        seen.rounds += begins(4);
+        before = now;
+        let [here, there] = &sums;
+        let steps = pair.computers[1].world().resource::<Party>().steps();
+        if let (Some(here), Some(there)) = (here.get(&steps), there.get(&steps)) {
+            assert_eq!(here, there, "seed {seed}, step {steps}, {now:?}");
+        }
+    }
+    let [here, there] = sums;
+    let both = here.iter().filter(|(step, _)| there.contains_key(step));
+    let mut compared = 0;
+    for (step, sum) in both {
+        assert_eq!(*sum, there[step], "seed {seed}, step {step}");
+        compared += 1;
+    }
+    assert!(compared > 4000, "seed {seed}: only {compared} steps");
+    seen
+}
+
+/// The heart of playing together. Each computer knows only its own keys and mouse, they draw at
+/// different speeds, the notes are late, and one of them has played alone before.
+#[test]
+fn two_computers_stay_in_the_same_world() {
+    let players: Vec<_> = (0..6)
+        .map(|seed| std::thread::spawn(move || play_at_random(seed)))
+        .collect();
+    let seen: Vec<Seen> = players.into_iter().map(|it| it.join().unwrap()).collect();
+    let sum = |of: fn(&Seen) -> usize| seen.iter().map(of).sum::<usize>();
+    let all = [
+        sum(|it| it.falls),
+        sum(|it| it.tunnels),
+        sum(|it| it.stops),
+        sum(|it| it.meetings),
+        // The first one is no new one.
+        sum(|it| it.rounds.saturating_sub(1)),
+    ];
+    assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+}
+
+#[test]
+fn whoever_falls_is_pulled_up_by_the_other_one() {
+    let mut pair = Pair::playing();
+    pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
+    pair.put(1, Vec2::new(1.5, 6.2), FLOOR, true);
+    let fall = |world: &mut World, who: usize| {
+        let mut run = world.resource_mut::<Run>();
+        let turn = run.turn();
+        run.turn_to(who);
+        run.fall(Ending::Frozen);
+        run.turn_to(turn);
+    };
+    pair.both(|world| fall(world, 0));
+    pair.wait(1.0);
+    assert!(pair.run(0).me.fallen.is_some() && pair.run(0).ending.is_none());
+    assert_eq!(pair.run(1).waits_for_mate(), false);
+    let whole = pair.run(1).me.warmth;
+    pair.work(1, Vec2::new(1.5, 5.0), FLOOR, 2.0);
+    assert!(pair.run(0).me.fallen.is_none(), "on their feet again");
+    assert!(pair.run(0).me.warmth > 20.0);
+    assert!(pair.run(1).me.warmth < whole, "it costs something");
+    // With nobody left it is over for both.
+    pair.both(|world| fall(world, 0));
+    pair.wait(0.5);
+    pair.both(|world| fall(world, 1));
+    pair.wait(2.5);
+    assert_eq!(pair.screen(), Screen::Over);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    assert_eq!(pair.screen(), Screen::Playing);
+    assert!(pair.are_together());
+}
+
+#[test]
+fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
+    let mut pair = Pair::playing();
+    pair.both(|world| {
+        world.resource_mut::<Run>().journey = Journey::Docked(crate::stops::Stop::Post)
+    });
+    pair.put(0, Vec2::new(8.0, 7.5), 0.0, false);
+    pair.put(1, Vec2::new(2.0, 4.0), FLOOR, true);
+    pair.clear_the_deck();
+    pair.wait(3.0);
+    let [cold, warm] = [0, 1].map(|who| pair.run(who).me.warmth);
+    assert!(cold < warm - 2.0, "{cold} {warm}");
+    let mate = pair.run(1).mate.as_ref().unwrap().person.warmth;
+    assert_eq!(cold, mate, "and each computer knows about both");
+    assert!(pair.run(1).waits_for_mate());
+    let coal = pair.run(1).coal;
+    pair.both(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.for_each(|run| {
+            if run.turn() == 0 {
+                run.me.bag = vec![Loot::Coal; 3];
+            }
+        });
+    });
+    pair.wait(0.5);
+    assert_eq!((pair.run(0).me.bag.len(), pair.run(1).me.bag.len()), (3, 0));
+    assert_eq!(pair.run(1).coal, coal);
+    pair.put(0, Vec2::new(TRAIN_WIDTH - 0.6, 7.4), FLOOR, true);
+    pair.wait(1.0);
+    assert_eq!((pair.run(0).coal, pair.run(1).coal), (coal + 3, coal + 3));
+}
+
+#[test]
+fn a_page_is_for_one_and_the_world_waits_for_both() {
+    let mut pair = Pair::playing();
+    let hour = |pair: &Pair| match pair.run(0).journey {
+        Journey::Leg { left, .. } => left,
+        _ => 0.0,
+    };
+    pair.tap(0, KeyCode::Escape);
+    assert_eq!(
+        [0, 1].map(|who| pair.page(who)),
+        [Some(MenuKind::Pause), None]
+    );
+    let before = hour(&pair);
+    pair.wait(1.0);
+    assert!(hour(&pair) < before, "the other one goes on");
+    pair.tap(1, KeyCode::Escape);
+    let before = hour(&pair);
+    pair.wait(1.0);
+    assert_eq!(hour(&pair), before);
+    pair.tap(0, KeyCode::Escape);
+    pair.wait(1.0);
+    assert!(hour(&pair) < before);
+}
+
+/// Somebody is over there when the tracks split, and the other one at home.
+#[test]
+fn the_other_train_takes_nobody_whose_friend_is_at_home() {
+    let mut pair = Pair::playing();
+    pair.both(|world| world.resource_mut::<Run>().rival.is_called = true);
+    pair.wait(6.0);
+    assert!(pair.run(0).rival.is_beside());
+    pair.clear_the_deck();
+    pair.put(1, Vec2::new(8.0, 4.5), FLOOR, false);
+    pair.both(|world| world.resource_mut::<Run>().rival.phase = Some(Phase::Beside(0.2)));
+    pair.wait(1.0);
+    assert_eq!(pair.run(0).ending, None);
+    assert_eq!(pair.run(1).me.fallen, Some(Ending::CarriedOff));
+    assert!(!pair.run(0).waits_for_mate(), "at the door");
+}
+
+#[test]
+fn two_different_worlds_do_not_go_on() {
+    let mut pair = Pair::playing();
+    pair.wait(3.0);
+    assert!(pair.are_together());
+    pair.computers[1].world_mut().resource_mut::<Run>().coal += 1;
+    pair.wait(3.0);
+    for app in &pair.computers {
+        let party = app.world().resource::<Party>();
+        assert!(!party.is_together());
+        assert!(
+            party.news().contains("no longer the same"),
+            "{}",
+            party.news()
+        );
+    }
+}
+
+#[test]
+fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
+    let mut computers = [SMOOTH; 2].map(computer);
+    let own = Legacy {
+        rounds: 4,
+        ..default()
+    };
+    let world = computers[1].world_mut();
+    world.resource_mut::<Run>().legacy = own;
+    world.resource_mut::<Opening>().seen = false;
+    let mut pair = Pair::meet(9, 0, computers);
+    pair.wait(0.2);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.5);
+    assert_eq!(pair.screen(), Screen::Playing);
+    assert_eq!(pair.run(1).legacy, Legacy::default());
+    pair.ends[1].1.send(News::Gone(None)).unwrap();
+    let app = &mut pair.computers[1];
+    (0..20).for_each(|_| app.update());
+    let world = app.world_mut();
+    assert_eq!(*world.resource::<State<Screen>>().get(), Screen::Title);
+    assert_eq!(world.resource::<Party>().news(), "Your friend has left.");
+    let run = world.resource::<Run>();
+    assert_eq!((run.players(), run.legacy), (1, own));
+    assert!(!world.resource::<Opening>().seen);
+    assert_eq!(world.query::<&Player>().iter(world).count(), 1);
+}

@@ -41,7 +41,30 @@ use crate::{
     visitors::Near,
 };
 
+mod together;
+
 const FRAME: f32 = 1.0 / 60.0;
+
+/// The game without a window, with a picture every so often.
+fn computer(frame: Duration) -> App {
+    let mut app = App::new();
+    app.add_plugins((
+        MinimalPlugins,
+        bevy::state::app::StatesPlugin,
+        TransformPlugin,
+    ))
+    .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
+    .init_resource::<ButtonInput<KeyCode>>()
+    .init_resource::<ButtonInput<MouseButton>>()
+    .insert_resource(Art::blank())
+    .add_plugins(crate::rules);
+    // The world of a test is so small that handing it to other threads costs more than it saves.
+    let mut schedules = app.world_mut().resource_mut::<Schedules>();
+    for (_, schedule) in schedules.iter_mut() {
+        schedule.set_executor(SingleThreadedExecutor::new());
+    }
+    app
+}
 
 struct Game(App);
 
@@ -56,24 +79,7 @@ impl Game {
     }
 
     fn at_the_title() -> Self {
-        let mut app = App::new();
-        app.add_plugins((
-            MinimalPlugins,
-            bevy::state::app::StatesPlugin,
-            TransformPlugin,
-        ))
-        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_secs_f32(
-            FRAME,
-        )))
-        .init_resource::<ButtonInput<KeyCode>>()
-        .init_resource::<ButtonInput<MouseButton>>()
-        .insert_resource(Art::blank())
-        .add_plugins(crate::rules);
-        // The world of a test is so small that handing it to other threads costs more than it saves.
-        let mut schedules = app.world_mut().resource_mut::<Schedules>();
-        for (_, schedule) in schedules.iter_mut() {
-            schedule.set_executor(SingleThreadedExecutor::new());
-        }
+        let app = computer(Duration::from_secs_f32(FRAME));
         let mut game = Self(app);
         game.wait(0.1);
         game.run().legacy = Legacy::default();
