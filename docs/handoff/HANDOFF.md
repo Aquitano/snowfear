@@ -7,7 +7,7 @@ Round 3 (`round3.md`) is merged on `proto/merged`: four more stops with an idea 
 
 Two fresh agents reviewed it (Opus, because the limit of GPT Sol was used up), one the new places and the lockstep, one combat, pages and builds. What they found is fixed. They did not see the last anomaly (`src/lying_fire.rs`), which came after.
 
-`.github/workflows/desktop.yml` builds the game for Windows and for Macs with Apple chips on every tag that starts with v, and compares the worlds that both compute. On this Linux machine cargo-zigbuild builds the Windows version too: `mise x zig@0.17.1 github:rust-cross/cargo-zigbuild@0.25.1 -- cargo-zigbuild zigbuild --release --target x86_64-pc-windows-gnu`.
+`.github/workflows/desktop.yml` builds the game for Windows and for Macs with Apple chips on every tag that starts with v, compares the worlds that both compute, and makes a release with both files. On this Linux machine cargo-zigbuild builds the Windows version too: `mise x zig@0.17.1 github:rust-cross/cargo-zigbuild@0.25.1 -- cargo-zigbuild zigbuild --release --target x86_64-pc-windows-gnu`.
 
 ## Next steps
 1. Thomas plays it with friends. A round is for two.

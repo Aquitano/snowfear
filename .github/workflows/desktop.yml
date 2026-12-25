@@ -1,5 +1,5 @@
-# The game for Windows and for a Mac, for friends without a compiler. It runs for every tag that
-# starts with v. Two people can only play together with the two files of the same run.
+# The game for Windows and for a Mac, for friends without a compiler. Every tag that starts with v
+# becomes a release with both files. Two people can only play together with files of the same release.
 name: desktop
 on:
   push:
@@ -9,6 +9,8 @@ permissions:
 jobs:
   build:
     strategy:
+      # One system that fails leaves the other one its file.
+      fail-fast: false
       matrix:
         include:
           - { os: windows-latest, name: windows, flags: "-C target-feature=+crt-static" }
@@ -27,7 +29,9 @@ jobs:
       - run: cargo build --release --locked
       - name: Pack for Windows
         if: matrix.name == 'windows'
-        run: mkdir out && cp target/release/snowfear.exe out/Snowfear.exe
+        run: |
+          mkdir out && cp target/release/snowfear.exe Snowfear.exe
+          7z a out/Snowfear-windows.zip Snowfear.exe
       - name: Pack for a Mac
         if: matrix.name == 'mac'
         run: |
@@ -61,3 +65,15 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { pattern: "worlds-*", merge-multiple: true }
       - run: test -s worlds-mac.txt && diff worlds-windows.txt worlds-mac.txt && echo "The same worlds"
+  release:
+    needs: [build, same-world]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { pattern: "{windows,mac}", merge-multiple: true, path: out }
+      - run: gh release create "$GITHUB_REF_NAME" out/*.zip --verify-tag --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}

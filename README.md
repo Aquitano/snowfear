@@ -24,6 +24,14 @@ mise run play
 
 `mise run check` checks the formatting, runs the lints and plays the game without a window.
 
+## Release it
+
+```sh
+git tag v0.2.0 && git push origin v0.2.0
+```
+
+GitHub then builds the game for Windows and for Macs with Apple chips, checks that both compute the same world, and puts both files on the release page of that tag (`.github/workflows/desktop.yml`).
+
 ## Controls
 
 | Key | What it does |
