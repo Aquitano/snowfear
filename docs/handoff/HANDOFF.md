@@ -36,6 +36,12 @@ Other branches on GitHub: `exp/wreck` and `exp/trust` (experiments), `art/people
 - The bar has no wall check of its own, so it can hit what stands right behind a wall.
 - Stains in the train stay for the whole round and are not capped.
 
+## What he said after playing on 2026-12-25
+- A window that the wind opened behind his workbench could not be shut. Fixed: what one clicks is the shutter, and it wins over furniture.
+- The walk felt very bad. It has 8 frames and a stride half as long again now (`assets/figures/paint`: `make.py`, then `make_strangers.py double driver`). He has not judged it yet.
+- The intro is much better, but should become better still. Not decided how.
+- E for building is a bit confusing, maybe only habit. Not decided.
+
 ## To remember
 - He does not want to know creatures or surprises. No pictures of them, and `docs/playtest.md` is a spoiler.
 - Not checked by anybody: the sounds by ear, the frame rate on a real graphics card. Two players do not work in any version.
