@@ -16,10 +16,10 @@ One release, v0.4.0, in the morning: pull request 3, the performance, upgrades f
 
 | Part | Branch | State |
 | --- | --- | --- |
-| Pull request 3 (red edge when it gets cold, larger cursor, jumping over from every car) | merged | |
+| Pull request 3 (doors for every car, red edge when it gets cold, larger cursor, jumping over from every car) | merged | on main since 00:47 |
 | Performance | feat/performance | being built |
 | Upgrades for the train | feat/train-upgrades | being built, `content.md` part 1 |
 | Places and landscape | feat/places-landscape | being built, `content.md` part 2 |
 | The game updates itself | feat/self-update | being built. The public place for the files needs his consent |
 | Balance for three and four | feat/balance-three-four-players | being measured |
-| Two worlds that differ once in a while | feat/four-player-connection | cause being looked for |
+| Two worlds that differ once in a while | feat/four-player-connection | was a mistake of the test, not of the game. Corrected and merged |
