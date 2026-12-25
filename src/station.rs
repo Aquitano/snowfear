@@ -16,7 +16,8 @@ use crate::{
     furnish::{Placing, What},
     ground::{Ground, Side},
     interact::{Action, Prompt, Target},
-    iso::{Layer, Nudge, Pos, project, unproject},
+    iso::{Layer, Nudge, Pos, unproject},
+    journey::Motion,
     lamps::Soft,
     learn::Recipe,
     loot::{Rich, RichKind},
@@ -49,7 +50,7 @@ pub const MAP: &str = "\
 ==       ,  #......#..............#
 ==       ,  #......#...#..........#
 ==       ,  #.....s#...#.........s# T
-==,      ,  ###.####...############
+==,,,,,,,,  ###.####...############
 ==       ,  #l....b#...#.l.l.K..s.#
 ==       ,  #......#...#..........#
 ==       ,  #..........#.........s#
@@ -478,7 +479,19 @@ pub fn outer_walls() -> impl Iterator<Item = Look> {
 pub const ROOF: std::ops::Range<u8> = 0..30;
 const ROOF_SIDE: i32 = 4;
 const ROOF_HEIGHT: f32 = 51.0;
-const CHEST: f32 = 18.0;
+
+/// On the far side the roof can hide the player even though they are still in the snow.
+pub fn behind_roof(run: &Run, tile: Vec2) -> bool {
+    if run.journey != Journey::Docked(Stop::Station) {
+        return false;
+    }
+    // The line from the feet to the viewer crosses both axes equally. At a corner it can
+    // enter the wall and come out again before it reaches the height of the roof.
+    let enters = ((MAP_CORNER + HOUSE.min).as_vec2() - tile).max_element();
+    enters > 0.0
+        && enters <= unproject(Vec2::ZERO, ROOF_HEIGHT).x
+        && HOUSE.contains(cell_at(tile + Vec2::splat(enters)))
+}
 
 fn roof_corner(piece: u8) -> IVec2 {
     let columns = (HOUSE.width() + 1 + ROOF_SIDE - 1) / ROOF_SIDE;
@@ -1060,8 +1073,17 @@ pub fn show(
     art: Res<Art>,
     run: Res<Run>,
     own: Res<Own>,
+    ground: Res<Ground>,
+    motion: Res<Motion>,
     mut mood: ResMut<Mood>,
-    mut roofs: Query<(&Pos, &mut Visibility, &mut Sprite), (With<Roof>, Without<Fitting>)>,
+    mut covers: Query<
+        (&Pos, &mut Visibility, Has<Roof>, Has<Lamp>),
+        (
+            With<AtStop>,
+            Or<(With<Roof>, With<Lamp>, With<Stranger>)>,
+            Without<Fitting>,
+        ),
+    >,
     mut next_puff: Local<f32>,
     mut fittings: Query<(&Fitting, &mut Sprite, &mut Anchor, &mut Visibility)>,
     mut lamps: Query<(&Lamp, &mut Glow), Without<CoreLight>>,
@@ -1074,25 +1096,20 @@ pub fn show(
     let step = 2.5 * time.delta_secs();
     let roofed = if is_inside { 1.0 } else { 0.0 };
     mood.roofed += (roofed - mood.roofed).clamp(-step, step);
-    let roof = match is_inside {
-        true => Visibility::Hidden,
-        false => Visibility::Inherited,
-    };
-    // The place on the roof that covers whoever stands behind the house.
-    let covers = unproject(project(own.tile, CHEST), ROOF_HEIGHT);
-    let side = ROOF_SIDE as f32;
-    for (at, mut visibility, mut sprite) in &mut roofs {
-        visibility.set_if_neq(roof);
-        let away = covers - at.tile;
-        let is_over = at.height == ROOF_HEIGHT
-            && (-1.0..side + 1.0).contains(&away.x)
-            && (-1.0..side + 1.0).contains(&away.y);
-        let goal = if is_there && is_over { 0.38 } else { 1.0 };
-        let alpha = sprite.color.alpha();
-        if alpha != goal {
-            sprite
-                .color
-                .set_alpha(alpha + (goal - alpha).clamp(-2.0 * step, 2.0 * step));
+    // Lamps and even the heads of the sleepers stand higher than the roof.
+    if ground.stop == Some(Stop::Station) {
+        for (at, mut visibility, is_roof, is_lamp) in &mut covers {
+            let under = is_lamp || HOUSE.contains(cell_at(at.tile - Vec2::Y * motion.stop_offset));
+            let visible = if is_roof {
+                !is_inside
+            } else {
+                is_inside || !under
+            };
+            visibility.set_if_neq(if visible {
+                Visibility::Inherited
+            } else {
+                Visibility::Hidden
+            });
         }
     }
     *next_puff -= time.delta_secs();

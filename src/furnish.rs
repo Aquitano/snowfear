@@ -22,7 +22,7 @@ use crate::{
     strangers::Stranger,
     train::{
         CAR_LENGTH, CARS, Compartment, Cost, FIXTURES, KEPT_FREE, Kind, Place, TRAIN_WIDTH, car_at,
-        car_start,
+        car_start, doorstep,
     },
 };
 
@@ -30,7 +30,7 @@ use crate::{
 pub const ARM: f32 = 3.4;
 /// Everything has to stay within this of a tile somebody can stand on.
 const WITHIN_REACH: f32 = 1.5;
-const DOORSTEP: IVec2 = KEPT_FREE[1];
+const DOORSTEP: IVec2 = doorstep(0);
 /// What is only drawn so far.
 pub const BLUEPRINT: Color = Color::srgb(0.25, 0.8, 2.8);
 /// Where something does not fit it goes to the nearest place where it does, if one is this close to
@@ -178,6 +178,7 @@ pub fn fits(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> bool {
         .flat_map(|(other, at)| at.cells(other))
         .chain(under_fixtures(run))
         .chain(KEPT_FREE)
+        .chain((0..CARS).map(doorstep))
         .chain(match run.haunt() {
             Some(Haunt::Wall { cell }) => Some(cell),
             _ => None,
@@ -320,6 +321,9 @@ fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> boo
         _ => None,
     };
     let seen = reachable(blocked);
+    if !(0..CARS).all(|car| seen.contains(&doorstep(car))) {
+        return false;
+    }
     let is_near = |at: Vec2| {
         seen.iter()
             .any(|cell| (cell.as_vec2() + 0.5).distance(at) < WITHIN_REACH)

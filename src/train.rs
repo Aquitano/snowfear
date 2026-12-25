@@ -18,11 +18,19 @@ pub const TRAIN_WIDTH: f32 = 4.0;
 pub const CARS: usize = 4;
 /// From the first car to the tip of the engine.
 pub const ENGINE_LENGTH: f32 = 14.5;
-/// Where the side door of the first car is.
+/// Distance of each side door from the front of its car.
 pub const DOOR_Y: f32 = 7.0;
 
-pub fn car_start(car: usize) -> f32 {
+pub const fn car_start(car: usize) -> f32 {
     car as f32 * CAR_PITCH
+}
+
+pub const fn doorstep(car: usize) -> IVec2 {
+    IVec2::new(TRAIN_WIDTH as i32 - 1, (car_start(car) + DOOR_Y) as i32)
+}
+
+pub fn side_door(y: f32) -> Vec2 {
+    Vec2::new(TRAIN_WIDTH, car_start(car_at(y)) + DOOR_Y)
 }
 
 pub fn car_at(y: f32) -> usize {
@@ -175,10 +183,10 @@ impl Compartment {
 /// The crates in the cold cars, by the tile each of them stands on.
 pub static CRATES: [(IVec2, &[Loot]); 6] = [
     (IVec2::new(3, 14), &[Loot::Coal, Loot::Coal, Loot::Coal]),
-    (IVec2::new(3, 17), &[Loot::Coal, Loot::Wood, Loot::Scrap]),
+    (IVec2::new(3, 18), &[Loot::Coal, Loot::Wood, Loot::Scrap]),
     (IVec2::new(3, 24), &[Loot::Coal, Loot::Coal, Loot::Rounds]),
     (
-        IVec2::new(3, 27),
+        IVec2::new(3, 28),
         &[Loot::Coal, Loot::Coal, Loot::Scrap, Loot::Scrap],
     ),
     (
@@ -186,7 +194,7 @@ pub static CRATES: [(IVec2, &[Loot]); 6] = [
         &[Loot::Coal, Loot::Coal, Loot::Coal, Loot::Scrap],
     ),
     (
-        IVec2::new(3, 37),
+        IVec2::new(3, 38),
         &[Loot::Coal, Loot::Coal, Loot::Coal, Loot::Rounds],
     ),
 ];
@@ -794,11 +802,10 @@ pub static FIXTURES: &[Fixture] = &[
     radiator(3),
 ];
 
-/// Tiles that stay free: the place at the valve, the doorstep with the way to it, and the seat
+/// Tiles in the living car that stay free: the place at the valve, the way to the door, and the seat
 /// between stove, route table and lever.
-pub const KEPT_FREE: [IVec2; 5] = [
+pub const KEPT_FREE: [IVec2; 4] = [
     IVec2::new(0, 1),
-    IVec2::new(3, 7),
     IVec2::new(2, 7),
     IVec2::new(2, 1),
     IVec2::new(2, 0),

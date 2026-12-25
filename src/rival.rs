@@ -1046,15 +1046,18 @@ const LEAPS_FROM: f32 = 2.0;
 /// Whether somebody could jump over from here now, and to where.
 pub fn leap_from(run: &Run, aboard: bool, at: Vec2) -> Option<Vec2> {
     let car = car_at(at.y);
-    if car >= run.rival.cars {
+    let start = car_start(car);
+    if !run.rival.is_beside()
+        || car >= run.rival.cars
+        || !(start..start + CAR_LENGTH).contains(&at.y)
+    {
         return None;
     }
-    let y =
-        at.y.clamp(car_start(car) + 0.6, car_start(car) + CAR_LENGTH - 0.6);
+    let y = at.y.clamp(start + 0.6, start + CAR_LENGTH - 0.6);
     let home = Vec2::new(TRAIN_WIDTH - 0.7, y);
     let there = Vec2::new(DECK_X + 0.6, y);
     let (from, to) = if aboard { (home, there) } else { (there, home) };
-    (run.rival.is_beside() && at.distance(from) < LEAPS_FROM).then_some(to)
+    (at.distance(from) < LEAPS_FROM).then_some(to)
 }
 
 #[cfg(test)]
@@ -1087,6 +1090,7 @@ mod tests {
         run.rival.cars = 2;
 
         let second_car = Vec2::new(TRAIN_WIDTH - 0.4, 17.5);
+        assert_eq!(leap_from(&run, true, Vec2::new(2.5, 9.5)), None);
         assert_eq!(
             leap_from(&run, true, second_car),
             Some(Vec2::new(DECK_X + 0.6, second_car.y))

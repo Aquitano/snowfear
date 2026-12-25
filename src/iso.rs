@@ -48,6 +48,8 @@ pub enum Layer {
     Train,
     TrainFront,
     NearSide,
+    /// The player behind an opaque roof.
+    Silhouette,
 }
 
 impl Layer {
@@ -101,6 +103,8 @@ fn depth(tile: Vec2, layer: Layer, nudge: f32) -> f32 {
         Layer::Train => 200.0,
         Layer::TrainFront => 300.0,
         Layer::NearSide => 400.0,
+        // The relief shader draws everything above 550 in front of the scenery.
+        Layer::Silhouette => 550.0,
     };
     base + (tile.x + tile.y + nudge + 60.0) * 0.5
 }

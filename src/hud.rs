@@ -15,6 +15,7 @@ pub mod pointer;
 pub mod warmth;
 
 use bevy::{
+    math::FloatOrd,
     prelude::*,
     text::{FontSmoothing, LineHeight},
     window::PrimaryWindow,
@@ -37,6 +38,7 @@ use crate::{
     own::Own,
     rival::Phase,
     run::{Ending, Journey, Run, SLOTS, Screen, Toll},
+    train::car_at,
     view::{WorldCamera, zoom},
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
@@ -1601,7 +1603,21 @@ pub fn point_out(
     let (mut transform, mut visibility) = marker.into_inner();
     let place = marked(&run, own.player.aboard)
         .filter(|_| is_playing)
-        .and_then(|place| places.iter().find(|(action, _)| **action == place))
+        .and_then(|place| {
+            places
+                .iter()
+                .filter(|(action, _)| **action == place)
+                .min_by_key(|(_, at)| {
+                    // Point to the nearest warm car, or to the stove car if they are all cold.
+                    let cold = place == Action::Board && run.is_cold_in(car_at(at.tile.y));
+                    let distance = if cold {
+                        at.tile.y
+                    } else {
+                        at.tile.distance_squared(own.tile)
+                    };
+                    (cold, FloatOrd(distance))
+                })
+        })
         // The first coal comes before anything else, so its place is shown from anywhere.
         .filter(|(_, at)| run.awaits_first_coal() || at.tile.distance(own.tile) > REACH);
     visibility.set_if_neq(is_visible(place.is_some()));
