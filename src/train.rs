@@ -696,8 +696,14 @@ pub static FIXTURES: &[Fixture] = &[
         0.08,
         Action::Regulator,
     ),
-    // Between the regulator and the route table.
-    on_a_wall(0, Look::Throttle, 2.9, 0.3, Action::Lever),
+    // By itself at the open side, so that nobody takes it for the regulator.
+    Fixture {
+        car: 0,
+        look: Look::Throttle,
+        at: Pos::new(3.6, 1.5, FLOOR),
+        action: Action::Lever,
+        tiles: &[(3, 1)],
+    },
     on_a_wall(0, Look::SteamValve, 0.08, 1.75, Action::Valve),
     on_the_board(1),
     on_the_board(2),
@@ -714,11 +720,11 @@ pub static FIXTURES: &[Fixture] = &[
 ];
 
 /// Tiles that stay free: the place at the valve, the doorstep with the way to it, and the seat
-/// between stove and route table.
+/// between stove, route table and lever.
 pub const KEPT_FREE: [IVec2; 5] = [
     IVec2::new(0, 1),
     IVec2::new(3, 7),
     IVec2::new(2, 7),
-    IVec2::new(3, 1),
+    IVec2::new(2, 1),
     IVec2::new(2, 0),
 ];
