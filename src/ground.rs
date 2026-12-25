@@ -11,7 +11,7 @@ use crate::{
     art::models::FLOOR,
     iso::Layer,
     rival::DECK_X,
-    stops::{Stop, bounds},
+    stops::{PLATFORM, Stop, bounds},
     train::{CAR_LENGTH, CAR_PITCH, CARS, DOOR_Y, ENGINE_LENGTH, TRAIN_WIDTH, car_at, car_start},
 };
 
@@ -62,7 +62,7 @@ pub struct Ground {
     pub stop: Option<Stop>,
     /// Outside is the deck of the other train while there is one.
     pub deck: Option<Deck>,
-    /// The side door stands open.
+    /// The side doors stand open.
     pub is_door_open: bool,
 }
 
@@ -145,7 +145,8 @@ impl Ground {
         } else if let Some(deck) = &self.deck {
             is_floor(cell - IVec2::X * DECK_X as i32, deck.cars, &deck.blocked)
         } else {
-            self.stop.is_some_and(|stop| bounds(stop).contains(cell))
+            self.stop
+                .is_some_and(|stop| PLATFORM.contains(cell) || bounds(stop).contains(cell))
                 && !self.outside_blocked.contains(&cell)
         }
     }
@@ -162,7 +163,7 @@ impl Ground {
             // Nothing goes through where the side is open.
             let open = match () {
                 () if self.is_open_side(car) => [from, to],
-                () if car == 0 && self.is_door_open => SIDE_DOOR,
+                () if self.is_door_open => SIDE_DOOR.map(|y| from + y),
                 () => [to, to],
             };
             // The bellows are as thick as the way through them is long. No door of the train is shut, also

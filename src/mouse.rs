@@ -4,11 +4,12 @@
 use std::collections::HashMap;
 
 use bevy::{
-    asset::RenderAssetUsages,
     ecs::query::Allow,
-    input::InputSystems,
+    input::{
+        InputSystems,
+        keyboard::{Key, KeyboardInput},
+    },
     prelude::*,
-    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     sprite::Anchor,
     window::{CursorIcon, CustomCursor, CustomCursorImage, PrimaryWindow},
 };
@@ -45,19 +46,10 @@ const CALLS: Color = Color::srgb(1.9, 1.0, 0.35);
 #[derive(Resource, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Cursor(pub Option<[i16; 2]>);
 
-/// Size of the crosshair shown while playing. The system crosshair is too small on some Windows
-/// setups, so this uses a cursor image that we can make larger on demand.
-#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum CursorSize {
-    #[default]
-    Small,
-    Large,
-}
-
 #[derive(Resource)]
-struct CursorImages {
-    small: Handle<Image>,
-    large: Handle<Image>,
+struct Crosshairs {
+    small: CursorIcon,
+    large: CursorIcon,
 }
 
 const PARTS: f32 = 8.0;
@@ -92,13 +84,12 @@ pub struct MousePlugin;
 
 impl Plugin for MousePlugin {
     fn build(&self, app: &mut App) {
-        app.init_resource::<CursorSize>();
         app.add_systems(Startup, spawn_mark)
             .add_systems(
                 PreUpdate,
                 read_cursor.after(InputSystems).after(read_pointer),
             )
-            .add_systems(Update, (resize_cursor, mark.after(run_steps)).chain());
+            .add_systems(Update, (resize_cursor, mark.after(run_steps)));
     }
 }
 
@@ -118,7 +109,7 @@ pub fn point(
     controls: Res<Controls>,
     ground: Res<Ground>,
     menu: Res<Menu>,
-    player: Single<&Player>,
+    player: Single<(&Player, &Pos)>,
     strangers: Query<(&Stranger, &Pos)>,
     things: Query<
         (Entity, &Sprite, &Anchor, &Transform, &Pos, Option<&Action>),
@@ -134,6 +125,7 @@ pub fn point(
         }
         return;
     };
+    let (player, pos) = *player;
     let is_high = player.aboard || player.leap.is_some();
     // Aboard the other train the floor is as high as at home.
     let is_high = is_high || ground.side(player.aboard) == Side::Deck;
@@ -146,6 +138,7 @@ pub fn point(
             (there, middle.distance(at) / other.girth())
         })
         .filter(|(_, away)| *away < SNAPS)
+        .filter(|(there, _)| ground.is_clear(pos.tile, there.tile))
         .min_by(|a, b| a.1.total_cmp(&b.1).then(by_place(a.0, b.0)));
     let on_floor = unproject(at, floor);
     aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(there, _)| there.tile));
@@ -211,13 +204,11 @@ fn spawn_mark(
     mut images: ResMut<Assets<Image>>,
     window: Single<Entity, With<PrimaryWindow>>,
 ) {
-    let cursors = CursorImages {
-        small: images.add(crosshair(32)),
-        large: images.add(crosshair(64)),
+    let cursors = Crosshairs {
+        small: crosshair(&mut images, 32),
+        large: crosshair(&mut images, 64),
     };
-    commands
-        .entity(*window)
-        .insert(cursor_icon(&cursors, CursorSize::Small));
+    commands.entity(*window).insert(cursors.small.clone());
     commands.insert_resource(cursors);
     commands.spawn((
         Mark,
@@ -228,68 +219,73 @@ fn spawn_mark(
     ));
 }
 
-fn cursor_icon(images: &CursorImages, size: CursorSize) -> CursorIcon {
-    let (handle, hotspot) = match size {
-        CursorSize::Small => (&images.small, 16),
-        CursorSize::Large => (&images.large, 32),
-    };
-    CursorIcon::Custom(CustomCursor::Image(CustomCursorImage {
-        handle: handle.clone(),
-        hotspot: (hotspot, hotspot),
-        ..default()
-    }))
-}
-
-fn crosshair(size: u32) -> Image {
+// A light line with a dark rim stays visible over both snow and the unlit cars.
+fn crosshair(images: &mut Assets<Image>, size: u32) -> CursorIcon {
     let center = size / 2;
+    let scale = size / 32;
     let mut pixels = vec![0; (size * size * 4) as usize];
     for y in 0..size {
         for x in 0..size {
             let dx = x.abs_diff(center);
             let dy = y.abs_diff(center);
-            let arm =
-                (3 <= dx && dx < center - 1 && dy <= 2) || (3 <= dy && dy < center - 1 && dx <= 2);
-            let core =
-                (3 <= dx && dx < center - 1 && dy == 0) || (3 <= dy && dy < center - 1 && dx == 0);
-            let pixel = ((y * size + x) * 4) as usize;
-            if core {
-                pixels[pixel..pixel + 4].copy_from_slice(&[245, 239, 215, 255]);
-            } else if arm {
-                pixels[pixel..pixel + 4].copy_from_slice(&[12, 14, 19, 255]);
+            let across = dx.min(dy);
+            let along = dx.max(dy);
+            if !(3 * scale..center).contains(&along) || across > scale + 1 {
+                continue;
             }
+            let rim = across >= scale || along == 3 * scale || along == center - 1;
+            let color = if rim {
+                [12, 14, 19, 255]
+            } else {
+                [245, 239, 215, 255]
+            };
+            let pixel = ((y * size + x) * 4) as usize;
+            pixels[pixel..pixel + 4].copy_from_slice(&color);
         }
     }
-    Image::new(
-        Extent3d {
-            width: size,
-            height: size,
-            depth_or_array_layers: 1,
-        },
-        TextureDimension::D2,
-        pixels,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    )
+    CursorIcon::Custom(CustomCursor::Image(CustomCursorImage {
+        handle: images.add(raster::image(size, size, pixels)),
+        hotspot: (center as u16, center as u16),
+        ..default()
+    }))
 }
 
 fn resize_cursor(
     keys: Res<ButtonInput<KeyCode>>,
-    images: Res<CursorImages>,
-    mut size: ResMut<CursorSize>,
+    mut letters: MessageReader<KeyboardInput>,
+    cursors: Res<Crosshairs>,
     mut cursor: Single<&mut CursorIcon, With<PrimaryWindow>>,
 ) {
-    let wanted = if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::BracketRight) {
-        CursorSize::Large
-    } else if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::BracketLeft) {
-        CursorSize::Small
+    // Clicks on the controls page press a physical key.
+    let mut wanted = if keys.any_just_pressed([KeyCode::Equal, KeyCode::NumpadAdd]) {
+        Some(&cursors.large)
+    } else if keys.any_just_pressed([KeyCode::Minus, KeyCode::NumpadSubtract]) {
+        Some(&cursors.small)
     } else {
-        return;
+        None
     };
-    if *size == wanted {
-        return;
+    // The printed signs move between layouts. Leave the weapon keys to their weapons.
+    for event in letters.read() {
+        if !event.state.is_pressed()
+            || event.repeat
+            || matches!(
+                event.key_code,
+                KeyCode::Digit1 | KeyCode::Digit2 | KeyCode::Digit3
+            )
+        {
+            continue;
+        }
+        if let Key::Character(sign) = &event.logical_key {
+            match sign.as_str() {
+                "+" => wanted = Some(&cursors.large),
+                "-" => wanted = Some(&cursors.small),
+                _ => {}
+            }
+        }
     }
-    *size = wanted;
-    **cursor = cursor_icon(&images, wanted);
+    if let Some(wanted) = wanted {
+        cursor.set_if_neq(wanted.clone());
+    }
 }
 
 fn mark(

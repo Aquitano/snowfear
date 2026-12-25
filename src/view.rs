@@ -170,11 +170,9 @@ struct Lighting {
     /// Position of the canvas centre on the screen plane of the world, and the way to where a blow
     /// came from. Both with y down.
     camera: Vec4,
-    /// How close the player is to running out of warmth.
-    danger: Vec4,
     /// Canvas width and height in pixels of the world, cold, fade.
     canvas: Vec4,
-    /// Number of lights, seconds, number of figures.
+    /// Number of lights, seconds, number of figures, low warmth warning.
     count: Vec4,
     lights: [Light; MAX_LAMPS],
     figures: [Figure; MAX_FIGURES],
@@ -411,14 +409,15 @@ fn shine(
     lighting.beam_from = (from / from.truncate().length()).extend(0.0);
     lighting.map = map.corner.as_vec2().extend(MAP_SIDE as f32).extend(0.0);
     lighting.camera = Vec4::new(center.x, -center.y, mood.blow.x, -mood.blow.y);
-    lighting.danger.x = ((35.0 - run.warmth_share()) / 20.0).clamp(0.0, 1.0);
     lighting.canvas.z = mood.cold;
     lighting.canvas.w = mood.fade;
+    // From freezing to numb. Give way to the greyscale picture when the player falls.
+    let warning = ((35.0 - run.warmth_share()) / 20.0).clamp(0.0, 1.0);
     lighting.count = Vec4::new(
         lamps.len() as f32,
         time.elapsed_secs(),
         figures.all.len() as f32,
-        0.0,
+        warning * (1.0 - mood.lifeless),
     );
     for (light, lamp) in lighting.lights.iter_mut().zip(&**lamps) {
         *light = Light {

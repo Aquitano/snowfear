@@ -1585,6 +1585,37 @@ fn a_kill_warms_the_one_who_did_it_and_knows_how() {
     }
 }
 
+#[test]
+fn nobody_lands_on_a_car_cut_loose_mid_jump() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| world.resource_mut::<Run>().rival.is_called = true);
+    pair.wait(6.0);
+    pair.clear_the_deck();
+    let cars = pair.run(0).rival.cars;
+    let lever = Vec2::new(9.0, car_start(cars - 1) - 0.8);
+    let start = Vec2::new(3.5, car_start(cars - 1) + 7.5);
+    pair.put(0, lever - Vec2::Y * 0.8, FLOOR, false);
+    pair.put(1, start, FLOOR, true);
+    pair.computers[0].insert_resource(Cursor::at(project(lever, FLOOR + 9.0)));
+    pair.keys(0).press(KeyCode::KeyE);
+    pair.wait(1.1);
+    pair.keys(1).press(KeyCode::Space);
+    pair.wait(0.18);
+    pair.on_all(|world| {
+        let mut players = world.query::<&Player>();
+        assert!(players.iter(world).any(|p| p.who == 1 && p.leap.is_some()));
+    });
+    pair.keys(1).release(KeyCode::Space);
+    pair.wait(0.8);
+    pair.keys(0).release(KeyCode::KeyE);
+    assert_eq!(pair.run(0).rival.cars, cars - 1);
+    pair.on_all(|world| {
+        let mut players = world.query::<(&Player, &Pos)>();
+        let (p, at) = players.iter(world).find(|(p, _)| p.who == 1).unwrap();
+        assert!(p.aboard && p.leap.is_none() && at.tile == start);
+    });
+}
+
 /// Somebody is over there when the tracks split, and the other one at home.
 #[test]
 fn the_other_train_takes_nobody_whose_friend_is_at_home() {

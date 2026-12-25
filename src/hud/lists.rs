@@ -9,10 +9,12 @@ use super::{
     full_screen, lettering,
     pack::{column, row},
     pages::{Pick, Sheet},
+    pointer::Presses,
     put, show, sized_ink,
 };
 use crate::{
     choices::Choice,
+    controls::Physical,
     legacy::Legacy,
     menu::{Menu, MenuKind},
     party::Party,
@@ -370,7 +372,14 @@ fn spawn_key(
                     })
                     .with_children(|keys| {
                         for name in caps {
-                            cap(keys, font, name);
+                            if let Some(Physical::Key(key @ (KeyCode::Minus | KeyCode::Equal))) =
+                                super::press_of(name)
+                            {
+                                keys.spawn((Presses(Some(key)), Node::default()))
+                                    .with_children(|button| cap(button, font, name));
+                            } else {
+                                cap(keys, font, name);
+                            }
                         }
                     });
             }

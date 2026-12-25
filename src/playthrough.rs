@@ -1520,6 +1520,31 @@ fn giving_up_asks_once_more_and_counts_as_a_round() {
     assert_eq!((legacy.rounds, legacy.given_up, legacy.line), (1, 1, 0));
 }
 
+#[test]
+fn jumping_back_to_a_rear_car_lands_beside_the_furniture() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.meet();
+    game.put(Vec2::new(3.5, 17.5), FLOOR, true);
+    game.tap(KeyCode::Space);
+    game.wait(0.8);
+    assert!(!game.player().aboard);
+    assert_eq!(game.place().y, 17.5);
+    // The trolley occupies the tile directly across the gap.
+    game.put(Vec2::new(7.6, 12.5), FLOOR, false);
+    game.tap(KeyCode::Space);
+    game.wait(0.8);
+    assert!(game.player().aboard);
+    let back = game.place();
+    assert!((10.0..19.0).contains(&back.y));
+    assert!(
+        game.0
+            .world()
+            .resource::<Ground>()
+            .is_open(back.floor().as_ivec2(), true)
+    );
+}
+
 /// Once nobody is left on it, the other train still waits long enough for somebody to jump over.
 #[test]
 fn an_empty_train_says_that_it_leaves() {
@@ -1821,6 +1846,8 @@ impl Game {
         // Whoever lifts an arm is struck with the bar, and so is everybody while the gun is loading.
         let is_loaded = run.me.loading == 0.0 && run.me.gun().is_some_and(|gun| gun.loaded > 0);
         let strikes = is_met && away < 1.7 && (nearest.is_some_and(|(_, open)| open) || !is_loaded);
+        // Close to the open side a dash would be a jump to the other train.
+        let stays = crate::rival::leap_from(run, true, me).is_none();
         for (button, is_down) in [
             (MouseButton::Left, is_met && away < 3.5 && !strikes),
             (MouseButton::Right, strikes),
@@ -1839,8 +1866,6 @@ impl Game {
             _ if way.length() > 0.5 => self.walk_towards(way),
             _ => self.hold_only(&[]),
         }
-        // Close to the open side a dash would be a jump to the other train.
-        let stays = me.distance(Vec2::new(3.3, 7.0)) > 2.1;
         if stays && nearest.is_some_and(|(_, is_open)| is_open && !strikes && away < 2.6) {
             self.keys().press(KeyCode::Space);
         }

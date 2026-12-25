@@ -22,11 +22,20 @@ use crate::{
     spots, station,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
-    train::{DOOR_Y, Kind},
+    train::{CAR_LENGTH, CARS, DOOR_Y, Kind, car_start, side_door},
     view::{Glow, Halo},
 };
 
 pub const MAP_CORNER: IVec2 = IVec2::new(4, -5);
+/// The platform runs to the last car, even where the stop itself is shorter.
+pub const PLATFORM: IRect = IRect {
+    min: MAP_CORNER,
+    max: IVec2::new(
+        MAP_CORNER.x + 1,
+        (car_start(CARS - 1) + CAR_LENGTH) as i32 - 1,
+    ),
+};
+const PLATFORM_LENGTH: i32 = PLATFORM.max.y + 1 - MAP_CORNER.y;
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Stop {
@@ -182,13 +191,13 @@ const HALT: &str = "\
 ==  ##..######      C
 ==    ,,
 ==,,,,,,          m
-==,,,,,,,,,,,,,,
-==      ,,   #####
-==           #c.c#   T
-==B      q   #...#
-==           #c..#    T
-==    W    m ##..#
-==                   T
+==,,,,,,,,,,,
+==      ,,  ,#####
+==          ,#c.c#   T
+==B      q  ,#...#
+==          ,#c..#    T
+==    W    m,##..#
+==          ,,,,,    T
 ==   s    b          
 ==L     b      m    T
 ==  H        T     o
@@ -248,16 +257,16 @@ const COLD_STORE: &str = "\
 const YARD: &str = "\
 ==  T               T
 ==    W     C         T
-==         s
+==            s
 ==  s              b
 ==L    W   ####J###
 ==         #l..s.K#   o
 ==     b   #......#
 ==  s      #c...b.#  T
-==,,,,,    ###..###
-==,,,,,,,,,,,,,,,   W
-==  b  W     ,,
-==           ,,  s   T
+==,,,,,,,,,###..###
+==,,  , ,,,,,,,     W
+== ,b  W     ,,
+==,,         ,,  s   T
 ==L   c   m     W
 ==                 b
 ==  W    s   W      T
@@ -277,9 +286,9 @@ const TIMBER: &str = "\
 ==      #...#     w
 ==,,,,  ##..#  T
 ==,,,,,,,,,,        T
-==  T     ,,   T  T
-==     w     T      T
-==       T      m
+== ,T     ,,   T  T
+== ,   w     T      T
+==,,     T      m
 ==L    b     w    T
 ==  T      T    T   T
 ==    c  T    s     T
@@ -763,7 +772,29 @@ pub fn bounds(stop: Stop) -> IRect {
     )
 }
 
-/// Platform, floors and paths of a stop as one picture.
+/// One strip for every stop. Worn yellow stripes line up with the steps of the four cars.
+pub fn paint_platform() -> (Image, Vec2) {
+    raster::ground(32.0, PLATFORM_LENGTH as f32 * 16.0, |x, y| {
+        let grit = raster::noise(x as i32, y as i32);
+        let stains = raster::clouds(x / 14.0, y / 14.0);
+        let snow = raster::clouds(x / 22.0 + 40.0, y / 22.0);
+        let along = MAP_CORNER.y as f32 + y / 16.0;
+        let step = (along - side_door(along).y).abs() < 0.75 && x < 15.0;
+        let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
+        let crack = (raster::clouds(x / 30.0, y / 30.0 + 9.0) - 0.5).abs() < 0.006;
+        let level = 1.1 + stains * 1.5 + grit * 0.25;
+        Some(match () {
+            _ if step && (x + y).rem_euclid(8.0) < 4.0 && grit > 0.12 => tone(&OCHRE, level + 1.4),
+            _ if snow > 0.6 - (x / 32.0).powi(3) * 0.12 => tone(&SNOW, 0.7 + snow * 2.2),
+            _ if seam || crack => tone(&STONE, 0.6),
+            _ if x > 30.0 => tone(&STONE, level + 1.0),
+            _ if (5.0..8.0).contains(&x) && stains < 0.55 => tone(&OCHRE, level + 0.4),
+            _ => tone(&STONE, level),
+        })
+    })
+}
+
+/// Floors and paths of a stop as one picture.
 pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
     let map = Map::of(stop);
     let size = Vec2::new(map.width() as f32, map.rows.len() as f32) * 16.0;
@@ -783,17 +814,7 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         let snow = raster::clouds(x / 22.0 + 40.0, y / 22.0);
         let blown = |cover: f32| (snow > cover).then(|| tone(&SNOW, 0.7 + snow * 2.2));
         if column < 2 {
-            let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
-            let crack = (raster::clouds(x / 30.0, y / 30.0 + 9.0) - 0.5).abs() < 0.006;
-            let edge = x > 30.0;
-            let line = (5.0..8.0).contains(&x) && stains < 0.55;
-            let level = 1.1 + stains * 1.5 + grit * 0.25;
-            return blown(0.6 - (x / 32.0).powi(3) * 0.12).or(Some(match (seam || crack, edge) {
-                (true, _) => tone(&STONE, 0.6),
-                (_, true) => tone(&STONE, level + 1.0),
-                _ if line => tone(&OCHRE, level + 0.4),
-                _ => tone(&STONE, level),
-            }));
+            return None;
         }
         if map.is_indoors(column, row) {
             let level = 0.5 + stains * 1.7 + grit * 0.3;
@@ -1001,7 +1022,7 @@ pub fn spawn_stop(
     commands.spawn((
         AtStop,
         Plot {
-            length: map.rows.len() as f32,
+            length: (map.rows.len() as i32).max(PLATFORM_LENGTH) as f32,
             crossing: scene
                 .iter()
                 .find(|thing| thing.crosses)
@@ -1013,7 +1034,18 @@ pub fn spawn_stop(
         art.sprite(Look::StopGround(stop)),
     ));
 
-    for thing in scene {
+    commands.spawn((
+        AtStop,
+        shifted(corner, 0.0),
+        Layer::Ground,
+        Nudge(30.0),
+        art.sprite(Look::Platform),
+    ));
+    // Concrete blocks mark where the platform continues past the end of the walkable snow.
+    let rear = (map.rows.len() as i32 + 2..PLATFORM_LENGTH)
+        .step_by(5)
+        .map(|row| Thing::new(Look::Barriers, corner.x + 2.8, corner.y + row as f32));
+    for thing in scene.into_iter().chain(rear) {
         let mut entity = commands.spawn((
             AtStop,
             shifted(thing.at.tile, thing.at.height),
