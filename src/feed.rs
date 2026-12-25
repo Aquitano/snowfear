@@ -353,7 +353,7 @@ pub fn fly(
                 if let Some(stock) = run.stock(piece.loot) {
                     *stock += 1;
                 }
-                cues.write(By(Cue::Counted, piece.pitch));
+                cues.write(By(Cue::Unloads, piece.pitch));
                 effects.jolt(0.8);
             }
             Lands::In(Mouth::Fire) => {

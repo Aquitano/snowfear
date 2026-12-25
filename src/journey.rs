@@ -306,7 +306,7 @@ pub fn rest(
             continue;
         }
         player.is_resting = true;
-        cues.write(by(Cue::Drop));
+        cues.write(by(Cue::Rests));
     }
     let is_resting = !players.is_empty() && players.iter().all(|(player, _)| player.is_resting);
     if run.is_resting != is_resting {

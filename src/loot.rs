@@ -16,7 +16,7 @@ use crate::{
     player::Player,
     rival::OnRival,
     run::{Loot, Run},
-    sound::{By, Cue, by},
+    sound::{By, Cue, by, note},
     stops::AtStop,
     view::Glow,
 };
@@ -563,7 +563,7 @@ pub fn unload(
             at: 0.0,
             seconds: 0.2,
             lands: Lands::InTheStores,
-            pitch: 0.8 + 0.055 * next.1.min(18) as f32,
+            pitch: note(next.1, next.1 + run.me.bag.len() as u32),
             heat: 0.0,
         },
     );
