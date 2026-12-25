@@ -8,6 +8,7 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 use super::computer;
 use crate::{
     art::models::FLOOR,
+    interact::Action,
     intro::Opening,
     iso::{Pos, project},
     journey::Motion,

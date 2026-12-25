@@ -100,7 +100,9 @@ pub fn take_key(
     if let Some(kind) = menu.kind.filter(|kind| is_try(*kind)) {
         *left_at = Some((kind, menu.cursor));
     }
-    let is_free = menu.kind.is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
+    let is_free = menu
+        .kind
+        .is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
     let is_free = is_free && !opening.is_on() && run.players() == 1;
     if !keys.just_pressed(KeyCode::KeyT) || !is_free {
         return;
