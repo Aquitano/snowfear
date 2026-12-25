@@ -1846,6 +1846,8 @@ impl Game {
         // Whoever lifts an arm is struck with the bar, and so is everybody while the gun is loading.
         let is_loaded = run.me.loading == 0.0 && run.me.gun().is_some_and(|gun| gun.loaded > 0);
         let strikes = is_met && away < 1.7 && (nearest.is_some_and(|(_, open)| open) || !is_loaded);
+        // Close to the open side a dash would be a jump to the other train.
+        let stays = crate::rival::leap_from(run, true, me).is_none();
         for (button, is_down) in [
             (MouseButton::Left, is_met && away < 3.5 && !strikes),
             (MouseButton::Right, strikes),
@@ -1864,8 +1866,6 @@ impl Game {
             _ if way.length() > 0.5 => self.walk_towards(way),
             _ => self.hold_only(&[]),
         }
-        // Close to the open side a dash would be a jump to the other train.
-        let stays = me.distance(Vec2::new(3.3, 7.0)) > 2.1;
         if stays && nearest.is_some_and(|(_, is_open)| is_open && !strikes && away < 2.6) {
             self.keys().press(KeyCode::Space);
         }

@@ -915,7 +915,7 @@ pub fn cut_loose(
     mut cues: MessageWriter<By>,
     mut radio: MessageWriter<Radio>,
     player: Single<(&mut Player, &mut Pos, &mut Target)>,
-    mut others: Query<(&Player, &mut Pos), (With<Away>, Without<OnRival>)>,
+    mut others: Query<(&mut Player, &mut Pos), (With<Away>, Without<OnRival>)>,
     parts: Query<(Entity, &Pos), (With<OnRival>, Without<Player>)>,
 ) {
     let (player, mut at, mut target) = player.into_inner();
@@ -962,8 +962,17 @@ pub fn cut_loose(
         }
     }
     at.tile.y = at.tile.y.min(cut - 0.35);
-    for (_, mut at) in others.iter_mut().filter(|(other, _)| !other.aboard) {
-        at.tile.y = at.tile.y.min(cut - 0.35);
+    for (mut other, mut at) in &mut others {
+        if let Some(leap) = &mut other.leap {
+            // If the car goes in mid-jump, turn back along the same arc to solid ground.
+            if !leap.aboard && leap.to.y >= cut {
+                std::mem::swap(&mut leap.from, &mut leap.to);
+                leap.at = 1.0 - leap.at;
+                leap.aboard = true;
+            }
+        } else if !other.aboard {
+            at.tile.y = at.tile.y.min(cut - 0.35);
+        }
     }
     if let Some(Phase::Beside(left)) = &mut run.rival.phase {
         *left += 10.0;
@@ -1041,7 +1050,7 @@ pub fn tear_up_snow(
 }
 
 /// Further away from the open side a dash is only a dash, in tiles.
-const LEAPS_FROM: f32 = 2.0;
+const LEAPS_FROM: f32 = 1.4;
 
 /// Whether somebody could jump over from here now, and to where.
 pub fn leap_from(run: &Run, aboard: bool, at: Vec2) -> Option<Vec2> {
@@ -1054,10 +1063,12 @@ pub fn leap_from(run: &Run, aboard: bool, at: Vec2) -> Option<Vec2> {
         return None;
     }
     let y = at.y.clamp(start + 0.6, start + CAR_LENGTH - 0.6);
-    let home = Vec2::new(TRAIN_WIDTH - 0.7, y);
-    let there = Vec2::new(DECK_X + 0.6, y);
-    let (from, to) = if aboard { (home, there) } else { (there, home) };
-    (at.distance(from) < LEAPS_FROM).then_some(to)
+    let (edge, to) = if aboard {
+        (TRAIN_WIDTH, DECK_X + 0.6)
+    } else {
+        (DECK_X, TRAIN_WIDTH - 0.7)
+    };
+    ((at.x - edge).abs() < LEAPS_FROM).then_some(Vec2::new(to, y))
 }
 
 #[cfg(test)]
@@ -1090,7 +1101,8 @@ mod tests {
         run.rival.cars = 2;
 
         let second_car = Vec2::new(TRAIN_WIDTH - 0.4, 17.5);
-        assert_eq!(leap_from(&run, true, Vec2::new(2.5, 9.5)), None);
+        assert_eq!(leap_from(&run, true, Vec2::new(2.7, 9.5)), None);
+        assert_eq!(leap_from(&run, true, Vec2::new(1.5, 13.5)), None);
         assert_eq!(
             leap_from(&run, true, second_car),
             Some(Vec2::new(DECK_X + 0.6, second_car.y))
