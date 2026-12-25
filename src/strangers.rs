@@ -228,6 +228,8 @@ pub struct Stranger {
     /// Seconds for which it still burns.
     pub burns: f32,
     health: f32,
+    /// Whose blow or shot was the last one, if it was one of the players.
+    pub struck_by: Option<usize>,
     mood: Mood,
     /// Tiles it has walked, less those it went backwards.
     stride: f32,
@@ -454,8 +456,9 @@ impl Stranger {
         }
     }
 
-    pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool) {
+    pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool, by: Option<usize>) {
         let traits = self.breed.traits();
+        self.struck_by = by;
         self.health -= damage;
         if self.watches() {
             self.visit = Some(Visit::Comes);
@@ -486,6 +489,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         facing: Vec2::Y,
         burns: 0.0,
         health: breed.traits().health,
+        struck_by: None,
         mood: if aboard {
             Mood::Reeling(0.6)
         } else {
@@ -1709,7 +1713,7 @@ mod tests {
         assert!(!other.is_open());
         other.mood = Mood::Winding(0.3);
         assert!(other.is_open());
-        other.hurt(3.0, Vec2::X, true);
+        other.hurt(3.0, Vec2::X, true, None);
         assert!(matches!(other.mood, Mood::Reeling(left) if left > 1.0));
         assert_eq!(other.health(), Stranger::most_health(Breed::Walker) - 3.0);
     }

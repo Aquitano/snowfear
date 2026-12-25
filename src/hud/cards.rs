@@ -5,13 +5,14 @@ use bevy::prelude::*;
 use super::{ACCENT, DIM, Font, TEXT, cap, enamel::Plate, lettering, pages::Pick, placed};
 use crate::{
     art::Art,
+    learn,
     menu::{Menu, MenuKind},
     run::Run,
 };
 
 /// All three of them.
 #[derive(Component)]
-pub struct Hand;
+pub struct Hand(Vec<learn::Card>);
 
 #[derive(Component)]
 pub struct Card;
@@ -26,12 +27,15 @@ pub fn show_cards(
     art: Res<Art>,
     menu: Res<Menu>,
     run: Res<Run>,
-    hand: Option<Single<Entity, With<Hand>>>,
+    hand: Option<Single<(Entity, &Hand)>>,
     mut cards: Query<(&Pick, &mut Plate, &mut UiTransform), With<Card>>,
 ) {
     let is_open = menu.kind == Some(MenuKind::Learn);
-    match hand {
-        Some(hand) if !is_open => commands.entity(*hand).despawn(),
+    match hand.map(Single::into_inner) {
+        // They are dealt again with the next picture if somebody else has taken one of them away.
+        Some((hand, shown)) if !is_open || shown.0 != run.me.cards => {
+            commands.entity(hand).despawn();
+        }
         None if is_open => deal(&mut commands, &font, &art, &menu, &run),
         _ => {}
     }
@@ -50,7 +54,7 @@ pub fn show_cards(
 fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run) {
     commands
         .spawn((
-            Hand,
+            Hand(run.me.cards.clone()),
             placed(Node {
                 width: percent(100),
                 height: percent(100),

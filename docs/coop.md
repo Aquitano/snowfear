@@ -9,7 +9,7 @@ The code is a secret for one evening: whoever has it first is your friend. There
 ## The rules
 
 - Warmth, wounds, bag, flares, loaded guns and pages belong to each of you alone.
-- The train, the stores, the fire, levels and recipes belong to both. Nothing costs more than it does alone. A gun that is made is there for both. When there is something to learn, both see the cards, and whoever takes one takes it for both.
+- The train, the stores, the fire, levels and recipes belong to both, and each has their own skills. Nothing costs more than it does alone. A gun that is made is there for both. When there is something to learn, each of you sees cards of your own and takes one. A drawing is there for both, so once somebody has taken it, the other one gets another card for it. A skill that makes a kill or a piece of coal worth more counts for whoever killed or threw. Heaps give more as soon as one of you knows how.
 - Whoever has no warmth left falls and lies there. Creatures leave them alone. The other one pulls them up: go there and hold the left button for a moment. It costs the helper 12 warmth. The round is over when both are down.
 - The sickbed gives each of you one more chance a ride, as it does alone.
 - The train leaves a stop only when both are aboard, by the route table and by the lever.

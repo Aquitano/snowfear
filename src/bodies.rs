@@ -53,6 +53,7 @@ pub struct Falling {
     shove: Vec2,
     /// Came aboard with nothing in its pockets.
     is_poor: bool,
+    killed_by: Option<usize>,
     since: f32,
     seconds: f32,
     has_spilled: bool,
@@ -114,6 +115,7 @@ pub fn begin_to_fall(
             side,
             shove,
             is_poor: other.is_a_visitor(),
+            killed_by: other.struck_by,
             since: 0.0,
             seconds,
             has_spilled: false,
@@ -150,6 +152,7 @@ pub fn fall(
                 &mut chance,
                 (body.breed, *pos, body.side),
                 body.is_poor,
+                body.killed_by,
             );
         }
         if !body.has_landed && body.since >= lands_at {
@@ -179,20 +182,23 @@ fn spill(
     chance: &mut Chance,
     (breed, at, side): (Breed, Pos, Side),
     is_poor: bool,
+    by: Option<usize>,
 ) {
     bleed_out(commands, art, at, side.layer(), 12);
     // Nobody lives on those who come for them.
     let times = match is_poor {
         true => 0,
-        false if run.has(Perk::Butcher) => 2,
+        false if run.count_for(by, Perk::Butcher) > 0 => 2,
         false => 1,
     };
     for loot in worth(breed, times, &mut chance.0) {
         drop_loot(commands, art, chance, loot, at.tile, Some(side));
     }
-    if run.has(Perk::Blood) {
-        run.for_each(|run| run.warm(6.0));
-    }
+    run.for_each(|run| {
+        if run.has(Perk::Blood) && by.is_none_or(|who| who == run.turn()) {
+            run.warm(6.0);
+        }
+    });
 }
 
 /// It hits the floor.

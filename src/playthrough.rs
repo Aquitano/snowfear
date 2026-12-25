@@ -316,7 +316,7 @@ impl Game {
 
     /// Past the cards that come up first.
     fn skip_lessons(&mut self) {
-        self.run().lessons = 0;
+        self.run().me.lessons = 0;
         *self.0.world_mut().resource_mut::<Menu>() = Menu::default();
     }
 }
@@ -1727,7 +1727,7 @@ fn a_filled_radiator_wins_each_car_and_its_prize() {
         let price = car.price();
         let mut run = game.run();
         run.fire.fuel = 50.0;
-        run.lessons = 0;
+        run.me.lessons = 0;
         (run.wood, run.scrap) = (price.wood, price.scrap);
         let radiator = car.radiator().tile;
         game.put(radiator + Vec2::X * 1.4, FLOOR, true);
@@ -1850,7 +1850,7 @@ fn a_lesson_waits_for_the_ride() {
     let mut game = Game::at_the_halt();
     game.clear_the_deck();
     game.put(Vec2::new(2.0, 5.0), FLOOR, true);
-    game.run().lessons = 1;
+    game.run().me.lessons = 1;
     game.wait(3.0);
     assert_eq!(game.open_page(), None, "a stop is for what one does there");
     game.run().fire.fuel = 50.0;
@@ -2314,9 +2314,9 @@ impl Bot {
     /// The page with the cards stops the world, wherever the bot is.
     fn learn(&mut self) {
         let mut run = self.game.run();
-        if run.lessons > 0 {
-            run.lessons -= 1;
-            run.perks.push(crate::learn::Perk::Skin);
+        if run.me.lessons > 0 {
+            run.me.lessons -= 1;
+            run.me.perks.push(crate::learn::Perk::Skin);
         }
         *self.game.0.world_mut().resource_mut::<Menu>() = Menu::default();
     }

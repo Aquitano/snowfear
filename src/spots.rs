@@ -301,7 +301,7 @@ pub fn bear_weight(
         });
         for (mut other, there) in &mut strangers {
             if cell_of(there) == *cell && !other.aboard {
-                other.hurt(BRUTE_DROWNS, Vec2::ZERO, true);
+                other.hurt(BRUTE_DROWNS, Vec2::ZERO, true, None);
             }
         }
     }
