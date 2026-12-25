@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     own::Own,
-    run::{Ending, Run},
+    run::{Ending, Run, Screen},
     view::Mood,
 };
 
@@ -19,12 +19,14 @@ const GLOWS_FOR: f32 = 1.3;
 pub struct Before {
     is_down: bool,
     has_got_up: bool,
+    is_over: bool,
 }
 
 pub fn drain_the_picture(
     time: Res<Time>,
     run: Res<Run>,
     own: Res<Own>,
+    screen: Res<State<Screen>>,
     mut mood: ResMut<Mood>,
     mut before: Local<Before>,
 ) {
@@ -32,13 +34,19 @@ pub fn drain_the_picture(
     let Some(person) = run.person(own.player.who) else {
         return;
     };
-    let is_down =
-        person.fallen.is_some() || matches!(run.ending, Some(Ending::Killed | Ending::Frozen));
+    let is_down = person.fallen.is_some() && run.ending.is_none()
+        || matches!(run.ending, Some(Ending::Killed | Ending::Frozen));
     let now = Before {
         is_down,
         has_got_up: person.got_up,
+        is_over: run.ending.is_some(),
     };
     let was = std::mem::replace(&mut *before, now);
+    // Somebody new begins, and nobody has got up.
+    if *screen.get() == Screen::Title || was.is_over && run.ending.is_none() {
+        (mood.lifeless, mood.revival) = (0.0, 0.0);
+        return;
+    }
     // The sickbed catches them in the moment of the fall, so there is nothing to see before it.
     let is_on_the_bed = person.got_up && !was.has_got_up;
     if is_on_the_bed {
