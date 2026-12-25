@@ -1,10 +1,10 @@
-# Two on the train
+# Up to four on the train
 
 ## How to play together
 
-Both need the desktop version, and the same one. One of you chooses "With friends" and "Invite friends". The game copies a code, which you send to your friend. They copy it and choose "Join friends". The title shows who is here, and then either of you begins.
+Everybody needs the desktop version, and the same one. One of you chooses "With friends" and "Invite friends". The game copies a code, which you send to up to three friends. They copy it and choose "Join friends". The title shows who is here, and whoever has invited the others begins.
 
-The code is a secret for one evening: whoever has it first is your friend. There is no account and no server of ours. The two computers look for a straight way to each other, and where there is none, a public relay passes on what it cannot read.
+The code stays the same as long as the game of the host is open, so whoever has dropped out joins again with it. Whoever comes while a round is running waits, and is in the next one. The code is a secret: whoever has it can join. There is no account and no server of ours. The computers look for a straight way to the host, and where there is none, a public relay passes on what it cannot read.
 
 ## The rules
 
@@ -18,15 +18,17 @@ The code is a secret for one evening: whoever has it first is your friend. There
 - If one of you is still on the other train when the tracks split, they end up at your side door and have to be pulled up. If both are over there, both are carried off.
 - There is more company: about half as many again on the other train and among the visitors, and a few more at each stop.
 - The world only stands still while both of you have a page open that stops it.
-- If one of you closes the game, the round is over. What you remember of rounds alone comes back unchanged.
+- Whoever leaves is gone, and the others play on. What was in their bag lies in the stores, and the core lies where they stood. The same happens to somebody from whom nothing has come for 10 seconds. When the host leaves it is over for all. What you remember of rounds alone comes back unchanged.
 
 ## How it works
 
-Both computers run the whole game and tell each other nothing but keys, buttons and where the pointer is, in eighths of a pixel. A step happens when both know what the other one does in it. A key counts a few steps after it was pressed, at least 3, which is a twentieth of a second. While both rest, a key counts for eight steps, because no line is fast enough for one each. Once a second they compare what their worlds add up to, and part if it differs.
+All computers run the whole game and tell each other nothing but keys, buttons and where the pointer is, in eighths of a pixel. Guests only have a line to the host, who passes everything on. A step happens when all know what everybody does in it. A key counts a few steps after it was pressed, at least 3, which is a twentieth of a second. While both rest, a key counts for eight steps, because no line is fast enough for one each. Once a second the host compares what the worlds add up to, and puts out whoever has another one.
 
 Most rules know only one player. They run once for each of them, one after the other (`src/turns.rs`). While it is somebody's turn, their person is `run.me`, their `Controls`, `Menu`, `Aim` and `Feeding` lie in the usual resources, and `Single<&Player>` finds them, because the others are `Away`.
 
-Inside a round everything counts seats and not two players. A seat has a number from 0 to 3 (`run::SEATS`) and keeps it for the whole round. `run.taken()` gives the numbers of those who play, `run.people()` and `run.others()` the persons, `run.person(who)` one of them, and `turns::Others` what they have on their keys and pages. `Party::seats` says who sits down for the next round. The connection and the words on the screen still know two (`docs/handoff/four-players.md`, parts 2 and 3).
+Inside a round everything counts seats and not two players. A seat has a number from 0 to 3 (`run::SEATS`) and keeps it for the whole round. `run.taken()` gives the numbers of those who play, `run.people()` and `run.others()` the persons, `run.person(who)` one of them, and `turns::Others` what they have on their keys and pages. `Party::seats` says who sits down for the next round.
+
+Joining and leaving are entries among the keys (`party::Entry`), so they come up between the same two steps everywhere. `crate::see_off` takes somebody out of the world, `crate::begin_anew` makes it new for all. Every note has the number of its session: what belongs to the last one is thrown away, and what belongs to the next one is kept until it begins.
 
 Whatever is about one of the others names them: `run.name(who)` is what stands behind "the". Each seat has a colour, on the title page and for the arrow of whoever is out of the picture (`src/hud/friend.rs`). Whom everybody waits for is asked in one place there, `waits_for`, which still takes the other one of two.
 
@@ -40,10 +42,10 @@ When you add a rule:
 - For `exp`, `sin` and the like use `bevy::math::ops`. The ones of the standard library differ from system to system.
 - Nothing that a rule waits for may be counted in `src/hud`. A banner meant for one of you says so with `is_only_for`, but its time runs for both.
 
-The test `two_computers_stay_in_the_same_world` looks for mistakes in that with random keys, different frame rates, a slow line and one computer that has played alone before. `three_and_four_stay_in_the_same_world_as_well` does it with more of them, but without a line between them: their keys lie on one table (`party::Table`).
+The test `two_computers_stay_in_the_same_world` looks for mistakes in that with random keys, different frame rates, a slow line and one computer that has played alone before. `three_and_four_stay_in_the_same_world_as_well` does it with more of them, and one leaves and comes back.
 
 To see what a round with more people looks like, press P on the title page of the debug build: each press asks in one more, up to three. They do nothing by themselves. T has "The others walk off" and "One of the others falls". To really try it on one computer, open the game twice. `SNOWFEAR_RELAYS` names the address of another list of relays. Both computers need it then.
 
 ## What is not in here
 
-The old sledge, kits, things that belong to one of you, and the passenger. The opening, which shows somebody who is alone. Coming back into a round. More than two. Playing from a browser.
+The old sledge, kits, things that belong to one of you, and the passenger. The opening, which shows somebody who is alone. Coming back into a round that is running. Playing from a browser.
