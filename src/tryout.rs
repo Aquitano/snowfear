@@ -44,6 +44,8 @@ pub enum Try {
     FireOut,
     Night,
     Cold,
+    /// One step further into the station.
+    Deeper,
 }
 
 impl Try {
@@ -67,6 +69,7 @@ impl Try {
             Try::FireOut => "The fire goes out",
             Try::Night => "Night falls",
             Try::Cold => "I am nearly frozen",
+            Try::Deeper => "Further into Object 9",
         }
     }
 }
@@ -246,6 +249,15 @@ pub fn try_out(
             }
             Try::FireOut => run.fire.fuel = 0.0,
             Try::Night => run.hour += (22.0 - run.hour).rem_euclid(24.0),
+            Try::Deeper => match run.skip_ahead(&mut ground) {
+                Some(tile) => {
+                    player.aboard = false;
+                    *pos = Pos { tile, height: 0.0 };
+                }
+                None => {
+                    say.write(Say::new("Go to Object 9 first."));
+                }
+            },
             Try::Cold => run.me.warmth = run.max_warmth() * 0.12,
         }
     }

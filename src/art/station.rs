@@ -60,9 +60,9 @@ pub fn door(along_x: bool, is_open: bool, is_heavy: bool) -> Model {
 }
 
 /// Of the gate, in the hands of whoever took it off.
-pub fn wheel() -> Model {
+pub fn wheel(is_taken: bool) -> Model {
     let dead = plain(DENIM).grimy(1.0).snowed(0.5);
-    Model::new()
+    let man = Model::new()
         .capsule([-6.0, -9.0, 3.0], [-3.0, 3.0, 4.0], 3.6, dead)
         .capsule([-3.0, 3.0, 3.0], [-6.0, 12.0, 2.0], 2.0, dead)
         .capsule([-2.0, 3.0, 3.0], [1.0, 12.0, 2.0], 2.0, dead)
@@ -72,18 +72,16 @@ pub fn wheel() -> Model {
             plain(LINEN).snowed(0.7),
         )
         .capsule([-3.0, -5.0, 4.0], [4.0, -2.0, 4.0], 1.4, dead)
-        .cylinder(
-            [5.0, 0.0, 1.0],
-            2,
-            6.5,
-            2.2,
-            plain(RED).grimy(0.8).rusty(0.4),
-        )
-        .cylinder([5.0, 0.0, 2.6], 2, 4.4, 0.8, plain(COAL))
-        .cuboid([-1.0, -0.8, 3.0], [11.0, 0.8, 4.2], plain(RED).rusty(0.4))
-        .cuboid([4.2, -6.0, 3.0], [5.8, 6.0, 4.2], plain(RED).rusty(0.4))
         .shadow([0.0, 0.0], [12.0, 14.0])
-        .outlined()
+        .outlined();
+    if is_taken {
+        return man;
+    }
+    let paint = plain(RED).grimy(0.8).rusty(0.4);
+    man.cylinder([5.0, 0.0, 1.0], 2, 6.5, 2.2, paint)
+        .cylinder([5.0, 0.0, 2.6], 2, 4.4, 0.8, plain(COAL))
+        .cuboid([-1.0, -0.8, 3.0], [11.0, 0.8, 4.2], paint)
+        .cuboid([4.2, -6.0, 3.0], [5.8, 6.0, 4.2], paint)
 }
 
 /// The coal engine that makes the power.
@@ -169,22 +167,13 @@ pub fn case() -> Model {
         .outlined()
 }
 
-/// One tile of the roof. Snow stays on it, but not over the hall.
-pub fn roof_tile(is_bare: bool, has_vent: bool) -> Model {
-    let slab = plain(STONE).grimy(1.0);
-    let mut model = match is_bare {
-        true => Model::new().cuboid([-8.0, -8.0, 46.0], [8.0, 8.0, 51.0], slab),
-        false => Model::new()
-            .cuboid([-8.0, -8.0, 46.0], [8.0, 8.0, 50.0], slab)
-            .cuboid([-8.0, -8.0, 50.0], [8.0, 8.0, 53.0], plain(SNOW).grimy(0.4)),
-    };
-    if has_vent {
-        model = model
-            .cylinder([0.0, 0.0, 51.0], 2, 4.0, 9.0, STEEL)
-            .cylinder([0.0, 0.0, 60.0], 2, 5.6, 2.0, STEEL)
-            .cylinder([0.0, 0.0, 62.0], 2, 3.0, 0.5, plain(COAL));
-    }
-    model
+/// On the roof.
+pub fn vent() -> Model {
+    Model::new()
+        .cylinder([0.0, 0.0, 0.0], 2, 4.0, 10.0, STEEL)
+        .cylinder([0.0, 0.0, 10.0], 2, 5.6, 2.0, STEEL)
+        .cylinder([0.0, 0.0, 12.0], 2, 3.0, 0.5, plain(COAL))
+        .shadow([0.0, 0.0], [7.0, 7.0])
 }
 
 /// Dials that all point to the end of the scale.

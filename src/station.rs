@@ -5,14 +5,18 @@
 use bevy::{ecs::query::Allow, prelude::*, sprite::Anchor};
 
 use crate::{
-    art::{Art, Look, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind, raster::noise},
+    art::{
+        Art, Look, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind,
+        palette::{SNOW, SOOT, STONE},
+        raster::{self, clouds, noise, tone},
+    },
     controls::{Button, Controls},
     country::hardship,
     effects::{Banner, Cloud, Effects, Particle, Say, chunks, ring, spray},
     furnish::{Placing, What},
     ground::{Ground, Side},
     interact::{Action, Prompt, Target},
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, project, unproject},
     lamps::Soft,
     learn::Recipe,
     loot::{Rich, RichKind},
@@ -34,29 +38,29 @@ const FROM_TRIP: u32 = 3;
 pub const MAP: &str = "\
 ==              T              T
 ==   ####  T            T           T
-==   #...   #######################
-==   #..#   #l.b....b..#.s........#
-==   ####   #..........#..........#
-==        i #..........#..........#
-==          #s.........#..........# T
-==          #########.##..........#
-==        d #c.....#...#..........#
-==          #......#...#..........#
-==          #......#..............#
-==          #......#...#..........#
-==          #.....s#...#.........s# T
-==,         ###.####...############
-==          #l....b#...#.l.l.K..s.#
-==  T       #......#...#..........#
-==          #..........#.........s#
-==       w  #......#..............#
-==          #......#...#..........# T
-==          #.....b#...#.b.b...c..#
-==      F   ###.###################
-==   T
-==        c        c          T
-==            w         T
-==        T          d            T";
+==   ...#   #######################
+== ,,...#   #l.b....b..#.s........#
+== ,,#### i #..........#..........#
+==  ,,,,,,  #..........#..........#
+==       ,  #s.........#..........# T
+==       ,  #########.##..........#
+==       ,d #c.....#...#..........#
+==       ,  #......#...#..........#
+==       ,  #......#..............#
+==       ,  #......#...#..........#
+==       ,  #.....s#...#.........s# T
+==,      ,  ###.####...############
+==       ,  #l....b#...#.l.l.K..s.#
+==       ,  #......#...#..........#
+==       ,  #..........#.........s#
+==     w ,  #......#..............#
+==       ,  #......#...#..........# T
+==       ,  #.....b#...#.b.b...c..#
+==      F,  ###.###################
+==   T   ,     ,
+==       ,,,,,,,   c
+==         c
+==        T      w   d";
 
 const WHEEL_AT: IVec2 = IVec2::new(6, 3);
 /// The two tiles of the engine, and the middle of them.
@@ -69,7 +73,7 @@ const PIT: [IVec2; 4] = [
     IVec2::new(28, 8),
     IVec2::new(29, 8),
 ];
-const PIT_AT: Vec2 = Vec2::new(29.0, 8.0);
+pub const PIT_AT: Vec2 = Vec2::new(29.0, 8.0);
 /// Where they climb out of it.
 const OUT_OF_THE_PIT: IVec2 = IVec2::new(28, 9);
 /// All of it with its outer walls.
@@ -326,6 +330,38 @@ impl Run {
         if self.carries_the_core() { HAULS } else { 1.0 }
     }
 
+    /// For trying it out: the next part of the way is done. Returns where that ends.
+    pub fn skip_ahead(&mut self, ground: &mut Ground) -> Option<Vec2> {
+        if self.journey != Journey::Docked(Stop::Station) {
+            return None;
+        }
+        let mut pass = |station: &mut Station, doors: &[Door]| {
+            for door in doors {
+                let leaf = &mut station.doors[*door as usize];
+                (leaf.is_open, leaf.is_known) = (true, true);
+                open(ground, *door);
+            }
+        };
+        let station = &mut self.station;
+        let cell = match station.power {
+            _ if !station.door(Door::Gate).is_open => {
+                station.has_wheel = true;
+                pass(station, &[Door::Gate]);
+                IVec2::new(15, 18)
+            }
+            Power::Off => {
+                station.power = Power::On(0.0);
+                pass(station, &[Door::Engine, Door::Corridor]);
+                IVec2::new(20, 16)
+            }
+            _ => {
+                pass(station, &[Door::Hall]);
+                IVec2::new(25, 10)
+            }
+        };
+        Some(tile_of(cell))
+    }
+
     fn is_at_the_core(&self) -> bool {
         self.station.core == Core::InThePit
     }
@@ -431,6 +467,44 @@ pub fn outer_walls() -> impl Iterator<Item = Look> {
     house().filter_map(outer_wall)
 }
 
+/// The roof is painted in pieces, so that what stands in front of one of them is not under another.
+pub const ROOF: std::ops::Range<u8> = 0..30;
+const ROOF_SIDE: i32 = 4;
+const ROOF_HEIGHT: f32 = 51.0;
+const CHEST: f32 = 18.0;
+
+fn roof_corner(piece: u8) -> IVec2 {
+    let columns = (HOUSE.width() + 1 + ROOF_SIDE - 1) / ROOF_SIDE;
+    let piece = i32::from(piece);
+    HOUSE.min + IVec2::new(piece % columns, piece / columns) * ROOF_SIDE
+}
+
+/// Snow, and over the hall wet sheets where it has melted.
+pub fn paint_roof(piece: u8) -> (Image, Vec2) {
+    let corner = roof_corner(piece);
+    let size = (HOUSE.max + 1 - corner)
+        .min(IVec2::splat(ROOF_SIDE))
+        .as_vec2()
+        * 16.0;
+    let hall = HALL.as_rect().inflate(0.5);
+    raster::ground(size.x, size.y, |x, y| {
+        let at = corner.as_vec2() * 16.0 + Vec2::new(x, y);
+        let tile = at / 16.0;
+        let grit = noise(at.x as i32, at.y as i32);
+        let from_hall = tile.distance(tile.clamp(hall.min, hall.max + 1.0));
+        let ragged = clouds(at.x / 13.0, at.y / 13.0) * 3.4 + clouds(at.x / 4.0, at.y / 4.0) * 0.8;
+        let snow = from_hall - 2.6 + ragged;
+        let seam = at.x.rem_euclid(24.0) < 1.0 || at.y.rem_euclid(48.0) < 1.0;
+        let drifts = clouds((at.x - at.y) / 40.0, (at.x + at.y) / 18.0);
+        Some(match snow {
+            0.5.. => tone(&SNOW, 1.7 + drifts * 1.5 + grit * 0.15),
+            0.0.. => tone(&SOOT, 1.6 + drifts + grit * 0.4),
+            _ if seam => tone(&STONE, 0.4),
+            _ => tone(&STONE, 0.9 + drifts * 1.6 + grit * 0.25),
+        })
+    })
+}
+
 /// Everything that the map does not know. The tiles of the ground are where they are once the train
 /// stands, and `offset` is how far that is away.
 pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Ground, offset: f32) {
@@ -485,16 +559,26 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
     ));
     let gate = Door::Gate.cell();
     for cell in house() {
-        let look = Look::RoofTile {
-            bare: HALL.contains(cell),
-            vent: VENTS.contains(&cell),
-        };
-        let cover = (AtStop, Roof, shifted(middle(cell)), Layer::NearSide);
-        commands.spawn((cover, Nudge(1.5), art.sprite(look)));
         if let Some(wall) = outer_wall(cell).filter(|_| cell != gate) {
             let cover = (AtStop, Roof, shifted(middle(cell)), Layer::NearSide);
             commands.spawn((cover, Nudge(0.4), art.sprite(wall)));
         }
+    }
+    let mut on_top = |at: Vec2, nudge: f32, look: Look| {
+        let at = Pos {
+            height: ROOF_HEIGHT,
+            ..shifted(at)
+        };
+        let cover = (AtStop, Roof, at, Layer::NearSide, Nudge(nudge));
+        commands.spawn((cover, art.sprite(look)));
+    };
+    for piece in ROOF {
+        // In front of everything that lies under it.
+        let corner = roof_corner(piece).as_vec2();
+        on_top(corner, 2.0 * ROOF_SIDE as f32 + 0.5, Look::RoofPiece(piece));
+    }
+    for vent in VENTS {
+        on_top(middle(vent), 9.0, Look::Vent);
     }
     for (cell, after) in LAMPS {
         commands.spawn((
@@ -563,7 +647,9 @@ fn open(ground: &mut Ground, door: Door) {
 
 fn look(works: Works, station: &Station) -> Look {
     match works {
-        Works::Wheel => Look::DoorWheel,
+        Works::Wheel => Look::DoorWheel {
+            taken: station.has_wheel,
+        },
         Works::Door(door) => {
             let leaf = station.door(door);
             door.look(leaf.is_open || leaf.is_broken)
@@ -964,7 +1050,7 @@ pub fn show(
     run: Res<Run>,
     own: Res<Own>,
     mut mood: ResMut<Mood>,
-    mut roofs: Query<&mut Visibility, (With<Roof>, Without<Fitting>)>,
+    mut roofs: Query<(&Pos, &mut Visibility, &mut Sprite), (With<Roof>, Without<Fitting>)>,
     mut next_puff: Local<f32>,
     mut fittings: Query<(&Fitting, &mut Sprite, &mut Anchor, &mut Visibility)>,
     mut lamps: Query<(&Lamp, &mut Glow), Without<CoreLight>>,
@@ -981,8 +1067,22 @@ pub fn show(
         true => Visibility::Hidden,
         false => Visibility::Inherited,
     };
-    for mut visibility in &mut roofs {
+    // The place on the roof that covers whoever stands behind the house.
+    let covers = unproject(project(own.tile, CHEST), ROOF_HEIGHT);
+    let side = ROOF_SIDE as f32;
+    for (at, mut visibility, mut sprite) in &mut roofs {
         visibility.set_if_neq(roof);
+        let away = covers - at.tile;
+        let is_over = at.height == ROOF_HEIGHT
+            && (-1.0..side + 1.0).contains(&away.x)
+            && (-1.0..side + 1.0).contains(&away.y);
+        let goal = if is_there && is_over { 0.38 } else { 1.0 };
+        let alpha = sprite.color.alpha();
+        if alpha != goal {
+            sprite
+                .color
+                .set_alpha(alpha + (goal - alpha).clamp(-2.0 * step, 2.0 * step));
+        }
     }
     *next_puff -= time.delta_secs();
     if is_there && !is_inside && station.core == Core::InThePit && *next_puff <= 0.0 {
@@ -991,7 +1091,6 @@ pub fn show(
     }
     for (fitting, mut sprite, mut anchor, mut visibility) in &mut fittings {
         let is_there = match fitting.0 {
-            Works::Wheel => !station.has_wheel,
             Works::Case => matches!(station.core, Core::Carried(_) | Core::Lies(_)),
             _ => true,
         };
@@ -1057,7 +1156,7 @@ fn steam_off_the_roof(commands: &mut Commands, art: &Art, seconds: f32) {
         },
         Pos {
             tile: tile_of(vent),
-            height: 64.0,
+            height: ROOF_HEIGHT + 13.0,
         },
         Layer::NearSide,
         Nudge(9.0),

@@ -157,7 +157,10 @@ pub enum Look {
         is_open: bool,
         is_heavy: bool,
     },
-    DoorWheel,
+    /// Whoever took it off, with the wheel of the gate and without it.
+    DoorWheel {
+        taken: bool,
+    },
     CoalEngine {
         runs: bool,
     },
@@ -165,11 +168,9 @@ pub enum Look {
         full: bool,
     },
     CoreCase,
-    /// One tile of its roof: under snow, or where that has melted, and with a vent.
-    RoofTile {
-        bare: bool,
-        vent: bool,
-    },
+    /// A part of its roof.
+    RoofPiece(u8),
+    Vent,
     Counter,
     ControlDesk,
     Drums,
@@ -392,7 +393,8 @@ impl Art {
             )
             .chain((0..8).map(Look::Slash))
             .chain(Planned::all().map(Look::Plan))
-            .chain(Stop::ALL.map(Look::StopGround));
+            .chain(Stop::ALL.map(Look::StopGround))
+            .chain(crate::station::ROOF.map(Look::RoofPiece));
         let blank = Picture {
             image: Handle::default(),
             origin: Vec2::ZERO,
@@ -656,11 +658,11 @@ fn all_models() -> Vec<(Look, Model)> {
     models.extend((0..10).map(|digit| (Look::Digit(digit), district::digit(digit))));
     models.extend(stops::HOOK_RAILS.map(|tiles| (Look::HookRail(tiles), halts::hook_rail(tiles))));
     models.extend([
-        (Look::DoorWheel, station::wheel()),
         (Look::CoreCase, station::case()),
         (Look::ControlDesk, station::control_desk()),
         (Look::Drums, station::drums()),
         (Look::Counter, station::counter()),
+        (Look::Vent, station::vent()),
     ]);
     for look in crate::station::outer_walls() {
         if let Look::Wall {
@@ -678,10 +680,7 @@ fn all_models() -> Vec<(Look, Model)> {
             Look::GlassTank { broken: is_on },
             station::glass_tank(is_on),
         ));
-        for vent in [false, true] {
-            let look = Look::RoofTile { bare: is_on, vent };
-            models.push((look, station::roof_tile(is_on, vent)));
-        }
+        models.push((Look::DoorWheel { taken: is_on }, station::wheel(is_on)));
         models.push((Look::CoalEngine { runs: is_on }, station::engine(is_on)));
         models.push((Look::Pit { full: is_on }, station::pit(is_on)));
         for (along_x, is_heavy) in [(false, false), (false, true), (true, false), (true, true)] {
@@ -892,6 +891,9 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     }
     for stop in Stop::ALL {
         add(Look::StopGround(stop), paint_ground(stop));
+    }
+    for piece in crate::station::ROOF {
+        add(Look::RoofPiece(piece), crate::station::paint_roof(piece));
     }
     add(Look::Doorstep, doorstep().draw());
     add(Look::SideDoor, side_door().draw());

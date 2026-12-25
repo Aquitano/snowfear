@@ -129,7 +129,7 @@ After the third stop something always gets in, and later about one time in three
 
 From the fourth stop on the page of routes has a third way, once in a round, drawn in by hand: Object 9. It stays there until somebody takes it.
 
-1. The gate has no wheel. The man who took it off lies in the hut north of the platform.
+1. The gate has no wheel. The man who took it off lies in the hut beside the platform, and his trail leads back to the gate.
 2. Inside it is warm, 1 to 13 warmth a second, the deeper the more. A counter ticks, and faster near the core.
 3. The coal engine behind the first door takes 4 coal out of the bag. Two heaps lie in front of the gate, one beside the engine. Then the lamps catch one after the other, and the steel door to the hall opens.
 4. They stand around the core and get warm. They mind nobody who keeps 1.6 tiles away. Holding the left button for 2.4 s takes the core out.

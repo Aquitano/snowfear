@@ -2579,6 +2579,12 @@ fn everything_can_be_tried_out() {
         let there = game.0.world().resource::<Ground>().stop;
         assert_eq!(there, Some(stop), "the map of that stop");
     }
+    for _ in 0..3 {
+        take(&mut game, TryEvent, Try::Deeper);
+        assert!(!game.player().aboard);
+        assert!(game.run().is_docked());
+    }
+    game.put(Vec2::new(2.0, 5.5), FLOOR, true);
     take(&mut game, TryEvent, Try::Fight);
     take(&mut game, TryEvent, Try::Haunt);
     assert!(game.run().haunt().is_some());
