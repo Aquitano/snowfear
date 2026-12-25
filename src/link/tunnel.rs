@@ -1,19 +1,24 @@
-//! The way to the other computer. tailcat finds it and encrypts what goes over it, without an account
+//! The way to the other computers. tailcat finds it and encrypts what goes over it, without an account
 //! and without a server of ours. It works in the background, on threads of its own.
 
-use std::time::{Duration, Instant};
+use std::{
+    collections::HashMap,
+    sync::Mutex,
+    time::{Duration, Instant},
+};
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 use tailcat_rust::{
-    Address, Admission, Client, ClientConfig, Listener, Server, ServerConfig, Stream,
+    Address, Admission, Client, ClientConfig, Error, Identity, Server, ServerConfig, Stream,
 };
 use tokio::{
     io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt},
-    sync::mpsc::{self, UnboundedReceiver, UnboundedSender},
+    sync::mpsc::{self, Sender, UnboundedReceiver},
+    task::JoinSet,
 };
 
-use super::{GOODBYE, LONGEST_DELAY, Link, News, Note};
-use crate::controls::Deeds;
+use super::{GOODBYE, Link, News, Note, Start, TO_THE_HOST, Why};
+use crate::{controls::Deeds, legacy::Legacy, run::SEATS};
 
 /// The only port the host opens, and only inside the tunnel.
 const PORT: u16 = 7;
@@ -21,27 +26,49 @@ const PORT: u16 = 7;
 const BUILD: &str = env!("SNOWFEAR_BUILD");
 const OTHER_VERSION: &str = "One of you has a different version of the game";
 const PINGS: usize = 12;
-/// Two who have reached each other need no longer than this to agree on a start.
+/// Two who have reached each other need no longer than this to compare their games.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// For how long a guest keeps trying. The host may still be on the way back to the page.
+const TRIES_FOR: Duration = Duration::from_secs(60);
+/// News that the game has not heard yet. Whoever sends more has to wait.
+const MOST_NEWS: usize = 1024;
+/// As many can be at the door at once, also those who have hung up and are not gone yet.
+const MOST_VISITORS: usize = 12;
 
-/// Whoever runs relays of their own names the list of them here, on both computers.
+/// What the code of this computer is made of. It stays the same as long as the game is open, so whoever
+/// has lost their friends can join again with the code they already have.
+#[derive(Clone)]
+struct Lock {
+    key: Identity,
+    secret: [u8; 32],
+    /// The relay it was first reached at. Zero before that.
+    region: i64,
+}
+
+static LOCK: Mutex<Option<Lock>> = Mutex::new(None);
+
+fn lock() -> std::sync::MutexGuard<'static, Option<Lock>> {
+    LOCK.lock().unwrap_or_else(|broken| broken.into_inner())
+}
+
+/// Whoever runs relays of their own names the list of them here, on all computers.
 fn relays() -> Option<String> {
     std::env::var("SNOWFEAR_RELAYS").ok()
 }
 
 impl Link {
-    pub fn host(seed: u64) -> Self {
-        Self::open(move |line| host(seed, line))
+    pub fn host() -> Self {
+        Self::open(host)
     }
 
     pub fn join(code: String) -> Self {
-        Self::open(move |line| join(code, line))
+        Self::open(move |end| join(code, end))
     }
 
-    fn open<F: Future<Output = Result<()>>>(talk: impl FnOnce(Line) -> F + Send + 'static) -> Self {
+    fn open<F: Future<Output = Result<()>>>(talk: impl FnOnce(End) -> F + Send + 'static) -> Self {
         let (out, notes) = mpsc::unbounded_channel();
-        let (tell, news) = mpsc::unbounded_channel();
-        let line = Line {
+        let (tell, news) = mpsc::channel(MOST_NEWS);
+        let end = End {
             notes,
             tell: tell.clone(),
         };
@@ -50,11 +77,12 @@ impl Link {
                 .enable_all()
                 .build();
             let ended = match runtime {
-                Ok(runtime) => runtime.block_on(talk(line)),
+                Ok(runtime) => runtime.block_on(talk(end)),
                 Err(error) => Err(error.into()),
             };
             // Nobody listens any more if this side has hung up.
-            let _ = tell.send(News::Gone(ended.err().map(|error| error.to_string())));
+            let why = ended.err().map(|error| error.to_string());
+            let _ = tell.blocking_send(News::Gone(why));
         });
         Self {
             out: Some(out),
@@ -64,14 +92,26 @@ impl Link {
     }
 }
 
+type Notes = UnboundedReceiver<(usize, Note)>;
+
 /// The end of a `Link` that belongs to the background.
-struct Line {
-    notes: UnboundedReceiver<Note>,
-    tell: UnboundedSender<News>,
+struct End {
+    notes: Notes,
+    tell: Sender<News>,
 }
 
-async fn host(seed: u64, mut line: Line) -> Result<()> {
+async fn host(mut end: End) -> Result<()> {
+    let mine = lock()
+        .get_or_insert_with(|| Lock {
+            key: Identity::generate(),
+            secret: Identity::generate().export_secret(),
+            region: 0,
+        })
+        .clone();
     let config = ServerConfig {
+        key: Some(mine.key),
+        preshared_key: Some(mine.secret.into()),
+        region_id: mine.region,
         derp_map_url: relays(),
         // The code has a secret in it that nobody else can know.
         admission: Admission::Any,
@@ -83,58 +123,136 @@ async fn host(seed: u64, mut line: Line) -> Result<()> {
         let listener = server.listen(PORT).await?;
         Ok((server, listener))
     };
-    let Some((server, mut listener)) = line.unless_hung_up(starts).await? else {
+    let Some((server, mut listener)) = end.unless_hung_up(starts).await? else {
         return Ok(());
     };
-    let _ = line.tell.send(News::Code(server.address().encode()));
-    let met = line.unless_hung_up(meet(&mut listener, seed)).await;
-    // From now on every other visitor finds a closed door.
-    drop(listener);
-    let ended = match met {
-        Ok(Some((stream, start))) => talk(stream, start, line).await,
-        other => other.map(|_| ()),
-    };
+    let address = server.address();
+    if let (Some(mine), Some(region)) = (lock().as_mut(), address.region_id()) {
+        mine.region = region;
+    }
+    let _ = end.tell.send(News::Code(address.encode())).await;
+    let ended = welcome(end, async || Ok(listener.accept().await?)).await;
     let _ = server.drain_tcp(GOODBYE / 2).await;
     let _ = server.close().await;
     ended
 }
 
-/// The first visitor who stays long enough to agree on a start.
-async fn meet(listener: &mut Listener, seed: u64) -> Result<(Stream, Note)> {
-    let mut stream = listener.accept().await?;
-    loop {
+/// Keeps the door open for the whole evening, and a line to everybody who has come in.
+async fn welcome<S>(end: End, mut visitor: impl AsyncFnMut() -> Result<S>) -> Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    let End { mut notes, tell } = end;
+    let mut lines = HashMap::new();
+    let mut talks = JoinSet::new();
+    let mut last = TO_THE_HOST;
+    let ended = loop {
         tokio::select! {
-            met = greet(&mut stream, Some(seed)) => match met {
-                Ok(start) => return Ok((stream, start.context(OTHER_VERSION)?)),
-                Err(_) => stream = listener.accept().await?,
-            },
-            // They have hung up on the way and called again.
-            newer = listener.accept() => stream = newer?,
+            stream = visitor() => {
+                let stream = match stream {
+                    Ok(stream) => stream,
+                    Err(error) => break Err(error),
+                };
+                if talks.len() >= MOST_VISITORS {
+                    continue;
+                }
+                last += 1;
+                let (out, notes) = mpsc::unbounded_channel();
+                lines.insert(last, out);
+                talks.spawn(receive(last, stream, notes, tell.clone()));
+            }
+            note = notes.recv() => {
+                let Some((line, note)) = note else { break Ok(()) };
+                // `talk` says goodbye itself when its notes end.
+                if note == Note::Bye {
+                    lines.remove(&line);
+                } else if let Some(out) = lines.get(&line) {
+                    let _ = out.send((line, note));
+                }
+            }
+            Some(line) = talks.join_next() => {
+                if let Ok(line) = line {
+                    lines.remove(&line);
+                }
+            }
         }
-    }
-}
-
-async fn join(code: String, mut line: Line) -> Result<()> {
-    let meets = async {
-        let nobody = "Nobody answers at this code";
-        let mut config = ClientConfig::new(Address::parse(&code).context("This is not a code")?);
-        config.derp_map_url = relays();
-        let client = Client::connect(config).await.context(nobody)?;
-        let mut stream = client.dial(PORT).await.context(nobody)?;
-        let start = greet(&mut stream, None).await.context("They hung up")?;
-        Ok((client, stream, start.context(OTHER_VERSION)?))
     };
-    let Some((client, stream, start)) = line.unless_hung_up(meets).await? else {
-        return Ok(());
-    };
-    let ended = talk(stream, start, line).await;
-    let _ = client.drain_tcp(GOODBYE / 2).await;
-    let _ = client.close().await;
+    lines.clear();
+    let all_have_gone = async { while talks.join_next().await.is_some() {} };
+    let _ = tokio::time::timeout(GOODBYE / 2, all_have_gone).await;
     ended
 }
 
-impl Line {
-    /// Nothing is sent before the two have met, so the end of the notes means that the player here
+/// From the first word of a visitor to the last. Returns the number of the line.
+async fn receive(
+    line: usize,
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
+    mut notes: Notes,
+    tell: Sender<News>,
+) -> usize {
+    let met = tokio::select! {
+        met = greet(&mut stream) => met,
+        // Nothing is sent to somebody who is not here yet, so the host has hung up.
+        _ = notes.recv() => return line,
+    };
+    let why = match met {
+        Ok(Some(way)) => {
+            let _ = tell.send(News::Here(line, way)).await;
+            talk(stream, line, notes, tell.clone()).await;
+            None
+        }
+        Ok(None) => Some(OTHER_VERSION.into()),
+        // They have changed their mind on the way.
+        Err(_) => return line,
+    };
+    let _ = tell.send(News::Lost(line, why)).await;
+    line
+}
+
+async fn join(code: String, mut end: End) -> Result<()> {
+    let meets = async {
+        let address = Address::parse(&code).context("This is not a code")?;
+        let since = Instant::now();
+        loop {
+            let why = match knock(address.clone()).await {
+                Ok(met) => return Ok(met),
+                Err(why) => why,
+            };
+            bevy::log::warn!("Nobody has answered yet: {why:#}");
+            if since.elapsed() > TRIES_FOR {
+                let line = match why.downcast_ref() {
+                    Some(Error::MapUnavailable) => "No connection to the internet",
+                    _ => "Nobody answers at this code. Your friend has to be waiting",
+                };
+                return Err(why.context(line));
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    };
+    let Some((client, stream, is_same)) = end.unless_hung_up(meets).await? else {
+        return Ok(());
+    };
+    if is_same {
+        talk(stream, TO_THE_HOST, end.notes, end.tell).await;
+    }
+    let _ = client.drain_tcp(GOODBYE / 2).await;
+    let _ = client.close().await;
+    ensure!(is_same, OTHER_VERSION);
+    Ok(())
+}
+
+/// Goes to the door of the host once. Says whether they have the same version.
+async fn knock(address: Address) -> Result<(Client, Stream, bool)> {
+    let mut config = ClientConfig::new(address);
+    config.derp_map_url = relays();
+    let client = Client::connect(config).await?;
+    let mut stream = client.dial(PORT).await?;
+    let is_same = introduce(&mut stream).await?;
+    Ok((client, stream, is_same))
+}
+
+impl End {
+    /// Nothing is sent before somebody has come, so the end of the notes means that the player here
     /// has changed their mind.
     async fn unless_hung_up<T>(
         &mut self,
@@ -148,24 +266,32 @@ impl Line {
 }
 
 /// Carries notes in both directions until one side has enough.
-async fn talk(stream: impl AsyncRead + AsyncWrite, start: Note, line: Line) -> Result<()> {
-    let Line { mut notes, tell } = line;
-    let _ = tell.send(News::Note(start));
-
+async fn talk(
+    stream: impl AsyncRead + AsyncWrite,
+    line: usize,
+    mut notes: Notes,
+    tell: Sender<News>,
+) {
     let (mut from_there, mut to_there) = tokio::io::split(stream);
     let reads = async {
         loop {
             match read(&mut from_there).await {
                 Ok(Note::Bye) | Err(_) => return,
+                // While the game is slow to listen, nothing more is read from the line.
                 Ok(note) => {
-                    let _ = tell.send(News::Note(note));
+                    let _ = tell.send(News::Note(line, note)).await;
                 }
             }
         }
     };
     let writes = async {
-        while let Some(note) = notes.recv().await {
-            if write(&mut to_there, note).await.is_err() {
+        while let Some((_, note)) = notes.recv().await {
+            // The host has the keys of several players at once, and they go in one piece.
+            let mut bytes = encode(note);
+            while let Ok((_, note)) = notes.try_recv() {
+                bytes.extend(encode(note));
+            }
+            if to_there.write_all(&bytes).await.is_err() {
                 return;
             }
         }
@@ -176,155 +302,279 @@ async fn talk(stream: impl AsyncRead + AsyncWrite, start: Note, line: Line) -> R
         () = reads => {}
         () = writes => {}
     }
-    Ok(())
 }
 
-/// Compares the versions and measures the way. `None` if the versions differ. The host has a seed for
-/// the world of both.
-async fn greet(
-    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    seed: Option<u64>,
-) -> Result<Option<Note>> {
-    tokio::time::timeout(PATIENCE, exchange(stream, seed)).await?
+/// What the host does first: compares the versions and measures the way there and back. `None` if the
+/// versions differ.
+async fn greet(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Option<Duration>> {
+    let work = async {
+        if !compare_builds(stream).await? {
+            return Ok(None);
+        }
+        // tailcat begins with a detour and needs a moment to find the straight way.
+        let mut longest = Duration::ZERO;
+        for ping in 0..PINGS {
+            let since = Instant::now();
+            write(stream, Note::Ping).await?;
+            ensure!(read(stream).await? == Note::Pong, "not a pong");
+            if ping >= PINGS / 2 {
+                longest = longest.max(since.elapsed());
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        Ok(Some(longest))
+    };
+    tokio::time::timeout(PATIENCE, work).await?
 }
 
-async fn exchange(
-    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
-    seed: Option<u64>,
-) -> Result<Option<Note>> {
+/// What a guest does meanwhile. Says whether the versions are the same.
+async fn introduce(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<bool> {
+    let work = async {
+        if !compare_builds(stream).await? {
+            return Ok(false);
+        }
+        for _ in 0..PINGS {
+            ensure!(read(stream).await? == Note::Ping, "not a ping");
+            write(stream, Note::Pong).await?;
+        }
+        Ok(true)
+    };
+    tokio::time::timeout(PATIENCE, work).await?
+}
+
+async fn compare_builds(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<bool> {
     let build = Note::Build(BUILD.parse()?);
     write(stream, build).await?;
-    if read(stream).await? != build {
-        return Ok(None);
-    }
-    let Some(seed) = seed else {
-        loop {
-            match read(stream).await? {
-                Note::Ping => write(stream, Note::Pong).await?,
-                start @ Note::Start { .. } => return Ok(Some(start)),
-                other => bail!("unexpected {other:?}"),
-            }
-        }
-    };
-    // tailcat begins with a detour and needs a moment to find the straight way.
-    let mut longest = Duration::ZERO;
-    for ping in 0..PINGS {
-        let since = Instant::now();
-        write(stream, Note::Ping).await?;
-        read(stream).await?;
-        if ping >= PINGS / 2 {
-            longest = longest.max(since.elapsed());
-        }
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let delay = delay_for(longest);
-    let start = Note::Start { seed, delay };
-    write(stream, start).await?;
-    Ok(Some(start))
+    Ok(read(stream).await? == build)
 }
-
-/// Steps until a key counts, so that it has arrived on the other side by then.
-fn delay_for(there_and_back: Duration) -> u32 {
-    let steps = there_and_back.as_secs_f32() / 2.0 * crate::steps::PER_SECOND as f32;
-    (steps.ceil() as u32 + 2).clamp(3, LONGEST_DELAY)
-}
-
-/// What kind of note it is, a small number, and the rest.
-const NOTE_LENGTH: usize = 1 + 4 + Deeds::LENGTH;
 
 async fn write(to: &mut (impl AsyncWriteExt + Unpin), note: Note) -> Result<()> {
     Ok(to.write_all(&encode(note)).await?)
 }
 
 async fn read(from: &mut (impl AsyncReadExt + Unpin)) -> Result<Note> {
-    let mut bytes = [0; NOTE_LENGTH];
-    from.read_exact(&mut bytes).await?;
-    decode(bytes)
+    let kind = from.read_u8().await?;
+    let mut bytes = [0; LONGEST_NOTE];
+    let rest = &mut bytes[..length(kind)?];
+    from.read_exact(rest).await?;
+    decode(kind, rest)
 }
 
-fn encode(note: Note) -> [u8; NOTE_LENGTH] {
-    let mut rest = [0; Deeds::LENGTH];
-    let mut large = |number: u64| rest[..8].copy_from_slice(&number.to_le_bytes());
-    let (kind, small) = match note {
-        Note::Build(build) => {
-            large(build);
-            (0, 0)
-        }
-        Note::Ping => (1, 0),
-        Note::Pong => (2, 0),
-        Note::Start { seed, delay } => {
-            large(seed);
-            (3, delay)
-        }
-        Note::Keys { deeds, in_store } => {
-            rest = deeds.write();
-            (4, in_store)
-        }
-        Note::Sum { step, sum } => {
-            large(sum);
-            (5, step)
-        }
-        Note::Bye => (6, 0),
-    };
-    let mut bytes = [kind; NOTE_LENGTH];
-    bytes[1..5].copy_from_slice(&small.to_le_bytes());
-    bytes[5..].copy_from_slice(&rest);
-    bytes
-}
+const LONGEST_NOTE: usize = 12 + Legacy::LENGTH;
 
-fn decode(bytes: [u8; NOTE_LENGTH]) -> Result<Note> {
-    let [kind, a, b, c, d, rest @ ..] = bytes;
-    let small = u32::from_le_bytes([a, b, c, d]);
-    let [a, b, c, d, e, f, g, h, ..] = rest;
-    let large = u64::from_le_bytes([a, b, c, d, e, f, g, h]);
+/// How many bytes come after the one that says what kind of note it is.
+fn length(kind: u8) -> Result<usize> {
     Ok(match kind {
-        0 => Note::Build(large),
+        // As long as in every version before and after this one, or two versions could not tell each
+        // other that they differ.
+        0 => 15,
+        1..=3 | 9 => 0,
+        4 => 1,
+        5 => LONGEST_NOTE,
+        6 => 3 + Deeds::LENGTH,
+        7 => 3,
+        8 => 13,
+        _ => bail!("not a note"),
+    })
+}
+
+fn encode(note: Note) -> Vec<u8> {
+    let small = |number: usize| u8::try_from(number).unwrap_or(u8::MAX);
+    match note {
+        Note::Build(build) => {
+            let mut bytes = vec![0; 16];
+            bytes[5..13].copy_from_slice(&build.to_le_bytes());
+            bytes
+        }
+        Note::Ping => vec![1],
+        Note::Pong => vec![2],
+        Note::Wait => vec![3],
+        Note::Out(why) => vec![4, why as u8],
+        Note::Start(start) => {
+            let seats = start.seats.iter().rev();
+            let seats = seats.fold(0, |all, it| all << 1 | u8::from(*it));
+            let mut bytes = vec![5, start.session];
+            bytes.extend(start.seed.to_le_bytes());
+            bytes.extend([small(start.delay as usize), seats, small(start.you)]);
+            bytes.extend(start.legacy.pack());
+            bytes
+        }
+        Note::Keys {
+            session,
+            seat,
+            deeds,
+            in_store,
+        } => {
+            let mut bytes = vec![6, session, small(seat), small(in_store as usize)];
+            bytes.extend(deeds.write());
+            bytes
+        }
+        Note::Left { session, seat, why } => vec![7, session, small(seat), why as u8],
+        Note::Sum { session, step, sum } => {
+            let mut bytes = vec![8, session];
+            bytes.extend(step.to_le_bytes());
+            bytes.extend(sum.to_le_bytes());
+            bytes
+        }
+        Note::Bye => vec![9],
+    }
+}
+
+fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
+    fn take<const COUNT: usize>(bytes: &mut &[u8]) -> Result<[u8; COUNT]> {
+        let (first, rest) = bytes.split_first_chunk().context("too short")?;
+        *bytes = rest;
+        Ok(*first)
+    }
+    let seat = |number: u8| {
+        let seat = usize::from(number);
+        ensure!(seat < SEATS, "not a seat");
+        Ok(seat)
+    };
+    let why = |number: u8| {
+        let why = Why::ALL.get(usize::from(number));
+        why.copied().context("not a reason")
+    };
+    let bytes = &mut bytes;
+    Ok(match kind {
+        0 => {
+            let [_, _, _, _] = take(bytes)?;
+            Note::Build(u64::from_le_bytes(take(bytes)?))
+        }
         1 => Note::Ping,
         2 => Note::Pong,
-        3 => Note::Start {
-            seed: large,
-            delay: small,
-        },
-        4 => Note::Keys {
-            deeds: Deeds::read(rest),
-            in_store: small,
-        },
-        5 => Note::Sum {
-            step: small,
-            sum: large,
-        },
-        6 => Note::Bye,
+        3 => Note::Wait,
+        4 => {
+            let [reason] = take(bytes)?;
+            Note::Out(why(reason)?)
+        }
+        5 => {
+            let [session] = take(bytes)?;
+            let seed = u64::from_le_bytes(take(bytes)?);
+            let [delay, seats, you] = take(bytes)?;
+            Note::Start(Start {
+                session,
+                seed,
+                delay: u32::from(delay),
+                seats: std::array::from_fn(|who| seats >> who & 1 == 1),
+                you: seat(you)?,
+                legacy: Legacy::unpack(take(bytes)?),
+            })
+        }
+        6 => {
+            let [session, who, in_store] = take(bytes)?;
+            Note::Keys {
+                session,
+                seat: seat(who)?,
+                deeds: Deeds::read(take(bytes)?),
+                in_store: u32::from(in_store),
+            }
+        }
+        7 => {
+            let [session, who, reason] = take(bytes)?;
+            Note::Left {
+                session,
+                seat: seat(who)?,
+                why: why(reason)?,
+            }
+        }
+        8 => {
+            let [session] = take(bytes)?;
+            Note::Sum {
+                session,
+                step: u32::from_le_bytes(take(bytes)?),
+                sum: u64::from_le_bytes(take(bytes)?),
+            }
+        }
+        9 => Note::Bye,
         _ => bail!("not a note"),
     })
 }
 
 #[cfg(test)]
 mod tests {
-    use super::*;
+    use tokio::io::DuplexStream;
 
-    #[test]
-    fn every_note_arrives_as_it_was() {
-        for note in [
-            Note::Build(u64::MAX - 3),
-            Note::Ping,
-            Note::Pong,
-            Note::Start { seed: 77, delay: 5 },
-            Note::Keys {
-                deeds: Deeds::any(&mut fastrand::Rng::with_seed(3)),
-                in_store: 3,
+    use super::*;
+    use crate::{arms::Gun, wardrobe::Skin};
+
+    fn start(you: usize) -> Note {
+        Note::Start(Start {
+            session: 255,
+            seed: u64::MAX - 7,
+            delay: 5,
+            seats: [true, false, true, true],
+            you,
+            legacy: Legacy {
+                rounds: 4,
+                line: 1,
+                skin: Some(Skin::Hunter),
+                gun: Some(Gun::Scattergun),
+                best_level: 9,
+                given_up: 2,
             },
-            Note::Sum { step: 9, sum: 1 },
-            Note::Bye,
-        ] {
-            assert_eq!(decode(encode(note)).unwrap(), note);
-        }
-        assert!(decode([9; NOTE_LENGTH]).is_err());
+        })
     }
 
     #[test]
-    fn a_longer_way_needs_more_steps() {
-        let delays = [0, 40, 100, 900].map(|ms| delay_for(Duration::from_millis(ms)));
-        assert_eq!(delays, [3, 4, 5, 15]);
+    fn every_note_arrives_as_it_was() {
+        let deeds = Deeds::any(&mut fastrand::Rng::with_seed(3));
+        let notes = [
+            Note::Build(u64::MAX - 3),
+            Note::Ping,
+            Note::Pong,
+            Note::Wait,
+            Note::Out(Why::Full),
+            start(3),
+            Note::Keys {
+                session: 200,
+                seat: 2,
+                deeds,
+                in_store: 3,
+            },
+            Note::Left {
+                session: 1,
+                seat: 3,
+                why: Why::Silent,
+            },
+            Note::Sum {
+                session: 3,
+                step: 900_000,
+                sum: 1,
+            },
+            Note::Bye,
+        ];
+        for note in notes {
+            let bytes = encode(note);
+            assert_eq!(length(bytes[0]).unwrap(), bytes.len() - 1, "{note:?}");
+            assert_eq!(decode(bytes[0], &bytes[1..]).unwrap(), note);
+        }
+    }
+
+    #[test]
+    fn nonsense_is_no_note_and_no_panic() {
+        let mut rng = fastrand::Rng::with_seed(5);
+        for _ in 0..20_000 {
+            let kind = rng.u8(..12);
+            let Ok(length) = length(kind) else { continue };
+            let bytes: Vec<u8> = (0..length).map(|_| rng.u8(..)).collect();
+            if let Ok(Note::Keys { seat, .. } | Note::Left { seat, .. }) = decode(kind, &bytes) {
+                assert!(seat < SEATS);
+            }
+        }
+        assert!(length(10).is_err() && decode(4, &[99]).is_err());
+        assert!(decode(6, &[0, 4, 0]).is_err() && decode(5, &[1]).is_err());
+    }
+
+    /// Versions that know nothing of each other still have to find out that they differ, so these
+    /// bytes never change.
+    #[test]
+    fn every_version_understands_the_number_of_the_build() {
+        let bytes = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0];
+        let build = u64::from_le_bytes([1, 2, 3, 4, 5, 6, 7, 8]);
+        assert_eq!(encode(Note::Build(build)), bytes);
+        // The version before this one filled it up with zeros as well.
+        assert_eq!(decode(0, &bytes[1..]).unwrap(), Note::Build(build));
     }
 
     fn wait_for<T>(link: &mut Link, pick: impl Fn(News) -> Option<T>) -> T {
@@ -342,78 +592,187 @@ mod tests {
         panic!("nothing came");
     }
 
-    fn note(news: News) -> Option<Note> {
+    fn note(news: News) -> Option<(usize, Note)> {
         match news {
-            News::Note(note) => Some(note),
+            News::Note(line, note) => Some((line, note)),
             News::Gone(why) => panic!("it is over: {why:?}"),
-            News::Code(_) => None,
+            _ => None,
         }
     }
 
-    fn talk_for_a_while(host: &mut Link, guest: &mut Link) {
-        let mut rng = fastrand::Rng::with_seed(1);
-        for in_store in 0..100 {
-            let deeds = Deeds::any(&mut rng);
-            let keys = Note::Keys { deeds, in_store };
-            host.send(keys);
-            guest.send(keys);
-            assert_eq!(wait_for(guest, note), keys);
-            assert_eq!(wait_for(host, note), keys);
+    fn here(news: News) -> Option<(usize, Duration)> {
+        match news {
+            News::Here(line, way) => Some((line, way)),
+            News::Gone(why) => panic!("it is over: {why:?}"),
+            _ => None,
         }
     }
 
-    /// Everything but the way between the two.
-    #[test]
-    fn two_ends_agree_on_a_start_and_part() {
-        let (here, there) = tokio::io::duplex(1024);
-        let end = |mut stream: tokio::io::DuplexStream, seed: Option<u64>| {
-            Link::open(move |line| async move {
-                let start = greet(&mut stream, seed).await?.context(OTHER_VERSION)?;
-                talk(stream, start, line).await
-            })
-        };
-        let (mut host, mut guest) = (end(here, Some(42)), end(there, None));
-        let starts = [wait_for(&mut host, note), wait_for(&mut guest, note)];
-        assert!(matches!(starts[0], Note::Start { seed: 42, .. }));
-        assert_eq!(starts[0], starts[1]);
-        talk_for_a_while(&mut host, &mut guest);
-        drop(guest);
-        let why = wait_for(&mut host, |news| match news {
+    fn lost(news: News) -> Option<(usize, Option<String>)> {
+        match news {
+            News::Lost(line, why) => Some((line, why)),
+            _ => None,
+        }
+    }
+
+    fn gone(news: News) -> Option<Option<String>> {
+        match news {
             News::Gone(why) => Some(why),
             _ => None,
+        }
+    }
+
+    fn talk_for_a_while(host: &mut Link, line: usize, guest: &mut Link) {
+        let mut rng = fastrand::Rng::with_seed(1);
+        for in_store in 0..100 {
+            let keys = Note::Keys {
+                session: 1,
+                seat: line % SEATS,
+                deeds: Deeds::any(&mut rng),
+                in_store,
+            };
+            host.send(line, keys);
+            guest.send(TO_THE_HOST, keys);
+            assert_eq!(wait_for(guest, note), (TO_THE_HOST, keys));
+            assert_eq!(wait_for(host, note), (line, keys));
+        }
+    }
+
+    /// A host without the internet, and a door through which streams come in.
+    fn host_beside_us() -> (Link, mpsc::UnboundedSender<DuplexStream>) {
+        let (door, mut visitors) = mpsc::unbounded_channel::<DuplexStream>();
+        let host = Link::open(move |end| {
+            welcome(end, async move || match visitors.recv().await {
+                Some(stream) => Ok(stream),
+                None => std::future::pending().await,
+            })
         });
+        (host, door)
+    }
+
+    fn visit(door: &mpsc::UnboundedSender<DuplexStream>) -> Link {
+        let (here, there) = tokio::io::duplex(1024);
+        door.send(there).unwrap();
+        Link::open(move |end| async move {
+            let mut stream = here;
+            ensure!(introduce(&mut stream).await?, OTHER_VERSION);
+            talk(stream, TO_THE_HOST, end.notes, end.tell).await;
+            Ok(())
+        })
+    }
+
+    /// Everything but the way between them.
+    #[test]
+    fn three_guests_have_a_line_each_and_come_and_go() {
+        let (mut host, door) = host_beside_us();
+        let mut guests: Vec<_> = (0..3).map(|_| visit(&door)).collect();
+        let mut lines: Vec<_> = (0..3).map(|_| wait_for(&mut host, here).0).collect();
+        lines.sort();
+        assert_eq!(lines, [1, 2, 3]);
+        // Which of them is which shows with the first note.
+        for guest in &mut guests {
+            guest.send(TO_THE_HOST, Note::Wait);
+            let (line, _) = wait_for(&mut host, note);
+            host.send(line, start(line));
+            assert_eq!(wait_for(guest, note), (TO_THE_HOST, start(line)));
+            talk_for_a_while(&mut host, line, guest);
+        }
+        // One leaves, and one is put out.
+        drop(guests.remove(0));
+        let (first, why) = wait_for(&mut host, lost);
         assert_eq!(why, None);
+        lines.retain(|line| *line != first);
+        host.send(lines[0], Note::Out(Why::Differs));
+        host.send(lines[0], Note::Bye);
+        assert_eq!(wait_for(&mut host, lost), (lines[0], None));
+        // Whoever has been there comes again, as often as they like.
+        for _ in 0..3 {
+            let mut again = visit(&door);
+            let (line, _) = wait_for(&mut host, here);
+            talk_for_a_while(&mut host, line, &mut again);
+            drop(again);
+            assert_eq!(wait_for(&mut host, lost), (line, None));
+        }
+        drop(host);
+        let words: Vec<_> = guests.iter_mut().map(|it| wait_for(it, gone)).collect();
+        assert_eq!(words, [None, None], "it ends for everybody");
+    }
+
+    #[test]
+    fn another_version_is_turned_away_and_the_door_stays_open() {
+        let (mut host, door) = host_beside_us();
+        let (here_, there) = tokio::io::duplex(1024);
+        door.send(there).unwrap();
+        // The version before this one says these bytes and hears as many.
+        let mut old = Link::open(move |_| async move {
+            let mut stream = here_;
+            stream.write_all(&encode(Note::Build(12))).await?;
+            let mut bytes = [0; 16];
+            stream.read_exact(&mut bytes).await?;
+            ensure!(bytes == *encode(Note::Build(12)), OTHER_VERSION);
+            Ok(())
+        });
+        assert_eq!(wait_for(&mut old, gone), Some(OTHER_VERSION.into()));
+        assert_eq!(wait_for(&mut host, lost), (1, Some(OTHER_VERSION.into())));
+        let mut guest = visit(&door);
+        let (line, _) = wait_for(&mut host, here);
+        talk_for_a_while(&mut host, line, &mut guest);
+    }
+
+    fn code(host: &mut Link) -> String {
+        let code = wait_for(host, |news| match news {
+            News::Code(code) => Some(code),
+            News::Gone(why) => panic!("it is over: {why:?}"),
+            _ => None,
+        });
+        assert!(code.starts_with("tc") && code.len() > 40, "{}", code.len());
+        code
     }
 
     /// The real thing over the relays in the internet: `cargo test the_internet -- --ignored`.
     #[test]
     #[ignore = "needs the internet"]
-    fn two_ends_meet_through_the_internet() {
-        let mut host = Link::host(42);
-        let code = wait_for(&mut host, |news| match news {
-            News::Code(code) => Some(code),
-            News::Gone(why) => panic!("it is over: {why:?}"),
-            News::Note(_) => None,
-        });
-        assert!(code.starts_with("tc") && code.len() > 40, "{}", code.len());
+    fn three_ends_meet_through_the_internet() {
+        let mut host = Link::host();
+        let first_code = code(&mut host);
         // Somebody who changes their mind on the way does not take the place.
         for wait in [0, 30, 300] {
-            let hasty = Link::join(code.clone());
+            let hasty = Link::join(first_code.clone());
             std::thread::sleep(Duration::from_millis(wait));
             let since = Instant::now();
             drop(hasty);
             assert!(since.elapsed() <= GOODBYE * 2, "it took a while to hang up");
         }
-        let mut guest = Link::join(code);
-        let starts = [wait_for(&mut host, note), wait_for(&mut guest, note)];
-        println!("{:?}", starts[0]);
-        assert_eq!(starts[0], starts[1]);
-        talk_for_a_while(&mut host, &mut guest);
-        drop(guest);
-        let why = wait_for(&mut host, |news| match news {
-            News::Gone(why) => Some(why),
-            _ => None,
-        });
-        assert_eq!(why, None);
+        let join = |host: &mut Link, code: &String| {
+            let guest = Link::join(code.clone());
+            let (line, way) = wait_for(host, here);
+            println!("line {line} takes {way:?}");
+            (guest, line)
+        };
+        let (mut one, line_one) = join(&mut host, &first_code);
+        let (mut two, line_two) = join(&mut host, &first_code);
+        talk_for_a_while(&mut host, line_one, &mut one);
+        talk_for_a_while(&mut host, line_two, &mut two);
+        // One of them hangs up and joins again with the same code, and the other one notices nothing.
+        for _ in 0..3 {
+            drop(one);
+            assert_eq!(wait_for(&mut host, lost).1, None);
+            let line;
+            (one, line) = join(&mut host, &first_code);
+            talk_for_a_while(&mut host, line, &mut one);
+            talk_for_a_while(&mut host, line_two, &mut two);
+        }
+        drop(host);
+        assert_eq!(wait_for(&mut one, gone), None);
+        assert_eq!(wait_for(&mut two, gone), None);
+        // The host opens the door again, and the code is still good. Whoever is faster only has to wait.
+        for is_early in [false, true] {
+            let early = is_early.then(|| Link::join(first_code.clone()));
+            let mut host = Link::host();
+            assert_eq!(code(&mut host), first_code);
+            let mut guest = early.unwrap_or_else(|| Link::join(first_code.clone()));
+            let (line, _) = wait_for(&mut host, here);
+            talk_for_a_while(&mut host, line, &mut guest);
+        }
     }
 }
