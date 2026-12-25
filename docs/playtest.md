@@ -6,10 +6,10 @@ These notes give away the whole prototype. Play one round first.
 
 1. In the night the other train thunders past, and its wind tears the fire out of the stove. That takes 12 seconds, once for each time the page is loaded, and ESC jumps to its end. Then the train stands dead in the dark. The first coal wakes it: lamps, then warmth, then the wheels. It rolls out into the morning.
 2. At a stop you go out until the cold drives you back, warm up aboard and go out again. The left button breaks things open blow by blow, and every blow throws out a piece.
-3. At home the bag empties itself into the stores. E opens BUILD, with only what one puts up with one's own hands: workbench, stool, table, and what one has found. E with the pointer on such a thing lifts it to put it somewhere else. A click on a station opens the page of that station with only its own recipes, and a click there lays the thing out on it. Holding the left button throws the pieces in. The workbench comes first, then the first gun.
+3. The bag keeps its things aboard. Holding the left button on the crate beside the side door empties it piece by piece. What is in it can also go straight into the stove or a blueprint, and is used before the stores. E opens BUILD, with only what one puts up with one's own hands: workbench, stool, table, and what one has found. E with the pointer on such a thing lifts it to put it somewhere else. A click on a station opens the page of that station with only its own recipes, and a click there lays the thing out on it. Holding the left button throws the pieces in. The workbench comes first, then the first gun.
 4. All doors in the train stand open. Behind the first car it is colder than outside. One runs in for a crate of coal, or to fill the radiator on the far wall, and back to the stove. Once a radiator is full the ice breaks, the car thaws and hands over its prize, and from then on it eats a part of the fire until it is switched off at the board beside the stove. See "The four cars".
-5. You pick one of two stops at the route table. On the ride you keep the fire going, shut the windows that the wind throws open, and decide how far to open the regulator.
-6. On the second ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then a strip at the top shows how close it is. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
+5. You pick one of two stops at the route table. On the ride you keep the fire going, shut the window that the wind throws open, and decide how far to open the regulator. A click on the route table under way rests until the stop, eight times as fast. It needs a fire that lasts until then, and anything that happens wakes you.
+6. On the third ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then a strip at the top shows how close it is. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
 7. It has three cars. On the last one stands the driver. Whoever kills him has won the round.
 
 Whoever dies or wins drives the other train in the next round, with the same face and the last gun. Each win makes that train stronger.
@@ -38,19 +38,19 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | --- | --- |
 | Coal at the start | 8 |
 | One coal | 15 s of fire at normal, one wood 5 s. The stove holds 50 s, with the better boiler 110 s |
-| Coal dust | The first scraping takes 2.2 s and gives one coal. Each further one takes twice as long, at most 12 s, until real coal comes aboard |
+| No coal | The boards under each window burn: 2 blows with the right button, 2 wood. What stands in the train takes 3 blows and gives all its wood and half its scrap. The first time the stores run dry he says "No coal. Everything in here burns." What burns glows when less than 15 s of fuel are left |
 | Regulator | Low burns half and drives at 0.55. Full burns 2.3 times as much and drives at 1.9 |
 | Boiler at full | Too hot after about 14 s, about to burst after 21 s, bursts after 26 s. It cools in 11 s |
 | Burst | Half the fire is gone, the nearest machine turns back into half a blueprint, whoever stands close loses up to 38 warmth |
 | Fire at a stop | Burns at 0.3 of the usual, so a full stove lasts 167 s, and 128 s with one warm car |
-| Open window | Twice on a ride without the other train, after about 18 and 38 s. The fire burns twice as fast until somebody holds the left button there for 0.8 s |
-| Cold outside | 1.3 of 100 warmth per second, so 77 s. More at night and in a storm. The padded coat takes a third off, and a fifth of every blow. The ember tin halves it for 25 s, also in the cold cars, and fills up in any warm car |
-| Colder country | The first three stops are gentle. From the fourth on the open takes 1.3 times as much, 0.3 more with each stop and up to 0.3 more in the wind of a place, at most three times. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
+| Open window | Once on a ride, from the third one on, about 11 s after leaving, or behind the tunnel if there is one. Never while something else is going on or somebody rests. The fire burns twice as fast until somebody holds the left button there for 0.8 s |
+| Cold outside | 1.6 of 100 warmth per second, so 62 s. More at night and in a storm. The padded coat takes a third off, and a fifth of every blow. The ember tin halves it for 25 s, also in the cold cars, and fills up in any warm car |
+| Colder country | The first three stops are gentle. From the fourth on the open takes 1.3 times as much, 0.3 more with each stop and up to 0.3 more in the wind of a place, at most twice. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
 | Crowd | From the fourth stop on, a budget of 7 plus 5 for each hard stop, at most 34, spent on one of five mixtures. The brute can come from the fifth |
-| Noise | After 25 s outside at a hard stop, and every 15 s after that, a few more come with a roar, always from outside the picture. Where there is no such place, none come that time. Time aboard does not count |
 | Loot at a hard stop | Within 9 tiles of the door a third is left. Further than 14 tiles there are up to 3 pieces more. Lockers stay whole |
 | Second gun | The scattergun can be made as soon as the Armoury is won. The drawing of the longarm lies in the furthest locker of the first hard stop |
-| Ride at normal | 60 s, the first one about 20 s |
+| Ride at normal | 35 s and a little for pulling away, the first one about 25 s from the first coal |
+| Lever | On its own stand at the open side, in front of the route table, held for 0.7 s. It takes 5 coal or all there is, half of their heat reaches the fire, the ride goes at low, and the stop is one of the poorer ones |
 | Day | Starts at 9:00. The clock waits before 16:24 until the second stop is over. Dusk at 16:12, night at 17:24, sunrise at 7:48. Rides pass twice as fast at night |
 | First creature | Warns for 0.7 s at the first stop and steps back after a hit |
 | Brute | Lifts its hammer for 0.75 s. Before a charge it no longer turns in the last 0.45 s, and it hits what is within 0.95 tiles of its way. Whoever steps back from a blow is not charged |
@@ -62,12 +62,35 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Walls | No shot, blow or bite goes through the side, the ends and the walls between the cars, ruins or trucks. Open are the doors between the cars, the side door at a stop, and the sides of two cars beside each other. The other train has only a floor and chains, so nothing stops a shot there but its engine. Whoever of its crew cannot see you moves along or jumps over, only the driver stays |
 | Scattergun | All of its force up to 2 tiles, a fifth from 4 tiles on. Loading takes 1.9 s for two shots |
 | Watchdog | Sees 8 tiles, only in the half it faces. Dots on the floor show it while you place it, R turns it. Every shot is one of your rounds |
-| Bag | 10 pieces. The plate beside the warmth says when they slow you down |
+| Bag | 10 pieces. The plate beside the warmth says when they slow you down. The crate takes one every 0.12 s |
 | Prices | Scattergun 6 wood, 10 scrap. Longarm 8 and 12. Organ gun 8 and 26. Better boiler 6 and 18. Watchdog 4 and 16 |
-| Other train | Not before the second stop with a gun, the fourth without. After a meeting it rests for 3 rides, after losing you for 2 |
+| Other train | Only heard on the third ride. It comes from the fourth ride on with a gun, from the fifth without. From its first horn to the moment it is alongside pass about 18 s. After a meeting it rests for 3 rides, after losing you for 2 |
 | Flare | Strangers stay 4.4 tiles away while it burns |
 
 What each thing costs is in `src/train.rs` and `src/learn.rs`. What each creature takes is in `src/strangers.rs`.
+
+## Visitors
+
+Whoever stays at a stop gets visitors, at the first one too. The clock runs from the moment the train stands, aboard and outside, and stops only for the pause page and the cards.
+
+| Step | When, beside a good fire | What one hears and sees |
+| --- | --- | --- |
+| Calls | after 200 s at the first stop, then 170, 145, and 120 from the fourth on | Two roars far out |
+| Shapes | 15 s later | Two to four of them walk to the edge of the light and look at the door. They come when somebody gets within 5 tiles or hits them |
+| Roof | 15 s later | Steps over the first car, dust from the ceiling. From outside one sees who it is |
+| Windows | 15 s later | Hands at the windows of the first car. The route table does not answer any more, only the lever does |
+| Inside | 15 s later, then a wave every 16 s, each larger than the last | Half of them by the windows, half by the side door. From the sixth wave on a brute can be among them |
+
+- The fire is the clock. A good one is 25 s of fuel at the normal notch. A weaker one, or the low notch, makes it run up to twice as fast, full a quarter slower, no fire three times as fast.
+- The pipe beside the side door shows it from outside: a red glow in its mouth and thick white smoke, a weak glow and a thin grey thread, nothing.
+- Each blow against a truck or a jammed door brings them 3 s closer. Shots and everything else do not.
+- The way in is a won car that is cold. They break the glass there without knocking and take the machine in it apart first. With all won cars warm they have to come through the first one, where a blow at the window sends them back.
+- Three of four go for the stove, the watchdog and the machines, the others for you.
+- They carry nothing but embers, so nobody lives on them.
+- Driving off throws off whoever hangs on outside. Those who are inside stay.
+- A train that stands dead between two stops gets them as well, after about 30 s and only through the windows. Not on the first ride.
+
+A bot that works carefully reached five stops in four of four rounds, in 9 to 11 minutes, and left each stop before the first call. One that never left the first stop was dead after 8 to 10 minutes in four of four. Four rounds of each say little about people, who are slower at a stop than a bot.
 
 ## The flare
 
@@ -107,3 +130,8 @@ On the desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` sets what the last round left: v
 - Do they shut the window, or do they shovel against it?
 - Do they run from the other train, or wait for it?
 - Do they still shoot or throw anything in by accident?
+- Do they leave when they hear the calls, or only when hands are at the windows?
+- Do they understand that the fire holds the visitors off?
+- Do they find the lever when they need it, and is its price felt?
+- Do they rest on rides, and is anything missing then?
+- Without coal, do they break something up or give up?

@@ -32,7 +32,7 @@ const FIRST_CALLS: [f32; 4] = [200.0, 170.0, 145.0, 120.0];
 const ON_THE_LINE: f32 = 90.0;
 /// Seconds from one step to the next, and later between two waves.
 const STEP: f32 = 15.0;
-const WAVE: f32 = 20.0;
+const WAVE: f32 = 16.0;
 /// How much faster they come without any fire, beside the weakest and beside the hottest one.
 const WITHOUT_A_FIRE: f32 = 3.0;
 const BY_A_WEAK_FIRE: f32 = 2.0;

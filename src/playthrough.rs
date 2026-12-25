@@ -35,7 +35,7 @@ use crate::{
     salvage::{PANEL_WOOD, Panel},
     stops::Stop,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
-    train::{CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, car_start},
+    train::{CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_start},
     visitors::Near,
 };
 
@@ -1899,9 +1899,9 @@ fn the_boards_on_the_wall_burn_when_the_coal_is_gone() {
     run.fire = Fire::dead();
     let boards = {
         let world = game.0.world_mut();
-        let mut panels = world.query::<(&Panel, &Pos)>();
-        let mut first = panels.iter(world).filter(|(panel, _)| panel.index == 1);
-        first.next().unwrap().1.tile
+        let mut panels = world.query_filtered::<&Pos, With<Panel>>();
+        let mut tiles = panels.iter(world).map(|pos| pos.tile);
+        tiles.find(|tile| tile.y == WINDOWS[1]).unwrap()
     };
     let beside = walkable_near(&game.run(), boards).as_vec2() + 0.5;
     game.put(beside, FLOOR, true);
@@ -1934,6 +1934,8 @@ struct Bot {
     at_it_for: f32,
     report: Vec<String>,
     since: f32,
+    /// Seconds for which something has been wrong aboard.
+    haunted_for: f32,
     /// Where the last keys did not quite lead, so that the next ones make up for it.
     owed: Vec2,
 }
@@ -1957,6 +1959,7 @@ impl Bot {
             at_it_for: 0.0,
             report: Vec::new(),
             since: 0.0,
+            haunted_for: 0.0,
             owed: Vec2::ZERO,
         }
     }
@@ -2191,6 +2194,14 @@ impl Bot {
             return true;
         }
         self.make_things();
+        // Whoever looks finds what is wrong and ends it. The ways to do that are tested elsewhere.
+        self.haunted_for = match self.game.run().haunt() {
+            Some(_) => self.haunted_for + THINKS,
+            None => 0.0,
+        };
+        if self.haunted_for > 12.0 {
+            self.game.run().drive_out();
+        }
         let stove = self.game.run().stove().tile;
         let by_the_stove = Vec2::new(1.5, 1.9);
         let run = self.game.run();
@@ -2287,6 +2298,13 @@ impl Bot {
             } else if has_enough || is_called || self.trips_out >= 4 {
                 return self.drive_off();
             }
+            // Nothing is left out there that is worth a walk.
+            if self.next_heap().is_none() {
+                if !self.stays {
+                    self.drive_off();
+                }
+                return;
+            }
             let door = self.game.fixture(Action::StepOut);
             self.work_on(door, Vec2::new(3.2, 7.2));
         } else {
@@ -2321,29 +2339,72 @@ impl Bot {
 #[test]
 #[ignore = "a report to read, not a check"]
 fn how_the_bots_fare() {
-    let all: Vec<u64> = (0..12).collect();
+    let all: Vec<u64> = (0..8).collect();
     // The computer has other things to do as well.
-    let rounds = all.chunks(4).flat_map(|some| {
+    for some in all.chunks(4) {
         let threads: Vec<_> = some
             .iter()
             .map(|index| (index / 2, index % 2 == 1))
             .map(|(seed, stays)| {
                 std::thread::spawn(move || {
                     let mut bot = Bot::new(seed, stays);
-                    let seconds = bot.play(5, 1800.0);
+                    let seconds = bot.play(5, 900.0);
                     let run = bot.game.run();
-                    let end = format!("{seconds:4.0} s, {} stops, {:?}", run.trips, run.ending);
-                    (seed, stays, end, bot.report)
+                    let who = if stays { "stays" } else { "careful" };
+                    let end = format!("{} stops, {:?}", run.trips, run.ending);
+                    let last = bot.report.len().saturating_sub(12);
+                    let report = bot.report[last..].join("\n");
+                    println!("== {who} {seed}: {seconds:4.0} s, {end}\n{report}");
                 })
             })
             .collect();
-        threads.into_iter().map(|it| it.join().unwrap())
-    });
-    for (seed, stays, end, report) in rounds.collect::<Vec<_>>() {
-        let who = if stays { "stays" } else { "careful" };
-        println!("== {who} {seed}: {end}");
-        if seed < 2 {
-            println!("{}", report.join("\n"));
+        for thread in threads {
+            thread.join().unwrap();
         }
     }
+}
+
+/// Somebody who thinks a little gets through five stops, on most seeds.
+#[test]
+fn a_careful_player_gets_through_five_stops() {
+    let rounds = [0, 1, 2].map(|seed| {
+        std::thread::spawn(move || {
+            let mut bot = Bot::new(seed, false);
+            bot.play(5, 1800.0);
+            bot.game.run().trips
+        })
+    });
+    let stops = rounds.map(|round| round.join().unwrap());
+    assert!(
+        stops.iter().filter(|trips| **trips >= 5).count() >= 2,
+        "{stops:?}"
+    );
+}
+
+/// The bench, the gun and all the coal of the first stop do not help whoever never leaves it.
+#[test]
+fn nobody_lives_at_the_first_stop_for_long() {
+    let mut bot = Bot::new(2, true);
+    let seconds = bot.play(5, 780.0);
+    assert!(
+        bot.game.run().ending.is_some(),
+        "still there after {seconds} s"
+    );
+    assert!(seconds > 240.0, "dead after {seconds} s");
+}
+
+/// A full stove on arrival is enough for going out twice and getting warm again after each.
+#[test]
+fn a_full_stove_lasts_for_two_trips() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    game.run().fire = Fire::burning(50.0);
+    game.run().me.warmth = 100.0;
+    for _ in 0..2 {
+        game.put(Vec2::new(9.0, 7.5), 0.0, false);
+        game.wait_until(80.0, |game| game.run().me.warmth < 15.0);
+        game.put(Vec2::new(2.0, 2.4), FLOOR, true);
+        game.wait_until(30.0, |game| game.run().warmth_share() > 98.0);
+    }
+    assert!(game.run().is_burning());
 }
