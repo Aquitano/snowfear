@@ -137,14 +137,14 @@ const HALT: &str = "\
 ==      ,,   #####
 ==           #c.c#   T
 ==B      q   #...#
-==L          #c..#    T
+==           #c..#    T
 ==    W    m ##..#
-==h                  T
+==                   T
 ==   s    b          
-==      b      m    T
+==L     b      m    T
 ==  H        T     o
 ==                    T
-==T     T  w   d   T  ";
+==T h   T  w   d   T  ";
 
 const POST: &str = "\
 ==     a    a   T   T
