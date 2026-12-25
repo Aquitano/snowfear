@@ -1,6 +1,6 @@
 //! What the weather does to the player.
 
-use bevy::prelude::*;
+use bevy::{math::ops, prelude::*};
 
 use crate::{
     country::chill,
@@ -132,7 +132,7 @@ pub fn feel_the_cold(
         _ => 1.0,
     };
     let only_if = |holds: bool, factor: f32| if holds { factor } else { 1.0 };
-    let shields = LINED_COLD.powi(run.count(Perk::Coat) as i32)
+    let shields = ops::powf(LINED_COLD, f32::from(run.count(Perk::Coat) as u8))
         * only_if(run.has_made(Recipe::Coat), COAT_COLD)
         * only_if(run.me.tin > 0.0, TIN_COLD)
         * only_if(run.me.is_wounded, WOUND_CHILLS);

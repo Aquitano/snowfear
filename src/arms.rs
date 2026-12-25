@@ -1,6 +1,6 @@
 //! The bar, the guns, and everything that flies out of them.
 
-use bevy::prelude::*;
+use bevy::{math::ops, prelude::*};
 use serde::Deserialize;
 
 use crate::{
@@ -574,7 +574,7 @@ pub fn shoot(
         && !menu.is_open();
     let Some(held) = run.me.gun() else { return };
     let (gun, shape) = (held.gun, held.gun.shape());
-    let quick = 0.75_f32.powi(run.count(Perk::Fingers) as i32);
+    let quick = ops::powf(0.75, f32::from(run.count(Perk::Fingers) as u8));
     if run.me.loading > 0.0 {
         run.me.loading -= dt;
         if run.me.loading <= 0.0 {

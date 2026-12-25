@@ -1,6 +1,6 @@
 //! What comes in the dark while the train runs. None of it is announced.
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
     art::{
@@ -279,7 +279,7 @@ pub fn knock(
         face.wait -= dt;
         // It leans against the glass with every knock.
         let leans = (face.wait / (KNOCKS_EVERY * face.slow)).clamp(0.0, 1.0);
-        pos.tile.x = -BEHIND + 0.2 * leans.powi(6);
+        pos.tile.x = -BEHIND + 0.2 * ops::powf(leans, 6.0);
         if face.wait > 0.0 {
             continue;
         }

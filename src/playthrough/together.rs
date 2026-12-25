@@ -415,6 +415,13 @@ fn play_at_random(seed: u64) -> Seen {
         }
     }
     let [here, there] = sums;
+    // What a Windows and a Mac have to agree on: `.github/workflows/desktop.yml` compares these.
+    for step in (600..)
+        .step_by(600)
+        .map_while(|step| here.get_key_value(&step))
+    {
+        println!("world {seed} {} {:016x}", step.0, step.1);
+    }
     let both = here.iter().filter(|(step, _)| there.contains_key(step));
     let mut compared = 0;
     for (step, sum) in both {
