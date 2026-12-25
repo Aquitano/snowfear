@@ -343,7 +343,12 @@ fn lay_out_steps(app: &mut App) {
                 (
                     lying_fire::put_out,
                     flare::burn_flares,
-                    spots::burn_floods,
+                    (
+                        spots::burn_floods,
+                        spots::turn_the_light,
+                        spots::light_the_door,
+                    )
+                        .chain(),
                     spots::bear_weight,
                     spots::sleep_lightly,
                     spots::swing_the_bell,

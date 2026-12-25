@@ -233,6 +233,7 @@ pub enum Kind {
     Moulds,
     /// Each of these is at one stop only.
     LemonTree,
+    Searchlight,
 }
 
 /// What stands in the other cars from the beginning. It is good for its room and for its pieces.
@@ -246,7 +247,7 @@ pub const FURNITURE: [Kind; 6] = [
 ];
 
 /// What only turns up out there. There is one of each.
-pub const FOUND: [Kind; 12] = [
+pub const FOUND: [Kind; 13] = [
     Kind::Lake,
     Kind::Portrait,
     Kind::Radio,
@@ -259,6 +260,7 @@ pub const FOUND: [Kind; 12] = [
     Kind::Pears,
     Kind::Toy,
     Kind::LemonTree,
+    Kind::Searchlight,
 ];
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -535,6 +537,19 @@ static LEMON_TREE: Make = Make {
     )
 };
 
+static SEARCHLIGHT: Make = Make {
+    about: "It lights the platform at every stop. They come later, and not into its light.",
+    ..found(
+        Look::Searchlight,
+        "searchlight",
+        "Searchlight",
+        &[(
+            "A number is scratched into its rim: 12.",
+            "A number is scratched into its rim. It is today.",
+        )],
+    )
+};
+
 static CORE: Make = Make {
     about: "It heats the car it stands in, without coal. They want it back.",
     comfort: 0.0,
@@ -586,6 +601,7 @@ impl Kind {
             Kind::Toy => Icon::Toy,
             Kind::Core => Icon::Core,
             Kind::LemonTree => Icon::LemonTree,
+            Kind::Searchlight => Icon::Searchlight,
             // They are never on a page.
             Kind::Trolley
             | Kind::Cabinet
@@ -626,6 +642,7 @@ impl Kind {
             Kind::Anvil => &ANVIL,
             Kind::Moulds => &MOULDS,
             Kind::LemonTree => &LEMON_TREE,
+            Kind::Searchlight => &SEARCHLIGHT,
         }
     }
 
@@ -633,6 +650,7 @@ impl Kind {
     pub fn only_at(self) -> Option<Stop> {
         match self {
             Kind::LemonTree => Some(Stop::Glasshouse),
+            Kind::Searchlight => Some(Stop::Camp),
             _ => None,
         }
     }
@@ -651,7 +669,7 @@ impl Kind {
     pub fn scrap(self) -> u32 {
         match self {
             Kind::Trolley => 2,
-            Kind::Anvil | Kind::Moulds => 3,
+            Kind::Anvil | Kind::Moulds | Kind::Searchlight => 3,
             _ => self.make().cost.scrap / 2,
         }
     }

@@ -1,16 +1,17 @@
 //! What single stops have that no other has, and what one can do with it.
 
-use bevy::{platform::collections::HashMap, prelude::*, sprite::Anchor};
+use bevy::{math::ops, platform::collections::HashMap, prelude::*, sprite::Anchor};
 
 use crate::{
     arms::Bullet,
     art::{Art, Look},
     controls::{Button, Controls},
     effects::{Effects, Say, ring, spray},
-    flare::Shunned,
+    flare::{FEARED, Shunned},
     ground::{Ground, Side},
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos, by_place},
+    lamps::Soft,
     loot::{Rich, Trembles},
     menu::Menu,
     party::Party,
@@ -21,7 +22,9 @@ use crate::{
     stops::{AtStop, Stop},
     strangers::{Breed, Stranger},
     traces::breathe_out,
+    train::{Kind, side_door},
     view::{Glow, Halo},
+    visitors::Near,
 };
 
 /// The switch of the floodlights, and for how many seconds they still burn.
@@ -352,6 +355,175 @@ fn cell_of(at: &Pos) -> IVec2 {
 
 fn middle(cell: IVec2) -> Vec2 {
     cell.as_vec2() + 0.5
+}
+
+/// The light of the lamp on the tower. It goes round the yard, and nobody steps into it.
+#[derive(Component)]
+pub struct Beam {
+    tower: Vec2,
+    /// Seconds since the train stood still.
+    since: f32,
+}
+
+/// Air in the beam, this share of the way down from the lamp.
+#[derive(Component)]
+pub struct InTheBeam(f32);
+
+const BEAM_CIRCLES: f32 = 8.0;
+const ROUND_IN: f32 = 40.0;
+/// So long after the train has arrived it comes by the platform.
+const AT_THE_PLATFORM: f32 = 5.0;
+const TOWER_LAMP: f32 = 106.0;
+const COLD_LAMP: Vec3 = Vec3::new(0.84, 0.94, 1.0);
+
+impl Beam {
+    fn from_the_tower(&self) -> Vec2 {
+        use std::f32::consts::{PI, TAU};
+        let turn = PI + (self.since - AT_THE_PLATFORM) / ROUND_IN * TAU;
+        Vec2::new(ops::cos(turn), ops::sin(turn)) * BEAM_CIRCLES
+    }
+}
+
+pub fn light_the_yard(commands: &mut Commands, art: &Art, tower: Vec2, offset: f32) {
+    let beam = Beam { tower, since: 0.0 };
+    let middle = tower + beam.from_the_tower() + Vec2::Y * offset;
+    let on_the_ground = |tile: Vec2, height: f32| Pos { tile, height };
+    commands.spawn((
+        crate::InRun,
+        AtStop,
+        beam,
+        Shunned(FEARED),
+        on_the_ground(middle, 0.0),
+        Layer::Ground,
+        Nudge(33.0),
+        art.sprite(Look::LightPatch),
+        Glow {
+            color: COLD_LAMP,
+            radius: 165.0,
+            power: 1.9,
+            flicker: 0.02,
+            lift: 70.0,
+            in_train: false,
+            halo: None,
+        },
+    ));
+    commands.spawn((
+        crate::InRun,
+        AtStop,
+        on_the_ground(tower + Vec2::Y * offset, 0.0),
+        Glow {
+            color: COLD_LAMP,
+            radius: 60.0,
+            power: 0.5,
+            flicker: 0.03,
+            lift: TOWER_LAMP,
+            in_train: false,
+            halo: Some(Halo {
+                radius: 40.0,
+                power: 0.9,
+                lift: TOWER_LAMP,
+            }),
+        },
+        Soft,
+    ));
+    for part in 1..=BEAM_PARTS {
+        let share = part as f32 / (BEAM_PARTS + 1) as f32;
+        let (mut sprite, anchor) = art.sprite(Look::Puff(part % 3));
+        sprite.color = Color::srgba(0.9, 0.97, 1.0, 0.2 - 0.12 * share);
+        sprite.custom_size = Some((Vec2::new(46.0, 34.0) * (0.35 + share)).round());
+        commands.spawn((
+            crate::InRun,
+            AtStop,
+            InTheBeam(share),
+            on_the_ground(tower + Vec2::Y * offset, TOWER_LAMP * (1.0 - share)),
+            Layer::NearSide,
+            Nudge(6.0),
+            sprite,
+            anchor,
+        ));
+    }
+}
+
+const BEAM_PARTS: u8 = 7;
+
+/// Counts the seconds itself, so that it is at the same place on every computer.
+pub fn turn_the_light(
+    time: Res<Time>,
+    run: Res<Run>,
+    mut beams: Query<(&mut Beam, &mut Pos)>,
+    mut air: Query<(&InTheBeam, &mut Pos), Without<Beam>>,
+) {
+    let Ok((mut beam, mut at)) = beams.single_mut() else {
+        return;
+    };
+    if !run.is_docked() {
+        return;
+    }
+    beam.since += time.delta_secs();
+    let away = beam.from_the_tower();
+    at.tile = beam.tower + away;
+    for (part, mut at) in &mut air {
+        at.tile = beam.tower + away * part.0;
+    }
+}
+
+/// In front of the door of the car with the searchlight.
+#[derive(Component)]
+pub struct DoorLight;
+
+/// They keep this many tiles away from it, until the first of the visitors calls.
+const DOOR_LIGHT_REACHES: f32 = 2.6;
+
+/// The searchlight in the train lights up the platform in front of its car at a stop.
+pub fn light_the_door(
+    mut commands: Commands,
+    art: Res<Art>,
+    run: Res<Run>,
+    mut lights: Query<(Entity, &mut Pos, &mut Glow, Has<Shunned>), With<DoorLight>>,
+) {
+    let lamp = run
+        .belongings
+        .iter()
+        .find(|thing| thing.kind == Kind::Searchlight && thing.is_built() && !thing.is_lifted)
+        .filter(|_| run.is_docked());
+    let there = lamp.map(|lamp| side_door(lamp.tile().y) + Vec2::new(2.0, 0.5));
+    match (there, lights.single_mut()) {
+        (None, Ok((light, ..))) => commands.entity(light).despawn(),
+        (Some(tile), Err(_)) => {
+            let (mut sprite, anchor) = art.sprite(Look::LightPatch);
+            sprite.custom_size = Some((art.size(Look::LightPatch) * 0.59).round());
+            commands.spawn((
+                crate::InRun,
+                AtStop,
+                DoorLight,
+                Shunned(DOOR_LIGHT_REACHES),
+                Pos { tile, height: 0.0 },
+                Layer::Ground,
+                Nudge(33.0),
+                (sprite, anchor),
+                Glow {
+                    color: COLD_LAMP,
+                    radius: 110.0,
+                    power: 1.5,
+                    flicker: 0.02,
+                    lift: 50.0,
+                    in_train: false,
+                    halo: None,
+                },
+            ));
+        }
+        (Some(tile), Ok((light, mut at, mut glow, is_shunned))) => {
+            if at.tile != tile {
+                at.tile = tile;
+            }
+            // Whoever has begun to come does not mind it any more.
+            if is_shunned && run.visitors.near > Near::Nowhere {
+                glow.flicker = 0.5;
+                commands.entity(light).remove::<Shunned>();
+            }
+        }
+        (None, Err(_)) => {}
+    }
 }
 
 /// What the sun gives behind the glass, in warmth a second at noon.

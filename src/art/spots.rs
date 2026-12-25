@@ -555,3 +555,79 @@ pub fn glass_bell() -> Model {
     }
     model
 }
+
+/// A lamp as wide as a barrel, on a tripod.
+pub fn searchlight() -> Model {
+    let iron = plain(IRON).grimy(0.5);
+    let mut model = Model::new();
+    for (x, y) in [(6.0, 5.0), (-5.5, 5.0), (0.0, -7.0)] {
+        model = model.capsule([0.0, 0.0, 14.0], [x, y, 0.5], 1.2, iron);
+    }
+    model
+        .cylinder([0.0, 0.0, 12.0], 2, 2.4, 4.0, plain(BRASS).grimy(0.3))
+        .cuboid([-1.0, -8.5, 16.0], [1.0, -7.5, 26.0], iron)
+        .cuboid([-1.0, 7.5, 16.0], [1.0, 8.5, 26.0], iron)
+        .cuboid([-1.0, -8.5, 15.0], [1.0, 8.5, 16.5], iron)
+        .cylinder([-6.0, 0.0, 26.0], 0, 7.0, 11.0, plain(HULL).grimy(0.5))
+        .cylinder([4.0, 0.0, 26.0], 0, 7.6, 2.0, plain(BRASS).grimy(0.2))
+        .cylinder(
+            [6.0, 0.0, 26.0],
+            0,
+            6.4,
+            0.4,
+            textured(COLD_LIGHT, Texture::Glowing),
+        )
+        .cuboid([-3.0, -1.0, 33.0], [1.0, 1.0, 36.0], iron)
+        .shadow([0.0, 0.0], [9.0, 9.0])
+        .outlined()
+}
+
+/// The spare one for the tower, still in its crate, with the lid beside it.
+pub fn lamp_case() -> Model {
+    let boards = textured(OCHRE, Texture::Planks(2, 4.0)).grimy(0.8);
+    let edge = plain(DARK_WOOD).grimy(0.6);
+    Model::new()
+        .cuboid([-7.5, -8.0, 0.0], [-6.0, 8.0, 15.0], boards)
+        .cuboid([-7.5, -8.0, 0.0], [7.0, -6.5, 15.0], boards)
+        .cuboid([5.5, -8.0, 0.0], [7.0, 8.0, 11.0], boards)
+        .cuboid([-7.5, 6.5, 0.0], [7.0, 8.0, 11.0], boards)
+        .cuboid([-6.0, -6.5, 0.0], [5.5, 6.5, 9.0], plain(PAPER).grimy(0.9))
+        .cuboid([7.0, -8.0, 0.0], [7.6, -6.0, 11.0], edge)
+        .cuboid([7.0, 6.0, 0.0], [7.6, 8.2, 11.0], edge)
+        .cylinder([-3.5, 0.0, 15.0], 0, 6.2, 8.0, plain(HULL).grimy(0.5))
+        .cylinder([4.0, 0.0, 15.0], 0, 6.8, 1.6, plain(BRASS).grimy(0.2))
+        .cylinder(
+            [5.6, 0.0, 15.0],
+            0,
+            5.6,
+            0.4,
+            textured(COLD_LIGHT, Texture::Glowing),
+        )
+        .shadow([0.0, 0.0], [11.0, 11.0])
+        .outlined()
+}
+
+/// So many tiles from its middle to its edge, which is a little brighter.
+pub fn light_patch(reach: f32) -> (Image, Vec2) {
+    let half = Vec2::new(
+        reach * std::f32::consts::SQRT_2,
+        reach * std::f32::consts::FRAC_1_SQRT_2,
+    );
+    let size = (half * 32.0).ceil();
+    let mut pixels = Vec::new();
+    for row in 0..size.y as i32 {
+        for column in 0..size.x as i32 {
+            let at = (Vec2::new(column as f32, row as f32) + 0.5) / size * 2.0 - 1.0;
+            let alpha = match at.length() {
+                ..0.93 => 46,
+                ..1.0 => 84,
+                _ => 0,
+            };
+            pixels.extend([226, 242, 255, alpha]);
+        }
+    }
+    (
+        raster::image(size.x as u32, size.y as u32, pixels),
+        size / 2.0,
+    )
+}

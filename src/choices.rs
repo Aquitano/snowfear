@@ -93,6 +93,7 @@ impl MenuKind {
                 Choice::Try(Try::Stop(Stop::Express)),
                 Choice::Try(Try::Stop(Stop::Village)),
                 Choice::Try(Try::Stop(Stop::Glasshouse)),
+                Choice::Try(Try::Stop(Stop::Camp)),
                 Choice::Try(Try::Stop(Stop::Station)),
                 Choice::Try(Try::Further),
                 Choice::Back,

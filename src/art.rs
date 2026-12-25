@@ -23,6 +23,7 @@ use bevy::{prelude::*, sprite::Anchor, sprite::SpriteAlphaMode};
 use crate::{
     arms::{Gun, Part as Fitting},
     fire::{Heat, Notch},
+    flare::FEARED,
     intro, iso,
     relief::Footprints,
     room::RIME,
@@ -162,6 +163,10 @@ pub enum Look {
     GlassRoof(u8),
     GlassBell,
     LemonTree,
+    LampCase,
+    Searchlight,
+    /// The round patch that a searchlight throws on the ground.
+    LightPatch,
     Sign,
     Wall {
         ruin: Ruin,
@@ -391,7 +396,13 @@ impl Art {
     /// Pictures without anything on them, for tests.
     #[cfg(test)]
     pub fn blank() -> Self {
-        let flat = [Look::Track, Look::Platform, Look::Dot, Look::Streak];
+        let flat = [
+            Look::Track,
+            Look::Platform,
+            Look::Dot,
+            Look::Streak,
+            Look::LightPatch,
+        ];
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
         let crew = Skin::ALL
             .into_iter()
@@ -611,6 +622,8 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::BellTower, spots::bell_tower()),
         (Look::GlassBell, spots::glass_bell()),
         (Look::LemonTree, spots::lemon_tree()),
+        (Look::LampCase, spots::lamp_case()),
+        (Look::Searchlight, spots::searchlight()),
         (Look::CoalSack, sack(COAL)),
         (Look::ScrapSack, sack(IRON)),
         (Look::Planks, planks(3)),
@@ -899,9 +912,12 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         let image = images.add(image);
         let id = image.id();
         let paint = match look {
-            Look::Dot | Look::Streak | Look::Puff(_) | Look::Gust(_) | Look::Slash(_) => {
-                Paint::Haze
-            }
+            Look::Dot
+            | Look::Streak
+            | Look::Puff(_)
+            | Look::Gust(_)
+            | Look::Slash(_)
+            | Look::LightPatch => Paint::Haze,
             _ => Paint::Solid,
         };
         pictures.insert(
@@ -951,6 +967,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     }
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
     add(Look::Streak, streak());
+    add(Look::LightPatch, spots::light_patch(FEARED));
     for gun in Gun::ALL {
         add(Look::Gun(gun), arsenal::gun(gun));
     }

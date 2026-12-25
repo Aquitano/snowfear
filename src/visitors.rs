@@ -23,7 +23,7 @@ use crate::{
     station::CORE_DRAWS,
     stops::{AtStop, Stop, bounds},
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, Visit, new_stranger, spawn_stranger, spend},
-    train::{WINDOWS, car_start},
+    train::{Kind, WINDOWS, car_start},
     view::is_out_of_the_picture,
 };
 
@@ -101,10 +101,12 @@ impl Run {
 
     /// How many times as late as elsewhere the first of them calls here.
     fn is_far_from_them(&self) -> f32 {
-        match self.journey {
+        let place = match self.journey {
             Journey::Docked(Stop::Glasshouse) if daylight(self.hour) > 0.0 => 1.5,
             _ => 1.0,
-        }
+        };
+        let is_lit = self.has_built(Kind::Searchlight);
+        place * if is_lit { 1.3 } else { 1.0 }
     }
 
     /// Their next step at a stop comes now.
