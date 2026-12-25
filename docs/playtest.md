@@ -5,8 +5,8 @@ These notes give away the whole prototype. Play one round first.
 ## The loop
 
 1. In the night the other train thunders past, and its wind tears the fire out of the stove. That takes 12 seconds, once for each time the page is loaded, and ESC jumps to its end. Then the train stands dead in the dark. The first coal wakes it: lamps, then warmth, then the wheels. It rolls out into the morning.
-2. At a stop you go out until the cold drives you back, warm up aboard and go out again. The left button breaks things open blow by blow, and every blow throws out a piece.
-3. The bag keeps its things aboard. Holding the left button on the crate beside the side door empties it piece by piece. What is in it can also go straight into the stove or a blueprint, and is used before the stores. E opens BUILD, with only what one puts up with one's own hands: workbench, stool, table, and what one has found. E with the pointer on such a thing lifts it to put it somewhere else. A click on a station opens the page of that station with only its own recipes, and a click there lays the thing out on it. Holding the left button throws the pieces in. The workbench comes first, then the first gun.
+2. At a stop you go out until the cold drives you back, warm up aboard and go out again. E breaks things open blow by blow, and every blow throws out a piece.
+3. The bag keeps its things aboard. Holding E on the crate beside the side door empties it piece by piece. What is in it can also go straight into the stove or a blueprint, and is used before the stores. E opens BUILD, with only what one puts up with one's own hands: workbench, stool, table, and what one has found. E with the pointer on such a thing lifts it to put it somewhere else. A click on a station opens the page of that station with only its own recipes, and a click there lays the thing out on it. Holding E throws the pieces in. The workbench comes first, then the first gun.
 4. All doors in the train stand open. Behind the first car it is colder than outside. One runs in for a crate of coal, or to fill the radiator on the far wall, and back to the stove. Once a radiator is full the ice breaks, the car thaws and hands over its prize, and from then on it eats a part of the fire until it is switched off at the board beside the stove. See "The four cars".
 5. You pick one of two stops at the route table. On the ride you keep the fire going, shut the window that the wind throws open, and decide how far to open the regulator. A click on the route table under way rests until the stop, eight times as fast. It ends by itself when the fire has 8 s left, and with anything that happens.
 6. On the third ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then a strip at the top shows how close it is. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
@@ -43,7 +43,7 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Boiler at full | Too hot after about 14 s, about to burst after 21 s, bursts after 26 s. It cools in 11 s |
 | Burst | Half the fire is gone, the nearest machine turns back into half a blueprint, whoever stands close loses up to 38 warmth |
 | Fire at a stop | Burns at 0.3 of the usual, so a full stove lasts 167 s, and 139 s with one warm car |
-| Open window | Once on a ride, from the third one on, about 11 s after leaving, or behind the tunnel if there is one. Never while something else is going on or somebody rests. The fire burns twice as fast until somebody holds the left button there for 0.8 s |
+| Open window | Once on a ride, from the third one on, about 11 s after leaving, or behind the tunnel if there is one. Never while something else is going on or somebody rests. The fire burns twice as fast until somebody holds E there for 0.8 s |
 | Cold outside | 1.6 of 100 warmth per second, so 62 s. More at night and in a storm. The padded coat takes a third off, and a fifth of every blow. The ember tin halves it for 25 s, also in the cold cars, and fills up in any warm car |
 | Colder country | The first three stops are gentle. From the fourth on the open takes 1.3 times as much, 0.3 more with each stop and up to 0.3 more in the wind of a place, at most twice. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
 | Crowd | From the fourth stop on, a budget of 7 plus 5 for each hard stop, at most 34, spent on one of five mixtures. The brute can come from the fifth |
@@ -128,9 +128,9 @@ After the third stop something always gets in, and later about one time in three
 | Kind | What you notice | How to end it |
 | --- | --- | --- |
 | Copy | One thing too many, or one that is mirrored. It moves late when the train lurches. Using it costs you | Strike it with the right button, then fight |
-| Fire | The stove burns green and eats twice as much | Hold the left button at the stove |
+| Fire | The stove burns green and eats twice as much | Hold E at the stove |
 | Cold | The warmth ticks down beside a burning stove, two at a time and with a sound. You see your breath in that car only. Frost grows on the floor around one of your things | Move it next to the stove |
-| Wall | Wet prints that end at a wall | Hold the left button there, then fight |
+| Wall | Wet prints that end at a wall | Hold E there, then fight |
 
 - From the third ride on, faces can come to the windows. Hit them before the fourth knock.
 - In a tunnel something with your face can stand in the train. It moves only while you look away.
@@ -143,7 +143,7 @@ From the fourth stop on the page of routes has a third way, once in a round, dra
 1. The gate has no wheel. The man who took it off lies in the hut beside the platform, and his trail leads back to the gate.
 2. Inside it is warm, 1 to 13 warmth a second, the deeper the more. A counter ticks, and faster near the core.
 3. The coal engine behind the first door takes 4 coal out of the bag. Two heaps lie in front of the gate, one beside the engine. Then the lamps catch one after the other, and the steel door to the hall opens.
-4. They stand around the core and get warm. They mind nobody who keeps 1.6 tiles away. Holding the left button for 2.4 s takes the core out.
+4. They stand around the core and get warm. They mind nobody who keeps 1.6 tiles away. Holding E for 2.4 s takes the core out.
 5. Then the power dies, the horn goes, and they turn round one after the other, the first after 3 s, the next every 1.3 s: just enough to be through the hall door first. After 9 s more of them climb out of the pit. They follow the core into the train.
 6. The case takes both hands: 0.6 of the usual pace, no dash. A blow or a shot puts it down first. Any door can be shut behind you. A plain one holds for 6 s against one of them, steel for 14 s, half of that against three.
 7. Aboard one puts it up like furniture, in any car that is won. That car is warm without coal, also without a fire. Nobody can break it. Visitors come after 0.6 of the usual time.

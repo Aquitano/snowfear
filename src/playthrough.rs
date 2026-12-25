@@ -138,7 +138,7 @@ impl Game {
     fn work(&mut self, at: Vec2, seconds: f32) {
         self.aim(at);
         self.frame();
-        self.press(MouseButton::Left, seconds);
+        self.hold(KeyCode::KeyE, seconds);
     }
 
     fn press(&mut self, button: MouseButton, seconds: f32) {
@@ -159,7 +159,7 @@ impl Game {
     /// Opens the page of what one puts up by hand and takes a row.
     fn pick(&mut self, wanted: Entry) {
         self.aim(Vec2::new(20.0, 20.0));
-        self.tap(KeyCode::KeyE);
+        self.tap(KeyCode::KeyQ);
         self.take_row(Page::Build, wanted);
     }
 
@@ -322,13 +322,15 @@ impl Game {
 }
 
 #[test]
-fn the_door_needs_no_aim_from_whoever_stands_at_it() {
+fn the_way_out_and_in_is_the_key_for_jumping() {
     let mut game = Game::at_the_halt();
     game.put(Vec2::new(TRAIN_WIDTH - 0.4, 7.4), FLOOR, true);
-    // The pointer still lies on the floor in the middle of the car.
-    game.click(Vec2::new(2.0, 4.0));
+    game.tap(KeyCode::KeyE);
+    assert!(game.player().aboard, "not by using something beside it");
+    game.tap(KeyCode::Space);
     assert!(!game.player().aboard, "goes out");
-    game.click(Vec2::new(12.0, 7.0));
+    game.wait(0.3);
+    game.tap(KeyCode::Space);
     assert!(game.player().aboard, "and in again");
 }
 
@@ -377,7 +379,7 @@ fn whoever_only_throws_in_coal_at_full_loses_the_boiler() {
     };
     let stove = game.run().stove().tile;
     game.aim(stove);
-    game.buttons().press(MouseButton::Left);
+    game.keys().press(KeyCode::KeyE);
     game.wait_until(40.0, |game| game.run().fire.notch == Notch::Low);
 }
 
@@ -554,11 +556,11 @@ fn the_pointer_decides_between_work_and_a_shot() {
     // The button stays down while the pointer leaves the stove.
     game.aim(stove);
     game.frame();
-    game.buttons().press(MouseButton::Left);
+    game.keys().press(KeyCode::KeyE);
     game.wait(0.05);
     game.aim(Vec2::new(2.0, 8.0));
     game.wait(0.05);
-    game.buttons().release(MouseButton::Left);
+    game.keys().release(KeyCode::KeyE);
     game.wait(0.5);
     let (coal, loaded_now) = left(&mut game);
     assert_eq!(loaded_now, loaded);
@@ -834,7 +836,7 @@ fn a_button_that_is_already_down_wakes_the_train() {
     game.tap(KeyCode::Enter);
     let (stove, coal) = (game.run().stove().tile, game.run().coal);
     game.aim(stove);
-    game.buttons().press(MouseButton::Left);
+    game.keys().press(KeyCode::KeyE);
     game.wait_until(5.0, |game| game.is_in_control());
     game.wait(1.0);
     assert!(game.run().coal < coal);
@@ -883,10 +885,10 @@ fn a_number_on_a_page_leaves_the_weapon_alone() {
     run.take_gun(Gun::Scattergun);
     let hand = run.me.hand;
     run.me.loading = 0.9;
-    game.tap(KeyCode::KeyE);
+    game.tap(KeyCode::KeyQ);
     assert_eq!(game.open_page(), Some(MenuKind::Build));
     game.tap(KeyCode::Digit1);
-    game.tap(KeyCode::KeyE);
+    game.tap(KeyCode::KeyQ);
     assert_eq!((game.open_page(), game.run().me.hand), (None, hand));
     assert!(game.run().me.loading > 0.0);
 }
@@ -1012,8 +1014,8 @@ fn walking_does_not_skip_the_middle_of_a_tunnel() {
 fn any_keys_in_any_order() {
     use KeyCode::*;
     const KEYS: [KeyCode; 17] = [
-        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, Enter, Space, KeyF, Tab, KeyR,
-        Digit1, Digit2, Escape,
+        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, KeyQ, Space, KeyF, Tab, KeyR, Digit1,
+        Digit2, Escape,
     ];
     for begin in [Digit2, Digit3] {
         let mut game = Game::begin(begin);
@@ -1121,7 +1123,7 @@ fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
     });
     game.frame();
     assert_eq!(game.target_action(), Some(Action::Window));
-    game.press(MouseButton::Left, 1.0);
+    game.hold(KeyCode::KeyE, 1.0);
     assert!(!is_open(&mut game));
     assert!(game.run().fire_lasts() > lasts * 1.8);
 }
@@ -1374,7 +1376,7 @@ fn a_blueprint_and_a_found_chair_are_set_down_with_one_click_each() {
     // The key lifts what the pointer is on. The right button puts it back, and strikes at nothing.
     game.run().trips = 3;
     game.stand_at(Kind::Workbench);
-    game.tap(KeyCode::KeyE);
+    game.tap(KeyCode::KeyQ);
     assert_eq!(game.open_page(), None);
     assert!(game.run().belonging(bench.id).unwrap().is_lifted);
     game.press(MouseButton::Right, 1.5);
@@ -1733,12 +1735,12 @@ fn a_filled_radiator_wins_each_car_and_its_prize() {
         game.put(radiator + Vec2::X * 1.4, FLOOR, true);
         game.aim(radiator);
         game.frame();
-        game.buttons().press(MouseButton::Left);
+        game.keys().press(KeyCode::KeyE);
         game.wait_until(20.0, |game| {
             game.run().warm(100.0);
             game.run().cars_open > car.car()
         });
-        game.buttons().release(MouseButton::Left);
+        game.keys().release(KeyCode::KeyE);
         assert_eq!((game.run().wood, game.run().scrap), (0, 0));
         game.wait(1.2);
         game.clear_the_deck();
@@ -2340,7 +2342,7 @@ impl Bot {
                 self.game.frame();
                 self.held_for = 0.0;
             }
-            self.game.buttons().press(MouseButton::Left);
+            self.game.keys().press(KeyCode::KeyE);
         }
     }
 
@@ -2385,7 +2387,7 @@ impl Bot {
             if at.distance(door) > 0.6 {
                 self.walk_to(door);
             } else {
-                self.game.click(Vec2::new(4.3, 7.0));
+                self.game.keys().press(KeyCode::Space);
             }
             return;
         };
@@ -2408,7 +2410,7 @@ impl Bot {
             }
             self.walk_to(heap);
         }
-        self.game.buttons().press(MouseButton::Left);
+        self.game.keys().press(KeyCode::KeyE);
     }
 
     /// Everything that can be done aboard. Says whether there was something.
@@ -2543,8 +2545,12 @@ impl Bot {
                 }
                 return;
             }
-            let door = self.game.fixture(Action::StepOut);
-            self.work_on(door, Vec2::new(3.2, 7.2));
+            let door = Vec2::new(3.2, 7.2);
+            if self.game.place().distance(door) > 0.6 {
+                self.walk_to(door);
+            } else {
+                self.game.keys().press(KeyCode::Space);
+            }
         } else {
             let mut run = self.game.run();
             // It runs from the other train and turns the fire down before the boiler goes.

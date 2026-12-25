@@ -527,7 +527,7 @@ fn take(
             cues.write(by(Cue::Found));
             banner.show(
                 kind.make().title,
-                "Press E in the train. It is on top, under Found.",
+                "Press Q in the train. It is on top, under Found.",
             );
         }
         Loot::Made(recipe) => {

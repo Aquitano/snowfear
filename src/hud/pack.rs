@@ -215,7 +215,7 @@ pub fn tab(head: &mut ChildSpawnerCommands, font: &Font, name: &str, is_open: bo
         let key = if name == "PACK" {
             KeyCode::Tab
         } else {
-            KeyCode::KeyE
+            KeyCode::KeyQ
         };
         head.spawn((Presses(Some(key)), Plate::Note.node(), node))
             .with_child(lettering(font, name, 1.0, DIM));

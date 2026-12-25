@@ -44,13 +44,14 @@ pub struct Loud(Loudness);
 const KEYS: [&[(&[&str], &str)]; 2] = [
     &[
         (&["W", "A", "S", "D"], "Walk"),
-        (&[LEFT], "Use, or shoot"),
+        (&["E"], "Use, hold to work"),
+        (&[LEFT], "Shoot, or strike"),
         (&[RIGHT], "Strike with the bar"),
-        (&["SPACE"], "Dash"),
+        (&["SPACE"], "Dash, in and out"),
         (&["1", "2", "3"], "Weapons"),
     ],
     &[
-        (&["E"], "Build"),
+        (&["Q"], "Build, or move"),
         (&["TAB"], "Pack"),
         (&["R"], "Load, or turn"),
         (&["F"], "Throw a flare"),

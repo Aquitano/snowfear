@@ -125,6 +125,7 @@ fn is_for_pages(presses: &Presses) -> bool {
         presses.0,
         Some(
             KeyCode::KeyE
+                | KeyCode::KeyQ
                 | KeyCode::Tab
                 | KeyCode::Escape
                 | KeyCode::KeyM

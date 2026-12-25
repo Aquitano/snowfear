@@ -22,7 +22,7 @@ use crate::{
     loot::{Rich, RichKind},
     menu::Menu,
     own::Own,
-    player::Player,
+    player::{Player, is_at_the_door},
     run::{Journey, Loot, Run},
     sound::{By, Cue, CueAt, by},
     stops::{AtStop, MAP_CORNER, Stop},
@@ -846,8 +846,12 @@ pub fn carry(
         cues.write(by(Cue::Drop));
     }
     player.is_breaking = false;
-    for button in [Button::Hit, Button::Fire, Button::Dash, Button::Flare] {
+    for button in [Button::Hit, Button::Fire, Button::Flare] {
         controls.spend(button);
+    }
+    // Nobody jumps with it, but it goes through the door.
+    if !is_at_the_door(&run, pos.tile) {
+        controls.spend(Button::Dash);
     }
 }
 

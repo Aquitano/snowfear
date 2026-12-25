@@ -383,9 +383,11 @@ pub fn furnish(
     }
     placing.look_for_a_place(&run, kind, &player, pos.tile, &aim);
     player.placing = Some(placing);
-    if !controls.of(Button::Use).just {
+    if !controls.of(Button::Fire).just && !controls.of(Button::Use).just {
         return;
     }
+    // Neither shoots nor uses what it stands beside.
+    controls.spend(Button::Fire);
     controls.spend(Button::Use);
     if placing.refused.is_some() {
         cues.write(by(Cue::MenuRefuse));

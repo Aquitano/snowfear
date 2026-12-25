@@ -110,20 +110,20 @@ impl Pair {
         self.wait(0.2);
     }
 
-    /// Holds the left button of one of them on a tile of the floor.
+    /// One of them points at a tile of the floor and holds the key.
     fn work(&mut self, who: usize, at: Vec2, height: f32, seconds: f32) {
         let world = self.computers[who].world_mut();
         world.insert_resource(Cursor::at(project(at, height + 9.0)));
         self.wait(0.1);
         let world = self.computers[who].world_mut();
         world
-            .resource_mut::<ButtonInput<MouseButton>>()
-            .press(MouseButton::Left);
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .press(KeyCode::KeyE);
         self.wait(seconds);
         let world = self.computers[who].world_mut();
         world
-            .resource_mut::<ButtonInput<MouseButton>>()
-            .release(MouseButton::Left);
+            .resource_mut::<ButtonInput<KeyCode>>()
+            .release(KeyCode::KeyE);
         self.wait(0.1);
     }
 
@@ -303,9 +303,9 @@ fn hurry(
 
 fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     use KeyCode::*;
-    const KEYS: [KeyCode; 22] = [
-        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, Enter, Space,
-        KeyF, Tab, KeyR, Digit1, Digit2, Digit3, Escape,
+    const KEYS: [KeyCode; 26] = [
+        KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, KeyE, KeyE,
+        KeyE, KeyQ, Enter, Space, KeyF, Tab, KeyR, Digit1, Digit2, Digit3, Escape,
     ];
     const BUTTONS: [MouseButton; 4] = [
         MouseButton::Left,
@@ -612,8 +612,8 @@ fn the_one_under_the_pointer_is_pulled_up() {
     let at = Vec2::new(places[2].0, places[2].1);
     world.insert_resource(Cursor::at(project(at, FLOOR + 9.0)));
     (0..6).for_each(|_| app.update());
-    let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
-    buttons.press(MouseButton::Left);
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.press(KeyCode::KeyE);
     (0..120).for_each(|_| app.update());
     let run = app.world().resource::<Run>();
     let lie = [1, 2, 3].map(|who| run.person(who).unwrap().fallen.is_some());
@@ -1096,14 +1096,7 @@ fn nobody_drives_off_in_the_step_in_which_the_other_one_goes_out() {
         let mut players = world.query::<&Player>();
         players.iter(world).all(|player| player.aboard)
     };
-    let door = Vec2::new(TRAIN_WIDTH, crate::train::DOOR_Y);
-    let world = pair.computers[0].world_mut();
-    world.insert_resource(Cursor::at(project(door, FLOOR + 9.0)));
-    pair.wait(0.1);
-    let mut buttons = pair.computers[0]
-        .world_mut()
-        .resource_mut::<ButtonInput<MouseButton>>();
-    buttons.press(MouseButton::Left);
+    pair.keys(0).press(KeyCode::Space);
     let mut ticks = 0;
     while is_aboard(&mut pair) {
         pair.tick();

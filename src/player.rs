@@ -25,7 +25,7 @@ use crate::{
     sound::{By, Cue, by},
     strangers::{EMBERS, Leap, Stranger},
     traces::Treads,
-    train::{CARS, TRAIN_WIDTH, car_at},
+    train::{CARS, DOOR_Y, TRAIN_WIDTH, car_at},
     view::{Glow, Mood},
 };
 
@@ -185,7 +185,7 @@ pub fn walk(
     controls: Res<Controls>,
     menu: Res<Menu>,
     aim: Res<Aim>,
-    run: Res<Run>,
+    mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &mut Pos), Without<Stranger>>,
@@ -273,6 +273,18 @@ pub fn walk(
         leap(&mut player, from, to, home);
         return;
     }
+    // The same at the open door of a train that stands.
+    let outwards = if player.aboard { 1.0 } else { -1.0 };
+    let is_meant = direction == Vec2::ZERO || direction.x * outwards > 0.0;
+    if dashes && is_meant && !menu.is_open() && is_at_the_door(&run, pos.tile) {
+        go_through_the_door(&mut run, &mut player, &mut pos);
+        cues.write(by(if player.aboard {
+            Cue::StepIn
+        } else {
+            Cue::StepOut
+        }));
+        return;
+    }
     if dashes && !menu.is_open() {
         let farther = if run.has(Perk::Slip) { 1.45 } else { 1.0 };
         let way = if direction == Vec2::ZERO {
@@ -311,6 +323,25 @@ pub fn walk(
     } else {
         0.0
     };
+}
+
+/// How close to the side door one has to stand to go through it.
+const AT_THE_DOOR: f32 = 1.6;
+
+/// Whether the train stands and somebody could go in or out from here.
+pub fn is_at_the_door(run: &Run, at: Vec2) -> bool {
+    let door = Vec2::new(TRAIN_WIDTH, DOOR_Y);
+    run.is_docked() && run.rival.phase.is_none() && at.distance(door) < AT_THE_DOOR
+}
+
+fn go_through_the_door(run: &mut Run, player: &mut Player, pos: &mut Pos) {
+    let outwards = if player.aboard { 1.0 } else { -1.0 };
+    player.aboard = !player.aboard;
+    // The other one could drive off in this same step.
+    run.me.is_out = !player.aboard;
+    player.facing = Vec2::X * outwards;
+    let beyond = if player.aboard { -0.6 } else { 0.7 };
+    pos.tile = Vec2::new(TRAIN_WIDTH + beyond, DOOR_Y);
 }
 
 fn leap(player: &mut Player, from: Vec2, to: Vec2, aboard: bool) {
