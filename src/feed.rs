@@ -450,8 +450,9 @@ fn nearest_of(players: &Query<(&Player, &Pos), Without<Flying>>, to: Vec2) -> Op
     })
 }
 
-/// Steps in which everything holds still after the last piece, before the bang.
-const HOLDS_STILL: u32 = 16;
+/// Steps in which everything holds still after the last piece, before the bang. Any longer looks as if
+/// the game got stuck.
+const HOLDS_STILL: u32 = 4;
 /// Seconds after the bang until a new machine does for the first time what it is there for.
 const SHOWS_AFTER: f32 = 0.3;
 

@@ -25,8 +25,11 @@ use crate::{
         raster::{COLUMN, Footprint, add_stretch, image_of},
     },
     body::Above,
+    effects::Particle,
+    feed::Flying,
     iso::{Layer, Pos, drawn_tile},
     lamps::{Lamps, MAX_LAMPS, Shade},
+    loot::Drop,
     ride::{Late, Ride},
     view::{Focus, Mood},
 };
@@ -155,8 +158,12 @@ fn keep_ghosts_flat(mut sprites: Query<(&mut Sprite, &mut MeshTag), Changed<Spri
 /// mirrored.
 type Stamp = (AssetId<Image>, IVec2, u8, bool);
 
+/// Small things that fly, hop and bob. The map would be drawn again with every step they take, and that
+/// takes too long at the very moment when many of them fly.
+type IsFixed = (Without<Drop>, Without<Flying>, Without<Particle>);
+
 /// Draws the map again whenever something on it has moved. People are not on it, they have their own
-/// place in `Figures`.
+/// place in `Figures`, and neither is what is loose.
 pub fn map_surroundings(
     focus: Res<Focus>,
     ride: Res<Ride>,
@@ -173,7 +180,7 @@ pub fn map_surroundings(
             Has<Late>,
             &InheritedVisibility,
         ),
-        (Without<Shade>, Without<Above>),
+        (Without<Shade>, Without<Above>, IsFixed),
     >,
     mut drawn: Local<(Vec<Stamp>, Vec3)>,
 ) {
@@ -229,8 +236,11 @@ pub fn look_around_lamps(
     mut images: ResMut<Assets<Image>>,
 ) {
     let casting = lamps.iter().map(|lamp| {
-        let reach = if lamp.casts { lamp.radius } else { 0.0 };
-        lamp.place.extend(reach)
+        // Only these are on the map, so it stays as it is while a spark or a flash moves.
+        match lamp.casts {
+            true => lamp.place.extend(lamp.radius),
+            false => Vec4::ZERO,
+        }
     });
     map.look_around(&mut images, casting.collect());
 }
