@@ -15,7 +15,8 @@ use crate::{
 };
 
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 40.0];
-const WIDTH: f32 = 280.0;
+/// Wide enough for what is said about a stop on one line, or three ways on would not fit.
+const WIDTH: f32 = 340.0;
 
 /// How rich a stop can be in something.
 const MOST_RICHES: u8 = 4;
@@ -131,6 +132,7 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
                         ImageNode::new(map),
                         Node {
                             margin: UiRect::vertical(px(3)),
+                            align_self: AlignSelf::Center,
                             ..default()
                         },
                     ));
@@ -166,6 +168,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
     };
     let cell = |column: usize| Node {
         width: px(CELL_WIDTHS[column]),
+        flex_shrink: 0.0,
         justify_content: JustifyContent::FlexEnd,
         ..default()
     };
@@ -202,7 +205,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
                             Line::Hint(index),
                             lettering(font, "", 1.0, DIM),
                             Node {
-                                max_width: px(184),
+                                max_width: px(210),
                                 ..default()
                             },
                         ));

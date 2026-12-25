@@ -1,4 +1,4 @@
-//! The line on the page of routes: where the train has been, where it stands, and the two ways on.
+//! The line on the page of routes: where the train has been, where it stands, and the ways on.
 
 use bevy::prelude::*;
 
@@ -32,24 +32,51 @@ pub fn draw_line(
     menu: Res<Menu>,
     maps: Query<&ImageNode, With<LineMap>>,
     mut images: ResMut<Assets<Image>>,
-    mut drawn: Local<Option<(u32, usize, AssetId<Image>)>>,
+    mut drawn: Local<Option<(u32, usize, bool, AssetId<Image>)>>,
 ) {
     let Ok(node) = maps.single() else { return };
-    let wanted = (run.trips, menu.cursor, node.image.id());
+    let has_a_third = run.forks.len() > 2;
+    let wanted = (run.trips, menu.cursor, has_a_third, node.image.id());
     if *drawn == Some(wanted) {
         return;
     }
     *drawn = Some(wanted);
-    let _ = images.insert(node.image.id(), paint(run.trips as i32, menu.cursor as i32));
+    let picture = paint(run.trips as i32, menu.cursor as i32, has_a_third);
+    let _ = images.insert(node.image.id(), picture);
 }
 
-/// How high the rail is that leads to the first or the second stop.
+/// How high the rail is that leads to the first or the second stop. The third one goes straight on.
 fn rail(way: i32, x: i32) -> i32 {
     let aside = ((x - PARTS_AT) / 2).clamp(0, APART);
-    MIDDLE + if way == 0 { -aside } else { aside }
+    match way {
+        0 => MIDDLE - aside,
+        1 => MIDDLE + aside,
+        _ => MIDDLE,
+    }
 }
 
-fn paint(trips: i32, chosen: i32) -> Image {
+/// Somebody has drawn it in by hand: a sign that everybody knows, in the colour of nothing else.
+fn warns(from_middle: IVec2) -> Option<(u32, u8)> {
+    const SIGN: [&[u8]; 9] = [
+        b"...###...",
+        b".#######.",
+        b".##.#.##.",
+        b"##.....##",
+        b"####.####",
+        b"####.####",
+        b"###...###",
+        b".#.....#.",
+        b"...###...",
+    ];
+    let row = SIGN.get(usize::try_from(from_middle.y + 4).ok()?)?;
+    let cell = row.get(usize::try_from(from_middle.x + 4).ok()?)?;
+    Some(match cell {
+        b'#' => (0xb8e04a, 255),
+        _ => (IRON[0], 255),
+    })
+}
+
+fn paint(trips: i32, chosen: i32, has_a_third: bool) -> Image {
     draw(SIZE, |pixel| {
         let from_train = pixel - IVec2::new(TRAIN, MIDDLE);
         if from_train.x.abs() <= 9 && from_train.y.abs() <= 3 {
@@ -88,17 +115,25 @@ fn paint(trips: i32, chosen: i32) -> Image {
             return (0, 0);
         }
         // The chosen way is drawn over the other one.
-        for way in [chosen, 1 - chosen] {
+        let ways = if has_a_third { 3 } else { 2 };
+        let others = (0..ways).filter(|way| *way != chosen);
+        for way in [chosen].into_iter().chain(others) {
             let lit = if way == chosen {
                 tone(&EMBER, 3.4)
             } else {
                 tone(&PALE, 1.6)
             };
             let end = IVec2::new(END, rail(way, PARTED_AT));
-            if let Some(color) = dot(end, lit) {
+            let is_drawn_in = way == 2;
+            let mark = match is_drawn_in {
+                true => warns(pixel - end),
+                false => dot(end, lit),
+            };
+            if let Some(color) = mark {
                 return color;
             }
-            if pixel.x < END {
+            // Nobody maintains the way there, so it is only dashes.
+            if pixel.x < END && !(is_drawn_in && pixel.x % 7 > 3) {
                 match (pixel.y - rail(way, pixel.x)).abs() {
                     0 => return (lit, 255),
                     1 => return (IRON[0], 255),

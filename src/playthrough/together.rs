@@ -7,7 +7,9 @@ use tokio::sync::mpsc::{UnboundedReceiver, UnboundedSender};
 
 use super::computer;
 use crate::{
-    art::models::FLOOR,
+    art::{Art, models::FLOOR},
+    effects::Effects,
+    fire::Fire,
     interact::Action,
     intro::Opening,
     iso::{Pos, project},
@@ -22,8 +24,10 @@ use crate::{
     rider::OnBack,
     rival::Phase,
     run::{Ending, Journey, Loot, Run, Screen},
+    station::PIT_AT,
     steps::Picture,
-    strangers::Stranger,
+    stops::{MAP_CORNER, Stop},
+    strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
     visitors::Near,
 };
@@ -216,6 +220,10 @@ fn hurry(
     if let Journey::Leg { left, .. } = run.journey
         && (11.0..14.0).contains(&left)
     {
+        // Whoever plays at random has neglected everything that speaks against it.
+        run.fire.fuel = run.fire.fuel.max(30.0);
+        run.is_draughty = false;
+        run.for_each(|run| run.me.is_wounded = false);
         for (mut player, _) in &mut players {
             player.is_resting = true;
         }
@@ -293,13 +301,15 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
         MouseButton::Right,
     ];
     let world = app.world_mut();
-    // Whoever rests keeps still for a while.
-    if world.resource::<crate::own::Own>().player.is_resting {
+    // Whoever rests keeps still long enough for the other one, and so does whoever is about to sit down.
+    let sits_down = matches!(world.resource::<Run>().journey,
+        Journey::Leg { left, .. } if (13.0..15.0).contains(&left));
+    if sits_down || world.resource::<crate::own::Own>().player.is_resting {
         world.resource_mut::<ButtonInput<KeyCode>>().release_all();
         world
             .resource_mut::<ButtonInput<MouseButton>>()
             .release_all();
-        if rng.usize(..60) > 0 {
+        if sits_down || rng.usize(..240) > 0 {
             return;
         }
     }
@@ -322,15 +332,7 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     if rng.usize(..12) == 0 {
         // Around the player at this computer, where there is something to use.
         let own = world.resource::<crate::own::Own>().tile;
-        let anywhere = own + Vec2::new(rng.f32() * 8.0 - 4.0, rng.f32() * 8.0 - 4.0);
-        // Two only rest together by chance if both look at the table often enough.
-        let wants_rest = rng.bool() && !world.resource::<Run>().is_docked();
-        let table = world
-            .query::<(&Pos, &Action)>()
-            .iter(world)
-            .find(|(_, action)| **action == Action::RouteTable)
-            .map(|(at, _)| at.tile);
-        let at = table.filter(|_| wants_rest).unwrap_or(anywhere);
+        let at = own + Vec2::new(rng.f32() * 8.0 - 4.0, rng.f32() * 8.0 - 4.0);
         world.insert_resource(Cursor::at(project(at, FLOOR)));
     }
 }
@@ -443,6 +445,13 @@ fn play_at_random(seed: u64) -> Seen {
         }
     }
     let [here, there] = sums;
+    // What a Windows and a Mac have to agree on: `.github/workflows/desktop.yml` compares these.
+    for step in (600..)
+        .step_by(600)
+        .map_while(|step| here.get_key_value(&step))
+    {
+        println!("world {seed} {} {:016x}", step.0, step.1);
+    }
     let both = here.iter().filter(|(step, _)| there.contains_key(step));
     let mut compared = 0;
     for (step, sum) in both {
@@ -515,6 +524,27 @@ fn a_friend_strikes_off_what_sits_on_somebodys_back() {
     pair.wait(0.3);
     assert!(pair.run(0).me.rider.is_none());
     assert!(pair.are_together());
+}
+
+#[test]
+fn a_blow_is_only_felt_by_the_one_it_hits() {
+    let mut pair = Pair::playing();
+    pair.put(0, Vec2::new(1.5, 2.0), FLOOR, true);
+    pair.put(1, Vec2::new(1.5, 6.5), FLOOR, true);
+    pair.both(|world| {
+        let other = new_stranger(Breed::Walker, true).hunt_at_once();
+        let at = Vec2::new(1.5, 7.5);
+        spawn_stranger(&mut world.commands(), &Art::blank(), at, FLOOR, other);
+        world.flush();
+    });
+    let mut felt = [false; 2];
+    for _ in 0..90 {
+        pair.tick();
+        for (felt, app) in felt.iter_mut().zip(&pair.computers) {
+            *felt |= app.world().resource::<Effects>().blow != Vec2::ZERO;
+        }
+    }
+    assert_eq!(felt, [false, true]);
 }
 
 #[test]
@@ -870,4 +900,65 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
     assert_eq!((run.players(), run.legacy), (1, own));
     assert!(!world.resource::<Opening>().seen);
     assert_eq!(world.query::<&Player>().iter(world).count(), 1);
+}
+
+/// Both do something at the places that only one stop has, with whoever lives there around them.
+#[test]
+fn what_single_stops_have_happens_on_both_computers() {
+    for stop in [Stop::Signals, Stop::Lake, Stop::Express, Stop::Village] {
+        let mut pair = Pair::playing();
+        pair.both(|world| {
+            let mut run = world.resource_mut::<Run>();
+            run.trips = 5;
+            run.lessons = 0;
+            run.tries.is_unhurt = true;
+            run.journey = Journey::Leg {
+                to: stop,
+                left: 9.0,
+            };
+            run.for_each(|run| run.me.bag = vec![Loot::Coal; 10]);
+        });
+        pair.wait(14.0);
+        let mut at = Vec2::new(16.5, 7.5);
+        pair.both(|world| {
+            let mut options = world.query::<(&Action, &Pos)>();
+            let mut options = options.iter(world);
+            let found = options.find(|(it, _)| matches!(it, Action::Mains | Action::Bell));
+            at = found.map_or(at, |(_, there)| there.tile);
+        });
+        pair.put(0, at + Vec2::new(0.0, 1.0), 0.0, false);
+        pair.put(1, at + Vec2::new(-3.0, 1.0), 0.0, false);
+        pair.work(0, at, 0.0, 1.5);
+        pair.wait(12.0);
+        assert!(pair.are_together(), "{stop:?}");
+    }
+}
+
+/// One stands in the dark under the roof and takes the core, while the other one sees it from the train.
+#[test]
+fn one_takes_the_core_and_the_other_one_sees_the_same_world() {
+    let mut pair = Pair::playing();
+    pair.both(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.0);
+        run.journey = Journey::Leg {
+            to: Stop::Station,
+            left: 12.0,
+        };
+    });
+    pair.wait(14.0);
+    assert_eq!(pair.run(0).journey, Journey::Docked(Stop::Station));
+    let core = MAP_CORNER.as_vec2() + PIT_AT;
+    pair.put(1, Vec2::new(2.0, 5.0), FLOOR, true);
+    pair.put(0, core + Vec2::new(-1.6, 0.5), 0.0, false);
+    pair.work(0, core, 0.0, 3.0);
+    for who in [0, 1] {
+        assert!(format!("{:?}", pair.run(who).station).contains("Carried(0)"));
+    }
+    pair.keys(0).press(KeyCode::KeyA);
+    pair.wait(4.0);
+    assert!(pair.are_together(), "they turn round");
+    pair.wait(8.0);
+    assert!(pair.are_together(), "and more of them come");
 }

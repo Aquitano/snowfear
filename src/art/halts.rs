@@ -49,12 +49,38 @@ impl Ruin {
                 plain(PALE),
                 90.0,
             ),
+            Ruin::Hull => (
+                textured(HULL, Texture::Plates(14.0, 12.0)).rusty(0.75),
+                plain(RUST),
+                58.0,
+            ),
+            Ruin::Log => (
+                textured(DARK_WOOD, Texture::Planks(2, 7.0)),
+                plain(WOOD),
+                54.0,
+            ),
+            Ruin::Coach => (
+                textured(GREEN, Texture::Plates(16.0, 60.0)).rusty(0.45),
+                plain(LINING),
+                52.0,
+            ),
+            Ruin::Station => (
+                textured(PALE, Texture::Plates(8.0, 8.0)).rusty(0.15),
+                plain(PANEL),
+                48.0,
+            ),
         };
-        let dado = (self == Ruin::Brick).then_some(textured(GREEN, Texture::Flaking(BRICK)));
+        let dado = matches!(self, Ruin::Brick | Ruin::Station)
+            .then_some(textured(GREEN, Texture::Flaking(BRICK)));
+        // The snow does not get in where the roof is whole.
+        let (on_face, on_top) = match self {
+            Ruin::Station => (0.0, 0.0),
+            _ => (0.28, 0.7),
+        };
         Masonry {
-            dado: dado.map(|paint| paint.grimy(1.0).snowed(0.28).stained_from(stains_from)),
-            face: face.grimy(1.0).snowed(0.28).stained_from(stains_from),
-            core: core.grimy(1.0).snowed(0.7).stained_from(stains_from),
+            dado: dado.map(|paint| paint.grimy(1.0).snowed(on_face).stained_from(stains_from)),
+            face: face.grimy(1.0).snowed(on_face).stained_from(stains_from),
+            core: core.grimy(1.0).snowed(on_top).stained_from(stains_from),
             height,
         }
     }

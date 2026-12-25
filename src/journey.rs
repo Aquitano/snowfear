@@ -23,8 +23,8 @@ use crate::{
     run::{Journey, LEG_SECONDS, Run, Screen},
     sky::{Sky, daylight},
     sound::{By, Cue, by},
-    steps,
-    stops::{AtStop, SHOWS_FLARES_AT, Stop, indoors, spawn_stop},
+    station, steps,
+    stops::{AtStop, SHOWS_FLARES_AT, Stop, ice_of, indoors, spawn_stop},
     train::{CAR_PITCH, CARS},
     turns::Other,
     view::{Focus, Mood, Outlook, TITLE_VIEW},
@@ -33,6 +33,8 @@ use crate::{
 /// Exactly one column of the light pass in each step, so the land glides evenly. A white fire drives
 /// twice as fast.
 pub const TOP_SPEED: f32 = 7.5;
+/// How much of the red at the edge goes in a second. After a hard blow it takes half of one.
+const BLOW_FADES: f32 = 2.0;
 /// Tiles per second gained each second, first while the couplings run tight and then with all cars.
 const TAKING_UP_SLACK: f32 = 0.3;
 const PULLING_AWAY: f32 = 1.6;
@@ -199,9 +201,14 @@ pub fn travel(
             if ahead < STOP_APPEARS_AT && ground.stop.is_none() {
                 motion.stop_offset = -ahead;
                 ground.indoors = indoors(to);
+                ground.ice = ice_of(to);
                 let (blocked, cover) = spawn_stop(&mut commands, &art, &mut run, to, -ahead);
                 (ground.outside_blocked, ground.cover) = (blocked, cover);
                 ground.stop = Some(to);
+                ground.doors.clear();
+                if to == Stop::Station {
+                    station::set_up(&mut commands, &art, &mut run, &mut ground, -ahead);
+                }
                 motion.moved = exact(motion.speed * dt);
                 motion.odometer += motion.moved;
                 step_leg(&mut run, &mut motion, dt, &mut say, &mut banner);
@@ -468,6 +475,7 @@ pub fn set_mood(
     run: Res<Run>,
     motion: Res<Motion>,
     own: Res<Own>,
+    ground: Res<Ground>,
     mut effects: ResMut<Effects>,
     mut mood: ResMut<Mood>,
     mut focus: ResMut<Focus>,
@@ -477,7 +485,11 @@ pub fn set_mood(
     let at = outlook.0.unwrap_or(own.tile);
     let hour = if title { TITLE_HOUR } else { run.hour };
     let tunnel = motion.darkness_at(own.tile.y);
-    let outside = 1.0 - tunnel * 0.9;
+    // Some stops lie so deep that the day gets darker on the way in.
+    let near = 1.0 - (motion.stop_offset.abs() / STOP_APPEARS_AT).min(1.0);
+    let there = ground.stop.map_or(1.0, |stop| stop.daylight());
+    let shade = 1.0.lerp(there, near * daylight(hour));
+    let outside = (1.0 - tunnel * 0.9) * shade * (1.0 - mood.roofed * 0.94);
     mood.tunnel = tunnel;
     for (car, lamps) in mood.lamps.iter_mut().enumerate() {
         let wanted = if title || run.is_lit(car) { 1.0 } else { 0.0 };
@@ -511,6 +523,9 @@ pub fn set_mood(
     effects.kick *= (-18.0 * dt).exp();
     mood.shake = effects.jolt.min(14.0);
     mood.push = effects.kick;
+    let left = effects.blow.length() - BLOW_FADES * dt;
+    effects.blow = effects.blow.clamp_length_max(left.max(0.0));
+    mood.blow = effects.blow;
 
     let jump = focus.0.distance(at) > 14.0;
     let follow = if jump || outlook.is_changed() {

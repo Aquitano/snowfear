@@ -11,6 +11,8 @@ mod leftovers;
 pub mod models;
 pub mod palette;
 pub mod raster;
+mod spots;
+mod station;
 mod tunnel;
 mod wilds;
 
@@ -140,6 +142,20 @@ pub enum Look {
     Mounds,
     Tank,
     RadioMast,
+    /// Its lamps are out.
+    Floodlight,
+    MainsSwitch,
+    SignalCabin,
+    Semaphore,
+    RockFace(u8),
+    ShipBow,
+    ShipBridge,
+    ShipMast,
+    /// Lines in the ice under somebody, 0 to 2, and then the water.
+    IceCrack(u8),
+    IceHole,
+    Seat,
+    BellTower,
     Sign,
     Wall {
         ruin: Ruin,
@@ -149,6 +165,33 @@ pub enum Look {
     },
     StuckDoor {
         along_x: bool,
+    },
+    /// What stands in the station that is on no map.
+    SteelDoor {
+        along_x: bool,
+        is_open: bool,
+        is_heavy: bool,
+    },
+    /// Whoever took it off, with the wheel of the gate and without it.
+    DoorWheel {
+        taken: bool,
+    },
+    CoalEngine {
+        runs: bool,
+    },
+    Pit {
+        full: bool,
+    },
+    CoreCase,
+    /// A part of its roof.
+    RoofPiece(u8),
+    Vent,
+    Counter,
+    ControlDesk,
+    Drums,
+    /// Something stands in the glass, or stood.
+    GlassTank {
+        broken: bool,
     },
     CoalHeap,
     /// What is left of a heap once it has been searched.
@@ -294,6 +337,12 @@ pub enum Ruin {
     Brick,
     Sheet,
     Concrete,
+    /// The side of a ship.
+    Hull,
+    /// The side of a passenger car.
+    Coach,
+    Log,
+    Station,
 }
 
 /// Heights stay below 190, so a lower alpha is a hole in the picture.
@@ -356,6 +405,8 @@ impl Art {
             .chain(flat)
             .chain((0..SNOWFIELDS).map(Look::Snowfield))
             .chain(seeded)
+            .chain((0..3).map(Look::IceCrack))
+            .chain([Look::IceHole])
             .chain(Gun::ALL.map(Look::Gun))
             .chain(
                 icons::cut_all()
@@ -364,7 +415,8 @@ impl Art {
             )
             .chain((0..8).map(Look::Slash))
             .chain(Planned::all().map(Look::Plan))
-            .chain(Stop::ALL.map(Look::StopGround));
+            .chain(Stop::ALL.map(Look::StopGround))
+            .chain(crate::station::ROOF.map(Look::RoofPiece));
         let blank = Picture {
             image: Handle::default(),
             origin: Vec2::ZERO,
@@ -541,6 +593,17 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Locker { open: true }, locker(true)),
         (Look::ScrapPile, scrap_pile()),
         (Look::LampPost, wilds::lamp_post()),
+        (Look::Floodlight, spots::floodlight()),
+        (Look::MainsSwitch, spots::mains_switch()),
+        (Look::SignalCabin, spots::signal_cabin()),
+        (Look::Semaphore, spots::semaphore()),
+        (Look::RockFace(0), spots::rock_face(0)),
+        (Look::RockFace(1), spots::rock_face(1)),
+        (Look::ShipBow, spots::ship_bow()),
+        (Look::ShipBridge, spots::ship_bridge()),
+        (Look::ShipMast, spots::ship_mast()),
+        (Look::Seat, spots::seat()),
+        (Look::BellTower, spots::bell_tower()),
         (Look::CoalSack, sack(COAL)),
         (Look::ScrapSack, sack(IRON)),
         (Look::Planks, planks(3)),
@@ -627,6 +690,41 @@ fn all_models() -> Vec<(Look, Model)> {
         .extend(MainPart::ALL.map(|part| (Look::HeatingMain(part), district::heating_main(part))));
     models.extend((0..10).map(|digit| (Look::Digit(digit), district::digit(digit))));
     models.extend(stops::HOOK_RAILS.map(|tiles| (Look::HookRail(tiles), halts::hook_rail(tiles))));
+    models.extend([
+        (Look::CoreCase, station::case()),
+        (Look::ControlDesk, station::control_desk()),
+        (Look::Drums, station::drums()),
+        (Look::Counter, station::counter()),
+        (Look::Vent, station::vent()),
+    ]);
+    for look in crate::station::outer_walls() {
+        if let Look::Wall {
+            ruin,
+            arms,
+            kind,
+            worn,
+        } = look
+        {
+            models.push((look, halts::wall(ruin, arms, kind, worn)));
+        }
+    }
+    for is_on in [false, true] {
+        models.push((
+            Look::GlassTank { broken: is_on },
+            station::glass_tank(is_on),
+        ));
+        models.push((Look::DoorWheel { taken: is_on }, station::wheel(is_on)));
+        models.push((Look::CoalEngine { runs: is_on }, station::engine(is_on)));
+        models.push((Look::Pit { full: is_on }, station::pit(is_on)));
+        for (along_x, is_heavy) in [(false, false), (false, true), (true, false), (true, true)] {
+            let look = Look::SteelDoor {
+                along_x,
+                is_open: is_on,
+                is_heavy,
+            };
+            models.push((look, station::door(along_x, is_on, is_heavy)));
+        }
+    }
     for look in stops::walls() {
         if let Look::Wall {
             ruin,
@@ -666,7 +764,12 @@ fn all_that_rimes() -> impl Iterator<Item = (Look, bool)> {
         .filter(|fixture| fixture.car == 1 || fixture.car > 1 && fixture.look != Look::Radiator)
         .map(|fixture| fixture.look)
         .chain(kinds.map(|kind| kind.make().look))
-        .chain([Look::CoalCrate, Look::HotRadiator, creatures::FROZEN]);
+        .chain([
+            Look::CoreCase,
+            Look::CoalCrate,
+            Look::HotRadiator,
+            creatures::FROZEN,
+        ]);
     rooms
         .map(|look| (look, false))
         .chain(things.map(|look| (look, true)))
@@ -803,6 +906,8 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         // The cut that shows the inside of the train is not there for the light.
         let walls = match look {
             Look::CarShell(_) | Look::ClosedCar { .. } => car_walls(),
+            // Its bars are so thin that their shadows would only be dots.
+            Look::Floodlight => spots::floodlight_foot(),
             _ => model,
         };
         footprints.insert(id, walls.footprint());
@@ -821,6 +926,13 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     }
     for stop in Stop::ALL {
         add(Look::StopGround(stop), paint_ground(stop));
+    }
+    for stage in 0..3 {
+        add(Look::IceCrack(stage), spots::ice_crack(stage));
+    }
+    add(Look::IceHole, spots::ice_hole());
+    for piece in crate::station::ROOF {
+        add(Look::RoofPiece(piece), crate::station::paint_roof(piece));
     }
     add(Look::Doorstep, doorstep().draw());
     add(Look::SideDoor, side_door().draw());

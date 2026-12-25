@@ -90,6 +90,8 @@ pub struct Mood {
     pub indoors: Vec3,
     /// How far into a tunnel the train is.
     pub tunnel: f32,
+    /// How dark a roof over the player makes it, 0 to 1.
+    pub roofed: f32,
     /// How bright the lamps of each car are, 0 to 1.
     pub lamps: [f32; CARS],
     /// Frost creeping in from the screen edges, 0 to 1.
@@ -99,6 +101,8 @@ pub struct Mood {
     pub shake: f32,
     /// The picture is pushed this far, in pixels.
     pub push: Vec2,
+    /// The edge of the picture is red on this side, y up. The length says how far, up to 1.
+    pub blow: Vec2,
 }
 
 impl Default for Mood {
@@ -107,11 +111,13 @@ impl Default for Mood {
             sky: Sky::default(),
             indoors: Vec3::ZERO,
             tunnel: 0.0,
+            roofed: 0.0,
             lamps: [0.0; CARS],
             cold: 0.0,
             fade: 1.0,
             shake: 0.0,
             push: Vec2::ZERO,
+            blow: Vec2::ZERO,
         }
     }
 }
@@ -154,7 +160,8 @@ struct Lighting {
     beam_from: Vec4,
     /// First column of the relief map and its side.
     map: Vec4,
-    /// Position of the canvas centre on the screen plane of the world.
+    /// Position of the canvas centre on the screen plane of the world, and the way to where a blow
+    /// came from. Both with y down.
     camera: Vec4,
     /// Canvas width and height in pixels of the world, cold, fade.
     canvas: Vec4,
@@ -393,7 +400,7 @@ fn shine(
     lighting.beam = beam.extend(0.0);
     lighting.beam_from = (from / from.truncate().length()).extend(0.0);
     lighting.map = map.corner.as_vec2().extend(MAP_SIDE as f32).extend(0.0);
-    lighting.camera = Vec4::new(center.x, -center.y, 0.0, 0.0);
+    lighting.camera = Vec4::new(center.x, -center.y, mood.blow.x, -mood.blow.y);
     lighting.canvas.z = mood.cold;
     lighting.canvas.w = mood.fade;
     lighting.count = Vec4::new(

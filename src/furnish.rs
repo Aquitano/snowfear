@@ -154,6 +154,11 @@ fn pillars_near(kind: Kind, along: f32) -> Vec<Place> {
 const NO_ROOM: &str = "No room here";
 pub const TOO_COLD: &str = "Too cold to build";
 
+/// Whether hands can put it up in this car. The core brings its own heat.
+fn can_stand_in(run: &Run, kind: Kind, car: usize) -> bool {
+    run.can_build_in(car) || kind == Kind::Core && car < run.cars_open
+}
+
 /// Whether the tiles or the pillar are free. `moving` is not in its own way. What somebody else
 /// carries keeps its place, so that it can always go back.
 pub fn fits(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> bool {
@@ -181,7 +186,7 @@ pub fn fits(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> bool {
     place
         .cells(kind)
         .iter()
-        .all(|cell| is_in_a_car(run, *cell) && !taken.contains(cell))
+        .all(|cell| is_in_a_car(run, kind, *cell) && !taken.contains(cell))
 }
 
 /// The tiles of what belongs to the train itself: fixtures, crates, and stations under the ice.
@@ -215,12 +220,12 @@ fn copy(run: &Run) -> Option<(Kind, Place)> {
     }
 }
 
-fn is_in_a_car(run: &Run, cell: IVec2) -> bool {
+fn is_in_a_car(run: &Run, kind: Kind, cell: IVec2) -> bool {
     let along = cell.y as f32 + 0.5;
     let car = car_at(along);
     (0..TRAIN_WIDTH as i32).contains(&cell.x)
         && cell.y >= 0
-        && run.can_build_in(car)
+        && can_stand_in(run, kind, car)
         && (car_start(car)..car_start(car) + CAR_LENGTH).contains(&along)
 }
 
@@ -251,7 +256,7 @@ pub fn refusal(
     moving: Option<u32>,
     at: Option<Vec2>,
 ) -> Option<&'static str> {
-    if !run.can_build_in(place.car(kind)) {
+    if !can_stand_in(run, kind, place.car(kind)) {
         return Some(TOO_COLD);
     }
     if !fits(run, kind, place, moving) {

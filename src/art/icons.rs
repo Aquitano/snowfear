@@ -49,6 +49,8 @@ pub enum Icon {
     Chair,
     Pears,
     Toy,
+    Core,
+    Counter,
     ThickSkin,
     LongLegs,
     FurLining,
@@ -171,7 +173,7 @@ mod tests {
             .chain(Recipe::ALL.map(Recipe::icon))
             .chain(built.into_iter().chain(FOUND).map(Kind::icon))
             .chain(Part::ALL.map(Icon::from))
-            .chain([Item::Bar.into(), Icon::Flare]);
+            .chain([Item::Bar.into(), Icon::Flare, Icon::Core]);
         let guns: Vec<Icon> = Gun::ALL.map(Icon::from).to_vec();
         for icon in things.chain(guns.iter().copied()) {
             let wide = if guns.contains(&icon) { 2.0 } else { 1.0 };

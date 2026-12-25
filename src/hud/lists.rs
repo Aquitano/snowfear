@@ -169,17 +169,17 @@ fn spawn_list(commands: &mut Commands, font: &Font, kind: MenuKind, legacy: &Leg
                 if kind == MenuKind::Controls {
                     spawn_keys(page, font);
                 }
+                // The longest lists would not fit otherwise.
+                let (height, gap) = match kind.choices().len() {
+                    ..8 => (20.0, 2),
+                    8..10 => (17.0, 2),
+                    _ => (14.0, 0),
+                };
                 page.spawn(Node {
-                    row_gap: px(2),
+                    row_gap: px(gap),
                     ..column()
                 })
                 .with_children(|rows| {
-                    // The longest lists would not fit otherwise.
-                    let height = match kind.choices().len() {
-                        ..=7 => 20.0,
-                        8..=10 => 17.0,
-                        _ => 13.0,
-                    };
                     for (index, choice) in kind.choices().iter().enumerate() {
                         spawn_choice(rows, font, index, *choice, height);
                     }
@@ -253,7 +253,7 @@ fn spawn_choice(
         Plate::Row { lit: false }.node(),
         Node {
             min_height: px(height),
-            padding: UiRect::axes(px(7), px(2)),
+            padding: UiRect::axes(px(7), px(if height < 17.0 { 0 } else { 2 })),
             column_gap: px(8),
             ..row()
         },

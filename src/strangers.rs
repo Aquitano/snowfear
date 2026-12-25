@@ -13,11 +13,11 @@ use crate::{
     },
     blood::Blood,
     bodies::begin_to_fall,
-    body::{Stance, ahead_at, legs_under, muzzle, spawn_above},
-    effects::{Cloud, Effects, Particle, Say, flash, speck, spray},
-    flare::BurningFlare,
+    body::{Above, Stance, ahead_at, legs_under, muzzle, spawn_above},
+    effects::{Cloud, Effects, Particle, STRUCK, Say, flash, speck, spray},
+    flare::{FEARED, Shunned},
     furnish::walkable_near,
-    ground::{Ground, Side},
+    ground::{Ground, Side, within_reach},
     iso::{Layer, Nudge, Pos, by_place, project},
     journey::Motion,
     lamps::Soft,
@@ -234,6 +234,7 @@ pub struct Stranger {
     /// Where the stride was in the last picture, and for how many seconds it has been there.
     stood_at: f32,
     stands_for: f32,
+    is_in_light: bool,
     act: Act,
     /// Seconds since that began.
     acts_for: f32,
@@ -242,7 +243,7 @@ pub struct Stranger {
     goal: Option<Vec2>,
     think_in: f32,
     shove: Vec2,
-    /// Turns white for a moment when it is hit.
+    /// Counts down while one sees that it has been hit.
     flinch: f32,
     leap: Option<Leap>,
     /// How many times it has fired since it last rushed.
@@ -261,6 +262,10 @@ pub struct Stranger {
     /// Which of five places beside the train it runs to, so that they do not all jump in one.
     lane: u32,
     visit: Option<Visit>,
+    /// Only noise wakes it, or a blow.
+    is_asleep: bool,
+    /// Where the bell calls it to, and for how many seconds.
+    called: Option<(Vec2, f32)>,
 }
 
 /// In front of the side door, and right behind it.
@@ -270,8 +275,9 @@ pub const INSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y + 0.5);
 const WATCHES_UNTIL: f32 = 5.0;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
+/// Closer than this, somebody is worth more than a bell.
+const FORGETS_THE_BELL: f32 = 2.4;
 pub const LOSES_SIGHT: f32 = 14.0;
-const FLARE_FEAR: f32 = 4.4;
 /// How far away fresh blood draws it.
 const SMELLS_BLOOD: f32 = 9.0;
 const RUSHES: f32 = 8.0;
@@ -290,6 +296,9 @@ const LOADS_ON_DECK: f32 = 4.7;
 /// A thing is taken apart from this close, in tiles.
 const TAKES_APART_FROM: f32 = 1.25;
 const BLOW_SECONDS: f32 = 0.24;
+/// For how long one sees a hit, and how many pixels it jerks back.
+const FLINCHES: f32 = 0.13;
+const JERKS_BACK: f32 = 4.0;
 /// Whoever has not moved for this long stands.
 const STANDS_AFTER: f32 = 0.1;
 /// From the middle of the player to where something meets them, in tiles.
@@ -376,6 +385,11 @@ impl Stranger {
         self.health > 0.0
     }
 
+    /// Whether something else has hit it in this step.
+    pub fn is_struck_now(&self) -> bool {
+        self.flinch == FLINCHES
+    }
+
     /// Whether a blow now would throw it off its feet.
     pub fn is_open(&self) -> bool {
         matches!(self.mood, Mood::Winding(_)) && self.breed != Breed::Double
@@ -401,6 +415,15 @@ impl Stranger {
         self
     }
 
+    pub fn asleep(mut self) -> Self {
+        self.is_asleep = true;
+        self.wait()
+    }
+
+    pub fn is_asleep(&self) -> bool {
+        self.is_asleep && self.mood == Mood::Waiting
+    }
+
     pub fn stare(mut self, seconds: f32) -> Self {
         self.stares = seconds;
         self
@@ -412,7 +435,21 @@ impl Stranger {
     }
 
     pub fn wake(&mut self) {
-        if self.mood == Mood::Waiting {
+        if self.mood == Mood::Waiting && !self.is_asleep {
+            self.mood = Mood::Hunting;
+        }
+    }
+
+    /// It goes to where the bell rings, unless it has somebody right in front of it.
+    pub fn call_to(&mut self, bell: Vec2, seconds: f32) {
+        self.called = Some((bell, seconds));
+        self.think_in = 0.0;
+        self.rouse();
+    }
+
+    /// Something loud or bright has told it that somebody is there.
+    pub fn rouse(&mut self) {
+        if matches!(self.mood, Mood::Waiting | Mood::Idle(_)) {
             self.mood = Mood::Hunting;
         }
     }
@@ -423,7 +460,8 @@ impl Stranger {
         if self.watches() {
             self.visit = Some(Visit::Comes);
         }
-        self.flinch = 0.09;
+        self.flinch = FLINCHES;
+        self.called = None;
         self.shove += push * traits.light;
         // Whoever is hit at it turns to the one who did it. On the way there nothing stops them.
         let was_raiding = self.prey.is_some() && matches!(self.mood, Mood::Wrecking(_));
@@ -456,6 +494,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         stride: 0.0,
         stood_at: 0.0,
         stands_for: STANDS_AFTER,
+        is_in_light: false,
         act: Act::Idle,
         acts_for: 0.0,
         follows_through: 0.0,
@@ -473,6 +512,8 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         has_chosen: false,
         lane: 2,
         visit: None,
+        is_asleep: false,
+        called: None,
     }
 }
 
@@ -553,7 +594,7 @@ fn something_to_break(run: &Run, rng: &mut fastrand::Rng, car: Option<usize>) ->
     let wanted = |thing: &&Belonging| match thing.kind {
         Kind::Watchdog if thing.is_built() => 4,
         Kind::Stove if run.is_burning() => 2,
-        Kind::Stove => 0,
+        Kind::Stove | Kind::Core => 0,
         kind if thing.is_built() && !FOUND.contains(&kind) => 2,
         _ => 0,
     };
@@ -565,14 +606,29 @@ fn something_to_break(run: &Run, rng: &mut fastrand::Rng, car: Option<usize>) ->
     rng.choice(things.collect::<Vec<_>>())
 }
 
-/// The way out of the light of all flares around a place, the closest one counting most.
-fn away_from_all<'a>(flares: impl Iterator<Item = &'a Pos>, from: Vec2) -> Option<Vec2> {
-    flares
-        .map(|flare| from - flare.tile)
-        .filter(|away| away.length() < FLARE_FEAR)
-        .map(|away| away.normalize_or(Vec2::X) * (FLARE_FEAR - away.length()))
+/// The way out of all light around a place that reaches it, the closest one counting most.
+fn away_from_all<'a>(lights: impl Iterator<Item = &'a (Pos, f32)>, from: Vec2) -> Option<Vec2> {
+    lights
+        .map(|(light, reach)| (from - light.tile, reach))
+        .filter(|(away, reach)| away.length() < **reach)
+        .map(|(away, reach)| away.normalize_or(Vec2::X) * (reach - away.length()))
         .reduce(|a, b| a + b)
         .map(|away| away.normalize_or(Vec2::X))
+}
+
+/// The next step out of a light so wide that there are walls in it. Straight away from it somebody
+/// would only run against them.
+fn out_of_the_floods(ground: &Ground, lights: &[(Pos, f32)], from: Vec2) -> Option<Vec2> {
+    let covers = |light: &(Pos, f32), at: Vec2| light.0.tile.distance(at) < light.1;
+    if !lights.iter().any(|it| it.1 > FEARED && covers(it, from)) {
+        return None;
+    }
+    let is_open = |cell: IVec2| ground.is_open(cell, false);
+    let out = within_reach(from.floor().as_ivec2(), is_open)
+        .into_iter()
+        .map(|cell| cell.as_vec2() + 0.5)
+        .find(|at| !lights.iter().any(|it| covers(it, *at)))?;
+    ground.next_step(from, out, false)
 }
 
 /// One blow against something in the train. Three of them break a machine, and each one against the stove
@@ -662,7 +718,7 @@ pub fn hunt(
     ),
     (figures, creatures): (Res<Figures>, Res<Creatures>),
     mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
-    flares: Query<&Pos, (With<BurningFlare>, Without<Stranger>)>,
+    flares: Query<(&Pos, &Shunned), Without<Stranger>>,
     trail: Query<(&Blood, &Pos), Without<Stranger>>,
     mut strangers: Query<(Entity, &mut Stranger, &mut Pos, &mut Layer)>,
 ) {
@@ -691,8 +747,8 @@ pub fn hunt(
         .sort_by::<&Pos>(|a, b| by_place(a, b))
         .map(|(entity, _, pos, _)| (entity, pos.tile))
         .collect();
-    let mut flares: Vec<Pos> = flares.iter().copied().collect();
-    flares.sort_by(by_place);
+    let mut flares: Vec<(Pos, f32)> = flares.iter().map(|(at, it)| (*at, it.0)).collect();
+    flares.sort_by(|a, b| by_place(&a.0, &b.0));
     let mut calls = 0;
     // The very first one gives a newcomer time to see what is coming.
     let is_the_first = is_docked && run.trips == 0;
@@ -819,6 +875,10 @@ pub fn hunt(
             false => away_from_all(flares.iter(), pos.tile),
         };
         other.think_in -= dt;
+        // Where it wanted to go before does not count in the light.
+        if flare.is_some() != std::mem::replace(&mut other.is_in_light, flare.is_some()) {
+            other.think_in = 0.0;
+        }
         let mut speed = 0.0;
         let is_ranged = matches!(other.breed, Breed::Shooter | Breed::Driver);
         let reach = traits.reach;
@@ -843,6 +903,30 @@ pub fn hunt(
         if other.watches() && distance < WATCHES_UNTIL {
             other.visit = Some(Visit::Comes);
         }
+        if let Some((bell, left)) = other.called {
+            other.called = (left > dt && !other.aboard).then_some((bell, left - dt));
+            let is_free = matches!(other.mood, Mood::Hunting | Mood::Idle(_));
+            if is_free && flare.is_none() && distance > FORGETS_THE_BELL {
+                // They stand around it, not on it.
+                if pos.tile.distance(bell) < 1.8 + spread.abs() * 0.4 {
+                    other.facing = bell - pos.tile;
+                    continue;
+                }
+                if other.think_in <= 0.0 {
+                    other.think_in = 0.2;
+                    other.goal = ground.next_step(pos.tile, bell, false);
+                }
+                if let Some(goal) = other.goal {
+                    let way = goal - pos.tile;
+                    let step = way.clamp_length_max(traits.speed * dt);
+                    let before = pos.tile;
+                    pos.tile = ground.slide(pos.tile, step, false);
+                    other.facing = way;
+                    other.stride += before.distance(pos.tile);
+                }
+                continue;
+            }
+        }
         // A visitor goes for whoever is outside, and otherwise for the door.
         let from_the_door = pos.tile.distance(OUTSIDE_THE_DOOR);
         let must_climb = side == Side::Snow
@@ -850,7 +934,7 @@ pub fn hunt(
             && (player.aboard || across > LOSES_SIGHT);
         other.mood = match other.mood {
             Mood::Waiting => {
-                if motion.storm > 0.5 || distance < 1.6 {
+                if !other.is_asleep && (motion.storm > 0.5 || distance < 1.6) {
                     calls += 1;
                     Mood::Hunting
                 } else {
@@ -869,6 +953,14 @@ pub fn hunt(
             Mood::Circling(_) => Mood::Hunting,
             _ if flare.is_some() && other.breed != Breed::Driver => {
                 let flee = flare.unwrap_or(Vec2::X);
+                if other.think_in <= 0.0 {
+                    other.think_in = 0.15;
+                    other.goal = out_of_the_floods(&ground, &flares, pos.tile);
+                }
+                let flee = other
+                    .goal
+                    .and_then(|goal| (goal - pos.tile).try_normalize())
+                    .unwrap_or(flee);
                 let step = flee * 3.4 * dt;
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = flee;
@@ -1090,7 +1182,9 @@ pub fn hunt(
                     let broken = run
                         .belongings
                         .iter()
-                        .filter(|thing| thing.id > 0 && thing.is_built())
+                        .filter(|thing| {
+                            thing.id > 0 && thing.is_built() && thing.kind != Kind::Core
+                        })
                         .min_by(|a, b| {
                             let away = |tile: Vec2| tile.distance(pos.tile);
                             away(a.tile()).total_cmp(&away(b.tile()))
@@ -1412,7 +1506,7 @@ pub fn pose_strangers(
             (other.act, other.acts_for) = (act, 0.0);
         }
         let color = match other.mood {
-            _ if other.flinch > 0.0 => Color::srgb(3.0, 2.6, 2.4),
+            _ if other.flinch > 0.0 => STRUCK,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
             _ => Color::WHITE,
         };
@@ -1452,6 +1546,7 @@ impl Stranger {
     fn fire(&self) -> Fire {
         let is_big = self.breed == Breed::Brute;
         match self.act {
+            _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
@@ -1461,6 +1556,24 @@ impl Stranger {
             _ if is_big => Fire(56.0, 0.7, 26.0),
             _ if self.breed == Breed::Driver => Fire(44.0, 0.6, 34.0),
             _ => Fire(0.0, 0.0, 0.0),
+        }
+    }
+}
+
+/// Whoever is hit jerks away from it, even if it is too heavy to be pushed. Runs after the sprites have
+/// been placed, and only the picture knows about it.
+pub fn jerk(
+    strangers: Query<&Stranger>,
+    mut parts: Query<(Entity, Option<&Above>, &mut Transform), Or<(With<Stranger>, With<Above>)>>,
+) {
+    for (entity, above, mut transform) in &mut parts {
+        let Ok(other) = strangers.get(above.map_or(entity, |above| above.of)) else {
+            continue;
+        };
+        if other.flinch > 0.0 {
+            let way = project(other.shove, 0.0).normalize_or_zero();
+            let back = way * JERKS_BACK * other.flinch / FLINCHES;
+            transform.translation += back.round().extend(0.0);
         }
     }
 }
@@ -1552,7 +1665,7 @@ mod tests {
 
     #[test]
     fn between_two_flares_the_way_out_is_to_the_side() {
-        let flares = [Pos::new(0.0, 0.0, 0.0), Pos::new(4.0, 0.0, 0.0)];
+        let flares = [0.0, 4.0].map(|x| (Pos::new(x, 0.0, 0.0), 4.4));
         let mut at = Vec2::new(2.2, 0.4);
         for _ in 0..100 {
             let Some(way) = away_from_all(flares.iter(), at) else {

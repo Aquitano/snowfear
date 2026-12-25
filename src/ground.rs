@@ -53,8 +53,12 @@ pub struct Ground {
     pub outside_blocked: HashSet<IVec2>,
     /// Tiles of the stop with a floor and walls around them.
     pub indoors: HashSet<IVec2>,
+    /// Tiles that only bear somebody who carries little.
+    pub ice: HashSet<IVec2>,
     /// The walls and trucks of the stop.
     pub cover: HashSet<IVec2>,
+    /// Doors of the stop that are shut. Whoever hunts goes there and beats on them.
+    pub doors: HashSet<IVec2>,
     pub stop: Option<Stop>,
     /// Outside is the deck of the other train while there is one.
     pub deck: Option<Deck>,
@@ -329,7 +333,8 @@ impl Ground {
                     }
                     return Some(path.iter().map(|cell| cell.as_vec2() + 0.5).collect());
                 }
-                if self.is_open(next, aboard) && !came_from.contains_key(&next) {
+                let is_door = !aboard && self.doors.contains(&next);
+                if (is_door || self.is_open(next, aboard)) && !came_from.contains_key(&next) {
                     came_from.insert(next, cell);
                     queue.push_back(next);
                 }

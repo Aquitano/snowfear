@@ -24,6 +24,8 @@ const TICK_SHOWS: f32 = 0.12;
 struct Reading {
     level: i32,
     limit: i32,
+    /// What the core has burnt out of the scale, from its end.
+    burnt: i32,
     /// Where the level was before the last bite.
     lost_from: i32,
     /// Chevrons, below zero for falling.
@@ -52,6 +54,8 @@ pub fn show_warmth(
 ) {
     let dt = time.delta_secs();
     let limit = run.max_warmth();
+    // The core takes the end of the scale away.
+    let whole = limit / run.whole_warmth();
     if *screen.get() != Screen::Playing {
         *watch = Watch {
             warmth: run.felt_share(),
@@ -103,11 +107,12 @@ pub fn show_warmth(
     let reading = Reading {
         // The needle falls from mark to mark and does not glide.
         level: match own.exposure.is_drained {
-            true => (run.felt_share() / 2.0).ceil() as i32 * 2,
-            false => run.felt_share().ceil() as i32,
+            true => (whole * run.felt_share() / 2.0).ceil() as i32 * 2,
+            false => (whole * run.felt_share()).ceil() as i32,
         },
+        burnt: (100.0 * (1.0 - whole)).round() as i32,
         limit: limit.round() as i32,
-        lost_from: watch.lost_from.ceil() as i32,
+        lost_from: (whole * watch.lost_from).ceil() as i32,
         trend: if dt == 0.0 {
             watch.drawn.map_or(0, |drawn| drawn.trend)
         } else {
@@ -172,13 +177,18 @@ impl Reading {
     }
 
     fn band(self, level: f32, at: IVec2) -> u32 {
-        let ramp: &Ramp = match Stage::of(self.level as f32) {
+        let left = (100 - self.burnt) as f32;
+        let ramp: &Ramp = match Stage::of(100.0 * self.level as f32 / left) {
             Stage::Warm => &EMBER,
             Stage::Chilled => &OCHRE,
             Stage::Freezing => &COLD_LIGHT,
             Stage::Numb => &FLARE,
         };
         match level {
+            _ if level > left => match (at.x + at.y) % 3 {
+                0 => 0xb8e04a,
+                _ => 0x3c4a1c,
+            },
             _ if level <= self.level as f32 => tone(ramp, if self.alarm { 3.8 } else { 2.6 }),
             _ if level <= self.lost_from as f32 => tone(&FLARE, 3.4),
             _ if level > self.limit as f32 => {

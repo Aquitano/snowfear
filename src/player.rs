@@ -1,7 +1,7 @@
 use bevy::{math::ops, prelude::*};
 
 use crate::{
-    arms::{Held, SWING_SECONDS},
+    arms::Held,
     art::{
         Art, Look,
         figures::{Legs, Pose, Tool},
@@ -11,7 +11,7 @@ use crate::{
     body::{Stance, legs_under, spawn_above},
     cold::Exposure,
     controls::{Button, Controls},
-    effects::{Effects, Say},
+    effects::{Effects, STRUCK, Say, flash},
     furnish::Placing,
     ground::{Ground, Side},
     interact::Target,
@@ -23,7 +23,7 @@ use crate::{
     rival::leap_from,
     run::{Ending, Run, Toll},
     sound::{By, Cue, by},
-    strangers::{Leap, Stranger},
+    strangers::{EMBERS, Leap, Stranger},
     traces::Treads,
     train::{CARS, TRAIN_WIDTH, car_at},
     view::{Glow, Mood},
@@ -350,10 +350,16 @@ pub fn hurt(
     player.dazed = player.dazed.max(0.16);
     player.shove += push;
     let is_here = run.turn() == effects.here;
+    // 1 for the hardest ones.
+    let force = (damage / 30.0).clamp(0.3, 1.0);
     if is_here {
-        effects.jolt(4.0 + damage * 0.2);
-        cues.write(by(Cue::Grabbed));
+        let way = project(push, 0.0).normalize_or_zero();
+        effects.jolt(3.0 + 7.0 * force);
+        effects.kick = way * (5.0 + 9.0 * force);
+        effects.blow = -way * (0.45 + 0.55 * force);
+        cues.write(By(Cue::Grabbed, 1.15 - 0.3 * force));
     }
+    flash(commands, at, EMBERS, 70.0, 3.0, 0.16);
     effects.freeze(3);
     let side = if player.aboard {
         Side::Train
@@ -392,10 +398,9 @@ pub fn direction_index(facing: Vec2) -> u8 {
 
 impl Player {
     fn pose(&self, held: Option<Held>, load: f32, seconds: f32) -> Pose {
-        let since_swing = SWING_SECONDS - self.swing;
         match held {
             _ if self.dazed > 0.0 => Pose::Hurt,
-            _ if self.swing > 0.0 && since_swing < 0.06 => Pose::Draws,
+            // The blow lands with the click, and the picture stands still in that moment.
             _ if self.is_swinging() => Pose::Strikes,
             _ if self.swing > 0.0 => Pose::Follows,
             _ if self.placing.is_some() => Pose::Carries,
@@ -445,7 +450,7 @@ pub fn pose_player(
     });
     let color = match run.warmth_share() {
         _ if run.me.fallen.is_some() => Color::srgb(0.76, 0.9, 1.14),
-        _ if player.dazed > 0.0 => Color::srgb(1.8, 0.7, 0.7),
+        _ if player.dazed > 0.0 => STRUCK,
         _ if player.is_dashing() => Color::srgb(1.3, 1.4, 1.6),
         ..15.0 => Color::srgb(0.76, 0.9, 1.14),
         ..35.0 => Color::srgb(0.86, 0.95, 1.12),

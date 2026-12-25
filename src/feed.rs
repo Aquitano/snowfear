@@ -7,7 +7,7 @@ use crate::{
     arms::Gun,
     art::{Art, models::FLOOR},
     controls::{Button, Controls},
-    effects::{Banner, Effects, Say, chunks, flash, ring, spray},
+    effects::{Banner, Effects, Particle, Say, Settles, chunks, flash, ring, spray},
     fire::steam,
     goal::Wish,
     interact::{Action, Target},
@@ -18,7 +18,7 @@ use crate::{
     rival::Radio,
     room::Item,
     run::{Loot, Run, Socket},
-    sound::{By, Cue, Pace, by, note},
+    sound::{By, Cue, Pace, Stuff, by, note},
     strangers::{Breed, new_stranger, spawn_stranger},
     train::{Compartment, Cost, Kind, TRAIN_WIDTH, car_start},
 };
@@ -53,7 +53,9 @@ pub enum Lands {
     /// What has just been made goes into the hands of the player, wherever they are.
     InTheHands,
     /// Out of the bag into the crate at the door.
-    InTheStores,
+    InTheStores {
+        is_last: bool,
+    },
 }
 
 /// A piece on its way through the air.
@@ -307,6 +309,7 @@ pub fn fly(
     mut finished: MessageWriter<Finished>,
     mut landed: MessageWriter<Landed>,
     players: Query<(&Player, &Pos), Without<Flying>>,
+    fixtures: Query<(Entity, &Action)>,
     mut flying: Query<(Entity, &mut Flying, &mut Pos)>,
 ) {
     let turn = run.turn();
@@ -325,7 +328,9 @@ pub fn fly(
         let share = piece.at.min(1.0);
         let high = match piece.lands {
             Lands::InTheHands => 34.0,
-            Lands::In(_) | Lands::InTheStores => 16.0,
+            Lands::In(_) => 16.0,
+            // Over the edge of the crate, but not past the face of whoever stands behind it.
+            Lands::InTheStores { .. } => 9.0,
         };
         let arc = (share * std::f32::consts::PI).sin() * high;
         *pos = Pos {
@@ -350,12 +355,20 @@ pub fn fly(
                 spray(&mut commands, &art, at, Layer::Train, brass, 12);
                 flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 110.0, 1.4, 0.2);
             }
-            Lands::InTheStores => {
+            Lands::InTheStores { is_last } => {
                 if let Some(stock) = run.stock(piece.loot) {
                     *stock += 1;
                 }
-                cues.write(By(Cue::Unloads, piece.pitch));
-                effects.jolt(0.8);
+                cues.write(By(Cue::Stowed(Stuff::of(piece.loot)), piece.pitch));
+                effects.jolt(if is_last { 1.6 } else { 0.6 });
+                settle(&mut commands, &art, piece.loot, at);
+                if is_last {
+                    cues.write(by(Cue::Emptied));
+                }
+                for (entity, _) in fixtures.iter().filter(|(_, it)| **it == Action::Stores) {
+                    let trembles = Trembles(if is_last { 0.24 } else { 0.14 });
+                    commands.entity(entity).insert(trembles);
+                }
             }
             Lands::In(Mouth::Fire) => {
                 run.stoke(piece.loot == Loot::Coal);
@@ -408,6 +421,24 @@ pub fn fly(
         }
     }
     run.turn_to(turn);
+}
+
+/// What has landed in the crate hops once and lies there for a moment, until the next ones cover it.
+fn settle(commands: &mut Commands, art: &Art, loot: Loot, at: Pos) {
+    commands.spawn((
+        crate::InRun,
+        art.sprite(loot_look(loot)),
+        Particle {
+            drift: Vec2::ZERO,
+            rise: 45.0,
+            gravity: 700.0,
+            left: 0.34,
+        },
+        Settles(at.height),
+        at,
+        Layer::Train,
+        Nudge(1.3),
+    ));
 }
 
 /// Whoever stands closest to a place.

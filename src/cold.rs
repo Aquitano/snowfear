@@ -1,6 +1,6 @@
 //! What the weather does to the player.
 
-use bevy::prelude::*;
+use bevy::{math::ops, prelude::*};
 
 use crate::{
     country::chill,
@@ -15,6 +15,7 @@ use crate::{
     run::{Ending, Journey, Run, Toll},
     sky::daylight,
     sound::{By, Cue, by},
+    station,
     train::{CARS, Compartment, car_at},
 };
 
@@ -133,7 +134,7 @@ pub fn feel_the_cold(
         _ => 1.0,
     };
     let only_if = |holds: bool, factor: f32| if holds { factor } else { 1.0 };
-    let shields = LINED_COLD.powi(run.count(Perk::Coat) as i32)
+    let shields = ops::powf(LINED_COLD, f32::from(run.count(Perk::Coat) as u8))
         * only_if(run.has_made(Recipe::Coat), COAT_COLD)
         * only_if(run.me.tin > 0.0, TIN_COLD)
         * only_if(run.me.is_wounded, WOUND_CHILLS);
@@ -181,7 +182,8 @@ pub fn feel_the_cold(
             .iter()
             .filter(|(fire, warms)| fire.tile.distance(pos.tile) < warms.reach)
             .map(|(_, warms)| warms.per_second)
-            .max_by(f32::total_cmp);
+            .max_by(f32::total_cmp)
+            .or_else(|| station::warmth(&run, &ground, pos.tile));
         exposure.air = match by_a_fire {
             Some(_) => Air::ByAFire,
             None if is_sheltered => Air::Sheltered,

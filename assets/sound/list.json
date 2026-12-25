@@ -118,7 +118,7 @@
     "flesh_3.flac"
    ],
    "loop": false,
-   "volume": 0.243,
+   "volume": 0.4,
    "heard": "A round or an edge goes into a body: a dull slap, a wet tear."
   },
   {
@@ -259,16 +259,112 @@
   },
   {
    "sound": {
-    "Cue": "Unloads"
+    "Cue": {
+     "Bagged": "Coal"
+    }
    },
-   "name": "unloads",
+   "name": "bagged_coal",
    "files": [
-    "unloads_1.flac",
-    "unloads_2.flac"
+    "bagged_coal_1.flac",
+    "bagged_coal_2.flac",
+    "bagged_coal_3.flac"
    ],
    "loop": false,
-   "volume": 0.525,
-   "heard": "A piece goes from the bag into the crate: wood on wood, with a short note that climbs."
+   "volume": 0.229,
+   "heard": "Coal goes into the bag: a dull knock in canvas, one step higher with each piece."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Bagged": "Wood"
+    }
+   },
+   "name": "bagged_wood",
+   "files": [
+    "bagged_wood_1.flac",
+    "bagged_wood_2.flac",
+    "bagged_wood_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.234,
+   "heard": "Wood goes into the bag: a soft clack in canvas, one step higher with each piece."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Bagged": "Iron"
+    }
+   },
+   "name": "bagged_iron",
+   "files": [
+    "bagged_iron_1.flac",
+    "bagged_iron_2.flac",
+    "bagged_iron_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.188,
+   "heard": "Scrap goes into the bag: a small clink in canvas, one step higher with each piece."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Stowed": "Coal"
+    }
+   },
+   "name": "stowed_coal",
+   "files": [
+    "stowed_coal_1.flac",
+    "stowed_coal_2.flac",
+    "stowed_coal_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.749,
+   "heard": "Coal lands in the store crate: a dull knock that is gone at once, on the note of its turn."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Stowed": "Wood"
+    }
+   },
+   "name": "stowed_wood",
+   "files": [
+    "stowed_wood_1.flac",
+    "stowed_wood_2.flac",
+    "stowed_wood_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.544,
+   "heard": "Wood lands in the store crate: a hollow clack, on the note of its turn."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Stowed": "Iron"
+    }
+   },
+   "name": "stowed_iron",
+   "files": [
+    "stowed_iron_1.flac",
+    "stowed_iron_2.flac",
+    "stowed_iron_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.553,
+   "heard": "Scrap lands in the store crate: a thin clink that touches twice, on the note of its turn."
+  },
+  {
+   "sound": {
+    "Cue": "Emptied"
+   },
+   "name": "emptied",
+   "files": [
+    "emptied_1.flac",
+    "emptied_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.51,
+   "heard": "The bag is empty: a beat later the crate settles with a low wooden chord, and the climbing notes are home."
   },
   {
    "sound": {
@@ -427,6 +523,30 @@
    "loop": false,
    "volume": 1.032,
    "heard": "A whole car thaws: the ice bursts with a bang, slabs break off, splinters rain down, warm air hisses."
+  },
+  {
+   "sound": {
+    "Cue": "IceCracks"
+   },
+   "name": "ice_cracks",
+   "files": [
+    "far_ice_1.flac"
+   ],
+   "loop": false,
+   "volume": 1.4,
+   "heard": "The ice of the lake gives a little, right under the feet."
+  },
+  {
+   "sound": {
+    "Cue": "Bell"
+   },
+   "name": "bell",
+   "files": [
+    "bell_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.8,
+   "heard": "A cracked village bell: a hard stroke, and a tone that beats and hangs in the cold air."
   },
   {
    "sound": {
@@ -842,6 +962,45 @@
    "loop": false,
    "volume": 0.5,
    "heard": "The needle of the gauge drops by one mark: a dry tick, like ice on glass."
+  },
+  {
+   "sound": {
+    "Cue": "Counts"
+   },
+   "name": "counts",
+   "files": [
+    "counts_1.flac",
+    "counts_2.flac",
+    "counts_3.flac",
+    "counts_4.flac"
+   ],
+   "loop": false,
+   "volume": 0.877,
+   "heard": "A counter in a tin box: one dry click. They come faster the nearer it is."
+  },
+  {
+   "sound": {
+    "Cue": "Alarm"
+   },
+   "name": "alarm",
+   "files": [
+    "alarm_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.188,
+   "heard": "A tired horn in a long corridor, one call."
+  },
+  {
+   "sound": {
+    "Cue": "PowerDies"
+   },
+   "name": "power_dies",
+   "files": [
+    "power_dies_1.flac"
+   ],
+   "loop": false,
+   "volume": 1.37,
+   "heard": "The power goes: a deep blow, a hum that sinks, relays that fall."
   },
   {
    "sound": {

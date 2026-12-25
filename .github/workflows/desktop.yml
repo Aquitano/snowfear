@@ -1,0 +1,63 @@
+# The game for Windows and for a Mac, for friends without a compiler. It runs for every tag that
+# starts with v. Two people can only play together with the two files of the same run.
+name: desktop
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          - { os: windows-latest, name: windows, flags: "-C target-feature=+crt-static" }
+          - { os: macos-latest, name: mac, flags: "" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUSTFLAGS: ${{ matrix.flags }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked
+      - name: Pack for Windows
+        if: matrix.name == 'windows'
+        run: mkdir out && cp target/release/snowfear.exe out/Snowfear.exe
+      - name: Pack for a Mac
+        if: matrix.name == 'mac'
+        run: |
+          app=Snowfear.app/Contents
+          mkdir -p out $app/MacOS
+          cp target/release/snowfear $app/MacOS/
+          cat > $app/Info.plist <<'PLIST'
+          <?xml version="1.0" encoding="UTF-8"?>
+          <plist version="1.0"><dict>
+            <key>CFBundleName</key><string>Snowfear</string>
+            <key>CFBundleIdentifier</key><string>game.snowfear</string>
+            <key>CFBundleExecutable</key><string>snowfear</string>
+            <key>CFBundlePackageType</key><string>APPL</string>
+            <key>NSHighResolutionCapable</key><true/>
+          </dict></plist>
+          PLIST
+          codesign --force --sign - Snowfear.app
+          ditto -c -k --keepParent Snowfear.app out/Snowfear-mac.zip
+      - uses: actions/upload-artifact@v7
+        with: { name: "${{ matrix.name }}", path: out }
+      - name: Play at random and write down what the world was like
+        run: |
+          cargo test --release --locked two_computers_stay_in_the_same_world -- --nocapture | tee log.txt
+          grep '^world' log.txt | sort > worlds-${{ matrix.name }}.txt
+      - uses: actions/upload-artifact@v7
+        with: { name: "worlds-${{ matrix.name }}", path: "worlds-*.txt" }
+  same-world:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { pattern: "worlds-*", merge-multiple: true }
+      - run: test -s worlds-mac.txt && diff worlds-windows.txt worlds-mac.txt && echo "The same worlds"

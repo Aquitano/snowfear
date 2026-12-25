@@ -1,6 +1,6 @@
 //! What comes in the dark while the train runs. None of it is announced.
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
     art::{
@@ -8,7 +8,7 @@ use crate::{
         creatures::{Act, Creature, Creatures},
         models::FLOOR,
     },
-    effects::{Effects, Say, spray},
+    effects::{Effects, STRUCK, Say, spray},
     furnish::walkable_near,
     iso::{Layer, Nudge, Pos, by_place},
     lamps::Soft,
@@ -238,7 +238,11 @@ pub fn knock(
     for (entity, mut face, mut pos, mut sprite, mut anchor) in in_order {
         face.since_knock += dt;
         let look = face.look(&creatures);
-        art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
+        let color = match face.left {
+            Some(_) => STRUCK,
+            None => Color::WHITE,
+        };
+        art.repaint(look, color, &mut sprite, &mut anchor);
         if let Some(left) = &mut face.left {
             *left -= dt;
             if *left <= 0.0 {
@@ -287,7 +291,7 @@ pub fn knock(
         face.wait -= dt;
         // It leans against the glass with every knock.
         let leans = (face.wait / (KNOCKS_EVERY * face.slow)).clamp(0.0, 1.0);
-        pos.tile.x = -BEHIND + 0.2 * leans.powi(6);
+        pos.tile.x = -BEHIND + 0.2 * ops::powf(leans, 6.0);
         if face.wait > 0.0 {
             continue;
         }

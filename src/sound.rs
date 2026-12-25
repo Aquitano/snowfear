@@ -22,7 +22,7 @@ use crate::{
     iso::Pos,
     journey::Motion,
     own::Own,
-    run::{Run, Screen},
+    run::{Loot, Run, Screen},
     sky::daylight,
     strangers::Stranger,
     train::TRAIN_WIDTH,
@@ -53,12 +53,20 @@ pub enum Cue {
     /// Over them: a note that is one step higher with each piece, and a chord.
     Part(Pace),
     Built,
-    /// A piece that goes from the bag into the crate. It climbs with `note`, like the ones above.
-    Unloads,
+    /// A piece that goes into the bag, and one from the bag into the crate. They climb with `note`,
+    /// like the ones above.
+    Bagged(Stuff),
+    Stowed(Stuff),
+    /// The last piece out of the bag is in, and the notes come home.
+    Emptied,
     /// The blow of a piece that lands in a radiator, in place of `DroppedIn`.
     RadiatorFills,
     /// A whole car thaws.
     IceBreaks,
+    /// The ice of a lake under somebody.
+    IceCracks,
+    /// The bell of a village.
+    Bell,
     /// Sitting down to rest.
     Rests,
     /// The press.
@@ -125,6 +133,11 @@ pub enum Cue {
     ColdFireBreaks,
     /// The warmth gauge, when something aboard takes the warmth.
     Ticks,
+    /// Something that counts what nobody sees. The faster, the nearer.
+    Counts,
+    /// The horn in the station, and the moment before.
+    Alarm,
+    PowerDies,
     GlassBreaks,
     /// The other train, a long way off, closer, and beside this one.
     HornFar,
@@ -148,11 +161,31 @@ pub enum Pace {
     Last,
 }
 
+/// What a piece sounds like, whatever it is for.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize)]
+pub enum Stuff {
+    Coal,
+    Wood,
+    Iron,
+}
+
+impl Stuff {
+    pub fn of(loot: Loot) -> Self {
+        match loot {
+            Loot::Coal => Stuff::Coal,
+            Loot::Wood => Stuff::Wood,
+            _ => Stuff::Iron,
+        }
+    }
+}
+
+/// The most notes there are in a row, three octaves.
+pub const HIGHEST: u32 = 15;
+
 /// How high the note of a piece is, counted from 1, of so many. Five notes to an octave, so that any
 /// of them fit together while they ring. A long row starts again from below, in equal parts.
 pub fn note(piece: u32, of: u32) -> f32 {
     const STEPS: [u32; 5] = [0, 2, 5, 7, 9];
-    const HIGHEST: u32 = 15;
     let row = of.max(1).div_ceil(of.max(1).div_ceil(HIGHEST));
     let step = piece.saturating_sub(1) % row;
     let half_tones = 12 * (step / 5) + STEPS[step as usize % 5];
