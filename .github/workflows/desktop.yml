@@ -4,6 +4,9 @@ name: desktop
 on:
   push:
     tags: ["v*"]
+    # A tag can only read the caches of main, so main builds once whenever the dependencies change.
+    branches: [main]
+    paths: [Cargo.lock, Cargo.toml, .cargo/config.toml, .github/workflows/desktop.yml]
 permissions:
   contents: read
 jobs:
@@ -22,10 +25,14 @@ jobs:
         shell: bash
     env:
       RUSTFLAGS: ${{ matrix.flags }}
+      # The settings in Cargo.toml take three times as long to build the game, for about a tenth more speed.
+      CARGO_PROFILE_RELEASE_LTO: "false"
+      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
       - uses: Swatinem/rust-cache@v2
+        with: { save-if: "${{ github.ref_type == 'branch' }}" }
       - run: cargo build --release --locked
       - name: Pack for Windows
         if: matrix.name == 'windows'
@@ -66,6 +73,7 @@ jobs:
         with: { pattern: "worlds-*", merge-multiple: true }
       - run: test -s worlds-mac.txt && diff worlds-windows.txt worlds-mac.txt && echo "The same worlds"
   release:
+    if: github.ref_type == 'tag'
     needs: [build, same-world]
     runs-on: ubuntu-latest
     permissions:
