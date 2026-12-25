@@ -6,32 +6,50 @@ These notes give away the whole prototype. Play one round first.
 
 1. In the night the other train thunders past, and its wind tears the fire out of the stove. That takes 12 seconds, once for each time the page is loaded, and ESC jumps to its end. Then the train stands dead in the dark. The first coal wakes it: lamps, then warmth, then the wheels. It rolls out into the morning.
 2. At a stop you go out until the cold drives you back, warm up aboard and go out again. The left button breaks things open blow by blow, and every blow throws out a piece.
-3. At home the bag empties itself into the stores. E opens the page with everything there is to make. A click on a machine hangs it on the pointer, a click on a weapon or part lays its blueprint on the bench. Holding the left button on a blueprint throws the pieces in. The workbench comes first, then the gun, the cartridge press and the gun vice. The door to car 2 is a blueprint too.
-4. You pick one of two stops at the route table. On the ride you keep the fire going, shut the windows that the wind throws open, and decide how far to open the regulator.
-5. On the second ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then a strip at the top shows how close it is. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
-6. It has three cars. On the last one stands the driver. Whoever kills him has won the round.
+3. At home the bag empties itself into the stores. E opens BUILD, with only what one puts up with one's own hands: workbench, stool, table, and what one has found. E with the pointer on such a thing lifts it to put it somewhere else. A click on a station opens the page of that station with only its own recipes, and a click there lays the thing out on it. Holding the left button throws the pieces in. The workbench comes first, then the first gun.
+4. All doors in the train stand open. Behind the first car it is colder than outside. One runs in for a crate of coal, or to fill the radiator on the far wall, and back to the stove. Once a radiator is full the ice breaks, the car thaws and hands over its prize, and from then on it eats a part of the fire until it is switched off at the board beside the stove. See "The four cars".
+5. You pick one of two stops at the route table. On the ride you keep the fire going, shut the windows that the wind throws open, and decide how far to open the regulator.
+6. On the second ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then a strip at the top shows how close it is. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
+7. It has three cars. On the last one stands the driver. Whoever kills him has won the round.
 
 Whoever dies or wins drives the other train in the next round, with the same face and the last gun. Each win makes that train stronger.
+
+## The four cars
+
+| Car | Cold, warmth a second | Its radiator takes | Comes out of the ice | What works there while it is warm |
+| --- | --- | --- | --- | --- |
+| Living car | - | - | - | Stove. Workbench: first gun, sharp bar, flares, rivets (1 scrap for 3 rounds) |
+| Infirmary | 5 | 8 wood, 6 scrap | Ember tin | Sickbed: closes a wound in 1.2 s and gives 18 warmth a second on top. Whoever is killed gets up on it with half of their warmth, once per stop. Somebody who falls outside loses the bag. The cold is not cheated that way |
+| Armoury | 8 | 10 wood, 10 scrap | Padded coat | Gun vice: scattergun, longarm, parts. Press: 1 scrap for 8 rounds |
+| Foundry | 11 | 14 wood, 22 scrap | Drawing of the better boiler | Forge: organ gun, watchdog, better boiler |
+
+- Each cold car shows from its doorway what one gets there: its station under the ice, its prize under a lamp of its own colour, two crates with coal.
+- The cars are won one after the other, since the heat comes through the one before. One can walk into all of them from the beginning.
+- A radiator hangs five tiles behind the door and takes a piece every 0.4 s out of the stores. So the first one costs about 45 warmth in one go, the second one about 90 without the tin, and nobody fills the third one in one go without tin and coat.
+- With the bang two thirds of the ice are left. The radiator warms whoever stands beside it at once, the car itself after about 13 s.
+- A car that is switched on costs 0.3 of the fire with its lamps, with the better boiler 0.15. With the pointer on its switch the board says that in pieces of coal for a ride: 1.2 at the normal notch, half of it with the better boiler. It thaws in 20 s and freezes in 40 s. A station stands still from the moment its car is switched off or the fire goes out, and until the last ice is gone. It says why.
+- Nothing can be put up in a cold car.
+- In the Foundry something stands in the ice against the far wall, right beside the radiator one has to fill, and one sees it from the door. The bang wakes it. It stands still for 3 more seconds, because whoever has just filled the radiator has their back to it. A blow wakes it at once.
+- The ticket in the corner shows the next car whenever nothing is laid out.
 
 ## Numbers
 
 | Thing | Value |
 | --- | --- |
-| Coal at the start | 6 |
-| One coal | 15 s of fire at normal, one wood 5 s. The stove holds 50 s, the better stove 110 s |
+| Coal at the start | 8 |
+| One coal | 15 s of fire at normal, one wood 5 s. The stove holds 50 s, with the better boiler 110 s |
 | Coal dust | The first scraping takes 2.2 s and gives one coal. Each further one takes twice as long, at most 12 s, until real coal comes aboard |
 | Regulator | Low burns half and drives at 0.55. Full burns 2.3 times as much and drives at 1.9 |
 | Boiler at full | Too hot after about 14 s, about to burst after 21 s, bursts after 26 s. It cools in 11 s |
 | Burst | Half the fire is gone, the nearest machine turns back into half a blueprint, whoever stands close loses up to 38 warmth |
-| Fire at a stop | Burns at 0.2 of the usual, so a full stove lasts 250 s |
+| Fire at a stop | Burns at 0.3 of the usual, so a full stove lasts 167 s, and 128 s with one warm car |
 | Open window | Twice on a ride without the other train, after about 18 and 38 s. The fire burns twice as fast until somebody holds the left button there for 0.8 s |
-| Car 2 and 3 | Heating costs 0.2 and lamps 0.12 of the fire each |
-| Cold outside | 1.3 of 100 warmth per second, so 77 s. More at night and in a storm. The fur coat takes a quarter off, the ember tin halves it for the first 25 s |
+| Cold outside | 1.3 of 100 warmth per second, so 77 s. More at night and in a storm. The padded coat takes a third off, and a fifth of every blow. The ember tin halves it for 25 s, also in the cold cars, and fills up in any warm car |
 | Colder country | The first three stops are gentle. From the fourth on the open takes 1.3 times as much, 0.3 more with each stop and up to 0.3 more in the wind of a place, at most three times. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
 | Crowd | From the fourth stop on, a budget of 7 plus 5 for each hard stop, at most 34, spent on one of five mixtures. The brute can come from the fifth |
 | Noise | After 25 s outside at a hard stop, and every 15 s after that, a few more come with a roar, always from outside the picture. Where there is no such place, none come that time. Time aboard does not count |
 | Loot at a hard stop | Within 9 tiles of the door a third is left. Further than 14 tiles there are up to 3 pieces more. Lockers stay whole |
-| Second gun | The drawing for the scattergun or the longarm lies in the nearest locker of the first stop. At each hard stop the furthest locker has another one |
+| Second gun | The scattergun can be made as soon as the Armoury is won. The drawing of the longarm lies in the furthest locker of the first hard stop |
 | Ride at normal | 60 s, the first one about 20 s |
 | Day | Starts at 9:00. The clock waits before 16:24 until the second stop is over. Dusk at 16:12, night at 17:24, sunrise at 7:48. Rides pass twice as fast at night |
 | First creature | Warns for 0.7 s at the first stop and steps back after a hit |
@@ -45,7 +63,7 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Scattergun | All of its force up to 2 tiles, a fifth from 4 tiles on. Loading takes 1.9 s for two shots |
 | Watchdog | Sees 8 tiles, only in the half it faces. Dots on the floor show it while you place it, R turns it. Every shot is one of your rounds |
 | Bag | 10 pieces. The plate beside the warmth says when they slow you down |
-| Door to car 2, car 3 | 8 wood and 6 scrap, 14 wood and 14 scrap |
+| Prices | Scattergun 6 wood, 10 scrap. Longarm 8 and 12. Organ gun 8 and 26. Better boiler 6 and 18. Watchdog 4 and 16 |
 | Other train | Not before the second stop with a gun, the fourth without. After a meeting it rests for 3 rides, after losing you for 2 |
 | Flare | Strangers stay 4.4 tiles away while it burns |
 
@@ -69,11 +87,10 @@ After the third stop something always gets in, and later about one time in three
 - From the third ride on, faces can come to the windows. Hit them before the fourth knock.
 - In a tunnel something with your face can stand in the train. It moves only while you look away.
 - From the third stop on, a stop can have a queue. They wait until somebody comes too close.
-- Car 3 is not empty. What waits there stands still for the first 3 seconds while somebody looks at it.
 
 ## For testing
 
-2 on the title page starts after four stops with a gun, all benches and two cars open. 3 starts with better weapons on a ride on which the other train is already near.
+2 on the title page starts after four stops with the first gun and the Infirmary won, and with enough in the stores for the radiator of the Armoury. 3 starts with the Armoury won too, scattergun, tin and coat, on a ride on which the other train is already near.
 
 On the desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` sets what the last round left: version, rounds, wins, face, gun, best level. In the browser it is kept in the local storage of the page.
 
@@ -83,6 +100,8 @@ On the desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` sets what the last round left: v
 - Do they go back in to warm up and out again, or leave after one trip?
 - Do they open the fire to full on purpose, and do they turn it down in time?
 - Do they throw a flare at a later stop without being told?
+- Do they run into a cold car on their own, and do they come back in time?
+- Do they switch a car off before a long stop, and do they miss what it gave?
 - What do they lay out first, and do they find out alone how to put up what they have found?
 - Do they ever fire a shot when they wanted to work, or the other way round?
 - Do they shut the window, or do they shovel against it?
