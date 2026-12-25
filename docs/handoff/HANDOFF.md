@@ -1,23 +1,24 @@
-# Snowfear handoff, 2026-12-25 16:00
+# Snowfear handoff, 2026-12-25 evening
 
-Read this first, then `round2.md` and `decisions.md` beside it.
+Read this first, then `round3.md`, `round2.md` and `decisions.md` beside it.
 
 ## Where it stands
-Round 2 (`round2.md`, Thomas's 13 points nearly in his words) is built and merged on `proto/merged`: interface, sounds, walls, four cars that heat wins, stops with visitors, short rides with rest, and two players again. Two fresh agents reviewed it, one the game and one the part for two, and what they found is fixed. 142 tests pass, clippy is clean. GPT Sol was meant to review the part for two, but the limit was used up, so Opus did.
+Round 3 (`round3.md`) is merged on `proto/merged`: four more stops with an idea of their own, the station with a reward that exists only there, three more anomalies, hits that are seen and felt, a bag that empties with a sound for each thing, and a debug build with a page for trying everything out. How each of them plays is in `docs/playtest.md`.
 
-Played in a browser with the mouse: opening, first coal, a stop, bag and crate, BUILD, route, fire dying under way, winning the Armoury, a whole rest. Two real windows on one machine met by code, stoked and walked.
+Two fresh agents reviewed it (Opus, because the limit of GPT Sol was used up), one the new places and the lockstep, one combat, pages and builds. What they found is fixed. They did not see the last anomaly (`src/lying_fire.rs`), which came after.
 
-Measured with bots (`cargo test how_the_bots`, `how_hard`, `cars_eat`, each with `-- --ignored --nocapture`): the numbers are in `docs/playtest.md`.
+`.github/workflows/desktop.yml` builds the game for Windows and for Macs with Apple chips on every tag that starts with v, and compares the worlds that both compute. On this Linux machine cargo-zigbuild builds the Windows version too: `mise x zig@0.17.1 github:rust-cross/cargo-zigbuild@0.25.1 -- cargo-zigbuild zigbuild --release --target x86_64-pc-windows-gnu`.
 
 ## Next steps
-1. Thomas plays it, alone in `dist/snowfear.html`, with a friend in the desktop version.
-2. He decides on `tailcat-rust` (in place of `tailcat`, which brought about thirty known alerts): it is days old and by somebody unknown, but clean as far as we looked. Its version is pinned.
+1. Thomas plays it with friends. A round is for two.
+2. Balance of everything new: only tests and short looks so far, nobody has played it for long.
 3. Not decided: how the intro becomes better still, and whether E stays for building.
 
 ## Working on it
     mise trust && mise install
     mise run play      # desktop
     mise run web       # dist/snowfear.html, 5 minutes
+    mise run play-debug, web-debug   # with the page for trying things out: T
     mise run check     # formatting, lints, tests
 
 For looking at things use `tools/fastweb.sh` (half a minute once it is warm) and `tools/live.mjs`, which is explained at its top. `tools/shoot.sh` plays the desktop version and needs a Docker image that is not in the repository.
@@ -25,7 +26,6 @@ For looking at things use `tools/fastweb.sh` (half a minute once it is warm) and
 Other branches on GitHub: `exp/wreck` and `exp/trust` (experiments), `art/people-paint` (the finer pictures).
 
 ## Found in review and left alone
-- Keys 2 and 3 on the title start test rounds, and those count too. The tests use them.
 - Below about 10 frames a second a second quick click can get lost.
 - Stains in the train stay for the whole round and are not capped.
 
