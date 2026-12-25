@@ -350,6 +350,8 @@ fn press_of(name: &str) -> Option<Physical> {
         "1" => KeyCode::Digit1,
         "2" => KeyCode::Digit2,
         "3" => KeyCode::Digit3,
+        "-" => KeyCode::Minus,
+        "+" => KeyCode::Equal,
         _ => return None,
     };
     Some(Physical::Key(key))

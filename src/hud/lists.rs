@@ -56,6 +56,7 @@ const KEYS: [&[(&[&str], &str)]; 2] = [
         (&["R"], "Load, or turn"),
         (&["F"], "Throw a flare"),
         (&["M"], "Sound on or off"),
+        (&["-", "+"], "Cursor size"),
         (&["ESC"], "Pause"),
     ],
 ];

@@ -4,11 +4,13 @@
 use std::collections::HashMap;
 
 use bevy::{
+    asset::RenderAssetUsages,
     ecs::query::Allow,
     input::InputSystems,
     prelude::*,
+    render::render_resource::{Extent3d, TextureDimension, TextureFormat},
     sprite::Anchor,
-    window::{CursorIcon, PrimaryWindow, SystemCursorIcon},
+    window::{CursorIcon, CustomCursor, CustomCursorImage, PrimaryWindow},
 };
 
 use crate::{
@@ -43,6 +45,21 @@ const CALLS: Color = Color::srgb(1.9, 1.0, 0.35);
 #[derive(Resource, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Cursor(pub Option<[i16; 2]>);
 
+/// Size of the crosshair shown while playing. The system crosshair is too small on some Windows
+/// setups, so this uses a cursor image that we can make larger on demand.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub enum CursorSize {
+    #[default]
+    Small,
+    Large,
+}
+
+#[derive(Resource)]
+struct CursorImages {
+    small: Handle<Image>,
+    large: Handle<Image>,
+}
+
 const PARTS: f32 = 8.0;
 
 impl Cursor {
@@ -75,12 +92,13 @@ pub struct MousePlugin;
 
 impl Plugin for MousePlugin {
     fn build(&self, app: &mut App) {
+        app.init_resource::<CursorSize>();
         app.add_systems(Startup, spawn_mark)
             .add_systems(
                 PreUpdate,
                 read_cursor.after(InputSystems).after(read_pointer),
             )
-            .add_systems(Update, mark.after(run_steps));
+            .add_systems(Update, (resize_cursor, mark.after(run_steps)).chain());
     }
 }
 
@@ -188,9 +206,19 @@ fn hit(
 #[derive(Component)]
 struct Mark;
 
-fn spawn_mark(mut commands: Commands, window: Single<Entity, With<PrimaryWindow>>) {
-    let cross = CursorIcon::System(SystemCursorIcon::Crosshair);
-    commands.entity(*window).insert(cross);
+fn spawn_mark(
+    mut commands: Commands,
+    mut images: ResMut<Assets<Image>>,
+    window: Single<Entity, With<PrimaryWindow>>,
+) {
+    let cursors = CursorImages {
+        small: images.add(crosshair(32)),
+        large: images.add(crosshair(64)),
+    };
+    commands
+        .entity(*window)
+        .insert(cursor_icon(&cursors, CursorSize::Small));
+    commands.insert_resource(cursors);
     commands.spawn((
         Mark,
         Sprite::default(),
@@ -198,6 +226,70 @@ fn spawn_mark(mut commands: Commands, window: Single<Entity, With<PrimaryWindow>
         Layer::TrainFront,
         Visibility::Hidden,
     ));
+}
+
+fn cursor_icon(images: &CursorImages, size: CursorSize) -> CursorIcon {
+    let (handle, hotspot) = match size {
+        CursorSize::Small => (&images.small, 16),
+        CursorSize::Large => (&images.large, 32),
+    };
+    CursorIcon::Custom(CustomCursor::Image(CustomCursorImage {
+        handle: handle.clone(),
+        hotspot: (hotspot, hotspot),
+        ..default()
+    }))
+}
+
+fn crosshair(size: u32) -> Image {
+    let center = size / 2;
+    let mut pixels = vec![0; (size * size * 4) as usize];
+    for y in 0..size {
+        for x in 0..size {
+            let dx = x.abs_diff(center);
+            let dy = y.abs_diff(center);
+            let arm =
+                (3 <= dx && dx < center - 1 && dy <= 2) || (3 <= dy && dy < center - 1 && dx <= 2);
+            let core =
+                (3 <= dx && dx < center - 1 && dy == 0) || (3 <= dy && dy < center - 1 && dx == 0);
+            let pixel = ((y * size + x) * 4) as usize;
+            if core {
+                pixels[pixel..pixel + 4].copy_from_slice(&[245, 239, 215, 255]);
+            } else if arm {
+                pixels[pixel..pixel + 4].copy_from_slice(&[12, 14, 19, 255]);
+            }
+        }
+    }
+    Image::new(
+        Extent3d {
+            width: size,
+            height: size,
+            depth_or_array_layers: 1,
+        },
+        TextureDimension::D2,
+        pixels,
+        TextureFormat::Rgba8UnormSrgb,
+        RenderAssetUsages::default(),
+    )
+}
+
+fn resize_cursor(
+    keys: Res<ButtonInput<KeyCode>>,
+    images: Res<CursorImages>,
+    mut size: ResMut<CursorSize>,
+    mut cursor: Single<&mut CursorIcon, With<PrimaryWindow>>,
+) {
+    let wanted = if keys.just_pressed(KeyCode::Equal) || keys.just_pressed(KeyCode::BracketRight) {
+        CursorSize::Large
+    } else if keys.just_pressed(KeyCode::Minus) || keys.just_pressed(KeyCode::BracketLeft) {
+        CursorSize::Small
+    } else {
+        return;
+    };
+    if *size == wanted {
+        return;
+    }
+    *size = wanted;
+    **cursor = cursor_icon(&images, wanted);
 }
 
 fn mark(

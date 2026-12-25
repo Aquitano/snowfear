@@ -28,6 +28,8 @@ struct Lighting {
     map: vec4<f32>,
     // Canvas centre, and the way on the screen to where a blow came from. Its length is its force.
     camera: vec4<f32>,
+    // How close the player is to running out of warmth.
+    danger: vec4<f32>,
     // Canvas width and height, cold, fade.
     canvas: vec4<f32>,
     // Number of lights, seconds, number of figures.
@@ -86,7 +88,7 @@ const FIGURE_SIDE: i32 = 32;
 const BEAM: i32 = 24;
 const INDOORS: f32 = 1.0;
 // How far a hard blow runs in from the edges, away from where it came from and towards it, in pixels.
-const BLEEDS: vec2<f32> = vec2<f32>(4.0, 64.0);
+const BLEEDS: vec2<f32> = vec2<f32>(4.0, 76.0);
 const BLOOD: vec3<f32> = vec3<f32>(0.4, 0.016, 0.012);
 const THROUGH_WINDOWS: f32 = 2.0;
 
@@ -249,7 +251,24 @@ fn wound(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     let blow = lighting.camera.zw;
     let force = length(blow);
     if force < 0.02 {
-        return color;
+        let warning = lighting.danger.x;
+        if warning <= 0.0 {
+            return color;
+        }
+        let size = lighting.canvas.xy;
+        let beside = min(pixel, size - 1.0 - pixel);
+        let reach = 8.0 + warning * 30.0;
+        let deep = 1.0 - min(beside.x, beside.y) / reach;
+        if deep <= 0.0 {
+            return color;
+        }
+        let at = vec2<i32>(pixel) % 2;
+        let dots = f32((at.x * 2 + at.y * 3) % 4) / 4.0;
+        let pulse = 0.82 + 0.18 * sin(lighting.count.y * 7.0);
+        let alpha = min(floor(deep * 3.0 + dots) / 3.0, 1.0)
+            * (0.28 + 0.48 * warning)
+            * pulse;
+        return mix(color, BLOOD, alpha);
     }
     let size = lighting.canvas.xy;
     let side = 0.5 + 0.5 * dot(normalize(pixel + 0.5 - size / 2.0), blow / force);
@@ -261,7 +280,21 @@ fn wound(color: vec3<f32>, pixel: vec2<f32>) -> vec3<f32> {
     }
     let at = vec2<i32>(pixel) % 2;
     let dots = f32((at.x * 2 + at.y * 3) % 4) / 4.0;
-    return mix(color, BLOOD, min(floor(deep * 3.0 + dots) / 3.0, 1.0) * 0.8);
+    let hit = min(floor(deep * 3.0 + dots) / 3.0, 1.0) * 0.95;
+    let warning = lighting.danger.x;
+    if warning <= 0.0 {
+        return mix(color, BLOOD, hit);
+    }
+    let low_reach = 8.0 + warning * 30.0;
+    let low_deep = 1.0 - min(beside.x, beside.y) / low_reach;
+    let pulse = 0.82 + 0.18 * sin(lighting.count.y * 7.0);
+    let low = max(
+        0.0,
+        min(floor(low_deep * 3.0 + dots) / 3.0, 1.0)
+            * (0.28 + 0.48 * warning)
+            * pulse,
+    );
+    return mix(color, BLOOD, max(hit, low));
 }
 
 // The colours go and the dark closes in with the slow beat of a heart. Whoever gets up sees warmth run
