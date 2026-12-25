@@ -14,6 +14,7 @@ use serde::Deserialize;
 use crate::{
     arms::Gun,
     cold::Warms,
+    feed::Feeding,
     flare::BurningFlare,
     ground::Ground,
     interact::Action,
@@ -47,12 +48,20 @@ pub enum Cue {
     Stoked,
     /// The fire takes the coal.
     FireFlares,
-    /// A piece that lands in something unfinished, and the last one of all.
+    /// The blow of a piece that lands in something unfinished, and the bang after the last one.
     DroppedIn,
     Boom,
-    /// Under them: a note that is one higher with each piece, and a chord.
-    Part,
+    /// Over them: a note that is one step higher with each piece, and a chord.
+    Part(Pace),
     Built,
+    /// A piece that goes from the bag into the crate. It climbs with `note`, like the ones above.
+    Unloads,
+    /// The blow of a piece that lands in a radiator, in place of `DroppedIn`.
+    RadiatorFills,
+    /// A whole car thaws.
+    IceBreaks,
+    /// Sitting down to rest.
+    Rests,
     /// The press.
     Stamps,
     /// Out into the snow, and back in.
@@ -119,6 +128,27 @@ pub enum Cue {
     /// The car lurches over a set of points.
     Lurch,
     Collapse,
+}
+
+/// How quickly the pieces come, and the last one of them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize)]
+pub enum Pace {
+    Calm,
+    Quick,
+    Hot,
+    Last,
+}
+
+/// How high the note of a piece is, counted from 1, of so many. Five notes to an octave, so that any
+/// of them fit together while they ring. A long row starts again from below, in equal parts.
+pub fn note(piece: u32, of: u32) -> f32 {
+    const STEPS: [u32; 5] = [0, 2, 5, 7, 9];
+    const HIGHEST: u32 = 15;
+    let row = of.max(1).div_ceil(of.max(1).div_ceil(HIGHEST));
+    let step = piece.saturating_sub(1) % row;
+    let half_tones = 12 * (step / 5) + STEPS[step as usize % 5];
+    // The recording is an octave above the lowest note.
+    2.0_f32.powf(half_tones as f32 / 12.0 - 1.0)
 }
 
 /// Something that the player does or that happens to them, and how high it sounds.
@@ -208,7 +238,7 @@ fn play(
     (volume, time): (Res<Volume>, Res<Time<Real>>),
     (screen, own, menu, opening): (Res<State<Screen>>, Res<Own>, Res<Menu>, Res<Opening>),
     (run, motion, ground): (Res<Run>, Res<Motion>, Res<Ground>),
-    (mood, focus, outlook): (Res<Mood>, Res<Focus>, Res<Outlook>),
+    (mood, focus, outlook, feeding): (Res<Mood>, Res<Focus>, Res<Outlook>, Res<Feeding>),
     (mut cues, mut cues_elsewhere): (MessageReader<By>, MessageReader<CueAt>),
     stove: Query<(&Pos, &Action)>,
     warm: Query<(&Pos, Has<BurningFlare>), With<Warms>>,
@@ -239,6 +269,8 @@ fn play(
         paused: menu.stops_the_world(),
         asleep: match screen.get() {
             Screen::Over => 0.7,
+            // Even the train is silent before the bang.
+            _ if feeding.waits_for_the_bang() => 1.0,
             _ => mood.fade,
         },
         aboard,
@@ -294,5 +326,23 @@ fn play(
     }
     for CueAt { cue, tile } in cues_elsewhere.read() {
         director.cue(*cue, *tile - at, 1.0, &mut speaker);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_piece_is_higher_than_the_last() {
+        for of in 1..=15 {
+            assert!(
+                (1..of).all(|piece| note(piece + 1, of) > note(piece, of)),
+                "{of}"
+            );
+        }
+        // 28 pieces are two rows of 14.
+        let falls = (1..28).filter(|&piece| note(piece + 1, 28) <= note(piece, 28));
+        assert_eq!(falls.collect::<Vec<_>>(), [14]);
     }
 }

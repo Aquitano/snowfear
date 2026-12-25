@@ -272,6 +272,19 @@
   },
   {
    "sound": {
+    "Cue": "Unloads"
+   },
+   "name": "unloads",
+   "files": [
+    "unloads_1.flac",
+    "unloads_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.525,
+   "heard": "A piece goes from the bag into the crate: wood on wood, with a short note that climbs."
+  },
+  {
+   "sound": {
     "Cue": "Found"
    },
    "name": "found",
@@ -317,20 +330,64 @@
     "dropped_in_3.flac"
    ],
    "loop": false,
-   "volume": 0.207,
-   "heard": "A piece drops into the frame: iron finds its place, a short knock with a note in it."
+   "volume": 0.456,
+   "heard": "The blow under the note: weight on boards, iron that finds its place."
   },
   {
    "sound": {
-    "Cue": "Part"
+    "Cue": {
+     "Part": "Calm"
+    }
    },
-   "name": "part",
+   "name": "part_calm",
    "files": [
-    "part_1.flac"
+    "part_calm_1.flac"
    ],
    "loop": false,
-   "volume": 0.24,
-   "heard": "Under a piece that drops in: a struck note, one higher for each piece."
+   "volume": 0.576,
+   "heard": "The note of a piece that drops in, over the blow: a struck bar of iron, one step higher for each piece."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Part": "Quick"
+    }
+   },
+   "name": "part_quick",
+   "files": [
+    "part_quick_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.663,
+   "heard": "The same bar once the pieces come quickly: brighter, and it rings longer."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Part": "Hot"
+    }
+   },
+   "name": "part_hot",
+   "files": [
+    "part_hot_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.686,
+   "heard": "The same at full speed: a low tone and a fifth ring with it."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Part": "Last"
+    }
+   },
+   "name": "part_last",
+   "files": [
+    "part_last_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.894,
+   "heard": "The last piece: struck, and stopped by a hand. Then a short hush."
   },
   {
    "sound": {
@@ -341,8 +398,8 @@
     "built_1.flac"
    ],
    "loop": false,
-   "volume": 0.5,
-   "heard": "Under the bang of the last piece: a chord that rings through the car."
+   "volume": 0.981,
+   "heard": "After the bang of the last piece: a wide chord runs up from the floor and rings on through the car."
   },
   {
    "sound": {
@@ -357,6 +414,32 @@
    "loop": false,
    "volume": 0.649,
    "heard": "The last piece: a sledge of iron, the floor drops, the whole car rings. It stands."
+  },
+  {
+   "sound": {
+    "Cue": "RadiatorFills"
+   },
+   "name": "radiator_fills",
+   "files": [
+    "radiator_fills_1.flac",
+    "radiator_fills_2.flac",
+    "radiator_fills_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.517,
+   "heard": "A piece goes into a radiator: a knock on iron ribs, and water runs inside."
+  },
+  {
+   "sound": {
+    "Cue": "IceBreaks"
+   },
+   "name": "ice_breaks",
+   "files": [
+    "ice_breaks_1.flac"
+   ],
+   "loop": false,
+   "volume": 1.032,
+   "heard": "A whole car thaws: the ice bursts with a bang, slabs break off, splinters rain down, warm air hisses."
   },
   {
    "sound": {
@@ -703,11 +786,13 @@
    },
    "name": "grabbed",
    "files": [
-    "grabbed_1.flac"
+    "grabbed_1.flac",
+    "grabbed_2.flac",
+    "grabbed_3.flac"
    ],
    "loop": false,
-   "volume": 0.386,
-   "heard": "Hands close on you: cloth tears tight, a growl at your ear."
+   "volume": 0.854,
+   "heard": "A dull blow against the body, and breath through the teeth. No voice."
   },
   {
    "sound": {
@@ -864,6 +949,18 @@
    "loop": false,
    "volume": 0.822,
    "heard": "Your own breath shakes."
+  },
+  {
+   "sound": {
+    "Cue": "Rests"
+   },
+   "name": "rests",
+   "files": [
+    "rests_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.206,
+   "heard": "You sit down: a coat, a board that gives, a long breath out."
   },
   {
    "sound": {

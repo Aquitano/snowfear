@@ -17,7 +17,7 @@ use crate::{
     rival::Radio,
     room::Item,
     run::{Loot, Run, Socket},
-    sound::{By, Cue, by},
+    sound::{By, Cue, Pace, by, note},
     strangers::{Breed, new_stranger, spawn_stranger},
     train::{Cost, Kind, TRAIN_WIDTH, car_start},
 };
@@ -28,8 +28,6 @@ const FASTEST: f32 = 0.085;
 
 /// Pieces without a break until everything about it is as strong as it gets.
 const HOT_AFTER: f32 = 9.0;
-/// A project with more pieces than this goes up in smaller steps.
-const NOTES: f32 = 14.0;
 
 /// Until what has been made is in the hands or has shown what it can do.
 const RESTS: f32 = 1.0;
@@ -99,6 +97,11 @@ impl Feeding {
             rests: self.rests,
             ..default()
         };
+    }
+
+    /// The last piece is in, and everything holds still.
+    pub fn waits_for_the_bang(&self) -> bool {
+        !self.done.is_empty()
     }
 
     /// The last piece has just been thrown, and the thing has its moment.
@@ -352,16 +355,23 @@ pub fn fly(
                 flash(&mut commands, at, glow, radius, power, 0.4);
             }
             Lands::In(Mouth::Socket(socket)) => {
-                if run.project(socket).is_none() {
+                let Some((cost, paid)) = run.project(socket) else {
                     // Somebody has broken it in the meantime.
                     if let Some(stock) = run.stock(piece.loot) {
                         *stock += 1;
                     }
                     continue;
-                }
+                };
                 let is_done = run.pay(socket, piece.loot);
-                cues.write(By(Cue::DroppedIn, piece.pitch));
-                cues.write(By(Cue::Part, note(&run, socket)));
+                let pace = match piece.heat {
+                    _ if is_done => Pace::Last,
+                    0.65.. => Pace::Hot,
+                    0.3.. => Pace::Quick,
+                    _ => Pace::Calm,
+                };
+                let height = note(paid.wood + paid.scrap + 1, cost.wood + cost.scrap);
+                cues.write(by(Cue::DroppedIn));
+                cues.write(By(Cue::Part(pace), height));
                 landed.write(Landed(socket, piece.heat));
                 effects.jolt(1.0 + 2.0 * piece.heat);
                 let dust = Color::srgb(0.55, 0.85, 1.4);
@@ -378,18 +388,8 @@ pub fn fly(
     }
 }
 
-/// One note higher with every piece that is in it.
-fn note(run: &Run, socket: Socket) -> f32 {
-    let Some((cost, paid)) = run.project(socket) else {
-        return 2.0;
-    };
-    let (whole, there) = (cost.wood + cost.scrap, paid.wood + paid.scrap);
-    let step = (NOTES / whole as f32).min(1.0);
-    2.0_f32.powf((there as f32 - 1.0) * step / 12.0)
-}
-
 /// Steps in which everything holds still after the last piece, before the bang.
-const HOLDS_STILL: u32 = 12;
+const HOLDS_STILL: u32 = 16;
 /// Seconds after the bang until a new machine does for the first time what it is there for.
 const SHOWS_AFTER: f32 = 0.3;
 

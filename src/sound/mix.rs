@@ -144,7 +144,7 @@ impl Director {
         };
         // A scale only sounds like one if its notes are exact.
         let rate = match sound {
-            Sound::Cue(Cue::Part | Cue::Built) => level.rate,
+            Sound::Cue(Cue::Part(_) | Cue::Built | Cue::Unloads) => level.rate,
             _ => self.about(level.rate, 0.03),
         };
         speaker.play(clip, Level::new(level.gain * volume, level.pan, rate));

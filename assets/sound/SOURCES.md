@@ -1,8 +1,8 @@
 # Where the sounds come from
 
-Every sound here is layered and shaped from 177 recordings. All of them are CC0 1.0 (public domain). The licence was read on 2026-12-24 at the address given for each collection. Nothing here needs to be credited.
+Every sound here is layered and shaped from 176 recordings. All of them are CC0 1.0 (public domain). The licence was read on 2026-12-24 at the address given for each collection. Nothing here needs to be credited.
 
-The ticks of the warmth gauge (`ticks`), the note of a piece that drops in (`part`) and the chord of what is finished (`built`) are calculated and use no recording. In the others three things are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
+The ticks of the warmth gauge (`ticks`), the notes of the pieces (`part_calm`, `part_quick`, `part_hot`, `part_last`) and the chord of what is finished (`built`) are calculated and use no recording. `docs/handoff/tools/sounds.py` makes the notes, the chord, `dropped_in`, `grabbed`, `unloads`, `radiator_fills`, `ice_breaks` and `rests`. In the others three things are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
 
 ## USC Sound Effects Archive
 
@@ -97,15 +97,15 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | Recording | Used in |
 | --- | --- |
 | [R25-09-Big Sustained Crash - Wood and Metal](https://archive.org/download/Red_Library_Crashes/R25-09-Big%20Sustained%20Crash%20-%20Wood%20and%20Metal.flac) | breaks |
-| [R28-13-Glass Windows Smashed](https://archive.org/download/Red_Library_Crashes/R28-13-Glass%20Windows%20Smashed.flac) | glass_breaks |
+| [R28-13-Glass Windows Smashed](https://archive.org/download/Red_Library_Crashes/R28-13-Glass%20Windows%20Smashed.flac) | glass_breaks, ice_breaks |
 
 ### [Red_Library_Creaks](https://archive.org/details/Red_Library_Creaks)
 
 | Recording | Used in |
 | --- | --- |
 | [R26-05-Very Large Door Creaks](https://archive.org/download/Red_Library_Creaks/R26-05-Very%20Large%20Door%20Creaks.flac) | copy_rises |
-| [R27-16-Wood Splinters and Creaks](https://archive.org/download/Red_Library_Creaks/R27-16-Wood%20Splinters%20and%20Creaks.flac) | creak |
-| [R29-31-Slow Wood Floor Creaks](https://archive.org/download/Red_Library_Creaks/R29-31-Slow%20Wood%20Floor%20Creaks.flac) | creak, lost_belonging |
+| [R27-16-Wood Splinters and Creaks](https://archive.org/download/Red_Library_Creaks/R27-16-Wood%20Splinters%20and%20Creaks.flac) | creak, rests |
+| [R29-31-Slow Wood Floor Creaks](https://archive.org/download/Red_Library_Creaks/R29-31-Slow%20Wood%20Floor%20Creaks.flac) | creak, lost_belonging, rests |
 
 ### [Red_Library_Doors](https://archive.org/details/Red_Library_Doors)
 
@@ -127,7 +127,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [R15-29-Man Grunting in Pain](https://archive.org/download/Red_Library_Fights/R15-29-Man%20Grunting%20in%20Pain.flac) | stranger_reaches |
 | [R19-27-Big Fight Punches](https://archive.org/download/Red_Library_Fights/R19-27-Big%20Fight%20Punches.flac) | flesh, grabbed, stranger_falls |
-| [R24-08-Single Thumps or Whacks](https://archive.org/download/Red_Library_Fights/R24-08-Single%20Thumps%20or%20Whacks.flac) | flesh, glass_breaks, hit |
+| [R24-08-Single Thumps or Whacks](https://archive.org/download/Red_Library_Fights/R24-08-Single%20Thumps%20or%20Whacks.flac) | flesh, glass_breaks, grabbed, hit, ice_breaks |
 
 ### [Red_Library_Fire](https://archive.org/details/Red_Library_Fire)
 
@@ -147,9 +147,9 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [R09-64-Pen or Tape Scratches](https://archive.org/download/Red_Library_Foley_Props_1/R09-64-Pen%20or%20Tape%20Scratches.flac) | chalk |
 | [R12-62-Bridle and Leather Foley](https://archive.org/download/Red_Library_Foley_Props_1/R12-62-Bridle%20and%20Leather%20Foley.flac) | pick_up |
-| [R15-81-Metal Clanking Coins](https://archive.org/download/Red_Library_Foley_Props_1/R15-81-Metal%20Clanking%20Coins.flac) | found, taken |
+| [R15-81-Metal Clanking Coins](https://archive.org/download/Red_Library_Foley_Props_1/R15-81-Metal%20Clanking%20Coins.flac) | found, taken, unloads |
 | [R16-13-Match Being Struck and Lit](https://archive.org/download/Red_Library_Foley_Props_1/R16-13-Match%20Being%20Struck%20and%20Lit.flac) | flare_lit |
-| [R17-26-Canvas Bag](https://archive.org/download/Red_Library_Foley_Props_1/R17-26-Canvas%20Bag.flac) | taken |
+| [R17-26-Canvas Bag](https://archive.org/download/Red_Library_Foley_Props_1/R17-26-Canvas%20Bag.flac) | taken, unloads |
 
 ### [Red_Library_Foley_Props_3](https://archive.org/details/Red_Library_Foley_Props_3)
 
@@ -157,7 +157,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [R22-43-Small Wood Drawer Close](https://archive.org/download/Red_Library_Foley_Props_3/R22-43-Small%20Wood%20Drawer%20Close.flac) | menu_close |
 | [R26-06-Large Wood Object Put onto Wood Floor](https://archive.org/download/Red_Library_Foley_Props_3/R26-06-Large%20Wood%20Object%20Put%20onto%20Wood%20Floor.flac) | drop |
-| [R26-10-Shaking Heavy Cloth](https://archive.org/download/Red_Library_Foley_Props_3/R26-10-Shaking%20Heavy%20Cloth.flac) | collapse, dashes, grabbed, leaps, look_at, menu_open, pick_up |
+| [R26-10-Shaking Heavy Cloth](https://archive.org/download/Red_Library_Foley_Props_3/R26-10-Shaking%20Heavy%20Cloth.flac) | collapse, dashes, leaps, look_at, menu_open, pick_up, rests |
 
 ### [Red_Library_Foley_Props_4](https://archive.org/details/Red_Library_Foley_Props_4)
 
@@ -165,7 +165,7 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [R26-22-Hitting Objects on Stone Wall with Breakage](https://archive.org/download/Red_Library_Foley_Props_4/R26-22-Hitting%20Objects%20on%20Stone%20Wall%20with%20Breakage.flac) | hits_coal |
 | [R27-08-Snap and Break Large Stick or Limb](https://archive.org/download/Red_Library_Foley_Props_4/R27-08-Snap%20and%20Break%20Large%20Stick%20or%20Limb.flac) | hit, hits_wood |
-| [R27-09-Sticks or Bones Break](https://archive.org/download/Red_Library_Foley_Props_4/R27-09-Sticks%20or%20Bones%20Break.flac) | copy_rises, flesh, stranger_reaches |
+| [R27-09-Sticks or Bones Break](https://archive.org/download/Red_Library_Foley_Props_4/R27-09-Sticks%20or%20Bones%20Break.flac) | copy_rises, flesh, grabbed, stranger_reaches |
 
 ### [Red_Library_Foley_Props_5](https://archive.org/details/Red_Library_Foley_Props_5)
 
@@ -239,7 +239,6 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 
 | Recording | Used in |
 | --- | --- |
-| [ANMLWcat_Lion growls close up_CS_USC](https://archive.org/download/SSE_Library_ANIMALS/CAT%20WILD/ANMLWcat_Lion%20growls%20close%20up_CS_USC.flac) | grabbed |
 | [ANMLWcat_Lion roars & snarls 1_CS_USC](https://archive.org/download/SSE_Library_ANIMALS/CAT%20WILD/ANMLWcat_Lion%20roars%20%26%20snarls%201_CS_USC.flac) | roars |
 | [ANMLWild_Porcupine puffing grunting & rattling quills_CS_USC](https://archive.org/download/SSE_Library_ANIMALS/WILD/ANMLWild_Porcupine%20puffing%20grunting%20%26%20rattling%20quills_CS_USC.flac) | stranger_notices |
 
@@ -261,9 +260,9 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [CREABeast_Mythical beast groans and screams_CS_USC](https://archive.org/download/SSE_Library_CREATURES/BEAST/CREABeast_Mythical%20beast%20groans%20and%20screams_CS_USC.flac) | copy_burns, stranger_falls |
 | [CREADino_Large alligator growls; dinosaur or monster_CS_USC](https://archive.org/download/SSE_Library_CREATURES/DINOSAUR/CREADino_Large%20alligator%20growls%3B%20dinosaur%20or%20monster_CS_USC.flac) | roars |
-| [CREAHmn-WEREWOLF_Tired painful panting of a werewolf_CS_USC](https://archive.org/download/SSE_Library_CREATURES/HUMANOID/CREAHmn-WEREWOLF_Tired%20painful%20panting%20of%20a%20werewolf_CS_USC.flac) | shiver, stranger_lurks |
+| [CREAHmn-WEREWOLF_Tired painful panting of a werewolf_CS_USC](https://archive.org/download/SSE_Library_CREATURES/HUMANOID/CREAHmn-WEREWOLF_Tired%20painful%20panting%20of%20a%20werewolf_CS_USC.flac) | grabbed, shiver, stranger_lurks |
 | [CREAHmn-WEREWOLF_Werewolf growls; grunts_CS_USC](https://archive.org/download/SSE_Library_CREATURES/HUMANOID/CREAHmn-WEREWOLF_Werewolf%20growls%3B%20grunts_CS_USC.flac) | copy_rises, stranger_falls, stranger_notices |
-| [CREAHmn-WEREWOLF_Werewolf; heavy breathing and growling_CS_USC](https://archive.org/download/SSE_Library_CREATURES/HUMANOID/CREAHmn-WEREWOLF_Werewolf%3B%20heavy%20breathing%20and%20growling_CS_USC.flac) | flesh, rasp_loop, stranger_reaches |
+| [CREAHmn-WEREWOLF_Werewolf; heavy breathing and growling_CS_USC](https://archive.org/download/SSE_Library_CREATURES/HUMANOID/CREAHmn-WEREWOLF_Werewolf%3B%20heavy%20breathing%20and%20growling_CS_USC.flac) | flesh, grabbed, rasp_loop, stranger_reaches |
 | [CREAMnstr_Monster Growls and roars; slowed animal growl_CS_USC](https://archive.org/download/SSE_Library_CREATURES/MONSTER/CREAMnstr_Monster%20Growls%20and%20roars%3B%20slowed%20animal%20growl_CS_USC.flac) | roars |
 
 ### [SSE_Library_DOORS](https://archive.org/details/SSE_Library_DOORS)
@@ -334,8 +333,8 @@ Sound effects from the USC Cinema and Sunset Editorial collections, digitised ta
 | --- | --- |
 | [METLCrsh_Large hard metal crash; optical_CS_USC](https://archive.org/download/SSE_Library_METAL/CRASH%20%26%20DEBRIS/METLCrsh_Large%20hard%20metal%20crash%3B%20optical_CS_USC.flac) | boiler_bursts, boom, horn |
 | [METLImpt_Blacksmith hitting anvil with hammer; two_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Blacksmith%20hitting%20anvil%20with%20hammer%3B%20two_CS_USC.flac) | boom, level_up |
-| [METLImpt_Metal barrel being hit with wooden hammer;_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20barrel%20being%20hit%20with%20wooden%20hammer%3B_CS_USC.flac) | hits_iron |
-| [METLImpt_Metal hits against metal; foley_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20hits%20against%20metal%3B%20foley_CS_USC.flac) | boiler_bursts, boiler_vents, boom, door_gives, drop, dropped_in, hit, hits_iron, joint_open, loaded, shot_nailer, shot_organ, stoked, uncoupled |
+| [METLImpt_Metal barrel being hit with wooden hammer;_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20barrel%20being%20hit%20with%20wooden%20hammer%3B_CS_USC.flac) | hits_iron, radiator_fills |
+| [METLImpt_Metal hits against metal; foley_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Metal%20hits%20against%20metal%3B%20foley_CS_USC.flac) | boiler_bursts, boiler_vents, boom, door_gives, drop, dropped_in, hit, hits_iron, joint_open, loaded, radiator_fills, shot_nailer, shot_organ, stoked, uncoupled |
 | [METLImpt_Misc metal hitting metal; good tone; bad_CS_USC](https://archive.org/download/SSE_Library_METAL/IMPACT/METLImpt_Misc%20metal%20hitting%20metal%3B%20good%20tone%3B%20bad_CS_USC.flac) | boiler_vents, pipe, stamps, valve_opens |
 | [METLMvmt-GIRDERS_Steel girders wrench and tear; creaking metal_CS_USC](https://archive.org/download/SSE_Library_METAL/MOVEMENT/METLMvmt-GIRDERS_Steel%20girders%20wrench%20and%20tear%3B%20creaking%20metal_CS_USC.flac) | boiler_bursts, boiler_warns, depart, lurch, strain |
 
@@ -400,7 +399,7 @@ Recorded by Albert Murillo, published by him on archive.org. CC0 1.0, stated for
 
 | Recording | Used in |
 | --- | --- |
-| [Albert Murillo - El agua. El hielo. Su sonido. - 01 Congelación. Time Lapse](https://archive.org/details/albert-murillo-el-agua.-el-hielo.-su-sonido.-01-congelacion.-time-lapse) | far_ice |
+| [Albert Murillo - El agua. El hielo. Su sonido. - 01 Congelación. Time Lapse](https://archive.org/details/albert-murillo-el-agua.-el-hielo.-su-sonido.-01-congelacion.-time-lapse) | far_ice, ice_breaks |
 
 ## The Free Firearm Sound Library
 
@@ -433,9 +432,9 @@ Created by Kenney (www.kenney.nl). CC0 1.0, stated in the [License.txt](https://
 | [footstep_wood_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/footstep_wood_001.ogg) | floor_step |
 | [footstep_wood_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/footstep_wood_002.ogg) | floor_step |
 | [footstep_wood_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/footstep_wood_003.ogg) | floor_step |
-| [impact_bell_heavy_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_000.ogg) | boom, dropped_in, level_up, menu_confirm, taken |
-| [impact_bell_heavy_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_001.ogg) | boom, dropped_in, ember_taken, found, taken |
-| [impact_bell_heavy_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_002.ogg) | boom, dropped_in, ember_taken, found, lamps_catch, taken |
+| [impact_bell_heavy_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_000.ogg) | boom, dropped_in, level_up, menu_confirm, taken, unloads |
+| [impact_bell_heavy_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_001.ogg) | boom, dropped_in, ember_taken, found, taken, unloads |
+| [impact_bell_heavy_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_002.ogg) | boom, dropped_in, ember_taken, found, lamps_catch, taken, unloads |
 | [impact_glass_medium_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_glass_medium_000.ogg) | knocks |
 | [impact_metal_light_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_metal_light_000.ogg) | counted |
 | [impact_metal_light_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_metal_light_001.ogg) | counted |
@@ -449,9 +448,9 @@ Created by Kenney (www.kenney.nl). CC0 1.0, stated in the [License.txt](https://
 | [impact_plate_heavy_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_plate_heavy_002.ogg) | boiler_bursts, stamps |
 | [impact_plate_heavy_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_plate_heavy_003.ogg) | boom |
 | [impact_wood_heavy_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_heavy_000.ogg) | lost_belonging |
-| [impact_wood_light_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_000.ogg) | breaks, dashes, dropped_in, level_up, menu_confirm, pick_up, taken |
-| [impact_wood_light_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_001.ogg) | breaks, dropped_in, found, menu_close, menu_confirm, taken |
-| [impact_wood_light_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_002.ogg) | breaks, chalk, counted, dropped_in, taken |
+| [impact_wood_light_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_000.ogg) | breaks, dashes, dropped_in, level_up, menu_confirm, pick_up, taken, unloads |
+| [impact_wood_light_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_001.ogg) | breaks, dropped_in, found, menu_close, menu_confirm, taken, unloads |
+| [impact_wood_light_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_002.ogg) | breaks, chalk, counted, dropped_in, taken, unloads |
 | [impact_wood_light_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_003.ogg) | breaks, counted, menu_move |
 | [impact_wood_light_004.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_004.ogg) | breaks |
 | [impact_wood_medium_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_medium_000.ogg) | menu_refuse |
