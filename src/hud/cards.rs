@@ -91,7 +91,7 @@ fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run)
                         },
                     ))
                     .with_children(|page| {
-                        let [kind, ..] = &card.cells;
+                        let kind = card.kind;
                         page.spawn(lettering(font, kind, 1.0, DIM));
                         page.spawn(Node {
                             height: px(28),

@@ -10,13 +10,12 @@ use super::{
     placed, put,
 };
 use crate::{
-    art::{Art, icons::SIDE},
     menu::{Menu, MenuKind, ROWS},
     run::{Run, Screen},
 };
 
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 40.0];
-const WIDTH: f32 = 290.0;
+const WIDTH: f32 = 304.0;
 const CONTROLS: [&[(&str, &str)]; 5] = [
     &[
         (LEFT, "use what is there, or shoot"),
@@ -35,6 +34,27 @@ const CONTROLS: [&[(&str, &str)]; 5] = [
     ],
     &[("M", "")],
 ];
+
+/// How rich a stop can be in something.
+const MOST_RICHES: u8 = 4;
+const NO_PIP: Color = Color::srgba(1.0, 1.0, 1.0, 0.1);
+
+/// One of the small blocks that show how much of something a stop has.
+#[derive(Component)]
+pub struct Pip {
+    row: usize,
+    column: usize,
+    nth: u8,
+}
+
+fn pip_node() -> Node {
+    Node {
+        width: px(5),
+        height: px(8),
+        margin: UiRect::left(px(2)),
+        ..default()
+    }
+}
 
 /// A row or card that the mouse can point at.
 #[derive(Component, Clone, Copy)]
@@ -58,9 +78,6 @@ pub enum Part {
     Column(usize),
     /// The line with the ways on.
     Map,
-    Picture(usize),
-    /// Keeps the names in line, whatever the pictures are like.
-    PictureFrame,
     /// Under the name of a stop.
     Hint,
     Detail,
@@ -72,7 +89,6 @@ pub enum Line {
     Note,
     Heading(usize),
     Label(usize),
-    Cell(usize, usize),
     Hint(usize),
     Detail,
     /// What a click does with a row.
@@ -246,16 +262,6 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
             table
                 .spawn((Pick(index), Plate::Row { lit: false }.node(), columns()))
                 .with_children(|row| {
-                    row.spawn((
-                        Part::PictureFrame,
-                        Node {
-                            width: px(2.0 * SIDE),
-                            height: px(SIDE),
-                            justify_content: JustifyContent::Center,
-                            ..default()
-                        },
-                    ))
-                    .with_child((Part::Picture(index), ImageNode::default()));
                     row.spawn(Node {
                         flex_direction: FlexDirection::Column,
                         ..default()
@@ -267,17 +273,24 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
                             Line::Hint(index),
                             lettering(font, "", 1.0, DIM),
                             Node {
-                                max_width: px(170),
+                                max_width: px(184),
                                 ..default()
                             },
                         ));
                     });
                     row.spawn(space());
                     for column in 0..CELL_WIDTHS.len() {
-                        row.spawn((Part::Column(column), cell(column))).with_child((
-                            Line::Cell(index, column),
-                            lettering(font, "", 1.0, TEXT),
-                        ));
+                        row.spawn((Part::Column(column), cell(column)))
+                            .with_children(|cell| {
+                                for nth in 0..MOST_RICHES {
+                                    let pip = Pip {
+                                        row: index,
+                                        column,
+                                        nth,
+                                    };
+                                    cell.spawn((pip, BackgroundColor(NO_PIP), pip_node()));
+                                }
+                            });
                     }
                 });
         }
@@ -299,15 +312,15 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
 pub fn fill_pages(
     run: Res<Run>,
     menu: Res<Menu>,
-    art: Res<Art>,
-    mut parts: Query<(&Part, &mut Node, Option<&mut ImageNode>), Without<Pick>>,
+    mut parts: Query<(&Part, &mut Node), Without<Pick>>,
+    mut pips: Query<(&Pip, &mut BackgroundColor)>,
     mut picks: Query<(&Pick, &mut Node, &mut Plate)>,
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
 ) {
     let rows = menu.rows(&run);
     let headings = menu.kind.map_or([""; 3], MenuKind::headings);
     let is_a_route = menu.kind == Some(MenuKind::Routes);
-    for (part, mut node, picture) in &mut parts {
+    for (part, mut node) in &mut parts {
         let visible = match part {
             Part::Table => true,
             Part::Back => true,
@@ -315,21 +328,19 @@ pub fn fill_pages(
             Part::Headings => !headings[1].is_empty(),
             Part::Column(column) => !headings[*column].is_empty(),
             Part::Map => is_a_route,
-            Part::PictureFrame => rows.iter().any(|row| row.icon.is_some()),
             Part::Hint => is_a_route,
             Part::Detail => !is_a_route,
-            Part::Picture(index) => {
-                let icon = rows.get(*index).and_then(|row| row.icon);
-                if let (Some(icon), Some(mut picture)) = (icon, picture) {
-                    let image = art.icon(icon);
-                    if picture.image != image {
-                        picture.image = image;
-                    }
-                }
-                icon.is_some()
-            }
         };
         super::show(&mut node, visible);
+    }
+    for (pip, mut color) in &mut pips {
+        let riches = run.forks.get(pip.row).map(|fork| fork.stop.riches());
+        let is_there = riches.is_some_and(|riches| pip.nth < riches[pip.column]);
+        color.set_if_neq(BackgroundColor(match (is_there, menu.cursor == pip.row) {
+            (true, true) => ACCENT,
+            (true, false) => TEXT,
+            (false, _) => NO_PIP,
+        }));
     }
     let Some(kind) = menu.kind else {
         return;
@@ -361,11 +372,6 @@ pub fn fill_pages(
                 let Some(row) = rows.get(index) else { continue };
                 color.set_if_neq(TextColor(tint(index)));
                 row.label.clone()
-            }
-            Line::Cell(index, column) => {
-                let Some(row) = rows.get(index) else { continue };
-                color.set_if_neq(TextColor(tint(index)));
-                row.cells[column].clone()
             }
         };
         put(&mut text, words);

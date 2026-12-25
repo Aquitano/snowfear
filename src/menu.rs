@@ -210,8 +210,8 @@ pub struct Mouse {
 
 pub struct MenuRow {
     pub label: String,
-    /// Under the headings of the page.
-    pub cells: [String; 3],
+    /// What sort of thing it is, on a card.
+    pub kind: &'static str,
     pub detail: String,
     pub icon: Option<Icon>,
 }
@@ -266,14 +266,10 @@ impl MenuKind {
     }
 }
 
-fn dots(count: u8) -> String {
-    "*".repeat(count as usize)
-}
-
 fn plain(label: impl Into<String>, detail: impl Into<String>) -> MenuRow {
     MenuRow {
         label: label.into(),
-        cells: default(),
+        kind: "",
         detail: detail.into(),
         icon: None,
     }
@@ -376,20 +372,16 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .forks
             .iter()
             .map(|fork| {
-                let [coal, wood, scrap] = fork.stop.riches();
                 let arrives = run.hour + hours_to(fork.stop, run.hour);
                 let cold = degrees(fork.stop, run.trips + 1, arrives);
-                MenuRow {
-                    cells: [dots(coal), dots(wood), dots(scrap)],
-                    ..plain(format!("{}  {cold}°", fork.stop.name()), fork.hint())
-                }
+                plain(format!("{}  {cold}°", fork.stop.name()), fork.hint())
             })
             .collect(),
         MenuKind::Learn => run
             .cards
             .iter()
             .map(|card| MenuRow {
-                cells: [card.kind().into(), String::new(), String::new()],
+                kind: card.kind(),
                 icon: Some(card.icon()),
                 ..plain(card.name(), card.about())
             })
