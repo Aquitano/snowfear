@@ -506,6 +506,13 @@ fn take(
         }
         Loot::Rounds => {
             run.rounds += 8;
+            if let Some(all) = run.all_of_you().filter(|_| !run.knows_the_box) {
+                run.knows_the_box = true;
+                banner.show(
+                    "One box of rounds",
+                    format!("It is for {all}. Every reload takes out of it."),
+                );
+            }
             cues.write(By(Cue::Taken, 0.8));
         }
         Loot::Flare => {

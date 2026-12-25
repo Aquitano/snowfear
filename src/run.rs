@@ -357,6 +357,8 @@ pub struct Run {
     /// Recipes that can be made, and those that have been.
     pub known: Vec<Recipe>,
     pub made: Vec<Recipe>,
+    /// Friends have been told that they load out of one box.
+    pub knows_the_box: bool,
     /// Parts that are on no weapon.
     pub loose: Vec<Part>,
     /// What is laid out and still takes pieces. The corner of the screen shows it.
@@ -438,6 +440,7 @@ impl Run {
             made: Vec::new(),
             loose: Vec::new(),
             goal: Some(Wish::Build(Kind::Workbench)),
+            knows_the_box: false,
             perks: Vec::new(),
             level: 1,
             embers: 0,
@@ -558,6 +561,15 @@ impl Run {
 
     pub fn players(&self) -> usize {
         1 + usize::from(self.mate.is_some())
+    }
+
+    /// Whose something is that nobody has for themselves. Nothing if there is only one.
+    pub fn all_of_you(&self) -> Option<&'static str> {
+        match self.players() {
+            1 => None,
+            2 => Some("both of you"),
+            _ => Some("all of you"),
+        }
     }
 
     pub fn turn(&self) -> usize {

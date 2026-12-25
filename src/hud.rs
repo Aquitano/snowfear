@@ -1211,10 +1211,16 @@ pub fn write_readouts(
             }),
             Readout::Flares => run.me.flares.to_string(),
             Readout::Rounds => {
+                // Friends load out of one box, and this is where it shows that it gets emptier.
+                let whose = match run.players() {
+                    1 => "",
+                    _ => " shared",
+                };
+                let box_of_all = format!("{}{whose}", run.rounds);
                 let (line, is_dry) = match run.me.gun() {
-                    Some(_) if run.me.loading > 0.0 => (format!("... / {}", run.rounds), true),
+                    Some(_) if run.me.loading > 0.0 => (format!("... / {box_of_all}"), true),
                     Some(held) => {
-                        let line = format!("{} / {}", held.loaded, run.rounds);
+                        let line = format!("{} / {box_of_all}", held.loaded);
                         (line, held.loaded == 0)
                     }
                     None => (String::new(), false),

@@ -258,6 +258,8 @@ impl Bullet {
 const BULLET_SPEED: f32 = 34.0;
 const NAIL_SPEED: f32 = 9.5;
 const MUZZLE: f32 = 17.0;
+/// With so few rounds in the box of all somebody should say so.
+const LOW_BOX: u32 = 12;
 /// Tiles after which a bullet is drawn where it flies.
 const MEETS_AFTER: f32 = 3.0;
 
@@ -602,7 +604,15 @@ pub fn shoot(
         if run.me.loading <= 0.0 {
             run.me.loading = 0.0;
             let takes = (held.holds() - held.loaded).min(run.rounds);
+            let before = run.rounds;
             run.rounds -= takes;
+            let gets_low = before > LOW_BOX && run.rounds <= LOW_BOX;
+            if let Some(all) = run.all_of_you().filter(|_| gets_low) {
+                say.write(Say::new(format!(
+                    "Only {} rounds left for {all}.",
+                    run.rounds
+                )));
+            }
             if let Some(held) = run.me.held_mut(gun) {
                 held.loaded += takes;
             }
@@ -618,7 +628,10 @@ pub fn shoot(
             cues.write(by(Cue::Loads));
         } else if click.just || controls.of(Button::Reload).just {
             cues.write(by(Cue::Clicks));
-            say.write(Say::new("No rounds left."));
+            say.write(Say::new(match run.all_of_you() {
+                Some(all) => format!("No rounds left for {all}."),
+                None => "No rounds left.".into(),
+            }));
         }
         return;
     }
