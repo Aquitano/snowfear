@@ -3,6 +3,7 @@ mod art;
 mod blood;
 mod bodies;
 mod body;
+mod choices;
 mod cold;
 mod controls;
 mod country;
@@ -49,6 +50,7 @@ mod things;
 mod traces;
 mod train;
 mod view;
+mod volume;
 mod wardrobe;
 
 use bevy::{
@@ -57,8 +59,10 @@ use bevy::{
 };
 
 use art::{Art, creatures::Creatures, figures::Figures};
+use choices::Begin;
 use controls::Controls;
 use legacy::Legacy;
+use menu::{Menu, MenuKind};
 use rival::Rival;
 use run::{Run, Screen};
 use steps::Step;
@@ -116,11 +120,13 @@ fn main() {
             hud::offer_prompts,
             hud::pointer::light_caps,
             hud::fill_bars,
+            hud::hearth::draw_hearth,
             hud::course::draw_course,
             hud::course::draw_chase,
             hud::pages::turn_page,
             hud::pages::fill_pages,
             hud::pages::draw_route,
+            hud::lists::show_lists,
             hud::pack::show_pack,
             hud::craft::show_craft,
             hud::cards::show_cards,
@@ -166,7 +172,7 @@ fn rules(app: &mut App) {
         .init_resource::<hud::Message>()
         .init_resource::<hud::pointer::Pointer>()
         .init_resource::<intro::Opening>()
-        .init_resource::<menu::Menu>()
+        .init_resource::<Menu>()
         .init_resource::<menu::Mouse>()
         .init_resource::<mouse::Aim>()
         .init_resource::<ride::Ride>()
@@ -174,6 +180,7 @@ fn rules(app: &mut App) {
         .init_resource::<view::Mood>()
         .init_resource::<view::Focus>()
         .init_resource::<view::Outlook>()
+        .insert_resource(volume::Volume::load())
         .add_message::<effects::Say>()
         .add_message::<effects::Gain>()
         .add_message::<feed::Finished>()
@@ -208,6 +215,7 @@ fn rules(app: &mut App) {
         .add_systems(
             Step,
             (
+                choices::use_choices.run_if(not(in_state(Screen::Over))),
                 start_run.run_if(in_state(Screen::Title)),
                 back_to_title.run_if(in_state(Screen::Over)),
             )
@@ -371,18 +379,20 @@ const FIRST_RIDE: f32 = 14.0;
 fn start_run(
     mut commands: Commands,
     controls: Res<Controls>,
-    pointer: Res<hud::pointer::Pointer>,
-    again: Option<Res<Again>>,
+    mut menu: ResMut<Menu>,
+    begin: Option<Res<Begin>>,
     mut run: ResMut<Run>,
     mut motion: ResMut<journey::Motion>,
     mut opening: ResMut<intro::Opening>,
     mut screen: ResMut<NextState<Screen>>,
 ) {
-    // A click anywhere begins, but not one on another key of the title page.
-    let is_clicked = controls.mouse.clicked && !pointer.is_on_a_key();
-    let is_new = controls.confirm || is_clicked || again.is_some();
-    commands.remove_resource::<Again>();
-    let begin = match (is_new, controls.digit) {
+    let is_new = begin.is_some();
+    commands.remove_resource::<Begin>();
+    // The two later starts are for testing, and are not written on the page.
+    let digit = controls
+        .digit
+        .filter(|_| menu.kind == Some(MenuKind::Title));
+    let begin = match (is_new, digit) {
         (true, _) => Run::new,
         (_, Some(1)) => Run::new_later,
         (_, Some(2)) => Run::new_hunted,
@@ -399,6 +409,7 @@ fn start_run(
     if is_new {
         opening.begin(&mut run, &mut motion);
     }
+    menu.kind = None;
     screen.set(Screen::Playing);
 }
 
@@ -408,10 +419,6 @@ fn remember(mut run: ResMut<Run>) {
     legacy.save();
     run.legacy = legacy;
 }
-
-/// Somebody does not want to see the title page in between.
-#[derive(Resource)]
-struct Again;
 
 fn back_to_title(
     mut commands: Commands,
@@ -432,8 +439,9 @@ fn back_to_title(
         return;
     }
     *shown_for = 0.0;
+    // Nobody has to see the title page in between.
     if is_again {
-        commands.insert_resource(Again);
+        commands.insert_resource(Begin);
     }
     screen.set(Screen::Title);
 }

@@ -71,6 +71,7 @@ fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run)
             };
             hand.spawn(lettering(font, &title, 2.0, ACCENT));
             hand.spawn(Node {
+                max_width: percent(98),
                 column_gap: px(8),
                 ..default()
             })
@@ -82,6 +83,8 @@ fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run)
                         Plate::Note.node(),
                         Node {
                             width: px(118),
+                            // Narrower where all three would not fit.
+                            min_width: px(0),
                             min_height: px(142),
                             padding: UiRect::all(px(9)),
                             flex_direction: FlexDirection::Column,

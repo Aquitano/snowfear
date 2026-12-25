@@ -28,6 +28,7 @@ use crate::{
     strangers::Stranger,
     train::TRAIN_WIDTH,
     view::{Focus, Mood, Outlook},
+    volume::{self, Volume},
 };
 use library::Clip;
 use mix::{Director, Scene, Walker, Work};
@@ -166,11 +167,6 @@ pub struct CueAt {
     pub tile: Vec2,
 }
 
-#[derive(Resource, Default)]
-pub struct Volume {
-    pub muted: bool,
-}
-
 /// How a sound is played.
 #[derive(Clone, Copy)]
 struct Level {
@@ -207,16 +203,9 @@ impl Plugin for SoundPlugin {
     fn build(&self, app: &mut App) {
         let speaker = Speaker::open(app);
         app.insert_non_send(speaker)
-            .init_resource::<Volume>()
-            .add_systems(Update, mute)
+            .add_systems(Update, volume::mute)
             // The picture of this frame is done by then, and the sound belongs to it.
             .add_systems(PostUpdate, (warm_up, play).chain());
-    }
-}
-
-fn mute(keys: Res<ButtonInput<KeyCode>>, mut volume: ResMut<Volume>) {
-    if keys.just_pressed(KeyCode::KeyM) {
-        volume.muted = !volume.muted;
     }
 }
 
@@ -314,7 +303,7 @@ fn play(
             })
             .collect(),
     };
-    speaker.set_master(if volume.muted { 0.0 } else { MASTER });
+    speaker.set_master(MASTER * volume.now.gain());
     director.step(&scene, time.delta_secs().min(0.1), &mut speaker);
     for By(cue, pitch) in cues.read() {
         let away = if *cue == Cue::Lurch {

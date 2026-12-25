@@ -11,7 +11,7 @@ use crate::{
     journey::{arrives_in, ride_lasts},
     learn::{Perk, Recipe},
     player::{Player, hurt},
-    run::{Journey, Run, Toll},
+    run::{Journey, LEG_SECONDS, Run, Toll},
     sound::{By, Cue, CueAt, by},
     train::{CARS, Cost, Kind, car_at},
 };
@@ -210,6 +210,22 @@ impl Run {
         let lasts = self.fire.fuel / rate;
         let lacks = (ride_lasts(self.fire.notch) - lasts).max(0.0);
         (lasts, (lacks * rate / self.gives(true)).ceil() as u32)
+    }
+
+    /// The fuel it takes from here to the next stop, or for a whole ride as long as the train stands
+    /// at one.
+    pub fn fuel_to_the_next_stop(&self) -> f32 {
+        let whole = ride_lasts(self.fire.notch);
+        let seconds = match self.journey {
+            Journey::Leg { left, .. } => arrives_in(self).unwrap_or(whole * left / LEG_SECONDS),
+            _ => whole,
+        };
+        seconds * self.burn_rate(false)
+    }
+
+    /// What one piece of coal gives.
+    pub fn fuel_in_a_coal(&self) -> f32 {
+        self.gives(true)
     }
 
     /// How fast the train wants to run, 1 is the normal notch.

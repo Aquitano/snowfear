@@ -4,7 +4,9 @@ pub mod cards;
 pub mod course;
 pub mod craft;
 pub mod enamel;
+pub mod hearth;
 mod line;
+pub mod lists;
 pub mod pack;
 pub mod pages;
 pub mod pointer;
@@ -22,26 +24,25 @@ use crate::{
     country::degrees,
     effects::{Banner, Gain, Say},
     feed::Mouth,
-    fire::{ABOUT_TO_BURST, Notch, TOO_HOT},
+    fire::{ABOUT_TO_BURST, TOO_HOT},
     goal::{marked, missing},
     haunt::Haunt,
     interact::{Action, REACH, placing_prompts, prompts},
     intro::Opening,
     iso::{Pos, project},
     journey::{Motion, arrives_in},
-    legacy::Legacy,
     menu::{Menu, MenuKind},
     own::Own,
     rival::Phase,
     run::{Ending, Journey, Run, SLOTS, Screen, Toll},
-    sound::Volume,
     strangers::Stranger,
     view::{WorldCamera, zoom},
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, marker};
+use hearth::{Hearth, blank_hearth, is_short};
 use pointer::Presses;
-use warmth::{DIAL_SIZE, Dial, blank_dial};
+use warmth::{SIZE as WARMTH_SIZE, Thermometer, blank_thermometer};
 
 const TEXT: Color = Color::srgb(0.93, 0.90, 0.82);
 const DIM: Color = Color::srgb(0.62, 0.66, 0.70);
@@ -61,8 +62,8 @@ const CELLS_PER_LINE: f32 = 20.0;
 const PROMPT_SLOTS: usize = 3;
 /// The instruments in the bottom corners.
 const BOTTOM_HEIGHT: f32 = 56.0;
-/// With fewer seconds left the fire is shown in red.
-const SHORT: f32 = 12.0;
+/// Seconds for which the level shows after something has been added to it.
+const LEVEL_SHOWS: f32 = 6.0;
 
 #[derive(Resource)]
 pub struct Font(Handle<bevy::text::Font>);
@@ -76,9 +77,8 @@ pub struct Letters(f32);
 pub enum Readout {
     /// What is happening now.
     Now,
-    Gap,
+    /// Seconds until the fire is out, once they count.
     Fire,
-    Notch,
     Boiler,
     Level,
     /// How full the bag is.
@@ -99,8 +99,6 @@ pub enum Readout {
     BannerLine,
     Ending,
     EndingTitle,
-    Legacy,
-    Sound,
 }
 
 #[derive(Component)]
@@ -109,10 +107,14 @@ pub enum Panel {
     Playing,
     /// What the player reads while in control.
     Instruments,
+    Warmth,
     Now,
     Strip,
     Chase,
+    Fire,
     Boiler,
+    TooHot,
+    Level,
     Bag,
     Stores,
     Goal,
@@ -126,8 +128,6 @@ pub enum Panel {
     Banner,
     /// The name of the stop, out of the way of whatever waits there.
     Place,
-    Title,
-    Legacy,
     Over,
 }
 
@@ -235,8 +235,11 @@ pub fn fit_window(
     }
     let is_resized = wanted != *fitted;
     *fitted = wanted;
-    // Letters cannot be drawn at half their grid, so a small window gets larger instruments.
-    let zoom = zoom(wanted.0).max(2.0);
+    // The pages need this much room, so in a narrow window they are drawn smaller than the world. But
+    // letters cannot be drawn at half their grid.
+    const PAGES_NEED: f32 = 384.0;
+    let fits = (wanted.0.x as f32 / PAGES_NEED).floor();
+    let zoom = zoom(wanted.0).min(fits).max(2.0);
     if is_resized {
         ui_scale.0 = zoom / window.scale_factor();
     }
@@ -332,7 +335,13 @@ fn press_of(name: &str) -> Option<Physical> {
     let key = match name {
         LEFT => return Some(Physical::Mouse(MouseButton::Left)),
         RIGHT => return Some(Physical::Mouse(MouseButton::Right)),
+        "W" => KeyCode::KeyW,
+        "A" => KeyCode::KeyA,
+        "S" => KeyCode::KeyS,
+        "D" => KeyCode::KeyD,
+        "SPACE" => KeyCode::Space,
         "E" => KeyCode::KeyE,
+        "R" => KeyCode::KeyR,
         "F" => KeyCode::KeyF,
         "M" => KeyCode::KeyM,
         "TAB" => KeyCode::Tab,
@@ -370,7 +379,8 @@ pub fn spawn_hud(
     mut images: ResMut<Assets<Image>>,
 ) {
     let font = &*font;
-    let dial = images.add(blank_dial());
+    let glass = images.add(blank_thermometer());
+    let hearth = images.add(blank_hearth());
     let strip = images.add(blank_strip());
     let chase = images.add(blank_chase());
     let marker = images.add(marker());
@@ -378,6 +388,7 @@ pub fn spawn_hud(
         [icons::Icon::Coal, icons::Icon::Wood, icons::Icon::Scrap].map(|icon| art.icon(icon));
     let pieces = [wood.clone(), scrap.clone()];
     let stores = [coal, wood, scrap];
+    let bag = art.icon(icons::Icon::DeepPockets);
 
     commands
         .spawn((Panel::Playing, full_screen()))
@@ -413,12 +424,15 @@ pub fn spawn_hud(
                     ..in_the_middle()
                 }),
             ));
-            spawn_top(hud, font, pieces, strip, chase);
+            spawn_top(hud, font, pieces, [strip, chase], |left| {
+                spawn_fire(left, font, hearth);
+                spawn_stores(left, font, stores);
+                spawn_bag(left, font, bag);
+            });
             spawn_banner(hud, font, Panel::Banner, 23.0, 3.0);
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
-            spawn_bottom(hud, font, dial, stores, art.icon(icons::Icon::Flare));
+            spawn_bottom(hud, font, glass, art.icon(icons::Icon::Flare));
         });
-    spawn_title(&mut commands, font);
     spawn_last_page(&mut commands, font);
 }
 
@@ -498,63 +512,7 @@ fn legend(
         ))
         .with_children(|choice| {
             cap(choice, font, key);
-            let mut words = choice.spawn(lettering(font, label, 1.0, color));
-            if key == "M" {
-                words.insert(Readout::Sound);
-            }
-        });
-}
-
-fn spawn_title(commands: &mut Commands, font: &Font) {
-    commands
-        .spawn((
-            Panel::Title,
-            Plate::Page.node(),
-            placed(Node {
-                right: px(10),
-                bottom: px(10),
-                padding: UiRect::all(px(13)),
-                flex_direction: FlexDirection::Column,
-                row_gap: px(4),
-                ..default()
-            }),
-        ))
-        .with_children(|title| {
-            title
-                .spawn(Node {
-                    align_items: AlignItems::Center,
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn((
-                        Plate::Sign.node(),
-                        Node {
-                            padding: UiRect::axes(px(8), px(0)),
-                            ..default()
-                        },
-                    ))
-                    .with_child(sized_ink(font, "SNOWFEAR", 3.0, INK));
-                });
-            title.spawn((
-                Panel::Legacy,
-                Readout::Legacy,
-                lettering(font, "", 1.0, REFUSED),
-                Node {
-                    max_width: px(190),
-                    ..default()
-                },
-            ));
-            choice(title, font, LEFT, "Begin", ACCENT);
-            title
-                .spawn(Node {
-                    column_gap: px(10),
-                    ..default()
-                })
-                .with_children(|row| {
-                    choice(row, font, "2", "Later in a run", DIM);
-                    choice(row, font, "3", "The other train", DIM);
-                    choice(row, font, "M", "", DIM);
-                });
+            choice.spawn(lettering(font, label, 1.0, color));
         });
 }
 
@@ -632,6 +590,8 @@ fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32, marks: &[f32]
 }
 
 const BAR_WIDTH: f32 = 72.0;
+/// The plates in the upper left corner.
+const LEFT_WIDTH: f32 = 122.0;
 
 fn plate_row() -> Node {
     Node {
@@ -646,12 +606,14 @@ fn spawn_top(
     hud: &mut ChildSpawnerCommands,
     font: &Font,
     pieces: [Handle<Image>; 2],
-    strip: Handle<Image>,
-    chase: Handle<Image>,
+    [strip, chase]: [Handle<Image>; 2],
+    fill_left: impl FnOnce(&mut ChildSpawnerCommands),
 ) {
     let side = |align_items| Node {
         flex_basis: px(0),
         flex_grow: 1.0,
+        // Where the three do not fit beside each other, the right one goes below.
+        min_width: px(LEFT_WIDTH),
         flex_direction: FlexDirection::Column,
         align_items,
         row_gap: px(2),
@@ -663,13 +625,15 @@ fn spawn_top(
             top: px(4),
             left: px(4),
             right: px(4),
+            flex_wrap: FlexWrap::Wrap,
             column_gap: px(4),
+            row_gap: px(3),
             ..default()
         }),
     ))
     .with_children(|top| {
         top.spawn(side(AlignItems::FlexStart))
-            .with_children(|left| spawn_fire(left, font));
+            .with_children(fill_left);
         top.spawn(Node {
             flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
@@ -685,47 +649,56 @@ fn spawn_top(
                 .with_child((Strip, ImageNode::new(strip)));
             column
                 .spawn((Panel::Chase, Plate::Steel.node(), plate_row()))
-                .with_children(|row| {
-                    row.spawn((Chase, ImageNode::new(chase)));
-                    row.spawn((Readout::Gap, lettering(font, "", 1.0, REFUSED)));
-                });
+                .with_child((Chase, ImageNode::new(chase)));
         });
         top.spawn(side(AlignItems::FlexEnd))
             .with_children(|right| spawn_goal(right, font, pieces));
     });
 }
 
-fn spawn_fire(left: &mut ChildSpawnerCommands, font: &Font) {
+fn spawn_fire(left: &mut ChildSpawnerCommands, font: &Font, hearth: Handle<Image>) {
     left.spawn((
         Plate::Steel.node(),
         Node {
+            min_width: px(LEFT_WIDTH),
             flex_direction: FlexDirection::Column,
-            padding: UiRect::axes(px(7), px(2)),
+            padding: UiRect::axes(px(6), px(3)),
+            row_gap: px(2),
             ..default()
         },
     ))
     .with_children(|plate| {
-        plate.spawn((Readout::Fire, lettering(font, "", 1.0, TEXT)));
-        plate.spawn((Readout::Notch, lettering(font, "", 1.0, DIM)));
+        plate
+            .spawn(Node {
+                align_items: AlignItems::Center,
+                column_gap: px(5),
+                ..default()
+            })
+            .with_children(|row| {
+                row.spawn((Hearth, ImageNode::new(hearth)));
+                row.spawn((
+                    Panel::Fire,
+                    Readout::Fire,
+                    lettering(font, "", 1.0, REFUSED),
+                ));
+            });
         plate
             .spawn((
                 Panel::Boiler,
                 Node {
                     flex_direction: FlexDirection::Column,
-                    margin: UiRect::vertical(px(2)),
                     ..default()
                 },
             ))
             .with_children(|boiler| {
                 gauge(boiler, Bar::Boiler, 6.0, &[TOO_HOT, ABOUT_TO_BURST]);
-                boiler.spawn((Readout::Boiler, lettering(font, "", 1.0, REFUSED)));
+                boiler.spawn((
+                    Panel::TooHot,
+                    Readout::Boiler,
+                    lettering(font, "", 1.0, REFUSED),
+                ));
             });
     });
-    left.spawn((Plate::Steel.node(), plate_row()))
-        .with_children(|row| {
-            row.spawn((Readout::Level, lettering(font, "", 1.0, DIM)));
-            gauge(row, Bar::Embers, 5.0, &[]);
-        });
 }
 
 fn spawn_goal(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<Image>; 2]) {
@@ -811,8 +784,7 @@ fn spawn_message(column: &mut ChildSpawnerCommands, font: &Font, line: usize) {
 fn spawn_bottom(
     hud: &mut ChildSpawnerCommands,
     font: &Font,
-    dial: Handle<Image>,
-    stores: [Handle<Image>; 3],
+    glass: Handle<Image>,
     flare: Handle<Image>,
 ) {
     const SIDE_WIDTH: f32 = 104.0;
@@ -834,38 +806,32 @@ fn spawn_bottom(
     }))
     .with_children(|bottom| {
         bottom
-            .spawn((Panel::Instruments, column(JustifyContent::FlexStart)))
+            .spawn(column(JustifyContent::FlexStart))
             .with_children(|left| {
+                // It has the corner for itself, but for a moment after something was learnt.
                 left.spawn((
-                    Dial,
-                    ImageNode::new(dial),
+                    Panel::Warmth,
+                    Thermometer,
+                    ImageNode::new(glass),
                     Node {
-                        width: px(DIAL_SIZE),
-                        height: px(DIAL_SIZE),
+                        width: px(WARMTH_SIZE.x),
+                        height: px(WARMTH_SIZE.y),
+                        flex_shrink: 0.0,
                         ..default()
                     },
                 ));
-                left.spawn(Node {
-                    flex_direction: FlexDirection::Column,
-                    row_gap: px(2),
-                    ..default()
-                })
-                .with_children(|column| {
-                    column
-                        .spawn((
-                            Panel::Bag,
-                            Plate::Note.node(),
-                            Node {
-                                padding: UiRect::axes(px(5), px(1)),
-                                ..default()
-                            },
-                        ))
-                        .with_child((
-                            Readout::Bag,
-                            Jumps::default(),
-                            lettering(font, "", 1.0, TEXT),
-                        ));
-                    spawn_stores(column, font, stores);
+                left.spawn((
+                    Panel::Level,
+                    Plate::Note.node(),
+                    Node {
+                        flex_direction: FlexDirection::Column,
+                        padding: UiRect::new(px(5), px(5), px(1), px(4)),
+                        ..default()
+                    },
+                ))
+                .with_children(|plate| {
+                    plate.spawn((Readout::Level, lettering(font, "", 1.0, ACCENT)));
+                    gauge(plate, Bar::Embers, 5.0, &[]);
                 });
             });
         bottom
@@ -899,7 +865,7 @@ fn spawn_bottom(
                     });
             });
         bottom
-            .spawn((Panel::Instruments, column(JustifyContent::FlexEnd)))
+            .spawn(column(JustifyContent::FlexEnd))
             .with_children(|right| {
                 right
                     .spawn((
@@ -953,37 +919,58 @@ fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
     });
 }
 
-fn spawn_stores(column: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<Image>; 3]) {
-    column
-        .spawn((
-            Panel::Stores,
-            Plate::Note.node(),
-            Node {
-                padding: UiRect::axes(px(4), px(2)),
-                flex_direction: FlexDirection::Column,
+/// A picture and a number, side by side.
+fn count(
+    parent: &mut ChildSpawnerCommands,
+    font: &Font,
+    icon: Handle<Image>,
+    readout: Readout,
+    width: f32,
+) {
+    parent
+        .spawn(Node {
+            // The icons have some air around them.
+            height: px(icons::SIDE - 2.0),
+            align_items: AlignItems::Center,
+            column_gap: px(2),
+            ..default()
+        })
+        .with_children(|line| {
+            line.spawn(ImageNode::new(icon));
+            line.spawn(Node {
+                min_width: px(width),
                 ..default()
-            },
-        ))
+            })
+            .with_child((readout, Jumps::default(), lettering(font, "", 1.0, TEXT)));
+        });
+}
+
+fn quiet_plate() -> impl Bundle {
+    (
+        Plate::Note.node(),
+        Node {
+            min_width: px(LEFT_WIDTH),
+            padding: UiRect::axes(px(3), px(1)),
+            column_gap: px(3),
+            ..default()
+        },
+    )
+}
+
+/// What lies in the train, under the fire that eats it.
+fn spawn_stores(left: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<Image>; 3]) {
+    left.spawn((Panel::Stores, quiet_plate()))
         .with_children(|plate| {
             for (index, icon) in icons.into_iter().enumerate() {
-                plate
-                    .spawn(Node {
-                        // The icons have some air around them.
-                        height: px(icons::SIDE - 5.0),
-                        align_items: AlignItems::Center,
-                        column_gap: px(4),
-                        ..default()
-                    })
-                    .with_children(|line| {
-                        line.spawn(ImageNode::new(icon));
-                        line.spawn((
-                            Readout::Store(index),
-                            Jumps::default(),
-                            lettering(font, "", 1.0, TEXT),
-                        ));
-                    });
+                count(plate, font, icon, Readout::Store(index), 11.0);
             }
         });
+}
+
+/// Outside it takes the place of the stores.
+fn spawn_bag(left: &mut ChildSpawnerCommands, font: &Font, icon: Handle<Image>) {
+    left.spawn((Panel::Bag, quiet_plate()))
+        .with_children(|plate| count(plate, font, icon, Readout::Bag, 0.0));
 }
 
 fn spawn_flares(belt: &mut ChildSpawnerCommands, font: &Font, look: Handle<Image>) {
@@ -1056,17 +1043,32 @@ pub fn show_panels(
     opening: Res<Opening>,
     menu: Res<Menu>,
     banner: Res<Banner>,
+    time: Res<Time<Real>>,
     mut panels: Query<(&Panel, &mut Node, Option<&mut Plate>)>,
+    mut learnt: Local<((u32, u32), f32)>,
 ) {
     let screen = *screen.get();
+    let level = (run.level, run.embers);
+    *learnt = match learnt.0 == level {
+        // What a round begins with is nothing new.
+        _ if screen != Screen::Playing || opening.is_on() => (level, 0.0),
+        true => (level, (learnt.1 - time.delta_secs()).max(0.0)),
+        false => (level, LEVEL_SHOWS),
+    };
     let is_reading = menu.is_open();
     // The title over the cards stands where the sign hangs.
     let is_learning = menu.kind == Some(MenuKind::Learn);
+    let is_awake = run.trips > 0 || run.tally.coal_burnt > 0;
+    let is_choosing_a_way = menu.kind == Some(MenuKind::Routes);
     for (panel, mut node, plate) in &mut panels {
         let visible = match panel {
             Panel::Playing => screen == Screen::Playing && !opening.is_on(),
             // Before the first coal there is one thing to do, and nothing else on the screen.
-            Panel::Instruments => run.trips > 0 || run.tally.coal_burnt > 0,
+            Panel::Instruments => is_awake && !is_reading,
+            // The world goes on behind these two pages, and they leave room for it.
+            Panel::Warmth => {
+                is_awake && (!is_reading || is_choosing_a_way || menu.kind == Some(MenuKind::Pack))
+            }
             Panel::Now => !matches!(run.journey, Journey::Rolling) && !is_learning,
             Panel::Strip => {
                 matches!(run.journey, Journey::Leg { .. })
@@ -1074,13 +1076,17 @@ pub fn show_panels(
                     && !is_learning
             }
             Panel::Chase => run.rival.distance().is_some() && !is_learning,
+            Panel::Fire => is_short(&run) || !run.is_burning(),
             Panel::Boiler => run.fire.pressure > 0.04,
+            Panel::TooHot => run.fire.pressure >= TOO_HOT,
+            Panel::Level => learnt.1 > 0.0 && !is_reading,
             Panel::Bag => !run.me.bag.is_empty() && !is_reading,
             Panel::Stores => own.player.aboard && !is_reading,
-            Panel::Goal => !is_reading,
+            // Before the first stop nobody has seen wood or scrap.
+            Panel::Goal => run.goal.is_some() && (run.trips > 0 || run.is_docked()) && !is_reading,
             Panel::Ready => run.goal.is_some_and(|wish| wish.is_affordable(&run)),
             Panel::Pieces(index) => run.goal.is_some_and(|wish| wish.pieces(&run)[*index].2 > 0),
-            Panel::Weapon => run.me.slots.iter().any(Option::is_some),
+            Panel::Weapon => is_awake && !is_reading && run.me.slots.iter().any(Option::is_some),
             Panel::Slot(slot) => {
                 if let Some(mut plate) = plate {
                     let lit = run.me.hand == *slot;
@@ -1100,8 +1106,6 @@ pub fn show_panels(
                     && !is_reading
                     && screen == Screen::Playing
             }
-            Panel::Title => screen == Screen::Title,
-            Panel::Legacy => run.legacy.rounds > 0,
             Panel::Over => screen == Screen::Over,
         };
         show(&mut node, visible);
@@ -1165,7 +1169,8 @@ fn now(run: &Run, motion: &Motion) -> String {
         }
         Journey::Leg { .. } if motion.is_in_a_tunnel() => "TUNNEL".into(),
         Journey::Leg { to, .. } => match arrives_in(run) {
-            Some(left) => format!("{} IN {:.0} S", to.name().to_uppercase(), left.ceil()),
+            // The strip under it shows how far it still is.
+            Some(_) => to.name().to_uppercase(),
             None if run.is_burning() => "GETTING UP STEAM".into(),
             None => "THE TRAIN STANDS".into(),
         },
@@ -1176,42 +1181,17 @@ pub fn write_readouts(
     run: Res<Run>,
     motion: Res<Motion>,
     message: Res<Message>,
-    volume: Res<Volume>,
     banner: Res<Banner>,
     mut readouts: Query<(&Readout, &mut Text, &mut TextColor)>,
 ) {
     for (readout, mut text, mut color) in &mut readouts {
         let line = match *readout {
             Readout::Now => now(&run, &motion),
-            Readout::Gap => run
-                .rival
-                .distance()
-                .map_or(String::new(), |metres| format!("{metres:.0} m")),
-            Readout::Fire => {
-                let lasts = run.fire_lasts();
-                let is_short = lasts < SHORT;
-                color.set_if_neq(TextColor(if is_short { REFUSED } else { TEXT }));
-                match run.is_burning() {
-                    true if run.is_docked() => format!("Fire: {:.0} s at the stop", lasts.ceil()),
-                    true => format!("Fire: {:.0} s left", lasts.ceil()),
-                    false => "Fire: out".into(),
-                }
-            }
-            Readout::Notch => {
-                let is_full = run.fire.notch == Notch::Full;
-                color.set_if_neq(TextColor(if is_full { ACCENT } else { DIM }));
-                match run.fire.notch {
-                    Notch::Low => "Low: slow, saves coal",
-                    Notch::Normal => "Normal",
-                    Notch::Full => "Full: fast, eats coal",
-                }
-                .into()
-            }
+            Readout::Fire if run.is_burning() => format!("{:.0} s", run.fire_lasts().ceil()),
+            Readout::Fire => "out".into(),
             Readout::Boiler => match run.fire.pressure {
-                ABOUT_TO_BURST.. => "It will burst. Open the valve.",
-                TOO_HOT.. => "Boiler too hot",
-                _ if run.fire.notch != Notch::Full || !run.is_burning() => "Boiler cooling down",
-                _ => "Boiler getting hot",
+                ABOUT_TO_BURST.. => "Open the valve!",
+                _ => "Too hot",
             }
             .into(),
             Readout::Bag => {
@@ -1222,15 +1202,12 @@ pub fn write_readouts(
                     false if is_heavy => ACCENT,
                     false => TEXT,
                 }));
-                let slows = if is_heavy { "\nslows you" } else { "" };
+                let slows = if is_heavy { ", heavy" } else { "" };
                 format!("{carried} of {room}{slows}")
             }
             Readout::Store(index) => [run.coal, run.wood, run.scrap][index].to_string(),
             Readout::Level => format!("Level {}", run.level),
-            Readout::Goal => match run.goal {
-                Some(wish) => wish.name(&run),
-                None => "E: build".into(),
-            },
+            Readout::Goal => run.goal.map_or(String::new(), |wish| wish.name(&run)),
             Readout::Ready => run
                 .goal
                 .map_or(String::new(), |wish| wish.ready(&run).into()),
@@ -1256,8 +1233,6 @@ pub fn write_readouts(
                 color.set_if_neq(TextColor(if is_held { ACCENT } else { DIM }));
                 (slot + 1).to_string()
             }
-            Readout::Sound if volume.muted => "sound off".into(),
-            Readout::Sound => "sound on".into(),
             Readout::Speaker(line) => {
                 match message.0.get(line).and_then(|(said, _)| said.speaker) {
                     Some(speaker) => speaker.into(),
@@ -1287,24 +1262,8 @@ pub fn write_readouts(
             Readout::Ending => run
                 .ending
                 .map_or(String::new(), |ending| last_words(ending, &run)),
-            Readout::Legacy => whose_train(&run.legacy),
         };
         put(&mut text, line);
-    }
-}
-
-/// Who waits for the next one on the title page.
-fn whose_train(legacy: &Legacy) -> String {
-    let driver = match legacy.gun {
-        Some(gun) => format!(
-            "You drive the train behind. You still have the {}.",
-            gun.name()
-        ),
-        None => "You drive the train behind.".into(),
-    };
-    match legacy.line {
-        0 => driver,
-        line => format!("{driver} Seats taken: {line}."),
     }
 }
 
@@ -1319,6 +1278,7 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
         },
         Ending::CarriedOff => "CARRIED OFF",
         Ending::TookTheSeat => "THE SEAT IS WARM",
+        Ending::GaveUp => "GIVEN UP",
     }
 }
 
@@ -1346,6 +1306,9 @@ fn last_words(ending: Ending, run: &Run) -> String {
         }
         Ending::TookTheSeat => {
             "He falls between the cars. You stop his train.\nYou only sit down for a moment."
+        }
+        Ending::GaveUp => {
+            "You shut the door of the stove and let it go out.\nIt gets quiet. Then a horn."
         }
     };
     let taken: Vec<String> = run
@@ -1631,7 +1594,8 @@ pub fn point_out(
     let place = marked(&run, own.player.aboard)
         .filter(|_| is_playing)
         .and_then(|place| places.iter().find(|(action, _)| **action == place))
-        .filter(|(_, at)| at.tile.distance(own.tile) > REACH);
+        // The first coal comes before anything else, so its place is shown from anywhere.
+        .filter(|(_, at)| run.awaits_first_coal() || at.tile.distance(own.tile) > REACH);
     visibility.set_if_neq(is_visible(place.is_some()));
     let Some((action, at)) = place else {
         return;

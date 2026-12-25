@@ -14,11 +14,12 @@ use crate::{
     art::{SOLID, models::FLOOR, raster},
     hud::pointer::read_pointer,
     interact::Action,
+    intro::Opening,
     iso::{Layer, Pos, project, set_place, unproject},
     loot::Rich,
     menu::Menu,
     own::Own,
-    run::Screen,
+    run::{Run, Screen},
     steps::run_steps,
     strangers::Stranger,
     view::{WorldCamera, under_cursor},
@@ -29,6 +30,8 @@ const CHEST: f32 = 18.0;
 /// The pointer means a body this close to it, in pixels of the world for each tile of its girth.
 const SNAPS: f32 = 27.0;
 const MARK: Color = Color::srgb(1.0, 0.95, 0.78);
+/// The stove before the first coal, when its line comes and goes.
+const CALLS: Color = Color::srgb(1.9, 1.0, 0.35);
 
 #[derive(Resource, Default)]
 pub struct Aim {
@@ -153,9 +156,13 @@ fn spawn_mark(mut commands: Commands, window: Single<Entity, With<PrimaryWindow>
 }
 
 fn mark(
+    time: Res<Time<Real>>,
     own: Res<Own>,
+    run: Res<Run>,
+    opening: Res<Opening>,
     screen: Res<State<Screen>>,
     menu: Res<Menu>,
+    actions: Query<(Entity, &Action)>,
     mut images: ResMut<Assets<Image>>,
     mut outlines: Local<HashMap<AssetId<Image>, Handle<Image>>>,
     marked: Query<(&Sprite, &Anchor, &Transform, &Pos), Without<Mark>>,
@@ -174,9 +181,17 @@ fn mark(
     let (mut sprite, mut anchor, mut transform, mut pos, mut visibility, mut mesh) =
         mark.into_inner();
     let is_shown = *screen.get() == Screen::Playing && !menu.is_open();
+    let calls = run.awaits_first_coal() && !opening.is_on();
+    let stove = || {
+        let mut stoves = actions
+            .iter()
+            .filter(|(_, action)| **action == Action::Stove);
+        stoves.next().map(|(entity, _)| entity)
+    };
     let Some((source, source_anchor, place, source_pos)) = own
         .target
         .entity
+        .or_else(|| stove().filter(|_| calls))
         // A blueprint glows by itself.
         .filter(|_| is_shown && own.target.action != Some(Action::Plan))
         .and_then(|entity| marked.get(entity).ok())
@@ -202,6 +217,11 @@ fn mark(
             alpha_mode: SOLID,
             ..source.clone()
         };
+    }
+    let glows = 0.5 + 0.5 * (time.elapsed_secs() * 3.5).sin();
+    let color = if calls { MARK.mix(&CALLS, glows) } else { MARK };
+    if sprite.color != color {
+        sprite.color = color;
     }
     *anchor = *source_anchor;
     *pos = *source_pos;

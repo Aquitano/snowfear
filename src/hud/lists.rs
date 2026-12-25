@@ -1,0 +1,353 @@
+//! How the pages with a short list look: the title in its corner, the pause and the keys in the middle.
+
+use bevy::prelude::*;
+
+use super::{
+    ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, cap,
+    enamel::Plate,
+    full_screen, lettering,
+    pack::{column, row},
+    pages::{Pick, Sheet},
+    put, sized_ink,
+};
+use crate::{
+    choices::Choice,
+    legacy::Legacy,
+    menu::{Menu, MenuKind},
+    run::Run,
+    volume::{Loudness, Volume},
+};
+
+#[derive(Component)]
+pub struct ListPage;
+
+#[derive(Component, Clone, Copy)]
+pub enum Word {
+    Label(usize),
+    /// How loud it is.
+    Loudness,
+    /// Beside a row that asks once more.
+    Again,
+}
+
+/// One of the bars that show how loud it is, the lowest first.
+#[derive(Component)]
+pub struct Loud(Loudness);
+
+/// The keys, and what they do. Two columns, and each has room for its widest key.
+const KEYS: [&[(&[&str], &str)]; 2] = [
+    &[
+        (&["W", "A", "S", "D"], "Walk"),
+        (&[LEFT], "Use, or shoot"),
+        (&[RIGHT], "Strike with the bar"),
+        (&["SPACE"], "Dash"),
+        (&["1", "2", "3"], "Weapons"),
+    ],
+    &[
+        (&["E"], "Build"),
+        (&["TAB"], "Pack"),
+        (&["R"], "Load, or turn"),
+        (&["F"], "Throw a flare"),
+        (&["M"], "Sound on or off"),
+        (&["ESC"], "Pause"),
+    ],
+];
+const KEY_WIDTHS: [f32; 2] = [46.0, 28.0];
+const KEY_HEIGHT: f32 = 19.0;
+const LABEL_WIDTH: f32 = 92.0;
+
+pub fn show_lists(
+    mut commands: Commands,
+    font: Res<Font>,
+    menu: Res<Menu>,
+    run: Res<Run>,
+    volume: Res<Volume>,
+    pages: Query<Entity, With<ListPage>>,
+    mut picks: Query<(&Pick, &mut Plate)>,
+    mut words: Query<(&Word, &mut Text, &mut TextColor)>,
+    mut bars: Query<(&Loud, &mut BackgroundColor)>,
+    mut shown: Local<Option<MenuKind>>,
+) {
+    let wanted = menu.kind.filter(|kind| !kind.choices().is_empty());
+    if *shown != wanted {
+        *shown = wanted;
+        for page in &pages {
+            commands.entity(page).despawn();
+        }
+        if let Some(kind) = wanted {
+            spawn_list(&mut commands, &font, kind, &run.legacy);
+        }
+        return;
+    }
+    let Some(kind) = wanted else { return };
+    for (pick, mut plate) in &mut picks {
+        let lit = pick.0 == menu.cursor;
+        plate.set_if_neq(Plate::Row { lit });
+    }
+    let is_asking = menu.asked_at.is_some();
+    for (word, mut text, mut color) in &mut words {
+        let (line, tint) = match *word {
+            Word::Label(index) => match kind.choices().get(index) {
+                Some(Choice::GiveUp) if is_asking => ("Really give up?", REFUSED),
+                Some(choice) if index == menu.cursor => (choice.label(), ACCENT),
+                Some(choice) => (choice.label(), TEXT),
+                None => continue,
+            },
+            Word::Loudness => (volume.now.name(), TEXT),
+            Word::Again if is_asking => ("once more", TEXT),
+            Word::Again => ("", TEXT),
+        };
+        put(&mut text, line.into());
+        color.set_if_neq(TextColor(tint));
+    }
+    for (bar, mut color) in &mut bars {
+        let is_on = bar.0 as u8 <= volume.now as u8;
+        color.set_if_neq(BackgroundColor(if is_on {
+            ACCENT
+        } else {
+            DIM.with_alpha(0.3)
+        }));
+    }
+}
+
+fn spawn_list(commands: &mut Commands, font: &Font, kind: MenuKind, legacy: &Legacy) {
+    let is_in_the_corner = matches!(kind, MenuKind::Title | MenuKind::Friend);
+    let room = Node {
+        padding: UiRect::all(px(if is_in_the_corner { 10 } else { 0 })),
+        justify_content: if is_in_the_corner {
+            JustifyContent::FlexEnd
+        } else {
+            JustifyContent::Center
+        },
+        align_items: if is_in_the_corner {
+            AlignItems::FlexEnd
+        } else {
+            AlignItems::Center
+        },
+        ..full_screen()
+    };
+    let shade = if is_in_the_corner { 0.0 } else { 0.45 };
+    commands
+        .spawn((
+            ListPage,
+            room,
+            BackgroundColor(Color::srgba(0.01, 0.015, 0.03, shade)),
+            GlobalZIndex(1),
+        ))
+        .with_children(|room| {
+            let mut page = room.spawn((
+                Plate::Page.node(),
+                Node {
+                    min_width: px(176),
+                    padding: UiRect::all(px(14)),
+                    row_gap: px(8),
+                    ..column()
+                },
+            ));
+            // A click beside the title does nothing, and one beside the others leaves them.
+            if !is_in_the_corner {
+                page.insert(Sheet);
+            }
+            page.with_children(|page| {
+                spawn_head(page, font, kind, legacy);
+                if kind == MenuKind::Controls {
+                    spawn_keys(page, font);
+                }
+                page.spawn(Node {
+                    row_gap: px(2),
+                    ..column()
+                })
+                .with_children(|rows| {
+                    for (index, choice) in kind.choices().iter().enumerate() {
+                        spawn_choice(rows, font, index, *choice);
+                    }
+                });
+            });
+        });
+}
+
+fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, legacy: &Legacy) {
+    let is_title = kind == MenuKind::Title;
+    page.spawn(row()).with_children(|head| {
+        head.spawn((
+            Plate::Sign.node(),
+            Node {
+                padding: UiRect::axes(px(8), px(if is_title { 0 } else { 1 })),
+                ..default()
+            },
+        ))
+        .with_child(if is_title {
+            sized_ink(font, "SNOWFEAR", 3.0, INK)
+        } else {
+            sized_ink(font, kind.title(), 1.0, INK)
+        });
+    });
+    let lines = match kind {
+        MenuKind::Title if legacy.rounds > 0 => {
+            vec![(whose_train(legacy), REFUSED), (record(legacy), DIM)]
+        }
+        MenuKind::Friend => vec![("Two on one train.\nThis is on its way.".into(), TEXT)],
+        _ => return,
+    };
+    page.spawn(column()).with_children(|words| {
+        for (line, color) in lines.iter().filter(|(line, _)| !line.is_empty()) {
+            words.spawn((
+                lettering(font, line, 1.0, *color),
+                Node {
+                    max_width: px(164),
+                    ..default()
+                },
+            ));
+        }
+    });
+}
+
+fn spawn_choice(rows: &mut ChildSpawnerCommands, font: &Font, index: usize, choice: Choice) {
+    rows.spawn((
+        Pick(index),
+        Plate::Row { lit: false }.node(),
+        Node {
+            min_height: px(20),
+            padding: UiRect::axes(px(7), px(2)),
+            column_gap: px(8),
+            ..row()
+        },
+    ))
+    .with_children(|line| {
+        line.spawn((
+            Word::Label(index),
+            lettering(font, choice.label(), 1.0, TEXT),
+        ));
+        line.spawn(Node {
+            flex_grow: 1.0,
+            ..default()
+        });
+        match choice {
+            Choice::Sound => spawn_loudness(line, font),
+            Choice::GiveUp => {
+                line.spawn((Word::Again, lettering(font, "", 1.0, TEXT)));
+            }
+            Choice::KeepGoing | Choice::Back => cap(line, font, "ESC"),
+            Choice::Begin | Choice::Friend | Choice::Controls => {}
+        }
+    });
+}
+
+fn spawn_loudness(line: &mut ChildSpawnerCommands, font: &Font) {
+    line.spawn(Node {
+        align_items: AlignItems::FlexEnd,
+        column_gap: px(2),
+        ..default()
+    })
+    .with_children(|bars| {
+        for loudness in &Loudness::ALL[1..] {
+            bars.spawn((
+                Loud(*loudness),
+                BackgroundColor(DIM),
+                Node {
+                    width: px(4),
+                    height: px(1 + 3 * *loudness as i32),
+                    ..default()
+                },
+            ));
+        }
+    });
+    line.spawn(Node {
+        width: px(34),
+        ..default()
+    })
+    .with_child((Word::Loudness, lettering(font, "", 1.0, TEXT)));
+}
+
+fn spawn_keys(page: &mut ChildSpawnerCommands, font: &Font) {
+    page.spawn(Node {
+        flex_wrap: FlexWrap::Wrap,
+        column_gap: px(12),
+        ..default()
+    })
+    .with_children(|sides| {
+        for (keys, width) in KEYS.into_iter().zip(KEY_WIDTHS) {
+            sides
+                .spawn(Node {
+                    row_gap: px(0),
+                    ..column()
+                })
+                .with_children(|side| {
+                    for (caps, label) in keys {
+                        spawn_key(side, font, caps, label, width);
+                    }
+                });
+        }
+    });
+}
+
+fn spawn_key(
+    side: &mut ChildSpawnerCommands,
+    font: &Font,
+    caps: &'static [&'static str],
+    label: &str,
+    width: f32,
+) {
+    // The keys to walk with lie as they do under the hand.
+    let (above, below) = caps.split_at(usize::from(caps.len() == 4));
+    let lines = if above.is_empty() { 1.0 } else { 2.0 };
+    side.spawn(Node {
+        height: px(KEY_HEIGHT * lines),
+        column_gap: px(8),
+        ..row()
+    })
+    .with_children(|line| {
+        line.spawn(Node {
+            width: px(width),
+            align_items: AlignItems::Center,
+            row_gap: px(2),
+            ..column()
+        })
+        .with_children(|picture| {
+            for caps in [above, below] {
+                if caps.is_empty() {
+                    continue;
+                }
+                picture
+                    .spawn(Node {
+                        column_gap: px(2),
+                        ..default()
+                    })
+                    .with_children(|keys| {
+                        for name in caps {
+                            cap(keys, font, name);
+                        }
+                    });
+            }
+        });
+        line.spawn(Node {
+            width: px(LABEL_WIDTH),
+            ..default()
+        })
+        .with_child(lettering(font, label, 1.0, TEXT));
+    });
+}
+
+/// Who waits for the next one on the title page.
+fn whose_train(legacy: &Legacy) -> String {
+    match legacy.gun {
+        Some(gun) => format!(
+            "You drive the train behind. You still have the {}.",
+            gun.name()
+        ),
+        None => "You drive the train behind.".into(),
+    }
+}
+
+/// How the rounds ended that did not end in the snow.
+fn record(legacy: &Legacy) -> String {
+    [
+        ("Seats taken", legacy.line),
+        ("Rounds given up", legacy.given_up),
+    ]
+    .into_iter()
+    .filter(|(_, count)| *count > 0)
+    .map(|(name, count)| format!("{name} {count}"))
+    .collect::<Vec<_>>()
+    .join("   ")
+}

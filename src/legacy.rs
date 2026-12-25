@@ -16,6 +16,8 @@ pub struct Legacy {
     pub skin: Option<Skin>,
     pub gun: Option<Gun>,
     pub best_level: u32,
+    /// Rounds that somebody ended from the pause page. They are in `rounds` too.
+    pub given_up: u32,
 }
 
 impl Legacy {
@@ -27,6 +29,7 @@ impl Legacy {
             skin: Some(run.skins[0]),
             gun: run.me.guns.last().map(|held| held.gun),
             best_level: run.legacy.best_level.max(run.level),
+            given_up: run.legacy.given_up + u32::from(run.ending == Some(Ending::GaveUp)),
         }
     }
 
@@ -37,9 +40,10 @@ impl Legacy {
             rounds,
             line,
             best_level,
+            given_up,
             ..
         } = self;
-        format!("1 {rounds} {line} {skin} {gun} {best_level}")
+        format!("1 {rounds} {line} {skin} {gun} {best_level} {given_up}")
     }
 
     fn read(text: &str) -> Option<Self> {
@@ -47,9 +51,11 @@ impl Legacy {
             .split_whitespace()
             .map(|word| word.parse().ok())
             .collect::<Option<_>>()?;
-        let &[1, rounds, line, skin, gun, best_level] = numbers.as_slice() else {
+        // Older records do not know how many were given up.
+        let (&[1, rounds, line, skin, gun, best_level], more) = numbers.split_first_chunk()? else {
             return None;
         };
+        let given_up = more.first().copied().unwrap_or(0);
         let at = |index: i32| usize::try_from(index).ok();
         Some(Self {
             rounds: rounds.try_into().ok()?,
@@ -57,6 +63,7 @@ impl Legacy {
             skin: at(skin).and_then(|index| Skin::ALL.get(index)).copied(),
             gun: at(gun).and_then(|index| Gun::ALL.get(index)).copied(),
             best_level: best_level.try_into().ok()?,
+            given_up: given_up.try_into().ok()?,
         })
     }
 
@@ -96,8 +103,9 @@ impl Legacy {
 #[cfg(target_arch = "wasm32")]
 const KEY: &str = "snowfear-train-behind";
 
+/// What the browser keeps for this page.
 #[cfg(target_arch = "wasm32")]
-fn store() -> Option<web_sys::Storage> {
+pub fn store() -> Option<web_sys::Storage> {
     web_sys::window()?.local_storage().ok()?
 }
 
@@ -113,10 +121,16 @@ mod tests {
             skin: Some(Skin::Hunter),
             gun: Some(Gun::Scattergun),
             best_level: 9,
+            given_up: 2,
         };
         for legacy in [legacy, Legacy::default()] {
             assert_eq!(Legacy::read(&legacy.write()), Some(legacy));
         }
+        let old = Legacy {
+            given_up: 0,
+            ..legacy
+        };
+        assert_eq!(Legacy::read("1 4 1 5 1 9"), Some(old), "from before");
         assert_eq!(Legacy::read("2 1 1 1 1 1"), None);
         assert_eq!(Legacy::read("nonsense"), None);
     }

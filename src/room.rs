@@ -12,7 +12,7 @@ use crate::{
     ground::Ground,
     haunt::{Disguise, Haunt, Intruder},
     interact::Action,
-    intro::EngineLamp,
+    intro::{EngineLamp, Opening},
     iso::{Layer, Nudge, Pos},
     journey::Motion,
     lamps::{Soft, ThroughWindows},
@@ -778,14 +778,20 @@ pub fn swing_lamps(ride: Res<Ride>, mut lamps: Query<(&Hangs, &mut Pos)>) {
 pub fn glow_with_the_fire(
     time: Res<Time>,
     run: Res<Run>,
+    opening: Res<Opening>,
     mut fires: Query<(&mut Glow, &mut Visibility), With<Embers>>,
 ) {
+    // A last bit of it is left under the ash, and breathes until the first coal is in.
+    let is_calling = run.awaits_first_coal() && !run.is_burning() && !opening.is_on();
+    let breath = 0.5 + 0.5 * (time.elapsed_secs() * 3.5).sin();
     let share = run.fire.glow();
     let is_white = share > 0.85;
     let is_wrong = matches!(run.haunt(), Some(Haunt::Fire { .. }));
     for (mut glow, mut visibility) in &mut fires {
         let aim = if run.is_burning() {
             0.3 + 1.0 * share + 0.5 * run.fire.pressure
+        } else if is_calling {
+            0.8 + 0.7 * breath
         } else {
             0.0
         };
@@ -802,7 +808,7 @@ pub fn glow_with_the_fire(
             halo.power = aim * if is_white { 0.7 } else { 0.3 };
         }
         // Without a fire there are no sparks either.
-        visibility.set_if_neq(if run.is_burning() {
+        visibility.set_if_neq(if run.is_burning() || is_calling {
             Visibility::Inherited
         } else {
             Visibility::Hidden

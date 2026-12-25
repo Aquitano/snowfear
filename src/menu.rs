@@ -12,10 +12,10 @@ use crate::{
     goal::{Entry, Wish},
     haunt::Disguise,
     intro::Opening,
-    journey::{hours_to, ride_lasts},
+    journey::hours_to,
     learn::Recipe,
     player::Player,
-    run::{Job, Loot, Run, SLOTS, Screen},
+    run::{Job, Loot, Run, SLOTS},
     sound::{By, Cue, by},
     steps,
     strangers::Stranger,
@@ -24,6 +24,10 @@ use crate::{
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum MenuKind {
+    /// Before a round.
+    Title,
+    /// How two get on the same train.
+    Friend,
     Routes,
     /// Three cards, one of them stays.
     Learn,
@@ -32,6 +36,8 @@ pub enum MenuKind {
     /// Everything that can be made, put up or moved.
     Craft,
     Pause,
+    /// What each key does.
+    Controls,
 }
 
 /// The most rows a list has.
@@ -81,7 +87,9 @@ impl Pocket {
     /// What it is for, in one line.
     pub fn about(self) -> &'static str {
         match self {
-            Pocket::Goods(Loot::Coal, ..) => "Goes into the stove. One piece burns for 15 seconds.",
+            Pocket::Goods(Loot::Coal, ..) => {
+                "Goes into the stove. One piece is one block of the fire."
+            }
             Pocket::Goods(Loot::Wood, ..) => "For building. It also burns, but not for long.",
             Pocket::Goods(Loot::Scrap, ..) => {
                 "For building, and for rounds at the cartridge press."
@@ -153,6 +161,8 @@ pub struct Menu {
     pub cursor: usize,
     /// Seconds it has been open.
     pub age: f32,
+    /// The age at which somebody chose to give up and was asked once more.
+    pub asked_at: Option<f32>,
 }
 
 /// A page that opens by itself takes no key before this, so nobody chooses what they have not seen.
@@ -164,7 +174,10 @@ impl Menu {
     }
 
     pub fn stops_the_world(&self) -> bool {
-        matches!(self.kind, Some(MenuKind::Pause | MenuKind::Learn))
+        matches!(
+            self.kind,
+            Some(MenuKind::Pause | MenuKind::Controls | MenuKind::Learn)
+        )
     }
 
     pub fn open(&mut self, kind: MenuKind) {
@@ -219,26 +232,28 @@ pub struct MenuRow {
 impl MenuKind {
     pub fn title(self) -> &'static str {
         match self {
+            MenuKind::Title => "SNOWFEAR",
+            MenuKind::Friend => "WITH A FRIEND",
             MenuKind::Routes => "ROUTE",
             MenuKind::Learn => "YOU LEARN",
             MenuKind::Pack => "PACK",
             MenuKind::Craft => "BUILD",
             MenuKind::Pause => "PAUSE",
+            MenuKind::Controls => "CONTROLS",
         }
     }
 
     pub fn note(self, run: &Run) -> String {
         match self {
             MenuKind::Routes => {
-                let ride = ride_lasts(run.fire.notch);
-                let (fire, needs) = run.fire_for_a_ride();
+                // Pieces of coal, because they are what somebody can do about it.
+                let (_, needs) = run.fire_for_a_ride();
                 let coal = run.coal;
-                let reaches = match needs {
-                    0 => "It reaches.".into(),
+                match needs {
+                    0 => "The fire lasts until there.".into(),
                     _ if coal < needs => format!("TOO SHORT: takes {needs} coal, you have {coal}."),
                     _ => format!("Takes {needs} more coal, you have {coal}."),
-                };
-                format!("Ride {ride:.0} s, fire {fire:.0} s.\n{reaches}")
+                }
             }
             MenuKind::Learn if run.trips == 0 && run.level == 1 => {
                 "You have been here before.".into()
@@ -249,7 +264,9 @@ impl MenuKind {
                 0 => "Your bag is empty.".into(),
                 carried => format!("Bag: {carried} of {}", run.bag_size()),
             },
-            MenuKind::Pause => String::new(),
+            MenuKind::Title | MenuKind::Friend | MenuKind::Pause | MenuKind::Controls => {
+                String::new()
+            }
         }
     }
 
@@ -261,7 +278,7 @@ impl MenuKind {
     pub fn headings(self) -> [&'static str; 3] {
         match self {
             MenuKind::Routes => ["coal", "wood", "scrap"],
-            MenuKind::Learn | MenuKind::Pack | MenuKind::Craft | MenuKind::Pause => [""; 3],
+            _ => [""; 3],
         }
     }
 }
@@ -399,7 +416,8 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .into_iter()
             .map(|entry| entry_row(entry, run))
             .collect(),
-        MenuKind::Pause => vec![plain("Keep going", ""), plain("Give up", "End this round.")],
+        // These have choices.
+        MenuKind::Title | MenuKind::Friend | MenuKind::Pause | MenuKind::Controls => Vec::new(),
     }
 }
 
@@ -445,7 +463,6 @@ pub fn use_menu(
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut screen: ResMut<NextState<Screen>>,
     mut player: Single<&mut Player>,
 ) {
     // The last page has to come, or the round is not remembered.
@@ -472,6 +489,9 @@ pub fn use_menu(
         }
         return;
     };
+    if !kind.choices().is_empty() {
+        return;
+    }
     menu.age += steps::SECONDS;
     // A number that picks a row does not also change the weapon once the page is gone.
     let digit = controls.digit.take();
@@ -483,7 +503,7 @@ pub fn use_menu(
         || mouse.clicked && mouse.beside
         || is_pack && wants_pack
         || is_craft && wants_craft;
-    let is_torn_away = player.dazed > 0.0 && kind != MenuKind::Pause;
+    let is_torn_away = player.dazed > 0.0;
     let other = match (wants_pack, wants_craft) {
         (true, _) if is_craft => Some(MenuKind::Pack),
         (_, true) if is_pack => Some(MenuKind::Craft),
@@ -576,11 +596,7 @@ pub fn use_menu(
             run.learn(card);
             cues.write(by(Cue::LevelUp));
         }
-        MenuKind::Pause => {
-            if row == 1 {
-                screen.set(Screen::Title);
-            }
-        }
+        MenuKind::Title | MenuKind::Friend | MenuKind::Pause | MenuKind::Controls => {}
     }
 }
 

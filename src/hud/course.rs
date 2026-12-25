@@ -17,7 +17,27 @@ use crate::{
 #[derive(Component)]
 pub struct Strip;
 
-const SIZE: UVec2 = UVec2::new(120, 9);
+const SIZE: UVec2 = UVec2::new(120, 13);
+/// The upper edge of the band under the train, which shows how light it will be on the way.
+const BAND: i32 = 8;
+/// The train and the house it goes to. `w` is lit.
+const TRAIN: [&[u8]; 6] = [
+    b"................",
+    b"..........oooo..",
+    b"oooo.oooo.oowwo.",
+    b"owwo.owwo.oowwoo",
+    b"oooo.oooo.oooooo",
+    b".oo...oo...oo.o.",
+];
+const HOUSE: [&[u8]; 7] = [
+    b"....o....",
+    b"..ooooo..",
+    b"ooooooooo",
+    b".ooooooo.",
+    b".owwowwo.",
+    b".owwowwo.",
+    b".ooooooo.",
+];
 const NIGHT: u32 = 0x1a2c48;
 const DAY: u32 = 0xc9d2c8;
 
@@ -78,6 +98,24 @@ pub fn draw_chase(
     let _ = images.insert(strip.image.id(), image);
 }
 
+/// A pixel of a small picture that stands on the band, with a dark line around it.
+fn standing(picture: &[&[u8]], left: i32, at: IVec2) -> Option<(u32, u8)> {
+    let pixel = |at: IVec2| {
+        let row = usize::try_from(at.y - (BAND - picture.len() as i32)).ok()?;
+        let column = usize::try_from(at.x - left).ok()?;
+        let pixel = *picture.get(row)?.get(column)?;
+        (pixel != b'.').then_some(pixel)
+    };
+    match pixel(at) {
+        Some(b'w') => Some((LAMPLIGHT[2], 255)),
+        Some(_) => Some((tone(&PALE, 2.6), 255)),
+        None => [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y]
+            .into_iter()
+            .any(|step| pixel(at + step).is_some())
+            .then_some((IRON[0], 255)),
+    }
+}
+
 pub fn draw_course(
     run: Res<Run>,
     strip: Single<&ImageNode, With<Strip>>,
@@ -88,37 +126,33 @@ pub fn draw_course(
         *drawn = None;
         return;
     };
-    let share_done = 1.0 - left / LEG_SECONDS;
-    let train = (share_done * (SIZE.x - 5) as f32) as i32 + 2;
-    if *drawn == Some((to, train)) {
+    let long = |picture: &[&[u8]]| picture[0].len() as i32;
+    let house = SIZE.x as i32 - long(&HOUSE) - 1;
+    let share_done = (1.0 - left / LEG_SECONDS).clamp(0.0, 1.0);
+    // It arrives when its nose is at the house.
+    let nose = long(&TRAIN) as f32;
+    let nose = (nose + share_done * (house as f32 - 1.0 - nose)) as i32;
+    if *drawn == Some((to, nose)) {
         return;
     }
-    *drawn = Some((to, train));
+    *drawn = Some((to, nose));
     let image = draw(SIZE, |at| {
-        let from_train = (at.x - train).abs();
-        if at.y < 5 && from_train + at.y <= 4 {
-            let is_rim = from_train + at.y == 4 || at.y == 0;
-            return (if is_rim { IRON[0] } else { LAMPLIGHT[1] }, 255);
+        if at.y < BAND {
+            return standing(&TRAIN, nose - long(&TRAIN), at)
+                .or_else(|| standing(&HOUSE, house, at))
+                .unwrap_or((0, 0));
         }
-        let share = at.x as f32 / (SIZE.x - 1) as f32;
-        match at.y {
-            4 | 8 => (IRON[0], 255),
-            5..=7 if at.x == 0 || at.x == SIZE.x as i32 - 1 => (IRON[0], 255),
-            5..=7 => {
-                let hour = run.hour + (share - share_done) * hours_to(to, run.hour);
-                let light = (daylight(hour) * 6.0).round() / 6.0;
-                let is_behind = at.x < train;
-                let color = mix(NIGHT, DAY, light);
-                (
-                    if is_behind {
-                        mix(color, IRON[1], 0.55)
-                    } else {
-                        color
-                    },
-                    255,
-                )
-            }
-            _ => (0, 0),
+        let from_end = SIZE.as_ivec2() - 1 - at;
+        if at.y == BAND || from_end.y == 0 || at.x == 0 || from_end.x == 0 {
+            return (IRON[0], 255);
+        }
+        let share = (at.x - long(&TRAIN)) as f32 / (house - long(&TRAIN)) as f32;
+        let hour = run.hour + (share.clamp(0.0, 1.0) - share_done) * hours_to(to, run.hour);
+        let light = (daylight(hour) * 6.0).round() / 6.0;
+        let color = mix(NIGHT, DAY, light);
+        match at.x < nose {
+            true => (mix(color, IRON[1], 0.55), 255),
+            false => (color, 255),
         }
     });
     let _ = images.insert(strip.image.id(), image);

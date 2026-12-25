@@ -105,6 +105,8 @@ pub enum Ending {
     CarriedOff,
     /// The one who drove it is dead.
     TookTheSeat,
+    /// Ended from the pause page.
+    GaveUp,
 }
 
 /// What takes warmth.
@@ -697,6 +699,11 @@ impl Run {
     /// The train stands dead at the beginning, and only the first coal goes on with it.
     pub fn is_waking(&self) -> bool {
         self.trips == 0 && self.fire.awake == 0.0
+    }
+
+    /// Nobody has touched the stove yet, and it is the only thing to do.
+    pub fn awaits_first_coal(&self) -> bool {
+        self.is_waking() && self.tally.coal_burnt == 0
     }
 
     /// Something new that can be built. Says whether it is news.

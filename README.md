@@ -36,10 +36,10 @@ mise run play
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |
 | TAB | Pack |
-| M | Sound on or off |
-| ESC | Pause, or close a page |
+| M | Sound on or off. How loud it is stands on the title and on the pause page, and the browser keeps it. |
+| ESC | Pause, or one page back |
 
-A click on the title page begins a round. 2 starts in the middle of a round and 3 shortly before the other train comes.
+The title page is a list: click a row, or go up and down with W and S and take it with ENTER. For testing, 2 on the title page starts in the middle of a round and 3 shortly before the other train comes. The page does not say so.
 
 ## Pictures of people
 

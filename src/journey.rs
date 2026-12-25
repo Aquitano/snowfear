@@ -12,7 +12,7 @@ use crate::{
     haunt::{Haunt, Stolen},
     hud::Message,
     iso::Pos,
-    menu::Menu,
+    menu::{Menu, MenuKind},
     own::Own,
     player::Player,
     ride::Ride,
@@ -436,7 +436,7 @@ pub fn reset(
     }
     outlook.0 = Some(TITLE_VIEW);
     message.clear();
-    *menu = Menu::default();
+    menu.open(MenuKind::Title);
     *ride = Ride::default();
     *effects = Effects::default();
     *banner = Banner::default();

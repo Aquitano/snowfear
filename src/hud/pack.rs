@@ -18,7 +18,7 @@ use crate::{
     run::{Run, SLOTS, Screen},
 };
 
-const CELL: Vec2 = Vec2::new(36.0, 39.0);
+const CELL: Vec2 = Vec2::new(34.0, 39.0);
 const COLUMNS: usize = 5;
 
 #[derive(Component)]
@@ -112,6 +112,8 @@ fn spawn_pack(
             placed(Node {
                 width: percent(100),
                 height: percent(100),
+                // The world goes on behind it, so the warmth stays in sight.
+                padding: UiRect::left(px(super::WARMTH_SIZE.x as f32 + 6.0)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()
@@ -124,12 +126,17 @@ fn spawn_pack(
                     Sheet,
                     Plate::Page.node(),
                     Node {
-                        padding: UiRect::all(px(11)),
+                        max_width: percent(100),
+                        padding: UiRect::axes(px(9), px(11)),
                         ..column()
                     },
                 ))
                 .with_children(|page| {
-                    page.spawn(row()).with_children(|head| {
+                    page.spawn(Node {
+                        flex_wrap: FlexWrap::Wrap,
+                        ..row()
+                    })
+                    .with_children(|head| {
                         tab(head, font, "BUILD", false);
                         tab(head, font, "PACK", true);
                         let carried = match run.me.bag.len() {
@@ -142,8 +149,11 @@ fn spawn_pack(
                         choice(head, font, "3", "slot", DIM);
                         choice(head, font, "TAB", "close", DIM);
                     });
+                    // The weapons go below the things where there is no room beside them.
                     page.spawn(Node {
-                        column_gap: px(10),
+                        flex_wrap: FlexWrap::Wrap,
+                        column_gap: px(8),
+                        row_gap: px(6),
                         ..default()
                     })
                     .with_children(|body| {
@@ -183,7 +193,8 @@ fn spawn_pack(
                         About,
                         Node {
                             min_height: px(40),
-                            width: px(COLUMNS as f32 * (CELL.x + 3.0) + 160.0),
+                            width: px(COLUMNS as f32 * (CELL.x + 3.0) + 133.0),
+                            max_width: percent(100),
                             ..column()
                         },
                     ));
@@ -261,7 +272,7 @@ fn spawn_weapon(
             Pick(index),
             Plate::Row { lit: false }.node(),
             Node {
-                width: px(140),
+                width: px(128),
                 padding: UiRect::axes(px(5), px(0)),
                 justify_content: JustifyContent::SpaceBetween,
                 ..row()

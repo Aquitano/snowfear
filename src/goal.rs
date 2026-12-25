@@ -91,7 +91,7 @@ impl Wish {
     pub fn ready(self, run: &Run) -> &'static str {
         match self {
             Wish::Build(_) if run.plan_to_draw().is_none() => "Throw the pieces in.",
-            Wish::Build(_) => "Press E to lay it out.",
+            Wish::Build(_) => "Enough. Lay it out in the train.",
             Wish::Make(_) if self.paid(run) != Cost::default() => "Throw the pieces in.",
             Wish::Make(recipe) if recipe.bench() == Kind::Stand => "Go to the gun vice.",
             Wish::Make(_) => "Go to the workbench.",

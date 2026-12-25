@@ -9,6 +9,7 @@ use crate::{
     arms::{Gun, Item},
     art::{Art, creatures::read_creatures, models::FLOOR},
     bodies::Body,
+    choices::Choice,
     effects::Banner,
     fire::{Fire, Notch},
     flare::BurningFlare,
@@ -1115,6 +1116,32 @@ fn the_first_gun_comes_with_rounds() {
     game.wait(1.2);
     assert_eq!(game.run().rounds, 24);
     assert_eq!(game.run().me.gun().unwrap().loaded, 8);
+}
+
+#[test]
+fn giving_up_asks_once_more_and_counts_as_a_round() {
+    let mut game = Game::at_the_halt();
+    let row = |choice| {
+        let rows = MenuKind::Pause.choices();
+        rows.iter().position(|other| *other == choice).unwrap()
+    };
+    game.tap(KeyCode::Escape);
+    game.0.world_mut().resource_mut::<Menu>().cursor = row(Choice::GiveUp);
+    game.tap(KeyCode::Enter);
+    // As fast as a double click.
+    game.tap(KeyCode::Enter);
+    assert_eq!(game.open_page(), Some(MenuKind::Pause));
+    // Whoever looks elsewhere is asked again.
+    game.wait(0.5);
+    game.tap(KeyCode::KeyW);
+    game.tap(KeyCode::KeyS);
+    game.tap(KeyCode::Enter);
+    assert_eq!(game.run().ending, None);
+    game.wait(0.5);
+    game.tap(KeyCode::Enter);
+    game.wait_until(8.0, |game| game.screen() == Screen::Over);
+    let legacy = game.run().legacy;
+    assert_eq!((legacy.rounds, legacy.given_up, legacy.line), (1, 1, 0));
 }
 
 /// Once nobody is left on it, the other train still waits long enough for somebody to jump over.

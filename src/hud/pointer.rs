@@ -8,7 +8,7 @@ use super::{
     pages::{Pick, Sheet},
 };
 use crate::{
-    menu::{Menu, Mouse},
+    menu::{Menu, MenuKind, Mouse},
     run::Screen,
 };
 
@@ -94,16 +94,17 @@ pub fn point_at_page(
     mut moves: MessageReader<CursorMoved>,
     picks: Query<(&Pick, &ComputedNode, &UiGlobalTransform)>,
     sheet: Option<Single<(&ComputedNode, &UiGlobalTransform), With<Sheet>>>,
+    menu: Res<Menu>,
     mut mouse: ResMut<Mouse>,
-    mut open_for: Local<f32>,
+    mut open_for: Local<(Option<MenuKind>, f32)>,
 ) {
-    *open_for = match sheet {
-        Some(_) => *open_for + time.delta_secs(),
-        None => 0.0,
+    *open_for = match open_for.0 == menu.kind {
+        true => (menu.kind, open_for.1 + time.delta_secs()),
+        false => (menu.kind, 0.0),
     };
     let moved = moves.read().count() > 0;
-    let clicked =
-        buttons.just_pressed(MouseButton::Left) && (sheet.is_none() || *open_for > DOUBLE_CLICK);
+    let clicked = buttons.just_pressed(MouseButton::Left)
+        && (menu.kind.is_none() || open_for.1 > DOUBLE_CLICK);
     let at = window.physical_cursor_position();
     *mouse = Mouse {
         row: at.filter(|_| moved || clicked).and_then(|at| {

@@ -315,6 +315,8 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Heating(car) | Action::Lamps(car) => car < run.cars_open,
         Action::RouteTable => matches!(run.journey, Journey::Docked(_)),
         Action::Board | Action::StepOut => run.is_docked() && run.rival.phase.is_none(),
+        // Before the first coal there is one thing to do, wherever the pointer lies.
+        _ if run.awaits_first_coal() => action == Action::Stove,
         _ => true,
     };
     (at.x < TRAIN_WIDTH) == aboard && is_there && !is_done
@@ -540,11 +542,10 @@ pub fn use_target(
                 },
             ));
             if run.is_burning() {
-                let lasts = run.fire_lasts();
                 say.write(Say::new(match run.fire.notch {
-                    Notch::Low => format!("Fire low. Slow, and it lasts {lasts:.0} seconds."),
-                    Notch::Normal => format!("Fire normal. It lasts {lasts:.0} seconds."),
-                    Notch::Full => format!("Fire at full. Fast, and gone in {lasts:.0} seconds."),
+                    Notch::Low => "Fire low. Slow, and it saves coal.",
+                    Notch::Normal => "Fire normal.",
+                    Notch::Full => "Fire at full. Fast, and it eats coal.",
                 }));
             }
         }

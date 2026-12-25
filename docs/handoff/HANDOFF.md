@@ -30,7 +30,6 @@ For looking at things use `tools/fastweb.sh` (half a minute once it is warm) and
 Other branches on GitHub: `exp/wreck` and `exp/trust` (experiments), `art/people-paint` (the finer pictures).
 
 ## Found in review and left alone
-- Giving up in the pause page does not count the round, for the skin and gun of the train behind either. Thomas decides.
 - Keys 2 and 3 on the title start test rounds, and those count too. The tests use them.
 - Below about 10 frames a second a second quick click can get lost.
 - The bar has no wall check of its own, so it can hit what stands right behind a wall.
