@@ -106,6 +106,8 @@ pub enum Recipe {
     Tin,
     /// A few rounds, made by hand.
     Rivets,
+    /// It ticks beside what should not be there. Out of the station.
+    Counter,
 }
 
 const fn cost(wood: u32, scrap: u32) -> Cost {
@@ -113,7 +115,7 @@ const fn cost(wood: u32, scrap: u32) -> Cost {
 }
 
 impl Recipe {
-    pub const ALL: [Recipe; 14] = [
+    pub const ALL: [Recipe; 15] = [
         Recipe::Nailer,
         Recipe::Scattergun,
         Recipe::Longarm,
@@ -128,6 +130,7 @@ impl Recipe {
         Recipe::Stove,
         Recipe::Tin,
         Recipe::Rivets,
+        Recipe::Counter,
     ];
 
     pub fn name(self) -> &'static str {
@@ -146,6 +149,7 @@ impl Recipe {
             Recipe::Stove => "Better boiler",
             Recipe::Tin => "Ember tin",
             Recipe::Rivets => "Rivets",
+            Recipe::Counter => "Counter",
         }
     }
 
@@ -167,6 +171,7 @@ impl Recipe {
             }
             Recipe::Tin => "Halves the cold for 25 seconds. Any warm car fills it.",
             Recipe::Rivets => "Three rounds, filed down by hand. The press makes eight.",
+            Recipe::Counter => "It ticks near what should not be there. At home too.",
         }
     }
 
@@ -185,7 +190,7 @@ impl Recipe {
             Recipe::Stove => cost(6, 18),
             Recipe::Rivets => cost(0, 1),
             // They break out of the ice.
-            Recipe::Coat | Recipe::Tin => cost(0, 0),
+            Recipe::Coat | Recipe::Tin | Recipe::Counter => cost(0, 0),
         }
     }
 
@@ -225,6 +230,7 @@ impl Recipe {
             Recipe::Stove => Icon::BetterStove,
             Recipe::Tin => Icon::Tin,
             Recipe::Rivets => Icon::Rounds,
+            Recipe::Counter => Icon::Counter,
         }
     }
 
@@ -240,6 +246,7 @@ impl Recipe {
             Recipe::Stove => Look::Stove,
             Recipe::Tin => Look::Tin,
             Recipe::Rivets => Look::RoundsBox,
+            Recipe::Counter => Look::Counter,
             Recipe::Drum | Recipe::Barrel | Recipe::Hot | Recipe::Spike => {
                 self.part().map_or(Look::Part, Look::Fitting)
             }

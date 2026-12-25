@@ -49,8 +49,14 @@ impl Ruin {
                 plain(PALE),
                 90.0,
             ),
+            Ruin::Station => (
+                textured(PALE, Texture::Plates(8.0, 8.0)).rusty(0.15),
+                plain(PANEL),
+                48.0,
+            ),
         };
-        let dado = (self == Ruin::Brick).then_some(textured(GREEN, Texture::Flaking(BRICK)));
+        let dado = matches!(self, Ruin::Brick | Ruin::Station)
+            .then_some(textured(GREEN, Texture::Flaking(BRICK)));
         Masonry {
             dado: dado.map(|paint| paint.grimy(1.0).snowed(0.28).stained_from(stains_from)),
             face: face.grimy(1.0).snowed(0.28).stained_from(stains_from),

@@ -55,7 +55,7 @@ pub enum MenuKind {
 }
 
 /// The most rows a list has.
-pub const ROWS: usize = 2;
+pub const ROWS: usize = 3;
 
 /// Something on the page of the pack that can be picked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -133,7 +133,7 @@ impl Run {
             let carried = self.me.bag.iter().filter(|other| **other == loot).count();
             Pocket::Goods(loot, carried as u32, stored)
         });
-        let worn = [Recipe::Edge, Recipe::Coat, Recipe::Tin]
+        let worn = [Recipe::Edge, Recipe::Coat, Recipe::Tin, Recipe::Counter]
             .into_iter()
             .filter(|recipe| self.has_made(*recipe))
             .map(Pocket::Worn);

@@ -18,6 +18,7 @@ use crate::{
     loot::{Rich, RichKind, lay_down},
     player::Player,
     run::{Loot, Run},
+    station,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
     train::{DOOR_Y, Kind},
@@ -33,15 +34,18 @@ pub enum Stop {
     ColdStore,
     Yard,
     Timber,
+    /// On no map, once in a round.
+    Station,
 }
 
 impl Stop {
-    pub const ALL: [Stop; 5] = [
+    pub const ALL: [Stop; 6] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
         Stop::Yard,
         Stop::Timber,
+        Stop::Station,
     ];
 
     pub fn name(self) -> &'static str {
@@ -51,6 +55,7 @@ impl Stop {
             Stop::ColdStore => "Cold store",
             Stop::Yard => "Breaker's yard",
             Stop::Timber => "Timber camp",
+            Stop::Station => "Object 9",
         }
     }
 
@@ -59,7 +64,7 @@ impl Stop {
         match self {
             Stop::Halt | Stop::Timber => 1.5,
             Stop::Post | Stop::Yard => 2.0,
-            Stop::ColdStore => 2.5,
+            Stop::ColdStore | Stop::Station => 2.5,
         }
     }
 
@@ -69,7 +74,7 @@ impl Stop {
             Stop::Halt | Stop::Yard => 0.0,
             Stop::Timber => 0.1,
             Stop::ColdStore => 0.2,
-            Stop::Post => 0.3,
+            Stop::Post | Stop::Station => 0.3,
         }
     }
 
@@ -80,6 +85,7 @@ impl Stop {
             Stop::ColdStore => "A big warehouse. A long way back.",
             Stop::Yard => "Dead trucks. They come apart in pieces.",
             Stop::Timber => "Trees, a hut, and not much else.",
+            Stop::Station => "On no map. The snow on its roof has melted.",
         }
     }
 
@@ -91,6 +97,7 @@ impl Stop {
             Stop::ColdStore => [3, 1, 3],
             Stop::Yard => [2, 1, 4],
             Stop::Timber => [1, 4, 1],
+            Stop::Station => [2, 1, 3],
         }
     }
 
@@ -99,6 +106,7 @@ impl Stop {
             Stop::Halt | Stop::Yard => Ruin::Brick,
             Stop::Post | Stop::Timber => Ruin::Sheet,
             Stop::ColdStore => Ruin::Concrete,
+            Stop::Station => Ruin::Station,
         }
     }
 
@@ -109,6 +117,7 @@ impl Stop {
             Stop::ColdStore => COLD_STORE,
             Stop::Yard => YARD,
             Stop::Timber => TIMBER,
+            Stop::Station => station::MAP,
         }
     }
 }
@@ -246,6 +255,22 @@ pub const HOOK_RAILS: [u8; 2] = [3, 4];
 fn backdrop(stop: Stop) -> Vec<Thing> {
     let place = |(look, x, y): (Look, f32, f32)| Thing::new(look, x, y);
     match stop {
+        Stop::Station => {
+            let place = |(look, x, y): (Look, f32, f32)| Thing::new(look, x, y);
+            [
+                (Look::CoolingTower, -10.0, 5.0),
+                (Look::PerimeterWall, 42.5, 1.0),
+                (Look::PerimeterWall, 42.5, 9.0),
+                (Look::PerimeterWall, 42.5, 17.0),
+                (Look::Watchtower, 20.0, -8.5),
+                (Look::Stumps, 11.0, 22.5),
+                (Look::Barriers, 20.0, 21.5),
+                (Look::Drift { large: true }, 29.0, 23.0),
+                (Look::Pylon, 34.0, -9.0),
+            ]
+            .map(place)
+            .into()
+        }
         Stop::Halt => {
             let mut things: Vec<Thing> = [
                 (Look::MissingBlock, 25.5, -11.6),
@@ -564,6 +589,10 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
                         (_, true) => tone(&BRICK, level),
                         _ => tone(&LINING, level),
                     }
+                }
+                Stop::Station => {
+                    let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(16.0) < 1.0;
+                    tone(&LINING, if seam { 0.4 } else { level })
                 }
                 Stop::ColdStore => {
                     let seam = x.rem_euclid(32.0) < 1.0 || y.rem_euclid(32.0) < 1.0;

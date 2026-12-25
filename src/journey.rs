@@ -23,7 +23,7 @@ use crate::{
     run::{Journey, LEG_SECONDS, Run, Screen},
     sky::{Sky, daylight},
     sound::{By, Cue, by},
-    steps,
+    station, steps,
     stops::{AtStop, SHOWS_FLARES_AT, Stop, indoors, spawn_stop},
     train::{CAR_PITCH, CARS},
     turns::Other,
@@ -195,6 +195,10 @@ pub fn travel(
                 let (blocked, cover) = spawn_stop(&mut commands, &art, &mut run, to, -ahead);
                 (ground.outside_blocked, ground.cover) = (blocked, cover);
                 ground.stop = Some(to);
+                ground.doors.clear();
+                if to == Stop::Station {
+                    station::set_up(&mut commands, &art, &mut run, &mut ground, -ahead);
+                }
                 motion.moved = exact(motion.speed * dt);
                 motion.odometer += motion.moved;
                 step_leg(&mut run, &mut motion, dt, &mut say, &mut banner);
@@ -470,7 +474,7 @@ pub fn set_mood(
     let at = outlook.0.unwrap_or(own.tile);
     let hour = if title { TITLE_HOUR } else { run.hour };
     let tunnel = motion.darkness_at(own.tile.y);
-    let outside = 1.0 - tunnel * 0.9;
+    let outside = (1.0 - tunnel * 0.9) * (1.0 - mood.roofed * 0.94);
     mood.tunnel = tunnel;
     for (car, lamps) in mood.lamps.iter_mut().enumerate() {
         let wanted = if title || run.is_lit(car) { 1.0 } else { 0.0 };

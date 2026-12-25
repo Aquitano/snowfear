@@ -11,6 +11,7 @@ mod leftovers;
 pub mod models;
 pub mod palette;
 pub mod raster;
+mod station;
 mod tunnel;
 mod wilds;
 
@@ -149,6 +150,32 @@ pub enum Look {
     },
     StuckDoor {
         along_x: bool,
+    },
+    /// What stands in the station that is on no map.
+    SteelDoor {
+        along_x: bool,
+        is_open: bool,
+        is_heavy: bool,
+    },
+    DoorWheel,
+    CoalEngine {
+        runs: bool,
+    },
+    Pit {
+        full: bool,
+    },
+    CoreCase,
+    /// One tile of its roof: under snow, or where that has melted, and with a vent.
+    RoofTile {
+        bare: bool,
+        vent: bool,
+    },
+    Counter,
+    ControlDesk,
+    Drums,
+    /// Something stands in the glass, or stood.
+    GlassTank {
+        broken: bool,
     },
     CoalHeap,
     /// What is left of a heap once it has been searched.
@@ -294,6 +321,7 @@ pub enum Ruin {
     Brick,
     Sheet,
     Concrete,
+    Station,
 }
 
 /// Heights stay below 190, so a lower alpha is a hole in the picture.
@@ -627,6 +655,44 @@ fn all_models() -> Vec<(Look, Model)> {
         .extend(MainPart::ALL.map(|part| (Look::HeatingMain(part), district::heating_main(part))));
     models.extend((0..10).map(|digit| (Look::Digit(digit), district::digit(digit))));
     models.extend(stops::HOOK_RAILS.map(|tiles| (Look::HookRail(tiles), halts::hook_rail(tiles))));
+    models.extend([
+        (Look::DoorWheel, station::wheel()),
+        (Look::CoreCase, station::case()),
+        (Look::ControlDesk, station::control_desk()),
+        (Look::Drums, station::drums()),
+        (Look::Counter, station::counter()),
+    ]);
+    for look in crate::station::outer_walls() {
+        if let Look::Wall {
+            ruin,
+            arms,
+            kind,
+            worn,
+        } = look
+        {
+            models.push((look, halts::wall(ruin, arms, kind, worn)));
+        }
+    }
+    for is_on in [false, true] {
+        models.push((
+            Look::GlassTank { broken: is_on },
+            station::glass_tank(is_on),
+        ));
+        for vent in [false, true] {
+            let look = Look::RoofTile { bare: is_on, vent };
+            models.push((look, station::roof_tile(is_on, vent)));
+        }
+        models.push((Look::CoalEngine { runs: is_on }, station::engine(is_on)));
+        models.push((Look::Pit { full: is_on }, station::pit(is_on)));
+        for (along_x, is_heavy) in [(false, false), (false, true), (true, false), (true, true)] {
+            let look = Look::SteelDoor {
+                along_x,
+                is_open: is_on,
+                is_heavy,
+            };
+            models.push((look, station::door(along_x, is_on, is_heavy)));
+        }
+    }
     for look in stops::walls() {
         if let Look::Wall {
             ruin,
@@ -666,7 +732,12 @@ fn all_that_rimes() -> impl Iterator<Item = (Look, bool)> {
         .filter(|fixture| fixture.car == 1 || fixture.car > 1 && fixture.look != Look::Radiator)
         .map(|fixture| fixture.look)
         .chain(kinds.map(|kind| kind.make().look))
-        .chain([Look::CoalCrate, Look::HotRadiator, creatures::FROZEN]);
+        .chain([
+            Look::CoreCase,
+            Look::CoalCrate,
+            Look::HotRadiator,
+            creatures::FROZEN,
+        ]);
     rooms
         .map(|look| (look, false))
         .chain(things.map(|look| (look, true)))

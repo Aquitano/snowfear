@@ -263,6 +263,36 @@ def rest():
     finish("rests", -25, wave)
 
 
+def counts():
+    # A counter in a tin box: the click of the tube, and the box around it.
+    takes = []
+    for n, hz in enumerate([2150, 2420, 1980, 2280], 1):
+        click = hiss(90 + n, 0.02, 1200, 9000, lambda t: pluck(t, 0.0002, 0.0014))
+        box = strike([(hz, 0.004, 1), (hz * 1.62, 0.003, 0.5), (430 + 20 * n, 0.007, 0.35)])
+        takes.append(layer((0, 1, click), (0, 0.6, box)))
+    finish("counts", -24, *takes)
+
+
+def alarm():
+    # One long call of a tired horn, which nobody has heard for years.
+    t = clock(1.7)
+    hz = 233 * (1 - 0.06 * np.exp(-t / 0.12) - 0.05 * np.maximum(t - 1.2, 0))
+    turn = 2 * np.pi * np.cumsum(hz) / RATE
+    reed = np.tanh(3 * (np.sin(turn) + 0.6 * np.sin(2 * turn + 0.4) + 0.5 * np.sin(1.189 * turn)))
+    horn = between(reed, 250, 2600) * np.clip(t / 0.05, 0, 1) * np.clip((1.45 - t) / 0.2, 0, 1)
+    finish("alarm", -23, hall(horn, 1.6, 2200, 0.35))
+
+
+def power_dies():
+    # The hum sinks and the relays fall, one after the other.
+    t = clock(2.4)
+    hz = 100 * np.exp(-t / 1.1) + 22
+    turn = 2 * np.pi * np.cumsum(hz) / RATE
+    hum = (np.sin(turn) + 0.5 * np.sin(2 * turn) + 0.3 * np.sin(3 * turn)) * np.exp(-t / 0.9)
+    relays = [(at, 0.5, strike([(310, 0.03, 1), (870, 0.02, 0.6), (2100, 0.01, 0.4)])) for at in (0.02, 0.3, 0.52, 0.7)]
+    finish("power_dies", -14, hall(layer((0, 1, thud(48, 0.2)), (0, 0.6, hum), *relays), 1.6, 2600, 0.25))
+
+
 if __name__ == "__main__":
-    for make in (pieces, built, hurt, crate, ice, radiator, rest):
+    for make in (pieces, built, hurt, crate, ice, radiator, rest, counts, alarm, power_dies):
         make()

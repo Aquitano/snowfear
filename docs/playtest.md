@@ -125,6 +125,21 @@ After the third stop something always gets in, and later about one time in three
 - In a tunnel something with your face can stand in the train. It moves only while you look away.
 - From the third stop on, a stop can have a queue. They wait until somebody comes too close.
 
+## The station
+
+From the fourth stop on the page of routes has a third way, once in a round, drawn in by hand: Object 9. It stays there until somebody takes it.
+
+1. The gate has no wheel. The man who took it off lies in the hut north of the platform.
+2. Inside it is warm, 1 to 13 warmth a second, the deeper the more. A counter ticks, and faster near the core.
+3. The coal engine behind the first door takes 4 coal out of the bag. Two heaps lie in front of the gate, one beside the engine. Then the lamps catch one after the other, and the steel door to the hall opens.
+4. They stand around the core and get warm. They mind nobody who keeps 1.6 tiles away. Holding the left button for 2.4 s takes the core out.
+5. Then the power dies, the horn goes, and they turn round one after the other, the first after 1.4 s. After 9 s more of them climb out of the pit. They follow the core into the train.
+6. The case takes both hands: 0.6 of the usual pace, no dash. A blow or a shot puts it down first. Any door can be shut behind you. A plain one holds for 6 s against one of them, steel for 14 s, half of that against three.
+7. Aboard one puts it up like furniture, in any car that is won. That car is warm without coal, also without a fire. Nobody can break it. Visitors come after 0.6 of the usual time.
+
+- Within the hall the core burns up to 8 a second out of the scale of the gauge, at most 70. No fire brings that back, only time: 1 in 7 seconds. The case burns 0.3 a second.
+- The locker in the laboratory has a counter. At home it ticks within 7 tiles of what has got aboard.
+
 ## For testing
 
 The debug build (`mise run play-debug`, `mise run web-debug`) has a page for trying things out behind T and the pause: `src/tryout.rs`. On its title page, 2 starts after four stops with the first gun and the Infirmary won, and with enough in the stores for the radiator of the Armoury. 3 starts with the Armoury won too, scattergun, tin and coat, on a ride on which the other train is already near.

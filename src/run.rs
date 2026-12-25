@@ -10,6 +10,7 @@ use crate::{
     learn::{Card, Perk, Recipe},
     legacy::Legacy,
     rival::Rival,
+    station::Station,
     stops::Stop,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
     tryout::Tries,
@@ -145,6 +146,8 @@ pub struct Person {
     pub got_up: bool,
     /// Seconds of warmth left in the tin.
     pub tin: f32,
+    /// Warmth that nobody can hold any more who has stood beside the core for too long.
+    pub dose: f32,
     /// Not aboard.
     pub is_out: bool,
     /// Lies there until the other one comes, and what of.
@@ -165,6 +168,7 @@ impl Default for Person {
             loading: 0.0,
             got_up: false,
             tin: 0.0,
+            dose: 0.0,
             is_out: false,
             fallen: None,
         }
@@ -359,6 +363,8 @@ pub struct Run {
     pub is_draughty: bool,
     /// How far those have got who come to a train that stands for too long.
     pub visitors: Visitors,
+    /// What has happened at the place that is on no map.
+    pub station: Station,
     /// Everybody rests, and time runs faster.
     pub is_resting: bool,
     /// What the page of things to make has shown already.
@@ -423,6 +429,7 @@ impl Run {
             is_lied_to: false,
             is_draughty: false,
             visitors: Visitors::default(),
+            station: Station::default(),
             is_resting: false,
             seen: Vec::new(),
             tally: Tally::default(),
@@ -596,11 +603,16 @@ impl Run {
     pub fn walking_speed(&self) -> f32 {
         let base = WALKS + 0.4 * self.count(Perk::Legs) as f32;
         let stiff = if self.warmth_share() < 25.0 { 0.9 } else { 1.0 };
-        (base - LOAD_DRAG * self.me.bag.len() as f32) * stiff
+        (base - LOAD_DRAG * self.me.bag.len() as f32) * stiff * self.haul()
+    }
+
+    /// What is left to hold after the core has had its share.
+    pub fn max_warmth(&self) -> f32 {
+        self.whole_warmth() - self.me.dose
     }
 
     /// A furnished train keeps people warmer.
-    pub fn max_warmth(&self) -> f32 {
+    pub fn whole_warmth(&self) -> f32 {
         let comfort: f32 = self
             .belongings
             .iter()
@@ -918,8 +930,8 @@ impl Run {
         let Some(thing) = self.belonging_mut(id) else {
             return false;
         };
-        // Lines on the floor cannot be broken.
-        if !thing.is_built() {
+        // Lines on the floor cannot be broken, and lead does not break.
+        if !thing.is_built() || thing.kind == Kind::Core {
             return false;
         }
         thing.cracks += 1;
@@ -967,7 +979,7 @@ impl Run {
         };
         let mut stops: Vec<Stop> = Stop::ALL
             .into_iter()
-            .filter(|stop| Some(*stop) != here)
+            .filter(|stop| Some(*stop) != here && *stop != Stop::Station)
             .collect();
         self.rng.shuffle(&mut stops);
         let trips = self.trips;
@@ -979,6 +991,12 @@ impl Run {
                 has_a_queue: trips >= 3 && self.rng.f32() < 0.22,
             })
             .collect();
+        if self.station.is_ahead(trips) {
+            self.forks.push(Fork {
+                stop: Stop::Station,
+                has_a_queue: false,
+            });
+        }
     }
 
     pub fn depart(&mut self, to: Stop) {
