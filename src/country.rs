@@ -33,6 +33,24 @@ pub fn chill(stop: Stop, trips: u32) -> f32 {
     }
 }
 
+/// What falls from the sky on the way there and as long as the train stands there, as `Motion::storm`.
+/// It is a picture and has to stay one, so it never gets to the strength from which a storm costs
+/// warmth.
+pub fn weather(rng: &mut fastrand::Rng, stop: Stop, trips: u32) -> f32 {
+    const LIGHT_SNOW: f32 = 0.25;
+    const HEAVY_SNOW: f32 = 0.45;
+    let is_hard = hardship(trips) > 0;
+    match rng.f32() {
+        // The first morning is clear.
+        _ if trips == 0 => 0.0,
+        ..0.1 if is_hard => HEAVY_SNOW,
+        ..0.4 => LIGHT_SNOW,
+        // What one loses there has to be seen.
+        _ if is_hard && stop.wind() >= 0.2 => LIGHT_SNOW,
+        _ => 0.0,
+    }
+}
+
 /// The same as one would read it off a thermometer.
 pub fn degrees(stop: Stop, trips: u32, hour: f32) -> i32 {
     -(6.0 + 16.0 * chill(stop, trips) * by_night(hour)).round() as i32
