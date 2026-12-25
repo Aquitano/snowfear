@@ -442,6 +442,27 @@ fn hurry(
         menu.kind = None;
         others.all().for_each(|place| place.menu.kind = None);
     }
+    // The first one goes to whoever lies there, if there are more than two. `press_at_random` helps.
+    if let Some(who) = run
+        .taken()
+        .find(|who| lies(&run, *who))
+        .filter(|_| helps(&run))
+    {
+        let lying = players.iter().find(|(player, _)| player.who == who);
+        let lying = lying.map(|(player, pos)| (player.aboard, *pos));
+        let first = players.iter_mut().find(|(player, _)| player.who == 0);
+        if let Some(((mut helper, mut pos), (aboard, at))) = first.zip(lying)
+            && (helper.aboard != aboard || pos.tile.distance(at.tile) > 1.5)
+        {
+            (helper.aboard, helper.leap, helper.placing) = (aboard, None, None);
+            *pos = Pos {
+                tile: at.tile + Vec2::Y * 0.9,
+                ..at
+            };
+            menu.kind = None;
+            others.all().for_each(|place| place.menu.kind = None);
+        }
+    }
     // Somebody makes enough noise for all of the visitors to come within one stop.
     if was_docked && stays.0 % 60 == 59 {
         run.visitors.noise += if stays.0 < 60 { 70 } else { 6 };
@@ -504,6 +525,15 @@ fn hurry(
     stays.0 = if was_docked { stays.0 + 1 } else { 0 };
 }
 
+fn lies(run: &Run, who: usize) -> bool {
+    run.person(who).is_some_and(|it| it.fallen.is_some())
+}
+
+/// Whether the first one is there for the others.
+fn helps(run: &Run) -> bool {
+    run.players() > 2 && !lies(run, 0) && run.ending.is_none()
+}
+
 fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     use KeyCode::*;
     const KEYS: [KeyCode; 22] = [
@@ -517,6 +547,22 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
         MouseButton::Right,
     ];
     let world = app.world_mut();
+    let run = world.resource::<Run>();
+    let own = world.resource::<crate::own::Own>();
+    let mut others = own.others.iter();
+    let lying = others.find(|(who, _)| lies(run, *who));
+    let lying = lying.filter(|_| helps(run) && own.player.who == 0);
+    if let Some((_, at)) = lying.copied() {
+        world.insert_resource(Cursor::at(project(at.tile, at.height + 9.0)));
+        world.resource_mut::<ButtonInput<KeyCode>>().release_all();
+        let mut buttons = world.resource_mut::<ButtonInput<MouseButton>>();
+        // Holds it for long enough most of the time.
+        match rng.usize(..200) {
+            0 => buttons.release_all(),
+            _ => buttons.press(MouseButton::Left),
+        }
+        return;
+    }
     // Whoever rests keeps still long enough for the other one, and so does whoever is about to sit down.
     let sits_down = matches!(world.resource::<Run>().journey,
         Journey::Leg { left, .. } if (13.0..15.0).contains(&left));
@@ -911,7 +957,11 @@ fn whoever_leaves_is_gone_in_the_same_step_and_the_others_go_on() {
             left: 12.0,
         };
     });
-    group.wait(14.0);
+    // The train has just pulled away, so it takes a little longer than that.
+    while !group.run(0).is_docked() {
+        group.tick();
+    }
+    group.wait(0.5);
     // Nobody stands beside it whom one would rather strike.
     group.clear_the_deck();
     let core = MAP_CORNER.as_vec2() + PIT_AT;
