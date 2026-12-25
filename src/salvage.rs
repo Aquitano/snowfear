@@ -7,7 +7,7 @@ use crate::{
     effects::Say,
     room::Item,
     run::{Loot, Run},
-    train::{Kind, WINDOWS},
+    train::{CARS, Cost, Kind, WINDOWS},
 };
 
 /// Wood in the boards under one window, and the blows they take.
@@ -38,7 +38,7 @@ impl Run {
     /// Whether some of what is aboard would burn.
     fn can_burn_the_train(&self) -> bool {
         let is_wood = |kind: Kind| kind.wood() > 0;
-        self.panels_gone < self.cars_open * WINDOWS.len()
+        self.panels_gone < CARS * WINDOWS.len()
             || self
                 .belongings
                 .iter()
@@ -54,7 +54,12 @@ impl Run {
             return None;
         }
         let kind = thing.kind;
-        self.belongings.retain(|other| other.id != id);
+        if kind.home().is_some() {
+            // Its frame is bolted down, and can be filled again.
+            (thing.paid, thing.cracks) = (Cost::default(), 0);
+        } else {
+            self.belongings.retain(|other| other.id != id);
+        }
         self.warm(0.0);
         let mut pieces = vec![Loot::Wood; kind.wood() as usize];
         pieces.extend(vec![Loot::Scrap; kind.make().cost.scrap as usize / 2]);

@@ -686,7 +686,7 @@ pub static FIXTURES: &[Fixture] = &[
         car: 0,
         look: Look::Stores,
         at: Pos::new(3.5, 8.5, FLOOR),
-        action: Action::Stores,
+        action: Some(Action::Stores),
         tiles: &[(3, 8)],
     },
     on_a_wall(
@@ -701,7 +701,7 @@ pub static FIXTURES: &[Fixture] = &[
         car: 0,
         look: Look::Throttle,
         at: Pos::new(3.6, 1.5, FLOOR),
-        action: Action::Lever,
+        action: Some(Action::Lever),
         tiles: &[(3, 1)],
     },
     on_a_wall(0, Look::SteamValve, 0.08, 1.75, Action::Valve),

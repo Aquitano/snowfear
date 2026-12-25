@@ -258,6 +258,11 @@ pub fn travel(
     }
 }
 
+/// Whoever rests gets up to shovel when the fire lasts no longer than this. With more cars not even
+/// a full stove lasts for a whole ride.
+const RESTS_UNTIL: f32 = 8.0;
+const FIRE_IS_LOW: &str = "The fire is low";
+
 /// What speaks against resting now.
 pub fn why_no_rest(run: &Run, player: &Player) -> Option<&'static str> {
     let lasts = run.fire_lasts();
@@ -266,8 +271,8 @@ pub fn why_no_rest(run: &Run, player: &Player) -> Option<&'static str> {
         _ if run.rival.is_heard() => "Not with that horn behind you",
         _ if run.me.is_wounded => "Burn the wound shut first",
         _ if run.is_draughty => "Shut the window first",
-        Some(left) if lasts >= left => return None,
-        _ => "No rest. The fire does not reach the stop",
+        Some(left) if lasts >= left.min(RESTS_UNTIL) => return None,
+        _ => FIRE_IS_LOW,
     })
 }
 
@@ -291,6 +296,9 @@ pub fn rest(
         if player.is_resting {
             let gets_up = controls.is_anything_new() || is_disturbed || is_colder;
             player.is_resting = is_under_way && refused.is_none() && !gets_up;
+            if refused == Some(FIRE_IS_LOW) {
+                say.write(Say::new(format!("{FIRE_IS_LOW}.")));
+            }
             continue;
         }
         let sits_down = is_under_way

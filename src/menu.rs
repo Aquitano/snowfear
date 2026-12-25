@@ -332,13 +332,12 @@ fn pick_entry(
 ) -> bool {
     let what = match entry {
         Entry::Wish(Wish::Make(Recipe::Rivets)) => {
-            let has_scrap = run.scrap > 0;
+            let has_scrap = run.use_up(Loot::Scrap);
             cues.write(by(match has_scrap {
                 true => Cue::HitsIron,
                 false => Cue::MenuRefuse,
             }));
             if has_scrap {
-                run.scrap -= 1;
                 run.rounds += RIVETS;
                 gains.write(Gain {
                     line: format!("+{RIVETS} rounds"),

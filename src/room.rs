@@ -26,8 +26,8 @@ use crate::{
     strangers::{Breed, new_stranger, spawn_stranger},
     traces::Embers,
     train::{
-        CARS, CRATES, Compartment, Cost, DOOR_Y, FIXTURES, Kind, Place, TRAIN_WIDTH, WINDOWS, car_at,
-        car_start,
+        CARS, CRATES, Compartment, Cost, DOOR_Y, FIXTURES, Kind, Place, TRAIN_WIDTH, WINDOWS,
+        car_at, car_start,
     },
     view::{Glow, Halo, Outlook},
 };

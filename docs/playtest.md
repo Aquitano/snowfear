@@ -8,7 +8,7 @@ These notes give away the whole prototype. Play one round first.
 2. At a stop you go out until the cold drives you back, warm up aboard and go out again. The left button breaks things open blow by blow, and every blow throws out a piece.
 3. The bag keeps its things aboard. Holding the left button on the crate beside the side door empties it piece by piece. What is in it can also go straight into the stove or a blueprint, and is used before the stores. E opens BUILD, with only what one puts up with one's own hands: workbench, stool, table, and what one has found. E with the pointer on such a thing lifts it to put it somewhere else. A click on a station opens the page of that station with only its own recipes, and a click there lays the thing out on it. Holding the left button throws the pieces in. The workbench comes first, then the first gun.
 4. All doors in the train stand open. Behind the first car it is colder than outside. One runs in for a crate of coal, or to fill the radiator on the far wall, and back to the stove. Once a radiator is full the ice breaks, the car thaws and hands over its prize, and from then on it eats a part of the fire until it is switched off at the board beside the stove. See "The four cars".
-5. You pick one of two stops at the route table. On the ride you keep the fire going, shut the window that the wind throws open, and decide how far to open the regulator. A click on the route table under way rests until the stop, eight times as fast. It needs a fire that lasts until then, and anything that happens wakes you.
+5. You pick one of two stops at the route table. On the ride you keep the fire going, shut the window that the wind throws open, and decide how far to open the regulator. A click on the route table under way rests until the stop, eight times as fast. It ends by itself when the fire has 8 s left, and with anything that happens.
 6. On the third ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then a strip at the top shows how close it is. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
 7. It has three cars. On the last one stands the driver. Whoever kills him has won the round.
 
@@ -38,7 +38,7 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | --- | --- |
 | Coal at the start | 8 |
 | One coal | 15 s of fire at normal, one wood 5 s. The stove holds 50 s, with the better boiler 110 s |
-| No coal | The boards under each window burn: 2 blows with the right button, 2 wood. What stands in the train takes 3 blows and gives all its wood and half its scrap. The first time the stores run dry he says "No coal. Everything in here burns." What burns glows when less than 15 s of fuel are left |
+| No coal | The boards under each window burn: 2 blows with the right button, 2 wood. What stands in the train takes 3 blows and gives all its wood and half its scrap. What is bolted down leaves its frame and can be filled again. The first time the stores run dry he says "No coal. Everything in here burns." What burns glows when less than 15 s of fuel are left |
 | Regulator | Low burns half and drives at 0.55. Full burns 2.3 times as much and drives at 1.9 |
 | Boiler at full | Too hot after about 14 s, about to burst after 21 s, bursts after 26 s. It cools in 11 s |
 | Burst | Half the fire is gone, the nearest machine turns back into half a blueprint, whoever stands close loses up to 38 warmth |
@@ -90,7 +90,19 @@ Whoever stays at a stop gets visitors, at the first one too. The clock runs from
 - Driving off throws off whoever hangs on outside. Those who are inside stay.
 - A train that stands dead between two stops gets them as well, after about 30 s and only through the windows. Not on the first ride.
 
-A bot that works carefully reached five stops in four of four rounds, in 9 to 11 minutes, and left each stop before the first call. One that never left the first stop was dead after 8 to 10 minutes in four of four. Four rounds of each say little about people, who are slower at a stop than a bot.
+A bot that works carefully in the first car alone reached five stops in 25 of 28 rounds, in 8 to 10 minutes, and left each stop before the first call. One that never left the first stop was dead after 584 to 640 s in four of four. A bot goes straight to every heap, so people are slower. `cargo test how_the_bots -- --ignored --nocapture` prints rounds again.
+
+## Coal
+
+| Warm cars behind the first | A ride | 100 s at a stop | A full stove lasts on a ride | The careful bot after six stops |
+| --- | --- | --- | --- | --- |
+| 0 | 2.3 coal | 2.0 | 50 s | Three of three, with 6 to 17 coal left |
+| 1 | 3.0 | 2.6 | 38 s | Three of three, with 0 to 4 left |
+| 2 | 3.7 | 3.2 | 31 s | None of three, out of coal at the fourth to the sixth stop |
+| 3 | 4.4 | 3.8 | 26 s | None of three, dead at the third or fourth |
+| 3 with the better boiler | 3.4 | 2.9 | 76 s | Not played |
+
+The bot goes out twice at each stop, takes any way it is offered, never switches a car off, leaves the crates in the cars alone and burns wood only once the fire is out. People can do all of that better. The halt, the cold store and the yard have 10 to 22 coal, the weather post and the timber camp 1 to 4, but the timber camp has more than 100 wood, and three of those are one coal. `cargo test cars_eat -- --ignored --nocapture` prints all of it.
 
 ## The flare
 

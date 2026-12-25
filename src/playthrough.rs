@@ -22,7 +22,7 @@ use crate::{
     interact::{Action, Target},
     intro::{Opening, Passing},
     iso::{Pos, screen_to_tile_direction},
-    journey::Motion,
+    journey::{Motion, ride_lasts},
     learn::Recipe,
     legacy::Legacy,
     loot::{Chance, Drop, Rich, RichKind},
@@ -35,7 +35,9 @@ use crate::{
     salvage::{PANEL_WOOD, Panel},
     stops::Stop,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
-    train::{CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_start},
+    train::{
+        CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_start,
+    },
     visitors::Near,
 };
 
@@ -1755,12 +1757,17 @@ fn whoever_rests_at_the_table_is_at_the_stop_soon() {
 fn nobody_rests_when_the_fire_does_not_last_or_sleeps_through_a_blow() {
     let mut game = Game::at_the_halt();
     game.run().depart(Stop::Post);
-    game.run().fire = Fire::burning(20.0);
+    game.run().fire = Fire::burning(6.0);
     let table = game.fixture(Action::RouteTable);
     game.put(Vec2::new(2.6, 1.6), FLOOR, true);
     game.wait(0.5);
     game.click(table);
-    assert!(!game.run().is_resting, "the fire dies on the way");
+    assert!(!game.run().is_resting, "the fire is about to die");
+    game.run().fire = Fire::burning(20.0);
+    game.click(table);
+    assert!(game.run().is_resting);
+    game.wait_until(4.0, |game| !game.run().is_resting);
+    assert!(game.run().fire_lasts() > 6.0, "gets up in time to shovel");
     game.run().fire = Fire::burning(80.0);
     game.click(table);
     assert!(game.run().is_resting);
@@ -1828,7 +1835,7 @@ fn a_cold_car_is_the_way_in() {
     let mut game = Game::at_a_hard_stop(Stop::Halt);
     game.clear_the_deck();
     let mut run = game.run();
-    run.fire.feeds[1].heating = false;
+    run.heating[1] = false;
     let cost = Kind::Press.make().cost;
     run.belongings.retain(|thing| thing.kind != Kind::Press);
     let press = run.settle(Kind::Press, Place::new(0, 13), cost).id;
@@ -1940,6 +1947,10 @@ struct Bot {
     haunted_for: f32,
     /// Where the last keys did not quite lead, so that the next ones make up for it.
     owed: Vec2,
+    /// Seconds since it last let go of the button.
+    held_for: f32,
+    /// Wins so many cars, one after each stop, and pays nothing for them.
+    cars: usize,
 }
 
 /// One decision of the bot.
@@ -1963,6 +1974,8 @@ impl Bot {
             since: 0.0,
             haunted_for: 0.0,
             owed: Vec2::ZERO,
+            held_for: 0.0,
+            cars: 0,
         }
     }
 
@@ -2105,6 +2118,12 @@ impl Bot {
             self.walk_to(from);
         }
         if self.game.place().distance(at) < 2.2 {
+            // The button stays with what it began with. Whoever sees that nothing happens lets go.
+            self.held_for += THINKS;
+            if self.held_for > 1.5 {
+                self.game.frame();
+                self.held_for = 0.0;
+            }
             self.game.buttons().press(MouseButton::Left);
         }
     }
@@ -2323,6 +2342,10 @@ impl Bot {
     /// Until so many stops lie behind or it is dead. Says how long that took.
     fn play(&mut self, stops: u32, at_most: f32) -> f32 {
         while self.since < at_most {
+            let mut run = self.game.run();
+            if run.cars_open <= self.cars.min(run.trips as usize) {
+                run.win_car();
+            }
             self.think();
             self.game.wait(THINKS);
             let run = self.game.run();
@@ -2409,4 +2432,79 @@ fn a_full_stove_lasts_for_two_trips() {
         game.wait_until(30.0, |game| game.run().warmth_share() > 98.0);
     }
     assert!(game.run().is_burning());
+}
+
+/// `cargo test cars_eat -- --ignored --nocapture` shows whether there is enough coal for them.
+#[test]
+#[ignore = "a report to read, not a check"]
+fn what_the_cars_eat() {
+    for stop in Stop::ALL {
+        for trips in [1, 3, 6] {
+            let mut game = Game::begin(KeyCode::Digit2);
+            game.skip_lessons();
+            let mut run = game.run();
+            run.rng = fastrand::Rng::with_seed(trips.into());
+            run.trips = trips;
+            run.fire = Fire::burning(90.0);
+            run.journey = Journey::Leg {
+                to: stop,
+                left: 12.0,
+            };
+            game.wait_until(30.0, |game| game.run().is_docked());
+            let world = game.0.world_mut();
+            let mut heaps = world.query::<(&Rich, &Pos)>();
+            let mut found = [[0; 2]; 2];
+            for (heap, at) in heaps.iter(world).filter(|(_, at)| at.tile.x > TRAIN_WIDTH) {
+                let is_near = at.tile.distance(Vec2::new(4.7, 7.5)) < 14.0;
+                for (index, loot) in [Loot::Coal, Loot::Wood].into_iter().enumerate() {
+                    let there = heap.yields.iter().filter(|it| **it == loot).count();
+                    found[index][0] += there;
+                    found[index][1] += if is_near { there } else { 0 };
+                }
+            }
+            println!(
+                "{stop:?} after {trips} stops: [all, within 14 tiles] coal {:?}, wood {:?}",
+                found[0], found[1]
+            );
+        }
+    }
+    let mut game = Game::at_the_halt();
+    for better in [false, true] {
+        for car in 0..CARS {
+            let mut run = game.run();
+            run.cars_open = car + 1;
+            run.fire = Fire::burning(50.0);
+            if better && car == 0 {
+                run.finish_recipe(Recipe::Stove);
+            }
+            let ride = run.fuel_to_the_next_stop();
+            let seconds = ride_lasts(Notch::Normal);
+            let coal = run.fuel_in_a_coal();
+            println!(
+                "better boiler {better}, {car} cars: a ride {:.1} coal, 100 s at a stop {:.1}, full stove {:.0} s on a ride",
+                ride / coal,
+                ride / seconds * 0.3 * 100.0 / coal,
+                run.most_fuel() / (ride / seconds)
+            );
+        }
+    }
+    let threads: Vec<_> = (0..4)
+        .map(|cars| {
+            std::thread::spawn(move || {
+                for seed in 0..3 {
+                    let mut bot = Bot::new(seed, false);
+                    bot.cars = cars;
+                    let seconds = bot.play(6, 900.0);
+                    let run = bot.game.run();
+                    println!(
+                        "bot {seed} with {cars} cars: {seconds:.0} s, {} stops, {:?}, coal {} fuel {:.0}",
+                        run.trips, run.ending, run.coal, run.fire.fuel
+                    );
+                }
+            })
+        })
+        .collect();
+    for thread in threads {
+        thread.join().unwrap();
+    }
 }
