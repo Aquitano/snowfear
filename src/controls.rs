@@ -120,6 +120,7 @@ pub struct Deeds {
     cursor: Cursor,
 }
 
+#[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl Deeds {
     pub const LENGTH: usize = 11;
 

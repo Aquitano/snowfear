@@ -39,10 +39,10 @@ struct Pair {
 
 impl Pair {
     /// Whatever they did before, from here on both have the same world.
-    fn meet(seed: u64, slowest: usize, mut computers: [App; 2]) -> Self {
+    fn meet(seed: u64, slowest: usize, delay: u32, mut computers: [App; 2]) -> Self {
         let ends = [0, 1].map(|who| {
             let (link, notes, tell) = Link::loose();
-            let start = Note::Start { seed, delay: 4 };
+            let start = Note::Start { seed, delay };
             tell.send(News::Note(start)).unwrap();
             let mut party = computers[who].world_mut().resource_mut::<Party>();
             party.call(who, link);
@@ -61,7 +61,7 @@ impl Pair {
     /// Two computers side by side that are always in the same step, in a round that has begun.
     fn playing() -> Self {
         let computers = [SMOOTH; 2].map(computer);
-        let mut pair = Self::meet(3, 0, computers);
+        let mut pair = Self::meet(3, 0, 4, computers);
         pair.wait(0.2);
         pair.tap(1, KeyCode::Digit2);
         pair.wait(0.2);
@@ -316,7 +316,10 @@ struct Seen {
 }
 
 fn play_at_random(seed: u64) -> Seen {
-    let mut pair = Pair::meet(seed, 6, one_has_played_alone(seed));
+    // The line of every other pair has become slower than it was when they met.
+    let is_late = seed % 2 == 1;
+    let delay = if is_late { 4 } else { 10 };
+    let mut pair = Pair::meet(seed, 6, delay, one_has_played_alone(seed));
     let mut sums: [HashMap<u32, u64>; 2] = default();
     let mut seen = Seen::default();
     let look = |world: &World| {
@@ -377,7 +380,13 @@ fn play_at_random(seed: u64) -> Seen {
         assert_eq!(*sum, there[step], "seed {seed}, step {step}");
         compared += 1;
     }
-    assert!(compared > 1000, "seed {seed}: only {compared} steps");
+    // Nobody may notice the line unless it is late, and even then the game goes on.
+    let steps = pair.computers[0].world().resource::<Party>().steps();
+    let seconds = if is_late { 85 } else { 125 };
+    assert!(
+        steps > 60 * seconds && compared > 600,
+        "seed {seed}: {steps} steps, {compared} compared"
+    );
     seen
 }
 
@@ -416,7 +425,7 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
     pair.both(|world| fall(world, 0));
     pair.wait(1.0);
     assert!(pair.run(0).me.fallen.is_some() && pair.run(0).ending.is_none());
-    assert_eq!(pair.run(1).waits_for_mate(), false);
+    assert!(!pair.run(1).waits_for_mate());
     let whole = pair.run(1).me.warmth;
     pair.work(1, Vec2::new(1.5, 5.0), FLOOR, 2.0);
     assert!(pair.run(0).me.fallen.is_none(), "on their feet again");
@@ -534,7 +543,7 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
     let world = computers[1].world_mut();
     world.resource_mut::<Run>().legacy = own;
     world.resource_mut::<Opening>().seen = false;
-    let mut pair = Pair::meet(9, 0, computers);
+    let mut pair = Pair::meet(9, 0, 4, computers);
     pair.wait(0.2);
     pair.tap(0, KeyCode::Enter);
     pair.wait(1.5);
