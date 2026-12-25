@@ -20,7 +20,7 @@ use crate::{
 /// The stops at which one learns. After them it gets colder and more crowded with each one.
 const GENTLE_STOPS: u32 = 3;
 const COLDER_EACH: f32 = 0.3;
-const COLDEST: f32 = 3.0;
+const COLDEST: f32 = 2.0;
 /// Nearer to the door than this, others have been there before, and further away than that nobody.
 const PICKED_OVER_WITHIN: f32 = 9.0;
 const UNTOUCHED_FROM: f32 = 14.0;
@@ -163,7 +163,8 @@ mod tests {
         for stop in Stop::ALL {
             assert_eq!(chill(stop, 0), 1.0);
             assert_eq!(chill(stop, 2), 1.0);
-            assert!((3..7).all(|trips| chill(stop, trips) < chill(stop, trips + 1)));
+            assert!((2..5).all(|trips| chill(stop, trips) < chill(stop, trips + 1)));
+            assert_eq!(chill(stop, 20), COLDEST, "and never more than that");
         }
         let mut rng = fastrand::Rng::with_seed(4);
         let mut count = |trips| {

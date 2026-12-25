@@ -17,9 +17,9 @@ use crate::{
     train::{CARS, Compartment, car_at},
 };
 
-/// Lost each second in the open, by day. It is what ends a trip outside, after a bit less than a
-/// minute without any help.
-const COLD_PER_SECOND: f32 = 1.3;
+/// Lost each second in the open, by day. It is what ends a trip outside, after about a minute without
+/// any help.
+const COLD_PER_SECOND: f32 = 1.6;
 const NIGHT_COLD: f32 = 1.3;
 const STORM_COLD: f32 = 1.5;
 const SHELTERED_COLD: f32 = 0.6;

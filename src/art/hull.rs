@@ -105,6 +105,12 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
                 FRAME,
             );
     }
+    if number == 1 {
+        // The pipe of the stove, beside the door, where whoever is outside sees how the fire is doing.
+        model = model
+            .cylinder([NEAR + 2.4, 95.0, 27.0], 2, 2.2, 47.0, FRAME)
+            .cylinder([NEAR + 2.4, 95.0, 74.0], 2, 3.6, 3.0, plain(RUST).grimy(0.8));
+    }
     model = model
         .cuboid(
             [NEAR - 6.0, 4.0, 11.0],

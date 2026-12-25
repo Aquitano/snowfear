@@ -12,7 +12,8 @@ use crate::{
     effects::Particle,
     iso::{Layer, Nudge, Pos},
     journey::{Motion, TUNNEL_LENGTH},
-    run::Run,
+    room::{Shown, When},
+    run::{Journey, Run},
     stops::Plot,
     things::{
         Thing, coal_bridge, container, lit_window, lonely_light, numbered_block, portal, tunnel,
@@ -58,7 +59,11 @@ pub struct Repeating {
 }
 
 #[derive(Component)]
-pub struct Smoke;
+pub struct Smoke {
+    /// Of the fire it came from, 0 to 1.
+    heat: f32,
+    size: f32,
+}
 
 /// What the country looks like for a while.
 #[derive(Clone, Copy, PartialEq)]
@@ -547,39 +552,58 @@ pub fn repeat_ground(
 }
 
 const STEAM_SECONDS: f32 = 2.4;
+/// The chimney of the engine, and the pipe of the stove beside the side door.
+const CHIMNEY: Pos = Pos::new(2.0, -3.9, 104.0);
+const STOVE_PIPE: Pos = Pos::new(4.5, 5.95, 79.0);
 
+/// A good fire makes thick white smoke, a dying one a thin grey thread, and a dead one none.
 pub fn smoke(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
     motion: Res<Motion>,
+    run: Res<Run>,
     mut next: Local<f32>,
-    mut puffs: Query<(&Particle, &mut Sprite), With<Smoke>>,
+    mut puffs: Query<(&Particle, &Smoke, &mut Sprite)>,
 ) {
+    let heat = match run.journey {
+        Journey::Rolling => 1.0,
+        _ => run.fire.heat().min(1.5),
+    };
     *next -= time.delta_secs();
-    if *next <= 0.0 {
-        *next = if motion.speed > 1.0 { 0.12 } else { 0.4 };
-        let (sprite, anchor) =
-            art.sprite(Look::Puff(((time.elapsed_secs() * 7.0) as u32 % 3) as u8));
-        commands.spawn((
-            crate::InRun,
-            Smoke,
-            Particle {
+    if *next <= 0.0 && heat > 0.0 {
+        *next = if motion.speed > 1.0 { 0.12 } else { 0.3 };
+        let look = Look::Puff(((time.elapsed_secs() * 7.0) as u32 % 3) as u8);
+        let mut puff = |at: Pos, layer: Layer, size: f32| {
+            let puff = Smoke {
+                heat: heat.min(1.0),
+                size,
+            };
+            let particle = Particle {
                 drift: Vec2::new(-0.4, 0.4 + motion.speed * 0.7),
                 rise: 24.0,
                 gravity: 8.0,
                 left: STEAM_SECONDS,
-            },
-            Pos::new(2.0, -3.9, 104.0),
-            Layer::Train,
-            Nudge(12.0),
-            sprite,
-            anchor,
-        ));
+            };
+            commands
+                .spawn((crate::InRun, puff, particle, at, layer, Nudge(12.0)))
+                .insert(art.sprite(look))
+                .id()
+        };
+        puff(CHIMNEY, Layer::Train, 1.0);
+        let pipe = puff(STOVE_PIPE, Layer::TrainFront, 0.6);
+        // From inside, the side of the car with the pipe is cut away.
+        let shown = Shown {
+            car: 0,
+            when: When::ClosedFromOutside { lit: true },
+        };
+        commands.entity(pipe).insert((shown, Visibility::Hidden));
     }
-    for (particle, mut sprite) in &mut puffs {
+    for (particle, smoke, mut sprite) in &mut puffs {
         let age = 1.0 - particle.left / STEAM_SECONDS;
-        sprite.custom_size = Some((Vec2::new(12.0, 9.0) + age * 44.0).round());
-        sprite.color = Color::srgba(1.0, 1.0, 1.0, 0.6 * (1.0 - age));
+        let size = smoke.size * (0.35 + 0.65 * smoke.heat);
+        let tone = 0.35 + 0.65 * smoke.heat;
+        sprite.custom_size = Some(((Vec2::new(12.0, 9.0) + age * 44.0) * size).round());
+        sprite.color = Color::srgba(tone, tone, tone, 0.6 * (1.0 - age));
     }
 }

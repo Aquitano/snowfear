@@ -107,6 +107,8 @@ const WOOD_GIVES: f32 = 5.0;
 const AT_A_STOP: f32 = 0.3;
 /// An open window makes it burn this many times as fast.
 const DRAUGHT_BURNS: f32 = 2.0;
+/// With this much fuel the stove is as hot as the regulator lets it get.
+const HOT_WITH: f32 = 25.0;
 /// What each car behind the first one adds with its lamps, and with the better boiler.
 const CAR_BURNS: f32 = 0.3;
 const CAR_BURNS_BETTER: f32 = 0.15;
@@ -148,6 +150,11 @@ impl Fire {
 
     pub fn turns_wheels(&self) -> bool {
         self.awake > WHEELS_AFTER && self.is_burning()
+    }
+
+    /// What comes off it. 1 is a good fire at the normal notch, 0 is a dead stove.
+    pub fn heat(&self) -> f32 {
+        self.notch.glows() / Notch::Normal.glows() * (self.fuel / HOT_WITH).min(1.0)
     }
 
     /// How hot it looks and sounds, 0 to 1.
