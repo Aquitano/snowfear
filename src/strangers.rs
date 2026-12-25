@@ -28,7 +28,7 @@ use crate::{
     sound::{By, Cue, CueAt},
     stops::AtStop,
     traces::Treads,
-    train::{DOOR_Y, FOUND, Kind, TRAIN_WIDTH, car_start},
+    train::{DOOR_Y, FOUND, Kind, TRAIN_WIDTH, car_at, car_start},
     view::Glow,
 };
 
@@ -1085,7 +1085,9 @@ pub fn hunt(
                     && !is_ranged
                     && chance.0.f32() < RAIDS
                 {
-                    other.prey = something_to_break(&run, &mut chance.0, None);
+                    // Only what stands in the car of the player, since nobody can defend all of them.
+                    let car = car_at(at.tile.y);
+                    other.prey = something_to_break(&run, &mut chance.0, Some(car));
                 }
                 // To the edge, beside a car that is open. Whoever wants something jumps right to it.
                 let prey = other.prey.and_then(|prey| run.belonging(prey));
