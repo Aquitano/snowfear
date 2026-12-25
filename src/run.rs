@@ -611,10 +611,30 @@ impl Run {
         });
     }
 
-    /// Whoever sat there does not play any more. It must not be their turn.
+    /// Whoever sat there does not play any more. It must not be their turn. What was in their bag lies
+    /// in the stores, and what they had fitted to their guns cannot be made twice.
     pub fn leave(&mut self, who: usize) {
         debug_assert_ne!(who, self.turn);
-        self.seats[who] = None;
+        let seat = self.seats[who].take();
+        let Some(person) = seat.and_then(|seat| seat.person) else {
+            return;
+        };
+        for loot in person.bag {
+            if let Some(stock) = self.stock(loot) {
+                *stock += 1;
+            }
+        }
+        let parts = person.guns.iter().flat_map(|held| held.parts);
+        self.loose.extend(parts.flatten());
+        self.end_if_nobody_stands();
+    }
+
+    /// Those who lie there cannot do anything, so nothing else would ever ask.
+    fn end_if_nobody_stands(&mut self) {
+        let first = self.people().next().and_then(|person| person.fallen);
+        if self.people().all(|person| person.fallen.is_some()) {
+            self.ending = self.ending.or(first);
+        }
     }
 
     /// Whose something is that nobody has for themselves. Nothing if there is only one.
