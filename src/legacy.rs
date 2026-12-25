@@ -80,7 +80,7 @@ impl Legacy {
         let mut bytes = [skin; Self::LENGTH];
         bytes[1] = gun;
         let numbers = [self.rounds, self.line, self.best_level, self.given_up];
-        for (place, number) in bytes[2..].chunks_exact_mut(4).zip(numbers) {
+        for (place, number) in bytes[2..].as_chunks_mut::<4>().0.iter_mut().zip(numbers) {
             place.copy_from_slice(&number.to_le_bytes());
         }
         bytes
