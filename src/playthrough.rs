@@ -1934,6 +1934,8 @@ struct Bot {
     at_it_for: f32,
     report: Vec<String>,
     since: f32,
+    /// Where the last keys did not quite lead, so that the next ones make up for it.
+    owed: Vec2,
 }
 
 /// One decision of the bot.
@@ -1955,6 +1957,7 @@ impl Bot {
             at_it_for: 0.0,
             report: Vec::new(),
             since: 0.0,
+            owed: Vec2::ZERO,
         }
     }
 
@@ -1982,12 +1985,16 @@ impl Bot {
         let towards = |keys: &[KeyCode]| {
             let has = |key: KeyCode| f32::from(u8::from(keys.contains(&key)));
             let on_screen = Vec2::new(has(KeyD) - has(KeyA), has(KeyW) - has(KeyS));
-            screen_to_tile_direction(on_screen).dot(way.normalize())
+            screen_to_tile_direction(on_screen)
         };
+        self.owed = (self.owed + way.normalize()).clamp_length_max(1.5);
+        let share = |keys: &[KeyCode]| towards(keys).dot(self.owed);
         let best = options
             .into_iter()
-            .max_by(|a, b| towards(a).total_cmp(&towards(b)));
-        for key in best.unwrap() {
+            .max_by(|a, b| share(a).total_cmp(&share(b)))
+            .unwrap();
+        self.owed -= towards(best);
+        for key in best {
             self.game.keys().press(*key);
         }
     }
@@ -2127,12 +2134,12 @@ impl Bot {
         let run = self.game.run();
         // The way home, with something to spare.
         let home = (at.distance(door) * 1.5 + 3.0) / run.walking_speed() * -cold;
-        let is_enough = run.me.warmth < home + 18.0 || run.is_bag_full();
-        let has_to_go = run.visitors.near >= Near::Calling;
+        let is_enough = run.me.warmth < home + 24.0 || run.is_bag_full();
+        let has_to_go = run.visitors.near >= Near::Calling || is_enough;
         if let Some((foe, strikes)) = self.foe().filter(|_| !has_to_go) {
             return self.fight(foe, strikes);
         }
-        let heap = self.next_heap().filter(|_| !is_enough && !has_to_go);
+        let heap = self.next_heap().filter(|_| !has_to_go);
         let Some(heap) = heap else {
             self.game.aim(door);
             if at.distance(door) > 0.6 {
@@ -2151,9 +2158,15 @@ impl Bot {
             }
             return;
         }
-        self.at_it_for += THINKS / 3.0;
-        if self.at_it_for > 14.0 {
-            self.given_up.push(heap);
+        // Behind a wall, or something else is in the way.
+        self.game.frame();
+        if self.game.target_action() != Some(Action::Rich) {
+            self.at_it_for += 0.5;
+            if self.at_it_for > 14.0 {
+                self.given_up.push(heap);
+                self.at_it_for = 0.0;
+            }
+            self.walk_to(heap);
         }
         self.game.buttons().press(MouseButton::Left);
     }
@@ -2182,7 +2195,7 @@ impl Bot {
         let by_the_stove = Vec2::new(1.5, 1.9);
         let run = self.game.run();
         let has_fuel = run.holds(Loot::Coal) > 0 || !run.is_burning() && run.holds(Loot::Wood) > 0;
-        let wants = if run.is_docked() { 14.0 } else { 26.0 };
+        let wants = if run.is_docked() { 30.0 } else { 26.0 };
         if run.me.is_wounded && run.is_burning() || has_fuel && run.fire.fuel < wants {
             self.work_on(stove, by_the_stove);
             return true;
@@ -2251,6 +2264,11 @@ impl Bot {
             self.trips_out += u32::from(!is_aboard);
             self.at_it_for = 0.0;
             self.note(if is_aboard { "comes in" } else { "goes out" });
+        }
+        let is_dying = self.game.run().me.warmth < 15.0 && self.since % 2.0 < THINKS;
+        if is_dying {
+            let (at, foe, action) = (self.game.place(), self.foe(), self.game.target_action());
+            self.note(&format!("DYING at {at} foe {foe:?} {action:?}"));
         }
         if !is_aboard {
             self.outside();
