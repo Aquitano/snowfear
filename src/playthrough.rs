@@ -570,6 +570,37 @@ fn the_bar_reaches_what_the_prompt_offers() {
     assert_eq!(game.target_action(), None, "through the wall");
 }
 
+/// The cupboard of the second car is carried off, turned, and broken up in its new place.
+#[test]
+fn a_cupboard_is_moved_turned_and_broken_up() {
+    let mut game = Game::at_the_halt();
+    game.run().trips = 1;
+    game.run().fire = Fire::burning(500.0);
+    game.win_cars(2);
+    let before = game.thing(Kind::Cabinet);
+    game.stand_at(Kind::Cabinet);
+    game.tap(KeyCode::KeyQ);
+    game.tap(KeyCode::KeyR);
+    let to = Vec2::new(0.5, 14.5);
+    game.aim(to);
+    game.frame();
+    game.press(MouseButton::Left, 0.05);
+    let after = game.thing(Kind::Cabinet);
+    assert_eq!((after.tile(), after.place.turned), (to, true));
+    assert!(!before.place.turned && !after.is_lifted);
+
+    let wood = game.run().stored(Loot::Wood);
+    game.stand_at(Kind::Cabinet);
+    for _ in 0..3 {
+        game.press(MouseButton::Right, 0.05);
+        game.wait(1.0);
+    }
+    let run = game.run();
+    assert!(run.belongings.iter().all(|it| it.kind != Kind::Cabinet));
+    game.wait(3.0);
+    assert_eq!(game.run().holds(Loot::Wood), wood + 3);
+}
+
 /// The second stop shows what a flare does before the player owns one.
 #[test]
 fn nothing_steps_into_the_light_of_a_flare() {

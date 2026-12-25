@@ -647,24 +647,4 @@ mod tests {
         }
         assert!(can_stand(&run, Kind::Clock, Place::on_the_wall_near(6.6)));
     }
-
-    #[test]
-    fn a_cupboard_can_be_carried_around_and_broken_up() {
-        let mut run = Run::new(1, Legacy::default());
-        run.win_car();
-        run.fire = crate::fire::Fire::burning(500.0);
-        run.ice = Default::default();
-        let mut things = run.belongings.iter();
-        let cupboard = *things.find(|thing| thing.kind == Kind::Cabinet).unwrap();
-        assert!(cupboard.kind.can_be_moved());
-        let across = Place {
-            cell: IVec2::new(0, 14),
-            turned: true,
-        };
-        let why = refusal(&run, Kind::Cabinet, across, Some(cupboard.id), None);
-        assert_eq!(why, None);
-        let pieces = (0..3).filter_map(|_| run.break_up(cupboard.id)).next();
-        assert_eq!(pieces.unwrap().len(), 3);
-        assert!(run.belonging(cupboard.id).is_none());
-    }
 }
