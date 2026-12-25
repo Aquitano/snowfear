@@ -20,8 +20,8 @@ pub struct Own {
     pub target: Target,
     /// On the other train.
     pub on_deck: bool,
-    /// Where the other one is, if there are two.
-    pub mate: Option<Pos>,
+    /// Where the others are, with their seats.
+    pub others: Vec<(usize, Pos)>,
 }
 
 pub fn look_after_own(
@@ -34,13 +34,15 @@ pub fn look_after_own(
     let Some((player, pos, exposure, target)) = me else {
         return;
     };
-    let mate = players.iter().find(|(player, ..)| player.who != party.me);
+    let others = players.iter().filter(|(player, ..)| player.who != party.me);
+    let mut others: Vec<_> = others.map(|(it, pos, ..)| (it.who, *pos)).collect();
+    others.sort_by_key(|(who, _)| *who);
     *own = Own {
         player: player.clone(),
         tile: pos.tile,
         exposure: exposure.clone(),
         target: target.clone(),
         on_deck: ground.side(player.aboard) == Side::Deck,
-        mate: mate.map(|(_, pos, ..)| *pos),
+        others,
     };
 }

@@ -25,7 +25,7 @@ use crate::{
     sound::{By, Cue, CueAt, by},
     strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
     train::{CAR_PITCH, DOOR_Y, Kind, TRAIN_WIDTH, car_start},
-    turns::{Away, Other},
+    turns::{Away, Others},
     view::{Focus, Glow, Halo, Outlook},
 };
 
@@ -331,7 +331,7 @@ pub fn follow(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    (menu, other): (Res<Menu>, Res<Other>),
+    (menu, others): (Res<Menu>, Res<Others>),
     mut run: ResMut<Run>,
     mut motion: ResMut<Motion>,
     mut ground: ResMut<Ground>,
@@ -416,7 +416,8 @@ pub fn follow(
                     );
                     radio.write(Radio::Near);
                     spawn_far_lamp(&mut commands, far_lamp(end, now));
-                    let is_reading = menu.is_open() || other.menu.is_open();
+                    let is_reading =
+                        menu.is_open() || others.of(&run).any(|place| place.menu.is_open());
                     let may_look = are_all_aboard && !are_threatened && !is_reading;
                     run.rival.glance = if may_look { GLANCE_SECONDS } else { -1.0 };
                     if may_look {
@@ -548,7 +549,7 @@ pub fn follow(
 }
 
 /// Whoever is over there when the tracks split goes with it. If somebody is still at home, they get
-/// hold of the door and are pulled along until the other one helps them in.
+/// hold of the door and are pulled along until somebody helps them in.
 fn leave_behind(
     run: &mut Run,
     players: &mut Query<(&mut Player, &mut Pos), (Without<FarLamp>, Without<Stranger>)>,
@@ -914,7 +915,7 @@ pub fn cut_loose(
     mut cues: MessageWriter<By>,
     mut radio: MessageWriter<Radio>,
     player: Single<(&mut Player, &mut Pos, &mut Target)>,
-    mut mate: Query<(&Player, &mut Pos), (With<Away>, Without<OnRival>)>,
+    mut others: Query<(&Player, &mut Pos), (With<Away>, Without<OnRival>)>,
     parts: Query<(Entity, &Pos), (With<OnRival>, Without<Player>)>,
 ) {
     let (player, mut at, mut target) = player.into_inner();
@@ -961,7 +962,7 @@ pub fn cut_loose(
         }
     }
     at.tile.y = at.tile.y.min(cut - 0.35);
-    for (_, mut at) in mate.iter_mut().filter(|(mate, _)| !mate.aboard) {
+    for (_, mut at) in others.iter_mut().filter(|(other, _)| !other.aboard) {
         at.tile.y = at.tile.y.min(cut - 0.35);
     }
     if let Some(Phase::Beside(left)) = &mut run.rival.phase {

@@ -660,7 +660,7 @@ pub fn use_menu(
             let Some(fork) = run.forks.get(row).copied() else {
                 return;
             };
-            // The other one may have gone out or set off in the meantime.
+            // Somebody else may have gone out or set off in the meantime.
             if run.waits_for_mate() || !run.is_docked() {
                 return;
             }

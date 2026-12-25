@@ -10,8 +10,8 @@ use crate::{
     effects::Effects,
     menu::Menu,
     party::Party,
-    run::Run,
-    turns::{Other, sit_down},
+    run::{Run, SEATS},
+    turns::{Others, sit_down},
 };
 
 /// Everything that happens in the game happens in this schedule.
@@ -45,7 +45,7 @@ pub struct Clock {
 }
 
 /// Takes as many steps as the time since the last frame asks for, or fewer if it is not known yet what
-/// the other player does.
+/// the others do.
 pub fn run_steps(world: &mut World) {
     let passed = world.resource::<Time<Real>>().delta();
     world.resource_scope(|world, mut clock: Mut<Clock>| {
@@ -59,7 +59,7 @@ pub fn run_steps(world: &mut World) {
             if taken >= MOST_PER_FRAME && !is_resting {
                 break;
             }
-            // No line brings the keys for so many steps in time, so while two rest each key counts for
+            // No line brings the keys for so many steps in time, so while all rest each key counts for
             // all the steps that would be one otherwise.
             let at_once = match is_resting && world.resource::<Party>().is_together() {
                 true => RESTS_FAST,
@@ -93,16 +93,20 @@ pub fn run_steps(world: &mut World) {
     });
 }
 
-fn take_step(world: &mut World, time: &mut Time, [first, second]: [Deeds; 2]) {
+fn take_step(world: &mut World, time: &mut Time, deeds: [Deeds; SEATS]) {
     sit_down(world, 0);
     let mut controls = world.resource_mut::<Controls>();
-    *controls = controls.next(first);
-    let mut other = world.resource_mut::<Other>();
-    other.controls = other.controls.next(second);
-    // One of two reads while the other one goes on.
-    let has_company = world.resource::<Run>().players() > 1;
-    let is_paused = world.resource::<Menu>().stops_the_world()
-        && (!has_company || world.resource::<Other>().menu.stops_the_world());
+    *controls = controls.next(deeds[0]);
+    let mut others = world.resource_mut::<Others>();
+    for (place, deeds) in others.all().zip(deeds).skip(1) {
+        place.controls = place.controls.next(deeds);
+    }
+    // One of them reads while the others go on.
+    let is_paused = {
+        let mut others = world.resource::<Others>().of(world.resource::<Run>());
+        world.resource::<Menu>().stops_the_world()
+            && others.all(|place| place.menu.stops_the_world())
+    };
     // A heavy blow holds everything still for a moment.
     let here = world.resource::<Party>().me;
     let mut effects = world.resource_mut::<Effects>();

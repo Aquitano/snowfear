@@ -20,17 +20,19 @@ use crate::{
     lying_fire::LyingFire,
     menu::{Menu, MenuKind},
     mouse::Cursor,
-    party::{Party, add_up, use_telephone},
+    party::{Party, Table, add_up, use_telephone},
     player::Player,
     rider::OnBack,
     rival::Phase,
-    run::{Ending, Journey, Loot, Run, Screen},
+    run::{Ending, Journey, Loot, Run, SEATS, Screen},
     station::PIT_AT,
     steps::Picture,
     stops::{MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
+    turns::Others,
     visitors::Near,
+    wardrobe::Skin,
 };
 
 const SMOOTH: Duration = Duration::from_micros(16_667);
@@ -216,6 +218,7 @@ fn hurry(
     mut stays: ResMut<Stays>,
     mut run: ResMut<Run>,
     mut motion: ResMut<Motion>,
+    (mut menu, mut others): (ResMut<Menu>, ResMut<Others>),
     mut players: Query<(&mut Player, &mut Pos)>,
     fires: Query<&Pos, (With<LyingFire>, Without<Player>)>,
 ) {
@@ -231,6 +234,9 @@ fn hurry(
         for (mut player, _) in &mut players {
             player.is_resting = true;
         }
+        // Nobody sits down with a page in front of them, and the more there are, the more of them read.
+        menu.kind = None;
+        others.all().for_each(|place| place.menu.kind = None);
     }
     // Somebody makes enough noise for all of the visitors to come within one stop.
     if was_docked && stays.0 % 60 == 59 {
@@ -248,8 +254,6 @@ fn hurry(
         }
         (Journey::Leg { to, left }, None) if left > 45.0 => {
             run.journey = Journey::Leg { to, left: 45.0 };
-            // Every other ride is one with the other train.
-            run.rival.is_called = run.trips % 2 == 1;
         }
         (Journey::Docked(_), _) if stays.0 == 1 => {
             run.win_car();
@@ -270,7 +274,8 @@ fn hurry(
                 (player.aboard, player.leap) = (true, None);
                 // In the newest car, which still thaws.
                 let along = car_start(run.cars_open - 1) + 1.0;
-                *pos = Pos::new(1.5 + player.who as f32, along, FLOOR);
+                let place = UVec2::new(player.who as u32 % 2, player.who as u32 / 2).as_vec2();
+                *pos = Pos::new(1.5 + place.x, along + place.y, FLOOR);
             }
             run.for_each(|run| run.me.fallen = None);
             let to = run.forks[0].stop;
@@ -285,6 +290,9 @@ fn hurry(
                 run.turn_to(0);
                 run.saddle();
                 run.turn_to(turn);
+            } else {
+                // Every other ride is one with the other train.
+                run.rival.is_called = true;
             }
         }
         _ => {}
@@ -342,9 +350,10 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
 }
 
 /// The second computer shows fewer pictures, and somebody has pressed everything on it.
-fn one_has_played_alone(seed: u64) -> [App; 2] {
-    let mut computers = [16_667, 23_000].map(|frame| {
-        let mut app = computer(Duration::from_micros(frame));
+fn one_has_played_alone<const COUNT: usize>(seed: u64) -> [App; COUNT] {
+    const FRAMES: [u64; 4] = [16_667, 23_000, 14_000, 33_000];
+    let mut computers = std::array::from_fn(|who| {
+        let mut app = computer(Duration::from_micros(FRAMES[who]));
         app.init_resource::<Stays>()
             .add_systems(Picture, hurry)
             .add_systems(PostUpdate, draw);
@@ -382,6 +391,39 @@ struct Seen {
     ridden: usize,
 }
 
+/// What can be seen of it at one moment.
+fn look(world: &World) -> [usize; 9] {
+    let run = world.resource::<Run>();
+    let lying = run.people().filter(|person| person.fallen.is_some());
+    [
+        lying.count(),
+        usize::from(world.resource::<Motion>().is_in_a_tunnel()),
+        usize::from(run.is_docked()),
+        usize::from(run.rival.is_beside()),
+        usize::from(*world.resource::<State<Screen>>().get() == Screen::Playing),
+        usize::from(run.is_resting),
+        usize::from(run.visitors.near == Near::Inside),
+        usize::from(run.throat.is_some()),
+        usize::from(run.is_anybody_ridden()),
+    ]
+}
+
+impl Seen {
+    fn count(&mut self, before: [usize; 9], now: [usize; 9]) {
+        let begins = |what: usize| usize::from(now[what] > before[what]);
+        self.falls += begins(0);
+        self.rescues += usize::from(now[0] < before[0] && now[4] == 1 && now[2] == before[2]);
+        self.tunnels += begins(1);
+        self.stops += begins(2);
+        self.meetings += begins(3);
+        self.rounds += begins(4);
+        self.rests += begins(5);
+        self.visits += begins(6);
+        self.swallowed += begins(7);
+        self.ridden += begins(8);
+    }
+}
+
 fn play_at_random(seed: u64) -> Seen {
     // The line of every other pair has become slower than it was when they met.
     let is_late = seed % 2 == 1;
@@ -389,26 +431,6 @@ fn play_at_random(seed: u64) -> Seen {
     let mut pair = Pair::meet(seed, 6, delay, one_has_played_alone(seed));
     let mut sums: [HashMap<u32, u64>; 2] = default();
     let mut seen = Seen::default();
-    let look = |world: &World| {
-        let run = world.resource::<Run>();
-        let lying = usize::from(run.me.fallen.is_some())
-            + usize::from(
-                run.mate
-                    .as_ref()
-                    .is_some_and(|it| it.person.fallen.is_some()),
-            );
-        [
-            lying,
-            usize::from(world.resource::<Motion>().is_in_a_tunnel()),
-            usize::from(run.is_docked()),
-            usize::from(run.rival.is_beside()),
-            usize::from(*world.resource::<State<Screen>>().get() == Screen::Playing),
-            usize::from(run.is_resting),
-            usize::from(run.visitors.near == Near::Inside),
-            usize::from(run.throat.is_some()),
-            usize::from(run.is_anybody_ridden()),
-        ]
-    };
     let mut before = [0; 9];
     for tick in 0..60 * 170 {
         pair.carry();
@@ -430,17 +452,7 @@ fn play_at_random(seed: u64) -> Seen {
             }
         }
         let now = look(pair.computers[0].world());
-        let begins = |what: usize| usize::from(now[what] > before[what]);
-        seen.falls += begins(0);
-        seen.rescues += usize::from(now[0] < before[0] && now[4] == 1 && now[2] == before[2]);
-        seen.tunnels += begins(1);
-        seen.stops += begins(2);
-        seen.meetings += begins(3);
-        seen.rounds += begins(4);
-        seen.rests += begins(5);
-        seen.visits += begins(6);
-        seen.swallowed += begins(7);
-        seen.ridden += begins(8);
+        seen.count(before, now);
         before = now;
         let [here, there] = &sums;
         let steps = pair.computers[1].world().resource::<Party>().steps();
@@ -494,6 +506,150 @@ fn two_computers_stay_in_the_same_world() {
         sum(|it| it.rounds.saturating_sub(1)),
     ];
     assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+}
+
+/// Any number of computers with the keys of everybody on one table. Each sits at another seat, draws at
+/// its own speed, and presses its own keys.
+fn play_at_a_table<const COUNT: usize>(seed: u64) -> Seen {
+    let table = Table::set_for(COUNT, 5);
+    let mut computers = one_has_played_alone::<COUNT>(seed);
+    for (who, app) in computers.iter_mut().enumerate() {
+        let mut party = app.world_mut().resource_mut::<Party>();
+        party.sit_at(table.clone(), who, seed);
+    }
+    let mut rng = fastrand::Rng::with_seed(seed);
+    let mut sums = HashMap::<u32, (u64, usize)>::new();
+    let (mut seen, mut before) = (Seen::default(), [0; 9]);
+    for _ in 0..60 * 170 {
+        for app in &mut computers {
+            press_at_random(app, &mut rng);
+            app.update();
+            let world = app.world_mut();
+            world.resource_mut::<ButtonInput<KeyCode>>().clear();
+            world.resource_mut::<ButtonInput<MouseButton>>().clear();
+            assert_eq!(world.resource::<Run>().players(), COUNT);
+            let steps = world.resource::<Party>().steps();
+            if steps.is_multiple_of(4) {
+                let sum = add_up(world);
+                let (first, times) = sums.entry(steps).or_insert((sum, 0));
+                *times += 1;
+                let now = look(world);
+                assert_eq!(
+                    *first, sum,
+                    "seed {seed}, {COUNT} of them, step {steps}, {now:?}"
+                );
+            }
+        }
+        let now = look(computers[0].world());
+        seen.count(before, now);
+        before = now;
+    }
+    let compared = sums.values().filter(|(_, times)| *times >= COUNT).count();
+    assert!(compared > 600, "seed {seed}: {compared} compared");
+    seen
+}
+
+#[test]
+fn three_and_four_stay_in_the_same_world_as_well() {
+    let players: Vec<_> = (0..4)
+        .map(|seed| {
+            std::thread::spawn(move || match seed % 2 {
+                0 => play_at_a_table::<3>(seed),
+                _ => play_at_a_table::<4>(seed),
+            })
+        })
+        .collect();
+    let seen: Vec<Seen> = players.into_iter().map(|it| it.join().unwrap()).collect();
+    let sum = |of: fn(&Seen) -> usize| seen.iter().map(of).sum::<usize>();
+    let all = [
+        sum(|it| it.falls),
+        sum(|it| it.tunnels),
+        sum(|it| it.stops),
+        sum(|it| it.meetings),
+        sum(|it| it.rests),
+        sum(|it| it.swallowed),
+        sum(|it| it.ridden),
+    ];
+    assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+}
+
+/// A round that has begun, in which only the first one presses anything.
+fn among(players: usize) -> App {
+    let mut app = computer(SMOOTH);
+    let table = Table::set_for(players, 2).with_nobody_else();
+    let mut party = app.world_mut().resource_mut::<Party>();
+    party.sit_at(table, 0, 5);
+    (0..20).for_each(|_| app.update());
+    let mut keys = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();
+    keys.press(KeyCode::Enter);
+    (0..60).for_each(|_| app.update());
+    let screen = app.world().resource::<State<Screen>>().get();
+    assert_eq!(*screen, Screen::Playing);
+    app
+}
+
+#[test]
+fn the_one_under_the_pointer_is_pulled_up() {
+    let mut app = among(4);
+    let world = app.world_mut();
+    let places = [(1.5, 5.0), (1.5, 6.2), (2.7, 5.0), (2.7, 6.2)];
+    let mut players = world.query::<(&Player, &mut Pos)>();
+    for (player, mut pos) in players.iter_mut(world) {
+        let (x, y) = places[player.who];
+        *pos = Pos::new(x, y, FLOOR);
+    }
+    let mut run = world.resource_mut::<Run>();
+    // Before the first coal there is nothing else to do.
+    run.fire = Fire::burning(50.0);
+    run.tally.coal_burnt = 1;
+    for who in 1..4 {
+        run.turn_to(who);
+        run.fall(Ending::Frozen);
+    }
+    run.turn_to(0);
+    assert_eq!(run.ending, None, "one still stands");
+    let at = Vec2::new(places[2].0, places[2].1);
+    world.insert_resource(Cursor::at(project(at, FLOOR + 9.0)));
+    (0..6).for_each(|_| app.update());
+    let mut buttons = app.world_mut().resource_mut::<ButtonInput<MouseButton>>();
+    buttons.press(MouseButton::Left);
+    (0..120).for_each(|_| app.update());
+    let run = app.world().resource::<Run>();
+    let lie = [1, 2, 3].map(|who| run.person(who).unwrap().fallen.is_some());
+    assert_eq!(lie, [true, false, true]);
+}
+
+#[test]
+fn a_round_begins_with_as_many_as_there_are() {
+    for players in 1..=SEATS {
+        let mut app = among(players);
+        let world = app.world_mut();
+        let mut people = world.query::<(&Player, &Pos)>();
+        let mut people: Vec<_> = people
+            .iter(world)
+            .map(|(it, at)| (it.who, at.tile))
+            .collect();
+        people.sort_by_key(|(who, _)| *who);
+        let run = world.resource::<Run>();
+        let seats: Vec<usize> = run.taken().collect();
+        assert_eq!(seats, (0..players).collect::<Vec<_>>());
+        assert_eq!(
+            people.iter().map(|(who, _)| *who).collect::<Vec<_>>(),
+            seats
+        );
+        for (index, (_, at)) in people.iter().enumerate() {
+            assert!(
+                people[..index]
+                    .iter()
+                    .all(|(_, other)| other.distance(*at) > 0.8)
+            );
+        }
+        let mut skins: Vec<Skin> = run.skins().into_iter().flatten().collect();
+        skins.push(run.driver);
+        for (index, skin) in skins.iter().enumerate() {
+            assert!(!skins[..index].contains(skin), "five different people");
+        }
+    }
 }
 
 /// The one who carries it has no way of seeing it, and the other one strikes it off.
@@ -737,7 +893,7 @@ fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
     pair.wait(3.0);
     let [cold, warm] = [0, 1].map(|who| pair.run(who).me.warmth);
     assert!(cold < warm - 2.0, "{cold} {warm}");
-    let mate = pair.run(1).mate.as_ref().unwrap().person.warmth;
+    let mate = pair.run(1).person(0).unwrap().warmth;
     assert_eq!(cold, mate, "and each computer knows about both");
     assert!(pair.run(1).waits_for_mate());
     let coal = pair.run(1).coal;

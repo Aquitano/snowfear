@@ -244,7 +244,7 @@ pub fn show_the_lamp(
         way: facing,
         facing,
         pose: Pose::Reaches,
-        ..Stance::of(run.skins[0])
+        ..Stance::of(run.skin())
     };
     let bearer = (crate::InRun, Lampbearer, body, Layer::NearSide);
     let bearer = commands.spawn((bearer, stance, art.sprite(Look::Dot))).id();

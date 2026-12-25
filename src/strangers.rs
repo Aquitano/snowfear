@@ -1114,7 +1114,7 @@ pub fn hunt(
                 other.facing = way;
                 let muzzle = match other.breed.creature() {
                     Some(who) => ahead_at(creatures.muzzle(who, direction_index(way)), *pos, way),
-                    None => muzzle(&figures, run.skins[1], DRIVERS_GUN, *pos, way),
+                    None => muzzle(&figures, run.driver, DRIVERS_GUN, *pos, way),
                 };
                 spawn_nail(&mut commands, &art, pos.tile, muzzle, way, traits.damage);
                 let red = Vec3::new(1.0, 0.4, 0.2);
@@ -1526,8 +1526,8 @@ pub fn pose_strangers(
         }
         let Some(mut stance) = stance else {
             let (skin, guise) = match other.breed {
-                Breed::Driver => (run.skins[1], Guise::Driver),
-                _ => (run.skins[0], Guise::Double),
+                Breed::Driver => (run.driver, Guise::Driver),
+                _ => (run.skin(), Guise::Double),
             };
             commands.entity(entity).insert(Stance {
                 guise: Some(guise),

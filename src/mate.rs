@@ -1,4 +1,4 @@
-//! What two players can do for each other.
+//! What the players can do for each other.
 
 use bevy::prelude::*;
 
@@ -51,18 +51,18 @@ pub fn pull_up(
     controls: Res<Controls>,
     mut run: ResMut<Run>,
     mut cues: MessageWriter<By>,
-    mut players: Query<(&mut Player, &Pos, &Layer, &mut Target, Has<Away>)>,
+    player: Single<(&mut Player, &mut Target)>,
+    mut others: Query<(&mut Player, &Pos, &Layer), With<Away>>,
 ) {
-    let mut both = players.iter_mut();
-    let (Some(one), Some(two)) = (both.next(), both.next()) else {
-        return;
-    };
-    let (helper, lying) = if one.4 { (two, one) } else { (one, two) };
-    let (mut player, _, _, mut target, _) = helper;
-    let (mut lying, at, layer, ..) = lying;
+    let (mut player, mut target) = player.into_inner();
     if target.action != Some(Action::Mate) || player.dazed > 0.0 {
         return;
     }
+    // Whoever lies under the pointer.
+    let lying = target.entity.and_then(|entity| others.get_mut(entity).ok());
+    let Some((mut lying, at, layer)) = lying else {
+        return;
+    };
     if !controls.of(Button::Use).held {
         target.held = 0.0;
         return;
@@ -76,10 +76,12 @@ pub fn pull_up(
     }
     target.held = 0.0;
     run.me.warmth = (run.me.warmth - GIVES).max(run.me.warmth.min(KEEPS));
-    let Some(mate) = &mut run.mate else { return };
-    mate.person.fallen = None;
-    mate.person.warmth = GETS;
-    mate.person.is_wounded = false;
+    let helper = run.turn();
+    run.turn_to(lying.who);
+    run.me.fallen = None;
+    run.me.warmth = GETS;
+    run.me.is_wounded = false;
+    run.turn_to(helper);
     (lying.dazed, lying.spared) = (0.0, SPARED);
     cues.write(by(Cue::Lands));
     let snow = Color::srgb(0.8, 0.86, 0.92);

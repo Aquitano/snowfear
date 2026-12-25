@@ -15,7 +15,7 @@ use crate::{
     menu::Menu,
     party::Party,
     player::Player,
-    run::{Run, Toll},
+    run::{Run, SEATS, Toll},
     sound::{By, Cue, CueAt, by},
     stops::AtStop,
     strangers::{Breed, Stranger},
@@ -195,11 +195,11 @@ pub fn bear_weight(
     mut players: Query<(&mut Player, &mut Pos), Without<Crack>>,
     mut strangers: Query<(&mut Stranger, &Pos), (Without<Crack>, Without<Player>)>,
     mut cracks: Query<(Entity, &mut Crack, &mut Sprite, &mut Anchor)>,
-    mut has_warned: Local<[bool; 2]>,
+    mut has_warned: Local<[bool; SEATS]>,
 ) {
     let dt = time.delta_secs().min(0.05);
     if ground.ice.is_empty() || !run.is_docked() {
-        *has_warned = [false; 2];
+        *has_warned = [false; SEATS];
         return;
     }
     let turn = run.turn();

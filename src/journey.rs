@@ -26,7 +26,7 @@ use crate::{
     station, steps,
     stops::{AtStop, SHOWS_FLARES_AT, Stop, ice_of, indoors, spawn_stop},
     train::{CAR_PITCH, CARS},
-    turns::Other,
+    turns::Others,
     view::{Focus, Mood, Outlook, TITLE_VIEW},
 };
 
@@ -563,7 +563,7 @@ pub fn reset(
     mut banner: ResMut<Banner>,
     mut dread: ResMut<Dread>,
     (mut feeding, mut done): (ResMut<Feeding>, ResMut<Done>),
-    (mut menu, mut other): (ResMut<Menu>, ResMut<Other>),
+    (mut menu, mut others): (ResMut<Menu>, ResMut<Others>),
     mut outlook: ResMut<Outlook>,
     mut message: ResMut<Message>,
     parts: Query<Entity, With<OnRival>>,
@@ -574,8 +574,10 @@ pub fn reset(
     outlook.0 = Some(TITLE_VIEW);
     message.clear();
     menu.open(MenuKind::Title);
-    other.forget();
-    other.menu.open(MenuKind::Title);
+    for place in others.all() {
+        place.forget();
+        place.menu.open(MenuKind::Title);
+    }
     *ride = Ride::default();
     *effects = Effects::default();
     *banner = Banner::default();

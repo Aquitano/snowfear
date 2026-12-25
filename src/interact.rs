@@ -68,7 +68,7 @@ pub enum Action {
     Panelling,
     /// It stands open and the wind blows in.
     Window,
-    /// The other player lies there.
+    /// Another player lies there.
     Mate,
     /// Wakes the floodlights of a stop.
     Mains,
@@ -705,7 +705,7 @@ pub fn use_target(
         }
         Action::StepOut => {
             player.aboard = false;
-            // The other one could drive off in this same step.
+            // Somebody else could drive off in this same step.
             run.me.is_out = true;
             player.facing = Vec2::X;
             pos.tile = Vec2::new(TRAIN_WIDTH + 0.7, DOOR_Y);
