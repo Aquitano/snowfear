@@ -28,7 +28,7 @@ use crate::{
     salvage::PANEL_WOOD,
     sound::{By, Cue, by},
     station::{self, Works},
-    strangers::Stranger,
+    strangers::{Breed, Stranger},
     train::{Compartment, Cost, DOOR_Y, Kind, TRAIN_WIDTH},
     turns::Away,
 };
@@ -114,6 +114,8 @@ impl Target {
 pub const REACH: f32 = 2.6;
 /// The pointer means a thing within so many tiles, even if it is on nothing that is drawn.
 const MEANS: f32 = 0.6;
+/// Tiles within which somebody who attacks leaves no time for a page.
+const FIGHTS_WITHIN: f32 = 6.0;
 const AT_THE_DOOR: f32 = 1.3;
 const BREAK_SECONDS: f32 = 0.8;
 const VENT_SECONDS: f32 = 0.7;
@@ -446,9 +448,13 @@ pub fn pick_target(
         && !controls.is_firing()
         && (is_at_work || !is_met);
     // A shot that misses must not open a page while somebody is after one.
-    let is_hunted = strangers
-        .iter()
-        .any(|(other, _)| other.is_hunting() && other.aboard == player.aboard);
+    let is_hunted = strangers.iter().any(|(other, at)| {
+        other.is_hunting()
+            && other.aboard == player.aboard
+            // A bench that stays shut would give this one away.
+            && other.breed != Breed::Double
+            && at.tile.distance(pos.tile) < FIGHTS_WITHIN
+    });
     let is_page =
         |action: Action| matches!(action, Action::Bench | Action::Press | Action::RouteTable);
     let is_waking = run.is_waking();
