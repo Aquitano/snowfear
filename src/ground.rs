@@ -12,7 +12,9 @@ use crate::{
     iso::Layer,
     rival::DECK_X,
     stops::{Stop, bounds},
-    train::{CAR_LENGTH, CAR_PITCH, TRAIN_WIDTH, car_start},
+    train::{
+        CAR_LENGTH, CAR_PITCH, DOOR_Y, ENGINE_LENGTH, TRAIN_CARS, TRAIN_WIDTH, car_at, car_start,
+    },
 };
 
 /// Where somebody can stand.
@@ -53,15 +55,41 @@ pub struct Ground {
     pub outside_blocked: HashSet<IVec2>,
     /// Tiles of the stop with a floor and walls around them.
     pub indoors: HashSet<IVec2>,
-    /// What a bullet does not get through.
+    /// The walls and trucks of the stop.
     pub cover: HashSet<IVec2>,
     pub stop: Option<Stop>,
     /// Outside is the deck of the other train while there is one.
     pub deck: Option<Deck>,
     pub cars_open: usize,
+    /// The side door stands open.
+    pub is_door_open: bool,
 }
 
 const BODY: f32 = 0.27;
+/// The doors between the cars, across the train, and the side door along it.
+const GANGWAY: [f32; 2] = [1.0, 3.0];
+const SIDE_DOOR: [f32; 2] = [DOOR_Y - 0.75, DOOR_Y + 0.75];
+/// Half of what the long side of a car is thick.
+const SIDE: f32 = 0.05;
+
+/// The share of the way after which a straight line meets a box, if it does.
+fn meets(from: Vec2, to: Vec2, block: Rect) -> Option<f32> {
+    let way = to - from;
+    let (mut enters, mut leaves) = (0.0_f32, 1.0_f32);
+    for axis in 0..2 {
+        let (low, high) = (block.min[axis] - from[axis], block.max[axis] - from[axis]);
+        if way[axis] == 0.0 {
+            if low > 0.0 || high < 0.0 {
+                return None;
+            }
+            continue;
+        }
+        let (a, b) = (low / way[axis], high / way[axis]);
+        enters = enters.max(a.min(b));
+        leaves = leaves.min(a.max(b));
+    }
+    (enters <= leaves).then_some(enters)
+}
 
 /// Whether a tile is part of a train with this many cars, counted from its first car.
 fn is_floor(cell: IVec2, cars: usize, blocked: &HashSet<IVec2>) -> bool {
@@ -121,16 +149,128 @@ impl Ground {
         }
     }
 
+    /// Everything of both trains that stops a shot. The other one has no walls behind its engine.
+    fn hull(&self) -> impl Iterator<Item = Rect> {
+        let block = |x: [f32; 2], y: [f32; 2]| Rect::new(x[0], y[0], x[1], y[1]);
+        let end = car_start(usize::from(TRAIN_CARS));
+        let near = [TRAIN_WIDTH - SIDE, TRAIN_WIDTH + SIDE];
+        let whole = [0.0, TRAIN_WIDTH + SIDE];
+        let engine = |x: f32| block([x, x + TRAIN_WIDTH + SIDE], [-ENGINE_LENGTH, 0.0]);
+        let cars = (0..usize::from(TRAIN_CARS)).flat_map(move |car| {
+            let (from, to) = (car_start(car), car_start(car) + CAR_LENGTH);
+            // Nothing goes through where the side is open.
+            let open = match () {
+                () if self.is_open_side(car) => [from, to],
+                () if car == 0 && self.is_door_open => SIDE_DOOR,
+                () => [to, to],
+            };
+            // The bellows are as thick as the way through them is long.
+            let gap = match car + 1 < self.cars_open {
+                true => GANGWAY,
+                false => [whole[1], whole[1]],
+            };
+            [
+                block(near, [from, open[0]]),
+                block(near, [open[1], to]),
+                block([whole[0], gap[0]], [to, from + CAR_PITCH]),
+                block([gap[1], whole[1]], [to, from + CAR_PITCH]),
+            ]
+        });
+        [
+            block([-2.0 * SIDE, 0.0], [-ENGINE_LENGTH, end]),
+            engine(0.0),
+        ]
+        .into_iter()
+        .chain(self.deck.is_some().then(|| engine(DECK_X)))
+        .chain(cars)
+        // What is open all the way has no wall left.
+        .filter(|block| block.width() > 0.0 && block.height() > 0.0)
+    }
+
+    /// Whether the two trains stand open to each other beside this car.
+    fn is_open_side(&self, car: usize) -> bool {
+        car < self.shared_cars()
+    }
+
+    /// How many cars are open and have one of the other train beside them.
+    fn shared_cars(&self) -> usize {
+        let beside = self.deck.as_ref().map_or(0, |deck| deck.cars);
+        beside.min(self.cars_open)
+    }
+
+    /// The place along both trains, closest to this one, from which somebody can jump over.
+    pub fn along_the_gap(&self, y: f32) -> f32 {
+        let car = car_at(y).min(self.shared_cars().saturating_sub(1));
+        let from = car_start(car);
+        y.clamp(from + 0.6, from + CAR_LENGTH - 0.6)
+    }
+
+    /// The share of the way after which a straight line meets a wall of the stop.
+    fn meets_cover(&self, from: Vec2, to: Vec2, except: Option<IVec2>) -> Option<f32> {
+        // The other train only comes where there is no stop.
+        if self.deck.is_some() || self.cover.is_empty() {
+            return None;
+        }
+        let (low, high) = (from.min(to).floor(), from.max(to).floor());
+        (low.x as i32..=high.x as i32)
+            .flat_map(|x| (low.y as i32..=high.y as i32).map(move |y| IVec2::new(x, y)))
+            .filter(|cell| except != Some(*cell) && self.cover.contains(cell))
+            .filter_map(|cell| {
+                let corner = cell.as_vec2();
+                meets(from, to, Rect::from_corners(corner, corner + 1.0))
+            })
+            .min_by(f32::total_cmp)
+    }
+
+    /// Where a straight line from one place to another first meets a wall. This is for shots, blows and
+    /// eyes, on every side: the hull of both trains with its doors, ruins and trucks.
+    pub fn wall_between(&self, from: Vec2, to: Vec2) -> Option<Vec2> {
+        self.hull()
+            .filter_map(|block| meets(from, to, block))
+            .chain(self.meets_cover(from, to, None))
+            .min_by(f32::total_cmp)
+            .map(|share| from.lerp(to, share))
+    }
+
+    /// Whether nothing stands between two places.
+    pub fn is_clear(&self, from: Vec2, to: Vec2) -> bool {
+        self.wall_between(from, to).is_none()
+    }
+
     /// Whether a wall stands between a place outside and a thing. The thing itself is no wall, and
     /// whoever is closer than a wall is thick stands on the same side.
     pub fn is_walled_off(&self, from: Vec2, to: Vec2) -> bool {
         const BEHIND_A_WALL: f32 = 1.5 + BODY - 0.05;
-        let steps = (from.distance(to) / 0.2).ceil();
-        self.deck.is_none()
-            && from.distance(to) > BEHIND_A_WALL
-            && (1..steps as u32)
-                .map(|step| from.lerp(to, step as f32 / steps).floor())
-                .any(|cell| cell != to.floor() && self.cover.contains(&cell.as_ivec2()))
+        let itself = Some(to.floor().as_ivec2());
+        from.distance(to) > BEHIND_A_WALL && self.meets_cover(from, to, itself).is_some()
+    }
+
+    /// Whether a place lies within the walls of a train, whatever stands there. Outside is no train.
+    fn is_on_board(&self, at: Vec2, aboard: bool) -> bool {
+        let cell = at.floor().as_ivec2();
+        let nothing = HashSet::default();
+        match (aboard, &self.deck) {
+            (true, _) => is_floor(cell, self.cars_open, &nothing),
+            (false, Some(deck)) => is_floor(cell - IVec2::X * DECK_X as i32, deck.cars, &nothing),
+            (false, None) => false,
+        }
+    }
+
+    /// Where somebody comes down who jumps over from this place along the train. Nobody lands on what
+    /// stands there.
+    pub fn landing(&self, y: f32) -> Vec2 {
+        let wanted = Vec2::new(TRAIN_WIDTH - 0.7, self.along_the_gap(y));
+        if self.fits(wanted, true) {
+            return wanted;
+        }
+        let from = car_start(car_at(wanted.y)) as i32;
+        let away = |at: &Vec2| at.distance_squared(wanted);
+        (0..TRAIN_WIDTH as i32)
+            .flat_map(|x| (from..from + CAR_LENGTH as i32).map(move |y| IVec2::new(x, y)))
+            .filter(|cell| self.is_open(*cell, true))
+            .map(|cell| cell.as_vec2() + 0.5)
+            .min_by(|a, b| away(a).total_cmp(&away(b)))
+            .unwrap_or(wanted)
     }
 
     fn fits(&self, at: Vec2, aboard: bool) -> bool {
@@ -144,8 +284,9 @@ impl Ground {
         let fits = |at: Vec2| self.fits(at, aboard);
         let mut at = from;
         for step in [Vec2::X * step.x, Vec2::Y * step.y] {
-            // A body that is already stuck may always move, so nothing can trap it.
-            if fits(at + step) || !fits(at) {
+            // A body that is already stuck may move, so nothing can trap it, but not out of the train.
+            let is_kept = self.is_on_board(at, aboard) && !self.is_on_board(at + step, aboard);
+            if fits(at + step) || !fits(at) && !is_kept {
                 at += step;
             }
         }
@@ -197,5 +338,77 @@ impl Ground {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const OUTSIDE: Vec2 = Vec2::new(5.0, 3.0);
+    const INSIDE: Vec2 = Vec2::new(2.0, 3.0);
+
+    fn beside(cars: usize) -> Ground {
+        Ground {
+            cars_open: 2,
+            deck: Some(Deck { cars, ..default() }),
+            ..default()
+        }
+    }
+
+    #[test]
+    fn the_side_is_a_wall_except_at_its_open_door_and_beside_the_other_train() {
+        let mut ground = Ground {
+            cars_open: 2,
+            ..default()
+        };
+        let wall = ground.wall_between(OUTSIDE, INSIDE).unwrap();
+        assert!((wall.x - TRAIN_WIDTH).abs() < 0.1, "{wall}");
+        let door = Vec2::Y * (DOOR_Y - OUTSIDE.y);
+        assert!(!ground.is_clear(OUTSIDE + door, INSIDE + door));
+        ground.is_door_open = true;
+        assert!(ground.is_clear(OUTSIDE + door, INSIDE + door));
+        assert!(!ground.is_clear(OUTSIDE, INSIDE));
+        assert!(beside(3).is_clear(OUTSIDE, INSIDE));
+        // Nothing is beside the second car once the other train has only one.
+        let next = Vec2::Y * CAR_PITCH;
+        assert!(beside(2).is_clear(OUTSIDE + next, INSIDE + next));
+        assert!(!beside(1).is_clear(OUTSIDE + next, INSIDE + next));
+        assert!(!beside(3).is_clear(INSIDE, Vec2::new(-3.0, 3.0)));
+    }
+
+    #[test]
+    fn between_two_cars_only_the_open_door_lets_something_through() {
+        let mut ground = beside(3);
+        let (here, there) = (Vec2::new(2.0, 8.0), Vec2::new(2.0, 11.0));
+        let aside = Vec2::X * 1.5;
+        assert!(ground.is_clear(here, there));
+        assert!(!ground.is_clear(here + aside, there + aside));
+        ground.cars_open = 1;
+        assert!(!ground.is_clear(here, there));
+    }
+
+    #[test]
+    fn nobody_lands_on_furniture_or_is_pushed_out_of_the_train() {
+        let mut ground = beside(3);
+        ground.aboard_blocked.insert(IVec2::new(3, 0));
+        let landed = ground.landing(0.6);
+        assert!(ground.fits(landed, true), "{landed}");
+        let stuck = Vec2::new(3.3, 0.3);
+        for push in [Vec2::NEG_Y, Vec2::X] {
+            let pushed = ground.slide(stuck, push, true);
+            assert!(ground.is_on_board(pushed, true), "{pushed}");
+        }
+        assert_ne!(ground.slide(stuck, Vec2::NEG_X, true), stuck);
+    }
+
+    #[test]
+    fn no_step_is_too_long_for_a_wall() {
+        let mut ground = Ground::default();
+        ground.cover.insert(IVec2::new(10, 5));
+        let (from, to) = (Vec2::new(8.0, 5.5), Vec2::new(40.0, 5.5));
+        let wall = ground.wall_between(from, to).unwrap();
+        assert!((wall.x - 10.0).abs() < 0.01, "{wall}");
+        assert!(ground.is_clear(from + Vec2::Y, to + Vec2::Y));
     }
 }

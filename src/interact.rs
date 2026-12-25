@@ -343,9 +343,11 @@ pub fn pick_target(
     let is_at_work = key.held && !key.just && !controls.is_left_undecided();
     let is_met = strangers.iter().any(|(other, at)| {
         let is_meant = aim.at.is_some_and(|aim| aim.distance(at.tile) < 0.1);
+        let nearest = other.nearest(at.tile, pos.tile);
         let is_near = other.is_awake()
             && other.aboard == player.aboard
-            && swing_reaches(pos.tile, player.facing, other.nearest(at.tile, pos.tile));
+            && swing_reaches(pos.tile, player.facing, nearest)
+            && ground.is_clear(pos.tile, nearest);
         other.can_be_hurt() && (is_meant || is_near)
     });
     let is_able = !menu.is_open()

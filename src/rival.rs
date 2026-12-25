@@ -171,6 +171,11 @@ impl Rival {
         self
     }
 
+    #[cfg(test)]
+    pub fn next_wave_in(&mut self, seconds: f32) {
+        self.next_wave = seconds;
+    }
+
     /// 1 is as fast as a train at the normal notch.
     fn pace(&self) -> f32 {
         HUNTS_AT + 0.05 * self.rank() as f32

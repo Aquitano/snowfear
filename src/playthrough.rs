@@ -19,11 +19,11 @@ use crate::{
     haunt::{Haunt, Intruder, Stolen},
     interact::{Action, Target},
     intro::{Opening, Passing},
-    iso::{Pos, project},
+    iso::{Pos, project, screen_to_tile_direction},
     journey::Motion,
     learn::Recipe,
     legacy::Legacy,
-    loot::{Drop, Rich, RichKind},
+    loot::{Chance, Drop, Rich, RichKind},
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::Player,
@@ -1197,4 +1197,311 @@ fn a_blueprint_and_a_found_chair_are_set_down_with_one_click_each() {
     game.press(MouseButton::Right, 1.5);
     let bench = *game.run().belonging(bench.id).unwrap();
     assert_eq!((bench.is_lifted, bench.cracks), (false, 0));
+}
+
+impl Game {
+    /// Puts somebody there who does nothing but stand, and returns them.
+    fn stand_there(&mut self, breed: Breed, tile: Vec2, aboard: bool) -> Entity {
+        self.clear_the_deck();
+        let height = if tile.x > TRAIN_WIDTH && !self.run().rival.is_beside() {
+            0.0
+        } else {
+            FLOOR
+        };
+        let world = self.0.world_mut();
+        let other = new_stranger(breed, aboard).wait();
+        let art = Art::blank();
+        let entity = spawn_stranger(&mut world.commands(), &art, tile, height, other);
+        world.flush();
+        entity
+    }
+
+    fn is_hurt(&mut self, who: Entity) -> bool {
+        let stranger = self.0.world().get::<Stranger>(who);
+        stranger.is_none_or(|it| it.health() < Stranger::most_health(it.breed))
+    }
+
+    /// Whether one shot from here to there hurts whoever stands there.
+    fn shot_hits(&mut self, me: Vec2, aboard: bool, prey: Vec2, prey_aboard: bool) -> bool {
+        self.wait(0.8);
+        self.put(me, FLOOR, aboard);
+        let mut run = self.run();
+        run.take_gun(Gun::Longarm);
+        run.me.assign(Item::Gun(Gun::Longarm), 0);
+        run.me.hand = 0;
+        run.me.loading = 0.0;
+        run.me.held_mut(Gun::Longarm).unwrap().loaded = 1;
+        let other = self.stand_there(Breed::Brute, prey, prey_aboard);
+        self.click(prey);
+        let loaded = self.run().me.held_mut(Gun::Longarm).unwrap().loaded;
+        assert_eq!(loaded, 0, "shoots, whatever is in the way");
+        self.wait(0.3);
+        self.is_hurt(other)
+    }
+}
+
+#[test]
+fn a_shot_goes_through_open_doors_and_sides_but_not_through_walls() {
+    let mut game = Game::at_the_halt();
+    let (inside, outside) = (Vec2::new(2.0, 4.0), Vec2::new(6.0, 4.0));
+    let door = Vec2::Y * 3.0;
+    assert!(!game.shot_hits(outside, false, inside, true), "the side");
+    assert!(!game.shot_hits(inside, true, outside, false), "and back");
+    assert!(game.shot_hits(outside + door, false, inside + door, true));
+
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    // Nothing that stands around may be in the way of the one who is hit.
+    game.run()
+        .belongings
+        .retain(|thing| thing.kind == Kind::Stove);
+    let (here, there) = (Vec2::new(2.0, 7.0), Vec2::new(2.0, 11.5));
+    let aside = Vec2::X * 1.5;
+    assert!(!game.shot_hits(here + aside, true, there + aside, true));
+    assert!(game.shot_hits(here, true, there, true), "the open door");
+    game.meet();
+    let over_there = inside + Vec2::X * 6.0;
+    assert!(game.shot_hits(inside, true, over_there, false), "over");
+    assert!(game.shot_hits(over_there, false, inside, true), "and back");
+}
+
+#[test]
+fn the_bar_does_not_reach_through_a_wall() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.run()
+        .belongings
+        .retain(|thing| thing.kind == Kind::Stove);
+    // One stands in the first car, the other between the cars. The wall has its end in the middle.
+    let me = Vec2::new(0.5, 8.6);
+    for (prey, is_reached) in [(Vec2::new(1.4, 9.5), false), (Vec2::new(1.4, 8.4), true)] {
+        game.wait(0.6);
+        game.put(me, FLOOR, true);
+        let other = game.stand_there(Breed::Brute, prey, true);
+        game.aim(prey);
+        game.press(MouseButton::Right, 0.1);
+        assert_eq!(game.is_hurt(other), is_reached, "{prey}");
+    }
+}
+
+/// Whoever cannot shoot at the player from over there goes where they can, or comes over.
+#[test]
+fn a_shooter_behind_a_wall_does_not_stay_there() {
+    for (cars, me) in [
+        // Between the cars, seen only from the side.
+        (3, Vec2::new(2.0, 9.5)),
+        // In a corner behind the wall.
+        (3, Vec2::new(0.5, 8.6)),
+        // Nothing is beside the second car any more.
+        (1, Vec2::new(2.0, 15.0)),
+    ] {
+        let mut game = Game::begin(KeyCode::Digit2);
+        game.skip_lessons();
+        game.run().rival.cars = cars;
+        game.meet();
+        game.put(me, FLOOR, true);
+        let shooter = new_stranger(Breed::Shooter, false).hunt_at_once();
+        let world = game.0.world_mut();
+        let from = Vec2::new(8.6, 1.5);
+        spawn_stranger(&mut world.commands(), &Art::blank(), from, FLOOR, shooter);
+        world.flush();
+        game.run().rival.next_wave_in(60.0);
+        let taken = |game: &mut Game| game.run().me.tolls[Toll::Strangers as usize];
+        game.wait_until(14.0, |game| taken(game) > 0.0);
+    }
+}
+
+/// How a meeting has gone for the bot.
+#[derive(Default, Debug)]
+struct Meeting {
+    /// What the crew has taken from the bot, in warmth.
+    harm: f32,
+    lost: usize,
+    damaged: usize,
+    kills: u32,
+    /// The longest that one of them has stood in one place, in seconds. Much more than a shooter takes
+    /// to load means that somebody is stuck.
+    stood: f32,
+}
+
+impl Game {
+    fn hold_only(&mut self, wanted: &[KeyCode]) {
+        for key in [KeyCode::KeyW, KeyCode::KeyA, KeyCode::KeyS, KeyCode::KeyD] {
+            if wanted.contains(&key) {
+                self.keys().press(key);
+            } else {
+                self.keys().release(key);
+            }
+        }
+    }
+
+    /// Walks in the direction that is closest to this one.
+    fn walk_towards(&mut self, way: Vec2) {
+        use KeyCode::{KeyA, KeyD, KeyS, KeyW};
+        let ways: [(&[KeyCode], Vec2); 8] = [
+            (&[KeyW], Vec2::Y),
+            (&[KeyS], Vec2::NEG_Y),
+            (&[KeyA], Vec2::NEG_X),
+            (&[KeyD], Vec2::X),
+            (&[KeyW, KeyA], Vec2::new(-1.0, 1.0)),
+            (&[KeyW, KeyD], Vec2::new(1.0, 1.0)),
+            (&[KeyS, KeyA], Vec2::new(-1.0, -1.0)),
+            (&[KeyS, KeyD], Vec2::new(1.0, -1.0)),
+        ];
+        let fits = |on_screen: Vec2| screen_to_tile_direction(on_screen).dot(way);
+        let best = ways.iter().max_by(|a, b| fits(a.1).total_cmp(&fits(b.1)));
+        self.hold_only(best.map_or(&[], |(keys, _)| keys));
+    }
+
+    /// A meeting, fought with the scattergun and one watchdog. The bot goes for whoever is
+    /// closest aboard, keeps two tiles away and shoots only at what it sees.
+    fn play_a_meeting(seed: u64, meetings: u32) -> Meeting {
+        let mut game = Self::begin(KeyCode::Digit3);
+        game.skip_lessons();
+        let mut run = game.run();
+        run.rng = fastrand::Rng::with_seed(seed);
+        run.me.assign(Item::Gun(Gun::Scattergun), 0);
+        run.me.hand = 0;
+        run.fire = Fire::burning(45.0);
+        run.rival = Rival::new(run.legacy);
+        run.rival.meetings = meetings;
+        run.rival.is_called = true;
+        let machines: Vec<u32> = run.belongings.iter().map(|thing| thing.id).collect();
+        let before = run.tally.kills;
+        game.0
+            .insert_resource(Chance(fastrand::Rng::with_seed(seed)));
+        game.wait_until(40.0, |game| game.run().rival.is_beside());
+        let mut stands: Vec<(Entity, Vec2, f32)> = Vec::new();
+        let mut meeting = Meeting::default();
+        for step in 0.. {
+            let is_over = !game.run().rival.is_beside() || game.run().ending.is_some();
+            if is_over {
+                break;
+            }
+            if step % 6 == 0 {
+                game.think();
+            }
+            // It always plays to the end, so that every blow counts.
+            let mut run = game.run();
+            meeting.harm += std::mem::take(&mut run.me.tolls[Toll::Strangers as usize]);
+            run.me.warmth = run.max_warmth();
+            game.frame();
+            let world = game.0.world_mut();
+            let mut strangers = world.query::<(Entity, &Stranger, &Pos)>();
+            let there: Vec<(Entity, Vec2)> = strangers
+                .iter(world)
+                .filter(|(_, other, _)| other.is_awake())
+                .map(|(entity, _, at)| (entity, at.tile))
+                .collect();
+            for (entity, at) in there {
+                match stands.iter_mut().find(|(other, ..)| *other == entity) {
+                    Some((_, was, seconds)) if was.distance(at) < 0.3 => {
+                        *seconds += FRAME;
+                        meeting.stood = meeting.stood.max(*seconds);
+                    }
+                    Some(stand) => *stand = (entity, at, 0.0),
+                    None => stands.push((entity, at, 0.0)),
+                }
+            }
+        }
+        let run = game.run();
+        let built = |id: &&u32| run.belonging(**id).is_some_and(|thing| thing.is_built());
+        meeting.kills = run.tally.kills - before;
+        meeting.lost = machines.iter().filter(|id| !built(id)).count();
+        let cracked = |id: &&u32| run.belonging(**id).is_some_and(|thing| thing.cracks > 0);
+        meeting.damaged = machines.iter().filter(built).filter(cracked).count();
+        meeting
+    }
+
+    /// Ten times a second the bot looks around and decides.
+    fn think(&mut self) {
+        let me = self.place();
+        let world = self.0.world_mut();
+        let mut strangers = world.query::<(&Stranger, &Pos)>();
+        let nearest = strangers
+            .iter(world)
+            .filter(|(other, _)| other.aboard && other.can_be_hurt())
+            .map(|(other, at)| (at.tile, other.is_open()))
+            .min_by(|a, b| a.0.distance(me).total_cmp(&b.0.distance(me)));
+        let (ground, run) = (world.resource::<Ground>(), world.resource::<Run>());
+        let to = nearest.map_or(Vec2::new(2.0, 5.5), |(at, _)| at);
+        let away = me.distance(to);
+        let way = ground.way(me, to, true).unwrap_or(to - me);
+        // Between two cars one only sees through the middle.
+        let sees = [9.0, 10.0, 19.0, 20.0].iter().all(|wall| {
+            let share = (wall - me.y) / (to.y - me.y);
+            !(0.0..=1.0).contains(&share) || (1.0..=3.0).contains(&me.lerp(to, share).x)
+        });
+        let is_met = nearest.is_some() && sees;
+        // Whoever lifts an arm is struck with the bar, and so is everybody while the gun is loading.
+        let is_loaded = run.me.loading == 0.0 && run.me.gun().is_some_and(|gun| gun.loaded > 0);
+        let strikes = is_met && away < 1.7 && (nearest.is_some_and(|(_, open)| open) || !is_loaded);
+        for (button, is_down) in [
+            (MouseButton::Left, is_met && away < 3.5 && !strikes),
+            (MouseButton::Right, strikes),
+        ] {
+            if is_down {
+                self.buttons().press(button);
+            } else {
+                self.buttons().release(button);
+            }
+        }
+        self.aim(to);
+        self.keys().release(KeyCode::Space);
+        match nearest {
+            Some(_) if away < 2.0 => self.walk_towards(me - to + (Vec2::new(2.0, 5.0) - me) * 0.3),
+            Some(_) if away < 3.0 && sees => self.hold_only(&[]),
+            _ if way.length() > 0.5 => self.walk_towards(way),
+            _ => self.hold_only(&[]),
+        }
+        // Close to the open side a dash would be a jump to the other train.
+        let stays = me.distance(Vec2::new(3.3, 7.0)) > 2.1;
+        if stays && nearest.is_some_and(|(_, is_open)| is_open && !strikes && away < 2.6) {
+            self.keys().press(KeyCode::Space);
+        }
+    }
+}
+
+/// For the table in `docs/playtest.md`: `cargo test how_hard -- --ignored --nocapture`.
+fn print_how_hard(meetings: u32) {
+    const ROUNDS: u64 = 48;
+    const AT_ONCE: u64 = 4;
+    let played: Vec<Meeting> = std::thread::scope(|scope| {
+        let rounds: Vec<_> = (0..AT_ONCE)
+            .map(|first| {
+                let seeds = (first..ROUNDS).step_by(AT_ONCE as usize);
+                let play = move |seed| Game::play_a_meeting(seed, meetings);
+                scope.spawn(move || seeds.map(play).collect::<Vec<_>>())
+            })
+            .collect();
+        rounds
+            .into_iter()
+            .flat_map(|round| round.join().unwrap())
+            .collect()
+    });
+    let mean =
+        |of: &dyn Fn(&Meeting) -> f32| played.iter().map(of).sum::<f32>() / played.len() as f32;
+    let harm = mean(&|it| it.harm);
+    println!(
+        "meeting {}: harm {:.0} (give or take {:.0}), lost {:.2}, damaged {:.2}, kills {:.1}, stood {:.0} s",
+        meetings + 1,
+        harm,
+        (mean(&|it| (it.harm - harm).powi(2)) / played.len() as f32).sqrt(),
+        mean(&|it| it.lost as f32),
+        mean(&|it| it.damaged as f32),
+        mean(&|it| it.kills as f32),
+        played.iter().map(|it| it.stood).fold(0.0, f32::max),
+    );
+}
+
+#[test]
+#[ignore = "only prints how hard the first meeting with the other train is"]
+fn how_hard_the_first_meeting_is() {
+    print_how_hard(0);
+}
+
+#[test]
+#[ignore = "only prints how hard the second meeting with the other train is"]
+fn how_hard_the_second_meeting_is() {
+    print_how_hard(1);
 }

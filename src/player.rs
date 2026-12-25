@@ -224,7 +224,8 @@ pub fn walk(
         ));
         if run.has(Perk::Slip) {
             for (mut other, at) in &mut strangers {
-                if other.can_be_hurt() && at.tile.distance(pos.tile) < 0.8 {
+                let is_met = at.tile.distance(pos.tile) < 0.8 && ground.is_clear(pos.tile, at.tile);
+                if other.can_be_hurt() && is_met {
                     other.hurt(run.blow() * 0.35, way * 3.0, false);
                 }
             }

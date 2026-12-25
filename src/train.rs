@@ -16,6 +16,8 @@ pub const TRAIN_WIDTH: f32 = 4.0;
 pub const CARS: usize = 3;
 /// All cars, with those that stay frozen shut.
 pub const TRAIN_CARS: u8 = 6;
+/// From the first car to the tip of the engine.
+pub const ENGINE_LENGTH: f32 = 14.5;
 /// Where the side door of the first car is.
 pub const DOOR_Y: f32 = 7.0;
 

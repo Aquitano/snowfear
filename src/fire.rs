@@ -6,6 +6,7 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look, models::FLOOR},
     effects::{Banner, Cloud, Effects, Particle, Say, flash, ring, spray},
+    ground::Ground,
     haunt::Haunt,
     iso::{Layer, Nudge, Pos},
     journey::{arrives_in, ride_lasts},
@@ -391,6 +392,7 @@ pub fn burn(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
+    ground: Res<Ground>,
     mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut banner: ResMut<Banner>,
@@ -482,7 +484,7 @@ pub fn burn(
                 }
                 let away = at.tile.distance(stove.tile);
                 let damage = match away {
-                    _ if !player.aboard => 0.0,
+                    _ if !player.aboard || !ground.is_clear(stove.tile, at.tile) => 0.0,
                     ..2.6 => 38.0,
                     ..5.5 => 18.0,
                     _ if car_at(at.tile.y) == 0 => 8.0,

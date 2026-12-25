@@ -154,6 +154,7 @@ pub fn travel(
     let dt = time.delta_secs().min(0.05);
     let before = motion.stop_offset;
     let is_held_up = run.rival.phase.is_some();
+    ground.is_door_open = run.is_docked();
     match run.journey {
         Journey::Docked(_) => {
             motion.speed = 0.0;

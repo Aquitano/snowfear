@@ -747,7 +747,11 @@ pub fn spawn_stop(
         let mut block = |reach: IVec2| {
             for x in -reach.x..=reach.x {
                 for y in -reach.y..=reach.y {
-                    blocked.insert(MAP_CORNER + cell + IVec2::new(x, y));
+                    let part = MAP_CORNER + cell + IVec2::new(x, y);
+                    blocked.insert(part);
+                    if matches!(symbol, b'I' | b'H' | b'W' | b'C') {
+                        cover.insert(part);
+                    }
                 }
             }
         };
@@ -866,7 +870,7 @@ pub fn spawn_stop(
                 commands.entity(entity).insert(rich);
             }
         }
-        if matches!(symbol, b'#' | b'I' | b'H' | b'W' | b'C' | b'J') {
+        if matches!(symbol, b'#' | b'J') {
             cover.insert(own_cell);
         }
         let is_open = matches!(symbol, b' ' | b'=' | b',' | b'.' | b'm' | b'n');

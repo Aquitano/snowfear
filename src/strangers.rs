@@ -27,7 +27,7 @@ use crate::{
     run::{Belonging, Journey, Run, Toll},
     sound::{By, Cue, CueAt},
     traces::Treads,
-    train::{CAR_PITCH, Kind, TRAIN_WIDTH, car_start},
+    train::{Kind, car_start},
     view::Glow,
 };
 
@@ -558,6 +558,23 @@ fn take_apart(
     }
 }
 
+/// Where somebody on the other train sees a place in this one, close to where they would like to stand.
+/// There is a little room on both sides, since nobody stands exactly where they want to.
+fn lookout(ground: &Ground, wanted: Vec2, to: Vec2) -> Option<Vec2> {
+    const ROOM: f32 = 0.25;
+    const APART: f32 = 0.5;
+    let cars = ground.deck.as_ref()?.cars;
+    let sees = |at: Vec2| {
+        ground.is_open(at.floor().as_ivec2(), false)
+            && [-ROOM, ROOM]
+                .iter()
+                .all(|aside| ground.is_clear(at + Vec2::Y * aside, to))
+    };
+    (0..=(car_start(cars) / APART) as i32)
+        .flat_map(|step| [1.0, -1.0].map(|side| wanted + Vec2::Y * side * step as f32 * APART))
+        .find(|at| sees(*at))
+}
+
 fn is_looked_at(player: &Player, from: Vec2, at: Vec2) -> bool {
     (at - from).normalize_or_zero().dot(player.facing) > 0.25
 }
@@ -712,6 +729,22 @@ pub fn hunt(
         let reach = traits.reach;
         // Those on the other train want to get over, or fire from where they are.
         let must_cross = side == Side::Deck && player.aboard && is_beside;
+        // Nobody aims at somebody behind a wall, or strikes through it.
+        let here = pos.tile;
+        let is_clear = || ground.is_clear(here, at.tile);
+        // They do not all stand in the same place.
+        let spread = (entity.index_u32() % 5) as f32 - 2.0;
+        let shoots_from = || {
+            let wanted = Vec2::new(DECK_X + 1.6, ground.along_the_gap(at.tile.y + spread));
+            lookout(&ground, wanted, at.tile)
+        };
+        // Whoever finds no place to shoot from comes over too. The driver never leaves his train.
+        let crosses = must_cross
+            && match other.breed {
+                Breed::Shooter => !is_clear() && shoots_from().is_none(),
+                Breed::Driver => false,
+                _ => true,
+            };
         other.mood = match other.mood {
             Mood::Waiting => {
                 if motion.storm > 0.5 || distance < 1.6 {
@@ -740,15 +773,16 @@ pub fn hunt(
                 Mood::Idle(0.6)
             }
             Mood::Winding(left) if left > 0.0 => {
-                if !other.charges || left > HEADS_DOWN {
+                let turns = !other.charges || left > HEADS_DOWN;
+                if turns && (!is_ranged || is_clear()) {
                     other.facing = towards;
                 }
                 Mood::Winding(left - dt)
             }
-            Mood::Winding(_) if must_cross && !is_ranged => {
+            Mood::Winding(_) if crosses && (!is_ranged || pos.tile.x < DECK_X + 1.0) => {
                 other.leap = Some(Leap {
                     from: pos.tile,
-                    to: Vec2::new(TRAIN_WIDTH - 0.7, pos.tile.y),
+                    to: ground.landing(pos.tile.y),
                     at: 0.0,
                     seconds: LEAP_SECONDS,
                     aboard: true,
@@ -759,6 +793,7 @@ pub fn hunt(
                 });
                 Mood::Hunting
             }
+            Mood::Winding(_) if is_ranged && !is_clear() => Mood::Hunting,
             Mood::Winding(_) => match other.breed {
                 Breed::Shooter => Mood::Firing(0.0, 1),
                 Breed::Driver if other.bursts >= 2 && sees => {
@@ -772,7 +807,7 @@ pub fn hunt(
                 }
                 Breed::Crawler => Mood::Rushing(0.34, towards),
                 Breed::Brute if other.charges => Mood::Rushing(0.9, other.facing),
-                _ if distance < traits.reach + 0.35 => {
+                _ if distance < traits.reach + 0.35 && is_clear() => {
                     other.follows_through = BLOW_SECONDS;
                     strike(
                         &mut commands,
@@ -809,7 +844,9 @@ pub fn hunt(
                 other.facing = way;
                 other.stride += RUSHES * dt;
                 let is_stopped = before.distance(pos.tile) < runs.length() * 0.35;
-                if distance < traits.girth * RUNS_OVER + PLAYER_GIRTH && !player.is_dashing() {
+                let is_met = distance < traits.girth * RUNS_OVER + PLAYER_GIRTH
+                    && ground.is_clear(pos.tile, at.tile);
+                if is_met && !player.is_dashing() {
                     other.follows_through = BLOW_SECONDS;
                     strike(
                         &mut commands,
@@ -837,17 +874,21 @@ pub fn hunt(
             }
             Mood::Rushing(..) => Mood::Reeling(0.3),
             Mood::Firing(wait, left) if wait > 0.0 => {
-                other.facing = towards;
+                if is_clear() {
+                    other.facing = towards;
+                }
                 Mood::Firing(wait - dt, left)
             }
-            Mood::Firing(_, 0) => Mood::Circling(if other.breed == Breed::Driver {
-                0.5
-            } else if must_cross {
-                // From over there it is only there to keep the player on their feet.
-                LOADS_ON_DECK
-            } else {
-                1.3
-            }),
+            Mood::Firing(_, left) if left == 0 || !is_clear() => {
+                Mood::Circling(if other.breed == Breed::Driver {
+                    0.5
+                } else if must_cross {
+                    // From over there it is only there to keep the player on their feet.
+                    LOADS_ON_DECK
+                } else {
+                    1.3
+                })
+            }
             Mood::Firing(_, left) => {
                 let loose = if other.breed == Breed::Driver {
                     0.34
@@ -905,8 +946,10 @@ pub fn hunt(
                     continue;
                 };
                 let beside = walkable_near(&run, at_thing).as_vec2() + 0.5;
-                let is_there = pos.tile.distance(at_thing) < TAKES_APART_FROM
+                let is_near = pos.tile.distance(at_thing) < TAKES_APART_FROM
                     || pos.tile.distance(beside) < 0.7;
+                let is_there = is_near && ground.is_clear(pos.tile, at_thing)
+                    || pos.tile.distance(beside) < 0.1;
                 if is_there {
                     other.facing = (at_thing - pos.tile).normalize_or(other.facing);
                     Mood::Wrecking(RAID_BLOW * 0.5)
@@ -959,16 +1002,17 @@ pub fn hunt(
                     other.prey = something_to_break(&run, &mut chance.0);
                 }
                 // To the edge, beside a car that is open. Whoever wants something jumps right to it.
-                let last = car_start(run.cars_open - 1) + CAR_PITCH - 1.8;
                 let prey = other.prey.and_then(|prey| run.belonging(prey));
                 let along = prey.map_or(at.tile.y, |thing| thing.tile().y);
-                let edge = Vec2::new(
-                    DECK_X + if is_ranged { 1.6 } else { 0.4 },
-                    (along + (entity.index_u32() % 5) as f32 - 2.0).clamp(0.6, last),
-                );
-                if pos.tile.distance(edge) < 0.45 {
+                let along = ground.along_the_gap(along + spread);
+                let edge = match crosses {
+                    true => Vec2::new(DECK_X + 0.4, along),
+                    // Without a place to shoot from, the driver waits as close as he gets.
+                    false => shoots_from().unwrap_or(Vec2::new(DECK_X + 1.6, along)),
+                };
+                if pos.tile.distance(edge) < 0.45 && (crosses || is_clear()) {
                     other.facing = towards;
-                    Mood::Winding(traits.winds * if is_ranged { 1.0 } else { JUMPS_AFTER })
+                    Mood::Winding(traits.winds * if crosses { JUMPS_AFTER } else { 1.0 })
                 } else {
                     if other.think_in <= 0.0 {
                         other.think_in = 0.25;
@@ -978,7 +1022,7 @@ pub fn hunt(
                     Mood::Hunting
                 }
             }
-            Mood::Hunting if is_ranged && across < reach && distance > 2.2 => {
+            Mood::Hunting if is_ranged && across < reach && distance > 2.2 && is_clear() => {
                 if other.breed == Breed::Driver && distance > 5.5 {
                     speed = traits.speed;
                     other.goal = ground.next_step(pos.tile, at.tile, other.aboard);
@@ -990,7 +1034,7 @@ pub fn hunt(
                     Mood::Hunting
                 }
             }
-            Mood::Hunting if is_ranged && distance <= 2.2 => {
+            Mood::Hunting if is_ranged && distance <= 2.2 && is_clear() => {
                 let step = -towards * traits.speed * dt;
                 pos.tile = ground.slide(pos.tile, step, other.aboard);
                 other.facing = towards;
@@ -1002,11 +1046,13 @@ pub fn hunt(
                     Mood::Hunting
                 }
             }
-            Mood::Hunting if distance < reach => {
+            Mood::Hunting if distance < reach && is_clear() => {
                 other.charges = false;
                 Mood::Winding(traits.winds)
             }
-            Mood::Hunting if other.breed == Breed::Brute && (3.0..5.5).contains(&distance) => {
+            Mood::Hunting
+                if other.breed == Breed::Brute && (3.0..5.5).contains(&distance) && is_clear() =>
+            {
                 cues_there.write(CueAt {
                     cue: Cue::Roars,
                     tile: pos.tile,

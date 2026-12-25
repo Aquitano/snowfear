@@ -410,6 +410,7 @@ pub fn swing(
     for (mut other, at) in &mut strangers {
         if other.aboard != player.aboard
             || !hits(other.nearest(at.tile, from))
+            || !ground.is_clear(from, other.nearest(at.tile, from))
             || !other.can_be_hurt()
         {
             continue;
@@ -438,7 +439,9 @@ pub fn swing(
         cues.write(By(Cue::Hit, if is_open { 0.8 } else { 1.05 }));
     }
     for (mut face, at) in &mut faces {
-        if player.aboard && hits(at.tile) {
+        // It leans against the glass, and the bar goes through that.
+        let glass = Vec2::new(0.1, at.tile.y);
+        if player.aboard && hits(at.tile) && ground.is_clear(from, glass) {
             face.is_hit = true;
             has_hit = true;
         }
@@ -454,6 +457,7 @@ pub fn swing(
             &mut cues,
             &mut rich,
             side,
+            from,
             hits,
         );
     }
@@ -703,9 +707,15 @@ pub fn fly_bullets(
     mut bullets: Query<(Entity, &mut Bullet, &mut Pos), Without<Stranger>>,
     mut strangers: Query<(Entity, &mut Stranger, &Pos)>,
     mut faces: Query<(&mut Face, &Pos), (Without<Bullet>, Without<Stranger>)>,
+    mut quiet: Local<f32>,
 ) {
     const STRIDE: f32 = 0.22;
+    /// Tiles before a wall where a bullet ends.
+    const BEFORE: f32 = 0.02;
+    /// Seconds between two sounds of a wall, since a load of shot hits it all at once.
+    const RINGS_EVERY: f32 = 0.06;
     let dt = time.delta_secs().min(0.05);
+    *quiet = (*quiet - dt).max(0.0);
     let (mut player, at) = player.into_inner();
     for (entity, mut bullet, mut pos) in &mut bullets {
         let mut goes = (bullet.velocity.length() * dt).min(bullet.left);
@@ -716,11 +726,14 @@ pub fn fly_bullets(
             goes -= step;
             bullet.left -= step;
             bullet.gone += step;
-            bullet.at += way * step;
+            let next = bullet.at + way * step;
+            let wall = ground.wall_between(bullet.at, next);
+            bullet.at = wall.map_or(next, |wall| wall - way * BEFORE);
             let beside = bullet.beside * (1.0 - bullet.gone / MEETS_AFTER).max(0.0);
             pos.tile = bullet.at + beside;
             if bullet.is_theirs {
-                if bullet.at.distance(at.tile) < 0.45 && !player.is_dashing() {
+                let is_met = bullet.at.distance(at.tile) < 0.45;
+                if is_met && !player.is_dashing() && ground.is_clear(bullet.at, at.tile) {
                     is_spent = true;
                     let push = way * bullet.shove;
                     hurt(
@@ -740,6 +753,9 @@ pub fn fly_bullets(
                 for (who, mut other, there) in &mut strangers {
                     let is_close = there.tile.distance(bullet.at) < other.girth();
                     if !is_close || !other.can_be_hurt() || bullet.has_hit.contains(&who) {
+                        continue;
+                    }
+                    if !ground.is_clear(bullet.at, other.nearest(there.tile, bullet.at)) {
                         continue;
                     }
                     let is_open = other.is_open();
@@ -775,12 +791,21 @@ pub fn fly_bullets(
                     }
                 }
             }
-            let is_in_the_wall = player.aboard && bullet.at.x < -0.1;
-            let cell = bullet.at.floor().as_ivec2();
-            if is_in_the_wall || ground.deck.is_none() && ground.cover.contains(&cell) {
+            if wall.is_some() && !is_spent {
                 is_spent = true;
                 let sparks = Color::srgb(1.0, 0.75, 0.4);
-                spray(&mut commands, &art, *pos, Layer::NearSide, sparks, 4);
+                let there = Pos {
+                    tile: bullet.at,
+                    ..*pos
+                };
+                spray(&mut commands, &art, there, Layer::NearSide, sparks, 4);
+                if *quiet == 0.0 {
+                    *quiet = RINGS_EVERY;
+                    cues_there.write(CueAt {
+                        cue: Cue::HitsIron,
+                        tile: bullet.at,
+                    });
+                }
             }
         }
         if is_spent || bullet.left <= 0.0 {
@@ -797,6 +822,7 @@ pub fn keep_watch(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
+    ground: Res<Ground>,
     mut run: ResMut<Run>,
     mut cues: MessageWriter<CueAt>,
     mut say: MessageWriter<Say>,
@@ -825,6 +851,7 @@ pub fn keep_watch(
                     && at.height >= FLOOR
                     && at.tile.distance(dog.tile) < WATCHES
                     && (at.tile - dog.tile).dot(faces) > 0.0
+                    && ground.is_clear(dog.tile, at.tile)
             })
             .min_by(|(_, a), (_, b)| {
                 let away = |pos: &Pos| pos.tile.distance(dog.tile);

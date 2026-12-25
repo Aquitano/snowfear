@@ -40,6 +40,8 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Other train alongside | The fire burns as at a stop, and the stove gives next to no warmth back |
 | Its crew | One shooter among the first, then 3 waves, 8 s apart, and one more for each rank. It leaves early only after the last of them. Three of four who jump over go for the watchdog, a machine or the stove. A machine breaks after three blows, a blow against the stove costs 9 s of fire. Whoever is hit while at it turns to you |
 | First meeting | With the scattergun and one watchdog a played bot kept about half of its warmth on average and lost one machine or had one damaged. Single rounds lay anywhere between death and no loss. Whoever stands still dies |
+| Harm in a meeting | A simpler bot that cannot die loses 109 warmth to the crew in the first meeting and 458 in the second (119 and 453 before shots stopped at walls), with 48 rounds each. `cargo test how_hard -- --ignored --nocapture` prints it again |
+| Walls | No shot, blow or bite goes through the side, the ends and the walls between the cars, ruins or trucks. Open are the doors between the cars, the side door at a stop, and the sides of two cars beside each other. The other train has only a floor and chains, so nothing stops a shot there but its engine. Whoever of its crew cannot see you moves along or jumps over, only the driver stays |
 | Scattergun | All of its force up to 2 tiles, a fifth from 4 tiles on. Loading takes 1.9 s for two shots |
 | Watchdog | Sees 8 tiles, only in the half it faces. Dots on the floor show it while you place it, R turns it. Every shot is one of your rounds |
 | Bag | 10 pieces. The plate beside the warmth says when they slow you down |

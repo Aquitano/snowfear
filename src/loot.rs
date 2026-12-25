@@ -247,11 +247,17 @@ pub fn strike(
     cues: &mut MessageWriter<By>,
     rich: &mut Query<(Entity, &mut Rich, &Pos)>,
     side: Side,
+    from: Vec2,
     hits: impl Fn(Vec2) -> bool,
 ) -> bool {
     let mut has_hit = false;
+    let reached: Vec<Entity> = rich
+        .iter()
+        .filter(|(.., at)| hits(at.tile) && !ground.is_walled_off(from, at.tile))
+        .map(|(entity, ..)| entity)
+        .collect();
     let blow = 1.0 + 0.5 * run.count(Perk::Hands) as f32;
-    for (entity, mut thing, at) in rich.iter_mut().filter(|(.., at)| hits(at.tile)) {
+    for (entity, mut thing, at) in rich.iter_mut().filter(|(it, ..)| reached.contains(it)) {
         has_hit = true;
         let whole = thing.left.max(1.0);
         thing.left -= blow;
