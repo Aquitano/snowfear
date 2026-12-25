@@ -1,23 +1,18 @@
-# Snowfear handoff, 2026-12-25 02:10
+# Snowfear handoff, 2026-12-25 16:00
 
-Read this first, then `decisions.md` and `next-round.md` beside it. `main` and `proto/merged` are the same.
+Read this first, then `round2.md` and `decisions.md` beside it.
 
 ## Where it stands
-Round 1 (`round1.md`) is finished on `proto/merged`: all seven points, two rounds of review by fresh agents, their findings fixed, 95 tests pass, clippy is clean. Thomas has not played this version yet. The last one he played is `aa5407f`.
+Round 2 (`round2.md`, Thomas's 13 points nearly in his words) is built and merged on `proto/merged`: interface, sounds, walls, four cars that heat wins, stops with visitors, short rides with rest, and two players again. Two fresh agents reviewed it, one the game and one the part for two, and what they found is fixed. 142 tests pass, clippy is clean. GPT Sol was meant to review the part for two, but the limit was used up, so Opus did.
 
-It was played in a browser with the mouse: opening, first coal, out by the door, crate, scrap, a fight with the bar, home, workbench laid out and filled, scattergun laid out from the page and filled, a found chair, lantern and picture set down, the other train coming alongside, death, the next round, route, pause and pack pages.
+Played in a browser with the mouse: opening, first coal, a stop, bag and crate, BUILD, route, fire dying under way, winning the Armoury, a whole rest. Two real windows on one machine met by code, stoked and walked.
 
-What that playing changed on top of the brief:
-- Hands and bar reach 2.6 tiles, never through a wall. Before, things that touched the player were "too far away", and the bar missed what was outlined.
-- The instruments stay when the fire goes out at the first stop.
-- The page for returning players waits until the first coal has woken the train.
-- Once somebody is dead no page opens any more. Giving up in that moment lost the round from the record.
-- A click anywhere begins again on the last page. The frost of the last death is gone by then.
-- The route page shows how rich a stop is as blocks.
+Measured with bots (`cargo test how_the_bots`, `how_hard`, `cars_eat`, each with `-- --ignored --nocapture`): the numbers are in `docs/playtest.md`.
 
 ## Next steps
-1. Thomas plays it. Build: `mise run web`, one file, `dist/snowfear.html`.
-2. Then `next-round.md`, which he has approved. First only car 2 as a cold car.
+1. Thomas plays it, alone in `dist/snowfear.html`, with a friend in the desktop version.
+2. He decides on `tailcat-rust` (in place of `tailcat`, which brought about thirty known alerts): it is days old and by somebody unknown, but clean as far as we looked. Its version is pinned.
+3. Not decided: how the intro becomes better still, and whether E stays for building.
 
 ## Working on it
     mise trust && mise install
@@ -42,6 +37,7 @@ Other branches on GitHub: `exp/wreck` and `exp/trust` (experiments), `art/people
 
 ## To remember
 - He does not want to know creatures or surprises. No pictures of them, and `docs/playtest.md` is a spoiler.
-- Not checked by anybody: the sounds by ear, the frame rate on a real graphics card. Two players do not work in any version.
+- Not checked by anybody: the sounds by ear, the frame rate on a real graphics card, two players on two computers, a whole round from start to finish, and the other train played by hand since the four cars.
 - Whoever stands still when the other train comes dies within about 15 seconds. That is meant, but watch whether it is too fast for him.
+- He wants the round brass gauge for warmth. A thermometer with a heart was turned down at once.
 - Astra had no image or sound generator on the build machine.
