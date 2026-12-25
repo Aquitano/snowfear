@@ -23,7 +23,8 @@ const LONG: f32 = 90.0;
 pub fn spawn_down(commands: &mut Commands, font: &Font) {
     let page = Node {
         display: Display::None,
-        top: percent(20),
+        // Under the line, and over the heads of whoever comes to help.
+        top: percent(11),
         left: px(0),
         right: px(0),
         flex_direction: FlexDirection::Column,
