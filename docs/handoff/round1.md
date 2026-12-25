@@ -1,3 +1,5 @@
+Finished on 2026-12-25. Kept as the record of what was asked for.
+
 The owner has played the main version for the first time. He likes it: "something we can actually work with". He loves level-ups, putting pieces in, the micro-interactions, the second train, the bodies that stay. This round fixes what got in his way. Start from proto/merged at aa5407f, on that branch.
 
 He will play it once more after this round. Nothing beyond the points below: cold instead of locked doors, creatures that climb in when the train stays, driving off at once and the end without coal are a later round and not decided yet.
@@ -20,9 +22,3 @@ He will play it once more after this round. Nothing beyond the points below: col
 7. The figures become coarser (see figures.md, an artist does it at the same time on art/world-pixels: people, creatures, weapons and all icons in the size of the world's pixels, scale 1). Merge that branch when it is ready, before the last build. Keep out of assets/figures, src/art/arsenal.rs and the pictures of icons.
 
 Order: 1 and 2 first, they belong together. Delete what they make superfluous. Texts short and plain.
-
-CHECKS
-- Builds and tests now go through q: q /home/dev/.t3/worktrees/snowfear/tools/cargo.sh check|clippy|test|fmt|game <file>. It waits for a slot for minutes, exit 75 means none came free, try again. Browser build: q flock /home/dev/.t3/worktrees/snowfear/tools/lock mise run web. The narrowest test while you work, the whole suite once at the end. Tests only where they would catch a bug that somebody notices.
-- Before the end play in the real file in the browser (bun /home/dev/.t3/worktrees/snowfear/tools/browse.mjs, explained at its top) with the MOUSE what he did: opening, first coal, open a crate, lay out the workbench, fill it, make the nailer, set down a found chair. That is the first thing he will do, so it has to work there and not only on the desktop. The tool can click, extend it if it needs to hold a button.
-- Commit in steps, nothing is pushed. No subagents. Stop only programs you started.
-Last message: point by point, what you saw in the browser, why the chair could not be set down, what is weak. Surprises marked.

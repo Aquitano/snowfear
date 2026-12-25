@@ -58,7 +58,7 @@ After playing the "build your own train" loop (2026-12-23) Thomas felt no motiva
 **Why:** first reaction of a person to the real version.
 **How to apply:** see [[snowfear-current-versions]] and [[snowfear-prototype-verdict]].
 
-**Decided the same evening:** yes to all four: cold as the lock of the cars, creatures climb in when the train stays too long, driving off at once for double coal without choosing the stop, burning own furniture and machines when the coal is gone. To be built after he has played the version with the new controls. Later the character himself should say that the furniture has to burn, so that players do not just give up. Plan: `/home/dev/.t3/worktrees/snowfear/play/next-round.md`.
+**Decided the same evening:** yes to all four: cold as the lock of the cars, creatures climb in when the train stays too long, driving off at once for double coal without choosing the stop, burning own furniture and machines when the coal is gone. To be built after he has played the version with the new controls. Later the character himself should say that the furniture has to burn, so that players do not just give up. Plan: `next-round.md` beside this file.
 
 ## astra-makes-art-and-sound
 
