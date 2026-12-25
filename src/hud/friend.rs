@@ -145,11 +145,10 @@ pub fn point_to_the_friends(
         &Whereabouts,
         &mut UiTransform,
         &mut Visibility,
-        &mut Node,
         &ComputedNode,
         &Children,
     )>,
-    mut arrows: Query<(&Arrow, &mut ImageNode, &mut Node), Without<Whereabouts>>,
+    mut arrows: Query<(&Arrow, &mut ImageNode, &mut Node)>,
     mut names: Query<(&mut Text, &mut TextColor), With<Name>>,
     instruments: Query<(&ComputedNode, &UiGlobalTransform), Or<(With<Plate>, With<Dial>)>>,
 ) {
@@ -165,7 +164,7 @@ pub fn point_to_the_friends(
         .collect();
     let mut labels: Vec<_> = labels.iter_mut().collect();
     labels.sort_by_key(|(it, ..)| it.0);
-    for (Whereabouts(who), mut transform, mut visibility, mut node, computed, parts) in labels {
+    for (Whereabouts(who), mut transform, mut visibility, computed, parts) in labels {
         let at = own.others.iter().find(|(other, _)| other == who);
         let is_lying = run.person(*who).is_some_and(|it| it.fallen.is_some());
         let shown = at.filter(|_| is_playing).and_then(|(_, at)| {
@@ -187,16 +186,6 @@ pub fn point_to_the_friends(
             i32::from(out.x > 0.0) - i32::from(out.x < 0.0),
             i32::from(out.y > 0.0) - i32::from(out.y < 0.0),
         );
-        // The arrow is on the side to which it points.
-        let direction = match (way.x, way.y) {
-            (1, _) => FlexDirection::RowReverse,
-            (0, 1) => FlexDirection::ColumnReverse,
-            (0, -1) => FlexDirection::Column,
-            _ => FlexDirection::Row,
-        };
-        if node.flex_direction != direction {
-            node.flex_direction = direction;
-        }
         let color = if is_lying { REFUSED } else { SEAT_COLORS[*who] };
         for part in parts {
             if let Ok((Arrow(ways), mut image, mut node)) = arrows.get_mut(*part) {
