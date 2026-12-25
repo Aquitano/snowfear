@@ -155,7 +155,8 @@ impl Run {
         let copy = self.copy_something(&is_seen);
         let fire = self.any_of(|run, thing| thing.kind == Kind::Stove && run.is_burning());
         let cold = self.any_of(|run, thing| {
-            thing.kind != Kind::Stove
+            // Whoever finds it has to be able to carry it to the stove.
+            thing.kind.can_be_moved()
                 && !thing.kind.make().on_the_wall
                 && !run.is_by_a_stove(thing.id)
         });

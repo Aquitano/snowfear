@@ -167,7 +167,11 @@ pub fn come(
     }
     run.visitors.near = next;
     let door = OUTSIDE_THE_DOOR;
-    let mut hidden = hidden_places(&ground, players.iter().map(|at| at.tile));
+    // Nobody walks up to a train that has not quite left its stop, they only come to the windows.
+    let mut hidden = match is_dead_on_the_line {
+        true => Vec::new(),
+        false => hidden_places(&ground, players.iter().map(|at| at.tile)),
+    };
     match next {
         Near::Nowhere => {}
         Near::Calling => {
@@ -194,7 +198,7 @@ pub fn come(
                 let entity = spawn_stranger(&mut commands, &art, tile, 0.0, other);
                 commands.entity(entity).insert(AtStop);
             }
-            if ground.stop.is_some() {
+            if !is_dead_on_the_line {
                 say.write(Say::new("They stand at the edge of the light."));
             }
         }
@@ -213,21 +217,25 @@ pub fn come(
         Near::AtTheWindows | Near::Inside => {
             let is_first = next == Near::AtTheWindows;
             if is_first {
-                banner.warn(
-                    "Hands at the windows",
-                    "They do not stop. The lever drives off at once.",
-                );
+                let way_out = match is_dead_on_the_line {
+                    true => "They do not stop until the train rolls.",
+                    false => "They do not stop. The lever drives off at once.",
+                };
+                banner.warn("Hands at the windows", way_out);
             }
             // Those who stood and watched, and whoever is still around, go for the door. Whoever still
-            // watches takes no place from the others.
+            // watches or lives at the stop takes no place from the others.
             let there = faces.iter().len()
                 + strangers
                     .iter()
-                    .filter(|(other, _)| other.is_awake() && !other.watches())
+                    .filter(|(other, _)| {
+                        let is_coming = other.aboard || other.is_a_visitor();
+                        is_coming && other.is_awake() && !other.watches()
+                    })
                     .count();
             let mut callers: Vec<_> = strangers
                 .iter_mut()
-                .filter(|(other, _)| !other.aboard && other.can_be_called())
+                .filter(|(other, _)| !other.aboard && other.can_be_called() && !is_dead_on_the_line)
                 .collect();
             callers.sort_by(|(_, a), (_, b)| {
                 let away = |at: &Pos| at.tile.distance(door);

@@ -436,8 +436,6 @@ Created by Kenney (www.kenney.nl). CC0 1.0, stated in the [License.txt](https://
 | [impact_bell_heavy_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_001.ogg) | boom, dropped_in, ember_taken, found, taken, unloads |
 | [impact_bell_heavy_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_bell_heavy_002.ogg) | boom, dropped_in, ember_taken, found, lamps_catch, taken, unloads |
 | [impact_glass_medium_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_glass_medium_000.ogg) | knocks |
-| [impact_metal_light_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_metal_light_000.ogg) | counted |
-| [impact_metal_light_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_metal_light_001.ogg) | counted |
 | [impact_mining_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_000.ogg) | hits_coal, stoked |
 | [impact_mining_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_001.ogg) | stoked |
 | [impact_mining_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_mining_002.ogg) | hits_coal, stoked |
@@ -450,7 +448,7 @@ Created by Kenney (www.kenney.nl). CC0 1.0, stated in the [License.txt](https://
 | [impact_wood_heavy_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_heavy_000.ogg) | lost_belonging |
 | [impact_wood_light_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_000.ogg) | breaks, dashes, dropped_in, level_up, menu_confirm, pick_up, taken, unloads |
 | [impact_wood_light_001.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_001.ogg) | breaks, dropped_in, found, menu_close, menu_confirm, taken, unloads |
-| [impact_wood_light_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_002.ogg) | breaks, chalk, counted, dropped_in, taken, unloads |
-| [impact_wood_light_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_003.ogg) | breaks, counted, menu_move |
+| [impact_wood_light_002.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_002.ogg) | breaks, chalk, dropped_in, taken, unloads |
+| [impact_wood_light_003.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_003.ogg) | breaks, menu_move |
 | [impact_wood_light_004.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_light_004.ogg) | breaks |
 | [impact_wood_medium_000.ogg](https://github.com/Boyquotes/kenney-impact-sounds-for-godot/blob/HEAD/addons/kenney%20impact%20sounds/impact_wood_medium_000.ogg) | menu_refuse |

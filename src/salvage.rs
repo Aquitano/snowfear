@@ -74,7 +74,7 @@ pub fn run_dry(mut run: ResMut<Run>, mut say: MessageWriter<Say>) {
         run.is_out_of_coal = false;
         return;
     }
-    if wood > 0 || run.is_out_of_coal || run.is_waking() {
+    if wood > 0 || run.is_out_of_coal || run.awaits_first_coal() {
         return;
     }
     run.is_out_of_coal = true;

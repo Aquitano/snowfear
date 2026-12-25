@@ -34,7 +34,7 @@ use crate::{
     run::{Belonging, Ending, Journey, Loot, Run, Screen, Socket, Toll},
     salvage::{PANEL_WOOD, Panel},
     stops::Stop,
-    strangers::{Breed, Stranger, new_stranger, spawn_stranger},
+    strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, new_stranger, spawn_stranger},
     train::{
         CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_start,
     },
@@ -1807,8 +1807,8 @@ fn a_good_fire_holds_the_visitors_off() {
 #[test]
 fn visitors_climb_in_at_every_stop() {
     for stop in Stop::ALL {
+        // Those who live at the stop stay where they are and keep nobody away.
         let mut game = Game::at_a_hard_stop(stop);
-        game.clear_the_deck();
         game.put(Vec2::new(2.0, 2.4), FLOOR, true);
         game.run().fire = Fire::dead();
         let mut came = [false; 2];
@@ -1827,6 +1827,25 @@ fn visitors_climb_in_at_every_stop() {
         }
         assert_eq!(came, [true; 2], "{stop:?}: by a window, by the door");
     }
+}
+
+/// From the door a shooter sees nobody through the side of the train, and comes in all the same.
+#[test]
+fn a_shooter_who_is_called_climbs_in() {
+    let mut game = Game::at_a_hard_stop(Stop::Halt);
+    game.clear_the_deck();
+    game.put(Vec2::new(2.0, 2.4), FLOOR, true);
+    let mut other = new_stranger(Breed::Shooter, false);
+    other.come_in();
+    let world = game.0.world_mut();
+    let at = OUTSIDE_THE_DOOR + Vec2::X * 2.0;
+    spawn_stranger(&mut world.commands(), &Art::blank(), at, 0.0, other);
+    world.flush();
+    game.wait_until(15.0, |game| {
+        let world = game.0.world_mut();
+        let mut strangers = world.query::<&Stranger>();
+        strangers.iter(world).any(|other| other.aboard)
+    });
 }
 
 /// The first place they come in is a car that is won and cold, and they go for what stands there.

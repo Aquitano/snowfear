@@ -44,8 +44,7 @@ pub enum Cue {
     MenuClose,
     /// A plan drawn on the floor.
     Chalk,
-    /// A piece that is put away, and one that goes into the fire.
-    Counted,
+    /// A piece that goes into the fire.
     Stoked,
     /// The fire takes the coal.
     FireFlares,

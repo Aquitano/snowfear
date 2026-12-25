@@ -32,7 +32,6 @@ Other branches on GitHub: `exp/wreck` and `exp/trust` (experiments), `art/people
 ## Found in review and left alone
 - Keys 2 and 3 on the title start test rounds, and those count too. The tests use them.
 - Below about 10 frames a second a second quick click can get lost.
-- The bar has no wall check of its own, so it can hit what stands right behind a wall.
 - Stains in the train stay for the whole round and are not capped.
 
 ## What he said after playing on 2026-12-25

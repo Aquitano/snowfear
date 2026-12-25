@@ -1066,11 +1066,9 @@ pub fn show_panels(
             Panel::Playing => screen == Screen::Playing && !opening.is_on(),
             // Before the first coal there is one thing to do, and nothing else on the screen.
             Panel::Instruments => is_awake && !is_reading,
-            // The world goes on behind these two pages, and they leave room for it.
             Panel::Warmth => {
                 // The cars behind bite before the first fire does burn.
-                (is_awake || run.warmth_share() < 99.0)
-                    && (!is_reading || is_choosing_a_way || menu.kind == Some(MenuKind::Pack))
+                (is_awake || run.warmth_share() < 99.0) && !menu.stops_the_world()
             }
             Panel::Now => !matches!(run.journey, Journey::Rolling) && !is_learning,
             Panel::Strip => {
@@ -1102,7 +1100,10 @@ pub fn show_panels(
                 run.me.slots[*slot].is_some()
             }
             Panel::Flares => run.me.flares > 0,
-            Panel::Message(line) => *line < message.0.len() && !is_reading,
+            // The world goes on behind most pages, so it can still warn somebody who reads.
+            Panel::Message(line) => {
+                *line < message.0.len() && !menu.stops_the_world() && !is_choosing_a_way
+            }
             Panel::Speaker(line) => message
                 .0
                 .get(*line)
@@ -1110,7 +1111,7 @@ pub fn show_panels(
             Panel::Banner | Panel::Place => {
                 banner.left > 0.0
                     && banner.is_place == matches!(panel, Panel::Place)
-                    && !is_reading
+                    && (!is_reading || banner.is_bad && !menu.stops_the_world())
                     && screen == Screen::Playing
             }
             Panel::Over => screen == Screen::Over,

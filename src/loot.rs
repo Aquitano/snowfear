@@ -510,7 +510,11 @@ fn take(
                 run.known.push(recipe);
             }
             cues.write(by(Cue::Found));
-            banner.show(recipe.name(), "A drawing. Press E to see it.");
+            let bench = recipe.bench().make().title.to_lowercase();
+            banner.show(
+                recipe.name(),
+                format!("A drawing. It is made at the {bench}."),
+            );
         }
     }
 }

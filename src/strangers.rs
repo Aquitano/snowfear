@@ -864,7 +864,6 @@ pub fn hunt(
                 });
                 Mood::Hunting
             }
-            Mood::Winding(_) if is_ranged && !is_clear() => Mood::Hunting,
             Mood::Winding(_) if must_climb && from_the_door < 1.0 => {
                 other.leap = Some(Leap {
                     from: pos.tile,
@@ -880,6 +879,7 @@ pub fn hunt(
                 Mood::Hunting
             }
             Mood::Winding(_) if must_climb => Mood::Hunting,
+            Mood::Winding(_) if is_ranged && !is_clear() => Mood::Hunting,
             Mood::Winding(_) => match other.breed {
                 Breed::Shooter => Mood::Firing(0.0, 1),
                 Breed::Driver if other.bursts >= 2 && sees => {

@@ -259,19 +259,6 @@
   },
   {
    "sound": {
-    "Cue": "Counted"
-   },
-   "name": "counted",
-   "files": [
-    "counted_1.flac",
-    "counted_2.flac"
-   ],
-   "loop": false,
-   "volume": 0.184,
-   "heard": "A piece is put away: a short knock on the shelf."
-  },
-  {
-   "sound": {
     "Cue": "Unloads"
    },
    "name": "unloads",

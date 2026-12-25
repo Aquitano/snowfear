@@ -38,6 +38,8 @@ const LAMP: f32 = 240.0;
 const LOST: f32 = 600.0;
 /// On the ride before it can come it is only heard, this many seconds before the stop.
 const FAR_HORN_AT: f32 = 18.0;
+/// Seconds after that until one can rest again.
+const FAR_HORN_STARTLES: f32 = 2.0;
 /// Metres a second at the normal notch, and how much faster it is than that.
 const METRES: f32 = 60.0;
 const HUNTS_AT: f32 = 1.45;
@@ -427,10 +429,13 @@ pub fn follow(
                         banner.show("You got away", gone);
                         radio.write(Radio::Lost);
                     }
+                    run.rival.is_noticed = false;
                 }
             }
             let is_only_heard = run.trips + 1 == FIRST_AFTER && before.is_none();
-            if is_only_heard && left <= FAR_HORN_AT && !run.rival.is_noticed {
+            if is_only_heard && left <= FAR_HORN_AT - FAR_HORN_STARTLES {
+                run.rival.is_noticed = false;
+            } else if is_only_heard && left <= FAR_HORN_AT && !run.rival.is_noticed {
                 run.rival.is_noticed = true;
                 cues_there.write(CueAt {
                     cue: Cue::HornFar,
@@ -530,6 +535,7 @@ pub fn follow(
                 }
                 run.rival.phase = None;
                 run.rival.is_called = false;
+                run.rival.is_noticed = false;
                 run.rival.meetings += 1;
                 run.rival.rests = RESTS_AFTER_MEETING;
                 radio.write(Radio::Gone);

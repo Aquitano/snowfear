@@ -7,7 +7,7 @@ use crate::{
     art::Art,
     controls::{Button, Controls},
     effects::{Banner, Say, spray},
-    furnish::walkable_near,
+    furnish::{put_back, walkable_near},
     ground::Side,
     interact::{Action, Target},
     iso::{Layer, Pos},
@@ -92,6 +92,9 @@ pub fn wake_up(
     };
     if !player.aboard {
         run.me.bag.clear();
+    }
+    if let Some(placing) = player.placing.take() {
+        put_back(&mut run, placing);
     }
     *player = Player {
         spared: 1.0,

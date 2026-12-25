@@ -30,7 +30,7 @@ mise run play
 | Mouse | Aim |
 | Left button | What the pointer is on, if it is in reach and outlined: search, break open, throw in coal or pieces, set down, open, shut, pull. Hold it to go on. Anywhere else, and with a creature under the pointer or close enough to strike, it uses the weapon in your hand. |
 | Right button | Strike with the bar. While you place something, take it back. |
-| E | The page with everything you can build, make, put up or move |
+| E | Build: what you put up yourself. With the pointer on something of yours, move it |
 | F | Throw a flare at the pointer |
 | SPACE | Dash. At the open side it jumps over to the other train and back. |
 | R | Load the gun. While you place something, turn it. |
