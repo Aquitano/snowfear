@@ -17,7 +17,7 @@ One release, v0.4.0, in the morning: pull request 3, the performance, upgrades f
 | --- | --- | --- |
 | Pull request 3 (red edge when it gets cold, larger cursor, jumping over from every car) | merged | |
 | Performance | feat/performance | being built |
-| Upgrades for the train | after the design | |
-| Places and landscape | after the design | |
+| Upgrades for the train | feat/train-upgrades | being built, `content.md` part 1 |
+| Places and landscape | feat/places-landscape | being built, `content.md` part 2 |
 | Balance for three and four | feat/balance-three-four-players | being measured |
 | Two worlds that differ once in a while | feat/four-player-connection | cause being looked for |
