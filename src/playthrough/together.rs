@@ -18,6 +18,7 @@ use crate::{
     mouse::Cursor,
     party::{Party, add_up, use_telephone},
     player::Player,
+    rider::OnBack,
     rival::Phase,
     run::{Ending, Journey, Loot, Run, Screen},
     steps::Picture,
@@ -205,12 +206,13 @@ fn hurry(
     screen: Res<State<Screen>>,
     mut stays: ResMut<Stays>,
     mut run: ResMut<Run>,
+    mut motion: ResMut<Motion>,
     mut players: Query<(&mut Player, &mut Pos)>,
 ) {
     let was_docked = run.is_docked();
-    // Once on each ride both sit down, until one of them moves.
+    // On each ride both sit down for a while, until one of them moves.
     if let Journey::Leg { left, .. } = run.journey
-        && (13.9..14.0).contains(&left)
+        && (11.0..14.0).contains(&left)
     {
         for (mut player, _) in &mut players {
             player.is_resting = true;
@@ -252,6 +254,16 @@ fn hurry(
             run.for_each(|run| run.me.fallen = None);
             let to = run.forks[0].stop;
             run.depart(to);
+            // Nobody rests with one of these around, so not on every ride.
+            if run.trips % 2 == 1 {
+                run.tries.wants_throat = true;
+                motion.meet_a_tunnel();
+                // The first of the two, whoever sits at this computer.
+                let turn = run.turn();
+                run.turn_to(0);
+                run.saddle();
+                run.turn_to(turn);
+            }
         }
         _ => {}
     }
@@ -350,6 +362,8 @@ struct Seen {
     rests: usize,
     visits: usize,
     rounds: usize,
+    swallowed: usize,
+    ridden: usize,
 }
 
 fn play_at_random(seed: u64) -> Seen {
@@ -375,9 +389,11 @@ fn play_at_random(seed: u64) -> Seen {
             usize::from(*world.resource::<State<Screen>>().get() == Screen::Playing),
             usize::from(run.is_resting),
             usize::from(run.visitors.near == Near::Inside),
+            usize::from(run.throat.is_some()),
+            usize::from(run.is_anybody_ridden()),
         ]
     };
-    let mut before = [0; 7];
+    let mut before = [0; 9];
     for tick in 0..60 * 170 {
         pair.carry();
         for (who, sums) in sums.iter_mut().enumerate() {
@@ -407,6 +423,8 @@ fn play_at_random(seed: u64) -> Seen {
         seen.rounds += begins(4);
         seen.rests += begins(5);
         seen.visits += begins(6);
+        seen.swallowed += begins(7);
+        seen.ridden += begins(8);
         before = now;
         let [here, there] = &sums;
         let steps = pair.computers[1].world().resource::<Party>().steps();
@@ -447,10 +465,46 @@ fn two_computers_stay_in_the_same_world() {
         sum(|it| it.meetings),
         sum(|it| it.rests),
         sum(|it| it.visits),
+        sum(|it| it.swallowed),
+        sum(|it| it.ridden),
         // The first one is no new one.
         sum(|it| it.rounds.saturating_sub(1)),
     ];
     assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+}
+
+/// The one who carries it has no way of seeing it, and the other one strikes it off.
+#[test]
+fn a_friend_strikes_off_what_sits_on_somebodys_back() {
+    let mut pair = Pair::playing();
+    pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
+    pair.put(1, Vec2::new(1.5, 6.2), FLOOR, true);
+    pair.both(|world| {
+        let mut run = world.resource_mut::<Run>();
+        let turn = run.turn();
+        run.turn_to(0);
+        run.saddle();
+        run.turn_to(turn);
+    });
+    pair.wait(4.5);
+    let mut is_seen = pair.computers.iter_mut().map(|app| {
+        let world = app.world_mut();
+        let mut backs = world.query_filtered::<&Visibility, With<OnBack>>();
+        *backs.single(world).unwrap() != Visibility::Hidden
+    });
+    let is_seen = [is_seen.next().unwrap(), is_seen.next().unwrap()];
+    assert_eq!(is_seen, [false, true]);
+    let world = pair.computers[1].world_mut();
+    let to = project(Vec2::new(1.5, 5.0), FLOOR + 9.0);
+    world.insert_resource(Cursor::at(to));
+    pair.wait(0.1);
+    let world = pair.computers[1].world_mut();
+    world
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    pair.wait(0.3);
+    assert!(pair.run(0).me.rider.is_none());
+    assert!(pair.are_together());
 }
 
 #[test]

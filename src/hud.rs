@@ -1278,6 +1278,9 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
 
 /// What sat in the car and drew the warmth out of it.
 fn drain(run: &Run) -> String {
+    if run.me.rider.is_some() {
+        return "what was on your back".into();
+    }
     match run.haunt() {
         Some(Haunt::Cold { thing }) => run.belonging(thing).map_or("something".into(), |thing| {
             format!("the {}", thing.kind.make().name)

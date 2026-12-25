@@ -116,6 +116,10 @@ pub enum Cue {
     /// Somebody with a lamp whom the train passes in a tunnel, and the tunnel that lets go of it.
     LampPasses,
     ThroatOpens,
+    /// What sits on somebody's back: it breathes, it burns, and it lets go.
+    RiderBreathes,
+    RiderBurns,
+    RiderFalls,
     /// The warmth gauge, when something aboard takes the warmth.
     Ticks,
     GlassBreaks,

@@ -132,6 +132,7 @@ Not more than one at a time of each kind, and some stops of rest between two of 
 | Kind | What you notice | What it costs | How to end it |
 | --- | --- | --- | --- |
 | Tunnel, from the fifth stop on | It does not end. The same lamp comes by again and again, with somebody who holds it, each time a step nearer to the side door. The stop comes no closer | The fire burns on. At the fifth time it is aboard, and it moves only while you look away | Go slowly. On the low notch it falls behind, two steps each time, and a train that stands leaves it there too. Driving faster brings it sooner |
+| Rider, from the fourth stop on | It comes in on the back of somebody who was outside for a while. They do not get warm beside a good fire and hear a second breath. A friend sees it all the time, who carries it never does. Alone one sees it for a moment now and then | 1.3 warmth a second, aboard too, down to 15 of 100 | A friend strikes it off. Or turn your back to the stove, or to a flare, for 2.4 s. It falls down as a crawler |
 
 ## For testing
 

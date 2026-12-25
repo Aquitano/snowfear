@@ -11,6 +11,7 @@ use crate::{
     journey::Motion,
     learn::{Perk, Recipe},
     player::Player,
+    rider::chills,
     run::{Ending, Journey, Run, Toll},
     sky::daylight,
     sound::{By, Cue, by},
@@ -197,6 +198,10 @@ pub fn feel_the_cold(
                 * shields,
         );
     }
+    let is_ridden = run.me.rider.is_some();
+    if is_ridden {
+        exposure.per_second = chills(exposure.per_second, run.warmth_share());
+    }
     let change = exposure.per_second * dt;
     if change < 0.0 {
         let by_the_wound = match (run.me.is_wounded, exposure.air) {
@@ -205,7 +210,7 @@ pub fn feel_the_cold(
             _ => 1.0 - 1.0 / WOUND_CHILLS,
         };
         run.lose(-change * by_the_wound, Toll::Wound);
-        let rest = if exposure.is_drained {
+        let rest = if exposure.is_drained || is_ridden && player.aboard {
             Toll::Drain
         } else {
             Toll::Cold

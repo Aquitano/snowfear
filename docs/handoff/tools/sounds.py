@@ -279,6 +279,21 @@ def throat():
     finish("throat_opens", -15, hall(layer((0, 1, out), (0.9, 0.8, thud(52, 0.2))), 2.0, 2200, 0.3))
 
 
+def rider():
+    # Right behind the ear: in, held, and out again, lower than anybody breathes.
+    takes = []
+    for n, rate in enumerate([0.62, 0.55], 1):
+        breath = between(recording("shiver_1", rate=rate), 160, 3800, 2)
+        t = np.arange(len(breath)) / RATE
+        rattle = 1 - 0.5 * (0.5 + 0.5 * np.sign(np.sin(2 * np.pi * (23 + 3 * n) * t)))
+        takes.append(layer((0, 1, breath * rattle * swell(t, t[-1])), (0.1, 0.25, hiss(130 + n, 0.9, 300, 1100, lambda t: swell(t, 0.9)))))
+    finish("rider_breathes", -23, *takes)
+    fat = hiss(140, 1.9, 1800, 9000, lambda t: swell(t, 1.9) ** 0.6 * (0.6 + 0.4 * noise(141, len(t) // 400 + 1).repeat(400)[: len(t)]))
+    finish("rider_burns", -21, layer((0, 1, fat), (0.05, 0.4, recording("shiver_1", rate=1.5))))
+    cry = recording("roars_1", rate=1.7)
+    finish("rider_falls", -14, layer((0, 1, cry), (0.18, 0.9, recording("flesh_2")), (0.2, 0.8, thud(70, 0.08))))
+
+
 if __name__ == "__main__":
-    for make in (pieces, built, hurt, crate, ice, radiator, rest, throat):
+    for make in (pieces, built, hurt, crate, ice, radiator, rest, throat, rider):
         make()

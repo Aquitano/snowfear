@@ -41,6 +41,7 @@ pub enum Try {
     Rival,
     Haunt,
     Throat,
+    Rider,
     Window,
     FireOut,
     Night,
@@ -65,6 +66,7 @@ impl Try {
             Try::Rival => "The other train",
             Try::Haunt => "Something gets aboard",
             Try::Throat => "The tunnel does not end",
+            Try::Rider => "Something is on my back",
             Try::Window => "The wind opens a window",
             Try::FireOut => "The fire goes out",
             Try::Night => "Night falls",
@@ -255,6 +257,7 @@ pub fn try_out(
                 run.tries.wants_throat = true;
                 motion.meet_a_tunnel();
             }
+            Try::Rider => run.saddle(),
             Try::Window => run.tries.wants_window = true,
             Try::Haunt => {
                 run.settle_in(|_| false);

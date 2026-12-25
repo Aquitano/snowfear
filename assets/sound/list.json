@@ -1334,6 +1334,43 @@
    "loop": false,
    "volume": 1.028,
    "heard": "The tunnel lets go: a long breath out, and air again."
+  },
+  {
+   "sound": {
+    "Cue": "RiderBreathes"
+   },
+   "name": "rider_breathes",
+   "files": [
+    "rider_breathes_1.flac",
+    "rider_breathes_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.366,
+   "heard": "A second breath right behind the ear, slower and lower than anybody breathes."
+  },
+  {
+   "sound": {
+    "Cue": "RiderBurns"
+   },
+   "name": "rider_burns",
+   "files": [
+    "rider_burns_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.467,
+   "heard": "Its back against the stove: wet fat hisses."
+  },
+  {
+   "sound": {
+    "Cue": "RiderFalls"
+   },
+   "name": "rider_falls",
+   "files": [
+    "rider_falls_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.923,
+   "heard": "It lets go: a high cry, and half a body drops on the boards."
   }
  ]
 }

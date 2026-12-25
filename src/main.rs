@@ -41,6 +41,7 @@ mod player;
 mod playthrough;
 mod relief;
 mod ride;
+mod rider;
 mod rime;
 mod rival;
 mod room;
@@ -289,6 +290,7 @@ fn lay_out_steps(app: &mut App) {
     let arms = each(app, "arms", || {
         (
             arms::swing,
+            rider::strike_off,
             arms::change_hands,
             arms::shoot,
             flare::throw_flare,
@@ -298,7 +300,13 @@ fn lay_out_steps(app: &mut App) {
     });
     let bags = each(app, "bags", || loot::unload.into_configs());
     let warmth = each(app, "warmth", || {
-        (sickbed::wake_up, cold::feel_the_cold, rime::tick).chain()
+        (
+            sickbed::wake_up,
+            cold::feel_the_cold,
+            rime::tick,
+            rider::ride,
+        )
+            .chain()
     });
     let targets = each(app, "targets", || interact::pick_target.into_configs());
     let poses = each(app, "poses", || {
@@ -393,6 +401,7 @@ fn lay_out_steps(app: &mut App) {
                     bodies::pose_falling,
                     rival::pose_prisoners,
                     body::dress,
+                    rider::show,
                 )
                     .chain(),
                 (

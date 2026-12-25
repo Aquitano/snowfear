@@ -635,6 +635,28 @@ fn whoever_flees_through_a_tunnel_without_an_end_has_it_aboard() {
 }
 
 #[test]
+fn whoever_turns_their_back_to_the_fire_gets_rid_of_what_sits_on_it() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    game.run().intruder = None;
+    let stove = game.run().stove().tile;
+    let beside = walkable_near(&game.run(), stove + Vec2::new(1.2, 0.6)).as_vec2() + 0.5;
+    game.put(beside, FLOOR, true);
+    game.run().saddle();
+    let whole = game.run().me.warmth;
+    let away = (beside - stove).normalize();
+    game.aim(beside - away * 2.0);
+    game.wait(6.0);
+    game.run().fire.fuel = 50.0;
+    assert!(game.run().me.rider.is_some(), "it does not mind their face");
+    assert!(game.run().me.warmth < whole - 4.0, "beside a good fire");
+    game.aim(beside + away * 2.0);
+    game.wait(3.0);
+    assert!(game.run().me.rider.is_none());
+    assert_eq!(game.strangers_aboard(), [Breed::Crawler]);
+}
+
+#[test]
 fn the_other_train_gives_notice_before_it_comes() {
     let mut game = Game::begin(KeyCode::Digit3);
     game.skip_lessons();
@@ -2634,6 +2656,8 @@ fn everything_can_be_tried_out() {
         assert_eq!(there, Some(stop), "the map of that stop");
     }
     take(&mut game, TryEvent, Try::Haunt);
+    take(&mut game, TryEvent, Try::Rider);
+    assert!(game.run().me.rider.is_some());
     let intruder = game.run().intruder;
     assert!(game.run().haunt().is_some(), "{intruder:?}");
     take(&mut game, TryEvent, Try::Fight);
