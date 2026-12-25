@@ -113,7 +113,7 @@ fn spawn_pack(
                 width: percent(100),
                 height: percent(100),
                 // The world goes on behind it, so the warmth stays in sight.
-                padding: UiRect::left(px(super::WARMTH_SIZE.x as f32 + 6.0)),
+                padding: UiRect::left(px(super::DIAL_SIZE as f32 + 6.0)),
                 justify_content: JustifyContent::Center,
                 align_items: AlignItems::Center,
                 ..default()

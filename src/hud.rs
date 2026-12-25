@@ -42,7 +42,7 @@ use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, marker};
 use hearth::{Hearth, blank_hearth, is_short};
 use pointer::Presses;
-use warmth::{SIZE as WARMTH_SIZE, Thermometer, blank_thermometer};
+use warmth::{DIAL_SIZE, Dial, blank_dial};
 
 const TEXT: Color = Color::srgb(0.93, 0.90, 0.82);
 const DIM: Color = Color::srgb(0.62, 0.66, 0.70);
@@ -379,7 +379,7 @@ pub fn spawn_hud(
     mut images: ResMut<Assets<Image>>,
 ) {
     let font = &*font;
-    let glass = images.add(blank_thermometer());
+    let dial = images.add(blank_dial());
     let hearth = images.add(blank_hearth());
     let strip = images.add(blank_strip());
     let chase = images.add(blank_chase());
@@ -432,7 +432,7 @@ pub fn spawn_hud(
             // High enough to leave what it speaks of in sight.
             spawn_banner(hud, font, Panel::Banner, 14.0, 3.0);
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
-            spawn_bottom(hud, font, glass, art.icon(icons::Icon::Flare));
+            spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
         });
     spawn_last_page(&mut commands, font);
 }
@@ -785,7 +785,7 @@ fn spawn_message(column: &mut ChildSpawnerCommands, font: &Font, line: usize) {
 fn spawn_bottom(
     hud: &mut ChildSpawnerCommands,
     font: &Font,
-    glass: Handle<Image>,
+    dial: Handle<Image>,
     flare: Handle<Image>,
 ) {
     const SIDE_WIDTH: f32 = 104.0;
@@ -812,11 +812,11 @@ fn spawn_bottom(
                 // It has the corner for itself, but for a moment after something was learnt.
                 left.spawn((
                     Panel::Warmth,
-                    Thermometer,
-                    ImageNode::new(glass),
+                    Dial,
+                    ImageNode::new(dial),
                     Node {
-                        width: px(WARMTH_SIZE.x),
-                        height: px(WARMTH_SIZE.y),
+                        width: px(DIAL_SIZE),
+                        height: px(DIAL_SIZE),
                         flex_shrink: 0.0,
                         ..default()
                     },
@@ -1068,7 +1068,9 @@ pub fn show_panels(
             Panel::Instruments => is_awake && !is_reading,
             // The world goes on behind these two pages, and they leave room for it.
             Panel::Warmth => {
-                is_awake && (!is_reading || is_choosing_a_way || menu.kind == Some(MenuKind::Pack))
+                // The cars behind bite before the first fire does burn.
+                (is_awake || run.warmth_share() < 99.0)
+                    && (!is_reading || is_choosing_a_way || menu.kind == Some(MenuKind::Pack))
             }
             Panel::Now => !matches!(run.journey, Journey::Rolling) && !is_learning,
             Panel::Strip => {
