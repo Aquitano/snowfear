@@ -546,12 +546,8 @@ pub fn leavings() -> Model {
         .ellipsoid([1.0, -5.0, 1.0], [1.4, 1.4, 1.4], plain(RUST))
 }
 
-pub fn locker(open: bool) -> Model {
-    let front = if open {
-        plain(COAL)
-    } else {
-        plain(DENIM).grimy(1.0).rusty(0.6)
-    };
+pub fn locker() -> Model {
+    let front = plain(DENIM).grimy(1.0).rusty(0.6);
     Model::new()
         .cuboid(
             [-6.0, -7.0, 0.0],

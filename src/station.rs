@@ -555,7 +555,7 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
         AtStop,
         shifted(middle(LOCKER_AT)),
         Layer::NearSide,
-        art.sprite(Look::Locker { open: false }),
+        art.sprite(Look::Locker),
         Rich {
             kind: RichKind::Locker,
             left: 2.0,

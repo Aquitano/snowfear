@@ -337,7 +337,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
         _ => target
             .thing
             .and_then(|id| run.belonging(id))
-            .filter(|thing| thing.is_built())
+            .filter(|thing| thing.is_built() && thing.kind != Kind::Core)
             .map(|thing| (thing.kind.make().name, thing.kind.wood())),
     };
     if let Some((name, wood)) = wood.filter(|(_, wood)| run.is_out_of_coal && *wood > 0) {
@@ -352,6 +352,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
     }
     if target.movable(run).is_some() {
         prompts.push(Prompt::press(Button::Craft, "Move it"));
+        let can_break = run.may_destroy() && !run.is_out_of_coal;
+        if let Some((name, _)) = wood.filter(|_| can_break) {
+            prompts.push(Prompt::press(Button::Hit, format!("Break up the {name}")));
+        }
         return prompts;
     }
     let plan = run

@@ -64,7 +64,7 @@ impl Run {
         }
         self.for_each(|run| run.warm(0.0));
         let mut pieces = vec![Loot::Wood; kind.wood() as usize];
-        pieces.extend(vec![Loot::Scrap; kind.make().cost.scrap as usize / 2]);
+        pieces.extend(vec![Loot::Scrap; kind.scrap() as usize]);
         Some(pieces)
     }
 }

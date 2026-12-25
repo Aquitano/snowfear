@@ -28,7 +28,7 @@ use crate::{
     room::RIME,
     run::Run,
     stops::{self, Stop, paint_ground},
-    train::{Compartment, FIXTURES, FOUND, Kind},
+    train::{Compartment, FIXTURES, FOUND, FURNITURE, Kind},
     wardrobe::Skin,
 };
 use creatures::{Creature, Guise};
@@ -196,9 +196,7 @@ pub enum Look {
     CoalHeap,
     /// What is left of a heap once it has been searched.
     Leavings,
-    Locker {
-        open: bool,
-    },
+    Locker,
     ScrapPile,
     LampPost,
     CoalSack,
@@ -594,8 +592,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::StuckDoor { along_x: false }, stuck_door(false)),
         (Look::CoalHeap, coal_heap()),
         (Look::Leavings, leavings()),
-        (Look::Locker { open: false }, locker(false)),
-        (Look::Locker { open: true }, locker(true)),
+        (Look::Locker, locker()),
         (Look::ScrapPile, scrap_pile()),
         (Look::LampPost, wilds::lamp_post()),
         (Look::Floodlight, spots::floodlight()),
@@ -763,7 +760,7 @@ fn all_that_rimes() -> impl Iterator<Item = (Look, bool)> {
         Kind::Forge,
         Kind::Watchdog,
     ];
-    let kinds = built.into_iter().chain(FOUND);
+    let kinds = built.into_iter().chain(FOUND).chain(FURNITURE);
     let things = FIXTURES
         .iter()
         .filter(|fixture| fixture.car == 1 || fixture.car > 1 && fixture.look != Look::Radiator)

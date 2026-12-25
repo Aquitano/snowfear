@@ -554,12 +554,11 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     let lying = lying.filter(|_| helps(run) && own.player.who == 0);
     if let Some((_, at)) = lying.copied() {
         world.insert_resource(Cursor::at(project(at.tile, at.height + 9.0)));
-        world.resource_mut::<ButtonInput<KeyCode>>().release_all();
-        let mut buttons = world.resource_mut::<ButtonInput<MouseButton>>();
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
         // Holds it for long enough most of the time.
         match rng.usize(..200) {
-            0 => buttons.release_all(),
-            _ => buttons.press(MouseButton::Left),
+            0 => keys.release_all(),
+            _ => keys.press(KeyCode::KeyE),
         }
         return;
     }

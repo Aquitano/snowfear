@@ -29,7 +29,7 @@ use crate::{
     sound::{By, Cue, CueAt},
     stops::AtStop,
     traces::Treads,
-    train::{DOOR_Y, FOUND, Kind, TRAIN_WIDTH, car_at, car_start},
+    train::{DOOR_Y, FOUND, FURNITURE, Kind, TRAIN_WIDTH, car_at, car_start},
     view::Glow,
 };
 
@@ -629,7 +629,8 @@ fn something_to_break(run: &Run, rng: &mut fastrand::Rng, car: Option<usize>) ->
         Kind::Watchdog if thing.is_built() => 4,
         Kind::Stove if run.is_burning() => 2,
         Kind::Stove | Kind::Core => 0,
-        kind if thing.is_built() && !FOUND.contains(&kind) => 2,
+        kind if FOUND.contains(&kind) || FURNITURE.contains(&kind) => 0,
+        _ if thing.is_built() => 2,
         _ => 0,
     };
     let things = run

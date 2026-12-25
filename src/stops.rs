@@ -1167,7 +1167,7 @@ pub fn spawn_stop(
             b's' => rich = Some((put(Look::ScrapPile), RichKind::Scrap)),
             b'w' => rich = Some((put(Look::WoodPile), RichKind::Wood)),
             b'l' | b'K' | b'P' => {
-                rich = Some((put(Look::Locker { open: false }), RichKind::Locker));
+                rich = Some((put(Look::Locker), RichKind::Locker));
             }
             b'u' => stand(Look::Seat, IVec2::ZERO),
             b'N' => {

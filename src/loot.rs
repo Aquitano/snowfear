@@ -97,10 +97,9 @@ impl RichKind {
         match self {
             RichKind::Coal | RichKind::Scrap | RichKind::Wood => Some(Look::Leavings),
             RichKind::Tree => Some(Look::Stump),
-            RichKind::Locker => Some(Look::Locker { open: true }),
             RichKind::Chest => Some(Look::Chest { open: true }),
             RichKind::Wreck => Some(Look::Vehicle),
-            RichKind::Crate | RichKind::Door => None,
+            RichKind::Crate | RichKind::Locker | RichKind::Door => None,
         }
     }
 }
@@ -309,7 +308,7 @@ pub fn strike(
         if let Some(cell) = thing.cell
             && matches!(
                 thing.kind,
-                RichKind::Crate | RichKind::Door | RichKind::Tree
+                RichKind::Crate | RichKind::Locker | RichKind::Door | RichKind::Tree
             )
         {
             ground.unblock(cell);
