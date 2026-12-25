@@ -431,6 +431,12 @@ pub fn pick_target(
         && player.leap.is_none()
         && !controls.is_firing()
         && (is_at_work || !is_met);
+    // A shot that misses must not open a page while somebody is after one.
+    let is_hunted = strangers
+        .iter()
+        .any(|(other, _)| other.is_hunting() && other.aboard == player.aboard);
+    let is_page =
+        |action: Action| matches!(action, Action::Bench | Action::Press | Action::RouteTable);
     let is_waking = run.is_waking();
     let item_of = |entity: Entity| items.get(entity).ok();
     let is_same = |entity: Entity, action: Action, target: &Target| {
@@ -447,6 +453,7 @@ pub fn pick_target(
         .iter()
         .chain(heaps)
         .filter(|(_, at, action)| is_able && is_on_offer(**action, at.tile, player.aboard, &run))
+        .filter(|(.., action)| !(is_hunted && is_page(**action)))
         .map(|(entity, at, action)| {
             let reach = match action {
                 // A window can be behind whatever has been put up since.
