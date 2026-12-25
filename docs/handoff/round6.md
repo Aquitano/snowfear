@@ -6,6 +6,7 @@ Thomas goes to bed and plays again tomorrow. In his words:
 2. "I want to be in this polished. It is nice, but also let me add more content. So try to think of ways to add more content, maybe different kinds of structures, new ones, optimize landscapes, maybe a bit more variety."
 3. "maybe a few upgrades to the train that you can make it faster. Maybe that they can get in, that you can upgrade the shields, the windows. Maybe you can also make it wider that you can place more stuff in."
 4. "especially work on improving the performance. I feel like oftentimes it was working very greatly, but it had certain parts where it had certain frame drops, like when upgrading and also when in the background something was going on. So in the background, not in the game background, but background of my PC, it was always hampering the performance. So we need to at least double the performance."
+5. "also research and implement a good way that I can add an update mechanism for the game, that I can easily push updates to my friends' game versions"
 
 ## Where this night ends
 
@@ -19,5 +20,6 @@ One release, v0.4.0, in the morning: pull request 3, the performance, upgrades f
 | Performance | feat/performance | being built |
 | Upgrades for the train | feat/train-upgrades | being built, `content.md` part 1 |
 | Places and landscape | feat/places-landscape | being built, `content.md` part 2 |
+| The game updates itself | feat/self-update | being built. The public place for the files needs his consent |
 | Balance for three and four | feat/balance-three-four-players | being measured |
 | Two worlds that differ once in a while | feat/four-player-connection | cause being looked for |
