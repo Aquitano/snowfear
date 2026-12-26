@@ -6,7 +6,7 @@ use super::{
     ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, apart, cap, column,
     enamel::Plate,
     friend::{OnlyAlone, spawn_places},
-    full_screen, lettering, light_the_row,
+    full_screen, ink, lettering, light_the_row,
     pages::{Pick, Sheet},
     pointer::Presses,
     put, row, show, sized_ink,
@@ -29,6 +29,8 @@ pub struct ListPage;
 #[derive(Component, Clone, Copy)]
 pub enum Word {
     Label(usize),
+    /// In co-op the clock stops only when everybody pauses.
+    Pause,
     /// How loud it is.
     Loudness,
     /// Whether something is switched on.
@@ -84,6 +86,7 @@ pub fn show_lists(
     run: Res<Run>,
     volume: Res<Volume>,
     party: Res<Party>,
+    pictures: Res<Time<Virtual>>,
     updater: Res<Updater>,
     pages: Query<Entity, With<ListPage>>,
     mut picks: Query<(&Pick, &mut Plate)>,
@@ -123,6 +126,10 @@ pub fn show_lists(
     }
     for (word, mut text, mut color, mut node) in &mut words {
         let (line, tint) = match *word {
+            Word::Pause if party.is_together() && !pictures.is_paused() => {
+                ("GAME STILL RUNNING", INK)
+            }
+            Word::Pause => (MenuKind::Pause.title(), INK),
             Word::News => {
                 show(&mut node, !party.news().is_empty());
                 (party.news(), ACCENT)
@@ -134,7 +141,22 @@ pub fn show_lists(
                     let label = offer.as_deref().unwrap_or(choice.label());
                     (label, if is_here { ACCENT } else { TEXT })
                 }
-                Some(Choice::GiveUp) if is_asking => ("Really give up?", REFUSED),
+                Some(Choice::GiveUp) => {
+                    let (action, question) = if party.me != 0 {
+                        ("Leave game", "Leave game?")
+                    } else if party.is_together() {
+                        ("End round for all", "End round for all?")
+                    } else {
+                        (Choice::GiveUp.label(), "Really give up?")
+                    };
+                    if is_asking {
+                        (question, REFUSED)
+                    } else if index == menu.cursor {
+                        (action, ACCENT)
+                    } else {
+                        (action, TEXT)
+                    }
+                }
                 Some(Choice::Begin) if party.me != 0 => ("The host begins", DIM),
                 Some(choice) if index == menu.cursor => (choice.label(), ACCENT),
                 Some(choice) => (choice.label(), TEXT),
@@ -239,10 +261,14 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
                 ..default()
             },
         ))
-        .with_child(if is_title {
-            sized_ink(font, "SNOWFEAR", 3.0, INK)
-        } else {
-            sized_ink(font, kind.title(), 1.0, INK)
+        .with_children(|sign| {
+            if is_title {
+                sign.spawn(sized_ink(font, "SNOWFEAR", 3.0, INK));
+            } else if kind == MenuKind::Pause {
+                sign.spawn((Word::Pause, ink(font, kind.title(), INK)));
+            } else {
+                sign.spawn(ink(font, kind.title(), INK));
+            }
         });
         if let Some(version) = Version::here().filter(|_| is_title) {
             head.spawn(Node {

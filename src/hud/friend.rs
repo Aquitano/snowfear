@@ -318,7 +318,10 @@ pub fn show_places(
         show(&mut node, (players == 1) == is_only_alone);
     }
     for mut text in &mut count {
-        put(&mut text, format!("{players} of {SEATS} are here"));
+        put(
+            &mut text,
+            format!("{players} of {SEATS} are here\nLate arrivals play next round."),
+        );
     }
     let skins = run.skins();
     for (Stripe(who), mut node) in &mut stripes {

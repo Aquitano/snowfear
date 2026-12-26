@@ -166,7 +166,7 @@ impl Run {
             .filter(|cell| cell.x == 0)
             .filter(|cell| {
                 let place = Place::new(cell.x, cell.y);
-                refusal(self, Kind::Chair, place, None, None).is_none()
+                refusal(self, Kind::Chair, place, None, &[]).is_none()
             })
             .filter(|cell| !is_seen(cell.as_vec2() + 0.5))
             .collect();
@@ -247,7 +247,7 @@ impl Run {
             let free: Vec<Place> = places
                 .into_iter()
                 .filter(|place| place.car(thing.kind) == thing.car())
-                .filter(|place| refusal(self, thing.kind, *place, None, None).is_none())
+                .filter(|place| refusal(self, thing.kind, *place, None, &[]).is_none())
                 .filter(|place| !is_seen(place.pos(thing.kind).tile))
                 .collect();
             if let Some(place) = self.rng.choice(&free) {

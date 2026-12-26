@@ -255,17 +255,6 @@ impl Ground {
         from.distance(to) > BEHIND_A_WALL && self.meets_cover(from, to, itself).is_some()
     }
 
-    /// Whether a place lies within the walls of a train, whatever stands there. Outside is no train.
-    fn is_on_board(&self, at: Vec2, aboard: bool) -> bool {
-        let cell = at.floor().as_ivec2();
-        let nothing = HashSet::default();
-        match (aboard, &self.deck) {
-            (true, _) => is_floor(cell, CARS, &nothing),
-            (false, Some(deck)) => is_floor(cell - IVec2::X * DECK_X as i32, deck.cars, &nothing),
-            (false, None) => false,
-        }
-    }
-
     /// Where somebody comes down who jumps over from this place along the train. Nobody lands on what
     /// stands there.
     pub fn landing(&self, y: f32) -> Vec2 {
@@ -287,21 +276,46 @@ impl Ground {
             .unwrap_or(wanted)
     }
 
-    fn fits(&self, at: Vec2, aboard: bool) -> bool {
+    pub fn body_cells(at: Vec2) -> [IVec2; 4] {
         [(-1.0, -1.0), (-1.0, 1.0), (1.0, -1.0), (1.0, 1.0)]
-            .iter()
-            .all(|&(x, y)| self.is_open((at + Vec2::new(x, y) * BODY).floor().as_ivec2(), aboard))
+            .map(|(x, y)| (at + Vec2::new(x, y) * BODY).floor().as_ivec2())
+    }
+
+    fn fits(&self, at: Vec2, aboard: bool) -> bool {
+        Self::body_cells(at)
+            .into_iter()
+            .all(|cell| self.is_open(cell, aboard))
     }
 
     /// Moves a body and lets it slide along whatever is in the way.
     pub fn slide(&self, from: Vec2, step: Vec2, aboard: bool) -> Vec2 {
-        let fits = |at: Vec2| self.fits(at, aboard);
+        // The leading edge can reach at most one tile beyond the current centre.
+        let steps = (step.abs().max_element() / (1.0 - BODY)).ceil() as u32;
+        if steps == 0 {
+            return from;
+        }
+        let step = step / steps as f32;
         let mut at = from;
-        for step in [Vec2::X * step.x, Vec2::Y * step.y] {
-            // A body that is already stuck may move, so nothing can trap it, but not out of the train.
-            let is_kept = self.is_on_board(at, aboard) && !self.is_on_board(at + step, aboard);
-            if fits(at + step) || !fits(at) && !is_kept {
-                at += step;
+        for _ in 0..steps {
+            for axis in 0..2 {
+                if step[axis] == 0.0 {
+                    continue;
+                }
+                let mut next = at;
+                next[axis] += step[axis];
+                // Furniture can return under somebody's feet. Only the leading edge
+                // needs room to leave, and it must never enter another blocked tile.
+                let mut edge = next;
+                edge[axis] += BODY.copysign(step[axis]);
+                let can_move = edge[axis].floor() == at[axis].floor()
+                    || [-BODY, BODY].into_iter().all(|offset| {
+                        let mut corner = edge;
+                        corner[1 - axis] += offset;
+                        self.is_open(corner.floor().as_ivec2(), aboard)
+                    });
+                if can_move {
+                    at = next;
+                }
             }
         }
         at
@@ -502,9 +516,30 @@ mod tests {
         let stuck = Vec2::new(3.3, 0.3);
         for push in [Vec2::NEG_Y, Vec2::X] {
             let pushed = ground.slide(stuck, push, true);
-            assert!(ground.is_on_board(pushed, true), "{pushed}");
+            assert_eq!(pushed, stuck);
         }
         assert_ne!(ground.slide(stuck, Vec2::NEG_X, true), stuck);
+    }
+
+    #[test]
+    fn escaping_an_overlap_does_not_let_you_walk_through_the_next_object() {
+        let mut ground = Ground::default();
+        ground
+            .aboard_blocked
+            .extend([IVec2::new(1, 2), IVec2::new(2, 2)]);
+        let stuck = Vec2::new(1.7, 2.5);
+        assert_eq!(ground.slide(stuck, Vec2::X * 0.1, true), stuck);
+        let beside = Vec2::new(0.85, 2.5);
+        assert_eq!(ground.slide(beside, Vec2::X * 0.2, true), beside);
+        assert!(ground.fits(ground.slide(beside, Vec2::NEG_X * 0.2, true), true));
+        let from = Vec2::new(0.5, 2.5);
+        assert_eq!(ground.slide(from, Vec2::X * 3.0, true), from);
+        assert_eq!(
+            ground.slide(from, Vec2::new(0.4, 0.4), true),
+            Vec2::new(0.5, 2.9)
+        );
+        ground.aboard_blocked.remove(&IVec2::new(2, 2));
+        assert_eq!(ground.slide(beside, Vec2::X, true), beside);
     }
 
     #[test]
