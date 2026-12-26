@@ -270,33 +270,24 @@ pub fn walk(
     let jumps = controls.of(Button::Dash).just && player.dazed == 0.0 && !menu.is_open();
     // Nobody jumps with the core, but it goes through the door.
     let dashes = jumps && player.rests == 0.0 && !run.carries_the_core();
-    // At the open side it goes over to the other train, unless the feet want to go elsewhere.
-    let over = leap_from(&run, player.aboard, pos.tile).filter(|to| {
-        let outwards = (to.x - pos.tile.x).signum();
-        direction == Vec2::ZERO || direction.x * outwards > 0.0
-    });
-    if let Some(to) = over.filter(|_| dashes) {
-        cues.write(by(Cue::Leaps));
-        let (from, home) = (pos.tile, !player.aboard);
-        let to = if home { ground.landing(to.y) } else { to };
-        leap(&mut player, from, to, home);
-        return;
-    }
-    // The same at the open door of a train that stands.
     let is_hunted = strangers.iter().any(|(other, _)| other.is_hunting());
-    let beyond = side_door(pos.tile.y) + Vec2::X * if player.aboard { 0.7 } else { -0.7 };
-    let is_meant = direction.try_normalize().is_none_or(|way| {
-        // Whoever dodges beside the door has to run straight at it to go through.
-        let straight = way.dot((beyond - pos.tile).normalize_or_zero());
-        straight > if is_hunted { 0.8 } else { 0.0 }
-    });
-    if jumps && is_meant && is_at_the_door(&run, pos.tile) {
-        go_through_the_door(&mut run, &mut player, &mut pos);
-        cues.write(by(if player.aboard {
-            Cue::StepIn
-        } else {
-            Cue::StepOut
-        }));
+    let crossing = player.crossing(&run, &ground, &controls, pos.tile, is_hunted);
+    if jumps && let Some(crossing) = crossing {
+        let home = !player.aboard;
+        match crossing {
+            Crossing::Leap(to) => {
+                cues.write(by(Cue::Leaps));
+                leap(&mut player, pos.tile, to, home);
+            }
+            Crossing::Door(to) => {
+                player.aboard = home;
+                // The other one could drive off in this same step.
+                run.me.is_out = !home;
+                player.facing = if home { Vec2::NEG_X } else { Vec2::X };
+                pos.tile = to;
+                cues.write(by(if home { Cue::StepIn } else { Cue::StepOut }));
+            }
+        }
         return;
     }
     if dashes {
@@ -339,23 +330,69 @@ pub fn walk(
     };
 }
 
-/// How close to the side door one has to stand to go through it.
-const AT_THE_DOOR: f32 = 1.4;
-
-/// Whether the train stands and somebody could go in or out from here.
-pub fn is_at_the_door(run: &Run, at: Vec2) -> bool {
-    run.is_docked() && run.rival.phase.is_none() && at.distance(side_door(at.y)) < AT_THE_DOOR
+#[derive(Clone, Copy)]
+pub enum Crossing {
+    Door(Vec2),
+    Leap(Vec2),
 }
 
-fn go_through_the_door(run: &mut Run, player: &mut Player, pos: &mut Pos) {
-    let outwards = if player.aboard { 1.0 } else { -1.0 };
-    player.aboard = !player.aboard;
-    // The other one could drive off in this same step.
-    run.me.is_out = !player.aboard;
-    player.facing = Vec2::X * outwards;
-    let beyond = if player.aboard { -0.6 } else { 0.7 };
-    // Land in the middle of the free tile, clear of anything on either side of the door.
-    pos.tile = side_door(pos.tile.y) + Vec2::new(beyond, 0.5);
+impl Crossing {
+    pub fn landing(self) -> Pos {
+        match self {
+            Self::Door(to) => Pos::at(to, step_height(to.x)),
+            Self::Leap(to) => Pos::at(to, FLOOR),
+        }
+    }
+}
+
+fn step_height(x: f32) -> f32 {
+    (FLOOR - (x - TRAIN_WIDTH - 0.4) * 16.0).clamp(0.0, FLOOR)
+}
+
+impl Player {
+    /// The same decision for the next Space press, its prompt and its landing mark.
+    pub fn crossing(
+        &self,
+        run: &Run,
+        ground: &Ground,
+        controls: &Controls,
+        at: Vec2,
+        is_hunted: bool,
+    ) -> Option<Crossing> {
+        if self.dazed > 0.0 || self.dash.is_some() || self.leap.is_some() || run.me.fallen.is_some()
+        {
+            return None;
+        }
+        let direction = screen_to_tile_direction(controls.walk);
+        if let Some(to) = leap_from(run, self.aboard, at) {
+            let across = direction == Vec2::ZERO || direction.x * (to.x - at.x) > 0.0;
+            if !across || self.rests > 0.0 || run.carries_the_core() {
+                return None;
+            }
+            return Some(Crossing::Leap(if self.aboard {
+                to
+            } else {
+                ground.landing(to.y)
+            }));
+        }
+        let door = side_door(at.y);
+        if !run.is_docked() || run.rival.phase.is_some() || at.distance(door) >= 1.4 {
+            return None;
+        }
+        // Point at the door itself, from the step to the lamp, even from the snow below it.
+        let pointed = controls.cursor.place().is_some_and(|cursor| {
+            let offset = cursor - project(door, FLOOR);
+            offset.x.abs() <= 16.0 && (-10.0..=46.0).contains(&(offset.y - offset.x * 0.5))
+        });
+        let beyond = door + Vec2::X * if self.aboard { 0.7 } else { -0.6 };
+        let way = beyond - at;
+        // Along the train is a dodge. In a chase only straight at the door leads through it.
+        let straight = if is_hunted { 0.8 } else { 0.0 };
+        let is_meant = direction == Vec2::ZERO
+            || direction.x * way.x > 0.0 && direction.dot(way.normalize_or_zero()) > straight;
+        // In the middle of the free tile, clear of anything on either side of the door.
+        (is_meant || pointed).then_some(Crossing::Door(beyond + Vec2::Y * 0.5))
+    }
 }
 
 fn leap(player: &mut Player, from: Vec2, to: Vec2, aboard: bool) {
@@ -488,7 +525,7 @@ pub fn pose_player(
         pos.height = match side {
             Side::Train | Side::Deck => FLOOR,
             // Down the step beside the door.
-            Side::Snow => (FLOOR - (pos.tile.x - TRAIN_WIDTH - 0.4) * 16.0).clamp(0.0, FLOOR),
+            Side::Snow => step_height(pos.tile.x),
         };
     }
     let behind_roof = side == Side::Snow && station::behind_roof(&run, pos.tile);

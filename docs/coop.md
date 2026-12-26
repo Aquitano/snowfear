@@ -12,6 +12,7 @@ The code stays the same as long as the game of the host is open, so whoever has 
 - The train, the stores, the fire, levels and recipes belong to all of you, and each has their own skills. Nothing costs more than it does alone. A gun that is made is there for everybody. When there is something to learn, each of you sees cards of your own and takes one. A drawing is there for everybody, so once somebody has taken it, the others get another card for it. A skill that makes a kill or a piece of coal worth more counts for whoever killed or threw. Heaps give more as soon as one of you knows how.
 - Whoever has no warmth left falls and lies there. Creatures leave them alone. Any of the others pulls them up: go there and hold E for a moment. It costs the helper 12 warmth. The round is over when nobody stands any more.
 - The sickbed gives each of you one more chance a ride, as it does alone.
+- Anyone aboard at a stop can press H to whistle. Everyone hears it, and an arrow points each friend outside to their nearest door for eight seconds. Creatures near the tracks hear it too. You can whistle again when the eight seconds are up.
 - The train leaves a stop only when everybody is aboard, by the route table and by the lever.
 - Time on a ride runs faster only while all of you rest. One who gets up is enough to end it.
 - Each of you empties your own bag, and uses what is in it first. The train only counts as out of coal when none of you has any.

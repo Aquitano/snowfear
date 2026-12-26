@@ -605,9 +605,9 @@ fn helps(run: &Run) -> bool {
 
 fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     use KeyCode::*;
-    const KEYS: [KeyCode; 26] = [
+    const KEYS: [KeyCode; 27] = [
         KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, KeyE, KeyE,
-        KeyE, KeyQ, Enter, Space, KeyF, Tab, KeyR, Digit1, Digit2, Digit3, Escape,
+        KeyE, KeyQ, Enter, Space, KeyF, Tab, KeyR, KeyH, Digit1, Digit2, Digit3, Escape,
     ];
     const BUTTONS: [MouseButton; 4] = [
         MouseButton::Left,
@@ -1546,6 +1546,32 @@ fn both_sit_down_with_a_click_and_stay_there() {
         pair.work(who, table.unwrap(), FLOOR, 0.4);
     }
     assert!(pair.run(0).is_resting && pair.run(1).is_resting);
+}
+
+#[test]
+fn a_guest_can_whistle_for_the_host_without_driving_off() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| world.resource_mut::<Run>().journey = Journey::Docked(Stop::Post));
+    pair.clear_the_deck();
+    pair.put(0, Vec2::new(9.0, 7.5), 0.0, false);
+    pair.tap(0, KeyCode::KeyH);
+    assert_eq!(pair.run(1).whistle, 0.0, "the cord is aboard");
+    pair.tap(1, KeyCode::Escape);
+    pair.tap(1, KeyCode::KeyH);
+    assert_eq!(pair.run(0).whistle, 0.0, "a menu is open");
+    pair.tap(1, KeyCode::Escape);
+    pair.tap(1, KeyCode::KeyH);
+    let left = pair.run(0).whistle;
+    assert!(left > 0.0);
+    assert_eq!(crate::goal::marked(pair.run(0), false), Some(Action::Board));
+    pair.tap(1, KeyCode::KeyH);
+    for who in 0..2 {
+        let run = pair.run(who);
+        assert!(run.is_docked() && run.whistle > 0.0 && run.whistle < left);
+    }
+    pair.wait(8.0);
+    assert_eq!(pair.run(0).whistle, 0.0);
+    assert!(pair.are_together());
 }
 
 #[test]
