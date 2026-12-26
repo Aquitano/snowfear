@@ -11,43 +11,54 @@ on:
 permissions:
   contents: read
 jobs:
+  # A Mac of GitHub builds the game for Windows in a sixth of the time that a Windows computer of
+  # GitHub takes. What it built is tried on a real Windows in the next job.
   build:
     strategy:
       # One system that fails leaves the other one its file.
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, name: windows, flags: "-C target-feature=+crt-static" }
-          - { os: macos-latest, name: mac, flags: "" }
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
+          - { name: windows, target: x86_64-pc-windows-msvc, cargo: cargo-xwin xwin, flags: "-C target-feature=+crt-static" }
+          - { name: mac, target: aarch64-apple-darwin, cargo: cargo, flags: "" }
+    runs-on: macos-latest
+    timeout-minutes: 30
     env:
+      CARGO_BUILD_TARGET: ${{ matrix.target }}
       RUSTFLAGS: ${{ matrix.flags }}
-      # The settings in Cargo.toml take three times as long to build the game, for about a tenth more speed.
-      CARGO_PROFILE_RELEASE_LTO: "false"
-      CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
       # This is how the game knows its own version.
       SNOWFEAR_RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      # Where cargo-xwin puts the libraries of Windows, which it loads from Microsoft.
+      XWIN_CACHE_DIR: ${{ github.workspace }}/xwin
+      XWIN_ARCH: x86_64
     steps:
       - uses: actions/checkout@v7
-      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - run: |
+          rustup toolchain install 1.100.1 --profile minimal -c llvm-tools -t ${{ matrix.target }}
+          rustup default 1.100.1
+      - name: Load cargo-xwin, which builds for Windows on other systems
+        if: matrix.name == 'windows'
+        run: |
+          curl -sSfLo "$RUNNER_TEMP/xwin.tgz" https://github.com/rust-cross/cargo-xwin/releases/download/v0.25.0/cargo-xwin-v0.25.0.universal2-apple-darwin.tar.gz
+          echo "55daad8f5c26263a94a08202784bc959d6001f361fc6a9a915ffaf2be44572cb  $RUNNER_TEMP/xwin.tgz" | shasum -a 256 -c
+          tar xzf "$RUNNER_TEMP/xwin.tgz" -C "$RUNNER_TEMP"
+          printf '%s\n' "$RUNNER_TEMP" "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { save-if: "${{ github.ref_type == 'branch' }}" }
-      - run: cargo build --release --locked
+        with:
+          save-if: "${{ github.ref_type == 'branch' }}"
+          cache-directories: xwin
+      - run: ${{ matrix.cargo }} build --release --locked
       - name: Pack for Windows
         if: matrix.name == 'windows'
         run: |
-          mkdir out && cp target/release/snowfear.exe Snowfear.exe
+          mkdir out && cp target/${{ matrix.target }}/release/snowfear.exe Snowfear.exe
           7z a out/Snowfear-windows.zip Snowfear.exe
       - name: Pack for a Mac
         if: matrix.name == 'mac'
         run: |
           app=Snowfear.app/Contents
           mkdir -p out $app/MacOS
-          cp target/release/snowfear $app/MacOS/
+          cp target/${{ matrix.target }}/release/snowfear $app/MacOS/
           cat > $app/Info.plist <<'PLIST'
           <?xml version="1.0" encoding="UTF-8"?>
           <plist version="1.0"><dict>
@@ -61,28 +72,51 @@ jobs:
           codesign --force --sign - Snowfear.app
           # Nothing but the files: what a Mac writes beside them would break the signature elsewhere.
           ditto -c -k --norsrc --noextattr --keepParent Snowfear.app out/Snowfear-mac.zip
+      - uses: actions/upload-artifact@v7
+        with: { name: "${{ matrix.name }}", path: out }
+      - name: Build the tests
+        run: |
+          ${{ matrix.cargo }} test --no-run --release --locked --message-format=json > built.json
+          cp "$(jq -r 'select(.executable and .profile.test).executable' built.json)" tests.exe
+      - uses: actions/upload-artifact@v7
+        with: { name: "tests-${{ matrix.name }}", path: tests.exe }
+  try:
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, name: windows }
+          - { os: macos-latest, name: mac }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v8
+        with: { pattern: "{,tests-}${{ matrix.name }}" }
       - name: Unpack it again, look at the signature and ask the game what it is
         run: |
           mkdir unpacked && cd unpacked
           if [ "$RUNNER_OS" = Windows ]; then
-            7z x ../out/Snowfear-windows.zip && game=./Snowfear.exe
+            7z x ../${{ matrix.name }}/Snowfear-windows.zip && game=./Snowfear.exe
           else
-            unzip -q ../out/Snowfear-mac.zip && codesign --verify --strict Snowfear.app
+            unzip -q ../${{ matrix.name }}/Snowfear-mac.zip && codesign --verify --strict Snowfear.app
             game=Snowfear.app/Contents/MacOS/snowfear
           fi
           "$game" --version | tr -d '\r' | tee ../version-${{ matrix.name }}.txt
       - uses: actions/upload-artifact@v7
         with: { name: "version-${{ matrix.name }}", path: "version-*.txt" }
-      - uses: actions/upload-artifact@v7
-        with: { name: "${{ matrix.name }}", path: out }
       - name: Play at random and write down what the world was like, and replace a running program
         run: |
-          cargo test --release --locked -- --nocapture two_computers_stay_in_the_same_world update:: | tee log.txt
+          chmod +x tests-${{ matrix.name }}/tests.exe
+          tests-${{ matrix.name }}/tests.exe --nocapture two_computers_stay_in_the_same_world update:: | tee log.txt
           grep '^world' log.txt | sort > worlds-${{ matrix.name }}.txt
       - uses: actions/upload-artifact@v7
         with: { name: "worlds-${{ matrix.name }}", path: "worlds-*.txt" }
   same-world:
-    needs: build
+    needs: try
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v8
@@ -90,7 +124,7 @@ jobs:
       - run: test -s worlds-mac.txt && diff worlds-windows.txt worlds-mac.txt && echo "The same worlds"
   release:
     if: github.ref_type == 'tag'
-    needs: [build, same-world]
+    needs: [build, try, same-world]
     runs-on: ubuntu-latest
     permissions:
       contents: write
