@@ -166,7 +166,7 @@ struct Light {
     place: Vec4,
     /// And power.
     color: Vec4,
-    /// Radius and power of the halo, what the lamp reaches, whether it throws shadows.
+    /// Radius and power of the halo, reach, shadow mode (0 none, 1 scenery, 2 also figures).
     halo: Vec4,
 }
 
@@ -452,6 +452,13 @@ fn shine(
         };
     }
     for (place, figure) in lighting.figures.iter_mut().zip(&figures.all) {
+        // Most lights have no shadow of a figure, and need not look for one at each pixel.
+        if figure.strength > 0.0 {
+            match lighting.lights.get_mut(figure.lamp) {
+                Some(light) => light.halo.w = 2.0,
+                None => lighting.beam.w = 1.0,
+            }
+        }
         *place = Figure {
             place: figure.place.extend(figure.lamp as f32),
             corner: figure.corner.as_vec2().extend(figure.strength).extend(0.0),

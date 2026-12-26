@@ -821,8 +821,8 @@ enum Note {
     /// Without roofs.
     Highest,
     HighestWithRoofs,
-    /// Between these distances, in columns, something may stand between the block and the beam.
-    BlockedFrom,
+    /// Tallest possible blocker towards the beam and how far to look, in columns.
+    BeamTop,
     BlockedTo,
 }
 
@@ -875,21 +875,21 @@ fn find_beam_blockers(floors: &mut [Texel], tops: &[u8], from: Vec3) {
     let steps: Vec<(Vec2, f32, f32)> = steps.collect();
     for y in 0..BLOCKS {
         for x in 0..BLOCKS {
-            let mut blocked: Option<(f32, f32)> = None;
+            let mut highest = 0;
+            let mut end = 0.0;
             for (on, nearest, passes_at) in &steps {
                 let at = Vec2::new(x as f32, y as f32) + 0.5 + on;
                 if !is_on_a_square(at, BLOCKS) {
                     break;
                 }
                 let top = around[at.y as usize * BLOCKS as usize + at.x as usize];
-                if top as f32 > *passes_at {
-                    let start = blocked.map_or(*nearest, |(start, _)| start);
-                    blocked = Some((start, nearest + 48.0));
+                if top > 0 && top as f32 > *passes_at {
+                    highest = highest.max(top);
+                    end = nearest + 48.0;
                 }
             }
-            let (start, end) = blocked.unwrap_or_default();
             let block = (y * BLOCKS + x) as usize;
-            note(floors, block, Note::BlockedFrom, (start / COLUMN) as u8);
+            note(floors, block, Note::BeamTop, highest);
             note(floors, block, Note::BlockedTo, (end / COLUMN) as u8);
         }
     }
@@ -899,6 +899,21 @@ fn find_beam_blockers(floors: &mut [Texel], tops: &[u8], from: Vec3) {
 mod tests {
     use super::*;
     use crate::art::raster::Column;
+
+    #[test]
+    fn beam_bounds_cover_near_and_far_roofs_and_skip_empty_snow() {
+        let mut floors = vec![[0; 4]; (MAP_SIDE * MAP_SIDE) as usize];
+        let mut tops = vec![0; (BLOCKS * BLOCKS) as usize];
+        tops[1] = 12;
+        tops[6] = 68;
+        find_beam_blockers(&mut floors, &tops, Vec3::new(1.0, 0.0, 0.5));
+
+        assert_eq!(floors[Note::BeamTop as usize][3], 68);
+        assert!(floors[Note::BlockedTo as usize][3] as i32 >= 7 * BLOCK);
+        let clear = (BLOCK * MAP_SIDE * 2) as usize;
+        assert_eq!(floors[clear + Note::BeamTop as usize][3], 0);
+        assert_eq!(floors[clear + Note::BlockedTo as usize][3], 0);
+    }
 
     /// Boxes with a gap, a roof or only a shadow, of different sizes.
     fn some_footprints() -> (Footprints, Vec<AssetId<Image>>) {
