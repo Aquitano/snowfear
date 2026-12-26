@@ -34,6 +34,14 @@ pub fn side_door(y: f32) -> Vec2 {
     Vec2::new(TRAIN_WIDTH, car_start(car_at(y)) + DOOR_Y)
 }
 
+/// From the snow the nearest door can be on the previous car.
+pub fn nearest_door(y: f32) -> Vec2 {
+    let car = ((y - DOOR_Y) / CAR_PITCH)
+        .round()
+        .clamp(0.0, (CARS - 1) as f32);
+    Vec2::new(TRAIN_WIDTH, car_start(car as usize) + DOOR_Y)
+}
+
 pub fn car_at(y: f32) -> usize {
     ((y.max(0.0) + 0.7) / CAR_PITCH) as usize
 }

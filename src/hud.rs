@@ -199,6 +199,9 @@ pub enum PromptPart {
 #[derive(Component)]
 pub struct Marker;
 
+#[derive(Component)]
+pub struct Landing;
+
 /// Hangs over something unfinished and says what it still takes, or why something does not fit.
 #[derive(Component)]
 pub struct Need;
@@ -414,6 +417,7 @@ fn press_of(name: &str) -> Option<Physical> {
         "Q" => KeyCode::KeyQ,
         "R" => KeyCode::KeyR,
         "F" => KeyCode::KeyF,
+        "H" => KeyCode::KeyH,
         "M" => KeyCode::KeyM,
         "TAB" => KeyCode::Tab,
         "ESC" => KeyCode::Escape,
@@ -457,6 +461,7 @@ pub fn spawn_hud(
     let strip = images.add(blank_strip());
     let chase = images.add(blank_chase());
     let marker = images.add(marker());
+    let landing = images.add(enamel::landing());
     let [coal, wood, scrap] =
         [icons::Icon::Coal, icons::Icon::Wood, icons::Icon::Scrap].map(|icon| art.icon(icon));
     let pieces = [wood.clone(), scrap.clone()];
@@ -471,6 +476,16 @@ pub fn spawn_hud(
                 top: percent(50),
                 ..default()
             };
+            hud.spawn((
+                Landing,
+                ImageNode::new(landing),
+                Visibility::Hidden,
+                placed(Node {
+                    width: px(enamel::LANDING_SIZE.x),
+                    height: px(enamel::LANDING_SIZE.y),
+                    ..in_the_middle()
+                }),
+            ));
             hud.spawn((
                 Marker,
                 ImageNode::new(marker),
@@ -1097,7 +1112,9 @@ pub fn show_panels(
                 .get(*line)
                 .is_some_and(|(said, _)| said.speaker.is_some()),
             Panel::Banner | Panel::Place => {
+                // Whoever has been left behind reads there what that means for them.
                 banner.left > 0.0
+                    && !run.is_gone(own.player.who)
                     && banner.is_for(own.player.who)
                     && banner.is_place == matches!(panel, Panel::Place)
                     && (!is_reading || banner.is_bad && !menu.stops_the_world())
@@ -1264,6 +1281,7 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
             _ => "FROZEN",
         },
         Ending::CarriedOff => "CARRIED OFF",
+        Ending::LeftBehind => "LEFT BEHIND",
         Ending::TookTheSeat => "THE SEAT IS WARM",
         Ending::GaveUp => "GIVEN UP",
     }
@@ -1293,6 +1311,9 @@ fn last_words(ending: Ending, run: &Run) -> String {
         Ending::Killed => "They carry what is left to the engine.\nThere is a free seat.",
         Ending::CarriedOff => {
             "The tracks part. Your lamp gets smaller.\nHe shows you how the stove works."
+        }
+        Ending::LeftBehind => {
+            "The train gets smaller. Then you only hear it.\nBehind you somebody shuts a door."
         }
         Ending::TookTheSeat => {
             "He falls between the cars. You stop his train.\nYou only sit down for a moment."
@@ -1348,12 +1369,14 @@ pub fn offer_prompts(
     )>,
 ) {
     let target = &own.target;
-    let prompts = if menu.is_open() || *screen.get() != Screen::Playing {
+    // Whoever has been left behind stands where somebody else is, and cannot do anything there.
+    let is_gone = run.is_gone(own.player.who);
+    let prompts = if menu.is_open() || is_gone || *screen.get() != Screen::Playing {
         Vec::new()
     } else if let Some(placing) = own.player.placing {
         placing_prompts(&run, placing)
     } else {
-        prompts(target, &run, &own.player, own.tile)
+        prompts(target, &run, &own.player)
     };
     for (part, mut node, text, color, cap) in &mut parts {
         let (PromptPart::Whole(slot)
@@ -1525,6 +1548,28 @@ pub fn show_gains(
     color.set_if_neq(TextColor(faded));
 }
 
+pub fn show_landing(
+    own: Res<Own>,
+    menu: Res<Menu>,
+    screen: Res<State<Screen>>,
+    ui_scale: Res<UiScale>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    camera: Single<&Transform, With<WorldCamera>>,
+    landing: Single<(&mut UiTransform, &mut Visibility), With<Landing>>,
+) {
+    let (mut transform, mut visibility) = landing.into_inner();
+    let crossing = own
+        .target
+        .crossing
+        .filter(|_| *screen.get() == Screen::Playing && !menu.is_open());
+    visibility.set_if_neq(visible_if(crossing.is_some()));
+    if let Some(crossing) = crossing {
+        let center = on_screen(crossing.landing(), &window, &ui_scale, &camera);
+        let at = (center - enamel::LANDING_SIZE.as_vec2() / 2.0).round();
+        transform.set_if_neq(UiTransform::from_translation(Val2::px(at.x, at.y)));
+    }
+}
+
 /// Keeps the marker over a place that is urgent, or at the edge of the screen on the way there,
 /// and says over something unfinished what it takes.
 pub fn point_out(
@@ -1582,7 +1627,9 @@ pub fn point_out(
                 .filter(|(action, _)| **action == place)
                 .min_by_key(|(_, at)| {
                     // Point to the nearest warm car, or to the stove car if they are all cold.
-                    let cold = place == Action::Board && run.is_cold_in(car_at(at.tile.y));
+                    let cold = place == Action::Board
+                        && run.whistle == 0.0
+                        && run.is_cold_in(car_at(at.tile.y));
                     let distance = if cold {
                         at.tile.y
                     } else {
@@ -1592,7 +1639,12 @@ pub fn point_out(
                 })
         })
         // The first coal comes before anything else, so its place is shown from anywhere.
-        .filter(|(_, at)| run.awaits_first_coal() || at.tile.distance(own.tile) > REACH);
+        .filter(|(action, at)| {
+            if **action == Action::Board && run.whistle > 0.0 {
+                return own.target.crossing.is_none();
+            }
+            run.awaits_first_coal() || at.tile.distance(own.tile) > REACH
+        });
     visibility.set_if_neq(visible_if(place.is_some()));
     let Some((action, at)) = place else {
         return;

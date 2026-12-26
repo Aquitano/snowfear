@@ -296,6 +296,20 @@ pub fn arrow(way: IVec2) -> Image {
 
 pub const MARKER_SIZE: UVec2 = UVec2::new(11, 8);
 
+pub const LANDING_SIZE: UVec2 = UVec2::new(21, 11);
+
+/// A hollow diamond on the floor, edged in iron so it also shows on snow.
+pub fn landing() -> Image {
+    draw(LANDING_SIZE, |at| {
+        let d = (at - LANDING_SIZE.as_ivec2() / 2).abs();
+        match d.x + 2 * d.y {
+            7 | 8 => (tone(&LAMPLIGHT, 3.0), 255),
+            5..=10 => (IRON[0], 220),
+            _ => (0, 0),
+        }
+    })
+}
+
 /// An arrow that points down.
 pub fn marker() -> Image {
     draw(MARKER_SIZE, |at| {

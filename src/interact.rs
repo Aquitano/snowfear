@@ -20,8 +20,7 @@ use crate::{
     loot::Rich,
     menu::{Menu, MenuKind},
     mouse::Aim,
-    player::{Player, hurt, is_at_the_door},
-    rival::leap_from,
+    player::{Crossing, Player, hurt},
     room::Item,
     run::{Journey, Loot, Run, Socket, Toll},
     salvage::PANEL_WOOD,
@@ -87,6 +86,7 @@ pub enum Action {
 /// What the player is about to use.
 #[derive(Component, Default, Clone)]
 pub struct Target {
+    pub crossing: Option<Crossing>,
     pub entity: Option<Entity>,
     pub action: Option<Action>,
     /// Where it is.
@@ -219,7 +219,7 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
 }
 
 /// What the key for using things does right now, and the others that do something here.
-pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<Prompt> {
+pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
     if player.dazed > 0.0 || player.leap.is_some() {
         return Vec::new();
     }
@@ -243,21 +243,22 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 },
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
-            Action::Lever if run.waits_for_mate() => {
-                Some(Prompt::refused(key, run.still_outside()))
+            Action::Lever => {
+                let drives = match run.waits_for_mate() {
+                    true => format!("Leave without the {}", run.who_is_outside().0),
+                    false => "Drive off at once".into(),
+                };
+                Some(match (run.lever_price(), run.holds(Loot::Coal)) {
+                    _ if !run.can_drive_off() => {
+                        Prompt::refused(key, format!("{drives}. Nothing burns"))
+                    }
+                    (0, _) => Prompt::hold(key, drives),
+                    (price, coal) if price == coal => {
+                        Prompt::hold(key, format!("{drives}: all your coal ({coal})"))
+                    }
+                    (price, coal) => Prompt::hold(key, format!("{drives}: {price} of {coal} coal")),
+                })
             }
-            Action::Lever => Some(match (run.lever_price(), run.holds(Loot::Coal)) {
-                _ if !run.can_drive_off() => {
-                    Prompt::refused(key, "Drive off at once. Nothing burns")
-                }
-                (0, _) => Prompt::hold(key, "Drive off at once"),
-                (price, coal) if price == coal => {
-                    Prompt::hold(key, format!("Drive off at once: all your coal ({coal})"))
-                }
-                (price, coal) => {
-                    Prompt::hold(key, format!("Drive off at once: {price} of {coal} coal"))
-                }
-            }),
             Action::Window => Some(Prompt::hold(key, "Shut the window")),
             Action::Switch(car) if car >= run.cars_open => {
                 let name = Compartment::of(car).room().title;
@@ -352,20 +353,17 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
         },
     };
     let mut prompts: Vec<Prompt> = first.into_iter().collect();
-    if leap_from(run, player.aboard, tile).is_some() {
-        let label = if player.aboard {
-            "Jump over"
-        } else {
-            "Jump back"
+    if let Some(crossing) = target.crossing {
+        let label = match (crossing, player.aboard) {
+            (Crossing::Leap(_), true) => "Jump over",
+            (Crossing::Leap(_), false) => "Jump back",
+            (Crossing::Door(_), true) => "Step outside",
+            (Crossing::Door(_), false) => "Climb aboard",
         };
         prompts.push(Prompt::press(Button::Dash, label));
     }
-    if is_at_the_door(run, tile) {
-        let label = match player.aboard {
-            true => "Step outside",
-            false => "Climb aboard",
-        };
-        prompts.push(Prompt::press(Button::Dash, label));
+    if player.aboard && run.is_docked() && run.whistle == 0.0 && run.waits_for_mate() {
+        prompts.push(Prompt::press(Button::Whistle, "Whistle for the others"));
     }
     let wood = match target.action {
         Some(Action::Panelling) => Some(("boards", PANEL_WOOD)),
@@ -475,6 +473,10 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Board | Action::StepOut => false,
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
+        // A previous seat can finish the rescue before the action is removed.
+        Action::Mate(who) => run
+            .person(who)
+            .is_some_and(|person| person.fallen.is_some()),
         _ => true,
     };
     let is_outside = match action {
@@ -505,6 +507,11 @@ pub fn pick_target(
     let is_at_work = key.held && !key.just;
     let is_able =
         !menu.is_open() && !opening.is_on() && player.placing.is_none() && player.leap.is_none();
+    target.crossing = if !menu.is_open() && !opening.is_on() {
+        player.crossing(&run, &ground, &controls, pos.tile)
+    } else {
+        None
+    };
     // No page while somebody is after one.
     let is_hunted = strangers.iter().any(|(other, at)| {
         other.is_hunting()
