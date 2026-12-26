@@ -488,7 +488,7 @@ pub fn swing(
         cues.write(by(Cue::HitsIron));
         met.write(Met {
             force: 0.6,
-            ..Met::of_a_thing(Pos { tile, ..*pos }, facing, SPARKS, run.turn())
+            ..Met::of_a_thing(Pos { tile, ..*pos }, facing, SPARKS, Some(run.turn()))
         });
     }
     for (mut face, at) in &mut faces {
@@ -530,7 +530,7 @@ pub fn swing(
         cues.write(by(Cue::HitsWood));
         effects.jolt(2.0);
         let there = Pos::at(target.at, pos.height);
-        met.write(Met::of_a_thing(there, facing, SPLINTERS, run.turn()));
+        met.write(Met::of_a_thing(there, facing, SPLINTERS, Some(run.turn())));
         if panel.strike() {
             commands.entity(entity).despawn();
             run.panels_gone += 1;
@@ -547,7 +547,7 @@ pub fn swing(
         effects.jolt(2.0);
         spray(&mut commands, &art, *pos, Layer::Train, SPLINTERS, 8);
         let there = Pos::at(target.at, pos.height);
-        met.write(Met::of_a_thing(there, facing, SPLINTERS, run.turn()));
+        met.write(Met::of_a_thing(there, facing, SPLINTERS, Some(run.turn())));
         if item.fake {
             run.flush_out();
             cues.write(by(Cue::CopyRises));
@@ -917,18 +917,10 @@ pub fn fly_bullets(
                     ..*pos
                 };
                 spray(&mut commands, &art, there, Layer::NearSide, SPARKS, 4);
+                let height = there.height - MUZZLE;
                 met.write(Met {
                     force: 0.3,
-                    by: bullet.by,
-                    ..Met::of_a_thing(
-                        Pos {
-                            height: there.height - MUZZLE,
-                            ..there
-                        },
-                        way,
-                        SPARKS,
-                        0,
-                    )
+                    ..Met::of_a_thing(Pos { height, ..there }, way, SPARKS, bullet.by)
                 });
                 if *quiet == 0.0 {
                     *quiet = RINGS_EVERY;

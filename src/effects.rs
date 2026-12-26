@@ -51,14 +51,14 @@ pub struct Met {
 }
 
 impl Met {
-    pub fn of_a_thing(at: Pos, way: Vec2, color: Color, by: usize) -> Self {
+    pub fn of_a_thing(at: Pos, way: Vec2, color: Color, by: Option<usize>) -> Self {
         Self {
             at,
             high: 2.4,
             way,
             force: 1.0,
             color,
-            by: Some(by),
+            by,
             is_alive: false,
             is_over: false,
         }
