@@ -2,7 +2,7 @@
 
 use super::{
     RAIL_HEIGHT, TO_RAIL,
-    models::CAR,
+    models::{CAR, FLOOR, PUSHED},
     palette::*,
     raster::{Cut, DIGITS, Material, Model, Texture, cut, plain, textured},
 };
@@ -30,10 +30,13 @@ const TUCK: Cut = cut([1.0, 0.0, -0.5], [NEAR, 0.0, 24.0]);
 /// Where the near rail is.
 const RAIL: f32 = 32.0 + TO_RAIL;
 
+const WHEELS: f32 = 7.0;
+/// Those are higher than the floor of the car, so whoever looks in gets lower ones.
+const LOW_WHEELS: f32 = 4.4;
+
 /// `rail` is the middle of its wheels, which is on the rail or a little behind other wheels.
-fn bogie(model: Model, y: f32, rail: f32) -> Model {
-    const RADIUS: f32 = 7.0;
-    let axle = RAIL_HEIGHT + RADIUS;
+fn bogie(model: Model, y: f32, rail: f32, radius: f32) -> Model {
+    let axle = RAIL_HEIGHT + radius;
     let mut model = model.cuboid(
         [rail - 6.0, y - 20.0, axle - 2.0],
         [rail + 3.0, y + 20.0, axle + 3.0],
@@ -44,7 +47,7 @@ fn bogie(model: Model, y: f32, rail: f32) -> Model {
             .cylinder(
                 [rail - 3.0, y, axle],
                 0,
-                RADIUS,
+                radius,
                 6.0,
                 plain(IRON).snowed(0.4),
             )
@@ -74,12 +77,49 @@ fn stencil(model: Model, digits: &[u8], y: f32, z: f32) -> Model {
 
 /// A whole car. `number` is painted on its side.
 pub fn closed_car(number: u8, lit: bool) -> Model {
-    let glass = if lit {
-        textured(LAMPLIGHT, Texture::Glowing)
-    } else {
-        plain(GLASS).grimy(0.5).snowed(0.35)
-    };
-    let mut model = Model::new()
+    let hull = undercarriage().carved(
+        [FAR, -2.0, 9.0],
+        [NEAR, CAR + 2.0, ROOF],
+        &[NEAR_CHAMFER, FAR_CHAMFER, TUCK],
+        ARMOUR,
+    );
+    let model = on_top(near_side(hull, number, lit, false));
+    on_bogies(stencil(model, &[0, number], 145.0, 52.0), WHEELS)
+}
+
+/// The hull around what is inside of a car, for somebody who looks in. Its side door is pushed open, or all of
+/// its near side is gone.
+pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
+    let (front, back, top) = (-2.0, CAR + 2.0, 66.0);
+    let hull = [
+        // Below and above, around the windows of the far side, and at both ends.
+        ([FAR, front, 9.0], [NEAR, back, 11.8]),
+        ([FAR, front, top], [NEAR, back, ROOF]),
+        ([FAR, front, 9.0], [FAR + 1.0, back, 36.0]),
+        ([FAR, front, 54.0], [FAR + 1.0, back, top]),
+        ([FAR, front, 9.0], [64.0, 0.0, top]),
+        ([FAR, CAR, 9.0], [64.0, back, top]),
+    ];
+    let side = [
+        ([64.0, front, 9.0], [NEAR, 98.0, top]),
+        ([64.0, 126.0, 9.0], [NEAR, back, top]),
+        ([64.0, 98.0, 57.0], [NEAR, 126.0, top]),
+    ];
+    let side = side.into_iter().filter(|_| has_side);
+    let plates = hull.into_iter().chain(side);
+    let model = plates.fold(undercarriage(), |model, (min, max)| {
+        model.carved(min, max, &[NEAR_CHAMFER, FAR_CHAMFER, TUCK], ARMOUR)
+    });
+    if !has_side {
+        return on_bogies(on_top(model), LOW_WHEELS);
+    }
+    let model = on_top(near_side(model, number, lit, true));
+    on_bogies(stencil(model, &[0, number], 145.0, 52.0), LOW_WHEELS)
+}
+
+/// What is below a car, and the bellows before it.
+fn undercarriage() -> Model {
+    Model::new()
         .cuboid([2.0, 2.0, 1.0], [56.0, CAR, 12.0], UNDERSIDE)
         .carved(
             [2.0, -14.0, 10.0],
@@ -90,26 +130,44 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
             ],
             textured(RUBBER, Texture::Folds(4.0)).snowed(0.3),
         )
-        .carved(
-            [FAR, -2.0, 9.0],
-            [NEAR, CAR + 2.0, ROOF],
-            &[NEAR_CHAMFER, FAR_CHAMFER, TUCK],
-            ARMOUR,
-        )
-        .cuboid(
-            [NEAR, -2.0, 60.0],
-            [NEAR + 1.5, CAR + 2.0, 63.0],
-            FRAME.snowed(0.5),
-        )
-        .cuboid([NEAR, -2.0, 27.0], [NEAR + 0.4, CAR + 2.0, 32.0], STRIPE)
-        .cylinder([NEAR, -2.0, 20.5], 1, 1.7, CAR + 4.0, FRAME)
-        .cylinder(
-            [NEAR - 2.0, -2.0, 15.5],
-            1,
-            1.5,
-            100.0,
-            plain(RUST).grimy(0.6),
-        );
+}
+
+fn on_bogies(model: Model, radius: f32) -> Model {
+    let model = bogie(model, 24.0, RAIL, radius);
+    bogie(model, CAR - 24.0, RAIL, radius)
+}
+
+/// All that is on the side facing the viewer.
+fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
+    let glass = if lit {
+        textured(LAMPLIGHT, Texture::Glowing)
+    } else {
+        plain(GLASS).grimy(0.5).snowed(0.35)
+    };
+    // Nothing runs across an open door.
+    let (front, back) = (-2.0, CAR + 2.0);
+    let runs: &[[f32; 2]] = match is_open {
+        true => &[[front, 98.0], [126.0, back]],
+        false => &[[front, back]],
+    };
+    let mut model = model.cuboid(
+        [NEAR, front, 60.0],
+        [NEAR + 1.5, back, 63.0],
+        FRAME.snowed(0.5),
+    );
+    for &[from, to] in runs {
+        model = model.cuboid([NEAR, from, 27.0], [NEAR + 0.4, to, 32.0], STRIPE);
+    }
+    for &[from, to] in runs {
+        model = model.cylinder([NEAR, from, 20.5], 1, 1.7, to - from, FRAME);
+    }
+    model = model.cylinder(
+        [NEAR - 2.0, -2.0, 15.5],
+        1,
+        1.5,
+        100.0,
+        plain(RUST).grimy(0.6),
+    );
     for y in [-2.0, 32.0, 65.0, 96.0, 127.0, CAR - 1.0] {
         model = model.cuboid([NEAR, y, 24.0], [NEAR + 2.0, y + 3.0, 62.0], FRAME);
     }
@@ -150,24 +208,8 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
             [NEAR + 3.0, 78.0, 13.0],
             [NEAR + 3.6, 79.5, 21.0],
             plain(BRASS),
-        )
-        // The side door, its lamp and its step.
-        .cuboid([NEAR, 98.0, 10.0], [NEAR + 2.5, 126.0, 57.0], FRAME)
-        .cuboid(
-            [NEAR + 2.5, 101.0, 12.0],
-            [NEAR + 3.0, 123.0, 54.0],
-            textured(HULL, Texture::Plates(11.0, 40.0))
-                .grimy(0.8)
-                .rusty(0.4)
-                .snowed(0.3),
-        )
-        .cuboid([NEAR + 3.0, 105.0, 38.0], [NEAR + 3.4, 119.0, 49.0], glass)
-        .cuboid([NEAR + 3.0, 101.0, 12.0], [NEAR + 3.3, 123.0, 16.0], HAZARD)
-        .cuboid(
-            [NEAR + 3.0, 103.0, 24.0],
-            [NEAR + 4.5, 105.0, 33.0],
-            plain(BRASS),
-        )
+        );
+    side_door(model, glass, is_open)
         .cuboid([NEAR, 106.0, 57.0], [NEAR + 5.0, 118.0, 59.5], COLD_LAMP)
         .cuboid(
             [NEAR - 2.0, 100.0, 4.0],
@@ -179,6 +221,52 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
             [NEAR + 1.5, 45.0, 13.5],
             COLD_LAMP,
         )
+}
+
+fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
+    let out = NEAR + 2.5;
+    let frame: &[([f32; 3], [f32; 3])] = match is_open {
+        true => &[
+            ([64.0, 98.0, 10.0], [out, 126.0, FLOOR]),
+            ([64.0, 98.0, FLOOR], [out, 101.0, 57.0]),
+            ([64.0, 123.0, FLOOR], [out, 126.0, 57.0]),
+            ([64.0, 101.0, 54.0], [out, 123.0, 57.0]),
+        ],
+        false => &[([NEAR, 98.0, 10.0], [out, 126.0, 57.0])],
+    };
+    for &(min, max) in frame {
+        model = model.cuboid(min, max, FRAME);
+    }
+    let along = if is_open { PUSHED.y } else { 0.0 };
+    model
+        .cuboid(
+            [NEAR + 2.5, 101.0 + along, 12.0],
+            [NEAR + 3.0, 123.0 + along, 54.0],
+            textured(HULL, Texture::Plates(11.0, 40.0))
+                .grimy(0.8)
+                .rusty(0.4)
+                .snowed(0.3),
+        )
+        .cuboid(
+            [NEAR + 3.0, 105.0 + along, 38.0],
+            [NEAR + 3.4, 119.0 + along, 49.0],
+            glass,
+        )
+        .cuboid(
+            [NEAR + 3.0, 101.0 + along, 12.0],
+            [NEAR + 3.3, 123.0 + along, 16.0],
+            HAZARD,
+        )
+        .cuboid(
+            [NEAR + 3.0, 103.0 + along, 24.0],
+            [NEAR + 4.5, 105.0 + along, 33.0],
+            plain(BRASS),
+        )
+}
+
+/// What is on the roof, and at the back of the last car.
+fn on_top(model: Model) -> Model {
+    model
         // On the roof.
         .cuboid([14.0, 14.0, ROOF], [44.0, 48.0, ROOF + 8.0], ROOF_GEAR)
         .cuboid([44.0, 18.0, ROOF + 1.0], [44.6, 44.0, ROOF + 6.0], LOUVRES)
@@ -190,9 +278,7 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
         // Seen from behind on the last car.
         .cuboid([18.0, CAR + 2.0, 12.0], [48.0, CAR + 3.5, 58.0], FRAME)
         .cuboid([21.0, CAR + 3.5, 12.0], [45.0, CAR + 4.0, 55.0], ARMOUR)
-        .cuboid([56.0, CAR + 2.0, 44.0], [62.0, CAR + 4.0, 50.0], plain(RED));
-    model = stencil(model, &[0, number], 145.0, 52.0);
-    bogie(bogie(model, 24.0, RAIL), CAR - 24.0, RAIL)
+        .cuboid([56.0, CAR + 2.0, 44.0], [62.0, CAR + 4.0, 50.0], plain(RED))
 }
 
 const TIP: f32 = -232.0;
@@ -337,7 +423,7 @@ pub fn engine(has_plough: bool) -> Model {
     for y in [-34.0, -78.0, -122.0] {
         // The driving wheels stand in front of those at the back.
         let rail = if y > WHEELS_FROM { RAIL - 8.0 } else { RAIL };
-        model = bogie(model, y, rail);
+        model = bogie(model, y, rail, WHEELS);
     }
     plough(model, has_plough)
 }

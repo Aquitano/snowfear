@@ -6,7 +6,7 @@ use std::{collections::HashMap, sync::LazyLock};
 use bevy::prelude::*;
 
 use super::{
-    Look, all_models, arsenal, halts, models, paint_snow, paint_track,
+    Look, all_models, arsenal, halts, hull, models, paint_snow, paint_track,
     raster::{Model, Seen, Shell},
     spots, tunnel, wilds,
 };
@@ -39,7 +39,14 @@ pub fn shell_of(look: Look) -> Option<Shell> {
 fn whole(look: Look) -> Option<Shell> {
     let model = match look {
         Look::CarShell(car) => models::whole_car(car, car == Compartment::of(CARS - 1)),
-        // Is part of the whole car.
+        Look::NearSide(car) => models::near_side(car),
+        Look::SideDoor => models::side_door(),
+        Look::OpenCar {
+            number,
+            lit,
+            has_side,
+        } => hull::open_car(number, lit, has_side),
+        // Is part of the near side.
         Look::CarLip | Look::LastCarLip => return Some(Shell::default()),
         Look::Gangway => models::whole_gangway(),
         Look::TunnelWall(kind) => tunnel::whole(kind, false),

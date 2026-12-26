@@ -201,7 +201,7 @@ impl Ground {
     }
 
     /// Whether the two trains stand open to each other beside this car.
-    fn is_open_side(&self, car: usize) -> bool {
+    pub fn is_open_side(&self, car: usize) -> bool {
         car < self.shared_cars()
     }
 
