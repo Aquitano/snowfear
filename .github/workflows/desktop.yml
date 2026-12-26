@@ -6,7 +6,7 @@ on:
   push:
     tags: ["v*"]
     # A tag can only read the caches of main, so main builds once whenever the dependencies change.
-    branches: [main, perf/faster-builds]
+    branches: [main]
     paths: [Cargo.lock, Cargo.toml, .cargo/config.toml, .github/workflows/desktop.yml]
 permissions:
   contents: read
