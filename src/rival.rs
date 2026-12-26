@@ -545,7 +545,7 @@ pub fn follow(
         }
     }
     let reaches = 1.0 - ops::exp(-1.4 * dt);
-    motion.storm += (wants_storm - motion.storm) * reaches;
+    motion.storm += (wants_storm.max(run.weather) - motion.storm) * reaches;
 }
 
 /// Whoever is over there when the tracks split goes with it. If somebody is still at home, they get

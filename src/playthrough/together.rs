@@ -417,6 +417,10 @@ fn draw(mut commands: Commands, pictures: Query<Entity, Added<Sprite>>) {
 #[derive(Resource, Default)]
 struct Stays(u32);
 
+/// They go to no other stop.
+#[derive(Resource)]
+struct Always(Stop);
+
 /// Sends the two through a tunnel to a stop and out into the snow, home again, and past the other
 /// train. It goes by nothing but the state of the run, or the two computers would not do it in the
 /// same step.
@@ -428,6 +432,7 @@ fn hurry(
     (mut menu, mut others): (ResMut<Menu>, ResMut<Others>),
     mut players: Query<(&mut Player, &mut Pos)>,
     fires: Query<&Pos, (With<LyingFire>, Without<Player>)>,
+    always: Option<Res<Always>>,
 ) {
     let was_docked = run.is_docked();
     // On each ride both sit down for a while, until one of them moves.
@@ -518,7 +523,7 @@ fn hurry(
                 *pos = Pos::new(1.5 + place.x, along + place.y, FLOOR);
             }
             run.for_each(|run| run.me.fallen = None);
-            let to = run.forks[0].stop;
+            let to = always.map_or(run.forks[0].stop, |it| it.0);
             run.tries.wants_fire = true;
             run.depart(to);
             // Nobody rests with one of these around, so not on every ride.
@@ -1840,7 +1845,15 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
 /// Both do something at the places that only one stop has, with whoever lives there around them.
 #[test]
 fn what_single_stops_have_happens_on_both_computers() {
-    for stop in [Stop::Signals, Stop::Lake, Stop::Express, Stop::Village] {
+    for stop in [
+        Stop::Signals,
+        Stop::Lake,
+        Stop::Express,
+        Stop::Village,
+        Stop::Glasshouse,
+        Stop::Camp,
+        Stop::Pit,
+    ] {
         let mut pair = Group::playing();
         pair.on_all(|world| {
             let mut run = world.resource_mut::<Run>();
@@ -1858,7 +1871,8 @@ fn what_single_stops_have_happens_on_both_computers() {
         pair.on_all(|world| {
             let mut options = world.query::<(&Action, &Pos)>();
             let mut options = options.iter(world);
-            let found = options.find(|(it, _)| matches!(it, Action::Mains | Action::Bell));
+            let found = options
+                .find(|(it, _)| matches!(it, Action::Mains | Action::Bell | Action::Brazier));
             at = found.map_or(at, |(_, there)| there.tile);
         });
         pair.put(0, at + Vec2::new(0.0, 1.0), 0.0, false);
@@ -1867,6 +1881,27 @@ fn what_single_stops_have_happens_on_both_computers() {
         pair.wait(12.0);
         assert!(pair.are_together(), "{stop:?}");
     }
+}
+
+/// Two, and in one of the places three, who press anything at stops where something moves by itself, burns
+/// down or sleeps.
+#[test]
+fn whoever_presses_anything_at_the_places_with_a_prize_stays_in_the_same_world() {
+    let play = |count: usize, stop: Stop| {
+        let seed = stop as u64;
+        let mut computers = one_has_played_alone(count, seed);
+        for app in &mut computers {
+            app.insert_resource(Always(stop));
+        }
+        let mut random = Random::new(Group::meet(seed, 6, 6, computers));
+        random.play(75);
+        assert_eq!(random.players(), vec![count; count], "{stop:?}");
+        assert!(random.compared(count) > 400, "{stop:?}");
+        assert!(random.seen.stops > 0, "{stop:?}: {:?}", random.seen);
+    };
+    let places = [(2, Stop::Glasshouse), (3, Stop::Camp), (2, Stop::Pit)];
+    let threads = places.map(|(count, stop)| std::thread::spawn(move || play(count, stop)));
+    threads.into_iter().for_each(|it| it.join().unwrap());
 }
 
 /// One stands in the dark under the roof and takes the core, while the other one sees it from the train.

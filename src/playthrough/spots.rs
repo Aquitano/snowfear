@@ -1,7 +1,7 @@
 //! What only single stops have, played at that stop.
 
 use super::*;
-use crate::flare::Shunned;
+use crate::{flare::Shunned, train::FOUND};
 
 impl Game {
     fn at_a_new_stop(stop: Stop) -> Self {
@@ -234,4 +234,214 @@ fn the_bell_draws_everybody_away() {
         "{others:?}"
     );
     assert!(others.iter().all(|(_, is_open)| *is_open), "{others:?}");
+}
+
+/// Everything at a stop that has something of its own, fetched on foot: nothing lies behind a wall for
+/// ever, nobody gets stuck, and there is a way home from everywhere.
+fn fetch_everything_on_foot(stop: Stop) {
+    let mut game = Game::at_a_new_stop(stop);
+    game.clear_the_deck();
+    let mut bot = Bot::sitting_at(game, true);
+    let door = OUTSIDE_THE_DOOR;
+    bot.game.put(door, 0.0, false);
+    let mut fetched = 0;
+    loop {
+        let from = bot.game.place();
+        let world = bot.game.0.world_mut();
+        let mut rich = world.query::<(&Rich, &Pos)>();
+        let left = rich
+            .iter(world)
+            // Those at the edge only close the map.
+            .filter(|(it, at)| it.kind != RichKind::Tree && at.tile.x > TRAIN_WIDTH)
+            .map(|(_, at)| at.tile);
+        let next = left.min_by(|a, b| a.distance(from).total_cmp(&b.distance(from)));
+        let Some(next) = next else { break };
+        bot.go(next, 1.5);
+        bot.game.run().me.bag.clear();
+        bot.game.work(next, 5.0);
+        let world = bot.game.0.world_mut();
+        let is_left = rich.iter(world).any(|(_, at)| at.tile == next);
+        assert!(!is_left, "{stop:?}: still there at {next}");
+        fetched += 1;
+    }
+    assert!(fetched > 8, "{stop:?}: only {fetched}");
+    bot.go(door, 0.7);
+}
+
+impl Bot {
+    /// With the keys alone, as far as this from a place.
+    fn go(&mut self, to: Vec2, within: f32) {
+        for _ in 0..300 {
+            self.let_go();
+            if self.game.place().distance(to) < within {
+                return;
+            }
+            assert!(self.walk_to(to), "no way to {to}");
+            self.game.wait(THINKS);
+        }
+        panic!("stuck at {} on the way to {to}", self.game.place());
+    }
+}
+
+#[test]
+fn everything_at_the_places_with_a_prize_is_fetched_on_foot() {
+    let all = OWN_PRIZES.map(|stop| std::thread::spawn(move || fetch_everything_on_foot(stop)));
+    all.into_iter().for_each(|it| it.join().unwrap());
+}
+
+/// The stops at which something lies that is nowhere else.
+const OWN_PRIZES: [Stop; 3] = [Stop::Glasshouse, Stop::Camp, Stop::Pit];
+
+impl Game {
+    /// Hands over what only this stop has.
+    fn fetch_the_prize(&mut self) {
+        let world = self.0.world_mut();
+        let mut rich = world.query::<(&Rich, &Pos)>();
+        let prize = rich.iter(world).find(|(it, _)| it.kind == RichKind::Prize);
+        let at = prize.expect("nothing there").1.tile;
+        let ground = world.resource::<Ground>();
+        let beside = [Vec2::NEG_X, Vec2::Y, Vec2::X, Vec2::NEG_Y]
+            .into_iter()
+            .find(|side| ground.is_open((at + side).floor().as_ivec2(), false))
+            .unwrap();
+        self.put(at + beside, 0.0, false);
+        self.work(at, 4.0);
+        self.wait(2.0);
+    }
+}
+
+#[test]
+fn each_prize_is_at_its_stop_once() {
+    for stop in OWN_PRIZES {
+        let mut game = Game::at_a_new_stop(stop);
+        game.clear_the_deck();
+        let kind = FOUND.into_iter().find(|kind| kind.only_at() == Some(stop));
+        let has_it = |game: &mut Game| match kind {
+            Some(kind) => game.run().has_found(kind),
+            None => game.run().has_made(Recipe::PitLamp),
+        };
+        assert!(!has_it(&mut game), "{stop:?}");
+        assert!(kind.is_none_or(|kind| !game.run().still_out_there().contains(&kind)));
+        game.fetch_the_prize();
+        assert!(has_it(&mut game), "{stop:?}");
+        // The second time there is only a little scrap in it.
+        game.run().journey = Journey::Leg {
+            to: stop,
+            left: 9.0,
+        };
+        game.0.world_mut().resource_mut::<Ground>().stop = None;
+        game.wait_until(20.0, |game| game.run().is_docked());
+        let world = game.0.world_mut();
+        let mut rich = world.query::<&Rich>();
+        let yields = rich.iter(world).filter(|it| it.kind == RichKind::Prize);
+        assert!(
+            yields
+                .flat_map(|it| &it.yields)
+                .all(|it| *it == Loot::Scrap)
+        );
+    }
+}
+
+/// What the warmth does within a second at a place outside.
+fn felt_at(game: &mut Game, tile: Vec2) -> f32 {
+    game.run().me.warmth = 50.0;
+    game.put(tile, 0.0, false);
+    game.wait(1.0);
+    game.run().me.warmth - 50.0
+}
+
+#[test]
+fn behind_the_glass_it_is_warm_by_day_and_they_sleep() {
+    // In the aisle of the house at the back.
+    let aisle = Vec2::new(18.5, -1.5);
+    let arrive = |hour: f32| {
+        let mut game = Game::begin(KeyCode::Digit2);
+        game.skip_lessons();
+        let mut run = game.run();
+        (run.trips, run.hour) = (5, hour);
+        run.rival = Rival::new(run.legacy).resting();
+        run.fire = Fire::burning(90.0);
+        run.journey = Journey::Leg {
+            to: Stop::Glasshouse,
+            left: 12.0,
+        };
+        game.wait_until(30.0, |game| game.run().is_docked());
+        game
+    };
+    let mut day = arrive(12.0);
+    assert!(asleep(&mut day) >= 5);
+    assert!(felt_at(&mut day, aisle) > 2.5);
+    assert!(felt_at(&mut day, Vec2::new(8.5, 8.0)) < -1.0, "outside");
+    // It does not wake them that the sun goes down.
+    day.run().hour = 17.9;
+    assert!(felt_at(&mut day, aisle) < -1.0);
+    assert!(asleep(&mut day) >= 5);
+    let mut night = arrive(22.0);
+    assert_eq!(asleep(&mut night), 0);
+    assert!(felt_at(&mut night, aisle) < -1.0);
+}
+
+#[test]
+fn whoever_walks_in_the_light_of_the_tower_gets_through_their_rows() {
+    let mut game = Game::at_a_new_stop(Stop::Camp);
+    let in_line = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut strangers = world.query::<&Stranger>();
+        strangers.iter(world).filter(|it| !it.is_awake()).count()
+    };
+    let light = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut beams = world.query_filtered::<&Pos, With<crate::spots::Beam>>();
+        beams.single(world).unwrap().tile
+    };
+    let all = in_line(&mut game);
+    assert!(all >= 16, "{all} of them");
+    game.wait_until(20.0, |game| light(game).x < 8.6);
+    // Once round the whole yard.
+    for _ in 0..80 {
+        let at = light(&mut game);
+        game.put(at, 0.0, false);
+        game.wait(0.5);
+        let from = light(&mut game);
+        for (other, _) in game.strangers_outside() {
+            // They get in each other's way, but nobody is left within reach of whoever is in it.
+            assert!(other.distance(from) > 2.0, "{other} in {from}");
+        }
+    }
+    assert_eq!(in_line(&mut game), all, "nobody has noticed");
+    // Without it they do.
+    let away = game.strangers_outside();
+    let from = light(&mut game);
+    let (other, _) = away
+        .into_iter()
+        .max_by(|(a, _), (b, _)| a.distance(from).total_cmp(&b.distance(from)))
+        .unwrap();
+    game.put(other + Vec2::new(-1.2, 0.0), 0.0, false);
+    game.wait(0.5);
+    assert!(in_line(&mut game) < all);
+}
+
+#[test]
+fn a_fire_basket_takes_a_coal_and_warms_whoever_stands_there() {
+    let mut game = Game::at_a_new_stop(Stop::Pit);
+    game.clear_the_deck();
+    game.run().tries.is_unhurt = false;
+    let first = Vec2::new(12.5, 5.5);
+    assert!(
+        felt_at(&mut game, first + Vec2::X) > 4.0,
+        "it burns already"
+    );
+    let second = game.fixture(Action::Brazier);
+    let beside = second + Vec2::Y;
+    assert!(felt_at(&mut game, beside) < -0.5);
+    game.run().coal = 5;
+    game.work(second, 1.0);
+    assert!(felt_at(&mut game, beside) < -0.5, "only out of the bag");
+    game.run().me.bag = vec![Loot::Wood, Loot::Coal, Loot::Coal];
+    game.put(beside, 0.0, false);
+    game.work(second, 3.0);
+    assert_eq!(game.run().me.bag, [Loot::Wood, Loot::Coal], "one piece");
+    assert!(felt_at(&mut game, beside) > 4.0);
+    game.wait(50.0);
+    assert!(felt_at(&mut game, beside) < -0.5, "it has burnt down");
 }

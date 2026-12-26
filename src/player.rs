@@ -115,6 +115,7 @@ impl Player {
 }
 
 const OWN_LIGHT: f32 = 0.42;
+const OWN_RADIUS: f32 = 104.0;
 const DASH_SECONDS: f32 = 0.17;
 const DASH_SPEED: f32 = 13.0;
 const DASH_RESTS: f32 = 0.75;
@@ -143,7 +144,7 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
             Soft,
             Glow {
                 color: Vec3::new(1.0, 0.82, 0.58),
-                radius: 104.0,
+                radius: OWN_RADIUS,
                 power: OWN_LIGHT,
                 flicker: 0.05,
                 lift: 18.0,
@@ -156,10 +157,15 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
 }
 
 /// Aboard, the player's own light only shows where the lamps are out.
-pub fn dim_own_light(mood: Res<Mood>, player: Single<(&Player, &Pos, &mut Glow)>) {
+pub fn dim_own_light(mood: Res<Mood>, run: Res<Run>, player: Single<(&Player, &Pos, &mut Glow)>) {
     let (player, at, mut glow) = player.into_inner();
     let lamps = mood.lamps[car_at(at.tile.y).min(CARS - 1)];
-    glow.power = OWN_LIGHT * if player.aboard { 1.0 - lamps } else { 1.0 };
+    let (power, radius) = match run.has_made(Recipe::PitLamp) {
+        true => (0.95, 185.0),
+        false => (OWN_LIGHT, OWN_RADIUS),
+    };
+    glow.radius = radius;
+    glow.power = power * if player.aboard { 1.0 - lamps } else { 1.0 };
 }
 
 /// Takes the hands off whatever the last step was about.

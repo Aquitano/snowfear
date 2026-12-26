@@ -10,6 +10,7 @@ pub mod icons;
 mod leftovers;
 pub mod models;
 pub mod palette;
+mod pit;
 pub mod raster;
 mod spots;
 mod station;
@@ -24,11 +25,12 @@ use bevy::{prelude::*, sprite::Anchor, sprite::SpriteAlphaMode};
 use crate::{
     arms::{Gun, Part as Fitting},
     fire::{Heat, Notch},
+    flare::FEARED,
     intro, iso,
     relief::Footprints,
     room::RIME,
     run::Run,
-    stops::{self, Stop, paint_ground},
+    stops::{self, Land, Stop, paint_ground},
     train::{Compartment, FIXTURES, FOUND, FURNITURE, Kind},
     upgrades::{LEVELS, Upgrade},
     wardrobe::Skin,
@@ -43,6 +45,7 @@ use icons::Icon;
 use models::*;
 use palette::*;
 use raster::{Model, Ramp, blend, clouds, ground, mix, noise, tone};
+pub use spots::PLANTS;
 pub use tunnel::{HALF as TUNNEL_HALF, PIECE as TUNNEL_PIECE};
 pub use wilds::{CONTAINER_HALF, WIRE_PIECES};
 
@@ -155,6 +158,28 @@ pub enum Look {
     IceHole,
     Seat,
     BellTower,
+    PlantBed {
+        seed: u8,
+        green: bool,
+    },
+    /// The roof of a glasshouse of so many tiles.
+    GlassRoof(u8),
+    GlassBell,
+    LemonTree,
+    LampCase,
+    Searchlight,
+    /// The pit from outside, with its mouth.
+    Hill,
+    PitProps {
+        along_x: bool,
+    },
+    FireBasket,
+    BurningBasket(u8),
+    MineCart,
+    MinersChest,
+    PitLamp,
+    /// The round patch that a searchlight throws on the ground.
+    LightPatch,
     Sign,
     Wall {
         ruin: Ruin,
@@ -295,8 +320,9 @@ pub enum Look {
     Plan(Planned),
     /// The bar on its way through the air, towards one of eight directions.
     Slash(u8),
-    /// The same snow every time, with something different in the middle.
-    Snowfield(u8),
+    /// The same snow every time, with something different in the middle: what the land is like, and a
+    /// sheet of ice or an old turning place in some of them.
+    Snowfield(Land, u8),
     Track,
     Platform,
     StopGround(Stop),
@@ -367,6 +393,10 @@ pub enum Ruin {
     /// The side of a passenger car.
     Coach,
     Log,
+    /// Iron and panes. One sees through it.
+    Glass,
+    /// Rock behind timber.
+    Gallery,
     Station,
 }
 
@@ -409,7 +439,13 @@ impl Art {
     /// Pictures without anything on them, for tests.
     #[cfg(test)]
     pub fn blank() -> Self {
-        let flat = [Look::Track, Look::Platform, Look::Dot, Look::Streak];
+        let flat = [
+            Look::Track,
+            Look::Platform,
+            Look::Dot,
+            Look::Streak,
+            Look::LightPatch,
+        ];
         let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
         let crew = Skin::ALL
             .into_iter()
@@ -422,7 +458,7 @@ impl Art {
             .chain(crew)
             .chain(creatures)
             .chain(flat)
-            .chain((0..SNOWFIELDS).map(Look::Snowfield))
+            .chain(snowfields())
             .chain(seeded)
             .chain((0..3).map(Look::IceCrack))
             .chain([Look::IceHole])
@@ -627,6 +663,17 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::ShipMast, spots::ship_mast()),
         (Look::Seat, spots::seat()),
         (Look::BellTower, spots::bell_tower()),
+        (Look::GlassBell, spots::glass_bell()),
+        (Look::LemonTree, spots::lemon_tree()),
+        (Look::LampCase, spots::lamp_case()),
+        (Look::Searchlight, spots::searchlight()),
+        (Look::Hill, pit::hill()),
+        (Look::PitProps { along_x: true }, pit::props(true)),
+        (Look::PitProps { along_x: false }, pit::props(false)),
+        (Look::FireBasket, pit::basket(None)),
+        (Look::MineCart, pit::cart()),
+        (Look::MinersChest, pit::chest()),
+        (Look::PitLamp, pit::lamp()),
         (Look::CoalSack, sack(COAL)),
         (Look::ScrapSack, sack(IRON)),
         (Look::Planks, planks(3)),
@@ -691,6 +738,19 @@ fn all_models() -> Vec<(Look, Model)> {
                 hull::closed_car(number, lit),
             ));
         }
+    }
+    for flame in 0..3 {
+        let look = Look::BurningBasket(flame);
+        models.push((look, pit::basket(Some(flame))));
+    }
+    for seed in 0..PLANTS {
+        for green in [false, true] {
+            let look = Look::PlantBed { seed, green };
+            models.push((look, spots::plant_bed(seed, green)));
+        }
+    }
+    for tiles in stops::GLASS_ROOFS.map(|(_, [first, last])| (last - first + 1) as u8) {
+        models.push((Look::GlassRoof(tiles), halts::glass_roof(tiles)));
     }
     models.extend((0..TREES).map(|seed| (Look::Tree(seed), wilds::tree(seed))));
     for paint in 0..3 {
@@ -947,9 +1007,12 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         let image = images.add(image);
         let id = image.id();
         let paint = match look {
-            Look::Dot | Look::Streak | Look::Puff(_) | Look::Gust(_) | Look::Slash(_) => {
-                Paint::Haze
-            }
+            Look::Dot
+            | Look::Streak
+            | Look::Puff(_)
+            | Look::Gust(_)
+            | Look::Slash(_)
+            | Look::LightPatch => Paint::Haze,
             _ => Paint::Solid,
         };
         pictures.insert(
@@ -978,11 +1041,13 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         footprints.insert(id, walls.footprint());
     }
     let chunk = GROUND_CHUNK * 16.0;
-    for kind in 0..SNOWFIELDS {
-        add(
-            Look::Snowfield(kind),
-            ground(chunk, chunk, |x, y| Some(snow(x, y, kind))),
-        );
+    for look in snowfields() {
+        if let Look::Snowfield(land, kind) = look {
+            add(
+                look,
+                ground(chunk, chunk, |x, y| Some(snow(x, y, land, kind))),
+            );
+        }
     }
     add(Look::Track, ground(TRACK_WIDTH, chunk, track));
     add(Look::Platform, stops::paint_platform());
@@ -1002,6 +1067,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     }
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
     add(Look::Streak, streak());
+    add(Look::LightPatch, spots::light_patch(FEARED));
     for gun in Gun::ALL {
         add(Look::Gun(gun), arsenal::gun(gun));
     }
@@ -1089,8 +1155,58 @@ fn dirty(ramp: &Ramp, level: f32, share: f32) -> u32 {
     mix(tone(&SNOW, level), tone(ramp, level), share)
 }
 
+fn snowfields() -> impl Iterator<Item = Look> {
+    [Land::Woods, Land::Works, Land::Waste]
+        .into_iter()
+        .flat_map(|land| (0..SNOWFIELDS).map(move |kind| Look::Snowfield(land, kind)))
+}
+
+/// What the land leaves on its snow. At the edge of a chunk there is nothing of it, because the next one
+/// may lie in another land.
+fn trace_of(land: Land, x: f32, y: f32, level: f32) -> Option<u32> {
+    let side = GROUND_CHUNK * 16.0;
+    let from_edge = x.min(y).min(side - x).min(side - y);
+    let share = (from_edge / 56.0).min(1.0);
+    let grit = noise(x as i32, y as i32);
+    let patch = patches(64.0, 32.0, 14, x, y) * 0.6 + patches(16.0, 16.0, 15, x, y) * 0.4;
+    match land {
+        // Needles, and what is rotting under them.
+        Land::Woods => {
+            let is_needle = grit > 0.955 && patch > 0.4;
+            let is_dark = patch * share > 0.56;
+            match (is_needle && share > 0.3, is_dark) {
+                (true, _) => Some(tone(&NEEDLES, 2.2)),
+                (_, true) => Some(dirty(&NEEDLES, level + 0.6, (patch * share - 0.54) * 5.0)),
+                _ => None,
+            }
+        }
+        // Soot out of a hundred chimneys, and sleepers that nobody has laid.
+        Land::Works => {
+            let row = (x - 150.0).rem_euclid(9.0);
+            let is_stack = (150.0..186.0).contains(&x) && (70.0..92.0).contains(&y);
+            if is_stack && row < 5.5 && patch < 0.62 {
+                let edge = if row < 1.0 { 0.9 } else { 0.0 };
+                return Some(tone(&DARK_WOOD, 1.2 + edge + grit * 0.6));
+            }
+            let soot = (patch - 0.3) * 1.7 * share;
+            (soot > 0.12).then(|| dirty(&SOOT, level - 0.1, soot + (grit - 0.5) * 0.25))
+        }
+        // The wind has combed it.
+        Land::Waste => {
+            let bend = patches(64.0, 64.0, 16, x, y) * 40.0;
+            let ridge = ((x * 0.35 + y + bend) / 11.0).fract();
+            let crest = match ridge {
+                ..0.16 => 0.85,
+                0.16..0.42 => -0.75,
+                _ => 0.0,
+            };
+            (crest != 0.0 && patch > 0.36).then(|| tone(&SNOW, level + crest * share))
+        }
+    }
+}
+
 /// Open ground. Kind 1 has a sheet of ice in it, kind 2 an old turning place.
-fn snow(x: f32, y: f32, kind: u8) -> u32 {
+fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
     let level = snow_level(x, y);
     let grit = noise(x as i32, y as i32) - 0.5;
     let dirt = patches(64.0, 32.0, 7, x, y) * 0.62
@@ -1118,6 +1234,9 @@ fn snow(x: f32, y: f32, kind: u8) -> u32 {
         if away < 46.0 {
             return dirty(&SOIL, level - 0.5 + grit * 0.6, (46.0 - away) / 24.0);
         }
+    }
+    if let Some(trace) = trace_of(land, x, y, level) {
+        return trace;
     }
     if dirt > 0.64 {
         return dirty(&SOIL, level - 0.3 + grit * 0.7, (dirt - 0.62) * 9.0);

@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     arms::{Gun, Held, Item, Part},
+    country::weather,
     fire::Fire,
     goal::{Page, Wish},
     haunt::{Haunt, Intruder},
@@ -396,6 +397,8 @@ pub struct Run {
     pub is_draughty: bool,
     /// How far those have got who come to a train that stands for too long.
     pub visitors: Visitors,
+    /// How much it snows on this ride and at the stop behind it, as `Motion::storm`.
+    pub weather: f32,
     /// What has happened at the place that is on no map.
     pub station: Station,
     /// Everybody rests, and time runs faster.
@@ -472,6 +475,7 @@ impl Run {
             is_lied_to: false,
             is_draughty: false,
             visitors: Visitors::default(),
+            weather: 0.0,
             station: Station::default(),
             is_resting: false,
             resting: 0,
@@ -1130,9 +1134,12 @@ impl Run {
     pub fn still_out_there(&self) -> Vec<Kind> {
         FOUND
             .into_iter()
-            .filter(|kind| !self.unpacked.contains(kind))
-            .filter(|kind| self.belongings.iter().all(|thing| thing.kind != *kind))
+            .filter(|kind| kind.only_at().is_none() && !self.has_found(*kind))
             .collect()
+    }
+
+    pub fn has_found(&self, kind: Kind) -> bool {
+        self.unpacked.contains(&kind) || self.belongings.iter().any(|thing| thing.kind == kind)
     }
 
     /// Whether the player already knows their things well enough to destroy one.
@@ -1177,6 +1184,7 @@ impl Run {
         if matches!(self.journey, Journey::Docked(_)) {
             self.finish_trip();
         }
+        self.weather = weather(&mut self.rng, to, self.trips);
         self.journey = Journey::Leg {
             to,
             left: LEG_SECONDS,

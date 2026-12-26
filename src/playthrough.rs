@@ -2632,6 +2632,12 @@ impl Bot {
             .map(|(tile, _)| tile)
     }
 
+    /// A blow in the wrong moment makes it miss the door, so it lets go and tries again.
+    fn go_through(&mut self) {
+        self.game.frame();
+        self.game.keys().press(KeyCode::Space);
+    }
+
     fn outside(&mut self) {
         let at = self.game.place();
         let door = Vec2::new(4.8, 7.4);
@@ -2658,7 +2664,7 @@ impl Bot {
             if at.distance(door) > 0.6 {
                 self.walk_to(door);
             } else {
-                self.game.keys().press(KeyCode::Space);
+                self.go_through();
             }
             return;
         };
@@ -2717,6 +2723,15 @@ impl Bot {
         let run = self.game.run();
         let has_fuel = run.holds(Loot::Coal) > 0 || !run.is_burning() && run.holds(Loot::Wood) > 0;
         let wants = if run.is_docked() { 30.0 } else { 26.0 };
+        // Nobody gets warm with somebody on their back, and that one cannot stand the fire.
+        if run.me.rider.is_some() && run.fire.fuel > 8.0 {
+            let at = self.game.place();
+            self.game.aim(at + (at - stove) * 3.0);
+            if at.distance(by_the_stove) > 0.4 {
+                self.walk_to(by_the_stove);
+            }
+            return true;
+        }
         if run.me.is_wounded && run.is_burning() || has_fuel && run.fire.fuel < wants {
             self.work_on(stove, by_the_stove);
             return true;
@@ -2765,8 +2780,12 @@ impl Bot {
     fn note(&mut self, what: &str) {
         let (since, run) = (self.since, self.game.run());
         let line = format!(
-            "{since:5.0} s  {what:9} stop {}  out {}  warmth {:3.0}  fuel {:3.0}  coal {:2} wood {:2} scrap {:2} rounds {:3}  {:?} visitors {:?}",
+            "{since:5.0} s  {what:9} stop {} {}  out {}  warmth {:3.0}  fuel {:3.0}  coal {:2} wood {:2} scrap {:2} rounds {:3}  {:?} visitors {:?}  strangers took {:3.0}",
             run.trips,
+            match run.journey {
+                Journey::Docked(stop) => stop.name(),
+                _ => "on the way",
+            },
             self.trips_out,
             run.me.warmth,
             run.fire.fuel,
@@ -2776,6 +2795,7 @@ impl Bot {
             run.rounds,
             run.me.gun().map(|held| held.gun),
             run.visitors.near,
+            run.me.tolls[Toll::Strangers as usize],
         );
         self.report.push(line);
     }
@@ -2839,7 +2859,7 @@ impl Bot {
             if self.game.place().distance(door) > 0.6 {
                 self.walk_to(door);
             } else {
-                self.game.keys().press(KeyCode::Space);
+                self.go_through();
             }
         } else {
             let mut run = self.game.run();
@@ -3194,39 +3214,44 @@ fn how_the_bands_fare() {
     }
 }
 
-/// `cargo test bots -- --ignored --nocapture` shows how rounds go.
+/// `cargo test how_the_bots -- --ignored --nocapture` shows how rounds go.
 #[test]
 #[ignore = "a report to read, not a check"]
 fn how_the_bots_fare() {
-    let all: Vec<u64> = (0..8).collect();
+    const CAREFUL: u64 = 28;
+    const STAY: u64 = 4;
+    const STOPS: u32 = 5;
+    let careful = (0..CAREFUL).map(|seed| (seed, false));
+    let all: Vec<(u64, bool)> = careful.chain((0..STAY).map(|seed| (seed, true))).collect();
+    let mut there = 0;
     // The computer has other things to do as well.
     for some in all.chunks(4) {
         let threads: Vec<_> = some
             .iter()
-            .map(|index| (index / 2, index % 2 == 1))
-            .map(|(seed, stays)| {
+            .map(|&(seed, stays)| {
                 std::thread::spawn(move || {
                     let mut bot = Bot::new(seed, stays);
-                    let seconds = bot.play(5, 900.0);
+                    let seconds = bot.play(STOPS, 900.0);
                     let run = bot.game.run();
                     let who = if stays { "stays" } else { "careful" };
                     let end = format!("{} stops, {:?}", run.trips, run.ending);
-                    let last = bot.report.len().saturating_sub(12);
-                    let report = bot.report[last..].join("\n");
+                    let report = bot.report.join("\n");
                     println!("== {who} {seed}: {seconds:4.0} s, {end}\n{report}");
+                    !stays && run.trips >= STOPS
                 })
             })
             .collect();
         for thread in threads {
-            thread.join().unwrap();
+            there += u32::from(thread.join().unwrap());
         }
     }
+    println!("== {there} of {CAREFUL} careful ones reached {STOPS} stops");
 }
 
 /// Somebody who thinks a little gets through five stops, on most seeds.
 #[test]
 fn a_careful_player_gets_through_five_stops() {
-    let rounds = [0, 1, 2].map(|seed| {
+    let rounds = [0, 1, 2, 3, 4].map(|seed| {
         std::thread::spawn(move || {
             let mut bot = Bot::new(seed, false);
             bot.play(5, 1800.0);
@@ -3235,7 +3260,7 @@ fn a_careful_player_gets_through_five_stops() {
     });
     let stops = rounds.map(|round| round.join().unwrap());
     assert!(
-        stops.iter().filter(|trips| **trips >= 5).count() >= 2,
+        stops.iter().filter(|trips| **trips >= 5).count() >= 3,
         "{stops:?}"
     );
 }
@@ -3325,7 +3350,7 @@ fn what_the_cars_eat() {
     let threads: Vec<_> = (0..4)
         .map(|cars| {
             std::thread::spawn(move || {
-                for seed in 0..3 {
+                for seed in 0..6 {
                     let mut bot = Bot::new(seed, false);
                     bot.cars = cars;
                     let seconds = bot.play(6, 900.0);
