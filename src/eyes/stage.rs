@@ -882,37 +882,30 @@ pub(super) fn set_up(
                 };
                 let place = place.with_scale(place.scale * size);
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
-                // From outside these belong to the hull.
-                if let Look::CarShell(room) = look
-                    && is_inside
-                    && !ground.is_open_side(car)
-                {
-                    let mut door = place;
-                    if ground.is_door_open {
-                        door.translation += in_space(PUSHED / 16.0, 0.0);
-                    }
-                    let parts = [(Look::NearSide(room), place), (Look::SideDoor, door)];
-                    for (key, (part, place)) in (1..).zip(parts) {
-                        if let Some(solid) = stage.solid_of(part, false) {
-                            copies.show(&mut hands, (entity, key), solid, place, coat);
-                        } else {
-                            is_set_up &= !stage.want(part);
+                let parts = match look {
+                    // From outside these belong to the hull.
+                    Look::CarShell(room) if is_inside && !ground.is_open_side(car) => {
+                        let mut door = place;
+                        if ground.is_door_open {
+                            door.translation += in_space(PUSHED / 16.0, 0.0);
                         }
+                        [
+                            Some((Look::NearSide(room), place)),
+                            Some((Look::SideDoor, door)),
+                        ]
                     }
-                }
-                let Look::StopGround(stop) = look else {
-                    continue;
+                    Look::StopGround(stop) => [Some((Look::Roofs(stop), place)), None],
+                    _ => [None, None],
                 };
-                let roofs = Look::Roofs(stop);
                 // From outside the hill lies over it, and is lower at its foot.
-                if stop == Stop::Pit && !is_in_the_pit(&own, &ground) {
-                    is_set_up &= !stage.want(roofs);
-                    continue;
-                }
-                if let Some(solid) = stage.solid_of(roofs, false) {
-                    copies.show(&mut hands, (entity, 1), solid, place, coat);
-                } else {
-                    is_set_up &= !stage.want(roofs);
+                let is_covered =
+                    look == Look::StopGround(Stop::Pit) && !is_in_the_pit(&own, &ground);
+                for (key, (part, place)) in (1..).zip(parts.into_iter().flatten()) {
+                    match stage.solid_of(part, false) {
+                        Some(_) if is_covered => {}
+                        Some(solid) => copies.show(&mut hands, (entity, key), solid, place, coat),
+                        None => is_set_up &= !stage.want(part),
+                    }
                 }
             }
         }
