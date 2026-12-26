@@ -13,7 +13,7 @@ use crate::{
     cold::Exposure,
     controls::{Fingers, read_hands},
     dread::{Face, spawn_face},
-    effects::Banner,
+    effects::{Banner, Fades, Say},
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
     furnish::{What, walkable_near},
@@ -27,7 +27,7 @@ use crate::{
     learn::Recipe,
     legacy::Legacy,
     loot::{Chance, Drop, Rich, RichKind},
-    lying_fire::LyingFire,
+    lying_fire::{LyingFire, OfTheFire},
     menu::{Menu, MenuKind},
     mouse::Aim,
     player::Player,
@@ -862,8 +862,8 @@ fn a_fire_that_lies_only_warms_the_needle_and_breaks_when_it_is_struck() {
     game.put(fire + Vec2::X * 1.2, 0.0, false);
     game.press(MouseButton::Right, 0.3);
     let world = game.0.world_mut();
-    let mut fires = world.query_filtered::<(), With<LyingFire>>();
-    assert!(fires.iter(world).next().is_none());
+    let mut fires = world.query_filtered::<(), Or<(With<LyingFire>, With<OfTheFire>)>>();
+    assert!(fires.iter(world).next().is_none(), "nor its light");
     let ground = world.resource::<Ground>();
     let cell = fire.floor().as_ivec2();
     assert!(ground.is_open(cell, false), "nothing stands there any more");
@@ -1348,6 +1348,47 @@ fn the_cold_thing_shows_itself_to_whoever_looks() {
             .iter(world)
             .all(|at| at.tile.distance(around) < 3.0)
     );
+
+    // Now and then all of it gleams for a moment.
+    let frames = 480;
+    let mut lit = 0;
+    for _ in 0..frames {
+        game.frame();
+        let world = game.0.world_mut();
+        let mut gleams = world.query_filtered::<&Pos, With<Fades>>();
+        lit += usize::from(gleams.iter(world).any(|at| at.tile.distance(around) < 0.5));
+    }
+    assert!((30..frames / 3).contains(&lit), "{lit} of {frames}");
+}
+
+#[test]
+fn whoever_does_not_find_the_cold_thing_is_told_which_one_it_is() {
+    let mut game = Game::at_the_halt();
+    let cost = Kind::Cactus.make().cost;
+    let thing = game.run().settle(Kind::Cactus, Place::new(3, 6), cost).id;
+    game.run().intruder = Some(Intruder::Posing {
+        haunt: Haunt::Cold { thing },
+        tunnels: 0,
+        stolen: Stolen::default(),
+    });
+    let mut said = Vec::new();
+    for tick in 0..18 {
+        game.run().me.warmth = 90.0 - 2.0 * tick as f32;
+        for _ in 0..3 {
+            game.frame();
+            let says = game.0.world().resource::<Messages<Say>>();
+            said.extend(
+                says.iter_current_update_messages()
+                    .map(|it| it.line.clone()),
+            );
+        }
+    }
+    said.retain(|line| line.contains("takes the warmth"));
+    let wanted = [
+        "The pipes are hot. Something in here takes the warmth.",
+        "The cactus takes the warmth.",
+    ];
+    assert_eq!(said, wanted);
 }
 
 /// Somebody stands where nobody can get to them, and three want to.

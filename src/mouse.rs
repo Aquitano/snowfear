@@ -26,6 +26,7 @@ use crate::{
     menu::Menu,
     own::Own,
     player::Player,
+    room::Item,
     run::{Run, Screen},
     steps::run_steps,
     strangers::Stranger,
@@ -40,6 +41,14 @@ const SNAPS: f32 = 27.0;
 const MARK: Color = Color::srgb(1.0, 0.95, 0.78);
 /// The stove before the first coal, when its line comes and goes.
 const CALLS: Color = Color::srgb(1.9, 1.0, 0.35);
+/// The line around a copy, while it slips.
+const SLIPS: Color = Color::srgb(0.45, 0.95, 1.25);
+/// How close somebody has to be to see that, in tiles, and the seconds of looking until the first time,
+/// from one time to the next, and for which it lasts.
+const SLIPS_WITHIN: f32 = 2.0;
+const SLIPS_AFTER: f32 = 0.9;
+const SLIPS_EVERY: f32 = 2.8;
+const SLIPS_FOR: f32 = 0.24;
 
 /// Where the pointer is in the picture of the world, in parts of a pixel. It goes to the other
 /// computer like this, so both reckon with the same place.
@@ -288,6 +297,11 @@ fn resize_cursor(
     }
 }
 
+/// Whether the line does not lie on a copy right now, for somebody who has looked at it for so long.
+fn slips(looked_for: f32) -> bool {
+    looked_for >= SLIPS_AFTER && (looked_for - SLIPS_AFTER) % SLIPS_EVERY < SLIPS_FOR
+}
+
 fn mark(
     time: Res<Time<Real>>,
     own: Res<Own>,
@@ -296,8 +310,10 @@ fn mark(
     screen: Res<State<Screen>>,
     menu: Res<Menu>,
     actions: Query<(Entity, &Action)>,
+    items: Query<&Item>,
     mut images: ResMut<Assets<Image>>,
     mut outlines: Local<HashMap<AssetId<Image>, Handle<Image>>>,
+    mut looked_for: Local<f32>,
     marked: Query<(&Sprite, &Anchor, &Transform, &Pos), Without<Mark>>,
     mark: Single<
         (
@@ -314,6 +330,15 @@ fn mark(
     let (mut sprite, mut anchor, mut transform, mut pos, mut visibility, mut mesh) =
         mark.into_inner();
     let is_shown = *screen.get() == Screen::Playing && !menu.is_open();
+    // Only the line moves and never the copy itself. The rules ask where a thing is drawn, and this is
+    // seen on one computer only.
+    let is_looking = own.target.is_pointed_at && own.target.at.distance(own.tile) < SLIPS_WITHIN;
+    let item = own.target.entity.and_then(|entity| items.get(entity).ok());
+    *looked_for = match item.is_some_and(|item| item.fake) && is_looking && is_shown {
+        true => *looked_for + time.delta_secs(),
+        false => 0.0,
+    };
+    let slips = slips(*looked_for);
     let calls = run.awaits_first_coal() && !opening.is_on();
     let stove = || {
         let mut stoves = actions
@@ -352,13 +377,88 @@ fn mark(
         };
     }
     let glows = 0.5 + 0.5 * (time.elapsed_secs() * 3.5).sin();
-    let color = if calls { MARK.mix(&CALLS, glows) } else { MARK };
+    let color = match (calls, slips) {
+        (true, _) => MARK.mix(&CALLS, glows),
+        (_, true) => SLIPS,
+        _ => MARK,
+    };
     if sprite.color != color {
         sprite.color = color;
     }
     *anchor = *source_anchor;
     *pos = *source_pos;
-    let target = place.translation + Vec3::Z * 0.01;
+    let aside = if slips {
+        Vec3::new(2.0, 1.0, 0.0)
+    } else {
+        Vec3::ZERO
+    };
+    let target = place.translation + aside + Vec3::Z * 0.01;
     set_place(&mut transform, mesh.as_mut(), target);
     visibility.set_if_neq(Visibility::Inherited);
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    use bevy::time::TimeUpdateStrategy;
+
+    use super::*;
+    use crate::{interact::Target, legacy::Legacy, train::Kind};
+
+    /// In how many of the frames of ten seconds the line does not lie on a thing at which somebody looks.
+    fn slips_seen(fake: bool, from: f32, is_pointed_at: bool) -> usize {
+        const FRAMES: usize = 600;
+        let mut app = App::new();
+        let frame = Duration::from_secs_f32(10.0 / FRAMES as f32);
+        app.add_plugins(MinimalPlugins)
+            .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
+            .insert_resource(Run::new(1, Legacy::default()))
+            .insert_resource(State::new(Screen::Playing))
+            .init_resource::<Opening>()
+            .init_resource::<Menu>()
+            .init_resource::<Assets<Image>>()
+            .add_systems(Update, mark);
+        let picture = raster::image(1, 1, vec![255; 4]);
+        let image = app.world_mut().resource_mut::<Assets<Image>>().add(picture);
+        let id = 7;
+        let kind = Kind::Chair;
+        let at = Pos::new(2.5, 4.5, FLOOR);
+        let place = Transform::from_xyz(40.0, 30.0, 200.0);
+        let thing = (
+            Item { id, kind, fake },
+            Sprite::from_image(image),
+            at,
+            place,
+        );
+        let entity = Some(app.world_mut().spawn(thing).id());
+        let line = (Mark, Sprite::default(), at, Visibility::Hidden);
+        let line = app.world_mut().spawn(line).id();
+        app.insert_resource(Own {
+            tile: at.tile + Vec2::X * from,
+            target: Target {
+                entity,
+                at: at.tile,
+                is_pointed_at,
+                ..default()
+            },
+            ..default()
+        });
+        let mut slips = 0;
+        for _ in 0..FRAMES {
+            app.update();
+            let line = app.world().get::<Transform>(line).unwrap().translation;
+            slips += usize::from(line.xy() != place.translation.xy());
+        }
+        slips
+    }
+
+    #[test]
+    fn only_the_line_around_a_copy_slips_and_only_from_close_by() {
+        let seen = slips_seen(true, 1.2, true);
+        assert!((10..100).contains(&seen), "{seen} of 600");
+        assert_eq!(slips_seen(false, 1.2, true), 0, "one's own thing");
+        assert_eq!(slips_seen(true, 2.5, true), 0, "from farther away");
+        assert_eq!(slips_seen(true, 1.2, false), 0, "only stands beside it");
+    }
 }

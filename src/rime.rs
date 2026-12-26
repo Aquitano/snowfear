@@ -6,13 +6,13 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look, models::FLOOR},
     cold::Exposure,
-    effects::{Cloud, Particle, Say, Settles, speck},
+    effects::{Cloud, Particle, Say, Settles, flash, speck},
     fire::Heat,
     haunt::Haunt,
     iso::{Layer, Nudge, Pos},
     own::Own,
     room::{Shown, When},
-    run::Run,
+    run::{Belonging, Run},
     sound::{Cue, CueAt},
     train::{CARS, Compartment, TRAIN_WIDTH, car_at, car_start},
 };
@@ -26,6 +26,9 @@ const SPREADS: f32 = 2.1;
 const TICKS_EVERY: f32 = 2.0;
 /// Ticks until somebody says it.
 const SPEAKS_AFTER: u32 = 8;
+/// Seconds from one gleam of the frost to the next, and how long each takes.
+const GLEAMS_EVERY: f32 = 3.6;
+const GLEAMS_FOR: f32 = 0.7;
 
 #[derive(Component)]
 pub struct Crystal;
@@ -36,6 +39,15 @@ pub struct Growth {
     on: Option<(u32, Vec2)>,
     grown: u32,
     next: f32,
+    gleams_in: f32,
+}
+
+/// What draws the warmth, unless somebody carries it.
+fn what_drains(run: &Run) -> Option<&Belonging> {
+    let Some(Haunt::Cold { thing }) = run.haunt() else {
+        return None;
+    };
+    run.belonging(thing).filter(|thing| !thing.is_lifted)
 }
 
 pub fn grow(
@@ -46,22 +58,31 @@ pub fn grow(
     crystals: Query<Entity, With<Crystal>>,
     mut growth: Local<Growth>,
 ) {
-    let on = match run.haunt() {
-        Some(Haunt::Cold { thing }) => run
-            .belonging(thing)
-            .filter(|thing| !thing.is_lifted)
-            .map(|thing| (thing.id, thing.tile())),
-        _ => None,
-    };
+    let on = what_drains(&run).map(|thing| (thing.id, thing.tile()));
     if growth.on != on {
         for crystal in &crystals {
             commands.entity(crystal).despawn();
         }
-        *growth = Growth { on, ..default() };
+        *growth = Growth {
+            on,
+            gleams_in: GLEAMS_EVERY,
+            ..default()
+        };
     }
     let Some((_, middle)) = on else {
         return;
     };
+    growth.gleams_in -= time.delta_secs();
+    if growth.gleams_in <= 0.0 {
+        growth.gleams_in += GLEAMS_EVERY;
+        // Light and no brighter color, since the canvas has nothing brighter than white.
+        let at = Pos {
+            tile: middle,
+            height: FLOOR,
+        };
+        let color = Vec3::new(0.3, 0.7, 1.0);
+        flash(&mut commands, at, color, 90.0, 1.1, GLEAMS_FOR);
+    }
     growth.next -= time.delta_secs();
     if growth.next > 0.0 || growth.grown >= CRYSTALS {
         return;
@@ -117,11 +138,14 @@ pub fn tick(
     let before = std::mem::replace(&mut *last, now);
     if exposure.is_drained && now < before {
         exposure.ticks = exposure.ticks.wrapping_add(1);
-        // Whoever has stood in it for a while would otherwise take it for a broken radiator.
+        // Whoever has stood in it for a while would otherwise take it for a broken radiator. Only the
+        // first time they are left to find it themselves.
         if exposure.ticks.is_multiple_of(SPEAKS_AFTER) {
-            say.write(Say::new(
-                "The pipes are hot. Something in here takes the warmth.",
-            ));
+            let thing = what_drains(&run).filter(|_| exposure.ticks > SPEAKS_AFTER);
+            say.write(Say::new(match thing {
+                Some(thing) => format!("The {} takes the warmth.", thing.kind.make().name),
+                None => "The pipes are hot. Something in here takes the warmth.".into(),
+            }));
         }
         cues.write(CueAt {
             cue: Cue::Ticks,
