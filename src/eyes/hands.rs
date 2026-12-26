@@ -237,6 +237,15 @@ enum Busy {
     Reaches,
 }
 
+impl Arc {
+    /// Where the bar is thrown to by something that does not give way.
+    fn bounces(&self) -> Hold {
+        self.meets
+            .towards(self.drawn, 0.6)
+            .moved(Vec3::new(-2.6, 0.6, 0.0), Vec3::new(0.0, 6.0, 0.0))
+    }
+}
+
 /// The way of the bar through the air: where it is drawn back to, where it meets something, and where it ends.
 struct Arc {
     drawn: Hold,
@@ -263,6 +272,8 @@ const ARCS: [Arc; 2] = [
 const MEETS: f32 = 0.035;
 /// And from there to the end of the arc.
 const THROUGH: f32 = 0.13;
+/// Seconds for which the bar stands still before it is thrown back.
+const KNOCKS: f32 = 0.03;
 /// And back to where the bar rests, unless the button is still down. Then the arm is drawn back on that side.
 const RELAXES: f32 = 0.34;
 /// Seconds before the end of a swing in which the next one already begins if the button is still down, and how
@@ -278,6 +289,8 @@ struct Swing {
     sticks: f32,
     from: Hold,
     is_back: bool,
+    /// What it has met does not give way.
+    bounces: bool,
     /// How much the arm stays drawn back for another blow, 0 to 1.
     stays: f32,
     /// A gun waits for the hand, so the bar goes where it came from.
@@ -292,6 +305,7 @@ impl Default for Swing {
             sticks: 0.0,
             from: RESTS_AT,
             is_back: false,
+            bounces: false,
             stays: 0.0,
             is_short: false,
         }
@@ -327,6 +341,7 @@ impl Swing {
             // An arm that is still on the left strikes on its way back.
             self.is_back = self.from.at.z < 1.0;
             self.is_short = is_short;
+            self.bounces = false;
             self.since = 0.0;
             self.sticks = (freeze as f32 * SECONDS).min(0.15);
         }
@@ -336,12 +351,25 @@ impl Swing {
         self.stays += (f32::from(goes_on) - self.stays) * eased(16.0, dt);
     }
 
+    /// The rules say so in the step of the blow, before the bar is seen to get there.
+    fn bounce(&mut self) {
+        if self.since < 0.1 && !self.bounces {
+            self.bounces = true;
+            self.sticks = self.sticks.max(KNOCKS);
+        }
+    }
+
     fn at(&self) -> Hold {
         let [there, back] = &ARCS;
         let (arc, next) = if self.is_back {
             (back, there)
         } else {
             (there, back)
+        };
+        // After a knock the arm is still on the side it came from.
+        let (ends, next) = match self.bounces {
+            true => (arc.bounces(), arc),
+            false => (arc.ends, next),
         };
         if self.since < MEETS {
             // Faster and faster.
@@ -366,18 +394,21 @@ impl Swing {
         time -= self.sticks;
         if time < THROUGH {
             let share = 1.0 - (1.0 - time / THROUGH).powf(2.4);
-            return arc.meets.towards(arc.ends, share);
+            let rings = match self.bounces {
+                true => (time * 170.0).sin() * (-time * 20.0).exp() * 5.0,
+                false => 0.0,
+            };
+            return (arc.meets.towards(ends, share))
+                .moved(Vec3::ZERO, Vec3::new(rings, rings, 0.0));
         }
         time -= THROUGH;
         if self.is_short {
             let share = (time / LEAVES_IN).min(1.0);
-            return arc.ends.moved(LEAVES * share, Vec3::ZERO);
+            return ends.moved(LEAVES * share, Vec3::ZERO);
         }
         let recovers = SWING_SECONDS - MEETS - THROUGH;
-        let rests = arc.ends.towards(RESTS_AT, part(time, 0.0, RELAXES));
-        let mut ready = arc
-            .ends
-            .towards(next.drawn, part(time, 0.0, recovers * 0.8));
+        let rests = ends.towards(RESTS_AT, part(time, 0.0, RELAXES));
+        let mut ready = ends.towards(next.drawn, part(time, 0.0, recovers * 0.8));
         let begins = recovers - time;
         if begins < BEGINS_EARLY {
             let share = (1.0 - begins / BEGINS_EARLY).min(1.0) * EARLY_SHARE;
@@ -525,6 +556,8 @@ pub struct Sight<'a> {
     pub target: &'a Target,
     pub controls: &'a Controls,
     pub effects: &'a Effects,
+    /// The bar has just met something that does not give way.
+    pub bounces: bool,
     pub skin: Skin,
     pub color: Color,
     pub is_down: bool,
@@ -749,6 +782,9 @@ impl OwnHands {
         let gun = sight.gun().map(|held| held.gun);
         let (freeze, goes_on) = (sight.effects.freeze, sight.goes_on_striking());
         (self.swing).go_on(player.swing, freeze, goes_on, gun.is_some(), dt);
+        if sight.bounces {
+            self.swing.bounce();
+        }
 
         if player.recoil > self.recoil + 0.01
             && let Some(gun) = gun
@@ -1457,6 +1493,22 @@ mod tests {
             }
             assert!(swing.at().at.z < 1.0, "{freeze}: on the wrong side");
         }
+    }
+
+    #[test]
+    fn the_bar_does_not_go_through_what_stops_it() {
+        let mut swing = Swing::default();
+        let mut left = SWING_SECONDS;
+        swing.go_on(left, 0, false, false, SECONDS);
+        swing.bounce();
+        let mut farthest = f32::MAX;
+        while left > 0.0 {
+            farthest = farthest.min(swing.at().at.z);
+            left -= SECONDS;
+            swing.go_on(left, 0, false, false, SECONDS);
+        }
+        let stops_at = ARCS[0].meets.at.z;
+        assert!(farthest > stops_at - 1.0, "{farthest} and not {stops_at}");
     }
 
     #[test]
