@@ -44,7 +44,7 @@ use bevy::{
 };
 
 use super::*;
-use crate::{hud::pointer::read_pointer, turns::Away, upgrades::Upgrade};
+use crate::{art::Look, hud::pointer::read_pointer, turns::Away, upgrades::Upgrade};
 
 /// Processor time of the threads of this process, in microseconds.
 #[derive(Clone, Copy, Default, Debug)]
@@ -423,6 +423,12 @@ impl Game {
         self.keys().release(KeyCode::KeyE);
     }
 
+    fn with_art(&mut self, does: impl FnOnce(&mut Commands, &Art)) {
+        let world = self.0.world_mut();
+        world.resource_scope(|world, art: Mut<Art>| does(&mut world.commands(), &art));
+        world.flush();
+    }
+
     fn drive_to(&mut self, stop: Stop, left: f32) {
         self.run().journey = Journey::Leg { to: stop, left };
     }
@@ -512,7 +518,59 @@ fn fight_at(stop: Stop) {
     game.fight(7.0);
 }
 
-const SCENES: [(&str, Play); 13] = [
+const SCENES: [(&str, Play); 14] = [
+    ("particles", || {
+        let mut game = Game::whole_and_late(1);
+        game.drive_to(Stop::Halt, 3.0);
+        game.go_on_until(30.0, |game| game.run().is_docked());
+        game.go_on(1.0);
+        game.put(Vec2::new(5.5, 6.0), 0.0, false);
+        game.go_on(1.0);
+        let at = Pos::new(6.5, 6.5, 0.0);
+        let near = crate::iso::Layer::NearSide;
+        watch();
+        for what in ["the first splinters and blood", "the second time"] {
+            note(what);
+            game.with_art(|commands, art| {
+                crate::effects::spray(commands, art, at, near, Color::srgb(0.5, 0.35, 0.2), 30);
+                crate::effects::chunks(commands, art, at, near, Color::srgb(0.4, 0.3, 0.2), 20);
+                crate::effects::ring(commands, art, at, near, Color::srgb(0.8, 0.85, 0.9), 2.0);
+                crate::blood::bleed(commands, art, at, crate::ground::Side::Snow);
+            });
+            game.go_on(1.5);
+        }
+        note("forty stains thin out");
+        game.with_art(|commands, art| {
+            for index in 0..40 {
+                let (sprite, anchor) = art.sprite(Look::Dot);
+                let aside = Vec2::from_angle(index as f32) * 1.5;
+                commands.spawn((
+                    crate::InRun,
+                    sprite,
+                    anchor,
+                    crate::effects::Vanishes::after(2.4 + index as f32 * 0.01),
+                    Pos::at(at.tile + aside, 0.0),
+                    crate::iso::Layer::Ground,
+                ));
+            }
+        });
+        game.go_on(2.4);
+        note("six fires throw sparks");
+        game.with_art(|commands, _| {
+            for index in 0..6 {
+                let aside = Vec2::from_angle(index as f32) * 2.0;
+                let at = Pos::at(at.tile + aside, 0.0);
+                commands.spawn((
+                    crate::InRun,
+                    crate::traces::Embers,
+                    at,
+                    near,
+                    Visibility::default(),
+                ));
+            }
+        });
+        game.go_on(3.0);
+    }),
     ("title", || {
         let mut game = Game::whole();
         game.wait(1.0);

@@ -271,7 +271,9 @@ pub fn throw_sparks(
     *next = 0.14;
     let seed = time.elapsed_secs() * 37.0;
     let mut spark = |pos: Pos, layer: Layer, spin: f32, particle: Particle| {
-        let hot = Color::srgb(1.0, 0.62 + spin.sin() * 0.25, 0.25);
+        // Each new colour is a new material for the graphics card, so there are only these four.
+        let glow = (spin.sin() * 2.0).round() / 2.0;
+        let hot = Color::srgb(1.0, 0.62 + glow * 0.25, 0.25);
         commands.spawn((speck(&art, hot, 1.0), particle, pos, layer, Nudge(1.0)));
     };
     for (index, (pos, layer, visible)) in fires.iter().enumerate() {
