@@ -1667,7 +1667,7 @@ pub fn spawn_stop(
             .insert((AtStop, spots::Sleeper::default()));
     }
     if run.trips == SHOWS_FLARES_AT {
-        lie_in_the_light(commands, art, offset);
+        lie_in_the_light(commands, art, stop, offset);
         return (blocked, cover);
     }
     let mut crowd = crowd(&mut run.rng, run.trips);
@@ -1744,7 +1744,6 @@ fn stand_for_roll_call(
 /// The second stop shows what a flare is good for before anybody has one: somebody has left one
 /// burning, and what stands around it does not come closer.
 pub const SHOWS_FLARES_AT: u32 = 1;
-const FLARE_AT: Vec2 = Vec2::new(8.5, 6.6);
 const FLARE_LASTS: f32 = 75.0;
 const AROUND_THE_FLARE: [(Breed, Vec2); 3] = [
     (Breed::Walker, Vec2::new(5.2, -2.6)),
@@ -1752,8 +1751,17 @@ const AROUND_THE_FLARE: [(Breed, Vec2); 3] = [
     (Breed::Crawler, Vec2::new(1.0, 5.6)),
 ];
 
-fn lie_in_the_light(commands: &mut Commands, art: &Art, offset: f32) {
-    let middle = FLARE_AT + Vec2::Y * offset;
+/// Where it burns.
+fn flare_at(stop: Stop) -> Vec2 {
+    match stop {
+        // In front of the hill.
+        Stop::Pit => Vec2::new(7.5, 10.9),
+        _ => Vec2::new(8.5, 6.6),
+    }
+}
+
+fn lie_in_the_light(commands: &mut Commands, art: &Art, stop: Stop, offset: f32) {
+    let middle = flare_at(stop) + Vec2::Y * offset;
     light_flare(commands, art, middle, Side::Snow, FLARE_LASTS);
     commands.spawn((
         AtStop,
@@ -1785,10 +1793,10 @@ mod tests {
         // The journey begins at the Halt, so it is never the second stop.
         for stop in Stop::ALL.into_iter().filter(|stop| *stop != Stop::Halt) {
             let map = Map::of(stop);
-            let beside = AROUND_THE_FLARE.map(|(_, from)| FLARE_AT + from);
-            for at in beside.into_iter().chain([FLARE_AT]) {
+            let beside = AROUND_THE_FLARE.map(|(_, from)| flare_at(stop) + from);
+            for at in beside.into_iter().chain([flare_at(stop)]) {
                 let cell = at.floor().as_ivec2() - MAP_CORNER;
-                let is_closed = |symbol: u8| b"T#I".contains(&symbol);
+                let is_closed = |symbol: u8| b"T#IX".contains(&symbol);
                 let mut there = map.cells().filter(|(other, _)| *other == cell);
                 assert!(!there.any(|(_, it)| is_closed(it)), "{stop:?} at {cell}");
             }

@@ -1894,7 +1894,7 @@ fn whoever_presses_anything_at_the_places_with_a_prize_stays_in_the_same_world()
             app.insert_resource(Always(stop));
         }
         let mut random = Random::new(Group::meet(seed, 6, 6, computers));
-        random.play(75);
+        random.play(120);
         assert_eq!(random.players(), vec![count; count], "{stop:?}");
         assert!(random.compared(count) > 400, "{stop:?}");
         assert!(random.seen.stops > 0, "{stop:?}: {:?}", random.seen);

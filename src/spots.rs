@@ -704,7 +704,7 @@ pub fn cut_the_hill_open(
             if at.tile.y > entrance.0 {
                 entrance = (at.tile.y, basket.0);
             }
-            let flame = (time.elapsed_secs() * 7.0) as u8 % 3;
+            let flame = ((time.elapsed_secs() * 7.0) as u32 % 3) as u8;
             let look = match basket.0 > 0.0 {
                 true => Look::BurningBasket(flame),
                 false => Look::FireBasket,

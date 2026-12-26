@@ -521,7 +521,7 @@ pub fn pick_target(
             let is_behind_a_wall = match action {
                 // A fallen friend or a dropped case can be right against the far side of a wall.
                 Action::Mate(_) | Action::Works(Works::Case) => !ground.is_clear(pos.tile, at.tile),
-                Action::Rich | Action::Mains | Action::Works(_) => {
+                Action::Rich | Action::Mains | Action::Brazier | Action::Works(_) => {
                     ground.is_walled_off(pos.tile, at.tile)
                 }
                 _ => false,
