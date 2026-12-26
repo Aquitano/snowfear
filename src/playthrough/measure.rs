@@ -17,7 +17,7 @@
 
 use std::{
     cell::{Cell, RefCell},
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     fmt::Write as _,
     fs,
     sync::{
@@ -39,6 +39,7 @@ use bevy::{
         settings::RenderCreation,
         view::screenshot::{Screenshot, ScreenshotCaptured},
     },
+    sprite::Anchor,
     tasks::block_on,
     winit::WinitPlugin,
 };
@@ -95,6 +96,10 @@ struct Watch {
     walls: Vec<f64>,
     /// What each frame has been spent on, if the spans of Bevy are in.
     splits: Vec<BTreeMap<&'static str, f64>>,
+    /// How many materials Bevy has to make for each frame.
+    materials: Vec<usize>,
+    /// What each material of the last frame looks like.
+    looks: HashSet<String>,
     /// What happens from which frame on.
     notes: Vec<(usize, &'static str)>,
 }
@@ -165,8 +170,17 @@ pub fn update(app: &mut App) {
     }
     let spent = Spent::now().since(before);
     let split = std::mem::take(&mut *SPLIT.lock().unwrap());
+    // Bevy makes one for each sprite that differs in any of this, and forgets it when nobody has it.
+    let world = app.world_mut();
+    let mut sprites = world.query::<(&Sprite, &Anchor)>();
+    let looks: HashSet<String> = sprites
+        .iter(world)
+        .map(|(sprite, anchor)| format!("{sprite:?} {anchor:?}"))
+        .collect();
     WATCH.with_borrow_mut(|watch| {
         let watch = watch.as_mut().unwrap();
+        watch.materials.push(looks.difference(&watch.looks).count());
+        watch.looks = looks;
         watch.frames.push(spent);
         watch.walls.push(wall);
         watch.splits.push(split);
@@ -803,6 +817,10 @@ fn costs_of_a_frame() {
             names.map(|name| (*name, least(name))).collect()
         };
         writeln!(slowest, "\n{name}").unwrap();
+        // Everything is new in the first frame.
+        let made = &first.materials[1..];
+        let (sum, most) = (made.iter().sum::<usize>(), made.iter().max().unwrap());
+        writeln!(slowest, "  {sum} new materials, at most {most} in a frame").unwrap();
         // What begins can cost most in its first frames.
         for (from, what) in &first.notes {
             let begins = game
@@ -810,7 +828,18 @@ fn costs_of_a_frame() {
                 .skip(*from)
                 .take(3)
                 .fold(0.0, |a, b| f64::max(a, *b));
-            writeln!(slowest, "  {what}: {begins:.0} at first").unwrap();
+            let made = first
+                .materials
+                .iter()
+                .skip(*from)
+                .take(3)
+                .max()
+                .unwrap_or(&0);
+            writeln!(
+                slowest,
+                "  {what}: {begins:.0} and {made} new materials at first"
+            )
+            .unwrap();
         }
         let mut order: Vec<usize> = (0..frames).collect();
         order.sort_by(|a, b| game[*b].total_cmp(&game[*a]));
