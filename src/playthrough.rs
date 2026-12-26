@@ -3088,7 +3088,7 @@ fn how_the_bots_fare() {
 /// Somebody who thinks a little gets through five stops, on most seeds.
 #[test]
 fn a_careful_player_gets_through_five_stops() {
-    let rounds = [0, 1, 2].map(|seed| {
+    let rounds = [0, 1, 2, 3, 4].map(|seed| {
         std::thread::spawn(move || {
             let mut bot = Bot::new(seed, false);
             bot.play(5, 1800.0);
@@ -3097,7 +3097,7 @@ fn a_careful_player_gets_through_five_stops() {
     });
     let stops = rounds.map(|round| round.join().unwrap());
     assert!(
-        stops.iter().filter(|trips| **trips >= 5).count() >= 2,
+        stops.iter().filter(|trips| **trips >= 5).count() >= 3,
         "{stops:?}"
     );
 }
@@ -3187,7 +3187,7 @@ fn what_the_cars_eat() {
     let threads: Vec<_> = (0..4)
         .map(|cars| {
             std::thread::spawn(move || {
-                for seed in 0..3 {
+                for seed in 0..6 {
                     let mut bot = Bot::new(seed, false);
                     bot.cars = cars;
                     let seconds = bot.play(6, 900.0);

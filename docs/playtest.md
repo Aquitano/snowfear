@@ -90,21 +90,21 @@ Whoever stays at a stop gets visitors, at the first one too. The clock runs from
 - Driving off throws off whoever hangs on outside. Those who are inside stay.
 - A train that stands dead between two stops gets them as well, after about 30 s and only through the windows. Not on the first ride.
 
-A bot that works carefully in the first car alone reached five stops in 25 of 28 rounds, in 8 to 10 minutes, and left each stop before the first call. One that never left the first stop was dead after 584 to 640 s in four of four. A bot goes straight to every heap, so people are slower. `cargo test how_the_bots -- --ignored --nocapture` prints rounds again.
+A bot that works carefully in the first car alone reached five stops in 24 of 28 rounds, in 9 to 12 minutes, and left nearly every stop before the first call. The same bot got 26 of 28 before there were the last three places. Three of the four rounds ended on the frozen lake and one in Camp 12. One that never left the first stop was dead after 502 to 615 s in four of four. A bot goes straight to every heap, so people are slower. `cargo test how_the_bots -- --ignored --nocapture` prints rounds again.
 
 ## Coal
 
 | Warm cars behind the first | A ride | 100 s at a stop | A full stove lasts on a ride | The careful bot after six stops |
 | --- | --- | --- | --- | --- |
-| 0 | 2.3 coal | 2.0 | 50 s | Six of six, with 6 to 17 coal left |
-| 1 | 2.8 | 2.4 | 42 s | Five of six, with 0 to 4 left |
-| 2 | 3.3 | 2.8 | 36 s | Three of six. The others ran out of coal or froze |
+| 0 | 2.3 coal | 2.0 | 50 s | Three of six, with 2 to 16 coal left. The others died outside with 7 to 13 coal in the stores |
+| 1 | 2.8 | 2.4 | 42 s | Five of six, with 5 to 17 left |
+| 2 | 3.3 | 2.8 | 36 s | Four of six, with 1 to 6 left. The others ran out of fuel |
 | 3 | 3.7 | 3.2 | 31 s | Two of six, with next to nothing left |
 | 3 with the better boiler | 3.0 | 2.6 | 85 s | Not played |
 
 At 0.3 for each car nobody of six got through with two of them.
 
-The bot goes out twice at each stop, takes any way it is offered, never switches a car off, leaves the crates in the cars alone and burns wood only once the fire is out. People can do all of that better. The halt, the cold store and the yard have 10 to 22 coal, the weather post and the timber camp 1 to 4, but the timber camp has more than 100 wood, and three of those are one coal. `cargo test cars_eat -- --ignored --nocapture` prints all of it.
+The bot goes out twice at each stop, takes any way it is offered, never switches a car off, leaves the crates in the cars alone and burns wood only once the fire is out. People can do all of that better. The halt, the cold store and the yard have 10 to 22 coal, Pit 4 has 13 to 30, all of it further than 14 tiles from the door, the glasshouse 3 to 7, the weather post and the timber camp 1 to 4, but the timber camp has more than 100 wood, and three of those are one coal. `cargo test cars_eat -- --ignored --nocapture` prints all of it.
 
 ## Stops with something of their own
 
