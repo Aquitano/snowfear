@@ -170,7 +170,7 @@ fn lay_out_frames(app: &mut App) {
             hud::show_panels,
             hud::write_readouts,
             hud::jump,
-            hud::offer_prompts,
+            (hud::offer_prompts, hud::toil::show_toil).chain(),
             hud::pointer::light_caps,
             hud::fill_bars,
             hud::hearth::draw_hearth,

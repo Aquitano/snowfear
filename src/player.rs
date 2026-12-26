@@ -75,7 +75,7 @@ pub struct Player {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Dash {
-    way: Vec2,
+    pub way: Vec2,
     left: f32,
 }
 

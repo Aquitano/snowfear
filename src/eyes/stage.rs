@@ -24,8 +24,10 @@ use crate::{
     art::{Art, Look, figures::Half, raster::Shell, shells::shell_of},
     body::{Above, Stance},
     effects::Cloud,
+    feed::Flying,
     furnish::Ghost,
     iso::{Layer, Nudge, Pos},
+    loot::Drop,
     mouse::Marked,
     own::Own,
     relief::{dot_of, haze_of},
@@ -586,7 +588,13 @@ type Traits = (
     Option<&'static Bullet>,
     Has<Ghost>,
     Has<Stranger>,
+    Option<&'static Drop>,
+    Has<Flying>,
 );
+
+/// What one picks up flies to the hip, and that is below the picture. So on the last part of its way it is seen
+/// this much higher, in pixels.
+const TO_THE_EYES: f32 = 13.0;
 
 fn set_up(
     clock: Res<Clock>,
@@ -641,7 +649,9 @@ fn set_up(
         return;
     };
     for (entity, sprite, pos, layer, visibility, transform, traits) in &sprites {
-        let (nudge, is_late, is_roof, shown, tag, cloud, bullet, is_ghost, is_stranger) = traits;
+        let (nudge, is_late, is_roof, shown, tag, cloud, bullet, is_ghost, is_stranger, ..) =
+            traits;
+        let (.., drop, is_thrown) = traits;
         // From above one looks into the cars and houses from one side, and here from everywhere.
         let is_there = match shown.map(|shown| shown.when) {
             Some(When::InsideThisCarOrBehind) => is_inside,
@@ -659,7 +669,13 @@ fn set_up(
         };
         // From above nobody minds that the lamps hang before one's nose.
         let hangs = if look == Look::HangingLamp { 5.0 } else { 0.0 };
-        let height = pos.height + ride.lift(*layer, is_late) + lies + hangs;
+        let is_picked_up = drop.is_some_and(|it| it.flies_to() == Some(own.player.who));
+        let nears = match is_picked_up {
+            true => (1.8 - pos.tile.distance(own.tile)).clamp(0.0, 1.3) / 1.3,
+            false => 0.0,
+        };
+        let height =
+            pos.height + ride.lift(*layer, is_late) + lies + hangs + nears * nears * TO_THE_EYES;
         let at = in_space(pos.tile, height);
         let away = at.distance(gaze.eyes);
         let color = sprite.color.to_linear();
@@ -763,7 +779,12 @@ fn set_up(
                     kind,
                     is_wall: is_wall(look),
                 };
-                let place = Transform::from_translation(at);
+                // Right before the eyes a piece of coal would hide the stove it is for.
+                let size = match is_thrown || is_picked_up {
+                    true => (away * 0.45).clamp(0.25, 1.0),
+                    false => 1.0,
+                };
+                let place = Transform::from_translation(at).with_scale(Vec3::splat(size));
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
                 let Look::StopGround(stop) = look else {
                     continue;

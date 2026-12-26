@@ -662,6 +662,28 @@ fn light_of_the_room(place: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
     return light;
 }
 
+// The light line around what would be used, and a dark one around that, or it would not show on the snow.
+fn marks_beside(here: Spot, pixel: vec2<i32>, size: vec2<f32>) -> vec2<f32> {
+    if here.kind == MARKED || here.kind == HANDS {
+        return vec2<f32>(0.0);
+    }
+    let last = vec2<i32>(size) - 1;
+    for (var away = 1; away <= 3; away++) {
+        for (var i = 0; i < 4; i++) {
+            let side = select(vec2<i32>(away, 0), vec2<i32>(0, away), i > 1) * select(-1, 1, i % 2 == 1);
+            let texel = textureLoad(canvas, clamp(pixel + side, vec2<i32>(0), last), 0);
+            // What hangs flat on a wall is as far away as the wall itself.
+            let is_marked = texel.b < 0.0 && texel.r >= 0.0 && texel.a > 0.0;
+            // The fire in the stove belongs to it.
+            let is_part = here.kind == GLOWS && here.far < texel.a + 8.0;
+            if is_marked && !is_part && (here.far == 0.0 || here.far > texel.a - 1.5) {
+                return select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), away < 3);
+            }
+        }
+    }
+    return vec2<f32>(0.0);
+}
+
 fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(canvas));
     let pixel = vec2<i32>(floor(uv * size));
@@ -685,7 +707,6 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
 
     // Lines are drawn on whatever is behind.
     var line = 0.0;
-    var mark = 0.0;
     for (var i = 0; i < 4; i++) {
         let other = beside[i];
         if other.far == 0.0 || other.kind == HAZE || other.kind == GLOWS || here.kind == HAZE {
@@ -695,9 +716,6 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         // The hands are small and close, and drawn in the same way.
         let steps = select(vec2<f32>(1.2, 1.4), vec2<f32>(0.25), other.kind == HANDS);
         let is_nearer = here.far == 0.0 || (other.far < here.far - steps.x && before > steps.y + other.far * 0.012);
-        if other.kind == MARKED && here.kind != MARKED && (is_nearer || here.far > other.far) {
-            mark = 1.0;
-        }
         if !is_nearer {
             continue;
         }
@@ -787,7 +805,8 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             color += source.color.rgb * source.halo.y * glare * glare * glare * 0.8;
         }
     }
-    color = mix(color, MARK, mark);
+    let rim = marks_beside(here, pixel, size);
+    color = mix(mix(color, LINE, rim.y * 0.8), MARK, rim.x);
     let grey = dot(color, vec3<f32>(0.3, 0.5, 0.2));
     color = max(mix(vec3<f32>(grey), color, 1.08), vec3<f32>(0.0));
     return felt(color, uv, flat_pixel);
