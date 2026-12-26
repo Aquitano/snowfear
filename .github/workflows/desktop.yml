@@ -1,6 +1,6 @@
-# The game for Windows and for a Mac, for friends without a compiler. Every tag that starts with v
+# The game for Windows and for a Mac, for people without a compiler. Every tag that starts with v
 # becomes a release with both files. Two people can only play together with files of the same release.
-# A tag like v1.2.3 also reaches the games that the friends have already: docs/updates.md.
+# A tag like v1.2.3 also reaches the games that people have already: docs/updates.md.
 name: desktop
 on:
   push:
@@ -94,20 +94,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    steps:
-      - uses: actions/download-artifact@v8
-        with: { pattern: "{windows,mac}", merge-multiple: true, path: out }
-      - run: gh release create "$GITHUB_REF_NAME" out/*.zip --verify-tag --generate-notes
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-  # Where the games of the friends look for it. It needs no login, so nothing of this repository but the
-  # files goes there. Is skipped until docs/updates.md has been followed.
-  offer:
-    needs: release
-    runs-on: ubuntu-latest
     # One after the other, so that each sees what the one before has published.
-    concurrency: { group: offer, cancel-in-progress: false }
+    concurrency: { group: release, cancel-in-progress: false }
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -115,35 +103,27 @@ jobs:
         with: { pattern: "version-*", merge-multiple: true }
       - uses: actions/download-artifact@v8
         with: { pattern: "{windows,mac}", merge-multiple: true, path: out }
-      - name: Offer it to the friends
+      - name: Sign it and publish it
         shell: bash
         env:
-          RELEASES: Aquitano/snowfear-releases
-          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
         run: |
-          if [ -z "$GH_TOKEN" ] && [ -z "$UPDATE_KEY" ]; then
-            echo "::notice::Not offered as an update, because the secrets are not set up: docs/updates.md"
-            exit
-          fi
-          if [ -z "$GH_TOKEN" ] || [ -z "$UPDATE_KEY" ]; then
-            echo "::error::One of the secrets RELEASES_TOKEN and UPDATE_KEY is missing: docs/updates.md"
-            exit 1
-          fi
           # Both games have to be the same, or those who play together could not.
           diff version-windows.txt version-mac.txt
           read -r version build < version-windows.txt
           if [ "$version" = none ]; then
-            echo "::notice::Not offered as an update, because $GITHUB_REF_NAME is not like v1.2.3"
+            gh release create "$GITHUB_REF_NAME" out/*.zip --verify-tag --generate-notes --prerelease
+            echo "::notice::No game is offered this one, because $GITHUB_REF_NAME is not like v1.2.3"
             exit
           fi
-          # The latest one must never become an older one, for example when this job runs again.
-          highest=$(gh release list --repo "$RELEASES" --exclude-drafts --limit 1000 --json tagName \
+          # The latest one must never become an older one.
+          highest=$(gh release list --exclude-drafts --exclude-pre-releases --limit 1000 --json tagName \
             --jq '.[].tagName' | sed 's/^v//' | sort -V | tail -n 1)
           if [ -n "$highest" ] && [ "$(printf '%s\n' "$highest" "$version" | sort -V | tail -n 1)" = "$highest" ]; then
-            echo "::error::Not offered, because $highest is out already and $version is not newer"
+            echo "::error::Not released, because $highest is out already and $version is not newer"
             exit 1
           fi
-          .github/offer.sh "$version" "$build" out "https://github.com/$RELEASES/releases/download/v$version"
-          gh release create "v$version" out/* --repo "$RELEASES" --latest \
-            --title "Snowfear $version" --notes "Snowfear $version for Windows and for Macs with Apple chips."
+          .github/offer.sh "$version" "$build" out "https://github.com/$GH_REPO/releases/download/$GITHUB_REF_NAME"
+          gh release create "$GITHUB_REF_NAME" out/* --verify-tag --generate-notes --latest

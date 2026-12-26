@@ -33,7 +33,7 @@ struct Lighting {
     // Number of lights, seconds, number of figures, low warmth warning.
     count: vec4<f32>,
     lights: array<Light, 24>,
-    figures: array<Figure, 6>,
+    figures: array<Figure, 12>,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> lighting: Lighting;

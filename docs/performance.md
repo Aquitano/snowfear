@@ -1,6 +1,6 @@
-# Performance, the night of round 6
+# Performance
 
-What Thomas said: it mostly ran very well, but there were drops, when upgrading something and whenever another program on his computer was busy.
+Before v0.4.0 the picture sometimes stopped for a moment, when somebody built something and whenever another program on the computer was busy. This is how that was measured and what changed.
 
 ## How it is measured
 `src/playthrough/measure.rs` plays the whole game without a window, always in the same way: the same country, the same people, the same keys. It only builds with `--features measure`, so nobody else pays for it.
@@ -9,13 +9,13 @@ What Thomas said: it mostly ran very well, but there were drops, when upgrading 
     cargo test --profile measure --features measure late_frames -- --ignored --nocapture
 
 - `costs_of` counts processor time and not the clock, takes the smallest number of several plays for each frame, and hands everything that is drawn to a graphics card that does nothing. `SPLIT=1` says which systems the time goes to.
-- `late_frames` counts the clock, with `LOAD=8` threads beside it that never rest. That is the other program on his computer.
+- `late_frames` counts the clock, with `LOAD=8` threads beside it that never rest. They stand for the other program.
 - `pictures_of` saves the same moments of each scene, for a comparison pixel by pixel. It needs `CARD=1`.
 
-With two plays the average comes out the same within 5 %. The 99th percentile and the worst frame need `TIMES=5`, because this machine is a shared one and sometimes stops for some milliseconds.
+With two plays the average comes out the same within 5 %. The 99th percentile and the worst frame need `TIMES=5`, because the machine it was measured on is shared and sometimes stops for some milliseconds.
 
 ## Before and after
-Milliseconds of processor time for each frame, all threads together, `TIMES=5`. Before is v0.3.0. The scenes with a star need what was built this night, so there it is `proto/merged` at 3c6cae8 without these changes. After is the same with them.
+Milliseconds of processor time for each frame, all threads together, `TIMES=5`. Before is v0.3.0. The scenes with a star need what is new in v0.4.0, so there it is commit 3c6cae8 without these changes. After is the same with them.
 
 | scene | average | 99th percentile | worst | average is faster by |
 | --- | ---: | ---: | ---: | ---: |
@@ -36,7 +36,7 @@ Milliseconds of processor time for each frame, all threads together, `TIMES=5`. 
 A frame has 16.7 at 60 pictures a second. More of the time is on the main thread now, because it does what was spread over four others before. The render thread works beside it.
 
 ## What each change brought
-Average of a frame in microseconds, `TIMES=2`, in the order of the commits. This was measured before the content of the night was in.
+Average of a frame in microseconds, `TIMES=2`, in the order of the commits. This was measured before the new content of v0.4.0 was in.
 
 | change | title | fight | what it was |
 | --- | ---: | ---: | --- |
@@ -74,7 +74,7 @@ The single longest frames did not get shorter under that load, about 90 to 430 m
 Nothing was changed in them. In software the light pass takes about two thirds of all drawing in a fight outside, and about half of all drawing is the search for shadows of the sun and the moon. Those are rough numbers from a busy machine, and a real graphics card divides its time differently. Whoever wants to save something there starts with `open_way` for the beam in `src/light.wesl`.
 
 ## Tried and taken out again
-- One material for many sprites (bindless): drawing itself only takes 0.3 ms, and it is a risk on graphics cards that nobody here can test.
+- One material for many sprites (bindless): drawing itself only takes 0.3 ms, and it could fail on graphics cards that we have not tested.
 - Drawing without a thread of its own: the same processor time, but then both parts come one after the other.
 - Drawing the plates and the noise in them with cheaper arithmetic: no difference.
 
@@ -93,6 +93,6 @@ Two things look or behave differently. A crate that is half broken stays half br
 - A ride still copies the whole map of heights in every frame, about 1 ms.
 
 ## Least sure about
-- `src/steady.rs`: nobody has run it on Windows or a Mac yet. If something is wrong there, take `SteadyPlugin` and `one_thread_for_frames` out of `src/main.rs`, and everything else stays.
+- `src/steady.rs`: its effect on Windows and macOS is not measured. If something is wrong there, take `SteadyPlugin` and `one_thread_for_frames` out of `src/main.rs`, and everything else stays.
 - `arrange_belongings` in `src/room.rs`: what decides how a thing in the train looks has to be in `Fit`. If somebody adds something and forgets that, the thing keeps its old look until it changes in another way.
 - The map of heights in `src/relief.rs` is the largest change. A test compares it with one that is drawn anew.
