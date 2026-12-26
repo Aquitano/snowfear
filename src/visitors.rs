@@ -21,7 +21,7 @@ use crate::{
     sky::daylight,
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
-    stops::{AtStop, Stop, bounds},
+    stops::{AtStop, Land, Stop, bounds},
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, Visit, new_stranger, spawn_stranger, spend},
     train::{Kind, WINDOWS, car_start},
     view::is_out_of_the_picture,
@@ -42,6 +42,8 @@ const BY_A_HOT_FIRE: f32 = 0.75;
 /// Seconds that one blow against a truck or a jammed door brings them closer.
 const NOISE: f32 = 3.0;
 const MOST_AT_ONCE: usize = 12;
+pub const SOUND_LIMIT: f32 = 8.0;
+const SOUND_SETTLES: f32 = 0.8;
 /// From here on something as heavy as a brute may be among them.
 const BRUTES_FROM: u32 = 5;
 /// Tiles from the door at which they stand and look.
@@ -72,6 +74,8 @@ pub struct Visitors {
     has_arrived: bool,
     /// Blows that were heard far away since the last step.
     pub noise: u32,
+    /// Short-lived sound pressure for the Works pencil route.
+    pub sound: f32,
     was_loud: bool,
     waves: u32,
     next_wave: f32,
@@ -87,6 +91,14 @@ impl Visitors {
             Near::OnTheRoof => (Near::AtTheWindows, 3.0 * STEP),
             Near::AtTheWindows => (Near::Inside, 4.0 * STEP),
             Near::Inside => (Near::Inside, self.next_wave),
+        }
+    }
+
+    pub fn sound_band(&self) -> &'static str {
+        match self.sound {
+            0.0..=3.0 => "quiet",
+            ..=6.0 => "warning",
+            _ => "alarm",
         }
     }
 }
@@ -181,6 +193,8 @@ pub fn come(
         return;
     }
     let noise = std::mem::take(&mut run.visitors.noise);
+    let is_works = matches!(run.journey, Journey::Docked(stop) if stop.land() == Land::Works);
+    run.visitors.sound = (run.visitors.sound - SOUND_SETTLES * time.delta_secs()).max(0.0);
     if noise > 0 && !run.visitors.was_loud {
         run.visitors.was_loud = true;
         say.write(Say::new("That was loud."));
@@ -190,6 +204,12 @@ pub fn come(
         run.visitors.clock -= run.first_call() * (run.is_far_from_them() - 1.0);
     }
     let hurry = run.draws_visitors();
+    let noise = if is_works { noise * 2 } else { noise };
+    if is_works && run.visitors.sound >= SOUND_LIMIT && run.visitors.near < Near::Inside {
+        run.visitors.sound = 0.0;
+        run.call_visitors();
+        say.write(Say::new("The works heard that."));
+    }
     run.visitors.clock += time.delta_secs() * hurry + NOISE * noise as f32;
     let first_call = match is_dead_on_the_line {
         true => ON_THE_LINE,
@@ -310,6 +330,21 @@ pub fn come(
             run.visitors.waves += 1;
             run.visitors.next_wave = since + if is_first { STEP } else { WAVE };
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sound_pressure_has_three_readable_bands() {
+        let mut visitors = Visitors::default();
+        assert_eq!(visitors.sound_band(), "quiet");
+        visitors.sound = 4.0;
+        assert_eq!(visitors.sound_band(), "warning");
+        visitors.sound = SOUND_LIMIT;
+        assert_eq!(visitors.sound_band(), "alarm");
     }
 }
 

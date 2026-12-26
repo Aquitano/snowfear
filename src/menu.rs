@@ -439,7 +439,15 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .map(|fork| {
                 let arrives = run.hour + hours_to(fork.stop, run.hour);
                 let cold = degrees(fork.stop, run.trips + 1, arrives);
-                plain(format!("{}  {cold}°", fork.stop.name()), fork.hint())
+                plain(
+                    format!("{}  {cold}°  {}", fork.stop.name(), fork.stop.land().name()),
+                    format!(
+                        "{} {} Pencil way: {}",
+                        fork.hint(),
+                        fork.land_hint(),
+                        fork.rule().objective()
+                    ),
+                )
             })
             .collect(),
         MenuKind::Learn => run

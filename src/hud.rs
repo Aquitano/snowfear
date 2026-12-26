@@ -44,8 +44,10 @@ use crate::{
     own::Own,
     rival::Phase,
     run::{Ending, Journey, Run, SLOTS, Screen, Toll},
+    stops::Land,
     train::car_at,
     view::{WorldCamera, zoom},
+    visitors::SOUND_LIMIT,
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, SIGHT_SIZE, marker, sight};
@@ -135,6 +137,7 @@ pub enum Readout {
     Bag,
     /// Coal, wood and scrap in the train.
     Store(usize),
+    Sound,
     Goal,
     /// What to do about it now that all pieces are there.
     Ready,
@@ -169,6 +172,7 @@ pub enum Panel {
     Level,
     Bag,
     Stores,
+    Sound,
     Goal,
     Ready,
     Pieces(usize),
@@ -188,6 +192,7 @@ pub enum Panel {
 pub enum Bar {
     Boiler,
     Embers,
+    Sound,
 }
 
 /// Jumps when the number in it goes up.
@@ -591,6 +596,7 @@ pub fn spawn_hud(
             spawn_top(hud, font, pieces, [strip, chase], |left| {
                 spawn_fire(left, font, hearth);
                 spawn_stores(left, font, stores);
+                spawn_sound(left, font);
                 spawn_bag(left, font, bag);
             });
             // High enough to leave what it speaks of in sight.
@@ -1029,6 +1035,22 @@ fn spawn_stores(left: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<Ima
         });
 }
 
+fn spawn_sound(left: &mut ChildSpawnerCommands, font: &Font) {
+    left.spawn((
+        Panel::Sound,
+        Plate::Note.node(),
+        Node {
+            min_width: px(LEFT_WIDTH),
+            padding: UiRect::axes(px(6), px(2)),
+            ..column(2.0)
+        },
+    ))
+    .with_children(|plate| {
+        plate.spawn((Readout::Sound, lettering(font, "", 1.0, DIM)));
+        gauge(plate, Bar::Sound, 4.0, &[0.5, 0.75]);
+    });
+}
+
 /// Outside it takes the place of the stores.
 fn spawn_bag(left: &mut ChildSpawnerCommands, font: &Font, icon: Handle<Image>) {
     left.spawn((Panel::Bag, quiet_plate()))
@@ -1137,6 +1159,11 @@ pub fn show_panels(
             Panel::Stores => {
                 let matter = is_stored || is_coal_short(&run) || is_about_the_stores(&own);
                 own.player.aboard && !is_reading && matter
+            }
+            Panel::Sound => {
+                matches!(run.journey, Journey::Docked(stop) if stop.land() == Land::Works)
+                    && !is_reading
+            }
             }
             // Before the first stop nobody has seen wood or scrap.
             Panel::Goal => {
@@ -1338,6 +1365,14 @@ pub fn write_readouts(
                 format!("{carried} of {room}{slows}")
             }
             Readout::Store(index) => [run.coal, run.wood, run.scrap][index].to_string(),
+            Readout::Sound => {
+                color.set_if_neq(TextColor(match run.visitors.sound_band() {
+                    "quiet" => DIM,
+                    "warning" => ACCENT,
+                    _ => REFUSED,
+                }));
+                format!("SOUND  {}", run.visitors.sound.round())
+            }
             Readout::Level => format!("Level {}", run.level),
             Readout::Goal => run.ticket().map_or(String::new(), |wish| wish.name(&run)),
             Readout::Ready => run
@@ -1599,6 +1634,14 @@ pub fn fill_bars(run: Res<Run>, mut bars: Query<(&Bar, &mut Node, &mut Backgroun
             Bar::Boiler if run.fire.pressure > TOO_HOT => (run.fire.pressure, REFUSED),
             Bar::Boiler => (run.fire.pressure, FIRE),
             Bar::Embers => (run.embers as f32 / run.embers_needed() as f32, EMBERS),
+            Bar::Sound => (
+                run.visitors.sound / SOUND_LIMIT,
+                match run.visitors.sound_band() {
+                    "quiet" => DIM,
+                    "warning" => ACCENT,
+                    _ => REFUSED,
+                },
+            ),
         };
         let width = percent((share.min(1.0) * 100.0).round());
         if node.width != width {

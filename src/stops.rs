@@ -69,6 +69,35 @@ pub enum Land {
     Waste,
 }
 
+impl Land {
+    pub fn name(self) -> &'static str {
+        match self {
+            Land::Woods => "Woods",
+            Land::Works => "Works",
+            Land::Waste => "Waste",
+        }
+    }
+
+    /// What makes this land different on the route page.
+    pub fn route_hint(self) -> &'static str {
+        match self {
+            Land::Woods => "Cover holds the cold back.",
+            Land::Works => "Noise brings visitors sooner.",
+            Land::Waste => "Wind and snow make the open harsher.",
+        }
+    }
+
+    pub fn cold_factor(self) -> f32 {
+        match self {
+            Land::Woods => 0.9,
+            Land::Works => 1.0,
+            // Keep the open country harsher without hitting the global cap before
+            // the normal hardship curve has had a chance to rise.
+            Land::Waste => 1.05,
+        }
+    }
+}
+
 impl Stop {
     pub const ALL: [Stop; 13] = [
         Stop::Halt,

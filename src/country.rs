@@ -6,7 +6,7 @@ use crate::{
     cold::by_night,
     learn::Recipe,
     run::{Loot, Run},
-    stops::Stop,
+    stops::{Land, Stop},
     strangers::{Breed, spend},
     train::DOOR_Y,
 };
@@ -29,7 +29,8 @@ pub fn hardship(trips: u32) -> u32 {
 pub fn chill(stop: Stop, trips: u32) -> f32 {
     match hardship(trips) {
         0 => 1.0,
-        hard => (1.0 + COLDER_EACH * hard as f32 + stop.wind()).min(COLDEST),
+        hard => ((1.0 + COLDER_EACH * hard as f32 + stop.wind()) * stop.land().cold_factor())
+            .min(COLDEST),
     }
 }
 
@@ -43,10 +44,11 @@ pub fn weather(rng: &mut fastrand::Rng, stop: Stop, trips: u32) -> f32 {
     match rng.f32() {
         // The first morning is clear.
         _ if trips == 0 => 0.0,
+        ..0.15 if is_hard && stop.land() == Land::Waste => HEAVY_SNOW,
         ..0.1 if is_hard => HEAVY_SNOW,
         ..0.4 => LIGHT_SNOW,
         // What one loses there has to be seen.
-        _ if is_hard && stop.wind() >= 0.2 => LIGHT_SNOW,
+        _ if is_hard && (stop.wind() >= 0.2 || stop.land() == Land::Waste) => LIGHT_SNOW,
         _ => 0.0,
     }
 }
@@ -128,6 +130,13 @@ mod tests {
         };
         assert!(count(3) > 2 * count(1));
         assert!(count(6) > count(3));
+    }
+
+    #[test]
+    fn the_biomes_change_the_cold_at_the_same_hardship() {
+        let trips = GENTLE_STOPS;
+        assert!(chill(Stop::Timber, trips) < chill(Stop::Yard, trips));
+        assert!(chill(Stop::Yard, trips) < chill(Stop::Post, trips));
     }
 
     #[test]

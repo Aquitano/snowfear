@@ -13,7 +13,7 @@ use crate::{
     rider::Rider,
     rival::Rival,
     station::Station,
-    stops::Stop,
+    stops::{Land, Stop},
     throat::Throat,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
     tryout::Tries,
@@ -92,6 +92,31 @@ pub struct Fork {
     pub has_a_queue: bool,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum RouteRule {
+    Quiet,
+    Covered,
+    Exposed,
+}
+
+impl RouteRule {
+    pub fn for_land(land: Land) -> Self {
+        match land {
+            Land::Works => Self::Quiet,
+            Land::Woods => Self::Covered,
+            Land::Waste => Self::Exposed,
+        }
+    }
+
+    pub fn objective(self) -> &'static str {
+        match self {
+            Self::Quiet => "Keep the sound below the works' alarm.",
+            Self::Covered => "Use the trees to hold the cold back.",
+            Self::Exposed => "Cross the open ground before the snow closes in.",
+        }
+    }
+}
+
 impl Fork {
     /// What people say about it.
     pub fn hint(self) -> &'static str {
@@ -100,6 +125,14 @@ impl Fork {
         } else {
             self.stop.about()
         }
+    }
+
+    pub fn land_hint(self) -> &'static str {
+        self.stop.land().route_hint()
+    }
+
+    pub fn rule(self) -> RouteRule {
+        RouteRule::for_land(self.stop.land())
     }
 }
 
@@ -1216,7 +1249,8 @@ impl Run {
             .filter(|stop| Some(*stop) != here && *stop != Stop::Station)
             .collect();
         self.rng.shuffle(&mut stops);
-        // A round shows new places as long as there are any.
+        // A round shows unseen places first, while keeping two choices on the
+        // page once the route has nearly been exhausted.
         stops.sort_by_key(|stop| self.been.contains(stop));
         let trips = self.trips;
         self.forks = stops
