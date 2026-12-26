@@ -9,7 +9,7 @@ use crate::{
     body::Above,
     journey::Motion,
     player::Player,
-    relief::{COLUMNS_PER_TILE, GHOST},
+    relief::{COLUMNS_PER_TILE, FLOOR_OF},
     ride::{Late, Ride},
 };
 
@@ -145,7 +145,7 @@ pub fn place_sprites(
         set_place(&mut transform, mesh.as_mut(), target);
         if let Some(mut tag) = tag {
             tag.set_if_neq(MeshTag::new(
-                **tag & GHOST | pos.height.max(0.0).round() as u32,
+                **tag & !FLOOR_OF | pos.height.max(0.0).round() as u32,
             ));
         }
     }
