@@ -326,7 +326,7 @@ fn canvas_size(window: UVec2) -> UVec2 {
 /// The share of the way to the pointer that the picture moves outside, and how far at most, in pixels
 /// of the world. It ends at the same place on every screen, because creatures come from beyond it.
 const LEANS: f32 = 0.3;
-const LEANS_UP_TO: Vec2 = Vec2::new(56.0, 32.0);
+pub const LEANS_UP_TO: Vec2 = Vec2::new(56.0, 32.0);
 
 /// How far the picture moves for a pointer that is so many pixels of the world from its middle, in tiles.
 pub fn lean(from_middle: Vec2) -> Vec2 {

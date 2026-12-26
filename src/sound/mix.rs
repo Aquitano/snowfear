@@ -8,15 +8,17 @@ use super::{
     Cue, Level, Speaker,
     library::{Bed, Library, Room, Sound},
 };
-use crate::{art::figures::TWO_STEPS, iso::project, journey::TOP_SPEED, ride::RAIL_LENGTH};
+use crate::{
+    art::figures::TWO_STEPS, iso::project, journey::TOP_SPEED, ride::RAIL_LENGTH, view::LEANS_UP_TO,
+};
 
 /// Between the two bogies of a car, in tiles.
 const BOGIES: f32 = 1.5;
 const HEARING: f32 = 10.0;
 /// Where a stranger reaches for the player, in tiles.
 const ARMS_LENGTH: f32 = 1.05;
-/// Half of a wide picture, in its own pixels. Who is further away cannot be seen.
-const PICTURE: Vec2 = Vec2::new(214.0, 120.0);
+/// Half of a wide picture and how far it leans, in its own pixels. Who is further away cannot be seen.
+const PICTURE: Vec2 = Vec2::new(214.0 + LEANS_UP_TO.x, 120.0 + LEANS_UP_TO.y);
 /// How far away something can lurk, in tiles, and the seconds between two such moments.
 const LURKS_WITHIN: f32 = 18.0;
 const LURKS_EVERY: f32 = 35.0;

@@ -378,8 +378,8 @@ impl Stranger {
         !matches!(self.mood, Mood::Waiting | Mood::Idle(_)) && self.health > 0.0 && !self.watches()
     }
 
-    /// Whether what stands in front of it turns see-through. One that a light drives back has noticed
-    /// the player, even though it does not hunt right now.
+    /// Whether what stands in front of it turns see-through. One that a light drives back is no secret
+    /// either, even though it does not hunt right now.
     pub fn shows_itself(&self) -> bool {
         self.is_hunting() || (self.is_in_light && self.is_awake())
     }

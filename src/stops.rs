@@ -782,6 +782,18 @@ pub struct Plot {
 #[derive(Component)]
 pub struct Hides(pub Rect);
 
+impl Hides {
+    /// Nothing for what is too low to hide a person.
+    fn of(look: Look, art: &Art) -> Option<Self> {
+        let mut area = art.bounds(look);
+        // One sees everybody between the legs of the tower. Only its cabin is in the way.
+        if look == Look::Watchtower {
+            area.min.y = area.max.y - TOWER_CABIN;
+        }
+        (area.height() > HIDES_A_PERSON).then_some(Self(area))
+    }
+}
+
 const FIND_IN_A_LOCKER: f32 = 0.4;
 
 /// Pictures higher than this, in pixels, can cover a person.
@@ -1449,15 +1461,14 @@ pub fn spawn_stop(
             entity.insert(glow);
         }
         // What crosses the track and the houses with numbers are in pieces, which would not fade as one.
-        // The roofs and the hill open by themselves.
-        let stays_solid = thing.crosses
-            || matches!(
-                thing.look,
-                Look::GlassRoof(_) | Look::Hill | Look::HousingBlock { .. }
-            );
-        let area = art.bounds(thing.look);
-        if thing.layer == Layer::NearSide && !stays_solid && area.height() > HIDES_A_PERSON {
-            entity.insert(Hides(area));
+        // The hill opens by itself.
+        let stays_solid =
+            thing.crosses || matches!(thing.look, Look::Hill | Look::HousingBlock { .. });
+        if thing.layer == Layer::NearSide
+            && !stays_solid
+            && let Some(hides) = Hides::of(thing.look, art)
+        {
+            entity.insert(hides);
         }
         match thing.look {
             Look::Hill => entity.insert(spots::Hill),
@@ -1500,13 +1511,8 @@ pub fn spawn_stop(
                 Nudge(if look == Look::Tank { -0.5 } else { 0.0 }),
                 art.sprite(look),
             ));
-            let mut area = art.bounds(look);
-            // One sees everybody between the legs of the tower. Only its cabin is in the way.
-            if look == Look::Watchtower {
-                area.min.y = area.max.y - TOWER_CABIN;
-            }
-            if area.height() > HIDES_A_PERSON {
-                thing.insert(Hides(area));
+            if let Some(hides) = Hides::of(look, art) {
+                thing.insert(hides);
             }
             let is_wall = symbol == b'#';
             if stop == Stop::Pit && (is_wall || map.is_indoors(column, row)) {
