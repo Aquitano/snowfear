@@ -203,7 +203,10 @@ fn open_aim(line: &Line, floor: f32) -> Vec3 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{HEAD, stage::{bounds, sides}};
+    use super::super::{
+        HEAD,
+        stage::{bounds, sides},
+    };
     use super::*;
     use crate::{
         art::shells::shell_of,
