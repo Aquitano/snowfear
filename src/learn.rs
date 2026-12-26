@@ -108,6 +108,8 @@ pub enum Recipe {
     Rivets,
     /// It ticks beside what should not be there. Out of the station.
     Counter,
+    /// Everybody carries a light with it. Out of the pit.
+    PitLamp,
 }
 
 const fn cost(wood: u32, scrap: u32) -> Cost {
@@ -115,7 +117,7 @@ const fn cost(wood: u32, scrap: u32) -> Cost {
 }
 
 impl Recipe {
-    pub const ALL: [Recipe; 15] = [
+    pub const ALL: [Recipe; 16] = [
         Recipe::Nailer,
         Recipe::Scattergun,
         Recipe::Longarm,
@@ -131,6 +133,7 @@ impl Recipe {
         Recipe::Tin,
         Recipe::Rivets,
         Recipe::Counter,
+        Recipe::PitLamp,
     ];
 
     pub fn name(self) -> &'static str {
@@ -150,6 +153,7 @@ impl Recipe {
             Recipe::Tin => "Ember tin",
             Recipe::Rivets => "Rivets",
             Recipe::Counter => "Counter",
+            Recipe::PitLamp => "Pit lamps",
         }
     }
 
@@ -172,6 +176,7 @@ impl Recipe {
             Recipe::Tin => "Halves the cold for 25 seconds. Any warm car fills it.",
             Recipe::Rivets => "Three rounds, filed down by hand. The press makes eight.",
             Recipe::Counter => "It ticks near what should not be there. At home too.",
+            Recipe::PitLamp => "One for each of you. The dark stays further away.",
         }
     }
 
@@ -190,7 +195,7 @@ impl Recipe {
             Recipe::Stove => cost(6, 18),
             Recipe::Rivets => cost(0, 1),
             // They break out of the ice.
-            Recipe::Coat | Recipe::Tin | Recipe::Counter => cost(0, 0),
+            Recipe::Coat | Recipe::Tin | Recipe::Counter | Recipe::PitLamp => cost(0, 0),
         }
     }
 
@@ -231,6 +236,7 @@ impl Recipe {
             Recipe::Tin => Icon::Tin,
             Recipe::Rivets => Icon::Rounds,
             Recipe::Counter => Icon::Counter,
+            Recipe::PitLamp => Icon::PitLamp,
         }
     }
 
@@ -247,6 +253,7 @@ impl Recipe {
             Recipe::Tin => Look::Tin,
             Recipe::Rivets => Look::RoundsBox,
             Recipe::Counter => Look::Counter,
+            Recipe::PitLamp => Look::PitLamp,
             Recipe::Drum | Recipe::Barrel | Recipe::Hot | Recipe::Spike => {
                 self.part().map_or(Look::Part, Look::Fitting)
             }

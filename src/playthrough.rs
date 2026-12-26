@@ -12,7 +12,7 @@ use crate::{
     choices::Choice,
     cold::Exposure,
     controls::{Fingers, read_hands},
-    dread::Face,
+    dread::{Face, spawn_face},
     effects::Banner,
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
@@ -50,6 +50,8 @@ use crate::{
 mod measure;
 mod spots;
 mod together;
+mod updates;
+mod upgrades;
 
 const FRAME: f32 = 1.0 / 60.0;
 
@@ -1886,12 +1888,20 @@ impl Game {
 
 /// For the table in `docs/playtest.md`: `cargo test how_hard -- --ignored --nocapture`.
 fn print_how_hard(meetings: u32) {
-    (1..=SEATS).for_each(|players| print_how_hard_for(meetings, players));
+    for players in bands() {
+        print_how_hard_for(meetings, players);
+    }
+}
+
+/// The numbers of players that a report is about: all, or those in `BANDS=34`.
+fn bands() -> Vec<usize> {
+    let asked = std::env::var("BANDS").unwrap_or("1234".into());
+    asked.bytes().map(|it| usize::from(it - b'0')).collect()
 }
 
 fn print_how_hard_for(meetings: u32, players: usize) {
     const ROUNDS: u64 = 48;
-    const AT_ONCE: u64 = 4;
+    const AT_ONCE: u64 = 3;
     let played: Vec<Meeting> = std::thread::scope(|scope| {
         let rounds: Vec<_> = (0..AT_ONCE)
             .map(|first| {
@@ -2413,6 +2423,8 @@ struct Bot {
     are_ready: bool,
     falls: u32,
     was_down: bool,
+    /// The stop at which it counts its trips.
+    at_stop: u32,
 }
 
 /// One decision of the bot.
@@ -2452,6 +2464,7 @@ impl Bot {
             are_ready: true,
             falls: 0,
             was_down: false,
+            at_stop: 0,
         }
     }
 
@@ -2631,6 +2644,12 @@ impl Bot {
             .map(|(tile, _)| tile)
     }
 
+    /// A blow in the wrong moment makes it miss the door, so it lets go and tries again.
+    fn go_through(&mut self) {
+        self.game.frame();
+        self.game.keys().press(KeyCode::Space);
+    }
+
     fn outside(&mut self) {
         let at = self.game.place();
         let door = Vec2::new(4.8, 7.4);
@@ -2657,7 +2676,7 @@ impl Bot {
             if at.distance(door) > 0.6 {
                 self.walk_to(door);
             } else {
-                self.game.keys().press(KeyCode::Space);
+                self.go_through();
             }
             return;
         };
@@ -2716,6 +2735,15 @@ impl Bot {
         let run = self.game.run();
         let has_fuel = run.holds(Loot::Coal) > 0 || !run.is_burning() && run.holds(Loot::Wood) > 0;
         let wants = if run.is_docked() { 30.0 } else { 26.0 };
+        // Nobody gets warm with somebody on their back, and that one cannot stand the fire.
+        if run.me.rider.is_some() && run.fire.fuel > 8.0 {
+            let at = self.game.place();
+            self.game.aim(at + (at - stove) * 3.0);
+            if at.distance(by_the_stove) > 0.4 {
+                self.walk_to(by_the_stove);
+            }
+            return true;
+        }
         if run.me.is_wounded && run.is_burning() || has_fuel && run.fire.fuel < wants {
             self.work_on(stove, by_the_stove);
             return true;
@@ -2764,8 +2792,12 @@ impl Bot {
     fn note(&mut self, what: &str) {
         let (since, run) = (self.since, self.game.run());
         let line = format!(
-            "{since:5.0} s  {what:9} stop {}  out {}  warmth {:3.0}  fuel {:3.0}  coal {:2} wood {:2} scrap {:2} rounds {:3}  {:?} visitors {:?}",
+            "{since:5.0} s  {what:9} stop {} {}  out {}  warmth {:3.0}  fuel {:3.0}  coal {:2} wood {:2} scrap {:2} rounds {:3}  {:?} visitors {:?}  strangers took {:3.0}",
             run.trips,
+            match run.journey {
+                Journey::Docked(stop) => stop.name(),
+                _ => "on the way",
+            },
             self.trips_out,
             run.me.warmth,
             run.fire.fuel,
@@ -2775,6 +2807,7 @@ impl Bot {
             run.rounds,
             run.me.gun().map(|held| held.gun),
             run.visitors.near,
+            run.me.tolls[Toll::Strangers as usize],
         );
         self.report.push(line);
     }
@@ -2790,8 +2823,10 @@ impl Bot {
         if is_down || self.helps() {
             return;
         }
-        // Somebody else has pulled out of the last one.
-        if !self.game.run().is_docked() && self.is_ready {
+        // Whoever has pulled out of the last one, and however.
+        let stop = self.game.run().trips;
+        if stop != self.at_stop {
+            self.at_stop = stop;
             self.is_ready = false;
             self.trips_out = 0;
             self.given_up.clear();
@@ -2836,7 +2871,7 @@ impl Bot {
             if self.game.place().distance(door) > 0.6 {
                 self.walk_to(door);
             } else {
-                self.game.keys().press(KeyCode::Space);
+                self.go_through();
             }
         } else {
             let mut run = self.game.run();
@@ -2852,22 +2887,38 @@ impl Bot {
     /// Goes to a friend who lies there and pulls them up. Whoever stands in between comes first.
     fn helps(&mut self) -> bool {
         let (me, aboard) = (self.game.place(), self.game.player().aboard);
-        let lie: Vec<usize> = {
+        let (turn, lie, stand): (usize, Vec<usize>, Vec<usize>) = {
             let run = self.game.run();
             let lies = |who: &usize| run.person(*who).is_some_and(|it| it.fallen.is_some());
-            run.taken().filter(lies).collect()
+            let (lie, stand) = run.taken().partition(lies);
+            (run.turn(), lie, stand)
         };
-        if lie.is_empty() {
+        // Whoever is about to fall as well goes home first.
+        if lie.is_empty() || !aboard && self.game.run().me.warmth < 22.0 {
             return false;
         }
         let world = self.game.0.world_mut();
         let mut players = world.query::<(&Player, &Pos)>();
-        let lying = players
+        let people: Vec<(usize, Vec2, bool)> = players
             .iter(world)
-            .filter(|(it, _)| lie.contains(&it.who))
-            .map(|(it, at)| (at.tile, it.aboard))
-            .min_by(|(a, _), (b, _)| a.distance(me).total_cmp(&b.distance(me)));
-        let Some((at, is_inside)) = lying else {
+            .map(|(it, at)| (it.who, at.tile, it.aboard))
+            .collect();
+        // One goes, the nearest, and the others carry on.
+        let is_mine = |there: Vec2| {
+            let nearest = people
+                .iter()
+                .filter(|(who, ..)| stand.contains(who))
+                .min_by(|(a, x, _), (b, y, _)| {
+                    let away = |at: &Vec2| at.distance(there);
+                    away(x).total_cmp(&away(y)).then(a.cmp(b))
+                });
+            nearest.is_some_and(|(who, ..)| *who == turn)
+        };
+        let lying = people
+            .iter()
+            .filter(|(who, at, _)| lie.contains(who) && is_mine(*at))
+            .min_by(|(_, a, _), (_, b, _)| a.distance(me).total_cmp(&b.distance(me)));
+        let Some((_, at, is_inside)) = lying.copied() else {
             return false;
         };
         if let Some((foe, strikes)) = self.foe().filter(|(foe, _)| foe.distance(me) < 3.5) {
@@ -2934,19 +2985,40 @@ struct Band {
     bots: Vec<Bot>,
     /// Which of them has the game.
     holder: usize,
-    /// The coal in the stores each time the train left a stop.
+    /// The coal in the stores each time the train left a stop, and the wood and the scrap.
     left_with: Vec<u32>,
+    pieces: Vec<u32>,
+    /// What the strangers have taken from each. `Person::tolls` forgets what has been warmed up again.
+    hurt: [f32; SEATS],
+    /// The same for all together: in the snow, aboard at a stop, on the line, and beside the other train.
+    where_hurt: [f32; 4],
+    docked_for: f32,
+    /// Stops that they left with the first call behind them.
+    called_at: u32,
+    /// For each stop: seconds, kills, what each has lost, guns.
+    by_stop: Vec<[f32; 4]>,
 }
 
 impl Band {
     fn new(players: usize, seed: u64) -> Self {
-        let mut bots = vec![Bot::among(players, seed, false)];
+        let mut first = Bot::among(players, seed, false);
+        // No rule may ask what a picture shows, and nobody looks at these.
+        let mut schedules = first.game.0.world_mut().resource_mut::<Schedules>();
+        schedules.insert(Schedule::new(crate::steps::Picture));
+        schedules.insert(Schedule::new(PostUpdate));
+        let mut bots = vec![first];
         // The game goes to whoever thinks.
         bots.extend((1..players).map(|_| Bot::sitting_at(Game(App::empty()), false)));
         Self {
             bots,
             holder: 0,
             left_with: Vec::new(),
+            pieces: Vec::new(),
+            hurt: [0.0; SEATS],
+            where_hurt: [0.0; 4],
+            docked_for: 0.0,
+            called_at: 0,
+            by_stop: vec![[0.0; 4]],
         }
     }
 
@@ -2975,20 +3047,64 @@ impl Band {
                     .collect();
                 self.bots[who].are_ready = (0..players)
                     .all(|other| other == who || !stands[other] || self.bots[other].is_ready);
-                let (was_docked, coal) = {
+                let (was_docked, coal, pieces, is_called) = {
                     let run = self.bots[who].game.run();
-                    (run.is_docked(), run.coal)
+                    let is_called = run.visitors.near >= Near::Calling;
+                    (run.is_docked(), run.coal, run.wood + run.scrap, is_called)
                 };
                 self.bots[who].think();
                 if was_docked && !self.bots[who].game.run().is_docked() {
                     self.left_with.push(coal);
+                    self.pieces.push(pieces);
+                    self.called_at += u32::from(is_called);
                 }
             }
             self.hand_over(0);
             let game = &mut self.bots[0].game;
-            game.wait(THINKS);
+            let taken = |game: &mut Game| {
+                let mut taken = [0.0; SEATS];
+                game.run().for_each(|run| {
+                    taken[run.turn()] = run.me.tolls[Toll::Strangers as usize];
+                });
+                taken
+            };
+            for _ in 0..(THINKS / FRAME) as usize {
+                let before = taken(game);
+                game.frame();
+                let after = taken(game);
+                let run = game.run();
+                for who in run.taken() {
+                    let hurt = (after[who] - before[who]).max(0.0);
+                    let is_out = run.person(who).is_some_and(|it| it.is_out);
+                    let place = match run.is_docked() {
+                        _ if run.rival.is_beside() => 3,
+                        true if is_out => 0,
+                        true => 1,
+                        false => 2,
+                    };
+                    self.hurt[who] += hurt;
+                    self.where_hurt[place] += hurt;
+                }
+            }
             seconds += THINKS;
             let run = game.run();
+            self.by_stop.resize(run.trips as usize + 1, [0.0; 4]);
+            let hurt = self.hurt.iter().sum::<f32>() / players as f32;
+            let sum = |what: usize| {
+                self.by_stop
+                    .iter()
+                    .rev()
+                    .skip(1)
+                    .map(|it| it[what])
+                    .sum::<f32>()
+            };
+            let (kills_before, hurt_before) = (sum(1), sum(2));
+            let last = self.by_stop.last_mut().unwrap();
+            last[0] += if run.is_docked() { THINKS } else { 0.0 };
+            last[1] = run.tally.kills as f32 / players as f32 - kills_before;
+            last[2] = hurt - hurt_before;
+            last[3] = run.me.guns.len() as f32;
+            self.docked_for += if run.is_docked() { THINKS } else { 0.0 };
             if run.ending.is_some() || run.trips >= stops && run.is_docked() {
                 break;
             }
@@ -2998,84 +3114,156 @@ impl Band {
 }
 
 /// How far a band gets for each number of players: `cargo test how_the_bands -- --ignored --nocapture`.
+/// `BANDS=34` only sends those with three and four, and `ROUNDS=24` more of each. What stands behind ±
+/// is how far the mean itself may be off, not how far apart two rounds are.
 #[test]
 #[ignore = "a report to read, not a check"]
 fn how_the_bands_fare() {
-    const ROUNDS: u64 = 12;
-    const AT_ONCE: u64 = 4;
+    const AT_ONCE: usize = 3;
     const STOPS: u32 = 8;
-    for players in 1..=SEATS {
-        let play = move |seed| {
-            let mut band = Band::new(players, seed);
-            let seconds = band.play(STOPS, 1500.0);
-            let falls: u32 = band.bots.iter().map(|bot| bot.falls).sum();
-            let mut run = band.bots[0].game.run();
-            let mut strangers = 0.0;
-            run.for_each(|run| strangers += run.me.tolls[Toll::Strangers as usize]);
-            let strangers = strangers / players as f32;
-            let (trips, kills, ending) = (run.trips, run.tally.kills, run.ending);
-            println!(
-                "{players} players, {seed}: {trips} stops in {seconds:.0} s, {ending:?}, falls {falls}, kills {kills}, strangers took {strangers:.0} from each, left with coal {:?}",
-                band.left_with
-            );
-            [trips as f32, falls as f32, strangers, kills as f32, seconds]
-        };
-        let rounds: Vec<[f32; 5]> = std::thread::scope(|scope| {
-            let threads: Vec<_> = (0..AT_ONCE)
-                .map(|first| {
-                    let seeds = (first..ROUNDS).step_by(AT_ONCE as usize);
-                    scope.spawn(move || seeds.map(play).collect::<Vec<_>>())
-                })
-                .collect();
-            let played = threads.into_iter().flat_map(|it| it.join().unwrap());
-            played.collect()
-        });
-        let mean =
-            |what: usize| rounds.iter().map(|it| it[what]).sum::<f32>() / rounds.len() as f32;
+    const WHAT: [&str; 17] = [
+        "stops",
+        "died",
+        "falls each",
+        "hurt each",
+        "hurt/stop",
+        "kills each",
+        "kills/stop",
+        "coal left",
+        "wood+scrap",
+        "s at a stop",
+        "seconds",
+        "called at",
+        "hurt outside",
+        "hurt aboard",
+        "hurt on the line",
+        "hurt by the train",
+        "level",
+    ];
+    let rounds: u64 = std::env::var("ROUNDS").map_or(12, |it| it.parse().unwrap());
+    let bands = bands();
+    let play = |players: usize, seed: u64| {
+        let mut band = Band::new(players, seed);
+        let seconds = band.play(STOPS, 1500.0);
+        let falls: u32 = band.bots.iter().map(|bot| bot.falls).sum();
+        let run = band.bots[0].game.run();
+        let (trips, kills, ending, level) = (run.trips, run.tally.kills, run.ending, run.level);
         println!(
-            "== {players} players: stops {:.1}, falls {:.1}, strangers took {:.0} from each, kills {:.0}, {:.0} s",
-            mean(0),
-            mean(1),
-            mean(2),
-            mean(3),
-            mean(4)
+            "{players} players, {seed}: {trips} stops in {seconds:.0} s, {ending:?}, level {level}, falls {falls}, kills {kills}, hurt {:.0?}, in the snow, aboard, on the line, beside the train {:.0?}, called at {}, {:.0} s at stops, left with coal {:?}",
+            &band.hurt[..players],
+            band.where_hurt,
+            band.called_at,
+            band.docked_for,
+            band.left_with
         );
+        let each = players as f32;
+        for (stop, it) in band.by_stop.iter().enumerate() {
+            println!(
+                "@ {players} {seed} {stop} {:.0} {:.2} {:.1} {:.0}",
+                it[0], it[1], it[2], it[3]
+            );
+        }
+        // The stops at which it has been, with the last one.
+        let stops = trips as f32 + if ending.is_some() { 1.0 } else { 0.0 };
+        let hurt = band.hurt.iter().sum::<f32>() / each;
+        let mean = |all: &[u32]| all.iter().sum::<u32>() as f32 / all.len().max(1) as f32;
+        [
+            trips as f32,
+            f32::from(u8::from(ending.is_some())),
+            falls as f32 / each,
+            hurt,
+            hurt / stops.max(1.0),
+            kills as f32 / each,
+            kills as f32 / each / stops.max(1.0),
+            mean(&band.left_with),
+            mean(&band.pieces),
+            band.docked_for / stops.max(1.0),
+            seconds,
+            band.called_at as f32,
+            band.where_hurt[0] / each,
+            band.where_hurt[1] / each,
+            band.where_hurt[2] / each,
+            band.where_hurt[3] / each,
+            level as f32,
+        ]
+    };
+    // Those with the most people take the longest, so nobody waits for them at the end.
+    let mut to_play: Vec<(usize, u64)> = bands
+        .iter()
+        .flat_map(|players| (0..rounds).map(|seed| (*players, seed)))
+        .collect();
+    to_play.sort_by_key(|(players, seed)| (*seed, std::cmp::Reverse(*players)));
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let played: Vec<(usize, [f32; WHAT.len()])> = std::thread::scope(|scope| {
+        let work = || {
+            let mut played = Vec::new();
+            while let Some((players, seed)) =
+                to_play.get(next.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
+            {
+                played.push((*players, play(*players, *seed)));
+            }
+            played
+        };
+        let threads: Vec<_> = (0..AT_ONCE).map(|_| scope.spawn(work)).collect();
+        let played = threads.into_iter().flat_map(|it| it.join().unwrap());
+        played.collect()
+    });
+    for players in bands {
+        let of_them: Vec<_> = played.iter().filter(|it| it.0 == players).collect();
+        let count = of_them.len() as f32;
+        let line: Vec<String> = (0..WHAT.len())
+            .map(|what| {
+                let mean = of_them.iter().map(|it| it.1[what]).sum::<f32>() / count;
+                let off = of_them
+                    .iter()
+                    .map(|it| (it.1[what] - mean).powi(2))
+                    .sum::<f32>();
+                let off = (off / (count - 1.0).max(1.0) / count).sqrt();
+                format!("{} {mean:.2} ±{off:.2}", WHAT[what])
+            })
+            .collect();
+        println!("== {players} players: {}", line.join(", "));
     }
 }
 
-/// `cargo test bots -- --ignored --nocapture` shows how rounds go.
+/// `cargo test how_the_bots -- --ignored --nocapture` shows how rounds go.
 #[test]
 #[ignore = "a report to read, not a check"]
 fn how_the_bots_fare() {
-    let all: Vec<u64> = (0..8).collect();
+    const CAREFUL: u64 = 28;
+    const STAY: u64 = 4;
+    const STOPS: u32 = 5;
+    let careful = (0..CAREFUL).map(|seed| (seed, false));
+    let all: Vec<(u64, bool)> = careful.chain((0..STAY).map(|seed| (seed, true))).collect();
+    let mut there = 0;
     // The computer has other things to do as well.
     for some in all.chunks(4) {
         let threads: Vec<_> = some
             .iter()
-            .map(|index| (index / 2, index % 2 == 1))
-            .map(|(seed, stays)| {
+            .map(|&(seed, stays)| {
                 std::thread::spawn(move || {
                     let mut bot = Bot::new(seed, stays);
-                    let seconds = bot.play(5, 900.0);
+                    let seconds = bot.play(STOPS, 900.0);
                     let run = bot.game.run();
                     let who = if stays { "stays" } else { "careful" };
                     let end = format!("{} stops, {:?}", run.trips, run.ending);
-                    let last = bot.report.len().saturating_sub(12);
-                    let report = bot.report[last..].join("\n");
+                    let report = bot.report.join("\n");
                     println!("== {who} {seed}: {seconds:4.0} s, {end}\n{report}");
+                    !stays && run.trips >= STOPS
                 })
             })
             .collect();
         for thread in threads {
-            thread.join().unwrap();
+            there += u32::from(thread.join().unwrap());
         }
     }
+    println!("== {there} of {CAREFUL} careful ones reached {STOPS} stops");
 }
 
 /// Somebody who thinks a little gets through five stops, on most seeds.
 #[test]
 fn a_careful_player_gets_through_five_stops() {
-    let rounds = [0, 1, 2].map(|seed| {
+    let rounds = [0, 1, 2, 3, 4].map(|seed| {
         std::thread::spawn(move || {
             let mut bot = Bot::new(seed, false);
             bot.play(5, 1800.0);
@@ -3084,7 +3272,7 @@ fn a_careful_player_gets_through_five_stops() {
     });
     let stops = rounds.map(|round| round.join().unwrap());
     assert!(
-        stops.iter().filter(|trips| **trips >= 5).count() >= 2,
+        stops.iter().filter(|trips| **trips >= 5).count() >= 3,
         "{stops:?}"
     );
 }
@@ -3161,7 +3349,7 @@ fn what_the_cars_eat() {
                 run.finish_recipe(Recipe::Stove);
             }
             let ride = run.fuel_to_the_next_stop();
-            let seconds = ride_lasts(Notch::Normal);
+            let seconds = ride_lasts(Notch::Normal.pace());
             let coal = run.fuel_in_a_coal();
             println!(
                 "better boiler {better}, {car} cars: a ride {:.1} coal, 100 s at a stop {:.1}, full stove {:.0} s on a ride",
@@ -3174,7 +3362,7 @@ fn what_the_cars_eat() {
     let threads: Vec<_> = (0..4)
         .map(|cars| {
             std::thread::spawn(move || {
-                for seed in 0..3 {
+                for seed in 0..6 {
                     let mut bot = Bot::new(seed, false);
                     bot.cars = cars;
                     let seconds = bot.play(6, 900.0);

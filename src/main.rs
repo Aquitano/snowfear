@@ -66,6 +66,8 @@ mod traces;
 mod train;
 mod tryout;
 mod turns;
+mod update;
+mod upgrades;
 mod view;
 mod visitors;
 mod volume;
@@ -104,7 +106,19 @@ pub struct InRun;
 struct Playing;
 
 fn main() {
+    #[cfg(not(target_arch = "wasm32"))]
+    if update::say_version() {
+        return;
+    }
     let mut app = App::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_systems(Startup, update::wake_up).add_systems(
+        Update,
+        (
+            update::keep_up.after(steps::run_steps),
+            update::tidy_up.run_if(in_state(Screen::Title)),
+        ),
+    );
     app.add_plugins(engine());
     lay_out_frames(&mut app);
     app.run();
@@ -204,6 +218,7 @@ fn rules(app: &mut App) {
         .insert_resource(Run::new(1, Legacy::load()))
         .init_resource::<Party>()
         .init_resource::<Others>()
+        .init_resource::<update::Updater>()
         .init_resource::<bevy::clipboard::Clipboard>()
         .init_resource::<Wardrobe>()
         .init_resource::<Extras>()
@@ -298,7 +313,12 @@ fn lay_out_steps(app: &mut App) {
             interact::work_at_the_boiler,
             interact::break_the_wall,
             draught::shut,
-            (spots::throw_the_switch, spots::ring_the_bell).chain(),
+            (
+                spots::throw_the_switch,
+                spots::ring_the_bell,
+                spots::light_a_basket,
+            )
+                .chain(),
             blood::work_at_stove,
             sickbed::lie_down,
             station::work,
@@ -361,7 +381,13 @@ fn lay_out_steps(app: &mut App) {
                 (
                     lying_fire::put_out,
                     flare::burn_flares,
-                    spots::burn_floods,
+                    (
+                        spots::burn_floods,
+                        spots::turn_the_light,
+                        spots::light_the_door,
+                        spots::burn_baskets,
+                    )
+                        .chain(),
                     spots::bear_weight,
                     spots::sleep_lightly,
                     spots::swing_the_bell,
@@ -407,7 +433,16 @@ fn lay_out_steps(app: &mut App) {
             (
                 journey::travel.run_if(not(in_state(Screen::Over))),
                 (ride::feel_the_rails, throat::show_the_lamp).chain(),
-                (room::arrange_belongings, feed::take_the_blow).chain(),
+                (
+                    room::arrange_belongings,
+                    upgrades::mount,
+                    upgrades::fill,
+                    upgrades::turn_the_wheels,
+                    upgrades::bend_the_bars,
+                    upgrades::guard_the_machines,
+                    feed::take_the_blow,
+                )
+                    .chain(),
                 room::swing_lamps,
                 (
                     room::glow_with_the_fire,
@@ -437,6 +472,7 @@ fn lay_out_steps(app: &mut App) {
                     bodies::pose_falling,
                     rival::pose_prisoners,
                     lying_fire::look_familiar,
+                    (spots::cut_the_hill_open, spots::open_the_glass),
                     body::dress,
                     rider::show,
                 )
@@ -496,6 +532,8 @@ fn begin_anew(world: &mut World, seed: u64, legacy: Legacy) -> (Legacy, bool) {
     let mut opening = world.resource_mut::<intro::Opening>();
     // It shows somebody who is alone.
     let has_seen_it = std::mem::replace(&mut opening.seen, true);
+    // Somebody may have been in the middle of it.
+    opening.stop();
     world.insert_resource(Wardrobe::default());
     world.insert_resource(Others::default());
     world.insert_resource(Controls::default());

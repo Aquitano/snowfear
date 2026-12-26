@@ -39,7 +39,7 @@ impl Legacy {
         }
     }
 
-    fn write(self) -> String {
+    pub fn write(self) -> String {
         let skin = self.skin.map_or(-1, |skin| skin as i32);
         let gun = self.gun.map_or(-1, |gun| gun as i32);
         let Self {

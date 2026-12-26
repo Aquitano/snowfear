@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     arms::{Gun, Held, Item, Part},
+    country::weather,
     fire::Fire,
     goal::{Page, Wish},
     haunt::{Haunt, Intruder},
@@ -16,6 +17,7 @@ use crate::{
     throat::Throat,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
     tryout::Tries,
+    upgrades::Upgrade,
     visitors::Visitors,
     wardrobe::Skin,
 };
@@ -303,6 +305,8 @@ pub enum Socket {
     Thing(u32),
     /// The radiator that wins the next car.
     Radiator,
+    /// The place of something that makes the train better, and which level of it is built there.
+    Upgrade(Upgrade, u8),
     /// What lies on this kind of bench.
     Job(Kind),
 }
@@ -359,6 +363,9 @@ pub struct Run {
     pub cars_open: usize,
     /// What has been put into the radiator of the next car already.
     pub radiator_paid: Cost,
+    /// How far each `Upgrade` is built, and what is in the place of its next level.
+    pub upgrade_level: [u8; Upgrade::ALL.len()],
+    pub upgrade_paid: [Cost; Upgrade::ALL.len()],
     /// How each car is switched on the board, and how much ice is in it, 0 to 1.
     pub heating: [bool; CARS],
     pub ice: [f32; CARS],
@@ -390,6 +397,8 @@ pub struct Run {
     pub is_draughty: bool,
     /// How far those have got who come to a train that stands for too long.
     pub visitors: Visitors,
+    /// How much it snows on this ride and at the stop behind it, as `Motion::storm`.
+    pub weather: f32,
     /// What has happened at the place that is on no map.
     pub station: Station,
     /// Everybody rests, and time runs faster.
@@ -446,6 +455,8 @@ impl Run {
             tunnels: 0,
             cars_open: 1,
             radiator_paid: Cost::default(),
+            upgrade_level: [0; Upgrade::ALL.len()],
+            upgrade_paid: [Cost::default(); Upgrade::ALL.len()],
             heating: [true; CARS],
             ice: std::array::from_fn(|car| if car == 0 { 0.0 } else { 1.0 }),
             crates: CRATES.iter().map(|(cell, _)| *cell).collect(),
@@ -464,6 +475,7 @@ impl Run {
             is_lied_to: false,
             is_draughty: false,
             visitors: Visitors::default(),
+            weather: 0.0,
             station: Station::default(),
             is_resting: false,
             resting: 0,
@@ -969,6 +981,7 @@ impl Run {
                 (thing.kind.make().cost, thing.paid)
             }
             Socket::Radiator => (self.next_car()?.price(), self.radiator_paid),
+            Socket::Upgrade(upgrade, level) => self.upgrade_project(upgrade, level)?,
             Socket::Job(bench) => {
                 let job = self.job(bench)?;
                 (job.recipe.cost(), job.paid)
@@ -988,6 +1001,7 @@ impl Run {
                 None => return false,
             },
             Socket::Radiator => &mut self.radiator_paid,
+            Socket::Upgrade(upgrade, _) => &mut self.upgrade_paid[upgrade as usize],
             Socket::Job(bench) => match self.job_mut(bench) {
                 Some(job) => &mut job.paid,
                 None => return false,
@@ -1079,6 +1093,7 @@ impl Run {
 
     /// A blow against something in the train. Says whether it breaks.
     pub fn crack(&mut self, id: u32) -> bool {
+        let holds = self.blows_until_it_breaks();
         let Some(thing) = self.belonging_mut(id) else {
             return false;
         };
@@ -1087,7 +1102,7 @@ impl Run {
             return false;
         }
         thing.cracks += 1;
-        if thing.cracks < 3 {
+        if thing.cracks < holds {
             return false;
         }
         thing.cracks = 0;
@@ -1119,9 +1134,12 @@ impl Run {
     pub fn still_out_there(&self) -> Vec<Kind> {
         FOUND
             .into_iter()
-            .filter(|kind| !self.unpacked.contains(kind))
-            .filter(|kind| self.belongings.iter().all(|thing| thing.kind != *kind))
+            .filter(|kind| kind.only_at().is_none() && !self.has_found(*kind))
             .collect()
+    }
+
+    pub fn has_found(&self, kind: Kind) -> bool {
+        self.unpacked.contains(&kind) || self.belongings.iter().any(|thing| thing.kind == kind)
     }
 
     /// Whether the player already knows their things well enough to destroy one.
@@ -1166,6 +1184,7 @@ impl Run {
         if matches!(self.journey, Journey::Docked(_)) {
             self.finish_trip();
         }
+        self.weather = weather(&mut self.rng, to, self.trips);
         self.journey = Journey::Leg {
             to,
             left: LEG_SECONDS,
@@ -1224,6 +1243,14 @@ mod tests {
         assert_eq!((whole, paid.scrap), (cost, cost.scrap / 2));
         assert!(!(0..9).any(|_| run.crack(press.id)), "not even a blueprint");
         assert_eq!(run.project(Socket::Thing(press.id)), Some((whole, paid)));
+    }
+
+    #[test]
+    fn a_machine_behind_plates_takes_more_blows() {
+        let mut run = run();
+        run.upgrade_level[Upgrade::Armour as usize] = 2;
+        let press = run.settle(Kind::Press, Place::new(0, 3), Kind::Press.make().cost);
+        assert_eq!((1..9).find(|_| run.crack(press.id)), Some(5));
     }
 
     #[test]

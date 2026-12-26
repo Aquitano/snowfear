@@ -11,6 +11,7 @@ use crate::{
     choices::Choice,
     controls::Deeds,
     effects::{Effects, Say},
+    feed::{Flying, Lands, Mouth},
     fire::Fire,
     furnish::{Placing, What},
     interact::Action,
@@ -27,13 +28,14 @@ use crate::{
     player::Player,
     rider::OnBack,
     rival::{Phase, Rival},
-    run::{Ending, Journey, Loot, Run, SEATS, Screen},
+    run::{Ending, Journey, Loot, Run, SEATS, Screen, Socket},
     station::PIT_AT,
     steps::Picture,
     stops::{MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
     turns::{Away, Others},
+    upgrades::Upgrade,
     visitors::Near,
     wardrobe::Skin,
 };
@@ -415,6 +417,10 @@ fn draw(mut commands: Commands, pictures: Query<Entity, Added<Sprite>>) {
 #[derive(Resource, Default)]
 struct Stays(u32);
 
+/// They go to no other stop.
+#[derive(Resource)]
+struct Always(Stop);
+
 /// Sends the two through a tunnel to a stop and out into the snow, home again, and past the other
 /// train. It goes by nothing but the state of the run, or the two computers would not do it in the
 /// same step.
@@ -426,6 +432,7 @@ fn hurry(
     (mut menu, mut others): (ResMut<Menu>, ResMut<Others>),
     mut players: Query<(&mut Player, &mut Pos)>,
     fires: Query<&Pos, (With<LyingFire>, Without<Player>)>,
+    always: Option<Res<Always>>,
 ) {
     let was_docked = run.is_docked();
     // On each ride both sit down for a while, until one of them moves.
@@ -495,6 +502,18 @@ fn hurry(
                 pos.tile = fire.tile + Vec2::X * 1.2;
             }
         }
+        // Two of them build better wheels, with what suddenly lies in the stores.
+        (Journey::Docked(_), _) if stays.0 == 60 * 8 => {
+            (run.wood, run.scrap) = (run.wood.max(40), run.scrap.max(40));
+            for (mut player, mut pos) in &mut players {
+                if player.who < 2 {
+                    (player.aboard, player.leap, player.placing) = (false, None, None);
+                    *pos = Pos::new(5.4, -3.2 + player.who as f32, 0.0);
+                }
+            }
+            menu.kind = None;
+            others.all().for_each(|place| place.menu.kind = None);
+        }
         (Journey::Docked(_), _) if stays.0 > 60 * 14 => {
             for (mut player, mut pos) in &mut players {
                 (player.aboard, player.leap) = (true, None);
@@ -504,7 +523,7 @@ fn hurry(
                 *pos = Pos::new(1.5 + place.x, along + place.y, FLOOR);
             }
             run.for_each(|run| run.me.fallen = None);
-            let to = run.forks[0].stop;
+            let to = always.map_or(run.forks[0].stop, |it| it.0);
             run.tries.wants_fire = true;
             run.depart(to);
             // Nobody rests with one of these around, so not on every ride.
@@ -524,6 +543,34 @@ fn hurry(
         _ => {}
     }
     stays.0 = if was_docked { stays.0 + 1 } else { 0 };
+}
+
+/// Who has thrown something into the upgrade that is being built.
+#[derive(Resource, Default)]
+struct Payers {
+    who: Vec<usize>,
+    /// How far everything is built.
+    levels: u8,
+    /// Upgrades that more than one of them has paid for.
+    shared: usize,
+}
+
+fn count_payers(run: Res<Run>, flying: Query<&Flying>, mut payers: ResMut<Payers>) {
+    let levels = run.upgrade_level.iter().sum();
+    let before = std::mem::replace(&mut payers.levels, levels);
+    if levels > before && payers.who.len() > 1 {
+        payers.shared += 1;
+    }
+    if levels != before {
+        payers.who.clear();
+    }
+    for piece in &flying {
+        if let Lands::In(Mouth::Socket(Socket::Upgrade(..))) = piece.lands
+            && let Some(who) = piece.by.filter(|who| !payers.who.contains(who))
+        {
+            payers.who.push(who);
+        }
+    }
 }
 
 fn lies(run: &Run, who: usize) -> bool {
@@ -560,6 +607,22 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
         match rng.usize(..200) {
             0 => keys.release_all(),
             _ => keys.press(KeyCode::KeyE),
+        }
+        return;
+    }
+    // Whoever stands at the wheels works on them most of the time.
+    let run = world.resource::<Run>();
+    let wheels = Upgrade::Wheels.place(1);
+    let is_there = !own.player.aboard && own.tile.distance(wheels.tile) < 1.6;
+    if is_there && run.can_reach_the_wheels() && run.next_level(Upgrade::Wheels).is_some() {
+        world.insert_resource(Cursor::at(project(wheels.tile, 9.0)));
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        match rng.usize(..60) {
+            0 => keys.release_all(),
+            1..30 => {
+                keys.press(KeyCode::KeyE);
+            }
+            _ => {}
         }
         return;
     }
@@ -602,7 +665,8 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
 fn random_computer(frame: u64) -> App {
     let mut app = computer(Duration::from_micros(frame));
     app.init_resource::<Stays>()
-        .add_systems(Picture, hurry)
+        .init_resource::<Payers>()
+        .add_systems(Picture, (hurry, count_payers))
         .add_systems(PostUpdate, draw);
     app
 }
@@ -631,6 +695,8 @@ fn one_has_played_alone(count: usize, seed: u64) -> Vec<App> {
 /// What has happened while the two played.
 #[derive(Default, Debug)]
 struct Seen {
+    /// Upgrades that more than one of them has paid for.
+    shared: usize,
     falls: usize,
     rescues: usize,
     tunnels: usize,
@@ -676,14 +742,21 @@ impl Seen {
     }
 }
 
+/// To look for differences in other games than the usual ones: `SNOWFEAR_SEED=100 cargo test same_world`.
+fn first_seed() -> u64 {
+    let seed = std::env::var("SNOWFEAR_SEED").ok();
+    seed.and_then(|seed| seed.parse().ok()).unwrap_or(0)
+}
+
 /// Everybody presses their own keys for this many ticks, and as often as two of them have been in the
 /// same step their worlds have to be the same.
 struct Random {
     group: Group,
     seen: Seen,
     before: [usize; 9],
-    /// Of each session and step the first sum, and how many had the same.
-    sums: HashMap<(u8, u32), (u64, usize)>,
+    /// Of each session and step the first sum, and how many had the same. Somebody can leave between
+    /// two steps, so there may be one with them and one without.
+    sums: HashMap<(u8, u32, usize), (u64, usize)>,
 }
 
 impl Random {
@@ -712,7 +785,9 @@ impl Random {
                     continue;
                 }
                 let sum = add_up(world);
-                let first = self.sums.entry((session, steps)).or_insert((sum, 0));
+                let players = world.resource::<Run>().players();
+                let step = (session, steps, players);
+                let first = self.sums.entry(step).or_insert((sum, 0));
                 first.1 += 1;
                 let now = look(world);
                 assert_eq!(first.0, sum, "session {session}, step {steps}, {now:?}");
@@ -721,6 +796,7 @@ impl Random {
             self.seen.count(self.before, now);
             self.before = now;
         }
+        self.seen.shared = self.group.computers[0].world().resource::<Payers>().shared;
     }
 
     /// How many steps all of so many have compared.
@@ -747,7 +823,7 @@ fn play_at_random(seed: u64) -> Seen {
     assert_eq!(random.players(), [2, 2], "seed {seed}");
     // What a Windows and a Mac have to agree on: `.github/workflows/desktop.yml` compares these.
     for step in (600..).step_by(600) {
-        let Some((sum, _)) = random.sums.get(&(1, step)) else {
+        let Some((sum, _)) = random.sums.get(&(1, step, 2)) else {
             break;
         };
         println!("world {seed} {step} {sum:016x}");
@@ -763,11 +839,31 @@ fn play_at_random(seed: u64) -> Seen {
     random.seen
 }
 
+/// Its title page has a row that the others know nothing of, and they count the same rows as it does.
+#[test]
+fn a_newer_version_for_one_of_them_keeps_nobody_from_beginning() {
+    let mut pair = Group::apart(5, [SMOOTH; 2].map(computer).into());
+    pair.computers[0].insert_resource(crate::update::Updater::offering("9.0.0"));
+    pair.wait(0.2);
+    pair.join(1, 0, way_for(4));
+    pair.wait(0.5);
+    assert!(pair.are_together());
+    // Up from the first row is the last one, on both computers.
+    pair.tap(0, KeyCode::KeyW);
+    pair.tap(0, KeyCode::Enter);
+    assert_eq!(pair.page(0), Some(MenuKind::Title), "the row is gone");
+    pair.tap(0, KeyCode::KeyS);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(0.2);
+    assert_eq!(pair.screen(), Screen::Playing);
+}
+
 /// The heart of playing together. Each computer knows only its own keys and mouse, they draw at
 /// different speeds, the notes are late, and one of them has played alone before.
 #[test]
 fn two_computers_stay_in_the_same_world() {
     let players: Vec<_> = (0..6)
+        .map(|seed| first_seed() + seed)
         .map(|seed| std::thread::spawn(move || play_at_random(seed)))
         .collect();
     let seen: Vec<Seen> = players.into_iter().map(|it| it.join().unwrap()).collect();
@@ -781,10 +877,13 @@ fn two_computers_stay_in_the_same_world() {
         sum(|it| it.visits),
         sum(|it| it.swallowed),
         sum(|it| it.ridden),
+        sum(|it| it.shared),
         // The first one is no new one.
         sum(|it| it.rounds.saturating_sub(1)),
     ];
-    assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+    // Other games than the usual ones need not have everything in them.
+    let is_usual = first_seed() == 0;
+    assert!(!is_usual || all.iter().all(|times| *times > 0), "{seen:#?}");
 }
 
 /// Three or four of them, each with a line of its own to the host, and the last one with a slow one.
@@ -834,6 +933,7 @@ fn play_with_many(count: usize, seed: u64) -> Seen {
 #[test]
 fn three_and_four_stay_in_the_same_world_as_well() {
     let players: Vec<_> = (0..4)
+        .map(|seed| first_seed() + seed)
         .map(|seed| {
             std::thread::spawn(move || match seed % 2 {
                 0 => play_with_many(3, seed),
@@ -852,8 +952,11 @@ fn three_and_four_stay_in_the_same_world_as_well() {
         sum(|it| it.rests),
         sum(|it| it.swallowed),
         sum(|it| it.ridden),
+        sum(|it| it.shared),
     ];
-    assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+    // Other games than the usual ones need not have everything in them.
+    let is_usual = first_seed() == 0;
+    assert!(!is_usual || all.iter().all(|times| *times > 0), "{seen:#?}");
 }
 
 /// A round with so many that has begun.
@@ -1742,7 +1845,15 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
 /// Both do something at the places that only one stop has, with whoever lives there around them.
 #[test]
 fn what_single_stops_have_happens_on_both_computers() {
-    for stop in [Stop::Signals, Stop::Lake, Stop::Express, Stop::Village] {
+    for stop in [
+        Stop::Signals,
+        Stop::Lake,
+        Stop::Express,
+        Stop::Village,
+        Stop::Glasshouse,
+        Stop::Camp,
+        Stop::Pit,
+    ] {
         let mut pair = Group::playing();
         pair.on_all(|world| {
             let mut run = world.resource_mut::<Run>();
@@ -1760,7 +1871,8 @@ fn what_single_stops_have_happens_on_both_computers() {
         pair.on_all(|world| {
             let mut options = world.query::<(&Action, &Pos)>();
             let mut options = options.iter(world);
-            let found = options.find(|(it, _)| matches!(it, Action::Mains | Action::Bell));
+            let found = options
+                .find(|(it, _)| matches!(it, Action::Mains | Action::Bell | Action::Brazier));
             at = found.map_or(at, |(_, there)| there.tile);
         });
         pair.put(0, at + Vec2::new(0.0, 1.0), 0.0, false);
@@ -1769,6 +1881,27 @@ fn what_single_stops_have_happens_on_both_computers() {
         pair.wait(12.0);
         assert!(pair.are_together(), "{stop:?}");
     }
+}
+
+/// Two, and in one of the places three, who press anything at stops where something moves by itself, burns
+/// down or sleeps.
+#[test]
+fn whoever_presses_anything_at_the_places_with_a_prize_stays_in_the_same_world() {
+    let play = |count: usize, stop: Stop| {
+        let seed = stop as u64;
+        let mut computers = one_has_played_alone(count, seed);
+        for app in &mut computers {
+            app.insert_resource(Always(stop));
+        }
+        let mut random = Random::new(Group::meet(seed, 6, 6, computers));
+        random.play(75);
+        assert_eq!(random.players(), vec![count; count], "{stop:?}");
+        assert!(random.compared(count) > 400, "{stop:?}");
+        assert!(random.seen.stops > 0, "{stop:?}: {:?}", random.seen);
+    };
+    let places = [(2, Stop::Glasshouse), (3, Stop::Camp), (2, Stop::Pit)];
+    let threads = places.map(|(count, stop)| std::thread::spawn(move || play(count, stop)));
+    threads.into_iter().for_each(|it| it.join().unwrap());
 }
 
 /// One stands in the dark under the roof and takes the core, while the other one sees it from the train.
@@ -2035,6 +2168,28 @@ fn come_and_go(seed: u64) {
 
 #[test]
 fn all_who_come_and_go_stay_in_the_same_world() {
-    let games = [0, 2, 4].map(|seed| std::thread::spawn(move || come_and_go(seed)));
+    let games = [0, 2, 4].map(|seed| first_seed() + seed);
+    let games = games.map(|seed| std::thread::spawn(move || come_and_go(seed)));
     games.into_iter().for_each(|it| it.join().unwrap());
+}
+
+/// Whoever is asked in may be looking at the opening of a round of their own.
+#[test]
+fn an_opening_that_somebody_has_watched_alone_is_over_when_they_meet() {
+    let mut computers = [SMOOTH; 2].map(computer);
+    let world = computers[1].world_mut();
+    world.resource_mut::<Opening>().seen = false;
+    (0..10).for_each(|_| computers[1].update());
+    let mut keys = computers[1]
+        .world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>();
+    keys.press(KeyCode::Enter);
+    (0..60).for_each(|_| computers[1].update());
+    assert!(computers[1].world().resource::<Opening>().is_on());
+    let mut pair = Group::meet(3, 0, 4, computers);
+    pair.wait(0.5);
+    assert!(!pair.computers[1].world().resource::<Opening>().is_on());
+    pair.tap(0, KeyCode::Digit2);
+    pair.wait(3.0);
+    assert!(pair.are_together());
 }

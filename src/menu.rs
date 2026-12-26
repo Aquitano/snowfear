@@ -36,6 +36,8 @@ pub enum MenuKind {
     Call,
     /// The other one is here.
     Together,
+    /// A newer version is on its way.
+    Update,
     Routes,
     /// Three cards, one of them stays.
     Learn,
@@ -133,10 +135,16 @@ impl Run {
             let carried = self.me.bag.iter().filter(|other| **other == loot).count();
             Pocket::Goods(loot, carried as u32, stored)
         });
-        let worn = [Recipe::Edge, Recipe::Coat, Recipe::Tin, Recipe::Counter]
-            .into_iter()
-            .filter(|recipe| self.has_made(*recipe))
-            .map(Pocket::Worn);
+        let worn = [
+            Recipe::Edge,
+            Recipe::Coat,
+            Recipe::Tin,
+            Recipe::Counter,
+            Recipe::PitLamp,
+        ]
+        .into_iter()
+        .filter(|recipe| self.has_made(*recipe))
+        .map(Pocket::Worn);
         let parts = self.loose.iter().map(|part| Pocket::Part(*part));
         let flares = self
             .known
@@ -255,6 +263,7 @@ impl MenuKind {
         match self {
             MenuKind::Title => "SNOWFEAR",
             MenuKind::Friend | MenuKind::Call | MenuKind::Together => "WITH FRIENDS",
+            MenuKind::Update => "UPDATE",
             MenuKind::Routes => "ROUTE",
             MenuKind::Learn => "YOU LEARN",
             MenuKind::Pack => "PACK",

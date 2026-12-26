@@ -30,6 +30,7 @@ use crate::{
     strangers::{Breed, Stranger},
     train::{Compartment, Cost, Kind, TRAIN_WIDTH},
     turns::Away,
+    upgrades::Upgrade,
 };
 
 #[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
@@ -46,6 +47,8 @@ pub enum Action {
     UnderIce,
     /// What wins this car once it is full.
     Radiator(usize),
+    /// The place of something that makes the train better.
+    Upgrade(Upgrade),
     StepOut,
     Board,
     Belonging,
@@ -73,6 +76,8 @@ pub enum Action {
     Mains,
     /// Draws everybody at a stop to it.
     Bell,
+    /// Burns for a while with one coal out of the bag.
+    Brazier,
     /// The switch of a car on the board beside the stove.
     Switch(usize),
     /// Something in the station that is on no map.
@@ -180,12 +185,20 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
         Socket::Thing(id) => run.belonging(id).map(|thing| thing.kind.make().name.into()),
         Socket::Job(bench) => run.job(bench).map(|job| job.recipe.name().to_lowercase()),
         Socket::Radiator => Some("radiator".into()),
+        Socket::Upgrade(upgrade, level) => Some(upgrade.name(level).into()),
     };
     let name = name.unwrap_or_default();
     let missing = crate::goal::missing(run, socket).unwrap_or_default();
     match next {
         Ok(_) => Prompt::hold(Button::Use, format!("Put pieces into the {name}")),
-        Err(_) => Prompt::refused(Button::Use, format!("The {name} needs {missing} more")),
+        Err(_) => {
+            let needs = match socket {
+                Socket::Upgrade(..) => "need",
+                _ => "needs",
+            };
+            let label = format!("The {name} {needs} {missing} more");
+            Prompt::refused(Button::Use, label)
+        }
     }
 }
 
@@ -250,6 +263,8 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 let label = format!("The heat has to come through the {first} first");
                 Some(Prompt::refused(key, label))
             }
+            // It only waits for the bang.
+            Action::Upgrade(_) => None,
             Action::UnderIce => {
                 let label = "Under the ice. The radiator on the wall breaks it.";
                 Some(Prompt::refused(key, label))
@@ -283,6 +298,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             Action::Mate(who) => Some(Prompt::hold(key, format!("Pull the {} up", run.name(who)))),
             Action::Mains => Some(Prompt::hold(key, "Throw the switch")),
             Action::Bell => Some(Prompt::hold(key, "Ring the bell")),
+            Action::Brazier if !run.me.bag.contains(&Loot::Coal) => {
+                Some(Prompt::refused(key, "It needs a coal out of your bag"))
+            }
+            Action::Brazier => Some(Prompt::hold(key, "Light it with one coal")),
             Action::Bench => {
                 let job = target.kind.and_then(|bench| Some((run.job(bench)?, bench)));
                 let label = match (job, target.kind) {
@@ -401,6 +420,7 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
         // stay broken too.
         Action::Plan => Socket::Thing(item?.id),
         Action::Radiator(car) if car == run.cars_open => Socket::Radiator,
+        Action::Upgrade(upgrade) => run.next_level(upgrade)?,
         Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => return None,
         // Without a piece to put in, the key opens the page to choose something else.
         Action::Bench => {
@@ -419,6 +439,9 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Coupling => run.rival.is_beside(),
         Action::Valve => run.fire.pressure > WORTH_VENTING,
         Action::Radiator(car) => car >= run.cars_open,
+        Action::Upgrade(Upgrade::Wheels) => run.can_reach_the_wheels(),
+        // Their drawings hang in the windows, and an open one cannot wait.
+        Action::Upgrade(_) => !run.is_draughty,
         Action::Stores => !run.me.bag.is_empty(),
         Action::Lever => run.is_docked() && run.rival.phase.is_none(),
         Action::Panelling => run.is_out_of_coal,
@@ -482,7 +505,7 @@ pub fn pick_target(
         .filter_map(|(entity, at, action)| {
             let reach = match action {
                 // A window can be behind whatever has been put up since.
-                Action::Plan | Action::Window | Action::Radiator(_) => ARM,
+                Action::Plan | Action::Window | Action::Radiator(_) | Action::Upgrade(_) => ARM,
                 _ => REACH,
             };
             let thing = item_of(entity).and_then(|item| run.belonging(item.id));
@@ -574,6 +597,7 @@ fn is_meant_from_beside(action: Action) -> bool {
             | Action::Regulator
             | Action::Lever
             | Action::RouteTable
+            | Action::Upgrade(Upgrade::Armour | Upgrade::Shelves)
     )
 }
 

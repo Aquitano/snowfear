@@ -44,7 +44,7 @@ use bevy::{
 };
 
 use super::*;
-use crate::{hud::pointer::read_pointer, turns::Away};
+use crate::{hud::pointer::read_pointer, turns::Away, upgrades::Upgrade};
 
 /// Processor time of the threads of this process, in microseconds.
 #[derive(Clone, Copy, Default, Debug)]
@@ -487,7 +487,22 @@ fn note(what: &'static str) {
 
 type Play = fn();
 
-const SCENES: [(&str, Play); 9] = [
+fn fight_at(stop: Stop) {
+    let mut game = Game::whole_and_late(4);
+    game.drive_to(stop, 5.0);
+    game.wait_until(30.0, |game| {
+        game.keep_going();
+        game.run().is_docked()
+    });
+    game.go_on(2.0);
+    watch();
+    note("the first shots and creatures");
+    game.fight(1.0);
+    note("the fight goes on");
+    game.fight(7.0);
+}
+
+const SCENES: [(&str, Play); 13] = [
     ("title", || {
         let mut game = Game::whole();
         game.wait(1.0);
@@ -501,20 +516,10 @@ const SCENES: [(&str, Play); 9] = [
         watch();
         game.go_on(8.0);
     }),
-    ("fight", || {
-        let mut game = Game::whole_and_late(4);
-        game.drive_to(Stop::Village, 5.0);
-        game.wait_until(30.0, |game| {
-            game.keep_going();
-            game.run().is_docked()
-        });
-        game.go_on(2.0);
-        watch();
-        note("the first shots and creatures");
-        game.fight(1.0);
-        note("the fight goes on");
-        game.fight(7.0);
-    }),
+    ("fight", || fight_at(Stop::Village)),
+    ("camp", || fight_at(Stop::Camp)),
+    ("glasshouse", || fight_at(Stop::Glasshouse)),
+    ("pit", || fight_at(Stop::Pit)),
     ("beside", || {
         let mut game = Game::whole_and_late(4);
         let mut run = game.run();
@@ -569,6 +574,32 @@ const SCENES: [(&str, Play); 9] = [
         note("put back");
         game.press(MouseButton::Right, 0.1);
         game.go_on(0.5);
+    }),
+    ("upgrade", || {
+        let mut game = Game::whole_and_late(1);
+        game.drive_to(Stop::Halt, 3.0);
+        game.wait_until(30.0, |game| game.run().is_docked());
+        // The drawing comes a moment later.
+        game.go_on(5.0);
+        let mut run = game.run();
+        let next = run.next_level(Upgrade::Armour).unwrap();
+        let (cost, _) = run.project(next).unwrap();
+        (run.wood, run.scrap) = (cost.wood, cost.scrap);
+        let at = Upgrade::Armour.place(1).tile;
+        game.put(Vec2::new(1.5, at.y), FLOOR, true);
+        game.wait(0.5);
+        watch();
+        note("piece by piece");
+        game.aim(at);
+        game.frame();
+        game.keys().press(KeyCode::KeyE);
+        game.wait_until(20.0, |game| {
+            game.keep_going();
+            game.run().level_of(Upgrade::Armour) == 1
+        });
+        note("it is done");
+        game.keys().release(KeyCode::KeyE);
+        game.go_on(6.0);
     }),
     ("car", || {
         let mut game = Game::whole();

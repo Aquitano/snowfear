@@ -86,17 +86,31 @@ Built. For part 2: fill `waits_for` in `src/hud/friend.rs`, and say `run.name(wh
 - `MAX_FIGURES` (6 shadows) and `MAX_LAMPS` (24) stay. The nearest count, which is only the picture.
 
 ## 4. Balance
-The starting points are in. Not measured yet: `cargo test how_the_bands -- --ignored --nocapture` lets one to four bots play in one world, `how_hard` does the same for a meeting with the other train.
+Measured on 2026-12-26 with bots that play by themselves, 12 rounds of up to eight stops for each number of players. `cargo test how_the_bands -- --ignored --nocapture` prints it again, `BANDS=34` and `ROUNDS=24` choose what. ± is how far the mean itself may be off.
 
-Starting points, then measured with the bots (`how_the_bots`, `how_hard`) for each number of players:
+| | 1 | 2 | 3 before | 3 now | 4 before | 4 now |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Stops, at most 8 | 6.7 ±0.6 | 7.7 ±0.3 | 8 | 8 | 8 | 8 |
+| Falls of each | 0 | 0.25 ±0.10 | 0.22 ±0.09 | 0.14 ±0.10 | 0.17 ±0.06 | 0.15 ±0.05 |
+| Warmth that creatures took from each | 333 ±46 | 203 ±27 | 121 ±9 | 118 ±15 | 134 ±18 | 101 ±13 |
+| Kills of each | 48 ±7 | 39 ±3 | 35 ±1 | 34 ±2 | 32 ±1 | 32 ±1 |
+| Coal in the stores on leaving | 11 ±0.5 | 32 ±2 | 45 ±2 | 37 ±1 | 58 ±2 | 39 ±2 |
+| Wood and scrap on leaving | 33 ±4 | 93 ±5 | 132 ±3 | 108 ±2 | 166 ±4 | 113 ±3 |
+| Seconds at a stop | 82 ±5 | 87 ±2 | 82 ±1 | 82 ±2 | 80 ±2 | 75 ±2 |
 
-| | 1 | 2 (today) | 3 | 4 |
+What grows with the number of players:
+
+| | 1 | 2 | 3 | 4 |
 | --- | ---: | ---: | ---: | ---: |
-| Creatures in waves (`for_two`, same formula) | 1 | 1.5 | 2 | 2.5 |
+| Creatures in waves (`for_two`) | 1 | 1.5 | 2 | 2.5 |
 | More of them at a stop | 0 | 2 + trips | twice that | three times that |
-| What a stop has to give (`country::share_out`) | 1 | 1 | 1.25 | 1.5 |
+| What a stop has to give | 1 | 1 | 1 | 1 |
+| Bodies with something on them, embers aside (`bodies::spill`) | all | all | 2 of 3 | 2 of 4 |
 | Costs, coal for the fire, time until visitors | 1 | 1 | 1 | 1 |
 
+- The quarter more in the heaps for the third and the fourth is gone. Most of what they had too much of came from bodies: twice the people kill nearly twice as many.
+- **Three and four are still hurt less than two.** More creatures at the hard stops did not change that. With 3 or 6 more for each hard stop and each person after the second, only the kills went up. More of them from the first stop on killed one band of three at the third stop, which is meant to be gentle.
+- The bots always get away from the other train and mostly leave before visitors climb in. So the rounds say nothing about `for_two`.
 - No limit for how many come at once until the bots or a play test show that it is needed. It would be a new rule in a place where computers easily differ.
 - Resting needs everybody and the train waits for everybody, as today. Whoever blocks the others by not being there can be put out by the host on the pause page.
 

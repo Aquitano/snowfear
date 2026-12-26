@@ -45,6 +45,8 @@ pub enum When {
     ClosedFromOutside {
         lit: bool,
     },
+    /// The same without asking for the lamps.
+    FromOutside,
     /// The player is inside the train.
     Inside,
     /// The same, as long as nobody has won the car.
@@ -359,6 +361,21 @@ pub struct Rimes {
     car: usize,
 }
 
+impl Rimes {
+    pub fn new(look: Look, car: usize) -> Self {
+        Self { look, car }
+    }
+
+    pub fn look(&self) -> Look {
+        self.look
+    }
+
+    /// From here on it is this under the ice.
+    pub fn show(&mut self, look: Look) {
+        self.look = look;
+    }
+}
+
 /// How many steps of ice there are. More would not be seen.
 pub const RIME: u8 = 3;
 
@@ -551,6 +568,7 @@ pub fn show_parts(
         let is_won = shown.car < run.cars_open;
         let visible = match shown.when {
             When::ClosedFromOutside { lit } => !inside && lit == run.is_lit(shown.car),
+            When::FromOutside => !inside,
             When::Inside => inside,
             When::UnderIce => inside && !is_won,
             When::InUse => is_won,
@@ -816,7 +834,7 @@ fn share_paid(run: &Run, socket: Socket) -> f32 {
 }
 
 /// Added to the draw order of a thing.
-fn leans(kind: Kind, place: Place) -> f32 {
+pub fn leans(kind: Kind, place: Place) -> f32 {
     match kind {
         _ if kind.make().on_the_wall => 0.4,
         // So that whoever stands beside it is not drawn behind it.

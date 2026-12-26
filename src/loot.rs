@@ -57,6 +57,8 @@ pub enum RichKind {
     Wreck,
     Door,
     Chest,
+    /// Holds what only one stop has.
+    Prize,
 }
 
 impl RichKind {
@@ -65,7 +67,9 @@ impl RichKind {
             RichKind::Coal => Color::srgb(0.08, 0.09, 0.11),
             RichKind::Scrap | RichKind::Wreck => Color::srgb(0.75, 0.5, 0.3),
             RichKind::Wood | RichKind::Tree | RichKind::Crate => Color::srgb_u8(156, 106, 67),
-            RichKind::Locker | RichKind::Door | RichKind::Chest => Color::srgb(0.5, 0.58, 0.66),
+            RichKind::Locker | RichKind::Door | RichKind::Chest | RichKind::Prize => {
+                Color::srgb(0.5, 0.58, 0.66)
+            }
         }
     }
 
@@ -81,6 +85,7 @@ impl RichKind {
             RichKind::Wreck => "Take the truck apart",
             RichKind::Door => "Break the door down",
             RichKind::Chest => "Open the chest",
+            RichKind::Prize => "Break it open",
         }
     }
 
@@ -98,7 +103,11 @@ impl RichKind {
             RichKind::Coal | RichKind::Scrap | RichKind::Wood => Some(Look::Leavings),
             RichKind::Tree => Some(Look::Stump),
             RichKind::Chest => Some(Look::Chest { open: true }),
-            RichKind::Crate | RichKind::Locker | RichKind::Door | RichKind::Wreck => None,
+            RichKind::Crate
+            | RichKind::Locker
+            | RichKind::Door
+            | RichKind::Wreck
+            | RichKind::Prize => None,
         }
     }
 }
@@ -112,7 +121,7 @@ pub fn batter(mut things: Query<(&Rich, &mut Transform), Changed<Rich>>) {
         let share = thing.left / (thing.left + thing.taken);
         let (sinks, leans) = match thing.kind {
             RichKind::Tree => (0.06, 0.24),
-            RichKind::Locker | RichKind::Door | RichKind::Chest => (0.12, 0.05),
+            RichKind::Locker | RichKind::Door | RichKind::Chest | RichKind::Prize => (0.12, 0.05),
             _ => (0.5, 0.04),
         };
         let side = if (thing.taken as u32).is_multiple_of(2) {
@@ -287,7 +296,9 @@ pub fn strike(
             thing.yields.len()
         } else {
             // One piece for a blow, and the rest at the end.
-            usize::from(thing.yields.len() > 1 && thing.kind != RichKind::Locker)
+            usize::from(
+                thing.yields.len() > 1 && !matches!(thing.kind, RichKind::Locker | RichKind::Prize),
+            )
         };
         for loot in thing.yields.drain(..falls) {
             drop_loot(commands, art, chance, loot, at.tile, Some(side));

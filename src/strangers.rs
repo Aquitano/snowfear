@@ -27,6 +27,7 @@ use crate::{
     rival::{DECK_X, OnRival, Radio},
     run::{Belonging, Journey, Run, Toll},
     sound::{By, Cue, CueAt},
+    spots::BEAM_CIRCLES,
     stops::AtStop,
     traces::Treads,
     train::{DOOR_Y, FOUND, FURNITURE, Kind, TRAIN_WIDTH, car_at, car_start},
@@ -265,6 +266,8 @@ pub struct Stranger {
     /// Which of five places beside the train it runs to, so that they do not all jump in one.
     lane: u32,
     visit: Option<Visit>,
+    /// Where it stands in line, and what it looks at from there. It makes room for a light and comes back.
+    stands_at: Option<(Vec2, Vec2)>,
     /// Only noise wakes it, or a blow.
     is_asleep: bool,
     /// Where the bell calls it to, and for how many seconds.
@@ -301,6 +304,10 @@ pub const OUTSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH + 0.7, DOOR_Y + 0.5);
 pub const INSIDE_THE_DOOR: Vec2 = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y + 0.5);
 /// Closer than this, somebody who only watches comes.
 const WATCHES_UNTIL: f32 = 5.0;
+/// How fast those in line step out of a light, and how far behind it they come back.
+const MAKES_ROOM: f32 = 3.0;
+const COMES_BACK_BEHIND: f32 = 0.5;
+const STEPS_ASIDE: f32 = 1.5;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
 /// Closer than this, somebody is worth more than a bell.
@@ -312,10 +319,9 @@ const RUSHES: f32 = 8.0;
 const LEAP_SECONDS: f32 = 0.5;
 const WRECKS_IN: f32 = 7.0;
 /// The share of those who jump over that go for the train and not for the player, the seconds between
-/// two of their blows, and the fire that goes out of the stove with each of them.
+/// two of their blows.
 const RAIDS: f32 = 0.75;
 const RAID_BLOW: f32 = 0.7;
-const FIRE_LOST: f32 = 9.0;
 /// How much faster they run on their own deck, and what is left of their warning before the jump.
 const STORMS: f32 = 1.7;
 const JUMPS_AFTER: f32 = 0.5;
@@ -446,6 +452,12 @@ impl Stranger {
         self
     }
 
+    pub fn stand_in_line(mut self, at: Vec2, looks_at: Vec2) -> Self {
+        self.stands_at = Some((at, looks_at));
+        self.facing = (looks_at - at).normalize_or(Vec2::Y);
+        self.wait()
+    }
+
     pub fn asleep(mut self) -> Self {
         self.is_asleep = true;
         self.wait()
@@ -546,6 +558,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         has_chosen: false,
         lane: 2,
         visit: None,
+        stands_at: None,
         is_asleep: false,
         called: None,
     }
@@ -666,7 +679,7 @@ fn out_of_the_floods(ground: &Ground, lights: &[(Pos, f32)], from: Vec2) -> Opti
     ground.next_step(from, out, false)
 }
 
-/// One blow against something in the train. Three of them break a machine, and each one against the stove
+/// One blow against something in the train. A few of them break a machine, and each one against the stove
 /// tears a part of the fire out.
 fn take_apart(
     commands: &mut Commands,
@@ -685,7 +698,7 @@ fn take_apart(
     effects.jolt(2.5);
     sounds(Cue::HitsIron);
     if thing.kind == Kind::Stove {
-        run.fire.fuel = (run.fire.fuel - FIRE_LOST).max(0.0);
+        run.fire.fuel = (run.fire.fuel - run.fire_lost_to_a_blow()).max(0.0);
         sounds(Cue::FireFlares);
         spray(
             commands,
@@ -969,10 +982,34 @@ pub fn hunt(
             && (player.aboard || across > LOSES_SIGHT);
         other.mood = match other.mood {
             Mood::Waiting => {
-                if !other.is_asleep && (motion.storm > 0.5 || distance < 1.6) {
+                if !other.is_asleep && flare.is_none() && (motion.storm > 0.5 || distance < 1.6) {
                     calls += 1;
                     Mood::Hunting
                 } else {
+                    if let Some((home, looks_at)) = other.stands_at {
+                        let is_lit = |(light, reach): &(Pos, f32)| {
+                            light.tile.distance(home) < reach + COMES_BACK_BEHIND
+                        };
+                        let way = match flare {
+                            // Inwards or outwards as well, so that nobody is pushed along in front.
+                            Some(out) => {
+                                let inwards = (looks_at - pos.tile).normalize_or_zero();
+                                let is_inside = home.distance(looks_at) < BEAM_CIRCLES;
+                                let aside = if is_inside { inwards } else { -inwards };
+                                (out + aside * STEPS_ASIDE).normalize_or(out)
+                            }
+                            None if flares.iter().any(is_lit) => Vec2::ZERO,
+                            None => (home - pos.tile).clamp_length_max(1.0),
+                        };
+                        if way.length() > 0.05 {
+                            let before = pos.tile;
+                            pos.tile = ground.slide(pos.tile, way * MAKES_ROOM * dt, false);
+                            other.facing = way;
+                            other.stride += before.distance(pos.tile);
+                        } else {
+                            other.facing = (looks_at - pos.tile).normalize_or(Vec2::Y);
+                        }
+                    }
                     Mood::Waiting
                 }
             }

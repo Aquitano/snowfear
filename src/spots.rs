@@ -1,26 +1,33 @@
 //! What single stops have that no other has, and what one can do with it.
 
-use bevy::{platform::collections::HashMap, prelude::*, sprite::Anchor};
+use bevy::{math::ops, platform::collections::HashMap, prelude::*, sprite::Anchor};
 
 use crate::{
     arms::Bullet,
     art::{Art, Look},
+    cold::Warms,
     controls::{Button, Controls},
     effects::{Effects, Say, ring, spray},
-    flare::Shunned,
+    flare::{FEARED, Shunned},
     ground::{Ground, Side},
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos, by_place},
+    journey::Motion,
+    lamps::Soft,
     loot::{Rich, Trembles},
     menu::Menu,
+    own::Own,
     party::Party,
     player::Player,
-    run::{Run, SEATS, Toll},
+    run::{Journey, Loot, Run, SEATS, Toll},
+    sky::daylight,
     sound::{By, Cue, CueAt, by},
-    stops::AtStop,
+    stops::{AtStop, Stop},
     strangers::{Breed, Stranger},
     traces::breathe_out,
+    train::{Kind, side_door},
     view::{Glow, Halo},
+    visitors::Near,
 };
 
 /// The switch of the floodlights, and for how many seconds they still burn.
@@ -353,6 +360,415 @@ fn middle(cell: IVec2) -> Vec2 {
     cell.as_vec2() + 0.5
 }
 
+/// The light of the lamp on the tower. It goes round the yard, and nobody steps into it.
+#[derive(Component)]
+pub struct Beam {
+    tower: Vec2,
+    /// Seconds since the train stood still.
+    since: f32,
+}
+
+pub const BEAM_CIRCLES: f32 = 8.0;
+const ROUND_IN: f32 = 40.0;
+/// So long after the train has arrived it comes by the platform.
+const AT_THE_PLATFORM: f32 = 5.0;
+const TOWER_LAMP: f32 = 106.0;
+/// It hangs at the corner of the cabin that looks at the viewer, or the cabin would hide it.
+const LAMP_AT: Vec2 = Vec2::splat(1.2);
+const COLD_LAMP: Vec3 = Vec3::new(0.84, 0.94, 1.0);
+
+impl Beam {
+    fn away_from_the_tower(&self) -> Vec2 {
+        use std::f32::consts::{PI, TAU};
+        let turn = PI + (self.since - AT_THE_PLATFORM) / ROUND_IN * TAU;
+        Vec2::new(ops::cos(turn), ops::sin(turn)) * BEAM_CIRCLES
+    }
+}
+
+pub fn light_the_yard(commands: &mut Commands, art: &Art, tower: Vec2, offset: f32) {
+    let beam = Beam { tower, since: 0.0 };
+    let middle = tower + beam.away_from_the_tower() + Vec2::Y * offset;
+    let on_the_ground = |tile: Vec2, height: f32| Pos { tile, height };
+    commands.spawn((
+        crate::InRun,
+        AtStop,
+        beam,
+        Shunned(FEARED),
+        on_the_ground(middle, 0.0),
+        Layer::Ground,
+        Nudge(33.0),
+        art.sprite(Look::LightPatch),
+        Glow {
+            color: COLD_LAMP,
+            radius: 165.0,
+            power: 1.9,
+            flicker: 0.02,
+            lift: 70.0,
+            in_train: false,
+            halo: None,
+        },
+    ));
+    commands.spawn((
+        crate::InRun,
+        AtStop,
+        on_the_ground(tower + LAMP_AT + Vec2::Y * offset, 0.0),
+        Visibility::default(),
+        Glow {
+            color: COLD_LAMP,
+            radius: 60.0,
+            power: 0.5,
+            flicker: 0.03,
+            lift: TOWER_LAMP,
+            in_train: false,
+            halo: Some(Halo {
+                radius: 44.0,
+                power: 1.3,
+                lift: TOWER_LAMP,
+            }),
+        },
+        Soft,
+    ));
+}
+
+/// Counts the seconds itself, so that it is at the same place on every computer.
+pub fn turn_the_light(time: Res<Time>, run: Res<Run>, mut beams: Query<(&mut Beam, &mut Pos)>) {
+    let Ok((mut beam, mut at)) = beams.single_mut() else {
+        return;
+    };
+    if !run.is_docked() {
+        return;
+    }
+    beam.since += time.delta_secs();
+    at.tile = beam.tower + beam.away_from_the_tower();
+}
+
+/// In front of the door of the car with the searchlight.
+#[derive(Component)]
+pub struct DoorLight;
+
+/// They keep this many tiles away from it, until the first of the visitors calls.
+const DOOR_LIGHT_REACHES: f32 = 2.6;
+
+/// The searchlight in the train lights up the platform in front of its car at a stop.
+pub fn light_the_door(
+    mut commands: Commands,
+    art: Res<Art>,
+    run: Res<Run>,
+    mut lights: Query<(Entity, &mut Pos, &mut Glow, Has<Shunned>), With<DoorLight>>,
+) {
+    let lamp = run
+        .belongings
+        .iter()
+        .find(|thing| thing.kind == Kind::Searchlight && thing.is_built() && !thing.is_lifted)
+        .filter(|_| run.is_docked());
+    let there = lamp.map(|lamp| side_door(lamp.tile().y) + Vec2::new(2.0, 0.5));
+    match (there, lights.single_mut()) {
+        (None, Ok((light, ..))) => commands.entity(light).despawn(),
+        (Some(tile), Err(_)) => {
+            let (mut sprite, anchor) = art.sprite(Look::LightPatch);
+            sprite.custom_size = Some((art.size(Look::LightPatch) * 0.59).round());
+            commands.spawn((
+                crate::InRun,
+                AtStop,
+                DoorLight,
+                Shunned(DOOR_LIGHT_REACHES),
+                Pos { tile, height: 0.0 },
+                Layer::Ground,
+                Nudge(33.0),
+                (sprite, anchor),
+                Glow {
+                    color: COLD_LAMP,
+                    radius: 110.0,
+                    power: 1.5,
+                    flicker: 0.02,
+                    lift: 50.0,
+                    in_train: false,
+                    halo: None,
+                },
+            ));
+        }
+        (Some(tile), Ok((light, mut at, mut glow, is_shunned))) => {
+            if at.tile != tile {
+                at.tile = tile;
+            }
+            // Whoever has begun to come does not mind it any more.
+            if is_shunned && run.visitors.near > Near::Nowhere {
+                glow.flicker = 0.5;
+                commands.entity(light).remove::<Shunned>();
+            }
+        }
+        (None, Err(_)) => {}
+    }
+}
+
+/// A fire basket, and for how many seconds it still burns.
+#[derive(Component)]
+pub struct Brazier(f32);
+
+const LIGHT_SECONDS: f32 = 0.6;
+const BASKET_BURNS: f32 = 50.0;
+/// The first one burns when the train arrives, so that one sees what they are for.
+const FIRST_BURNS: f32 = 60.0;
+/// With less than this left it takes the next piece.
+const TAKES_MORE: f32 = 12.0;
+
+pub fn brazier(burns: bool) -> (Brazier, Action) {
+    let left = if burns { FIRST_BURNS } else { 0.0 };
+    (Brazier(left), Action::Brazier)
+}
+
+fn basket_glow() -> Glow {
+    Glow {
+        color: Vec3::new(1.0, 0.52, 0.2),
+        radius: 190.0,
+        power: 1.7,
+        flicker: 0.2,
+        lift: 26.0,
+        in_train: false,
+        halo: Some(Halo {
+            radius: 36.0,
+            power: 0.55,
+            lift: 22.0,
+        }),
+    }
+}
+
+pub fn light_a_basket(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    menu: Res<Menu>,
+    controls: Res<Controls>,
+    mut run: ResMut<Run>,
+    mut cues: MessageWriter<By>,
+    player: Single<(&mut Player, &mut Target)>,
+    mut baskets: Query<(&mut Brazier, &Pos)>,
+) {
+    let (mut player, mut target) = player.into_inner();
+    if target.action != Some(Action::Brazier) || menu.is_open() {
+        return;
+    }
+    let coal = run.me.bag.iter().position(|it| *it == Loot::Coal);
+    let Some(coal) = coal.filter(|_| controls.of(Button::Use).held) else {
+        target.held = 0.0;
+        return;
+    };
+    player.reach = 0.2;
+    target.held_by = Some(Button::Use);
+    target.held += time.delta_secs() / LIGHT_SECONDS;
+    if target.held < 1.0 {
+        return;
+    }
+    target.held = 0.0;
+    let Some((mut basket, at)) = target.entity.and_then(|it| baskets.get_mut(it).ok()) else {
+        return;
+    };
+    // Two who hold it at once do not both lose a piece.
+    if basket.0 > TAKES_MORE {
+        return;
+    }
+    run.me.bag.remove(coal);
+    basket.0 += BASKET_BURNS;
+    cues.write(by(Cue::FireFlares));
+    let sparks = Color::srgb(1.8, 0.9, 0.35);
+    spray(&mut commands, &art, *at, Layer::NearSide, sparks, 22);
+}
+
+/// They burn down, and whoever stands beside one gets warm.
+pub fn burn_baskets(
+    mut commands: Commands,
+    time: Res<Time>,
+    run: Res<Run>,
+    mut cues: MessageWriter<CueAt>,
+    mut baskets: Query<(Entity, &mut Brazier, &Pos, Option<&mut Glow>, Has<Action>)>,
+) {
+    if !run.is_docked() {
+        return;
+    }
+    for (entity, mut basket, at, glow, takes) in &mut baskets {
+        if basket.0 <= 0.0 && glow.is_none() {
+            continue;
+        }
+        basket.0 = (basket.0 - time.delta_secs()).max(0.0);
+        let wants = basket.0 <= TAKES_MORE;
+        if wants != takes {
+            match wants {
+                true => commands.entity(entity).insert(Action::Brazier),
+                false => commands.entity(entity).remove::<Action>(),
+            };
+        }
+        match glow {
+            None => {
+                let warms = Warms {
+                    reach: 2.5,
+                    per_second: 5.0,
+                };
+                commands.entity(entity).insert((basket_glow(), warms));
+            }
+            Some(_) if basket.0 == 0.0 => {
+                commands.entity(entity).remove::<(Glow, Warms)>();
+                cues.write(CueAt {
+                    cue: Cue::Clicks,
+                    tile: at.tile,
+                });
+            }
+            Some(mut glow) => {
+                // It sinks towards the end, and one sees that it wants something.
+                let share = (basket.0 / TAKES_MORE).min(1.0);
+                glow.power = 0.5 + 1.2 * share;
+                glow.radius = 110.0 + 80.0 * share;
+            }
+        }
+    }
+}
+
+/// The snow on the pit as it looks from outside.
+#[derive(Component)]
+pub struct Hill;
+
+/// What one sees from outside of the fire behind the mouth.
+#[derive(Component)]
+pub struct Mouth;
+
+pub fn mouth() -> (Mouth, Glow, Visibility) {
+    let glow = Glow {
+        radius: 120.0,
+        power: 0.0,
+        lift: 16.0,
+        halo: None,
+        ..basket_glow()
+    };
+    (Mouth, glow, Visibility::default())
+}
+
+/// What only somebody sees who has gone in.
+#[derive(Component)]
+pub struct UnderTheHill;
+
+/// Whether the player at this computer is in there, where no day gets in.
+pub fn is_in_the_pit(own: &Own, ground: &Ground) -> bool {
+    ground.stop == Some(Stop::Pit)
+        && !own.player.aboard
+        && ground.indoors.contains(&own.tile.floor().as_ivec2())
+}
+
+/// Whoever goes in sees the pit cut open, and everybody else the hill. Only the picture asks this.
+pub fn cut_the_hill_open(
+    time: Res<Time>,
+    art: Res<Art>,
+    own: Res<Own>,
+    ground: Res<Ground>,
+    motion: Res<Motion>,
+    party: Res<Party>,
+    mut hills: Query<&mut Visibility, (With<Hill>, Without<UnderTheHill>)>,
+    mut under: Query<
+        (
+            &Pos,
+            &mut Visibility,
+            Option<(&Brazier, &mut Sprite, &mut Anchor)>,
+        ),
+        (With<UnderTheHill>, Without<Stranger>),
+    >,
+    mut strangers: Query<
+        (&Pos, &mut Visibility),
+        (
+            With<Stranger>,
+            With<AtStop>,
+            Without<Hill>,
+            Without<UnderTheHill>,
+        ),
+    >,
+    mut friends: Query<(&Player, &Pos, &mut Layer)>,
+    mut mouths: Query<&mut Glow, With<Mouth>>,
+) {
+    if ground.stop != Some(Stop::Pit) {
+        return;
+    }
+    let is_in = |tile: Vec2| {
+        let there = tile - Vec2::Y * motion.stop_offset;
+        ground.indoors.contains(&there.floor().as_ivec2())
+    };
+    let is_inside = is_in_the_pit(&own, &ground);
+    let shown = |is_shown: bool| match is_shown {
+        true => Visibility::Inherited,
+        false => Visibility::Hidden,
+    };
+    for mut visibility in &mut hills {
+        visibility.set_if_neq(shown(!is_inside));
+    }
+    // The basket closest to the mouth, and for how long it burns.
+    let mut entrance = (f32::MIN, 0.0);
+    for (at, mut visibility, basket) in &mut under {
+        visibility.set_if_neq(shown(is_inside));
+        if let Some((basket, mut sprite, mut anchor)) = basket {
+            if at.tile.y > entrance.0 {
+                entrance = (at.tile.y, basket.0);
+            }
+            let flame = (time.elapsed_secs() * 7.0) as u8 % 3;
+            let look = match basket.0 > 0.0 {
+                true => Look::BurningBasket(flame),
+                false => Look::FireBasket,
+            };
+            art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
+        }
+    }
+    for mut glow in &mut mouths {
+        let share = if is_inside {
+            0.0
+        } else {
+            (entrance.1 / TAKES_MORE).min(1.0)
+        };
+        glow.power = 1.5 * share;
+    }
+    for (at, mut visibility) in &mut strangers {
+        visibility.set_if_neq(shown(is_inside || !is_in(at.tile)));
+    }
+    for (player, at, mut layer) in &mut friends {
+        if player.who != party.me && !is_inside && !player.aboard && is_in(at.tile) {
+            layer.set_if_neq(Layer::FarSide);
+        }
+    }
+}
+
+/// The glass between the viewer and the inside of a house on these tiles, and how much of it is left to
+/// see for whoever is in there.
+#[derive(Component)]
+pub struct Glazing(pub IRect, pub f32);
+
+/// Whoever goes into a house of glass sees it open. Only the picture asks this.
+pub fn open_the_glass(
+    time: Res<Time>,
+    own: Res<Own>,
+    ground: Res<Ground>,
+    mut glazing: Query<(&Glazing, &mut Sprite)>,
+) {
+    if ground.stop != Some(Stop::Glasshouse) {
+        return;
+    }
+    let tile = own.tile.floor().as_ivec2();
+    let step = time.delta_secs() * 4.0;
+    for (Glazing(house, open), mut sprite) in &mut glazing {
+        let is_inside = !own.player.aboard && house.contains(tile);
+        let goal = if is_inside { *open } else { 1.0 };
+        let alpha = sprite.color.alpha();
+        if alpha != goal {
+            let next = alpha + (goal - alpha).clamp(-step, step);
+            sprite.color.set_alpha(next);
+        }
+    }
+}
+
+/// What the sun gives behind the glass, in warmth a second at noon.
+const SUN_WARMS: f32 = 3.0;
+
+/// As long as the sun is up the cold does not get in there.
+pub fn warmth_behind_glass(run: &Run, ground: &Ground, tile: Vec2) -> Option<f32> {
+    let sun = daylight(run.hour);
+    let is_inside = run.journey == Journey::Docked(Stop::Glasshouse)
+        && ground.indoors.contains(&tile.floor().as_ivec2());
+    (is_inside && sun > 0.0).then_some(SUN_WARMS * sun)
+}
+
 /// Sleeps in a seat until there has been too much noise.
 #[derive(Component, Default)]
 pub struct Sleeper {
@@ -428,7 +844,7 @@ pub fn sleep_lightly(
             commands.entity(entity).insert(Trembles(0.2));
             breathe_out(&mut commands, &art, *at, other.facing, Side::Snow.layer());
             if !std::mem::replace(&mut *has_warned, true) {
-                say.write(Say::new("Somebody breathes in the seats. Quiet."));
+                say.write(Say::new("Somebody breathes in here. Quiet."));
             }
         }
     }

@@ -37,6 +37,8 @@ pub const BLUEPRINT: Color = Color::srgb(0.25, 0.8, 2.8);
 /// the pointer. The pillars are farther apart than the tiles.
 const SLIPS: f32 = 1.5;
 const SLIPS_ON_THE_WALL: f32 = 2.2;
+/// Tiles from the far wall within which the pointer means the boards on it.
+const BY_THE_WALL: f32 = 0.35;
 /// Half of the room a person takes.
 const BODY: f32 = 0.3;
 
@@ -106,9 +108,18 @@ impl Placing {
                 .unwrap_or_else(|| at + ahead * (0.75 + (ahead.abs() * half).element_sum()));
             let end = car_start(CARS - 1) + CAR_LENGTH;
             let within = wanted.clamp(half, Vec2::new(TRAIN_WIDTH, end) - half);
-            tiles_near((within - half).round().as_ivec2(), self.turned, |place| {
+            let floor = tiles_near((within - half).round().as_ivec2(), self.turned, |place| {
                 place.pos(kind).tile.distance(within)
-            })
+            });
+            // Whoever points at the far wall means a board there, if there is one.
+            let wall = aim
+                .over
+                .filter(|over| over.x < BY_THE_WALL && make.on_a_shelf);
+            let mut shelves = wall.map_or(Vec::new(), |over| {
+                shelves_near(run, kind, over.y - over.x.min(0.0), self.turned)
+            });
+            shelves.extend(floor);
+            shelves
         };
         let moving = match self.what {
             What::Lifted(id) => Some(id),
@@ -151,6 +162,17 @@ fn pillars_near(kind: Kind, along: f32) -> Vec<Place> {
     places
 }
 
+/// The boards that hang near this place along the train.
+fn shelves_near(run: &Run, kind: Kind, along: f32, turned: bool) -> Vec<Place> {
+    let away = |place: &Place| (place.pos(kind).tile.y - along).abs();
+    let mut places: Vec<Place> = Place::on_the_shelves(CARS)
+        .map(|place| Place { turned, ..place })
+        .filter(|place| run.has_shelves(place.car(kind)) && away(place) < SLIPS)
+        .collect();
+    places.sort_by(|a, b| away(a).total_cmp(&away(b)));
+    places
+}
+
 const NO_ROOM: &str = "No room here";
 pub const TOO_COLD: &str = "Too cold to build";
 
@@ -173,6 +195,13 @@ pub fn fits(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> bool {
         return place.cell.y >= 0
             && run.can_build_in(place.car(kind))
             && others().all(|(other, at)| !other.make().on_the_wall || at.cell != place.cell);
+    }
+    if place.is_on_a_shelf() {
+        let car = place.car(kind);
+        return kind.make().on_a_shelf
+            && run.has_shelves(car)
+            && run.can_build_in(car)
+            && others().all(|(_, at)| at.cell != place.cell);
     }
     let taken: Vec<IVec2> = others()
         .flat_map(|(other, at)| at.cells(other))
@@ -349,7 +378,7 @@ fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> boo
             .chain(copy(run))
             .chain([(kind, place)])
             // What hangs over a machine is seen from in front of it.
-            .filter(|(kind, _)| !kind.make().on_the_wall)
+            .filter(|(kind, place)| !place.takes_no_floor(*kind))
             .all(has_a_side)
 }
 

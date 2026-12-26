@@ -1,4 +1,4 @@
-//! How loud the game is. The browser keeps it for the next time.
+//! How loud the game is. The browser keeps it for the next time, and a new version gets it from the old one.
 
 use bevy::prelude::*;
 
@@ -73,19 +73,20 @@ impl Volume {
         });
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub fn load() -> Self {
+        #[cfg(target_arch = "wasm32")]
         let kept = crate::legacy::store().and_then(|store| store.get_item(KEY).ok().flatten());
+        #[cfg(not(target_arch = "wasm32"))]
+        let kept = std::env::var("SNOWFEAR_SOUND").ok();
         let now = Loudness::ALL
             .into_iter()
             .find(|loudness| kept.as_deref() == Some(loudness.name()))
             .unwrap_or_default();
-        let mut volume = Self::default();
-        volume.now = now;
-        if now != Loudness::Off {
-            volume.before = now;
-        }
-        volume
+        let before = match now {
+            Loudness::Off => Loudness::default(),
+            _ => now,
+        };
+        Self { now, before }
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -97,11 +98,6 @@ impl Volume {
     }
 
     /// The desktop game remembers it as long as it is open.
-    #[cfg(not(target_arch = "wasm32"))]
-    pub fn load() -> Self {
-        Self::default()
-    }
-
     #[cfg(not(target_arch = "wasm32"))]
     fn save(&self) {}
 }

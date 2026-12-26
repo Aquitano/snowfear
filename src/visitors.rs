@@ -18,11 +18,12 @@ use crate::{
     own::Own,
     player::Player,
     run::{Journey, Run},
+    sky::daylight,
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
     stops::{AtStop, Stop, bounds},
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, Visit, new_stranger, spawn_stranger, spend},
-    train::{WINDOWS, car_start},
+    train::{Kind, WINDOWS, car_start},
     view::is_out_of_the_picture,
 };
 
@@ -65,8 +66,10 @@ pub enum Near {
 #[derive(Clone, Debug, Default)]
 pub struct Visitors {
     pub near: Near,
-    /// Seconds the train has stood here, as they pass beside a good fire.
+    /// Seconds the train has stood here, as they pass beside a good fire. It begins below zero where
+    /// they need longer to come.
     clock: f32,
+    has_arrived: bool,
     /// Blows that were heard far away since the last step.
     pub noise: u32,
     was_loud: bool,
@@ -94,6 +97,17 @@ impl Run {
         // Not where it comes from, or they would all be at the windows as soon as it is aboard.
         let draws = self.has_the_core() && self.journey != Journey::Docked(Stop::Station);
         calls * if draws { CORE_DRAWS } else { 1.0 }
+    }
+
+    /// How many times as late as elsewhere the first of them calls here.
+    fn is_far_from_them(&self) -> f32 {
+        let place = match self.journey {
+            Journey::Docked(Stop::Glasshouse) if daylight(self.hour) > 0.0 => 1.5,
+            Journey::Docked(Stop::Pit) => 1.5,
+            _ => 1.0,
+        };
+        let is_lit = self.has_built(Kind::Searchlight);
+        place * if is_lit { 1.3 } else { 1.0 }
     }
 
     /// Their next step at a stop comes now.
@@ -173,6 +187,10 @@ pub fn come(
     if noise > 0 && !run.visitors.was_loud {
         run.visitors.was_loud = true;
         say.write(Say::new("That was loud."));
+    }
+    // Settled once, or they would all be there at once when the sun goes down.
+    if !std::mem::replace(&mut run.visitors.has_arrived, true) && !is_dead_on_the_line {
+        run.visitors.clock -= run.first_call() * (run.is_far_from_them() - 1.0);
     }
     let hurry = run.draws_visitors();
     run.visitors.clock += time.delta_secs() * hurry + NOISE * noise as f32;
@@ -285,7 +303,7 @@ pub fn come(
                         &mut commands,
                         &art,
                         &creatures,
-                        Face::climbs(breed, y, is_first),
+                        Face::climbs(breed, y, is_first, run.knocks_until_it_breaks()),
                     );
                 } else if let Some(tile) = take_one(&mut run, &mut hidden) {
                     let other = new_stranger(breed, false).visits(Visit::Comes);

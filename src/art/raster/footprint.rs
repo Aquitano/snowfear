@@ -2,7 +2,7 @@
 
 use bevy::prelude::*;
 
-use super::{HIGHEST, Model, Shape};
+use super::{HIGHEST, Model, Shape, Texture};
 
 /// Pixels of model space along one side of a column.
 pub const COLUMN: f32 = 2.0;
@@ -101,7 +101,9 @@ impl Model {
         let mut add = |(bottom, top): (f32, f32)| {
             add_stretch(&mut column.solid, [height(bottom), height(top)])
         };
-        for (shape, _) in &self.solids {
+        // Light goes through glass.
+        let solids = self.solids.iter();
+        for (shape, _) in solids.filter(|(_, it)| !matches!(it.texture, Texture::Pane(_))) {
             shape.stretches(at, &mut add);
         }
         if let Some((min, max)) = self.roof

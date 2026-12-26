@@ -10,15 +10,17 @@ use crate::{
         WIRE_PIECES, raster::noise,
     },
     effects::Particle,
+    fire::Notch,
     iso::{Layer, Nudge, Pos},
     journey::{Motion, TUNNEL_LENGTH},
     relief::shape_haze,
     room::{Shown, When},
     run::{Journey, Run},
-    stops::Plot,
+    stops::{Land, Plot},
     things::{
         Thing, coal_bridge, container, lit_window, lonely_light, numbered_block, portal, tunnel,
     },
+    upgrades::Upgrade,
     view::{Focus, Glow},
 };
 
@@ -80,24 +82,51 @@ enum Scene {
     Checkpoint,
     Pylons,
     Forest,
+    /// Somebody laid a table where the trees were.
+    Clearing,
+    DeadTrain,
+    Stakes,
+    Mirror,
+    Tower,
 }
 
-const SIGHTS: [Scene; 10] = [
-    Scene::Mains,
-    Scene::Estate,
-    Scene::Portal,
-    Scene::Cooling,
-    Scene::Boilers,
-    Scene::Sidings,
-    Scene::Felled,
-    Scene::Checkpoint,
-    Scene::Pylons,
-    Scene::Forest,
-];
+impl Land {
+    /// What one sees on the way there, between two plain stretches.
+    fn sights(self) -> &'static [Scene] {
+        match self {
+            Land::Woods => &[Scene::Forest, Scene::Felled, Scene::Clearing],
+            Land::Works => &[
+                Scene::Mains,
+                Scene::Cooling,
+                Scene::Boilers,
+                Scene::Sidings,
+                Scene::Pylons,
+                Scene::DeadTrain,
+            ],
+            Land::Waste => &[
+                Scene::Checkpoint,
+                Scene::Estate,
+                Scene::Portal,
+                Scene::Stakes,
+                Scene::Mirror,
+                Scene::Tower,
+            ],
+        }
+    }
+
+    /// Tiles of nothing much.
+    fn plain(self) -> Range<f32> {
+        match self {
+            Land::Woods => 14.0..26.0,
+            Land::Works => 22.0..42.0,
+            Land::Waste => 40.0..64.0,
+        }
+    }
+}
 
 impl Scene {
     /// Everything in this scene, with y counted from its front, and its length in tiles.
-    fn fill(self, rng: &mut fastrand::Rng) -> (Vec<Thing>, f32) {
+    fn fill(self, land: Land, rng: &mut fastrand::Rng) -> (Vec<Thing>, f32) {
         let mut things = Vec::new();
         let mut put = |thing: Thing| things.push(thing);
         let between = |rng: &mut fastrand::Rng, range: Range<f32>| {
@@ -106,17 +135,28 @@ impl Scene {
         let main_at = -5.6;
         let length = match self {
             Scene::Plain => {
-                let length = between(rng, 24.0..52.0);
-                if rng.bool() {
-                    put(Thing::new(Look::Marker, -3.6, between(rng, 14.0..20.0)));
+                let length = between(rng, land.plain());
+                match land {
+                    Land::Woods => {
+                        for y in [4.0, 12.0] {
+                            let x = between(rng, -11.0..-4.5);
+                            put(Thing::new(Look::Tree(rng.u8(0..TREES)), x, y));
+                        }
+                    }
+                    Land::Works => {
+                        put(Thing::new(Look::Marker, -3.6, between(rng, 13.0..18.0)));
+                        if rng.bool() {
+                            put(Thing::new(Look::Tank, between(rng, -9.5..-6.5), 17.0));
+                        }
+                    }
+                    Land::Waste => {
+                        let x = between(rng, -10.0..-6.0);
+                        put(Thing::new(Look::Drift { large: true }, x, 30.0));
+                    }
                 }
                 match rng.u8(0..10) {
                     0..3 => traces(rng, 7.0).into_iter().for_each(&mut put),
                     3..5 => out_of_place(rng, 7.0).into_iter().for_each(&mut put),
-                    5..8 => {
-                        let x = between(rng, -10.0..-5.0);
-                        put(Thing::new(Look::Tree(rng.u8(2..TREES)), x, 7.0));
-                    }
                     _ => {}
                 }
                 length
@@ -250,17 +290,70 @@ impl Scene {
                 put(Thing::new(Look::Tree(1), 10.0, 14.0));
                 42.0
             }
+            Scene::Clearing => {
+                for (x, y) in [(-6.0, 4.0), (-11.5, 9.0), (-6.4, 21.0), (-11.0, 25.0)] {
+                    put(Thing::new(Look::Stumps, x, y));
+                }
+                put(Thing::new(Look::LaidTable, -5.6, 13.0));
+                // The trees that are left stand around it and look on.
+                for (seed, x, y) in [
+                    (1, -9.6, 1.0),
+                    (0, -12.4, 14.0),
+                    (2, -10.2, 18.0),
+                    (0, -7.6, 29.0),
+                ] {
+                    put(Thing::new(Look::Tree(seed), x, y));
+                }
+                32.0
+            }
+            Scene::DeadTrain => {
+                for index in 0..3 {
+                    let y = 6.0 + index as f32 * 9.0;
+                    put(Thing::new(Look::DeadWagon, -6.4, y));
+                }
+                put(Thing::new(Look::Semaphore, -4.2, 31.0));
+                put(Thing::new(Look::Barriers, -7.0, 33.5));
+                37.0
+            }
+            Scene::Stakes => {
+                for index in 0..6 {
+                    let y = 3.0 + index as f32 * 5.0;
+                    put(Thing::new(Look::SnowStake, -4.4, y));
+                    if index % 2 == 0 {
+                        put(Thing::new(Look::InstrumentBox, -7.0, y + 2.5));
+                        put(Thing::new(Look::InstrumentBox, -10.0, y + 2.5));
+                    }
+                }
+                32.0
+            }
+            Scene::Mirror => {
+                put(Thing::new(Look::SoundMirror, -8.0, 9.0));
+                for y in [3.0, 17.0, 22.0] {
+                    put(Thing::new(Look::SnowStake, -4.4, y));
+                }
+                26.0
+            }
+            Scene::Tower => {
+                put(Thing::new(Look::Watchtower, -9.4, 12.0));
+                for y in [4.0, 12.0, 20.0] {
+                    put(Thing::new(Look::PerimeterWall, -5.4, y));
+                }
+                26.0
+            }
         };
         // One larger thing near the camera at most, and drifts at a distance from it.
         let landmark = rng.f32() * length;
         let x = between(rng, 10.0..15.0);
-        match rng.u8(0..8) {
-            0 => container(rng.u8(0..3), x, landmark)
+        match (land, rng.u8(0..8)) {
+            (Land::Works, 0) => container(rng.u8(0..3), x, landmark)
                 .into_iter()
                 .for_each(&mut put),
-            1 => put(Thing::new(Look::Boulder, x, landmark)),
-            2 => put(Thing::new(Look::Barriers, x, landmark)),
-            3 => put(Thing::new(Look::Rubble, x, landmark)),
+            (Land::Works, 1) => put(Thing::new(Look::Barriers, x, landmark)),
+            (Land::Works, 2) | (Land::Waste, 0) => put(Thing::new(Look::Rubble, x, landmark)),
+            (Land::Woods, 0) => put(Thing::new(Look::Tree(3), x, landmark)),
+            (Land::Woods, 1) | (Land::Waste, 1) => {
+                put(Thing::new(Look::Boulder, x, landmark));
+            }
             _ => {}
         }
         for index in 0..(length / 9.0) as u8 {
@@ -321,6 +414,11 @@ pub struct Country {
     /// Everything behind this place has been dealt out.
     front: f32,
     was_plain: bool,
+    /// The land that the ride leads to.
+    land: Land,
+    /// The first row of chunks in that land. It counts down, as the train drives towards smaller y.
+    begins_at: f32,
+    land_before: Land,
     /// Sights still to come, the next one last.
     coming: Vec<Scene>,
     rng: fastrand::Rng,
@@ -333,15 +431,33 @@ impl Country {
             return Scene::Plain;
         }
         if self.coming.is_empty() {
-            self.coming = SIGHTS.to_vec();
+            self.coming = self.land.sights().to_vec();
             self.rng.shuffle(&mut self.coming);
         }
         self.coming.pop().unwrap_or(Scene::Plain)
     }
 
+    /// From here on another land lies ahead. What has been dealt out already passes by first.
+    fn lead_to(&mut self, land: Land, odometer: f32) {
+        if self.land != land {
+            self.land_before = std::mem::replace(&mut self.land, land);
+            self.begins_at = ((self.front - odometer) / GROUND_CHUNK).floor();
+            self.coming.clear();
+        }
+    }
+
+    /// Of a row of chunks, counted from where the round began.
+    fn land_at(&self, row: f32) -> Land {
+        if row <= self.begins_at {
+            self.land
+        } else {
+            self.land_before
+        }
+    }
+
     fn deal(&mut self, commands: &mut Commands, art: &Art) {
         while self.front > AHEAD - HALF_LENGTH {
-            let (things, length) = self.next_scene().fill(&mut self.rng);
+            let (things, length) = self.next_scene().fill(self.land, &mut self.rng);
             self.front -= length;
             for thing in things {
                 let mut at = thing.at;
@@ -382,7 +498,7 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
                 Pos::default(),
                 Layer::Ground,
                 Nudge(-30.0),
-                art.sprite(Look::Snowfield(0)),
+                art.sprite(Look::Snowfield(Land::Works, 0)),
             ));
         }
     }
@@ -423,6 +539,10 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
     let mut country = Country {
         front: BEHIND,
         was_plain: true,
+        // The way to the first stop.
+        land: Land::Works,
+        land_before: Land::Works,
+        begins_at: 0.0,
         coming: vec![Scene::Estate, Scene::Mains],
         rng: rng.fork(),
     };
@@ -484,6 +604,9 @@ pub fn pass_by(
             Visibility::Inherited
         });
     }
+    if let Journey::Leg { to, .. } = run.journey {
+        country.lead_to(to.land(), motion.odometer);
+    }
     country.front += step;
     country.deal(&mut commands, &art);
 }
@@ -525,6 +648,7 @@ pub fn repeat_ground(
     motion: Res<Motion>,
     focus: Res<Focus>,
     art: Res<Art>,
+    country: Res<Country>,
     mut chunks: Query<(&Repeating, &mut Pos, &mut Sprite, &mut Anchor)>,
 ) {
     let scroll = motion.odometer.rem_euclid(GROUND_CHUNK);
@@ -544,7 +668,7 @@ pub fn repeat_ground(
             _ => 0,
         };
         art.repaint(
-            Look::Snowfield(kind),
+            Look::Snowfield(country.land_at(row - passed), kind),
             Color::WHITE,
             &mut sprite,
             &mut anchor,
@@ -592,13 +716,18 @@ pub fn smoke(
     if *next <= 0.0 && heat > 0.0 {
         *next = if motion.speed > 1.0 { 0.12 } else { 0.3 };
         let look = Look::Puff(((time.elapsed_secs() * 7.0) as u32 % 3) as u8);
+        // Better wheels throw it further back.
+        let further = match run.fire.notch {
+            Notch::Full => 1.0 + 0.5 * f32::from(run.level_of(Upgrade::Wheels)),
+            _ => 1.0,
+        };
         let mut puff = |at: Pos, layer: Layer, size: f32| {
             let puff = Smoke {
                 heat: heat.min(1.0),
                 size,
             };
             let particle = Particle {
-                drift: Vec2::new(-0.4, 0.4 + motion.speed * 0.7),
+                drift: Vec2::new(-0.4, 0.4 + motion.speed * 0.7 * further),
                 rise: 24.0,
                 gravity: 8.0,
                 left: STEAM_SECONDS,

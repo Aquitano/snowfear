@@ -69,6 +69,21 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 
 What each thing costs is in `src/train.rs` and `src/learn.rs`. What each creature takes is in `src/strangers.rs`.
 
+## What makes the train better
+
+Three places on the train take wood and scrap like a radiator does, each of them twice. What comes next is drawn there in blue and grows from below with every piece, out of the bag and the stores of everybody. With the last one all of it finds its place along the train, one piece after the other.
+
+| | Where | First | Then |
+| --- | --- | --- | --- |
+| Wheels | The driving wheels of the engine, from the platform, only while the train stands | 6 wood, 14 scrap: full drives at 2.2 | 8 wood, 24 scrap: at 2.5 |
+| Bars and plates | The third window of the living car | 6 wood, 8 scrap: a window holds 7 knocks and not 4, about 2.5 s more | 4 wood, 16 scrap: a machine breaks after 5 blows and not 3, a blow against the stove costs 5 s of fire and not 9 |
+| Shelves | The window beside the crate at the door, then the second window of the Infirmary, once that is won | 8 wood, 2 scrap: a board under each window of the living car | 12 wood, 4 scrap: the same in every car that is won |
+
+- Low and normal drive as before, and it burns what it burns. A ride at full takes 23, 21 and 20 s.
+- The wheels take a piece every 0.4 s, because it is work in the cold. The other two get faster like a blueprint.
+- A board holds one small thing that was found: radio, cactus, lantern, boots, toy train, tinned pears. It counts as on the floor, and the tile under it stays free.
+- Bars bend with the knocks. They do nothing for a won car that is cold: there they still come in at once.
+
 ## Visitors
 
 Whoever stays at a stop gets visitors, at the first one too. The clock runs from the moment the train stands, aboard and outside, and stops only for the pause page and the cards.
@@ -90,21 +105,21 @@ Whoever stays at a stop gets visitors, at the first one too. The clock runs from
 - Driving off throws off whoever hangs on outside. Those who are inside stay.
 - A train that stands dead between two stops gets them as well, after about 30 s and only through the windows. Not on the first ride.
 
-A bot that works carefully in the first car alone reached five stops in 25 of 28 rounds, in 8 to 10 minutes, and left each stop before the first call. One that never left the first stop was dead after 584 to 640 s in four of four. A bot goes straight to every heap, so people are slower. `cargo test how_the_bots -- --ignored --nocapture` prints rounds again.
+A bot that works carefully in the first car alone reached five stops in 24 of 28 rounds, in 9 to 12 minutes, and left nearly every stop before the first call. The same bot got 26 of 28 before there were the last three places. Three of the four rounds ended on the frozen lake and one in Camp 12. One that never left the first stop was dead after 502 to 615 s in four of four. A bot goes straight to every heap, so people are slower. `cargo test how_the_bots -- --ignored --nocapture` prints rounds again.
 
 ## Coal
 
 | Warm cars behind the first | A ride | 100 s at a stop | A full stove lasts on a ride | The careful bot after six stops |
 | --- | --- | --- | --- | --- |
-| 0 | 2.3 coal | 2.0 | 50 s | Six of six, with 6 to 17 coal left |
-| 1 | 2.8 | 2.4 | 42 s | Five of six, with 0 to 4 left |
-| 2 | 3.3 | 2.8 | 36 s | Three of six. The others ran out of coal or froze |
+| 0 | 2.3 coal | 2.0 | 50 s | Three of six, with 2 to 16 coal left. The others died outside with 7 to 13 coal in the stores |
+| 1 | 2.8 | 2.4 | 42 s | Five of six, with 5 to 17 left |
+| 2 | 3.3 | 2.8 | 36 s | Four of six, with 1 to 6 left. The others ran out of fuel |
 | 3 | 3.7 | 3.2 | 31 s | Two of six, with next to nothing left |
 | 3 with the better boiler | 3.0 | 2.6 | 85 s | Not played |
 
 At 0.3 for each car nobody of six got through with two of them.
 
-The bot goes out twice at each stop, takes any way it is offered, never switches a car off, leaves the crates in the cars alone and burns wood only once the fire is out. People can do all of that better. The halt, the cold store and the yard have 10 to 22 coal, the weather post and the timber camp 1 to 4, but the timber camp has more than 100 wood, and three of those are one coal. `cargo test cars_eat -- --ignored --nocapture` prints all of it.
+The bot goes out twice at each stop, takes any way it is offered, never switches a car off, leaves the crates in the cars alone and burns wood only once the fire is out. People can do all of that better. The halt, the cold store and the yard have 10 to 22 coal, Pit 4 has 13 to 30, all of it further than 14 tiles from the door, the glasshouse 3 to 7, the weather post and the timber camp 1 to 4, but the timber camp has more than 100 wood, and three of those are one coal. `cargo test cars_eat -- --ignored --nocapture` prints all of it.
 
 ## Stops with something of their own
 
@@ -116,6 +131,24 @@ The route table offers places nobody has been to in this round as long as there 
 | Frozen lake | A ship in the ice, open on the side of the lake and with a stuck door at the other end | The ice carries 5 things in the bag. With more it cracks, and a full bag gets over once without a stop. In the water one loses 24 warmth and 3 things. A hole freezes over in 18 s. The brute breaks in too. The path along the far shore always carries | A locker on the ice behind the hull |
 | Dead express | Two cars full of seats, and the luggage in front | Some of the passengers only sleep. Blows one after the other, a dash or a shot wake those who are near. They stir and breathe before that. The door of the luggage car can be broken from outside, which is loud | The guard's van, its door on the far side |
 | Bell village | A bell tower in the middle of three houses | Everybody at the stop goes to the bell and stays there for 20 s, unless somebody is right in front of them or hits them | A locker behind the long house |
+| Glasshouse | Two long houses of glass, with a whole roof | While the sun is up it is warm inside, up to 3 a second at noon, and the cold takes nothing. Everybody in there sleeps, as in the express. Whoever arrives after sunset finds a cold shed and all of them awake | The lemon tree under a glass bell, at the end of the far house |
+| Camp 12 | A watchtower whose lamp still turns | They stand in rows and look at the tower. Its light goes round the yard in 40 s, 8 tiles from the tower, and is at the platform 5 s after arrival. Nobody stays in it: the rows open in front of it and close behind. So one walks along with it | The searchlight, in the hut on the other side of the yard, which the light passes |
+| Pit 4 | A gallery into a hill, dark at noon too | A fire basket takes one coal out of the bag and burns for 50 s. It gives light and 5 warmth a second within 2.5 tiles. The first one burns on arrival, for 60 s. The coal lies behind the third | Four heaps at the face, and the pit lamp in a chest |
+
+### What lies at one stop only
+
+| Thing | Where | What it does |
+| --- | --- | --- |
+| Lemon tree | Glasshouse | Stands in a car that is won, and holds 10 warmth for everybody, where other found things hold 4 |
+| Searchlight | Camp 12 | Lights up the platform in front of its car at every stop. They keep 2.6 tiles away from there until the first call, and the first call comes 1.3 times as late |
+| Pit lamp | Pit 4 | Everybody carries a wider and brighter light from then on. Nothing else changes |
+
+Whoever has the thing already finds one scrap there. The first call comes 1.5 times as late at the pit, and at the glasshouse for whoever arrives while the sun is up.
+
+## The country on the way
+
+- Each stop lies in one of three lands, and the ride shows the one it leads to: woods, works or waste. It begins some seconds after leaving, behind what one can already see. The ground of the ride and of the stop goes with it: earth and needles under the trees, soot beside the works, ripples of wind in the waste.
+- It is settled on leaving how much it snows on the ride and at the stop behind it: mostly not at all, 3 times in 10 a little, and from the fourth stop on 1 time in 10 a lot. A place with wind never has a clear sky from then on. That is only a picture and takes no warmth.
 
 ## The flare
 

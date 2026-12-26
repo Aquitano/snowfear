@@ -8,7 +8,6 @@ use crate::{
     dread::{Dread, Face},
     effects::{Banner, Effects, Say},
     feed::{Done, Feeding},
-    fire::Notch,
     ground::Ground,
     haunt::{Haunt, Stolen},
     hud::Message,
@@ -129,9 +128,9 @@ fn pace(run: &Run, left: f32) -> f32 {
     1.0 + (run.pace() - 1.0) * share
 }
 
-/// Seconds that a whole ride takes with the fire like this.
-pub fn ride_lasts(notch: Notch) -> f32 {
-    ARRIVING + (LEG_SECONDS - ARRIVING) / notch.pace()
+/// Seconds that a whole ride takes at this pace.
+pub fn ride_lasts(pace: f32) -> f32 {
+    ARRIVING + (LEG_SECONDS - ARRIVING) / pace
 }
 
 /// Hours on the clock from one stop to the next. Nights go by faster than days.

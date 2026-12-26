@@ -242,14 +242,14 @@ impl Run {
     pub fn fire_for_a_ride(&self) -> (f32, u32) {
         let rate = self.burn_rate(false);
         let lasts = self.fire.fuel / rate;
-        let lacks = (ride_lasts(self.fire.notch) - lasts).max(0.0);
+        let lacks = (self.ride_lasts() - lasts).max(0.0);
         (lasts, (lacks * rate / self.gives(true)).ceil() as u32)
     }
 
     /// The fuel it takes from here to the next stop, or for a whole ride as long as the train stands
     /// at one.
     pub fn fuel_to_the_next_stop(&self) -> f32 {
-        let whole = ride_lasts(self.fire.notch);
+        let whole = self.ride_lasts();
         let seconds = match self.journey {
             Journey::Leg { left, .. } => arrives_in(self).unwrap_or(whole * left / LEG_SECONDS),
             _ => whole,
@@ -260,7 +260,7 @@ impl Run {
     /// Pieces of coal that one car eats on a whole ride.
     pub fn coal_for_a_car(&self) -> f32 {
         let more = self.burn_rate_with(1, false) - self.burn_rate_with(0, false);
-        more * ride_lasts(self.fire.notch) / self.gives(true)
+        more * self.ride_lasts() / self.gives(true)
     }
 
     /// What one piece of coal gives.
@@ -271,10 +271,26 @@ impl Run {
     /// How fast the train wants to run, 1 is the normal notch.
     pub fn pace(&self) -> f32 {
         if self.fire.turns_wheels() {
-            self.fire.notch.pace()
+            self.pace_under_steam()
         } else {
             0.0
         }
+    }
+
+    /// The same once the wheels turn. Better ones only show at full steam.
+    fn pace_under_steam(&self) -> f32 {
+        let notch = self.fire.notch;
+        let faster = if notch == Notch::Full {
+            self.faster()
+        } else {
+            0.0
+        };
+        notch.pace() + faster
+    }
+
+    /// Seconds that a whole ride takes with the fire like this.
+    fn ride_lasts(&self) -> f32 {
+        ride_lasts(self.pace_under_steam())
     }
 
     pub fn can_stoke(&self) -> bool {
