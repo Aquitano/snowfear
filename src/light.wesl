@@ -615,6 +615,75 @@ fn step_along(here: Spot, before: Spot, after: Spot) -> vec3<f32> {
     return after.place - here.place;
 }
 
+// How far it is from the front of one car to that of the next, and the middle between both walls.
+const CARS_APART: f32 = 160.0;
+const MIDDLE_OF_CAR: f32 = 32.0;
+
+// Whether light gets through the wall of a car there. Both have four windows, see `car_walls`.
+fn is_window(at: vec3<f32>, is_door_side: bool) -> bool {
+    let along = at.y - floor(at.y / CARS_APART) * CARS_APART;
+    if is_door_side {
+        let away = abs(vec4<f32>(along) - vec4<f32>(17.0, 50.0, 82.0, 112.0));
+        return at.z > 38.0 && at.z < 53.0 && any(away < vec4<f32>(8.0, 8.0, 8.0, 7.0));
+    }
+    let bay = along - floor(along / 34.0) * 34.0;
+    return at.z > 36.0 && at.z < 54.0 && along < 136.0 && bay > 8.0;
+}
+
+// A room looks as warm as it is because its walls throw the light back. From above one sees all of it at once
+// and does not miss that. And the windows let in the cold light of the sky, and the lamps of whatever goes past.
+fn light_of_the_room(place: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
+    var light = vec3<f32>(0.0);
+    let sky = lighting.fill.rgb * 1.25 + lighting.beam.rgb * 0.35;
+    for (var side = 0; side < 2; side++) {
+        let to_window = vec3<f32>(f32(side) * 2.0 * MIDDLE_OF_CAR - place.x, 0.0, 45.0 - place.z);
+        let far = max(length(to_window), 1.0);
+        light += sky * max(dot(normal, to_window) / far, 0.0) / (1.0 + far * far / 900.0);
+    }
+    for (var i = 0; i < i32(lighting.count.x); i++) {
+        let source = lighting.lights[i];
+        let to_light = source.place.xyz - place;
+        if source.halo.z == INDOORS {
+            let reach = max(1.0 - length(to_light) / (source.place.w * 1.3), 0.0);
+            light += source.color.rgb * source.color.a * reach * (0.35 + reach) * 0.62;
+            continue;
+        }
+        let aside = source.place.x - MIDDLE_OF_CAR;
+        if source.halo.z == THROUGH_WINDOWS || abs(aside) < HALF_CAR + 6.0 {
+            continue;
+        }
+        let wall = MIDDLE_OF_CAR * (1.0 + sign(aside));
+        let at_wall = place + to_light * (wall - place.x) / to_light.x;
+        let reach = max(1.0 - length(to_light) / (source.place.w * 1.7), 0.0);
+        if reach > 0.0 && is_window(at_wall, aside > 0.0) {
+            light += source.color.rgb * source.color.a * reach * (2.0 - reach) * turned_to(normal, to_light) * 1.7;
+        }
+    }
+    return light;
+}
+
+// The light line around what would be used, and a dark one around that, or it would not show on the snow.
+fn marks_beside(here: Spot, pixel: vec2<i32>, size: vec2<f32>) -> vec2<f32> {
+    if here.kind == MARKED || here.kind == HANDS {
+        return vec2<f32>(0.0);
+    }
+    let last = vec2<i32>(size) - 1;
+    for (var away = 1; away <= 3; away++) {
+        for (var i = 0; i < 4; i++) {
+            let side = select(vec2<i32>(away, 0), vec2<i32>(0, away), i > 1) * select(-1, 1, i % 2 == 1);
+            let texel = textureLoad(canvas, clamp(pixel + side, vec2<i32>(0), last), 0);
+            // What hangs flat on a wall is as far away as the wall itself.
+            let is_marked = texel.b < 0.0 && texel.r >= 0.0 && texel.a > 0.0;
+            // The fire in the stove belongs to it.
+            let is_part = here.kind == GLOWS && here.far < texel.a + 8.0;
+            if is_marked && !is_part && (here.far == 0.0 || here.far > texel.a - 1.5) {
+                return select(vec2<f32>(0.0, 1.0), vec2<f32>(1.0, 0.0), away < 3);
+            }
+        }
+    }
+    return vec2<f32>(0.0);
+}
+
 fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(canvas));
     let pixel = vec2<i32>(floor(uv * size));
@@ -638,7 +707,6 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
 
     // Lines are drawn on whatever is behind.
     var line = 0.0;
-    var mark = 0.0;
     for (var i = 0; i < 4; i++) {
         let other = beside[i];
         if other.far == 0.0 || other.kind == HAZE || other.kind == GLOWS || here.kind == HAZE {
@@ -648,9 +716,6 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         // The hands are small and close, and drawn in the same way.
         let steps = select(vec2<f32>(1.2, 1.4), vec2<f32>(0.25), other.kind == HANDS);
         let is_nearer = here.far == 0.0 || (other.far < here.far - steps.x && before > steps.y + other.far * 0.012);
-        if other.kind == MARKED && here.kind != MARKED && (is_nearer || here.far > other.far) {
-            mark = 1.0;
-        }
         if !is_nearer {
             continue;
         }
@@ -688,6 +753,16 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             }
             let shine = shine_on(place, start, normal, column, is_indoors);
             light += shine.light;
+            if is_indoors {
+                light += light_of_the_room(place, normal);
+            } else {
+                // Snow in the sun shines up at whatever stands in the shade.
+                light += lighting.beam.rgb * (0.27 - 0.17 * normal.z);
+            }
+            if here.kind == HAZE {
+                // Right beside a lamp it would only be white.
+                light = min(light, vec3<f32>(1.1));
+            }
             if here.kind == PERSON || here.kind == HANDS {
                 // Nobody comes out of nowhere, and one sees at any hour which way a body is turned.
                 light = max(light, PERSON_AT_NIGHT * min(lighting.fill.b * 14.0, 1.0));
@@ -733,7 +808,8 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             color += source.color.rgb * source.halo.y * glare * glare * glare * 0.8;
         }
     }
-    color = mix(color, MARK, mark);
+    let rim = marks_beside(here, pixel, size);
+    color = mix(mix(color, LINE, rim.y * 0.8), MARK, rim.x);
     let grey = dot(color, vec3<f32>(0.3, 0.5, 0.2));
     color = max(mix(vec3<f32>(grey), color, 1.08), vec3<f32>(0.0));
     return felt(color, uv, flat_pixel);

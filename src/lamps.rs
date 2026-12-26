@@ -9,6 +9,7 @@ use crate::{
         raster::image_of,
     },
     eyes::Eyes,
+    intro::Sweep,
     iso::{Layer, Pos, drawn_tile, project},
     player::Player,
     relief::Footprints,
@@ -75,7 +76,7 @@ pub fn gather_lamps(
         &Glow,
         &InheritedVisibility,
         (Option<&Layer>, Option<&Transform>),
-        (Has<Late>, Has<Soft>, Has<ThroughWindows>),
+        (Has<Late>, Has<Soft>, Has<ThroughWindows>, Has<Sweep>),
     )>,
     mut lamps: ResMut<Lamps>,
 ) {
@@ -87,9 +88,14 @@ pub fn gather_lamps(
     };
     let seconds = time.elapsed_secs();
     let mut found = Vec::new();
-    for (entity, pos, glow, visible, (layer, transform), (late, soft, through_windows)) in &glows {
+    for (entity, pos, glow, visible, (layer, transform), (late, soft, through_windows, sweeps)) in
+        &glows
+    {
         let dimmed = if glow.in_train {
             mood.lamps[car_at(pos.tile.y).min(CARS - 1)]
+        } else if sweeps && *eyes == Eyes::Own {
+            // There the light of the other train really falls through the windows, see `light_of_the_room`.
+            0.3
         } else {
             1.0
         };

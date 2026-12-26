@@ -8,7 +8,7 @@ use bevy::prelude::*;
 use super::{
     Look, all_models, arsenal, halts, models, paint_snow, paint_track,
     raster::{Model, Seen, Shell},
-    spots, tunnel,
+    spots, tunnel, wilds,
 };
 use crate::{
     art::WallKind,
@@ -59,6 +59,7 @@ fn whole(look: Look) -> Option<Shell> {
         }
         Look::Roofs(stop) => stops::roofs(stop)?,
         Look::Gun(gun) => arsenal::whole_gun(gun),
+        Look::Vehicle => wilds::whole_vehicle(),
         _ => return None,
     };
     Some(model.shell())

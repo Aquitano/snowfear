@@ -8,7 +8,9 @@
 mod aim;
 mod burst;
 mod flakes;
+mod hands;
 mod jolt;
+mod neck;
 mod people;
 pub mod stage;
 
@@ -22,6 +24,7 @@ use crate::{
     iso::project,
     menu::Menu,
     own::Own,
+    ride::Ride,
     run::{Run, Screen},
     steps::Clock,
     view::{Mood, Outlook, WorldCamera, canvas_size},
@@ -50,6 +53,11 @@ pub struct Gaze {
     /// How far through two steps the feet are, in turns, and how much of a step they take now.
     pub gait: f32,
     pub strides: f32,
+    /// The same turns at the last two steps of the clock, and those before they last stood still.
+    turns: [f32; 2],
+    turns_before: f32,
+    stride: f32,
+    neck: neck::Neck,
     /// How far they have fallen over, 0 to 1.
     fallen: f32,
     /// The head at the last two steps of the clock, and when that was.
@@ -78,6 +86,11 @@ impl Gaze {
         Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0)
     }
 
+    /// Where something is that lies this way on the flat picture: to the right, and ahead.
+    pub fn sees(&self, way: Vec2) -> Vec2 {
+        neck::seen_from(self.yaw, way)
+    }
+
     /// Where one looks, whatever a blow does to the head.
     fn ahead(&self) -> Vec3 {
         self.turn() * Vec3::NEG_Z
@@ -91,6 +104,10 @@ impl Default for Gaze {
             pitch: LEVEL,
             gait: 0.0,
             strides: 0.0,
+            turns: [0.0; 2],
+            turns_before: 0.0,
+            stride: 0.0,
+            neck: default(),
             fallen: 0.0,
             head: [Vec3::ZERO; 2],
             step: 0,
@@ -284,7 +301,7 @@ pub fn follow(
     time: Res<Time>,
     clock: Res<Clock>,
     run: Res<Run>,
-    own: Res<Own>,
+    (own, ride): (Res<Own>, Res<Ride>),
     outlook: Res<Outlook>,
     mood: Res<Mood>,
     flat: Single<&Transform, (With<WorldCamera>, Without<EyeCamera>)>,
@@ -312,17 +329,35 @@ pub fn follow(
     let dt = time.delta_secs().min(0.05);
     // The game goes in steps. In between the head is on its way from one to the next.
     if gaze.step != clock.taken {
-        gaze.step = clock.taken;
-        let now = in_space(own.tile, own.height) + Vec3::Y * HEAD;
-        let has_jumped = gaze.head[1].distance(now) > 1.5;
-        let gone = gaze.head[1].distance(now);
-        gaze.head = [if has_jumped { now } else { gaze.head[1] }, now];
-        let walks = own.player.stride > 0.0 && !has_jumped;
-        if walks {
-            gaze.gait = (gaze.gait + gone / TWO_STEPS).fract();
+        // Whoever comes back into the head after a while has nothing to get over.
+        if clock.taken > gaze.step + 30 {
+            gaze.neck = neck::Neck::of(&own);
         }
+        gaze.step = clock.taken;
+        // The lamps swing with the car, and so does whoever stands in it.
+        let sways = if own.player.aboard { ride.sway } else { 0.0 };
+        let now = in_space(own.tile, own.height) + Vec3::new(sways * 0.06, HEAD, 0.0);
+        let gone = now - gaze.head[1];
+        let has_jumped = gaze.neck.goes_through_a_door(&own, gone) || gone.length() > 1.5;
+        gaze.head = [if has_jumped { now } else { gaze.head[1] }, now];
+        // Whoever sets off again does it with one foot or the other. The step is heard whenever half a turn is
+        // over.
+        let stride = own.player.stride;
+        if stride < gaze.stride || gaze.stride == 0.0 {
+            gaze.turns_before = (gaze.turns[1] * 2.0).round() / 2.0;
+        }
+        let walks = stride > 0.0 && !has_jumped;
+        let turns = match walks {
+            true => gaze.turns_before + stride / TWO_STEPS,
+            false => gaze.turns[1],
+        };
+        gaze.stride = stride;
+        gaze.turns = [gaze.turns[1], turns];
         gaze.strides += (f32::from(walks) - gaze.strides) * 0.16;
     }
+    gaze.gait = gaze.turns[0].lerp(gaze.turns[1], clock.share()).fract();
+    gaze.neck.feel(&own, &ride, gaze.yaw, mood.blow, dt);
+    let held = gaze.neck.held(run.warmth_share(), time.elapsed_secs());
     // Whoever has been left behind looks out of the eyes of somebody else.
     let is_down = run.is_down() && !run.is_gone(own.player.who);
     let falls = if is_down { 2.2 * dt } else { -1.4 * dt };
@@ -331,14 +366,15 @@ pub fn follow(
 
     let yaw = gaze.yaw;
     let jolt = (gaze.jolt).go_on(&mood, &own, yaw, time.elapsed_secs(), dt);
-    let turn = gaze.turn() * jolt.turn * Quat::from_rotation_z(down * 1.1);
-    // Twice up and down in two steps, and once from one foot to the other.
+    let turn = gaze.turn() * held.tilt * jolt.turn * Quat::from_rotation_z(down * 1.1);
+    // Twice up and down in two steps, and once from one foot to the other. It is lowest when a foot comes down.
     let around = gaze.gait * std::f32::consts::TAU;
-    let steps = Vec2::new(around.sin() * 0.022, (around * 2.0).cos() * 0.03) * gaze.strides;
-    let moved = steps + jolt.moved;
+    let steps = Vec2::new(around.sin() * 0.022, -(around * 2.0).cos() * 0.03) * gaze.strides;
+    let breath = (time.elapsed_secs() * 1.8).sin() * 0.006 * (1.0 - gaze.strides);
+    let moved = steps + Vec2::Y * breath + jolt.moved;
     let at = gaze.head[0].lerp(gaze.head[1], clock.share());
     let at = at - Vec3::Y * down * (HEAD - 0.5);
-    let at = at + turn * moved.extend(0.0);
+    let at = at + held.behind + turn * (moved.extend(0.0) + held.shift);
 
     // From the flat picture the camera comes closer while its lens opens, so what is around the player only
     // gets deeper at first.
@@ -352,7 +388,7 @@ pub fn follow(
     let at = at + turn * (beside * PIXEL * (1.0 - share)).extend(0.0);
     gaze.eyes = at;
     gaze.away = high / (wide - NARROW) * (wide / half - 1.0);
-    lens.fov = 2.0 * (half * (1.0 + jolt.wider)).atan();
+    lens.fov = 2.0 * (half * (1.0 + jolt.wider)).atan() * (1.0 + 0.08 * held.rush * share);
     // Nothing up to half of the way belongs into the picture. `solid.wesl` finds out from this how far it is.
     lens.near = NEAR + gaze.away / 2.0;
     lens.far = 120.0 + gaze.away;

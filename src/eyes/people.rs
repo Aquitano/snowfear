@@ -9,27 +9,28 @@ use bevy::{
 };
 
 use super::{
-    Gaze, in_space,
+    Gaze,
+    hands::{OwnHands, Sight},
+    in_space,
     stage::{Coat, Copies, Hands, Kind, OnStage, Solid, Workshop},
 };
 use crate::{
-    arms::Gun,
     art::{
-        Look,
-        arsenal::{HELD, whole_bar},
+        arsenal::HELD,
         bodies::{Bones, Limbs, Whose, limbs, piece},
         creatures::{Act, Creature, Creatures, Guise},
-        figures::{Legs, Pose, Tool},
+        figures::{Legs, Pose},
         raster::Shell,
-        shells::shell_of,
     },
     bodies::Falling,
     body::Stance,
+    controls::Controls,
     effects::{Effects, STRUCK},
     iso::{Layer, Pos},
     own::Own,
     player::Player,
     ride::{Late, Ride},
+    run::Run,
     strangers::Stranger,
     wardrobe::Skin,
 };
@@ -261,36 +262,8 @@ pub struct Bodies {
     /// Somebody could not be shown yet in this frame.
     is_missing: bool,
     lives: HashMap<Entity, Life>,
-    guns: HashMap<Gun, Option<Solid>>,
-    bar: Option<Solid>,
     pieces: Vec<Option<Solid>>,
-    /// What the own arms do before the camera.
-    own: Option<Posture>,
-    /// Where the gun in them ends.
-    muzzle: Option<Vec3>,
 }
-
-/// What the player sees of themselves.
-struct View<'a> {
-    camera: &'a Transform,
-    gaze: &'a Gaze,
-    wanted: Posture,
-    dt: f32,
-}
-
-/// The own hands are drawn this small and so much closer, which looks the same. So they do not reach into
-/// a wall.
-const CLOSER: f32 = 0.22;
-/// The own arms, from the eyes on. They are longer than those of others, to be seen at all.
-const OWN_BONES: Bones = Bones {
-    hip: 0.0,
-    hips: 0.0,
-    shoulder: [-1.0, 9.5, -10.0],
-    upper_arm: 11.0,
-    forearm: 9.5,
-    elbow: [-0.7, -0.6, 0.45],
-    neck: [0.0, 0.0],
-};
 
 #[derive(SystemParam)]
 pub struct Crowd<'w, 's> {
@@ -300,7 +273,9 @@ pub struct Crowd<'w, 's> {
     effects: Res<'w, Effects>,
     gaze: Res<'w, Gaze>,
     workshop: Workshop<'w>,
+    controls: Res<'w, Controls>,
     all: Local<'s, Bodies>,
+    own_hands: Local<'s, OwnHands>,
     strangers: Query<'w, 's, &'static Stranger>,
     falling: Query<'w, 's, &'static Falling>,
     people: Query<
@@ -331,7 +306,7 @@ impl Crowd<'_, '_> {
         copies: &mut Copies,
         hands: &mut Hands,
         camera: &Transform,
-        ride: &Ride,
+        (run, ride): (&Run, &Ride),
         is_watched: bool,
     ) {
         let bodies = &mut *self.all;
@@ -345,15 +320,21 @@ impl Crowd<'_, '_> {
             // The camera is in this head.
             let is_own = player.is_some_and(|player| player.who == self.own.player.who);
             if is_own && !is_watched {
-                let seconds = self.time.elapsed_secs();
-                let dt = self.time.delta_secs().min(0.05);
-                let view = View {
+                let sight = Sight {
                     camera,
                     gaze: &self.gaze,
-                    wanted: before_the_eyes(stance, seconds),
-                    dt,
+                    run,
+                    player: &self.own.player,
+                    target: &self.own.target,
+                    controls: &self.controls,
+                    effects: &self.effects,
+                    skin: stance.skin,
+                    color: stance.color,
+                    is_down: stance.is_dead,
+                    seconds: self.time.elapsed_secs(),
+                    dt: self.time.delta_secs().min(0.05),
                 };
-                bodies.show_own(copies, hands, entity, stance, view, &mut self.workshop);
+                (self.own_hands).show(copies, hands, entity, &sight, &mut self.workshop);
                 continue;
             }
             // In a narrow car people go through each other.
@@ -398,11 +379,10 @@ impl Crowd<'_, '_> {
                 continue;
             };
             let held = pose.set_up(copies, hands, entity, body, at, coat);
-            if let Some(tool) = stance.tool.filter(|_| !stance.is_dead)
-                && let Some(solid) = bodies.tool(tool, &mut self.workshop)
-            {
-                let held = held.with_scale(Vec3::splat(HELD));
-                copies.show(hands, (entity, TOOL), solid, held, coat);
+            if let Some(tool) = stance.tool.filter(|_| !stance.is_dead) {
+                let gun = player.and_then(|player| run.person(player.who)?.gun());
+                let held = (tool, gun, held.with_scale(Vec3::splat(HELD)));
+                (self.own_hands).show_tool(copies, hands, entity, held, coat, &mut self.workshop);
             }
         }
     }
@@ -489,7 +469,7 @@ impl Crowd<'_, '_> {
 
     /// Where the own gun ends, if there is one in the hands.
     pub fn muzzle(&self) -> Option<Vec3> {
-        self.all.muzzle
+        self.own_hands.muzzle
     }
 
     /// Forgets whoever was not there in this frame. Says whether all the others could be shown.
@@ -522,70 +502,6 @@ impl Bodies {
         life
     }
 
-    /// The arms of the player and what is in them.
-    fn show_own(
-        &mut self,
-        copies: &mut Copies,
-        hands: &mut Hands,
-        entity: Entity,
-        stance: &Stance,
-        view: View,
-        workshop: &mut Workshop,
-    ) {
-        if stance.is_dead {
-            return;
-        }
-        let View {
-            camera,
-            gaze,
-            wanted,
-            dt,
-        } = view;
-        let posture = self.own.unwrap_or(wanted).towards(wanted, eased(26.0, dt));
-        self.own = Some(posture);
-        // Ahead is x here, and away from the back of the camera.
-        let ahead = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
-        let eyes = Transform::from_translation(camera.translation)
-            .with_rotation(camera.rotation * ahead)
-            .with_scale(Vec3::splat(CLOSER));
-        let around = gaze.gait * std::f32::consts::TAU;
-        let sways = Vec3::new(0.0, -around.sin().abs(), around.sin() * 0.9) * gaze.strides;
-        let coat = Coat::new(stance.color.with_alpha(1.0), Kind::Hands);
-        let whose = Whose::Person(stance.skin, stance.guise);
-        let place = |at: Vec3| Transform::from_translation(at / TILE);
-        let mut held = Transform::IDENTITY;
-        for (index, side) in [-1.0, 1.0].into_iter().enumerate() {
-            let [ahead, aside, up] = OWN_BONES.shoulder;
-            let shoulder = Vec3::new(ahead, up, side * aside);
-            let goal = posture.hands[index] + sways;
-            let elbow = elbow(shoulder, goal, side, &OWN_BONES);
-            let way = (goal - elbow).normalize_or(Vec3::X);
-            let turn = Quat::from_rotation_arc(Vec3::NEG_Y, way);
-            let Some(body) = self.body(whose, workshop) else {
-                return;
-            };
-            if let Some(solid) = &body.forearms[index] {
-                let place = eyes * place(elbow).with_rotation(turn);
-                copies.show_at_once(hands, (entity, index as u8), solid, place, coat);
-            }
-            let points = Quat::from_rotation_arc(Vec3::X, posture.tool.normalize_or(Vec3::X));
-            let hand = elbow + way * PALM;
-            held = eyes * place(hand).with_rotation(points);
-        }
-        let mut muzzle = None;
-        let has_free_hands = matches!(stance.pose, Pose::Carries | Pose::Reaches);
-        if let Some(tool) = stance.tool.filter(|_| !has_free_hands)
-            && let Some(solid) = self.tool(tool, workshop)
-        {
-            let held = held.with_scale(held.scale * HELD);
-            copies.show_at_once(hands, (entity, TOOL), solid, held, coat);
-            let (_, tip) = solid.bounds;
-            muzzle =
-                matches!(tool, Tool::Gun(_)).then(|| held * Vec3::new(tip.x, tip.y * 0.6, 0.0));
-        }
-        self.muzzle = muzzle;
-    }
-
     fn body(&mut self, whose: Whose, workshop: &mut Workshop) -> Option<&Body> {
         let baking = self.bodies.entry(whose).or_insert_with(|| {
             let bake = async move { Some(limbs(whose)?.map(|model| model.shell())) };
@@ -602,21 +518,6 @@ impl Bodies {
             Baking::InTheOven(_) => {
                 self.is_missing = true;
                 None
-            }
-        }
-    }
-
-    fn tool(&mut self, tool: Tool, workshop: &mut Workshop) -> Option<&Solid> {
-        match tool {
-            Tool::Bar => {
-                if self.bar.is_none() {
-                    self.bar = workshop.build(&whole_bar().shell());
-                }
-                self.bar.as_ref()
-            }
-            Tool::Gun(gun) => {
-                let whole = || shell_of(Look::Gun(gun)).and_then(|shell| workshop.build(&shell));
-                self.guns.entry(gun).or_insert_with(whole).as_ref()
             }
         }
     }
@@ -655,11 +556,6 @@ fn seconds_of(time: &Time, effects: &Effects) -> f32 {
         false => time.delta_secs().min(0.05),
     }
 }
-
-/// From an elbow to the middle of the hand.
-const PALM: f32 = 8.0;
-/// The part of a body that is what it holds. The others count up from 0.
-const TOOL: u8 = 20;
 
 /// Where the joints of a body are, before anybody knows how long its bones are.
 struct Pose3 {
@@ -882,52 +778,6 @@ fn posture_of(stance: &Stance, seconds: f32) -> Posture {
         *hand += recoil;
     }
     posture
-}
-
-/// Where the own hands are, in pixels from the eyes: ahead, up and to the right.
-fn before_the_eyes(stance: &Stance, seconds: f32) -> Posture {
-    let breath = (seconds * 1.8).sin() * 0.18;
-    let away = Vec3::new(8.0, -17.0, -9.0);
-    let both = |ahead: f32, up: f32, aside: f32| {
-        [Vec3::new(ahead, up, -aside), Vec3::new(ahead, up, aside)]
-    };
-    let (hands, tool) = match stance.pose {
-        Pose::Idle | Pose::Breathing | Pose::Swings(_) => (
-            [away, Vec3::new(14.0, -10.0 + breath, 8.6)],
-            Vec3::new(0.86, 0.42, -0.16),
-        ),
-        Pose::Pistol => (
-            [Vec3::new(15.6, -10.4, 5.0), Vec3::new(17.0, -9.4, 7.2)],
-            Vec3::new(1.0, 0.07, -0.12),
-        ),
-        Pose::LongGun => (
-            [Vec3::new(20.0, -9.0, 4.4), Vec3::new(12.0, -9.4, 7.0)],
-            Vec3::new(1.0, 0.08, -0.13),
-        ),
-        Pose::Draws => ([away, Vec3::new(8.0, 3.0, 11.0)], Vec3::new(-0.1, 1.0, 0.1)),
-        Pose::Strikes => (
-            [away, Vec3::new(17.0, -3.0, -1.0)],
-            Vec3::new(0.7, 0.2, -0.75),
-        ),
-        Pose::Follows => (
-            [away, Vec3::new(12.0, -9.5, -8.0)],
-            Vec3::new(0.2, -0.45, -0.9),
-        ),
-        Pose::Reaches => (both(16.0, -5.6, 4.0), Vec3::new(0.2, -1.0, 0.0)),
-        Pose::Carries => (both(12.0, -8.4, 7.6), Vec3::new(0.2, -1.0, 0.0)),
-        Pose::Hurt => (both(10.0, -4.0, 8.0), Vec3::new(0.2, 1.0, 0.5)),
-    };
-    let shift = stance.shift;
-    let moved = Vec3::new(
-        -shift.length().min(5.0),
-        -(shift.y.min(0.0).abs() * 0.4),
-        0.0,
-    );
-    Posture {
-        hands: hands.map(|hand| hand + moved),
-        tool,
-        ..Posture::even(0.0, 0.0, 0.0, 0.0)
-    }
 }
 
 /// Both hands where the sheets have them, the left one first.

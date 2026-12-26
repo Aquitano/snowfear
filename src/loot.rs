@@ -157,6 +157,13 @@ pub struct Drop {
     shine: f32,
 }
 
+impl Drop {
+    /// Whose hand it is flying to.
+    pub fn flies_to(&self) -> Option<usize> {
+        self.follows
+    }
+}
+
 pub fn loot_look(loot: Loot) -> Look {
     match loot {
         Loot::Coal => Look::Lump,

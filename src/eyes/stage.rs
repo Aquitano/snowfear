@@ -28,9 +28,10 @@ use crate::{
     art::{Art, Look, figures::Half, raster::Shell, shells::shell_of},
     body::{Above, Stance},
     effects::Cloud,
+    feed::Flying,
     furnish::Ghost,
     iso::{Layer, Nudge, Pos},
-    loot::{Rich, Trembles},
+    loot::{Drop, Rich, Trembles},
     mouse::Marked,
     own::Own,
     relief::{dot_of, haze_of},
@@ -625,9 +626,15 @@ type Traits = (
     Option<&'static Bullet>,
     Has<Ghost>,
     Has<Stranger>,
+    Option<&'static Drop>,
+    Has<Flying>,
     Option<&'static Trembles>,
     Has<Rich>,
 );
+
+/// What one picks up flies to the hip, and that is below the picture. So on the last part of its way it is seen
+/// this much higher, in pixels.
+const TO_THE_EYES: f32 = 13.0;
 
 pub(super) fn set_up(
     clock: Res<Clock>,
@@ -684,7 +691,7 @@ pub(super) fn set_up(
     };
     for (entity, sprite, pos, layer, visibility, transform, traits) in &sprites {
         let (nudge, is_late, is_roof, shown, tag, cloud, bullet, ..) = traits;
-        let (.., is_ghost, is_stranger, trembles, is_rich) = traits;
+        let (.., is_ghost, is_stranger, drop, is_thrown, trembles, is_rich) = traits;
         // From above one looks into the cars and houses from one side, and here from everywhere.
         let is_there = match shown.map(|shown| shown.when) {
             Some(When::InsideThisCarOrBehind) => is_inside,
@@ -702,7 +709,13 @@ pub(super) fn set_up(
         };
         // From above nobody minds that the lamps hang before one's nose.
         let hangs = if look == Look::HangingLamp { 5.0 } else { 0.0 };
-        let height = pos.height + ride.lift(*layer, is_late) + lies + hangs;
+        let is_picked_up = drop.is_some_and(|it| it.flies_to() == Some(own.player.who));
+        let nears = match is_picked_up {
+            true => (1.8 - pos.tile.distance(own.tile)).clamp(0.0, 1.3) / 1.3,
+            false => 0.0,
+        };
+        let height =
+            pos.height + ride.lift(*layer, is_late) + lies + hangs + nears * nears * TO_THE_EYES;
         let at = in_space(pos.tile, height) + trembles.map_or(Vec3::ZERO, Trembles::moves);
         let away = at.distance(gaze.eyes);
         let color = sprite.color.to_linear();
@@ -731,6 +744,8 @@ pub(super) fn set_up(
                 };
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
             }
+            // It is in the own hands.
+            Look::CoreCase if run.carries_the_core() && away < 2.6 => {}
             // One sees the own bar itself.
             Look::Slash(_) if away < 1.4 => {}
             Look::Slash(direction) => {
@@ -821,6 +836,12 @@ pub(super) fn set_up(
                     },
                     false => Transform::from_translation(at),
                 };
+                // Right before the eyes a piece of coal would hide the stove it is for.
+                let size = match is_thrown || is_picked_up {
+                    true => (away * 0.45).clamp(0.25, 1.0),
+                    false => 1.0,
+                };
+                let place = place.with_scale(place.scale * size);
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
                 let Look::StopGround(stop) = look else {
                     continue;
@@ -836,7 +857,7 @@ pub(super) fn set_up(
     }
     let is_watched = outlook.0.is_some() || gaze.away > 1.2;
     let (camera, place) = *camera;
-    crowd.show_people(&mut copies, &mut hands, place, &ride, is_watched);
+    crowd.show_people(&mut copies, &mut hands, place, (&run, &ride), is_watched);
     bursts.muzzle = crowd.muzzle();
     for (slot, shape, at, coat) in bursts.shown(place) {
         let solid = match shape {
@@ -872,10 +893,11 @@ fn haze<'a>(
     tag: Option<&MeshTag>,
 ) -> (&'a Solid, Transform, Coat) {
     let (size, alpha) = haze_of(transform, tag);
-    // It gets smaller instead of thinner, like something that has been drawn by hand.
-    let size = size / ACROSS * alpha.sqrt();
+    // Its edges are frayed, so it has to be larger to look as large. `cloud` in `solid.wesl` tears it up more
+    // and more while it gets thinner.
+    let size = size / ACROSS * 1.25;
     let place = Transform::from_translation(at).with_scale(size.xyx());
-    let color = LinearRgba::rgb(0.55, 0.64, 0.7);
+    let color = LinearRgba::new(0.55, 0.64, 0.7, (alpha * 1.5).min(1.0));
     (&shapes.ball, place, Coat::new(color, Kind::Haze))
 }
 
@@ -932,9 +954,11 @@ fn speck(
     away: f32,
 ) -> (&Solid, Transform, Coat) {
     // Right before the eyes a drop would be as large as a head.
-    let size = size / ACROSS * (away * 0.4).clamp(0.2, 0.75);
+    let size = size / ACROSS * (away * 0.25).clamp(0.1, 0.75);
     let scale = match is_flat {
         true => Vec3::new(size.x, 0.01, size.x),
+        // What is drawn as a stroke is a stroke along the way of the wind, and no slab.
+        false if size.x > size.y => Vec3::new(size.x, size.y * 0.6, size.y * 0.6),
         false => Vec3::new(size.x, size.y, size.x),
     };
     let is_hot = color.red.max(color.green).max(color.blue) > 1.0;

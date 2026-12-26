@@ -92,6 +92,10 @@ impl Material {
         }
     }
 
+    pub const fn coloured(self, ramp: Ramp) -> Self {
+        Self { ramp, ..self }
+    }
+
     /// Stains, run marks and chipped edges, 0 to 1.
     pub const fn grimy(self, grime: f32) -> Self {
         Self { grime, ..self }

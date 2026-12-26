@@ -5,9 +5,9 @@ use bevy::prelude::*;
 use super::{
     models::{CAR, FLOOR},
     palette::*,
-    raster::{self, Material, Model, Texture, cut, plain, textured},
+    raster::{self, Material, Model, Ramp, Texture, cut, plain, textured},
 };
-use crate::arms::Gun;
+use crate::arms::{Gun, Part};
 
 const STEEL: Material = plain(IRON).grimy(0.8).rusty(0.35);
 const RUSTED: Material = plain(RUST).grimy(0.9).rusty(0.5);
@@ -337,148 +337,431 @@ pub fn gun(gun: Gun) -> (Image, Vec2) {
 /// How much smaller than its model a thing is that is held before the eyes. So it has finer paint.
 pub const HELD: f32 = 0.5;
 
-/// The same gun to be held and turned around. It points along x, with the hand at the origin.
-pub fn whole_gun(gun: Gun) -> Model {
-    let wood = plain(WOOD).grimy(0.4);
-    let steel = plain(IRON).grimy(0.4).rusty(0.2);
-    let bright = plain(HULL).grimy(0.2);
-    let brass = plain(BRASS).grimy(0.3);
-    let dark = plain(COAL).grimy(0.0);
-    let grip = Model::new()
-        .carved(
-            [-6.0, -2.0, -11.0],
-            [4.0, 2.0, 2.0],
-            &[
-                cut([1.0, 0.0, -0.35], [2.6, 0.0, 0.0]),
-                cut([-1.0, 0.0, 0.35], [-2.4, 0.0, 0.0]),
-            ],
-            wood,
+// The colours of the icons, each from dark to light. The steel is bluer, since the lamps aboard are yellow.
+const BLADE: Ramp = [0x141b22, 0x242f39, 0x3b4956, 0x5c6c7a, 0x8a9ba8];
+const TIMBER: Ramp = [0x2a1d17, 0x3a2a20, 0x553e2f, 0x7a5f47, 0x9a7d5e];
+const GOLD: Ramp = [0x4b3c2f, 0x6b573f, 0x8d7552, 0xae8547, 0xd9b877];
+const BLACK: Ramp = [0x0b0b0d, 0x121114, 0x1d1c20, 0x2b2a2e, 0x3d3b41];
+const RUDDY: Ramp = [0x2c1a14, 0x4d2c1e, 0x74432a, 0x9a6238, 0xb57a4c];
+
+const GREY: Material = plain(BLADE).grimy(0.3).rusty(0.08);
+const BRIGHT: Material = plain([0x1e2832, 0x384652, 0x586977, 0x8496a4, 0xb6c6d0]).grimy(0.15);
+const HANDLE: Material = plain(TIMBER).grimy(0.3);
+const GILT: Material = plain(GOLD).grimy(0.2);
+const HOLE: Material = plain(BLACK).grimy(0.0);
+
+/// Where one holds a gun that `whole_gun` makes, and where its shots come out: ahead, to the right and up from
+/// the hand at the trigger.
+pub struct Reach {
+    pub fore: [f32; 3],
+    pub muzzle: [f32; 3],
+    /// How far its grip leans back, in radians.
+    pub leans: f32,
+    /// Around this its moving part turns, or it is where one takes hold of it.
+    pub joint: [f32; 3],
+}
+
+pub fn reach_of(gun: Gun) -> Reach {
+    let (fore, muzzle, leans, joint) = match gun {
+        Gun::Nailer => ([13.0, 0.0, -5.0], [30.0, 0.0, 7.0], 0.3, [8.0, 0.0, -9.0]),
+        Gun::Scattergun => ([20.0, 0.0, 0.4], [38.0, 0.0, 6.0], 0.75, [10.0, 0.0, 1.0]),
+        Gun::Longarm => ([22.0, 0.0, 0.6], [56.0, 0.0, 6.0], 0.85, [1.0, 7.4, 4.2]),
+        Gun::Organ => ([26.0, 0.0, -5.0], [40.0, 0.0, 6.5], 0.3, [12.0, 0.0, -5.0]),
+    };
+    Reach {
+        fore,
+        muzzle,
+        leans,
+        joint,
+    }
+}
+
+impl Model {
+    /// A block along x without its four long edges.
+    fn beam(self, min: [f32; 3], max: [f32; 3], off: f32, material: Material) -> Self {
+        let ([_, left, low], [_, right, high]) = (min, max);
+        let edges = [
+            cut([0.0, 1.0, 1.0], [0.0, right, high - off]),
+            cut([0.0, -1.0, 1.0], [0.0, left, high - off]),
+            cut([0.0, 1.0, -1.0], [0.0, right, low + off]),
+            cut([0.0, -1.0, -1.0], [0.0, left, low + off]),
+        ];
+        self.carved(min, max, &edges, material)
+    }
+
+    /// A barrel along x with a dark hole at its end.
+    fn barrel(self, from: [f32; 3], radius: f32, long: f32) -> Self {
+        let [x, y, z] = from;
+        self.cylinder(from, 0, radius, long, BRIGHT).cylinder(
+            [x + long - 0.4, y, z],
+            0,
+            radius * 0.62,
+            0.8,
+            HOLE,
         )
-        .cuboid([3.0, -0.6, -4.0], [8.0, 0.6, -3.0], steel)
-        .cuboid([7.4, -0.6, -4.0], [8.2, 0.6, 1.0], steel);
+    }
+}
+
+/// A wooden grip that leans back, with the trigger before it.
+fn pistol_grip() -> Model {
+    Model::new()
+        .carved(
+            [-7.0, -2.3, -13.0],
+            [4.0, 2.3, 2.0],
+            &[
+                cut([1.0, 0.0, -0.35], [2.8, 0.0, 0.0]),
+                cut([-1.0, 0.0, 0.35], [-2.6, 0.0, 0.0]),
+                cut([0.7, 1.0, -0.25], [2.2, 2.0, 0.0]),
+                cut([0.7, -1.0, -0.25], [2.2, -2.0, 0.0]),
+                cut([-0.7, 1.0, 0.25], [-2.0, 2.0, 0.0]),
+                cut([-0.7, -1.0, 0.25], [-2.0, -2.0, 0.0]),
+            ],
+            HANDLE,
+        )
+        .cuboid([3.0, -0.7, -5.0], [9.0, 0.7, -4.0], HOLE)
+        .cuboid([8.0, -0.7, -5.0], [9.0, 0.7, 1.0], HOLE)
+        .cuboid([4.8, -0.5, -3.4], [5.8, 0.5, 1.0], GREY)
+}
+
+/// All of a gun that does not move against the hand. It points along x, with the hand at the origin.
+pub fn gun_frame(gun: Gun) -> Model {
     match gun {
         Gun::Nailer => {
-            let mut model = grip
-                .cuboid([-6.0, -2.6, 1.4], [20.0, 2.6, 6.0], steel)
+            let mut model = pistol_grip()
+                .beam([-9.0, -3.4, 1.0], [19.0, 3.4, 5.2], 0.8, GILT)
+                .cuboid([-8.6, -3.5, 5.0], [19.4, 3.5, 6.0], HOLE)
+                .beam([-9.0, -3.4, 5.8], [17.0, 3.4, 13.4], 2.4, GREY)
+                .beam([-5.0, -1.6, 13.0], [13.0, 1.6, 14.4], 0.6, BRIGHT)
                 .carved(
-                    [-5.0, -2.0, 6.0],
-                    [21.0, 2.0, 9.4],
+                    [16.0, -3.2, 1.6],
+                    [27.0, 3.2, 12.6],
                     &[
-                        cut([0.0, 1.0, 0.8], [0.0, 2.0, 7.8]),
-                        cut([0.0, -1.0, 0.8], [0.0, -2.0, 7.8]),
+                        cut([0.5, 0.0, 1.0], [17.0, 0.0, 12.6]),
+                        cut([0.4, 1.0, 0.0], [18.0, 3.2, 0.0]),
+                        cut([0.4, -1.0, 0.0], [18.0, -3.2, 0.0]),
+                        cut([0.35, 0.0, -1.0], [19.0, 0.0, 1.6]),
                     ],
-                    bright,
+                    BRIGHT,
                 )
-                .cylinder([20.0, 0.0, 6.6], 0, 1.5, 4.0, brass)
-                .cylinder([10.0, -2.6, -2.6], 1, 4.6, 5.2, brass)
-                .cylinder([10.0, -3.0, -2.6], 1, 2.0, 6.0, steel)
-                .cuboid([-4.4, -0.5, 9.2], [-3.0, 0.5, 10.6], steel)
-                .cuboid([18.0, -0.4, 9.2], [19.4, 0.4, 10.4], brass);
-            for hole in 0..5 {
-                let from = hole as f32 * 4.0;
-                model = model.cuboid([from, -2.8, 3.0], [from + 2.0, 2.8, 4.6], dark);
+                .cylinder([26.0, 0.0, 6.4], 0, 1.7, 3.0, GREY)
+                .cylinder([28.6, 0.0, 6.4], 0, 0.9, 1.0, EMBERS)
+                // What drives the nails sits in the back.
+                .cylinder([-10.0, 0.0, 9.0], 0, 2.2, 1.4, GILT)
+                .cuboid([20.0, -0.5, 10.0], [21.4, 0.5, 13.4], HOLE);
+            for hole in 0..4 {
+                let from = hole as f32 * 5.0 - 5.0;
+                model = model.cuboid([from, -3.7, 8.0], [from + 2.0, 3.7, 9.6], HOLE);
             }
             model
         }
-        Gun::Scattergun => grip
-            .cuboid([-5.0, -2.8, 0.0], [10.0, 2.8, 7.0], brass)
-            .cuboid([-4.0, -3.0, 2.0], [6.0, 3.0, 5.0], steel)
-            .cylinder([9.0, -2.1, 5.2], 0, 2.1, 28.0, bright)
-            .cylinder([9.0, 2.1, 5.2], 0, 2.1, 28.0, bright)
-            .cylinder([36.4, -2.1, 5.2], 0, 1.4, 0.8, dark)
-            .cylinder([36.4, 2.1, 5.2], 0, 1.4, 0.8, dark)
+        Gun::Scattergun => Model::new()
+            .capsule([1.0, 0.0, 2.4], [-7.0, 0.0, -4.4], 2.9, HANDLE)
+            .capsule([-7.0, 0.0, -4.4], [-12.0, 0.0, -11.0], 3.2, HANDLE)
+            .beam([-5.0, -3.4, 0.0], [10.0, 3.4, 9.0], 1.4, GREY)
+            .cuboid([1.0, -3.7, 2.6], [5.6, 3.7, 6.4], GILT)
+            .cuboid([2.4, -3.9, 3.8], [4.2, 3.9, 5.2], HOLE)
             .carved(
-                [11.0, -3.6, 0.0],
-                [27.0, 3.6, 4.4],
-                &[cut([1.0, 0.0, -0.8], [27.0, 0.0, 3.0])],
-                wood,
+                [-7.4, -2.4, 7.4],
+                [-3.4, -0.9, 12.0],
+                &[cut([0.8, 0.0, 1.0], [-6.4, 0.0, 12.0])],
+                BRIGHT,
             )
-            .cuboid([-3.4, -1.8, 7.0], [-1.0, -0.6, 9.4], steel)
-            .cuboid([-3.4, 0.6, 7.0], [-1.0, 1.8, 9.4], steel)
-            .cuboid([34.0, -0.4, 6.6], [35.4, 0.4, 8.4], brass),
-        Gun::Longarm => grip
             .carved(
-                [-24.0, -2.0, -8.0],
-                [-3.0, 2.0, 4.0],
+                [-7.4, 0.9, 7.4],
+                [-3.4, 2.4, 12.0],
+                &[cut([0.8, 0.0, 1.0], [-6.4, 0.0, 12.0])],
+                BRIGHT,
+            )
+            .cuboid([0.0, -0.7, -4.6], [8.0, 0.7, -3.6], HOLE)
+            .cuboid([7.2, -0.7, -4.6], [8.2, 0.7, 0.6], HOLE)
+            .cuboid([3.4, -0.5, -3.2], [4.4, 0.5, 0.6], GREY),
+        Gun::Longarm => Model::new()
+            .capsule([2.0, 0.0, 1.6], [-7.0, 0.0, -3.4], 2.7, HANDLE)
+            .carved(
+                [-30.0, -2.4, -12.0],
+                [-5.0, 2.4, 3.0],
                 &[
-                    cut([0.35, 0.0, -1.0], [-3.0, 0.0, -1.0]),
-                    cut([-0.2, 0.0, 1.0], [-3.0, 0.0, 4.0]),
+                    cut([0.42, 0.0, -1.0], [-6.0, 0.0, -5.4]),
+                    cut([-0.16, 0.0, 1.0], [-5.0, 0.0, -0.6]),
                 ],
-                wood,
+                HANDLE,
             )
-            .cuboid([-25.0, -2.0, -8.0], [-24.0, 2.0, 1.0], dark)
-            .cuboid([-5.0, -2.2, 1.0], [14.0, 2.2, 6.0], steel)
-            .cuboid([13.0, -2.0, 0.6], [36.0, 2.0, 4.6], wood)
-            .cuboid([33.0, -2.2, 0.4], [35.0, 2.2, 7.0], brass)
-            .cylinder([12.0, 0.0, 5.6], 0, 1.5, 44.0, bright)
-            .cylinder([1.0, 2.0, 4.6], 1, 0.7, 5.0, bright)
-            .ellipsoid([1.0, 7.4, 4.2], [1.4, 1.4, 1.4], bright)
+            .cuboid([-31.0, -2.4, -12.0], [-30.0, 2.4, 2.0], HOLE)
+            .beam([-6.0, -2.8, 0.6], [14.0, 2.8, 7.0], 1.0, GREY)
+            .beam([13.0, -2.7, -1.0], [37.0, 2.7, 4.4], 1.2, HANDLE)
+            .beam([33.0, -2.9, -1.2], [35.0, 2.9, 7.4], 1.0, GILT)
+            .barrel([12.0, 0.0, 5.8], 1.8, 44.0)
+            .cuboid([52.6, -0.6, 7.0], [54.4, 0.6, 9.8], HOLE)
             // Low enough to look over it.
-            .cylinder([-1.0, 0.0, 9.4], 0, 1.5, 14.0, brass)
-            .cylinder([-3.0, 0.0, 9.4], 0, 1.9, 3.0, steel)
-            .cylinder([12.0, 0.0, 9.4], 0, 2.1, 4.0, steel)
-            .cuboid([1.0, -0.6, 5.6], [2.4, 0.6, 9.0], steel)
-            .cuboid([10.0, -0.6, 5.6], [11.4, 0.6, 9.0], steel)
-            .cuboid([53.0, -0.4, 6.6], [54.4, 0.4, 9.0], brass),
+            .cuboid([0.0, -0.8, 6.0], [1.8, 0.8, 9.0], HOLE)
+            .cuboid([10.0, -0.8, 6.0], [11.8, 0.8, 9.0], HOLE)
+            .cylinder([-2.0, 0.0, 10.4], 0, 1.8, 15.0, BRIGHT)
+            .cylinder([-4.6, 0.0, 10.4], 0, 2.4, 3.6, GREY)
+            .cylinder([12.4, 0.0, 10.4], 0, 2.6, 4.6, GREY)
+            .cylinder([-5.0, 0.0, 10.4], 0, 1.7, 0.8, HOLE)
+            .cylinder([5.0, 0.0, 12.0], 2, 1.0, 1.4, HOLE)
+            .cuboid([1.0, -0.7, -5.2], [9.0, 0.7, -4.2], HOLE)
+            .cuboid([8.2, -0.7, -5.2], [9.2, 0.7, 1.0], HOLE)
+            .cuboid([4.4, -0.5, -3.8], [5.4, 0.5, 1.0], GREY),
         Gun::Organ => {
-            let mut model = grip
-                .cuboid([-10.0, -5.0, 0.0], [12.0, 5.0, 13.0], brass)
-                .cuboid([-10.6, -3.0, 3.0], [-9.4, 3.0, 9.0], steel)
-                .cuboid(
-                    [-6.0, -5.3, 4.0],
-                    [4.0, 5.3, 9.0],
-                    textured(EMBER, Texture::Glowing),
-                )
-                .cylinder([16.0, 0.0, -8.0], 2, 4.2, 8.0, brass)
-                .cuboid([11.0, -5.6, -0.4], [14.0, 5.6, 13.4], steel);
-            for (y, z) in [
-                (-2.9, 2.8),
-                (2.9, 2.8),
-                (-2.9, 10.2),
-                (2.9, 10.2),
-                (0.0, 6.5),
-            ] {
-                model = model.cylinder([12.0, y, z], 0, 2.0, 26.0, bright).cylinder(
-                    [37.6, y, z],
-                    0,
-                    1.3,
-                    0.8,
-                    dark,
-                );
+            let mut model = pistol_grip()
+                .beam([-12.0, -6.0, -0.4], [12.0, 6.0, 14.4], 1.8, GREY)
+                .beam([11.0, -6.2, -0.6], [14.0, 6.2, 14.6], 1.8, HOLE)
+                // Something burns in there, behind a black frame on both sides and at the back.
+                .cuboid([-8.6, -6.3, 3.0], [7.0, 6.3, 11.0], HOLE)
+                .cuboid([-7.0, -6.6, 4.4], [5.4, 6.6, 9.6], EMBERS)
+                .cuboid([-12.3, -3.6, 4.0], [-11.0, 3.6, 10.6], HOLE)
+                .cuboid([-12.6, -2.6, 5.0], [-11.0, 2.6, 6.4], EMBERS)
+                .cuboid([-12.6, -2.6, 8.2], [-11.0, 2.6, 9.6], EMBERS)
+                .capsule([25.6, 0.0, 0.0], [25.6, 0.0, -9.0], 2.0, plain(RUDDY));
+            for (y, z) in [-2.6, 2.6]
+                .into_iter()
+                .flat_map(|y| [2.0, 6.8, 11.6].map(|z| (y, z)))
+            {
+                model = model.barrel([13.0, y, z], 2.1, 27.0);
             }
-            model.cuboid([30.0, -5.6, 0.2], [32.0, 5.6, 12.8], steel)
+            for band in [20.0, 32.0] {
+                model = model.beam([band, -5.2, -0.6], [band + 2.0, 5.2, 14.2], 1.4, HOLE);
+            }
+            model
         }
     }
 }
 
-/// The bar, held at the origin and pointing along x.
+/// The part of it that moves when it is loaded: what holds the nails, the barrels, the bolt, the box.
+pub fn gun_slide(gun: Gun) -> Model {
+    with_slide(Model::new(), gun)
+}
+
+fn with_slide(model: Model, gun: Gun) -> Model {
+    match gun {
+        Gun::Nailer => model
+            .capsule([22.0, 0.0, 1.0], [4.0, 0.0, -13.6], 1.7, BRIGHT)
+            .capsule([19.6, 0.0, -2.6], [6.6, 0.0, -13.2], 1.0, GILT)
+            .cuboid([-5.0, -2.0, -15.0], [6.0, 2.0, -12.6], GREY),
+        Gun::Scattergun => model
+            .barrel([9.0, -2.5, 6.0], 2.5, 29.0)
+            .barrel([9.0, 2.5, 6.0], 2.5, 29.0)
+            .cuboid([9.0, -0.9, 6.4], [37.0, 0.9, 8.6], GREY)
+            .beam([10.0, -5.2, 2.4], [12.0, 5.2, 8.6], 1.6, HOLE)
+            .beam([27.0, -5.2, 2.6], [29.0, 5.2, 8.6], 1.6, HOLE)
+            .cylinder([35.6, 0.0, 9.0], 0, 0.9, 1.4, GILT)
+            .carved(
+                [12.0, -4.0, -1.4],
+                [27.0, 4.0, 4.6],
+                &[
+                    cut([1.0, 0.0, -0.8], [27.0, 0.0, 2.6]),
+                    cut([0.0, 1.0, -1.0], [0.0, 4.0, 0.6]),
+                    cut([0.0, -1.0, -1.0], [0.0, -4.0, 0.6]),
+                ],
+                HANDLE,
+            ),
+        Gun::Longarm => model
+            .cylinder([-6.4, 0.0, 5.6], 0, 1.5, 9.0, BRIGHT)
+            .capsule([1.0, 2.0, 5.0], [1.0, 6.0, 4.4], 0.9, BRIGHT)
+            .ellipsoid([1.0, 7.4, 4.2], [1.7, 1.7, 1.7], BRIGHT),
+        Gun::Organ => {
+            let mut model = model.beam([7.0, -4.6, -10.0], [17.0, 4.6, 0.4], 0.8, GILT);
+            for slot in [8.6, 11.4, 14.2] {
+                model = model.cuboid([slot, -4.9, -7.0], [slot + 1.4, 4.9, -2.4], HOLE);
+            }
+            model
+        }
+    }
+}
+
+/// The same gun as a whole, to be held and turned around.
+pub fn whole_gun(gun: Gun) -> Model {
+    with_slide(gun_frame(gun), gun)
+}
+
+/// What has been fitted to a gun, where it sits on it.
+pub fn on_the_gun(gun: Gun, part: Part) -> Model {
+    let model = Model::new();
+    let [x, _, z] = reach_of(gun).muzzle;
+    match part {
+        Part::Drum => {
+            let ([x, y, z], radius) = match gun {
+                Gun::Nailer => ([8.0, -8.0, 1.0], 6.4),
+                Gun::Scattergun => ([2.0, -8.4, 4.4], 5.4),
+                Gun::Longarm => ([6.0, -7.6, 1.0], 5.6),
+                Gun::Organ => ([12.0, -9.6, -3.0], 7.4),
+            };
+            let mut model = model
+                .cylinder([x, y - 0.6, z], 1, radius, 6.0, GREY)
+                .cylinder([x, y + 1.2, z], 1, radius + 0.5, 1.6, GILT)
+                .cylinder([x, y - 1.2, z], 1, 1.8, 7.2, BRIGHT);
+            for turn in 0..6 {
+                let way = Vec2::from_angle(turn as f32 * std::f32::consts::TAU / 6.0);
+                let at = Vec2::new(x, z) + way * radius * 0.64;
+                model = model.cylinder([at.x, y - 1.0, at.y], 1, 1.0, 6.8, GILT);
+            }
+            model
+        }
+        Part::Hot => {
+            let [x, y, z] = match gun {
+                Gun::Nailer => [2.0, -4.6, 3.0],
+                Gun::Scattergun => [-3.0, -4.6, 5.0],
+                Gun::Longarm => [-1.0, -4.0, 3.4],
+                Gun::Organ => [8.0, -6.0, -4.6],
+            };
+            [0.0, 2.8, 5.6].into_iter().fold(model, |model, along| {
+                model
+                    .cylinder([x + along, y, z - 2.4], 2, 1.1, 4.0, GILT)
+                    .cylinder([x + along, y, z + 1.6], 2, 0.9, 1.8, EMBERS)
+            })
+        }
+        Part::Barrel => {
+            let wide: f32 = match gun {
+                Gun::Nailer => 2.4,
+                Gun::Longarm => 2.6,
+                Gun::Scattergun => 5.4,
+                Gun::Organ => 6.0,
+            };
+            let high = wide.min(3.6);
+            model
+                .beam(
+                    [x - 3.0, -wide, z - high],
+                    [x + 1.0, wide, z + high],
+                    1.0,
+                    GILT,
+                )
+                .beam(
+                    [x + 1.0, -wide + 0.7, z - high + 0.7],
+                    [x + 11.0, wide - 0.7, z + high - 0.7],
+                    1.2,
+                    BRIGHT,
+                )
+                .cuboid(
+                    [x + 10.6, -wide + 1.8, z - high + 1.8],
+                    [x + 11.3, wide - 1.8, z + high - 1.8],
+                    HOLE,
+                )
+        }
+        Part::Spike => {
+            // On the left, where the one who holds the gun sees it past the barrel.
+            let aside = match gun {
+                Gun::Nailer | Gun::Longarm => -3.6,
+                Gun::Scattergun | Gun::Organ => -6.6,
+            };
+            model
+                .cuboid(
+                    [x - 9.0, aside - 1.3, z - 1.6],
+                    [x + 1.0, aside + 1.3, z + 1.2],
+                    HANDLE,
+                )
+                .cuboid(
+                    [x + 0.6, aside - 2.4, z - 2.4],
+                    [x + 2.0, aside + 2.4, z + 2.6],
+                    GILT,
+                )
+                .carved(
+                    [x + 2.0, aside - 0.9, z - 1.8],
+                    [x + 19.0, aside + 0.9, z + 1.8],
+                    &[
+                        cut([0.28, 0.0, 1.0], [x + 8.0, 0.0, z + 1.8]),
+                        cut([0.0, 1.0, -0.7], [0.0, aside + 0.9, z - 0.4]),
+                        cut([0.0, -1.0, -0.7], [0.0, aside - 0.9, z - 0.4]),
+                    ],
+                    BRIGHT,
+                )
+        }
+    }
+}
+
+/// Whether something that has been fitted goes along with the moving part.
+pub fn is_on_the_slide(gun: Gun, part: Part) -> bool {
+    match part.place() {
+        0 => matches!(gun, Gun::Nailer | Gun::Organ),
+        _ => gun == Gun::Scattergun,
+    }
+}
+
+/// What the other hand puts into a gun that keeps its magazine.
+pub fn fresh_rounds(gun: Gun) -> Model {
+    let shells = Model::new();
+    match gun {
+        Gun::Scattergun => [-2.5, 2.5].into_iter().fold(shells, |model, y| {
+            model.cylinder([-4.0, y, 0.0], 0, 1.9, 2.4, GILT).cylinder(
+                [-1.6, y, 0.0],
+                0,
+                1.8,
+                6.4,
+                plain(RED).grimy(0.1),
+            )
+        }),
+        _ => [-3.0, -1.0, 1.0, 3.0]
+            .into_iter()
+            .fold(shells, |model, z| {
+                model.cylinder([-5.0, 0.0, z], 0, 0.95, 7.0, GILT).cylinder(
+                    [2.0, 0.0, z],
+                    0,
+                    0.7,
+                    2.2,
+                    BRIGHT,
+                )
+            })
+            .cuboid([-5.6, -1.2, -4.2], [-4.2, 1.2, 4.2], GREY),
+    }
+}
+
+/// The bar, held at the origin and pointing along x, with its claw upwards.
 pub fn whole_bar() -> Model {
-    let iron = plain(IRON).grimy(0.3).rusty(0.3);
-    let paint = textured(RED, Texture::Flaking(IRON));
-    let tip = plain(HULL).grimy(0.2);
+    let paint = textured(RED_PAINT, Texture::Flaking(BLADE)).grimy(0.2);
     Model::new()
-        .capsule([-9.0, 0.0, 0.0], [34.0, 0.0, 0.0], 1.8, iron)
-        .capsule([6.0, 0.0, 0.0], [24.0, 0.0, 0.0], 1.95, paint)
-        .capsule([34.0, 0.0, 0.0], [38.0, 0.0, 2.6], 1.8, iron)
-        .capsule([38.0, 0.0, 2.6], [38.6, 0.0, 6.6], 1.7, iron)
+        .capsule([-12.0, 0.0, 0.0], [38.0, 0.0, 0.0], 1.9, GREY)
+        .capsule([-6.0, 0.0, 0.0], [32.0, 0.0, 0.0], 2.2, paint)
+        // The neck, and two teeth with a gap between them.
+        .capsule([38.0, 0.0, 0.0], [43.0, 0.0, 2.8], 2.1, BRIGHT)
+        .capsule([43.0, 0.0, 2.8], [44.4, 0.0, 7.6], 2.0, BRIGHT)
         .carved(
-            [36.8, -2.2, 6.0],
-            [40.4, -0.5, 11.0],
-            &[cut([-1.0, 0.0, 0.7], [36.8, 0.0, 8.0])],
-            tip,
+            [40.6, -3.0, 6.4],
+            [46.4, -0.6, 15.0],
+            &[
+                cut([-1.0, 0.0, 0.62], [41.0, 0.0, 9.0]),
+                cut([0.2, -1.0, 0.3], [44.0, -3.0, 8.0]),
+            ],
+            BRIGHT,
         )
         .carved(
-            [36.8, 0.5, 6.0],
-            [40.4, 2.2, 11.0],
-            &[cut([-1.0, 0.0, 0.7], [36.8, 0.0, 8.0])],
-            tip,
+            [40.6, 0.6, 6.4],
+            [46.4, 3.0, 15.0],
+            &[
+                cut([-1.0, 0.0, 0.62], [41.0, 0.0, 9.0]),
+                cut([0.2, 1.0, 0.3], [44.0, 3.0, 8.0]),
+            ],
+            BRIGHT,
         )
+        // The flat end.
         .carved(
-            [-15.0, -2.4, -0.8],
-            [-9.0, 2.4, 0.8],
-            &[cut([-0.3, 0.0, 1.0], [-15.0, 0.0, 0.0])],
-            tip,
+            [-20.0, -3.0, -1.4],
+            [-11.0, 3.0, 1.4],
+            &[
+                cut([-0.3, 0.0, 1.0], [-19.0, 0.0, -0.6]),
+                cut([-1.0, 0.0, 0.0], [-19.6, 0.0, 0.0]),
+            ],
+            BRIGHT,
         )
+}
+
+/// Red that has been in the cold for years, as light as on the icon.
+const RED_PAINT: Ramp = [0x2f1512, 0x4a2522, 0x723c33, 0x96503f, 0xb87058];
+
+/// The drawing of what somebody is about to build, spread out along x.
+pub fn spread_drawing() -> Model {
+    let paper = textured(
+        [0x14323e, 0x1f4a58, 0x2f6a78, 0x4a8d96, 0x86c0be],
+        Texture::Plates(6.0, 6.0),
+    )
+    .grimy(0.1);
+    Model::new()
+        .cuboid([-9.0, -13.0, 0.0], [9.0, 13.0, 0.8], paper)
+        .cylinder([-9.6, -13.0, 0.8], 1, 1.5, 26.0, paper)
+        .cylinder([9.6, -13.0, 0.8], 1, 1.5, 26.0, paper)
+        .cuboid([-3.0, -7.0, 0.8], [4.0, -6.2, 1.1], plain(PAPER))
+        .cuboid([-3.0, 6.0, 0.8], [4.0, 6.8, 1.1], plain(PAPER))
+        .cuboid([3.2, -7.0, 0.8], [4.0, 6.8, 1.1], plain(PAPER))
+        .cuboid([-3.0, -7.0, 0.8], [-2.2, 6.8, 1.1], plain(PAPER))
 }
 
 /// The trace of the bar through the air, an arc on the ground plane.

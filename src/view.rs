@@ -516,7 +516,12 @@ fn shine(
     lighting.beam = beam.extend(0.0);
     lighting.beam_from = (from / from.truncate().length()).extend(0.0);
     lighting.map = map.corner.as_vec2().extend(MAP_SIDE as f32).extend(0.0);
-    lighting.camera = Vec4::new(center.x, -center.y, mood.blow.x, -mood.blow.y);
+    // Ahead is the upper edge, whichever way the head is turned.
+    let blow = match *eyes {
+        Eyes::Above => mood.blow,
+        Eyes::Own => gaze.sees(mood.blow),
+    };
+    lighting.camera = Vec4::new(center.x, -center.y, blow.x, -blow.y);
     lighting.canvas.z = mood.cold;
     lighting.canvas.w = mood.fade;
     // From freezing to numb. Give way to the greyscale picture when the player falls.
