@@ -18,12 +18,13 @@ use bevy::{
 };
 
 use crate::{
+    effects::Effects,
     iso::project,
     menu::Menu,
     own::Own,
     ride::Ride,
     run::{Run, Screen},
-    steps::Clock,
+    steps::{Clock, SECONDS},
     view::{Mood, Outlook, WorldCamera, canvas_size},
 };
 
@@ -50,11 +51,10 @@ pub struct Gaze {
     /// How far through two steps the feet are, in turns, and how much of a step they take now.
     pub gait: f32,
     pub strides: f32,
-    /// The same turns at the last two steps of the clock, and those before they last stood still.
-    turns: [f32; 2],
-    turns_before: f32,
-    stride: f32,
+    paces: neck::Paces,
     neck: neck::Neck,
+    /// The next step of the clock is one in which everything holds still.
+    is_frozen: bool,
     /// How far they have fallen over, 0 to 1.
     fallen: f32,
     /// The head at the last two steps of the clock, and when that was.
@@ -94,10 +94,9 @@ impl Default for Gaze {
             pitch: LEVEL,
             gait: 0.0,
             strides: 0.0,
-            turns: [0.0; 2],
-            turns_before: 0.0,
-            stride: 0.0,
+            paces: default(),
             neck: default(),
+            is_frozen: false,
             fallen: 0.0,
             head: [Vec3::ZERO; 2],
             step: 0,
@@ -154,8 +153,6 @@ const NARROW: f32 = 0.04;
 const PIXEL: f32 = 1.0 / 22.6;
 /// Before the camera, in tiles.
 pub const NEAR: f32 = 0.05;
-/// Tiles in which the feet go once through two steps.
-const TWO_STEPS: f32 = 1.875;
 
 pub struct EyesPlugin;
 
@@ -283,7 +280,7 @@ pub fn follow(
     time: Res<Time>,
     clock: Res<Clock>,
     run: Res<Run>,
-    (own, ride): (Res<Own>, Res<Ride>),
+    (own, ride, effects): (Res<Own>, Res<Ride>, Res<Effects>),
     outlook: Res<Outlook>,
     mood: Res<Mood>,
     flat: Single<&Transform, (With<WorldCamera>, Without<EyeCamera>)>,
@@ -315,6 +312,7 @@ pub fn follow(
         if clock.taken > gaze.step + 30 {
             gaze.neck = neck::Neck::of(&own);
         }
+        let passed = (clock.taken - gaze.step).min(6) as f32 * SECONDS;
         gaze.step = clock.taken;
         // The lamps swing with the car, and so does whoever stands in it.
         let sways = if own.player.aboard { ride.sway } else { 0.0 };
@@ -322,22 +320,24 @@ pub fn follow(
         let gone = now - gaze.head[1];
         let has_jumped = gaze.neck.goes_through_a_door(&own, gone) || gone.length() > 1.5;
         gaze.head = [if has_jumped { now } else { gaze.head[1] }, now];
-        // Whoever sets off again does it with one foot or the other. The step is heard whenever half a turn is
-        // over.
-        let stride = own.player.stride;
-        if stride < gaze.stride || gaze.stride == 0.0 {
-            gaze.turns_before = (gaze.turns[1] * 2.0).round() / 2.0;
+        // A heavy blow holds the feet still for a few steps, and they go on as if nothing had been.
+        let is_frozen = std::mem::replace(&mut gaze.is_frozen, effects.freeze > 0);
+        if is_frozen {
+            gaze.paces.wait();
+        } else {
+            let speed = if has_jumped {
+                Vec3::ZERO
+            } else {
+                gone / passed
+            };
+            let after = (dt - clock.share() * SECONDS).max(0.0);
+            gaze.neck.keeps_going(speed, has_jumped, after);
+            let walks = own.player.stride > 0.0 && !has_jumped;
+            gaze.paces.go_on(own.player.stride);
+            gaze.strides += (f32::from(walks) - gaze.strides) * 0.16;
         }
-        let walks = stride > 0.0 && !has_jumped;
-        let turns = match walks {
-            true => gaze.turns_before + stride / TWO_STEPS,
-            false => gaze.turns[1],
-        };
-        gaze.stride = stride;
-        gaze.turns = [gaze.turns[1], turns];
-        gaze.strides += (f32::from(walks) - gaze.strides) * 0.16;
     }
-    gaze.gait = gaze.turns[0].lerp(gaze.turns[1], clock.share()).fract();
+    gaze.gait = gaze.paces.at(clock.share());
     gaze.neck.feel(&own, &ride, gaze.yaw, mood.blow, dt);
     let held = gaze.neck.held(run.warmth_share(), time.elapsed_secs());
     // Whoever has been left behind looks out of the eyes of somebody else.

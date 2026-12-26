@@ -3,7 +3,9 @@
 
 use bevy::prelude::*;
 
-use crate::{cold::Stage, iso::unproject, own::Own, ride::Ride, train::TRAIN_WIDTH};
+use crate::{
+    art::figures::TWO_STEPS, cold::Stage, iso::unproject, own::Own, ride::Ride, train::TRAIN_WIDTH,
+};
 
 /// Is knocked away from its place, and comes back without swinging past it.
 #[derive(Clone, Copy, Default)]
@@ -26,6 +28,46 @@ impl Spring {
     }
 }
 
+/// How far through two steps the feet are.
+#[derive(Default)]
+pub struct Paces {
+    /// In turns, at the last two steps of the clock.
+    turns: [f32; 2],
+    /// Where they were when they last set off, and how far they have come since then.
+    before: f32,
+    stride: f32,
+}
+
+impl Paces {
+    /// Whoever sets off again does it with one foot or the other. A step is heard whenever half a turn is over,
+    /// and the feet get there little by little, or the head would jump.
+    pub fn go_on(&mut self, stride: f32) {
+        let last = self.turns[1];
+        let mut now = last;
+        if stride > 0.0 {
+            if stride < self.stride || self.stride == 0.0 {
+                (self.before, self.stride) = ((last * 2.0).round() / 2.0, 0.0);
+            }
+            now += (stride - self.stride) / TWO_STEPS;
+            now += (self.before + stride / TWO_STEPS - now) * 0.08;
+        }
+        self.stride = stride;
+        self.turns = [last, now];
+    }
+
+    pub fn wait(&mut self) {
+        self.turns[0] = self.turns[1];
+    }
+
+    /// Between the last two steps of the clock, 0 to 1.
+    pub fn at(&self, share: f32) -> f32 {
+        self.turns[0].lerp(self.turns[1], share).fract()
+    }
+}
+
+/// The feet start and stop at once. The head keeps going for a moment, but not faster than this, in tiles per
+/// second.
+const KEEPS_UP_TO: f32 = 4.0;
 /// How quickly the head comes back, for each second, and how quickly it follows through a door.
 const COMES_BACK: f32 = 15.0;
 const FOLLOWS: f32 = 19.0;
@@ -43,6 +85,10 @@ pub struct Neck {
     tilt: Spring,
     /// How far it still is behind the body, in tiles of the world.
     behind: Spring,
+    /// How fast the body went in the last step, in tiles of the world per second.
+    speed: Vec3,
+    /// Seconds of this frame that it has followed the body already.
+    followed: f32,
     /// How far the floor has lifted it, in tiles.
     lift: f32,
     /// How fast a dash looks, 0 to 1.
@@ -90,6 +136,18 @@ impl Neck {
         is_door
     }
 
+    /// The body has another speed since the last step, which came so many seconds after the last frame. Up and
+    /// down the head goes along with it, since it jumps and falls softly enough.
+    pub fn keeps_going(&mut self, speed: Vec3, has_jumped: bool, after: f32) {
+        let speed = speed.with_y(0.0);
+        self.behind.go_on(FOLLOWS, after);
+        self.followed = after;
+        if !has_jumped {
+            self.behind.speed += (self.speed - speed).clamp_length_max(KEEPS_UP_TO);
+        }
+        self.speed = speed;
+    }
+
     /// `blow` is where the player has been hit from, on the flat picture.
     pub fn feel(&mut self, own: &Own, ride: &Ride, yaw: f32, blow: Vec2, dt: f32) {
         let player = &own.player;
@@ -134,7 +192,8 @@ impl Neck {
 
         self.shift.go_on(COMES_BACK, dt);
         self.tilt.go_on(COMES_BACK, dt);
-        self.behind.go_on(FOLLOWS, dt);
+        self.behind
+            .go_on(FOLLOWS, dt - std::mem::take(&mut self.followed));
     }
 
     pub fn held(&self, warmth: f32, seconds: f32) -> Held {
