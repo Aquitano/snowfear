@@ -1755,7 +1755,7 @@ const AROUND_THE_FLARE: [(Breed, Vec2); 3] = [
 fn flare_at(stop: Stop) -> Vec2 {
     match stop {
         // In front of the hill.
-        Stop::Pit => Vec2::new(7.5, 10.9),
+        Stop::Pit => Vec2::new(6.9, 10.9),
         _ => Vec2::new(8.5, 6.6),
     }
 }
