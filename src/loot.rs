@@ -16,9 +16,9 @@ use crate::{
     party::Party,
     player::Player,
     rival::OnRival,
-    run::{Journey, Loot, Run, SEATS},
+    run::{Loot, Run, SEATS},
     sound::{By, Cue, HIGHEST, Stuff, by, note},
-    stops::{AtStop, Land},
+    stops::AtStop,
     view::Glow,
 };
 
@@ -297,9 +297,7 @@ pub fn strike(
         let is_open = thing.left <= 0.0;
         if matches!(thing.kind, RichKind::Wreck | RichKind::Door) {
             run.visitors.noise += 1;
-            if matches!(run.journey, Journey::Docked(stop) if stop.land() == Land::Works) {
-                run.visitors.sound = (run.visitors.sound + 1.0).min(crate::visitors::SOUND_LIMIT);
-            }
+            run.make_sound(1.0);
         }
         let (_, cue, color, leaves) = thing.kind.facts();
         cues.write(By(cue, 1.0 + 0.12 * (3.0 - whole).max(0.0)));

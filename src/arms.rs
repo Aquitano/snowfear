@@ -679,6 +679,7 @@ pub fn shoot(
     }
     trigger.wait = shape.every * quick;
     trigger.shots += 1;
+    run.make_sound(2.0);
     if let Some(held) = run.me.held_mut(gun) {
         held.loaded -= 1;
     }

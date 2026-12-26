@@ -18,7 +18,7 @@ use crate::{
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
     tryout::Tries,
     upgrades::Upgrade,
-    visitors::Visitors,
+    visitors::{SOUND_LIMIT, Visitors},
     wardrobe::Skin,
 };
 
@@ -1284,6 +1284,14 @@ impl Run {
         self.for_each(|run| run.me.got_up = false);
     }
 
+    /// Adds pressure to the Works pencil route without changing the existing
+    /// event counter that advances visitors.
+    pub fn make_sound(&mut self, amount: f32) {
+        if matches!(self.journey, Journey::Docked(stop) if stop.land() == Land::Works) {
+            self.visitors.sound = (self.visitors.sound + amount).min(SOUND_LIMIT);
+        }
+    }
+
     /// Something may have got in, now and then. The first stops are quiet.
     fn finish_trip(&mut self) {
         self.trips += 1;
@@ -1321,6 +1329,18 @@ mod tests {
         }
         assert!(run.has_built(Kind::Workbench));
         assert_eq!(run.project(socket), None);
+    }
+
+    #[test]
+    fn the_works_sound_meter_is_local_and_capped() {
+        let mut run = run();
+        run.journey = Journey::Docked(Stop::Timber);
+        run.make_sound(4.0);
+        assert_eq!(run.visitors.sound, 0.0);
+        run.journey = Journey::Docked(Stop::Yard);
+        run.make_sound(6.0);
+        run.make_sound(6.0);
+        assert_eq!(run.visitors.sound, SOUND_LIMIT);
     }
 
     #[test]
