@@ -13,7 +13,7 @@ use bevy::{
 
 use crate::{
     frost::frost_image,
-    iso::{project, to_pixel},
+    iso::{project, to_pixel, unproject},
     lamps::{Figures, Lamps, MAX_FIGURES, MAX_LAMPS, choose_shades, gather_figures, gather_lamps},
     own::Own,
     relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
@@ -323,13 +323,23 @@ fn canvas_size(window: UVec2) -> UVec2 {
     (window.as_vec2() / zoom(window) / 2.0).ceil().as_uvec2() * 2
 }
 
+/// The share of the way to the pointer that the picture moves outside, and how far at most, in pixels
+/// of the world. It ends at the same place on every screen, because creatures come from beyond it.
+const LEANS: f32 = 0.3;
+const LEANS_UP_TO: Vec2 = Vec2::new(56.0, 32.0);
+
+/// How far the picture moves for a pointer that is so many pixels of the world from its middle, in tiles.
+pub fn lean(from_middle: Vec2) -> Vec2 {
+    unproject((from_middle * LEANS).clamp(-LEANS_UP_TO, LEANS_UP_TO), 0.0)
+}
+
 /// How high a person or a creature is, in pixels of the world.
 const FIGURE: f32 = 50.0;
 
-/// Whether nothing shows of somebody who stands there.
-pub fn is_out_of_the_picture(tile: Vec2, focus: Vec2, window: UVec2) -> bool {
-    let away = (project(tile, 0.0) - project(focus, EYES)).abs();
-    let edge = canvas_size(window).as_vec2() / 2.0 + FIGURE;
+/// Whether nothing shows of somebody who stands there, wherever the player points.
+pub fn is_out_of_the_picture(tile: Vec2, player: Vec2, window: UVec2) -> bool {
+    let away = (project(tile, 0.0) - project(player, EYES)).abs();
+    let edge = canvas_size(window).as_vec2() / 2.0 + LEANS_UP_TO + FIGURE;
     away.x > edge.x || away.y > edge.y
 }
 
@@ -462,7 +472,6 @@ fn shine(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::iso::unproject;
 
     #[test]
     fn a_figure_is_out_of_the_picture_at_its_edge_on_every_screen() {
@@ -472,7 +481,7 @@ mod tests {
             (UVec2::new(1920, 1080), Vec2::new(384.0, 216.0)),
             (UVec2::new(2560, 1440), Vec2::new(428.0, 240.0)),
         ] {
-            let edge = canvas / 2.0 + FIGURE;
+            let edge = canvas / 2.0 + LEANS_UP_TO + FIGURE;
             for side in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {
                 let is_out = |pixels: f32| {
                     let at = project(focus, EYES) + side * (edge + pixels);
