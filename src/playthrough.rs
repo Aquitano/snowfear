@@ -61,7 +61,6 @@ fn computer(frame: Duration) -> App {
     app.add_plugins((
         MinimalPlugins,
         bevy::state::app::StatesPlugin,
-        TransformPlugin,
     ))
     .insert_resource(TimeUpdateStrategy::ManualDuration(frame))
     .init_resource::<ButtonInput<KeyCode>>()
