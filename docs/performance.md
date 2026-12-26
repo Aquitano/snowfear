@@ -71,7 +71,7 @@ Bevy waits for the last of its threads in every step of a frame. When another pr
 The single longest frames did not get shorter under that load, about 90 to 430 ms in both. On Linux nobody may go first without asking, so the game waits for its core like everybody else. What going first brings can only be seen on Windows.
 
 ## Shaders
-Nothing was changed in them. In software the light pass takes about two thirds of all drawing in a fight outside, and about half of all drawing is the search for shadows of the sun and the moon. Those are rough numbers from a busy machine, and a real graphics card divides its time differently. Whoever wants to save something there starts with `open_way` for the beam in `src/light.wesl`.
+In software the light pass took about two thirds of all drawing in a fight outside, and about half of all drawing was the search for shadows of the sun and the moon. Those are rough numbers from a busy machine, and a real graphics card divides its time differently. Since then the ray towards the sun or moon ends where nothing is high enough to block it any more, and lights without the shadow of a figure do not look for one.
 
 ## Tried and taken out again
 - One material for many sprites (bindless): drawing itself only takes 0.3 ms, and it could fail on graphics cards that we have not tested.

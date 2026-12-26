@@ -452,13 +452,11 @@ fn shine(
         };
     }
     for (place, figure) in lighting.figures.iter_mut().zip(&figures.all) {
-        // Most lights have no figure shadows. Save a walk over every figure
-        // at each pixel reached by those lights.
+        // Most lights have no shadow of a figure, and need not look for one at each pixel.
         if figure.strength > 0.0 {
-            if figure.lamp == MAX_LAMPS {
-                lighting.beam.w = 1.0;
-            } else if lamps[figure.lamp].casts {
-                lighting.lights[figure.lamp].halo.w = 2.0;
+            match lighting.lights.get_mut(figure.lamp) {
+                Some(light) => light.halo.w = 2.0,
+                None => lighting.beam.w = 1.0,
             }
         }
         *place = Figure {
