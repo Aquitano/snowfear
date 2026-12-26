@@ -146,6 +146,34 @@ impl FromWorld for ReliefMap {
 pub const GHOST: u32 = 1 << 8;
 /// The part of the tag that holds the height of the floor.
 pub const FLOOR_OF: u32 = 0xff;
+/// From this bit on the tag says how much of a blended sprite is gone, in 255ths.
+const GONE_FROM: u32 = 16;
+
+/// Changes the size of something blended in whole pixels, and how solid it is. Bevy makes a new material
+/// for each size and each colour of a sprite, which costs far too much for what does so in every frame. So
+/// the sprite stays as it is, one pixel large and solid, and these two go another way.
+pub fn shape_haze(
+    sprite: &mut Mut<Sprite>,
+    transform: &mut Mut<Transform>,
+    tag: Option<Mut<MeshTag>>,
+    size: Vec2,
+    alpha: f32,
+) {
+    if sprite.custom_size != Some(Vec2::ONE) || sprite.color.alpha() != 1.0 {
+        sprite.custom_size = Some(Vec2::ONE);
+        sprite.color.set_alpha(1.0);
+    }
+    let scale = size.round().extend(1.0);
+    if transform.scale != scale {
+        transform.scale = scale;
+    }
+    if let Some(mut tag) = tag {
+        let gone = ((1.0 - alpha.clamp(0.0, 1.0)) * 255.0).round() as u32;
+        tag.set_if_neq(MeshTag::new(
+            **tag & !(0xff << GONE_FROM) | gone << GONE_FROM,
+        ));
+    }
+}
 
 /// A thing that has gone half transparent leaves the heights of what is behind it alone.
 fn keep_ghosts_flat(mut sprites: Query<(&mut Sprite, &mut MeshTag), Changed<Sprite>>) {
