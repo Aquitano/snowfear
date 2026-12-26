@@ -1,11 +1,22 @@
 import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::view};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var canvas: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(1) var glow: texture_2d<f32>;
+@group(constants::MATERIAL_BIND_GROUP) @binding(2) var smooth_sampler: sampler;
 
 // Every pixel of the canvas becomes a square on the screen. Where the edge of one falls inside a pixel
 // of the screen, that pixel gets a share of both sides.
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
+    let size = vec2<f32>(textureDimensions(canvas));
+    // One value for each square, or the glow would be finer than the picture.
+    let shines = textureSampleLevel(glow, smooth_sampler, (floor(mesh.uv * size) + 0.5) / size, 0.0).rgb;
+    let color = enlarged(mesh).rgb;
+    // It never makes white out of what is bright already.
+    return vec4<f32>(color + shines * (1.0 - color), 1.0);
+}
+
+fn enlarged(mesh: VertexOutput) -> vec4<f32> {
     let size = vec2<f32>(textureDimensions(canvas));
     let at = mesh.uv * size;
     // The canvas is even and zoom is integral. Only an odd window dimension
