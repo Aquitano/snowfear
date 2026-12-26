@@ -12,6 +12,7 @@ use crate::{
     steps,
     stops::Stop,
     tryout::{self, Try},
+    upgrades::Upgrade,
     volume::{Loudness, Volume},
 };
 
@@ -74,6 +75,9 @@ impl MenuKind {
                 Choice::Try(Try::Unhurt),
                 Choice::Try(Try::Arms),
                 Choice::Try(Try::NextCar),
+                Choice::Try(Try::Upgrade(Upgrade::Wheels)),
+                Choice::Try(Try::Upgrade(Upgrade::Armour)),
+                Choice::Try(Try::Upgrade(Upgrade::Shelves)),
                 Choice::Try(Try::Lesson),
                 Choice::Try(Try::Night),
                 Choice::Try(Try::Scatter),

@@ -41,7 +41,8 @@ pub struct Face {
 }
 
 impl Face {
-    fn at(breed: Breed, y: f32) -> Self {
+    /// Breaks the glass with the knock after this many.
+    fn at(breed: Breed, y: f32, patience: u32) -> Self {
         Self {
             is_hit: false,
             left: None,
@@ -50,28 +51,41 @@ impl Face {
             since_knock: 0.0,
             breed,
             y,
-            patience: KNOCKS,
+            patience,
             slow: 1.0,
             visits: false,
         }
     }
 
     /// One of the visitors at a window behind which somebody lives. The first ones take their time.
-    pub fn climbs(breed: Breed, y: f32, is_first: bool) -> Self {
+    pub fn climbs(breed: Breed, y: f32, is_first: bool, patience: u32) -> Self {
         Self {
             slow: if is_first { 2.6 } else { 1.2 },
             visits: true,
-            ..Self::at(breed, y)
+            ..Self::at(breed, y, patience)
         }
     }
 
     /// One of them at the window of a cold car. Nothing holds it up there.
     pub fn breaks_in(breed: Breed, y: f32) -> Self {
         Self {
-            patience: 1,
             visits: true,
-            ..Self::at(breed, y)
+            ..Self::at(breed, y, 1)
         }
+    }
+
+    /// The window it is at, along the train.
+    pub fn window(&self) -> f32 {
+        self.y
+    }
+
+    /// How much of what the window holds is gone, 0 to 1.
+    pub fn strain(&self) -> f32 {
+        self.knocks as f32 / self.patience as f32
+    }
+
+    pub fn has_just_knocked(&self) -> bool {
+        self.knocks > 0 && self.since_knock == 0.0
     }
 
     fn look(&self, creatures: &Creatures) -> Look {
@@ -89,8 +103,9 @@ impl Face {
     }
 }
 
-const KNOCKS: u32 = 4;
 const KNOCKS_EVERY: f32 = 1.35;
+/// Each wait is shorter than the last, but never shorter than this.
+const KNOCKS_AT_BEST: f32 = 0.7;
 /// How long one sees that it has been hit.
 const REELS_FOR: f32 = 0.16;
 /// Tiles from the wall to where it stands outside. Seen from inside, that moves it along the wall.
@@ -194,7 +209,12 @@ pub fn haunt_the_ride(
     } else {
         Breed::Crawler
     };
-    spawn_face(&mut commands, &art, &creatures, Face::at(breed, y));
+    spawn_face(
+        &mut commands,
+        &art,
+        &creatures,
+        Face::at(breed, y, run.knocks_until_it_breaks()),
+    );
 }
 
 pub fn spawn_face(commands: &mut Commands, art: &Art, creatures: &Creatures, face: Face) {
@@ -295,7 +315,7 @@ pub fn knock(
         if face.wait > 0.0 {
             continue;
         }
-        face.wait = (KNOCKS_EVERY - 0.18 * face.knocks as f32) * face.slow;
+        face.wait = (KNOCKS_EVERY - 0.18 * face.knocks as f32).max(KNOCKS_AT_BEST) * face.slow;
         face.knocks += 1;
         face.since_knock = 0.0;
         let tile = Vec2::new(0.0, y);
@@ -304,6 +324,12 @@ pub fn knock(
                 cue: Cue::Knocks,
                 tile,
             });
+            if run.has_bars() {
+                cues_there.write(CueAt {
+                    cue: Cue::HitsIron,
+                    tile,
+                });
+            }
             effects.jolt(1.0);
             continue;
         }
@@ -313,6 +339,14 @@ pub fn knock(
             tile,
         });
         effects.jolt(7.0);
+        if run.has_bars() {
+            cues_there.write(CueAt {
+                cue: Cue::DoorGives,
+                tile,
+            });
+            let iron = Color::srgb(1.5, 0.9, 0.4);
+            spray(&mut commands, &art, at_the_window, Layer::Train, iron, 24);
+        }
         let glass = Color::srgb(0.7, 0.9, 1.0);
         spray(&mut commands, &art, at_the_window, Layer::Train, glass, 40);
         // Furniture can stand under the window.

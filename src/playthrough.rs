@@ -12,7 +12,7 @@ use crate::{
     choices::Choice,
     cold::Exposure,
     controls::{Fingers, read_hands},
-    dread::Face,
+    dread::{Face, spawn_face},
     effects::Banner,
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
@@ -48,6 +48,7 @@ use crate::{
 
 mod spots;
 mod together;
+mod upgrades;
 
 const FRAME: f32 = 1.0 / 60.0;
 
@@ -3149,7 +3150,7 @@ fn what_the_cars_eat() {
                 run.finish_recipe(Recipe::Stove);
             }
             let ride = run.fuel_to_the_next_stop();
-            let seconds = ride_lasts(Notch::Normal);
+            let seconds = ride_lasts(Notch::Normal.pace());
             let coal = run.fuel_in_a_coal();
             println!(
                 "better boiler {better}, {car} cars: a ride {:.1} coal, 100 s at a stop {:.1}, full stove {:.0} s on a ride",

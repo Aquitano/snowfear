@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    art::{Look, icons::Icon, models::FLOOR},
+    art::{Look, icons::Icon, models::FLOOR, upgrades::BOARD},
     fire::{Heat, Notch},
     interact::Action,
     iso::Pos,
@@ -282,6 +282,8 @@ pub struct Make {
     pub size: IVec2,
     /// Hangs on a pillar of the far wall and takes no floor.
     pub on_the_wall: bool,
+    /// Small enough for a board under a window.
+    pub on_a_shelf: bool,
     pub in_the_way: bool,
     /// How much warmth everybody can hold because it is there.
     pub comfort: f32,
@@ -305,6 +307,7 @@ const fn found(
         about: "Yours now. You hold a little more warmth.",
         size: TILE,
         on_the_wall: false,
+        on_a_shelf: false,
         in_the_way: true,
         comfort: 4.0,
         marks,
@@ -315,6 +318,13 @@ const fn hung(make: Make) -> Make {
     Make {
         on_the_wall: true,
         in_the_way: false,
+        ..make
+    }
+}
+
+const fn shelved(make: Make) -> Make {
+    Make {
+        on_a_shelf: true,
         ..make
     }
 }
@@ -441,7 +451,7 @@ static PORTRAIT: Make = hung(found(
         "A family of five. They look at you.",
     )],
 ));
-static RADIO: Make = found(
+static RADIO: Make = shelved(found(
     Look::Radio,
     "radio",
     "Radio",
@@ -449,8 +459,8 @@ static RADIO: Make = found(
         "Static. Slow tapping underneath.",
         "Static. The tapping stops when you listen.",
     )],
-);
-static CACTUS: Make = found(
+));
+static CACTUS: Make = shelved(found(
     Look::Cactus,
     "cactus",
     "Cactus",
@@ -458,14 +468,14 @@ static CACTUS: Make = found(
         "Alive. It leans toward the window.",
         "Alive. It leans toward you.",
     )],
-);
+));
 static CLOCK: Make = hung(found(
     Look::Clock,
     "clock",
     "Clock",
     &[("Four minutes slow.", "Exactly on time.")],
 ));
-static LANTERN: Make = small(found(
+static LANTERN: Make = shelved(small(found(
     Look::Lantern,
     "lantern",
     "Lantern",
@@ -473,7 +483,7 @@ static LANTERN: Make = small(found(
         "The glass is cracked. The flame flickers.",
         "The glass is cracked. The flame stands still.",
     )],
-));
+)));
 static COAT: Make = hung(found(
     Look::Coat,
     "coat",
@@ -483,12 +493,12 @@ static COAT: Make = hung(found(
         "A conductor's coat. Every button is there.",
     )],
 ));
-static BOOTS: Make = small(found(
+static BOOTS: Make = shelved(small(found(
     Look::Boots,
     "boots",
     "Boots",
     &[("The left lace is wire.", "Two left boots.")],
-));
+)));
 static CHAIR: Make = found(
     Look::Chair,
     "chair",
@@ -498,7 +508,7 @@ static CHAIR: Make = found(
         "One leg is short. Nothing props it up.",
     )],
 );
-static PEARS: Make = found(
+static PEARS: Make = shelved(found(
     Look::SupplyCrate,
     "crate",
     "Tinned pears",
@@ -506,8 +516,8 @@ static PEARS: Make = found(
         "Tinned pears. Eleven left.",
         "Tinned pears. The tins are warm.",
     )],
-);
-static TOY: Make = small(found(
+));
+static TOY: Make = shelved(small(found(
     Look::Toy,
     "toy train",
     "Toy train",
@@ -515,7 +525,7 @@ static TOY: Make = small(found(
         "A wooden engine and two cars.",
         "A wooden engine and three cars.",
     )],
-));
+)));
 
 static CORE: Make = Make {
     about: "It heats the car it stands in, without coal. They want it back.",
@@ -661,6 +671,9 @@ pub struct Place {
 /// The middle of the windows of a car, measured from its start.
 pub const WINDOWS: [f32; 4] = [1.32, 3.44, 5.56, 7.68];
 
+/// Where `Place::cell.x` says that something stands on a board under a window.
+const ON_A_SHELF: i32 = -2;
+
 /// The pillars between the windows, measured from the start of a car.
 const PILLARS: [f32; 4] = [2.375, 4.5, 6.625, 8.65];
 
@@ -684,6 +697,20 @@ impl Place {
         (0..cars * PILLARS.len()).map(|pillar| Self::new(-1, pillar as i32))
     }
 
+    /// Every board under a window of the first cars. `cell.y` counts the windows of the whole train.
+    pub fn on_the_shelves(cars: usize) -> impl Iterator<Item = Self> {
+        (0..cars * WINDOWS.len()).map(|window| Self::new(ON_A_SHELF, window as i32))
+    }
+
+    pub fn is_on_a_shelf(self) -> bool {
+        self.cell.x == ON_A_SHELF
+    }
+
+    /// Whether it hangs or stands there without a tile of its own.
+    pub fn takes_no_floor(self, kind: Kind) -> bool {
+        kind.make().on_the_wall || self.is_on_a_shelf()
+    }
+
     #[cfg(test)]
     pub fn on_the_wall_near(y: f32) -> Self {
         let away = |place: &Self| (place.pillar() - y).abs();
@@ -692,14 +719,14 @@ impl Place {
             .unwrap()
     }
 
-    fn size(self, kind: Kind) -> IVec2 {
+    pub fn size(self, kind: Kind) -> IVec2 {
         let size = kind.make().size;
         if self.turned { size.yx() } else { size }
     }
 
     /// The tiles it takes, also when people can step over it.
     pub fn cells(self, kind: Kind) -> Vec<IVec2> {
-        if kind.make().on_the_wall {
+        if self.takes_no_floor(kind) {
             return Vec::new();
         }
         let size = self.size(kind);
@@ -712,6 +739,12 @@ impl Place {
     pub fn pos(self, kind: Kind) -> Pos {
         if kind.make().on_the_wall {
             return Pos::new(0.04, self.pillar(), FLOOR + 6.0);
+        }
+        if self.is_on_a_shelf() {
+            let count = WINDOWS.len() as i32;
+            let car = self.cell.y.div_euclid(count) as usize;
+            let window = WINDOWS[self.cell.y.rem_euclid(count) as usize];
+            return Pos::new(0.36, car_start(car) + window, BOARD);
         }
         let middle = self.cell.as_vec2() + self.size(kind).as_vec2() / 2.0;
         Pos::new(middle.x, middle.y, FLOOR)

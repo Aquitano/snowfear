@@ -10,6 +10,7 @@ use crate::{
     effects::{Banner, Effects, Particle, Say, Settles, chunks, flash, ring, spray},
     fire::steam,
     goal::Wish,
+    ground::Side,
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos, by_place},
     loot::{Chance, Trembles, drop_loot, loot_look},
@@ -21,12 +22,13 @@ use crate::{
     sound::{By, Cue, Pace, Stuff, by, note},
     strangers::{Breed, new_stranger, spawn_stranger},
     train::{Compartment, Cost, Kind, TRAIN_WIDTH, car_start},
+    upgrades::Upgrade,
 };
 
 /// Seconds between two pieces while the key stays down, at first and at best.
 const SLOWEST: f32 = 0.24;
 const FASTEST: f32 = 0.085;
-/// The same at a radiator, where the cold counts them.
+/// The same at a radiator and at the wheels, where the cold counts them.
 const AT_A_RADIATOR: f32 = 0.4;
 
 /// Pieces without a break until everything about it is as strong as it gets.
@@ -224,7 +226,12 @@ pub fn feed(
     let height = match mouth {
         Mouth::Fire => 10.0,
         Mouth::Socket(Socket::Job(_)) => 24.0,
+        Mouth::Socket(Socket::Upgrade(upgrade, _)) => upgrade.takes_at(),
         Mouth::Socket(_) => 8.0,
+    };
+    let floor = match target.at.x < TRAIN_WIDTH {
+        true => FLOOR,
+        false => 0.0,
     };
     let to = match mouth {
         Mouth::Fire => at + Vec2::new(0.0, 0.5),
@@ -241,7 +248,7 @@ pub fn feed(
             },
             to: Pos {
                 tile: to,
-                height: FLOOR + height,
+                height: floor + height,
             },
             at: 0.0,
             seconds: 0.17,
@@ -254,7 +261,7 @@ pub fn feed(
     player.facing = (at - pos.tile).normalize_or(player.facing);
     feeding.streak += 1;
     feeding.wait = match mouth {
-        Mouth::Socket(Socket::Radiator) => AT_A_RADIATOR,
+        Mouth::Socket(Socket::Radiator | Socket::Upgrade(Upgrade::Wheels, _)) => AT_A_RADIATOR,
         _ => (SLOWEST - feeding.streak as f32 * 0.018).max(FASTEST),
     };
 }
@@ -407,7 +414,9 @@ pub fn fly(
                 };
                 let height = note(paid.wood + paid.scrap + 1, cost.wood + cost.scrap);
                 cues.write(by(match socket {
-                    Socket::Radiator => Cue::RadiatorFills,
+                    Socket::Radiator | Socket::Upgrade(Upgrade::Wheels | Upgrade::Armour, _) => {
+                        Cue::RadiatorFills
+                    }
                     _ => Cue::DroppedIn,
                 }));
                 cues.write(By(Cue::Part(pace), height));
@@ -584,6 +593,31 @@ pub fn finish(
                 }
                 car.radiator()
             }
+            Socket::Upgrade(upgrade, level) => {
+                if !run.win_upgrade(upgrade, level) {
+                    continue;
+                }
+                cues.write(by(match upgrade {
+                    Upgrade::Wheels => Cue::Whistle,
+                    Upgrade::Armour => Cue::Uncoupled,
+                    Upgrade::Shelves => Cue::CarOpens,
+                }));
+                let place = upgrade.place(level);
+                steam(
+                    &mut commands,
+                    &art,
+                    place,
+                    Layer::Train,
+                    Vec2::X * 0.4,
+                    26,
+                    1.4,
+                    2.2,
+                );
+                Pos {
+                    height: place.height + upgrade.takes_at(),
+                    ..place
+                }
+            }
         };
         cues.write(by(Cue::Boom));
         cues.write(by(Cue::Built));
@@ -594,9 +628,20 @@ pub fn finish(
         ring(&mut commands, &art, at, Layer::Train, dust, 3.4);
         spray(&mut commands, &art, at, Layer::Train, warm, 44);
         flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 380.0, 4.2, 0.7);
-        let beside = Vec2::new(at.tile.x.clamp(0.8, TRAIN_WIDTH - 0.8), at.tile.y);
+        let (beside, side) = match at.tile.x < TRAIN_WIDTH {
+            true => (at.tile.x.clamp(0.8, TRAIN_WIDTH - 0.8), Side::Train),
+            false => (at.tile.x + 0.8, Side::Snow),
+        };
+        let beside = Vec2::new(beside, at.tile.y);
         for _ in 0..embers {
-            drop_loot(&mut commands, &art, &mut chance, Loot::Ember, beside, None);
+            drop_loot(
+                &mut commands,
+                &art,
+                &mut chance,
+                Loot::Ember,
+                beside,
+                Some(side),
+            );
         }
     }
 }
