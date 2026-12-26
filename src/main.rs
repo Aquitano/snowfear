@@ -114,6 +114,11 @@ fn main() {
 fn engine() -> PluginGroupBuilder {
     DefaultPlugins
         .set(steady::one_thread_for_frames())
+        // Nothing here uses them, and together they have more than a hundred systems in each frame.
+        .disable::<bevy::animation::AnimationPlugin>()
+        .disable::<bevy::gizmos::GizmoPlugin>()
+        .disable::<bevy::gizmos_render::GizmoRenderPlugin>()
+        .disable::<bevy::post_process::PostProcessPlugin>()
         .set(ImagePlugin::default_nearest())
         .set(WindowPlugin {
             primary_window: Some(Window {
