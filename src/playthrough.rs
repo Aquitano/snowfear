@@ -2619,6 +2619,12 @@ impl Bot {
             .map(|(tile, _)| tile)
     }
 
+    /// A blow in the wrong moment makes it miss the door, so it lets go and tries again.
+    fn go_through(&mut self) {
+        self.game.frame();
+        self.game.keys().press(KeyCode::Space);
+    }
+
     fn outside(&mut self) {
         let at = self.game.place();
         let door = Vec2::new(4.8, 7.4);
@@ -2645,7 +2651,7 @@ impl Bot {
             if at.distance(door) > 0.6 {
                 self.walk_to(door);
             } else {
-                self.game.keys().press(KeyCode::Space);
+                self.go_through();
             }
             return;
         };
@@ -2824,7 +2830,7 @@ impl Bot {
             if self.game.place().distance(door) > 0.6 {
                 self.walk_to(door);
             } else {
-                self.game.keys().press(KeyCode::Space);
+                self.go_through();
             }
         } else {
             let mut run = self.game.run();
