@@ -805,10 +805,11 @@ fn haze<'a>(
     tag: Option<&MeshTag>,
 ) -> (&'a Solid, Transform, Coat) {
     let (size, alpha) = haze_of(transform, tag);
-    // It gets smaller instead of thinner, like something that has been drawn by hand.
-    let size = size / ACROSS * alpha.sqrt();
+    // Its edges are frayed, so it has to be larger to look as large. `cloud` in `solid.wesl` tears it up more
+    // and more while it gets thinner.
+    let size = size / ACROSS * 1.25;
     let place = Transform::from_translation(at).with_scale(size.xyx());
-    let color = LinearRgba::rgb(0.55, 0.64, 0.7);
+    let color = LinearRgba::new(0.55, 0.64, 0.7, (alpha * 1.5).min(1.0));
     (&shapes.ball, place, Coat::new(color, Kind::Haze))
 }
 
@@ -834,9 +835,11 @@ fn speck(
     away: f32,
 ) -> (&Solid, Transform, Coat) {
     // Right before the eyes a drop would be as large as a head.
-    let size = size / ACROSS * (away * 0.4).clamp(0.2, 0.75);
+    let size = size / ACROSS * (away * 0.25).clamp(0.1, 0.75);
     let scale = match is_flat {
         true => Vec3::new(size.x, 0.01, size.x),
+        // What is drawn as a stroke is a stroke along the way of the wind, and no slab.
+        false if size.x > size.y => Vec3::new(size.x, size.y * 0.6, size.y * 0.6),
         false => Vec3::new(size.x, size.y, size.x),
     };
     let is_hot = color.red.max(color.green).max(color.blue) > 1.0;
