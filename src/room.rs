@@ -258,7 +258,7 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
     }
 
     // One lamp to a car, so that everything in it has one clear shadow. Its color is that of the room.
-    let color = LAMP_COLOR.lerp(Compartment::of(car).light(), 0.55);
+    let color = LAMP_COLOR.lerp(Compartment::of(car).room().light, 0.55);
     let rest = Pos::new(2.0, start + 4.6, FLOOR);
     commands.spawn((
         crate::InRun,
@@ -366,14 +366,11 @@ pub fn rime_over(
 
 /// What waits in the ice of a car, and the light that shows it from the doorway.
 fn spawn_prize(commands: &mut Commands, art: &Art, car: Compartment) {
-    let Some((loot, at)) = car.prize() else {
+    let Some((loot, at)) = car.room().prize else {
         return;
     };
-    let shown = Shown {
-        car: car.car(),
-        when: When::UnderIce,
-    };
-    let tint = car.light();
+    let shown = Shown::new(car.car(), When::UnderIce);
+    let tint = car.room().light;
     commands.spawn((
         crate::InRun,
         shown,

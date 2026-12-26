@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
-    arms::{Gun, Item, Part},
+    arms::{Item, Part},
     art::icons::Icon,
     controls::{Button, Controls},
     country::degrees,
@@ -15,7 +15,7 @@ use crate::{
     intro::Opening,
     iso::Pos,
     journey::hours_to,
-    learn::Recipe,
+    learn::{Card, Recipe},
     player::Player,
     room::Item as Standing,
     run::{Job, Journey, Loot, Run, SLOTS},
@@ -73,50 +73,37 @@ pub enum Pocket {
 }
 
 impl Pocket {
-    pub fn icon(self) -> Icon {
+    /// Its name, what it is for in one line, and its picture.
+    pub fn facts(self) -> (&'static str, &'static str, Icon) {
+        let about = |recipe: Recipe| Card::Recipe(recipe).facts();
         match self {
-            Pocket::Goods(Loot::Coal, ..) => Icon::Coal,
-            Pocket::Goods(Loot::Wood, ..) => Icon::Wood,
-            Pocket::Goods(Loot::Scrap, ..) => Icon::Scrap,
-            Pocket::Goods(..) => Icon::Rounds,
-            Pocket::Item(item) => item.into(),
-            Pocket::Flares => Icon::Flare,
-            Pocket::Part(part) => part.into(),
-            Pocket::Worn(recipe) => recipe.icon(),
-        }
-    }
-
-    pub fn name(self) -> &'static str {
-        match self {
-            Pocket::Goods(Loot::Coal, ..) => "Coal",
-            Pocket::Goods(Loot::Wood, ..) => "Wood",
-            Pocket::Goods(Loot::Scrap, ..) => "Scrap",
-            Pocket::Goods(..) => "Rounds",
-            Pocket::Item(item) => item.name(),
-            Pocket::Flares => "Flares",
-            Pocket::Part(part) => part.recipe().name(),
-            Pocket::Worn(Recipe::Edge) => "Sharp bar",
-            Pocket::Worn(recipe) => recipe.name(),
-        }
-    }
-
-    /// What it is for, in one line.
-    pub fn about(self) -> &'static str {
-        match self {
-            Pocket::Goods(Loot::Coal, ..) => {
-                "Goes into the stove. One piece is one block of the fire."
+            Pocket::Goods(Loot::Coal, ..) => (
+                "Coal",
+                "Goes into the stove. One piece is one block of the fire.",
+                Icon::Coal,
+            ),
+            Pocket::Goods(Loot::Wood, ..) => (
+                "Wood",
+                "For building. It also burns, but not for long.",
+                Icon::Wood,
+            ),
+            Pocket::Goods(Loot::Scrap, ..) => {
+                ("Scrap", "For building, and for rounds.", Icon::Scrap)
             }
-            Pocket::Goods(Loot::Wood, ..) => "For building. It also burns, but not for long.",
-            Pocket::Goods(Loot::Scrap, ..) => "For building, and for rounds.",
-            Pocket::Goods(..) => "All guns use them.",
-            Pocket::Flares => "F throws one. Nothing comes near while it burns.",
-            Pocket::Item(Item::Bar) => "Never leaves you. The right button always strikes with it.",
-            Pocket::Item(Item::Gun(Gun::Nailer)) => Recipe::Nailer.about(),
-            Pocket::Item(Item::Gun(Gun::Scattergun)) => Recipe::Scattergun.about(),
-            Pocket::Item(Item::Gun(Gun::Longarm)) => Recipe::Longarm.about(),
-            Pocket::Item(Item::Gun(Gun::Organ)) => Recipe::Organ.about(),
-            Pocket::Part(part) => part.recipe().about(),
-            Pocket::Worn(recipe) => recipe.about(),
+            Pocket::Goods(..) => ("Rounds", "All guns use them.", Icon::Rounds),
+            Pocket::Flares => (
+                "Flares",
+                "F throws one. Nothing comes near while it burns.",
+                Icon::Flare,
+            ),
+            Pocket::Item(Item::Bar) => (
+                "Bar",
+                "Never leaves you. The right button always strikes with it.",
+                Icon::SharpBar,
+            ),
+            Pocket::Item(Item::Gun(gun)) => about(gun.recipe()),
+            Pocket::Part(part) => about(part.recipe()),
+            Pocket::Worn(recipe) => about(recipe),
         }
     }
 }
@@ -339,7 +326,11 @@ fn entry_row(entry: Entry, run: &Run) -> MenuRow {
         ..plain(name, about)
     };
     match entry {
-        Entry::Found(kind) => row(kind.icon(), kind.make().title.into(), kind.make().about),
+        Entry::Found(kind) => row(
+            kind.make().icon,
+            kind.make().title.into(),
+            kind.make().about,
+        ),
         Entry::Wish(wish) => row(wish.icon(run), wish.name(run), wish.about()),
     }
 }
@@ -444,18 +435,24 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .me
             .cards
             .iter()
-            .map(|card| MenuRow {
-                kind: card.kind(),
-                icon: Some(card.icon()),
-                ..plain(card.name(), card.about())
+            .map(|card| {
+                let (name, about, icon) = card.facts();
+                MenuRow {
+                    kind: card.kind(),
+                    icon: Some(icon),
+                    ..plain(name, about)
+                }
             })
             .collect(),
         MenuKind::Pack => run
             .pockets()
             .into_iter()
-            .map(|pocket| MenuRow {
-                icon: Some(pocket.icon()),
-                ..plain(pocket.name(), pocket.about())
+            .map(|pocket| {
+                let (name, about, icon) = pocket.facts();
+                MenuRow {
+                    icon: Some(icon),
+                    ..plain(name, about)
+                }
             })
             .collect(),
         MenuKind::Build | MenuKind::Station(_) => kind

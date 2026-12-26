@@ -343,7 +343,7 @@ impl Run {
 
     /// Why a station in a car stands still. Nothing if it does not.
     pub fn why_it_stands_still(&self, car: usize) -> Option<String> {
-        let name = Compartment::of(car).title();
+        let name = Compartment::of(car).room().title;
         match self.heat(car) {
             Heat::Warm => None,
             // Hands can work beside a stove that has gone out.
@@ -698,7 +698,7 @@ pub fn turn_off(
     run.heating[car] = false;
     cues.write(by(Cue::WheelTurns));
     effects.jolt(1.5);
-    let name = Compartment::of(car).title();
+    let name = Compartment::of(car).room().title;
     say.write(Say::new(format!("{name}: it freezes from now on.")));
 }
 

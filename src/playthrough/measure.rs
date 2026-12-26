@@ -610,7 +610,7 @@ const SCENES: [(&str, Play); 13] = [
         });
         game.go_on(1.0);
         let car = Compartment::of(game.run().cars_open);
-        let price = car.price();
+        let price = car.room().price;
         let mut run = game.run();
         (run.wood, run.scrap) = (price.wood, price.scrap);
         let radiator = car.radiator().tile;

@@ -58,121 +58,8 @@ impl Compartment {
         self as usize
     }
 
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Living => "Living car",
-            Self::Infirmary => "Infirmary",
-            Self::Armoury => "Armoury",
-            Self::Foundry => "Foundry",
-        }
-    }
-
-    /// What somebody sees who comes into it for the first time.
-    pub fn about(self) -> &'static str {
-        match self {
-            Self::Living => "",
-            Self::Infirmary => "A bed under the ice, and colder than outside.",
-            Self::Armoury => "Guns, and a coat that nobody wears.",
-            Self::Foundry => "A forge, and something that stands in the ice.",
-        }
-    }
-
-    /// What it is good for once it is warm.
-    pub fn gives(self) -> &'static str {
-        match self {
-            Self::Living => "",
-            Self::Infirmary => "The bed closes wounds. Whoever falls gets up on it, once per stop.",
-            Self::Armoury => "Better guns, their parts, and rounds from the press.",
-            Self::Foundry => "The best gun, a watchdog, and a better boiler.",
-        }
-    }
-
-    /// What its radiator takes until the ice breaks.
-    pub fn price(self) -> Cost {
-        match self {
-            Self::Living => cost(0, 0),
-            Self::Infirmary => cost(8, 6),
-            Self::Armoury => cost(10, 10),
-            Self::Foundry => cost(14, 22),
-        }
-    }
-
-    /// Warmth it takes each second while it is frozen. The open takes less.
-    pub fn cold(self) -> f32 {
-        match self {
-            Self::Living => 0.8,
-            Self::Infirmary => 5.0,
-            Self::Armoury => 8.0,
-            Self::Foundry => 11.0,
-        }
-    }
-
-    /// What is bolted down in it.
-    pub fn stations(self) -> &'static [(Kind, Place)] {
-        const INFIRMARY: &[(Kind, Place)] = &[(Kind::Sickbed, Place::new(0, 11))];
-        const ARMOURY: &[(Kind, Place)] = &[
-            (Kind::Stand, Place::new(0, 21)),
-            (Kind::Press, Place::new(0, 23)),
-        ];
-        const FOUNDRY: &[(Kind, Place)] = &[(Kind::Forge, Place::new(0, 37))];
-        match self {
-            Self::Living => &[],
-            Self::Infirmary => INFIRMARY,
-            Self::Armoury => ARMOURY,
-            Self::Foundry => FOUNDRY,
-        }
-    }
-
-    /// What was in it before, and is free to be carried around or broken up once the ice is gone.
-    pub fn furniture(self) -> &'static [(Kind, Place)] {
-        const INFIRMARY: &[(Kind, Place)] = &[
-            (Kind::Trolley, Place::new(3, 12)),
-            (Kind::Cabinet, Place::new(0, 17)),
-        ];
-        const ARMOURY: &[(Kind, Place)] = &[
-            (Kind::CoatStand, Place::new(3, 22)),
-            (Kind::GunRack, Place::new(0, 27)),
-        ];
-        const FOUNDRY: &[(Kind, Place)] = &[
-            (Kind::Anvil, Place::new(3, 32)),
-            (Kind::Moulds, Place::new(0, 30)),
-        ];
-        match self {
-            Self::Living => &[],
-            Self::Infirmary => INFIRMARY,
-            Self::Armoury => ARMOURY,
-            Self::Foundry => FOUNDRY,
-        }
-    }
-
-    /// The finished thing that breaks out of the ice, and where it waits.
-    pub fn prize(self) -> Option<(Loot, Pos)> {
-        let at = |x: f32, y: f32, height: f32| Pos::new(x, y, FLOOR + height);
-        match self {
-            Self::Living => None,
-            Self::Infirmary => Some((Loot::Made(Recipe::Tin), at(3.45, 12.5, 16.0))),
-            Self::Armoury => Some((Loot::Made(Recipe::Coat), at(3.4, 22.5, 0.0))),
-            Self::Foundry => Some((Loot::Drawing(Recipe::Stove), at(3.4, 32.5, 15.0))),
-        }
-    }
-
-    /// What one can make there without finding a drawing first.
-    pub fn teaches(self) -> &'static [Recipe] {
-        match self {
-            Self::Living | Self::Infirmary => &[],
-            Self::Armoury => &[Recipe::Scattergun, Recipe::Drum, Recipe::Barrel],
-            Self::Foundry => &[Recipe::Organ],
-        }
-    }
-
-    /// The colour of the lamp under which its prize waits.
-    pub fn light(self) -> Vec3 {
-        match self {
-            Self::Living => Vec3::new(1.0, 0.7, 0.42),
-            Self::Infirmary => Vec3::new(0.72, 1.0, 0.86),
-            Self::Armoury => Vec3::new(1.0, 0.8, 0.45),
-            Self::Foundry => Vec3::new(1.0, 0.46, 0.2),
-        }
+    pub fn room(self) -> &'static Room {
+        &ROOMS[self.car()]
     }
 
     /// Its radiator hangs in the middle of the far wall.
@@ -180,6 +67,95 @@ impl Compartment {
         Pos::new(0.05, car_start(self.car()) + 5.0, FLOOR)
     }
 }
+
+/// What there is to say about a car.
+pub struct Room {
+    pub title: &'static str,
+    /// What somebody sees who comes into it for the first time.
+    pub about: &'static str,
+    /// What it is good for once it is warm.
+    pub gives: &'static str,
+    /// What its radiator takes until the ice breaks.
+    pub price: Cost,
+    /// Warmth it takes each second while it is frozen. The open takes less.
+    pub cold: f32,
+    /// What is bolted down in it.
+    pub stations: &'static [(Kind, Place)],
+    /// What was in it before, and is free to be carried around or broken up once the ice is gone.
+    pub furniture: &'static [(Kind, Place)],
+    /// The finished thing that breaks out of the ice, and where it waits.
+    pub prize: Option<(Loot, Pos)>,
+    /// What one can make there without finding a drawing first.
+    pub teaches: &'static [Recipe],
+    /// The colour of the lamp under which its prize waits.
+    pub light: Vec3,
+}
+
+static ROOMS: [Room; CARS] = [
+    Room {
+        title: "Living car",
+        about: "",
+        gives: "",
+        price: cost(0, 0),
+        cold: 0.8,
+        stations: &[],
+        furniture: &[],
+        prize: None,
+        teaches: &[],
+        light: Vec3::new(1.0, 0.7, 0.42),
+    },
+    Room {
+        title: "Infirmary",
+        about: "A bed under the ice, and colder than outside.",
+        gives: "The bed closes wounds. Whoever falls gets up on it, once per stop.",
+        price: cost(8, 6),
+        cold: 5.0,
+        stations: &[(Kind::Sickbed, Place::new(0, 11))],
+        furniture: &[
+            (Kind::Trolley, Place::new(3, 12)),
+            (Kind::Cabinet, Place::new(0, 17)),
+        ],
+        prize: Some((Loot::Made(Recipe::Tin), Pos::new(3.45, 12.5, FLOOR + 16.0))),
+        teaches: &[],
+        light: Vec3::new(0.72, 1.0, 0.86),
+    },
+    Room {
+        title: "Armoury",
+        about: "Guns, and a coat that nobody wears.",
+        gives: "Better guns, their parts, and rounds from the press.",
+        price: cost(10, 10),
+        cold: 8.0,
+        stations: &[
+            (Kind::Stand, Place::new(0, 21)),
+            (Kind::Press, Place::new(0, 23)),
+        ],
+        furniture: &[
+            (Kind::CoatStand, Place::new(3, 22)),
+            (Kind::GunRack, Place::new(0, 27)),
+        ],
+        prize: Some((Loot::Made(Recipe::Coat), Pos::new(3.4, 22.5, FLOOR))),
+        teaches: &[Recipe::Scattergun, Recipe::Drum, Recipe::Barrel],
+        light: Vec3::new(1.0, 0.8, 0.45),
+    },
+    Room {
+        title: "Foundry",
+        about: "A forge, and something that stands in the ice.",
+        gives: "The best gun, a watchdog, and a better boiler.",
+        price: cost(14, 22),
+        cold: 11.0,
+        stations: &[(Kind::Forge, Place::new(0, 37))],
+        furniture: &[
+            (Kind::Anvil, Place::new(3, 32)),
+            (Kind::Moulds, Place::new(0, 30)),
+        ],
+        prize: Some((
+            Loot::Drawing(Recipe::Stove),
+            Pos::new(3.4, 32.5, FLOOR + 15.0),
+        )),
+        teaches: &[Recipe::Organ],
+        light: Vec3::new(1.0, 0.46, 0.2),
+    },
+];
 
 /// The crates in the cold cars, by the tile each of them stands on.
 pub static CRATES: [(IVec2, &[Loot]); 6] = [
@@ -288,8 +264,11 @@ const fn cost(wood: u32, scrap: u32) -> Cost {
 /// A detail of the real thing, and what a copy makes of it.
 type Mark = (&'static str, &'static str);
 
+#[derive(Clone, Copy)]
 pub struct Make {
     pub look: Look,
+    /// What it is on a page, if it ever is on one.
+    pub icon: Icon,
     pub name: &'static str,
     /// The same in large letters.
     pub title: &'static str,
@@ -313,12 +292,14 @@ const LONG: IVec2 = IVec2::new(1, 2);
 
 const fn found(
     look: Look,
+    icon: Icon,
     name: &'static str,
     title: &'static str,
     marks: &'static [Mark],
 ) -> Make {
     Make {
         look,
+        icon,
         name,
         title,
         cost: cost(0, 0),
@@ -354,317 +335,267 @@ const fn small(make: Make) -> Make {
     }
 }
 
-static STOVE: Make = Make {
-    size: IVec2::new(2, 1),
-    comfort: 0.0,
-    ..found(Look::Stove, "stove", "Stove", &[])
-};
-static WORKBENCH: Make = Make {
-    cost: cost(4, 3),
-    about: "Small things are made on it, and your first gun.",
-    size: LONG,
-    comfort: 0.0,
-    ..found(
-        Look::Workbench,
-        "workbench",
-        "Workbench",
-        &[(
-            "Your tools, in the order you left them.",
-            "Your tools. The order is better than yours.",
-        )],
-    )
-};
-static STOOL: Make = Make {
-    cost: cost(3, 0),
-    about: "Somewhere to sit. You hold a little more warmth.",
-    comfort: 3.0,
-    ..found(
-        Look::Stool,
-        "stool",
-        "Stool",
-        &[("It wobbles.", "It does not wobble any more.")],
-    )
-};
-static TABLE: Make = Make {
-    cost: cost(6, 1),
-    about: "It makes a room of the car. You hold more warmth.",
-    size: LONG,
-    comfort: 7.0,
-    ..found(
-        Look::Table,
-        "table",
-        "Table",
-        &[(
-            "A cup, and a page you did not finish.",
-            "Two cups. The page is full.",
-        )],
-    )
-};
-static PRESS: Make = Make {
-    cost: cost(2, 6),
-    about: "Stamps rounds out of scrap.",
-    comfort: 0.0,
-    ..found(
-        Look::Press,
-        "cartridge press",
-        "Cartridge press",
-        &[("It smells of hot iron.", "It smells of breath.")],
-    )
-};
-static STAND: Make = Make {
-    cost: cost(5, 9),
-    about: "Makes guns and the parts that fit on them.",
-    size: LONG,
-    comfort: 0.0,
-    ..found(
-        Look::GunStand,
-        "gun vice",
-        "Gun vice",
-        &[("Four hooks for guns.", "Four hooks. They close a little.")],
-    )
-};
-static SICKBED: Make = Make {
-    cost: cost(4, 4),
-    about: "Closes wounds and warms you fast.",
-    size: LONG,
-    comfort: 0.0,
-    ..found(
-        Look::Sickbed,
-        "sickbed",
-        "Sickbed",
-        &[(
-            "The sheets are clean. They have been for years.",
-            "Somebody has just got up.",
-        )],
-    )
-};
-static FORGE: Make = Make {
-    cost: cost(6, 14),
-    about: "Makes what no bench can hold.",
-    size: IVec2::splat(2),
-    comfort: 0.0,
-    ..found(Look::Forge, "forge", "Forge", &[])
-};
-static WATCHDOG: Make = Make {
-    cost: cost(4, 16),
-    about: "Shoots whatever comes aboard, but only in the half it faces. Takes your rounds.",
-    comfort: 0.0,
-    ..found(Look::Watchdog, "watchdog", "Watchdog", &[])
-};
-static LAKE: Make = hung(found(
-    Look::Picture,
-    "picture",
-    "Picture",
-    &[(
-        "A summer lake. One boat.",
-        "A summer lake. The boat is empty.",
-    )],
-));
-static PORTRAIT: Make = hung(found(
-    Look::Portrait,
-    "portrait",
-    "Portrait",
-    &[(
-        "A family of four. They look at the camera.",
-        "A family of five. They look at you.",
-    )],
-));
-static RADIO: Make = shelved(found(
-    Look::Radio,
-    "radio",
-    "Radio",
-    &[(
-        "Static. Slow tapping underneath.",
-        "Static. The tapping stops when you listen.",
-    )],
-));
-static CACTUS: Make = shelved(found(
-    Look::Cactus,
-    "cactus",
-    "Cactus",
-    &[(
-        "Alive. It leans toward the window.",
-        "Alive. It leans toward you.",
-    )],
-));
-static CLOCK: Make = hung(found(
-    Look::Clock,
-    "clock",
-    "Clock",
-    &[("Four minutes slow.", "Exactly on time.")],
-));
-static LANTERN: Make = shelved(small(found(
-    Look::Lantern,
-    "lantern",
-    "Lantern",
-    &[(
-        "The glass is cracked. The flame flickers.",
-        "The glass is cracked. The flame stands still.",
-    )],
-)));
-static COAT: Make = hung(found(
-    Look::Coat,
-    "coat",
-    "Coat",
-    &[(
-        "A conductor's coat. The third button is missing.",
-        "A conductor's coat. Every button is there.",
-    )],
-));
-static BOOTS: Make = shelved(small(found(
-    Look::Boots,
-    "boots",
-    "Boots",
-    &[("The left lace is wire.", "Two left boots.")],
-)));
-static CHAIR: Make = found(
-    Look::Chair,
-    "chair",
-    "Chair",
-    &[(
-        "One leg is short. A ticket props it up.",
-        "One leg is short. Nothing props it up.",
-    )],
-);
-static PEARS: Make = shelved(found(
-    Look::SupplyCrate,
-    "crate",
-    "Tinned pears",
-    &[(
-        "Tinned pears. Eleven left.",
-        "Tinned pears. The tins are warm.",
-    )],
-));
-static TOY: Make = shelved(small(found(
-    Look::Toy,
-    "toy train",
-    "Toy train",
-    &[(
-        "A wooden engine and two cars.",
-        "A wooden engine and three cars.",
-    )],
-)));
-
-static LEMON_TREE: Make = Make {
-    about: "Alive, and it smells of summer. You hold a good deal more warmth.",
-    comfort: 10.0,
-    ..found(
-        Look::LemonTree,
-        "lemon tree",
-        "Lemon tree",
-        &[(
-            "Nine lemons. One has a bite in it.",
-            "Nine lemons. All of them have a bite in them.",
-        )],
-    )
-};
-
-static SEARCHLIGHT: Make = Make {
-    about: "It lights the platform at every stop. They come later, and not into its light.",
-    ..found(
-        Look::Searchlight,
-        "searchlight",
-        "Searchlight",
-        &[(
-            "A number is scratched into its rim: 12.",
-            "A number is scratched into its rim. It is today.",
-        )],
-    )
-};
-
-static CORE: Make = Make {
-    about: "It heats the car it stands in, without coal. They want it back.",
-    comfort: 0.0,
-    ..found(Look::CoreCase, "core", "The core", &[])
-};
-
-const fn old(look: Look, name: &'static str, title: &'static str) -> Make {
+const fn old(look: Look, icon: Icon, name: &'static str, title: &'static str) -> Make {
     Make {
         comfort: 0.0,
-        ..found(look, name, title, &[])
+        ..found(look, icon, name, title, &[])
     }
 }
 
-static TROLLEY: Make = old(Look::Trolley, "trolley", "Trolley");
-static CABINET: Make = old(Look::Cabinet, "cupboard", "Cupboard");
-static COAT_STAND: Make = old(Look::CoatStand, "coat stand", "Coat stand");
-static GUN_RACK: Make = Make {
-    size: LONG,
-    ..old(Look::GunRack, "gun rack", "Gun rack")
-};
-static ANVIL: Make = old(Look::Anvil, "anvil", "Anvil");
-static MOULDS: Make = Make {
-    size: LONG,
-    ..old(Look::Moulds, "moulds", "Moulds")
-};
-
 impl Kind {
-    pub fn icon(self) -> Icon {
+    pub fn make(self) -> Make {
         match self {
-            Kind::Stove => Icon::Stove,
-            Kind::Workbench => Icon::Workbench,
-            Kind::Stool => Icon::Stool,
-            Kind::Table => Icon::Table,
-            Kind::Press => Icon::Press,
-            Kind::Stand => Icon::GunVice,
-            Kind::Sickbed => Icon::Sickbed,
-            Kind::Forge => Icon::Forge,
-            Kind::Watchdog => Icon::Watchdog,
-            Kind::Lake => Icon::Picture,
-            Kind::Portrait => Icon::Portrait,
-            Kind::Radio => Icon::Radio,
-            Kind::Cactus => Icon::Cactus,
-            Kind::Clock => Icon::Clock,
-            Kind::Lantern => Icon::Lantern,
-            Kind::Coat => Icon::ConductorsCoat,
-            Kind::Boots => Icon::Boots,
-            Kind::Chair => Icon::Chair,
-            Kind::Pears => Icon::Pears,
-            Kind::Toy => Icon::Toy,
-            Kind::Core => Icon::Core,
-            Kind::LemonTree => Icon::LemonTree,
-            Kind::Searchlight => Icon::Searchlight,
-            // They are never on a page.
-            Kind::Trolley
-            | Kind::Cabinet
-            | Kind::CoatStand
-            | Kind::GunRack
-            | Kind::Anvil
-            | Kind::Moulds => Icon::Table,
-        }
-    }
-
-    pub fn make(self) -> &'static Make {
-        match self {
-            Kind::Stove => &STOVE,
-            Kind::Workbench => &WORKBENCH,
-            Kind::Stool => &STOOL,
-            Kind::Table => &TABLE,
-            Kind::Press => &PRESS,
-            Kind::Stand => &STAND,
-            Kind::Sickbed => &SICKBED,
-            Kind::Forge => &FORGE,
-            Kind::Watchdog => &WATCHDOG,
-            Kind::Lake => &LAKE,
-            Kind::Portrait => &PORTRAIT,
-            Kind::Radio => &RADIO,
-            Kind::Cactus => &CACTUS,
-            Kind::Clock => &CLOCK,
-            Kind::Lantern => &LANTERN,
-            Kind::Coat => &COAT,
-            Kind::Boots => &BOOTS,
-            Kind::Chair => &CHAIR,
-            Kind::Pears => &PEARS,
-            Kind::Toy => &TOY,
-            Kind::Core => &CORE,
-            Kind::Trolley => &TROLLEY,
-            Kind::Cabinet => &CABINET,
-            Kind::CoatStand => &COAT_STAND,
-            Kind::GunRack => &GUN_RACK,
-            Kind::Anvil => &ANVIL,
-            Kind::Moulds => &MOULDS,
-            Kind::LemonTree => &LEMON_TREE,
-            Kind::Searchlight => &SEARCHLIGHT,
+            Kind::Stove => Make {
+                size: IVec2::new(2, 1),
+                comfort: 0.0,
+                ..found(Look::Stove, Icon::Stove, "stove", "Stove", &[])
+            },
+            Kind::Workbench => Make {
+                cost: cost(4, 3),
+                about: "Small things are made on it, and your first gun.",
+                size: LONG,
+                comfort: 0.0,
+                ..found(
+                    Look::Workbench,
+                    Icon::Workbench,
+                    "workbench",
+                    "Workbench",
+                    &[(
+                        "Your tools, in the order you left them.",
+                        "Your tools. The order is better than yours.",
+                    )],
+                )
+            },
+            Kind::Stool => Make {
+                cost: cost(3, 0),
+                about: "Somewhere to sit. You hold a little more warmth.",
+                comfort: 3.0,
+                ..found(
+                    Look::Stool,
+                    Icon::Stool,
+                    "stool",
+                    "Stool",
+                    &[("It wobbles.", "It does not wobble any more.")],
+                )
+            },
+            Kind::Table => Make {
+                cost: cost(6, 1),
+                about: "It makes a room of the car. You hold more warmth.",
+                size: LONG,
+                comfort: 7.0,
+                ..found(
+                    Look::Table,
+                    Icon::Table,
+                    "table",
+                    "Table",
+                    &[(
+                        "A cup, and a page you did not finish.",
+                        "Two cups. The page is full.",
+                    )],
+                )
+            },
+            Kind::Press => Make {
+                cost: cost(2, 6),
+                about: "Stamps rounds out of scrap.",
+                comfort: 0.0,
+                ..found(
+                    Look::Press,
+                    Icon::Press,
+                    "cartridge press",
+                    "Cartridge press",
+                    &[("It smells of hot iron.", "It smells of breath.")],
+                )
+            },
+            Kind::Stand => Make {
+                cost: cost(5, 9),
+                about: "Makes guns and the parts that fit on them.",
+                size: LONG,
+                comfort: 0.0,
+                ..found(
+                    Look::GunStand,
+                    Icon::GunVice,
+                    "gun vice",
+                    "Gun vice",
+                    &[("Four hooks for guns.", "Four hooks. They close a little.")],
+                )
+            },
+            Kind::Sickbed => Make {
+                cost: cost(4, 4),
+                about: "Closes wounds and warms you fast.",
+                size: LONG,
+                comfort: 0.0,
+                ..found(
+                    Look::Sickbed,
+                    Icon::Sickbed,
+                    "sickbed",
+                    "Sickbed",
+                    &[(
+                        "The sheets are clean. They have been for years.",
+                        "Somebody has just got up.",
+                    )],
+                )
+            },
+            Kind::Forge => Make {
+                cost: cost(6, 14),
+                about: "Makes what no bench can hold.",
+                size: IVec2::splat(2),
+                comfort: 0.0,
+                ..found(Look::Forge, Icon::Forge, "forge", "Forge", &[])
+            },
+            Kind::Watchdog => Make {
+                cost: cost(4, 16),
+                about: "Shoots whatever comes aboard, but only in the half it faces. Takes your rounds.",
+                comfort: 0.0,
+                ..found(Look::Watchdog, Icon::Watchdog, "watchdog", "Watchdog", &[])
+            },
+            Kind::Lake => hung(found(
+                Look::Picture,
+                Icon::Picture,
+                "picture",
+                "Picture",
+                &[(
+                    "A summer lake. One boat.",
+                    "A summer lake. The boat is empty.",
+                )],
+            )),
+            Kind::Portrait => hung(found(
+                Look::Portrait,
+                Icon::Portrait,
+                "portrait",
+                "Portrait",
+                &[(
+                    "A family of four. They look at the camera.",
+                    "A family of five. They look at you.",
+                )],
+            )),
+            Kind::Radio => shelved(found(
+                Look::Radio,
+                Icon::Radio,
+                "radio",
+                "Radio",
+                &[(
+                    "Static. Slow tapping underneath.",
+                    "Static. The tapping stops when you listen.",
+                )],
+            )),
+            Kind::Cactus => shelved(found(
+                Look::Cactus,
+                Icon::Cactus,
+                "cactus",
+                "Cactus",
+                &[(
+                    "Alive. It leans toward the window.",
+                    "Alive. It leans toward you.",
+                )],
+            )),
+            Kind::Clock => hung(found(
+                Look::Clock,
+                Icon::Clock,
+                "clock",
+                "Clock",
+                &[("Four minutes slow.", "Exactly on time.")],
+            )),
+            Kind::Lantern => shelved(small(found(
+                Look::Lantern,
+                Icon::Lantern,
+                "lantern",
+                "Lantern",
+                &[(
+                    "The glass is cracked. The flame flickers.",
+                    "The glass is cracked. The flame stands still.",
+                )],
+            ))),
+            Kind::Coat => hung(found(
+                Look::Coat,
+                Icon::ConductorsCoat,
+                "coat",
+                "Coat",
+                &[(
+                    "A conductor's coat. The third button is missing.",
+                    "A conductor's coat. Every button is there.",
+                )],
+            )),
+            Kind::Boots => shelved(small(found(
+                Look::Boots,
+                Icon::Boots,
+                "boots",
+                "Boots",
+                &[("The left lace is wire.", "Two left boots.")],
+            ))),
+            Kind::Chair => found(
+                Look::Chair,
+                Icon::Chair,
+                "chair",
+                "Chair",
+                &[(
+                    "One leg is short. A ticket props it up.",
+                    "One leg is short. Nothing props it up.",
+                )],
+            ),
+            Kind::Pears => shelved(found(
+                Look::SupplyCrate,
+                Icon::Pears,
+                "crate",
+                "Tinned pears",
+                &[(
+                    "Tinned pears. Eleven left.",
+                    "Tinned pears. The tins are warm.",
+                )],
+            )),
+            Kind::Toy => shelved(small(found(
+                Look::Toy,
+                Icon::Toy,
+                "toy train",
+                "Toy train",
+                &[(
+                    "A wooden engine and two cars.",
+                    "A wooden engine and three cars.",
+                )],
+            ))),
+            Kind::Core => Make {
+                about: "It heats the car it stands in, without coal. They want it back.",
+                comfort: 0.0,
+                ..found(Look::CoreCase, Icon::Core, "core", "The core", &[])
+            },
+            Kind::Trolley => old(Look::Trolley, Icon::Table, "trolley", "Trolley"),
+            Kind::Cabinet => old(Look::Cabinet, Icon::Table, "cupboard", "Cupboard"),
+            Kind::CoatStand => old(Look::CoatStand, Icon::Table, "coat stand", "Coat stand"),
+            Kind::GunRack => Make {
+                size: LONG,
+                ..old(Look::GunRack, Icon::Table, "gun rack", "Gun rack")
+            },
+            Kind::Anvil => old(Look::Anvil, Icon::Table, "anvil", "Anvil"),
+            Kind::Moulds => Make {
+                size: LONG,
+                ..old(Look::Moulds, Icon::Table, "moulds", "Moulds")
+            },
+            Kind::LemonTree => Make {
+                about: "Alive, and it smells of summer. You hold a good deal more warmth.",
+                comfort: 10.0,
+                ..found(
+                    Look::LemonTree,
+                    Icon::LemonTree,
+                    "lemon tree",
+                    "Lemon tree",
+                    &[(
+                        "Nine lemons. One has a bite in it.",
+                        "Nine lemons. All of them have a bite in them.",
+                    )],
+                )
+            },
+            Kind::Searchlight => Make {
+                about: "It lights the platform at every stop. They come later, and not into its light.",
+                ..found(
+                    Look::Searchlight,
+                    Icon::Searchlight,
+                    "searchlight",
+                    "Searchlight",
+                    &[(
+                        "A number is scratched into its rim: 12.",
+                        "A number is scratched into its rim. It is today.",
+                    )],
+                )
+            },
         }
     }
 
@@ -711,7 +642,7 @@ impl Kind {
     pub fn home(self) -> Option<Compartment> {
         Compartment::ALL
             .into_iter()
-            .find(|car| car.stations().iter().any(|(kind, _)| *kind == self))
+            .find(|car| car.room().stations.iter().any(|(kind, _)| *kind == self))
     }
 
     pub fn can_be_moved(self) -> bool {

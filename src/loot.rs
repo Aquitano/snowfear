@@ -62,53 +62,29 @@ pub enum RichKind {
 }
 
 impl RichKind {
-    fn color(self) -> Color {
+    /// What somebody does who breaks it open, how a blow on it sounds, the colour of its splinters, and
+    /// what stays behind.
+    fn facts(self) -> (&'static str, Cue, Color, Option<Look>) {
+        use Cue::{HitsCoal, HitsIron, HitsWood};
+        let (coal, wood) = (Color::srgb(0.08, 0.09, 0.11), Color::srgb_u8(156, 106, 67));
+        let (rust, steel) = (Color::srgb(0.75, 0.5, 0.3), Color::srgb(0.5, 0.58, 0.66));
+        let (heap, chest) = (Some(Look::Leavings), Some(Look::Chest { open: true }));
         match self {
-            RichKind::Coal => Color::srgb(0.08, 0.09, 0.11),
-            RichKind::Scrap | RichKind::Wreck => Color::srgb(0.75, 0.5, 0.3),
-            RichKind::Wood | RichKind::Tree | RichKind::Crate => Color::srgb_u8(156, 106, 67),
-            RichKind::Locker | RichKind::Door | RichKind::Chest | RichKind::Prize => {
-                Color::srgb(0.5, 0.58, 0.66)
-            }
+            RichKind::Coal => ("Dig for coal", HitsCoal, coal, heap),
+            RichKind::Scrap => ("Pull out scrap", HitsIron, rust, heap),
+            RichKind::Wood => ("Break up the wood", HitsWood, wood, heap),
+            RichKind::Tree => ("Chop the tree", HitsWood, wood, Some(Look::Stump)),
+            RichKind::Crate => ("Smash the crate", HitsWood, wood, None),
+            RichKind::Locker => ("Search the locker", HitsIron, steel, None),
+            RichKind::Wreck => ("Take the truck apart", HitsIron, rust, None),
+            RichKind::Door => ("Break the door down", HitsIron, steel, None),
+            RichKind::Chest => ("Open the chest", HitsIron, steel, chest),
+            RichKind::Prize => ("Break it open", HitsIron, steel, None),
         }
     }
 
-    /// What somebody does who breaks it open.
     pub fn verb(self) -> &'static str {
-        match self {
-            RichKind::Coal => "Dig for coal",
-            RichKind::Scrap => "Pull out scrap",
-            RichKind::Wood => "Break up the wood",
-            RichKind::Tree => "Chop the tree",
-            RichKind::Crate => "Smash the crate",
-            RichKind::Locker => "Search the locker",
-            RichKind::Wreck => "Take the truck apart",
-            RichKind::Door => "Break the door down",
-            RichKind::Chest => "Open the chest",
-            RichKind::Prize => "Break it open",
-        }
-    }
-
-    fn cue(self) -> Cue {
-        match self {
-            RichKind::Coal => Cue::HitsCoal,
-            RichKind::Wood | RichKind::Tree | RichKind::Crate => Cue::HitsWood,
-            _ => Cue::HitsIron,
-        }
-    }
-
-    /// What stays behind.
-    fn leaves(self) -> Option<Look> {
-        match self {
-            RichKind::Coal | RichKind::Scrap | RichKind::Wood => Some(Look::Leavings),
-            RichKind::Tree => Some(Look::Stump),
-            RichKind::Chest => Some(Look::Chest { open: true }),
-            RichKind::Crate
-            | RichKind::Locker
-            | RichKind::Door
-            | RichKind::Wreck
-            | RichKind::Prize => None,
-        }
+        self.facts().0
     }
 }
 
@@ -269,18 +245,12 @@ pub fn strike(
         if matches!(thing.kind, RichKind::Wreck | RichKind::Door) {
             run.visitors.noise += 1;
         }
-        cues.write(By(thing.kind.cue(), 1.0 + 0.12 * (3.0 - whole).max(0.0)));
-        spray(
-            commands,
-            art,
-            *at,
-            layer,
-            thing.kind.color(),
-            if is_open { 22 } else { 8 },
-        );
-        let pieces = if is_open { 14 } else { 4 };
-        chunks(commands, art, *at, layer, thing.kind.color(), pieces);
-        effects.jolt(if is_open { 3.5 } else { 1.5 });
+        let (_, cue, color, leaves) = thing.kind.facts();
+        cues.write(By(cue, 1.0 + 0.12 * (3.0 - whole).max(0.0)));
+        let (splinters, pieces, jolt) = if is_open { (22, 14, 3.5) } else { (8, 4, 1.5) };
+        spray(commands, art, *at, layer, color, splinters);
+        chunks(commands, art, *at, layer, color, pieces);
+        effects.jolt(jolt);
         let falls = if is_open {
             thing.yields.len()
         } else {
@@ -317,7 +287,7 @@ pub fn strike(
         if thing.kind == RichKind::Chest {
             ring(commands, art, *at, layer, Color::srgb(0.6, 0.85, 1.0), 1.6);
         }
-        match thing.kind.leaves() {
+        match leaves {
             Some(look) => {
                 commands
                     .entity(entity)

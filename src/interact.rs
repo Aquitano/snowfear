@@ -260,11 +260,11 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             }),
             Action::Window => Some(Prompt::hold(key, "Shut the window")),
             Action::Switch(car) if car >= run.cars_open => {
-                let name = Compartment::of(car).title();
+                let name = Compartment::of(car).room().title;
                 Some(Prompt::refused(key, format!("{name}: still under the ice")))
             }
             Action::Switch(car) => {
-                let name = Compartment::of(car).title();
+                let name = Compartment::of(car).room().title;
                 let coal = run.coal_for_a_car();
                 Some(match run.heating[car] {
                     true => Prompt::hold(
@@ -275,7 +275,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 })
             }
             Action::Radiator(_) => {
-                let first = run.next_car().map_or("", |car| car.title());
+                let first = run.next_car().map_or("", |car| car.room().title);
                 let label = format!("The heat has to come through the {first} first");
                 Some(Prompt::refused(key, label))
             }
@@ -737,7 +737,7 @@ pub fn use_target(
             run.heating[car] = true;
             cues.write(by(Cue::ValveOpens));
             effects.jolt(1.5);
-            let name = Compartment::of(car).title();
+            let name = Compartment::of(car).room().title;
             say.write(Say::new(format!("{name}: the heat goes into it again.")));
         }
         Action::Press if run.use_up(Loot::Scrap) => {

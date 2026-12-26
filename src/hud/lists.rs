@@ -467,7 +467,7 @@ fn whose_train(legacy: &Legacy) -> String {
     match legacy.gun {
         Some(gun) => format!(
             "You drive the train behind. You still have the {}.",
-            gun.name()
+            gun.recipe().name()
         ),
         None => "You drive the train behind.".into(),
     }

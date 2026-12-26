@@ -234,9 +234,13 @@ fn under_fixtures(run: &Run) -> impl Iterator<Item = IVec2> {
 
 /// The stations of the cars that nobody has won yet.
 pub fn under_the_ice(run: &Run) -> impl Iterator<Item = (Kind, Place)> {
-    Compartment::ALL[run.cars_open..]
-        .iter()
-        .flat_map(|car| car.stations().iter().chain(car.furniture()).copied())
+    Compartment::ALL[run.cars_open..].iter().flat_map(|car| {
+        car.room()
+            .stations
+            .iter()
+            .chain(car.room().furniture)
+            .copied()
+    })
 }
 
 /// The second one of something, while there is one.

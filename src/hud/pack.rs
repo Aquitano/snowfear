@@ -203,7 +203,7 @@ fn spawn_cell(
     cells
         .spawn((Pick(index), Plate::Row { lit: false }.node(), node))
         .with_children(|cell| {
-            cell.spawn(ImageNode::new(art.icon(pocket.icon())));
+            cell.spawn(ImageNode::new(art.icon(pocket.facts().2)));
             let (count, color) = match *pocket {
                 Pocket::Goods(_, 0, stored) => (stored.to_string(), TEXT),
                 Pocket::Goods(_, carried, stored) => (format!("{stored}+{carried}"), ACCENT),
@@ -263,7 +263,7 @@ fn spawn_weapon(
                         ))
                         .with_children(|place| {
                             if let Some(part) = part {
-                                place.spawn(ImageNode::new(art.icon(part.into())));
+                                place.spawn(ImageNode::new(art.icon(part.recipe().icon())));
                             }
                         });
                 }
@@ -273,8 +273,9 @@ fn spawn_weapon(
 
 /// The words about a thing. A gun is held against the one in the hand.
 fn tell(about: &mut ChildSpawnerCommands, font: &Font, run: &Run, pocket: Pocket) {
-    about.spawn(lettering(font, pocket.name(), 1.0, ACCENT));
-    about.spawn(lettering(font, pocket.about(), 1.0, TEXT));
+    let (name, words, _) = pocket.facts();
+    about.spawn(lettering(font, name, 1.0, ACCENT));
+    about.spawn(lettering(font, words, 1.0, TEXT));
     let Pocket::Item(Item::Gun(gun)) = pocket else {
         return;
     };

@@ -1462,7 +1462,7 @@ fn what_is_in_the_last_car_gives_a_fair_chance() {
     let mut game = Game::begin(KeyCode::Digit2);
     game.skip_lessons();
     game.win_cars(3);
-    let price = Compartment::Foundry.price();
+    let price = Compartment::Foundry.room().price;
     let mut run = game.run();
     run.radiator_paid = Cost {
         scrap: price.scrap - 1,
@@ -1965,7 +1965,7 @@ fn a_dash_brings_the_coal_of_one_crate_home() {
 fn a_filled_radiator_wins_each_car_and_its_prize() {
     let mut game = Game::at_the_halt();
     for car in &Compartment::ALL[1..] {
-        let price = car.price();
+        let price = car.room().price;
         let mut run = game.run();
         run.fire.fuel = 50.0;
         run.me.lessons = 0;
@@ -1983,13 +1983,13 @@ fn a_filled_radiator_wins_each_car_and_its_prize() {
         assert_eq!((game.run().wood, game.run().scrap), (0, 0));
         game.wait(1.2);
         game.clear_the_deck();
-        let has_it = match car.prize().unwrap().0 {
+        let has_it = match car.room().prize.unwrap().0 {
             Loot::Made(recipe) => game.run().has_made(recipe),
             Loot::Drawing(recipe) => game.run().known.contains(&recipe),
             _ => false,
         };
         assert!(has_it, "{car:?}");
-        for (kind, _) in car.stations() {
+        for (kind, _) in car.room().stations {
             assert!(game.run().has_built(*kind), "{kind:?}");
         }
         assert_eq!(game.run().heat(car.car()), Heat::Thawing);

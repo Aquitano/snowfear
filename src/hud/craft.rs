@@ -5,7 +5,8 @@ use bevy::prelude::*;
 
 use super::{
     ACCENT, DIM, Font, INK, LEFT, PLAN, REFUSED, TEXT, apart, backdrop, choice, column,
-    enamel::Plate, ink, legend, lettering, light_the_row, pack::tab, pages::Pick, row, spawn_sheet,
+    enamel::Plate, ink, legend, lettering, light_the_row, pack::tab, padded, pages::Pick, row,
+    spawn_sheet,
 };
 use crate::{
     art::{
@@ -136,15 +137,9 @@ fn spawn_head(head: &mut ChildSpawnerCommands, font: &Font, run: &Run, page: Pag
         tab(head, font, "PACK", false);
         return;
     };
-    head.spawn((
-        Plate::Sign.node(),
-        Node {
-            padding: UiRect::axes(px(6), px(1)),
-            ..default()
-        },
-    ))
-    .with_child(ink(font, &kind.make().title.to_uppercase(), INK));
-    let place = kind.home().unwrap_or(Compartment::Living).title();
+    head.spawn((Plate::Sign.node(), padded(6.0, 1.0)))
+        .with_child(ink(font, &kind.make().title.to_uppercase(), INK));
+    let place = kind.home().unwrap_or(Compartment::Living).room().title;
     head.spawn(lettering(font, place, 1.0, DIM));
     let unknown = run.unknown_recipes().len();
     if kind == Kind::Stand && unknown > 0 {
@@ -217,7 +212,7 @@ fn spawn_entry(
                     ..default()
                 },
             ))
-            .with_child(ImageNode::new(art.icon(kind.icon())));
+            .with_child(ImageNode::new(art.icon(kind.make().icon)));
             return;
         }
         Entry::Wish(wish) => wish,

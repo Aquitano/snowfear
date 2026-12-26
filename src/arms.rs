@@ -71,15 +71,6 @@ pub enum Item {
     Gun(Gun),
 }
 
-impl Item {
-    pub fn name(self) -> &'static str {
-        match self {
-            Item::Bar => "Bar",
-            Item::Gun(gun) => gun.name(),
-        }
-    }
-}
-
 /// A gun, what is loaded, and what is fitted to it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Held {
@@ -215,12 +206,13 @@ impl Gun {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    /// How it is made, and what is written about it.
+    pub fn recipe(self) -> Recipe {
         match self {
-            Gun::Nailer => "Nailer",
-            Gun::Scattergun => "Scattergun",
-            Gun::Longarm => "Longarm",
-            Gun::Organ => "Organ gun",
+            Gun::Nailer => Recipe::Nailer,
+            Gun::Scattergun => Recipe::Scattergun,
+            Gun::Longarm => Recipe::Longarm,
+            Gun::Organ => Recipe::Organ,
         }
     }
 }

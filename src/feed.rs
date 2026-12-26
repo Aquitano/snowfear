@@ -549,11 +549,11 @@ pub fn finish(
                 run.win_lesson();
                 run.reach_goal(Wish::Car);
                 embers = 4;
-                banner.show(car.title(), car.gives());
+                banner.show(car.room().title, car.room().gives);
                 cues.write(by(Cue::CarOpens));
                 cues.write(by(Cue::IceBreaks));
                 break_the_ice(&mut commands, &art, car);
-                if let Some((loot, from)) = car.prize() {
+                if let Some((loot, from)) = car.room().prize {
                     throw(
                         &mut commands,
                         &art,
@@ -583,7 +583,7 @@ pub fn finish(
                             None,
                         );
                     }
-                    banner.warn(car.title(), "The ice held something. It is free now.");
+                    banner.warn(car.room().title, "The ice held something. It is free now.");
                 }
                 car.radiator()
             }
