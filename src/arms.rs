@@ -245,6 +245,11 @@ impl Bullet {
         (self.at, self.gone)
     }
 
+    /// How many bodies it can go through.
+    pub fn pierces(&self) -> u32 {
+        self.pierces
+    }
+
     pub fn is_by(&self, who: usize) -> bool {
         self.by == Some(who)
     }

@@ -124,9 +124,9 @@ fn fragment(seen: Seen) -> @location(0) vec4<f32> {
         let to_camera = normalize(view.world_position - seen.world);
         let up = side.y * sign(dot(side, to_camera));
         let turned = abs(dot(side, to_camera));
-        let grain = clamp(dot(texel.rgb, vec3<f32>(0.6)), 0.0, 0.5) + select(0.0, 0.3, texel.a < 0.9);
-        let hot = heat * clamp(0.3 * turned * turned * turned + 0.34 * (0.5 + 0.5 * up) + 1.1 * grain, 0.0, 1.0) * 1.15;
-        let glow = mix(mix(EMBER, FLAME, smoothstep(0.08, 0.5, hot)), WHITE_HOT, smoothstep(0.5, 0.95, hot));
+        let grain = clamp(dot(texel.rgb, vec3<f32>(0.7)), 0.0, 0.5) + select(0.0, 0.45, texel.a < 0.9);
+        let hot = heat * (0.42 * turned * turned + 0.42 * (0.5 + 0.5 * up) * (0.5 + 0.5 * up) + 1.3 * grain);
+        let glow = mix(mix(EMBER, FLAME, smoothstep(0.05, 0.6, hot)), WHITE_HOT, smoothstep(0.55, 1.05, hot));
         paint = 2.0 + mix(texel.rgb * 0.4, glow, min(heat * 1.8, 1.0));
         kind = PERSON;
     }
