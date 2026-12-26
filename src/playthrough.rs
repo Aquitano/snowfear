@@ -644,6 +644,17 @@ fn pointing_at_the_door_while_running_past_shows_where_space_will_land() {
     game.frame();
     let preview = |game: &Game| game.0.world().resource::<Own>().target.crossing;
     assert!(preview(&game).is_none());
+    // One key alone runs aslant, and still means the door when nothing is after anybody.
+    game.keys().release(KeyCode::KeyA);
+    game.keys().release(KeyCode::KeyS);
+    game.keys().press(KeyCode::KeyW);
+    game.put(beside - Vec2::Y * 0.5, 0.0, false);
+    game.frame();
+    assert!(preview(&game).is_some());
+    game.keys().release(KeyCode::KeyW);
+    game.keys().press(KeyCode::KeyA);
+    game.keys().press(KeyCode::KeyS);
+    game.put(beside, 0.0, false);
     game.0
         .insert_resource(Cursor::at(project(door, FLOOR + 26.0)));
     game.frame();
