@@ -34,9 +34,17 @@ bevy = { version = "0.20.1", default-features = false, features = [
     "bevy_audio",
     "system_clipboard",
 ] }
+# For newer versions of the game: loads them, checks who made them, and opens them. All but zip are part
+# of tailcat-rust or Bevy anyway.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
+ring = "0.17"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 # Finds the way to the computer of the other player. Look at what changed before taking a newer one.
 tailcat-rust = "=0.2.2"
 tokio = { version = "1", features = ["io-util", "macros", "rt", "time"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1", features = ["fs"] }
 
 # On the web the browser mixes the sound, because Bevy's mixer would share a thread with the frames.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

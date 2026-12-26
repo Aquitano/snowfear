@@ -12,6 +12,7 @@ use crate::{
     steps,
     stops::Stop,
     tryout::{self, Try},
+    update::Updater,
     volume::{Loudness, Volume},
 };
 
@@ -25,6 +26,8 @@ pub enum Choice {
     /// Calls the friend whose code has been copied.
     Join,
     HangUp,
+    /// Loads the newer version.
+    Update,
     Sound,
     KeepGoing,
     Controls,
@@ -41,6 +44,7 @@ impl Choice {
             Choice::Invite => "Invite friends",
             Choice::Join => "Join friends",
             Choice::HangUp => "Hang up",
+            Choice::Update => "Update",
             Choice::Sound => "Sound",
             Choice::KeepGoing => "Keep going",
             Choice::Controls => "Controls",
@@ -116,7 +120,7 @@ impl MenuKind {
             MenuKind::Friend => &[Choice::Invite, Choice::Join, Choice::Back],
             MenuKind::Call => &[Choice::HangUp],
             MenuKind::Together => &[Choice::Back, Choice::Invite, Choice::HangUp],
-            MenuKind::Controls => &[Choice::Back],
+            MenuKind::Controls | MenuKind::Update => &[Choice::Back],
             MenuKind::Routes
             | MenuKind::Learn
             | MenuKind::Pack
@@ -128,13 +132,27 @@ impl MenuKind {
     /// Where ESC leads.
     fn behind(self) -> Option<MenuKind> {
         match self {
-            MenuKind::Title | MenuKind::Friend | MenuKind::Together => Some(MenuKind::Title),
+            MenuKind::Title | MenuKind::Friend | MenuKind::Together | MenuKind::Update => {
+                Some(MenuKind::Title)
+            }
             // Nobody goes on while their friend is on the way.
             MenuKind::Call => Some(MenuKind::Call),
             MenuKind::Controls | MenuKind::Try => Some(MenuKind::Pause),
             MenuKind::TryStop | MenuKind::TryEvent => Some(MenuKind::Try),
             _ => None,
         }
+    }
+}
+
+/// The same, with the row about a newer version. It counts as the last one, so that no other row gets
+/// another number under the hand of the player, but it stands on top, which is one step up from the
+/// first. Only this computer knows of it, so it is not there while several share a world.
+pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choice] {
+    match kind {
+        MenuKind::Title if updater.offer().is_some() && !party.is_together() => {
+            &[Choice::Begin, Choice::Friend, Choice::Sound, Choice::Update]
+        }
+        _ => kind.choices(),
     }
 }
 
@@ -149,11 +167,12 @@ pub fn use_choices(
     mut run: ResMut<Run>,
     mut volume: ResMut<Volume>,
     mut party: ResMut<Party>,
+    mut updater: ResMut<Updater>,
     mut cues: MessageWriter<By>,
     mut tries: MessageWriter<Try>,
 ) {
     let Some(kind) = menu.kind else { return };
-    let choices = kind.choices();
+    let choices = rows(kind, &updater, &party);
     if choices.is_empty() {
         return;
     }
@@ -212,6 +231,10 @@ pub fn use_choices(
                 party.wants = Some(choice);
             }
             cues.write(by(Cue::MenuConfirm));
+        }
+        Choice::Update => {
+            updater.start();
+            go(&mut menu, Some(MenuKind::Update), &mut cues);
         }
         Choice::Controls => go(&mut menu, Some(MenuKind::Controls), &mut cues),
         // Two would have to agree on it.

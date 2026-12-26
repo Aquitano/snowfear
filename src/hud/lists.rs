@@ -13,13 +13,14 @@ use super::{
     put, show, sized_ink,
 };
 use crate::{
-    choices::Choice,
+    choices::{Choice, rows},
     controls::Physical,
     legacy::Legacy,
     menu::{Menu, MenuKind},
     party::Party,
     run::Run,
     tryout::Try,
+    update::{Updater, Version},
     volume::{Loudness, Volume},
 };
 
@@ -37,7 +38,13 @@ pub enum Word {
     Again,
     /// How the call to the others goes.
     News,
+    /// How it goes with the newer version.
+    Update,
 }
+
+/// How much of the newer version is here.
+#[derive(Component)]
+pub struct Progress;
 
 /// One of the bars that show how loud it is, the lowest first.
 #[derive(Component)]
@@ -66,6 +73,7 @@ const KEYS: [&[(&[&str], &str)]; 2] = [
 const KEY_WIDTHS: [f32; 2] = [46.0, 28.0];
 const KEY_HEIGHT: f32 = 19.0;
 const LABEL_WIDTH: f32 = 92.0;
+const PROGRESS_WIDTH: f32 = 164.0;
 
 pub fn show_lists(
     mut commands: Commands,
@@ -74,36 +82,57 @@ pub fn show_lists(
     run: Res<Run>,
     volume: Res<Volume>,
     party: Res<Party>,
+    updater: Res<Updater>,
     pages: Query<Entity, With<ListPage>>,
     mut picks: Query<(&Pick, &mut Plate)>,
     mut words: Query<(&Word, &mut Text, &mut TextColor, &mut Node)>,
+    mut progress: Query<&mut Node, (With<Progress>, Without<Word>)>,
     mut bars: Query<(&Loud, &mut BackgroundColor)>,
-    mut shown: Local<Option<MenuKind>>,
+    mut shown: Local<Option<(MenuKind, &'static [Choice])>>,
 ) {
-    let wanted = menu.kind.filter(|kind| !kind.choices().is_empty());
+    let wanted = menu.kind.map(|kind| (kind, rows(kind, &updater, &party)));
+    let wanted = wanted.filter(|(_, choices)| !choices.is_empty());
     if *shown != wanted {
         *shown = wanted;
         for page in &pages {
             commands.entity(page).despawn();
         }
-        if let Some(kind) = wanted {
-            spawn_list(&mut commands, &font, kind, &run.legacy);
+        if let Some((kind, choices)) = wanted {
+            spawn_list(&mut commands, &font, kind, choices, &run.legacy);
         }
         return;
     }
-    let Some(kind) = wanted else { return };
+    let Some((_, choices)) = wanted else { return };
     for (pick, mut plate) in &mut picks {
         let lit = pick.0 == menu.cursor;
         plate.set_if_neq(Plate::Row { lit });
     }
     let is_asking = menu.asked_at.is_some();
+    let offer = updater
+        .offer()
+        .map(|version| format!("Update to {version}"));
+    let update = updater.news();
+    for mut node in &mut progress {
+        let share = updater.share().unwrap_or(0.0);
+        // Whole pixels, like everything else on the page.
+        let width = px((share * PROGRESS_WIDTH).round());
+        if node.width != width {
+            node.width = width;
+        }
+    }
     for (word, mut text, mut color, mut node) in &mut words {
         let (line, tint) = match *word {
             Word::News => {
                 show(&mut node, !party.news().is_empty());
                 (party.news(), ACCENT)
             }
-            Word::Label(index) => match kind.choices().get(index) {
+            Word::Update => (update.as_str(), TEXT),
+            Word::Label(index) => match choices.get(index) {
+                Some(choice @ Choice::Update) => {
+                    let is_here = index == menu.cursor;
+                    let label = offer.as_deref().unwrap_or(choice.label());
+                    (label, if is_here { ACCENT } else { TEXT })
+                }
                 Some(Choice::GiveUp) if is_asking => ("Really give up?", REFUSED),
                 Some(Choice::Begin) if party.me != 0 => ("The host begins", DIM),
                 Some(choice) if index == menu.cursor => (choice.label(), ACCENT),
@@ -129,10 +158,16 @@ pub fn show_lists(
     }
 }
 
-fn spawn_list(commands: &mut Commands, font: &Font, kind: MenuKind, legacy: &Legacy) {
+fn spawn_list(
+    commands: &mut Commands,
+    font: &Font,
+    kind: MenuKind,
+    choices: &[Choice],
+    legacy: &Legacy,
+) {
     let is_in_the_corner = matches!(
         kind,
-        MenuKind::Title | MenuKind::Friend | MenuKind::Call | MenuKind::Together
+        MenuKind::Title | MenuKind::Friend | MenuKind::Call | MenuKind::Together | MenuKind::Update
     );
     let room = Node {
         padding: UiRect::all(px(if is_in_the_corner { 10 } else { 0 })),
@@ -176,7 +211,7 @@ fn spawn_list(commands: &mut Commands, font: &Font, kind: MenuKind, legacy: &Leg
                     spawn_keys(page, font);
                 }
                 // The longest lists would not fit otherwise.
-                let (height, gap) = match kind.choices().len() {
+                let (height, gap) = match choices.len() {
                     ..8 => (20.0, 2),
                     8..10 => (17.0, 2),
                     _ => (14.0, 0),
@@ -186,7 +221,11 @@ fn spawn_list(commands: &mut Commands, font: &Font, kind: MenuKind, legacy: &Leg
                     ..column()
                 })
                 .with_children(|rows| {
-                    for (index, choice) in kind.choices().iter().enumerate() {
+                    // The one about a newer version is the last one, but stands on top.
+                    let on_top = |it: &(usize, &Choice)| *it.1 != Choice::Update;
+                    let mut choices: Vec<_> = choices.iter().enumerate().collect();
+                    choices.sort_by_key(on_top);
+                    for (index, choice) in choices {
                         spawn_choice(rows, font, index, *choice, height);
                     }
                 });
@@ -209,7 +248,24 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
         } else {
             sized_ink(font, kind.title(), 1.0, INK)
         });
+        if let Some(version) = Version::here().filter(|_| is_title) {
+            head.spawn(Node {
+                flex_grow: 1.0,
+                ..default()
+            });
+            head.spawn((
+                lettering(font, &version.to_string(), 1.0, DIM),
+                Node {
+                    align_self: AlignSelf::FlexEnd,
+                    ..default()
+                },
+            ));
+        }
     });
+    if kind == MenuKind::Update {
+        spawn_progress(page, font);
+        return;
+    }
     let lines = match kind {
         MenuKind::Title if legacy.rounds > 0 => {
             vec![(whose_train(legacy), REFUSED), (record(legacy), DIM)]
@@ -247,6 +303,34 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
             },
         ));
     });
+}
+
+fn spawn_progress(page: &mut ChildSpawnerCommands, font: &Font) {
+    page.spawn((
+        Word::Update,
+        lettering(font, "", 1.0, TEXT),
+        Node {
+            max_width: px(PROGRESS_WIDTH),
+            ..default()
+        },
+    ));
+    page.spawn((
+        BackgroundColor(DIM.with_alpha(0.3)),
+        Node {
+            width: px(PROGRESS_WIDTH),
+            height: px(6),
+            ..default()
+        },
+    ))
+    .with_child((
+        Progress,
+        BackgroundColor(ACCENT),
+        Node {
+            width: px(0),
+            height: percent(100),
+            ..default()
+        },
+    ));
 }
 
 fn spawn_choice(

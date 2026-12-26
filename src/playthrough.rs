@@ -48,6 +48,7 @@ use crate::{
 
 mod spots;
 mod together;
+mod updates;
 
 const FRAME: f32 = 1.0 / 60.0;
 

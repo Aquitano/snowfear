@@ -30,7 +30,7 @@ mise run play
 git tag v0.2.0 -m "What is new" && git push origin v0.2.0
 ```
 
-GitHub then builds the game for Windows and for Macs with Apple chips, checks that both compute the same world, and puts both files on the release page of that tag (`.github/workflows/desktop.yml`).
+GitHub then builds the game for Windows and for Macs with Apple chips, checks that both compute the same world, and puts both files on the release page of that tag (`.github/workflows/desktop.yml`). The games of your friends then offer the new version on their title page, once [docs/updates.md](docs/updates.md) has been set up.
 
 ## Controls
 

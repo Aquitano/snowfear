@@ -1,5 +1,6 @@
 # The game for Windows and for a Mac, for friends without a compiler. Every tag that starts with v
 # becomes a release with both files. Two people can only play together with files of the same release.
+# A tag like v1.2.3 also reaches the games that the friends have already: docs/updates.md.
 name: desktop
 on:
   push:
@@ -28,6 +29,8 @@ jobs:
       # The settings in Cargo.toml take three times as long to build the game, for about a tenth more speed.
       CARGO_PROFILE_RELEASE_LTO: "false"
       CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
+      # This is how the game knows its own version.
+      SNOWFEAR_RELEASE: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
@@ -56,12 +59,25 @@ jobs:
           </dict></plist>
           PLIST
           codesign --force --sign - Snowfear.app
-          ditto -c -k --keepParent Snowfear.app out/Snowfear-mac.zip
+          # Nothing but the files: what a Mac writes beside them would break the signature elsewhere.
+          ditto -c -k --norsrc --noextattr --keepParent Snowfear.app out/Snowfear-mac.zip
+      - name: Unpack it again, look at the signature and ask the game what it is
+        run: |
+          mkdir unpacked && cd unpacked
+          if [ "$RUNNER_OS" = Windows ]; then
+            7z x ../out/Snowfear-windows.zip && game=./Snowfear.exe
+          else
+            unzip -q ../out/Snowfear-mac.zip && codesign --verify --strict Snowfear.app
+            game=Snowfear.app/Contents/MacOS/snowfear
+          fi
+          "$game" --version | tr -d '\r' | tee ../version-${{ matrix.name }}.txt
+      - uses: actions/upload-artifact@v7
+        with: { name: "version-${{ matrix.name }}", path: "version-*.txt" }
       - uses: actions/upload-artifact@v7
         with: { name: "${{ matrix.name }}", path: out }
-      - name: Play at random and write down what the world was like
+      - name: Play at random and write down what the world was like, and replace a running program
         run: |
-          cargo test --release --locked two_computers_stay_in_the_same_world -- --nocapture | tee log.txt
+          cargo test --release --locked -- --nocapture two_computers_stay_in_the_same_world update:: | tee log.txt
           grep '^world' log.txt | sort > worlds-${{ matrix.name }}.txt
       - uses: actions/upload-artifact@v7
         with: { name: "worlds-${{ matrix.name }}", path: "worlds-*.txt" }
@@ -85,3 +101,35 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+  # Where the games of the friends look for it. It needs no login, so nothing of this repository but the
+  # files goes there. Is skipped until docs/updates.md has been followed.
+  offer:
+    needs: release
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with: { pattern: "version-*", merge-multiple: true }
+      - uses: actions/download-artifact@v8
+        with: { pattern: "{windows,mac}", merge-multiple: true, path: out }
+      - name: Offer it to the friends
+        env:
+          RELEASES: Aquitano/snowfear-releases
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
+        run: |
+          if [ -z "$GH_TOKEN" ] || [ -z "$UPDATE_KEY" ]; then
+            echo "::notice::Not offered as an update, because the secrets are not set up: docs/updates.md"
+            exit
+          fi
+          # Both games have to be the same, or those who play together could not.
+          diff version-windows.txt version-mac.txt
+          read -r version build < version-windows.txt
+          if [ "$version" = none ]; then
+            echo "::notice::Not offered as an update, because $GITHUB_REF_NAME is not like v1.2.3"
+            exit
+          fi
+          .github/offer.sh "$version" "$build" out "https://github.com/$RELEASES/releases/download/v$version"
+          gh release create "v$version" out/* --repo "$RELEASES" --latest \
+            --title "Snowfear $version" --notes "Snowfear $version for Windows and for Macs with Apple chips."

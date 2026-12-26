@@ -18,7 +18,12 @@ use tokio::{
 };
 
 use super::{GOODBYE, Link, News, Note, Start, TO_THE_HOST, Why};
-use crate::{controls::Deeds, legacy::Legacy, run::SEATS};
+use crate::{
+    controls::Deeds,
+    legacy::Legacy,
+    run::SEATS,
+    update::{self, Version},
+};
 
 /// The only port the host opens, and only inside the tunnel.
 const PORT: u16 = 7;
@@ -196,13 +201,13 @@ async fn receive(
         _ = notes.recv() => return line,
     };
     let why = match met {
-        Ok(Some(way)) => {
+        Ok(Ok(way)) => {
             let _ = tell.send(News::Here(line, way)).await;
             // To the host it makes no difference how a guest goes.
             let _ = talk(stream, line, notes, tell.clone()).await;
             None
         }
-        Ok(None) => Some(OTHER_VERSION.into()),
+        Ok(Err(differs)) => Some(differs),
         // They have changed their mind on the way.
         Err(_) => return line,
     };
@@ -230,26 +235,26 @@ async fn join(code: String, mut end: End) -> Result<()> {
             tokio::time::sleep(Duration::from_secs(1)).await;
         }
     };
-    let Some((client, stream, is_same)) = end.unless_hung_up(meets).await? else {
+    let Some((client, stream, met)) = end.unless_hung_up(meets).await? else {
         return Ok(());
     };
-    let ended = match is_same {
-        true => talk(stream, TO_THE_HOST, end.notes, end.tell).await,
-        false => Err(anyhow!(OTHER_VERSION)),
+    let ended = match met {
+        Ok(()) => talk(stream, TO_THE_HOST, end.notes, end.tell).await,
+        Err(differs) => Err(anyhow!(differs)),
     };
     let _ = client.drain_tcp(GOODBYE / 2).await;
     let _ = client.close().await;
     ended
 }
 
-/// Goes to the door of the host once. Says whether they have the same version.
-async fn knock(address: Address) -> Result<(Client, Stream, bool)> {
+/// Goes to the door of the host once.
+async fn knock(address: Address) -> Result<(Client, Stream, Met<()>)> {
     let mut config = ClientConfig::new(address);
     config.derp_map_url = relays();
     let client = Client::connect(config).await?;
     let mut stream = client.dial(PORT).await?;
-    let is_same = introduce(&mut stream).await?;
-    Ok((client, stream, is_same))
+    let met = introduce(&mut stream).await?;
+    Ok((client, stream, met))
 }
 
 impl End {
@@ -307,12 +312,14 @@ async fn talk(
     }
 }
 
-/// What the host does first: compares the versions and measures the way there and back. `None` if the
-/// versions differ.
-async fn greet(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Option<Duration>> {
+/// Or what to say if they cannot play together, because their versions differ.
+type Met<T> = Result<T, String>;
+
+/// What the host does first: compares the versions and measures the way there and back.
+async fn greet(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Met<Duration>> {
     let work = async {
-        if !compare_builds(stream).await? {
-            return Ok(None);
+        if let Err(differs) = compare_builds(stream).await? {
+            return Ok(Err(differs));
         }
         // tailcat begins with a detour and needs a moment to find the straight way.
         let mut longest = Duration::ZERO;
@@ -325,30 +332,52 @@ async fn greet(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Opt
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        Ok(Some(longest))
+        Ok(Ok(longest))
     };
     tokio::time::timeout(PATIENCE, work).await?
 }
 
-/// What a guest does meanwhile. Says whether the versions are the same.
-async fn introduce(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<bool> {
+/// What a guest does meanwhile.
+async fn introduce(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Met<()>> {
     let work = async {
-        if !compare_builds(stream).await? {
-            return Ok(false);
+        if let Err(differs) = compare_builds(stream).await? {
+            return Ok(Err(differs));
         }
         for _ in 0..PINGS {
             ensure!(read(stream).await? == Note::Ping, "not a ping");
             write(stream, Note::Pong).await?;
         }
-        Ok(true)
+        Ok(Ok(()))
     };
     tokio::time::timeout(PATIENCE, work).await?
 }
 
-async fn compare_builds(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<bool> {
-    let build = Note::Build(BUILD.parse()?);
-    write(stream, build).await?;
-    Ok(read(stream).await? == build)
+async fn compare_builds(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Met<()>> {
+    let (build, version) = (BUILD.parse()?, Version::here());
+    write(stream, Note::Build(build, version)).await?;
+    Ok(match read(stream).await? {
+        Note::Build(theirs, _) if theirs == build => Ok(()),
+        Note::Build(_, theirs) => {
+            if version < theirs && version.is_some() {
+                update::has_met_a_newer_one();
+            }
+            Err(differ(version, theirs))
+        }
+        _ => Err(OTHER_VERSION.into()),
+    })
+}
+
+/// Who of the two has to do something about it. Nobody knows that of a game that is no release.
+fn differ(mine: Option<Version>, theirs: Option<Version>) -> String {
+    match (mine, theirs) {
+        (Some(mine), Some(theirs)) if mine < theirs => {
+            format!("Your version {mine} is older than theirs, {theirs}. Update yours")
+        }
+        (Some(mine), Some(theirs)) if mine > theirs => {
+            format!("Your version {mine} is newer than theirs, {theirs}. They have to update")
+        }
+        _ => OTHER_VERSION.into(),
+    }
 }
 
 async fn write(to: &mut (impl AsyncWriteExt + Unpin), note: Note) -> Result<()> {
@@ -384,9 +413,11 @@ fn length(kind: u8) -> Result<usize> {
 fn encode(note: Note) -> Vec<u8> {
     let small = |number: usize| u8::try_from(number).unwrap_or(u8::MAX);
     match note {
-        Note::Build(build) => {
+        Note::Build(build, version) => {
             let mut bytes = vec![0; 16];
             bytes[5..13].copy_from_slice(&build.to_le_bytes());
+            // Versions that know nothing of this read over it.
+            bytes[13..].copy_from_slice(&Version::pack(version));
             bytes
         }
         Note::Ping => vec![1],
@@ -447,7 +478,8 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
     Ok(match kind {
         0 => {
             let [_, _, _, _] = take(bytes)?;
-            Note::Build(u64::from_le_bytes(take(bytes)?))
+            let build = u64::from_le_bytes(take(bytes)?);
+            Note::Build(build, Version::unpack(take(bytes)?))
         }
         1 => Note::Ping,
         2 => Note::Pong,
@@ -529,7 +561,8 @@ mod tests {
     fn every_note_arrives_as_it_was() {
         let deeds = Deeds::any(&mut fastrand::Rng::with_seed(3));
         let notes = [
-            Note::Build(u64::MAX - 3),
+            Note::Build(u64::MAX - 3, None),
+            Note::Build(7, Version::read("0.4.1")),
             Note::Ping,
             Note::Pong,
             Note::Wait,
@@ -582,9 +615,9 @@ mod tests {
     fn every_version_understands_the_number_of_the_build() {
         let bytes = [0, 0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 0, 0, 0];
         let build = u64::from_le_bytes([1, 2, 3, 4, 5, 6, 7, 8]);
-        assert_eq!(encode(Note::Build(build)), bytes);
+        assert_eq!(encode(Note::Build(build, None)), bytes);
         // The version before this one filled it up with zeros as well.
-        assert_eq!(decode(0, &bytes[1..]).unwrap(), Note::Build(build));
+        assert_eq!(decode(0, &bytes[1..]).unwrap(), Note::Build(build, None));
     }
 
     fn wait_for<T>(link: &mut Link, pick: impl Fn(News) -> Option<T>) -> T {
@@ -665,7 +698,9 @@ mod tests {
         door.send(there).unwrap();
         Link::open(move |end| async move {
             let mut stream = here;
-            ensure!(introduce(&mut stream).await?, OTHER_VERSION);
+            introduce(&mut stream)
+                .await?
+                .map_err(|differs| anyhow!(differs))?;
             talk(stream, TO_THE_HOST, end.notes, end.tell).await
         })
     }
@@ -721,10 +756,10 @@ mod tests {
         // The version before this one says these bytes and hears as many.
         let mut old = Link::open(move |_| async move {
             let mut stream = here_;
-            stream.write_all(&encode(Note::Build(12))).await?;
+            stream.write_all(&encode(Note::Build(12, None))).await?;
             let mut bytes = [0; 16];
             stream.read_exact(&mut bytes).await?;
-            ensure!(bytes == *encode(Note::Build(12)), OTHER_VERSION);
+            ensure!(bytes == *encode(Note::Build(12, None)), OTHER_VERSION);
             Ok(())
         });
         assert_eq!(wait_for(&mut old, gone), Some(OTHER_VERSION.into()));
@@ -732,6 +767,17 @@ mod tests {
         let mut guest = visit(&door);
         let (line, _) = wait_for(&mut host, here);
         talk_for_a_while(&mut host, line, &mut guest);
+    }
+
+    #[test]
+    fn the_older_one_reads_that_they_are_the_older_one() {
+        let [old, new] = ["0.4.0", "0.10.0"].map(Version::read);
+        assert!(differ(old, new).ends_with("Update yours"));
+        assert!(differ(new, old).ends_with("They have to update"));
+        // One of them was made at home, or both were.
+        for (mine, theirs) in [(old, None), (None, new), (None, None), (old, old)] {
+            assert_eq!(differ(mine, theirs), OTHER_VERSION);
+        }
     }
 
     fn code(host: &mut Link) -> String {

@@ -2,7 +2,7 @@
 
 ## How to play together
 
-Everybody needs the desktop version, and the same one. One of you chooses "With friends" and "Invite friends". The game copies a code, which you send to up to three friends. They copy it and choose "Join friends". The title shows who is here, and whoever has invited the others begins.
+Everybody needs the desktop version, and the same one. If yours differ, both read who has to update, and the older one finds the new version on the title page ([updates.md](updates.md)). One of you chooses "With friends" and "Invite friends". The game copies a code, which you send to up to three friends. They copy it and choose "Join friends". The title shows who is here, and whoever has invited the others begins.
 
 The code stays the same as long as the game of the host is open, so whoever has dropped out joins again with it. Whoever comes while a round is running waits, and is in the next one. The code is a secret: whoever has it can join. There is no account and no server of ours. The computers look for a straight way to the host, and where there is none, a public relay passes on what it cannot read.
 

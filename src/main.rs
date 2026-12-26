@@ -65,6 +65,7 @@ mod traces;
 mod train;
 mod tryout;
 mod turns;
+mod update;
 mod view;
 mod visitors;
 mod volume;
@@ -101,7 +102,14 @@ pub struct InRun;
 struct Playing;
 
 fn main() {
+    #[cfg(not(target_arch = "wasm32"))]
+    if update::say_version() {
+        return;
+    }
     let mut app = App::new();
+    #[cfg(not(target_arch = "wasm32"))]
+    app.add_systems(Startup, update::wake_up)
+        .add_systems(Update, update::keep_up.after(steps::run_steps));
     app.add_plugins(
         DefaultPlugins
             .set(ImagePlugin::default_nearest())
@@ -186,6 +194,7 @@ fn rules(app: &mut App) {
         .insert_resource(Run::new(1, Legacy::load()))
         .init_resource::<Party>()
         .init_resource::<Others>()
+        .init_resource::<update::Updater>()
         .init_resource::<bevy::clipboard::Clipboard>()
         .init_resource::<Wardrobe>()
         .init_resource::<Extras>()
