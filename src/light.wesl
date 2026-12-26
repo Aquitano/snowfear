@@ -32,7 +32,8 @@ struct Lighting {
     canvas: vec4<f32>,
     // Number of lights, seconds, number of figures, low warmth warning.
     count: vec4<f32>,
-    // Where somebody looks from through one's own eyes, in model space. The last part is 1 then, and 0 from above.
+    // Where somebody looks from through one's own eyes, in model space. The last part is 1 then, up to 2 for
+    // whoever is used to the dark of a house, and 0 from above.
     eye: vec4<f32>,
     // From there to the middle of the picture, and from the middle to its right and its upper edge. Behind
     // them the distances at which the haze begins and swallows everything, and how bright the day is.
@@ -759,6 +760,10 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 // Snow in the sun shines up at whatever stands in the shade.
                 light += lighting.beam.rgb * (0.27 - 0.17 * normal.z);
             }
+            // Whoever stands in a house sees more of what is in the shade, and nothing more of what is not.
+            let used = lighting.eye.w - 1.0;
+            let shade = 1.0 - smoothstep(0.5, 1.2, max(light.r, max(light.g, light.b)));
+            light += used * shade * (light * 1.5 + vec3<f32>(0.075, 0.078, 0.085));
             if here.kind == HAZE {
                 // Right beside a lamp it would only be white.
                 light = min(light, vec3<f32>(1.1));
