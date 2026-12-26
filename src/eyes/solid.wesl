@@ -175,10 +175,12 @@ fn fragment(seen: Seen) -> @location(0) vec4<f32> {
     } else if texel.a < 0.9 && kind != UNLIT {
         // Fire, lamps and lit windows are painted with this.
         paint *= 0.72;
-        if texel.g < texel.r * 0.5 {
-            // Embers never lie still.
-            let glimmer = drift(vec3<f32>(floor(at) * 0.45, globals.time * 2.6));
-            paint *= 0.55 + floor(glimmer * 5.0) / 4.0;
+        // Embers, but not the paler light of the lamps. Flames lick up over them.
+        if texel.g < texel.r * 0.62 && texel.b < texel.r * 0.4 {
+            let small = floor(at * 2.0);
+            let flame = drift(vec3<f32>(small.x * 0.42, small.y * 0.24 - globals.time * 3.4, globals.time * 1.3));
+            let heat = floor(smoothstep(0.2, 0.85, flame) * 5.0) / 4.0;
+            paint *= mix(vec3<f32>(0.62, 0.26, 0.2), vec3<f32>(1.45, 1.5, 1.5), heat);
         }
         kind = GLOWS;
     }
