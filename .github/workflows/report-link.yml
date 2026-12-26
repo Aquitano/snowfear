@@ -12,12 +12,12 @@ permissions:
 jobs:
   comment:
     if: >-
-      github.event_name == 'pull_request' ||
+      !cancelled() && (github.event_name == 'pull_request' ||
       (github.event.workflow_run.event == 'pull_request' &&
        github.event.workflow_run.path == '.github/workflows/check.yml' &&
        github.event.workflow_run.conclusion != 'cancelled' &&
        (github.event.workflow_run.head_repository.full_name != github.repository ||
-        github.event.workflow_run.actor.login == 'dependabot[bot]'))
+        github.event.workflow_run.actor.login == 'dependabot[bot]')))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     concurrency: snowfear-link-${{ github.event.pull_request.head.repo.id || github.event.workflow_run.head_repository.id }}-${{ github.head_ref || github.event.workflow_run.head_branch }}
@@ -28,10 +28,10 @@ jobs:
             const { owner, repo } = context.repo;
             const { workflow_run: run, pull_request: pr } = context.payload;
             const run_id = run?.id ?? context.runId;
-            const sha = run?.head_sha ?? pr.head.sha;
+            const sha = run?.head_sha ?? pr?.head.sha;
             const source = run?.head_repository ?? pr?.head.repo;
-            const branch = run?.head_branch ?? pr.head.ref;
-            if (!source) return;
+            const branch = run?.head_branch ?? pr?.head.ref;
+            if (!source || !sha || !branch) return;
 
             // GitHub omits pull_requests on some fork runs. Never take the
             // destination PR number from a file or a message supplied by the PR.
@@ -52,9 +52,9 @@ jobs:
             const marker = "<!-- snowfear-gameplay-report -->";
             const body = [
               marker, `### Snowfear · gameplay tests · ${sha.slice(0, 7)}`, "",
-              report ? `[**Download the interactive report**](${url}/artifacts/${report.id}) · [Workflow run](${url})`
+              report ? `[**Download the interactive report**](${url}/artifacts/${report.id}) · [View results on GitHub](${url})`
                      : `No report was uploaded. [Inspect the workflow run](${url}).`,
-              report && "Sign in to GitHub and open the downloaded HTML in a browser. It works offline."
+              report && "\nSign in to GitHub and open the downloaded HTML in a browser. It works offline."
             ].filter(line => line !== false && line != null).join("\n");
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number: number, per_page: 100

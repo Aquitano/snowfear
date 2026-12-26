@@ -6,7 +6,6 @@ on:
     branches: [main]
 permissions:
   contents: read
-  actions: read
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
@@ -22,25 +21,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      # Use only the test job for the exact base SHA. Missing or expired logs
-      # must not turn a comparison with another commit into a green result.
-      - name: Find the base commit's results
-        if: github.event_name == 'pull_request' && matrix.name == 'test'
-        env:
-          GH_TOKEN: ${{ github.token }}
-          BASE: ${{ github.event.pull_request.base.sha }}
-        run: |
-          api="repos/$GITHUB_REPOSITORY/actions"
-          run=$(gh api "$api/workflows/check.yml/runs?event=push&head_sha=$BASE&status=completed&per_page=1" --jq '.workflow_runs[0].id // empty') || true
-          if [[ -n "$run" ]]; then
-            job=$(gh api "$api/runs/$run/jobs" --jq '.jobs[] | select(.name == "test") | .id') || true
-            if [[ -n "$job" ]] && gh api "$api/jobs/$job/logs" > "$RUNNER_TEMP/base.log" 2>/dev/null; then
-              exit 0
-            fi
-          fi
-          echo "::notice::No base log available. Showing the PR results alone."
       - uses: actions/checkout@v7
-        with: { persist-credentials: false }
+        with: { persist-credentials: false, fetch-depth: 2 }
       - run: |
           rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt
           rustup default 1.100.1
@@ -52,6 +34,39 @@ jobs:
         name: Run ${{ matrix.name }}
         shell: bash
         run: ${{ matrix.run }} 2>&1 | tee "$RUNNER_TEMP/suite.log"
+      # Cache only the test results, keyed to one exact revision. Pull request
+      # caches are isolated by GitHub from main and from other pull requests.
+      - name: Find the base results
+        id: baseline
+        if: "!cancelled() && matrix.name == 'test'"
+        continue-on-error: true
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          key: snowfear-suite-v1-${{ github.event.pull_request.base.sha || github.sha }}
+          path: ${{ runner.temp }}/base.log
+      - name: Remember the results on main
+        if: github.event_name == 'push' && matrix.name == 'test'
+        run: grep '^test ' "$RUNNER_TEMP/suite.log" > "$RUNNER_TEMP/base.log"
+      - name: Test the exact base if there is no cached result
+        if: >-
+          !cancelled() && github.event_name == 'pull_request' && matrix.name == 'test' &&
+          steps.baseline.outputs.cache-hit != 'true'
+        timeout-minutes: 10
+        continue-on-error: true
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+          CARGO_TARGET_DIR: ${{ github.workspace }}/target
+        run: |
+          git worktree add --detach "$RUNNER_TEMP/base" "$BASE"
+          cd "$RUNNER_TEMP/base"
+          # Share dependencies but give the base test binary a distinct Cargo
+          # fingerprint so the PR probes cannot accidentally reuse it.
+          cargo test --locked --config 'profile.test.package.snowfear.debug=0' > "$RUNNER_TEMP/base-suite.log" 2>&1 || true
+          if grep '^test result:' "$RUNNER_TEMP/base-suite.log"; then
+            grep '^test ' "$RUNNER_TEMP/base-suite.log" > "$RUNNER_TEMP/base.log"
+          else
+            echo "::notice::Base results unavailable. Showing the PR results alone."
+          fi
       - name: Build the interactive gameplay report
         if: "!cancelled() && github.event_name == 'pull_request' && matrix.name == 'test'"
         env:

@@ -29,6 +29,29 @@ test("incomplete or empty runs cannot report success", () => {
   assert.ok(!compare(run(0), run(4), readTests("compiler error"), run(0)).valid);
 });
 
+test("flags a stale test binary even if both focused runs passed", () => {
+  const other = readTests(run(0).log.replaceAll(name, "ground::properties::other"));
+  const comparison = compare(other, run(1), run(12), run(0));
+  assert.equal(comparison.valid, false);
+  assert.match(comparison.issue, /differ between runs/);
+});
+
+test("a truncated base cannot be confused with added tests", () => {
+  const partial = readTests(run(0).log.replace("1 passed", "2 passed"));
+  const result = compare(run(0), run(1), run(3), partial);
+  assert.equal(result.valid, true);
+  assert.equal(result.focused[0].previous, undefined);
+});
+
+test("a compiler error still has a report and a failed status", () => {
+  const error = readTests("error: cannot find function", 101);
+  const page = render({ suite: error, base: readTests(""), replay: readTests(""), seeded: readTests(""),
+    repository: "owner/name", seed: "51226", date: "2026-01-02" });
+  assert.equal(page.valid, false);
+  assert.match(page.html, /cannot find function/);
+  assert.match(page.summary, /did not finish/);
+});
+
 test("reads timestamped GitHub output and compares tests by name", () => {
   const base = readTests(run(0).log.replaceAll(name, "ground::properties::old")
     .replace(/^/gm, "2026-12-26T14:06:24.1683040Z "));

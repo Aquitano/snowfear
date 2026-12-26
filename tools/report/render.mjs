@@ -1,6 +1,6 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { createHash } from "node:crypto";
-import { compare } from "./results.mjs";
+import { compare, isProperty } from "./results.mjs";
 
 const asset = name => readFileSync(new URL(name, import.meta.url), "utf8");
 const escape = text => String(text).replaceAll("&", "&amp;").replaceAll("<", "&lt;")
@@ -12,7 +12,8 @@ const command = text => `<div class="cmd"><code>${escape(text)}</code><button cl
 
 function sources() {
   const links = new Map();
-  for (const path of readdirSync("src", { recursive: true })) {
+  for (const file of readdirSync("src", { recursive: true })) {
+    const path = file.replaceAll("\\", "/");
     if (!/^[\w/]+\.rs$/.test(path)) continue;
     const lines = readFileSync("src/" + path, "utf8").split("\n");
     lines.forEach((line, i) => {
@@ -24,7 +25,7 @@ function sources() {
 }
 
 export function render({ suite, base, replay, seeded, pr, seed, sha, repository, run, date }) {
-  const { rows, focused, valid } = compare(suite, replay, seeded, base);
+  const { rows, focused, valid, issue } = compare(suite, replay, seeded, base);
   const repo = `https://github.com/${escape(repository)}`;
   const title = pr ? `Pull request #${Number(pr.number)}` : "Local checkout";
   const revision = sha ? escape(sha.slice(0, 7)) : "Local";
@@ -32,27 +33,33 @@ export function render({ suite, base, replay, seeded, pr, seed, sha, repository,
   const url = pr ? `${repo}/pull/${Number(pr.number)}` : repo;
   const job = run ? `<a href="${repo}/actions/runs/${Number(run)}">Workflow run ↗</a>` : "";
   const passes = tests => [...tests.tests].filter(([key, t]) =>
-    key.includes("::properties::") && t.result === "ok").length;
+    isProperty(key) && t.result === "ok").length;
   const total = tests => [...tests.tests].filter(([key, t]) =>
-    key.includes("::properties::") && t.result !== "ignored").length;
-  const saved = focused.reduce((n, r) => n + (r.saved?.inputs ?? 0), 0);
+    isProperty(key) && t.result !== "ignored").length;
+  const saved = focused.reduce((n, r) => n + (r.saved?.result === "ok" ? r.saved.inputs : 0), 0);
   const fresh = focused.reduce((n, r) => n + Math.max(0, r.inputs ?? 0), 0);
   const stats = suite.summary;
   const summary = `### Snowfear · ${valid ? "Passed" : "Needs attention"}\n\n` +
+    (issue ? issue + "\n\n" : "") +
     (stats ? `Rust suite — ${stats.passed} passed, ${stats.failed} failed, ${stats.ignored} ignored.\n\n` : "The Rust suite did not finish.\n\n") +
-    `${focused.length} focused checks. ${count(saved)} saved inputs and ${count(fresh)} fresh cases in passing checks. Seed ${seed}.\n\n`;
+    `${focused.length} focused checks. ${count(saved)} saved inputs and ${count(fresh)} fresh cases in passing checks. Seed ${seed}.\n\n` +
+    (focused.length ? "<details><summary>Compare focused checks</summary>\n\n" +
+      "| Check | Base | Suite | Replay | Seeded |\n| --- | --- | --- | --- | --- |\n" +
+      focused.map(r => "| " + [r.name.split("::").at(-1).replaceAll("_", " "),
+        ...[r.previous, r.ordinary, r.saved, r.fresh].map(t => labels[t?.result] ?? "–")].join(" | ") + " |").join("\n") +
+      "\n\n</details>\n\n" : "");
 
   function bar(label, data) {
-    const n = total(data), ok = passes(data);
+    const n = total(data), ok = data.complete ? passes(data) : 0;
     return `<div class="bar">${label}<meter min="0" max="${n || 1}" value="${ok}"></meter>
-      <strong>${data.summary ? ok + " / " + n : "—"}</strong></div>`;
+      <strong>${data.complete ? ok + " / " + n : "—"}</strong></div>`;
   }
   const lines = sources();
   const filters = { focused: "Focused", problem: "Problems", changed: "Changed", all: "All" };
   const buckets = Object.fromEntries(Object.keys(filters).map(k => [k, 0]));
   const table = rows.sort((a, b) => Number(b.problem) - Number(a.problem) || a.name.localeCompare(b.name)).map(row => {
     const { name, ordinary, previous, fresh, saved, focused, problem, inputs } = row;
-    const changed = base.summary && previous?.result !== ordinary?.result;
+    const changed = base.complete && suite.complete && previous?.result !== ordinary?.result;
     const groups = ["all", focused && "focused", problem && "problem", changed && "changed"].filter(Boolean);
     groups.forEach(k => buckets[k]++);
     const test = name.split("::").at(-1);
@@ -62,10 +69,12 @@ export function render({ suite, base, replay, seeded, pr, seed, sha, repository,
     const rerun = `cargo test --locked --bin snowfear ${name} -- --exact`;
     const cases = inputs > 0 ? `${count(saved.inputs)} saved · ${count(inputs)} fresh` : "";
     const prefix = fresh?.inputs || fresh?.result === "FAILED" ? `PROPTEST_RNG_SEED=${seed} ` : "";
+    const repeat = !ordinary ? (suite.complete ? "Only present on the base commit." : "No suite result.")
+      : ordinary.result === "ignored" ? "Ignored by the default Rust suite." : command(prefix + rerun);
     return `<details data-groups="${groups.join(" ")}">
       <summary class="row"><strong>${test.replaceAll("_", " ")}</strong>${badge(previous)}${badge(ordinary)}${badge(saved)}${badge(fresh)}</summary>
       <div class="extra"><code>${name}</code><p>${source} ${cases}</p>
-      ${ordinary ? command(prefix + rerun) : "Only present on the base commit."}
+      ${repeat}
       ${saved?.inputs || saved?.result === "FAILED" ? command(`PROPTEST_CASES=0 PROPTEST_MAX_SHRINK_ITERS=256 PROPTEST_RNG_SEED=${seed} ${rerun}`) : ""}
       </div></details>`;
   }).join("\n");
@@ -75,8 +84,8 @@ export function render({ suite, base, replay, seeded, pr, seed, sha, repository,
   const logs = [["Rust suite", suite], ["Saved inputs", replay], ["Seeded checks", seeded]].map(([label, data]) =>
     `<details ${data.ok ? "" : "open"}><summary>${label} · ${data.ok ? "Passed" : "Needs attention"} · ${data.summary?.seconds ?? "–"}s</summary>
       <pre tabindex="0">${escape(data.log || "No test output available. See the workflow run.")}</pre></details>`).join("");
-  const image = readFileSync("docs/screenshot.png").toString("base64");
-  const js = asset("view.js");
+  const image = existsSync("docs/screenshot.png") && readFileSync("docs/screenshot.png").toString("base64");
+  const js = asset("view.js").replaceAll("\r\n", "\n");
   const hash = createHash("sha256").update(js).digest("base64");
   const html = `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
@@ -88,12 +97,13 @@ export function render({ suite, base, replay, seeded, pr, seed, sha, repository,
 <div class="hero"><section>
 <small>${escape(date)}　/　${pr ? "TEST MERGE" : "CHECKOUT"} ${revision}</small>
 <h1>${valid ? `All ${focused.length} checks <em>pass.</em>` : "Review needed."}</h1>
+${issue ? `<p class="issue">${issue}</p>` : ""}
 <p>${stats ? `${stats.passed} Rust tests passed, ${stats.failed} failed and ${stats.ignored} were ignored.` : "The Rust suite did not finish. Check the output below."}</p>
 ${pr ? bar("Base " + baseSha, base) : ""}${bar("Current", suite)}
-<p class="caption">Focused tests in the regular Rust suite. ${pr && !base.summary ? "Base results unavailable." : ""}</p>
+<p class="caption">Focused tests in the regular Rust suite. ${pr && !base.complete ? "Base results unavailable." : ""}</p>
 </section>
-<figure><img alt="A traveller between train cars beside a burning stove" src="data:image/png;base64,${image}">
-<figcaption>Repository screenshot · docs/screenshot.png</figcaption></figure></div></div></header>
+${image ? `<figure><img alt="A traveller between train cars beside a burning stove" src="data:image/png;base64,${image}">
+<figcaption>Repository screenshot · docs/screenshot.png</figcaption></figure>` : ""}</div></div></header>
 <main class="wrap">
 <section class="stats">
 <div><strong>${stats?.passed ?? "–"}</strong>Rust tests passed</div>
