@@ -965,7 +965,8 @@ pub fn roofs(stop: Stop) -> Option<Model> {
         Ruin::Coach | Ruin::Hull => textured(HULL, Texture::Plates(16.0, 24.0)).rusty(0.5),
         // Its own roof lies right on top. From inside one sees this one.
         Ruin::Station => textured(PANEL, Texture::Plates(16.0, 16.0)).rusty(0.3),
-        _ => return None,
+        Ruin::Gallery => plain(STONE),
+        Ruin::Glass => return None,
     };
     let boards = boards.grimy(0.8).snowed(0.9);
     let beam = plain(DARK_WOOD).grimy(0.8);
@@ -988,7 +989,7 @@ pub fn roofs(stop: Stop) -> Option<Model> {
             model = model.cuboid(from, to, beam);
         }
         // Here and there it has come down, but never over a wall.
-        let is_whole = is_wall || stop == Stop::Station;
+        let is_whole = is_wall || stop.is_roofed();
         if is_whole || raster::noise(cell.x * 5 + 3, cell.y * 7) > 0.16 {
             let (from, to) = ([x, y, high], [x + 16.0, y + 16.0, high + 2.5]);
             model = model.cuboid(from, to, boards.stained_from(x + y * 3.0));
