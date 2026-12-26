@@ -3,14 +3,13 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, cap,
+    ACCENT, DIM, Font, INK, LEFT, REFUSED, RIGHT, TEXT, apart, cap, column,
     enamel::Plate,
     friend::{OnlyAlone, spawn_places},
-    full_screen, lettering,
-    pack::{column, row},
+    full_screen, lettering, light_the_row,
     pages::{Pick, Sheet},
     pointer::Presses,
-    put, show, sized_ink,
+    put, row, show, sized_ink,
 };
 use crate::{
     choices::{Choice, rows},
@@ -106,10 +105,7 @@ pub fn show_lists(
         return;
     }
     let Some((_, choices)) = wanted else { return };
-    for (pick, mut plate) in &mut picks {
-        let lit = pick.0 == menu.cursor;
-        plate.set_if_neq(Plate::Row { lit });
-    }
+    light_the_row(&mut picks, menu.cursor);
     let is_asking = menu.asked_at.is_some();
     let offer = updater
         .offer()
@@ -202,8 +198,7 @@ fn spawn_list(
                 Node {
                     min_width: px(176),
                     padding: UiRect::all(px(14)),
-                    row_gap: px(8),
-                    ..column()
+                    ..column(8.0)
                 },
             ));
             // A click beside the title does nothing, and one beside the others leaves them.
@@ -217,15 +212,11 @@ fn spawn_list(
                 }
                 // The longest lists would not fit otherwise.
                 let (height, gap) = match choices.len() {
-                    ..8 => (20.0, 2),
-                    8..10 => (17.0, 2),
-                    _ => (14.0, 0),
+                    ..8 => (20.0, 2.0),
+                    8..10 => (17.0, 2.0),
+                    _ => (14.0, 0.0),
                 };
-                page.spawn(Node {
-                    row_gap: px(gap),
-                    ..column()
-                })
-                .with_children(|rows| {
+                page.spawn(column(gap)).with_children(|rows| {
                     // The one about a newer version is the last one, but stands on top.
                     let on_top = |it: &(usize, &Choice)| *it.1 != Choice::Update;
                     let mut choices: Vec<_> = choices.iter().enumerate().collect();
@@ -240,7 +231,7 @@ fn spawn_list(
 
 fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, legacy: &Legacy) {
     let is_title = kind == MenuKind::Title;
-    page.spawn(row()).with_children(|head| {
+    page.spawn(row(5.0)).with_children(|head| {
         head.spawn((
             Plate::Sign.node(),
             Node {
@@ -288,7 +279,7 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
         _ => return,
     };
     spawn_places(page, font);
-    page.spawn(column()).with_children(|words| {
+    page.spawn(column(3.0)).with_children(|words| {
         for (line, color) in lines.iter().filter(|(line, _)| !line.is_empty()) {
             words.spawn((
                 OnlyAlone,
@@ -354,8 +345,7 @@ fn spawn_choice(
         Node {
             min_height: px(height),
             padding: UiRect::axes(px(7), px(if height < 17.0 { 0 } else { 2 })),
-            column_gap: px(8),
-            ..row()
+            ..row(8.0)
         },
     ))
     .with_children(|line| {
@@ -416,16 +406,11 @@ fn spawn_keys(page: &mut ChildSpawnerCommands, font: &Font) {
     })
     .with_children(|sides| {
         for (keys, width) in KEYS.into_iter().zip(KEY_WIDTHS) {
-            sides
-                .spawn(Node {
-                    row_gap: px(0),
-                    ..column()
-                })
-                .with_children(|side| {
-                    for (caps, label) in keys {
-                        spawn_key(side, font, caps, label, width);
-                    }
-                });
+            sides.spawn(column(0.0)).with_children(|side| {
+                for (caps, label) in keys {
+                    spawn_key(side, font, caps, label, width);
+                }
+            });
         }
     });
 }
@@ -442,38 +427,31 @@ fn spawn_key(
     let lines = if above.is_empty() { 1.0 } else { 2.0 };
     side.spawn(Node {
         height: px(KEY_HEIGHT * lines),
-        column_gap: px(8),
-        ..row()
+        ..row(8.0)
     })
     .with_children(|line| {
         line.spawn(Node {
             width: px(width),
             align_items: AlignItems::Center,
-            row_gap: px(2),
-            ..column()
+            ..column(2.0)
         })
         .with_children(|picture| {
             for caps in [above, below] {
                 if caps.is_empty() {
                     continue;
                 }
-                picture
-                    .spawn(Node {
-                        column_gap: px(2),
-                        ..default()
-                    })
-                    .with_children(|keys| {
-                        for name in caps {
-                            if let Some(Physical::Key(key @ (KeyCode::Minus | KeyCode::Equal))) =
-                                super::press_of(name)
-                            {
-                                keys.spawn((Presses(Some(key)), Node::default()))
-                                    .with_children(|button| cap(button, font, name));
-                            } else {
-                                cap(keys, font, name);
-                            }
+                picture.spawn(apart(2.0)).with_children(|keys| {
+                    for name in caps {
+                        if let Some(Physical::Key(key @ (KeyCode::Minus | KeyCode::Equal))) =
+                            super::press_of(name)
+                        {
+                            keys.spawn((Presses(Some(key)), Node::default()))
+                                .with_children(|button| cap(button, font, name));
+                        } else {
+                            cap(keys, font, name);
                         }
-                    });
+                    }
+                });
             }
         });
         line.spawn(Node {

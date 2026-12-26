@@ -4,12 +4,8 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, INK, LEFT, PLAN, REFUSED, TEXT, choice,
-    enamel::Plate,
-    ink, legend, lettering,
-    pack::{column, row, tab},
-    pages::{Pick, Sheet},
-    placed,
+    ACCENT, DIM, Font, INK, LEFT, PLAN, REFUSED, TEXT, apart, backdrop, choice, column,
+    enamel::Plate, ink, legend, lettering, light_the_row, pack::tab, pages::Pick, row, spawn_sheet,
 };
 use crate::{
     art::{
@@ -73,10 +69,7 @@ pub fn show_craft(
         (*shown, *told) = (Some(content), None);
         return;
     }
-    for (pick, mut plate) in &mut picks {
-        let lit = pick.0 == menu.cursor;
-        plate.set_if_neq(Plate::Row { lit });
-    }
+    light_the_row(&mut picks, menu.cursor);
     if *told == Some(menu.cursor) {
         return;
     }
@@ -100,64 +93,40 @@ fn spawn_craft(
     page: Page,
     entries: &[Entry],
 ) {
-    commands
-        .spawn((
-            CraftPage,
-            placed(Node {
-                width: percent(100),
-                height: percent(100),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            }),
-            GlobalZIndex(1),
-        ))
-        .with_children(|backdrop| {
-            backdrop
-                .spawn((
-                    Sheet,
-                    Plate::Page.node(),
+    let sheet = Node {
+        max_width: percent(99),
+        padding: UiRect::all(px(10)),
+        ..column(3.0)
+    };
+    spawn_sheet(commands, (CraftPage, backdrop()), sheet, |sheet| {
+        sheet
+            .spawn(row(5.0))
+            .with_children(|head| spawn_head(head, font, run, page));
+        sheet.spawn(apart(9.0)).with_children(|body| {
+            body.spawn(Node {
+                width: px(ROWS_WIDE),
+                ..column(3.0)
+            })
+            .with_children(|groups| {
+                spawn_groups(groups, font, art, run, page, entries);
+            });
+            body.spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..column(3.0)
+            })
+            .with_children(|side| {
+                side.spawn((
+                    About,
                     Node {
-                        max_width: percent(99),
-                        padding: UiRect::all(px(10)),
-                        ..column()
+                        width: px(WORDS_WIDE),
+                        min_height: px(104),
+                        ..column(3.0)
                     },
-                ))
-                .with_children(|sheet| {
-                    sheet
-                        .spawn(row())
-                        .with_children(|head| spawn_head(head, font, run, page));
-                    sheet
-                        .spawn(Node {
-                            column_gap: px(9),
-                            ..default()
-                        })
-                        .with_children(|body| {
-                            body.spawn(Node {
-                                width: px(ROWS_WIDE),
-                                ..column()
-                            })
-                            .with_children(|groups| {
-                                spawn_groups(groups, font, art, run, page, entries);
-                            });
-                            body.spawn(Node {
-                                justify_content: JustifyContent::SpaceBetween,
-                                ..column()
-                            })
-                            .with_children(|side| {
-                                side.spawn((
-                                    About,
-                                    Node {
-                                        width: px(WORDS_WIDE),
-                                        min_height: px(104),
-                                        ..column()
-                                    },
-                                ));
-                                choice(side, font, "ESC", "close", DIM);
-                            });
-                        });
-                });
+                ));
+                choice(side, font, "ESC", "close", DIM);
+            });
         });
+    });
 }
 
 /// What the page is called, and in which car it stands.
@@ -268,7 +237,7 @@ fn spawn_entry(
             width: px(ROWS_WIDE),
             height: px(SIDE + 2.0),
             padding: UiRect::axes(px(3), px(1)),
-            ..row()
+            ..row(5.0)
         },
     ))
     .with_children(|cells| {

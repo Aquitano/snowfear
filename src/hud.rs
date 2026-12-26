@@ -44,6 +44,7 @@ use crate::{
 use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, marker};
 use hearth::{Hearth, blank_hearth, is_short};
+use pages::{Pick, Sheet};
 use pointer::Presses;
 use warmth::{DIAL_SIZE, Dial, blank_dial};
 
@@ -285,6 +286,40 @@ fn lettering(font: &Font, line: &str, lines_high: f32, color: Color) -> impl Bun
     )
 }
 
+/// Side by side, with so many pixels between them.
+fn row(gap: f32) -> Node {
+    Node {
+        align_items: AlignItems::Center,
+        column_gap: px(gap),
+        ..default()
+    }
+}
+
+/// Beside each other, with so many pixels between them, and as high as the highest of them.
+fn apart(gap: f32) -> Node {
+    Node {
+        column_gap: px(gap),
+        ..default()
+    }
+}
+
+/// With so much room around it, to the sides and above and below.
+fn padded(sides: f32, ends: f32) -> Node {
+    Node {
+        padding: UiRect::axes(px(sides), px(ends)),
+        ..default()
+    }
+}
+
+/// One below the other.
+fn column(gap: f32) -> Node {
+    Node {
+        flex_direction: FlexDirection::Column,
+        row_gap: px(gap),
+        ..default()
+    }
+}
+
 fn placed(node: Node) -> Node {
     Node {
         position_type: PositionType::Absolute,
@@ -298,6 +333,38 @@ fn full_screen() -> Node {
         height: percent(100),
         ..default()
     })
+}
+
+/// Covers the screen, with something in the middle of it.
+fn backdrop() -> Node {
+    Node {
+        justify_content: JustifyContent::Center,
+        align_items: AlignItems::Center,
+        ..full_screen()
+    }
+}
+
+/// A page in front of everything else. A click beside it closes it.
+fn spawn_sheet(
+    commands: &mut Commands,
+    room: impl Bundle,
+    sheet: Node,
+    fill: impl FnOnce(&mut ChildSpawnerCommands),
+) {
+    commands
+        .spawn((room, GlobalZIndex(1)))
+        .with_children(|room| {
+            room.spawn((Sheet, Plate::Page.node(), sheet))
+                .with_children(fill);
+        });
+}
+
+/// Lights the row on which the cursor is.
+fn light_the_row(picks: &mut Query<(&Pick, &mut Plate)>, cursor: usize) {
+    for (pick, mut plate) in picks {
+        let lit = pick.0 == cursor;
+        plate.set_if_neq(Plate::Row { lit });
+    }
 }
 
 fn put(text: &mut Mut<Text>, line: String) {
@@ -449,11 +516,7 @@ fn spawn_last_page(commands: &mut Commands, font: &Font) {
     commands
         .spawn((
             Panel::Over,
-            Node {
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..full_screen()
-            },
+            backdrop(),
             BackgroundColor(Color::srgba(0.02, 0.02, 0.04, 0.78)),
         ))
         .with_children(|over| {
@@ -462,10 +525,8 @@ fn spawn_last_page(commands: &mut Commands, font: &Font) {
                 Node {
                     max_width: px(310),
                     padding: UiRect::all(px(16)),
-                    flex_direction: FlexDirection::Column,
                     align_items: AlignItems::Center,
-                    row_gap: px(7),
-                    ..default()
+                    ..column(7.0)
                 },
             ))
             .with_children(|page| {
@@ -475,11 +536,7 @@ fn spawn_last_page(commands: &mut Commands, font: &Font) {
                     lettering(font, "", 1.0, TEXT),
                     TextLayout::justify(Justify::Center),
                 ));
-                page.spawn(Node {
-                    column_gap: px(14),
-                    ..default()
-                })
-                .with_children(|row| {
+                page.spawn(apart(14.0)).with_children(|row| {
                     legend(row, font, LEFT, "Again", ACCENT, Some(KeyCode::Enter));
                     choice(row, font, "ESC", "Title", DIM);
                 });
@@ -511,14 +568,7 @@ fn legend(
     presses: Option<KeyCode>,
 ) {
     parent
-        .spawn((
-            Presses(presses),
-            Node {
-                align_items: AlignItems::Center,
-                column_gap: px(3),
-                ..default()
-            },
-        ))
+        .spawn((Presses(presses), row(3.0)))
         .with_children(|choice| {
             cap(choice, font, key);
             choice.spawn(lettering(font, label, 1.0, color));
@@ -538,9 +588,8 @@ fn spawn_banner(
             top: percent(top),
             left: px(0),
             right: px(0),
-            flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
-            ..default()
+            ..column(0.0)
         }),
     ))
     .with_children(|banner| {
@@ -552,10 +601,7 @@ fn spawn_banner(
             Readout::BannerLine,
             BackgroundColor(SHADE),
             lettering(font, "", 1.0, TEXT),
-            Node {
-                padding: UiRect::horizontal(px(4)),
-                ..default()
-            },
+            padded(4.0, 0.0),
         ));
     });
 }
@@ -605,9 +651,7 @@ const LEFT_WIDTH: f32 = 122.0;
 fn plate_row() -> Node {
     Node {
         padding: UiRect::axes(px(6), px(1)),
-        column_gap: px(5),
-        align_items: AlignItems::Center,
-        ..default()
+        ..row(5.0)
     }
 }
 
@@ -623,10 +667,8 @@ fn spawn_top(
         flex_grow: 1.0,
         // Where the three do not fit beside each other, the right one goes below.
         min_width: px(LEFT_WIDTH),
-        flex_direction: FlexDirection::Column,
         align_items,
-        row_gap: px(2),
-        ..default()
+        ..column(2.0)
     };
     hud.spawn((
         Panel::Instruments,
@@ -644,10 +686,8 @@ fn spawn_top(
         top.spawn(side(AlignItems::FlexStart))
             .with_children(fill_left);
         top.spawn(Node {
-            flex_direction: FlexDirection::Column,
             align_items: AlignItems::Center,
-            row_gap: px(1),
-            ..default()
+            ..column(1.0)
         })
         .with_children(|column| {
             column
@@ -670,35 +710,21 @@ fn spawn_fire(left: &mut ChildSpawnerCommands, font: &Font, hearth: Handle<Image
         Plate::Steel.node(),
         Node {
             min_width: px(LEFT_WIDTH),
-            flex_direction: FlexDirection::Column,
             padding: UiRect::axes(px(6), px(3)),
-            row_gap: px(2),
-            ..default()
+            ..column(2.0)
         },
     ))
     .with_children(|plate| {
+        plate.spawn(row(5.0)).with_children(|row| {
+            row.spawn((Hearth, ImageNode::new(hearth)));
+            row.spawn((
+                Panel::Fire,
+                Readout::Fire,
+                lettering(font, "", 1.0, REFUSED),
+            ));
+        });
         plate
-            .spawn(Node {
-                align_items: AlignItems::Center,
-                column_gap: px(5),
-                ..default()
-            })
-            .with_children(|row| {
-                row.spawn((Hearth, ImageNode::new(hearth)));
-                row.spawn((
-                    Panel::Fire,
-                    Readout::Fire,
-                    lettering(font, "", 1.0, REFUSED),
-                ));
-            });
-        plate
-            .spawn((
-                Panel::Boiler,
-                Node {
-                    flex_direction: FlexDirection::Column,
-                    ..default()
-                },
-            ))
+            .spawn((Panel::Boiler, column(0.0)))
             .with_children(|boiler| {
                 gauge(boiler, Bar::Boiler, 6.0, &[TOO_HOT, ABOUT_TO_BURST]);
                 boiler.spawn((
@@ -718,37 +744,18 @@ fn spawn_goal(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<Ima
             Node {
                 max_width: px(136),
                 padding: UiRect::new(px(8), px(7), px(2), px(3)),
-                flex_direction: FlexDirection::Column,
-                ..default()
+                ..column(0.0)
             },
         ))
         .with_children(|ticket| {
-            ticket
-                .spawn(Node {
-                    align_items: AlignItems::Center,
-                    column_gap: px(5),
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn((Icon::Goal, ImageNode::default()));
-                    row.spawn((Readout::Goal, ink(font, "", INK)));
-                });
+            ticket.spawn(row(5.0)).with_children(|row| {
+                row.spawn((Icon::Goal, ImageNode::default()));
+                row.spawn((Readout::Goal, ink(font, "", INK)));
+            });
             ticket.spawn((Panel::Ready, Readout::Ready, ink(font, "", INK)));
-            ticket
-                .spawn(Node {
-                    column_gap: px(8),
-                    ..default()
-                })
-                .with_children(|row| {
-                    for (index, icon) in pieces.into_iter().enumerate() {
-                        row.spawn((
-                            Panel::Pieces(index),
-                            Node {
-                                align_items: AlignItems::Center,
-                                column_gap: px(3),
-                                ..default()
-                            },
-                        ))
+            ticket.spawn(apart(8.0)).with_children(|line| {
+                for (index, icon) in pieces.into_iter().enumerate() {
+                    line.spawn((Panel::Pieces(index), row(3.0)))
                         .with_children(|piece| {
                             piece.spawn(ImageNode::new(icon));
                             piece.spawn((
@@ -757,8 +764,8 @@ fn spawn_goal(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<Ima
                                 ink(font, "", INK),
                             ));
                         });
-                    }
-                });
+                }
+            });
         });
 }
 
@@ -771,9 +778,7 @@ fn spawn_message(column: &mut ChildSpawnerCommands, font: &Font, line: usize) {
             Node {
                 max_width: px(200),
                 padding: UiRect::axes(px(7), px(2)),
-                align_items: AlignItems::Center,
-                column_gap: px(5),
-                ..default()
+                ..row(5.0)
             },
         ))
         .with_children(|note| {
@@ -797,7 +802,7 @@ fn spawn_bottom(
     flare: Handle<Image>,
 ) {
     const SIDE_WIDTH: f32 = 104.0;
-    let column = |align_items| Node {
+    let corner = |align_items| Node {
         width: px(SIDE_WIDTH),
         flex_shrink: 0.0,
         align_items: AlignItems::FlexEnd,
@@ -815,7 +820,7 @@ fn spawn_bottom(
     }))
     .with_children(|bottom| {
         bottom
-            .spawn(column(JustifyContent::FlexStart))
+            .spawn(corner(JustifyContent::FlexStart))
             .with_children(|left| {
                 // It has the corner for itself, but for a moment after something was learnt.
                 left.spawn((
@@ -833,9 +838,8 @@ fn spawn_bottom(
                     Panel::Level,
                     Plate::Note.node(),
                     Node {
-                        flex_direction: FlexDirection::Column,
                         padding: UiRect::new(px(5), px(5), px(1), px(4)),
-                        ..default()
+                        ..column(0.0)
                     },
                 ))
                 .with_children(|plate| {
@@ -847,10 +851,8 @@ fn spawn_bottom(
             .spawn(Node {
                 flex_grow: 1.0,
                 flex_basis: px(0),
-                flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
-                row_gap: px(2),
-                ..default()
+                ..column(2.0)
             })
             .with_children(|column| {
                 for line in 0..MESSAGE_LINES {
@@ -862,10 +864,8 @@ fn spawn_bottom(
                         min_height: px(20),
                         flex_wrap: FlexWrap::Wrap,
                         justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        column_gap: px(3),
                         row_gap: px(2),
-                        ..default()
+                        ..row(3.0)
                     })
                     .with_children(|row| {
                         for slot in 0..PROMPT_SLOTS {
@@ -874,7 +874,7 @@ fn spawn_bottom(
                     });
             });
         bottom
-            .spawn(column(JustifyContent::FlexEnd))
+            .spawn(corner(JustifyContent::FlexEnd))
             .with_children(|right| {
                 right
                     .spawn((
@@ -882,10 +882,8 @@ fn spawn_bottom(
                         Plate::Steel.node(),
                         Node {
                             padding: UiRect::axes(px(4), px(3)),
-                            flex_direction: FlexDirection::Column,
                             align_items: AlignItems::FlexEnd,
-                            row_gap: px(2),
-                            ..default()
+                            ..column(2.0)
                         },
                     ))
                     .with_children(|belt| {
@@ -899,11 +897,7 @@ fn spawn_bottom(
 fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
     belt.spawn((Readout::Rounds, lettering(font, "", 1.0, TEXT)));
     // One above the other, or they would reach the prompt in the middle.
-    belt.spawn(Node {
-        flex_direction: FlexDirection::Column,
-        ..default()
-    })
-    .with_children(|slots| {
+    belt.spawn(column(0.0)).with_children(|slots| {
         for slot in 0..SLOTS {
             slots
                 .spawn((
@@ -912,9 +906,7 @@ fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
                     Node {
                         height: px(icons::SIDE),
                         padding: UiRect::horizontal(px(2)),
-                        align_items: AlignItems::Center,
-                        column_gap: px(2),
-                        ..default()
+                        ..row(2.0)
                     },
                 ))
                 .with_children(|place| {
@@ -940,9 +932,7 @@ fn count(
         .spawn(Node {
             // The icons have some air around them.
             height: px(icons::SIDE - 2.0),
-            align_items: AlignItems::Center,
-            column_gap: px(2),
-            ..default()
+            ..row(2.0)
         })
         .with_children(|line| {
             line.spawn(ImageNode::new(icon));
@@ -983,15 +973,7 @@ fn spawn_bag(left: &mut ChildSpawnerCommands, font: &Font, icon: Handle<Image>) 
 }
 
 fn spawn_flares(belt: &mut ChildSpawnerCommands, font: &Font, look: Handle<Image>) {
-    belt.spawn((
-        Panel::Flares,
-        Node {
-            align_items: AlignItems::Center,
-            column_gap: px(4),
-            ..default()
-        },
-    ))
-    .with_children(|line| {
+    belt.spawn((Panel::Flares, row(4.0))).with_children(|line| {
         cap(line, font, "F");
         line.spawn(ImageNode::new(look));
         line.spawn((
@@ -1002,17 +984,15 @@ fn spawn_flares(belt: &mut ChildSpawnerCommands, font: &Font, look: Handle<Image
     });
 }
 
-fn spawn_prompt(row: &mut ChildSpawnerCommands, font: &Font, slot: usize) {
-    row.spawn((
+fn spawn_prompt(line: &mut ChildSpawnerCommands, font: &Font, slot: usize) {
+    line.spawn((
         PromptPart::Whole(slot),
         Presses(None),
         Plate::Note.node(),
         Node {
             padding: UiRect::axes(px(5), px(2)),
             max_width: percent(100),
-            align_items: AlignItems::Center,
-            column_gap: px(3),
-            ..default()
+            ..row(3.0)
         },
     ))
     .with_children(|prompt| {
