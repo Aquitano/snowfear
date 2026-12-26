@@ -62,7 +62,7 @@ impl Plate {
         }
         let upper = at.min_element() <= from_end.min_element();
         let point = at.as_vec2();
-        let stains = clouds(point.x * 0.11 + size.x as f32, point.y * 0.17);
+        let stains = || clouds(point.x * 0.11 + size.x as f32, point.y * 0.17);
         // Most pixels lie inside, and nobody asks there.
         let is_chipped = |hold: f32| {
             let flakes = clouds(point.x * 0.31 + size.x as f32 * 1.7, point.y * 0.33);
@@ -77,8 +77,8 @@ impl Plate {
                 1 => (bevel(&HULL, 2.0, 0.9), 255),
                 _ => match rivet(at, size, 3) {
                     Some(level) => (tone(&HULL, level), 255),
-                    None if is_chipped(0.62) => (tone(&RUST, 0.6 + stains), 245),
-                    None => (tone(&HULL, 0.7 + stains * 0.8), 235),
+                    None if is_chipped(0.62) => (tone(&RUST, 0.6 + stains()), 245),
+                    None => (tone(&HULL, 0.7 + stains() * 0.8), 235),
                 },
             },
             Plate::Page => match edge {
@@ -89,19 +89,19 @@ impl Plate {
                 _ => match rivet(at, size, 7) {
                     Some(level) => (tone(&HULL, level), 255),
                     None if edge == 6 && !is_chipped(0.36) => (tone(&LINEN, 1.5), 255),
-                    None => (tone(&GLASS, 0.5 + stains * 0.7), 246),
+                    None => (tone(&GLASS, 0.5 + stains() * 0.7), 246),
                 },
             },
             Plate::Note => match edge {
                 0 => (IRON[0], 255),
                 1 => (bevel(&HULL, 1.8, 0.5), 255),
-                _ => (tone(&GLASS, 0.5 + stains * 0.7), 240),
+                _ => (tone(&GLASS, 0.5 + stains() * 0.7), 240),
             },
             Plate::Sign => match edge {
                 0 => (IRON[0], 255),
-                _ if is_chipped(0.56) => (tone(&RUST, 0.7 + stains * 1.2), 255),
+                _ if is_chipped(0.56) => (tone(&RUST, 0.7 + stains() * 1.2), 255),
                 1 => (bevel(&PALE, 2.6, 0.5), 255),
-                _ => (tone(&PALE, 2.5 + stains * 0.6), 255),
+                _ => (tone(&PALE, 2.5 + stains() * 0.6), 255),
             },
             Plate::Ticket => {
                 let along = from_end.y.min(at.y);
@@ -109,12 +109,12 @@ impl Plate {
                 match edge {
                     _ if is_punched => (0, 0),
                     0 => (tone(&PAPER, 0.8), 255),
-                    _ => (tone(&PAPER, 1.9 + stains * 0.7), 250),
+                    _ => (tone(&PAPER, 1.9 + stains() * 0.7), 250),
                 }
             }
             Plate::Socket => match edge {
                 0 => (bevel(&HULL, 1.4, -1.2), 255),
-                _ => (tone(&COAL, 1.0 + stains * 0.5), 235),
+                _ => (tone(&COAL, 1.0 + stains() * 0.5), 235),
             },
             Plate::Cap(state) => {
                 let (face, thick) = match state {
@@ -149,7 +149,7 @@ impl Plate {
             Plate::Row { lit: false } => (tone(&GLASS, 1.6), if edge == 0 { 0 } else { 110 }),
             Plate::Row { lit: true } => match edge {
                 0 => (tone(&OCHRE, 3.2), 255),
-                _ => (tone(&OCHRE, 1.0 + stains * 0.4), 255),
+                _ => (tone(&OCHRE, 1.0 + stains() * 0.4), 255),
             },
         }
     }
@@ -158,15 +158,31 @@ impl Plate {
     /// middle takes up the rest.
     fn draw(self, screen: UVec2, zoom: f32) -> Image {
         let size = (screen.as_vec2() / zoom).ceil().as_ivec2();
-        let small = size.as_uvec2();
-        let small = draw(small, |at| self.pixel(at, size))
-            .data
-            .unwrap_or_default();
+        let small = if matches!(self, Self::Page) && size.min_element() > 18 {
+            page(size)
+        } else {
+            draw(size.as_uvec2(), |at| self.pixel(at, size))
+        };
+        // ImageNode stretches with the game's nearest sampler. Where every pixel
+        // gets the same number of copies it can do all the work on that axis.
+        let extent = |screen: u32, side: i32| {
+            if zoom.fract() == 0.0 && side as f32 * zoom == screen as f32 {
+                side as u32
+            } else {
+                screen
+            }
+        };
+        let width = extent(screen.x, size.x);
+        let height = extent(screen.y, size.y);
+        if UVec2::new(width, height) == size.as_uvec2() {
+            return small;
+        }
+        let small = small.data.unwrap_or_default();
         let (small, _) = small.as_chunks::<4>();
-        let columns = stretched(screen.x, size.x, zoom);
-        let mut pixels = Vec::with_capacity((screen.x * screen.y * 4) as usize);
+        let columns = stretched(width, size.x, zoom);
+        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
         let mut last = None;
-        for row in stretched(screen.y, size.y, zoom) {
+        for row in stretched(height, size.y, zoom) {
             // On a large screen a page has millions of pixels, and most rows are like the one above.
             if last == Some(row) {
                 pixels.extend_from_within(pixels.len() - columns.len() * 4..);
@@ -176,12 +192,34 @@ impl Plate {
             let row = &small[row * size.x as usize..][..size.x as usize];
             pixels.extend(columns.iter().flat_map(|column| row[*column]));
         }
-        raster::image(screen.x, screen.y, pixels)
+        raster::image(width, height, pixels)
     }
+}
+
+/// Only the frame and its rivets need individual attention. The rest is glass
+/// with just a few tones, even on the largest page.
+fn page(size: IVec2) -> Image {
+    let stains = raster::cloud_field(
+        size.as_uvec2(),
+        Vec2::new(size.x as f32, 0.0),
+        Vec2::new(0.11, 0.17),
+    );
+    let glass: [u32; 5] = std::array::from_fn(|i| tone(&GLASS, i as f32 / 3.0));
+    draw(size.as_uvec2(), |at| {
+        if at.min(size - 1 - at).min_element() < 9 {
+            return Plate::Page.pixel(at, size);
+        }
+        let stain = stains[(at.y * size.x + at.x) as usize];
+        let level = 0.5 + stain * 0.7;
+        (glass[(level * 3.0).round() as usize], 246)
+    })
 }
 
 /// Which pixel of a side each pixel of the screen shows, counted from the nearer end.
 fn stretched(screen: u32, size: i32, zoom: f32) -> Vec<usize> {
+    if screen == size as u32 {
+        return (0..screen as usize).collect();
+    }
     let pixel = |at: u32| {
         let from_end = screen - 1 - at;
         match at < from_end {
@@ -311,7 +349,29 @@ mod tests {
     fn a_plate_keeps_its_pixels_and_puts_the_seam_in_the_middle() {
         // Three pixels of the screen for each, and one that is left over.
         assert_eq!(stretched(10, 4, 3.0), [0, 0, 0, 1, 1, 2, 2, 3, 3, 3]);
-        let image = Plate::Page.draw(UVec2::new(100, 70), 3.0);
-        assert_eq!(image.data.unwrap().len(), 100 * 70 * 4);
+        for (width, height) in [(99, 69), (99, 70), (100, 69), (100, 70)] {
+            let screen = UVec2::new(width, height);
+            let image = Plate::Page.draw(screen, 3.0);
+            let expected = UVec2::new(
+                if width == 99 { 33 } else { 100 },
+                if height == 69 { 23 } else { 70 },
+            );
+            assert_eq!(image.size(), expected);
+            let pixels = image.data.unwrap();
+            let size = (screen.as_vec2() / 3.0).ceil().as_ivec2();
+            let columns = stretched(width, size.x, 3.0);
+            let rows = stretched(height, size.y, 3.0);
+            for (y, row) in rows.iter().enumerate() {
+                for (x, column) in columns.iter().enumerate() {
+                    let at = IVec2::new(*column as i32, *row as i32);
+                    let (color, alpha) = Plate::Page.pixel(at, size);
+                    let [_, r, g, b] = color.to_be_bytes();
+                    let offset = (y * expected.y as usize / height as usize * expected.x as usize
+                        + x * expected.x as usize / width as usize)
+                        * 4;
+                    assert_eq!(pixels[offset..offset + 4], [r, g, b, alpha]);
+                }
+            }
+        }
     }
 }

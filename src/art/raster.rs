@@ -514,9 +514,12 @@ pub fn smooth_noise(x: f32, y: f32) -> f32 {
     blend(x, y, noise)
 }
 
+fn ease(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Mixes the values at the four grid points around a position.
 pub fn blend(x: f32, y: f32, value: impl Fn(i32, i32) -> f32) -> f32 {
-    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let (column, row) = (x.floor(), y.floor());
     let (right, down) = (ease(x - column), ease(y - row));
     let (column, row) = (column as i32, row as i32);
@@ -525,11 +528,57 @@ pub fn blend(x: f32, y: f32, value: impl Fn(i32, i32) -> f32) -> f32 {
     upper.lerp(lower, down)
 }
 
+// Frequency, offsets and weight of each layer.
+const CLOUDS: [(f32, f32, f32, f32); 3] = [
+    (1.0, 0.0, 0.0, 0.55),
+    (2.1, 17.0, 5.0, 0.3),
+    (4.3, 41.0, 23.0, 0.15),
+];
+
 /// Three layers of smooth noise, between 0 and 1.
 pub fn clouds(x: f32, y: f32) -> f32 {
-    smooth_noise(x, y) * 0.55
-        + smooth_noise(x * 2.1 + 17.0, y * 2.1 + 5.0) * 0.3
-        + smooth_noise(x * 4.3 + 41.0, y * 4.3 + 23.0) * 0.15
+    let layer = |(scale, dx, dy, weight)| smooth_noise(x * scale + dx, y * scale + dy) * weight;
+    layer(CLOUDS[0]) + layer(CLOUDS[1]) + layer(CLOUDS[2])
+}
+
+/// The same clouds over a rectangle. Between two rows of grid points only the
+/// vertical weight changes. Keep both rows, already blended across.
+pub fn cloud_field(size: UVec2, origin: Vec2, step: Vec2) -> Vec<f32> {
+    let width = size.x as usize;
+    let mut field = vec![0.0; width * size.y as usize];
+    if field.is_empty() {
+        return field;
+    }
+    let mut upper = vec![0.0; width];
+    let mut lower = upper.clone();
+    for (scale, dx, dy, weight) in CLOUDS {
+        let across = |row, line: &mut [f32]| {
+            for (i, value) in line.iter_mut().enumerate() {
+                let x = (origin.x + i as f32 * step.x) * scale + dx;
+                let column = x.floor() as i32;
+                *value = noise(column, row).lerp(noise(column + 1, row), ease(x - x.floor()));
+            }
+        };
+        let mut previous = None;
+        for (i, line) in field.chunks_mut(width).enumerate() {
+            let y = (origin.y + i as f32 * step.y) * scale + dy;
+            let row = y.floor() as i32;
+            if previous != Some(row) {
+                if previous == Some(row - 1) {
+                    std::mem::swap(&mut upper, &mut lower);
+                } else {
+                    across(row, &mut upper);
+                }
+                across(row + 1, &mut lower);
+                previous = Some(row);
+            }
+            let down = ease(y - y.floor());
+            for ((value, a), b) in line.iter_mut().zip(&upper).zip(&lower) {
+                *value += a.lerp(*b, down) * weight;
+            }
+        }
+    }
+    field
 }
 
 /// The colour at a level between 0 and 4, in thirds of a step so that few colours are in use.
