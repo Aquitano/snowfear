@@ -81,7 +81,7 @@ Nothing was changed in them. In software the light pass takes about two thirds o
 ## What looks different
 Nothing that I could find in 40 pairs of pictures from 10 scenes. The flicker of the lamps is a little earlier or later, because it goes by the number of the thing, and those have shifted. With the unused parts of Bevy back in, old and new are the same at the title within one step of 255. Where two pixels lie at the same depth, another one of them can be in front.
 
-Two things behave differently. A crate that is half broken stays half broken when something else is built, where it used to be whole again. And that something which is carried is drawn solid was chance before, and is fixed now. Its colour says it should be see-through, so somebody may have meant that.
+Two things look or behave differently. A crate that is half broken stays half broken when something else is built, where it used to be whole again. And something which is carried is see-through now, as its colour says. Before it was solid at 60 pictures a second and flickered between both on faster screens.
 
 ## Not measured
 - Real graphics cards, Windows and macOS. The Windows version compiles.

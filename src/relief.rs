@@ -4,7 +4,7 @@
 use std::cmp::Ordering;
 
 use bevy::{
-    asset::{AssetEventSystems, embedded_asset, uuid_handle},
+    asset::{embedded_asset, uuid_handle},
     mesh::{MeshTag, MeshVertexBufferLayoutRef},
     platform::collections::HashMap,
     prelude::*,
@@ -34,6 +34,7 @@ use crate::{
     loot::Drop,
     ride::{Late, Ride},
     rival::OnRival,
+    steps::run_steps,
     view::{Focus, Mood},
 };
 
@@ -66,9 +67,9 @@ impl Plugin for ReliefPlugin {
             .expect("the id is not in use yet");
         app.register_required_components::<Sprite, MeshTag>();
         app.register_required_components_with::<Sprite, _>(|| SpriteMaterial(RELIEF));
-        // After Bevy has looked at the sprites. So what is carried around, whose sprite is a new one in
-        // every frame, is drawn solid.
-        app.add_systems(PostUpdate, keep_ghosts_flat.after(AssetEventSystems));
+        // Before Bevy looks at the sprites. Otherwise whatever gets a new sprite in every step, like a thing
+        // that is carried, is solid in one frame and see-through in the next.
+        app.add_systems(Update, keep_ghosts_flat.after(run_steps));
     }
 }
 
