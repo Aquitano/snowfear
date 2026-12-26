@@ -22,6 +22,10 @@ use bevy::prelude::*;
 use serde::Deserialize;
 use tokio::sync::oneshot;
 
+/// Tells the new version that it follows an older one: there is something to clean up, and what the old
+/// one remembers is in the environment.
+pub const FOLLOWS: &str = "SNOWFEAR_FOLLOWS_AN_UPDATE";
+
 /// The number of a release: the tag without its v.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub struct Version([u8; 3]);
@@ -233,11 +237,11 @@ mod desktop {
             Ok(ended) => ended,
         };
         updater.load = None;
-        // The desktop game keeps nothing on the disk, so the next one gets it from this one.
+        // The disk only has how loud it is, and maybe not even that, so the next one gets it from this one.
         let legacy = party.own_legacy().map_or(run.legacy, |own| *own);
         let memory = [
             ("SNOWFEAR_LEGACY", legacy.write()),
-            ("SNOWFEAR_SOUND", volume.now.name().into()),
+            ("SNOWFEAR_SOUND", volume.write()),
         ];
         updater.news = match ended.and_then(|new| new.start(memory)) {
             Ok(()) => {

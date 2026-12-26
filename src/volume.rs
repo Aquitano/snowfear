@@ -1,109 +1,247 @@
-//! How loud the game is. The browser keeps it for the next time, and a new version gets it from the old one.
+//! How loud the game is: everything together, and each kind of sound. It is kept for the next time, in
+//! a small file or by the browser. Each player has their own, and the rules know nothing about it.
+
+use std::path::PathBuf;
 
 use bevy::prelude::*;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
-pub enum Loudness {
-    Off,
-    Low,
-    #[default]
-    Normal,
-    Loud,
+use crate::{
+    sound::{By, Cue, by},
+    update::FOLLOWS,
+};
+
+/// What has a row of its own on the page. Which sound belongs where is in `Sound::dial`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Dial {
+    All,
+    Fights,
+    Train,
+    Weather,
+    Small,
 }
 
-impl Loudness {
-    pub const ALL: [Loudness; 4] = [
-        Loudness::Off,
-        Loudness::Low,
-        Loudness::Normal,
-        Loudness::Loud,
+impl Dial {
+    pub const ALL: [Dial; 5] = [
+        Dial::All,
+        Dial::Fights,
+        Dial::Train,
+        Dial::Weather,
+        Dial::Small,
     ];
 
-    pub fn name(self) -> &'static str {
+    pub fn label(self) -> &'static str {
         match self {
-            Loudness::Off => "off",
-            Loudness::Low => "low",
-            Loudness::Normal => "normal",
-            Loudness::Loud => "loud",
+            Dial::All => "All sound",
+            Dial::Fights => "Fights",
+            Dial::Train => "Train",
+            Dial::Weather => "Wind and weather",
+            Dial::Small => "Small sounds",
         }
     }
 
-    /// Against normal.
-    pub fn gain(self) -> f32 {
-        match self {
-            Loudness::Off => 0.0,
-            Loudness::Low => 0.4,
-            Loudness::Normal => 1.0,
-            Loudness::Loud => 1.7,
-        }
-    }
-
-    /// A step up or down. It stops at both ends.
-    pub fn step(self, by: i32) -> Self {
-        let last = Self::ALL.len() as i32 - 1;
-        Self::ALL[(self as i32 + by).clamp(0, last) as usize]
-    }
-
-    /// The next one, and off again after the loudest.
-    pub fn next(self) -> Self {
-        Self::ALL[(self as usize + 1) % Self::ALL.len()]
+    /// A short one of its kind, to hear how loud it is now.
+    pub fn sample(self) -> By {
+        by(match self {
+            Dial::All => Cue::Found,
+            Dial::Fights => Cue::Hit,
+            Dial::Train => Cue::WheelTurns,
+            Dial::Weather => Cue::Ticks,
+            Dial::Small => Cue::Taken,
+        })
     }
 }
 
-#[derive(Resource, Default)]
+/// How much louder each step is than the usual one, and what it is called.
+const STEPS: [(f32, &str); 11] = [
+    (0.0, "off"),
+    (0.05, "1"),
+    (0.12, "2"),
+    (0.25, "3"),
+    (0.4, "4"),
+    (0.55, "5"),
+    (0.75, "6"),
+    (1.0, "7"),
+    (1.2, "8"),
+    (1.45, "9"),
+    (1.7, "10"),
+];
+pub const LOUDEST: u8 = STEPS.len() as u8 - 1;
+const USUAL: u8 = 7;
+
+#[derive(Resource)]
 pub struct Volume {
-    pub now: Loudness,
-    /// What it goes back to when it is no longer muted.
-    before: Loudness,
+    /// The step of each dial.
+    steps: [u8; Dial::ALL.len()],
+    /// What M brings back.
+    before: u8,
+    /// Without it nothing is kept.
+    kept_in: Option<PathBuf>,
+}
+
+impl Default for Volume {
+    fn default() -> Self {
+        Self {
+            steps: [USUAL; _],
+            before: USUAL,
+            kept_in: None,
+        }
+    }
 }
 
 impl Volume {
-    pub fn set(&mut self, to: Loudness) {
-        self.now = to;
-        if to != Loudness::Off {
+    pub fn step(&self, dial: Dial) -> u8 {
+        self.steps[dial as usize]
+    }
+
+    pub fn name(&self, dial: Dial) -> &'static str {
+        STEPS[usize::from(self.step(dial))].1
+    }
+
+    pub fn gain(&self, dial: Dial) -> f32 {
+        STEPS[usize::from(self.step(dial))].0
+    }
+
+    pub fn set(&mut self, dial: Dial, to: u8) {
+        self.steps[dial as usize] = to;
+        if dial == Dial::All && to > 0 {
             self.before = to;
         }
         self.save();
     }
 
-    pub fn mute(&mut self) {
-        self.set(match self.now {
-            Loudness::Off => self.before,
-            _ => Loudness::Off,
-        });
+    /// Louder or quieter. It stops at both ends.
+    pub fn turn(&mut self, dial: Dial, by: i32) {
+        let to = i32::from(self.step(dial)) + by;
+        self.set(dial, to.clamp(0, LOUDEST.into()) as u8);
+    }
+
+    /// One louder, and off after the loudest.
+    pub fn next(&mut self, dial: Dial) {
+        self.set(dial, (self.step(dial) + 1) % (LOUDEST + 1));
+    }
+
+    fn mute(&mut self) {
+        let to = match self.step(Dial::All) {
+            0 => self.before,
+            _ => 0,
+        };
+        self.set(Dial::All, to);
     }
 
     pub fn load() -> Self {
-        #[cfg(target_arch = "wasm32")]
-        let kept = crate::legacy::store().and_then(|store| store.get_item(KEY).ok().flatten());
-        #[cfg(not(target_arch = "wasm32"))]
-        let kept = std::env::var("SNOWFEAR_SOUND").ok();
-        let now = Loudness::ALL
-            .into_iter()
-            .find(|loudness| kept.as_deref() == Some(loudness.name()))
-            .unwrap_or_default();
-        let before = match now {
-            Loudness::Off => Loudness::default(),
-            _ => now,
-        };
-        Self { now, before }
+        // The tests leave alone what the player has.
+        let place = place().filter(|_| !cfg!(test));
+        let handed = std::env::var("SNOWFEAR_SOUND").ok();
+        let follows = std::env::var_os(FOLLOWS).is_some();
+        Self::open(place, handed.as_deref(), follows)
     }
 
-    #[cfg(target_arch = "wasm32")]
+    /// What the version before this one hands over is kept. Otherwise `SNOWFEAR_SOUND` is only for this
+    /// once, and so is everything that is changed after it.
+    fn open(place: Option<PathBuf>, handed: Option<&str>, follows: bool) -> Self {
+        let mut volume = Self::default();
+        if let Some(text) = place.as_ref().and_then(read) {
+            volume.take(&text);
+        }
+        volume.kept_in = place;
+        if handed.is_some_and(|text| volume.take(text)) {
+            match follows {
+                true => volume.save(),
+                false => volume.kept_in = None,
+            }
+        }
+        volume
+    }
+
+    pub fn write(&self) -> String {
+        let [all, fights, train, weather, small] = self.steps;
+        format!("1 {all} {fights} {train} {weather} {small} {}", self.before)
+    }
+
+    /// Up to 0.4 there was only one loudness, and it had a name. Anything unknown changes nothing.
+    fn take(&mut self, text: &str) -> bool {
+        let old = match text.trim() {
+            "off" => Some(0),
+            "low" => Some(4),
+            "normal" => Some(USUAL),
+            "loud" => Some(LOUDEST),
+            _ => None,
+        };
+        if let Some(all) = old {
+            self.steps[0] = all;
+            self.before = if all > 0 { all } else { USUAL };
+            return true;
+        }
+        let numbers: Option<Vec<u8>> = text
+            .split_whitespace()
+            .map(|word| word.parse().ok().filter(|step| *step <= LOUDEST))
+            .collect();
+        let numbers = numbers.and_then(|numbers| <[u8; 7]>::try_from(numbers).ok());
+        let numbers = numbers.filter(|numbers| numbers[6] > 0);
+        let Some([1, all, fights, train, weather, small, before]) = numbers else {
+            return false;
+        };
+        self.steps = [all, fights, train, weather, small];
+        self.before = before;
+        true
+    }
+
     fn save(&self) {
-        if let Some(store) = crate::legacy::store() {
-            // A browser that keeps nothing is as loud as ever the next time.
-            let _ = store.set_item(KEY, self.now.name());
+        if let Some(place) = &self.kept_in {
+            write(place, &self.write());
         }
     }
+}
 
-    /// The desktop game remembers it as long as it is open.
-    #[cfg(not(target_arch = "wasm32"))]
-    fn save(&self) {}
+/// Where each system wants the settings of a program.
+#[cfg(not(target_arch = "wasm32"))]
+fn place() -> Option<PathBuf> {
+    let folder = if cfg!(windows) {
+        PathBuf::from(std::env::var_os("APPDATA")?)
+    } else if cfg!(target_os = "macos") {
+        std::env::home_dir()?.join("Library/Application Support")
+    } else {
+        let set = std::env::var_os("XDG_CONFIG_HOME").map(PathBuf::from);
+        set.filter(|folder| folder.is_absolute())
+            .or_else(|| Some(std::env::home_dir()?.join(".config")))?
+    };
+    Some(folder.join("Snowfear").join("sound.txt"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read(place: &PathBuf) -> Option<String> {
+    std::fs::read_to_string(place).ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn write(place: &PathBuf, text: &str) {
+    let folder = place.parent().map_or(Ok(()), std::fs::create_dir_all);
+    if let Err(why) = folder.and_then(|()| std::fs::write(place, text)) {
+        warn_once!(
+            "How loud it is cannot be kept in {}: {why}",
+            place.display()
+        );
+    }
+}
+
+/// The name under which the browser keeps it.
+#[cfg(target_arch = "wasm32")]
+fn place() -> Option<PathBuf> {
+    Some("snowfear-sound".into())
 }
 
 #[cfg(target_arch = "wasm32")]
-const KEY: &str = "snowfear-sound";
+fn read(place: &PathBuf) -> Option<String> {
+    crate::legacy::store()?.get_item(place.to_str()?).ok()?
+}
+
+#[cfg(target_arch = "wasm32")]
+fn write(place: &PathBuf, text: &str) {
+    if let (Some(store), Some(key)) = (crate::legacy::store(), place.to_str()) {
+        // A browser that keeps nothing is as loud as ever the next time.
+        let _ = store.set_item(key, text);
+    }
+}
 
 /// M works everywhere, also while a page is open.
 pub fn mute(keys: Res<ButtonInput<KeyCode>>, mut volume: ResMut<Volume>) {
@@ -116,13 +254,74 @@ pub fn mute(keys: Res<ButtonInput<KeyCode>>, mut volume: ResMut<Volume>) {
 mod tests {
     use super::*;
 
+    /// A file of its own for each test. It goes away with it.
+    struct Kept(PathBuf);
+
+    impl Kept {
+        fn new(name: &str) -> Self {
+            let folder = format!("snowfear-{name}-{}", std::process::id());
+            Self(std::env::temp_dir().join(folder).join("sound.txt"))
+        }
+
+        fn open(&self, handed: Option<&str>, follows: bool) -> [u8; 5] {
+            Volume::open(Some(self.0.clone()), handed, follows).steps
+        }
+    }
+
+    impl Drop for Kept {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
+        }
+    }
+
     #[test]
-    fn whoever_mutes_gets_the_same_loudness_back() {
-        let mut volume = Volume::default();
-        volume.set(Loudness::Low);
+    fn what_is_set_is_still_there_the_next_time() {
+        let kept = Kept::new("next-time");
+        let mut volume = Volume::open(Some(kept.0.clone()), None, false);
+        assert!(Dial::ALL.iter().all(|dial| volume.gain(*dial) == 1.0));
+        volume.set(Dial::All, 3);
+        volume.set(Dial::Weather, 0);
         volume.mute();
-        assert_eq!(volume.now, Loudness::Off);
+        let mut volume = Volume::open(Some(kept.0.clone()), None, false);
+        assert_eq!(volume.steps, [0, 7, 7, 0, 7]);
         volume.mute();
-        assert_eq!(volume.now, Loudness::Low);
+        assert_eq!(kept.open(None, false), [3, 7, 7, 0, 7]);
+    }
+
+    #[test]
+    fn a_broken_file_does_no_harm() {
+        let kept = Kept::new("broken");
+        std::fs::create_dir_all(kept.0.parent().unwrap()).unwrap();
+        for nonsense in [
+            "",
+            "1 2 3",
+            "1 7 7 7 7 7 11",
+            "1 7 7 7 7 7 0",
+            "2 1 1 1 1 1 1",
+            "1 1 1 1 1 1 1 1",
+            "\0",
+        ] {
+            std::fs::write(&kept.0, nonsense).unwrap();
+            assert_eq!(kept.open(None, false), [7; 5], "{nonsense:?}");
+        }
+        // A folder can neither be read nor written like a file.
+        let folder = kept.0.parent().map(Into::into);
+        let mut volume = Volume::open(folder, None, false);
+        volume.set(Dial::Train, 2);
+        assert_eq!(volume.step(Dial::Train), 2);
+    }
+
+    #[test]
+    fn only_an_update_changes_what_is_kept_from_outside() {
+        let kept = Kept::new("handed");
+        Volume::open(Some(kept.0.clone()), None, false).set(Dial::Train, 2);
+        let mut quiet = Volume::open(Some(kept.0.clone()), Some("off"), false);
+        assert_eq!(quiet.step(Dial::All), 0);
+        quiet.set(Dial::Fights, 9);
+        assert_eq!(kept.open(None, false), [7, 7, 2, 7, 7]);
+        assert_eq!(kept.open(Some("low"), true), [4, 7, 2, 7, 7]);
+        assert_eq!(kept.open(None, false), [4, 7, 2, 7, 7]);
+        let newer = Volume::default().write();
+        assert_eq!(kept.open(Some(&newer), true), [7; 5]);
     }
 }

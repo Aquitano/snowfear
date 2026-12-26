@@ -5,6 +5,7 @@ use claxon::FlacReader;
 use serde::Deserialize;
 
 use super::Cue;
+use crate::volume::Dial;
 
 /// Samples per second of every recording.
 pub const RATE: u32 = 32_000;
@@ -32,9 +33,128 @@ pub enum Sound {
     FarIce,
     Strain,
     StrangerStep,
+    /// The same recordings as `FloorStep`, but it belongs to what is dangerous.
+    StrangerFloorStep,
     StrangerLurks,
     StrangerNotices,
     StrangerReaches,
+}
+
+impl Sound {
+    /// The row on the page of the sound that it belongs to.
+    pub fn dial(self) -> Dial {
+        match self {
+            Sound::Bed(bed) => match bed {
+                Bed::Rasp | Bed::Flare => Dial::Fights,
+                Bed::Rumble
+                | Bed::Wheels
+                | Bed::Tunnel
+                | Bed::Brakes
+                | Bed::Steam
+                | Bed::Fire
+                | Bed::Beside => Dial::Train,
+                Bed::Wind | Bed::FarWind | Bed::MuffledWind | Bed::Howl => Dial::Weather,
+            },
+            Sound::Cue(cue) => match cue {
+                // Blows, whatever they land on, and everything that is out to get somebody.
+                Cue::Swing
+                | Cue::Hit
+                | Cue::HitsCoal
+                | Cue::HitsWood
+                | Cue::HitsIron
+                | Cue::Breaks
+                | Cue::Shot(_)
+                | Cue::Loads
+                | Cue::Loaded
+                | Cue::Clicks
+                | Cue::Flesh
+                | Cue::Dashes
+                | Cue::Leaps
+                | Cue::Lands
+                | Cue::FlareLit
+                | Cue::DoorGives
+                | Cue::GlassBreaks
+                | Cue::Grabbed
+                | Cue::Collapse
+                | Cue::Roars
+                | Cue::StrangerFalls
+                | Cue::CopyBurns
+                | Cue::CopyRises
+                | Cue::LostBelonging
+                | Cue::Knocks
+                | Cue::LampPasses
+                | Cue::ThroatOpens
+                | Cue::RiderBreathes
+                | Cue::RiderBurns
+                | Cue::RiderFalls
+                | Cue::NeedleFalls
+                | Cue::ColdFireBreaks
+                | Cue::Counts => Dial::Fights,
+                // This one and the other one, and the machines at the stops.
+                Cue::Stoked
+                | Cue::FireFlares
+                | Cue::FireOut
+                | Cue::LampsCatch
+                | Cue::CarOpens
+                | Cue::WheelTurns
+                | Cue::ValveOpens
+                | Cue::BoilerWarns
+                | Cue::BoilerVents
+                | Cue::BoilerBursts
+                | Cue::Alarm
+                | Cue::PowerDies
+                | Cue::Bell
+                | Cue::HornFar
+                | Cue::HornNear
+                | Cue::Horn
+                | Cue::Whistle
+                | Cue::Uncoupled
+                | Cue::RadioSpeaks
+                | Cue::Lurch => Dial::Train,
+                // Ice, and what the cold does.
+                Cue::IceBreaks | Cue::IceCracks | Cue::Ticks => Dial::Weather,
+                Cue::MenuOpen
+                | Cue::MenuMove
+                | Cue::MenuConfirm
+                | Cue::MenuRefuse
+                | Cue::MenuClose
+                | Cue::Chalk
+                | Cue::DroppedIn
+                | Cue::Boom
+                | Cue::Part(_)
+                | Cue::Built
+                | Cue::Bagged(_)
+                | Cue::Stowed(_)
+                | Cue::Emptied
+                | Cue::RadiatorFills
+                | Cue::Rests
+                | Cue::Stamps
+                | Cue::StepOut
+                | Cue::StepIn
+                | Cue::LookAt
+                | Cue::Found
+                | Cue::PickUp
+                | Cue::Drop
+                | Cue::Taken
+                | Cue::EmberTaken
+                | Cue::LevelUp => Dial::Small,
+            },
+            Sound::StrangerStep
+            | Sound::StrangerFloorStep
+            | Sound::StrangerLurks
+            | Sound::StrangerNotices
+            | Sound::StrangerReaches => Dial::Fights,
+            Sound::Joint(_)
+            | Sound::Halt
+            | Sound::Depart
+            | Sound::TunnelMouth
+            | Sound::Creak
+            | Sound::Pipe
+            | Sound::Ember => Dial::Train,
+            Sound::FarIce | Sound::Heartbeat | Sound::Shiver => Dial::Weather,
+            Sound::SnowStep | Sound::FloorStep | Sound::Strain => Dial::Small,
+        }
+    }
 }
 
 /// What sounds all the time and only gets louder or quieter.

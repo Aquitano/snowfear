@@ -40,7 +40,7 @@ Whoever has the code can join, so send it only to people you want in your game. 
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |
 | TAB | Pack |
-| M | Sound on or off. The title and the pause page have a row for how loud it is. |
+| M | Sound on or off. “Sound” on the title and the pause page has a row for everything together and one for each kind of sound. Click a bar, or use A and D. The game remembers it. |
 | ESC | Pause, or one page back |
 
 In the menus, click a row, or move with W and S and press ENTER.
