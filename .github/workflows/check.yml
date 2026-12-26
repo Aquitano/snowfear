@@ -54,7 +54,7 @@ jobs:
             awk '{ print "- " $1 ": " $2 }' jobs
             # Nothing but counts and the names of tests, whatever else a pull request may print.
             curl -sSfL -H "Authorization: Bearer $GH_TOKEN" "$jobs/jobs/$(awk '$1 == "test" { print $3 }' jobs)/logs" |
-              grep -oP '\d+ passed; \d+ failed|test [\w:]+(?= \.\.\. FAILED)' | head -n 9 | sed 's/^/- /'
+              grep -oP '\d+ passed; \d+ failed; \d+ ignored|test [\w:]+(?= \.\.\. FAILED)' | head -n 9 | sed 's/^/- /'
             echo "- [Logs]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)"
           } > body.md
           gh pr comment ${{ github.event.number }} --edit-last --create-if-none --body-file body.md
