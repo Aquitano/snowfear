@@ -12,7 +12,7 @@ Before v0.4.0 the picture sometimes stopped for a moment, when somebody built so
 - `late_frames` counts the clock, with `LOAD=8` threads beside it that never rest. They stand for the other program.
 - `pictures_of` saves the same moments of each scene, for a comparison pixel by pixel. It needs `CARD=1`.
 
-With two plays the average comes out the same within 5 %. The 99th percentile and the worst frame need `TIMES=5`, because this machine is a shared one and sometimes stops for some milliseconds.
+With two plays the average comes out the same within 5 %. The 99th percentile and the worst frame need `TIMES=5`, because the machine it was measured on is shared and sometimes stops for some milliseconds.
 
 ## Before and after
 Milliseconds of processor time for each frame, all threads together, `TIMES=5`. Before is v0.3.0. The scenes with a star need what is new in v0.4.0, so there it is commit 3c6cae8 without these changes. After is the same with them.
@@ -74,7 +74,7 @@ The single longest frames did not get shorter under that load, about 90 to 430 m
 Nothing was changed in them. In software the light pass takes about two thirds of all drawing in a fight outside, and about half of all drawing is the search for shadows of the sun and the moon. Those are rough numbers from a busy machine, and a real graphics card divides its time differently. Whoever wants to save something there starts with `open_way` for the beam in `src/light.wesl`.
 
 ## Tried and taken out again
-- One material for many sprites (bindless): drawing itself only takes 0.3 ms, and it is a risk on graphics cards that nobody here can test.
+- One material for many sprites (bindless): drawing itself only takes 0.3 ms, and it could fail on graphics cards that we have not tested.
 - Drawing without a thread of its own: the same processor time, but then both parts come one after the other.
 - Drawing the plates and the noise in them with cheaper arithmetic: no difference.
 
@@ -93,6 +93,6 @@ Two things look or behave differently. A crate that is half broken stays half br
 - A ride still copies the whole map of heights in every frame, about 1 ms.
 
 ## Least sure about
-- `src/steady.rs`: nobody has run it on Windows or a Mac yet. If something is wrong there, take `SteadyPlugin` and `one_thread_for_frames` out of `src/main.rs`, and everything else stays.
+- `src/steady.rs`: its effect on Windows and macOS is not measured. If something is wrong there, take `SteadyPlugin` and `one_thread_for_frames` out of `src/main.rs`, and everything else stays.
 - `arrange_belongings` in `src/room.rs`: what decides how a thing in the train looks has to be in `Fit`. If somebody adds something and forgets that, the thing keeps its old look until it changes in another way.
 - The map of heights in `src/relief.rs` is the largest change. A test compares it with one that is drawn anew.

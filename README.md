@@ -39,7 +39,7 @@ Whoever has the code can join, so send it only to people you want in your game. 
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |
 | TAB | Pack |
-| M | Sound on or off. How loud it is stands on the title and on the pause page, and the browser keeps it. |
+| M | Sound on or off. The title and the pause page have a row for how loud it is. |
 | ESC | Pause, or one page back |
 
 In the menus, click a row, or move with W and S and press ENTER.
@@ -67,6 +67,7 @@ The game is written in Rust with [Bevy](https://bevy.org). When people play toge
 - [docs/playtest.md](docs/playtest.md) has all rules and numbers. It gives everything away, so play first.
 - [docs/performance.md](docs/performance.md) says what a frame costs and how to measure it.
 - [docs/updates.md](docs/updates.md) says how to release a version and how the game updates itself.
-- [assets/README.md](assets/README.md) explains the pictures, and [assets/sound/SOURCES.md](assets/sound/SOURCES.md) names every recording. All of them are in the public domain.
+- [assets/README.md](assets/README.md) explains the pictures.
+- [assets/sound/SOURCES.md](assets/sound/SOURCES.md) names every recording. All recordings are in the public domain.
 
 Created in [T3 Code](https://t3.codes).
