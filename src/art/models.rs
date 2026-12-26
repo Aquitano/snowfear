@@ -334,6 +334,91 @@ pub fn car_shell(car: Compartment) -> Model {
     dress(model, car)
 }
 
+/// The same car for somebody who stands in it: with the wall that is cut away, its ends and its ceiling.
+/// What stands behind the panes is left out, so that one looks through them.
+pub fn whole_car(car: Compartment, is_last: bool) -> Model {
+    let Lining {
+        lower,
+        upper,
+        frame,
+        ..
+    } = lining(car);
+    let door = textured(HULL, Texture::Plates(11.0, 40.0))
+        .grimy(0.8)
+        .rusty(0.4);
+    let near = |y: [f32; 2], z: [f32; 2]| ([64.0, y[0], z[0]], [68.0, y[1], z[1]]);
+    let mut model = car_shell(car);
+    let mut put = |(min, max): ([f32; 3], [f32; 3]), material: Material| {
+        model = std::mem::take(&mut model).cuboid(min, max, material);
+    };
+    // The panes are where they are on the outside.
+    for y in [[0.0, 98.0], [126.0, CAR]] {
+        put(near(y, [FLOOR, 38.0]), lower);
+        put(near(y, [53.0, CEILING]), upper);
+    }
+    for y in [
+        [0.0, 9.0],
+        [25.0, 42.0],
+        [58.0, 74.0],
+        [90.0, 98.0],
+        [126.0, CAR],
+    ] {
+        put(near(y, [38.0, 53.0]), upper);
+    }
+    let rail = |z: [f32; 2]| ([62.6, 0.0, z[0]], [64.0, 98.0, z[1]]);
+    put(rail([36.0, 38.4]), frame);
+    put(rail([53.0, 54.6]), frame);
+    // The side door, with its pane.
+    for (y, z) in [
+        ([98.0, 105.0], [FLOOR, CEILING]),
+        ([119.0, 126.0], [FLOOR, CEILING]),
+        ([105.0, 119.0], [FLOOR, 38.0]),
+        ([105.0, 119.0], [49.0, CEILING]),
+    ] {
+        put(near(y, z), door);
+    }
+    for y in [97.0, 125.0] {
+        put(([62.0, y, FLOOR], [64.0, y + 2.0, CEILING]), frame);
+    }
+    let stripe = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.7);
+    put(([63.4, 99.0, FLOOR], [64.0, 125.0, FLOOR + 4.0]), stripe);
+    put(([61.5, 103.0, 28.0], [64.0, 105.0, 37.0]), plain(BRASS));
+    // The way to the next car.
+    for x in [[0.0, 16.0], [48.0, 64.0]] {
+        put(([x[0], CAR - 3.0, FLOOR], [x[1], CAR, CEILING]), upper);
+    }
+    let sill = if is_last { FLOOR } else { FLOOR + 46.0 };
+    put(([16.0, CAR - 3.0, sill], [48.0, CAR, CEILING]), upper);
+    if car != Compartment::Living {
+        let above = ([16.0, -4.0, FLOOR + 46.0], [48.0, 0.0, CEILING]);
+        put(above, upper);
+    }
+    put(
+        ([0.0, 0.0, CEILING], [64.0, CAR, CEILING + 2.0]),
+        upper.grimy(1.0),
+    );
+    for rib in 0..5 {
+        let y = rib as f32 * (CAR - PILLAR) / 4.0 + PILLAR / 2.0;
+        let rib = ([0.0, y - 1.5, CEILING - 2.5], [64.0, y + 1.5, CEILING]);
+        put(rib, frame);
+    }
+    // The roof is bent down to the walls.
+    let high = CEILING - 7.0;
+    model
+        .carved(
+            [0.0, 0.0, high],
+            [9.0, CAR, CEILING],
+            &[cut([7.0, 0.0, -9.0], [0.0, 0.0, high])],
+            upper,
+        )
+        .carved(
+            [55.0, 0.0, high],
+            [64.0, CAR, CEILING],
+            &[cut([-7.0, 0.0, -9.0], [64.0, 0.0, high])],
+            upper,
+        )
+}
+
 /// The shutter of a window on the far side, which has come open and beats in the wind. It hangs from
 /// the frame at the back end of the window, whose middle is the origin.
 pub fn shutter(swing: u8) -> Model {
@@ -464,6 +549,20 @@ pub fn gangway() -> Model {
         .cuboid([13.0, 0.0, 6.0], [16.0, 16.0, FLOOR + 10.0], bellows)
         .cuboid([48.0, 0.0, 6.0], [51.0, 16.0, FLOOR + 4.0], bellows)
         .roofed([13.0, 0.0, CEILING], [51.0, 16.0, CEILING + 6.0])
+}
+
+/// The bellows between two cars all the way round, for whoever walks through them.
+pub fn whole_gangway() -> Model {
+    let bellows = textured(RUBBER, Texture::Folds(4.0));
+    let (from, to) = (-1.0, 17.0);
+    gangway()
+        .cuboid([12.0, from, FLOOR], [16.0, to, FLOOR + 46.0], bellows)
+        .cuboid([48.0, from, FLOOR], [52.0, to, FLOOR + 46.0], bellows)
+        .cuboid(
+            [12.0, from, FLOOR + 46.0],
+            [52.0, to, FLOOR + 50.0],
+            bellows,
+        )
 }
 
 pub fn bunk() -> Model {

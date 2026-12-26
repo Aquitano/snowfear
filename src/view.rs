@@ -1,8 +1,9 @@
-//! Renders the world to a small canvas, lights it at the same size and then enlarges the result.
+//! Renders the world to a small canvas, lights it at the same size and then enlarges the result. The view
+//! through one's own eyes goes the same way with a canvas and a camera of its own.
 
 use bevy::{
     asset::{AssetEventSystems, embedded_asset},
-    camera::{RenderTarget, visibility::RenderLayers},
+    camera::{CameraUpdateSystems, RenderTarget, visibility::RenderLayers},
     prelude::*,
     reflect::TypePath,
     render::render_resource::{AsBindGroup, ShaderType, TextureFormat},
@@ -12,18 +13,24 @@ use bevy::{
 };
 
 use crate::{
+    eyes::{EyeCamera, Eyes, Gaze, NEAR, follow},
     frost::frost_image,
+    ground::Ground,
     iso::{project, to_pixel, unproject},
+    journey::Motion,
     lamps::{Figures, Lamps, MAX_FIGURES, MAX_LAMPS, choose_shades, gather_figures, gather_lamps},
     own::Own,
     relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
     run::Run,
     sky::Sky,
+    stops::Stop,
     train::CARS,
 };
 
 const SCREEN: RenderLayers = RenderLayers::layer(1);
 const LIGHT_TABLE: RenderLayers = RenderLayers::layer(2);
+/// What only the camera in the head sees.
+pub const STAGE: RenderLayers = RenderLayers::layer(3);
 /// The canvas is about this high, so a person fills a bit under a fifth of the screen.
 const CANVAS_HEIGHT: f32 = 240.0;
 const CANVAS_MIN_WIDTH: f32 = 340.0;
@@ -46,6 +53,7 @@ impl Plugin for ViewPlugin {
             (
                 fit_canvas,
                 aim_camera,
+                follow,
                 gather_lamps,
                 choose_shades,
                 gather_figures,
@@ -54,6 +62,7 @@ impl Plugin for ViewPlugin {
                 shine,
             )
                 .chain()
+                .before(CameraUpdateSystems)
                 .before(TransformSystems::Propagate)
                 .before(AssetEventSystems),
         );
@@ -194,6 +203,11 @@ struct Lighting {
     canvas: Vec4,
     /// Number of lights, seconds, number of figures, low warmth warning.
     count: Vec4,
+    /// Through one's own eyes: the camera, and the picture in front of it. See `light.wesl`.
+    eye: Vec4,
+    ahead: Vec4,
+    aside: Vec4,
+    above: Vec4,
     lights: [Light; MAX_LAMPS],
     figures: [Figure; MAX_FIGURES],
 }
@@ -202,7 +216,7 @@ struct Lighting {
 struct LightMaterial {
     #[uniform(0)]
     lighting: Lighting,
-    #[texture(1)]
+    #[texture(1, filterable = false)]
     canvas: Handle<Image>,
     #[texture(2)]
     solids: Handle<Image>,
@@ -254,6 +268,12 @@ fn canvas_image(size: UVec2) -> Image {
     Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None)
 }
 
+/// The canvas of the view through one's own eyes. Its alpha says how far away each pixel is. The light pass finds
+/// out from that which way a side is turned, so it has to be exact.
+fn deep_canvas_image(size: UVec2) -> Image {
+    Image::new_target_texture(size.x, size.y, TextureFormat::Rgba32Float, None)
+}
+
 fn spawn_cameras(
     mut commands: Commands,
     map: Res<ReliefMap>,
@@ -275,6 +295,25 @@ fn spawn_cameras(
         RenderTarget::Image(canvas.clone().into()),
         Msaa::Off,
         WorldCamera,
+    ));
+    // The 2D pipeline draws whatever a camera sees, so that Bevy's whole renderer for 3D can stay out.
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: -3,
+            is_active: false,
+            clear_color: ClearColorConfig::Custom(Color::NONE),
+            ..default()
+        },
+        Projection::Perspective(PerspectiveProjection {
+            near: NEAR,
+            far: 120.0,
+            ..default()
+        }),
+        RenderTarget::Image(images.add(deep_canvas_image(UVec2::splat(2))).into()),
+        Msaa::Off,
+        EyeCamera,
+        STAGE,
     ));
     commands.spawn((
         Camera2d,
@@ -319,7 +358,7 @@ pub fn zoom(window: UVec2) -> f32 {
 }
 
 /// Pixels of the world that a window shows. An even canvas keeps the world camera on whole pixels.
-fn canvas_size(window: UVec2) -> UVec2 {
+pub fn canvas_size(window: UVec2) -> UVec2 {
     (window.as_vec2() / zoom(window) / 2.0).ceil().as_uvec2() * 2
 }
 
@@ -331,6 +370,13 @@ pub const LEANS_UP_TO: Vec2 = Vec2::new(56.0, 32.0);
 /// How far the picture moves for a pointer that is so many pixels of the world from its middle, in tiles.
 pub fn lean(from_middle: Vec2) -> Vec2 {
     unproject((from_middle * LEANS).clamp(-LEANS_UP_TO, LEANS_UP_TO), 0.0)
+}
+
+/// Screen pixels for each pixel of the canvas through one's own eyes. It is about this many pixels high, so its
+/// edges have small steps like the paint, and a large screen costs no more than a small one.
+fn deep_zoom(window: UVec2) -> u32 {
+    const HEIGHT: f32 = 540.0;
+    (window.y as f32 / HEIGHT).round().max(1.0) as u32
 }
 
 /// How high a person or a creature is, in pixels of the world.
@@ -353,8 +399,16 @@ pub fn under_cursor(cursor: Vec2, window: &Window, camera: &Transform) -> Vec2 {
 
 fn fit_canvas(
     window: Single<&Window, With<PrimaryWindow>>,
-    mut world_camera: Single<&mut RenderTarget, With<WorldCamera>>,
-    mut light_camera: Single<&mut RenderTarget, (With<LightCamera>, Without<WorldCamera>)>,
+    (eyes, gaze): (Res<Eyes>, Res<Gaze>),
+    mut world_camera: Single<(&mut RenderTarget, &mut Projection, &mut Camera), With<WorldCamera>>,
+    mut deep_camera: Single<
+        (&mut RenderTarget, &mut Camera),
+        (With<EyeCamera>, Without<WorldCamera>),
+    >,
+    mut light_camera: Single<
+        (&mut RenderTarget, &mut Projection),
+        (With<LightCamera>, Without<WorldCamera>, Without<EyeCamera>),
+    >,
     table: Single<(&mut Transform, &MeshMaterial2d<LightMaterial>), With<LightTable>>,
     canvas: Single<
         (&mut Transform, &MeshMaterial2d<EnlargeMaterial>),
@@ -363,33 +417,56 @@ fn fit_canvas(
     mut images: ResMut<Assets<Image>>,
     mut light_materials: ResMut<Assets<LightMaterial>>,
     mut enlarge_materials: ResMut<Assets<EnlargeMaterial>>,
-    mut fitted: Local<(UVec2, f32)>,
+    (mut fitted, mut deep_fitted): (Local<(UVec2, f32, Eyes)>, Local<UVec2>),
 ) {
     let physical = window.physical_size();
-    let wanted = (physical, window.scale_factor());
+    let deep_zoom = deep_zoom(physical);
+    let deep_size = physical.map(|side| side.div_ceil(deep_zoom).next_multiple_of(2));
+    // It draws before anybody sees it, see `WARMS_UP`.
+    let is_used = gaze.is_used && physical.min_element() > 0;
+    let (deep_target, camera) = &mut *deep_camera;
+    if camera.is_active != is_used {
+        camera.is_active = is_used;
+    }
+    if is_used && *deep_fitted != physical {
+        *deep_fitted = physical;
+        **deep_target = RenderTarget::Image(images.add(deep_canvas_image(deep_size)).into());
+    }
+    let wanted = (physical, window.scale_factor(), *eyes);
     if wanted == *fitted || physical.min_element() == 0 {
         return;
     }
     *fitted = wanted;
-    let zoom = zoom(physical);
+    let is_deep = *eyes == Eyes::Own;
     let size = canvas_size(physical);
-    let [world, lit] = [(); 2].map(|_| images.add(canvas_image(size)));
-    **world_camera = RenderTarget::Image(world.clone().into());
-    **light_camera = RenderTarget::Image(lit.clone().into());
+    let (target, lens, camera) = &mut *world_camera;
+    let world = images.add(canvas_image(size));
+    **target = RenderTarget::Image(world.clone().into());
+    // Otherwise Bevy finds out one frame later how large the new canvas is.
+    lens.set_changed();
+    camera.is_active = !is_deep;
+    let (seen, lit_size, zoom) = match &**deep_target {
+        RenderTarget::Image(seen) if is_deep => (seen.handle.clone(), deep_size, deep_zoom as f32),
+        _ => (world, size, zoom(physical)),
+    };
+    let lit = images.add(canvas_image(lit_size));
+    let (target, lens) = &mut *light_camera;
+    **target = RenderTarget::Image(lit.clone().into());
+    lens.set_changed();
     let (mut transform, material) = table.into_inner();
     if let Some(mut material) = light_materials.get_mut(&material.0) {
-        material.canvas = world;
+        material.canvas = seen;
         material.frost = images.add(frost_image(size));
         material.lighting.canvas.x = size.x as f32;
         material.lighting.canvas.y = size.y as f32;
     }
-    transform.scale = size.as_vec2().extend(1.0);
+    transform.scale = lit_size.as_vec2().extend(1.0);
     let (mut transform, material) = canvas.into_inner();
     if let Some(mut material) = enlarge_materials.get_mut(&material.0) {
         material.canvas = lit;
     }
     let pixel = zoom / window.scale_factor();
-    transform.scale = (size.as_vec2() * pixel).extend(1.0);
+    transform.scale = (lit_size.as_vec2() * pixel).extend(1.0);
 }
 
 pub fn aim_camera(
@@ -422,9 +499,24 @@ fn shine(
     lamps: Res<Lamps>,
     figures: Res<Figures>,
     map: Res<ReliefMap>,
+    eyes: Res<Eyes>,
+    (motion, gaze, own, ground): (Res<Motion>, Res<Gaze>, Res<Own>, Res<Ground>),
     camera: Single<&Transform, With<WorldCamera>>,
+    deep_camera: Single<(&Transform, &Projection), (With<EyeCamera>, Without<WorldCamera>)>,
     mut materials: ResMut<Assets<LightMaterial>>,
+    mut used_to_the_dark: Local<f32>,
 ) {
+    /// Seconds until one sees in a house what there is.
+    const GETS_USED: f32 = 0.7;
+    // The gallery of the pit is as dark as it is meant to be, and a house of glass is not.
+    let is_dim = ground
+        .stop
+        .is_some_and(|stop| !matches!(stop, Stop::Pit | Stop::Glasshouse))
+        && !own.player.aboard
+        && ground.indoors.contains(&own.tile.floor().as_ivec2());
+    let step = time.delta_secs() / GETS_USED;
+    let wanted = if is_dim { 1.0 } else { 0.0 };
+    *used_to_the_dark += (wanted - *used_to_the_dark).clamp(-step, step);
     let Some((_, material)) = materials.iter_mut().next() else {
         return;
     };
@@ -438,7 +530,12 @@ fn shine(
     lighting.beam = beam.extend(0.0);
     lighting.beam_from = (from / from.truncate().length()).extend(0.0);
     lighting.map = map.corner.as_vec2().extend(MAP_SIDE as f32).extend(0.0);
-    lighting.camera = Vec4::new(center.x, -center.y, mood.blow.x, -mood.blow.y);
+    // Ahead is the upper edge, whichever way the head is turned.
+    let blow = match *eyes {
+        Eyes::Above => mood.blow,
+        Eyes::Own => gaze.sees(mood.blow),
+    };
+    lighting.camera = Vec4::new(center.x, -center.y, blow.x, -blow.y);
     lighting.canvas.z = mood.cold;
     lighting.canvas.w = mood.fade;
     // From freezing to numb. Give way to the greyscale picture when the player falls.
@@ -449,6 +546,19 @@ fn shine(
         figures.all.len() as f32,
         warning * (1.0 - mood.lifeless),
     );
+    lighting.eye.w = 0.0;
+    if let (Eyes::Own, (place, Projection::Perspective(lens))) = (*eyes, *deep_camera) {
+        // Model space has z up.
+        let turned = |way: Vec3| way.xzy();
+        let half = (lens.fov / 2.0).tan();
+        // The land ends not much farther out, and a storm swallows it long before.
+        let ends =
+            Vec2::new(210.0, 610.0).lerp(Vec2::new(40.0, 260.0), motion.storm) + gaze.away * 16.0;
+        lighting.eye = (turned(place.translation) * 16.0).extend(1.0 + *used_to_the_dark);
+        lighting.ahead = turned(*place.forward()).extend(ends.x);
+        lighting.aside = (turned(*place.right()) * half * lens.aspect_ratio).extend(ends.y);
+        lighting.above = (turned(*place.up()) * half).extend((fill.y * 3.0).min(1.0));
+    }
     for (light, lamp) in lighting.lights.iter_mut().zip(&**lamps) {
         *light = Light {
             place: lamp.place.extend(lamp.radius),

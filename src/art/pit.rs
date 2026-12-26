@@ -12,7 +12,7 @@ use super::{
 const ROCK: Material = plain(STONE).grimy(1.0);
 const TIMBER: Material = textured(DARK_WOOD, Texture::Planks(2, 9.0)).grimy(0.6);
 /// How high the rock is cut open around the gallery.
-const CEILING: f32 = 56.0;
+pub const CEILING: f32 = 56.0;
 
 /// The side of the gallery: rock behind boards, with a seam that somebody has followed.
 pub fn wall(arms: u8, is_near: bool, worn: u8) -> Model {

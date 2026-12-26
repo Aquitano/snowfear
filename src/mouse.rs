@@ -35,7 +35,7 @@ use crate::{
 };
 
 /// A body is hit where it is, not where its feet are.
-const CHEST: f32 = 18.0;
+pub const CHEST: f32 = 18.0;
 /// The pointer means a body this close to it, in pixels of the world for each tile of its girth.
 const SNAPS: f32 = 27.0;
 const MARK: Color = Color::srgb(1.0, 0.95, 0.78);
@@ -54,6 +54,10 @@ const SLIPS_FOR: f32 = 0.24;
 /// computer like this, so both reckon with the same place.
 #[derive(Resource, Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Cursor(pub Option<[i16; 2]>);
+
+/// The thing with the light line around it.
+#[derive(Resource, Default)]
+pub struct Marked(pub Option<Entity>);
 
 #[derive(Resource)]
 struct Crosshairs {
@@ -102,7 +106,7 @@ impl Plugin for MousePlugin {
     }
 }
 
-fn read_cursor(
+pub fn read_cursor(
     window: Single<&Window, With<PrimaryWindow>>,
     camera: Single<&Transform, With<WorldCamera>>,
     mut cursor: ResMut<Cursor>,
@@ -113,6 +117,21 @@ fn read_cursor(
     });
 }
 
+/// What can be used, or taken apart.
+pub type Things<'w, 's> = Query<
+    'w,
+    's,
+    (
+        Entity,
+        &'static Sprite,
+        &'static Anchor,
+        &'static Transform,
+        &'static Pos,
+        Option<&'static Action>,
+    ),
+    (Or<(With<Action>, With<Rich>)>, Allow<Away>),
+>;
+
 /// Finds out what the pointer means.
 pub fn point(
     controls: Res<Controls>,
@@ -120,10 +139,7 @@ pub fn point(
     menu: Res<Menu>,
     player: Single<(&Player, &Pos)>,
     strangers: Query<(&Stranger, &Pos)>,
-    things: Query<
-        (Entity, &Sprite, &Anchor, &Transform, &Pos, Option<&Action>),
-        (Or<(With<Action>, With<Rich>)>, Allow<Away>),
-    >,
+    things: Things,
     images: Option<Res<Assets<Image>>>,
     mut aim: ResMut<Aim>,
 ) {
@@ -153,12 +169,20 @@ pub fn point(
     aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(there, _)| there.tile));
     aim.over = player.placing.is_some().then_some(on_floor);
     aim.is_pointed = true;
+    aim.on = match &images {
+        Some(images) => what_is_at(images, &things, at),
+        None => Vec::new(),
+    };
+}
+
+/// Everything that can be used and whose picture is at this place, the best first.
+pub fn what_is_at(images: &Assets<Image>, things: &Things, at: Vec2) -> Vec<Entity> {
     let mut on: Vec<(bool, f32, &Pos, Option<usize>, Entity)> = things
         .iter()
         .filter_map(|(entity, sprite, anchor, place, pos, action)| {
             // The hole in the wall counts as well as what beats in front of it.
             let is_whole = action == Some(&Action::Window);
-            let image = images.as_ref()?.get(&sprite.image)?;
+            let image = images.get(&sprite.image)?;
             let is_exact = hit(image, sprite, *anchor, place, at, is_whole)?;
             let seat = action.and_then(|action| action.seat());
             Some((is_exact, place.translation.z, pos, seat, entity))
@@ -168,7 +192,7 @@ pub fn point(
         let by_picture = b.0.cmp(&a.0).then(b.1.total_cmp(&a.1));
         by_picture.then(by_place(a.2, b.2)).then(a.3.cmp(&b.3))
     });
-    aim.on = on.into_iter().map(|(.., entity)| entity).collect();
+    on.into_iter().map(|(.., entity)| entity).collect()
 }
 
 /// Whether a place is on what a picture shows, or at least right beside it. Small things are hard to
@@ -331,6 +355,7 @@ fn mark(
     mut outlines: Local<HashMap<AssetId<Image>, Handle<Image>>>,
     mut looked_for: Local<f32>,
     mut looked_at: Local<Option<Entity>>,
+    mut what: ResMut<Marked>,
     marked: Query<(&Sprite, &Anchor, &Transform, &Pos), Without<Mark>>,
     mark: Single<
         (
@@ -364,12 +389,14 @@ fn mark(
             .filter(|(_, action)| **action == Action::Stove);
         stoves.next().map(|(entity, _)| entity)
     };
-    let Some((source, source_anchor, place, source_pos)) = own
+    let target = own
         .target
         .entity
         .or_else(|| stove().filter(|_| calls))
         // A blueprint glows by itself.
-        .filter(|_| is_shown && own.target.action != Some(Action::Plan))
+        .filter(|_| is_shown && own.target.action != Some(Action::Plan));
+    what.0 = target.filter(|_| !slips);
+    let Some((source, source_anchor, place, source_pos)) = target
         .and_then(|entity| marked.get(entity).ok())
         // Something half finished has no outline of its own.
         .filter(|(source, ..)| source.rect.is_none() && source.color.alpha() > 0.0)
@@ -436,6 +463,7 @@ mod tests {
             .init_resource::<Opening>()
             .init_resource::<Menu>()
             .init_resource::<Assets<Image>>()
+            .init_resource::<Marked>()
             .add_systems(Update, mark);
         let picture = raster::image(1, 1, vec![255; 4]);
         let image = app.world_mut().resource_mut::<Assets<Image>>().add(picture);

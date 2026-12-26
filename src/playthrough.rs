@@ -46,6 +46,7 @@ use crate::{
     tryout::{Extras, Try},
     turns::sit_down,
     visitors::Near,
+    volume::{Dial, Volume},
 };
 
 #[cfg(feature = "measure")]
@@ -1638,6 +1639,29 @@ fn the_first_gun_comes_with_rounds() {
     game.wait(1.2);
     assert_eq!(game.run().rounds, 24);
     assert_eq!(game.run().me.gun().unwrap().loaded, 8);
+}
+
+#[test]
+fn the_page_of_the_sound_leads_back_to_where_it_was_opened() {
+    for (mut game, behind) in [
+        (Game::at_the_title(), MenuKind::Title),
+        (Game::at_the_halt(), MenuKind::Pause),
+    ] {
+        if behind == MenuKind::Pause {
+            game.tap(KeyCode::Escape);
+        }
+        let rows = behind.choices().iter();
+        let row = rows.clone().position(|it| *it == Choice::Sound).unwrap();
+        game.0.world_mut().resource_mut::<Menu>().cursor = row;
+        game.tap(KeyCode::Enter);
+        game.tap(KeyCode::KeyS);
+        game.tap(KeyCode::KeyA);
+        let volume = game.0.world().resource::<Volume>();
+        assert_eq!([Dial::All, Dial::Fights].map(|it| volume.step(it)), [7, 6]);
+        game.tap(KeyCode::Escape);
+        assert_eq!(game.open_page(), Some(behind));
+        assert_eq!(game.0.world().resource::<Menu>().cursor, row);
+    }
 }
 
 #[test]

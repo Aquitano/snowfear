@@ -14,6 +14,7 @@ mod country;
 mod draught;
 mod dread;
 mod effects;
+mod eyes;
 mod feed;
 mod fire;
 mod flare;
@@ -146,6 +147,7 @@ fn lay_out_frames(app: &mut App) {
         relief::ReliefPlugin,
         lamps::LampsPlugin,
         view::ViewPlugin,
+        eyes::EyesPlugin,
         sound::SoundPlugin,
         mouse::MousePlugin,
         rules,
@@ -156,7 +158,11 @@ fn lay_out_frames(app: &mut App) {
     .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
     .add_systems(
         Update,
-        (hud::pointer::point_at_page, party::use_telephone)
+        (
+            hud::pointer::point_at_page,
+            hud::pointer::click_bars,
+            party::use_telephone,
+        )
             .chain()
             .before(party::keep_in_touch),
     )
@@ -168,7 +174,7 @@ fn lay_out_frames(app: &mut App) {
             hud::show_panels,
             hud::write_readouts,
             hud::jump,
-            hud::offer_prompts,
+            (hud::offer_prompts, hud::toil::show_toil).chain(),
             hud::pointer::light_caps,
             hud::fill_bars,
             hud::hearth::draw_hearth,
@@ -196,6 +202,7 @@ fn lay_out_frames(app: &mut App) {
                 hud::show_landing,
                 hud::friend::point_to_the_friends,
                 hud::show_gains,
+                hud::hits::show_strokes,
             )
                 .after(view::aim_camera)
                 .before(UiSystems::Layout),
@@ -238,8 +245,12 @@ fn rules(app: &mut App) {
         .init_resource::<menu::Mouse>()
         .init_resource::<mouse::Aim>()
         .init_resource::<mouse::Cursor>()
+        .init_resource::<mouse::Marked>()
+        .init_resource::<snow::Snowing>()
         .init_resource::<ride::Ride>()
         .init_resource::<journey::Motion>()
+        .init_resource::<eyes::Heading>()
+        .init_resource::<eyes::Eyes>()
         .insert_resource(view::Mood {
             fade: 1.0,
             ..default()
@@ -255,6 +266,7 @@ fn rules(app: &mut App) {
         .add_message::<rival::Radio>()
         .add_message::<tryout::Try>()
         .add_message::<sound::By>()
+        .add_message::<effects::Met>()
         .add_message::<sound::CueAt>()
         .add_systems(
             OnEnter(Screen::Title),

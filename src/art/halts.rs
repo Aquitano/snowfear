@@ -36,6 +36,14 @@ struct Masonry {
 }
 
 impl Ruin {
+    /// How high its lowest walls are.
+    pub fn eaves(self) -> f32 {
+        match self {
+            Ruin::Gallery => super::pit::CEILING,
+            _ => self.masonry(0.0).height.min(62.0),
+        }
+    }
+
     fn masonry(self, stains_from: f32) -> Masonry {
         let (face, core, height) = match self {
             Ruin::Brick => (textured(BRICK, Texture::Bricks), plain(BRICK), 66.0),

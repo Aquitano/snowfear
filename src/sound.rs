@@ -30,7 +30,7 @@ use crate::{
     strangers::Stranger,
     train::TRAIN_WIDTH,
     view::{Focus, Mood, Outlook},
-    volume::{self, Volume},
+    volume::{self, Dial, Volume},
 };
 #[cfg(target_arch = "wasm32")]
 use library::Clip;
@@ -359,7 +359,8 @@ fn play(
             })
             .collect(),
     };
-    speaker.set_master(MASTER * volume.now.gain());
+    speaker.set_master(MASTER * volume.gain(Dial::All));
+    director.gains = Dial::ALL.map(|dial| volume.gain(dial));
     director.step(&scene, time.delta_secs().min(0.1), &mut speaker);
     for By(cue, pitch) in cues.read() {
         let away = if *cue == Cue::Lurch {

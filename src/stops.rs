@@ -12,7 +12,7 @@ use crate::{
     art::{
         Art, BANKS, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, TREES, WallKind,
         palette::*,
-        raster::{self, DIGITS, tone},
+        raster::{self, DIGITS, Model, Seen, Texture, plain, textured, tone},
     },
     country::{crowd, hardship, sift},
     flare::light_flare,
@@ -959,6 +959,48 @@ impl Map {
     }
 }
 
+/// The roofs of its houses, as far as the snow has left them. They begin where its ground does.
+pub fn roofs(stop: Stop) -> Option<Model> {
+    let boards = match stop.ruin() {
+        Ruin::Log => textured(DARK_WOOD, Texture::Planks(1, 5.0)),
+        Ruin::Sheet => textured(HULL, Texture::Folds(3.0)).rusty(0.6),
+        Ruin::Brick | Ruin::Concrete => textured(PANEL, Texture::Plates(16.0, 16.0)),
+        Ruin::Coach | Ruin::Hull => textured(HULL, Texture::Plates(16.0, 24.0)).rusty(0.5),
+        // Its own roof lies right on top. From inside one sees this one.
+        Ruin::Station => textured(PANEL, Texture::Plates(16.0, 16.0)).rusty(0.3),
+        Ruin::Gallery => plain(STONE),
+        Ruin::Glass => return None,
+    };
+    let boards = boards.grimy(0.8).snowed(0.9);
+    let beam = plain(DARK_WOOD).grimy(0.8);
+    let high = stop.ruin().eaves();
+    let map = Map::of(stop);
+    let is_house = |cell: IVec2| map.is_indoors(cell.x, cell.y);
+    let around = |cell: IVec2| {
+        let sides = (-1..=1).flat_map(|x| (-1..=1).map(move |y| IVec2::new(x, y)));
+        sides.map(move |side| cell + side)
+    };
+    let mut model = Model::new();
+    for (cell, symbol) in map.cells() {
+        let is_wall = matches!(symbol, b'#' | b'J') && around(cell).any(is_house);
+        if !is_house(cell) && !is_wall {
+            continue;
+        }
+        let [x, y] = (cell.as_vec2() * 16.0).to_array();
+        if is_house(cell) {
+            let (from, to) = ([x, y + 6.5, high - 3.5], [x + 16.0, y + 9.5, high]);
+            model = model.cuboid(from, to, beam);
+        }
+        // Here and there it has come down, but never over a wall.
+        let is_whole = is_wall || stop.is_roofed();
+        if is_whole || raster::noise(cell.x * 5 + 3, cell.y * 7) > 0.16 {
+            let (from, to) = ([x, y, high], [x + 16.0, y + 16.0, high + 2.5]);
+            model = model.cuboid(from, to, boards.stained_from(x + y * 3.0));
+        }
+    }
+    Some(model)
+}
+
 /// Every wall tile that some stop needs.
 pub fn walls() -> HashSet<Look> {
     Stop::ALL
@@ -987,8 +1029,8 @@ pub fn bounds(stop: Stop) -> IRect {
 }
 
 /// One strip for every stop. Worn yellow stripes line up with the steps of the four cars.
-pub fn paint_platform() -> (Image, Vec2) {
-    raster::ground(32.0, PLATFORM_LENGTH as f32 * 16.0, |x, y| {
+pub fn paint_platform(seen: Seen) -> (Image, Vec2) {
+    raster::ground(seen, 32.0, PLATFORM_LENGTH as f32 * 16.0, |x, y| {
         let grit = raster::noise(x as i32, y as i32);
         let stains = raster::clouds(x / 14.0, y / 14.0);
         let snow = raster::clouds(x / 22.0 + 40.0, y / 22.0);
@@ -1009,7 +1051,7 @@ pub fn paint_platform() -> (Image, Vec2) {
 }
 
 /// Floors and paths of a stop as one picture.
-pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
+pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
     let map = Map::of(stop);
     let size = Vec2::new(map.width() as f32, map.rows.len() as f32) * 16.0;
     let middles = |wanted: u8| -> Vec<Vec2> {
@@ -1019,7 +1061,7 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
             .collect()
     };
     let (coal, vehicles, trees) = (middles(b'c'), middles(b'W'), middles(b'T'));
-    raster::ground(size.x, size.y, |x, y| {
+    raster::ground(seen, size.x, size.y, |x, y| {
         let here = Vec2::new(x, y);
         let cell = |x: f32, y: f32| ((x / 16.0) as i32, (y / 16.0) as i32);
         let (column, row) = cell(x, y);

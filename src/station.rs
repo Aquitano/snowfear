@@ -8,7 +8,7 @@ use crate::{
     art::{
         Art, Look, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind,
         palette::{SNOW, SOOT, STONE},
-        raster::{self, clouds, noise, tone},
+        raster::{self, Seen, clouds, noise, tone},
     },
     controls::{Button, Controls},
     country::hardship,
@@ -502,14 +502,14 @@ fn roof_corner(piece: u8) -> IVec2 {
 }
 
 /// Snow, and over the hall wet sheets where it has melted.
-pub fn paint_roof(piece: u8) -> (Image, Vec2) {
+pub fn paint_roof(seen: Seen, piece: u8) -> (Image, Vec2) {
     let corner = roof_corner(piece);
     let size = (HOUSE.max + 1 - corner)
         .min(IVec2::splat(ROOF_SIDE))
         .as_vec2()
         * 16.0;
     let hall = HALL.as_rect().inflate(0.5);
-    raster::ground(size.x, size.y, |x, y| {
+    raster::ground(seen, size.x, size.y, |x, y| {
         let at = corner.as_vec2() * 16.0 + Vec2::new(x, y);
         let tile = at / 16.0;
         let grit = noise(at.x as i32, at.y as i32);

@@ -26,6 +26,10 @@ pub struct Flake {
 #[derive(Component)]
 pub struct Veil;
 
+/// How hard it snows where the player is, 0 to 1.
+#[derive(Resource, Default)]
+pub struct Snowing(pub f32);
+
 /// Exact position of a flake, since what is drawn is rounded to whole pixels.
 #[derive(Component)]
 pub struct Exact(Vec2);
@@ -35,7 +39,7 @@ const VEIL_COUNT: u8 = 26;
 const VEILS: Vec2 = Vec2::new(900.0, 620.0);
 /// Pixels per second where nothing blows, and in the storm.
 const CALM: Vec2 = Vec2::new(-10.0, -30.0);
-const STORM: Vec2 = Vec2::new(-250.0, -115.0);
+pub const STORM: Vec2 = Vec2::new(-250.0, -115.0);
 /// Distance between two gusts in pixels, and how fast they come.
 const GUST_GAP: f32 = 640.0;
 const GUST_SPEED: f32 = 260.0;
@@ -98,9 +102,10 @@ pub fn snowfall(
         &mut Visibility,
         Option<&mut Mesh2d>,
     )>,
-    mut strength: Local<f32>,
+    mut snowing: ResMut<Snowing>,
     mut last_view: Local<Vec2>,
 ) {
+    let strength = &mut snowing.0;
     let dt = time.delta_secs().min(0.05);
     let looks_on = outlook.0.is_some();
     let aboard = own.player.aboard && !looks_on;

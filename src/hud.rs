@@ -7,14 +7,17 @@ pub mod down;
 pub mod enamel;
 pub mod friend;
 pub mod hearth;
+pub mod hits;
 mod line;
 pub mod lists;
 pub mod pack;
 pub mod pages;
 pub mod pointer;
+pub mod toil;
 pub mod warmth;
 
 use bevy::{
+    ecs::system::SystemParam,
     math::FloatOrd,
     prelude::*,
     text::{FontSmoothing, LineHeight},
@@ -26,6 +29,7 @@ use crate::{
     controls::Physical,
     country::degrees,
     effects::{Banner, Gain, Say},
+    eyes::{EyeCamera, Eyes, Gaze, in_space, in_the_picture},
     feed::Mouth,
     fire::{ABOUT_TO_BURST, TOO_HOT},
     goal::{marked, missing},
@@ -42,7 +46,7 @@ use crate::{
     view::{WorldCamera, zoom},
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
-use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, marker};
+use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, SIGHT_SIZE, marker, sight};
 use hearth::{Hearth, blank_hearth, is_short};
 use pages::{Pick, Sheet};
 use pointer::Presses;
@@ -109,6 +113,8 @@ pub enum Readout {
 pub enum Panel {
     /// Everything but the title and the last page.
     Playing,
+    /// In the middle, while the mouse turns the head.
+    Sight,
     /// What the player reads while in control.
     Instruments,
     Warmth,
@@ -462,6 +468,7 @@ pub fn spawn_hud(
     let chase = images.add(blank_chase());
     let marker = images.add(marker());
     let landing = images.add(enamel::landing());
+    let sight = images.add(sight());
     let [coal, wood, scrap] =
         [icons::Icon::Coal, icons::Icon::Wood, icons::Icon::Scrap].map(|icon| art.icon(icon));
     let pieces = [wood.clone(), scrap.clone()];
@@ -512,6 +519,17 @@ pub fn spawn_hud(
                     ..in_the_middle()
                 }),
             ));
+            hud.spawn((
+                Panel::Sight,
+                ImageNode::new(sight),
+                placed(Node {
+                    width: px(SIGHT_SIZE.x),
+                    height: px(SIGHT_SIZE.y),
+                    margin: UiRect::all(px(SIGHT_SIZE.x as f32 / -2.0)),
+                    ..in_the_middle()
+                }),
+            ));
+            toil::spawn_toil(hud);
             spawn_top(hud, font, pieces, [strip, chase], |left| {
                 spawn_fire(left, font, hearth);
                 spawn_stores(left, font, stores);
@@ -522,6 +540,7 @@ pub fn spawn_hud(
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
         });
+    hits::spawn_strokes(&mut commands, &mut images);
     friend::spawn_friend(&mut commands, font, &mut images);
     down::spawn_down(&mut commands, font);
     spawn_last_page(&mut commands, font);
@@ -1046,6 +1065,7 @@ pub fn show_panels(
     own: Res<Own>,
     opening: Res<Opening>,
     menu: Res<Menu>,
+    (eyes, gaze): (Res<Eyes>, Res<Gaze>),
     banner: Res<Banner>,
     time: Res<Time<Real>>,
     mut panels: Query<(&Panel, &mut Node, Option<&mut Plate>)>,
@@ -1067,6 +1087,7 @@ pub fn show_panels(
     for (panel, mut node, plate) in &mut panels {
         let visible = match panel {
             Panel::Playing => screen == Screen::Playing && !opening.is_on(),
+            Panel::Sight => *eyes == Eyes::Own && gaze.away < 1.0 && !is_reading,
             // Before the first coal there is one thing to do, and nothing else on the screen.
             Panel::Instruments => is_awake && !is_reading,
             Panel::Warmth => {
@@ -1498,19 +1519,49 @@ pub fn show_icons(
     }
 }
 
-/// Where a place of the world is on the screen, measured from its middle.
-fn on_screen(at: Pos, window: &Window, ui_scale: &UiScale, camera: &Transform) -> Vec2 {
-    let canvas_pixel = zoom(window.physical_size()) / window.scale_factor();
-    let offset = project(at.tile, at.height) - camera.translation.truncate();
-    Vec2::new(offset.x, -offset.y) * canvas_pixel / ui_scale.0
+/// Knows where places of the world are on the screen.
+#[derive(SystemParam)]
+pub struct Sight<'w, 's> {
+    eyes: Res<'w, Eyes>,
+    window: Single<'w, 's, &'static Window, With<PrimaryWindow>>,
+    ui_scale: Res<'w, UiScale>,
+    above: Single<'w, 's, &'static Transform, With<WorldCamera>>,
+    head: Single<'w, 's, (&'static Transform, &'static Projection), With<EyeCamera>>,
+}
+
+impl Sight<'_, '_> {
+    /// Measured from the middle of the screen, in pixels of the interface.
+    fn on_screen(&self, at: Pos) -> Vec2 {
+        if *self.eyes == Eyes::Own {
+            let (camera, lens) = *self.head;
+            return in_the_picture(in_space(at.tile, at.height), camera, lens) * self.half();
+        }
+        let canvas_pixel = zoom(self.window.physical_size()) / self.window.scale_factor();
+        let offset = project(at.tile, at.height) - self.above.translation.truncate();
+        Vec2::new(offset.x, -offset.y) * canvas_pixel / self.ui_scale.0
+    }
+
+    /// The same for words over a thing. What one looks at oneself is so close that they would lie beyond the
+    /// edge.
+    fn over(&self, at: Pos) -> Vec2 {
+        let place = self.on_screen(at);
+        if *self.eyes == Eyes::Above {
+            return place;
+        }
+        let half = self.half();
+        place.clamp(half * Vec2::new(-0.5, -0.5), half * Vec2::new(0.5, 0.2))
+    }
+
+    /// From the middle of the screen to its lower right corner.
+    fn half(&self) -> Vec2 {
+        self.window.size() / self.ui_scale.0 / 2.0
+    }
 }
 
 pub fn show_gains(
     time: Res<Time<Real>>,
     screen: Res<State<Screen>>,
-    ui_scale: Res<UiScale>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<&Transform, With<WorldCamera>>,
+    sight: Sight,
     mut gains: MessageReader<Gain>,
     mut shown: Local<Option<(Pos, f32)>>,
     label: Single<
@@ -1546,7 +1597,7 @@ pub fn show_gains(
         ..from
     };
     let size = node.size() * node.inverse_scale_factor();
-    let place = (on_screen(at, &window, &ui_scale, &camera) - size / 2.0).round();
+    let place = (sight.over(at) - size / 2.0).round();
     transform.set_if_neq(UiTransform::from_translation(Val2::px(place.x, place.y)));
     let faded = ACCENT.with_alpha(((1.0 - share) * 3.0).min(1.0));
     color.set_if_neq(TextColor(faded));
@@ -1556,9 +1607,7 @@ pub fn show_landing(
     own: Res<Own>,
     menu: Res<Menu>,
     screen: Res<State<Screen>>,
-    ui_scale: Res<UiScale>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<&Transform, With<WorldCamera>>,
+    sight: Sight,
     landing: Single<(&mut UiTransform, &mut Visibility), With<Landing>>,
 ) {
     let (mut transform, mut visibility) = landing.into_inner();
@@ -1568,7 +1617,7 @@ pub fn show_landing(
         .filter(|_| *screen.get() == Screen::Playing && !menu.is_open());
     visibility.set_if_neq(visible_if(crossing.is_some()));
     if let Some(crossing) = crossing {
-        let center = on_screen(crossing.landing(), &window, &ui_scale, &camera);
+        let center = sight.on_screen(crossing.landing());
         let at = (center - enamel::LANDING_SIZE.as_vec2() / 2.0).round();
         transform.set_if_neq(UiTransform::from_translation(Val2::px(at.x, at.y)));
     }
@@ -1582,9 +1631,7 @@ pub fn point_out(
     screen: Res<State<Screen>>,
     own: Res<Own>,
     menu: Res<Menu>,
-    ui_scale: Res<UiScale>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<&Transform, With<WorldCamera>>,
+    sight: Sight,
     places: Query<(&Action, &Pos)>,
     marker: Single<(&mut UiTransform, &mut Visibility), With<Marker>>,
     need: Single<
@@ -1598,8 +1645,8 @@ pub fn point_out(
         (With<Need>, Without<Marker>),
     >,
 ) {
-    let half = window.size() / ui_scale.0 / 2.0;
-    let on_screen = |tile, height| on_screen(Pos::at(tile, height), &window, &ui_scale, &camera);
+    let half = sight.half();
+    let on_screen = |tile, height| sight.on_screen(Pos::at(tile, height));
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
 
     let (mut transform, mut visibility, node, mut text, mut color) = need.into_inner();
@@ -1618,7 +1665,7 @@ pub fn point_out(
         put(&mut text, line);
         color.set_if_neq(TextColor(tint));
         let size = node.size() * node.inverse_scale_factor();
-        let place = (on_screen(at, 66.0) - size / 2.0).round();
+        let place = (sight.over(Pos::at(at, 66.0)) - size / 2.0).round();
         transform.set_if_neq(UiTransform::from_translation(Val2::px(place.x, place.y)));
     }
 

@@ -2,10 +2,12 @@
 //! Model space uses pixels: 16 units per tile along x and y, 1 unit per screen pixel along z.
 
 mod footprint;
+mod shell;
 
 pub use footprint::{COLUMN, Column, Footprint, add_stretch};
+pub use shell::Shell;
 
-use super::palette::{COAL, GLASS, LINEN, RUST, SNOW, WOOD};
+use super::palette::{COAL, GLASS, LINEN, RIME, RUST, SNOW, WOOD};
 use bevy::{
     asset::RenderAssetUsages,
     prelude::*,
@@ -36,6 +38,16 @@ pub enum Texture {
     Pane(i32),
     /// Snow that settles into the ground around it.
     Snow,
+    /// Something wound or quilted around a body, with one seam every `n` pixels of height.
+    Wound(f32),
+    /// Cloth that has frozen stiff, in hard creases.
+    Creased,
+    /// Dead skin with dark veins under it.
+    Veined,
+    /// Eaten away in flakes that show something else, up to this share of it.
+    Eaten(Ramp, f32),
+    /// Strands of hair, fur and rope that hang down.
+    Shaggy,
     /// Shade does not depend on the light, for lamps and embers.
     Glowing,
 }
@@ -48,6 +60,10 @@ pub struct Material {
     rust: f32,
     snow: f32,
     stains_from: f32,
+    /// From where rime has settled on it. The longer, the more.
+    rime: Vec3,
+    /// How far up its lower edge is torn.
+    torn: f32,
 }
 
 pub const fn plain(ramp: Ramp) -> Material {
@@ -62,6 +78,8 @@ pub const fn textured(ramp: Ramp, texture: Texture) -> Material {
         rust: 0.0,
         snow: 0.0,
         stains_from: 0.0,
+        rime: Vec3::ZERO,
+        torn: 0.0,
     }
 }
 
@@ -72,6 +90,10 @@ impl Material {
             Texture::Pane(every) => !matches!((column + row).rem_euclid(every * 4), 0..3 | 5),
             _ => false,
         }
+    }
+
+    pub const fn coloured(self, ramp: Ramp) -> Self {
+        Self { ramp, ..self }
     }
 
     /// Stains, run marks and chipped edges, 0 to 1.
@@ -86,6 +108,25 @@ impl Material {
     /// Snow lying on top and ice climbing up from the ground, 0 to 1.
     pub const fn snowed(self, snow: f32) -> Self {
         Self { snow, ..self }
+    }
+
+    /// Rime on whatever faces the sky, 0 to 1. Unlike snow it does not care how high above the ground that is, so
+    /// it is for whatever moves.
+    pub const fn frosted(self, rime: f32) -> Self {
+        self.frosted_from([0.0, 0.0, rime])
+    }
+
+    /// The same for what does not stand upright.
+    pub const fn frosted_from(self, rime: [f32; 3]) -> Self {
+        Self {
+            rime: Vec3::from_array(rime),
+            ..self
+        }
+    }
+
+    /// Ends in rags of about this length. Only `turned` solids can do that.
+    pub const fn torn(self, torn: f32) -> Self {
+        Self { torn, ..self }
     }
 
     /// Takes stains and snow from another place, so that equal pieces in a row do not repeat.
@@ -133,11 +174,43 @@ enum Shape {
         to: Vec3,
         radius: f32,
     },
+    /// Goes around the upright line through a place. Each ring is so deep, so wide and so high above it, from
+    /// below. Only the view through one's own eyes has these.
+    Turned {
+        base: Vec3,
+        rings: Vec<Vec3>,
+    },
+}
+
+/// Something that is painted over a model where the flat pictures would not show it.
+struct Mark {
+    /// It lies on this many of the solids, counted from the first one.
+    on: usize,
+    area: Area,
+}
+
+enum Area {
+    /// Whatever is in here is made of something else, up to a ragged edge.
+    Patch {
+        center: Vec3,
+        radii: Vec3,
+        material: Material,
+    },
+    /// A drawing with one letter for each texel, on the sides that face this way.
+    Drawing {
+        way: Vec3,
+        /// Its left edge as seen from there, and its upper one.
+        corner: Vec2,
+        rows: &'static str,
+        inks: fn(char) -> Option<Material>,
+    },
 }
 
 #[derive(Default)]
 pub struct Model {
     solids: Vec<(Shape, Material)>,
+    marks: Vec<Mark>,
+    is_body: bool,
     outline: bool,
     shadow: Option<(Vec2, Vec2)>,
     roof: Option<(Vec3, Vec3)>,
@@ -164,6 +237,11 @@ impl Shape {
                 from.min(to) - Vec3::splat(radius),
                 from.max(to) + Vec3::splat(radius),
             ),
+            Shape::Turned { base, ref rings } => {
+                let most = rings.iter().fold(Vec3::MIN, |most, ring| most.max(*ring));
+                let least = rings.iter().fold(Vec3::MAX, |least, ring| least.min(*ring));
+                (base + Vec3::new(-most.x, -most.y, least.z), base + most)
+            }
         }
     }
 
@@ -191,6 +269,52 @@ impl Model {
     /// Adds a dark one pixel outline, for things the player should pick out at a glance.
     pub fn outlined(mut self) -> Self {
         self.outline = true;
+        self
+    }
+
+    /// Somebody who turns and moves. The light is the same from all sides then, and what is round is painted
+    /// round, however few sides it has.
+    pub fn body() -> Self {
+        Self {
+            is_body: true,
+            ..Self::default()
+        }
+    }
+
+    /// Paints over everything so far with something else, in a ball with a ragged edge.
+    pub fn patched(mut self, center: [f32; 3], radii: [f32; 3], material: Material) -> Self {
+        let area = Area::Patch {
+            center: center.into(),
+            radii: radii.into(),
+            material,
+        };
+        self.marks.push(Mark {
+            on: self.solids.len(),
+            area,
+        });
+        self
+    }
+
+    /// Lays a drawing on everything so far, as seen from `way`. `middle` and `top` are where its middle and its
+    /// upper edge are, and a letter without an ink leaves what is there.
+    pub fn drawn(
+        mut self,
+        way: [f32; 3],
+        (middle, top): (f32, f32),
+        rows: &'static str,
+        inks: fn(char) -> Option<Material>,
+    ) -> Self {
+        let wide = rows.lines().map(str::len).max().unwrap_or(0) as f32;
+        let area = Area::Drawing {
+            way: way.into(),
+            corner: Vec2::new(middle - wide / 2.0, top),
+            rows,
+            inks,
+        };
+        self.marks.push(Mark {
+            on: self.solids.len(),
+            area,
+        });
         self
     }
 
@@ -270,6 +394,61 @@ impl Model {
             radius,
         };
         self.solids.push((shape, material));
+        self
+    }
+
+    /// Something round that stands upright, by its rings from below: how deep, how wide and how high.
+    pub fn turned(mut self, base: [f32; 3], rings: &[[f32; 3]], material: Material) -> Self {
+        let shape = Shape::Turned {
+            base: base.into(),
+            rings: rings.iter().copied().map(Vec3::from).collect(),
+        };
+        self.solids.push((shape, material));
+        self
+    }
+
+    /// The same in other colours. Whatever glows keeps its own.
+    pub fn recoloured(mut self, change: impl Fn(Ramp) -> Ramp) -> Self {
+        let patches = self
+            .marks
+            .iter_mut()
+            .filter_map(|mark| match &mut mark.area {
+                Area::Patch { material, .. } => Some(material),
+                Area::Drawing { .. } => None,
+            });
+        let solids = self.solids.iter_mut().map(|(_, material)| material);
+        for material in solids.chain(patches) {
+            if !matches!(material.texture, Texture::Glowing) {
+                material.ramp = change(material.ramp);
+            }
+        }
+        self
+    }
+
+    /// Half a turn around the place where it stands.
+    pub fn turned_around(mut self) -> Self {
+        let turn = Vec3::new(-1.0, -1.0, 1.0);
+        for (shape, _) in &mut self.solids {
+            match shape {
+                Shape::Cuboid { min, max, cuts } => {
+                    let (a, b) = (*min * turn, *max * turn);
+                    (*min, *max) = (a.min(b), a.max(b));
+                    cuts.iter_mut().for_each(|cut| cut.normal *= turn);
+                }
+                Shape::Ellipsoid { center: at, .. } | Shape::Turned { base: at, .. } => {
+                    *at *= turn;
+                }
+                Shape::Cylinder {
+                    base, axis, length, ..
+                } => {
+                    *base *= turn;
+                    if *axis < 2 {
+                        base[*axis] -= *length;
+                    }
+                }
+                Shape::Capsule { from, to, .. } => (*from, *to) = (*from * turn, *to * turn),
+            }
+        }
         self
     }
 
@@ -361,13 +540,8 @@ impl Model {
                 let on_rim = matches!(shape, Shape::Cuboid { .. })
                     && ((axis == 2 && !meets(column, row + 1, 2))
                         || (axis == 1 && meets(column + 1, row, 0)));
-                let color = paint(
-                    material,
-                    start(column, row) + hit.along,
-                    hit.normal,
-                    on_rim,
-                    occlusion(column, row, hit.along),
-                );
+                let spot = Spot::lit_from_the_corner(start(column, row) + hit.along, hit.normal);
+                let color = paint(material, &spot, on_rim, occlusion(column, row, hit.along));
                 let [_, red, green, blue] = color.to_be_bytes();
                 pixels.extend([red, green, blue, solid(hit.along)]);
             }
@@ -481,9 +655,48 @@ pub fn blueprint_of(picture: &Image) -> Image {
     image(size.x, size.y, pixels)
 }
 
+/// From where flat ground is painted.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Seen {
+    /// Like everything else in the flat pictures.
+    Slanted,
+    /// Straight from above, one texel to each pixel of model space, to be laid on the floor.
+    FromAbove,
+}
+
+impl Seen {
+    /// The pixel that shows a place on ground of this depth.
+    pub fn pixel_of(self, depth: f32, place: Vec2) -> Vec2 {
+        match self {
+            Seen::Slanted => Vec2::new(place.x - place.y + depth, place.element_sum() / 2.0),
+            Seen::FromAbove => place,
+        }
+    }
+}
+
 /// Paints flat ground. `color` receives model x and y and returns 0xRRGGBB, or None to leave a hole.
 /// Returns the image and the pixel that shows (0, 0).
-pub fn ground(width: f32, depth: f32, color: impl Fn(f32, f32) -> Option<u32>) -> (Image, Vec2) {
+pub fn ground(
+    seen: Seen,
+    width: f32,
+    depth: f32,
+    color: impl Fn(f32, f32) -> Option<u32>,
+) -> (Image, Vec2) {
+    if seen == Seen::FromAbove {
+        let (columns, rows) = (width.ceil() as u32, depth.ceil() as u32);
+        let texels = (0..rows).flat_map(|row| (0..columns).map(move |column| (column, row)));
+        let pixels =
+            texels.flat_map(
+                |(column, row)| match color(column as f32 + 0.5, row as f32 + 0.5) {
+                    Some(color) => {
+                        let [_, red, green, blue] = color.to_be_bytes();
+                        [red, green, blue, 255]
+                    }
+                    None => [0; 4],
+                },
+            );
+        return (image(columns, rows, pixels.collect()), Vec2::ZERO);
+    }
     let (columns, rows) = ((width + depth) as u32, ((width + depth) / 2.0) as u32);
     let mut pixels = Vec::with_capacity((columns * rows * 4) as usize);
     for row in 0..rows {
@@ -610,8 +823,34 @@ fn main_axis(normal: Vec3) -> usize {
     normal.abs().max_position()
 }
 
-fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion: f32) -> u32 {
-    let axis = main_axis(normal);
+/// A place on a solid.
+struct Spot {
+    point: Vec3,
+    normal: Vec3,
+    /// The axis that the side faces on which it lies.
+    axis: usize,
+    /// How bright it is there, in steps of a ramp.
+    light: f32,
+}
+
+impl Spot {
+    fn lit_from_the_corner(point: Vec3, normal: Vec3) -> Self {
+        Self {
+            point,
+            normal,
+            axis: main_axis(normal),
+            light: 0.45 + normal.dot(Vec3::new(0.9, 1.6, 2.5)),
+        }
+    }
+}
+
+fn paint(material: &Material, spot: &Spot, on_rim: bool, occlusion: f32) -> u32 {
+    let Spot {
+        point,
+        normal,
+        axis,
+        light,
+    } = *spot;
     let (across, up) = match axis {
         0 => (point.y, point.z),
         1 => (point.x + 57.0, point.z),
@@ -621,7 +860,6 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
         return tone(&material.ramp, 2.6 + clouds(across / 4.0, up / 4.0) * 1.8);
     }
     let upright = axis != 2;
-    let light = 0.45 + normal.dot(Vec3::new(0.9, 1.6, 2.5));
     let mut level = light - occlusion * 1.3;
     let mut ramp = &material.ramp;
     let cell = |width: f32, height: f32| {
@@ -732,6 +970,46 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
             level = level.lerp(2.4, settled);
             ridge * 1.2 - 0.6
         }
+        Texture::Wound(every) => {
+            // Each turn catches the light above, and sinks into the seam below it.
+            let sags = smooth_noise(across / 5.0, 7.0) * 1.6;
+            let share = ((point.z + sags) / every).rem_euclid(1.0);
+            let seam = 1.0 / every;
+            match share {
+                share if share < seam => -1.3,
+                share if share > 1.0 - seam => 0.45,
+                share => (share - 0.5) * 0.5,
+            }
+        }
+        Texture::Creased => {
+            let way = across / 4.6 + up / 7.0 + 1.3 * smooth_noise(across / 4.5, up / 4.5);
+            match way.rem_euclid(1.0) {
+                ..0.2 => -0.8,
+                0.2..0.42 => 0.5,
+                _ => noise(across.floor() as i32, up.floor() as i32) * 0.24 - 0.12,
+            }
+        }
+        Texture::Veined => {
+            let vein = across / 2.6 + 1.5 * (up / 2.2).sin() + smooth_noise(across / 2.0, up / 3.0);
+            let is_dark = vein.rem_euclid(4.0) < 0.5;
+            let blot = smooth_noise(across / 1.7 + 5.0, up / 1.9) * 0.9 - 0.45;
+            if is_dark { blot - 0.7 } else { blot }
+        }
+        Texture::Eaten(by, share) => {
+            let flake = smooth_noise(across / 2.4 + 13.0, up / 2.0) * 0.65
+                + noise(across.floor() as i32, up.floor() as i32) * 0.35;
+            if flake > 1.0 - share {
+                ramp = by;
+            }
+            smooth_noise(across / 1.5, up / 1.5 + 9.0) * 0.8 - 0.4
+        }
+        Texture::Shaggy => {
+            let strand = noise(
+                (across / 1.2).floor() as i32,
+                (up / 3.0 + across).floor() as i32,
+            );
+            strand * 1.3 - 0.75
+        }
     };
 
     let across = across + material.stains_from;
@@ -764,12 +1042,23 @@ fn paint(material: &Material, point: Vec3, normal: Vec3, on_rim: bool, occlusion
         let share = (share.clamp(0.0, 1.0) * 4.0).round() / 4.0;
         color = mix(color, tone(&SNOW, level * 0.6 + 1.0 + cover), share);
     }
+    if material.rime != Vec3::ZERO {
+        let amount = material.rime.length();
+        let up_there = normal.dot(material.rime) / amount;
+        let grain = noise(across.floor() as i32 + 31, up.floor() as i32);
+        let grains = grain * 0.3 + smooth_noise(across / 2.6, up / 2.6 + 3.0) * 1.1 - 0.7;
+        let crust = up_there + grains - 1.12 + amount;
+        if crust > 0.0 {
+            color = tone(&RIME, level * 0.4 + crust * 2.6 + grain - 0.4);
+        }
+    }
     color
 }
 
 /// The view ray through `start` runs along (1, 1, 1). A larger `along` is closer to the viewer.
 fn hit(shape: &Shape, start: Vec3) -> Option<Hit> {
     match *shape {
+        Shape::Turned { .. } => None,
         Shape::Cuboid { min, max, ref cuts } => {
             let enter = max - start;
             let mut along = enter.min_element();

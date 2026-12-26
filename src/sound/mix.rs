@@ -9,7 +9,8 @@ use super::{
     library::{Bed, Library, Room, Sound},
 };
 use crate::{
-    art::figures::TWO_STEPS, iso::project, journey::TOP_SPEED, ride::RAIL_LENGTH, view::LEANS_UP_TO,
+    art::figures::TWO_STEPS, iso::project, journey::TOP_SPEED, ride::RAIL_LENGTH,
+    view::LEANS_UP_TO, volume::Dial,
 };
 
 /// Between the two bogies of a car, in tiles.
@@ -80,6 +81,8 @@ struct Trail {
 
 #[derive(Default)]
 pub struct Director {
+    /// How loud the player wants each kind of sound.
+    pub gains: [f32; Dial::ALL.len()],
     /// Only for the ear. The world has its own.
     rng: fastrand::Rng,
     library: Library,
@@ -151,7 +154,8 @@ impl Director {
             ) => level.rate,
             _ => self.about(level.rate, 0.03),
         };
-        speaker.play(clip, Level::new(level.gain * volume, level.pan, rate));
+        let gain = level.gain * volume * self.gains[sound.dial() as usize];
+        speaker.play(clip, Level::new(gain, level.pan, rate));
     }
 
     fn hold_beds(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
@@ -181,8 +185,9 @@ impl Director {
             level.gain += (aim.gain - level.gain) * follow;
             level.pan += (aim.pan - level.pan) * follow;
             level.rate += (aim.rate - level.rate) * follow;
-            if let Some((clip, volume)) = self.library.pick(Sound::Bed(bed), &mut self.rng) {
-                let gain = level.gain * volume;
+            let sound = Sound::Bed(bed);
+            if let Some((clip, volume)) = self.library.pick(sound, &mut self.rng) {
+                let gain = level.gain * volume * self.gains[sound.dial() as usize];
                 speaker.hold(clip, Level { gain, ..*level });
             }
         }
@@ -418,7 +423,7 @@ impl Director {
             if trail.walked > 0.95 {
                 trail.walked = 0.0;
                 let (sound, rate) = if scene.aboard {
-                    (Sound::FloorStep, rate * 0.72)
+                    (Sound::StrangerFloorStep, rate * 0.72)
                 } else {
                     (Sound::StrangerStep, rate)
                 };

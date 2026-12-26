@@ -4,7 +4,7 @@
 use super::{
     district::Part,
     palette::*,
-    raster::{Material, Model, Texture, plain, textured},
+    raster::{Material, Model, Texture, cut, plain, textured},
 };
 
 /// Length of one piece, in tiles.
@@ -58,6 +58,36 @@ pub fn wall(kind: u8) -> Model {
         );
     }
     model
+}
+
+/// The same wall with half of the vault over the track, for somebody who is in there. On the near side it is
+/// turned around.
+pub fn whole(kind: u8, is_near: bool) -> Model {
+    let half = PIECE * 8.0;
+    let middle = HALF * 16.0;
+    let mut model = wall(kind);
+    // Three flat pieces are round enough.
+    for (from, to, low, high) in [
+        (0.0, 18.0, HIGH, HIGH + 17.0),
+        (18.0, 42.0, HIGH + 17.0, HIGH + 27.0),
+        (42.0, middle + 1.0, HIGH + 27.0, HIGH + 29.0),
+    ] {
+        let below = cut([high - low, 0.0, from - to], [from, 0.0, low]);
+        model = model.carved(
+            [from, -half, low],
+            [to, half, TOP],
+            &[below],
+            BRICKS.stained_from(from),
+        );
+    }
+    for y in [-half + 16.0, 16.0] {
+        model = model.capsule([0.0, y, HIGH - 2.0], [30.0, y, HIGH + 20.0], 3.0, RIB);
+    }
+    if is_near {
+        model.turned_around()
+    } else {
+        model
+    }
 }
 
 /// What is left of the near side: the foot of the wall, and the mountain cut off at the same height.

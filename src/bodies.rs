@@ -60,6 +60,13 @@ pub struct Falling {
     has_landed: bool,
 }
 
+impl Falling {
+    /// Which way the last blow throws it: 1 long at first, and then less.
+    pub fn jerks(&self) -> Vec2 {
+        self.shove.normalize_or_zero() * (1.0 - self.since / GLOWS).max(0.0)
+    }
+}
+
 /// Lies there.
 #[derive(Component)]
 pub struct Body;

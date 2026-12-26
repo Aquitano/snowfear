@@ -220,6 +220,26 @@ pub fn shape_haze(
     }
 }
 
+/// The size and the color of a dot, wherever they are by now.
+pub fn dot_of(sprite: &Sprite, transform: &Transform, tag: Option<&MeshTag>) -> (Vec2, LinearRgba) {
+    let color = sprite.color.to_linear();
+    let bits = tag.map_or(0, |tag| {
+        (**tag >> COLOR_FROM[0] & 0x7f) << 8 | **tag >> COLOR_FROM[1]
+    });
+    if bits == 0 {
+        return (sprite.custom_size.unwrap_or(Vec2::ONE), color);
+    }
+    let part = |from: u32| ((bits >> from & 31) as f32 / 31.0).powi(2);
+    let color = LinearRgba::new(part(10), part(5), part(0), color.alpha);
+    (transform.scale.truncate(), color)
+}
+
+/// How large a cloud is that has been given a shape like this, and how much there is of it.
+pub fn haze_of(transform: &Transform, tag: Option<&MeshTag>) -> (Vec2, f32) {
+    let gone = tag.map_or(0, |tag| **tag >> GONE_FROM & 0xff);
+    (transform.scale.truncate(), 1.0 - gone as f32 / 255.0)
+}
+
 /// A thing that has gone half transparent leaves the heights of what is behind it alone.
 fn keep_ghosts_flat(mut sprites: Query<(&mut Sprite, &mut MeshTag), Changed<Sprite>>) {
     for (mut sprite, mut tag) in &mut sprites {

@@ -3,7 +3,7 @@
 
 use bevy::prelude::*;
 
-use crate::{hud::pointer::Pointer, menu::Mouse, mouse::Cursor};
+use crate::{eyes::Heading, hud::pointer::Pointer, menu::Mouse, mouse::Cursor};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Press {
@@ -124,11 +124,12 @@ pub struct Deeds {
     input: Input,
     mouse: Mouse,
     cursor: Cursor,
+    heading: Heading,
 }
 
 #[cfg_attr(target_arch = "wasm32", allow(dead_code))]
 impl Deeds {
-    pub const LENGTH: usize = 11;
+    pub const LENGTH: usize = 12;
 
     pub fn write(self) -> [u8; Self::LENGTH] {
         let mut bytes = [0; Self::LENGTH];
@@ -149,12 +150,13 @@ impl Deeds {
         bytes[4..6].copy_from_slice(&row.to_le_bytes());
         bytes[6] = flags;
         bytes[7..9].copy_from_slice(&x.to_le_bytes());
-        bytes[9..].copy_from_slice(&y.to_le_bytes());
+        bytes[9..11].copy_from_slice(&y.to_le_bytes());
+        bytes[11] = self.heading.0;
         bytes
     }
 
     pub fn read(bytes: [u8; Self::LENGTH]) -> Self {
-        let [a, b, c, d, row_a, row_b, flags, x_a, x_b, y_a, y_b] = bytes;
+        let [a, b, c, d, row_a, row_b, flags, x_a, x_b, y_a, y_b, heading] = bytes;
         let flag = |bit: u8| flags >> bit & 1 == 1;
         let cursor = [
             i16::from_le_bytes([x_a, x_b]),
@@ -171,6 +173,7 @@ impl Deeds {
                 on_a_key: flag(2),
             },
             cursor: Cursor(flag(3).then_some(cursor)),
+            heading: Heading(heading),
         }
     }
 
@@ -185,6 +188,7 @@ impl Deeds {
                 on_a_key: rng.bool(),
             },
             cursor: Cursor(Some([rng.i16(..), rng.i16(..)])),
+            heading: Heading(rng.u8(..)),
         }
     }
 }
@@ -197,6 +201,7 @@ pub struct Fingers {
     since_last_step: Input,
     mouse: Mouse,
     cursor: Cursor,
+    heading: Heading,
 }
 
 impl Fingers {
@@ -205,6 +210,7 @@ impl Fingers {
             input: Input(self.down.0 | std::mem::take(&mut self.since_last_step).0),
             mouse: std::mem::take(&mut self.mouse),
             cursor: self.cursor,
+            heading: self.heading,
         }
     }
 }
@@ -215,9 +221,11 @@ pub fn read_hands(
     pointer: Res<Pointer>,
     mouse: Res<Mouse>,
     cursor: Res<Cursor>,
+    heading: Res<Heading>,
     mut fingers: ResMut<Fingers>,
 ) {
     fingers.cursor = *cursor;
+    fingers.heading = *heading;
     let mut down = Input::of(&keyboard, &buttons);
     if pointer.is_taken() {
         down.0 &= !MOUSE_BITS;
@@ -291,12 +299,13 @@ impl Controls {
             input,
             mouse,
             cursor,
+            heading,
         } = deeds;
         let went_down = |bit: usize| input.has(bit) && !self.last.has(bit);
         let [up, down, left, right] =
             [0, 1, 2, 3].map(|bit| f32::from(u8::from(input.has(WALK + bit))));
         Self {
-            walk: Vec2::new(right - left, up - down),
+            walk: heading.turn(Vec2::new(right - left, up - down)),
             presses: std::array::from_fn(|bit| Press {
                 held: input.has(bit),
                 just: went_down(bit),
@@ -326,6 +335,7 @@ mod tests {
             .init_resource::<Pointer>()
             .init_resource::<Mouse>()
             .init_resource::<Cursor>()
+            .init_resource::<Heading>()
             .init_resource::<Fingers>()
             .add_systems(Update, read_hands);
         let mut keyboard = app.world_mut().resource_mut::<ButtonInput<KeyCode>>();

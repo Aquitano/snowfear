@@ -1041,6 +1041,19 @@
    "heard": "A boot on the boards of the car, hollow underneath."
   },
   {
+   "sound": "StrangerFloorStep",
+   "name": "stranger_floor_step",
+   "files": [
+    "floor_step_1.flac",
+    "floor_step_2.flac",
+    "floor_step_3.flac",
+    "floor_step_4.flac"
+   ],
+   "loop": false,
+   "volume": 0.465,
+   "heard": "One of them walks aboard: the same boards, played lower and slower."
+  },
+  {
    "sound": {
     "Cue": "StepOut"
    },

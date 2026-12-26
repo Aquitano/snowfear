@@ -8,7 +8,7 @@ use crate::{
     body::{MUZZLE_AHEAD, muzzle, on_screen_by},
     controls::{Button, Controls},
     dread::Face,
-    effects::{Effects, Particle, Say, flash, speck, spray},
+    effects::{Effects, Met, Particle, Say, flash, speck, spray},
     fire::steam,
     ground::{Ground, Side},
     interact::{Action, Target},
@@ -240,6 +240,25 @@ pub struct Bullet {
 }
 
 impl Bullet {
+    /// Where it is, and how many tiles it has come.
+    pub fn flown(&self) -> (Vec2, f32) {
+        (self.at, self.gone)
+    }
+
+    /// How many bodies it can go through.
+    pub fn pierces(&self) -> u32 {
+        self.pierces
+    }
+
+    pub fn is_by(&self, who: usize) -> bool {
+        self.by == Some(who)
+    }
+
+    /// Which way it flies.
+    pub fn way(&self) -> Vec2 {
+        self.velocity.normalize_or(Vec2::X)
+    }
+
     /// How much of it is left after the way it has come, 0 to 1.
     fn force(&self) -> f32 {
         self.fades.map_or(1.0, |[full, faded]| {
@@ -317,6 +336,9 @@ fn spawn_bullet(
 
 /// Where something hits a wall and nobody.
 const SPARKS: Color = Color::srgb(1.0, 0.75, 0.4);
+const SPLINTERS: Color = Color::srgb_u8(156, 106, 67);
+/// What flies out of a body, for whoever stands right before it.
+const RED_BLOOD: Color = Color::srgb(0.47, 0.05, 0.07);
 
 pub const SWING_SECONDS: f32 = 0.38;
 const SWINGS_UNTIL: f32 = 0.2;
@@ -350,7 +372,7 @@ pub fn swing(
     mut strangers: Query<(&mut Stranger, &Pos)>,
     mut faces: Query<(&mut Face, &Pos)>,
     mut rich: Query<(Entity, &mut Rich, &Pos)>,
-    (items, mut panels): (Query<&Standing>, Query<&mut Panel>),
+    (items, mut panels, mut met): (Query<&Standing>, Query<&mut Panel>, MessageWriter<Met>),
 ) {
     let (mut player, pos, target) = player.into_inner();
     let is_able = player.swing == 0.0
@@ -442,6 +464,16 @@ pub fn swing(
             false => 1.05,
         };
         cues.write(By(Cue::Hit, pitch));
+        met.write(Met {
+            at: *at,
+            high: other.chest() * HEAD_OVER_CHEST,
+            way: push.normalize_or(facing),
+            force: if is_open || is_the_last { 1.7 } else { 1.0 },
+            color: RED_BLOOD,
+            by: Some(run.turn()),
+            is_alive: true,
+            is_over: is_the_last,
+        });
     }
     if let Some(tile) = wall_in_the_way.filter(|_| !has_hit) {
         let height = pos.height + 4.0;
@@ -454,6 +486,10 @@ pub fn swing(
             6,
         );
         cues.write(by(Cue::HitsIron));
+        met.write(Met {
+            force: 0.6,
+            ..Met::of_a_thing(Pos { tile, ..*pos }, facing, SPARKS, run.turn())
+        });
     }
     for (mut face, at) in &mut faces {
         // It leans against the glass, and the bar goes through that.
@@ -473,6 +509,7 @@ pub fn swing(
         &mut chance,
         &mut effects,
         &mut cues,
+        &mut met,
         &mut rich,
         side,
         from,
@@ -492,6 +529,8 @@ pub fn swing(
     {
         cues.write(by(Cue::HitsWood));
         effects.jolt(2.0);
+        let there = Pos::at(target.at, pos.height);
+        met.write(Met::of_a_thing(there, facing, SPLINTERS, run.turn()));
         if panel.strike() {
             commands.entity(entity).despawn();
             run.panels_gone += 1;
@@ -506,8 +545,9 @@ pub fn swing(
     if let Some(item) = item.filter(|item| may_break && item.kind != Kind::Stove) {
         cues.write(by(Cue::HitsWood));
         effects.jolt(2.0);
-        let splinters = Color::srgb_u8(156, 106, 67);
-        spray(&mut commands, &art, *pos, Layer::Train, splinters, 8);
+        spray(&mut commands, &art, *pos, Layer::Train, SPLINTERS, 8);
+        let there = Pos::at(target.at, pos.height);
+        met.write(Met::of_a_thing(there, facing, SPLINTERS, run.turn()));
         if item.fake {
             run.flush_out();
             cues.write(by(Cue::CopyRises));
@@ -528,6 +568,9 @@ pub fn swing(
         drop_loot(&mut commands, &art, &mut chance, loot, target.at, None);
     }
 }
+
+/// How much higher than its chest somebody can be hit.
+const HEAD_OVER_CHEST: f32 = 1.7 / 16.0;
 
 /// Black and red, as much as there is.
 pub fn bleed_out(commands: &mut Commands, art: &Art, at: Pos, layer: Layer, count: usize) {
@@ -754,7 +797,7 @@ pub fn fly_bullets(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut cues_there: MessageWriter<CueAt>,
+    (mut cues_there, mut met): (MessageWriter<CueAt>, MessageWriter<Met>),
     mut players: Query<(&mut Player, &Pos), Without<Bullet>>,
     mut bullets: Query<(Entity, &mut Bullet, &mut Pos, &Born), Without<Stranger>>,
     mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born)>,
@@ -830,6 +873,18 @@ pub fn fly_bullets(
                         false => is_heard.then_some(Cue::Flesh),
                     };
                     cues_there.write_batch(cue.map(|cue| cue.at(there.tile)));
+                    let is_over = other.health() <= 0.0;
+                    let force = (bullet.damage * force / 12.0).clamp(0.3, 1.4);
+                    met.write(Met {
+                        at: *there,
+                        high: other.chest() * HEAD_OVER_CHEST,
+                        way,
+                        force: if is_heard || is_over { force } else { 0.0 },
+                        color: RED_BLOOD,
+                        by: bullet.by,
+                        is_alive: true,
+                        is_over,
+                    });
                     if bullet.is_hot {
                         other.burns = 3.0;
                     }
@@ -862,6 +917,19 @@ pub fn fly_bullets(
                     ..*pos
                 };
                 spray(&mut commands, &art, there, Layer::NearSide, SPARKS, 4);
+                met.write(Met {
+                    force: 0.3,
+                    by: bullet.by,
+                    ..Met::of_a_thing(
+                        Pos {
+                            height: there.height - MUZZLE,
+                            ..there
+                        },
+                        way,
+                        SPARKS,
+                        0,
+                    )
+                });
                 if *quiet == 0.0 {
                     *quiet = RINGS_EVERY;
                     cues_there.write(Cue::HitsIron.at(bullet.at));

@@ -75,7 +75,7 @@ pub struct Player {
 
 #[derive(Clone, Copy, Debug)]
 pub struct Dash {
-    way: Vec2,
+    pub way: Vec2,
     left: f32,
 }
 
@@ -576,8 +576,7 @@ pub fn pose_player(
         },
         shift: back - Vec2::Y * lowered,
         color,
-        is_dead: run.me.fallen.is_some()
-            || matches!(run.ending, Some(Ending::Killed | Ending::Frozen)),
+        is_dead: run.is_down(),
         ..*stance
     };
     stance.set_if_neq(wanted);
