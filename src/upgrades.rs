@@ -5,7 +5,7 @@ use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     art::{
-        Art, Look, Planned,
+        Art, Look, Planned, RAIL_HEIGHT, TO_RAIL,
         models::FLOOR,
         upgrades::{AROUND, BENDS, TURNS},
     },
@@ -75,11 +75,17 @@ impl Upgrade {
     /// that no machine hides. The second shelves hang in the second car, as soon as it is won.
     pub fn place(self, level: u8) -> Pos {
         match (self, level) {
-            (Self::Wheels, _) => Pos::new(4.75, -2.81, 0.0),
+            // On the near rail.
+            (Self::Wheels, _) => Pos::new(2.0 + TO_RAIL / 16.0, -2.81, RAIL_HEIGHT),
             (Self::Armour, _) => Pos::new(0.0, WINDOWS[2], FLOOR),
             (Self::Shelves, 1) => Pos::new(0.0, WINDOWS[3], FLOOR),
             (Self::Shelves, _) => Pos::new(0.0, car_start(1) + WINDOWS[1], FLOOR),
         }
+    }
+
+    /// The wheels stand on the rail under the engine, but only somebody outside gets to them.
+    pub fn is_outside(self) -> bool {
+        self == Self::Wheels
     }
 
     /// How high over that place the pieces land.
