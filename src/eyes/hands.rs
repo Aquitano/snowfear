@@ -31,6 +31,7 @@ use crate::{
     feed::next_piece,
     furnish::What,
     interact::{Action, Target},
+    learn::Perk,
     loot::loot_look,
     player::Player,
     run::{Loot, Run},
@@ -330,6 +331,8 @@ impl Swing {
             self.sticks = (freeze as f32 * SECONDS).min(0.15);
         }
         self.since += dt;
+        // Somebody may keep the button down where they cannot strike.
+        let goes_on = goes_on && self.since < self.sticks + SWING_SECONDS + 0.1;
         self.stays += (f32::from(goes_on) - self.stays) * eased(16.0, dt);
     }
 
@@ -437,7 +440,7 @@ fn temper(gun: Gun) -> Temper {
 }
 
 /// In the left hand alone, while the right one has something else to do.
-const ASIDE: Hold = hold([12.0, -13.0, -4.0], [-16.0, 40.0, -24.0]);
+const ASIDE: Hold = hold([13.0, -14.5, -6.5], [4.0, 42.0, -24.0]);
 /// How far below the picture something goes when it is put away, and how it is turned then.
 const PUT_AWAY: ([f32; 3], [f32; 3]) = ([-2.0, -15.0, 2.0], [-6.0, -42.0, 14.0]);
 /// Seconds for that, and until the next thing is up.
@@ -943,10 +946,7 @@ impl OwnHands {
             |held: Hold| held.moved(at + Vec3::from(away) * down, turn + Vec3::from(bent) * down);
         let mut scene = Scene {
             pieces: Vec::with_capacity(6),
-            grasps: [
-                resting(-1.0, at),
-                self.free_hand(busy, sight, at, &mut Vec::new()),
-            ],
+            grasps: [resting(-1.0, at), resting(1.0, at)],
         };
         match self.load.unwrap_or(Load::Nothing) {
             Load::Gun(gun) => self.hold_the_gun(&mut scene, gun, sight, sinks),
@@ -993,7 +993,9 @@ impl OwnHands {
             let bar = self.swing.at().moved(at * 0.5, turn * 0.5).fine();
             scene.pieces.push((keys::BAR, Piece::Bar, bar));
             scene.grasps[1] = around_the_bar(bar);
-        } else if busy.is_some() && !matches!(self.load, Some(Load::Thing(_) | Load::Drawing)) {
+        } else if let Some(busy) = busy
+            && !matches!(self.load, Some(Load::Thing(_) | Load::Drawing))
+        {
             scene.grasps[1] = self.free_hand(busy, sight, at, &mut scene.pieces);
         }
         scene
@@ -1029,7 +1031,8 @@ impl OwnHands {
             (hand, brings) = (done.right, done.brings);
         } else if gun == Gun::Longarm {
             // The bolt goes back for the next round while the rules let it wait.
-            let waits = sight.gun().map_or(1.0, |held| 1.0 / held.marks().speed);
+            let quick = 0.75f32.powi(sight.run.count(Perk::Fingers) as i32);
+            let waits = sight.gun().map_or(1.0, |held| quick / held.marks().speed);
             let share = self.since_shot / waits;
             if (0.2..0.92).contains(&share) {
                 let (place, turned) = bolt(between(share, [0.24, 0.42, 0.58, 0.8]));
@@ -1093,14 +1096,11 @@ impl OwnHands {
     /// The right hand while it has put away what it usually holds.
     fn free_hand(
         &self,
-        busy: Option<Busy>,
+        busy: Busy,
         sight: &Sight,
         sways: Vec3,
         pieces: &mut Vec<(u8, Piece, Transform)>,
     ) -> Grasp {
-        let Some(busy) = busy else {
-            return resting(1.0, sways);
-        };
         let open = |held: Hold| Grasp {
             place: held.moved(sways, Vec3::ZERO).fine(),
             grip: Grip::Open,
