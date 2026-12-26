@@ -1,7 +1,7 @@
 //! Dropping things in, piece by piece: coal into the fire, wood and scrap into what is only drawn so
 //! far. A piece counts when it lands.
 
-use bevy::prelude::*;
+use bevy::{math::FloatOrd, prelude::*};
 
 use crate::{
     arms::Gun,
@@ -362,7 +362,7 @@ pub fn fly(
         .sort_by::<(&Pos, &Flying)>(|(a, x), (b, y)| by_place(a, b).then_with(|| x.by.cmp(&y.by)));
     for (entity, mut piece, mut pos) in in_order {
         if piece.lands == Lands::InTheHands
-            && let Some((who, hands)) = nearest_of(&players, piece.from.tile)
+            && let Some((who, hands)) = nearest_of(&run, &players, piece.from.tile)
         {
             run.turn_to(who);
             piece.to = Pos {
@@ -489,13 +489,21 @@ fn settle(commands: &mut Commands, art: &Art, loot: Loot, at: Pos) {
     ));
 }
 
-/// Whoever stands closest to a place.
-fn nearest_of(players: &Query<(&Player, &Pos), Without<Flying>>, to: Vec2) -> Option<(usize, Pos)> {
-    let people = players.iter().map(|(player, at)| (player.who, *at));
-    people.min_by(|(a, at_a), (b, at_b)| {
-        let away = |pos: &Pos| pos.tile.distance(to);
-        away(at_a).total_cmp(&away(at_b)).then(a.cmp(b))
-    })
+/// Whoever stands closest to a place. Rather somebody on their feet and aboard, but all of them can have
+/// gone outside or fallen while it was in the air.
+fn nearest_of(
+    run: &Run,
+    players: &Query<(&Player, &Pos), Without<Flying>>,
+    to: Vec2,
+) -> Option<(usize, Pos)> {
+    let is_down = |who| run.person(who).is_none_or(|it| it.fallen.is_some());
+    players
+        .iter()
+        .min_by_key(|(player, at)| {
+            let away = FloatOrd(at.tile.distance_squared(to));
+            (is_down(player.who), !player.aboard, away, player.who)
+        })
+        .map(|(player, at)| (player.who, *at))
 }
 
 /// Steps in which everything holds still after the last piece, before the bang. Any longer looks as if

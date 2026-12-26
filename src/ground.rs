@@ -255,8 +255,13 @@ impl Ground {
     pub fn is_walled_off(&self, from: Vec2, to: Vec2) -> bool {
         // Somebody who leans on a wall is a little further than this from the middle of the next tile.
         const BEHIND_A_WALL: f32 = 1.5;
+        from.distance(to) > BEHIND_A_WALL && self.is_covered(from, to)
+    }
+
+    /// The same for loot, which can lie right against the far side of a wall.
+    pub fn is_covered(&self, from: Vec2, to: Vec2) -> bool {
         let itself = Some(to.floor().as_ivec2());
-        from.distance(to) > BEHIND_A_WALL && self.meets_cover(from, to, itself).is_some()
+        self.meets_cover(from, to, itself).is_some()
     }
 
     /// Where somebody comes down who jumps over from this place along the train. Nobody lands on what

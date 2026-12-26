@@ -74,7 +74,7 @@ impl Placing {
 
     /// Takes something up that stands in the train already.
     pub fn lift(run: &mut Run, id: u32) -> Option<Self> {
-        let thing = run.belonging_mut(id)?;
+        let thing = run.belonging_mut(id).filter(|thing| !thing.is_lifted)?;
         thing.is_lifted = true;
         Some(Self {
             turned: thing.place.turned,
@@ -84,7 +84,8 @@ impl Placing {
 
     pub fn kind(self, run: &Run) -> Option<Kind> {
         match self.what {
-            What::Plan(kind) | What::Unpacked(kind) => Some(kind),
+            What::Plan(kind) => run.drawn(kind).is_none().then_some(kind),
+            What::Unpacked(kind) => run.unpacked.contains(&kind).then_some(kind),
             What::Lifted(id) => run.belonging(id).map(|thing| thing.kind),
         }
     }
@@ -422,12 +423,20 @@ pub fn furnish(
     let in_danger = strangers.iter().any(|stranger| stranger.aboard);
     let is_free = player.aboard && player.dazed == 0.0 && !in_danger && !menu.is_open();
     let goes_back = controls.of(Button::Hit).just || controls.pause;
-    let kind = placing.kind(&run).filter(|_| is_free && !goes_back);
-    let Some(kind) = kind else {
+    let kind = placing.kind(&run);
+    let Some(kind) = kind.filter(|_| is_free && !goes_back) else {
         put_back(&mut run, placing);
         player.placing = None;
         // The button that takes it back does not strike at anything as well.
         controls.spend(Button::Hit);
+        if kind.is_none() {
+            // And a click that was meant to put it down does not shoot.
+            controls.spend(Button::Fire);
+            controls.spend(Button::Use);
+            cues.write(by(Cue::MenuRefuse));
+            say.write(Say::new("Somebody else was faster."));
+            return;
+        }
         cues.write(by(Cue::Drop));
         if in_danger {
             say.write(Say::new("Not while something is in here."));
