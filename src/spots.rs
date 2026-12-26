@@ -368,10 +368,6 @@ pub struct Beam {
     since: f32,
 }
 
-/// Air in the beam, this share of the way down from the lamp.
-#[derive(Component)]
-pub struct InTheBeam(f32);
-
 pub const BEAM_CIRCLES: f32 = 8.0;
 const ROUND_IN: f32 = 40.0;
 /// So long after the train has arrived it comes by the platform.
@@ -432,33 +428,10 @@ pub fn light_the_yard(commands: &mut Commands, art: &Art, tower: Vec2, offset: f
         },
         Soft,
     ));
-    for part in 1..=BEAM_PARTS {
-        let share = part as f32 / (BEAM_PARTS + 1) as f32;
-        let (mut sprite, anchor) = art.sprite(Look::Puff(part % 3));
-        sprite.color = Color::srgba(1.9, 2.1, 2.2, 0.4 - 0.28 * share);
-        sprite.custom_size = Some((Vec2::new(46.0, 34.0) * (0.35 + share)).round());
-        commands.spawn((
-            crate::InRun,
-            AtStop,
-            InTheBeam(share),
-            on_the_ground(tower + Vec2::Y * offset, TOWER_LAMP * (1.0 - share)),
-            Layer::NearSide,
-            Nudge(6.0),
-            sprite,
-            anchor,
-        ));
-    }
 }
 
-const BEAM_PARTS: u8 = 7;
-
 /// Counts the seconds itself, so that it is at the same place on every computer.
-pub fn turn_the_light(
-    time: Res<Time>,
-    run: Res<Run>,
-    mut beams: Query<(&mut Beam, &mut Pos)>,
-    mut air: Query<(&InTheBeam, &mut Pos), Without<Beam>>,
-) {
+pub fn turn_the_light(time: Res<Time>, run: Res<Run>, mut beams: Query<(&mut Beam, &mut Pos)>) {
     let Ok((mut beam, mut at)) = beams.single_mut() else {
         return;
     };
@@ -466,11 +439,7 @@ pub fn turn_the_light(
         return;
     }
     beam.since += time.delta_secs();
-    let away = beam.away_from_the_tower();
-    at.tile = beam.tower + away;
-    for (part, mut at) in &mut air {
-        at.tile = beam.tower + LAMP_AT.lerp(away, part.0);
-    }
+    at.tile = beam.tower + beam.away_from_the_tower();
 }
 
 /// In front of the door of the car with the searchlight.
