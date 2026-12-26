@@ -15,6 +15,7 @@ use bevy::{
 use crate::{
     eyes::{EyeCamera, Eyes, Gaze, NEAR, follow},
     frost::frost_image,
+    ground::Ground,
     iso::{project, to_pixel, unproject},
     journey::Motion,
     lamps::{Figures, Lamps, MAX_FIGURES, MAX_LAMPS, choose_shades, gather_figures, gather_lamps},
@@ -22,6 +23,7 @@ use crate::{
     relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
     run::Run,
     sky::Sky,
+    stops::Stop,
     train::CARS,
 };
 
@@ -498,11 +500,23 @@ fn shine(
     figures: Res<Figures>,
     map: Res<ReliefMap>,
     eyes: Res<Eyes>,
-    (motion, gaze): (Res<Motion>, Res<Gaze>),
+    (motion, gaze, own, ground): (Res<Motion>, Res<Gaze>, Res<Own>, Res<Ground>),
     camera: Single<&Transform, With<WorldCamera>>,
     deep_camera: Single<(&Transform, &Projection), (With<EyeCamera>, Without<WorldCamera>)>,
     mut materials: ResMut<Assets<LightMaterial>>,
+    mut used_to_the_dark: Local<f32>,
 ) {
+    /// Seconds until one sees in a house what there is.
+    const GETS_USED: f32 = 0.7;
+    // The gallery of the pit is as dark as it is meant to be, and a house of glass is not.
+    let is_dim = ground
+        .stop
+        .is_some_and(|stop| !matches!(stop, Stop::Pit | Stop::Glasshouse))
+        && !own.player.aboard
+        && ground.indoors.contains(&own.tile.floor().as_ivec2());
+    let step = time.delta_secs() / GETS_USED;
+    let wanted = if is_dim { 1.0 } else { 0.0 };
+    *used_to_the_dark += (wanted - *used_to_the_dark).clamp(-step, step);
     let Some((_, material)) = materials.iter_mut().next() else {
         return;
     };
@@ -540,7 +554,7 @@ fn shine(
         // The land ends not much farther out, and a storm swallows it long before.
         let ends =
             Vec2::new(210.0, 610.0).lerp(Vec2::new(40.0, 260.0), motion.storm) + gaze.away * 16.0;
-        lighting.eye = (turned(place.translation) * 16.0).extend(1.0);
+        lighting.eye = (turned(place.translation) * 16.0).extend(1.0 + *used_to_the_dark);
         lighting.ahead = turned(*place.forward()).extend(ends.x);
         lighting.aside = (turned(*place.right()) * half * lens.aspect_ratio).extend(ends.y);
         lighting.above = (turned(*place.up()) * half).extend((fill.y * 3.0).min(1.0));

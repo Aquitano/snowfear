@@ -970,8 +970,19 @@ fn speck(
         false if size.x > size.y => Vec3::new(size.x, size.y * 0.6, size.y * 0.6),
         false => Vec3::new(size.x, size.y, size.x),
     };
-    let is_hot = color.red.max(color.green).max(color.blue) > 1.0;
+    // Whatever is brighter than white has been cut off on its way here, see `squeezed`. What is left of the red of
+    // an ember is yellow, so it gets its colour back.
+    let is_ember = color.red >= 1.0 && color.blue < 0.4;
+    let is_hot = is_ember || color.red.max(color.green).max(color.blue) > 1.0;
     let kind = if is_hot { Kind::Glows } else { Kind::Thing };
+    let color = match is_ember {
+        true => LinearRgba {
+            green: color.green * color.green * 0.42,
+            blue: color.blue * 0.4,
+            ..color
+        },
+        false => color,
+    };
     let place = Transform::from_translation(at).with_scale(scale);
     (&shapes.cube, place, Coat::new(color, kind))
 }

@@ -104,14 +104,18 @@ fn cloud(seen: Seen, left: f32) -> vec2<f32> {
     // Where the look comes closest to its middle, across and up.
     let nearest = eye - ray * dot(eye, ray);
     let square = 0.05 / seen.half;
-    let across = dot(nearest, view.world_from_view[0].xyz);
-    let up = dot(nearest, view.world_from_view[1].xyz);
-    let at = (floor(vec2<f32>(across, up) / square) + 0.5) * square;
+    // Seen from here, and not along the picture, or it would be drawn out at its sides.
+    let towards = normalize(eye);
+    let right = normalize(vec3<f32>(towards.z, 0.0001, -towards.x));
+    let up = cross(towards, right);
+    let at = (floor(vec2<f32>(dot(nearest, right), dot(nearest, up)) / square) + 0.5) * square;
     let start = dot(seen.middle, vec3<f32>(3.1, 1.7, 2.3));
     let rolls = drift(vec3<f32>(at * vec2<f32>(1.6, 2.2) + start, globals.time * 0.7)) * 0.62 + drift(vec3<f32>(at * vec2<f32>(4.0, 5.2) - start, globals.time * 1.1)) * 0.38;
     // It would only be in the way right before the eyes.
     let gone = 1.0 - left * smoothstep(1.0, 3.2, length(view.world_position - seen.middle));
-    let there = 1.0 - dot(at, at) + (rolls - 0.5) * 1.7 - gone * 1.3;
+    let thick = 1.0 - dot(at, at) + (rolls - 0.5) * 1.7 - gone * 1.3;
+    // The ball it is painted on has corners. Nothing may reach as far as them, or one would see them.
+    let there = min(thick, (0.74 - dot(nearest, nearest)) * 1.6);
     // Lit from above, in three tones.
     let light = floor((0.5 + at.y * 0.45 + (rolls - 0.5) * 1.1) * 3.0) / 2.0;
     return vec2<f32>(there, 0.66 + 0.4 * clamp(light, 0.0, 1.0));
