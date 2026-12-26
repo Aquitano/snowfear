@@ -172,7 +172,7 @@ After the third stop something always gets in, and later about one time in three
 
 ## The station
 
-From the fourth stop on the page of routes has a third way, once in a round, drawn in by hand: Object 9. It stays there until somebody takes it.
+From the fourth stop on the page of routes has a third way, once in a round, drawn in by hand: the Nuclear facility. It stays there until somebody takes it.
 
 1. The gate has no wheel. The man who took it off lies in the hut beside the platform, and his trail leads back to the gate.
 2. Inside it is warm, 1 to 13 warmth a second, the deeper the more. A counter ticks, and faster near the core.
