@@ -67,7 +67,8 @@ pub fn look_after_own(
     };
     if let Some((watched, pos, ..)) = watched {
         (now.player.aboard, now.player.stride) = (watched.aboard, watched.stride);
-        (now.tile, now.exposure, now.target) = (pos.tile, default(), default());
+        (now.tile, now.height) = (pos.tile, pos.height);
+        (now.exposure, now.target) = (default(), default());
     }
     now.on_deck = ground.side(now.player.aboard) == Side::Deck;
     *own = now;
