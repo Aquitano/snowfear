@@ -1643,12 +1643,15 @@ fn the_closest_friend_who_can_carry_the_loot_gets_it() {
 fn the_nearer_player_cannot_pull_loot_through_a_thin_wall() {
     let mut pair = Group::playing();
     pair.clear_the_deck();
-    pair.put(0, Vec2::new(5.7, 7.5), 0.0, false);
+    pair.put(0, Vec2::new(5.95, 7.5), 0.0, false);
     pair.put(1, Vec2::new(9.4, 7.5), 0.0, false);
     pair.on_all(|world| {
         world.resource_mut::<Run>().journey = Journey::Docked(Stop::Post);
         let mut ground = world.resource_mut::<crate::ground::Ground>();
         let wall = IVec2::new(6, 7);
+        ground
+            .slim
+            .insert(wall, vec![Rect::new(6.25, 7.0, 6.75, 8.0)]);
         ground.cover.insert(wall);
         ground.outside_blocked.insert(wall);
         crate::loot::lay_down(

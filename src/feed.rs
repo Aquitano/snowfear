@@ -262,10 +262,11 @@ pub fn feed(
         Mouth::Socket(Socket::Upgrade(upgrade, _)) => upgrade.takes_at(),
         Mouth::Socket(_) => 8.0,
     };
-    let floor = match target.at.x < TRAIN_WIDTH {
-        true => FLOOR,
-        false => 0.0,
+    let is_outside = match mouth {
+        Mouth::Socket(Socket::Upgrade(upgrade, _)) => upgrade.is_outside(),
+        _ => target.at.x >= TRAIN_WIDTH,
     };
+    let floor = if is_outside { 0.0 } else { FLOOR };
     let to = match mouth {
         Mouth::Fire => at + Vec2::new(0.0, 0.5),
         _ => at,
@@ -641,9 +642,13 @@ pub fn finish(
         ring(&mut commands, &art, at, Layer::Train, dust, 3.4);
         spray(&mut commands, &art, at, Layer::Train, warm, 44);
         flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 380.0, 4.2, 0.7);
-        let (beside, side) = match at.tile.x < TRAIN_WIDTH {
-            true => (at.tile.x.clamp(0.8, TRAIN_WIDTH - 0.8), Side::Train),
-            false => (at.tile.x + 0.8, Side::Snow),
+        let is_outside = match socket {
+            Socket::Upgrade(upgrade, _) => upgrade.is_outside(),
+            _ => at.tile.x >= TRAIN_WIDTH,
+        };
+        let (beside, side) = match is_outside {
+            false => (at.tile.x.clamp(0.8, TRAIN_WIDTH - 0.8), Side::Train),
+            true => (at.tile.x.max(TRAIN_WIDTH) + 0.8, Side::Snow),
         };
         let beside = Vec2::new(beside, at.tile.y);
         drop_embers(&mut commands, &art, &mut chance, embers, beside, side);

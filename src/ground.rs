@@ -54,6 +54,8 @@ pub struct Deck {
 pub struct Ground {
     pub aboard_blocked: HashSet<IVec2>,
     pub outside_blocked: HashSet<IVec2>,
+    /// What really stands on a blocked tile outside, where that is less than all of it.
+    pub slim: HashMap<IVec2, Vec<Rect>>,
     /// Tiles of the stop with a floor and walls around them.
     pub indoors: HashSet<IVec2>,
     /// Tiles that only bear somebody who carries little.
@@ -143,6 +145,7 @@ impl Ground {
 
     pub fn unblock(&mut self, cell: IVec2) {
         self.outside_blocked.remove(&cell);
+        self.slim.remove(&cell);
         self.cover.remove(&cell);
     }
 
@@ -286,6 +289,43 @@ impl Ground {
             .all(|cell| self.is_open(cell, aboard))
     }
 
+    /// Whether something keeps a body from moving its leading edge this far along one axis.
+    fn stops(&self, from: Vec2, axis: usize, step: f32, aboard: bool) -> bool {
+        let across = 1 - axis;
+        let edge = from[axis] + step + BODY.copysign(step);
+        let (low, high) = (from[across] - BODY, from[across] + BODY);
+        // Furniture can return under somebody's feet. Only what the centre has not reached yet is in
+        // the way, so there is always a way out, but none into the next thing.
+        let is_in_the_way = |solid: Rect| {
+            let is_beside = high >= solid.min[across] && low < solid.max[across];
+            is_beside
+                && if step > 0.0 {
+                    from[axis] < solid.min[axis] && edge >= solid.min[axis]
+                } else {
+                    from[axis] >= solid.max[axis] && edge < solid.max[axis]
+                }
+        };
+        let (first, last) = (from[axis].min(edge).floor(), from[axis].max(edge).floor());
+        (low.floor() as i32..=high.floor() as i32).any(|beside| {
+            (first as i32..=last as i32).any(|along| {
+                let mut cell = IVec2::splat(beside);
+                cell[axis] = along;
+                if self.is_open(cell, aboard) {
+                    return false;
+                }
+                let slim = self.slim.get(&cell);
+                let slim = slim.filter(|_| self.side(aboard) == Side::Snow);
+                match slim {
+                    Some(solids) => solids.iter().any(|solid| is_in_the_way(*solid)),
+                    None => {
+                        let corner = cell.as_vec2();
+                        is_in_the_way(Rect::from_corners(corner, corner + 1.0))
+                    }
+                }
+            })
+        })
+    }
+
     /// Moves a body and lets it slide along whatever is in the way.
     pub fn slide(&self, from: Vec2, step: Vec2, aboard: bool) -> Vec2 {
         // The leading edge can reach at most one tile beyond the current centre.
@@ -297,27 +337,46 @@ impl Ground {
         let mut at = from;
         for _ in 0..steps {
             for axis in 0..2 {
-                if step[axis] == 0.0 {
-                    continue;
-                }
-                let mut next = at;
-                next[axis] += step[axis];
-                // Furniture can return under somebody's feet. Only the leading edge
-                // needs room to leave, and it must never enter another blocked tile.
-                let mut edge = next;
-                edge[axis] += BODY.copysign(step[axis]);
-                let can_move = edge[axis].floor() == at[axis].floor()
-                    || [-BODY, BODY].into_iter().all(|offset| {
-                        let mut corner = edge;
-                        corner[1 - axis] += offset;
-                        self.is_open(corner.floor().as_ivec2(), aboard)
-                    });
-                if can_move {
-                    at = next;
+                if step[axis] != 0.0 && !self.stops(at, axis, step[axis], aboard) {
+                    at[axis] += step[axis];
                 }
             }
         }
         at
+    }
+
+    /// A step of somebody who walks. Along a wall they keep their speed, and where only a shoulder
+    /// catches on a corner they step aside and go on.
+    pub fn walk(&self, from: Vec2, step: Vec2, aboard: bool) -> Vec2 {
+        /// How far somebody steps aside, in tiles.
+        const ASIDE: f32 = 0.42;
+        const LOOKS_EVERY: f32 = 0.06;
+        let at = self.slide(from, step, aboard);
+        let length = step.length();
+        let is_held = |axis: usize| step[axis] != 0.0 && at[axis] == from[axis];
+        let axis = match [is_held(0), is_held(1)] {
+            [true, false] => 0,
+            [false, true] => 1,
+            _ => return at,
+        };
+        let across = 1 - axis;
+        if step[across] != 0.0 {
+            let mut rest = Vec2::ZERO;
+            rest[across] = (length - step[across].abs()).copysign(step[across]);
+            return self.slide(at, rest, aboard);
+        }
+        // Whoever pushes with both sides against something wants to stay there.
+        let ways = (1..=(ASIDE / LOOKS_EVERY) as i32).flat_map(|far| [far, -far]);
+        let way = ways.map(|far| far as f32 * LOOKS_EVERY).find(|far| {
+            let mut aside = Vec2::ZERO;
+            aside[across] = *far;
+            let beside = self.slide(from, aside, aboard);
+            // Far enough past the corner that it is a way and not a dent.
+            beside == from + aside && !self.stops(beside, axis, BODY.copysign(step[axis]), aboard)
+        });
+        let mut aside = Vec2::ZERO;
+        aside[across] = way.map_or(0.0, |far| far.clamp(-length, length));
+        self.slide(from, aside, aboard)
     }
 
     /// The next tile centre on the shortest way to `to`.
@@ -471,6 +530,33 @@ mod tests {
         );
         ground.aboard_blocked.remove(&IVec2::new(2, 2));
         assert_eq!(ground.slide(beside, Vec2::X, true), beside);
+    }
+
+    /// Walks for a second and a half with the same keys down.
+    fn walk_on(ground: &Ground, from: Vec2, way: Vec2, aboard: bool) -> Vec2 {
+        let step = way.normalize() * 3.75 / 60.0;
+        (0..90).fold(from, |at, _| ground.walk(at, step, aboard))
+    }
+
+    #[test]
+    fn a_shoulder_does_not_catch_on_a_corner_but_a_wall_still_holds() {
+        let mut ground = Ground::default();
+        ground.aboard_blocked.insert(IVec2::new(1, 4));
+        for x in [0.75, 2.25] {
+            let end = walk_on(&ground, Vec2::new(x, 2.5), Vec2::Y, true);
+            assert!(end.y > 6.0, "caught at {end}");
+        }
+        let middle = Vec2::new(1.5, 2.5);
+        let end = walk_on(&ground, middle, Vec2::Y, true);
+        assert!(end.x == middle.x && end.y < 4.0, "{end}");
+    }
+
+    #[test]
+    fn nobody_gets_slower_along_a_wall() {
+        let ground = Ground::default();
+        let from = Vec2::new(3.7, 6.0);
+        let end = walk_on(&ground, from, Vec2::new(1.0, -1.0), true);
+        assert!(from.y - end.y > 5.5, "{end}");
     }
 
     #[test]
