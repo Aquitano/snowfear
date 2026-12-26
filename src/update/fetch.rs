@@ -190,6 +190,7 @@ fn bytes_of(hex: &str) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(target_os = "linux")]
     use std::process::Command;
 
     use ring::signature::{Ed25519KeyPair, KeyPair};

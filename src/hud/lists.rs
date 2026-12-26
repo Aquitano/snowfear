@@ -42,9 +42,12 @@ pub enum Word {
     Update,
 }
 
-/// How much of the newer version is here.
+/// How much of the newer version is here, or the empty bar behind that.
 #[derive(Component)]
-pub struct Progress;
+pub enum Progress {
+    Whole,
+    Here,
+}
 
 /// One of the bars that show how loud it is, the lowest first.
 #[derive(Component)]
@@ -86,7 +89,7 @@ pub fn show_lists(
     pages: Query<Entity, With<ListPage>>,
     mut picks: Query<(&Pick, &mut Plate)>,
     mut words: Query<(&Word, &mut Text, &mut TextColor, &mut Node)>,
-    mut progress: Query<&mut Node, (With<Progress>, Without<Word>)>,
+    mut progress: Query<(&Progress, &mut Node), Without<Word>>,
     mut bars: Query<(&Loud, &mut BackgroundColor)>,
     mut shown: Local<Option<(MenuKind, &'static [Choice])>>,
 ) {
@@ -112,12 +115,14 @@ pub fn show_lists(
         .offer()
         .map(|version| format!("Update to {version}"));
     let update = updater.news();
-    for mut node in &mut progress {
-        let share = updater.share().unwrap_or(0.0);
+    let share = updater.share();
+    for (part, mut node) in &mut progress {
         // Whole pixels, like everything else on the page.
-        let width = px((share * PROGRESS_WIDTH).round());
-        if node.width != width {
-            node.width = width;
+        let width = px((share.unwrap_or(0.0) * PROGRESS_WIDTH).round());
+        match part {
+            Progress::Whole => show(&mut node, share.is_some()),
+            Progress::Here if node.width != width => node.width = width,
+            Progress::Here => {}
         }
     }
     for (word, mut text, mut color, mut node) in &mut words {
@@ -315,6 +320,7 @@ fn spawn_progress(page: &mut ChildSpawnerCommands, font: &Font) {
         },
     ));
     page.spawn((
+        Progress::Whole,
         BackgroundColor(DIM.with_alpha(0.3)),
         Node {
             width: px(PROGRESS_WIDTH),
@@ -323,7 +329,7 @@ fn spawn_progress(page: &mut ChildSpawnerCommands, font: &Font) {
         },
     ))
     .with_child((
-        Progress,
+        Progress::Here,
         BackgroundColor(ACCENT),
         Node {
             width: px(0),
