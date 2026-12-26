@@ -14,7 +14,7 @@ use std::{
 
 use tokio::sync::mpsc::{Receiver, UnboundedSender};
 
-use crate::{controls::Deeds, legacy::Legacy, run::SEATS};
+use crate::{controls::Deeds, legacy::Legacy, run::SEATS, update::Version};
 
 /// Steps until a key counts, at most.
 pub const LONGEST_DELAY: u32 = 15;
@@ -67,7 +67,8 @@ impl Why {
 /// still be some of the last one on the way when the next one begins.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Note {
-    Build(u64),
+    /// The number of the rules, and the version if it is a release.
+    Build(u64, Option<Version>),
     Ping,
     Pong,
     /// A round is running. They come in when it is over. The host says it every second, and whoever is

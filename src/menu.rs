@@ -36,6 +36,8 @@ pub enum MenuKind {
     Call,
     /// The other one is here.
     Together,
+    /// A newer version is on its way.
+    Update,
     Routes,
     /// Three cards, one of them stays.
     Learn,
@@ -255,6 +257,7 @@ impl MenuKind {
         match self {
             MenuKind::Title => "SNOWFEAR",
             MenuKind::Friend | MenuKind::Call | MenuKind::Together => "WITH FRIENDS",
+            MenuKind::Update => "UPDATE",
             MenuKind::Routes => "ROUTE",
             MenuKind::Learn => "YOU LEARN",
             MenuKind::Pack => "PACK",

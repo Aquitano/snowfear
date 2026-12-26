@@ -834,6 +834,25 @@ fn play_at_random(seed: u64) -> Seen {
     random.seen
 }
 
+/// Its title page has a row that the others know nothing of, and they count the same rows as it does.
+#[test]
+fn a_newer_version_for_one_of_them_keeps_nobody_from_beginning() {
+    let mut pair = Group::apart(5, [SMOOTH; 2].map(computer).into());
+    pair.computers[0].insert_resource(crate::update::Updater::offering("9.0.0"));
+    pair.wait(0.2);
+    pair.join(1, 0, way_for(4));
+    pair.wait(0.5);
+    assert!(pair.are_together());
+    // Up from the first row is the last one, on both computers.
+    pair.tap(0, KeyCode::KeyW);
+    pair.tap(0, KeyCode::Enter);
+    assert_eq!(pair.page(0), Some(MenuKind::Title), "the row is gone");
+    pair.tap(0, KeyCode::KeyS);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(0.2);
+    assert_eq!(pair.screen(), Screen::Playing);
+}
+
 /// The heart of playing together. Each computer knows only its own keys and mouse, they draw at
 /// different speeds, the notes are late, and one of them has played alone before.
 #[test]
