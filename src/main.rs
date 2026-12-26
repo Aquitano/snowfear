@@ -108,8 +108,13 @@ fn main() {
     }
     let mut app = App::new();
     #[cfg(not(target_arch = "wasm32"))]
-    app.add_systems(Startup, update::wake_up)
-        .add_systems(Update, update::keep_up.after(steps::run_steps));
+    app.add_systems(Startup, update::wake_up).add_systems(
+        Update,
+        (
+            update::keep_up.after(steps::run_steps),
+            update::tidy_up.run_if(in_state(Screen::Title)),
+        ),
+    );
     app.add_plugins(
         DefaultPlugins
             .set(ImagePlugin::default_nearest())

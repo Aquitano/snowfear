@@ -55,15 +55,38 @@ Run this on Linux, in this repository. The `openssl` of a Mac may not know this 
    gh secret set RELEASES_TOKEN --repo Aquitano/snowfear
    ```
 
-   When it runs out, the job `offer` fails and you get a mail. Make a new one, set it, and run the failed job again.
+   When it runs out, the job `offer` fails and you get a mail. Make a new one, set it, and run the failed job again. That works as long as no newer version is out. If one is, the job stops, because the latest version must never become an older one. Then you need nothing more, since your friends get the newer one.
+
+If you push several tags at once, the jobs `offer` wait for each other. GitHub lets only one of them wait and cancels the others. If that hits the newest version, run its job again.
+
+4. Better, if your plan allows it: keep both secrets where only a tag can use them. Then no workflow on a branch can read them. For a private repository GitHub offers this with Pro, Team and Enterprise, but not with Free. Do this before the first release, because every tag is built with the workflow of its own commit, and an old one without the line below would find no secrets. Use it instead of the two `gh secret set` above, or delete those secrets afterwards.
+
+   ```sh
+   R=repos/Aquitano/snowfear/environments/updates
+   gh api -X PUT "$R" --input - <<< '{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true}}'
+   gh api -X POST "$R/deployment-branch-policies" -f name='v*' -f type=tag
+   gh secret set UPDATE_KEY --env updates --repo Aquitano/snowfear < ~/snowfear-update-key.pem
+   gh secret set RELEASES_TOKEN --env updates --repo Aquitano/snowfear
+   ```
+
+   Then add the line `environment: updates` to the job `offer` in `.github/workflows/desktop.yml`, below `needs: release`. If one of the first two commands fails, your plan does not have it, and you leave the secrets where they are.
 
 ## If a release is bad
 
-1. Take it away, so nobody else gets it. The one before it is the latest again.
+1. Take it away, so nobody else gets it. Then look which one GitHub calls the latest now. It has to be the one before.
 
    ```sh
    gh release delete v0.4.1 --repo Aquitano/snowfear-releases --cleanup-tag --yes
+   gh release view --repo Aquitano/snowfear-releases --json tagName --jq .tagName
    ```
+
+   If it names another one, say which it is:
+
+   ```sh
+   gh release edit v0.4.0 --repo Aquitano/snowfear-releases --latest
+   ```
+
+   Do not run the job `offer` of the bad version again. It would publish it once more.
 
 2. Whoever has it already needs a higher number. Either repair it and release `v0.4.2`, or give the last good one a new number. That builds the old code again:
 
@@ -73,7 +96,7 @@ Run this on Linux, in this repository. The `openssl` of a Mac may not know this 
 
    This works back to the first version that can update itself.
 
-A new version that does not start at all is never put in place, because the old one tries it first. If one starts but breaks before the title page, your friends have to load the good one by hand from the addresses above.
+A new version that does not start at all is never put in place, because the old one tries it first. If one starts but breaks before its title page has been there for 10 seconds, the old game is still in a folder beside the new one that begins with `.snowfear-update-`. On Windows it is called `old.exe`: delete `Snowfear.exe`, move `old.exe` out of the folder and call it `Snowfear.exe`. On a Mac `Snowfear.app` in the folder is the old one. Your friends can also load the good one by hand from the addresses above.
 
 If the key is lost or stolen: make a new one as in step 2 and release. The games out there only know the old key, so your friends have to load that one version by hand.
 
@@ -86,11 +109,12 @@ Only a real Windows PC and a real Mac can show this. After the setup:
 3. Is "Update to 0.4.1" there? On the Mac, press it once while the game is still in Downloads: it should ask you to move it to Applications. Move it there with the Finder and go on.
 4. Set the sound to low, play a round and give up, so that the game has something to remember. It forgets both when it is closed, as it always has, but not when it updates itself.
 5. Press it. Does the bar run, does the window close, and does 0.4.1 open by itself? Does the title page still know your last round, and is the sound still low?
-6. Look at the folder of the game: a few seconds later there is nothing beside it that begins with `.snowfear-update` (on a Mac, Shift+Command+. shows hidden files).
+6. Look at the folder of the game: half a minute on the title page later there is nothing beside it that begins with `.snowfear-update` (on a Mac, Shift+Command+. shows hidden files).
 7. Start the update once more on another computer and pull out the network in the middle. The game should say that the download broke off, and the old one should still start.
-8. Let 0.4.0 and 0.4.1 call each other. Does each read who has to update?
+8. On Windows, open the game once by a double click inside the zip file, without unpacking it, and press the row. It should ask you to unpack it first.
+9. Let 0.4.0 and 0.4.1 call each other. Does each read who has to update?
 
-Look out for two things that nobody could try here. Windows Defender may look at the new program for some seconds before it starts. A Mac may ask whether Snowfear may change apps (System Settings, Privacy & Security, App Management). If it does, allow it and press the row again.
+Look out for two things that nobody could try here. Windows Defender may hold on to the new program for some seconds. The game tries again for 5 seconds and otherwise stays the old one. A Mac may ask whether Snowfear may change apps (System Settings, Privacy & Security, App Management). If it does, allow it and press the row again.
 
 ## How it works
 
@@ -98,6 +122,6 @@ Look out for two things that nobody could try here. Windows Defender may look at
 
 - The file is `{"signed": "...", "signature": "..."}`. The text in `signed` has the version, the number of the build, and address, size and SHA-256 for each system. The signature is Ed25519, and the game checks it before it reads anything else.
 - Every address has to be https. The game sends its version and nothing about the player. GitHub sees the internet address of the player, as with any download.
-- The zip stays in memory until all of it is there and right. Then it is unpacked beside the game, and the game asks the new one for its version. Only then do the two change places: on a Mac the whole bundle in one step, on Windows by moving the old program aside first. The old one goes away at the next start.
+- The zip stays in memory until all of it is there and right. Then it is unpacked beside the game, and the game asks the new one for its version. Only then do the two change places: on a Mac the whole bundle in one step, on Windows by moving the old program aside first. The old one goes away once the new one has shown its title page for 10 seconds.
 - It all happens while the page about it is open. ESC stops it.
 - Versions that call each other send their number in bytes that older ones read over (`Note::Build` in `src/link/tunnel.rs`).

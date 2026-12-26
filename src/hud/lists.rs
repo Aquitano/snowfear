@@ -314,6 +314,8 @@ fn spawn_progress(page: &mut ChildSpawnerCommands, font: &Font) {
     page.spawn((
         Word::Update,
         lettering(font, "", 1.0, TEXT),
+        // It may name a long path.
+        TextLayout::linebreak(LineBreak::WordOrCharacter),
         Node {
             max_width: px(PROGRESS_WIDTH),
             ..default()

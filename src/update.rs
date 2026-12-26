@@ -34,7 +34,10 @@ impl Version {
     }
 
     pub fn read(text: &str) -> Option<Self> {
-        let mut numbers = text.split('.').map(|number| number.parse().ok());
+        let is_number = |it: &&str| it.bytes().all(|byte| byte.is_ascii_digit());
+        let mut numbers = text
+            .split('.')
+            .map(|it| Some(it).filter(is_number)?.parse().ok());
         let mut next = || numbers.next().flatten();
         let version = Self([next()?, next()?, next()?]);
         numbers.next().is_none().then_some(version)
@@ -85,7 +88,7 @@ pub struct Updater {
 
 /// Goes on in the background until the page is closed.
 #[cfg(not(target_arch = "wasm32"))]
-type Load = oneshot::Receiver<Result<place::Unpacked, String>>;
+type Load = oneshot::Receiver<Result<place::Replaced, String>>;
 
 /// Somebody with a newer version was on the line, so there is one.
 static HAS_MET_A_NEWER_ONE: AtomicBool = AtomicBool::new(false);
@@ -151,10 +154,12 @@ impl Updater {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-pub use desktop::{keep_up, say_version, wake_up};
+pub use desktop::{keep_up, say_version, tidy_up, wake_up};
 
 #[cfg(not(target_arch = "wasm32"))]
 mod desktop {
+    use std::time::Duration;
+
     use super::*;
     use crate::{
         menu::{Menu, MenuKind},
@@ -175,12 +180,26 @@ mod desktop {
 
     pub fn wake_up(mut updater: ResMut<Updater>) {
         if Version::here().is_some() {
-            std::thread::spawn(place::clean_up);
             updater.asks = fetch::ask();
         }
     }
 
-    /// The game is replaced only while the page about it is open, so never in a round.
+    /// Takes the version before this one away, but only once this one has shown its title page for a
+    /// while. If it breaks before that, the old one is still there.
+    pub fn tidy_up(time: Res<Time<Real>>, mut shown_for: Local<Duration>) {
+        const LONG_ENOUGH: Duration = Duration::from_secs(10);
+        if *shown_for >= LONG_ENOUGH {
+            return;
+        }
+        // A long halt is no time in which anything was shown.
+        *shown_for += time.delta().min(Duration::from_millis(100));
+        if *shown_for >= LONG_ENOUGH && Version::here().is_some() {
+            std::thread::spawn(place::clean_up);
+        }
+    }
+
+    /// The new version starts only while the page about it is open, so never in a round. Whoever leaves
+    /// the page just as it gets to its place finds it there the next time they open the game.
     pub fn keep_up(
         mut updater: ResMut<Updater>,
         menu: Res<Menu>,
@@ -220,7 +239,7 @@ mod desktop {
             ("SNOWFEAR_LEGACY", legacy.write()),
             ("SNOWFEAR_SOUND", volume.now.name().into()),
         ];
-        updater.news = match ended.and_then(|new| new.take_over(memory)) {
+        updater.news = match ended.and_then(|new| new.start(memory)) {
             Ok(()) => {
                 exit.write(AppExit::Success);
                 "Starting it ...".into()
@@ -239,7 +258,17 @@ mod tests {
         let read = |text| Version::read(text);
         assert!(read("0.10.0") > read("0.9.9") && read("1.0.0") > read("0.255.255"));
         assert_eq!(read("0.4.1").unwrap().to_string(), "0.4.1");
-        for nonsense in ["", "1", "1.2", "1.2.3.4", "1.2.x", "0.4.1-try", "0.256.0"] {
+        for nonsense in [
+            "",
+            "1",
+            "1.2",
+            "1.2.3.4",
+            "1.2.x",
+            "+1.2.3",
+            " 1.2.3",
+            "0.4.1-try",
+            "0.256.0",
+        ] {
             assert_eq!(read(nonsense), None, "{nonsense}");
         }
         for version in [read("0.4.1"), None] {

@@ -34,7 +34,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { save-if: "${{ github.ref_type == 'branch' }}" }
       - run: cargo build --release --locked
       - name: Pack for Windows
@@ -106,6 +106,8 @@ jobs:
   offer:
     needs: release
     runs-on: ubuntu-latest
+    # One after the other, so that each sees what the one before has published.
+    concurrency: { group: offer, cancel-in-progress: false }
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
@@ -114,14 +116,19 @@ jobs:
       - uses: actions/download-artifact@v8
         with: { pattern: "{windows,mac}", merge-multiple: true, path: out }
       - name: Offer it to the friends
+        shell: bash
         env:
           RELEASES: Aquitano/snowfear-releases
           GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           UPDATE_KEY: ${{ secrets.UPDATE_KEY }}
         run: |
-          if [ -z "$GH_TOKEN" ] || [ -z "$UPDATE_KEY" ]; then
+          if [ -z "$GH_TOKEN" ] && [ -z "$UPDATE_KEY" ]; then
             echo "::notice::Not offered as an update, because the secrets are not set up: docs/updates.md"
             exit
+          fi
+          if [ -z "$GH_TOKEN" ] || [ -z "$UPDATE_KEY" ]; then
+            echo "::error::One of the secrets RELEASES_TOKEN and UPDATE_KEY is missing: docs/updates.md"
+            exit 1
           fi
           # Both games have to be the same, or those who play together could not.
           diff version-windows.txt version-mac.txt
@@ -129,6 +136,13 @@ jobs:
           if [ "$version" = none ]; then
             echo "::notice::Not offered as an update, because $GITHUB_REF_NAME is not like v1.2.3"
             exit
+          fi
+          # The latest one must never become an older one, for example when this job runs again.
+          highest=$(gh release list --repo "$RELEASES" --exclude-drafts --limit 1000 --json tagName \
+            --jq '.[].tagName' | sed 's/^v//' | sort -V | tail -n 1)
+          if [ -n "$highest" ] && [ "$(printf '%s\n' "$highest" "$version" | sort -V | tail -n 1)" = "$highest" ]; then
+            echo "::error::Not offered, because $highest is out already and $version is not newer"
+            exit 1
           fi
           .github/offer.sh "$version" "$build" out "https://github.com/$RELEASES/releases/download/v$version"
           gh release create "v$version" out/* --repo "$RELEASES" --latest \

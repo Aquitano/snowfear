@@ -19,7 +19,10 @@ use ring::{
 use serde::Deserialize;
 use tokio::sync::oneshot;
 
-use super::{File, Release, Version, place::Place};
+use super::{
+    File, Release, Version,
+    place::{Place, Replaced},
+};
 
 const ADDRESS: &str =
     "https://github.com/Aquitano/snowfear-releases/releases/latest/download/latest.json";
@@ -73,41 +76,38 @@ pub fn ask() -> Option<oneshot::Receiver<Option<Release>>> {
     Some(answer)
 }
 
-/// Ends early if nobody waits for it any more.
+/// Loads the new version and puts it in the place of this one. Ends early if nobody waits for it any more.
 pub fn load(
     release: Release,
     loaded: Arc<AtomicU64>,
-) -> oneshot::Receiver<Result<super::place::Unpacked, String>> {
+) -> oneshot::Receiver<Result<Replaced, String>> {
     let (mut tell, ended) = oneshot::channel();
     in_background(async move {
-        let place = match Place::here() {
-            Ok(place) => place,
+        let place =
+            Place::here().map_err(|why| format!("The game does not know where it is: {why}."));
+        let attempt = match place.and_then(Place::prepare) {
+            Ok(attempt) => attempt,
             Err(why) => {
-                let _ = tell.send(Err(format!("The game does not know where it is: {why}.")));
+                let _ = tell.send(Err(why));
                 return;
             }
         };
-        if let Err(why) = place.prepare() {
-            let _ = tell.send(Err(why));
-            return;
-        }
         let loads = async {
             let client = client(true, Version::here().context("not a release")?)?;
             download(&client, &release.file, &loaded).await
         };
         let zip = tokio::select! {
             zip = loads => zip,
-            _ = tell.closed() => return place.forget(),
+            _ = tell.closed() => return,
         };
-        let unpacked = match zip {
-            Ok(zip) => place.unpack(&zip, release.version),
+        let replaced = match zip {
+            Ok(zip) => attempt.replace(&zip, release.version, || !tell.is_closed()),
             Err(why) => {
                 warn!("The new version did not come: {why:#}");
-                place.forget();
                 Err("The download broke off. You still have the old version.".into())
             }
         };
-        let _ = tell.send(unpacked);
+        let _ = tell.send(replaced);
     });
     ended
 }

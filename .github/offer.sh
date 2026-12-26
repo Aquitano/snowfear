@@ -10,6 +10,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 (umask 077 && printf '%s\n' "$UPDATE_KEY" > "$work/key.pem")
 hex() { od -An -v -tx1 | tr -d ' \n'; }
+unhex() { printf '%b' "$(sed 's/../\\x&/g')"; }
 
 # With another key the friends would never hear of a newer version again.
 if [ "$(openssl pkey -in "$work/key.pem" -pubout -outform DER | tail -c 32 | hex)" != "$key_in_the_game" ]; then
@@ -28,5 +29,11 @@ done
 jq -nc --arg version "$version" --arg build "$build" --argjson files "$files" \
   '{version: $version, build: $build, files: $files}' | tr -d '\n' > "$work/signed"
 openssl pkeyutl -sign -rawin -inkey "$work/key.pem" -in "$work/signed" -out "$work/signature"
+# What the game does before it believes any of it, with the key that is in the game.
+unhex <<< "302a300506032b6570032100$key_in_the_game" > "$work/public"
 jq -n --rawfile signed "$work/signed" --arg signature "$(hex < "$work/signature")" \
   '{signed: $signed, signature: $signature}' > "$folder/latest.json"
+jq -j .signed "$folder/latest.json" > "$work/read"
+jq -r .signature "$folder/latest.json" | unhex > "$work/signature"
+openssl pkeyutl -verify -rawin -pubin -keyform DER -inkey "$work/public" -in "$work/read" -sigfile "$work/signature"
+jq -r '.files | to_entries[] | "\(.value.sha256)  Snowfear-\(.key).zip"' "$work/read" | (cd "$folder" && sha256sum --check --strict)
