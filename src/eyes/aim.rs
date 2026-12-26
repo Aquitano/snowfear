@@ -9,7 +9,7 @@ use crate::{
     interact::REACH,
     iso::{Pos, project},
     menu::Menu,
-    mouse::{CHEST, Cursor, Things, what_is_at},
+    mouse::{CHEST, Cursor, Things, means, what_is_at},
     own::Own,
     run::Screen,
     strangers::Stranger,
@@ -121,6 +121,15 @@ pub fn aim(
         return;
     }
 
+    // Now the crosshair is on nobody. But the pointer also means whoever is close to it on the flat picture,
+    // and that can be somebody behind the player.
+    let snaps = |at: Vec2| {
+        let mut near = strangers
+            .iter()
+            .filter(|(other, there)| means(at, other, there).is_some());
+        near.any(|(_, there)| ground.is_clear(own.tile, there.tile))
+    };
+
     let near = things
         .iter()
         .filter(|(.., pos, _)| pos.tile.distance(own.tile) < REACH + 2.0)
@@ -138,15 +147,24 @@ pub fn aim(
     {
         // On the flat picture something else may be in front of it, so this looks for a place where it is
         // the first thing under the pointer.
-        let place = [9.0, 5.0, 14.0, 20.0, 28.0, 38.0]
+        let mut places = [9.0, 5.0, 14.0, 20.0, 28.0, 38.0]
             .map(|up| project(pos.tile, pos.height + up))
-            .into_iter()
-            .find(|at| what_is_at(&images, &things, *at).first() == Some(&entity));
+            .to_vec();
+        places.retain(|at| what_is_at(&images, &things, *at).first() == Some(&entity));
+        let free = places.iter().find(|at| !snaps(**at));
+        let place = free.or(places.first()).copied();
         let place = place.unwrap_or(project(pos.tile, pos.height + CHEST * 0.5));
         *cursor = Cursor::at(place);
         return;
     }
-    *cursor = Cursor::at(project(open.xz(), floor + CHEST * 0.5));
+    // Farther on in the same direction it is the same shot.
+    let ahead = line.way.xz().normalize_or_zero();
+    let mut places = (0..=28).map(|step| {
+        let at = open.xz() + ahead * step as f32 * 0.5;
+        project(at, floor + CHEST * 0.5)
+    });
+    let nearest = project(open.xz(), floor + CHEST * 0.5);
+    *cursor = Cursor::at(places.find(|at| !snaps(*at)).unwrap_or(nearest));
 }
 
 /// The place that a shot goes to if nothing is there: on the floor, or far away.
@@ -158,6 +176,45 @@ fn open_aim(line: &Line, floor: f32) -> Vec3 {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::strangers::{Breed, new_stranger};
+
+    /// Whether the rules take the pointer for a creature this far ahead of somebody who looks so far up.
+    fn means_somebody(ahead: f32, pitch: f32) -> bool {
+        let mut app = App::new();
+        let tile = Vec2::new(20.0, 20.0);
+        let there = Pos::new(tile.x, tile.y - ahead, 0.0);
+        app.insert_resource(Eyes::Own)
+            .insert_resource(State::new(Screen::Playing))
+            .insert_resource(Own { tile, ..default() })
+            .insert_resource(Gaze {
+                yaw: 0.0,
+                pitch,
+                eyes: in_space(tile, 0.0) + Vec3::Y * super::super::HEAD,
+                ..default()
+            })
+            .init_resource::<Menu>()
+            .init_resource::<Outlook>()
+            .init_resource::<Ground>()
+            .init_resource::<Stage>()
+            .init_resource::<Assets<Image>>()
+            .init_resource::<Cursor>()
+            .add_systems(Update, aim);
+        app.world_mut()
+            .spawn((new_stranger(Breed::Walker, false), there));
+        app.update();
+        let at = app.world().resource::<Cursor>().place().unwrap();
+        means(at, &new_stranger(Breed::Walker, false), &there).is_some()
+    }
+
+    #[test]
+    fn only_somebody_under_the_crosshair_is_meant() {
+        assert!(means_somebody(3.0, -0.3), "right ahead");
+        for behind in [0.4, 0.7, 1.0, 1.5] {
+            for pitch in [-1.4, -1.2, -0.9] {
+                assert!(!means_somebody(-behind, pitch), "{behind} behind, {pitch}");
+            }
+        }
+    }
 
     #[test]
     fn a_line_finds_rods_boxes_and_the_floor() {

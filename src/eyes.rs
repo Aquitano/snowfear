@@ -21,6 +21,7 @@ use bevy::{
 };
 
 use crate::{
+    choices::Begin,
     effects::Effects,
     iso::project,
     menu::Menu,
@@ -198,15 +199,12 @@ fn change_over(
     stage: Res<stage::Stage>,
     mut gaze: ResMut<Gaze>,
     mut eyes: ResMut<Eyes>,
-    mut waits: Local<f32>,
+    begin: Option<Res<Begin>>,
 ) {
-    /// Seconds on the title after which a new game begins there.
-    const PASSES: f32 = 0.4;
     let is_title = *screen.get() == Screen::Title;
     let dt = time.delta_secs().min(0.05);
-    *waits = if is_title { *waits + dt } else { 0.0 };
-    // Whoever plays again right after the end only passes the title, and stays in the head.
-    if *waits > PASSES {
+    // Whoever plays again only passes the title with the next round already on its way, and stays in the head.
+    if is_title && begin.is_none() {
         gaze.is_wanted = false;
     }
     if !is_title && !menu.is_open() && keys.just_pressed(KeyCode::KeyV) {

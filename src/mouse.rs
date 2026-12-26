@@ -132,6 +132,13 @@ pub type Things<'w, 's> = Query<
     (Or<(With<Action>, With<Rich>)>, Allow<Away>),
 >;
 
+/// How close the pointer is to a body, if it means it from there.
+pub fn means(at: Vec2, other: &Stranger, there: &Pos) -> Option<f32> {
+    let middle = project(there.tile, there.height + other.chest());
+    let away = middle.distance(at) / other.girth();
+    (other.can_be_hurt() && away < SNAPS).then_some(away)
+}
+
 /// Finds out what the pointer means.
 pub fn point(
     controls: Res<Controls>,
@@ -157,12 +164,7 @@ pub fn point(
     let floor = if is_high { FLOOR } else { 0.0 };
     let body = strangers
         .iter()
-        .filter(|(other, _)| other.can_be_hurt())
-        .map(|(other, there)| {
-            let middle = project(there.tile, there.height + other.chest());
-            (there, middle.distance(at) / other.girth())
-        })
-        .filter(|(_, away)| *away < SNAPS)
+        .filter_map(|(other, there)| Some((there, means(at, other, there)?)))
         .filter(|(there, _)| ground.is_clear(pos.tile, there.tile))
         .min_by(|a, b| a.1.total_cmp(&b.1).then(by_place(a.0, b.0)));
     let on_floor = unproject(at, floor);
