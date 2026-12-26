@@ -584,7 +584,7 @@ pub fn on_the_gun(gun: Gun, part: Part) -> Model {
             let ([x, y, z], radius) = match gun {
                 Gun::Nailer => ([8.0, -8.0, 1.0], 6.4),
                 Gun::Scattergun => ([2.0, -8.4, 4.4], 5.4),
-                Gun::Longarm => ([6.0, -7.6, 1.0], 5.6),
+                Gun::Longarm => ([13.0, -7.4, 0.6], 5.0),
                 Gun::Organ => ([12.0, -9.6, -3.0], 7.4),
             };
             let mut model = model
@@ -709,7 +709,7 @@ pub fn fresh_rounds(gun: Gun) -> Model {
 pub fn whole_bar() -> Model {
     let paint = textured(RED_PAINT, Texture::Flaking(BLADE)).grimy(0.2);
     Model::new()
-        .capsule([-12.0, 0.0, 0.0], [38.0, 0.0, 0.0], 1.9, GREY)
+        .capsule([-8.0, 0.0, 0.0], [38.0, 0.0, 0.0], 1.9, GREY)
         .capsule([-6.0, 0.0, 0.0], [32.0, 0.0, 0.0], 2.2, paint)
         // The neck, and two teeth with a gap between them.
         .capsule([38.0, 0.0, 0.0], [43.0, 0.0, 2.8], 2.1, BRIGHT)
@@ -734,13 +734,13 @@ pub fn whole_bar() -> Model {
         )
         // The flat end.
         .carved(
-            [-20.0, -3.0, -1.4],
-            [-11.0, 3.0, 1.4],
+            [-14.0, -2.6, -1.2],
+            [-7.4, 2.6, 1.2],
             &[
-                cut([-0.3, 0.0, 1.0], [-19.0, 0.0, -0.6]),
-                cut([-1.0, 0.0, 0.0], [-19.6, 0.0, 0.0]),
+                cut([-0.3, 0.0, 1.0], [-13.0, 0.0, -0.6]),
+                cut([-1.0, 0.0, 0.0], [-13.6, 0.0, 0.0]),
             ],
-            BRIGHT,
+            GREY,
         )
 }
 

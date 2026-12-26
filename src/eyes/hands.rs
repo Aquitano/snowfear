@@ -304,7 +304,7 @@ const LEAVES: Vec3 = Vec3::new(-3.0, -15.0, 0.0);
 const LEAVES_IN: f32 = 0.12;
 
 /// Where the bar is while nothing happens.
-const RESTS_AT: Hold = hold([15.0, -10.4, 9.0], [16.0, 57.0, -100.0]);
+const RESTS_AT: Hold = hold([15.5, -10.8, 9.6], [11.0, 54.0, -100.0]);
 
 impl Swing {
     fn is_on(&self) -> bool {
@@ -827,8 +827,8 @@ impl OwnHands {
             Some(Load::Thing(_)) => 1.8,
             _ => 1.0,
         };
-        let mut at = Vec3::new(gone.z * 0.1, -turns.y * 0.16, turns.x * 0.2) * heavy;
-        let mut turn = Vec3::new(-turns.x * 1.3, -turns.y * 1.2, turns.x * 0.9 + gone.x * 1.1);
+        let mut at = Vec3::new(gone.z * 0.1, -turns.y * 0.2, turns.x * 0.26) * heavy;
+        let mut turn = Vec3::new(-turns.x * 1.7, -turns.y * 1.5, turns.x * 1.3 + gone.x * 1.1);
         turn *= heavy;
         if sight.player.is_dashing() {
             at += Vec3::new(-1.6, -1.2, 0.0);
@@ -931,7 +931,9 @@ impl OwnHands {
         let rate = if goes_aside { 34.0 } else { 15.0 };
         self.aside += (f32::from(goes_aside) - self.aside) * eased(rate, dt);
         let is_loading = sight.run.me.loading > 0.0;
-        let hangs = sight.target.action.is_some() && !is_loading && self.since_shot > 0.6;
+        // What is to be broken open is a reason to have it ready.
+        let is_used = (sight.target.action).is_some_and(|action| action != Action::Rich);
+        let hangs = is_used && !is_loading && self.since_shot > 0.6 && !self.swing.is_on();
         self.lowered += (f32::from(hangs) - self.lowered) * eased(9.0, dt);
 
         // The bar goes out of the way of a hand that throws something.
@@ -962,7 +964,12 @@ impl OwnHands {
                         on: On::Thing,
                     };
                 }
-                let bar = sinks(self.swing.at()).fine();
+                // Down beside the hip it hides nothing of what one works on.
+                let bar = self.swing.at().moved(
+                    Vec3::new(-0.5, -5.4, 2.4) * self.lowered,
+                    Vec3::new(-14.0, -20.0, 0.0) * self.lowered,
+                );
+                let bar = sinks(bar).fine();
                 scene.pieces.push((keys::BAR, Piece::Bar, bar));
                 scene.grasps[1] = around_the_bar(bar);
             }
@@ -1010,8 +1017,8 @@ impl OwnHands {
     ) {
         let temper = temper(gun);
         let lowered = (temper.rests).moved(
-            Vec3::new(-0.6, -1.5, 0.3) * self.lowered,
-            Vec3::new(4.0, -8.0, 3.0) * self.lowered,
+            Vec3::new(-0.8, -2.6, 0.8) * self.lowered,
+            Vec3::new(2.0, -13.0, 4.0) * self.lowered,
         );
         let mut held = lowered.towards(ASIDE, self.aside);
         let loading = sight.run.me.loading;
@@ -1117,8 +1124,8 @@ impl OwnHands {
                 );
                 if share > 0.6 {
                     let grows = part(share, 0.6, 1.0);
-                    let lies = Transform::from_translation(on_model([1.0, 0.0, 2.0]))
-                        .with_scale(Vec3::splat(1.5 * grows.max(0.05)));
+                    let lies = Transform::from_translation(on_model([5.0, 0.0, 2.4]))
+                        .with_scale(Vec3::splat(1.15 * grows.max(0.05)));
                     pieces.push((
                         keys::THING,
                         Piece::Thing(loot_look(loot)),
