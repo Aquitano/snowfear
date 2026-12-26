@@ -302,6 +302,23 @@ fn slips(looked_for: f32) -> bool {
     looked_for >= SLIPS_AFTER && (looked_for - SLIPS_AFTER) % SLIPS_EVERY < SLIPS_FOR
 }
 
+fn keep_looking(
+    looked_for: &mut f32,
+    looked_at: &mut Option<Entity>,
+    target: Option<Entity>,
+    dt: f32,
+) {
+    if *looked_at != target {
+        *looked_at = target;
+        *looked_for = 0.0;
+    }
+    if target.is_some() {
+        *looked_for += dt;
+    } else {
+        *looked_for = 0.0;
+    }
+}
+
 fn mark(
     time: Res<Time<Real>>,
     own: Res<Own>,
@@ -314,6 +331,7 @@ fn mark(
     mut images: ResMut<Assets<Image>>,
     mut outlines: Local<HashMap<AssetId<Image>, Handle<Image>>>,
     mut looked_for: Local<f32>,
+    mut looked_at: Local<Option<Entity>>,
     marked: Query<(&Sprite, &Anchor, &Transform, &Pos), Without<Mark>>,
     mark: Single<
         (
@@ -333,11 +351,12 @@ fn mark(
     // Only the line moves and never the copy itself. The rules ask where a thing is drawn, and this is
     // seen on one computer only.
     let is_looking = own.target.is_pointed_at && own.target.at.distance(own.tile) < SLIPS_WITHIN;
-    let item = own.target.entity.and_then(|entity| items.get(entity).ok());
-    *looked_for = match item.is_some_and(|item| item.fake) && is_looking && is_shown {
-        true => *looked_for + time.delta_secs(),
-        false => 0.0,
-    };
+    let copy = own
+        .target
+        .entity
+        .filter(|entity| items.get(*entity).is_ok_and(|item| item.fake));
+    let target = copy.filter(|_| is_looking && is_shown);
+    keep_looking(&mut looked_for, &mut looked_at, target, time.delta_secs());
     let slips = slips(*looked_for);
     let calls = run.awaits_first_coal() && !opening.is_on();
     let stove = || {
@@ -460,5 +479,19 @@ mod tests {
         assert_eq!(slips_seen(false, 1.2, true), 0, "one's own thing");
         assert_eq!(slips_seen(true, 2.5, true), 0, "from farther away");
         assert_eq!(slips_seen(true, 1.2, false), 0, "only stands beside it");
+    }
+
+    #[test]
+    fn changing_copies_starts_the_look_timer_again() {
+        let first = Entity::PLACEHOLDER;
+        let second = Entity::from_bits(2);
+        let mut looked_for = 0.0;
+        let mut looked_at = None;
+        keep_looking(&mut looked_for, &mut looked_at, Some(first), 0.8);
+        assert!(!slips(looked_for));
+        keep_looking(&mut looked_for, &mut looked_at, Some(second), 0.2);
+        assert!(!slips(looked_for));
+        keep_looking(&mut looked_for, &mut looked_at, Some(second), 0.7);
+        assert!(slips(looked_for));
     }
 }

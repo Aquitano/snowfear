@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look, models::FLOOR},
     cold::Exposure,
-    effects::{Cloud, Particle, Say, Settles, flash, speck},
+    effects::{Cloud, Particle, Say, Settles, flash_shown, speck},
     fire::Heat,
     haunt::Haunt,
     iso::{Layer, Nudge, Pos},
@@ -50,6 +50,14 @@ fn what_drains(run: &Run) -> Option<&Belonging> {
     run.belonging(thing).filter(|thing| !thing.is_lifted)
 }
 
+fn drain_hint(episode_ticks: u32, thing: Option<&Belonging>) -> Option<String> {
+    episode_ticks.is_multiple_of(SPEAKS_AFTER).then_some(())?;
+    Some(match thing.filter(|_| episode_ticks > SPEAKS_AFTER) {
+        Some(thing) => format!("The {} takes the warmth.", thing.kind.make().name),
+        None => "The pipes are hot. Something in here takes the warmth.".into(),
+    })
+}
+
 pub fn grow(
     mut commands: Commands,
     time: Res<Time>,
@@ -81,7 +89,18 @@ pub fn grow(
             height: FLOOR,
         };
         let color = Vec3::new(0.3, 0.7, 1.0);
-        flash(&mut commands, at, color, 90.0, 1.1, GLEAMS_FOR);
+        flash_shown(
+            &mut commands,
+            at,
+            Shown {
+                car: car_at(middle.y),
+                when: When::Inside,
+            },
+            color,
+            90.0,
+            1.1,
+            GLEAMS_FOR,
+        );
     }
     growth.next -= time.delta_secs();
     if growth.next > 0.0 || growth.grown >= CRYSTALS {
@@ -132,20 +151,29 @@ pub fn tick(
     mut say: MessageWriter<Say>,
     player: Single<(&Pos, &mut Exposure)>,
     mut last: Local<i32>,
+    mut episode_ticks: Local<u32>,
+    mut drainer: Local<Option<u32>>,
 ) {
     let (pos, mut exposure) = player.into_inner();
     let now = (run.warmth_share() / TICKS_EVERY).ceil() as i32;
     let before = std::mem::replace(&mut *last, now);
-    if exposure.is_drained && now < before {
+    let current_drainer = what_drains(&run).map(|thing| thing.id);
+    if *drainer != current_drainer {
+        *drainer = current_drainer;
+        *episode_ticks = 0;
+    }
+    if !exposure.is_drained {
+        *drainer = None;
+        *episode_ticks = 0;
+        return;
+    }
+    if now < before {
+        *episode_ticks += 1;
         exposure.ticks = exposure.ticks.wrapping_add(1);
         // Whoever has stood in it for a while would otherwise take it for a broken radiator. Only the
         // first time they are left to find it themselves.
-        if exposure.ticks.is_multiple_of(SPEAKS_AFTER) {
-            let thing = what_drains(&run).filter(|_| exposure.ticks > SPEAKS_AFTER);
-            say.write(Say::new(match thing {
-                Some(thing) => format!("The {} takes the warmth.", thing.kind.make().name),
-                None => "The pipes are hot. Something in here takes the warmth.".into(),
-            }));
+        if let Some(line) = drain_hint(*episode_ticks, what_drains(&run)) {
+            say.write(Say::new(line));
         }
         cues.write(CueAt {
             cue: Cue::Ticks,
@@ -263,4 +291,35 @@ fn puff(commands: &mut Commands, art: &Art, from: Pos, drift: Vec2, rise: f32, a
         sprite,
         anchor,
     ));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::train::{Kind, Place};
+
+    #[test]
+    fn a_new_drain_episode_starts_with_a_generic_hint() {
+        let thing = Belonging {
+            id: 1,
+            kind: Kind::Cactus,
+            place: Place::new(3, 6),
+            mark: 0,
+            is_lifted: false,
+            paid: Kind::Cactus.make().cost,
+            cracks: 0,
+        };
+        assert_eq!(
+            drain_hint(8, Some(&thing)).as_deref(),
+            Some("The pipes are hot. Something in here takes the warmth.")
+        );
+        assert_eq!(
+            drain_hint(16, Some(&thing)).as_deref(),
+            Some("The cactus takes the warmth.")
+        );
+        assert_eq!(
+            drain_hint(8, Some(&thing)).as_deref(),
+            Some("The pipes are hot. Something in here takes the warmth.")
+        );
+    }
 }

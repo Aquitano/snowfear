@@ -33,13 +33,15 @@ use crate::{
     player::Player,
     rime::Crystal,
     rival::{Phase, Rival},
+    room::{Shown, When},
     run::{Belonging, Ending, Journey, Loot, Run, SEATS, Screen, Socket, Toll},
     salvage::{PANEL_WOOD, Panel},
     station::{Door, Sleeps, Works},
     stops::Stop,
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, new_stranger, spawn_stranger},
     train::{
-        CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_start,
+        CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_at,
+        car_start,
     },
     tryout::{Extras, Try},
     turns::sit_down,
@@ -1355,8 +1357,12 @@ fn the_cold_thing_shows_itself_to_whoever_looks() {
     for _ in 0..frames {
         game.frame();
         let world = game.0.world_mut();
-        let mut gleams = world.query_filtered::<&Pos, With<Fades>>();
-        lit += usize::from(gleams.iter(world).any(|at| at.tile.distance(around) < 0.5));
+        let mut gleams = world.query_filtered::<(&Pos, &Shown), With<Fades>>();
+        lit += usize::from(gleams.iter(world).any(|(at, shown)| {
+            at.tile.distance(around) < 0.5
+                && shown.car == car_at(around.y)
+                && matches!(shown.when, When::Inside)
+        }));
     }
     assert!((30..frames / 3).contains(&lit), "{lit} of {frames}");
 }
