@@ -134,13 +134,10 @@ pub fn ask_in(
     keys: Res<ButtonInput<KeyCode>>,
     party: Res<Party>,
     mut extras: ResMut<Extras>,
-    mut opening: ResMut<Opening>,
     mut next: ResMut<NextState<Screen>>,
 ) {
     if keys.just_pressed(KeyCode::KeyP) && party.is_alone() {
         extras.count = (extras.count + 1) % SEATS;
-        // It shows somebody who is alone.
-        opening.seen = true;
         next.set(Screen::Title);
     }
 }

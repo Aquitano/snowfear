@@ -367,6 +367,10 @@ impl Group {
             .get()
     }
 
+    fn shows_the_opening(&self, who: usize) -> bool {
+        self.computers[who].world().resource::<Opening>().is_on()
+    }
+
     fn are_together(&self) -> bool {
         let mut parties = self.computers.iter();
         parties.all(|app| app.world().resource::<Party>().is_together())
@@ -994,9 +998,10 @@ fn among(players: usize) -> Group {
     for who in 0..players {
         assert_eq!(group.run(who).players(), players);
     }
-    while group.computers[0].world().resource::<Opening>().is_on() {
-        group.tick();
-    }
+    // Any of them can skip the opening for all.
+    group.tap(players - 1, KeyCode::Escape);
+    group.wait(1.2);
+    assert!(!group.shows_the_opening(0));
     group
 }
 
@@ -2535,4 +2540,33 @@ fn an_opening_that_somebody_has_watched_alone_is_over_when_they_meet() {
     pair.tap(0, KeyCode::Digit2);
     pair.wait(3.0);
     assert!(pair.are_together());
+}
+
+/// It is the same for whoever has seen it alone and whoever has not, also when somebody leaves in the
+/// middle of it.
+#[test]
+fn the_first_round_together_begins_with_the_whole_opening() {
+    let mut computers = [SMOOTH; 3].map(computer);
+    let world = computers[0].world_mut();
+    world.resource_mut::<Opening>().seen = true;
+    let mut group = Group::meet(4, 0, 4, computers);
+    group.wait(0.3);
+    group.tap(0, KeyCode::Enter);
+    group.wait(3.0);
+    group.hang_up(2);
+    group.wait(6.0);
+    assert_eq!(
+        [0, 1, 2].map(|who| group.shows_the_opening(who)),
+        [true, true, false]
+    );
+    group.wait(3.5);
+    assert_eq!([0, 1].map(|who| group.shows_the_opening(who)), [false; 2]);
+    assert!(!group.run(1).is_burning());
+    // They know it by now.
+    group.give_up();
+    group.tap(0, KeyCode::Enter);
+    group.wait_until_playing();
+    group.wait(1.5);
+    assert_eq!([0, 1].map(|who| group.shows_the_opening(who)), [false; 2]);
+    assert!([0, 1].iter().all(|who| group.party(*who).is_together()));
 }
