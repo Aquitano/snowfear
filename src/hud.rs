@@ -12,6 +12,7 @@ pub mod lists;
 pub mod pack;
 pub mod pages;
 pub mod pointer;
+pub mod toil;
 pub mod warmth;
 
 use bevy::{
@@ -527,6 +528,7 @@ pub fn spawn_hud(
                     ..in_the_middle()
                 }),
             ));
+            toil::spawn_toil(hud);
             spawn_top(hud, font, pieces, [strip, chase], |left| {
                 spawn_fire(left, font, hearth);
                 spawn_stores(left, font, stores);
