@@ -37,6 +37,7 @@ mod lying_fire;
 mod mate;
 mod menu;
 mod mouse;
+mod outline;
 mod own;
 mod party;
 mod player;
@@ -150,6 +151,7 @@ fn lay_out_frames(app: &mut App) {
         eyes::EyesPlugin,
         sound::SoundPlugin,
         mouse::MousePlugin,
+        outline::OutlinePlugin,
         rules,
         SteadyPlugin,
     ))
