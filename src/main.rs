@@ -170,7 +170,7 @@ fn lay_out_frames(app: &mut App) {
             hud::show_panels,
             hud::write_readouts,
             hud::jump,
-            hud::offer_prompts,
+            (hud::offer_prompts, hud::toil::show_toil).chain(),
             hud::pointer::light_caps,
             hud::fill_bars,
             hud::hearth::draw_hearth,
@@ -198,6 +198,7 @@ fn lay_out_frames(app: &mut App) {
                 hud::show_landing,
                 hud::friend::point_to_the_friends,
                 hud::show_gains,
+                hud::hits::show_strokes,
             )
                 .after(view::aim_camera)
                 .before(UiSystems::Layout),
@@ -261,6 +262,7 @@ fn rules(app: &mut App) {
         .add_message::<rival::Radio>()
         .add_message::<tryout::Try>()
         .add_message::<sound::By>()
+        .add_message::<effects::Met>()
         .add_message::<sound::CueAt>()
         .add_systems(
             OnEnter(Screen::Title),
@@ -535,8 +537,8 @@ fn begin_anew(world: &mut World, seed: u64, legacy: Legacy) -> (Legacy, bool) {
     let legacy = std::mem::replace(&mut run.legacy, legacy);
     run.rng.seed(seed);
     let mut opening = world.resource_mut::<intro::Opening>();
-    // It shows somebody who is alone.
-    let has_seen_it = std::mem::replace(&mut opening.seen, true);
+    // Their first round together shows it to all of them, whoever has seen it alone.
+    let has_seen_it = std::mem::replace(&mut opening.seen, false);
     // Somebody may have been in the middle of it.
     opening.stop();
     world.insert_resource(Wardrobe::default());
@@ -563,7 +565,10 @@ fn begin_anew(world: &mut World, seed: u64, legacy: Legacy) -> (Legacy, bool) {
 fn go_on_alone(world: &mut World, (legacy, has_seen_it): (Legacy, bool)) {
     (1..SEATS).for_each(|who| see_off(world, who));
     world.resource_mut::<Run>().legacy = legacy;
-    world.resource_mut::<intro::Opening>().seen = has_seen_it;
+    let mut opening = world.resource_mut::<intro::Opening>();
+    opening.seen = has_seen_it;
+    // The host may have left in the middle of it.
+    opening.stop();
 }
 
 /// Somebody has left. Their seat and their figure go at the same time, because every rule expects that

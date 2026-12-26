@@ -263,6 +263,56 @@ pub fn vehicle() -> Model {
     banked(model, [18.0, 30.0]).shadow([0.0, 0.0], [21.0, 36.0])
 }
 
+/// With what the slanted pictures never show: its other three sides, and what one only sees from close by.
+pub fn whole_vehicle() -> Model {
+    let glass = plain(GLASS).grimy(0.4).snowed(0.2);
+    let seam = plain(COAL);
+    let trim = STEEL.snowed(0.3);
+    let mut model = vehicle()
+        // The front, with its lamps, its grille and a split pane.
+        .cuboid([-9.0, -12.4, 26.0], [9.0, -12.0, 35.0], glass)
+        .cuboid([-0.6, -12.8, 26.0], [0.6, -12.0, 35.0], trim)
+        .cuboid(
+            [-5.5, -28.6, 14.5],
+            [5.5, -28.0, 20.5],
+            textured(IRON, Texture::Folds(2.0)).grimy(0.6),
+        )
+        .cuboid([-14.0, -30.0, 11.0], [14.0, -28.0, 13.6], trim)
+        // The back.
+        .carved(
+            [-8.0, 10.0, 27.0],
+            [8.0, 20.0, 34.0],
+            &[cut([0.0, 1.0, 0.5], [0.0, 20.5, 24.0])],
+            glass,
+        )
+        .cuboid(
+            [-3.5, 26.0, 15.0],
+            [3.5, 26.5, 18.6],
+            plain(LINEN).grimy(1.0),
+        )
+        .cuboid([-14.0, 26.0, 11.0], [14.0, 27.6, 13.6], trim);
+    for side in [-1.0, 1.0] {
+        let across = |from: f32, to: f32| if side < 0.0 { [-to, -from] } else { [from, to] };
+        let lamp = across(7.0, 11.0);
+        model = model
+            .cuboid([lamp[0], -28.8, 15.0], [lamp[1], -28.0, 19.0], plain(PALE))
+            .cuboid([lamp[0], 26.0, 15.0], [lamp[1], 26.6, 18.6], plain(RED));
+        let [near, far] = across(13.0, 13.4);
+        // Two doors, a rib below them and their handles.
+        for y in [-9.5, 4.2, 16.0] {
+            model = model.cuboid([near, y, 13.5], [far, y + 0.7, 22.0], seam);
+        }
+        model = model.cuboid([near, -27.0, 15.4], [far, 25.0, 16.2], trim);
+        let [near, far] = across(13.0, 14.0);
+        for y in [0.6, 12.4] {
+            model = model.cuboid([near, y, 19.0], [far, y + 2.8, 20.0], trim);
+        }
+    }
+    model
+        .cuboid([-12.5, -8.0, 26.0], [-12.0, 3.0, 34.0], glass)
+        .cuboid([-12.5, 6.0, 26.0], [-12.0, 14.0, 34.0], glass)
+}
+
 /// Half of a freight box, some half sunk. A whole one is too long to be drawn in one piece.
 pub fn container(paint: u8, is_front: bool) -> Model {
     let ramp = [TEAL, RED, IRON][paint as usize];

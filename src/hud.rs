@@ -7,11 +7,13 @@ pub mod down;
 pub mod enamel;
 pub mod friend;
 pub mod hearth;
+pub mod hits;
 mod line;
 pub mod lists;
 pub mod pack;
 pub mod pages;
 pub mod pointer;
+pub mod toil;
 pub mod warmth;
 
 use bevy::{
@@ -527,6 +529,7 @@ pub fn spawn_hud(
                     ..in_the_middle()
                 }),
             ));
+            toil::spawn_toil(hud);
             spawn_top(hud, font, pieces, [strip, chase], |left| {
                 spawn_fire(left, font, hearth);
                 spawn_stores(left, font, stores);
@@ -537,6 +540,7 @@ pub fn spawn_hud(
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
         });
+    hits::spawn_strokes(&mut commands, &mut images);
     friend::spawn_friend(&mut commands, font, &mut images);
     down::spawn_down(&mut commands, font);
     spawn_last_page(&mut commands, font);
@@ -1144,9 +1148,15 @@ pub fn show_panels(
 }
 
 /// A new line pushes the one before it up and cuts its time short, but does not swallow it.
-pub fn hear(time: Res<Time>, mut said: MessageReader<Say>, mut message: ResMut<Message>) {
+pub fn hear(
+    time: Res<Time>,
+    opening: Res<Opening>,
+    mut said: MessageReader<Say>,
+    mut message: ResMut<Message>,
+) {
     let lines = &mut message.0;
-    for (_, left) in lines.iter_mut() {
+    // Nobody can read them before the opening is over.
+    for (_, left) in lines.iter_mut().filter(|_| !opening.is_on()) {
         *left -= time.delta_secs();
     }
     lines.retain(|(_, left)| *left > 0.0);
