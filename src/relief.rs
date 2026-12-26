@@ -423,10 +423,7 @@ impl ReliefMap {
         for step in 0..=away as i32 {
             let on = step as f32;
             let at = patch + one_on * on;
-            // A cast is only as good as rounding down for what is not negative, but far faster.
-            let is_off =
-                at.x < 0.0 || at.y < 0.0 || at.x >= PATCHES as f32 || at.y >= PATCHES as f32;
-            if is_off {
+            if !is_on_a_square(at, PATCHES) {
                 continue;
             }
             let high = self.patches[at.y as usize * PATCHES as usize + at.x as usize].high as f32;
@@ -441,6 +438,12 @@ impl ReliefMap {
         let (start, end) = blocked.unwrap_or_default();
         (start * PATCH_PIXELS, end * PATCH_PIXELS)
     }
+}
+
+/// What is on it is not negative, so a cast rounds it down. `floor` is a slow call on most computers.
+fn is_on_a_square(at: Vec2, side: i32) -> bool {
+    let side = side as f32;
+    at.x >= 0.0 && at.y >= 0.0 && at.x < side && at.y < side
 }
 
 fn turned(v: IVec2, mirrored: bool) -> IVec2 {
@@ -783,18 +786,31 @@ fn note(floors: &mut [Texel], block: usize, note: Note, number: u8) {
 
 /// Whoever stands at the edge of a patch may have something right beside them.
 fn look_beside(patches: &mut [Patch]) {
-    let side = PATCHES as usize;
-    let widest = |row: &[u8]| -> Vec<u8> {
-        let near = |at: usize| row[at.saturating_sub(1)..(at + 2).min(side)].iter().max();
-        (0..side).filter_map(near).copied().collect()
-    };
     let tops: Vec<u8> = patches.iter().map(|patch| patch.high).collect();
-    let rows: Vec<Vec<u8>> = tops.chunks(side).map(widest).collect();
-    for (at, patch) in patches.iter_mut().enumerate() {
-        let (row, column) = (at / side, at % side);
-        let near = &rows[row.saturating_sub(1)..(row + 2).min(side)];
-        patch.high = near.iter().map(|row| row[column]).max().unwrap_or(0);
+    for (patch, high) in patches
+        .iter_mut()
+        .zip(highest_around(&tops, PATCHES as usize))
+    {
+        patch.high = high;
     }
+}
+
+/// For each field of a square the highest number in it and in the eight around it.
+fn highest_around(numbers: &[u8], side: usize) -> Vec<u8> {
+    let raise = |to: &mut [u8], by: &[u8]| {
+        for (to, by) in to.iter_mut().zip(by) {
+            *to = (*to).max(*by);
+        }
+    };
+    let mut across = numbers.to_vec();
+    for (to, row) in across.chunks_mut(side).zip(numbers.chunks(side)) {
+        raise(&mut to[1..], row);
+        raise(to, &row[1..]);
+    }
+    let mut around = across.clone();
+    raise(&mut around[side..], &across);
+    raise(&mut around, &across[side..]);
+    around
 }
 
 /// Most of the snow lies in full light. This finds out where, so that the light pass only has to
@@ -802,32 +818,25 @@ fn look_beside(patches: &mut [Patch]) {
 fn find_beam_blockers(floors: &mut [Texel], tops: &[u8], from: Vec3) {
     let (way, rise) = (from.truncate(), from.z / from.truncate().length());
     let way = way.normalize();
-    let top = |block: IVec2| tops[(block.y * BLOCKS + block.x) as usize] as f32;
-    let last = IVec2::splat(BLOCKS - 1);
-    let around: Vec<f32> = (0..BLOCKS * BLOCKS)
-        .map(|block| {
-            let block = IVec2::new(block % BLOCKS, block / BLOCKS);
-            let (low, high) = ((block - 1).max(IVec2::ZERO), (block + 1).min(last));
-            (low.y..=high.y)
-                .flat_map(|y| (low.x..=high.x).map(move |x| IVec2::new(x, y)))
-                .map(top)
-                .fold(0.0, f32::max)
-        })
-        .collect();
+    let around = highest_around(tops, BLOCKS as usize);
+    let steps = (0..=(BEAM_REACH / BLOCK_PIXELS) as i32).map(|step| {
+        let nearest = (step as f32 * BLOCK_PIXELS - 24.0).max(0.0);
+        // The edge of a shadow is as wide as `blur` in the light pass says.
+        let passes_at = nearest * rise - (nearest + 48.0) * 0.06 - 1.0;
+        (way * step as f32, nearest, passes_at)
+    });
+    let steps: Vec<(Vec2, f32, f32)> = steps.collect();
     for y in 0..BLOCKS {
         for x in 0..BLOCKS {
             let mut blocked: Option<(f32, f32)> = None;
-            for step in 0..=(BEAM_REACH / BLOCK_PIXELS) as i32 {
-                let at = Vec2::new(x as f32, y as f32) + 0.5 + way * step as f32;
-                let block = at.floor().as_ivec2();
-                if block.cmplt(IVec2::ZERO).any() || block.cmpgt(last).any() {
+            for (on, nearest, passes_at) in &steps {
+                let at = Vec2::new(x as f32, y as f32) + 0.5 + on;
+                if !is_on_a_square(at, BLOCKS) {
                     break;
                 }
-                let nearest = (step as f32 * BLOCK_PIXELS - 24.0).max(0.0);
-                // The edge of a shadow is as wide as `blur` in the light pass says.
-                let passes_at = nearest * rise - (nearest + 48.0) * 0.06 - 1.0;
-                if around[(block.y * BLOCKS + block.x) as usize] > passes_at {
-                    let start = blocked.map_or(nearest, |(start, _)| start);
+                let top = around[at.y as usize * BLOCKS as usize + at.x as usize];
+                if top as f32 > *passes_at {
+                    let start = blocked.map_or(*nearest, |(start, _)| start);
                     blocked = Some((start, nearest + 48.0));
                 }
             }
