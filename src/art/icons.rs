@@ -4,8 +4,8 @@
 use bevy::{platform::collections::HashMap, prelude::*};
 use serde::Deserialize;
 
-use super::{figures::decode, raster};
-use crate::arms::{Gun, Item, Part};
+use super::{figures::decode, file, notes, raster};
+use crate::arms::Item;
 
 /// Name and content of everything in `assets/icons`.
 static FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
@@ -73,32 +73,10 @@ pub enum Icon {
     Organ,
 }
 
-impl From<Gun> for Icon {
-    fn from(gun: Gun) -> Self {
-        match gun {
-            Gun::Nailer => Icon::Nailer,
-            Gun::Scattergun => Icon::Scattergun,
-            Gun::Longarm => Icon::Longarm,
-            Gun::Organ => Icon::Organ,
-        }
-    }
-}
-
-impl From<Part> for Icon {
-    fn from(part: Part) -> Self {
-        match part {
-            Part::Drum => Icon::Drum,
-            Part::Barrel => Icon::Barrel,
-            Part::Hot => Icon::Hot,
-            Part::Spike => Icon::Spike,
-        }
-    }
-}
-
 impl From<Item> for Icon {
     fn from(item: Item) -> Self {
         match item {
-            Item::Gun(gun) => gun.into(),
+            Item::Gun(gun) => gun.recipe().icon(),
             Item::Bar => Icon::SharpBar,
         }
     }
@@ -111,25 +89,12 @@ struct Notes {
     icons: HashMap<Icon, [u32; 4]>,
 }
 
-fn file(name: &str) -> Option<&'static [u8]> {
-    FILES
-        .iter()
-        .find(|(other, _)| *other == name)
-        .map(|(_, bytes)| *bytes)
-}
-
-fn notes() -> Option<Notes> {
-    serde_json::from_slice(file("icons.json")?)
-        .inspect_err(|error| warn!("assets/icons/icons.json does not fit: {error}"))
-        .ok()
-}
-
 /// Every icon that has been painted.
 pub fn cut_all() -> Vec<(Icon, Image)> {
-    let Some(notes) = notes() else {
+    let Some(notes) = notes::<Notes>(FILES, "icons.json") else {
         return Vec::new();
     };
-    let Some(sheet) = file(&notes.image).and_then(decode) else {
+    let Some(sheet) = file(FILES, &notes.image).and_then(decode) else {
         return Vec::new();
     };
     let texels = sheet.data.as_deref().unwrap_or_default();
@@ -151,33 +116,24 @@ pub fn cut_all() -> Vec<(Icon, Image)> {
 mod tests {
     use super::*;
     use crate::{
-        learn::{Perk, Recipe},
-        train::{FOUND, Kind},
+        arms::{Gun, Part},
+        learn::{Card, Perk, Recipe},
+        train::{BUILT, FOUND, Kind},
     };
 
     #[test]
     fn everything_that_is_shown_has_been_painted_in_one_of_the_two_sizes() {
         let painted: HashMap<Icon, Image> = cut_all().into_iter().collect();
-        let built = [
-            Kind::Stove,
-            Kind::Workbench,
-            Kind::Stool,
-            Kind::Table,
-            Kind::Press,
-            Kind::Stand,
-            Kind::Sickbed,
-            Kind::Forge,
-            Kind::Watchdog,
-        ];
+        let built = [Kind::Stove].into_iter().chain(BUILT);
         let goods = [Icon::Coal, Icon::Wood, Icon::Scrap, Icon::Rounds];
         let things = goods
             .into_iter()
-            .chain(Perk::ALL.map(Perk::icon))
+            .chain(Perk::ALL.map(|perk| Card::Perk(perk).facts().2))
             .chain(Recipe::ALL.map(Recipe::icon))
-            .chain(built.into_iter().chain(FOUND).map(Kind::icon))
-            .chain(Part::ALL.map(Icon::from))
+            .chain(built.chain(FOUND).map(|kind| kind.make().icon))
+            .chain(Part::ALL.map(|part| part.recipe().icon()))
             .chain([Item::Bar.into(), Icon::Flare, Icon::Core]);
-        let guns: Vec<Icon> = Gun::ALL.map(Icon::from).to_vec();
+        let guns: Vec<Icon> = Gun::ALL.map(|gun| gun.recipe().icon()).to_vec();
         for icon in things.chain(guns.iter().copied()) {
             let wide = if guns.contains(&icon) { 2.0 } else { 1.0 };
             let size = painted.get(&icon).map(Image::size_f32);

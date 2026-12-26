@@ -56,21 +56,11 @@ pub fn leave_stain(commands: &mut Commands, art: &Art, at: Pos, side: Side, colo
 fn lay_down(spot: &mut EntityCommands, tile: Vec2, side: Side) {
     let height = side.floor();
     match side {
-        Side::Snow => spot.insert((AtStop, Pos { tile, height }, Layer::Ground, Nudge(32.5))),
-        Side::Train => spot.insert((
-            Pos {
-                tile,
-                height: height + 0.5,
-            },
-            Layer::Train,
-            Nudge(-8.0),
-        )),
+        Side::Snow => spot.insert((AtStop, Pos::at(tile, height), Layer::Ground, Nudge(32.5))),
+        Side::Train => spot.insert((Pos::at(tile, height + 0.5), Layer::Train, Nudge(-8.0))),
         Side::Deck => spot.insert((
             OnRival,
-            Pos {
-                tile,
-                height: height + 0.5,
-            },
+            Pos::at(tile, height + 0.5),
             Layer::NearSide,
             Nudge(-8.0),
         )),
@@ -163,16 +153,10 @@ pub fn work_at_stove(
     let Some(work) = stove_work(&run, target.thing) else {
         return;
     };
-    if !controls.of(Button::Use).held || menu.is_open() {
-        target.held = 0.0;
+    let is_at_it = controls.of(Button::Use).held && !menu.is_open();
+    if !target.work(is_at_it, time.delta_secs(), AT_THE_STOVE_SECONDS) {
         return;
     }
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / AT_THE_STOVE_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     cues.write(by(Cue::CopyBurns));
     let (color, line) = match work {
         StoveWork::Wound => {

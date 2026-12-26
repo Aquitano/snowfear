@@ -16,7 +16,7 @@ use crate::{
     furnish::{Placing, What},
     ground::{Ground, Side},
     interact::{Action, Prompt, Target},
-    iso::{Layer, Nudge, Pos, unproject},
+    iso::{Layer, Nudge, Pos, unproject, visible_if},
     journey::Motion,
     lamps::Soft,
     learn::Recipe,
@@ -31,7 +31,7 @@ use crate::{
     strangers::{Breed, Stranger, Visit, new_stranger, spawn_stranger},
     train::Kind,
     turns::Away,
-    view::{Glow, Halo, Mood},
+    view::{Glow, Mood},
 };
 
 /// Stops behind the train before it is on the page of routes.
@@ -535,7 +535,7 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
     };
     let shifted = |cell: Vec2| {
         let tile = MAP_CORNER.as_vec2() + cell + Vec2::Y * offset;
-        Pos { tile, height: 0.0 }
+        Pos::at(tile, 0.0)
     };
     let middle = |cell: IVec2| cell.as_vec2() + 0.5;
     let mut put = |works: Works, at: Vec2| {
@@ -614,15 +614,7 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
             Nudge(1.0),
             art.sprite(Look::HangingLamp),
             Soft,
-            Glow {
-                color: LAMP,
-                radius: 125.0,
-                power: 0.0,
-                flicker: 0.05,
-                lift: 24.0,
-                in_train: false,
-                halo: None,
-            },
+            Glow::new(LAMP, 125.0, 0.0).flickers(0.05).lifted(24.0),
         ));
     }
     commands.spawn((
@@ -631,19 +623,10 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
         shifted(PIT_AT + Vec2::splat(0.4)),
         Layer::NearSide,
         Visibility::default(),
-        Glow {
-            color: BLUE,
-            radius: 230.0,
-            power: 1.7,
-            flicker: 0.04,
-            lift: 26.0,
-            in_train: false,
-            halo: Some(Halo {
-                radius: 46.0,
-                power: 0.6,
-                lift: 26.0,
-            }),
-        },
+        Glow::new(BLUE, 230.0, 1.7)
+            .flickers(0.04)
+            .lifted(26.0)
+            .halo(46.0, 0.6, 26.0),
     ));
     let hard = hardship(run.trips) as usize;
     let count = run.for_two(4 + hard as u32) as usize;
@@ -651,9 +634,8 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
         let tile = shifted(middle(cell)).tile;
         let mut other = new_stranger(Breed::Walker, false).wait();
         other.facing = (PIT_AT - middle(cell)).normalize_or(Vec2::Y);
-        let entity = spawn_stranger(commands, art, tile, 0.0, other);
         let after = FIRST_WAKES + index as f32 * NEXT_WAKES;
-        commands.entity(entity).insert((AtStop, Sleeps { after }));
+        spawn_stranger(commands, art, tile, 0.0, other).insert((AtStop, Sleeps { after }));
     }
 }
 
@@ -749,10 +731,7 @@ pub fn work(
             _ => 0.0,
         };
     }
-    let at = Pos {
-        tile: target.at,
-        height: 0.0,
-    };
+    let at = Pos::at(target.at, 0.0);
     let dust = Color::srgb(0.6, 0.62, 0.6);
     match works {
         Works::Wheel => {
@@ -974,22 +953,16 @@ pub fn live(
         let blows = |strain: f32| (strain / BEATS_EVERY) as u32;
         if blows(before) != blows(leaf.strain) {
             effects.jolt(1.5);
-            cues.write(CueAt {
-                cue: Cue::Knocks,
-                tile,
-            });
+            cues.write(Cue::Knocks.at(tile));
         }
         let holds = if door.is_steel() { STEEL_HOLDS } else { HOLDS };
         if leaf.strain >= holds {
             leaf.is_broken = true;
             open(&mut ground, door);
             effects.jolt(6.0);
-            cues.write(CueAt {
-                cue: Cue::DoorGives,
-                tile,
-            });
+            cues.write(Cue::DoorGives.at(tile));
             let iron = Color::srgb(0.4, 0.45, 0.45);
-            let at = Pos { tile, height: 0.0 };
+            let at = Pos::at(tile, 0.0);
             chunks(&mut commands, &art, at, Layer::NearSide, iron, 12);
         }
     }
@@ -1005,20 +978,14 @@ pub fn live(
     if matches!(run.station.power, Power::On(_)) {
         for (cell, after) in LAMPS {
             if passes(after) {
-                cues.write(CueAt {
-                    cue: Cue::LampsCatch,
-                    tile: tile_of(cell),
-                });
+                cues.write(Cue::LampsCatch.at(tile_of(cell)));
             }
         }
         return;
     }
     let calls = |seconds: f32| ((seconds - 0.8) / ALARM_EVERY).ceil();
     if calls(before) != calls(now) && now < ALARM_LASTS {
-        cues.write(CueAt {
-            cue: Cue::Alarm,
-            tile: tile_of(Door::Hall.cell()),
-        });
+        cues.write(Cue::Alarm.at(tile_of(Door::Hall.cell())));
     }
     for (mut other, at, sleeps) in &mut sleepers {
         if !sleeps.is_some_and(|sleeps| passes(sleeps.after)) || !other.can_be_hurt() {
@@ -1027,10 +994,7 @@ pub fn live(
         other.wake();
         // They follow the warmth, also into the train.
         other.come_in();
-        cues.write(CueAt {
-            cue: Cue::Roars,
-            tile: at.tile,
-        });
+        cues.write(Cue::Roars.at(at.tile));
     }
     if now >= PIT_OPENS && !run.station.has_opened_the_pit {
         run.station.has_opened_the_pit = true;
@@ -1039,8 +1003,7 @@ pub fn live(
         for index in 0..count {
             let tile = tile_of(OUT_OF_THE_PIT) + Vec2::X * (index % 3) as f32 * 0.5;
             let other = new_stranger(Breed::Crawler, false).visits(Visit::Comes);
-            let entity = spawn_stranger(&mut commands, &art, tile, 0.0, other);
-            commands.entity(entity).insert(AtStop);
+            spawn_stranger(&mut commands, &art, tile, 0.0, other).insert(AtStop);
         }
     }
 }
@@ -1053,15 +1016,15 @@ pub fn place_case(
 ) {
     for (_, mut at) in case.iter_mut().filter(|(it, _)| it.0 == Works::Case) {
         match run.station.core {
-            Core::Lies(tile) => *at = Pos { tile, height: 0.0 },
+            Core::Lies(tile) => *at = Pos::at(tile, 0.0),
             Core::Carried(who) => {
                 let Some((player, pos)) = players.iter().find(|(it, _)| it.who == who) else {
                     continue;
                 };
-                *at = Pos {
-                    tile: pos.tile + player.facing * 0.42,
-                    height: Side::Snow.floor() + pos.height + 11.0,
-                };
+                *at = Pos::at(
+                    pos.tile + player.facing * 0.42,
+                    Side::Snow.floor() + pos.height + 11.0,
+                );
             }
             Core::InThePit | Core::Aboard => {}
         }
@@ -1107,11 +1070,7 @@ pub fn show(
             } else {
                 is_inside || !under
             };
-            visibility.set_if_neq(if visible {
-                Visibility::Inherited
-            } else {
-                Visibility::Hidden
-            });
+            visibility.set_if_neq(visible_if(visible));
         }
     }
     *next_puff -= time.delta_secs();
@@ -1124,10 +1083,7 @@ pub fn show(
             Works::Case => matches!(station.core, Core::Carried(_) | Core::Lies(_)),
             _ => true,
         };
-        visibility.set_if_neq(match is_there {
-            true => Visibility::Inherited,
-            false => Visibility::Hidden,
-        });
+        visibility.set_if_neq(visible_if(is_there));
         art.repaint(
             look(fitting.0, station),
             Color::WHITE,
@@ -1184,10 +1140,7 @@ fn steam_off_the_roof(commands: &mut Commands, art: &Art, seconds: f32) {
             to: Vec2::new(46.0, 32.0),
             alpha: 0.55,
         },
-        Pos {
-            tile: tile_of(vent),
-            height: ROOF_HEIGHT + 13.0,
-        },
+        Pos::at(tile_of(vent), ROOF_HEIGHT + 13.0),
         Layer::NearSide,
         Nudge(9.0),
     ));

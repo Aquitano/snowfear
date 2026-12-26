@@ -244,7 +244,10 @@ fn rules(app: &mut App) {
         .init_resource::<mouse::Cursor>()
         .init_resource::<ride::Ride>()
         .init_resource::<journey::Motion>()
-        .init_resource::<view::Mood>()
+        .insert_resource(view::Mood {
+            fade: 1.0,
+            ..default()
+        })
         .init_resource::<view::Focus>()
         .init_resource::<view::Outlook>()
         .insert_resource(volume::Volume::load())

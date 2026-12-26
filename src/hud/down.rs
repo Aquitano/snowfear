@@ -2,7 +2,9 @@
 
 use bevy::prelude::*;
 
-use super::{Font, REFUSED, SHADE, TEXT, enamel::Plate, lettering, placed, put, show};
+use super::{
+    Font, REFUSED, SHADE, TEXT, column, enamel::Plate, lettering, padded, placed, put, show,
+};
 use crate::{
     menu::Menu,
     own::Own,
@@ -27,10 +29,8 @@ pub fn spawn_down(commands: &mut Commands, font: &Font) {
         top: percent(11),
         left: px(0),
         right: px(0),
-        flex_direction: FlexDirection::Column,
         align_items: AlignItems::Center,
-        row_gap: px(4),
-        ..default()
+        ..column(4.0)
     };
     commands
         .spawn((Down::Page, placed(page)))
@@ -40,10 +40,7 @@ pub fn spawn_down(commands: &mut Commands, font: &Font) {
                 Down::Line,
                 BackgroundColor(SHADE),
                 lettering(font, "", 1.0, TEXT),
-                Node {
-                    padding: UiRect::horizontal(px(4)),
-                    ..default()
-                },
+                padded(4.0, 0.0),
             ));
             page.spawn((
                 Down::Groove,

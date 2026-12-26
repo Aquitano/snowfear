@@ -112,6 +112,14 @@ impl Player {
     pub fn is_dashing(&self) -> bool {
         self.dash.is_some()
     }
+
+    /// `Target::work` with the hands stretched out to it.
+    pub fn work(&mut self, target: &mut Target, is_at_it: bool, dt: f32, seconds: f32) -> bool {
+        if is_at_it {
+            self.reach = 0.2;
+        }
+        target.work(is_at_it, dt, seconds)
+    }
 }
 
 const OWN_LIGHT: f32 = 0.42;
@@ -142,15 +150,9 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
             art.sprite(stance.look()),
             stance,
             Soft,
-            Glow {
-                color: Vec3::new(1.0, 0.82, 0.58),
-                radius: OWN_RADIUS,
-                power: OWN_LIGHT,
-                flicker: 0.05,
-                lift: 18.0,
-                in_train: false,
-                halo: None,
-            },
+            Glow::new(Vec3::new(1.0, 0.82, 0.58), OWN_RADIUS, OWN_LIGHT)
+                .flickers(0.05)
+                .lifted(18.0),
         ))
         .id();
     spawn_above(commands, art, player);
@@ -248,10 +250,7 @@ pub fn walk(
                 gravity: 90.0,
                 left: 0.3,
             },
-            Pos {
-                tile: pos.tile,
-                height: pos.height + 6.0,
-            },
+            Pos::at(pos.tile, pos.height + 6.0),
             ground.side(player.aboard).layer(),
             Nudge(-0.5),
         ));

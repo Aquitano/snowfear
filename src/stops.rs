@@ -26,7 +26,7 @@ use crate::{
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
     train::{CAR_LENGTH, CARS, DOOR_Y, FOUND, Kind, car_start, side_door},
-    view::{Glow, Halo},
+    view::Glow,
 };
 
 pub const MAP_CORNER: IVec2 = IVec2::new(4, -5);
@@ -83,91 +83,77 @@ impl Stop {
         Stop::Station,
     ];
 
+    /// Its name, and what people say about it.
+    fn words(self) -> (&'static str, &'static str) {
+        match self {
+            Stop::Halt => ("Halt 14", "A coal shed behind the platform."),
+            Stop::Post => ("Weather post", "Two huts. The crew left everything."),
+            Stop::ColdStore => ("Cold store", "A big warehouse. A long way back."),
+            Stop::Yard => ("Breaker's yard", "Dead trucks. They come apart in pieces."),
+            Stop::Timber => ("Timber camp", "Trees, a hut, and not much else."),
+            Stop::Signals => ("Signal box", "In a cutting without sun. The lamps are out."),
+            Stop::Lake => ("Frozen lake", "A ship in the ice. Go light."),
+            Stop::Express => ("Dead express", "All seats are taken. Be quiet."),
+            Stop::Village => ("Bell village", "They still come when the bell rings."),
+            Stop::Glasshouse => ("Glasshouse", "Glass, and green behind it."),
+            Stop::Camp => ("Camp 12", "The lamp on the tower still turns."),
+            Stop::Pit => ("Pit 4", "It goes a long way in."),
+            Stop::Station => ("Object 9", "On no map. The snow on its roof has melted."),
+        }
+    }
+
+    /// Its map, the walls on it, the land around it, the hours that the train takes to get there, how
+    /// much the wind adds to the cold once the land gets hard, and how much coal, wood and scrap there
+    /// is, 1 to 4.
+    fn facts(self) -> (&'static str, Ruin, Land, f32, f32, [u8; 3]) {
+        use Land::{Waste, Woods, Works};
+        match self {
+            Stop::Halt => (HALT, Ruin::Brick, Works, 1.5, 0.0, [3, 2, 1]),
+            Stop::Post => (POST, Ruin::Sheet, Waste, 2.0, 0.3, [1, 2, 2]),
+            Stop::ColdStore => (COLD_STORE, Ruin::Concrete, Works, 2.5, 0.2, [3, 1, 3]),
+            Stop::Yard => (YARD, Ruin::Brick, Works, 2.0, 0.0, [2, 1, 4]),
+            Stop::Timber => (TIMBER, Ruin::Sheet, Woods, 1.5, 0.1, [1, 4, 1]),
+            Stop::Signals => (SIGNALS, Ruin::Brick, Works, 2.0, 0.0, [3, 2, 3]),
+            Stop::Lake => (LAKE, Ruin::Hull, Woods, 2.5, 0.2, [3, 2, 3]),
+            Stop::Express => (EXPRESS, Ruin::Coach, Waste, 1.5, 0.0, [4, 2, 2]),
+            Stop::Village => (VILLAGE, Ruin::Log, Woods, 2.0, 0.1, [3, 3, 3]),
+            Stop::Glasshouse => (GLASSHOUSE, Ruin::Glass, Woods, 2.0, 0.1, [1, 3, 2]),
+            Stop::Camp => (CAMP, Ruin::Sheet, Waste, 2.5, 0.3, [2, 2, 3]),
+            Stop::Pit => (PIT, Ruin::Gallery, Works, 1.5, 0.0, [3, 1, 2]),
+            Stop::Station => (station::MAP, Ruin::Station, Works, 2.5, 0.3, [2, 1, 3]),
+        }
+    }
+
     pub fn name(self) -> &'static str {
-        match self {
-            Stop::Halt => "Halt 14",
-            Stop::Post => "Weather post",
-            Stop::ColdStore => "Cold store",
-            Stop::Yard => "Breaker's yard",
-            Stop::Timber => "Timber camp",
-            Stop::Signals => "Signal box",
-            Stop::Lake => "Frozen lake",
-            Stop::Express => "Dead express",
-            Stop::Village => "Bell village",
-            Stop::Glasshouse => "Glasshouse",
-            Stop::Camp => "Camp 12",
-            Stop::Pit => "Pit 4",
-            Stop::Station => "Object 9",
-        }
-    }
-
-    /// How long the train takes to get there, on the clock.
-    pub fn hours(self) -> f32 {
-        match self {
-            Stop::Halt | Stop::Timber | Stop::Express | Stop::Pit => 1.5,
-            Stop::Post | Stop::Yard | Stop::Signals | Stop::Village | Stop::Glasshouse => 2.0,
-            Stop::ColdStore | Stop::Lake | Stop::Camp | Stop::Station => 2.5,
-        }
-    }
-
-    /// How much the wind adds to the cold there, once the land gets hard.
-    pub fn wind(self) -> f32 {
-        match self {
-            Stop::Halt | Stop::Yard | Stop::Signals | Stop::Express | Stop::Pit => 0.0,
-            Stop::Timber | Stop::Village | Stop::Glasshouse => 0.1,
-            Stop::ColdStore | Stop::Lake => 0.2,
-            Stop::Post | Stop::Camp | Stop::Station => 0.3,
-        }
-    }
-
-    pub fn land(self) -> Land {
-        match self {
-            Stop::Timber | Stop::Village | Stop::Lake | Stop::Glasshouse => Land::Woods,
-            Stop::Halt
-            | Stop::Yard
-            | Stop::ColdStore
-            | Stop::Signals
-            | Stop::Pit
-            | Stop::Station => Land::Works,
-            Stop::Post | Stop::Express | Stop::Camp => Land::Waste,
-        }
+        self.words().0
     }
 
     pub fn about(self) -> &'static str {
-        match self {
-            Stop::Halt => "A coal shed behind the platform.",
-            Stop::Post => "Two huts. The crew left everything.",
-            Stop::ColdStore => "A big warehouse. A long way back.",
-            Stop::Yard => "Dead trucks. They come apart in pieces.",
-            Stop::Timber => "Trees, a hut, and not much else.",
-            Stop::Signals => "In a cutting without sun. The lamps are out.",
-            Stop::Lake => "A ship in the ice. Go light.",
-            Stop::Express => "All seats are taken. Be quiet.",
-            Stop::Village => "They still come when the bell rings.",
-            Stop::Glasshouse => "Glass, and green behind it.",
-            Stop::Camp => "The lamp on the tower still turns.",
-            Stop::Pit => "It goes a long way in.",
-            Stop::Station => "On no map. The snow on its roof has melted.",
-        }
+        self.words().1
     }
 
-    /// How much coal, wood and scrap there is, 1 to 4.
+    fn map(self) -> &'static str {
+        self.facts().0
+    }
+
+    fn ruin(self) -> Ruin {
+        self.facts().1
+    }
+
+    pub fn land(self) -> Land {
+        self.facts().2
+    }
+
+    pub fn hours(self) -> f32 {
+        self.facts().3
+    }
+
+    pub fn wind(self) -> f32 {
+        self.facts().4
+    }
+
     pub fn riches(self) -> [u8; 3] {
-        match self {
-            Stop::Halt => [3, 2, 1],
-            Stop::Post => [1, 2, 2],
-            Stop::ColdStore => [3, 1, 3],
-            Stop::Yard => [2, 1, 4],
-            Stop::Timber => [1, 4, 1],
-            Stop::Signals => [3, 2, 3],
-            Stop::Lake => [3, 2, 3],
-            Stop::Express => [4, 2, 2],
-            Stop::Village => [3, 3, 3],
-            Stop::Glasshouse => [1, 3, 2],
-            Stop::Camp => [2, 2, 3],
-            Stop::Pit => [3, 1, 2],
-            Stop::Station => [2, 1, 3],
-        }
+        self.facts().5
     }
 
     /// How much of the daylight gets down there.
@@ -181,38 +167,6 @@ impl Stop {
     /// Its houses have a whole roof.
     pub fn is_roofed(self) -> bool {
         matches!(self, Stop::Station | Stop::Glasshouse | Stop::Pit)
-    }
-
-    fn ruin(self) -> Ruin {
-        match self {
-            Stop::Halt | Stop::Yard | Stop::Signals => Ruin::Brick,
-            Stop::Post | Stop::Timber | Stop::Camp => Ruin::Sheet,
-            Stop::Village => Ruin::Log,
-            Stop::Glasshouse => Ruin::Glass,
-            Stop::Pit => Ruin::Gallery,
-            Stop::ColdStore => Ruin::Concrete,
-            Stop::Lake => Ruin::Hull,
-            Stop::Express => Ruin::Coach,
-            Stop::Station => Ruin::Station,
-        }
-    }
-
-    fn map(self) -> &'static str {
-        match self {
-            Stop::Halt => HALT,
-            Stop::Post => POST,
-            Stop::ColdStore => COLD_STORE,
-            Stop::Yard => YARD,
-            Stop::Timber => TIMBER,
-            Stop::Signals => SIGNALS,
-            Stop::Lake => LAKE,
-            Stop::Express => EXPRESS,
-            Stop::Village => VILLAGE,
-            Stop::Glasshouse => GLASSHOUSE,
-            Stop::Camp => CAMP,
-            Stop::Pit => PIT,
-            Stop::Station => station::MAP,
-        }
     }
 }
 
@@ -554,107 +508,59 @@ pub const HOOK_RAILS: [u8; 2] = [3, 4];
 
 /// What stands beyond the edges of the map, where nobody can go.
 fn backdrop(stop: Stop) -> Vec<Thing> {
-    let place = |(look, x, y): (Look, f32, f32)| Thing::new(look, x, y);
-    match stop {
-        Stop::Station => {
-            let place = |(look, x, y): (Look, f32, f32)| Thing::new(look, x, y);
-            [
-                (Look::CoolingTower, -10.0, 5.0),
-                (Look::PerimeterWall, 42.5, 1.0),
-                (Look::PerimeterWall, 42.5, 9.0),
-                (Look::PerimeterWall, 42.5, 17.0),
-                (Look::Watchtower, 20.0, -8.5),
-                (Look::Stumps, 11.0, 22.5),
-                (Look::Barriers, 20.0, 21.5),
-                (Look::Drift { large: true }, 29.0, 23.0),
-                (Look::Pylon, 34.0, -9.0),
-            ]
-            .map(place)
-            .into()
-        }
-        Stop::Halt => {
-            let mut things: Vec<Thing> = [
-                (Look::MissingBlock, 25.5, -11.6),
-                (Look::LaidTable, 27.5, 1.5),
-                (Look::Stumps, 30.0, 6.5),
-                (Look::Stumps, 30.0, 12.0),
-                (Look::Tree(3), 28.0, 9.5),
-                (Look::GuardBox, 27.5, -3.5),
-                (Look::Barriers, 27.0, 17.0),
-                (Look::Stumps, 18.0, 23.5),
-                (Look::Tree(2), 11.5, 21.5),
-            ]
-            .map(place)
-            .into();
-            things.extend(portal(-8.0));
-            for (x, number) in [(13.5, 11), (19.5, 12), (31.5, 14)] {
-                things.extend(numbered_block(number, Vec2::new(x, -11.6)));
-            }
-            things.push(lit_window(Vec2::new(19.5, -11.6), 2, 1));
-            things
-        }
-        Stop::Post => {
-            let mut things: Vec<Thing> = [
-                (Look::SoundMirror, 12.0, -7.0),
-                (Look::SnowStake, 6.5, -8.0),
-                (Look::SnowStake, 22.0, -8.0),
-                (Look::Tree(2), 24.0, -9.0),
-                (Look::SnowStake, 14.0, 21.0),
-                (Look::Drift { large: true }, 20.0, 23.0),
-            ]
-            .map(place)
-            .into();
-            for row in 0..8 {
-                for column in 0..4 {
-                    if !matches!((column, row), (1, 2) | (0, 5) | (2, 5)) {
-                        let (x, y) = (column as f32 * 3.0, row as f32 * 3.0);
-                        things.push(Thing::new(Look::InstrumentBox, 27.5 + x, y - 4.0));
-                    }
-                }
-            }
-            things
-        }
-        Stop::Yard => {
-            let mut things: Vec<Thing> = [
-                (Look::DeadWagon, 28.0, 2.0),
-                (Look::DeadWagon, 28.0, 13.5),
-                (Look::Vehicle, 25.5, -7.0),
-                (Look::Vehicle, 21.0, -7.5),
-                (Look::Barriers, 16.0, -7.0),
-                (Look::PerimeterWall, 33.0, -2.0),
-                (Look::PerimeterWall, 33.0, 6.0),
-                (Look::PerimeterWall, 33.0, 14.0),
-                (Look::Mounds, 14.0, 20.5),
-                (Look::Vehicle, 21.0, 21.0),
-            ]
-            .map(place)
-            .into();
-            things.extend(things::container(1, 11.0, -8.5));
-            things
-        }
-        Stop::Timber => {
-            let mut things: Vec<Thing> = [
-                (Look::Stumps, 28.0, -2.0),
-                (Look::Stumps, 28.0, 4.5),
-                (Look::Stumps, 28.0, 11.0),
-                (Look::Stumps, 13.0, -8.5),
-                (Look::Stumps, 20.0, -8.5),
-                (Look::Stumps, 13.0, 21.0),
-                (Look::Stumps, 20.0, 21.0),
-            ]
-            .map(place)
-            .into();
-            for index in 0..7 {
-                let along = index as f32 * 4.0 - 7.0;
-                things.push(Thing::new(
-                    Look::Tree(index % 4),
-                    32.0 + (index % 3) as f32,
-                    along,
-                ));
-            }
-            things
-        }
-        Stop::Village => [
+    let things: &[(Look, f32, f32)] = match stop {
+        Stop::Station => &[
+            (Look::CoolingTower, -10.0, 5.0),
+            (Look::PerimeterWall, 42.5, 1.0),
+            (Look::PerimeterWall, 42.5, 9.0),
+            (Look::PerimeterWall, 42.5, 17.0),
+            (Look::Watchtower, 20.0, -8.5),
+            (Look::Stumps, 11.0, 22.5),
+            (Look::Barriers, 20.0, 21.5),
+            (Look::Drift { large: true }, 29.0, 23.0),
+            (Look::Pylon, 34.0, -9.0),
+        ],
+        Stop::Halt => &[
+            (Look::MissingBlock, 25.5, -11.6),
+            (Look::LaidTable, 27.5, 1.5),
+            (Look::Stumps, 30.0, 6.5),
+            (Look::Stumps, 30.0, 12.0),
+            (Look::Tree(3), 28.0, 9.5),
+            (Look::GuardBox, 27.5, -3.5),
+            (Look::Barriers, 27.0, 17.0),
+            (Look::Stumps, 18.0, 23.5),
+            (Look::Tree(2), 11.5, 21.5),
+        ],
+        Stop::Post => &[
+            (Look::SoundMirror, 12.0, -7.0),
+            (Look::SnowStake, 6.5, -8.0),
+            (Look::SnowStake, 22.0, -8.0),
+            (Look::Tree(2), 24.0, -9.0),
+            (Look::SnowStake, 14.0, 21.0),
+            (Look::Drift { large: true }, 20.0, 23.0),
+        ],
+        Stop::Yard => &[
+            (Look::DeadWagon, 28.0, 2.0),
+            (Look::DeadWagon, 28.0, 13.5),
+            (Look::Vehicle, 25.5, -7.0),
+            (Look::Vehicle, 21.0, -7.5),
+            (Look::Barriers, 16.0, -7.0),
+            (Look::PerimeterWall, 33.0, -2.0),
+            (Look::PerimeterWall, 33.0, 6.0),
+            (Look::PerimeterWall, 33.0, 14.0),
+            (Look::Mounds, 14.0, 20.5),
+            (Look::Vehicle, 21.0, 21.0),
+        ],
+        Stop::Timber => &[
+            (Look::Stumps, 28.0, -2.0),
+            (Look::Stumps, 28.0, 4.5),
+            (Look::Stumps, 28.0, 11.0),
+            (Look::Stumps, 13.0, -8.5),
+            (Look::Stumps, 20.0, -8.5),
+            (Look::Stumps, 13.0, 21.0),
+            (Look::Stumps, 20.0, 21.0),
+        ],
+        Stop::Village => &[
             (Look::Stumps, 28.0, -4.0),
             (Look::Stumps, 28.0, 14.0),
             (Look::Tree(0), 27.0, 2.0),
@@ -664,22 +570,118 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             (Look::Drift { large: true }, 22.0, -7.5),
             (Look::SnowStake, 7.0, 20.0),
             (Look::Stumps, 17.0, 21.5),
-        ]
-        .map(place)
-        .into(),
+        ],
+        Stop::Glasshouse => &[
+            (Look::BoilerHouse, 37.5, 1.0),
+            (Look::Chimney, 33.5, 10.5),
+            (Look::Tree(0), 12.0, -7.2),
+            (Look::Tree(1), 18.5, -8.0),
+            (Look::Stumps, 24.5, -8.0),
+            (Look::Drift { large: true }, 28.0, 17.5),
+            (Look::Tree(1), 26.5, 20.5),
+            (Look::Stumps, 15.0, 21.5),
+        ],
+        Stop::Pit => &[
+            (Look::Barriers, 26.5, 9.4),
+            (Look::Mounds, 30.0, 14.0),
+            (Look::DeadWagon, 33.0, 18.0),
+            (Look::Drift { large: true }, 18.0, 21.5),
+            (Look::Stumps, 27.0, 21.0),
+            (Look::Tank, 36.0, 10.5),
+        ],
+        Stop::Camp => &[
+            (Look::PerimeterWall, 33.0, -4.0),
+            (Look::PerimeterWall, 33.0, 4.0),
+            (Look::PerimeterWall, 33.0, 12.0),
+            (Look::PerimeterWall, 33.0, 20.0),
+            (Look::Watchtower, 30.5, -8.0),
+            (Look::Loudspeakers, 28.8, 9.0),
+            (Look::Barriers, 13.0, -7.4),
+            (Look::Barriers, 20.0, -7.4),
+            (Look::GuardBox, 9.0, -7.0),
+            (Look::Barriers, 15.0, 21.0),
+            (Look::Barriers, 22.0, 21.0),
+        ],
+        Stop::Express => &[
+            (Look::Engine { plough: false }, 13.0, -5.2),
+            (Look::DeadWagon, 29.0, 1.0),
+            (Look::Stumps, 28.5, 11.0),
+            (Look::Tree(2), 27.5, 17.0),
+            (Look::Barriers, 14.5, 21.5),
+            (Look::Semaphore, 20.5, -6.5),
+            (Look::Stumps, 23.0, 21.5),
+        ],
+        Stop::Lake => &[
+            (Look::ShipBridge, 21.5, -6.6),
+            (Look::ShipMast, 13.5, -5.2),
+            (Look::Drift { large: true }, 29.0, 3.0),
+            (Look::Drift { large: true }, 29.5, 11.0),
+            (Look::Stumps, 28.0, 17.0),
+            (Look::Tree(2), 9.0, 19.0),
+            (Look::Drift { large: true }, 20.0, 20.5),
+        ],
+        Stop::Signals => &[
+            (Look::Semaphore, 6.4, -8.5),
+            (Look::Semaphore, 6.4, 23.5),
+            (Look::DeadWagon, 28.5, 2.0),
+            (Look::Barriers, 27.5, 10.0),
+            (Look::Stumps, 14.0, 24.5),
+            (Look::Tree(3), 27.5, 16.0),
+        ],
+        Stop::ColdStore => &[
+            (Look::Silo, 14.5, -7.6),
+            (Look::Silo, 19.5, -7.6),
+            (Look::SiloBase, 24.5, -7.6),
+            (Look::Silo, 29.5, -7.6),
+            (Look::PalletStack, 27.5, 4.5),
+            (Look::PalletStack, 28.0, 6.0),
+            (Look::Vehicle, 29.5, 0.5),
+            (Look::Mounds, 29.0, 10.0),
+            (Look::Mounds, 29.0, 15.0),
+            (Look::PerimeterWall, 33.0, -2.0),
+            (Look::PerimeterWall, 33.0, 6.0),
+            (Look::PerimeterWall, 33.0, 14.0),
+            (Look::Drift { large: true }, 16.0, 23.0),
+            (Look::HookRail(4), 10.5, 3.5),
+            (Look::HookRail(3), 10.5, 7.0),
+            (Look::HookRail(4), 18.5, 3.5),
+            (Look::HookRail(3), 18.5, 7.0),
+        ],
+    };
+    let place = |&(look, x, y): &(Look, f32, f32)| Thing::new(look, x, y);
+    let mut things: Vec<Thing> = things.iter().map(place).collect();
+    match stop {
+        Stop::Halt => {
+            things.extend(portal(-8.0));
+            for (x, number) in [(13.5, 11), (19.5, 12), (31.5, 14)] {
+                things.extend(numbered_block(number, Vec2::new(x, -11.6)));
+            }
+            things.push(lit_window(Vec2::new(19.5, -11.6), 2, 1));
+        }
+        Stop::Post => {
+            for row in 0..8 {
+                for column in 0..4 {
+                    if !matches!((column, row), (1, 2) | (0, 5) | (2, 5)) {
+                        let (x, y) = (column as f32 * 3.0, row as f32 * 3.0);
+                        things.push(Thing::new(Look::InstrumentBox, 27.5 + x, y - 4.0));
+                    }
+                }
+            }
+        }
+        Stop::Yard => {
+            things.extend(things::container(1, 11.0, -8.5));
+        }
+        Stop::Timber => {
+            for index in 0..7 {
+                let along = index as f32 * 4.0 - 7.0;
+                things.push(Thing::new(
+                    Look::Tree(index % 4),
+                    32.0 + (index % 3) as f32,
+                    along,
+                ));
+            }
+        }
         Stop::Glasshouse => {
-            let mut things: Vec<Thing> = [
-                (Look::BoilerHouse, 37.5, 1.0),
-                (Look::Chimney, 33.5, 10.5),
-                (Look::Tree(0), 12.0, -7.2),
-                (Look::Tree(1), 18.5, -8.0),
-                (Look::Stumps, 24.5, -8.0),
-                (Look::Drift { large: true }, 28.0, 17.5),
-                (Look::Tree(1), 26.5, 20.5),
-                (Look::Stumps, 15.0, 21.5),
-            ]
-            .map(place)
-            .into();
             for (row, [first, last]) in GLASS_ROOFS {
                 let corner = (MAP_CORNER + IVec2::new(last, row)).as_vec2() + 0.5;
                 things.push(Thing {
@@ -692,19 +694,8 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
                     )
                 });
             }
-            things
         }
         Stop::Pit => {
-            let mut things: Vec<Thing> = [
-                (Look::Barriers, 26.5, 9.4),
-                (Look::Mounds, 30.0, 14.0),
-                (Look::DeadWagon, 33.0, 18.0),
-                (Look::Drift { large: true }, 18.0, 21.5),
-                (Look::Stumps, 27.0, 21.0),
-                (Look::Tank, 36.0, 10.5),
-            ]
-            .map(place)
-            .into();
             things.push(Thing::new(Look::Hill, HILL_AT.x, HILL_AT.y));
             // The timbers that hold it up.
             for x in [16.0, 20.0, 25.0, 28.8] {
@@ -713,95 +704,25 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             for y in [4.0, 7.0] {
                 things.push(Thing::new(Look::PitProps { along_x: true }, 15.15, y));
             }
-            things
         }
-        Stop::Camp => [
-            (Look::PerimeterWall, 33.0, -4.0),
-            (Look::PerimeterWall, 33.0, 4.0),
-            (Look::PerimeterWall, 33.0, 12.0),
-            (Look::PerimeterWall, 33.0, 20.0),
-            (Look::Watchtower, 30.5, -8.0),
-            (Look::Loudspeakers, 28.8, 9.0),
-            (Look::Barriers, 13.0, -7.4),
-            (Look::Barriers, 20.0, -7.4),
-            (Look::GuardBox, 9.0, -7.0),
-            (Look::Barriers, 15.0, 21.0),
-            (Look::Barriers, 22.0, 21.0),
-        ]
-        .map(place)
-        .into(),
-        Stop::Express => [
-            (Look::Engine { plough: false }, 13.0, -5.2),
-            (Look::DeadWagon, 29.0, 1.0),
-            (Look::Stumps, 28.5, 11.0),
-            (Look::Tree(2), 27.5, 17.0),
-            (Look::Barriers, 14.5, 21.5),
-            (Look::Semaphore, 20.5, -6.5),
-            (Look::Stumps, 23.0, 21.5),
-        ]
-        .map(place)
-        .into(),
         Stop::Lake => {
-            let mut things: Vec<Thing> = [
-                (Look::ShipBridge, 21.5, -6.6),
-                (Look::ShipMast, 13.5, -5.2),
-                (Look::Drift { large: true }, 29.0, 3.0),
-                (Look::Drift { large: true }, 29.5, 11.0),
-                (Look::Stumps, 28.0, 17.0),
-                (Look::Tree(2), 9.0, 19.0),
-                (Look::Drift { large: true }, 20.0, 20.5),
-            ]
-            .map(place)
-            .into();
             // It stands on the deck, which is as high as the walls of the hold.
             for thing in &mut things[..2] {
                 thing.nudge = 0.0;
             }
-            things
         }
         Stop::Signals => {
-            let mut things: Vec<Thing> = [
-                (Look::Semaphore, 6.4, -8.5),
-                (Look::Semaphore, 6.4, 23.5),
-                (Look::DeadWagon, 28.5, 2.0),
-                (Look::Barriers, 27.5, 10.0),
-                (Look::Stumps, 14.0, 24.5),
-                (Look::Tree(3), 27.5, 16.0),
-            ]
-            .map(place)
-            .into();
             for index in 0..5 {
                 let along = index as f32 * 4.6;
                 things.push(Thing::new(Look::RockFace(index % 2), 9.5 + along, -9.0));
             }
-            things
         }
         Stop::ColdStore => {
-            let mut things: Vec<Thing> = [
-                (Look::Silo, 14.5, -7.6),
-                (Look::Silo, 19.5, -7.6),
-                (Look::SiloBase, 24.5, -7.6),
-                (Look::Silo, 29.5, -7.6),
-                (Look::PalletStack, 27.5, 4.5),
-                (Look::PalletStack, 28.0, 6.0),
-                (Look::Vehicle, 29.5, 0.5),
-                (Look::Mounds, 29.0, 10.0),
-                (Look::Mounds, 29.0, 15.0),
-                (Look::PerimeterWall, 33.0, -2.0),
-                (Look::PerimeterWall, 33.0, 6.0),
-                (Look::PerimeterWall, 33.0, 14.0),
-                (Look::Drift { large: true }, 16.0, 23.0),
-                (Look::HookRail(4), 10.5, 3.5),
-                (Look::HookRail(3), 10.5, 7.0),
-                (Look::HookRail(4), 18.5, 3.5),
-                (Look::HookRail(3), 18.5, 7.0),
-            ]
-            .map(place)
-            .into();
             things.extend(coal_bridge(-7.0));
-            things
         }
+        _ => {}
     }
+    things
 }
 
 /// Follows the scenery while the train brakes and pulls away.
@@ -1342,10 +1263,7 @@ pub fn spawn_stop(
     let map = Map::of(stop);
     let mut blocked = HashSet::default();
     let mut cover = HashSet::default();
-    let shifted = |tile: Vec2, height: f32| Pos {
-        tile: tile + Vec2::Y * offset,
-        height,
-    };
+    let shifted = |tile: Vec2, height: f32| Pos::at(tile + Vec2::Y * offset, height);
     let corner = MAP_CORNER.as_vec2();
     let scene = backdrop(stop);
     commands.spawn((
@@ -1525,35 +1443,21 @@ pub fn spawn_stop(
             }
             b'Y' => {
                 let mast = put(Look::RadioMast);
-                commands.entity(mast).insert(Soft).insert(Glow {
-                    color: Vec3::new(1.0, 0.16, 0.12),
-                    radius: 60.0,
-                    power: 0.25,
-                    flicker: 0.8,
-                    lift: 10.0,
-                    in_train: false,
-                    halo: Some(Halo {
-                        radius: 26.0,
-                        power: 0.7,
-                        lift: 159.0,
-                    }),
-                });
+                commands.entity(mast).insert(Soft).insert(
+                    Glow::new(Vec3::new(1.0, 0.16, 0.12), 60.0, 0.25)
+                        .flickers(0.8)
+                        .lifted(10.0)
+                        .halo(26.0, 0.7, 159.0),
+                );
             }
             b'L' => {
                 let lamp = put(Look::LampPost);
-                commands.entity(lamp).insert(Glow {
-                    color: Vec3::new(1.0, 0.68, 0.36),
-                    radius: 100.0,
-                    power: 0.95,
-                    flicker: 0.12,
-                    lift: 6.0,
-                    in_train: false,
-                    halo: Some(Halo {
-                        radius: 30.0,
-                        power: 0.5,
-                        lift: 61.0,
-                    }),
-                });
+                commands.entity(lamp).insert(
+                    Glow::new(Vec3::new(1.0, 0.68, 0.36), 100.0, 0.95)
+                        .flickers(0.12)
+                        .lifted(6.0)
+                        .halo(30.0, 0.5, 61.0),
+                );
             }
             b'b' | b'B' | b'p' | b'e' => {
                 let look = match symbol {
@@ -1649,8 +1553,7 @@ pub fn spawn_stop(
         for index in 0..9 {
             let tile = Vec2::new(6.5, -2.5 + index as f32 * 1.9 + offset);
             let other = new_stranger(Breed::Walker, false).wait();
-            let entity = spawn_stranger(commands, art, tile, 0.0, other);
-            commands.entity(entity).insert(AtStop);
+            spawn_stranger(commands, art, tile, 0.0, other).insert(AtStop);
         }
         return (blocked, cover);
     }
@@ -1661,10 +1564,7 @@ pub fn spawn_stop(
         let breed = [Breed::Walker, Breed::Walker, Breed::Crawler][index % 3];
         let tile = seat + Vec2::Y * offset;
         let other = new_stranger(breed, false).asleep();
-        let entity = spawn_stranger(commands, art, tile, 0.0, other);
-        commands
-            .entity(entity)
-            .insert((AtStop, spots::Sleeper::default()));
+        spawn_stranger(commands, art, tile, 0.0, other).insert((AtStop, spots::Sleeper::default()));
     }
     if run.trips == SHOWS_FLARES_AT {
         lie_in_the_light(commands, art, stop, offset);
@@ -1708,8 +1608,7 @@ pub fn spawn_stop(
         };
         taken.insert(cell);
         let tile = cell.as_vec2() + 0.5 + Vec2::Y * offset;
-        let entity = spawn_stranger(commands, art, tile, 0.0, new_stranger(breed, false));
-        commands.entity(entity).insert(AtStop);
+        spawn_stranger(commands, art, tile, 0.0, new_stranger(breed, false)).insert(AtStop);
     }
     blocked.extend(fire);
     (blocked, cover)
@@ -1735,8 +1634,7 @@ fn stand_for_roll_call(
             Breed::Walker
         };
         let other = new_stranger(breed, false).stand_in_line(place, tower);
-        let entity = spawn_stranger(commands, art, place + Vec2::Y * offset, 0.0, other);
-        commands.entity(entity).insert(AtStop);
+        spawn_stranger(commands, art, place + Vec2::Y * offset, 0.0, other).insert(AtStop);
     }
     places.iter().map(|it| it.floor().as_ivec2()).collect()
 }
@@ -1765,10 +1663,7 @@ fn lie_in_the_light(commands: &mut Commands, art: &Art, stop: Stop, offset: f32)
     light_flare(commands, art, middle, Side::Snow, FLARE_LASTS);
     commands.spawn((
         AtStop,
-        Pos {
-            tile: middle + Vec2::new(0.9, -0.4),
-            height: 0.0,
-        },
+        Pos::at(middle + Vec2::new(0.9, -0.4), 0.0),
         Layer::NearSide,
         art.sprite(Look::CoalSack),
     ));
@@ -1778,8 +1673,7 @@ fn lie_in_the_light(commands: &mut Commands, art: &Art, stop: Stop, offset: f32)
     }
     for (breed, from) in AROUND_THE_FLARE {
         let other = new_stranger(breed, false).hunt_at_once();
-        let entity = spawn_stranger(commands, art, middle + from, 0.0, other);
-        commands.entity(entity).insert(AtStop);
+        spawn_stranger(commands, art, middle + from, 0.0, other).insert(AtStop);
     }
 }
 

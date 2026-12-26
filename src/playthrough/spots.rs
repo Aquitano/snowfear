@@ -325,10 +325,7 @@ fn each_prize_is_at_its_stop_once() {
         game.fetch_the_prize();
         assert!(has_it(&mut game), "{stop:?}");
         // The second time there is only a little scrap in it.
-        game.run().journey = Journey::Leg {
-            to: stop,
-            left: 9.0,
-        };
+        game.run().journey = Journey::leg(stop, 9.0);
         game.0.world_mut().resource_mut::<Ground>().stop = None;
         game.wait_until(20.0, |game| game.run().is_docked());
         let world = game.0.world_mut();
@@ -355,16 +352,12 @@ fn behind_the_glass_it_is_warm_by_day_and_they_sleep() {
     // In the aisle of the house at the back.
     let aisle = Vec2::new(18.5, -1.5);
     let arrive = |hour: f32| {
-        let mut game = Game::begin(KeyCode::Digit2);
-        game.skip_lessons();
+        let mut game = Game::later_on();
         let mut run = game.run();
         (run.trips, run.hour) = (5, hour);
         run.rival = Rival::new(run.legacy).resting();
         run.fire = Fire::burning(90.0);
-        run.journey = Journey::Leg {
-            to: Stop::Glasshouse,
-            left: 12.0,
-        };
+        run.journey = Journey::leg(Stop::Glasshouse, 12.0);
         game.wait_until(30.0, |game| game.run().is_docked());
         game
     };

@@ -26,7 +26,7 @@ use crate::{
     strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
     train::{CAR_LENGTH, CAR_PITCH, DOOR_Y, Kind, TRAIN_WIDTH, car_at, car_start},
     turns::{Away, Others},
-    view::{Focus, Glow, Halo, Outlook},
+    view::{Focus, Glow, Outlook},
 };
 
 /// Where the other track lies.
@@ -394,10 +394,7 @@ pub fn follow(
                 run.rival.gap = Some(now.max(0.0));
                 run.rival.is_noticed |= passes(HORN) || passes(HORN_AGAIN) || now <= LAMP;
                 if passes(HORN) {
-                    cues_there.write(CueAt {
-                        cue: Cue::HornFar,
-                        tile: Vec2::new(2.0, 40.0),
-                    });
+                    cues_there.write(Cue::HornFar.at(Vec2::new(2.0, 40.0)));
                     say.write(Say::new("A horn, far behind."));
                 }
                 if passes(HORN_AGAIN) {
@@ -443,10 +440,7 @@ pub fn follow(
                 run.rival.is_noticed = false;
             } else if is_only_heard && left <= FAR_HORN_AT && !run.rival.is_noticed {
                 run.rival.is_noticed = true;
-                cues_there.write(CueAt {
-                    cue: Cue::HornFar,
-                    tile: Vec2::new(2.0, 40.0),
-                });
+                cues_there.write(Cue::HornFar.at(Vec2::new(2.0, 40.0)));
                 say.write(Say::new("A horn, very far away. There is another train."));
             }
             let is_due = run.rival.gap == Some(0.0) || run.rival.is_called;
@@ -590,19 +584,9 @@ fn spawn_far_lamp(commands: &mut Commands, y: f32) {
         Layer::NearSide,
         Visibility::default(),
         Soft,
-        Glow {
-            color: Vec3::new(1.0, 0.2, 0.12),
-            radius: 300.0,
-            power: 1.7,
-            flicker: 0.1,
-            lift: 0.0,
-            in_train: false,
-            halo: Some(Halo {
-                radius: 70.0,
-                power: 1.1,
-                lift: 0.0,
-            }),
-        },
+        Glow::new(Vec3::new(1.0, 0.2, 0.12), 300.0, 1.7)
+            .flickers(0.1)
+            .halo(70.0, 1.1, 0.0),
     ));
 }
 
@@ -695,18 +679,11 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
         Nudge(-30.0),
         tinted(Look::Engine { plough: true }),
     ));
-    let lamp = |radius: f32, power: f32, lift: f32| Glow {
-        color: RED,
-        radius,
-        power,
-        flicker: 0.12,
-        lift,
-        in_train: false,
-        halo: Some(Halo {
-            radius: radius * 0.25,
-            power: 0.8,
-            lift,
-        }),
+    let lamp = |radius: f32, power: f32, lift: f32| {
+        Glow::new(RED, radius, power)
+            .flickers(0.12)
+            .lifted(lift)
+            .halo(radius * 0.25, 0.8, lift)
     };
     commands.spawn((
         crate::InRun,
@@ -822,16 +799,14 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
             car_start(car) + 1.2 + (index * 5 % 7) as f32,
         );
         let at = pos(spot.x, spot.y, FLOOR);
-        let entity = spawn_stranger(commands, art, at.tile, FLOOR, new_stranger(breed, false));
-        commands.entity(entity).insert(OnRival);
+        spawn_stranger(commands, art, at.tile, FLOOR, new_stranger(breed, false)).insert(OnRival);
     }
     if cars == 1 {
         let mut driver = new_stranger(Breed::Driver, false);
         let whole = Stranger::most_health(Breed::Driver) * (1.0 + 0.3 * run.legacy.line as f32);
         driver.set_health(run.rival.driver_health.unwrap_or(whole));
         let at = pos(2.0, 0.9, FLOOR);
-        let entity = spawn_stranger(commands, art, at.tile, FLOOR, driver);
-        commands.entity(entity).insert(OnRival);
+        spawn_stranger(commands, art, at.tile, FLOOR, driver).insert(OnRival);
     }
 }
 
@@ -840,22 +815,13 @@ fn spawn_lever(commands: &mut Commands, art: &Art, cars: usize, from: Vec2) {
         crate::InRun,
         OnRival,
         Action::Coupling,
-        Pos {
-            tile: lever_at(cars) + from,
-            height: FLOOR,
-        },
+        Pos::at(lever_at(cars) + from, FLOOR),
         Layer::NearSide,
         art.sprite(Look::Lever),
         Soft,
-        Glow {
-            color: Vec3::new(1.0, 0.75, 0.3),
-            radius: 60.0,
-            power: 0.8,
-            flicker: 0.3,
-            lift: 14.0,
-            in_train: false,
-            halo: None,
-        },
+        Glow::new(Vec3::new(1.0, 0.75, 0.3), 60.0, 0.8)
+            .flickers(0.3)
+            .lifted(14.0),
     ));
 }
 
@@ -895,8 +861,7 @@ fn send_help(commands: &mut Commands, art: &Art, run: &mut Run) {
             end - run.rng.f32() * 2.0,
         );
         let other = new_stranger(breed, false).hunt_at_once();
-        let entity = spawn_stranger(commands, art, tile, FLOOR, other);
-        commands.entity(entity).insert(OnRival);
+        spawn_stranger(commands, art, tile, FLOOR, other).insert(OnRival);
     }
 }
 
@@ -936,10 +901,7 @@ pub fn cut_loose(
         cues.write(By(Cue::HitsIron, 0.7 + target.held * 0.5));
         effects.jolt(2.0);
         let sparks = Color::srgb(1.0, 0.7, 0.3);
-        let from = Pos {
-            tile: lever,
-            height: FLOOR,
-        };
+        let from = Pos::at(lever, FLOOR);
         spray(&mut commands, &art, from, Layer::NearSide, sparks, 6);
     }
     if target.held < 1.0 {
@@ -980,10 +942,7 @@ pub fn cut_loose(
     if cars > 1 {
         spawn_lever(&mut commands, &art, cars, Vec2::ZERO);
     }
-    let from = Pos {
-        tile: lever,
-        height: FLOOR,
-    };
+    let from = Pos::at(lever, FLOOR);
     cues.write(by(Cue::Uncoupled));
     cues.write(by(Cue::Boom));
     radio.write(Radio::Cut);

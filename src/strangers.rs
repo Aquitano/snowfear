@@ -1,7 +1,7 @@
 //! Everything that comes at the player. All of them warn before they strike, and whoever hits them in
 //! that moment throws them off their feet.
 
-use bevy::{math::ops, prelude::*, sprite::Anchor};
+use bevy::{ecs::system::EntityCommands, math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
     arms::{Gun, spawn_nail},
@@ -34,8 +34,9 @@ use crate::{
     view::Glow,
 };
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Breed {
+    #[default]
     Walker,
     /// On all fours. Fast, and jumps.
     Crawler,
@@ -167,9 +168,10 @@ impl Breed {
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Debug)]
+#[derive(Clone, Copy, PartialEq, Debug, Default)]
 enum Mood {
     /// Stands in line until something wakes it.
+    #[default]
     Waiting,
     Idle(f32),
     Hunting,
@@ -213,15 +215,12 @@ impl Leap {
     pub fn go_on(&mut self, dt: f32) -> (Pos, bool) {
         self.at = (self.at + dt / self.seconds).min(1.0);
         let up = ops::sin(self.at * std::f32::consts::PI) * Self::HIGHEST;
-        let pos = Pos {
-            tile: self.from.lerp(self.to, self.at),
-            height: FLOOR + up,
-        };
+        let pos = Pos::at(self.from.lerp(self.to, self.at), FLOOR + up);
         (pos, self.at >= 1.0)
     }
 }
 
-#[derive(Component, Debug)]
+#[derive(Component, Debug, Default)]
 pub struct Stranger {
     pub breed: Breed,
     pub aboard: bool,
@@ -528,49 +527,26 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         breed,
         aboard,
         facing: Vec2::Y,
-        burns: 0.0,
         health: breed.traits().health,
-        struck_by: None,
         mood: if aboard {
             Mood::Reeling(0.6)
         } else {
             Mood::Idle(1.0)
         },
-        stride: 0.0,
-        stood_at: 0.0,
         stands_for: STANDS_AFTER,
-        held_up: HeldUp::default(),
-        is_in_light: false,
-        act: Act::Idle,
-        acts_for: 0.0,
-        follows_through: 0.0,
-        goal: None,
-        think_in: 0.0,
-        shove: Vec2::ZERO,
-        flinch: 0.0,
-        leap: None,
-        bursts: 0,
-        charges: false,
         solid: 1.0,
-        has_called: false,
-        stares: 0.0,
-        prey: None,
-        has_chosen: false,
         lane: 2,
-        visit: None,
-        stands_at: None,
-        is_asleep: false,
-        called: None,
+        ..default()
     }
 }
 
-pub fn spawn_stranger(
-    commands: &mut Commands,
+pub fn spawn_stranger<'a>(
+    commands: &'a mut Commands,
     art: &Art,
     tile: Vec2,
     height: f32,
     mut stranger: Stranger,
-) -> Entity {
+) -> EntityCommands<'a> {
     // Uneven, and the same on every computer.
     stranger.lane = ((tile.x * 37.0 + tile.y * 91.0).abs() as u32) % 5;
     let layer = if stranger.aboard {
@@ -582,27 +558,17 @@ pub fn spawn_stranger(
         Breed::Double => COLD,
         _ => EMBERS,
     };
-    commands
-        .spawn((
-            crate::InRun,
-            stranger,
-            Treads::default(),
-            Pos { tile, height },
-            layer,
-            // Until it is posed for the first time.
-            art.sprite(Look::Dot),
-            Soft,
-            Glow {
-                color,
-                radius: 0.0,
-                power: 0.0,
-                flicker: 0.12,
-                lift: 0.0,
-                in_train: false,
-                halo: None,
-            },
-        ))
-        .id()
+    commands.spawn((
+        crate::InRun,
+        stranger,
+        Treads::default(),
+        Pos::at(tile, height),
+        layer,
+        // Until it is posed for the first time.
+        art.sprite(Look::Dot),
+        Soft,
+        Glow::new(color, 0.0, 0.0).flickers(0.12),
+    ))
 }
 
 /// Spends what a wave may cost on whatever the round has got to.
@@ -693,7 +659,7 @@ fn take_apart(
     let at = thing.place.pos(thing.kind);
     let name = thing.kind.make().name;
     let mut sounds = |cue: Cue| {
-        cues.write(CueAt { cue, tile: at.tile });
+        cues.write(cue.at(at.tile));
     };
     effects.jolt(2.5);
     sounds(Cue::HitsIron);
@@ -842,10 +808,7 @@ pub fn hunt(
                     other.choose_prey(&mut run, None);
                 }
                 effects.jolt(2.5);
-                cues_there.write(CueAt {
-                    cue: Cue::Lands,
-                    tile: pos.tile,
-                });
+                cues_there.write(Cue::Lands.at(pos.tile));
             }
             continue;
         }
@@ -854,10 +817,7 @@ pub fn hunt(
             other.health -= 2.6 * dt;
             if chance.0.f32() < dt * 14.0 {
                 let around = Vec2::from_angle(chance.0.f32() * 6.3) * 0.25;
-                let fire = Pos {
-                    tile: pos.tile + around,
-                    height: pos.height + 10.0 + chance.0.f32() * 22.0,
-                };
+                let fire = Pos::at(pos.tile + around, pos.height + 10.0 + chance.0.f32() * 22.0);
                 commands.spawn((
                     speck(&art, Color::srgb(1.6, 0.7, 0.2), 2.0),
                     Particle {
@@ -1054,10 +1014,7 @@ pub fn hunt(
                     seconds: LEAP_SECONDS,
                     aboard: true,
                 });
-                cues_there.write(CueAt {
-                    cue: Cue::Leaps,
-                    tile: pos.tile,
-                });
+                cues_there.write(Cue::Leaps.at(pos.tile));
                 Mood::Hunting
             }
             Mood::Winding(_) if must_climb && from_the_door < 1.0 => {
@@ -1068,10 +1025,7 @@ pub fn hunt(
                     seconds: LEAP_SECONDS,
                     aboard: true,
                 });
-                cues_there.write(CueAt {
-                    cue: Cue::DoorGives,
-                    tile: pos.tile,
-                });
+                cues_there.write(Cue::DoorGives.at(pos.tile));
                 Mood::Hunting
             }
             Mood::Winding(_) if must_climb => Mood::Hunting,
@@ -1149,10 +1103,7 @@ pub fn hunt(
                     Mood::Circling(if is_the_first { FIRST_STEPS_BACK } else { 0.7 })
                 } else if is_stopped && other.breed == Breed::Brute {
                     effects.jolt(6.0);
-                    cues_there.write(CueAt {
-                        cue: Cue::Lands,
-                        tile: pos.tile,
-                    });
+                    cues_there.write(Cue::Lands.at(pos.tile));
                     Mood::Reeling(1.4)
                 } else {
                     Mood::Rushing(left - dt, way)
@@ -1191,10 +1142,7 @@ pub fn hunt(
                 spawn_nail(&mut commands, &art, pos.tile, muzzle, way, traits.damage);
                 let red = Vec3::new(1.0, 0.4, 0.2);
                 flash(&mut commands, muzzle, red, 120.0, 1.5, 0.06);
-                cues_there.write(CueAt {
-                    cue: Cue::Shot(Gun::Longarm),
-                    tile: pos.tile,
-                });
+                cues_there.write(Cue::Shot(Gun::Longarm).at(pos.tile));
                 Mood::Firing(0.13, left - 1)
             }
             Mood::Wrecking(left) if other.prey.is_some() => {
@@ -1269,10 +1217,7 @@ pub fn hunt(
                     if let Some((id, kind)) = broken {
                         while !run.crack(id) {}
                         effects.jolt(3.0);
-                        cues_there.write(CueAt {
-                            cue: Cue::LostBelonging,
-                            tile: pos.tile,
-                        });
+                        cues_there.write(Cue::LostBelonging.at(pos.tile));
                         say.write(Say::new(format!(
                             "It has broken your {}.",
                             kind.make().name
@@ -1369,10 +1314,7 @@ pub fn hunt(
             Mood::Hunting
                 if other.breed == Breed::Brute && (3.0..5.5).contains(&distance) && is_clear() =>
             {
-                cues_there.write(CueAt {
-                    cue: Cue::Roars,
-                    tile: pos.tile,
-                });
+                cues_there.write(Cue::Roars.at(pos.tile));
                 other.charges = true;
                 Mood::Winding(traits.winds)
             }
@@ -1462,8 +1404,7 @@ pub fn hunt(
                 0.8 + index as f32 * 2.0,
             );
             let crawler = new_stranger(Breed::Crawler, false).hunt_at_once();
-            let entity = spawn_stranger(&mut commands, &art, tile, FLOOR, crawler);
-            commands.entity(entity).insert(OnRival);
+            spawn_stranger(&mut commands, &art, tile, FLOOR, crawler).insert(OnRival);
         }
     }
 }
@@ -1697,10 +1638,10 @@ pub fn give_signs(
             let index = index as f32;
             let aside = Vec2::from_angle(index * 2.4) * 0.3;
             let is_steam = index < 6.0;
-            let from = Pos {
-                tile: pos.tile + back + aside * 0.4,
-                height: pos.height + other.chest() * 1.2,
-            };
+            let from = Pos::at(
+                pos.tile + back + aside * 0.4,
+                pos.height + other.chest() * 1.2,
+            );
             let particle = Particle {
                 drift: aside + back,
                 rise: 46.0 + index % 4.0 * 14.0,
@@ -1770,15 +1711,7 @@ mod tests {
         world.init_resource::<Time>();
         let mut other = new_stranger(Breed::Walker, false);
         other.act = Act::Wind;
-        let glow = Glow {
-            color: EMBERS,
-            radius: 0.0,
-            power: 0.0,
-            flicker: 0.0,
-            lift: 0.0,
-            in_train: false,
-            halo: None,
-        };
+        let glow = Glow::new(EMBERS, 0.0, 0.0);
         world.spawn((other, Pos::default(), Layer::Train, glow));
         let sparks = |world: &mut World| {
             world.run_system_once(give_signs).unwrap();

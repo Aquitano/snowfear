@@ -2,7 +2,9 @@
 
 use bevy::prelude::*;
 
-use super::{ACCENT, DIM, Font, TEXT, cap, enamel::Plate, lettering, pages::Pick, placed};
+use super::{
+    ACCENT, DIM, Font, TEXT, backdrop, cap, column, enamel::Plate, lettering, pages::Pick,
+};
 use crate::{
     art::Art,
     learn,
@@ -55,15 +57,11 @@ fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run)
     commands
         .spawn((
             Hand(run.me.cards.clone()),
-            placed(Node {
-                width: percent(100),
-                height: percent(100),
+            Node {
                 flex_direction: FlexDirection::Column,
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
                 row_gap: px(9),
-                ..default()
-            }),
+                ..backdrop()
+            },
             BackgroundColor(Color::srgba(0.01, 0.015, 0.03, 0.62)),
             GlobalZIndex(1),
         ))
@@ -91,10 +89,8 @@ fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run)
                             min_width: px(0),
                             min_height: px(142),
                             padding: UiRect::all(px(9)),
-                            flex_direction: FlexDirection::Column,
                             align_items: AlignItems::Center,
-                            row_gap: px(4),
-                            ..default()
+                            ..column(4.0)
                         },
                     ))
                     .with_children(|page| {

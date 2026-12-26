@@ -3,11 +3,11 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, INK, LEFT, REFUSED, TEXT, cap, choice,
+    ACCENT, DIM, Font, INK, LEFT, REFUSED, TEXT, apart, backdrop, cap, choice, column,
     enamel::Plate,
     ink, lettering,
     line::{self, LineMap},
-    placed, put,
+    padded, put, row, spawn_sheet,
 };
 use crate::{
     menu::{Menu, MenuKind, ROWS},
@@ -85,86 +85,42 @@ pub fn turn_page(
 }
 
 fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
-    commands
-        .spawn((
-            Backdrop,
-            placed(Node {
-                width: percent(100),
-                height: percent(100),
-                justify_content: JustifyContent::Center,
-                align_items: AlignItems::Center,
-                ..default()
-            }),
-            GlobalZIndex(1),
-        ))
-        .with_children(|backdrop| {
-            backdrop
-                .spawn((
-                    Sheet,
-                    Plate::Page.node(),
-                    Node {
-                        max_width: percent(98),
-                        padding: UiRect::all(px(11)),
-                        flex_direction: FlexDirection::Column,
-                        row_gap: px(4),
-                        ..default()
-                    },
-                ))
-                .with_children(|page| {
-                    page.spawn(Node {
-                        align_items: AlignItems::Center,
-                        column_gap: px(8),
-                        ..default()
-                    })
-                    .with_children(|head| {
-                        head.spawn((
-                            Plate::Sign.node(),
-                            Node {
-                                padding: UiRect::axes(px(6), px(1)),
-                                ..default()
-                            },
-                        ))
-                        .with_child((Line::Title, ink(font, "", INK)));
-                        head.spawn((Line::Note, lettering(font, "", 1.0, DIM)));
-                    });
-                    page.spawn((
-                        LineMap,
-                        ImageNode::new(map),
-                        Node {
-                            margin: UiRect::vertical(px(3)),
-                            align_self: AlignSelf::Center,
-                            ..default()
-                        },
-                    ));
-                    spawn_table(page, font);
-                    page.spawn(Node {
-                        column_gap: px(8),
-                        ..default()
-                    })
-                    .with_children(|hints| {
-                        hints
-                            .spawn(Node {
-                                align_items: AlignItems::Center,
-                                column_gap: px(3),
-                                ..default()
-                            })
-                            .with_children(|pick| {
-                                cap(pick, font, LEFT);
-                                pick.spawn(lettering(font, "go there", 1.0, DIM));
-                            });
-                        choice(hints, font, "ESC", "back", DIM);
-                    });
-                });
+    let sheet = Node {
+        max_width: percent(98),
+        padding: UiRect::all(px(11)),
+        ..column(4.0)
+    };
+    spawn_sheet(commands, (Backdrop, backdrop()), sheet, |page| {
+        page.spawn(row(8.0)).with_children(|head| {
+            head.spawn((Plate::Sign.node(), padded(6.0, 1.0)))
+                .with_child((Line::Title, ink(font, "", INK)));
+            head.spawn((Line::Note, lettering(font, "", 1.0, DIM)));
         });
+        page.spawn((
+            LineMap,
+            ImageNode::new(map),
+            Node {
+                margin: UiRect::vertical(px(3)),
+                align_self: AlignSelf::Center,
+                ..default()
+            },
+        ));
+        spawn_table(page, font);
+        page.spawn(apart(8.0)).with_children(|hints| {
+            hints.spawn(row(3.0)).with_children(|pick| {
+                cap(pick, font, LEFT);
+                pick.spawn(lettering(font, "go there", 1.0, DIM));
+            });
+            choice(hints, font, "ESC", "back", DIM);
+        });
+    });
 }
 
 fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
     let columns = || Node {
         width: px(WIDTH),
         padding: UiRect::axes(px(3), px(1)),
-        align_items: AlignItems::Center,
-        column_gap: px(5),
-        ..default()
+        ..row(5.0)
     };
     let cell = |column: usize| Node {
         width: px(CELL_WIDTHS[column]),
@@ -176,12 +132,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
         flex_grow: 1.0,
         ..default()
     };
-    page.spawn(Node {
-        flex_direction: FlexDirection::Column,
-        row_gap: px(1),
-        ..default()
-    })
-    .with_children(|table| {
+    page.spawn(column(1.0)).with_children(|table| {
         table
             .spawn((Part::Headings, columns()))
             .with_children(|row| {
@@ -195,11 +146,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
             table
                 .spawn((Pick(index), Plate::Row { lit: false }.node(), columns()))
                 .with_children(|row| {
-                    row.spawn(Node {
-                        flex_direction: FlexDirection::Column,
-                        ..default()
-                    })
-                    .with_children(|words| {
+                    row.spawn(column(0.0)).with_children(|words| {
                         words.spawn((Line::Label(index), lettering(font, "", 1.0, TEXT)));
                         words.spawn((
                             Line::Hint(index),

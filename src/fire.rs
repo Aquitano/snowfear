@@ -343,7 +343,7 @@ impl Run {
 
     /// Why a station in a car stands still. Nothing if it does not.
     pub fn why_it_stands_still(&self, car: usize) -> Option<String> {
-        let name = Compartment::of(car).title();
+        let name = Compartment::of(car).room().title;
         match self.heat(car) {
             Heat::Warm => None,
             // Hands can work beside a stove that has gone out.
@@ -514,10 +514,7 @@ pub fn steam(
                 to: Vec2::new(40.0, 30.0) * size,
                 alpha: 0.6,
             },
-            Pos {
-                tile: from.tile + Vec2::from_angle(spin) * 0.15,
-                height: from.height + 4.0,
-            },
+            Pos::at(from.tile + Vec2::from_angle(spin) * 0.15, from.height + 4.0),
             layer,
             Nudge(6.0),
             sprite,
@@ -568,10 +565,7 @@ pub fn burn(
                 cues.write(by(Cue::LampsCatch));
             }
             FireNews::GetsWarm => {
-                cues_there.write(CueAt {
-                    cue: Cue::ValveOpens,
-                    tile: stove.tile,
-                });
+                cues_there.write(Cue::ValveOpens.at(stove.tile));
             }
             FireNews::PullsAway => {
                 if matches!(run.journey, Journey::Leg { .. }) {
@@ -697,21 +691,14 @@ pub fn turn_off(
     }
     let key = controls.of(Button::Use);
     // Only a press that began on it counts, and not the one that has just turned it on.
-    if !key.held || !key.just && target.held == 0.0 {
-        target.held = 0.0;
+    let is_at_it = key.held && (key.just || target.held > 0.0);
+    if !player.work(&mut target, is_at_it, time.delta_secs(), TURNS_OFF_IN) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / TURNS_OFF_IN;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     run.heating[car] = false;
     cues.write(by(Cue::WheelTurns));
     effects.jolt(1.5);
-    let name = Compartment::of(car).title();
+    let name = Compartment::of(car).room().title;
     say.write(Say::new(format!("{name}: it freezes from now on.")));
 }
 

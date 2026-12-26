@@ -12,7 +12,7 @@ use crate::{
     dread::{Face, spawn_face},
     effects::{Banner, Effects, Particle, Say, Settles, speck},
     ground::{Ground, within_reach},
-    iso::{Layer, Nudge, Pos, by_place},
+    iso::{Layer, Nudge, Pos, by_place, visible_if},
     journey::Motion,
     loot::Chance,
     own::Own,
@@ -172,10 +172,7 @@ pub fn come(
     if !is_open {
         if run.visitors.near >= Near::OnTheRoof {
             say.write(Say::new("They fall off behind you."));
-            cues.write(CueAt {
-                cue: Cue::StrangerFalls,
-                tile: Vec2::new(2.0, car_start(1)),
-            });
+            cues.write(Cue::StrangerFalls.at(Vec2::new(2.0, car_start(1))));
         }
         for treader in &roof {
             commands.entity(treader).despawn();
@@ -219,10 +216,7 @@ pub fn come(
                 "Something calls, far out. There is no fire to hold it off."
             }));
             for aside in [-9.0, 7.0] {
-                cues.write(CueAt {
-                    cue: Cue::Roars,
-                    tile: door + Vec2::new(13.0, aside),
-                });
+                cues.write(Cue::Roars.at(door + Vec2::new(13.0, aside)));
             }
         }
         Near::Watching => {
@@ -233,8 +227,7 @@ pub fn come(
                 };
                 let away = WATCH_FROM + index as f32 * 0.8;
                 let other = new_stranger(Breed::Walker, false).visits(Visit::Watches(away));
-                let entity = spawn_stranger(&mut commands, &art, tile, 0.0, other);
-                commands.entity(entity).insert(AtStop);
+                spawn_stranger(&mut commands, &art, tile, 0.0, other).insert(AtStop);
             }
             if !is_dead_on_the_line {
                 say.write(Say::new("They stand at the edge of the light."));
@@ -307,8 +300,7 @@ pub fn come(
                     );
                 } else if let Some(tile) = take_one(&mut run, &mut hidden) {
                     let other = new_stranger(breed, false).visits(Visit::Comes);
-                    let entity = spawn_stranger(&mut commands, &art, tile, 0.0, other);
-                    commands.entity(entity).insert(AtStop);
+                    spawn_stranger(&mut commands, &art, tile, 0.0, other).insert(AtStop);
                 }
             }
             run.visitors.waves += 1;
@@ -379,10 +371,7 @@ pub fn tread(
         // There and back again.
         let along = treader.walked.rem_euclid(14.0);
         at.tile.y = 1.0 + along.min(14.0 - along);
-        cues.write(CueAt {
-            cue: Cue::Lands,
-            tile: at.tile,
-        });
+        cues.write(Cue::Lands.at(at.tile));
         effects.jolt(1.2);
         for _ in 0..7 {
             let aside = Vec2::new(chance.0.f32() - 0.5, chance.0.f32() - 0.5);
@@ -395,10 +384,7 @@ pub fn tread(
                     left: 1.6,
                 },
                 Settles(FLOOR),
-                Pos {
-                    tile: at.tile + aside,
-                    height: CEILING - 3.0,
-                },
+                Pos::at(at.tile + aside, CEILING - 3.0),
                 Layer::Train,
                 Nudge(1.0),
             ));
@@ -414,10 +400,7 @@ pub fn pose_treader(
     mut treaders: Query<(&Treader, &mut Visibility, &mut Sprite, &mut Anchor)>,
 ) {
     for (treader, mut visibility, mut sprite, mut anchor) in &mut treaders {
-        visibility.set_if_neq(match own.player.aboard {
-            true => Visibility::Hidden,
-            false => Visibility::Inherited,
-        });
+        visibility.set_if_neq(visible_if(!own.player.aboard));
         let is_going_back = treader.walked.rem_euclid(14.0) > 7.0;
         let act = match treader.next > STEP_SECONDS {
             true => Act::Idle,

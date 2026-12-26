@@ -6,13 +6,13 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look, models::FLOOR},
     cold::Exposure,
-    effects::{Cloud, Particle, Say, Settles, speck},
+    effects::{Cloud, Particle, Say, Settles, flash, speck},
     fire::Heat,
     haunt::Haunt,
     iso::{Layer, Nudge, Pos},
     own::Own,
     room::{Shown, When},
-    run::Run,
+    run::{Belonging, Run},
     sound::{Cue, CueAt},
     train::{CARS, Compartment, TRAIN_WIDTH, car_at, car_start},
 };
@@ -26,6 +26,9 @@ const SPREADS: f32 = 2.1;
 const TICKS_EVERY: f32 = 2.0;
 /// Ticks until somebody says it.
 const SPEAKS_AFTER: u32 = 8;
+/// Seconds from one gleam of the frost to the next, and how long each takes.
+const GLEAMS_EVERY: f32 = 3.6;
+const GLEAMS_FOR: f32 = 0.7;
 
 #[derive(Component)]
 pub struct Crystal;
@@ -36,6 +39,23 @@ pub struct Growth {
     on: Option<(u32, Vec2)>,
     grown: u32,
     next: f32,
+    gleams_in: f32,
+}
+
+/// What draws the warmth, unless somebody carries it.
+fn what_drains(run: &Run) -> Option<&Belonging> {
+    let Some(Haunt::Cold { thing }) = run.haunt() else {
+        return None;
+    };
+    run.belonging(thing).filter(|thing| !thing.is_lifted)
+}
+
+fn drain_hint(episode_ticks: u32, thing: Option<&Belonging>) -> Option<String> {
+    episode_ticks.is_multiple_of(SPEAKS_AFTER).then_some(())?;
+    Some(match thing.filter(|_| episode_ticks > SPEAKS_AFTER) {
+        Some(thing) => format!("The cold comes from the {}.", thing.kind.make().name),
+        None => "The pipes are hot. Something in here takes the warmth.".into(),
+    })
 }
 
 pub fn grow(
@@ -46,22 +66,32 @@ pub fn grow(
     crystals: Query<Entity, With<Crystal>>,
     mut growth: Local<Growth>,
 ) {
-    let on = match run.haunt() {
-        Some(Haunt::Cold { thing }) => run
-            .belonging(thing)
-            .filter(|thing| !thing.is_lifted)
-            .map(|thing| (thing.id, thing.tile())),
-        _ => None,
-    };
+    let on = what_drains(&run).map(|thing| (thing.id, thing.tile()));
     if growth.on != on {
         for crystal in &crystals {
             commands.entity(crystal).despawn();
         }
-        *growth = Growth { on, ..default() };
+        *growth = Growth {
+            on,
+            gleams_in: GLEAMS_EVERY,
+            ..default()
+        };
     }
     let Some((_, middle)) = on else {
         return;
     };
+    growth.gleams_in -= time.delta_secs();
+    if growth.gleams_in <= 0.0 {
+        growth.gleams_in += GLEAMS_EVERY;
+        // Light and no brighter color, since the canvas has nothing brighter than white.
+        let at = Pos::at(middle, FLOOR);
+        let color = Vec3::new(0.3, 0.7, 1.0);
+        let gleam = flash(&mut commands, at, color, 90.0, 1.1, GLEAMS_FOR);
+        commands.entity(gleam).insert((
+            Shown::new(car_at(middle.y), When::Inside),
+            Visibility::Hidden,
+        ));
+    }
     growth.next -= time.delta_secs();
     if growth.next > 0.0 || growth.grown >= CRYSTALS {
         return;
@@ -79,10 +109,7 @@ pub fn grow(
     if !is_on_the_floor {
         return;
     }
-    let shown = Shown {
-        car: car_at(middle.y),
-        when: When::Inside,
-    };
+    let shown = Shown::new(car_at(middle.y), When::Inside);
     let (long, short) = (4.0 - 2.0 * share, 1.0 + (growth.grown % 2) as f32);
     for size in [Vec2::new(long, short), Vec2::new(short, long * 0.7)] {
         let (in_run, mut sprite, anchor) = speck(&art, Color::srgb(0.72, 0.93, 1.25), 1.0);
@@ -91,10 +118,7 @@ pub fn grow(
             in_run,
             Crystal,
             shown,
-            Pos {
-                tile,
-                height: FLOOR + 0.5,
-            },
+            Pos::at(tile, FLOOR + 0.5),
             Layer::Train,
             Nudge(-8.0),
             Visibility::Hidden,
@@ -111,22 +135,29 @@ pub fn tick(
     mut say: MessageWriter<Say>,
     player: Single<(&Pos, &mut Exposure)>,
     mut last: Local<i32>,
+    mut episode_ticks: Local<u32>,
+    mut drainer: Local<Option<u32>>,
 ) {
     let (pos, mut exposure) = player.into_inner();
     let now = (run.warmth_share() / TICKS_EVERY).ceil() as i32;
     let before = std::mem::replace(&mut *last, now);
+    let current_drainer = match run.haunt() {
+        Some(Haunt::Cold { thing }) => Some(thing),
+        _ => None,
+    };
+    if *drainer != current_drainer {
+        *drainer = current_drainer;
+        *episode_ticks = 0;
+    }
     if exposure.is_drained && now < before {
+        *episode_ticks += 1;
         exposure.ticks = exposure.ticks.wrapping_add(1);
-        // Whoever has stood in it for a while would otherwise take it for a broken radiator.
-        if exposure.ticks.is_multiple_of(SPEAKS_AFTER) {
-            say.write(Say::new(
-                "The pipes are hot. Something in here takes the warmth.",
-            ));
+        // Whoever has stood in it for a while would otherwise take it for a broken radiator. Only the
+        // first time they are left to find it themselves.
+        if let Some(line) = drain_hint(*episode_ticks, what_drains(&run)) {
+            say.write(Say::new(line));
         }
-        cues.write(CueAt {
-            cue: Cue::Ticks,
-            tile: pos.tile,
-        });
+        cues.write(Cue::Ticks.at(pos.tile));
     }
 }
 
@@ -173,10 +204,7 @@ pub fn stir(
                         left: 0.9,
                     },
                     Settles(FLOOR),
-                    Pos {
-                        tile: anywhere,
-                        height: FLOOR + 46.0,
-                    },
+                    Pos::at(anywhere, FLOOR + 46.0),
                     Layer::Train,
                     Nudge(0.4),
                 ));
@@ -200,10 +228,7 @@ pub fn stir(
                 left: 2.4,
             },
             Settles(FLOOR),
-            Pos {
-                tile: anywhere,
-                height: FLOOR + 12.0 + 26.0 * uneven(0.732),
-            },
+            Pos::at(anywhere, FLOOR + 12.0 + 26.0 * uneven(0.732)),
             Layer::Train,
             Nudge(0.4),
         ));

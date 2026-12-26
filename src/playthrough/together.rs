@@ -109,6 +109,17 @@ impl Group {
         }
     }
 
+    /// Two are playing when a third one calls.
+    fn with_one_at_the_door() -> Self {
+        let mut group = Self::apart(7, [SMOOTH; 3].map(computer).into());
+        group.join(1, 0, way_for(4));
+        group.wait(0.5);
+        group.tap(0, KeyCode::Enter);
+        group.wait(1.0);
+        group.join(2, 0, way_for(4));
+        group
+    }
+
     /// Whatever they did before, from here on all have the same world.
     fn meet(
         seed: u64,
@@ -213,15 +224,9 @@ impl Group {
         let world = self.computers[who].world_mut();
         world.insert_resource(Cursor::at(project(at, height + 9.0)));
         self.wait(0.1);
-        let world = self.computers[who].world_mut();
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .press(KeyCode::KeyE);
+        self.keys(who).press(KeyCode::KeyE);
         self.wait(seconds);
-        let world = self.computers[who].world_mut();
-        world
-            .resource_mut::<ButtonInput<KeyCode>>()
-            .release(KeyCode::KeyE);
+        self.keys(who).release(KeyCode::KeyE);
         self.wait(0.1);
     }
 
@@ -239,7 +244,7 @@ impl Group {
             for (mut player, mut pos) in players.iter_mut(world) {
                 if player.who == who {
                     player.aboard = aboard;
-                    *pos = Pos { tile, height };
+                    *pos = Pos::at(tile, height);
                 }
             }
         });
@@ -531,10 +536,7 @@ fn hurry(
                 run.tries.wants_throat = true;
                 motion.meet_a_tunnel();
                 // The first of the two, whoever sits at this computer.
-                let turn = run.turn();
-                run.turn_to(0);
-                run.saddle();
-                run.turn_to(turn);
+                run.on_turn_of(0, Run::saddle);
             } else {
                 // Every other ride is one with the other train.
                 run.rival.is_called = true;
@@ -813,6 +815,20 @@ impl Random {
     }
 }
 
+/// Each in a thread of its own.
+fn play_games(count: u64, play: fn(u64) -> Seen) -> Vec<Seen> {
+    let games: Vec<_> = (0..count)
+        .map(|game| std::thread::spawn(move || play(first_seed() + game)))
+        .collect();
+    games.into_iter().map(|it| it.join().unwrap()).collect()
+}
+
+/// Other games than the usual ones need not have everything in them.
+fn assert_all_seen(seen: &[Seen], things: &[fn(&Seen) -> usize]) {
+    let has = |of: &fn(&Seen) -> usize| seen.iter().map(of).sum::<usize>() > 0;
+    assert!(first_seed() != 0 || things.iter().all(has), "{seen:#?}");
+}
+
 fn play_at_random(seed: u64) -> Seen {
     // The line of every other pair has become slower than it was when they met.
     let is_late = seed % 2 == 1;
@@ -862,28 +878,23 @@ fn a_newer_version_for_one_of_them_keeps_nobody_from_beginning() {
 /// different speeds, the notes are late, and one of them has played alone before.
 #[test]
 fn two_computers_stay_in_the_same_world() {
-    let players: Vec<_> = (0..6)
-        .map(|seed| first_seed() + seed)
-        .map(|seed| std::thread::spawn(move || play_at_random(seed)))
-        .collect();
-    let seen: Vec<Seen> = players.into_iter().map(|it| it.join().unwrap()).collect();
-    let sum = |of: fn(&Seen) -> usize| seen.iter().map(of).sum::<usize>();
-    let all = [
-        sum(|it| it.falls),
-        sum(|it| it.tunnels),
-        sum(|it| it.stops),
-        sum(|it| it.meetings),
-        sum(|it| it.rests),
-        sum(|it| it.visits),
-        sum(|it| it.swallowed),
-        sum(|it| it.ridden),
-        sum(|it| it.shared),
-        // The first one is no new one.
-        sum(|it| it.rounds.saturating_sub(1)),
-    ];
-    // Other games than the usual ones need not have everything in them.
-    let is_usual = first_seed() == 0;
-    assert!(!is_usual || all.iter().all(|times| *times > 0), "{seen:#?}");
+    let seen = play_games(6, play_at_random);
+    assert_all_seen(
+        &seen,
+        &[
+            |it| it.falls,
+            |it| it.tunnels,
+            |it| it.stops,
+            |it| it.meetings,
+            |it| it.rests,
+            |it| it.visits,
+            |it| it.swallowed,
+            |it| it.ridden,
+            |it| it.shared,
+            // The first one is no new one.
+            |it| it.rounds.saturating_sub(1),
+        ],
+    );
 }
 
 /// Three or four of them, each with a line of its own to the host, and the last one with a slow one.
@@ -932,31 +943,24 @@ fn play_with_many(count: usize, seed: u64) -> Seen {
 
 #[test]
 fn three_and_four_stay_in_the_same_world_as_well() {
-    let players: Vec<_> = (0..4)
-        .map(|seed| first_seed() + seed)
-        .map(|seed| {
-            std::thread::spawn(move || match seed % 2 {
-                0 => play_with_many(3, seed),
-                _ => play_with_many(4, seed),
-            })
-        })
-        .collect();
-    let seen: Vec<Seen> = players.into_iter().map(|it| it.join().unwrap()).collect();
-    let sum = |of: fn(&Seen) -> usize| seen.iter().map(of).sum::<usize>();
-    let all = [
-        sum(|it| it.falls),
-        sum(|it| it.rescues),
-        sum(|it| it.tunnels),
-        sum(|it| it.stops),
-        sum(|it| it.meetings),
-        sum(|it| it.rests),
-        sum(|it| it.swallowed),
-        sum(|it| it.ridden),
-        sum(|it| it.shared),
-    ];
-    // Other games than the usual ones need not have everything in them.
-    let is_usual = first_seed() == 0;
-    assert!(!is_usual || all.iter().all(|times| *times > 0), "{seen:#?}");
+    let seen = play_games(4, |seed| match seed % 2 {
+        0 => play_with_many(3, seed),
+        _ => play_with_many(4, seed),
+    });
+    assert_all_seen(
+        &seen,
+        &[
+            |it| it.falls,
+            |it| it.rescues,
+            |it| it.tunnels,
+            |it| it.stops,
+            |it| it.meetings,
+            |it| it.rests,
+            |it| it.swallowed,
+            |it| it.ridden,
+            |it| it.shared,
+        ],
+    );
 }
 
 /// A round with so many that has begun.
@@ -978,10 +982,7 @@ fn among(players: usize) -> Group {
 /// Takes the feet away from somebody, on all computers.
 fn let_fall(world: &mut World, who: usize) {
     let mut run = world.resource_mut::<Run>();
-    let turn = run.turn();
-    run.turn_to(who);
-    run.fall(Ending::Frozen);
-    run.turn_to(turn);
+    run.on_turn_of(who, |run| run.fall(Ending::Frozen));
 }
 
 #[test]
@@ -1019,10 +1020,7 @@ fn everybody_who_sits_down_is_heard_of_and_whom_time_waits_for() {
         run.for_each(|run| run.me.lessons = 0);
         run.fire.fuel = 50.0;
         run.fire.awake = 60.0;
-        run.journey = Journey::Leg {
-            to: Stop::Halt,
-            left: 33.0,
-        };
+        run.journey = Journey::leg(Stop::Halt, 33.0);
     });
     let names = [0, 1, 2, 3].map(|who| group.run(0).name(who));
     group.wait(0.2);
@@ -1098,10 +1096,7 @@ fn whoever_leaves_is_gone_in_the_same_step_and_the_others_go_on() {
         run.trips = 6;
         run.fire = Fire::burning(200.0);
         run.tally.coal_burnt = 1;
-        run.journey = Journey::Leg {
-            to: Stop::Station,
-            left: 12.0,
-        };
+        run.journey = Journey::leg(Stop::Station, 12.0);
     });
     // The train has just pulled away, so it takes a little longer than that.
     while !group.run(0).is_docked() {
@@ -1206,12 +1201,7 @@ fn whoever_comes_late_waits_at_the_door_and_gets_in_after_the_round() {
 
 #[test]
 fn somebody_who_hangs_up_at_the_door_is_not_waited_for() {
-    let mut group = Group::apart(7, [SMOOTH; 3].map(computer).into());
-    group.join(1, 0, way_for(4));
-    group.wait(0.5);
-    group.tap(0, KeyCode::Enter);
-    group.wait(1.0);
-    group.join(2, 0, way_for(4));
+    let mut group = Group::with_one_at_the_door();
     group.wait(1.0);
     group.hang_up(2);
     group.wait(1.0);
@@ -1320,13 +1310,7 @@ fn a_friend_strikes_off_what_sits_on_somebodys_back() {
     let mut pair = Group::playing();
     pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
     pair.put(1, Vec2::new(1.5, 6.2), FLOOR, true);
-    pair.on_all(|world| {
-        let mut run = world.resource_mut::<Run>();
-        let turn = run.turn();
-        run.turn_to(0);
-        run.saddle();
-        run.turn_to(turn);
-    });
+    pair.on_all(|world| world.resource_mut::<Run>().on_turn_of(0, Run::saddle));
     pair.wait(4.5);
     let mut is_seen = pair.computers.iter_mut().map(|app| {
         let world = app.world_mut();
@@ -1374,14 +1358,7 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
     let mut pair = Group::playing();
     pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
     pair.put(1, Vec2::new(1.5, 6.2), FLOOR, true);
-    let fall = |world: &mut World, who: usize| {
-        let mut run = world.resource_mut::<Run>();
-        let turn = run.turn();
-        run.turn_to(who);
-        run.fall(Ending::Frozen);
-        run.turn_to(turn);
-    };
-    pair.on_all(|world| fall(world, 0));
+    pair.on_all(|world| let_fall(world, 0));
     pair.wait(1.0);
     assert!(pair.run(0).me.fallen.is_some() && pair.run(0).ending.is_none());
     assert!(!pair.run(1).waits_for_mate());
@@ -1391,9 +1368,9 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
     assert!(pair.run(0).me.warmth > 20.0);
     assert!(pair.run(1).me.warmth < whole, "it costs something");
     // With nobody left it is over for both.
-    pair.on_all(|world| fall(world, 0));
+    pair.on_all(|world| let_fall(world, 0));
     pair.wait(0.5);
-    pair.on_all(|world| fall(world, 1));
+    pair.on_all(|world| let_fall(world, 1));
     pair.wait(2.5);
     assert_eq!(pair.screen(), Screen::Over);
     pair.tap(0, KeyCode::Enter);
@@ -1450,10 +1427,7 @@ fn a_ride_passes_fast_only_while_both_rest_also_on_a_slow_line() {
             run.for_each(|run| run.me.lessons = 0);
             run.fire.fuel = 50.0;
             run.fire.awake = 60.0;
-            run.journey = Journey::Leg {
-                to: crate::stops::Stop::Post,
-                left: 33.0,
-            };
+            run.journey = Journey::leg(Stop::Post, 33.0);
         });
     };
     let passes = |pair: &mut Group| {
@@ -1483,18 +1457,15 @@ fn both_sit_down_with_a_click_and_stay_there() {
     let mut pair = Group::playing();
     pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
-        run.fire = crate::fire::Fire::burning(50.0);
-        run.journey = Journey::Leg {
-            to: crate::stops::Stop::Post,
-            left: 33.0,
-        };
+        run.fire = Fire::burning(50.0);
+        run.journey = Journey::leg(Stop::Post, 33.0);
     });
     pair.put(0, Vec2::new(2.6, 1.6), FLOOR, true);
     pair.put(1, Vec2::new(2.6, 2.4), FLOOR, true);
     pair.wait(1.0);
     let table = crate::train::FIXTURES.iter();
     let table = table
-        .filter(|it| it.action == Some(crate::interact::Action::RouteTable))
+        .filter(|it| it.action == Some(Action::RouteTable))
         .map(|it| it.at.tile)
         .next();
     for who in [1, 0] {
@@ -1508,7 +1479,7 @@ fn the_lever_waits_for_the_other_one_and_coal_in_either_bag_is_coal() {
     let mut pair = Group::playing();
     pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
-        run.journey = Journey::Docked(crate::stops::Stop::Post);
+        run.journey = Journey::Docked(Stop::Post);
         (run.coal, run.wood) = (0, 0);
         run.fire.fuel = 30.0;
         run.for_each(|run| {
@@ -1536,9 +1507,7 @@ fn the_lever_waits_for_the_other_one_and_coal_in_either_bag_is_coal() {
 #[test]
 fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
     let mut pair = Group::playing();
-    pair.on_all(|world| {
-        world.resource_mut::<Run>().journey = Journey::Docked(crate::stops::Stop::Post)
-    });
+    pair.on_all(|world| world.resource_mut::<Run>().journey = Journey::Docked(Stop::Post));
     pair.put(0, Vec2::new(8.0, 7.5), 0.0, false);
     pair.put(1, Vec2::new(2.0, 4.0), FLOOR, true);
     pair.clear_the_deck();
@@ -1578,10 +1547,7 @@ fn a_lesson_waits_until_both_have_their_hands_free() {
         run.trips = 1;
         run.rival = Rival::new(run.legacy).resting();
         run.win_lesson();
-        run.journey = Journey::Leg {
-            to: Stop::Post,
-            left: 40.0,
-        };
+        run.journey = Journey::leg(Stop::Post, 40.0);
         let mut players = world.query_filtered::<&mut Player, Allow<Away>>();
         for mut player in players.iter_mut(world) {
             player.leap = None;
@@ -1776,7 +1742,7 @@ fn nobody_goes_on_with_somebody_who_says_what_the_game_never_says() {
 fn nobody_drives_off_in_the_step_in_which_the_other_one_goes_out() {
     let mut pair = Group::playing();
     pair.on_all(|world| {
-        world.resource_mut::<Run>().journey = Journey::Docked(crate::stops::Stop::Post);
+        world.resource_mut::<Run>().journey = Journey::Docked(Stop::Post);
     });
     pair.clear_the_deck();
     pair.put(0, Vec2::new(TRAIN_WIDTH - 0.8, 7.2), FLOOR, true);
@@ -1860,10 +1826,7 @@ fn what_single_stops_have_happens_on_both_computers() {
             run.trips = 5;
             run.for_each(|run| run.me.lessons = 0);
             run.tries.is_unhurt = true;
-            run.journey = Journey::Leg {
-                to: stop,
-                left: 9.0,
-            };
+            run.journey = Journey::leg(stop, 9.0);
             run.for_each(|run| run.me.bag = vec![Loot::Coal; 10]);
         });
         pair.wait(14.0);
@@ -1912,10 +1875,7 @@ fn one_takes_the_core_and_the_other_one_sees_the_same_world() {
         let mut run = world.resource_mut::<Run>();
         run.trips = 6;
         run.fire = Fire::burning(200.0);
-        run.journey = Journey::Leg {
-            to: Stop::Station,
-            left: 12.0,
-        };
+        run.journey = Journey::leg(Stop::Station, 12.0);
     });
     pair.wait(14.0);
     assert_eq!(pair.run(0).journey, Journey::Docked(Stop::Station));
@@ -1971,12 +1931,7 @@ fn the_host_goes_on_without_one_who_is_silent_but_not_because_of_a_hiccup() {
 
 #[test]
 fn whoever_dies_at_the_door_is_not_called_in() {
-    let mut group = Group::apart(7, [SMOOTH; 3].map(computer).into());
-    group.join(1, 0, way_for(4));
-    group.wait(0.5);
-    group.tap(0, KeyCode::Enter);
-    group.wait(1.0);
-    group.join(2, 0, way_for(4));
+    let mut group = Group::with_one_at_the_door();
     group.wait(5.0);
     assert_eq!(group.party(0).at_the_door(), 1, "they answer");
     // The game crashes and comes back, and the host never hears of it.
@@ -2044,12 +1999,7 @@ fn whoever_comes_while_the_host_begins_is_in_or_reads_that_they_wait() {
 
 #[test]
 fn whoever_waits_at_the_door_hears_that_the_host_has_left() {
-    let mut group = Group::apart(7, [SMOOTH; 3].map(computer).into());
-    group.join(1, 0, way_for(4));
-    group.wait(0.5);
-    group.tap(0, KeyCode::Enter);
-    group.wait(1.0);
-    group.join(2, 0, way_for(4));
+    let mut group = Group::with_one_at_the_door();
     group.wait(1.0);
     group.hang_up(0);
     group.wait(1.0);

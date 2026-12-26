@@ -3,9 +3,9 @@
 use bevy::{prelude::*, window::PrimaryWindow};
 
 use super::{
-    ACCENT, DIM, Font, REFUSED, TEXT, choice,
+    ACCENT, DIM, Font, REFUSED, TEXT, apart, choice, column,
     enamel::{Plate, arrow},
-    lettering, on_screen, placed, put, show,
+    lettering, on_screen, placed, put, row, show,
     warmth::Dial,
 };
 use crate::{
@@ -78,9 +78,7 @@ pub fn spawn_friend(commands: &mut Commands, font: &Font, images: &mut Assets<Im
                 placed(Node {
                     left: percent(50),
                     top: percent(50),
-                    align_items: AlignItems::Center,
-                    column_gap: px(3),
-                    ..default()
+                    ..row(3.0)
                 }),
             ))
             .with_children(|label| {
@@ -139,7 +137,7 @@ pub fn show_waiting(
 }
 
 /// Pushed towards the middle of the picture until it lies on nothing that is there already.
-fn apart(mut label: Rect, others: &[Rect]) -> Rect {
+fn clear_of(mut label: Rect, others: &[Rect]) -> Rect {
     let is_above = label.center().y < 0.0;
     let height = label.height();
     while let Some(other) = others.iter().find(|it| !it.intersect(label).is_empty()) {
@@ -225,7 +223,7 @@ pub fn point_to_the_friends(
         let size = computed.size() * computed.inverse_scale_factor();
         let edge = (half - size / 2.0).max(Vec2::ZERO);
         let label = Rect::from_center_size(inside.clamp(-edge, edge), size);
-        let label = apart(label, &placed);
+        let label = clear_of(label, &placed);
         placed.push(label);
         let place = label.min.round();
         transform.set_if_neq(UiTransform::from_translation(Val2::px(place.x, place.y)));
@@ -262,47 +260,40 @@ pub fn spawn_places(page: &mut ChildSpawnerCommands, font: &Font) {
         Places,
         Node {
             display: Display::None,
-            flex_direction: FlexDirection::Column,
-            row_gap: px(4),
-            ..default()
+            ..column(4.0)
         },
     ))
     .with_children(|places| {
-        places
-            .spawn(Node {
-                column_gap: px(3),
-                ..default()
-            })
-            .with_children(|row| {
-                for (who, color) in SEAT_COLORS.into_iter().enumerate() {
-                    row.spawn((
-                        Plate::Socket.node(),
-                        Node {
-                            width: px(PLACE.x),
-                            height: px(PLACE.y),
-                            overflow: Overflow::clip(),
+        places.spawn(apart(3.0)).with_children(|row| {
+            for (who, color) in SEAT_COLORS.into_iter().enumerate() {
+                row.spawn((
+                    Plate::Socket.node(),
+                    Node {
+                        width: px(PLACE.x),
+                        height: px(PLACE.y),
+                        overflow: Overflow::clip(),
+                        ..default()
+                    },
+                ))
+                .with_children(|place| {
+                    for half in [Half::Legs(Legs::Stand), Half::Body(Pose::Idle)] {
+                        let node = placed(Node::default());
+                        place.spawn((Portrait(who, half), ImageNode::default(), node));
+                    }
+                    place.spawn((
+                        Stripe(who),
+                        BackgroundColor(color),
+                        placed(Node {
+                            left: px(1),
+                            right: px(1),
+                            bottom: px(1),
+                            height: px(2),
                             ..default()
-                        },
-                    ))
-                    .with_children(|place| {
-                        for half in [Half::Legs(Legs::Stand), Half::Body(Pose::Idle)] {
-                            let node = placed(Node::default());
-                            place.spawn((Portrait(who, half), ImageNode::default(), node));
-                        }
-                        place.spawn((
-                            Stripe(who),
-                            BackgroundColor(color),
-                            placed(Node {
-                                left: px(1),
-                                right: px(1),
-                                bottom: px(1),
-                                height: px(2),
-                                ..default()
-                            }),
-                        ));
-                    });
-                }
-            });
+                        }),
+                    ));
+                });
+            }
+        });
         places.spawn((HowMany, lettering(font, "", 1.0, DIM)));
     });
 }
@@ -364,7 +355,7 @@ mod tests {
             let mut placed: Vec<Rect> = Vec::new();
             for _ in 1..SEATS {
                 let label = Rect::from_center_size(Vec2::new(150.0, height), size);
-                let label = apart(label, &placed);
+                let label = clear_of(label, &placed);
                 assert!(placed.iter().all(|it| it.intersect(label).is_empty()));
                 assert!(label.center().y.abs() <= 110.0, "towards the middle");
                 placed.push(label);

@@ -42,47 +42,72 @@ impl Perk {
         Perk::Hoarder,
     ];
 
-    fn words(self) -> (&'static str, &'static str) {
+    /// Its name, what it does, its picture, and how many times it can be learnt.
+    fn facts(self) -> (&'static str, &'static str, Icon, usize) {
         match self {
-            Perk::Skin => ("Thick skin", "You hold 25 more warmth."),
-            Perk::Legs => ("Long legs", "You walk faster."),
-            Perk::Coat => ("Fur lining", "You lose a third less warmth outside."),
-            Perk::Pockets => ("Deep pockets", "Your bag holds six more things."),
-            Perk::Stoker => ("Stoker", "Every piece of coal burns hotter."),
-            Perk::Hands => ("Heavy hands", "The bar hits 50% harder."),
-            Perk::Butcher => ("Butcher", "What you kill drops twice as much."),
-            Perk::Blood => ("Warm blood", "Each kill gives 6 warmth."),
-            Perk::Fingers => ("Quick fingers", "You load and shoot faster."),
-            Perk::Slip => ("Slip through", "You dash farther and hurt them."),
-            Perk::Magnet => ("Greed", "Things come to you from far away."),
-            Perk::Nerves => ("Cold nerves", "Every third shot does triple harm."),
-            Perk::Hoarder => ("Scavenger", "Heaps and trees give one more piece."),
-        }
-    }
-
-    pub fn icon(self) -> Icon {
-        match self {
-            Perk::Skin => Icon::ThickSkin,
-            Perk::Legs => Icon::LongLegs,
-            Perk::Coat => Icon::FurLining,
-            Perk::Pockets => Icon::DeepPockets,
-            Perk::Stoker => Icon::Stoker,
-            Perk::Hands => Icon::HeavyHands,
-            Perk::Butcher => Icon::Butcher,
-            Perk::Blood => Icon::WarmBlood,
-            Perk::Fingers => Icon::QuickFingers,
-            Perk::Slip => Icon::SlipThrough,
-            Perk::Magnet => Icon::Greed,
-            Perk::Nerves => Icon::ColdNerves,
-            Perk::Hoarder => Icon::Scavenger,
-        }
-    }
-
-    fn most(self) -> usize {
-        match self {
-            Perk::Skin | Perk::Legs | Perk::Pockets | Perk::Hands | Perk::Hoarder => 3,
-            Perk::Stoker | Perk::Fingers | Perk::Coat => 2,
-            _ => 1,
+            Perk::Skin => ("Thick skin", "You hold 25 more warmth.", Icon::ThickSkin, 3),
+            Perk::Legs => ("Long legs", "You walk faster.", Icon::LongLegs, 3),
+            Perk::Coat => (
+                "Fur lining",
+                "You lose a third less warmth outside.",
+                Icon::FurLining,
+                2,
+            ),
+            Perk::Pockets => (
+                "Deep pockets",
+                "Your bag holds six more things.",
+                Icon::DeepPockets,
+                3,
+            ),
+            Perk::Stoker => (
+                "Stoker",
+                "Every piece of coal burns hotter.",
+                Icon::Stoker,
+                2,
+            ),
+            Perk::Hands => (
+                "Heavy hands",
+                "The bar hits 50% harder.",
+                Icon::HeavyHands,
+                3,
+            ),
+            Perk::Butcher => (
+                "Butcher",
+                "What you kill drops twice as much.",
+                Icon::Butcher,
+                1,
+            ),
+            Perk::Blood => (
+                "Warm blood",
+                "Each kill gives 6 warmth.",
+                Icon::WarmBlood,
+                1,
+            ),
+            Perk::Fingers => (
+                "Quick fingers",
+                "You load and shoot faster.",
+                Icon::QuickFingers,
+                2,
+            ),
+            Perk::Slip => (
+                "Slip through",
+                "You dash farther and hurt them.",
+                Icon::SlipThrough,
+                1,
+            ),
+            Perk::Magnet => ("Greed", "Things come to you from far away.", Icon::Greed, 1),
+            Perk::Nerves => (
+                "Cold nerves",
+                "Every third shot does triple harm.",
+                Icon::ColdNerves,
+                1,
+            ),
+            Perk::Hoarder => (
+                "Scavenger",
+                "Heaps and trees give one more piece.",
+                Icon::Scavenger,
+                3,
+            ),
         }
     }
 }
@@ -112,10 +137,6 @@ pub enum Recipe {
     PitLamp,
 }
 
-const fn cost(wood: u32, scrap: u32) -> Cost {
-    Cost { wood, scrap }
-}
-
 impl Recipe {
     pub const ALL: [Recipe; 16] = [
         Recipe::Nailer,
@@ -136,136 +157,107 @@ impl Recipe {
         Recipe::PitLamp,
     ];
 
-    pub fn name(self) -> &'static str {
+    fn words(self) -> (&'static str, &'static str) {
         match self {
-            Recipe::Nailer => "Nailer",
-            Recipe::Scattergun => "Scattergun",
-            Recipe::Longarm => "Longarm",
-            Recipe::Organ => "Organ gun",
-            Recipe::Edge => "Sharp bar",
-            Recipe::Flares => "Three flares",
-            Recipe::Drum => "Drum",
-            Recipe::Barrel => "Long barrel",
-            Recipe::Hot => "Hot rounds",
-            Recipe::Spike => "Bayonet",
-            Recipe::Coat => "Padded coat",
-            Recipe::Stove => "Better boiler",
-            Recipe::Tin => "Ember tin",
-            Recipe::Rivets => "Rivets",
-            Recipe::Counter => "Counter",
-            Recipe::PitLamp => "Pit lamps",
+            Recipe::Nailer => ("Nailer", "Your first gun. Fires rivets."),
+            Recipe::Scattergun => ("Scattergun", "Two barrels. Throws them off their feet."),
+            Recipe::Longarm => ("Longarm", "Slow. Goes through everything in a line."),
+            Recipe::Organ => ("Organ gun", "Hold the button down. Eats rounds."),
+            Recipe::Edge => ("Sharp bar", "The bar cuts deeper."),
+            Recipe::Flares => (
+                "Three flares",
+                "Throw one. Nothing comes near while it burns.",
+            ),
+            Recipe::Drum => ("Drum", "Fits one gun. It holds twice as many."),
+            Recipe::Barrel => ("Long barrel", "Fits one gun. It hits harder and farther."),
+            Recipe::Hot => ("Hot rounds", "Fits one gun. What it hits keeps burning."),
+            Recipe::Spike => ("Bayonet", "Fits one gun. With it the bar hits far harder."),
+            Recipe::Coat => (
+                "Padded coat",
+                "Keeps a third of the cold out, and takes a part of every blow.",
+            ),
+            Recipe::Stove => (
+                "Better boiler",
+                "Each car takes half as much of the fire, and the stove holds twice as much.",
+            ),
+            Recipe::Tin => (
+                "Ember tin",
+                "Halves the cold for 25 seconds. Any warm car fills it.",
+            ),
+            Recipe::Rivets => (
+                "Rivets",
+                "Three rounds, filed down by hand. The press makes eight.",
+            ),
+            Recipe::Counter => (
+                "Counter",
+                "It ticks near what should not be there. At home too.",
+            ),
+            Recipe::PitLamp => (
+                "Pit lamps",
+                "One for each of you. The dark stays further away.",
+            ),
         }
+    }
+
+    /// Its picture, what lies there when somebody finds one, the bench it is made on, and the wood and
+    /// scrap it takes. What takes none breaks out of the ice.
+    fn facts(self) -> (Icon, Look, Kind, [u32; 2]) {
+        use Kind::{Forge, Stand, Workbench};
+        match self {
+            Recipe::Nailer => (Icon::Nailer, Look::Gun(Gun::Nailer), Workbench, [2, 4]),
+            Recipe::Scattergun => (Icon::Scattergun, Look::Gun(Gun::Scattergun), Stand, [6, 10]),
+            Recipe::Longarm => (Icon::Longarm, Look::Gun(Gun::Longarm), Stand, [8, 12]),
+            Recipe::Organ => (Icon::Organ, Look::Gun(Gun::Organ), Forge, [8, 26]),
+            Recipe::Edge => (Icon::SharpBar, Look::Bar, Workbench, [1, 4]),
+            Recipe::Flares => (Icon::Flare, Look::FlareStick, Workbench, [1, 2]),
+            Recipe::Drum => (Icon::Drum, Look::Fitting(Part::Drum), Stand, [2, 8]),
+            Recipe::Barrel => (Icon::Barrel, Look::Fitting(Part::Barrel), Stand, [0, 10]),
+            Recipe::Hot => (Icon::Hot, Look::Fitting(Part::Hot), Stand, [4, 10]),
+            Recipe::Spike => (Icon::Spike, Look::Fitting(Part::Spike), Stand, [2, 8]),
+            Recipe::Coat => (Icon::PaddedCoat, Look::PaddedCoat, Workbench, [0, 0]),
+            Recipe::Stove => (Icon::BetterStove, Look::Stove, Forge, [6, 18]),
+            Recipe::Tin => (Icon::Tin, Look::Tin, Workbench, [0, 0]),
+            Recipe::Rivets => (Icon::Rounds, Look::RoundsBox, Workbench, [0, 1]),
+            Recipe::Counter => (Icon::Counter, Look::Counter, Workbench, [0, 0]),
+            Recipe::PitLamp => (Icon::PitLamp, Look::PitLamp, Workbench, [0, 0]),
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        self.words().0
     }
 
     pub fn about(self) -> &'static str {
-        match self {
-            Recipe::Nailer => "Your first gun. Fires rivets.",
-            Recipe::Scattergun => "Two barrels. Throws them off their feet.",
-            Recipe::Longarm => "Slow. Goes through everything in a line.",
-            Recipe::Organ => "Hold the button down. Eats rounds.",
-            Recipe::Edge => "The bar cuts deeper.",
-            Recipe::Flares => "Throw one. Nothing comes near while it burns.",
-            Recipe::Drum => "Fits one gun. It holds twice as many.",
-            Recipe::Barrel => "Fits one gun. It hits harder and farther.",
-            Recipe::Hot => "Fits one gun. What it hits keeps burning.",
-            Recipe::Spike => "Fits one gun. With it the bar hits far harder.",
-            Recipe::Coat => "Keeps a third of the cold out, and takes a part of every blow.",
-            Recipe::Stove => {
-                "Each car takes half as much of the fire, and the stove holds twice as much."
-            }
-            Recipe::Tin => "Halves the cold for 25 seconds. Any warm car fills it.",
-            Recipe::Rivets => "Three rounds, filed down by hand. The press makes eight.",
-            Recipe::Counter => "It ticks near what should not be there. At home too.",
-            Recipe::PitLamp => "One for each of you. The dark stays further away.",
-        }
+        self.words().1
+    }
+
+    pub fn icon(self) -> Icon {
+        self.facts().0
+    }
+
+    pub fn look(self) -> Look {
+        self.facts().1
+    }
+
+    pub fn bench(self) -> Kind {
+        self.facts().2
     }
 
     pub fn cost(self) -> Cost {
-        match self {
-            Recipe::Nailer => cost(2, 4),
-            Recipe::Scattergun => cost(6, 10),
-            Recipe::Longarm => cost(8, 12),
-            Recipe::Organ => cost(8, 26),
-            Recipe::Edge => cost(1, 4),
-            Recipe::Flares => cost(1, 2),
-            Recipe::Drum => cost(2, 8),
-            Recipe::Barrel => cost(0, 10),
-            Recipe::Hot => cost(4, 10),
-            Recipe::Spike => cost(2, 8),
-            Recipe::Stove => cost(6, 18),
-            Recipe::Rivets => cost(0, 1),
-            // They break out of the ice.
-            Recipe::Coat | Recipe::Tin | Recipe::Counter | Recipe::PitLamp => cost(0, 0),
-        }
-    }
-
-    /// The bench it is made on.
-    pub fn bench(self) -> Kind {
-        match self {
-            Recipe::Scattergun | Recipe::Longarm => Kind::Stand,
-            Recipe::Drum | Recipe::Barrel | Recipe::Hot | Recipe::Spike => Kind::Stand,
-            Recipe::Organ | Recipe::Stove => Kind::Forge,
-            _ => Kind::Workbench,
-        }
+        let [wood, scrap] = self.facts().3;
+        Cost { wood, scrap }
     }
 
     pub fn gun(self) -> Option<Gun> {
-        match self {
-            Recipe::Nailer => Some(Gun::Nailer),
-            Recipe::Scattergun => Some(Gun::Scattergun),
-            Recipe::Longarm => Some(Gun::Longarm),
-            Recipe::Organ => Some(Gun::Organ),
+        match self.look() {
+            Look::Gun(gun) => Some(gun),
             _ => None,
         }
     }
 
-    pub fn icon(self) -> Icon {
-        match self {
-            Recipe::Nailer => Icon::Nailer,
-            Recipe::Scattergun => Icon::Scattergun,
-            Recipe::Longarm => Icon::Longarm,
-            Recipe::Organ => Icon::Organ,
-            Recipe::Edge => Icon::SharpBar,
-            Recipe::Flares => Icon::Flare,
-            Recipe::Drum => Icon::Drum,
-            Recipe::Barrel => Icon::Barrel,
-            Recipe::Hot => Icon::Hot,
-            Recipe::Spike => Icon::Spike,
-            Recipe::Coat => Icon::PaddedCoat,
-            Recipe::Stove => Icon::BetterStove,
-            Recipe::Tin => Icon::Tin,
-            Recipe::Rivets => Icon::Rounds,
-            Recipe::Counter => Icon::Counter,
-            Recipe::PitLamp => Icon::PitLamp,
-        }
-    }
-
-    /// What lies there when somebody finds one.
-    pub fn look(self) -> Look {
-        match self {
-            Recipe::Nailer | Recipe::Scattergun | Recipe::Longarm | Recipe::Organ => {
-                self.gun().map_or(Look::Part, Look::Gun)
-            }
-            Recipe::Edge => Look::Bar,
-            Recipe::Flares => Look::FlareStick,
-            Recipe::Coat => Look::PaddedCoat,
-            Recipe::Stove => Look::Stove,
-            Recipe::Tin => Look::Tin,
-            Recipe::Rivets => Look::RoundsBox,
-            Recipe::Counter => Look::Counter,
-            Recipe::PitLamp => Look::PitLamp,
-            Recipe::Drum | Recipe::Barrel | Recipe::Hot | Recipe::Spike => {
-                self.part().map_or(Look::Part, Look::Fitting)
-            }
-        }
-    }
-
     pub fn part(self) -> Option<Part> {
-        match self {
-            Recipe::Drum => Some(Part::Drum),
-            Recipe::Barrel => Some(Part::Barrel),
-            Recipe::Hot => Some(Part::Hot),
-            Recipe::Spike => Some(Part::Spike),
+        match self.look() {
+            Look::Fitting(part) => Some(part),
             _ => None,
         }
     }
@@ -295,24 +287,14 @@ impl Card {
         }
     }
 
-    pub fn name(self) -> &'static str {
+    /// Its name, what it does, and its picture.
+    pub fn facts(self) -> (&'static str, &'static str, Icon) {
         match self {
-            Card::Perk(perk) => perk.words().0,
-            Card::Recipe(recipe) => recipe.name(),
-        }
-    }
-
-    pub fn about(self) -> &'static str {
-        match self {
-            Card::Perk(perk) => perk.words().1,
-            Card::Recipe(recipe) => recipe.about(),
-        }
-    }
-
-    pub fn icon(self) -> Icon {
-        match self {
-            Card::Perk(perk) => perk.icon(),
-            Card::Recipe(recipe) => recipe.icon(),
+            Card::Perk(perk) => {
+                let (name, about, icon, _) = perk.facts();
+                (name, about, icon)
+            }
+            Card::Recipe(recipe) => (recipe.name(), recipe.about(), recipe.icon()),
         }
     }
 }
@@ -372,7 +354,7 @@ impl Run {
     fn draw_card(&mut self, is_drawing: bool) -> Option<Card> {
         let skills = Perk::ALL
             .into_iter()
-            .filter(|perk| self.count(*perk) < perk.most())
+            .filter(|perk| self.count(*perk) < perk.facts().3)
             .map(Card::Perk);
         let drawings = self.unknown_recipes().into_iter().map(Card::Recipe);
         let mut cards: Vec<Card> = skills

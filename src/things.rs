@@ -8,7 +8,7 @@ use crate::{
         TUNNEL_HALF, TUNNEL_PIECE,
     },
     iso::{Layer, Pos},
-    view::{Glow, Halo},
+    view::Glow,
 };
 
 const TRACK_MIDDLE: f32 = 2.0;
@@ -136,17 +136,8 @@ pub fn lit_window(block: Vec2, bay: i32, storey: i32) -> Thing {
 
 /// A light far off that nobody tends.
 pub fn lonely_light(lift: f32) -> Glow {
-    Glow {
-        color: Vec3::new(1.0, 0.68, 0.36),
-        radius: 46.0,
-        power: 0.5,
-        flicker: 0.05,
-        lift,
-        in_train: false,
-        halo: Some(Halo {
-            radius: 18.0,
-            power: 0.4,
-            lift,
-        }),
-    }
+    Glow::new(Vec3::new(1.0, 0.68, 0.36), 46.0, 0.5)
+        .flickers(0.05)
+        .lifted(lift)
+        .halo(18.0, 0.4, lift)
 }

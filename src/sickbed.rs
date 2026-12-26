@@ -102,10 +102,10 @@ pub fn wake_up(
         spared: 1.0,
         ..Player::default()
     };
-    *pos = Pos {
-        tile: walkable_near(&run, bed).as_vec2() + 0.5,
-        height: Side::Train.floor(),
-    };
+    *pos = Pos::at(
+        walkable_near(&run, bed).as_vec2() + 0.5,
+        Side::Train.floor(),
+    );
     banner.show("You open your eyes", line);
     banner.is_only_for(player.who);
     cues.write(by(Cue::CopyRises));

@@ -212,6 +212,12 @@ pub struct CueAt {
     pub tile: Vec2,
 }
 
+impl Cue {
+    pub fn at(self, tile: Vec2) -> CueAt {
+        CueAt { cue: self, tile }
+    }
+}
+
 /// How a sound is played.
 #[derive(Clone, Copy)]
 struct Level {

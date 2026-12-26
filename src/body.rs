@@ -97,10 +97,7 @@ pub fn spawn_above(commands: &mut Commands, art: &Art, of: Entity) {
 
 /// Moves a place by pixels of the screen, x to the right and y up.
 pub fn on_screen_by(pos: Pos, by: Vec2) -> Pos {
-    Pos {
-        tile: pos.tile + Vec2::new(by.x, -by.x) / 32.0,
-        height: pos.height + by.y,
-    }
+    Pos::at(pos.tile + Vec2::new(by.x, -by.x) / 32.0, pos.height + by.y)
 }
 
 /// Tiles from the body to the muzzle.

@@ -101,45 +101,28 @@ pub fn throw_open(
     };
     run.is_draughty = true;
     effects.jolt(3.0);
-    cues.write(CueAt {
-        cue: Cue::DoorGives,
-        tile,
-    });
+    cues.write(Cue::DoorGives.at(tile));
     say.write(Say::new(
         "The wind throws a window open. The fire burns twice as fast.",
     ));
     commands.spawn((
         crate::InRun,
         Draught { flakes: 0 },
-        Pos {
-            tile,
-            height: FLOOR + 14.0,
-        },
-        Glow {
-            color: Vec3::new(0.6, 0.8, 1.0),
-            radius: 54.0,
-            power: 0.7,
-            flicker: 0.25,
-            lift: 4.0,
-            in_train: true,
-            halo: None,
-        },
+        Pos::at(tile, FLOOR + 14.0),
+        Glow::new(Vec3::new(0.6, 0.8, 1.0), 54.0, 0.7)
+            .flickers(0.25)
+            .lifted(4.0)
+            .in_train(),
     ));
     commands.spawn((
         crate::InRun,
         Shutter { swing: 0 },
         // What beats there is what one clicks on.
         Action::Window,
-        Pos {
-            tile: Vec2::new(0.0, tile.y),
-            height: FLOOR,
-        },
+        Pos::at(Vec2::new(0.0, tile.y), FLOOR),
         Layer::Train,
         Nudge(-15.0),
-        Shown {
-            car: car_at(tile.y),
-            when: When::Inside,
-        },
+        Shown::new(car_at(tile.y), When::Inside),
         art.sprite(Look::Shutter(0)),
     ));
 }
@@ -164,10 +147,7 @@ pub fn beat(
             continue;
         }
         if swing == 0 {
-            cues.write(CueAt {
-                cue: Cue::Drop,
-                tile: at.tile,
-            });
+            cues.write(Cue::Drop.at(at.tile));
         }
         shutter.swing = swing;
         art.repaint(Look::Shutter(swing), Color::WHITE, &mut sprite, &mut anchor);
@@ -221,10 +201,10 @@ pub fn blow(
                     left: if stays { 3.5 } else { 0.75 },
                 },
                 Settles(FLOOR),
-                Pos {
-                    tile: at.tile + Vec2::Y * (across - 0.5) * 1.5,
-                    height: at.height - 2.0 + 17.0 * up,
-                },
+                Pos::at(
+                    at.tile + Vec2::Y * (across - 0.5) * 1.5,
+                    at.height - 2.0 + 17.0 * up,
+                ),
                 Layer::Train,
                 Nudge(1.0),
                 sprite,
@@ -249,17 +229,10 @@ pub fn shut(
     if target.action != Some(Action::Window) || menu.is_open() {
         return;
     }
-    if !controls.of(Button::Use).held {
-        target.held = 0.0;
+    let is_held = controls.of(Button::Use).held;
+    if !player.work(&mut target, is_held, time.delta_secs(), SHUT_SECONDS) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / SHUT_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     run.is_draughty = false;
     effects.jolt(2.5);
     cues.write(by(Cue::StepIn));

@@ -108,6 +108,22 @@ pub struct Target {
 }
 
 impl Target {
+    /// Goes on with something that takes so many seconds, as long as the hands are at it. Says whether it
+    /// is done now.
+    pub fn work(&mut self, is_at_it: bool, dt: f32, seconds: f32) -> bool {
+        if !is_at_it {
+            self.held = 0.0;
+            return false;
+        }
+        self.held_by = Some(Button::Use);
+        self.held += dt / seconds;
+        let is_done = self.held >= 1.0;
+        if is_done {
+            self.held = 0.0;
+        }
+        is_done
+    }
+
     /// The thing of one's own under the pointer, if it can be carried somewhere else.
     pub fn movable(&self, run: &Run) -> Option<u32> {
         let thing = run.belonging(self.thing.filter(|_| self.is_pointed_at)?)?;
@@ -244,11 +260,11 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             }),
             Action::Window => Some(Prompt::hold(key, "Shut the window")),
             Action::Switch(car) if car >= run.cars_open => {
-                let name = Compartment::of(car).title();
+                let name = Compartment::of(car).room().title;
                 Some(Prompt::refused(key, format!("{name}: still under the ice")))
             }
             Action::Switch(car) => {
-                let name = Compartment::of(car).title();
+                let name = Compartment::of(car).room().title;
                 let coal = run.coal_for_a_car();
                 Some(match run.heating[car] {
                     true => Prompt::hold(
@@ -259,7 +275,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 })
             }
             Action::Radiator(_) => {
-                let first = run.next_car().map_or("", |car| car.title());
+                let first = run.next_car().map_or("", |car| car.room().title);
                 let label = format!("The heat has to come through the {first} first");
                 Some(Prompt::refused(key, label))
             }
@@ -721,7 +737,7 @@ pub fn use_target(
             run.heating[car] = true;
             cues.write(by(Cue::ValveOpens));
             effects.jolt(1.5);
-            let name = Compartment::of(car).title();
+            let name = Compartment::of(car).room().title;
             say.write(Say::new(format!("{name}: the heat goes into it again.")));
         }
         Action::Press if run.use_up(Loot::Scrap) => {
@@ -731,10 +747,10 @@ pub fn use_target(
             cues.write(by(Cue::Stamps));
             effects.jolt(3.5);
             let brass = Color::srgb(1.0, 0.8, 0.35);
-            let at = Pos {
-                tile: run_tile(&run, target.thing.unwrap_or_default()),
-                height: FLOOR + 6.0,
-            };
+            let at = Pos::at(
+                run_tile(&run, target.thing.unwrap_or_default()),
+                FLOOR + 6.0,
+            );
             spray(&mut commands, &art, at, Layer::Train, brass, 12);
             gains.write(Gain {
                 line: format!("+{made} rounds"),
@@ -799,17 +815,10 @@ pub fn work_at_the_boiler(
     }
     let key = controls.of(Button::Use);
     // A key that is still down from throwing coal in does not open the valve as well.
-    if !key.held || !key.just && target.held == 0.0 {
-        target.held = 0.0;
+    let is_at_it = key.held && (key.just || target.held > 0.0);
+    if !player.work(&mut target, is_at_it, time.delta_secs(), seconds) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / seconds;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     if target.action == Some(Action::Lever) {
         let to = run.pull_the_lever();
         effects.jolt(9.0);
@@ -823,10 +832,7 @@ pub fn work_at_the_boiler(
     effects.jolt(4.0);
     cues.write(by(Cue::BoilerVents));
     say.write(Say::new("The steam is out. The boiler holds."));
-    let valve = Pos {
-        tile: target.at,
-        height: FLOOR + 14.0,
-    };
+    let valve = Pos::at(target.at, FLOOR + 14.0);
     steam(
         &mut commands,
         &art,
@@ -863,16 +869,9 @@ pub fn break_the_wall(
         cues.write(by(Cue::LookAt));
         say.write(Say::new("Wet prints. They stop at the wall."));
     }
-    if !key.held {
-        target.held = 0.0;
+    if !target.work(key.held, time.delta_secs(), BREAK_SECONDS) {
         return;
     }
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / BREAK_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     run.flush_out();
     effects.jolt(7.0);
     cues.write(by(Cue::DoorGives));

@@ -160,9 +160,9 @@ After the third stop something always gets in, and later about one time in three
 
 | Kind | What you notice | How to end it |
 | --- | --- | --- |
-| Copy | One thing too many, or one that is mirrored. It moves late when the train lurches. Using it costs you | Strike it with the right button, then fight |
+| Copy | One thing too many, or one that is mirrored. It moves late when the train lurches. Keep the pointer on it from within two tiles, and after about a second the line around it slips to the side, again every 2.8 s. Using it costs you | Strike it with the right button, then fight |
 | Fire | The stove burns green and eats twice as much | Hold E at the stove |
-| Cold | The warmth ticks down beside a burning stove, two at a time and with a sound. You see your breath in that car only. Frost grows on the floor around one of your things | Move it next to the stove |
+| Cold | The warmth ticks down beside a burning stove, two at a time and with a sound. You see your breath in that car only. Frost grows on the floor around one of your things and gleams every 3.6 s. Whoever stays gets told that something takes the warmth, then which thing the cold comes from | Move it next to the stove |
 | Wall | Wet prints that end at a wall | Hold E there, then fight |
 
 - From the third ride on, faces can come to the windows. Hit them before the fourth knock.
@@ -192,7 +192,7 @@ Not more than one at a time of each kind, and some stops of rest between two of 
 | --- | --- | --- | --- |
 | Tunnel, from the fifth stop on | It does not end. The same lamp comes by again and again, with somebody who holds it, each time a step nearer to the side door. The stop comes no closer | The fire burns on. At the fifth time it is aboard, and it moves only while you look away | Go slowly. On the low notch it falls behind, two steps each time, and a train that stands leaves it there too. Driving faster brings it sooner |
 | Rider, from the fourth stop on | It comes in on the back of somebody who was outside for a while. They do not get warm beside a good fire and hear a second breath. A friend sees it all the time, who carries it never does. Alone one sees it for a moment now and then | 1.3 warmth a second, aboard too, down to 15 of 100 | A friend strikes it off. Or turn your back to the stove, or to a flare, for 2.4 s. It falls down as a crawler |
-| Fire in the snow, from the second hard stop after the first on | It burns in the open, and somebody you know warms their hands at it. With two each of you sees the other one there. The needle climbs, but the flame stands still, throws no sparks, and the ice at the edge of the picture grows | 1.4 warmth a second on top of the cold, and nobody sees it on the gauge until they walk away. It stops at 24 of 100 | Strike it, or throw a flare beside it. The flame breaks and leaves coal, and the one beside it gets up |
+| Fire in the snow, from the second hard stop after the first on | It burns in the open, and somebody you know warms their hands at it. With two each of you sees the other one there. The needle climbs, but the flame stands still, with a bright blue heart, throws no sparks, and the ice at the edge of the picture grows | 1.4 warmth a second on top of the cold, and nobody sees it on the gauge until they walk away. It stops at 24 of 100 | Strike it, or throw a flare beside it. The flame breaks and leaves coal, and the one beside it gets up |
 
 ## For testing
 

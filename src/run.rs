@@ -77,6 +77,13 @@ pub enum Journey {
     Docked(Stop),
 }
 
+impl Journey {
+    /// On the way there, with so many seconds to go.
+    pub fn leg(to: Stop, left: f32) -> Self {
+        Self::Leg { to, left }
+    }
+}
+
 /// A stop that can be chosen now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Fork {
@@ -522,7 +529,7 @@ impl Run {
         self.ice[car.car()] = 0.0;
         self.crates
             .retain(|cell| car_at(cell.y as f32) != car.car());
-        if let Some((Loot::Made(prize), _)) = car.prize() {
+        if let Some((Loot::Made(prize), _)) = car.room().prize {
             self.finish_recipe(prize);
         }
     }
@@ -682,6 +689,14 @@ impl Run {
             seat.person = Some(before);
         }
         self.turn = who;
+    }
+
+    /// Does something as if it was this player's turn.
+    pub fn on_turn_of(&mut self, who: usize, does: impl FnOnce(&mut Self)) {
+        let turn = self.turn;
+        self.turn_to(who);
+        does(self);
+        self.turn_to(turn);
     }
 
     /// Does the same for everybody who plays.
@@ -947,10 +962,10 @@ impl Run {
         self.radiator_paid = Cost::default();
         self.heating[car.car()] = true;
         self.ice[car.car()] = BROKEN_ICE;
-        for (kind, place) in car.stations().iter().chain(car.furniture()) {
+        for (kind, place) in car.room().stations.iter().chain(car.room().furniture) {
             self.settle(*kind, *place, kind.make().cost);
         }
-        for recipe in car.teaches() {
+        for recipe in car.room().teaches {
             self.know(*recipe);
         }
         Some(car)
@@ -980,7 +995,7 @@ impl Run {
                 let thing = self.belonging(id)?;
                 (thing.kind.make().cost, thing.paid)
             }
-            Socket::Radiator => (self.next_car()?.price(), self.radiator_paid),
+            Socket::Radiator => (self.next_car()?.room().price, self.radiator_paid),
             Socket::Upgrade(upgrade, level) => self.upgrade_project(upgrade, level)?,
             Socket::Job(bench) => {
                 let job = self.job(bench)?;

@@ -21,6 +21,7 @@ mod wilds;
 use std::collections::HashMap;
 
 use bevy::{prelude::*, sprite::Anchor, sprite::SpriteAlphaMode};
+use serde::de::DeserializeOwned;
 
 use crate::{
     arms::{Gun, Part as Fitting},
@@ -31,7 +32,7 @@ use crate::{
     room::RIME,
     run::Run,
     stops::{self, Land, Stop, paint_ground},
-    train::{Compartment, FIXTURES, FOUND, FURNITURE, Kind},
+    train::{BUILT, Compartment, FIXTURES, FOUND, FURNITURE, Kind},
     upgrades::{LEVELS, Upgrade},
     wardrobe::Skin,
 };
@@ -347,17 +348,7 @@ pub enum Planned {
 
 impl Planned {
     fn all() -> impl Iterator<Item = Self> {
-        let kinds = [
-            Kind::Workbench,
-            Kind::Stool,
-            Kind::Table,
-            Kind::Press,
-            Kind::Stand,
-            Kind::Sickbed,
-            Kind::Forge,
-            Kind::Watchdog,
-        ];
-        kinds
+        BUILT
             .map(Planned::Thing)
             .into_iter()
             .chain(Gun::ALL.map(Planned::Gun))
@@ -571,6 +562,18 @@ impl Art {
     }
 }
 
+fn wall_model(look: Look) -> Option<(Look, Model)> {
+    match look {
+        Look::Wall {
+            ruin,
+            arms,
+            kind,
+            worn,
+        } => Some((look, halts::wall(ruin, arms, kind, worn))),
+        _ => None,
+    }
+}
+
 fn all_models() -> Vec<(Look, Model)> {
     let mut models = vec![
         (Look::Chair, chair()),
@@ -781,17 +784,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Counter, station::counter()),
         (Look::Vent, station::vent()),
     ]);
-    for look in crate::station::outer_walls() {
-        if let Look::Wall {
-            ruin,
-            arms,
-            kind,
-            worn,
-        } = look
-        {
-            models.push((look, halts::wall(ruin, arms, kind, worn)));
-        }
-    }
+    models.extend(crate::station::outer_walls().filter_map(wall_model));
     for is_on in [false, true] {
         models.push((
             Look::GlassTank { broken: is_on },
@@ -809,17 +802,7 @@ fn all_models() -> Vec<(Look, Model)> {
             models.push((look, station::door(along_x, is_on, is_heavy)));
         }
     }
-    for look in stops::walls() {
-        if let Look::Wall {
-            ruin,
-            arms,
-            kind,
-            worn,
-        } = look
-        {
-            models.push((look, halts::wall(ruin, arms, kind, worn)));
-        }
-    }
+    models.extend(stops::walls().into_iter().filter_map(wall_model));
     models
 }
 
@@ -869,17 +852,7 @@ fn all_that_rimes() -> impl Iterator<Item = (Look, bool)> {
         Look::BulkheadWindow,
         Look::Gangway,
     ]);
-    let built = [
-        Kind::Workbench,
-        Kind::Stool,
-        Kind::Table,
-        Kind::Press,
-        Kind::Stand,
-        Kind::Sickbed,
-        Kind::Forge,
-        Kind::Watchdog,
-    ];
-    let kinds = built.into_iter().chain(FOUND).chain(FURNITURE);
+    let kinds = BUILT.into_iter().chain(FOUND).chain(FURNITURE);
     let things = FIXTURES
         .iter()
         .filter(|fixture| fixture.car == 1 || fixture.car > 1 && fixture.look != Look::Radiator)
@@ -991,6 +964,20 @@ fn drawn((image, origin): (Image, Vec2), images: &mut Assets<Image>) -> Picture 
         origin,
         paint: Paint::Solid,
     }
+}
+
+/// Name and content of files that the build has put into the game.
+type Files = [(&'static str, &'static [u8])];
+
+fn file(files: &Files, name: &str) -> Option<&'static [u8]> {
+    let found = files.iter().find(|(other, _)| *other == name);
+    found.map(|(_, bytes)| *bytes)
+}
+
+fn notes<T: DeserializeOwned>(files: &Files, name: &str) -> Option<T> {
+    serde_json::from_slice(file(files, name)?)
+        .inspect_err(|error| warn!("{name} does not fit: {error}"))
+        .ok()
 }
 
 /// Reads what the notes say about everything that has been drawn.

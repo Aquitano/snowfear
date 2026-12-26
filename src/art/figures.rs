@@ -11,6 +11,7 @@ use serde::Deserialize;
 
 use super::{
     creatures::{self, Guise},
+    file,
     palette::DENIM,
     raster::{self, Model, plain},
 };
@@ -290,18 +291,8 @@ impl Figures {
     }
 }
 
-fn file(name: &str) -> Option<&'static [u8]> {
-    FILES
-        .iter()
-        .find(|(other, _)| *other == name)
-        .map(|(_, bytes)| *bytes)
-}
-
 fn notes() -> Option<Notes> {
-    let notes = serde_json::from_slice(file("figures.json")?);
-    notes
-        .inspect_err(|error| warn!("assets/figures/figures.json does not fit: {error}"))
-        .ok()
+    super::notes(FILES, "figures.json")
 }
 
 pub fn read_figures() -> Figures {
@@ -375,7 +366,7 @@ fn name_of(skin: Skin) -> String {
 
 impl Notes {
     fn sheet_of(&self, skin: Skin) -> Option<&'static [u8]> {
-        file(self.people.get(&name_of(skin))?)
+        file(FILES, self.people.get(&name_of(skin))?)
     }
 
     fn hold(&self, skin: Skin) -> &Hold {
@@ -513,7 +504,7 @@ pub fn weapons(skin: Skin) -> Vec<Carried> {
         return Vec::new();
     };
     let hold = notes.hold(skin);
-    let Some(sheet) = file(&hold.weapons.image).and_then(decode) else {
+    let Some(sheet) = file(FILES, &hold.weapons.image).and_then(decode) else {
         return Vec::new();
     };
     let mut drawn = Vec::new();

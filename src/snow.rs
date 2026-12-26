@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look},
     ground::Ground,
-    iso::set_place,
+    iso::{set_place, visible_if},
     journey::Motion,
     own::Own,
     stops::Stop,
@@ -142,10 +142,6 @@ pub fn snowfall(
                 sprite.color.set_alpha(alpha);
             }
         }
-        visibility.set_if_neq(if flake.from <= *strength + gust * 0.5 {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
+        visibility.set_if_neq(visible_if(flake.from <= *strength + gust * 0.5));
     }
 }

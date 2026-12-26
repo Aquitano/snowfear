@@ -11,7 +11,7 @@ use crate::{
     flare::{FEARED, Shunned},
     ground::{Ground, Side},
     interact::{Action, Target},
-    iso::{Layer, Nudge, Pos, by_place},
+    iso::{Layer, Nudge, Pos, by_place, visible_if},
     journey::Motion,
     lamps::Soft,
     loot::{Rich, Trembles},
@@ -26,7 +26,7 @@ use crate::{
     strangers::{Breed, Stranger},
     traces::breathe_out,
     train::{Kind, side_door},
-    view::{Glow, Halo},
+    view::Glow,
     visitors::Near,
 };
 
@@ -50,19 +50,10 @@ pub fn mains() -> (Mains, Action) {
 }
 
 fn flood() -> Glow {
-    Glow {
-        color: Vec3::new(0.86, 0.95, 1.0),
-        radius: 250.0,
-        power: 1.9,
-        flicker: 0.03,
-        lift: 60.0,
-        in_train: false,
-        halo: Some(Halo {
-            radius: 46.0,
-            power: 0.75,
-            lift: 116.0,
-        }),
-    }
+    Glow::new(Vec3::new(0.86, 0.95, 1.0), 250.0, 1.9)
+        .flickers(0.03)
+        .lifted(60.0)
+        .halo(46.0, 0.75, 116.0)
 }
 
 pub fn throw_the_switch(
@@ -82,17 +73,10 @@ pub fn throw_the_switch(
     if target.action != Some(Action::Mains) || menu.is_open() {
         return;
     }
-    if !controls.of(Button::Use).held {
-        target.held = 0.0;
+    let is_held = controls.of(Button::Use).held;
+    if !player.work(&mut target, is_held, time.delta_secs(), SWITCH_SECONDS) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / SWITCH_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     let Some((entity, mut mains, at)) = target.entity.and_then(|it| switches.get_mut(it).ok())
     else {
         return;
@@ -135,7 +119,7 @@ pub fn burn_floods(
     for (index, (lamp, at, glow)) in in_order.enumerate() {
         let left = mains.0 - index as f32 * NEXT_GOES_AFTER;
         let mut sounds = |cue: Cue| {
-            cues.write(CueAt { cue, tile: at.tile });
+            cues.write(cue.at(at.tile));
         };
         match glow {
             None if left > 0.0 => {
@@ -266,10 +250,7 @@ pub fn bear_weight(
                 &mut sprite,
                 &mut anchor,
             );
-            cues.write(CueAt {
-                cue: Cue::IceCracks,
-                tile,
-            });
+            cues.write(Cue::IceCracks.at(tile));
         }
     }
     for (cell, weight) in weights {
@@ -284,28 +265,19 @@ pub fn bear_weight(
                 closes_in: CLOSES_AFTER,
                 is_hole: false,
             },
-            Pos { tile, height: 0.0 },
+            Pos::at(tile, 0.0),
             Layer::Ground,
             Nudge(32.2),
             art.sprite(Look::IceCrack(0)),
         ));
-        cues.write(CueAt {
-            cue: Cue::IceCracks,
-            tile,
-        });
+        cues.write(Cue::IceCracks.at(tile));
     }
     for cell in &broken {
-        let at = Pos {
-            tile: middle(*cell),
-            height: 0.0,
-        };
+        let at = Pos::at(middle(*cell), 0.0);
         let water = Color::srgb(0.5, 0.72, 0.8);
         spray(&mut commands, &art, at, Side::Snow.layer(), water, 34);
         ring(&mut commands, &art, at, Side::Snow.layer(), water, 1.6);
-        cues.write(CueAt {
-            cue: Cue::IceBreaks,
-            tile: at.tile,
-        });
+        cues.write(Cue::IceBreaks.at(at.tile));
         for (mut other, there) in &mut strangers {
             if cell_of(there) == *cell && !other.aboard {
                 other.hurt(BRUTE_DROWNS, Vec2::ZERO, true, None);
@@ -388,7 +360,7 @@ impl Beam {
 pub fn light_the_yard(commands: &mut Commands, art: &Art, tower: Vec2, offset: f32) {
     let beam = Beam { tower, since: 0.0 };
     let middle = tower + beam.away_from_the_tower() + Vec2::Y * offset;
-    let on_the_ground = |tile: Vec2, height: f32| Pos { tile, height };
+    let on_the_ground = |tile: Vec2, height: f32| Pos::at(tile, height);
     commands.spawn((
         crate::InRun,
         AtStop,
@@ -398,34 +370,17 @@ pub fn light_the_yard(commands: &mut Commands, art: &Art, tower: Vec2, offset: f
         Layer::Ground,
         Nudge(33.0),
         art.sprite(Look::LightPatch),
-        Glow {
-            color: COLD_LAMP,
-            radius: 165.0,
-            power: 1.9,
-            flicker: 0.02,
-            lift: 70.0,
-            in_train: false,
-            halo: None,
-        },
+        Glow::new(COLD_LAMP, 165.0, 1.9).flickers(0.02).lifted(70.0),
     ));
     commands.spawn((
         crate::InRun,
         AtStop,
         on_the_ground(tower + LAMP_AT + Vec2::Y * offset, 0.0),
         Visibility::default(),
-        Glow {
-            color: COLD_LAMP,
-            radius: 60.0,
-            power: 0.5,
-            flicker: 0.03,
-            lift: TOWER_LAMP,
-            in_train: false,
-            halo: Some(Halo {
-                radius: 44.0,
-                power: 1.3,
-                lift: TOWER_LAMP,
-            }),
-        },
+        Glow::new(COLD_LAMP, 60.0, 0.5)
+            .flickers(0.03)
+            .lifted(TOWER_LAMP)
+            .halo(44.0, 1.3, TOWER_LAMP),
         Soft,
     ));
 }
@@ -472,19 +427,11 @@ pub fn light_the_door(
                 AtStop,
                 DoorLight,
                 Shunned(DOOR_LIGHT_REACHES),
-                Pos { tile, height: 0.0 },
+                Pos::at(tile, 0.0),
                 Layer::Ground,
                 Nudge(33.0),
                 (sprite, anchor),
-                Glow {
-                    color: COLD_LAMP,
-                    radius: 110.0,
-                    power: 1.5,
-                    flicker: 0.02,
-                    lift: 50.0,
-                    in_train: false,
-                    halo: None,
-                },
+                Glow::new(COLD_LAMP, 110.0, 1.5).flickers(0.02).lifted(50.0),
             ));
         }
         (Some(tile), Ok((light, mut at, mut glow, is_shunned))) => {
@@ -518,19 +465,10 @@ pub fn brazier(burns: bool) -> (Brazier, Action) {
 }
 
 fn basket_glow() -> Glow {
-    Glow {
-        color: Vec3::new(1.0, 0.52, 0.2),
-        radius: 190.0,
-        power: 1.7,
-        flicker: 0.2,
-        lift: 26.0,
-        in_train: false,
-        halo: Some(Halo {
-            radius: 36.0,
-            power: 0.55,
-            lift: 22.0,
-        }),
-    }
+    Glow::new(Vec3::new(1.0, 0.52, 0.2), 190.0, 1.7)
+        .flickers(0.2)
+        .lifted(26.0)
+        .halo(36.0, 0.55, 22.0)
 }
 
 pub fn light_a_basket(
@@ -549,17 +487,10 @@ pub fn light_a_basket(
         return;
     }
     let coal = run.me.bag.iter().position(|it| *it == Loot::Coal);
-    let Some(coal) = coal.filter(|_| controls.of(Button::Use).held) else {
-        target.held = 0.0;
-        return;
-    };
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / LIGHT_SECONDS;
-    if target.held < 1.0 {
+    let is_at_it = coal.is_some() && controls.of(Button::Use).held;
+    if !player.work(&mut target, is_at_it, time.delta_secs(), LIGHT_SECONDS) {
         return;
     }
-    target.held = 0.0;
     let Some((mut basket, at)) = target.entity.and_then(|it| baskets.get_mut(it).ok()) else {
         return;
     };
@@ -567,7 +498,7 @@ pub fn light_a_basket(
     if basket.0 > TAKES_MORE {
         return;
     }
-    run.me.bag.remove(coal);
+    coal.map(|coal| run.me.bag.remove(coal));
     basket.0 += BASKET_BURNS;
     cues.write(by(Cue::FireFlares));
     let sparks = Color::srgb(1.8, 0.9, 0.35);
@@ -607,10 +538,7 @@ pub fn burn_baskets(
             }
             Some(_) if basket.0 == 0.0 => {
                 commands.entity(entity).remove::<(Glow, Warms)>();
-                cues.write(CueAt {
-                    cue: Cue::Clicks,
-                    tile: at.tile,
-                });
+                cues.write(Cue::Clicks.at(at.tile));
             }
             Some(mut glow) => {
                 // It sinks towards the end, and one sees that it wants something.
@@ -689,17 +617,13 @@ pub fn cut_the_hill_open(
         ground.indoors.contains(&there.floor().as_ivec2())
     };
     let is_inside = is_in_the_pit(&own, &ground);
-    let shown = |is_shown: bool| match is_shown {
-        true => Visibility::Inherited,
-        false => Visibility::Hidden,
-    };
     for mut visibility in &mut hills {
-        visibility.set_if_neq(shown(!is_inside));
+        visibility.set_if_neq(visible_if(!is_inside));
     }
     // The basket closest to the mouth, and for how long it burns.
     let mut entrance = (f32::MIN, 0.0);
     for (at, mut visibility, basket) in &mut under {
-        visibility.set_if_neq(shown(is_inside));
+        visibility.set_if_neq(visible_if(is_inside));
         if let Some((basket, mut sprite, mut anchor)) = basket {
             if at.tile.y > entrance.0 {
                 entrance = (at.tile.y, basket.0);
@@ -721,7 +645,7 @@ pub fn cut_the_hill_open(
         glow.power = 1.5 * share;
     }
     for (at, mut visibility) in &mut strangers {
-        visibility.set_if_neq(shown(is_inside || !is_in(at.tile)));
+        visibility.set_if_neq(visible_if(is_inside || !is_in(at.tile)));
     }
     for (player, at, mut layer) in &mut friends {
         if player.who != party.me && !is_inside && !player.aboard && is_in(at.tile) {
@@ -832,10 +756,7 @@ pub fn sleep_lightly(
         if sleeper.unrest >= 1.0 {
             other.rouse();
             commands.entity(entity).insert(Trembles(0.3));
-            cues.write(CueAt {
-                cue: Cue::Grabbed,
-                tile: at.tile,
-            });
+            cues.write(Cue::Grabbed.at(at.tile));
             continue;
         }
         sleeper.stirs_in -= dt;
@@ -881,17 +802,10 @@ pub fn ring_the_bell(
     if target.action != Some(Action::Bell) || menu.is_open() {
         return;
     }
-    if !controls.of(Button::Use).held {
-        target.held = 0.0;
+    let is_held = controls.of(Button::Use).held;
+    if !player.work(&mut target, is_held, time.delta_secs(), RING_SECONDS) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / RING_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     let Some((entity, mut bell, at)) = target.entity.and_then(|it| bells.get_mut(it).ok()) else {
         return;
     };
@@ -928,10 +842,7 @@ pub fn swing_the_bell(
             bell.next_stroke = STROKE_EVERY;
             effects.jolt(2.0);
             commands.entity(entity).insert(Trembles(0.12));
-            cues.write(CueAt {
-                cue: Cue::Bell,
-                tile: at.tile,
-            });
+            cues.write(Cue::Bell.at(at.tile));
         }
     }
 }

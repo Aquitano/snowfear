@@ -69,7 +69,7 @@ impl Wish {
         match self {
             Wish::Build(kind) => kind.make().title.into(),
             Wish::Make(recipe) => recipe.name().into(),
-            Wish::Car => run.next_car().map_or("", |car| car.title()).into(),
+            Wish::Car => run.next_car().map_or("", |car| car.room().title).into(),
         }
     }
 
@@ -85,7 +85,9 @@ impl Wish {
         match self {
             Wish::Build(kind) => kind.make().cost,
             Wish::Make(recipe) => recipe.cost(),
-            Wish::Car => run.next_car().map_or(Cost::default(), |car| car.price()),
+            Wish::Car => run
+                .next_car()
+                .map_or(Cost::default(), |car| car.room().price),
         }
     }
 
@@ -106,13 +108,13 @@ impl Wish {
 
     pub fn icon(self, run: &Run) -> Icon {
         match self {
-            Wish::Build(kind) => kind.icon(),
+            Wish::Build(kind) => kind.make().icon,
             Wish::Make(recipe) => recipe.icon(),
             // What one gets in there.
             Wish::Car => run
                 .next_car()
-                .and_then(|car| car.stations().first())
-                .map_or(Icon::Stove, |(kind, _)| kind.icon()),
+                .and_then(|car| car.room().stations.first())
+                .map_or(Icon::Stove, |(kind, _)| kind.make().icon),
         }
     }
 

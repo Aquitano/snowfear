@@ -14,7 +14,7 @@ use crate::{
     feed::Unfinished,
     haunt::Disguise,
     interact::Action,
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, visible_if},
     journey::Motion,
     loot::Trembles,
     room::{Rimes, Shown, When, leans},
@@ -220,10 +220,7 @@ fn mounted(levels: [u8; 3], cars_open: usize) -> Vec<Mounts> {
         at: Upgrade::Wheels.place(1),
         layer: Layer::Train,
         nudge: 0.0,
-        shown: Shown {
-            car: 0,
-            when: When::Always,
-        },
+        shown: Shown::new(0, When::Always),
     }];
     // The first and the second row of numbers of a kind.
     let windows = |car: usize| WINDOWS.map(|y| Pos::new(0.0, car_start(car) + y, FLOOR));
@@ -238,10 +235,7 @@ fn mounted(levels: [u8; 3], cars_open: usize) -> Vec<Mounts> {
                 at,
                 layer: Layer::Train,
                 nudge,
-                shown: Shown {
-                    car,
-                    when: When::Inside,
-                },
+                shown: Shown::new(car, When::Inside),
             });
         }
     };
@@ -269,10 +263,7 @@ fn mounted(levels: [u8; 3], cars_open: usize) -> Vec<Mounts> {
             at: Pos::new(0.0, car_start(car), 0.0),
             layer: Layer::TrainFront,
             nudge: 5.2 - 0.1 * row as f32,
-            shown: Shown {
-                car,
-                when: When::FromOutside,
-            },
+            shown: Shown::new(car, When::FromOutside),
         }));
     }
     all
@@ -358,15 +349,12 @@ pub fn mount(
             Look::Shelf => (Cue::HitsWood, Color::srgb_u8(196, 146, 97)),
             _ => (Cue::HitsIron, Color::srgb(1.7, 1.2, 0.6)),
         };
-        cues.write(CueAt {
-            cue,
-            tile: it.at.tile,
-        });
+        cues.write(cue.at(it.at.tile));
         effects.jolt(2.2);
-        let at = Pos {
-            tile: it.at.tile + Vec2::X * 0.2,
-            height: it.at.height + it.mounted.upgrade.takes_at(),
-        };
+        let at = Pos::at(
+            it.at.tile + Vec2::X * 0.2,
+            it.at.height + it.mounted.upgrade.takes_at(),
+        );
         spray(&mut commands, &art, at, Layer::Train, color, 9);
         flash(&mut commands, at, Vec3::new(1.0, 0.8, 0.5), 90.0, 1.4, 0.18);
         false
@@ -420,10 +408,7 @@ const WAITS: Color = Color::srgb(0.17, 0.52, 1.7);
 const LIES_AT: [f32; 3] = [0.3, -13.4, -0.8];
 
 fn seen_from_inside(upgrade: Upgrade, level: u8) -> Shown {
-    Shown {
-        car: car_at(upgrade.place(level).tile.y),
-        when: When::Inside,
-    }
+    Shown::new(car_at(upgrade.place(level).tile.y), When::Inside)
 }
 
 /// The lowest part of these pictures is empty or just a corner, so nobody would see the first pieces.
@@ -501,10 +486,7 @@ pub fn turn_the_wheels(
     let is_in_reach = run.can_reach_the_wheels();
     for (mut visibility, site, filled) in &mut drawn {
         if site.is_some() || filled.is_some() {
-            visibility.set_if_neq(match is_in_reach {
-                true => Visibility::Inherited,
-                false => Visibility::Hidden,
-            });
+            visibility.set_if_neq(visible_if(is_in_reach));
         }
     }
 }
@@ -600,10 +582,7 @@ pub fn guard_the_machines(
         commands.spawn((
             crate::InRun,
             Guard,
-            Shown {
-                car: place.car(kind),
-                when: When::Inside,
-            },
+            Shown::new(place.car(kind), When::Inside),
             place.pos(kind),
             Layer::Train,
             Nudge(leans(kind, place) + 0.1),

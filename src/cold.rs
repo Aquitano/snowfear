@@ -150,7 +150,7 @@ pub fn feel_the_cold(
         if is_cold && !was_cold && car < run.cars_open && !run.heating[car] {
             say.write(Say::new(format!(
                 "The {} is switched off beside the stove.",
-                place.title()
+                place.room().title
             )));
         }
         exposure.air = match is_cold {
@@ -164,13 +164,13 @@ pub fn feel_the_cold(
             // The name would lie on the distance of the other train.
             if is_new && run.rival.distance().is_none() {
                 exposure.been_in[place.car()] = true;
-                banner.name_place(place.title(), place.about());
+                banner.name_place(place.room().title, place.room().about);
                 banner.is_only_for(player.who);
             }
         }
-        let unheated = Compartment::Living.cold();
+        let unheated = Compartment::Living.room().cold;
         exposure.per_second = match (is_cold, run.me.is_wounded) {
-            (true, _) if ice > 0.0 => -unheated.lerp(place.cold(), ice) * shields,
+            (true, _) if ice > 0.0 => -unheated.lerp(place.room().cold, ice) * shields,
             (true, _) => -unheated,
             (_, true) => -BLEEDS_PER_SECOND,
             _ if run.rival.phase.is_some() => WARM_UP_BESIDE,

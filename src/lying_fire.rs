@@ -14,7 +14,7 @@ use crate::{
     effects::{Effects, Say, chunks, speck, spray},
     flare::BurningFlare,
     ground::{Ground, Side, within_reach},
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, anchor_at},
     lamps::Soft,
     loot::{Chance, drop_loot},
     own::Own,
@@ -104,7 +104,7 @@ pub fn has_room(cell: IVec2, is_open: impl Fn(IVec2) -> bool) -> bool {
 }
 
 pub fn kindle(commands: &mut Commands, art: &Art, run: &Run, tile: Vec2) {
-    let at = Pos { tile, height: 0.0 };
+    let at = Pos::at(tile, 0.0);
     commands.spawn((
         crate::InRun,
         AtStop,
@@ -128,32 +128,44 @@ pub fn kindle(commands: &mut Commands, art: &Art, run: &Run, tile: Vec2) {
             }),
         },
     ));
+    // It is cold at its heart. Without a light of its own the blue there would turn green in the orange.
+    commands.spawn((
+        crate::InRun,
+        AtStop,
+        OfTheFire,
+        at,
+        Layer::NearSide,
+        Visibility::default(),
+        Soft,
+        Glow::new(Vec3::new(0.3, 0.75, 1.0), 34.0, 0.9).lifted(22.0),
+    ));
     // Rows of pixels that stand quite still, from the wood up.
     let flame = [
-        (9, 6),
-        (10, 6),
-        (9, 5),
-        (7, 4),
-        (6, 3),
-        (4, 2),
-        (3, 0),
-        (1, 0),
+        (9, 6, 4),
+        (10, 6, 4),
+        (9, 5, 3),
+        (7, 4, 2),
+        (6, 3, 0),
+        (4, 2, 0),
+        (3, 0, 0),
+        (1, 0, 0),
     ];
-    for (row, (outer, inner)) in flame.into_iter().enumerate() {
+    for (row, (outer, inner, heart)) in flame.into_iter().enumerate() {
         let tones = [
             (outer, Color::srgb(2.0, 0.7, 0.16), 0.6),
             (inner, Color::srgb(2.6, 1.7, 0.6), 0.7),
+            (heart, Color::srgb(0.12, 0.6, 1.0), 0.8),
         ];
         for (wide, color, nudge) in tones {
             if wide == 0 {
                 continue;
             }
-            let (in_run, mut sprite, anchor) = speck(art, color, 1.0);
-            sprite.custom_size = Some(Vec2::new(wide as f32, 2.0));
-            let at = Pos {
-                tile,
-                height: 4.0 + 2.0 * row as f32,
-            };
+            let (in_run, mut sprite, _) = speck(art, color, 1.0);
+            let size = Vec2::new(wide as f32, 2.0);
+            sprite.custom_size = Some(size);
+            // One row stands in the middle of the other, on whole pixels.
+            let anchor = anchor_at(Vec2::new((wide / 2) as f32, 0.0), size);
+            let at = Pos::at(tile, 4.0 + 2.0 * row as f32);
             let part = (in_run, AtStop, OfTheFire, at, Layer::NearSide);
             commands.spawn((part, Nudge(nudge), sprite, anchor));
         }
@@ -173,10 +185,7 @@ pub fn kindle(commands: &mut Commands, art: &Art, run: &Run, tile: Vec2) {
         OfTheFire,
         Familiar,
         stance,
-        Pos {
-            tile: beside,
-            height: 0.0,
-        },
+        Pos::at(beside, 0.0),
         Layer::NearSide,
         art.sprite(Look::Dot),
     ));
@@ -267,10 +276,7 @@ pub fn put_out(
         chunks(&mut commands, &art, *at, Layer::NearSide, ice, 10);
         effects.jolt(6.0);
         effects.freeze(3);
-        cues.write(CueAt {
-            cue: Cue::ColdFireBreaks,
-            tile: at.tile,
-        });
+        cues.write(Cue::ColdFireBreaks.at(at.tile));
         say.write(Say::new("The flame breaks like glass."));
         let pieces = [vec![Loot::Coal; COAL], vec![Loot::Ember; EMBERS]].concat();
         for loot in pieces {
@@ -278,8 +284,7 @@ pub fn put_out(
             drop_loot(&mut commands, &art, &mut chance, loot, at.tile, side);
         }
         let other = new_stranger(Breed::Double, false).hunt_at_once().stare(1.2);
-        let entity = spawn_stranger(&mut commands, &art, sat_there, 0.0, other);
-        commands.entity(entity).insert(AtStop);
+        spawn_stranger(&mut commands, &art, sat_there, 0.0, other).insert(AtStop);
     }
 }
 
