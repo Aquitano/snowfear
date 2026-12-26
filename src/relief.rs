@@ -2,7 +2,7 @@
 //! of what stands around the camera, seen from above.
 
 use bevy::{
-    asset::{embedded_asset, uuid_handle},
+    asset::{AssetEventSystems, embedded_asset, uuid_handle},
     mesh::{MeshTag, MeshVertexBufferLayoutRef},
     platform::collections::HashMap,
     prelude::*,
@@ -63,7 +63,9 @@ impl Plugin for ReliefPlugin {
             .expect("the id is not in use yet");
         app.register_required_components::<Sprite, MeshTag>();
         app.register_required_components_with::<Sprite, _>(|| SpriteMaterial(RELIEF));
-        app.add_systems(PostUpdate, keep_ghosts_flat);
+        // After Bevy has looked at the sprites. So what is carried around, whose sprite is a new one in
+        // every frame, is drawn solid.
+        app.add_systems(PostUpdate, keep_ghosts_flat.after(AssetEventSystems));
     }
 }
 

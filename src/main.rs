@@ -56,6 +56,7 @@ mod snow;
 mod sound;
 mod spots;
 mod station;
+mod steady;
 mod steps;
 mod stops;
 mod strangers;
@@ -88,6 +89,7 @@ use menu::{Menu, MenuKind};
 use party::Party;
 use rival::Rival;
 use run::{Run, SEATS, Screen};
+use steady::SteadyPlugin;
 use steps::{Picture, Step};
 use stops::Stop;
 use tryout::Extras;
@@ -111,6 +113,7 @@ fn main() {
 /// The parts of Bevy that the game runs on.
 fn engine() -> PluginGroupBuilder {
     DefaultPlugins
+        .set(steady::one_thread_for_frames())
         .set(ImagePlugin::default_nearest())
         .set(WindowPlugin {
             primary_window: Some(Window {
@@ -132,6 +135,7 @@ fn lay_out_frames(app: &mut App) {
         sound::SoundPlugin,
         mouse::MousePlugin,
         rules,
+        SteadyPlugin,
     ))
     .add_systems(PreStartup, hud::load_font)
     .add_systems(Startup, hud::spawn_hud)
