@@ -355,7 +355,11 @@ pub fn fly(
     mut flying: Query<(Entity, &mut Flying, &mut Pos)>,
 ) {
     let turn = run.turn();
-    let in_order = flying.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    // Two players can throw from the same spot. Even the last bit of the sum
+    // of their fuel must agree on every computer.
+    let in_order = flying
+        .iter_mut()
+        .sort_by::<(&Pos, &Flying)>(|(a, x), (b, y)| by_place(a, b).then_with(|| x.by.cmp(&y.by)));
     for (entity, mut piece, mut pos) in in_order {
         if piece.lands == Lands::InTheHands
             && let Some((who, hands)) = nearest_of(&players, piece.from.tile)
