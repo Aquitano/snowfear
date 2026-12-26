@@ -2710,6 +2710,15 @@ impl Bot {
         let run = self.game.run();
         let has_fuel = run.holds(Loot::Coal) > 0 || !run.is_burning() && run.holds(Loot::Wood) > 0;
         let wants = if run.is_docked() { 30.0 } else { 26.0 };
+        // Nobody gets warm with somebody on their back, and that one cannot stand the fire.
+        if run.me.rider.is_some() && run.fire.fuel > 8.0 {
+            let at = self.game.place();
+            self.game.aim(at + (at - stove) * 3.0);
+            if at.distance(by_the_stove) > 0.4 {
+                self.walk_to(by_the_stove);
+            }
+            return true;
+        }
         if run.me.is_wounded && run.is_burning() || has_fuel && run.fire.fuel < wants {
             self.work_on(stove, by_the_stove);
             return true;
@@ -2758,8 +2767,12 @@ impl Bot {
     fn note(&mut self, what: &str) {
         let (since, run) = (self.since, self.game.run());
         let line = format!(
-            "{since:5.0} s  {what:9} stop {}  out {}  warmth {:3.0}  fuel {:3.0}  coal {:2} wood {:2} scrap {:2} rounds {:3}  {:?} visitors {:?}",
+            "{since:5.0} s  {what:9} stop {} {}  out {}  warmth {:3.0}  fuel {:3.0}  coal {:2} wood {:2} scrap {:2} rounds {:3}  {:?} visitors {:?}  strangers took {:3.0}",
             run.trips,
+            match run.journey {
+                Journey::Docked(stop) => stop.name(),
+                _ => "on the way",
+            },
             self.trips_out,
             run.me.warmth,
             run.fire.fuel,
@@ -2769,6 +2782,7 @@ impl Bot {
             run.rounds,
             run.me.gun().map(|held| held.gun),
             run.visitors.near,
+            run.me.tolls[Toll::Strangers as usize],
         );
         self.report.push(line);
     }
@@ -3058,8 +3072,7 @@ fn how_the_bots_fare() {
                     let run = bot.game.run();
                     let who = if stays { "stays" } else { "careful" };
                     let end = format!("{} stops, {:?}", run.trips, run.ending);
-                    let last = bot.report.len().saturating_sub(12);
-                    let report = bot.report[last..].join("\n");
+                    let report = bot.report.join("\n");
                     println!("== {who} {seed}: {seconds:4.0} s, {end}\n{report}");
                     !stays && run.trips >= STOPS
                 })
