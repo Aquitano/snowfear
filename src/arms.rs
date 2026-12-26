@@ -22,7 +22,7 @@ use crate::{
     run::{Loot, Run, SEATS, Toll},
     salvage::{PANEL_WOOD, Panel},
     sound::{By, Cue, CueAt, by},
-    strangers::{BLACK_BLOOD, Stranger},
+    strangers::{BLACK_BLOOD, Stranger, by_turn},
     train::{Kind, TRAIN_WIDTH},
 };
 
@@ -810,7 +810,9 @@ pub fn fly_bullets(
                     );
                 }
             } else {
-                let in_order = strangers.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+                let in_order = strangers
+                    .iter_mut()
+                    .sort_by::<(&Pos, &Stranger)>(|a, b| by_turn(*a, *b));
                 for (who, mut other, there) in in_order {
                     let is_close = there.tile.distance(bullet.at) < other.girth();
                     if !is_close || !other.can_be_hurt() || bullet.has_hit.contains(&who) {

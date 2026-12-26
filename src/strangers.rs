@@ -1,6 +1,11 @@
 //! Everything that comes at the player. All of them warn before they strike, and whoever hits them in
 //! that moment throws them off their feet.
 
+use std::{
+    cmp::Ordering,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
+
 use bevy::{ecs::system::EntityCommands, math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
@@ -222,6 +227,8 @@ impl Leap {
 
 #[derive(Component, Debug, Default)]
 pub struct Stranger {
+    /// Rises with each one, on every computer in the same order.
+    number: u32,
     pub breed: Breed,
     pub aboard: bool,
     pub facing: Vec2,
@@ -528,8 +535,16 @@ impl Stranger {
     }
 }
 
+/// `by_place`, and for two that stand in the very same one the older first. If one of them breaks what
+/// both are after, the other one has to look for something else on every computer.
+pub fn by_turn((a, one): (&Pos, &Stranger), (b, other): (&Pos, &Stranger)) -> Ordering {
+    by_place(a, b).then(one.number.cmp(&other.number))
+}
+
 pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
     Stranger {
+        number: COUNT.fetch_add(1, Relaxed),
         breed,
         aboard,
         facing: Vec2::Y,
@@ -772,7 +787,9 @@ pub fn hunt(
     let mut calls = 0;
     // The very first one gives a newcomer time to see what is coming.
     let is_the_first = is_docked && run.trips == 0;
-    let in_order = strangers.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    let in_order = strangers
+        .iter_mut()
+        .sort_by::<(&Pos, &Stranger)>(|a, b| by_turn(*a, *b));
     for (entity, mut other, mut pos, mut layer) in in_order {
         // The closest one it can get at, or the closest.
         let prey = people.iter().min_by(|(_, a, at_a), (_, b, at_b)| {

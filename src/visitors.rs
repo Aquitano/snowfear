@@ -12,7 +12,7 @@ use crate::{
     dread::{Face, spawn_face},
     effects::{Banner, Effects, Particle, Say, Settles, speck},
     ground::{Ground, within_reach},
-    iso::{Layer, Nudge, Pos, by_place, visible_if},
+    iso::{Layer, Nudge, Pos, visible_if},
     journey::Motion,
     loot::Chance,
     own::Own,
@@ -22,7 +22,9 @@ use crate::{
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
     stops::{AtStop, Stop, bounds},
-    strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, Visit, new_stranger, spawn_stranger, spend},
+    strangers::{
+        Breed, OUTSIDE_THE_DOOR, Stranger, Visit, by_turn, new_stranger, spawn_stranger, spend,
+    },
     train::{Kind, WINDOWS, car_start},
     view::is_out_of_the_picture,
 };
@@ -268,9 +270,11 @@ pub fn come(
                 .iter_mut()
                 .filter(|(other, _)| !other.aboard && other.can_be_called() && !is_dead_on_the_line)
                 .collect();
-            callers.sort_by(|(_, a), (_, b)| {
+            callers.sort_by(|(one, a), (other, b)| {
                 let away = |at: &Pos| at.tile.distance(door);
-                away(a).total_cmp(&away(b)).then(by_place(a, b))
+                away(a)
+                    .total_cmp(&away(b))
+                    .then_with(|| by_turn((*a, &**one), (*b, &**other)))
             });
             let mut callers = callers.into_iter();
             let mut windows: Vec<f32> = WINDOWS
