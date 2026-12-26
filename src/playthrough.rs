@@ -150,13 +150,16 @@ impl Game {
 
     fn frame(&mut self) {
         let seat = self.0.world().get_resource::<Hands>().map(|it| it.seat);
-        for who in 1..seat.map_or(1, |_| self.run().players()) {
-            self.sit(who);
-            let world = self.0.world_mut();
-            world.run_system_cached(read_hands).unwrap();
-            let deeds = world.resource_mut::<Fingers>().take();
-            world.resource_mut::<Extras>().does(who, deeds);
-            self.let_go_of_taps();
+        if seat.is_some() {
+            // A guest leaving does not renumber the seats after theirs.
+            for who in self.run().taken().skip(1) {
+                self.sit(who);
+                let world = self.0.world_mut();
+                world.run_system_cached(read_hands).unwrap();
+                let deeds = world.resource_mut::<Fingers>().take();
+                world.resource_mut::<Extras>().does(who, deeds);
+                self.let_go_of_taps();
+            }
         }
         self.sit(0);
         #[cfg(feature = "measure")]
@@ -624,6 +627,46 @@ fn a_press_does_one_thing_and_only_what_it_is_meant_for() {
     game.tap(KeyCode::KeyE);
     assert_eq!(game.open_page(), None);
     assert!(game.player().placing.is_some(), "still in the hands");
+}
+
+#[test]
+fn pointing_at_the_door_while_running_past_shows_where_space_will_land() {
+    use crate::{iso::project, mouse::Cursor, own::Own, train::side_door};
+
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    let door = side_door(7.0);
+    let beside = door + Vec2::X * 0.7;
+    game.put(beside, 0.0, false);
+    // Run parallel to the train. Space would ordinarily dash.
+    game.keys().press(KeyCode::KeyA);
+    game.keys().press(KeyCode::KeyS);
+    game.frame();
+    let preview = |game: &Game| game.0.world().resource::<Own>().target.crossing;
+    assert!(preview(&game).is_none());
+    game.0
+        .insert_resource(Cursor::at(project(door, FLOOR + 26.0)));
+    game.frame();
+    let landing = preview(&game).unwrap().landing();
+    game.keys().press(KeyCode::Space);
+    game.frame();
+    assert!(game.player().aboard);
+    assert_eq!(game.place(), landing.tile);
+    assert_eq!(landing.height, FLOOR);
+    game.put(beside + Vec2::X * 3.0, 0.0, false);
+    game.frame();
+    assert!(preview(&game).is_none(), "pointing cannot board from afar");
+}
+
+#[test]
+fn the_whistle_wakes_only_those_near_the_train() {
+    for (x, hears) in [(8.5, true), (19.5, false)] {
+        let mut game = Game::at_the_halt();
+        let walker = game.stand_there(Breed::Walker, Vec2::new(x, 7.5), false);
+        game.tap(KeyCode::KeyH);
+        let other = game.0.world().get::<Stranger>(walker).unwrap();
+        assert_eq!(other.is_awake(), hears, "walker at {x}");
+    }
 }
 
 #[test]
@@ -1601,10 +1644,20 @@ fn jumping_back_to_a_rear_car_lands_beside_the_furniture() {
     assert_eq!(game.place().y, 17.5);
     // The trolley occupies the tile directly across the gap.
     game.put(Vec2::new(7.6, 12.5), FLOOR, false);
+    game.frame();
+    let landing = game
+        .0
+        .world()
+        .resource::<crate::own::Own>()
+        .target
+        .crossing
+        .unwrap()
+        .landing();
     game.tap(KeyCode::Space);
     game.wait(0.8);
     assert!(game.player().aboard);
     let back = game.place();
+    assert_eq!(back, landing.tile);
     assert!((10.0..19.0).contains(&back.y));
     assert!(
         game.0

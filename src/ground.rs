@@ -250,13 +250,10 @@ impl Ground {
         self.wall_between(from, to).is_none()
     }
 
-    /// Whether a wall stands between a place outside and a thing. The thing itself is no wall, and
-    /// whoever is closer than a wall is thick stands on the same side.
+    /// Whether a wall stands between a place outside and a thing. The thing itself is no wall.
     pub fn is_walled_off(&self, from: Vec2, to: Vec2) -> bool {
-        // Somebody who leans on a wall is a little further than this from the middle of the next tile.
-        const BEHIND_A_WALL: f32 = 1.5;
         let itself = Some(to.floor().as_ivec2());
-        from.distance(to) > BEHIND_A_WALL && self.meets_cover(from, to, itself).is_some()
+        self.meets_cover(from, to, itself).is_some()
     }
 
     /// Where somebody comes down who jumps over from this place along the train. Nobody lands on what
@@ -442,6 +439,7 @@ mod properties {
             edge in 0..SIDE_DOOR.len(),
             x in 3..37u8,
             gap in 1..=9u8,
+            beyond in prop_oneof![Just(1.0), 0.5f32..2.5],
         ) {
             let ground = Ground { is_door_open: true, ..default() };
             // Aim through a corner so small rounding errors can change which side gets hit.
@@ -449,8 +447,12 @@ mod properties {
             let dy = f32::from(gap) / 10.0;
             let y = if edge == 0 { corner.y - dy } else { corner.y + dy };
             let inside = Vec2::new(f32::from(x) / 10.0, y);
-            let outside = 2.0 * corner - inside;
+            let outside = corner + (corner - inside) * beyond;
             prop_assert_eq!(ground.is_clear(inside, outside), ground.is_clear(outside, inside));
+            // A hair to either side of the corner there is no doubt.
+            let inwards = Vec2::Y * if edge == 0 { 0.001 } else { -0.001 };
+            prop_assert!(ground.is_clear(inside + inwards, outside + inwards));
+            prop_assert!(!ground.is_clear(inside - inwards, outside - inwards));
         }
     }
 }

@@ -464,23 +464,25 @@ impl ReliefMap {
         let away = patch.distance(lamp);
         let long = away.max(1.0);
         let one_on = (lamp - patch) / long;
-        let mut blocked: Option<(f32, f32)> = None;
-        for step in 0..=away as i32 {
+        // The shader only needs the first and last possible blocker. In a crowded
+        // car they are often right at the two ends, with many walls in between.
+        let mut blockers = (0..=away as i32).filter_map(|step| {
             let on = step as f32;
             let at = patch + one_on * on;
             if !is_on_a_square(at, PATCHES) {
-                continue;
+                return None;
             }
             let high = self.patches[at.y as usize * PATCHES as usize + at.x as usize].high as f32;
-            let (nearest, farthest) = ((on - 1.5).max(0.0), on + 1.5);
-            let height = |distance: f32| low + (lamp_height - low) * (distance / long).min(1.0);
-            let blur = 2.0 + farthest * 0.7;
-            if high > height(nearest).min(height(farthest)) - blur {
-                let start = blocked.map_or(nearest, |(start, _)| start);
-                blocked = Some((start, farthest));
-            }
-        }
-        let (start, end) = blocked.unwrap_or_default();
+            let (near, far) = ((on - 1.5).max(0.0), on + 1.5);
+            let distance = if lamp_height >= low { near } else { far };
+            let height = low + (lamp_height - low) * (distance / long).min(1.0);
+            let blur = 2.0 + far * 0.7;
+            (high > height - blur).then_some((near, far))
+        });
+        let Some((start, end)) = blockers.next() else {
+            return (0.0, 0.0);
+        };
+        let end = blockers.next_back().map_or(end, |(_, far)| far);
         (start * PATCH_PIXELS, end * PATCH_PIXELS)
     }
 }

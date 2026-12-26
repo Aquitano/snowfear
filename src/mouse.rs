@@ -71,7 +71,7 @@ impl Cursor {
         ))
     }
 
-    fn place(self) -> Option<Vec2> {
+    pub fn place(self) -> Option<Vec2> {
         let parts = self.0?.map(f32::from);
         Some(Vec2::from(parts) / PARTS)
     }
