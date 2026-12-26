@@ -1112,7 +1112,9 @@ pub fn show_panels(
                 .get(*line)
                 .is_some_and(|(said, _)| said.speaker.is_some()),
             Panel::Banner | Panel::Place => {
+                // Whoever has been left behind reads there what that means for them.
                 banner.left > 0.0
+                    && !run.is_gone(own.player.who)
                     && banner.is_for(own.player.who)
                     && banner.is_place == matches!(panel, Panel::Place)
                     && (!is_reading || banner.is_bad && !menu.stops_the_world())
@@ -1279,6 +1281,7 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
             _ => "FROZEN",
         },
         Ending::CarriedOff => "CARRIED OFF",
+        Ending::LeftBehind => "LEFT BEHIND",
         Ending::TookTheSeat => "THE SEAT IS WARM",
         Ending::GaveUp => "GIVEN UP",
     }
@@ -1308,6 +1311,9 @@ fn last_words(ending: Ending, run: &Run) -> String {
         Ending::Killed => "They carry what is left to the engine.\nThere is a free seat.",
         Ending::CarriedOff => {
             "The tracks part. Your lamp gets smaller.\nHe shows you how the stove works."
+        }
+        Ending::LeftBehind => {
+            "The train gets smaller. Then you only hear it.\nBehind you somebody shuts a door."
         }
         Ending::TookTheSeat => {
             "He falls between the cars. You stop his train.\nYou only sit down for a moment."
@@ -1363,7 +1369,9 @@ pub fn offer_prompts(
     )>,
 ) {
     let target = &own.target;
-    let prompts = if menu.is_open() || *screen.get() != Screen::Playing {
+    // Whoever has been left behind stands where somebody else is, and cannot do anything there.
+    let is_gone = run.is_gone(own.player.who);
+    let prompts = if menu.is_open() || is_gone || *screen.get() != Screen::Playing {
         Vec::new()
     } else if let Some(placing) = own.player.placing {
         placing_prompts(&run, placing)

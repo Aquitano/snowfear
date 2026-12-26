@@ -19,12 +19,13 @@ use crate::{
     lamps::Soft,
     legacy::Legacy,
     loot::{Chance, Rich, RichKind, drop_loot},
+    mate::lose,
     menu::Menu,
     player::Player,
     run::{Ending, Journey, Loot, Run},
     sound::{By, Cue, CueAt, by},
     strangers::{Breed, Stranger, choose_wave, new_stranger, spawn_stranger},
-    train::{CAR_LENGTH, CAR_PITCH, DOOR_Y, Kind, TRAIN_WIDTH, car_at, car_start},
+    train::{CAR_LENGTH, CAR_PITCH, Kind, TRAIN_WIDTH, car_at, car_start},
     turns::{Away, Others},
     view::{Focus, Glow, Outlook},
 };
@@ -511,7 +512,11 @@ pub fn follow(
                     if now > 0.0 {
                         Phase::Beside(now)
                     } else {
-                        leave_behind(&mut run, &mut players);
+                        let lost = carry_off(&mut run, &mut players);
+                        if !lost.is_empty() {
+                            let line = format!("The other train took the {}.", run.names(&lost));
+                            banner.warn("Carried off", line);
+                        }
                         let driver = strangers.iter().find(|(it, _)| it.breed == Breed::Driver);
                         run.rival.driver_health = driver.map(|(it, _)| it.health());
                         ground.deck = None;
@@ -542,33 +547,32 @@ pub fn follow(
     motion.storm += (wants_storm.max(run.weather) - motion.storm) * reaches;
 }
 
-/// Whoever is over there when the tracks split goes with it. If somebody is still at home, they get
-/// hold of the door and are pulled along until somebody helps them in.
-fn leave_behind(
+/// Whoever is over there when the tracks split goes with it. If somebody is still at home, it is not
+/// over, and this says who has gone.
+fn carry_off(
     run: &mut Run,
     players: &mut Query<(&mut Player, &mut Pos), (Without<FarLamp>, Without<Stranger>)>,
-) {
+) -> Vec<usize> {
     let is_over_there = |player: &Player| {
         let leap = player.leap.as_ref();
         !leap.map_or(player.aboard, |leap| leap.aboard)
     };
     if run.ending.is_some() || !players.iter().any(|(player, _)| is_over_there(player)) {
-        return;
+        return Vec::new();
     }
     if players.iter().all(|(player, _)| is_over_there(player)) {
         run.ending = Some(Ending::CarriedOff);
-        return;
+        return Vec::new();
     }
-    let turn = run.turn();
+    let mut lost = Vec::new();
     for (mut player, mut pos) in players.iter_mut() {
         if is_over_there(&player) {
-            (player.aboard, player.leap) = (true, None);
-            *pos = Pos::new(TRAIN_WIDTH - 0.6, DOOR_Y, FLOOR);
-            run.turn_to(player.who);
-            run.fall(Ending::CarriedOff);
+            lose(run, &mut player, &mut pos, Ending::CarriedOff);
+            lost.push(player.who);
         }
     }
-    run.turn_to(turn);
+    lost.sort_unstable();
+    lost
 }
 
 /// Where the lamp is drawn behind the last car. Nearer than it is, so that it fits into the picture.
@@ -923,7 +927,9 @@ pub fn cut_loose(
                 .insert(Adrift(0.5));
         }
     }
+    // Whoever works at the coupling stays, and so does whoever stands beside them.
     at.tile.y = at.tile.y.min(cut - 0.35);
+    let mut lost = Vec::new();
     for (mut other, mut at) in &mut others {
         if let Some(leap) = &mut other.leap {
             // If the car goes in mid-jump, turn back along the same arc to solid ground.
@@ -932,10 +938,14 @@ pub fn cut_loose(
                 leap.at = 1.0 - leap.at;
                 leap.aboard = true;
             }
+        } else if !other.aboard && at.tile.y >= car_start(cars) {
+            lose(&mut run, &mut other, &mut at, Ending::LeftBehind);
+            lost.push(other.who);
         } else if !other.aboard {
             at.tile.y = at.tile.y.min(cut - 0.35);
         }
     }
+    lost.sort_unstable();
     if let Some(Phase::Beside(left)) = &mut run.rival.phase {
         *left += 10.0;
     }
@@ -959,13 +969,17 @@ pub fn cut_loose(
         3.0,
         0.3,
     );
-    banner.show(
-        "Cut loose",
-        match cars {
-            1 => "One car left. He stands on it himself.".into(),
-            _ => format!("{cars} cars left."),
-        },
-    );
+    let left = match cars {
+        1 => "One car left. He stands on it himself.".into(),
+        _ => format!("{cars} cars left."),
+    };
+    match lost[..] {
+        [] => banner.show("Cut loose", left),
+        _ => {
+            let took = format!("It took the {} with it.", run.names(&lost));
+            banner.warn("Cut loose", format!("{left} {took}"));
+        }
+    }
     let mut cargo = vec![Loot::Ember; 6];
     cargo.extend([Loot::Coal; 5]);
     cargo.extend([Loot::Scrap; 5]);
@@ -1033,7 +1047,7 @@ pub fn leap_from(run: &Run, aboard: bool, at: Vec2) -> Option<Vec2> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fire::Notch;
+    use crate::{fire::Notch, train::DOOR_Y};
 
     #[test]
     fn it_comes_now_and_then_and_never_at_first() {

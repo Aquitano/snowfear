@@ -40,7 +40,7 @@ pub fn breathe(
     let (player, pos, layer) = *player;
     *next -= time.delta_secs();
     let stage = Stage::of(run.warmth_share());
-    if *next > 0.0 || !breath_shows(player.aboard, pos.tile, &run) {
+    if *next > 0.0 || run.me.is_gone || !breath_shows(player.aboard, pos.tile, &run) {
         return;
     }
     let is_drained = player.aboard && run.is_drained(car_at(pos.tile.y));
@@ -114,7 +114,7 @@ pub fn thaw(
             Nudge(0.6),
         ));
     };
-    if player.aboard && *was_outside {
+    if player.aboard && *was_outside && !run.me.is_gone {
         for index in 0..26 {
             let index = index as f32;
             fall(index * 2.4, 0.3 + index % 4.0 * 0.3, 12.0 + index, SNOW);
@@ -123,7 +123,7 @@ pub fn thaw(
     *was_outside = !player.aboard;
     *next -= time.delta_secs();
     let has_ice = run.me.warmth < run.max_warmth() - 1.0;
-    if exposure.per_second > 0.0 && has_ice && *next <= 0.0 {
+    if exposure.per_second > 0.0 && !run.me.is_gone && has_ice && *next <= 0.0 {
         *next = 0.16;
         let spin = time.elapsed_secs() * 40.0;
         fall(spin, 0.0, 14.0 + spin % 12.0, WATER);

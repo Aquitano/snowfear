@@ -14,6 +14,7 @@ use crate::{
     feed::{Flying, Lands},
     fire::Fire,
     furnish::{Placing, What},
+    ground::Ground,
     interact::Action,
     intro::Opening,
     iso::{Pos, project},
@@ -24,6 +25,7 @@ use crate::{
     lying_fire::LyingFire,
     menu::{Menu, MenuKind, Mouse},
     mouse::Cursor,
+    own::Own,
     party::{Party, add_up, use_telephone},
     player::Player,
     rider::OnBack,
@@ -33,7 +35,7 @@ use crate::{
     steps::Picture,
     stops::{MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
-    train::{Kind, TRAIN_WIDTH, car_start},
+    train::{DOOR_Y, Kind, TRAIN_WIDTH, car_start},
     turns::{self, Away, Others},
     upgrades::Upgrade,
     visitors::Near,
@@ -477,7 +479,7 @@ fn hurry(
     // The first one goes to whoever lies there, if there are more than two. `press_at_random` helps.
     if let Some(who) = run
         .taken()
-        .find(|who| lies(&run, *who))
+        .find(|who| lies(&run, *who) && !run.is_gone(*who))
         .filter(|_| helps(&run))
     {
         let lying = players.iter().find(|(player, _)| player.who == who);
@@ -546,7 +548,7 @@ fn hurry(
                 let place = UVec2::new(player.who as u32 % 2, player.who as u32 / 2).as_vec2();
                 *pos = Pos::new(1.5 + place.x, along + place.y, FLOOR);
             }
-            run.for_each(|run| run.me.fallen = None);
+            run.for_each(|run| (run.me.fallen, run.me.is_gone) = (None, false));
             let to = always.map_or(run.forks[0].stop, |it| it.0);
             run.tries.wants_fire = true;
             run.depart(to);
@@ -619,7 +621,7 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     let run = world.resource::<Run>();
     let own = world.resource::<crate::own::Own>();
     let mut others = own.others.iter();
-    let lying = others.find(|(who, _)| lies(run, *who));
+    let lying = others.find(|(who, _)| lies(run, *who) && !run.is_gone(*who));
     let lying = lying.filter(|_| helps(run) && own.player.who == 0);
     if let Some((_, at)) = lying.copied() {
         world.insert_resource(Cursor::at(project(at.tile, at.height + 9.0)));
@@ -1575,9 +1577,11 @@ fn a_guest_can_whistle_for_the_host_without_driving_off() {
 }
 
 #[test]
-fn the_lever_waits_for_the_other_one_and_coal_in_either_bag_is_coal() {
+fn the_lever_leaves_behind_who_is_outside_until_it_is_safe() {
     let mut pair = Group::playing();
     pair.on_all(|world| {
+        world.resource_mut::<Ground>().stop = Some(Stop::Post);
+        world.resource_mut::<Motion>().stop_offset = 0.0;
         let mut run = world.resource_mut::<Run>();
         run.journey = Journey::Docked(Stop::Post);
         (run.coal, run.wood) = (0, 0);
@@ -1595,12 +1599,42 @@ fn the_lever_waits_for_the_other_one_and_coal_in_either_bag_is_coal() {
     pair.wait(0.2);
     assert!(!pair.run(0).is_out_of_coal, "the other one has some");
     pair.work(0, lever, FLOOR, 1.5);
-    assert!(pair.run(0).is_docked(), "nobody is left behind");
-    pair.put(1, Vec2::new(1.5, 5.0), FLOOR, true);
-    pair.wait(0.2);
-    pair.work(0, lever, FLOOR, 1.5);
     assert!(!pair.run(0).is_docked() && !pair.run(1).is_docked());
-    assert_eq!(pair.run(1).me.bag.len(), 4, "it is not taken from a friend");
+    assert!(pair.run(0).is_gone(1) && pair.run(0).ending.is_none());
+    assert!(pair.run(1).me.bag.is_empty());
+    let own = pair.computers[1].world().resource::<Own>();
+    assert!(own.tile.distance(Vec2::new(2.5, 2.5)) < 1.0, "looks on");
+    // Nobody finds them before it is safe.
+    let door = Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y);
+    pair.put(0, door - Vec2::Y, FLOOR, true);
+    pair.work(0, door, FLOOR, 2.0);
+    assert!(lies(pair.run(0), 1));
+    pair.on_all(|world| {
+        world.resource_mut::<Run>().fire.fuel = 50.0;
+        let other = new_stranger(Breed::Walker, true).hunt_at_once();
+        let at = Vec2::new(1.5, 25.0);
+        spawn_stranger(&mut world.commands(), &Art::blank(), at, FLOOR, other);
+        world.flush();
+    });
+    let keep_warm = |pair: &mut Group| {
+        pair.on_all(|world| {
+            let mut run = world.resource_mut::<Run>();
+            run.on_turn_of(0, |run| run.me.warmth = 100.0);
+        });
+    };
+    for _ in 0..12 {
+        keep_warm(&mut pair);
+        pair.wait(1.0);
+    }
+    let stop = pair.computers[0].world().resource::<Ground>().stop;
+    assert_eq!(stop, None, "the stop is out of the picture");
+    assert!(pair.run(0).is_gone(1), "something is still aboard");
+    pair.clear_the_deck();
+    pair.wait(0.2);
+    assert!(!pair.run(0).is_gone(1) && lies(pair.run(0), 1));
+    pair.put(0, door - Vec2::Y, FLOOR, true);
+    pair.work(0, door, FLOOR, 2.0);
+    assert!(!lies(pair.run(1), 1), "on their feet again");
     assert!(pair.are_together());
 }
 
@@ -2011,9 +2045,39 @@ fn nobody_lands_on_a_car_cut_loose_mid_jump() {
     });
 }
 
+/// The one at the lever stays, and so does whoever stands beside them. Nobody else does.
+#[test]
+fn a_car_takes_who_stands_on_it_when_it_is_cut_loose() {
+    let mut group = among(3);
+    group.on_all(|world| world.resource_mut::<Run>().rival.is_called = true);
+    group.wait(6.0);
+    group.clear_the_deck();
+    let cars = group.run(0).rival.cars;
+    let start = car_start(cars - 1);
+    let lever = Vec2::new(9.0, start - 0.8);
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.for_each(|run| run.me.bag = vec![Loot::Wood; 3]);
+    });
+    group.put(0, lever - Vec2::Y * 0.8, FLOOR, false);
+    group.put(1, lever - Vec2::X, FLOOR, false);
+    group.put(2, Vec2::new(8.0, start + 1.0), FLOOR, false);
+    group.work(0, lever, FLOOR, 1.6);
+    assert_eq!(group.run(0).rival.cars, cars - 1);
+    let gone = [0, 1, 2].map(|who| group.run(1).is_gone(who));
+    assert_eq!(gone, [false, false, true]);
+    let bags = [0, 1, 2].map(|who| group.run(1).person(who).unwrap().bag.len());
+    assert_eq!(bags, [3, 3, 0]);
+    // The others are still over there when the tracks split, so nobody is left.
+    group.on_all(|world| world.resource_mut::<Run>().rival.phase = Some(Phase::Beside(0.2)));
+    group.wait(0.5);
+    assert!(group.run(2).ending.is_some());
+    assert!(group.are_together());
+}
+
 /// Somebody is over there when the tracks split, and the other one at home.
 #[test]
-fn the_other_train_takes_nobody_whose_friend_is_at_home() {
+fn the_other_train_takes_who_is_over_there_and_gives_them_back() {
     let mut pair = Group::playing();
     pair.on_all(|world| world.resource_mut::<Run>().rival.is_called = true);
     pair.wait(6.0);
@@ -2024,6 +2088,9 @@ fn the_other_train_takes_nobody_whose_friend_is_at_home() {
     pair.wait(1.0);
     assert_eq!(pair.run(0).ending, None);
     assert_eq!(pair.run(1).me.fallen, Some(Ending::CarriedOff));
+    assert!(pair.run(0).is_gone(1), "it is still in the picture");
+    pair.wait(5.0);
+    assert!(!pair.run(0).is_gone(1) && lies(pair.run(0), 1));
     assert!(!pair.run(0).waits_for_mate(), "at the door");
 }
 
