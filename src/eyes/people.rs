@@ -1,18 +1,13 @@
 //! Moves the bodies of people and creatures. The rules say what somebody does and which way they look, and
 //! here arms, legs and heads go to where that takes them.
 
-use bevy::{
-    ecs::system::SystemParam,
-    platform::collections::HashMap,
-    prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
-};
+use bevy::{ecs::system::SystemParam, platform::collections::HashMap, prelude::*};
 
 use super::{
-    Gaze,
+    Gaze, eased,
     hands::{OwnHands, Sight},
     in_space,
-    stage::{Coat, Copies, Hands, Kind, OnStage, Solid, Workshop},
+    stage::{Baking, Coat, Copies, Hands, Kind, OnStage, Solid, Workshop},
 };
 use crate::{
     art::{
@@ -44,13 +39,6 @@ const TWO_STEPS: f32 = 1.875;
 
 /// The parts of somebody, ready to be set up.
 type Body = Limbs<Option<Solid>>;
-
-enum Baking {
-    /// One body takes longer than a frame may.
-    InTheOven(Task<Option<Limbs<Shell>>>),
-    /// Nothing for whoever has no body.
-    Done(Option<Box<Body>>),
-}
 
 impl Body {
     /// Legs, trunk, head, and then each arm from the shoulder on.
@@ -215,11 +203,6 @@ fn turn_between(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
 
-/// Nearer to a goal by the same share in the same time, whatever the frames are.
-fn eased(rate: f32, dt: f32) -> f32 {
-    1.0 - (-rate * dt).exp()
-}
-
 impl Life {
     fn new(wanted: &Wanted, tile: Vec2) -> Self {
         Self {
@@ -258,7 +241,7 @@ impl Life {
 /// Everybody who is there.
 #[derive(Default)]
 pub struct Bodies {
-    bodies: HashMap<Whose, Baking>,
+    bodies: HashMap<Whose, Baking<Limbs<Shell>, Body>>,
     /// Somebody could not be shown yet in this frame.
     is_missing: bool,
     lives: HashMap<Entity, Life>,
@@ -517,23 +500,12 @@ impl Bodies {
     }
 
     fn body(&mut self, whose: Whose, workshop: &mut Workshop) -> Option<&Body> {
-        let baking = self.bodies.entry(whose).or_insert_with(|| {
-            let bake = async move { Some(limbs(whose)?.map(|model| model.shell())) };
-            Baking::InTheOven(AsyncComputeTaskPool::get().spawn(bake))
-        });
-        if let Baking::InTheOven(task) = baking
-            && let Some(shells) = check_ready(task)
-        {
-            let body = shells.map(|shells| shells.map(|shell| workshop.build(&shell)));
-            *baking = Baking::Done(body.map(Box::new));
-        }
-        match baking {
-            Baking::Done(body) => body.as_deref(),
-            Baking::InTheOven(_) => {
-                self.is_missing = true;
-                None
-            }
-        }
+        let bake = move || Some(limbs(whose)?.map(|model| model.shell()));
+        let baking = self.bodies.entry(whose);
+        let baking = baking.or_insert_with(|| Baking::begin(bake));
+        let body = baking.look(|shells| Some(shells.map(|shell| workshop.build(&shell))));
+        self.is_missing |= body.is_none();
+        body.flatten()
     }
 
     fn piece(&mut self, frame: u8, workshop: &mut Workshop) -> Option<&Solid> {

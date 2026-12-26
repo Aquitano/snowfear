@@ -3,15 +3,11 @@
 //! The rules say when a blow lands, a shot goes off and a gun is loaded. Here all that only gets its way through
 //! the air: nothing of it goes back into the game.
 
-use bevy::{
-    platform::collections::HashMap,
-    prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
-};
+use bevy::{platform::collections::HashMap, prelude::*};
 
 use super::{
-    Gaze,
-    stage::{Coat, Copies, Hands, Kind, Solid, Workshop},
+    Gaze, eased,
+    stage::{Baking, Coat, Copies, Hands, Kind, Solid, Workshop},
 };
 use crate::{
     arms::{Gun, Held, Item, Part, SWING_SECONDS},
@@ -78,30 +74,15 @@ impl Piece {
     }
 }
 
-enum Baking {
-    InTheOven(Task<Option<Shell>>),
-    Done(Option<Solid>),
-}
-
 /// Everything that has been in the hands so far.
 #[derive(Default)]
-struct Rack(HashMap<Piece, Baking>);
+struct Rack(HashMap<Piece, Baking<Shell, Solid>>);
 
 impl Rack {
     fn take(&mut self, piece: Piece, workshop: &mut Workshop) -> Option<&Solid> {
-        let baking = self.0.entry(piece).or_insert_with(|| {
-            let bake = async move { piece.shell() };
-            Baking::InTheOven(AsyncComputeTaskPool::get().spawn(bake))
-        });
-        if let Baking::InTheOven(task) = baking
-            && let Some(shell) = check_ready(task)
-        {
-            *baking = Baking::Done(shell.and_then(|shell| workshop.build(&shell)));
-        }
-        match baking {
-            Baking::Done(solid) => solid.as_ref(),
-            Baking::InTheOven(_) => None,
-        }
+        let baking = self.0.entry(piece);
+        let baking = baking.or_insert_with(|| Baking::begin(move || piece.shell()));
+        baking.look(|shell| workshop.build(&shell)).flatten()
     }
 }
 
@@ -157,11 +138,6 @@ impl Hold {
 /// A place on a model, which counts ahead, to the right and up.
 fn on_model([ahead, aside, up]: [f32; 3]) -> Vec3 {
     Vec3::new(ahead, up, aside) / TILE
-}
-
-/// Nearer to a goal by the same share in the same time, whatever the frames are.
-fn eased(rate: f32, dt: f32) -> f32 {
-    1.0 - (-rate * dt).exp()
 }
 
 /// How far something between two moments has come, 0 to 1, slow at both ends.

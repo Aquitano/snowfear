@@ -3,6 +3,7 @@
 
 use bevy::prelude::*;
 
+use super::eased;
 use crate::{
     art::figures::TWO_STEPS, cold::Stage, iso::unproject, own::Own, ride::Ride, train::TRAIN_WIDTH,
 };
@@ -169,7 +170,7 @@ impl Neck {
         self.dashes = way.is_some();
         let quick = if self.dashes { 26.0 } else { 7.0 };
         let wanted = f32::from(u8::from(self.dashes));
-        self.rush += (wanted - self.rush) * (1.0 - (-quick * dt).exp());
+        self.rush += (wanted - self.rush) * eased(quick, dt);
 
         // It only gets less by itself.
         let force = blow.length();
@@ -187,7 +188,7 @@ impl Neck {
         } else {
             0.0
         };
-        self.lift += (floor - self.lift) * (1.0 - (-14.0 * dt).exp());
+        self.lift += (floor - self.lift) * eased(14.0, dt);
 
         self.shift.go_on(COMES_BACK, dt);
         self.tilt.go_on(COMES_BACK, dt);

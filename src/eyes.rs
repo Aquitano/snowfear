@@ -286,6 +286,11 @@ fn hold_the_mouse(
     }
 }
 
+/// Nearer to a goal by the same share in the same time, whatever the frames are.
+fn eased(rate: f32, dt: f32) -> f32 {
+    1.0 - (-rate * dt).exp()
+}
+
 /// A place of the game in the space of the camera, in tiles with y up.
 pub fn in_space(tile: Vec2, height: f32) -> Vec3 {
     Vec3::new(tile.x, height / 16.0, tile.y)

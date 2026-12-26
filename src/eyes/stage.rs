@@ -263,6 +263,30 @@ pub fn sides(places: &[[f32; 3]], indices: &[u32]) -> Arc<[[Vec3; 3]]> {
     sides.collect()
 }
 
+/// Something that is painted beside the game when it is first seen, because one body takes longer than a frame may.
+pub enum Baking<Raw, Baked> {
+    InTheOven(Task<Option<Raw>>),
+    /// Nothing for what does not exist.
+    Done(Option<Baked>),
+}
+
+impl<Raw: Send + 'static, Baked> Baking<Raw, Baked> {
+    pub fn begin(bake: impl FnOnce() -> Option<Raw> + Send + 'static) -> Self {
+        Self::InTheOven(AsyncComputeTaskPool::get().spawn(async move { bake() }))
+    }
+
+    /// Nothing as long as it is in the oven. What comes out of it is finished here.
+    pub fn look(&mut self, finish: impl FnOnce(Raw) -> Option<Baked>) -> Option<Option<&Baked>> {
+        if let Self::InTheOven(task) = self {
+            *self = Self::Done(check_ready(task)?.and_then(finish));
+        }
+        match self {
+            Self::Done(baked) => Some(baked.as_ref()),
+            Self::InTheOven(_) => None,
+        }
+    }
+}
+
 /// Makes meshes and pictures out of shells.
 #[derive(SystemParam)]
 pub struct Workshop<'w> {
