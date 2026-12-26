@@ -87,21 +87,22 @@ wgpu = { version = "30", default-features = false, features = ["noop"], optional
 too_many_arguments = "allow"
 type_complexity = "allow"
 
+# `lto = "off"` leaves out a second round of optimising between the parts of the game, which took two
+# thirds of the time after a small change. The tests play for hours of game time, so they need level 2.
 [profile.dev]
-opt-level = 1
+opt-level = 2
+lto = "off"
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
 
+# `lto = "thin"` and one codegen unit take three times as long, for about a tenth more speed.
 [profile.release]
-lto = "thin"
-codegen-units = 1
 strip = true
 
-# As fast as a release and built in a tenth of the time, for `src/playthrough/measure.rs`.
+# The same, for `src/playthrough/measure.rs`.
 [profile.measure]
 inherits = "release"
-lto = false
-codegen-units = 16
 incremental = true
 strip = false
