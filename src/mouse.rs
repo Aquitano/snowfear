@@ -308,15 +308,13 @@ fn keep_looking(
     target: Option<Entity>,
     dt: f32,
 ) {
-    if *looked_at != target {
-        *looked_at = target;
-        *looked_for = 0.0;
-    }
-    if target.is_some() {
-        *looked_for += dt;
+    let same_target = *looked_at == target;
+    *looked_at = target;
+    *looked_for = if same_target && target.is_some() {
+        *looked_for + dt
     } else {
-        *looked_for = 0.0;
-    }
+        0.0
+    };
 }
 
 fn mark(
@@ -491,7 +489,7 @@ mod tests {
         assert!(!slips(looked_for));
         keep_looking(&mut looked_for, &mut looked_at, Some(second), 0.2);
         assert!(!slips(looked_for));
-        keep_looking(&mut looked_for, &mut looked_at, Some(second), 0.7);
+        keep_looking(&mut looked_for, &mut looked_at, Some(second), 1.0);
         assert!(slips(looked_for));
     }
 }

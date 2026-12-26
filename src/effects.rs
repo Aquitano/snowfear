@@ -8,7 +8,6 @@ use crate::{
     lamps::Soft,
     player::Player,
     relief::shape_haze,
-    room::Shown,
     strangers::Stranger,
     view::Glow,
 };
@@ -314,64 +313,38 @@ pub fn fade_lights(mut lights: Query<(&Fades, &Particle, &mut Glow)>) {
 }
 
 /// Light that is gone in a moment.
-pub fn flash(commands: &mut Commands, at: Pos, color: Vec3, radius: f32, power: f32, seconds: f32) {
-    commands.spawn((
-        crate::InRun,
-        at,
-        Visibility::default(),
-        Soft,
-        Particle {
-            drift: Vec2::ZERO,
-            rise: 0.0,
-            gravity: 0.0,
-            left: seconds,
-        },
-        Fades { power, seconds },
-        Glow {
-            color,
-            radius,
-            power,
-            flicker: 0.0,
-            lift: 14.0,
-            in_train: false,
-            halo: None,
-        },
-    ));
-}
-
-/// Light that is gone in a moment and only exists while its train car is shown.
-pub fn flash_shown(
+pub fn flash(
     commands: &mut Commands,
     at: Pos,
-    shown: Shown,
     color: Vec3,
     radius: f32,
     power: f32,
     seconds: f32,
-) {
-    commands.spawn((
-        crate::InRun,
-        shown,
-        at,
-        Visibility::Hidden,
-        Soft,
-        Particle {
-            drift: Vec2::ZERO,
-            rise: 0.0,
-            gravity: 0.0,
-            left: seconds,
-        },
-        Fades { power, seconds },
-        Glow {
-            color,
-            radius,
-            power,
-            flicker: 0.0,
-            lift: 14.0,
-            in_train: false,
-            halo: None,
-        },
-    ));
+) -> Entity {
+    commands
+        .spawn((
+            crate::InRun,
+            at,
+            Visibility::default(),
+            Soft,
+            Particle {
+                drift: Vec2::ZERO,
+                rise: 0.0,
+                gravity: 0.0,
+                left: seconds,
+            },
+            Fades { power, seconds },
+            Glow {
+                color,
+                radius,
+                power,
+                flicker: 0.0,
+                lift: 14.0,
+                in_train: false,
+                halo: None,
+            },
+        ))
+        .id()
 }
 
 pub fn move_particles(

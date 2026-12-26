@@ -142,17 +142,17 @@ pub fn kindle(commands: &mut Commands, art: &Art, run: &Run, tile: Vec2) {
             radius: 34.0,
             power: 0.9,
             flicker: 0.0,
-            lift: 6.0,
+            lift: 22.0,
             in_train: false,
             halo: None,
         },
     ));
     // Rows of pixels that stand quite still, from the wood up.
     let flame = [
-        (9, 6, 2),
-        (10, 6, 2),
-        (9, 5, 1),
-        (7, 4, 0),
+        (9, 6, 4),
+        (10, 6, 4),
+        (9, 5, 3),
+        (7, 4, 2),
         (6, 3, 0),
         (4, 2, 0),
         (3, 0, 0),

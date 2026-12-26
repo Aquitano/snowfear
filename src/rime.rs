@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look, models::FLOOR},
     cold::Exposure,
-    effects::{Cloud, Particle, Say, Settles, flash_shown, speck},
+    effects::{Cloud, Particle, Say, Settles, flash, speck},
     fire::Heat,
     haunt::Haunt,
     iso::{Layer, Nudge, Pos},
@@ -53,7 +53,7 @@ fn what_drains(run: &Run) -> Option<&Belonging> {
 fn drain_hint(episode_ticks: u32, thing: Option<&Belonging>) -> Option<String> {
     episode_ticks.is_multiple_of(SPEAKS_AFTER).then_some(())?;
     Some(match thing.filter(|_| episode_ticks > SPEAKS_AFTER) {
-        Some(thing) => format!("The {} takes the warmth.", thing.kind.make().name),
+        Some(thing) => format!("The cold comes from the {}.", thing.kind.make().name),
         None => "The pipes are hot. Something in here takes the warmth.".into(),
     })
 }
@@ -89,18 +89,14 @@ pub fn grow(
             height: FLOOR,
         };
         let color = Vec3::new(0.3, 0.7, 1.0);
-        flash_shown(
-            &mut commands,
-            at,
+        let gleam = flash(&mut commands, at, color, 90.0, 1.1, GLEAMS_FOR);
+        commands.entity(gleam).insert((
             Shown {
                 car: car_at(middle.y),
                 when: When::Inside,
             },
-            color,
-            90.0,
-            1.1,
-            GLEAMS_FOR,
-        );
+            Visibility::Hidden,
+        ));
     }
     growth.next -= time.delta_secs();
     if growth.next > 0.0 || growth.grown >= CRYSTALS {
@@ -157,17 +153,15 @@ pub fn tick(
     let (pos, mut exposure) = player.into_inner();
     let now = (run.warmth_share() / TICKS_EVERY).ceil() as i32;
     let before = std::mem::replace(&mut *last, now);
-    let current_drainer = what_drains(&run).map(|thing| thing.id);
+    let current_drainer = match run.haunt() {
+        Some(Haunt::Cold { thing }) => Some(thing),
+        _ => None,
+    };
     if *drainer != current_drainer {
         *drainer = current_drainer;
         *episode_ticks = 0;
     }
-    if !exposure.is_drained {
-        *drainer = None;
-        *episode_ticks = 0;
-        return;
-    }
-    if now < before {
+    if exposure.is_drained && now < before {
         *episode_ticks += 1;
         exposure.ticks = exposure.ticks.wrapping_add(1);
         // Whoever has stood in it for a while would otherwise take it for a broken radiator. Only the
@@ -315,7 +309,7 @@ mod tests {
         );
         assert_eq!(
             drain_hint(16, Some(&thing)).as_deref(),
-            Some("The cactus takes the warmth.")
+            Some("The cold comes from the cactus.")
         );
         assert_eq!(
             drain_hint(8, Some(&thing)).as_deref(),

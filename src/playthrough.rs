@@ -1389,10 +1389,10 @@ fn whoever_does_not_find_the_cold_thing_is_told_which_one_it_is() {
             );
         }
     }
-    said.retain(|line| line.contains("takes the warmth"));
+    said.retain(|line| line.contains("warmth") || line.contains("cold comes from"));
     let wanted = [
         "The pipes are hot. Something in here takes the warmth.",
-        "The cactus takes the warmth.",
+        "The cold comes from the cactus.",
     ];
     assert_eq!(said, wanted);
 }
