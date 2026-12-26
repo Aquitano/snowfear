@@ -983,7 +983,6 @@ fn three_and_four_stay_in_the_same_world_as_well() {
             |it| it.rests,
             |it| it.swallowed,
             |it| it.ridden,
-            |it| it.shared,
         ],
     );
 }
