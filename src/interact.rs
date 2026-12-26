@@ -467,7 +467,11 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         _ if run.awaits_first_coal() => action == Action::Stove,
         _ => true,
     };
-    (at.x < TRAIN_WIDTH) == aboard && is_there
+    let is_outside = match action {
+        Action::Upgrade(upgrade) => upgrade.is_outside(),
+        _ => at.x >= TRAIN_WIDTH,
+    };
+    is_outside != aboard && is_there
 }
 
 /// What the pointer is on decides, and with nothing under it what is closest at hand. The left button
