@@ -14,12 +14,24 @@ One release, v0.4.0, in the morning: pull request 3, the performance, upgrades f
 
 ## Parts
 
+Everything is in `proto/merged` and `main`. The branches in the table are only there for the history.
+
 | Part | Branch | State |
 | --- | --- | --- |
 | Pull request 3 (doors for every car, red edge when it gets cold, larger cursor, jumping over from every car) | merged | on main since 00:47 |
-| Performance | feat/performance | being built |
-| Upgrades for the train | feat/train-upgrades | being built, `content.md` part 1 |
-| Places and landscape | feat/places-landscape | being built, `content.md` part 2 |
-| The game updates itself | feat/self-update | being built. The public place for the files needs his consent |
-| Balance for three and four | merged | on main since 03:38. Damage for each is still half of what two take, left like that until he has played it |
-| Two worlds that differ once in a while | feat/four-player-connection | was a mistake of the test, not of the game. Corrected and merged |
+| Performance | feat/performance | a frame costs about half of what it did, see `performance.md` |
+| Upgrades for the train | feat/train-upgrades | better wheels, bars and then plates for the windows, more shelves. `content.md` part 1 |
+| Places and landscape | feat/places-landscape | Glasshouse, Camp 12 and Pit 4, three kinds of country, weather. `content.md` part 2 |
+| The game updates itself | feat/self-update | built and switched off, see below and `../updates.md` |
+| Balance for three and four | merged | damage for each is still half of what two take, left like that until he has played it |
+| Two worlds that differ once in a while | feat/four-player-connection | was a mistake of the test, not of the game. Corrected |
+
+## What waits for Thomas
+
+- The update needs a public repository with only the finished files, because his friends cannot read the private one. That, the key and the token need his yes. The steps are in `../updates.md`. The first version that can update itself still has to be handed over by hand.
+- A wider train was not built. It would touch every wall, every path and every light. More room comes from the shelves for now, and a fifth car is the better next step.
+- Whether three and four people have it too easy.
+
+## What nobody could test here
+
+A real Windows PC, a real graphics card, a Mac, and how the upgrades sound.
