@@ -7,6 +7,7 @@ pub mod down;
 pub mod enamel;
 pub mod friend;
 pub mod hearth;
+pub mod hits;
 mod line;
 pub mod lists;
 pub mod pack;
@@ -537,6 +538,7 @@ pub fn spawn_hud(
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
         });
+    hits::spawn_strokes(&mut commands, &mut images);
     friend::spawn_friend(&mut commands, font, &mut images);
     down::spawn_down(&mut commands, font);
     spawn_last_page(&mut commands, font);

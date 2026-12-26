@@ -704,6 +704,9 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         color = here.paint * light * contact;
         if here.kind == GLOWS {
             color = here.paint;
+        } else if here.kind == PERSON && here.paint.b >= 2.0 {
+            // Has just been hit, and glows by itself.
+            color = here.paint - 2.0;
         }
         color = mix(color, LINE, line);
         if here.kind == MARKED {

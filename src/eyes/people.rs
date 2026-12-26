@@ -23,7 +23,9 @@ use crate::{
         raster::Shell,
         shells::shell_of,
     },
+    bodies::Falling,
     body::Stance,
+    effects::{Effects, STRUCK},
     iso::{Layer, Pos},
     own::Own,
     player::Player,
@@ -132,7 +134,58 @@ struct Life {
     is_seen: bool,
     /// Seconds since they came.
     age: f32,
+    hit: Hit,
 }
+
+/// What the last blow does to a body. The flat picture shows one other frame for it and moves that by a few
+/// pixels, which is not enough for a body that is as large as oneself.
+#[derive(Clone, Copy, Default)]
+struct Hit {
+    /// How far it is thrown over, and which way. Goes down on its own.
+    thrown: Vec2,
+    /// What the rules said about it before.
+    jerked: f32,
+    /// How much it glows, 0 to 1.
+    heat: f32,
+}
+
+impl Hit {
+    /// For each second.
+    const RECOVERS: f32 = 6.5;
+    const COOLS: f32 = 7.0;
+
+    /// Says whether it has just been hit.
+    fn go_on(&mut self, jerks: Vec2, heat: f32, dt: f32) -> bool {
+        let is_new = jerks.length() > self.jerked + 0.01;
+        self.jerked = jerks.length();
+        self.thrown *= (-Self::RECOVERS * dt).exp();
+        self.heat = (self.heat - Self::COOLS * dt).max(0.0);
+        if is_new {
+            self.thrown = (self.thrown * 0.5 + jerks).clamp_length_max(1.5);
+            self.heat = self.heat.max(heat);
+        }
+        is_new
+    }
+
+    /// Whoever is hit bends over the blow: the body goes, and the head follows late.
+    fn bends(self, posture: Posture, yaw: f32) -> Posture {
+        let (sin, cos) = yaw.sin_cos();
+        // The way it looks is x here, and its right side z.
+        let back = -(self.thrown.x * cos - self.thrown.y * sin);
+        let aside = self.thrown.x * sin + self.thrown.y * cos;
+        Posture {
+            lean: posture.lean - back * 0.5,
+            twist: posture.twist + aside * 0.7,
+            sink: posture.sink + self.thrown.length() * 1.6,
+            nod: posture.nod - back * 0.45,
+            tilt: posture.tilt + aside * 0.6,
+            ..posture
+        }
+    }
+}
+
+/// Tiles by which a body jerks back.
+const JERKS_BACK: f32 = 0.2;
 
 /// What the rules say about somebody.
 struct Wanted {
@@ -178,6 +231,7 @@ impl Life {
             tile,
             is_seen: true,
             age: 0.0,
+            hit: default(),
         }
     }
 
@@ -212,6 +266,8 @@ pub struct Bodies {
     pieces: Vec<Option<Solid>>,
     /// What the own arms do before the camera.
     own: Option<Posture>,
+    /// Where the gun in them ends.
+    muzzle: Option<Vec3>,
 }
 
 /// What the player sees of themselves.
@@ -241,10 +297,12 @@ pub struct Crowd<'w, 's> {
     time: Res<'w, Time>,
     own: Res<'w, Own>,
     creatures: Res<'w, Creatures>,
+    effects: Res<'w, Effects>,
     gaze: Res<'w, Gaze>,
     workshop: Workshop<'w>,
     all: Local<'s, Bodies>,
     strangers: Query<'w, 's, &'static Stranger>,
+    falling: Query<'w, 's, &'static Falling>,
     people: Query<
         'w,
         's,
@@ -320,10 +378,22 @@ impl Crowd<'_, '_> {
                 is_backwards: player.is_some_and(|it| it.feet.dot(it.facing) < -0.35),
                 is_down: stance.is_dead,
             };
-            let coat = Coat::new(flushed(stance.color.to_linear()), Kind::Person);
+            let (color, heat) = flushed(stance.color.to_linear());
             let whose = Whose::Person(stance.skin, stance.guise);
-            let life = bodies.live(entity, &wanted, pos.tile, self.time.delta_secs());
-            let pose = Pose3::of(life, life.posture);
+            let falling = self.falling.get(entity).ok();
+            let jerks = jerks_of(other, falling);
+            let dt = seconds_of(&self.time, &self.effects);
+            let life = bodies.live(entity, &wanted, pos.tile, (jerks, heat), dt);
+            let pose = Pose3::of(life);
+            let at = at + in_space(life.hit.thrown * JERKS_BACK, 0.0);
+            let coat = Coat {
+                // Those who are no strangers glow as long as the rules say.
+                heat: match other.is_some() || falling.is_some() {
+                    true => life.hit.heat,
+                    false => heat,
+                },
+                ..Coat::new(color, Kind::Person)
+            };
             let Some(body) = bodies.body(whose, &mut self.workshop) else {
                 continue;
             };
@@ -374,11 +444,15 @@ impl Crowd<'_, '_> {
                 && (act == Act::Dead || act == Act::Die && share > 0.3),
         };
         let tile = Vec2::new(at.x, at.z);
-        let life = self.all.live(entity, &wanted, tile, self.time.delta_secs());
-        let pose = Pose3::of(life, life.posture);
+        let jerks = jerks_of(other, self.falling.get(entity).ok());
+        let dt = seconds_of(&self.time, &self.effects);
+        let life = (self.all).live(entity, &wanted, tile, (jerks, coat.heat), dt);
+        let pose = Pose3::of(life);
+        let at = at + in_space(life.hit.thrown * JERKS_BACK, 0.0);
         // They come from beyond the edge of the flat picture, and here one looks farther than that.
         let mut coat = coat;
         coat.color.alpha *= (life.age / COMES_OUT_OF_THE_HAZE).min(1.0);
+        coat.heat = life.hit.heat;
         if let Some(body) = self.all.body(Whose::Beast(who), &mut self.workshop) {
             pose.set_up(copies, hands, entity, body, at, coat);
         }
@@ -404,12 +478,18 @@ impl Crowd<'_, '_> {
             is_down: true,
         };
         let tile = Vec2::new(at.x, at.z);
-        let life = self.all.live(entity, &wanted, tile, self.time.delta_secs());
-        let pose = Pose3::of(life, life.posture);
+        let dt = seconds_of(&self.time, &self.effects);
+        let life = (self.all).live(entity, &wanted, tile, (Vec2::ZERO, 0.0), dt);
+        let pose = Pose3::of(life);
         let whose = Whose::Person(skin, guise);
         if let Some(body) = self.all.body(whose, &mut self.workshop) {
             pose.set_up(copies, hands, entity, body, at, coat);
         }
+    }
+
+    /// Where the own gun ends, if there is one in the hands.
+    pub fn muzzle(&self) -> Option<Vec3> {
+        self.all.muzzle
     }
 
     /// Forgets whoever was not there in this frame. Says whether all the others could be shown.
@@ -422,12 +502,23 @@ impl Crowd<'_, '_> {
 }
 
 impl Bodies {
-    fn live(&mut self, entity: Entity, wanted: &Wanted, tile: Vec2, dt: f32) -> &Life {
+    fn live(
+        &mut self,
+        entity: Entity,
+        wanted: &Wanted,
+        tile: Vec2,
+        (jerks, heat): (Vec2, f32),
+        dt: f32,
+    ) -> &Life {
         let life = self
             .lives
             .entry(entity)
             .or_insert_with(|| Life::new(wanted, tile));
-        life.go_on(wanted, tile, dt.min(0.05));
+        if life.hit.go_on(jerks, heat, dt) {
+            // It stands still in the next moment, and should do that as somebody who has been hit.
+            life.posture = life.posture.towards(wanted.posture, 0.85);
+        }
+        life.go_on(wanted, tile, dt);
         life
     }
 
@@ -481,13 +572,18 @@ impl Bodies {
             let hand = elbow + way * PALM;
             held = eyes * place(hand).with_rotation(points);
         }
+        let mut muzzle = None;
         let has_free_hands = matches!(stance.pose, Pose::Carries | Pose::Reaches);
         if let Some(tool) = stance.tool.filter(|_| !has_free_hands)
             && let Some(solid) = self.tool(tool, workshop)
         {
             let held = held.with_scale(held.scale * HELD);
             copies.show_at_once(hands, (entity, TOOL), solid, held, coat);
+            let (_, tip) = solid.bounds;
+            muzzle =
+                matches!(tool, Tool::Gun(_)).then(|| held * Vec3::new(tip.x, tip.y * 0.6, 0.0));
         }
+        self.muzzle = muzzle;
     }
 
     fn body(&mut self, whose: Whose, workshop: &mut Workshop) -> Option<&Body> {
@@ -535,15 +631,29 @@ impl Bodies {
     }
 }
 
-/// Whoever is hit glows. On the flat picture it takes far more of that, since it gets darker again there.
-pub fn flushed(color: LinearRgba) -> LinearRgba {
-    const MOST: f32 = 3.2;
-    let brightest = color.red.max(color.green).max(color.blue);
-    if brightest <= MOST {
-        return color.with_alpha(1.0);
+/// Whoever is hit glows. The flat picture does that with a colour so bright that it burns out. From close by
+/// that would be one red shape, so here the shader gets to know how hot it is instead.
+pub fn flushed(color: LinearRgba) -> (LinearRgba, f32) {
+    const HOT: f32 = 4.0;
+    match color.red {
+        ..HOT => (color.with_alpha(1.0), 0.0),
+        red if red > LinearRgba::from(STRUCK).red => (LinearRgba::WHITE, 1.0),
+        _ => (LinearRgba::WHITE, 0.8),
     }
-    let part = |value: f32| (value / brightest * MOST).max(0.35);
-    LinearRgba::rgb(part(color.red), part(color.green), part(color.blue))
+}
+
+/// The last blow counts for more, since nobody has to get up from it.
+fn jerks_of(other: Option<&Stranger>, falling: Option<&Falling>) -> Vec2 {
+    let last = falling.map_or(Vec2::ZERO, |body| body.jerks() * 1.5);
+    other.map_or(last, Stranger::jerks)
+}
+
+/// While a blow holds the world still, the bodies stand still too.
+fn seconds_of(time: &Time, effects: &Effects) -> f32 {
+    match effects.freeze > 0 {
+        true => 0.0,
+        false => time.delta_secs().min(0.05),
+    }
 }
 
 /// From an elbow to the middle of the hand.
@@ -562,9 +672,9 @@ struct Pose3 {
 }
 
 impl Pose3 {
-    fn of(life: &Life, posture: Posture) -> Self {
+    fn of(life: &Life) -> Self {
         Self {
-            posture,
+            posture: life.hit.bends(life.posture, life.yaw),
             yaw: life.yaw,
             legs_yaw: life.legs_yaw,
             gait: life.gait * std::f32::consts::TAU,

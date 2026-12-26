@@ -432,6 +432,11 @@ impl Stranger {
         self.flinch == FLINCHES
     }
 
+    /// Which way it jerks back from a hit: 1 long at first, and then less.
+    pub fn jerks(&self) -> Vec2 {
+        self.shove.normalize_or_zero() * (self.flinch / FLINCHES)
+    }
+
     /// Whether a blow now would throw it off its feet.
     pub fn is_open(&self) -> bool {
         matches!(self.mood, Mood::Winding(_)) && self.breed != Breed::Double

@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use crate::{
     art::{Art, Look, models::FLOOR},
     controls::{Button, Controls},
-    effects::{Banner, Effects, Say, chunks, ring, spray},
+    effects::{Banner, Effects, Met, Say, chunks, ring, spray},
     feed::{Flying, Lands, throw},
     ground::{Ground, Side},
     interact::{Action, Target},
@@ -131,6 +131,18 @@ pub fn batter(mut things: Query<(&Rich, &mut Transform), Changed<Rich>>) {
 #[derive(Component)]
 pub struct Trembles(pub f32);
 
+impl Trembles {
+    /// To the right on the flat picture, in pixels.
+    fn swing(&self) -> f32 {
+        (self.0 * 75.0).sin() * self.0 * 14.0
+    }
+
+    /// The same for the view through one's own eyes, in tiles.
+    pub fn moves(&self) -> Vec3 {
+        Vec3::new(1.0, 0.0, -1.0) * self.swing() * 0.03
+    }
+}
+
 /// Lies around or is on its way down.
 #[derive(Component)]
 pub struct Drop {
@@ -252,6 +264,7 @@ pub fn strike(
     chance: &mut Chance,
     effects: &mut Effects,
     cues: &mut MessageWriter<By>,
+    met: &mut MessageWriter<Met>,
     rich: &mut Query<(Entity, &mut Rich, &Pos)>,
     side: Side,
     from: Vec2,
@@ -284,6 +297,12 @@ pub fn strike(
         spray(commands, art, *at, layer, color, splinters);
         chunks(commands, art, *at, layer, color, pieces);
         effects.jolt(jolt);
+        let hit = thing.nearest(at.tile, from);
+        let way = (hit - from).normalize_or(Vec2::Y);
+        met.write(Met {
+            is_over: is_open,
+            ..Met::of_a_thing(Pos { tile: hit, ..*at }, way, color, run.turn())
+        });
         let falls = if is_open {
             thing.yields.len()
         } else {
@@ -292,7 +311,6 @@ pub fn strike(
                 thing.yields.len() > 1 && !matches!(thing.kind, RichKind::Locker | RichKind::Prize),
             )
         };
-        let hit = thing.nearest(at.tile, from);
         for loot in thing.yields.drain(..falls) {
             drop_loot(commands, art, chance, loot, hit, Some(side));
         }
@@ -347,8 +365,7 @@ pub fn tremble(
             commands.entity(entity).remove::<Trembles>();
             continue;
         }
-        let swing = (trembles.0 * 75.0).sin() * trembles.0 * 14.0;
-        transform.translation.x += swing.round();
+        transform.translation.x += trembles.swing().round();
     }
 }
 
