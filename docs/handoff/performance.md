@@ -15,24 +15,28 @@ What Thomas said: it mostly ran very well, but there were drops, when upgrading 
 With two plays the average comes out the same within 5 %. The 99th percentile and the worst frame need `TIMES=5`, because this machine is a shared one and sometimes stops for some milliseconds.
 
 ## Before and after
-Microseconds of processor time for each frame, all threads together, `TIMES=5`. Before is `proto/merged` at afb52ad.
+Milliseconds of processor time for each frame, all threads together, `TIMES=5`. Before is v0.3.0. The scenes with a star need what was built this night, so there it is `proto/merged` at 3c6cae8 without these changes. After is the same with them.
 
 | scene | average | 99th percentile | worst | average is faster by |
 | --- | ---: | ---: | ---: | ---: |
-| title | 12366 → 5872 | 15840 → 7137 | 15911 → 7440 | 2.11 |
-| ride | 15448 → 6768 | 18098 → 8304 | 19141 → 9090 | 2.28 |
-| fight at a large stop, four players | 13489 → 6865 | 18706 → 9657 | 19399 → 10537 | 1.96 |
-| the other train alongside, four players | 20308 → 9466 | 24828 → 12659 | 26217 → 13950 | 2.15 |
-| putting pieces into a machine, lifting it, putting it back | 15001 → 6247 | 19924 → 9329 | 21615 → 9880 | 2.40 |
-| winning a car | 13494 → 5982 | 17642 → 8367 | 21315 → 11078 | 2.26 |
-| opening and closing pages | 14549 → 6068 | 30277 → 9308 | 40589 → 16732 | 2.40 |
-| arriving at a stop | 14924 → 6693 | 18036 → 9066 | 20627 → 12241 | 2.23 |
-| entering a tunnel | 15893 → 7080 | 19309 → 8998 | 20818 → 9731 | 2.24 |
+| title | 12.2 → 6.0 | 14.7 → 7.4 | 16.6 → 7.7 | 2.0 |
+| ride | 14.6 → 6.9 | 17.2 → 8.3 | 17.7 → 8.9 | 2.1 |
+| fight at the largest old stop, four players | 13.1 → 6.6 | 18.3 → 9.5 | 21.3 → 10.3 | 2.0 |
+| the other train alongside, four players | 20.0 → 9.2 | 24.3 → 12.3 | 25.1 → 13.6 | 2.2 |
+| putting pieces into a machine, lifting it, putting it back | 14.5 → 6.0 | 19.2 → 9.0 | 19.7 → 9.6 | 2.4 |
+| winning a car | 13.1 → 6.1 | 17.6 → 9.0 | 18.7 → 10.5 | 2.1 |
+| opening and closing pages | 13.3 → 5.8 | 22.6 → 11.0 | 32.9 → 17.9 | 2.3 |
+| arriving at a stop | 15.1 → 6.9 | 18.8 → 9.3 | 21.2 → 11.0 | 2.2 |
+| entering a tunnel | 16.3 → 7.6 | 23.1 → 10.9 | 27.2 → 16.5 | 2.1 |
+| paying for an upgrade of the train * | 13.3 → 5.8 | 16.1 → 7.6 | 19.4 → 8.0 | 2.3 |
+| fight at Camp 12, four players * | 13.3 → 6.6 | 18.3 → 10.1 | 27.7 → 11.8 | 2.0 |
+| fight at the glasshouse, four players * | 12.4 → 6.6 | 18.9 → 10.9 | 20.1 → 14.0 | 1.9 |
+| fight at the pit, four players * | 21.6 → 5.5 | 32.8 → 8.1 | 36.7 → 9.9 | 3.9 |
 
-A frame has 16667 at 60 pictures a second. More of the time is on the main thread now, because it does what was spread over four others before. The render thread works beside it.
+A frame has 16.7 at 60 pictures a second. More of the time is on the main thread now, because it does what was spread over four others before. The render thread works beside it.
 
 ## What each change brought
-Average of a frame, `TIMES=2`, all in the order of the commits.
+Average of a frame in microseconds, `TIMES=2`, in the order of the commits. This was measured before the content of the night was in.
 
 | change | title | fight | what it was |
 | --- | ---: | ---: | --- |
@@ -48,14 +52,26 @@ The other changes are about single slow frames:
 
 | moment | before | after | cause |
 | --- | --- | --- | --- |
-| a piece lands in a machine, its last piece, winning a car, lifting and putting back | 25 to 43 ms, for `machine` 26.4 to 13.9 in the 99th percentile with this change alone | under 10 | all furniture of all cars was taken down and put up again. Now only what has changed |
-| opening a page for the first time | 30 ms, with this change alone 29.8 to 16.3 | see `pages` | its plate was drawn in full resolution. Now it is drawn small and blown up |
+| a piece lands in a machine, its last piece, winning a car, lifting and putting back | 25 to 43 ms, for `machine` 26.4 to 13.9 in the 99th percentile with this change alone | about 10 | all furniture of all cars was taken down and put up again. Now only what has changed |
+| opening a page for the first time | 30 ms, with this change alone 29.8 to 16.3 | about 17 | its plate was drawn in full resolution. Now it is drawn small and blown up |
 | the first seconds after the start | 19 ms in one frame | gone | the recordings were decoded between the frames. Now a thread of its own does it, except in a browser |
 
 ## Other programs
 Bevy waits for the last of its threads in every step of a frame. When another program holds up one of them, all wait. Now a frame needs two threads, and Windows and macOS are told to let them go first (`src/steady.rs`).
 
-This machine had 25 to 30 busy programs on its 8 cores, so old and new played at the same time beside them. The middle frame of a ride took 21, 17 and 18 ms before and 17, 12 and 11 after. The longest frames did not get shorter, for on Linux nobody may go first without asking. The gain from going first can only be seen on Windows.
+`late_frames` for a ride of 479 frames, before and after in turns, on a machine that others used at the same time:
+
+| busy threads beside it | middle frame in ms | frames over 16.7 ms |
+| --- | ---: | ---: |
+| only what others did | 30.6 → 10.1 | 450 → 125 |
+| only what others did, later | 18.8 → 6.0 | 310 → 20 |
+| 8 more, one for each core | 22.3 → 12.5 | 384 → 110 |
+| 8 more, again | 19.6 → 11.9 | 311 → 103 |
+
+The single longest frames did not get shorter under that load, about 90 to 430 ms in both. On Linux nobody may go first without asking, so the game waits for its core like everybody else. What going first brings can only be seen on Windows.
+
+## Shaders
+Nothing was changed in them. In software the light pass takes about two thirds of all drawing in a fight outside, and about half of all drawing is the search for shadows of the sun and the moon. Those are rough numbers from a busy machine, and a real graphics card divides its time differently. Whoever wants to save something there starts with `open_way` for the beam in `src/light.wesl`.
 
 ## Tried and taken out again
 - One material for many sprites (bindless): drawing itself only takes 0.3 ms, and it is a risk on graphics cards that nobody here can test.
@@ -63,10 +79,20 @@ This machine had 25 to 30 busy programs on its 8 cores, so old and new played at
 - Drawing the plates and the noise in them with cheaper arithmetic: no difference.
 
 ## What looks different
-Nothing that can be seen. At the title old and new are the same within one step of 255. In other scenes the flicker of the lamps is somewhere else, because it goes by the number of the thing.
+Nothing that I could find in 44 pairs of pictures from 11 scenes. The flicker of the lamps is a little earlier or later, because it goes by the number of the thing, and those have shifted. With the unused parts of Bevy back in, old and new are the same at the title within one step of 255. Where two pixels lie at the same depth, another one of them can be in front.
 
 Two things behave differently. A crate that is half broken stays half broken when something else is built, where it used to be whole again. And that something which is carried is drawn solid was chance before, and is fixed now. Its colour says it should be see-through, so somebody may have meant that.
 
 ## Not measured
 - Real graphics cards, Windows and macOS. The Windows version compiles.
 - What a window in the background does. Bevy then only draws 60 pictures a second by a timer, even on a faster screen. If the game stutters while another window is in front, look there first: `WinitSettings` in `src/main.rs`.
+
+## For later
+- With four players, passing the turn around takes 0.35 ms of each step (`take_turns` in `src/turns.rs`). It is the largest rule of its own that is left.
+- The first time a page opens its plate takes 6 ms here, nearly all of it noise that is worked out for each pixel.
+- A ride still copies the whole map of heights in every frame, about 1 ms.
+
+## Least sure about
+- `src/steady.rs`: nobody has run it on Windows or a Mac yet. If something is wrong there, take `SteadyPlugin` and `one_thread_for_frames` out of `src/main.rs`, and everything else stays.
+- `arrange_belongings` in `src/room.rs`: what decides how a thing in the train looks has to be in `Fit`. If somebody adds something and forgets that, the thing keeps its old look until it changes in another way.
+- The map of heights in `src/relief.rs` is the largest change. A test compares it with one that is drawn anew.
