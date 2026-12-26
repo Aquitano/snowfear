@@ -304,21 +304,30 @@ pub fn fade_lights(mut lights: Query<(&Fades, &Particle, &mut Glow)>) {
 }
 
 /// Light that is gone in a moment.
-pub fn flash(commands: &mut Commands, at: Pos, color: Vec3, radius: f32, power: f32, seconds: f32) {
-    commands.spawn((
-        crate::InRun,
-        at,
-        Visibility::default(),
-        Soft,
-        Particle {
-            drift: Vec2::ZERO,
-            rise: 0.0,
-            gravity: 0.0,
-            left: seconds,
-        },
-        Fades { power, seconds },
-        Glow::new(color, radius, power).lifted(14.0),
-    ));
+pub fn flash(
+    commands: &mut Commands,
+    at: Pos,
+    color: Vec3,
+    radius: f32,
+    power: f32,
+    seconds: f32,
+) -> Entity {
+    commands
+        .spawn((
+            crate::InRun,
+            at,
+            Visibility::default(),
+            Soft,
+            Particle {
+                drift: Vec2::ZERO,
+                rise: 0.0,
+                gravity: 0.0,
+                left: seconds,
+            },
+            Fades { power, seconds },
+            Glow::new(color, radius, power).lifted(14.0),
+        ))
+        .id()
 }
 
 pub fn move_particles(
