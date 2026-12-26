@@ -6,9 +6,12 @@ mod mix;
 #[cfg_attr(target_arch = "wasm32", path = "sound/web.rs")]
 mod speaker;
 
+#[cfg(target_arch = "wasm32")]
 use std::time::Duration;
 
-use bevy::{platform::time::Instant, prelude::*};
+#[cfg(target_arch = "wasm32")]
+use bevy::platform::time::Instant;
+use bevy::prelude::*;
 use serde::Deserialize;
 
 use crate::{
@@ -29,6 +32,7 @@ use crate::{
     view::{Focus, Mood, Outlook},
     volume::{self, Volume},
 };
+#[cfg(target_arch = "wasm32")]
 use library::Clip;
 use mix::{Director, Scene, Walker, Work};
 use speaker::Speaker;
@@ -236,6 +240,7 @@ fn limit(x: f32) -> f32 {
 const MASTER: f32 = 1.4;
 
 /// What decoding may take from each frame, except that one recording is always finished.
+#[cfg(target_arch = "wasm32")]
 const WARM_UP: Duration = Duration::from_millis(4);
 
 pub struct SoundPlugin;
@@ -246,11 +251,15 @@ impl Plugin for SoundPlugin {
         app.insert_non_send(speaker)
             .add_systems(Update, volume::mute)
             // The picture of this frame is done by then, and the sound belongs to it.
-            .add_systems(PostUpdate, (warm_up, play).chain());
+            .add_systems(PostUpdate, play);
+        #[cfg(target_arch = "wasm32")]
+        app.add_systems(PostUpdate, warm_up.before(play));
     }
 }
 
-/// Decodes the recordings a few at a time, so that the title page does not wait for them.
+/// Decodes the recordings a few at a time, so that the title page does not wait for them. A browser has
+/// no threads that could do it.
+#[cfg(target_arch = "wasm32")]
 fn warm_up(mut speaker: NonSendMut<Speaker>, mut done: Local<usize>) {
     let begun = Instant::now();
     for clip in Clip::all().skip(*done) {

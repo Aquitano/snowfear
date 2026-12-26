@@ -402,6 +402,14 @@ pub fn image_of(width: u32, height: u32, pixels: Vec<u8>, format: TextureFormat)
     )
 }
 
+/// A picture that is drawn again and again. Only the graphics card keeps it, so nobody has to copy it.
+pub fn passing_image(size: UVec2, pixels: Vec<u8>, format: TextureFormat) -> Image {
+    Image {
+        asset_usage: RenderAssetUsages::RENDER_WORLD,
+        ..image_of(size.x, size.y, pixels, format)
+    }
+}
+
 const SOLID_FROM: u8 = 255 - HIGHEST;
 
 fn alpha_at(image: &Image, at: IVec2) -> Option<u8> {

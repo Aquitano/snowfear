@@ -63,8 +63,11 @@ impl Plate {
         let upper = at.min_element() <= from_end.min_element();
         let point = at.as_vec2();
         let stains = clouds(point.x * 0.11 + size.x as f32, point.y * 0.17);
-        let flakes = clouds(point.x * 0.31 + size.x as f32 * 1.7, point.y * 0.33);
-        let is_chipped = |hold: f32| flakes - edge.min(5) as f32 * 0.05 > hold;
+        // Most pixels lie inside, and nobody asks there.
+        let is_chipped = |hold: f32| {
+            let flakes = clouds(point.x * 0.31 + size.x as f32 * 1.7, point.y * 0.33);
+            flakes - edge.min(5) as f32 * 0.05 > hold
+        };
         let bevel = |ramp: &Ramp, level: f32, step: f32| {
             tone(ramp, if upper { level + step } else { level - step })
         };
@@ -155,18 +158,38 @@ impl Plate {
     /// middle takes up the rest.
     fn draw(self, screen: UVec2, zoom: f32) -> Image {
         let size = (screen.as_vec2() / zoom).ceil().as_ivec2();
-        let pixels: Vec<(u32, u8)> = (0..size.x * size.y)
-            .map(|index| self.pixel(IVec2::new(index % size.x, index / size.x), size))
-            .collect();
-        draw(screen, |at| {
-            let from_end = screen.as_ivec2() - 1 - at;
-            let start = (at.as_vec2() / zoom).as_ivec2();
-            let end = size - 1 - (from_end.as_vec2() / zoom).as_ivec2();
-            let x = if at.x < from_end.x { start.x } else { end.x };
-            let y = if at.y < from_end.y { start.y } else { end.y };
-            pixels[(y * size.x + x) as usize]
-        })
+        let small = size.as_uvec2();
+        let small = draw(small, |at| self.pixel(at, size))
+            .data
+            .unwrap_or_default();
+        let (small, _) = small.as_chunks::<4>();
+        let columns = stretched(screen.x, size.x, zoom);
+        let mut pixels = Vec::with_capacity((screen.x * screen.y * 4) as usize);
+        let mut last = None;
+        for row in stretched(screen.y, size.y, zoom) {
+            // On a large screen a page has millions of pixels, and most rows are like the one above.
+            if last == Some(row) {
+                pixels.extend_from_within(pixels.len() - columns.len() * 4..);
+                continue;
+            }
+            last = Some(row);
+            let row = &small[row * size.x as usize..][..size.x as usize];
+            pixels.extend(columns.iter().flat_map(|column| row[*column]));
+        }
+        raster::image(screen.x, screen.y, pixels)
     }
+}
+
+/// Which pixel of a side each pixel of the screen shows, counted from the nearer end.
+fn stretched(screen: u32, size: i32, zoom: f32) -> Vec<usize> {
+    let pixel = |at: u32| {
+        let from_end = screen - 1 - at;
+        match at < from_end {
+            true => (at as f32 / zoom) as i32,
+            false => size - 1 - (from_end as f32 / zoom) as i32,
+        }
+    };
+    (0..screen).map(|at| pixel(at) as usize).collect()
 }
 
 /// Two by two pixels in each corner, lit from the upper left.
@@ -278,4 +301,17 @@ pub fn marker() -> Image {
             _ => (0, 0),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_plate_keeps_its_pixels_and_puts_the_seam_in_the_middle() {
+        // Three pixels of the screen for each, and one that is left over.
+        assert_eq!(stretched(10, 4, 3.0), [0, 0, 0, 1, 1, 2, 2, 3, 3, 3]);
+        let image = Plate::Page.draw(UVec2::new(100, 70), 3.0);
+        assert_eq!(image.data.unwrap().len(), 100 * 70 * 4);
+    }
 }

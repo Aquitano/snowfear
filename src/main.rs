@@ -56,6 +56,7 @@ mod snow;
 mod sound;
 mod spots;
 mod station;
+mod steady;
 mod steps;
 mod stops;
 mod strangers;
@@ -73,6 +74,7 @@ mod volume;
 mod wardrobe;
 
 use bevy::{
+    app::PluginGroupBuilder,
     asset::AssetEventSystems,
     ecs::schedule::{ScheduleLabel, SingleThreadedExecutor},
     input::InputSystems,
@@ -89,6 +91,7 @@ use menu::{Menu, MenuKind};
 use party::Party;
 use rival::Rival;
 use run::{Run, SEATS, Screen};
+use steady::SteadyPlugin;
 use steps::{Picture, Step};
 use stops::Stop;
 use tryout::Extras;
@@ -116,26 +119,42 @@ fn main() {
             update::tidy_up.run_if(in_state(Screen::Title)),
         ),
     );
-    app.add_plugins(
-        DefaultPlugins
-            .set(ImagePlugin::default_nearest())
-            .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "Snowfear".into(),
-                    resolution: WindowResolution::new(1280, 720),
-                    fit_canvas_to_parent: true,
-                    ..default()
-                }),
+    app.add_plugins(engine());
+    lay_out_frames(&mut app);
+    app.run();
+}
+
+/// The parts of Bevy that the game runs on.
+fn engine() -> PluginGroupBuilder {
+    DefaultPlugins
+        .set(steady::one_thread_for_frames())
+        // Nothing here uses them, and together they have more than a hundred systems in each frame.
+        .disable::<bevy::animation::AnimationPlugin>()
+        .disable::<bevy::gizmos::GizmoPlugin>()
+        .disable::<bevy::gizmos_render::GizmoRenderPlugin>()
+        .disable::<bevy::post_process::PostProcessPlugin>()
+        .set(ImagePlugin::default_nearest())
+        .set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Snowfear".into(),
+                resolution: WindowResolution::new(1280, 720),
+                fit_canvas_to_parent: true,
                 ..default()
             }),
-    )
-    .add_plugins((
+            ..default()
+        })
+}
+
+/// The whole game: its rules, the lights, the sound and the text on top.
+fn lay_out_frames(app: &mut App) {
+    app.add_plugins((
         relief::ReliefPlugin,
         lamps::LampsPlugin,
         view::ViewPlugin,
         sound::SoundPlugin,
         mouse::MousePlugin,
         rules,
+        SteadyPlugin,
     ))
     .add_systems(PreStartup, hud::load_font)
     .add_systems(Startup, hud::spawn_hud)
@@ -188,8 +207,7 @@ fn main() {
                 .after(UiSystems::Layout)
                 .before(AssetEventSystems),
         ),
-    )
-    .run();
+    );
 }
 
 /// Everything but the window, the lights, the sound and the text on top. The tests play with this
@@ -585,6 +603,8 @@ fn deal_anew(
     // The time of the frame is still zero on the first title page, so this asks the clock itself.
     let seed = match party.is_together() {
         true => run.rng.u64(..),
+        // It has to see the same country each time.
+        false if cfg!(feature = "measure") => 7,
         false => time.startup().elapsed().as_nanos() as u64,
     };
     let legacy = run.legacy;

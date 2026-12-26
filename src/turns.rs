@@ -84,43 +84,54 @@ pub fn each(
     app: &mut App,
     part: &'static str,
     rules: impl Fn() -> ScheduleConfigs<ScheduleSystem>,
-) -> impl Fn(&mut World) + Send + Sync + 'static {
+) -> impl Fn(&mut World, &mut QueryState<(Entity, &Player)>) + Send + Sync + 'static {
     for who in 0..SEATS {
         let mut schedule = Schedule::new(Turn(part, who));
         schedule.set_executor(SingleThreadedExecutor::new());
         schedule.add_systems(rules());
         app.add_schedule(schedule);
     }
-    move |world| take_turns(world, part)
+    move |world: &mut World, people: &mut QueryState<(Entity, &Player)>| {
+        take_turns(world, people, part);
+    }
 }
 
-fn take_turns(world: &mut World, part: &'static str) {
+fn take_turns(world: &mut World, people: &mut QueryState<(Entity, &Player)>, part: &'static str) {
     if world.resource::<Run>().players() == 1 {
         world.run_schedule(Turn(part, 0));
         return;
     }
     let here = world.resource::<Party>().me;
-    let mut people = world.query::<(Entity, &Player)>();
     let people: Vec<(Entity, usize)> = people
         .iter(world)
         .map(|(entity, player)| (entity, player.who))
         .collect();
     let taken = world.resource::<Run>().taken();
+    // Sending somebody away and calling them back takes time, so everybody stays away between their turns.
+    let mut there = vec![true; people.len()];
+    let mut call = |world: &mut World, wanted: Option<usize>| {
+        for ((entity, who), is_there) in people.iter().zip(&mut there) {
+            let is_wanted = wanted.is_none_or(|wanted| wanted == *who);
+            if *is_there && !is_wanted {
+                world.entity_mut(*entity).insert(Away);
+            } else if !*is_there && is_wanted {
+                world.entity_mut(*entity).remove::<Away>();
+            }
+            *is_there = is_wanted;
+        }
+    };
     for who in taken {
         sit_down(world, who);
-        let others = people.iter().filter(|(_, other)| *other != who);
-        for (other, _) in others.clone() {
-            world.entity_mut(*other).insert(Away);
-        }
+        call(world, Some(who));
         if who == here {
             world.run_schedule(Turn(part, who));
         } else {
-            from_afar(world, |world| world.run_schedule(Turn(part, who)));
-        }
-        for (other, _) in others {
-            world.entity_mut(*other).remove::<Away>();
+            let entity = people.iter().find(|(_, other)| *other == who);
+            let entity = entity.map(|(entity, _)| *entity);
+            from_afar(world, entity, |world| world.run_schedule(Turn(part, who)));
         }
     }
+    call(world, None);
     sit_down(world, 0);
 }
 
@@ -147,7 +158,7 @@ pub fn sit_down(world: &mut World, who: usize) {
 
 /// What somebody else does is not said here, does not shake the picture here, and sounds from where
 /// they are.
-fn from_afar(world: &mut World, happens: impl FnOnce(&mut World)) {
+fn from_afar(world: &mut World, who: Option<Entity>, happens: impl FnOnce(&mut World)) {
     let (jolt, kick) = {
         let effects = world.resource::<Effects>();
         (effects.jolt, effects.kick)
@@ -161,8 +172,7 @@ fn from_afar(world: &mut World, happens: impl FnOnce(&mut World)) {
     let theirs = std::mem::replace(&mut *world.resource_mut::<Messages<By>>(), heard);
     let mut effects = world.resource_mut::<Effects>();
     (effects.jolt, effects.kick) = (jolt, kick);
-    let mut people = world.query_filtered::<&Pos, With<Player>>();
-    let Some(tile) = people.iter(world).next().map(|at| at.tile) else {
+    let Some(tile) = who.and_then(|who| world.get::<Pos>(who)).map(|at| at.tile) else {
         return;
     };
     let mut elsewhere = world.resource_mut::<Messages<CueAt>>();

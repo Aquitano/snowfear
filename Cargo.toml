@@ -7,6 +7,8 @@ rust-version = "1.97"
 [features]
 # The page for trying anything out, and the starts later in a round (2 and 3 on the title).
 debug = []
+# Only for the test that counts what a frame costs, in `src/playthrough/measure.rs`.
+measure = ["bevy/debug", "bevy/trace", "dep:libc", "dep:tracing", "dep:wgpu"]
 
 [dependencies]
 bevy = { version = "0.20.1", default-features = false, features = [
@@ -67,6 +69,12 @@ web-sys = { version = "0.3", features = [
     "Window",
 ] }
 
+# Bevy uses these too. They are only named here for `measure`.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = { version = "0.2", optional = true }
+tracing = { version = "0.1", optional = true }
+wgpu = { version = "30", default-features = false, features = ["noop"], optional = true }
+
 # Bevy systems take one argument per piece of data they touch.
 [lints.clippy]
 too_many_arguments = "allow"
@@ -82,3 +90,11 @@ opt-level = 3
 lto = "thin"
 codegen-units = 1
 strip = true
+
+# As fast as a release and built in a tenth of the time, for `src/playthrough/measure.rs`.
+[profile.measure]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+strip = false

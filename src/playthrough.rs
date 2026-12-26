@@ -46,6 +46,8 @@ use crate::{
     visitors::Near,
 };
 
+#[cfg(feature = "measure")]
+mod measure;
 mod spots;
 mod together;
 mod updates;
@@ -94,7 +96,10 @@ impl Game {
     }
 
     fn at_the_title() -> Self {
-        let app = computer(Duration::from_secs_f32(FRAME));
+        Self::at_the_title_of(computer(Duration::from_secs_f32(FRAME)))
+    }
+
+    fn at_the_title_of(app: App) -> Self {
         let mut game = Self(app);
         game.wait(0.1);
         game.run().legacy = Legacy::default();
@@ -104,7 +109,11 @@ impl Game {
 
     /// At the title with so many people at one computer. `sit` says whose hands the keys are.
     fn with_so_many(players: usize) -> Self {
-        let mut game = Self::at_the_title();
+        Self::at_the_title().and_so_many(players)
+    }
+
+    fn and_so_many(self, players: usize) -> Self {
+        let mut game = self;
         if players > 1 {
             let world = game.0.world_mut();
             world.insert_resource(Extras::new(players - 1));
@@ -144,6 +153,9 @@ impl Game {
             self.let_go_of_taps();
         }
         self.sit(0);
+        #[cfg(feature = "measure")]
+        measure::update(&mut self.0);
+        #[cfg(not(feature = "measure"))]
         self.0.update();
         self.let_go_of_taps();
         self.sit(seat.unwrap_or(0));

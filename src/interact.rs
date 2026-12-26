@@ -506,17 +506,6 @@ pub fn pick_target(
             let reach = match action {
                 // A window can be behind whatever has been put up since.
                 Action::Plan | Action::Window | Action::Radiator(_) | Action::Upgrade(_) => ARM,
-                // A fallen friend or a dropped case can be right against the far side of a wall.
-                Action::Mate(_) | Action::Works(Works::Case)
-                    if !ground.is_clear(pos.tile, at.tile) =>
-                {
-                    return None;
-                }
-                Action::Rich | Action::Mains | Action::Brazier | Action::Works(_)
-                    if ground.is_walled_off(pos.tile, at.tile) =>
-                {
-                    return None;
-                }
                 _ => REACH,
             };
             let thing = item_of(entity).and_then(|item| run.belonging(item.id));
@@ -525,6 +514,21 @@ pub fn pick_target(
                 .iter()
                 .map(|cell| (cell.as_vec2() + 0.5).distance(pos.tile))
                 .fold(at.tile.distance(pos.tile), f32::min);
+            // Most things are far away, and looking for walls on the way to them takes long.
+            if away >= reach && !aim.on.contains(&entity) {
+                return None;
+            }
+            let is_behind_a_wall = match action {
+                // A fallen friend or a dropped case can be right against the far side of a wall.
+                Action::Mate(_) | Action::Works(Works::Case) => !ground.is_clear(pos.tile, at.tile),
+                Action::Rich | Action::Mains | Action::Brazier | Action::Works(_) => {
+                    ground.is_walled_off(pos.tile, at.tile)
+                }
+                _ => false,
+            };
+            if is_behind_a_wall {
+                return None;
+            }
             Some((entity, at, *action, away, away < reach))
         })
         .collect();

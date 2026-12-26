@@ -2,7 +2,7 @@
 
 use std::ops::Range;
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 
 use crate::{
     art::{
@@ -13,6 +13,7 @@ use crate::{
     fire::Notch,
     iso::{Layer, Nudge, Pos},
     journey::{Motion, TUNNEL_LENGTH},
+    relief::shape_haze,
     room::{Shown, When},
     run::{Journey, Run},
     stops::{Land, Plot},
@@ -692,7 +693,13 @@ pub fn smoke(
     motion: Res<Motion>,
     run: Res<Run>,
     mut next: Local<f32>,
-    mut puffs: Query<(&Particle, &Smoke, &mut Sprite)>,
+    mut puffs: Query<(
+        &Particle,
+        &Smoke,
+        &mut Sprite,
+        &mut Transform,
+        Option<&mut MeshTag>,
+    )>,
     mut mouth: Query<&mut Glow, With<PipeMouth>>,
 ) {
     let heat = match run.journey {
@@ -739,11 +746,16 @@ pub fn smoke(
         };
         commands.entity(pipe).insert((shown, Visibility::Hidden));
     }
-    for (particle, smoke, mut sprite) in &mut puffs {
+    for (particle, smoke, mut sprite, mut transform, tag) in &mut puffs {
         let age = 1.0 - particle.left / STEAM_SECONDS;
         let size = smoke.size * (0.55 + 0.45 * smoke.heat);
         let tone = 0.35 + 0.65 * smoke.heat;
-        sprite.custom_size = Some(((Vec2::new(12.0, 9.0) + age * 44.0) * size).round());
-        sprite.color = Color::srgba(tone, tone, tone, 0.85 * (1.0 - age));
+        let color = Color::srgb(tone, tone, tone);
+        if sprite.color != color {
+            sprite.color = color;
+        }
+        let size = (Vec2::new(12.0, 9.0) + age * 44.0) * size;
+        let alpha = 0.85 * (1.0 - age);
+        shape_haze(&mut sprite, &mut transform, tag, size, alpha);
     }
 }

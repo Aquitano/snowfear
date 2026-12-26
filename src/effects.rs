@@ -1,12 +1,13 @@
 //! Short lived things: particles, camera jolts, lines of text, large letters.
 
-use bevy::{prelude::*, sprite::Anchor};
+use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 
 use crate::{
     art::{Art, Look, models::FLOOR},
     iso::{Layer, Nudge, Pos},
     lamps::Soft,
     player::Player,
+    relief::shape_haze,
     strangers::Stranger,
     view::Glow,
 };
@@ -376,10 +377,19 @@ pub fn vanish(
     }
 }
 
-pub fn fade_clouds(mut clouds: Query<(&Cloud, &Particle, &mut Sprite)>) {
-    for (cloud, particle, mut sprite) in &mut clouds {
+pub fn fade_clouds(
+    mut clouds: Query<(
+        &Cloud,
+        &Particle,
+        &mut Sprite,
+        &mut Transform,
+        Option<&mut MeshTag>,
+    )>,
+) {
+    for (cloud, particle, mut sprite, mut transform, tag) in &mut clouds {
         let age = 1.0 - (particle.left / cloud.seconds).clamp(0.0, 1.0);
-        sprite.custom_size = Some(cloud.from.lerp(cloud.to, age).round());
-        sprite.color.set_alpha(cloud.alpha * (1.0 - age));
+        let size = cloud.from.lerp(cloud.to, age);
+        let alpha = cloud.alpha * (1.0 - age);
+        shape_haze(&mut sprite, &mut transform, tag, size, alpha);
     }
 }
