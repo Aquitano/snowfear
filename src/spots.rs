@@ -498,7 +498,9 @@ pub fn light_a_basket(
     if basket.0 > TAKES_MORE {
         return;
     }
-    coal.map(|coal| run.me.bag.remove(coal));
+    if let Some(coal) = coal {
+        run.me.bag.remove(coal);
+    }
     basket.0 += BASKET_BURNS;
     cues.write(by(Cue::FireFlares));
     let sparks = Color::srgb(1.8, 0.9, 0.35);
