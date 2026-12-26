@@ -1315,9 +1315,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
         Ending::LeftBehind => {
             "The train gets smaller. Then you only hear it.\nBehind you somebody shuts a door."
         }
-        Ending::TookTheCore => {
-            "The guardian falls under the lamps. You carry the reactor home.\nThe next one will find you behind them."
-        }
+        Ending::TookTheCore => "The guardian falls under the lamps. You carry the reactor home.",
         Ending::GaveUp => {
             "You shut the door of the stove and let it go out.\nIt gets quiet. Then a horn."
         }

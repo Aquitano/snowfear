@@ -355,7 +355,12 @@ pub fn follow(
     if dt == 0.0 {
         return;
     }
-    let are_all_aboard = players.iter().all(|(player, _)| player.aboard);
+    let are_all_aboard = players.iter().all(|(player, _)| {
+        player
+            .leap
+            .as_ref()
+            .map_or(player.aboard, |leap| leap.aboard)
+    });
     let are_threatened = players.iter().any(|(player, _)| player.is_threatened);
     let mut wants_storm: f32 = 0.0;
     if run.rival.glance > 0.0 {
@@ -483,7 +488,9 @@ pub fn follow(
                     })
                 }
                 Phase::Beside(_)
-                    if run.fire.is_burning() && run.fire.notch == Notch::Full && are_all_aboard =>
+                    if run.fire.turns_wheels()
+                        && run.fire.notch == Notch::Full
+                        && are_all_aboard =>
                 {
                     banner.show("You got away", "Full fire leaves them behind.");
                     cues.write(by(Cue::HornFar));
