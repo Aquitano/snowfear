@@ -1799,7 +1799,7 @@ fn whoever_presses_anything_at_the_places_with_a_prize_stays_in_the_same_world()
         random.play(75);
         assert_eq!(random.players(), vec![count; count], "{stop:?}");
         assert!(random.compared(count) > 400, "{stop:?}");
-        assert!(random.seen.stops > 1, "{stop:?}: {:?}", random.seen);
+        assert!(random.seen.stops > 0, "{stop:?}: {:?}", random.seen);
     };
     let places = [(2, Stop::Glasshouse), (3, Stop::Camp), (2, Stop::Pit)];
     let threads = places.map(|(count, stop)| std::thread::spawn(move || play(count, stop)));

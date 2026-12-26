@@ -277,7 +277,7 @@ fn glass_wall(arms: u8, is_near: bool, worn: u8) -> Model {
         bar([0.0, 8.0], 1.5, [EAVES - 1.0, EAVES + 1.5], IRONWORK);
         bar([7.0, 8.0], 0.9, [11.0, EAVES], IRONWORK);
         // One pane in a while is gone.
-        let is_whole = |row: u8| (worn * 5 + side * 3 + row) % 7 != 0;
+        let is_whole = |row: u8| !(worn * 5 + side * 3 + row).is_multiple_of(7);
         for (row, z) in [[11.0, 27.0], [28.5, EAVES - 1.0]].into_iter().enumerate() {
             if is_whole(row as u8) {
                 bar([0.0, 7.0], 0.3, z, pane);

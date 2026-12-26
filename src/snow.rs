@@ -8,6 +8,7 @@ use crate::{
     iso::set_place,
     journey::Motion,
     own::Own,
+    stops::Stop,
     view::{Outlook, WorldCamera},
 };
 

@@ -1,10 +1,7 @@
 //! What only single stops have, played at that stop.
 
 use super::*;
-use crate::{
-    flare::{FEARED, Shunned},
-    train::FOUND,
-};
+use crate::{flare::Shunned, train::FOUND};
 
 impl Game {
     fn at_a_new_stop(stop: Stop) -> Self {
@@ -407,7 +404,8 @@ fn whoever_walks_in_the_light_of_the_tower_gets_through_their_rows() {
         game.wait(0.5);
         let from = light(&mut game);
         for (other, _) in game.strangers_outside() {
-            assert!(other.distance(from) > FEARED - 1.2, "{other} in {from}");
+            // They get in each other's way, but nobody is left within reach of whoever is in it.
+            assert!(other.distance(from) > 2.0, "{other} in {from}");
         }
     }
     assert_eq!(in_line(&mut game), all, "nobody has noticed");
@@ -427,6 +425,7 @@ fn whoever_walks_in_the_light_of_the_tower_gets_through_their_rows() {
 fn a_fire_basket_takes_a_coal_and_warms_whoever_stands_there() {
     let mut game = Game::at_a_new_stop(Stop::Pit);
     game.clear_the_deck();
+    game.run().tries.is_unhurt = false;
     let first = Vec2::new(12.5, 5.5);
     assert!(
         felt_at(&mut game, first + Vec2::X) > 4.0,

@@ -472,9 +472,9 @@ const GLASSHOUSE: &str = "\
 ==L   #...n.....n..#
 ==    #g.g.g..g.gK.#
 ==    ##############
-==  w     T       c
-==   T    m   H    T
-==       d      T";
+==        w       c
+==   H    m        T
+==     T   d";
 
 const CAMP: &str = "\
 ==  T    d        T
@@ -529,6 +529,18 @@ const PIT: &str = "\
 /// The rows on which the roofs of the houses of glass end at the front, and their first and last
 /// columns. All of them are five tiles deep.
 pub const GLASS_ROOFS: [(i32, [i32; 2]); 3] = [(5, [6, 21]), (11, [12, 19]), (19, [6, 19])];
+
+/// The house of glass around a cell of the map: its last cell, and the tiles it stands on.
+fn glass_house(cell: IVec2) -> Option<(IVec2, IRect)> {
+    GLASS_ROOFS
+        .into_iter()
+        .map(|(row, [first, last])| (IVec2::new(first, row - 4), IVec2::new(last, row)))
+        .find(|(from, to)| cell.cmpge(*from).all() && cell.cmple(*to).all())
+        .map(|(from, to)| {
+            let tiles = IRect::from_corners(MAP_CORNER + from, MAP_CORNER + to);
+            (to, tiles)
+        })
+}
 
 /// The row of the fire that burns on arrival.
 const PIT_ENTRANCE: i32 = 10;
@@ -655,8 +667,8 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
         .into(),
         Stop::Glasshouse => {
             let mut things: Vec<Thing> = [
-                (Look::BoilerHouse, 31.5, 4.0),
-                (Look::Chimney, 29.0, 13.5),
+                (Look::BoilerHouse, 37.5, 1.0),
+                (Look::Chimney, 33.5, 10.5),
                 (Look::Tree(0), 12.0, -7.2),
                 (Look::Tree(1), 18.5, -8.0),
                 (Look::Stumps, 24.5, -8.0),
@@ -1367,6 +1379,13 @@ pub fn spawn_stop(
         }
         match thing.look {
             Look::Hill => entity.insert(spots::Hill),
+            Look::GlassRoof(_) => {
+                let cell = (thing.at.tile - 0.5).as_ivec2() - MAP_CORNER;
+                match glass_house(cell) {
+                    Some((_, tiles)) => entity.insert(spots::Glazing(tiles, 0.08)),
+                    None => &mut entity,
+                }
+            }
             Look::PitProps { .. } => entity.insert(spots::UnderTheHill),
             _ => &mut entity,
         };
@@ -1401,7 +1420,8 @@ pub fn spawn_stop(
                 art.sprite(look),
             ));
             let area = art.bounds(look);
-            if area.height() > HIDES_A_PERSON {
+            // One sees everybody between the legs of the tower, and it has to be seen itself.
+            if area.height() > HIDES_A_PERSON && symbol != b'Z' {
                 thing.insert(Hides(area));
             }
             let is_wall = symbol == b'#';
@@ -1430,7 +1450,15 @@ pub fn spawn_stop(
         match symbol {
             b'#' => {
                 if let Some(wall) = map.wall(stop, column, row) {
-                    put(wall);
+                    let wall = put(wall);
+                    // Those on the side of the viewer.
+                    let house = (stop == Stop::Glasshouse)
+                        .then(|| glass_house(IVec2::new(column, row)))
+                        .flatten()
+                        .filter(|(last, _)| last.x == column || last.y == row);
+                    if let Some((_, tiles)) = house {
+                        commands.entity(wall).insert(spots::Glazing(tiles, 0.3));
+                    }
                 }
             }
             b'I' => stand(Look::Pillar, IVec2::ZERO),

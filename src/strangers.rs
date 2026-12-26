@@ -27,6 +27,7 @@ use crate::{
     rival::{DECK_X, OnRival, Radio},
     run::{Belonging, Journey, Run, Toll},
     sound::{By, Cue, CueAt},
+    spots::BEAM_CIRCLES,
     stops::AtStop,
     traces::Treads,
     train::{DOOR_Y, FOUND, FURNITURE, Kind, TRAIN_WIDTH, car_at, car_start},
@@ -306,6 +307,7 @@ const WATCHES_UNTIL: f32 = 5.0;
 /// How fast those in line step out of a light, and how far behind it they come back.
 const MAKES_ROOM: f32 = 3.0;
 const COMES_BACK_BEHIND: f32 = 0.5;
+const STEPS_ASIDE: f32 = 1.5;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
 /// Closer than this, somebody is worth more than a bell.
@@ -990,8 +992,13 @@ pub fn hunt(
                             light.tile.distance(home) < reach + COMES_BACK_BEHIND
                         };
                         let way = match flare {
-                            // To one side of it, so that nobody is pushed along in front.
-                            Some(out) => (out + out.perp() * spread.signum() * 0.6).normalize(),
+                            // Inwards or outwards as well, so that nobody is pushed along in front.
+                            Some(out) => {
+                                let inwards = (looks_at - pos.tile).normalize_or_zero();
+                                let is_inside = home.distance(looks_at) < BEAM_CIRCLES;
+                                let aside = if is_inside { inwards } else { -inwards };
+                                (out + aside * STEPS_ASIDE).normalize_or(out)
+                            }
                             None if flares.iter().any(is_lit) => Vec2::ZERO,
                             None => (home - pos.tile).clamp_length_max(1.0),
                         };

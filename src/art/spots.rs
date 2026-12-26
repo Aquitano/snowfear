@@ -512,26 +512,34 @@ pub fn lemon_tree() -> Model {
         .cylinder([0.0, 0.0, 7.0], 2, 6.4, 1.6, plain(IRON))
         .cylinder([0.0, 0.0, 9.6], 2, 5.2, 0.8, plain(SOIL))
         .capsule([0.0, 0.0, 10.0], [0.6, -0.4, 20.0], 1.3, plain(DARK_WOOD));
-    for (x, y, z, wide) in [
-        (0.0, 0.0, 30.0, 7.0),
-        (4.0, -3.0, 26.0, 5.0),
-        (-4.0, 3.5, 26.0, 5.0),
-        (3.0, 4.0, 24.5, 4.6),
-        (-3.0, -4.0, 25.0, 4.6),
-        (1.0, 0.0, 36.0, 4.6),
-    ] {
-        model = model.ellipsoid([x, y, z], [wide, wide, wide * 0.8], plain(LEAF).grimy(0.9));
+    // Two branches, and leaves all around where they end.
+    for (x, y, z) in [(5.0, -2.0, 27.0), (-4.0, 3.0, 29.0)] {
+        model = model.capsule([0.6, -0.4, 18.0], [x, y, z], 0.9, plain(DARK_WOOD));
+    }
+    let mut rng = fastrand::Rng::with_seed(7);
+    model = model.ellipsoid([0.0, 0.0, 28.0], [5.0, 5.0, 6.0], plain(LEAF).grimy(1.0));
+    for step in 0..46 {
+        // Evenly spread over a ball.
+        let up = 1.0 - (step as f32 + 0.5) / 23.0;
+        let out = Vec2::from_angle(step as f32 * 2.4) * (1.0 - up * up).sqrt();
+        let far = 6.2 + rng.f32() * 2.6;
+        let wide = 1.8 + rng.f32();
+        model = model.ellipsoid(
+            [out.x * far, out.y * far, 28.5 + up * far * 1.1],
+            [wide, wide, wide * 0.7],
+            plain(LEAF).grimy(0.4 + rng.f32() * 0.6),
+        );
     }
     for (x, y, z) in [
-        (7.4, 0.0, 26.0),
-        (5.0, 5.8, 29.0),
-        (0.0, 8.2, 24.0),
-        (6.0, 6.5, 22.0),
-        (4.4, 2.2, 35.0),
-        (-3.0, 7.0, 31.0),
-        (8.0, -5.0, 28.0),
+        (8.6, 1.0, 25.0),
+        (6.0, 6.6, 28.0),
+        (0.0, 9.0, 24.0),
+        (6.4, 6.0, 21.5),
+        (5.4, 3.4, 34.0),
+        (-3.0, 8.4, 30.0),
+        (8.8, -4.0, 29.0),
     ] {
-        model = model.ellipsoid([x, y, z], [1.9, 1.9, 2.2], plain(LEMON).grimy(0.0));
+        model = model.ellipsoid([x, y, z], [1.7, 1.7, 2.1], plain(LEMON).grimy(0.0));
     }
     model.shadow([0.0, 0.0], [9.0, 9.0]).outlined()
 }

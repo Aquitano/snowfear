@@ -116,6 +116,24 @@ The route table offers places nobody has been to in this round as long as there 
 | Frozen lake | A ship in the ice, open on the side of the lake and with a stuck door at the other end | The ice carries 5 things in the bag. With more it cracks, and a full bag gets over once without a stop. In the water one loses 24 warmth and 3 things. A hole freezes over in 18 s. The brute breaks in too. The path along the far shore always carries | A locker on the ice behind the hull |
 | Dead express | Two cars full of seats, and the luggage in front | Some of the passengers only sleep. Blows one after the other, a dash or a shot wake those who are near. They stir and breathe before that. The door of the luggage car can be broken from outside, which is loud | The guard's van, its door on the far side |
 | Bell village | A bell tower in the middle of three houses | Everybody at the stop goes to the bell and stays there for 20 s, unless somebody is right in front of them or hits them | A locker behind the long house |
+| Glasshouse | Two long houses of glass, with a whole roof | While the sun is up it is warm inside, up to 3 a second at noon, and the cold takes nothing. Everybody in there sleeps, as in the express. Whoever arrives after sunset finds a cold shed and all of them awake | The lemon tree under a glass bell, at the end of the far house |
+| Camp 12 | A watchtower whose lamp still turns | They stand in rows and look at the tower. Its light goes round the yard in 40 s, 8 tiles from the tower, and is at the platform 5 s after arrival. Nobody stays in it: the rows open in front of it and close behind. So one walks along with it | The searchlight, in the hut on the other side of the yard, which the light passes |
+| Pit 4 | A gallery into a hill, dark at noon too | A fire basket takes one coal out of the bag and burns for 50 s. It gives light and 5 warmth a second within 2.5 tiles. The first one burns on arrival, for 60 s. The coal lies behind the third | Four heaps at the face, and the pit lamp in a chest |
+
+### What lies at one stop only
+
+| Thing | Where | What it does |
+| --- | --- | --- |
+| Lemon tree | Glasshouse | Stands in a car that is won, and holds 10 warmth for everybody, where other found things hold 4 |
+| Searchlight | Camp 12 | Lights up the platform in front of its car at every stop. They keep 2.6 tiles away from there until the first call, and the first call comes 1.3 times as late |
+| Pit lamp | Pit 4 | Everybody carries a wider and brighter light from then on. Nothing else changes |
+
+Whoever has the thing already finds one scrap there. The first call comes 1.5 times as late at the pit, and at the glasshouse for whoever arrives while the sun is up.
+
+## The country on the way
+
+- Each stop lies in one of three lands, and the ride shows the one it leads to: woods, works or waste. It begins some seconds after leaving, behind what one can already see. The ground of the ride and of the stop goes with it: earth and needles under the trees, soot beside the works, ripples of wind in the waste.
+- It is settled on leaving how much it snows on the ride and at the stop behind it: mostly not at all, 3 times in 10 a little, and from the fourth stop on 1 time in 10 a lot. A place with wind never has a clear sky from then on. That is only a picture and takes no warmth.
 
 ## The flare
 

@@ -91,27 +91,27 @@ pub fn props(along_x: bool) -> Model {
 pub fn hill() -> Model {
     const WIDE: f32 = 420.0;
     const DEEP: f32 = 250.0;
-    const HIGH: f32 = 66.0;
     let slope = |normal: [f32; 3], through: [f32; 3]| cut(normal, through);
-    let snowy = plain(STONE).grimy(1.0).snowed(0.95);
-    let face = plain(STONE).grimy(1.0).snowed(0.32);
+    let face = plain(STONE).grimy(1.0).snowed(0.3);
     let mut model = Model::new()
         // The snow on it, and the bare rock at its front.
         .carved(
             [0.0, -DEEP, 0.0],
-            [WIDE, 0.0, HIGH],
+            [WIDE, 0.0, 54.0],
             &[
-                slope([-1.0, 0.0, 1.0], [0.0, 0.0, 0.0]),
-                slope([-0.7, 0.75, 1.0], [30.0, 0.0, 26.0]),
-                slope([0.9, 0.2, 1.0], [WIDE, 0.0, 0.0]),
-                slope([0.1, 0.9, 1.0], [120.0, 0.0, 52.0]),
+                slope([-0.62, 0.0, 1.0], [0.0, 0.0, 0.0]),
+                slope([-0.5, 0.6, 1.0], [40.0, 0.0, 24.0]),
+                slope([0.62, 0.2, 1.0], [WIDE, 0.0, 0.0]),
+                slope([0.05, 0.55, 1.0], [120.0, 0.0, 40.0]),
                 slope([0.0, -0.6, 1.0], [0.0, -DEEP, 0.0]),
+                slope([0.45, -0.45, 1.0], [WIDE - 20.0, 20.0 - DEEP, 0.0]),
+                slope([0.4, 0.35, 1.0], [WIDE - 20.0, 0.0, 4.0]),
             ],
-            snowy,
+            DRIFTED,
         )
         .carved(
             [30.0, -30.0, 0.0],
-            [WIDE - 40.0, 3.0, 54.0],
+            [WIDE - 40.0, 3.0, 46.0],
             &[
                 slope([-1.0, 0.3, 0.8], [36.0, 0.0, 8.0]),
                 slope([0.15, 1.0, 0.3], [150.0, 2.0, 12.0]),
@@ -119,13 +119,16 @@ pub fn hill() -> Model {
             ],
             face,
         );
-    for (x, y, wide, deep, high) in [
-        (150.0, -110.0, 90.0, 80.0, 84.0),
-        (250.0, -140.0, 110.0, 90.0, 104.0),
-        (330.0, -90.0, 80.0, 70.0, 80.0),
-        (190.0, -50.0, 70.0, 40.0, 70.0),
+    // Long swells under the snow. Their middle lies deep in the ground, so they rise slowly.
+    for (x, y, radii, top) in [
+        (128.0, -118.0, [128.0, 95.0, 110.0], 76.0),
+        (250.0, -136.0, [150.0, 104.0, 140.0], 98.0),
+        (325.0, -90.0, [96.0, 82.0, 90.0], 72.0),
+        (84.0, -186.0, [86.0, 56.0, 80.0], 56.0),
+        (196.0, -60.0, [110.0, 54.0, 80.0], 64.0),
+        (318.0, -186.0, [96.0, 56.0, 90.0], 66.0),
     ] {
-        model = model.ellipsoid([x, y, 0.0], [wide, deep, high], DRIFTED);
+        model = model.ellipsoid([x, y, top - radii[2]], radii, DRIFTED);
     }
     for (x, wide, high) in [
         (150.0, 26.0, 30.0),
@@ -144,11 +147,49 @@ pub fn hill() -> Model {
             face.stained_from(x),
         );
     }
+    // Rock from which the wind has taken the snow.
+    for (x, y, half, z, high) in [
+        (92.0, -150.0, [20.0, 8.0], 60.0, 14.0),
+        (306.0, -104.0, [26.0, 9.0], 78.0, 16.0),
+        (150.0, -206.0, [18.0, 7.0], 56.0, 14.0),
+        (364.0, -150.0, [16.0, 8.0], 56.0, 18.0),
+        (246.0, -54.0, [18.0, 7.0], 56.0, 12.0),
+    ] {
+        let [wide, deep] = half;
+        model = model.carved(
+            [x - wide, y - deep, z - 24.0],
+            [x + wide, y + deep, z + high],
+            &[
+                slope([-0.6, 0.5, 1.0], [x - wide * 0.3, y, z + high * 0.6]),
+                slope([0.8, 0.7, 1.0], [x + wide * 0.3, y, z + high * 0.4]),
+                slope([0.1, 1.0, 0.5], [x, y + deep * 0.6, z]),
+            ],
+            face.stained_from(x),
+        );
+    }
+    // What they brought up and did not want, beside the shaft.
+    for (x, y, wide, high, top) in [
+        (150.0, -62.0, 38.0, 28.0, 92.0),
+        (182.0, -44.0, 24.0, 17.0, 74.0),
+        (296.0, -70.0, 32.0, 24.0, 92.0),
+    ] {
+        let steep = high / wide;
+        let sides = [0.3, 1.2, 2.2, 3.3, 4.4, 5.4].map(|turn: f32| {
+            let way = Vec2::from_angle(turn) * steep;
+            slope([way.x, way.y, 1.0], [x, y, top])
+        });
+        model = model.carved(
+            [x - wide - 14.0, y - wide - 14.0, top - high - 26.0],
+            [x + wide + 14.0, y + wide + 14.0, top - 2.0],
+            &sides,
+            plain(COAL).grimy(1.0).snowed(0.45).stained_from(x),
+        );
+    }
     // Drifts at its foot.
     for x in [30.0, 150.0, 230.0, 300.0, 370.0] {
         model = model.ellipsoid([x, 6.0, 0.0], [30.0, 10.0, 8.0], DRIFTED);
     }
-    mouth(headframe(model, Vec3::new(214.0, -96.0, 60.0)))
+    mouth(headframe(model, Vec3::new(222.0, -104.0, 84.0)))
 }
 
 /// The mouth is dark, and a track runs out of it.
@@ -156,60 +197,45 @@ fn mouth(model: Model) -> Model {
     let beam = TIMBER.snowed(0.15);
     let mut model = model
         .cuboid(
-            [58.0, -26.0, 0.0],
-            [118.0, 1.0, 49.0],
+            [56.0, -26.0, 0.0],
+            [120.0, 3.5, 49.0],
             plain(STONE).grimy(1.0).snowed(0.3),
         )
-        .cuboid(
-            [64.0, -20.0, 0.0],
-            [112.0, 2.0, 42.0],
-            plain([0x040507; 5]).grimy(0.0),
-        )
-        .cuboid([58.0, 0.0, 0.0], [64.0, 6.0, 44.0], beam)
-        .cuboid([112.0, 0.0, 0.0], [118.0, 6.0, 44.0], beam)
+        .cuboid([64.0, -20.0, 0.0], [112.0, 4.5, 42.0], plain([0x040507; 5]))
+        .cuboid([58.0, 0.0, 0.0], [64.0, 9.0, 44.0], beam)
+        .cuboid([112.0, 0.0, 0.0], [118.0, 9.0, 44.0], beam)
         .cuboid(
             [54.0, -1.0, 42.0],
-            [122.0, 7.0, 49.0],
+            [122.0, 10.0, 49.0],
             beam.stained_from(20.0),
         )
         .cuboid(
             [54.0, -1.0, 49.0],
-            [122.0, 8.0, 50.5],
+            [122.0, 11.0, 50.5],
             plain(SNOW).grimy(0.4),
         )
-        .capsule([66.0, 4.0, 34.0], [73.0, 4.0, 42.0], 1.6, beam)
-        .capsule([110.0, 4.0, 34.0], [103.0, 4.0, 42.0], 1.6, beam)
+        .capsule([66.0, 6.5, 34.0], [73.0, 6.5, 42.0], 1.6, beam)
+        .capsule([110.0, 6.5, 34.0], [103.0, 6.5, 42.0], 1.6, beam)
         // The number of the pit.
         .cuboid(
-            [79.0, 7.0, 40.0],
-            [97.0, 8.0, 55.0],
+            [79.0, 10.0, 40.0],
+            [97.0, 11.0, 55.0],
             plain(LINEN).grimy(0.9).rusty(0.2),
         );
     for row in 0..5 {
         for column in 0..3 {
             if DIGITS[4] >> (14 - (row * 3 + column)) & 1 == 1 {
                 let (x, z) = (84.0 + column as f32 * 2.6, 51.0 - row as f32 * 2.2);
-                model = model.cuboid([x, 8.0, z], [x + 2.6, 8.4, z + 2.2], plain(COAL));
+                model = model.cuboid([x, 11.0, z], [x + 2.6, 11.4, z + 2.2], plain(COAL));
             }
         }
     }
     // The next frame, further in, as far as one can see it.
+    let far = plain(DARK_WOOD).grimy(1.0);
     model
-        .cuboid(
-            [70.0, 2.0, 0.0],
-            [72.5, 2.3, 36.0],
-            plain(DARK_WOOD).grimy(1.0),
-        )
-        .cuboid(
-            [103.5, 2.0, 0.0],
-            [106.0, 2.3, 36.0],
-            plain(DARK_WOOD).grimy(1.0),
-        )
-        .cuboid(
-            [70.0, 2.0, 35.0],
-            [106.0, 2.3, 38.0],
-            plain(DARK_WOOD).grimy(1.0),
-        )
+        .cuboid([70.0, 4.5, 0.0], [72.5, 4.8, 36.0], far)
+        .cuboid([103.5, 4.5, 0.0], [106.0, 4.8, 36.0], far)
+        .cuboid([70.0, 4.5, 35.0], [106.0, 4.8, 38.0], far)
 }
 
 /// The wheel that once turned over the shaft.

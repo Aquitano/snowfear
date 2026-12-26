@@ -372,15 +372,17 @@ pub struct Beam {
 #[derive(Component)]
 pub struct InTheBeam(f32);
 
-const BEAM_CIRCLES: f32 = 8.0;
+pub const BEAM_CIRCLES: f32 = 8.0;
 const ROUND_IN: f32 = 40.0;
 /// So long after the train has arrived it comes by the platform.
 const AT_THE_PLATFORM: f32 = 5.0;
 const TOWER_LAMP: f32 = 106.0;
+/// It hangs at the corner of the cabin that looks at the viewer, or the cabin would hide it.
+const LAMP_AT: Vec2 = Vec2::splat(1.2);
 const COLD_LAMP: Vec3 = Vec3::new(0.84, 0.94, 1.0);
 
 impl Beam {
-    fn from_the_tower(&self) -> Vec2 {
+    fn away_from_the_tower(&self) -> Vec2 {
         use std::f32::consts::{PI, TAU};
         let turn = PI + (self.since - AT_THE_PLATFORM) / ROUND_IN * TAU;
         Vec2::new(ops::cos(turn), ops::sin(turn)) * BEAM_CIRCLES
@@ -389,7 +391,7 @@ impl Beam {
 
 pub fn light_the_yard(commands: &mut Commands, art: &Art, tower: Vec2, offset: f32) {
     let beam = Beam { tower, since: 0.0 };
-    let middle = tower + beam.from_the_tower() + Vec2::Y * offset;
+    let middle = tower + beam.away_from_the_tower() + Vec2::Y * offset;
     let on_the_ground = |tile: Vec2, height: f32| Pos { tile, height };
     commands.spawn((
         crate::InRun,
@@ -413,7 +415,8 @@ pub fn light_the_yard(commands: &mut Commands, art: &Art, tower: Vec2, offset: f
     commands.spawn((
         crate::InRun,
         AtStop,
-        on_the_ground(tower + Vec2::Y * offset, 0.0),
+        on_the_ground(tower + LAMP_AT + Vec2::Y * offset, 0.0),
+        Visibility::default(),
         Glow {
             color: COLD_LAMP,
             radius: 60.0,
@@ -422,8 +425,8 @@ pub fn light_the_yard(commands: &mut Commands, art: &Art, tower: Vec2, offset: f
             lift: TOWER_LAMP,
             in_train: false,
             halo: Some(Halo {
-                radius: 40.0,
-                power: 0.9,
+                radius: 44.0,
+                power: 1.3,
                 lift: TOWER_LAMP,
             }),
         },
@@ -432,7 +435,7 @@ pub fn light_the_yard(commands: &mut Commands, art: &Art, tower: Vec2, offset: f
     for part in 1..=BEAM_PARTS {
         let share = part as f32 / (BEAM_PARTS + 1) as f32;
         let (mut sprite, anchor) = art.sprite(Look::Puff(part % 3));
-        sprite.color = Color::srgba(0.9, 0.97, 1.0, 0.2 - 0.12 * share);
+        sprite.color = Color::srgba(1.9, 2.1, 2.2, 0.4 - 0.28 * share);
         sprite.custom_size = Some((Vec2::new(46.0, 34.0) * (0.35 + share)).round());
         commands.spawn((
             crate::InRun,
@@ -463,10 +466,10 @@ pub fn turn_the_light(
         return;
     }
     beam.since += time.delta_secs();
-    let away = beam.from_the_tower();
+    let away = beam.away_from_the_tower();
     at.tile = beam.tower + away;
     for (part, mut at) in &mut air {
-        at.tile = beam.tower + away * part.0;
+        at.tile = beam.tower + LAMP_AT.lerp(away, part.0);
     }
 }
 
@@ -658,7 +661,7 @@ pub struct Hill;
 #[derive(Component)]
 pub struct Mouth;
 
-pub fn mouth() -> (Mouth, Glow) {
+pub fn mouth() -> (Mouth, Glow, Visibility) {
     let glow = Glow {
         radius: 120.0,
         power: 0.0,
@@ -666,7 +669,7 @@ pub fn mouth() -> (Mouth, Glow) {
         halo: None,
         ..basket_glow()
     };
-    (Mouth, glow)
+    (Mouth, glow, Visibility::default())
 }
 
 /// What only somebody sees who has gone in.
@@ -754,6 +757,34 @@ pub fn cut_the_hill_open(
     for (player, at, mut layer) in &mut friends {
         if player.who != party.me && !is_inside && !player.aboard && is_in(at.tile) {
             layer.set_if_neq(Layer::FarSide);
+        }
+    }
+}
+
+/// The glass between the viewer and the inside of a house on these tiles, and how much of it is left to
+/// see for whoever is in there.
+#[derive(Component)]
+pub struct Glazing(pub IRect, pub f32);
+
+/// Whoever goes into a house of glass sees it open. Only the picture asks this.
+pub fn open_the_glass(
+    time: Res<Time>,
+    own: Res<Own>,
+    ground: Res<Ground>,
+    mut glazing: Query<(&Glazing, &mut Sprite)>,
+) {
+    if ground.stop != Some(Stop::Glasshouse) {
+        return;
+    }
+    let tile = own.tile.floor().as_ivec2();
+    let step = time.delta_secs() * 4.0;
+    for (Glazing(house, open), mut sprite) in &mut glazing {
+        let is_inside = !own.player.aboard && house.contains(tile);
+        let goal = if is_inside { *open } else { 1.0 };
+        let alpha = sprite.color.alpha();
+        if alpha != goal {
+            let next = alpha + (goal - alpha).clamp(-step, step);
+            sprite.color.set_alpha(next);
         }
     }
 }

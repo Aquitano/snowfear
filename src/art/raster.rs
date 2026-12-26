@@ -31,7 +31,8 @@ pub enum Texture {
     Panels(f32, f32),
     /// The hollow side of a bowl that faces +y, with its middle at this height and this radius.
     Bowl(f32, f32),
-    /// Glass. One pixel in so many shows it, and what stands behind it shines through the others.
+    /// Glass. One sees only the sky in it, in stripes that lie closer the smaller this is, and what
+    /// stands behind it through the rest.
     Pane(i32),
     /// Snow that settles into the ground around it.
     Snow,
@@ -68,7 +69,7 @@ impl Material {
     /// Whether what lies behind shows in this pixel of a picture.
     fn is_clear(&self, column: i32, row: i32) -> bool {
         match self.texture {
-            Texture::Pane(every) => (column + 2 * (row / 2)).rem_euclid(every) != row % 2,
+            Texture::Pane(every) => !matches!((column + row).rem_euclid(every * 4), 0..3 | 5),
             _ => false,
         }
     }

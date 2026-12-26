@@ -430,7 +430,7 @@ fn lay_out_steps(app: &mut App) {
                     bodies::pose_falling,
                     rival::pose_prisoners,
                     lying_fire::look_familiar,
-                    spots::cut_the_hill_open,
+                    (spots::cut_the_hill_open, spots::open_the_glass),
                     body::dress,
                     rider::show,
                 )
