@@ -11,15 +11,22 @@ debug = []
 measure = ["bevy/debug", "bevy/trace", "dep:libc", "dep:tracing", "dep:wgpu"]
 
 [dependencies]
+# Without `2d_bevy_render`, which would also build animations, gizmos and post processing.
 bevy = { version = "0.20.1", default-features = false, features = [
-    "2d_bevy_render",
-    "ui_bevy_render",
+    "async_executor",
+    "bevy_asset",
     "bevy_clipboard",
+    "bevy_input_focus",
+    "bevy_log",
+    "bevy_state",
+    "bevy_ui_render",
     "bevy_winit",
     "custom_cursor",
     # Sine and cosine come out the same on every computer, so two of them stay in the same world.
     "libm",
     "multi_threaded",
+    "png",
+    "reflect_auto_register",
     "std",
     "webgl2",
     "x11",
@@ -80,8 +87,12 @@ wgpu = { version = "30", default-features = false, features = ["noop"], optional
 too_many_arguments = "allow"
 type_complexity = "allow"
 
+# `lto = "off"` leaves out a second round of optimising between the parts of the game, which took two
+# thirds of the time after a small change. The tests play for hours of game time, so they need level 2.
 [profile.dev]
-opt-level = 1
+opt-level = 2
+lto = "off"
+debug = "line-tables-only"
 
 [profile.dev.package."*"]
 opt-level = 3
@@ -91,7 +102,8 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
-# As fast as a release and built in a tenth of the time, for `src/playthrough/measure.rs`.
+# Nearly as fast as a release and built in a tenth of the time, for `src/playthrough/measure.rs` and for
+# the tests before a release.
 [profile.measure]
 inherits = "release"
 lto = false

@@ -6,7 +6,7 @@
 git tag -a v0.4.2 -m "What is new" && git push origin v0.4.2
 ```
 
-GitHub builds the game for Windows and for Macs, checks that both compute the same world, and replaces a running program once on each system. Then it signs a short file, `latest.json`, and publishes it with both zip files on the release page of the tag.
+A Mac at GitHub builds the game for Windows and for Macs, because it is about six times as fast as the Windows computers there. A real Windows and a real Mac then try what it built: both have to compute the same world and to replace a running program. Then it signs a short file, `latest.json`, and publishes it with both zip files on the release page of the tag.
 
 Every game asks for that file when it starts. If there is something newer, "Update to 0.4.2" stands on top of the title page. A click loads it, and the game starts again as the new version. What it remembers of the last rounds and how loud it is stay.
 
