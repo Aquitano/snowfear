@@ -53,6 +53,10 @@ impl Opening {
         self.at.is_some()
     }
 
+    pub fn stop(&mut self) {
+        self.at = None;
+    }
+
     pub fn begin(&mut self, run: &mut Run, motion: &mut Motion) {
         self.at = Some(if self.seen { AGAIN_FROM } else { 0.0 });
         run.hour = HOUR;

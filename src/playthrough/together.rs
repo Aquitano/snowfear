@@ -676,14 +676,21 @@ impl Seen {
     }
 }
 
+/// To look for differences in other games than the usual ones: `SNOWFEAR_SEED=100 cargo test same_world`.
+fn first_seed() -> u64 {
+    let seed = std::env::var("SNOWFEAR_SEED").ok();
+    seed.and_then(|seed| seed.parse().ok()).unwrap_or(0)
+}
+
 /// Everybody presses their own keys for this many ticks, and as often as two of them have been in the
 /// same step their worlds have to be the same.
 struct Random {
     group: Group,
     seen: Seen,
     before: [usize; 9],
-    /// Of each session and step the first sum, and how many had the same.
-    sums: HashMap<(u8, u32), (u64, usize)>,
+    /// Of each session and step the first sum, and how many had the same. Somebody can leave between
+    /// two steps, so there may be one with them and one without.
+    sums: HashMap<(u8, u32, usize), (u64, usize)>,
 }
 
 impl Random {
@@ -712,7 +719,9 @@ impl Random {
                     continue;
                 }
                 let sum = add_up(world);
-                let first = self.sums.entry((session, steps)).or_insert((sum, 0));
+                let players = world.resource::<Run>().players();
+                let step = (session, steps, players);
+                let first = self.sums.entry(step).or_insert((sum, 0));
                 first.1 += 1;
                 let now = look(world);
                 assert_eq!(first.0, sum, "session {session}, step {steps}, {now:?}");
@@ -747,7 +756,7 @@ fn play_at_random(seed: u64) -> Seen {
     assert_eq!(random.players(), [2, 2], "seed {seed}");
     // What a Windows and a Mac have to agree on: `.github/workflows/desktop.yml` compares these.
     for step in (600..).step_by(600) {
-        let Some((sum, _)) = random.sums.get(&(1, step)) else {
+        let Some((sum, _)) = random.sums.get(&(1, step, 2)) else {
             break;
         };
         println!("world {seed} {step} {sum:016x}");
@@ -787,6 +796,7 @@ fn a_newer_version_for_one_of_them_keeps_nobody_from_beginning() {
 #[test]
 fn two_computers_stay_in_the_same_world() {
     let players: Vec<_> = (0..6)
+        .map(|seed| first_seed() + seed)
         .map(|seed| std::thread::spawn(move || play_at_random(seed)))
         .collect();
     let seen: Vec<Seen> = players.into_iter().map(|it| it.join().unwrap()).collect();
@@ -803,7 +813,9 @@ fn two_computers_stay_in_the_same_world() {
         // The first one is no new one.
         sum(|it| it.rounds.saturating_sub(1)),
     ];
-    assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+    // Other games than the usual ones need not have everything in them.
+    let is_usual = first_seed() == 0;
+    assert!(!is_usual || all.iter().all(|times| *times > 0), "{seen:#?}");
 }
 
 /// Three or four of them, each with a line of its own to the host, and the last one with a slow one.
@@ -853,6 +865,7 @@ fn play_with_many(count: usize, seed: u64) -> Seen {
 #[test]
 fn three_and_four_stay_in_the_same_world_as_well() {
     let players: Vec<_> = (0..4)
+        .map(|seed| first_seed() + seed)
         .map(|seed| {
             std::thread::spawn(move || match seed % 2 {
                 0 => play_with_many(3, seed),
@@ -872,7 +885,9 @@ fn three_and_four_stay_in_the_same_world_as_well() {
         sum(|it| it.swallowed),
         sum(|it| it.ridden),
     ];
-    assert!(all.iter().all(|times| *times > 0), "{seen:#?}");
+    // Other games than the usual ones need not have everything in them.
+    let is_usual = first_seed() == 0;
+    assert!(!is_usual || all.iter().all(|times| *times > 0), "{seen:#?}");
 }
 
 /// A round with so many that has begun.
@@ -2054,6 +2069,28 @@ fn come_and_go(seed: u64) {
 
 #[test]
 fn all_who_come_and_go_stay_in_the_same_world() {
-    let games = [0, 2, 4].map(|seed| std::thread::spawn(move || come_and_go(seed)));
+    let games = [0, 2, 4].map(|seed| first_seed() + seed);
+    let games = games.map(|seed| std::thread::spawn(move || come_and_go(seed)));
     games.into_iter().for_each(|it| it.join().unwrap());
+}
+
+/// Whoever is asked in may be looking at the opening of a round of their own.
+#[test]
+fn an_opening_that_somebody_has_watched_alone_is_over_when_they_meet() {
+    let mut computers = [SMOOTH; 2].map(computer);
+    let world = computers[1].world_mut();
+    world.resource_mut::<Opening>().seen = false;
+    (0..10).for_each(|_| computers[1].update());
+    let mut keys = computers[1]
+        .world_mut()
+        .resource_mut::<ButtonInput<KeyCode>>();
+    keys.press(KeyCode::Enter);
+    (0..60).for_each(|_| computers[1].update());
+    assert!(computers[1].world().resource::<Opening>().is_on());
+    let mut pair = Group::meet(3, 0, 4, computers);
+    pair.wait(0.5);
+    assert!(!pair.computers[1].world().resource::<Opening>().is_on());
+    pair.tap(0, KeyCode::Digit2);
+    pair.wait(3.0);
+    assert!(pair.are_together());
 }
