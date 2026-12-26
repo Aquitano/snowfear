@@ -95,6 +95,13 @@ impl Game {
         game
     }
 
+    /// Later in a round, past the cards that come up first.
+    fn later_on() -> Self {
+        let mut game = Self::begin(KeyCode::Digit2);
+        game.skip_lessons();
+        game
+    }
+
     fn at_the_title() -> Self {
         Self::at_the_title_of(computer(Duration::from_secs_f32(FRAME)))
     }
@@ -181,6 +188,35 @@ impl Game {
             self.frame();
         }
         panic!("it did not happen within {seconds} seconds");
+    }
+
+    /// The same, and the fire does not go out in the meantime.
+    #[track_caller]
+    fn stoke_until(&mut self, seconds: f32, mut is_so: impl FnMut(&mut Self) -> bool) {
+        self.wait_until(seconds, |game| {
+            game.run().fire.fuel = 100.0;
+            is_so(game)
+        });
+    }
+
+    #[track_caller]
+    fn get_to(&mut self, stop: Stop, within: f32) {
+        self.wait_until(within, |game| game.run().journey == Journey::Docked(stop));
+    }
+
+    /// Where such things are to be broken open.
+    fn rich(&mut self, kind: RichKind) -> Vec<Vec2> {
+        let world = self.0.world_mut();
+        let mut rich = world.query::<(&Rich, &Pos)>();
+        let rich = rich.iter(world).filter(|(it, _)| it.kind == kind);
+        rich.map(|(_, at)| at.tile).collect()
+    }
+
+    /// Somebody steps up to them.
+    fn send(&mut self, other: Stranger, at: Vec2, height: f32) {
+        let world = self.0.world_mut();
+        spawn_stranger(&mut world.commands(), &Art::blank(), at, height, other);
+        world.flush();
     }
 
     fn hold(&mut self, key: KeyCode, seconds: f32) {
@@ -352,16 +388,13 @@ impl Game {
     fn at_the_halt() -> Self {
         let mut game = Self::begin(KeyCode::KeyE);
         game.run().fire = Fire::burning(90.0);
-        game.wait_until(60.0, |game| {
-            game.run().journey == Journey::Docked(Stop::Halt)
-        });
+        game.get_to(Stop::Halt, 60.0);
         game
     }
 
     /// Standing at a stop where the country has become hard, with the other train far away.
     fn at_a_hard_stop(stop: Stop) -> Self {
-        let mut game = Self::begin(KeyCode::Digit2);
-        game.skip_lessons();
+        let mut game = Self::later_on();
         let mut run = game.run();
         run.trips = 8;
         run.rival = Rival::new(run.legacy).resting();
@@ -426,9 +459,7 @@ fn the_dead_train_wakes_with_the_first_coal_and_drives_to_the_halt() {
     game.wait(6.0);
     assert!(game.run().coal < coal);
     assert!(game.run().is_lit(0) && speed(&mut game) > 1.0);
-    game.wait_until(60.0, |game| {
-        game.run().journey == Journey::Docked(Stop::Halt)
-    });
+    game.get_to(Stop::Halt, 60.0);
     let world = game.0.world_mut();
     let count = world.query::<&Rich>().iter(world).count();
     assert!(count > 8, "only {count} things to break open");
@@ -436,8 +467,7 @@ fn the_dead_train_wakes_with_the_first_coal_and_drives_to_the_halt() {
 
 #[test]
 fn a_train_without_fire_stands_until_somebody_feeds_it() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.run().fire.fuel = 0.5;
     game.wait(12.0);
     let journey = game.run().journey;
@@ -448,8 +478,7 @@ fn a_train_without_fire_stands_until_somebody_feeds_it() {
 
 #[test]
 fn whoever_only_throws_in_coal_at_full_loses_the_boiler() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let mut run = game.run();
     run.coal = 60;
     run.fire = Fire {
@@ -484,13 +513,7 @@ fn a_blueprint_is_filled_piece_by_piece() {
 #[test]
 fn what_is_broken_open_outside_comes_home() {
     let mut game = Game::at_the_halt();
-    let world = game.0.world_mut();
-    let heap = world
-        .query::<(&Rich, &Pos)>()
-        .iter(world)
-        .find(|(rich, _)| rich.kind == RichKind::Coal)
-        .map(|(_, at)| at.tile)
-        .unwrap();
+    let heap = game.rich(RichKind::Coal)[0];
     game.put(heap + Vec2::new(0.0, 0.9), 0.0, false);
     game.work(heap, 4.0);
     game.wait(1.5);
@@ -549,13 +572,8 @@ fn what_is_in_the_bag_is_used_before_the_stores() {
 #[test]
 fn the_bar_reaches_what_the_prompt_offers() {
     let mut game = Game::at_the_halt();
-    let world = game.0.world_mut();
-    let crate_at = world
-        .query::<(&Rich, &Pos)>()
-        .iter(world)
-        .find(|(rich, at)| rich.kind == RichKind::Crate && at.tile.x > TRAIN_WIDTH)
-        .map(|(_, at)| at.tile)
-        .unwrap();
+    let mut crates = game.rich(RichKind::Crate).into_iter();
+    let crate_at = crates.find(|at| at.x > TRAIN_WIDTH).unwrap();
     for away in [1.0, 1.6, 1.9, 2.5] {
         game.put(crate_at + Vec2::Y * away, 0.0, false);
         game.aim(crate_at);
@@ -563,15 +581,10 @@ fn the_bar_reaches_what_the_prompt_offers() {
         assert_eq!(game.target_action(), Some(Action::Rich), "at {away}");
     }
     game.work(crate_at, 0.6);
-    let world = game.0.world_mut();
-    let mut rich = world.query::<(&Rich, &Pos)>();
-    assert!(rich.iter(world).all(|(_, at)| at.tile != crate_at));
+    assert!(!game.rich(RichKind::Crate).contains(&crate_at));
     // A wall is only one tile thick.
-    let mut lockers = rich
-        .iter(world)
-        .filter(|(rich, _)| rich.kind == RichKind::Locker);
-    let locker = lockers.next().map(|(_, at)| at.tile).unwrap();
-    let ground = world.resource::<Ground>();
+    let locker = game.rich(RichKind::Locker)[0];
+    let ground = game.0.world().resource::<Ground>();
     let wall = [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y]
         .into_iter()
         .find(|side| ground.cover.contains(&(locker + *side).floor().as_ivec2()));
@@ -617,9 +630,7 @@ fn a_dodge_beside_the_door_stays_a_dodge() {
     game.clear_the_deck();
     let hunter = new_stranger(Breed::Walker, false).hunt_at_once();
     let at = Vec2::new(TRAIN_WIDTH + 5.0, 6.2);
-    let world = game.0.world_mut();
-    spawn_stranger(&mut world.commands(), &Art::blank(), at, 0.0, hunter);
-    world.flush();
+    game.send(hunter, at, 0.0);
     game.put(beside, 0.0, false);
     game.wait(0.3);
     // Along the train, and not at the door.
@@ -676,9 +687,7 @@ fn nothing_steps_into_the_light_of_a_flare() {
     game.run().trips = 0;
     game.run().depart(Stop::Post);
     game.run().fire = Fire::burning(500.0);
-    game.wait_until(90.0, |game| {
-        game.run().journey == Journey::Docked(Stop::Post)
-    });
+    game.get_to(Stop::Post, 90.0);
     assert_eq!(game.run().me.flares, 0);
     game.put(Vec2::new(8.0, 6.6), 0.0, false);
     for _ in 0..200 {
@@ -709,8 +718,7 @@ fn nothing_steps_into_the_light_of_a_flare() {
 /// The left button does what the pointer is on, and never both things in one press.
 #[test]
 fn one_key_works_and_the_left_button_shoots() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let stove = game.run().stove().tile;
     let me = stove + Vec2::new(0.4, 1.2);
     game.put(me, FLOOR, true);
@@ -741,14 +749,10 @@ fn one_key_works_and_the_left_button_shoots() {
 
 #[test]
 fn a_ride_can_go_through_a_tunnel_and_out_again() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.run().fire.fuel = 100.0;
     let darkness = |game: &mut Game| game.0.world().resource::<Motion>().darkness;
-    game.wait_until(60.0, |game| {
-        game.run().fire.fuel = 100.0;
-        darkness(game) == 1.0
-    });
+    game.stoke_until(60.0, |game| darkness(game) == 1.0);
     assert!(game.run().is_lit(0), "the lamps stay on");
     game.wait_until(60.0, |game| darkness(game) == 0.0);
     assert!(matches!(game.run().journey, Journey::Leg { .. }));
@@ -756,15 +760,11 @@ fn a_ride_can_go_through_a_tunnel_and_out_again() {
 
 /// Drives into a tunnel that does not end.
 fn swallowed() -> Game {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.run().tries.wants_throat = true;
     let world = game.0.world_mut();
     world.resource_mut::<Motion>().meet_a_tunnel();
-    game.wait_until(30.0, |game| {
-        game.run().fire.fuel = 100.0;
-        game.run().throat.is_some()
-    });
+    game.stoke_until(30.0, |game| game.run().throat.is_some());
     game
 }
 
@@ -780,32 +780,22 @@ fn a_tunnel_without_an_end_lets_a_slow_train_go() {
     assert!(game.run().throat.is_some());
     assert_eq!(left(&mut game), before, "it gets no closer to the stop");
     game.run().fire.notch = Notch::Low;
-    game.wait_until(50.0, |game| {
-        game.run().fire.fuel = 100.0;
-        game.run().throat.is_none()
-    });
+    game.stoke_until(50.0, |game| game.run().throat.is_none());
     assert!(game.strangers_aboard().is_empty());
     game.run().fire.notch = Notch::Normal;
-    game.wait_until(60.0, |game| {
-        game.run().fire.fuel = 100.0;
-        game.run().is_docked()
-    });
+    game.stoke_until(60.0, |game| game.run().is_docked());
 }
 
 #[test]
 fn whoever_flees_through_a_tunnel_without_an_end_has_it_aboard() {
     let mut game = swallowed();
-    game.wait_until(45.0, |game| {
-        game.run().fire.fuel = 100.0;
-        game.run().throat.is_none()
-    });
+    game.stoke_until(45.0, |game| game.run().throat.is_none());
     assert_eq!(game.strangers_aboard(), [Breed::Double]);
 }
 
 #[test]
 fn whoever_turns_their_back_to_the_fire_gets_rid_of_what_sits_on_it() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.run().intruder = None;
     let stove = game.run().stove().tile;
     let beside = walkable_near(&game.run(), stove + Vec2::new(1.2, 0.6)).as_vec2() + 0.5;
@@ -835,10 +825,8 @@ fn a_fire_that_lies_only_warms_the_needle_and_breaks_when_it_is_struck() {
         game.run().fire.fuel = 50.0;
         game.run().is_docked()
     });
+    game.clear_the_deck();
     let world = game.0.world_mut();
-    let mut strangers = world.query_filtered::<Entity, With<Stranger>>();
-    let all: Vec<Entity> = strangers.iter(world).collect();
-    all.into_iter().for_each(|it| assert!(world.despawn(it)));
     let mut fires = world.query_filtered::<&Pos, With<LyingFire>>();
     let fire = fires.single(world).expect("one burns there").tile;
 
@@ -923,8 +911,7 @@ fn whoever_kills_the_driver_has_won() {
 
 #[test]
 fn cutting_a_car_loose_makes_the_other_train_shorter() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.meet();
     let cars = game.run().rival.cars;
     let lever = Vec2::new(9.0, (cars - 1) as f32 * CAR_PITCH - 0.8);
@@ -936,8 +923,7 @@ fn cutting_a_car_loose_makes_the_other_train_shorter() {
 
 #[test]
 fn whoever_stays_too_long_drives_the_next_train() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.meet();
     game.put(Vec2::new(8.0, 4.5), FLOOR, false);
     game.run().rival.phase = Some(Phase::Beside(0.3));
@@ -1005,8 +991,7 @@ fn a_button_that_is_already_down_wakes_the_train() {
 /// Some click once for each piece, and once too often.
 #[test]
 fn one_click_too_many_does_nothing_to_what_is_just_done() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.win_cars(3);
     let press = game.thing(Kind::Press);
     let cost = press.kind.make().cost;
@@ -1027,8 +1012,7 @@ fn one_click_too_many_does_nothing_to_what_is_just_done() {
 
 #[test]
 fn no_coal_is_thrown_into_a_full_stove() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let mut run = game.run();
     (run.coal, run.fire) = (20, Fire::burning(10.0));
     let stove = run.stove().tile;
@@ -1039,8 +1023,7 @@ fn no_coal_is_thrown_into_a_full_stove() {
 
 #[test]
 fn a_number_on_a_page_leaves_the_weapon_alone() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let mut run = game.run();
     run.take_gun(Gun::Scattergun);
     let hand = run.me.hand;
@@ -1055,8 +1038,7 @@ fn a_number_on_a_page_leaves_the_weapon_alone() {
 
 #[test]
 fn a_bench_opens_its_own_page_and_a_new_choice_replaces_what_was_begun() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let mut run = game.run();
     run.lay_out(Recipe::Flares);
     run.pay(Socket::Job(Kind::Workbench), Loot::Wood);
@@ -1074,8 +1056,7 @@ fn a_bench_opens_its_own_page_and_a_new_choice_replaces_what_was_begun() {
 
 #[test]
 fn a_shot_hits_whoever_stands_right_in_front() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     // The muzzle is beside the body only where the hands have been drawn.
     game.0.insert_resource(crate::art::figures::read_figures());
     let me = Vec2::new(1.9, 5.0);
@@ -1093,10 +1074,7 @@ fn a_shot_hits_whoever_stands_right_in_front() {
             let mut run = game.run();
             run.me.loading = 0.0;
             run.me.held_mut(gun).unwrap().loaded = 1;
-            let world = game.0.world_mut();
-            let other = new_stranger(Breed::Walker, true);
-            spawn_stranger(&mut world.commands(), &Art::blank(), prey, FLOOR, other);
-            world.flush();
+            game.send(new_stranger(Breed::Walker, true), prey, FLOOR);
             game.aim(prey);
             game.buttons().press(MouseButton::Left);
             game.wait(0.1);
@@ -1136,8 +1114,7 @@ fn nobody_gets_away_from_what_they_have_not_noticed() {
 
 #[test]
 fn a_slow_computer_shows_the_end_as_long_as_a_fast_one() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let slow = Duration::from_millis(50);
     game.0
         .insert_resource(TimeUpdateStrategy::ManualDuration(slow));
@@ -1154,13 +1131,9 @@ fn a_slow_computer_shows_the_end_as_long_as_a_fast_one() {
 
 #[test]
 fn walking_does_not_skip_the_middle_of_a_tunnel() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let place = |game: &mut Game| game.0.world().resource::<Motion>().tunnel;
-    game.wait_until(60.0, |game| {
-        game.run().fire.fuel = 100.0;
-        place(game).is_some_and(|mouth| mouth > 33.5)
-    });
+    game.stoke_until(60.0, |game| place(game).is_some_and(|mouth| mouth > 33.5));
     assert_eq!(game.run().tunnels, 0);
     // The middle was a hair away, and one step along the car puts it behind the player.
     let mouth = place(&mut game).unwrap();
@@ -1206,8 +1179,7 @@ fn any_keys_in_any_order() {
 
 #[test]
 fn whoever_is_killed_falls_bursts_open_and_is_soon_gone() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.0
         .insert_resource(crate::art::creatures::read_creatures());
     let count = |game: &mut Game| {
@@ -1245,8 +1217,7 @@ fn whoever_is_killed_falls_bursts_open_and_is_soon_gone() {
 
 #[test]
 fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let mut run = game.run();
     run.rival = Rival::new(run.legacy);
     run.fire.fuel = 50.0;
@@ -1287,8 +1258,7 @@ fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
 
 #[test]
 fn a_window_does_not_fly_open_because_of_the_last_round() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let mut run = game.run();
     run.rival = Rival::new(run.legacy).resting();
     run.fire = Fire::burning(90.0);
@@ -1341,8 +1311,7 @@ fn the_cold_thing_shows_itself_to_whoever_looks() {
 /// Somebody stands where nobody can get to them, and three want to.
 #[test]
 fn whoever_cannot_get_to_somebody_does_not_twitch() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.clear_the_deck();
     let mut run = game.run();
     run.belongings.retain(|thing| thing.kind == Kind::Stove);
@@ -1352,11 +1321,9 @@ fn whoever_cannot_get_to_somebody_does_not_twitch() {
     }
     game.put(Vec2::new(2.0, 3.5), FLOOR, true);
     for index in 0..3 {
-        let world = game.0.world_mut();
         let other = new_stranger(Breed::Walker, true).hunt_at_once();
         let from = Vec2::new(1.0 + index as f32, 8.6);
-        spawn_stranger(&mut world.commands(), &Art::blank(), from, FLOOR, other);
-        world.flush();
+        game.send(other, from, FLOOR);
     }
     game.wait(3.0);
     let mut looks = std::collections::HashMap::<Entity, u8>::new();
@@ -1381,18 +1348,15 @@ fn whoever_cannot_get_to_somebody_does_not_twitch() {
 #[test]
 fn whoever_steps_aside_in_time_is_not_run_over() {
     for steps_aside in [true, false] {
-        let mut game = Game::begin(KeyCode::Digit2);
-        game.skip_lessons();
+        let mut game = Game::later_on();
         let mut run = game.run();
         run.belongings.retain(|thing| thing.kind == Kind::Stove);
         run.warm(500.0);
         let whole = run.me.warmth;
         game.put(Vec2::new(2.0, 4.5), FLOOR, true);
-        let world = game.0.world_mut();
         let brute = new_stranger(Breed::Brute, true).hunt_at_once();
         let from = Vec2::new(2.0, 9.0);
-        spawn_stranger(&mut world.commands(), &Art::blank(), from, FLOOR, brute);
-        world.flush();
+        game.send(brute, from, FLOOR);
         game.wait(0.45);
         if steps_aside {
             game.keys().press(KeyCode::KeyD);
@@ -1411,12 +1375,10 @@ fn a_kill_pays_before_the_body_lies_still() {
         game.0.insert_resource(read_creatures());
         game.clear_the_deck();
         game.put(Vec2::new(7.0, 7.5), 0.0, false);
-        let world = game.0.world_mut();
         let mut other = new_stranger(breed, false);
         other.set_health(0.0);
         let at = Vec2::new(9.5, 7.5);
-        spawn_stranger(&mut world.commands(), &Art::blank(), at, 0.0, other);
-        world.flush();
+        game.send(other, at, 0.0);
         let embers = |game: &mut Game| {
             let world = game.0.world_mut();
             let mut drops = world.query::<&Drop>();
@@ -1443,11 +1405,9 @@ fn the_first_creature_leaves_time_to_see_it_coming() {
     game.clear_the_deck();
     let me = Vec2::new(7.0, 7.5);
     game.put(me, 0.0, false);
-    let world = game.0.world_mut();
     let other = new_stranger(Breed::Crawler, false).hunt_at_once();
     let prey = me + Vec2::new(1.4, 0.0);
-    spawn_stranger(&mut world.commands(), &Art::blank(), prey, 0.0, other);
-    world.flush();
+    game.send(other, prey, 0.0);
     game.wait(0.65);
     assert_eq!(game.run().me.tolls[Toll::Strangers as usize], 0.0);
     // Whoever stands still for half a minute is hurt, but does not die of it.
@@ -1459,8 +1419,7 @@ fn the_first_creature_leaves_time_to_see_it_coming() {
 /// Somebody wins the last car and stands there without a weapon.
 #[test]
 fn what_is_in_the_last_car_gives_a_fair_chance() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.win_cars(3);
     let price = Compartment::Foundry.room().price;
     let mut run = game.run();
@@ -1524,8 +1483,7 @@ fn giving_up_asks_once_more_and_counts_as_a_round() {
 
 #[test]
 fn jumping_back_to_a_rear_car_lands_beside_the_furniture() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.meet();
     game.put(Vec2::new(3.5, 17.5), FLOOR, true);
     game.tap(KeyCode::Space);
@@ -1550,8 +1508,7 @@ fn jumping_back_to_a_rear_car_lands_beside_the_furniture() {
 /// Once nobody is left on it, the other train still waits long enough for somebody to jump over.
 #[test]
 fn an_empty_train_says_that_it_leaves() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.meet();
     game.run().fire.fuel = 500.0;
     game.run().rival.waves = 0;
@@ -1653,8 +1610,7 @@ fn a_shot_goes_through_open_doors_and_sides_but_not_through_walls() {
     assert!(!game.shot_hits(inside, true, outside, false), "and back");
     assert!(game.shot_hits(outside + door, false, inside + door, true));
 
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     // Nothing that stands around may be in the way of the one who is hit.
     game.run()
         .belongings
@@ -1671,8 +1627,7 @@ fn a_shot_goes_through_open_doors_and_sides_but_not_through_walls() {
 
 #[test]
 fn the_bar_does_not_reach_through_a_wall() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.run()
         .belongings
         .retain(|thing| thing.kind == Kind::Stove);
@@ -1699,16 +1654,13 @@ fn a_shooter_behind_a_wall_does_not_stay_there() {
         // Nothing is beside the second car any more.
         (1, Vec2::new(2.0, 15.0)),
     ] {
-        let mut game = Game::begin(KeyCode::Digit2);
-        game.skip_lessons();
+        let mut game = Game::later_on();
         game.run().rival.cars = cars;
         game.meet();
         game.put(me, FLOOR, true);
         let shooter = new_stranger(Breed::Shooter, false).hunt_at_once();
-        let world = game.0.world_mut();
         let from = Vec2::new(8.6, 1.5);
-        spawn_stranger(&mut world.commands(), &Art::blank(), from, FLOOR, shooter);
-        world.flush();
+        game.send(shooter, from, FLOOR);
         game.run().rival.next_wave_in(60.0);
         let taken = |game: &mut Game| game.run().me.tolls[Toll::Strangers as usize];
         game.wait_until(14.0, |game| taken(game) > 0.0);
@@ -2004,8 +1956,7 @@ fn a_filled_radiator_wins_each_car_and_its_prize() {
 
 #[test]
 fn a_station_only_works_in_a_warm_car() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     game.win_cars(CARS);
     for kind in [Kind::Press, Kind::Stand, Kind::Forge] {
         let car = game.thing(kind).car();
@@ -2027,15 +1978,8 @@ fn a_station_only_works_in_a_warm_car() {
 
 #[test]
 fn the_board_beside_the_stove_switches_a_car_off_and_saves_the_fire() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
-    let world = game.0.world_mut();
-    let switch = world
-        .query::<(&Action, &Pos)>()
-        .iter(world)
-        .find(|(action, _)| **action == Action::Switch(1))
-        .map(|(_, at)| at.tile)
-        .unwrap();
+    let mut game = Game::later_on();
+    let switch = game.fixture(Action::Switch(1));
     game.put(Vec2::new(2.5, 1.5), FLOOR, true);
     let lasts = game.run().fire_lasts();
     game.click(switch);
@@ -2051,8 +1995,7 @@ fn the_board_beside_the_stove_switches_a_car_off_and_saves_the_fire() {
 /// It is where they climb in, so this is the car in which most things get broken.
 #[test]
 fn what_is_broken_in_a_cold_car_can_be_mended() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let bed = game.thing(Kind::Sickbed).id;
     let mut run = game.run();
     run.heating[1] = false;
@@ -2107,18 +2050,15 @@ fn a_lesson_waits_for_the_ride() {
 
 #[test]
 fn whoever_falls_gets_up_on_the_sickbed_once_and_only_while_it_is_warm() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let fall = |game: &mut Game| {
         game.clear_the_deck();
         game.put(Vec2::new(2.0, 5.0), FLOOR, true);
         game.run().fire.fuel = 50.0;
         game.run().me.warmth = 1.0;
-        let world = game.0.world_mut();
         let other = new_stranger(Breed::Walker, true).hunt_at_once();
         let beside = Vec2::new(2.0, 6.0);
-        spawn_stranger(&mut world.commands(), &Art::blank(), beside, FLOOR, other);
-        world.flush();
+        game.send(other, beside, FLOOR);
         for _ in 0..240 {
             game.frame();
             // Only the blow is meant to kill.
@@ -2270,15 +2210,9 @@ fn a_shooter_who_is_called_climbs_in() {
     game.put(Vec2::new(2.0, 2.4), FLOOR, true);
     let mut other = new_stranger(Breed::Shooter, false);
     other.come_in();
-    let world = game.0.world_mut();
     let at = OUTSIDE_THE_DOOR + Vec2::X * 2.0;
-    spawn_stranger(&mut world.commands(), &Art::blank(), at, 0.0, other);
-    world.flush();
-    game.wait_until(15.0, |game| {
-        let world = game.0.world_mut();
-        let mut strangers = world.query::<&Stranger>();
-        strangers.iter(world).any(|other| other.aboard)
-    });
+    game.send(other, at, 0.0);
+    game.wait_until(15.0, |game| !game.strangers_aboard().is_empty());
 }
 
 /// The first place they come in is a car that is won and cold, and they go for what stands there.
@@ -2323,9 +2257,7 @@ fn whoever_hangs_on_outside_falls_off_when_the_train_rolls() {
     assert_eq!(faces(&mut game), 0);
     assert_eq!(game.run().visitors.near, Near::Nowhere);
     game.wait(20.0);
-    let world = game.0.world_mut();
-    let mut strangers = world.query::<&Stranger>();
-    assert!(strangers.iter(world).all(|other| !other.aboard));
+    assert!(game.strangers_aboard().is_empty());
 }
 
 #[test]
@@ -2353,8 +2285,7 @@ fn the_lever_drives_off_at_once_and_costs_what_it_says() {
 /// Nobody is lost as long as something of the train is left.
 #[test]
 fn the_boards_on_the_wall_burn_when_the_coal_is_gone() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let mut run = game.run();
     (run.coal, run.wood) = (0, 0);
     run.fire = Fire::dead();
@@ -3299,8 +3230,7 @@ fn a_full_stove_lasts_for_two_trips() {
 fn what_the_cars_eat() {
     for stop in Stop::ALL {
         for trips in [1, 3, 6] {
-            let mut game = Game::begin(KeyCode::Digit2);
-            game.skip_lessons();
+            let mut game = Game::later_on();
             let mut run = game.run();
             run.rng = fastrand::Rng::with_seed(trips.into());
             run.trips = trips;
@@ -3484,9 +3414,7 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     run.swallowed_on = Some(run.trips);
     run.coal = 60;
     run.fire = Fire::burning(200.0);
-    game.wait_until(60.0, |game| {
-        game.run().journey == Journey::Docked(Stop::Station)
-    });
+    game.get_to(Stop::Station, 60.0);
     assert_eq!(game.run().forks.len(), 2, "once in a round");
     game.run().tries.is_unhurt = true;
     let door = OUTSIDE_THE_DOOR;

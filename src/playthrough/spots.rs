@@ -352,8 +352,7 @@ fn behind_the_glass_it_is_warm_by_day_and_they_sleep() {
     // In the aisle of the house at the back.
     let aisle = Vec2::new(18.5, -1.5);
     let arrive = |hour: f32| {
-        let mut game = Game::begin(KeyCode::Digit2);
-        game.skip_lessons();
+        let mut game = Game::later_on();
         let mut run = game.run();
         (run.trips, run.hour) = (5, hour);
         run.rival = Rival::new(run.legacy).resting();

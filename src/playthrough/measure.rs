@@ -407,6 +407,22 @@ impl Game {
         }
     }
 
+    fn go_on_until(&mut self, seconds: f32, is_so: impl Fn(&mut Self) -> bool) {
+        self.wait_until(seconds, |game| {
+            game.keep_going();
+            is_so(game)
+        });
+    }
+
+    /// Holds the key on it until it is done.
+    fn work_until(&mut self, at: Vec2, seconds: f32, is_so: impl Fn(&mut Self) -> bool) {
+        self.aim(at);
+        self.frame();
+        self.keys().press(KeyCode::KeyE);
+        self.go_on_until(seconds, is_so);
+        self.keys().release(KeyCode::KeyE);
+    }
+
     fn drive_to(&mut self, stop: Stop, left: f32) {
         self.run().journey = Journey::Leg { to: stop, left };
     }
@@ -487,10 +503,7 @@ type Play = fn();
 fn fight_at(stop: Stop) {
     let mut game = Game::whole_and_late(4);
     game.drive_to(stop, 5.0);
-    game.wait_until(30.0, |game| {
-        game.keep_going();
-        game.run().is_docked()
-    });
+    game.go_on_until(30.0, |game| game.run().is_docked());
     game.go_on(2.0);
     watch();
     note("the first shots and creatures");
@@ -522,10 +535,7 @@ const SCENES: [(&str, Play); 13] = [
         let mut run = game.run();
         run.rival = Rival::new(run.legacy);
         run.rival.is_called = true;
-        game.wait_until(40.0, |game| {
-            game.keep_going();
-            game.run().rival.is_beside()
-        });
+        game.go_on_until(40.0, |game| game.run().rival.is_beside());
         watch();
         for frame in 0..480 {
             for who in 0..4 {
@@ -555,15 +565,10 @@ const SCENES: [(&str, Play); 13] = [
         game.wait(0.5);
         watch();
         note("piece by piece");
-        game.aim(bench.tile());
-        game.frame();
-        game.keys().press(KeyCode::KeyE);
-        game.wait_until(8.0, |game| {
-            game.keep_going();
+        game.work_until(bench.tile(), 8.0, |game| {
             game.run().belonging(bench.id).unwrap().is_built()
         });
         note("it is whole");
-        game.keys().release(KeyCode::KeyE);
         game.go_on(1.0);
         note("lifted");
         game.tap(KeyCode::KeyQ);
@@ -587,15 +592,8 @@ const SCENES: [(&str, Play); 13] = [
         game.wait(0.5);
         watch();
         note("piece by piece");
-        game.aim(at);
-        game.frame();
-        game.keys().press(KeyCode::KeyE);
-        game.wait_until(20.0, |game| {
-            game.keep_going();
-            game.run().level_of(Upgrade::Armour) == 1
-        });
+        game.work_until(at, 20.0, |game| game.run().level_of(Upgrade::Armour) == 1);
         note("it is done");
-        game.keys().release(KeyCode::KeyE);
         game.go_on(6.0);
     }),
     ("car", || {
@@ -604,10 +602,7 @@ const SCENES: [(&str, Play); 13] = [
         game.wait_until(20.0, |game| game.is_in_control());
         game.go_on(0.5);
         game.drive_to(Stop::Halt, 3.0);
-        game.wait_until(30.0, |game| {
-            game.keep_going();
-            game.run().is_docked()
-        });
+        game.go_on_until(30.0, |game| game.run().is_docked());
         game.go_on(1.0);
         let car = Compartment::of(game.run().cars_open);
         let price = car.room().price;
@@ -618,15 +613,8 @@ const SCENES: [(&str, Play); 13] = [
         game.wait(0.5);
         watch();
         note("piece by piece");
-        game.aim(radiator);
-        game.frame();
-        game.keys().press(KeyCode::KeyE);
-        game.wait_until(20.0, |game| {
-            game.keep_going();
-            game.run().cars_open > car.car()
-        });
+        game.work_until(radiator, 20.0, |game| game.run().cars_open > car.car());
         note("it is won");
-        game.keys().release(KeyCode::KeyE);
         game.go_on(3.0);
     }),
     ("pages", || {
@@ -681,8 +669,7 @@ const SCENES: [(&str, Play); 13] = [
         note("before");
         let world = game.0.world_mut();
         world.resource_mut::<Motion>().meet_a_tunnel();
-        game.wait_until(30.0, |game| {
-            game.keep_going();
+        game.go_on_until(30.0, |game| {
             game.0.world().resource::<Motion>().darkness == 1.0
         });
         note("inside");

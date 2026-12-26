@@ -154,8 +154,7 @@ fn a_found_thing_stands_on_a_shelf_and_leaves_the_floor_free() {
 
 #[test]
 fn an_open_window_is_shut_before_its_drawing_takes_anything() {
-    let mut game = Game::begin(KeyCode::Digit2);
-    game.skip_lessons();
+    let mut game = Game::later_on();
     let drawn = [Upgrade::Armour, Upgrade::Shelves].map(|it| it.place(1).tile.y);
     let mut seen = Vec::new();
     for _ in 0..40 {
