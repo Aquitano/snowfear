@@ -153,16 +153,10 @@ pub fn work_at_stove(
     let Some(work) = stove_work(&run, target.thing) else {
         return;
     };
-    if !controls.of(Button::Use).held || menu.is_open() {
-        target.held = 0.0;
+    let is_at_it = controls.of(Button::Use).held && !menu.is_open();
+    if !target.work(is_at_it, time.delta_secs(), AT_THE_STOVE_SECONDS) {
         return;
     }
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / AT_THE_STOVE_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     cues.write(by(Cue::CopyBurns));
     let (color, line) = match work {
         StoveWork::Wound => {

@@ -229,17 +229,10 @@ pub fn shut(
     if target.action != Some(Action::Window) || menu.is_open() {
         return;
     }
-    if !controls.of(Button::Use).held {
-        target.held = 0.0;
+    let is_held = controls.of(Button::Use).held;
+    if !player.work(&mut target, is_held, time.delta_secs(), SHUT_SECONDS) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / SHUT_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     run.is_draughty = false;
     effects.jolt(2.5);
     cues.write(by(Cue::StepIn));

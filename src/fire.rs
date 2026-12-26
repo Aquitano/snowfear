@@ -691,17 +691,10 @@ pub fn turn_off(
     }
     let key = controls.of(Button::Use);
     // Only a press that began on it counts, and not the one that has just turned it on.
-    if !key.held || !key.just && target.held == 0.0 {
-        target.held = 0.0;
+    let is_at_it = key.held && (key.just || target.held > 0.0);
+    if !player.work(&mut target, is_at_it, time.delta_secs(), TURNS_OFF_IN) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / TURNS_OFF_IN;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     run.heating[car] = false;
     cues.write(by(Cue::WheelTurns));
     effects.jolt(1.5);

@@ -73,17 +73,10 @@ pub fn throw_the_switch(
     if target.action != Some(Action::Mains) || menu.is_open() {
         return;
     }
-    if !controls.of(Button::Use).held {
-        target.held = 0.0;
+    let is_held = controls.of(Button::Use).held;
+    if !player.work(&mut target, is_held, time.delta_secs(), SWITCH_SECONDS) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / SWITCH_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     let Some((entity, mut mains, at)) = target.entity.and_then(|it| switches.get_mut(it).ok())
     else {
         return;
@@ -494,17 +487,10 @@ pub fn light_a_basket(
         return;
     }
     let coal = run.me.bag.iter().position(|it| *it == Loot::Coal);
-    let Some(coal) = coal.filter(|_| controls.of(Button::Use).held) else {
-        target.held = 0.0;
-        return;
-    };
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / LIGHT_SECONDS;
-    if target.held < 1.0 {
+    let is_at_it = coal.is_some() && controls.of(Button::Use).held;
+    if !player.work(&mut target, is_at_it, time.delta_secs(), LIGHT_SECONDS) {
         return;
     }
-    target.held = 0.0;
     let Some((mut basket, at)) = target.entity.and_then(|it| baskets.get_mut(it).ok()) else {
         return;
     };
@@ -512,7 +498,7 @@ pub fn light_a_basket(
     if basket.0 > TAKES_MORE {
         return;
     }
-    run.me.bag.remove(coal);
+    coal.map(|coal| run.me.bag.remove(coal));
     basket.0 += BASKET_BURNS;
     cues.write(by(Cue::FireFlares));
     let sparks = Color::srgb(1.8, 0.9, 0.35);
@@ -816,17 +802,10 @@ pub fn ring_the_bell(
     if target.action != Some(Action::Bell) || menu.is_open() {
         return;
     }
-    if !controls.of(Button::Use).held {
-        target.held = 0.0;
+    let is_held = controls.of(Button::Use).held;
+    if !player.work(&mut target, is_held, time.delta_secs(), RING_SECONDS) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / RING_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     let Some((entity, mut bell, at)) = target.entity.and_then(|it| bells.get_mut(it).ok()) else {
         return;
     };

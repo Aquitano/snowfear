@@ -108,6 +108,22 @@ pub struct Target {
 }
 
 impl Target {
+    /// Goes on with something that takes so many seconds, as long as the hands are at it. Says whether it
+    /// is done now.
+    pub fn work(&mut self, is_at_it: bool, dt: f32, seconds: f32) -> bool {
+        if !is_at_it {
+            self.held = 0.0;
+            return false;
+        }
+        self.held_by = Some(Button::Use);
+        self.held += dt / seconds;
+        let is_done = self.held >= 1.0;
+        if is_done {
+            self.held = 0.0;
+        }
+        is_done
+    }
+
     /// The thing of one's own under the pointer, if it can be carried somewhere else.
     pub fn movable(&self, run: &Run) -> Option<u32> {
         let thing = run.belonging(self.thing.filter(|_| self.is_pointed_at)?)?;
@@ -799,17 +815,10 @@ pub fn work_at_the_boiler(
     }
     let key = controls.of(Button::Use);
     // A key that is still down from throwing coal in does not open the valve as well.
-    if !key.held || !key.just && target.held == 0.0 {
-        target.held = 0.0;
+    let is_at_it = key.held && (key.just || target.held > 0.0);
+    if !player.work(&mut target, is_at_it, time.delta_secs(), seconds) {
         return;
     }
-    player.reach = 0.2;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / seconds;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     if target.action == Some(Action::Lever) {
         let to = run.pull_the_lever();
         effects.jolt(9.0);
@@ -860,16 +869,9 @@ pub fn break_the_wall(
         cues.write(by(Cue::LookAt));
         say.write(Say::new("Wet prints. They stop at the wall."));
     }
-    if !key.held {
-        target.held = 0.0;
+    if !target.work(key.held, time.delta_secs(), BREAK_SECONDS) {
         return;
     }
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / BREAK_SECONDS;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     run.flush_out();
     effects.jolt(7.0);
     cues.write(by(Cue::DoorGives));

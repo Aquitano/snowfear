@@ -63,18 +63,11 @@ pub fn pull_up(
     let Some((mut lying, at, layer)) = lying else {
         return;
     };
-    if !controls.of(Button::Use).held {
-        target.held = 0.0;
+    let is_held = controls.of(Button::Use).held;
+    player.busy |= is_held;
+    if !player.work(&mut target, is_held, time.delta_secs(), PULLS_FOR) {
         return;
     }
-    player.reach = 0.2;
-    player.busy = true;
-    target.held_by = Some(Button::Use);
-    target.held += time.delta_secs() / PULLS_FOR;
-    if target.held < 1.0 {
-        return;
-    }
-    target.held = 0.0;
     run.me.warmth = (run.me.warmth - GIVES).max(run.me.warmth.min(KEEPS));
     let helper = run.turn();
     run.turn_to(lying.who);

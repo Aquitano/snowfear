@@ -112,6 +112,14 @@ impl Player {
     pub fn is_dashing(&self) -> bool {
         self.dash.is_some()
     }
+
+    /// `Target::work` with the hands stretched out to it.
+    pub fn work(&mut self, target: &mut Target, is_at_it: bool, dt: f32, seconds: f32) -> bool {
+        if is_at_it {
+            self.reach = 0.2;
+        }
+        target.work(is_at_it, dt, seconds)
+    }
 }
 
 const OWN_LIGHT: f32 = 0.42;
