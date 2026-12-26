@@ -153,19 +153,20 @@ pub fn point(
     aim.at = Some(body.map_or(unproject(at, floor + CHEST * 0.5), |(there, _)| there.tile));
     aim.over = player.placing.is_some().then_some(on_floor);
     aim.is_pointed = true;
-    let mut on: Vec<(bool, f32, &Pos, Entity)> = things
+    let mut on: Vec<(bool, f32, &Pos, Option<usize>, Entity)> = things
         .iter()
         .filter_map(|(entity, sprite, anchor, place, pos, action)| {
             // The hole in the wall counts as well as what beats in front of it.
             let is_whole = action == Some(&Action::Window);
             let image = images.as_ref()?.get(&sprite.image)?;
             let is_exact = hit(image, sprite, *anchor, place, at, is_whole)?;
-            Some((is_exact, place.translation.z, pos, entity))
+            let seat = action.and_then(|action| action.seat());
+            Some((is_exact, place.translation.z, pos, seat, entity))
         })
         .collect();
     on.sort_by(|a, b| {
         let by_picture = b.0.cmp(&a.0).then(b.1.total_cmp(&a.1));
-        by_picture.then(by_place(a.2, b.2))
+        by_picture.then(by_place(a.2, b.2)).then(a.3.cmp(&b.3))
     });
     aim.on = on.into_iter().map(|(.., entity)| entity).collect();
 }
