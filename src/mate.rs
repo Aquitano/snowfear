@@ -10,6 +10,7 @@ use crate::{
     ground::Ground,
     interact::{Action, Target},
     iso::{Layer, Pos},
+    party::Party,
     player::Player,
     run::{Ending, Journey, Run},
     sound::{By, Cue, CueAt, by},
@@ -46,7 +47,10 @@ pub fn lose(run: &mut Run, player: &mut Player, at: &mut Pos, ending: Ending) {
         dazed: 0.2,
         ..default()
     };
-    *at = Pos::new(TRAIN_WIDTH - 0.6, DOOR_Y, FLOOR);
+    // Beside each other, so that one sees how many they are and whom one pulls up. All of them fit on
+    // the tile at the door, where nothing else ever stands.
+    let aside = player.who as f32 * Vec2::new(-0.13, 0.13);
+    *at = Pos::at(Vec2::new(TRAIN_WIDTH - 0.3, DOOR_Y + 0.3) + aside, FLOOR);
 }
 
 /// Whoever is still outside when the train drives off.
@@ -78,6 +82,7 @@ pub fn stay_behind(
 
 /// Whoever has been left behind lies at the side door as soon as nothing is after the others.
 pub fn come_back(
+    party: Res<Party>,
     mut run: ResMut<Run>,
     ground: Res<Ground>,
     mut say: MessageWriter<Say>,
@@ -97,7 +102,9 @@ pub fn come_back(
     for who in &gone {
         run.on_turn_of(*who, |run| run.me.is_gone = false);
     }
-    say.write(Say::new(format!("Pull the {} up.", run.names(&gone))));
+    if !gone.contains(&party.me) {
+        say.write(Say::new(format!("Pull the {} up.", run.names(&gone))));
+    }
     cues.write(Cue::Collapse.at(Vec2::new(TRAIN_WIDTH - 0.6, DOOR_Y)));
 }
 
