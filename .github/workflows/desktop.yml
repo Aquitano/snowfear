@@ -76,7 +76,7 @@ jobs:
         with: { name: "${{ matrix.name }}", path: out }
       - name: Build the tests
         run: |
-          ${{ matrix.cargo }} test --no-run --release --locked --message-format=json > built.json
+          ${{ matrix.cargo }} test --no-run --profile measure --locked --message-format=json > built.json
           cp "$(jq -r 'select(.executable and .profile.test).executable' built.json)" tests.exe
       - uses: actions/upload-artifact@v7
         with: { name: "tests-${{ matrix.name }}", path: tests.exe }
