@@ -150,13 +150,16 @@ impl Game {
 
     fn frame(&mut self) {
         let seat = self.0.world().get_resource::<Hands>().map(|it| it.seat);
-        for who in 1..seat.map_or(1, |_| self.run().players()) {
-            self.sit(who);
-            let world = self.0.world_mut();
-            world.run_system_cached(read_hands).unwrap();
-            let deeds = world.resource_mut::<Fingers>().take();
-            world.resource_mut::<Extras>().does(who, deeds);
-            self.let_go_of_taps();
+        if seat.is_some() {
+            // A guest leaving does not renumber the seats after theirs.
+            for who in self.run().taken().skip(1) {
+                self.sit(who);
+                let world = self.0.world_mut();
+                world.run_system_cached(read_hands).unwrap();
+                let deeds = world.resource_mut::<Fingers>().take();
+                world.resource_mut::<Extras>().does(who, deeds);
+                self.let_go_of_taps();
+            }
         }
         self.sit(0);
         #[cfg(feature = "measure")]

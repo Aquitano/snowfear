@@ -472,6 +472,10 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Board | Action::StepOut => false,
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
+        // A previous seat can finish the rescue before the action is removed.
+        Action::Mate(who) => run
+            .person(who)
+            .is_some_and(|person| person.fallen.is_some()),
         _ => true,
     };
     let is_outside = match action {
