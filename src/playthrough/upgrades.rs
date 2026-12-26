@@ -151,3 +151,33 @@ fn a_found_thing_stands_on_a_shelf_and_leaves_the_floor_free() {
     game.click(Vec2::new(2.5, 4.5));
     assert!(!game.thing(Kind::Cactus).place.is_on_a_shelf());
 }
+
+#[test]
+fn an_open_window_is_shut_before_its_drawing_takes_anything() {
+    let mut game = Game::begin(KeyCode::Digit2);
+    game.skip_lessons();
+    let drawn = [Upgrade::Armour, Upgrade::Shelves].map(|it| it.place(1).tile.y);
+    let mut seen = Vec::new();
+    for _ in 0..40 {
+        let mut run = game.run();
+        (run.wood, run.scrap, run.fire.fuel) = (30, 30, 50.0);
+        run.tries.wants_window = true;
+        game.wait_until(2.0, |game| game.run().is_draughty);
+        let window = game.fixture(Action::Window);
+        if !drawn.contains(&window.y) {
+            game.run().is_draughty = false;
+            game.wait(0.1);
+            continue;
+        }
+        seen.push(window.y);
+        game.put(Vec2::new(1.3, window.y), FLOOR, true);
+        game.work(window, 1.5);
+        let run = game.run();
+        assert!(!run.is_draughty);
+        assert_eq!((run.wood, run.scrap), (30, 30));
+        if drawn.iter().all(|it| seen.contains(it)) {
+            return;
+        }
+    }
+    panic!("the wind never came to both: {seen:?}");
+}

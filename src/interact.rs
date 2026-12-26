@@ -434,6 +434,8 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Valve => run.fire.pressure > WORTH_VENTING,
         Action::Radiator(car) => car >= run.cars_open,
         Action::Upgrade(Upgrade::Wheels) => run.can_reach_the_wheels(),
+        // Their drawings hang in the windows, and an open one cannot wait.
+        Action::Upgrade(_) => !run.is_draughty,
         Action::Stores => !run.me.bag.is_empty(),
         Action::Lever => run.is_docked() && run.rival.phase.is_none(),
         Action::Panelling => run.is_out_of_coal,

@@ -426,6 +426,9 @@ fn seen_from_inside(upgrade: Upgrade, level: u8) -> Shown {
     }
 }
 
+/// The lowest part of these pictures is empty or just a corner, so nobody would see the first pieces.
+const CORNER: f32 = 0.24;
+
 /// What has been put in grows over the drawing from below.
 pub fn fill(
     mut commands: Commands,
@@ -444,7 +447,8 @@ pub fn fill(
         if pieces == 0 || known.as_ref().is_some_and(|(it, ..)| it.1 == pieces) {
             continue;
         }
-        let share = pieces as f32 / (cost.wood + cost.scrap) as f32;
+        let paid = pieces as f32 / (cost.wood + cost.scrap) as f32;
+        let share = CORNER + (1.0 - CORNER) * paid;
         let (part, part_anchor) = art.lower_part(Planned::Upgrade(upgrade, level).look(), share);
         if let Some((mut it, mut sprite, mut anchor)) = known {
             it.1 = pieces;
@@ -505,16 +509,30 @@ pub fn turn_the_wheels(
     }
 }
 
-/// The bars show how often somebody has knocked, and ring with it.
+/// The bars show how often somebody has knocked, and ring with it. No drawing lies over a face
+/// or takes anything while the wind blows in.
 pub fn bend_the_bars(
     mut commands: Commands,
+    run: Res<Run>,
     faces: Query<&Face>,
     mut bars: Query<(Entity, &Pos, &mut Rimes), With<Bars>>,
+    mut sites: Query<(&Pos, &mut Sprite), With<Site>>,
 ) {
+    let face_at = |at: &Pos| {
+        let mut faces = faces.iter();
+        faces.find(|face| (face.window() - at.tile.y).abs() < 0.5)
+    };
+    for (at, mut sprite) in &mut sites {
+        let color = match run.is_draughty || face_at(at).is_some() {
+            true => Color::NONE,
+            false => WAITS,
+        };
+        if sprite.color != color {
+            sprite.color = color;
+        }
+    }
     for (entity, at, mut rimes) in &mut bars {
-        let face = faces
-            .iter()
-            .find(|face| (face.window() - at.tile.y).abs() < 0.5);
+        let face = face_at(at);
         let bend = face.map_or(0, |face| (face.strain() * f32::from(BENDS)).ceil() as u8);
         let look = Look::Bars(bend.min(BENDS));
         if rimes.look() != look {
