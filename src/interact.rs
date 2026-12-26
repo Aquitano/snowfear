@@ -507,8 +507,9 @@ pub fn pick_target(
     let is_at_work = key.held && !key.just;
     let is_able =
         !menu.is_open() && !opening.is_on() && player.placing.is_none() && player.leap.is_none();
+    let is_chased = strangers.iter().any(|(other, _)| other.is_hunting());
     target.crossing = if !menu.is_open() && !opening.is_on() {
-        player.crossing(&run, &ground, &controls, pos.tile)
+        player.crossing(&run, &ground, &controls, pos.tile, is_chased)
     } else {
         None
     };

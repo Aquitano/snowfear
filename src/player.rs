@@ -270,7 +270,9 @@ pub fn walk(
     let jumps = controls.of(Button::Dash).just && player.dazed == 0.0 && !menu.is_open();
     // Nobody jumps with the core, but it goes through the door.
     let dashes = jumps && player.rests == 0.0 && !run.carries_the_core();
-    if jumps && let Some(crossing) = player.crossing(&run, &ground, &controls, pos.tile) {
+    let is_hunted = strangers.iter().any(|(other, _)| other.is_hunting());
+    let crossing = player.crossing(&run, &ground, &controls, pos.tile, is_hunted);
+    if jumps && let Some(crossing) = crossing {
         let home = !player.aboard;
         match crossing {
             Crossing::Leap(to) => {
@@ -355,6 +357,7 @@ impl Player {
         ground: &Ground,
         controls: &Controls,
         at: Vec2,
+        is_hunted: bool,
     ) -> Option<Crossing> {
         if self.dazed > 0.0 || self.dash.is_some() || self.leap.is_some() || run.me.fallen.is_some()
         {
@@ -381,19 +384,14 @@ impl Player {
             let offset = cursor - project(door, FLOOR);
             offset.x.abs() <= 16.0 && (-10.0..=46.0).contains(&(offset.y - offset.x * 0.5))
         });
-        let across = if self.aboard {
-            direction.x
-        } else {
-            -direction.x
-        };
-        // Moving along the train is a dodge. A diagonal towards the opening also works in a chase.
-        let approaching =
-            across > 0.0 && (direction.y * (door.y - at.y) >= 0.0 || (door.y - at.y).abs() < 0.35);
-        if direction != Vec2::ZERO && !pointed && !approaching {
-            return None;
-        }
-        let x = if self.aboard { 0.7 } else { -0.6 };
-        Some(Crossing::Door(door + Vec2::new(x, 0.5)))
+        let beyond = door + Vec2::X * if self.aboard { 0.7 } else { -0.6 };
+        let way = beyond - at;
+        // Along the train is a dodge. In a chase only straight at the door leads through it.
+        let straight = if is_hunted { 0.8 } else { 0.0 };
+        let is_meant = direction == Vec2::ZERO
+            || direction.x * way.x > 0.0 && direction.dot(way.normalize_or_zero()) > straight;
+        // In the middle of the free tile, clear of anything on either side of the door.
+        (is_meant || pointed).then_some(Crossing::Door(beyond + Vec2::Y * 0.5))
     }
 }
 

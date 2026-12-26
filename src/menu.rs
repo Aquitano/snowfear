@@ -489,7 +489,10 @@ pub fn offer_lessons(
         // For all at the same moment, so that the world only stops once.
         && players
             .iter()
-            .all(|player| player.aboard && player.leap.is_none() && player.placing.is_none())
+            .all(|player| {
+                let is_free = player.leap.is_none() && player.placing.is_none();
+                player.aboard && is_free && !run.is_gone(player.who)
+            })
         && !opening.is_on()
         // The first coal and all that wakes with it come before any page.
         && (run.trips > 0 || run.fire.turns_wheels())
