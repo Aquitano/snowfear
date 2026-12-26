@@ -64,11 +64,7 @@ A game you build yourself never looks for updates.
 
 Run `cargo test --locked properties` to try different supplies, skill levels, routes and key presses without opening a window. Some cases play whole frames with several players. The tests also check shots at the edges of open doors.
 
-For a longer, repeatable run, set the number of cases per test and the random seed.
-
-```sh
-PROPTEST_CASES=512 PROPTEST_RNG_SEED=51226 cargo test --locked properties
-```
+For a longer run that always tries the same cases, use `mise run properties`. Set `PROPTEST_RNG_SEED` to another number to try others.
 
 If a rule fails, `proptest` tries smaller examples and prints one that still fails. It saves the seed under `proptest-regressions/` to try again on the next run.
 
