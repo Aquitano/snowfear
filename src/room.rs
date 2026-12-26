@@ -709,7 +709,7 @@ fn lay_on_the_bench(
         ..table.place.pos(bench)
     };
     let shown = Shown::new(table.car(), When::Inside);
-    let share = share_paid(run, Socket::Job(bench));
+    let share = share_paid(run, Socket::Job(job.recipe));
     let (mut drawn, anchor) = art.sprite(Look::Plan(planned));
     drawn.color = BLUEPRINT;
     commands.spawn((
@@ -722,7 +722,7 @@ fn lay_on_the_bench(
         drawn,
         anchor,
     ));
-    let part = Unfinished(Socket::Job(bench));
+    let part = Unfinished(Socket::Job(job.recipe));
     if share > 0.0 {
         let (done, anchor) = art.lower_part(look, share);
         commands.spawn((

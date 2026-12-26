@@ -1,0 +1,33 @@
+# What `mise run check` does, for every pull request and for main.
+name: check
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  check:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: lint, run: "cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings" }
+          - { name: test, run: "cargo test --locked" }
+    name: ${{ matrix.name }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - run: |
+          rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt
+          rustup default 1.100.1
+      # The game links the sound library that every Linux desktop has, but not this computer.
+      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { key: "${{ matrix.name }}" }
+      - run: ${{ matrix.run }}

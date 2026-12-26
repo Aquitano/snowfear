@@ -250,10 +250,18 @@ impl Person {
 
     /// Puts something into a slot. What was in there goes where it came from.
     pub fn assign(&mut self, item: Item, slot: usize) {
+        let held = self.item();
         let from = self.slots.iter().position(|other| *other == Some(item));
         let old = self.slots[slot].replace(item);
         if let Some(from) = from.filter(|from| *from != slot) {
             self.slots[from] = old;
+        }
+        // Moving the weapon in hand to a free slot takes the hand with it.
+        if self.item().is_none() {
+            self.hand = slot;
+        }
+        if self.item() != held {
+            self.loading = 0.0;
         }
     }
 }
@@ -314,8 +322,8 @@ pub enum Socket {
     Radiator,
     /// The place of something that makes the train better, and which level of it is built there.
     Upgrade(Upgrade, u8),
-    /// What lies on this kind of bench.
-    Job(Kind),
+    /// What the piece was thrown at, even if somebody changes the plan before it lands.
+    Job(Recipe),
 }
 
 /// Told at the end.
@@ -997,9 +1005,11 @@ impl Run {
             }
             Socket::Radiator => (self.next_car()?.room().price, self.radiator_paid),
             Socket::Upgrade(upgrade, level) => self.upgrade_project(upgrade, level)?,
-            Socket::Job(bench) => {
-                let job = self.job(bench)?;
-                (job.recipe.cost(), job.paid)
+            Socket::Job(recipe) => {
+                let job = self
+                    .job(recipe.bench())
+                    .filter(|job| job.recipe == recipe)?;
+                (recipe.cost(), job.paid)
             }
         };
         (cost != paid).then_some((cost, paid))
@@ -1017,7 +1027,7 @@ impl Run {
             },
             Socket::Radiator => &mut self.radiator_paid,
             Socket::Upgrade(upgrade, _) => &mut self.upgrade_paid[upgrade as usize],
-            Socket::Job(bench) => match self.job_mut(bench) {
+            Socket::Job(recipe) => match self.job_mut(recipe.bench()) {
                 Some(job) => &mut job.paid,
                 None => return false,
             },
@@ -1273,7 +1283,7 @@ mod tests {
         let mut run = run();
         (run.wood, run.scrap) = (0, 0);
         run.lay_out(Recipe::Scattergun);
-        run.pay(Socket::Job(Kind::Stand), Loot::Wood);
+        run.pay(Socket::Job(Recipe::Scattergun), Loot::Wood);
         run.finish_recipe(Recipe::Scattergun);
         assert_eq!(run.job(Kind::Stand), None);
         assert_eq!((run.wood, run.goal), (1, None));

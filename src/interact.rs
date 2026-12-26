@@ -28,7 +28,7 @@ use crate::{
     sound::{By, Cue, by},
     station::{self, Works},
     strangers::{Breed, Stranger},
-    train::{Compartment, Cost, Kind, TRAIN_WIDTH},
+    train::{Compartment, Kind, TRAIN_WIDTH},
     turns::Away,
     upgrades::Upgrade,
 };
@@ -184,7 +184,7 @@ impl Prompt {
 
 /// What the hand does with what takes pieces.
 fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
-    let next = next_piece(run, mouth, Cost::default());
+    let next = next_piece(run, mouth, default());
     let Mouth::Socket(socket) = mouth else {
         return match next {
             Ok(Loot::Coal) => {
@@ -199,7 +199,7 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
     };
     let name = match socket {
         Socket::Thing(id) => run.belonging(id).map(|thing| thing.kind.make().name.into()),
-        Socket::Job(bench) => run.job(bench).map(|job| job.recipe.name().to_lowercase()),
+        Socket::Job(recipe) => Some(recipe.name().to_lowercase()),
         Socket::Radiator => Some("radiator".into()),
         Socket::Upgrade(upgrade, level) => Some(upgrade.name(level).into()),
     };
@@ -319,10 +319,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
             }
             Action::Brazier => Some(Prompt::hold(key, "Light it with one coal")),
             Action::Bench => {
-                let job = target.kind.and_then(|bench| Some((run.job(bench)?, bench)));
+                let job = target.kind.and_then(|bench| run.job(bench));
                 let label = match (job, target.kind) {
                     // With its last piece in, it only waits for the bang.
-                    (Some((job, bench)), _) => crate::goal::missing(run, Socket::Job(bench))
+                    (Some(job), _) => crate::goal::missing(run, Socket::Job(job.recipe))
                         .map(|missing| format!("{} needs {missing}", job.recipe.name())),
                     (_, kind) => kind.map(|kind| format!("Work at the {}", kind.make().name)),
                 };
@@ -440,8 +440,8 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
         Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => return None,
         // Without a piece to put in, the key opens the page to choose something else.
         Action::Bench => {
-            let socket = Socket::Job(item?.kind);
-            next_piece(run, Mouth::Socket(socket), Cost::default()).ok()?;
+            let socket = Socket::Job(run.job(item?.kind)?.recipe);
+            next_piece(run, Mouth::Socket(socket), default()).ok()?;
             socket
         }
         _ => return None,

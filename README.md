@@ -60,6 +60,18 @@ mise run play
 
 A game you build yourself never looks for updates.
 
+### Property tests
+
+Run `cargo test --locked properties` to try different supplies, skill levels, routes and key presses without opening a window. Some cases play whole frames with several players. The tests also check shots at the edges of open doors.
+
+For a longer, repeatable run, set the number of cases per test and the random seed.
+
+```sh
+PROPTEST_CASES=512 PROPTEST_RNG_SEED=51226 cargo test --locked properties
+```
+
+If a rule fails, `proptest` tries smaller examples and prints one that still fails. It saves the seed under `proptest-regressions/` to try again on the next run.
+
 ## How it is made
 
 The game is written in Rust with [Bevy](https://bevy.org). When people play together, every computer runs the whole game and sends the others only what its player presses. [docs/coop.md](docs/coop.md) explains what a new rule has to respect because of that.
