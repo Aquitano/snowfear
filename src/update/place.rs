@@ -118,7 +118,7 @@ impl Place {
 /// Whatever short names the way there has.
 fn is_inside(program: &Path, folder: &Path) -> bool {
     let whole = |path: &Path| path.canonicalize().unwrap_or(path.into());
-    whole(program).starts_with(whole(folder))
+    program.starts_with(folder) || whole(program).starts_with(whole(folder))
 }
 
 impl Attempt {
