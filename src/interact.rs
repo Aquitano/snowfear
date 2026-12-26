@@ -20,8 +20,7 @@ use crate::{
     loot::Rich,
     menu::{Menu, MenuKind},
     mouse::Aim,
-    player::{Player, hurt, is_at_the_door},
-    rival::leap_from,
+    player::{Crossing, Player, hurt},
     room::Item,
     run::{Journey, Loot, Run, Socket, Toll},
     salvage::PANEL_WOOD,
@@ -87,6 +86,7 @@ pub enum Action {
 /// What the player is about to use.
 #[derive(Component, Default, Clone)]
 pub struct Target {
+    pub crossing: Option<Crossing>,
     pub entity: Option<Entity>,
     pub action: Option<Action>,
     /// Where it is.
@@ -219,7 +219,7 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
 }
 
 /// What the key for using things does right now, and the others that do something here.
-pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<Prompt> {
+pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
     if player.dazed > 0.0 || player.leap.is_some() {
         return Vec::new();
     }
@@ -352,20 +352,17 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
         },
     };
     let mut prompts: Vec<Prompt> = first.into_iter().collect();
-    if leap_from(run, player.aboard, tile).is_some() {
-        let label = if player.aboard {
-            "Jump over"
-        } else {
-            "Jump back"
+    if let Some(crossing) = target.crossing {
+        let label = match (crossing, player.aboard) {
+            (Crossing::Leap(_), true) => "Jump over",
+            (Crossing::Leap(_), false) => "Jump back",
+            (Crossing::Door(_), true) => "Step outside",
+            (Crossing::Door(_), false) => "Climb aboard",
         };
         prompts.push(Prompt::press(Button::Dash, label));
     }
-    if is_at_the_door(run, tile) {
-        let label = match player.aboard {
-            true => "Step outside",
-            false => "Climb aboard",
-        };
-        prompts.push(Prompt::press(Button::Dash, label));
+    if player.aboard && run.is_docked() && run.whistle == 0.0 && run.waits_for_mate() {
+        prompts.push(Prompt::press(Button::Whistle, "Whistle for the others"));
     }
     let wood = match target.action {
         Some(Action::Panelling) => Some(("boards", PANEL_WOOD)),
@@ -491,6 +488,11 @@ pub fn pick_target(
     let is_at_work = key.held && !key.just;
     let is_able =
         !menu.is_open() && !opening.is_on() && player.placing.is_none() && player.leap.is_none();
+    target.crossing = if !menu.is_open() && !opening.is_on() {
+        player.crossing(&run, &ground, &controls, pos.tile)
+    } else {
+        None
+    };
     // No page while somebody is after one.
     let is_hunted = strangers.iter().any(|(other, at)| {
         other.is_hunting()

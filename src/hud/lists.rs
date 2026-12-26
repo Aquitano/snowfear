@@ -63,6 +63,7 @@ const KEYS: [&[(&[&str], &str)]; 2] = [
         (&[RIGHT], "Strike with the bar"),
         (&["SPACE"], "Dash, in and out"),
         (&["1", "2", "3"], "Weapons"),
+        (&["H"], "Whistle at a stop"),
     ],
     &[
         (&["Q"], "Build, or move"),
