@@ -3,12 +3,10 @@
 
 use std::{collections::HashMap, sync::LazyLock};
 
-use bevy::prelude::*;
-
 use super::{
-    Look, all_models, arsenal, halts, hull, models, paint_snow, paint_track,
+    Look, all_models, arsenal, halts, hull, models, paint_flat,
     raster::{Model, Seen, Shell},
-    spots, tunnel, wilds,
+    tunnel, wilds,
 };
 use crate::{
     art::WallKind,
@@ -21,18 +19,13 @@ static MODELS: LazyLock<HashMap<Look, Model>> =
 
 /// Nothing for what is no thing of its own, like smoke and people.
 pub fn shell_of(look: Look) -> Option<Shell> {
-    let flat = |(picture, origin): (Image, Vec2)| Shell::flat(&picture, origin);
-    Some(match look {
-        Look::Snowfield(land, kind) => flat(paint_snow(Seen::FromAbove, land, kind)),
-        Look::Track => flat(paint_track(Seen::FromAbove)),
-        Look::Platform => flat(stops::paint_platform(Seen::FromAbove)),
-        Look::StopGround(stop) => flat(stops::paint_ground(Seen::FromAbove, stop)),
-        Look::RoofPiece(piece) => flat(crate::station::paint_roof(Seen::FromAbove, piece)),
-        Look::IceCrack(stage) => flat(spots::ice_crack(Seen::FromAbove, stage)),
-        Look::IceHole => flat(spots::ice_hole(Seen::FromAbove)),
-        Look::Plan(planned) => return shell_of(planned.look()),
-        _ => return whole(look).or_else(|| Some(MODELS.get(&look)?.shell())),
-    })
+    if let Look::Plan(planned) = look {
+        return shell_of(planned.look());
+    }
+    if let Some((picture, origin)) = paint_flat(Seen::FromAbove, look) {
+        return Some(Shell::flat(&picture, origin));
+    }
+    whole(look).or_else(|| Some(MODELS.get(&look)?.shell()))
 }
 
 /// What the flat pictures leave out.
