@@ -605,9 +605,9 @@ fn helps(run: &Run) -> bool {
 
 fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     use KeyCode::*;
-    const KEYS: [KeyCode; 26] = [
+    const KEYS: [KeyCode; 27] = [
         KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, KeyE, KeyE,
-        KeyE, KeyQ, Enter, Space, KeyF, Tab, KeyR, Digit1, Digit2, Digit3, Escape,
+        KeyE, KeyQ, Enter, Space, KeyF, Tab, KeyR, KeyH, Digit1, Digit2, Digit3, Escape,
     ];
     const BUTTONS: [MouseButton; 4] = [
         MouseButton::Left,
