@@ -10,6 +10,7 @@ use crate::{
         WIRE_PIECES, raster::noise,
     },
     effects::Particle,
+    fire::Notch,
     iso::{Layer, Nudge, Pos},
     journey::{Motion, TUNNEL_LENGTH},
     room::{Shown, When},
@@ -18,6 +19,7 @@ use crate::{
     things::{
         Thing, coal_bridge, container, lit_window, lonely_light, numbered_block, portal, tunnel,
     },
+    upgrades::Upgrade,
     view::{Focus, Glow},
 };
 
@@ -585,13 +587,18 @@ pub fn smoke(
     if *next <= 0.0 && heat > 0.0 {
         *next = if motion.speed > 1.0 { 0.12 } else { 0.3 };
         let look = Look::Puff(((time.elapsed_secs() * 7.0) as u32 % 3) as u8);
+        // Better wheels throw it further back.
+        let further = match run.fire.notch {
+            Notch::Full => 1.0 + 0.5 * f32::from(run.level_of(Upgrade::Wheels)),
+            _ => 1.0,
+        };
         let mut puff = |at: Pos, layer: Layer, size: f32| {
             let puff = Smoke {
                 heat: heat.min(1.0),
                 size,
             };
             let particle = Particle {
-                drift: Vec2::new(-0.4, 0.4 + motion.speed * 0.7),
+                drift: Vec2::new(-0.4, 0.4 + motion.speed * 0.7 * further),
                 rise: 24.0,
                 gravity: 8.0,
                 left: STEAM_SECONDS,

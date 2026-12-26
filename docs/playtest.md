@@ -69,6 +69,21 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 
 What each thing costs is in `src/train.rs` and `src/learn.rs`. What each creature takes is in `src/strangers.rs`.
 
+## What makes the train better
+
+Three places on the train take wood and scrap like a radiator does, each of them twice. What comes next is drawn there in blue and grows from below with every piece, out of the bag and the stores of everybody. With the last one all of it finds its place along the train, one piece after the other.
+
+| | Where | First | Then |
+| --- | --- | --- | --- |
+| Wheels | The driving wheels of the engine, from the platform, only while the train stands | 6 wood, 14 scrap: full drives at 2.2 | 8 wood, 24 scrap: at 2.5 |
+| Bars and plates | The third window of the living car | 6 wood, 8 scrap: a window holds 7 knocks and not 4, about 2.5 s more | 4 wood, 16 scrap: a machine breaks after 5 blows and not 3, a blow against the stove costs 5 s of fire and not 9 |
+| Shelves | The window beside the crate at the door, then the second window of the Infirmary, once that is won | 8 wood, 2 scrap: a board under each window of the living car | 12 wood, 4 scrap: the same in every car that is won |
+
+- Low and normal drive as before, and it burns what it burns. A ride at full takes 23, 21 and 20 s.
+- The wheels take a piece every 0.4 s, because it is work in the cold. The other two get faster like a blueprint.
+- A board holds one small thing that was found: radio, cactus, lantern, boots, toy train, tinned pears. It counts as on the floor, and the tile under it stays free.
+- Bars bend with the knocks. They do nothing for a won car that is cold: there they still come in at once.
+
 ## Visitors
 
 Whoever stays at a stop gets visitors, at the first one too. The clock runs from the moment the train stands, aboard and outside, and stops only for the pause page and the cards.

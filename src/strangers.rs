@@ -312,10 +312,9 @@ const RUSHES: f32 = 8.0;
 const LEAP_SECONDS: f32 = 0.5;
 const WRECKS_IN: f32 = 7.0;
 /// The share of those who jump over that go for the train and not for the player, the seconds between
-/// two of their blows, and the fire that goes out of the stove with each of them.
+/// two of their blows.
 const RAIDS: f32 = 0.75;
 const RAID_BLOW: f32 = 0.7;
-const FIRE_LOST: f32 = 9.0;
 /// How much faster they run on their own deck, and what is left of their warning before the jump.
 const STORMS: f32 = 1.7;
 const JUMPS_AFTER: f32 = 0.5;
@@ -666,7 +665,7 @@ fn out_of_the_floods(ground: &Ground, lights: &[(Pos, f32)], from: Vec2) -> Opti
     ground.next_step(from, out, false)
 }
 
-/// One blow against something in the train. Three of them break a machine, and each one against the stove
+/// One blow against something in the train. A few of them break a machine, and each one against the stove
 /// tears a part of the fire out.
 fn take_apart(
     commands: &mut Commands,
@@ -685,7 +684,7 @@ fn take_apart(
     effects.jolt(2.5);
     sounds(Cue::HitsIron);
     if thing.kind == Kind::Stove {
-        run.fire.fuel = (run.fire.fuel - FIRE_LOST).max(0.0);
+        run.fire.fuel = (run.fire.fuel - run.fire_lost_to_a_blow()).max(0.0);
         sounds(Cue::FireFlares);
         spray(
             commands,

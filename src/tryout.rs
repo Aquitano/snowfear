@@ -24,6 +24,7 @@ use crate::{
     stops::{AtStop, Stop},
     strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
     train::car_start,
+    upgrades::Upgrade,
 };
 
 pub const IS_IN: bool = cfg!(any(test, feature = "debug"));
@@ -37,6 +38,7 @@ pub enum Try {
     Unhurt,
     Arms,
     NextCar,
+    Upgrade(Upgrade),
     Lesson,
     Stop(Stop),
     Further,
@@ -69,6 +71,9 @@ impl Try {
             Try::Unhurt => "Nothing hurts me",
             Try::Arms => "All weapons and gear",
             Try::NextCar => "Win the next car",
+            Try::Upgrade(Upgrade::Wheels) => "Better wheels",
+            Try::Upgrade(Upgrade::Armour) => "Bars, then plates",
+            Try::Upgrade(Upgrade::Shelves) => "More shelves",
             Try::Lesson => "Learn something",
             Try::Stop(stop) => stop.name(),
             Try::Further => "Five stops further on",
@@ -292,6 +297,14 @@ pub fn try_out(
                     say.write(Say::new("All cars are yours."));
                 }
             }
+            Try::Upgrade(upgrade) => match run.next_level(upgrade) {
+                Some(socket) => {
+                    finished.write(Finished(socket));
+                }
+                None => {
+                    say.write(Say::new("There is nothing left to build there."));
+                }
+            },
             Try::Lesson => run.win_lesson(),
             Try::Further => {
                 run.trips += 5;

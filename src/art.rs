@@ -14,6 +14,7 @@ pub mod raster;
 mod spots;
 mod station;
 mod tunnel;
+pub mod upgrades;
 mod wilds;
 
 use std::collections::HashMap;
@@ -29,6 +30,7 @@ use crate::{
     run::Run,
     stops::{self, Stop, paint_ground},
     train::{Compartment, FIXTURES, FOUND, FURNITURE, Kind},
+    upgrades::{LEVELS, Upgrade},
     wardrobe::Skin,
 };
 use creatures::{Creature, Guise};
@@ -255,6 +257,24 @@ pub enum Look {
     /// Cold iron, and the same with the heat in it.
     Radiator,
     HotRadiator,
+    /// The driving wheels of the engine, how good they are and how far round.
+    Wheels {
+        level: u8,
+        turn: u8,
+    },
+    /// Before a window seen from inside, bent this far, and the sheet over them.
+    Bars(u8),
+    Plates,
+    /// The same on a whole car seen from outside.
+    HullBars,
+    HullPlates,
+    /// The board under a window.
+    Shelf,
+    /// Iron around the foot of a machine of this size.
+    Guard {
+        size: [u8; 2],
+        is_a_stove: bool,
+    },
     Sickbed,
     Trolley,
     Cabinet,
@@ -294,6 +314,8 @@ pub enum Planned {
     Thing(Kind),
     Gun(Gun),
     Fitting(Fitting),
+    /// Something for the train itself, and which level of it.
+    Upgrade(Upgrade, u8),
     Part,
 }
 
@@ -314,6 +336,9 @@ impl Planned {
             .into_iter()
             .chain(Gun::ALL.map(Planned::Gun))
             .chain(Fitting::ALL.map(Planned::Fitting))
+            .chain(Upgrade::ALL.into_iter().flat_map(|upgrade| {
+                (1..=LEVELS).map(move |level| Planned::Upgrade(upgrade, level))
+            }))
             .chain([Planned::Part])
     }
 
@@ -323,6 +348,10 @@ impl Planned {
             Planned::Thing(kind) => kind.make().look,
             Planned::Gun(gun) => Look::Gun(gun),
             Planned::Fitting(part) => Look::Fitting(part),
+            Planned::Upgrade(Upgrade::Wheels, level) => Look::Wheels { level, turn: 0 },
+            Planned::Upgrade(Upgrade::Armour, 1) => Look::Bars(0),
+            Planned::Upgrade(Upgrade::Armour, _) => Look::Plates,
+            Planned::Upgrade(Upgrade::Shelves, _) => Look::Shelf,
             Planned::Part => Look::Part,
         }
     }
@@ -654,6 +683,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::CoalCrate, cars::coal_crate()),
         (Look::IceMound, cars::ice_mound()),
     ]);
+    models.extend(all_upgrades());
     for number in 1..=intro::CARS as u8 {
         for lit in [false, true] {
             models.push((
@@ -733,6 +763,43 @@ fn all_models() -> Vec<(Look, Model)> {
     models
 }
 
+fn all_upgrades() -> impl Iterator<Item = (Look, Model)> {
+    let wheels = (0..=LEVELS).flat_map(|level| {
+        (0..upgrades::TURNS).map(move |turn| {
+            let look = Look::Wheels { level, turn };
+            (look, upgrades::wheels(level, turn))
+        })
+    });
+    let bars = (0..=upgrades::BENDS).map(|bend| (Look::Bars(bend), upgrades::bars(bend)));
+    let guard = |size: [u8; 2], is_a_stove| {
+        let model = upgrades::guard(IVec2::from(size.map(i32::from)), is_a_stove);
+        (Look::Guard { size, is_a_stove }, model)
+    };
+    let guards = [[1, 1], [1, 2], [2, 1], [2, 2]].map(|size| guard(size, false));
+    wheels.chain(bars).chain(guards).chain([
+        guard([2, 1], true),
+        (Look::Plates, upgrades::plate()),
+        (Look::HullBars, upgrades::hull_bars()),
+        (Look::HullPlates, upgrades::hull_plates()),
+        (Look::Shelf, upgrades::shelf()),
+    ])
+}
+
+/// Too thin or too flat against something else to stand in the light, and some of it moves, which would
+/// draw the map of the shadows anew each time.
+fn casts_nothing(look: Look) -> bool {
+    matches!(
+        look,
+        Look::Wheels { .. }
+            | Look::Bars(_)
+            | Look::Plates
+            | Look::HullBars
+            | Look::HullPlates
+            | Look::Shelf
+            | Look::Guard { .. }
+    )
+}
+
 /// Everything that can be under ice, and whether it is a thing of its own and not a part of the room.
 fn all_that_rimes() -> impl Iterator<Item = (Look, bool)> {
     let rooms = Compartment::ALL.map(Look::CarShell).into_iter().chain([
@@ -762,6 +829,9 @@ fn all_that_rimes() -> impl Iterator<Item = (Look, bool)> {
             Look::CoreCase,
             Look::CoalCrate,
             Look::HotRadiator,
+            Look::Bars(0),
+            Look::Plates,
+            Look::Shelf,
             creatures::FROZEN,
         ]);
     rooms
@@ -895,6 +965,9 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
     };
     for (look, model) in all_models() {
         let id = add(look, model.draw());
+        if casts_nothing(look) {
+            continue;
+        }
         // The cut that shows the inside of the train is not there for the light.
         let walls = match look {
             Look::CarShell(_) | Look::ClosedCar { .. } => car_walls(),

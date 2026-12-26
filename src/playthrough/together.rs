@@ -11,6 +11,7 @@ use crate::{
     choices::Choice,
     controls::Deeds,
     effects::{Effects, Say},
+    feed::{Flying, Lands, Mouth},
     fire::Fire,
     furnish::{Placing, What},
     interact::Action,
@@ -27,13 +28,14 @@ use crate::{
     player::Player,
     rider::OnBack,
     rival::{Phase, Rival},
-    run::{Ending, Journey, Loot, Run, SEATS, Screen},
+    run::{Ending, Journey, Loot, Run, SEATS, Screen, Socket},
     station::PIT_AT,
     steps::Picture,
     stops::{MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
     turns::{Away, Others},
+    upgrades::Upgrade,
     visitors::Near,
     wardrobe::Skin,
 };
@@ -495,6 +497,18 @@ fn hurry(
                 pos.tile = fire.tile + Vec2::X * 1.2;
             }
         }
+        // Two of them build better wheels, with what suddenly lies in the stores.
+        (Journey::Docked(_), _) if stays.0 == 60 * 8 => {
+            (run.wood, run.scrap) = (run.wood.max(40), run.scrap.max(40));
+            for (mut player, mut pos) in &mut players {
+                if player.who < 2 {
+                    (player.aboard, player.leap, player.placing) = (false, None, None);
+                    *pos = Pos::new(5.4, -3.2 + player.who as f32, 0.0);
+                }
+            }
+            menu.kind = None;
+            others.all().for_each(|place| place.menu.kind = None);
+        }
         (Journey::Docked(_), _) if stays.0 > 60 * 14 => {
             for (mut player, mut pos) in &mut players {
                 (player.aboard, player.leap) = (true, None);
@@ -524,6 +538,34 @@ fn hurry(
         _ => {}
     }
     stays.0 = if was_docked { stays.0 + 1 } else { 0 };
+}
+
+/// Who has thrown something into the upgrade that is being built.
+#[derive(Resource, Default)]
+struct Payers {
+    who: Vec<usize>,
+    /// How far everything is built.
+    levels: u8,
+    /// Upgrades that more than one of them has paid for.
+    shared: usize,
+}
+
+fn count_payers(run: Res<Run>, flying: Query<&Flying>, mut payers: ResMut<Payers>) {
+    let levels = run.upgrade_level.iter().sum();
+    let before = std::mem::replace(&mut payers.levels, levels);
+    if levels > before && payers.who.len() > 1 {
+        payers.shared += 1;
+    }
+    if levels != before {
+        payers.who.clear();
+    }
+    for piece in &flying {
+        if let Lands::In(Mouth::Socket(Socket::Upgrade(..))) = piece.lands
+            && let Some(who) = piece.by.filter(|who| !payers.who.contains(who))
+        {
+            payers.who.push(who);
+        }
+    }
 }
 
 fn lies(run: &Run, who: usize) -> bool {
@@ -560,6 +602,22 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
         match rng.usize(..200) {
             0 => keys.release_all(),
             _ => keys.press(KeyCode::KeyE),
+        }
+        return;
+    }
+    // Whoever stands at the wheels works on them most of the time.
+    let run = world.resource::<Run>();
+    let wheels = Upgrade::Wheels.place(1);
+    let is_there = !own.player.aboard && own.tile.distance(wheels.tile) < 1.6;
+    if is_there && run.can_reach_the_wheels() && run.next_level(Upgrade::Wheels).is_some() {
+        world.insert_resource(Cursor::at(project(wheels.tile, 9.0)));
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        match rng.usize(..60) {
+            0 => keys.release_all(),
+            1..30 => {
+                keys.press(KeyCode::KeyE);
+            }
+            _ => {}
         }
         return;
     }
@@ -602,7 +660,8 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
 fn random_computer(frame: u64) -> App {
     let mut app = computer(Duration::from_micros(frame));
     app.init_resource::<Stays>()
-        .add_systems(Picture, hurry)
+        .init_resource::<Payers>()
+        .add_systems(Picture, (hurry, count_payers))
         .add_systems(PostUpdate, draw);
     app
 }
@@ -631,6 +690,8 @@ fn one_has_played_alone(count: usize, seed: u64) -> Vec<App> {
 /// What has happened while the two played.
 #[derive(Default, Debug)]
 struct Seen {
+    /// Upgrades that more than one of them has paid for.
+    shared: usize,
     falls: usize,
     rescues: usize,
     tunnels: usize,
@@ -730,6 +791,7 @@ impl Random {
             self.seen.count(self.before, now);
             self.before = now;
         }
+        self.seen.shared = self.group.computers[0].world().resource::<Payers>().shared;
     }
 
     /// How many steps all of so many have compared.
@@ -791,6 +853,7 @@ fn two_computers_stay_in_the_same_world() {
         sum(|it| it.visits),
         sum(|it| it.swallowed),
         sum(|it| it.ridden),
+        sum(|it| it.shared),
         // The first one is no new one.
         sum(|it| it.rounds.saturating_sub(1)),
     ];
@@ -865,6 +928,7 @@ fn three_and_four_stay_in_the_same_world_as_well() {
         sum(|it| it.rests),
         sum(|it| it.swallowed),
         sum(|it| it.ridden),
+        sum(|it| it.shared),
     ];
     // Other games than the usual ones need not have everything in them.
     let is_usual = first_seed() == 0;

@@ -65,6 +65,7 @@ mod traces;
 mod train;
 mod tryout;
 mod turns;
+mod upgrades;
 mod view;
 mod visitors;
 mod volume;
@@ -389,7 +390,16 @@ fn lay_out_steps(app: &mut App) {
             (
                 journey::travel.run_if(not(in_state(Screen::Over))),
                 (ride::feel_the_rails, throat::show_the_lamp).chain(),
-                (room::arrange_belongings, feed::take_the_blow).chain(),
+                (
+                    room::arrange_belongings,
+                    upgrades::mount,
+                    upgrades::fill,
+                    upgrades::turn_the_wheels,
+                    upgrades::bend_the_bars,
+                    upgrades::guard_the_machines,
+                    feed::take_the_blow,
+                )
+                    .chain(),
                 room::swing_lamps,
                 (
                     room::glow_with_the_fire,

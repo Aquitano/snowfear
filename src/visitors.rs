@@ -285,7 +285,7 @@ pub fn come(
                         &mut commands,
                         &art,
                         &creatures,
-                        Face::climbs(breed, y, is_first),
+                        Face::climbs(breed, y, is_first, run.knocks_until_it_breaks()),
                     );
                 } else if let Some(tile) = take_one(&mut run, &mut hidden) {
                     let other = new_stranger(breed, false).visits(Visit::Comes);
