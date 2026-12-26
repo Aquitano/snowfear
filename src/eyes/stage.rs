@@ -30,6 +30,7 @@ use crate::{
     effects::Cloud,
     feed::Flying,
     furnish::Ghost,
+    ground::Ground,
     iso::{Layer, Nudge, Pos},
     loot::{Drop, Rich, Trembles},
     mouse::Marked,
@@ -39,8 +40,10 @@ use crate::{
     room::{Shown, When},
     run::Run,
     snow::Flake,
+    spots::is_in_the_pit,
     station::Roof,
     steps::Clock,
+    stops::Stop,
     strangers::Stranger,
     train::car_at,
     view::{Mood, Outlook, STAGE},
@@ -639,7 +642,7 @@ const TO_THE_EYES: f32 = 13.0;
 pub(super) fn set_up(
     clock: Res<Clock>,
     own: Res<Own>,
-    (outlook, mood, run): (Res<Outlook>, Res<Mood>, Res<Run>),
+    (outlook, mood, run, ground): (Res<Outlook>, Res<Mood>, Res<Run>, Res<Ground>),
     ride: Res<Ride>,
     marked: Res<Marked>,
     (gaze, mut bursts, camera): (
@@ -847,6 +850,11 @@ pub(super) fn set_up(
                     continue;
                 };
                 let roofs = Look::Roofs(stop);
+                // From outside the hill lies over it, and is lower at its foot.
+                if stop == Stop::Pit && !is_in_the_pit(&own, &ground) {
+                    is_set_up &= !stage.want(roofs);
+                    continue;
+                }
                 if let Some(solid) = stage.solid_of(roofs, false) {
                     copies.show(&mut hands, (entity, 1), solid, place, coat);
                 } else {
