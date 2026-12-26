@@ -162,6 +162,8 @@ pub struct Vanishes {
 
 /// Seconds in which it gets thinner.
 const THINS_FOR: f32 = 2.5;
+/// And the steps of it.
+const THINS_IN: f32 = 10.0;
 
 impl Vanishes {
     pub fn after(seconds: f32) -> Self {
@@ -363,8 +365,13 @@ pub fn vanish(
         if fades.left <= 0.0 {
             commands.entity(entity).try_despawn();
         } else if fades.left < THINS_FOR {
-            let alpha = fades.alpha * fades.left / THINS_FOR;
-            sprite.color.set_alpha(alpha);
+            // In steps, because each new alpha is a new material for the graphics card. All that lies
+            // there then shares a few of them.
+            let share = (fades.left / THINS_FOR * THINS_IN).ceil() / THINS_IN;
+            let alpha = fades.alpha * share;
+            if sprite.color.alpha() != alpha {
+                sprite.color.set_alpha(alpha);
+            }
         }
     }
 }
