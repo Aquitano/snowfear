@@ -18,7 +18,7 @@ use crate::{
 };
 
 pub const MAX_LAMPS: usize = 24;
-pub const MAX_FIGURES: usize = 6;
+pub const MAX_FIGURES: usize = 12;
 /// A pool of light reaches this much farther across the canvas than over the ground.
 const CANVAS_PER_PIXEL: f32 = std::f32::consts::SQRT_2;
 
