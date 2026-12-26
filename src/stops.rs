@@ -3,11 +3,14 @@
 
 use std::sync::LazyLock;
 
-use bevy::{platform::collections::HashSet, prelude::*};
+use bevy::{
+    platform::collections::{HashMap, HashSet},
+    prelude::*,
+};
 
 use crate::{
     art::{
-        Art, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, TREES, WallKind,
+        Art, BANKS, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, TREES, WallKind,
         palette::*,
         raster::{self, DIGITS, tone},
     },
@@ -725,6 +728,43 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
     things
 }
 
+/// Snow pushed up all around the ground of a stop, so that one sees where it ends. Where rock or a house
+/// ends it, there is none, and where only the platform goes on, blocks of concrete mark its side.
+fn banks(stop: Stop) -> Vec<Thing> {
+    const CLEAR_OF_THE_TRAIN: f32 = 6.0;
+    let map = Map::of(stop);
+    let land = bounds(stop);
+    let is_land = |cell: IVec2| land.contains(cell) || PLATFORM.contains(cell);
+    let mut banks = Vec::new();
+    for y in land.min.y..=land.max.y.max(PLATFORM.max.y) {
+        for x in land.min.x..=land.max.x {
+            let cell = IVec2::new(x, y);
+            let on_map = cell - MAP_CORNER;
+            let is_wall = matches!(map.at(on_map.x, on_map.y), b'#' | b'X');
+            if !is_land(cell) || is_wall {
+                continue;
+            }
+            for out in [IVec2::NEG_Y, IVec2::X, IVec2::Y] {
+                let along_x = out.y != 0;
+                let place = if along_x { x } else { y };
+                let is_beside_the_platform = !along_x && !land.contains(cell);
+                if is_land(cell + out) || is_beside_the_platform || place % 2 != 0 {
+                    continue;
+                }
+                let way = out.as_vec2();
+                let mut at = cell.as_vec2() + 0.5 + way * 1.05 + way.yx().abs() * 0.5;
+                // The first one would lie on the rail.
+                if along_x {
+                    at.x = at.x.max(CLEAR_OF_THE_TRAIN);
+                }
+                let kind = (raster::noise(x * 5 + out.y, y * 3) * f32::from(BANKS)) as u8;
+                banks.push(Thing::new(Look::Bank { along_x, kind }, at.x, at.y));
+            }
+        }
+    }
+    banks
+}
+
 /// Follows the scenery while the train brakes and pulls away.
 #[derive(Component)]
 pub struct AtStop;
@@ -1276,6 +1316,68 @@ fn footprint(cell: IVec2, symbol: u8) -> Vec<IVec2> {
     tiles
 }
 
+/// Half of what a thing covers on the ground, in pixels, where that is clearly less than its tiles.
+fn half_of(symbol: u8) -> Option<Vec2> {
+    let (x, y) = match symbol {
+        b'a' => (3.5, 3.5),
+        b'T' | b'L' => (4.0, 4.0),
+        b'h' => (5.5, 5.5),
+        b'I' => (7.0, 7.0),
+        b'B' => (6.0, 8.0),
+        b'S' | b'F' => (4.0, 21.0),
+        b'C' => (20.0, 40.0),
+        b'H' | b'Z' => (21.0, 21.0),
+        b'G' => (36.0, 22.0),
+        _ => return None,
+    };
+    Some(Vec2::new(x, y))
+}
+
+/// What stands on the blocked tiles of a stop, for everything that does not fill them. The middle of
+/// somebody who leans on a wall still stays out of its tile, because shots and eyes go by whole tiles.
+pub fn slim(stop: Stop) -> HashMap<IVec2, Vec<Rect>> {
+    let map = Map::of(stop);
+    // Rock and boards are thicker than any masonry.
+    let wall = if stop.ruin() == Ruin::Gallery {
+        0.4
+    } else {
+        0.25
+    };
+    let mut slim = HashMap::default();
+    for (cell, symbol) in map.cells() {
+        let own = MAP_CORNER + cell;
+        let middle = own.as_vec2() + 0.5;
+        if symbol == b'#' {
+            let goes_on =
+                |way: IVec2| matches!(map.at(cell.x + way.x, cell.y + way.y), b'#' | b'J');
+            let reach = |way: IVec2| if goes_on(way) { 0.5 } else { wall };
+            let along_x = Rect::new(
+                middle.x - reach(IVec2::NEG_X),
+                middle.y - wall,
+                middle.x + reach(IVec2::X),
+                middle.y + wall,
+            );
+            let along_y = Rect::new(
+                middle.x - wall,
+                middle.y - reach(IVec2::NEG_Y),
+                middle.x + wall,
+                middle.y + reach(IVec2::Y),
+            );
+            slim.insert(own, vec![along_x, along_y]);
+            continue;
+        }
+        let Some(half) = half_of(symbol) else {
+            continue;
+        };
+        let whole = Rect::from_center_half_size(middle, half / 16.0);
+        for tile in footprint(own, symbol) {
+            let part = whole.intersect(Rect::from_corners(tile.as_vec2(), tile.as_vec2() + 1.0));
+            slim.insert(tile, if part.is_empty() { vec![] } else { vec![part] });
+        }
+    }
+    slim
+}
+
 /// Builds the stop and returns the tiles nobody can walk on, and those that stop a bullet.
 pub fn spawn_stop(
     commands: &mut Commands,
@@ -1316,7 +1418,7 @@ pub fn spawn_stop(
     let rear = (map.rows.len() as i32 + 2..PLATFORM_LENGTH)
         .step_by(5)
         .map(|row| Thing::new(Look::Barriers, corner.x + 2.8, corner.y + row as f32));
-    for thing in scene.into_iter().chain(rear) {
+    for thing in scene.into_iter().chain(rear).chain(banks(stop)) {
         let mut entity = commands.spawn((
             AtStop,
             shifted(thing.at.tile, thing.at.height),
@@ -1701,6 +1803,78 @@ mod tests {
                 let is_closed = |symbol: u8| b"T#IX".contains(&symbol);
                 let mut there = map.cells().filter(|(other, _)| *other == cell);
                 assert!(!there.any(|(_, it)| is_closed(it)), "{stop:?} at {cell}");
+            }
+        }
+    }
+
+    /// Whoever leans on a wall can still be seen and hit, because their middle stays out of its tile.
+    #[test]
+    fn nobody_gets_into_a_wall_or_through_it() {
+        for stop in Stop::ALL {
+            let map = Map::of(stop);
+            let blocked: HashSet<IVec2> = map
+                .cells()
+                .flat_map(|(cell, symbol)| footprint(MAP_CORNER + cell, symbol))
+                .collect();
+            let ground = Ground {
+                outside_blocked: blocked.clone(),
+                slim: slim(stop),
+                stop: Some(stop),
+                ..default()
+            };
+            let walls = map.cells().filter(|(_, symbol)| *symbol == b'#');
+            let walls: HashSet<IVec2> = walls.map(|(cell, _)| MAP_CORNER + cell).collect();
+            let open = |cell: &IVec2| ground.is_open(*cell, false);
+            for wall in &walls {
+                for way in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+                    let from = *wall - way;
+                    if !open(&from) {
+                        continue;
+                    }
+                    for aside in [-0.2, 0.0, 0.2] {
+                        let step = way.as_vec2() * 0.0625;
+                        let from = from.as_vec2() + 0.5 + way.as_vec2().yx() * aside;
+                        let end = (0..60).fold(from, |at, _| ground.slide(at, step, false));
+                        let cell = end.floor().as_ivec2();
+                        assert!(!walls.contains(&cell), "{stop:?} {from} to {end}");
+                    }
+                }
+            }
+        }
+    }
+
+    /// The wall is thinner than its tile, so whoever leans on it is close to what is behind it.
+    #[test]
+    fn nobody_takes_anything_through_a_wall() {
+        for stop in Stop::ALL {
+            let map = Map::of(stop);
+            let walls = map.cells().filter(|(_, symbol)| *symbol == b'#');
+            let walls: HashSet<IVec2> = walls.map(|(cell, _)| MAP_CORNER + cell).collect();
+            let blocked = map
+                .cells()
+                .flat_map(|(cell, symbol)| footprint(MAP_CORNER + cell, symbol));
+            let ground = Ground {
+                outside_blocked: blocked.collect(),
+                cover: walls.clone(),
+                slim: slim(stop),
+                stop: Some(stop),
+                ..default()
+            };
+            for wall in &walls {
+                for way in [IVec2::X, IVec2::NEG_X, IVec2::Y, IVec2::NEG_Y] {
+                    let (from, behind) = (*wall - way, *wall + way);
+                    if !ground.is_open(from, false) || walls.contains(&behind) {
+                        continue;
+                    }
+                    let step = way.as_vec2() * 0.01;
+                    let from = from.as_vec2() + 0.5;
+                    let leans = (0..100).fold(from, |at, _| ground.slide(at, step, false));
+                    let thing = behind.as_vec2() + 0.5;
+                    assert!(
+                        ground.is_walled_off(leans, thing),
+                        "{stop:?} {leans} {thing}"
+                    );
+                }
             }
         }
     }

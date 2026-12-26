@@ -23,7 +23,7 @@ use crate::{
     sky::{Sky, daylight},
     sound::{By, Cue, by},
     station, steps,
-    stops::{AtStop, SHOWS_FLARES_AT, Stop, ice_of, indoors, spawn_stop},
+    stops::{AtStop, SHOWS_FLARES_AT, Stop, ice_of, indoors, slim, spawn_stop},
     strangers::Stranger,
     train::{CAR_PITCH, CARS, nearest_door},
     turns::Others,
@@ -204,6 +204,7 @@ pub fn travel(
                 ground.ice = ice_of(to);
                 let (blocked, cover) = spawn_stop(&mut commands, &art, &mut run, to, -ahead);
                 (ground.outside_blocked, ground.cover) = (blocked, cover);
+                ground.slim = slim(to);
                 ground.stop = Some(to);
                 ground.doors.clear();
                 if to == Stop::Station {

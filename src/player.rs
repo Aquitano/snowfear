@@ -319,7 +319,7 @@ pub fn walk(
     let slowed = if player.swing > 0.0 { 0.6 } else { 1.0 };
     let before = pos.tile;
     let step = direction * run.walking_speed() * slowed * dt;
-    pos.tile = ground.slide(pos.tile, step, player.aboard);
+    pos.tile = ground.walk(pos.tile, step, player.aboard);
     let moved = pos.tile.distance(before);
     player.stride = if moved > 0.0 {
         player.stride + moved

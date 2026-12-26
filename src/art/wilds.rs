@@ -169,6 +169,28 @@ pub fn drift(large: bool) -> Model {
         )
 }
 
+/// How many different pieces of a bank there are.
+pub const BANKS: u8 = 3;
+
+/// Snow that a plough has pushed to the side, two tiles of it. Nobody gets over it.
+pub fn bank(along_x: bool, kind: u8) -> Model {
+    let mut rng = fastrand::Rng::with_seed(u64::from(kind) * 7 + 3);
+    let mut model = Model::new();
+    for index in 0..5 {
+        let along = -16.0 + index as f32 * 8.0 + rng.f32() * 3.0;
+        let aside = rng.f32() * 5.0 - 2.5;
+        let (long, wide) = (8.0 + rng.f32() * 4.0, 6.0 + rng.f32() * 3.0);
+        let high = 9.0 + rng.f32() * 6.0;
+        let turned = |along: f32, aside: f32| match along_x {
+            true => (along, aside),
+            false => (aside, along),
+        };
+        let ((x, y), (wide_x, wide_y)) = (turned(along, aside), turned(long, wide));
+        model = model.ellipsoid([x, y, -2.0], [wide_x, wide_y, high], DRIFTED);
+    }
+    model
+}
+
 /// Broken concrete with the steel still in it.
 pub fn rubble() -> Model {
     let slab = plain(STONE).grimy(0.9).snowed(0.5);
