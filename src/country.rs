@@ -75,18 +75,6 @@ pub fn sift(yields: &mut Vec<Loot>, tile: Vec2, trips: u32) {
     }
 }
 
-/// There is a quarter more of everything for the third player, and another one for the fourth. What is
-/// less than a piece is `owed`, and lies in the next heap.
-pub fn share_out(yields: &mut Vec<Loot>, players: usize, owed: &mut usize) {
-    const PARTS: usize = 4;
-    let Some(first) = yields.first().copied() else {
-        return;
-    };
-    *owed += yields.len() * players.saturating_sub(2);
-    yields.extend(vec![first; *owed / PARTS]);
-    *owed %= PARTS;
-}
-
 impl Run {
     /// The gun whose drawing has to turn up at this stop. The others come with the cars of the train.
     pub fn drawing_due(&self) -> Option<Recipe> {

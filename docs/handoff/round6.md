@@ -21,5 +21,5 @@ One release, v0.4.0, in the morning: pull request 3, the performance, upgrades f
 | Upgrades for the train | feat/train-upgrades | being built, `content.md` part 1 |
 | Places and landscape | feat/places-landscape | being built, `content.md` part 2 |
 | The game updates itself | feat/self-update | being built. The public place for the files needs his consent |
-| Balance for three and four | feat/balance-three-four-players | being measured |
+| Balance for three and four | merged | on main since 03:38. Damage for each is still half of what two take, left like that until he has played it |
 | Two worlds that differ once in a while | feat/four-player-connection | was a mistake of the test, not of the game. Corrected and merged |
