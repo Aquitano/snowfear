@@ -13,11 +13,11 @@ use crate::{
     cold::Warms,
     effects::{Cloud, Effects, Particle, Say, speck, spray},
     ground::Ground,
-    iso::{Layer, Nudge, Pos},
-    loot::{Chance, drop_loot},
+    iso::{Layer, Nudge, Pos, visible_if},
+    loot::{Chance, drop_embers},
     own::Own,
     player::{Player, direction_index},
-    run::{Loot, Run},
+    run::Run,
     sound::{By, Cue, by},
     stops::AtStop,
     strangers::{BLACK_BLOOD, Breed, new_stranger, spawn_stranger},
@@ -102,9 +102,7 @@ fn fall_off(
     }
     spray(commands, art, pos, layer, BLACK_BLOOD, 16);
     let side = ground.side(player.aboard);
-    for _ in 0..EMBERS {
-        drop_loot(commands, art, chance, Loot::Ember, tile, Some(side));
-    }
+    drop_embers(commands, art, chance, EMBERS, tile, side);
 }
 
 /// For whoever is on turn.
@@ -335,14 +333,8 @@ pub fn show(
         let shows_itself =
             run.players() == 1 && rider.since > 3.0 && rider.since % SHOWS_EVERY < SHOWS_FOR;
         let is_seen = !is_own || shows_itself || rider.burnt > 0.0;
-        visibility.set_if_neq(match is_seen {
-            true => Visibility::Inherited,
-            false => Visibility::Hidden,
-        });
-        *pos = Pos {
-            tile: at.tile - player.facing * 0.2,
-            height: at.height + 13.0,
-        };
+        visibility.set_if_neq(visible_if(is_seen));
+        *pos = Pos::at(at.tile - player.facing * 0.2, at.height + 13.0);
         layer.set_if_neq(*on);
         // Seen from behind it covers them, from the front it looks over their shoulders.
         let is_in_front = player.facing.element_sum() < 0.1;

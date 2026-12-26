@@ -124,11 +124,23 @@ impl Land {
     }
 }
 
+#[derive(Default)]
+struct Things(Vec<Thing>);
+
+impl Things {
+    fn put(&mut self, look: Look, x: f32, y: f32) {
+        self.0.push(Thing::new(look, x, y));
+    }
+
+    fn row<const N: usize>(&mut self, look: Look, x: f32, all: [f32; N]) {
+        self.0.extend(all.map(|y| Thing::new(look, x, y)));
+    }
+}
+
 impl Scene {
     /// Everything in this scene, with y counted from its front, and its length in tiles.
     fn fill(self, land: Land, rng: &mut fastrand::Rng) -> (Vec<Thing>, f32) {
-        let mut things = Vec::new();
-        let mut put = |thing: Thing| things.push(thing);
+        let mut things = Things::default();
         let between = |rng: &mut fastrand::Rng, range: Range<f32>| {
             range.start + rng.f32() * (range.end - range.start)
         };
@@ -140,23 +152,23 @@ impl Scene {
                     Land::Woods => {
                         for y in [4.0, 12.0] {
                             let x = between(rng, -11.0..-4.5);
-                            put(Thing::new(Look::Tree(rng.u8(0..TREES)), x, y));
+                            things.put(Look::Tree(rng.u8(0..TREES)), x, y);
                         }
                     }
                     Land::Works => {
-                        put(Thing::new(Look::Marker, -3.6, between(rng, 13.0..18.0)));
+                        things.put(Look::Marker, -3.6, between(rng, 13.0..18.0));
                         if rng.bool() {
-                            put(Thing::new(Look::Tank, between(rng, -9.5..-6.5), 17.0));
+                            things.put(Look::Tank, between(rng, -9.5..-6.5), 17.0);
                         }
                     }
                     Land::Waste => {
                         let x = between(rng, -10.0..-6.0);
-                        put(Thing::new(Look::Drift { large: true }, x, 30.0));
+                        things.put(Look::Drift { large: true }, x, 30.0);
                     }
                 }
                 match rng.u8(0..10) {
-                    0..3 => traces(rng, 7.0).into_iter().for_each(&mut put),
-                    3..5 => out_of_place(rng, 7.0).into_iter().for_each(&mut put),
+                    0..3 => things.0.extend(traces(rng, 7.0)),
+                    3..5 => things.0.extend(out_of_place(rng, 7.0)),
                     _ => {}
                 }
                 length
@@ -171,7 +183,7 @@ impl Scene {
                         _ => MainPart::Whole,
                     };
                     let y = (piece as f32 + 0.5) * MAIN_LENGTH;
-                    put(Thing::new(Look::HeatingMain(part), main_at, y));
+                    things.put(Look::HeatingMain(part), main_at, y);
                 }
                 pieces as f32 * MAIN_LENGTH
             }
@@ -183,10 +195,10 @@ impl Scene {
                         MainPart::Whole
                     };
                     let y = (piece as f32 + 0.5) * MAIN_LENGTH;
-                    put(Thing::new(Look::HeatingMain(part), main_at, y));
+                    things.put(Look::HeatingMain(part), main_at, y);
                 }
-                portal(12.0).into_iter().for_each(&mut put);
-                put(Thing::new(Look::Drift { large: true }, 12.0, 14.0));
+                things.0.extend(portal(12.0));
+                things.put(Look::Drift { large: true }, 12.0, 14.0);
                 24.0
             }
             Scene::Estate => {
@@ -197,40 +209,36 @@ impl Scene {
                 for index in 0..blocks {
                     let at = Vec2::new(-7.6, 6.0 + index as f32 * apart);
                     if index == missing {
-                        put(Thing::new(Look::MissingBlock, at.x, at.y));
+                        things.put(Look::MissingBlock, at.x, at.y);
                         continue;
                     }
                     if index == open {
-                        put(Thing::new(Look::HousingBlock { open: true }, at.x, at.y));
+                        things.put(Look::HousingBlock { open: true }, at.x, at.y);
                         continue;
                     }
-                    numbered_block(first + index, at)
-                        .into_iter()
-                        .for_each(&mut put);
+                    things.0.extend(numbered_block(first + index, at));
                     if rng.u8(0..3) == 0 {
                         let bay = rng.choice([-4, -2, 1, 2]).unwrap_or(1);
-                        put(lit_window(at, bay, rng.i32(1..4)));
+                        things.0.push(lit_window(at, bay, rng.i32(1..4)));
                     }
                 }
-                put(Thing::new(Look::Loudspeakers, -4.0, 12.6));
+                things.put(Look::Loudspeakers, -4.0, 12.6);
                 blocks as f32 * apart
             }
             Scene::Cooling => {
-                for y in [8.0, 21.0, 34.0] {
-                    put(Thing::new(Look::CoolingTower, -9.6, y));
-                }
+                things.row(Look::CoolingTower, -9.6, [8.0, 21.0, 34.0]);
                 for y in [1.0, 14.5, 27.5, 40.0] {
                     let at = between(rng, -4.6..-3.6);
-                    put(Thing::new(Look::Barriers, at, y));
+                    things.put(Look::Barriers, at, y);
                 }
                 44.0
             }
             Scene::Boilers => {
-                put(Thing::new(Look::BoilerHouse, -8.2, 8.0));
-                put(Thing::new(Look::Chimney, -7.6, 18.0));
-                put(Thing::new(Look::Chimney, -7.6, 23.0));
-                coal_bridge(29.0).into_iter().for_each(&mut put);
-                container(2, -9.0, 31.0).into_iter().for_each(&mut put);
+                things.put(Look::BoilerHouse, -8.2, 8.0);
+                things.put(Look::Chimney, -7.6, 18.0);
+                things.put(Look::Chimney, -7.6, 23.0);
+                things.0.extend(coal_bridge(29.0));
+                things.0.extend(container(2, -9.0, 31.0));
                 36.0
             }
             Scene::Sidings => {
@@ -238,13 +246,11 @@ impl Scene {
                 for index in 0..5 {
                     let y = 6.0 + index as f32 * 11.4;
                     if index != missing {
-                        put(Thing::new(Look::DeadWagon, -6.4, y));
+                        things.put(Look::DeadWagon, -6.4, y);
                     }
                     if index % 2 == 0 {
                         let paint = rng.u8(0..3);
-                        container(paint, -12.4, y + 2.0)
-                            .into_iter()
-                            .for_each(&mut put);
+                        things.0.extend(container(paint, -12.4, y + 2.0));
                     }
                 }
                 57.0
@@ -252,31 +258,27 @@ impl Scene {
             Scene::Felled => {
                 for index in 0..6 {
                     let y = 4.0 + index as f32 * 7.4;
-                    put(Thing::new(Look::Stumps, -6.0, y));
-                    put(Thing::new(Look::Stumps, -11.0, y + 2.0));
-                    put(Thing::new(Look::Stumps, 11.0, y + 1.0));
+                    things.put(Look::Stumps, -6.0, y);
+                    things.put(Look::Stumps, -11.0, y + 2.0);
+                    things.put(Look::Stumps, 11.0, y + 1.0);
                 }
                 let y = between(rng, 10.0..30.0);
-                put(Thing::new(Look::Tree(2), -8.4, y));
-                put(Thing::new(Look::Vehicle, -4.8, y + 9.0));
+                things.put(Look::Tree(2), -8.4, y);
+                things.put(Look::Vehicle, -4.8, y + 9.0);
                 46.0
             }
             Scene::Checkpoint => {
-                for y in [4.0, 12.0, 28.0, 36.0] {
-                    put(Thing::new(Look::PerimeterWall, -5.0, y));
-                }
-                put(Thing::new(Look::Watchtower, -8.2, 17.0));
-                put(Thing::new(Look::GuardBox, -4.4, 17.6));
-                put(Thing::new(Look::Barriers, -4.4, 20.6));
-                put(Thing::new(Look::Loudspeakers, -3.8, 23.4));
-                put(Thing::new(Look::Barriers, 8.6, 20.6));
+                things.row(Look::PerimeterWall, -5.0, [4.0, 12.0, 28.0, 36.0]);
+                things.put(Look::Watchtower, -8.2, 17.0);
+                things.put(Look::GuardBox, -4.4, 17.6);
+                things.put(Look::Barriers, -4.4, 20.6);
+                things.put(Look::Loudspeakers, -3.8, 23.4);
+                things.put(Look::Barriers, 8.6, 20.6);
                 40.0
             }
             Scene::Pylons => {
-                for y in [8.0, 28.0, 48.0] {
-                    put(Thing::new(Look::Pylon, -8.0, y));
-                }
-                put(Thing::new(Look::Marker, -3.6, 18.0));
+                things.row(Look::Pylon, -8.0, [8.0, 28.0, 48.0]);
+                things.put(Look::Marker, -3.6, 18.0);
                 56.0
             }
             Scene::Forest => {
@@ -284,17 +286,17 @@ impl Scene {
                     let y = 3.0 + index as f32 * 5.6;
                     for _ in 0..rng.u8(3..6) {
                         let (x, apart) = (between(rng, -12.0..-3.8), between(rng, -2.6..2.6));
-                        put(Thing::new(Look::Tree(rng.u8(0..TREES)), x, y + apart));
+                        things.put(Look::Tree(rng.u8(0..TREES)), x, y + apart);
                     }
                 }
-                put(Thing::new(Look::Tree(1), 10.0, 14.0));
+                things.put(Look::Tree(1), 10.0, 14.0);
                 42.0
             }
             Scene::Clearing => {
                 for (x, y) in [(-6.0, 4.0), (-11.5, 9.0), (-6.4, 21.0), (-11.0, 25.0)] {
-                    put(Thing::new(Look::Stumps, x, y));
+                    things.put(Look::Stumps, x, y);
                 }
-                put(Thing::new(Look::LaidTable, -5.6, 13.0));
+                things.put(Look::LaidTable, -5.6, 13.0);
                 // The trees that are left stand around it and look on.
                 for (seed, x, y) in [
                     (1, -9.6, 1.0),
@@ -302,42 +304,38 @@ impl Scene {
                     (2, -10.2, 18.0),
                     (0, -7.6, 29.0),
                 ] {
-                    put(Thing::new(Look::Tree(seed), x, y));
+                    things.put(Look::Tree(seed), x, y);
                 }
                 32.0
             }
             Scene::DeadTrain => {
                 for index in 0..3 {
                     let y = 6.0 + index as f32 * 9.0;
-                    put(Thing::new(Look::DeadWagon, -6.4, y));
+                    things.put(Look::DeadWagon, -6.4, y);
                 }
-                put(Thing::new(Look::Semaphore, -4.2, 31.0));
-                put(Thing::new(Look::Barriers, -7.0, 33.5));
+                things.put(Look::Semaphore, -4.2, 31.0);
+                things.put(Look::Barriers, -7.0, 33.5);
                 37.0
             }
             Scene::Stakes => {
                 for index in 0..6 {
                     let y = 3.0 + index as f32 * 5.0;
-                    put(Thing::new(Look::SnowStake, -4.4, y));
+                    things.put(Look::SnowStake, -4.4, y);
                     if index % 2 == 0 {
-                        put(Thing::new(Look::InstrumentBox, -7.0, y + 2.5));
-                        put(Thing::new(Look::InstrumentBox, -10.0, y + 2.5));
+                        things.put(Look::InstrumentBox, -7.0, y + 2.5);
+                        things.put(Look::InstrumentBox, -10.0, y + 2.5);
                     }
                 }
                 32.0
             }
             Scene::Mirror => {
-                put(Thing::new(Look::SoundMirror, -8.0, 9.0));
-                for y in [3.0, 17.0, 22.0] {
-                    put(Thing::new(Look::SnowStake, -4.4, y));
-                }
+                things.put(Look::SoundMirror, -8.0, 9.0);
+                things.row(Look::SnowStake, -4.4, [3.0, 17.0, 22.0]);
                 26.0
             }
             Scene::Tower => {
-                put(Thing::new(Look::Watchtower, -9.4, 12.0));
-                for y in [4.0, 12.0, 20.0] {
-                    put(Thing::new(Look::PerimeterWall, -5.4, y));
-                }
+                things.put(Look::Watchtower, -9.4, 12.0);
+                things.row(Look::PerimeterWall, -5.4, [4.0, 12.0, 20.0]);
                 26.0
             }
         };
@@ -345,14 +343,12 @@ impl Scene {
         let landmark = rng.f32() * length;
         let x = between(rng, 10.0..15.0);
         match (land, rng.u8(0..8)) {
-            (Land::Works, 0) => container(rng.u8(0..3), x, landmark)
-                .into_iter()
-                .for_each(&mut put),
-            (Land::Works, 1) => put(Thing::new(Look::Barriers, x, landmark)),
-            (Land::Works, 2) | (Land::Waste, 0) => put(Thing::new(Look::Rubble, x, landmark)),
-            (Land::Woods, 0) => put(Thing::new(Look::Tree(3), x, landmark)),
+            (Land::Works, 0) => things.0.extend(container(rng.u8(0..3), x, landmark)),
+            (Land::Works, 1) => things.put(Look::Barriers, x, landmark),
+            (Land::Works, 2) | (Land::Waste, 0) => things.put(Look::Rubble, x, landmark),
+            (Land::Woods, 0) => things.put(Look::Tree(3), x, landmark),
             (Land::Woods, 1) | (Land::Waste, 1) => {
-                put(Thing::new(Look::Boulder, x, landmark));
+                things.put(Look::Boulder, x, landmark);
             }
             _ => {}
         }
@@ -361,18 +357,14 @@ impl Scene {
             if (y - landmark).abs() > 7.0 && self != Scene::Felled {
                 let large = rng.bool();
                 let x = between(rng, 9.5..17.0);
-                put(Thing::new(Look::Drift { large }, x, y));
+                things.put(Look::Drift { large }, x, y);
             }
             if self == Scene::Plain && y > 22.0 {
                 let large = rng.bool();
-                put(Thing::new(
-                    Look::Drift { large },
-                    between(rng, -13.0..-5.5),
-                    y,
-                ));
+                things.put(Look::Drift { large }, between(rng, -13.0..-5.5), y);
             }
         }
-        (things, length.round())
+        (things.0, length.round())
     }
 }
 

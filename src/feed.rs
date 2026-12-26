@@ -13,7 +13,7 @@ use crate::{
     ground::Side,
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos, by_place},
-    loot::{Chance, Trembles, drop_loot, loot_look},
+    loot::{Chance, Trembles, drop_embers, loot_look},
     menu::Menu,
     player::Player,
     rival::Radio,
@@ -86,6 +86,22 @@ pub fn throw(commands: &mut Commands, art: &Art, flying: Flying) {
         art.sprite(loot_look(flying.loot)),
         flying,
     ));
+}
+
+/// Lets something new jump into the hands of whoever is closest.
+fn hand_over(commands: &mut Commands, art: &Art, loot: Loot, from: Pos, seconds: f32) {
+    let flying = Flying {
+        loot,
+        from,
+        to: from,
+        at: 0.0,
+        seconds,
+        lands: Lands::InTheHands,
+        pitch: 1.0,
+        heat: 1.0,
+        by: None,
+    };
+    throw(commands, art, flying);
 }
 
 /// What the key has been feeding since it went down.
@@ -525,21 +541,8 @@ pub fn finish(
                     height: at.height + 24.0,
                     ..at
                 };
-                throw(
-                    &mut commands,
-                    &art,
-                    Flying {
-                        loot: Loot::Made(job.recipe),
-                        from,
-                        to: from,
-                        at: 0.0,
-                        seconds: JUMPS_FOR,
-                        lands: Lands::InTheHands,
-                        pitch: 1.0,
-                        heat: 1.0,
-                        by: None,
-                    },
-                );
+                let made = Loot::Made(job.recipe);
+                hand_over(&mut commands, &art, made, from, JUMPS_FOR);
                 at
             }
             Socket::Radiator => {
@@ -554,35 +557,13 @@ pub fn finish(
                 cues.write(by(Cue::IceBreaks));
                 break_the_ice(&mut commands, &art, car);
                 if let Some((loot, from)) = car.room().prize {
-                    throw(
-                        &mut commands,
-                        &art,
-                        Flying {
-                            loot,
-                            from,
-                            to: from,
-                            at: 0.0,
-                            seconds: PRIZE_FLIES_FOR,
-                            lands: Lands::InTheHands,
-                            pitch: 1.0,
-                            heat: 1.0,
-                            by: None,
-                        },
-                    );
+                    hand_over(&mut commands, &art, loot, from, PRIZE_FLIES_FOR);
                 }
                 if car == Compartment::Foundry {
                     let brute = new_stranger(Breed::Brute, true).stare(BRUTE_STARES);
                     spawn_stranger(&mut commands, &art, FROZEN_GUEST, FLOOR, brute);
-                    for _ in 0..8 {
-                        drop_loot(
-                            &mut commands,
-                            &art,
-                            &mut chance,
-                            Loot::Ember,
-                            FROZEN_GUEST,
-                            None,
-                        );
-                    }
+                    let side = Side::Train;
+                    drop_embers(&mut commands, &art, &mut chance, 8, FROZEN_GUEST, side);
                     banner.warn(car.room().title, "The ice held something. It is free now.");
                 }
                 car.radiator()
@@ -627,16 +608,7 @@ pub fn finish(
             false => (at.tile.x + 0.8, Side::Snow),
         };
         let beside = Vec2::new(beside, at.tile.y);
-        for _ in 0..embers {
-            drop_loot(
-                &mut commands,
-                &art,
-                &mut chance,
-                Loot::Ember,
-                beside,
-                Some(side),
-            );
-        }
+        drop_embers(&mut commands, &art, &mut chance, embers, beside, side);
     }
 }
 

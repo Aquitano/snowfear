@@ -192,6 +192,19 @@ pub fn drop_loot(
     }
 }
 
+pub fn drop_embers(
+    commands: &mut Commands,
+    art: &Art,
+    chance: &mut Chance,
+    count: usize,
+    tile: Vec2,
+    side: Side,
+) {
+    for _ in 0..count {
+        drop_loot(commands, art, chance, Loot::Ember, tile, Some(side));
+    }
+}
+
 /// Puts something on the snow of a stop, where it waits for whoever comes by.
 pub fn lay_down(commands: &mut Commands, art: &Art, loot: Loot, tile: Vec2) {
     commands.spawn((

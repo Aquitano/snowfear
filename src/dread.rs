@@ -10,10 +10,11 @@ use crate::{
     },
     effects::{Effects, STRUCK, Say, spray},
     furnish::walkable_near,
+    ground::Side,
     iso::{Layer, Nudge, Pos, by_place},
     lamps::Soft,
-    loot::{Chance, drop_loot},
-    run::{Journey, Loot, Run},
+    loot::{Chance, drop_embers},
+    run::{Journey, Run},
     sound::{By, Cue, CueAt, by},
     strangers::{BLACK_BLOOD, Breed, Stranger, Visit, new_stranger, spawn_stranger},
     train::{WINDOWS, car_at, car_start},
@@ -281,16 +282,9 @@ pub fn knock(
                 BLACK_BLOOD,
                 30,
             );
-            for _ in 0..if face.visits { 1 } else { 2 } {
-                drop_loot(
-                    &mut commands,
-                    &art,
-                    &mut chance,
-                    Loot::Ember,
-                    inside.tile,
-                    None,
-                );
-            }
+            let embers = if face.visits { 1 } else { 2 };
+            let (tile, side) = (inside.tile, Side::Train);
+            drop_embers(&mut commands, &art, &mut chance, embers, tile, side);
             continue;
         }
         // Whoever hangs on outside falls off when the train rolls.

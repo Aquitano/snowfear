@@ -10,13 +10,14 @@ use crate::{
     body::{Stance, spawn_above},
     effects::{Effects, Say},
     fire::Notch,
+    ground::Side,
     haunt::Intruder,
     iso::{Layer, Nudge, Pos},
     journey::{Motion, TUNNEL_LENGTH},
     lamps::Soft,
-    loot::{Chance, drop_loot},
+    loot::{Chance, drop_embers},
     player::{Player, direction_index},
-    run::{Journey, Loot, Run},
+    run::{Journey, Run},
     sound::{Cue, CueAt},
     strangers::{Breed, INSIDE_THE_DOOR, new_stranger, spawn_stranger},
     view::Glow,
@@ -176,14 +177,9 @@ pub fn go_round(
             run.throat = None;
             effects.flicker = 0.5;
             say.write(Say::new("The tunnel lets go of the train."));
-            cues.write(CueAt {
-                cue: Cue::ThroatOpens,
-                tile: INSIDE_THE_DOOR,
-            });
-            for _ in 0..EMBERS {
-                let to = INSIDE_THE_DOOR;
-                drop_loot(&mut commands, &art, &mut chance, Loot::Ember, to, None);
-            }
+            cues.write(Cue::ThroatOpens.at(INSIDE_THE_DOOR));
+            let (tile, side) = (INSIDE_THE_DOOR, Side::Train);
+            drop_embers(&mut commands, &art, &mut chance, EMBERS, tile, side);
             return;
         }
         Round::Boards => {
