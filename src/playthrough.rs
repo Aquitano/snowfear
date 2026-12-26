@@ -1397,6 +1397,65 @@ fn whoever_does_not_find_the_cold_thing_is_told_which_one_it_is() {
     assert_eq!(said, wanted);
 }
 
+#[test]
+fn the_cold_hint_keeps_count_outside_and_starts_again_for_another_thing() {
+    let mut game = Game::at_the_halt();
+    let cost = Kind::Cactus.make().cost;
+    let first = game.run().settle(Kind::Cactus, Place::new(3, 6), cost).id;
+    let second = game
+        .run()
+        .settle(Kind::Chair, Place::new(2, 4), Kind::Chair.make().cost)
+        .id;
+    let haunt = |game: &mut Game, thing: u32| {
+        game.run().intruder = Some(Intruder::Posing {
+            haunt: Haunt::Cold { thing },
+            tunnels: 0,
+            stolen: Stolen::default(),
+        });
+    };
+    fn drain(game: &mut Game, ticks: usize) -> Vec<String> {
+        let mut said = Vec::new();
+        game.run().me.warmth = 90.0;
+        for _ in 0..3 {
+            game.frame();
+        }
+        for tick in 1..=ticks {
+            game.run().me.warmth = 90.0 - 2.0 * tick as f32;
+            for _ in 0..3 {
+                game.frame();
+                let says = game.0.world().resource::<Messages<Say>>();
+                said.extend(
+                    says.iter_current_update_messages()
+                        .map(|it| it.line.clone()),
+                );
+            }
+        }
+        said.retain(|line| line.contains("warmth") || line.contains("cold comes from"));
+        said
+    }
+    haunt(&mut game, first);
+    let one = drain(&mut game, 10);
+    let at = *game
+        .0
+        .world_mut()
+        .query::<(&Player, &Pos)>()
+        .single(game.0.world())
+        .unwrap()
+        .1;
+    game.put(Vec2::new(7.0, 7.5), 0.0, false);
+    game.wait(0.5);
+    game.put(at.tile, at.height, true);
+    let two = drain(&mut game, 9);
+    haunt(&mut game, second);
+    let three = drain(&mut game, 9);
+    assert!(one.iter().all(|line| line.contains("pipes")) && !one.is_empty());
+    assert!(
+        two.iter()
+            .any(|line| line == "The cold comes from the cactus.")
+    );
+    assert!(three.iter().all(|line| line.contains("pipes")) && !three.is_empty());
+}
+
 /// Somebody stands where nobody can get to them, and three want to.
 #[test]
 fn whoever_cannot_get_to_somebody_does_not_twitch() {
