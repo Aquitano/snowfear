@@ -956,8 +956,9 @@ fn drifter() -> (Model, Model, Sleeve) {
     )
 }
 
-fn person(skin: Skin, guise: Option<Guise>) -> Limbs {
-    let (trunk, head, sleeve) = match skin {
+/// What somebody wears around the trunk, on the head and on the arms.
+fn clothes(skin: Skin) -> (Model, Model, Sleeve) {
+    match skin {
         Skin::Lineman => lineman(),
         Skin::Officer => officer(),
         Skin::Trapper => trapper(),
@@ -967,7 +968,17 @@ fn person(skin: Skin, guise: Option<Guise>) -> Limbs {
         Skin::Miner => miner(),
         Skin::Hiker => hiker(),
         Skin::Drifter => drifter(),
-    };
+    }
+}
+
+/// What the player sees of that on their own arms: the cloth, and the gloves.
+pub fn own_sleeve(skin: Skin) -> [Material; 2] {
+    let (.., sleeve) = clothes(skin);
+    [sleeve.cloth, sleeve.glove]
+}
+
+fn person(skin: Skin, guise: Option<Guise>) -> Limbs {
+    let (trunk, head, sleeve) = clothes(skin);
     // What is sewn on the right sleeve.
     let badge =
         |arm: Model, color: Ramp| arm.patched([0.0, 0.0, -2.6], [9.0, 9.0, 2.4], plain(color));

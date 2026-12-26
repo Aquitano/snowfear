@@ -13,6 +13,7 @@ use crate::{
         Art, Look,
         figures::{Half, Legs, Pose},
     },
+    intro::Opening,
     iso::Pos,
     menu::Menu,
     own::Own,
@@ -151,6 +152,7 @@ fn clear_of(mut label: Rect, others: &[Rect]) -> Rect {
 pub fn point_to_the_friends(
     run: Res<Run>,
     own: Res<Own>,
+    opening: Res<Opening>,
     menu: Res<Menu>,
     screen: Res<State<Screen>>,
     sight: Sight,
@@ -193,7 +195,7 @@ pub fn point_to_the_friends(
             let inside = wanted.clamp(EDGE - half, half - EDGE);
             (wanted != inside || is_lying).then_some((wanted, inside))
         });
-        let Some((wanted, inside)) = shown else {
+        let Some((wanted, inside)) = shown.filter(|_| !opening.is_on()) else {
             visibility.set_if_neq(Visibility::Hidden);
             continue;
         };
