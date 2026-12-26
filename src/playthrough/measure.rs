@@ -803,6 +803,15 @@ fn costs_of_a_frame() {
             names.map(|name| (*name, least(name))).collect()
         };
         writeln!(slowest, "\n{name}").unwrap();
+        // What begins can cost most in its first frames.
+        for (from, what) in &first.notes {
+            let begins = game
+                .iter()
+                .skip(*from)
+                .take(3)
+                .fold(0.0, |a, b| f64::max(a, *b));
+            writeln!(slowest, "  {what}: {begins:.0} at first").unwrap();
+        }
         let mut order: Vec<usize> = (0..frames).collect();
         order.sort_by(|a, b| game[*b].total_cmp(&game[*a]));
         for frame in order.into_iter().take(5) {

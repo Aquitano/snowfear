@@ -23,7 +23,7 @@ use bevy::{
 
 use crate::{
     art::{
-        SOLID,
+        Art, Look, SOLID,
         raster::{COLUMN, Footprint, add_stretch, passing_image},
     },
     body::Above,
@@ -69,7 +69,10 @@ impl Plugin for ReliefPlugin {
         app.register_required_components_with::<Sprite, _>(|| SpriteMaterial(RELIEF));
         // Before Bevy looks at the sprites. Otherwise whatever gets a new sprite in every step, like a thing
         // that is carried, is solid in one frame and see-through in the next.
-        app.add_systems(Update, keep_ghosts_flat.after(run_steps));
+        app.add_systems(
+            Update,
+            (tag_dots, keep_ghosts_flat).chain().after(run_steps),
+        );
     }
 }
 
@@ -149,6 +152,48 @@ pub const GHOST: u32 = 1 << 8;
 pub const FLOOR_OF: u32 = 0xff;
 /// From this bit on the tag says how much of a blended sprite is gone, in 255ths.
 const GONE_FROM: u32 = 16;
+
+/// The color of a dot in the bits of the tag that nothing else uses, 5 for each part: the upper 7 from
+/// this one on, and the lower 8 from the other one. Nothing in them leaves the color of the sprite.
+const COLOR_FROM: [u32; 2] = [9, 24];
+/// The brightest color that fits in there. `relief.wesl` has the same number.
+const BRIGHTEST: f32 = 8.0;
+
+/// Squeezes a color into 15 bits. Dark ones are closer to each other than bright ones.
+fn squeezed(color: LinearRgba) -> u32 {
+    let part = |part: f32| ((part / BRIGHTEST).clamp(0.0, 1.0).sqrt() * 31.0).round() as u32;
+    // Black would be nothing.
+    let bits = part(color.red) << 10 | part(color.green) << 5 | part(color.blue);
+    let bits = bits.max(1);
+    (bits >> 8) << COLOR_FROM[0] | (bits & 0xff) << COLOR_FROM[1]
+}
+
+/// All particles are the same dot in many sizes and colors. Bevy would make a new material for each of
+/// them, about 30 in the one frame in which something bursts, and that is the frame in which an older
+/// computer stops. So all dots share one, and carry their size and color themselves.
+fn tag_dots(
+    art: Option<Res<Art>>,
+    mut sprites: Query<(&mut Sprite, &mut Transform, &mut MeshTag), Changed<Sprite>>,
+) {
+    let Some(dot) = art.map(|art| art.sprite(Look::Dot).0.image) else {
+        return;
+    };
+    for (mut sprite, mut transform, mut tag) in &mut sprites {
+        if sprite.image != dot {
+            continue;
+        }
+        if let Some(size) = sprite.custom_size.filter(|size| *size != Vec2::ONE) {
+            transform.scale = size.extend(1.0);
+            sprite.custom_size = Some(Vec2::ONE);
+        }
+        let plain = Color::WHITE.with_alpha(sprite.color.alpha());
+        if sprite.color != plain {
+            let others = FLOOR_OF | GHOST | 0xff << GONE_FROM;
+            tag.set_if_neq(MeshTag::new(**tag & others | squeezed(sprite.color.into())));
+            sprite.color = plain;
+        }
+    }
+}
 
 /// Changes the size of something blended in whole pixels, and how solid it is. Bevy makes a new material
 /// for each size and each colour of a sprite, which costs far too much for what does so in every frame. So
