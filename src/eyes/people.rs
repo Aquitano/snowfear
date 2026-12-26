@@ -14,7 +14,7 @@ use crate::{
         arsenal::HELD,
         bodies::{Bones, Limbs, Whose, limbs, piece},
         creatures::{Act, Creature, Creatures, Guise},
-        figures::{Legs, Pose},
+        figures::{Legs, Pose, TWO_STEPS},
         raster::Shell,
     },
     bodies::Falling,
@@ -34,8 +34,6 @@ use crate::{
 const TILE: f32 = 16.0;
 /// How far a foot gets ahead of the hips, in pixels. Long legs swing less for that than short ones.
 const STRIDE: f32 = 9.4;
-/// Tiles in which the feet go once through two steps.
-const TWO_STEPS: f32 = 1.875;
 
 /// The parts of somebody, ready to be set up.
 type Body = Limbs<Option<Solid>>;
