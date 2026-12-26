@@ -17,6 +17,7 @@ use crate::{
 };
 
 /// A line from the camera through the middle of the picture, in tiles with y up.
+#[derive(Clone, Copy)]
 struct Line {
     from: Vec3,
     way: Vec3,
@@ -47,10 +48,37 @@ impl Line {
         (enters <= leaves && leaves > 0.0).then_some(enters.max(0.0))
     }
 
-    /// The same for something that is meant from right beside it too. Says whether it is only that.
-    fn finds(&self, min: Vec3, max: Vec3) -> Option<(bool, f32)> {
-        let on_it = self.meets(min, max).map(|along| (false, along));
-        on_it.or_else(|| Some((true, self.meets(min - BESIDE, max + BESIDE)?)))
+    /// How far away the line meets a triangle.
+    fn pierces(&self, [a, b, c]: [Vec3; 3]) -> Option<f32> {
+        let (ab, ac) = (b - a, c - a);
+        let across = self.way.cross(ac);
+        let size = ab.dot(across);
+        if size.abs() < 1e-9 {
+            return None;
+        }
+        let offset = self.from - a;
+        let turned = offset.cross(ab);
+        let (u, v) = (offset.dot(across) / size, self.way.dot(turned) / size);
+        let along = ac.dot(turned) / size;
+        (u >= 0.0 && v >= 0.0 && u + v <= 1.0 && along > 0.0).then_some(along)
+    }
+
+    /// How far away a thing is, whether the line meets it or only goes right past it. Says whether it is
+    /// only that. Boxes alone would not do, for things that stick out cover what hangs beside them.
+    fn finds(
+        &self,
+        (min, max): (Vec3, Vec3),
+        sides: &[[Vec3; 3]],
+        at: Vec3,
+    ) -> Option<(bool, f32)> {
+        let near = self.meets(at + min - BESIDE, at + max + BESIDE)?;
+        let from_there = Self {
+            from: self.from - at,
+            ..*self
+        };
+        let on_it = sides.iter().filter_map(|side| from_there.pierces(*side));
+        let on_it = on_it.min_by(f32::total_cmp);
+        Some(on_it.map_or((true, near), |along| (false, along)))
     }
 
     /// Where it comes down to a height.
@@ -134,9 +162,9 @@ pub fn aim(
         .iter()
         .filter(|(.., pos, _)| pos.tile.distance(own.tile) < REACH + 2.0)
         .filter_map(|(entity, sprite, .., pos, _)| {
-            let (low, high) = stage.bounds_of(sprite)?;
-            let at = in_space(pos.tile, pos.height);
-            let (is_beside, along) = line.finds(at + low, at + high)?;
+            let solid = stage.solid_on(sprite)?;
+            let (is_beside, along) =
+                line.finds(solid.bounds, &solid.sides, in_space(pos.tile, pos.height))?;
             Some((is_beside, along, entity, pos))
         })
         // The switches hang so close to each other that one of them always is beside the next.
@@ -175,8 +203,42 @@ fn open_aim(line: &Line, floor: f32) -> Vec3 {
 
 #[cfg(test)]
 mod tests {
+    use super::super::{HEAD, stage::sides};
     use super::*;
-    use crate::strangers::{Breed, new_stranger};
+    use crate::{
+        art::shells::shell_of,
+        interact::Action,
+        strangers::{Breed, new_stranger},
+        train::FIXTURES,
+    };
+
+    /// The regulator beside them sticks out farther, and the route table stands below them.
+    #[test]
+    fn every_switch_of_the_board_can_be_met() {
+        let from = in_space(Vec2::new(2.5, 1.4), FLOOR) + Vec3::Y * HEAD;
+        for car in 1..4 {
+            let switch = FIXTURES
+                .iter()
+                .find(|it| it.action == Some(Action::Switch(car)));
+            let at = switch.unwrap().at;
+            let middle = in_space(at.tile + Vec2::Y * 0.12, at.height + 30.0);
+            let line = Line {
+                from,
+                way: (middle - from).normalize(),
+            };
+            let near = FIXTURES
+                .iter()
+                .filter(|it| it.car == 0)
+                .filter_map(|it| {
+                    let shell = shell_of(it.look)?;
+                    let sides = sides(&shell.places, &shell.indices);
+                    let at = in_space(it.at.tile, it.at.height);
+                    Some((line.finds(shell.bounds, &sides, at)?, it.action))
+                })
+                .min_by(|a, b| a.0.0.cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
+            assert_eq!(near.unwrap().1, Some(Action::Switch(car)));
+        }
+    }
 
     /// Whether the rules take the pointer for a creature this far ahead of somebody who looks so far up.
     fn means_somebody(ahead: f32, pitch: f32) -> bool {

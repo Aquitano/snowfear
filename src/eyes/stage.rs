@@ -1,6 +1,8 @@
 //! Sets up the world a second time out of solid things, for the camera in the head. The sprites stay
 //! what the rules know. Each of them has a copy here, and nothing but this file knows about the copies.
 
+use std::sync::Arc;
+
 use bevy::{
     asset::{AssetEventSystems, RenderAssetUsages, embedded_asset},
     camera::primitives::Aabb,
@@ -196,6 +198,8 @@ pub struct Solid {
     material: Handle<Painted>,
     /// In tiles from where it stands, with y up.
     pub bounds: (Vec3, Vec3),
+    /// Its corners, three to a triangle.
+    pub sides: Arc<[[Vec3; 3]]>,
 }
 
 /// The same thing with left and right changed over, for what somebody has turned.
@@ -246,11 +250,17 @@ impl Stage {
         })
     }
 
-    /// The box around the thing on a sprite, in tiles from where it stands and with y up.
-    pub fn bounds_of(&self, sprite: &Sprite) -> Option<(Vec3, Vec3)> {
+    /// The thing on a sprite.
+    pub fn solid_on(&self, sprite: &Sprite) -> Option<&Solid> {
         let (look, _) = self.looks.get(&sprite.image.id())?;
-        Some(self.solid_of(*look, sprite.flip_x)?.bounds)
+        self.solid_of(*look, sprite.flip_x)
     }
+}
+
+pub fn sides(places: &[[f32; 3]], indices: &[u32]) -> Arc<[[Vec3; 3]]> {
+    let corners = indices.as_chunks::<3>().0.iter();
+    let sides = corners.map(|side| side.map(|at| Vec3::from(places[at as usize])));
+    sides.collect()
 }
 
 /// Makes meshes and pictures out of shells.
@@ -283,14 +293,16 @@ impl Workshop<'_> {
             mesh: self.mesh(shell, shell.places.clone(), shell.indices.clone()),
             material: self.materials.add(Painted { picture }),
             bounds: shell.bounds,
+            sides: sides(&shell.places, &shell.indices),
         })
     }
 
     fn mirrored(&mut self, shell: &Shell, solid: &Solid) -> Solid {
-        let places = shell.places.iter().map(|&[x, y, z]| [z, y, x]).collect();
+        let places: Vec<_> = shell.places.iter().map(|&[x, y, z]| [z, y, x]).collect();
         let corners = shell.indices.as_chunks::<3>().0.iter();
-        let indices = corners.flat_map(|it| [it[0], it[2], it[1]]).collect();
+        let indices: Vec<_> = corners.flat_map(|it| [it[0], it[2], it[1]]).collect();
         Solid {
+            sides: sides(&places, &indices),
             mesh: self.mesh(shell, places, indices),
             material: solid.material.clone(),
             bounds: (shell.bounds.0.zyx(), shell.bounds.1.zyx()),
