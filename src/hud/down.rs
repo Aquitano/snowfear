@@ -76,7 +76,7 @@ pub fn show_down(
 ) {
     let lies = |who: usize| run.person(who).is_some_and(|it| it.fallen.is_some());
     let is_down = lies(own.player.who) && run.ending.is_none();
-    let is_gone = run.person(own.player.who).is_some_and(|it| it.is_gone);
+    let is_gone = run.is_gone(own.player.who);
     // Whoever lies there too is no help.
     let helper = own
         .others

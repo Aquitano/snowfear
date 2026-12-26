@@ -1098,9 +1098,8 @@ pub fn show_panels(
                 .is_some_and(|(said, _)| said.speaker.is_some()),
             Panel::Banner | Panel::Place => {
                 // Whoever has been left behind reads there what that means for them.
-                let is_gone = run.person(own.player.who).is_some_and(|it| it.is_gone);
                 banner.left > 0.0
-                    && !is_gone
+                    && !run.is_gone(own.player.who)
                     && banner.is_for(own.player.who)
                     && banner.is_place == matches!(panel, Panel::Place)
                     && (!is_reading || banner.is_bad && !menu.stops_the_world())
@@ -1356,7 +1355,7 @@ pub fn offer_prompts(
 ) {
     let target = &own.target;
     // Whoever has been left behind stands where somebody else is, and cannot do anything there.
-    let is_gone = run.person(own.player.who).is_some_and(|it| it.is_gone);
+    let is_gone = run.is_gone(own.player.who);
     let prompts = if menu.is_open() || is_gone || *screen.get() != Screen::Playing {
         Vec::new()
     } else if let Some(placing) = own.player.placing {

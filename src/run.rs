@@ -732,6 +732,10 @@ impl Run {
         self.others().any(|person| person.is_out)
     }
 
+    pub fn is_gone(&self, who: usize) -> bool {
+        self.person(who).is_some_and(|it| it.is_gone)
+    }
+
     /// What stands behind "the" for all of these.
     pub fn names(&self, people: &[usize]) -> String {
         let names: Vec<_> = people.iter().map(|who| self.name(*who)).collect();

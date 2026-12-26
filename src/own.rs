@@ -44,10 +44,9 @@ pub fn look_after_own(
         .filter(|(.., target)| target.action == Some(Action::Mate(party.me)))
         .map(|(.., target)| target.held)
         .fold(0.0, f32::max);
-    let is_gone = |who: usize| run.person(who).is_some_and(|it| it.is_gone);
     // Rather at somebody who stands than at somebody who lies there.
     let watched = others()
-        .filter(|(it, ..)| is_gone(party.me) && !is_gone(it.who))
+        .filter(|(it, ..)| run.is_gone(party.me) && !run.is_gone(it.who))
         .min_by_key(|(it, ..)| {
             let lies = run.person(it.who).is_some_and(|it| it.fallen.is_some());
             (lies, it.who)

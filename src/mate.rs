@@ -89,8 +89,7 @@ pub fn come_back(
     mut cues: MessageWriter<CueAt>,
     strangers: Query<&Stranger>,
 ) {
-    let gone = |who: &usize| run.person(*who).is_some_and(|it| it.is_gone);
-    let gone: Vec<usize> = run.taken().filter(gone).collect();
+    let gone: Vec<usize> = run.taken().filter(|who| run.is_gone(*who)).collect();
     // The stop they were left at has to be out of the picture.
     let is_on_the_way = matches!(run.journey, Journey::Leg { .. }) && ground.stop.is_none();
     let is_safe = (run.is_docked() || is_on_the_way)

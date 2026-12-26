@@ -479,7 +479,7 @@ fn hurry(
     // The first one goes to whoever lies there, if there are more than two. `press_at_random` helps.
     if let Some(who) = run
         .taken()
-        .find(|who| lies(&run, *who) && !is_gone(&run, *who))
+        .find(|who| lies(&run, *who) && !run.is_gone(*who))
         .filter(|_| helps(&run))
     {
         let lying = players.iter().find(|(player, _)| player.who == who);
@@ -600,11 +600,6 @@ fn lies(run: &Run, who: usize) -> bool {
     run.person(who).is_some_and(|it| it.fallen.is_some())
 }
 
-/// Left behind, and nobody can help them yet.
-fn is_gone(run: &Run, who: usize) -> bool {
-    run.person(who).is_some_and(|it| it.is_gone)
-}
-
 /// Whether the first one is there for the others.
 fn helps(run: &Run) -> bool {
     run.players() > 2 && !lies(run, 0) && run.ending.is_none()
@@ -626,7 +621,7 @@ fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     let run = world.resource::<Run>();
     let own = world.resource::<crate::own::Own>();
     let mut others = own.others.iter();
-    let lying = others.find(|(who, _)| lies(run, *who) && !is_gone(run, *who));
+    let lying = others.find(|(who, _)| lies(run, *who) && !run.is_gone(*who));
     let lying = lying.filter(|_| helps(run) && own.player.who == 0);
     if let Some((_, at)) = lying.copied() {
         world.insert_resource(Cursor::at(project(at.tile, at.height + 9.0)));
@@ -1546,7 +1541,7 @@ fn the_lever_leaves_behind_who_is_outside_until_it_is_safe() {
     assert!(!pair.run(0).is_out_of_coal, "the other one has some");
     pair.work(0, lever, FLOOR, 1.5);
     assert!(!pair.run(0).is_docked() && !pair.run(1).is_docked());
-    assert!(is_gone(pair.run(0), 1) && pair.run(0).ending.is_none());
+    assert!(pair.run(0).is_gone(1) && pair.run(0).ending.is_none());
     assert!(pair.run(1).me.bag.is_empty());
     let own = pair.computers[1].world().resource::<Own>();
     assert!(own.tile.distance(Vec2::new(2.5, 2.5)) < 1.0, "looks on");
@@ -1574,10 +1569,10 @@ fn the_lever_leaves_behind_who_is_outside_until_it_is_safe() {
     }
     let stop = pair.computers[0].world().resource::<Ground>().stop;
     assert_eq!(stop, None, "the stop is out of the picture");
-    assert!(is_gone(pair.run(0), 1), "something is still aboard");
+    assert!(pair.run(0).is_gone(1), "something is still aboard");
     pair.clear_the_deck();
     pair.wait(0.2);
-    assert!(!is_gone(pair.run(0), 1) && lies(pair.run(0), 1));
+    assert!(!pair.run(0).is_gone(1) && lies(pair.run(0), 1));
     pair.put(0, door - Vec2::Y, FLOOR, true);
     pair.work(0, door, FLOOR, 2.0);
     assert!(!lies(pair.run(1), 1), "on their feet again");
@@ -1882,7 +1877,7 @@ fn a_car_takes_who_stands_on_it_when_it_is_cut_loose() {
     group.put(2, Vec2::new(8.0, start + 1.0), FLOOR, false);
     group.work(0, lever, FLOOR, 1.6);
     assert_eq!(group.run(0).rival.cars, cars - 1);
-    let gone = [0, 1, 2].map(|who| is_gone(group.run(1), who));
+    let gone = [0, 1, 2].map(|who| group.run(1).is_gone(who));
     assert_eq!(gone, [false, false, true]);
     let bags = [0, 1, 2].map(|who| group.run(1).person(who).unwrap().bag.len());
     assert_eq!(bags, [3, 3, 0]);
@@ -1906,9 +1901,9 @@ fn the_other_train_takes_who_is_over_there_and_gives_them_back() {
     pair.wait(1.0);
     assert_eq!(pair.run(0).ending, None);
     assert_eq!(pair.run(1).me.fallen, Some(Ending::CarriedOff));
-    assert!(is_gone(pair.run(0), 1), "it is still in the picture");
+    assert!(pair.run(0).is_gone(1), "it is still in the picture");
     pair.wait(5.0);
-    assert!(!is_gone(pair.run(0), 1) && lies(pair.run(0), 1));
+    assert!(!pair.run(0).is_gone(1) && lies(pair.run(0), 1));
     assert!(!pair.run(0).waits_for_mate(), "at the door");
 }
 

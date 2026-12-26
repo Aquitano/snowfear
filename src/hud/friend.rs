@@ -182,11 +182,10 @@ pub fn point_to_the_friends(
     labels.sort_by_key(|(it, ..)| it.0);
     for (Whereabouts(who), mut transform, mut visibility, computed, parts) in labels {
         // There is nothing to see yet where somebody who was left behind will lie.
-        let is_gone = run.person(*who).is_some_and(|it| it.is_gone);
         let at = own
             .others
             .iter()
-            .find(|(other, _)| other == who && !is_gone);
+            .find(|(other, _)| other == who && !run.is_gone(*who));
         let is_lying = run.person(*who).is_some_and(|it| it.fallen.is_some());
         let shown = at.filter(|_| is_playing).and_then(|(_, at)| {
             let above = Pos {
