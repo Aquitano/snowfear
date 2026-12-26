@@ -51,6 +51,11 @@ fn each_upgrade_is_paid_with_the_key_and_the_key_stops_with_it() {
             game.frame();
             let run = game.run();
             assert_eq!((run.wood, run.scrap), (30, 30), "{upgrade:?} {level}");
+            // What it throws off falls where the one who built it can take it.
+            let world = game.0.world_mut();
+            let mut drops = world.query::<&crate::loot::Drop>();
+            let is_left = drops.iter(world).any(|it| it.loot == Loot::Ember);
+            assert!(upgrade != Upgrade::Wheels || !is_left, "level {level}");
         }
         assert_eq!(game.run().next_level(upgrade), None);
         game.wait(4.5);
