@@ -415,7 +415,7 @@ pub fn gather(
                     + if run.has(Perk::Magnet) { 2.6 } else { 0.0 }
                     + if goes_in { 0.0 } else { 0.9 };
                 (drop.follows == Some(player.who) || away(at) < reach)
-                    && (drop.side != Side::Snow || !ground.is_walled_off(at.tile, pos.tile))
+                    && (drop.side != Side::Snow || !ground.is_covered(at.tile, pos.tile))
             })
             .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)));
         if let Some(&(player, at)) = nearest {
