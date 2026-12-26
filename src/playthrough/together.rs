@@ -705,7 +705,7 @@ struct Seen {
 }
 
 /// What can be seen of it at one moment.
-fn look(world: &World) -> [usize; 10] {
+fn look(world: &World) -> [usize; 9] {
     let run = world.resource::<Run>();
     let lying = run.people().filter(|person| person.fallen.is_some());
     [
@@ -718,12 +718,11 @@ fn look(world: &World) -> [usize; 10] {
         usize::from(run.visitors.near == Near::Inside),
         usize::from(run.throat.is_some()),
         usize::from(run.is_anybody_ridden()),
-        world.resource::<Payers>().shared,
     ]
 }
 
 impl Seen {
-    fn count(&mut self, before: [usize; 10], now: [usize; 10]) {
+    fn count(&mut self, before: [usize; 9], now: [usize; 9]) {
         let begins = |what: usize| usize::from(now[what] > before[what]);
         self.falls += begins(0);
         self.rescues += usize::from(now[0] < before[0] && now[4] == 1 && now[2] == before[2]);
@@ -735,7 +734,6 @@ impl Seen {
         self.visits += begins(6);
         self.swallowed += begins(7);
         self.ridden += begins(8);
-        self.shared += begins(9);
     }
 }
 
@@ -744,7 +742,7 @@ impl Seen {
 struct Random {
     group: Group,
     seen: Seen,
-    before: [usize; 10],
+    before: [usize; 9],
     /// Of each session and step the first sum, and how many had the same.
     sums: HashMap<(u8, u32), (u64, usize)>,
 }
@@ -754,7 +752,7 @@ impl Random {
         Self {
             group,
             seen: default(),
-            before: [0; 10],
+            before: [0; 9],
             sums: default(),
         }
     }
@@ -784,6 +782,7 @@ impl Random {
             self.seen.count(self.before, now);
             self.before = now;
         }
+        self.seen.shared = self.group.computers[0].world().resource::<Payers>().shared;
     }
 
     /// How many steps all of so many have compared.
