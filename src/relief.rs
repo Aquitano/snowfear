@@ -420,24 +420,34 @@ impl ReliefMap {
         let away = patch.distance(lamp);
         let long = away.max(1.0);
         let one_on = (lamp - patch) / long;
-        let mut blocked: Option<(f32, f32)> = None;
-        for step in 0..=away as i32 {
+        // The shader only needs the first and last possible blocker. In a crowded
+        // car they are often right at the two ends, with many walls in between.
+        let blocks = |&step: &i32| {
             let on = step as f32;
             let at = patch + one_on * on;
             if !is_on_a_square(at, PATCHES) {
-                continue;
+                return false;
             }
             let high = self.patches[at.y as usize * PATCHES as usize + at.x as usize].high as f32;
-            let (nearest, farthest) = ((on - 1.5).max(0.0), on + 1.5);
-            let height = |distance: f32| low + (lamp_height - low) * (distance / long).min(1.0);
-            let blur = 2.0 + farthest * 0.7;
-            if high > height(nearest).min(height(farthest)) - blur {
-                let start = blocked.map_or(nearest, |(start, _)| start);
-                blocked = Some((start, farthest));
-            }
-        }
-        let (start, end) = blocked.unwrap_or_default();
-        (start * PATCH_PIXELS, end * PATCH_PIXELS)
+            // The lower end of this stretch is the one nearest the lower light or floor.
+            let distance = if lamp_height >= low {
+                (on - 1.5).max(0.0)
+            } else {
+                on + 1.5
+            };
+            let height = low + (lamp_height - low) * (distance / long).min(1.0);
+            let blur = 2.0 + (on + 1.5) * 0.7;
+            high > height - blur
+        };
+        let mut steps = 0..=away as i32;
+        let Some(first) = steps.find(blocks) else {
+            return (0.0, 0.0);
+        };
+        let last = steps.rfind(blocks).unwrap_or(first);
+        (
+            (first as f32 - 1.5).max(0.0) * PATCH_PIXELS,
+            (last as f32 + 1.5) * PATCH_PIXELS,
+        )
     }
 }
 
