@@ -698,6 +698,8 @@ fn set_up(
                 };
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
             }
+            // It is in the own hands.
+            Look::CoreCase if run.carries_the_core() && away < 2.6 => {}
             // One sees the own bar itself.
             Look::Slash(_) if away < 1.4 => {}
             Look::Slash(direction) => {
@@ -799,7 +801,7 @@ fn set_up(
         }
     }
     let is_watched = outlook.0.is_some() || gaze.away > 1.2;
-    crowd.show_people(&mut copies, &mut hands, *camera, &ride, is_watched);
+    crowd.show_people(&mut copies, &mut hands, *camera, (&run, &ride), is_watched);
     stage.is_set_up = crowd.forget() && is_set_up;
     copies.end(&mut hands);
 }

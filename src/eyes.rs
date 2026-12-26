@@ -7,6 +7,7 @@
 
 mod aim;
 mod flakes;
+mod hands;
 mod neck;
 mod people;
 pub mod stage;
