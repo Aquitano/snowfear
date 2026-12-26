@@ -174,11 +174,10 @@ impl Neck {
         // It only gets less by itself.
         let force = blow.length();
         if force > self.blow + 0.01 {
+            // `jolt` throws the head over, and the body gives way here.
             let from = seen_from(yaw, blow);
             self.shift
                 .knock(Vec3::new(-from.x, -0.3 * force, from.y) * 0.13, COMES_BACK);
-            self.tilt
-                .knock(Vec3::new(from.y * 0.045, 0.0, from.x * 0.06), COMES_BACK);
         }
         self.blow = force;
 
