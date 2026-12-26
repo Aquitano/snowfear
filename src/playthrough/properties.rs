@@ -1,7 +1,12 @@
 //! Rules that must hold for many combinations of supplies, skills and keys.
 
 use super::*;
-use crate::{feed::Flying, learn::Perk, run::SLOTS, wardrobe::Skin};
+use crate::{
+    feed::{Flying, Lands},
+    learn::Perk,
+    run::SLOTS,
+    wardrobe::Skin,
+};
 use proptest::{collection::vec, prelude::*, sample::select};
 
 const SUPPLIES: [Loot; 3] = [Loot::Coal, Loot::Wood, Loot::Scrap];
@@ -135,42 +140,46 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 
     #[test]
-    fn throwing_together_takes_as_many_pieces_as_throwing_one_by_one(
-        skills in vec(0..=2usize, 2..=SEATS),
+    fn throwing_together_is_the_same_as_throwing_one_by_one(
+        crew in vec((0..=2usize, vec(select(&SUPPLIES), 0..=4)), 2..=SEATS),
         fuel in 0..=50u8,
-        coal in any::<bool>(),
+        coal in 0..=4u32,
+        wood in 0..=4u32,
     ) {
-        let players = skills.len();
-        let mut game = round(players);
+        let mut game = round(crew.len());
         let stove = game.run().stove().tile;
         let mut one_by_one = Run::new(1, Legacy::default());
         one_by_one.fire = Fire::burning(f32::from(fuel));
+        (one_by_one.coal, one_by_one.wood) = (coal, wood);
         game.run().fire = one_by_one.fire.clone();
-        let kind = if coal { Loot::Coal } else { Loot::Wood };
-        game.run().coal = if coal { 10 } else { 0 };
-        game.run().wood = 10;
-        let mut left = 10;
-        for (seat, skill) in skills.into_iter().enumerate() {
+        (game.run().coal, game.run().wood) = (coal, wood);
+        let mut bags = Vec::new();
+        for (seat, (skill, bag)) in crew.into_iter().enumerate() {
+            one_by_one.me.perks = vec![Perk::Stoker; skill];
+            one_by_one.me.bag = bag;
             game.sit(seat);
-            game.run().me.perks = vec![Perk::Stoker; skill];
+            game.run().me.perks = one_by_one.me.perks.clone();
+            game.run().me.bag = one_by_one.me.bag.clone();
             game.put(Vec2::new(1.5, 1.8), FLOOR, true);
             game.aim(stove);
             game.keys().press(KeyCode::KeyE);
-            if one_by_one.can_stoke() {
-                one_by_one.me.perks = vec![Perk::Stoker; skill];
+            if one_by_one.can_stoke()
+                && let Some(kind) = [Loot::Coal, Loot::Wood].into_iter().find(|kind| one_by_one.use_up(*kind))
+            {
                 one_by_one.stoke(kind, one_by_one.fuel_from(kind));
-                left -= 1;
             }
+            bags.push(std::mem::take(&mut one_by_one.me.bag));
         }
         game.frame();
-        prop_assert_eq!(game.run().stored(kind), left);
-        for seat in 0..players {
+        for (seat, bag) in bags.into_iter().enumerate() {
             game.sit(seat);
             game.keys().release(KeyCode::KeyE);
+            prop_assert_eq!(&game.run().me.bag, &bag, "seat {}", seat);
         }
         // It burns a little as the pieces fly.
         game.wait(0.25);
         let run = game.run();
+        prop_assert_eq!((run.coal, run.wood), (one_by_one.coal, one_by_one.wood));
         prop_assert!((run.fire.fuel - one_by_one.fire.fuel).abs() < 0.5);
         prop_assert_eq!(run.tally.coal_burnt, one_by_one.tally.coal_burnt);
     }

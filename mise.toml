@@ -38,3 +38,8 @@ run = [
 [tasks.check]
 description = "Formatting, lints and tests"
 run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "cargo test"]
+
+[tasks.properties]
+description = "Try each property 512 times. The same seed tries the same again: mise run properties 7"
+usage = 'arg "[seed]" default="51226"'
+run = "PROPTEST_CASES=512 PROPTEST_RNG_SEED=$usage_seed cargo test --locked properties"

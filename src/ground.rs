@@ -442,6 +442,7 @@ mod properties {
             edge in 0..SIDE_DOOR.len(),
             x in 3..37u8,
             gap in 1..=9u8,
+            beyond in prop_oneof![Just(1.0), 0.5f32..2.5],
         ) {
             let ground = Ground { is_door_open: true, ..default() };
             // Aim through a corner so small rounding errors can change which side gets hit.
@@ -449,8 +450,12 @@ mod properties {
             let dy = f32::from(gap) / 10.0;
             let y = if edge == 0 { corner.y - dy } else { corner.y + dy };
             let inside = Vec2::new(f32::from(x) / 10.0, y);
-            let outside = 2.0 * corner - inside;
+            let outside = corner + (corner - inside) * beyond;
             prop_assert_eq!(ground.is_clear(inside, outside), ground.is_clear(outside, inside));
+            // A hair to either side of the corner there is no doubt.
+            let inwards = Vec2::Y * if edge == 0 { 0.001 } else { -0.001 };
+            prop_assert!(ground.is_clear(inside + inwards, outside + inwards));
+            prop_assert!(!ground.is_clear(inside - inwards, outside - inwards));
         }
     }
 }
