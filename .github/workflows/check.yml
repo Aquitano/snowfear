@@ -46,7 +46,9 @@ jobs:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
     steps:
-      - run: |
+      # A comment that fails says nothing about the pull request.
+      - continue-on-error: true
+        run: |
           jobs=$GITHUB_API_URL/repos/$GH_REPO/actions
           gh api "$jobs/runs/$GITHUB_RUN_ID/jobs" \
             --jq '.jobs[] | select(.name == "test" or .name == "lint") | [.name, .conclusion, .id] | @tsv' > jobs
