@@ -29,6 +29,7 @@ const TILE: f32 = 16.0;
 // The kinds of `Kind` in `src/eyes/stage.rs`.
 // `NEAR` in `src/eyes.rs`.
 const NEAR: f32 = 0.05;
+const THING: u32 = 0u;
 const PERSON: u32 = 1u;
 const GLOWS: u32 = 2u;
 const HAZE: u32 = 3u;
@@ -121,7 +122,7 @@ fn fragment(seen: Seen) -> @location(0) vec4<f32> {
     let at = seen.uv * vec2<f32>(textureDimensions(picture));
     let steps = length(dpdx(at)) * length(dpdy(at));
     let level = i32(clamp(log2(max(steps, 1.0)) * 0.5 + 0.3, 0.0, seen.share.y));
-    let texel = textureLoad(picture, vec2<i32>(at) >> vec2<u32>(u32(level)), level);
+    var texel = textureLoad(picture, vec2<i32>(at) >> vec2<u32>(u32(level)), level);
     let tag = seen.tag;
     let solid = f32((tag >> 18u) & 15u) / 15.0;
     let shown = f32((tag >> 22u) & 15u) / 15.0;
@@ -142,6 +143,21 @@ fn fragment(seen: Seen) -> @location(0) vec4<f32> {
     if texel.a < 0.5 || is_cut || (is_wall && is_in_the_way(seen.world)) || !is_there {
         discard;
     }
+    // From close by one texel covers many pixels. Then its edges get steps a third as large, and it gets a grain of
+    // its own: strokes up and down, and single chips.
+    let near = smoothstep(4.0, 9.0, 1.0 / sqrt(max(steps, 0.0001)));
+    if near > 0.0 && (kind == THING || kind == MARKED) {
+        let small = floor(at * 3.0);
+        let bends = vec2<f32>(drift(vec3<f32>(small * 0.45, 3.0)), drift(vec3<f32>(small * 0.45, 11.0))) - 0.5;
+        let other = textureLoad(picture, vec2<i32>((small + 0.5) / 3.0 + clamp(bends * 1.4, vec2<f32>(-0.34), vec2<f32>(0.34)) * near), 0);
+        // What glows and what has holes keeps its edges.
+        if abs(other.a - texel.a) < 0.05 {
+            texel = other;
+        }
+        let stroke = hash(vec3<f32>(small.x, floor(at.y * 0.6), 5.0));
+        let chip = hash(vec3<f32>(small, 2.0));
+        tone += ((step(0.72, stroke) - step(stroke, 0.24)) * 0.07 + (step(0.965, chip) - step(chip, 0.035)) * 0.22) * near;
+    }
     let part = vec3<f32>(f32(tag & 63u), f32((tag >> 6u) & 63u), f32((tag >> 12u) & 63u)) / 16.0;
     var paint = texel.rgb * part * part * tone;
     if rime > 0.0 {
@@ -159,6 +175,11 @@ fn fragment(seen: Seen) -> @location(0) vec4<f32> {
     } else if texel.a < 0.9 && kind != UNLIT {
         // Fire, lamps and lit windows are painted with this.
         paint *= 0.72;
+        if texel.g < texel.r * 0.5 {
+            // Embers never lie still.
+            let glimmer = drift(vec3<f32>(floor(at) * 0.45, globals.time * 2.6));
+            paint *= 0.55 + floor(glimmer * 5.0) / 4.0;
+        }
         kind = GLOWS;
     }
     let far = length(seen.world - view.world_position) * TILE;
