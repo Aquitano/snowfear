@@ -1,7 +1,7 @@
 //! What only single stops have, played at that stop.
 
 use super::*;
-use crate::{flare::Shunned, train::FOUND};
+use crate::{flare::Shunned, stops::MAP_CORNER, train::FOUND};
 
 impl Game {
     fn at_a_new_stop(stop: Stop) -> Self {
@@ -92,6 +92,26 @@ fn the_laboratory_only_opens_to_someone_who_steps_inside() {
 }
 
 #[test]
+fn the_posts_and_the_bow_are_solid_and_the_way_onto_the_ship_stays_open() {
+    for (stop, cell) in [
+        (Stop::Halt, IVec2::new(2, 8)),
+        (Stop::Post, IVec2::new(22, 6)),
+    ] {
+        let game = Game::at_a_new_stop(stop);
+        let ground = game.0.world().resource::<Ground>();
+        for y in -1..=1 {
+            assert!(!ground.is_open(MAP_CORNER + cell + IVec2::Y * y, false));
+        }
+    }
+    let game = Game::at_a_new_stop(Stop::Lake);
+    let ground = game.0.world().resource::<Ground>();
+    let bow = MAP_CORNER + IVec2::new(4, 5);
+    assert!(!ground.is_open(bow - IVec2::X, false));
+    assert!(!ground.is_open(bow + IVec2::X, false));
+    assert!(ground.is_open(bow + IVec2::new(2, 1), false));
+}
+
+#[test]
 fn the_last_blow_clears_the_way_through_heaps_and_trucks() {
     let mut game = Game::at_the_halt();
     game.clear_the_deck();
@@ -112,7 +132,22 @@ fn the_last_blow_clears_the_way_through_heaps_and_trucks() {
             .unwrap();
         let at = at.tile;
         let cell = at.floor().as_ivec2();
-        game.put(at + Vec2::X, 0.0, false);
+        if kind == RichKind::Wreck {
+            // The whole width stops a dash, even at the far end of the truck.
+            let end = at + Vec2::Y * 1.7;
+            let beside = end + Vec2::X * 1.8;
+            assert!(!ground.is_clear(beside, end - Vec2::X * 1.8));
+            game.put(beside, 0.0, false);
+            game.walk_towards(Vec2::NEG_X);
+            game.tap(KeyCode::Space);
+            game.wait(0.4);
+            game.hold_only(&[]);
+            assert!(game.place().x >= at.x + 1.25);
+            // It can be dismantled from the end, out of arm's reach of its middle.
+            game.put(at - Vec2::Y * 2.8, 0.0, false);
+        } else {
+            game.put(at + Vec2::X, 0.0, false);
+        }
         game.work(at, 0.1);
         assert!(!game.0.world().resource::<Ground>().is_open(cell, false));
         game.work(at, 3.0);
@@ -121,11 +156,17 @@ fn the_last_blow_clears_the_way_through_heaps_and_trucks() {
         if kind == RichKind::Wreck {
             assert!(game.0.world().get::<Sprite>(entity).is_none());
             // From one end of the truck to the other, both a shot and a person get through.
-            let end = Vec2::Y * 2.0;
+            let end = Vec2::Y * 2.5;
+            for x in [-0.5, 0.5] {
+                for y in [-1.5, -0.5, 0.5, 1.5] {
+                    let tile = (at + Vec2::new(x, y)).floor().as_ivec2();
+                    assert!(ground.is_open(tile, false) && !ground.cover.contains(&tile));
+                }
+            }
             assert!(ground.is_clear(at - end, at + end));
             game.put(at - end, 0.0, false);
             game.walk_towards(Vec2::Y);
-            game.wait_until(2.0, |game| game.place().y > at.y + 1.5);
+            game.wait_until(2.0, |game| game.place().y > at.y + 2.0);
         }
     }
 }

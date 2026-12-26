@@ -9,7 +9,7 @@ use crate::{
         models::{FLOOR, HANGING_LAMP},
     },
     feed::{FROZEN_GUEST, Unfinished},
-    furnish::{BLUEPRINT, blocked_tiles, dressed, under_the_ice},
+    furnish::{BLUEPRINT, blocked_tiles, dressed, under_the_ice, walkable_near},
     ground::Ground,
     haunt::{Disguise, Haunt, Intruder},
     interact::Action,
@@ -19,6 +19,7 @@ use crate::{
     lamps::{Soft, ThroughWindows},
     loot::{Rich, RichKind, loot_look},
     own::Own,
+    player::Player,
     ride::{Late, Ride},
     run::{BENCHES, Belonging, Job, Loot, Run, Socket},
     salvage::Panel,
@@ -548,6 +549,7 @@ pub fn arrange_belongings(
     run: Res<Run>,
     mut ground: ResMut<Ground>,
     fitted: Query<(Entity, &Fitted)>,
+    mut players: Query<(&mut Player, &mut Pos)>,
     mut arranged: Local<Vec<Fit>>,
     mut was_loose: Local<bool>,
 ) {
@@ -581,7 +583,23 @@ pub fn arrange_belongings(
             commands.entity(entity).despawn();
         }
     }
-    ground.aboard_blocked = blocked_tiles(&run);
+    // A cancelled move can put a whole machine back where a friend has stepped.
+    let blocked = blocked_tiles(&run);
+    for (mut player, mut pos) in &mut players {
+        let aboard = player.aboard;
+        let at = match &mut player.leap {
+            Some(leap) if leap.aboard => &mut leap.to,
+            None if aboard => &mut pos.tile,
+            _ => continue,
+        };
+        if Ground::body_cells(*at)
+            .into_iter()
+            .any(|cell| blocked.contains(&cell) && !ground.aboard_blocked.contains(&cell))
+        {
+            *at = walkable_near(&run, *at).as_vec2() + 0.5;
+        }
+    }
+    ground.aboard_blocked = blocked;
     for fit in wanted.iter().filter(|fit| !there.contains(fit)) {
         put_up(&mut commands, &art, &run, &ground, *fit);
     }

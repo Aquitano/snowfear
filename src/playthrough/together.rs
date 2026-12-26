@@ -1538,6 +1538,61 @@ fn each_has_their_own_warmth_and_bag_and_both_have_the_same_stores() {
 }
 
 #[test]
+fn the_closest_friend_who_can_carry_the_loot_gets_it() {
+    let mut pair = Group::playing();
+    pair.clear_the_deck();
+    let at = Vec2::new(4.5, 5.5);
+    pair.on_all(|world| world.resource_mut::<Run>().journey = Journey::Docked(Stop::Post));
+    pair.put(0, at - Vec2::X, FLOOR, true);
+    pair.put(1, at + Vec2::X * 1.6, 0.0, false);
+    let drop_coal = |world: &mut World| {
+        crate::loot::lay_down(&mut world.commands(), &Art::blank(), Loot::Coal, at);
+        world.flush();
+    };
+    pair.on_all(drop_coal);
+    pair.wait(0.6);
+    assert_eq!(pair.run(1).me.bag, [Loot::Coal], "the host is still aboard");
+    pair.put(0, at, 0.0, false);
+    pair.on_all(|world| {
+        world.resource_mut::<Run>().on_turn_of(0, |run| {
+            run.me.bag = vec![Loot::Wood; run.bag_size()];
+        });
+        drop_coal(world);
+    });
+    pair.wait(0.6);
+    for who in 0..2 {
+        assert_eq!(pair.run(who).person(1).unwrap().bag, [Loot::Coal; 2]);
+    }
+}
+
+#[test]
+fn furniture_goes_beside_a_friend_instead_of_on_top_of_them() {
+    let mut pair = Group::playing();
+    pair.clear_the_deck();
+    let here = Vec2::new(1.5, 4.5);
+    pair.put(0, here, FLOOR, true);
+    pair.put(1, here + Vec2::Y * 2.0, FLOOR, true);
+    pair.on_all(|world| {
+        world.resource_mut::<Run>().unpacked.push(Kind::Chair);
+        let mut players = world.query_filtered::<&mut Player, Allow<Away>>();
+        for mut player in players.iter_mut(world).filter(|p| p.who == 1) {
+            player.placing = Some(Placing::new(What::Unpacked(Kind::Chair)));
+        }
+    });
+    pair.work(1, here, FLOOR - 9.0, 0.2);
+    for who in 0..2 {
+        let chair = pair
+            .run(who)
+            .belongings
+            .iter()
+            .find(|it| it.kind == Kind::Chair)
+            .unwrap();
+        assert_ne!(chair.place.cell, here.floor().as_ivec2());
+        assert!(chair.place.pos(Kind::Chair).tile.distance(here) < 1.5);
+    }
+}
+
+#[test]
 fn a_lesson_waits_until_both_have_their_hands_free() {
     let mut pair = Group::playing();
     pair.clear_the_deck();

@@ -1657,9 +1657,16 @@ fn a_blueprint_and_a_found_chair_are_set_down_with_one_click_each() {
     game.tap(KeyCode::KeyQ);
     assert_eq!(game.open_page(), None);
     assert!(game.run().belonging(bench.id).unwrap().is_lifted);
+    // Someone can step into the empty space before the bench goes back.
+    game.put(bench.tile(), FLOOR, true);
     game.press(MouseButton::Right, 1.5);
     let bench = *game.run().belonging(bench.id).unwrap();
     assert_eq!((bench.is_lifted, bench.cracks), (false, 0));
+    let cells = Ground::body_cells(game.place());
+    let ground = game.0.world().resource::<Ground>();
+    for cell in cells {
+        assert!(ground.is_open(cell, true));
+    }
 }
 
 impl Game {

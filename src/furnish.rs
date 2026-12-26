@@ -24,6 +24,7 @@ use crate::{
         CAR_LENGTH, CARS, Compartment, Cost, FIXTURES, KEPT_FREE, Kind, Place, TRAIN_WIDTH, car_at,
         car_start, doorstep,
     },
+    turns::Away,
 };
 
 /// From how far away pieces can be thrown into a blueprint, in tiles.
@@ -89,7 +90,15 @@ impl Placing {
     }
 
     /// Finds the place under the pointer, or the nearest one beside it where it fits.
-    fn look_for_a_place(&mut self, run: &Run, kind: Kind, player: &Player, at: Vec2, aim: &Aim) {
+    fn look_for_a_place(
+        &mut self,
+        run: &Run,
+        kind: Kind,
+        player: &Player,
+        at: Vec2,
+        aim: &Aim,
+        people: &[Vec2],
+    ) {
         let make = kind.make();
         let options = if make.on_the_wall {
             // Whoever points at the wall points at a place behind the floor.
@@ -125,7 +134,7 @@ impl Placing {
             What::Lifted(id) => Some(id),
             _ => None,
         };
-        let why_not = |place: Place| refusal(run, kind, place, moving, Some(at));
+        let why_not = |place: Place| refusal(run, kind, place, moving, people);
         let Some(&first) = options.first() else {
             return;
         };
@@ -288,7 +297,7 @@ pub fn refusal(
     kind: Kind,
     place: Place,
     moving: Option<u32>,
-    at: Option<Vec2>,
+    people: &[Vec2],
 ) -> Option<&'static str> {
     if !can_stand_in(run, kind, place.car(kind)) {
         return Some(TOO_COLD);
@@ -297,19 +306,19 @@ pub fn refusal(
         return Some(NO_ROOM);
     }
     if !kind.make().in_the_way {
-        return (!leaves_a_way(run, kind, place, moving)).then_some("Out of reach");
+        return (!leaves_a_way(run, kind, place, moving, &[])).then_some("Out of reach");
     }
     let cells = place.cells(kind);
-    let is_on_somebody = at.is_some_and(|at| {
+    let is_on_somebody = people.iter().any(|&at| {
         cells.iter().any(|cell| {
             let away = (at - (cell.as_vec2() + 0.5)).abs();
             away.max_element() < 0.5 + BODY
         })
     });
     if is_on_somebody {
-        return Some("You stand there");
+        return Some("Someone stands there");
     }
-    (!leaves_a_way(run, kind, place, moving)).then_some("Blocks the way")
+    (!leaves_a_way(run, kind, place, moving, people)).then_some("Blocks the way")
 }
 
 /// The tiles somebody can walk to from the side door.
@@ -344,7 +353,7 @@ pub fn walkable_near(run: &Run, at: Vec2) -> IVec2 {
 }
 
 /// Whether everything can still be reached from the side door, through the whole train.
-fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> bool {
+fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>, people: &[Vec2]) -> bool {
     let mut blocked = tiles_under(run, |thing| Some(thing.id) != moving);
     if kind.make().in_the_way {
         blocked.extend(place.cells(kind));
@@ -354,6 +363,12 @@ fn leaves_a_way(run: &Run, kind: Kind, place: Place, moving: Option<u32>) -> boo
         _ => None,
     };
     let seen = reachable(blocked);
+    if people
+        .iter()
+        .any(|at| !seen.contains(&at.floor().as_ivec2()))
+    {
+        return false;
+    }
     if !(0..CARS).all(|car| seen.contains(&doorstep(car))) {
         return false;
     }
@@ -396,7 +411,8 @@ pub fn furnish(
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    player: Single<(&mut Player, &Pos)>,
+    player: Single<(&mut Player, &Pos), Without<Away>>,
+    friends: Query<(&Player, &Pos), With<Away>>,
     strangers: Query<&Stranger>,
 ) {
     let (mut player, pos) = player.into_inner();
@@ -422,7 +438,15 @@ pub fn furnish(
         placing.turned = !placing.turned;
         cues.write(by(Cue::MenuMove));
     }
-    placing.look_for_a_place(&run, kind, &player, pos.tile, &aim);
+    let mut aboard = vec![pos.tile];
+    for (friend, at) in &friends {
+        match friend.leap {
+            Some(leap) if leap.aboard => aboard.push(leap.to),
+            None if friend.aboard => aboard.push(at.tile),
+            _ => {}
+        }
+    }
+    placing.look_for_a_place(&run, kind, &player, pos.tile, &aim, &aboard);
     player.placing = Some(placing);
     if !controls.of(Button::Fire).just && !controls.of(Button::Use).just {
         return;
@@ -597,7 +621,7 @@ mod tests {
     use crate::legacy::Legacy;
 
     fn can_stand(run: &Run, kind: Kind, place: Place) -> bool {
-        refusal(run, kind, place, None, None).is_none()
+        refusal(run, kind, place, None, &[]).is_none()
     }
 
     #[test]
@@ -665,7 +689,7 @@ mod tests {
                         ..default()
                     };
                     let mut placing = Placing::new(What::Unpacked(kind));
-                    placing.look_for_a_place(&run, kind, &player, at, &aim);
+                    placing.look_for_a_place(&run, kind, &player, at, &aim, &[at]);
                     refused.extend(placing.refused.map(|why| (over, why)));
                 }
             }

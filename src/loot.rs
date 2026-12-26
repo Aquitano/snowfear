@@ -42,8 +42,25 @@ pub struct Rich {
     pub taken: f32,
     /// What jumps out along the way, and at the end.
     pub yields: Vec<Loot>,
-    /// The tile it keeps blocked, or the middle tile of a truck.
+    /// The map cell that marks it.
     pub cell: Option<IVec2>,
+}
+
+/// The two by four tiles under a truck. The map marks the left tile of the second row.
+pub fn truck_tiles(cell: IVec2) -> impl Iterator<Item = IVec2> {
+    (0..2).flat_map(move |x| (-1..=2).map(move |y| cell + IVec2::new(x, y)))
+}
+
+impl Rich {
+    /// Aim for the near side so the rest of the truck doesn't shield it from a blow.
+    pub fn nearest(&self, at: Vec2, from: Vec2) -> Vec2 {
+        if self.kind == RichKind::Wreck {
+            let reach = Vec2::new(0.5, 1.5);
+            from.clamp(at - reach, at + reach)
+        } else {
+            at
+        }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -120,11 +137,11 @@ pub struct Drop {
     pub loot: Loot,
     push: Vec2,
     rise: f32,
-    floor: f32,
+    side: Side,
     /// Seconds until it can be taken.
     rests: f32,
-    /// Flies to the player.
-    comes: bool,
+    /// Whose hand it is flying to.
+    follows: Option<usize>,
     shine: f32,
 }
 
@@ -162,10 +179,10 @@ pub fn drop_loot(
             loot,
             push,
             rise: 70.0 + 50.0 * rng.f32(),
-            floor,
+            side,
             // Not all at once, so that each one is heard when it arrives.
             rests: 0.3 + 0.45 * rng.f32(),
-            comes: false,
+            follows: None,
             shine: rng.f32() * 6.0,
         },
         Pos::at(tile, floor + 8.0),
@@ -214,9 +231,9 @@ pub fn lay_down(commands: &mut Commands, art: &Art, loot: Loot, tile: Vec2) {
             loot,
             push: Vec2::ZERO,
             rise: 0.0,
-            floor: 0.0,
+            side: Side::Snow,
             rests: 0.0,
-            comes: false,
+            follows: None,
             shine: 0.0,
         },
         Pos::at(tile, 0.0),
@@ -243,7 +260,10 @@ pub fn strike(
     let mut has_hit = false;
     let reached: Vec<Entity> = rich
         .iter()
-        .filter(|(.., at)| hits(at.tile) && !ground.is_walled_off(from, at.tile))
+        .filter(|(_, thing, at)| {
+            let near = thing.nearest(at.tile, from);
+            hits(near) && !ground.is_walled_off(from, near)
+        })
         .map(|(entity, ..)| entity)
         .collect();
     let blow = 1.0 + 0.5 * run.count(Perk::Hands) as f32;
@@ -272,8 +292,9 @@ pub fn strike(
                 thing.yields.len() > 1 && !matches!(thing.kind, RichKind::Locker | RichKind::Prize),
             )
         };
+        let hit = thing.nearest(at.tile, from);
         for loot in thing.yields.drain(..falls) {
-            drop_loot(commands, art, chance, loot, at.tile, Some(side));
+            drop_loot(commands, art, chance, loot, hit, Some(side));
         }
         if !is_open {
             effects.freeze(2);
@@ -288,10 +309,12 @@ pub fn strike(
         ring(commands, art, *at, layer, dust, 1.3);
         cues.write(by(Cue::Breaks));
         if let Some(cell) = thing.cell {
-            ground.unblock(cell);
             if thing.kind == RichKind::Wreck {
-                ground.unblock(cell - IVec2::Y);
-                ground.unblock(cell + IVec2::Y);
+                for tile in truck_tiles(cell) {
+                    ground.unblock(tile);
+                }
+            } else {
+                ground.unblock(cell);
             }
             if side == Side::Train {
                 run.crates.retain(|other| *other != cell);
@@ -373,34 +396,33 @@ pub fn gather(
     });
     let in_order = drops.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
     for (entity, mut drop, mut pos) in in_order {
-        // It comes to the one who is closer.
+        drop.rests = (drop.rests - dt).max(0.0);
+        drop.shine += dt;
+        // A closer friend behind a wall or with a full bag must not block pickup.
         let away = |at: &Pos| at.tile.distance(pos.tile);
         let nearest = people
             .iter()
+            .filter(|(player, at)| {
+                if drop.rests > 0.0 || ground.side(player.aboard) != drop.side {
+                    return false;
+                }
+                run.turn_to(player.who);
+                let goes_in = drop.loot.goes_in_the_bag() && !player.aboard;
+                if goes_in && run.is_bag_full() {
+                    return false;
+                }
+                let reach = PULLS_FROM
+                    + if run.has(Perk::Magnet) { 2.6 } else { 0.0 }
+                    + if goes_in { 0.0 } else { 0.9 };
+                (drop.follows == Some(player.who) || away(at) < reach)
+                    && (drop.side != Side::Snow || !ground.is_walled_off(at.tile, pos.tile))
+            })
             .min_by(|(_, a), (_, b)| away(a).total_cmp(&away(b)));
-        let Some(&(player, at)) = nearest else {
-            break;
-        };
-        run.turn_to(player.who);
-        let streak = &mut streaks[player.who];
-        let side = ground.side(player.aboard);
-        let room = run.bag_size().saturating_sub(run.me.bag.len());
-        drop.rests = (drop.rests - dt).max(0.0);
-        drop.shine += dt;
-        let is_here = (drop.floor > 0.0 || side == Side::Snow)
-            && (side == Side::Snow || (pos.tile.x < crate::train::TRAIN_WIDTH) == player.aboard);
-        let goes_in = drop.loot.goes_in_the_bag() && !player.aboard;
-        let reach = PULLS_FROM
-            + if run.has(Perk::Magnet) { 2.6 } else { 0.0 }
-            + if goes_in { 0.0 } else { 0.9 };
-        let away = at.tile - pos.tile;
-        let wants = is_here
-            && drop.rests == 0.0
-            && away.length() < reach
-            && (!goes_in || room > 0)
-            && (side != Side::Snow || !ground.is_walled_off(at.tile, pos.tile));
-        if wants || drop.comes && is_here && (!goes_in || room > 0) {
-            drop.comes = true;
+        if let Some(&(player, at)) = nearest {
+            run.turn_to(player.who);
+            let streak = &mut streaks[player.who];
+            let away = at.tile - pos.tile;
+            drop.follows = Some(player.who);
             let step = away.normalize_or_zero() * (5.0 + 9.0 / away.length().max(0.4)) * dt;
             // In a curve, to the side to which it has jumped.
             let side = away.perp_dot(drop.push).signum();
@@ -429,22 +451,23 @@ pub fn gather(
             );
             continue;
         }
-        drop.comes = false;
-        if pos.height <= drop.floor && drop.rise <= 0.0 {
+        drop.follows = None;
+        let floor = drop.side.floor();
+        if pos.height <= floor && drop.rise <= 0.0 {
             // A little life in what is worth most.
             if drop.loot == Loot::Ember {
-                pos.height = drop.floor + (drop.shine * 5.0).sin().max(0.0) * 2.0;
+                pos.height = floor + (drop.shine * 5.0).sin().max(0.0) * 2.0;
             }
             continue;
         }
         drop.rise -= GRAVITY * dt;
         pos.height += drop.rise * dt;
-        pos.tile = match side {
+        pos.tile = match drop.side {
             Side::Snow => ground.slide(pos.tile, drop.push * dt, false),
             _ => pos.tile + drop.push * dt * 0.5,
         };
-        if pos.height <= drop.floor {
-            pos.height = drop.floor;
+        if pos.height <= floor {
+            pos.height = floor;
             drop.rise = if drop.rise < -60.0 {
                 -drop.rise * 0.35
             } else {
