@@ -347,8 +347,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let on_floor = abs(height - under.g * 255.0) < 1.5;
     var air = vec3<f32>(0.0);
     var light = select(lighting.fill.rgb, lighting.indoors.rgb, is_indoors);
-    var contact = 1.0 - select(0.0, under.r, on_floor);
-    contact = min(contact, figure_contact);
+    let contact = min(1.0 - select(0.0, under.r, on_floor), figure_contact);
     if !is_indoors {
         light = max(light, PERSON_AT_NIGHT * min(lighting.fill.b * 14.0, 1.0) * person_light);
     }
@@ -364,10 +363,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
         if beam_from.z > 0.06 {
             reach = min(reach, (highest + 1.0 - start.z) / (beam_from.z - 0.06));
         }
-        var open = 1.0;
-        if reach > 0.0 {
-            open = open_way(start, beam_from.xy, beam_from.z, 0.0, reach, 0.06, THINS_FROM, 1);
-        }
+        var open = open_way(start, beam_from.xy, beam_from.z, 0.0, reach, 0.06, THINS_FROM, 1);
         if lighting.beam.w > 0.0 && open > 0.0 && !is_indoors {
             open *= past_figures(place, start, beam_from.xy, beam_from.z, 200.0, 0.06, BEAM);
         }
@@ -395,11 +391,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             continue;
         }
         let to_light = source.place.xyz - start;
-        let distance_squared = dot(to_light.xy, to_light.xy);
-        if distance_squared >= source.place.w * source.place.w {
-            continue;
-        }
-        let along = sqrt(distance_squared);
+        let along = length(to_light.xy);
         // Above the lamp its light ends sooner.
         let away = length(vec2<f32>(along, min(to_light.z, 0.0))) / source.place.w;
         let reach = max(1.0 - away, 0.0);
