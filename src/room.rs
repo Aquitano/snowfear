@@ -10,7 +10,7 @@ use crate::{
     },
     feed::{FROZEN_GUEST, Unfinished},
     furnish::{BLUEPRINT, blocked_tiles, dressed, under_the_ice, walkable_near},
-    ground::Ground,
+    ground::{Ground, within_reach},
     haunt::{Disguise, Haunt, Intruder},
     interact::Action,
     intro::{EngineLamp, Opening},
@@ -28,7 +28,7 @@ use crate::{
     traces::Embers,
     train::{
         CARS, CRATES, Compartment, Cost, DOOR_Y, FIXTURES, Kind, Place, TRAIN_WIDTH, WINDOWS,
-        car_at, car_start,
+        car_at, car_start, doorstep,
     },
     view::{Glow, Outlook},
 };
@@ -583,23 +583,27 @@ pub fn arrange_belongings(
             commands.entity(entity).despawn();
         }
     }
-    // A cancelled move can put a whole machine back where a friend has stepped.
+    // Putting furniture back can also close the only way out of a corner.
     let blocked = blocked_tiles(&run);
-    for (mut player, mut pos) in &mut players {
-        let aboard = player.aboard;
-        let at = match &mut player.leap {
-            Some(leap) if leap.aboard => &mut leap.to,
-            None if aboard => &mut pos.tile,
-            _ => continue,
-        };
-        if Ground::body_cells(*at)
-            .into_iter()
-            .any(|cell| blocked.contains(&cell) && !ground.aboard_blocked.contains(&cell))
-        {
-            *at = walkable_near(&run, *at).as_vec2() + 0.5;
+    let added = !blocked.is_subset(&ground.aboard_blocked);
+    ground.aboard_blocked = blocked;
+    if added {
+        let open = within_reach(doorstep(0), |cell| ground.is_open(cell, true));
+        for (mut player, mut pos) in &mut players {
+            let aboard = player.aboard;
+            let at = match &mut player.leap {
+                Some(leap) if leap.aboard => &mut leap.to,
+                None if aboard => &mut pos.tile,
+                _ => continue,
+            };
+            if Ground::body_cells(*at)
+                .into_iter()
+                .any(|cell| !open.contains(&cell))
+            {
+                *at = walkable_near(&run, *at).as_vec2() + 0.5;
+            }
         }
     }
-    ground.aboard_blocked = blocked;
     for fit in wanted.iter().filter(|fit| !there.contains(fit)) {
         put_up(&mut commands, &art, &run, &ground, *fit);
     }

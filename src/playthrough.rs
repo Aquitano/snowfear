@@ -1421,6 +1421,8 @@ fn whoever_cannot_get_to_somebody_does_not_twitch() {
     for x in 0..4 {
         run.settle(Kind::Cactus, Place::new(x, 6), Kind::Cactus.make().cost);
     }
+    // Let the furniture settle before deliberately putting somebody on the unreachable side.
+    game.wait(0.1);
     game.put(Vec2::new(2.0, 3.5), FLOOR, true);
     for index in 0..3 {
         let other = new_stranger(Breed::Walker, true).hunt_at_once();
@@ -1627,6 +1629,24 @@ fn an_empty_train_says_that_it_leaves() {
     game.tap(KeyCode::Space);
     game.wait(0.8);
     assert!(game.player().aboard, "and back");
+}
+
+#[test]
+fn putting_a_chair_back_cannot_trap_somebody_in_a_corner() {
+    let mut game = Game::at_the_halt();
+    let corner = Vec2::new(0.5, 8.5);
+    let chair = Kind::Chair;
+    let cost = chair.make().cost;
+    game.run().settle(chair, Place::new(1, 8), cost);
+    let gate = game.run().settle(chair, Place::new(0, 7), cost);
+    game.run().belonging_mut(gate.id).unwrap().is_lifted = true;
+    game.wait(0.2);
+    game.put(corner, FLOOR, true);
+    assert_eq!(walkable_near(&game.run(), corner), IVec2::new(0, 8));
+    game.run().belonging_mut(gate.id).unwrap().is_lifted = false;
+    game.wait(0.2);
+    let at = game.place();
+    assert_eq!(walkable_near(&game.run(), at), at.floor().as_ivec2());
 }
 
 #[test]
