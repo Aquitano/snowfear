@@ -32,10 +32,6 @@ pub enum Button {
 }
 
 impl Button {
-    fn bit(self) -> usize {
-        BUTTON_BITS[self as usize]
-    }
-
     /// What is written on its key. The mouse has a picture instead.
     pub fn name(self) -> &'static str {
         match self {
@@ -54,7 +50,7 @@ impl Button {
         match self {
             Button::Fire => Physical::Mouse(MouseButton::Left),
             Button::Hit => Physical::Mouse(MouseButton::Right),
-            _ => Physical::Key(KEYS[self.bit()][0]),
+            _ => Physical::Key(KEYS[self as usize][0]),
         }
     }
 }
@@ -66,7 +62,7 @@ pub enum Physical {
     Mouse(MouseButton),
 }
 
-/// Each line is one bit of an `Input`. Keep existing bit positions on the wire.
+/// Each line is one bit of an `Input`, in the order of `Button`. The mouse has the second and the third.
 const KEYS: [&[KeyCode]; 18] = [
     &[KeyCode::KeyE],
     &[],
@@ -76,6 +72,7 @@ const KEYS: [&[KeyCode]; 18] = [
     &[KeyCode::KeyQ],
     &[KeyCode::KeyF],
     &[KeyCode::Tab],
+    &[KeyCode::KeyH],
     &[KeyCode::KeyW, KeyCode::ArrowUp],
     &[KeyCode::KeyS, KeyCode::ArrowDown],
     &[KeyCode::KeyA, KeyCode::ArrowLeft],
@@ -85,19 +82,17 @@ const KEYS: [&[KeyCode]; 18] = [
     &[KeyCode::Digit1],
     &[KeyCode::Digit2],
     &[KeyCode::Digit3],
-    &[KeyCode::KeyH],
 ];
 const MOUSE: [(Button, MouseButton); 2] = [
     (Button::Fire, MouseButton::Left),
     (Button::Hit, MouseButton::Right),
 ];
 const MOUSE_BITS: u32 = 0b110;
-/// In the order of `Button`. The mouse has the second and third bits.
-const BUTTON_BITS: [usize; 9] = [0, 1, 2, 3, 4, 5, 6, 7, 17];
-const WALK: usize = 8;
+const BUTTONS: usize = 9;
+const WALK: usize = BUTTONS;
 const PAUSE: usize = WALK + 4;
 const ENTER: usize = PAUSE + 1;
-const DIGITS: std::ops::Range<usize> = ENTER + 1..ENTER + 4;
+const DIGITS: std::ops::Range<usize> = ENTER + 1..KEYS.len();
 
 /// Everything that is down during one step.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -111,9 +106,9 @@ impl Input {
                 || keyboard.any_just_pressed(keys.iter().copied());
             u32::from(is_down) << bit
         });
-        let mouse = MOUSE.into_iter().map(|(action, button)| {
+        let mouse = MOUSE.into_iter().map(|(bit, button)| {
             let is_down = buttons.pressed(button) || buttons.just_pressed(button);
-            u32::from(is_down) << action.bit()
+            u32::from(is_down) << bit as usize
         });
         Self(keys.chain(mouse).fold(0, |all, bit| all | bit))
     }
@@ -239,7 +234,7 @@ pub fn read_hands(
 pub struct Controls {
     /// Direction on the screen, x right and y up.
     pub walk: Vec2,
-    presses: [Press; BUTTON_BITS.len()],
+    presses: [Press; BUTTONS],
     pub confirm: bool,
     /// Opens the pause page, or closes whatever is open.
     pub pause: bool,
@@ -257,7 +252,7 @@ pub struct Controls {
 
 impl Controls {
     pub fn of(&self, button: Button) -> Press {
-        if self.spent.has(button.bit()) {
+        if self.spent.has(button as usize) {
             return Press::default();
         }
         self.presses[button as usize]
@@ -288,7 +283,7 @@ impl Controls {
 
     /// Takes the button away from everything until it goes down again.
     pub fn spend(&mut self, button: Button) {
-        self.spent.0 |= 1 << button.bit();
+        self.spent.0 |= 1 << button as usize;
     }
 
     pub fn next(&self, deeds: Deeds) -> Self {
@@ -302,11 +297,11 @@ impl Controls {
             [0, 1, 2, 3].map(|bit| f32::from(u8::from(input.has(WALK + bit))));
         Self {
             walk: Vec2::new(right - left, up - down),
-            presses: BUTTON_BITS.map(|bit| Press {
+            presses: std::array::from_fn(|bit| Press {
                 held: input.has(bit),
                 just: went_down(bit),
             }),
-            confirm: went_down(Button::Use.bit()) || went_down(ENTER),
+            confirm: went_down(Button::Use as usize) || went_down(ENTER),
             pause: went_down(PAUSE),
             step: i32::from(went_down(WALK + 1)) - i32::from(went_down(WALK)),
             turn: i32::from(went_down(WALK + 3)) - i32::from(went_down(WALK + 2)),
