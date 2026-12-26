@@ -25,7 +25,7 @@ use crate::{
     bodies::Falling,
     body::Stance,
     controls::Controls,
-    effects::{Effects, STRUCK},
+    effects::{Effects, Met, STRUCK},
     iso::{Layer, Pos},
     own::Own,
     player::Player,
@@ -271,6 +271,7 @@ pub struct Crowd<'w, 's> {
     own: Res<'w, Own>,
     creatures: Res<'w, Creatures>,
     effects: Res<'w, Effects>,
+    met: MessageReader<'w, 's, Met>,
     gaze: Res<'w, Gaze>,
     workshop: Workshop<'w>,
     controls: Res<'w, Controls>,
@@ -320,7 +321,15 @@ impl Crowd<'_, '_> {
             // The camera is in this head.
             let is_own = player.is_some_and(|player| player.who == self.own.player.who);
             if is_own && !is_watched {
+                // Shots meet things as well, but farther away than the bar gets.
+                let mine = |met: &&Met| {
+                    met.by == Some(self.own.player.who) && met.at.tile.distance(pos.tile) < 2.6
+                };
+                let gives_way = (self.met.read().filter(mine))
+                    .map(|met| met.is_alive || met.is_over)
+                    .reduce(|one, other| one || other);
                 let sight = Sight {
+                    bounces: gives_way == Some(false),
                     camera,
                     gaze: &self.gaze,
                     run,
