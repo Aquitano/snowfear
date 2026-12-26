@@ -974,7 +974,18 @@ fn full_fire_can_leave_the_rival_train_behind_after_it_arrives() {
     game.wait_until(8.0, |game| game.run().rival.phase.is_none());
     assert_eq!(game.run().ending, None);
     assert_eq!(game.run().rival.meetings, 1);
+    assert!(game.0.world().resource::<Ground>().deck.is_none());
     assert_eq!(game.0.world().resource::<Banner>().title, "YOU GOT AWAY");
+}
+
+#[test]
+fn empty_fire_cannot_escape_the_rival_train() {
+    let mut game = Game::later_on();
+    game.meet();
+    game.run().fire.fuel = 0.0;
+    game.run().fire.notch = Notch::Full;
+    game.wait(0.1);
+    assert!(game.run().rival.is_beside());
 }
 
 #[test]

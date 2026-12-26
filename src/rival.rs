@@ -482,9 +482,14 @@ pub fn follow(
                         STAYS
                     })
                 }
-                Phase::Beside(_) if run.fire.notch == Notch::Full && are_all_aboard => {
+                Phase::Beside(_)
+                    if run.fire.is_burning() && run.fire.notch == Notch::Full && are_all_aboard =>
+                {
                     banner.show("You got away", "Full fire leaves them behind.");
                     cues.write(by(Cue::HornFar));
+                    let driver = strangers.iter().find(|(it, _)| it.breed == Breed::Driver);
+                    run.rival.driver_health = driver.map(|(it, _)| it.health());
+                    ground.deck = None;
                     Phase::Parting(0.0)
                 }
                 Phase::Beside(left) => {

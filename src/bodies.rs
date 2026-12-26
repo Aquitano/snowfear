@@ -83,7 +83,7 @@ pub fn begin_to_fall(
     let breed = other.breed;
     let is_big = is_big(breed);
     run.tally.kills += 1;
-    if breed == Breed::Driver && run.journey == Journey::Docked(Stop::Station) {
+    if other.is_facility_guardian() && run.journey == Journey::Docked(Stop::Station) {
         // The facility's guardian leaves the best gun behind for the whole crew.
         run.finish_recipe(crate::learn::Recipe::Organ);
         run.ending.get_or_insert(Ending::TookTheCore);
