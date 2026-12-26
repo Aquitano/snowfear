@@ -12,7 +12,10 @@ use crate::{
     iso::Layer,
     rival::DECK_X,
     stops::{PLATFORM, Stop, bounds},
-    train::{CAR_LENGTH, CAR_PITCH, CARS, DOOR_Y, ENGINE_LENGTH, TRAIN_WIDTH, car_at, car_start},
+    train::{
+        CAR_LENGTH, CAR_PITCH, CARS, DOOR_Y, ENGINE_LENGTH, TRAIN_WIDTH, car_at, car_start,
+        doorstep,
+    },
 };
 
 /// Where somebody can stand.
@@ -263,14 +266,18 @@ impl Ground {
     /// stands there.
     pub fn landing(&self, y: f32) -> Vec2 {
         let wanted = Vec2::new(TRAIN_WIDTH - 0.7, self.along_the_gap(y));
-        if self.fits(wanted, true) {
+        let car = car_at(wanted.y);
+        let door = doorstep(car);
+        let reachable = within_reach(door, |cell| self.is_open(cell, true));
+        let is_reachable = |at: Vec2| reachable.contains(&at.floor().as_ivec2());
+        if self.fits(wanted, true) && is_reachable(wanted) {
             return wanted;
         }
-        let from = car_start(car_at(wanted.y)) as i32;
+        let from = car_start(car) as i32;
         let away = |at: &Vec2| at.distance_squared(wanted);
         (0..TRAIN_WIDTH as i32)
             .flat_map(|x| (from..from + CAR_LENGTH as i32).map(move |y| IVec2::new(x, y)))
-            .filter(|cell| self.is_open(*cell, true))
+            .filter(|cell| reachable.contains(cell) && self.fits(cell.as_vec2() + 0.5, true))
             .map(|cell| cell.as_vec2() + 0.5)
             .min_by(|a, b| away(a).total_cmp(&away(b)))
             .unwrap_or(wanted)
@@ -401,6 +408,18 @@ mod tests {
             assert!(ground.is_on_board(pushed, true), "{pushed}");
         }
         assert_ne!(ground.slide(stuck, Vec2::NEG_X, true), stuck);
+    }
+
+    #[test]
+    fn landing_stays_in_the_door_component_when_furniture_boxes_a_tile_in() {
+        let mut ground = beside(3);
+        ground
+            .aboard_blocked
+            .extend([IVec2::new(2, 2), IVec2::new(3, 1), IVec2::new(3, 3)]);
+        let landed = ground.landing(2.5);
+        let door = doorstep(0).as_vec2() + 0.5;
+        assert_ne!(landed.floor().as_ivec2(), IVec2::new(3, 2));
+        assert!(ground.way(door, landed, true).is_some(), "{landed}");
     }
 
     #[test]

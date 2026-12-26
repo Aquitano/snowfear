@@ -83,7 +83,7 @@ Built. For part 2: fill `waits_for` in `src/hud/friend.rs`, and say `run.name(wh
 - The words take the name of the person: "the welder". Nine short names, in `wardrobe.rs`.
 - Title page: the four places with the picture of whoever is there, "3 of 4 are here", and the host can begin at any time.
 - "Two of four rest" at the route table, and who is missing when the train wants to leave.
-- `MAX_FIGURES` (6 shadows) and `MAX_LAMPS` (24) stay. The nearest count, which is only the picture.
+- `MAX_FIGURES` (12 shadows) and `MAX_LAMPS` (24) stay. The nearest count, which is only the picture.
 
 ## 4. Balance
 Measured on 2026-12-26 with bots that play by themselves, 12 rounds of up to eight stops for each number of players. `cargo test how_the_bands -- --ignored --nocapture` prints it again, `BANDS=34` and `ROUNDS=24` choose what. ± is how far the mean itself may be off.
