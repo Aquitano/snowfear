@@ -396,6 +396,8 @@ impl ReliefMap {
             self.found[row..row + PATCHES as usize * 2].fill(0);
         }
         let middle = self.in_patches(lamp.place);
+        // Light from a patch's edge starts a little closer to the lamp than its middle.
+        let reach = lamp.radius / PATCH_PIXELS + 1.5;
         for y in from.y..to.y {
             for x in from.x..to.x {
                 let here = self.patches[(y * PATCHES + x) as usize];
@@ -403,6 +405,9 @@ impl ReliefMap {
                     continue;
                 }
                 let patch = Vec2::new(x as f32, y as f32) + 0.5;
+                if patch.distance_squared(middle) > reach * reach {
+                    continue;
+                }
                 let (start, end) = self.blockers(patch, here.low as f32, middle, lamp.place.z);
                 let way = ((square.y + y) * WAYS.x + square.x + x) as usize;
                 self.found[way * 2..][..2].copy_from_slice(&[start as u8, end as u8]);
@@ -412,20 +417,23 @@ impl ReliefMap {
 
     fn blockers(&self, patch: Vec2, low: f32, lamp: Vec2, lamp_height: f32) -> (f32, f32) {
         let away = patch.distance(lamp);
+        let long = away.max(1.0);
+        let one_on = (lamp - patch) / long;
         let mut blocked: Option<(f32, f32)> = None;
         for step in 0..=away as i32 {
-            let at = patch
-                .lerp(lamp, step as f32 / away.max(1.0))
-                .floor()
-                .as_ivec2();
-            if at.cmplt(IVec2::ZERO).any() || at.cmpge(IVec2::splat(PATCHES)).any() {
+            let on = step as f32;
+            let at = patch + one_on * on;
+            // A cast is only as good as rounding down for what is not negative, but far faster.
+            let is_off =
+                at.x < 0.0 || at.y < 0.0 || at.x >= PATCHES as f32 || at.y >= PATCHES as f32;
+            if is_off {
                 continue;
             }
-            let (nearest, farthest) = ((step as f32 - 1.5).max(0.0), step as f32 + 1.5);
-            let height = |distance: f32| low.lerp(lamp_height, (distance / away.max(1.0)).min(1.0));
+            let high = self.patches[at.y as usize * PATCHES as usize + at.x as usize].high as f32;
+            let (nearest, farthest) = ((on - 1.5).max(0.0), on + 1.5);
+            let height = |distance: f32| low + (lamp_height - low) * (distance / long).min(1.0);
             let blur = 2.0 + farthest * 0.7;
-            let passes_at = height(nearest).min(height(farthest)) - blur;
-            if self.patches[(at.y * PATCHES + at.x) as usize].high as f32 > passes_at {
+            if high > height(nearest).min(height(farthest)) - blur {
                 let start = blocked.map_or(nearest, |(start, _)| start);
                 blocked = Some((start, farthest));
             }
