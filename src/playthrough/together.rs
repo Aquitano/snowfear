@@ -34,7 +34,7 @@ use crate::{
     stops::{MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{Kind, TRAIN_WIDTH, car_start},
-    turns::{Away, Others},
+    turns::{self, Away, Others},
     upgrades::Upgrade,
     visitors::Near,
     wardrobe::Skin,
@@ -266,6 +266,16 @@ impl Group {
         self.computers[who].world().resource::<Menu>().kind
     }
 
+    /// The page in front of this one, on their own computer.
+    fn own_page(&mut self, who: usize) -> Option<MenuKind> {
+        let world = self.computers[who].world_mut();
+        let before = world.resource::<Run>().turn();
+        turns::sit_down(world, who);
+        let kind = world.resource::<Menu>().kind;
+        turns::sit_down(world, before);
+        kind
+    }
+
     fn party(&self, who: usize) -> &Party {
         self.computers[who].world().resource()
     }
@@ -282,13 +292,17 @@ impl Group {
 
     /// The host clicks on a row of the page.
     fn click(&mut self, row: usize) {
-        self.computers[0].insert_resource(Mouse {
+        self.click_as(0, row);
+    }
+
+    fn click_as(&mut self, who: usize, row: usize) {
+        self.computers[who].insert_resource(Mouse {
             row: Some(row),
             clicked: true,
             ..default()
         });
         self.tick();
-        self.computers[0].insert_resource(Mouse::default());
+        self.computers[who].insert_resource(Mouse::default());
         self.wait(0.6);
     }
 
@@ -317,26 +331,31 @@ impl Group {
 
     /// The host gives up for all.
     fn give_up(&mut self) {
+        self.give_up_as(0);
+    }
+
+    /// For a guest it is the same as leaving.
+    fn give_up_as(&mut self, who: usize) {
         self.release_everything();
         for _ in 0..60 {
-            if self.screen_of(0) == Screen::Over {
+            if self.screen_of(who) == Screen::Over || who != 0 && self.party(who).is_alone() {
                 // Nobody gets past that page before they have seen it.
                 return self.wait(0.8);
             }
-            match self.page(0) {
+            match self.own_page(who) {
                 Some(kind @ MenuKind::Pause) => {
                     let rows = kind.choices().iter();
                     let row = rows.clone().position(|it| *it == Choice::GiveUp);
-                    self.click(row.unwrap());
+                    self.click_as(who, row.unwrap());
                 }
-                Some(MenuKind::Learn) => self.click(0),
+                Some(MenuKind::Learn) => self.click_as(who, 0),
                 _ => {
-                    self.tap(0, KeyCode::Escape);
+                    self.tap(who, KeyCode::Escape);
                     self.wait(0.4);
                 }
             }
         }
-        panic!("the round goes on with {:?}", self.page(0));
+        panic!("the round goes on with {:?}", self.own_page(who));
     }
 
     fn screen_of(&self, who: usize) -> Screen {
@@ -1157,6 +1176,28 @@ fn it_is_over_when_the_last_one_who_stands_leaves() {
     }
 }
 
+/// Only the host ends it for all.
+#[test]
+fn a_guest_who_gives_up_leaves_and_the_others_play_on() {
+    let mut group = among(3);
+    with_telephones(&mut group);
+    group.give_up_as(1);
+    group.wait(3.0);
+    assert_eq!(group.screen_of(1), Screen::Title);
+    assert_eq!(group.run(1).players(), 1);
+    for who in [0, 2] {
+        assert_eq!(group.screen_of(who), Screen::Playing);
+        assert_eq!(group.run(who).ending, None);
+        assert_eq!(group.run(who).taken().collect::<Vec<_>>(), [0, 2]);
+        assert!(group.party(who).is_together());
+    }
+    group.give_up();
+    for who in [0, 2] {
+        assert_eq!(group.screen_of(who), Screen::Over);
+        assert_eq!(group.run(who).ending, Some(Ending::GaveUp));
+    }
+}
+
 /// With what those who have been here have earned, and as often as somebody likes.
 #[test]
 fn whoever_comes_late_waits_at_the_door_and_gets_in_after_the_round() {
@@ -1619,6 +1660,49 @@ fn a_lesson_waits_until_both_have_their_hands_free() {
     });
     pair.wait(2.0);
     assert_eq!([pair.page(0), pair.page(1)], [Some(MenuKind::Learn); 2]);
+}
+
+#[test]
+fn the_pause_page_says_who_leaves_and_whether_time_is_running() {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut pair = Group::playing();
+    for app in &mut pair.computers {
+        app.init_resource::<Assets<Font>>().add_systems(
+            Update,
+            crate::hud::lists::show_lists.after(crate::steps::run_steps),
+        );
+        app.world_mut()
+            .run_system_once(crate::hud::load_font)
+            .unwrap();
+    }
+    let sees = |pair: &mut Group, who: usize, line: &str| {
+        let world = pair.computers[who].world_mut();
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0 == line),
+            "player {who} should see {line}"
+        );
+    };
+    pair.tap(1, KeyCode::Escape);
+    sees(&mut pair, 1, "GAME STILL RUNNING");
+    sees(&mut pair, 1, "Leave game");
+    let row = MenuKind::Pause
+        .choices()
+        .iter()
+        .position(|choice| *choice == Choice::GiveUp)
+        .unwrap();
+    pair.click_as(1, row);
+    sees(&mut pair, 1, "Leave game?");
+    pair.tap(0, KeyCode::Escape);
+    sees(&mut pair, 0, "End round for all");
+    pair.click(row);
+    sees(&mut pair, 0, "End round for all?");
+    sees(&mut pair, 1, "PAUSE");
+    pair.tap(1, KeyCode::Escape);
+    sees(&mut pair, 0, "GAME STILL RUNNING");
 }
 
 #[test]

@@ -272,6 +272,13 @@ pub fn use_choices(
             }
             // The second half of a double click is no answer.
             Some(asked_at) if menu.age - asked_at < DOUBLE_CLICK => {}
+            // Only the host ends it for all. A guest leaves, and the others play on.
+            Some(_) if run.players() > 1 && run.turn() != 0 => {
+                if is_here {
+                    party.wants = Some(Choice::HangUp);
+                }
+                go(&mut menu, None, &mut cues);
+            }
             Some(_) => {
                 menu.kind = None;
                 run.ending = Some(Ending::GaveUp);
