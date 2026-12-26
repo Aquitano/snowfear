@@ -55,16 +55,24 @@ impl Speaker {
             .resource_mut::<Assets<Speaker>>()
             .add(speaker.clone());
         app.world_mut().spawn(AudioPlayer(stream));
+        speaker.decode_ahead();
         speaker
+    }
+
+    /// Decodes everything before somebody needs it. No frame waits for that.
+    fn decode_ahead(&self) {
+        let mut speaker = self.clone();
+        let sounds = std::thread::Builder::new().name("Sounds".into());
+        // Without the thread each recording is decoded when it is first played.
+        let _ = sounds.spawn(move || {
+            for clip in Clip::all() {
+                speaker.wave(clip);
+            }
+        });
     }
 
     fn mixer(&self) -> MutexGuard<'_, Mixer> {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    /// Decodes a recording before it is needed.
-    pub fn prepare(&mut self, clip: Clip) {
-        self.wave(clip);
     }
 
     fn wave(&mut self, clip: Clip) -> Arc<[f32]> {
