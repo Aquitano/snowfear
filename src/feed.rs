@@ -486,25 +486,19 @@ fn settle(commands: &mut Commands, art: &Art, loot: Loot, at: Pos) {
     ));
 }
 
-/// Give the prize to someone on their feet aboard if possible. Everyone can
-/// have gone outside between the last piece going in and the prize landing.
+/// Whoever stands closest to a place. Rather somebody on their feet and aboard, but all of them can have
+/// gone outside or fallen while it was in the air.
 fn nearest_of(
     run: &Run,
     players: &Query<(&Player, &Pos), Without<Flying>>,
     to: Vec2,
 ) -> Option<(usize, Pos)> {
+    let is_down = |who| run.person(who).is_none_or(|it| it.fallen.is_some());
     players
         .iter()
         .min_by_key(|(player, at)| {
-            let down = run
-                .person(player.who)
-                .is_none_or(|person| person.fallen.is_some());
-            (
-                down,
-                !player.aboard,
-                FloatOrd(at.tile.distance_squared(to)),
-                player.who,
-            )
+            let away = FloatOrd(at.tile.distance_squared(to));
+            (is_down(player.who), !player.aboard, away, player.who)
         })
         .map(|(player, at)| (player.who, *at))
 }

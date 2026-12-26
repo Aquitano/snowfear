@@ -250,8 +250,7 @@ impl Ground {
         self.wall_between(from, to).is_none()
     }
 
-    /// The thing itself can be cover. A loose piece may lie right against
-    /// the far side of a wall, so even a short reach needs checking.
+    /// Whether a wall stands between a place outside and a thing. The thing itself is no wall.
     pub fn is_walled_off(&self, from: Vec2, to: Vec2) -> bool {
         let itself = Some(to.floor().as_ivec2());
         self.meets_cover(from, to, itself).is_some()
