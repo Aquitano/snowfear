@@ -359,25 +359,89 @@ impl Ground {
 #[cfg(test)]
 mod properties {
     use super::*;
-    use proptest::prelude::*;
 
-    proptest! {
-        #[test]
-        fn a_shot_grazing_a_door_can_pass_both_ways_or_neither(
-            car in 0..CARS,
-            edge in 0..SIDE_DOOR.len(),
-            x in 3..37u8,
-            gap in 1..=9u8,
-        ) {
-            let ground = Ground { is_door_open: true, ..default() };
-            // Aim through a corner so small rounding errors can change which side gets hit.
-            let corner = Vec2::new(TRAIN_WIDTH - SIDE, car_start(car) + SIDE_DOOR[edge]);
-            let dy = f32::from(gap) / 10.0;
-            let y = if edge == 0 { corner.y - dy } else { corner.y + dy };
-            let inside = Vec2::new(f32::from(x) / 10.0, y);
-            let outside = 2.0 * corner - inside;
-            prop_assert_eq!(ground.is_clear(inside, outside), ground.is_clear(outside, inside));
+    fn open_doors() -> Ground {
+        Ground {
+            is_door_open: true,
+            ..default()
         }
+    }
+
+    fn aim(car: usize, edge: usize, x: u8, gap: u8) -> (Vec2, Vec2) {
+        let corner = Vec2::new(TRAIN_WIDTH - SIDE, car_start(car) + SIDE_DOOR[edge]);
+        let dy = f32::from(gap) / 10.0;
+        let y = if edge == 0 {
+            corner.y - dy
+        } else {
+            corner.y + dy
+        };
+        (Vec2::new(f32::from(x) / 10.0, y), corner)
+    }
+
+    mod quick {
+        use super::*;
+        use proptest::prelude::*;
+
+        proptest! {
+            #[test]
+            fn a_shot_grazing_a_door_can_pass_both_ways_or_neither(
+                car in 0..CARS,
+                edge in 0..SIDE_DOOR.len(),
+                x in 3..37u8,
+                gap in 1..=9u8,
+                reach in 0.5f32..2.5,
+            ) {
+                let ground = open_doors();
+                let (inside, corner) = aim(car, edge, x, gap);
+                // Vary how far the shot travels beyond the corner.
+                let outside = corner + (corner - inside) * reach;
+                prop_assert_eq!(ground.is_clear(inside, outside), ground.is_clear(outside, inside));
+            }
+        }
+    }
+
+    fn check_both_ways(ground: &Ground, from: Vec2, to: Vec2) -> bool {
+        let clear = ground.is_clear(from, to);
+        assert_eq!(clear, ground.is_clear(to, from), "{from} to {to}");
+        clear
+    }
+
+    #[test]
+    fn both_edges_of_every_open_door_agree_in_both_directions() {
+        let ground = open_doors();
+        // Cover every pair in the original grid, including car 0, edge 0, x 12, gap 1.
+        for car in 0..CARS {
+            for edge in 0..SIDE_DOOR.len() {
+                for x in 3..37 {
+                    for gap in 1..=9 {
+                        let (inside, corner) = aim(car, edge, x, gap);
+                        check_both_ways(&ground, inside, 2.0 * corner - inside);
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "extended sweep of 19,573,400 paths, run with mise run properties stress"]
+    fn sweep_open_door_sightlines() {
+        let ground = open_doors();
+        let tile = |x: u8, y: u8| Vec2::new(f32::from(x), f32::from(y)) / 10.0;
+        let (mut clear, mut total) = (0, 0);
+        for x in 3..38 {
+            for y in 4..86 {
+                let from = tile(x, y);
+                for x2 in 44..106 {
+                    for y2 in 0..110 {
+                        clear += u32::from(check_both_ways(&ground, from, tile(x2, y2)));
+                        total += 1;
+                    }
+                }
+            }
+        }
+        assert_eq!(total, 19_573_400);
+        assert!(clear > 0 && clear < total);
+        println!("{total} paths checked in both directions, {clear} clear");
     }
 }
 
