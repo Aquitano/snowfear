@@ -8,6 +8,7 @@ use crate::{
         models::{CEILING, FLOOR},
         raster::{COLUMN, Footprint, image_of},
     },
+    effects::Fades,
     eyes::Eyes,
     ground::Ground,
     intro::Sweep,
@@ -77,7 +78,13 @@ pub fn gather_lamps(
         &Glow,
         &InheritedVisibility,
         (Option<&Layer>, Option<&Transform>),
-        (Has<Late>, Has<Soft>, Has<ThroughWindows>, Has<Sweep>),
+        (
+            Has<Late>,
+            Has<Soft>,
+            Has<Fades>,
+            Has<ThroughWindows>,
+            Has<Sweep>,
+        ),
     )>,
     mut lamps: ResMut<Lamps>,
 ) {
@@ -89,8 +96,14 @@ pub fn gather_lamps(
     };
     let seconds = time.elapsed_secs();
     let mut found = Vec::new();
-    for (entity, pos, glow, visible, (layer, transform), (late, soft, through_windows, sweeps)) in
-        &glows
+    for (
+        entity,
+        pos,
+        glow,
+        visible,
+        (layer, transform),
+        (late, soft, is_flash, through_windows, sweeps),
+    ) in &glows
     {
         let dimmed = if glow.in_train {
             mood.lamps[car_at(pos.tile.y).min(CARS - 1)]
@@ -118,6 +131,14 @@ pub fn gather_lamps(
         };
         let phase = entity.index_u32() as f32 * 1.7;
         let flicker = ((seconds * 9.0 + phase).sin() + (seconds * 23.0 + phase * 2.0).sin()) * 0.5;
+        let reach = match (through_windows, is_in_train(pos.tile, height)) {
+            (true, _) => Reach::ThroughWindows,
+            (_, true) => Reach::Indoors,
+            _ => Reach::Outdoors,
+        };
+        // From above it would be too many shadows to make sense of. Whoever stands among them does not
+        // notice them one by one, and misses them.
+        let is_among_them = *eyes == Eyes::Own && (reach != Reach::Indoors || is_flash);
         let lamp = Lamp {
             entity,
             place: (tile * 16.0).extend(height),
@@ -127,12 +148,8 @@ pub fn gather_lamps(
             steady,
             halo_radius: glow.halo.map_or(1.0, |halo| halo.radius),
             halo_power: glow.halo.map_or(0.0, |halo| halo.power * dimmed),
-            reach: match (through_windows, is_in_train(pos.tile, height)) {
-                (true, _) => Reach::ThroughWindows,
-                (_, true) => Reach::Indoors,
-                _ => Reach::Outdoors,
-            },
-            casts: !soft,
+            reach,
+            casts: !soft || is_among_them,
         };
         found.push((away.length() - glow.radius, lamp));
     }
@@ -140,6 +157,9 @@ pub fn gather_lamps(
     found.truncate(MAX_LAMPS);
     lamps.0 = found.into_iter().map(|(_, lamp)| lamp).collect();
 
+    if *eyes == Eyes::Own {
+        return;
+    }
     // In each car only the strongest lamp throws shadows.
     let indoors: Vec<(Entity, f32, f32)> = lamps
         .iter()

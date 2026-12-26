@@ -165,7 +165,13 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
     let count = i32(lighting.count.z);
     for (var i = 0; i < count; i++) {
         let figure = lighting.figures[i];
-        if i32(figure.place.w) != lamp {
+        // From above it has one shadow, or it would look like two figures.
+        let is_among_them = lighting.eye.w > 0.0;
+        if i32(figure.place.w) != lamp && !is_among_them {
+            continue;
+        }
+        // Whoever carries a light does not stand in its way.
+        if is_among_them && lamp != BEAM && length(lighting.lights[lamp].place.xy - figure.place.xy) < 12.0 {
             continue;
         }
         let offset = start - figure.place.xyz;
@@ -197,7 +203,7 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
             }
             at += 1.5;
         }
-        past *= 1.0 - (1.0 - toned(open)) * figure.corner.z;
+        past *= 1.0 - (1.0 - toned(open)) * select(figure.corner.z, 1.0, is_among_them);
     }
     return past;
 }
@@ -539,13 +545,14 @@ const MARKED: i32 = 4;
 // What the player holds before the eyes. It has the light of the place where they stand.
 const HANDS: i32 = 5;
 // The sun is stronger than from above, where nobody looks into the shade.
-const SUN: f32 = 1.85;
+const SUN: f32 = 2.0;
+const MOON: f32 = 2.7;
 const MARK: vec3<f32> = vec3<f32>(1.0, 0.93, 0.74);
 const LINE: vec3<f32> = vec3<f32>(0.004, 0.005, 0.009);
-// People keep their black line this far, in pixels of model space, and things a fainter one.
+// Creatures keep a faint line this far, in pixels of model space, so that they stand out from what is behind them.
 // A line is the darker colour of what it lies on, not black.
 const LINE_DARK: f32 = 0.9;
-const LINE_ENDS: vec2<f32> = vec2<f32>(420.0, 190.0);
+const LINE_ENDS: f32 = 420.0;
 
 struct Spot {
     paint: vec3<f32>,
@@ -668,7 +675,7 @@ fn light_of_the_room(place: vec3<f32>, normal: vec3<f32>) -> vec3<f32> {
         let to_light = source.place.xyz - place;
         if source.halo.z == INDOORS {
             let reach = max(1.0 - length(to_light) / (source.place.w * 1.3), 0.0);
-            light += source.color.rgb * source.color.a * reach * (0.35 + reach) * 0.62;
+            light += source.color.rgb * source.color.a * reach * (0.35 + reach) * 0.46;
             continue;
         }
         let aside = source.place.x - MIDDLE_OF_CAR;
@@ -741,6 +748,25 @@ fn open_around(here: Spot, normal: vec3<f32>, pixel: vec2<i32>, size: vec2<f32>)
     }
     // A flat wall never quite comes out as flat.
     return 1.0 - 0.72 * smoothstep(0.04, 0.34, shut / f32(LOOKS));
+}
+
+// How much of the sky is seen from a place. Between houses it is darker, whether the sun shines or not.
+fn open_sky(start: vec3<f32>, pixel: vec2<i32>) -> f32 {
+    const WAYS: i32 = 6;
+    let dots = dots_at(pixel);
+    var shut = 0.0;
+    for (var i = 0; i < WAYS; i++) {
+        let turn = (f32(i) + dots) / f32(WAYS) * 6.2831853;
+        for (var far = 0; far < 2; far++) {
+            let away = (12.0 + 26.0 * f32(far)) * (0.7 + 0.6 * dots);
+            let column = column_at(start.xy + vec2<f32>(cos(turn), sin(turn)) * away);
+            if is_mapped(column) {
+                let top = textureLoad(floors, column / PATCH * PATCH + vec2<i32>(1, 1), 0).a * 255.0;
+                shut += clamp((top - start.z) / away - 0.25, 0.0, 1.5);
+            }
+        }
+    }
+    return 1.0 - 0.62 * smoothstep(0.0, 0.75, shut / f32(WAYS * 2));
 }
 
 // Snow that creeps over the ground with the wind, 0 to 1. It winds like a snake, tears off and comes in gusts.
@@ -901,11 +927,10 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             continue;
         }
         if other.kind == HANDS {
-            line = max(line, 0.6);
+            // What is held is close and well lit, and needs no line.
+            continue;
         } else if other.kind == PERSON {
-            line = max(line, 0.85 - 0.5 * smoothstep(LINE_ENDS.x * 0.6, LINE_ENDS.x, other.far));
-        } else if here.far > 0.0 {
-            line = max(line, 0.4 * (1.0 - smoothstep(LINE_ENDS.y * 0.4, LINE_ENDS.y, other.far)));
+            line = max(line, 0.55 - 0.35 * smoothstep(LINE_ENDS * 0.6, LINE_ENDS, other.far));
         }
     }
 
@@ -935,12 +960,15 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         light *= select(0.74 + 0.26 * normal.z, 1.0, here.kind == HAZE);
         if here.kind != HAZE && here.kind != HANDS && here.kind != GLOWS && here.far < 420.0 {
             contact *= open_around(here, normal, pixel, size);
+            if floor_here.b < 0.5 {
+                light *= open_sky(start, pixel);
+            }
         }
         if haze < 1.0 && here.kind != GLOWS {
             if any(lighting.beam.rgb > vec3<f32>(0.004)) {
                 let turned = turned_to(normal, lighting.beam_from.xyz);
                 if turned > 0.0 {
-                    light += lighting.beam.rgb * SUN * turned * beam_on(place, start, column, is_indoors);
+                    light += lighting.beam.rgb * mix(MOON, SUN, lighting.above.w) * turned * beam_on(place, start, column, is_indoors);
                 }
             }
             let shine = shine_on(place, start, normal, column, is_indoors);

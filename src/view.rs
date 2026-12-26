@@ -710,11 +710,18 @@ fn shine(
                 lamp.halo_radius,
                 lamp.halo_power,
                 lamp.reach as u8 as f32,
-                lamp.casts as u8 as f32,
+                match lamp.casts {
+                    true if *eyes == Eyes::Own => 2.0,
+                    casts => casts as u8 as f32,
+                },
             ),
         };
     }
     for (place, figure) in lighting.figures.iter_mut().zip(&figures.all) {
+        // Through one's own eyes a figure throws one in each light, see `past_figures`.
+        if *eyes == Eyes::Own {
+            lighting.beam.w = 1.0;
+        }
         // Most lights have no shadow of a figure, and need not look for one at each pixel.
         if figure.strength > 0.0 {
             match lighting.lights.get_mut(figure.lamp) {
