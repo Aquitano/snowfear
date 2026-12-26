@@ -12,7 +12,8 @@ struct Light {
 struct Figure {
     // Position in model space, and the light in which it casts a shadow.
     place: vec4<f32>,
-    // First column of its picture from above, counted from where it stands. How dark its shadow is.
+    // First column of its picture from above, counted from where it stands. How dark its shadow is, and how
+    // far it goes from its place with 32 times its height.
     corner: vec4<f32>,
 }
 
@@ -40,6 +41,10 @@ struct Lighting {
     ahead: vec4<f32>,
     aside: vec4<f32>,
     above: vec4<f32>,
+    // The numbers of the lamps whose light can show: outside, under a roof, and those with a halo. Behind them how
+    // many of each there are.
+    shown: array<vec4<f32>, 24>,
+    shown_count: vec4<f32>,
     lights: array<Light, 24>,
     figures: array<Figure, 12>,
 }
@@ -165,12 +170,20 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
         let along = -dot(offset.xy, way);
         let aside = length(offset.xy + way * along);
         let is_own = is_on_board(place - figure.place.xyz) || (length(place.xy - figure.place.xy) < 15.0 && place.z > figure.place.z + 2.0);
-        if is_own || aside > 24.0 || along < -24.0 || along > reach + 24.0 {
+        let extent = i32(figure.corner.w);
+        let wide = f32(extent % 32);
+        if is_own || aside > wide || along < -wide || along > reach + wide {
             continue;
         }
         var open = 1.0;
+        // In the same steps for everybody, only later. Otherwise the shadow would shimmer.
         var at = max(along - 24.0, 0.0);
-        let end = min(along + 24.0, reach);
+        at += ceil(max(along - wide - at, 0.0) / 1.5) * 1.5;
+        let end = min(along + wide, reach);
+        // Whatever passes high enough over the head is not in the shadow.
+        if offset.z + rise * select(at, end, rise < 0.0) >= f32(extent / 32) + blur * end + 0.8 {
+            continue;
+        }
         for (var step = 0; step < 32; step++) {
             if at >= end || open <= 0.0 {
                 break;
@@ -257,15 +270,16 @@ struct Shine {
 // `start` is where the ways to the lamps begin, a little off the place itself.
 fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<i32>, is_indoors: bool) -> Shine {
     var found = Shine(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0));
-    let count = i32(lighting.count.x);
-    for (var i = 0; i < count; i++) {
+    // Walls keep light in or out. What falls through the windows is a light of its own.
+    let count = i32(select(lighting.shown_count.x, lighting.shown_count.y, is_indoors));
+    for (var nth = 0; nth < count; nth++) {
+        let i = i32(select(lighting.shown[nth].x, lighting.shown[nth].y, is_indoors));
         let source = lighting.lights[i];
-        // Walls keep light in or out. What falls through the windows is a light of its own.
-        if is_indoors != (source.halo.z == INDOORS) {
-            continue;
-        }
         let to_light = source.place.xyz - start;
         let along = length(to_light.xy);
+        if along >= source.place.w {
+            continue;
+        }
         // Above the lamp its light ends sooner.
         let away = length(vec2<f32>(along, min(to_light.z, 0.0))) / source.place.w;
         let reach = max(1.0 - away, 0.0);
@@ -800,11 +814,8 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
 
     // Lit air around the lamps, as far as nothing is in front of it.
     let depth = select(here.far, NEVER, here.far == 0.0);
-    for (var i = 0; i < i32(lighting.count.x); i++) {
-        let source = lighting.lights[i];
-        if source.halo.y <= 0.0 {
-            continue;
-        }
+    for (var nth = 0; nth < i32(lighting.shown_count.z); nth++) {
+        let source = lighting.lights[i32(lighting.shown[nth].z)];
         let to_lamp = source.place.xyz - lighting.eye.xyz;
         let ahead = dot(to_lamp, ray);
         // Whoever stands in it does not see all of the picture in its colour.
