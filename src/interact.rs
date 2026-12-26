@@ -450,6 +450,16 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
     run.project(socket).map(|_| Mouth::Socket(socket))
 }
 
+impl Action {
+    /// Whom it helps up. Two can lie on the very same spot, and every computer has to mean the same one.
+    pub fn seat(self) -> Option<usize> {
+        match self {
+            Action::Mate(who) => Some(who),
+            _ => None,
+        }
+    }
+}
+
 /// Whether a thing is on the player's side of the wall and good for something.
 fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
     let is_there = match action {
@@ -468,7 +478,11 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         _ if run.awaits_first_coal() => action == Action::Stove,
         _ => true,
     };
-    (at.x < TRAIN_WIDTH) == aboard && is_there
+    let is_outside = match action {
+        Action::Upgrade(upgrade) => upgrade.is_outside(),
+        _ => at.x >= TRAIN_WIDTH,
+    };
+    is_outside != aboard && is_there
 }
 
 /// What the pointer is on decides, and with nothing under it what is closest at hand. The left button
@@ -581,7 +595,10 @@ pub fn pick_target(
             };
             Some((entity, action, score, at))
         })
-        .min_by(|(.., a, at_a), (.., b, at_b)| a.total_cmp(b).then(by_place(at_a, at_b)));
+        .min_by(|(_, one, a, at_a), (_, other, b, at_b)| {
+            let by_place = a.total_cmp(b).then(by_place(at_a, at_b));
+            by_place.then(one.seat().cmp(&other.seat()))
+        });
     target.is_too_far = best.is_none()
         && offers.iter().any(|(entity, _, action, ..)| {
             aim.on.contains(entity) && (is_calm || *action == Action::Stove)
