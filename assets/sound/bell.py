@@ -1,6 +1,6 @@
 """Makes assets/sound/bell_1.flac, which is calculated and uses no recording.
 
-    mise x uv@latest -- uv run --with numpy --with soundfile docs/handoff/tools/bell.py assets/sound/bell_1.flac
+    mise x uv@latest -- uv run --with numpy --with soundfile assets/sound/bell.py assets/sound/bell_1.flac
 """
 
 import sys

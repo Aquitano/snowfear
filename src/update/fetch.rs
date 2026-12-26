@@ -24,8 +24,7 @@ use super::{
     place::{Place, Replaced},
 };
 
-const ADDRESS: &str =
-    "https://github.com/Aquitano/snowfear-releases/releases/latest/download/latest.json";
+const ADDRESS: &str = "https://github.com/Aquitano/snowfear/releases/latest/download/latest.json";
 /// The public half of the key, in 64 letters. The other half is a secret of the workflow. As long as
 /// the file is empty nobody asks for anything.
 const KEY: &str = include_str!("../../assets/update-key.txt");

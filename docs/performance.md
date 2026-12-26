@@ -1,6 +1,6 @@
-# Performance, the night of round 6
+# Performance
 
-What Thomas said: it mostly ran very well, but there were drops, when upgrading something and whenever another program on his computer was busy.
+Before v0.4.0 the picture sometimes stopped for a moment, when somebody built something and whenever another program on the computer was busy. This is how that was measured and what changed.
 
 ## How it is measured
 `src/playthrough/measure.rs` plays the whole game without a window, always in the same way: the same country, the same people, the same keys. It only builds with `--features measure`, so nobody else pays for it.
@@ -9,13 +9,13 @@ What Thomas said: it mostly ran very well, but there were drops, when upgrading 
     cargo test --profile measure --features measure late_frames -- --ignored --nocapture
 
 - `costs_of` counts processor time and not the clock, takes the smallest number of several plays for each frame, and hands everything that is drawn to a graphics card that does nothing. `SPLIT=1` says which systems the time goes to.
-- `late_frames` counts the clock, with `LOAD=8` threads beside it that never rest. That is the other program on his computer.
+- `late_frames` counts the clock, with `LOAD=8` threads beside it that never rest. They stand for the other program.
 - `pictures_of` saves the same moments of each scene, for a comparison pixel by pixel. It needs `CARD=1`.
 
 With two plays the average comes out the same within 5 %. The 99th percentile and the worst frame need `TIMES=5`, because this machine is a shared one and sometimes stops for some milliseconds.
 
 ## Before and after
-Milliseconds of processor time for each frame, all threads together, `TIMES=5`. Before is v0.3.0. The scenes with a star need what was built this night, so there it is `proto/merged` at 3c6cae8 without these changes. After is the same with them.
+Milliseconds of processor time for each frame, all threads together, `TIMES=5`. Before is v0.3.0. The scenes with a star need what is new in v0.4.0, so there it is commit 3c6cae8 without these changes. After is the same with them.
 
 | scene | average | 99th percentile | worst | average is faster by |
 | --- | ---: | ---: | ---: | ---: |
@@ -36,7 +36,7 @@ Milliseconds of processor time for each frame, all threads together, `TIMES=5`. 
 A frame has 16.7 at 60 pictures a second. More of the time is on the main thread now, because it does what was spread over four others before. The render thread works beside it.
 
 ## What each change brought
-Average of a frame in microseconds, `TIMES=2`, in the order of the commits. This was measured before the content of the night was in.
+Average of a frame in microseconds, `TIMES=2`, in the order of the commits. This was measured before the new content of v0.4.0 was in.
 
 | change | title | fight | what it was |
 | --- | ---: | ---: | --- |

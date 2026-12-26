@@ -2,7 +2,7 @@
 
 Every sound here is layered and shaped from 176 recordings. All of them are CC0 1.0 (public domain). The licence was read on 2026-12-24 at the address given for each collection. Nothing here needs to be credited.
 
-The ticks of the warmth gauge (`ticks`), the notes of the pieces (`part_calm`, `part_quick`, `part_hot`, `part_last`), the chord of what is finished (`built`) and the bell of the village (`bell`, by `docs/handoff/tools/bell.py`) are calculated and use no recording. `docs/handoff/tools/sounds.py` makes the notes, the chord, `dropped_in`, `grabbed`, `bagged_*`, `stowed_*`, `emptied`, `radiator_fills`, `ice_breaks` and `rests`. In the table, `bagged` stands for `bagged_coal`, `bagged_wood` and `bagged_iron`. In the others three things are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
+The ticks of the warmth gauge (`ticks`), the notes of the pieces (`part_calm`, `part_quick`, `part_hot`, `part_last`), the chord of what is finished (`built`) and the bell of the village (`bell`, by `assets/sound/bell.py`) are calculated and use no recording. `assets/sound/sounds.py` makes the notes, the chord, `dropped_in`, `grabbed`, `bagged_*`, `stowed_*`, `emptied`, `radiator_fills`, `ice_breaks` and `rests`. In the table, `bagged` stands for `bagged_coal`, `bagged_wood` and `bagged_iron`. In the others three things are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
 
 ## USC Sound Effects Archive
 

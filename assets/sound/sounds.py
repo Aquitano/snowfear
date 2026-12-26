@@ -1,6 +1,6 @@
 """Makes the sounds in assets/sound that are calculated, or mixed from the recordings beside them.
 
-    mise x uv@latest -- uv run --with numpy --with soundfile docs/handoff/tools/sounds.py
+    mise x uv@latest -- uv run --with numpy --with soundfile assets/sound/sounds.py
 
 It also writes the volumes into assets/sound/list.json, where every sound has its entry.
 """
@@ -14,7 +14,7 @@ import numpy as np
 import soundfile
 
 RATE = 32_000
-ROOT = Path(__file__).resolve().parents[3]
+ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets/sound"
 # The recordings as they were before this script replaced some of them.
 BEFORE = "76d7ef7"

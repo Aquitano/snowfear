@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # A quick browser build to look at things: target/fast.html. The first one takes 6 to 12 minutes, each
-# further one half a minute. It has the page for trying things out in it. What Thomas gets is built with `mise run web`, which takes 5 minutes.
+# further one half a minute. It has the page for trying things out in it. The one to hand out is built with `mise run web`, which takes 5 minutes.
 set -e
 cd "$(git rev-parse --show-toplevel)"
 export CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16 CARGO_PROFILE_RELEASE_OPT_LEVEL=2
