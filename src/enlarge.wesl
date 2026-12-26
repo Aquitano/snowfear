@@ -1,17 +1,16 @@
-import bevy_sprite_render::mesh2d::vertex_output::VertexOutput;
+import bevy_sprite_render::mesh2d::{vertex_output::VertexOutput, view_bindings::view};
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var canvas: texture_2d<f32>;
-@group(constants::MATERIAL_BIND_GROUP) @binding(1) var<uniform> sizes: vec4<u32>;
 
 // Every pixel of the canvas becomes a square on the screen. Where the edge of one falls inside a pixel
 // of the screen, that pixel gets a share of both sides.
 @fragment
 fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
-    let size = vec2<f32>(sizes.zw);
+    let size = vec2<f32>(textureDimensions(canvas));
     let at = mesh.uv * size;
     // The canvas is even and zoom is integral. Only an odd window dimension
     // shifts the centred canvas by half a pixel and needs a blend.
-    if all(sizes.xy % 2u == vec2<u32>(0u)) {
+    if all(vec2<u32>(view.viewport.zw) % 2u == vec2<u32>(0u)) {
         return textureLoad(canvas, vec2<i32>(at), 0);
     }
     let edge = floor(at + 0.5);

@@ -227,8 +227,6 @@ impl Material2d for LightMaterial {
 struct EnlargeMaterial {
     #[texture(0)]
     canvas: Handle<Image>,
-    #[uniform(1)]
-    sizes: UVec4,
 }
 
 impl Material2d for EnlargeMaterial {
@@ -308,10 +306,7 @@ fn spawn_cameras(
     commands.spawn((
         Canvas,
         Mesh2d(quad),
-        MeshMaterial2d(enlarge_materials.add(EnlargeMaterial {
-            canvas: lit,
-            sizes: UVec4::new(1, 1, size.x, size.y),
-        })),
+        MeshMaterial2d(enlarge_materials.add(EnlargeMaterial { canvas: lit })),
         SCREEN,
     ));
 }
@@ -382,7 +377,6 @@ fn fit_canvas(
     let (mut transform, material) = canvas.into_inner();
     if let Some(mut material) = enlarge_materials.get_mut(&material.0) {
         material.canvas = lit;
-        material.sizes = UVec4::new(physical.x, physical.y, size.x, size.y);
     }
     let pixel = zoom / window.scale_factor();
     transform.scale = (size.as_vec2() * pixel).extend(1.0);
