@@ -9,6 +9,7 @@ use crate::{
         raster::{COLUMN, Footprint, image_of},
     },
     eyes::Eyes,
+    ground::Ground,
     intro::Sweep,
     iso::{Layer, Pos, drawn_tile, project},
     player::Player,
@@ -68,7 +69,7 @@ pub fn gather_lamps(
     mood: Res<Mood>,
     time: Res<Time>,
     ride: Res<Ride>,
-    eyes: Res<Eyes>,
+    (eyes, ground): (Res<Eyes>, Res<Ground>),
     camera: Single<(&Transform, &Camera), With<WorldCamera>>,
     glows: Query<(
         Entity,
@@ -105,7 +106,9 @@ pub fn gather_lamps(
         // A lamp high up is off the screen long before the light it throws on the ground.
         let below = Vec2::new(away.x, away.y.min((away.y - floor).max(0.0)));
         let is_far = below.abs().cmpgt(half + glow.radius).any();
-        if !visible.get() || steady < 0.01 || is_far {
+        // Somebody outside sees into the train through its open door, and not from above.
+        let is_seen = visible.get() || glow.in_train && ground.is_door_open && *eyes == Eyes::Own;
+        if !is_seen || steady < 0.01 || is_far {
             continue;
         }
         let height = floor + glow.halo.map_or(glow.lift, |halo| halo.lift);
