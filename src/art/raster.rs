@@ -560,7 +560,7 @@ pub fn cloud_field(size: UVec2, from: Vec2, step: Vec2) -> Vec<f32> {
         };
         // Several rows of pixels lie between the same two rows of the grid.
         let (mut above, mut upper, mut lower) = (-1, vec![], vec![]);
-        for (y, line) in field.chunks_mut(width.max(1)).enumerate() {
+        for (y, line) in field.chunks_mut(width).enumerate() {
             let (row, down) = along(y, 1);
             if row != above {
                 (above, upper, lower) = (row, across(row), across(row + 1));
