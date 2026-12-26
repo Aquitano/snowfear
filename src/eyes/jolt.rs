@@ -43,8 +43,6 @@ const FARTHEST: f32 = 6.0;
 const CLOSES: f32 = 0.0075;
 /// The share of a kick that throws the head back. Shots come fast, one after the other.
 const GOES_BACK: f32 = 0.55;
-/// And of a blow that the player gets. The neck does the rest of that.
-const IS_HURT: f32 = 0.35;
 /// The bar takes the head along to its side by this share of its blow.
 const FOLLOWS: f32 = 0.7;
 
@@ -73,9 +71,6 @@ impl Jolt {
         }
         (self.blow, self.push) = (blow, push);
         let mut thrown = seen_from(yaw, mood.push).normalize_or_zero();
-        if self.is_hurt {
-            thrown *= IS_HURT;
-        }
         // In the first picture of a swing the hands do not know yet which way it goes.
         let swing = std::mem::replace(&mut self.swing, own.player.swing);
         let swings = own.player.swing > 0.0 && own.player.swing <= swing;
