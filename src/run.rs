@@ -358,6 +358,8 @@ pub struct Run {
     /// Stops left behind.
     pub trips: u32,
     pub journey: Journey,
+    /// Seconds left on the call back to the train.
+    pub whistle: f32,
     pub forks: Vec<Fork>,
     /// Where this round has been so far.
     been: Vec<Stop>,
@@ -451,6 +453,7 @@ impl Run {
             hour: FIRST_HOUR,
             trips: 0,
             journey: Journey::Rolling,
+            whistle: 0.0,
             forks: Vec::new(),
             been: Vec::new(),
             fire: Fire::dead(),

@@ -38,3 +38,8 @@ run = [
 [tasks.check]
 description = "Formatting, lints and tests"
 run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "cargo test"]
+
+[tasks.properties]
+description = "Try each property 512 times, always the same cases. PROPTEST_RNG_SEED=7 before it tries others"
+env = { PROPTEST_CASES = "512", PROPTEST_RNG_SEED = "{{env.PROPTEST_RNG_SEED | default(value='51226')}}" }
+run = "cargo test --locked properties"

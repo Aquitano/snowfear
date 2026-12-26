@@ -268,7 +268,9 @@ pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
         }
         true if is_docked && run.trips == 0 && run.wood + run.scrap == 0 => Some(Action::StepOut),
         false if run.rival.is_beside() && !run.rival.is_last() => Some(Action::Coupling),
-        false if is_docked && (is_freezing || run.is_bag_full()) => Some(Action::Board),
+        false if is_docked && (run.whistle > 0.0 || is_freezing || run.is_bag_full()) => {
+            Some(Action::Board)
+        }
         _ => None,
     }
 }

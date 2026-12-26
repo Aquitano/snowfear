@@ -19,7 +19,7 @@ use crate::{
     intro::Opening,
     iso::{Pos, project},
     journey::Motion,
-    learn::Perk,
+    learn::{Perk, Recipe},
     legacy::Legacy,
     link::{Link, News, Note, Why},
     lying_fire::LyingFire,
@@ -607,9 +607,9 @@ fn helps(run: &Run) -> bool {
 
 fn press_at_random(app: &mut App, rng: &mut fastrand::Rng) {
     use KeyCode::*;
-    const KEYS: [KeyCode; 26] = [
+    const KEYS: [KeyCode; 27] = [
         KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyW, KeyA, KeyS, KeyD, KeyE, KeyE, KeyE,
-        KeyE, KeyQ, Enter, Space, KeyF, Tab, KeyR, Digit1, Digit2, Digit3, Escape,
+        KeyE, KeyQ, Enter, Space, KeyF, Tab, KeyR, KeyH, Digit1, Digit2, Digit3, Escape,
     ];
     const BUTTONS: [MouseButton; 4] = [
         MouseButton::Left,
@@ -1397,6 +1397,39 @@ fn a_blow_is_only_felt_by_the_one_it_hits() {
 }
 
 #[test]
+fn two_helpers_only_pay_for_one_rescue() {
+    let mut group = among(3);
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.fire = Fire::burning(50.0);
+        run.tally.coal_burnt = 1;
+        run.for_each(|run| run.me.lessons = 0);
+        let_fall(world, 2);
+    });
+    let there = Vec2::new(1.5, 5.0);
+    group.put(2, there, FLOOR, true);
+    for who in 0..2 {
+        group.put(who, there + Vec2::Y, FLOOR, true);
+        group.computers[who].insert_resource(Cursor::at(project(there, FLOOR + 9.0)));
+    }
+    group.wait(0.3);
+    for who in 0..2 {
+        group.keys(who).press(KeyCode::KeyE);
+    }
+    group.wait(1.7);
+    for who in 0..3 {
+        let run = group.run(who);
+        assert!(run.person(2).unwrap().fallen.is_none());
+        let warmth = [0, 1].map(|seat| run.person(seat).unwrap().warmth);
+        assert_eq!(
+            warmth.iter().filter(|&&w| w < 95.0).count(),
+            1,
+            "{warmth:?}"
+        );
+    }
+}
+
+#[test]
 fn whoever_falls_is_pulled_up_by_the_other_one() {
     let mut pair = Group::playing();
     pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
@@ -1515,6 +1548,32 @@ fn both_sit_down_with_a_click_and_stay_there() {
         pair.work(who, table.unwrap(), FLOOR, 0.4);
     }
     assert!(pair.run(0).is_resting && pair.run(1).is_resting);
+}
+
+#[test]
+fn a_guest_can_whistle_for_the_host_without_driving_off() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| world.resource_mut::<Run>().journey = Journey::Docked(Stop::Post));
+    pair.clear_the_deck();
+    pair.put(0, Vec2::new(9.0, 7.5), 0.0, false);
+    pair.tap(0, KeyCode::KeyH);
+    assert_eq!(pair.run(1).whistle, 0.0, "the cord is aboard");
+    pair.tap(1, KeyCode::Escape);
+    pair.tap(1, KeyCode::KeyH);
+    assert_eq!(pair.run(0).whistle, 0.0, "a menu is open");
+    pair.tap(1, KeyCode::Escape);
+    pair.tap(1, KeyCode::KeyH);
+    let left = pair.run(0).whistle;
+    assert!(left > 0.0);
+    assert_eq!(crate::goal::marked(pair.run(0), false), Some(Action::Board));
+    pair.tap(1, KeyCode::KeyH);
+    for who in 0..2 {
+        let run = pair.run(who);
+        assert!(run.is_docked() && run.whistle > 0.0 && run.whistle < left);
+    }
+    pair.wait(8.0);
+    assert_eq!(pair.run(0).whistle, 0.0);
+    assert!(pair.are_together());
 }
 
 #[test]
@@ -1637,6 +1696,134 @@ fn the_closest_friend_who_can_carry_the_loot_gets_it() {
     pair.wait(0.6);
     for who in 0..2 {
         assert_eq!(pair.run(who).person(1).unwrap().bag, [Loot::Coal; 2]);
+    }
+}
+
+#[test]
+fn the_nearer_player_cannot_pull_loot_through_a_thin_wall() {
+    let mut pair = Group::playing();
+    pair.clear_the_deck();
+    pair.put(0, Vec2::new(5.95, 7.5), 0.0, false);
+    pair.put(1, Vec2::new(9.4, 7.5), 0.0, false);
+    pair.on_all(|world| {
+        world.resource_mut::<Run>().journey = Journey::Docked(Stop::Post);
+        let mut ground = world.resource_mut::<crate::ground::Ground>();
+        let wall = IVec2::new(6, 7);
+        ground
+            .slim
+            .insert(wall, vec![Rect::new(6.25, 7.0, 6.75, 8.0)]);
+        ground.cover.insert(wall);
+        ground.outside_blocked.insert(wall);
+        crate::loot::lay_down(
+            &mut world.commands(),
+            &Art::blank(),
+            Loot::Coal,
+            Vec2::new(7.3, 7.5),
+        );
+        world.flush();
+    });
+    pair.wait(0.6);
+    for who in 0..2 {
+        assert_eq!(pair.run(who).person(1).unwrap().bag, [Loot::Coal]);
+    }
+}
+
+#[test]
+fn a_fallen_friend_beside_the_bench_does_not_get_the_new_flares() {
+    let mut pair = Group::playing();
+    let bench = pair
+        .run(0)
+        .belongings
+        .iter()
+        .find(|thing| thing.kind == Kind::Workbench)
+        .unwrap()
+        .tile();
+    pair.put(0, bench + 2.0 * Vec2::X, FLOOR, true);
+    pair.put(1, bench + Vec2::X, FLOOR, true);
+    pair.on_all(|world| {
+        let_fall(world, 1);
+        world.resource_mut::<Run>().lay_out(Recipe::Flares);
+    });
+    let before = pair.run(0).me.flares;
+    pair.work(0, bench, FLOOR, 1.0);
+    pair.wait(0.8);
+    for who in 0..2 {
+        let run = pair.run(who);
+        assert!(run.job(Kind::Workbench).is_none());
+        assert!(run.person(1).unwrap().fallen.is_some());
+        assert_eq!(run.person(0).unwrap().flares, before + 3);
+    }
+}
+
+#[test]
+fn only_one_person_can_carry_the_same_workbench() {
+    let mut pair = Group::playing();
+    let bench = *pair
+        .run(0)
+        .belongings
+        .iter()
+        .find(|thing| thing.kind == Kind::Workbench)
+        .unwrap();
+    for who in 0..2 {
+        pair.put(who, bench.tile() + Vec2::X, FLOOR, true);
+        pair.computers[who].insert_resource(Cursor::at(project(bench.tile(), FLOOR + 9.0)));
+    }
+    pair.wait(0.2);
+    for who in 0..2 {
+        pair.keys(who).press(KeyCode::KeyQ);
+    }
+    pair.wait(0.2);
+    pair.on_all(|world| {
+        let mut players = world.query::<&Player>();
+        let carrying = players.iter(world).filter_map(|p| p.placing);
+        assert_eq!(
+            carrying
+                .filter(|p| p.what == What::Lifted(bench.id))
+                .count(),
+            1
+        );
+    });
+}
+
+#[test]
+fn placing_the_same_thing_together_neither_duplicates_it_nor_fires_a_shot() {
+    for what in [What::Plan(Kind::Stool), What::Unpacked(Kind::Chair)] {
+        let mut pair = Group::playing();
+        pair.on_all(|world| {
+            if let What::Unpacked(kind) = what {
+                world.resource_mut::<Run>().unpacked.push(kind);
+            }
+            for mut player in world.query::<&mut Player>().iter_mut(world) {
+                player.placing = Some(Placing::new(what));
+            }
+        });
+        let kind = Placing::new(what).kind(pair.run(0)).unwrap();
+        let loaded = pair.run(0).me.gun().unwrap().loaded;
+        for (who, y) in [4.5, 6.5].into_iter().enumerate() {
+            let app = &mut pair.computers[who];
+            app.insert_resource(Cursor::at(project(Vec2::new(1.5, y), FLOOR)));
+            app.world_mut()
+                .resource_mut::<ButtonInput<MouseButton>>()
+                .press(MouseButton::Left);
+        }
+        pair.wait(0.3);
+        pair.on_all(|world| {
+            let run = world.resource::<Run>();
+            assert_eq!(
+                run.belongings.iter().filter(|it| it.kind == kind).count(),
+                1
+            );
+            assert!(
+                run.people()
+                    .all(|person| person.gun().unwrap().loaded == loaded)
+            );
+            assert!(
+                world
+                    .query::<&Player>()
+                    .iter(world)
+                    .all(|p| p.placing.is_none())
+            );
+        });
     }
 }
 

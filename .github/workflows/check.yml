@@ -31,3 +31,32 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { key: "${{ matrix.name }}" }
       - run: ${{ matrix.run }}
+
+  # One comment under the pull request, which each run writes anew. A fork gets none, because its runs
+  # may not write.
+  comment:
+    needs: check
+    if: "!cancelled() && github.event.pull_request.head.repo.full_name == github.repository"
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    permissions:
+      actions: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      # A comment that fails says nothing about the pull request.
+      - continue-on-error: true
+        run: |
+          jobs=$GITHUB_API_URL/repos/$GH_REPO/actions
+          gh api "$jobs/runs/$GITHUB_RUN_ID/jobs" \
+            --jq '.jobs[] | select(.name == "test" or .name == "lint") | [.name, .conclusion, .id] | @tsv' > jobs
+          {
+            awk '{ print "- " $1 ": " $2 }' jobs
+            # Nothing but counts and the names of tests, whatever else a pull request may print.
+            curl -sSfL -H "Authorization: Bearer $GH_TOKEN" "$jobs/jobs/$(awk '$1 == "test" { print $3 }' jobs)/logs" |
+              grep -oP '\d+ passed; \d+ failed; \d+ ignored|test [\w:]+(?= \.\.\. FAILED)' | head -n 9 | sed 's/^/- /'
+            echo "- [Logs]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)"
+          } > body.md
+          gh pr comment ${{ github.event.number }} --edit-last --create-if-none --body-file body.md

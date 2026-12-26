@@ -193,6 +193,7 @@ fn lay_out_frames(app: &mut App) {
             hud::fit_window.before(UiSystems::Prepare),
             (
                 hud::point_out,
+                hud::show_landing,
                 hud::friend::point_to_the_friends,
                 hud::show_gains,
             )
@@ -374,7 +375,7 @@ fn lay_out_steps(app: &mut App) {
         .add_systems(
             Step,
             (
-                (intro::play, hands, journey::agree_to_rest).chain(),
+                (intro::play, hands, journey::whistle, journey::agree_to_rest).chain(),
                 (feed::fly, feed::finish, feed::show_off, arms).chain(),
                 (
                     lying_fire::put_out,
