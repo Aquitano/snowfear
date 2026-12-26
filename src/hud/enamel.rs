@@ -165,24 +165,21 @@ impl Plate {
         };
         // ImageNode stretches with the game's nearest sampler. Where every pixel
         // gets the same number of copies it can do all the work on that axis.
-        let extent = |screen: u32, side: i32| {
-            if zoom.fract() == 0.0 && side as f32 * zoom == screen as f32 {
-                side as u32
-            } else {
-                screen
-            }
+        let aligned = (size.as_vec2() * zoom).cmpeq(screen.as_vec2());
+        let screen = if zoom.fract() == 0.0 {
+            UVec2::select(aligned, size.as_uvec2(), screen)
+        } else {
+            screen
         };
-        let width = extent(screen.x, size.x);
-        let height = extent(screen.y, size.y);
-        if UVec2::new(width, height) == size.as_uvec2() {
+        if screen == size.as_uvec2() {
             return small;
         }
         let small = small.data.unwrap_or_default();
         let (small, _) = small.as_chunks::<4>();
-        let columns = stretched(width, size.x, zoom);
-        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        let columns = stretched(screen.x, size.x, zoom);
+        let mut pixels = Vec::with_capacity((screen.x * screen.y * 4) as usize);
         let mut last = None;
-        for row in stretched(height, size.y, zoom) {
+        for row in stretched(screen.y, size.y, zoom) {
             // On a large screen a page has millions of pixels, and most rows are like the one above.
             if last == Some(row) {
                 pixels.extend_from_within(pixels.len() - columns.len() * 4..);
@@ -192,7 +189,7 @@ impl Plate {
             let row = &small[row * size.x as usize..][..size.x as usize];
             pixels.extend(columns.iter().flat_map(|column| row[*column]));
         }
-        raster::image(width, height, pixels)
+        raster::image(screen.x, screen.y, pixels)
     }
 }
 
@@ -357,21 +354,16 @@ mod tests {
                 if height == 69 { 23 } else { 70 },
             );
             assert_eq!(image.size(), expected);
-            let pixels = image.data.unwrap();
             let size = (screen.as_vec2() / 3.0).ceil().as_ivec2();
             let columns = stretched(width, size.x, 3.0);
             let rows = stretched(height, size.y, 3.0);
-            for (y, row) in rows.iter().enumerate() {
-                for (x, column) in columns.iter().enumerate() {
-                    let at = IVec2::new(*column as i32, *row as i32);
-                    let (color, alpha) = Plate::Page.pixel(at, size);
-                    let [_, r, g, b] = color.to_be_bytes();
-                    let offset = (y * expected.y as usize / height as usize * expected.x as usize
-                        + x * expected.x as usize / width as usize)
-                        * 4;
-                    assert_eq!(pixels[offset..offset + 4], [r, g, b, alpha]);
-                }
-            }
+            let reference = draw(expected, |at| {
+                let source = at.as_uvec2() * screen / expected;
+                let x = columns[source.x as usize];
+                let y = rows[source.y as usize];
+                Plate::Page.pixel(IVec2::new(x as i32, y as i32), size)
+            });
+            assert_eq!(image.data, reference.data);
         }
     }
 }
