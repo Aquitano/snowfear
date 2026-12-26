@@ -71,6 +71,7 @@ mod volume;
 mod wardrobe;
 
 use bevy::{
+    app::PluginGroupBuilder,
     asset::AssetEventSystems,
     ecs::schedule::{ScheduleLabel, SingleThreadedExecutor},
     input::InputSystems,
@@ -102,20 +103,29 @@ struct Playing;
 
 fn main() {
     let mut app = App::new();
-    app.add_plugins(
-        DefaultPlugins
-            .set(ImagePlugin::default_nearest())
-            .set(WindowPlugin {
-                primary_window: Some(Window {
-                    title: "Snowfear".into(),
-                    resolution: WindowResolution::new(1280, 720),
-                    fit_canvas_to_parent: true,
-                    ..default()
-                }),
+    app.add_plugins(engine());
+    lay_out_frames(&mut app);
+    app.run();
+}
+
+/// The parts of Bevy that the game runs on.
+fn engine() -> PluginGroupBuilder {
+    DefaultPlugins
+        .set(ImagePlugin::default_nearest())
+        .set(WindowPlugin {
+            primary_window: Some(Window {
+                title: "Snowfear".into(),
+                resolution: WindowResolution::new(1280, 720),
+                fit_canvas_to_parent: true,
                 ..default()
             }),
-    )
-    .add_plugins((
+            ..default()
+        })
+}
+
+/// The whole game: its rules, the lights, the sound and the text on top.
+fn lay_out_frames(app: &mut App) {
+    app.add_plugins((
         relief::ReliefPlugin,
         lamps::LampsPlugin,
         view::ViewPlugin,
@@ -174,8 +184,7 @@ fn main() {
                 .after(UiSystems::Layout)
                 .before(AssetEventSystems),
         ),
-    )
-    .run();
+    );
 }
 
 /// Everything but the window, the lights, the sound and the text on top. The tests play with this
@@ -547,6 +556,8 @@ fn deal_anew(
     // The time of the frame is still zero on the first title page, so this asks the clock itself.
     let seed = match party.is_together() {
         true => run.rng.u64(..),
+        // It has to see the same country each time.
+        false if cfg!(feature = "measure") => 7,
         false => time.startup().elapsed().as_nanos() as u64,
     };
     let legacy = run.legacy;
