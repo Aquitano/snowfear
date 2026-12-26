@@ -189,7 +189,7 @@ pub fn come(
         say.write(Say::new("That was loud."));
     }
     // Settled once, or they would all be there at once when the sun goes down.
-    if !std::mem::replace(&mut run.visitors.has_arrived, true) && !is_dead_on_the_line {
+    if !is_dead_on_the_line && !std::mem::replace(&mut run.visitors.has_arrived, true) {
         run.visitors.clock -= run.first_call() * (run.is_far_from_them() - 1.0);
     }
     let hurry = run.draws_visitors();

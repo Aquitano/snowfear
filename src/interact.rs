@@ -512,7 +512,7 @@ pub fn pick_target(
                 {
                     return None;
                 }
-                Action::Rich | Action::Mains | Action::Works(_)
+                Action::Rich | Action::Mains | Action::Brazier | Action::Works(_)
                     if ground.is_walled_off(pos.tile, at.tile) =>
                 {
                     return None;

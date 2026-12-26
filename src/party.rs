@@ -1031,7 +1031,8 @@ impl Party {
         };
         let mut silent = Vec::new();
         for guest in host.guests.iter_mut().filter(|guest| !guest.is_in) {
-            guest.silent += passed;
+            // The host may have stood still itself, and nobody could answer.
+            guest.silent += passed.min(ASKS_EVERY);
             guest.asked += passed;
             if guest.silent > LONGEST_WAIT {
                 silent.push(guest.line);
