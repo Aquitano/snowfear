@@ -12,7 +12,7 @@ use crate::{
     fire::steam,
     ground::{Ground, Side},
     interact::{Action, Target},
-    iso::{Layer, Nudge, Pos, by_place, project},
+    iso::{Born, Layer, Nudge, Pos, by_place, by_turn, project},
     learn::{Perk, Recipe},
     loot::{Chance, Rich, drop_loot, strike},
     menu::Menu,
@@ -22,7 +22,7 @@ use crate::{
     run::{Loot, Run, SEATS, Toll},
     salvage::{PANEL_WOOD, Panel},
     sound::{By, Cue, CueAt, by},
-    strangers::{BLACK_BLOOD, Stranger, by_turn},
+    strangers::{BLACK_BLOOD, Stranger},
     train::{Kind, TRAIN_WIDTH},
 };
 
@@ -756,8 +756,8 @@ pub fn fly_bullets(
     mut cues: MessageWriter<By>,
     mut cues_there: MessageWriter<CueAt>,
     mut players: Query<(&mut Player, &Pos), Without<Bullet>>,
-    mut bullets: Query<(Entity, &mut Bullet, &mut Pos), Without<Stranger>>,
-    mut strangers: Query<(Entity, &mut Stranger, &Pos)>,
+    mut bullets: Query<(Entity, &mut Bullet, &mut Pos, &Born), Without<Stranger>>,
+    mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born)>,
     mut faces: Query<(&mut Face, &Pos), (Without<Bullet>, Without<Stranger>)>,
     mut quiet: Local<f32>,
 ) {
@@ -771,8 +771,8 @@ pub fn fly_bullets(
     let turn = run.turn();
     let mut lies = [false; SEATS];
     run.for_each(|run| lies[run.turn()] = run.me.fallen.is_some());
-    let in_order = bullets.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
-    for (entity, mut bullet, mut pos) in in_order {
+    let in_order = bullets.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
+    for (entity, mut bullet, mut pos, _) in in_order {
         // The one it can hit is the one closest to it.
         let Some((mut player, at)) = nearest_to(&mut players, lies, bullet.at) else {
             break;
@@ -810,10 +810,8 @@ pub fn fly_bullets(
                     );
                 }
             } else {
-                let in_order = strangers
-                    .iter_mut()
-                    .sort_by::<(&Pos, &Stranger)>(|a, b| by_turn(*a, *b));
-                for (who, mut other, there) in in_order {
+                let in_order = strangers.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
+                for (who, mut other, there, _) in in_order {
                     let is_close = there.tile.distance(bullet.at) < other.girth();
                     if !is_close || !other.can_be_hurt() || bullet.has_hit.contains(&who) {
                         continue;

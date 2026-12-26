@@ -12,7 +12,7 @@ use crate::{
     dread::{Face, spawn_face},
     effects::{Banner, Effects, Particle, Say, Settles, speck},
     ground::{Ground, within_reach},
-    iso::{Layer, Nudge, Pos, visible_if},
+    iso::{Born, Layer, Nudge, Pos, by_turn, visible_if},
     journey::Motion,
     loot::Chance,
     own::Own,
@@ -22,9 +22,7 @@ use crate::{
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
     stops::{AtStop, Stop, bounds},
-    strangers::{
-        Breed, OUTSIDE_THE_DOOR, Stranger, Visit, by_turn, new_stranger, spawn_stranger, spend,
-    },
+    strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, Visit, new_stranger, spawn_stranger, spend},
     train::{Kind, WINDOWS, car_start},
     view::is_out_of_the_picture,
 };
@@ -162,7 +160,7 @@ pub fn come(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
     players: Query<&Pos, With<Player>>,
-    mut strangers: Query<(&mut Stranger, &Pos), Without<Player>>,
+    mut strangers: Query<(&mut Stranger, &Pos, &Born), Without<Player>>,
     faces: Query<&Pos, With<Face>>,
     roof: Query<Entity, With<Treader>>,
 ) {
@@ -261,20 +259,22 @@ pub fn come(
             let there = faces.iter().len()
                 + strangers
                     .iter()
-                    .filter(|(other, _)| {
+                    .filter(|(other, ..)| {
                         let is_coming = other.aboard || other.is_a_visitor();
                         is_coming && other.is_awake() && !other.watches()
                     })
                     .count();
             let mut callers: Vec<_> = strangers
                 .iter_mut()
-                .filter(|(other, _)| !other.aboard && other.can_be_called() && !is_dead_on_the_line)
+                .filter(|(other, ..)| {
+                    !other.aboard && other.can_be_called() && !is_dead_on_the_line
+                })
                 .collect();
-            callers.sort_by(|(one, a), (other, b)| {
+            callers.sort_by(|(_, a, one), (_, b, other)| {
                 let away = |at: &Pos| at.tile.distance(door);
                 away(a)
                     .total_cmp(&away(b))
-                    .then_with(|| by_turn((*a, &**one), (*b, &**other)))
+                    .then(by_turn(&(*a, *one), &(*b, *other)))
             });
             let mut callers = callers.into_iter();
             let mut windows: Vec<f32> = WINDOWS
@@ -290,7 +290,7 @@ pub fn come(
                 .enumerate()
             {
                 let to_the_door = !is_first && (index % 2 == 1 || breed == Breed::Brute);
-                if to_the_door && let Some((mut other, _)) = callers.next() {
+                if to_the_door && let Some((mut other, ..)) = callers.next() {
                     other.come_in();
                 } else if let Some(car) = cold {
                     let y = car_start(car) + WINDOWS[index % WINDOWS.len()];
