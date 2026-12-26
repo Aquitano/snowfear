@@ -17,8 +17,6 @@ pub struct Shell {
     /// follow the first one.
     pub shares: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
-    /// Lowest and highest corner in tiles, with y up.
-    pub bounds: (Vec3, Vec3),
     pub size: UVec2,
     /// Red, green, blue, and 0 where one sees through it or `GLOWS` where it is as bright as it is painted.
     pub pixels: Vec<u8>,
@@ -53,7 +51,6 @@ impl Shell {
             uvs: corners.map(|at| at.to_array()).into(),
             shares: vec![[0.0, sizes as f32 - 1.0]; 4],
             indices: vec![0, 2, 1, 0, 3, 2],
-            bounds: (places[0], places[2]),
             size,
             pixels,
             sizes,
@@ -181,7 +178,6 @@ fn paint_sides(model: &Model, sides: &[Side]) -> Shell {
     let mut shell = Shell {
         size,
         pixels: vec![0; (size.element_product() * 4) as usize],
-        bounds: (Vec3::MAX, Vec3::MIN),
         sizes: 1,
         ..default()
     };
@@ -203,10 +199,7 @@ fn paint_sides(model: &Model, sides: &[Side]) -> Shell {
                     part.signum()
                 }
             });
-            let place = upright(*corner + way * lifted);
-            shell.bounds.0 = shell.bounds.0.min(place);
-            shell.bounds.1 = shell.bounds.1.max(place);
-            shell.places.push(place.into());
+            shell.places.push(upright(*corner + way * lifted).into());
             let on_patch = Vec2::new(corner[a], corner[b]) / texel - patch.from;
             let uv = (patch.at.as_vec2() + on_patch) / size.as_vec2();
             shell.uvs.push(uv.into());

@@ -257,6 +257,13 @@ impl Stage {
     }
 }
 
+/// Lowest and highest corner.
+pub fn bounds(places: &[[f32; 3]]) -> (Vec3, Vec3) {
+    (places.iter()).fold((Vec3::MAX, Vec3::MIN), |(min, max), &place| {
+        (min.min(place.into()), max.max(place.into()))
+    })
+}
+
 pub fn sides(places: &[[f32; 3]], indices: &[u32]) -> Arc<[[Vec3; 3]]> {
     let corners = indices.as_chunks::<3>().0.iter();
     let sides = corners.map(|side| side.map(|at| Vec3::from(places[at as usize])));
@@ -316,7 +323,7 @@ impl Workshop<'_> {
         Some(Solid {
             mesh: self.mesh(shell, shell.places.clone(), shell.indices.clone()),
             material: self.materials.add(Painted { picture }),
-            bounds: shell.bounds,
+            bounds: bounds(&shell.places),
             sides: sides(&shell.places, &shell.indices),
         })
     }
@@ -329,7 +336,7 @@ impl Workshop<'_> {
             sides: sides(&places, &indices),
             mesh: self.mesh(shell, places, indices),
             material: solid.material.clone(),
-            bounds: (shell.bounds.0.zyx(), shell.bounds.1.zyx()),
+            bounds: (solid.bounds.0.zyx(), solid.bounds.1.zyx()),
         }
     }
 
@@ -400,15 +407,22 @@ fn shapes(workshop: &mut Workshop) -> Option<Shapes> {
     })
 }
 
-/// White, with a middle at the place where it stands.
-fn cube() -> Shell {
-    let mut shell = Shell {
+/// Something without a picture.
+fn white(places: Vec<[f32; 3]>, indices: Vec<u32>) -> Shell {
+    Shell {
         size: UVec2::ONE,
         sizes: 1,
         pixels: vec![255; 4],
-        bounds: (Vec3::splat(-0.5), Vec3::splat(0.5)),
-        ..default()
-    };
+        uvs: vec![[0.5; 2]; places.len()],
+        shares: vec![[0.0; 2]; places.len()],
+        places,
+        indices,
+    }
+}
+
+/// With its middle at the place where it stands.
+fn cube() -> Shell {
+    let (mut places, mut indices) = (Vec::new(), Vec::new());
     for (ahead, aside) in [
         (Vec3::X, Vec3::Y),
         (Vec3::Y, Vec3::Z),
@@ -418,105 +432,70 @@ fn cube() -> Shell {
         (Vec3::NEG_Z, Vec3::Y),
     ] {
         let up = ahead.cross(aside);
-        let first = shell.places.len() as u32;
+        let first = places.len() as u32;
         for (right, high) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
-            let place = ahead * 0.5 + aside * right + up * high;
-            shell.places.push(place.into());
-            shell.uvs.push([0.5, 0.5]);
-            shell.shares.push([0.0, 0.0]);
+            places.push((ahead * 0.5 + aside * right + up * high).into());
         }
-        let quad = [0, 1, 2, 0, 2, 3];
-        shell.indices.extend(quad.map(|corner| first + corner));
+        indices.extend([0, 1, 2, 0, 2, 3].map(|corner| first + corner));
     }
-    shell
+    white(places, indices)
 }
 
 /// A cloud, with few corners like everything else.
 fn ball() -> Shell {
     const RINGS: u32 = 5;
     const AROUND: u32 = 8;
-    let mut shell = Shell {
-        size: UVec2::ONE,
-        sizes: 1,
-        pixels: vec![255; 4],
-        bounds: (Vec3::splat(-0.5), Vec3::splat(0.5)),
-        ..default()
-    };
+    let (mut places, mut indices) = (Vec::new(), Vec::new());
     for ring in 0..=RINGS {
         let up = ring as f32 / RINGS as f32 * std::f32::consts::PI;
         for index in 0..=AROUND {
             let turn = index as f32 / AROUND as f32 * std::f32::consts::TAU;
             let flat = Vec2::from_angle(turn) * up.sin() * 0.5;
-            shell.places.push([flat.x, -up.cos() * 0.5, flat.y]);
-            shell.uvs.push([0.5, 0.5]);
-            shell.shares.push([0.0, 0.0]);
+            places.push([flat.x, -up.cos() * 0.5, flat.y]);
         }
     }
     for ring in 0..RINGS {
         for index in 0..AROUND {
             let at = ring * (AROUND + 1) + index;
             let above = at + AROUND + 1;
-            (shell.indices).extend([at, above + 1, at + 1, at, above, above + 1]);
+            indices.extend([at, above + 1, at + 1, at, above, above + 1]);
         }
     }
-    shell
+    white(places, indices)
 }
 
 /// The trace of the bar through the air: an arc that lies flat and points along x.
 fn slash() -> Shell {
     const PARTS: u32 = 10;
-    let mut shell = Shell {
-        size: UVec2::ONE,
-        sizes: 1,
-        pixels: vec![255; 4],
-        bounds: (Vec3::new(0.0, -0.1, -1.4), Vec3::new(1.4, 0.1, 1.4)),
-        ..default()
-    };
+    let (mut places, mut indices) = (Vec::new(), Vec::new());
     for part in 0..=PARTS {
         let turn = part as f32 / PARTS as f32 * 2.0 - 1.0;
         let bow = 1.0 - turn * turn;
         let way = Vec2::from_angle(turn * 1.15);
         for (away, up) in [(1.35 - 0.34 * bow, 0.0), (1.35, 0.05)] {
-            shell.places.push([way.x * away, up, way.y * away]);
-            shell.uvs.push([0.5, 0.5]);
-            shell.shares.push([0.0, 0.0]);
+            places.push([way.x * away, up, way.y * away]);
         }
     }
     for part in 0..PARTS {
         let at = part * 2;
         let quad = [at, at + 1, at + 3, at, at + 3, at + 2];
-        shell.indices.extend(quad);
-        shell.indices.extend(quad.iter().rev());
+        indices.extend(quad);
+        indices.extend(quad.iter().rev());
     }
-    shell
+    white(places, indices)
 }
 
 /// The flash of a blow and of a muzzle: long and short points around a middle, towards z.
 fn star() -> Shell {
     const POINTS: [f32; 7] = [0.5, 0.3, 0.42, 0.26, 0.5, 0.34, 0.38];
-    let mut shell = Shell {
-        size: UVec2::ONE,
-        sizes: 1,
-        pixels: vec![255; 4],
-        bounds: (Vec3::new(-0.5, -0.5, -0.01), Vec3::new(0.5, 0.5, 0.01)),
-        places: vec![[0.0; 3]],
-        ..default()
-    };
-    let corners = POINTS.iter().flat_map(|&long| [long, 0.13]);
-    let part = std::f32::consts::TAU / (POINTS.len() * 2) as f32;
-    for (index, away) in corners.enumerate() {
-        let at = Vec2::from_angle(index as f32 * part) * away;
-        shell.places.push([at.x, at.y, 0.0]);
+    let around = POINTS.len() as u32 * 2;
+    let mut places = vec![[0.0; 3]];
+    for (index, away) in (POINTS.iter().flat_map(|&long| [long, 0.13])).enumerate() {
+        let turn = index as f32 / around as f32 * std::f32::consts::TAU;
+        places.push((Vec2::from_angle(turn) * away).extend(0.0).into());
     }
-    let around = shell.places.len() as u32 - 1;
-    for index in 0..around {
-        shell
-            .indices
-            .extend([0, index + 1, (index + 1) % around + 1]);
-    }
-    shell.uvs = vec![[0.5, 0.5]; shell.places.len()];
-    shell.shares = vec![[0.0, 0.0]; shell.places.len()];
-    shell
+    let corners = (0..around).flat_map(|index| [0, index + 1, (index + 1) % around + 1]);
+    white(places, corners.collect())
 }
 
 /// Marks a copy.
