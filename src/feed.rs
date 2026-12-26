@@ -356,8 +356,7 @@ pub fn fly(
     mut flying: Query<(Entity, &mut Flying, &mut Pos)>,
 ) {
     let turn = run.turn();
-    // Two players can throw from the same spot. Even the last bit of the sum
-    // of their fuel must agree on every computer.
+    // Two can throw from the same place, and the sum of their fuel has to agree to the last bit.
     let in_order = flying
         .iter_mut()
         .sort_by::<(&Pos, &Flying)>(|(a, x), (b, y)| by_place(a, b).then_with(|| x.by.cmp(&y.by)));

@@ -62,21 +62,15 @@ A game you build yourself never looks for updates.
 
 ### Property tests
 
-Run `cargo test --locked properties` to try different supplies, skills, routes and shots without opening a window. Some tests play whole frames with two to four players. These tests are part of `mise run check`.
+Run `cargo test --locked properties` to try different supplies, skill levels, routes and key presses without opening a window. Some cases play whole frames with several players. The tests also check shots at the edges of open doors.
 
-For a repeatable run and a report, choose how much to try.
+For a longer, repeatable run, set the number of cases per test and the random seed.
 
 ```sh
-mise run properties replay          # Fixed examples and saved seeds only
-mise run properties                 # Also try 256 cases per rule and 32 per game test
-mise run properties stress 20261226 # Try 8192 and 512, then check every path in the door grid
+PROPTEST_CASES=512 PROPTEST_RNG_SEED=51226 cargo test --locked properties
 ```
 
-The report in `target/properties-<mode>.md` includes the command to run again, timings and test output. The default mode is `check`. The last argument is an optional seed, normally `51226`. These commands set their own `PROPTEST_*` options. For a custom run, use Cargo directly, for example `PROPTEST_CASES=64 PROPTEST_RNG_SEED=7 cargo test --locked properties::frames`.
-
-When a rule fails, [proptest](https://docs.rs/proptest/) tries smaller inputs. Keep its saved seed under `proptest-regressions/` and add a test for the small example it prints. The seed replays the original input, which can change when a generator changes. Seeds belong to the source file. Move them with it. Replay flags any property that ran no saved inputs.
-
-Put new `proptest!` tests in `properties::quick` for rules or `properties::frames` for full games. Put fixed examples directly in `properties`. See [the gameplay tests](src/playthrough/properties.rs) and [the door tests](src/ground.rs).
+If a rule fails, `proptest` tries smaller examples and prints one that still fails. It saves the seed under `proptest-regressions/` to try again on the next run.
 
 ## How it is made
 
