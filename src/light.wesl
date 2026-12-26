@@ -746,7 +746,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
     var color = vec3<f32>(0.0);
     var haze = 0.0;
     if here.far == 0.0 {
-        color = sky(ray);
+        color = mix(sky(ray), LINE, line);
     } else {
         haze = smoothstep(lighting.ahead.w, lighting.aside.w, here.far);
         let place = select(here.place, lighting.eye.xyz + ray * 4.0, here.kind == HANDS);
@@ -807,9 +807,6 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             color += here.paint * 0.12;
         }
         color = mix(color, air_far_away(), haze * select(1.0, 0.6, here.kind == GLOWS));
-    }
-    if here.far == 0.0 && line > 0.0 {
-        color = mix(color, LINE, line);
     }
 
     // Lit air around the lamps, as far as nothing is in front of it.
