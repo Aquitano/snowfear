@@ -771,6 +771,11 @@ impl OwnHands {
     /// Finds out what has happened since the last frame, and lets the springs feel it.
     fn notice(&mut self, sight: &Sight) {
         let (dt, player) = (sight.dt, sight.player);
+        if self.looked.is_none() {
+            // These are the first hands one sees, and they have done nothing yet.
+            (self.since_shot, self.since_throw, self.since_flare) =
+                (f32::INFINITY, f32::INFINITY, f32::INFINITY);
+        }
         for since in [
             &mut self.since_shot,
             &mut self.since_throw,

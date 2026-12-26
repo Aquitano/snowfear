@@ -1,6 +1,8 @@
 //! Sets up the world a second time out of solid things, for the camera in the head. The sprites stay
 //! what the rules know. Each of them has a copy here, and nothing but this file knows about the copies.
 
+use std::sync::Arc;
+
 use bevy::{
     asset::{AssetEventSystems, RenderAssetUsages, embedded_asset},
     camera::primitives::Aabb,
@@ -25,7 +27,7 @@ use super::{
 };
 use crate::{
     arms::Bullet,
-    art::{Art, Look, figures::Half, raster::Shell, shells::shell_of},
+    art::{Art, Look, figures::Half, models::PUSHED, raster::Shell, shells::shell_of},
     body::{Above, Stance},
     effects::Cloud,
     feed::Flying,
@@ -45,7 +47,7 @@ use crate::{
     steps::Clock,
     stops::Stop,
     strangers::Stranger,
-    train::car_at,
+    train::{CARS, car_at},
     view::{Mood, Outlook, STAGE},
 };
 
@@ -196,6 +198,8 @@ pub struct Solid {
     material: Handle<Painted>,
     /// In tiles from where it stands, with y up.
     pub bounds: (Vec3, Vec3),
+    /// Its corners, three to a triangle.
+    pub sides: Arc<[[Vec3; 3]]>,
 }
 
 /// The same thing with left and right changed over, for what somebody has turned.
@@ -246,11 +250,17 @@ impl Stage {
         })
     }
 
-    /// The box around the thing on a sprite, in tiles from where it stands and with y up.
-    pub fn bounds_of(&self, sprite: &Sprite) -> Option<(Vec3, Vec3)> {
+    /// The thing on a sprite.
+    pub fn solid_on(&self, sprite: &Sprite) -> Option<&Solid> {
         let (look, _) = self.looks.get(&sprite.image.id())?;
-        Some(self.solid_of(*look, sprite.flip_x)?.bounds)
+        self.solid_of(*look, sprite.flip_x)
     }
+}
+
+pub fn sides(places: &[[f32; 3]], indices: &[u32]) -> Arc<[[Vec3; 3]]> {
+    let corners = indices.as_chunks::<3>().0.iter();
+    let sides = corners.map(|side| side.map(|at| Vec3::from(places[at as usize])));
+    sides.collect()
 }
 
 /// Makes meshes and pictures out of shells.
@@ -283,14 +293,16 @@ impl Workshop<'_> {
             mesh: self.mesh(shell, shell.places.clone(), shell.indices.clone()),
             material: self.materials.add(Painted { picture }),
             bounds: shell.bounds,
+            sides: sides(&shell.places, &shell.indices),
         })
     }
 
     fn mirrored(&mut self, shell: &Shell, solid: &Solid) -> Solid {
-        let places = shell.places.iter().map(|&[x, y, z]| [z, y, x]).collect();
+        let places: Vec<_> = shell.places.iter().map(|&[x, y, z]| [z, y, x]).collect();
         let corners = shell.indices.as_chunks::<3>().0.iter();
-        let indices = corners.flat_map(|it| [it[0], it[2], it[1]]).collect();
+        let indices: Vec<_> = corners.flat_map(|it| [it[0], it[2], it[1]]).collect();
         Solid {
+            sides: sides(&places, &indices),
             mesh: self.mesh(shell, places, indices),
             material: solid.material.clone(),
             bounds: (shell.bounds.0.zyx(), shell.bounds.1.zyx()),
@@ -688,6 +700,8 @@ pub(super) fn set_up(
     copies.begin(&clock);
     let mut is_set_up = true;
     let is_inside = own.player.aboard && outlook.0.is_none();
+    // One can walk in and out there, so one also sees in.
+    let is_open = |car: usize| ground.is_door_open || ground.is_open_side(car);
     let stage = &mut *stage;
     let Some(shapes) = stage.shapes.clone() else {
         return;
@@ -696,8 +710,12 @@ pub(super) fn set_up(
         let (nudge, is_late, is_roof, shown, tag, cloud, bullet, ..) = traits;
         let (.., is_ghost, is_stranger, drop, is_thrown, trembles, is_rich) = traits;
         // From above one looks into the cars and houses from one side, and here from everywhere.
+        let car = shown.map_or(CARS, |shown| shown.car);
+        let opens = shown.is_some() && is_open(car);
         let is_there = match shown.map(|shown| shown.when) {
             Some(When::InsideThisCarOrBehind) => is_inside,
+            Some(When::Inside) if opens => true,
+            Some(When::UnderIce) if opens => car >= run.cars_open,
             _ => is_roof || *visibility != Visibility::Hidden,
         };
         if !is_there {
@@ -747,6 +765,8 @@ pub(super) fn set_up(
                 };
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
             }
+            // From outside the bellows are around it.
+            Look::Gangway if !is_inside => {}
             // It is in the own hands.
             Look::CoreCase if run.carries_the_core() && away < 2.6 => {}
             // One sees the own bar itself.
@@ -789,6 +809,19 @@ pub(super) fn set_up(
             }
             Look::Figure { .. } | Look::Carried { .. } | Look::Icon(_) => {}
             _ => {
+                let look = match look {
+                    Look::ClosedCar { number, lit } if opens => {
+                        let has_side = !ground.is_open_side(car);
+                        let open = Look::OpenCar {
+                            number,
+                            lit,
+                            has_side,
+                        };
+                        // It stays shut until the other one is there.
+                        if stage.want(open) { look } else { open }
+                    }
+                    _ => look,
+                };
                 let Some(solid) = stage.solid_of(look, sprite.flip_x) else {
                     is_set_up &= !stage.want(look);
                     continue;
@@ -846,6 +879,24 @@ pub(super) fn set_up(
                 };
                 let place = place.with_scale(place.scale * size);
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
+                // From outside these belong to the hull.
+                if let Look::CarShell(room) = look
+                    && is_inside
+                    && !ground.is_open_side(car)
+                {
+                    let mut door = place;
+                    if ground.is_door_open {
+                        door.translation += in_space(PUSHED / 16.0, 0.0);
+                    }
+                    let parts = [(Look::NearSide(room), place), (Look::SideDoor, door)];
+                    for (key, (part, place)) in (1..).zip(parts) {
+                        if let Some(solid) = stage.solid_of(part, false) {
+                            copies.show(&mut hands, (entity, key), solid, place, coat);
+                        } else {
+                            is_set_up &= !stage.want(part);
+                        }
+                    }
+                }
                 let Look::StopGround(stop) = look else {
                     continue;
                 };

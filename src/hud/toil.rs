@@ -4,7 +4,7 @@
 use bevy::prelude::*;
 
 use super::{ACCENT, FIRE, SHADE, TEXT, placed};
-use crate::{eyes::Eyes, iso::visible_if, menu::Menu, own::Own};
+use crate::{eyes::Eyes, iso::visible_if, menu::Menu, own::Own, steps::Clock};
 
 #[derive(Component)]
 pub enum Toil {
@@ -20,8 +20,6 @@ const BELOW: f32 = 11.0;
 /// How long it flares up, and how much wider it gets.
 const FLARES: f32 = 0.28;
 const GROWS: f32 = 10.0;
-/// Whoever has come this far and is at nothing any more has done it.
-const NEARLY: f32 = 0.85;
 
 pub fn spawn_toil(hud: &mut ChildSpawnerCommands) {
     hud.spawn((
@@ -41,16 +39,26 @@ pub fn spawn_toil(hud: &mut ChildSpawnerCommands) {
 }
 
 pub fn show_toil(
-    time: Res<Time<Real>>,
+    (time, clock): (Res<Time<Real>>, Res<Clock>),
     eyes: Res<Eyes>,
     own: Res<Own>,
     menu: Res<Menu>,
     mut parts: Query<(&Toil, &mut Node, &mut BackgroundColor, &mut Visibility)>,
-    (mut before, mut flares): (Local<f32>, Local<f32>),
+    (mut before, mut step, mut pace): (Local<f32>, Local<u64>, Local<f32>),
+    mut flares: Local<f32>,
 ) {
     let held = own.target.held.clamp(0.0, 1.0);
     let was = std::mem::replace(&mut *before, held);
-    *flares = match was > NEARLY && held == 0.0 {
+    let steps = (clock.taken - std::mem::replace(&mut *step, clock.taken)) as f32;
+    // It is done if there was no more left than what the hands do in the steps since then. Otherwise somebody
+    // has let go.
+    let is_done = held == 0.0 && was > 0.0 && was + *pace * steps > 0.999;
+    *pace = match held > was {
+        true => pace.max((held - was) / steps.max(1.0)),
+        false if held == 0.0 => 0.0,
+        false => *pace,
+    };
+    *flares = match is_done {
         true => 1.0,
         false => (*flares - time.delta_secs() / FLARES).max(0.0),
     };

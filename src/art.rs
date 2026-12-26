@@ -91,6 +91,15 @@ pub enum Look {
         number: u8,
         lit: bool,
     },
+    /// What the flat pictures never show: the same car while one can walk into it, and the parts of a car that
+    /// are out of the way then.
+    OpenCar {
+        number: u8,
+        lit: bool,
+        has_side: bool,
+    },
+    NearSide(Compartment),
+    SideDoor,
     Engine {
         plough: bool,
     },

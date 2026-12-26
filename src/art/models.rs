@@ -1,5 +1,7 @@
 //! Every object in the game as a model. Origins sit on the floor at the centre of the footprint.
 
+use bevy::math::Vec2;
+
 use super::{
     cars::{Lining, dress, lining},
     palette::*,
@@ -284,6 +286,10 @@ pub fn route_table() -> Model {
 
 /// Floor, running gear and the far wall of one car, seen when it is cut open.
 pub fn car_shell(car: Compartment) -> Model {
+    room(car, true)
+}
+
+fn room(car: Compartment, has_wheels: bool) -> Model {
     let Lining {
         floor,
         carpet,
@@ -292,9 +298,11 @@ pub fn car_shell(car: Compartment) -> Model {
         frame,
     } = lining(car);
     let far = |z: f32| [-4.0, 0.0, z];
-    let mut model = Model::new()
-        .cuboid([0.0, 0.0, 9.0], [64.0, CAR, FLOOR], floor)
-        .cuboid([0.0, 0.0, 2.0], [66.0, CAR, 9.0], plain(COAL).snowed(0.3))
+    let mut model = Model::new().cuboid([0.0, 0.0, 9.0], [64.0, CAR, FLOOR], floor);
+    if has_wheels {
+        model = model.cuboid([0.0, 0.0, 2.0], [66.0, CAR, 9.0], plain(COAL).snowed(0.3));
+    }
+    model = model
         .cuboid([22.0, 24.0, FLOOR], [46.0, CAR - 40.0, FLOOR + 0.5], carpet)
         .cuboid(far(FLOOR), [0.0, CAR, FLOOR + 22.0], lower)
         .cuboid(far(FLOOR), [1.0, CAR, FLOOR + 4.0], frame)
@@ -326,7 +334,8 @@ pub fn car_shell(car: Compartment) -> Model {
                 frame,
             );
     }
-    for y in [30.0, CAR - 30.0] {
+    let wheels = [30.0, CAR - 30.0].into_iter().filter(|_| has_wheels);
+    for y in wheels {
         model = model
             .cylinder([56.0, y - 11.0, 6.0], 0, 6.0, 8.0, plain(IRON).snowed(0.4))
             .cylinder([56.0, y + 11.0, 6.0], 0, 6.0, 8.0, plain(IRON).snowed(0.4));
@@ -334,20 +343,21 @@ pub fn car_shell(car: Compartment) -> Model {
     dress(model, car)
 }
 
-/// The same car for somebody who stands in it: with the wall that is cut away, its ends and its ceiling.
-/// What stands behind the panes is left out, so that one looks through them.
-pub fn whole_car(car: Compartment, is_last: bool) -> Model {
+/// A part of the wall that is cut away in the flat pictures.
+fn near(y: [f32; 2], z: [f32; 2]) -> ([f32; 3], [f32; 3]) {
+    ([64.0, y[0], z[0]], [68.0, y[1], z[1]])
+}
+
+/// That wall for somebody who stands in the car, without its door. What stands behind the panes is left out,
+/// so that one looks through them.
+pub fn near_side(car: Compartment) -> Model {
     let Lining {
         lower,
         upper,
         frame,
         ..
     } = lining(car);
-    let door = textured(HULL, Texture::Plates(11.0, 40.0))
-        .grimy(0.8)
-        .rusty(0.4);
-    let near = |y: [f32; 2], z: [f32; 2]| ([64.0, y[0], z[0]], [68.0, y[1], z[1]]);
-    let mut model = car_shell(car);
+    let mut model = Model::new();
     let mut put = |(min, max): ([f32; 3], [f32; 3]), material: Material| {
         model = std::mem::take(&mut model).cuboid(min, max, material);
     };
@@ -368,21 +378,47 @@ pub fn whole_car(car: Compartment, is_last: bool) -> Model {
     let rail = |z: [f32; 2]| ([62.6, 0.0, z[0]], [64.0, 98.0, z[1]]);
     put(rail([36.0, 38.4]), frame);
     put(rail([53.0, 54.6]), frame);
-    // The side door, with its pane.
-    for (y, z) in [
+    for y in [97.0, 125.0] {
+        put(([62.0, y, FLOOR], [64.0, y + 2.0, CEILING]), frame);
+    }
+    // The sill of the door.
+    put(near([98.0, 126.0], [9.0, FLOOR]), frame);
+    model
+}
+
+/// Where the side door is while it is open: out of the wall and along it, with its pane before a window.
+pub const PUSHED: Vec2 = Vec2::new(4.5, -31.0);
+
+/// The side door, with its pane.
+pub fn side_door() -> Model {
+    let door = textured(HULL, Texture::Plates(11.0, 40.0))
+        .grimy(0.8)
+        .rusty(0.4);
+    let stripe = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.7);
+    [
         ([98.0, 105.0], [FLOOR, CEILING]),
         ([119.0, 126.0], [FLOOR, CEILING]),
         ([105.0, 119.0], [FLOOR, 38.0]),
         ([105.0, 119.0], [49.0, CEILING]),
-    ] {
-        put(near(y, z), door);
-    }
-    for y in [97.0, 125.0] {
-        put(([62.0, y, FLOOR], [64.0, y + 2.0, CEILING]), frame);
-    }
-    let stripe = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.7);
-    put(([63.4, 99.0, FLOOR], [64.0, 125.0, FLOOR + 4.0]), stripe);
-    put(([61.5, 103.0, 28.0], [64.0, 105.0, 37.0]), plain(BRASS));
+    ]
+    .into_iter()
+    .fold(Model::new(), |model, (y, z)| {
+        let (min, max) = near(y, z);
+        model.cuboid(min, max, door)
+    })
+    .cuboid([63.4, 99.0, FLOOR], [64.0, 125.0, FLOOR + 4.0], stripe)
+    .cuboid([61.5, 103.0, 28.0], [64.0, 105.0, 37.0], plain(BRASS))
+}
+
+/// The same car for somebody who stands in it, with its ends and its ceiling. `near_side` and `side_door` are
+/// kept apart, because both can be open.
+pub fn whole_car(car: Compartment, is_last: bool) -> Model {
+    let Lining { upper, frame, .. } = lining(car);
+    // Its wheels belong to the hull.
+    let mut model = room(car, false);
+    let mut put = |(min, max): ([f32; 3], [f32; 3]), material: Material| {
+        model = std::mem::take(&mut model).cuboid(min, max, material);
+    };
     // The way to the next car.
     for x in [[0.0, 16.0], [48.0, 64.0]] {
         put(([x[0], CAR - 3.0, FLOOR], [x[1], CAR, CEILING]), upper);

@@ -18,7 +18,9 @@ use crate::{
     ground::Ground,
     iso::{project, to_pixel, unproject},
     journey::Motion,
-    lamps::{Figures, Lamps, MAX_FIGURES, MAX_LAMPS, choose_shades, gather_figures, gather_lamps},
+    lamps::{
+        Figures, Lamps, MAX_FIGURES, MAX_LAMPS, Reach, choose_shades, gather_figures, gather_lamps,
+    },
     own::Own,
     relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
     run::Run,
@@ -183,7 +185,7 @@ struct Light {
 struct Figure {
     /// Position in model space, and the light in which it throws a shadow.
     place: Vec4,
-    /// First column, and how dark the shadow is.
+    /// First column, how dark the shadow is, and how far it goes from its place with 32 times its height.
     corner: Vec4,
 }
 
@@ -208,6 +210,9 @@ struct Lighting {
     ahead: Vec4,
     aside: Vec4,
     above: Vec4,
+    /// The numbers of the lamps whose light can show: outside, under a roof, and those with a halo.
+    shown: [Vec4; MAX_LAMPS],
+    shown_count: Vec4,
     lights: [Light; MAX_LAMPS],
     figures: [Figure; MAX_FIGURES],
 }
@@ -376,7 +381,8 @@ pub fn lean(from_middle: Vec2) -> Vec2 {
 /// edges have small steps like the paint, and a large screen costs no more than a small one.
 fn deep_zoom(window: UVec2) -> u32 {
     const HEIGHT: f32 = 540.0;
-    (window.y as f32 / HEIGHT).round().max(1.0) as u32
+    // Never each pixel of its own: then a small window would cost more than a large one.
+    (window.y as f32 / HEIGHT).round().max(2.0) as u32
 }
 
 /// How high a person or a creature is, in pixels of the world.
@@ -492,6 +498,18 @@ pub fn aim_camera(
     camera.translation = target.extend(camera.translation.z);
 }
 
+/// Whether anything so close to a place, in pixels of model space, can be in the picture through one's own eyes.
+fn can_show(camera: &Transform, lens: &PerspectiveProjection, place: Vec3, radius: f32) -> bool {
+    let at = camera.rotation.inverse() * (place.xzy() / 16.0 - camera.translation);
+    let radius = radius / 16.0;
+    let half = (lens.fov / 2.0).tan();
+    // How far it is outside of one side of the picture. All of them go through the camera.
+    let outside = |across: f32, half: f32| (across.abs() + at.z * half) / half.hypot(1.0);
+    at.z < radius
+        && outside(at.x, half * lens.aspect_ratio) < radius
+        && outside(at.y, half) < radius
+}
+
 fn shine(
     mood: Res<Mood>,
     time: Res<Time>,
@@ -547,7 +565,9 @@ fn shine(
         warning * (1.0 - mood.lifeless),
     );
     lighting.eye.w = 0.0;
+    let mut own_view = None;
     if let (Eyes::Own, (place, Projection::Perspective(lens))) = (*eyes, *deep_camera) {
+        own_view = Some((place, lens));
         // Model space has z up.
         let turned = |way: Vec3| way.xzy();
         let half = (lens.fov / 2.0).tan();
@@ -559,6 +579,23 @@ fn shine(
         lighting.aside = (turned(*place.right()) * half * lens.aspect_ratio).extend(ends.y);
         lighting.above = (turned(*place.up()) * half).extend((fill.y * 3.0).min(1.0));
     }
+    let shows = |place: Vec3, radius: f32| {
+        own_view.is_none_or(|(camera, lens)| can_show(camera, lens, place, radius))
+    };
+    let mut counts = [0; 3];
+    for (index, lamp) in lamps.iter().enumerate() {
+        // Below a lamp its light goes on to the ground.
+        let is_shown = shows(lamp.place, lamp.radius.hypot(lamp.place.z));
+        let has_halo = lamp.halo_power > 0.0 && shows(lamp.place, lamp.halo_radius);
+        let list = usize::from(lamp.reach == Reach::Indoors);
+        for (list, is_in) in [(list, is_shown), (2, has_halo)] {
+            if is_in {
+                lighting.shown[counts[list]][list] = index as f32;
+                counts[list] += 1;
+            }
+        }
+    }
+    lighting.shown_count = Vec3::from(counts.map(|count| count as f32)).extend(0.0);
     for (light, lamp) in lighting.lights.iter_mut().zip(&**lamps) {
         *light = Light {
             place: lamp.place.extend(lamp.radius),
@@ -581,7 +618,11 @@ fn shine(
         }
         *place = Figure {
             place: figure.place.extend(figure.lamp as f32),
-            corner: figure.corner.as_vec2().extend(figure.strength).extend(0.0),
+            corner: figure
+                .corner
+                .as_vec2()
+                .extend(figure.strength)
+                .extend(figure.reach + 32.0 * f32::from(figure.top)),
         };
     }
 }

@@ -172,3 +172,39 @@ pub fn light_caps(
         plate.set_if_neq(cap.plate(cap.state(&keys, &buttons, is_hovered)));
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use bevy::math::{Affine2, DVec2};
+
+    use super::*;
+    use crate::volume::Dial;
+
+    #[test]
+    fn a_click_on_a_bar_sets_it_and_does_not_also_take_the_row() {
+        let mut app = App::new();
+        app.init_resource::<Volume>()
+            .insert_resource(Mouse {
+                clicked: true,
+                ..default()
+            })
+            .add_message::<By>()
+            .add_systems(Update, click_bars);
+        let mut window = Window::default();
+        window.set_physical_cursor_position(Some(DVec2::new(25.0, 5.0)));
+        app.world_mut().spawn((window, PrimaryWindow));
+        for step in 0..4_u8 {
+            let node = ComputedNode {
+                size: Vec2::splat(10.0),
+                ..default()
+            };
+            let middle = Vec2::new(5.0 + 10.0 * f32::from(step), 5.0);
+            let place = UiGlobalTransform::from(Affine2::from_translation(middle));
+            app.world_mut()
+                .spawn((Loud(Dial::Train, step), node, place));
+        }
+        app.update();
+        assert_eq!(app.world().resource::<Volume>().step(Dial::Train), 2);
+        assert!(!app.world().resource::<Mouse>().clicked);
+    }
+}

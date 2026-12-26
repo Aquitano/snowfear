@@ -23,7 +23,7 @@ use crate::{
 
 /// Everybody keeps the colour of their seat for the whole round. None of them is the red of whoever
 /// lies there.
-const SEAT_COLORS: [Color; SEATS] = [
+pub const SEAT_COLORS: [Color; SEATS] = [
     Color::srgb(0.98, 0.86, 0.50),
     Color::srgb(0.56, 0.82, 1.0),
     Color::srgb(0.62, 0.92, 0.56),

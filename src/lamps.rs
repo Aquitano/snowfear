@@ -6,7 +6,7 @@ use bevy::{prelude::*, render::render_resource::TextureFormat};
 use crate::{
     art::{
         models::{CEILING, FLOOR},
-        raster::image_of,
+        raster::{COLUMN, Footprint, image_of},
     },
     eyes::Eyes,
     intro::Sweep,
@@ -222,6 +222,9 @@ pub struct Figure {
     /// Index of the light in which it throws a shadow, `MAX_LAMPS` for the sun or moon.
     pub lamp: usize,
     pub strength: f32,
+    /// How far from its feet its shadow is looked for, and how high it goes, in pixels.
+    pub reach: f32,
+    pub top: u8,
 }
 
 /// The people in sight and what they look like from above, side by side in one image.
@@ -240,6 +243,22 @@ impl FromWorld for Figures {
     }
 }
 
+/// How far the solid columns of somebody go from their feet, and how high, in pixels of model space.
+fn extent_of(footprint: &Footprint) -> (f32, u8) {
+    let mut most = (0.0_f32, 0);
+    for (index, column) in (0..).zip(&footprint.columns) {
+        let top = column.solid[0][1].max(column.solid[1][1]);
+        if top > 0 {
+            let cell = IVec2::new(index % footprint.size.x, index / footprint.size.x);
+            let from = (footprint.corner + cell).as_vec2();
+            let away = from.abs().max((from + 1.0).abs()).length() * COLUMN;
+            most = (most.0.max(away), most.1.max(top));
+        }
+    }
+    // The light pass looks no farther, and counts in whole pixels.
+    (most.0.ceil().min(24.0), most.1)
+}
+
 pub fn gather_figures(
     camera: Single<&Transform, With<WorldCamera>>,
     ride: Res<Ride>,
@@ -255,6 +274,7 @@ pub fn gather_figures(
         &InheritedVisibility,
     )>,
     mut drawn: Local<Vec<AssetId<Image>>>,
+    mut extents: Local<Vec<(f32, u8)>>,
 ) {
     let center = camera.translation.truncate();
     let away = |pos: &Pos| project(pos.tile, pos.height).distance_squared(center);
@@ -265,23 +285,28 @@ pub fn gather_figures(
         .collect();
     near.sort_by(|(a, ..), (b, ..)| away(a).total_cmp(&away(b)));
     near.truncate(MAX_FIGURES);
-    figures.all = near
-        .iter()
-        .map(|(pos, sprite, (layer, transform), shade, _)| Figure {
-            place: (drawn_tile(transform, pos, ride.lift(**layer, false)) * 16.0)
-                .extend(pos.height.round()),
-            corner: footprints[&sprite.image.id()].corner,
-            lamp: shade
-                .lamp
-                .and_then(|entity| lamps.iter().position(|lamp| lamp.entity == entity))
-                .unwrap_or(MAX_LAMPS),
-            strength: shade.strength,
-        })
-        .collect();
-
     let looks: Vec<_> = near
         .iter()
         .map(|(_, sprite, ..)| sprite.image.id())
+        .collect();
+    if *drawn != looks {
+        *extents = looks.iter().map(|id| extent_of(&footprints[id])).collect();
+    }
+    figures.all = (near.iter().zip(&*extents))
+        .map(
+            |((pos, sprite, (layer, transform), shade, _), (reach, top))| Figure {
+                place: (drawn_tile(transform, pos, ride.lift(**layer, false)) * 16.0)
+                    .extend(pos.height.round()),
+                corner: footprints[&sprite.image.id()].corner,
+                lamp: shade
+                    .lamp
+                    .and_then(|entity| lamps.iter().position(|lamp| lamp.entity == entity))
+                    .unwrap_or(MAX_LAMPS),
+                strength: shade.strength,
+                reach: *reach,
+                top: *top,
+            },
+        )
         .collect();
     if *drawn == looks {
         return;
