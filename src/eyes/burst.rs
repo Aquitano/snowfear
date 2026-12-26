@@ -52,6 +52,23 @@ struct Piece {
     is_held: bool,
 }
 
+/// Hangs in the air for a moment, as bright as it is painted.
+const FLASH: Piece = Piece {
+    slot: 0,
+    shape: Shape::Star,
+    at: Vec3::ZERO,
+    speed: Vec3::ZERO,
+    size: Vec3::ONE,
+    color: LinearRgba::WHITE,
+    kind: Kind::Glows,
+    falls: 0.0,
+    floor: f32::MIN,
+    turn: 0.0,
+    age: 0.0,
+    lives: 0.1,
+    is_held: false,
+};
+
 #[derive(Resource, Default)]
 pub struct Bursts {
     pieces: Vec<Piece>,
@@ -80,19 +97,13 @@ impl Bursts {
 
     fn star(&mut self, at: Vec3, size: f32, color: LinearRgba, lives: f32, is_held: bool) {
         self.throw(Piece {
-            slot: 0,
-            shape: Shape::Star,
             at,
-            speed: Vec3::ZERO,
             size: Vec3::splat(size),
             color,
-            kind: Kind::Glows,
-            falls: 0.0,
-            floor: f32::MIN,
             turn: f32::from(self.next) * 2.4,
-            age: 0.0,
             lives,
             is_held,
+            ..FLASH
         });
     }
 
@@ -125,19 +136,15 @@ impl Bursts {
             // Back to where the blow came from, and to all sides.
             let flies = aside * (a - 0.5) * 2.4 + up * (b * 1.6 - 0.35) - way * (0.2 + 0.7 * c);
             self.throw(Piece {
-                slot: 0,
                 shape: Shape::Shard,
                 at,
                 speed: flies * (3.4 + 3.0 * c) * near.max(0.6),
                 size: Vec3::new(0.24, 0.026, 0.026) * near,
                 color: LinearRgba::rgb(1.4, 0.3 + 0.6 * a, 0.08),
-                kind: Kind::Glows,
                 falls: 0.5,
                 floor,
-                turn: 0.0,
-                age: 0.0,
                 lives: 0.16 + 0.16 * b,
-                is_held: false,
+                ..FLASH
             });
         }
         let count = (3.0 + 13.0 * force) as u32 + if met.is_over { 12 } else { 0 };
@@ -147,7 +154,6 @@ impl Bursts {
             // Many small ones and a few large ones.
             let large = 0.02 + 0.04 * a * a * b;
             self.throw(Piece {
-                slot: 0,
                 shape: Shape::Shard,
                 at,
                 speed: flies * (2.2 + 2.6 * b) * (0.75 + 0.25 * force),
@@ -157,9 +163,8 @@ impl Bursts {
                 falls: 1.0,
                 floor,
                 turn: a * 6.0,
-                age: 0.0,
                 lives: 0.35 + 0.4 * c,
-                is_held: false,
+                ..FLASH
             });
         }
     }
@@ -178,19 +183,12 @@ impl Bursts {
     /// The bar goes from the upper right to the left, around the hand.
     fn swing(&mut self) {
         self.throw(Piece {
-            slot: 0,
             shape: Shape::Slash,
-            at: Vec3::ZERO,
-            speed: Vec3::ZERO,
             size: Vec3::splat(0.5),
             color: LinearRgba::rgb(0.8, 0.86, 0.9),
-            kind: Kind::Glows,
-            falls: 0.0,
-            floor: f32::MIN,
             turn: 2.3,
-            age: 0.0,
             lives: 0.12,
-            is_held: false,
+            ..FLASH
         });
     }
 
