@@ -369,7 +369,7 @@ pub fn swing(
         .entity
         .filter(|_| player.is_breaking && target.action == Some(Action::Rich))
         .and_then(|entity| rich.get(entity).ok())
-        .map(|(.., at)| at.tile);
+        .map(|(_, thing, at)| thing.nearest(at.tile, pos.tile));
     if !by_right && !by_left && work.is_none() {
         return;
     }

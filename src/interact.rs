@@ -526,10 +526,13 @@ pub fn pick_target(
             };
             let thing = item_of(entity).and_then(|item| run.belonging(item.id));
             let cells = thing.map_or(Vec::new(), |thing| thing.place.cells(thing.kind));
+            let near = rich
+                .get(entity)
+                .map_or(at.tile, |(_, _, thing)| thing.nearest(at.tile, pos.tile));
             let away = cells
                 .iter()
                 .map(|cell| (cell.as_vec2() + 0.5).distance(pos.tile))
-                .fold(at.tile.distance(pos.tile), f32::min);
+                .fold(near.distance(pos.tile), f32::min);
             // Most things are far away, and looking for walls on the way to them takes long.
             if away >= reach && !aim.on.contains(&entity) {
                 return None;
@@ -538,7 +541,7 @@ pub fn pick_target(
                 // A fallen friend or a dropped case can be right against the far side of a wall.
                 Action::Mate(_) | Action::Works(Works::Case) => !ground.is_clear(pos.tile, at.tile),
                 Action::Rich | Action::Mains | Action::Brazier | Action::Works(_) => {
-                    ground.is_walled_off(pos.tile, at.tile)
+                    ground.is_walled_off(pos.tile, near)
                 }
                 _ => false,
             };

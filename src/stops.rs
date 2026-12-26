@@ -17,7 +17,7 @@ use crate::{
     iso::{Layer, Nudge, Pos, project},
     lamps::Soft,
     learn::{Perk, Recipe},
-    loot::{Rich, RichKind, lay_down},
+    loot::{Rich, RichKind, lay_down, truck_tiles},
     lying_fire,
     player::Player,
     run::{Loot, Run},
@@ -264,14 +264,14 @@ const YARD: &str = "\
 ==    W     C         T
 ==            s
 ==  s              b
-==L    W   ####J###
+==L     W  ####J###
 ==         #l..s.K#   o
 ==     b   #......#
 ==  s      #c...b.#  T
 ==,,,,,,,,,###..###
-==,,  , ,,,,,,,     W
+==,,  , ,,,,,,,    W
 == ,b  W     ,,
-==,,         ,,  s   T
+==,,         ,,   s  T
 ==L   c   m     W
 ==                 b
 ==  W    s   W      T
@@ -321,7 +321,7 @@ const SIGNALS: &str = "\
 ==     f       ,   s
 ==   o        ,,   w
 ==            ,,  b    T
-==  W       c  ,
+==   W      c  ,
 ==          s  ,m   f
 ==  T   b    o      ,
 ==                ##.##
@@ -336,7 +336,7 @@ const LAKE: &str = "\
 ==   ---##############
 ==  ---#..........c..#
 == o---#.b....#..s...#
-==  -A-#......#....l.J  T
+==  A--#......#....l.J  T
 ==   ---..c...n....s.#
 ==    -##..s..#..b...#,
 ==L    -#####.########,
@@ -1061,7 +1061,7 @@ pub fn paint_ground(stop: Stop) -> (Image, Vec2) {
         // Whatever was parked here came from the far side and sank in.
         let wander = (raster::smooth_noise(y / 40.0, 7.0) - 0.5) * 14.0;
         let is_rut = vehicles.iter().any(|vehicle| {
-            let from = here - vehicle;
+            let from = here - vehicle - 8.0;
             (-120.0..0.0).contains(&from.y)
                 && ((from.x + wander).abs() - 10.0).abs() < 4.0
                 && stains < 0.6
@@ -1252,6 +1252,30 @@ pub fn indoors(stop: Stop) -> HashSet<IVec2> {
         .collect()
 }
 
+/// Solid tiles under each map symbol, in world coordinates.
+fn footprint(cell: IVec2, symbol: u8) -> Vec<IVec2> {
+    let reach = match symbol {
+        b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n' => return Vec::new(),
+        b'W' => return truck_tiles(cell).collect(),
+        b'S' | b'F' => IVec2::Y,
+        b'C' => IVec2::new(1, 2),
+        b'H' | b'Z' | b'A' => IVec2::ONE,
+        b'M' => IVec2::X,
+        b'G' => IVec2::new(2, 1),
+        _ => return vec![cell],
+    };
+    let mut tiles = Vec::new();
+    for x in -reach.x..=reach.x {
+        for y in -reach.y..=reach.y {
+            // The bow narrows to a point on the left.
+            if symbol != b'A' || x >= 0 || y == 0 {
+                tiles.push(cell + IVec2::new(x, y));
+            }
+        }
+    }
+    tiles
+}
+
 /// Builds the stop and returns the tiles nobody can walk on, and those that stop a bullet.
 pub fn spawn_stop(
     commands: &mut Commands,
@@ -1355,21 +1379,9 @@ pub fn spawn_stop(
             }
             thing.id()
         };
-        let mut block = |reach: IVec2| {
-            for x in -reach.x..=reach.x {
-                for y in -reach.y..=reach.y {
-                    let part = MAP_CORNER + cell + IVec2::new(x, y);
-                    blocked.insert(part);
-                    if matches!(symbol, b'I' | b'H' | b'W' | b'C' | b'G' | b'A') {
-                        cover.insert(part);
-                    }
-                }
-            }
-        };
         let mut put = |look: Look| put_at(look, tile);
-        let mut stand = |look: Look, reach: IVec2| {
+        let mut stand = |look: Look| {
             put(look);
-            block(reach);
         };
         let mut rich = None;
         match symbol {
@@ -1386,23 +1398,21 @@ pub fn spawn_stop(
                     }
                 }
             }
-            b'I' => stand(Look::Pillar, IVec2::ZERO),
-            b'q' => stand(Look::QueueRail, IVec2::ZERO),
-            b'h' => stand(Look::Loudspeakers, IVec2::ZERO),
-            b'i' => stand(Look::InstrumentBox, IVec2::ZERO),
-            b'a' => stand(Look::SnowStake, IVec2::ZERO),
-            b'F' => stand(Look::CoatOnFence, IVec2::ZERO),
+            b'I' => stand(Look::Pillar),
+            b'q' => stand(Look::QueueRail),
+            b'h' => stand(Look::Loudspeakers),
+            b'i' => stand(Look::InstrumentBox),
+            b'a' => stand(Look::SnowStake),
+            b'F' => stand(Look::CoatOnFence),
             b'T' => rich = Some((put(Look::Tree(tree)), RichKind::Tree)),
-            b'o' => stand(Look::Boulder, IVec2::ZERO),
-            b'R' => stand(Look::Rubble, IVec2::ZERO),
-            b'd' => stand(Look::Drift { large: false }, IVec2::ZERO),
-            b'S' => stand(Look::Sign, IVec2::ZERO),
+            b'o' => stand(Look::Boulder),
+            b'R' => stand(Look::Rubble),
+            b'd' => stand(Look::Drift { large: false }),
+            b'S' => stand(Look::Sign),
             b'W' => {
-                rich = Some((put(Look::Vehicle), RichKind::Wreck));
-                block(IVec2::Y);
+                rich = Some((put_at(Look::Vehicle, tile + 0.5), RichKind::Wreck));
             }
             b'C' => {
-                block(IVec2::new(1, 2));
                 let halves = things::container(stop as u8 % 3, tile.x, tile.y).map(|half| {
                     let from_middle = project(half.at.tile - tile, 0.0);
                     let area = moved(art.bounds(half.look), from_middle);
@@ -1415,18 +1425,17 @@ pub fn spawn_stop(
                     commands.entity(half).insert(Hides(area));
                 }
             }
-            b'H' => stand(Look::Tank, IVec2::ONE),
-            b'G' => stand(Look::SignalCabin, IVec2::new(2, 1)),
-            b'A' => stand(Look::ShipBow, IVec2::Y),
+            b'H' => stand(Look::Tank),
+            b'G' => stand(Look::SignalCabin),
+            b'A' => stand(Look::ShipBow),
             b'r' => {
                 let is_first = row == PIT_ENTRANCE;
                 let basket = put(Look::FireBasket);
-                block(IVec2::ZERO);
                 commands.entity(basket).insert(spots::brazier(is_first));
             }
-            b'M' => stand(Look::MineCart, IVec2::X),
+            b'M' => stand(Look::MineCart),
             b'Z' => {
-                stand(Look::Watchtower, IVec2::ONE);
+                stand(Look::Watchtower);
                 tower = Some(tile);
             }
             b'V' => {
@@ -1478,20 +1487,17 @@ pub fn spawn_stop(
             b'l' | b'K' | b'P' => {
                 rich = Some((put(Look::Locker), RichKind::Locker));
             }
-            b'u' => stand(Look::Seat, IVec2::ZERO),
+            b'u' => stand(Look::Seat),
             b'N' => {
-                stand(Look::Seat, IVec2::ZERO);
+                stand(Look::Seat);
                 seats.push(tile);
             }
             b'n' if is_warm => seats.push(tile),
             b'm' | b'n' => places.push(tile),
-            b'g' => stand(
-                Look::PlantBed {
-                    seed: (raster::noise(column, row * 7) * f32::from(PLANTS)) as u8,
-                    green: is_warm,
-                },
-                IVec2::ZERO,
-            ),
+            b'g' => stand(Look::PlantBed {
+                seed: (raster::noise(column, row * 7) * f32::from(PLANTS)) as u8,
+                green: is_warm,
+            }),
             b'Q' => rich = Some((put(prize_look(stop)), RichKind::Prize)),
             _ => {}
         }
@@ -1514,12 +1520,14 @@ pub fn spawn_stop(
                 commands.entity(entity).insert(rich);
             }
         }
-        if matches!(symbol, b'#' | b'J' | b'X') {
-            cover.insert(own_cell);
-        }
-        let is_open = matches!(symbol, b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n');
-        if !is_open {
-            blocked.insert(own_cell);
+        for part in footprint(own_cell, symbol) {
+            blocked.insert(part);
+            if matches!(
+                symbol,
+                b'#' | b'J' | b'X' | b'I' | b'H' | b'W' | b'C' | b'G' | b'A'
+            ) {
+                cover.insert(part);
+            }
         }
     }
 
@@ -1551,7 +1559,7 @@ pub fn spawn_stop(
     if has_a_queue {
         // They stand along the platform and look at the train.
         for index in 0..9 {
-            let tile = Vec2::new(6.5, -2.5 + index as f32 * 1.9 + offset);
+            let tile = Vec2::new(5.5, -2.5 + index as f32 * 1.9 + offset);
             let other = new_stranger(Breed::Walker, false).wait();
             spawn_stranger(commands, art, tile, 0.0, other).insert(AtStop);
         }
@@ -1705,20 +1713,13 @@ mod tests {
             let is_rich = |symbol: u8| b"cswlKPbBpeTWJxVQr".contains(&symbol);
             let mut blocked = HashSet::default();
             for (cell, symbol) in map.cells() {
-                let reach = match symbol {
-                    b'W' | b'A' => IVec2::Y,
-                    b'C' => IVec2::new(1, 2),
-                    b'H' | b'Z' => IVec2::ONE,
-                    b'M' => IVec2::X,
-                    b'G' => IVec2::new(2, 1),
-                    b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n' | b'J' => continue,
-                    _ => IVec2::ZERO,
-                };
-                for x in -reach.x..=reach.x {
-                    for y in -reach.y..=reach.y {
-                        blocked.insert(MAP_CORNER + cell + IVec2::new(x, y));
-                    }
+                for tile in footprint(MAP_CORNER + cell, symbol) {
+                    assert!(blocked.insert(tile), "{stop:?} objects overlap at {tile}");
                 }
+            }
+            // Doors can be broken down, but the space they open must be clear.
+            for (cell, _) in map.cells().filter(|(_, symbol)| *symbol == b'J') {
+                blocked.remove(&(MAP_CORNER + cell));
             }
             let ground = Ground {
                 outside_blocked: blocked,
