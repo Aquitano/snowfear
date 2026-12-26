@@ -87,7 +87,7 @@ jobs:
         run: echo "[Download the interactive HTML report]($REPORT)" >> "$GITHUB_STEP_SUMMARY"
       - name: Test the reporter
         if: "!cancelled() && github.event_name == 'pull_request' && matrix.name == 'test'"
-        run: node --test tools/report/report.test.mjs
+        run: node --test tools/report/*.test.mjs
   # Read-only fork and Dependabot runs use the workflow_run entry point instead.
   link:
     needs: check

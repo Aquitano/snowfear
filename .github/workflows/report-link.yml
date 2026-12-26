@@ -35,6 +35,7 @@ jobs:
 
             // GitHub omits pull_requests on some fork runs. Never take the
             // destination PR number from a file or a message supplied by the PR.
+            if (run?.pull_requests?.length > 1) return;
             let number = pr?.number ?? run?.pull_requests?.[0]?.number;
             if (!number) {
               const { data } = await github.rest.pulls.list({
@@ -54,7 +55,9 @@ jobs:
               marker, `### Snowfear · gameplay tests · ${sha.slice(0, 7)}`, "",
               report ? `[**Download the interactive report**](${url}/artifacts/${report.id}) · [View results on GitHub](${url})`
                      : `No report was uploaded. [Inspect the workflow run](${url}).`,
-              report && "\nSign in to GitHub and open the downloaded HTML in a browser. It works offline."
+              report && (source.full_name === `${owner}/${repo}`
+                ? "\nSign in to GitHub and open the downloaded HTML in a browser. It works offline."
+                : "\nThis HTML was built by a fork. Review its changes before opening the file. GitHub sign-in is required to download it.")
             ].filter(line => line !== false && line != null).join("\n");
             const comments = await github.paginate(github.rest.issues.listComments, {
               owner, repo, issue_number: number, per_page: 100

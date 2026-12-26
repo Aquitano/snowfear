@@ -10,16 +10,21 @@ const labels = { ok: "Pass", FAILED: "Fail", ignored: "Skip" };
 const badge = test => test ? `<b class="${test.result}">${labels[test.result]}</b>` : "<span>–</span>";
 const command = text => `<div class="cmd"><code>${escape(text)}</code><button class="copy">Copy</button></div>`;
 
+// Use an exact source line only when the function name is unambiguous.
+export function indexFunctions(links, path, source) {
+  source.split("\n").forEach((line, i) => {
+    const match = /^\s*(?:async\s+)?fn\s+(\w+)\s*\(/.exec(line);
+    if (match) links.set(match[1], links.has(match[1]) ? null : `${path}#L${i + 1}`);
+  });
+}
+
 function sources() {
   const links = new Map();
+  if (!existsSync("src")) return links;
   for (const file of readdirSync("src", { recursive: true })) {
     const path = file.replaceAll("\\", "/");
     if (!/^[\w/]+\.rs$/.test(path)) continue;
-    const lines = readFileSync("src/" + path, "utf8").split("\n");
-    lines.forEach((line, i) => {
-      const match = /^\s*fn (\w+)\(/.exec(line);
-      if (match) links.set(match[1], links.has(match[1]) ? null : `src/${path}#L${i + 1}`);
-    });
+    indexFunctions(links, "src/" + path, readFileSync("src/" + path, "utf8"));
   }
   return links;
 }

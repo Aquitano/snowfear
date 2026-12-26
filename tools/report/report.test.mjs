@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readTests, compare } from "./results.mjs";
-import { render } from "./render.mjs";
+import { indexFunctions, render } from "./render.mjs";
 
 const name = "playthrough::properties::example";
 const successes = n => "proptest: Test case passed\n".repeat(n);
@@ -13,6 +13,15 @@ test playthrough::properties::sweep ... ignored, long run
 ${successes(n)}
 test result: ok. 1 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.06s`);
 }
+
+test("links synchronous and async Rust tests, omitting ambiguous names", () => {
+  const links = new Map();
+  indexFunctions(links, "src/game.rs", "fn play() {}\nfn setup() {}");
+  indexFunctions(links, "src/api.rs", "    #[tokio::test]\r\n    async fn fetch() {}\r\nfn setup() {}");
+  assert.equal(links.get("play"), "src/game.rs#L1");
+  assert.equal(links.get("fetch"), "src/api.rs#L2");
+  assert.equal(links.get("setup"), null);
+});
 
 test("subtracts replayed inputs, excludes ignored tests and accepts missing base logs", () => {
   const result = compare(run(0), run(4), run(36), readTests(""));

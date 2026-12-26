@@ -68,7 +68,7 @@ The workflow summary has a comparison you can expand on GitHub. The full report 
 
 The job also reruns the property tests twice, first with saved inputs and then with seed `51226`. Open a row for the source and a command to repeat the test. A failing suite still produces a report, and the check stays red.
 
-To make a report locally, run `node tools/report/run.mjs` with Node.js 22 or newer and the usual Rust setup. Open `target/snowfear-report.html`. Run `node --test tools/report/report.test.mjs` to test the reporter.
+To make a report locally, run `node tools/report/run.mjs` with Node.js 22 or newer and the usual Rust setup. Open `target/snowfear-report.html`. Run `node --test tools/report/*.test.mjs` to test the reporter and the PR comment.
 
 ### Property tests
 
