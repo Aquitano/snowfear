@@ -338,10 +338,6 @@ impl Group {
     fn give_up_as(&mut self, who: usize) {
         self.release_everything();
         for _ in 0..60 {
-            // What the page about the friends does, which a test has no window for.
-            if self.party(who).wants == Some(Choice::HangUp) {
-                self.hang_up(who);
-            }
             if self.screen_of(who) == Screen::Over || who != 0 && self.party(who).is_alone() {
                 // Nobody gets past that page before they have seen it.
                 return self.wait(0.8);
@@ -1184,6 +1180,7 @@ fn it_is_over_when_the_last_one_who_stands_leaves() {
 #[test]
 fn a_guest_who_gives_up_leaves_and_the_others_play_on() {
     let mut group = among(3);
+    with_telephones(&mut group);
     group.give_up_as(1);
     group.wait(3.0);
     assert_eq!(group.screen_of(1), Screen::Title);
@@ -1608,6 +1605,49 @@ fn a_lesson_waits_until_both_have_their_hands_free() {
     });
     pair.wait(2.0);
     assert_eq!([pair.page(0), pair.page(1)], [Some(MenuKind::Learn); 2]);
+}
+
+#[test]
+fn the_pause_page_says_who_leaves_and_whether_time_is_running() {
+    use bevy::ecs::system::RunSystemOnce;
+
+    let mut pair = Group::playing();
+    for app in &mut pair.computers {
+        app.init_resource::<Assets<Font>>().add_systems(
+            Update,
+            crate::hud::lists::show_lists.after(crate::steps::run_steps),
+        );
+        app.world_mut()
+            .run_system_once(crate::hud::load_font)
+            .unwrap();
+    }
+    let sees = |pair: &mut Group, who: usize, line: &str| {
+        let world = pair.computers[who].world_mut();
+        assert!(
+            world
+                .query::<&Text>()
+                .iter(world)
+                .any(|text| text.0 == line),
+            "player {who} should see {line}"
+        );
+    };
+    pair.tap(1, KeyCode::Escape);
+    sees(&mut pair, 1, "GAME STILL RUNNING");
+    sees(&mut pair, 1, "Leave game");
+    let row = MenuKind::Pause
+        .choices()
+        .iter()
+        .position(|choice| *choice == Choice::GiveUp)
+        .unwrap();
+    pair.click_as(1, row);
+    sees(&mut pair, 1, "Leave game?");
+    pair.tap(0, KeyCode::Escape);
+    sees(&mut pair, 0, "End round for all");
+    pair.click(row);
+    sees(&mut pair, 0, "End round for all?");
+    sees(&mut pair, 1, "PAUSE");
+    pair.tap(1, KeyCode::Escape);
+    sees(&mut pair, 0, "GAME STILL RUNNING");
 }
 
 #[test]
