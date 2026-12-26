@@ -113,6 +113,8 @@ pub enum Ending {
     LeftBehind,
     /// The one who drove it is dead.
     TookTheSeat,
+    /// The guardian at the nuclear facility is dead.
+    TookTheCore,
     /// Ended from the pause page.
     GaveUp,
 }
