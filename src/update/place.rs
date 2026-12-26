@@ -14,7 +14,7 @@ use std::{
 use bevy::log::warn;
 use zip::ZipArchive;
 
-use super::Version;
+use super::{FOLLOWS, Version};
 
 /// The start of the name of the folder beside the game. The number of the process follows, because
 /// somebody may have opened the game twice, and a number for each try.
@@ -22,8 +22,6 @@ const FOLDER: &str = ".snowfear-update-";
 /// Lies in it, and is locked for as long as somebody needs the folder. The system lets go of it when
 /// they end, however that happens.
 const LOCK: &str = "in-use";
-/// Tells the new version that there is something to clean up.
-const FOLLOWS: &str = "SNOWFEAR_FOLLOWS_AN_UPDATE";
 /// What the workflow puts into the zip files.
 const PROGRAM: &str = if cfg!(windows) {
     "Snowfear.exe"

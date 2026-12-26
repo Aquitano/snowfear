@@ -48,6 +48,10 @@ pub enum MenuKind {
     /// What is made at one of the stations.
     Station(Kind),
     Pause,
+    /// How loud each kind of sound is. In a round it lies behind the pause, else behind the title.
+    Sound {
+        in_round: bool,
+    },
     /// What each key does.
     Controls,
     /// Anything in the game at once, for trying it out.
@@ -185,6 +189,7 @@ impl Menu {
             self.kind,
             Some(
                 MenuKind::Pause
+                    | MenuKind::Sound { in_round: true }
                     | MenuKind::Controls
                     | MenuKind::Learn
                     | MenuKind::Try
@@ -257,6 +262,7 @@ impl MenuKind {
             MenuKind::Build => "BUILD",
             MenuKind::Station(kind) => kind.make().title,
             MenuKind::Pause => "PAUSE",
+            MenuKind::Sound { .. } => "SOUND",
             MenuKind::Controls => "CONTROLS",
             MenuKind::Try => "TRY THINGS",
             MenuKind::TryStop => "GO TO",

@@ -5,11 +5,14 @@ use bevy::{prelude::*, window::PrimaryWindow};
 use super::{
     Cap,
     enamel::Plate,
+    lists::Loud,
     pages::{Pick, Sheet},
 };
 use crate::{
     menu::{Menu, MenuKind, Mouse},
     run::Screen,
+    sound::By,
+    volume::Volume,
 };
 
 /// The second half of a double click comes within this many seconds.
@@ -117,6 +120,26 @@ pub fn point_at_page(
         }),
         on_a_key: pointer.over.is_some(),
     };
+}
+
+/// A click on one of the bars makes it that loud. It goes no further, because the others need not know.
+pub fn click_bars(
+    window: Single<&Window, With<PrimaryWindow>>,
+    bars: Query<(&Loud, &ComputedNode, &UiGlobalTransform)>,
+    mut mouse: ResMut<Mouse>,
+    mut volume: ResMut<Volume>,
+    mut cues: MessageWriter<By>,
+) {
+    let at = window.physical_cursor_position().filter(|_| mouse.clicked);
+    let hit = at.and_then(|at| {
+        bars.iter()
+            .find(|(_, node, place)| node.contains_point(**place, at))
+    });
+    if let Some((&Loud(dial, step), ..)) = hit {
+        mouse.clicked = false;
+        volume.set(dial, step);
+        cues.write(dial.sample());
+    }
 }
 
 /// The instruments lie partly under a page.

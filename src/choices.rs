@@ -14,7 +14,7 @@ use crate::{
     tryout::{self, Try},
     update::Updater,
     upgrades::Upgrade,
-    volume::{Loudness, Volume},
+    volume::{Dial, Volume},
 };
 
 /// A row of such a page.
@@ -30,6 +30,7 @@ pub enum Choice {
     /// Loads the newer version.
     Update,
     Sound,
+    Loudness(Dial),
     KeepGoing,
     Controls,
     GiveUp,
@@ -47,6 +48,7 @@ impl Choice {
             Choice::HangUp => "Hang up",
             Choice::Update => "Update",
             Choice::Sound => "Sound",
+            Choice::Loudness(dial) => dial.label(),
             Choice::KeepGoing => "Keep going",
             Choice::Controls => "Controls",
             Choice::GiveUp => "Give up",
@@ -73,6 +75,14 @@ impl MenuKind {
                 Choice::Controls,
                 Choice::Sound,
                 Choice::GiveUp,
+            ],
+            MenuKind::Sound { .. } => &[
+                Choice::Loudness(Dial::All),
+                Choice::Loudness(Dial::Fights),
+                Choice::Loudness(Dial::Train),
+                Choice::Loudness(Dial::Weather),
+                Choice::Loudness(Dial::Small),
+                Choice::Back,
             ],
             MenuKind::Try => &[
                 Choice::Try(Try::Supplies),
@@ -139,12 +149,16 @@ impl MenuKind {
     /// Where ESC leads.
     fn behind(self) -> Option<MenuKind> {
         match self {
-            MenuKind::Title | MenuKind::Friend | MenuKind::Together | MenuKind::Update => {
-                Some(MenuKind::Title)
-            }
+            MenuKind::Title
+            | MenuKind::Friend
+            | MenuKind::Together
+            | MenuKind::Update
+            | MenuKind::Sound { in_round: false } => Some(MenuKind::Title),
             // Nobody goes on while their friend is on the way.
             MenuKind::Call => Some(MenuKind::Call),
-            MenuKind::Controls | MenuKind::Try => Some(MenuKind::Pause),
+            MenuKind::Controls | MenuKind::Try | MenuKind::Sound { in_round: true } => {
+                Some(MenuKind::Pause)
+            }
             MenuKind::TryStop | MenuKind::TryEvent => Some(MenuKind::Try),
             _ => None,
         }
@@ -206,10 +220,12 @@ pub fn use_choices(
         cues.write(by(Cue::MenuMove));
     }
     let choice = choices[cursor];
-    if choice == Choice::Sound && turn != 0 && is_here {
-        let to = volume.now.step(turn);
-        volume.set(to);
-        cues.write(by(Cue::MenuMove));
+    if let Choice::Loudness(dial) = choice
+        && turn != 0
+        && is_here
+    {
+        volume.turn(dial, turn);
+        cues.write(dial.sample());
     }
     if !confirms && !(mouse.clicked && under_mouse.is_some()) {
         return;
@@ -259,11 +275,14 @@ pub fn use_choices(
         }
         Choice::KeepGoing | Choice::Back => go(&mut menu, kind.behind(), &mut cues),
         Choice::Sound => {
-            let to: Loudness = volume.now.next();
+            let in_round = kind == MenuKind::Pause;
+            go(&mut menu, Some(MenuKind::Sound { in_round }), &mut cues);
+        }
+        Choice::Loudness(dial) => {
             if is_here {
-                volume.set(to);
+                volume.next(dial);
+                cues.write(dial.sample());
             }
-            cues.write(by(Cue::MenuConfirm));
         }
         Choice::GiveUp => match menu.asked_at {
             None => {
@@ -302,6 +321,7 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
                     matches!(left, Some(MenuKind::Friend | MenuKind::Together))
                 }
                 Choice::Controls => left == Some(MenuKind::Controls),
+                Choice::Sound => matches!(left, Some(MenuKind::Sound { .. })),
                 Choice::Try(Try::Page(page)) => left == Some(*page),
                 _ => false,
             };

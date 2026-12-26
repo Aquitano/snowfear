@@ -20,7 +20,7 @@ use crate::{
     run::Run,
     tryout::Try,
     update::{Updater, Version},
-    volume::{Loudness, Volume},
+    volume::{Dial, LOUDEST, Volume},
 };
 
 #[derive(Component)]
@@ -32,7 +32,7 @@ pub enum Word {
     /// In co-op the clock stops only when everybody pauses.
     Pause,
     /// How loud it is.
-    Loudness,
+    Loudness(Dial),
     /// Whether something is switched on.
     Unhurt,
     /// Beside a row that asks once more.
@@ -50,9 +50,9 @@ pub enum Progress {
     Here,
 }
 
-/// One of the bars that show how loud it is, the lowest first.
+/// One of the bars that show how loud it is, and the step it stands for. A click sets it.
 #[derive(Component)]
-pub struct Loud(Loudness);
+pub struct Loud(pub Dial, pub u8);
 
 /// The keys, and what they do. Two columns, and each has room for its widest key.
 const KEYS: [&[(&[&str], &str)]; 2] = [
@@ -93,7 +93,8 @@ pub fn show_lists(
     mut picks: Query<(&Pick, &mut Plate)>,
     mut words: Query<(&Word, &mut Text, &mut TextColor, &mut Node)>,
     mut progress: Query<(&Progress, &mut Node), Without<Word>>,
-    mut bars: Query<(&Loud, &mut BackgroundColor)>,
+    bars: Query<(&Loud, &Children)>,
+    mut colors: Query<&mut BackgroundColor>,
     mut shown: Local<Option<(MenuKind, &'static [Choice])>>,
 ) {
     let wanted = menu.kind.map(|kind| (kind, rows(kind, &updater, &party)));
@@ -163,7 +164,7 @@ pub fn show_lists(
                 Some(choice) => (choice.label(), TEXT),
                 None => continue,
             },
-            Word::Loudness => (volume.now.name(), TEXT),
+            Word::Loudness(dial) => (volume.name(dial), TEXT),
             Word::Unhurt if run.tries.is_unhurt => ("on", ACCENT),
             Word::Unhurt => ("off", DIM),
             Word::Again if is_asking => ("once more", TEXT),
@@ -172,13 +173,14 @@ pub fn show_lists(
         put(&mut text, line.into());
         color.set_if_neq(TextColor(tint));
     }
-    for (bar, mut color) in &mut bars {
-        let is_on = bar.0 as u8 <= volume.now as u8;
-        color.set_if_neq(BackgroundColor(if is_on {
-            ACCENT
-        } else {
-            DIM.with_alpha(0.3)
-        }));
+    for (&Loud(dial, step), picture) in &bars {
+        let is_on = step <= volume.step(dial);
+        let color = if is_on { ACCENT } else { DIM.with_alpha(0.3) };
+        for bar in picture {
+            if let Ok(mut before) = colors.get_mut(*bar) {
+                before.set_if_neq(BackgroundColor(color));
+            }
+        }
     }
 }
 
@@ -191,7 +193,12 @@ fn spawn_list(
 ) {
     let is_in_the_corner = matches!(
         kind,
-        MenuKind::Title | MenuKind::Friend | MenuKind::Call | MenuKind::Together | MenuKind::Update
+        MenuKind::Title
+            | MenuKind::Friend
+            | MenuKind::Call
+            | MenuKind::Together
+            | MenuKind::Update
+            | MenuKind::Sound { in_round: false }
     );
     let room = Node {
         padding: UiRect::all(px(if is_in_the_corner { 10 } else { 0 })),
@@ -385,7 +392,7 @@ fn spawn_choice(
             ..default()
         });
         match choice {
-            Choice::Sound => spawn_loudness(line, font),
+            Choice::Loudness(dial) => spawn_loudness(line, font, dial),
             Choice::GiveUp => {
                 line.spawn((Word::Again, lettering(font, "", 1.0, TEXT)));
             }
@@ -399,30 +406,34 @@ fn spawn_choice(
     });
 }
 
-fn spawn_loudness(line: &mut ChildSpawnerCommands, font: &Font) {
-    line.spawn(Node {
-        align_items: AlignItems::FlexEnd,
-        column_gap: px(2),
-        ..default()
-    })
-    .with_children(|bars| {
-        for loudness in &Loudness::ALL[1..] {
+fn spawn_loudness(line: &mut ChildSpawnerCommands, font: &Font, dial: Dial) {
+    // Nothing between them, so that no click falls through.
+    line.spawn(Node::default()).with_children(|bars| {
+        for step in 0..=LOUDEST {
             bars.spawn((
-                Loud(*loudness),
+                Loud(dial, step),
+                Node {
+                    width: px(6),
+                    height: px(16),
+                    align_items: AlignItems::FlexEnd,
+                    ..default()
+                },
+            ))
+            .with_child((
                 BackgroundColor(DIM),
                 Node {
                     width: px(4),
-                    height: px(1 + 3 * *loudness as i32),
+                    height: px(1 + step),
                     ..default()
                 },
             ));
         }
     });
     line.spawn(Node {
-        width: px(34),
+        width: px(16),
         ..default()
     })
-    .with_child((Word::Loudness, lettering(font, "", 1.0, TEXT)));
+    .with_child((Word::Loudness(dial), lettering(font, "", 1.0, TEXT)));
 }
 
 fn spawn_keys(page: &mut ChildSpawnerCommands, font: &Font) {

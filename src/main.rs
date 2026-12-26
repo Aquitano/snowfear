@@ -158,7 +158,11 @@ fn lay_out_frames(app: &mut App) {
     .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
     .add_systems(
         Update,
-        (hud::pointer::point_at_page, party::use_telephone)
+        (
+            hud::pointer::point_at_page,
+            hud::pointer::click_bars,
+            party::use_telephone,
+        )
             .chain()
             .before(party::keep_in_touch),
     )
