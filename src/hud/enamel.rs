@@ -2,6 +2,7 @@
 
 use bevy::{platform::collections::HashMap, prelude::*};
 
+use super::{InPlay, fine};
 use crate::art::{
     palette::*,
     raster::{self, Ramp, clouds, tone},
@@ -10,15 +11,14 @@ use crate::art::{
 /// What a node is made of.
 #[derive(Component, Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Plate {
-    /// Riveted steel, for instruments.
-    Steel,
+    /// Dark glass with a thin line of brass around it, for all that shows while one plays.
+    Glass,
     /// Dark enamel with a pale line around it, for pages.
     Page,
-    /// Dark enamel, for lines of text.
+    /// Dark enamel, for cards and tabs.
     Note,
     /// White enamel, like the signs on a platform.
     Sign,
-    Ticket,
     Socket,
     Cap(CapState),
     /// A small mouse with one of its buttons lit.
@@ -71,14 +71,9 @@ impl Plate {
             tone(ramp, if upper { level + step } else { level - step })
         };
         match self {
-            Plate::Steel => match edge {
-                0 => (IRON[0], 255),
-                1 => (bevel(&HULL, 2.0, 0.9), 255),
-                _ => match rivet(at, size, 3) {
-                    Some(level) => (tone(&HULL, level), 255),
-                    None if is_chipped(0.62) => (tone(&RUST, 0.6 + stains), 245),
-                    None => (tone(&HULL, 0.7 + stains * 0.8), 235),
-                },
+            Plate::Glass => match edge {
+                0 => (tone(&BRASS, 1.0), 120),
+                _ => (tone(&GLASS, 0.3), 160),
             },
             Plate::Page => match edge {
                 0 => (IRON[0], 255),
@@ -102,15 +97,6 @@ impl Plate {
                 1 => (bevel(&PALE, 2.6, 0.5), 255),
                 _ => (tone(&PALE, 2.5 + stains * 0.6), 255),
             },
-            Plate::Ticket => {
-                let along = from_end.y.min(at.y);
-                let is_punched = at.x <= 1 && along % 4 == 1;
-                match edge {
-                    _ if is_punched => (0, 0),
-                    0 => (tone(&PAPER, 0.8), 255),
-                    _ => (tone(&PAPER, 1.9 + stains * 0.7), 250),
-                }
-            }
             Plate::Socket => match edge {
                 0 => (bevel(&HULL, 1.4, -1.2), 255),
                 _ => (tone(&COAL, 1.0 + stains * 0.5), 235),
@@ -229,19 +215,22 @@ pub fn draw(size: UVec2, color: impl Fn(IVec2) -> (u32, u8)) -> Image {
 pub fn paint_plates(
     mut images: ResMut<Assets<Image>>,
     mut plates: Query<
-        (&Plate, &ComputedNode, &mut ImageNode),
+        (Entity, &Plate, &ComputedNode, &mut ImageNode),
         Or<(Changed<Plate>, Changed<ComputedNode>)>,
     >,
-    mut painted: Local<HashMap<(Plate, UVec2), Handle<Image>>>,
+    in_play: InPlay,
+    mut painted: Local<HashMap<(Plate, UVec2, bool), Handle<Image>>>,
 ) {
-    for (plate, computed, mut node) in &mut plates {
+    for (entity, plate, computed, mut node) in &mut plates {
         let size = computed.size.round().as_uvec2();
         if size.min_element() == 0 {
             continue;
         }
-        let image = painted
-            .entry((*plate, size))
-            .or_insert_with(|| images.add(plate.draw(size, computed.inverse_scale_factor.recip())));
+        let is_fine = in_play.has(entity);
+        let image = painted.entry((*plate, size, is_fine)).or_insert_with(|| {
+            let zoom = computed.inverse_scale_factor.recip();
+            images.add(plate.draw(size, if is_fine { fine(zoom) } else { zoom }))
+        });
         if node.image != *image {
             node.image = image.clone();
         }

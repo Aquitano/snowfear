@@ -190,6 +190,7 @@ fn lay_out_frames(app: &mut App) {
             hud::craft::show_craft,
             hud::cards::show_cards,
             hud::show_icons,
+            hud::soften,
             (hud::friend::show_waiting, hud::down::show_down).chain(),
         )
             .chain()

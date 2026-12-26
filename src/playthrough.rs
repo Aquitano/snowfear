@@ -14,6 +14,7 @@ use crate::{
     controls::{Fingers, read_hands},
     dread::{Face, spawn_face},
     effects::{Banner, Fades, Say},
+    eyes::Gaze,
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
     furnish::{What, walkable_near},
@@ -3746,4 +3747,43 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     assert_eq!(game.thing(Kind::Core).car(), 1);
     game.wait_until(20.0, |game| game.run().is_heated(1));
     assert!(!game.run().is_burning(), "and no coal");
+}
+
+/// Whoever does not see them must have enough coal.
+#[test]
+fn the_stores_show_only_while_they_matter() {
+    use crate::hud::{Panel, show_panels};
+
+    let mut game = Game::later_on();
+    game.0
+        .init_resource::<Gaze>()
+        .add_systems(Update, show_panels.after(crate::steps::run_steps));
+    let stores = game
+        .0
+        .world_mut()
+        .spawn((Panel::Stores, Node::default()))
+        .id();
+    let shows = |game: &mut Game| {
+        game.wait(0.1);
+        game.0.world().get::<Node>(stores).unwrap().display != Display::None
+    };
+    let stove = game.run().stove().tile;
+    game.put(Vec2::new(2.0, 6.5), FLOOR, true);
+    game.aim(Vec2::new(2.0, 8.0));
+    game.run().coal = 50;
+    assert!(shows(&mut game), "they have changed");
+    game.wait(7.0);
+    assert!(!shows(&mut game), "there is enough, and nothing happens");
+
+    game.put(stove + Vec2::Y, FLOOR, true);
+    game.aim(stove);
+    assert!(shows(&mut game), "the stove takes coal");
+    game.put(Vec2::new(2.0, 6.5), FLOOR, true);
+    game.aim(Vec2::new(2.0, 8.0));
+    assert!(!shows(&mut game));
+
+    let mut run = game.run();
+    (run.coal, run.fire.fuel) = (1, 10.0);
+    game.wait(7.0);
+    assert!(shows(&mut game), "too little for another ride");
 }

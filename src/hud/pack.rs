@@ -95,7 +95,7 @@ fn spawn_pack(
             PackPage,
             Node {
                 // The world goes on behind it, so the warmth stays in sight.
-                padding: UiRect::left(px(super::DIAL_SIZE as f32 + 6.0)),
+                padding: UiRect::left(px(super::DIAL_SIZE as f32 * 0.75 + 4.0)),
                 ..backdrop()
             },
         ),

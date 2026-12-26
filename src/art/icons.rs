@@ -1,5 +1,5 @@
 //! The pictures of the pages, the cards, the corner and the slots, from `assets/icons`. They
-//! are painted for their size and never shown at another one.
+//! are painted for their size, and only the pixels of those in the corner are finer.
 
 use bevy::{platform::collections::HashMap, prelude::*};
 use serde::Deserialize;

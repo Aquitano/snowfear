@@ -32,6 +32,7 @@ use crate::{
     eyes::{EyeCamera, Eyes, Gaze, in_space, in_the_picture},
     feed::Mouth,
     fire::{ABOUT_TO_BURST, TOO_HOT},
+    furnish::{Placing, What},
     goal::{marked, missing},
     haunt::Haunt,
     interact::{Action, REACH, placing_prompts, prompts},
@@ -60,21 +61,61 @@ const PLAN: Color = Color::srgb(0.55, 0.86, 1.0);
 const FIRE: Color = Color::srgb(0.94, 0.45, 0.14);
 const EMBERS: Color = Color::srgb(0.95, 0.66, 0.22);
 const INK: Color = Color::srgb(0.09, 0.09, 0.11);
+/// Under each letter.
+const SHADOW: Color = Color::srgba(0.02, 0.02, 0.05, 0.9);
 /// Behind words that stand on the picture itself.
 const SHADE: Color = Color::srgba(0.02, 0.05, 0.09, 0.7);
 /// The letters are drawn on a grid of this many cells for each size of the font. They only stay even
 /// if a cell covers whole pixels of the screen.
 const CELLS_PER_SIZE: f32 = 1400.0 / 75.0;
 const CELLS_PER_LINE: f32 = 20.0;
+const CELLS_PER_TIGHT_LINE: f32 = 16.0;
 /// A prompt has at most this many keys.
 const PROMPT_SLOTS: usize = 3;
+/// The pictures of `icons` in the finer pixels.
+const ICON: u32 = icons::SIDE as u32;
 /// The instruments in the bottom corners.
 const BOTTOM_HEIGHT: f32 = 56.0;
-/// Seconds for which the level shows after something has been added to it.
-const LEVEL_SHOWS: f32 = 6.0;
+/// Seconds for which the level and the stores show after they have changed.
+const NEWS_SHOWS: f32 = 6.0;
+/// Seconds in which they come and go.
+const COMES_IN: f32 = 0.15;
 
 #[derive(Resource)]
 pub struct Font(Handle<bevy::text::Font>);
+
+/// Everything on it is drawn in finer pixels than the pages, because it lies over the picture while
+/// one plays.
+#[derive(Component)]
+pub struct Fine;
+
+/// A picture on it that is so many of the finer pixels high.
+#[derive(Component)]
+pub struct High(u32);
+
+/// Pixels of the screen for each of the finer ones.
+fn fine(zoom: f32) -> f32 {
+    (zoom * 2.0 / 3.0).round()
+}
+
+/// Knows what lies on something `Fine`.
+#[derive(SystemParam)]
+pub struct InPlay<'w, 's> {
+    parents: Query<'w, 's, &'static ChildOf>,
+    fine: Query<'w, 's, (), With<Fine>>,
+}
+
+impl InPlay<'_, '_> {
+    fn has(&self, node: Entity) -> bool {
+        self.parents
+            .iter_ancestors(node)
+            .any(|it| self.fine.contains(it))
+    }
+}
+
+/// Comes and goes softly. This is how much of it shows.
+#[derive(Component, Default, PartialEq)]
+pub struct Softly(f32);
 
 /// Text of this many times the normal height.
 #[derive(Component)]
@@ -239,7 +280,10 @@ pub fn load_font(mut commands: Commands, mut fonts: ResMut<Assets<bevy::text::Fo
 pub fn fit_window(
     window: Single<&Window, With<PrimaryWindow>>,
     mut ui_scale: ResMut<UiScale>,
-    mut letters: Query<(Ref<Letters>, &mut TextFont, &mut LineHeight)>,
+    mut letters: Query<(Entity, Ref<Letters>, &mut TextFont, &mut LineHeight)>,
+    mut pictures: Query<(&High, &mut Node)>,
+    mut caps: Query<(Entity, &mut Node), (With<Cap>, Without<High>)>,
+    in_play: InPlay,
     mut fitted: Local<(UVec2, f32)>,
 ) {
     let wanted = (window.physical_size(), window.scale_factor());
@@ -255,15 +299,26 @@ pub fn fit_window(
     let zoom = zoom(wanted.0).min(fits).max(2.0);
     if is_resized {
         ui_scale.0 = zoom / window.scale_factor();
+        let pixel = fine(zoom) / zoom;
+        for (high, mut node) in &mut pictures {
+            node.height = px(high.0 as f32 * pixel);
+        }
+        for (_, mut node) in caps.iter_mut().filter(|(cap, _)| in_play.has(*cap)) {
+            *node = cap_node(pixel);
+        }
     }
-    let cell = (zoom / 2.0).round() / zoom;
-    for (letters, mut font, mut line_height) in &mut letters {
+    for (entity, letters, mut font, mut line_height) in &mut letters {
         if !is_resized && !letters.is_added() {
             continue;
         }
+        let (cell, line) = match in_play.has(entity) {
+            // On a small screen they are as large as on the pages, or nobody could read them.
+            true => ((zoom * 2.0 / 5.0).ceil() / zoom, CELLS_PER_TIGHT_LINE),
+            false => ((zoom / 2.0).round() / zoom, CELLS_PER_LINE),
+        };
         let lines_high = letters.0;
         font.font_size = FontSize::Px(CELLS_PER_SIZE * cell * lines_high);
-        *line_height = LineHeight::Px((CELLS_PER_LINE * cell * lines_high).ceil());
+        *line_height = LineHeight::Px((line * cell * lines_high).ceil());
     }
 }
 
@@ -290,7 +345,7 @@ fn lettering(font: &Font, line: &str, lines_high: f32, color: Color) -> impl Bun
         sized_ink(font, line, lines_high, color),
         TextShadow {
             offset: Vec2::splat(1.0),
-            color: Color::srgba(0.02, 0.02, 0.05, 0.9),
+            color: SHADOW,
         },
     )
 }
@@ -393,14 +448,15 @@ fn show(node: &mut Mut<Node>, visible: bool) {
     }
 }
 
-fn cap_node() -> Node {
+/// A key or the mouse. A pixel of it is so many of the interface.
+fn cap_node(pixel: f32) -> Node {
     Node {
-        min_width: px(MOUSE_SIZE.x),
-        min_height: px(MOUSE_SIZE.y),
+        min_width: px(MOUSE_SIZE.x as f32 * pixel),
+        min_height: px(MOUSE_SIZE.y as f32 * pixel),
         padding: UiRect {
-            left: px(3),
-            right: px(3),
-            bottom: px(2),
+            left: px(3.0 * pixel),
+            right: px(3.0 * pixel),
+            bottom: px(2.0 * pixel),
             ..default()
         },
         justify_content: JustifyContent::Center,
@@ -449,7 +505,7 @@ fn cap(parent: &mut ChildSpawnerCommands, font: &Font, name: &'static str) {
     };
     let is_mouse = matches!(cap.press, Some(Physical::Mouse(_)));
     let plate = cap.plate(CapState::Ready);
-    let mut node = parent.spawn((cap, plate.node(), cap_node()));
+    let mut node = parent.spawn((cap, plate.node(), cap_node(1.0)));
     if !is_mouse {
         node.with_child(ink(font, name, INK));
     }
@@ -476,7 +532,7 @@ pub fn spawn_hud(
     let bag = art.icon(icons::Icon::DeepPockets);
 
     commands
-        .spawn((Panel::Playing, full_screen()))
+        .spawn((Panel::Playing, Fine, full_screen()))
         .with_children(|hud| {
             let in_the_middle = || Node {
                 left: percent(50),
@@ -641,13 +697,13 @@ fn spawn_banner(
 }
 
 /// A dark groove with something in it that grows to the right.
-fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32, marks: &[f32]) {
+fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, marks: &[f32]) {
     parent
         .spawn((
             Plate::Socket.node(),
             Node {
-                width: px(74),
-                height: px(height),
+                min_width: px(44),
+                height: px(3),
                 ..default()
             },
         ))
@@ -655,21 +711,17 @@ fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32, marks: &[f32]
             groove.spawn((
                 bar,
                 BackgroundColor(FIRE),
-                placed(Node {
-                    left: px(1),
-                    top: px(1),
-                    bottom: px(1),
+                Node {
                     width: px(0),
                     ..default()
-                }),
+                },
             ));
             for mark in marks {
                 groove.spawn((
                     BackgroundColor(Color::srgba(0.95, 0.92, 0.84, 0.75)),
                     placed(Node {
-                        left: px(1.0 + BAR_WIDTH * mark),
-                        top: px(1),
-                        bottom: px(1),
+                        left: percent(mark * 100.0),
+                        height: percent(100),
                         width: px(1),
                         ..default()
                     }),
@@ -678,16 +730,8 @@ fn gauge(parent: &mut ChildSpawnerCommands, bar: Bar, height: f32, marks: &[f32]
         });
 }
 
-const BAR_WIDTH: f32 = 72.0;
-/// The plates in the upper left corner.
-const LEFT_WIDTH: f32 = 122.0;
-
-fn plate_row() -> Node {
-    Node {
-        padding: UiRect::axes(px(6), px(1)),
-        ..row(5.0)
-    }
-}
+/// What the plates in the corners need.
+const SIDE_WIDTH: f32 = 84.0;
 
 fn spawn_top(
     hud: &mut ChildSpawnerCommands,
@@ -700,7 +744,7 @@ fn spawn_top(
         flex_basis: px(0),
         flex_grow: 1.0,
         // Where the three do not fit beside each other, the right one goes below.
-        min_width: px(LEFT_WIDTH),
+        min_width: px(SIDE_WIDTH),
         align_items,
         ..column(2.0)
     };
@@ -725,14 +769,16 @@ fn spawn_top(
         })
         .with_children(|column| {
             column
-                .spawn((Panel::Now, Plate::Sign.node(), plate_row()))
-                .with_child((Readout::Now, ink(font, "", INK)));
+                .spawn((Panel::Now, Plate::Glass.node(), padded(4.0, 0.0)))
+                .with_child((Readout::Now, lettering(font, "", 1.0, TEXT)));
+            column.spawn((Panel::Strip, Node::default())).with_child((
+                Strip,
+                High(course::SIZE.y),
+                ImageNode::new(strip),
+            ));
             column
-                .spawn((Panel::Strip, Node::default()))
-                .with_child((Strip, ImageNode::new(strip)));
-            column
-                .spawn((Panel::Chase, Plate::Steel.node(), plate_row()))
-                .with_child((Chase, ImageNode::new(chase)));
+                .spawn((Panel::Chase, Plate::Glass.node(), padded(3.0, 1.0)))
+                .with_child((Chase, High(course::CHASE.y), ImageNode::new(chase)));
         });
         top.spawn(side(AlignItems::FlexEnd))
             .with_children(|right| spawn_goal(right, font, pieces));
@@ -741,16 +787,15 @@ fn spawn_top(
 
 fn spawn_fire(left: &mut ChildSpawnerCommands, font: &Font, hearth: Handle<Image>) {
     left.spawn((
-        Plate::Steel.node(),
+        Plate::Glass.node(),
         Node {
-            min_width: px(LEFT_WIDTH),
-            padding: UiRect::axes(px(6), px(3)),
-            ..column(2.0)
+            padding: UiRect::axes(px(2), px(1)),
+            ..column(1.0)
         },
     ))
     .with_children(|plate| {
-        plate.spawn(row(5.0)).with_children(|row| {
-            row.spawn((Hearth, ImageNode::new(hearth)));
+        plate.spawn(row(3.0)).with_children(|row| {
+            row.spawn((Hearth, High(hearth::SIZE.y), ImageNode::new(hearth)));
             row.spawn((
                 Panel::Fire,
                 Readout::Fire,
@@ -760,7 +805,7 @@ fn spawn_fire(left: &mut ChildSpawnerCommands, font: &Font, hearth: Handle<Image
         plate
             .spawn((Panel::Boiler, column(0.0)))
             .with_children(|boiler| {
-                gauge(boiler, Bar::Boiler, 6.0, &[TOO_HOT, ABOUT_TO_BURST]);
+                gauge(boiler, Bar::Boiler, &[TOO_HOT, ABOUT_TO_BURST]);
                 boiler.spawn((
                     Panel::TooHot,
                     Readout::Boiler,
@@ -774,28 +819,32 @@ fn spawn_goal(right: &mut ChildSpawnerCommands, font: &Font, pieces: [Handle<Ima
     right
         .spawn((
             Panel::Goal,
-            Plate::Ticket.node(),
+            Plate::Glass.node(),
             Node {
                 max_width: px(136),
-                padding: UiRect::new(px(8), px(7), px(2), px(3)),
+                padding: UiRect::axes(px(3), px(1)),
                 ..column(0.0)
             },
         ))
         .with_children(|ticket| {
-            ticket.spawn(row(5.0)).with_children(|row| {
-                row.spawn((Icon::Goal, ImageNode::default()));
-                row.spawn((Readout::Goal, ink(font, "", INK)));
+            ticket.spawn(row(3.0)).with_children(|row| {
+                row.spawn((Icon::Goal, High(ICON), ImageNode::default()));
+                row.spawn((Readout::Goal, lettering(font, "", 1.0, TEXT)));
             });
-            ticket.spawn((Panel::Ready, Readout::Ready, ink(font, "", INK)));
+            ticket.spawn((
+                Panel::Ready,
+                Readout::Ready,
+                lettering(font, "", 1.0, ACCENT),
+            ));
             ticket.spawn(apart(8.0)).with_children(|line| {
                 for (index, icon) in pieces.into_iter().enumerate() {
                     line.spawn((Panel::Pieces(index), row(3.0)))
                         .with_children(|piece| {
-                            piece.spawn(ImageNode::new(icon));
+                            piece.spawn((High(ICON), ImageNode::new(icon)));
                             piece.spawn((
                                 Readout::Pieces(index),
                                 Jumps::default(),
-                                ink(font, "", INK),
+                                lettering(font, "", 1.0, TEXT),
                             ));
                         });
                 }
@@ -808,11 +857,11 @@ fn spawn_message(column: &mut ChildSpawnerCommands, font: &Font, line: usize) {
         .spawn((
             Panel::Message(line),
             Presses(None),
-            Plate::Note.node(),
+            Plate::Glass.node(),
             Node {
                 max_width: px(200),
-                padding: UiRect::axes(px(7), px(2)),
-                ..row(5.0)
+                padding: UiRect::axes(px(4), px(0)),
+                ..row(4.0)
             },
         ))
         .with_children(|note| {
@@ -835,7 +884,6 @@ fn spawn_bottom(
     dial: Handle<Image>,
     flare: Handle<Image>,
 ) {
-    const SIDE_WIDTH: f32 = 104.0;
     let corner = |align_items| Node {
         width: px(SIDE_WIDTH),
         flex_shrink: 0.0,
@@ -860,25 +908,25 @@ fn spawn_bottom(
                 left.spawn((
                     Panel::Warmth,
                     Dial,
+                    High(DIAL_SIZE),
                     ImageNode::new(dial),
                     Node {
-                        width: px(DIAL_SIZE),
-                        height: px(DIAL_SIZE),
                         flex_shrink: 0.0,
                         ..default()
                     },
                 ));
                 left.spawn((
                     Panel::Level,
-                    Plate::Note.node(),
+                    Softly::default(),
+                    Plate::Glass.node(),
                     Node {
-                        padding: UiRect::new(px(5), px(5), px(1), px(4)),
+                        padding: UiRect::new(px(3), px(3), px(0), px(2)),
                         ..column(0.0)
                     },
                 ))
                 .with_children(|plate| {
                     plate.spawn((Readout::Level, lettering(font, "", 1.0, ACCENT)));
-                    gauge(plate, Bar::Embers, 5.0, &[]);
+                    gauge(plate, Bar::Embers, &[]);
                 });
             });
         bottom
@@ -895,7 +943,7 @@ fn spawn_bottom(
                 column
                     .spawn(Node {
                         // Room for a prompt, so that the lines above stay where they are.
-                        min_height: px(20),
+                        min_height: px(16),
                         flex_wrap: FlexWrap::Wrap,
                         justify_content: JustifyContent::Center,
                         row_gap: px(2),
@@ -913,11 +961,11 @@ fn spawn_bottom(
                 right
                     .spawn((
                         Panel::Weapon,
-                        Plate::Steel.node(),
+                        Plate::Glass.node(),
                         Node {
-                            padding: UiRect::axes(px(4), px(3)),
+                            padding: UiRect::axes(px(3), px(1)),
                             align_items: AlignItems::FlexEnd,
-                            ..column(2.0)
+                            ..column(1.0)
                         },
                     ))
                     .with_children(|belt| {
@@ -931,61 +979,40 @@ fn spawn_bottom(
 fn spawn_weapon(belt: &mut ChildSpawnerCommands, font: &Font) {
     belt.spawn((Readout::Rounds, lettering(font, "", 1.0, TEXT)));
     // One above the other, or they would reach the prompt in the middle.
-    belt.spawn(column(0.0)).with_children(|slots| {
+    let slots = Node {
+        align_items: AlignItems::FlexEnd,
+        ..column(0.0)
+    };
+    belt.spawn(slots).with_children(|slots| {
         for slot in 0..SLOTS {
             slots
-                .spawn((
-                    Panel::Slot(slot),
-                    Plate::Row { lit: false }.node(),
-                    Node {
-                        height: px(icons::SIDE),
-                        padding: UiRect::horizontal(px(2)),
-                        ..row(2.0)
-                    },
-                ))
+                .spawn((Panel::Slot(slot), row(2.0)))
                 .with_children(|place| {
                     place.spawn((
                         Readout::Slot(slot),
                         lettering(font, ["1", "2", "3"][slot], 1.0, DIM),
                     ));
-                    place.spawn((Icon::Slot(slot), ImageNode::default()));
+                    place.spawn((Icon::Slot(slot), High(ICON), ImageNode::default()));
                 });
         }
     });
 }
 
 /// A picture and a number, side by side.
-fn count(
-    parent: &mut ChildSpawnerCommands,
-    font: &Font,
-    icon: Handle<Image>,
-    readout: Readout,
-    width: f32,
-) {
-    parent
-        .spawn(Node {
-            // The icons have some air around them.
-            height: px(icons::SIDE - 2.0),
-            ..row(2.0)
-        })
-        .with_children(|line| {
-            line.spawn(ImageNode::new(icon));
-            line.spawn(Node {
-                min_width: px(width),
-                ..default()
-            })
-            .with_child((readout, Jumps::default(), lettering(font, "", 1.0, TEXT)));
-        });
+fn count(parent: &mut ChildSpawnerCommands, font: &Font, icon: Handle<Image>, readout: Readout) {
+    parent.spawn(row(1.0)).with_children(|line| {
+        line.spawn((High(ICON), ImageNode::new(icon)));
+        line.spawn((readout, Jumps::default(), lettering(font, "", 1.0, TEXT)));
+    });
 }
 
 fn quiet_plate() -> impl Bundle {
     (
-        Plate::Note.node(),
+        Softly::default(),
+        Plate::Glass.node(),
         Node {
-            min_width: px(LEFT_WIDTH),
-            padding: UiRect::axes(px(3), px(1)),
-            column_gap: px(3),
-            ..default()
+            padding: UiRect::new(px(1), px(3), px(0), px(0)),
+            ..apart(3.0)
         },
     )
 }
@@ -995,7 +1022,7 @@ fn spawn_stores(left: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<Ima
     left.spawn((Panel::Stores, quiet_plate()))
         .with_children(|plate| {
             for (index, icon) in icons.into_iter().enumerate() {
-                count(plate, font, icon, Readout::Store(index), 11.0);
+                count(plate, font, icon, Readout::Store(index));
             }
         });
 }
@@ -1003,13 +1030,13 @@ fn spawn_stores(left: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<Ima
 /// Outside it takes the place of the stores.
 fn spawn_bag(left: &mut ChildSpawnerCommands, font: &Font, icon: Handle<Image>) {
     left.spawn((Panel::Bag, quiet_plate()))
-        .with_children(|plate| count(plate, font, icon, Readout::Bag, 0.0));
+        .with_children(|plate| count(plate, font, icon, Readout::Bag));
 }
 
 fn spawn_flares(belt: &mut ChildSpawnerCommands, font: &Font, look: Handle<Image>) {
-    belt.spawn((Panel::Flares, row(4.0))).with_children(|line| {
+    belt.spawn((Panel::Flares, row(2.0))).with_children(|line| {
         cap(line, font, "F");
-        line.spawn(ImageNode::new(look));
+        line.spawn((High(ICON), ImageNode::new(look)));
         line.spawn((
             Readout::Flares,
             Jumps::default(),
@@ -1022,9 +1049,9 @@ fn spawn_prompt(line: &mut ChildSpawnerCommands, font: &Font, slot: usize) {
     line.spawn((
         PromptPart::Whole(slot),
         Presses(None),
-        Plate::Note.node(),
+        Plate::Glass.node(),
         Node {
-            padding: UiRect::axes(px(5), px(2)),
+            padding: UiRect::axes(px(3), px(1)),
             max_width: percent(100),
             ..row(3.0)
         },
@@ -1040,16 +1067,16 @@ fn spawn_prompt(line: &mut ChildSpawnerCommands, font: &Font, slot: usize) {
                     is_refused: false,
                 },
                 Plate::Cap(CapState::Ready).node(),
-                cap_node(),
+                cap_node(1.0),
             ))
             .with_child((PromptPart::Letter(slot), ink(font, "", INK)));
         prompt.spawn((PromptPart::Label(slot), lettering(font, "", 1.0, TEXT)));
         prompt.spawn((
             PromptPart::Filling(slot),
             placed(Node {
-                left: px(1),
-                bottom: px(1),
-                height: px(2),
+                left: px(0),
+                bottom: px(0),
+                height: px(1),
                 width: px(0),
                 ..default()
             }),
@@ -1068,23 +1095,21 @@ pub fn show_panels(
     (eyes, gaze): (Res<Eyes>, Res<Gaze>),
     banner: Res<Banner>,
     time: Res<Time<Real>>,
-    mut panels: Query<(&Panel, &mut Node, Option<&mut Plate>)>,
-    mut learnt: Local<((u32, u32), f32)>,
+    mut panels: Query<(&Panel, &mut Node, Option<&mut Softly>)>,
+    (mut learnt, mut stored): (Local<News<[u32; 2]>>, Local<News<[u32; 3]>>),
 ) {
     let screen = *screen.get();
-    let level = (run.level, run.embers);
-    *learnt = match learnt.0 == level {
-        // What a round begins with is nothing new.
-        _ if screen != Screen::Playing || opening.is_on() => (level, 0.0),
-        true => (level, (learnt.1 - time.delta_secs()).max(0.0)),
-        false => (level, LEVEL_SHOWS),
-    };
+    let dt = time.delta_secs();
+    // What a round begins with is nothing new.
+    let is_new_round = screen != Screen::Playing || opening.is_on();
+    let is_learnt = learnt.are_fresh([run.level, run.embers], is_new_round, dt);
+    let is_stored = stored.are_fresh([run.coal, run.wood, run.scrap], is_new_round, dt);
     let is_reading = menu.is_open();
     // The title over the cards stands where the sign hangs.
     let is_learning = menu.kind == Some(MenuKind::Learn);
     let is_awake = run.trips > 0 || run.tally.coal_burnt > 0;
     let is_choosing_a_way = menu.kind == Some(MenuKind::Routes);
-    for (panel, mut node, plate) in &mut panels {
+    for (panel, mut node, softly) in &mut panels {
         let visible = match panel {
             Panel::Playing => screen == Screen::Playing && !opening.is_on(),
             Panel::Sight => *eyes == Eyes::Own && gaze.away < 1.0 && !is_reading,
@@ -1104,9 +1129,13 @@ pub fn show_panels(
             Panel::Fire => is_short(&run) || !run.is_burning(),
             Panel::Boiler => run.fire.pressure > 0.04,
             Panel::TooHot => run.fire.pressure >= TOO_HOT,
-            Panel::Level => learnt.1 > 0.0 && !is_reading,
+            Panel::Level => is_learnt && !is_reading,
             Panel::Bag => !run.me.bag.is_empty() && !is_reading,
-            Panel::Stores => own.player.aboard && !is_reading,
+            // The page of the pack has them on it.
+            Panel::Stores => {
+                let matter = is_stored || is_coal_short(&run) || is_about_the_stores(&own);
+                own.player.aboard && !is_reading && matter
+            }
             // Before the first stop nobody has seen wood or scrap.
             Panel::Goal => {
                 run.ticket().is_some() && (run.trips > 0 || run.is_docked()) && !is_reading
@@ -1116,13 +1145,7 @@ pub fn show_panels(
                 .ticket()
                 .is_some_and(|wish| wish.pieces(&run)[*index].2 > 0),
             Panel::Weapon => is_awake && !is_reading && run.me.slots.iter().any(Option::is_some),
-            Panel::Slot(slot) => {
-                if let Some(mut plate) = plate {
-                    let lit = run.me.hand == *slot;
-                    plate.set_if_neq(Plate::Row { lit });
-                }
-                run.me.slots[*slot].is_some()
-            }
+            Panel::Slot(slot) => run.me.slots[*slot].is_some(),
             Panel::Flares => run.me.flares > 0,
             // The world goes on behind most pages, so it can still warn somebody who reads.
             Panel::Message(line) => {
@@ -1143,7 +1166,89 @@ pub fn show_panels(
             }
             Panel::Over => screen == Screen::Over,
         };
-        show(&mut node, visible);
+        let Some(mut softly) = softly else {
+            show(&mut node, visible);
+            continue;
+        };
+        let step = if visible { dt } else { -dt } / COMES_IN;
+        let share = (softly.0 + step).clamp(0.0, 1.0);
+        softly.set_if_neq(Softly(share));
+        show(&mut node, share > 0.0);
+    }
+}
+
+/// Numbers that show only for a while after one of them has changed.
+#[derive(Default)]
+pub struct News<T> {
+    numbers: T,
+    left: f32,
+}
+
+impl<T: PartialEq> News<T> {
+    fn are_fresh(&mut self, numbers: T, is_new_round: bool, dt: f32) -> bool {
+        self.left = match self.numbers == numbers {
+            _ if is_new_round => 0.0,
+            true => (self.left - dt).max(0.0),
+            false => NEWS_SHOWS,
+        };
+        self.numbers = numbers;
+        self.left > 0.0
+    }
+}
+
+/// It would not do for one more ride, which is when the page of routes warns too.
+fn is_coal_short(run: &Run) -> bool {
+    MenuKind::Routes.is_urgent(run)
+}
+
+/// Whether the player looks at something that takes pieces out of the stores or puts some in, or holds
+/// up something that will.
+fn is_about_the_stores(own: &Own) -> bool {
+    let is_a_plan = |placing: Placing| matches!(placing.what, What::Plan(_));
+    let does_trade = |action| {
+        matches!(
+            action,
+            Action::Stove
+                | Action::Lever
+                | Action::Switch(_)
+                | Action::Bench
+                | Action::Press
+                | Action::Plan
+                | Action::Stores
+        )
+    };
+    // A radiator and the like have a mouth only while it is their turn.
+    own.target.mouth.is_some()
+        || own.target.action.is_some_and(does_trade)
+        || own.player.placing.is_some_and(is_a_plan)
+}
+
+/// Makes what comes or goes as solid as it is meant to be. All of it is opaque but the shadows.
+pub fn soften(
+    panels: Query<(Entity, &Softly), Changed<Softly>>,
+    children: Query<&Children>,
+    mut parts: Query<(
+        Option<&mut ImageNode>,
+        Option<(&mut TextColor, &mut TextShadow)>,
+    )>,
+    mut bars: Query<&mut BackgroundColor, With<Bar>>,
+) {
+    for (panel, Softly(share)) in &panels {
+        for part in std::iter::once(panel).chain(children.iter_descendants(panel)) {
+            let Ok((image, text)) = parts.get_mut(part) else {
+                continue;
+            };
+            if let Some(mut image) = image {
+                image.color.set_alpha(*share);
+            }
+            if let Ok(mut bar) = bars.get_mut(part) {
+                bar.0.set_alpha(*share);
+            }
+            if let Some((mut color, mut shadow)) = text {
+                color.0.set_alpha(*share);
+                shadow.color.set_alpha(SHADOW.alpha() * share);
+            }
+        }
     }
 }
 
@@ -1433,7 +1538,7 @@ pub fn offer_prompts(
                 } else {
                     0.0
                 };
-                let width = percent(share * 99.0);
+                let width = percent(share * 100.0);
                 if node.width != width {
                     node.width = width;
                 }
@@ -1493,7 +1598,7 @@ pub fn fill_bars(run: Res<Run>, mut bars: Query<(&Bar, &mut Node, &mut Backgroun
             Bar::Boiler => (run.fire.pressure, FIRE),
             Bar::Embers => (run.embers as f32 / run.embers_needed() as f32, EMBERS),
         };
-        let width = px((share.min(1.0) * BAR_WIDTH).round());
+        let width = percent((share.min(1.0) * 100.0).round());
         if node.width != width {
             node.width = width;
         }
@@ -1515,6 +1620,13 @@ pub fn show_icons(
         let image = wanted.map_or_else(default, |icon| art.icon(icon));
         if picture.image != image {
             picture.image = image;
+        }
+        if let Icon::Slot(slot) = *icon {
+            let solid = if run.me.hand == slot { 1.0 } else { 0.45 };
+            let color = Color::WHITE.with_alpha(solid);
+            if picture.color != color {
+                picture.color = color;
+            }
         }
     }
 }

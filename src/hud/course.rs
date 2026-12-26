@@ -17,7 +17,7 @@ use crate::{
 #[derive(Component)]
 pub struct Strip;
 
-const SIZE: UVec2 = UVec2::new(120, 13);
+pub const SIZE: UVec2 = UVec2::new(120, 13);
 /// The upper edge of the band under the train, which shows how light it will be on the way.
 const BAND: i32 = 8;
 /// The train and the house it goes to. `w` is lit.
@@ -48,7 +48,7 @@ pub fn blank_strip() -> Image {
 #[derive(Component)]
 pub struct Chase;
 
-const CHASE: UVec2 = UVec2::new(96, 9);
+pub const CHASE: UVec2 = UVec2::new(96, 9);
 /// A gap of this many metres fills the strip.
 const SHOWN: f32 = 400.0;
 const CAR: i32 = 7;
