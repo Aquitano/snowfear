@@ -156,12 +156,11 @@ const GONE_FROM: u32 = 16;
 /// The color of a dot in the bits of the tag that nothing else uses, 5 for each part: the upper 7 from
 /// this one on, and the lower 8 from the other one. Nothing in them leaves the color of the sprite.
 const COLOR_FROM: [u32; 2] = [9, 24];
-/// The brightest color that fits in there. `relief.wesl` has the same number.
-const BRIGHTEST: f32 = 8.0;
 
-/// Squeezes a color into 15 bits. Dark ones are closer to each other than bright ones.
+/// Squeezes a color into 15 bits, with more steps for dark ones. Whatever is brighter than white is white,
+/// as it would be on the canvas.
 fn squeezed(color: LinearRgba) -> u32 {
-    let part = |part: f32| ((part / BRIGHTEST).clamp(0.0, 1.0).sqrt() * 31.0).round() as u32;
+    let part = |part: f32| (part.clamp(0.0, 1.0).sqrt() * 31.0).round() as u32;
     // Black would be nothing.
     let bits = part(color.red) << 10 | part(color.green) << 5 | part(color.blue);
     let bits = bits.max(1);

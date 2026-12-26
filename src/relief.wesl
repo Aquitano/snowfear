@@ -9,9 +9,6 @@ struct Drawn {
     @builtin(frag_depth) depth: f32,
 }
 
-// The brightest color of a dot, as in `relief.rs`.
-const BRIGHTEST: f32 = 8.0;
-
 // The alpha of a solid picture is 1 minus the height of the pixel above its own floor, in 255ths. The
 // low byte of the tag is how high that floor is, and bit 8 marks solid things that are see-through. The
 // third byte is how much of something see-through is gone, in 255ths. The other 15 bits are the color of a
@@ -37,7 +34,7 @@ fn fragment(mesh: VertexOutput) -> Drawn {
     let color_bits = (((tag >> 9u) & 127u) << 8u) | (tag >> 24u);
     if color_bits != 0u {
         let parts = vec3<f32>(vec3<u32>(color_bits >> 10u, color_bits >> 5u, color_bits) & vec3<u32>(31u)) / 31.0;
-        drawn = vec4<f32>(drawn.rgb * parts * parts * BRIGHTEST, drawn.a);
+        drawn = vec4<f32>(drawn.rgb * parts * parts, drawn.a);
     }
     // Of two things in the same pixel the higher one is closer to the viewer. The draw order only
     // decides between things that touch.
