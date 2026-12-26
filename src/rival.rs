@@ -12,6 +12,7 @@ use crate::{
     },
     controls::{Button, Controls},
     effects::{Banner, Effects, Particle, Say, flash, ring, spray},
+    fire::Notch,
     ground::{Deck, Ground, Side},
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos},
@@ -480,6 +481,11 @@ pub fn follow(
                     } else {
                         STAYS
                     })
+                }
+                Phase::Beside(_) if run.fire.notch == Notch::Full && are_all_aboard => {
+                    banner.show("You got away", "Full fire leaves them behind.");
+                    cues.write(by(Cue::HornFar));
+                    Phase::Parting(0.0)
                 }
                 Phase::Beside(left) => {
                     // Nobody is left over there, so it does not stay for long. It still says so.
