@@ -6,8 +6,10 @@
 //! look at it in their own way.
 
 mod aim;
+mod burst;
 mod flakes;
 mod hands;
+mod jolt;
 mod neck;
 mod people;
 pub mod stage;
@@ -72,6 +74,8 @@ pub struct Gaze {
     /// Where the eyes are now, and how far behind them the camera still is, in tiles.
     pub eyes: Vec3,
     pub away: f32,
+    /// What blows do to the head.
+    jolt: jolt::Jolt,
 }
 
 /// The way of the flat picture, so that whoever changes over goes on in the same direction.
@@ -85,6 +89,11 @@ impl Gaze {
     /// Where something is that lies this way on the flat picture: to the right, and ahead.
     pub fn sees(&self, way: Vec2) -> Vec2 {
         neck::seen_from(self.yaw, way)
+    }
+
+    /// Where one looks, whatever a blow does to the head.
+    fn ahead(&self) -> Vec3 {
+        self.turn() * Vec3::NEG_Z
     }
 }
 
@@ -108,6 +117,7 @@ impl Default for Gaze {
             warm: 0.0,
             eyes: Vec3::ZERO,
             away: 0.0,
+            jolt: default(),
         }
     }
 }
@@ -164,6 +174,7 @@ impl Plugin for EyesPlugin {
     fn build(&self, app: &mut App) {
         app.add_plugins((stage::StagePlugin, flakes::FlakesPlugin))
             .init_resource::<Gaze>()
+            .init_resource::<burst::Bursts>()
             .add_systems(
                 PreUpdate,
                 (change_over, look_around, aim::aim)
@@ -171,7 +182,13 @@ impl Plugin for EyesPlugin {
                     .after(InputSystems)
                     .after(crate::mouse::read_cursor),
             )
-            .add_systems(PostUpdate, hold_the_mouse);
+            .add_systems(
+                PostUpdate,
+                (
+                    hold_the_mouse,
+                    burst::burst.after(follow).before(stage::set_up),
+                ),
+            );
     }
 }
 
@@ -347,17 +364,14 @@ pub fn follow(
     gaze.fallen = (gaze.fallen + falls).clamp(0.0, 1.0);
     let down = gaze.fallen * gaze.fallen;
 
-    let turn = gaze.turn() * held.tilt * Quat::from_rotation_z(down * 1.1);
-    let jolt = Vec2::new(
-        (time.elapsed_secs() * 71.0).sin(),
-        (time.elapsed_secs() * 57.0).cos(),
-    ) * mood.shake
-        + mood.push;
+    let yaw = gaze.yaw;
+    let jolt = (gaze.jolt).go_on(&mood, &own, yaw, time.elapsed_secs(), dt);
+    let turn = gaze.turn() * held.tilt * jolt.turn * Quat::from_rotation_z(down * 1.1);
     // Twice up and down in two steps, and once from one foot to the other. It is lowest when a foot comes down.
     let around = gaze.gait * std::f32::consts::TAU;
     let steps = Vec2::new(around.sin() * 0.022, -(around * 2.0).cos() * 0.03) * gaze.strides;
     let breath = (time.elapsed_secs() * 1.8).sin() * 0.006 * (1.0 - gaze.strides);
-    let moved = steps + Vec2::Y * breath + jolt * 0.009;
+    let moved = steps + Vec2::Y * breath + jolt.moved;
     let at = gaze.head[0].lerp(gaze.head[1], clock.share());
     let at = at - Vec3::Y * down * (HEAD - 0.5);
     let at = at + held.behind + turn * (moved.extend(0.0) + held.shift);
@@ -374,7 +388,7 @@ pub fn follow(
     let at = at + turn * (beside * PIXEL * (1.0 - share)).extend(0.0);
     gaze.eyes = at;
     gaze.away = high / (wide - NARROW) * (wide / half - 1.0);
-    lens.fov = 2.0 * half.atan() * (1.0 + 0.08 * held.rush * share);
+    lens.fov = 2.0 * (half * (1.0 + jolt.wider)).atan() * (1.0 + 0.08 * held.rush * share);
     // Nothing up to half of the way belongs into the picture. `solid.wesl` finds out from this how far it is.
     lens.near = NEAR + gaze.away / 2.0;
     lens.far = 120.0 + gaze.away;

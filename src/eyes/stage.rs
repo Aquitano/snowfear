@@ -18,7 +18,11 @@ use bevy::{
     tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
 };
 
-use super::{EyeCamera, Gaze, follow, in_space, people};
+use super::{
+    EyeCamera, Gaze,
+    burst::{Bursts, Shape},
+    follow, in_space, people,
+};
 use crate::{
     arms::Bullet,
     art::{Art, Look, figures::Half, raster::Shell, shells::shell_of},
@@ -27,7 +31,7 @@ use crate::{
     feed::Flying,
     furnish::Ghost,
     iso::{Layer, Nudge, Pos},
-    loot::Drop,
+    loot::{Drop, Rich, Trembles},
     mouse::Marked,
     own::Own,
     relief::{dot_of, haze_of},
@@ -136,6 +140,8 @@ pub struct Coat {
     pub color: LinearRgba,
     /// Up to which share of its height there is anything of it.
     pub grown: f32,
+    /// How much of its own fire shows on somebody who has been hit. It goes where the others have `grown`.
+    pub heat: f32,
     /// Steps of ice, up to 3.
     pub rime: u8,
     pub kind: Kind,
@@ -147,6 +153,7 @@ impl Coat {
         Self {
             color: color.into(),
             grown: 1.0,
+            heat: 0.0,
             rime: 0,
             kind,
             is_wall: false,
@@ -164,6 +171,7 @@ impl Coat {
             alpha,
         } = self.color;
         let grown = match self.grown {
+            _ if self.kind == Kind::Person => share(self.heat),
             1.0.. => 0,
             some => share(some).max(1),
         };
@@ -213,6 +221,7 @@ struct Shapes {
     cube: Solid,
     ball: Solid,
     slash: Solid,
+    star: Solid,
 }
 
 impl Stage {
@@ -348,6 +357,7 @@ fn shapes(workshop: &mut Workshop) -> Option<Shapes> {
         cube: workshop.build(&cube())?,
         ball: workshop.build(&ball())?,
         slash: workshop.build(&slash())?,
+        star: workshop.build(&star())?,
     })
 }
 
@@ -439,6 +449,34 @@ fn slash() -> Shell {
         shell.indices.extend(quad);
         shell.indices.extend(quad.iter().rev());
     }
+    shell
+}
+
+/// The flash of a blow and of a muzzle: long and short points around a middle, towards z.
+fn star() -> Shell {
+    const POINTS: [f32; 7] = [0.5, 0.3, 0.42, 0.26, 0.5, 0.34, 0.38];
+    let mut shell = Shell {
+        size: UVec2::ONE,
+        sizes: 1,
+        pixels: vec![255; 4],
+        bounds: (Vec3::new(-0.5, -0.5, -0.01), Vec3::new(0.5, 0.5, 0.01)),
+        places: vec![[0.0; 3]],
+        ..default()
+    };
+    let corners = POINTS.iter().flat_map(|&long| [long, 0.13]);
+    let part = std::f32::consts::TAU / (POINTS.len() * 2) as f32;
+    for (index, away) in corners.enumerate() {
+        let at = Vec2::from_angle(index as f32 * part) * away;
+        shell.places.push([at.x, at.y, 0.0]);
+    }
+    let around = shell.places.len() as u32 - 1;
+    for index in 0..around {
+        shell
+            .indices
+            .extend([0, index + 1, (index + 1) % around + 1]);
+    }
+    shell.uvs = vec![[0.5, 0.5]; shell.places.len()];
+    shell.shares = vec![[0.0, 0.0]; shell.places.len()];
     shell
 }
 
@@ -590,21 +628,24 @@ type Traits = (
     Has<Stranger>,
     Option<&'static Drop>,
     Has<Flying>,
+    Option<&'static Trembles>,
+    Has<Rich>,
 );
 
 /// What one picks up flies to the hip, and that is below the picture. So on the last part of its way it is seen
 /// this much higher, in pixels.
 const TO_THE_EYES: f32 = 13.0;
 
-fn set_up(
+pub(super) fn set_up(
     clock: Res<Clock>,
     own: Res<Own>,
     (outlook, mood, run): (Res<Outlook>, Res<Mood>, Res<Run>),
     ride: Res<Ride>,
     marked: Res<Marked>,
-    (gaze, camera): (
+    (gaze, mut bursts, camera): (
         Res<Gaze>,
-        Single<&Transform, (With<EyeCamera>, Without<OnStage>)>,
+        ResMut<Bursts>,
+        Single<(Entity, &Transform), (With<EyeCamera>, Without<OnStage>)>,
     ),
     sprites: Query<
         (
@@ -649,9 +690,8 @@ fn set_up(
         return;
     };
     for (entity, sprite, pos, layer, visibility, transform, traits) in &sprites {
-        let (nudge, is_late, is_roof, shown, tag, cloud, bullet, is_ghost, is_stranger, ..) =
-            traits;
-        let (.., drop, is_thrown) = traits;
+        let (nudge, is_late, is_roof, shown, tag, cloud, bullet, ..) = traits;
+        let (.., is_ghost, is_stranger, drop, is_thrown, trembles, is_rich) = traits;
         // From above one looks into the cars and houses from one side, and here from everywhere.
         let is_there = match shown.map(|shown| shown.when) {
             Some(When::InsideThisCarOrBehind) => is_inside,
@@ -676,7 +716,7 @@ fn set_up(
         };
         let height =
             pos.height + ride.lift(*layer, is_late) + lies + hangs + nears * nears * TO_THE_EYES;
-        let at = in_space(pos.tile, height);
+        let at = in_space(pos.tile, height) + trembles.map_or(Vec3::ZERO, Trembles::moves);
         let away = at.distance(gaze.eyes);
         let color = sprite.color.to_linear();
         match look {
@@ -689,7 +729,13 @@ fn set_up(
                     (Some(_), _) if away < 1.3 => continue,
                     (Some(_), _) => haze(&shapes, at, transform, tag),
                     (_, Some(bullet)) => {
-                        shot(&shapes, at, bullet, dot_of(sprite, transform, tag).1)
+                        let color = dot_of(sprite, transform, tag).1;
+                        let muzzle = bursts.muzzle.filter(|_| bullet.is_by(own.player.who));
+                        let line = match muzzle {
+                            Some(muzzle) => flies_from(muzzle, bullet, &gaze),
+                            None => [at, at - in_space(bullet.way(), 0.0) * 0.8],
+                        };
+                        shot(&shapes, line, color, gaze.eyes)
                     }
                     _ => {
                         let dot = dot_of(sprite, transform, tag);
@@ -716,10 +762,11 @@ fn set_up(
             } => {
                 // From above the largest of them goes half away before whoever is behind it.
                 let alpha = if is_stranger { 1.0 } else { color.alpha };
-                let color = people::flushed(color).with_alpha(alpha);
+                let (color, heat) = people::flushed(color);
                 let coat = Coat {
                     rime,
-                    ..Coat::new(color, Kind::Person)
+                    heat,
+                    ..Coat::new(color.with_alpha(alpha), Kind::Person)
                 };
                 if away < FAR {
                     let seen = (who, frame, direction);
@@ -775,18 +822,26 @@ fn set_up(
                     _ => 1.0,
                 };
                 let coat = Coat {
-                    color: color.with_alpha(alpha),
                     grown,
                     rime,
-                    kind,
                     is_wall: is_wall(look),
+                    ..Coat::new(color.with_alpha(alpha), kind)
+                };
+                // What gives way under the blows sinks and leans over.
+                let place = match is_rich {
+                    true => Transform {
+                        translation: at,
+                        rotation: transform.rotation,
+                        scale: transform.scale.xyx(),
+                    },
+                    false => Transform::from_translation(at),
                 };
                 // Right before the eyes a piece of coal would hide the stove it is for.
                 let size = match is_thrown || is_picked_up {
                     true => (away * 0.45).clamp(0.25, 1.0),
                     false => 1.0,
                 };
-                let place = Transform::from_translation(at).with_scale(Vec3::splat(size));
+                let place = place.with_scale(place.scale * size);
                 copies.show(&mut hands, (entity, 0), solid, place, coat);
                 let Look::StopGround(stop) = look else {
                     continue;
@@ -801,7 +856,17 @@ fn set_up(
         }
     }
     let is_watched = outlook.0.is_some() || gaze.away > 1.2;
-    crowd.show_people(&mut copies, &mut hands, *camera, (&run, &ride), is_watched);
+    let (camera, place) = *camera;
+    crowd.show_people(&mut copies, &mut hands, place, (&run, &ride), is_watched);
+    bursts.muzzle = crowd.muzzle();
+    for (slot, shape, at, coat) in bursts.shown(place) {
+        let solid = match shape {
+            Shape::Shard => &shapes.cube,
+            Shape::Star => &shapes.star,
+            Shape::Slash => &shapes.slash,
+        };
+        copies.show_at_once(&mut hands, (camera, slot), solid, at, coat);
+    }
     stage.is_set_up = crowd.forget() && is_set_up;
     copies.end(&mut hands);
 }
@@ -836,17 +901,42 @@ fn haze<'a>(
     (&shapes.ball, place, Coat::new(color, Kind::Haze))
 }
 
-fn shot<'a>(
-    shapes: &'a Shapes,
-    at: Vec3,
-    bullet: &Bullet,
+/// The trace of a shot, from its tip back to its end.
+fn shot(
+    shapes: &Shapes,
+    [tip, end]: [Vec3; 2],
     color: LinearRgba,
-) -> (&'a Solid, Transform, Coat) {
-    let way = in_space(bullet.way(), 0.0);
-    let place = Transform::from_translation(at)
+    eyes: Vec3,
+) -> (&Solid, Transform, Coat) {
+    let long = tip.distance(end).max(0.05);
+    let way = (tip - end).normalize_or(Vec3::X);
+    // Seen from behind it must not hide what it flies to.
+    let thick = (0.011 * tip.distance(eyes)).min(0.07);
+    let place = Transform::from_translation((tip + end) / 2.0)
         .with_rotation(Quat::from_rotation_arc(Vec3::X, way))
-        .with_scale(Vec3::new(0.5, 0.04, 0.04));
+        .with_scale(Vec3::new(long, thick, thick));
     (&shapes.cube, place, Coat::new(color, Kind::Glows))
+}
+
+/// The own shots leave the gun that one sees in the hands, and go to where one looks.
+fn flies_from(muzzle: Vec3, bullet: &Bullet, gaze: &Gaze) -> [Vec3; 2] {
+    /// Tiles after which it is in the line of sight, and how long the trace is.
+    const MEETS: f32 = 4.0;
+    const LONG: f32 = 1.7;
+    /// Closer to the muzzle there is only its flash.
+    const FROM: f32 = 0.45;
+    let (tile, gone) = bullet.flown();
+    let way = in_space(bullet.way(), 0.0);
+    let look = gaze.ahead();
+    let climbs = look.y / look.xz().length().max(0.35);
+    let beside = muzzle - gaze.eyes;
+    let beside = beside - way * beside.dot(way);
+    [gone.max(FROM + 0.2), (gone - LONG).max(FROM)].map(|gone_there| {
+        let at = in_space(tile, 0.0) - way * (gone - gone_there);
+        let far = at.xz().distance(gaze.eyes.xz());
+        let line = at.with_y((gaze.eyes.y + climbs * far).max(0.2));
+        line + beside * (1.0 - gone_there / MEETS).max(0.0)
+    })
 }
 
 /// Sparks, splinters, drops, and footprints in the snow.
@@ -880,6 +970,7 @@ mod tests {
         let coat = Coat {
             color: LinearRgba::new(1.0, 0.25, 4.0, 1.0),
             grown: 0.4,
+            heat: 0.0,
             rime: 2,
             kind: Kind::Marked,
             is_wall: true,

@@ -198,6 +198,7 @@ fn lay_out_frames(app: &mut App) {
                 hud::show_landing,
                 hud::friend::point_to_the_friends,
                 hud::show_gains,
+                hud::hits::show_strokes,
             )
                 .after(view::aim_camera)
                 .before(UiSystems::Layout),
@@ -261,6 +262,7 @@ fn rules(app: &mut App) {
         .add_message::<rival::Radio>()
         .add_message::<tryout::Try>()
         .add_message::<sound::By>()
+        .add_message::<effects::Met>()
         .add_message::<sound::CueAt>()
         .add_systems(
             OnEnter(Screen::Title),

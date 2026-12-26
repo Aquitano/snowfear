@@ -37,6 +37,9 @@ const MARKED: u32 = 4u;
 const PLAN: u32 = 5u;
 const HANDS: u32 = 6u;
 const UNLIT: u32 = 7u;
+const EMBER: vec3<f32> = vec3<f32>(0.2, 0.012, 0.006);
+const FLAME: vec3<f32> = vec3<f32>(0.92, 0.17, 0.02);
+const WHITE_HOT: vec3<f32> = vec3<f32>(1.0, 0.72, 0.36);
 const ICE: vec3<f32> = vec3<f32>(0.34, 0.56, 0.6);
 
 @vertex
@@ -125,9 +128,13 @@ fn fragment(seen: Seen) -> @location(0) vec4<f32> {
     var texel = textureLoad(picture, vec2<i32>(at) >> vec2<u32>(u32(level)), level);
     let tag = seen.tag;
     let solid = f32((tag >> 18u) & 15u) / 15.0;
-    let shown = f32((tag >> 22u) & 15u) / 15.0;
     let rime = f32((tag >> 26u) & 3u) / 3.0;
     var kind = (tag >> 28u) & 7u;
+    // Things have a part of them that is there, and people the fire that shows after a blow.
+    let share = f32((tag >> 22u) & 15u) / 15.0;
+    let shown = select(share, 0.0, kind == PERSON);
+    let heat = share - shown;
+    let side = normalize(cross(dpdx(seen.world), dpdy(seen.world)));
     let cell = vec2<u32>(seen.position.xy) % 4u;
     let order = f32((((cell.x ^ cell.y) & 1u) << 3u) | ((cell.y & 1u) << 2u) | ((cell.x ^ cell.y) & 2u) | ((cell.y & 2u) >> 1u));
     let is_cut = shown > 0.0 && seen.share.x > shown;
@@ -183,6 +190,18 @@ fn fragment(seen: Seen) -> @location(0) vec4<f32> {
             paint *= mix(vec3<f32>(0.62, 0.26, 0.2), vec3<f32>(1.45, 1.5, 1.5), heat);
         }
         kind = GLOWS;
+    }
+    if heat > 0.0 {
+        // Its own fire shows through: white where it is turned up or to the camera, dark red where it turns away,
+        // and with the paint still on it. The light pass takes whatever is this bright as it is.
+        let to_camera = normalize(view.world_position - seen.world);
+        let up = side.y * sign(dot(side, to_camera));
+        let turned = abs(dot(side, to_camera));
+        let grain = clamp(dot(texel.rgb, vec3<f32>(0.6)), 0.0, 0.5) + select(0.0, 0.3, texel.a < 0.9);
+        let hot = heat * clamp(0.3 * turned * turned * turned + 0.34 * (0.5 + 0.5 * up) + 1.1 * grain, 0.0, 1.0) * 1.15;
+        let glow = mix(mix(EMBER, FLAME, smoothstep(0.08, 0.5, hot)), WHITE_HOT, smoothstep(0.5, 0.95, hot));
+        paint = 2.0 + mix(texel.rgb * 0.4, glow, min(heat * 1.8, 1.0));
+        kind = PERSON;
     }
     let far = length(seen.world - view.world_position) * TILE;
     switch kind {

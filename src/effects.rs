@@ -33,6 +33,38 @@ pub struct Gain {
     pub at: Pos,
 }
 
+/// A blow or a shot has met something. No rule may listen, this is only for the picture.
+#[derive(Message, Clone, Copy, Debug)]
+pub struct Met {
+    /// Where it stands, and up to how many tiles above that it can be met.
+    pub at: Pos,
+    pub high: f32,
+    pub way: Vec2,
+    /// 1 for a common blow of the bar.
+    pub force: f32,
+    /// Of what flies off.
+    pub color: Color,
+    pub by: Option<usize>,
+    pub is_alive: bool,
+    /// Killed or broken by it.
+    pub is_over: bool,
+}
+
+impl Met {
+    pub fn of_a_thing(at: Pos, way: Vec2, color: Color, by: usize) -> Self {
+        Self {
+            at,
+            high: 2.4,
+            way,
+            force: 1.0,
+            color,
+            by: Some(by),
+            is_alive: false,
+            is_over: false,
+        }
+    }
+}
+
 impl Say {
     pub fn new(line: impl Into<String>) -> Self {
         Self {
