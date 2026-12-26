@@ -243,7 +243,7 @@ impl Run {
         let rate = self.burn_rate(false);
         let lasts = self.fire.fuel / rate;
         let lacks = (self.ride_lasts() - lasts).max(0.0);
-        (lasts, (lacks * rate / self.gives(true)).ceil() as u32)
+        (lasts, (lacks * rate / self.fuel_in_a_coal()).ceil() as u32)
     }
 
     /// The fuel it takes from here to the next stop, or for a whole ride as long as the train stands
@@ -260,12 +260,12 @@ impl Run {
     /// Pieces of coal that one car eats on a whole ride.
     pub fn coal_for_a_car(&self) -> f32 {
         let more = self.burn_rate_with(1, false) - self.burn_rate_with(0, false);
-        more * self.ride_lasts() / self.gives(true)
+        more * self.ride_lasts() / self.fuel_in_a_coal()
     }
 
     /// What one piece of coal gives.
     pub fn fuel_in_a_coal(&self) -> f32 {
-        self.gives(true)
+        self.fuel_from(Loot::Coal)
     }
 
     /// How fast the train wants to run, 1 is the normal notch.
@@ -294,23 +294,28 @@ impl Run {
     }
 
     pub fn can_stoke(&self) -> bool {
-        self.has_room_for_more(0, 0)
+        self.has_room_for_more(0.0)
     }
 
-    /// Whether there is still room once everything has landed that is in the air.
-    pub fn has_room_for_more(&self, coal: u32, wood: u32) -> bool {
-        let coming = coal as f32 * self.gives(true) + wood as f32 * self.gives(false);
+    /// Whether there is still room once all the fuel in the air has landed.
+    pub fn has_room_for_more(&self, coming: f32) -> bool {
         self.fire.fuel + coming < self.most_fuel() - COAL_GIVES * 0.5
     }
 
-    fn gives(&self, is_coal: bool) -> f32 {
+    /// What a piece will give if the player on turn throws it in.
+    pub fn fuel_from(&self, loot: Loot) -> f32 {
         let stoker = 1.0 + 0.4 * self.count(Perk::Stoker) as f32;
-        stoker * if is_coal { COAL_GIVES } else { WOOD_GIVES }
+        stoker
+            * match loot {
+                Loot::Coal => COAL_GIVES,
+                Loot::Wood => WOOD_GIVES,
+                _ => 0.0,
+            }
     }
 
-    pub fn stoke(&mut self, is_coal: bool) {
-        self.fire.fuel = (self.fire.fuel + self.gives(is_coal)).min(self.most_fuel());
-        self.tally.coal_burnt += u32::from(is_coal);
+    pub fn stoke(&mut self, loot: Loot, fuel: f32) {
+        self.fire.fuel = (self.fire.fuel + fuel).min(self.most_fuel());
+        self.tally.coal_burnt += u32::from(loot == Loot::Coal);
     }
 
     fn is_switched_on(&self, car: usize) -> bool {
@@ -421,8 +426,8 @@ impl Run {
 
     pub fn vent(&mut self) {
         self.fire.pressure = 0.0;
-        // It never puts the fire out, and never lights one either.
-        if self.is_burning() {
+        // Leave the last second alone, even if only part of it is left.
+        if self.fire.fuel > 1.0 {
             self.fire.fuel = (self.fire.fuel - VENT_COSTS).max(1.0);
         }
     }
@@ -441,7 +446,7 @@ impl Run {
     pub fn pull_the_lever(&mut self) -> Stop {
         for _ in 0..self.lever_price() {
             self.use_up(Loot::Coal);
-            self.fire.fuel += LEVER_KEEPS * self.gives(true);
+            self.fire.fuel += LEVER_KEEPS * self.fuel_in_a_coal();
             self.tally.coal_burnt += 1;
         }
         self.fire.fuel = self.fire.fuel.min(self.most_fuel());
@@ -799,7 +804,7 @@ mod tests {
         let mut run = Run::new(1, Legacy::default());
         run.depart(Stop::Halt);
         assert!(!run.is_lit(0) && run.is_cold_in(0) && run.pace() == 0.0);
-        run.stoke(true);
+        run.stoke(Loot::Coal, run.fuel_in_a_coal());
         let news: Vec<FireNews> = (0..80).flat_map(|_| run.burn(0.05)).collect();
         assert_eq!(
             news,

@@ -21,7 +21,7 @@ use crate::{
     run::{Loot, Run, Socket},
     sound::{By, Cue, Pace, Stuff, by, note},
     strangers::{Breed, new_stranger, spawn_stranger},
-    train::{Compartment, Cost, Kind, TRAIN_WIDTH, car_start},
+    train::{Compartment, Kind, TRAIN_WIDTH, car_start},
     upgrades::Upgrade,
 };
 
@@ -51,7 +51,11 @@ pub enum Mouth {
 
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Lands {
-    In(Mouth),
+    In(Socket),
+    /// What it will give was settled at the throw, even if the player leaves before it lands.
+    InTheFire {
+        fuel: f32,
+    },
     /// What has just been made goes into the hands of the player, wherever they are.
     InTheHands,
     /// Out of the bag into the crate at the door.
@@ -135,24 +139,37 @@ impl Feeding {
     }
 }
 
-fn on_the_way(flying: &Query<&Flying>, mouth: Mouth) -> Cost {
-    let mut cost = Cost::default();
-    for piece in flying {
-        if piece.lands == Lands::In(mouth) {
-            match piece.loot {
-                Loot::Wood => cost.wood += 1,
-                _ => cost.scrap += 1,
-            }
+/// What has already left the bags but has yet to reach the fire or the blueprint.
+#[derive(Clone, Copy, Default)]
+pub struct Coming {
+    fuel: f32,
+    wood: u32,
+    scrap: u32,
+}
+
+fn on_the_way(flying: &Query<&Flying>, mouth: Mouth) -> Coming {
+    let mut coming = Coming::default();
+    // Add the fuel in the same order on every computer.
+    for piece in flying
+        .iter()
+        .sort_by_key::<&Flying, _>(|piece| (piece.by, piece.loot == Loot::Coal))
+    {
+        match (mouth, piece.lands) {
+            (Mouth::Fire, Lands::InTheFire { fuel }) => coming.fuel += fuel,
+            (Mouth::Socket(wanted), Lands::In(socket)) if wanted == socket => match piece.loot {
+                Loot::Wood => coming.wood += 1,
+                _ => coming.scrap += 1,
+            },
+            _ => {}
         }
     }
-    cost
+    coming
 }
 
 /// The next piece something takes, if there is one in the bag or the stores. The error is what is missing.
-pub fn next_piece(run: &Run, mouth: Mouth, coming: Cost) -> Result<Loot, Option<&'static str>> {
+pub fn next_piece(run: &Run, mouth: Mouth, coming: Coming) -> Result<Loot, Option<&'static str>> {
     match mouth {
-        // Whatever is no wood counts as scrap on its way, and for the fire that is coal.
-        Mouth::Fire if !run.has_room_for_more(coming.scrap, coming.wood) => Err(None),
+        Mouth::Fire if !run.has_room_for_more(coming.fuel) => Err(None),
         Mouth::Fire if run.holds(Loot::Coal) > 0 => Ok(Loot::Coal),
         Mouth::Fire if run.holds(Loot::Wood) > 0 => Ok(Loot::Wood),
         Mouth::Fire => Err(Some("No coal left.")),
@@ -262,7 +279,12 @@ pub fn feed(
             to: Pos::at(to, floor + height),
             at: 0.0,
             seconds: 0.17,
-            lands: Lands::In(mouth),
+            lands: match mouth {
+                Mouth::Fire => Lands::InTheFire {
+                    fuel: run.fuel_from(loot),
+                },
+                Mouth::Socket(socket) => Lands::In(socket),
+            },
             pitch: 0.75 + 0.6 * share,
             heat: (feeding.streak as f32 / HOT_AFTER).min(1.0),
             by: Some(run.turn()),
@@ -348,7 +370,7 @@ pub fn fly(
         let share = piece.at.min(1.0);
         let high = match piece.lands {
             Lands::InTheHands => 34.0,
-            Lands::In(_) => 16.0,
+            Lands::In(_) | Lands::InTheFire { .. } => 16.0,
             // Over the edge of the crate, but not past the face of whoever stands behind it.
             Lands::InTheStores { .. } => 9.0,
         };
@@ -390,10 +412,8 @@ pub fn fly(
                     commands.entity(entity).insert(trembles);
                 }
             }
-            Lands::In(Mouth::Fire) => {
-                // It burns as hot as whoever has thrown it knows how to.
-                run.turn_to(piece.by.unwrap_or(turn));
-                run.stoke(piece.loot == Loot::Coal);
+            Lands::InTheFire { fuel } => {
+                run.stoke(piece.loot, fuel);
                 cues.write(By(Cue::Stoked, piece.pitch));
                 if piece.loot == Loot::Coal {
                     cues.write(by(Cue::FireFlares));
@@ -407,9 +427,9 @@ pub fn fly(
                 let (radius, power) = (220.0 + 180.0 * share, 1.2 + 2.2 * share);
                 flash(&mut commands, at, glow, radius, power, 0.4);
             }
-            Lands::In(Mouth::Socket(socket)) => {
+            Lands::In(socket) => {
                 let Some((cost, paid)) = run.project(socket) else {
-                    // Somebody has broken it in the meantime.
+                    // Somebody has broken it or changed the plan in the meantime.
                     if let Some(stock) = run.stock(piece.loot) {
                         *stock += 1;
                     }
@@ -524,8 +544,12 @@ pub fn finish(
                 shows.write(ShowsOff(id));
                 thing.place.pos(thing.kind)
             }
-            Socket::Job(bench) => {
-                let Some(job) = run.job_mut(bench).take() else {
+            Socket::Job(recipe) => {
+                let bench = recipe.bench();
+                let Some(job) = run
+                    .job_mut(bench)
+                    .take_if(|job| job.recipe == recipe && job.paid == recipe.cost())
+                else {
                     continue;
                 };
                 run.reach_goal(Wish::Make(job.recipe));

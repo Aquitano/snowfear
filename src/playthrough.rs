@@ -50,6 +50,7 @@ use crate::{
 
 #[cfg(feature = "measure")]
 mod measure;
+mod properties;
 mod spots;
 mod together;
 mod updates;
@@ -357,8 +358,12 @@ impl Game {
 
     fn put(&mut self, tile: Vec2, height: f32, aboard: bool) {
         let world = self.0.world_mut();
+        let turn = world.resource::<Run>().turn();
         let mut players = world.query::<(&mut Player, &mut Pos)>();
-        let (mut player, mut pos) = players.single_mut(world).unwrap();
+        let (mut player, mut pos) = players
+            .iter_mut(world)
+            .find(|(it, _)| it.who == turn)
+            .unwrap();
         player.aboard = aboard;
         *pos = Pos::at(tile, height);
     }
@@ -1039,7 +1044,7 @@ fn a_bench_opens_its_own_page_and_a_new_choice_replaces_what_was_begun() {
     let mut game = Game::later_on();
     let mut run = game.run();
     run.lay_out(Recipe::Flares);
-    run.pay(Socket::Job(Kind::Workbench), Loot::Wood);
+    run.pay(Socket::Job(Recipe::Flares), Loot::Wood);
     // The bench opens the page once there is nothing to put in.
     (run.wood, run.scrap) = (0, 0);
     let bench = game.stand_at(Kind::Workbench);

@@ -11,7 +11,7 @@ use crate::{
     choices::Choice,
     controls::Deeds,
     effects::{Effects, Say},
-    feed::{Flying, Lands, Mouth},
+    feed::{Flying, Lands},
     fire::Fire,
     furnish::{Placing, What},
     interact::Action,
@@ -567,7 +567,7 @@ fn count_payers(run: Res<Run>, flying: Query<&Flying>, mut payers: ResMut<Payers
         payers.who.clear();
     }
     for piece in &flying {
-        if let Lands::In(Mouth::Socket(Socket::Upgrade(..))) = piece.lands
+        if let Lands::In(Socket::Upgrade(..)) = piece.lands
             && let Some(who) = piece.by.filter(|who| !payers.who.contains(who))
         {
             payers.who.push(who);

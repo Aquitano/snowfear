@@ -78,10 +78,14 @@ const SIDE: f32 = 0.05;
 
 /// The share of the way after which a straight line meets a box, if it does.
 fn meets(from: Vec2, to: Vec2, block: Rect) -> Option<f32> {
-    let way = to - from;
-    let (mut enters, mut leaves) = (0.0_f32, 1.0_f32);
+    // A line grazing a corner must hit the same wall in either direction. Keep the extra
+    // precision through both subtractions and divisions, until the hit has been decided.
+    let from = from.as_dvec2();
+    let way = to.as_dvec2() - from;
+    let (mut enters, mut leaves) = (0.0_f64, 1.0_f64);
     for axis in 0..2 {
-        let (low, high) = (block.min[axis] - from[axis], block.max[axis] - from[axis]);
+        let low = f64::from(block.min[axis]) - from[axis];
+        let high = f64::from(block.max[axis]) - from[axis];
         if way[axis] == 0.0 {
             if low > 0.0 || high < 0.0 {
                 return None;
@@ -92,7 +96,7 @@ fn meets(from: Vec2, to: Vec2, block: Rect) -> Option<f32> {
         enters = enters.max(a.min(b));
         leaves = leaves.min(a.max(b));
     }
-    (enters <= leaves).then_some(enters)
+    (enters <= leaves).then_some(enters as f32)
 }
 
 /// Whether a tile is part of a train with this many cars, counted from its first car.
@@ -349,6 +353,31 @@ impl Ground {
             }
         }
         None
+    }
+}
+
+#[cfg(test)]
+mod properties {
+    use super::*;
+    use proptest::prelude::*;
+
+    proptest! {
+        #[test]
+        fn a_shot_grazing_a_door_can_pass_both_ways_or_neither(
+            car in 0..CARS,
+            edge in 0..SIDE_DOOR.len(),
+            x in 3..37u8,
+            gap in 1..=9u8,
+        ) {
+            let ground = Ground { is_door_open: true, ..default() };
+            // Aim through a corner so small rounding errors can change which side gets hit.
+            let corner = Vec2::new(TRAIN_WIDTH - SIDE, car_start(car) + SIDE_DOOR[edge]);
+            let dy = f32::from(gap) / 10.0;
+            let y = if edge == 0 { corner.y - dy } else { corner.y + dy };
+            let inside = Vec2::new(f32::from(x) / 10.0, y);
+            let outside = 2.0 * corner - inside;
+            prop_assert_eq!(ground.is_clear(inside, outside), ground.is_clear(outside, inside));
+        }
     }
 }
 

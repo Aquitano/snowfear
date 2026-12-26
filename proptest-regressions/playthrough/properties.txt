@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc e2aadcbe723975c33110cb2dbc8494e4aac3d9593400f2a78d609b47a5b33a78 # shrinks to gun = Longarm, moving = Some(Longarm), slot = 0
+cc a82f42ff13982cda81a92a5ff766348792032c0881ce0d9ee1ffd0bd3d947128 # shrinks to ticks = 1
+cc d956532dc4bcc3d9f8c5040077c9c0793706c290f8614afadd5188e329fe2e69 # shrinks to skills = [0, 0, 0, 1], fuel = 22, coal = false
+cc 49905f346fb0305832e87ded550dfbfb4ae96abef0e6280f5e7d34e8f0e00ba0 # shrinks to moves = [(None, 1)] and old = Scattergun, wood = false, wait = 0
