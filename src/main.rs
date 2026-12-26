@@ -415,7 +415,7 @@ fn lay_out_steps(app: &mut App) {
                     salvage::run_dry,
                     fire::burn,
                     warmth,
-                    mate::lie,
+                    (mate::stay_behind, mate::come_back, mate::lie).chain(),
                     rime::grow,
                     intro::bring_the_morning,
                     journey::watch_the_sun,

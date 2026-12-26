@@ -109,6 +109,8 @@ pub enum Ending {
     Killed,
     /// Still on the other train when the tracks split.
     CarriedOff,
+    /// Outside when the train drove off, or on a car that somebody cut loose.
+    LeftBehind,
     /// The one who drove it is dead.
     TookTheSeat,
     /// Ended from the pause page.
@@ -163,6 +165,8 @@ pub struct Person {
     pub is_out: bool,
     /// Lies there until somebody comes, and what of.
     pub fallen: Option<Ending>,
+    /// Was left behind. Has fallen as well, but nobody sees or reaches them until it is safe.
+    pub is_gone: bool,
     /// What sits on their back.
     pub rider: Option<Rider>,
     /// How much warmer than they are a fire that lies makes them feel, out of 100.
@@ -194,6 +198,7 @@ impl Default for Person {
             dose: 0.0,
             is_out: false,
             fallen: None,
+            is_gone: false,
             rider: None,
             lie: 0.0,
             perks: Vec::new(),
@@ -727,20 +732,34 @@ impl Run {
         self.others().any(|person| person.is_out)
     }
 
-    /// Whom the train waits for.
-    pub fn still_outside(&self) -> String {
+    /// What stands behind "the" for all of these.
+    pub fn names(&self, people: &[usize]) -> String {
+        let names: Vec<_> = people.iter().map(|who| self.name(*who)).collect();
+        match names.split_last() {
+            Some((last, rest)) if !rest.is_empty() => {
+                format!("{} and the {last}", rest.join(", the "))
+            }
+            _ => names.concat(),
+        }
+    }
+
+    /// The same for the others who are outside, and whether that is more than one.
+    pub fn who_is_outside(&self) -> (String, bool) {
         let others = self.taken().filter(|who| *who != self.turn);
         let is_out = |who: &usize| self.person(*who).is_some_and(|it| it.is_out);
         let (out, aboard): (Vec<_>, Vec<_>) = others.partition(is_out);
-        match out[..] {
-            [who] => format!("The {} is still outside", self.name(who)),
-            [one, other] if !aboard.is_empty() => format!(
-                "The {} and the {} are still outside",
-                self.name(one),
-                self.name(other)
-            ),
-            _ => "The others are still outside".into(),
+        let are_many = out.len() > 1;
+        if are_many && aboard.is_empty() {
+            return ("others".into(), true);
         }
+        (self.names(&out), are_many)
+    }
+
+    /// Whom the route table waits for.
+    pub fn still_outside(&self) -> String {
+        let (who, are_many) = self.who_is_outside();
+        let verb = if are_many { "are" } else { "is" };
+        format!("The {who} {verb} still outside")
     }
 
     /// How many rest, as long as that is not everybody.

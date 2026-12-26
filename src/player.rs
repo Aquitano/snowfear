@@ -15,7 +15,7 @@ use crate::{
     furnish::Placing,
     ground::{Ground, Side},
     interact::Target,
-    iso::{Layer, Nudge, Pos, project, screen_to_tile_direction},
+    iso::{Layer, Nudge, Pos, project, screen_to_tile_direction, visible_if},
     lamps::Soft,
     learn::{Perk, Recipe},
     menu::Menu,
@@ -477,12 +477,20 @@ pub fn pose_player(
     time: Res<Time>,
     run: Res<Run>,
     ground: Res<Ground>,
-    player: Single<(&Player, &Target, &mut Pos, &mut Layer, &mut Stance)>,
+    player: Single<(
+        &Player,
+        &Target,
+        &mut Pos,
+        &mut Layer,
+        &mut Stance,
+        &mut Visibility,
+    )>,
 ) {
     /// Pixels a gun hangs lower while it is loaded, or while the hands have something else to do.
     const LOADS_LOWER: f32 = 4.0;
     const RESTS_LOWER: f32 = 6.0;
-    let (player, target, mut pos, mut layer, mut stance) = player.into_inner();
+    let (player, target, mut pos, mut layer, mut stance, mut visibility) = player.into_inner();
+    visibility.set_if_neq(visible_if(!run.me.is_gone));
     let side = ground.side(player.aboard);
     if player.leap.is_none() {
         pos.height = match side {

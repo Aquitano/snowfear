@@ -12,10 +12,12 @@ The code stays the same as long as the game of the host is open, so whoever has 
 - The train, the stores, the fire, levels and recipes belong to all of you, and each has their own skills. Nothing costs more than it does alone. A gun that is made is there for everybody. When there is something to learn, each of you sees cards of your own and takes one. A drawing is there for everybody, so once somebody has taken it, the others get another card for it. A skill that makes a kill or a piece of coal worth more counts for whoever killed or threw. Heaps give more as soon as one of you knows how.
 - Whoever has no warmth left falls and lies there. Creatures leave them alone. Any of the others pulls them up: go there and hold E for a moment. It costs the helper 12 warmth. The round is over when nobody stands any more.
 - The sickbed gives each of you one more chance a ride, as it does alone.
-- The train leaves a stop only when everybody is aboard, by the route table and by the lever.
+- The route table waits until everybody is aboard. The lever does not, and it says whom it leaves behind.
+- Whoever is outside when the lever is pulled, or stands on the last car of the other train when somebody cuts it loose, is dead for now. They lose their bag, keep their guns, and watch one of the others. Whoever stands at the coupling when it is cut is safe, and so is whoever is in the middle of a jump.
+- The dead come back once no enemy is aboard, the other train is gone and the old stop is out of the picture. Then they lie at the side door and have to be pulled up.
 - Time on a ride runs faster only while all of you rest. One who gets up is enough to end it.
 - Each of you empties your own bag, and uses what is in it first. The train only counts as out of coal when none of you has any.
-- If one of you is still on the other train when the tracks split, they end up at your side door and have to be pulled up. If all of you are over there, all are carried off.
+- If one of you is still on the other train when the tracks split, it is the same: they are dead until it is safe. If all of you are over there, all are carried off.
 - There is more company with each of you: half as many as for one on the other train and among the visitors, and a few more at each stop.
 - With three or four, only two bodies out of three or four have something on them, or the stores would fill up by themselves. Embers are on all of them.
 - The world only stands still while all of you have a page open that stops it. Until then the pause menu says "GAME STILL RUNNING".

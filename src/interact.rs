@@ -243,21 +243,22 @@ pub fn prompts(target: &Target, run: &Run, player: &Player, tile: Vec2) -> Vec<P
                 },
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
-            Action::Lever if run.waits_for_mate() => {
-                Some(Prompt::refused(key, run.still_outside()))
+            Action::Lever => {
+                let drives = match run.waits_for_mate() {
+                    true => format!("Leave without the {}", run.who_is_outside().0),
+                    false => "Drive off at once".into(),
+                };
+                Some(match (run.lever_price(), run.holds(Loot::Coal)) {
+                    _ if !run.can_drive_off() => {
+                        Prompt::refused(key, format!("{drives}. Nothing burns"))
+                    }
+                    (0, _) => Prompt::hold(key, drives),
+                    (price, coal) if price == coal => {
+                        Prompt::hold(key, format!("{drives}: all your coal ({coal})"))
+                    }
+                    (price, coal) => Prompt::hold(key, format!("{drives}: {price} of {coal} coal")),
+                })
             }
-            Action::Lever => Some(match (run.lever_price(), run.holds(Loot::Coal)) {
-                _ if !run.can_drive_off() => {
-                    Prompt::refused(key, "Drive off at once. Nothing burns")
-                }
-                (0, _) => Prompt::hold(key, "Drive off at once"),
-                (price, coal) if price == coal => {
-                    Prompt::hold(key, format!("Drive off at once: all your coal ({coal})"))
-                }
-                (price, coal) => {
-                    Prompt::hold(key, format!("Drive off at once: {price} of {coal} coal"))
-                }
-            }),
             Action::Window => Some(Prompt::hold(key, "Shut the window")),
             Action::Switch(car) if car >= run.cars_open => {
                 let name = Compartment::of(car).room().title;

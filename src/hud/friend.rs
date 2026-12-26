@@ -181,7 +181,12 @@ pub fn point_to_the_friends(
     let mut labels: Vec<_> = labels.iter_mut().collect();
     labels.sort_by_key(|(it, ..)| it.0);
     for (Whereabouts(who), mut transform, mut visibility, computed, parts) in labels {
-        let at = own.others.iter().find(|(other, _)| other == who);
+        // There is nothing to see yet where somebody who was left behind will lie.
+        let is_gone = run.person(*who).is_some_and(|it| it.is_gone);
+        let at = own
+            .others
+            .iter()
+            .find(|(other, _)| other == who && !is_gone);
         let is_lying = run.person(*who).is_some_and(|it| it.fallen.is_some());
         let shown = at.filter(|_| is_playing).and_then(|(_, at)| {
             let above = Pos {
