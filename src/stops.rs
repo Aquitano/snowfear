@@ -1,6 +1,8 @@
 //! The places the train can stop at. Each map lies along the near side of the train, with the first
 //! column at x = 4 and the first row at y = -5.
 
+use std::sync::LazyLock;
+
 use bevy::{platform::collections::HashSet, prelude::*};
 
 use crate::{
@@ -9,7 +11,7 @@ use crate::{
         palette::*,
         raster::{self, DIGITS, tone},
     },
-    country::{crowd, hardship, share_out, sift},
+    country::{crowd, hardship, sift},
     flare::light_flare,
     ground::{Side, within_reach},
     iso::{Layer, Nudge, Pos, project},
@@ -765,11 +767,17 @@ pub fn walls() -> HashSet<Look> {
 }
 
 pub fn bounds(stop: Stop) -> IRect {
-    let map = Map::of(stop);
-    IRect::from_corners(
-        MAP_CORNER,
-        MAP_CORNER + IVec2::new(map.width(), map.rows.len() as i32) - 1,
-    )
+    // Whoever looks for a way asks this for every tile.
+    static ALL: LazyLock<Vec<(Stop, IRect)>> = LazyLock::new(|| {
+        let of = |stop: Stop| {
+            let map = Map::of(stop);
+            let size = IVec2::new(map.width(), map.rows.len() as i32);
+            IRect::from_corners(MAP_CORNER, MAP_CORNER + size - 1)
+        };
+        Stop::ALL.map(|stop| (stop, of(stop))).to_vec()
+    });
+    let found = ALL.iter().find(|(other, _)| *other == stop);
+    found.map(|(_, bounds)| *bounds).unwrap()
 }
 
 /// One strip for every stop. Worn yellow stripes line up with the steps of the four cars.
@@ -1063,7 +1071,6 @@ pub fn spawn_stop(
     let mut places = Vec::new();
     let mut seats = Vec::new();
     let mut lockers: Vec<(Entity, Rich)> = Vec::new();
-    let mut owed = 0;
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
         let tile = corner + cell.as_vec2() + 0.5;
@@ -1215,7 +1222,6 @@ pub fn spawn_stop(
             if kind != RichKind::Locker {
                 sift(&mut yields, own_cell.as_vec2() + 0.5, run.trips);
             }
-            share_out(&mut yields, run.players(), &mut owed);
             let rich = Rich {
                 kind,
                 left,
