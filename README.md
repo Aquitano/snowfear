@@ -35,7 +35,8 @@ Whoever has the code can join, so send it only to people you want in your game. 
 | Right button | Strike with the bar. While you place something, take it back. |
 | Q | Build: what you put up yourself. With the pointer on something of yours, move it |
 | F | Throw a flare at the pointer |
-| SPACE | Dash. At a stop, step in or out through any car’s side door. When the other train pulls alongside, jump across or back from the open side. |
+| SPACE | Dash. At a stop, stand beside a door and stop, move toward it or point at it to cross. When the other train pulls alongside, jump across or back from the open side. A diamond marks where you’ll land when crossing. |
+| H | Whistle from aboard at a stop. Calls friends back to the nearest door and draws nearby creatures to the train. |
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |
 | TAB | Pack |
@@ -64,11 +65,7 @@ A game you build yourself never looks for updates.
 
 Run `cargo test --locked properties` to try different supplies, skill levels, routes and key presses without opening a window. Some cases play whole frames with several players. The tests also check shots at the edges of open doors.
 
-For a longer, repeatable run, set the number of cases per test and the random seed.
-
-```sh
-PROPTEST_CASES=512 PROPTEST_RNG_SEED=51226 cargo test --locked properties
-```
+For a longer run that always tries the same cases, use `mise run properties`. Set `PROPTEST_RNG_SEED` to another number to try others.
 
 If a rule fails, `proptest` tries smaller examples and prints one that still fails. It saves the seed under `proptest-regressions/` to try again on the next run.
 

@@ -5,7 +5,7 @@ struct Light {
     place: vec4<f32>,
     // Color, power.
     color: vec4<f32>,
-    // Radius and power of the lit air around the lamp, what the lamp reaches, whether it casts shadows.
+    // Radius and power of the lit air around the lamp, what the lamp reaches, shadow mode (0 none, 1 scenery, 2 also figures).
     halo: vec4<f32>,
 }
 
@@ -21,7 +21,7 @@ struct Lighting {
     // gone because one lies there, and how much warmth still runs through the picture after that.
     fill: vec4<f32>,
     indoors: vec4<f32>,
-    // Sun or moon, and the direction to it with a length of 1 along the ground.
+    // Sun or moon (w is set if it casts figure shadows), and the direction to it with a length of 1 along the ground.
     beam: vec4<f32>,
     beam_from: vec4<f32>,
     // First column of the relief map and its side.
@@ -44,7 +44,7 @@ struct Lighting {
 // Red is the cold at which the ice reaches a pixel, green its brightness.
 @group(constants::MATERIAL_BIND_GROUP) @binding(3) var frost: texture_2d<f32>;
 // Contact shade, the height it lies at, roof. Alpha in the first texels of a block is the highest
-// top in it, the same with roofs, and the distances between which the beam may be blocked. The
+// top in it, the same with roofs, and the highest and farthest possible beam blockers. The
 // row below holds the first two for each patch.
 @group(constants::MATERIAL_BIND_GROUP) @binding(4) var floors: texture_2d<f32>;
 
@@ -307,6 +307,8 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     // What the viewer sees has free air towards the viewer, so rays start a little closer.
     var start = place + 3.0;
     var is_person = false;
+    var figure_contact = 1.0;
+    var person_light = 0.0;
     // People get the light of the middle of the body, for they are painted on a board whose ends can
     // be in a wall or outside of the train.
     for (var i = 0; i < i32(lighting.count.z); i++) {
@@ -316,6 +318,20 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             // Not the wall right beside them.
             is_person = is_person || (abs(from_feet.x + from_feet.y) < 4.5 && abs(from_feet.x) < 1.0 - figure.corner.x * COLUMN);
             start = vec3<f32>(figure.place.xy + clamp(from_feet.xy, vec2<f32>(-2.0), vec2<f32>(2.0)) + 1.5, start.z);
+        }
+        // A person's feet darken the floor. The person stays a little lighter than the night.
+        if abs(from_feet.z) < 1.5 {
+            let away = length(from_feet.xy) / 10.5;
+            if away < 1.0 {
+                figure_contact = min(figure_contact, select(0.73, 0.49, away < 0.7));
+            }
+        }
+        if height > figure.place.z + 2.0 {
+            let cell = vec2<i32>(floor((from_feet.xy - 1.0) / COLUMN) - figure.corner.xy);
+            if all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(FIGURE_SIDE)) {
+                let solid = textureLoad(figures, cell + vec2<i32>(i * FIGURE_SIDE, 0), 0);
+                person_light = max(person_light, ceil(solid.y));
+            }
         }
     }
 
@@ -331,28 +347,24 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     let on_floor = abs(height - under.g * 255.0) < 1.5;
     var air = vec3<f32>(0.0);
     var light = select(lighting.fill.rgb, lighting.indoors.rgb, is_indoors);
-    var contact = 1.0 - select(0.0, under.r, on_floor);
-    for (var i = 0; i < i32(lighting.count.z); i++) {
-        let figure = lighting.figures[i].place.xyz;
-        let away = length(place.xy - figure.xy) / 10.5;
-        // People stay a little lighter than the night around them, so nobody comes out of nowhere.
-        let cell = vec2<i32>(floor((place.xy - figure.xy - 1.0) / COLUMN) - lighting.figures[i].corner.xy);
-        if !is_indoors && height > figure.z + 2.0 && all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(FIGURE_SIDE)) {
-            let solid = textureLoad(figures, cell + vec2<i32>(i * FIGURE_SIDE, 0), 0);
-            light = max(light, PERSON_AT_NIGHT * min(lighting.fill.b * 14.0, 1.0) * ceil(solid.y));
-        }
-        if abs(height - figure.z) < 1.5 && away < 1.0 {
-            contact = min(contact, select(0.73, 0.49, away < 0.7));
-        }
+    let contact = min(1.0 - select(0.0, under.r, on_floor), figure_contact);
+    if !is_indoors {
+        light = max(light, PERSON_AT_NIGHT * min(lighting.fill.b * 14.0, 1.0) * person_light);
     }
 
     if any(lighting.beam.rgb > vec3<f32>(0.004)) {
         let beam_from = lighting.beam_from.xyz;
         let block = column / BLOCK * BLOCK;
-        let near = textureLoad(floors, block + vec2<i32>(2, 0), 0).a * 255.0 * COLUMN;
+        let highest = textureLoad(floors, block + vec2<i32>(2, 0), 0).a * 255.0;
         let far = textureLoad(floors, block + vec2<i32>(3, 0), 0).a * 255.0 * COLUMN;
-        var open = open_way(start, beam_from.xy, beam_from.z, near, min(far, BEAM_REACH), 0.06, THINS_FROM, 1);
-        if open > 0.0 && !is_indoors {
+        // Once the lower edge of the widening beam clears the tallest possible
+        // blocker it stays clear. Round the 0.8 edge allowance up for precision.
+        var reach = min(far, BEAM_REACH);
+        if beam_from.z > 0.06 {
+            reach = min(reach, (highest + 1.0 - start.z) / (beam_from.z - 0.06));
+        }
+        var open = open_way(start, beam_from.xy, beam_from.z, 0.0, reach, 0.06, THINS_FROM, 1);
+        if lighting.beam.w > 0.0 && open > 0.0 && !is_indoors {
             open *= past_figures(place, start, beam_from.xy, beam_from.z, 200.0, 0.06, BEAM);
         }
         let beam = lighting.beam.rgb * open;
@@ -411,7 +423,7 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
             if blocked.y > 0.0 {
                 open = open_way(start, way, rise, max(blocked.x, 1.5), min(far, blocked.y), 0.08, NEVER, 0);
             }
-            if open > 0.0 {
+            if source.halo.w > 1.0 && open > 0.0 {
                 open *= past_figures(place, start, way, rise, far, 0.08, i);
             }
         }

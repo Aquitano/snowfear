@@ -25,7 +25,8 @@ use crate::{
     sound::{By, Cue, by},
     station, steps,
     stops::{AtStop, SHOWS_FLARES_AT, Stop, ice_of, indoors, slim, spawn_stop},
-    train::{CAR_PITCH, CARS},
+    strangers::Stranger,
+    train::{CAR_PITCH, CARS, nearest_door},
     turns::Others,
     view::{Focus, Mood, Outlook, TITLE_VIEW, WorldCamera, lean},
 };
@@ -339,6 +340,51 @@ pub fn rest(
         }
         player.is_resting = true;
         cues.write(by(Cue::Rests));
+    }
+}
+
+/// A single whistle for the whole train, even if two people pull at once.
+pub fn whistle(
+    time: Res<Time>,
+    mut run: ResMut<Run>,
+    controls: Res<Controls>,
+    menu: Res<Menu>,
+    others: Res<Others>,
+    mut cues: MessageWriter<By>,
+    mut say: MessageWriter<Say>,
+    mut strangers: Query<(&mut Stranger, &Pos)>,
+) {
+    if !run.is_docked() || run.ending.is_some() {
+        run.whistle = 0.0;
+        return;
+    }
+    run.whistle = (run.whistle - time.delta_secs()).max(0.0);
+    if run.whistle > 0.0 {
+        return;
+    }
+    // After hands the first seat's controls are here, then the others in seat order.
+    let hands = std::iter::once((&*controls, &*menu))
+        .chain(others.of(&run).map(|place| (&place.controls, &place.menu)));
+    let caller = run.taken().zip(hands).find_map(|(who, (keys, page))| {
+        let person = run.person(who)?;
+        (keys.of(Button::Whistle).just
+            && !page.is_open()
+            && !person.is_out
+            && person.fallen.is_none())
+        .then_some(who)
+    });
+    let Some(who) = caller else { return };
+    run.whistle = 8.0;
+    cues.write(by(Cue::Whistle));
+    say.write(Say::new(format!(
+        "The {} whistles. All aboard!",
+        run.name(who)
+    )));
+    for (mut other, at) in &mut strangers {
+        let platform = nearest_door(at.tile.y) + Vec2::X;
+        if !other.aboard && !other.is_a_visitor() && at.tile.distance(platform) < 8.0 {
+            other.call_to(platform, run.whistle);
+        }
     }
 }
 

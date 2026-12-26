@@ -28,6 +28,7 @@ pub enum Button {
     Craft,
     Flare,
     Pack,
+    Whistle,
 }
 
 impl Button {
@@ -41,6 +42,7 @@ impl Button {
             Button::Craft => "Q",
             Button::Flare => "F",
             Button::Pack => "TAB",
+            Button::Whistle => "H",
         }
     }
 
@@ -61,7 +63,7 @@ pub enum Physical {
 }
 
 /// Each line is one bit of an `Input`, in the order of `Button`. The mouse has the second and the third.
-const KEYS: [&[KeyCode]; 17] = [
+const KEYS: [&[KeyCode]; 18] = [
     &[KeyCode::KeyE],
     &[],
     &[],
@@ -70,6 +72,7 @@ const KEYS: [&[KeyCode]; 17] = [
     &[KeyCode::KeyQ],
     &[KeyCode::KeyF],
     &[KeyCode::Tab],
+    &[KeyCode::KeyH],
     &[KeyCode::KeyW, KeyCode::ArrowUp],
     &[KeyCode::KeyS, KeyCode::ArrowDown],
     &[KeyCode::KeyA, KeyCode::ArrowLeft],
@@ -85,7 +88,7 @@ const MOUSE: [(Button, MouseButton); 2] = [
     (Button::Hit, MouseButton::Right),
 ];
 const MOUSE_BITS: u32 = 0b110;
-const BUTTONS: usize = 8;
+const BUTTONS: usize = 9;
 const WALK: usize = BUTTONS;
 const PAUSE: usize = WALK + 4;
 const ENTER: usize = PAUSE + 1;

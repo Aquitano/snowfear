@@ -1517,8 +1517,9 @@ pub fn pose_strangers(
     )>,
 ) {
     let dt = time.delta_secs();
-    let me = players.iter().find(|(it, _)| it.who == own.player.who);
-    let is_hiding = |pos: &Pos| me.is_some_and(|(_, me)| hides(*pos, *me));
+    // Whom the picture follows. For somebody who was left behind that is one of the others.
+    let seen = players.iter().find(|(_, at)| at.tile == own.tile);
+    let is_hiding = |pos: &Pos| seen.is_some_and(|(_, at)| hides(*pos, *at));
     for (entity, mut other, pos, stance, mut sprite, mut anchor) in &mut strangers {
         let goal = if other.breed == Breed::Brute && is_hiding(pos) {
             SEEN_THROUGH
