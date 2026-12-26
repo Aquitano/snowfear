@@ -892,7 +892,10 @@ fn a_newer_version_for_one_of_them_keeps_nobody_from_beginning() {
     // Up from the first row is the last one, on both computers.
     pair.tap(0, KeyCode::KeyW);
     pair.tap(0, KeyCode::Enter);
-    assert_eq!(pair.page(0), Some(MenuKind::Title), "the row is gone");
+    let sound = MenuKind::Sound { in_round: false };
+    assert_eq!(pair.page(0), Some(sound), "the row is gone");
+    pair.tap(0, KeyCode::Escape);
+    assert_eq!(pair.page(0), Some(MenuKind::Title));
     pair.tap(0, KeyCode::KeyS);
     pair.tap(0, KeyCode::Enter);
     pair.wait(0.2);
