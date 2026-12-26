@@ -737,6 +737,9 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             light += shine.light;
             if is_indoors {
                 light += light_of_the_room(place, normal);
+            } else {
+                // Snow in the sun shines up at whatever stands in the shade.
+                light += lighting.beam.rgb * (0.27 - 0.17 * normal.z);
             }
             if here.kind == HAZE {
                 // Right beside a lamp it would only be white.
