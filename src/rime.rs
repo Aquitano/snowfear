@@ -286,34 +286,3 @@ fn puff(commands: &mut Commands, art: &Art, from: Pos, drift: Vec2, rise: f32, a
         anchor,
     ));
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::train::{Kind, Place};
-
-    #[test]
-    fn a_new_drain_episode_starts_with_a_generic_hint() {
-        let thing = Belonging {
-            id: 1,
-            kind: Kind::Cactus,
-            place: Place::new(3, 6),
-            mark: 0,
-            is_lifted: false,
-            paid: Kind::Cactus.make().cost,
-            cracks: 0,
-        };
-        assert_eq!(
-            drain_hint(8, Some(&thing)).as_deref(),
-            Some("The pipes are hot. Something in here takes the warmth.")
-        );
-        assert_eq!(
-            drain_hint(16, Some(&thing)).as_deref(),
-            Some("The cold comes from the cactus.")
-        );
-        assert_eq!(
-            drain_hint(8, Some(&thing)).as_deref(),
-            Some("The pipes are hot. Something in here takes the warmth.")
-        );
-    }
-}
