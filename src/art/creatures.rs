@@ -7,6 +7,7 @@ use serde::Deserialize;
 use super::{
     Look,
     figures::{ROWS, Stands, cut, decode, row},
+    file,
     raster::{COLUMN, Column, Footprint, Model, add_stretch},
 };
 
@@ -132,22 +133,13 @@ impl Creatures {
     }
 }
 
-fn file(name: &str) -> Option<&'static [u8]> {
-    let mut files = FILES.iter();
-    files
-        .find(|(other, _)| *other == name)
-        .map(|(_, bytes)| *bytes)
-}
-
 fn notes() -> Option<Notes> {
-    serde_json::from_slice(file("strangers.json")?)
-        .inspect_err(|error| warn!("assets/figures/strangers/strangers.json does not fit: {error}"))
-        .ok()
+    super::notes(FILES, "strangers.json")
 }
 
 /// The sheet of what has taken the place of a person, laid out like that of the person.
 pub(super) fn sheet_of(guise: Guise, person: &str) -> Option<&'static [u8]> {
-    file(notes()?.guises.get(&guise)?.sheets.get(person)?)
+    file(FILES, notes()?.guises.get(&guise)?.sheets.get(person)?)
 }
 
 pub fn read_creatures() -> Creatures {
@@ -203,7 +195,7 @@ impl Cut {
 pub fn cut_all() -> impl Iterator<Item = Cut> {
     let creatures = notes().into_iter().flat_map(|notes| notes.creatures);
     creatures.flat_map(move |(who, about)| {
-        let sheet = file(&about.sheet).and_then(decode);
+        let sheet = file(FILES, &about.sheet).and_then(decode);
         let mut cuts = Vec::new();
         for (&act, frames) in &about.frames {
             for (index, direction) in

@@ -236,6 +236,18 @@ pub enum Kind {
     Searchlight,
 }
 
+/// What somebody can build after the stove.
+pub const BUILT: [Kind; 8] = [
+    Kind::Workbench,
+    Kind::Stool,
+    Kind::Table,
+    Kind::Press,
+    Kind::Stand,
+    Kind::Sickbed,
+    Kind::Forge,
+    Kind::Watchdog,
+];
+
 /// What stands in the other cars from the beginning. It is good for its room and for its pieces.
 pub const FURNITURE: [Kind; 6] = [
     Kind::Trolley,
