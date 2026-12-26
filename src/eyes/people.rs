@@ -472,6 +472,11 @@ impl Crowd<'_, '_> {
         self.own_hands.muzzle
     }
 
+    /// Whether the own bar goes from the left to the right.
+    pub fn strikes_back(&self) -> bool {
+        self.own_hands.strikes_back()
+    }
+
     /// Forgets whoever was not there in this frame. Says whether all the others could be shown.
     pub fn forget(&mut self) -> bool {
         self.all

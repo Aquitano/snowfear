@@ -300,7 +300,7 @@ pub fn follow(
     run: Res<Run>,
     (own, ride, effects): (Res<Own>, Res<Ride>, Res<Effects>),
     outlook: Res<Outlook>,
-    mood: Res<Mood>,
+    (mood, bursts): (Res<Mood>, Res<burst::Bursts>),
     flat: Single<&Transform, (With<WorldCamera>, Without<EyeCamera>)>,
     window: Single<&Window, With<PrimaryWindow>>,
     mut gaze: ResMut<Gaze>,
@@ -365,7 +365,7 @@ pub fn follow(
     let down = gaze.fallen * gaze.fallen;
 
     let yaw = gaze.yaw;
-    let jolt = (gaze.jolt).go_on(&mood, &own, yaw, time.elapsed_secs(), dt);
+    let jolt = (gaze.jolt).go_on(&mood, &own, bursts.is_back, yaw, time.elapsed_secs(), dt);
     let turn = gaze.turn() * held.tilt * jolt.turn * Quat::from_rotation_z(down * 1.1);
     // Twice up and down in two steps, and once from one foot to the other. It is lowest when a foot comes down.
     let around = gaze.gait * std::f32::consts::TAU;

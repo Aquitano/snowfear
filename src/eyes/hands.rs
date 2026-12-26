@@ -644,6 +644,10 @@ impl Sight<'_> {
 }
 
 impl OwnHands {
+    pub fn strikes_back(&self) -> bool {
+        self.swing.is_back
+    }
+
     /// What somebody else holds, with all that is fitted to it.
     pub fn show_tool(
         &mut self,

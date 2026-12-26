@@ -61,6 +61,8 @@ pub struct Bursts {
     swing: f32,
     /// Where that gun ends.
     pub muzzle: Option<Vec3>,
+    /// The bar comes from the left this time.
+    pub is_back: bool,
 }
 
 /// Uneven, but always the same for the same number.
@@ -128,7 +130,7 @@ impl Bursts {
                 at,
                 speed: flies * (3.4 + 3.0 * c) * near.max(0.6),
                 size: Vec3::new(0.24, 0.026, 0.026) * near,
-                color: LinearRgba::rgb(2.6, 0.9 + 0.5 * a, 0.25),
+                color: LinearRgba::rgb(1.4, 0.3 + 0.6 * a, 0.08),
                 kind: Kind::Glows,
                 falls: 0.5,
                 floor,
@@ -143,14 +145,14 @@ impl Bursts {
             let [a, b, c] = [4.0, 5.0, 6.0].map(|salt| loose(index, salt));
             let flies = way * (0.9 * a - 0.35) + aside * (b - 0.5) * 2.2 + up * (0.9 * c - 0.05);
             // Many small ones and a few large ones.
-            let large = 0.024 + 0.055 * a * a * b;
+            let large = 0.02 + 0.04 * a * a * b;
             self.throw(Piece {
                 slot: 0,
                 shape: Shape::Shard,
                 at,
                 speed: flies * (2.2 + 2.6 * b) * (0.75 + 0.25 * force),
                 size: Vec3::new(large * 2.6, large, large),
-                color: met.color.to_linear() * (0.65 + 0.7 * c),
+                color: (met.color.to_linear() * (0.65 + 0.7 * c)).with_alpha(1.0),
                 kind: Kind::Thing,
                 falls: 1.0,
                 floor,
@@ -198,10 +200,14 @@ impl Bursts {
             let gone = it.age / it.lives;
             if it.shape == Shape::Slash {
                 let upright = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-                let turn = Quat::from_rotation_z(it.turn - gone * 0.5) * upright;
+                let turn = it.turn - gone * 0.5;
+                let (hand, turn) = match self.is_back {
+                    true => (HAND.with_x(-HAND.x), std::f32::consts::PI - turn),
+                    false => (HAND, turn),
+                };
                 let place = *camera
-                    * Transform::from_translation(HAND)
-                        .with_rotation(turn)
+                    * Transform::from_translation(hand)
+                        .with_rotation(Quat::from_rotation_z(turn) * upright)
                         .with_scale(it.size);
                 let color = it.color.with_alpha(0.8 * (1.0 - gone));
                 return (it.slot, it.shape, place, Coat::new(color, it.kind));
@@ -235,10 +241,13 @@ fn place_of(met: &Met, gaze: &Gaze, own: &Own) -> Vec3 {
     let look = gaze.ahead();
     let far = skin.xz().distance(gaze.eyes.xz());
     let seen = gaze.eyes + look * (far / look.xz().length().max(0.35));
-    let is_seen = met.by == Some(own.player.who) && seen.xz().distance(skin.xz()) < 0.55;
-    let height = if is_seen { seen.y - middle.y } else { 1.15 };
-    let place = if is_seen { seen } else { skin };
-    place.with_y(middle.y + height.clamp(0.25, met.high))
+    let beside = (seen - skin).with_y(0.0);
+    if met.by != Some(own.player.who) || beside.length() > 0.8 {
+        return skin + Vec3::Y * met.high * 0.55;
+    }
+    // Whoever aims a little beside it still hits the body.
+    let height = (seen.y - middle.y).clamp(0.25, met.high);
+    skin + beside.clamp_length_max(0.26) + Vec3::Y * height
 }
 
 pub fn burst(

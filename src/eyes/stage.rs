@@ -437,7 +437,7 @@ fn slash() -> Shell {
         let turn = part as f32 / PARTS as f32 * 2.0 - 1.0;
         let bow = 1.0 - turn * turn;
         let way = Vec2::from_angle(turn * 1.15);
-        for (away, up) in [(1.35 - 0.5 * bow, 0.0), (1.35, 0.05)] {
+        for (away, up) in [(1.35 - 0.34 * bow, 0.0), (1.35, 0.05)] {
             shell.places.push([way.x * away, up, way.y * away]);
             shell.uvs.push([0.5, 0.5]);
             shell.shares.push([0.0, 0.0]);
@@ -859,6 +859,7 @@ pub(super) fn set_up(
     let (camera, place) = *camera;
     crowd.show_people(&mut copies, &mut hands, place, (&run, &ride), is_watched);
     bursts.muzzle = crowd.muzzle();
+    bursts.is_back = crowd.strikes_back();
     for (slot, shape, at, coat) in bursts.shown(place) {
         let solid = match shape {
             Shape::Shard => &shapes.cube,
@@ -911,27 +912,33 @@ fn shot(
     let long = tip.distance(end).max(0.05);
     let way = (tip - end).normalize_or(Vec3::X);
     // Seen from behind it must not hide what it flies to.
-    let thick = (0.011 * tip.distance(eyes)).min(0.07);
+    let thick = (0.0065 * tip.distance(eyes)).clamp(0.004, 0.05);
     let place = Transform::from_translation((tip + end) / 2.0)
         .with_rotation(Quat::from_rotation_arc(Vec3::X, way))
         .with_scale(Vec3::new(long, thick, thick));
-    (&shapes.cube, place, Coat::new(color, Kind::Glows))
+    // It has been painted for the flat picture, where the night takes most of it.
+    let color = LinearRgba::rgb(color.red, color.green, color.blue) * 0.42;
+    (
+        &shapes.cube,
+        place,
+        Coat::new(color.with_alpha(1.0), Kind::Glows),
+    )
 }
 
 /// The own shots leave the gun that one sees in the hands, and go to where one looks.
 fn flies_from(muzzle: Vec3, bullet: &Bullet, gaze: &Gaze) -> [Vec3; 2] {
-    /// Tiles after which it is in the line of sight, and how long the trace is.
+    /// Tiles after which it is in the line of sight.
     const MEETS: f32 = 4.0;
-    const LONG: f32 = 1.7;
     /// Closer to the muzzle there is only its flash.
     const FROM: f32 = 0.45;
     let (tile, gone) = bullet.flown();
+    let long = 1.3 + 0.55 * bullet.pierces() as f32;
     let way = in_space(bullet.way(), 0.0);
     let look = gaze.ahead();
     let climbs = look.y / look.xz().length().max(0.35);
     let beside = muzzle - gaze.eyes;
     let beside = beside - way * beside.dot(way);
-    [gone.max(FROM + 0.2), (gone - LONG).max(FROM)].map(|gone_there| {
+    [gone.max(FROM + 0.2), (gone - long).max(FROM)].map(|gone_there| {
         let at = in_space(tile, 0.0) - way * (gone - gone_there);
         let far = at.xz().distance(gaze.eyes.xz());
         let line = at.with_y((gaze.eyes.y + climbs * far).max(0.2));
