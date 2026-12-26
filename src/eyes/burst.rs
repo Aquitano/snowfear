@@ -61,6 +61,8 @@ pub struct Bursts {
     swing: f32,
     /// Where that gun ends.
     pub muzzle: Option<Vec3>,
+    /// The bar comes from the left this time.
+    pub is_back: bool,
 }
 
 /// Uneven, but always the same for the same number.
@@ -198,10 +200,14 @@ impl Bursts {
             let gone = it.age / it.lives;
             if it.shape == Shape::Slash {
                 let upright = Quat::from_rotation_x(std::f32::consts::FRAC_PI_2);
-                let turn = Quat::from_rotation_z(it.turn - gone * 0.5) * upright;
+                let turn = it.turn - gone * 0.5;
+                let (hand, turn) = match self.is_back {
+                    true => (HAND.with_x(-HAND.x), std::f32::consts::PI - turn),
+                    false => (HAND, turn),
+                };
                 let place = *camera
-                    * Transform::from_translation(HAND)
-                        .with_rotation(turn)
+                    * Transform::from_translation(hand)
+                        .with_rotation(Quat::from_rotation_z(turn) * upright)
                         .with_scale(it.size);
                 let color = it.color.with_alpha(0.8 * (1.0 - gone));
                 return (it.slot, it.shape, place, Coat::new(color, it.kind));

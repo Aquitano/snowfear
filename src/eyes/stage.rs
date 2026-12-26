@@ -859,6 +859,7 @@ pub(super) fn set_up(
     let (camera, place) = *camera;
     crowd.show_people(&mut copies, &mut hands, place, (&run, &ride), is_watched);
     bursts.muzzle = crowd.muzzle();
+    bursts.is_back = crowd.strikes_back();
     for (slot, shape, at, coat) in bursts.shown(place) {
         let solid = match shape {
             Shape::Shard => &shapes.cube,
