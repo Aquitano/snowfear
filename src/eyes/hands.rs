@@ -656,6 +656,7 @@ impl Sight<'_> {
 }
 
 impl OwnHands {
+    /// Whether the bar goes from the left to the right.
     pub fn strikes_back(&self) -> bool {
         self.swing.is_back
     }

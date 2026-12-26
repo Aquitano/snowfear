@@ -118,7 +118,7 @@ pub fn aim(
     }
     let line = Line {
         from: gaze.eyes,
-        way: gaze.turn() * Vec3::NEG_Z,
+        way: gaze.ahead(),
     };
     let floor = match ground.side(own.player.aboard) {
         Side::Snow => 0.0,

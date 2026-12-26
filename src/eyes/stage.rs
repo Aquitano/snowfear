@@ -920,8 +920,8 @@ pub(super) fn set_up(
     let is_watched = outlook.0.is_some() || gaze.away > 1.2;
     let (camera, place) = *camera;
     crowd.show_people(&mut copies, &mut hands, place, (&run, &ride), is_watched);
-    bursts.muzzle = crowd.muzzle();
-    bursts.is_back = crowd.strikes_back();
+    bursts.muzzle = crowd.own_hands.muzzle;
+    bursts.is_back = crowd.own_hands.strikes_back();
     for (slot, shape, at, coat) in bursts.shown(place) {
         let solid = match shape {
             Shape::Shard => &shapes.cube,

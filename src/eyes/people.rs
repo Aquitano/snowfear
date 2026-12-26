@@ -260,7 +260,7 @@ pub struct Crowd<'w, 's> {
     workshop: Workshop<'w>,
     controls: Res<'w, Controls>,
     all: Local<'s, Bodies>,
-    own_hands: Local<'s, OwnHands>,
+    pub own_hands: Local<'s, OwnHands>,
     strangers: Query<'w, 's, &'static Stranger>,
     falling: Query<'w, 's, &'static Falling>,
     people: Query<
@@ -451,16 +451,6 @@ impl Crowd<'_, '_> {
         if let Some(body) = self.all.body(whose, &mut self.workshop) {
             life.set_up(copies, hands, entity, body, at, coat);
         }
-    }
-
-    /// Where the own gun ends, if there is one in the hands.
-    pub fn muzzle(&self) -> Option<Vec3> {
-        self.own_hands.muzzle
-    }
-
-    /// Whether the own bar goes from the left to the right.
-    pub fn strikes_back(&self) -> bool {
-        self.own_hands.strikes_back()
     }
 
     /// Forgets whoever was not there in this frame. Says whether all the others could be shown.
