@@ -184,6 +184,7 @@ const ALARM_EVERY: f32 = 2.4;
 const ALARM_LASTS: f32 = 26.0;
 const LAMP: Vec3 = Vec3::new(0.86, 1.0, 0.84);
 const ALARM: Vec3 = Vec3::new(1.0, 0.16, 0.08);
+const GUARDIAN_AT: IVec2 = IVec2::new(30, 8);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Door {
@@ -681,6 +682,7 @@ pub fn work(
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     mut effects: ResMut<Effects>,
+    mut banner: ResMut<Banner>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &Pos, &mut Target)>,
@@ -795,7 +797,17 @@ pub fn work(
                 Color::srgb(0.5, 0.8, 1.6),
                 3.2,
             );
+            banner.warn(
+                "The reactor wakes",
+                "A guardian is loose. Kill it and take the core home.",
+            );
             say.write(Say::new("It gets cold. They feel it too."));
+            let health = Stranger::most_health(Breed::Driver) * (1.0 + 0.15 * run.level as f32);
+            let mut guardian = new_stranger(Breed::Driver, false)
+                .hunt_at_once()
+                .facility_guardian();
+            guardian.set_health(health);
+            spawn_stranger(&mut commands, &art, tile_of(GUARDIAN_AT), 0.0, guardian).insert(AtStop);
         }
         Works::Case => {
             let is_near = at.tile.distance(pos.tile) < 2.6;

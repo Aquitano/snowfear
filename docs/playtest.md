@@ -9,8 +9,9 @@ These notes give away the whole prototype. Play one round first.
 3. The bag keeps its things aboard. Holding E on the crate beside the side door empties it piece by piece. What is in it can also go straight into the stove or a blueprint, and is used before the stores. Q opens BUILD, with only what one puts up with one's own hands: workbench, stool, table, and what one has found. Q with the pointer on such a thing lifts it to put it somewhere else. E on a station opens the page of that station with only its own recipes, and E or a click there lays the thing out on it. Holding E throws the pieces in. The workbench comes first, then the first gun.
 4. All doors in the train stand open. Behind the first car it is colder than outside. One runs in for a crate of coal, or to fill the radiator on the far wall, and back to the stove. Once a radiator is full the ice breaks, the car thaws and hands over its prize, and from then on it eats a part of the fire until it is switched off at the board beside the stove. See "The four cars". What stands in it is yours then: carry it with Q, turn it with R, or break it up with the bar.
 5. You pick one of two stops at the route table. On the ride you keep the fire going, shut the window that the wind throws open, and decide how far to open the regulator. Holding E on the route table under way rests until the stop, eight times as fast. It ends by itself when the fire has 8 s left, and with anything that happens.
-6. On the third ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then a strip at the top shows how close it is. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose.
-7. It has three cars. On the last one stands the driver. Whoever kills him has won the round.
+6. On the third ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then a strip at the top shows how close it is. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Once it is alongside, full fire still gets away only when everybody is aboard the home train. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose. This is an optional jackpot fight: drive at full fire to escape, or risk the meeting for the chest.
+7. It has three cars. On the last one stands the driver. Killing him does not end the round, but the golden chest may hold the best gun or part you do not have yet. It can meet you again later.
+8. After three stops, a third route can lead to the Nuclear facility. Take the core from the pit and its guardian wakes. Kill the guardian to win the round and bring the Organ gun home for everybody. The facility is the deliberate end; the other train is the repeatable risk and reward.
 
 Whoever dies or wins drives the other train in the next round, with the same face and the last gun. Each win makes that train stronger.
 
@@ -171,7 +172,7 @@ After the third stop something always gets in, and later about one time in three
 
 ## The station
 
-From the fourth stop on the page of routes has a third way, once in a round, drawn in by hand: Object 9. It stays there until somebody takes it.
+From the fourth stop on the page of routes has a third way, once in a round, drawn in by hand: the Nuclear facility. It stays there until somebody takes it.
 
 1. The gate has no wheel. The man who took it off lies in the hut beside the platform, and his trail leads back to the gate.
 2. Inside it is warm, 1 to 13 warmth a second, the deeper the more. A counter ticks, and faster near the core.

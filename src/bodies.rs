@@ -20,9 +20,9 @@ use crate::{
     loot::{Chance, drop_loot},
     player::direction_index,
     rival::OnRival,
-    run::{Ending, Loot, Run},
+    run::{Ending, Journey, Loot, Run},
     sound::{Cue, CueAt},
-    stops::AtStop,
+    stops::{AtStop, Stop},
     strangers::{BLACK_BLOOD, Breed, EMBERS, Stranger},
     traces::Treads,
     view::Glow,
@@ -83,8 +83,10 @@ pub fn begin_to_fall(
     let breed = other.breed;
     let is_big = is_big(breed);
     run.tally.kills += 1;
-    if breed == Breed::Driver {
-        run.ending.get_or_insert(Ending::TookTheSeat);
+    if other.is_facility_guardian() && run.journey == Journey::Docked(Stop::Station) {
+        // The facility's guardian leaves the best gun behind for the whole crew.
+        run.finish_recipe(crate::learn::Recipe::Organ);
+        run.ending.get_or_insert(Ending::TookTheCore);
     }
     bleed_out(
         commands,

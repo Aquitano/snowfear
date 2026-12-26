@@ -28,7 +28,7 @@ impl Legacy {
     pub const LENGTH: usize = 2 + 4 * 4;
 
     pub fn after(run: &Run) -> Self {
-        let has_won = run.ending == Some(Ending::TookTheSeat);
+        let has_won = run.ending == Some(Ending::TookTheCore);
         Self {
             rounds: run.legacy.rounds + 1,
             line: run.legacy.line + u32::from(has_won),
@@ -183,7 +183,7 @@ mod tests {
             (lost.rounds, lost.line, lost.skin),
             (1, 0, Some(Skin::Miner))
         );
-        run.ending = Some(Ending::TookTheSeat);
+        run.ending = Some(Ending::TookTheCore);
         assert_eq!(Legacy::after(&run).line, 1);
     }
 }

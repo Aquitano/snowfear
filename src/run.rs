@@ -111,8 +111,8 @@ pub enum Ending {
     CarriedOff,
     /// Outside when the train drove off, or on a car that somebody cut loose.
     LeftBehind,
-    /// The one who drove it is dead.
-    TookTheSeat,
+    /// The guardian at the nuclear facility is dead.
+    TookTheCore,
     /// Ended from the pause page.
     GaveUp,
 }
