@@ -396,6 +396,10 @@ mod properties {
                 // Vary how far the shot travels beyond the corner.
                 let outside = corner + (corner - inside) * reach;
                 prop_assert_eq!(ground.is_clear(inside, outside), ground.is_clear(outside, inside));
+                // Symmetry alone would also let a door that blocks every shot pass.
+                let inward = Vec2::Y * if edge == 0 { 0.001 } else { -0.001 };
+                prop_assert!(ground.is_clear(inside + inward, outside + inward));
+                prop_assert!(!ground.is_clear(inside - inward, outside - inward));
             }
         }
     }

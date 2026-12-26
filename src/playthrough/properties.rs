@@ -23,7 +23,9 @@ mod quick {
             run.vent();
             prop_assert_eq!(run.fire.pressure, 0.0);
             prop_assert_eq!(run.is_burning(), before > 0.0);
-            prop_assert!(run.fire.fuel <= before, "{} became {}", before, run.fire.fuel);
+            // Venting costs five seconds, but the last second is protected.
+            let expected = before.min((before - 5.0).max(1.0));
+            prop_assert_eq!(run.fire.fuel, expected);
         }
 
         #[test]
@@ -199,8 +201,8 @@ fn take_one(bag: &mut u32, stores: &mut u32) -> bool {
     true
 }
 
-// Use the amounts in docs/playtest.md, independently of the game's fuel and
-// capacity functions. Whole seconds keep the expected result exact.
+// Model the basic stove independently of the game's fuel and capacity
+// functions. Whole seconds keep the expected result exact.
 fn check_stove(mut crew: Vec<Thrower>, mut coal: u32, mut wood: u32, fuel: u8) -> TestCaseResult {
     let mut game = round(crew.len());
     let mut run = game.run();
@@ -386,6 +388,9 @@ fn finishing_one_plan_cannot_make_its_replacement_for_free() {
     game.sit(0);
     let flares = |game: &mut Game| game.run().people().map(|person| person.flares).sum::<u32>();
     let before = flares(&mut game);
+    let run = game.run();
+    let refund = Recipe::Edge.cost();
+    let stores_after_refund = (run.wood + refund.wood, run.scrap + refund.scrap);
     game.take_row(
         Page::Station(Kind::Workbench),
         Entry::Wish(Wish::Make(Recipe::Flares)),
@@ -396,7 +401,9 @@ fn finishing_one_plan_cannot_make_its_replacement_for_free() {
         before,
         "the flares cost pieces of their own"
     );
-    let job = game.run().job(Kind::Workbench).unwrap();
+    let run = game.run();
+    assert_eq!((run.wood, run.scrap), stores_after_refund);
+    let job = run.job(Kind::Workbench).unwrap();
     assert_eq!(job.recipe, Recipe::Flares);
     assert_eq!(job.paid, Cost::default());
 }
