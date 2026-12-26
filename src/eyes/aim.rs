@@ -47,6 +47,12 @@ impl Line {
         (enters <= leaves && leaves > 0.0).then_some(enters.max(0.0))
     }
 
+    /// The same for something that is meant from right beside it too. Says whether it is only that.
+    fn finds(&self, min: Vec3, max: Vec3) -> Option<(bool, f32)> {
+        let on_it = self.meets(min, max).map(|along| (false, along));
+        on_it.or_else(|| Some((true, self.meets(min - BESIDE, max + BESIDE)?)))
+    }
+
     /// Where it comes down to a height.
     fn lands(&self, height: f32) -> Option<f32> {
         let along = (height - self.from.y) / self.way.y;
@@ -121,12 +127,13 @@ pub fn aim(
         .filter_map(|(entity, sprite, .., pos, _)| {
             let (low, high) = stage.bounds_of(sprite)?;
             let at = in_space(pos.tile, pos.height);
-            let along = line.meets(at + low - BESIDE, at + high + BESIDE)?;
-            Some((along, entity, pos))
+            let (is_beside, along) = line.finds(at + low, at + high)?;
+            Some((is_beside, along, entity, pos))
         })
-        .min_by(|a, b| a.0.total_cmp(&b.0));
+        // The switches hang so close to each other that one of them always is beside the next.
+        .min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
     let open = open_aim(&line, floor);
-    if let Some((along, entity, pos)) = near
+    if let Some((_, along, entity, pos)) = near
         && along < (open - line.from).length() + 0.6
     {
         // On the flat picture something else may be in front of it, so this looks for a place where it is
