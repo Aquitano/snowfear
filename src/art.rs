@@ -48,7 +48,7 @@ use palette::*;
 use raster::{Model, Ramp, blend, clouds, ground, mix, noise, tone};
 pub use spots::PLANTS;
 pub use tunnel::{HALF as TUNNEL_HALF, PIECE as TUNNEL_PIECE};
-pub use wilds::{CONTAINER_HALF, WIRE_PIECES};
+pub use wilds::{BANKS, CONTAINER_HALF, WIRE_PIECES};
 
 /// Every picture the game can show.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -96,6 +96,11 @@ pub enum Look {
     Mast,
     /// The wires over one piece of the way from a mast to the next.
     Wires(u8),
+    /// Where the land around a stop ends for people.
+    Bank {
+        along_x: bool,
+        kind: u8,
+    },
     Drift {
         large: bool,
     },
@@ -775,6 +780,9 @@ fn all_models() -> Vec<(Look, Model)> {
     }));
     models
         .extend(MainPart::ALL.map(|part| (Look::HeatingMain(part), district::heating_main(part))));
+    models.extend((0..BANKS).flat_map(|kind| {
+        [false, true].map(|along_x| (Look::Bank { along_x, kind }, wilds::bank(along_x, kind)))
+    }));
     models.extend((0..10).map(|digit| (Look::Digit(digit), district::digit(digit))));
     models.extend(stops::HOOK_RAILS.map(|tiles| (Look::HookRail(tiles), halts::hook_rail(tiles))));
     models.extend([
