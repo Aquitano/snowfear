@@ -417,6 +417,11 @@ fn take_up(
         What::Lifted(id) => Placing::lift(run, id),
         _ => Some(Placing::new(what)),
     };
+    if player.placing.is_none() {
+        say.write(Say::new("Someone else is moving it."));
+        cues.write(by(Cue::MenuRefuse));
+        return;
+    }
     cues.write(by(Cue::PickUp));
 }
 

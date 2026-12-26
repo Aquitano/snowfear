@@ -323,7 +323,10 @@ pub fn try_out(
                 }
                 run.depart(stop);
                 run.journey = Journey::leg(stop, ARRIVING);
-                if !player.aboard {
+                for (mut player, mut pos) in &mut players {
+                    if player.aboard {
+                        continue;
+                    }
                     if let Some(placing) = player.placing.take() {
                         put_back(&mut run, placing);
                     }

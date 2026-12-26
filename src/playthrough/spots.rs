@@ -366,6 +366,7 @@ fn each_prize_is_at_its_stop_once() {
         game.fetch_the_prize();
         assert!(has_it(&mut game), "{stop:?}");
         // The second time there is only a little scrap in it.
+        game.put(Vec2::new(2.0, 5.5), FLOOR, true);
         game.run().journey = Journey::leg(stop, 9.0);
         game.0.world_mut().resource_mut::<Ground>().stop = None;
         game.wait_until(20.0, |game| game.run().is_docked());

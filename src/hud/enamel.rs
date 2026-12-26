@@ -53,7 +53,7 @@ impl Plate {
     }
 
     /// The colour at a pixel and how solid it is, 0 to 255.
-    fn pixel(self, at: IVec2, size: IVec2) -> (u32, u8) {
+    fn pixel(self, at: IVec2, size: IVec2, stains: f32) -> (u32, u8) {
         let from_end = size - 1 - at;
         let edge = at.min_element().min(from_end.min_element());
         let cut_corner = at.min(from_end).element_sum() == 0;
@@ -62,7 +62,6 @@ impl Plate {
         }
         let upper = at.min_element() <= from_end.min_element();
         let point = at.as_vec2();
-        let stains = clouds(point.x * 0.11 + size.x as f32, point.y * 0.17);
         // Most pixels lie inside, and nobody asks there.
         let is_chipped = |hold: f32| {
             let flakes = clouds(point.x * 0.31 + size.x as f32 * 1.7, point.y * 0.33);
@@ -158,15 +157,22 @@ impl Plate {
     /// middle takes up the rest.
     fn draw(self, screen: UVec2, zoom: f32) -> Image {
         let size = (screen.as_vec2() / zoom).ceil().as_ivec2();
-        let small = size.as_uvec2();
-        let small = draw(small, |at| self.pixel(at, size))
-            .data
-            .unwrap_or_default();
+        let (from, step) = (Vec2::new(size.x as f32, 0.0), Vec2::new(0.11, 0.17));
+        let stains = raster::cloud_field(size.as_uvec2(), from, step);
+        let small = draw(size.as_uvec2(), |at| {
+            self.pixel(at, size, stains[(at.y * size.x + at.x) as usize])
+        });
+        let small = small.data.unwrap_or_default();
         let (small, _) = small.as_chunks::<4>();
-        let columns = stretched(screen.x, size.x, zoom);
+        // Along a side without a seam the graphics card enlarges the pixels just the same.
+        let is_even =
+            (size.as_vec2() * zoom).cmpeq(screen.as_vec2()) & BVec2::splat(zoom % 1.0 == 0.0);
+        let screen = UVec2::select(is_even, size.as_uvec2(), screen);
+        let zoom = Vec2::select(is_even, Vec2::ONE, Vec2::splat(zoom));
+        let columns = stretched(screen.x, size.x, zoom.x);
         let mut pixels = Vec::with_capacity((screen.x * screen.y * 4) as usize);
         let mut last = None;
-        for row in stretched(screen.y, size.y, zoom) {
+        for row in stretched(screen.y, size.y, zoom.y) {
             // On a large screen a page has millions of pixels, and most rows are like the one above.
             if last == Some(row) {
                 pixels.extend_from_within(pixels.len() - columns.len() * 4..);
@@ -290,6 +296,20 @@ pub fn arrow(way: IVec2) -> Image {
 
 pub const MARKER_SIZE: UVec2 = UVec2::new(11, 8);
 
+pub const LANDING_SIZE: UVec2 = UVec2::new(21, 11);
+
+/// A hollow diamond on the floor, edged in iron so it also shows on snow.
+pub fn landing() -> Image {
+    draw(LANDING_SIZE, |at| {
+        let d = (at - LANDING_SIZE.as_ivec2() / 2).abs();
+        match d.x + 2 * d.y {
+            7 | 8 => (tone(&LAMPLIGHT, 3.0), 255),
+            5..=10 => (IRON[0], 220),
+            _ => (0, 0),
+        }
+    })
+}
+
 /// An arrow that points down.
 pub fn marker() -> Image {
     draw(MARKER_SIZE, |at| {
@@ -311,7 +331,30 @@ mod tests {
     fn a_plate_keeps_its_pixels_and_puts_the_seam_in_the_middle() {
         // Three pixels of the screen for each, and one that is left over.
         assert_eq!(stretched(10, 4, 3.0), [0, 0, 0, 1, 1, 2, 2, 3, 3, 3]);
-        let image = Plate::Page.draw(UVec2::new(100, 70), 3.0);
-        assert_eq!(image.data.unwrap().len(), 100 * 70 * 4);
+        // A side of 99 has no seam, so it stays small.
+        for (screen, drawn) in [
+            (UVec2::new(99, 69), UVec2::new(33, 23)),
+            (UVec2::new(99, 70), UVec2::new(33, 70)),
+            (UVec2::new(100, 70), UVec2::new(100, 70)),
+        ] {
+            assert_eq!(Plate::Page.draw(screen, 3.0).size(), drawn);
+        }
+    }
+
+    #[test]
+    fn a_field_of_clouds_is_the_same_as_each_cloud() {
+        let (size, from, step) = (
+            UVec2::new(60, 40),
+            Vec2::new(60.0, 0.0),
+            Vec2::new(0.11, 0.17),
+        );
+        for (index, cloud) in raster::cloud_field(size, from, step)
+            .into_iter()
+            .enumerate()
+        {
+            let at = UVec2::new(index as u32 % size.x, index as u32 / size.x);
+            let place = from + at.as_vec2() * step;
+            assert_eq!(cloud, clouds(place.x, place.y), "{at}");
+        }
     }
 }

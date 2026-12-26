@@ -14,6 +14,7 @@ use crate::{
 #[derive(Component)]
 pub enum Down {
     Page,
+    Title,
     Line,
     Groove,
     Bar,
@@ -35,7 +36,7 @@ pub fn spawn_down(commands: &mut Commands, font: &Font) {
     commands
         .spawn((Down::Page, placed(page)))
         .with_children(|page| {
-            page.spawn(lettering(font, "YOU ARE DOWN", 3.0, REFUSED));
+            page.spawn((Down::Title, lettering(font, "", 3.0, REFUSED)));
             page.spawn((
                 Down::Line,
                 BackgroundColor(SHADE),
@@ -75,6 +76,7 @@ pub fn show_down(
 ) {
     let lies = |who: usize| run.person(who).is_some_and(|it| it.fallen.is_some());
     let is_down = lies(own.player.who) && run.ending.is_none();
+    let is_gone = run.is_gone(own.player.who);
     // Whoever lies there too is no help.
     let helper = own
         .others
@@ -93,9 +95,23 @@ pub fn show_down(
                     node.width = width;
                 }
             }
+            Down::Title => {
+                let Some(mut text) = text else { continue };
+                put(
+                    &mut text,
+                    match is_gone {
+                        true => "YOU ARE DEAD",
+                        false => "YOU ARE DOWN",
+                    }
+                    .into(),
+                );
+            }
             Down::Line => {
                 let Some(mut text) = text else { continue };
                 let line = match helper {
+                    _ if is_gone => {
+                        "Your bag is gone. You keep your guns. You are back once it is safe.".into()
+                    }
                     _ if own.pulled > 0.0 => "Hold on".into(),
                     Some((away, who)) => format!(
                         "The {} can pull you up. {:.0} steps away",

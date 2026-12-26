@@ -9,9 +9,11 @@ use crate::{
     iso::Pos,
     party::Party,
     player::Player,
+    run::Run,
 };
 
-/// How things stood for them after the last step.
+/// How things stood for them after the last step. Whoever has been left behind looks on at somebody
+/// else.
 #[derive(Resource, Default)]
 pub struct Own {
     pub player: Player,
@@ -28,6 +30,7 @@ pub struct Own {
 
 pub fn look_after_own(
     party: Res<Party>,
+    run: Res<Run>,
     players: Query<(&Player, &Pos, &Exposure, &Target)>,
     ground: Res<Ground>,
     mut own: ResMut<Own>,
@@ -41,15 +44,28 @@ pub fn look_after_own(
         .filter(|(.., target)| target.action == Some(Action::Mate(party.me)))
         .map(|(.., target)| target.held)
         .fold(0.0, f32::max);
+    // Rather at somebody who stands than at somebody who lies there.
+    let watched = others()
+        .filter(|(it, ..)| run.is_gone(party.me) && !run.is_gone(it.who))
+        .min_by_key(|(it, ..)| {
+            let lies = run.person(it.who).is_some_and(|it| it.fallen.is_some());
+            (lies, it.who)
+        });
     let mut others: Vec<_> = others().map(|(it, pos, ..)| (it.who, *pos)).collect();
     others.sort_by_key(|(who, _)| *who);
-    *own = Own {
+    let mut now = Own {
         player: player.clone(),
         tile: pos.tile,
         exposure: exposure.clone(),
         target: target.clone(),
-        on_deck: ground.side(player.aboard) == Side::Deck,
+        on_deck: false,
         others,
         pulled,
     };
+    if let Some((watched, pos, ..)) = watched {
+        (now.player.aboard, now.player.stride) = (watched.aboard, watched.stride);
+        (now.tile, now.exposure, now.target) = (pos.tile, default(), default());
+    }
+    now.on_deck = ground.side(now.player.aboard) == Side::Deck;
+    *own = now;
 }

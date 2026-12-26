@@ -514,9 +514,12 @@ pub fn smooth_noise(x: f32, y: f32) -> f32 {
     blend(x, y, noise)
 }
 
+fn ease(t: f32) -> f32 {
+    t * t * (3.0 - 2.0 * t)
+}
+
 /// Mixes the values at the four grid points around a position.
 pub fn blend(x: f32, y: f32, value: impl Fn(i32, i32) -> f32) -> f32 {
-    let ease = |t: f32| t * t * (3.0 - 2.0 * t);
     let (column, row) = (x.floor(), y.floor());
     let (right, down) = (ease(x - column), ease(y - row));
     let (column, row) = (column as i32, row as i32);
@@ -525,16 +528,54 @@ pub fn blend(x: f32, y: f32, value: impl Fn(i32, i32) -> f32) -> f32 {
     upper.lerp(lower, down)
 }
 
+/// Scale, place and weight of each layer of the clouds.
+const CLOUDS: [(f32, Vec2, f32); 3] = [
+    (1.0, Vec2::ZERO, 0.55),
+    (2.1, Vec2::new(17.0, 5.0), 0.3),
+    (4.3, Vec2::new(41.0, 23.0), 0.15),
+];
+
 /// Three layers of smooth noise, between 0 and 1.
 pub fn clouds(x: f32, y: f32) -> f32 {
-    smooth_noise(x, y) * 0.55
-        + smooth_noise(x * 2.1 + 17.0, y * 2.1 + 5.0) * 0.3
-        + smooth_noise(x * 4.3 + 41.0, y * 4.3 + 23.0) * 0.15
+    let layers = CLOUDS.into_iter().map(|(scale, place, weight)| {
+        let at = Vec2::new(x, y) * scale + place;
+        smooth_noise(at.x, at.y) * weight
+    });
+    layers.sum()
+}
+
+/// The same for each pixel of a picture, row by row, at a quarter of the cost. Nothing may be negative.
+pub fn cloud_field(size: UVec2, from: Vec2, step: Vec2) -> Vec<f32> {
+    let width = size.x as usize;
+    let mut field = vec![0.0; width * size.y as usize];
+    for (scale, place, weight) in CLOUDS {
+        let along = |index: usize, axis: usize| {
+            let at = (index as f32 * step[axis] + from[axis]) * scale + place[axis];
+            (at as i32, ease(at.fract()))
+        };
+        let columns: Vec<_> = (0..width).map(|x| along(x, 0)).collect();
+        let across = |row| -> Vec<f32> {
+            let mixed = |&(column, right)| noise(column, row).lerp(noise(column + 1, row), right);
+            columns.iter().map(mixed).collect()
+        };
+        // Several rows of pixels lie between the same two rows of the grid.
+        let (mut above, mut upper, mut lower) = (-1, vec![], vec![]);
+        for (y, line) in field.chunks_mut(width.max(1)).enumerate() {
+            let (row, down) = along(y, 1);
+            if row != above {
+                (above, upper, lower) = (row, across(row), across(row + 1));
+            }
+            for ((value, upper), lower) in line.iter_mut().zip(&upper).zip(&lower) {
+                *value += upper.lerp(*lower, down) * weight;
+            }
+        }
+    }
+    field
 }
 
 /// The colour at a level between 0 and 4, in thirds of a step so that few colours are in use.
 pub fn tone(ramp: &Ramp, level: f32) -> u32 {
-    let level = (level.clamp(0.0, 4.0) * 3.0).round() / 3.0;
+    let level = whole(level.clamp(0.0, 4.0) * 3.0) as f32 / 3.0;
     let index = (level as usize).min(3);
     mix(ramp[index], ramp[index + 1], level - index as f32)
 }
@@ -542,10 +583,13 @@ pub fn tone(ramp: &Ramp, level: f32) -> u32 {
 pub fn mix(from: u32, to: u32, share: f32) -> u32 {
     let (from, to) = (from.to_be_bytes(), to.to_be_bytes());
     u32::from_be_bytes(std::array::from_fn(|channel| {
-        (from[channel] as f32)
-            .lerp(to[channel] as f32, share)
-            .round() as u8
+        whole((from[channel] as f32).lerp(to[channel] as f32, share))
     }))
+}
+
+/// Rounds what is not negative. `round` is a slow call on most computers.
+fn whole(value: f32) -> u8 {
+    (value + 0.5) as u8
 }
 
 /// The digits as 3 by 5 blocks, read from the top left.
