@@ -76,6 +76,45 @@ pub struct Glow {
     pub halo: Option<Halo>,
 }
 
+impl Glow {
+    /// Steady, at the entity itself, and without a halo.
+    pub const fn new(color: Vec3, radius: f32, power: f32) -> Self {
+        Self {
+            color,
+            radius,
+            power,
+            flicker: 0.0,
+            lift: 0.0,
+            in_train: false,
+            halo: None,
+        }
+    }
+
+    pub const fn flickers(self, flicker: f32) -> Self {
+        Self { flicker, ..self }
+    }
+
+    pub const fn lifted(self, lift: f32) -> Self {
+        Self { lift, ..self }
+    }
+
+    pub const fn in_train(self) -> Self {
+        Self {
+            in_train: true,
+            ..self
+        }
+    }
+
+    pub const fn halo(self, radius: f32, power: f32, lift: f32) -> Self {
+        let halo = Some(Halo {
+            radius,
+            power,
+            lift,
+        });
+        Self { halo, ..self }
+    }
+}
+
 #[derive(Clone, Copy)]
 pub struct Halo {
     pub radius: f32,
@@ -84,7 +123,7 @@ pub struct Halo {
     pub lift: f32,
 }
 
-#[derive(Resource)]
+#[derive(Resource, Default)]
 pub struct Mood {
     pub sky: Sky,
     /// Light without a source in roofed places.
@@ -108,25 +147,6 @@ pub struct Mood {
     pub push: Vec2,
     /// The edge of the picture is red on this side, y up. The length says how far, up to 1.
     pub blow: Vec2,
-}
-
-impl Default for Mood {
-    fn default() -> Self {
-        Self {
-            sky: Sky::default(),
-            indoors: Vec3::ZERO,
-            tunnel: 0.0,
-            roofed: 0.0,
-            lamps: [0.0; CARS],
-            cold: 0.0,
-            lifeless: 0.0,
-            revival: 0.0,
-            fade: 1.0,
-            shake: 0.0,
-            push: Vec2::ZERO,
-            blow: Vec2::ZERO,
-        }
-    }
 }
 
 /// Where the camera looks, in tiles.

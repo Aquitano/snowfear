@@ -428,10 +428,7 @@ impl Game {
         let mut players = world.query_filtered::<(&mut Player, &mut Pos), Allow<Away>>();
         for (index, (mut player, mut pos)) in players.iter_mut(world).enumerate() {
             player.aboard = false;
-            *pos = Pos {
-                tile: places[index * 3 % places.len()],
-                height: 0.0,
-            };
+            *pos = Pos::at(places[index * 3 % places.len()], 0.0);
         }
         let breeds = [Breed::Walker, Breed::Crawler, Breed::Shooter, Breed::Brute];
         let mut spawned = 0;

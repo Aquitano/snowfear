@@ -14,7 +14,7 @@ use crate::{
     haunt::{Disguise, Haunt, Intruder},
     interact::Action,
     intro::{EngineLamp, Opening},
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, visible_if},
     journey::Motion,
     lamps::{Soft, ThroughWindows},
     loot::{Rich, RichKind, loot_look},
@@ -29,7 +29,7 @@ use crate::{
         CARS, CRATES, Compartment, Cost, DOOR_Y, FIXTURES, Kind, Place, TRAIN_WIDTH, WINDOWS,
         car_at, car_start,
     },
-    view::{Glow, Halo, Outlook},
+    view::{Glow, Outlook},
 };
 
 /// When a part of the train is drawn.
@@ -37,6 +37,12 @@ use crate::{
 pub struct Shown {
     pub car: usize,
     pub when: When,
+}
+
+impl Shown {
+    pub fn new(car: usize, when: When) -> Self {
+        Self { car, when }
+    }
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -111,27 +117,16 @@ const COLD_LAMP_COLOR: Vec3 = Vec3::new(0.66, 0.88, 1.0);
 pub fn spawn_train(commands: &mut Commands, art: &Art) {
     commands.spawn((
         crate::InRun,
-        Shown {
-            car: 0,
-            when: When::Always,
-        },
+        Shown::new(0, When::Always),
         Pos::new(0.0, 0.0, 0.0),
         Layer::Train,
         Nudge(-30.0),
         art.sprite(Look::Engine { plough: false }),
     ));
-    let lamp = |radius, power, halo| Glow {
-        color: COLD_LAMP_COLOR,
-        radius,
-        power,
-        flicker: 0.02,
-        lift: 0.0,
-        in_train: false,
-        halo: Some(Halo {
-            radius: halo,
-            power: 0.9,
-            lift: 0.0,
-        }),
+    let lamp = |radius, power, halo| {
+        Glow::new(COLD_LAMP_COLOR, radius, power)
+            .flickers(0.02)
+            .halo(halo, 0.9, 0.0)
     };
     commands.spawn((
         crate::InRun,
@@ -167,10 +162,7 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
     for fixture in FIXTURES {
         let mut entity = commands.spawn((
             crate::InRun,
-            Shown {
-                car: fixture.car,
-                when: When::Inside,
-            },
+            Shown::new(fixture.car, When::Inside),
             fixture.at,
             Layer::Train,
             // Whoever leans on the wall is in front of what hangs there.
@@ -207,10 +199,7 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
             crate::InRun,
             Panel::default(),
             Action::Panelling,
-            Shown {
-                car,
-                when: When::Inside,
-            },
+            Shown::new(car, When::Inside),
             Pos::new(0.05, start + y, FLOOR),
             Layer::Train,
             Nudge(-14.0),
@@ -224,7 +213,7 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         commands
             .spawn((
                 crate::InRun,
-                Shown { car, when },
+                Shown::new(car, when),
                 pos,
                 layer,
                 Nudge(nudge),
@@ -273,48 +262,29 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
     let rest = Pos::new(2.0, start + 4.6, FLOOR);
     commands.spawn((
         crate::InRun,
-        Shown {
-            car,
-            when: When::Inside,
-        },
+        Shown::new(car, When::Inside),
         Hangs(rest.tile),
         rest,
         Layer::Train,
         Nudge(0.6),
         art.sprite(Look::HangingLamp),
-        Glow {
-            color,
-            radius: 170.0,
-            power: 1.15,
-            flicker: 0.03,
-            lift: HANGING_LAMP,
-            in_train: true,
-            halo: Some(Halo {
-                radius: 16.0,
-                power: 0.35,
-                lift: HANGING_LAMP,
-            }),
-        },
+        Glow::new(color, 170.0, 1.15)
+            .flickers(0.03)
+            .lifted(HANGING_LAMP)
+            .in_train()
+            .halo(16.0, 0.35, HANGING_LAMP),
     ));
     commands.spawn((
         crate::InRun,
-        Shown {
-            car,
-            when: When::InUse,
-        },
+        Shown::new(car, When::InUse),
         ThroughWindows,
         rest,
         Layer::Train,
         Visibility::default(),
-        Glow {
-            color,
-            radius: 230.0,
-            power: 1.5,
-            flicker: 0.03,
-            lift: 88.0,
-            in_train: true,
-            halo: None,
-        },
+        Glow::new(color, 230.0, 1.5)
+            .flickers(0.03)
+            .lifted(88.0)
+            .in_train(),
     ));
 }
 
@@ -331,15 +301,7 @@ fn spawn_spills(commands: &mut Commands, car: usize) {
             Layer::Train,
             Visibility::default(),
             Soft,
-            Glow {
-                color: LAMP_COLOR,
-                radius: 118.0,
-                power: 0.0,
-                flicker: 0.04,
-                lift: 0.0,
-                in_train: false,
-                halo: None,
-            },
+            Glow::new(LAMP_COLOR, 118.0, 0.0).flickers(0.04),
         ));
     }
 }
@@ -419,19 +381,10 @@ fn spawn_prize(commands: &mut Commands, art: &Art, car: Compartment) {
         Layer::Train,
         Nudge(0.4),
         art.sprite(loot_look(loot)),
-        Glow {
-            color: tint,
-            radius: 96.0,
-            power: 1.5,
-            flicker: 0.06,
-            lift: 16.0,
-            in_train: false,
-            halo: Some(Halo {
-                radius: 22.0,
-                power: 0.5,
-                lift: 10.0,
-            }),
-        },
+        Glow::new(tint, 96.0, 1.5)
+            .flickers(0.06)
+            .lifted(16.0)
+            .halo(22.0, 0.5, 10.0),
     ));
     // The rest of the car only just shows.
     commands.spawn((
@@ -441,25 +394,16 @@ fn spawn_prize(commands: &mut Commands, art: &Art, car: Compartment) {
         Layer::Train,
         Visibility::default(),
         Soft,
-        Glow {
-            color: tint.lerp(COLD_LAMP_COLOR, 0.6),
-            radius: 190.0,
-            power: 0.75,
-            flicker: 0.03,
-            lift: 34.0,
-            in_train: false,
-            halo: None,
-        },
+        Glow::new(tint.lerp(COLD_LAMP_COLOR, 0.6), 190.0, 0.75)
+            .flickers(0.03)
+            .lifted(34.0),
     ));
     if car == Compartment::Foundry {
         let (sprite, anchor) = art.rimed(FROZEN, RIME);
         commands.spawn((
             crate::InRun,
             shown,
-            Pos {
-                tile: FROZEN_GUEST,
-                height: FLOOR,
-            },
+            Pos::at(FROZEN_GUEST, FLOOR),
             Layer::Train,
             sprite,
             anchor,
@@ -467,10 +411,7 @@ fn spawn_prize(commands: &mut Commands, art: &Art, car: Compartment) {
         commands.spawn((
             crate::InRun,
             shown,
-            Pos {
-                tile: FROZEN_GUEST + Vec2::splat(0.3),
-                height: FLOOR,
-            },
+            Pos::at(FROZEN_GUEST + Vec2::splat(0.3), FLOOR),
             Layer::Train,
             Nudge(0.2),
             art.sprite(Look::IceMound),
@@ -486,10 +427,7 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
     for lit in [false, true] {
         commands.spawn((
             crate::InRun,
-            Shown {
-                car,
-                when: When::ClosedFromOutside { lit },
-            },
+            Shown::new(car, When::ClosedFromOutside { lit }),
             origin,
             Layer::TrainFront,
             Nudge(5.0),
@@ -503,27 +441,16 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
     ] {
         commands.spawn((
             crate::InRun,
-            Shown {
-                car,
-                when: When::ClosedFromOutside { lit: true },
-            },
+            Shown::new(car, When::ClosedFromOutside { lit: true }),
             Pos::new(4.6, start + y, 0.0),
             Layer::Train,
             Visibility::default(),
             Soft,
-            Glow {
-                color: COLD_LAMP_COLOR,
-                radius,
-                power,
-                flicker: 0.03,
-                lift,
-                in_train: true,
-                halo: Some(Halo {
-                    radius: halo_radius,
-                    power: 0.55,
-                    lift,
-                }),
-            },
+            Glow::new(COLD_LAMP_COLOR, radius, power)
+                .flickers(0.03)
+                .lifted(lift)
+                .in_train()
+                .halo(halo_radius, 0.55, lift),
         ));
     }
     if car == 0 {
@@ -531,27 +458,15 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
         commands.spawn((
             crate::InRun,
             PipeMouth,
-            Shown {
-                car,
-                when: When::ClosedFromOutside { lit: true },
-            },
+            Shown::new(car, When::ClosedFromOutside { lit: true }),
             Pos::new(STOVE_PIPE.tile.x, STOVE_PIPE.tile.y, 0.0),
             Layer::Train,
             Visibility::default(),
             Soft,
-            Glow {
-                color: Vec3::new(1.0, 0.42, 0.16),
-                radius: 60.0,
-                power: 0.0,
-                flicker: 0.12,
-                lift,
-                in_train: false,
-                halo: Some(Halo {
-                    radius: 18.0,
-                    power: 0.0,
-                    lift,
-                }),
-            },
+            Glow::new(Vec3::new(1.0, 0.42, 0.16), 60.0, 0.0)
+                .flickers(0.12)
+                .lifted(lift)
+                .halo(18.0, 0.0, lift),
         ));
     }
 }
@@ -575,11 +490,7 @@ pub fn show_parts(
             When::InsideThisCarOrBehind => inside && car >= shown.car,
             When::Always => true,
         };
-        visibility.set_if_neq(if visible {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
+        visibility.set_if_neq(visible_if(visible));
     }
 }
 
@@ -692,10 +603,7 @@ fn put_up(commands: &mut Commands, art: &Art, run: &Run, ground: &Ground, fit: F
             commands.spawn((
                 crate::InRun,
                 Fitted(fit),
-                Shown {
-                    car,
-                    when: When::Inside,
-                },
+                Shown::new(car, When::Inside),
                 Action::UnderIce,
                 place.pos(kind),
                 Layer::Train,
@@ -712,10 +620,7 @@ fn put_up(commands: &mut Commands, art: &Art, run: &Run, ground: &Ground, fit: F
             commands.spawn((
                 crate::InRun,
                 Fitted(fit),
-                Shown {
-                    car,
-                    when: When::Inside,
-                },
+                Shown::new(car, When::Inside),
                 Rich {
                     kind: RichKind::Crate,
                     left: 1.0,
@@ -723,10 +628,7 @@ fn put_up(commands: &mut Commands, art: &Art, run: &Run, ground: &Ground, fit: F
                     yields: yields.to_vec(),
                     cell: Some(cell),
                 },
-                Pos {
-                    tile: cell.as_vec2() + 0.5,
-                    height: FLOOR,
-                },
+                Pos::at(cell.as_vec2() + 0.5, FLOOR),
                 Layer::Train,
                 art.sprite(Look::CoalCrate),
                 Rimes {
@@ -749,10 +651,7 @@ fn fill_the_radiator(commands: &mut Commands, art: &Art, run: &Run, car: Compart
     commands.spawn((
         crate::InRun,
         Fitted(fit),
-        Shown {
-            car: car.car(),
-            when: When::Inside,
-        },
+        Shown::new(car.car(), When::Inside),
         Unfinished(Socket::Radiator),
         car.radiator(),
         Layer::Train,
@@ -760,15 +659,13 @@ fn fill_the_radiator(commands: &mut Commands, art: &Art, run: &Run, car: Compart
         done,
         anchor,
         Soft,
-        Glow {
-            color: Vec3::new(1.0, 0.45, 0.18),
-            radius: 70.0 + 50.0 * share,
-            power: 0.3 + 1.1 * share,
-            flicker: 0.12,
-            lift: 10.0,
-            in_train: false,
-            halo: None,
-        },
+        Glow::new(
+            Vec3::new(1.0, 0.45, 0.18),
+            70.0 + 50.0 * share,
+            0.3 + 1.1 * share,
+        )
+        .flickers(0.12)
+        .lifted(10.0),
     ));
 }
 
@@ -792,10 +689,7 @@ fn lay_on_the_bench(
         height: FLOOR + 23.0,
         ..table.place.pos(bench)
     };
-    let shown = Shown {
-        car: table.car(),
-        when: When::Inside,
-    };
+    let shown = Shown::new(table.car(), When::Inside);
     let share = share_paid(run, Socket::Job(bench));
     let (mut drawn, anchor) = art.sprite(Look::Plan(planned));
     drawn.color = BLUEPRINT;
@@ -855,10 +749,7 @@ fn stand(
 ) {
     let kind = thing.kind;
     let pos = place.pos(kind);
-    let shown = Shown {
-        car: place.car(kind),
-        when: When::Inside,
-    };
+    let shown = Shown::new(place.car(kind), When::Inside);
     let nudge = leans(kind, place);
     if !thing.is_built() {
         let plan = Look::Plan(Planned::Thing(kind));
@@ -923,28 +814,19 @@ fn stand(
         });
     }
     if kind == Kind::Lantern {
-        entity.insert(Glow {
-            color: LAMP_COLOR,
-            radius: 110.0,
-            power: 0.55,
-            flicker: if fake { 0.0 } else { 0.15 },
-            lift: 6.0,
-            in_train: true,
-            halo: None,
-        });
+        entity.insert(
+            Glow::new(LAMP_COLOR, 110.0, 0.55)
+                .flickers(if fake { 0.0 } else { 0.15 })
+                .lifted(6.0)
+                .in_train(),
+        );
     }
     if kind == Kind::Watchdog {
         entity.insert((
             Soft,
-            Glow {
-                color: Vec3::new(0.4, 0.9, 1.0),
-                radius: 46.0,
-                power: 0.6,
-                flicker: 0.1,
-                lift: 20.0,
-                in_train: false,
-                halo: None,
-            },
+            Glow::new(Vec3::new(0.4, 0.9, 1.0), 46.0, 0.6)
+                .flickers(0.1)
+                .lifted(20.0),
         ));
     }
     if is_frozen {
@@ -956,15 +838,9 @@ fn stand(
             Layer::Train,
             Visibility::default(),
             Soft,
-            Glow {
-                color: Vec3::new(0.3, 0.7, 1.0),
-                radius: 70.0,
-                power: 0.7,
-                flicker: 0.05,
-                lift: 8.0,
-                in_train: false,
-                halo: None,
-            },
+            Glow::new(Vec3::new(0.3, 0.7, 1.0), 70.0, 0.7)
+                .flickers(0.05)
+                .lifted(8.0),
         ));
     }
     if kind == Kind::Forge {
@@ -979,19 +855,10 @@ fn stand(
             },
             Layer::Train,
             Visibility::default(),
-            Glow {
-                color: Vec3::new(1.0, 0.42, 0.16),
-                radius: 170.0,
-                power: 0.0,
-                flicker: 0.16,
-                lift: 16.0,
-                in_train: false,
-                halo: Some(Halo {
-                    radius: 40.0,
-                    power: 0.2,
-                    lift: 16.0,
-                }),
-            },
+            Glow::new(Vec3::new(1.0, 0.42, 0.16), 170.0, 0.0)
+                .flickers(0.16)
+                .lifted(16.0)
+                .halo(40.0, 0.2, 16.0),
         ));
     }
     if kind == Kind::Stove {
@@ -1009,23 +876,18 @@ fn stand(
             Layer::Train,
             Visibility::default(),
             Embers,
-            Glow {
-                color: if is_wrong {
+            Glow::new(
+                if is_wrong {
                     Vec3::new(0.35, 1.0, 0.55)
                 } else {
                     Vec3::new(1.0, 0.42, 0.16)
                 },
-                radius: 150.0,
-                power: 0.85,
-                flicker: if is_wrong { 0.7 } else { 0.2 },
-                lift: 13.0,
-                in_train: false,
-                halo: Some(Halo {
-                    radius: 34.0,
-                    power: if is_wrong { 0.5 } else { 0.22 },
-                    lift: 13.0,
-                }),
-            },
+                150.0,
+                0.85,
+            )
+            .flickers(if is_wrong { 0.7 } else { 0.2 })
+            .lifted(13.0)
+            .halo(34.0, if is_wrong { 0.5 } else { 0.22 }, 13.0),
         ));
     }
 }
@@ -1037,10 +899,7 @@ pub struct ForgeFire(usize);
 /// From the side door to the place where they stop, and a puddle there.
 fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: IVec2, fit: Fit) {
     let end = cell.as_vec2() + 0.5;
-    let shown = Shown {
-        car: car_at(end.y),
-        when: When::Inside,
-    };
+    let shown = Shown::new(car_at(end.y), When::Inside);
     let mut at = Vec2::new(TRAIN_WIDTH - 0.4, DOOR_Y + 0.5);
     let mut left_foot = false;
     for _ in 0..80 {
@@ -1060,10 +919,7 @@ fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: I
                     car: car_at(tile.y),
                     ..shown
                 },
-                Pos {
-                    tile,
-                    height: FLOOR + 0.5,
-                },
+                Pos::at(tile, FLOOR + 0.5),
                 Layer::Train,
                 Nudge(-8.0),
                 sprite,
@@ -1082,10 +938,7 @@ fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: I
         Fitted(fit),
         shown,
         Action::Hollow,
-        Pos {
-            tile: end,
-            height: FLOOR + 0.5,
-        },
+        Pos::at(end, FLOOR + 0.5),
         Layer::Train,
         Nudge(-7.0),
         puddle,
@@ -1173,10 +1026,6 @@ pub fn glow_with_the_fire(
             halo.power = aim * if is_white { 0.7 } else { 0.3 };
         }
         // Without a fire there are no sparks either.
-        visibility.set_if_neq(if run.is_burning() || is_calling {
-            Visibility::Inherited
-        } else {
-            Visibility::Hidden
-        });
+        visibility.set_if_neq(visible_if(run.is_burning() || is_calling));
     }
 }

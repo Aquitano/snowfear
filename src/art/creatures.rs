@@ -36,9 +36,10 @@ pub enum Guise {
     Driver,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Act {
+    #[default]
     Idle,
     Walk,
     Waiting,

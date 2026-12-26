@@ -11,7 +11,7 @@ use crate::{
     },
     effects::Particle,
     fire::Notch,
-    iso::{Layer, Nudge, Pos},
+    iso::{Layer, Nudge, Pos, visible_if},
     journey::{Motion, TUNNEL_LENGTH},
     relief::shape_haze,
     room::{Shown, When},
@@ -572,11 +572,7 @@ pub fn pass_by(
         if pos.tile.y > BEHIND {
             pos.tile.y += AHEAD - BEHIND;
         }
-        visibility.set_if_neq(if is_buried(pos.tile.y) {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        });
+        visibility.set_if_neq(visible_if(!is_buried(pos.tile.y)));
     }
     let plot = plots.single().ok();
     for (entity, thing, mut pos, mut visibility) in &mut passing {
@@ -598,11 +594,7 @@ pub fn pass_by(
                     Room::Train => (-16.0..plot.length + 20.0).contains(&from_start),
                 }
             });
-        visibility.set_if_neq(if gives_way {
-            Visibility::Hidden
-        } else {
-            Visibility::Inherited
-        });
+        visibility.set_if_neq(visible_if(!gives_way));
     }
     if let Journey::Leg { to, .. } = run.journey {
         country.lead_to(to.land(), motion.odometer);
@@ -740,10 +732,7 @@ pub fn smoke(
         puff(CHIMNEY, Layer::Train, 1.0);
         let pipe = puff(STOVE_PIPE, Layer::TrainFront, 0.9);
         // From inside, the side of the car with the pipe is cut away.
-        let shown = Shown {
-            car: 0,
-            when: When::ClosedFromOutside { lit: true },
-        };
+        let shown = Shown::new(0, When::ClosedFromOutside { lit: true });
         commands.entity(pipe).insert((shown, Visibility::Hidden));
     }
     for (particle, smoke, mut sprite, mut transform, tag) in &mut puffs {

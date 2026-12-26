@@ -32,7 +32,7 @@ use crate::{
     haunt::Haunt,
     interact::{Action, REACH, placing_prompts, prompts},
     intro::Opening,
-    iso::{Pos, project},
+    iso::{Pos, project, visible_if},
     journey::{Motion, arrives_in},
     menu::{Menu, MenuKind},
     own::Own,
@@ -1529,10 +1529,7 @@ pub fn show_gains(
     }
     let is_playing = *screen.get() == Screen::Playing;
     *shown = shown.filter(|(_, age)| *age < LASTS && is_playing);
-    visibility.set_if_neq(match *shown {
-        Some(_) => Visibility::Inherited,
-        None => Visibility::Hidden,
-    });
+    visibility.set_if_neq(visible_if(shown.is_some()));
     let Some((from, age)) = *shown else {
         return;
     };
@@ -1573,11 +1570,7 @@ pub fn point_out(
     >,
 ) {
     let half = window.size() / ui_scale.0 / 2.0;
-    let on_screen = |tile, height| on_screen(Pos { tile, height }, &window, &ui_scale, &camera);
-    let is_visible = |visible: bool| match visible {
-        true => Visibility::Inherited,
-        false => Visibility::Hidden,
-    };
+    let on_screen = |tile, height| on_screen(Pos::at(tile, height), &window, &ui_scale, &camera);
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
 
     let (mut transform, mut visibility, node, mut text, mut color) = need.into_inner();
@@ -1591,7 +1584,7 @@ pub fn point_out(
         Some((placing.refused?.to_owned(), at, REFUSED))
     });
     let wanted = refused.or_else(needs).filter(|_| is_playing);
-    visibility.set_if_neq(is_visible(wanted.is_some()));
+    visibility.set_if_neq(visible_if(wanted.is_some()));
     if let Some((line, at, tint)) = wanted {
         put(&mut text, line);
         color.set_if_neq(TextColor(tint));
@@ -1620,7 +1613,7 @@ pub fn point_out(
         })
         // The first coal comes before anything else, so its place is shown from anywhere.
         .filter(|(_, at)| run.awaits_first_coal() || at.tile.distance(own.tile) > REACH);
-    visibility.set_if_neq(is_visible(place.is_some()));
+    visibility.set_if_neq(visible_if(place.is_some()));
     let Some((action, at)) = place else {
         return;
     };

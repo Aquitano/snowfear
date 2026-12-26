@@ -97,10 +97,7 @@ pub fn begin_to_fall(
     effects.jolt(if is_big { 6.0 } else { 4.0 });
     effects.freeze(if is_big { 8 } else { 3 });
     if is_big {
-        cues.write(CueAt {
-            cue: Cue::Roars,
-            tile: at.tile,
-        });
+        cues.write(Cue::Roars.at(at.tile));
     }
     let seconds = match breed.creature() {
         Some(who) => creatures.seconds(who, Act::Die),
@@ -236,10 +233,7 @@ fn burst(
     flash(commands, at, EMBERS, 110.0, 1.3, 0.1);
     effects.jolt(if is_big { 9.0 } else { 4.0 });
     effects.freeze(if is_big { 4 } else { 2 });
-    cues.write(CueAt {
-        cue: Cue::StrangerFalls,
-        tile: at.tile,
-    });
+    cues.write(Cue::StrangerFalls.at(at.tile));
     for piece in 0..if is_big { 9 } else { 4 } {
         let way = Vec2::from_angle(chance.0.f32() * std::f32::consts::TAU);
         let rise = 70.0 + 80.0 * chance.0.f32();

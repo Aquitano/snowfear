@@ -19,7 +19,7 @@ use crate::{
     run::{Journey, Loot, Run},
     sound::{Cue, CueAt},
     strangers::{Breed, INSIDE_THE_DOOR, new_stranger, spawn_stranger},
-    view::{Glow, Halo},
+    view::Glow,
 };
 
 /// Tiles after which the walls look the same again, and after which it comes by again.
@@ -142,16 +142,10 @@ pub fn go_round(
     throat.y += motion.moved;
     let at = |throat: &Throat| Vec2::new(STANDS_AT[throat.step.min(4)], throat.y);
     if before < here && throat.y >= here {
-        cues.write(CueAt {
-            cue: Cue::LampPasses,
-            tile: at(&throat),
-        });
+        cues.write(Cue::LampPasses.at(at(&throat)));
         if throat.step + 1 == STANDS_AT.len() {
             // It reaches for the door.
-            cues.write(CueAt {
-                cue: Cue::Knocks,
-                tile: at(&throat),
-            });
+            cues.write(Cue::Knocks.at(at(&throat)));
             effects.jolt(3.0);
         }
         if throat.step == 1 && !throat.has_been_by {
@@ -197,10 +191,7 @@ pub fn go_round(
             effects.flicker = 1.6;
             effects.jolt(7.0);
             say.write(Say::new("The lamp is out. The side door was open."));
-            cues.write(CueAt {
-                cue: Cue::DoorGives,
-                tile: INSIDE_THE_DOOR,
-            });
+            cues.write(Cue::DoorGives.at(INSIDE_THE_DOOR));
             let double = new_stranger(Breed::Double, true);
             spawn_stranger(&mut commands, &art, INSIDE_THE_DOOR, FLOOR, double);
             return;
@@ -225,11 +216,8 @@ pub fn show_the_lamp(
     let tile = Vec2::new(STANDS_AT[throat.step.min(4)], throat.y);
     let looks_at = (Vec2::new(2.0, 7.0) - tile).normalize_or(Vec2::NEG_X);
     let facing = direction_index(looks_at);
-    let body = Pos { tile, height: 0.0 };
-    let lamp = Pos {
-        tile: tile + looks_at * 0.3 + Vec2::Y * 0.35,
-        height: 13.0,
-    };
+    let body = Pos::at(tile, 0.0);
+    let lamp = Pos::at(tile + looks_at * 0.3 + Vec2::Y * 0.35, 13.0);
     for (_, mut pos, stance) in &mut bearers {
         *pos = if stance.is_some() { body } else { lamp };
         if let Some(mut stance) = stance {
@@ -257,19 +245,10 @@ pub fn show_the_lamp(
         Nudge(0.8),
         art.sprite(Look::Lantern),
         Soft,
-        Glow {
-            color: LAMP,
-            radius: 110.0,
-            power: 1.2,
-            flicker: 0.1,
-            lift: 6.0,
-            in_train: false,
-            halo: Some(Halo {
-                radius: 13.0,
-                power: 0.5,
-                lift: 6.0,
-            }),
-        },
+        Glow::new(LAMP, 110.0, 1.2)
+            .flickers(0.1)
+            .lifted(6.0)
+            .halo(13.0, 0.5, 6.0),
     ));
 }
 

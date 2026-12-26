@@ -17,7 +17,7 @@ use crate::{
     sound::{By, Cue, CueAt, by},
     stops::AtStop,
     train::TRAIN_WIDTH,
-    view::{Glow, Halo},
+    view::Glow,
 };
 
 #[derive(Component)]
@@ -46,19 +46,10 @@ const FLIES_FOR: f32 = 0.45;
 const FARTHEST: f32 = 6.5;
 
 pub fn glow() -> Glow {
-    Glow {
-        color: Vec3::new(1.0, 0.2, 0.22),
-        radius: 190.0,
-        power: 1.7,
-        flicker: 0.25,
-        lift: 6.0,
-        in_train: false,
-        halo: Some(Halo {
-            radius: 60.0,
-            power: 0.5,
-            lift: 4.0,
-        }),
-    }
+    Glow::new(Vec3::new(1.0, 0.2, 0.22), 190.0, 1.7)
+        .flickers(0.25)
+        .lifted(6.0)
+        .halo(60.0, 0.5, 4.0)
 }
 
 pub fn throw_flare(
@@ -137,10 +128,7 @@ pub fn light_flare(
             reach: 2.5,
             per_second: 3.0,
         },
-        Pos {
-            tile,
-            height: side.floor(),
-        },
+        Pos::at(tile, side.floor()),
         side.layer(),
         art.sprite(Look::FlareStick),
         glow(),
@@ -165,12 +153,10 @@ pub fn burn_flares(
     for (entity, mut flare, mut pos) in &mut thrown {
         flare.at += dt / FLIES_FOR;
         let share = flare.at.min(1.0);
-        *pos = Pos {
-            tile: flare.from.lerp(flare.to, share),
-            height: flare.side.floor()
-                + 18.0 * (1.0 - share)
-                + (share * std::f32::consts::PI).sin() * 30.0,
-        };
+        *pos = Pos::at(
+            flare.from.lerp(flare.to, share),
+            flare.side.floor() + 18.0 * (1.0 - share) + (share * std::f32::consts::PI).sin() * 30.0,
+        );
         if share < 1.0 {
             continue;
         }
@@ -179,10 +165,7 @@ pub fn burn_flares(
         let sparks = Color::srgb(1.6, 0.5, 0.4);
         spray(&mut commands, &art, *pos, Layer::NearSide, sparks, 16);
         effects.jolt(1.5);
-        cues.write(CueAt {
-            cue: Cue::Lands,
-            tile: flare.to,
-        });
+        cues.write(Cue::Lands.at(flare.to));
     }
     for (entity, mut flare, mut glow) in &mut flares {
         flare.left -= dt;

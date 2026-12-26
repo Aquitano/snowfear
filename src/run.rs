@@ -77,6 +77,13 @@ pub enum Journey {
     Docked(Stop),
 }
 
+impl Journey {
+    /// On the way there, with so many seconds to go.
+    pub fn leg(to: Stop, left: f32) -> Self {
+        Self::Leg { to, left }
+    }
+}
+
 /// A stop that can be chosen now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Fork {
@@ -682,6 +689,14 @@ impl Run {
             seat.person = Some(before);
         }
         self.turn = who;
+    }
+
+    /// Does something as if it was this player's turn.
+    pub fn on_turn_of(&mut self, who: usize, does: impl FnOnce(&mut Self)) {
+        let turn = self.turn;
+        self.turn_to(who);
+        does(self);
+        self.turn_to(turn);
     }
 
     /// Does the same for everybody who plays.

@@ -401,10 +401,7 @@ pub fn swing(
             gravity: 0.0,
             left: 0.09,
         },
-        Pos {
-            tile: from + facing * 0.3,
-            height: pos.height + 14.0,
-        },
+        Pos::at(from + facing * 0.3, pos.height + 14.0),
         side.layer(),
         Nudge(1.2),
         art.sprite(Look::Slash(direction_index(facing))),
@@ -459,7 +456,7 @@ pub fn swing(
         spray(
             &mut commands,
             &art,
-            Pos { tile, height },
+            Pos::at(tile, height),
             side.layer(),
             SPARKS,
             6,
@@ -744,10 +741,7 @@ pub fn shoot(
             left: 1.6,
         },
         crate::effects::Settles(pos.height),
-        Pos {
-            tile: pos.tile,
-            height: pos.height + MUZZLE,
-        },
+        Pos::at(pos.tile, pos.height + MUZZLE),
         Layer::NearSide,
         Nudge(1.0),
     ));
@@ -843,10 +837,7 @@ pub fn fly_bullets(
                         true => Some(Cue::Hit),
                         false => is_heard.then_some(Cue::Flesh),
                     };
-                    cues_there.write_batch(cue.map(|cue| CueAt {
-                        cue,
-                        tile: there.tile,
-                    }));
+                    cues_there.write_batch(cue.map(|cue| cue.at(there.tile)));
                     if bullet.is_hot {
                         other.burns = 3.0;
                     }
@@ -881,10 +872,7 @@ pub fn fly_bullets(
                 spray(&mut commands, &art, there, Layer::NearSide, SPARKS, 4);
                 if *quiet == 0.0 {
                     *quiet = RINGS_EVERY;
-                    cues_there.write(CueAt {
-                        cue: Cue::HitsIron,
-                        tile: bullet.at,
-                    });
+                    cues_there.write(Cue::HitsIron.at(bullet.at));
                 }
             }
         }
@@ -955,10 +943,7 @@ pub fn keep_watch(
         if run.rounds == 0 {
             if !*is_told {
                 *is_told = true;
-                cues.write(CueAt {
-                    cue: Cue::Clicks,
-                    tile: dog.tile,
-                });
+                cues.write(Cue::Clicks.at(dog.tile));
                 say.write(Say::new("The watchdog has no rounds left."));
             }
             continue;
@@ -991,10 +976,7 @@ pub fn keep_watch(
             1.2,
             0.05,
         );
-        cues.write(CueAt {
-            cue: Cue::Shot(Gun::Nailer),
-            tile: dog.tile,
-        });
+        cues.write(Cue::Shot(Gun::Nailer).at(dog.tile));
     }
     *wait = if has_shot { 0.45 } else { 0.15 };
 }

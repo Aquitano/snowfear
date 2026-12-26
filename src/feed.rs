@@ -242,14 +242,8 @@ pub fn feed(
         &art,
         Flying {
             loot,
-            from: Pos {
-                tile: pos.tile + player.facing * 0.3,
-                height: pos.height + 18.0,
-            },
-            to: Pos {
-                tile: to,
-                height: floor + height,
-            },
+            from: Pos::at(pos.tile + player.facing * 0.3, pos.height + 18.0),
+            to: Pos::at(to, floor + height),
             at: 0.0,
             seconds: 0.17,
             lands: Lands::In(mouth),
@@ -343,10 +337,10 @@ pub fn fly(
             Lands::InTheStores { .. } => 9.0,
         };
         let arc = (share * std::f32::consts::PI).sin() * high;
-        *pos = Pos {
-            tile: piece.from.tile.lerp(piece.to.tile, share),
-            height: piece.from.height.lerp(piece.to.height, share) + arc,
-        };
+        *pos = Pos::at(
+            piece.from.tile.lerp(piece.to.tile, share),
+            piece.from.height.lerp(piece.to.height, share) + arc,
+        );
         if share < 1.0 {
             continue;
         }

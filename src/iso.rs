@@ -29,6 +29,10 @@ impl Pos {
             height,
         }
     }
+
+    pub const fn at(tile: Vec2, height: f32) -> Self {
+        Self { tile, height }
+    }
 }
 
 /// An order that is the same on every computer. The one in which a query gives its entities is not: it
@@ -89,6 +93,14 @@ pub fn drawn_tile(transform: &Transform, pos: &Pos, lift: f32) -> Vec2 {
         transform.translation.truncate(),
         pos.height.max(0.0).round() + lift,
     )
+}
+
+pub fn visible_if(is_seen: bool) -> Visibility {
+    if is_seen {
+        Visibility::Inherited
+    } else {
+        Visibility::Hidden
+    }
 }
 
 /// Turns a screen direction (x right, y up) into the tile direction that moves the same way.

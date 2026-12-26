@@ -104,7 +104,7 @@ pub fn has_room(cell: IVec2, is_open: impl Fn(IVec2) -> bool) -> bool {
 }
 
 pub fn kindle(commands: &mut Commands, art: &Art, run: &Run, tile: Vec2) {
-    let at = Pos { tile, height: 0.0 };
+    let at = Pos::at(tile, 0.0);
     commands.spawn((
         crate::InRun,
         AtStop,
@@ -150,10 +150,7 @@ pub fn kindle(commands: &mut Commands, art: &Art, run: &Run, tile: Vec2) {
             }
             let (in_run, mut sprite, anchor) = speck(art, color, 1.0);
             sprite.custom_size = Some(Vec2::new(wide as f32, 2.0));
-            let at = Pos {
-                tile,
-                height: 4.0 + 2.0 * row as f32,
-            };
+            let at = Pos::at(tile, 4.0 + 2.0 * row as f32);
             let part = (in_run, AtStop, OfTheFire, at, Layer::NearSide);
             commands.spawn((part, Nudge(nudge), sprite, anchor));
         }
@@ -173,10 +170,7 @@ pub fn kindle(commands: &mut Commands, art: &Art, run: &Run, tile: Vec2) {
         OfTheFire,
         Familiar,
         stance,
-        Pos {
-            tile: beside,
-            height: 0.0,
-        },
+        Pos::at(beside, 0.0),
         Layer::NearSide,
         art.sprite(Look::Dot),
     ));
@@ -267,10 +261,7 @@ pub fn put_out(
         chunks(&mut commands, &art, *at, Layer::NearSide, ice, 10);
         effects.jolt(6.0);
         effects.freeze(3);
-        cues.write(CueAt {
-            cue: Cue::ColdFireBreaks,
-            tile: at.tile,
-        });
+        cues.write(Cue::ColdFireBreaks.at(at.tile));
         say.write(Say::new("The flame breaks like glass."));
         let pieces = [vec![Loot::Coal; COAL], vec![Loot::Ember; EMBERS]].concat();
         for loot in pieces {
@@ -278,8 +269,7 @@ pub fn put_out(
             drop_loot(&mut commands, &art, &mut chance, loot, at.tile, side);
         }
         let other = new_stranger(Breed::Double, false).hunt_at_once().stare(1.2);
-        let entity = spawn_stranger(&mut commands, &art, sat_there, 0.0, other);
-        commands.entity(entity).insert(AtStop);
+        spawn_stranger(&mut commands, &art, sat_there, 0.0, other).insert(AtStop);
     }
 }
 

@@ -96,9 +96,9 @@ fn fall_off(
     if is_burnt {
         other.burns = 2.5;
     }
-    let entity = spawn_stranger(commands, art, tile, pos.height, other);
+    let mut other = spawn_stranger(commands, art, tile, pos.height, other);
     if !player.aboard && run.is_docked() {
-        commands.entity(entity).insert(AtStop);
+        other.insert(AtStop);
     }
     spray(commands, art, pos, layer, BLACK_BLOOD, 16);
     let side = ground.side(player.aboard);
@@ -200,10 +200,7 @@ pub fn ride(
             to: Vec2::new(8.0, 7.0),
             alpha: 0.7,
         };
-        let at = Pos {
-            tile: pos.tile - player.facing * 0.25 + aside,
-            height: pos.height + 20.0,
-        };
+        let at = Pos::at(pos.tile - player.facing * 0.25 + aside, pos.height + 20.0);
         let rises = Particle {
             drift: aside,
             rise: 34.0,

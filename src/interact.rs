@@ -731,10 +731,10 @@ pub fn use_target(
             cues.write(by(Cue::Stamps));
             effects.jolt(3.5);
             let brass = Color::srgb(1.0, 0.8, 0.35);
-            let at = Pos {
-                tile: run_tile(&run, target.thing.unwrap_or_default()),
-                height: FLOOR + 6.0,
-            };
+            let at = Pos::at(
+                run_tile(&run, target.thing.unwrap_or_default()),
+                FLOOR + 6.0,
+            );
             spray(&mut commands, &art, at, Layer::Train, brass, 12);
             gains.write(Gain {
                 line: format!("+{made} rounds"),
@@ -823,10 +823,7 @@ pub fn work_at_the_boiler(
     effects.jolt(4.0);
     cues.write(by(Cue::BoilerVents));
     say.write(Say::new("The steam is out. The boiler holds."));
-    let valve = Pos {
-        tile: target.at,
-        height: FLOOR + 14.0,
-    };
+    let valve = Pos::at(target.at, FLOOR + 14.0);
     steam(
         &mut commands,
         &art,

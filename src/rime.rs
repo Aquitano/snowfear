@@ -79,10 +79,7 @@ pub fn grow(
     if !is_on_the_floor {
         return;
     }
-    let shown = Shown {
-        car: car_at(middle.y),
-        when: When::Inside,
-    };
+    let shown = Shown::new(car_at(middle.y), When::Inside);
     let (long, short) = (4.0 - 2.0 * share, 1.0 + (growth.grown % 2) as f32);
     for size in [Vec2::new(long, short), Vec2::new(short, long * 0.7)] {
         let (in_run, mut sprite, anchor) = speck(&art, Color::srgb(0.72, 0.93, 1.25), 1.0);
@@ -91,10 +88,7 @@ pub fn grow(
             in_run,
             Crystal,
             shown,
-            Pos {
-                tile,
-                height: FLOOR + 0.5,
-            },
+            Pos::at(tile, FLOOR + 0.5),
             Layer::Train,
             Nudge(-8.0),
             Visibility::Hidden,
@@ -123,10 +117,7 @@ pub fn tick(
                 "The pipes are hot. Something in here takes the warmth.",
             ));
         }
-        cues.write(CueAt {
-            cue: Cue::Ticks,
-            tile: pos.tile,
-        });
+        cues.write(Cue::Ticks.at(pos.tile));
     }
 }
 
@@ -173,10 +164,7 @@ pub fn stir(
                         left: 0.9,
                     },
                     Settles(FLOOR),
-                    Pos {
-                        tile: anywhere,
-                        height: FLOOR + 46.0,
-                    },
+                    Pos::at(anywhere, FLOOR + 46.0),
                     Layer::Train,
                     Nudge(0.4),
                 ));
@@ -200,10 +188,7 @@ pub fn stir(
                 left: 2.4,
             },
             Settles(FLOOR),
-            Pos {
-                tile: anywhere,
-                height: FLOOR + 12.0 + 26.0 * uneven(0.732),
-            },
+            Pos::at(anywhere, FLOOR + 12.0 + 26.0 * uneven(0.732)),
             Layer::Train,
             Nudge(0.4),
         ));

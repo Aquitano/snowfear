@@ -326,7 +326,7 @@ impl Game {
         let mut players = world.query::<(&mut Player, &mut Pos)>();
         let (mut player, mut pos) = players.single_mut(world).unwrap();
         player.aboard = aboard;
-        *pos = Pos { tile, height };
+        *pos = Pos::at(tile, height);
     }
 
     fn is_in_control(&mut self) -> bool {
@@ -366,10 +366,7 @@ impl Game {
         run.trips = 8;
         run.rival = Rival::new(run.legacy).resting();
         run.fire = Fire::burning(90.0);
-        run.journey = Journey::Leg {
-            to: stop,
-            left: 12.0,
-        };
+        run.journey = Journey::leg(stop, 12.0);
         game.wait_until(30.0, |game| game.run().is_docked());
         game
     }
@@ -833,10 +830,7 @@ fn a_fire_that_lies_only_warms_the_needle_and_breaks_when_it_is_struck() {
     game.run().tries.wants_fire = true;
     game.run().trips = 8;
     game.run().depart(Stop::Yard);
-    game.run().journey = Journey::Leg {
-        to: Stop::Yard,
-        left: 14.0,
-    };
+    game.run().journey = Journey::leg(Stop::Yard, 14.0);
     game.wait_until(40.0, |game| {
         game.run().fire.fuel = 50.0;
         game.run().is_docked()
@@ -1257,10 +1251,7 @@ fn an_open_window_eats_the_fire_until_somebody_shuts_it() {
     run.rival = Rival::new(run.legacy);
     run.fire.fuel = 50.0;
     // Too late for a tunnel and for what waits in it.
-    run.journey = Journey::Leg {
-        to: Stop::Post,
-        left: 27.0,
-    };
+    run.journey = Journey::leg(Stop::Post, 27.0);
     let is_open = |game: &mut Game| game.run().is_draughty;
     game.wait_until(10.0, is_open);
     assert!(is_open(&mut game));
@@ -1301,10 +1292,7 @@ fn a_window_does_not_fly_open_because_of_the_last_round() {
     let mut run = game.run();
     run.rival = Rival::new(run.legacy).resting();
     run.fire = Fire::burning(90.0);
-    run.journey = Journey::Leg {
-        to: Stop::Post,
-        left: 26.0,
-    };
+    run.journey = Journey::leg(Stop::Post, 26.0);
     game.wait(0.1);
     game.run().ending = Some(Ending::Frozen);
     game.wait_until(8.0, |game| game.screen() == Screen::Over);
@@ -1627,7 +1615,7 @@ impl Game {
         let world = self.0.world_mut();
         let other = new_stranger(breed, aboard).wait();
         let art = Art::blank();
-        let entity = spawn_stranger(&mut world.commands(), &art, tile, height, other);
+        let entity = spawn_stranger(&mut world.commands(), &art, tile, height, other).id();
         world.flush();
         entity
     }
@@ -3317,10 +3305,7 @@ fn what_the_cars_eat() {
             run.rng = fastrand::Rng::with_seed(trips.into());
             run.trips = trips;
             run.fire = Fire::burning(90.0);
-            run.journey = Journey::Leg {
-                to: stop,
-                left: 12.0,
-            };
+            run.journey = Journey::leg(stop, 12.0);
             game.wait_until(30.0, |game| game.run().is_docked());
             let world = game.0.world_mut();
             let mut heaps = world.query::<(&Rich, &Pos)>();

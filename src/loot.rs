@@ -192,10 +192,7 @@ pub fn drop_loot(
             comes: false,
             shine: rng.f32() * 6.0,
         },
-        Pos {
-            tile,
-            height: floor + 8.0,
-        },
+        Pos::at(tile, floor + 8.0),
         side.layer(),
         Nudge(0.2),
         art.sprite(loot_look(loot)),
@@ -214,15 +211,7 @@ pub fn drop_loot(
     if let Some((color, radius, power)) = glow {
         drop.insert((
             crate::lamps::Soft,
-            Glow {
-                color,
-                radius,
-                power,
-                flicker: 0.2,
-                lift: 6.0,
-                in_train: false,
-                halo: None,
-            },
+            Glow::new(color, radius, power).flickers(0.2).lifted(6.0),
         ));
     }
 }
@@ -241,7 +230,7 @@ pub fn lay_down(commands: &mut Commands, art: &Art, loot: Loot, tile: Vec2) {
             comes: false,
             shine: 0.0,
         },
-        Pos { tile, height: 0.0 },
+        Pos::at(tile, 0.0),
         Side::Snow.layer(),
         Nudge(0.2),
         art.sprite(loot_look(loot)),
@@ -494,13 +483,10 @@ fn take(
     pitch: f32,
 ) {
     match loot {
-        Loot::Coal | Loot::Wood | Loot::Scrap if !aboard => {
-            run.me.bag.push(loot);
-            cues.write(By(Cue::Bagged(Stuff::of(loot)), pitch));
-        }
         Loot::Coal | Loot::Wood | Loot::Scrap => {
-            if let Some(stock) = run.stock(loot) {
-                *stock += 1;
+            match run.stock(loot) {
+                Some(stock) if aboard => *stock += 1,
+                _ => run.me.bag.push(loot),
             }
             cues.write(By(Cue::Bagged(Stuff::of(loot)), pitch));
         }
@@ -611,14 +597,11 @@ pub fn unload(
         &art,
         Flying {
             loot,
-            from: Pos {
-                tile: pos.tile + player.facing * 0.3 + player.facing.perp() * hand,
-                height: pos.height + 11.0,
-            },
-            to: Pos {
-                tile: target.at + Vec2::new(across, along),
-                height: FLOOR + 11.0,
-            },
+            from: Pos::at(
+                pos.tile + player.facing * 0.3 + player.facing.perp() * hand,
+                pos.height + 11.0,
+            ),
+            to: Pos::at(target.at + Vec2::new(across, along), FLOOR + 11.0),
             at: 0.0,
             seconds: 0.2,
             lands: Lands::InTheStores {

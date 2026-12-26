@@ -17,7 +17,7 @@ use crate::{
     sound::{By, Cue, CueAt, by},
     train::{CAR_PITCH, WINDOWS, car_start},
     turns::Others,
-    view::{Glow, Halo, Mood, Outlook},
+    view::{Glow, Mood, Outlook},
 };
 
 /// Seconds until the front of the other train is beside the stove, and how fast it is.
@@ -187,10 +187,7 @@ pub fn play(
     }
     for (when, horn) in HORNS {
         if passes(when) {
-            cues_there.write(CueAt {
-                cue: horn,
-                tile: Vec2::new(TRACK_X, front(at)),
-            });
+            cues_there.write(horn.at(Vec2::new(TRACK_X, front(at))));
         }
     }
     if passes(SWEEPS_FROM - 0.2) {
@@ -258,18 +255,10 @@ fn spawn_passing(commands: &mut Commands, art: &Art) {
         let number = car as u8 + 1;
         part(car_start(car), Look::ClosedCar { number, lit: true });
     }
-    let lamp = |radius: f32, power: f32| Glow {
-        color: red,
-        radius,
-        power,
-        flicker: 0.05,
-        lift: 0.0,
-        in_train: false,
-        halo: Some(Halo {
-            radius: radius * 0.25,
-            power: 1.2,
-            lift: 0.0,
-        }),
+    let lamp = |radius: f32, power: f32| {
+        Glow::new(red, radius, power)
+            .flickers(0.05)
+            .halo(radius * 0.25, 1.2, 0.0)
     };
     commands.spawn((
         crate::InRun,
@@ -301,10 +290,7 @@ fn spawn_passing(commands: &mut Commands, art: &Art) {
 
 /// Sparks and smoke across the car, all of them the way the wind goes.
 fn tear_the_fire_out(commands: &mut Commands, art: &Art, stove: Pos) {
-    let door = Pos {
-        tile: stove.tile + Vec2::new(0.0, 0.6),
-        height: FLOOR + 10.0,
-    };
+    let door = Pos::at(stove.tile + Vec2::new(0.0, 0.6), FLOOR + 10.0);
     let hot = Color::srgb(1.8, 0.9, 0.3);
     spray(commands, art, door, Layer::Train, hot, 30);
     for index in 0..70 {

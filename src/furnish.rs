@@ -569,10 +569,7 @@ pub fn show_sight(
             commands.spawn((
                 Sight,
                 speck(&art, Color::srgb(0.8, 1.4, 2.2), 2.0),
-                Pos {
-                    tile: dog.tile + way * row,
-                    height: FLOOR + 1.0,
-                },
+                Pos::at(dog.tile + way * row, FLOOR + 1.0),
                 Layer::Train,
                 Nudge(1.0),
             ));

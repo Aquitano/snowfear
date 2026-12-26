@@ -228,15 +228,9 @@ pub fn spawn_face(commands: &mut Commands, art: &Art, creatures: &Creatures, fac
         Nudge(-26.0),
         art.sprite(look),
         Soft,
-        Glow {
-            color: Vec3::new(0.7, 0.85, 1.0),
-            radius: 40.0,
-            power: 1.6,
-            flicker: 0.1,
-            lift: 14.0,
-            in_train: false,
-            halo: None,
-        },
+        Glow::new(Vec3::new(0.7, 0.85, 1.0), 40.0, 1.6)
+            .flickers(0.1)
+            .lifted(14.0),
     ));
 }
 
@@ -320,30 +314,18 @@ pub fn knock(
         face.since_knock = 0.0;
         let tile = Vec2::new(0.0, y);
         if face.knocks <= face.patience {
-            cues_there.write(CueAt {
-                cue: Cue::Knocks,
-                tile,
-            });
+            cues_there.write(Cue::Knocks.at(tile));
             if run.has_bars() {
-                cues_there.write(CueAt {
-                    cue: Cue::HitsIron,
-                    tile,
-                });
+                cues_there.write(Cue::HitsIron.at(tile));
             }
             effects.jolt(1.0);
             continue;
         }
         commands.entity(entity).despawn();
-        cues_there.write(CueAt {
-            cue: Cue::GlassBreaks,
-            tile,
-        });
+        cues_there.write(Cue::GlassBreaks.at(tile));
         effects.jolt(7.0);
         if run.has_bars() {
-            cues_there.write(CueAt {
-                cue: Cue::DoorGives,
-                tile,
-            });
+            cues_there.write(Cue::DoorGives.at(tile));
             let iron = Color::srgb(1.5, 0.9, 0.4);
             spray(&mut commands, &art, at_the_window, Layer::Train, iron, 24);
         }

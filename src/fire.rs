@@ -514,10 +514,7 @@ pub fn steam(
                 to: Vec2::new(40.0, 30.0) * size,
                 alpha: 0.6,
             },
-            Pos {
-                tile: from.tile + Vec2::from_angle(spin) * 0.15,
-                height: from.height + 4.0,
-            },
+            Pos::at(from.tile + Vec2::from_angle(spin) * 0.15, from.height + 4.0),
             layer,
             Nudge(6.0),
             sprite,
@@ -568,10 +565,7 @@ pub fn burn(
                 cues.write(by(Cue::LampsCatch));
             }
             FireNews::GetsWarm => {
-                cues_there.write(CueAt {
-                    cue: Cue::ValveOpens,
-                    tile: stove.tile,
-                });
+                cues_there.write(Cue::ValveOpens.at(stove.tile));
             }
             FireNews::PullsAway => {
                 if matches!(run.journey, Journey::Leg { .. }) {

@@ -218,10 +218,7 @@ pub fn spray(
                 left: 0.7 + (index % 4) as f32 * 0.3,
             },
             Settles(ground),
-            Pos {
-                tile: from.tile,
-                height: from.height + 8.0 + (index % 6) as f32 * 4.0,
-            },
+            Pos::at(from.tile, from.height + 8.0 + (index % 6) as f32 * 4.0),
             layer,
             Nudge(1.0),
         ));
@@ -259,10 +256,7 @@ pub fn chunks(
                 left: 1.1 + (index % 5) as f32 * 0.3,
             },
             Settles(ground),
-            Pos {
-                tile: from.tile,
-                height: from.height + 10.0,
-            },
+            Pos::at(from.tile, from.height + 10.0),
             layer,
             Nudge(1.1),
         ));
@@ -289,10 +283,7 @@ pub fn ring(commands: &mut Commands, art: &Art, from: Pos, layer: Layer, color: 
                 to: Vec2::new(9.0, 6.0),
                 alpha: 0.8,
             },
-            Pos {
-                tile: from.tile + around * 0.4,
-                height: from.height + 2.0,
-            },
+            Pos::at(from.tile + around * 0.4, from.height + 2.0),
             layer,
             Nudge(0.4),
         ));
@@ -326,15 +317,7 @@ pub fn flash(commands: &mut Commands, at: Pos, color: Vec3, radius: f32, power: 
             left: seconds,
         },
         Fades { power, seconds },
-        Glow {
-            color,
-            radius,
-            power,
-            flicker: 0.0,
-            lift: 14.0,
-            in_train: false,
-            halo: None,
-        },
+        Glow::new(color, radius, power).lifted(14.0),
     ));
 }
 

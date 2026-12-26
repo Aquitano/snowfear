@@ -80,10 +80,7 @@ pub fn breathe_out(commands: &mut Commands, art: &Art, pos: Pos, facing: Vec2, l
                 to: Vec2::new(5.0, 4.0),
                 alpha: 0.75,
             },
-            Pos {
-                tile: pos.tile + facing * 0.45 + aside,
-                height: pos.height + MOUTH,
-            },
+            Pos::at(pos.tile + facing * 0.45 + aside, pos.height + MOUTH),
             layer,
             Nudge(0.6),
         ));
@@ -112,10 +109,7 @@ pub fn thaw(
                 left: 1.4,
             },
             Settles(pos.height),
-            Pos {
-                tile: pos.tile + around * 0.2,
-                height: pos.height + height,
-            },
+            Pos::at(pos.tile + around * 0.2, pos.height + height),
             *layer,
             Nudge(0.6),
         ));
@@ -206,10 +200,7 @@ pub fn leave_prints(
             Print {
                 left: PRINT_SECONDS,
             },
-            Pos {
-                tile: pos.tile + side,
-                height: 0.0,
-            },
+            Pos::at(pos.tile + side, 0.0),
             Layer::Ground,
             Nudge(32.0),
             sprite,
@@ -226,10 +217,7 @@ pub fn leave_prints(
                     left: 0.4,
                 },
                 Settles(0.0),
-                Pos {
-                    tile: pos.tile + side,
-                    height: 1.0,
-                },
+                Pos::at(pos.tile + side, 1.0),
                 Layer::NearSide,
             ));
         }
@@ -293,10 +281,7 @@ pub fn throw_sparks(
             continue;
         }
         let drift = Vec2::from_angle(spin * 3.0) * 0.35;
-        let from = Pos {
-            tile: pos.tile + drift * 0.4,
-            height: pos.height + 9.0,
-        };
+        let from = Pos::at(pos.tile + drift * 0.4, pos.height + 9.0);
         let particle = Particle {
             drift,
             rise: 26.0 + spin.cos() * 10.0,

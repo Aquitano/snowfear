@@ -239,7 +239,7 @@ impl Group {
             for (mut player, mut pos) in players.iter_mut(world) {
                 if player.who == who {
                     player.aboard = aboard;
-                    *pos = Pos { tile, height };
+                    *pos = Pos::at(tile, height);
                 }
             }
         });
@@ -531,10 +531,7 @@ fn hurry(
                 run.tries.wants_throat = true;
                 motion.meet_a_tunnel();
                 // The first of the two, whoever sits at this computer.
-                let turn = run.turn();
-                run.turn_to(0);
-                run.saddle();
-                run.turn_to(turn);
+                run.on_turn_of(0, Run::saddle);
             } else {
                 // Every other ride is one with the other train.
                 run.rival.is_called = true;
@@ -978,10 +975,7 @@ fn among(players: usize) -> Group {
 /// Takes the feet away from somebody, on all computers.
 fn let_fall(world: &mut World, who: usize) {
     let mut run = world.resource_mut::<Run>();
-    let turn = run.turn();
-    run.turn_to(who);
-    run.fall(Ending::Frozen);
-    run.turn_to(turn);
+    run.on_turn_of(who, |run| run.fall(Ending::Frozen));
 }
 
 #[test]
@@ -1019,10 +1013,7 @@ fn everybody_who_sits_down_is_heard_of_and_whom_time_waits_for() {
         run.for_each(|run| run.me.lessons = 0);
         run.fire.fuel = 50.0;
         run.fire.awake = 60.0;
-        run.journey = Journey::Leg {
-            to: Stop::Halt,
-            left: 33.0,
-        };
+        run.journey = Journey::leg(Stop::Halt, 33.0);
     });
     let names = [0, 1, 2, 3].map(|who| group.run(0).name(who));
     group.wait(0.2);
@@ -1098,10 +1089,7 @@ fn whoever_leaves_is_gone_in_the_same_step_and_the_others_go_on() {
         run.trips = 6;
         run.fire = Fire::burning(200.0);
         run.tally.coal_burnt = 1;
-        run.journey = Journey::Leg {
-            to: Stop::Station,
-            left: 12.0,
-        };
+        run.journey = Journey::leg(Stop::Station, 12.0);
     });
     // The train has just pulled away, so it takes a little longer than that.
     while !group.run(0).is_docked() {
@@ -1320,13 +1308,7 @@ fn a_friend_strikes_off_what_sits_on_somebodys_back() {
     let mut pair = Group::playing();
     pair.put(0, Vec2::new(1.5, 5.0), FLOOR, true);
     pair.put(1, Vec2::new(1.5, 6.2), FLOOR, true);
-    pair.on_all(|world| {
-        let mut run = world.resource_mut::<Run>();
-        let turn = run.turn();
-        run.turn_to(0);
-        run.saddle();
-        run.turn_to(turn);
-    });
+    pair.on_all(|world| world.resource_mut::<Run>().on_turn_of(0, Run::saddle));
     pair.wait(4.5);
     let mut is_seen = pair.computers.iter_mut().map(|app| {
         let world = app.world_mut();
@@ -1450,10 +1432,7 @@ fn a_ride_passes_fast_only_while_both_rest_also_on_a_slow_line() {
             run.for_each(|run| run.me.lessons = 0);
             run.fire.fuel = 50.0;
             run.fire.awake = 60.0;
-            run.journey = Journey::Leg {
-                to: crate::stops::Stop::Post,
-                left: 33.0,
-            };
+            run.journey = Journey::leg(Stop::Post, 33.0);
         });
     };
     let passes = |pair: &mut Group| {
@@ -1483,11 +1462,8 @@ fn both_sit_down_with_a_click_and_stay_there() {
     let mut pair = Group::playing();
     pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
-        run.fire = crate::fire::Fire::burning(50.0);
-        run.journey = Journey::Leg {
-            to: crate::stops::Stop::Post,
-            left: 33.0,
-        };
+        run.fire = Fire::burning(50.0);
+        run.journey = Journey::leg(Stop::Post, 33.0);
     });
     pair.put(0, Vec2::new(2.6, 1.6), FLOOR, true);
     pair.put(1, Vec2::new(2.6, 2.4), FLOOR, true);
@@ -1578,10 +1554,7 @@ fn a_lesson_waits_until_both_have_their_hands_free() {
         run.trips = 1;
         run.rival = Rival::new(run.legacy).resting();
         run.win_lesson();
-        run.journey = Journey::Leg {
-            to: Stop::Post,
-            left: 40.0,
-        };
+        run.journey = Journey::leg(Stop::Post, 40.0);
         let mut players = world.query_filtered::<&mut Player, Allow<Away>>();
         for mut player in players.iter_mut(world) {
             player.leap = None;
@@ -1860,10 +1833,7 @@ fn what_single_stops_have_happens_on_both_computers() {
             run.trips = 5;
             run.for_each(|run| run.me.lessons = 0);
             run.tries.is_unhurt = true;
-            run.journey = Journey::Leg {
-                to: stop,
-                left: 9.0,
-            };
+            run.journey = Journey::leg(stop, 9.0);
             run.for_each(|run| run.me.bag = vec![Loot::Coal; 10]);
         });
         pair.wait(14.0);
@@ -1912,10 +1882,7 @@ fn one_takes_the_core_and_the_other_one_sees_the_same_world() {
         let mut run = world.resource_mut::<Run>();
         run.trips = 6;
         run.fire = Fire::burning(200.0);
-        run.journey = Journey::Leg {
-            to: Stop::Station,
-            left: 12.0,
-        };
+        run.journey = Journey::leg(Stop::Station, 12.0);
     });
     pair.wait(14.0);
     assert_eq!(pair.run(0).journey, Journey::Docked(Stop::Station));

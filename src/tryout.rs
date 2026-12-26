@@ -214,10 +214,10 @@ fn scatter(run: &Run, ground: &Ground, players: &mut Query<(&mut Player, &mut Po
         let cell = within_reach(wanted.floor().as_ivec2(), is_open)
             .into_iter()
             .next();
-        *pos = Pos {
-            tile: cell.map_or(wanted, |cell| cell.as_vec2() + 0.5),
-            height: floor.floor(),
-        };
+        *pos = Pos::at(
+            cell.map_or(wanted, |cell| cell.as_vec2() + 0.5),
+            floor.floor(),
+        );
     }
 }
 
@@ -251,10 +251,7 @@ pub fn try_out(
                 let next =
                     others.find(|who| run.person(*who).is_some_and(|it| it.fallen.is_none()));
                 if let Some(who) = next {
-                    let turn = run.turn();
-                    run.turn_to(who);
-                    run.fall(Ending::Killed);
-                    run.turn_to(turn);
+                    run.on_turn_of(who, |run| run.fall(Ending::Killed));
                 }
             }
             Try::Supplies => {
@@ -325,19 +322,13 @@ pub fn try_out(
                     run.tally.coal_burnt = run.tally.coal_burnt.max(1);
                 }
                 run.depart(stop);
-                run.journey = Journey::Leg {
-                    to: stop,
-                    left: ARRIVING,
-                };
+                run.journey = Journey::leg(stop, ARRIVING);
                 if !player.aboard {
                     if let Some(placing) = player.placing.take() {
                         put_back(&mut run, placing);
                     }
                     player.aboard = true;
-                    *pos = Pos {
-                        tile: Vec2::new(2.0, 5.5),
-                        height: Side::Train.floor(),
-                    };
+                    *pos = Pos::at(Vec2::new(2.0, 5.5), Side::Train.floor());
                 }
             }
             Try::Fight => {
@@ -351,9 +342,9 @@ pub fn try_out(
                 if let Some(tile) = there {
                     let other = new_stranger(foe, player.aboard).hunt_at_once();
                     let floor = ground.side(player.aboard).floor();
-                    let entity = spawn_stranger(&mut commands, &art, tile, floor, other);
+                    let mut other = spawn_stranger(&mut commands, &art, tile, floor, other);
                     if !player.aboard && run.is_docked() {
-                        commands.entity(entity).insert(AtStop);
+                        other.insert(AtStop);
                     }
                 }
             }
@@ -416,7 +407,7 @@ pub fn try_out(
             Try::Deeper => match run.skip_ahead(&mut ground) {
                 Some(tile) => {
                     player.aboard = false;
-                    *pos = Pos { tile, height: 0.0 };
+                    *pos = Pos::at(tile, 0.0);
                 }
                 None => {
                     say.write(Say::new("Go to Object 9 first."));

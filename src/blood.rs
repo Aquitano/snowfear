@@ -56,21 +56,11 @@ pub fn leave_stain(commands: &mut Commands, art: &Art, at: Pos, side: Side, colo
 fn lay_down(spot: &mut EntityCommands, tile: Vec2, side: Side) {
     let height = side.floor();
     match side {
-        Side::Snow => spot.insert((AtStop, Pos { tile, height }, Layer::Ground, Nudge(32.5))),
-        Side::Train => spot.insert((
-            Pos {
-                tile,
-                height: height + 0.5,
-            },
-            Layer::Train,
-            Nudge(-8.0),
-        )),
+        Side::Snow => spot.insert((AtStop, Pos::at(tile, height), Layer::Ground, Nudge(32.5))),
+        Side::Train => spot.insert((Pos::at(tile, height + 0.5), Layer::Train, Nudge(-8.0))),
         Side::Deck => spot.insert((
             OnRival,
-            Pos {
-                tile,
-                height: height + 0.5,
-            },
+            Pos::at(tile, height + 0.5),
             Layer::NearSide,
             Nudge(-8.0),
         )),

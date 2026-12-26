@@ -26,7 +26,7 @@ use crate::{
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
     train::{CAR_LENGTH, CARS, DOOR_Y, FOUND, Kind, car_start, side_door},
-    view::{Glow, Halo},
+    view::Glow,
 };
 
 pub const MAP_CORNER: IVec2 = IVec2::new(4, -5);
@@ -1342,10 +1342,7 @@ pub fn spawn_stop(
     let map = Map::of(stop);
     let mut blocked = HashSet::default();
     let mut cover = HashSet::default();
-    let shifted = |tile: Vec2, height: f32| Pos {
-        tile: tile + Vec2::Y * offset,
-        height,
-    };
+    let shifted = |tile: Vec2, height: f32| Pos::at(tile + Vec2::Y * offset, height);
     let corner = MAP_CORNER.as_vec2();
     let scene = backdrop(stop);
     commands.spawn((
@@ -1525,35 +1522,21 @@ pub fn spawn_stop(
             }
             b'Y' => {
                 let mast = put(Look::RadioMast);
-                commands.entity(mast).insert(Soft).insert(Glow {
-                    color: Vec3::new(1.0, 0.16, 0.12),
-                    radius: 60.0,
-                    power: 0.25,
-                    flicker: 0.8,
-                    lift: 10.0,
-                    in_train: false,
-                    halo: Some(Halo {
-                        radius: 26.0,
-                        power: 0.7,
-                        lift: 159.0,
-                    }),
-                });
+                commands.entity(mast).insert(Soft).insert(
+                    Glow::new(Vec3::new(1.0, 0.16, 0.12), 60.0, 0.25)
+                        .flickers(0.8)
+                        .lifted(10.0)
+                        .halo(26.0, 0.7, 159.0),
+                );
             }
             b'L' => {
                 let lamp = put(Look::LampPost);
-                commands.entity(lamp).insert(Glow {
-                    color: Vec3::new(1.0, 0.68, 0.36),
-                    radius: 100.0,
-                    power: 0.95,
-                    flicker: 0.12,
-                    lift: 6.0,
-                    in_train: false,
-                    halo: Some(Halo {
-                        radius: 30.0,
-                        power: 0.5,
-                        lift: 61.0,
-                    }),
-                });
+                commands.entity(lamp).insert(
+                    Glow::new(Vec3::new(1.0, 0.68, 0.36), 100.0, 0.95)
+                        .flickers(0.12)
+                        .lifted(6.0)
+                        .halo(30.0, 0.5, 61.0),
+                );
             }
             b'b' | b'B' | b'p' | b'e' => {
                 let look = match symbol {
@@ -1649,8 +1632,7 @@ pub fn spawn_stop(
         for index in 0..9 {
             let tile = Vec2::new(6.5, -2.5 + index as f32 * 1.9 + offset);
             let other = new_stranger(Breed::Walker, false).wait();
-            let entity = spawn_stranger(commands, art, tile, 0.0, other);
-            commands.entity(entity).insert(AtStop);
+            spawn_stranger(commands, art, tile, 0.0, other).insert(AtStop);
         }
         return (blocked, cover);
     }
@@ -1661,10 +1643,7 @@ pub fn spawn_stop(
         let breed = [Breed::Walker, Breed::Walker, Breed::Crawler][index % 3];
         let tile = seat + Vec2::Y * offset;
         let other = new_stranger(breed, false).asleep();
-        let entity = spawn_stranger(commands, art, tile, 0.0, other);
-        commands
-            .entity(entity)
-            .insert((AtStop, spots::Sleeper::default()));
+        spawn_stranger(commands, art, tile, 0.0, other).insert((AtStop, spots::Sleeper::default()));
     }
     if run.trips == SHOWS_FLARES_AT {
         lie_in_the_light(commands, art, stop, offset);
@@ -1708,8 +1687,7 @@ pub fn spawn_stop(
         };
         taken.insert(cell);
         let tile = cell.as_vec2() + 0.5 + Vec2::Y * offset;
-        let entity = spawn_stranger(commands, art, tile, 0.0, new_stranger(breed, false));
-        commands.entity(entity).insert(AtStop);
+        spawn_stranger(commands, art, tile, 0.0, new_stranger(breed, false)).insert(AtStop);
     }
     blocked.extend(fire);
     (blocked, cover)
@@ -1735,8 +1713,7 @@ fn stand_for_roll_call(
             Breed::Walker
         };
         let other = new_stranger(breed, false).stand_in_line(place, tower);
-        let entity = spawn_stranger(commands, art, place + Vec2::Y * offset, 0.0, other);
-        commands.entity(entity).insert(AtStop);
+        spawn_stranger(commands, art, place + Vec2::Y * offset, 0.0, other).insert(AtStop);
     }
     places.iter().map(|it| it.floor().as_ivec2()).collect()
 }
@@ -1765,10 +1742,7 @@ fn lie_in_the_light(commands: &mut Commands, art: &Art, stop: Stop, offset: f32)
     light_flare(commands, art, middle, Side::Snow, FLARE_LASTS);
     commands.spawn((
         AtStop,
-        Pos {
-            tile: middle + Vec2::new(0.9, -0.4),
-            height: 0.0,
-        },
+        Pos::at(middle + Vec2::new(0.9, -0.4), 0.0),
         Layer::NearSide,
         art.sprite(Look::CoalSack),
     ));
@@ -1778,8 +1752,7 @@ fn lie_in_the_light(commands: &mut Commands, art: &Art, stop: Stop, offset: f32)
     }
     for (breed, from) in AROUND_THE_FLARE {
         let other = new_stranger(breed, false).hunt_at_once();
-        let entity = spawn_stranger(commands, art, middle + from, 0.0, other);
-        commands.entity(entity).insert(AtStop);
+        spawn_stranger(commands, art, middle + from, 0.0, other).insert(AtStop);
     }
 }
 
