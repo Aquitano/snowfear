@@ -14,7 +14,7 @@ use crate::{
     effects::{Effects, KILLED, Particle, Say, Settles, Vanishes, flash, ring},
     ground::{Ground, Side},
     haunt::Intruder,
-    iso::{Pos, by_place},
+    iso::{Born, Pos, by_turn},
     lamps::{Shade, Soft},
     learn::Perk,
     loot::{Chance, drop_loot},
@@ -130,11 +130,11 @@ pub fn fall(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
-    mut falling: Query<(Entity, &mut Falling, &mut Pos)>,
+    mut falling: Query<(Entity, &mut Falling, &mut Pos, &Born)>,
 ) {
     let dt = time.delta_secs().min(0.05);
-    let in_order = falling.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
-    for (entity, mut body, mut pos) in in_order {
+    let in_order = falling.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
+    for (entity, mut body, mut pos, _) in in_order {
         body.since += dt;
         let is_aboard = body.side == Side::Train;
         pos.tile = ground.slide(pos.tile, body.shove * dt, is_aboard);

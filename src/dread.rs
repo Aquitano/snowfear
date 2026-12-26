@@ -11,7 +11,7 @@ use crate::{
     effects::{Effects, STRUCK, Say, spray},
     furnish::walkable_near,
     ground::Side,
-    iso::{Layer, Nudge, Pos, by_place},
+    iso::{Born, Layer, Nudge, Pos, by_turn},
     lamps::Soft,
     loot::{Chance, drop_embers},
     run::{Journey, Run},
@@ -245,12 +245,12 @@ pub fn knock(
     mut cues: MessageWriter<By>,
     mut cues_there: MessageWriter<CueAt>,
     creatures: Res<Creatures>,
-    mut faces: Query<(Entity, &mut Face, &mut Pos, &mut Sprite, &mut Anchor)>,
+    mut faces: Query<(Entity, &mut Face, &mut Pos, &mut Sprite, &mut Anchor, &Born)>,
 ) {
     let is_docked = matches!(run.journey, Journey::Docked(_));
     let dt = time.delta_secs();
-    let in_order = faces.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
-    for (entity, mut face, mut pos, mut sprite, mut anchor) in in_order {
+    let in_order = faces.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
+    for (entity, mut face, mut pos, mut sprite, mut anchor, _) in in_order {
         face.since_knock += dt;
         let look = face.look(&creatures);
         let color = match face.left {

@@ -20,7 +20,7 @@ use crate::{
     iso::{Layer, Nudge, Pos, project},
     lamps::Soft,
     learn::{Perk, Recipe},
-    loot::{Rich, RichKind, lay_down, truck_tiles},
+    loot::{Drop, Rich, RichKind, lay_down, truck_tiles},
     lying_fire,
     player::Player,
     run::{Loot, Run},
@@ -777,14 +777,29 @@ pub struct Plot {
     pub crossing: Option<f32>,
 }
 
-/// Goes half transparent while a player is behind it. Holds the picture's area around its place.
+/// Goes half transparent while somebody or some loot is behind it. Holds the picture's area around its
+/// place.
 #[derive(Component)]
 pub struct Hides(pub Rect);
 
+impl Hides {
+    /// Nothing for what is too low to hide a person.
+    fn of(look: Look, art: &Art) -> Option<Self> {
+        let mut area = art.bounds(look);
+        // One sees everybody between the legs of the tower. Only its cabin is in the way.
+        if look == Look::Watchtower {
+            area.min.y = area.max.y - TOWER_CABIN;
+        }
+        (area.height() > HIDES_A_PERSON).then_some(Self(area))
+    }
+}
+
 const FIND_IN_A_LOCKER: f32 = 0.4;
 
-/// Pictures of at least this height, in pixels, can cover a person.
-const HIDES_A_PERSON: f32 = 58.0;
+/// Pictures higher than this, in pixels, can cover a person.
+const HIDES_A_PERSON: f32 = 44.0;
+/// How high the upper part of the watchtower is, in pixels.
+const TOWER_CABIN: f32 = 70.0;
 
 fn moved(area: Rect, by: Vec2) -> Rect {
     Rect::from_corners(area.min + by, area.max + by)
@@ -792,15 +807,31 @@ fn moved(area: Rect, by: Vec2) -> Rect {
 
 pub fn see_through(
     time: Res<Time>,
-    people: Query<&Pos, Or<(With<Player>, With<Stranger>)>>,
-    mut things: Query<(&Pos, &Hides, &mut Sprite)>,
+    players: Query<&Pos, With<Player>>,
+    strangers: Query<(&Stranger, &Pos)>,
+    loot: Query<&Pos, With<Drop>>,
+    // Glass opens by a rule of its own.
+    mut things: Query<(&Pos, &Hides, &mut Sprite), Without<spots::Glazing>>,
 ) {
+    const BODY: Rect = Rect {
+        min: Vec2::new(-6.0, 6.0),
+        max: Vec2::new(6.0, 40.0),
+    };
+    const LUMP: Rect = Rect {
+        min: Vec2::new(-3.0, 1.0),
+        max: Vec2::new(3.0, 6.0),
+    };
+    // Whoever still lies in wait must not be given away.
+    let shown = strangers.iter().filter(|(other, _)| other.shows_itself());
+    let people = players.iter().chain(shown.map(|(_, at)| at));
     let bodies: Vec<(f32, Rect)> = people
-        .iter()
-        .map(|at| {
-            let feet = project(at.tile, at.height);
-            let body = Rect::from_corners(feet + Vec2::new(-6.0, 6.0), feet + Vec2::new(6.0, 40.0));
-            (at.tile.element_sum(), body)
+        .map(|at| (at, BODY))
+        .chain(loot.iter().map(|at| (at, LUMP)))
+        .map(|(at, area)| {
+            (
+                at.tile.element_sum(),
+                moved(area, project(at.tile, at.height)),
+            )
         })
         .collect();
     for (pos, hides, mut sprite) in &mut things {
@@ -1429,6 +1460,16 @@ pub fn spawn_stop(
         if let Some(glow) = thing.glow {
             entity.insert(glow);
         }
+        // What crosses the track and the houses with numbers are in pieces, which would not fade as one.
+        // The hill opens by itself.
+        let stays_solid =
+            thing.crosses || matches!(thing.look, Look::Hill | Look::HousingBlock { .. });
+        if thing.layer == Layer::NearSide
+            && !stays_solid
+            && let Some(hides) = Hides::of(thing.look, art)
+        {
+            entity.insert(hides);
+        }
         match thing.look {
             Look::Hill => entity.insert(spots::Hill),
             Look::GlassRoof(_) => {
@@ -1470,10 +1511,8 @@ pub fn spawn_stop(
                 Nudge(if look == Look::Tank { -0.5 } else { 0.0 }),
                 art.sprite(look),
             ));
-            let area = art.bounds(look);
-            // One sees everybody between the legs of the tower, and it has to be seen itself.
-            if area.height() > HIDES_A_PERSON && symbol != b'Z' {
-                thing.insert(Hides(area));
+            if let Some(hides) = Hides::of(look, art) {
+                thing.insert(hides);
             }
             let is_wall = symbol == b'#';
             if stop == Stop::Pit && (is_wall || map.is_indoors(column, row)) {
@@ -1789,8 +1828,31 @@ fn lie_in_the_light(commands: &mut Commands, art: &Art, stop: Stop, offset: f32)
 
 #[cfg(test)]
 mod tests {
+    use bevy::ecs::system::RunSystemOnce;
+
     use super::*;
     use crate::{ground::Ground, train::DOOR_Y};
+
+    /// Whether a crate as high as a person turns see-through for what lies or stands right behind it.
+    fn is_seen_through(behind: impl Bundle) -> bool {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        world.insert_resource(time);
+        let place = Pos::at(Vec2::splat(10.0), 0.0);
+        let area = Rect::new(-16.0, 0.0, 16.0, 50.0);
+        let front = world.spawn((place, Hides(area), Sprite::default())).id();
+        world.spawn((behind, Pos::at(Vec2::splat(9.5), 0.0)));
+        world.run_system_once(see_through).unwrap();
+        world.get::<Sprite>(front).unwrap().color.alpha() < 1.0
+    }
+
+    #[test]
+    fn what_hides_somebody_does_not_give_away_who_lies_in_wait() {
+        let walker = || new_stranger(Breed::Walker, false);
+        assert!(is_seen_through(walker().hunt_at_once()));
+        assert!(!is_seen_through(walker().wait()));
+    }
 
     #[test]
     fn nothing_around_the_first_flare_stands_in_a_wall_or_a_tree() {

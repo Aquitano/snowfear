@@ -14,6 +14,7 @@ use crate::{
     interact::{Action, Target},
     iso::Pos,
     menu::{Menu, MenuKind},
+    mouse::Cursor,
     own::Own,
     party::Party,
     player::Player,
@@ -27,7 +28,7 @@ use crate::{
     strangers::Stranger,
     train::{CAR_PITCH, CARS, nearest_door},
     turns::Others,
-    view::{Focus, Mood, Outlook, TITLE_VIEW},
+    view::{Focus, Mood, Outlook, TITLE_VIEW, WorldCamera, lean},
 };
 
 /// Exactly one column of the light pass in each step, so the land glides evenly. A white fire drives
@@ -537,6 +538,8 @@ pub fn set_mood(
     motion: Res<Motion>,
     own: Res<Own>,
     ground: Res<Ground>,
+    cursor: Res<Cursor>,
+    camera: Option<Single<&Transform, With<WorldCamera>>>,
     mut effects: ResMut<Effects>,
     mut mood: ResMut<Mood>,
     mut focus: ResMut<Focus>,
@@ -611,7 +614,15 @@ pub fn set_mood(
     } else {
         0.0
     };
-    let looks_at = at + Vec2::Y * (ahead - LOOKS_AHEAD * near);
+    // Outside one shoots farther than the picture reaches, so it leans to where one points.
+    let is_outside = !own.player.aboard && outlook.0.is_none();
+    let leans = camera
+        .zip(cursor.place())
+        .filter(|_| is_outside)
+        .map_or(Vec2::ZERO, |(camera, place)| {
+            lean(place - camera.translation.truncate())
+        });
+    let looks_at = at + leans + Vec2::Y * (ahead - LOOKS_AHEAD * near);
     focus.0 = focus.0.lerp(looks_at, follow);
 }
 

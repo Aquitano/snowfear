@@ -10,7 +10,7 @@ use crate::{
     feed::{Flying, Lands, throw},
     ground::{Ground, Side},
     interact::{Action, Target},
-    iso::{Nudge, Pos, by_place},
+    iso::{Born, Nudge, Pos, by_place, by_turn},
     learn::Perk,
     menu::Menu,
     party::Party,
@@ -368,7 +368,7 @@ pub fn gather(
     mut cues: MessageWriter<By>,
     party: Res<Party>,
     players: Query<(&Player, &Pos), Without<Drop>>,
-    mut drops: Query<(Entity, &mut Drop, &mut Pos)>,
+    mut drops: Query<(Entity, &mut Drop, &mut Pos, &Born)>,
     mut streaks: Local<[(u32, f32); SEATS]>,
     mut was_full: Local<[bool; SEATS]>,
 ) {
@@ -394,8 +394,8 @@ pub fn gather(
         run.turn_to(player.who);
         run.me.fallen.is_none()
     });
-    let in_order = drops.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
-    for (entity, mut drop, mut pos) in in_order {
+    let in_order = drops.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
+    for (entity, mut drop, mut pos, _) in in_order {
         drop.rests = (drop.rests - dt).max(0.0);
         drop.shine += dt;
         // A closer friend behind a wall or with a full bag must not block pickup.

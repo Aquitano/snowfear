@@ -1,7 +1,10 @@
 //! World space is measured in tiles: +x runs to the lower right of the screen, +y to the lower left.
 //! The train lies along y with its nose at y = 0, so it drives towards the upper right.
 
-use std::cmp::Ordering;
+use std::{
+    cmp::Ordering,
+    sync::atomic::{AtomicU32, Ordering::Relaxed},
+};
 
 use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 
@@ -17,6 +20,7 @@ pub const HALF_TILE: Vec2 = Vec2::new(16.0, 8.0);
 
 /// Tile position of an entity, plus its height above the ground in pixels.
 #[derive(Component, Clone, Copy, Default, Debug)]
+#[require(Born = Born::now())]
 pub struct Pos {
     pub tile: Vec2,
     pub height: f32,
@@ -41,6 +45,24 @@ impl Pos {
 pub fn by_place(a: &Pos, b: &Pos) -> Ordering {
     let [(ax, ay), (bx, by)] = [a, b].map(|pos| pos.tile.into());
     f32::total_cmp(&ax, &bx).then(f32::total_cmp(&ay, &by))
+}
+
+/// Rises with everything that gets a place. Each computer counts its own sparks too, so the number is
+/// not the same everywhere, but of two that the rules have made the same one is older.
+#[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub struct Born(u32);
+
+impl Born {
+    fn now() -> Self {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        Self(COUNT.fetch_add(1, Relaxed))
+    }
+}
+
+/// `by_place`, and for two in the very same one the older first. Creatures, shot and what they drop
+/// often begin in one place, and the first of them can change what the next one finds.
+pub fn by_turn((a, one): &(&Pos, &Born), (b, other): &(&Pos, &Born)) -> Ordering {
+    by_place(a, b).then(one.cmp(other))
 }
 
 /// Draw order groups. Nothing behind the train ever overlaps something in front of it, so each side

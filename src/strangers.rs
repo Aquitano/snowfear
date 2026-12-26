@@ -18,7 +18,7 @@ use crate::{
     flare::{FEARED, Shunned},
     furnish::walkable_near,
     ground::{Ground, Side, within_reach},
-    iso::{Layer, Nudge, Pos, by_place, project},
+    iso::{Born, Layer, Nudge, Pos, by_place, by_turn, project},
     journey::Motion,
     lamps::Soft,
     loot::{Chance, Trembles},
@@ -378,6 +378,12 @@ impl Stranger {
         !matches!(self.mood, Mood::Waiting | Mood::Idle(_)) && self.health > 0.0 && !self.watches()
     }
 
+    /// Whether what stands in front of it turns see-through. One that a light drives back is no secret
+    /// either, even though it does not hunt right now.
+    pub fn shows_itself(&self) -> bool {
+        self.is_hunting() || (self.is_in_light && self.is_awake())
+    }
+
     pub fn watches(&self) -> bool {
         matches!(self.visit, Some(Visit::Watches(_)))
     }
@@ -734,7 +740,7 @@ pub fn hunt(
     mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
     flares: Query<(&Pos, &Shunned), Without<Stranger>>,
     trail: Query<(&Blood, &Pos), Without<Stranger>>,
-    mut strangers: Query<(Entity, &mut Stranger, &mut Pos, &mut Layer)>,
+    mut strangers: Query<(Entity, &mut Stranger, &mut Pos, &mut Layer, &Born)>,
 ) {
     let dt = time.delta_secs().min(0.05);
     if dt == 0.0 {
@@ -759,15 +765,15 @@ pub fn hunt(
     let crowd: Vec<(Entity, Vec2)> = strangers
         .iter()
         .sort_by::<&Pos>(|a, b| by_place(a, b))
-        .map(|(entity, _, pos, _)| (entity, pos.tile))
+        .map(|(entity, _, pos, ..)| (entity, pos.tile))
         .collect();
     let mut flares: Vec<(Pos, f32)> = flares.iter().map(|(at, it)| (*at, it.0)).collect();
     flares.sort_by(|a, b| by_place(&a.0, &b.0));
     let mut calls = 0;
     // The very first one gives a newcomer time to see what is coming.
     let is_the_first = is_docked && run.trips == 0;
-    let in_order = strangers.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
-    for (entity, mut other, mut pos, mut layer) in in_order {
+    let in_order = strangers.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
+    for (entity, mut other, mut pos, mut layer, _) in in_order {
         // The closest one it can get at, or the closest.
         let prey = people.iter().min_by(|(_, a, at_a), (_, b, at_b)| {
             let away = |at: &Pos| at.tile.distance(pos.tile);
