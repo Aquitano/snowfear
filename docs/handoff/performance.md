@@ -79,7 +79,7 @@ Nothing was changed in them. In software the light pass takes about two thirds o
 - Drawing the plates and the noise in them with cheaper arithmetic: no difference.
 
 ## What looks different
-Nothing that I could find in 44 pairs of pictures from 11 scenes. The flicker of the lamps is a little earlier or later, because it goes by the number of the thing, and those have shifted. With the unused parts of Bevy back in, old and new are the same at the title within one step of 255. Where two pixels lie at the same depth, another one of them can be in front.
+Nothing that I could find in 40 pairs of pictures from 10 scenes. The flicker of the lamps is a little earlier or later, because it goes by the number of the thing, and those have shifted. With the unused parts of Bevy back in, old and new are the same at the title within one step of 255. Where two pixels lie at the same depth, another one of them can be in front.
 
 Two things behave differently. A crate that is half broken stays half broken when something else is built, where it used to be whole again. And that something which is carried is drawn solid was chance before, and is fixed now. Its colour says it should be see-through, so somebody may have meant that.
 
