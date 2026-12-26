@@ -240,6 +240,11 @@ pub struct Bullet {
 }
 
 impl Bullet {
+    /// Which way it flies.
+    pub fn way(&self) -> Vec2 {
+        self.velocity.normalize_or(Vec2::X)
+    }
+
     /// How much of it is left after the way it has come, 0 to 1.
     fn force(&self) -> f32 {
         self.fades.map_or(1.0, |[full, faded]| {

@@ -43,6 +43,15 @@ pub struct Clock {
     owed: f64,
     /// What the game takes for the time.
     time: Time,
+    /// Steps since the game began, for whoever draws between two of them.
+    pub taken: u64,
+}
+
+impl Clock {
+    /// How far it is from the last step to the next one, 0 to 1.
+    pub fn share(&self) -> f32 {
+        (self.owed / LENGTH.as_secs_f64()).clamp(0.0, 1.0) as f32
+    }
 }
 
 /// Takes as many steps as the time since the last frame asks for, or fewer if it is not known yet what
@@ -83,7 +92,10 @@ pub fn run_steps(world: &mut World) {
                     continue;
                 }
                 Next::Begin(start) => {
-                    *clock = Clock::default();
+                    *clock = Clock {
+                        taken: clock.taken + 1,
+                        ..default()
+                    };
                     party::begin(world, start);
                     return;
                 }
@@ -93,6 +105,7 @@ pub fn run_steps(world: &mut World) {
             }
             early = 0.0;
             clock.owed -= costs;
+            clock.taken += 1;
             taken += at_once;
             take_step(world, &mut clock.time, deeds);
             for _ in 1..at_once {

@@ -128,6 +128,7 @@ impl Shape {
     /// Calls `add` with the heights between which the shape is solid above a point.
     fn stretches(&self, at: Vec2, add: &mut impl FnMut((f32, f32))) {
         match *self {
+            Shape::Turned { .. } => {}
             Shape::Cuboid { min, max, ref cuts } => {
                 if at.cmplt(min.truncate()).any() || at.cmpge(max.truncate()).any() {
                     return;

@@ -18,6 +18,8 @@ use crate::{
 pub struct Own {
     pub player: Player,
     pub tile: Vec2,
+    /// Of the floor under them, in pixels.
+    pub height: f32,
     pub exposure: Exposure,
     pub target: Target,
     /// On the other train.
@@ -56,6 +58,7 @@ pub fn look_after_own(
     let mut now = Own {
         player: player.clone(),
         tile: pos.tile,
+        height: pos.height,
         exposure: exposure.clone(),
         target: target.clone(),
         on_deck: false,

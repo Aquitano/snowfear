@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use super::{
     models::{CAR, FLOOR},
     palette::*,
-    raster::{self, Material, Model, Texture, plain, textured},
+    raster::{self, Material, Model, Texture, cut, plain, textured},
 };
 use crate::arms::Gun;
 
@@ -332,6 +332,153 @@ pub fn gun(gun: Gun) -> (Image, Vec2) {
         raster::image(width as u32, rows.len() as u32, pixels),
         grip.into(),
     )
+}
+
+/// How much smaller than its model a thing is that is held before the eyes. So it has finer paint.
+pub const HELD: f32 = 0.5;
+
+/// The same gun to be held and turned around. It points along x, with the hand at the origin.
+pub fn whole_gun(gun: Gun) -> Model {
+    let wood = plain(WOOD).grimy(0.4);
+    let steel = plain(IRON).grimy(0.4).rusty(0.2);
+    let bright = plain(HULL).grimy(0.2);
+    let brass = plain(BRASS).grimy(0.3);
+    let dark = plain(COAL).grimy(0.0);
+    let grip = Model::new()
+        .carved(
+            [-6.0, -2.0, -11.0],
+            [4.0, 2.0, 2.0],
+            &[
+                cut([1.0, 0.0, -0.35], [2.6, 0.0, 0.0]),
+                cut([-1.0, 0.0, 0.35], [-2.4, 0.0, 0.0]),
+            ],
+            wood,
+        )
+        .cuboid([3.0, -0.6, -4.0], [8.0, 0.6, -3.0], steel)
+        .cuboid([7.4, -0.6, -4.0], [8.2, 0.6, 1.0], steel);
+    match gun {
+        Gun::Nailer => {
+            let mut model = grip
+                .cuboid([-6.0, -2.6, 1.4], [20.0, 2.6, 6.0], steel)
+                .carved(
+                    [-5.0, -2.0, 6.0],
+                    [21.0, 2.0, 9.4],
+                    &[
+                        cut([0.0, 1.0, 0.8], [0.0, 2.0, 7.8]),
+                        cut([0.0, -1.0, 0.8], [0.0, -2.0, 7.8]),
+                    ],
+                    bright,
+                )
+                .cylinder([20.0, 0.0, 6.6], 0, 1.5, 4.0, brass)
+                .cylinder([10.0, -2.6, -2.6], 1, 4.6, 5.2, brass)
+                .cylinder([10.0, -3.0, -2.6], 1, 2.0, 6.0, steel)
+                .cuboid([-4.4, -0.5, 9.2], [-3.0, 0.5, 10.6], steel)
+                .cuboid([18.0, -0.4, 9.2], [19.4, 0.4, 10.4], brass);
+            for hole in 0..5 {
+                let from = hole as f32 * 4.0;
+                model = model.cuboid([from, -2.8, 3.0], [from + 2.0, 2.8, 4.6], dark);
+            }
+            model
+        }
+        Gun::Scattergun => grip
+            .cuboid([-5.0, -2.8, 0.0], [10.0, 2.8, 7.0], brass)
+            .cuboid([-4.0, -3.0, 2.0], [6.0, 3.0, 5.0], steel)
+            .cylinder([9.0, -2.1, 5.2], 0, 2.1, 28.0, bright)
+            .cylinder([9.0, 2.1, 5.2], 0, 2.1, 28.0, bright)
+            .cylinder([36.4, -2.1, 5.2], 0, 1.4, 0.8, dark)
+            .cylinder([36.4, 2.1, 5.2], 0, 1.4, 0.8, dark)
+            .carved(
+                [11.0, -3.6, 0.0],
+                [27.0, 3.6, 4.4],
+                &[cut([1.0, 0.0, -0.8], [27.0, 0.0, 3.0])],
+                wood,
+            )
+            .cuboid([-3.4, -1.8, 7.0], [-1.0, -0.6, 9.4], steel)
+            .cuboid([-3.4, 0.6, 7.0], [-1.0, 1.8, 9.4], steel)
+            .cuboid([34.0, -0.4, 6.6], [35.4, 0.4, 8.4], brass),
+        Gun::Longarm => grip
+            .carved(
+                [-24.0, -2.0, -8.0],
+                [-3.0, 2.0, 4.0],
+                &[
+                    cut([0.35, 0.0, -1.0], [-3.0, 0.0, -1.0]),
+                    cut([-0.2, 0.0, 1.0], [-3.0, 0.0, 4.0]),
+                ],
+                wood,
+            )
+            .cuboid([-25.0, -2.0, -8.0], [-24.0, 2.0, 1.0], dark)
+            .cuboid([-5.0, -2.2, 1.0], [14.0, 2.2, 6.0], steel)
+            .cuboid([13.0, -2.0, 0.6], [36.0, 2.0, 4.6], wood)
+            .cuboid([33.0, -2.2, 0.4], [35.0, 2.2, 7.0], brass)
+            .cylinder([12.0, 0.0, 5.6], 0, 1.5, 44.0, bright)
+            .cylinder([1.0, 2.0, 4.6], 1, 0.7, 5.0, bright)
+            .ellipsoid([1.0, 7.4, 4.2], [1.4, 1.4, 1.4], bright)
+            // Low enough to look over it.
+            .cylinder([-1.0, 0.0, 9.4], 0, 1.5, 14.0, brass)
+            .cylinder([-3.0, 0.0, 9.4], 0, 1.9, 3.0, steel)
+            .cylinder([12.0, 0.0, 9.4], 0, 2.1, 4.0, steel)
+            .cuboid([1.0, -0.6, 5.6], [2.4, 0.6, 9.0], steel)
+            .cuboid([10.0, -0.6, 5.6], [11.4, 0.6, 9.0], steel)
+            .cuboid([53.0, -0.4, 6.6], [54.4, 0.4, 9.0], brass),
+        Gun::Organ => {
+            let mut model = grip
+                .cuboid([-10.0, -5.0, 0.0], [12.0, 5.0, 13.0], brass)
+                .cuboid([-10.6, -3.0, 3.0], [-9.4, 3.0, 9.0], steel)
+                .cuboid(
+                    [-6.0, -5.3, 4.0],
+                    [4.0, 5.3, 9.0],
+                    textured(EMBER, Texture::Glowing),
+                )
+                .cylinder([16.0, 0.0, -8.0], 2, 4.2, 8.0, brass)
+                .cuboid([11.0, -5.6, -0.4], [14.0, 5.6, 13.4], steel);
+            for (y, z) in [
+                (-2.9, 2.8),
+                (2.9, 2.8),
+                (-2.9, 10.2),
+                (2.9, 10.2),
+                (0.0, 6.5),
+            ] {
+                model = model.cylinder([12.0, y, z], 0, 2.0, 26.0, bright).cylinder(
+                    [37.6, y, z],
+                    0,
+                    1.3,
+                    0.8,
+                    dark,
+                );
+            }
+            model.cuboid([30.0, -5.6, 0.2], [32.0, 5.6, 12.8], steel)
+        }
+    }
+}
+
+/// The bar, held at the origin and pointing along x.
+pub fn whole_bar() -> Model {
+    let iron = plain(IRON).grimy(0.3).rusty(0.3);
+    let paint = textured(RED, Texture::Flaking(IRON));
+    let tip = plain(HULL).grimy(0.2);
+    Model::new()
+        .capsule([-9.0, 0.0, 0.0], [34.0, 0.0, 0.0], 1.8, iron)
+        .capsule([6.0, 0.0, 0.0], [24.0, 0.0, 0.0], 1.95, paint)
+        .capsule([34.0, 0.0, 0.0], [38.0, 0.0, 2.6], 1.8, iron)
+        .capsule([38.0, 0.0, 2.6], [38.6, 0.0, 6.6], 1.7, iron)
+        .carved(
+            [36.8, -2.2, 6.0],
+            [40.4, -0.5, 11.0],
+            &[cut([-1.0, 0.0, 0.7], [36.8, 0.0, 8.0])],
+            tip,
+        )
+        .carved(
+            [36.8, 0.5, 6.0],
+            [40.4, 2.2, 11.0],
+            &[cut([-1.0, 0.0, 0.7], [36.8, 0.0, 8.0])],
+            tip,
+        )
+        .carved(
+            [-15.0, -2.4, -0.8],
+            [-9.0, 2.4, 0.8],
+            &[cut([-0.3, 0.0, 1.0], [-15.0, 0.0, 0.0])],
+            tip,
+        )
 }
 
 /// The trace of the bar through the air, an arc on the ground plane.

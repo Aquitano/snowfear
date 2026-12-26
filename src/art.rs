@@ -1,4 +1,5 @@
-mod arsenal;
+pub mod arsenal;
+pub mod bodies;
 mod boiler;
 mod cars;
 pub mod creatures;
@@ -12,6 +13,7 @@ pub mod models;
 pub mod palette;
 mod pit;
 pub mod raster;
+pub mod shells;
 mod spots;
 mod station;
 mod tunnel;
@@ -45,7 +47,7 @@ pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
 use icons::Icon;
 use models::*;
 use palette::*;
-use raster::{Model, Ramp, blend, clouds, ground, mix, noise, tone};
+use raster::{Model, Ramp, Seen, blend, clouds, ground, mix, noise, tone};
 pub use spots::PLANTS;
 pub use tunnel::{HALF as TUNNEL_HALF, PIECE as TUNNEL_PIECE};
 pub use wilds::{BANKS, CONTAINER_HALF, WIRE_PIECES};
@@ -215,6 +217,8 @@ pub enum Look {
     CoreCase,
     /// A part of its roof.
     RoofPiece(u8),
+    /// What is left of the roofs of a stop. The flat pictures leave them out, or one would see nobody in there.
+    Roofs(Stop),
     Vent,
     Counter,
     ControlDesk,
@@ -482,6 +486,13 @@ impl Art {
             pictures: looks.map(|look| (look, blank.clone())).collect(),
             rimed: HashMap::new(),
         }
+    }
+
+    /// What is on each picture, and with how many steps of ice on it.
+    pub fn looks(&self) -> impl Iterator<Item = (AssetId<Image>, (Look, u8))> {
+        let bare = (self.pictures.iter()).map(|(look, it)| (it.image.id(), (*look, 0)));
+        let iced = self.rimed.iter().map(|(what, it)| (it.image.id(), *what));
+        bare.chain(iced)
     }
 
     pub fn has(&self, look: Look) -> bool {
@@ -1039,30 +1050,32 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         };
         footprints.insert(id, walls.footprint());
     }
-    let chunk = GROUND_CHUNK * 16.0;
     for look in snowfields() {
         if let Look::Snowfield(land, kind) = look {
-            add(
-                look,
-                ground(chunk, chunk, |x, y| Some(snow(x, y, land, kind))),
-            );
+            add(look, paint_snow(Seen::Slanted, land, kind));
         }
     }
-    add(Look::Track, ground(TRACK_WIDTH, chunk, track));
-    add(Look::Platform, stops::paint_platform());
+    add(Look::Track, paint_track(Seen::Slanted));
+    add(Look::Platform, stops::paint_platform(Seen::Slanted));
     for seed in 0..3 {
         add(Look::Puff(seed), puff(seed));
         add(Look::Gust(seed), gust(seed));
     }
     for stop in Stop::ALL {
-        add(Look::StopGround(stop), paint_ground(stop));
+        add(Look::StopGround(stop), paint_ground(Seen::Slanted, stop));
     }
     for stage in 0..3 {
-        add(Look::IceCrack(stage), spots::ice_crack(stage));
+        add(
+            Look::IceCrack(stage),
+            spots::ice_crack(Seen::Slanted, stage),
+        );
     }
-    add(Look::IceHole, spots::ice_hole());
+    add(Look::IceHole, spots::ice_hole(Seen::Slanted));
     for piece in crate::station::ROOF {
-        add(Look::RoofPiece(piece), crate::station::paint_roof(piece));
+        add(
+            Look::RoofPiece(piece),
+            crate::station::paint_roof(Seen::Slanted, piece),
+        );
     }
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
     add(Look::Streak, streak());
@@ -1152,6 +1165,16 @@ fn snow_level(x: f32, y: f32) -> f32 {
 fn dirty(ramp: &Ramp, level: f32, share: f32) -> u32 {
     let share = (share.clamp(0.0, 1.0) * 4.0).round() / 4.0;
     mix(tone(&SNOW, level), tone(ramp, level), share)
+}
+
+/// One tile of open ground.
+fn paint_snow(seen: Seen, land: Land, kind: u8) -> (Image, Vec2) {
+    let side = GROUND_CHUNK * 16.0;
+    ground(seen, side, side, |x, y| Some(snow(x, y, land, kind)))
+}
+
+fn paint_track(seen: Seen) -> (Image, Vec2) {
+    ground(seen, TRACK_WIDTH, GROUND_CHUNK * 16.0, track)
 }
 
 fn snowfields() -> impl Iterator<Item = Look> {

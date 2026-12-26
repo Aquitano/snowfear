@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::{
     palette::*,
-    raster::{self, Model, Texture, cut, plain, textured, tone},
+    raster::{self, Model, Seen, Texture, cut, plain, textured, tone},
     wilds::{CONCRETE, DRIFTED, STEEL, banked},
 };
 
@@ -310,9 +310,9 @@ pub fn ship_mast() -> Model {
 }
 
 /// Lines that run out from under the feet, more of them with every stage.
-pub fn ice_crack(stage: u8) -> (Image, Vec2) {
+pub fn ice_crack(seen: Seen, stage: u8) -> (Image, Vec2) {
     const SIDE: f32 = 26.0;
-    let (image, origin) = raster::ground(SIDE, SIDE, |x, y| {
+    let (image, _) = raster::ground(seen, SIDE, SIDE, |x, y| {
         let from = Vec2::new(x, y) - SIDE / 2.0;
         let away = from.length();
         let turn = from.to_angle() + raster::smooth_noise(away / 4.0, 5.0) * 1.1;
@@ -328,13 +328,13 @@ pub fn ice_crack(stage: u8) -> (Image, Vec2) {
             _ => None,
         }
     });
-    (image, origin + Vec2::new(0.0, SIDE / 2.0))
+    (image, seen.pixel_of(SIDE, Vec2::splat(SIDE / 2.0)))
 }
 
 /// Open water with floes at its edge.
-pub fn ice_hole() -> (Image, Vec2) {
+pub fn ice_hole(seen: Seen) -> (Image, Vec2) {
     const SIDE: f32 = 28.0;
-    let (image, origin) = raster::ground(SIDE, SIDE, |x, y| {
+    let (image, _) = raster::ground(seen, SIDE, SIDE, |x, y| {
         let from = Vec2::new(x, y) - SIDE / 2.0;
         let edge = 9.0 + raster::smooth_noise(from.to_angle() * 2.2 + 9.0, 2.0) * 5.0;
         let floe = raster::noise((x / 4.0) as i32, (y / 4.0) as i32) > 0.8;
@@ -348,7 +348,7 @@ pub fn ice_hole() -> (Image, Vec2) {
             )),
         }
     });
-    (image, origin + Vec2::new(0.0, SIDE / 2.0))
+    (image, seen.pixel_of(SIDE, Vec2::splat(SIDE / 2.0)))
 }
 
 /// Two places on a bench with a high back, as in every second class.

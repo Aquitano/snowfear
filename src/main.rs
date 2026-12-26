@@ -14,6 +14,7 @@ mod country;
 mod draught;
 mod dread;
 mod effects;
+mod eyes;
 mod feed;
 mod fire;
 mod flare;
@@ -146,6 +147,7 @@ fn lay_out_frames(app: &mut App) {
         relief::ReliefPlugin,
         lamps::LampsPlugin,
         view::ViewPlugin,
+        eyes::EyesPlugin,
         sound::SoundPlugin,
         mouse::MousePlugin,
         rules,
@@ -238,8 +240,12 @@ fn rules(app: &mut App) {
         .init_resource::<menu::Mouse>()
         .init_resource::<mouse::Aim>()
         .init_resource::<mouse::Cursor>()
+        .init_resource::<mouse::Marked>()
+        .init_resource::<snow::Snowing>()
         .init_resource::<ride::Ride>()
         .init_resource::<journey::Motion>()
+        .init_resource::<eyes::Heading>()
+        .init_resource::<eyes::Eyes>()
         .insert_resource(view::Mood {
             fade: 1.0,
             ..default()

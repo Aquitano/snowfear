@@ -1,11 +1,11 @@
 //! What the screen says about the others: who is here, where they are, and whom everybody waits for.
 
-use bevy::{prelude::*, window::PrimaryWindow};
+use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, REFUSED, TEXT, apart, choice, column,
+    ACCENT, DIM, Font, REFUSED, Sight, TEXT, apart, choice, column,
     enamel::{Plate, arrow},
-    lettering, on_screen, placed, put, row, show,
+    lettering, placed, put, row, show,
     warmth::Dial,
 };
 use crate::{
@@ -18,7 +18,6 @@ use crate::{
     own::Own,
     party::Party,
     run::{Run, SEATS, Screen},
-    view::WorldCamera,
 };
 
 /// Everybody keeps the colour of their seat for the whole round. None of them is the red of whoever
@@ -154,9 +153,7 @@ pub fn point_to_the_friends(
     own: Res<Own>,
     menu: Res<Menu>,
     screen: Res<State<Screen>>,
-    ui_scale: Res<UiScale>,
-    window: Single<&Window, With<PrimaryWindow>>,
-    camera: Single<&Transform, With<WorldCamera>>,
+    sight: Sight,
     mut labels: Query<(
         &Whereabouts,
         &mut UiTransform,
@@ -169,7 +166,7 @@ pub fn point_to_the_friends(
     instruments: Query<(&ComputedNode, &UiGlobalTransform), Or<(With<Plate>, With<Dial>)>>,
 ) {
     let is_playing = *screen.get() == Screen::Playing && !menu.is_open();
-    let half = window.size() / ui_scale.0 / 2.0;
+    let half = sight.half();
     let mut placed: Vec<Rect> = instruments
         .iter()
         .filter(|(node, _)| node.size().min_element() > 0.0)
@@ -192,7 +189,7 @@ pub fn point_to_the_friends(
                 height: at.height + 48.0,
                 ..*at
             };
-            let wanted = on_screen(above, &window, &ui_scale, &camera);
+            let wanted = sight.on_screen(above);
             let inside = wanted.clamp(EDGE - half, half - EDGE);
             (wanted != inside || is_lying).then_some((wanted, inside))
         });

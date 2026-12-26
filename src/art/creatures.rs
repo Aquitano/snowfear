@@ -122,6 +122,15 @@ impl Creatures {
         frames.first + (index as u8).min(frames.count - 1)
     }
 
+    /// The act that a frame belongs to, and how far through it is, 0 to 1.
+    pub fn act_of(&self, who: Creature, frame: u8) -> (Act, f32) {
+        let mut acts = self.acts.iter().filter(|((it, _), _)| *it == who);
+        let found = acts.find(|(_, it)| (it.first..it.first + it.count).contains(&frame));
+        found.map_or((Act::Idle, 0.0), |((_, act), it)| {
+            (*act, f32::from(frame - it.first) / f32::from(it.count))
+        })
+    }
+
     /// How long all frames of an act take together.
     pub fn seconds(&self, who: Creature, act: Act) -> f32 {
         let frames = self.acts.get(&(who, act));

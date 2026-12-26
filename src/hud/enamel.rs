@@ -323,6 +323,21 @@ pub fn marker() -> Image {
     })
 }
 
+pub const SIGHT_SIZE: UVec2 = UVec2::splat(11);
+
+/// What one aims with while the mouse turns the head. Its dark rim shows on the snow.
+pub fn sight() -> Image {
+    draw(SIGHT_SIZE, |at| {
+        let from_middle = (at - 5).abs();
+        let (across, along) = (from_middle.min_element(), from_middle.max_element());
+        match (across, along) {
+            (0, 0 | 3..=4) => (LAMPLIGHT[4], 255),
+            (0 | 1, 0..=5) => (IRON[0], 170),
+            _ => (0, 0),
+        }
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

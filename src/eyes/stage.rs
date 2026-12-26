@@ -1,0 +1,877 @@
+//! Sets up the world a second time out of solid things, for the camera in the head. The sprites stay
+//! what the rules know. Each of them has a copy here, and nothing but this file knows about the copies.
+
+use bevy::{
+    asset::{AssetEventSystems, RenderAssetUsages, embedded_asset},
+    camera::primitives::Aabb,
+    ecs::system::SystemParam,
+    mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    platform::collections::{HashMap, HashSet},
+    prelude::*,
+    reflect::TypePath,
+    render::render_resource::{
+        AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+        TextureDimension, TextureFormat,
+    },
+    shader::ShaderRef,
+    sprite_render::{Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
+    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
+};
+
+use super::{EyeCamera, Gaze, follow, in_space, people};
+use crate::{
+    arms::Bullet,
+    art::{Art, Look, figures::Half, raster::Shell, shells::shell_of},
+    body::{Above, Stance},
+    effects::Cloud,
+    furnish::Ghost,
+    iso::{Layer, Nudge, Pos},
+    mouse::Marked,
+    own::Own,
+    relief::{dot_of, haze_of},
+    ride::{Late, Ride},
+    room::{Shown, When},
+    run::Run,
+    snow::Flake,
+    station::Roof,
+    steps::Clock,
+    strangers::Stranger,
+    train::car_at,
+    view::{Mood, Outlook, STAGE},
+};
+
+pub struct StagePlugin;
+
+impl Plugin for StagePlugin {
+    fn build(&self, app: &mut App) {
+        embedded_asset!(app, "solid.wesl");
+        app.add_plugins(Material2dPlugin::<Painted>::default())
+            .init_resource::<Stage>()
+            .add_systems(
+                PostUpdate,
+                (learn_the_looks, bake, set_up)
+                    .chain()
+                    .run_if(resource_exists::<Art>)
+                    .after(follow)
+                    .before(TransformSystems::Propagate)
+                    .before(AssetEventSystems),
+            );
+    }
+}
+
+/// A mesh with a picture on it, in the way that `solid.wesl` describes.
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+pub struct Painted {
+    #[texture(0)]
+    picture: Handle<Image>,
+}
+
+const SHADER: &str = "embedded://snowfear/eyes/solid.wesl";
+
+impl Material2d for Painted {
+    fn vertex_shader() -> ShaderRef {
+        SHADER.into()
+    }
+
+    fn fragment_shader() -> ShaderRef {
+        SHADER.into()
+    }
+
+    fn specialize(
+        _: &Material2dPipeline,
+        descriptor: &mut RenderPipelineDescriptor,
+        layout: &MeshVertexBufferLayoutRef,
+        _: Material2dKey<Self>,
+    ) -> Result<(), SpecializedMeshPipelineError> {
+        let layout = layout.0.get_layout(&[
+            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
+            Mesh::ATTRIBUTE_UV_0.at_shader_location(1),
+            Mesh::ATTRIBUTE_UV_1.at_shader_location(2),
+        ])?;
+        descriptor.vertex.buffers = vec![layout];
+        descriptor.primitive.cull_mode = Some(Face::Back);
+        Ok(())
+    }
+}
+
+/// How the light pass has to take a thing. The numbers are those in `solid.wesl`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kind {
+    Thing,
+    /// Has a dark line around it.
+    Person,
+    /// Is as bright as it is painted.
+    Glows,
+    Haze,
+    /// Has the light line around what would be used.
+    Marked,
+    /// Only drawn so far. Glows in one colour.
+    Plan,
+    /// The hands of the player, right before the camera.
+    Hands,
+    /// Its lamp or its fire is out.
+    Unlit,
+}
+
+/// Whether the camera has to look through it on its way into the head, like the flat picture does.
+fn is_wall(look: Look) -> bool {
+    matches!(
+        look,
+        Look::CarShell(_)
+            | Look::CarLip
+            | Look::LastCarLip
+            | Look::Bulkhead
+            | Look::BulkheadWindow
+            | Look::Gangway
+            | Look::StopGround(_)
+            | Look::Roofs(_)
+    )
+}
+
+/// How a copy differs from the others with the same mesh.
+#[derive(Clone, Copy, Debug)]
+pub struct Coat {
+    pub color: LinearRgba,
+    /// Up to which share of its height there is anything of it.
+    pub grown: f32,
+    /// Steps of ice, up to 3.
+    pub rime: u8,
+    pub kind: Kind,
+    pub is_wall: bool,
+}
+
+impl Coat {
+    pub fn new(color: impl Into<LinearRgba>, kind: Kind) -> Self {
+        Self {
+            color: color.into(),
+            grown: 1.0,
+            rime: 0,
+            kind,
+            is_wall: false,
+        }
+    }
+
+    /// For the shader. Dark colours have finer steps than bright ones.
+    fn tag(self) -> u32 {
+        let part = |value: f32| (value.max(0.0).sqrt() * 16.0).round().min(63.0) as u32;
+        let share = |value: f32| (value.clamp(0.0, 1.0) * 15.0).round() as u32;
+        let LinearRgba {
+            red,
+            green,
+            blue,
+            alpha,
+        } = self.color;
+        let grown = match self.grown {
+            1.0.. => 0,
+            some => share(some).max(1),
+        };
+        part(red)
+            | part(green) << 6
+            | part(blue) << 12
+            | share(alpha) << 18
+            | grown << 22
+            | u32::from(self.rime.min(3)) << 26
+            | (self.kind as u32) << 28
+            | u32::from(self.is_wall) << 31
+    }
+}
+
+/// Something that can be set up any number of times.
+#[derive(Clone)]
+pub struct Solid {
+    mesh: Handle<Mesh>,
+    material: Handle<Painted>,
+    /// In tiles from where it stands, with y up.
+    pub bounds: (Vec3, Vec3),
+}
+
+/// The same thing with left and right changed over, for what somebody has turned.
+struct Baked {
+    solid: Solid,
+    mirrored: Solid,
+}
+
+#[derive(Resource, Default)]
+pub struct Stage {
+    /// What is on the picture of a sprite, and how many steps of ice.
+    looks: HashMap<AssetId<Image>, (Look, u8)>,
+    /// Nothing for what has no copy.
+    baked: HashMap<Look, Option<Baked>>,
+    in_the_oven: HashMap<Look, Task<Option<Shell>>>,
+    wanted: HashSet<Look>,
+    /// Small shapes for whatever is no thing.
+    shapes: Option<Shapes>,
+    /// Whether all of what is around is there.
+    pub is_set_up: bool,
+}
+
+/// Each about one tile wide.
+#[derive(Clone)]
+struct Shapes {
+    cube: Solid,
+    ball: Solid,
+    slash: Solid,
+}
+
+impl Stage {
+    /// Whether this still has to be painted. Then somebody does it soon.
+    fn want(&mut self, look: Look) -> bool {
+        let is_missing = !self.baked.contains_key(&look);
+        if is_missing && !self.in_the_oven.contains_key(&look) {
+            self.wanted.insert(look);
+        }
+        is_missing
+    }
+
+    fn solid_of(&self, look: Look, mirrored: bool) -> Option<&Solid> {
+        let baked = self.baked.get(&look)?.as_ref()?;
+        Some(if mirrored {
+            &baked.mirrored
+        } else {
+            &baked.solid
+        })
+    }
+
+    /// The box around the thing on a sprite, in tiles from where it stands and with y up.
+    pub fn bounds_of(&self, sprite: &Sprite) -> Option<(Vec3, Vec3)> {
+        let (look, _) = self.looks.get(&sprite.image.id())?;
+        Some(self.solid_of(*look, sprite.flip_x)?.bounds)
+    }
+}
+
+/// Makes meshes and pictures out of shells.
+#[derive(SystemParam)]
+pub struct Workshop<'w> {
+    meshes: ResMut<'w, Assets<Mesh>>,
+    images: ResMut<'w, Assets<Image>>,
+    materials: ResMut<'w, Assets<Painted>>,
+}
+
+impl Workshop<'_> {
+    pub fn build(&mut self, shell: &Shell) -> Option<Solid> {
+        if shell.indices.is_empty() {
+            return None;
+        }
+        let mut picture = Image::new_uninit(
+            Extent3d {
+                width: shell.size.x,
+                height: shell.size.y,
+                depth_or_array_layers: 1,
+            },
+            TextureDimension::D2,
+            TextureFormat::Rgba8UnormSrgb,
+            RenderAssetUsages::RENDER_WORLD,
+        );
+        picture.texture_descriptor.mip_level_count = shell.sizes;
+        picture.data = Some(shell.pixels.clone());
+        let picture = self.images.add(picture);
+        Some(Solid {
+            mesh: self.mesh(shell, shell.places.clone(), shell.indices.clone()),
+            material: self.materials.add(Painted { picture }),
+            bounds: shell.bounds,
+        })
+    }
+
+    fn mirrored(&mut self, shell: &Shell, solid: &Solid) -> Solid {
+        let places = shell.places.iter().map(|&[x, y, z]| [z, y, x]).collect();
+        let corners = shell.indices.as_chunks::<3>().0.iter();
+        let indices = corners.flat_map(|it| [it[0], it[2], it[1]]).collect();
+        Solid {
+            mesh: self.mesh(shell, places, indices),
+            material: solid.material.clone(),
+            bounds: (shell.bounds.0.zyx(), shell.bounds.1.zyx()),
+        }
+    }
+
+    fn mesh(&mut self, shell: &Shell, places: Vec<[f32; 3]>, indices: Vec<u32>) -> Handle<Mesh> {
+        self.meshes.add(
+            Mesh::new(
+                PrimitiveTopology::TriangleList,
+                RenderAssetUsages::RENDER_WORLD,
+            )
+            .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, places)
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, shell.uvs.clone())
+            .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, shell.shares.clone())
+            .with_inserted_indices(Indices::U32(indices)),
+        )
+    }
+}
+
+/// The people of a round get new pictures, so this has to be done again then.
+fn learn_the_looks(
+    art: Res<Art>,
+    gaze: Res<Gaze>,
+    mut stage: ResMut<Stage>,
+    mut is_known: Local<bool>,
+) {
+    *is_known &= !art.is_changed();
+    if !*is_known && gaze.is_used {
+        *is_known = true;
+        stage.looks = art.looks().collect();
+    }
+}
+
+/// Things are painted beside the game when they are first seen. Where there is only one thread it takes
+/// them one by one.
+fn bake(mut stage: ResMut<Stage>, mut workshop: Workshop) {
+    const AT_ONCE: usize = if cfg!(target_arch = "wasm32") { 1 } else { 6 };
+    let stage = &mut *stage;
+    let baked = &mut stage.baked;
+    stage.in_the_oven.retain(|look, task| {
+        let Some(shell) = check_ready(task) else {
+            return true;
+        };
+        let done = shell.and_then(|shell| {
+            let solid = workshop.build(&shell)?;
+            let mirrored = workshop.mirrored(&shell, &solid);
+            Some(Baked { solid, mirrored })
+        });
+        baked.insert(*look, done);
+        false
+    });
+    let free = AT_ONCE.saturating_sub(stage.in_the_oven.len());
+    let next: Vec<Look> = stage.wanted.iter().take(free).copied().collect();
+    for look in next {
+        stage.wanted.remove(&look);
+        let task = AsyncComputeTaskPool::get().spawn(async move { shell_of(look) });
+        stage.in_the_oven.insert(look, task);
+    }
+    if stage.shapes.is_none() {
+        stage.shapes = shapes(&mut workshop);
+    }
+}
+
+fn shapes(workshop: &mut Workshop) -> Option<Shapes> {
+    Some(Shapes {
+        cube: workshop.build(&cube())?,
+        ball: workshop.build(&ball())?,
+        slash: workshop.build(&slash())?,
+    })
+}
+
+/// White, with a middle at the place where it stands.
+fn cube() -> Shell {
+    let mut shell = Shell {
+        size: UVec2::ONE,
+        sizes: 1,
+        pixels: vec![255; 4],
+        bounds: (Vec3::splat(-0.5), Vec3::splat(0.5)),
+        ..default()
+    };
+    for (ahead, aside) in [
+        (Vec3::X, Vec3::Y),
+        (Vec3::Y, Vec3::Z),
+        (Vec3::Z, Vec3::X),
+        (Vec3::NEG_X, Vec3::Z),
+        (Vec3::NEG_Y, Vec3::X),
+        (Vec3::NEG_Z, Vec3::Y),
+    ] {
+        let up = ahead.cross(aside);
+        let first = shell.places.len() as u32;
+        for (right, high) in [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)] {
+            let place = ahead * 0.5 + aside * right + up * high;
+            shell.places.push(place.into());
+            shell.uvs.push([0.5, 0.5]);
+            shell.shares.push([0.0, 0.0]);
+        }
+        let quad = [0, 1, 2, 0, 2, 3];
+        shell.indices.extend(quad.map(|corner| first + corner));
+    }
+    shell
+}
+
+/// A cloud, with few corners like everything else.
+fn ball() -> Shell {
+    const RINGS: u32 = 5;
+    const AROUND: u32 = 8;
+    let mut shell = Shell {
+        size: UVec2::ONE,
+        sizes: 1,
+        pixels: vec![255; 4],
+        bounds: (Vec3::splat(-0.5), Vec3::splat(0.5)),
+        ..default()
+    };
+    for ring in 0..=RINGS {
+        let up = ring as f32 / RINGS as f32 * std::f32::consts::PI;
+        for index in 0..=AROUND {
+            let turn = index as f32 / AROUND as f32 * std::f32::consts::TAU;
+            let flat = Vec2::from_angle(turn) * up.sin() * 0.5;
+            shell.places.push([flat.x, -up.cos() * 0.5, flat.y]);
+            shell.uvs.push([0.5, 0.5]);
+            shell.shares.push([0.0, 0.0]);
+        }
+    }
+    for ring in 0..RINGS {
+        for index in 0..AROUND {
+            let at = ring * (AROUND + 1) + index;
+            let above = at + AROUND + 1;
+            (shell.indices).extend([at, above + 1, at + 1, at, above, above + 1]);
+        }
+    }
+    shell
+}
+
+/// The trace of the bar through the air: an arc that lies flat and points along x.
+fn slash() -> Shell {
+    const PARTS: u32 = 10;
+    let mut shell = Shell {
+        size: UVec2::ONE,
+        sizes: 1,
+        pixels: vec![255; 4],
+        bounds: (Vec3::new(0.0, -0.1, -1.4), Vec3::new(1.4, 0.1, 1.4)),
+        ..default()
+    };
+    for part in 0..=PARTS {
+        let turn = part as f32 / PARTS as f32 * 2.0 - 1.0;
+        let bow = 1.0 - turn * turn;
+        let way = Vec2::from_angle(turn * 1.15);
+        for (away, up) in [(1.35 - 0.5 * bow, 0.0), (1.35, 0.05)] {
+            shell.places.push([way.x * away, up, way.y * away]);
+            shell.uvs.push([0.5, 0.5]);
+            shell.shares.push([0.0, 0.0]);
+        }
+    }
+    for part in 0..PARTS {
+        let at = part * 2;
+        let quad = [at, at + 1, at + 3, at, at + 3, at + 2];
+        shell.indices.extend(quad);
+        shell.indices.extend(quad.iter().rev());
+    }
+    shell
+}
+
+/// Marks a copy.
+#[derive(Component)]
+pub struct OnStage;
+
+struct Copy {
+    entity: Entity,
+    mesh: AssetId<Mesh>,
+    before: Transform,
+    now: Transform,
+    tag: u32,
+    round: u32,
+}
+
+/// All copies, by the entity they are of and which part of it they are.
+#[derive(Default)]
+pub struct Copies {
+    all: HashMap<(Entity, u8), Copy>,
+    round: u32,
+    /// Of the clock, when they were last put in place.
+    step: u64,
+    has_stepped: bool,
+    /// How far it is from the last step to the next one.
+    share: f32,
+}
+
+#[derive(SystemParam)]
+pub struct Hands<'w, 's> {
+    commands: Commands<'w, 's>,
+    copies: Query<'w, 's, (&'static mut Transform, &'static mut MeshTag), With<OnStage>>,
+}
+
+/// Something that goes farther than this in one step has not gone, but is somewhere else now.
+const JUMPS: f32 = 1.5;
+
+impl Copies {
+    /// The same for what goes along with the camera and not with the steps.
+    pub fn show_at_once(
+        &mut self,
+        hands: &mut Hands,
+        key: (Entity, u8),
+        solid: &Solid,
+        place: Transform,
+        coat: Coat,
+    ) {
+        if let Some(copy) = self.all.get_mut(&key) {
+            (copy.before, copy.now) = (place, place);
+        }
+        self.show(hands, key, solid, place, coat);
+    }
+
+    /// Shows something in this frame. What nobody shows again is taken away. The game goes in steps, and
+    /// between two of them everything is on its way from one to the next.
+    pub fn show(
+        &mut self,
+        hands: &mut Hands,
+        key: (Entity, u8),
+        solid: &Solid,
+        place: Transform,
+        coat: Coat,
+    ) {
+        let tag = coat.tag();
+        let is_same = |copy: &Copy| copy.mesh == solid.mesh.id();
+        if let Some(copy) = self.all.get_mut(&key).filter(|copy| is_same(copy)) {
+            if self.has_stepped {
+                let has_jumped = copy.now.translation.distance(place.translation) > JUMPS;
+                copy.before = if has_jumped { place } else { copy.now };
+                copy.now = place;
+            }
+            copy.round = self.round;
+            let Ok((mut transform, mut old)) = hands.copies.get_mut(copy.entity) else {
+                return;
+            };
+            transform.set_if_neq(between(copy.before, copy.now, self.share));
+            if copy.tag != tag {
+                copy.tag = tag;
+                *old = MeshTag::new(tag);
+            }
+            return;
+        }
+        let (min, max) = solid.bounds;
+        let entity = hands.commands.spawn((
+            OnStage,
+            Mesh2d(solid.mesh.clone()),
+            MeshMaterial2d(solid.material.clone()),
+            Aabb::from_min_max(min, max),
+            MeshTag::new(tag),
+            place,
+            STAGE,
+        ));
+        let copy = Copy {
+            entity: entity.id(),
+            mesh: solid.mesh.id(),
+            before: place,
+            now: place,
+            tag,
+            round: self.round,
+        };
+        if let Some(old) = self.all.insert(key, copy) {
+            hands.commands.entity(old.entity).despawn();
+        }
+    }
+
+    fn begin(&mut self, clock: &Clock) {
+        self.round = self.round.wrapping_add(1);
+        self.has_stepped = self.step != clock.taken;
+        self.step = clock.taken;
+        self.share = clock.share();
+    }
+
+    fn end(&mut self, hands: &mut Hands) {
+        let round = self.round;
+        self.all.retain(|_, copy| {
+            let is_shown = copy.round == round;
+            if !is_shown {
+                hands.commands.entity(copy.entity).despawn();
+            }
+            is_shown
+        });
+    }
+}
+
+fn between(before: Transform, now: Transform, share: f32) -> Transform {
+    if before == now {
+        return now;
+    }
+    Transform {
+        translation: before.translation.lerp(now.translation, share),
+        rotation: before.rotation.slerp(now.rotation, share),
+        scale: before.scale.lerp(now.scale, share),
+    }
+}
+
+/// Tiles from the eyes at which the haze has swallowed everything, and more for what is large.
+const FAR: f32 = 44.0;
+
+/// What a sprite is besides its picture.
+type Traits = (
+    Option<&'static Nudge>,
+    Has<Late>,
+    Has<Roof>,
+    Option<&'static Shown>,
+    Option<&'static MeshTag>,
+    Option<&'static Cloud>,
+    Option<&'static Bullet>,
+    Has<Ghost>,
+    Has<Stranger>,
+);
+
+fn set_up(
+    clock: Res<Clock>,
+    own: Res<Own>,
+    (outlook, mood, run): (Res<Outlook>, Res<Mood>, Res<Run>),
+    ride: Res<Ride>,
+    marked: Res<Marked>,
+    (gaze, camera): (
+        Res<Gaze>,
+        Single<&Transform, (With<EyeCamera>, Without<OnStage>)>,
+    ),
+    sprites: Query<
+        (
+            Entity,
+            &Sprite,
+            &Pos,
+            &Layer,
+            &Visibility,
+            &Transform,
+            Traits,
+        ),
+        (
+            Without<OnStage>,
+            Without<Above>,
+            Without<Flake>,
+            Without<Stance>,
+        ),
+    >,
+    mut stage: ResMut<Stage>,
+    mut crowd: people::Crowd,
+    mut copies: Local<Copies>,
+    mut hands: Hands,
+) {
+    if !gaze.is_used {
+        if !copies.all.is_empty() {
+            stage.is_set_up = false;
+            copies.begin(&clock);
+            copies.end(&mut hands);
+        }
+        return;
+    }
+    let is_out = |look: Look, tile: Vec2| match look {
+        Look::HangingLamp => mood.lamps[car_at(tile.y)] < 0.4,
+        Look::Stove => !run.is_burning(),
+        _ => false,
+    };
+    copies.begin(&clock);
+    let mut is_set_up = true;
+    let is_inside = own.player.aboard && outlook.0.is_none();
+    let stage = &mut *stage;
+    let Some(shapes) = stage.shapes.clone() else {
+        return;
+    };
+    for (entity, sprite, pos, layer, visibility, transform, traits) in &sprites {
+        let (nudge, is_late, is_roof, shown, tag, cloud, bullet, is_ghost, is_stranger) = traits;
+        // From above one looks into the cars and houses from one side, and here from everywhere.
+        let is_there = match shown.map(|shown| shown.when) {
+            Some(When::InsideThisCarOrBehind) => is_inside,
+            _ => is_roof || *visibility != Visibility::Hidden,
+        };
+        if !is_there {
+            continue;
+        }
+        let Some(&(look, rime)) = stage.looks.get(&sprite.image.id()) else {
+            continue;
+        };
+        let lies = match layer {
+            Layer::Ground => 0.3 + (nudge.map_or(0.0, |nudge| nudge.0) + 30.0) * 0.012,
+            _ => 0.0,
+        };
+        // From above nobody minds that the lamps hang before one's nose.
+        let hangs = if look == Look::HangingLamp { 5.0 } else { 0.0 };
+        let height = pos.height + ride.lift(*layer, is_late) + lies + hangs;
+        let at = in_space(pos.tile, height);
+        let away = at.distance(gaze.eyes);
+        let color = sprite.color.to_linear();
+        match look {
+            Look::Dot | Look::Puff(_) => {
+                if away > FAR {
+                    continue;
+                }
+                let (solid, place, coat) = match (cloud, bullet) {
+                    // What one breathes out oneself hangs right before the eyes.
+                    (Some(_), _) if away < 1.3 => continue,
+                    (Some(_), _) => haze(&shapes, at, transform, tag),
+                    (_, Some(bullet)) => {
+                        shot(&shapes, at, bullet, dot_of(sprite, transform, tag).1)
+                    }
+                    _ => {
+                        let dot = dot_of(sprite, transform, tag);
+                        speck(&shapes, at, dot, *layer == Layer::Ground, away)
+                    }
+                };
+                copies.show(&mut hands, (entity, 0), solid, place, coat);
+            }
+            // One sees the own bar itself.
+            Look::Slash(_) if away < 1.4 => {}
+            Look::Slash(direction) => {
+                let turn = -f32::from(direction) * std::f32::consts::FRAC_PI_4;
+                let place =
+                    Transform::from_translation(at).with_rotation(Quat::from_rotation_y(turn));
+                let coat = Coat::new(LinearRgba::new(0.8, 0.86, 0.9, 0.6), Kind::Glows);
+                copies.show(&mut hands, (entity, 0), &shapes.slash, place, coat);
+            }
+            Look::Creature {
+                who,
+                frame,
+                direction,
+            } => {
+                // From above the largest of them goes half away before whoever is behind it.
+                let alpha = if is_stranger { 1.0 } else { color.alpha };
+                let color = people::flushed(color).with_alpha(alpha);
+                let coat = Coat {
+                    rime,
+                    ..Coat::new(color, Kind::Person)
+                };
+                if away < FAR {
+                    let seen = (who, frame, direction);
+                    crowd.show_beast(&mut copies, &mut hands, entity, seen, at, coat);
+                }
+            }
+            // Whoever has just died. The others have a stance.
+            Look::Figure {
+                skin,
+                guise,
+                half: Half::Dead,
+                direction,
+            } => {
+                let coat = Coat::new(color, Kind::Person);
+                let body = (skin, guise, direction);
+                crowd.show_dead(&mut copies, &mut hands, entity, body, at, coat);
+            }
+            Look::Figure { .. } | Look::Carried { .. } | Look::Icon(_) => {}
+            _ => {
+                let Some(solid) = stage.solid_of(look, sprite.flip_x) else {
+                    is_set_up &= !stage.want(look);
+                    continue;
+                };
+                let (min, max) = solid.bounds;
+                if away > FAR + (max - min).length() {
+                    continue;
+                }
+                let is_plan = matches!(look, Look::Plan(_));
+                let is_marked = marked.0 == Some(entity);
+                let color = match is_plan {
+                    true if is_marked => dimmed(color).mix(&LinearRgba::WHITE, 0.6),
+                    true => dimmed(color),
+                    false => color,
+                };
+                let kind = match is_marked {
+                    // A line around each of its holes would be too much.
+                    _ if is_plan => Kind::Plan,
+                    true => Kind::Marked,
+                    _ if is_out(look, pos.tile) => Kind::Unlit,
+                    _ => Kind::Thing,
+                };
+                // From above some things go half away when somebody is behind them.
+                let alpha = match is_plan || is_ghost {
+                    true => color.alpha * 0.55,
+                    false if color.alpha > 0.0 => 1.0,
+                    false => 0.0,
+                };
+                if alpha == 0.0 {
+                    continue;
+                }
+                let grown = match (sprite.rect, sprite.custom_size) {
+                    (Some(part), _) => part.height() / part.max.y,
+                    _ => 1.0,
+                };
+                let coat = Coat {
+                    color: color.with_alpha(alpha),
+                    grown,
+                    rime,
+                    kind,
+                    is_wall: is_wall(look),
+                };
+                let place = Transform::from_translation(at);
+                copies.show(&mut hands, (entity, 0), solid, place, coat);
+                let Look::StopGround(stop) = look else {
+                    continue;
+                };
+                let roofs = Look::Roofs(stop);
+                if let Some(solid) = stage.solid_of(roofs, false) {
+                    copies.show(&mut hands, (entity, 1), solid, place, coat);
+                } else {
+                    is_set_up &= !stage.want(roofs);
+                }
+            }
+        }
+    }
+    let is_watched = outlook.0.is_some() || gaze.away > 1.2;
+    crowd.show_people(&mut copies, &mut hands, *camera, &ride, is_watched);
+    stage.is_set_up = crowd.forget() && is_set_up;
+    copies.end(&mut hands);
+}
+
+/// The light pass dims the flat picture, so there a plan is painted far brighter than it is seen.
+fn dimmed(color: LinearRgba) -> LinearRgba {
+    let part = |value: f32| value / (1.0 + value);
+    LinearRgba {
+        red: part(color.red),
+        green: part(color.green),
+        blue: part(color.blue),
+        alpha: color.alpha,
+    }
+}
+
+/// Pixels of the world on the flat picture to a tile, across it.
+const ACROSS: f32 = 22.6;
+
+/// Steam, smoke and breath.
+fn haze<'a>(
+    shapes: &'a Shapes,
+    at: Vec3,
+    transform: &Transform,
+    tag: Option<&MeshTag>,
+) -> (&'a Solid, Transform, Coat) {
+    let (size, alpha) = haze_of(transform, tag);
+    // It gets smaller instead of thinner, like something that has been drawn by hand.
+    let size = size / ACROSS * alpha.sqrt();
+    let place = Transform::from_translation(at).with_scale(size.xyx());
+    let color = LinearRgba::rgb(0.55, 0.64, 0.7);
+    (&shapes.ball, place, Coat::new(color, Kind::Haze))
+}
+
+fn shot<'a>(
+    shapes: &'a Shapes,
+    at: Vec3,
+    bullet: &Bullet,
+    color: LinearRgba,
+) -> (&'a Solid, Transform, Coat) {
+    let way = in_space(bullet.way(), 0.0);
+    let place = Transform::from_translation(at)
+        .with_rotation(Quat::from_rotation_arc(Vec3::X, way))
+        .with_scale(Vec3::new(0.5, 0.04, 0.04));
+    (&shapes.cube, place, Coat::new(color, Kind::Glows))
+}
+
+/// Sparks, splinters, drops, and footprints in the snow.
+fn speck(
+    shapes: &Shapes,
+    at: Vec3,
+    (size, color): (Vec2, LinearRgba),
+    is_flat: bool,
+    away: f32,
+) -> (&Solid, Transform, Coat) {
+    // Right before the eyes a drop would be as large as a head.
+    let size = size / ACROSS * (away * 0.4).clamp(0.2, 0.75);
+    let scale = match is_flat {
+        true => Vec3::new(size.x, 0.01, size.x),
+        false => Vec3::new(size.x, size.y, size.x),
+    };
+    let is_hot = color.red.max(color.green).max(color.blue) > 1.0;
+    let kind = if is_hot { Kind::Glows } else { Kind::Thing };
+    let place = Transform::from_translation(at).with_scale(scale);
+    (&shapes.cube, place, Coat::new(color, kind))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_coat_goes_into_the_tag_as_the_shader_reads_it() {
+        let coat = Coat {
+            color: LinearRgba::new(1.0, 0.25, 4.0, 1.0),
+            grown: 0.4,
+            rime: 2,
+            kind: Kind::Marked,
+            is_wall: true,
+        };
+        let tag = coat.tag();
+        let part = |from: u32| ((tag >> from & 63) as f32 / 16.0).powi(2);
+        assert_eq!([part(0), part(6), part(12)], [1.0, 0.25, 4.0]);
+        assert_eq!(
+            [
+                tag >> 18 & 15,
+                tag >> 22 & 15,
+                tag >> 26 & 3,
+                tag >> 28 & 7,
+                tag >> 31,
+            ],
+            [15, 6, 2, 4, 1]
+        );
+        let whole = Coat::new(LinearRgba::WHITE, Kind::Thing).tag();
+        assert_eq!(whole >> 22 & 15, 0, "nothing is cut off");
+    }
+}

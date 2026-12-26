@@ -1,0 +1,399 @@
+//! The view through one's own eyes: the same world, seen by a camera in the head of the player.
+//!
+//! No rule knows about it. The camera only decides which way is ahead for the feet, and what lies in the
+//! middle of the picture. That place is handed on as the place of the pointer on the flat picture, so
+//! everything that aims, strikes, uses and builds goes on as it is, and in a round with friends each can
+//! look at it in their own way.
+
+mod aim;
+mod flakes;
+mod people;
+pub mod stage;
+
+use bevy::{
+    input::{InputSystems, mouse::AccumulatedMouseMotion},
+    prelude::*,
+    window::{CursorGrabMode, CursorOptions, PrimaryWindow},
+};
+
+use crate::{
+    iso::project,
+    menu::Menu,
+    own::Own,
+    run::{Run, Screen},
+    steps::Clock,
+    view::{Mood, Outlook, WorldCamera, canvas_size},
+};
+
+/// From where one looks at the world.
+#[derive(Resource, Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub enum Eyes {
+    /// The flat picture, at a slant from above.
+    #[default]
+    Above,
+    /// Out of the head of the player.
+    Own,
+}
+
+/// Marks the camera.
+#[derive(Component)]
+pub struct EyeCamera;
+
+/// Where somebody looks.
+#[derive(Resource)]
+pub struct Gaze {
+    /// Around the upright axis, and up.
+    yaw: f32,
+    pitch: f32,
+    /// How far through two steps the feet are, in turns, and how much of a step they take now.
+    pub gait: f32,
+    pub strides: f32,
+    /// How far they have fallen over, 0 to 1.
+    fallen: f32,
+    /// The head at the last two steps of the clock, and when that was.
+    head: [Vec3; 2],
+    step: u64,
+    /// Whether the player wants to look out of the head, and how far the camera has come on its way there,
+    /// 0 to 1.
+    is_wanted: bool,
+    dive: f32,
+    /// Whether the world has to be there a second time, seen or not yet.
+    pub is_used: bool,
+    /// Seconds in which its picture has been drawn without being shown.
+    warm: f32,
+    /// Where the eyes are now, and how far behind them the camera still is, in tiles.
+    pub eyes: Vec3,
+    pub away: f32,
+}
+
+/// The way of the flat picture, so that whoever changes over goes on in the same direction.
+const FLAT_YAW: f32 = std::f32::consts::FRAC_PI_4;
+
+impl Gaze {
+    fn turn(&self) -> Quat {
+        Quat::from_euler(EulerRot::YXZ, self.yaw, self.pitch, 0.0)
+    }
+}
+
+impl Default for Gaze {
+    fn default() -> Self {
+        Self {
+            yaw: FLAT_YAW,
+            pitch: LEVEL,
+            gait: 0.0,
+            strides: 0.0,
+            fallen: 0.0,
+            head: [Vec3::ZERO; 2],
+            step: 0,
+            is_wanted: false,
+            dive: 0.0,
+            is_used: false,
+            warm: 0.0,
+            eyes: Vec3::ZERO,
+            away: 0.0,
+        }
+    }
+}
+
+/// Which way is ahead, in 256ths of a turn from the way of the flat picture. It goes to the other computers
+/// like this, so all of them walk the same way.
+#[derive(Resource, Clone, Copy, Default, PartialEq, Eq, Debug)]
+pub struct Heading(pub u8);
+
+impl Heading {
+    fn of(yaw: f32) -> Self {
+        let share = (yaw - FLAT_YAW) / std::f32::consts::TAU;
+        Self((share * 256.0).round().rem_euclid(256.0) as u8)
+    }
+
+    /// Turns a direction on the screen into the one that goes the same way on the flat picture.
+    pub fn turn(self, walk: Vec2) -> Vec2 {
+        use bevy::math::ops;
+        if self.0 == 0 {
+            return walk;
+        }
+        let angle = f32::from(self.0) / 256.0 * std::f32::consts::TAU;
+        let (sin, cos) = (ops::sin(angle), ops::cos(angle));
+        Vec2::new(walk.x * cos - walk.y * sin, walk.x * sin + walk.y * cos)
+    }
+}
+
+/// How high the eyes are above the feet, in tiles.
+const HEAD: f32 = 2.1;
+/// Radians for each pixel of the mouse.
+const TURNS: f32 = 0.0022;
+const STEEPEST: f32 = 1.4;
+/// Whoever begins looks a little down, where most things stand.
+const LEVEL: f32 = -0.12;
+/// The angle from the lower to the upper edge of the picture.
+const LENS: f32 = 1.18;
+/// Seconds from the flat picture into the head.
+const DIVE: f32 = 1.2;
+/// Seconds that a graphics card gets for its new programs, before anybody sees the first picture out of them.
+const WARMS_UP: f32 = 0.25;
+/// All rays of the flat picture go the same way. A lens this narrow, by half of its height one tile ahead, does
+/// nearly the same from far away.
+const NARROW: f32 = 0.04;
+/// Tiles from the left to the right edge of a tile on the flat picture, for each of its pixels.
+const PIXEL: f32 = 1.0 / 22.6;
+/// Before the camera, in tiles.
+pub const NEAR: f32 = 0.05;
+/// Tiles in which the feet go once through two steps.
+const TWO_STEPS: f32 = 1.875;
+
+pub struct EyesPlugin;
+
+impl Plugin for EyesPlugin {
+    fn build(&self, app: &mut App) {
+        app.add_plugins((stage::StagePlugin, flakes::FlakesPlugin))
+            .init_resource::<Gaze>()
+            .add_systems(
+                PreUpdate,
+                (change_over, look_around, aim::aim)
+                    .chain()
+                    .after(InputSystems)
+                    .after(crate::mouse::read_cursor),
+            )
+            .add_systems(PostUpdate, hold_the_mouse);
+    }
+}
+
+/// V changes over in the middle of the game. The title always is the flat picture, and so is whatever begins
+/// there.
+fn change_over(
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time<Real>>,
+    (screen, menu): (Res<State<Screen>>, Res<Menu>),
+    stage: Res<stage::Stage>,
+    mut gaze: ResMut<Gaze>,
+    mut eyes: ResMut<Eyes>,
+    mut waits: Local<f32>,
+) {
+    /// Seconds on the title after which a new game begins there.
+    const PASSES: f32 = 0.4;
+    let is_title = *screen.get() == Screen::Title;
+    let dt = time.delta_secs().min(0.05);
+    *waits = if is_title { *waits + dt } else { 0.0 };
+    // Whoever plays again right after the end only passes the title, and stays in the head.
+    if *waits > PASSES {
+        gaze.is_wanted = false;
+    }
+    if !is_title && !menu.is_open() && keys.just_pressed(KeyCode::KeyV) {
+        gaze.is_wanted = !gaze.is_wanted;
+    }
+    let goes_in = gaze.is_wanted && !is_title;
+    gaze.is_used = goes_in || *eyes == Eyes::Own;
+    if goes_in && *eyes == Eyes::Above {
+        if stage.is_set_up {
+            gaze.warm += dt;
+        }
+        if !stage.is_set_up || gaze.warm < WARMS_UP {
+            return;
+        }
+    }
+    let part = dt / DIVE;
+    gaze.dive = match goes_in {
+        _ if is_title => 0.0,
+        true => (gaze.dive + part).min(1.0),
+        false => (gaze.dive - part).max(0.0),
+    };
+    gaze.is_used = goes_in || gaze.dive > 0.0;
+    eyes.set_if_neq(match gaze.is_used {
+        true => Eyes::Own,
+        false => Eyes::Above,
+    });
+}
+
+/// Whether somebody walks around and no page is open.
+fn is_out_there(screen: &State<Screen>, menu: &Menu, outlook: &Outlook) -> bool {
+    *screen.get() == Screen::Playing && !menu.is_open() && outlook.0.is_none()
+}
+
+fn look_around(
+    eyes: Res<Eyes>,
+    mouse: Res<AccumulatedMouseMotion>,
+    (screen, menu, outlook): (Res<State<Screen>>, Res<Menu>, Res<Outlook>),
+    own: Res<Own>,
+    mut gaze: ResMut<Gaze>,
+    mut heading: ResMut<Heading>,
+) {
+    if *eyes == Eyes::Above {
+        heading.set_if_neq(Heading::default());
+        return;
+    }
+    if eyes.is_changed() {
+        // Whoever changes over sees what they have looked at before.
+        let way = own.player.facing;
+        gaze.yaw = (-way.x).atan2(-way.y);
+        gaze.pitch = LEVEL;
+    }
+    if is_out_there(&screen, &menu, &outlook) {
+        gaze.yaw = (gaze.yaw - mouse.delta.x * TURNS).rem_euclid(std::f32::consts::TAU);
+        gaze.pitch = (gaze.pitch - mouse.delta.y * TURNS).clamp(-STEEPEST, STEEPEST);
+    }
+    heading.set_if_neq(Heading::of(gaze.yaw));
+}
+
+/// The mouse turns the head, so it must not leave the window. On a page it points again.
+fn hold_the_mouse(
+    eyes: Res<Eyes>,
+    (screen, menu, outlook): (Res<State<Screen>>, Res<Menu>, Res<Outlook>),
+    buttons: Res<ButtonInput<MouseButton>>,
+    window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
+) {
+    let (window, mut cursor) = window.into_inner();
+    let is_held = *eyes == Eyes::Own && window.focused && is_out_there(&screen, &menu, &outlook);
+    let wanted = if is_held {
+        CursorGrabMode::Locked
+    } else {
+        CursorGrabMode::None
+    };
+    if cursor.grab_mode != wanted || cursor.visible == is_held {
+        cursor.grab_mode = wanted;
+        cursor.visible = !is_held;
+    } else if is_held && buttons.get_just_pressed().len() > 0 {
+        // A browser lets go of the mouse by itself, and only takes it again when somebody clicks.
+        cursor.set_changed();
+    }
+}
+
+/// A place of the game in the space of the camera, in tiles with y up.
+pub fn in_space(tile: Vec2, height: f32) -> Vec3 {
+    Vec3::new(tile.x, height / 16.0, tile.y)
+}
+
+/// Puts the camera into the head, or beside the train while there is something to look at.
+pub fn follow(
+    time: Res<Time>,
+    clock: Res<Clock>,
+    run: Res<Run>,
+    own: Res<Own>,
+    outlook: Res<Outlook>,
+    mood: Res<Mood>,
+    flat: Single<&Transform, (With<WorldCamera>, Without<EyeCamera>)>,
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut gaze: ResMut<Gaze>,
+    mut camera: Single<(&mut Transform, &mut Projection), With<EyeCamera>>,
+) {
+    if !gaze.is_used {
+        return;
+    }
+    let (place, lens) = &mut *camera;
+    let Projection::Perspective(lens) = &mut **lens else {
+        return;
+    };
+    if let Some(at) = outlook.0 {
+        // It lies behind the train, so one looks along the last car and back over the track.
+        let from = in_space(at, 0.0) + Vec3::new(1.2, 4.4, -7.0);
+        let to = in_space(at, 0.0) + Vec3::new(-2.0, 1.2, 9.0);
+        **place = Transform::from_translation(from).looking_at(to, Vec3::Y);
+        (lens.fov, lens.near) = (LENS, NEAR);
+        (gaze.eyes, gaze.away) = (from, 0.0);
+        return;
+    }
+    let gaze = &mut *gaze;
+    let dt = time.delta_secs().min(0.05);
+    // The game goes in steps. In between the head is on its way from one to the next.
+    if gaze.step != clock.taken {
+        gaze.step = clock.taken;
+        let now = in_space(own.tile, own.height) + Vec3::Y * HEAD;
+        let has_jumped = gaze.head[1].distance(now) > 1.5;
+        let gone = gaze.head[1].distance(now);
+        gaze.head = [if has_jumped { now } else { gaze.head[1] }, now];
+        let walks = own.player.stride > 0.0 && !has_jumped;
+        if walks {
+            gaze.gait = (gaze.gait + gone / TWO_STEPS).fract();
+        }
+        gaze.strides += (f32::from(walks) - gaze.strides) * 0.16;
+    }
+    // Whoever has been left behind looks out of the eyes of somebody else.
+    let is_down = run.is_down() && !run.is_gone(own.player.who);
+    let falls = if is_down { 2.2 * dt } else { -1.4 * dt };
+    gaze.fallen = (gaze.fallen + falls).clamp(0.0, 1.0);
+    let down = gaze.fallen * gaze.fallen;
+
+    let turn = gaze.turn() * Quat::from_rotation_z(down * 1.1);
+    let jolt = Vec2::new(
+        (time.elapsed_secs() * 71.0).sin(),
+        (time.elapsed_secs() * 57.0).cos(),
+    ) * mood.shake
+        + mood.push;
+    // Twice up and down in two steps, and once from one foot to the other.
+    let around = gaze.gait * std::f32::consts::TAU;
+    let steps = Vec2::new(around.sin() * 0.022, (around * 2.0).cos() * 0.03) * gaze.strides;
+    let moved = steps + jolt * 0.009;
+    let at = gaze.head[0].lerp(gaze.head[1], clock.share());
+    let at = at - Vec3::Y * down * (HEAD - 0.5);
+    let at = at + turn * moved.extend(0.0);
+
+    // From the flat picture the camera comes closer while its lens opens, so what is around the player only
+    // gets deeper at first.
+    let share = gaze.dive * gaze.dive * (3.0 - 2.0 * gaze.dive);
+    let wide = (LENS / 2.0).tan();
+    let half = NARROW.lerp(wide, share);
+    let high = canvas_size(window.physical_size()).y as f32 / 2.0 * PIXEL;
+    let slant = Quat::from_euler(EulerRot::YXZ, FLAT_YAW, -std::f32::consts::FRAC_PI_6, 0.0);
+    let turn = slant.slerp(turn, share);
+    let beside = flat.translation.xy() - project(own.tile, own.height + HEAD * 16.0);
+    let at = at + turn * (beside * PIXEL * (1.0 - share)).extend(0.0);
+    gaze.eyes = at;
+    gaze.away = high / (wide - NARROW) * (wide / half - 1.0);
+    lens.fov = 2.0 * half.atan();
+    // Nothing up to half of the way belongs into the picture. `solid.wesl` finds out from this how far it is.
+    lens.near = NEAR + gaze.away / 2.0;
+    lens.far = 120.0 + gaze.away;
+    lens.aspect_ratio = window.width() / window.height().max(1.0);
+    **place = Transform::from_translation(at + turn * Vec3::Z * gaze.away).with_rotation(turn);
+}
+
+/// Where a place of the world is in the picture through one's own eyes, from the middle and with y down. Both go
+/// from -1 to 1 at its edges. What is behind lies far below them.
+pub fn in_the_picture(at: Vec3, camera: &Transform, lens: &Projection) -> Vec2 {
+    let Projection::Perspective(lens) = lens else {
+        return Vec2::ZERO;
+    };
+    let from = camera.rotation.inverse() * (at - camera.translation);
+    let half = (lens.fov / 2.0).tan();
+    let flat = Vec2::new(from.x / lens.aspect_ratio, -from.y) / half;
+    if from.z < -0.05 {
+        return flat / -from.z;
+    }
+    let aside = flat.normalize_or(Vec2::Y);
+    Vec2::new(aside.x, aside.y.abs().max(0.5)) * 100.0
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::iso::screen_to_tile_direction;
+
+    #[test]
+    fn the_feet_go_where_the_camera_looks() {
+        for step in 0..32 {
+            let yaw = step as f32 / 32.0 * std::f32::consts::TAU;
+            let turn = Quat::from_rotation_y(yaw);
+            for (keys, way) in [(Vec2::Y, Vec3::NEG_Z), (Vec2::X, Vec3::X)] {
+                let seen = (turn * way).xz();
+                let walked = screen_to_tile_direction(Heading::of(yaw).turn(keys));
+                assert!(walked.dot(seen) > 0.999, "{yaw}: {walked} and not {seen}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_place_lies_where_the_camera_sees_it() {
+        let lens = Projection::Perspective(PerspectiveProjection {
+            fov: LENS,
+            aspect_ratio: 1.6,
+            ..default()
+        });
+        let camera =
+            Transform::from_xyz(3.0, 2.0, 5.0).looking_at(Vec3::new(9.0, 1.0, 2.0), Vec3::Y);
+        let ahead = camera.translation + *camera.forward() * 4.0;
+        assert!(in_the_picture(ahead, &camera, &lens).length() < 1e-4);
+        let right = in_the_picture(ahead + *camera.right(), &camera, &lens);
+        assert!(right.x > 0.1 && right.y.abs() < 1e-4);
+        let behind = in_the_picture(camera.translation - *camera.forward(), &camera, &lens);
+        assert!(behind.y > 1.0, "what is behind is shown at the lower edge");
+    }
+}

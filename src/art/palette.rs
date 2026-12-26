@@ -19,6 +19,8 @@ pub const SKIN: Ramp = [0x6b3b35, 0x8f5748, 0xc08766, 0xdcab86, 0xecc7a4];
 pub const LINEN: Ramp = [0x2a2a30, 0x4c4b4c, 0x777268, 0xa49c89, 0xcfc6ad];
 pub const PAPER: Ramp = [0x4b4033, 0x75654c, 0xa18e6c, 0xc5b48c, 0xe2d5b0];
 pub const SNOW: Ramp = [0x2a3847, 0x495c6e, 0x778b9a, 0xa9b8c1, 0xdfe7e7];
+/// What the frost leaves on somebody.
+pub const RIME: Ramp = [0x4c6072, 0x7690a0, 0x8fa7b4, 0xa5bcc6, 0xd5e3e6];
 /// Snow along the line, with coal smoke in it.
 pub const SOOT: Ramp = [0x1b2028, 0x30363d, 0x50575c, 0x777c7d, 0xa3a59f];
 /// Dead ground where the wind has taken the snow.

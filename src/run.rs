@@ -785,6 +785,11 @@ impl Run {
     }
 
     /// Nothing keeps this one on their feet. It is over if nobody is left who could help.
+    /// Whether they lie there, until somebody helps them up or for good.
+    pub fn is_down(&self) -> bool {
+        self.me.fallen.is_some() || matches!(self.ending, Some(Ending::Killed | Ending::Frozen))
+    }
+
     pub fn fall(&mut self, ending: Ending) {
         self.me.fallen = (self.players() > 1).then_some(ending);
         if self.others().all(|person| person.fallen.is_some()) {
