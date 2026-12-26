@@ -247,12 +247,11 @@ impl Ground {
         self.wall_between(from, to).is_none()
     }
 
-    /// Whether a wall stands between a place outside and a thing. The thing itself is no wall, and
-    /// whoever is closer than a wall is thick stands on the same side.
+    /// The thing itself can be cover. A loose piece may lie right against
+    /// the far side of a wall, so even a short reach needs checking.
     pub fn is_walled_off(&self, from: Vec2, to: Vec2) -> bool {
-        const BEHIND_A_WALL: f32 = 1.5 + BODY - 0.05;
         let itself = Some(to.floor().as_ivec2());
-        from.distance(to) > BEHIND_A_WALL && self.meets_cover(from, to, itself).is_some()
+        self.meets_cover(from, to, itself).is_some()
     }
 
     /// Where somebody comes down who jumps over from this place along the train. Nobody lands on what
