@@ -89,7 +89,7 @@ impl Try {
             Try::Night => "Night falls",
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
-            Try::Deeper => "Further into Object 9",
+            Try::Deeper => "Further into the Nuclear facility",
             Try::Scatter => "The others walk off",
             Try::Drop => "One of the others falls",
         }
@@ -410,7 +410,7 @@ pub fn try_out(
                     *pos = Pos::at(tile, 0.0);
                 }
                 None => {
-                    say.write(Say::new("Go to Object 9 first."));
+                    say.write(Say::new("Go to the Nuclear facility first."));
                 }
             },
             Try::Cold => run.me.warmth = run.max_warmth() * 0.12,

@@ -930,7 +930,7 @@ fn the_other_train_gives_notice_before_it_comes() {
 }
 
 #[test]
-fn whoever_kills_the_driver_has_won() {
+fn killing_the_rival_driver_does_not_end_the_round() {
     let mut game = Game::begin(KeyCode::Digit3);
     game.skip_lessons();
     game.run().rival.cars = 1;
@@ -951,19 +951,41 @@ fn whoever_kills_the_driver_has_won() {
         world.despawn(entity);
     }
     game.wait(0.1);
-    assert_eq!(game.run().ending, Some(Ending::TookTheSeat));
+    assert_eq!(game.run().ending, None);
     let bodies = |game: &mut Game| {
         let world = game.0.world_mut();
         world.query::<&Body>().iter(world).count()
     };
     assert_eq!(bodies(&mut game), 0, "he is still falling");
-    game.run().me.warmth = 0.0;
+    game.run().tries.is_unhurt = true;
     game.wait_until(8.0, |game| bodies(game) == 1);
     game.wait(0.5);
     assert_eq!(game.screen(), Screen::Playing, "time to see him lie there");
-    game.wait_until(8.0, |game| game.screen() == Screen::Over);
-    assert_eq!(game.run().ending, Some(Ending::TookTheSeat));
-    assert_eq!(game.run().legacy.line, 1);
+    game.wait(8.0);
+    assert_eq!(game.screen(), Screen::Playing);
+    assert_eq!(game.run().legacy.line, 0);
+}
+
+#[test]
+fn full_fire_can_leave_the_rival_train_behind_after_it_arrives() {
+    let mut game = Game::later_on();
+    game.meet();
+    game.run().fire.notch = Notch::Full;
+    game.wait_until(8.0, |game| game.run().rival.phase.is_none());
+    assert_eq!(game.run().ending, None);
+    assert_eq!(game.run().rival.meetings, 1);
+    assert!(game.0.world().resource::<Ground>().deck.is_none());
+    assert_eq!(game.0.world().resource::<Banner>().title, "YOU GOT AWAY");
+}
+
+#[test]
+fn empty_fire_cannot_escape_the_rival_train() {
+    let mut game = Game::later_on();
+    game.meet();
+    game.run().fire.fuel = 0.0;
+    game.run().fire.notch = Notch::Full;
+    game.wait(0.1);
+    assert!(game.run().rival.is_beside());
 }
 
 #[test]
@@ -3659,6 +3681,16 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     game.work_in_there(Works::Core, Vec2::new(-1.6, 0.5), 3.0);
     assert!(game.run().carries_the_core());
     assert!(game.run().me.dose > 8.0, "it burns: {}", game.run().me.dose);
+    let world = game.0.world_mut();
+    let mut strangers = world.query::<&Stranger>();
+    assert_eq!(
+        strangers
+            .iter(world)
+            .filter(|it| it.breed == Breed::Driver)
+            .count(),
+        1,
+        "the reactor wakes its guardian",
+    );
     let whole = game.run().whole_warmth();
     assert!(game.run().max_warmth() < whole);
     game.run().tries.is_unhurt = true;

@@ -1284,7 +1284,7 @@ pub fn write_readouts(
             }
             Readout::BannerLine => banner.line.clone(),
             Readout::EndingTitle => {
-                let has_won = run.ending == Some(Ending::TookTheSeat);
+                let has_won = run.ending == Some(Ending::TookTheCore);
                 color.set_if_neq(TextColor(if has_won { ACCENT } else { REFUSED }));
                 run.ending
                     .map_or("", |ending| ending_title(ending, &run))
@@ -1309,7 +1309,7 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
         },
         Ending::CarriedOff => "CARRIED OFF",
         Ending::LeftBehind => "LEFT BEHIND",
-        Ending::TookTheSeat => "THE SEAT IS WARM",
+        Ending::TookTheCore => "THE CORE IS WARM",
         Ending::GaveUp => "GIVEN UP",
     }
 }
@@ -1342,9 +1342,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
         Ending::LeftBehind => {
             "The train gets smaller. Then you only hear it.\nBehind you somebody shuts a door."
         }
-        Ending::TookTheSeat => {
-            "He falls between the cars. You stop his train.\nYou only sit down for a moment."
-        }
+        Ending::TookTheCore => "The guardian falls under the lamps. You carry the reactor home.",
         Ending::GaveUp => {
             "You shut the door of the stove and let it go out.\nIt gets quiet. Then a horn."
         }

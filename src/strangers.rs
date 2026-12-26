@@ -224,6 +224,7 @@ impl Leap {
 pub struct Stranger {
     pub breed: Breed,
     pub aboard: bool,
+    is_facility_guardian: bool,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
@@ -485,6 +486,15 @@ impl Stranger {
     pub fn hunt_at_once(mut self) -> Self {
         self.mood = Mood::Hunting;
         self
+    }
+
+    pub fn facility_guardian(mut self) -> Self {
+        self.is_facility_guardian = true;
+        self
+    }
+
+    pub fn is_facility_guardian(&self) -> bool {
+        self.is_facility_guardian
     }
 
     pub fn wake(&mut self) {

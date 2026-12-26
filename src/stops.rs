@@ -101,7 +101,10 @@ impl Stop {
             Stop::Glasshouse => ("Glasshouse", "Glass, and green behind it."),
             Stop::Camp => ("Camp 12", "The lamp on the tower still turns."),
             Stop::Pit => ("Pit 4", "It goes a long way in."),
-            Stop::Station => ("Object 9", "On no map. The snow on its roof has melted."),
+            Stop::Station => (
+                "Nuclear facility",
+                "A buried reactor. The snow on its roof has melted.",
+            ),
         }
     }
 
