@@ -60,6 +60,14 @@ mise run play
 
 A game you build yourself never looks for updates.
 
+### Pull request reports
+
+The `check` workflow adds a comment to each pull request and updates the link on new commits. Sign in to GitHub, download `snowfear-report.html` and open it in a browser. The report works offline. The file lasts as long as GitHub keeps the workflow artifact.
+
+The report compares the ordinary Rust suite with the same test names on the exact base commit when its logs are available. It also reruns the property tests twice, first with saved inputs and then with seed `51226`. Open a row for the source and a command to repeat the test. A failing suite still produces a report, and the check stays red.
+
+To make a report locally, run `node tools/report/run.mjs` with Node.js 22 or newer and the usual Rust setup. Open `target/snowfear-report.html`. Run `node --test tools/report/report.test.mjs` to test the reporter.
+
 ### Property tests
 
 Run `cargo test --locked properties` to try different supplies, skill levels, routes and key presses without opening a window. Some cases play whole frames with several players. The tests also check shots at the edges of open doors.

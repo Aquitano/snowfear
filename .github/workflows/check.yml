@@ -6,6 +6,7 @@ on:
     branches: [main]
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
@@ -21,6 +22,23 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # Use only the test job for the exact base SHA. Missing or expired logs
+      # must not turn a comparison with another commit into a green result.
+      - name: Find the base commit's results
+        if: github.event_name == 'pull_request' && matrix.name == 'test'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          run=$(gh api "$api/workflows/check.yml/runs?event=push&head_sha=$BASE&status=completed&per_page=1" --jq '.workflow_runs[0].id // empty') || true
+          if [[ -n "$run" ]]; then
+            job=$(gh api "$api/runs/$run/jobs" --jq '.jobs[] | select(.name == "test") | .id') || true
+            if [[ -n "$job" ]] && gh api "$api/jobs/$job/logs" > "$RUNNER_TEMP/base.log" 2>/dev/null; then
+              exit 0
+            fi
+          fi
+          echo "::notice::No base log available. Showing the PR results alone."
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - run: |
@@ -30,4 +48,39 @@ jobs:
       - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { key: "${{ matrix.name }}" }
-      - run: ${{ matrix.run }}
+      - id: suite
+        name: Run ${{ matrix.name }}
+        shell: bash
+        run: ${{ matrix.run }} 2>&1 | tee "$RUNNER_TEMP/suite.log"
+      - name: Build the interactive gameplay report
+        if: "!cancelled() && github.event_name == 'pull_request' && matrix.name == 'test'"
+        env:
+          TEST_OUTCOME: ${{ steps.suite.outcome }}
+        run: node tools/report/run.mjs "$RUNNER_TEMP/suite.log" "$RUNNER_TEMP/base.log"
+      - name: Upload the standalone HTML even when tests fail
+        if: "!cancelled() && github.event_name == 'pull_request' && matrix.name == 'test'"
+        id: report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          path: target/snowfear-report.html
+          archive: false
+          overwrite: true
+          if-no-files-found: error
+      - if: "!cancelled() && steps.report.outputs.artifact-url != ''"
+        env:
+          REPORT: ${{ steps.report.outputs.artifact-url }}
+        run: echo "[Download the interactive HTML report]($REPORT)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Test the reporter
+        if: "!cancelled() && github.event_name == 'pull_request' && matrix.name == 'test'"
+        run: node --test tools/report/report.test.mjs
+  # Read-only fork and Dependabot runs use the workflow_run entry point instead.
+  link:
+    needs: check
+    if: >-
+      !cancelled() && github.event_name == 'pull_request' &&
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    permissions:
+      actions: read
+      pull-requests: write
+    uses: ./.github/workflows/report-link.yml
