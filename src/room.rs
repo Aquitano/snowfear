@@ -20,7 +20,7 @@ use crate::{
     loot::{Rich, RichKind, loot_look},
     own::Own,
     ride::{Late, Ride},
-    run::{BENCHES, Belonging, Job, Run, Socket},
+    run::{BENCHES, Belonging, Job, Loot, Run, Socket},
     salvage::Panel,
     scenery::{PipeMouth, STOVE_PIPE},
     strangers::{Breed, new_stranger, spawn_stranger},
@@ -67,9 +67,41 @@ pub struct Item {
     pub fake: bool,
 }
 
-/// Goes when the train is furnished anew.
+/// Belongs to what somebody has put up in the train, and goes with it.
 #[derive(Component)]
-pub struct Fitted;
+pub struct Fitted(Fit);
+
+/// Something that stands in the train, with everything that decides how it looks.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Fit {
+    Thing {
+        thing: Belonging,
+        place: Place,
+        /// A copy, and not the thing itself.
+        fake: bool,
+        is_frozen: bool,
+        is_burning_wrong: bool,
+    },
+    Job {
+        table: Belonging,
+        job: Job,
+    },
+    Radiator {
+        car: Compartment,
+        paid: Cost,
+    },
+    UnderIce {
+        kind: Kind,
+        place: Place,
+    },
+    Crate {
+        cell: IVec2,
+        yields: &'static [Loot],
+    },
+    WetPrints {
+        cell: IVec2,
+    },
+}
 
 const LAMP_COLOR: Vec3 = Vec3::new(1.0, 0.7, 0.42);
 const COLD_LAMP_COLOR: Vec3 = Vec3::new(0.66, 0.88, 1.0);
@@ -533,24 +565,64 @@ pub fn show_parts(
     }
 }
 
-/// Everything that decides what stands where and how it looks.
-type Arrangement = (
-    Vec<Belonging>,
-    Option<Haunt>,
-    usize,
-    [Option<Job>; BENCHES.len()],
-    Cost,
-    Vec<IVec2>,
-);
+/// Everything that stands in the train now.
+fn all_that_fits(run: &Run) -> Vec<Fit> {
+    let mut all = Vec::new();
+    for thing in &run.belongings {
+        let mut stand = |place: Place, fake: bool| {
+            all.push(Fit::Thing {
+                thing: *thing,
+                place,
+                fake,
+                is_frozen: run.is_frozen(thing.id),
+                is_burning_wrong: run.is_burning_wrong(thing.id),
+            });
+        };
+        let disguise = run.copy_of(thing.id);
+        if disguise != Some(Disguise::Swap) && !thing.is_lifted {
+            stand(thing.place, false);
+        }
+        match disguise {
+            None => {}
+            Some(Disguise::Double(place)) => stand(place, true),
+            Some(Disguise::Swap) => stand(
+                Place {
+                    turned: !thing.place.turned,
+                    ..thing.place
+                },
+                true,
+            ),
+        }
+    }
+    for bench in BENCHES {
+        let mut tables = run.belongings.iter();
+        let table = tables.find(|it| it.kind == bench && it.is_built() && !it.is_lifted);
+        if let Some((job, table)) = run.job(bench).zip(table) {
+            all.push(Fit::Job { table: *table, job });
+        }
+    }
+    if let Some(car) = run.next_car() {
+        let paid = run.radiator_paid;
+        all.push(Fit::Radiator { car, paid });
+    }
+    all.extend(under_the_ice(run).map(|(kind, place)| Fit::UnderIce { kind, place }));
+    let crates = CRATES.iter().filter(|(cell, _)| run.crates.contains(cell));
+    all.extend(crates.map(|&(cell, yields)| Fit::Crate { cell, yields }));
+    if let Some(Haunt::Wall { cell }) = run.haunt() {
+        all.push(Fit::WetPrints { cell });
+    }
+    all
+}
 
-/// Puts the things into the train anew whenever something about them has changed.
+/// Puts into the train what has changed, and leaves the rest as it is. Every piece that lands in a machine
+/// changes it, and drawing all of them again takes longer than a frame.
 pub fn arrange_belongings(
     mut commands: Commands,
     art: Res<Art>,
     run: Res<Run>,
     mut ground: ResMut<Ground>,
-    fitted: Query<Entity, With<Fitted>>,
-    mut arranged: Local<Option<Arrangement>>,
+    fitted: Query<(Entity, &Fitted)>,
+    mut arranged: Local<Vec<Fit>>,
     mut was_loose: Local<bool>,
 ) {
     let loose = match run.intruder {
@@ -569,107 +641,96 @@ pub fn arrange_belongings(
     }
     *was_loose = loose.is_some();
 
-    let wanted = (
-        run.belongings.clone(),
-        run.haunt(),
-        run.cars_open,
-        run.jobs,
-        run.radiator_paid,
-        run.crates.clone(),
-    );
-    if arranged.as_ref() == Some(&wanted) && !fitted.is_empty() {
+    let wanted = all_that_fits(&run);
+    if *arranged == wanted && !fitted.is_empty() {
         return;
     }
-    *arranged = Some(wanted);
-    for entity in &fitted {
-        commands.entity(entity).despawn();
+    // Where they go depends on everything else that stands there.
+    let stays = |fit: &Fit| wanted.contains(fit) && !matches!(fit, Fit::WetPrints { .. });
+    let mut there = Vec::new();
+    for (entity, Fitted(fit)) in &fitted {
+        if stays(fit) {
+            there.push(*fit);
+        } else {
+            commands.entity(entity).despawn();
+        }
     }
     ground.aboard_blocked = blocked_tiles(&run);
-    for thing in &run.belongings {
-        let disguise = run.copy_of(thing.id);
-        if disguise != Some(Disguise::Swap) && !thing.is_lifted {
-            stand(&mut commands, &art, &run, thing, thing.place, false);
+    for fit in wanted.iter().filter(|fit| !there.contains(fit)) {
+        put_up(&mut commands, &art, &run, &ground, *fit);
+    }
+    *arranged = wanted;
+}
+
+fn put_up(commands: &mut Commands, art: &Art, run: &Run, ground: &Ground, fit: Fit) {
+    match fit {
+        Fit::Thing {
+            thing, place, fake, ..
+        } => stand(commands, art, run, &thing, place, fake, fit),
+        Fit::Job { table, job } => lay_on_the_bench(commands, art, run, &table, job, fit),
+        Fit::Radiator { car, .. } => fill_the_radiator(commands, art, run, car, fit),
+        Fit::UnderIce { kind, place } => {
+            let car = place.car(kind);
+            commands.spawn((
+                crate::InRun,
+                Fitted(fit),
+                Shown {
+                    car,
+                    when: When::Inside,
+                },
+                Action::UnderIce,
+                place.pos(kind),
+                Layer::Train,
+                Nudge(leans(kind, place)),
+                art.sprite(kind.make().look),
+                Rimes {
+                    look: kind.make().look,
+                    car,
+                },
+            ));
         }
-        let copy = match disguise {
-            None => continue,
-            Some(Disguise::Double(place)) => place,
-            Some(Disguise::Swap) => Place {
-                turned: !thing.place.turned,
-                ..thing.place
-            },
-        };
-        stand(&mut commands, &art, &run, thing, copy, true);
-    }
-    for bench in BENCHES {
-        lay_on_the_bench(&mut commands, &art, &run, bench);
-    }
-    fill_the_radiator(&mut commands, &art, &run);
-    for (kind, place) in under_the_ice(&run) {
-        let car = place.car(kind);
-        commands.spawn((
-            crate::InRun,
-            Fitted,
-            Shown {
-                car,
-                when: When::Inside,
-            },
-            Action::UnderIce,
-            place.pos(kind),
-            Layer::Train,
-            Nudge(leans(kind, place)),
-            art.sprite(kind.make().look),
-            Rimes {
-                look: kind.make().look,
-                car,
-            },
-        ));
-    }
-    for (cell, yields) in CRATES {
-        if !run.crates.contains(&cell) {
-            continue;
+        Fit::Crate { cell, yields } => {
+            let car = car_at(cell.y as f32 + 0.5);
+            commands.spawn((
+                crate::InRun,
+                Fitted(fit),
+                Shown {
+                    car,
+                    when: When::Inside,
+                },
+                Rich {
+                    kind: RichKind::Crate,
+                    left: 1.0,
+                    taken: 0.0,
+                    yields: yields.to_vec(),
+                    cell: Some(cell),
+                },
+                Pos {
+                    tile: cell.as_vec2() + 0.5,
+                    height: FLOOR,
+                },
+                Layer::Train,
+                art.sprite(Look::CoalCrate),
+                Rimes {
+                    look: Look::CoalCrate,
+                    car,
+                },
+            ));
         }
-        let car = car_at(cell.y as f32 + 0.5);
-        commands.spawn((
-            crate::InRun,
-            Fitted,
-            Shown {
-                car,
-                when: When::Inside,
-            },
-            Rich {
-                kind: RichKind::Crate,
-                left: 1.0,
-                taken: 0.0,
-                yields: yields.to_vec(),
-                cell: Some(cell),
-            },
-            Pos {
-                tile: cell.as_vec2() + 0.5,
-                height: FLOOR,
-            },
-            Layer::Train,
-            art.sprite(Look::CoalCrate),
-            Rimes {
-                look: Look::CoalCrate,
-                car,
-            },
-        ));
-    }
-    if let Some(Haunt::Wall { cell }) = run.haunt() {
-        leave_wet_prints(&mut commands, &art, &ground, cell);
+        Fit::WetPrints { cell } => leave_wet_prints(commands, art, ground, cell, fit),
     }
 }
 
 /// Its ribs come out of the ice and glow from the floor up, one piece after the other.
-fn fill_the_radiator(commands: &mut Commands, art: &Art, run: &Run) {
+fn fill_the_radiator(commands: &mut Commands, art: &Art, run: &Run, car: Compartment, fit: Fit) {
     let share = share_paid(run, Socket::Radiator);
-    let Some(car) = run.next_car().filter(|_| share > 0.0) else {
+    if share == 0.0 {
         return;
-    };
+    }
     let (done, anchor) = art.lower_part(Look::HotRadiator, share);
     commands.spawn((
         crate::InRun,
-        Fitted,
+        Fitted(fit),
         Shown {
             car: car.car(),
             when: When::Inside,
@@ -694,14 +755,15 @@ fn fill_the_radiator(commands: &mut Commands, art: &Art, run: &Run) {
 }
 
 /// What is being made lies on its bench, as far as it is done.
-fn lay_on_the_bench(commands: &mut Commands, art: &Art, run: &Run, bench: Kind) {
-    let table = run
-        .belongings
-        .iter()
-        .find(|thing| thing.kind == bench && thing.is_built() && !thing.is_lifted);
-    let Some((job, table)) = run.job(bench).zip(table) else {
-        return;
-    };
+fn lay_on_the_bench(
+    commands: &mut Commands,
+    art: &Art,
+    run: &Run,
+    table: &Belonging,
+    job: Job,
+    fit: Fit,
+) {
+    let bench = table.kind;
     let planned = match (job.recipe.gun(), job.recipe.part()) {
         (Some(gun), _) => Planned::Gun(gun),
         (_, Some(part)) => Planned::Fitting(part),
@@ -721,7 +783,7 @@ fn lay_on_the_bench(commands: &mut Commands, art: &Art, run: &Run, bench: Kind) 
     drawn.color = BLUEPRINT;
     commands.spawn((
         crate::InRun,
-        Fitted,
+        Fitted(fit),
         shown,
         pos,
         Layer::Train,
@@ -734,7 +796,7 @@ fn lay_on_the_bench(commands: &mut Commands, art: &Art, run: &Run, bench: Kind) 
         let (done, anchor) = art.lower_part(look, share);
         commands.spawn((
             crate::InRun,
-            Fitted,
+            Fitted(fit),
             shown,
             part,
             pos,
@@ -771,6 +833,7 @@ fn stand(
     thing: &Belonging,
     place: Place,
     fake: bool,
+    fit: Fit,
 ) {
     let kind = thing.kind;
     let pos = place.pos(kind);
@@ -784,7 +847,7 @@ fn stand(
         let (mut sprite, anchor) = dressed(art, plan, place.turned);
         sprite.color = BLUEPRINT;
         let share = share_paid(run, Socket::Thing(thing.id));
-        let common = || (crate::InRun, Fitted, shown, pos, Layer::Train);
+        let common = || (crate::InRun, Fitted(fit), shown, pos, Layer::Train);
         if share > 0.0 {
             let (mut done, mut anchor) = art.lower_part(kind.make().look, share);
             if place.turned {
@@ -817,7 +880,7 @@ fn stand(
     }
     let mut entity = commands.spawn((
         crate::InRun,
-        Fitted,
+        Fitted(fit),
         shown,
         Item {
             id: thing.id,
@@ -869,7 +932,7 @@ fn stand(
     if is_frozen {
         commands.spawn((
             crate::InRun,
-            Fitted,
+            Fitted(fit),
             shown,
             pos,
             Layer::Train,
@@ -889,7 +952,7 @@ fn stand(
     if kind == Kind::Forge {
         commands.spawn((
             crate::InRun,
-            Fitted,
+            Fitted(fit),
             shown,
             ForgeFire(shown.car),
             Pos {
@@ -919,7 +982,7 @@ fn stand(
         let is_wrong = run.is_burning_wrong(thing.id);
         commands.spawn((
             crate::InRun,
-            Fitted,
+            Fitted(fit),
             shown,
             Pos {
                 tile: pos.tile + door,
@@ -954,7 +1017,7 @@ fn stand(
 pub struct ForgeFire(usize);
 
 /// From the side door to the place where they stop, and a puddle there.
-fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: IVec2) {
+fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: IVec2, fit: Fit) {
     let end = cell.as_vec2() + 0.5;
     let shown = Shown {
         car: car_at(end.y),
@@ -974,7 +1037,7 @@ fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: I
             let tile = at + (next - at) * along + side;
             commands.spawn((
                 crate::InRun,
-                Fitted,
+                Fitted(fit),
                 Shown {
                     car: car_at(tile.y),
                     ..shown
@@ -998,7 +1061,7 @@ fn leave_wet_prints(commands: &mut Commands, art: &Art, ground: &Ground, cell: I
     puddle.color = Color::srgb(0.5, 0.75, 1.3);
     commands.spawn((
         crate::InRun,
-        Fitted,
+        Fitted(fit),
         shown,
         Action::Hollow,
         Pos {
