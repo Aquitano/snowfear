@@ -38,3 +38,7 @@ run = [
 [tasks.check]
 description = "Formatting, lints and tests"
 run = ["cargo fmt --check", "cargo clippy --all-targets -- -D warnings", "cargo test"]
+
+[tasks.properties]
+description = "Run the property tests and write a report (check, replay or stress, then an optional seed)"
+run = "bun tools/properties.ts"
