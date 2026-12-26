@@ -1,6 +1,7 @@
 //! The train as it looks from outside. x = 69 is the side facing the viewer.
 
 use super::{
+    RAIL_HEIGHT, TO_RAIL,
     models::CAR,
     palette::*,
     raster::{Cut, DIGITS, Material, Model, Texture, cut, plain, textured},
@@ -26,13 +27,30 @@ const NEAR_CHAMFER: Cut = cut([1.0, 0.0, 1.0], [NEAR, 0.0, 64.0]);
 const FAR_CHAMFER: Cut = cut([-1.0, 0.0, 1.0], [FAR, 0.0, 64.0]);
 const TUCK: Cut = cut([1.0, 0.0, -0.5], [NEAR, 0.0, 24.0]);
 
-fn bogie(model: Model, y: f32) -> Model {
+/// Where the near rail is.
+const RAIL: f32 = 32.0 + TO_RAIL;
+
+/// `rail` is the middle of its wheels, which is on the rail or a little behind other wheels.
+fn bogie(model: Model, y: f32, rail: f32) -> Model {
+    const RADIUS: f32 = 7.0;
+    let axle = RAIL_HEIGHT + RADIUS;
+    let mut model = model.cuboid(
+        [rail - 6.0, y - 20.0, axle - 2.0],
+        [rail + 3.0, y + 20.0, axle + 3.0],
+        FRAME,
+    );
+    for y in [y - 11.0, y + 11.0] {
+        model = model
+            .cylinder(
+                [rail - 3.0, y, axle],
+                0,
+                RADIUS,
+                6.0,
+                plain(IRON).snowed(0.4),
+            )
+            .cylinder([rail + 3.0, y, axle], 0, 2.5, 1.5, plain(RUST));
+    }
     model
-        .cuboid([54.0, y - 20.0, 5.0], [63.0, y + 20.0, 10.0], FRAME)
-        .cylinder([57.0, y - 11.0, 7.0], 0, 7.0, 6.0, plain(IRON).snowed(0.4))
-        .cylinder([57.0, y + 11.0, 7.0], 0, 7.0, 6.0, plain(IRON).snowed(0.4))
-        .cylinder([63.0, y - 11.0, 7.0], 0, 2.5, 1.5, plain(RUST))
-        .cylinder([63.0, y + 11.0, 7.0], 0, 2.5, 1.5, plain(RUST))
 }
 
 /// Painted digits, 3 by 5 blocks each, read from left to right by the viewer.
@@ -174,10 +192,13 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
         .cuboid([21.0, CAR + 3.5, 12.0], [45.0, CAR + 4.0, 55.0], ARMOUR)
         .cuboid([56.0, CAR + 2.0, 44.0], [62.0, CAR + 4.0, 50.0], plain(RED));
     model = stencil(model, &[0, number], 145.0, 52.0);
-    bogie(bogie(model, 24.0), CAR - 24.0)
+    bogie(bogie(model, 24.0, RAIL), CAR - 24.0, RAIL)
 }
 
 const TIP: f32 = -232.0;
+/// Behind this the driving wheels show, below the skirt.
+const WHEELS_FROM: f32 = -95.0;
+const SKIRT: f32 = 25.0;
 
 /// The engine ahead of the first car. Its plough is half torn off until it is repaired.
 pub fn engine(has_plough: bool) -> Model {
@@ -188,17 +209,17 @@ pub fn engine(has_plough: bool) -> Model {
     let far_chamfer = cut([-1.0, 0.0, 1.0], [FAR - 2.0, 0.0, 70.0]);
     let raised = cut([0.0, -28.0, 104.0], [0.0, -84.0, 91.0]);
     let lip = cut([0.0, -100.0, 60.0], [0.0, -206.0, 57.0]);
-    let mut model = Model::new()
-        .cuboid([4.0, TIP + 10.0, 1.0], [56.0, -4.0, 12.0], UNDERSIDE)
-        .carved(
-            [2.0, -16.0, 10.0],
-            [62.0, -1.0, 72.0],
-            &[cut([1.0, 0.0, 1.0], [62.0, 0.0, 58.0])],
-            textured(RUBBER, Texture::Folds(4.0)).snowed(0.3),
-        )
-        .carved(
-            [FAR - 2.0, TIP, 10.0],
-            [NEAR + 2.0, -14.0, 90.0],
+    // Open along the driving wheels, or the skirt would hide them.
+    let hull = [
+        ([FAR - 2.0, TIP, 10.0], [NEAR + 2.0, WHEELS_FROM, SKIRT]),
+        ([FAR - 2.0, WHEELS_FROM, 10.0], [56.0, -14.0, SKIRT]),
+        ([FAR - 2.0, TIP, SKIRT], [NEAR + 2.0, -14.0, 90.0]),
+    ];
+    let mut model = Model::new();
+    for (min, max) in hull {
+        model = model.carved(
+            min,
+            max,
             &[
                 rake,
                 lip,
@@ -209,6 +230,15 @@ pub fn engine(has_plough: bool) -> Model {
                 TUCK,
             ],
             ARMOUR,
+        );
+    }
+    let mut model = model
+        .cuboid([4.0, TIP + 10.0, 1.0], [56.0, -4.0, 12.0], UNDERSIDE)
+        .carved(
+            [2.0, -16.0, 10.0],
+            [62.0, -1.0, 72.0],
+            &[cut([1.0, 0.0, 1.0], [62.0, 0.0, 58.0])],
+            textured(RUBBER, Texture::Folds(4.0)).snowed(0.3),
         )
         // Visor and marker strips lie flush on the raked bow.
         .carved(
@@ -257,7 +287,13 @@ pub fn engine(has_plough: bool) -> Model {
             [NEAR + 2.4, -14.0, 32.0],
             STRIPE,
         )
-        .cylinder([NEAR + 3.0, -122.0, 19.0], 1, 4.0, 104.0, FRAME.snowed(0.3))
+        .cylinder(
+            [NEAR + 3.0, -122.0, 19.0],
+            1,
+            4.0,
+            WHEELS_FROM + 120.0,
+            FRAME.snowed(0.3),
+        )
         .cylinder(
             [NEAR + 2.0, -104.0, 36.5],
             1,
@@ -266,13 +302,14 @@ pub fn engine(has_plough: bool) -> Model {
             plain(RUST).grimy(0.6),
         );
     for y in [-106.0, -76.0, -46.0, -17.0] {
-        model = model
-            .cuboid([NEAR + 2.0, y, 24.0], [NEAR + 4.0, y + 3.0, 64.0], FRAME)
-            .cuboid(
+        model = model.cuboid([NEAR + 2.0, y, SKIRT], [NEAR + 4.0, y + 3.0, 64.0], FRAME);
+        if y < WHEELS_FROM {
+            model = model.cuboid(
                 [NEAR, y - 1.0, 14.0],
                 [NEAR + 8.0, y + 4.0, 24.0],
                 FRAME.snowed(0.4),
             );
+        }
     }
     for y in [-99.0, -69.0] {
         model = model
@@ -285,10 +322,10 @@ pub fn engine(has_plough: bool) -> Model {
     }
     model = model
         .cuboid([NEAR + 2.0, -40.0, 40.0], [NEAR + 3.0, -22.0, 60.0], FRAME)
-        .cuboid([NEAR + 3.0, -38.0, 14.0], [NEAR + 4.5, -36.0, 62.0], FRAME)
-        .cuboid([NEAR + 3.0, -26.0, 14.0], [NEAR + 4.5, -24.0, 62.0], FRAME);
-    for rung in 0..8 {
-        let z = 17.0 + rung as f32 * 6.0;
+        .cuboid([NEAR + 3.0, -38.0, SKIRT], [NEAR + 4.5, -36.0, 62.0], FRAME)
+        .cuboid([NEAR + 3.0, -26.0, SKIRT], [NEAR + 4.5, -24.0, 62.0], FRAME);
+    for rung in 0..6 {
+        let z = 29.0 + rung as f32 * 6.0;
         model = model.cuboid([NEAR + 3.5, -37.0, z], [NEAR + 4.5, -25.0, z + 1.2], FRAME);
     }
     // Headlamps in the taper of the bow.
@@ -298,7 +335,9 @@ pub fn engine(has_plough: bool) -> Model {
         .cuboid([58.0, -72.0, 76.0], [66.0, -62.0, 82.0], FRAME)
         .cuboid([66.0, -71.0, 77.0], [66.6, -63.0, 81.0], COLD_LAMP);
     for y in [-34.0, -78.0, -122.0] {
-        model = bogie(model, y);
+        // The driving wheels stand in front of those at the back.
+        let rail = if y > WHEELS_FROM { RAIL - 8.0 } else { RAIL };
+        model = bogie(model, y, rail);
     }
     plough(model, has_plough)
 }

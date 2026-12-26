@@ -399,6 +399,10 @@ pub const GROUND_CHUNK: f32 = 16.0;
 pub const MAST_SPACING: f32 = 11.0;
 /// The track bed and its soot reach this far to the left of the train, in tiles.
 pub const TRACK_EDGE: f32 = 4.5;
+/// From the middle of the track to a rail, in pixels. All wheels stand on this line.
+pub const TO_RAIL: f32 = 28.0;
+/// How high the wheels stand on the rails, in pixels.
+pub const RAIL_HEIGHT: f32 = 3.0;
 pub const TREES: u8 = 4;
 const SNOWFIELDS: u8 = 3;
 
@@ -1265,24 +1269,44 @@ fn track(x: f32, y: f32) -> Option<u32> {
             0.35 + fallout * 0.9 - (bank - 0.5).abs() * 0.4,
         ));
     }
-    let rail = (from_middle - 18.0).abs();
-    if rail < 1.8 {
-        return Some(tone(&IRON, if rail < 0.8 { 3.4 } else { 1.2 }));
+    // It is painted on flat ground, so what is this high shows this much further to the back.
+    let sleeper = y.rem_euclid(16.0) < 7.0;
+    let rail = |middle: f32| {
+        let from_front = middle + 2.0 - x;
+        match from_front {
+            // The shadow beside it, the dark side, the polished top and its far edge.
+            -2.0..0.0 => Some(tone(&COAL, 0.4)),
+            0.0..RAIL_HEIGHT => Some(match sleeper {
+                // The plate that holds it down.
+                true if from_front < 1.0 => tone(&RUST, 2.4),
+                _ => tone(&RUST, 0.9 + grit * 0.5),
+            }),
+            RAIL_HEIGHT..5.6 => Some(tone(&PALE, 3.3 + grit * 0.4)),
+            5.6..6.8 => Some(tone(&IRON, 2.0)),
+            _ => None,
+        }
+    };
+    if let Some(iron) = rail(32.0 - TO_RAIL).or_else(|| rail(32.0 + TO_RAIL)) {
+        return Some(iron);
     }
+    let is_sleeper = sleeper && from_middle < TO_RAIL + 11.0;
     let blown = clouds(x / 9.0 + 3.0, 2.0) * 0.4 + along(16.0, x / 14.0 + 20.0) * 0.6;
-    let cover = blown + (from_middle / 43.0).powi(4) * 0.4;
-    let sleeper = y.rem_euclid(16.0) < 7.0 && from_middle < 30.0;
-    if cover > if sleeper { 0.74 } else { 0.6 } {
+    let cover = blown + (from_middle / 43.0).powi(4) * 0.2;
+    if cover > if is_sleeper { 0.82 } else { 0.64 } {
         let ramp = if fallout > 0.5 { &SOOT } else { &SNOW };
         return Some(tone(ramp, 1.2 + cover * 1.3));
     }
     let oil = from_middle < 4.0 + along(16.0, 70.0) * 8.0 && along(8.0, 80.0) > 0.4;
     if oil {
-        return Some(tone(&COAL, if sleeper { 2.2 } else { 1.2 } + grit * 0.7));
+        return Some(tone(&COAL, if is_sleeper { 2.2 } else { 1.2 } + grit * 0.7));
     }
-    Some(if sleeper {
-        let edge = y.rem_euclid(16.0) < 1.0;
-        tone(&STONE, if edge { 2.7 } else { 1.6 + grit * 0.5 })
+    Some(if is_sleeper {
+        // The light comes from behind, and the front is in the dark.
+        match y.rem_euclid(16.0) {
+            ..1.0 => tone(&WOOD, 2.9),
+            1.0..5.0 => tone(&DARK_WOOD, 2.6 + grit * 0.7),
+            _ => tone(&DARK_WOOD, 0.5),
+        }
     } else {
         tone(&STONE, 0.3 + grit * 1.1)
     })
