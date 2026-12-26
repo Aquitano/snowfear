@@ -644,11 +644,8 @@ fn fit_canvas(
     }
     transform.scale = prefilter_size.as_vec2().extend(1.0);
     let (target, lens, camera) = &mut *glow_camera;
-    camera.is_active = is_deep;
-    let glow_size = match is_deep {
-        true => lit_size.map(|side| side.div_ceil(GLOW_SCALE)),
-        false => UVec2::splat(2),
-    };
+    camera.is_active = true;
+    let glow_size = lit_size.map(|side| side.div_ceil(GLOW_SCALE));
     let glow = images.add(glow_image(glow_size));
     **target = RenderTarget::Image(glow.clone().into());
     lens.set_changed();
@@ -764,7 +761,9 @@ fn shine(
         figures.all.len() as f32,
         warning * (1.0 - mood.lifeless),
     );
-    lighting.eye.w = 0.0;
+    // From above only the first part counts: whether the train is cut open.
+    lighting.eye = Vec4::new(own.player.aboard as u8 as f32, 0.0, 0.0, 0.0);
+    lighting.above.w = (fill.y * 3.0).min(1.0);
     let mut own_view = None;
     if let (Eyes::Own, (place, Projection::Perspective(lens))) = (*eyes, *deep_camera) {
         own_view = Some((place, lens));

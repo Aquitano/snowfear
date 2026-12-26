@@ -490,14 +490,14 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     let under = textureLoad(floors, column_at(place.xy), 0);
     let on_floor = abs(height - under.g * 255.0) < 1.5;
     var air = vec3<f32>(0.0);
-    var light = select(lighting.fill.rgb, lighting.indoors.rgb, is_indoors);
+    var light = select(lighting.fill.rgb * mix(0.42, 0.74, lighting.above.w), lighting.indoors.rgb, is_indoors);
     let contact = min(1.0 - select(0.0, under.r, on_floor), figure_contact);
     if !is_indoors {
         light = max(light, PERSON_AT_NIGHT * min(lighting.fill.b * 14.0, 1.0) * person_light);
     }
 
     if any(lighting.beam.rgb > vec3<f32>(0.004)) {
-        let beam = lighting.beam.rgb * beam_on(place, start, column, is_indoors);
+        let beam = lighting.beam.rgb * mix(1.75, 1.3, lighting.above.w) * beam_on(place, start, column, is_indoors);
         light += beam;
         // Edges with nothing right behind them catch the light, which picks figures out of the dark.
         air += beam * RIM * edge_towards(on_screen(lighting.beam_from.xyz), pixel, height);
@@ -530,10 +530,56 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
 
     // A little grain keeps wide pools of light from banding.
     let grain = hash(pixel + floor(lighting.count.y * 12.0)) - 0.5;
-    var color = scene.rgb * light * contact * (1.0 + grain * 0.07) + air;
-    color = mix(vec3<f32>(dot(color, vec3<f32>(0.3, 0.5, 0.2))), color, 0.9);
-    return felt(color, uv, pixel);
+    let day = lighting.above.w;
+    var color = scene.rgb * light * contact * (1.0 + grain * 0.07);
+    if !is_indoors && !is_person {
+        if on_floor && place.z < FLOOR {
+            color = mix(color, light * vec3<f32>(0.86, 0.93, 1.0), drifting_snow(place.xy) * 0.4);
+        }
+        // Mist lies on the ground and takes the light of whatever is near.
+        let cloud = grain_at((place.xy - lighting.wind.xy * 0.6) / vec2<f32>(54.0, 90.0));
+        let mist = exp(-height / MIST) * (0.08 + 0.12 * lighting.wind.z + 0.2 * lighting.wind.w) * smoothstep(0.45, 0.9, cloud);
+        color = mix(color, (light + lighting.fill.rgb) * vec3<f32>(0.42, 0.5, 0.62), mist);
+    }
+    color += air;
+    // Everything on this way shows on the same pixel, up to the viewer.
+    let up = normalize(vec3<f32>(1.0));
+    if !is_indoors && any(lighting.beam.rgb > vec3<f32>(0.004)) {
+        // Only where mist drifts by. If it hung everywhere there would be no dark between the rays.
+        let drift = (place.xy + height - lighting.wind.xy * 0.4) / vec2<f32>(70.0, 110.0);
+        let cloud = smoothstep(0.42, 0.85, 0.7 * grain_at(drift) + 0.3 * grain_at(drift * 3.1));
+        let strongest = max(lighting.beam.r, max(lighting.beam.g, lighting.beam.b));
+        let rays = rays_of_the_sky(place, vec2<i32>(pixel));
+        color += lighting.beam.rgb / (strongest + 0.35) * rays * rays * (0.12 + 1.5 * cloud) * mix(1.5, 0.8, day);
+    }
+    color += lit_air(place, up, max(LAMPS_END - height, 0.0) / up.z, vec2<i32>(pixel));
+    let bright = max(color.r, max(color.g, color.b));
+    let shines = smoothstep(0.62, 1.25, bright) * mix(1.0, 0.25, day);
+    let grey = dot(color, vec3<f32>(0.3, 0.5, 0.2));
+    color = mix(vec3<f32>(grey), color, 0.96);
+    let deep = 1.0 - smoothstep(0.0, 0.32, grey);
+    color *= mix(vec3<f32>(1.0), vec3<f32>(0.66, 0.78, 1.0), deep * 0.7);
+    return vec4<f32>(felt(color, uv, pixel).rgb, shines);
 }
+
+// The light of the sun or moon that hangs in the air between a place and the viewer above. What stands in its
+// way cuts dark rays out of it.
+fn rays_of_the_sky(place: vec3<f32>, pixel: vec2<i32>) -> f32 {
+    const LOOKS: i32 = 18;
+    const HIGHEST: f32 = 80.0;
+    let sun = lighting.beam_from.xyz;
+    let stride = max(HIGHEST - place.z, 0.0) / f32(LOOKS);
+    var open = 0.0;
+    for (var i = 0; i < LOOKS; i++) {
+        let at = place + 2.0 + vec3<f32>(stride * (f32(i) + dots_at(pixel)));
+        // Thicker near the ground.
+        open += open_way(at, sun.xy, sun.z, 0.0, 130.0, 0.06, THINS_FROM, 1) * exp(-at.z / 40.0) * dust_at(at * 0.4);
+    }
+    return open * stride / HIGHEST;
+}
+
+// Nothing that shines on the ground hangs higher.
+const LAMPS_END: f32 = 110.0;
 
 // ---- Through one's own eyes ----
 
@@ -805,8 +851,8 @@ fn mist_before(ray: vec3<f32>, depth: f32) -> f32 {
 }
 
 // Where a ray goes through a ball: from there, to there. The first is larger if it does not.
-fn through_ball(ray: vec3<f32>, middle: vec3<f32>, radius: f32) -> vec2<f32> {
-    let to_middle = middle - lighting.eye.xyz;
+fn through_ball(eye: vec3<f32>, ray: vec3<f32>, middle: vec3<f32>, radius: f32) -> vec2<f32> {
+    let to_middle = middle - eye;
     let along = dot(to_middle, ray);
     let beside = dot(to_middle, to_middle) - along * along;
     let half = sqrt(max(radius * radius - beside, 0.0));
@@ -834,9 +880,10 @@ fn lit_by(source: Light, at: vec3<f32>) -> f32 {
 
 // Light that hangs in the air: what falls into a car through its windows, out of it at night, and down from
 // high lamps. Looks only where there can be some.
-fn lit_air(ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3<f32> {
-    const LOOKS: i32 = 12;
-    let eye = lighting.eye.xyz;
+fn lit_air(eye: vec3<f32>, ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3<f32> {
+    // The canvas from above has so few pixels that each can look more often.
+    let is_above = lighting.eye.w == 0.0;
+    let looks = select(12, 28, is_above);
     let dots = dots_at(pixel);
     var found = vec3<f32>(0.0);
     // The cars are one long box.
@@ -849,9 +896,9 @@ fn lit_air(ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3<f32> {
     let ends = min(min(leaves.x, leaves.y), min(leaves.z, min(depth, 220.0)));
     let sun = lighting.beam_from.xyz;
     if ends > begins && any(lighting.beam.rgb > vec3<f32>(0.02)) {
-        let stride = (ends - begins) / f32(LOOKS);
+        let stride = (ends - begins) / f32(looks);
         let sun_wall = select(0.0, 2.0 * MIDDLE_OF_CAR, sun.x > 0.0);
-        for (var i = 0; i < LOOKS; i++) {
+        for (var i = 0; i < looks; i++) {
             let at = eye + ray * (begins + stride * (f32(i) + dots));
             if is_window(at + sun * (sun_wall - at.x) / sun.x, sun.x > 0.0) {
                 found += lighting.beam.rgb * 0.8 * dust_at(at) * stride;
@@ -865,8 +912,8 @@ fn lit_air(ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3<f32> {
         var radius = lamp.z * 0.62;
         if source.halo.z == THROUGH_WINDOWS {
             let side = sign(eye.x - lamp.x);
-            // From inside one sees nothing of it.
-            if abs(eye.x - lamp.x) < HALF_CAR {
+            // Hidden from inside, and from above while the wall with the windows is cut away.
+            if abs(eye.x - lamp.x) < HALF_CAR || (is_above && lighting.eye.x > 0.0) {
                 continue;
             }
             middle = vec3<f32>(lamp.x + side * (HALF_CAR + 26.0), lamp.y, 24.0);
@@ -874,13 +921,13 @@ fn lit_air(ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3<f32> {
         } else if source.halo.y <= 0.0 || lamp.z < HIGH {
             continue;
         }
-        var part = through_ball(ray, middle, radius);
+        var part = through_ball(eye, ray, middle, radius);
         part = vec2<f32>(max(part.x, 0.0), min(part.y, depth));
         if part.y <= part.x {
             continue;
         }
-        let stride = (part.y - part.x) / f32(LOOKS);
-        for (var i = 0; i < LOOKS; i++) {
+        let stride = (part.y - part.x) / f32(looks);
+        for (var i = 0; i < looks; i++) {
             let at = eye + ray * (part.x + stride * (f32(i) + dots));
             let light = lit_by(source, at);
             if light > 0.0 {
@@ -891,7 +938,7 @@ fn lit_air(ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3<f32> {
         }
     }
     // By day the air is bright already.
-    return found * mix(0.015, 0.008, lighting.above.w);
+    return found * mix(0.015, 0.008, lighting.above.w) * select(1.0, 1.25, is_above);
 }
 
 // Lamps that hang at least this high throw a cone.
@@ -1047,7 +1094,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 mist_before(ray, depth) * select(1.0, 0.5, here.kind == GLOWS) * lighting.beam_from.w,
             );
         }
-        color += lit_air(ray, depth, pixel);
+        color += lit_air(lighting.eye.xyz, ray, depth, pixel);
     }
     for (var nth = 0; nth < i32(lighting.shown_count.z); nth++) {
         let source = lighting.lights[i32(lighting.shown[nth].z)];
