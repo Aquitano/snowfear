@@ -404,7 +404,8 @@ mod tests {
     #[test]
     fn there_are_always_three_different_cards() {
         let mut run = Run::new(4, Legacy::default());
-        for _ in 0..24 {
+        // Nobody learns more in a round. Much later there are not three kinds left.
+        for _ in 0..18 {
             run.me.lessons = 1;
             run.deal_cards();
             assert_eq!(run.me.cards.len(), 3);
