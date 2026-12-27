@@ -2580,7 +2580,7 @@ fn two_computers_agree_on_what_the_city_hears() {
     // Once for each part of the fight with the tenant.
     for (part, share) in [(1, 1.0), (2, 0.5), (3, 0.2)] {
         let computers = [16_667, 23_000].map(random_computer);
-        let mut group = Group::meet(11 + part, 3, 4, computers.into_iter());
+        let mut group = Group::meet(11 + part, 3, 4, computers);
         group.wait(0.3);
         group.tap(0, KeyCode::Enter);
         group.wait(0.7);

@@ -2153,23 +2153,32 @@ fn listener() -> Limbs {
             pale_skin().frosted(0.2),
         )
         .drawn(AHEAD, (0.0, 7.6), GROWN_SHUT, ink);
-    // The horns get wider ring by ring, and are dark where they are open.
+    // Ribs around a dark throat, and a rim at their ends, so that one looks into the horns.
     let head = [-1.0, 1.0].into_iter().fold(head, |head, side: f32| {
-        [
-            ([0.6, 2.8, 3.4], [0.4, 6.4, 4.4], 1.3),
-            ([0.4, 6.4, 4.4], [1.0, 9.4, 6.4], 2.0),
-            ([1.0, 9.4, 6.4], [2.0, 11.6, 8.2], 3.2),
-            ([2.0, 11.6, 8.2], [2.8, 13.2, 9.4], 4.6),
-        ]
-        .into_iter()
-        .fold(head, |head, ([ax, ay, az], [bx, by, bz], thick)| {
-            head.capsule([ax, ay * side, az], [bx, by * side, bz], thick, brass)
+        let at = |[ahead, aside, up]: [f32; 3]| [ahead, aside * side, up];
+        let head = head
+            .capsule(at([0.6, 2.8, 3.4]), at([0.8, 8.0, 5.4]), 1.4, brass)
+            .capsule(
+                at([0.8, 8.0, 5.4]),
+                at([2.2, 11.6, 8.0]),
+                1.9,
+                plain([INK[0]; 5]).grimy(0.0),
+            );
+        // Across the way that they open: ahead, outwards and up.
+        let rim = |turn: f32| {
+            let (up, along) = turn.sin_cos();
+            at([
+                4.2 + along * 5.0 - up * 1.6,
+                14.0 - along * 1.6 - up * 3.2,
+                10.4 - along * 1.4 + up * 4.4,
+            ])
+        };
+        let step = std::f32::consts::TAU / 14.0;
+        (0..14).fold(head, |head, index| {
+            let turn = index as f32 * step;
+            head.capsule(at([1.0, 8.4, 5.6]), rim(turn), 1.0, brass)
+                .capsule(rim(turn), rim(turn + step), 0.7, brass)
         })
-        .lump(
-            [4.2, 16.0 * side, 11.4],
-            [3.4, 2.4, 3.6],
-            plain([INK[0]; 5]).grimy(0.0),
-        )
     });
     Limbs {
         bones: Bones {
