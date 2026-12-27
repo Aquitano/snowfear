@@ -218,10 +218,6 @@ impl Achievement {
 pub struct Wear(pub BossKind);
 
 impl Wear {
-    pub fn all() -> impl Iterator<Item = Self> {
-        BossKind::ALL.into_iter().map(Self)
-    }
-
     pub fn name(self) -> &'static str {
         match self.0 {
             BossKind::Foundry => "Cinder coat",
@@ -370,11 +366,8 @@ impl Trophies {
                 continue;
             }
             let (what, key) = line.split_once(' ').unwrap_or((line, ""));
-            let achieved = |key: &str| {
-                let all = Achievement::ALL.into_iter();
-                all.into_iter().find(|it| it.facts().0 == key)
-            };
-            match (what, boss_of(key), achieved(key)) {
+            let achieved = Achievement::ALL.into_iter().find(|it| it.facts().0 == key);
+            match (what, boss_of(key), achieved) {
                 ("boss", Some(boss), _) => add(&mut self.bosses, boss),
                 ("done", _, Some(achievement)) => add(&mut self.done, achievement),
                 ("wears", Some(boss), _) => self.worn = self.worn.or(Some(Wear(boss))),
@@ -663,7 +656,11 @@ mod tests {
 
     #[test]
     fn what_somebody_wears_comes_over_the_line_as_it_was() {
-        for wear in Wear::all().map(Some).chain([None]) {
+        for wear in BossKind::ALL
+            .map(|boss| Some(Wear(boss)))
+            .into_iter()
+            .chain([None])
+        {
             assert_eq!(Wear::unpack(Wear::pack(wear)), wear);
         }
         assert_eq!(Wear::unpack(200), None);
