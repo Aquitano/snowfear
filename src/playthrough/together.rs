@@ -1255,7 +1255,7 @@ fn lobby_skins_follow_each_player_through_new_arrivals_and_departure() {
             assert_eq!(sprite.image, world.resource::<Art>().image(stance.look()));
         }
     });
-    group.tap(0, KeyCode::Enter);
+    group.set_off();
     group.wait(0.5);
     assert_eq!(group.screen(), Screen::Playing);
     group.tap(1, KeyCode::KeyD);
