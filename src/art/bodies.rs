@@ -7,6 +7,8 @@ mod institute;
 
 mod works;
 
+mod woods;
+
 use super::{
     creatures::{Creature, Guise},
     raster::{Material, Model, Ramp, Texture, cut, plain, textured},
@@ -2493,14 +2495,14 @@ fn beast(who: Creature) -> Option<Limbs> {
         Creature::Listener => listener(),
         Creature::Burrower => burrower(),
         Creature::Subject => institute::subject(),
-        Creature::Stalker => crawler(),
+        Creature::Stalker => woods::stalker(),
         Creature::Stoker => works::stoker(),
         Creature::Drifter => works::drifter(),
         Creature::Smelter => works::smelter(),
-        Creature::Sawyer => crawler(),
+        Creature::Sawyer => woods::sawyer(),
         Creature::Stargazer => works::stargazer(),
-        Creature::Icebound => brute(),
-        Creature::Drowned => brute(),
+        Creature::Icebound => woods::icebound(),
+        Creature::Drowned => woods::drowned(),
         Creature::Tenant => tenant(),
         Creature::Maw => maw(),
         Creature::Specimen => institute::specimen(),

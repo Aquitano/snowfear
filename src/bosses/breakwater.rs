@@ -36,7 +36,9 @@ const RESTS_FOR: f32 = 2.2;
 const HURLS_IN: f32 = 0.85;
 const HURLS_FAR: f32 = 10.0;
 const ANCHOR: f32 = 13.0;
-const AIMS_FOR: f32 = 0.8;
+const AIMS_FOR: f32 = 0.95;
+/// Nobody gets out of the way of something this wide that starts on top of them.
+const SLIDES_FROM: f32 = 2.5;
 const SLIDE: f32 = 9.5;
 const SLIDES_FAR: f32 = 10.0;
 const CLIMBS_FOR: f32 = 3.0;
@@ -190,7 +192,7 @@ fn anchors(pos: &Pos, bout: &Bout) -> impl Iterator<Item = Sweep> + use<> {
     let from = pos.tile;
     let way = (bout.aim - from).normalize_or(Vec2::Y);
     let turns: &[f32] = if bout.phase > 0 {
-        &[0.0, 0.55, -0.55]
+        &[0.0, 0.7, -0.7]
     } else {
         &[0.0]
     };
@@ -207,13 +209,13 @@ fn anchors(pos: &Pos, bout: &Bout) -> impl Iterator<Item = Sweep> + use<> {
 fn slide(arena: &mut Arena, pos: &Pos, bout: &mut Bout, prey: Vec2) -> bool {
     let way = (prey - pos.tile).normalize_or(Vec2::Y);
     let (end, _) = run_out(&arena.ground, pos.tile, way, SLIDES_FAR, &[]);
-    if end.distance(pos.tile) < 2.0 {
+    if end.distance(pos.tile) < 2.0 || prey.distance(pos.tile) < SLIDES_FROM {
         return false;
     }
     arena.sweep(Sweep {
         from: pos.tile,
         to: end + way * 0.4,
-        half: 0.95,
+        half: 0.85,
         starts_in: AIMS_FOR,
         speed: SLIDE,
         damage: 24.0,

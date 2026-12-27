@@ -1178,4 +1178,8 @@ CREATURES += FROM_THE_INSTITUTE
 import works  # noqa: E402
 
 CREATURES += works.NATIVES
+
+from woods import Drowned, Icebound, Sawyer, Stalker  # noqa: E402
+
+CREATURES += [Stalker(), Sawyer(), Icebound(), Drowned()]
 GUISES = [Double(), Driver()]

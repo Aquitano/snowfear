@@ -265,12 +265,12 @@
    }
   },
   "stalker": {
-   "about": "Half of somebody, fast, and it jumps. It rears up before that.",
-   "sheet": "crawler.png",
-   "cell": [86, 80],
-   "feet": [43, 56],
+   "about": "Stands among the trees and circles while one looks at it. Rears up before it jumps.",
+   "sheet": "stalker.png",
+   "cell": [64, 97],
+   "feet": [32, 78],
    "directions": ["down", "down_right", "right", "up_right", "up"],
-   "tiles_per_walk": 1.5,
+   "tiles_per_walk": 2.0,
    "frames": {
     "idle": {"first": 0, "count": 4, "seconds": 0.24, "loops": true},
     "walk": {"first": 4, "count": 6, "loops": true},
@@ -284,37 +284,37 @@
    }
   },
   "sawyer": {
-   "about": "Half of somebody, fast, and it jumps. It rears up before that.",
-   "sheet": "crawler.png",
-   "cell": [86, 80],
-   "feet": [43, 56],
+   "about": "The boss of the sawmill. Raises its blade before it throws or rushes, and hangs over when it is stuck.",
+   "sheet": "sawyer.png",
+   "cell": [110, 103],
+   "feet": [55, 84],
    "directions": ["down", "down_right", "right", "up_right", "up"],
-   "tiles_per_walk": 1.5,
+   "tiles_per_walk": 2.6,
    "frames": {
-    "idle": {"first": 0, "count": 4, "seconds": 0.24, "loops": true},
+    "idle": {"first": 0, "count": 4, "seconds": 0.28, "loops": true},
     "walk": {"first": 4, "count": 6, "loops": true},
-    "wind": {"first": 10, "count": 2, "seconds": 0.1},
-    "attack": {"first": 12, "count": 2, "seconds": 0.14},
-    "leap": {"first": 14, "count": 1},
-    "hit": {"first": 15, "count": 1, "seconds": 0.09},
-    "reel": {"first": 16, "count": 2, "seconds": 0.2, "loops": true},
-    "die": {"first": 18, "count": 3, "seconds": 0.14},
-    "dead": {"first": 21, "count": 1}
+    "wind": {"first": 10, "count": 2, "seconds": 0.12},
+    "attack": {"first": 12, "count": 2, "seconds": 0.11},
+    "leap": {"first": 14, "count": 2, "seconds": 0.09, "loops": true},
+    "hit": {"first": 16, "count": 1, "seconds": 0.09},
+    "reel": {"first": 17, "count": 2, "seconds": 0.22, "loops": true},
+    "die": {"first": 19, "count": 3, "seconds": 0.17},
+    "dead": {"first": 22, "count": 1}
    }
   },
   "icebound": {
-   "about": "Slow until it charges with its head down. Lifts the hammer over its head and the door in its chest blazes before a blow.",
-   "sheet": "brute.png",
-   "cell": [100, 107],
-   "feet": [50, 85],
+   "about": "The boss of the breakwater. Lifts the anchor before it stamps or hurls. Its rush is a slide on its belly of ice.",
+   "sheet": "icebound.png",
+   "cell": [110, 103],
+   "feet": [55, 80],
    "directions": ["down", "down_right", "right", "up_right", "up"],
-   "tiles_per_walk": 2.0,
+   "tiles_per_walk": 1.7,
    "frames": {
     "idle": {"first": 0, "count": 4, "seconds": 0.34, "loops": true},
     "walk": {"first": 4, "count": 6, "loops": true},
     "wind": {"first": 10, "count": 2, "seconds": 0.16},
     "attack": {"first": 12, "count": 2, "seconds": 0.12},
-    "rush": {"first": 14, "count": 4, "seconds": 0.07, "loops": true},
+    "rush": {"first": 14, "count": 4, "seconds": 0.09, "loops": true},
     "leap": {"first": 18, "count": 1},
     "hit": {"first": 19, "count": 1, "seconds": 0.09},
     "reel": {"first": 20, "count": 2, "seconds": 0.3, "loops": true},
@@ -323,23 +323,22 @@
    }
   },
   "drowned": {
-   "about": "Slow until it charges with its head down. Lifts the hammer over its head and the door in its chest blazes before a blow.",
-   "sheet": "brute.png",
-   "cell": [100, 107],
-   "feet": [50, 85],
+   "about": "The boss of the flooded station. Raises both arms before it slams or sends a swell, and jumps out of the water.",
+   "sheet": "drowned.png",
+   "cell": [102, 108],
+   "feet": [51, 87],
    "directions": ["down", "down_right", "right", "up_right", "up"],
-   "tiles_per_walk": 2.0,
+   "tiles_per_walk": 1.6,
    "frames": {
     "idle": {"first": 0, "count": 4, "seconds": 0.34, "loops": true},
     "walk": {"first": 4, "count": 6, "loops": true},
     "wind": {"first": 10, "count": 2, "seconds": 0.16},
     "attack": {"first": 12, "count": 2, "seconds": 0.12},
-    "rush": {"first": 14, "count": 4, "seconds": 0.07, "loops": true},
-    "leap": {"first": 18, "count": 1},
-    "hit": {"first": 19, "count": 1, "seconds": 0.09},
-    "reel": {"first": 20, "count": 2, "seconds": 0.3, "loops": true},
-    "die": {"first": 22, "count": 3, "seconds": 0.24},
-    "dead": {"first": 25, "count": 1}
+    "leap": {"first": 14, "count": 1},
+    "hit": {"first": 15, "count": 1, "seconds": 0.09},
+    "reel": {"first": 16, "count": 2, "seconds": 0.3, "loops": true},
+    "die": {"first": 18, "count": 3, "seconds": 0.24},
+    "dead": {"first": 21, "count": 1}
    }
   },
   "tenant": {

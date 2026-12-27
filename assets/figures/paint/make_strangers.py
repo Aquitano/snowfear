@@ -117,6 +117,7 @@ def main():
     for guise in GUISES:
         if guise.name in wanted:
             guises[guise.name] = disguise(guise)
+    ordered = lambda found, order: {it.name: found[it.name] for it in order if it.name in found} | found
     notes = {
         "about": "Whatever comes at the player, one picture a frame. A row for each direction; down_left, left and up_left are the mirrored pictures of "
                  "down_right, right and up_right. Numbers are pixels of the sheets, y down. 'first' is the column of the first frame, 'seconds' how long each stays.",

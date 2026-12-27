@@ -3,6 +3,8 @@
 
 mod works;
 
+mod woods;
+
 use bevy::{ecs::system::SystemParam, platform::collections::HashMap, prelude::*};
 
 use super::{
@@ -743,14 +745,14 @@ fn posture_of_beast(who: Creature, act: Act, share: f32, seconds: f32) -> Postur
         Creature::Listener => listener(act, share, seconds),
         Creature::Burrower => burrower(act, share, seconds),
         Creature::Subject => subject(act, share, seconds),
-        Creature::Stalker => crawler(act, share, seconds),
+        Creature::Stalker => woods::stalker(act, share, seconds),
         Creature::Stoker => works::stoker(act, share, seconds),
         Creature::Drifter => works::drifter(act, share, seconds),
         Creature::Smelter => works::smelter(act, share, seconds),
-        Creature::Sawyer => crawler(act, share, seconds),
+        Creature::Sawyer => woods::sawyer(act, share, seconds),
         Creature::Stargazer => works::stargazer(act, share, seconds),
-        Creature::Icebound => brute(act, share, seconds),
-        Creature::Drowned => brute(act, share, seconds),
+        Creature::Icebound => woods::icebound(act, share, seconds),
+        Creature::Drowned => woods::drowned(act, share, seconds),
         Creature::Tenant => tenant(act, share, seconds),
         Creature::Maw => maw(act, share, seconds),
         Creature::Specimen => specimen(act, share, seconds, 1.0),

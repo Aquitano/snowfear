@@ -244,7 +244,7 @@ impl Breed {
                 chest: 38.0,
             },
             Breed::Sawyer => Traits {
-                health: 300.0,
+                health: 430.0,
                 speed: 4.00,
                 winds: 0.50,
                 reach: 2.6,
@@ -266,7 +266,7 @@ impl Breed {
                 chest: 40.0,
             },
             Breed::Icebound => Traits {
-                health: 340.0,
+                health: 430.0,
                 speed: 1.90,
                 winds: 0.80,
                 reach: 1.6,
@@ -277,7 +277,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Drowned => Traits {
-                health: 320.0,
+                health: 400.0,
                 speed: 2.10,
                 winds: 0.70,
                 reach: 1.6,
@@ -917,6 +917,11 @@ impl Stranger {
     /// Whether it lies in wait or hunts and nothing has thrown it off its feet.
     pub fn is_steady(&self) -> bool {
         self.health > 0.0 && matches!(self.mood, Mood::Hunting | Mood::Idle(_))
+    }
+
+    /// Whether it is on its way, and neither strikes nor staggers.
+    pub fn is_on_its_way(&self) -> bool {
+        self.mood == Mood::Hunting && self.leap.is_none()
     }
 
     pub fn is_performing(&self) -> bool {
@@ -1609,7 +1614,7 @@ pub fn hunt(
                     let more = if other.health_share() < 0.5 { 9 } else { 5 };
                     Mood::Firing(0.0, more)
                 }
-                Breed::Crawler => Mood::Rushing(0.34, towards),
+                Breed::Crawler | Breed::Stalker => Mood::Rushing(0.34, towards),
                 Breed::Brute if other.charges => Mood::Rushing(0.9, other.facing),
                 _ if distance < traits.reach + 0.35 && is_clear() => {
                     other.follows_through = BLOW_SECONDS;
@@ -1856,6 +1861,10 @@ pub fn hunt(
             }
             Mood::Hunting if distance < reach && is_clear() => {
                 other.charges = false;
+                if other.breed == Breed::Stalker {
+                    // Nobody sees this one coming, so they hear it.
+                    cues_there.write(Cue::Roars.at(pos.tile));
+                }
                 Mood::Winding(traits.winds)
             }
             Mood::Hunting
