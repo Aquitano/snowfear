@@ -1,7 +1,12 @@
 //! What only single stops have, played at that stop.
 
 use super::*;
-use crate::{flare::Shunned, spots::SoundHunter, stops::MAP_CORNER, train::FOUND};
+use crate::{
+    flare::Shunned,
+    spots::SoundHunter,
+    stops::{BossKind, MAP_CORNER},
+    train::FOUND,
+};
 
 impl Game {
     fn at_a_new_stop(stop: Stop) -> Self {
@@ -659,4 +664,13 @@ fn the_boss_of_a_branch_says_what_it_wants_at_the_stop_and_a_gust_opens_its_armo
     boss(&mut game, &|_| {});
     game.wait(0.1);
     assert!(is_armoured(hit(&mut game)));
+
+    // It has fallen, and does not come back in this round.
+    assert!(game.run().bosses_beaten.is_empty());
+    boss(&mut game, &|it| {
+        it.set_health(0.1);
+        it.burns = 3.0;
+    });
+    game.wait(2.0);
+    assert_eq!(game.run().bosses_beaten, [BossKind::Observatory]);
 }
