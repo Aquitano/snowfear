@@ -5,6 +5,7 @@ use std::{
     fmt::Write,
     fs,
     path::{Path, PathBuf},
+    process::Command,
 };
 
 fn main() {
@@ -14,6 +15,18 @@ fn main() {
     include_folder("icons", "icons.json");
     include_folder("sound", "list.json");
     number_the_rules();
+    name_the_last_release();
+}
+
+/// For the title page of a game that was built at home. Without git or tags it says nothing there.
+fn name_the_last_release() {
+    let mut git = Command::new("git");
+    let said = git.args(["describe", "--tags", "--abbrev=0", "--match", "v[0-9]*"]);
+    let said = said.output().ok().filter(|said| said.status.success());
+    let tag = said.and_then(|said| String::from_utf8(said.stdout).ok());
+    if let Some(number) = tag.as_deref().and_then(|tag| tag.trim().strip_prefix('v')) {
+        println!("cargo::rustc-env=SNOWFEAR_AFTER={number}");
+    }
 }
 
 /// Gives the game a number that changes with its rules. Two computers only stay in the same world if

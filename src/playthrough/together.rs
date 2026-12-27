@@ -117,7 +117,7 @@ impl Group {
         let mut group = Self::apart(7, [SMOOTH; 3].map(computer).into());
         group.join(1, 0, way_for(4));
         group.wait(0.5);
-        group.tap(0, KeyCode::Enter);
+        group.set_off();
         group.wait(1.0);
         group.join(2, 0, way_for(4));
         group
@@ -324,6 +324,9 @@ impl Group {
             match self.screen_of(0) {
                 Screen::Playing if !has_ended => return,
                 Screen::Playing => self.wait(0.5),
+                Screen::Title if self.page(0) == Some(MenuKind::Lands) => {
+                    self.tap(0, KeyCode::Enter)
+                }
                 // "Begin" on the title, and "Back" on the page behind it.
                 Screen::Title => self.click(0),
                 Screen::Over => self.tap(0, KeyCode::Enter),
@@ -335,6 +338,12 @@ impl Group {
     /// The host gives up for all.
     fn give_up(&mut self) {
         self.give_up_as(0);
+    }
+
+    /// The host begins from the title page.
+    fn set_off(&mut self) {
+        self.tap(0, KeyCode::Enter);
+        self.pick_a_land();
     }
 
     /// The host has wanted another round, takes the first land, and it begins.
@@ -911,7 +920,7 @@ fn a_newer_version_for_one_of_them_keeps_nobody_from_beginning() {
     pair.tap(0, KeyCode::Escape);
     assert_eq!(pair.page(0), Some(MenuKind::Title));
     pair.tap(0, KeyCode::KeyS);
-    pair.tap(0, KeyCode::Enter);
+    pair.set_off();
     pair.wait(0.2);
     assert_eq!(pair.screen(), Screen::Playing);
 }
@@ -1008,7 +1017,7 @@ fn three_and_four_stay_in_the_same_world_as_well() {
 fn among(players: usize) -> Group {
     let mut group = Group::meet(5, 0, 4, (0..players).map(|_| computer(SMOOTH)));
     group.wait(0.3);
-    group.tap(0, KeyCode::Enter);
+    group.set_off();
     group.wait(0.7);
     assert_eq!(group.screen(), Screen::Playing);
     for who in 0..players {
@@ -1106,7 +1115,7 @@ fn two_computers_with_different_trophies_stay_in_the_same_world() {
     }
     let mut pair = Group::meet(3, 2, 5, computers);
     pair.wait(1.0);
-    pair.tap(0, KeyCode::Enter);
+    pair.set_off();
     pair.wait(1.0);
     assert_eq!(pair.screen(), Screen::Playing);
     for who in 0..2 {
@@ -1283,7 +1292,7 @@ fn whoever_comes_late_waits_at_the_door_and_gets_in_after_the_round() {
         .into_iter()
         .for_each(|who| group.join(who, 2, way_for(4)));
     group.wait(0.5);
-    group.tap(0, KeyCode::Enter);
+    group.set_off();
     group.wait(1.0);
     assert_eq!(group.run(0).players(), 3);
     let mut legacy = group.run(0).legacy;
@@ -1374,10 +1383,7 @@ fn a_guest_joins_again_as_often_as_they_like() {
         pair.wait(0.5);
         assert!(pair.are_together(), "round {round}");
         if round % 2 == 0 {
-            pair.tap(0, KeyCode::Enter);
-            if round > 0 {
-                pair.pick_a_land();
-            }
+            pair.set_off();
             pair.wait(1.0);
             assert_eq!(pair.screen(), Screen::Playing);
         }
@@ -1422,7 +1428,7 @@ fn only_the_host_begins() {
     pair.wait(1.0);
     assert_eq!(pair.screen(), Screen::Title);
     assert!(pair.party(1).news().contains("begins"));
-    pair.tap(0, KeyCode::Enter);
+    pair.set_off();
     pair.wait(1.0);
     assert_eq!(pair.screen(), Screen::Playing);
 }
@@ -1432,7 +1438,7 @@ fn only_the_host_begins() {
 fn the_host_picks_the_land_for_both() {
     let mut pair = Group::meet(9, 0, 4, [SMOOTH; 2].map(computer));
     pair.wait(0.5);
-    pair.tap(0, KeyCode::Enter);
+    pair.set_off();
     pair.wait(1.0);
     pair.give_up();
     pair.tap(0, KeyCode::Enter);
@@ -2296,7 +2302,7 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
     world.resource_mut::<Opening>().seen = false;
     let mut pair = Group::meet(9, 0, 4, computers);
     pair.wait(0.2);
-    pair.tap(0, KeyCode::Enter);
+    pair.set_off();
     pair.wait(1.5);
     assert_eq!(pair.screen(), Screen::Playing);
     assert_eq!(pair.run(1).legacy, Legacy::default());
@@ -2489,6 +2495,7 @@ fn whoever_comes_while_the_host_begins_is_in_or_reads_that_they_wait() {
         let mut group = Group::apart(7, [SMOOTH; 3].map(computer).into());
         group.join(1, 0, way_for(8));
         group.wait(1.0);
+        group.tap(0, KeyCode::Enter);
         group.keys(0).press(KeyCode::Enter);
         (0..gap).for_each(|_| group.tick());
         group.join(2, 0, way_for(4));
@@ -2541,7 +2548,7 @@ fn the_keys_count_sooner_when_the_slowest_one_has_left() {
         group.join(who, slowest, way_for(delay));
     }
     group.wait(1.0);
-    group.tap(0, KeyCode::Enter);
+    group.set_off();
     group.wait(1.0);
     let before = group.party(0).delay();
     assert_eq!(before, 15);
@@ -2560,7 +2567,7 @@ fn the_keys_count_sooner_when_the_slowest_one_has_left() {
 fn rounds_that_the_host_plays_on_alone_are_remembered() {
     let mut pair = Group::meet(9, 0, 4, [SMOOTH; 2].map(computer));
     pair.wait(0.5);
-    pair.tap(0, KeyCode::Enter);
+    pair.set_off();
     pair.wait(1.0);
     pair.give_up();
     pair.tap(0, KeyCode::Enter);
@@ -2636,11 +2643,16 @@ fn an_opening_that_somebody_has_watched_alone_is_over_when_they_meet() {
     let world = computers[1].world_mut();
     world.resource_mut::<Opening>().seen = false;
     (0..10).for_each(|_| computers[1].update());
-    let mut keys = computers[1]
-        .world_mut()
-        .resource_mut::<ButtonInput<KeyCode>>();
-    keys.press(KeyCode::Enter);
-    (0..60).for_each(|_| computers[1].update());
+    // "Begin", and then the first land.
+    for _ in 0..2 {
+        let world = computers[1].world_mut();
+        let mut keys = world.resource_mut::<ButtonInput<KeyCode>>();
+        keys.press(KeyCode::Enter);
+        computers[1].update();
+        let world = computers[1].world_mut();
+        world.resource_mut::<ButtonInput<KeyCode>>().reset_all();
+        (0..30).for_each(|_| computers[1].update());
+    }
     assert!(computers[1].world().resource::<Opening>().is_on());
     let mut pair = Group::meet(3, 0, 4, computers);
     pair.wait(0.5);
@@ -2659,7 +2671,7 @@ fn the_first_round_together_begins_with_the_whole_opening() {
     world.resource_mut::<Opening>().seen = true;
     let mut group = Group::meet(4, 0, 4, computers);
     group.wait(0.3);
-    group.tap(0, KeyCode::Enter);
+    group.set_off();
     group.wait(3.0);
     group.hang_up(2);
     group.wait(6.0);
@@ -2687,7 +2699,7 @@ fn two_computers_agree_on_what_the_city_hears() {
         let computers = [16_667, 23_000].map(random_computer);
         let mut group = Group::meet(11 + part, 3, 4, computers);
         group.wait(0.3);
-        group.tap(0, KeyCode::Enter);
+        group.set_off();
         group.wait(0.7);
         group.tap(1, KeyCode::Escape);
         group.wait(1.2);
