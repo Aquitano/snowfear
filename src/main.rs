@@ -99,7 +99,7 @@ use rival::Rival;
 use run::{Run, SEATS, Screen};
 use steady::SteadyPlugin;
 use steps::{Picture, Step};
-use stops::Stop;
+use stops::{Land, Stop};
 use tryout::Extras;
 use turns::{Others, each, sit_down};
 use wardrobe::Wardrobe;
@@ -702,8 +702,7 @@ fn start_run(
     let is_new = begin.is_some();
     let land = begin.and_then(|begin| begin.0);
     commands.remove_resource::<Begin>();
-    // Whoever has played before chooses the land first. The first round of all begins as it always did.
-    if is_new && land.is_none() && run.legacy.rounds > 0 {
+    if is_new && land.is_none() {
         menu.open(MenuKind::Lands);
         return;
     }
@@ -730,11 +729,7 @@ fn start_run(
     if let Some(land) = land {
         run.begin_in(land);
     }
-    run.depart(match land {
-        Some(land) => land.first_stop(),
-        None if is_new => Stop::Halt,
-        None => Stop::Post,
-    });
+    run.depart(land.map_or(Stop::Post, Land::first_stop));
     if !is_new && digit == Some(2) {
         run.rival = Rival::new(legacy).close_by(2, 1);
     }

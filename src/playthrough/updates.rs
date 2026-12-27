@@ -45,6 +45,6 @@ fn a_newer_version_is_loaded_only_when_the_player_wants_it() {
     game.tap(KeyCode::Escape);
     assert_eq!(game.open_page(), Some(MenuKind::Title));
     // The game goes on as ever.
-    game.tap(KeyCode::Enter);
+    game.set_off();
     game.wait_until(20.0, |game| game.is_in_control());
 }

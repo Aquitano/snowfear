@@ -97,6 +97,9 @@ impl Game {
     fn begin(key: KeyCode) -> Self {
         let mut game = Self::at_the_title();
         game.tap(key);
+        if game.open_page() == Some(MenuKind::Lands) {
+            game.tap(KeyCode::Enter);
+        }
         game.wait_until(20.0, |game| game.is_in_control());
         game.wait(0.1);
         game
@@ -238,6 +241,12 @@ impl Game {
 
     fn tap(&mut self, key: KeyCode) {
         self.hold(key, 0.05);
+    }
+
+    /// Begins from the title page, in the land that is marked first.
+    fn set_off(&mut self) {
+        self.tap(KeyCode::Enter);
+        self.tap(KeyCode::Enter);
     }
 
     fn aim(&mut self, at: Vec2) {
@@ -1113,7 +1122,7 @@ fn whoever_stays_too_long_drives_the_next_train() {
 fn the_other_train_takes_the_fire_before_the_first_word() {
     let mut game = Game::at_the_title();
     game.0.world_mut().resource_mut::<Opening>().seen = false;
-    game.tap(KeyCode::Enter);
+    game.set_off();
     game.wait_until(2.0, |game| game.screen() == Screen::Playing);
     let from = game.place();
     game.hold(KeyCode::KeyS, 0.5);
@@ -1127,18 +1136,14 @@ fn the_other_train_takes_the_fire_before_the_first_word() {
     assert_eq!(world.query::<&Passing>().iter(world).count(), 0);
 }
 
-/// The first round of all begins as it always did, and every later one with a choice.
 #[test]
-fn whoever_has_played_before_chooses_the_land_in_which_it_begins() {
+fn every_round_begins_with_the_choice_of_a_land() {
     let mut game = Game::at_the_title();
-    game.run().legacy.rounds = 1;
     game.tap(KeyCode::Enter);
     assert_eq!(game.open_page(), Some(MenuKind::Lands));
     assert_eq!(game.screen(), Screen::Title);
     game.tap(KeyCode::Escape);
     assert_eq!(game.open_page(), Some(MenuKind::Title));
-    // The row on the title leads there too, for whoever has not played yet.
-    game.run().legacy.rounds = 0;
     game.tap(KeyCode::Enter);
     assert_eq!(game.open_page(), Some(MenuKind::Lands));
     let rows = MenuKind::Lands.choices();
@@ -1178,7 +1183,7 @@ fn the_opening_comes_before_the_first_lesson() {
 #[test]
 fn a_button_that_is_already_down_wakes_the_train() {
     let mut game = Game::at_the_title();
-    game.tap(KeyCode::Enter);
+    game.set_off();
     let (stove, coal) = (game.run().stove().tile, game.run().coal);
     game.aim(stove);
     game.keys().press(KeyCode::KeyE);
@@ -2046,7 +2051,8 @@ fn a_blueprint_and_a_found_chair_are_set_down_with_one_click_each() {
     let mut game = Game::at_the_halt();
     game.put(Vec2::new(2.0, 6.0), FLOOR, true);
     // Nothing to pay with is no obstacle.
-    assert_eq!((game.run().wood, game.run().scrap), (0, 0));
+    let mut run = game.run();
+    (run.wood, run.scrap) = (0, 0);
     game.pick(Entry::Wish(Wish::Build(Kind::Workbench)));
     assert_eq!(
         game.player().placing.unwrap().what,
@@ -2903,10 +2909,7 @@ impl Bot {
         game.0.insert_resource(read_creatures());
         game.run().legacy = legacy;
         game.run().rng = fastrand::Rng::with_seed(seed);
-        game.tap(KeyCode::Enter);
-        if game.open_page() == Some(MenuKind::Lands) {
-            game.tap(KeyCode::Enter);
-        }
+        game.set_off();
         game.wait_until(20.0, |game| game.is_in_control());
         Self::sitting_at(game, stays)
     }

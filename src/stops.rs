@@ -75,14 +75,17 @@ pub enum Stop {
     // The city.
     Boulevard,
     TowerBlock,
+    Parking,
     Skyline,
     // The ice desert.
     IceShelf,
     Caravan,
+    DrillCamp,
     Crevasse,
     // The research facilities.
     Laboratory,
     Array,
+    Ward,
     Vault,
 }
 
@@ -134,7 +137,7 @@ impl Land {
 
 impl Stop {
     /// Every authored map, including optional hand-drawn branches.
-    pub const ALL: [Stop; 27] = [
+    pub const ALL: [Stop; 30] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
@@ -155,17 +158,20 @@ impl Stop {
         Stop::Flooded,
         Stop::Boulevard,
         Stop::TowerBlock,
+        Stop::Parking,
         Stop::IceShelf,
         Stop::Caravan,
+        Stop::DrillCamp,
         Stop::Laboratory,
         Stop::Array,
+        Stop::Ward,
         Stop::Skyline,
         Stop::Crevasse,
         Stop::Vault,
     ];
 
     /// Stops that can appear in the normal two-way route deal.
-    pub const ROUTE: [Stop; 19] = [
+    pub const ROUTE: [Stop; 22] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
@@ -181,10 +187,13 @@ impl Stop {
         Stop::Station,
         Stop::Boulevard,
         Stop::TowerBlock,
+        Stop::Parking,
         Stop::IceShelf,
         Stop::Caravan,
+        Stop::DrillCamp,
         Stop::Laboratory,
         Stop::Array,
+        Stop::Ward,
     ];
 
     pub fn is_siding(self) -> bool {
@@ -248,18 +257,27 @@ impl Stop {
                 "Tower block",
                 "Forty floors. Somebody listens on the lowest.",
             ),
+            Stop::Parking => (
+                "Parking deck",
+                "Dead cars in rows. Taking one apart is loud.",
+            ),
             Stop::Skyline => (
                 "Skyline line",
                 "The tallest tower still has light. Somebody is home.",
             ),
             Stop::IceShelf => ("Ice shelf", "Nothing but ice as far as one sees."),
             Stop::Caravan => ("Lost caravan", "Sledges in a row. Nobody unloaded them."),
+            Stop::DrillCamp => (
+                "Drill camp",
+                "Four huts. Nothing gets through their floors.",
+            ),
             Stop::Crevasse => (
                 "Crevasse line",
                 "The ice has opened, and something came out.",
             ),
             Stop::Laboratory => ("Laboratory", "White halls. The doors still ask for a card."),
             Stop::Array => ("Listening array", "Dishes that all point at the same spot."),
+            Stop::Ward => ("Quarantine ward", "The cells were locked from the outside."),
             Stop::Vault => ("Specimen vault", "One of the tanks is empty."),
         }
     }
@@ -297,9 +315,11 @@ impl Stop {
             Stop::Flooded => (sidings::FLOODED, Ruin::Station, Works, 2.5, 0.2, [3, 3, 3]),
             Stop::Boulevard => (city::BOULEVARD, Ruin::Shop, City, 2.0, 0.0, [2, 2, 3]),
             Stop::TowerBlock => (city::TOWER_BLOCK, Ruin::Shop, City, 2.0, 0.0, [2, 2, 4]),
+            Stop::Parking => (city::PARKING, Ruin::Shop, City, 1.5, 0.0, [1, 2, 4]),
             Stop::Skyline => (city::SKYLINE, Ruin::Shop, City, 2.5, 0.0, [2, 2, 4]),
             Stop::IceShelf => (ice::ICE_SHELF, Ruin::Sheet, Ice, 2.5, 0.3, [2, 1, 2]),
             Stop::Caravan => (ice::CARAVAN, Ruin::Sheet, Ice, 2.0, 0.3, [2, 4, 2]),
+            Stop::DrillCamp => (ice::DRILL_CAMP, Ruin::Sheet, Ice, 2.0, 0.3, [3, 2, 3]),
             Stop::Crevasse => (ice::CREVASSE, Ruin::Sheet, Ice, 2.5, 0.3, [4, 2, 2]),
             Stop::Laboratory => (
                 institute::LABORATORY,
@@ -316,6 +336,14 @@ impl Stop {
                 2.5,
                 0.2,
                 [1, 2, 4],
+            ),
+            Stop::Ward => (
+                institute::WARD,
+                Ruin::Institute,
+                Institute,
+                2.0,
+                0.1,
+                [2, 2, 3],
             ),
             Stop::Vault => (
                 institute::VAULT,
@@ -393,6 +421,8 @@ impl Stop {
                 | Stop::Observatory
                 | Stop::Flooded
                 | Stop::TowerBlock
+                | Stop::Parking
+                | Stop::Ward
                 | Stop::Laboratory
                 | Stop::Vault
         )
@@ -903,9 +933,9 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             (Look::PerimeterWall, 31.0, -7.0),
             (Look::PerimeterWall, 31.0, 20.0),
         ],
-        Stop::Boulevard | Stop::TowerBlock | Stop::Skyline => city::backdrop(stop),
-        Stop::IceShelf | Stop::Caravan | Stop::Crevasse => ice::BACKDROP,
-        Stop::Laboratory | Stop::Array | Stop::Vault => institute::BACKDROP,
+        Stop::Boulevard | Stop::TowerBlock | Stop::Parking | Stop::Skyline => city::backdrop(stop),
+        Stop::IceShelf | Stop::Caravan | Stop::DrillCamp | Stop::Crevasse => ice::BACKDROP,
+        Stop::Laboratory | Stop::Array | Stop::Ward | Stop::Vault => institute::BACKDROP,
     };
     let place = |&(look, x, y): &(Look, f32, f32)| Thing::new(look, x, y);
     let mut things: Vec<Thing> = things.iter().map(place).collect();
@@ -976,7 +1006,7 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
                 things.push(Thing::new(Look::RockFace(index % 2), 9.5 + along, -9.0));
             }
         }
-        Stop::Laboratory | Stop::Array | Stop::Vault => {
+        Stop::Laboratory | Stop::Array | Stop::Ward | Stop::Vault => {
             let posts = (0..6).map(|post| f32::from(post as u8) * 4.0 - 3.0);
             things.extend(posts.map(|y| things::warning_fence(35.6, y)));
         }
@@ -1558,11 +1588,15 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
                         _ => tone(&STONE, level),
                     }
                 }
-                Stop::Boulevard | Stop::TowerBlock | Stop::Skyline => {
+                Stop::Boulevard | Stop::TowerBlock | Stop::Parking | Stop::Skyline => {
                     city::floor(stop, x, y, level)
                 }
-                Stop::IceShelf | Stop::Caravan | Stop::Crevasse => tone(&ICE, level),
-                Stop::Laboratory | Stop::Array | Stop::Vault => clean_floor(x, y, level),
+                Stop::IceShelf | Stop::Caravan | Stop::DrillCamp | Stop::Crevasse => {
+                    tone(&ICE, level)
+                }
+                Stop::Laboratory | Stop::Array | Stop::Ward | Stop::Vault => {
+                    clean_floor(x, y, level)
+                }
                 Stop::Foundry => {
                     let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(16.0) < 1.0;
                     tone(&BRICK, if seam { 0.35 } else { level + 0.2 })
@@ -1832,6 +1866,13 @@ fn facility_blueprints(run: &Run, stop: Stop, symbol: u8) -> Option<(Recipe, Rec
             Recipe::Spike,
         ],
         (Stop::Breakwater, b'P') => &[Recipe::Scattergun, Recipe::Hot, Recipe::Spike, Recipe::Drum],
+        (Stop::Skyline, b'K') => &[
+            Recipe::Scattergun,
+            Recipe::Longarm,
+            Recipe::Barrel,
+            Recipe::Drum,
+        ],
+        (Stop::Crevasse, b'K') => &[Recipe::Organ, Recipe::Spike, Recipe::Longarm, Recipe::Hot],
         (Stop::Vault, b'K') => &[Recipe::Organ, Recipe::Hot, Recipe::Drum, Recipe::Barrel],
         (Stop::Flooded, b'Q') => &[Recipe::Longarm, Recipe::Hot, Recipe::Spike, Recipe::Barrel],
         _ => return None,
@@ -2439,7 +2480,7 @@ fn flare_at(stop: Stop) -> Vec2 {
         // The lower platforms are walls or water. Keep the teaching flare on the dry concourse.
         Stop::Flooded => Vec2::new(14.5, 2.5),
         // In front of the entrance, where no wall is in the way.
-        Stop::Laboratory | Stop::Array => Vec2::new(8.5, 10.6),
+        Stop::Laboratory | Stop::Array | Stop::Ward => Vec2::new(8.5, 10.6),
         _ => Vec2::new(8.5, 6.6),
     }
 }
@@ -2667,6 +2708,8 @@ mod tests {
             (Stop::Sawmill, b'K'),
             (Stop::Observatory, b'K'),
             (Stop::Breakwater, b'P'),
+            (Stop::Skyline, b'K'),
+            (Stop::Crevasse, b'K'),
             (Stop::Vault, b'K'),
         ] {
             assert!(

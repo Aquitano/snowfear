@@ -139,7 +139,7 @@ The bot goes out twice at each stop, takes any way it is offered, never switches
 
 ## The way through the lands
 
-The first round of all begins at Halt 14, as it always did, with 8 coal and no choice. "Choose a land" on the title leads to a page with the six lands, and from the second round on "Begin" does as well. The marked one says what it changes for the whole round:
+"Begin" leads to a page with the six lands. The Works are marked at first, so whoever only presses ENTER begins at Halt 14. The marked one says what it changes for the whole round:
 
 | Land | First stop | Coal, wood, scrap at the start | Each heap has one more | Each heap has one less | Gun |
 | --- | --- | --- | --- | --- | --- |
@@ -151,7 +151,7 @@ The first round of all begins at Halt 14, as it always did, with 8 coal and no c
 | Institute | Laboratory | 6, 8, 4 | wood | coal | Organ gun |
 
 - A heap has two or three pieces, a wreck five of scrap. The gun lies ready in the furthest locker from the first hard stop on, one for each who does not have it, until all of them do. The golden chest prefers it too. The numbers are in `src/start.rs`.
-- The train stays in a land for two or three stops, as long as there are new ones. City, ice desert and institute have only two, so on from the first one there is one way. Then two other lands lie ahead, first those nobody has seen. The page of routes says "Still Woods", "On to: City" or "Woods boss".
+- The train stays in a land for two or three stops, as long as there are new ones. Then two other lands lie ahead, first those nobody has seen. The page of routes says "Still Woods", "On to: City" or "Woods boss".
 - The lever goes where it wants, also into another land.
 - Test whether two or three stops feel like staying somewhere, and whether anybody chooses a land for its gun.
 

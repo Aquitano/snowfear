@@ -68,6 +68,33 @@ pub(super) const TOWER_BLOCK: &str = "\
 ==    ######################
 ==  m             m      d";
 
+/// Every wreck is worth a lot of scrap, and taking one apart is heard across the whole deck. The pillars and
+/// the cars are all there is to hide behind. The keepsake is in the room at the far end, behind a jammed door.
+pub(super) const PARKING: &str = "\
+==  #######################
+==  #l.b#.................#
+==  #...J..W...W...W...W..#
+==  #.n.#.................#
+==  #...#................s#
+==  ##.##....I......I.....#
+==  #.....................#
+==  #.......n.....n.......#
+==L ......................#
+==  ..........W...W...W...#
+==,,,,....................#
+==,,,,,,..................#
+==,,,,,,..................#
+==,,,,....................#
+==  ......I......I........#
+==  #.................n...#
+==  #....W.....W......#J###
+==  #.................#..s#
+==  #.................#.c.#
+==  #...n.......n.....#..K#
+==  #b...........w....#l..#
+==  #######################
+==       m              p";
+
 /// The square in front of the tallest tower. A dead tram, a bus, a truck and the pillars of the old gate
 /// break every long line across it, and one gets around each of them on both sides.
 pub(super) const SKYLINE: &str = "\
@@ -114,6 +141,17 @@ pub(super) fn backdrop(stop: Stop) -> &'static [(Look, f32, f32)] {
             (Look::Skyscraper(1), 40.0, 40.4),
             (Look::Skyscraper(2), 27.0, 39.4),
         ],
+        Stop::Parking => &[
+            (Look::Skyscraper(3), 11.5, -9.4),
+            (Look::Skyscraper(1), 21.0, -9.0),
+            (Look::Skyscraper(0), 29.5, -9.4),
+            (Look::StreetLamp, 16.0, -6.6),
+            (Look::StreetHouse(1), 40.4, 3.0),
+            (Look::Bus, 35.6, 12.0),
+            (Look::Skyscraper(2), 50.4, 22.0),
+            (Look::Skyscraper(1), 40.0, 39.4),
+            (Look::Skyscraper(3), 27.0, 39.4),
+        ],
         Stop::TowerBlock => &[
             (Look::Skyscraper(1), 13.5, -9.0),
             (Look::Skyscraper(0), 19.0, -9.4),
@@ -142,6 +180,15 @@ pub(super) fn backdrop(stop: Stop) -> &'static [(Look, f32, f32)] {
 
 /// The floor of a house: tiles in the shops, and carpet along the corridors of the tower.
 pub(super) fn floor(stop: Stop, x: f32, y: f32, level: f32) -> u32 {
+    if stop == Stop::Parking {
+        // Bare concrete, with what is left of the lines between the cars.
+        let is_line = x.rem_euclid(64.0) < 2.0 && y.rem_euclid(96.0) < 64.0;
+        let is_worn = noise((x / 3.0) as i32, (y / 3.0) as i32) > 0.7;
+        return match is_line && !is_worn {
+            true => tone(&PALE, level + 0.6),
+            false => tone(&STONE, level * 0.9),
+        };
+    }
     let is_lobby = stop != Stop::Boulevard && x < 240.0;
     let every = if is_lobby { 16.0 } else { 8.0 };
     let tile = (x / every) as i32 + (y / every) as i32;

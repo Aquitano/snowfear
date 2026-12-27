@@ -12,7 +12,7 @@ Every game asks for that file when it starts. If there is something newer, "Upda
 
 - Only tags like `v0.4.2` reach the players. Each number goes up to 255. A tag like `v0.4.2-try` makes a release too, but GitHub marks it as a pre-release and no game offers it.
 - The number has to go up. The workflow stops if it does not.
-- A game that you build at home has no version. It never asks and shows no number on the title page.
+- A game that you build at home has no version and never asks. The title page shows the last release before it, like `0.6.0 dev`.
 - If two people with different versions call each other, both read who has to update. The older one gets the row on the title page.
 - Versions up to 0.4.0 cannot update themselves. Whoever has one loads a newer one by hand, once.
 

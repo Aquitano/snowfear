@@ -218,7 +218,6 @@ pub fn show_lists(
                     (choice.label(), DIM)
                 }
                 Some(Choice::Begin) if party.me != 0 => (host_begins, DIM),
-                Some(Choice::Lands) if party.me != 0 => (Choice::Lands.label(), DIM),
                 Some(Choice::Legacy) => (&*rank, if index == menu.cursor { ACCENT } else { TEXT }),
                 Some(choice @ Choice::Skill(perk)) if index != menu.cursor => {
                     let tint = if legacy.progress.equipped(*perk) > 0 {
@@ -383,13 +382,16 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
                 sign.spawn(ink(font, kind.title(), INK));
             }
         });
-        if let Some(version) = Version::here().filter(|_| is_title) {
+        let version = Version::here().map(|version| version.to_string());
+        // A game that was built at home says which release it comes after.
+        let version = version.or_else(|| Some(format!("{} dev", option_env!("SNOWFEAR_AFTER")?)));
+        if let Some(version) = version.filter(|_| is_title) {
             head.spawn(Node {
                 flex_grow: 1.0,
                 ..default()
             });
             head.spawn((
-                lettering(font, &version.to_string(), 1.0, DIM),
+                lettering(font, &version, 1.0, DIM),
                 Node {
                     align_self: AlignSelf::FlexEnd,
                     ..default()

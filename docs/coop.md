@@ -11,7 +11,7 @@ The code stays the same as long as the game of the host is open, so whoever has 
 ## The rules
 
 - The first round after somebody has joined shows the whole opening to all of you, also to whoever has seen it before. The rounds after it start short. ESC skips it for all, whoever presses it.
-- The host picks the land in which a round begins, with "Choose a land", and from the second round on in any case, and all of you set off with its stores. The guests read that the host is picking. "Begin" of a host who has not played yet leads to Halt 14.
+- The host picks the land in which a round begins, after "Begin", and all of you set off with its stores. The guests read that the host is picking.
 - Warmth, wounds, bag, flares, weapons and their parts, rounds, embers, level and skills belong to each of you alone, and so do pages.
 - The train and everything built into it, the coal, wood and scrap in the stores, the fire and the drawings belong to all of you. Nothing costs more than it does alone.
 - A weapon, a part, a sharp bar or flares are only for whoever makes them, and the stores of all pay for them. So agree on who gets the next one. Several of you can work at the same bench, each at their own piece, and nobody can put anything into the piece of somebody else. The page of the bench says who is making one or has one. The better boiler is for the train, and what no bench can make is there for each of you, like the coat.

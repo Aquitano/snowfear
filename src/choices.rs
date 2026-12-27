@@ -23,8 +23,6 @@ use crate::{
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Choice {
     Begin,
-    /// Leads to the lands. "Begin" does as well, but not before somebody has played a round.
-    Lands,
     /// The land in which the round begins.
     Land(Land),
     Legacy,
@@ -54,7 +52,6 @@ impl Choice {
     pub fn label(self) -> &'static str {
         match self {
             Choice::Begin => "Begin",
-            Choice::Lands => "Choose a land",
             Choice::Land(land) => land.name(),
             Choice::Legacy => "Legacy",
             Choice::Skill(perk) => Card::Perk(perk).facts().0,
@@ -83,15 +80,15 @@ impl MenuKind {
         match self {
             MenuKind::Title => &[
                 Choice::Begin,
-                Choice::Lands,
                 Choice::Friend,
                 Choice::Trophies,
                 Choice::Sound,
                 Choice::Legacy,
             ],
+            // The one with Halt 14 comes first, so whoever knows no land yet begins there.
             MenuKind::Lands => &[
-                Choice::Land(Land::Woods),
                 Choice::Land(Land::Works),
+                Choice::Land(Land::Woods),
                 Choice::Land(Land::Waste),
                 Choice::Land(Land::City),
                 Choice::Land(Land::Ice),
@@ -185,12 +182,15 @@ impl MenuKind {
             MenuKind::TryNewStop => &[
                 Choice::Try(Try::Stop(Stop::Boulevard)),
                 Choice::Try(Try::Stop(Stop::TowerBlock)),
+                Choice::Try(Try::Stop(Stop::Parking)),
                 Choice::Try(Try::Stop(Stop::Skyline)),
                 Choice::Try(Try::Stop(Stop::IceShelf)),
                 Choice::Try(Try::Stop(Stop::Caravan)),
+                Choice::Try(Try::Stop(Stop::DrillCamp)),
                 Choice::Try(Try::Stop(Stop::Crevasse)),
                 Choice::Try(Try::Stop(Stop::Laboratory)),
                 Choice::Try(Try::Stop(Stop::Array)),
+                Choice::Try(Try::Stop(Stop::Ward)),
                 Choice::Try(Try::Stop(Stop::Vault)),
                 Choice::Try(Try::Beaten),
                 Choice::Back,
@@ -254,7 +254,6 @@ pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choic
     match kind {
         MenuKind::Title if updater.offer().is_some() && !party.is_together() => &[
             Choice::Begin,
-            Choice::Lands,
             Choice::Friend,
             Choice::Trophies,
             Choice::Sound,
@@ -265,7 +264,7 @@ pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choic
     }
 }
 
-/// Somebody wants a new round, and has chosen the land in which it begins if they had the choice.
+/// Somebody wants a new round. Without a land they are asked for one first.
 #[derive(Resource)]
 pub struct Begin(pub Option<Land>);
 
@@ -335,17 +334,13 @@ pub fn use_choices(
     }
     match choice {
         // The others only see who is here, and nobody is left behind.
-        Choice::Begin | Choice::Lands if run.turn() != 0 => {
+        Choice::Begin if run.turn() != 0 => {
             if is_here {
                 party.leave_it_to_the_host();
             }
             cues.write(by(Cue::MenuRefuse));
         }
-        Choice::Begin => {
-            cues.write(by(Cue::MenuConfirm));
-            commands.insert_resource(Begin(None));
-        }
-        Choice::Lands => go(&mut menu, Some(MenuKind::Lands), &mut cues),
+        Choice::Begin => go(&mut menu, Some(MenuKind::Lands), &mut cues),
         Choice::Land(land) => {
             cues.write(by(Cue::MenuConfirm));
             commands.insert_resource(Begin(Some(land)));
@@ -447,7 +442,7 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
                 Choice::Friend => {
                     matches!(left, Some(MenuKind::Friend | MenuKind::Together))
                 }
-                Choice::Lands => left == Some(MenuKind::Lands),
+                Choice::Begin => left == Some(MenuKind::Lands),
                 Choice::Trophies => left == Some(MenuKind::Trophies),
                 Choice::Controls => left == Some(MenuKind::Controls),
                 Choice::Sound => matches!(left, Some(MenuKind::Sound { .. })),
