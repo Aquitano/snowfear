@@ -171,6 +171,17 @@ Within a land the route table offers places nobody has been to in this round as 
 
 Each stop where shots, blows and dashes draw visitors has one crawler that hunts by ear. It sleeps until there is noise within 9 tiles: a shot, a dash close by, or a few quick blows against a heap. Then it runs to the noise and from there to each new one, and only goes for whoever is within 2.4 tiles of it. Where the last noise was it stands and breathes, slower and slower, and after 6 s without another it sleeps again on that spot. So one is loud somewhere else first, or walks away without a dash and waits. Whoever hits it is hunted by sight until the next noise. Test that one can lead it away from a heap, and that standing 3 tiles from it in silence is safe.
 
+### Pit 4 and the ice drill
+
+For a quick test, run `mise run play-debug` and press **1** on the title page. For co-op, join the same debug build first. The practice train arrives at Pit 4 with a hot stove, four spare coal and a nailer for everyone. Practice earns no ranks or trophies. Follow the little rails from the platform into the hill. You can still take the lamp and the ordinary coal without touching the red valve.
+
+- Leave the switch blue to send **8 coal** straight to the stores. Press E at the switch to change it to amber and spend the load breaking through the boards instead. You can change your mind until the steam is on.
+- Hold E at the red valve. Two miners thaw and the cart rolls out after a hiss. Draw them or any other creatures onto the line. The cart passes safely through friends. Wait for it to arrive before leaving.
+- If you broke the boards, go through and hold E at the drill to fit it to the engine for this round. On another visit the cart can still deliver coal.
+- Set off at the route table. On the next ride without a chase, the ice warning wakes anyone resting. Use E on the regulator beside the route table to reach **Full** before the countdown ends. Breaking through saves 8 seconds of track at normal speed and gives the crew **4 scrap**. Two rides pass before another chance. Go round at low or normal and only one ride passes before the drill is ready again.
+
+Try both routes with a short coal supply. Does anyone risk the drill when the fire is low? With two people, try drawing the miners onto the rails while a friend opens the valve.
+
 ### What lies at one stop only
 
 | Thing | Where | What it does |
@@ -192,7 +203,7 @@ At the second stop a flare already burns over loose cargo, and three strangers w
 
 ## What can be wrong aboard
 
-After the third stop something always gets in, and later about one time in three. It settles in a tunnel. After the first stop there is always a tunnel, later on about half of the rides, never while the other train is near.
+After the third stop something always gets in, and later about one time in three. It settles in a tunnel. The first quiet ride after a stop has a tunnel, and later about half of them do. An ice ridge takes the place of a tunnel when the drill is ready.
 
 | Kind | What you notice | How to end it |
 | --- | --- | --- |

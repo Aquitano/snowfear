@@ -3,6 +3,7 @@
 use super::*;
 use crate::{
     flare::Shunned,
+    pit::{Cart, Drill, Handle as PitHandle, Track},
     spots::SoundHunter,
     stops::{BossKind, MAP_CORNER},
     train::FOUND,
@@ -581,6 +582,156 @@ fn whoever_walks_in_the_light_of_the_tower_gets_through_their_rows() {
     game.put(other + Vec2::new(-1.2, 0.0), 0.0, false);
     game.wait(0.5);
     assert!(in_line(&mut game) < all);
+}
+
+#[test]
+fn pit_cart_takes_one_load_home_and_sweeps_the_line() {
+    let mut game = Game::at_a_new_stop(Stop::Pit);
+    game.clear_the_deck();
+    let coal = game.run().coal;
+    let drill = game.fixture(Action::Pit(PitHandle::Drill));
+    // Somebody who leaves the valve alone can still get to the lamp, both lockers and the baskets.
+    for (x, y) in [(29, 1), (19, -3), (27, 5), (12, 5), (17, 0), (23, 0)] {
+        let at = Vec2::new(x as f32 + 0.5, y as f32 + 0.5);
+        assert!(game.can_walk(OUTSIDE_THE_DOOR, at), "{at:?}");
+    }
+    assert!(!game.can_walk(OUTSIDE_THE_DOOR, drill));
+    let valve = Action::Pit(PitHandle::Steam(Track::Home));
+    game.use_outside(valve, 0.4);
+    assert!(game.strangers_outside().is_empty());
+    game.use_outside(valve, 1.0);
+    assert_eq!(game.strangers_outside().len(), 2);
+    assert_eq!(game.run().coal, coal);
+    // One further round the bend. The person standing there is safe.
+    game.clear_the_deck();
+    let bend = Vec2::new(13.5, 5.5);
+    game.put(bend, 0.0, false);
+    game.send(new_stranger(Breed::Walker, false).wait(), bend, 0.0);
+    let kills = game.run().tally.kills;
+    game.wait_until(7.0, |game| game.run().cart == Cart::Idle);
+    assert_eq!(game.run().tally.kills, kills + 1);
+    assert_eq!(game.run().coal, coal + 8);
+    assert!(!game.can_walk(OUTSIDE_THE_DOOR, drill));
+    game.use_outside(valve, 1.0);
+    assert_eq!(game.run().cart, Cart::Idle);
+    assert_eq!(game.run().coal, coal + 8);
+}
+
+#[test]
+fn pit_drill_costs_the_coal_and_cuts_the_next_ride_short_at_full_fire() {
+    let mut game = Game::begin(KeyCode::Digit1);
+    game.get_to(Stop::Pit, 13.0);
+    game.clear_the_deck();
+    let coal = game.run().coal;
+    let points = game.fixture(Action::Pit(PitHandle::Points));
+    let drill = game.fixture(Action::Pit(PitHandle::Drill));
+    let mut bot = Bot::sitting_at(game, true);
+    bot.go(Vec2::new(3.5, 7.5), 0.6);
+    bot.game.tap(KeyCode::Space);
+    assert!(!bot.game.player().aboard);
+    bot.go(points, 1.4);
+    // Holding the lever changes the points just once. They can still be changed back.
+    bot.game.work(points, 0.8);
+    assert_eq!(bot.game.run().cart, Cart::Set(Track::Spur));
+    bot.game.click(points);
+    assert_eq!(bot.game.run().cart, Cart::Set(Track::Home));
+    bot.game.click(points);
+    let valve = bot.game.fixture(Action::Pit(PitHandle::Steam(Track::Spur)));
+    bot.go(valve, 1.4);
+    bot.game.work(valve, 1.0);
+    bot.game.clear_the_deck();
+    bot.game
+        .wait_until(4.0, |game| game.run().cart == Cart::Breached);
+    assert_eq!(bot.game.run().coal, coal);
+    assert_eq!(bot.game.run().drill, Drill::Missing);
+    bot.go(drill, 1.4);
+    bot.game.work(drill, 1.0);
+    bot.go(OUTSIDE_THE_DOOR, 0.6);
+    bot.game.tap(KeyCode::Space);
+    assert!(bot.game.player().aboard);
+    let regulator = bot.game.fixture(Action::Regulator);
+    bot.go(regulator + Vec2::Y, 0.6);
+    let mut game = bot.game;
+    let trip = game.run().trips + 1;
+    assert_eq!(game.run().drill, Drill::Mounted { ready_on: trip });
+
+    let scrap = game.run().scrap;
+    game.run().fire = Fire::burning(90.0);
+    game.run().depart(Stop::Halt);
+    game.wait_until(14.0, |g| g.run().drill == Drill::IceAhead);
+    game.click(regulator);
+    assert_eq!(game.run().fire.notch, Notch::Full);
+    game.wait_until(13.0, |g| g.run().drill != Drill::IceAhead);
+    assert!(
+        matches!(game.run().journey, Journey::Leg { left, .. } if (11.9..=12.0).contains(&left))
+    );
+    assert_eq!(game.run().scrap, scrap + 4);
+    assert!(!game.run().drill.ready(trip + 2));
+    assert!(game.run().drill.ready(trip + 3));
+    game.get_to(Stop::Halt, 16.0);
+    assert_eq!(game.run().scrap, scrap + 4);
+}
+
+#[test]
+fn pit_ice_wakes_the_crew_and_going_round_keeps_the_drill_for_another_quiet_ride() {
+    let mut game = Game::at_the_halt();
+    game.run().drill = Drill::Mounted { ready_on: 1 };
+    game.run().depart(Stop::Pit);
+    let table = game.fixture(Action::RouteTable);
+    game.put(table + Vec2::NEG_X, FLOOR, true);
+    game.click(table);
+    assert!(game.run().is_resting);
+    game.wait_until(4.0, |g| g.run().drill == Drill::IceAhead);
+    game.wait(0.1);
+    assert!(!game.run().is_resting);
+    let scrap = game.run().scrap;
+    game.wait_until(15.0, |g| g.run().drill != Drill::IceAhead);
+    assert!(
+        matches!(game.run().journey, Journey::Leg { left, .. } if (19.9..=20.0).contains(&left))
+    );
+    assert_eq!(game.run().scrap, scrap);
+    assert!(!game.run().drill.ready(2));
+    assert!(game.run().drill.ready(3));
+    game.get_to(Stop::Pit, 24.0);
+    assert!(!PitHandle::Points.available(&game.run()));
+    assert!(PitHandle::Steam(Track::Home).available(&game.run()));
+
+    game.run().trips = 8;
+    game.run().fire = Fire::burning(90.0);
+    game.run().depart(Stop::Halt);
+    game.wait_until(
+        14.0,
+        |g| matches!(g.run().journey, Journey::Leg { left, .. } if left < 30.0),
+    );
+    assert!(game.run().rival.is_hunting());
+    assert!(game.run().drill.ready(9));
+}
+
+#[test]
+fn pit_stalled_train_gets_no_scrap_and_a_jump_past_the_ice_cancels_the_cut() {
+    let mut game = Game::begin(KeyCode::Digit1);
+    game.get_to(Stop::Pit, 13.0);
+    assert!(game.run().tries.is_used);
+    game.clear_the_deck();
+    game.run().trips = 1;
+    game.run().drill = Drill::Mounted { ready_on: 2 };
+    game.run().depart(Stop::Halt);
+    game.wait_until(14.0, |g| g.run().drill == Drill::IceAhead);
+    let scrap = game.run().scrap;
+    game.run().fire.fuel = 0.0;
+    game.wait(6.0);
+    assert_eq!(game.run().drill, Drill::IceAhead);
+    assert_eq!(game.run().scrap, scrap);
+    // The usual distant horn would have been skipped by a successful cut.
+    game.run().fire = Fire::burning(50.0);
+    game.run().fire.notch = Notch::Full;
+    game.wait_until(12.0, |g| g.run().rival.is_heard());
+    assert_eq!(game.run().drill, Drill::IceAhead);
+    game.0.world_mut().write_message(Try::Stop(Stop::Post));
+    game.wait(0.2);
+    assert!(game.run().drill.ready(3));
+    assert_eq!(game.run().scrap, scrap);
+    game.get_to(Stop::Post, 12.0);
 }
 
 #[test]

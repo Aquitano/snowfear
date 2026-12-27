@@ -36,6 +36,18 @@ pub struct Passing {
     room: Room,
 }
 
+impl Passing {
+    /// Once the nose is through the ice, the two edges pass like ordinary scenery.
+    pub fn beside_line(layer: Layer) -> Self {
+        let room = if layer == Layer::NearSide {
+            Room::Stop
+        } else {
+            Room::Leg
+        };
+        Self { room }
+    }
+}
+
 /// What a thing gives way to while the train is at a stop.
 #[derive(Clone, Copy, PartialEq)]
 enum Room {
@@ -639,14 +651,14 @@ impl Country {
                 at.tile.y += self.front;
                 // Places on whole pixels, so that nothing shivers against its neighbours.
                 at.tile = (at.tile * 8.0).round() / 8.0;
-                let room = match (thing.crosses, thing.layer) {
-                    (true, _) => Room::Train,
-                    (_, Layer::NearSide) => Room::Stop,
-                    _ => Room::Leg,
+                let passing = if thing.crosses {
+                    Passing { room: Room::Train }
+                } else {
+                    Passing::beside_line(thing.layer)
                 };
                 let mut entity = commands.spawn((
                     crate::InRun,
-                    Passing { room },
+                    passing,
                     at,
                     thing.layer,
                     Nudge(thing.nudge),

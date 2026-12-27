@@ -224,7 +224,10 @@ impl Stop {
             Stop::Village => ("Bell village", "They still come when the bell rings."),
             Stop::Glasshouse => ("Glasshouse", "Glass, and green behind it."),
             Stop::Camp => ("Camp 12", "The lamp on the tower still turns."),
-            Stop::Pit => ("Pit 4", "It goes a long way in."),
+            Stop::Pit => (
+                "Pit 4",
+                "Set the points for coal or an ice drill. Steam wakes the miners.",
+            ),
             Stop::Station => (
                 "Nuclear facility",
                 "A buried reactor. The snow on its roof has melted.",
@@ -728,12 +731,12 @@ const PIT: &str = "\
 ==  XXX#.....r.....r...c.c#X
 ==L XXX#.............n...Q#X
 ==  XXX#....b.......c...c.#X
-==  XXX#...###########.####X
-==  XXX#...#XXXXXXXX#.n.#XXX
-==  XXX#r..#XXXXXXXX#s.K#XXX
-==, XXX#...#XXXXXXXX#####XXX
+==  XXX#...####.######.####X
+==  XXX#...#X#...#XX#.n.#XXX
+==  XXX#r..#X#...#XX#s.K#XXX
+==, XXX#...#X#####XX#####XXX
 ==, XXX#...#XXXXXXXXXXXXXXXX
-==,,,M,,,,,,
+==,,,,,,,,,,
 ==        ,    b   m    T
 ==   s    ,,
 ==L         ,     W
@@ -1723,14 +1726,15 @@ fn rails(x: f32, y: f32) -> Option<u32> {
     let gallery = (y - 104.0, (144.0..392.0).contains(&x));
     let down = (x - 152.0, (100.0..228.0).contains(&y));
     let out = (y - 216.0, (32.0..156.0).contains(&x));
-    let along = |index: usize| if index == 1 { y } else { x };
-    [gallery, down, out]
+    let spur = (x - 248.0, (100.0..161.0).contains(&y));
+    [gallery, down, out, spur]
         .into_iter()
         .enumerate()
         .filter(|(_, (aside, is_there))| *is_there && aside.abs() < 7.0)
         .find_map(|(index, (aside, _))| {
             let is_rail = (aside.abs() - 4.5).abs() < 0.8;
-            let is_sleeper = along(index).rem_euclid(8.0) < 3.0;
+            let along = if index == 1 || index == 3 { y } else { x };
+            let is_sleeper = along.rem_euclid(8.0) < 3.0;
             match (is_rail, is_sleeper) {
                 (true, _) => Some(tone(&IRON, 2.6 + grit)),
                 (_, true) => Some(tone(&DARK_WOOD, 1.4 + grit)),
@@ -2100,6 +2104,7 @@ pub fn spawn_stop(
     if stop == Stop::Pit {
         let mouth = HILL_AT + Vec2::new(5.5, 0.6);
         commands.spawn((AtStop, shifted(mouth, 0.0), Layer::NearSide, spots::mouth()));
+        crate::pit::set_up(commands, art, run, offset, &mut blocked, &mut cover);
     }
 
     let mut finds = run.still_out_there();

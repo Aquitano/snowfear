@@ -297,6 +297,7 @@ pub fn why_no_rest(run: &Run, player: &Player) -> Option<&'static str> {
         _ if run.me.is_wounded => "Burn the wound shut first",
         _ if run.is_draughty => "Shut the window first",
         _ if run.throat.is_some() => "Not in this tunnel",
+        _ if run.drill == crate::pit::Drill::IceAhead => "Ice ahead",
         Some(left) if lasts >= left.min(RESTS_UNTIL) => return None,
         _ => FIRE_IS_LOW,
     })
@@ -464,7 +465,9 @@ fn step_leg(
     let is_the_place = left > TUNNEL && after <= TUNNEL;
     if is_the_place && !run.rival.is_hunting() {
         let is_the_first = run.tunnels == 0 && run.trips > 0;
-        if is_the_first || run.rng.f32() < TUNNELS {
+        if run.drill.ready(run.trips) && motion.tunnel.is_none() {
+            run.drill.meet_ice(banner);
+        } else if is_the_first || run.rng.f32() < TUNNELS {
             motion.meet_a_tunnel();
         }
     }

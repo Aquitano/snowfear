@@ -42,6 +42,7 @@ mod natives;
 mod outline;
 mod own;
 mod party;
+mod pit;
 mod player;
 #[cfg(test)]
 mod playthrough;
@@ -344,6 +345,7 @@ fn lay_out_steps(app: &mut App) {
                 spots::throw_the_switch,
                 spots::ring_the_bell,
                 spots::light_a_basket,
+                pit::work,
             )
                 .chain(),
             blood::work_at_stove,
@@ -419,6 +421,7 @@ fn lay_out_steps(app: &mut App) {
                         spots::turn_the_light,
                         spots::light_the_door,
                         spots::burn_baskets,
+                        pit::roll,
                     )
                         .chain(),
                     spots::bear_weight,
@@ -474,7 +477,7 @@ fn lay_out_steps(app: &mut App) {
             Step,
             (
                 journey::travel.run_if(not(in_state(Screen::Over))),
-                (ride::feel_the_rails, throat::show_the_lamp).chain(),
+                (pit::cut, ride::feel_the_rails, throat::show_the_lamp).chain(),
                 (
                     room::arrange_belongings,
                     upgrades::mount,
@@ -706,7 +709,7 @@ fn start_run(
         menu.open(MenuKind::Lands);
         return;
     }
-    // The two later starts are for testing, and are not written on the page.
+    // The practice starts are only available in debug builds.
     let theirs = others.of(&run).map(|it| (&it.controls, it.menu.kind));
     let digit = [(&*controls, menu.kind)]
         .into_iter()
@@ -715,6 +718,7 @@ fn start_run(
     let digit = digit.filter(|_| tryout::IS_IN);
     let begin = match (is_new, digit) {
         (true, _) => Run::new,
+        (_, Some(0)) => Run::new_at_pit,
         (_, Some(1)) => Run::new_later,
         (_, Some(2)) => Run::new_hunted,
         _ => return,
@@ -729,7 +733,12 @@ fn start_run(
     if let Some(land) = land {
         run.begin_in(land);
     }
-    run.depart(land.map_or(Stop::Post, Land::first_stop));
+    if !is_new && digit == Some(0) {
+        run.depart(Stop::Pit);
+        run.journey = run::Journey::leg(Stop::Pit, journey::ARRIVING);
+    } else {
+        run.depart(land.map_or(Stop::Post, Land::first_stop));
+    }
     if !is_new && digit == Some(2) {
         run.rival = Rival::new(legacy).close_by(2, 1);
     }

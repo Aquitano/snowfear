@@ -342,7 +342,85 @@ pub fn basket(flame: Option<u8>) -> Model {
     .shadow([0.0, 0.0], [8.0, 8.0])
 }
 
-/// It got as far as here.
+/// A brass lever that points down the selected line, with a matching signal lamp.
+pub fn points(to_drill: bool) -> Model {
+    let tip = if to_drill {
+        [0.0, 9.0, 22.0]
+    } else {
+        [-9.0, 0.0, 22.0]
+    };
+    let glass = textured(if to_drill { EMBER } else { COLD_LIGHT }, Texture::Glowing);
+    Model::new()
+        .cuboid([-7.0, -6.0, 0.0], [7.0, 6.0, 4.0], STEEL)
+        .cuboid([-5.0, -4.0, 4.0], [5.0, 4.0, 10.0], plain(OCHRE))
+        .capsule([0.0, 0.0, 9.0], tip, 1.5, plain(BRASS))
+        .ellipsoid(tip, [3.8, 3.8, 3.8], glass)
+        .shadow([0.0, 0.0], [9.0, 8.0])
+        .outlined()
+}
+
+/// A hunched figure caught in a seam of ice. The lamp on the cap is still on.
+pub fn miner() -> Model {
+    let rime = plain(RIME).snowed(0.35);
+    let mut model = Model::new()
+        .ellipsoid([0.0, 0.0, 5.0], [8.0, 7.0, 6.0], plain(ICE))
+        .ellipsoid([0.0, 0.0, 17.0], [6.0, 5.0, 11.0], rime)
+        .ellipsoid([1.0, 1.0, 28.0], [5.0, 5.0, 6.0], plain(HULL))
+        .cylinder([1.0, 1.0, 30.0], 2, 6.1, 1.5, plain(BRASS))
+        .ellipsoid([1.0, 1.0, 32.0], [5.0, 5.0, 3.5], plain(OCHRE))
+        .ellipsoid(
+            [4.3, 4.3, 31.0],
+            [2.0; 3],
+            textured(COLD_LIGHT, Texture::Glowing),
+        );
+    for (x, y, high) in [(-5.0, -3.0, 40.0), (5.0, -3.0, 24.0), (-4.0, 5.0, 19.0)] {
+        model = model
+            .carved(
+                [x - 3.0, y - 3.0, 0.0],
+                [x + 3.0, y + 3.0, high],
+                &[cut([1.0, 0.5, 0.38], [x - 2.0, y, high])],
+                plain(ICE),
+            )
+            .capsule(
+                [x + 1.0, y + 3.0, 1.0],
+                [x + 1.0, y + 3.0, high * 0.62],
+                0.6,
+                rime,
+            );
+    }
+    model.shadow([0.0, 0.0], [9.0, 8.0]).outlined()
+}
+
+pub fn barricade() -> Model {
+    let mut frame = Model::new();
+    for x in [-7.0, 7.0] {
+        frame = frame.cuboid([x - 1.5, -2.0, 0.0], [x + 1.5, 2.0, 27.0], TIMBER);
+    }
+    for z in [4.0, 13.0, 22.0] {
+        frame = frame.cuboid([-10.0, -1.0, z], [10.0, 3.0, z + 4.0], plain(OCHRE));
+    }
+    frame
+        .capsule([-8.0, 4.0, 3.0], [8.0, 4.0, 27.0], 1.7, plain(RED))
+        .capsule([-8.0, 4.0, 27.0], [8.0, 4.0, 3.0], 1.7, plain(RED))
+        .outlined()
+}
+
+/// The screw points the way the locomotive travels.
+pub fn drill() -> Model {
+    let mut model = Model::new()
+        .cuboid([-9.0, 3.0, 0.0], [9.0, 12.0, 15.0], STEEL)
+        .cylinder([0.0, 0.0, 10.0], 1, 9.0, 8.0, plain(OCHRE))
+        .cylinder([0.0, -20.0, 10.0], 1, 2.3, 22.0, plain(IRON));
+    for i in 0..5 {
+        let y = -4.0 * i as f32;
+        model = model
+            .cylinder([0.0, y - 2.0, 10.0], 1, 8.7 + y * 0.35, 2.0, plain(RIME))
+            .cylinder([0.0, y - 4.0, 10.0], 1, 6.9 + y * 0.32, 2.0, STEEL);
+    }
+    model.shadow([0.0, -1.0], [10.0, 16.0]).outlined()
+}
+
+/// The coal cart at the face, also one abandoned beside the foundry.
 pub fn cart() -> Model {
     let side = textured(IRON, Texture::Plates(9.0, 14.0))
         .grimy(0.8)

@@ -77,6 +77,7 @@ pub enum Action {
     Bell,
     /// Burns for a while with one coal out of the bag.
     Brazier,
+    Pit(crate::pit::Handle),
     /// The switch of a car on the board beside the stove.
     Switch(usize),
     /// Something in the station that is on no map.
@@ -319,6 +320,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                 Some(Prompt::refused(key, "It needs a coal out of your bag"))
             }
             Action::Brazier => Some(Prompt::hold(key, "Light it with one coal")),
+            Action::Pit(handle) => Some(handle.prompt(run)),
             Action::Bench => {
                 let job = target.kind.and_then(|bench| run.job(bench));
                 let label = match (job, target.kind) {
@@ -473,6 +475,7 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Lever => run.is_docked() && run.rival.phase.is_none(),
         Action::Panelling => run.is_out_of_coal,
         Action::Works(works) => run.is_docked() && run.offers(works),
+        Action::Pit(handle) => handle.available(run),
         Action::Board | Action::StepOut => false,
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
@@ -565,9 +568,11 @@ pub fn pick_target(
             let is_behind_a_wall = match action {
                 // A fallen friend or a dropped case can be right against the far side of a wall.
                 Action::Mate(_) | Action::Works(Works::Case) => !ground.is_clear(pos.tile, at.tile),
-                Action::Rich | Action::Mains | Action::Brazier | Action::Works(_) => {
-                    ground.is_walled_off(pos.tile, near)
-                }
+                Action::Rich
+                | Action::Mains
+                | Action::Brazier
+                | Action::Pit(_)
+                | Action::Works(_) => ground.is_walled_off(pos.tile, near),
                 _ => false,
             };
             if is_behind_a_wall {
