@@ -82,6 +82,8 @@ impl Sound {
                 | Cue::CopyRises
                 | Cue::LostBelonging
                 | Cue::Knocks
+                | Cue::ScrapesGlass
+                | Cue::FrameRattles
                 | Cue::LampPasses
                 | Cue::ThroatOpens
                 | Cue::RiderBreathes

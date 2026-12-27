@@ -126,6 +126,8 @@ pub enum Cue {
     CopyRises,
     LostBelonging,
     Knocks,
+    ScrapesGlass,
+    FrameRattles,
     /// Somebody with a lamp whom the train passes in a tunnel, and the tunnel that lets go of it.
     LampPasses,
     ThroatOpens,
@@ -226,11 +228,31 @@ struct Level {
     /// -1 is left, 1 is right.
     pan: f32,
     rate: f32,
+    /// Low-pass cutoff in Hz for sounds that can pass through a wall.
+    cutoff: Option<f32>,
 }
 
 impl Level {
     fn new(gain: f32, pan: f32, rate: f32) -> Self {
-        Self { gain, pan, rate }
+        Self {
+            gain,
+            pan,
+            rate,
+            cutoff: None,
+        }
+    }
+
+    fn behind_wall(mut self, blocked: bool) -> Self {
+        if blocked {
+            self.gain *= 0.58;
+        }
+        // Keep the same filter on a continuous voice as it comes into the clear.
+        self.cutoff = Some(if blocked {
+            950.0
+        } else {
+            library::RATE as f32 / 2.0
+        });
+        self
     }
 }
 
@@ -323,6 +345,7 @@ fn play(
             .map(|(pos, _)| pos.tile)
     };
     let scene = Scene {
+        listener: Some((at, &ground)),
         right: right_of_picture(*eyes, &camera),
         paused: pictures.is_paused(),
         asleep: match screen.get() {

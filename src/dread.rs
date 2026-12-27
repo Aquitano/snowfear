@@ -296,6 +296,12 @@ pub fn knock(
             commands.entity(entity).despawn();
             continue;
         }
+        let tile = Vec2::new(0.0, y);
+        // The first three taps take 0.68 seconds. Drag across the pane as they die away.
+        const SCRAPE_AFTER: f32 = 0.78;
+        if face.knocks == 1 && (SCRAPE_AFTER..SCRAPE_AFTER + dt).contains(&face.since_knock) {
+            cues_there.write(Cue::ScrapesGlass.at(tile));
+        }
         face.wait -= dt;
         // It leans against the glass with every knock.
         let leans = (face.wait / (KNOCKS_EVERY * face.slow)).clamp(0.0, 1.0);
@@ -306,9 +312,14 @@ pub fn knock(
         face.wait = (KNOCKS_EVERY - 0.18 * face.knocks as f32).max(KNOCKS_AT_BEST) * face.slow;
         face.knocks += 1;
         face.since_knock = 0.0;
-        let tile = Vec2::new(0.0, y);
         if face.knocks <= face.patience {
-            cues_there.write(Cue::Knocks.at(tile));
+            // One short blow leaves a gap before the breach even at the quickest cadence.
+            let cue = if face.knocks == face.patience {
+                Cue::FrameRattles
+            } else {
+                Cue::Knocks
+            };
+            cues_there.write(cue.at(tile));
             if run.has_bars() {
                 cues_there.write(Cue::HitsIron.at(tile));
             }

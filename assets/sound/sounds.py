@@ -365,6 +365,24 @@ def rider():
     finish("rider_falls", -14, layer((0, 1, cry), (0.18, 0.9, recording("flesh_2")), (0.2, 0.8, thud(70, 0.08))))
 
 
+def window():
+    # A nail catches as it slides down the pane.
+    takes = []
+    for n, rate in enumerate([0.78, 0.88], 1):
+        drag = between(recording(f"strain_{n}", rate=rate), 450, 4600)
+        t = np.arange(len(drag)) / RATE
+        slip = 0.65 + 0.35 * np.sin(2 * np.pi * (48 * t - 38 * t**2))
+        rub = hiss(160 + n, 0.38, 950, 5200, lambda t: swell(t, 0.38) ** 2)
+        takes.append(layer((0, 1, drag * slip * swell(t, t[-1])), (0, 0.32, rub)))
+    finish("scrapes_glass", -29, *takes)
+
+    # The first tap alone, with the pane bouncing against the frame.
+    knock = recording("knocks_1", end=0.19, rate=0.86)
+    pane = strike([(580, 0.027, 1), (1620, 0.02, 0.7), (3570, 0.011, 0.4)])
+    loose = [(at, gain, pane) for at, gain in [(0.045, 0.38), (0.101, 0.25), (0.14, 0.12)]]
+    finish("frame_rattles", -19, layer((0, 1, knock), (0, 0.55, thud(115, 0.05)), *loose))
+
+
 def lying_fire():
     # All the warmth goes at once: a string that is let down, and air sucked in through the teeth.
     t = clock(1.5)
@@ -381,5 +399,5 @@ def lying_fire():
 
 
 if __name__ == "__main__":
-    for make in (pieces, built, hurt, bag, ice, radiator, rest, counts, alarm, power_dies, throat, rider, lying_fire):
+    for make in (pieces, built, hurt, bag, ice, radiator, rest, counts, alarm, power_dies, throat, rider, window, lying_fire):
         make()

@@ -4,6 +4,8 @@ Every sound here is layered and shaped from 176 recordings. All of them are CC0 
 
 The ticks of the warmth gauge (`ticks`), the notes of the pieces (`part_calm`, `part_quick`, `part_hot`, `part_last`), the chord of what is finished (`built`) and the bell of the village (`bell`, by `assets/sound/bell.py`) are calculated and use no recording. `assets/sound/sounds.py` makes the notes, the chord, `dropped_in`, `grabbed`, `bagged_*`, `stowed_*`, `emptied`, `radiator_fills`, `ice_breaks` and `rests`. It also makes `counts`, `alarm`, `power_dies`, `lamp_passes`, `throat_opens`, the `rider_*` sounds, `needle_falls`, `cold_fire_breaks` and `ice_cracks`, which are missing from the tables. They are calculated or use recordings that are listed here. In the table, `bagged` stands for `bagged_coal`, `bagged_wood` and `bagged_iron`. In the others three things are calculated and not recorded: the low thump under some blows, the halls, and the edges and pitch bends.
 
+The same script makes `scrapes_glass` from `strain` with a sliding hiss, and `frame_rattles` from the first tap of `knocks` with a calculated thump and glass ringing against the frame.
+
 ## USC Sound Effects Archive
 
 Sound effects from the USC Cinema and Sunset Editorial collections, digitised tapes provided by Craig Smith of USC. The single recordists are not named. Published on archive.org, and each collection carries CC0 1.0 as its licence.

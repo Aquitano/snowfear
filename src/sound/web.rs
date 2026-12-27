@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use wasm_bindgen::{JsCast, JsValue, closure::Closure};
 use web_sys::{
     AudioBuffer, AudioBufferSourceNode, AudioContext, AudioContextOptions, AudioContextState,
-    AudioParam, GainNode, StereoPannerNode,
+    AudioParam, BiquadFilterNode, GainNode, StereoPannerNode,
 };
 
 use super::{
@@ -35,6 +35,7 @@ struct Graph {
 
 struct Voice {
     source: AudioBufferSourceNode,
+    filter: Option<BiquadFilterNode>,
     gain: GainNode,
     pan: StereoPannerNode,
     level: Level,
@@ -131,6 +132,10 @@ impl Graph {
     fn start(&self, wave: &AudioBuffer, level: Level, looping: bool) -> Result<Voice, JsValue> {
         let voice = Voice {
             source: self.context.create_buffer_source()?,
+            filter: level
+                .cutoff
+                .map(|_| self.context.create_biquad_filter())
+                .transpose()?,
             gain: self.context.create_gain()?,
             pan: self.context.create_stereo_panner()?,
             level,
@@ -145,9 +150,17 @@ impl Graph {
         } else {
             voice.gain.gain().set_value(level.gain);
         }
+        if let (Some(filter), Some(hz)) = (&voice.filter, level.cutoff) {
+            // Web Audio biquads start in low-pass mode.
+            filter.frequency().set_value(hz);
+            filter.q().set_value(-3.0);
+            voice.source.connect_with_audio_node(filter)?;
+            filter.connect_with_audio_node(&voice.gain)?;
+        } else {
+            voice.source.connect_with_audio_node(&voice.gain)?;
+        }
         voice
-            .source
-            .connect_with_audio_node(&voice.gain)?
+            .gain
             .connect_with_audio_node(&voice.pan)?
             .connect_with_audio_node(&self.master)?;
         voice.source.start()?;
@@ -157,6 +170,12 @@ impl Graph {
     fn glide(&self, voice: &mut Voice, level: Level) {
         // Every aim is kept by the browser until it is reached, so only changes one can hear count.
         let differs = |from: f32, to: f32| (from - to).abs() > 0.02 * from.abs().max(0.001);
+        if voice.level.cutoff != level.cutoff
+            && let (Some(filter), Some(hz)) = (&voice.filter, level.cutoff)
+        {
+            self.aim(&filter.frequency(), hz);
+            voice.level.cutoff = level.cutoff;
+        }
         if differs(voice.level.gain, level.gain) {
             self.aim(&voice.gain.gain(), level.gain);
             voice.level.gain = level.gain;
