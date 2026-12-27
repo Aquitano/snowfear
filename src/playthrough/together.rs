@@ -2576,6 +2576,11 @@ fn pit_two_hands_on_one_valve_wake_just_two_miners_and_mount_one_shared_drill() 
 
     let mut pair = Group::meet(3, 0, 4, [SMOOTH; 2].map(computer));
     pair.wait(0.2);
+    assert_eq!(
+        pair.screen(),
+        Screen::Title,
+        "joining cannot start practice"
+    );
     pair.tap(0, KeyCode::Digit1);
     pair.wait(12.0);
     assert_eq!(pair.run(0).journey, Journey::Docked(Stop::Pit));

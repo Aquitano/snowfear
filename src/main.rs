@@ -709,12 +709,17 @@ fn start_run(
         menu.open(MenuKind::Lands);
         return;
     }
-    // The practice starts are only available in debug builds.
+    // At the start of a shared session every key counts as down, including 1. Give Escape
+    // priority here as on the title page, so that those first steps cannot start practice.
     let theirs = others.of(&run).map(|it| (&it.controls, it.menu.kind));
     let digit = [(&*controls, menu.kind)]
         .into_iter()
         .chain(theirs)
-        .find_map(|(hands, page)| hands.digit.filter(|_| page == Some(MenuKind::Title)));
+        .find_map(|(hands, page)| {
+            hands
+                .digit
+                .filter(|_| page == Some(MenuKind::Title) && !hands.pause)
+        });
     let digit = digit.filter(|_| tryout::IS_IN);
     let begin = match (is_new, digit) {
         (true, _) => Run::new,
