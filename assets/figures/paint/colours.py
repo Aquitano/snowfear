@@ -48,6 +48,10 @@ RAMPS = {
     # What the ice desert has made of them.
     "glacier": "0f3350 1f5f83 3f93b4 86cadd e2f8fb",
     "hide": "111723 1c2738 2d3d55 48607c 6f8aa4",
+    # The ones from the institute: skin that has never seen the sun, a gown, and what they were kept in.
+    "wan": "3a3444 63596b 958793 c2b3b5 e6d9d3",
+    "gown": "414b57 66727d 94a0a7 bfc7c9 e8edea",
+    "broth": "0d4a44 17786a 2fae93 6fe0bd d2ffe9",
     # Only for the icons.
     "timber": "3a2a20 553e2f 7a5f47 9a7d5e",
     "leaf": "1f2a1e 34452e 4f6440 718553",

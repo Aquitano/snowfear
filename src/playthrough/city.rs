@@ -64,7 +64,7 @@ impl Game {
     }
 
     /// The announced blows, and for how long they still wait.
-    fn omens(&mut self) -> Vec<(Omen, Vec2)> {
+    pub(super) fn omens(&mut self) -> Vec<(Omen, Vec2)> {
         let world = self.0.world_mut();
         let mut omens = world.query::<(&Omen, &Pos)>();
         omens.iter(world).map(|(it, at)| (*it, at.tile)).collect()

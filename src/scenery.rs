@@ -7,7 +7,7 @@ use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 use crate::{
     art::{
         Art, Frozen, GROUND_CHUNK, Look, MAIN_LENGTH, MAST_SPACING, MainPart, SKYSCRAPERS,
-        STREET_HOUSES, TRACK_EDGE, TREES, WIRE_PIECES, raster::noise,
+        STREET_HOUSES, TRACK_EDGE, TREES, WIRE_PIECES, institute::Piece, raster::noise,
     },
     effects::Particle,
     fire::Notch,
@@ -19,7 +19,7 @@ use crate::{
     stops::{Land, Plot},
     things::{
         Thing, coal_bridge, container, far_tower, lit_window, lonely_light, near_tower,
-        numbered_block, portal, tunnel,
+        numbered_block, portal, tunnel, warning_fence,
     },
     upgrades::Upgrade,
     view::{Focus, Glow},
@@ -102,6 +102,9 @@ enum Scene {
     Arches,
     /// The mast of a ship, and nothing of the ship.
     FrozenMast,
+    Domes,
+    Dishes,
+    Helipad,
 }
 
 impl Land {
@@ -130,7 +133,8 @@ impl Land {
                 Scene::Arches,
                 Scene::FrozenMast,
             ],
-            Land::Waste | Land::Institute => &[
+            Land::Institute => &[Scene::Domes, Scene::Dishes, Scene::Helipad],
+            Land::Waste => &[
                 Scene::Checkpoint,
                 Scene::Estate,
                 Scene::Portal,
@@ -149,7 +153,8 @@ impl Land {
             // A gap between two houses, and no more.
             Land::City => 12.0..18.0,
             Land::Ice => 16.0..28.0,
-            Land::Waste | Land::Institute => 40.0..64.0,
+            Land::Institute => 16.0..30.0,
+            Land::Waste => 40.0..64.0,
         }
     }
 }
@@ -204,7 +209,12 @@ impl Scene {
                             things.put(look, between(rng, -11.0..-6.5), y);
                         }
                     }
-                    Land::Waste | Land::Institute => {
+                    Land::Institute => {
+                        let y = between(rng, 6.0..9.0);
+                        things.0.push(warning_fence(-5.0, y));
+                        things.put(Look::Institute(Piece::SmallDish), -8.5, y);
+                    }
+                    Land::Waste => {
                         let x = between(rng, -10.0..-6.0);
                         things.put(Look::Drift { large: true }, x, 30.0);
                     }
@@ -467,6 +477,31 @@ impl Scene {
                 things.put(Look::Frozen(Frozen::Ridge(1)), -9.0, 19.0);
                 things.put(Look::Frozen(Frozen::Dune { large: false }), -4.8, 14.5);
                 25.0
+            }
+            Scene::Domes => {
+                things.row(Look::Institute(Piece::Dome), -10.0, [8.0, 22.0]);
+                let gap = rng.u8(1..7);
+                let posts = (0..8).filter(|post| *post != gap);
+                let fence = |post| warning_fence(-5.4, 2.0 + f32::from(post) * 4.0);
+                things.0.extend(posts.map(fence));
+                things.put(Look::Institute(Piece::SmallDish), 11.0, 15.0);
+                32.0
+            }
+            Scene::Dishes => {
+                things.row(Look::Institute(Piece::Dish), -9.4, [6.0, 19.0, 32.0]);
+                let trench = Look::Institute(Piece::Trench);
+                things.row(trench, -4.6, [4.0, 12.0, 20.0, 28.0]);
+                things.row(Look::Institute(Piece::SmallDish), 11.5, [8.0, 26.0]);
+                38.0
+            }
+            Scene::Helipad => {
+                things.put(Look::Institute(Piece::Helipad), -9.4, 9.0);
+                things
+                    .0
+                    .extend([2.0, 16.0, 20.0].map(|y| warning_fence(-4.8, y)));
+                things.put(Look::Institute(Piece::Trench), 10.5, 9.0);
+                things.put(Look::Institute(Piece::SmallDish), -8.4, 20.0);
+                26.0
             }
         };
         let drift = |large: bool| match land {

@@ -6,6 +6,7 @@ use serde::Deserialize;
 use crate::{
     art::{Art, Look, figures::Figures, models::FLOOR},
     body::{MUZZLE_AHEAD, muzzle, on_screen_by},
+    bosses::{Tank, crack_tank},
     controls::{Button, Controls},
     dread::Face,
     effects::{Effects, Met, Particle, Say, flash, speck, spray},
@@ -17,6 +18,7 @@ use crate::{
     loot::{Chance, Rich, drop_loot, strike},
     menu::Menu,
     mouse::Aim,
+    natives::Harm,
     player::{Player, direction_index, hurt},
     room::Item as Standing,
     run::{Loot, Run, SEATS, Toll},
@@ -580,6 +582,7 @@ pub fn swing(
                 0.55
             });
         }
+        let damage = other.takes(Harm::Bar, damage);
         other.hurt(damage, push, is_open, Some(run.turn()));
         bleed_out(
             &mut commands,
@@ -935,6 +938,7 @@ pub fn fly_bullets(
     mut bullets: Query<(Entity, &mut Bullet, &mut Pos, &Born, &mut Transform), Without<Stranger>>,
     mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born, Option<&BossRule>)>,
     mut faces: Query<(&mut Face, &Pos), (Without<Bullet>, Without<Stranger>)>,
+    mut tanks: Query<(&mut Tank, &Pos), (Without<Bullet>, Without<Stranger>)>,
     mut quiet: Local<f32>,
 ) {
     const STRIDE: f32 = 0.22;
@@ -1010,7 +1014,8 @@ pub fn fly_bullets(
                             },
                         );
                     }
-                    other.hurt(bullet.damage * force, push, false, bullet.earner);
+                    let damage = other.takes(Harm::Bullets, bullet.damage * force);
+                    other.hurt(damage, push, false, bullet.earner);
                     let cue = match other.health() <= 0.0 {
                         true => Some(Cue::Hit),
                         false => is_heard.then_some(Cue::Flesh),
@@ -1123,6 +1128,7 @@ pub fn fly_bullets(
                     tile: bullet.at,
                     ..*pos
                 };
+                crack_tank(&mut tanks, bullet.at, bullet.damage * bullet.force());
                 spray(&mut commands, &art, there, Layer::NearSide, SPARKS, 4);
                 let height = there.height - MUZZLE;
                 met.write(Met {

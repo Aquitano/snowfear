@@ -43,6 +43,8 @@ pub enum Creature {
     Tenant,
     Maw,
     Specimen,
+    /// What splits off it.
+    Copied,
 }
 
 /// What has taken the place of somebody.

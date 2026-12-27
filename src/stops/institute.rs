@@ -1,13 +1,104 @@
 //! The research facilities. Clean halls, and what was kept in them. The signs are those of the maps in `stops`.
 
-use crate::art::Look;
+use bevy::math::IVec2;
 
-pub(super) const LABORATORY: &str = super::COLD_STORE;
-pub(super) const ARRAY: &str = super::POST;
-pub(super) const VAULT: &str = super::sidings::FOUNDRY;
+use crate::art::{Look, institute::Piece};
+
+/// A hall along which one gets to everything, and rooms behind doors on both sides of it. The locker that
+/// counts is behind two of them.
+pub(super) const LABORATORY: &str = "\
+==  T                       T
+==     d       a
+==  ######################
+==  #l..#.....#.......#.K#
+==  #...J..O..#..b....#..#
+==  #.s.#.....J....s..#..#
+==  #####.....#.......J..#
+==  #...#######..#########
+==  #.n.#................#
+==  #...J...n.......n....#
+==  #c..#................#
+==  #########..###########
+==L          ,,
+==           ,,   ########
+==,,,,,,,,,,,,,,, #..k..l#
+==,,,,,,,,,,,,,,,,...n..s#
+==           ,    #......#
+==    T      ,    #b..c..#
+==  i        ,    ########
+==       m   ,
+==L   s      ,   D     m   T
+==           ,
+==    w      m      b
+==  T     d        T";
+
+/// The dishes stand where nobody can hide, and the hut from which they were turned is small. Whoever flew
+/// out from the pad left what did not fit.
+pub(super) const ARRAY: &str = "\
+==   T     a       a       T
+==
+==       D      D      D
+==
+==  a            ,        a
+==      s   m    ,  c
+==               ,
+==  ########     ,
+==  #l.k..K#     ,      D
+==  #......#     ,  s
+==  #.n..b.J,,,,,,
+==  #.k....#  ,,
+==  ###..###  ,,     D
+==L    ,,     ,,
+==,,,,,,,,,,,,,,,,,,,   m
+==,,,,,,,,,,,,,,    ,
+==      ,           ,
+==  w   ,    m
+==      ,             b
+==L  b  ,                p
+==  i   s      c     w
+==
+==
+==  T     d          m    T";
+
+/// The middle of the helipad there, in cells of the map.
+pub(super) const PAD: IVec2 = IVec2::new(22, 18);
+
+/// One hall with room to run between the tanks, and a store behind it. The way in is as wide as three
+/// people, so nobody is caught in a door.
+pub(super) const VAULT: &str = "\
+==  T       d          T     T
+==     #######################
+==     #.....................#
+==     #.....................#
+==     #...O.............O...#
+==     #.....................#
+==     #.....................#
+==     #.....................#
+==L    #.....................#
+==,,,,,......................#
+==,,,,,..........@...........#
+==,,,,,......................#
+==L    #.....................#
+==     #.....................#
+==     #.....................#
+==     #...O.............O...#
+==     #.....................#
+==     #.....................#
+==     ##########J############
+==  s     #c.............sl#
+==        #s..b.........c.K#
+==   w    ##################
+==  T      d        T      T";
 
 /// What stands beyond the edges of its maps.
 pub(super) const BACKDROP: &[(Look, f32, f32)] = &[
-    (Look::Drift { large: true }, 31.0, -7.0),
-    (Look::Drift { large: true }, 31.0, 20.0),
+    (Look::Institute(Piece::Dome), 40.5, -4.0),
+    (Look::Institute(Piece::Dish), 40.0, 5.0),
+    (Look::Institute(Piece::Dome), 40.5, 14.0),
+    (Look::Institute(Piece::Dish), 13.0, -10.0),
+    (Look::Institute(Piece::Dish), 25.0, -10.0),
+    (Look::Institute(Piece::Trench), 37.6, 0.0),
+    (Look::Institute(Piece::Trench), 37.6, 8.0),
+    (Look::Institute(Piece::SmallDish), 14.0, 23.5),
+    (Look::Drift { large: true }, 26.0, 23.0),
 ];

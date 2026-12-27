@@ -1170,4 +1170,8 @@ import ice  # noqa: E402
 
 CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face(), Remains(), Passenger(), ice.Burrower(), ice.Maw()]
 CREATURES += CITY
+
+from institute import FROM_THE_INSTITUTE  # noqa: E402, they are built from what is above
+
+CREATURES += FROM_THE_INSTITUTE
 GUISES = [Double(), Driver()]

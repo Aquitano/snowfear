@@ -3,6 +3,8 @@
 //!
 //! Each part is made around the joint at which it hangs, looks along x, and has its right side at +y.
 
+mod institute;
+
 use super::{
     creatures::{Creature, Guise},
     raster::{Material, Model, Ramp, Texture, cut, plain, textured},
@@ -2488,7 +2490,7 @@ fn beast(who: Creature) -> Option<Limbs> {
         Creature::Passenger => passenger(),
         Creature::Listener => listener(),
         Creature::Burrower => burrower(),
-        Creature::Subject => walker(),
+        Creature::Subject => institute::subject(),
         Creature::Stalker => crawler(),
         Creature::Stoker => brute(),
         Creature::Drifter => shooter(),
@@ -2499,7 +2501,8 @@ fn beast(who: Creature) -> Option<Limbs> {
         Creature::Drowned => brute(),
         Creature::Tenant => tenant(),
         Creature::Maw => maw(),
-        Creature::Specimen => walker(),
+        Creature::Specimen => institute::specimen(),
+        Creature::Copied => institute::copied(),
         Creature::Remains => return None,
     })
 }
