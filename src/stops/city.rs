@@ -97,8 +97,8 @@ pub(super) const SKYLINE: &str = "\
 ==  d        p     m      o
 ==";
 
-/// What stands beyond the edges of a map. The towers behind it hide nobody. Those in front of it only come
-/// up from below, and open like everything else that is in the way.
+/// What stands beyond the edges of a map. The towers behind it hide nobody. Those in front of it stand so
+/// far away that only their roofs come up from below, at the edge of the ground.
 pub(super) fn backdrop(stop: Stop) -> &'static [(Look, f32, f32)] {
     match stop {
         Stop::Boulevard => &[
@@ -106,22 +106,24 @@ pub(super) fn backdrop(stop: Stop) -> &'static [(Look, f32, f32)] {
             (Look::TrafficLight, 17.6, -6.6),
             (Look::Skyscraper(0), 27.5, -9.4),
             (Look::Skyscraper(1), 35.0, -9.0),
-            (Look::StreetHouse(0), 39.0, -1.0),
-            (Look::StreetHouse(1), 39.0, 7.0),
-            (Look::Skyscraper(3), 40.5, 15.5),
-            (Look::Bus, 20.6, 23.6),
-            (Look::Skyscraper(1), 33.5, 33.0),
-            (Look::Skyscraper(2), 21.0, 38.0),
+            (Look::StreetHouse(0), 43.4, 1.0),
+            (Look::StreetHouse(1), 42.0, 9.0),
+            (Look::Skyscraper(0), 53.4, 20.0),
+            (Look::Skyscraper(3), 53.0, 33.0),
+            (Look::Bus, 20.6, 25.4),
+            (Look::Skyscraper(1), 40.0, 40.4),
+            (Look::Skyscraper(2), 27.0, 39.4),
         ],
         Stop::TowerBlock => &[
             (Look::Skyscraper(1), 13.5, -9.0),
             (Look::Skyscraper(0), 19.0, -9.4),
             (Look::Skyscraper(2), 25.5, -9.2),
             (Look::StreetLamp, 9.0, -6.6),
-            (Look::Skyscraper(3), 36.0, 2.0),
-            (Look::StreetHouse(0), 34.6, 10.0),
-            (Look::Tram, 33.6, 19.0),
-            (Look::Skyscraper(0), 24.0, 37.0),
+            (Look::StreetHouse(0), 40.2, 6.0),
+            (Look::Tram, 36.4, 17.0),
+            (Look::Skyscraper(3), 50.0, 20.0),
+            (Look::Skyscraper(2), 41.0, 39.4),
+            (Look::Skyscraper(0), 27.0, 39.0),
         ],
         _ => &[
             // It stands right behind its own gate.
@@ -129,10 +131,11 @@ pub(super) fn backdrop(stop: Stop) -> &'static [(Look, f32, f32)] {
             (Look::Skyscraper(3), 12.0, -9.6),
             (Look::Skyscraper(2), 29.5, -9.4),
             (Look::StreetLamp, 9.6, -6.6),
-            (Look::StreetHouse(1), 36.0, -1.0),
-            (Look::Skyscraper(0), 38.0, 14.5),
-            (Look::Bus, 32.8, 5.4),
-            (Look::Skyscraper(2), 30.0, 35.0),
+            (Look::StreetHouse(1), 39.0, 0.0),
+            (Look::Bus, 36.0, 8.4),
+            (Look::Skyscraper(0), 50.4, 24.0),
+            (Look::Skyscraper(1), 40.0, 40.4),
+            (Look::Skyscraper(2), 28.0, 39.4),
         ],
     }
 }
@@ -155,6 +158,9 @@ pub(super) fn floor(stop: Stop, x: f32, y: f32, level: f32) -> u32 {
         _ => tone(&STONE, level + 0.3),
     }
 }
+
+/// From where to where the snow lies on the tram rails that `art` paints beside the line, in pixels of the map.
+pub(super) const RAILS: (f32, f32) = (80.0, 130.0);
 
 /// A road that the snow has not covered, which either goes along the train or away from it. `snow` is how
 /// much there is of it here, 0 to 1.

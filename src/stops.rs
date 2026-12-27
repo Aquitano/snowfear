@@ -1651,6 +1651,10 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
             {
                 return Some(road);
             }
+            // The rails of the open street would run into the houses.
+            if (city::RAILS.0..city::RAILS.1).contains(&(x + (stains - 0.5) * 24.0)) {
+                return Some(tone(&SNOW, 0.7 + snow * 2.2));
+            }
         }
         // Under the trees the snow is thin, and beside the works it is black near the line.
         let bare = match stop.land() {

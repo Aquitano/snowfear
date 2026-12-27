@@ -180,7 +180,10 @@ impl Scene {
                     }
                     Land::City => {
                         things.put(Look::StreetLamp, -7.0, 3.0);
-                        things.put(Look::MissingBlock, -10.4, 7.0);
+                        match rng.bool() {
+                            true => things.0.push(far_tower(rng.u8(0..SKYSCRAPERS), 8.0)),
+                            false => things.put(Look::MissingBlock, -10.4, 7.0),
+                        }
                     }
                     Land::Waste | Land::Ice | Land::Institute => {
                         let x = between(rng, -10.0..-6.0);

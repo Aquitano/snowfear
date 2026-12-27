@@ -1298,6 +1298,11 @@ fn road(x: f32, y: f32, patch: f32, grit: f32, from_edge: f32) -> Option<u32> {
 
 /// Open ground. Kind 1 has a sheet of ice in it, kind 2 an old turning place.
 fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
+    // Nothing interrupts a street, and what shows between the houses is not earth.
+    let (kind, bare) = match land {
+        Land::City => (0, &COAL),
+        _ => (kind, &SOIL),
+    };
     let level = snow_level(x, y);
     let grit = noise(x as i32, y as i32) - 0.5;
     let dirt = patches(64.0, 32.0, 7, x, y) * 0.62
@@ -1330,7 +1335,7 @@ fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
         return trace;
     }
     if dirt > 0.64 {
-        return dirty(&SOIL, level - 0.3 + grit * 0.7, (dirt - 0.62) * 9.0);
+        return dirty(bare, level - 0.3 + grit * 0.7, (dirt - 0.62) * 9.0);
     }
     dirty(&SOOT, level, (dirt - 0.46) * 4.0 + grit * 0.15)
 }
