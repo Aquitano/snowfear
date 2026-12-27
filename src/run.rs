@@ -1381,6 +1381,11 @@ impl Run {
             Journey::Docked(stop) | Journey::Leg { to: stop, .. } => Some(stop),
             Journey::Rolling => None,
         };
+        let offered_siding = self
+            .forks
+            .iter()
+            .find(|fork| fork.pencil)
+            .map(|fork| fork.stop);
         let mut stops: Vec<Stop> = Stop::ROUTE
             .into_iter()
             .filter(|stop| Some(*stop) != here && *stop != Stop::Station)
@@ -1410,7 +1415,7 @@ impl Run {
         }
         // A hand-drawn branch appears only after the crew has learned the rule of its matching
         // country. It is a fourth route-table row, and optional stops never enter the ordinary pool.
-        if self.forks.len() < 4 && trips >= 2 && !self.pencil_used {
+        if self.forks.len() < 4 && trips >= 2 && !self.pencil_used && here != Some(Stop::Station) {
             let mut sidings = vec![
                 Stop::Foundry,
                 Stop::Sawmill,
@@ -1427,7 +1432,10 @@ impl Run {
                             && seen.land() == stop.land()
                     })
             });
-            if let Some(&stop) = self.rng.choice(&sidings) {
+            if let Some(stop) = offered_siding
+                .filter(|stop| sidings.contains(stop))
+                .or_else(|| self.rng.choice(&sidings).copied())
+            {
                 self.forks.push(Fork {
                     stop,
                     has_a_queue: false,
@@ -1536,8 +1544,17 @@ mod tests {
                 .count()
                 == 2
         );
+        let offered = pencil[0].stop;
         run.deal_forks();
-        assert!(run.forks.iter().all(|fork| !fork.pencil));
+        assert_eq!(
+            run.forks.iter().filter(|fork| fork.pencil).count(),
+            1,
+            "an offered siding stays available while the crew retries the page"
+        );
+        assert_eq!(
+            run.forks.iter().find(|fork| fork.pencil).unwrap().stop,
+            offered
+        );
     }
 
     #[test]
