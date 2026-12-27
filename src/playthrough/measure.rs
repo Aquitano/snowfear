@@ -730,7 +730,9 @@ const SCENES: [(&str, Play); 15] = [
         game.tap(KeyCode::KeyD);
         game.go_on(1.0);
         note("one is taken");
+        game.run().me.lessons = 1;
         game.tap(KeyCode::Digit2);
+        assert_eq!(game.run().me.lessons, 0);
         assert_eq!(game.open_page(), None);
         game.go_on(1.0);
     }),

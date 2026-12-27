@@ -17,6 +17,7 @@ use crate::{
     journey::hours_to,
     learn::{Card, Recipe},
     player::Player,
+    party::Party,
     room::Item as Standing,
     run::{Journey, Loot, Run, SLOTS},
     sound::{By, Cue, by},
@@ -533,6 +534,7 @@ pub fn use_menu(
     mut controls: ResMut<Controls>,
     mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
+    party: Res<Party>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut gains: MessageWriter<Gain>,
@@ -710,6 +712,10 @@ pub fn use_menu(
                 return;
             };
             run.learn(card);
+            // A remote selection is spatially relayed by `from_afar`; the local opening cue already played.
+            if party.me != run.turn() {
+                cues.write(by(Cue::LevelUp));
+            }
         }
         _ => {}
     }
