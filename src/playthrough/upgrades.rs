@@ -184,7 +184,8 @@ fn an_open_window_is_shut_before_its_drawing_takes_anything() {
     let mut game = Game::later_on();
     let drawn = [Upgrade::Armour, Upgrade::Shelves].map(|it| it.place(1).tile.y);
     let mut seen = Vec::new();
-    for _ in 0..40 {
+    // The wind picks any window, and 40 tries missed one of the two now and then.
+    for _ in 0..400 {
         let mut run = game.run();
         (run.wood, run.scrap, run.fire.fuel) = (30, 30, 50.0);
         run.tries.wants_window = true;
