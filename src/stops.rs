@@ -1730,7 +1730,12 @@ fn fill(
     finds: &mut Vec<Kind>,
 ) -> (f32, Vec<Loot>) {
     let more = run.count_for(None, Perk::Hoarder);
-    let heap = |loot: Loot, count: usize| vec![loot; count + more];
+    let luck = [Loot::Coal, Loot::Wood, Loot::Scrap].map(|loot| (loot, run.luck_with(loot)));
+    let heap = |loot: Loot, count: usize| {
+        let luck = luck.iter().find(|(other, _)| *other == loot);
+        let luck = luck.map_or(0, |(_, luck)| *luck as isize);
+        vec![loot; (count + more).saturating_add_signed(luck)]
+    };
     let has_gun = run.people().any(|person| !person.guns.is_empty());
     // Whoever has it already finds a little scrap there.
     let prize = |run: &Run| match stop {
@@ -2235,6 +2240,9 @@ pub fn spawn_stop(
     let drawing = run.drawing_due();
     if let Some((_, first)) = lockers.first_mut() {
         first.yields.extend(drawing.map(Loot::Drawing));
+        first
+            .yields
+            .extend(run.guns_due().into_iter().map(Loot::Made));
     }
     for (entity, locker) in lockers {
         commands.entity(entity).insert(locker);

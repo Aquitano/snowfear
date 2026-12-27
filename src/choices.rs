@@ -10,7 +10,7 @@ use crate::{
     run::{Ending, Run},
     sound::{By, Cue, by},
     steps,
-    stops::Stop,
+    stops::{Land, Stop},
     tryout::{self, Try},
     update::Updater,
     upgrades::Upgrade,
@@ -21,6 +21,8 @@ use crate::{
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Choice {
     Begin,
+    /// The land in which the round begins.
+    Land(Land),
     Friend,
     /// Makes a code that the friend needs.
     Invite,
@@ -42,6 +44,7 @@ impl Choice {
     pub fn label(self) -> &'static str {
         match self {
             Choice::Begin => "Begin",
+            Choice::Land(land) => land.name(),
             Choice::Friend => "With friends",
             Choice::Invite => "Invite friends",
             Choice::Join => "Join friends",
@@ -63,6 +66,15 @@ impl MenuKind {
     pub fn choices(self) -> &'static [Choice] {
         match self {
             MenuKind::Title => &[Choice::Begin, Choice::Friend, Choice::Sound],
+            MenuKind::Lands => &[
+                Choice::Land(Land::Woods),
+                Choice::Land(Land::Works),
+                Choice::Land(Land::Waste),
+                Choice::Land(Land::City),
+                Choice::Land(Land::Ice),
+                Choice::Land(Land::Institute),
+                Choice::Back,
+            ],
             MenuKind::Pause if tryout::IS_IN => &[
                 Choice::KeepGoing,
                 Choice::Controls,
@@ -133,6 +145,7 @@ impl MenuKind {
                 Choice::Try(Try::Stop(Stop::Laboratory)),
                 Choice::Try(Try::Stop(Stop::Array)),
                 Choice::Try(Try::Stop(Stop::Vault)),
+                Choice::Try(Try::Beaten),
                 Choice::Back,
             ],
             MenuKind::TryEvent => &[
@@ -169,6 +182,7 @@ impl MenuKind {
     fn behind(self) -> Option<MenuKind> {
         match self {
             MenuKind::Title
+            | MenuKind::Lands
             | MenuKind::Friend
             | MenuKind::Together
             | MenuKind::Update
@@ -196,9 +210,9 @@ pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choic
     }
 }
 
-/// Somebody wants a new round.
+/// Somebody wants a new round, and has chosen the land in which it begins if they had the choice.
 #[derive(Resource)]
-pub struct Begin;
+pub struct Begin(pub Option<Land>);
 
 pub fn use_choices(
     mut commands: Commands,
@@ -259,7 +273,11 @@ pub fn use_choices(
         }
         Choice::Begin => {
             cues.write(by(Cue::MenuConfirm));
-            commands.insert_resource(Begin);
+            commands.insert_resource(Begin(None));
+        }
+        Choice::Land(land) => {
+            cues.write(by(Cue::MenuConfirm));
+            commands.insert_resource(Begin(Some(land)));
         }
         Choice::Friend => {
             let page = match party.is_alone() {

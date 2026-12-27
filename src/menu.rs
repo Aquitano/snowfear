@@ -22,6 +22,7 @@ use crate::{
     run::{Journey, Loot, Run, SLOTS},
     sound::{By, Cue, by},
     steps,
+    stops::Stop,
     strangers::Stranger,
     train::Kind,
     turns::Away,
@@ -31,6 +32,8 @@ use crate::{
 pub enum MenuKind {
     /// Before a round.
     Title,
+    /// The land in which the round begins.
+    Lands,
     /// How several get on the same train.
     Friend,
     /// Waits for the other one, or for an answer.
@@ -252,6 +255,7 @@ impl MenuKind {
     pub fn title(self) -> &'static str {
         match self {
             MenuKind::Title => "SNOWFEAR",
+            MenuKind::Lands => "BEGIN IN",
             MenuKind::Friend | MenuKind::Call | MenuKind::Together => "WITH FRIENDS",
             MenuKind::Update => "UPDATE",
             MenuKind::Routes => "ROUTE",
@@ -437,7 +441,14 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .map(|fork| {
                 let arrives = run.hour + hours_to(fork.stop, run.hour);
                 let cold = degrees(fork.stop, run.trips + 1, arrives);
-                let label = format!("{}  {cold}°  {}", fork.stop.name(), fork.stop.land().name());
+                let land = fork.stop.land().name();
+                let leads = match fork.stop {
+                    Stop::Station => "The end".into(),
+                    _ if fork.pencil => format!("{land} boss"),
+                    stop if run.leaves_the_land(stop) => format!("On to: {land}"),
+                    _ => format!("Still {land}"),
+                };
+                let label = format!("{}  {cold}°  {leads}", fork.stop.name());
                 let detail = if fork.pencil {
                     let clue = fork
                         .stop
@@ -446,9 +457,11 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                     // Its land has shown the crew its rule already, and there is room for two lines.
                     format!("{} {clue} Boss: 3 scrap, 2 embers each.", fork.stop.about())
                 } else {
-                    match fork.stop.rule() {
-                        Some(rule) => format!("{} {}", fork.hint(), rule.objective()),
-                        None => fork.hint().to_owned(),
+                    let fears = run.guardian_fears().filter(|_| fork.stop == Stop::Station);
+                    match (fork.stop.rule(), fears) {
+                        (Some(rule), _) => format!("{} {}", fork.hint(), rule.objective()),
+                        (_, Some(fears)) => format!("{} {fears}", fork.hint()),
+                        _ => fork.hint().to_owned(),
                     }
                 };
                 plain(label, detail)

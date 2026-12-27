@@ -33,7 +33,7 @@ use crate::{
     run::{Ending, Journey, Loot, Run, SEATS, Screen, Socket},
     station::PIT_AT,
     steps::Picture,
-    stops::{MAP_CORNER, Stop},
+    stops::{Land, MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{DOOR_Y, Kind, TRAIN_WIDTH, car_start},
     turns::{self, Away, Others},
@@ -334,6 +334,17 @@ impl Group {
     /// The host gives up for all.
     fn give_up(&mut self) {
         self.give_up_as(0);
+    }
+
+    /// The host has wanted another round, takes the first land, and it begins.
+    fn pick_a_land(&mut self) {
+        for _ in 0..20 {
+            if self.page(0) == Some(MenuKind::Lands) {
+                return self.tap(0, KeyCode::Enter);
+            }
+            self.wait(0.1);
+        }
+        panic!("nobody asks for a land");
     }
 
     /// For a guest it is the same as leaving.
@@ -1236,6 +1247,7 @@ fn whoever_comes_late_waits_at_the_door_and_gets_in_after_the_round() {
         assert_eq!(group.run(3).legacy.rounds, legacy.rounds + 1);
         legacy = group.run(3).legacy;
         group.tap(0, KeyCode::Enter);
+        group.pick_a_land();
         group.wait(1.0);
         assert_eq!(group.screen(), Screen::Playing);
         for who in 0..4 {
@@ -1305,6 +1317,9 @@ fn a_guest_joins_again_as_often_as_they_like() {
         assert!(pair.are_together(), "round {round}");
         if round % 2 == 0 {
             pair.tap(0, KeyCode::Enter);
+            if round > 0 {
+                pair.pick_a_land();
+            }
             pair.wait(1.0);
             assert_eq!(pair.screen(), Screen::Playing);
         }
@@ -1317,6 +1332,7 @@ fn a_guest_joins_again_as_often_as_they_like() {
             pair.wait(0.5);
             pair.give_up();
             pair.tap(0, KeyCode::Enter);
+            pair.pick_a_land();
         }
     }
 }
@@ -1352,6 +1368,35 @@ fn only_the_host_begins() {
     pair.tap(0, KeyCode::Enter);
     pair.wait(1.0);
     assert_eq!(pair.screen(), Screen::Playing);
+}
+
+/// The next round after one together begins with the choice of a land. It is the host's alone.
+#[test]
+fn the_host_picks_the_land_for_both() {
+    let mut pair = Group::meet(9, 0, 4, [SMOOTH; 2].map(computer));
+    pair.wait(0.5);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    pair.give_up();
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    assert_eq!(pair.page(0), Some(MenuKind::Lands));
+    assert_eq!(pair.page(1), Some(MenuKind::Title));
+    pair.tap(1, KeyCode::Enter);
+    pair.wait(0.5);
+    assert_eq!(pair.screen(), Screen::Title);
+    pair.tap(0, KeyCode::KeyS);
+    pair.tap(0, KeyCode::KeyS);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    assert_eq!(pair.screen(), Screen::Playing);
+    for who in 0..2 {
+        let run = pair.run(who);
+        assert_eq!(run.start, Some(Land::Waste));
+        assert_eq!([run.coal, run.wood, run.scrap], Land::Waste.stores());
+    }
+    pair.wait(2.0);
+    assert!(pair.are_together());
 }
 
 /// The one who carries it has no way of seeing it, and the other one strikes it off.
@@ -2461,11 +2506,13 @@ fn rounds_that_the_host_plays_on_alone_are_remembered() {
     pair.wait(1.0);
     pair.give_up();
     pair.tap(0, KeyCode::Enter);
+    pair.pick_a_land();
     pair.wait(1.5);
     pair.hang_up(1);
     pair.wait(1.0);
     pair.give_up();
     pair.tap(0, KeyCode::Enter);
+    pair.pick_a_land();
     pair.wait(1.5);
     assert_eq!(pair.run(0).legacy.rounds, 2);
     pair.hang_up(0);

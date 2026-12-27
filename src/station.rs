@@ -802,8 +802,12 @@ pub fn work(
                 "A guardian is loose. Kill it and take the core home.",
             );
             say.write(Say::new("It gets cold. They feel it too."));
-            let health =
-                Stranger::most_health(Breed::Driver) * (1.0 + 0.15 * run.top_level() as f32);
+            let health = Stranger::most_health(Breed::Driver)
+                * (1.0 + 0.15 * run.top_level() as f32)
+                * run.guardian_share();
+            if let Some(line) = run.guardian_fears() {
+                say.write(Say::new(line));
+            }
             let mut guardian = new_stranger(Breed::Driver, false)
                 .hunt_at_once()
                 .facility_guardian();
