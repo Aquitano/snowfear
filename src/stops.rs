@@ -1581,7 +1581,6 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
     };
     let (coal, vehicles, trees) = (middles(b'c'), middles(b'W'), middles(b'T'));
     let square = middles(b'&').first().copied();
-    let land = stop.land();
     raster::ground(seen, size.x, size.y, |x, y| {
         let here = Vec2::new(x, y);
         let cell = |x: f32, y: f32| ((x / 16.0) as i32, (y / 16.0) as i32);
@@ -1595,7 +1594,8 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
         }
         if let Some(centre) = square
             && (column >= map.original.x || row >= map.original.y)
-            && let Some(paint) = districts::surface(land, here, map.at(column, row), grit, centre)
+            && let Some(paint) =
+                districts::surface(stop, here, map.at(column, row), grit, centre, snow)
         {
             return Some(paint);
         }

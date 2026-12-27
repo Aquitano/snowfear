@@ -3,6 +3,7 @@
 //! No random numbers here. The map, the ground painting and path finding on all
 //! machines use the same set of cells.
 
+mod paving;
 mod squares;
 
 use super::{Land, MAP_CORNER, Map, Stop};
@@ -105,7 +106,15 @@ pub fn look_up(stop: Stop, at: Vec2) -> Vec2 {
 
 /// A band on the service line is visible in the snow. At the square the
 /// same colour picks out the equipment and the edge of its working floor.
-pub(super) fn surface(land: Land, at: Vec2, symbol: u8, grit: f32, square: Vec2) -> Option<u32> {
+pub(super) fn surface(
+    stop: Stop,
+    at: Vec2,
+    symbol: u8,
+    grit: f32,
+    square: Vec2,
+    snow: f32,
+) -> Option<u32> {
+    let land = stop.land();
     let hue = ink(land);
     let [x, y] = at.to_array();
     let [u, v] = at.rem_euclid(Vec2::splat(16.)).to_array();
@@ -152,33 +161,10 @@ pub(super) fn surface(land: Land, at: Vec2, symbol: u8, grit: f32, square: Vec2)
             tone(&base, level - if edge < 1. { 1. } else { 0. })
         });
     }
-    let apart = at - square;
-    if apart.abs().max_element() > 99.
-        || !matches!(symbol, b' ' | b',' | b'&' | b'!' | b'^' | b'~' | b'$')
-    {
+    if matches!(symbol, b'.' | b'#' | b'=') {
         return None;
     }
-    let ring = match land {
-        Land::City | Land::Works => apart.abs().max_element(),
-        Land::Institute | Land::Woods | Land::Ice | Land::Waste => apart.length(),
-    };
-    if ring < 79. + grit * 3. {
-        let flag = (ring - 65.).abs() < 1.7 || (ring - 72.).abs() < 0.8;
-        if flag && grit < 0.89 {
-            return Some(tone(&hue, 2.3 + grit));
-        }
-        let base = match land {
-            Land::Woods => WOOD,
-            Land::Works => BRICK,
-            Land::Waste => STONE,
-            Land::City => HULL,
-            Land::Ice => ICE,
-            Land::Institute => PANEL,
-        };
-        let seam = u < 1. || v < 1.;
-        return Some(tone(&base, level - if seam { 0.68 } else { 0. }));
-    }
-    None
+    paving::forecourt(stop, at - square, grit, snow)
 }
 
 pub const LINE: usize = 27;
