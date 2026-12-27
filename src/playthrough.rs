@@ -1586,6 +1586,58 @@ fn the_last_page_names_what_took_the_warmth() {
 }
 
 #[test]
+fn a_walker_keeps_coming_while_the_player_crosses_a_tile_edge() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    let start = Vec2::new(6.5, 7.5);
+    let world = game.0.world_mut();
+    let walker = new_stranger(Breed::Walker, false).hunt_at_once();
+    let who = spawn_stranger(&mut world.commands(), &Art::blank(), start, 0.0, walker).id();
+    world.flush();
+
+    // A small sidestep across the boundary and back, several times on open ground.
+    let mut directions = Vec::new();
+    for frame in 0..90 {
+        let y = 8.0 + 0.12 * (frame as f32 * 0.25).cos();
+        game.put(Vec2::new(14.5, y), 0.0, false);
+        game.frame();
+        let walker = game.0.world().get::<Stranger>(who).unwrap();
+        directions.push(crate::player::direction_index(walker.facing));
+    }
+    directions.dedup();
+    let end = game.0.world().get::<Pos>(who).unwrap().tile;
+    assert!(
+        end.x - start.x > 4.0,
+        "ended at {end}, facing {directions:?}"
+    );
+    assert_eq!(directions, [0]);
+}
+
+#[test]
+fn a_crowd_splits_without_pushing_the_back_row_away() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    game.put(Vec2::new(14.5, 7.5), 0.0, false);
+    let world = game.0.world_mut();
+    let start = Vec2::new(6.5, 7.5);
+    let walkers = [0.0, 0.3, 0.3].map(|ahead| {
+        let at = start + Vec2::X * ahead;
+        let walker = new_stranger(Breed::Walker, false).hunt_at_once();
+        spawn_stranger(&mut world.commands(), &Art::blank(), at, 0.0, walker).id()
+    });
+    world.flush();
+    let mut back = start;
+    for _ in 0..60 {
+        game.frame();
+        let next = game.0.world().get::<Pos>(walkers[0]).unwrap().tile;
+        assert!(next.x > back.x, "{back} to {next}");
+        back = next;
+    }
+    let [_, a, b] = walkers.map(|who| game.0.world().get::<Pos>(who).unwrap().tile);
+    assert!(a.distance(b) > 0.4, "{a} and {b}");
+}
+
+#[test]
 fn the_first_creature_leaves_time_to_see_it_coming() {
     let mut game = Game::at_the_halt();
     game.clear_the_deck();
