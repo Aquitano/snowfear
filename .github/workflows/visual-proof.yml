@@ -1,0 +1,30 @@
+name: visual proof
+
+on:
+  pull_request:
+    paths:
+      - "proof/**"
+      - ".github/workflows/visual-proof.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  proof:
+    name: upload visual proof
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Validate proof bundle
+        run: |
+          test -s proof/title-menu.png
+          test -s proof/train-yard.png
+          test -s proof/debug-tools.png
+          test -s proof/debug-title.mp4
+          test -s proof/debug-tools.mp4
+      - uses: actions/upload-artifact@v7
+        with:
+          name: snowfear-visual-proof-pr-${{ github.event.pull_request.number }}
+          path: proof
+          if-no-files-found: error
+          retention-days: 30
