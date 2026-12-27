@@ -2,6 +2,9 @@ name: visual proof
 
 on:
   pull_request:
+    paths:
+      - "proof/**"
+      - ".github/workflows/visual-proof.yml"
 
 permissions:
   contents: read
