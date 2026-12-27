@@ -517,7 +517,7 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
             let seed = u64::from_le_bytes(take(bytes)?);
             let [delay, seats, you] = take(bytes)?;
             let skins = take::<SEATS>(bytes)?.map(|id| Skin::ALL.get(usize::from(id)).copied());
-            let legacy = Legacy::unpack(take(bytes)?);
+            let legacy = Legacy::unpack(take(bytes)?).context("invalid legacy")?;
             let mut guests = [Progress::default(); SEATS - 1];
             for guest in &mut guests {
                 *guest = Progress::unpack(&take::<{ Progress::LENGTH }>(bytes)?)
