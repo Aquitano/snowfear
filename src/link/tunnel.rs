@@ -20,7 +20,7 @@ use tokio::{
 use super::{GOODBYE, Link, News, Note, Start, TO_THE_HOST, Why};
 use crate::{
     controls::Deeds,
-    legacy::Legacy,
+    legacy::{Legacy, Progress},
     run::SEATS,
     update::{self, Version},
 };
@@ -66,8 +66,8 @@ impl Link {
         Self::open(host)
     }
 
-    pub fn join(code: String) -> Self {
-        Self::open(move |end| join(code, end))
+    pub fn join(code: String, progress: Progress) -> Self {
+        Self::open(move |end| join(code, progress, end))
     }
 
     fn open<F: Future<Output = Result<()>>>(talk: impl FnOnce(End) -> F + Send + 'static) -> Self {
@@ -201,8 +201,8 @@ async fn receive(
         _ = notes.recv() => return line,
     };
     let why = match met {
-        Ok(Ok(way)) => {
-            let _ = tell.send(News::Here(line, way)).await;
+        Ok(Ok((way, progress))) => {
+            let _ = tell.send(News::Here(line, way, progress)).await;
             // To the host it makes no difference how a guest goes.
             let _ = talk(stream, line, notes, tell.clone()).await;
             None
@@ -215,12 +215,12 @@ async fn receive(
     line
 }
 
-async fn join(code: String, mut end: End) -> Result<()> {
+async fn join(code: String, progress: Progress, mut end: End) -> Result<()> {
     let meets = async {
         let address = Address::parse(&code).context("This is not a code")?;
         let since = Instant::now();
         loop {
-            let why = match knock(address.clone()).await {
+            let why = match knock(address.clone(), progress).await {
                 Ok(met) => return Ok(met),
                 Err(why) => why,
             };
@@ -248,12 +248,12 @@ async fn join(code: String, mut end: End) -> Result<()> {
 }
 
 /// Goes to the door of the host once.
-async fn knock(address: Address) -> Result<(Client, Stream, Met<()>)> {
+async fn knock(address: Address, progress: Progress) -> Result<(Client, Stream, Met<()>)> {
     let mut config = ClientConfig::new(address);
     config.derp_map_url = relays();
     let client = Client::connect(config).await?;
     let mut stream = client.dial(PORT).await?;
-    let met = introduce(&mut stream).await?;
+    let met = introduce(&mut stream, progress).await?;
     Ok((client, stream, met))
 }
 
@@ -316,7 +316,9 @@ async fn talk(
 type Met<T> = Result<T, String>;
 
 /// What the host does first: compares the versions and measures the way there and back.
-async fn greet(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Met<Duration>> {
+async fn greet(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+) -> Result<Met<(Duration, Progress)>> {
     let work = async {
         if let Err(differs) = compare_builds(stream).await? {
             return Ok(Err(differs));
@@ -332,13 +334,19 @@ async fn greet(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Met
             }
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
-        Ok(Ok(longest))
+        let mut bytes = [0; Progress::LENGTH];
+        stream.read_exact(&mut bytes).await?;
+        let progress = Progress::unpack(&bytes).context("invalid starting skills")?;
+        Ok(Ok((longest, progress)))
     };
     tokio::time::timeout(PATIENCE, work).await?
 }
 
 /// What a guest does meanwhile.
-async fn introduce(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result<Met<()>> {
+async fn introduce(
+    stream: &mut (impl AsyncRead + AsyncWrite + Unpin),
+    progress: Progress,
+) -> Result<Met<()>> {
     let work = async {
         if let Err(differs) = compare_builds(stream).await? {
             return Ok(Err(differs));
@@ -347,6 +355,7 @@ async fn introduce(stream: &mut (impl AsyncRead + AsyncWrite + Unpin)) -> Result
             ensure!(read(stream).await? == Note::Ping, "not a ping");
             write(stream, Note::Pong).await?;
         }
+        stream.write_all(&progress.pack()).await?;
         Ok(Ok(()))
     };
     tokio::time::timeout(PATIENCE, work).await?
@@ -392,7 +401,7 @@ async fn read(from: &mut (impl AsyncReadExt + Unpin)) -> Result<Note> {
     decode(kind, rest)
 }
 
-const LONGEST_NOTE: usize = 12 + Legacy::LENGTH;
+const LONGEST_NOTE: usize = 12 + Legacy::LENGTH + (SEATS - 1) * Progress::LENGTH;
 
 /// How many bytes come after the one that says what kind of note it is.
 fn length(kind: u8) -> Result<usize> {
@@ -432,6 +441,9 @@ fn encode(note: Note) -> Vec<u8> {
             bytes.extend(start.seed.to_le_bytes());
             bytes.extend([small(start.delay as usize), seats, small(start.you)]);
             bytes.extend(start.legacy.pack());
+            for guest in start.guests {
+                bytes.extend(guest.pack());
+            }
             bytes
         }
         Note::Keys {
@@ -498,13 +510,20 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
             let [session] = take(bytes)?;
             let seed = u64::from_le_bytes(take(bytes)?);
             let [delay, seats, you] = take(bytes)?;
+            let legacy = Legacy::unpack(take(bytes)?);
+            let mut guests = [Progress::default(); SEATS - 1];
+            for guest in &mut guests {
+                *guest = Progress::unpack(&take::<{ Progress::LENGTH }>(bytes)?)
+                    .context("invalid starting skills")?;
+            }
             Note::Start(Start {
                 session,
                 seed,
                 delay: u32::from(delay),
                 seats: std::array::from_fn(|who| seats >> who & 1 == 1),
                 you: seat(you)?,
-                legacy: Legacy::unpack(take(bytes)?),
+                legacy,
+                guests,
             })
         }
         6 => {
@@ -559,6 +578,11 @@ mod tests {
             seed: u64::MAX - 7,
             delay: 5,
             seats: [true, false, true, true],
+            guests: std::array::from_fn(|i| {
+                let mut bytes = [0; Progress::LENGTH];
+                bytes[0] = i as u8;
+                Progress::unpack(&bytes).unwrap()
+            }),
             you,
             legacy: Legacy {
                 rounds: 4,
@@ -567,6 +591,7 @@ mod tests {
                 gun: Some(Gun::Scattergun),
                 best_level: 9,
                 given_up: 2,
+                ..Legacy::default()
             },
         })
     }
@@ -664,7 +689,7 @@ mod tests {
 
     fn here(news: News) -> Option<(usize, Duration)> {
         match news {
-            News::Here(line, way) => Some((line, way)),
+            News::Here(line, way, _) => Some((line, way)),
             News::Gone(why) => panic!("it is over: {why:?}"),
             _ => None,
         }
@@ -717,7 +742,7 @@ mod tests {
         door.send(there).unwrap();
         Link::open(move |end| async move {
             let mut stream = here;
-            introduce(&mut stream)
+            introduce(&mut stream, Progress::default())
                 .await?
                 .map_err(|differs| anyhow!(differs))?;
             talk(stream, TO_THE_HOST, end.notes, end.tell).await
@@ -817,14 +842,14 @@ mod tests {
         let first_code = code(&mut host);
         // Somebody who changes their mind on the way does not take the place.
         for wait in [0, 30, 300] {
-            let hasty = Link::join(first_code.clone());
+            let hasty = Link::join(first_code.clone(), Progress::default());
             std::thread::sleep(Duration::from_millis(wait));
             let since = Instant::now();
             drop(hasty);
             assert!(since.elapsed() <= GOODBYE * 2, "it took a while to hang up");
         }
         let join = |host: &mut Link, code: &String| {
-            let guest = Link::join(code.clone());
+            let guest = Link::join(code.clone(), Progress::default());
             let (line, way) = wait_for(host, here);
             println!("line {line} takes {way:?}");
             (guest, line)
@@ -847,10 +872,11 @@ mod tests {
         assert_eq!(wait_for(&mut two, gone), None);
         // The host opens the door again, and the code is still good. Whoever is faster only has to wait.
         for is_early in [false, true] {
-            let early = is_early.then(|| Link::join(first_code.clone()));
+            let early = is_early.then(|| Link::join(first_code.clone(), Progress::default()));
             let mut host = Link::host();
             assert_eq!(code(&mut host), first_code);
-            let mut guest = early.unwrap_or_else(|| Link::join(first_code.clone()));
+            let mut guest =
+                early.unwrap_or_else(|| Link::join(first_code.clone(), Progress::default()));
             let (line, _) = wait_for(&mut host, here);
             talk_for_a_while(&mut host, line, &mut guest);
         }

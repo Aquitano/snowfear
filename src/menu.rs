@@ -34,6 +34,8 @@ pub enum MenuKind {
     Title,
     /// The land in which the round begins.
     Lands,
+    /// Skills kept between rounds.
+    Legacy,
     /// How several get on the same train.
     Friend,
     /// Waits for the other one, or for an answer.
@@ -258,6 +260,7 @@ impl MenuKind {
         match self {
             MenuKind::Title => "SNOWFEAR",
             MenuKind::Lands => "BEGIN IN",
+            MenuKind::Legacy => "LEGACY",
             MenuKind::Friend | MenuKind::Call | MenuKind::Together => "WITH FRIENDS",
             MenuKind::Update => "UPDATE",
             MenuKind::Routes => "ROUTE",

@@ -341,7 +341,13 @@ fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run)
                     });
                 }
             });
-            hand.spawn((Part::Hint, lettering(font, "Take one.", 1.0, DIM)));
+            let next = run.me.perks.len() + 1;
+            let hint = if next == Run::MAX_RANKS {
+                "Choose your last skill this run.".into()
+            } else {
+                format!("Take one.   Skill rank {next} / {}", Run::MAX_RANKS)
+            };
+            hand.spawn((Part::Hint, lettering(font, &hint, 1.0, DIM)));
         });
 }
 

@@ -150,6 +150,8 @@ pub fn ask_in(
 #[derive(Clone, Debug, Default)]
 pub struct Tries {
     pub is_used: bool,
+    /// A late start still sets the rival driver, but its free levels earn no ranks.
+    pub started_late: bool,
     pub is_unhurt: bool,
     /// The next chance is the wind's.
     pub wants_window: bool,

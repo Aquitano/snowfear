@@ -237,7 +237,7 @@ mod desktop {
             Ok(ended) => ended,
         };
         updater.load = None;
-        // The disk only has how loud it is, and maybe not even that, so the next one gets it from this one.
+        // Pass on the latest settings even if this computer couldn't write them to disk.
         let legacy = party.own_legacy().map_or(run.legacy, |own| *own);
         let memory = [
             ("SNOWFEAR_LEGACY", legacy.write()),

@@ -126,7 +126,6 @@ fn the_maw_bites_whoever_stays_and_lies_longer_with_a_flare_in_its_teeth() {
     let at = (MAP_CORNER + IVec2::new(14, 14)).as_vec2() + 0.5;
     game.put(at, 0.0, false);
     let lies_for = |game: &mut Game| {
-        game.wait_until(8.0, |game| game.the(Breed::Maw).unwrap().1);
         let mut frames = 0;
         while game.the(Breed::Maw).unwrap().1 {
             game.run().me.warmth = 100.0;
@@ -143,10 +142,22 @@ fn the_maw_bites_whoever_stays_and_lies_longer_with_a_flare_in_its_teeth() {
     game.run().me.flares = 1;
     game.aim(at + Vec2::X * 4.0);
     game.tap(KeyCode::KeyF);
-    let choked = lies_for(&mut game);
-    assert!(choked > usual + 1.5, "{choked} and {usual}");
+    // The first bite pushes the player and terrain can shorten a throw.
+    // Compare the next breach with the flare where it actually landed.
+    game.wait_until(8.0, |game| game.the(Breed::Maw).unwrap().1);
     let (maw, _) = game.the(Breed::Maw).unwrap();
-    assert!(maw.distance(at) > 3.0, "it went for the flare");
+    let world = game.0.world_mut();
+    let (flare, there) = world
+        .query_filtered::<(Entity, &Pos), With<crate::flare::BurningFlare>>()
+        .single(world)
+        .unwrap();
+    assert!(maw.distance(there.tile) < 0.1, "it went for the flare");
+    let choked = lies_for(&mut game);
+    assert!(
+        game.0.world().get_entity(flare).is_err(),
+        "it ate the flare"
+    );
+    assert!(choked > usual + 1.5, "{choked} and {usual}");
 }
 
 #[test]

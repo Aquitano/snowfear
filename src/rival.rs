@@ -67,6 +67,8 @@ const WARNS_AT: f32 = 15.0;
 const HELP_EVERY: f32 = 8.0;
 /// Waves that follow the first, and one more for each rank.
 const WAVES: u32 = 3;
+/// Limit reinforcements and driver health even after many wins.
+const MAX_RANK: u32 = 6;
 const CUT_SECONDS: f32 = 1.3;
 const CARS: usize = 3;
 const RED: Vec3 = Vec3::new(1.0, 0.16, 0.1);
@@ -122,7 +124,7 @@ impl Rival {
             next_wave: 0.0,
             waves: 0,
             offset: Vec2::ZERO,
-            line: legacy.line,
+            line: legacy.line.min(MAX_RANK),
             quiet_for: 0.0,
             glance: 0.0,
             is_noticed: false,
@@ -192,7 +194,7 @@ impl Rival {
     }
 
     pub fn rank(&self) -> u32 {
-        self.meetings + self.line
+        (self.meetings + self.line).min(MAX_RANK)
     }
 
     /// Only the driver is left, and what he drives.
@@ -825,8 +827,12 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
     }
     if cars == 1 {
         let mut driver = new_stranger(Breed::Driver, false);
-        let whole = Stranger::most_health(Breed::Driver) * (1.0 + 0.3 * run.legacy.line as f32);
-        driver.set_health(run.rival.driver_health.unwrap_or(whole));
+        let whole =
+            Stranger::most_health(Breed::Driver) * run.boss_scale(0.3 * run.rival.line as f32);
+        driver.set_boss_health(whole);
+        if let Some(left) = run.rival.driver_health {
+            driver.set_health(left);
+        }
         let at = pos(2.0, 0.9, FLOOR);
         spawn_stranger(commands, art, at.tile, FLOOR, driver).insert(OnRival);
     }

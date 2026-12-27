@@ -355,14 +355,30 @@ impl Run {
         }
     }
 
-    /// All of them have done it together, so everybody has something to choose.
+    /// Starting ranks and outstanding choices both count towards the same limit.
+    pub const MAX_RANKS: usize = 10;
+
+    pub fn can_learn(&self) -> bool {
+        self.me.perks.len() + (self.me.lessons as usize) < Self::MAX_RANKS
+    }
+
+    pub fn offer_lesson(&mut self) {
+        if self.can_learn() {
+            self.me.lessons += 1;
+        }
+    }
+
+    /// All of them have done it together.
     pub fn win_lesson(&mut self) {
-        self.for_each(|run| run.me.lessons += 1);
+        self.for_each(Run::offer_lesson);
     }
 
     /// Lays three cards before whoever is on turn.
     pub fn deal_cards(&mut self) {
         self.me.cards.clear();
+        if self.me.perks.len() >= Self::MAX_RANKS {
+            return;
+        }
         // Level-ups are for skills. Recipes are found in the world or chosen as a shared facility
         // blueprint, so exploration controls the crew's build path.
         for _ in 0..3 {
@@ -406,6 +422,7 @@ impl Run {
         self.me.lessons = self.me.lessons.saturating_sub(1);
         match card {
             Card::Perk(perk) => {
+                self.tally.learned.push(perk);
                 self.me.perks.push(perk);
                 if perk == Perk::Skin {
                     self.warm(25.0);
@@ -422,11 +439,10 @@ mod tests {
     use crate::{legacy::Legacy, wardrobe::Skin};
 
     #[test]
-    fn there_are_always_three_different_cards() {
+    fn three_different_cards_until_the_last_rank_then_levels_only() {
         let mut run = Run::new(4, Legacy::default());
-        // Nobody learns more in a round. Much later there are not three kinds left.
-        for _ in 0..18 {
-            run.me.lessons = 1;
+        for _ in 0..Run::MAX_RANKS {
+            run.win_lesson();
             run.deal_cards();
             assert_eq!(run.me.cards.len(), 3);
             for (index, card) in run.me.cards.iter().enumerate() {
@@ -436,6 +452,13 @@ mod tests {
             run.learn(card);
             assert_eq!(run.me.lessons, 0);
         }
+        run.win_lesson();
+        for _ in 0..run.embers_needed() {
+            run.take_ember();
+        }
+        run.deal_cards();
+        assert_eq!((run.me.level, run.me.lessons), (2, 0));
+        assert!(run.me.cards.is_empty());
     }
 
     fn two(seed: u64) -> Run {

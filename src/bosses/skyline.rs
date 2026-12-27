@@ -22,8 +22,6 @@ use crate::{
     view::Glow,
 };
 
-/// How much more it takes for each one more in the crew.
-const FOR_EACH_FRIEND: f32 = 0.6;
 const GLASS_BELOW: f32 = 0.6;
 const DARK_BELOW: f32 = 0.3;
 /// It notices nobody who is farther away, until they shoot.
@@ -187,11 +185,6 @@ pub(super) fn fight(
         return;
     };
     let Some(mut lights) = lights else {
-        let friends = run.players() as f32 - 1.0;
-        if friends > 0.0 {
-            let health = boss.health() * (1.0 + FOR_EACH_FRIEND * friends);
-            boss.set_boss_health(health);
-        }
         commands.entity(entity).insert(Lights::default());
         boss.play(0.2, Act::Idle);
         return;
