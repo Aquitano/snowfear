@@ -2730,7 +2730,11 @@ fn two_computers_agree_on_what_the_city_hears() {
         }
         let mut random = Random::new(group);
         let mut most = 0;
-        for _ in 0..15 {
+        // At least so many seconds, and longer until that part of the fight has begun.
+        for second in 0..45 {
+            if second >= 15 && most == part as u8 {
+                break;
+            }
             random.play(1);
             let world = random.group.computers[0].world_mut();
             let mut fights = world.query::<&crate::bosses::Bout>();

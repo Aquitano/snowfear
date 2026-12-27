@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    bosses::{Omen, Reach, Tank},
+    bosses::{Reach, Tank},
     natives::Harm,
 };
 

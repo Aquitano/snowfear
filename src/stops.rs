@@ -27,7 +27,7 @@ use crate::{
     iso::{Layer, Nudge, Pos, project},
     lamps::Soft,
     learn::{Perk, Recipe},
-    loot::{Drop, Rich, RichKind, lay_down, truck_tiles},
+    loot::{Chance, Drop, Rich, RichKind, drop_loot, lay_down, truck_tiles},
     lying_fire,
     player::Player,
     run::{Loot, RouteRule, Run},
@@ -1103,7 +1103,8 @@ impl BossKind {
 pub struct BossRule {
     pub kind: BossKind,
     announced: bool,
-    wounded: bool,
+    /// Quarters of its health that it has lost.
+    lost: u8,
 }
 
 pub fn boss_kind(stop: Stop) -> Option<BossKind> {
@@ -1133,14 +1134,21 @@ pub fn boss_breed(kind: BossKind) -> Breed {
     }
 }
 
+/// Rounds that a boss leaves for each of the crew, with every quarter of its health that it loses. With
+/// what they bring, nobody has to finish it with an empty gun.
+const ROUNDS_PER_QUARTER: usize = 3;
+
 /// What a boss says of itself: its clue as soon as the train stands, and when it is half dead. All that
 /// it does is in `bosses`.
 pub fn announce_bosses(
+    mut commands: Commands,
+    art: Res<Art>,
     run: Res<Run>,
-    mut bosses: Query<(&Stranger, &mut BossRule)>,
+    mut chance: ResMut<Chance>,
+    mut bosses: Query<(&Stranger, &Pos, &mut BossRule)>,
     mut say: MessageWriter<crate::effects::Say>,
 ) {
-    for (boss, mut rule) in &mut bosses {
+    for (boss, at, mut rule) in &mut bosses {
         if boss.health() <= 0.0 {
             continue;
         }
@@ -1150,9 +1158,22 @@ pub fn announce_bosses(
             let clue = rule.kind.clue();
             say.write(crate::effects::Say::new(format!("{title}: {clue}")));
         }
-        if boss.health_share() <= 0.5 && !rule.wounded {
-            rule.wounded = true;
-            say.write(crate::effects::Say::new(format!("{title} is wounded.")));
+        while boss.health_share() <= 1.0 - 0.25 * f32::from(rule.lost + 1) {
+            rule.lost += 1;
+            for _ in 0..ROUNDS_PER_QUARTER * run.players() {
+                let side = Some(Side::Snow);
+                drop_loot(
+                    &mut commands,
+                    &art,
+                    &mut chance,
+                    Loot::Rounds,
+                    at.tile,
+                    side,
+                );
+            }
+            if rule.lost == 2 {
+                say.write(crate::effects::Say::new(format!("{title} is wounded.")));
+            }
         }
     }
 }
@@ -2181,7 +2202,7 @@ pub fn spawn_stop(
                         BossRule {
                             kind,
                             announced: false,
-                            wounded: false,
+                            lost: 0,
                         },
                         crate::bosses::Bout::default(),
                     ));
