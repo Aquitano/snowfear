@@ -171,7 +171,11 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
             continue;
         }
         // Whoever carries a light does not stand in its way.
-        if is_among_them && lamp != BEAM && length(lighting.lights[lamp].place.xy - figure.place.xy) < 12.0 {
+        if is_among_them
+            && lamp != BEAM
+            && length(lighting.lights[lamp].place.xy - figure.place.xy) < 12.0
+            && lighting.lights[lamp].place.z < figure.place.z + floor(figure.corner.w / 32.0)
+        {
             continue;
         }
         let offset = start - figure.place.xyz;
@@ -648,6 +652,8 @@ fn step_along(here: Spot, before: Spot, after: Spot) -> vec3<f32> {
 // How far it is from the front of one car to that of the next, and the middle between both walls.
 const CARS_APART: f32 = 160.0;
 const MIDDLE_OF_CAR: f32 = 32.0;
+// Four cars end after the last 9-tile body, at 624 pixels along the train.
+const TRAIN_END: f32 = CARS_APART * 4.0 - 16.0;
 
 // Whether light gets through the wall of a car there. Both have four windows, see `car_walls`.
 fn is_window(at: vec3<f32>, is_door_side: bool) -> bool {
@@ -739,7 +745,7 @@ fn open_around(here: Spot, normal: vec3<f32>, pixel: vec2<i32>, size: vec2<f32>)
         }
         let texel = textureLoad(canvas, at, 0);
         // Neither the sky nor what is held stands around anything.
-        if texel.a == 0.0 || (texel.a < 0.0 && texel.r < 0.0) {
+        if texel.a == 0.0 || (texel.a > 0.0 && texel.g < 0.0) || (texel.a < 0.0 && texel.r < 0.0) {
             continue;
         }
         let way = lighting.eye.xyz + ray_to(at, size) * abs(texel.a) - here.place;
@@ -836,7 +842,7 @@ fn lit_air(ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3<f32> {
     // The cars are one long box.
     let safe = select(ray, vec3<f32>(0.0001), abs(ray) < vec3<f32>(0.0001));
     let to_low = (vec3<f32>(0.0, 0.0, FLOOR) - eye) / safe;
-    let to_high = (vec3<f32>(2.0 * MIDDLE_OF_CAR, 1000.0, CEILING) - eye) / safe;
+    let to_high = (vec3<f32>(2.0 * MIDDLE_OF_CAR, TRAIN_END, CEILING) - eye) / safe;
     let enters = min(to_low, to_high);
     let leaves = max(to_low, to_high);
     let begins = max(max(enters.x, enters.y), max(enters.z, 0.0));
@@ -1020,7 +1026,11 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         }
         if on_floor && !is_indoors && floor_here.b < 0.5 && here.kind == THING && place.z < FLOOR && here.far < 420.0 {
             let snow = drifting_snow(place.xy) * (1.0 - smoothstep(180.0, 420.0, here.far));
-            color = mix(color, (light + lighting.fill.rgb * 0.35) * vec3<f32>(0.86, 0.93, 1.0), snow * 0.42);
+            color = mix(
+                color,
+                (light + lighting.fill.rgb * 0.35) * vec3<f32>(0.86, 0.93, 1.0),
+                snow * 0.42 * lighting.beam_from.w,
+            );
         }
         color = mix(color, air_far_away(), haze * select(1.0, 0.6, here.kind == GLOWS));
         shines *= 1.0 - haze;
@@ -1031,7 +1041,11 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
     if here.kind != HANDS {
         let is_outside = lighting.eye.x < 0.0 || lighting.eye.x > 2.0 * MIDDLE_OF_CAR || lighting.eye.y < 0.0;
         if is_outside {
-            color = mix(color, air_far_away(), mist_before(ray, depth) * select(1.0, 0.5, here.kind == GLOWS));
+            color = mix(
+                color,
+                air_far_away(),
+                mist_before(ray, depth) * select(1.0, 0.5, here.kind == GLOWS) * lighting.beam_from.w,
+            );
         }
         color += lit_air(ray, depth, pixel);
     }
