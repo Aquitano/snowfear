@@ -13,8 +13,8 @@ use crate::{
 
 /// The stops at which one learns. After them it gets colder and more crowded with each one.
 const GENTLE_STOPS: u32 = 3;
-const COLDER_EACH: f32 = 0.3;
-const COLDEST: f32 = 2.0;
+const COLDER_EACH: f32 = 0.36;
+const COLDEST: f32 = 2.5;
 /// Nearer to the door than this, others have been there before, and further away than that nobody.
 const PICKED_OVER_WITHIN: f32 = 9.0;
 const UNTOUCHED_FROM: f32 = 14.0;

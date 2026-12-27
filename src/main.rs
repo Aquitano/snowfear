@@ -656,6 +656,7 @@ fn deal_anew(
     run.seat(std::array::from_fn(|who| {
         (is_taken[who] || extras.sits(who, &party)).then_some(crew[who])
     }));
+    party.equip_guests(&mut run);
 }
 
 fn build_world(
@@ -720,8 +721,8 @@ fn start_run(
     let (skins, driver) = (run.skins(), run.driver);
     *run = begin(seed, legacy);
     run.driver = driver;
-    // All of them have the same with them.
     run.seat(skins);
+    party.equip_guests(&mut run);
     if let Some(land) = land {
         run.begin_in(land);
     }
@@ -744,22 +745,29 @@ fn start_run(
 
 /// What this round leaves to the next one.
 fn remember(mut party: ResMut<Party>, extras: Res<Extras>, mut run: ResMut<Run>) {
+    party.reward = None;
     // Nobody has earned what they only tried out.
     if run.tries.is_used || extras.are_in(&party) {
         return;
     }
     let legacy = Legacy::after(&run);
-    // Whoever is left over after the others have gone plays for themselves as well.
-    if let Some(own) = party.own_legacy() {
-        let together = std::mem::replace(&mut run.legacy, *own);
-        *own = Legacy::after(&run);
-        own.save();
-        run.legacy = together;
-    }
-    // Those who play together remember it as long as they stay together.
-    if party.is_alone() {
-        legacy.save();
-    }
+    party.reward_guests(&run);
+    let together = party.is_together();
+    let (before, saved) = if let Some(own) = party.own_legacy() {
+        let before = own.progress;
+        // Shared rounds advance skills, but each computer keeps its own rival
+        // and solo record.
+        if together {
+            own.progress = before.after(&run);
+        } else {
+            *own = own.with_round(&run);
+        }
+        (before, *own)
+    } else {
+        (run.legacy.progress, legacy)
+    };
+    saved.save();
+    party.reward = Some((before, saved.progress));
     run.legacy = legacy;
 }
 

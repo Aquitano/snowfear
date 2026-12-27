@@ -9,6 +9,7 @@ pub mod enamel;
 pub mod friend;
 pub mod hearth;
 pub mod hits;
+mod legacy;
 mod line;
 pub mod lists;
 pub mod pack;
@@ -154,6 +155,7 @@ pub enum Readout {
     BannerLine,
     Ending,
     EndingTitle,
+    Legacy,
 }
 
 #[derive(Component)]
@@ -627,9 +629,9 @@ fn spawn_last_page(commands: &mut Commands, font: &Font) {
                 Plate::Page.node(),
                 Node {
                     max_width: px(310),
-                    padding: UiRect::all(px(16)),
+                    padding: UiRect::axes(px(14), px(9)),
                     align_items: AlignItems::Center,
-                    ..column(7.0)
+                    ..column(5.0)
                 },
             ))
             .with_children(|page| {
@@ -637,6 +639,11 @@ fn spawn_last_page(commands: &mut Commands, font: &Font) {
                 page.spawn((
                     Readout::Ending,
                     lettering(font, "", 1.0, TEXT),
+                    TextLayout::justify(Justify::Center),
+                ));
+                page.spawn((
+                    Readout::Legacy,
+                    lettering(font, "", 1.0, ACCENT),
                     TextLayout::justify(Justify::Center),
                 ));
                 page.spawn(apart(14.0)).with_children(|row| {
@@ -1391,6 +1398,7 @@ fn now(run: &Run, motion: &Motion) -> String {
 
 pub fn write_readouts(
     run: Res<Run>,
+    party: Res<crate::party::Party>,
     own: Res<Own>,
     motion: Res<Motion>,
     message: Res<Message>,
@@ -1483,6 +1491,7 @@ pub fn write_readouts(
             Readout::Ending => run
                 .ending
                 .map_or(String::new(), |ending| last_words(ending, &run)),
+            Readout::Legacy => legacy::reward(&run, &party),
         };
         put(&mut text, line);
     }
@@ -1500,6 +1509,7 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
         Ending::CarriedOff => "CARRIED OFF",
         Ending::LeftBehind => "LEFT BEHIND",
         Ending::TookTheCore => "THE CORE IS WARM",
+        Ending::Retired => "END OF THE LINE",
         Ending::GaveUp => "GIVEN UP",
     }
 }
@@ -1533,6 +1543,9 @@ fn last_words(ending: Ending, run: &Run) -> String {
             "The train gets smaller. Then you only hear it.\nBehind you somebody shuts a door."
         }
         Ending::TookTheCore => "The guardian falls under the lamps. You carry the reactor home.",
+        Ending::Retired => {
+            "You pull the brake and hang up your coat.\nThe next crew takes the night shift."
+        }
         Ending::GaveUp => {
             "You shut the door of the stove and let it go out.\nIt gets quiet. Then a horn."
         }
@@ -1558,7 +1571,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
         _ => story.into(),
     };
     let next = "The next one will find you behind them.";
-    let tally = run.tally;
+    let tally = &run.tally;
     format!(
         "{story}\n{next}\n\nStops {}   Kills {}   Cars cut {}\nCoal burnt {}   Level {}   Best {}",
         run.trips,

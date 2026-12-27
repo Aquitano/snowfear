@@ -153,7 +153,8 @@ impl Group {
             slowest,
             ..End::new((notes, tell))
         };
-        self.ends[0].says(News::Here(self.lines, way));
+        let progress = app.world().resource::<Run>().legacy.progress;
+        self.ends[0].says(News::Here(self.lines, way, progress));
     }
 
     /// This one closes the window, or hangs up.
@@ -324,8 +325,10 @@ impl Group {
             match self.screen_of(0) {
                 Screen::Playing if !has_ended => return,
                 Screen::Playing => self.wait(0.5),
-                // "Begin" on the title, and "Back" on the page behind it.
-                Screen::Title => self.click(0),
+                Screen::Title => match self.page(0) {
+                    Some(MenuKind::Title | MenuKind::Lands) => self.click(0),
+                    _ => self.tap(0, KeyCode::Escape),
+                },
                 Screen::Over => self.tap(0, KeyCode::Enter),
             }
         }
@@ -550,7 +553,8 @@ fn hurry(
             for (mut player, mut pos) in &mut players {
                 if player.who < 2 {
                     (player.aboard, player.leap, player.placing) = (false, None, None);
-                    *pos = Pos::new(5.4, -3.2 + player.who as f32, 0.0);
+                    let offset = Vec2::new(1.25, player.who as f32 - 0.5);
+                    *pos = Pos::at(Upgrade::Wheels.place(1).tile + offset, 0.0);
                 }
             }
             menu.kind = None;
@@ -906,8 +910,11 @@ fn a_newer_version_for_one_of_them_keeps_nobody_from_beginning() {
     // Up from the first row is the last one, on both computers.
     pair.tap(0, KeyCode::KeyW);
     pair.tap(0, KeyCode::Enter);
-    let sound = MenuKind::Sound { in_round: false };
-    assert_eq!(pair.page(0), Some(sound), "the row is gone");
+    assert_eq!(
+        pair.page(0),
+        Some(MenuKind::Legacy),
+        "the update row is gone"
+    );
     pair.tap(0, KeyCode::Escape);
     assert_eq!(pair.page(0), Some(MenuKind::Title));
     pair.tap(0, KeyCode::KeyS);
@@ -1119,7 +1126,7 @@ fn two_computers_with_different_trophies_stay_in_the_same_world() {
         let mut run = world.resource_mut::<Run>();
         run.journey = Journey::Docked(Stop::Foundry);
         run.for_each(|run| run.me.lessons = 0);
-        let mut boss = new_stranger(Breed::Smelter, true).boss();
+        let mut boss = new_stranger(Breed::Smelter, true).branch_boss(&run);
         boss.set_boss_health(1.0);
         for who in 0..2 {
             boss.hurt(1.0, Vec2::ZERO, false, Some(who));
@@ -2038,6 +2045,25 @@ fn the_pause_page_says_who_leaves_and_whether_time_is_running() {
 }
 
 #[test]
+fn the_host_can_retire_the_crew_after_eight_departures() {
+    let mut pair = among(2);
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 7;
+        assert_eq!(run.pause_ending(), Ending::GaveUp);
+        run.trips = 8;
+    });
+    pair.give_up();
+    assert_eq!(pair.screen(), Screen::Over);
+    for seat in 0..2 {
+        let run = pair.run(seat);
+        assert_eq!(run.ending, Some(Ending::Retired));
+        assert_eq!(run.legacy.given_up, 0);
+        assert_eq!(pair.party(seat).reward.unwrap().1.slots(), 2);
+    }
+}
+
+#[test]
 fn a_page_is_for_one_and_the_world_waits_for_both() {
     let mut pair = Group::playing();
     let hour = |pair: &Group| match pair.run(0).journey {
@@ -2059,6 +2085,87 @@ fn a_page_is_for_one_and_the_world_waits_for_both() {
     pair.tap(0, KeyCode::Escape);
     pair.wait(1.0);
     assert!(hour(&pair) < before);
+}
+
+#[test]
+fn a_guest_can_change_their_own_skills_before_another_player_joins() {
+    use crate::learn::Card;
+    let mut computers = [SMOOTH; 3].map(computer);
+    for (app, perk) in computers
+        .iter_mut()
+        .zip([Perk::Hands, Perk::Skin, Perk::Coat])
+    {
+        let mut previous = Run::new(1, Legacy::default());
+        previous.trips = 1;
+        previous.ending = Some(Ending::Frozen);
+        previous.learn(Card::Perk(perk));
+        previous.learn(Card::Perk(Perk::Legs));
+        app.world_mut().resource_mut::<Run>().legacy = Legacy::after(&previous);
+    }
+    let mut group = Group::apart(3, computers.into());
+    with_telephones(&mut group);
+    group.join(1, 0, way_for(4));
+    group.wait(0.5);
+    assert_eq!(group.run(0).person(1).unwrap().warmth, 125.0);
+    group.tap(1, KeyCode::KeyW);
+    group.tap(1, KeyCode::Enter);
+    assert_eq!(group.own_page(1), Some(MenuKind::Legacy));
+    group.tap(1, KeyCode::Enter);
+    group.tap(1, KeyCode::KeyS);
+    group.tap(1, KeyCode::Enter);
+    group.join(2, 0, way_for(4));
+    group.wait(0.5);
+    group.wait_until_playing();
+    group.wait(1.5);
+    for who in 0..3 {
+        let run = group.run(who);
+        assert_eq!(run.person(0).unwrap().perks, [Perk::Hands]);
+        assert_eq!(run.person(1).unwrap().perks, [Perk::Legs]);
+        assert_eq!(run.person(2).unwrap().perks, [Perk::Coat]);
+        assert!(run.person(1).unwrap().warmth <= 100.0);
+        assert!(run.people().all(|person| person.lessons == 0));
+    }
+    group.hang_up(1);
+    group.wait(0.5);
+    assert_eq!(group.run(1).legacy.progress.starting_skills(), [Perk::Legs]);
+}
+
+#[test]
+fn a_shared_legacy_gives_guests_new_skills_without_copying_the_hosts_old_ones() {
+    use crate::learn::Card;
+    let mut computers = [SMOOTH; 2].map(computer);
+    let mut previous = Run::new(1, Legacy::default());
+    previous.trips = 2;
+    previous.learn(Card::Perk(Perk::Skin));
+    previous.ending = Some(Ending::Frozen);
+    computers[0].world_mut().resource_mut::<Run>().legacy = Legacy::after(&previous);
+    let mut pair = Group::meet(3, 0, 4, computers);
+    pair.wait(0.5);
+    pair.wait_until_playing();
+    pair.wait(1.0);
+    pair.tap(0, KeyCode::Escape);
+    pair.wait(1.5);
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        assert_eq!(run.person(0).unwrap().perks, [Perk::Skin]);
+        assert!(run.person(1).unwrap().perks.is_empty());
+        run.on_turn_of(1, |run| run.learn(Card::Perk(Perk::Hands)));
+        run.trips = 6;
+        run.ending = Some(Ending::Killed);
+    });
+    pair.wait(6.0);
+    assert_eq!(pair.screen(), Screen::Over);
+    assert_eq!(pair.run(0).legacy, pair.run(1).legacy);
+    assert_eq!(pair.run(0).legacy.progress.used(), 2);
+    let (_, guest) = pair.party(1).reward.unwrap();
+    assert_eq!(guest.slots(), 1);
+    pair.hang_up(1);
+    pair.wait(0.5);
+    let own = pair.run(1).legacy;
+    assert_eq!(own.progress, guest);
+    assert_eq!(own.rounds, 0);
+    assert_eq!(own.progress.learned(Perk::Skin), 0);
+    assert_eq!(own.progress.starting_skills(), vec![Perk::Hands]);
 }
 
 /// The one who reads on is not disturbed by the one who has chosen, and the world waits only for both.
@@ -2709,8 +2816,6 @@ fn two_computers_agree_on_what_the_city_hears() {
             }
             group.tick();
         }
-        // The tenant counts the crew first and takes its health from that.
-        group.wait(0.3);
         let mut at = Vec2::ZERO;
         group.on_all(|world| {
             let mut others = world.query::<(&mut Stranger, &Pos)>();

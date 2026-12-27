@@ -636,7 +636,7 @@ mod tests {
         ]);
         run.journey = Journey::Docked(Stop::Skyline);
         run.on_turn_of(2, Run::note_a_hit);
-        let mut boss = new_stranger(boss_breed(BossKind::Skyline), false).boss();
+        let mut boss = new_stranger(boss_breed(BossKind::Skyline), false).branch_boss(&run);
         boss.hurt(1.0, Vec2::ZERO, false, Some(0));
         boss.hurt(1.0, Vec2::ZERO, false, Some(2));
         honour(&mut run, &boss);

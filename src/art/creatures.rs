@@ -353,7 +353,7 @@ mod tests {
         use Creature::*;
         let whole = [
             Walker, Crawler, Shooter, Brute, Listener, Burrower, Subject, Stalker, Stoker, Drifter,
-            Smelter, Sawyer, Stargazer, Icebound, Drowned, Tenant, Maw, Specimen,
+            Smelter, Sawyer, Stargazer, Icebound, Drowned, Tenant, Maw, Specimen, Copied,
         ];
         let acts = whole.iter().flat_map(|who| usual.map(|act| (*who, act)));
         for act in acts.chain(more) {

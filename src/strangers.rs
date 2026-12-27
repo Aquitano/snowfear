@@ -831,14 +831,17 @@ impl Stranger {
         self
     }
 
-    pub fn facility_guardian(mut self) -> Self {
-        self.is_facility_guardian = true;
+    /// Each boss already has its own base health and damage thresholds.
+    pub fn branch_boss(mut self, run: &Run) -> Self {
+        self.is_boss = true;
+        self.set_boss_health(self.health * run.boss_scale(0.0));
         self
     }
 
-    pub fn boss(mut self) -> Self {
-        self.is_boss = true;
-        self.boss_max_health = Some(self.health);
+    pub fn facility_guardian(mut self, run: &Run) -> Self {
+        self.is_facility_guardian = true;
+        let scale = run.boss_scale(0.15 * run.top_level().min(6) as f32);
+        self.set_boss_health(self.health * scale * run.guardian_share());
         self
     }
 
@@ -2264,6 +2267,37 @@ mod tests {
     use crate::stops::Stop;
 
     #[test]
+    fn boss_health_scales_with_the_crew_and_levels_off_on_long_routes() {
+        use crate::wardrobe::Skin;
+        let mut run = Run::new(1, default());
+        run.trips = 40;
+        let guardian = |run: &Run| new_stranger(Breed::Driver, false).facility_guardian(run);
+        let driver = Stranger::most_health(Breed::Driver);
+        for players in 1..=SEATS {
+            run.me.level = 6;
+            run.seat(std::array::from_fn(|who| {
+                (who < players).then_some(Skin::Miner)
+            }));
+            let extra = 0.35 * (players - 1) as f32;
+            for kind in BossKind::ALL {
+                let breed = boss_breed(kind);
+                let mut crew = new_stranger(breed, false).branch_boss(&run);
+                let ratio = crew.health() / Stranger::most_health(breed);
+                assert!((ratio - (1.0 + extra)).abs() < 0.001, "{kind:?}");
+                crew.set_health(crew.health() / 2.0);
+                assert_eq!(crew.health_share(), 0.5);
+            }
+            let full = guardian(&run).health();
+            assert!((full / driver - (1.9 + extra)).abs() < 0.001);
+            run.me.level = 30;
+            assert_eq!(guardian(&run).health(), full);
+            run.bosses_beaten = BossKind::ALL.to_vec();
+            assert_eq!(guardian(&run).health(), full * 0.5);
+            run.bosses_beaten.clear();
+        }
+    }
+
+    #[test]
     fn two_runners_have_to_overtake_each_other_to_draw_the_hunter() {
         let mut walker = new_stranger(Breed::Walker, false);
         walker.quarry = Some(1);
@@ -2398,12 +2432,13 @@ mod tests {
 
     #[test]
     fn a_boss_takes_full_damage_when_its_map_rule_is_active() {
-        let mut boss = new_stranger(Breed::Brute, false).boss();
+        let mut boss = new_stranger(Breed::Brute, false).branch_boss(&Run::new(1, default()));
+        let full = boss.health();
         boss.set_boss_resistance(0.55);
         boss.hurt(10.0, Vec2::ZERO, false, None);
-        assert_eq!(boss.health(), Stranger::most_health(Breed::Brute) - 5.5);
+        assert_eq!(boss.health(), full - 5.5);
         boss.set_boss_resistance(1.0);
         boss.hurt(10.0, Vec2::ZERO, false, None);
-        assert_eq!(boss.health(), Stranger::most_health(Breed::Brute) - 15.5);
+        assert_eq!(boss.health(), full - 15.5);
     }
 }

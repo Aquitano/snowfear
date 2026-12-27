@@ -9,7 +9,7 @@ use crate::{
     goal::{Page, Wish},
     haunt::{Haunt, Intruder},
     learn::{Card, Perk, Recipe},
-    legacy::Legacy,
+    legacy::{Legacy, Progress},
     rider::Rider,
     rival::Rival,
     station::Station,
@@ -168,7 +168,9 @@ pub enum Ending {
     LeftBehind,
     /// The guardian at the nuclear facility is dead.
     TookTheCore,
-    /// Ended from the pause page.
+    /// A crew that made it past the opening stretch can bank its earnings.
+    Retired,
+    /// Ended early from the pause page.
     GaveUp,
 }
 
@@ -447,8 +449,11 @@ pub enum Socket {
 }
 
 /// Told at the end.
-#[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
+#[derive(Default, Debug)]
 pub struct Tally {
+    /// Zero until the first ember. Keep crew earnings when a seat leaves.
+    pub ember_level: u32,
+    pub learned: Vec<Perk>,
     pub kills: u32,
     pub cars_cut: u32,
     pub coal_burnt: u32,
@@ -553,8 +558,6 @@ impl Run {
             wood: 0,
             scrap: 0,
             me: Person {
-                // Whoever has been here before remembers something.
-                lessons: u32::from(legacy.rounds > 0),
                 goal: Some(Wish::Build(Kind::Workbench)),
                 ..default()
             },
@@ -619,14 +622,24 @@ impl Run {
             rng: fastrand::Rng::with_seed(seed),
         };
         run.seat([Some(Skin::Lineman), None, None, None]);
+        run.start_with(legacy.progress);
         run.deal_forks();
         run.see_all();
         run
     }
 
+    pub fn start_with(&mut self, progress: Progress) {
+        self.me.perks = progress.starting_skills();
+        self.me.warmth = self.max_warmth();
+        if !self.tries.started_late {
+            self.me.lessons = u32::from(self.legacy.rounds > 0 && self.me.perks.is_empty());
+        }
+    }
+
     /// Starts in the middle of a round, for playing the later part again.
     pub fn new_later(seed: u64, legacy: Legacy) -> Self {
         let mut run = Self::new(seed, legacy);
+        run.tries.started_late = true;
         run.coal = 12;
         run.wood = 14;
         run.scrap = 16;
@@ -849,6 +862,11 @@ impl Run {
         budget * (self.players() as u32 + 1) / 2
     }
 
+    /// Crews can focus fire, but still benefit from bringing friends.
+    pub fn boss_scale(&self, difficulty: f32) -> f32 {
+        1.0 + difficulty + 0.35 * self.players().saturating_sub(1) as f32
+    }
+
     /// Whether anybody else is still outside.
     pub fn waits_for_mate(&self) -> bool {
         self.others().any(|person| person.is_out)
@@ -913,6 +931,15 @@ impl Run {
         self.me.fallen = (self.players() > 1).then_some(ending);
         if self.others().all(|person| person.fallen.is_some()) {
             self.ending = Some(ending);
+        }
+    }
+
+    /// Let a surviving crew finish a long session without having to die.
+    pub fn pause_ending(&self) -> Ending {
+        if self.trips >= 8 && !self.tries.is_used && !self.tries.started_late {
+            Ending::Retired
+        } else {
+            Ending::GaveUp
         }
     }
 
@@ -1091,8 +1118,10 @@ impl Run {
     // Learning.
 
     pub fn embers_needed(&self) -> u32 {
+        // Keep the first choice close, then space out later cards as the crew
+        // brings more skills aboard. Five, twelve, twenty-one, thirty-two...
         let level = self.me.level;
-        3 + 2 * level + level * level / 4
+        level * (level + 4)
     }
 
     /// Says whether that was enough for the next level.
@@ -1102,8 +1131,9 @@ impl Run {
         if is_enough {
             self.me.embers = 0;
             self.me.level += 1;
-            self.me.lessons += 1;
+            self.offer_lesson();
         }
+        self.tally.ember_level = self.tally.ember_level.max(self.me.level);
         is_enough
     }
 

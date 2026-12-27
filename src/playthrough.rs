@@ -53,6 +53,7 @@ use crate::{
 mod city;
 mod ice;
 mod institute;
+mod legacy;
 #[cfg(feature = "measure")]
 mod measure;
 mod properties;
@@ -1099,6 +1100,7 @@ fn whoever_stays_too_long_drives_the_next_train() {
     game.wait_until(8.0, |game| game.screen() == Screen::Over);
     assert_eq!(game.run().ending, Some(Ending::CarriedOff));
     assert_eq!(game.run().legacy.skin, Some(skin));
+    assert_eq!(game.run().legacy.progress, default(), "practice start");
     game.wait(1.5);
     game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.open_page() == Some(MenuKind::Lands));
@@ -2856,6 +2858,8 @@ fn the_boards_on_the_wall_burn_when_the_coal_is_gone() {
 /// back before the cold bites, and on before anybody climbs in.
 struct Bot {
     game: Game,
+    /// For measuring retries, wait for a lesson and choose from the actual hand.
+    takes_cards: bool,
     /// Never leaves the first stop, and fights for it.
     stays: bool,
     /// Has been outside so many times at this stop.
@@ -2891,14 +2895,18 @@ const THINKS: f32 = 0.1;
 
 impl Bot {
     fn new(seed: u64, stays: bool) -> Self {
-        Self::among(1, seed, stays)
+        Self::with_legacy(1, seed, stays, Legacy::default())
     }
 
-    fn among(players: usize, seed: u64, stays: bool) -> Self {
+    fn with_legacy(players: usize, seed: u64, stays: bool, legacy: Legacy) -> Self {
         let mut game = Game::with_so_many(players);
         game.0.insert_resource(read_creatures());
+        game.run().legacy = legacy;
         game.run().rng = fastrand::Rng::with_seed(seed);
         game.tap(KeyCode::Enter);
+        if game.open_page() == Some(MenuKind::Lands) {
+            game.tap(KeyCode::Enter);
+        }
         game.wait_until(20.0, |game| game.is_in_control());
         Self::sitting_at(game, stays)
     }
@@ -2906,6 +2914,7 @@ impl Bot {
     fn sitting_at(game: Game, stays: bool) -> Self {
         Self {
             game,
+            takes_cards: false,
             stays,
             trips_out: 0,
             was_aboard: true,
@@ -3273,8 +3282,14 @@ impl Bot {
 
     fn think(&mut self) {
         self.let_go();
-        self.learn();
         self.since += THINKS;
+        if self.takes_cards && self.game.open_page() == Some(MenuKind::Learn) {
+            self.pick_skill();
+            return;
+        }
+        if !self.takes_cards {
+            self.learn();
+        }
         self.heap = None;
         let is_down = self.game.run().me.fallen.is_some();
         self.falls += u32::from(is_down && !self.was_down);
@@ -3460,7 +3475,11 @@ struct Band {
 
 impl Band {
     fn new(players: usize, seed: u64) -> Self {
-        let mut first = Bot::among(players, seed, false);
+        Self::with_legacy(players, seed, Legacy::default())
+    }
+
+    fn with_legacy(players: usize, seed: u64, legacy: Legacy) -> Self {
+        let mut first = Bot::with_legacy(players, seed, false, legacy);
         // No rule may ask what a picture shows, and nobody looks at these.
         let mut schedules = first.game.0.world_mut().resource_mut::<Schedules>();
         schedules.insert(Schedule::new(crate::steps::Picture));
