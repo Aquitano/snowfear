@@ -1228,7 +1228,7 @@ fn trace_of(land: Land, x: f32, y: f32, level: f32) -> Option<u32> {
             (soot > 0.12).then(|| dirty(&SOOT, level - 0.1, soot + (grit - 0.5) * 0.25))
         }
         // Another kind of white altogether, up to the edge.
-        Land::Ice => Some(ice::field(x, y, level)),
+        Land::Ice => Some(ice::field(x, y, level, false)),
         // The wind has combed it.
         Land::Waste | Land::City | Land::Institute => {
             let bend = patches(64.0, 64.0, 16, x, y) * 40.0;
@@ -1253,6 +1253,10 @@ fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
     let from_middle = Vec2::new(x, y) - GROUND_CHUNK * 8.0;
     let ragged = (patches(32.0, 16.0, 10, x, y) - 0.5) * 60.0;
     let away = from_middle.length() + ragged;
+    if kind > 0 && land == Land::Ice {
+        // The wind has swept it bare.
+        return ice::field(x, y, level, true);
+    }
     if kind == 1 && away < 52.0 {
         let crack = (patches(64.0, 16.0, 12, x, y) - 0.5).abs() < 0.01;
         let shine = clouds((x - y) / 40.0, (x + y) / 9.0);
@@ -1262,8 +1266,7 @@ fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
             _ => tone(&ICE, 0.5 + shine * 1.5),
         };
     }
-    // Nobody has ever turned round in the ice desert.
-    if kind == 2 && land != Land::Ice {
+    if kind == 2 {
         // The ruts of something heavy that turned round here.
         let rut = |radius: f32| (from_middle.length() - radius).abs() < 3.2;
         let tread = (from_middle.to_angle() * 40.0).sin() > -0.2;

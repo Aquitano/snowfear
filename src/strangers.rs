@@ -298,7 +298,7 @@ impl Breed {
                 chest: 30.0,
             },
             Breed::Maw => Traits {
-                health: 260.0,
+                health: 430.0,
                 speed: 5.20,
                 winds: 0.95,
                 reach: 2.0,

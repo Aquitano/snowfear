@@ -4,6 +4,7 @@
 use bevy::prelude::*;
 
 use super::{
+    GROUND_CHUNK,
     palette::*,
     patches,
     raster::{
@@ -80,25 +81,29 @@ impl Frozen {
 
 /// A long back towards the wind, and a steep side with a sharp edge behind it.
 fn dune(large: bool) -> Model {
-    let size: f32 = if large { 2.3 } else { 1.0 };
-    let shade = plain(FIRN).grimy(0.0);
+    let size: f32 = if large { 2.2 } else { 1.0 };
     let mut model = Model::new();
-    for (x, y, long, high) in [
-        (0.0, 0.0, 1.0, 1.0),
-        (-9.0, -15.0, 0.75, 0.72),
-        (-7.0, 16.0, 0.8, 0.8),
-    ] {
-        let [x, y] = [x * size, y * size];
-        let half = [17.0 * size * long, 19.0 * size * long];
-        let high = 15.0 * size.sqrt() * high;
-        model = model
-            .ellipsoid([x, y, -2.0], [half[0], half[1], high], DUNE)
-            // The side in the lee has slid off.
-            .ellipsoid(
-                [x + half[0] * 0.42, y + half[1] * 0.1, -2.0],
-                [half[0] * 0.5, half[1] * 0.72, high * 0.62],
-                shade,
-            );
+    for (index, (x, y, share)) in [(0.0, 0.0, 1.0), (-12.0, -20.0, 0.7), (-9.0, 21.0, 0.78)]
+        .into_iter()
+        .enumerate()
+    {
+        let at = Vec2::new(x, y) * size;
+        let [deep, long] = [19.0, 25.0].map(|half| half * size * share);
+        let high = 13.0 * size.sqrt() * share;
+        // Its crest lies closer to the lee, and runs down to both ends.
+        let crest = [at.x + deep * 0.35, at.y, high];
+        model = model.carved(
+            [at.x - deep, at.y - long, 0.0],
+            [at.x + deep, at.y + long, high],
+            &[
+                cut([-high / (deep * 1.35), 0.0, 1.0], crest),
+                cut([high / (deep * 0.65), 0.12, 1.0], crest),
+                cut([-0.1, high / (long * 0.8), 1.0], crest),
+                cut([-0.1, -high / (long * 0.95), 1.0], crest),
+                cut([0.5, 0.6, 1.4], [crest[0], at.y + long * 0.35, high * 0.72]),
+            ],
+            DUNE.stained_from(index as f32 * 37.0),
+        );
     }
     model
 }
@@ -178,33 +183,43 @@ fn spire(kind: u8) -> Model {
         .shadow([0.0, 0.0], [17.0, 17.0])
 }
 
+/// Two legs that lean towards each other, and a slab across them, thinner on one side.
 fn arch() -> Model {
     let mut model = Model::new();
-    let at = |step: f32| {
-        let turn = step * std::f32::consts::PI;
-        // One foot stands farther out, and the wind has pushed the top over.
-        Vec3::new(
-            -4.0 + 9.0 * turn.sin(),
-            -46.0 * turn.cos() + 5.0 * turn.sin(),
-            74.0 * turn.sin().powf(0.72),
-        )
-    };
-    const PIECES: usize = 14;
-    for piece in 0..PIECES {
-        let share = |piece: usize| piece as f32 / PIECES as f32;
-        let (from, to) = (at(share(piece)), at(share(piece + 1)));
-        // Thin at the top, where most of it is gone.
-        let thick = 6.5 + 9.0 * (share(piece) - 0.46).abs() * 2.0;
-        let ice = if piece % 4 == 2 { PACKED } else { BLUE };
-        model = model.capsule(from, to, thick, ice.stained_from(from.y + 60.0));
+    for (side, wide, high) in [(-1.0_f32, 27.0, 66.0), (1.0, 21.0, 60.0)] {
+        let outer = side * 50.0;
+        let inner = side * (50.0 - wide);
+        model = model.carved(
+            [-12.0, outer.min(0.0), 0.0],
+            [12.0, outer.max(0.0), high],
+            &[
+                cut([0.0, side, 0.24], [0.0, outer, 4.0]),
+                cut([0.0, -side, -0.42], [0.0, inner, 14.0]),
+                cut([1.0, 0.2 * side, 0.12], [10.0, outer, 10.0]),
+                cut([1.0, -0.5 * side, 0.3], [9.0, inner, high * 0.5]),
+            ],
+            BLUE.stained_from(outer + 70.0),
+        );
     }
-    for (share, long) in [(0.34, 15.0), (0.44, 22.0), (0.52, 12.0), (0.62, 18.0)] {
-        let from = at(share) - Vec3::Z * 5.0;
-        model = model.capsule(from, from - Vec3::Z * long, 1.3, plain(GLACIER).grimy(0.0));
+    model = model.carved(
+        [-11.0, -39.0, 53.0],
+        [10.0, 38.0, 82.0],
+        &[
+            cut([0.2, 0.16, 1.0], [0.0, 0.0, 74.0]),
+            cut([0.0, -0.9, 1.0], [0.0, -26.0, 74.0]),
+            cut([0.0, 1.1, 1.0], [0.0, 24.0, 69.0]),
+            cut([1.0, 0.1, -0.5], [6.0, 0.0, 54.0]),
+        ],
+        BLUE.stained_from(140.0),
+    );
+    for (y, long) in [(-17.0, 14.0), (-9.0, 22.0), (2.0, 11.0), (12.0, 17.0)] {
+        let from = Vec3::new(3.0, y, 55.0);
+        let hangs = plain(GLACIER).grimy(0.0);
+        model = model.capsule(from, from - Vec3::Z * long, 1.3, hangs);
     }
     model
-        .ellipsoid([-2.0, -47.0, -1.0], [22.0, 21.0, 14.0], DUNE)
-        .ellipsoid([-1.0, 46.0, -1.0], [20.0, 19.0, 12.0], DUNE)
+        .ellipsoid([-2.0, -42.0, -1.0], [19.0, 20.0, 11.0], DUNE)
+        .ellipsoid([-1.0, 42.0, -1.0], [18.0, 18.0, 10.0], DUNE)
         .shadow([0.0, 0.0], [14.0, 50.0])
 }
 
@@ -364,16 +379,18 @@ fn freight(is_front: bool) -> Model {
         .shadow([0.0, 0.0], [18.0, half + 2.0])
 }
 
-/// The open ground: long waves of firn with a sharp edge, and the blue ice where the wind has swept it
-/// bare. It repeats with every chunk.
-pub fn field(x: f32, y: f32, level: f32) -> u32 {
+/// The open ground: long waves of firn with a sharp edge, and in some places the blue ice where the wind
+/// has swept it bare. The waves go on into the next chunk, and the ice ends before it.
+pub fn field(x: f32, y: f32, level: f32, is_swept: bool) -> u32 {
     let grit = noise(x as i32, y as i32) - 0.5;
     let bend = patches(64.0, 64.0, 31, x, y) * 0.75 + patches(32.0, 32.0, 32, x, y) * 0.2;
     let bare = patches(128.0, 64.0, 33, x, y) * 0.65 + patches(32.0, 16.0, 34, x, y) * 0.35;
-    if bare > 0.63 {
+    let side = GROUND_CHUNK * 16.0;
+    let from_edge = x.min(y).min(side - x).min(side - y);
+    let bare = bare - (1.0 - from_edge / 44.0).max(0.0) * 0.4 + 0.06;
+    if is_swept && bare > 0.63 {
         // Cracks run through it, white where air has got in.
-        let vein = (patches(64.0, 32.0, 35, x, y) - 0.5).abs() < 0.012
-            || (patches(32.0, 64.0, 36, x, y) - 0.48).abs() < 0.014;
+        let vein = (patches(64.0, 32.0, 35, x, y) - 0.5).abs() < 0.012;
         let depth = patches(32.0, 16.0, 37, x, y);
         return match bare < 0.645 {
             true => tone(&FIRN, 3.9),
