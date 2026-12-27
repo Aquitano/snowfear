@@ -39,7 +39,7 @@ pub fn spawn_prize(hud: &mut ChildSpawnerCommands, font: &Font) {
     let place = placed(Node {
         display: Display::None,
         right: px(6),
-        bottom: px(64),
+        top: px(54),
         column_gap: px(8),
         padding: UiRect::axes(px(9), px(7)),
         align_items: AlignItems::Center,
