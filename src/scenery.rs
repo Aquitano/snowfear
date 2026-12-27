@@ -181,7 +181,7 @@ impl Scene {
                     Land::City => {
                         things.put(Look::StreetLamp, -7.0, 3.0);
                         match rng.bool() {
-                            true => things.0.push(far_tower(rng.u8(0..SKYSCRAPERS), 8.0)),
+                            true => things.0.extend(far_tower(rng.u8(0..SKYSCRAPERS), 8.0)),
                             false => things.put(Look::MissingBlock, -10.4, 7.0),
                         }
                     }
@@ -368,7 +368,7 @@ impl Scene {
                 for index in 0..houses {
                     let y = 4.0 + f32::from(index) * apart;
                     if index == gap {
-                        things.0.push(far_tower(rng.u8(0..SKYSCRAPERS), y));
+                        things.0.extend(far_tower(rng.u8(0..SKYSCRAPERS), y));
                     } else {
                         things.put(Look::StreetHouse(rng.u8(0..STREET_HOUSES)), -8.9, y);
                     }
@@ -384,7 +384,7 @@ impl Scene {
                 rng.shuffle(&mut kinds);
                 for (index, kind) in kinds.into_iter().enumerate() {
                     let y = 5.0 + index as f32 * 9.5;
-                    things.0.push(far_tower(kind, y));
+                    things.0.extend(far_tower(kind, y));
                     things.put(Look::StreetLamp, -7.0, y + 4.6);
                 }
                 things.put(Look::Barriers, -5.2, between(rng, 6.0..30.0));
@@ -392,9 +392,9 @@ impl Scene {
             }
             Scene::Tramway => {
                 let first = rng.u8(0..SKYSCRAPERS);
-                things.0.push(far_tower(first, 8.0));
+                things.0.extend(far_tower(first, 8.0));
                 things.put(Look::StreetHouse(1), -8.9, 17.0);
-                things.0.push(far_tower((first + 1) % SKYSCRAPERS, 28.0));
+                things.0.extend(far_tower((first + 1) % SKYSCRAPERS, 28.0));
                 // One of them ran into the other.
                 things.row(Look::Tram, -5.3, [7.0, 15.8]);
                 things.put(Look::Bench, -6.8, 24.0);
@@ -409,7 +409,7 @@ impl Scene {
                 things.put(Look::Bus, -6.2, 15.4);
                 things.put(Look::Vehicle, -4.8, 20.0);
                 things.put(Look::Barriers, -8.8, 12.0);
-                things.0.push(far_tower(rng.u8(0..SKYSCRAPERS), 38.0));
+                things.0.extend(far_tower(rng.u8(0..SKYSCRAPERS), 38.0));
                 44.0
             }
         };
@@ -432,7 +432,9 @@ impl Scene {
             let first = rng.u8(0..SKYSCRAPERS);
             for index in 0..(length / 12.0) as u8 {
                 let y = f32::from(index) * 12.0 + between(rng, 3.0..8.0);
-                things.0.push(near_tower((first + index) % SKYSCRAPERS, y));
+                things
+                    .0
+                    .extend(near_tower((first + index) % SKYSCRAPERS, y));
             }
         }
         for index in 0..(length / 9.0) as u8 {

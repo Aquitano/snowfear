@@ -1,5 +1,7 @@
 //! Things that stand in the land without being part of the game, alone or put together from pieces.
 
+use std::ops::Range;
+
 use bevy::prelude::*;
 
 use crate::{
@@ -137,22 +139,32 @@ pub fn lit_window(block: Vec2, bay: i32, storey: i32) -> Thing {
 /// Seen from above, nothing of a tower that stands this far on the near side covers the train.
 const CLEAR_OF_THE_TRAIN: f32 = 5.7;
 
-/// A tower behind the houses on the far side.
-pub fn far_tower(kind: u8, y: f32) -> Thing {
+/// A tower with light in the first windows that lie between these heights.
+fn tower(kind: u8, at: Vec2, lit: Range<f32>, lights: usize) -> impl Iterator<Item = Thing> {
+    let windows = lit_storeys(kind).filter(move |window| lit.contains(&window.z));
+    let shine = move |window: Vec3| {
+        let tile = at + window.truncate() / 16.0;
+        Thing {
+            glow: Some(lonely_light(0.0)),
+            ..Thing::on(at, Look::Dot, Pos::at(tile, window.z))
+        }
+    };
+    [Thing::new(Look::Skyscraper(kind), at.x, at.y)]
+        .into_iter()
+        .chain(windows.take(lights).map(shine))
+}
+
+/// A tower behind the houses on the far side. One only sees its lowest storeys.
+pub fn far_tower(kind: u8, y: f32) -> impl Iterator<Item = Thing> {
     let (half, _) = skyscraper_size(kind);
-    // The one window that shines is not above what one sees of it.
-    let light = lit_storeys(kind).find(|at| (24.0..100.0).contains(&at.z));
-    Thing {
-        glow: light.map(|at| lonely_light(at.z)),
-        ..Thing::new(Look::Skyscraper(kind), -7.4 - half.x, y)
-    }
+    tower(kind, Vec2::new(-7.4 - half.x, y), 20.0..110.0, 2)
 }
 
 /// A tower on the near side, so far in front that only its roof comes up from below.
-pub fn near_tower(kind: u8, y: f32) -> Thing {
+pub fn near_tower(kind: u8, y: f32) -> impl Iterator<Item = Thing> {
     let (half, height) = skyscraper_size(kind);
     let x = CLEAR_OF_THE_TRAIN + (half.x + half.y) / 2.0 + height / 16.0;
-    Thing::new(Look::Skyscraper(kind), x, y)
+    tower(kind, Vec2::new(x, y), height - 70.0..height, 1)
 }
 
 /// A light far off that nobody tends.

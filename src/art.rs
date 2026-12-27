@@ -1300,7 +1300,7 @@ fn road(x: f32, y: f32, patch: f32, grit: f32, from_edge: f32) -> Option<u32> {
 fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
     // Nothing interrupts a street, and what shows between the houses is not earth.
     let (kind, bare) = match land {
-        Land::City => (0, &COAL),
+        Land::City => (0, &STONE),
         _ => (kind, &SOIL),
     };
     let level = snow_level(x, y);
