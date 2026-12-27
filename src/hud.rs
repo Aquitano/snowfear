@@ -1179,7 +1179,8 @@ pub fn show_panels(
     let is_stored = stored.are_fresh([run.coal, run.wood, run.scrap], is_new_round, dt);
     let is_reading = menu.is_open();
     // The title over the cards stands where the sign hangs.
-    let is_learning = menu.kind == Some(MenuKind::Learn) || !cards.is_empty();
+    let is_learning =
+        matches!(menu.kind, Some(MenuKind::Learn | MenuKind::Blueprints)) || !cards.is_empty();
     let is_awake = run.trips > 0 || run.tally.coal_burnt > 0;
     let is_choosing_a_way = menu.kind == Some(MenuKind::Routes);
     for (panel, mut node, softly) in &mut panels {

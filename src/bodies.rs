@@ -159,8 +159,12 @@ pub fn fall(
     for (entity, mut body, mut pos, _) in in_order {
         body.since += dt;
         let is_aboard = body.side == Side::Train;
-        pos.tile = ground.slide(pos.tile, body.shove * dt, is_aboard);
-        body.shove *= ops::exp(-5.0 * dt);
+        if !body.has_landed {
+            pos.tile = ground.slide(pos.tile, body.shove * dt, is_aboard);
+            body.shove *= ops::exp(-5.0 * dt);
+        } else {
+            body.shove = Vec2::ZERO;
+        }
         let lands_at = body.seconds * LANDS_AT;
         if !body.has_spilled && body.since >= lands_at.min(SPILLS_AFTER) {
             body.has_spilled = true;

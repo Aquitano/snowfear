@@ -25,7 +25,7 @@ use crate::{
     loot::{Drop, Rich, RichKind, lay_down, truck_tiles},
     lying_fire,
     player::Player,
-    run::{Loot, Run},
+    run::{Loot, RouteRule, Run},
     sky::daylight,
     spots, station,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
@@ -66,6 +66,7 @@ pub enum Stop {
     Sawmill,
     Observatory,
     Breakwater,
+    Flooded,
 }
 
 /// What the country around a stop is like, and the ride to it.
@@ -98,7 +99,7 @@ impl Land {
 
 impl Stop {
     /// Every authored map, including optional hand-drawn branches.
-    pub const ALL: [Stop; 17] = [
+    pub const ALL: [Stop; 18] = [
         Stop::Halt,
         Stop::Post,
         Stop::ColdStore,
@@ -116,6 +117,7 @@ impl Stop {
         Stop::Sawmill,
         Stop::Observatory,
         Stop::Breakwater,
+        Stop::Flooded,
     ];
 
     /// Stops that can appear in the normal two-way route deal.
@@ -138,7 +140,7 @@ impl Stop {
     pub fn is_siding(self) -> bool {
         matches!(
             self,
-            Stop::Foundry | Stop::Sawmill | Stop::Observatory | Stop::Breakwater
+            Stop::Foundry | Stop::Sawmill | Stop::Observatory | Stop::Breakwater | Stop::Flooded
         )
     }
 
@@ -177,6 +179,10 @@ impl Stop {
                 "Breakwater line",
                 "Barges lie frozen beyond the shore. Lead the brute onto thin ice.",
             ),
+            Stop::Flooded => (
+                "Flooded station",
+                "A station under black water. Reroute the pumps before the lower platforms disappear.",
+            ),
         }
     }
 
@@ -210,6 +216,7 @@ impl Stop {
                 [2, 4, 3],
             ),
             Stop::Breakwater => (sidings::BREAKWATER, Ruin::Hull, Woods, 2.5, 0.2, [3, 2, 4]),
+            Stop::Flooded => (sidings::FLOODED, Ruin::Station, Works, 2.5, 0.2, [3, 3, 3]),
         }
     }
 
@@ -228,6 +235,7 @@ impl Stop {
             Stop::Sawmill => Some("Fresh cuts lead from the trees to the saw."),
             Stop::Observatory => Some("The wind instruments point at something moving."),
             Stop::Breakwater => Some("A heavy track crosses the ice between the barges."),
+            Stop::Flooded => Some("A red pump light blinks below the waterline."),
             _ => None,
         }
     }
@@ -268,7 +276,7 @@ impl Stop {
     pub fn is_roofed(self) -> bool {
         matches!(
             self,
-            Stop::Station | Stop::Glasshouse | Stop::Pit | Stop::Observatory
+            Stop::Station | Stop::Glasshouse | Stop::Pit | Stop::Observatory | Stop::Flooded
         )
     }
 }
@@ -771,6 +779,10 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             (Look::Drift { large: true }, 31.0, 15.0),
             (Look::Stumps, 12.0, 22.0),
         ],
+        Stop::Flooded => &[
+            (Look::PerimeterWall, 31.0, -7.0),
+            (Look::PerimeterWall, 31.0, 20.0),
+        ],
     };
     let place = |&(look, x, y): &(Look, f32, f32)| Thing::new(look, x, y);
     let mut things: Vec<Thing> = things.iter().map(place).collect();
@@ -911,6 +923,7 @@ pub enum BossKind {
     Sawmill,
     Observatory,
     Breakwater,
+    Flooded,
 }
 
 impl BossKind {
@@ -920,6 +933,7 @@ impl BossKind {
             Self::Sawmill => "Sawmill runner",
             Self::Observatory => "Observatory shooter",
             Self::Breakwater => "Breakwater brute",
+            Self::Flooded => "Flooded station brute",
         }
     }
 
@@ -929,6 +943,7 @@ impl BossKind {
             Self::Sawmill => "Draw the runner through an uncut tree.",
             Self::Observatory => "A gust in the open blinds the shooter.",
             Self::Breakwater => "Lead the brute onto thin ice.",
+            Self::Flooded => "Power the pumps and draw it into the dry lane.",
         }
     }
 }
@@ -947,6 +962,7 @@ pub fn boss_kind(stop: Stop) -> Option<BossKind> {
         Stop::Sawmill => Some(BossKind::Sawmill),
         Stop::Observatory => Some(BossKind::Observatory),
         Stop::Breakwater => Some(BossKind::Breakwater),
+        Stop::Flooded => Some(BossKind::Flooded),
         _ => None,
     }
 }
@@ -957,6 +973,7 @@ fn boss_breed(kind: BossKind) -> Breed {
         BossKind::Sawmill => Breed::Crawler,
         BossKind::Observatory => Breed::Shooter,
         BossKind::Breakwater => Breed::Brute,
+        BossKind::Flooded => Breed::Brute,
     }
 }
 
@@ -990,10 +1007,22 @@ pub fn boss_rules(
                 "A gust blinds it in the open.",
             ),
             BossKind::Breakwater => (ground.ice.contains(&cell), "The ice takes its weight."),
+            BossKind::Flooded => (
+                run.flooded.powered && run.flooded.level == 0,
+                "The pumps clear a firing lane.",
+            ),
         };
         // The clue removes the armour. Away from the counterplay little more than half gets through.
         boss.set_boss_resistance(if vulnerable { 1.0 } else { 0.55 });
-        // It is there while the train still rolls in, when nobody can act on what they read.
+        // Warnings and wounded advice are actionable only while the train is docked.
+        if boss.health_share() <= 0.5 && !rule.wounded {
+            let advice = if vulnerable { " Keep it there." } else { "" };
+            say.write(crate::effects::Say::new(format!(
+                "{} is wounded.{advice}",
+                rule.kind.title()
+            )));
+            rule.wounded = true;
+        }
         if !run.is_docked() {
             continue;
         }
@@ -1005,18 +1034,11 @@ pub fn boss_rules(
                 rule.kind.clue()
             )));
             rule.announced = true;
-        } else if vulnerable && !rule.warned {
+        }
+        if vulnerable && !rule.warned {
             say.write(crate::effects::Say::new(message));
         }
         rule.warned = vulnerable;
-        if boss.health_share() <= 0.5 && !rule.wounded {
-            let advice = if vulnerable { " Keep it there." } else { "" };
-            say.write(crate::effects::Say::new(format!(
-                "{} is wounded.{advice}",
-                rule.kind.title()
-            )));
-            rule.wounded = true;
-        }
     }
 }
 
@@ -1409,7 +1431,7 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
                     let metal = x.rem_euclid(24.0) < 1.0 || y.rem_euclid(24.0) < 1.0;
                     tone(&HULL, if metal { 0.35 } else { level })
                 }
-                Stop::Breakwater => {
+                Stop::Breakwater | Stop::Flooded => {
                     let plank = x.rem_euclid(6.0) < 1.0 || y.rem_euclid(40.0) < 1.0;
                     if plank {
                         tone(&RUST, 0.25)
@@ -1572,6 +1594,8 @@ fn fill(
     // Whoever has it already finds a little scrap there.
     let prize = |run: &Run| match stop {
         Stop::Pit => (!run.has_made(Recipe::PitLamp)).then_some(Loot::Made(Recipe::PitLamp)),
+        Stop::Flooded if run.blueprint_offer.is_none() => facility_blueprints(run, stop, b'Q')
+            .map(|(first, second)| Loot::Blueprints(first, second)),
         _ => finds_only_there(run, stop).map(Loot::Find),
     };
     let small = |rng: &mut fastrand::Rng| match rng.u8(0..10) {
@@ -1604,7 +1628,9 @@ fn fill(
         RichKind::Locker | RichKind::Chest => {
             let mut yields = vec![Loot::Scrap, small(&mut run.rng)];
             let is_kept = matches!(symbol, b'K' | b'P');
-            if is_kept || run.rng.f32() < FIND_IN_A_LOCKER {
+            if let Some((first, second)) = facility_blueprints(run, stop, symbol) {
+                yields.push(Loot::Blueprints(first, second));
+            } else if is_kept || run.rng.f32() < FIND_IN_A_LOCKER {
                 yields.extend(finds.pop().map(Loot::Find));
             }
             (2.0, yields)
@@ -1618,6 +1644,32 @@ fn finds_only_there(run: &Run, stop: Stop) -> Option<Kind> {
         .into_iter()
         .filter(|kind| kind.only_at() == Some(stop))
         .find(|kind| !run.has_found(*kind))
+}
+
+/// Each hand-drawn facility hides one shared choice in its marked locker. The pairs make the
+/// branches worth revisiting for different crews without teaching the same armoury recipe again.
+fn facility_blueprints(run: &Run, stop: Stop, symbol: u8) -> Option<(Recipe, Recipe)> {
+    let candidates: &[Recipe] = match (stop, symbol) {
+        (Stop::Foundry, b'K') => &[Recipe::Longarm, Recipe::Hot, Recipe::Spike, Recipe::Barrel],
+        (Stop::Sawmill, b'K') => &[Recipe::Drum, Recipe::Spike, Recipe::Scattergun, Recipe::Hot],
+        (Stop::Observatory, b'K') => &[
+            Recipe::Organ,
+            Recipe::Barrel,
+            Recipe::Longarm,
+            Recipe::Drum,
+            Recipe::Hot,
+            Recipe::Spike,
+        ],
+        (Stop::Breakwater, b'P') => &[Recipe::Scattergun, Recipe::Hot, Recipe::Spike, Recipe::Drum],
+        (Stop::Flooded, b'Q') => &[Recipe::Longarm, Recipe::Hot, Recipe::Spike, Recipe::Barrel],
+        _ => return None,
+    };
+    let drawing_due = run.drawing_due();
+    let mut unseen = candidates
+        .iter()
+        .copied()
+        .filter(|recipe| !run.known.contains(recipe) && Some(*recipe) != drawing_due);
+    Some((unseen.next()?, unseen.next()?))
 }
 
 /// What it lies in there.
@@ -1769,6 +1821,23 @@ pub fn spawn_stop(
         Nudge(30.0),
         art.sprite(Look::Platform),
     ));
+    if stop == Stop::Flooded {
+        for cell in ice_of(stop) {
+            let (mut sprite, anchor) = art.sprite(Look::IceHole);
+            sprite.custom_size = Some(Vec2::splat(17.0));
+            sprite.color = Color::srgb(0.28, 0.52, 0.72);
+            commands.spawn((
+                AtStop,
+                spots::FloodWater,
+                shifted(cell.as_vec2() + 0.5, 0.0),
+                Layer::Ground,
+                Nudge(31.1),
+                sprite,
+                anchor,
+                Visibility::Hidden,
+            ));
+        }
+    }
     // Concrete blocks mark where the platform continues past the end of the walkable snow.
     let rear = (map.rows.len() as i32 + 2..PLATFORM_LENGTH)
         .step_by(5)
@@ -1914,6 +1983,9 @@ pub fn spawn_stop(
             b'x' => {
                 let switch = put(Look::MainsSwitch);
                 commands.entity(switch).insert(spots::mains());
+                if stop == Stop::Flooded {
+                    commands.entity(switch).insert(spots::FloodControl);
+                }
             }
             b'Y' => {
                 let mast = put(Look::RadioMast);
@@ -1926,7 +1998,12 @@ pub fn spawn_stop(
             }
             b'@' => {
                 if let Some(kind) = boss_kind(stop) {
-                    let boss = new_stranger(boss_breed(kind), false).hunt_at_once().boss();
+                    let breed = boss_breed(kind);
+                    let mut boss = new_stranger(breed, false).hunt_at_once().boss();
+                    // A branch boss should survive the first burst and give its map rule time to
+                    // matter. The ordinary creature remains the visual language, just with a longer
+                    // fight.
+                    boss.set_boss_health(Stranger::most_health(breed) * 4.0);
                     spawn_stranger(commands, art, tile + Vec2::Y * offset, 0.0, boss).insert((
                         AtStop,
                         BossRule {
@@ -2051,7 +2128,24 @@ pub fn spawn_stop(
         let breed = [Breed::Walker, Breed::Walker, Breed::Crawler][index % 3];
         let tile = seat + Vec2::Y * offset;
         let other = new_stranger(breed, false).asleep();
-        spawn_stranger(commands, art, tile, 0.0, other).insert((AtStop, spots::Sleeper::default()));
+        let mut sleeper = spawn_stranger(commands, art, tile, 0.0, other);
+        sleeper.insert((AtStop, spots::Sleeper::default()));
+    }
+    // Quiet works stops always have one pursuer that wakes before the other sleepers. It uses a
+    // place marker instead of a seat, since the maps that have the quiet rule have no seats.
+    if stop.rule() == Some(RouteRule::Quiet) {
+        let tile = places
+            .first()
+            .copied()
+            .unwrap_or(Vec2::new(8.5, DOOR_Y + 0.5));
+        spawn_stranger(
+            commands,
+            art,
+            tile + Vec2::Y * offset,
+            0.0,
+            new_stranger(Breed::Crawler, false).asleep(),
+        )
+        .insert((AtStop, spots::Sleeper::default(), spots::SoundHunter));
     }
     if run.trips == SHOWS_FLARES_AT {
         lie_in_the_light(commands, art, stop, offset);
@@ -2141,6 +2235,8 @@ fn flare_at(stop: Stop) -> Vec2 {
     match stop {
         // In front of the hill.
         Stop::Pit => Vec2::new(6.9, 10.9),
+        // The lower platforms are walls or water. Keep the teaching flare on the dry concourse.
+        Stop::Flooded => Vec2::new(14.5, 2.5),
         _ => Vec2::new(8.5, 6.6),
     }
 }
@@ -2169,7 +2265,7 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
-    use crate::{ground::Ground, train::DOOR_Y};
+    use crate::{ground::Ground, legacy::Legacy, train::DOOR_Y};
 
     /// Whether a crate as high as a person turns see-through for what lies or stands right behind it.
     fn is_seen_through(behind: impl Bundle) -> bool {
@@ -2322,6 +2418,7 @@ mod tests {
             Stop::Sawmill,
             Stop::Observatory,
             Stop::Breakwater,
+            Stop::Flooded,
         ] {
             let map = Map::of(stop);
             let mut blocked = HashSet::default();
@@ -2356,5 +2453,40 @@ mod tests {
                 .expect("optional branch locker");
             assert!(ground.way(door, locker, false).is_some(), "{stop:?} locker");
         }
+    }
+
+    #[test]
+    fn every_optional_facility_has_a_blueprint_cache() {
+        for (stop, symbol) in [
+            (Stop::Foundry, b'K'),
+            (Stop::Sawmill, b'K'),
+            (Stop::Observatory, b'K'),
+            (Stop::Breakwater, b'P'),
+        ] {
+            assert!(
+                Map::of(stop).cells().any(|(_, found)| found == symbol),
+                "{stop:?} has no marked blueprint cache"
+            );
+            let run = Run::new(1, Legacy::default());
+            assert!(
+                facility_blueprints(&run, stop, symbol).is_some(),
+                "{stop:?}"
+            );
+        }
+        let run = Run::new(1, Legacy::default());
+        assert!(facility_blueprints(&run, Stop::Flooded, b'K').is_none());
+    }
+
+    #[test]
+    fn a_facility_skips_drawings_the_crew_already_knows() {
+        let mut run = Run::new(1, Legacy::default());
+        run.trips = 4;
+        run.known.push(Recipe::Hot);
+        assert_eq!(
+            facility_blueprints(&run, Stop::Foundry, b'K'),
+            Some((Recipe::Spike, Recipe::Barrel))
+        );
+        run.known.extend([Recipe::Spike, Recipe::Barrel]);
+        assert!(facility_blueprints(&run, Stop::Foundry, b'K').is_none());
     }
 }

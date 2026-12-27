@@ -58,6 +58,8 @@ pub enum Loot {
     Find(Kind),
     /// A drawing of something that can be made.
     Drawing(Recipe),
+    /// Two shared drawings found together at a facility. The crew chooses one.
+    Blueprints(Recipe, Recipe),
     /// Something that is made already.
     Made(Recipe),
 }
@@ -103,6 +105,17 @@ pub enum RouteRule {
     Covered,
     Exposed,
     Frozen,
+    Flooded,
+}
+
+/// Deterministic state for the optional flooded station. It lives in the run so co-op world checks
+/// include the water level and power reroute.
+#[derive(Clone, Copy, Default, PartialEq, Debug)]
+pub struct FloodedState {
+    pub active: bool,
+    pub powered: bool,
+    pub level: u8,
+    pub timer: f32,
 }
 
 impl RouteRule {
@@ -112,6 +125,7 @@ impl RouteRule {
             Self::Covered => "Look for shelter in the ruins.",
             Self::Exposed => "Keep to the huts to stay warm.",
             Self::Frozen => "Travel light. Step ashore to rest the ice.",
+            Self::Flooded => "Reroute the pumps. Water rises when the power falls.",
         }
     }
 }
@@ -121,6 +135,7 @@ impl Stop {
         match self {
             Stop::Halt | Stop::Station => None,
             Stop::Lake => Some(RouteRule::Frozen),
+            Stop::Flooded => Some(RouteRule::Flooded),
             stop => Some(match stop.land() {
                 Land::Works => RouteRule::Quiet,
                 Land::Woods => RouteRule::Covered,
@@ -494,6 +509,9 @@ pub struct Run {
     /// The Observatory's repeating gust is part of the shared world state.
     pub observatory_gust: bool,
     pub observatory_gust_timer: f32,
+    /// A facility drawing waiting for the crew's shared decision.
+    pub blueprint_offer: Option<[Recipe; 2]>,
+    pub flooded: FloodedState,
     /// There is no coal, and no wood was left either when it went.
     pub is_out_of_coal: bool,
     /// That has happened before in this round.
@@ -574,6 +592,8 @@ impl Run {
             known: vec![Recipe::Nailer, Recipe::Edge, Recipe::Rivets],
             observatory_gust: false,
             observatory_gust_timer: 0.0,
+            blueprint_offer: None,
+            flooded: FloodedState::default(),
             is_out_of_coal: false,
             has_run_dry: false,
             panels_gone: 0,
@@ -1361,6 +1381,11 @@ impl Run {
             Journey::Docked(stop) | Journey::Leg { to: stop, .. } => Some(stop),
             Journey::Rolling => None,
         };
+        let offered_siding = self
+            .forks
+            .iter()
+            .find(|fork| fork.pencil)
+            .map(|fork| fork.stop);
         let mut stops: Vec<Stop> = Stop::ROUTE
             .into_iter()
             .filter(|stop| Some(*stop) != here && *stop != Stop::Station)
@@ -1390,12 +1415,13 @@ impl Run {
         }
         // A hand-drawn branch appears only after the crew has learned the rule of its matching
         // country. It is a fourth route-table row, and optional stops never enter the ordinary pool.
-        if self.forks.len() < 4 && trips >= 2 && !self.pencil_used {
+        if self.forks.len() < 4 && trips >= 2 && !self.pencil_used && here != Some(Stop::Station) {
             let mut sidings = vec![
                 Stop::Foundry,
                 Stop::Sawmill,
                 Stop::Observatory,
                 Stop::Breakwater,
+                Stop::Flooded,
             ];
             sidings.retain(|stop| {
                 !self.been.contains(stop)
@@ -1406,19 +1432,24 @@ impl Run {
                             && seen.land() == stop.land()
                     })
             });
-            if let Some(&stop) = self.rng.choice(&sidings) {
+            if let Some(stop) = offered_siding
+                .filter(|stop| sidings.contains(stop))
+                .or_else(|| self.rng.choice(&sidings).copied())
+            {
                 self.forks.push(Fork {
                     stop,
                     has_a_queue: false,
                     pencil: true,
                 });
-                self.pencil_used = true;
             }
         }
     }
 
     pub fn depart(&mut self, to: Stop) {
         self.been.push(to);
+        if to.is_siding() {
+            self.pencil_used = true;
+        }
         if matches!(self.journey, Journey::Docked(_)) {
             self.finish_trip();
         }
@@ -1513,8 +1544,17 @@ mod tests {
                 .count()
                 == 2
         );
+        let offered = pencil[0].stop;
         run.deal_forks();
-        assert!(run.forks.iter().all(|fork| !fork.pencil));
+        assert_eq!(
+            run.forks.iter().filter(|fork| fork.pencil).count(),
+            1,
+            "an offered siding stays available while the crew retries the page"
+        );
+        assert_eq!(
+            run.forks.iter().find(|fork| fork.pencil).unwrap().stop,
+            offered
+        );
     }
 
     #[test]
@@ -1596,6 +1636,19 @@ mod tests {
         run.leave(1);
         assert_eq!(run.top_level(), 1, "nobody meets more for it");
         assert_eq!(Legacy::after(&run).best_level, 6);
+    }
+
+    #[test]
+    fn a_facility_blueprint_choice_is_shared_by_the_crew() {
+        let mut run = run();
+        run.seat([Some(Skin::Miner), Some(Skin::Hiker), None, None]);
+        run.blueprint_offer = Some([Recipe::Scattergun, Recipe::Hot]);
+        run.know(Recipe::Hot);
+        assert!(run.known.contains(&Recipe::Hot));
+        assert!(
+            run.blueprint_offer.is_some(),
+            "the menu still owns the choice"
+        );
     }
 
     #[test]

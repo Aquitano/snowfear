@@ -78,15 +78,20 @@ pub fn turn_page(
     backdrop: Option<Single<Entity, With<Backdrop>>>,
 ) {
     // The others have pages of their own.
-    let is_open = menu.kind == Some(MenuKind::Routes) && *screen.get() != Screen::Over;
+    let is_open = matches!(menu.kind, Some(MenuKind::Routes | MenuKind::Blueprints))
+        && *screen.get() != Screen::Over;
     match backdrop {
         Some(backdrop) if !is_open => commands.entity(*backdrop).despawn(),
-        None if is_open => spawn_pages(&mut commands, &font, images.add(line::blank())),
+        None if is_open => {
+            let map = (menu.kind == Some(MenuKind::Routes)).then(|| images.add(line::blank()));
+            spawn_pages(&mut commands, &font, map);
+        }
         _ => {}
     }
 }
 
-fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
+fn spawn_pages(commands: &mut Commands, font: &Font, map: Option<Handle<Image>>) {
+    let has_map = map.is_some();
     let sheet = Node {
         max_width: percent(98),
         padding: UiRect::all(px(11)),
@@ -98,15 +103,17 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
                 .with_child((Line::Title, ink(font, "", INK)));
             head.spawn((Line::Note, lettering(font, "", 1.0, DIM)));
         });
-        page.spawn((
-            LineMap,
-            ImageNode::new(map),
-            Node {
-                margin: UiRect::vertical(px(3)),
-                align_self: AlignSelf::Center,
-                ..default()
-            },
-        ));
+        if let Some(map) = map {
+            page.spawn((
+                LineMap,
+                ImageNode::new(map),
+                Node {
+                    margin: UiRect::vertical(px(3)),
+                    align_self: AlignSelf::Center,
+                    ..default()
+                },
+            ));
+        }
         spawn_table(page, font);
         page.spawn((
             Line::Hint,
@@ -119,10 +126,12 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
             },
         ));
         page.spawn(apart(8.0)).with_children(|hints| {
-            hints.spawn(row(3.0)).with_children(|pick| {
-                cap(pick, font, LEFT);
-                pick.spawn(lettering(font, "go there", 1.0, DIM));
-            });
+            if has_map {
+                hints.spawn(row(3.0)).with_children(|pick| {
+                    cap(pick, font, LEFT);
+                    pick.spawn(lettering(font, "go there", 1.0, DIM));
+                });
+            }
             choice(hints, font, "ESC", "back", DIM);
         });
     });
@@ -187,7 +196,10 @@ pub fn fill_pages(
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
 ) {
     // The rows of the other pages belong to them.
-    let Some(kind) = menu.kind.filter(|kind| *kind == MenuKind::Routes) else {
+    let Some(kind) = menu
+        .kind
+        .filter(|kind| matches!(*kind, MenuKind::Routes | MenuKind::Blueprints))
+    else {
         return;
     };
     let rows = menu.rows(&run);
@@ -200,7 +212,9 @@ pub fn fill_pages(
         super::show(&mut node, visible);
     }
     for (pip, mut color) in &mut pips {
-        let riches = run.forks.get(pip.row).map(|fork| fork.stop.riches());
+        let riches = (kind == MenuKind::Routes)
+            .then(|| run.forks.get(pip.row).map(|fork| fork.stop.riches()))
+            .flatten();
         let is_there = riches.is_some_and(|riches| pip.nth < riches[pip.column]);
         color.set_if_neq(BackgroundColor(match (is_there, menu.cursor == pip.row) {
             (true, true) => ACCENT,

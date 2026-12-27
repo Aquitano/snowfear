@@ -227,6 +227,7 @@ pub struct Stranger {
     is_facility_guardian: bool,
     is_boss: bool,
     boss_resistance: f32,
+    boss_max_health: Option<f32>,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
@@ -439,7 +440,10 @@ impl Stranger {
     }
 
     pub fn health_share(&self) -> f32 {
-        (self.health / self.breed.traits().health).clamp(0.0, 1.0)
+        let max = self
+            .boss_max_health
+            .unwrap_or_else(|| self.breed.traits().health);
+        (self.health / max).clamp(0.0, 1.0)
     }
 
     pub fn set_health(&mut self, health: f32) {
@@ -579,7 +583,13 @@ impl Stranger {
 
     pub fn boss(mut self) -> Self {
         self.is_boss = true;
+        self.boss_max_health = Some(self.health);
         self
+    }
+
+    pub fn set_boss_health(&mut self, health: f32) {
+        self.health = health;
+        self.boss_max_health = Some(health);
     }
 
     pub fn is_boss(&self) -> bool {
@@ -1941,5 +1951,16 @@ mod tests {
         other.hurt(3.0, Vec2::X, true, None);
         assert!(matches!(other.mood, Mood::Reeling(left) if left > 1.0));
         assert_eq!(other.health(), Stranger::most_health(Breed::Walker) - 3.0);
+    }
+
+    #[test]
+    fn a_boss_takes_full_damage_when_its_map_rule_is_active() {
+        let mut boss = new_stranger(Breed::Brute, false).boss();
+        boss.set_boss_resistance(0.55);
+        boss.hurt(10.0, Vec2::ZERO, false, None);
+        assert_eq!(boss.health(), Stranger::most_health(Breed::Brute) - 5.5);
+        boss.set_boss_resistance(1.0);
+        boss.hurt(10.0, Vec2::ZERO, false, None);
+        assert_eq!(boss.health(), Stranger::most_health(Breed::Brute) - 15.5);
     }
 }

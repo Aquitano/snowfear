@@ -118,6 +118,7 @@ impl MenuKind {
                 Choice::Try(Try::Stop(Stop::Sawmill)),
                 Choice::Try(Try::Stop(Stop::Observatory)),
                 Choice::Try(Try::Stop(Stop::Breakwater)),
+                Choice::Try(Try::Stop(Stop::Flooded)),
                 Choice::Try(Try::Further),
                 Choice::Back,
             ],
@@ -144,6 +145,7 @@ impl MenuKind {
             MenuKind::Controls | MenuKind::Update => &[Choice::Back],
             MenuKind::Routes
             | MenuKind::Learn
+            | MenuKind::Blueprints
             | MenuKind::Pack
             | MenuKind::Build
             | MenuKind::Station(_) => &[],

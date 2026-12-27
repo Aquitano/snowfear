@@ -3858,9 +3858,14 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
         4,
         "the pencil branch joins the third way"
     );
-    assert_eq!(game.run().forks[2].stop, Stop::Station);
+    let station = game
+        .run()
+        .forks
+        .iter()
+        .position(|fork| fork.stop == Stop::Station)
+        .expect("the facility is offered");
     game.0.world_mut().resource_mut::<Menu>().open(page);
-    game.0.world_mut().resource_mut::<Menu>().cursor = 2;
+    game.0.world_mut().resource_mut::<Menu>().cursor = station;
     game.tap(KeyCode::Enter);
     let mut run = game.run();
     run.rival = Rival::new(run.legacy).resting();

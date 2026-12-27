@@ -136,6 +136,8 @@ The route table offers places nobody has been to in this round as long as there 
 | Camp 12 | A watchtower whose lamp still turns | They stand in rows and look at the tower. Its light goes round the yard in 40 s, 8 tiles from the tower, and is at the platform 5 s after arrival. Nobody stays in it: the rows open in front of it and close behind. So one walks along with it | The searchlight, in the hut on the other side of the yard, which the light passes |
 | Pit 4 | A gallery into a hill, dark at noon too | A fire basket takes one coal out of the bag and burns for 50 s. It gives light and 5 warmth a second within 2.5 tiles. The first one burns on arrival, for 60 s. The coal lies behind the third | Four heaps at the face, and the pit lamp in a chest |
 
+Each stop where shots, blows and dashes draw visitors has one crawler that hunts by ear. It sleeps until there is noise within 9 tiles: a shot, a dash close by, or a few quick blows against a heap. Then it runs to the noise and from there to each new one, and only goes for whoever is within 2.4 tiles of it. Where the last noise was it stands and breathes, slower and slower, and after 6 s without another it sleeps again on that spot. So one is loud somewhere else first, or walks away without a dash and waits. Whoever hits it is hunted by sight until the next noise. Test that one can lead it away from a heap, and that standing 3 tiles from it in silence is safe.
+
 ### What lies at one stop only
 
 | Thing | Where | What it does |
@@ -197,6 +199,7 @@ regular choices or the Nuclear facility.
 | Sawmill line | Move between tree cover and open glades | Draw the fast attacker through the trees | 3 shared scrap and 2 personal embers each |
 | Observatory line | Watch the gust warning and wait in a hut | Fight the shooter in the open while a gust blows | 3 shared scrap and 2 personal embers each |
 | Breakwater line | Carry lightly and step ashore to rest the ice | Lead the brute onto cracking ice | 3 shared scrap and 2 personal embers each |
+| Flooded station | Throw the pump switch and watch the lower concourse change | Power the pumps to clear a firing lane | 3 shared scrap, 2 personal embers each, then choose one of two shared blueprints |
 
 A boss takes full damage while its counterplay holds, and 55 % of it otherwise. The same goes for
 burning. What it wants is said once the train stands. At the Observatory a gust blows for 6 s out of
@@ -204,6 +207,17 @@ every 20, the first one 4 s after arrival. In the open it costs as much warmth a
 
 The fourth row can be declined. Test that the branch map has a reachable boss arena, a reachable
 locker, and an outward route back to the train. Retreating keeps the ordinary route available.
+
+At the flooded station the pump switch changes the water level. A powered pump opens the lower
+concourse, then the tide returns after a short interval. Break the prize locker to bring the two
+facility drawings home. Once everybody is aboard, choose one drawing. The choice is shared by the
+crew and the other drawing is gone for this round.
+
+Every hand-drawn facility has one marked cache that offers two recipes the crew does not already
+know. Foundry offers longarm, hot, spike or barrel. Sawmill offers drum, spike, scattergun or hot.
+Observatory offers organ, barrel, longarm, drum, hot or spike. Breakwater offers scattergun, hot, spike or drum.
+The Flooded station offers longarm, hot, spike or barrel. The pair is shared, and the unused drawing
+is lost when the crew chooses one.
 
 ## From the middle of a round on
 

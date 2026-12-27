@@ -316,6 +316,7 @@ pub fn show(
         };
         let look = Look::Creature {
             who: Creature::Crawler,
+            // Keep the idle breathing cycle so the hitchhiker reads as alive while it clings on.
             frame: creatures.frame(Creature::Crawler, Act::Idle, rider.since, 0.0),
             direction: direction_index(player.facing),
         };
