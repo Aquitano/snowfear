@@ -32,6 +32,34 @@ pub(super) const LABORATORY: &str = "\
 ==    w      m      b
 ==  T     d        T";
 
+/// Cells along both sides, and a corridor all around the middle, so nobody is ever caught at its end. What
+/// counts is in the middle: from the south one walks in, and the door on the far side is short and loud.
+pub(super) const WARD: &str = "\
+==  #######################
+==  #l..s#..b.#c...#..w..l#
+==  #.n..#..n.#..n.#...n..#
+==  ##.####J####.#####J####
+==  #.....................#
+==  #.....................#
+==  #....#############....#
+==  #....#s.k#...#.k.#....#
+==  #....#..n.....n..#....#
+==  #....#.....O.....#....#
+==  #....#...........J....#
+==  #....#b..#...#..K#....#
+==  #....#####...#####....#
+==  #.....................#
+==L ......................#
+==,,......................#
+==,,......................#
+==  ......................#
+==  #.....n.......n.......#
+==  ##.####J####.#####J####
+==  #....#....#....#......#
+==  #.nc.#s.n.#.nb.#..n.s.#
+==  #w..l#b...#..l.#k....c#
+==  #######################";
+
 /// The dishes stand where nobody can hide, and the hut from which they were turned is small. Whoever flew
 /// out from the pad left what did not fit.
 pub(super) const ARRAY: &str = "\

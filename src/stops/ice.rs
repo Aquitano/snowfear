@@ -61,6 +61,34 @@ pub(super) const CARAVAN: &str = "\
 == o                   o
 ==          o";
 
+/// Nothing gets at anybody from below on the floors of the huts, and everything worth taking is in them. So
+/// one runs from one to the next and gets one's breath back there.
+pub(super) const DRILL_CAMP: &str = "\
+==   a       d        a
+==        #####
+==   m    #l.b#    s
+==        #.n.#
+==        ##.##         a
+==
+== d          c    #####
+==    o            #w..#
+==                 ..n.#
+==L    m           #b.l#
+==                 #####
+==,,,,    s
+==,,,,,,,        e       d
+==,,,,               m
+==       #####
+==  X    #...#      o
+==       #.c..         s
+==       #s..#   #####
+==L      #####   #..K#
+==    m          #c..#
+==               ##.##
+==  a      w            a
+==     d       m     d
+==  b      o        c";
+
 /// The biggest room of all, with rock in it that stands far enough apart to run around. The locker is where
 /// the last ones have left it, on a sheet of their floor.
 pub(super) const CREVASSE: &str = "\
