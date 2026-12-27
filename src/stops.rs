@@ -1832,6 +1832,13 @@ fn facility_blueprints(run: &Run, stop: Stop, symbol: u8) -> Option<(Recipe, Rec
             Recipe::Spike,
         ],
         (Stop::Breakwater, b'P') => &[Recipe::Scattergun, Recipe::Hot, Recipe::Spike, Recipe::Drum],
+        (Stop::Skyline, b'K') => &[
+            Recipe::Scattergun,
+            Recipe::Longarm,
+            Recipe::Barrel,
+            Recipe::Drum,
+        ],
+        (Stop::Crevasse, b'K') => &[Recipe::Organ, Recipe::Spike, Recipe::Longarm, Recipe::Hot],
         (Stop::Vault, b'K') => &[Recipe::Organ, Recipe::Hot, Recipe::Drum, Recipe::Barrel],
         (Stop::Flooded, b'Q') => &[Recipe::Longarm, Recipe::Hot, Recipe::Spike, Recipe::Barrel],
         _ => return None,
@@ -2667,6 +2674,8 @@ mod tests {
             (Stop::Sawmill, b'K'),
             (Stop::Observatory, b'K'),
             (Stop::Breakwater, b'P'),
+            (Stop::Skyline, b'K'),
+            (Stop::Crevasse, b'K'),
             (Stop::Vault, b'K'),
         ] {
             assert!(
