@@ -52,6 +52,8 @@ pub struct Player {
     pub dash: Option<Dash>,
     /// Seconds until the next dash.
     pub rests: f32,
+    /// Direction at the instant Space went down near the end of recovery.
+    pub queued_dash: Option<Vec2>,
     /// On the way from one train to the other.
     pub leap: Option<Leap>,
     /// The hands have done something in this step already.
@@ -93,6 +95,7 @@ impl Default for Player {
             shove: Vec2::ZERO,
             dash: None,
             rests: 0.0,
+            queued_dash: None,
             leap: None,
             busy: false,
             is_breaking: false,
@@ -113,6 +116,11 @@ impl Player {
         self.dash.is_some()
     }
 
+    /// At the open side an early jump must not turn into a dodge.
+    pub fn can_queue_dash(&self, run: &Run, at: Vec2) -> bool {
+        self.rests <= DASH_BUFFER && leap_from(run, self.aboard, at).is_none()
+    }
+
     /// `Target::work` with the hands stretched out to it.
     pub fn work(&mut self, target: &mut Target, is_at_it: bool, dt: f32, seconds: f32) -> bool {
         if is_at_it {
@@ -126,7 +134,9 @@ const OWN_LIGHT: f32 = 0.42;
 const OWN_RADIUS: f32 = 104.0;
 const DASH_SECONDS: f32 = 0.17;
 const DASH_SPEED: f32 = 13.0;
-const DASH_RESTS: f32 = 0.75;
+pub const DASH_RESTS: f32 = 0.75;
+/// How early a tap for the next dodge can come, in seconds of game time.
+pub const DASH_BUFFER: f32 = 0.1;
 const LEAP_SECONDS: f32 = 0.42;
 /// How much of a blow gets through the padded coat.
 const COAT_TAKES: f32 = 0.8;
@@ -267,12 +277,15 @@ pub fn walk(
         }
         return;
     }
-    let jumps = controls.of(Button::Dash).just && player.dazed == 0.0 && !menu.is_open();
-    // Nobody jumps with the core, but it goes through the door.
-    let dashes = jumps && player.rests == 0.0 && !run.carries_the_core();
-    let is_hunted = strangers.iter().any(|(other, _)| other.is_hunting());
-    let crossing = player.crossing(&run, &ground, &controls, pos.tile, is_hunted);
-    if jumps && let Some(crossing) = crossing {
+    let free = player.dazed == 0.0 && !menu.is_open() && !player.is_resting;
+    let jumps = free && controls.of(Button::Dash).just;
+    if !free || run.carries_the_core() || jumps {
+        player.queued_dash = None;
+    }
+    // Only a fresh press can take the door or jump between trains.
+    let is_hunted = jumps && strangers.iter().any(|(other, _)| other.is_hunting());
+    if jumps && let Some(crossing) = player.crossing(&run, &ground, &controls, pos.tile, is_hunted)
+    {
         let home = !player.aboard;
         match crossing {
             Crossing::Leap(to) => {
@@ -290,13 +303,20 @@ pub fn walk(
         }
         return;
     }
-    if dashes {
-        let farther = if run.has(Perk::Slip) { 1.45 } else { 1.0 };
-        let way = if direction == Vec2::ZERO {
+    if jumps
+        && !run.carries_the_core()
+        && (player.rests == 0.0 || player.can_queue_dash(&run, pos.tile))
+    {
+        player.queued_dash = Some(if direction == Vec2::ZERO {
             player.facing
         } else {
             direction
-        };
+        });
+    }
+    if player.rests == 0.0
+        && let Some(way) = player.queued_dash.take()
+    {
+        let farther = if run.has(Perk::Slip) { 1.45 } else { 1.0 };
         player.dash = Some(Dash {
             way,
             left: DASH_SECONDS * farther,

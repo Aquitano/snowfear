@@ -681,6 +681,88 @@ fn the_whistle_wakes_only_those_near_the_train() {
     }
 }
 
+fn recovering_from_a_dodge(seconds_left: f32) -> Game {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    game.put(Vec2::new(7.5, 7.5), 0.0, false);
+    game.keys().press(KeyCode::KeyD);
+    game.tap(KeyCode::Space);
+    game.keys().release(KeyCode::KeyD);
+    game.wait_until(1.0, |game| game.player().rests <= seconds_left);
+    assert!(game.player().rests > 0.0);
+    game
+}
+
+#[test]
+fn a_second_dodge_can_be_tapped_just_before_the_first_recovers() {
+    let mut game = recovering_from_a_dodge(0.1);
+    game.keys().press(KeyCode::KeyA);
+    game.keys().press(KeyCode::Space);
+    game.frame();
+    game.keys().release(KeyCode::KeyA);
+    game.keys().release(KeyCode::Space);
+
+    // The feet have turned again by the time the dodge starts.
+    game.keys().press(KeyCode::KeyD);
+    game.wait_until(0.2, |game| {
+        assert!(!game.player().is_dashing());
+        game.player().rests <= FRAME
+    });
+    game.frame();
+    let dash = game.player().dash.expect("the tap should still count");
+    assert_eq!(dash.way, screen_to_tile_direction(Vec2::NEG_X));
+    game.wait(0.9);
+    assert_eq!(game.player().rests, 0.0);
+}
+
+#[test]
+fn holding_space_too_early_does_not_repeat_a_dodge() {
+    let mut game = recovering_from_a_dodge(0.15);
+    game.hold(KeyCode::Space, 0.3);
+    assert_eq!(game.player().rests, 0.0);
+}
+
+#[test]
+fn pausing_forgets_the_next_dodge() {
+    let mut game = recovering_from_a_dodge(0.1);
+    game.tap(KeyCode::Space);
+    assert!(game.player().queued_dash.is_some());
+    game.tap(KeyCode::Escape);
+    assert_eq!(game.open_page(), Some(MenuKind::Pause));
+    game.tap(KeyCode::Escape);
+    game.wait(0.2);
+    assert_eq!(game.player().rests, 0.0);
+}
+
+#[test]
+fn a_fresh_press_at_the_door_replaces_a_queued_dodge() {
+    let mut game = recovering_from_a_dodge(0.1);
+    game.tap(KeyCode::Space);
+    assert!(game.player().queued_dash.is_some());
+    game.put(Vec2::new(TRAIN_WIDTH + 0.7, 7.5), 0.0, false);
+    game.tap(KeyCode::Space);
+    assert!(game.player().aboard);
+    game.wait(0.2);
+    assert_eq!(game.player().rests, 0.0);
+}
+
+#[test]
+fn an_early_jump_between_trains_does_not_queue_a_dodge() {
+    let mut game = Game::later_on();
+    game.meet();
+    game.put(Vec2::new(1.5, 7.5), FLOOR, true);
+    game.tap(KeyCode::Space);
+    game.wait_until(1.0, |game| game.player().rests <= 0.1);
+    assert!(game.player().rests > 0.0);
+    game.put(Vec2::new(3.5, 7.5), FLOOR, true);
+    game.tap(KeyCode::Space);
+    game.wait(0.2);
+    assert_eq!(game.player().rests, 0.0);
+    assert!(game.player().leap.is_none());
+    game.tap(KeyCode::Space);
+    assert!(game.player().leap.is_some());
+}
+
 #[test]
 fn a_dodge_beside_the_door_stays_a_dodge() {
     let mut game = Game::at_the_halt();

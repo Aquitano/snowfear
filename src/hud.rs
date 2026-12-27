@@ -3,6 +3,7 @@
 pub mod cards;
 pub mod course;
 pub mod craft;
+pub mod dash;
 pub mod down;
 pub mod enamel;
 pub mod friend;
@@ -530,6 +531,7 @@ pub fn spawn_hud(
                 }),
             ));
             toil::spawn_toil(hud);
+            dash::spawn_recovery(hud, &mut images);
             spawn_top(hud, font, pieces, [strip, chase], |left| {
                 spawn_fire(left, font, hearth);
                 spawn_stores(left, font, stores);
