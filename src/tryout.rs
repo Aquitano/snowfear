@@ -57,6 +57,7 @@ pub enum Try {
     Night,
     ChangeLight,
     Photograph,
+    SideStreet,
     FieldTools,
     Cold,
     Fall,
@@ -97,6 +98,7 @@ impl Try {
             Try::Night => "Night falls",
             Try::ChangeLight => "Change the light",
             Try::Photograph => "Hide the instruments",
+            Try::SideStreet => "Visit a side street",
             Try::FieldTools => "Field tools",
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
@@ -171,6 +173,7 @@ pub struct Tries {
     pub photograph: bool,
     /// Until the tester leaves this spot or works the lever, the guards wait.
     pub overview: Option<Vec2>,
+    street: usize,
     light: usize,
     landing: Option<Stop>,
     foes: usize,
@@ -225,6 +228,8 @@ pub fn visit(run: &mut Run, stop: Stop) {
     run.tries.is_used = true;
     run.tries.is_unhurt = true;
     run.tries.touring = true;
+    run.tries.street = 0;
+    run.me.flares = run.me.flares.max(3);
     run.tries.overview = None;
     run.tries.landing = (stop != Stop::Station).then_some(stop);
     // Nothing from an unfinished extraction should follow a test jump,
@@ -273,6 +278,10 @@ pub fn take_key(
         }
         if keys.just_pressed(KeyCode::KeyK) && run.is_docked() {
             tries.write(Try::FieldTools);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyJ) && run.is_docked() {
+            tries.write(Try::SideStreet);
             return;
         }
         if keys.just_pressed(KeyCode::KeyO) {
@@ -606,6 +615,34 @@ pub fn try_out(
                     run.kit.unlock(preferred, who);
                     run.expedition.field = default();
                     say.write(Say::new("C   Use    X   Swap    G   Guide"));
+                }
+            }
+            Try::SideStreet => {
+                if let Journey::Docked(stop) = run.journey
+                    && player.tram.is_none()
+                    && player.placing.is_none()
+                    && let Some(control) = districts::point(stop, b'!')
+                {
+                    let streets = districts::side_streets(stop);
+                    let n = run.tries.street;
+                    let site = streets.get(n);
+                    let there = site.copied().unwrap_or(control);
+                    let step = if site.is_some() { 3. } else { 1. };
+                    if let Some(here) = [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+                        .into_iter()
+                        .map(|dir| there + dir * step)
+                        .find(|at| ground.is_open(at.floor().as_ivec2(), false))
+                    {
+                        run.tries.street = (n + 1) % (streets.len() + 1);
+                        run.tries.overview = Some(here);
+                        run.me.is_out = true;
+                        player.aboard = false;
+                        player.dash = None;
+                        player.shove = Vec2::ZERO;
+                        player.queued_dash = None;
+                        player.facing = (there - here).normalize_or_zero();
+                        *pos = Pos::at(here, 0.);
+                    }
                 }
             }
             Try::Photograph => run.tries.photograph = !run.tries.photograph,

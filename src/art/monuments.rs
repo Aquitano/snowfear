@@ -7,6 +7,7 @@ mod city;
 mod grove;
 mod ice;
 mod institute;
+mod shelters;
 mod street;
 pub use street::Street;
 mod works;
@@ -52,6 +53,7 @@ pub fn ink(land: Land) -> Ramp {
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     street::include(models);
+    shelters::include(models);
     for stop in Stop::ALL {
         let building = match stop {
             Stop::Halt => kiln(),

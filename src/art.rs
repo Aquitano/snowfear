@@ -253,6 +253,7 @@ pub enum Look {
     Planet(u8),
     Rotor(Stop, u8),
     Outpost(Land),
+    Shelter(stops::districts::Shelter, bool),
     FieldTool(Land),
     Street(monuments::Street),
     BrokenPost,

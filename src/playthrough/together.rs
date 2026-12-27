@@ -3069,3 +3069,43 @@ fn two_computers_agree_on_what_the_city_hears() {
         assert!(random.compared(2) > 100);
     }
 }
+
+#[test]
+fn flares_on_opposite_sides_of_the_forge_leave_one_ember() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.);
+        run.tries.is_unhurt = true;
+        run.for_each(|run| {
+            run.me.lessons = 0;
+            run.me.flares = 2;
+        });
+        run.journey = Journey::leg(Stop::Halt, 6.);
+    });
+    pair.wait(8.);
+    pair.clear_the_deck();
+    let total = |run: &Run| run.people().map(|p| p.embers).sum::<u32>();
+    let before = total(pair.run(0));
+    let at = crate::stops::districts::side_streets(Stop::Halt)[0];
+    pair.put(0, at - 2. * Vec2::Y, 0., false);
+    pair.put(1, at + 2. * Vec2::Y, 0., false);
+    pair.on_all(|world| {
+        world.insert_resource(Cursor::at(project(at, 0.)));
+    });
+    pair.wait(0.3);
+    for who in 0..2 {
+        pair.keys(who).press(KeyCode::KeyF);
+    }
+    pair.wait(0.15);
+    pair.release_everything();
+    pair.wait(1.);
+    for who in 0..2 {
+        let run = pair.run(who);
+        assert_eq!(total(run), before + 1);
+        let person = run.person(who).unwrap();
+        assert_eq!(person.flares, 1);
+        assert_eq!(person.embers, pair.run(1 - who).person(who).unwrap().embers);
+    }
+}

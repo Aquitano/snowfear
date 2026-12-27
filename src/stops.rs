@@ -2238,6 +2238,12 @@ pub fn spawn_stop(
                     }
                 }
             }
+            b'*' if let Some(shelter) = districts::shelter(stop, cell) => {
+                let entity = put(Look::Shelter(shelter, false));
+                commands
+                    .entity(entity)
+                    .insert(crate::expedition::shelters::frozen(shelter));
+            }
             b'&' | b'*' => {
                 let spire = symbol == b'&';
                 let land = stop.land();
@@ -2856,6 +2862,19 @@ mod tests {
                     && (cell.x < 2 || cell.x >= map.original.x || cell.y >= map.original.y)
             };
             let reached: HashSet<_> = within_reach(IVec2::new(0, 12), open).into_iter().collect();
+            let streets = districts::side_streets(stop);
+            assert_eq!(streets.len(), 2, "{stop:?}");
+            for center in streets {
+                let at = center.floor().as_ivec2() - MAP_CORNER;
+                let faces = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
+                assert!(
+                    faces
+                        .into_iter()
+                        .any(|side| reached.contains(&(at + side * 2))
+                            && reached.contains(&(at + side * 3))),
+                    "No clear throw at {stop:?} {center}"
+                );
+            }
             for point in b"&!?" {
                 assert_eq!(
                     map.cells().filter(|(_, s)| s == point).count(),

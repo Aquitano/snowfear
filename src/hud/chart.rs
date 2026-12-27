@@ -38,6 +38,8 @@ pub struct Note;
 #[derive(Component)]
 pub struct Key;
 #[derive(Component)]
+pub struct Legend(Mark);
+#[derive(Component)]
 pub enum ToolLabel {
     Short,
     Guide,
@@ -114,14 +116,17 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         (Mark::Target, "Goal"),
                         (Mark::Option, "Extra"),
                         (Mark::Door, "Shut"),
+                        (Mark::Fire, "Heat"),
                     ] {
-                        legend.spawn(row(2.)).with_children(|pair| {
-                            let glyph = super::enamel::draw(UVec2::splat(9), |at| {
-                                (symbol.pixel(at - 4, false).unwrap_or(PAPER), 255)
+                        legend
+                            .spawn((Legend(symbol), row(2.)))
+                            .with_children(|pair| {
+                                let glyph = super::enamel::draw(UVec2::splat(9), |at| {
+                                    (symbol.pixel(at - 4, false).unwrap_or(PAPER), 255)
+                                });
+                                pair.spawn(ImageNode::new(images.add(glyph)));
+                                pair.spawn(lettering(font, text, 1., TEXT));
                             });
-                            pair.spawn(ImageNode::new(images.add(glyph)));
-                            pair.spawn(lettering(font, text, 1., TEXT));
-                        });
                     }
                 });
                 page.spawn((Note, lettering(font, "", 1., ACCENT)));
@@ -138,6 +143,7 @@ enum Mark {
     Target,
     Option,
     Door,
+    Fire,
 }
 
 impl Mark {
@@ -156,6 +162,21 @@ impl Mark {
                 HELP,
             ),
             Self::Door => (edge < 3, edge < 2, SHUT),
+            Self::Fire => {
+                let width = match offset.y {
+                    -3 => 0,
+                    -2 | -1 => 1,
+                    0..=2 => 2,
+                    3 => 1,
+                    _ => -1,
+                };
+                let flame = width >= v.x && (pulse || width == v.x || offset.y == 3);
+                (
+                    edge < 4 || (v.y == 4 && v.x < 2),
+                    flame,
+                    if pulse { 0xffdc83 } else { 0xff8a66 },
+                )
+            }
         };
         light.then_some(if fill { colour } else { PAPER })
     }
@@ -386,7 +407,11 @@ pub fn update(
     own: Res<Own>,
     ground: Res<Ground>,
     devices: Query<(&Action, &Pos)>,
-    foes: Query<(&crate::strangers::Stranger, &Pos)>,
+    (foes, sites): (
+        Query<(&crate::strangers::Stranger, &Pos)>,
+        Query<(&crate::expedition::shelters::Burner, &Pos)>,
+    ),
+    mut symbols: Query<(&Legend, &mut Node), (Without<Key>, Without<Survey>)>,
     mut sheet: Single<&mut Node, With<Survey>>,
     mut hint: Single<&mut Node, (With<Key>, Without<Survey>)>,
     mut title: Single<&mut Text, With<Title>>,
@@ -430,9 +455,22 @@ pub fn update(
     title.set_if_neq(Text::new(name.to_uppercase()));
     note.set_if_neq(Text::new(caption(stop, &run)));
 
+    for (symbol, mut node) in &mut symbols {
+        show(
+            &mut node,
+            match symbol.0 {
+                Mark::Door => stop == Stop::Station,
+                Mark::Fire => !sites.is_empty(),
+                _ => true,
+            },
+        );
+    }
     let mut plan = Plan::new(stop);
     plan.draw(&ground, stop, run.cars_open);
     let cell = |tile: Vec2| tile.floor().as_ivec2();
+    for (site, pos) in &sites {
+        plan.mark(cell(pos.tile), Mark::Fire, site.lit);
+    }
     for (action, pos) in &devices {
         if let Some(mark) = symbol(*action, &run) {
             plan.mark(cell(pos.tile), mark, false);

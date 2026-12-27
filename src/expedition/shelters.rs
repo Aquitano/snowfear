@@ -1,0 +1,209 @@
+//! A flare that lands against the iron striker will start the burner. Spend
+//! a scarce defence for a lasting stretch of warmth on the walk back.
+use bevy::{prelude::*, sprite::Anchor};
+
+use crate::{
+    art::{Art, Look},
+    cold::Warms,
+    controls::Button,
+    effects::{Cloud, Particle, Say, flash, spray},
+    flare::BurningFlare,
+    ground::Ground,
+    interact::Prompt,
+    iso::{Layer, Nudge, Pos, by_place},
+    lamps::Soft,
+    loot::lay_down,
+    own::Own,
+    run::{Loot, Run},
+    sound::{Cue, CueAt},
+    stops::{AtStop, districts::Shelter},
+    view::Glow,
+};
+
+#[derive(Component)]
+pub struct Burner {
+    pub kind: Shelter,
+    pub lit: bool,
+}
+
+impl Shelter {
+    fn detail(self) -> (&'static str, &'static str) {
+        use Shelter::*;
+        match self {
+            Forge => (
+                "Light the forge",
+                "Three shoes. The fourth is on the anvil.",
+            ),
+            Lathe => ("Heat the lathe", "A tiny brass wheel, still in the chuck."),
+            ColdRoom => ("Defrost the larder", "Every sack has a family name."),
+            Shunter => ("Fire the shunter", "The driver's gloves are on the brake."),
+            Kiln => (
+                "Fire the charcoal kiln",
+                "The last logs came from a fruit tree.",
+            ),
+            Apiary => ("Warm the hives", "A low hum. The bees made it."),
+            TeaHouse => ("Warm the tea room", "Two cups. One still has a sugar cube."),
+            Kitchen => ("Light the field stove", "The soup smells of dill."),
+            Kiosk => (
+                "Thaw the newsstand",
+                "Last edition. The bridge was still open.",
+            ),
+            Baths => ("Heat the spring", "Under the steam, a pair of white tiles."),
+            Incubator => ("Thaw the cuttings", "A third leaf opens under the lamp."),
+        }
+    }
+}
+
+const WARM: Vec3 = Vec3::new(1., 0.53, 0.18);
+
+pub fn frozen(kind: Shelter) -> impl Bundle {
+    (
+        Burner { kind, lit: false },
+        Soft,
+        Glow::new(Vec3::new(0.73, 0.8, 1.), 88., 0.48).halo(30., 0.2, 20.),
+    )
+}
+
+/// Nearest cell of the blocked three by three foundation. Allow a flare
+/// to bounce off any face, including a corner, without lighting through a wall.
+fn close(ground: &Ground, from: Vec2, center: Vec2, reach: f32) -> bool {
+    let edge = center + (from - center).clamp(Vec2::splat(-1.), Vec2::ONE);
+    from.distance_squared(edge) < reach * reach && !ground.is_covered(from, edge)
+}
+
+pub fn prompt(
+    run: &Run,
+    own: &Own,
+    ground: &Ground,
+    sites: &Query<(&Burner, &Pos)>,
+) -> Option<Prompt> {
+    if own.player.aboard
+        || own.player.tram.is_some()
+        || own.player.dazed > 0.
+        || super::district(run).is_none()
+    {
+        return None;
+    }
+    let (burner, _) = sites
+        .iter()
+        .find(|(b, at)| !b.lit && close(ground, own.tile, at.tile, 5.2))?;
+    let person = run.person(own.player.who)?;
+    if person.fallen.is_some() {
+        return None;
+    }
+    Some(if person.flares == 0 {
+        Prompt::refused(Button::Flare, "A flare would light it")
+    } else {
+        Prompt::press(
+            Button::Flare,
+            format!("{} with a flare", burner.kind.detail().0),
+        )
+    })
+}
+
+/// The burner owns the state. If two flares land together, use the same
+/// one on every machine to place the single ember.
+pub fn thaw(
+    mut commands: Commands,
+    run: Res<Run>,
+    art: Res<Art>,
+    ground: Res<Ground>,
+    flares: Query<&Pos, (With<BurningFlare>, With<AtStop>)>,
+    mut sites: Query<(Entity, &mut Burner, &Pos)>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<CueAt>,
+) {
+    if super::district(&run).is_none() || flares.is_empty() {
+        return;
+    }
+    let mut found = Vec::new();
+    for (entity, burner, at) in &sites {
+        if !burner.lit
+            && let Some(flare) = flares
+                .iter()
+                .filter(|f| close(&ground, f.tile, at.tile, 1.65))
+                .min_by(|a, b| by_place(a, b))
+        {
+            found.push((entity, *at, flare.tile));
+        }
+    }
+    found.sort_by(|a, b| by_place(&a.1, &b.1));
+    for (entity, at, tile) in found {
+        let (_, mut burner, _) = sites.get_mut(entity).unwrap();
+        burner.lit = true;
+        commands.entity(entity).insert((
+            Warms {
+                reach: 3.9,
+                per_second: 2.6,
+            },
+            Glow::new(WARM, 148., 1.85)
+                .flickers(0.1)
+                .halo(56., 0.65, 24.),
+        ));
+        lay_down(&mut commands, &art, Loot::Ember, tile);
+        cues.write(Cue::LampsCatch.at(tile));
+        say.write(Say::new(burner.kind.detail().1));
+        flash(&mut commands, at, WARM, 117., 1.1, 0.46);
+        spray(
+            &mut commands,
+            &art,
+            Pos::at(tile, 18.),
+            Layer::NearSide,
+            Color::srgb(0.69, 0.87, 1.),
+            12,
+        );
+    }
+}
+
+pub fn show(
+    mut commands: Commands,
+    art: Res<Art>,
+    time: Res<Time>,
+    mut next: Local<f32>,
+    mut sites: Query<(&Burner, &Pos, &mut Sprite, &mut Anchor)>,
+) {
+    *next -= time.delta_secs();
+    let smoke = *next <= 0.;
+    if smoke {
+        *next = 0.29;
+    }
+    for (burner, at, mut sprite, mut anchor) in &mut sites {
+        if !burner.lit {
+            continue;
+        }
+        let hot = Look::Shelter(burner.kind, true);
+        if sprite.image != art.image(hot) {
+            let colour = sprite.color;
+            art.repaint(hot, colour, &mut sprite, &mut anchor);
+        }
+        if !smoke {
+            continue;
+        }
+        let [x, y, z] = burner.kind.stack();
+        let phase = time.elapsed_secs() * 3.2 + at.tile.x;
+        let (mut puff, origin) =
+            art.sprite(Look::Puff(((time.elapsed_secs() * 3.5) as usize % 3) as u8));
+        puff.color = Color::srgb(0.8, 0.86, 0.92);
+        commands.spawn((
+            crate::InRun,
+            AtStop,
+            puff,
+            origin,
+            Pos::at(at.tile + Vec2::new(x, y) / 16., z),
+            Layer::NearSide,
+            Nudge(6.),
+            Particle {
+                drift: Vec2::new(-0.3 + phase.sin() * 0.13, 0.42),
+                rise: 17.,
+                gravity: 2.,
+                left: 1.75,
+            },
+            Cloud {
+                seconds: 1.75,
+                from: Vec2::new(5., 3.),
+                to: Vec2::new(21., 15.),
+                alpha: 0.32,
+            },
+        ));
+    }
+}

@@ -440,6 +440,7 @@ fn lay_out_steps(app: &mut App) {
                     (visitors::come, visitors::tread).chain(),
                     (
                         expedition::live,
+                        expedition::shelters::thaw,
                         expedition::kit::live,
                         expedition::watch::wake,
                         expedition::watch::defend,
@@ -520,6 +521,7 @@ fn lay_out_steps(app: &mut App) {
                     expedition::indicators,
                     expedition::kit::show,
                     expedition::lights::show,
+                    expedition::shelters::show,
                     bosses::signals::show,
                 )
                     .chain(),

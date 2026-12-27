@@ -27,36 +27,80 @@ pub fn colour(land: Land) -> Vec3 {
 // The rest of the alphabet is the one beside the map of Halt 14.
 struct Plan {
     square: &'static str,
-    near: &'static str,
-    far: &'static str,
+    near: Shelter,
+    far: Shelter,
     name: &'static str,
 }
 
+/// Two places to stop in the streets off the service line. The building and
+/// its approaches belong together, including when a street appears in a new land.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Shelter {
+    Forge,
+    Lathe,
+    ColdRoom,
+    Shunter,
+    Kiln,
+    Apiary,
+    TeaHouse,
+    Kitchen,
+    Kiosk,
+    Baths,
+    Incubator,
+}
+
+impl Shelter {
+    const fn street(self) -> &'static str {
+        match self {
+            Self::Forge => COAL_YARD,
+            Self::Lathe => MACHINE_SHOP,
+            Self::ColdRoom => WAREHOUSE,
+            Self::Shunter => DEPOT,
+            Self::Kiln => LOGS,
+            Self::Apiary => ORCHARD,
+            Self::TeaHouse => LODGE,
+            Self::Kitchen => TRENCH,
+            Self::Kiosk => ARCADE,
+            Self::Baths => LOCH,
+            Self::Incubator => CLEAN_ROOM,
+        }
+    }
+}
+
+pub fn shelter(stop: Stop, cell: IVec2) -> Option<Shelter> {
+    if cell.y < LINE as i32 + 3 {
+        return None;
+    }
+    let p = plan(stop)?;
+    Some(if cell.x < 3 + 18 { p.near } else { p.far })
+}
+
 const fn plan(stop: Stop) -> Option<Plan> {
+    use Shelter::*;
     use Stop::*;
     use squares::*;
     let (square, near, far, name) = match stop {
-        Halt => (FURNACES, COAL_YARD, MACHINE_SHOP, "The red kiln"),
-        ColdStore => (THAWING, WAREHOUSE, COAL_YARD, "The thawing plant"),
-        Yard => (ROLLING, MACHINE_SHOP, DEPOT, "The rolling mill"),
-        Pit => (HEADFRAME, COAL_YARD, TRENCH, "The smelting pit"),
-        Signals => (SWITCHES, DEPOT, WAREHOUSE, "The signal works"),
-        Timber => (WOODMILL, LOGS, LODGE, "The frozen mill"),
-        Village => (GROVE, LODGE, ORCHARD, "The sapworks"),
-        Glasshouse => (NURSERY, ORCHARD, LOGS, "The grafting beds"),
-        Lake => (FERRY, LOCH, LODGE, "The beached ferry"),
-        Post => (MOORINGS, TRENCH, DEPOT, "The mooring field"),
-        Express => (AIRSTRIP, DEPOT, WAREHOUSE, "Last air mail"),
-        Camp => (AERODROME, WAREHOUSE, TRENCH, "The polar airlift"),
-        Boulevard => (CINEMA, ARCADE, DEPOT, "The Lux cinema"),
-        TowerBlock => (EXCHANGE, WAREHOUSE, ARCADE, "The terminal market"),
-        Parking => (TERMINUS, DEPOT, MACHINE_SHOP, "The high station"),
-        IceShelf => (GRAVEYARD, LOCH, TRENCH, "The ivory shelf"),
-        Caravan => (RIBS, TRENCH, LOCH, "The whale road"),
-        DrillCamp => (DIG, MACHINE_SHOP, LOCH, "The blue dig"),
-        Laboratory => (ORRERY, CLEAN_ROOM, MACHINE_SHOP, "The midnight sun"),
-        Array => (RECEIVER, DEPOT, CLEAN_ROOM, "The polar lens"),
-        Ward => (SLEEP, CLEAN_ROOM, WAREHOUSE, "The sleep engine"),
+        Halt => (FURNACES, Forge, Lathe, "The red kiln"),
+        ColdStore => (THAWING, ColdRoom, Forge, "The thawing plant"),
+        Yard => (ROLLING, Lathe, Shunter, "The rolling mill"),
+        Pit => (HEADFRAME, Forge, Kitchen, "The smelting pit"),
+        Signals => (SWITCHES, Shunter, ColdRoom, "The signal works"),
+        Timber => (WOODMILL, Kiln, TeaHouse, "The frozen mill"),
+        Village => (GROVE, TeaHouse, Apiary, "The sapworks"),
+        Glasshouse => (NURSERY, Apiary, Kiln, "The grafting beds"),
+        Lake => (FERRY, Baths, TeaHouse, "The beached ferry"),
+        Post => (MOORINGS, Kitchen, Shunter, "The mooring field"),
+        Express => (AIRSTRIP, Shunter, ColdRoom, "Last air mail"),
+        Camp => (AERODROME, ColdRoom, Kitchen, "The polar airlift"),
+        Boulevard => (CINEMA, Kiosk, Shunter, "The Lux cinema"),
+        TowerBlock => (EXCHANGE, ColdRoom, Kiosk, "The terminal market"),
+        Parking => (TERMINUS, Shunter, Lathe, "The high station"),
+        IceShelf => (GRAVEYARD, Baths, Kitchen, "The ivory shelf"),
+        Caravan => (RIBS, Kitchen, Baths, "The whale road"),
+        DrillCamp => (DIG, Lathe, Baths, "The blue dig"),
+        Laboratory => (ORRERY, Incubator, Lathe, "The midnight sun"),
+        Array => (RECEIVER, Shunter, Incubator, "The polar lens"),
+        Ward => (SLEEP, Incubator, ColdRoom, "The sleep engine"),
         _ => return None,
     };
     Some(Plan {
@@ -77,6 +121,17 @@ pub fn point(stop: Stop, symbol: u8) -> Option<Vec2> {
     map.cells()
         .find(|(_, s)| *s == symbol)
         .map(|(at, _)| (MAP_CORNER + at).as_vec2() + 0.5)
+}
+
+/// Locate the two burners, from the platform towards the far side.
+pub fn side_streets(stop: Stop) -> Vec<Vec2> {
+    let mut places: Vec<_> = Map::of(stop)
+        .cells()
+        .filter(|(cell, s)| *s == b'*' && shelter(stop, *cell).is_some())
+        .map(|(at, _)| (MAP_CORNER + at).as_vec2() + 0.5)
+        .collect();
+    places.sort_by(|a, b| a.x.total_cmp(&b.x));
+    places
 }
 
 pub fn marked(stop: Stop, tile: Vec2) -> bool {
@@ -243,8 +298,8 @@ pub(super) fn extend(stop: Stop, rows: &mut Vec<Vec<u8>>) {
         }
     };
     stamp(plan.square, join + 1, 0, SIDE);
-    stamp(plan.near, 3, 30, 18);
-    stamp(plan.far, join + 3, 30, 21);
+    stamp(plan.near.street(), 3, 30, 18);
+    stamp(plan.far.street(), join + 3, 30, 21);
     // A short row of customs bays in the extra space below the wider maps.
     if join >= 25 {
         for x in (22..join - 1).step_by(3) {

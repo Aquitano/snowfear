@@ -403,3 +403,39 @@ fn the_beacon_is_single_use_and_only_works_ashore() {
     game.tap(KeyCode::KeyC);
     assert_eq!(game.run().expedition.field.active(0), None);
 }
+
+#[test]
+fn the_two_workshops_warm_up_when_a_flare_hits_either_side() {
+    use crate::{cold::Warms, expedition::shelters::Burner, stops::districts::side_streets};
+    let mut game = visit(KeyCode::Digit5, Stop::Halt);
+    let initial = game.run().me.embers;
+    let sites = side_streets(Stop::Halt);
+    assert_eq!(sites.len(), 2);
+    for (i, &here) in sites.iter().enumerate() {
+        game.tap(KeyCode::KeyJ);
+        assert!(game.place().distance(here) <= 3.1);
+        let side = if i == 0 { Vec2::Y } else { Vec2::NEG_Y };
+        game.put(here + side * 2., 0., false);
+        game.aim(here);
+        game.tap(KeyCode::KeyF);
+        game.wait(0.8);
+        let world = game.0.world_mut();
+        let mut fires = world.query::<(&Burner, &Pos, Option<&Warms>)>();
+        let (burner, _, warm) = fires
+            .iter(world)
+            .find(|(_, at, _)| at.tile == here)
+            .unwrap();
+        assert!(burner.lit, "{:?}", burner.kind);
+        assert!(warm.is_some());
+        assert_eq!(game.run().me.embers, initial + i as u32 + 1);
+    }
+    game.tap(KeyCode::KeyF);
+    game.wait(0.8);
+    assert_eq!(game.run().me.embers, initial + 2);
+    game.wait(crate::flare::BURNS_FOR + 0.2);
+    let world = game.0.world_mut();
+    let mut fires = world.query_filtered::<&Burner, With<Warms>>();
+    assert_eq!(fires.iter(world).count(), 2);
+    game.tap(KeyCode::KeyJ);
+    assert!(game.place().distance(point(Stop::Halt, b'!').unwrap()) < 1.2);
+}
