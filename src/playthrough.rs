@@ -1096,6 +1096,8 @@ fn whoever_stays_too_long_drives_the_next_train() {
     assert_eq!(game.run().legacy.skin, Some(skin));
     game.wait(1.5);
     game.tap(KeyCode::Enter);
+    game.wait_until(12.0, |game| game.open_page() == Some(MenuKind::Lands));
+    game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     assert_eq!(game.run().driver, skin);
 }
@@ -1128,7 +1130,10 @@ fn whoever_has_played_before_chooses_the_land_in_which_it_begins() {
     assert_eq!(game.screen(), Screen::Title);
     game.tap(KeyCode::Escape);
     assert_eq!(game.open_page(), Some(MenuKind::Title));
+    // The row on the title leads there too, for whoever has not played yet.
+    game.run().legacy.rounds = 0;
     game.tap(KeyCode::Enter);
+    assert_eq!(game.open_page(), Some(MenuKind::Lands));
     let rows = MenuKind::Lands.choices();
     let ice = rows.iter().position(|it| *it == Choice::Land(Land::Ice));
     game.0.world_mut().resource_mut::<Menu>().cursor = ice.unwrap();
@@ -1497,6 +1502,8 @@ fn a_window_does_not_fly_open_because_of_the_last_round() {
     game.run().ending = Some(Ending::Frozen);
     game.wait_until(8.0, |game| game.screen() == Screen::Over);
     game.wait(1.5);
+    game.tap(KeyCode::Enter);
+    game.wait_until(12.0, |game| game.open_page() == Some(MenuKind::Lands));
     game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     game.wait(0.5);
@@ -3794,8 +3801,8 @@ fn everything_can_be_tried_out() {
         game.put(Vec2::new(7.0, 7.5), 0.0, false);
         take(&mut game, TryStop, Try::Stop(Stop::Halt));
         game.wait(4.0);
-        let is_old = TryStop.choices().contains(&Choice::Try(Try::Stop(stop)));
-        let page = if is_old { TryStop } else { TryNewStop };
+        let is_new = TryNewStop.choices().contains(&Choice::Try(Try::Stop(stop)));
+        let page = if is_new { TryNewStop } else { TryStop };
         take(&mut game, page, Try::Stop(stop));
         game.wait_until(20.0, |game| game.run().is_docked());
         assert_eq!(game.run().journey, Journey::Docked(stop));

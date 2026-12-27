@@ -21,6 +21,8 @@ use crate::{
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Choice {
     Begin,
+    /// Leads to the lands. "Begin" does as well, but not before somebody has played a round.
+    Lands,
     /// The land in which the round begins.
     Land(Land),
     Friend,
@@ -44,6 +46,7 @@ impl Choice {
     pub fn label(self) -> &'static str {
         match self {
             Choice::Begin => "Begin",
+            Choice::Lands => "Choose a land",
             Choice::Land(land) => land.name(),
             Choice::Friend => "With friends",
             Choice::Invite => "Invite friends",
@@ -65,7 +68,7 @@ impl MenuKind {
     /// The rows of the pages that are nothing but a list.
     pub fn choices(self) -> &'static [Choice] {
         match self {
-            MenuKind::Title => &[Choice::Begin, Choice::Friend, Choice::Sound],
+            MenuKind::Title => &[Choice::Begin, Choice::Lands, Choice::Friend, Choice::Sound],
             MenuKind::Lands => &[
                 Choice::Land(Land::Woods),
                 Choice::Land(Land::Works),
@@ -203,9 +206,13 @@ impl MenuKind {
 /// first. Only this computer knows of it, so it is not there while several share a world.
 pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choice] {
     match kind {
-        MenuKind::Title if updater.offer().is_some() && !party.is_together() => {
-            &[Choice::Begin, Choice::Friend, Choice::Sound, Choice::Update]
-        }
+        MenuKind::Title if updater.offer().is_some() && !party.is_together() => &[
+            Choice::Begin,
+            Choice::Lands,
+            Choice::Friend,
+            Choice::Sound,
+            Choice::Update,
+        ],
         _ => kind.choices(),
     }
 }
@@ -265,7 +272,7 @@ pub fn use_choices(
     }
     match choice {
         // The others only see who is here, and nobody is left behind.
-        Choice::Begin if run.turn() != 0 => {
+        Choice::Begin | Choice::Lands if run.turn() != 0 => {
             if is_here {
                 party.leave_it_to_the_host();
             }
@@ -275,6 +282,7 @@ pub fn use_choices(
             cues.write(by(Cue::MenuConfirm));
             commands.insert_resource(Begin(None));
         }
+        Choice::Lands => go(&mut menu, Some(MenuKind::Lands), &mut cues),
         Choice::Land(land) => {
             cues.write(by(Cue::MenuConfirm));
             commands.insert_resource(Begin(Some(land)));
@@ -357,6 +365,7 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
                 Choice::Friend => {
                     matches!(left, Some(MenuKind::Friend | MenuKind::Together))
                 }
+                Choice::Lands => left == Some(MenuKind::Lands),
                 Choice::Controls => left == Some(MenuKind::Controls),
                 Choice::Sound => matches!(left, Some(MenuKind::Sound { .. })),
                 Choice::Try(Try::Page(page)) => left == Some(*page),

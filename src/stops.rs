@@ -2379,6 +2379,8 @@ const AROUND_THE_FLARE: [(Breed, Vec2); 3] = [
 /// Where it burns.
 fn flare_at(stop: Stop) -> Vec2 {
     match stop {
+        // Beside the shed. Only the lever leads there this early.
+        Stop::Halt => Vec2::new(10.0, 8.5),
         // In front of the hill.
         Stop::Pit => Vec2::new(6.9, 10.9),
         // The lower platforms are walls or water. Keep the teaching flare on the dry concourse.
@@ -2436,8 +2438,7 @@ mod tests {
 
     #[test]
     fn nothing_around_the_first_flare_stands_in_a_wall_or_a_tree() {
-        // The journey begins at the Halt, so it is never the second stop.
-        for stop in Stop::ALL.into_iter().filter(|stop| *stop != Stop::Halt) {
+        for stop in Stop::ALL {
             let map = Map::of(stop);
             let beside = AROUND_THE_FLARE.map(|(_, from)| flare_at(stop) + from);
             for at in beside.into_iter().chain([flare_at(stop)]) {

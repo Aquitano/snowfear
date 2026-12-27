@@ -175,6 +175,7 @@ pub fn show_lists(
                     }
                 }
                 Some(Choice::Begin) if party.me != 0 => (host_begins, DIM),
+                Some(Choice::Lands) if party.me != 0 => (Choice::Lands.label(), DIM),
                 Some(choice) if index == menu.cursor => (choice.label(), ACCENT),
                 Some(choice) => (choice.label(), TEXT),
                 None => continue,

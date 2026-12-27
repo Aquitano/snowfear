@@ -1189,6 +1189,7 @@ fn it_is_over_when_the_last_one_who_stands_leaves() {
         assert!(group.party(who).is_together());
     }
     group.tap(0, KeyCode::Enter);
+    group.pick_a_land();
     group.wait(1.0);
     for who in [0, 2] {
         assert_eq!(group.screen_of(who), Screen::Playing);
@@ -1269,6 +1270,7 @@ fn somebody_who_hangs_up_at_the_door_is_not_waited_for() {
     group.wait(1.0);
     group.give_up();
     group.tap(0, KeyCode::Enter);
+    group.pick_a_land();
     group.wait(1.0);
     assert_eq!(
         group.screen_of(0),
@@ -1332,7 +1334,6 @@ fn a_guest_joins_again_as_often_as_they_like() {
             pair.wait(0.5);
             pair.give_up();
             pair.tap(0, KeyCode::Enter);
-            pair.pick_a_land();
         }
     }
 }
@@ -1502,6 +1503,7 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
     pair.wait(2.5);
     assert_eq!(pair.screen(), Screen::Over);
     pair.tap(0, KeyCode::Enter);
+    pair.pick_a_land();
     pair.wait(1.0);
     assert_eq!(pair.screen(), Screen::Playing);
     assert!(pair.are_together());

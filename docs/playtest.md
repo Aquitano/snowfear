@@ -124,7 +124,7 @@ The bot goes out twice at each stop, takes any way it is offered, never switches
 
 ## The way through the lands
 
-The first round of all begins at Halt 14, as it always did, with 8 coal and no choice. From the second one on, "Begin" leads to a page with the six lands. The marked one says what it changes for the whole round:
+The first round of all begins at Halt 14, as it always did, with 8 coal and no choice. "Choose a land" on the title leads to a page with the six lands, and from the second round on "Begin" does as well. The marked one says what it changes for the whole round:
 
 | Land | First stop | Coal, wood, scrap at the start | Each heap has one more | Each heap has one less | Gun |
 | --- | --- | --- | --- | --- | --- |
