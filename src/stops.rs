@@ -1014,10 +1014,6 @@ pub fn boss_rules(
         };
         // The clue removes the armour. Away from the counterplay little more than half gets through.
         boss.set_boss_resistance(if vulnerable { 1.0 } else { 0.55 });
-        // It is there while the train still rolls in, when nobody can act on what they read.
-        if !run.is_docked() {
-            continue;
-        }
         if !rule.announced {
             // A second line at once would cut the time to read this one short.
             say.write(crate::effects::Say::new(format!(
@@ -1026,7 +1022,12 @@ pub fn boss_rules(
                 rule.kind.clue()
             )));
             rule.announced = true;
-        } else if vulnerable && !rule.warned {
+        }
+        // Warnings and wounded advice are actionable only while the train is docked.
+        if !run.is_docked() {
+            continue;
+        }
+        if vulnerable && !rule.warned {
             say.write(crate::effects::Say::new(message));
         }
         rule.warned = vulnerable;
