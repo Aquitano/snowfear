@@ -361,12 +361,14 @@ fn a_listening_sound_hunter_still_joins_those_who_go_for_the_train() {
 #[test]
 fn passengers_sleep_until_somebody_makes_noise() {
     let mut game = Game::at_a_new_stop(Stop::Express);
-    // A shooter can get into range during the quiet walk and wake the passengers first.
+    // A shooter or a drifter can get into range during the quiet walk and wake the passengers first.
     let world = game.0.world_mut();
     let shooters: Vec<_> = world
         .query::<(Entity, &Stranger)>()
         .iter(world)
-        .filter_map(|(entity, other)| (other.breed == Breed::Shooter).then_some(entity))
+        .filter_map(|(entity, other)| {
+            matches!(other.breed, Breed::Shooter | Breed::Drifter).then_some(entity)
+        })
         .collect();
     for shooter in shooters {
         world.despawn(shooter);
