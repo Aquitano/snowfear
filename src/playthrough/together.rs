@@ -2815,6 +2815,72 @@ fn the_keys_count_sooner_when_the_slowest_one_has_left() {
     assert_eq!(group.run(0).players(), 1);
 }
 
+/// Nobody waits at every step for a line that got slower, and one hiccup is no such line.
+#[test]
+fn the_keys_count_later_while_a_line_is_slow() {
+    let mut group = Group::meet(31, 0, 4, [SMOOTH; 3].map(computer));
+    group.wait(0.5);
+    group.set_off();
+    group.wait_until_playing();
+    let before = group.party(0).delay();
+    for _ in 0..40 {
+        group.tick_those(|party| party.is_host());
+    }
+    group.wait(3.0);
+    assert_eq!(group.party(0).delay(), before, "after one hiccup");
+
+    group.ends[2].slowest = 9;
+    group.wait(15.0);
+    let slow = group.party(0).delay();
+    assert!(slow > before, "{slow}");
+    let steps = group.steps(0);
+    group.wait(5.0);
+    let steps = group.steps(0) - steps;
+    assert!(steps > 280, "only {steps} steps in five seconds");
+
+    group.ends[2].slowest = 0;
+    group.wait(21.0 * (slow - before + 2) as f32);
+    group.level();
+    let after = [0, 1, 2].map(|who| group.party(who).delay());
+    assert_eq!(after, [before; 3]);
+    assert!(group.are_together());
+}
+
+/// The world stays the same on all computers, whatever is on its way when the keys begin to count later.
+#[test]
+fn somebody_can_leave_just_when_the_keys_begin_to_count_later() {
+    for gap in 0..12 {
+        let mut group = Group::meet(41 + gap, 0, 4, [SMOOTH; 4].map(computer));
+        group.wait(0.5);
+        group.set_off();
+        group.wait_until_playing();
+        for who in [1, 2] {
+            group.ends[who].slowest = 12;
+        }
+        let is_shift = |(_, note): &(Ticks, Note)| matches!(note, Note::Shift { .. });
+        let mut ticks = 0;
+        while !group.ends[1].down.iter().any(is_shift) {
+            group.keys(1).press(KeyCode::KeyD);
+            group.tick();
+            ticks += 1;
+            assert!(ticks < 60 * 20, "the keys never count later");
+        }
+        (0..gap).for_each(|_| group.tick());
+        group.hang_up(2 + gap as usize % 2);
+        group.wait(4.0);
+        group.level();
+        let left: Vec<usize> = (0..4).filter(|who| *who != 2 + gap as usize % 2).collect();
+        let delays: Vec<u32> = left.iter().map(|who| group.party(*who).delay()).collect();
+        let sums: Vec<u64> = left
+            .iter()
+            .map(|who| add_up(group.computers[*who].world_mut()))
+            .collect();
+        assert_eq!(group.run(0).players(), 3, "{gap}");
+        assert!(delays.iter().all(|it| *it == delays[0]), "{gap} {delays:?}");
+        assert!(sums.iter().all(|it| *it == sums[0]), "{gap}");
+    }
+}
+
 #[test]
 fn rounds_that_the_host_plays_on_alone_are_remembered() {
     let mut pair = Group::meet(9, 0, 4, [SMOOTH; 2].map(computer));
