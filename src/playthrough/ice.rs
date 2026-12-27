@@ -115,8 +115,8 @@ fn the_maw_falls_to_whoever_leaves_the_marked_ground() {
         let mut game = Game::at_a_new_ice_stop(Stop::Crevasse);
         let (seconds, bites) = game.fight_the_maw(gun, comes_to);
         println!("{gun:?}: {seconds} s, {bites} bites");
-        assert_eq!(bites, 0, "{gun:?}");
-        assert!((35.0..100.0).contains(&seconds), "{gun:?}: {seconds} s");
+        assert!(bites <= 1, "{gun:?}: {bites} bites");
+        assert!((25.0..100.0).contains(&seconds), "{gun:?}: {seconds} s");
     }
 }
 

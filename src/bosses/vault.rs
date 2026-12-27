@@ -7,7 +7,8 @@
 //! chain of three.
 
 use bevy::{
-    ecs::schedule::ScheduleConfigs, ecs::system::ScheduleSystem, prelude::*, sprite::Anchor,
+    ecs::schedule::ScheduleConfigs, ecs::system::ScheduleSystem, math::ops, prelude::*,
+    sprite::Anchor,
 };
 
 use super::{Bout, Omen, Reach, omen};
@@ -672,7 +673,7 @@ fn spread(
         }
         if chance.0.f32() < dt * PUFFS {
             let way = Vec2::from_angle(chance.0.f32() * std::f32::consts::TAU);
-            let far = chance.0.f32().sqrt() * GAS_REACHES;
+            let far = ops::sqrt(chance.0.f32()) * GAS_REACHES;
             commands.spawn((
                 speck(&art, Color::srgb(0.72, 0.95, 0.95), 4.0),
                 Particle {

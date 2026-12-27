@@ -46,7 +46,8 @@ impl Game {
         let mut seconds = 0.0;
         while let Some((boss, share)) = self.specimen() {
             assert!(seconds < 180.0, "it never falls, and has {share} left");
-            seconds += THINKS;
+            // Letting go of the button takes a frame as well.
+            seconds += THINKS + FRAME;
             self.run().me.warmth = 90.0;
             let here = self.place();
             let omens = self.omens();
@@ -72,12 +73,7 @@ impl Game {
                 });
             let way = match out {
                 Some(out) if is_hit(here) => Some(out),
-                _ if away.length() > keeps + 0.8 => {
-                    let to = boss;
-                    ground
-                        .way(here, to, false)
-                        .map(|to| (to - here).normalize_or(away))
-                }
+                _ if away.length() > keeps + 0.8 => ground.way(here, boss, false),
                 _ if away.length() < keeps - 0.8 => Some(-away.normalize_or(Vec2::X)),
                 _ => None,
             };
@@ -92,9 +88,7 @@ impl Game {
                 self.tap(KeyCode::Space);
             }
             self.aim(target);
-            if self.run().me.gun().is_some_and(|held| held.loaded == 0) {
-                self.tap(KeyCode::KeyR);
-            }
+            // An empty gun loads itself with the next pull. R again and again would only begin anew.
             self.press(MouseButton::Left, THINKS);
         }
         let cost = self.run().me.tolls[Toll::Strangers as usize];

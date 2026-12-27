@@ -159,7 +159,8 @@ fn fight_the_tenant(gun: Gun, far: f32) -> (f32, u32, u32) {
     let mut dodges_until = 0;
     for step in 0..(200.0 / FRAME) as u32 {
         let Some((boss, _)) = game.find(Breed::Tenant) else {
-            let shots = 900 - game.run().me.rounds;
+            // It leaves rounds as well, and they pick them up.
+            let shots = 900_u32.saturating_sub(game.run().me.rounds);
             return (step as f32 * FRAME, hits, shots);
         };
         // Nobody else comes to this fight.

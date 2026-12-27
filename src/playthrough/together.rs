@@ -2709,6 +2709,8 @@ fn two_computers_agree_on_what_the_city_hears() {
             }
             group.tick();
         }
+        // The tenant counts the crew first and takes its health from that.
+        group.wait(0.3);
         let mut at = Vec2::ZERO;
         group.on_all(|world| {
             let mut others = world.query::<(&mut Stranger, &Pos)>();
