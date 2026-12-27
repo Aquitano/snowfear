@@ -14,10 +14,14 @@ jobs:
   # A Mac of GitHub builds the game for Windows in a sixth of the time that a Windows computer of
   # GitHub takes. What it built is tried on a real Windows in the next job.
   build:
+    name: build ${{ matrix.name }} ${{ matrix.kind }}
     strategy:
       # One system that fails leaves the other one its file.
       fail-fast: false
       matrix:
+        # The tests use a separate Cargo profile and can compile alongside the game.
+        kind: [game, tests]
+        name: [windows, mac]
         include:
           - { name: windows, target: x86_64-pc-windows-msvc, cargo: cargo-xwin xwin, flags: "-C target-feature=+crt-static" }
           - { name: mac, target: aarch64-apple-darwin, cargo: cargo, flags: "" }
@@ -45,16 +49,18 @@ jobs:
           printf '%s\n' "$RUNNER_TEMP" "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
+          key: "${{ matrix.kind }}"
           save-if: "${{ github.ref_type == 'branch' }}"
           cache-directories: xwin
       - run: ${{ matrix.cargo }} build --release --locked
+        if: matrix.kind == 'game'
       - name: Pack for Windows
-        if: matrix.name == 'windows'
+        if: matrix.kind == 'game' && matrix.name == 'windows'
         run: |
           mkdir out && cp target/${{ matrix.target }}/release/snowfear.exe Snowfear.exe
           7z a out/Snowfear-windows.zip Snowfear.exe
       - name: Pack for a Mac
-        if: matrix.name == 'mac'
+        if: matrix.kind == 'game' && matrix.name == 'mac'
         run: |
           app=Snowfear.app/Contents
           mkdir -p out $app/MacOS
@@ -73,12 +79,15 @@ jobs:
           # Nothing but the files: what a Mac writes beside them would break the signature elsewhere.
           ditto -c -k --norsrc --noextattr --keepParent Snowfear.app out/Snowfear-mac.zip
       - uses: actions/upload-artifact@v7
+        if: matrix.kind == 'game'
         with: { name: "${{ matrix.name }}", path: out }
       - name: Build the tests
+        if: matrix.kind == 'tests'
         run: |
           ${{ matrix.cargo }} test --no-run --profile measure --locked --message-format=json > built.json
           cp "$(jq -r 'select(.executable and .profile.test).executable' built.json)" tests.exe
       - uses: actions/upload-artifact@v7
+        if: matrix.kind == 'tests'
         with: { name: "tests-${{ matrix.name }}", path: tests.exe }
   try:
     needs: build
