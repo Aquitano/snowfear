@@ -9,7 +9,7 @@ use super::{
     library::{Bed, Library, Room, Sound},
 };
 use crate::{
-    art::figures::TWO_STEPS, iso::project, journey::TOP_SPEED, ride::RAIL_LENGTH,
+    art::figures::TWO_STEPS, ground::Ground, iso::project, journey::TOP_SPEED, ride::RAIL_LENGTH,
     view::LEANS_UP_TO, volume::Dial,
 };
 
@@ -26,7 +26,9 @@ const LURKS_EVERY: f32 = 35.0;
 
 /// What there is to hear, seen from the player.
 #[derive(Default)]
-pub struct Scene {
+pub struct Scene<'a> {
+    /// Check the line to the listener only when a stranger makes a sound.
+    pub listener: Option<(Vec2, &'a Ground)>,
     /// A tile to the right of the listener in the current view.
     pub right: Vec2,
     pub paused: bool,
@@ -90,6 +92,8 @@ pub struct Director {
     rng: fastrand::Rng,
     library: Library,
     clock: f32,
+    /// The same gust swells the wind and hides distant sounds.
+    gust: f32,
     beds: HashMap<Bed, Level>,
     speed: f32,
     rail: f32,
@@ -117,7 +121,7 @@ fn wander(t: f32, period: f32, phase: f32) -> f32 {
     0.5 + 0.25 * turn(1.0, 1.0) + 0.15 * turn(0.387, 2.3) + 0.1 * turn(0.171, 4.1)
 }
 
-impl Scene {
+impl Scene<'_> {
     /// Distance sets the volume, bearing sets the balance. Ease through the middle
     /// within a tile so passing over a source doesn't snap it to the other ear.
     fn pan(&self, away: Vec2) -> f32 {
@@ -132,6 +136,9 @@ impl Scene {
 impl Director {
     pub fn step(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
         self.clock += dt;
+        if scene.storm > 0.0 {
+            self.gust = (2.2 * wander(self.clock, 9.5, 0.4) - 0.6).clamp(0.0, 1.0);
+        }
         self.hold_beds(scene, dt, speaker);
         if !scene.paused {
             self.roll(scene, speaker);
@@ -156,20 +163,20 @@ impl Director {
     }
 
     /// One of the versions of a sound, never quite as high as the last time.
-    fn play(&mut self, sound: Sound, level: Level, speaker: &mut Speaker) {
+    fn play(&mut self, sound: Sound, mut level: Level, speaker: &mut Speaker) {
         let Some((clip, volume)) = self.library.pick(sound, &mut self.rng) else {
             error_once!("There is no recording for {sound:?}");
             return;
         };
         // A scale only sounds like one if its notes are exact.
-        let rate = match sound {
+        level.rate = match sound {
             Sound::Cue(
                 Cue::Part(_) | Cue::Built | Cue::Bagged(_) | Cue::Stowed(_) | Cue::Emptied,
             ) => level.rate,
             _ => self.about(level.rate, 0.03),
         };
-        let gain = level.gain * volume * self.gains[sound.dial() as usize];
-        speaker.play(clip, Level::new(gain, level.pan, rate));
+        level.gain = level.gain * volume * self.gains[sound.dial() as usize];
+        speaker.play(clip, level);
     }
 
     fn hold_beds(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
@@ -201,6 +208,7 @@ impl Director {
             level.gain += (aim.gain - level.gain) * follow;
             level.pan += (aim.pan - level.pan) * turn;
             level.rate += (aim.rate - level.rate) * follow;
+            level.cutoff = aim.cutoff;
             let sound = Sound::Bed(bed);
             if let Some((clip, volume)) = self.library.pick(sound, &mut self.rng) {
                 let gain = level.gain * volume * self.gains[sound.dial() as usize];
@@ -238,7 +246,7 @@ impl Director {
             1.0
         };
         let calm = 0.42 * lull * (1.0 - 0.4 * dark);
-        let wind = open * calm.lerp(0.55 + 0.3 * lull, scene.storm);
+        let wind = open * calm.lerp(0.16 + 0.8 * self.gust, scene.storm);
         let walls = match (scene.aboard, scene.sheltered) {
             (true, _) => 0.16 * lull + 0.03,
             (_, true) => 0.3 * lull + 0.05 + 0.5 * scene.storm,
@@ -246,7 +254,7 @@ impl Director {
         };
         let wide = 0.35 + 0.45 * dark;
         let low = 1.0 - 0.13 * dark;
-        let howl = 0.05 * open * dark * lull + (0.34 * open + 0.06) * scene.storm;
+        let howl = 0.05 * open * dark * lull + (0.46 * open * self.gust + 0.06) * scene.storm;
 
         let source = |at: Option<Vec2>, gain: f32, reach: f32| {
             at.map_or(still(0.0), |away| {
@@ -263,8 +271,14 @@ impl Director {
             .strangers
             .iter()
             .filter(|walker| walker.hunting)
-            .min_by(|a, b| a.away.length().total_cmp(&b.away.length()))
-            .map(|walker| walker.away);
+            .min_by(|a, b| a.away.length_squared().total_cmp(&b.away.length_squared()));
+        let rasp = match hunter {
+            Some(walker) => {
+                let gain = 0.6 * near(walker.away, HEARING);
+                self.stranger_level(scene, walker, gain, 1.0)
+            }
+            None => still(0.0).behind_wall(false),
+        };
         [
             (
                 Bed::Rumble,
@@ -293,7 +307,7 @@ impl Director {
             (Bed::FarWind, Level::new(wind * 0.8, wide, low)),
             (Bed::MuffledWind, still(walls)),
             (Bed::Howl, Level::new(howl, 0.25, low)),
-            (Bed::Rasp, source(hunter, 0.6, HEARING)),
+            (Bed::Rasp, rasp),
             (Bed::Beside, beside),
         ]
     }
@@ -351,7 +365,7 @@ impl Director {
             let every = if scene.speed > 0.5 { 8.0 } else { 22.0 };
             self.by_chance(dt / every, Sound::Creak, 0.3 * awake, side, speaker);
             self.by_chance(dt / 45.0, Sound::Pipe, 0.2 * awake, side, speaker);
-        } else if scene.storm < 0.5 {
+        } else if scene.storm < 0.5 || (!scene.sheltered && self.gust < 0.2) {
             let every = 30.0 + 25.0 * scene.daylight;
             self.by_chance(dt / every, Sound::FarIce, 0.22 * awake, side, speaker);
         }
@@ -432,6 +446,20 @@ impl Director {
         }
     }
 
+    fn stranger_level(&self, scene: &Scene, walker: &Walker, mut gain: f32, rate: f32) -> Level {
+        // The first two tiles are always audible. Only exposed listeners hear the gust.
+        if scene.storm > 0.0 && !scene.aboard && !scene.sheltered {
+            let distant = ((walker.away.length() - 2.0) / 4.0).clamp(0.0, 1.0);
+            let wind = scene.storm * self.gust * self.gains[Dial::Weather as usize].min(1.0);
+            gain *= 1.0 - 0.78 * distant * wind;
+        }
+        let blocked = gain > 0.0
+            && scene
+                .listener
+                .is_some_and(|(at, ground)| !ground.is_clear(at, walker.tile));
+        Level::new(gain, scene.pan(walker.away), rate).behind_wall(blocked)
+    }
+
     fn follow_strangers(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
         let mut trails = std::mem::take(&mut self.trails);
         for walker in &scene.strangers {
@@ -454,7 +482,8 @@ impl Director {
                     (Sound::StrangerStep, rate)
                 };
                 let gain = if walker.hunting { 0.8 } else { 0.35 };
-                self.play(sound, Level::new(gain * close, side, rate), speaker);
+                let step = self.stranger_level(scene, walker, gain * close, rate);
+                self.play(sound, step, speaker);
             }
             let at_arms_length = walker.hunting && walker.away.length() < ARMS_LENGTH;
             if trail.quiet == 0.0 && at_arms_length {
@@ -463,7 +492,7 @@ impl Director {
             } else if trail.quiet == 0.0 && walker.hunting && !trail.hunting {
                 self.play(
                     Sound::StrangerNotices,
-                    Level::new(0.35 + 0.4 * close, side, rate),
+                    self.stranger_level(scene, walker, 0.35 + 0.4 * close, rate),
                     speaker,
                 );
                 trail.quiet = 3.0;
@@ -481,20 +510,20 @@ impl Director {
             .strangers
             .iter()
             .filter(|walker| walker.lurking && walker.away.length() < LURKS_WITHIN)
-            .map(|walker| walker.away)
-            .filter(|away| project(*away, 0.0).abs().cmpgt(PICTURE).any())
-            .min_by(|a, b| a.length().total_cmp(&b.length()));
+            .filter(|walker| project(walker.away, 0.0).abs().cmpgt(PICTURE).any())
+            .min_by(|a, b| a.away.length_squared().total_cmp(&b.away.length_squared()));
         self.until_lurk -= dt;
-        let Some(away) = lurker else {
+        let Some(walker) = lurker else {
             // The next one does not give itself away at once.
             self.until_lurk = self.until_lurk.max(6.0);
             return;
         };
         if self.until_lurk <= 0.0 {
+            let away = walker.away;
             let gain = (0.3 + 0.5 * near(away, LURKS_WITHIN)) * (1.0 - scene.asleep);
             self.play(
                 Sound::StrangerLurks,
-                Level::new(gain, scene.pan(away), 1.0),
+                self.stranger_level(scene, walker, gain, 1.0),
                 speaker,
             );
             self.until_lurk = self.about(LURKS_EVERY, 0.4);
@@ -512,6 +541,76 @@ mod tests {
     use super::*;
     use crate::{eyes::Eyes, sound::right_of_picture};
     use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+
+    fn hunter(away: Vec2) -> Walker {
+        Walker {
+            who: Entity::PLACEHOLDER,
+            away,
+            tile: Vec2::splat(12.5) + away,
+            hunting: true,
+            lurking: false,
+        }
+    }
+
+    #[test]
+    fn opening_the_door_clears_the_rasp_without_moving_it() {
+        let director = Director::default();
+        let mut ground = Ground::default();
+        let door = IVec2::new(13, 12);
+        ground.cover.insert(door);
+        let rasp = |ground: &Ground| {
+            let scene = Scene {
+                listener: Some((Vec2::splat(12.5), ground)),
+                strangers: vec![hunter(Vec2::X * 2.0)],
+                right: Vec2::X,
+                ..default()
+            };
+            director
+                .beds_for(&scene)
+                .into_iter()
+                .find(|(bed, _)| *bed == Bed::Rasp)
+                .unwrap()
+                .1
+        };
+        let muffled = rasp(&ground);
+        ground.unblock(door);
+        let clear = rasp(&ground);
+        assert!(muffled.gain < clear.gain && muffled.cutoff.unwrap() < clear.cutoff.unwrap());
+        assert_eq!(muffled.pan, clear.pan);
+    }
+
+    #[test]
+    fn a_gust_hides_distant_steps_only_in_the_open() {
+        let mut director = Director::default();
+        director.gains.fill(1.0);
+        let mut scene = Scene {
+            right: Vec2::X,
+            storm: 1.0,
+            ..default()
+        };
+        let walker = hunter(6.0 * Vec2::X);
+        let clear = director.stranger_level(&scene, &walker, 1.0, 1.0);
+        director.gust = 1.0;
+        let masked = director.stranger_level(&scene, &walker, 1.0, 1.0);
+        assert!(masked.gain < clear.gain * 0.25);
+        assert_eq!(masked.pan, clear.pan);
+        let close = hunter(Vec2::X);
+        assert_eq!(
+            director.stranger_level(&scene, &close, 1.0, 1.0).gain,
+            clear.gain
+        );
+        scene.sheltered = true;
+        assert_eq!(
+            director.stranger_level(&scene, &walker, 1.0, 1.0).gain,
+            clear.gain
+        );
+        scene.sheltered = false;
+        director.gains[Dial::Weather as usize] = 0.0;
+        assert_eq!(
+            director.stranger_level(&scene, &walker, 1.0, 1.0).gain,
+            clear.gain
+        );
+    }
 
     #[test]
     fn a_flare_moves_between_ears_as_the_camera_turns() {

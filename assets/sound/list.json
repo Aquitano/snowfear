@@ -951,6 +951,31 @@
   },
   {
    "sound": {
+    "Cue": "ScrapesGlass"
+   },
+   "name": "scrapes_glass",
+   "files": [
+    "scrapes_glass_1.flac",
+    "scrapes_glass_2.flac"
+   ],
+   "loop": false,
+   "volume": 0.257,
+   "heard": "Something drags down the glass after the first knocks."
+  },
+  {
+   "sound": {
+    "Cue": "FrameRattles"
+   },
+   "name": "frame_rattles",
+   "files": [
+    "frame_rattles_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.479,
+   "heard": "A single knock shakes the pane loose in its frame."
+  },
+  {
+   "sound": {
     "Cue": "Ticks"
    },
    "name": "ticks",

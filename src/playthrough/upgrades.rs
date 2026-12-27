@@ -1,6 +1,7 @@
 //! What somebody builds onto the train itself, paid with the keys, and what it is good for.
 
 use super::*;
+use crate::sound::{Cue, CueAt};
 use crate::upgrades::{LEVELS, Upgrade};
 
 impl Game {
@@ -106,13 +107,34 @@ fn climbs_in_after(level: u8) -> f32 {
     let face = Face::climbs(Breed::Walker, WINDOWS[2], false, patience);
     spawn_face(&mut world.commands(), &Art::blank(), &creatures, face);
     world.flush();
+    let mut sounds = Vec::new();
     let mut frames = 0;
     while game.strangers_aboard().is_empty() {
         game.run().visitors.near = Near::AtTheWindows;
         game.frame();
         frames += 1;
+        let cues = game.0.world().resource::<Messages<CueAt>>();
+        for cue in cues.iter_current_update_messages() {
+            if cue.tile == Vec2::new(0.0, WINDOWS[2])
+                && matches!(
+                    cue.cue,
+                    Cue::Knocks | Cue::ScrapesGlass | Cue::FrameRattles | Cue::GlassBreaks
+                )
+            {
+                sounds.push((cue.cue, frames));
+            }
+        }
         assert!(frames < 60 * 20, "it never gets in");
     }
+    let mut expected = vec![Cue::Knocks; patience as usize - 1];
+    expected.insert(1, Cue::ScrapesGlass);
+    expected.extend([Cue::FrameRattles, Cue::GlassBreaks]);
+    assert_eq!(
+        sounds.iter().map(|&(cue, _)| cue).collect::<Vec<_>>(),
+        expected
+    );
+    let (_, rattle) = sounds[sounds.len() - 2];
+    assert!((frames - rattle) as f32 * FRAME >= 0.7);
     frames as f32 * FRAME
 }
 

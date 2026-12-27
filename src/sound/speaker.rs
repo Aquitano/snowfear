@@ -3,7 +3,7 @@
 
 use std::{
     collections::HashMap,
-    f32::consts::FRAC_PI_4,
+    f32::consts::{FRAC_PI_4, TAU},
     num::NonZero,
     sync::{Arc, Mutex, MutexGuard, PoisonError},
     time::Duration,
@@ -43,7 +43,66 @@ struct Voice {
     level: Level,
     /// Left, right and rate, on their way to `level`.
     heard: [f32; 3],
+    filter: Option<LowPass>,
     looping: bool,
+}
+
+/// Two stages take the edge off the high notes. Open the filter gradually at a doorway.
+struct LowPass {
+    amount: f32,
+    first: f32,
+    second: f32,
+}
+
+impl LowPass {
+    fn amount(hz: f32) -> f32 {
+        if hz >= RATE as f32 / 2.0 {
+            1.0
+        } else {
+            1.0 - (-TAU * hz / RATE as f32).exp()
+        }
+    }
+
+    fn new(hz: f32) -> Self {
+        Self {
+            amount: Self::amount(hz),
+            first: 0.0,
+            second: 0.0,
+        }
+    }
+
+    fn sample(&mut self, sample: f32, target: f32, follow: f32) -> f32 {
+        self.amount += (target - self.amount) * follow;
+        self.first += (sample - self.first) * self.amount;
+        self.second += (self.first - self.second) * self.amount;
+        self.second
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_wall_takes_the_edge_off_and_the_same_voice_clears_at_a_door() {
+    let cutoff = |blocked| {
+        Level::new(1.0, 0.0, 1.0)
+            .behind_wall(blocked)
+            .cutoff
+            .unwrap()
+    };
+    let blocked = LowPass::amount(cutoff(true));
+    let clear = LowPass::amount(cutoff(false));
+    let mut filter = LowPass::new(cutoff(true));
+    let mut energy = |hz: f32, aim| {
+        (0..RATE / 2)
+            .map(|i| {
+                let sample = (TAU * hz * i as f32 / RATE as f32).sin();
+                filter.sample(sample, aim, 0.001).powi(2)
+            })
+            .sum::<f32>()
+    };
+    let low = energy(180.0, blocked);
+    let high = energy(4000.0, blocked);
+    assert!(low > 100.0 * high);
+    assert!(energy(4000.0, clear) > 0.8 * low);
 }
 
 impl Speaker {
@@ -116,6 +175,7 @@ impl Mixer {
             clip,
             wave,
             at: 0.0,
+            filter: level.cutoff.map(LowPass::new),
             level,
             heard: if looping {
                 [0.0, 0.0, level.rate]
@@ -150,6 +210,7 @@ impl Voice {
     fn mix(&mut self, out: &mut [[f32; 2]], follow: f32) -> bool {
         let [left, right] = self.level.sides();
         let aims = [left, right, self.level.rate];
+        let target = self.level.cutoff.map_or(1.0, LowPass::amount);
         let length = self.wave.len();
         for frame in out {
             let index = self.at as usize;
@@ -163,6 +224,10 @@ impl Voice {
                 _ => 0.0,
             };
             let sample = self.wave[index] + (next - self.wave[index]) * part;
+            let sample = match &mut self.filter {
+                Some(filter) => filter.sample(sample, target, follow),
+                None => sample,
+            };
             for (heard, aim) in self.heard.iter_mut().zip(aims) {
                 *heard += (aim - *heard) * follow;
             }
