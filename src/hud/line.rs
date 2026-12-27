@@ -7,6 +7,7 @@ use crate::{
     art::{palette::*, raster::tone},
     menu::Menu,
     run::Run,
+    stops::Stop,
 };
 
 #[derive(Component)]
@@ -32,18 +33,34 @@ pub fn draw_line(
     menu: Res<Menu>,
     maps: Query<&ImageNode, With<LineMap>>,
     mut images: ResMut<Assets<Image>>,
-    mut drawn: Local<Option<(u32, usize, usize, bool, AssetId<Image>)>>,
+    mut drawn: Local<Option<(u32, usize, Vec<Way>, AssetId<Image>)>>,
 ) {
     let Ok(node) = maps.single() else { return };
-    let ways = run.forks.len().min(4);
-    let has_a_pencil = run.forks.iter().any(|fork| fork.pencil);
-    let wanted = (run.trips, menu.cursor, ways, has_a_pencil, node.image.id());
-    if *drawn == Some(wanted) {
+    let ways = run.forks.iter().take(4).map(|fork| match fork.stop {
+        Stop::Station => Way::Facility,
+        _ if fork.pencil => Way::Pencil,
+        _ => Way::Rails,
+    });
+    let wanted = (
+        run.trips,
+        menu.cursor,
+        ways.collect::<Vec<_>>(),
+        node.image.id(),
+    );
+    if drawn.as_ref() == Some(&wanted) {
         return;
     }
+    let picture = paint(run.trips as i32, menu.cursor, &wanted.2);
     *drawn = Some(wanted);
-    let picture = paint(run.trips as i32, menu.cursor as i32, ways, has_a_pencil);
     let _ = images.insert(node.image.id(), picture);
+}
+
+/// What kind of way it is.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Way {
+    Rails,
+    Facility,
+    Pencil,
 }
 
 /// How high the rail is that leads to the first or the second stop. The third one goes straight on.
@@ -78,7 +95,7 @@ fn warns(from_middle: IVec2) -> Option<(u32, u8)> {
     })
 }
 
-fn paint(trips: i32, chosen: i32, ways: usize, has_a_pencil: bool) -> Image {
+fn paint(trips: i32, chosen: usize, ways: &[Way]) -> Image {
     draw(SIZE, |pixel| {
         let from_train = pixel - IVec2::new(TRAIN, MIDDLE);
         if from_train.x.abs() <= 9 && from_train.y.abs() <= 3 {
@@ -117,19 +134,22 @@ fn paint(trips: i32, chosen: i32, ways: usize, has_a_pencil: bool) -> Image {
             return (0, 0);
         }
         // The chosen way is drawn over the other one.
-        let ways = ways.clamp(2, 4) as i32;
-        let others = (0..ways).filter(|way| *way != chosen);
-        for way in [chosen].into_iter().chain(others) {
-            let is_pencil = has_a_pencil && way == ways - 1;
+        let others = (0..ways.len()).filter(|way| *way != chosen);
+        for index in [chosen].into_iter().chain(others) {
+            let Some(kind) = ways.get(index) else {
+                continue;
+            };
+            let way = index as i32;
+            let is_pencil = *kind == Way::Pencil;
             let lit = if is_pencil {
                 tone(&EMBER, 2.8)
-            } else if way == chosen {
+            } else if index == chosen {
                 tone(&EMBER, 3.4)
             } else {
                 tone(&PALE, 1.6)
             };
             let end = IVec2::new(END, rail(way, PARTED_AT));
-            let is_drawn_in = way == 2 || is_pencil;
+            let is_drawn_in = *kind != Way::Rails;
             let mark = match is_drawn_in {
                 true => warns(pixel - end),
                 false => dot(end, lit),

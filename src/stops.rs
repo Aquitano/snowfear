@@ -1760,7 +1760,12 @@ fn fill(
     finds: &mut Vec<Kind>,
 ) -> (f32, Vec<Loot>) {
     let more = run.count_for(None, Perk::Hoarder);
-    let heap = |loot: Loot, count: usize| vec![loot; count + more];
+    let luck = [Loot::Coal, Loot::Wood, Loot::Scrap].map(|loot| (loot, run.luck_with(loot)));
+    let heap = |loot: Loot, count: usize| {
+        let luck = luck.iter().find(|(other, _)| *other == loot);
+        let luck = luck.map_or(0, |(_, luck)| *luck as isize);
+        vec![loot; (count + more).saturating_add_signed(luck)]
+    };
     let has_gun = run.people().any(|person| !person.guns.is_empty());
     // Whoever has it already finds a little scrap there.
     let prize = |run: &Run| match stop {
@@ -2282,6 +2287,9 @@ pub fn spawn_stop(
     let drawing = run.drawing_due();
     if let Some((_, first)) = lockers.first_mut() {
         first.yields.extend(drawing.map(Loot::Drawing));
+        first
+            .yields
+            .extend(run.guns_due().into_iter().map(Loot::Made));
     }
     for (entity, locker) in lockers {
         commands.entity(entity).insert(locker);
@@ -2418,6 +2426,8 @@ const AROUND_THE_FLARE: [(Breed, Vec2); 3] = [
 /// Where it burns.
 fn flare_at(stop: Stop) -> Vec2 {
     match stop {
+        // Beside the shed. Only the lever leads there this early.
+        Stop::Halt => Vec2::new(10.0, 8.5),
         // In front of the hill.
         Stop::Pit => Vec2::new(6.9, 10.9),
         // The lower platforms are walls or water. Keep the teaching flare on the dry concourse.
@@ -2475,8 +2485,7 @@ mod tests {
 
     #[test]
     fn nothing_around_the_first_flare_stands_in_a_wall_or_a_tree() {
-        // The journey begins at the Halt, so it is never the second stop.
-        for stop in Stop::ALL.into_iter().filter(|stop| *stop != Stop::Halt) {
+        for stop in Stop::ALL {
             let map = Map::of(stop);
             let beside = AROUND_THE_FLARE.map(|(_, from)| flare_at(stop) + from);
             for at in beside.into_iter().chain([flare_at(stop)]) {

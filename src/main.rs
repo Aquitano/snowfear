@@ -59,6 +59,7 @@ mod sky;
 mod snow;
 mod sound;
 mod spots;
+mod start;
 mod station;
 mod steady;
 mod steps;
@@ -685,7 +686,13 @@ fn start_run(
     mut screen: ResMut<NextState<Screen>>,
 ) {
     let is_new = begin.is_some();
+    let land = begin.and_then(|begin| begin.0);
     commands.remove_resource::<Begin>();
+    // Whoever has played before chooses the land first. The first round of all begins as it always did.
+    if is_new && land.is_none() && run.legacy.rounds > 0 {
+        menu.open(MenuKind::Lands);
+        return;
+    }
     // The two later starts are for testing, and are not written on the page.
     let theirs = others.of(&run).map(|it| (&it.controls, it.menu.kind));
     let digit = [(&*controls, menu.kind)]
@@ -706,7 +713,14 @@ fn start_run(
     run.driver = driver;
     // All of them have the same with them.
     run.seat(skins);
-    run.depart(if is_new { Stop::Halt } else { Stop::Post });
+    if let Some(land) = land {
+        run.begin_in(land);
+    }
+    run.depart(match land {
+        Some(land) => land.first_stop(),
+        None if is_new => Stop::Halt,
+        None => Stop::Post,
+    });
     if !is_new && digit == Some(2) {
         run.rival = Rival::new(legacy).close_by(2, 1);
     }
@@ -765,7 +779,7 @@ fn back_to_title(
     // Nobody has to see the title page in between, if the host wants it.
     let is_wanted = controls.confirm || controls.clicks_beside_keys();
     if is_again && is_wanted {
-        commands.insert_resource(Begin);
+        commands.insert_resource(Begin(None));
     }
     screen.set(Screen::Title);
 }

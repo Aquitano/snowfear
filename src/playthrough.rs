@@ -38,7 +38,7 @@ use crate::{
     run::{Belonging, Ending, Journey, Loot, Run, SEATS, Screen, Socket, Toll},
     salvage::{PANEL_WOOD, Panel},
     station::{Door, Sleeps, Works},
-    stops::Stop,
+    stops::{Land, Stop},
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, new_stranger, spawn_stranger},
     train::{
         CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_at,
@@ -1098,6 +1098,8 @@ fn whoever_stays_too_long_drives_the_next_train() {
     assert_eq!(game.run().legacy.skin, Some(skin));
     game.wait(1.5);
     game.tap(KeyCode::Enter);
+    game.wait_until(12.0, |game| game.open_page() == Some(MenuKind::Lands));
+    game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     assert_eq!(game.run().driver, skin);
 }
@@ -1120,12 +1122,39 @@ fn the_other_train_takes_the_fire_before_the_first_word() {
     assert_eq!(world.query::<&Passing>().iter(world).count(), 0);
 }
 
+/// The first round of all begins as it always did, and every later one with a choice.
+#[test]
+fn whoever_has_played_before_chooses_the_land_in_which_it_begins() {
+    let mut game = Game::at_the_title();
+    game.run().legacy.rounds = 1;
+    game.tap(KeyCode::Enter);
+    assert_eq!(game.open_page(), Some(MenuKind::Lands));
+    assert_eq!(game.screen(), Screen::Title);
+    game.tap(KeyCode::Escape);
+    assert_eq!(game.open_page(), Some(MenuKind::Title));
+    // The row on the title leads there too, for whoever has not played yet.
+    game.run().legacy.rounds = 0;
+    game.tap(KeyCode::Enter);
+    assert_eq!(game.open_page(), Some(MenuKind::Lands));
+    let rows = MenuKind::Lands.choices();
+    let ice = rows.iter().position(|it| *it == Choice::Land(Land::Ice));
+    game.0.world_mut().resource_mut::<Menu>().cursor = ice.unwrap();
+    game.tap(KeyCode::Enter);
+    game.wait_until(5.0, |game| game.screen() == Screen::Playing);
+    let run = game.run();
+    assert_eq!(run.start, Some(Land::Ice));
+    assert_eq!([run.coal, run.wood, run.scrap], Land::Ice.stores());
+    let first = Land::Ice.first_stop();
+    assert!(matches!(run.journey, Journey::Leg { to, .. } if to == first));
+}
+
 /// Whoever has played before has something to learn, but not in the middle of the opening.
 #[test]
 fn the_opening_comes_before_the_first_lesson() {
     let mut game = Game::at_the_title();
     game.0.world_mut().resource_mut::<Opening>().seen = false;
     game.run().legacy.rounds = 1;
+    game.tap(KeyCode::Enter);
     game.tap(KeyCode::Enter);
     while !game.is_in_control() {
         assert_eq!(game.open_page(), None);
@@ -1475,6 +1504,8 @@ fn a_window_does_not_fly_open_because_of_the_last_round() {
     game.run().ending = Some(Ending::Frozen);
     game.wait_until(8.0, |game| game.screen() == Screen::Over);
     game.wait(1.5);
+    game.tap(KeyCode::Enter);
+    game.wait_until(12.0, |game| game.open_page() == Some(MenuKind::Lands));
     game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     game.wait(0.5);
@@ -3780,6 +3811,8 @@ fn everything_can_be_tried_out() {
         let there = game.0.world().resource::<Ground>().stop;
         assert_eq!(there, Some(stop), "the map of that stop");
     }
+    take(&mut game, TryNewStop, Try::Beaten);
+    assert_eq!(game.run().bosses_beaten.len(), 1);
     // Keep the facility last because the three following debug actions go deeper into it.
     game.put(Vec2::new(7.0, 7.5), 0.0, false);
     take(&mut game, TryStop, Try::Stop(Stop::Halt));
@@ -3859,8 +3892,8 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     let page = MenuKind::Routes;
     assert_eq!(
         game.run().forks.len(),
-        4,
-        "the pencil branch joins the third way"
+        3,
+        "the third way, and no boss before the second stop of a land"
     );
     let station = game
         .run()

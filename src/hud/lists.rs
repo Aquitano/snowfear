@@ -19,6 +19,7 @@ use crate::{
     party::Party,
     run::Run,
     tryout::Try,
+    turns::{Others, Place},
     update::{Updater, Version},
     volume::{Dial, LOUDEST, Volume},
 };
@@ -37,6 +38,8 @@ pub enum Word {
     Unhurt,
     /// Beside a row that asks once more.
     Again,
+    /// One of the lines about the marked land.
+    Promise(usize),
     /// How the call to the others goes.
     News,
     /// How it goes with the newer version.
@@ -79,6 +82,8 @@ const KEY_WIDTHS: [f32; 2] = [46.0, 28.0];
 const KEY_HEIGHT: f32 = 19.0;
 const LABEL_WIDTH: f32 = 92.0;
 const PROGRESS_WIDTH: f32 = 164.0;
+/// The longest line about a land, so that the page does not change its size from one to the next.
+const PROMISE_WIDTH: f32 = 200.0;
 
 pub fn show_lists(
     mut commands: Commands,
@@ -96,6 +101,7 @@ pub fn show_lists(
     bars: Query<(&Loud, &Children)>,
     mut colors: Query<&mut BackgroundColor>,
     mut shown: Local<Option<(MenuKind, &'static [Choice])>>,
+    others: Res<Others>,
 ) {
     let wanted = menu.kind.map(|kind| (kind, rows(kind, &updater, &party)));
     let wanted = wanted.filter(|(_, choices)| !choices.is_empty());
@@ -117,6 +123,15 @@ pub fn show_lists(
         .map(|version| format!("Update to {version}"));
     let update = updater.news();
     let share = updater.share();
+    let promises = match choices.get(menu.cursor) {
+        Some(Choice::Land(land)) => land.promises(),
+        _ => default(),
+    };
+    let is_picking = |place: &Place| place.menu.kind == Some(MenuKind::Lands);
+    let host_begins = match others.of(&run).any(is_picking) {
+        true => "The host picks a land",
+        false => "The host begins",
+    };
     for (part, mut node) in &mut progress {
         // Whole pixels, like everything else on the page.
         let width = px((share.unwrap_or(0.0) * PROGRESS_WIDTH).round());
@@ -159,11 +174,13 @@ pub fn show_lists(
                         (action, TEXT)
                     }
                 }
-                Some(Choice::Begin) if party.me != 0 => ("The host begins", DIM),
+                Some(Choice::Begin) if party.me != 0 => (host_begins, DIM),
+                Some(Choice::Lands) if party.me != 0 => (Choice::Lands.label(), DIM),
                 Some(choice) if index == menu.cursor => (choice.label(), ACCENT),
                 Some(choice) => (choice.label(), TEXT),
                 None => continue,
             },
+            Word::Promise(index) => (promises[index].as_str(), TEXT),
             Word::Loudness(dial) => (volume.name(dial), TEXT),
             Word::Unhurt if run.tries.is_unhurt => ("on", ACCENT),
             Word::Unhurt => ("off", DIM),
@@ -194,6 +211,7 @@ fn spawn_list(
     let is_in_the_corner = matches!(
         kind,
         MenuKind::Title
+            | MenuKind::Lands
             | MenuKind::Friend
             | MenuKind::Call
             | MenuKind::Together
@@ -242,6 +260,7 @@ fn spawn_list(
                 }
                 // The longest lists would not fit otherwise.
                 let (height, gap) = match choices.len() {
+                    _ if kind == MenuKind::Lands => (14.0, 1.0),
                     ..8 => (20.0, 2.0),
                     8..10 => (17.0, 2.0),
                     _ => (14.0, 0.0),
@@ -255,6 +274,21 @@ fn spawn_list(
                         spawn_choice(rows, font, index, *choice, height);
                     }
                 });
+                if kind == MenuKind::Lands {
+                    page.spawn(column(2.0)).with_children(|lines| {
+                        for index in 0..4 {
+                            lines.spawn((
+                                Word::Promise(index),
+                                lettering(font, "", 1.0, TEXT),
+                                Node {
+                                    width: px(PROMISE_WIDTH),
+                                    min_height: px(9),
+                                    ..default()
+                                },
+                            ));
+                        }
+                    });
+                }
             });
         });
 }

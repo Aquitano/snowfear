@@ -476,6 +476,10 @@ fn step_leg(
     run.journey = Journey::Docked(to);
     run.deal_forks();
     banner.name_place(to.name(), to.about());
+    if let Some(land) = run.start.filter(|_| run.trips == 0) {
+        let [_, finds, gun, _] = land.promises();
+        say.write(Say::new(format!("{}. {finds} {gun}", land.name())));
+    }
     if run.trips == SHOWS_FLARES_AT {
         say.write(Say::new(
             "A flare burns out there. They stay out of its light.",
