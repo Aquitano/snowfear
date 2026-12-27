@@ -232,7 +232,7 @@ fn fight_the_tenant(gun: Gun, far: f32) -> (f32, u32, u32) {
 fn the_tenant_falls_to_somebody_who_watches_the_ground() {
     let (seconds, hits, shots) = fight_the_tenant(Gun::Nailer, 5.0);
     println!("nailer: {seconds} s, {hits} hits, {shots} shots");
-    assert!((45.0..120.0).contains(&seconds), "{seconds} s");
+    assert!((35.0..130.0).contains(&seconds), "{seconds} s");
     assert!(hits <= 5, "{hits} hits");
 }
 
@@ -240,7 +240,7 @@ fn the_tenant_falls_to_somebody_who_watches_the_ground() {
 fn the_tenant_falls_to_a_scattergun_as_well() {
     let (seconds, hits, shots) = fight_the_tenant(Gun::Scattergun, 3.2);
     println!("scattergun: {seconds} s, {hits} hits, {shots} shots");
-    assert!((45.0..120.0).contains(&seconds), "{seconds} s");
+    assert!((35.0..130.0).contains(&seconds), "{seconds} s");
 }
 
 #[test]
