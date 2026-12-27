@@ -521,7 +521,7 @@ impl Kind {
                     )],
                 )));
                 Make {
-                    about: "Yours now. You hold 4 more warmth. Its light reaches farther around you.",
+                    about: "Yours now. You hold 4 more warmth. Your own light reaches 27% farther.",
                     ..make
                 }
             }
@@ -550,7 +550,7 @@ impl Kind {
                     &[("The left lace is wire.", "Two left boots.")],
                 )));
                 Make {
-                    about: "Yours now. You hold 4 more warmth. They carry you a little faster.",
+                    about: "Yours now. You hold 4 more warmth. You walk 9% faster.",
                     ..make
                 }
             }
@@ -616,7 +616,7 @@ impl Kind {
                 )
             },
             Kind::Searchlight => Make {
-                about: "It lights the platform at every stop. They come later, and not into its light. You hold 4 more warmth.",
+                about: "It lights the platform at every stop. They come 30% later, and not into its light. You hold 4 more warmth.",
                 ..found(
                     Look::Searchlight,
                     Icon::Searchlight,
