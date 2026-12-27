@@ -77,6 +77,7 @@ struct Trail {
     tile: Vec2,
     walked: f32,
     hunting: bool,
+    present: bool,
     /// Seconds until it may make the same noise again.
     quiet: f32,
 }
@@ -433,7 +434,6 @@ impl Director {
 
     fn follow_strangers(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
         let mut trails = std::mem::take(&mut self.trails);
-        trails.retain(|who, _| scene.strangers.iter().any(|walker| walker.who == *who));
         for walker in &scene.strangers {
             let close = near(walker.away, HEARING);
             let side = scene.pan(walker.away);
@@ -441,6 +441,7 @@ impl Director {
                 tile: walker.tile,
                 ..default()
             });
+            trail.present = true;
             trail.walked += trail.tile.distance(walker.tile).min(0.5);
             trail.tile = walker.tile;
             trail.quiet = (trail.quiet - dt).max(0.0);
@@ -469,6 +470,8 @@ impl Director {
             }
             trail.hunting = walker.hunting;
         }
+        // Keep only walkers heard this frame, then clear the mark for the next one.
+        trails.retain(|_, trail| std::mem::take(&mut trail.present));
         self.trails = trails;
     }
 
