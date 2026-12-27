@@ -246,6 +246,16 @@ fn asleep(game: &mut Game) -> usize {
 #[test]
 fn passengers_sleep_until_somebody_makes_noise() {
     let mut game = Game::at_a_new_stop(Stop::Express);
+    // A shooter can get into range during the quiet walk and wake the passengers first.
+    let world = game.0.world_mut();
+    let shooters: Vec<_> = world
+        .query::<(Entity, &Stranger)>()
+        .iter(world)
+        .filter_map(|(entity, other)| (other.breed == Breed::Shooter).then_some(entity))
+        .collect();
+    for shooter in shooters {
+        world.despawn(shooter);
+    }
     let all = asleep(&mut game);
     assert!(all >= 4, "only {all}");
     // Right through both cars, from the open end.
