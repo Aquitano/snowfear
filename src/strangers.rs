@@ -287,7 +287,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Tenant => Traits {
-                health: 420.0,
+                health: 520.0,
                 speed: 3.00,
                 winds: 0.70,
                 reach: 10.0,

@@ -29,11 +29,11 @@ const DARK_BELOW: f32 = 0.3;
 /// It notices nobody who is farther away, until they shoot.
 const NOTICES: f32 = 12.0;
 
-const WALKS: f32 = 3.0;
+const WALKS: f32 = 3.6;
 /// The distance it likes, in tiles.
-const NEAREST: f32 = 4.0;
+const NEAREST: f32 = 5.0;
 const FARTHEST: f32 = 7.5;
-const MOVES_FOR: f32 = 0.8;
+const MOVES_FOR: f32 = 1.1;
 
 /// The light on the ground: how wide it is, how fast it comes and how fast it follows. One walks a little
 /// faster than it follows, but out of its middle only a dash is quick enough.
@@ -58,8 +58,9 @@ const PANE_EVERY: f32 = 0.16;
 /// More heaps than this would leave no quiet ground.
 const MOST_SHARDS: usize = 12;
 
-const SHOVES_WITHIN: f32 = 2.2;
-const SHOVES: f32 = 2.5;
+const SHOVES_WITHIN: f32 = 3.2;
+const SHOVES: f32 = 3.2;
+const SHOVE_WARNS: f32 = 0.85;
 
 const SLIPS: f32 = 6.5;
 const SLIPS_FOR: f32 = 1.5;
@@ -348,7 +349,7 @@ pub(super) fn fight(
                 (_, count) if is_hugged && !is_new && count % 2 == 0 => {
                     let blow = Omen {
                         reach: Reach::Circle(SHOVES),
-                        left: 0.7,
+                        left: SHOVE_WARNS,
                         damage: 14.0,
                         push: 10.0,
                     };
@@ -356,7 +357,7 @@ pub(super) fn fight(
                     commands.entity(blow).insert(OfTheTenant);
                     cues.write(Cue::Roars.at(at.tile));
                     lights.opens = 2.0;
-                    (SHOVING, 0.7)
+                    (SHOVING, SHOVE_WARNS)
                 }
                 (2, count) if count % 3 == 0 => {
                     let_it_rain(&mut commands, &art, &ground, &mut run, prey, people.len());

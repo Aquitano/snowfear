@@ -111,12 +111,11 @@ def main():
     for guise in GUISES:
         if guise.name in wanted:
             guises[guise.name] = disguise(guise)
-    ordered = lambda found, order: {it.name: found[it.name] for it in order if it.name in found} | found
     notes = {
         "about": "Whatever comes at the player, one picture a frame. A row for each direction; down_left, left and up_left are the mirrored pictures of "
                  "down_right, right and up_right. Numbers are pixels of the sheets, y down. 'first' is the column of the first frame, 'seconds' how long each stays.",
-        "creatures": ordered(creatures, CREATURES),
-        "guises": ordered(guises, GUISES),
+        "creatures": creatures,
+        "guises": guises,
     }
     # Lists of numbers and names on one line each.
     text = re.sub(r"\[\s+([^\[\]{}]*?)\s+\]", lambda found: "[" + re.sub(r"\s*\n\s*", " ", found[1]) + "]", json.dumps(notes, indent=1))

@@ -78,7 +78,7 @@ fn beside_a_listener() -> (Game, Vec2) {
     game.clear_the_deck();
     // Wherever there is room for both.
     let places = (0..200).map(|it| Vec2::new(5.5 + (it % 20) as f32, 0.5 + (it / 20) as f32 * 2.0));
-    let has_room = |at: &Vec2| game.open_around(*at, 1.5).len() > 14;
+    let has_room = |at: &Vec2| game.open_around(*at, 1.5).len() > 9;
     let places: Vec<_> = places.filter(has_room).collect();
     let far = |a: &Vec2, b: &Vec2| (3.5..6.0).contains(&a.distance(*b));
     let ways = places
@@ -108,19 +108,13 @@ fn a_listener_leaves_the_quiet_alone_and_strikes_where_it_was_loud() {
             assert!(!others.single(world).unwrap().is_hunting(), "it heard that");
         }
     }
-    // A dash calls it. Whoever is gone when it comes is not hit, whoever stays is.
+    // A dash calls it to where it began. Whoever is gone when it comes is not hit, whoever has come back is.
     for stays in [false, true] {
+        let loud = game.place();
         game.tap(KeyCode::Space);
         game.wait_until(1.0, |game| !game.player().is_dashing());
-        let loud = game.place();
-        if !stays {
-            // Out of its reach, and out of its way.
-            let (at, _) = game.find(Breed::Listener).unwrap();
-            let away = game.open_around(loud, 3.0);
-            let away = away
-                .into_iter()
-                .max_by(|a, b| a.distance(at).total_cmp(&b.distance(at)));
-            game.put(away.unwrap(), 0.0, false);
+        if stays {
+            game.put(loud, 0.0, false);
         }
         let mut was_hit = false;
         let mut came = false;

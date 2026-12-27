@@ -152,6 +152,8 @@ pub(super) fn act(
         };
         let Some(mut ears) = ears else {
             commands.entity(entity).insert(Ears::default());
+            // Or it would look around in its first step.
+            other.perform_as(0.2, Act::Idle);
             continue;
         };
         // Whoever goes for the train with the others does what they do.

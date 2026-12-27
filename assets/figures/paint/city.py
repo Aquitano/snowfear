@@ -137,7 +137,7 @@ class Tenant(Creature):
         leap = replace(rush[0], hips=(6, 0, 56), feet=((14, 0, 22, 0.5), (-26, 0, 16, 0.9)))
         hit = replace(base, hips=(-4, 0, 56), lean=-0.14, turn=0.22, hands=((14, 41, 62), (14, -38, 70)), nod=-0.25, tilt=0.35, heat=0.4)
         # Bent over, the lamp hangs down and flickers. This is the time to hit it.
-        reel = replace(base, hips=(-3, -3, 45), lean=0.42, turn=-0.18, tip=-0.12, hands=((30, 34, 47), (26, -28, 22)), claws=((0.25, 0.25, 1), None), nod=1.05, tilt=-0.35, heat=0.25, feet=((15, 3, 0, 0), (-13, 4, 0, 0)))
+        reel = replace(base, hips=(-3, -3, 45), lean=0.42, turn=-0.18, tip=-0.12, hands=((22, 31, 47), (26, -28, 22)), claws=((0.02, 0.15, 1), None), nod=1.05, tilt=-0.35, heat=0.25, feet=((15, 3, 0, 0), (-13, 4, 0, 0)))
         reeled = replace(reel, hips=(-2, 3, 43), lean=0.52, turn=0.08, tip=0.08, nod=1.15, tilt=0.30, heat=0.55)
         burst = replace(base, hips=(-4, 0, 46), lean=-0.22, hands=((4, 44, 78), (4, -44, 92)), claws=((0.1, 0.7, 0.8), (0, -0.6, 0.8)), nod=-0.5, tilt=0.3, heat=1.7, feet=((11, 3, 0, 0), (-11, 4, 0, 0)))
         kneels = replace(base, hips=(-6, 0, 28), lean=0.50, hands=((28, 32, 22), (28, -28, 8)), claws=((0.5, 0.8, 0.4), (1, -0.2, -0.1)), nod=0.9, tilt=0.4, heat=0.4, feet=((-22, 3, 0, 1.2), (-26, 3, 0, 1.2)))
