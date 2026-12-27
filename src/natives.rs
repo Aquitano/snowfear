@@ -6,7 +6,7 @@ pub mod burrower;
 mod drifter;
 mod listener;
 mod stalker;
-mod stoker;
+pub mod stoker;
 mod subject;
 
 pub use subject::{Harm, Hide};

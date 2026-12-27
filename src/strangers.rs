@@ -22,7 +22,7 @@ use crate::{
     journey::Motion,
     lamps::Soft,
     loot::{Chance, Trembles},
-    natives::{Harm, Hide},
+    natives::{Harm, Hide, stoker},
     own::Own,
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
@@ -1403,6 +1403,9 @@ pub fn hunt(
             }
         }
         if other.health <= 0.0 {
+            if other.breed == Breed::Stoker && !other.aboard && is_docked {
+                stoker::spill(&mut commands, &art, &mut cues_there, &other, *pos);
+            }
             begin_to_fall(
                 &mut commands,
                 &art,
