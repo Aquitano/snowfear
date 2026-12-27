@@ -34,7 +34,8 @@ const PLATFORM: Vec2 = Vec2::new(5.5, 8.5);
 const BARRIER: Vec2 = Vec2::new(19.5, 3.5);
 const DRILL: Vec2 = Vec2::new(19.5, 5.5);
 const POINTS: Vec2 = Vec2::new(19.5, 0.5);
-const VALVE: Vec2 = Vec2::new(21.5, 2.5);
+// The far side of the line keeps the red wheel clear of the foreground wall.
+const VALVE: Vec2 = Vec2::new(22.5, 0.5);
 const MINERS: [Vec2; 2] = [Vec2::new(15.5, 1.5), Vec2::new(24.5, 0.5)];
 const LOAD: u32 = 8;
 const SPEED: f32 = 6.5;
@@ -123,16 +124,17 @@ impl Handle {
         let key = Button::Use;
         match self {
             Self::Points if run.cart == Cart::Set(Track::Home) => {
-                Prompt::press(key, "Points to train. Switch to the drill")
+                Prompt::press(key, format!("{LOAD} coal selected. Switch to the drill"))
             }
-            Self::Points => Prompt::press(key, "Points to drill. Switch to the train"),
+            Self::Points => Prompt::press(key, format!("Drill selected. Switch to {LOAD} coal")),
             Self::Steam(Track::Home) => Prompt::hold(
                 key,
                 format!("Wake the miners. Send {LOAD} coal to the train"),
             ),
-            Self::Steam(Track::Spur) => {
-                Prompt::hold(key, "Wake the miners. Ram the boards and lose the coal")
-            }
+            Self::Steam(Track::Spur) => Prompt::hold(
+                key,
+                format!("Wake the miners. Ram the boards and lose the cart's {LOAD} coal"),
+            ),
             Self::Drill => Prompt::hold(key, "Fit the ice drill to the engine"),
         }
     }

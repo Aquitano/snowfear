@@ -2587,9 +2587,9 @@ fn pit_two_hands_on_one_valve_wake_just_two_miners_and_mount_one_shared_drill() 
     assert!(pair.run(0).tries.is_used);
     pair.clear_the_deck();
     let coal = pair.run(0).coal;
-    let valve = Vec2::new(21.5, 2.5);
+    let valve = Vec2::new(22.5, 0.5);
     pair.put(0, Vec2::new(19.5, 1.5), 0.0, false);
-    pair.put(1, valve + Vec2::X, 0.0, false);
+    pair.put(1, valve - Vec2::X, 0.0, false);
     // The guest starts on coal. Changing the points must cancel that partial hold.
     pair.computers[1].insert_resource(Cursor::at(project(valve, 9.0)));
     pair.wait(0.1);
@@ -2600,7 +2600,7 @@ fn pit_two_hands_on_one_valve_wake_just_two_miners_and_mount_one_shared_drill() 
     pair.keys(1).release(KeyCode::KeyE);
     pair.wait(0.2);
     assert_eq!(pair.run(0).cart, Cart::Set(Track::Spur));
-    pair.put(0, valve - Vec2::Y, 0.0, false);
+    pair.put(0, valve + Vec2::Y, 0.0, false);
     pair.on_all(|world| {
         world.insert_resource(Cursor::at(project(valve, 9.0)));
     });
