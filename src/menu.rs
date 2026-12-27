@@ -439,9 +439,15 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                     format!("{}  {cold}°  {}", fork.stop.name(), fork.stop.land().name())
                 };
                 let detail = if fork.pencil {
+                    let clue = fork
+                        .stop
+                        .branch_clue()
+                        .unwrap_or("The route is marked by hand.");
                     format!(
-                        "{} Boss route. Reward: 3 scrap and 2 embers each.",
-                        fork.stop.about()
+                        "{} {} {} Boss route. Reward: 3 scrap and 2 embers each.",
+                        fork.stop.about(),
+                        clue,
+                        fork.stop.rule().map_or("", |rule| rule.objective())
                     )
                 } else {
                     match fork.stop.rule() {

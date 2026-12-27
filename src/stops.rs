@@ -222,6 +222,17 @@ impl Stop {
         self.words().1
     }
 
+    /// A short physical clue for the optional route, shown before the crew commits to it.
+    pub fn branch_clue(self) -> Option<&'static str> {
+        match self {
+            Stop::Foundry => Some("A furnace door hangs open in the snow."),
+            Stop::Sawmill => Some("Fresh cuts lead from the trees to the saw."),
+            Stop::Observatory => Some("The wind instruments point at something moving."),
+            Stop::Breakwater => Some("A heavy track crosses the ice between the barges."),
+            _ => None,
+        }
+    }
+
     fn map(self) -> &'static str {
         self.facts().0
     }
@@ -903,10 +914,32 @@ pub enum BossKind {
     Breakwater,
 }
 
+impl BossKind {
+    pub fn title(self) -> &'static str {
+        match self {
+            Self::Foundry => "Foundry shooter",
+            Self::Sawmill => "Sawmill runner",
+            Self::Observatory => "Observatory shooter",
+            Self::Breakwater => "Breakwater brute",
+        }
+    }
+
+    pub fn clue(self) -> &'static str {
+        match self {
+            Self::Foundry => "Keep the yard quiet and its armour opens.",
+            Self::Sawmill => "Draw the runner through an uncut tree.",
+            Self::Observatory => "A gust in the open blinds the shooter.",
+            Self::Breakwater => "Lead the brute onto thin ice.",
+        }
+    }
+}
+
 #[derive(Component)]
 pub struct BossRule {
     pub kind: BossKind,
     warned: bool,
+    announced: bool,
+    wounded: bool,
 }
 
 pub fn boss_kind(stop: Stop) -> Option<BossKind> {
@@ -939,6 +972,17 @@ pub fn boss_rules(
     mut say: MessageWriter<crate::effects::Say>,
 ) {
     for (mut boss, at, mut rule) in &mut bosses {
+        if boss.health() <= 0.0 {
+            continue;
+        }
+        if !rule.announced {
+            say.write(crate::effects::Say::new(format!(
+                "{}: {}",
+                rule.kind.title(),
+                rule.kind.clue()
+            )));
+            rule.announced = true;
+        }
         let cell = at.tile.floor().as_ivec2();
         let (vulnerable, message) = match rule.kind {
             BossKind::Foundry => (
@@ -962,6 +1006,13 @@ pub fn boss_rules(
             say.write(crate::effects::Say::new(message));
         }
         rule.warned = vulnerable;
+        if boss.health_share() <= 0.5 && !rule.wounded {
+            say.write(crate::effects::Say::new(format!(
+                "{} is wounded. Keep it there.",
+                rule.kind.title()
+            )));
+            rule.wounded = true;
+        }
     }
 }
 
@@ -1873,6 +1924,8 @@ pub fn spawn_stop(
                         BossRule {
                             kind,
                             warned: false,
+                            announced: false,
+                            wounded: false,
                         },
                     ));
                 }
