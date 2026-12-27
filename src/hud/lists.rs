@@ -67,11 +67,11 @@ pub struct Loud(pub Dial, pub u8);
 /// The keys, and what they do. Two columns, and each has room for its widest key.
 const KEYS: [&[(&[&str], &str)]; 2] = [
     &[
-        (&["W", "A", "S", "D"], "Walk"),
+        (&["W", "A", "S", "D"], "Walk, board or exit"),
         (&["E"], "Use, hold to work"),
         (&[LEFT], "Shoot, or strike"),
         (&[RIGHT], "Strike with the bar"),
-        (&["SPACE"], "Dash, in and out"),
+        (&["SPACE"], "Dash or jump"),
         (&["1", "2", "3"], "Weapons"),
         (&["H"], "Whistle at a stop"),
     ],

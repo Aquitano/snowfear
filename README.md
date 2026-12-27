@@ -27,7 +27,7 @@ Whoever has the code can join, so send it only to people you want in your game. 
 
 | Key | What it does |
 | --- | --- |
-| WASD or arrow keys | Walk |
+| WASD or arrow keys | Walk. At a stop, walk through the yellow stripes to get on or off any car. A + W boards and D + S steps out in the overhead view. |
 | Mouse | Aim |
 | + or - | Make the cursor larger or smaller. You can also click these keys on the Controls page. |
 | E | Use what the pointer is on, or what you stand beside: search, break open, throw in coal or pieces, open, shut, pull. Hold it to go on. In lists it takes the row. |
@@ -35,7 +35,7 @@ Whoever has the code can join, so send it only to people you want in your game. 
 | Right button | Strike with the bar. While you place something, take it back. |
 | Q | Build: what you put up yourself. With the pointer on something of yours, move it |
 | F | Throw a flare at the pointer |
-| SPACE | Dash. At a stop, stand beside a door and stop, move toward it or point at it to cross. When the other train pulls alongside, jump across or back from the open side. A diamond marks where you’ll land when crossing. |
+| SPACE | Dash. At a stop, you can also stand beside a door and stop, move toward it or point at it to cross. When the other train pulls alongside, jump across or back from the open side. A diamond marks where you’ll land when crossing. |
 | H | Whistle from aboard at a stop. Calls friends back to the nearest door and draws nearby creatures to the train. |
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |

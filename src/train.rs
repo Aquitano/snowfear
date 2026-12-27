@@ -21,6 +21,8 @@ pub const CARS: usize = 4;
 pub const ENGINE_LENGTH: f32 = 14.5;
 /// Distance of each side door from the front of its car.
 pub const DOOR_Y: f32 = 7.0;
+/// Half the clear opening, shared by the hull, the painted platform and the driver's feet.
+pub const DOOR_HALF: f32 = 1.0;
 
 pub const fn car_start(car: usize) -> f32 {
     car as f32 * CAR_PITCH

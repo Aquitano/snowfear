@@ -35,7 +35,7 @@ use crate::{
     spots, station,
     strangers::{Breed, Stranger, new_stranger, spawn_stranger, spend},
     things::{self, Thing, coal_bridge, lit_window, numbered_block, portal},
-    train::{CAR_LENGTH, CARS, DOOR_Y, FOUND, Kind, car_start, side_door},
+    train::{CAR_LENGTH, CARS, DOOR_HALF, DOOR_Y, FOUND, Kind, car_start, side_door},
     view::Glow,
 };
 
@@ -1485,7 +1485,7 @@ pub fn paint_platform(seen: Seen) -> (Image, Vec2) {
         let stains = raster::clouds(x / 14.0, y / 14.0);
         let snow = raster::clouds(x / 22.0 + 40.0, y / 22.0);
         let along = MAP_CORNER.y as f32 + y / 16.0;
-        let step = (along - side_door(along).y).abs() < 0.75 && x < 15.0;
+        let step = (along - side_door(along).y).abs() < DOOR_HALF && x < 21.0;
         let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
         let crack = (raster::clouds(x / 30.0, y / 30.0 + 9.0) - 0.5).abs() < 0.006;
         let level = 1.1 + stains * 1.5 + grit * 0.25;

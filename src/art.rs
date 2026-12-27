@@ -99,8 +99,7 @@ pub enum Look {
         number: u8,
         lit: bool,
     },
-    /// What the flat pictures never show: the same car while one can walk into it, and the parts of a car that
-    /// are out of the way then.
+    /// With a doorway at a platform or the whole side open beside a rival.
     OpenCar {
         number: u8,
         lit: bool,
@@ -801,6 +800,16 @@ fn all_models() -> Vec<(Look, Model)> {
                 Look::ClosedCar { number, lit },
                 hull::closed_car(number, lit),
             ));
+            if usize::from(number) <= crate::train::CARS {
+                models.push((
+                    Look::OpenCar {
+                        number,
+                        lit,
+                        has_side: true,
+                    },
+                    hull::at_platform(number, lit),
+                ));
+            }
         }
     }
     for flame in 0..3 {
@@ -1107,7 +1116,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         }
         // The cut that shows the inside of the train is not there for the light.
         let walls = match look {
-            Look::CarShell(_) | Look::ClosedCar { .. } => car_walls(),
+            Look::CarShell(_) | Look::ClosedCar { .. } | Look::OpenCar { .. } => car_walls(),
             // Its bars are so thin that their shadows would only be dots.
             Look::Floodlight => spots::floodlight_foot(),
             _ => model,

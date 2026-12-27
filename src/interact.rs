@@ -359,8 +359,8 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
         let label = match (crossing, player.aboard) {
             (Crossing::Leap(_), true) => "Jump over",
             (Crossing::Leap(_), false) => "Jump back",
-            (Crossing::Door(_), true) => "Step outside",
-            (Crossing::Door(_), false) => "Climb aboard",
+            (Crossing::Door(_), true) => "Step out or walk through",
+            (Crossing::Door(_), false) => "Board or walk through",
         };
         prompts.push(Prompt::press(Button::Dash, label));
     }

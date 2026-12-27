@@ -52,6 +52,11 @@ pub enum When {
     ClosedFromOutside {
         lit: bool,
     },
+    /// The solid side pulls back at the platform.
+    Hull {
+        lit: bool,
+        open: bool,
+    },
     /// The same without asking for the lamps.
     FromOutside,
     /// The player is inside the train.
@@ -187,7 +192,7 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
 
 fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
     let start = car_start(car);
-    // The marker points to the door. Space takes the player through it.
+    // The marker points to the door even when somebody just walks through.
     commands.spawn((
         crate::InRun,
         Action::StepOut,
@@ -426,14 +431,26 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
     let origin = Pos::new(0.0, start, 0.0);
     let number = car as u8 + 1;
     for lit in [false, true] {
-        commands.spawn((
-            crate::InRun,
-            Shown::new(car, When::ClosedFromOutside { lit }),
-            origin,
-            Layer::TrainFront,
-            Nudge(5.0),
-            art.sprite(Look::ClosedCar { number, lit }),
-        ));
+        for (open, look) in [
+            (false, Look::ClosedCar { number, lit }),
+            (
+                true,
+                Look::OpenCar {
+                    number,
+                    lit,
+                    has_side: true,
+                },
+            ),
+        ] {
+            commands.spawn((
+                crate::InRun,
+                Shown::new(car, When::Hull { lit, open }),
+                origin,
+                Layer::TrainFront,
+                Nudge(5.0),
+                art.sprite(look),
+            ));
+        }
     }
     // The lamp over the door, and a marker lamp under the hull.
     for (y, radius, power, lift, halo_radius) in [
@@ -483,6 +500,9 @@ pub fn show_parts(
     for (shown, mut visibility) in &mut parts {
         let is_won = shown.car < run.cars_open;
         let visible = match shown.when {
+            When::Hull { lit, open } => {
+                !inside && lit == run.is_lit(shown.car) && open == run.is_docked()
+            }
             When::ClosedFromOutside { lit } => !inside && lit == run.is_lit(shown.car),
             When::FromOutside => !inside,
             When::Inside => inside,

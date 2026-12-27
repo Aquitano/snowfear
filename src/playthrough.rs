@@ -457,6 +457,53 @@ impl Game {
 }
 
 #[test]
+fn walk_straight_across_every_platform_step_without_spending_a_dash() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    for car in 0..CARS {
+        let y = car_start(car) + 7.5;
+        game.put(Vec2::new(3.35, y), FLOOR, true);
+        for (aboard, keys) in [
+            (false, [KeyCode::KeyD, KeyCode::KeyS]),
+            (true, [KeyCode::KeyA, KeyCode::KeyW]),
+        ] {
+            game.hold_only(&keys);
+            game.wait_until(0.7, |game| game.player().aboard == aboard);
+            game.hold_only(&[]);
+            game.frame();
+            assert_eq!(game.run().me.is_out, !aboard);
+            assert_eq!(game.player().rests, 0.0);
+            assert!((game.place().y - y).abs() < 0.05);
+            let tile = game.place();
+            let ground = game.0.world().resource::<Ground>();
+            for cell in Ground::body_cells(tile) {
+                assert!(ground.is_open(cell, aboard), "car {car} at {cell}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_running_start_can_dash_onto_a_train_but_walking_along_it_does_not_board() {
+    let mut game = Game::at_the_halt();
+    game.clear_the_deck();
+    game.put(Vec2::new(4.35, 6.0), 0.0, false);
+    game.hold_only(&[KeyCode::KeyA, KeyCode::KeyS]);
+    game.wait(0.6);
+    assert!(!game.player().aboard);
+    game.put(Vec2::new(5.85, 7.4), 0.0, false);
+    game.hold_only(&[KeyCode::KeyW, KeyCode::KeyA]);
+    game.keys().press(KeyCode::Space);
+    game.frame();
+    game.keys().release(KeyCode::Space);
+    assert!(game.player().is_dashing());
+    game.hold_only(&[]);
+    game.wait(0.3);
+    assert!(game.player().aboard);
+    assert!(game.place().x < TRAIN_WIDTH);
+}
+
+#[test]
 fn the_way_out_and_in_is_the_key_for_jumping() {
     let mut game = Game::at_the_halt();
     game.put(Vec2::new(TRAIN_WIDTH - 0.4, 7.4), FLOOR, true);

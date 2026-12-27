@@ -180,7 +180,6 @@ pub fn travel(
     let before = motion.stop_offset;
     // Neither beside the other train nor in a tunnel without an end does the stop come closer.
     let is_held_up = run.rival.phase.is_some() || run.throat.is_some();
-    ground.is_door_open = run.is_docked();
     match run.journey {
         Journey::Docked(_) => {
             motion.speed = 0.0;
@@ -215,6 +214,7 @@ pub fn travel(
                 motion.moved = exact(motion.speed * dt);
                 motion.odometer += motion.moved;
                 step_leg(&mut run, &mut motion, dt, &mut say, &mut banner);
+                ground.is_door_open = run.is_docked();
                 return;
             }
             motion.stop_offset = -ahead;
@@ -278,6 +278,7 @@ pub fn travel(
             cues.write(by(Cue::Whistle));
         }
     }
+    ground.is_door_open = run.is_docked();
     if was_dark < 0.1 && motion.darkness >= 0.1 {
         effects.jolt(3.0);
     }

@@ -7,7 +7,7 @@ use super::{
     palette::*,
     raster::{Material, Model, Texture, cut, plain, textured},
 };
-use crate::train::{CAR_LENGTH, Compartment};
+use crate::train::{CAR_LENGTH, Compartment, DOOR_HALF, DOOR_Y};
 
 const DECK: Material = textured(IRON, Texture::Plates(24.0, 16.0))
     .grimy(1.0)
@@ -26,6 +26,8 @@ pub const FLOOR: f32 = 12.0;
 const PILLAR: f32 = 8.0;
 pub const CEILING: f32 = FLOOR + 52.0;
 pub const CAR: f32 = CAR_LENGTH * 16.0;
+/// Clear gap between the doorposts, measured along a car in pixels.
+pub const SILL: [f32; 2] = [(DOOR_Y - DOOR_HALF) * 16.0, (DOOR_Y + DOOR_HALF) * 16.0];
 
 fn legs(model: Model, half: [f32; 2], height: f32, material: Material) -> Model {
     let [x, y] = half;
@@ -361,8 +363,9 @@ pub fn near_side(car: Compartment) -> Model {
     let mut put = |(min, max): ([f32; 3], [f32; 3]), material: Material| {
         model = std::mem::take(&mut model).cuboid(min, max, material);
     };
+    let [start, end] = SILL;
     // The panes are where they are on the outside.
-    for y in [[0.0, 98.0], [126.0, CAR]] {
+    for y in [[0.0, start], [end, CAR]] {
         put(near(y, [FLOOR, 38.0]), lower);
         put(near(y, [53.0, CEILING]), upper);
     }
@@ -370,34 +373,35 @@ pub fn near_side(car: Compartment) -> Model {
         [0.0, 9.0],
         [25.0, 42.0],
         [58.0, 74.0],
-        [90.0, 98.0],
-        [126.0, CAR],
+        [90.0, start],
+        [end, CAR],
     ] {
         put(near(y, [38.0, 53.0]), upper);
     }
-    let rail = |z: [f32; 2]| ([62.6, 0.0, z[0]], [64.0, 98.0, z[1]]);
+    let rail = |z: [f32; 2]| ([62.6, 0.0, z[0]], [64.0, start, z[1]]);
     put(rail([36.0, 38.4]), frame);
     put(rail([53.0, 54.6]), frame);
-    for y in [97.0, 125.0] {
+    for y in [start - 2.0, end] {
         put(([62.0, y, FLOOR], [64.0, y + 2.0, CEILING]), frame);
     }
     // The sill of the door.
-    put(near([98.0, 126.0], [9.0, FLOOR]), frame);
+    put(near([start, end], [9.0, FLOOR]), frame);
     model
 }
 
 /// Where the side door is while it is open: out of the wall and along it, with its pane before a window.
-pub const PUSHED: Vec2 = Vec2::new(4.5, -31.0);
+pub const PUSHED: Vec2 = Vec2::new(4.5, -37.0);
 
 /// The side door, with its pane.
 pub fn side_door() -> Model {
+    let [start, end] = SILL;
     let door = textured(HULL, Texture::Plates(11.0, 40.0))
         .grimy(0.8)
         .rusty(0.4);
     let stripe = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.7);
     [
-        ([98.0, 105.0], [FLOOR, CEILING]),
-        ([119.0, 126.0], [FLOOR, CEILING]),
+        ([start, 105.0], [FLOOR, CEILING]),
+        ([119.0, end], [FLOOR, CEILING]),
         ([105.0, 119.0], [FLOOR, 38.0]),
         ([105.0, 119.0], [49.0, CEILING]),
     ]
@@ -406,7 +410,7 @@ pub fn side_door() -> Model {
         let (min, max) = near(y, z);
         model.cuboid(min, max, door)
     })
-    .cuboid([63.4, 99.0, FLOOR], [64.0, 125.0, FLOOR + 4.0], stripe)
+    .cuboid([63.4, start, FLOOR], [64.0, end, FLOOR + 4.0], stripe)
     .cuboid([61.5, 103.0, 28.0], [64.0, 105.0, 37.0], plain(BRASS))
 }
 
@@ -536,10 +540,13 @@ pub fn car_lip(has_rear_door: bool) -> Model {
         .snowed(0.2);
     let stripe = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.7);
     let top = FLOOR + 6.0;
+    let [start, end] = SILL;
     let sides = Model::new()
-        .cuboid([64.0, 0.0, 4.0], [69.0, 100.0, top], edge)
-        .cuboid([64.0, 124.0, 4.0], [69.0, CAR, top], edge)
-        .cuboid([64.0, 100.0, 4.0], [70.0, 124.0, FLOOR + 1.0], stripe);
+        .cuboid([64.0, 0.0, 4.0], [69.0, start, top], edge)
+        .cuboid([64.0, end, 4.0], [69.0, CAR, top], edge)
+        .cuboid([64.0, start, 4.0], [70.0, end, FLOOR + 1.0], stripe)
+        .cuboid([64.0, start - 3.0, top], [69.0, start, top + 1.0], LAMP)
+        .cuboid([64.0, end, top], [69.0, end + 3.0, top + 1.0], LAMP);
     if has_rear_door {
         sides
             .cuboid([0.0, CAR, 4.0], [16.0, CAR + 3.0, top], edge)

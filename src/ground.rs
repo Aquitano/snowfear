@@ -13,8 +13,8 @@ use crate::{
     rival::DECK_X,
     stops::{PLATFORM, Stop, bounds},
     train::{
-        CAR_LENGTH, CAR_PITCH, CARS, DOOR_Y, ENGINE_LENGTH, TRAIN_WIDTH, car_at, car_start,
-        doorstep,
+        CAR_LENGTH, CAR_PITCH, CARS, DOOR_HALF, DOOR_Y, ENGINE_LENGTH, TRAIN_WIDTH, car_at,
+        car_start, doorstep, nearest_door,
     },
 };
 
@@ -74,7 +74,7 @@ pub struct Ground {
 const BODY: f32 = 0.27;
 /// The doors between the cars, across the train, and the side door along it.
 const GANGWAY: [f32; 2] = [1.0, 3.0];
-const SIDE_DOOR: [f32; 2] = [DOOR_Y - 0.75, DOOR_Y + 0.75];
+const SIDE_DOOR: [f32; 2] = [DOOR_Y - DOOR_HALF, DOOR_Y + DOOR_HALF];
 /// Half of what the long side of a car is thick.
 const SIDE: f32 = 0.05;
 
@@ -147,6 +147,57 @@ impl Ground {
         self.outside_blocked.remove(&cell);
         self.slim.remove(&cell);
         self.cover.remove(&cell);
+    }
+
+    /// Two separate floors meet at the side of the train. Cross when the leading foot touches
+    /// the sill, keeping the line of travel wherever there is room on both sides. A crate or
+    /// something the crew built can narrow the opening. The last half tile is kept free.
+    pub fn through_door(&self, at: Vec2, aboard: bool, step: Vec2) -> Option<Vec2> {
+        let out = if aboard { 1.0 } else { -1.0 };
+        let door = nearest_door(at.y);
+        let across = (door.x - at.x) * out;
+        if self.stop.is_none()
+            || self.deck.is_some()
+            || !self.is_door_open
+            || across < 0.0
+            || across > BODY + step.x * out
+            || step.x * out <= 0.0
+        {
+            return None;
+        }
+        let along = at.y + step.y - door.y;
+        let clear = DOOR_HALF - BODY - 0.01;
+        // A shoulder can brush a post. Sliding along the outside is still just walking.
+        if along.abs() > clear + 0.24 || (along.abs() > clear && along * step.y > 0.0) {
+            return None;
+        }
+        let side = Vec2::X * (BODY + 0.01) * out;
+        let y = along.clamp(-clear, clear);
+        for line in [y, y.max(BODY + 0.01)] {
+            let sill = door + Vec2::Y * line;
+            let to = sill + side;
+            if (line - along).abs() <= 0.42
+                && self.fits(to, !aboard)
+                && self.can_walk_to(at, sill - side, aboard)
+            {
+                return Some(to);
+            }
+        }
+        None
+    }
+
+    /// A deliberate press lands further clear of the sill. Check that nobody can board
+    /// through furniture, including when pointing at the door from the side.
+    pub fn door_landing(&self, at: Vec2, aboard: bool) -> Option<Vec2> {
+        let door = nearest_door(at.y);
+        let out = if aboard { 1.0 } else { -1.0 };
+        let entry = door + Vec2::new(-out * 0.35, 0.5);
+        let to = door + Vec2::new(if aboard { 0.7 } else { -0.6 }, 0.5);
+        (self.is_door_open
+            && self.deck.is_none()
+            && self.fits(to, !aboard)
+            && self.can_walk_to(at, entry, aboard))
+        .then_some(to)
     }
 
     pub fn is_open(&self, cell: IVec2, aboard: bool) -> bool {
@@ -508,6 +559,35 @@ mod tests {
             deck: Some(Deck { cars, ..default() }),
             ..default()
         }
+    }
+
+    #[test]
+    fn a_step_needs_a_platform_and_a_clear_landing() {
+        let mut ground = Ground {
+            stop: Some(Stop::Halt),
+            ..default()
+        };
+        let at = Vec2::new(TRAIN_WIDTH + 0.31, DOOR_Y + 0.5);
+        let step = Vec2::NEG_X * 0.06;
+        assert_eq!(ground.through_door(at, false, step), None);
+        ground.is_door_open = true;
+        for offset in [-1.0, 0.0] {
+            let at = at + Vec2::Y * offset;
+            let to = ground.through_door(at, false, step).unwrap();
+            assert!(ground.fits(to, true));
+            assert_eq!(to.y, at.y);
+        }
+        assert_eq!(ground.through_door(at + Vec2::Y, false, step), None);
+        assert_eq!(ground.through_door(at, false, -step), None);
+        ground.aboard_blocked.insert(doorstep(0));
+        assert_eq!(ground.through_door(at, false, step), None);
+        assert_eq!(ground.door_landing(at, false), None);
+        ground.aboard_blocked.clear();
+        ground.deck = Some(Deck {
+            cars: 1,
+            ..default()
+        });
+        assert_eq!(ground.through_door(at, false, step), None);
     }
 
     #[test]

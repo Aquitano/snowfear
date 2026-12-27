@@ -2,7 +2,7 @@
 
 use super::{
     RAIL_HEIGHT, TO_RAIL,
-    models::{CAR, FLOOR, PUSHED},
+    models::{CAR, FLOOR, PUSHED, SILL},
     palette::*,
     raster::{Cut, DIGITS, Material, Model, Texture, cut, plain, textured},
 };
@@ -100,10 +100,11 @@ pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
         ([FAR, front, 9.0], [64.0, 0.0, top]),
         ([FAR, CAR, 9.0], [64.0, back, top]),
     ];
+    let [start, end] = SILL;
     let side = [
-        ([64.0, front, 9.0], [NEAR, 98.0, top]),
-        ([64.0, 126.0, 9.0], [NEAR, back, top]),
-        ([64.0, 98.0, 57.0], [NEAR, 126.0, top]),
+        ([64.0, front, 9.0], [NEAR, start - 3.0, top]),
+        ([64.0, end + 3.0, 9.0], [NEAR, back, top]),
+        ([64.0, start - 3.0, 57.0], [NEAR, end + 3.0, top]),
     ];
     let side = side.into_iter().filter(|_| has_side);
     let plates = hull.into_iter().chain(side);
@@ -115,6 +116,28 @@ pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
     }
     let model = on_top(near_side(model, number, lit, true));
     on_bogies(stencil(model, &[0, number], 145.0, 52.0), LOW_WHEELS)
+}
+
+/// Through the open door the cutaway view needs a floor and a shadowed interior.
+/// In the view from the player's eyes the actual room is already there.
+pub fn at_platform(number: u8, lit: bool) -> Model {
+    let [start, end] = SILL;
+    let light = if lit {
+        textured(LAMPLIGHT, Texture::Glowing)
+    } else {
+        COLD_LAMP
+    };
+    let floor = if lit { plain(WOOD) } else { plain(SOOT) };
+    let mut model = open_car(number, lit, true)
+        .cuboid([24.0, start - 30.0, FLOOR], [25.0, end, 60.0], plain(COAL))
+        .cuboid([24.0, start - 30.0, FLOOR - 1.0], [64.0, end, FLOOR], floor)
+        .cuboid([NEAR + 5.0, start, 6.5], [NEAR + 10.0, end, 7.5], HAZARD);
+    for y in [start - 2.5, end + 0.5] {
+        model = model
+            .cuboid([NEAR + 2.5, y, FLOOR], [NEAR + 3.0, y + 2.0, 50.0], HAZARD)
+            .cuboid([NEAR + 2.5, y, 34.0], [NEAR + 3.2, y + 2.0, 48.0], light);
+    }
+    model
 }
 
 /// What is below a car, and the bellows before it.
@@ -144,10 +167,11 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
     } else {
         plain(GLASS).grimy(0.5).snowed(0.35)
     };
+    let [start, end] = SILL;
     // Nothing runs across an open door.
     let (front, back) = (-2.0, CAR + 2.0);
     let runs: &[[f32; 2]] = match is_open {
-        true => &[[front, 98.0], [126.0, back]],
+        true => &[[front, start - 3.0], [end + 3.0, back]],
         false => &[[front, back]],
     };
     let mut model = model.cuboid(
@@ -168,7 +192,7 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
         100.0,
         plain(RUST).grimy(0.6),
     );
-    for y in [-2.0, 32.0, 65.0, 96.0, 127.0, CAR - 1.0] {
+    for y in [-2.0, 32.0, 65.0, start - 3.0, end, CAR - 1.0] {
         model = model.cuboid([NEAR, y, 24.0], [NEAR + 2.0, y + 3.0, 62.0], FRAME);
     }
     for y in [9.0, 42.0, 74.0] {
@@ -212,8 +236,8 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
     side_door(model, glass, is_open)
         .cuboid([NEAR, 106.0, 57.0], [NEAR + 5.0, 118.0, 59.5], COLD_LAMP)
         .cuboid(
-            [NEAR - 2.0, 100.0, 4.0],
-            [NEAR + 6.0, 124.0, 7.0],
+            [NEAR - 2.0, start, 4.0],
+            [NEAR + 10.0, end, 7.0],
             textured(IRON, Texture::Folds(3.0)).rusty(0.4).snowed(0.4),
         )
         .cuboid(
@@ -224,15 +248,16 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
 }
 
 fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
+    let [start, end] = SILL;
     let out = NEAR + 2.5;
     let frame: &[([f32; 3], [f32; 3])] = match is_open {
         true => &[
-            ([64.0, 98.0, 10.0], [out, 126.0, FLOOR]),
-            ([64.0, 98.0, FLOOR], [out, 101.0, 57.0]),
-            ([64.0, 123.0, FLOOR], [out, 126.0, 57.0]),
-            ([64.0, 101.0, 54.0], [out, 123.0, 57.0]),
+            ([64.0, start - 3.0, 10.0], [out, end + 3.0, FLOOR]),
+            ([64.0, start - 3.0, FLOOR], [out, start, 57.0]),
+            ([64.0, end, FLOOR], [out, end + 3.0, 57.0]),
+            ([64.0, start, 54.0], [out, end, 57.0]),
         ],
-        false => &[([NEAR, 98.0, 10.0], [out, 126.0, 57.0])],
+        false => &[([NEAR, start - 3.0, 10.0], [out, end + 3.0, 57.0])],
     };
     for &(min, max) in frame {
         model = model.cuboid(min, max, FRAME);
@@ -240,8 +265,8 @@ fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
     let along = if is_open { PUSHED.y } else { 0.0 };
     model
         .cuboid(
-            [NEAR + 2.5, 101.0 + along, 12.0],
-            [NEAR + 3.0, 123.0 + along, 54.0],
+            [NEAR + 2.5, start + along, 12.0],
+            [NEAR + 3.0, end + along, 54.0],
             textured(HULL, Texture::Plates(11.0, 40.0))
                 .grimy(0.8)
                 .rusty(0.4)
@@ -253,8 +278,8 @@ fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
             glass,
         )
         .cuboid(
-            [NEAR + 3.0, 101.0 + along, 12.0],
-            [NEAR + 3.3, 123.0 + along, 16.0],
+            [NEAR + 3.0, start + along, 12.0],
+            [NEAR + 3.3, end + along, 16.0],
             HAZARD,
         )
         .cuboid(

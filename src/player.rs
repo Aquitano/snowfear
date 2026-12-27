@@ -28,7 +28,7 @@ use crate::{
     station,
     strangers::{EMBERS, Leap, Stranger},
     traces::Treads,
-    train::{CARS, TRAIN_WIDTH, car_at, side_door},
+    train::{CARS, DOOR_HALF, TRAIN_WIDTH, car_at, nearest_door},
     view::{Glow, Mood},
 };
 
@@ -248,7 +248,17 @@ pub fn walk(
     if let Some(dash) = &mut player.dash {
         dash.left -= dt;
         let (way, left) = (dash.way, dash.left);
-        pos.tile = ground.slide(pos.tile, way * DASH_SPEED * dt, player.aboard);
+        // Give a dash the same corner correction as walking. Only a straight dash can
+        // take a step onto the train mid-dodge. A diagonal dodge along the hull stays out.
+        let step = way * DASH_SPEED * dt;
+        if way.x.abs() > 0.9
+            && player.may_step(&run)
+            && let Some(to) = ground.through_door(pos.tile, player.aboard, step)
+        {
+            step_across(&mut player, &mut run, &mut pos, to, &mut cues);
+        } else {
+            pos.tile = ground.walk(pos.tile, step, player.aboard);
+        }
         let (sprite, anchor) = art.sprite(Look::Dot);
         let color = Color::srgba(0.86, 0.92, 0.97, 0.8);
         commands.spawn((
@@ -299,12 +309,7 @@ pub fn walk(
                 leap(&mut player, pos.tile, to, home);
             }
             Crossing::Door(to) => {
-                player.aboard = home;
-                // The other one could drive off in this same step.
-                run.me.is_out = !home;
-                player.facing = if home { Vec2::NEG_X } else { Vec2::X };
-                pos.tile = to;
-                cues.write(by(if home { Cue::StepIn } else { Cue::StepOut }));
+                step_across(&mut player, &mut run, &mut pos, to, &mut cues);
             }
         }
         return;
@@ -350,13 +355,40 @@ pub fn walk(
     let slowed = if player.swing > 0.0 { 0.6 } else { 1.0 };
     let before = pos.tile;
     let step = direction * run.walking_speed() * slowed * dt;
-    pos.tile = ground.walk(pos.tile, step, player.aboard);
+    if free
+        && player.may_step(&run)
+        && let Some(to) = ground.through_door(before, player.aboard, step)
+    {
+        step_across(&mut player, &mut run, &mut pos, to, &mut cues);
+    } else {
+        pos.tile = ground.walk(before, step, player.aboard);
+    }
     let moved = pos.tile.distance(before);
     player.stride = if moved > 0.0 {
         player.stride + moved
     } else {
         0.0
     };
+}
+
+fn step_across(
+    player: &mut Player,
+    run: &mut Run,
+    pos: &mut Pos,
+    to: Vec2,
+    cues: &mut MessageWriter<By>,
+) {
+    player.aboard = !player.aboard;
+    // Somebody else could drive off in this same step.
+    run.me.is_out = !player.aboard;
+    player.queued_dash = None;
+    player.facing = if player.aboard { Vec2::NEG_X } else { Vec2::X };
+    pos.tile = to;
+    cues.write(by(if player.aboard {
+        Cue::StepIn
+    } else {
+        Cue::StepOut
+    }));
 }
 
 #[derive(Clone, Copy)]
@@ -379,6 +411,14 @@ fn step_height(x: f32) -> f32 {
 }
 
 impl Player {
+    fn may_step(&self, run: &Run) -> bool {
+        run.is_docked()
+            && run.rival.phase.is_none()
+            && self.placing.is_none()
+            && self.dazed == 0.0
+            && run.me.fallen.is_none()
+    }
+
     /// The same decision for the next Space press, its prompt and its landing mark.
     pub fn crossing(
         &self,
@@ -404,23 +444,28 @@ impl Player {
                 ground.landing(to.y)
             }));
         }
-        let door = side_door(at.y);
-        if !run.is_docked() || run.rival.phase.is_some() || at.distance(door) >= 1.4 {
+        let door = nearest_door(at.y);
+        if !self.may_step(run)
+            || (at.x - door.x).abs() > 1.55
+            || (at.y - door.y).abs() > DOOR_HALF + 0.45
+        {
             return None;
         }
         // Point at the door itself, from the step to the lamp, even from the snow below it.
         let pointed = controls.cursor.place().is_some_and(|cursor| {
             let offset = cursor - project(door, FLOOR);
-            offset.x.abs() <= 16.0 && (-10.0..=46.0).contains(&(offset.y - offset.x * 0.5))
+            offset.x.abs() <= 20.0 && (-10.0..=46.0).contains(&(offset.y - offset.x * 0.5))
         });
         let beyond = door + Vec2::X * if self.aboard { 0.7 } else { -0.6 };
         let way = beyond - at;
         // Along the train is a dodge. In a chase only straight at the door leads through it.
-        let straight = if is_hunted { 0.8 } else { 0.0 };
         let is_meant = direction == Vec2::ZERO
-            || direction.x * way.x > 0.0 && direction.dot(way.normalize_or_zero()) > straight;
-        // In the middle of the free tile, clear of anything on either side of the door.
-        (is_meant || pointed).then_some(Crossing::Door(beyond + Vec2::Y * 0.5))
+            || direction.x * way.x > 0.0
+                && (direction.x.abs() > 0.9 || (!is_hunted && direction.dot(way) > 0.0));
+        if !is_meant && !pointed {
+            return None;
+        }
+        ground.door_landing(at, self.aboard).map(Crossing::Door)
     }
 }
 
