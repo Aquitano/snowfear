@@ -287,7 +287,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Tenant => Traits {
-                health: 150.0,
+                health: 420.0,
                 speed: 3.00,
                 winds: 0.70,
                 reach: 10.0,
@@ -465,6 +465,10 @@ pub struct Stranger {
     boss_max_health: Option<f32>,
     /// Seconds for which a move of its own keeps it from hunting. See `bosses`.
     performs: f32,
+    /// What one sees of it meanwhile, if it is not the warning before a blow.
+    plays: Option<Act>,
+    /// Keeps to the dark, where one hardly sees it.
+    is_hidden: bool,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
@@ -765,7 +769,10 @@ impl Stranger {
 
     /// Whether a blow now would throw it off its feet.
     pub fn is_open(&self) -> bool {
-        matches!(self.mood, Mood::Winding(_)) && self.breed != Breed::Double
+        // The blind one winds up in a move of its own.
+        let winds = self.breed == Breed::Listener && self.performs > 0.0;
+        let winds = winds && self.plays == Some(Act::Wind);
+        winds || matches!(self.mood, Mood::Winding(_)) && self.breed != Breed::Double
     }
 
     pub fn girth(&self) -> f32 {
@@ -903,6 +910,58 @@ impl Stranger {
             // The light ones stagger from anything.
             self.mood = Mood::Reeling(0.16);
         }
+    }
+}
+
+/// What the moves of the city need, see `natives::listener` and `bosses::skyline`.
+impl Stranger {
+    /// `perform`, and shows this act meanwhile.
+    pub fn perform_as(&mut self, seconds: f32, act: Act) {
+        self.performs = seconds;
+        self.plays = Some(act);
+        // Whatever the ordinary hunt was about to do is off.
+        if !matches!(self.mood, Mood::Idle(_)) {
+            self.mood = Mood::Hunting;
+        }
+    }
+
+    /// A blow in the right moment has thrown it off its feet, and it is still down.
+    pub fn is_thrown(&self) -> bool {
+        matches!(self.mood, Mood::Reeling(left) if left > 0.2)
+    }
+
+    /// Lets the ordinary hunt go on where a move of its own ends.
+    pub fn stop_performing(&mut self) {
+        self.performs = 0.0;
+    }
+
+    /// Is after nobody any more.
+    pub fn calm(&mut self) {
+        self.mood = Mood::Idle(1.0);
+    }
+
+    pub fn hide(&mut self, is_hidden: bool) {
+        self.is_hidden = is_hidden;
+    }
+
+    /// Where a whistle has just called it to.
+    pub fn take_call(&mut self) -> Option<Vec2> {
+        self.called.take().map(|(at, _)| at)
+    }
+
+    /// One step of a move of its own towards a place, around walls. Says how far it got.
+    pub fn go_to(&mut self, ground: &Ground, at: &mut Pos, to: Vec2, speed: f32, dt: f32) -> f32 {
+        let before = at.tile;
+        if let Some(goal) = self.route.follow(ground, before, to, false, dt) {
+            let way = goal - before;
+            at.tile = ground.slide(before, way.clamp_length_max(speed * dt), false);
+            if way.length() > TURNS_FROM {
+                self.face_walk(way);
+            }
+        }
+        let gone = before.distance(at.tile);
+        self.stride += gone;
+        gone
     }
 }
 
@@ -1832,7 +1891,7 @@ impl Stranger {
     fn acting(&self) -> Act {
         match self.mood {
             _ if self.leap.is_some() => Act::Leap,
-            _ if self.performs > 0.0 => Act::Wind,
+            _ if self.performs > 0.0 => self.plays.unwrap_or(Act::Wind),
             // Nothing hides the sign that it is about to strike.
             Mood::Winding(_) => Act::Wind,
             Mood::Rushing(..) if self.breed == Breed::Brute => Act::Rush,
@@ -1883,6 +1942,8 @@ impl Stranger {
 
 /// Like the walls that go transparent for whoever is behind them.
 const SEEN_THROUGH: f32 = 0.6;
+/// What is left to see of whoever hides in the dark.
+const IN_THE_DARK: f32 = 0.14;
 
 /// Whether something as wide as the brute stands in the picture before somebody.
 fn hides(wide: Pos, behind: Pos) -> bool {
@@ -1913,7 +1974,9 @@ pub fn pose_strangers(
     let seen = players.iter().find(|(_, at)| at.tile == own.tile);
     let is_hiding = |pos: &Pos| seen.is_some_and(|(_, at)| hides(*pos, *at));
     for (entity, mut other, pos, stance, mut sprite, mut anchor) in &mut strangers {
-        let goal = if other.breed == Breed::Brute && is_hiding(pos) {
+        let goal = if other.is_hidden {
+            IN_THE_DARK
+        } else if other.breed == Breed::Brute && is_hiding(pos) {
             SEEN_THROUGH
         } else {
             1.0
@@ -1974,6 +2037,7 @@ impl Stranger {
         let is_big = self.breed == Breed::Brute;
         match self.act {
             _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),
+            _ if self.is_hidden => Fire(0.0, 0.0, 0.0),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),

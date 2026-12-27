@@ -17,7 +17,7 @@ use crate::{
     loot::Chance,
     own::Own,
     player::Player,
-    run::{Journey, Run},
+    run::{Journey, Run, SEATS},
     sky::daylight,
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
@@ -76,6 +76,12 @@ pub struct Visitors {
     pub noise: u32,
     /// Shots, blows and dashes the whole crew can hear in the Works.
     pub sound: f32,
+    /// The loudest thing each of the crew has done outside in this step, for those who hunt by ear.
+    pub heard: [f32; SEATS],
+    /// Seconds each of them has walked without a pause, and until one sees the next loud step.
+    pub paces: [(f32, f32); SEATS],
+    /// Somebody has said what the blind ones go by.
+    pub has_explained: bool,
     was_loud: bool,
     waves: u32,
     next_wave: f32,

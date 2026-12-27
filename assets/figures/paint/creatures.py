@@ -1160,5 +1160,9 @@ class Driver(Guise):
         cell[glow, :3] = (cell[glow, :3] * 0.55 + PALETTE[RAMP["burnt"][3]] * 0.45).astype(np.uint8)
 
 
+# They are made of the pieces above, so they come last.
+from city import CITY  # noqa: E402
+
 CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face(), Remains(), Passenger()]
+CREATURES += CITY
 GUISES = [Double(), Driver()]
