@@ -1168,6 +1168,7 @@ pub fn show_panels(
     banner: Res<Banner>,
     time: Res<Time<Real>>,
     mut panels: Query<(&Panel, &mut Node, Option<&mut Softly>)>,
+    cards: Query<(), With<cards::Hand>>,
     (mut learnt, mut stored): (Local<News<[u32; 2]>>, Local<News<[u32; 3]>>),
 ) {
     let screen = *screen.get();
@@ -1178,7 +1179,7 @@ pub fn show_panels(
     let is_stored = stored.are_fresh([run.coal, run.wood, run.scrap], is_new_round, dt);
     let is_reading = menu.is_open();
     // The title over the cards stands where the sign hangs.
-    let is_learning = menu.kind == Some(MenuKind::Learn);
+    let is_learning = menu.kind == Some(MenuKind::Learn) || !cards.is_empty();
     let is_awake = run.trips > 0 || run.tally.coal_burnt > 0;
     let is_choosing_a_way = menu.kind == Some(MenuKind::Routes);
     for (panel, mut node, softly) in &mut panels {
@@ -1241,6 +1242,7 @@ pub fn show_panels(
                     && banner.is_for(own.player.who)
                     && banner.is_place == matches!(panel, Panel::Place)
                     && (!is_reading || banner.is_bad && !menu.stops_the_world())
+                    && !is_learning
                     && screen == Screen::Playing
             }
             Panel::Over => screen == Screen::Over,

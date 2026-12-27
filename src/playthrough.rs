@@ -25,7 +25,7 @@ use crate::{
     intro::{Opening, Passing},
     iso::{Pos, screen_to_tile_direction},
     journey::{Motion, ride_lasts},
-    learn::Recipe,
+    learn::{Card, Recipe},
     legacy::Legacy,
     loot::{Chance, Drop, Rich, RichKind},
     lying_fire::{LyingFire, OfTheFire},
@@ -2468,6 +2468,27 @@ fn a_lesson_waits_for_the_ride() {
     game.run().fire.fuel = 50.0;
     game.run().depart(Stop::Post);
     game.wait_until(8.0, |game| game.open_page() == Some(MenuKind::Learn));
+}
+
+/// They lie side by side, so left and right lead from one to the next.
+#[test]
+fn a_card_that_was_taken_has_its_moment_before_the_next_three() {
+    let mut game = Game::later_on();
+    let learns = |game: &mut Game| game.open_page() == Some(MenuKind::Learn);
+    game.run().me.lessons = 2;
+    game.stoke_until(20.0, learns);
+    let last = game.run().me.cards[2];
+    game.wait(0.6);
+    game.tap(KeyCode::ArrowLeft);
+    game.tap(KeyCode::Enter);
+    assert_eq!(game.run().me.lessons, 1);
+    assert!(match last {
+        Card::Perk(perk) => game.run().has(perk),
+        Card::Recipe(recipe) => game.run().known.contains(&recipe),
+    });
+    game.wait(0.7);
+    assert_eq!(game.open_page(), None);
+    game.stoke_until(2.0, learns);
 }
 
 #[test]

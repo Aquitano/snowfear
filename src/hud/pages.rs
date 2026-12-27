@@ -22,7 +22,7 @@ const HINT_HEIGHT: f32 = 28.0;
 
 /// How rich a stop can be in something.
 const MOST_RICHES: u8 = 4;
-const NO_PIP: Color = Color::srgba(1.0, 1.0, 1.0, 0.1);
+pub const NO_PIP: Color = Color::srgba(1.0, 1.0, 1.0, 0.1);
 
 /// One of the small blocks that show how much of something a stop has.
 #[derive(Component)]
@@ -32,7 +32,7 @@ pub struct Pip {
     nth: u8,
 }
 
-fn pip_node() -> Node {
+pub fn pip_node() -> Node {
     Node {
         width: px(5),
         height: px(8),
