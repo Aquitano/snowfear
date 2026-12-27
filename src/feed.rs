@@ -584,9 +584,9 @@ pub fn finish(
                 };
                 maker = Some(who);
                 run.on_turn_of(who, |run| run.reach_goal(Wish::Make(job.recipe)));
-                banner.show(job.recipe.name(), job.recipe.about());
-                if !recipe.is_for_all() {
-                    banner.is_only_for(who);
+                match recipe.is_for_all() {
+                    true => banner.show(recipe.name(), recipe.about()),
+                    false => banner.hand(who, recipe),
                 }
                 if job.recipe.gun().is_some() {
                     embers = 3;
