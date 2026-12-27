@@ -1014,6 +1014,18 @@ pub fn boss_rules(
         };
         // The clue removes the armour. Away from the counterplay little more than half gets through.
         boss.set_boss_resistance(if vulnerable { 1.0 } else { 0.55 });
+        // Warnings and wounded advice are actionable only while the train is docked.
+        if boss.health_share() <= 0.5 && !rule.wounded {
+            let advice = if vulnerable { " Keep it there." } else { "" };
+            say.write(crate::effects::Say::new(format!(
+                "{} is wounded.{advice}",
+                rule.kind.title()
+            )));
+            rule.wounded = true;
+        }
+        if !run.is_docked() {
+            continue;
+        }
         if !rule.announced {
             // A second line at once would cut the time to read this one short.
             say.write(crate::effects::Say::new(format!(
@@ -1023,22 +1035,10 @@ pub fn boss_rules(
             )));
             rule.announced = true;
         }
-        // Warnings and wounded advice are actionable only while the train is docked.
-        if !run.is_docked() {
-            continue;
-        }
         if vulnerable && !rule.warned {
             say.write(crate::effects::Say::new(message));
         }
         rule.warned = vulnerable;
-        if boss.health_share() <= 0.5 && !rule.wounded {
-            let advice = if vulnerable { " Keep it there." } else { "" };
-            say.write(crate::effects::Say::new(format!(
-                "{} is wounded.{advice}",
-                rule.kind.title()
-            )));
-            rule.wounded = true;
-        }
     }
 }
 
