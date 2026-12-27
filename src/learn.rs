@@ -140,10 +140,15 @@ pub enum Recipe {
     Counter,
     /// Everybody carries a light with it. Out of the pit.
     PitLamp,
+    /// Only bosses have these four guns. No bench can make them.
+    Slag,
+    Saw,
+    Lance,
+    Arc,
 }
 
 impl Recipe {
-    pub const ALL: [Recipe; 16] = [
+    pub const ALL: [Recipe; 20] = [
         Recipe::Nailer,
         Recipe::Scattergun,
         Recipe::Longarm,
@@ -160,6 +165,10 @@ impl Recipe {
         Recipe::Rivets,
         Recipe::Counter,
         Recipe::PitLamp,
+        Recipe::Slag,
+        Recipe::Saw,
+        Recipe::Lance,
+        Recipe::Arc,
     ];
 
     fn words(self) -> (&'static str, &'static str) {
@@ -201,6 +210,13 @@ impl Recipe {
                 "Pit lamps",
                 "One for each of you. The dark stays further away.",
             ),
+            Recipe::Slag => ("Slag thrower", "The snow burns where it lands. Not aboard."),
+            Recipe::Saw => ("Saw launcher", "The blade comes back from four walls."),
+            Recipe::Lance => (
+                "Ice lance",
+                "Goes through five, and they walk half as fast for a while.",
+            ),
+            Recipe::Arc => ("Arc gun", "Jumps from whoever it hits to the next three."),
         }
     }
 
@@ -225,6 +241,10 @@ impl Recipe {
             Recipe::Rivets => (Icon::Rounds, Look::RoundsBox, Workbench, [0, 1]),
             Recipe::Counter => (Icon::Counter, Look::Counter, Workbench, [0, 0]),
             Recipe::PitLamp => (Icon::PitLamp, Look::PitLamp, Workbench, [0, 0]),
+            Recipe::Slag => (Icon::Slag, Look::Gun(Gun::Slag), Stand, [0, 0]),
+            Recipe::Saw => (Icon::Saw, Look::Gun(Gun::Saw), Stand, [0, 0]),
+            Recipe::Lance => (Icon::Lance, Look::Gun(Gun::Lance), Stand, [0, 0]),
+            Recipe::Arc => (Icon::Arc, Look::Gun(Gun::Arc), Stand, [0, 0]),
         }
     }
 

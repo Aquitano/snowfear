@@ -23,6 +23,7 @@ use crate::{
     run::{Run, SEATS, Screen},
     steps::PER_SECOND,
     strangers::Stranger,
+    trophies::Wear,
     wardrobe::Skin,
 };
 
@@ -64,6 +65,10 @@ pub struct Party {
     pub wants: Option<Choice>,
     /// What this computer remembers of the rounds before they met.
     alone: Option<(Legacy, bool)>,
+    /// What each of them wears. It is only for the picture, so it comes over the line beside the keys.
+    wears: [u8; SEATS],
+    /// In which session the others were told that, and what.
+    told: Option<(u8, [u8; SEATS])>,
 }
 
 #[derive(Default)]
@@ -258,6 +263,48 @@ impl Party {
             alone: self.alone,
             ..default()
         };
+    }
+
+    /// What whoever sits there wears, if it is not what they came in.
+    pub fn wear(&self, who: usize) -> Option<Wear> {
+        Wear::unpack(self.wears[who])
+    }
+
+    /// What this computer has to tell the others. A guest speaks for itself, and the host for all.
+    fn wears_from_here(&self, mine: u8) -> [u8; SEATS] {
+        std::array::from_fn(|who| match who {
+            _ if who == self.me => mine,
+            _ if self.is_host() => self.wears[who],
+            _ => 0,
+        })
+    }
+
+    pub fn has_to_tell(&self, mine: u8) -> bool {
+        let is_told = || self.told == Some((self.number, self.wears_from_here(mine)));
+        self.wears[self.me] != mine || self.session.is_some() && !is_told()
+    }
+
+    pub fn tell_what_i_wear(&mut self, mine: u8) {
+        self.wears[self.me] = mine;
+        let Some(session) = &self.session else { return };
+        let all = self.wears_from_here(mine);
+        self.told = Some((self.number, all));
+        let note = |seat: usize| Note::Wears {
+            session: self.number,
+            seat,
+            wear: all[seat],
+        };
+        match &self.contact {
+            Contact::Alone => {}
+            Contact::Guest(link) => link.send(TO_THE_HOST, note(self.me)),
+            Contact::Host(host) => {
+                for (guest, its_own) in host.inside() {
+                    for seat in session.seats().filter(|seat| *seat != its_own) {
+                        host.link.send(guest.line, note(seat));
+                    }
+                }
+            }
+        }
     }
 
     /// Whether the game stands still because nothing comes from somebody.
@@ -773,6 +820,7 @@ impl Party {
             (start.you, start.legacy) = (self.me, legacy);
         }
         self.me = start.you;
+        (self.wears, self.told) = default();
         self.number = start.session.wrapping_add(1);
         self.start = None;
         self.news.clear();
@@ -933,6 +981,13 @@ impl Party {
         let Some(session) = &mut self.session else {
             return false;
         };
+        if let Note::Wears { seat, wear, .. } = note {
+            // Whoever has just left may still have been in it.
+            if seat != self.me {
+                self.wears[seat] = wear;
+            }
+            return true;
+        }
         let is_other = |seat: usize| seat != self.me && session.taken[seat];
         let (seat, entry) = match note {
             Note::Keys {
@@ -987,6 +1042,10 @@ impl Party {
                 for (other, _) in host.inside().filter(|(other, _)| other.line != line) {
                     host.link.send(other.line, note);
                 }
+                true
+            }
+            Note::Wears { seat, wear, .. } if guest.seat == Some(seat) => {
+                self.wears[seat] = wear;
                 true
             }
             Note::Sum { step, sum, .. } => {

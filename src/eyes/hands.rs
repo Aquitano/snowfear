@@ -436,6 +436,34 @@ fn temper(gun: Gun) -> Temper {
             22.0,
             1.6,
         ),
+        Gun::Slag => (
+            hold([17.0, -10.8, 6.0], [9.0, 6.0, -2.0]),
+            [3.4, 9.0, 3.0],
+            110.0,
+            16.0,
+            1.6,
+        ),
+        Gun::Saw => (
+            hold([16.5, -11.4, 6.0], [8.0, 6.0, -2.0]),
+            [3.0, 6.0, 4.0],
+            140.0,
+            16.0,
+            1.4,
+        ),
+        Gun::Lance => (
+            hold([15.5, -9.8, 5.6], [7.0, 5.0, -2.0]),
+            [2.6, 7.0, 2.0],
+            140.0,
+            18.0,
+            1.2,
+        ),
+        Gun::Arc => (
+            hold([17.0, -10.4, 5.8], [8.0, 6.0, -2.0]),
+            [0.8, 3.0, 4.0],
+            300.0,
+            20.0,
+            1.2,
+        ),
     };
     Temper {
         rests,
@@ -1337,7 +1365,7 @@ fn clicks(gun: Gun) -> [(f32, f32); 2] {
         Gun::Nailer => [(0.16, 0.7), (0.72, 1.6)],
         Gun::Scattergun => [(0.12, 1.5), (0.55, 0.9)],
         Gun::Longarm => [(0.14, 0.8), (0.56, 1.4)],
-        Gun::Organ => [(0.16, 1.0), (0.66, 2.0)],
+        _ => [(0.16, 1.0), (0.66, 2.0)],
     }
 }
 
@@ -1362,7 +1390,7 @@ fn loads(gun: Gun, share: f32) -> Loading {
     };
     match gun {
         // The old magazine goes down and away with the hand, and a full one comes back with it.
-        Gun::Nailer | Gun::Organ => {
+        Gun::Nailer | Gun::Organ | Gun::Slag | Gun::Saw | Gun::Lance | Gun::Arc => {
             let [out, away, back, is_in] = match gun {
                 Gun::Nailer => [0.14, 0.32, 0.46, 0.72],
                 _ => [0.14, 0.34, 0.42, 0.66],

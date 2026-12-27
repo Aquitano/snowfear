@@ -10,7 +10,8 @@ use crate::{
     run::{Ending, Run},
     sound::{By, Cue, by},
     steps,
-    stops::{Land, Stop},
+    stops::{BossKind, Land, Stop},
+    trophies::{Trophies, Wear},
     tryout::{self, Try},
     update::Updater,
     upgrades::Upgrade,
@@ -34,6 +35,10 @@ pub enum Choice {
     /// Loads the newer version.
     Update,
     Sound,
+    /// What bosses have left behind in all rounds.
+    Trophies,
+    /// Puts that on, or what they came in.
+    Wear(Option<Wear>),
     Loudness(Dial),
     KeepGoing,
     Controls,
@@ -54,6 +59,9 @@ impl Choice {
             Choice::HangUp => "Hang up",
             Choice::Update => "Update",
             Choice::Sound => "Sound",
+            Choice::Trophies => "Trophies",
+            Choice::Wear(Some(wear)) => wear.name(),
+            Choice::Wear(None) => "Own clothes",
             Choice::Loudness(dial) => dial.label(),
             Choice::KeepGoing => "Keep going",
             Choice::Controls => "Controls",
@@ -68,7 +76,13 @@ impl MenuKind {
     /// The rows of the pages that are nothing but a list.
     pub fn choices(self) -> &'static [Choice] {
         match self {
-            MenuKind::Title => &[Choice::Begin, Choice::Lands, Choice::Friend, Choice::Sound],
+            MenuKind::Title => &[
+                Choice::Begin,
+                Choice::Lands,
+                Choice::Friend,
+                Choice::Sound,
+                Choice::Trophies,
+            ],
             MenuKind::Lands => &[
                 Choice::Land(Land::Woods),
                 Choice::Land(Land::Works),
@@ -76,6 +90,18 @@ impl MenuKind {
                 Choice::Land(Land::City),
                 Choice::Land(Land::Ice),
                 Choice::Land(Land::Institute),
+                Choice::Back,
+            ],
+            MenuKind::Trophies => &[
+                Choice::Wear(None),
+                Choice::Wear(Some(Wear(BossKind::Foundry))),
+                Choice::Wear(Some(Wear(BossKind::Sawmill))),
+                Choice::Wear(Some(Wear(BossKind::Observatory))),
+                Choice::Wear(Some(Wear(BossKind::Breakwater))),
+                Choice::Wear(Some(Wear(BossKind::Flooded))),
+                Choice::Wear(Some(Wear(BossKind::Skyline))),
+                Choice::Wear(Some(Wear(BossKind::Crevasse))),
+                Choice::Wear(Some(Wear(BossKind::Vault))),
                 Choice::Back,
             ],
             MenuKind::Pause if tryout::IS_IN => &[
@@ -189,6 +215,7 @@ impl MenuKind {
             | MenuKind::Friend
             | MenuKind::Together
             | MenuKind::Update
+            | MenuKind::Trophies
             | MenuKind::Sound { in_round: false } => Some(MenuKind::Title),
             // Nobody goes on while their friend is on the way.
             MenuKind::Call => Some(MenuKind::Call),
@@ -211,6 +238,7 @@ pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choic
             Choice::Lands,
             Choice::Friend,
             Choice::Sound,
+            Choice::Trophies,
             Choice::Update,
         ],
         _ => kind.choices(),
@@ -229,6 +257,7 @@ pub fn use_choices(
     mut volume: ResMut<Volume>,
     mut party: ResMut<Party>,
     mut updater: ResMut<Updater>,
+    mut trophies: ResMut<Trophies>,
     mut cues: MessageWriter<By>,
     mut tries: MessageWriter<Try>,
 ) {
@@ -304,6 +333,16 @@ pub fn use_choices(
             updater.start();
             go(&mut menu, Some(MenuKind::Update), &mut cues);
         }
+        Choice::Trophies => go(&mut menu, Some(MenuKind::Trophies), &mut cues),
+        // Only the picture shows it, so the others learn of it beside the keys.
+        Choice::Wear(wear) => {
+            if is_here {
+                cues.write(by(match trophies.wear(wear) {
+                    true => Cue::MenuConfirm,
+                    false => Cue::MenuRefuse,
+                }));
+            }
+        }
         Choice::Controls => go(&mut menu, Some(MenuKind::Controls), &mut cues),
         // Two would have to agree on it.
         Choice::Try(_) if party.is_together() => {
@@ -366,6 +405,7 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
                     matches!(left, Some(MenuKind::Friend | MenuKind::Together))
                 }
                 Choice::Lands => left == Some(MenuKind::Lands),
+                Choice::Trophies => left == Some(MenuKind::Trophies),
                 Choice::Controls => left == Some(MenuKind::Controls),
                 Choice::Sound => matches!(left, Some(MenuKind::Sound { .. })),
                 Choice::Try(Try::Page(page)) => left == Some(*page),

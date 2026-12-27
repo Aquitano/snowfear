@@ -1291,6 +1291,67 @@ fn a_watchdog_is_heard_in_the_works_like_any_other_gun() {
     assert!(game.run().visitors.sound > 1.0);
 }
 
+/// Those that only bosses have do something that no other gun does.
+#[test]
+fn each_gun_of_a_boss_has_a_trick_of_its_own() {
+    let arm = |game: &mut Game, gun: Gun| {
+        game.clear_the_deck();
+        let mut run = game.run();
+        run.take_gun(gun);
+        run.me.assign(Item::Gun(gun), 0);
+        run.me.hand = 0;
+        run.me.loading = 0.0;
+    };
+    let shoot = |game: &mut Game, at: Vec2| {
+        game.aim(at);
+        game.buttons().press(MouseButton::Left);
+        game.wait(0.1);
+        game.buttons().release(MouseButton::Left);
+    };
+    let target = |aboard: bool| {
+        let mut other = new_stranger(Breed::Walker, aboard).stare(60.0);
+        other.set_health(200.0);
+        other
+    };
+    let hurt = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut strangers = world.query::<&Stranger>();
+        let hurt = strangers.iter(world).filter(|it| it.health() < 200.0);
+        hurt.count()
+    };
+    let mut game = Game::later_on();
+    let me = Vec2::new(1.9, 5.0);
+
+    // The arc goes around corners that no straight line does.
+    arm(&mut game, Gun::Arc);
+    game.put(me, FLOOR, true);
+    for (x, y) in [(1.9, 6.5), (0.9, 7.5), (2.8, 7.9), (1.2, 9.0)] {
+        game.send(target(true), Vec2::new(x, y), FLOOR);
+    }
+    shoot(&mut game, Vec2::new(1.9, 6.5));
+    game.wait(0.5);
+    assert_eq!((hurt(&mut game), game.run().me.feats.chain), (4, 4));
+
+    // The blade comes back from the wall and hits whoever stands behind the one who has fired it.
+    arm(&mut game, Gun::Saw);
+    game.put(me, FLOOR, true);
+    game.send(target(true), me - Vec2::X * 1.1, FLOOR);
+    shoot(&mut game, me + Vec2::X);
+    game.wait(0.5);
+    assert_eq!((hurt(&mut game), game.run().me.feats.banked), (1, true));
+
+    // The snow burns, and with it whoever stands beside the one who was hit.
+    let mut game = Game::at_the_halt();
+    arm(&mut game, Gun::Slag);
+    let out_there = Vec2::new(7.5, 7.5);
+    game.put(out_there, 0.0, false);
+    game.send(target(false), out_there + Vec2::Y * 2.0, 0.0);
+    game.send(target(false), out_there + Vec2::Y * 2.8, 0.0);
+    shoot(&mut game, out_there + Vec2::Y * 2.0);
+    game.wait(1.5);
+    assert_eq!(hurt(&mut game), 2);
+}
+
 #[test]
 fn a_shot_hits_whoever_stands_right_in_front() {
     let mut game = Game::later_on();
@@ -3790,7 +3851,7 @@ fn everything_can_be_tried_out() {
     take(&mut game, Page, Try::Unhurt);
     take(&mut game, Page, Try::Supplies);
     take(&mut game, Page, Try::Arms);
-    assert_eq!(game.run().me.guns.len(), 4);
+    assert_eq!(game.run().me.guns.len(), Gun::ALL.len());
     for won in 2..=CARS {
         take(&mut game, Page, Try::NextCar);
         game.wait(1.0);

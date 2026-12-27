@@ -58,6 +58,8 @@ pub enum MenuKind {
     Sound {
         in_round: bool,
     },
+    /// What the player here has earned in all rounds, and what they wear.
+    Trophies,
     /// What each key does.
     Controls,
     /// Anything in the game at once, for trying it out.
@@ -266,6 +268,7 @@ impl MenuKind {
             MenuKind::Station(kind) => kind.make().title,
             MenuKind::Pause => "PAUSE",
             MenuKind::Sound { .. } => "SOUND",
+            MenuKind::Trophies => "TROPHIES",
             MenuKind::Controls => "CONTROLS",
             MenuKind::Try => "TRY THINGS",
             MenuKind::TryStop | MenuKind::TryNewStop => "GO TO",

@@ -16,6 +16,7 @@ use crate::{
     stops::{BossKind, Land, Stop, boss_kind},
     throat::Throat,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
+    trophies::Feats,
     tryout::Tries,
     upgrades::Upgrade,
     visitors::{Near, SOUND_LIMIT, Visitors},
@@ -249,6 +250,8 @@ pub struct Person {
     pub last_cards: Vec<Card>,
     /// Somebody else has learnt what one of the cards was, and another one lies there now.
     pub has_new_card: bool,
+    /// What they have done in this round that is worth remembering.
+    pub feats: Feats,
 }
 
 impl Default for Person {
@@ -285,6 +288,7 @@ impl Default for Person {
             cards: Vec::new(),
             last_cards: Vec::new(),
             has_new_card: false,
+            feats: Feats::default(),
         }
     }
 }
@@ -975,6 +979,9 @@ impl Run {
         }
         self.me.warmth -= by;
         self.me.tolls[to as usize] += by;
+        if to == Toll::Strangers {
+            self.note_a_hit();
+        }
     }
 
     /// What has taken the most, and how much each of them took.
@@ -1235,7 +1242,7 @@ impl Run {
         }
     }
 
-    fn get_made(&mut self, recipe: Recipe) {
+    pub fn get_made(&mut self, recipe: Recipe) {
         if !recipe.can_be_repeated() && !self.has_made(recipe) {
             self.me.made.push(recipe);
         }

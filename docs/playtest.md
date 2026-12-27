@@ -245,6 +245,20 @@ Observatory offers organ, barrel, longarm, drum, hot or spike. Breakwater offers
 The Flooded station offers longarm, hot, spike or barrel. The pair is shared, and the unused drawing
 is lost when the crew chooses one.
 
+Each boss leaves something for everybody who has hit it, and 12 rounds with it. No bench makes the four
+guns, and "All weapons" on the page for trying things out gives them as well.
+
+| Boss | Leaves | What it does |
+| --- | --- | --- |
+| Foundry | Slag thrower | Harm 5, reach 7, holds 5. The snow burns for 4 s where it lands, 1.2 tiles around, but not aboard |
+| Sawmill | Saw launcher | Harm 9, reach 22, holds 3. The blade comes back from four walls and can hit the same ones again |
+| Breakwater | Ice lance | Harm 10, reach 15, holds 4. Goes through five, who walk half as fast for 4 s, a boss a quarter slower |
+| Skyline | Arc gun | Harm 7, reach 8, holds 6. Jumps up to 4.5 tiles to the next one, three times, with a fifth less harm each |
+| Observatory, Flooded, Crevasse, Vault | Long barrel, drum, bayonet, hot rounds | As from a bench |
+
+"Trophies" on the title shows what has been earned in all rounds, and lets one wear a coat for each boss.
+It lies in `Snowfear/trophies.txt` beside `sound.txt`.
+
 ## From the middle of a round on
 
 Not more than one at a time of each kind, and some stops of rest between two of the same. Each has a row under "Make something happen".

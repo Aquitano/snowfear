@@ -5,7 +5,10 @@ use bevy::prelude::*;
 
 use super::{
     ACCENT, DIM, Font, INK, LEFT, REFUSED, TEXT, apart, backdrop, cap, choice, column,
-    enamel::Plate, ink, legend, lettering, light_the_row, padded, pages::Pick, pointer::Presses,
+    enamel::Plate,
+    ink, legend, lettering, light_the_row, padded,
+    pages::{NO_PIP, Pick},
+    pointer::Presses,
     row, spawn_sheet,
 };
 use crate::{
@@ -17,6 +20,8 @@ use crate::{
 
 const CELL: Vec2 = Vec2::new(34.0, 39.0);
 const COLUMNS: usize = 5;
+/// Weapons one below the other. More of them stand in two narrow columns.
+const IN_A_COLUMN: usize = 5;
 
 #[derive(Component)]
 pub struct PackPage;
@@ -138,15 +143,39 @@ fn spawn_pack(
                         });
                     }
                 });
-                let tight = column(0.0);
+                // With what bosses leave behind there can be more than fit one below the other.
+                let is_tight = guns.len() > IN_A_COLUMN - 1;
+                let tight = Node {
+                    max_height: px(IN_A_COLUMN as f32 * (SIDE + 2.0)),
+                    flex_wrap: FlexWrap::Wrap,
+                    ..column(0.0)
+                };
                 body.spawn(tight).with_children(|right| {
                     let slot_of = |item: Item| slots.iter().position(|slot| *slot == Some(item));
                     let slot = slot_of(Item::Bar);
-                    spawn_weapon(right, font, art, first_weapon, Item::Bar, &[], slot);
+                    spawn_weapon(
+                        right,
+                        font,
+                        art,
+                        first_weapon,
+                        Item::Bar,
+                        &[],
+                        slot,
+                        is_tight,
+                    );
                     for (index, held) in guns.iter().enumerate() {
                         let gun = Item::Gun(held.gun);
                         let row = first_weapon + 1 + index;
-                        spawn_weapon(right, font, art, row, gun, &held.parts, slot_of(gun));
+                        spawn_weapon(
+                            right,
+                            font,
+                            art,
+                            row,
+                            gun,
+                            &held.parts,
+                            slot_of(gun),
+                            is_tight,
+                        );
                     }
                 });
             });
@@ -223,13 +252,14 @@ fn spawn_weapon(
     weapon: Item,
     parts: &[Option<Part>],
     slot: Option<usize>,
+    is_tight: bool,
 ) {
     parent
         .spawn((
             Pick(index),
             Plate::Row { lit: false }.node(),
             Node {
-                width: px(128),
+                width: px(if is_tight { 84 } else { 128 }),
                 padding: UiRect::axes(px(5), px(0)),
                 justify_content: JustifyContent::SpaceBetween,
                 ..row(5.0)
@@ -250,6 +280,18 @@ fn spawn_weapon(
             });
             line.spawn(apart(2.0)).with_children(|places| {
                 for part in parts.iter().copied() {
+                    if is_tight {
+                        let is_there = if part.is_some() { ACCENT } else { NO_PIP };
+                        places.spawn((
+                            BackgroundColor(is_there),
+                            Node {
+                                width: px(3),
+                                height: px(8),
+                                ..default()
+                            },
+                        ));
+                        continue;
+                    }
                     places
                         .spawn((
                             Plate::Socket.node(),

@@ -195,7 +195,7 @@ impl Volume {
 
 /// Where each system wants the settings of a program.
 #[cfg(not(target_arch = "wasm32"))]
-fn place() -> Option<PathBuf> {
+pub fn folder() -> Option<PathBuf> {
     let folder = if cfg!(windows) {
         PathBuf::from(std::env::var_os("APPDATA")?)
     } else if cfg!(target_os = "macos") {
@@ -205,7 +205,12 @@ fn place() -> Option<PathBuf> {
         set.filter(|folder| folder.is_absolute())
             .or_else(|| Some(std::env::home_dir()?.join(".config")))?
     };
-    Some(folder.join("Snowfear").join("sound.txt"))
+    Some(folder.join("Snowfear"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn place() -> Option<PathBuf> {
+    Some(folder()?.join("sound.txt"))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
