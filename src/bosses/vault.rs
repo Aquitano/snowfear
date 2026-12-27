@@ -61,6 +61,8 @@ const HEALS_FOR: f32 = 5.0;
 /// What a tank takes until it breaks, and how thick it is in tiles.
 const GLASS: f32 = 20.0;
 const TANK: f32 = 1.1;
+/// From the middle of a tank to where it climbs in.
+const BESIDE: f32 = 2.4;
 const GAS_LASTS: f32 = 12.0;
 const GAS_REACHES: f32 = 3.1;
 /// Warmth that the gas takes each second.
@@ -97,10 +99,10 @@ pub fn crack_tank<Filter: bevy::ecs::query::QueryFilter>(
     at: Vec2,
     damage: f32,
 ) {
-    const BESIDE: f32 = 0.5;
+    const NEAR: f32 = 0.5;
     for (mut tank, middle) in tanks {
         let away = (at - middle.tile).abs().max_element();
-        if away < TANK + BESIDE {
+        if away < TANK + NEAR {
             tank.left -= damage;
         }
     }
@@ -345,7 +347,7 @@ fn go_on(
                     &ground,
                     &mut boss,
                     &mut pos,
-                    closest,
+                    (closest, 1.3),
                     WALKS[phase] * pace * dt,
                 );
                 return;
@@ -451,12 +453,14 @@ fn go_on(
                 rest(&mut bout, &mut kept, Some(IN_THE_GLASS));
                 return;
             };
-            if here.distance(kept.tank) > TANK + 1.1 {
+            // Up to the glass, since nobody gets to its middle.
+            let beside = kept.tank + (here - kept.tank).normalize_or(Vec2::X) * BESIDE;
+            if here.distance(kept.tank) > BESIDE + 0.3 {
                 walk(
                     &ground,
                     &mut boss,
                     &mut pos,
-                    kept.tank,
+                    (beside, 0.1),
                     WALKS[phase] * 1.3 * pace * dt,
                 );
                 return;
@@ -505,15 +509,15 @@ fn rest(bout: &mut Bout, kept: &mut Kept, opening: Option<f32>) {
     (bout.step, bout.clock) = (RESTS, opening.unwrap_or(pause));
 }
 
-fn walk(ground: &Ground, boss: &mut Stranger, pos: &mut Pos, to: Vec2, far: f32) {
-    const CLOSE_ENOUGH: f32 = 1.3;
+/// Towards a place, until it is this close to it.
+fn walk(ground: &Ground, boss: &mut Stranger, pos: &mut Pos, (to, close): (Vec2, f32), far: f32) {
     let from = pos.tile;
     let goal = match ground.is_clear(from, to) {
         true => Some(to),
         false => ground.waypoint(from, to, false, None),
     };
     let way = goal.map_or(Vec2::ZERO, |goal| goal - from);
-    if from.distance(to) < CLOSE_ENOUGH || way == Vec2::ZERO {
+    if from.distance(to) < close || way == Vec2::ZERO {
         boss.facing = (to - from).normalize_or(boss.facing);
         boss.perform_over(0.2, Act::Idle, 0.0);
         return;

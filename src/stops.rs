@@ -2414,6 +2414,8 @@ fn flare_at(stop: Stop) -> Vec2 {
         Stop::Pit => Vec2::new(6.9, 10.9),
         // The lower platforms are walls or water. Keep the teaching flare on the dry concourse.
         Stop::Flooded => Vec2::new(14.5, 2.5),
+        // In front of the entrance, where no wall is in the way.
+        Stop::Laboratory | Stop::Array => Vec2::new(8.5, 10.6),
         _ => Vec2::new(8.5, 6.6),
     }
 }
