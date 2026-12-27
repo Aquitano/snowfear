@@ -1244,6 +1244,23 @@ fn a_burst_in_the_works_brings_visitors_one_step_closer_then_goes_quiet() {
 }
 
 #[test]
+fn a_watchdog_is_heard_in_the_works_like_any_other_gun() {
+    let mut game = Game::at_a_hard_stop(Stop::Yard);
+    game.clear_the_deck();
+    let mut run = game.run();
+    let cost = Kind::Watchdog.make().cost;
+    run.place(Kind::Watchdog, Place::new(0, 1), cost);
+    run.me.rounds = 10;
+    game.put(Vec2::new(1.5, 9.0), FLOOR, true);
+    let mut other = new_stranger(Breed::Walker, true).stare(60.0);
+    other.set_health(1000.0);
+    game.send(other, Vec2::new(1.5, 5.0), FLOOR);
+    game.wait(1.0);
+    assert!(game.run().me.rounds < 10);
+    assert!(game.run().visitors.sound > 1.0);
+}
+
+#[test]
 fn a_shot_hits_whoever_stands_right_in_front() {
     let mut game = Game::later_on();
     // The muzzle is beside the body only where the hands have been drawn.

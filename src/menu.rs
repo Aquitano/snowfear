@@ -429,26 +429,14 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .map(|fork| {
                 let arrives = run.hour + hours_to(fork.stop, run.hour);
                 let cold = degrees(fork.stop, run.trips + 1, arrives);
-                let label = if fork.pencil {
-                    format!(
-                        "✎ {}  {cold}°  {}",
-                        fork.stop.name(),
-                        fork.stop.land().name()
-                    )
-                } else {
-                    format!("{}  {cold}°  {}", fork.stop.name(), fork.stop.land().name())
-                };
+                let label = format!("{}  {cold}°  {}", fork.stop.name(), fork.stop.land().name());
                 let detail = if fork.pencil {
                     let clue = fork
                         .stop
                         .branch_clue()
                         .unwrap_or("The route is marked by hand.");
-                    format!(
-                        "{} {} {} Boss route. Reward: 3 scrap and 2 embers each.",
-                        fork.stop.about(),
-                        clue,
-                        fork.stop.rule().map_or("", |rule| rule.objective())
-                    )
+                    // Its land has shown the crew its rule already, and there is room for two lines.
+                    format!("{} {clue} Boss: 3 scrap, 2 embers each.", fork.stop.about())
                 } else {
                     match fork.stop.rule() {
                         Some(rule) => format!("{} {}", fork.hint(), rule.objective()),

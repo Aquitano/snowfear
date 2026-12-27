@@ -62,7 +62,7 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Harm in a meeting | A simpler bot that cannot die loses 88 warmth to the crew in the first meeting and 354 in the second, with the padded coat on, and one machine in seven meetings. 48 rounds each. `cargo test how_hard -- --ignored --nocapture` prints it again |
 | Walls | No shot, blow or bite goes through the side, the ends and the walls between the cars, ruins or trucks. Open are the doors between the cars, the side door at a stop, and the sides of two cars beside each other. The other train has only a floor and chains, so nothing stops a shot there but its engine. Whoever of its crew cannot see you moves along or jumps over, only the driver stays |
 | Scattergun | All of its force up to 2 tiles, a fifth from 4 tiles on. Loading takes 1.9 s for two shots |
-| Watchdog | Sees 8 tiles, only in the half it faces. Dots on the floor show it while you place it, R turns it. Every shot is one of the rounds of whoever placed it |
+| Watchdog | Sees 8 tiles, only in the half it faces. Dots on the floor show it while you place it, R turns it. Every shot is one of the rounds of whoever placed it, and in the Works it is as loud as one of yours |
 | Bag | 10 pieces. The plate beside the warmth says when they slow you down. The crate takes one every 0.12 s |
 | Prices | Scattergun 6 wood, 10 scrap. Longarm 8 and 12. Organ gun 8 and 26. Better boiler 6 and 18. Watchdog 4 and 16 |
 | Other train | Only heard on the third ride. It comes from the fourth ride on with a gun, from the fifth without. From its first horn to the moment it is alongside pass about 18 s. After a meeting it rests for 3 rides, after losing you for 2 |
@@ -195,8 +195,12 @@ regular choices or the Nuclear facility.
 | --- | --- | --- | --- |
 | Foundry line | Keep shots, blows and dashes quiet | Use the quiet approach to open the armoury | 3 shared scrap and 2 personal embers each |
 | Sawmill line | Move between tree cover and open glades | Draw the fast attacker through the trees | 3 shared scrap and 2 personal embers each |
-| Observatory line | Watch the gust warning and wait in a hut | Let the snow obscure the shooter | 3 shared scrap and 2 personal embers each |
+| Observatory line | Watch the gust warning and wait in a hut | Fight the shooter in the open while a gust blows | 3 shared scrap and 2 personal embers each |
 | Breakwater line | Carry lightly and step ashore to rest the ice | Lead the brute onto cracking ice | 3 shared scrap and 2 personal embers each |
+
+A boss takes full damage while its counterplay holds, and 55 % of it otherwise. The same goes for
+burning. What it wants is said once the train stands. At the Observatory a gust blows for 6 s out of
+every 20, the first one 4 s after arrival. In the open it costs as much warmth as a storm.
 
 The fourth row can be declined. Test that the branch map has a reachable boss arena, a reachable
 locker, and an outward route back to the train. Retreating keeps the ordinary route available.

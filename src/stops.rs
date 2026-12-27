@@ -20,7 +20,6 @@ use crate::{
     flare::light_flare,
     ground::{Ground, Side, within_reach},
     iso::{Layer, Nudge, Pos, project},
-    journey::Motion,
     lamps::Soft,
     learn::{Perk, Recipe},
     loot::{Drop, Rich, RichKind, lay_down, truck_tiles},
@@ -164,7 +163,7 @@ impl Stop {
             ),
             Stop::Foundry => (
                 "Foundry line",
-                "A hand-drawn route through the casting yard. Keep quiet to open the armoury.",
+                "A line through the casting yard. Keep quiet to open the armoury.",
             ),
             Stop::Sawmill => (
                 "Sawmill line",
@@ -961,12 +960,11 @@ fn boss_breed(kind: BossKind) -> Breed {
     }
 }
 
-/// Makes each optional boss answer the rule of its map. Damage is reduced while the crew uses the
-/// readable counterplay, so the existing stranger movement and hit effects remain in charge.
+/// Makes each optional boss answer the rule of its map. Following the readable counterplay removes
+/// its armour, so the existing stranger movement and hit effects remain in charge.
 pub fn boss_rules(
     run: Res<Run>,
     ground: Res<Ground>,
-    motion: Res<Motion>,
     trees: Query<(&Rich, &Pos)>,
     mut bosses: Query<(&mut Stranger, &Pos, &mut BossRule)>,
     mut say: MessageWriter<crate::effects::Say>,
@@ -974,14 +972,6 @@ pub fn boss_rules(
     for (mut boss, at, mut rule) in &mut bosses {
         if boss.health() <= 0.0 {
             continue;
-        }
-        if !rule.announced {
-            say.write(crate::effects::Say::new(format!(
-                "{}: {}",
-                rule.kind.title(),
-                rule.kind.clue()
-            )));
-            rule.announced = true;
         }
         let cell = at.tile.floor().as_ivec2();
         let (vulnerable, message) = match rule.kind {
@@ -996,19 +986,33 @@ pub fn boss_rules(
                 "The trees break its charge.",
             ),
             BossKind::Observatory => (
-                motion.storm > 0.4 && !ground.indoors.contains(&cell),
+                run.observatory_gust && !ground.indoors.contains(&cell),
                 "A gust blinds it in the open.",
             ),
             BossKind::Breakwater => (ground.ice.contains(&cell), "The ice takes its weight."),
         };
-        boss.set_boss_resistance(if vulnerable { 0.55 } else { 1.0 });
-        if vulnerable && !rule.warned {
+        // The clue removes the armour. Away from the counterplay little more than half gets through.
+        boss.set_boss_resistance(if vulnerable { 1.0 } else { 0.55 });
+        // It is there while the train still rolls in, when nobody can act on what they read.
+        if !run.is_docked() {
+            continue;
+        }
+        if !rule.announced {
+            // A second line at once would cut the time to read this one short.
+            say.write(crate::effects::Say::new(format!(
+                "{}: {}",
+                rule.kind.title(),
+                rule.kind.clue()
+            )));
+            rule.announced = true;
+        } else if vulnerable && !rule.warned {
             say.write(crate::effects::Say::new(message));
         }
         rule.warned = vulnerable;
         if boss.health_share() <= 0.5 && !rule.wounded {
+            let advice = if vulnerable { " Keep it there." } else { "" };
             say.write(crate::effects::Say::new(format!(
-                "{} is wounded. Keep it there.",
+                "{} is wounded.{advice}",
                 rule.kind.title()
             )));
             rule.wounded = true;
@@ -1020,19 +1024,23 @@ pub fn boss_rules(
 /// indoor cold rule, so waiting in a hut is a real tradeoff rather than a second cold system.
 pub fn warn_observatory_gust(
     time: Res<Time>,
-    run: Res<Run>,
-    mut last_gust: Local<u32>,
+    mut run: ResMut<Run>,
     mut say: MessageWriter<crate::effects::Say>,
 ) {
     if run.journey != crate::run::Journey::Docked(Stop::Observatory) {
+        run.observatory_gust = false;
+        run.observatory_gust_timer = 0.0;
         return;
     }
-    let gust = (time.elapsed_secs() / 20.0) as u32;
-    if gust != *last_gust {
-        *last_gust = gust;
-        say.write(crate::effects::Say::new(
-            "The observatory wind is coming. Take shelter in a hut.",
-        ));
+    run.observatory_gust_timer = (run.observatory_gust_timer + time.delta_secs()).rem_euclid(20.0);
+    let gusting = (4.0..10.0).contains(&run.observatory_gust_timer);
+    if gusting != run.observatory_gust {
+        run.observatory_gust = gusting;
+        say.write(crate::effects::Say::new(if gusting {
+            "The observatory wind rises. Take shelter in a hut."
+        } else {
+            "The observatory wind falls. Cross the open ground."
+        }));
     }
 }
 

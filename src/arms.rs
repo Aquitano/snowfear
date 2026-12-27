@@ -341,6 +341,9 @@ const SPLINTERS: Color = Color::srgb_u8(156, 106, 67);
 /// What flies out of a body, for whoever stands right before it.
 const RED_BLOOD: Color = Color::srgb(0.47, 0.05, 0.07);
 
+/// How much of `SOUND_LIMIT` a shot is, whoever fires it.
+const SHOT_SOUND: f32 = 2.0;
+
 pub const SWING_SECONDS: f32 = 0.38;
 const SWINGS_UNTIL: f32 = 0.2;
 const REACH: f32 = 1.75;
@@ -672,7 +675,7 @@ pub fn shoot(
     }
     trigger.wait = shape.every * quick;
     trigger.shots += 1;
-    run.make_sound(2.0);
+    run.make_sound(SHOT_SOUND);
     if let Some(held) = run.me.held_mut(gun) {
         held.loaded -= 1;
     }
@@ -1004,6 +1007,7 @@ pub fn keep_watch(
             continue;
         }
         has_shot = true;
+        run.make_sound(SHOT_SOUND);
         let way = (at.tile - dog.tile).normalize_or(Vec2::Y);
         let bullet = Bullet {
             at: dog.tile,

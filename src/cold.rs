@@ -195,7 +195,7 @@ pub fn feel_the_cold(
                                 && at.tile.distance(pos.tile) <= 2.5
                         })
                 }));
-        let is_stormy = motion.storm > 0.5;
+        let is_stormy = motion.storm > 0.5 || run.observatory_gust;
         let by_a_fire = fires
             .iter()
             .filter(|(fire, warms)| fire.tile.distance(pos.tile) < warms.reach)

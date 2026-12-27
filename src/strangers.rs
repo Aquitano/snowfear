@@ -586,6 +586,7 @@ impl Stranger {
         self.is_boss
     }
 
+    /// The share of all damage that gets through, 1 for all of it.
     pub fn set_boss_resistance(&mut self, resistance: f32) {
         self.boss_resistance = resistance.clamp(0.35, 1.0);
     }
@@ -960,7 +961,7 @@ pub fn hunt(
         }
         if other.burns > 0.0 {
             other.burns -= dt;
-            other.health -= 2.6 * dt;
+            other.health -= 2.6 * dt * other.boss_resistance;
             if chance.0.f32() < dt * 14.0 {
                 let around = Vec2::from_angle(chance.0.f32() * 6.3) * 0.25;
                 let fire = Pos::at(pos.tile + around, pos.height + 10.0 + chance.0.f32() * 22.0);
@@ -1940,13 +1941,5 @@ mod tests {
         other.hurt(3.0, Vec2::X, true, None);
         assert!(matches!(other.mood, Mood::Reeling(left) if left > 1.0));
         assert_eq!(other.health(), Stranger::most_health(Breed::Walker) - 3.0);
-    }
-
-    #[test]
-    fn a_boss_takes_less_damage_when_its_map_rule_is_active() {
-        let mut boss = new_stranger(Breed::Brute, false).boss();
-        boss.set_boss_resistance(0.55);
-        boss.hurt(10.0, Vec2::ZERO, false, None);
-        assert_eq!(boss.health(), Stranger::most_health(Breed::Brute) - 5.5);
     }
 }

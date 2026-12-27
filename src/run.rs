@@ -491,6 +491,9 @@ pub struct Run {
     pub crates: Vec<IVec2>,
     /// Recipes that anybody aboard can make.
     pub known: Vec<Recipe>,
+    /// The Observatory's repeating gust is part of the shared world state.
+    pub observatory_gust: bool,
+    pub observatory_gust_timer: f32,
     /// There is no coal, and no wood was left either when it went.
     pub is_out_of_coal: bool,
     /// That has happened before in this round.
@@ -569,6 +572,8 @@ impl Run {
             ice: std::array::from_fn(|car| if car == 0 { 0.0 } else { 1.0 }),
             crates: CRATES.iter().map(|(cell, _)| *cell).collect(),
             known: vec![Recipe::Nailer, Recipe::Edge, Recipe::Rivets],
+            observatory_gust: false,
+            observatory_gust_timer: 0.0,
             is_out_of_coal: false,
             has_run_dry: false,
             panels_gone: 0,
@@ -746,6 +751,8 @@ impl Run {
         let Some(person) = seat.and_then(|seat| seat.person) else {
             return;
         };
+        // The crew has got that far, whoever is left. What one remembers of rounds alone is kept elsewhere.
+        self.legacy.best_level = self.legacy.best_level.max(person.level);
         for loot in person.bag {
             if let Some(stock) = self.stock(loot) {
                 *stock += 1;
@@ -1579,6 +1586,16 @@ mod tests {
         assert!(run.take_ember());
         assert_eq!((run.me.level, run.me.lessons, run.me.embers), (2, 1, 0));
         assert!(run.embers_needed() > needed);
+    }
+
+    #[test]
+    fn the_best_level_is_remembered_after_whoever_reached_it_has_left() {
+        let mut run = run();
+        run.seat([Some(Skin::Miner), Some(Skin::Hiker), None, None]);
+        run.on_turn_of(1, |run| run.me.level = 6);
+        run.leave(1);
+        assert_eq!(run.top_level(), 1, "nobody meets more for it");
+        assert_eq!(Legacy::after(&run).best_level, 6);
     }
 
     #[test]

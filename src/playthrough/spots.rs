@@ -505,3 +505,62 @@ fn a_fire_basket_takes_a_coal_and_warms_whoever_stands_there() {
     game.wait(50.0);
     assert!(felt_at(&mut game, beside) < -0.5, "it has burnt down");
 }
+
+#[test]
+fn the_boss_of_a_branch_says_what_it_wants_at_the_stop_and_a_gust_opens_its_armour() {
+    let mut game = Game::at_a_new_stop(Stop::Observatory);
+    let says = |game: &Game, wanted: &str| {
+        let says = game.0.world().resource::<Messages<Say>>();
+        let mut says = says.iter_current_update_messages();
+        says.any(|say| say.line.contains(wanted))
+    };
+    game.wait_until(0.5, |game| says(game, "A gust in the open blinds"));
+    // It stays in the open, wherever it wants to go.
+    let open = game.strangers_outside()[0].0;
+    let boss = |game: &mut Game, does: &dyn Fn(&mut Stranger)| {
+        let world = game.0.world_mut();
+        let mut bosses = world.query::<(&mut Stranger, &mut Pos)>();
+        let (mut boss, mut at) = bosses.iter_mut(world).find(|(it, _)| it.is_boss()).unwrap();
+        at.tile = open;
+        does(&mut boss);
+        boss.health()
+    };
+    let hit = |game: &mut Game| {
+        let before = boss(game, &|it| it.set_health(20.0));
+        before - boss(game, &|it| it.hurt(1.0, Vec2::ZERO, false, None))
+    };
+    let is_armoured = |hit: f32| (hit - 0.55).abs() < 0.001;
+    // Not by the warmth, which its nails take too.
+    let cold = |game: &mut Game| {
+        game.put(open + Vec2::Y * 3.0, 0.0, false);
+        game.frame();
+        let world = game.0.world_mut();
+        let mut players = world.query::<&Exposure>();
+        -players.single(world).unwrap().per_second
+    };
+    game.wait(0.1);
+    assert!(is_armoured(hit(&mut game)), "it is calm");
+    boss(&mut game, &|it| it.burns = 1.0);
+    game.wait(0.5);
+    let burnt = 20.0 - 0.55 - boss(&mut game, &|_| {});
+    assert!((0.6..0.8).contains(&burnt), "{burnt} through the armour");
+    boss(&mut game, &|it| it.set_health(1.0));
+    game.wait_until(0.1, |game| says(game, "is wounded."));
+    assert!(
+        !says(&game, "Keep it there"),
+        "it is not where it should be"
+    );
+    boss(&mut game, &|it| it.set_health(20.0));
+
+    let calm = cold(&mut game);
+    game.wait_until(5.0, |game| says(game, "The observatory wind rises"));
+    let gust = cold(&mut game);
+    assert!(gust > calm * 1.4, "{gust} in the gust and {calm} before");
+    boss(&mut game, &|_| {});
+    game.wait(0.1);
+    assert_eq!(hit(&mut game), 1.0, "the gust blinds it");
+    game.wait_until(7.0, |game| says(game, "The observatory wind falls"));
+    boss(&mut game, &|_| {});
+    game.wait(0.1);
+    assert!(is_armoured(hit(&mut game)));
+}
