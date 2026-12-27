@@ -17,12 +17,13 @@ use serde::Deserialize;
 use crate::{
     arms::Gun,
     cold::Warms,
+    eyes::{self, EyeCamera, Eyes},
     feed::Done,
     flare::BurningFlare,
     ground::Ground,
     interact::Action,
     intro::Opening,
-    iso::Pos,
+    iso::{Pos, screen_to_tile_direction},
     journey::Motion,
     own::Own,
     run::{Loot, Run, Screen},
@@ -257,7 +258,7 @@ impl Plugin for SoundPlugin {
         app.insert_non_send(speaker)
             .add_systems(Update, volume::mute)
             // The picture of this frame is done by then, and the sound belongs to it.
-            .add_systems(PostUpdate, play);
+            .add_systems(PostUpdate, play.after(eyes::follow));
         #[cfg(target_arch = "wasm32")]
         app.add_systems(PostUpdate, warm_up.before(play));
     }
@@ -277,6 +278,15 @@ fn warm_up(mut speaker: NonSendMut<Speaker>, mut done: Local<usize>) {
     }
 }
 
+/// The head camera also carries the turn between views. Only its horizontal axis matters.
+fn right_of_picture(eyes: Eyes, camera: &Transform) -> Vec2 {
+    let flat = screen_to_tile_direction(Vec2::X);
+    match eyes {
+        Eyes::Above => flat,
+        Eyes::Own => camera.right().xz().normalize_or(flat),
+    }
+}
+
 fn play(
     mut speaker: NonSendMut<Speaker>,
     mut director: Local<Director>,
@@ -284,6 +294,8 @@ fn play(
     (screen, own, opening): (Res<State<Screen>>, Res<Own>, Res<Opening>),
     (run, motion, ground): (Res<Run>, Res<Motion>, Res<Ground>),
     (mood, focus, outlook, done): (Res<Mood>, Res<Focus>, Res<Outlook>, Res<Done>),
+    eyes: Res<Eyes>,
+    camera: Single<&Transform, With<EyeCamera>>,
     (mut cues, mut cues_elsewhere): (MessageReader<By>, MessageReader<CueAt>),
     stove: Query<(&Pos, &Action)>,
     warm: Query<(&Pos, Has<BurningFlare>), With<Warms>>,
@@ -311,6 +323,7 @@ fn play(
             .map(|(pos, _)| pos.tile)
     };
     let scene = Scene {
+        right: right_of_picture(*eyes, &camera),
         paused: pictures.is_paused(),
         asleep: match screen.get() {
             Screen::Over => 0.7,
@@ -368,16 +381,46 @@ fn play(
         } else {
             Vec2::ZERO
         };
-        director.cue(*cue, away, *pitch, &mut speaker);
+        director.cue(&scene, *cue, away, *pitch, &mut speaker);
     }
     for CueAt { cue, tile } in cues_elsewhere.read() {
-        director.cue(*cue, *tile - at, 1.0, &mut speaker);
+        director.cue(&scene, *cue, *tile - at, 1.0, &mut speaker);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(not(target_arch = "wasm32"))]
+    #[test]
+    fn a_shot_favours_the_correct_ear_and_ones_own_shot_stays_centred() {
+        use bevy::audio::Decodable;
+
+        let shot = |away| {
+            let mut speaker = Speaker::default();
+            speaker.set_master(1.0);
+            let mut director = Director::default();
+            director.gains.fill(1.0);
+            let scene = Scene {
+                right: Vec2::NEG_X,
+                ..default()
+            };
+            director.cue(&scene, Cue::Shot(Gun::Longarm), away, 1.0, &mut speaker);
+            let mut samples = speaker.decoder();
+            let mut energy = Vec2::ZERO;
+            for _ in 0..library::RATE / 2 {
+                let frame = Vec2::new(samples.next().unwrap(), samples.next().unwrap());
+                energy += frame * frame;
+            }
+            energy
+        };
+        let left = shot(Vec2::X);
+        let right = shot(Vec2::NEG_X);
+        let own = shot(Vec2::ZERO);
+        assert!(left.x > left.y && right.y > right.x);
+        assert!(own.x > 0.0 && (own.x - own.y).abs() < own.x * 0.001);
+    }
 
     #[test]
     fn each_piece_is_higher_than_the_last() {
