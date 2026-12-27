@@ -543,6 +543,8 @@ pub struct Run {
     pub station: Station,
     /// State of the second district at the current stop, shared by the crew.
     pub expedition: crate::expedition::Expedition,
+    /// Field tools travel with the crew for this run.
+    pub kit: crate::expedition::kit::Kit,
     /// Everybody rests, and time runs faster.
     pub is_resting: bool,
     /// How many of them do.
@@ -617,6 +619,7 @@ impl Run {
             weather: 0.0,
             station: Station::default(),
             expedition: default(),
+            kit: default(),
             is_resting: false,
             resting: 0,
             tally: Tally::default(),

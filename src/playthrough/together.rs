@@ -2673,6 +2673,18 @@ fn two_hands_on_the_same_control_open_a_single_cache_for_the_crew() {
     }
     for who in 0..2 {
         assert_eq!(total(pair.run(who)), before + 3);
+        assert_eq!(pair.run(who).kit.chosen(who), Some(Land::Woods));
+    }
+    for who in 0..2 {
+        pair.keys(who).press(KeyCode::KeyC);
+        pair.wait(0.25);
+        pair.release_everything();
+        for client in 0..2 {
+            let field = &pair.run(client).expedition.field;
+            assert_eq!(field.active(who), Some(Land::Woods));
+            assert!(!field.ready(who));
+            assert_eq!(field.ready(1), who == 0);
+        }
     }
     assert!(pair.are_together());
 }

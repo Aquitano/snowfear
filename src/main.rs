@@ -179,7 +179,12 @@ fn lay_out_frames(app: &mut App) {
         Update,
         (
             hud::show_panels,
-            (hud::write_readouts, hud::plant::update, hud::chart::update),
+            (
+                hud::write_readouts,
+                hud::plant::update,
+                hud::chart::update,
+                hud::chart::equipment,
+            ),
             hud::jump,
             (hud::offer_prompts, hud::toil::show_toil).chain(),
             hud::pointer::light_caps,
@@ -346,6 +351,7 @@ fn lay_out_steps(app: &mut App) {
                 spots::engage_winch,
                 spots::light_a_basket,
                 expedition::use_device,
+                expedition::kit::use_tool,
             )
                 .chain(),
             blood::work_at_stove,
@@ -434,6 +440,7 @@ fn lay_out_steps(app: &mut App) {
                     (visitors::come, visitors::tread).chain(),
                     (
                         expedition::live,
+                        expedition::kit::live,
                         expedition::watch::wake,
                         expedition::watch::defend,
                         bosses::fight(),
@@ -511,6 +518,7 @@ fn lay_out_steps(app: &mut App) {
                     station::show,
                     station::run_machines,
                     expedition::indicators,
+                    expedition::kit::show,
                     expedition::lights::show,
                     bosses::signals::show,
                 )

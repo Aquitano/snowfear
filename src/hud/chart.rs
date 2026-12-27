@@ -6,7 +6,7 @@ use bevy::prelude::*;
 use super::{ACCENT, DIM, Font, Plate, TEXT, column, lettering, padded, placed, row};
 use crate::{
     art::raster,
-    expedition::Device,
+    expedition::{Device, kit},
     ground::Ground,
     interact::Action,
     iso::Pos,
@@ -37,6 +37,11 @@ pub struct Title;
 pub struct Note;
 #[derive(Component)]
 pub struct Key;
+#[derive(Component)]
+pub enum ToolLabel {
+    Short,
+    Guide,
+}
 
 pub fn hint(left: &mut ChildSpawnerCommands, font: &Font) {
     left.spawn((
@@ -44,10 +49,12 @@ pub fn hint(left: &mut ChildSpawnerCommands, font: &Font) {
         Plate::Glass.node(),
         Node {
             display: Display::None,
+            flex_direction: FlexDirection::Column,
             ..padded(4., 1.)
         },
     ))
-    .with_child(lettering(font, "Hold G   Map", 1., ACCENT));
+    .with_child(lettering(font, "Hold G   Map", 1., ACCENT))
+    .with_child((ToolLabel::Short, lettering(font, "", 1., TEXT)));
 }
 
 pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Image>) {
@@ -118,6 +125,7 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                     }
                 });
                 page.spawn((Note, lettering(font, "", 1., ACCENT)));
+                page.spawn((ToolLabel::Guide, lettering(font, "", 1., TEXT)));
             });
     });
 }
@@ -313,6 +321,60 @@ fn symbol(action: Action, run: &Run) -> Option<Mark> {
             Some(Mark::Option)
         }
         _ => None,
+    }
+}
+
+pub fn equipment(
+    run: Res<Run>,
+    own: Res<Own>,
+    mut lines: Query<(&ToolLabel, &mut Node, &mut Text, &mut TextColor)>,
+) {
+    let who = own.player.who;
+    let field = &run.expedition.field;
+    let choice = field.active(who).or_else(|| run.kit.chosen(who));
+    for (label, mut node, mut text, mut colour) in &mut lines {
+        let visible = choice.is_some() && run.is_docked();
+        let display = if visible {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+        let Some(tool) = choice.filter(|_| visible) else {
+            continue;
+        };
+        let name = kit::name(tool);
+        let ready = field.ready(who);
+        let recall = field.active(who) == Some(Land::Institute);
+        let busy = field.remaining(who);
+        let line = match label {
+            ToolLabel::Short if recall => "C  Return".to_string(),
+            ToolLabel::Short if busy.is_some() => {
+                format!("{name}  {}s", busy.unwrap_or_default().ceil() as i32)
+            }
+            ToolLabel::Short if !ready => "Tool spent".into(),
+            ToolLabel::Short if run.kit.has_choice() => format!("C  {name}  X"),
+            ToolLabel::Short => format!("C  {name}"),
+            ToolLabel::Guide if recall => "C   Return to your beacon.".into(),
+            ToolLabel::Guide if !ready => "Field tools recharge at the next stop.".into(),
+            ToolLabel::Guide => format!(
+                "C   {}{}",
+                kit::guide(tool),
+                if run.kit.has_choice() {
+                    "   X   Swap"
+                } else {
+                    ""
+                }
+            ),
+        };
+        text.set_if_neq(Text::new(line));
+        colour.set_if_neq(TextColor(if ready || recall || busy.is_some() {
+            TEXT
+        } else {
+            DIM
+        }));
     }
 }
 

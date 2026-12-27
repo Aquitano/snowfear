@@ -54,6 +54,8 @@ fn the_six_expeditions_all_have_a_working_control_and_a_single_reward() {
         game.work(at, 0.12);
         assert!(game.run().expedition.opened, "{stop:?}");
         assert!(!Device::Cache.offered(&game.run()));
+        assert_eq!(game.run().kit.chosen(0), Some(stop.land()));
+        assert!(game.run().expedition.field.ready(0));
         game.wait(0.45);
         assert_eq!(game.run().me.embers, 3, "{stop:?}");
         game.tap(KeyCode::KeyE);
@@ -289,4 +291,109 @@ fn the_numbered_tour_waits_for_a_first_step_and_can_hide_the_hud() {
     game.wait(0.1);
     assert!(game.run().tries.overview.is_none());
     assert!(guard(&mut game).is_some());
+}
+
+fn on_service_road(land: Land) -> (Game, Vec2) {
+    let mut game = visit(KeyCode::Digit5, Stop::Halt);
+    game.run().expedition = default();
+    let at = Vec2::new(14.5, 22.5);
+    game.put(at, 0., false);
+    game.run().kit.unlock(land, 0);
+    game.frame();
+    (game, at)
+}
+
+#[test]
+fn the_tools_travel_but_the_single_charge_is_per_stop() {
+    let (mut game, _) = on_service_road(Land::Woods);
+    assert!(!game.run().kit.unlock(Land::Woods, 0));
+    assert!(game.run().kit.unlock(Land::Ice, 0));
+    game.tap(KeyCode::KeyX);
+    assert_eq!(game.run().kit.chosen(0), Some(Land::Woods));
+    game.run().me.warmth -= 40.;
+    let before = game.run().me.warmth;
+    game.tap(KeyCode::KeyC);
+    game.wait(1.);
+    assert!(game.run().me.warmth > before + 2.);
+    assert!(!game.run().expedition.field.ready(0));
+    game.tap(KeyCode::KeyX);
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::Woods));
+
+    game.tap(KeyCode::Digit6);
+    game.get_to(Stop::Village, 6.);
+    assert_eq!(game.run().expedition.field.active(0), None);
+    assert!(game.run().expedition.field.ready(0));
+    game.tap(KeyCode::KeyX);
+    assert_eq!(game.run().kit.chosen(0), Some(Land::Ice));
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::Ice));
+}
+
+#[test]
+fn the_steam_ram_pushes_threats_in_front_but_spares_the_flanks() {
+    for (offset, hurt) in [
+        (Vec2::X * 3., true),
+        (Vec2::X * -2., false),
+        (Vec2::X * 7., false),
+    ] {
+        let (mut game, at) = on_service_road(Land::Works);
+        let walker = game.stand_there(Breed::Walker, at + offset, false);
+        game.aim(at + Vec2::X * 4.);
+        game.tap(KeyCode::KeyC);
+        assert_eq!(game.is_hurt(walker), hurt, "{offset}");
+        assert!(!game.run().expedition.field.ready(0));
+    }
+}
+
+#[test]
+fn the_grapnel_stays_on_its_side_of_the_train_and_reels_in_over_time() {
+    let (mut game, from) = on_service_road(Land::Waste);
+    let at = Vec2::new(4.5, from.y);
+    game.put(at, 0., false);
+    game.aim(at - Vec2::X * 4.);
+    game.tap(KeyCode::KeyC);
+    assert!(game.run().expedition.field.ready(0));
+    game.put(from, 0., false);
+    game.aim(from + Vec2::X * 8.);
+    game.tap(KeyCode::KeyC);
+    assert!(!game.run().expedition.field.ready(0));
+    game.wait(0.15);
+    assert!((1.5..4.5).contains(&game.place().distance(from)));
+    game.wait(0.4);
+    assert!(game.place().distance(from + Vec2::X * 7.) < 0.1);
+    assert_eq!(game.run().expedition.field.active(0), None);
+}
+
+#[test]
+fn a_capacitor_recovers_a_spent_dash_and_accelerates_the_next() {
+    let (mut game, from) = on_service_road(Land::City);
+    game.aim(from + Vec2::X * 5.);
+    game.tap(KeyCode::Space);
+    game.wait(0.18);
+    assert!(game.player().rests > 0.3);
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.player().rests, 0.);
+    game.tap(KeyCode::Space);
+    assert!(game.player().rests > 0.);
+    game.wait(0.3);
+    assert_eq!(game.player().rests, 0.);
+}
+
+#[test]
+fn the_beacon_is_single_use_and_only_works_ashore() {
+    let (mut game, from) = on_service_road(Land::Institute);
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
+    let away = from + Vec2::X * 5.;
+    let inside = Vec2::new(2.5, 7.5);
+    game.put(inside, FLOOR, true);
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.place(), inside);
+    game.put(away, 0., false);
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.place(), from);
+    assert_eq!(game.run().expedition.field.active(0), None);
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.run().expedition.field.active(0), None);
 }

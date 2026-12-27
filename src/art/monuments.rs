@@ -87,6 +87,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         };
         models.push((Look::Outpost(land), small));
         models.push((Look::Activator(land), controls(land)));
+        models.push((Look::FieldTool(land), field_tool(land)));
     }
     for frame in 0..8 {
         models.push((Look::Propeller(frame), air_mail::propeller(frame)));
@@ -947,4 +948,60 @@ fn airdrop() -> Model {
             .capsule([x * 21., y * 21., 50.], [x * 6., y * 6., 10.], 0.7, COPPER);
     }
     m.ellipsoid([0., 0., 55.], [16., 16., 7.], PAINT)
+}
+
+/// Pocket machinery found in the expedition cases. The accent stripe and
+/// working light use the same pigment as the district that built the tool.
+fn field_tool(land: Land) -> Model {
+    let light = textured(ink(land), Texture::Glowing);
+    let base = Model::new()
+        .shadow([0., 0.], [8., 7.])
+        .cuboid([-6., -5., 0.], [6., 5., 3.], IRONWORK)
+        .cuboid([-5., -4., 3.], [5., 4., 5.], light);
+    match land {
+        Land::Woods => {
+            let mut stove = base
+                .cuboid([-6., -5., 5.], [6., 5., 12.], SLATE)
+                .cuboid([-5., 4., 6.], [5., 6., 11.], HOT)
+                .cuboid([4., -4., 6.], [6., 4., 11.], HOT)
+                .cuboid([-6., -5., 12.], [6., 5., 14.], COPPER)
+                .cylinder([-3., -2., 14.], 2, 1.8, 7., IRONWORK)
+                .cylinder([-3., -2., 20.], 2, 2.4, 1., light);
+            for x in [-3., 0., 3.] {
+                stove = stove.cuboid([x, 5., 5.], [x + 1., 7., 12.], COPPER).cuboid(
+                    [5., x, 5.],
+                    [7., x + 1., 12.],
+                    COPPER,
+                );
+            }
+            stove
+        }
+        Land::Institute => base
+            .cuboid([-3., -3., 5.], [3., 3., 17.], SLATE)
+            .cuboid([-2., -2., 17.], [2., 2., 24.], light)
+            .cuboid([-4., -4., 24.], [4., 4., 26.], EDGE)
+            .capsule([-7., 0., 8.], [-7., 0., 22.], 1.2, COPPER)
+            .capsule([7., 0., 8.], [7., 0., 22.], 1.2, COPPER),
+        Land::Ice => {
+            let mut trap = base.cylinder([0., 0., 4.], 2, 5., 5., CRYSTAL);
+            for i in 0..6 {
+                let v = Vec2::from_angle(i as f32 * TAU / 6.);
+                trap = trap.capsule((v * 4.).extend(4.), (v * 8.).extend(13.), 1.6, light);
+            }
+            trap
+        }
+        Land::Waste => Model::new()
+            .cylinder([0., 0., 1.], 2, 2., 12., IRONWORK)
+            .cylinder([0., 0., 6.], 2, 3., 4., light)
+            .capsule([0., 0., 3.], [6., 0., 7.], 1.5, EDGE)
+            .capsule([0., 0., 3.], [-6., 0., 7.], 1.5, EDGE),
+        Land::City => Model::new()
+            .cuboid([-3., -3., 0.], [3., 3., 10.], COPPER)
+            .cuboid([-4., -4., 2.], [4., 4., 8.], light)
+            .cuboid([-2., -2., 10.], [2., 2., 12.], EDGE),
+        Land::Works => base
+            .cuboid([-4., -4., 5.], [4., 4., 10.], FRAME)
+            .cylinder([-7., 0., 11.], 0, 3., 14., COPPER)
+            .cylinder([6., 0., 11.], 0, 4., 2., light),
+    }
 }

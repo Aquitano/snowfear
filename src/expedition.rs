@@ -3,6 +3,7 @@
 
 use bevy::{prelude::*, sprite::Anchor};
 
+pub mod kit;
 pub mod lights;
 pub mod watch;
 
@@ -34,6 +35,7 @@ pub struct Expedition {
     pub discovered: bool,
     clock: f32,
     posts: Vec<watch::Post>,
+    pub field: kit::Field,
 }
 
 #[derive(Component)]
@@ -269,6 +271,7 @@ pub fn use_device(
         }
         Device::Cache => {
             run.expedition.opened = true;
+            let new_tool = run.kit.unlock(land, player.who);
             // These are handed over at the player's feet. Scattering the embers
             // like combat drops can send them behind the walls of a small vault.
             for loot in [
@@ -283,7 +286,11 @@ pub fn use_device(
             }
             cues.write(by(Cue::Found));
             signal(&mut commands, &art, at, land);
-            say.write(Say::new("Three embers, ammunition, a flare and coal."));
+            say.write(Say::new(if new_tool {
+                format!("{}   +   Supplies.   C to use the tool.", kit::name(land))
+            } else {
+                "Three embers, ammunition, a flare and coal.".into()
+            }));
         }
         Device::Control if run.expedition.active => {
             // The second throw of the institute switch recalls only its user.

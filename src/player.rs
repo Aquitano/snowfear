@@ -199,7 +199,7 @@ pub fn free_hands(
         // Takes everything out of the hands, and closes what is open.
         player.dazed = 0.2;
     }
-    player.busy = false;
+    player.busy = run.expedition.field.active(player.who) == Some(crate::stops::Land::Waste);
     player.is_breaking &= controls.of(Button::Use).held;
 }
 
@@ -242,6 +242,15 @@ pub fn walk(
             effects.jolt(4.0);
             cues.write(by(Cue::Lands));
         }
+        return;
+    }
+    if crate::expedition::kit::tow(
+        &mut run.expedition.field,
+        &mut player,
+        &mut pos,
+        &ground,
+        dt,
+    ) {
         return;
     }
     if player.shove.length() > 0.2 {

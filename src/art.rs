@@ -253,6 +253,7 @@ pub enum Look {
     Planet(u8),
     Propeller(u8),
     Outpost(Land),
+    FieldTool(Land),
     Activator(Land),
     Battery,
     Bollard,

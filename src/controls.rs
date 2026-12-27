@@ -63,7 +63,7 @@ pub enum Physical {
 }
 
 /// Each line is one bit of an `Input`, in the order of `Button`. The mouse has the second and the third.
-const KEYS: [&[KeyCode]; 18] = [
+const KEYS: [&[KeyCode]; 20] = [
     &[KeyCode::KeyE],
     &[],
     &[],
@@ -82,6 +82,8 @@ const KEYS: [&[KeyCode]; 18] = [
     &[KeyCode::Digit1],
     &[KeyCode::Digit2],
     &[KeyCode::Digit3],
+    &[KeyCode::KeyC],
+    &[KeyCode::KeyX],
 ];
 const MOUSE: [(Button, MouseButton); 2] = [
     (Button::Fire, MouseButton::Left),
@@ -92,7 +94,10 @@ const BUTTONS: usize = 9;
 const WALK: usize = BUTTONS;
 const PAUSE: usize = WALK + 4;
 const ENTER: usize = PAUSE + 1;
-const DIGITS: std::ops::Range<usize> = ENTER + 1..KEYS.len();
+const DIGITS: std::ops::Range<usize> = ENTER + 1..ENTER + 4;
+// Append to the wire format so the existing controls keep their bit positions.
+const TOOL: usize = DIGITS.end;
+const CHANGE_TOOL: usize = TOOL + 1;
 
 /// Everything that is down during one step.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -251,6 +256,8 @@ pub struct Controls {
     /// Turns to the page on the right, or on the left.
     pub turn: i32,
     pub digit: Option<usize>,
+    pub use_tool: bool,
+    pub next_tool: bool,
     pub mouse: Mouse,
     pub cursor: Cursor,
     /// Has done its work and has to come up before it does anything else.
@@ -268,12 +275,17 @@ impl Controls {
 
     /// Whether the feet want to go somewhere or something has just been pressed.
     pub fn is_anything_new(&self) -> bool {
-        self.walk != Vec2::ZERO || self.pause || self.presses.iter().any(|press| press.just)
+        self.walk != Vec2::ZERO
+            || self.pause
+            || self.use_tool
+            || self.next_tool
+            || self.presses.iter().any(|press| press.just)
     }
 
     /// Only the feet are free.
     pub fn only_walk(&mut self) {
         self.presses = default();
+        (self.use_tool, self.next_tool) = (false, false);
         (self.confirm, self.pause, self.digit) = (false, false, None);
     }
 
@@ -315,6 +327,8 @@ impl Controls {
             step: i32::from(went_down(WALK + 1)) - i32::from(went_down(WALK)),
             turn: i32::from(went_down(WALK + 3)) - i32::from(went_down(WALK + 2)),
             digit: DIGITS.into_iter().position(went_down),
+            use_tool: went_down(TOOL),
+            next_tool: went_down(CHANGE_TOOL),
             mouse,
             cursor,
             spent: Input(self.spent.0 & input.0),
@@ -326,6 +340,26 @@ impl Controls {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tools_keep_their_own_bits_and_respect_occupied_hands() {
+        for key in [KeyCode::KeyC, KeyCode::KeyX] {
+            let mut keys = ButtonInput::default();
+            keys.press(key);
+            let deeds = Deeds {
+                input: Input::of(&keys, &default()),
+                ..default()
+            };
+            let mut pressed = Controls::default().next(Deeds::read(deeds.write()));
+            assert_eq!(pressed.digit, None);
+            assert!(pressed.is_anything_new());
+            assert_eq!(pressed.use_tool, key == KeyCode::KeyC);
+            assert_eq!(pressed.next_tool, key == KeyCode::KeyX);
+            assert!(!pressed.next(deeds).is_anything_new());
+            pressed.only_walk();
+            assert!(!pressed.is_anything_new());
+        }
+    }
 
     #[test]
     fn a_tap_between_two_steps_is_not_lost() {
