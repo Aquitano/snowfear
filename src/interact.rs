@@ -244,6 +244,9 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                 },
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
+            Action::Lever | Action::RouteTable if run.waits_for_cart() => {
+                Some(Prompt::refused(key, "Wait for the mine cart to stop"))
+            }
             Action::Lever => {
                 let drives = match run.waits_for_mate() {
                     true => format!("Leave without the {}", run.who_is_outside().0),
@@ -735,7 +738,7 @@ pub fn use_target(
         Action::Switch(car) if car >= run.cars_open => {
             cues.write(by(Cue::MenuRefuse));
         }
-        Action::RouteTable if run.waits_for_mate() => {
+        Action::RouteTable if run.waits_for_mate() || run.waits_for_cart() => {
             cues.write(by(Cue::MenuRefuse));
         }
         Action::RouteTable if run.is_docked() => {
@@ -844,6 +847,10 @@ pub fn work_at_the_boiler(
     let seconds = match target.action {
         Some(Action::Valve) => VENT_SECONDS,
         Some(Action::Lever) if run.can_drive_off() => LEVER_SECONDS,
+        Some(Action::Lever) => {
+            target.held = 0.0;
+            return;
+        }
         _ => return,
     };
     if menu.is_open() {

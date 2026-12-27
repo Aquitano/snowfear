@@ -916,6 +916,11 @@ impl Run {
         self.others().any(|person| person.is_out)
     }
 
+    /// Once the valve is open, let the cart finish before the train leaves Pit 4.
+    pub fn waits_for_cart(&self) -> bool {
+        matches!(self.cart, Cart::Rolling { .. })
+    }
+
     pub fn is_gone(&self, who: usize) -> bool {
         self.person(who).is_some_and(|it| it.is_gone)
     }

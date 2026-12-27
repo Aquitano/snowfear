@@ -763,8 +763,8 @@ pub fn use_menu(
             let Some(fork) = run.forks.get(row).copied() else {
                 return;
             };
-            // Somebody else may have gone out or set off in the meantime.
-            if run.waits_for_mate() || !run.is_docked() {
+            // Someone else may have gone out, started the cart or set off in the meantime.
+            if run.waits_for_mate() || run.waits_for_cart() || !run.is_docked() {
                 return;
             }
             run.depart(fork.stop);

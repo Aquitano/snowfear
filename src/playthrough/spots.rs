@@ -608,9 +608,19 @@ fn pit_cart_takes_one_load_home_and_sweeps_the_line() {
     game.put(bend, 0.0, false);
     game.send(new_stranger(Breed::Walker, false).wait(), bend, 0.0);
     let kills = game.run().tally.kills;
-    game.wait_until(7.0, |game| game.run().cart == Cart::Idle);
+    game.wait_until(5.0, |g| g.run().tally.kills > kills);
     assert_eq!(game.run().tally.kills, kills + 1);
+    // Even with everybody aboard, the table waits for the load to reach the platform.
+    let table = game.fixture(Action::RouteTable);
+    game.put(table + Vec2::Y, FLOOR, true);
+    game.click(table);
+    assert_eq!(game.target_action(), Some(Action::RouteTable));
+    assert_eq!(game.open_page(), None);
+    game.wait_until(3.0, |game| game.run().cart == Cart::Idle);
     assert_eq!(game.run().coal, coal + 8);
+    game.click(table);
+    assert_eq!(game.open_page(), Some(MenuKind::Routes));
+    game.tap(KeyCode::Escape);
     assert!(!game.can_walk(OUTSIDE_THE_DOOR, drill));
     game.use_outside(valve, 1.0);
     assert_eq!(game.run().cart, Cart::Idle);

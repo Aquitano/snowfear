@@ -2616,8 +2616,15 @@ fn pit_two_hands_on_one_valve_wake_just_two_miners_and_mount_one_shared_drill() 
         assert_eq!(world.query::<&Stranger>().iter(world).count(), 2);
     });
     pair.clear_the_deck();
-    pair.wait(3.2);
+    // Somebody at the lever cannot throw away the cart while it is still on the line.
+    pair.put(0, Vec2::new(2.5, 2.5), FLOOR, true);
+    assert!(!pair.run(0).can_drive_off());
+    pair.work(0, Vec2::new(3.6, 1.5), FLOOR, 1.0);
+    assert!(pair.run(0).waits_for_cart());
+    assert!(pair.run(0).is_docked());
+    pair.wait(2.0);
     assert_eq!(pair.run(0).cart, Cart::Breached);
+    assert!(pair.run(0).can_drive_off());
     pair.put(1, Vec2::new(19.5, 4.5), 0.0, false);
     pair.work(1, Vec2::new(19.5, 5.5), 0.0, 1.2);
     pair.level();
