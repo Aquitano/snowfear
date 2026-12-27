@@ -1160,5 +1160,8 @@ class Driver(Guise):
         cell[glow, :3] = (cell[glow, :3] * 0.55 + PALETTE[RAMP["burnt"][3]] * 0.45).astype(np.uint8)
 
 
-CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face(), Remains(), Passenger()]
+# They are built on the ones above.
+from woods import Drowned, Icebound, Sawyer, Stalker  # noqa: E402
+
+CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face(), Remains(), Passenger(), Stalker(), Sawyer(), Icebound(), Drowned()]
 GUISES = [Double(), Driver()]

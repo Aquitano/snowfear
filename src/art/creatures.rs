@@ -373,8 +373,9 @@ mod tests {
             acts.map(|(_, frames)| usize::from(frames.count))
                 .sum::<usize>()
         };
-        let whole: usize = [Walker, Crawler, Shooter, Brute].map(of).iter().sum();
         let one_sided: usize = [Face, Remains, Passenger].map(of).iter().sum();
+        let all = creatures.acts.values().map(|it| usize::from(it.count));
+        let whole = all.sum::<usize>() - one_sided;
         assert_eq!(frames, whole * 8 + one_sided * 2);
     }
 }

@@ -163,3 +163,32 @@ fn the_drowned_dives_until_the_pumps_strand_it_and_it_turns_them_off() {
     game.wait_until(9.5, |game| !game.run().flooded.powered);
     assert!(game.boss().unwrap().0.distance(stranded) > 1.0);
 }
+
+#[test]
+fn a_stalker_keeps_away_from_whoever_looks_and_comes_at_their_back() {
+    let mut game = Game::at_a_hard_stop(Stop::Timber);
+    game.clear_the_deck();
+    let here = Vec2::new(9.5, 12.5);
+    game.put(here, 0.0, false);
+    let stalker = new_stranger(Breed::Stalker, false).hunt_at_once();
+    game.send(stalker, here + Vec2::X * 6.0, 0.0);
+    let nearest = |game: &mut Game, looks_at_it: bool| {
+        let mut nearest = f32::INFINITY;
+        for _ in 0..(5.0 / FRAME) as u32 {
+            let Some(&(at, _)) = game.strangers_outside().first() else {
+                break;
+            };
+            nearest = nearest.min(at.distance(here));
+            let way = if looks_at_it { at - here } else { here - at };
+            let world = game.0.world_mut();
+            let mut players = world.query::<&mut Player>();
+            players.single_mut(world).unwrap().facing = way.normalize_or(Vec2::X);
+            game.frame();
+        }
+        nearest
+    };
+    let watched = nearest(&mut game, true);
+    assert!(watched > 3.5, "it came to {watched} while one looked at it");
+    let behind = nearest(&mut game, false);
+    assert!(behind < 1.5, "it stayed {behind} away from somebody's back");
+}

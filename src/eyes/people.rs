@@ -1,6 +1,8 @@
 //! Moves the bodies of people and creatures. The rules say what somebody does and which way they look, and
 //! here arms, legs and heads go to where that takes them.
 
+mod woods;
+
 use bevy::{ecs::system::SystemParam, platform::collections::HashMap, prelude::*};
 
 use super::{
@@ -738,14 +740,14 @@ fn posture_of_beast(who: Creature, act: Act, share: f32, seconds: f32) -> Postur
         Creature::Listener => walker(act, share, seconds),
         Creature::Burrower => crawler(act, share, seconds),
         Creature::Subject => walker(act, share, seconds),
-        Creature::Stalker => crawler(act, share, seconds),
+        Creature::Stalker => woods::stalker(act, share, seconds),
         Creature::Stoker => brute(act, share, seconds),
         Creature::Drifter => shooter(act, share, seconds),
         Creature::Smelter => brute(act, share, seconds),
-        Creature::Sawyer => crawler(act, share, seconds),
+        Creature::Sawyer => woods::sawyer(act, share, seconds),
         Creature::Stargazer => shooter(act, share, seconds),
-        Creature::Icebound => brute(act, share, seconds),
-        Creature::Drowned => brute(act, share, seconds),
+        Creature::Icebound => woods::icebound(act, share, seconds),
+        Creature::Drowned => woods::drowned(act, share, seconds),
         Creature::Tenant => shooter(act, share, seconds),
         Creature::Maw => crawler(act, share, seconds),
         Creature::Specimen => walker(act, share, seconds),

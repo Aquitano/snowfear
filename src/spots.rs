@@ -328,7 +328,7 @@ pub struct Shock {
 /// A shock alone breaks nothing. It takes weight on top of it.
 const SHOCKS_UP_TO: f32 = 0.95;
 /// The one of the breakwater has its own ice to stand on, so the floe carries it for a while.
-const ICEBOUND_STRAINS: f32 = 0.12;
+const ICEBOUND_STRAINS: f32 = 0.3;
 
 /// Ice carries somebody with so many things in the bag.
 const ICE_CARRIES: usize = 5;

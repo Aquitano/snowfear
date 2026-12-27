@@ -196,10 +196,10 @@ regular choices or the Nuclear facility.
 | Branch | Rule to test | Boss counterplay | Reward |
 | --- | --- | --- | --- |
 | Foundry line | Keep shots, blows and dashes quiet | Use the quiet approach to open the armoury | 3 shared scrap and 2 personal embers each |
-| Sawmill line | Move between tree cover and open glades | Draw the fast attacker through the trees | 3 shared scrap and 2 personal embers each |
+| Sawmill line | Move between tree cover and open glades | The Sawyer throws a blade that comes back along its lane, and rushes. Stand in front of a tree: it fells the tree and is stuck for 3 s. Without one it rests for 2 s. Below 40 % it rushes up to three times in a row | 3 shared scrap and 2 personal embers each |
 | Observatory line | Watch the gust warning and wait in a hut | Fight the shooter in the open while a gust blows | 3 shared scrap and 2 personal embers each |
-| Breakwater line | Carry lightly and step ashore to rest the ice | Lead the brute onto cracking ice | 3 shared scrap and 2 personal embers each |
-| Flooded station | Throw the pump switch and watch the lower concourse change | Power the pumps to clear a firing lane | 3 shared scrap, 2 personal embers each, then choose one of two shared blueprints |
+| Breakwater line | Carry lightly and step ashore to rest the ice | The Icebound stamps a circle and two rings, one after the other, so step back in once the circle has come down. Each stamp cracks the ice, and where it has cracked, the Icebound falls in and is open for 3 s. In between it hurls its anchor along a lane. Below 50 % it sheds its ice, slides across the floe and hurls three anchors | 3 shared scrap and 2 personal embers each |
+| Flooded station | Throw the pump switch and watch the lower concourse change | The Drowned dives and comes up in three marked circles, or sends a swell along a lane, and rests for 2.6 s after it. Below 50 % a ring follows the last circle. With the pumps on it lies stranded, then crawls to the switch and tears out the cables. Whoever stays close makes it stop to slam | 3 shared scrap, 2 personal embers each, then choose one of two shared blueprints |
 
 A boss takes full damage while its counterplay holds, and 55 % of it otherwise. The same goes for
 burning. What it wants is said once the train stands. At the Observatory a gust blows for 6 s out of
