@@ -824,10 +824,10 @@ fn in_a_crowd(
     room: f32,
     born: Born,
     aboard: bool,
-    crowd: &[(Born, bool, Vec2)],
+    crowd: &[(Entity, Born, bool, Vec2)],
 ) -> Vec2 {
     let mut apart = Vec2::ZERO;
-    for &(other, side, at) in crowd {
+    for &(_, other, side, at) in crowd {
         let away = from - at;
         if side != aboard || born == other || away.length_squared() >= room * room {
             continue;
@@ -884,18 +884,21 @@ pub fn hunt(
         }
     }
     people.sort_by_key(|(who, ..)| *who);
+    // Use the same turn order for steering around the starting positions and moving.
     let crowd: Vec<_> = strangers
         .iter()
         .sort_by::<(&Pos, &Born)>(by_turn)
-        .map(|(_, other, pos, _, born)| (*born, other.aboard, pos.tile))
+        .map(|(entity, other, pos, _, born)| (entity, *born, other.aboard, pos.tile))
         .collect();
     let mut flares: Vec<(Pos, f32)> = flares.iter().map(|(at, it)| (*at, it.0)).collect();
     flares.sort_by(|a, b| by_place(&a.0, &b.0));
     let mut calls = 0;
     // The very first one gives a newcomer time to see what is coming.
     let is_the_first = is_docked && run.trips == 0;
-    let in_order = strangers.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
-    for (entity, mut other, mut pos, mut layer, born) in in_order {
+    for &(entity, born, ..) in &crowd {
+        let Ok((_, mut other, mut pos, mut layer, _)) = strangers.get_mut(entity) else {
+            continue;
+        };
         other.quarry = other.closest(pos.tile, &people);
         let who = other.quarry.unwrap_or(turn);
         let prey = players.iter_mut().find(|(player, _)| player.who == who);
@@ -1467,10 +1470,11 @@ pub fn hunt(
         }
         if let Some((goal, speed)) = walk {
             let way = goal - pos.tile;
-            if way.length() > 0.08 {
+            let distance = way.length();
+            if distance > 0.08 {
                 let ahead = way.normalize();
-                let steer = in_a_crowd(ahead, pos.tile, traits.girth + 0.2, *born, aboard, &crowd);
-                let length = (speed * dt).min(way.length());
+                let steer = in_a_crowd(ahead, pos.tile, traits.girth + 0.2, born, aboard, &crowd);
+                let length = (speed * dt).min(distance);
                 let before = pos.tile;
                 pos.tile = ground.slide(before, steer * length, aboard);
                 // Fall in line where there is no room to pass.
@@ -1484,7 +1488,7 @@ pub fn hunt(
                     }
                 } else {
                     // Right in front of its goal the smallest push would turn it around.
-                    if way.length() > TURNS_FROM {
+                    if distance > TURNS_FROM {
                         other.face_walk(way);
                     }
                     other.stride += before.distance(pos.tile);
