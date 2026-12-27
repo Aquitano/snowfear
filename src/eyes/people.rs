@@ -324,6 +324,7 @@ impl Crowd<'_, '_> {
                     controls: &self.controls,
                     effects: &self.effects,
                     skin: stance.skin,
+                    trim: self.own.trim,
                     color: stance.color,
                     is_down: stance.is_dead,
                     seconds: self.time.elapsed_secs(),

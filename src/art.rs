@@ -20,6 +20,7 @@ pub mod raster;
 pub mod shells;
 mod spots;
 mod station;
+pub mod trim;
 mod tunnel;
 pub mod upgrades;
 mod wilds;

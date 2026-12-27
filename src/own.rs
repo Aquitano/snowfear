@@ -3,6 +3,7 @@
 use bevy::prelude::*;
 
 use crate::{
+    art::trim::Trim,
     cold::Exposure,
     ground::{Ground, Side},
     interact::{Action, Target},
@@ -17,6 +18,7 @@ use crate::{
 #[derive(Resource, Default)]
 pub struct Own {
     pub player: Player,
+    pub trim: Option<Trim>,
     pub tile: Vec2,
     /// Of the floor under them, in pixels.
     pub height: f32,
@@ -57,6 +59,7 @@ pub fn look_after_own(
     others.sort_by_key(|(who, _)| *who);
     let mut now = Own {
         player: player.clone(),
+        trim: Trim::worn(party.personal_progress(&run)),
         tile: pos.tile,
         height: pos.height,
         exposure: exposure.clone(),

@@ -6,6 +6,7 @@ use super::{InPlay, fine};
 use crate::art::{
     palette::*,
     raster::{self, Ramp, clouds, tone},
+    trim::Trim,
 };
 
 /// What a node is made of.
@@ -21,6 +22,7 @@ pub enum Plate {
     Note,
     /// White enamel, like the signs on a platform.
     Sign,
+    Braid(Trim),
     Socket,
     Cap(CapState),
     /// A small mouse with one of its buttons lit.
@@ -100,6 +102,16 @@ impl Plate {
                 1 => (bevel(&PALE, 2.6, 0.5), 255),
                 _ => (tone(&PALE, 2.5 + stains * 0.6), 255),
             },
+            Plate::Braid(trim) => {
+                let across = at.x - size.x / 2;
+                let colour = match edge {
+                    0 => IRON[0],
+                    1 => bevel(&BRASS, 2.4, 1.0),
+                    _ if let Some(thread) = trim.inlay(across) => thread,
+                    _ => tone(&trim.colours(), 2.6 + stains - at.y as f32 * 0.12),
+                };
+                (colour, 255)
+            }
             Plate::Socket => match edge {
                 0 => (bevel(&HULL, 1.4, -1.2), 255),
                 _ => (tone(&COAL, 1.0 + stains * 0.5), 235),
