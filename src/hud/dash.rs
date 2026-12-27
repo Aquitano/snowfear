@@ -16,37 +16,33 @@ use crate::{
 const SIZE: UVec2 = UVec2::new(29, 7);
 const HALF_BAR: i32 = 9;
 
-#[derive(Component, Default, PartialEq)]
-pub struct Recovery {
-    filled: i32,
-    queued: bool,
-}
-
-impl Recovery {
-    fn draw(&self) -> Image {
-        draw(SIZE, |at| {
-            let d = (at - SIZE.as_ivec2() / 2).abs();
-            let arrow = d.x + d.y;
-            match (d.x, d.y) {
-                // The tips light up as soon as another tap will count.
-                (9.., 0..=2) if (11..=13).contains(&arrow) => {
-                    let bright = self.filled == HALF_BAR;
-                    (if bright { LAMPLIGHT[3] } else { ICE[2] }, 255)
-                }
-                (9.., _) if arrow <= 14 => (IRON[0], 230),
-                (x, 0) if x < self.filled => (if self.queued { LAMPLIGHT[2] } else { ICE[4] }, 255),
-                (0..=8, 0..=1) => (IRON[0], 215),
-                _ => (0, 0),
-            }
-        })
-    }
-}
+#[derive(Component)]
+pub struct Recovery;
 
 pub fn spawn_recovery(hud: &mut ChildSpawnerCommands, images: &mut Assets<Image>) {
-    let recovery = Recovery::default();
+    // One row per fill level, with the queued version in the second column.
+    let sheet = SIZE * UVec2::new(2, HALF_BAR as u32 + 1);
+    let image = draw(sheet, |at| {
+        let size = SIZE.as_ivec2();
+        let filled = at.y / size.y;
+        let queued = at.x >= size.x;
+        let d = (at % size - size / 2).abs();
+        let arrow = d.x + d.y;
+        match (d.x, d.y) {
+            // The tips light up as soon as another tap will count.
+            (9.., 0..=2) if (11..=13).contains(&arrow) => {
+                let bright = filled == HALF_BAR;
+                (if bright { LAMPLIGHT[3] } else { ICE[2] }, 255)
+            }
+            (9.., _) if arrow <= 14 => (IRON[0], 230),
+            (x, 0) if x < filled => (if queued { LAMPLIGHT[2] } else { ICE[4] }, 255),
+            (0..=8, 0..=1) => (IRON[0], 215),
+            _ => (0, 0),
+        }
+    });
     hud.spawn((
-        ImageNode::new(images.add(recovery.draw())),
-        recovery,
+        ImageNode::new(images.add(image)),
+        Recovery,
         Visibility::Hidden,
         placed(Node {
             left: percent(50),
@@ -64,10 +60,9 @@ pub fn show_recovery(
     run: Res<Run>,
     gaze: Res<Gaze>,
     sight: Sight,
-    mut images: ResMut<Assets<Image>>,
-    gauge: Single<(&mut Recovery, &ImageNode, &mut UiTransform, &mut Visibility)>,
+    gauge: Single<(&mut ImageNode, &mut UiTransform, &mut Visibility), With<Recovery>>,
 ) {
-    let (mut recovery, picture, mut transform, mut visibility) = gauge.into_inner();
+    let (mut picture, mut transform, mut visibility) = gauge.into_inner();
     let player = &own.player;
     let visible = player.rests > 0.0
         && player.dazed == 0.0
@@ -92,11 +87,10 @@ pub fn show_recovery(
     } else {
         ((progress * HALF_BAR as f32) as i32).min(HALF_BAR - 1)
     };
-    let next = Recovery {
-        filled,
-        queued: player.queued_dash.is_some(),
-    };
-    if recovery.set_if_neq(next) {
-        let _ = images.insert(picture.image.id(), recovery.draw());
+    let column = i32::from(player.queued_dash.is_some());
+    let start = (IVec2::new(column, filled) * SIZE.as_ivec2()).as_vec2();
+    let frame = Rect::from_corners(start, start + SIZE.as_vec2());
+    if picture.rect != Some(frame) {
+        picture.rect = Some(frame);
     }
 }
