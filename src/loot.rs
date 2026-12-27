@@ -620,14 +620,18 @@ fn learn_from_it(
     if run.take_ember() {
         cues.write(by(Cue::LevelUp));
         effects.jolt(3.0);
-        let title = format!("Level {}", run.me.level);
-        let message = if can_learn {
-            "You have learnt something."
-        } else {
-            "Skills full. Levels still count toward Legacy."
-        };
-        banner.say_learnt(run.turn(), title, message);
+        say_level(run, banner, can_learn);
     }
+}
+
+pub fn say_level(run: &Run, banner: &mut Banner, can_learn: bool) {
+    let title = format!("Level {}", run.me.level);
+    let message = if can_learn {
+        "You have learnt something."
+    } else {
+        "Skills full. Levels still count toward Legacy."
+    };
+    banner.say_learnt(run.turn(), title, message);
 }
 
 /// Holding the key on the crate at the door empties the bag into the stores, one piece after

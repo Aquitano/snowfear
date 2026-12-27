@@ -359,6 +359,9 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
         },
     };
     let mut prompts: Vec<Prompt> = first.into_iter().collect();
+    if target.mouth.is_some_and(|mouth| mouth.is_a_crewmates(run)) {
+        prompts.push(Prompt::press(key, "Make something of your own"));
+    }
     if let Some(crossing) = target.crossing {
         let label = match (crossing, player.aboard) {
             (Crossing::Leap(_), true) => "Jump over",
