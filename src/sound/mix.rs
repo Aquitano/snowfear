@@ -27,6 +27,8 @@ const LURKS_EVERY: f32 = 35.0;
 /// What there is to hear, seen from the player.
 #[derive(Default)]
 pub struct Scene {
+    /// A tile to the right of the listener in the current view.
+    pub right: Vec2,
     pub paused: bool,
     /// 1 = nothing gets through: a black screen, or the run is over.
     pub asleep: f32,
@@ -75,6 +77,7 @@ struct Trail {
     tile: Vec2,
     walked: f32,
     hunting: bool,
+    present: bool,
     /// Seconds until it may make the same noise again.
     quiet: f32,
 }
@@ -114,9 +117,16 @@ fn wander(t: f32, period: f32, phase: f32) -> f32 {
     0.5 + 0.25 * turn(1.0, 1.0) + 0.15 * turn(0.387, 2.3) + 0.1 * turn(0.171, 4.1)
 }
 
-/// Where on the screen something is, for the ears.
-pub fn pan(away: Vec2) -> f32 {
-    ((away.x - away.y) / 9.0).clamp(-0.8, 0.8)
+impl Scene {
+    /// Distance sets the volume, bearing sets the balance. Ease through the middle
+    /// within a tile so passing over a source doesn't snap it to the other ear.
+    fn pan(&self, away: Vec2) -> f32 {
+        0.8 * away.dot(self.right) / away.length().max(1.0)
+    }
+
+    fn train_pan(&self) -> f32 {
+        self.pan(self.train) * 0.7
+    }
 }
 
 impl Director {
@@ -136,9 +146,13 @@ impl Director {
         self.tunnel = scene.tunnel;
     }
 
-    pub fn cue(&mut self, cue: Cue, away: Vec2, pitch: f32, speaker: &mut Speaker) {
+    pub fn cue(&mut self, scene: &Scene, cue: Cue, away: Vec2, pitch: f32, speaker: &mut Speaker) {
         let far = 0.25 + 0.75 * near(away, 24.0);
-        self.play(Sound::Cue(cue), Level::new(far, pan(away), pitch), speaker);
+        self.play(
+            Sound::Cue(cue),
+            Level::new(far, scene.pan(away), pitch),
+            speaker,
+        );
     }
 
     /// One of the versions of a sound, never quite as high as the last time.
@@ -178,12 +192,14 @@ impl Director {
         } else {
             (1.0 - scene.asleep) * if scene.warmth < 15.0 { 0.65 } else { 1.0 }
         };
+        let follow = 1.0 - (-dt / 0.18).exp();
+        // Let a turn reach the ears faster than a change in volume.
+        let turn = 1.0 - (-dt / 0.04).exp();
         for (bed, mut aim) in self.beds_for(scene) {
             aim.gain *= hush;
             let level = self.beds.entry(bed).or_insert(Level { gain: 0.0, ..aim });
-            let follow = 1.0 - (-dt / 0.18).exp();
             level.gain += (aim.gain - level.gain) * follow;
-            level.pan += (aim.pan - level.pan) * follow;
+            level.pan += (aim.pan - level.pan) * turn;
             level.rate += (aim.rate - level.rate) * follow;
             let sound = Sound::Bed(bed);
             if let Some((clip, volume)) = self.library.pick(sound, &mut self.rng) {
@@ -197,7 +213,7 @@ impl Director {
         let still = |gain| Level::new(gain, 0.0, 1.0);
         let moving = (scene.speed / TOP_SPEED).clamp(0.0, 1.0);
         let pull = moving.powf(0.7);
-        let side = pan(scene.train) * 0.7;
+        let side = scene.train_pan();
         let train = 1.0 / (1.0 + (scene.train.length() / 4.5).powi(2));
         let (rumble, wheels, steam) = if scene.aboard {
             (
@@ -234,14 +250,14 @@ impl Director {
 
         let source = |at: Option<Vec2>, gain: f32, reach: f32| {
             at.map_or(still(0.0), |away| {
-                Level::new(gain * near(away, reach), pan(away), 1.0)
+                Level::new(gain * near(away, reach), scene.pan(away), 1.0)
             })
         };
         // The hull keeps some of the other train out.
         let hull = if scene.aboard { 0.6 } else { 1.0 };
         let beside = scene.beside.map_or(still(0.0), |away| {
             let gain = 0.5 * hull / (1.0 + (away.length() / 6.0).powi(2));
-            Level::new(gain, pan(away), 1.0)
+            Level::new(gain, scene.pan(away), 1.0)
         });
         let hunter = scene
             .strangers
@@ -305,13 +321,17 @@ impl Director {
                 let rate = self.about(rate, 0.02);
                 self.play(
                     Sound::Joint(room),
-                    Level::new(gain, pan(scene.train) * 0.7, rate),
+                    Level::new(gain, scene.train_pan(), rate),
                     speaker,
                 );
             }
         }
 
-        let jolt = Level::new(if scene.aboard { 0.8 } else { 0.4 } * awake, 0.0, 1.0);
+        let jolt = Level::new(
+            if scene.aboard { 0.8 } else { 0.4 } * awake,
+            scene.train_pan(),
+            1.0,
+        );
         if scene.speed == 0.0 && (0.001..2.0).contains(&self.speed) {
             self.play(Sound::Halt, jolt, speaker);
         }
@@ -338,7 +358,13 @@ impl Director {
         if let Some(fire) = scene.fire {
             let close = near(fire, 7.0);
             let most = 0.4 * close * awake;
-            self.by_chance(dt * close / 0.7, Sound::Ember, most, pan(fire), speaker);
+            self.by_chance(
+                dt * close / 0.7,
+                Sound::Ember,
+                most,
+                scene.pan(fire),
+                speaker,
+            );
         }
     }
 
@@ -408,14 +434,14 @@ impl Director {
 
     fn follow_strangers(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
         let mut trails = std::mem::take(&mut self.trails);
-        trails.retain(|who, _| scene.strangers.iter().any(|walker| walker.who == *who));
         for walker in &scene.strangers {
             let close = near(walker.away, HEARING);
-            let side = pan(walker.away);
+            let side = scene.pan(walker.away);
             let trail = trails.entry(walker.who).or_insert(Trail {
                 tile: walker.tile,
                 ..default()
             });
+            trail.present = true;
             trail.walked += trail.tile.distance(walker.tile).min(0.5);
             trail.tile = walker.tile;
             trail.quiet = (trail.quiet - dt).max(0.0);
@@ -444,6 +470,8 @@ impl Director {
             }
             trail.hunting = walker.hunting;
         }
+        // Keep only walkers heard this frame, then clear the mark for the next one.
+        trails.retain(|_, trail| std::mem::take(&mut trail.present));
         self.trails = trails;
     }
 
@@ -466,7 +494,7 @@ impl Director {
             let gain = (0.3 + 0.5 * near(away, LURKS_WITHIN)) * (1.0 - scene.asleep);
             self.play(
                 Sound::StrangerLurks,
-                Level::new(gain, pan(away), 1.0),
+                Level::new(gain, scene.pan(away), 1.0),
                 speaker,
             );
             self.until_lurk = self.about(LURKS_EVERY, 0.4);
@@ -476,5 +504,55 @@ impl Director {
     /// The same again, but never exactly.
     fn about(&mut self, value: f32, spread: f32) -> f32 {
         value * (1.0 + spread * (self.rng.f32() * 2.0 - 1.0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{eyes::Eyes, sound::right_of_picture};
+    use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI};
+
+    #[test]
+    fn a_flare_moves_between_ears_as_the_camera_turns() {
+        let director = Director::default();
+        let flare = |eyes, yaw| {
+            let camera = Transform::from_rotation(Quat::from_euler(EulerRot::YXZ, yaw, -0.5, 0.0));
+            let scene = Scene {
+                right: right_of_picture(eyes, &camera),
+                flare: Some(3.0 * Vec2::X),
+                ..default()
+            };
+            director
+                .beds_for(&scene)
+                .into_iter()
+                .find(|(bed, _)| *bed == Bed::Flare)
+                .unwrap()
+                .1
+        };
+        let right = flare(Eyes::Own, 0.0);
+        let ahead = flare(Eyes::Own, -FRAC_PI_2);
+        let left = flare(Eyes::Own, -PI);
+        assert!(right.pan > 0.7 && left.pan < -0.7);
+        assert!(ahead.pan.abs() < 0.001);
+        assert_eq!(left.gain, right.gain);
+        let overhead = flare(Eyes::Above, -PI);
+        assert!((overhead.pan - flare(Eyes::Own, FRAC_PI_4).pan).abs() < 0.001);
+    }
+
+    #[test]
+    fn close_sounds_follow_the_flat_picture_and_cross_the_middle_smoothly() {
+        let scene = Scene {
+            right: right_of_picture(Eyes::Above, &Transform::IDENTITY),
+            ..default()
+        };
+        for away in [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {
+            assert_eq!(scene.pan(away).signum(), project(away, 0.0).x.signum());
+            assert!(scene.pan(away).abs() > 0.5);
+            assert_eq!(scene.pan(away), scene.pan(away * 8.0));
+        }
+        assert_eq!(scene.pan(Vec2::ONE), 0.0);
+        assert_eq!(scene.pan(Vec2::ZERO), 0.0);
+        assert!(scene.pan(Vec2::X * 0.01).abs() < 0.01);
     }
 }
