@@ -143,37 +143,25 @@ impl Achievement {
     pub fn facts(self) -> (&'static str, &'static str, &'static str) {
         match self {
             Achievement::Trophy => ("trophy", "Big game", "Beat a boss"),
-            Achievement::Three => ("three", "Three heads", "Beat three bosses in one round"),
+            Achievement::Three => ("three", "Three heads", "Three bosses in one round"),
             Achievement::TwoLands => (
                 "lands",
                 "Well travelled",
-                "Beat bosses in two lands in one round",
+                "Bosses in two lands in one round",
             ),
-            Achievement::City => (
-                "city",
-                "Clean streets",
-                "Beat the city boss without being hit",
+            Achievement::City => ("city", "Clean streets", "City boss without being hit"),
+            Achievement::Ice => ("ice", "Sure footing", "Ice boss without being hit"),
+            Achievement::Institute => ("institute", "Sterile", "Institute boss without being hit"),
+            Achievement::Quiet => ("quiet", "Not a sound", "Reach a boss without a shot"),
+            Achievement::Bar => ("bar", "By hand", "A boss by hand, without a shot"),
+            Achievement::Freezing => ("freezing", "Cold blood", "A boss with your warmth under 25"),
+            Achievement::Chain => ("chain", "Short circuit", "One arc through four bodies"),
+            Achievement::Banked => (
+                "banked",
+                "Round the corner",
+                "A hit with a blade off a wall",
             ),
-            Achievement::Ice => (
-                "ice",
-                "Sure footing",
-                "Beat the ice desert boss without being hit",
-            ),
-            Achievement::Institute => (
-                "institute",
-                "Sterile",
-                "Beat the institute boss without being hit",
-            ),
-            Achievement::Quiet => ("quiet", "Not a sound", "Reach a boss without firing a shot"),
-            Achievement::Bar => ("bar", "By hand", "Beat a boss without a shot at its stop"),
-            Achievement::Freezing => (
-                "freezing",
-                "Cold blood",
-                "Beat a boss with a quarter of your warmth",
-            ),
-            Achievement::Chain => ("chain", "Short circuit", "Send one arc through four bodies"),
-            Achievement::Banked => ("banked", "Round the corner", "Hit with a blade off a wall"),
-            Achievement::All => ("all", "Nothing left out there", "Beat all eight bosses"),
+            Achievement::All => ("all", "Nothing left out there", "All eight bosses"),
         }
     }
 
@@ -228,6 +216,20 @@ impl Wear {
             BossKind::Skyline => "Neon coat",
             BossKind::Crevasse => "Glacier coat",
             BossKind::Vault => "Quarantine coat",
+        }
+    }
+
+    /// Where the boss is that has it, short enough for the page.
+    pub fn lair(self) -> &'static str {
+        match self.0 {
+            BossKind::Foundry => "Foundry",
+            BossKind::Sawmill => "Sawmill",
+            BossKind::Observatory => "Observatory",
+            BossKind::Breakwater => "Breakwater",
+            BossKind::Flooded => "Flooded",
+            BossKind::Skyline => "Skyline",
+            BossKind::Crevasse => "Crevasse",
+            BossKind::Vault => "Vault",
         }
     }
 
