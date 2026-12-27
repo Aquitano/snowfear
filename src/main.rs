@@ -202,6 +202,7 @@ fn lay_out_frames(app: &mut App) {
             (
                 hud::point_out,
                 hud::show_landing,
+                hud::dash::show_recovery,
                 hud::friend::point_to_the_friends,
                 hud::show_gains,
                 hud::hits::show_strokes,
