@@ -2026,11 +2026,13 @@ fn a_friend_can_fill_a_crewmates_bench_job() {
         run.scrap = 2;
         run.on_turn_of(0, |run| run.lay_out(Recipe::Flares));
     });
+    let before = [0, 1].map(|who| pair.run(0).person(who).unwrap().flares);
     pair.work(1, bench, FLOOR, 1.0);
+    pair.wait(0.8);
     for who in 0..2 {
         let run = pair.run(who);
-        assert_eq!(run.person(0).unwrap().flares, 3);
-        assert_eq!(run.person(1).unwrap().flares, 0);
+        assert_eq!(run.person(0).unwrap().flares, before[0] + 3);
+        assert_eq!(run.person(1).unwrap().flares, before[1]);
         assert!(run.person(0).unwrap().job(Kind::Workbench).is_none());
         assert_eq!((run.wood, run.scrap), (0, 0));
     }
