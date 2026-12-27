@@ -1594,7 +1594,7 @@ fn fill(
     let prize = |run: &Run| match stop {
         Stop::Pit => (!run.has_made(Recipe::PitLamp)).then_some(Loot::Made(Recipe::PitLamp)),
         Stop::Flooded if run.blueprint_offer.is_none() => {
-            Some(Loot::Blueprints(Recipe::Scattergun, Recipe::Hot))
+            Some(Loot::Blueprints(Recipe::Longarm, Recipe::Hot))
         }
         _ => finds_only_there(run, stop).map(Loot::Find),
     };
@@ -1628,7 +1628,9 @@ fn fill(
         RichKind::Locker | RichKind::Chest => {
             let mut yields = vec![Loot::Scrap, small(&mut run.rng)];
             let is_kept = matches!(symbol, b'K' | b'P');
-            if is_kept || run.rng.f32() < FIND_IN_A_LOCKER {
+            if let Some((first, second)) = facility_blueprints(stop, symbol) {
+                yields.push(Loot::Blueprints(first, second));
+            } else if is_kept || run.rng.f32() < FIND_IN_A_LOCKER {
                 yields.extend(finds.pop().map(Loot::Find));
             }
             (2.0, yields)
@@ -1642,6 +1644,18 @@ fn finds_only_there(run: &Run, stop: Stop) -> Option<Kind> {
         .into_iter()
         .filter(|kind| kind.only_at() == Some(stop))
         .find(|kind| !run.has_found(*kind))
+}
+
+/// Each hand-drawn facility hides one shared choice in its marked locker. The pairs make the
+/// branches worth revisiting for different crews without teaching the same armoury recipe again.
+fn facility_blueprints(stop: Stop, symbol: u8) -> Option<(Recipe, Recipe)> {
+    match (stop, symbol) {
+        (Stop::Foundry, b'K') => Some((Recipe::Longarm, Recipe::Hot)),
+        (Stop::Sawmill, b'K') => Some((Recipe::Drum, Recipe::Spike)),
+        (Stop::Observatory, b'K') => Some((Recipe::Organ, Recipe::Barrel)),
+        (Stop::Breakwater, b'P') => Some((Recipe::Scattergun, Recipe::Hot)),
+        _ => None,
+    }
 }
 
 /// What it lies in there.
@@ -1793,6 +1807,23 @@ pub fn spawn_stop(
         Nudge(30.0),
         art.sprite(Look::Platform),
     ));
+    if stop == Stop::Flooded {
+        for cell in ice_of(stop) {
+            let (mut sprite, anchor) = art.sprite(Look::IceHole);
+            sprite.custom_size = Some(Vec2::splat(17.0));
+            sprite.color = Color::srgb(0.28, 0.52, 0.72);
+            commands.spawn((
+                AtStop,
+                spots::FloodWater,
+                shifted(cell.as_vec2() + 0.5, 0.0),
+                Layer::Ground,
+                Nudge(31.1),
+                sprite,
+                anchor,
+                Visibility::Hidden,
+            ));
+        }
+    }
     // Concrete blocks mark where the platform continues past the end of the walkable snow.
     let rear = (map.rows.len() as i32 + 2..PLATFORM_LENGTH)
         .step_by(5)
@@ -1958,7 +1989,7 @@ pub fn spawn_stop(
                     // A branch boss should survive the first burst and give its map rule time to
                     // matter. The ordinary creature remains the visual language, just with a longer
                     // fight.
-                    boss.set_boss_health(Stranger::most_health(breed) * 2.0);
+                    boss.set_boss_health(Stranger::most_health(breed) * 4.0);
                     spawn_stranger(commands, art, tile + Vec2::Y * offset, 0.0, boss).insert((
                         AtStop,
                         BossRule {
@@ -2408,5 +2439,22 @@ mod tests {
                 .expect("optional branch locker");
             assert!(ground.way(door, locker, false).is_some(), "{stop:?} locker");
         }
+    }
+
+    #[test]
+    fn every_optional_facility_has_a_blueprint_cache() {
+        for (stop, symbol) in [
+            (Stop::Foundry, b'K'),
+            (Stop::Sawmill, b'K'),
+            (Stop::Observatory, b'K'),
+            (Stop::Breakwater, b'P'),
+        ] {
+            assert!(
+                Map::of(stop).cells().any(|(_, found)| found == symbol),
+                "{stop:?} has no marked blueprint cache"
+            );
+            assert!(facility_blueprints(stop, symbol).is_some(), "{stop:?}");
+        }
+        assert!(facility_blueprints(Stop::Flooded, b'K').is_none());
     }
 }

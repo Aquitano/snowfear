@@ -82,12 +82,16 @@ pub fn turn_page(
         && *screen.get() != Screen::Over;
     match backdrop {
         Some(backdrop) if !is_open => commands.entity(*backdrop).despawn(),
-        None if is_open => spawn_pages(&mut commands, &font, images.add(line::blank())),
+        None if is_open => {
+            let map = (menu.kind == Some(MenuKind::Routes)).then(|| images.add(line::blank()));
+            spawn_pages(&mut commands, &font, map);
+        }
         _ => {}
     }
 }
 
-fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
+fn spawn_pages(commands: &mut Commands, font: &Font, map: Option<Handle<Image>>) {
+    let has_map = map.is_some();
     let sheet = Node {
         max_width: percent(98),
         padding: UiRect::all(px(11)),
@@ -99,15 +103,17 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
                 .with_child((Line::Title, ink(font, "", INK)));
             head.spawn((Line::Note, lettering(font, "", 1.0, DIM)));
         });
-        page.spawn((
-            LineMap,
-            ImageNode::new(map),
-            Node {
-                margin: UiRect::vertical(px(3)),
-                align_self: AlignSelf::Center,
-                ..default()
-            },
-        ));
+        if let Some(map) = map {
+            page.spawn((
+                LineMap,
+                ImageNode::new(map),
+                Node {
+                    margin: UiRect::vertical(px(3)),
+                    align_self: AlignSelf::Center,
+                    ..default()
+                },
+            ));
+        }
         spawn_table(page, font);
         page.spawn((
             Line::Hint,
@@ -120,10 +126,12 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
             },
         ));
         page.spawn(apart(8.0)).with_children(|hints| {
-            hints.spawn(row(3.0)).with_children(|pick| {
-                cap(pick, font, LEFT);
-                pick.spawn(lettering(font, "go there", 1.0, DIM));
-            });
+            if has_map {
+                hints.spawn(row(3.0)).with_children(|pick| {
+                    cap(pick, font, LEFT);
+                    pick.spawn(lettering(font, "go there", 1.0, DIM));
+                });
+            }
             choice(hints, font, "ESC", "back", DIM);
         });
     });

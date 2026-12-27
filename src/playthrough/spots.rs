@@ -268,6 +268,91 @@ fn a_quiet_works_stop_has_one_sound_hunter() {
     assert!(found[0].1.is_asleep());
 }
 
+/// Out of the way of the hunter in the yard, but where it would see somebody.
+const QUIET_CORNER: Vec2 = Vec2::new(17.5, 13.5);
+
+impl Game {
+    /// In the yard with nobody but the hunter, which sleeps in the shed.
+    fn alone_with_the_hunter() -> (Self, Entity) {
+        let mut game = Self::at_a_new_stop(Stop::Yard);
+        let world = game.0.world_mut();
+        let mut others = world.query_filtered::<Entity, (With<Stranger>, Without<SoundHunter>)>();
+        for other in others.iter(world).collect::<Vec<_>>() {
+            world.despawn(other);
+        }
+        let mut hunters = world.query_filtered::<Entity, With<SoundHunter>>();
+        let hunter = hunters.single(world).unwrap();
+        game.put(QUIET_CORNER, 0.0, false);
+        game.frame();
+        (game, hunter)
+    }
+
+    /// Dashes there and slips away, and returns where it was loud last.
+    fn dash_at(&mut self, at: Vec2) -> Vec2 {
+        self.put(at, 0.0, false);
+        self.tap(KeyCode::Space);
+        self.wait_until(1.0, |game| !game.player().is_dashing());
+        let loud = self.place();
+        self.put(QUIET_CORNER, 0.0, false);
+        loud
+    }
+
+    fn is_asleep(&self, who: Entity) -> bool {
+        self.0.world().get::<Stranger>(who).unwrap().is_asleep()
+    }
+
+    fn tile_of(&self, who: Entity) -> Vec2 {
+        self.0.world().get::<Pos>(who).unwrap().tile
+    }
+}
+
+#[test]
+fn the_sound_hunter_goes_from_noise_to_noise_until_it_is_quiet() {
+    let (mut game, hunter) = Game::alone_with_the_hunter();
+    for at in [Vec2::new(11.5, 8.5), Vec2::new(16.5, 5.5)] {
+        let loud = game.dash_at(at);
+        game.wait_until(4.0, |game| game.tile_of(hunter).distance(loud) < 2.7);
+        // Somebody stands in plain sight, and it still only listens.
+        for _ in 0..20 {
+            game.wait(0.1);
+            let there = game.tile_of(hunter);
+            assert!(there.distance(loud) < 2.7, "{there} left {loud}");
+            assert!(!game.is_asleep(hunter));
+        }
+    }
+    game.wait_until(8.0, |game| game.is_asleep(hunter));
+    let bed = game.tile_of(hunter);
+    game.wait(5.0);
+    assert!(game.is_asleep(hunter) && game.tile_of(hunter) == bed);
+    // It is no safer than before.
+    game.dash_at(bed - Vec2::X * 2.0);
+    assert!(!game.is_asleep(hunter));
+}
+
+#[test]
+fn whoever_hits_the_sound_hunter_from_afar_is_hunted() {
+    let (mut game, hunter) = Game::alone_with_the_hunter();
+    let world = game.0.world_mut();
+    let mut other = world.get_mut::<Stranger>(hunter).unwrap();
+    other.hurt(1.0, Vec2::X, false, Some(0));
+    game.wait_until(6.0, |game| {
+        game.tile_of(hunter).distance(QUIET_CORNER) < 3.0
+    });
+}
+
+#[test]
+fn a_listening_sound_hunter_still_joins_those_who_go_for_the_train() {
+    let (mut game, hunter) = Game::alone_with_the_hunter();
+    let loud = game.dash_at(Vec2::new(11.5, 8.5));
+    game.wait_until(4.0, |game| game.tile_of(hunter).distance(loud) < 2.7);
+    game.put(Vec2::new(2.0, 2.4), FLOOR, true);
+    let world = game.0.world_mut();
+    world.get_mut::<Stranger>(hunter).unwrap().come_in();
+    game.wait_until(12.0, |game| {
+        game.0.world().get::<Stranger>(hunter).unwrap().aboard
+    });
+}
+
 #[test]
 fn passengers_sleep_until_somebody_makes_noise() {
     let mut game = Game::at_a_new_stop(Stop::Express);

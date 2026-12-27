@@ -1,6 +1,11 @@
 //! What single stops have that no other has, and what one can do with it.
 
-use bevy::{math::ops, platform::collections::HashMap, prelude::*, sprite::Anchor};
+use bevy::{
+    math::ops,
+    platform::collections::{HashMap, HashSet},
+    prelude::*,
+    sprite::Anchor,
+};
 
 use crate::{
     arms::Bullet,
@@ -25,7 +30,7 @@ use crate::{
     stops::{AtStop, Stop},
     strangers::{Breed, Stranger},
     traces::breathe_out,
-    train::{Kind, side_door},
+    train::{DOOR_Y, Kind, side_door},
     view::Glow,
     visitors::Near,
 };
@@ -39,6 +44,56 @@ pub struct Floodlight;
 
 #[derive(Component)]
 pub struct FloodControl;
+
+/// A visible patch of the flooded station's lower concourse. Its visibility follows the shared
+/// pump state, while the map's collision state keeps the route honest.
+#[derive(Component)]
+pub struct FloodWater;
+
+fn sync_flood_collision(ground: &mut Ground, cells: &HashSet<IVec2>, level: u8) {
+    if level == 1 {
+        ground.outside_blocked.extend(cells.iter().copied());
+        ground.ice.extend(cells.iter().copied());
+    } else {
+        for cell in cells {
+            ground.outside_blocked.remove(cell);
+            ground.ice.remove(cell);
+        }
+    }
+}
+
+fn sync_flooded(
+    ground: &Ground,
+    players: &mut Query<(&mut Player, &mut Pos)>,
+    water: &mut Query<&mut Visibility, With<FloodWater>>,
+    cells: &HashSet<IVec2>,
+    old_level: u8,
+    level: u8,
+) {
+    for mut visibility in &mut *water {
+        *visibility = if level == 1 {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+    if old_level != 0 || level != 1 {
+        return;
+    }
+    // Rising water must never leave a player standing in a closed tile. The first path step from
+    // the flooded tile is always a dry point toward the train door.
+    let door = Vec2::new(4.7, DOOR_Y);
+    for (mut player, mut at) in &mut *players {
+        if player.aboard || !cells.contains(&at.tile.floor().as_ivec2()) {
+            continue;
+        }
+        if let Some(next) = ground.next_step(at.tile, door, false) {
+            at.tile = next;
+            player.on_ice = 0.0;
+            player.dazed = player.dazed.max(0.35);
+        }
+    }
+}
 
 const SWITCH_SECONDS: f32 = 0.9;
 const FLOODS_BURN: f32 = 42.0;
@@ -88,9 +143,11 @@ pub fn throw_the_switch(
     };
     mains.0 = FLOODS_BURN;
     if flood_control.is_some() {
+        run.flooded.active = true;
         run.flooded.powered = !run.flooded.powered;
-        run.flooded.level = if run.flooded.powered { 0 } else { 1 };
-        run.flooded.timer = 12.0;
+        // Let the shared cycle apply the transition so the visible water and player evacuation
+        // happen in the same deterministic place on every computer.
+        run.flooded.timer = 0.0;
         say.write(Say::new(if run.flooded.powered {
             "Power rerouted. The water is falling."
         } else {
@@ -162,40 +219,57 @@ pub fn flood_cycle(
     time: Res<Time>,
     mut ground: ResMut<Ground>,
     mut run: ResMut<Run>,
+    mut players: Query<(&mut Player, &mut Pos)>,
+    mut water: Query<&mut Visibility, With<FloodWater>>,
     mut say: MessageWriter<Say>,
 ) {
     if ground.stop != Some(Stop::Flooded) {
         run.flooded = FloodedState::default();
         return;
     }
+    let old_level = run.flooded.level;
     if !run.flooded.active {
         run.flooded.active = true;
-        run.flooded.powered = true;
-        run.flooded.level = 0;
+        // The first thing the crew sees is the problem. The dry lane is earned by throwing the
+        // pump switch, so the interaction teaches itself instead of reversing the route rule.
+        run.flooded.powered = false;
+        run.flooded.level = 1;
         run.flooded.timer = 12.0;
     }
     let cells = crate::stops::ice_of(Stop::Flooded);
-    if run.flooded.level == 1 {
-        ground.outside_blocked.extend(cells.iter().copied());
-        ground.ice.extend(cells.iter().copied());
-    } else {
-        for cell in &cells {
-            ground.outside_blocked.remove(cell);
-            ground.ice.remove(cell);
-        }
-    }
+    sync_flood_collision(&mut ground, &cells, run.flooded.level);
+    sync_flooded(
+        &ground,
+        &mut players,
+        &mut water,
+        &cells,
+        old_level,
+        run.flooded.level,
+    );
     run.flooded.timer -= time.delta_secs();
     if run.flooded.timer > 0.0 {
         return;
     }
     run.flooded.timer = 12.0;
     // Power keeps the station pumped out. Without it, the tide rises again.
+    let old_level = run.flooded.level;
     run.flooded.level = if run.flooded.powered { 0 } else { 1 };
-    say.write(Say::new(if run.flooded.level == 0 {
-        "The water drops. A new platform appears."
-    } else {
-        "The tide rises. The lower route disappears."
-    }));
+    if run.flooded.level != old_level {
+        sync_flood_collision(&mut ground, &cells, run.flooded.level);
+        sync_flooded(
+            &ground,
+            &mut players,
+            &mut water,
+            &cells,
+            old_level,
+            run.flooded.level,
+        );
+        say.write(Say::new(if run.flooded.level == 0 {
+            "The water drops. A new platform appears."
+        } else {
+            "The tide rises. The lower route disappears."
+        }));
+    }
 }
 
 /// A tile of ice that has carried too much.
@@ -220,7 +294,9 @@ const HOLE_CLOSES_AFTER: f32 = 18.0;
 const WATER_TAKES: f32 = 24.0;
 const SINKS: usize = 3;
 const BRUTE_STRAINS: f32 = 1.3;
-const BRUTE_DROWNS: f32 = 20.0;
+// The Breakwater brute should pay for standing on a broken floe, then keep fighting so the crew
+// can finish the encounter instead of winning from one environmental tick.
+const BRUTE_DROWNS: f32 = 8.0;
 
 /// What the ice feels of somebody, counted in things.
 fn load(bag: usize, on_ice: f32) -> f32 {
@@ -764,7 +840,9 @@ pub fn open_the_glass(
     }
 }
 
-/// A sleeper that follows the sound that woke it instead of waiting for the crowd.
+/// A sleeper that goes by its ears. It runs to the last noise it has heard, takes whoever is right
+/// beside its way, and listens there. When it hears nothing more it goes back to sleep on the spot, and
+/// the next noise wakes it again. Whoever hits it is hunted by sight, until something else is loud.
 ///
 /// Quiet works stops use one of these to make noise a real stealth tradeoff. It uses the
 /// ordinary crawler body and movement, so it remains readable beside the existing enemies.
@@ -782,13 +860,15 @@ pub fn warmth_behind_glass(run: &Run, ground: &Ground, tile: Vec2) -> Option<f32
     (is_inside && sun > 0.0).then_some(SUN_WARMS * sun)
 }
 
-/// Sleeps in a seat until there has been too much noise.
+/// Sleeps in a seat until there has been too much noise. A hunter keeps this while it is awake.
 #[derive(Component, Default)]
 pub struct Sleeper {
-    /// At 1 it wakes.
+    /// At 1 it wakes, and a hunter at `HUNTER_WAKES`.
     unrest: f32,
     /// Seconds until it next stirs.
     stirs_in: f32,
+    /// Where a hunter that is awake was one step ago.
+    was_at: Option<Vec2>,
 }
 
 /// How far a noise goes, in tiles, and what is left of it at the end.
@@ -799,6 +879,12 @@ const DASH_IS: f32 = 1.2;
 const SETTLES: f32 = 0.16;
 /// From here on one sees that it does not sleep well.
 const STIRS_FROM: f32 = 0.4;
+const HUNTER_WAKES: f32 = 0.6;
+/// The unrest of a hunter that has just heard something. From there it takes about 6 seconds until it
+/// sleeps again.
+const WIDE_AWAKE: f32 = 1.4;
+/// Seconds for which it keeps a noise in mind, more than any way and the listening take.
+const REMEMBERS: f32 = 30.0;
 
 /// Whoever walks and works slowly gets through the whole train. Blows one after the other, a dash or
 /// a shot wake those who are near, one after the other.
@@ -819,9 +905,11 @@ pub fn sleep_lightly(
         &Pos,
     )>,
     mut has_warned: Local<bool>,
+    mut has_explained: Local<bool>,
 ) {
     if sleepers.is_empty() {
         *has_warned = false;
+        *has_explained = false;
         return;
     }
     let dt = time.delta_secs().min(0.05);
@@ -835,41 +923,74 @@ pub fn sleep_lightly(
         .iter()
         .filter(|(player, _)| player.is_dashing() && !player.aboard);
     noises.extend(dashing.map(|(_, at)| (at.tile, DASH_IS * dt / 0.2)));
-    noises.sort_by(|(a, _), (b, _)| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
+    // By how loud they are as well, since a gun with several bullets makes them all in one place.
+    noises.sort_by(|(a, one), (b, other)| {
+        let by_place = a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y));
+        by_place.then(one.total_cmp(other))
+    });
     for (entity, mut sleeper, mut other, hunter, at) in &mut sleepers {
-        if !other.is_asleep() {
+        let is_hunter = hunter.is_some();
+        let is_awake = !other.is_asleep();
+        // Called right here for no time at all, it forgets the noise it was after.
+        let nothing = at.tile + other.facing;
+        if is_awake && (!is_hunter || other.is_a_visitor()) {
+            if is_hunter {
+                // Or it would listen instead of going for the train with the others.
+                other.call_to(nothing, 0.0);
+            }
             commands.entity(entity).remove::<Sleeper>();
             continue;
         }
-        let heard: f32 = noises
+        let heard: Vec<(Vec2, f32)> = noises
             .iter()
-            .map(|(from, noise)| (noise, from.distance(at.tile) / NOISE_REACHES))
-            .filter(|(_, share)| *share < 1.0)
-            .map(|(noise, share)| noise * (1.0 - 0.7 * share))
-            .sum();
-        let loudest = noises
+            .map(|(from, noise)| (*from, noise, from.distance(at.tile) / NOISE_REACHES))
+            .filter(|(.., share)| *share < 1.0)
+            .map(|(from, noise, share)| (from, noise * (1.0 - 0.7 * share)))
+            .collect();
+        let loudest = heard
             .iter()
             .max_by(|(_, a), (_, b)| a.total_cmp(b))
             .map(|(from, _)| *from);
-        sleeper.unrest = (sleeper.unrest + heard - SETTLES * dt).max(0.0);
-        let wake_at = if hunter.is_some() { 0.6 } else { 1.0 };
-        if sleeper.unrest >= wake_at {
-            if hunter.is_some() {
-                if let Some(from) = loudest {
-                    other.call_to(from, 4.0);
-                } else {
-                    other.rouse();
-                }
-            } else {
-                other.rouse();
+        if is_awake {
+            if let Some(from) = loudest {
+                other.call_to(from, REMEMBERS);
             }
-            commands.entity(entity).insert(Trembles(0.3));
-            cues.write(Cue::Grabbed.at(at.tile));
-            continue;
+            // It only settles while it stands. Whatever else makes it run keeps it awake, like a blow,
+            // a whistle or a flare.
+            let is_running = sleeper.was_at.replace(at.tile) != Some(at.tile);
+            if is_running || loudest.is_some() {
+                sleeper.unrest = WIDE_AWAKE;
+            } else {
+                sleeper.unrest -= SETTLES * dt;
+            }
+            if sleeper.unrest <= STIRS_FROM {
+                sleeper.was_at = None;
+                other.call_to(nothing, 0.0);
+                *other = std::mem::take(&mut *other).asleep();
+                continue;
+            }
+        } else {
+            let heard: f32 = heard.iter().map(|(_, noise)| noise).sum();
+            sleeper.unrest = (sleeper.unrest + heard - SETTLES * dt).max(0.0);
+            let wakes_at = if is_hunter { HUNTER_WAKES } else { 1.0 };
+            if sleeper.unrest >= wakes_at {
+                match loudest.filter(|_| is_hunter) {
+                    Some(from) => other.call_to(from, REMEMBERS),
+                    None => other.rouse(),
+                }
+                commands.entity(entity).insert(Trembles(0.3));
+                cues.write(Cue::Grabbed.at(at.tile));
+                if is_hunter && !std::mem::replace(&mut *has_explained, true) {
+                    *has_warned = true;
+                    say.write(Say::new("It goes where the noise is. Walk away quietly."));
+                }
+                continue;
+            }
         }
         sleeper.stirs_in -= dt;
         if sleeper.unrest > STIRS_FROM && sleeper.stirs_in <= 0.0 {
-            sleeper.stirs_in = 1.3 - sleeper.unrest;
+            // A hunter that listens breathes slower and slower until it sleeps.
+            sleeper.stirs_in = (1.3 - sleeper.unrest).max(0.3);
             commands.entity(entity).insert(Trembles(0.2));
             breathe_out(&mut commands, &art, *at, other.facing, Side::Snow.layer());
             if !std::mem::replace(&mut *has_warned, true) {
@@ -986,6 +1107,14 @@ mod tests {
         app.update();
 
         let ice = crate::stops::ice_of(Stop::Flooded);
+        assert_eq!(app.world().resource::<Run>().flooded.level, 1);
+        assert!(!app.world().resource::<Run>().flooded.powered);
+        assert!(ice.iter().all(|cell| {
+            app.world()
+                .resource::<Ground>()
+                .outside_blocked
+                .contains(cell)
+        }));
         {
             let mut run = app.world_mut().resource_mut::<Run>();
             run.flooded.powered = false;
@@ -1013,5 +1142,40 @@ mod tests {
             ice.iter()
                 .all(|cell| !world.resource::<Ground>().outside_blocked.contains(cell))
         );
+    }
+
+    #[test]
+    fn rising_water_moves_a_player_to_the_dry_route() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Say>()
+            .insert_resource(Ground {
+                stop: Some(Stop::Flooded),
+                ..default()
+            })
+            .insert_resource(Run::new(1, Legacy::default()))
+            .add_systems(Update, flood_cycle);
+        let cell = crate::stops::ice_of(Stop::Flooded)
+            .into_iter()
+            .next()
+            .expect("flooded station has water tiles");
+        app.world_mut().spawn((
+            Player {
+                aboard: false,
+                ..default()
+            },
+            Pos::at(cell.as_vec2() + 0.5, 0.0),
+        ));
+        {
+            let mut run = app.world_mut().resource_mut::<Run>();
+            run.flooded.active = true;
+            run.flooded.powered = false;
+            run.flooded.level = 0;
+            run.flooded.timer = 0.0;
+        }
+        app.update();
+        let mut players = app.world_mut().query::<(&Player, &Pos)>();
+        let (_, at) = players.single(app.world()).unwrap();
+        assert_ne!(at.tile.floor().as_ivec2(), cell);
     }
 }

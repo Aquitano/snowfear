@@ -136,6 +136,8 @@ The route table offers places nobody has been to in this round as long as there 
 | Camp 12 | A watchtower whose lamp still turns | They stand in rows and look at the tower. Its light goes round the yard in 40 s, 8 tiles from the tower, and is at the platform 5 s after arrival. Nobody stays in it: the rows open in front of it and close behind. So one walks along with it | The searchlight, in the hut on the other side of the yard, which the light passes |
 | Pit 4 | A gallery into a hill, dark at noon too | A fire basket takes one coal out of the bag and burns for 50 s. It gives light and 5 warmth a second within 2.5 tiles. The first one burns on arrival, for 60 s. The coal lies behind the third | Four heaps at the face, and the pit lamp in a chest |
 
+Each stop where shots, blows and dashes draw visitors has one crawler that hunts by ear. It sleeps until there is noise within 9 tiles: a shot, a dash close by, or a few quick blows against a heap. Then it runs to the noise and from there to each new one, and only goes for whoever is within 2.4 tiles of it. Where the last noise was it stands and breathes, slower and slower, and after 6 s without another it sleeps again on that spot. So one is loud somewhere else first, or walks away without a dash and waits. Whoever hits it is hunted by sight until the next noise. Test that one can lead it away from a heap, and that standing 3 tiles from it in silence is safe.
+
 ### What lies at one stop only
 
 | Thing | Where | What it does |

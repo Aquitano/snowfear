@@ -672,7 +672,12 @@ pub fn use_menu(
         cues.write(by(Cue::MenuMove));
     }
     let is_a_row = |row: &usize| *row < rows.len();
-    let by_digit = digit.filter(|_| !is_pack && !is_craft).filter(is_a_row);
+    let by_digit = digit
+        .filter(|_| !is_pack && !is_craft)
+        // Facility drawings are an automatically opened page. Give the player one readable beat
+        // before a digit can commit the crew to a blueprint.
+        .filter(|_| kind != MenuKind::Blueprints || menu.age >= TIME_TO_LOOK)
+        .filter(is_a_row);
     if let Some(row) = by_digit {
         menu.cursor = row;
     }
