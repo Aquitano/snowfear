@@ -1154,6 +1154,110 @@ fn two_computers_with_different_trophies_stay_in_the_same_world() {
 }
 
 #[test]
+fn clicking_the_skin_keycap_sends_a_guest_turn_without_taking_a_menu_row() {
+    use crate::hud::pointer::{Presses, point_at_page, read_pointer};
+    use bevy::{math::DVec2, window::PrimaryWindow};
+
+    let mut pair = Group::meet(4, 0, 4, [SMOOTH; 2].map(computer));
+    with_lists(&mut pair);
+    let guest = &mut pair.computers[1];
+    guest
+        .add_message::<CursorMoved>()
+        .add_systems(PreUpdate, read_pointer)
+        .add_systems(Update, point_at_page.before(crate::party::keep_in_touch));
+    let mut window = Window::default();
+    window.set_physical_cursor_position(Some(DVec2::splat(4.0)));
+    guest.world_mut().spawn((window, PrimaryWindow));
+    pair.wait(0.5);
+    let before = pair.run(0).skins();
+    let world = pair.computers[1].world_mut();
+    // No layout pass in a headless game. Put the D cap under the pointer.
+    let mut keys = world.query::<(&Presses, &mut ComputedNode)>();
+    let (_, mut cap) = keys
+        .iter_mut(world)
+        .find(|(key, _)| key.0 == Some(KeyCode::KeyD))
+        .unwrap();
+    cap.size = Vec2::splat(16.0);
+    world
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    pair.wait(0.3);
+    let after = pair.run(0).skins();
+    assert_ne!(after[1], before[1]);
+    assert_eq!(after[0], before[0]);
+    assert_eq!(pair.run(1).skins(), after);
+    assert_eq!(pair.page(1), Some(MenuKind::Title));
+    assert!(pair.party(1).news().is_empty());
+}
+
+#[test]
+fn lobby_skins_follow_each_player_through_new_arrivals_and_departure() {
+    let mut group = Group::apart(5, [SMOOTH; SEATS].map(computer).into());
+    with_lists(&mut group);
+    // Exercise the actual cutouts on the host. The guests use the usual blank test pictures.
+    group.computers[0]
+        .init_resource::<Assets<Image>>()
+        .init_resource::<crate::relief::Footprints>();
+    group.join(1, 2, way_for(5));
+    group.wait(0.5);
+    let before = group.run(0).skins();
+    group.tap(1, KeyCode::ArrowLeft);
+    let guest = group.run(0).skins()[1];
+    assert_ne!(guest, before[1]);
+    assert_eq!(group.run(0).skins()[0], before[0]);
+    group.tap(0, KeyCode::KeyD);
+    let chosen = group.run(0).skins();
+    assert_ne!(chosen[0], before[0]);
+    assert_eq!(chosen[1], guest);
+    assert_eq!(group.run(1).skins(), chosen);
+
+    group.join(2, 2, way_for(5));
+    group.join(3, 2, way_for(5));
+    group.wait(0.5);
+    let full = group.run(0).skins();
+    assert_eq!(full[..2], chosen[..2]);
+    assert!(full.iter().all(Option::is_some));
+    group.click_as(2, 1);
+    assert_eq!(group.page(2), Some(MenuKind::Together));
+    group.keys(2).press(KeyCode::KeyA);
+    group.keys(3).press(KeyCode::ArrowRight);
+    group.wait(0.4);
+    group.release_everything();
+    let ready = group.run(0).skins();
+    assert_eq!(ready[..2], chosen[..2]);
+    assert_ne!(ready[2], full[2]);
+    assert_ne!(ready[3], full[3]);
+    for (index, skin) in ready.iter().enumerate() {
+        assert!(!ready[..index].contains(skin));
+        assert_ne!(*skin, Some(group.run(0).driver));
+        sees(
+            &mut group,
+            index,
+            &format!("Your skin    {}", skin.unwrap().name()),
+        );
+    }
+    group.on_all(|world| {
+        assert_eq!(world.resource::<Run>().skins(), ready);
+        let mut players = world.query::<(&Player, &crate::body::Stance, &Sprite)>();
+        for (player, stance, sprite) in players.iter(world) {
+            assert_eq!(Some(stance.skin), ready[player.who]);
+            assert_eq!(sprite.image, world.resource::<Art>().image(stance.look()));
+        }
+    });
+    group.tap(0, KeyCode::Enter);
+    group.wait(0.5);
+    assert_eq!(group.screen(), Screen::Playing);
+    group.tap(1, KeyCode::KeyD);
+    group.on_all(|world| assert_eq!(world.resource::<Run>().skins(), ready));
+    let sums = group
+        .computers
+        .iter_mut()
+        .map(|app| add_up(app.world_mut()))
+        .collect::<Vec<_>>();
+    assert!(sums.iter().all(|sum| *sum == sums[0]));
+}
+
+#[test]
 fn a_round_begins_with_as_many_as_there_are() {
     for players in 2..=SEATS {
         let mut group = among(players);
@@ -2007,7 +2111,12 @@ fn with_lists(pair: &mut Group) {
     for app in &mut pair.computers {
         app.init_resource::<Assets<Font>>().add_systems(
             Update,
-            crate::hud::lists::show_lists.after(crate::steps::run_steps),
+            (
+                crate::hud::lists::show_lists,
+                crate::hud::friend::show_places,
+            )
+                .chain()
+                .after(crate::steps::run_steps),
         );
         app.world_mut()
             .run_system_once(crate::hud::load_font)

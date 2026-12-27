@@ -147,7 +147,9 @@ fn is_for_pages(presses: &Presses) -> bool {
     matches!(
         presses.0,
         Some(
-            KeyCode::KeyE
+            KeyCode::KeyA
+                | KeyCode::KeyD
+                | KeyCode::KeyE
                 | KeyCode::KeyQ
                 | KeyCode::Tab
                 | KeyCode::Escape

@@ -24,7 +24,7 @@ use crate::{
     steps::PER_SECOND,
     strangers::Stranger,
     trophies::Wear,
-    wardrobe::Skin,
+    wardrobe::{Skin, Wardrobe},
 };
 
 /// Steps from one comparison of the worlds to the next.
@@ -712,10 +712,15 @@ pub fn keep_in_touch(world: &mut World) {
 }
 
 /// Everybody begins anew in the same world, whatever they have done before.
-pub fn begin(world: &mut World, start: Start) {
+pub fn begin(world: &mut World, mut start: Start) {
+    // Read at the shared step where the new crew enters. Keys may have arrived since the invitation.
+    if world.resource::<Party>().session.is_some() {
+        start.skins = world.resource::<Run>().skins();
+    }
     let legacy = world.resource::<Run>().legacy;
     let mut party = world.resource_mut::<Party>();
     let start = party.enter(start, legacy);
+    world.insert_resource(Wardrobe::keeping(start.skins));
     let alone = crate::begin_anew(world, start.seed, start.legacy);
     world.resource_mut::<Party>().alone.get_or_insert(alone);
 }
@@ -841,6 +846,7 @@ impl Party {
                     .map(|it| it.progress)
                     .unwrap_or_default()
             }),
+            skins: [None; SEATS],
             you: 0,
             // Everybody inside knows that already.
             legacy: Legacy::default(),

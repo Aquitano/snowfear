@@ -23,6 +23,7 @@ use crate::{
     legacy::{Legacy, Progress},
     run::SEATS,
     update::{self, Version},
+    wardrobe::Skin,
 };
 
 /// The only port the host opens, and only inside the tunnel.
@@ -401,7 +402,7 @@ async fn read(from: &mut (impl AsyncReadExt + Unpin)) -> Result<Note> {
     decode(kind, rest)
 }
 
-const LONGEST_NOTE: usize = 12 + Legacy::LENGTH + (SEATS - 1) * Progress::LENGTH;
+const LONGEST_NOTE: usize = 12 + SEATS + Legacy::LENGTH + (SEATS - 1) * Progress::LENGTH;
 
 /// How many bytes come after the one that says what kind of note it is.
 fn length(kind: u8) -> Result<usize> {
@@ -440,6 +441,11 @@ fn encode(note: Note) -> Vec<u8> {
             let mut bytes = vec![5, start.session];
             bytes.extend(start.seed.to_le_bytes());
             bytes.extend([small(start.delay as usize), seats, small(start.you)]);
+            bytes.extend(
+                start
+                    .skins
+                    .map(|skin| skin.map_or(u8::MAX, |skin| skin as u8)),
+            );
             bytes.extend(start.legacy.pack());
             for guest in start.guests {
                 bytes.extend(guest.pack());
@@ -510,6 +516,7 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
             let [session] = take(bytes)?;
             let seed = u64::from_le_bytes(take(bytes)?);
             let [delay, seats, you] = take(bytes)?;
+            let skins = take::<SEATS>(bytes)?.map(|id| Skin::ALL.get(usize::from(id)).copied());
             let legacy = Legacy::unpack(take(bytes)?);
             let mut guests = [Progress::default(); SEATS - 1];
             for guest in &mut guests {
@@ -521,6 +528,7 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
                 seed,
                 delay: u32::from(delay),
                 seats: std::array::from_fn(|who| seats >> who & 1 == 1),
+                skins,
                 you: seat(you)?,
                 legacy,
                 guests,
@@ -570,7 +578,7 @@ mod tests {
     use tokio::io::DuplexStream;
 
     use super::*;
-    use crate::{arms::Gun, wardrobe::Skin};
+    use crate::arms::Gun;
 
     fn start(you: usize) -> Note {
         Note::Start(Start {
@@ -583,6 +591,7 @@ mod tests {
                 bytes[0] = i as u8;
                 Progress::unpack(&bytes).unwrap()
             }),
+            skins: [Some(Skin::Lineman), None, Some(Skin::Drifter), None],
             you,
             legacy: Legacy {
                 rounds: 4,

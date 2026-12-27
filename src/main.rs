@@ -394,6 +394,11 @@ fn lay_out_steps(app: &mut App) {
             Step,
             (
                 choices.run_if(not(in_state(Screen::Over))),
+                art::draw_crew.run_if(
+                    in_state(Screen::Title)
+                        .and_then(resource_exists::<Assets<Image>>)
+                        .and_then(art::needs_crew),
+                ),
                 start_run.run_if(in_state(Screen::Title)),
                 back_to_title.run_if(in_state(Screen::Over)),
             )
@@ -571,7 +576,6 @@ fn begin_anew(world: &mut World, seed: u64, legacy: Legacy) -> (Legacy, bool) {
     let has_seen_it = std::mem::replace(&mut opening.seen, false);
     // Somebody may have been in the middle of it.
     opening.stop();
-    world.insert_resource(Wardrobe::default());
     world.insert_resource(Others::default());
     world.insert_resource(Controls::default());
     world.insert_resource(loot::Chance::default());

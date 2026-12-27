@@ -300,6 +300,10 @@ fn spawn_list(
             GlobalZIndex(1),
         ))
         .with_children(|room| {
+            // Keep all four portraits and their controls beside the menu, even on short screens.
+            if matches!(kind, MenuKind::Title | MenuKind::Together) {
+                spawn_places(room, font);
+            }
             let mut page = room.spawn((
                 Plate::Page.node(),
                 Node {
@@ -413,7 +417,6 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
         MenuKind::Title | MenuKind::Call | MenuKind::Together => Vec::new(),
         _ => return,
     };
-    spawn_places(page, font);
     page.spawn(column(3.0)).with_children(|words| {
         for (line, color) in lines.iter().filter(|(line, _)| !line.is_empty()) {
             words.spawn((

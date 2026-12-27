@@ -300,6 +300,15 @@ pub fn use_choices(
         go(&mut menu, kind.behind(), &mut cues);
         return;
     }
+    // These keys travel with the other controls. All computers try the seats in the same order.
+    if turn != 0 && matches!(kind, MenuKind::Title | MenuKind::Together) && run.players() > 1 {
+        let changed = run.cycle_skin(turn, &crate::art::figures::people());
+        cues.write(by(if changed {
+            Cue::MenuMove
+        } else {
+            Cue::MenuRefuse
+        }));
+    }
     let under_mouse = mouse.row.filter(|row| *row < choices.len());
     let step = if kind == MenuKind::Legacy && turn != 0 {
         turn * choices.len().div_ceil(2) as i32
