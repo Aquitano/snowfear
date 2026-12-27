@@ -136,7 +136,9 @@ impl Scene<'_> {
 impl Director {
     pub fn step(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
         self.clock += dt;
-        self.gust = (2.2 * wander(self.clock, 9.5, 0.4) - 0.6).clamp(0.0, 1.0);
+        if scene.storm > 0.0 {
+            self.gust = (2.2 * wander(self.clock, 9.5, 0.4) - 0.6).clamp(0.0, 1.0);
+        }
         self.hold_beds(scene, dt, speaker);
         if !scene.paused {
             self.roll(scene, speaker);
@@ -161,27 +163,20 @@ impl Director {
     }
 
     /// One of the versions of a sound, never quite as high as the last time.
-    fn play(&mut self, sound: Sound, level: Level, speaker: &mut Speaker) {
+    fn play(&mut self, sound: Sound, mut level: Level, speaker: &mut Speaker) {
         let Some((clip, volume)) = self.library.pick(sound, &mut self.rng) else {
             error_once!("There is no recording for {sound:?}");
             return;
         };
         // A scale only sounds like one if its notes are exact.
-        let rate = match sound {
+        level.rate = match sound {
             Sound::Cue(
                 Cue::Part(_) | Cue::Built | Cue::Bagged(_) | Cue::Stowed(_) | Cue::Emptied,
             ) => level.rate,
             _ => self.about(level.rate, 0.03),
         };
-        let gain = level.gain * volume * self.gains[sound.dial() as usize];
-        speaker.play(
-            clip,
-            Level {
-                gain,
-                rate,
-                ..level
-            },
-        );
+        level.gain = level.gain * volume * self.gains[sound.dial() as usize];
+        speaker.play(clip, level);
     }
 
     fn hold_beds(&mut self, scene: &Scene, dt: f32, speaker: &mut Speaker) {
@@ -453,7 +448,7 @@ impl Director {
 
     fn stranger_level(&self, scene: &Scene, walker: &Walker, mut gain: f32, rate: f32) -> Level {
         // The first two tiles are always audible. Only exposed listeners hear the gust.
-        if !scene.aboard && !scene.sheltered {
+        if scene.storm > 0.0 && !scene.aboard && !scene.sheltered {
             let distant = ((walker.away.length() - 2.0) / 4.0).clamp(0.0, 1.0);
             let wind = scene.storm * self.gust * self.gains[Dial::Weather as usize].min(1.0);
             gain *= 1.0 - 0.78 * distant * wind;

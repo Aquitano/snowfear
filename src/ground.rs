@@ -247,7 +247,9 @@ impl Ground {
 
     /// Whether nothing stands between two places.
     pub fn is_clear(&self, from: Vec2, to: Vec2) -> bool {
-        self.wall_between(from, to).is_none()
+        // Sight and sound only need one obstruction. Check nearby cover before the train.
+        self.meets_cover(from, to, None).is_none()
+            && !self.hull().any(|block| meets(from, to, block).is_some())
     }
 
     /// Whether a wall stands between a place outside and a thing. The thing itself is no wall, and
