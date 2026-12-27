@@ -55,6 +55,7 @@ pub enum Try {
     Window,
     FireOut,
     Night,
+    ChangeLight,
     Cold,
     Fall,
     /// One step further into the station.
@@ -92,6 +93,7 @@ impl Try {
             Try::Window => "The wind opens a window",
             Try::FireOut => "The fire goes out",
             Try::Night => "Night falls",
+            Try::ChangeLight => "Change the light",
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
             Try::Deeper => "Further into the Nuclear facility",
@@ -162,6 +164,7 @@ pub struct Tries {
     pub wants_fire: bool,
     /// Only a visit started with the number keys can jump between landmarks.
     pub touring: bool,
+    light: usize,
     landing: Option<Stop>,
     foes: usize,
 }
@@ -187,7 +190,30 @@ pub fn destination(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
     .map(|(_, stop)| stop)
 }
 
-/// A short approach in daylight, no cards and no progress written to disk.
+// Noon, the last orange sun, a clear night and a cold dawn.
+const LIGHTS: [f32; 4] = [12., 15.9, 22., 7.7];
+
+/// Repeated presses explore the other stops in this land, in route order.
+fn next_in_land(first: Stop, journey: Journey) -> Stop {
+    if let Journey::Docked(here) = journey
+        && here.land() == first.land()
+        && first != Stop::Station
+        && districts::name(here).is_some()
+    {
+        let stops = Stop::ALL;
+        let mut around = stops
+            .into_iter()
+            .cycle()
+            .skip_while(|stop| *stop != here)
+            .skip(1);
+        return around
+            .find(|stop| stop.land() == first.land() && districts::name(*stop).is_some())
+            .unwrap_or(first);
+    }
+    first
+}
+
+/// A short approach, no cards and no progress written to disk.
 pub fn visit(run: &mut Run, stop: Stop) {
     run.tries.is_used = true;
     run.tries.is_unhurt = true;
@@ -196,7 +222,7 @@ pub fn visit(run: &mut Run, stop: Stop) {
     // Nothing from an unfinished extraction should follow a test jump,
     // especially a carried case or the facility's alarm.
     run.station = default();
-    run.hour = 12.;
+    run.hour = LIGHTS[run.tries.light];
     run.me.lessons = 0;
     run.me.rounds = 160;
     for recipe in [Recipe::Scattergun, Recipe::Longarm] {
@@ -233,13 +259,17 @@ pub fn take_key(
         .kind
         .is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
     let is_free = is_free && !opening.is_on() && !party.is_together();
+    if is_free && menu.kind.is_none() && run.tries.touring && keys.just_pressed(KeyCode::KeyN) {
+        tries.write(Try::ChangeLight);
+        return;
+    }
     if is_free
         && menu.kind.is_none()
         && run.tries.touring
         && let Some(stop) = destination(&keys)
         && (stop != Stop::Station || run.journey != Journey::Docked(stop))
     {
-        tries.write(Try::Tour(stop));
+        tries.write(Try::Tour(next_in_land(stop, run.journey)));
         return;
     }
     // A repeatable walk through the plant in a solo test build. The same actions
@@ -538,6 +568,10 @@ pub fn try_out(
                 say.write(Say::new("Something is aboard. Look around."));
             }
             Try::FireOut => run.fire.fuel = 0.0,
+            Try::ChangeLight => {
+                run.tries.light = (run.tries.light + 1) % LIGHTS.len();
+                run.hour = LIGHTS[run.tries.light];
+            }
             Try::Night => run.hour += (22.0 - run.hour).rem_euclid(24.0),
             Try::Deeper => match run.skip_ahead(&mut ground) {
                 Some(tile) => {
@@ -551,6 +585,33 @@ pub fn try_out(
             },
             Try::Cold => run.me.warmth = run.max_warmth() * 0.12,
             Try::Fall => run.fall(Ending::Killed),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_number_visits_its_whole_land_once_before_repeating() {
+        for first in Stop::ALL
+            .into_iter()
+            .filter(|s| districts::name(*s).is_some())
+        {
+            let count = Stop::ALL
+                .into_iter()
+                .filter(|s| s.land() == first.land() && districts::name(*s).is_some())
+                .count();
+            let mut here = first;
+            let mut seen = Vec::new();
+            for _ in 0..count {
+                assert!(!seen.contains(&here));
+                seen.push(here);
+                here = next_in_land(first, Journey::Docked(here));
+                assert_eq!(here.land(), first.land());
+            }
+            assert_eq!(here, first);
         }
     }
 }

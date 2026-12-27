@@ -94,6 +94,7 @@ pub enum Look {
     CarShell(Compartment),
     CarLip,
     LastCarLip,
+    BoardingSteps,
     Bulkhead,
     BulkheadWindow,
     /// How far it stands open, 0 to 2.
@@ -248,6 +249,7 @@ pub enum Look {
     },
     CoolingPump(bool),
     Monument(Land),
+    Planet(u8),
     Outpost(Land),
     Activator(Land),
     Battery,
@@ -669,6 +671,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Workbench, workbench()),
         (Look::CarLip, car_lip(true)),
         (Look::LastCarLip, car_lip(false)),
+        (Look::BoardingSteps, boarding_steps()),
         (Look::Bulkhead, bulkhead(false)),
         (Look::BulkheadWindow, bulkhead(true)),
         (Look::Shutter(0), shutter(0)),

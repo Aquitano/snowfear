@@ -511,6 +511,7 @@ fn lay_out_steps(app: &mut App) {
                     station::show,
                     station::run_machines,
                     expedition::indicators,
+                    expedition::lights::show,
                     bosses::signals::show,
                 )
                     .chain(),

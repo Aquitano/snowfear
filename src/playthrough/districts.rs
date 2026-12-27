@@ -258,3 +258,18 @@ fn a_hit_interrupts_the_mender_and_its_repair_cycle() {
         );
     }
 }
+
+#[test]
+fn the_survey_light_follows_you_to_the_next_stop() {
+    let mut game = visit(KeyCode::Digit6, Stop::Village);
+    game.tap(KeyCode::KeyN);
+    assert!((15.8..16.2).contains(&game.run().hour));
+    game.tap(KeyCode::KeyN);
+    assert!((22. ..22.3).contains(&game.run().hour));
+    game.tap(KeyCode::Digit8);
+    game.get_to(Stop::Parking, 6.);
+    assert!((22. ..22.4).contains(&game.run().hour));
+    game.tap(KeyCode::KeyN);
+    game.tap(KeyCode::KeyN);
+    assert!((12. ..12.3).contains(&game.run().hour));
+}

@@ -92,7 +92,12 @@ pub fn look_up(stop: Stop, at: Vec2) -> Vec2 {
     };
     let delta = square - at;
     let near = ((14. - delta.length()) / 7.).clamp(0., 1.);
-    let rise = if stop.land() == Land::City { 75. } else { 58. };
+    let rise = match stop.land() {
+        Land::City => 75.,
+        Land::Woods | Land::Works => 73.,
+        Land::Ice | Land::Institute => 63.,
+        Land::Waste => 50.,
+    };
     let above = (rise - (delta.x + delta.y) * 2.8).clamp(0., 88.);
     crate::iso::unproject(Vec2::new((delta.x - delta.y) * 4., above) * near, 0.)
 }

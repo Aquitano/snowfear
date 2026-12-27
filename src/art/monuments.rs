@@ -4,6 +4,8 @@
 
 use std::f32::consts::TAU;
 
+use bevy::prelude::{Vec2, Vec3};
+
 use super::{
     Land, Look,
     palette::*,
@@ -52,6 +54,19 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         models.push((Look::Monument(land), large));
         models.push((Look::Outpost(land), small));
         models.push((Look::Activator(land), controls(land)));
+    }
+    for (index, colour) in [AZURE, JADE, FLARE].into_iter().enumerate() {
+        let r = [5.0, 7.0, 4.0][index];
+        let planet = Model::new()
+            .ellipsoid([0., 0., 0.], [r; 3], textured(colour, Texture::Glowing))
+            .cylinder(
+                [0., 0., -0.8],
+                2,
+                r + if index == 1 { 3. } else { 0.3 },
+                1.6,
+                COPPER,
+            );
+        models.push((Look::Planet(index as u8), planet));
     }
     models.extend([
         (Look::Bollard, bollard()),
@@ -187,7 +202,7 @@ fn sapworks() -> Model {
         .grimy(0.65)
         .snowed(0.36);
     let rime = plain(SNOW).snowed(0.8);
-    let leaves = textured(GREEN, Texture::Flaking(TEAL)).snowed(0.82);
+    let leaves = textured(NEEDLES, Texture::Flaking(TEAL)).snowed(0.57);
     let sap = textured(JADE, Texture::Glowing);
     let mut m = Model::new()
         .shadow([0., 0.], [59., 53.])
@@ -219,13 +234,15 @@ fn sapworks() -> Model {
             .capsule([knot[0], knot[1], 26.], [end[0], end[1], 10.], 2.7, rime)
             .ellipsoid(end, [10., 10., 5.], rime);
     }
-    // A cut limb, a fork, three little fans of needles and icicles under them.
+    // The highest bough is wind-shorn. The others have low, uneven skirts
+    // of needled branchlets, with snow catching on the outer ends.
+    let mut winter = fastrand::Rng::with_seed(8245);
     for (x, y, z, tip) in [
         (-52., 9., 123., 148.),
-        (-29., -31., 135., 177.),
+        (-29., -31., 135., 168.),
         (5., -42., 111., 123.),
         (30., -19., 126., 161.),
-        (4., -4., 149., 183.),
+        (4., -4., 149., 178.),
         (-6., 36., 110., 137.),
     ] {
         let mid = [x, y, z];
@@ -240,10 +257,27 @@ fn sapworks() -> Model {
                 bark,
             )
             .capsule([x, y, z + 6.], [end[0], end[1], tip + 4.], 2.7, rime);
-        for (u, v, k) in [(0., 0., 0.), (10., -5., 6.), (-9., 4., -3.)] {
-            m = m
-                .ellipsoid([end[0] + u, end[1] + v, tip + k], [16., 10., 6.], leaves)
-                .ellipsoid([end[0] + u, end[1] + v, tip + k + 4.], [14., 9., 4.], rime);
+        let centre = Vec3::from_array(end);
+        let point = centre + Vec3::new(1.5, 2., 12.);
+        m = m.capsule(centre, point, 1.65, bark);
+        for layer in 0..3 {
+            let from = centre.lerp(point, layer as f32 * 0.43);
+            let reach = 25. - layer as f32 * 5.;
+            for arm in 0..7 {
+                let angle = (arm as f32 + 0.4 * layer as f32 + winter.f32() * 0.3) * TAU / 7.;
+                let length = reach * (0.7 + 0.6 * winter.f32());
+                let way = Vec2::from_angle(angle);
+                let to = from + (way * length).extend(-length * (0.35 + 0.25 * winter.f32()));
+                let lift = Vec3::Z * 1.6;
+                m = m.capsule(from, to, 2.8, leaves);
+                for s in [-1., 1.] {
+                    let twig = from.lerp(to, 0.76) + (way.perp() * s * 4.7).extend(-3.);
+                    m = m.capsule(from.lerp(to, 0.43), twig, 1.95, leaves);
+                }
+                if winter.f32() < 0.77 {
+                    m = m.capsule(from.lerp(to, 0.2) + lift, to + lift, 2.24, rime);
+                }
+            }
         }
         for (u, length) in [(1., 9.), (5., 6.), (-3., 14.)] {
             m = m.turned(
@@ -294,6 +328,15 @@ fn sapworks() -> Model {
             2.7,
             COPPER,
         );
+    }
+    // Ladder with a missing bottom rung and a hose reaching back to the roots.
+    for y in [13., 24.] {
+        m = m.capsule([46., y, 4.], [42., y, 73.], 1.25, FRAME);
+    }
+    for i in 0..8 {
+        let x = 45. - i as f32 * 0.4;
+        let z = 12. + i as f32 * 7.;
+        m = m.capsule([x, 13., z], [x, 24., z], 1.14, EDGE);
     }
     for (x, y) in [(4., 32.), (31., 6.)] {
         m = m
@@ -645,6 +688,23 @@ fn crystals() -> Model {
     m
 }
 
+/// Shared by the brass rails and the travelling planets, in model pixels.
+pub fn orbit(track: usize, angle: f32) -> [f32; 3] {
+    let (r, tilt, turn) = [
+        (61., 1.39_f32, 2.24_f32),
+        (54., 0.26, -0.6),
+        (43., -0.98, 0.47),
+    ][track];
+    let (st, ct) = tilt.sin_cos();
+    let (sa, ca) = turn.sin_cos();
+    let (v, u) = angle.sin_cos();
+    [
+        (ca * u - sa * v * ct) * r,
+        (sa * u + ca * v * ct) * r,
+        100. + v * st * r,
+    ]
+}
+
 fn orrery() -> Model {
     let sun = textured(VIOLET, Texture::Glowing);
     let mut m = Model::new()
@@ -670,21 +730,8 @@ fn orrery() -> Model {
         .ellipsoid([0., 0., 172.], [5., 5., 5.], LIGHT);
     // Inclined meridian, equator and ecliptic. Orbs are located exactly on
     // their tracks, even when the observatory is seen from below.
-    for (ring, r, tilt, turn) in [
-        (0, 61., 1.39_f32, 2.24_f32),
-        (1, 54., 0.26, -0.6),
-        (2, 43., -0.98, 0.47),
-    ] {
-        let (st, ct) = tilt.sin_cos();
-        let (sa, ca) = turn.sin_cos();
-        let at = |i| {
-            let [u, v] = circle(i, 32);
-            [
-                (ca * u - sa * v * ct) * r,
-                (sa * u + ca * v * ct) * r,
-                100. + v * st * r,
-            ]
-        };
+    for ring in 0..3 {
+        let at = |i| orbit(ring, TAU * i as f32 / 32.);
         for i in 0..32 {
             let metal = if i % 8 == 0 {
                 LIGHT
@@ -695,9 +742,7 @@ fn orrery() -> Model {
             };
             m = m.capsule(at(i), at(i + 1), if ring == 0 { 2.8 } else { 1.8 }, metal);
         }
-        m = m
-            .ellipsoid(at(5 + 11 * ring), [6., 6., 6.], SLATE)
-            .ellipsoid(at(21 + 11 * ring), [4., 4., 4.], sun);
+        m = m.ellipsoid(at(5 + 11 * ring), [2.8; 3], LIGHT);
     }
     for i in 0..8 {
         let [x, y] = circle(i, 8);

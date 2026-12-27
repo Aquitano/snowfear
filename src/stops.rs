@@ -1285,13 +1285,18 @@ fn moved(area: Rect, by: Vec2) -> Rect {
     Rect::from_corners(area.min + by, area.max + by)
 }
 
+/// A large structure stays solid when a loose item or a distant sentry crosses
+/// its silhouette. Only the crew need to see through the whole building.
+#[derive(Component)]
+pub struct Landmark;
+
 pub fn see_through(
     time: Res<Time>,
     players: Query<&Pos, With<Player>>,
     strangers: Query<(&Stranger, &Pos)>,
     loot: Query<&Pos, With<Drop>>,
     // Glass opens by a rule of its own.
-    mut things: Query<(&Pos, &Hides, &mut Sprite), Without<spots::Glazing>>,
+    mut things: Query<(&Pos, &Hides, &mut Sprite, Has<Landmark>), Without<spots::Glazing>>,
 ) {
     const BODY: Rect = Rect {
         min: Vec2::new(-6.0, 6.0),
@@ -1303,6 +1308,7 @@ pub fn see_through(
     };
     // Whoever still lies in wait must not be given away.
     let shown = strangers.iter().filter(|(other, _)| other.shows_itself());
+    let crew = players.iter().len();
     let people = players.iter().chain(shown.map(|(_, at)| at));
     let bodies: Vec<(f32, Rect)> = people
         .map(|at| (at, BODY))
@@ -1314,10 +1320,11 @@ pub fn see_through(
             )
         })
         .collect();
-    for (pos, hides, mut sprite) in &mut things {
+    for (pos, hides, mut sprite, landmark) in &mut things {
         let place = project(pos.tile, pos.height);
         let area = moved(hides.0, place);
-        let covers = bodies.iter().any(|(depth, body)| {
+        let relevant = if landmark { &bodies[..crew] } else { &bodies };
+        let covers = relevant.iter().any(|(depth, body)| {
             pos.tile.element_sum() > depth + 0.3 && !area.intersect(*body).is_empty()
         });
         let goal = if covers { 0.38 } else { 1.0 };
@@ -1544,11 +1551,14 @@ pub fn paint_platform(seen: Seen) -> (Image, Vec2) {
         let stains = raster::clouds(x / 14.0, y / 14.0);
         let snow = raster::clouds(x / 22.0 + 40.0, y / 22.0);
         let along = MAP_CORNER.y as f32 + y / 16.0;
-        let step = (along - side_door(along).y).abs() < DOOR_HALF && x < 21.0;
+        let across = (along - side_door(along).y).abs();
+        let step = across < DOOR_HALF && x < 21.;
+        let chevron = across < 0.65 && (22. ..=25.).contains(&(x - across * 8.));
         let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
         let crack = (raster::clouds(x / 30.0, y / 30.0 + 9.0) - 0.5).abs() < 0.006;
         let level = 1.1 + stains * 1.5 + grit * 0.25;
         Some(match () {
+            _ if chevron && grit > 0.09 => tone(&OCHRE, level + 1.6),
             _ if step && (x + y).rem_euclid(8.0) < 4.0 && grit > 0.12 => tone(&OCHRE, level + 1.4),
             _ if snow > 0.6 - (x / 32.0).powi(3) * 0.12 => tone(&SNOW, 0.7 + snow * 2.2),
             _ if seam || crack => tone(&STONE, 0.6),
@@ -2236,6 +2246,10 @@ pub fn spawn_stop(
                     Look::Outpost(land)
                 };
                 let entity = put(look);
+                if spire {
+                    commands.entity(entity).insert(Landmark);
+                    crate::expedition::lights::install(commands, art, land, shifted(tile, 0.));
+                }
                 let (radius, lift) = if spire { (210., 66.) } else { (92., 35.) };
                 commands.entity(entity).insert((
                     Soft,
@@ -2657,7 +2671,7 @@ mod tests {
     use crate::{ground::Ground, legacy::Legacy, train::DOOR_Y};
 
     /// Whether a crate as high as a person turns see-through for what lies or stands right behind it.
-    fn is_seen_through(behind: impl Bundle) -> bool {
+    fn is_seen_through(behind: impl Bundle, landmark: bool) -> bool {
         let mut world = World::new();
         let mut time = Time::<()>::default();
         time.advance_by(std::time::Duration::from_secs(1));
@@ -2665,6 +2679,9 @@ mod tests {
         let place = Pos::at(Vec2::splat(10.0), 0.0);
         let area = Rect::new(-16.0, 0.0, 16.0, 50.0);
         let front = world.spawn((place, Hides(area), Sprite::default())).id();
+        if landmark {
+            world.entity_mut(front).insert(Landmark);
+        }
         world.spawn((behind, Pos::at(Vec2::splat(9.5), 0.0)));
         world.run_system_once(see_through).unwrap();
         world.get::<Sprite>(front).unwrap().color.alpha() < 1.0
@@ -2673,8 +2690,9 @@ mod tests {
     #[test]
     fn what_hides_somebody_does_not_give_away_who_lies_in_wait() {
         let walker = || new_stranger(Breed::Walker, false);
-        assert!(is_seen_through(walker().hunt_at_once()));
-        assert!(!is_seen_through(walker().wait()));
+        assert!(is_seen_through(walker().hunt_at_once(), false));
+        assert!(!is_seen_through(walker().hunt_at_once(), true));
+        assert!(!is_seen_through(walker().wait(), false));
     }
 
     #[test]

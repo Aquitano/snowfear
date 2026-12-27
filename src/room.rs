@@ -57,6 +57,8 @@ pub enum When {
         lit: bool,
         open: bool,
     },
+    /// Unfolded, with their own lamps, while the platform is alongside.
+    Boarding,
     /// The same without asking for the lamps.
     FromOutside,
     /// The player is inside the train.
@@ -202,6 +204,24 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         crate::InRun,
         Action::Board,
         Pos::new(TRAIN_WIDTH + 0.3, start + DOOR_Y, FLOOR),
+    ));
+    commands.spawn((
+        crate::InRun,
+        Shown::new(car, When::Boarding),
+        Pos::new(TRAIN_WIDTH, start + DOOR_Y, 0.),
+        Layer::Train,
+        Nudge(8.),
+        art.sprite(Look::BoardingSteps),
+    ));
+    commands.spawn((
+        crate::InRun,
+        Shown::new(car, When::Boarding),
+        Pos::new(TRAIN_WIDTH + 0.93, start + DOOR_Y, 0.),
+        Visibility::default(),
+        Soft,
+        Glow::new(Vec3::new(1., 0.65, 0.26), 75., 1.18)
+            .lifted(18.)
+            .halo(25., 0.41, 12.),
     ));
     for y in WINDOWS {
         commands.spawn((
@@ -503,6 +523,7 @@ pub fn show_parts(
             When::Hull { lit, open } => {
                 !inside && lit == run.is_lit(shown.car) && open == run.is_docked()
             }
+            When::Boarding => run.is_docked(),
             When::ClosedFromOutside { lit } => !inside && lit == run.is_lit(shown.car),
             When::FromOutside => !inside,
             When::Inside => inside,

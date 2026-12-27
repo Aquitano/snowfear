@@ -556,6 +556,29 @@ pub fn car_lip(has_rear_door: bool) -> Model {
     }
 }
 
+/// Drop-down treads. The two illuminated ends show the clear width of
+/// the opening even in a blizzard, from either side of the door.
+pub fn boarding_steps() -> Model {
+    let edge = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.55);
+    let lamp = textured(LAMPLIGHT, Texture::Glowing);
+    let half = DOOR_HALF * 16.;
+    let mut m = Model::new().shadow([12., 0.], [14., half + 2.]);
+    for step in 0..3 {
+        let x = 4. + step as f32 * 6.;
+        let z = FLOOR - step as f32 * 4.;
+        m = m.cuboid([x, -half, 0.], [x + 6., half, z], DECK).cuboid(
+            [x + 4., -half, z - 1.5],
+            [x + 6., half, z + 0.25],
+            edge,
+        );
+        for sign in [-1., 1.] {
+            let y = sign * (half - 1.7);
+            m = m.cuboid([x, y - 1.5, z], [x + 5.2, y + 1.5, z + 1.], lamp);
+        }
+    }
+    m
+}
+
 /// One tile of the wall at the front of a car.
 pub fn bulkhead(has_window: bool) -> Model {
     let height = CEILING - FLOOR;

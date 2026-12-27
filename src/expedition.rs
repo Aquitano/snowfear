@@ -3,6 +3,7 @@
 
 use bevy::{prelude::*, sprite::Anchor};
 
+pub mod lights;
 pub mod watch;
 
 use crate::{

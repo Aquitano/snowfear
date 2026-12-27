@@ -42,12 +42,13 @@ pub(super) fn install(
         match unit {
             Unit::Vessel(_) => {
                 machine.insert((
+                    crate::stops::Landmark,
                     Soft,
                     Glow::new(BLUE, 260., 0.).lifted(68.).halo(105., 0., 66.),
                 ));
             }
             Unit::ControlRods => {
-                machine.insert(Nudge(0.1));
+                machine.insert((crate::stops::Landmark, Nudge(0.1)));
             }
             Unit::FuelBay => {
                 machine.insert((
