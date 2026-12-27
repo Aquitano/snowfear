@@ -335,15 +335,28 @@ fn spawn_list(
                     8..10 => (17.0, 2.0),
                     _ => (14.0, 0.0),
                 };
-                page.spawn(column(gap)).with_children(|rows| {
-                    // The one about a newer version is the last one, but stands on top.
-                    let on_top = |it: &(usize, &Choice)| *it.1 != Choice::Update;
-                    let mut choices: Vec<_> = choices.iter().enumerate().collect();
-                    choices.sort_by_key(on_top);
-                    for (index, choice) in choices {
-                        spawn_choice(rows, font, index, *choice, height);
-                    }
-                });
+                // The long debug pages are two short columns, so every action stays on screen.
+                let mut ordered: Vec<_> = choices.iter().enumerate().collect();
+                // The one about a newer version is the last one, but stands on top.
+                ordered.sort_by_key(|it| *it.1 != Choice::Update);
+                if ordered.len() >= 11 {
+                    let column_height = ordered.len().div_ceil(2);
+                    page.spawn(apart(4.0)).with_children(|columns| {
+                        for choices in ordered.chunks(column_height) {
+                            columns.spawn(column(0.0)).with_children(|rows| {
+                                for &(index, choice) in choices {
+                                    spawn_choice(rows, font, index, *choice, height);
+                                }
+                            });
+                        }
+                    });
+                } else {
+                    page.spawn(column(gap)).with_children(|rows| {
+                        for (index, choice) in ordered {
+                            spawn_choice(rows, font, index, *choice, height);
+                        }
+                    });
+                }
                 if kind == MenuKind::Lands {
                     page.spawn(column(2.0)).with_children(|lines| {
                         for index in 0..4 {
