@@ -396,6 +396,9 @@ impl Crowd<'_, '_> {
         }
         let (act, share) = self.creatures.act_of(who, frame);
         let other = self.strangers.get(entity).ok();
+        if other.is_some_and(|other| other.is_under()) {
+            return;
+        }
         let facing = match other {
             Some(other) => yaw_of(other.facing),
             // There is only one picture of a prisoner. Here they look over to the other train.

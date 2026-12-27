@@ -8,6 +8,7 @@ mod breakwater;
 mod crevasse;
 mod flooded;
 mod foundry;
+mod moves;
 mod observatory;
 mod sawmill;
 mod skyline;

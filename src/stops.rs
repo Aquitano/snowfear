@@ -1063,10 +1063,10 @@ impl BossKind {
     pub fn title(self) -> &'static str {
         match self {
             Self::Foundry => "Foundry shooter",
-            Self::Sawmill => "Sawmill runner",
+            Self::Sawmill => "The Sawyer",
             Self::Observatory => "Observatory shooter",
-            Self::Breakwater => "Breakwater brute",
-            Self::Flooded => "Flooded station brute",
+            Self::Breakwater => "The Icebound",
+            Self::Flooded => "The Drowned",
             Self::Skyline => "The Last Tenant",
             Self::Crevasse => "The maw",
             Self::Vault => "Vault boss",
@@ -1076,10 +1076,12 @@ impl BossKind {
     pub fn clue(self) -> &'static str {
         match self {
             Self::Foundry => "Keep the yard quiet and its armour opens.",
-            Self::Sawmill => "Draw the runner through an uncut tree.",
+            Self::Sawmill => "Stand before a tree when it rushes. The saw gets stuck.",
             Self::Observatory => "A gust in the open blinds the shooter.",
-            Self::Breakwater => "Lead the brute onto thin ice.",
-            Self::Flooded => "Power the pumps and draw it into the dry lane.",
+            Self::Breakwater => "Let it stamp on the ice until it falls in.",
+            Self::Flooded => {
+                "Leave the marked water. The pumps strand it, until it gets to the switch."
+            }
             Self::Skyline => "It aims with its light. Dash out of it, or get behind a wall.",
             Self::Crevasse => {
                 "It is blind to rock. Let it come up there, or give it a flare to bite."
@@ -1129,7 +1131,6 @@ pub fn boss_breed(kind: BossKind) -> Breed {
 pub fn boss_rules(
     run: Res<Run>,
     ground: Res<Ground>,
-    trees: Query<(&Rich, &Pos)>,
     mut bosses: Query<(&mut Stranger, &Pos, &mut BossRule)>,
     mut say: MessageWriter<crate::effects::Say>,
 ) {
@@ -1143,23 +1144,17 @@ pub fn boss_rules(
                 run.visitors.sound < crate::visitors::SOUND_LIMIT * 0.5,
                 "The yard quiets. Its armour opens.",
             ),
-            BossKind::Sawmill => (
-                trees.iter().any(|(rich, tree)| {
-                    rich.kind == RichKind::Tree && tree.tile.distance(at.tile) < 2.2
-                }),
-                "The trees break its charge.",
-            ),
             BossKind::Observatory => (
                 run.observatory_gust && !ground.indoors.contains(&cell),
                 "A gust blinds it in the open.",
             ),
-            BossKind::Breakwater => (ground.ice.contains(&cell), "The ice takes its weight."),
-            BossKind::Flooded => (
-                run.flooded.powered && run.flooded.level == 0,
-                "The pumps clear a firing lane.",
-            ),
             // They have moves of their own and no armour, so there is nothing to say about it.
-            BossKind::Skyline | BossKind::Crevasse | BossKind::Vault => (true, ""),
+            BossKind::Sawmill
+            | BossKind::Breakwater
+            | BossKind::Flooded
+            | BossKind::Skyline
+            | BossKind::Crevasse
+            | BossKind::Vault => (true, ""),
         };
         // The clue removes the armour. Away from the counterplay little more than half gets through.
         boss.set_boss_resistance(if vulnerable { 1.0 } else { 0.55 });

@@ -243,7 +243,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Sawyer => Traits {
-                health: 120.0,
+                health: 300.0,
                 speed: 4.00,
                 winds: 0.50,
                 reach: 2.6,
@@ -265,7 +265,7 @@ impl Breed {
                 chest: 28.0,
             },
             Breed::Icebound => Traits {
-                health: 160.0,
+                health: 340.0,
                 speed: 1.90,
                 winds: 0.80,
                 reach: 1.6,
@@ -276,7 +276,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Drowned => Traits {
-                health: 160.0,
+                health: 320.0,
                 speed: 2.10,
                 winds: 0.70,
                 reach: 1.6,
@@ -467,7 +467,7 @@ pub struct Stranger {
     performs: f32,
     /// What one sees of that move, if it is not the sign before a blow.
     poses: Option<Act>,
-    /// Under the snow, where nobody sees or hits it.
+    /// Under the ground or the water, where nobody sees it and nothing meets it.
     is_under: bool,
     /// Keeps to the dark, where one hardly sees it.
     is_hidden: bool,
@@ -850,7 +850,7 @@ impl Stranger {
         self.poses = Some(act);
     }
 
-    /// Down into the snow, which puts out whatever burns on it.
+    /// Down into the snow or the water, which puts out whatever burns on it.
     pub fn dive(&mut self) {
         self.is_under = true;
         self.burns = 0.0;
@@ -863,6 +863,14 @@ impl Stranger {
 
     pub fn is_under(&self) -> bool {
         self.is_under
+    }
+
+    /// A step of such a move, in a straight line and along whatever is in the way.
+    pub fn go(&mut self, ground: &Ground, pos: &mut Pos, step: Vec2) {
+        let before = pos.tile;
+        pos.tile = ground.slide(before, step, self.aboard);
+        self.facing = step.normalize_or(self.facing);
+        self.stride += before.distance(pos.tile);
     }
 
     pub fn is_performing(&self) -> bool {
@@ -2035,7 +2043,8 @@ pub fn pose_strangers(
                 frame: creatures.frame(who, act, other.acts_for, other.stride),
                 direction: direction_index(other.facing),
             };
-            let color = color.with_alpha(other.solid);
+            let solid = if other.is_under { 0.0 } else { other.solid };
+            let color = color.with_alpha(solid);
             art.repaint(look, color, &mut sprite, &mut anchor);
             continue;
         }
