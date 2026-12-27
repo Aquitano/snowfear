@@ -56,6 +56,7 @@ pub enum Try {
     FireOut,
     Night,
     ChangeLight,
+    Photograph,
     Cold,
     Fall,
     /// One step further into the station.
@@ -94,6 +95,7 @@ impl Try {
             Try::FireOut => "The fire goes out",
             Try::Night => "Night falls",
             Try::ChangeLight => "Change the light",
+            Try::Photograph => "Hide the instruments",
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
             Try::Deeper => "Further into the Nuclear facility",
@@ -164,6 +166,9 @@ pub struct Tries {
     pub wants_fire: bool,
     /// Only a visit started with the number keys can jump between landmarks.
     pub touring: bool,
+    pub photograph: bool,
+    /// Until the tester leaves this spot or works the lever, the guards wait.
+    pub overview: Option<Vec2>,
     light: usize,
     landing: Option<Stop>,
     foes: usize,
@@ -218,6 +223,7 @@ pub fn visit(run: &mut Run, stop: Stop) {
     run.tries.is_used = true;
     run.tries.is_unhurt = true;
     run.tries.touring = true;
+    run.tries.overview = None;
     run.tries.landing = (stop != Stop::Station).then_some(stop);
     // Nothing from an unfinished extraction should follow a test jump,
     // especially a carried case or the facility's alarm.
@@ -259,9 +265,15 @@ pub fn take_key(
         .kind
         .is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
     let is_free = is_free && !opening.is_on() && !party.is_together();
-    if is_free && menu.kind.is_none() && run.tries.touring && keys.just_pressed(KeyCode::KeyN) {
-        tries.write(Try::ChangeLight);
-        return;
+    if is_free && menu.kind.is_none() && run.tries.touring {
+        if keys.just_pressed(KeyCode::KeyN) {
+            tries.write(Try::ChangeLight);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyO) {
+            tries.write(Try::Photograph);
+            return;
+        }
     }
     if is_free
         && menu.kind.is_none()
@@ -361,6 +373,7 @@ pub fn try_out(
             run.me.is_out = true;
             player.aboard = false;
             *pos = Pos::at(here, 0.);
+            run.tries.overview = Some(here);
         }
     }
     for wanted in tries.read() {
@@ -568,6 +581,7 @@ pub fn try_out(
                 say.write(Say::new("Something is aboard. Look around."));
             }
             Try::FireOut => run.fire.fuel = 0.0,
+            Try::Photograph => run.tries.photograph = !run.tries.photograph,
             Try::ChangeLight => {
                 run.tries.light = (run.tries.light + 1) % LIGHTS.len();
                 run.hour = LIGHTS[run.tries.light];

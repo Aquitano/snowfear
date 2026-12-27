@@ -273,3 +273,20 @@ fn the_survey_light_follows_you_to_the_next_stop() {
     game.tap(KeyCode::KeyN);
     assert!((12. ..12.3).contains(&game.run().hour));
 }
+
+#[test]
+fn the_numbered_tour_waits_for_a_first_step_and_can_hide_the_hud() {
+    let mut game = Game::begin(KeyCode::Digit8);
+    game.get_to(Stop::Parking, 6.);
+    game.wait(1.);
+    assert!(game.run().tries.overview.is_some());
+    assert!(guard(&mut game).is_none());
+    game.tap(KeyCode::KeyO);
+    assert!(game.run().tries.photograph);
+    game.tap(KeyCode::KeyO);
+    assert!(!game.run().tries.photograph);
+    game.tap(KeyCode::KeyE);
+    game.wait(0.1);
+    assert!(game.run().tries.overview.is_none());
+    assert!(guard(&mut game).is_some());
+}

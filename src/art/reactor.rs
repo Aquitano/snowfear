@@ -17,10 +17,13 @@ pub enum Unit {
     FuelBay,
     Dome,
     Plunger,
+    Gantry(bool),
+    Hoist,
+    Footlight(u8),
 }
 
 impl Unit {
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 14] = [
         Self::Vessel(true),
         Self::Vessel(false),
         Self::ControlRods,
@@ -29,6 +32,12 @@ impl Unit {
         Self::FuelBay,
         Self::Dome,
         Self::Plunger,
+        Self::Gantry(false),
+        Self::Gantry(true),
+        Self::Hoist,
+        Self::Footlight(0),
+        Self::Footlight(1),
+        Self::Footlight(2),
     ];
 
     pub fn model(self) -> Model {
@@ -40,6 +49,9 @@ impl Unit {
             Self::FuelBay => fuel_bay(),
             Self::Dome => dome(),
             Self::Plunger => plunger(),
+            Self::Gantry(west) => gantry(west),
+            Self::Hoist => hoist(),
+            Self::Footlight(mode) => footlight(mode),
         }
     }
 }
@@ -349,6 +361,123 @@ fn dome() -> Model {
             .cylinder([x * 76., y * 76., 6.], 2, 2., 56., ribs)
             .capsule([x * 76., y * 76., 67.], [x * 58., y * 58., 91.], 1.6, ribs)
             .capsule([x * 58., y * 58., 91.], [x * 8., y * 8., 106.], 1.6, ribs);
+    }
+    m
+}
+
+/// A recessed safety strip along the edge of a channel. Side rails protect it
+/// from the crane's feet. Its top is only a fraction above the floor.
+fn footlight(mode: u8) -> Model {
+    let light = match mode {
+        0 => plain(GLASS),
+        1 => textured(COLD_LIGHT, Texture::Glowing),
+        _ => HAZARD,
+    };
+    let mut m = Model::new()
+        .cuboid([-9., -3., 0.], [9., 3., 1.], ARMOUR)
+        .cuboid([-7., -1.6, 1.], [7., 1.6, 1.5], light);
+    for x in [-5., 0., 5.] {
+        m = m.cuboid([x - 0.5, -2.5, 1.], [x + 0.5, 2.5, 2.], METAL);
+    }
+    m
+}
+
+/// A walkable-looking maintenance gallery high above the two flanks of
+/// the vessel. The girders hang from the real roof in the first-person view.
+/// The main truss bridges the bay without placing columns on the escape path.
+fn gantry(west: bool) -> Model {
+    let length = if west { 160. } else { 192. };
+    let starts = -length * 0.5;
+    let ends = -starts;
+    let side = if west { 1. } else { -1. };
+    let p = |along, across, z| {
+        if west {
+            [across, along, z]
+        } else {
+            [along, across, z]
+        }
+    };
+    let frame = textured(OCHRE, Texture::Plates(12., 9.)).rusty(0.45);
+    let lamp = textured(LAMPLIGHT, Texture::Glowing);
+    let mut m = Model::new()
+        .cuboid(p(starts, -10., 96.), p(ends, 10., 99.), ARMOUR)
+        .cuboid(p(starts, -3., 76.), p(ends, 3., 80.), METAL)
+        .cuboid(p(starts, -2., 80.), p(ends, 2., 85.), STRIPE);
+    let bays = if west { 10 } else { 12 };
+    for edge in [-9., 9.] {
+        m = m
+            .cuboid(p(starts, edge - 1.6, 78.), p(ends, edge + 1.6, 82.), frame)
+            .cuboid(p(starts, edge - 2., 95.), p(ends, edge + 2., 100.), frame)
+            .capsule(p(starts, edge, 110.), p(ends, edge, 110.), 1.05, STRIPE)
+            .capsule(p(starts, edge, 105.), p(ends, edge, 105.), 0.72, METAL);
+        for n in 0..=bays {
+            let at = starts + n as f32 * 16.;
+            m = m.cylinder(p(at, edge, 78.), 2, 1.3, 32., METAL);
+            if n == 0 || n == bays || n == bays / 2 {
+                m = m
+                    .cylinder(p(at, edge, 100.), 2, 2.15, 71., METAL)
+                    .cylinder(p(at, edge, 112.), 2, 2.7, 8., STRIPE)
+                    .cylinder(p(at, edge, 130.), 2, 2.6, 4., CHALK);
+            }
+            if n == bays {
+                continue;
+            }
+            m = m.capsule(p(at, edge, 82.), p(at + 16., edge, 95.), 1.45, frame);
+            if n % 3 == 1 {
+                m = m
+                    .cuboid(
+                        p(at + 2., edge - 2., 74.),
+                        p(at + 14., edge + 2., 78.),
+                        METAL,
+                    )
+                    .cuboid(
+                        p(at + 2., edge - 2., 73.),
+                        p(at + 14., edge + 2., 75.),
+                        lamp,
+                    );
+            }
+        }
+    }
+    for i in 0..bays * 3 {
+        let q = starts + i as f32 * 16. / 3.;
+        m = m.cuboid(p(q, -8., 99.), p(q + 1., 8., 100.), METAL);
+    }
+    // A windowed maintenance box, floodlights and the pipework down its side.
+    let z = if west { 99. } else { 102. };
+    let q = if west { 23. } else { -49. };
+    m = m
+        .cuboid(p(q, -12., z - 5.), p(q + 32., 11., z + 23.), ARMOUR)
+        .cuboid(p(q + 2., -13., z + 6.), p(q + 30., 12., z + 18.), lamp)
+        .cuboid(p(q - 3., -15., z + 23.), p(q + 35., 14., z + 26.), METAL)
+        .capsule(
+            p(starts, -side * 6., 87.),
+            p(ends, -side * 6., 87.),
+            3.8,
+            PIPE,
+        );
+    for i in 0..4 {
+        let u = q + 3. + 8. * i as f32;
+        m = m.cuboid(p(u, -14., z + 4.), p(u + 2., 13., z + 20.), ARMOUR);
+    }
+    for at in [starts, ends] {
+        m = m.cylinder(p(at, 0., 99.), 2, 2.6, 7., HAZARD);
+    }
+    m
+}
+
+/// The travelling block carries an empty two-pronged fuel grapple.
+fn hoist() -> Model {
+    let mut m = Model::new()
+        .cuboid([-13., -11., -2.], [13., 11., 9.], ARMOUR)
+        .cuboid([-10., -12., -7.], [10., 12., 0.], STRIPE)
+        .cuboid([-6., -6., -34.], [6., 6., -25.], ARMOUR)
+        .cuboid([-6.5, -6.5, -31.], [6.5, 6.5, -29.], HAZARD);
+    for s in [-1., 1.] {
+        m = m
+            .cylinder([s * 4., 1., -26.], 2, 0.82, 21., METAL)
+            .capsule([s * 4., 0., -33.], [s * 10., 0., -40.], 2.65, STRIPE)
+            .capsule([s * 10., 0., -40.], [s * 8., 0., -49.], 2.4, CHALK)
+            .cuboid([s * 6. - 1., 10., 0.], [s * 6. + 1., 12., 6.], HAZARD);
     }
     m
 }

@@ -6,6 +6,9 @@ use crate::{art::reactor::Unit, stops::Hides};
 #[derive(Component)]
 pub struct Machine(Unit);
 
+const WEST_RAIL: Vec2 = Vec2::new(38.5, 16.);
+const EAST_RAIL: Vec2 = Vec2::new(51.5, 6.5);
+
 /// Lower left corner and size in floor cells. The shallow blue storage bays block
 /// feet but can be fired over. The exchangers double as cover during the fight.
 const PLANT: &[(Unit, i32, i32, i32, i32)] = &[
@@ -47,6 +50,16 @@ pub(super) fn install(
                     Glow::new(BLUE, 260., 0.).lifted(68.).halo(105., 0., 66.),
                 ));
             }
+            Unit::Gantry(_) => {
+                machine.insert((
+                    crate::stops::Landmark,
+                    Soft,
+                    Glow::new(Vec3::new(1., 0.58, 0.28), 150., 0.).halo(55., 0., 102.),
+                ));
+            }
+            Unit::Hoist => {
+                machine.insert(Nudge(0.7));
+            }
             Unit::ControlRods => {
                 machine.insert((crate::stops::Landmark, Nudge(0.1)));
             }
@@ -80,6 +93,9 @@ pub(super) fn install(
     }
     place(Unit::Vessel(true), VESSEL, 0.);
     place(Unit::ControlRods, VESSEL, 124.);
+    place(Unit::Gantry(true), WEST_RAIL, 0.);
+    place(Unit::Gantry(false), EAST_RAIL, 0.);
+    place(Unit::Hoist, EAST_RAIL, 72.);
     for x in -3..=3 {
         for y in -3..=3 {
             if x * x + y * y <= 12 {
@@ -127,9 +143,18 @@ pub fn run_machines(
         visibility.set_if_neq(visible_if(inside));
         if let Some(mut light) = glow {
             let bay = machine.0 == Unit::FuelBay;
-            light.color = if bay { BLUE } else { colour };
+            let overhead = matches!(machine.0, Unit::Gantry(_));
+            light.color = if bay {
+                BLUE
+            } else if overhead && live {
+                Vec3::new(1., 0.6, 0.29)
+            } else {
+                colour
+            };
             light.power = if !inside {
                 0.
+            } else if overhead {
+                0.66 * power
             } else if bay {
                 0.55
             } else {
@@ -155,6 +180,17 @@ pub fn run_machines(
             }
             Unit::ControlRods => {
                 at.height = 110. + rods;
+            }
+            Unit::Hoist => {
+                let travel = match run.station.power {
+                    Power::On(since) => since,
+                    _ => 0.,
+                };
+                // Slow down at the ends. After a trip the brakes lock
+                // immediately at the last position on the beam.
+                if live {
+                    at.tile.x = MAP_CORNER.x as f32 + EAST_RAIL.x + (travel * 0.49).sin() * 4.25;
+                }
             }
             _ => {}
         }

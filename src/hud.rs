@@ -1198,7 +1198,11 @@ pub fn show_panels(
     let is_choosing_a_way = menu.kind == Some(MenuKind::Routes);
     for (panel, mut node, softly) in &mut panels {
         let visible = match panel {
-            Panel::Playing => screen == Screen::Playing && !opening.is_on(),
+            Panel::Playing => {
+                screen == Screen::Playing
+                    && !opening.is_on()
+                    && (!run.tries.photograph || is_reading || run.ending.is_some())
+            }
             Panel::Sight => *eyes == Eyes::Own && gaze.away < 1.0 && !is_reading,
             // Before the first coal there is one thing to do, and nothing else on the screen.
             Panel::Instruments => is_awake && !is_reading,

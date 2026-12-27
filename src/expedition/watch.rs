@@ -93,6 +93,12 @@ pub fn wake(
     if living.is_empty() {
         return;
     }
+    if let Some(here) = run.tries.overview {
+        if !run.expedition.active && living.iter().all(|p| p.distance_squared(here) < 0.25) {
+            return;
+        }
+        run.tries.overview = None;
+    }
     let first = run.trips == 0;
     let mut introduced = false;
     if first && run.expedition.posts.iter().any(|p| p.up) {

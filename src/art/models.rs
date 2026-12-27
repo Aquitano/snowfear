@@ -246,7 +246,11 @@ pub fn strip_light(half: f32, tube: Material) -> Model {
     let mut m = Model::new()
         .cuboid([-half, -2.5, z + 1.], [half, 2.5, z + 4.], tin)
         .cuboid([-half + 1., -2.7, z - 1.], [half - 1., 2.7, z + 1.6], tube)
-        .cuboid([-half + 2.5, -0.75, z + 4.], [half - 2.5, 0.75, z + 4.4], tube);
+        .cuboid(
+            [-half + 2.5, -0.75, z + 4.],
+            [half - 2.5, 0.75, z + 4.4],
+            tube,
+        );
     for s in [-1., 1.] {
         let x = s * (half - 1.);
         m = m

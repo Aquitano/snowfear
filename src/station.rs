@@ -481,6 +481,17 @@ pub struct Fitting(Works);
 #[derive(Component)]
 pub struct Lamp {
     after: f32,
+    recessed: bool,
+}
+
+impl Lamp {
+    fn look(&self, mode: u8) -> Look {
+        if self.recessed {
+            Look::Plant(crate::art::reactor::Unit::Footlight(mode))
+        } else {
+            Look::StripLamp(mode)
+        }
+    }
 }
 
 #[derive(Component)]
@@ -681,19 +692,27 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
         on_top(middle(vent), 9.0, Look::Vent);
     }
     for &(cell, after) in LAMPS {
+        let recessed = HALL.contains(cell);
+        let lamp = Lamp { after, recessed };
+        // At the vessel, keep the full height of the cutaway clear for the
+        // grapple and the moving rods. Emergency lights are inset in the floor.
+        let (height, lift, layer, nudge) = if recessed {
+            (0., 8., Layer::Ground, 31.7)
+        } else {
+            (16., 38., Layer::NearSide, 1.)
+        };
         commands.spawn((
             AtStop,
-            Lamp { after },
-            // Over the heads, not in the faces.
             Pos {
-                height: 16.0,
+                height,
                 ..shifted(middle(cell))
             },
-            Layer::NearSide,
-            Nudge(1.0),
-            art.sprite(Look::StripLamp(0)),
+            layer,
+            Nudge(nudge),
+            art.sprite(lamp.look(0)),
+            lamp,
             Soft,
-            Glow::new(LAMP, 134., 0.).flickers(0.04).halo(25., 0., 38.),
+            Glow::new(LAMP, 136., 0.).flickers(0.04).halo(29., 0., lift),
         ));
     }
     commands.spawn((
@@ -943,10 +962,10 @@ pub fn work(
                 3.2,
             );
             banner.warn(
-                "The Custodian",
-                "Put down the core to fight. Shoot when the vents turn blue.",
+                "Containment lost",
+                "Drop the core to fight. Shoot the blue vents.",
             );
-            say.write(Say::new("It gets cold. They feel it too."));
+            banner.left = 1.75;
             if let Some(line) = run.guardian_fears() {
                 say.write(Say::new(line));
             }
@@ -1313,12 +1332,7 @@ pub fn show(
         } else {
             2
         };
-        art.repaint(
-            Look::StripLamp(mode),
-            Color::WHITE,
-            &mut sprite,
-            &mut anchor,
-        );
+        art.repaint(lamp.look(mode), Color::WHITE, &mut sprite, &mut anchor);
     }
     for mut glow in &mut core {
         let is_there = is_inside && station.core == Core::InThePit;
