@@ -224,6 +224,28 @@ fn the_custodian_gives_warning_changes_phase_and_exposes_its_core() {
 fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
     let mut game = Game::begin(KeyCode::Digit4);
     game.get_to(Stop::Station, 6.);
+    // Chaining the entire tour used to raise the difficulty until extra
+    // sleepers stood at the skip destination, waking the whole chamber.
+    use Stop::*;
+    for (key, stops) in [
+        (KeyCode::Digit5, &[Halt, ColdStore, Yard, Signals, Pit][..]),
+        (KeyCode::Digit6, &[Village, Glasshouse, Timber, Lake][..]),
+        (KeyCode::Digit7, &[Camp, Post, Express][..]),
+        (KeyCode::Digit8, &[Parking, Boulevard, TowerBlock][..]),
+        (KeyCode::Digit9, &[IceShelf, Caravan, DrillCamp][..]),
+        (KeyCode::Digit0, &[Laboratory, Array, Ward][..]),
+    ] {
+        for &stop in stops {
+            game.tap(key);
+            game.get_to(stop, 6.);
+            game.wait(0.12);
+            assert_eq!(game.run().trips, 0);
+            assert!(game.run().intruder.is_none());
+            assert!(game.run().tries.overview.is_some());
+        }
+    }
+    game.tap(KeyCode::Digit4);
+    game.get_to(Stop::Station, 6.);
     assert!(game.run().tries.is_unhurt && game.run().tries.is_used);
     for _ in 0..4 {
         game.tap(KeyCode::Digit4);
@@ -241,6 +263,7 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
     assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
     // The test jump skips the patrol but retains the extraction and the fight.
     game.wait(5.);
+    assert_eq!(game.awake(), 0);
     game.hold(KeyCode::KeyE, 2.8);
     assert!(fight(&mut game).1 > 0.);
     assert!(game.run().carries_the_core());

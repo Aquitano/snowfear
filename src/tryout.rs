@@ -21,7 +21,7 @@ use crate::{
     party::Party,
     player::Player,
     run::{Ending, Journey, Run, SEATS, Screen, Socket},
-    stops::{AtStop, BossKind, Stop, boss_kind, districts},
+    stops::{AtStop, BossKind, Land, Stop, boss_kind, districts},
     strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
     train::car_start,
     upgrades::Upgrade,
@@ -57,6 +57,7 @@ pub enum Try {
     Night,
     ChangeLight,
     Photograph,
+    FieldTools,
     Cold,
     Fall,
     /// One step further into the station.
@@ -96,6 +97,7 @@ impl Try {
             Try::Night => "Night falls",
             Try::ChangeLight => "Change the light",
             Try::Photograph => "Hide the instruments",
+            Try::FieldTools => "Field tools",
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
             Try::Deeper => "Further into the Nuclear facility",
@@ -237,8 +239,7 @@ pub fn visit(run: &mut Run, stop: Stop) {
         }
     }
     run.rival = crate::rival::Rival::new(run.legacy).resting();
-    run.depart(stop);
-    run.journey = Journey::leg(stop, 1.5);
+    run.preview_stop(stop);
 }
 
 /// T opens the page where it was left, and closes it. It is no key of the game, so it does not go through
@@ -268,6 +269,10 @@ pub fn take_key(
     if is_free && menu.kind.is_none() && run.tries.touring {
         if keys.just_pressed(KeyCode::KeyN) {
             tries.write(Try::ChangeLight);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyK) && run.is_docked() {
+            tries.write(Try::FieldTools);
             return;
         }
         if keys.just_pressed(KeyCode::KeyO) {
@@ -495,6 +500,9 @@ pub fn try_out(
                 for (mut player, mut pos) in &mut players {
                     if matches!(wanted, Try::Tour(_)) {
                         player.tram = None;
+                        player.dash = None;
+                        player.leap = None;
+                        player.rests = 0.;
                         player.shove = Vec2::ZERO;
                         player.queued_dash = None;
                         player.dazed = 0.;
@@ -581,6 +589,27 @@ pub fn try_out(
                 say.write(Say::new("Something is aboard. Look around."));
             }
             Try::FireOut => run.fire.fuel = 0.0,
+            Try::FieldTools => {
+                if let Journey::Docked(stop) = run.journey {
+                    let who = run.turn();
+                    let preferred = if run.kit.has_choice() {
+                        run.kit.chosen(who).unwrap_or(stop.land())
+                    } else {
+                        stop.land()
+                    };
+                    run.kit = default();
+                    for land in Land::ALL {
+                        if land != preferred {
+                            run.kit.unlock(land, who);
+                        }
+                    }
+                    run.kit.unlock(preferred, who);
+                    run.expedition.field = default();
+                    say.write(Say::new(
+                        "Tools charged.   C   Use     X   Swap     G   Guide",
+                    ));
+                }
+            }
             Try::Photograph => run.tries.photograph = !run.tries.photograph,
             Try::ChangeLight => {
                 run.tries.light = (run.tries.light + 1) % LIGHTS.len();

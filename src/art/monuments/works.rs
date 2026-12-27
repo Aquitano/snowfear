@@ -3,9 +3,13 @@
 
 use super::*;
 
-pub(super) fn wheel(mut m: Model, hub: [f32; 3], radius: f32, face: usize, rim: Material) -> Model {
+pub(super) fn wheel(m: Model, hub: [f32; 3], radius: f32, face: usize, rim: Material) -> Model {
+    turn(m, hub, radius, face, rim, 0.)
+}
+
+fn turn(mut m: Model, hub: [f32; 3], radius: f32, face: usize, rim: Material, angle: f32) -> Model {
     let at = |i, r: f32, d: f32| {
-        let [u, v] = circle(i, 24);
+        let (v, u) = (angle + TAU * i as f32 / 24.).sin_cos();
         let mut p = hub;
         p[face] += d;
         p[1 - face] += u * r;
@@ -98,7 +102,7 @@ pub(super) fn thawing_plant() -> Model {
             .capsule([x - 24., y, h], [x - 24., -16., h], 4., PAINT)
             .cylinder([x, y, h - 12.], 2, 5., 4., EDGE);
     }
-    wheel(m, [9., 46., 37.], 25., 1, SLATE)
+    m
 }
 
 /// A billet passes between rollers. Long rows of rivets and counterweights
@@ -154,7 +158,7 @@ pub(super) fn rolling_mill() -> Model {
             .cuboid([a, 27., 129.], [a + 2., 29., 147.], IRONWORK)
             .cuboid([26., a, 129.], [28., a + 2., 147.], IRONWORK);
     }
-    wheel(m, [0., 43., 58.], 33., 1, PAINT)
+    m
 }
 
 /// The gantry of a deep mine. Two cable drums wind a single cage of hot ore.
@@ -292,4 +296,26 @@ pub(super) fn switchyard() -> Model {
     m.cuboid([-15., -15., 171.], [15., 15., 174.], EDGE)
         .cylinder([5., -4., 174.], 2, 1.6, 22., COPPER)
         .ellipsoid([5., -4., 197.], [2.5; 3], HOT)
+}
+
+/// Each wheel repeats after an eighth of a turn. Eight physical positions
+/// are enough to turn the spokes, rim bolts and scoops through one sector.
+pub(super) fn flywheel(stop: Stop, frame: u8) -> Model {
+    let angle = frame as f32 * TAU / 64.;
+    let (radius, face, rim) = match stop {
+        Stop::ColdStore => (25., 1, SLATE),
+        Stop::Yard => (33., 1, PAINT),
+        Stop::Timber => (36., 0, FRAME),
+        _ => unreachable!(),
+    };
+    let mut m = turn(Model::new(), [0.; 3], radius, face, rim, angle);
+    if stop == Stop::Timber {
+        for i in 0..16 {
+            let (s, c) = (angle + TAU * i as f32 / 16.).sin_cos();
+            let y = c * 38.;
+            let z = s * 38.;
+            m = m.cuboid([-9., y - 2., z - 2.], [9., y + 2., z + 2.], OAK);
+        }
+    }
+    m
 }

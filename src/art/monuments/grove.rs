@@ -46,13 +46,6 @@ pub(super) fn woodmill() -> Model {
         30.,
         IRONWORK,
     );
-    m = works::wheel(m, [36., 0., 47.], 36., 0, FRAME);
-    for i in 0..18 {
-        let [u, v] = circle(i, 18);
-        let y = u * 38.;
-        let z = 47. + v * 38.;
-        m = m.cuboid([27., y - 2., z - 2.], [45., y + 2., z + 2.], OAK);
-    }
     for x in [-23., 2.] {
         m = m.cylinder([x, 46., 3.], 2, 3.8, 24., BARK).capsule(
             [x, 27., 37.],

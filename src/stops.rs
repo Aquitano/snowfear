@@ -19,6 +19,7 @@ use crate::{
         Art, BANKS, BUS_HALF, Frozen, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT,
         TRAM_HALF, TREES, WallKind,
         institute::{Piece, Vat, floor as clean_floor, painted_pad},
+        monuments::Street,
         palette::*,
         raster::{self, DIGITS, Model, Seen, Texture, plain, textured, tone},
     },
@@ -2296,6 +2297,20 @@ pub fn spawn_stop(
                     Soft,
                     Glow::new(colour, 65., 0.8).lifted(18.).halo(25., 0.65, 18.),
                 ));
+            }
+            b'I' | b'L'
+                if map.square.is_some() && (column >= map.original.x || row >= map.original.y) =>
+            {
+                let fixture = if symbol == b'I' {
+                    Street::column(stop)
+                } else {
+                    Street::lamp(stop, (row + column) % 3 == 0)
+                };
+                let street = put(Look::Street(fixture));
+                let light = crate::expedition::lights::StreetLamp(fixture);
+                commands
+                    .entity(street)
+                    .insert((light.glow(run.hour, false), light));
             }
             b'I' => stand(Look::Pillar),
             b'q' => stand(Look::QueueRail),

@@ -283,6 +283,12 @@ fn the_numbered_tour_waits_for_a_first_step_and_can_hide_the_hud() {
     game.wait(1.);
     assert!(game.run().tries.overview.is_some());
     assert!(guard(&mut game).is_none());
+    game.tap(KeyCode::KeyK);
+    assert_eq!(game.run().kit.chosen(0), Some(Land::City));
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::City));
+    game.tap(KeyCode::KeyK);
+    assert!(game.run().expedition.field.ready(0));
     game.tap(KeyCode::KeyO);
     assert!(game.run().tries.photograph);
     game.tap(KeyCode::KeyO);

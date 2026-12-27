@@ -99,7 +99,7 @@ pub fn wake(
         }
         run.tries.overview = None;
     }
-    let first = run.trips == 0;
+    let first = run.trips == 0 && !run.tries.touring;
     let mut introduced = false;
     if first && run.expedition.posts.iter().any(|p| p.up) {
         return;

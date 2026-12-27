@@ -7,6 +7,8 @@ mod city;
 mod grove;
 mod ice;
 mod institute;
+mod street;
+pub use street::Street;
 mod works;
 
 use std::f32::consts::TAU;
@@ -49,6 +51,7 @@ pub fn ink(land: Land) -> Ramp {
 }
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
+    street::include(models);
     for stop in Stop::ALL {
         let building = match stop {
             Stop::Halt => kiln(),
@@ -90,7 +93,14 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         models.push((Look::FieldTool(land), field_tool(land)));
     }
     for frame in 0..8 {
-        models.push((Look::Propeller(frame), air_mail::propeller(frame)));
+        for stop in [Stop::ColdStore, Stop::Yard, Stop::Timber, Stop::Express] {
+            let rotating = if stop == Stop::Express {
+                air_mail::propeller(frame)
+            } else {
+                works::flywheel(stop, frame)
+            };
+            models.push((Look::Rotor(stop, frame), rotating));
+        }
     }
     for (index, colour) in [AZURE, JADE, FLARE].into_iter().enumerate() {
         let r = [5.0, 7.0, 4.0][index];

@@ -74,19 +74,22 @@ const KEYS: [&[(&[&str], &str)]; 2] = [
         (&["SPACE"], "Dash or jump"),
         (&["1", "2", "3"], "Weapons"),
         (&["H"], "Whistle at a stop"),
+        (&["G"], "Hold for the map"),
     ],
     &[
         (&["Q"], "Build, or move"),
         (&["TAB"], "Pack"),
         (&["R"], "Load, or turn"),
         (&["F"], "Throw a flare"),
+        (&["C"], "Use field tool"),
+        (&["X"], "Swap field tool"),
         (&["M"], "Sound on or off"),
         (&["-", "+"], "Cursor size"),
         (&["ESC"], "Pause"),
     ],
 ];
 const KEY_WIDTHS: [f32; 2] = [46.0, 28.0];
-const KEY_HEIGHT: f32 = 19.0;
+const KEY_HEIGHT: f32 = 17.0;
 const LABEL_WIDTH: f32 = 92.0;
 const PROGRESS_WIDTH: f32 = 164.0;
 /// The longest line about a land, so that the page does not change its size from one to the next.

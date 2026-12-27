@@ -87,22 +87,17 @@ impl Device {
         };
         let land = stop.land();
         let label = match self {
-            Self::Control => match land {
-                Land::Works => "Quench the furnace",
-                Land::Woods => "Prime the sap pump",
-                Land::Waste => "Signal the airship",
-                Land::City => "Power the line",
-                Land::Ice => "Start the ice drill",
-                Land::Institute if run.expedition.active => "Return to the platform",
-                Land::Institute => "Reverse the stasis field",
-            },
+            Self::Control if land == Land::Institute && run.expedition.active => {
+                "Return to the platform"
+            }
+            Self::Control => operation(stop).0,
             Self::Cache if !run.expedition.active => {
                 return Prompt::refused(
                     key,
                     match land {
-                        Land::Works => "Find the furnace valve",
+                        Land::Works => "Find the pressure valve",
                         Land::Woods => "Prime the sap pump first",
-                        Land::Waste => "Signal the airship first",
+                        Land::Waste => "Signal the airlift first",
                         Land::City => "Power the line first",
                         Land::Ice => "Start the drill first",
                         Land::Institute => "Reverse the field first",
@@ -328,12 +323,12 @@ pub fn use_device(
             let (sound, headline, hint) = match land {
                 Land::Works => (
                     Cue::BoilerVents,
-                    "Furnace quenched",
+                    operation(stop).1,
                     "The grates are cool. Find the gold case.",
                 ),
                 Land::Woods => (
                     Cue::ValveOpens,
-                    "Sap flowing",
+                    operation(stop).1,
                     "Stand in the green moss to get warm.",
                 ),
                 Land::Waste => {
@@ -353,13 +348,13 @@ pub fn use_device(
                     ));
                     (
                         Cue::FlareLit,
-                        "Air mail",
+                        operation(stop).1,
                         "Watch for the parachute. The wind has dropped.",
                     )
                 }
                 Land::City => (
                     Cue::FrameRattles,
-                    "Line powered",
+                    operation(stop).1,
                     "Red strips recharge your dash.",
                 ),
                 Land::Ice => {
@@ -371,13 +366,13 @@ pub fn use_device(
                     }
                     (
                         Cue::IceBreaks,
-                        "The ice splits",
-                        "The drill broke through to the gold case.",
+                        operation(stop).1,
+                        "The way to the gold case is open.",
                     )
                 }
                 Land::Institute => (
                     Cue::LampsCatch,
-                    "Field reversed",
+                    operation(stop).1,
                     "It slows them now. Use the switch again to leave.",
                 ),
             };
@@ -387,14 +382,61 @@ pub fn use_device(
     }
 }
 
-fn discovery(land: Land) -> &'static str {
-    match land {
-        Land::Works => "Cross the grates between blasts. Find the valve.",
-        Land::Woods => "The resin holds your feet. Warm it at the pump.",
-        Land::Waste => "Dash through the crosswind to reach the signal.",
-        Land::City => "The last handcar still runs along the red line.",
-        Land::Ice => "Run across the cracks. There is a drill by the bones.",
-        Land::Institute => "The violet rings slow everything that moves.",
+/// What the player does here and the response they hear from the site.
+/// Keep the language local to the machinery in front of them.
+fn operation(stop: Stop) -> (&'static str, &'static str) {
+    use Stop::*;
+    match stop {
+        Halt => ("Quench the furnace", "Furnace quenched"),
+        ColdStore => ("Vent the thawing tanks", "Tanks vented"),
+        Yard => ("Brake the rollers", "Mill stopped"),
+        Signals => ("Cut the steam feed", "Line isolated"),
+        Pit => ("Flood the pit", "Shaft cooled"),
+        Village => ("Prime the sap pump", "Sap flowing"),
+        Glasshouse => ("Mist the grafting beds", "Sprinklers on"),
+        Timber => ("Release the mill wheel", "Wheel turning"),
+        Lake => ("Start the ferry boiler", "Pipes warm"),
+        Camp => ("Signal the airship", "Airlift inbound"),
+        Post => ("Light the mooring mast", "Cargo released"),
+        Express => ("Call the mail plane", "Last delivery"),
+        Parking => ("Power the line", "Line powered"),
+        Boulevard => ("Light the marquee", "Show time"),
+        TowerBlock => ("Reconnect the market", "Market lit"),
+        IceShelf => ("Start the ice drill", "The ice splits"),
+        Caravan => ("Trip the ice charges", "The ridge opens"),
+        DrillCamp => ("Lower the auger", "Breakthrough"),
+        Laboratory => ("Reverse the stasis field", "Field reversed"),
+        Array => ("Retune the receiver", "Signal locked"),
+        Ward => ("Wake the sleep engine", "Field reversed"),
+        _ => unreachable!("only a district has a control"),
+    }
+}
+
+fn discovery(stop: Stop) -> &'static str {
+    match stop {
+        Stop::ColdStore => "The white vents scald. Wait for them to cool.",
+        Stop::Yard => "A pressure valve still feeds the mill.",
+        Stop::Pit => "Douse the shaft to cool the iron grates.",
+        Stop::Signals => "Trace the switches back to the pressure valve.",
+        Stop::Timber => "Free the wheel to warm the resin.",
+        Stop::Glasshouse => "The old sprinklers still carry warm sap.",
+        Stop::Lake => "Light the boiler to heat the resin on the dock.",
+        Stop::Express => "The mail plane brings supplies through the gale.",
+        Stop::Post => "Light the mast to guide the next airlift.",
+        Stop::Boulevard => "The cinema and the tram share a power line.",
+        Stop::TowerBlock => "Reconnect the market to charge the red strips.",
+        Stop::Caravan => "The charges will break the walls of ice.",
+        Stop::DrillCamp => "Use the blue auger to cut through the ice.",
+        Stop::Array => "Tune the dish to turn the field against them.",
+        Stop::Ward => "The engine can turn the field against them.",
+        _ => match stop.land() {
+            Land::Works => "Cross the grates between blasts. Find the valve.",
+            Land::Woods => "The resin holds your feet. Warm it at the pump.",
+            Land::Waste => "Dash through the crosswind to reach the signal.",
+            Land::City => "The last handcar still runs along the red line.",
+            Land::Ice => "Run across the cracks. There is a drill by the bones.",
+            Land::Institute => "The violet rings slow everything that moves.",
+        },
     }
 }
 
@@ -492,7 +534,7 @@ pub fn live(
     if at_square && !run.expedition.discovered {
         run.expedition.discovered = true;
         if !run.tries.touring {
-            banner.show(districts::name(stop).unwrap(), discovery(land));
+            banner.show(districts::name(stop).unwrap(), discovery(stop));
         }
     }
     if at_square && !active && matches!(land, Land::Works | Land::Ice) {

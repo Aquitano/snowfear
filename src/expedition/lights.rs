@@ -6,13 +6,16 @@ use bevy::{prelude::*, sprite::Anchor};
 
 use super::district;
 use crate::{
-    art::{Art, Look, monuments::orbit},
+    art::{
+        Art, Look,
+        monuments::{Street, orbit},
+    },
     effects::{Cloud, Particle, speck},
     iso::{Layer, Nudge, Pos},
     lamps::Soft,
     run::Run,
     sky::daylight,
-    stops::{AtStop, Land, Landmark, Stop, districts},
+    stops::{AtStop, Hides, Land, Landmark, Stop, districts},
     view::Glow,
 };
 
@@ -22,23 +25,77 @@ const RED: Vec3 = Vec3::new(1., 0.09, 0.12);
 const COLD: Vec3 = Vec3::new(0.19, 0.71, 1.);
 
 #[derive(Component)]
+pub struct StreetLamp(pub Street);
+
+impl StreetLamp {
+    pub fn glow(&self, hour: f32, powered: bool) -> Glow {
+        let (colour, height, radius) = self.0.fitting();
+        let night = 1. - daylight(hour);
+        let power = 0.48 + 0.36 * night + if powered { 0.25 } else { 0. };
+        let flicker = if self.0 == Street::Brazier {
+            0.17
+        } else {
+            0.025
+        };
+        Glow::new(colour, radius, power).flickers(flicker).halo(
+            radius * 0.28,
+            0.3 + power * 0.2,
+            height,
+        )
+    }
+}
+
+#[derive(Component)]
 pub struct Accent(usize);
 
 #[derive(Component)]
-pub struct Propeller;
+pub struct Rotor {
+    stop: Stop,
+    phase: f32,
+}
+
+impl Rotor {
+    fn tick(&mut self, dt: f32, on: bool) -> Look {
+        let speed = match self.stop {
+            Stop::Timber if on => 11.,
+            Stop::Yard if !on => 19.,
+            Stop::ColdStore if !on => 13.,
+            Stop::Express => {
+                if on {
+                    18.
+                } else {
+                    7.
+                }
+            }
+            _ => 0.,
+        };
+        self.phase = (self.phase + speed * dt) % 8.;
+        Look::Rotor(self.stop, self.phase as u8)
+    }
+}
 
 fn place(origin: Vec2, [x, y, z]: [f32; 3]) -> Pos {
     Pos::at(origin + Vec2::new(x, y) / 16., z)
 }
 
 pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
-    if stop == Stop::Express {
+    let hub = match stop {
+        Stop::Express => Some([68., 0., 80.]),
+        Stop::Timber => Some([36., 0., 47.]),
+        Stop::ColdStore => Some([9., 46., 37.]),
+        Stop::Yard => Some([0., 43., 58.]),
+        _ => None,
+    };
+    if let Some(hub) = hub {
+        let look = Look::Rotor(stop, 0);
         commands.spawn((
             AtStop,
-            Propeller,
-            place(centre.tile, [68., 0., 80.]),
+            Landmark,
+            Hides(art.bounds(look)),
+            Rotor { stop, phase: 0. },
+            place(centre.tile, hub),
             Layer::NearSide,
-            art.sprite(Look::Propeller(0)),
+            art.sprite(look),
         ));
     }
     for index in 0..3 {
@@ -285,7 +342,8 @@ pub fn show(
     art: Res<Art>,
     mut buildings: Query<&mut Glow, (With<Landmark>, Without<Accent>)>,
     mut lamps: Query<(&Accent, &mut Pos, &mut Glow)>,
-    mut blades: Query<(&mut Sprite, &mut Anchor), With<Propeller>>,
+    mut rotors: Query<(&mut Rotor, &mut Sprite, &mut Anchor)>,
+    mut street: Query<(&StreetLamp, &mut Glow), (Without<Landmark>, Without<Accent>)>,
     mut orbit_time: Local<f32>,
     mut next: Local<f32>,
 ) {
@@ -299,14 +357,12 @@ pub fn show(
     let t = time.elapsed_secs();
     let dt = time.delta_secs();
     *orbit_time += dt * if on { 1.1 } else { 0.48 };
-    for (mut sprite, mut anchor) in &mut blades {
-        let frame = (*orbit_time * 16.) as u32 % 8;
-        art.repaint(
-            Look::Propeller(frame as u8),
-            Color::WHITE,
-            &mut sprite,
-            &mut anchor,
-        );
+    for (mut rotor, mut sprite, mut anchor) in &mut rotors {
+        let colour = sprite.color;
+        art.repaint(rotor.tick(dt, on), colour, &mut sprite, &mut anchor);
+    }
+    for (lamp, mut light) in &mut street {
+        *light = lamp.glow(run.hour, on);
     }
     for mut building in &mut buildings {
         *building = central(land, t, on);

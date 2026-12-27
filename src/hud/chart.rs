@@ -300,11 +300,11 @@ fn caption(stop: Stop, run: &Run) -> &'static str {
         return "Follow the gold square to the case.";
     }
     match stop.land() {
-        Land::Woods => "Prime the pump to warm the resin.",
+        Land::Woods => "Use the controls to warm the resin.",
         Land::Works => "Cross between blasts. Turn the valve.",
-        Land::Waste => "Signal the airship for a drop.",
+        Land::Waste => "Signal the airlift for a supply drop.",
         Land::City => "Ride between the green crosses. Power the line.",
-        Land::Ice => "Start the drill to shatter the ice.",
+        Land::Ice => "Shatter the ice to reach the case.",
         Land::Institute => "Reverse the field. Use it again to return.",
     }
 }

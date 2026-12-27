@@ -1573,6 +1573,18 @@ impl Run {
         ))
     }
 
+    /// A preview has no previous trip to score. Repeated number keys must
+    /// not escalate the crowd, call an intruder or exhaust unseen routes.
+    pub fn preview_stop(&mut self, to: Stop) {
+        self.expedition = default();
+        self.been.clear();
+        self.been.push(to);
+        self.trips = 0;
+        self.intruder = None;
+        self.weather = 0.;
+        self.journey = Journey::leg(to, 1.5);
+    }
+
     pub fn depart(&mut self, to: Stop) {
         self.expedition = default();
         self.been.push(to);
