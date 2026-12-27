@@ -12,6 +12,7 @@ mod foundry;
 pub(crate) mod moves;
 mod observatory;
 mod sawmill;
+pub(crate) mod signals;
 mod skyline;
 mod vault;
 
@@ -170,6 +171,7 @@ pub fn strike(
             &Pos,
             Has<custodian::Pressure>,
             Option<&AimedBy>,
+            Option<&signals::Signal>,
         ),
         Without<Player>,
     >,
@@ -178,7 +180,7 @@ pub fn strike(
 ) {
     let dt = time.delta_secs();
     let mut due = Vec::new();
-    for (entity, mut omen, at, blocked_by_cover, gunner) in &mut omens {
+    for (entity, mut omen, at, blocked_by_cover, gunner, signal) in &mut omens {
         if let Some(owner) = gunner
             && !enemies.get(owner.0).is_ok_and(|it| it.is_steady())
         {
@@ -187,7 +189,13 @@ pub fn strike(
         }
         omen.left -= dt;
         if omen.left <= 0.0 {
-            due.push((entity, *omen, *at, blocked_by_cover || gunner.is_some()));
+            due.push((
+                entity,
+                *omen,
+                *at,
+                blocked_by_cover || gunner.is_some(),
+                signal.copied(),
+            ));
         }
     }
     if due.is_empty() {
@@ -197,8 +205,11 @@ pub fn strike(
     let turn = run.turn();
     let mut people: Vec<_> = players.iter_mut().collect();
     people.sort_by_key(|(player, _)| player.who);
-    for (entity, omen, from, blocked_by_cover) in due {
+    for (entity, omen, from, blocked_by_cover, signal) in due {
         commands.entity(entity).despawn();
+        if let Some(signal) = signal {
+            signals::impact(&mut commands, &art, from, omen.reach, signal);
+        }
         let size = match omen.reach {
             Reach::Circle(far) | Reach::Ring(_, far) => far,
             Reach::Lane { half, .. } => half,

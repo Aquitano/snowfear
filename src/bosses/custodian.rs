@@ -4,7 +4,12 @@
 
 use bevy::prelude::*;
 
-use super::{Bout, Omen, Reach, foundry::free_way, moves::Arena, omen};
+use super::{
+    Bout, Omen, Reach,
+    foundry::free_way,
+    moves::Arena,
+    signals::{self, Signal},
+};
 use crate::{
     art::creatures::Act,
     effects::{Say, flash, spray},
@@ -46,8 +51,15 @@ fn warn(arena: &mut Arena, at: Vec2, reach: Reach, left: f32, damage: f32) {
         damage,
         push: 7.,
     };
-    let entity = omen(&mut arena.commands, &arena.art, at, hit);
-    arena.commands.entity(entity).insert(Pressure);
+    let style = match reach {
+        Reach::Lane { .. } => Signal::Rail,
+        Reach::Circle(_) => Signal::Plunger,
+        Reach::Ring(..) => Signal::Wave,
+    };
+    let entity = signals::mark(&mut arena.commands, &arena.art, at, hit, style);
+    if style != Signal::Plunger {
+        arena.commands.entity(entity).insert(Pressure);
+    }
 }
 
 fn rails(arena: &mut Arena, at: Vec2, target: Vec2, hot: bool) -> f32 {
@@ -79,14 +91,14 @@ fn drop_rods(arena: &mut Arena, target: Vec2, hot: bool) -> f32 {
     // They drop vertically. The marks are centred where the crew stood and
     // move out along the two axes of the floor, leaving the diagonals clear.
     let first = if hot { 0.9 } else { 1.15 };
-    arena.omen(target, Reach::Circle(1.7), first, 16.);
+    warn(arena, target, Reach::Circle(1.7), first, 16.);
     for side in [-1., 1.] {
         for axis in [Vec2::X, Vec2::Y] {
             let at = target + axis * (3.4 * side);
             if arena.ground.is_open(at.floor().as_ivec2(), false)
                 && arena.ground.is_clear(target, at)
             {
-                arena.omen(at, Reach::Circle(1.38), first + 0.45, 14.);
+                warn(arena, at, Reach::Circle(1.38), first + 0.45, 14.);
             }
         }
     }

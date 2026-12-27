@@ -16,10 +16,11 @@ pub enum Unit {
     Exchanger,
     FuelBay,
     Dome,
+    Plunger,
 }
 
 impl Unit {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Vessel(true),
         Self::Vessel(false),
         Self::ControlRods,
@@ -27,6 +28,7 @@ impl Unit {
         Self::Exchanger,
         Self::FuelBay,
         Self::Dome,
+        Self::Plunger,
     ];
 
     pub fn model(self) -> Model {
@@ -37,6 +39,7 @@ impl Unit {
             Self::Exchanger => exchanger(),
             Self::FuelBay => fuel_bay(),
             Self::Dome => dome(),
+            Self::Plunger => plunger(),
         }
     }
 }
@@ -48,6 +51,21 @@ const STRIPE: Material = textured(OCHRE, Texture::Flaking(IRON)).rusty(0.3);
 const PIPE: Material = textured(RED, Texture::Wound(12.)).rusty(0.22);
 const BLUE: Ramp = [0x062365, 0x0053b0, 0x008cea, 0x25d9ff, 0xcffaff];
 const HAZARD: Material = textured(FLARE, Texture::Glowing);
+
+/// A control rod and the striped hydraulic sleeve that drives it.
+fn plunger() -> Model {
+    let mut m = Model::new()
+        .shadow([0., 0.], [8., 8.])
+        .cylinder([0., 0., 0.], 2, 4., 42., HAZARD)
+        .cylinder([0., 0., 7.], 2, 6., 6., METAL)
+        .cylinder([0., 0., 29.], 2, 8., 38., ARMOUR);
+    for z in [29., 39., 61.] {
+        m = m.cylinder([0., 0., z], 2, 9., 5., STRIPE);
+    }
+    m.cylinder([0., 0., 67.], 2, 5., 8., HAZARD)
+        .cylinder([0., 0., 75.], 2, 6., 4., METAL)
+        .outlined()
+}
 
 /// The broad lip masks the bottom of the fuel channels. Alternating high and low
 /// coolant loops leave the loading throat facing the extraction cradle clear.

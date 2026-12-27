@@ -5,7 +5,11 @@ use bevy::prelude::*;
 
 use crate::{
     art::{Art, creatures::Act},
-    bosses::{AimedBy, Omen, Reach, free_way, moves::Arena, omen},
+    bosses::{
+        AimedBy, Omen, Reach, free_way,
+        moves::Arena,
+        signals::{self, Signal},
+    },
     effects::{Say, flash, ring, spray},
     ground::{Ground, within_reach},
     iso::{Layer, Pos},
@@ -135,8 +139,16 @@ pub fn wake(
     }
 }
 
-fn announce(arena: &mut Arena, owner: Entity, from: Vec2, reach: Reach, left: f32, damage: f32) {
-    let id = omen(
+fn announce(
+    arena: &mut Arena,
+    owner: Entity,
+    from: Vec2,
+    reach: Reach,
+    left: f32,
+    damage: f32,
+    breed: Breed,
+) {
+    let id = signals::mark(
         &mut arena.commands,
         &arena.art,
         from,
@@ -145,6 +157,11 @@ fn announce(arena: &mut Arena, owner: Entity, from: Vec2, reach: Reach, left: f3
             left,
             damage,
             push: 6.,
+        },
+        match breed {
+            Breed::Cantor => Signal::Song,
+            Breed::Skimmer => Signal::Dive,
+            _ => Signal::Rail,
         },
     );
     arena.commands.entity(id).insert(AimedBy(owner));
@@ -243,7 +260,7 @@ pub fn defend(
                 guard.step = Step::Aim;
                 // Strike counts down this step too.
                 guard.clock = seconds - dt;
-                announce(&mut arena, id, pos.tile, reach, seconds, damage);
+                announce(&mut arena, id, pos.tile, reach, seconds, damage, breed);
             }
             Step::Aim if breed == Breed::Cantor && unit.is_struck_now() => {
                 unit.stagger(2.);

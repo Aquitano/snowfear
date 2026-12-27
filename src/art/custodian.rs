@@ -61,10 +61,10 @@ fn model(frame: Frame, direction: u8) -> Model {
     let open = frame == Frame::Vent;
     let low = match frame {
         Frame::Wreck => 0.,
-        Frame::Brace => 12.,
-        Frame::Vent => 9.,
-        Frame::Step(true) => 16.,
-        Frame::Step(false) => 17.,
+        Frame::Brace => 16.,
+        Frame::Vent => 10.,
+        Frame::Step(true) => 23.,
+        Frame::Step(false) => 25.,
     };
     let signal = if broken {
         plain(COAL)
@@ -73,35 +73,47 @@ fn model(frame: Frame, direction: u8) -> Model {
     } else {
         RED_HOT
     };
-    let mut m = Model::new().shadow([0., 0.], [26., 23.]);
+    let mut m = Model::body().shadow([0., 0.], [36., 31.]);
     for i in 0..6 {
         let angle = TAU * (i as f32 + 0.5) / 6.;
         let reach = front.rotate(Vec2::from_angle(angle));
         let lifts = frame == Frame::Step(i % 2 == 0);
-        let joint = reach * if braced { 22. } else { 18. };
+        let joint = reach * if braced { 31. } else { 26. };
         let knee = joint.extend(if broken {
             5.
         } else {
-            low + 11. + if lifts { 4. } else { 0. }
+            low + 15. + if lifts { 5. } else { 0. }
         });
-        let sole = reach * if braced || broken { 31. } else { 26. };
-        let sole = sole + front * if lifts { 3. } else { -2. };
+        let sole = reach * if braced || broken { 42. } else { 34. };
+        let sole = sole + front * if lifts { 5. } else { -4. };
         let foot = sole.extend(if lifts { 4. } else { 1. });
         let ankle = foot.lerp(knee, 0.28);
         m = m
-            .capsule((reach * 9.).extend(low + 4.), knee, 2.7, CAST)
-            .capsule(knee, ankle, 2.7, PAINT)
-            .capsule(ankle, foot, 1.8, ROD)
-            .ellipsoid(knee.to_array(), [3.6, 3.6, 3.6], HAZARD)
-            .ellipsoid(foot.to_array(), [3.4, 3.4, 1.7], CAST);
+            .capsule((reach * 9.).extend(low + 4.), knee, 3.9, CAST)
+            .capsule((reach * 12.).extend(low + 8.), knee + Vec3::Z, 1.9, ROD)
+            .capsule(knee, ankle, 3.6, PAINT)
+            .capsule(
+                knee.lerp(ankle, 0.38),
+                knee.lerp(ankle, 0.58),
+                3.95,
+                plain(RED),
+            )
+            .capsule(ankle, foot, 2.3, ROD)
+            .ellipsoid(knee.to_array(), [5., 5., 5.], HAZARD)
+            .ellipsoid(
+                (knee + reach.extend(0.) * 4.).to_array(),
+                [2.4, 2.4, 2.4],
+                signal,
+            )
+            .ellipsoid(foot.to_array(), [4.6, 4.6, 2.2], CAST);
     }
     let disk = |z| [0., 0., low + z];
     m = m
-        .cylinder(disk(1.), 2, 14., 8., CAST)
-        .cylinder(disk(8.), 2, 15., 3., HAZARD)
-        .cylinder(disk(11.), 2, 12., 5., CAST)
-        .cylinder(disk(13.), 2, 10., 11., signal)
-        .cylinder(disk(24.), 2, 14., 3., CAST);
+        .cylinder(disk(1.), 2, 19., 8., CAST)
+        .cylinder(disk(8.), 2, 20., 3., HAZARD)
+        .cylinder(disk(11.), 2, 17., 5., CAST)
+        .cylinder(disk(13.), 2, 15., 16., signal)
+        .cylinder(disk(28.), 2, 19., 4., CAST);
     if broken {
         return m
             .capsule(local(-8., -10., 21.), local(25., -16., 3.), 4., PAINT)
@@ -109,71 +121,73 @@ fn model(frame: Frame, direction: u8) -> Model {
             .outlined();
     }
     // A black visor flanked by two striped armour plates.
-    let z = low + 22.;
-    let nose = local(12., 0., z);
+    let z = low + 25.;
+    let nose = local(17., 0., z);
     m = m
-        .ellipsoid(disk(27.), [13., 13., 8.], PAINT)
-        .cylinder(disk(30.), 2, 10., 3., plain(RED))
-        .cylinder(disk(33.), 2, 7., 2., CAST)
-        .cylinder(disk(35.), 2, 4., 3., signal)
+        .ellipsoid(disk(31.), [17., 17., 11.], PAINT)
+        .cylinder(disk(36.), 2, 14., 3., plain(RED))
+        .cylinder(disk(39.), 2, 11., 4., CAST)
+        .cylinder(disk(43.), 2, 7., if open { 9. } else { 4. }, signal)
         .capsule(
-            nose - front.perp().extend(0.) * 5.,
-            nose + front.perp().extend(0.) * 5.,
-            5.,
+            nose - front.perp().extend(0.) * 8.,
+            nose + front.perp().extend(0.) * 8.,
+            6.5,
             plain(RUBBER),
         )
         .capsule(
-            local(17., -3., z),
-            local(17., 3., z),
-            if braced { 2.7 } else { 1.6 },
+            local(23., -6., z),
+            local(23., 6., z),
+            if braced { 3. } else { 2.2 },
             signal,
         );
     for side in [-1., 1.] {
-        let out = if open { 9. } else { 0. };
+        let out = if open { 12. } else { 0. };
         m = m
             .capsule(
-                local(4., (10. + out) * side, z - 9.),
-                local(4., (12. + out) * side, z + 5.),
-                5.,
+                local(4., (15. + out) * side, z - 11.),
+                local(4., (17. + out) * side, z + 8.),
+                6.5,
                 PAINT,
             )
             .capsule(
-                local(5., (10. + out) * side, z - 6.),
-                local(5., (10. + out) * side, z - 3.),
-                5.3,
+                local(5., (15. + out) * side, z - 7.),
+                local(5., (15. + out) * side, z - 3.),
+                6.9,
                 plain(RED),
             );
-        let elbow = local(1., side * (21. + out), z + if braced { 7. } else { -2. });
+        let elbow = local(1., side * (30. + out), z + if braced { 10. } else { -2. });
         let tip = local(
-            if braced { 32. } else { 22. },
+            if braced { 45. } else { 30. },
             if braced {
-                side * 12.
+                side * 15.
             } else {
-                side * (18. + out)
+                side * (23. + out)
             },
             z - 3.,
         );
         let mid = elbow.lerp(tip, 0.45);
         m = m
-            .capsule(local(-6., side * 7., z), elbow, 4.1, CAST)
-            .capsule(elbow, mid, 5., HAZARD)
-            .capsule(mid, tip, 3.3, CAST)
+            .capsule(local(-6., side * 7., z), elbow, 5.1, CAST)
+            .capsule(elbow, mid, 6., HAZARD)
+            .capsule(mid, tip, 4.3, CAST)
             .capsule(
-                mid + Vec3::Z * 3.,
-                tip + Vec3::Z * 3.,
-                1.4,
+                mid + Vec3::Z * 4.,
+                tip + Vec3::Z * 4.,
+                1.9,
                 if braced { RED_HOT } else { ROD },
             )
-            .capsule(tip, tip - front.perp().extend(0.) * 4. * side, 2., PAINT);
-        for i in 0..2 {
-            let from = local(-9. + i as f32 * 6., side * 8., z + 6.);
-            let tip = from + Vec3::Z * if open { 20. } else { 12. + i as f32 * 3. };
-            m = m.capsule(from, tip, 2.3, CAST).capsule(
-                tip - Vec3::Z * 3.,
-                tip,
-                2.5,
-                if open { COLD } else { HAZARD },
-            );
+            .capsule(tip, tip - front.perp().extend(0.) * 6. * side, 2.8, PAINT);
+        // The tall bank of vent stacks breaks up the silhouette. At rest
+        // there is a sliver of light. Under pressure the caps lift clear.
+        for i in 0..3 {
+            let from = local(-16. + i as f32 * 7., side * 12., z + 5.);
+            let cap = from + Vec3::Z * (26. - i as f32 * 5.);
+            let hot = cap + Vec3::Z * if open { 10. } else { 2. };
+            m = m
+                .capsule(from, cap, 3.3, CAST)
+                .capsule(cap - Vec3::Z * 5., cap - Vec3::Z * 4., 3.65, HAZARD)
+                .capsule(cap, hot, 3., signal)
+                .capsule(hot, hot + Vec3::Z, 3.8, CAST);
         }
     }
     m.outlined()
