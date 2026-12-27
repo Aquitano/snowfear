@@ -244,6 +244,9 @@ pub struct Stranger {
     acts_for: f32,
     /// Seconds for which one still sees the blow it has dealt.
     follows_through: f32,
+    /// Which player it was after last step.
+    quarry: Option<usize>,
+    route: Route,
     goal: Option<Vec2>,
     think_in: f32,
     shove: Vec2,
@@ -272,6 +275,52 @@ pub struct Stranger {
     is_asleep: bool,
     /// Where the bell calls it to, and for how many seconds.
     called: Option<(Vec2, f32)>,
+}
+
+/// The player can cross the same tile edge several times before we get around a wall.
+/// Remember the destination at the time we chose a side, so small moves add up.
+#[derive(Default, Debug)]
+struct Route {
+    destination: Vec2,
+    waypoint: Option<Vec2>,
+    check_in: f32,
+}
+
+impl Route {
+    fn follow(
+        &mut self,
+        ground: &Ground,
+        from: Vec2,
+        to: Vec2,
+        aboard: bool,
+        dt: f32,
+    ) -> Option<Vec2> {
+        const REPLAN_DISTANCE: f32 = 1.5;
+        self.check_in -= dt;
+        let direct = self.waypoint == Some(self.destination);
+        let arrived = !direct && self.waypoint.is_some_and(|at| from.distance(at) <= 0.1);
+        let shift = self.destination.distance(to);
+        let moved = shift > REPLAN_DISTANCE;
+        if self.check_in <= 0.0 || arrived || moved {
+            let keep = !direct && !arrived && !moved;
+            let via = self.waypoint.filter(|_| keep);
+            // At a turn, a small sidestep across a tile boundary can make the way back
+            // look shorter. Finish routing to the same spot until the player moves on.
+            let aim = if !direct && self.waypoint.is_some() && shift < 0.5 {
+                self.destination
+            } else {
+                to
+            };
+            self.waypoint = ground.waypoint(from, aim, aboard, via);
+            if via.is_none() || self.waypoint != via {
+                self.destination = aim;
+            }
+            self.check_in = 0.2;
+        }
+        // Track the player between searches, but finish the turn if we chose a detour.
+        self.waypoint
+            .map(|at| if at == self.destination { to } else { at })
+    }
 }
 
 /// Whether it gets on. Somebody who wants to go where nothing leads is pushed to and fro by the others,
@@ -354,6 +403,37 @@ const FIRST_STEPS_BACK: f32 = 5.0;
 pub const BLACK_BLOOD: Color = Color::srgb(0.13, 0.015, 0.03);
 
 impl Stranger {
+    /// Prefer someone on the same side. Two people running abreast should not trade
+    /// the hunter back and forth every time one of them gains a few inches.
+    fn closest(&self, from: Vec2, people: &[(usize, bool, Pos)]) -> Option<usize> {
+        let score = |&(who, aboard, at): &(usize, bool, Pos)| {
+            let distance = at.tile.distance(from);
+            let lead = if self.quarry == Some(who) {
+                (distance * 0.15).min(0.6)
+            } else {
+                0.0
+            };
+            (aboard != self.aboard, distance - lead)
+        };
+        people
+            .iter()
+            .min_by(|a, b| {
+                let (side_a, away_a) = score(a);
+                let (side_b, away_b) = score(b);
+                side_a.cmp(&side_b).then(away_a.total_cmp(&away_b))
+            })
+            .map(|&(who, ..)| who)
+    }
+
+    /// Keep the current picture until the walk is 30 degrees away from its centre.
+    /// The eight pictures meet at 22.5 degrees. Aiming and charging use the exact direction.
+    fn face_walk(&mut self, way: Vec2) {
+        let angle = f32::from(direction_index(self.facing)) * std::f32::consts::FRAC_PI_4;
+        if Vec2::from_angle(angle).dot(way.normalize_or_zero()) < 0.866 {
+            self.facing = way;
+        }
+    }
+
     pub fn health_share(&self) -> f32 {
         (self.health / self.breed.traits().health).clamp(0.0, 1.0)
     }
@@ -663,7 +743,7 @@ fn out_of_the_floods(ground: &Ground, lights: &[(Pos, f32)], from: Vec2) -> Opti
         .into_iter()
         .map(|cell| cell.as_vec2() + 0.5)
         .find(|at| !lights.iter().any(|it| covers(it, *at)))?;
-    ground.next_step(from, out, false)
+    ground.waypoint(from, out, false, None)
 }
 
 /// One blow against something in the train. A few of them break a machine, and each one against the stove
@@ -736,6 +816,33 @@ fn is_looked_at(player: &Player, from: Vec2, at: Vec2) -> bool {
     (at - from).normalize_or_zero().dot(player.facing) > 0.25
 }
 
+/// Ease apart as the gap closes. Even a crowd directly ahead can slow the walk
+/// only so far, and can never send someone back down the path they just took.
+fn in_a_crowd(
+    ahead: Vec2,
+    from: Vec2,
+    room: f32,
+    born: Born,
+    aboard: bool,
+    crowd: &[(Born, bool, Vec2)],
+) -> Vec2 {
+    let mut apart = Vec2::ZERO;
+    for &(other, side, at) in crowd {
+        let away = from - at;
+        if side != aboard || born == other || away.length_squared() >= room * room {
+            continue;
+        }
+        // Two born in exactly the same spot split in a stable order on every computer.
+        let aside = if born < other {
+            ahead.perp()
+        } else {
+            -ahead.perp()
+        };
+        apart += away.normalize_or(aside) * (1.0 - away.length() / room);
+    }
+    (ahead + apart.clamp_length_max(0.6)).clamp_length_max(1.0)
+}
+
 pub fn hunt(
     mut commands: Commands,
     time: Res<Time>,
@@ -777,10 +884,10 @@ pub fn hunt(
         }
     }
     people.sort_by_key(|(who, ..)| *who);
-    let crowd: Vec<(Entity, Vec2)> = strangers
+    let crowd: Vec<_> = strangers
         .iter()
-        .sort_by::<&Pos>(|a, b| by_place(a, b))
-        .map(|(entity, _, pos, ..)| (entity, pos.tile))
+        .sort_by::<(&Pos, &Born)>(by_turn)
+        .map(|(_, other, pos, _, born)| (*born, other.aboard, pos.tile))
         .collect();
     let mut flares: Vec<(Pos, f32)> = flares.iter().map(|(at, it)| (*at, it.0)).collect();
     flares.sort_by(|a, b| by_place(&a.0, &b.0));
@@ -788,15 +895,9 @@ pub fn hunt(
     // The very first one gives a newcomer time to see what is coming.
     let is_the_first = is_docked && run.trips == 0;
     let in_order = strangers.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
-    for (entity, mut other, mut pos, mut layer, _) in in_order {
-        // The closest one it can get at, or the closest.
-        let prey = people.iter().min_by(|(_, a, at_a), (_, b, at_b)| {
-            let away = |at: &Pos| at.tile.distance(pos.tile);
-            let is_elsewhere = |aboard: &bool| *aboard != other.aboard;
-            let by_side = is_elsewhere(a).cmp(&is_elsewhere(b));
-            by_side.then(away(at_a).total_cmp(&away(at_b)))
-        });
-        let who = prey.map_or(turn, |(who, ..)| *who);
+    for (entity, mut other, mut pos, mut layer, born) in in_order {
+        other.quarry = other.closest(pos.tile, &people);
+        let who = other.quarry.unwrap_or(turn);
         let prey = players.iter_mut().find(|(player, _)| player.who == who);
         let Some((mut player, at)) = prey else {
             break;
@@ -884,8 +985,8 @@ pub fn hunt(
         if other.breed == Breed::Double {
             // It holds still while somebody looks.
             let is_seen = is_looked_at(&player, at.tile, pos.tile);
-            other.facing = towards;
             if is_seen && sees {
+                other.facing = towards;
                 continue;
             }
         }
@@ -908,7 +1009,8 @@ pub fn hunt(
         if flare.is_some() != std::mem::replace(&mut other.is_in_light, flare.is_some()) {
             other.think_in = 0.0;
         }
-        let mut speed = 0.0;
+        let mut pursuit = None;
+        let mut walk = None;
         let is_ranged = matches!(other.breed, Breed::Shooter | Breed::Driver);
         let reach = traits.reach;
         // Those on the other train want to get over, or fire from where they are.
@@ -941,16 +1043,12 @@ pub fn hunt(
                     other.facing = bell - pos.tile;
                     continue;
                 }
-                if other.think_in <= 0.0 {
-                    other.think_in = 0.2;
-                    other.goal = ground.next_step(pos.tile, bell, false);
-                }
-                if let Some(goal) = other.goal {
+                if let Some(goal) = other.route.follow(&ground, pos.tile, bell, false, dt) {
                     let way = goal - pos.tile;
                     let step = way.clamp_length_max(traits.speed * dt);
                     let before = pos.tile;
                     pos.tile = ground.slide(pos.tile, step, false);
-                    other.facing = way;
+                    other.face_walk(way);
                     other.stride += before.distance(pos.tile);
                 }
                 continue;
@@ -1209,11 +1307,7 @@ pub fn hunt(
                     other.facing = (at_thing - pos.tile).normalize_or(other.facing);
                     Mood::Wrecking(RAID_BLOW * 0.5)
                 } else {
-                    if other.think_in <= 0.0 {
-                        other.think_in = 0.25;
-                        other.goal = ground.next_step(pos.tile, beside, true);
-                    }
-                    speed = traits.speed;
+                    pursuit = Some((beside, traits.speed));
                     Mood::Hunting
                 }
             }
@@ -1270,21 +1364,13 @@ pub fn hunt(
                     other.facing = towards;
                     Mood::Winding(traits.winds * if crosses { JUMPS_AFTER } else { 1.0 })
                 } else {
-                    if other.think_in <= 0.0 {
-                        other.think_in = 0.25;
-                        other.goal = ground.next_step(pos.tile, edge, false);
-                    }
-                    speed = traits.speed * STORMS;
+                    pursuit = Some((edge, traits.speed * STORMS));
                     Mood::Hunting
                 }
             }
             Mood::Hunting if let Some(Visit::Watches(from)) = other.visit => {
                 if from_the_door > from {
-                    if other.think_in <= 0.0 {
-                        other.think_in = 0.3;
-                        other.goal = ground.next_step(pos.tile, OUTSIDE_THE_DOOR, false);
-                    }
-                    speed = traits.speed * 0.6;
+                    pursuit = Some((OUTSIDE_THE_DOOR, traits.speed * 0.6));
                 } else {
                     other.facing = OUTSIDE_THE_DOOR - pos.tile;
                 }
@@ -1296,18 +1382,13 @@ pub fn hunt(
                     other.charges = false;
                     Mood::Winding(traits.winds)
                 } else {
-                    if other.think_in <= 0.0 {
-                        other.think_in = 0.2;
-                        other.goal = ground.next_step(pos.tile, OUTSIDE_THE_DOOR, false);
-                    }
-                    speed = traits.speed;
+                    pursuit = Some((OUTSIDE_THE_DOOR, traits.speed));
                     Mood::Hunting
                 }
             }
             Mood::Hunting if is_ranged && across < reach && distance > 2.2 && is_clear() => {
                 if other.breed == Breed::Driver && distance > 5.5 {
-                    speed = traits.speed;
-                    other.goal = ground.next_step(pos.tile, at.tile, other.aboard);
+                    pursuit = Some((at.tile, traits.speed));
                 }
                 if other.think_in <= 0.0 {
                     other.think_in = 0.5;
@@ -1340,11 +1421,7 @@ pub fn hunt(
                 Mood::Winding(traits.winds)
             }
             Mood::Hunting if distance < LOSES_SIGHT || other.aboard || is_beside => {
-                if other.think_in <= 0.0 {
-                    other.think_in = 0.2;
-                    other.goal = ground.next_step(pos.tile, at.tile, other.aboard);
-                }
-                speed = traits.speed;
+                pursuit = Some((at.tile, traits.speed));
                 Mood::Hunting
             }
             Mood::Hunting => Mood::Idle(1.0),
@@ -1363,12 +1440,12 @@ pub fn hunt(
                         .max_by(|(a, at_a), (b, at_b)| {
                             a.left.total_cmp(&b.left).then(by_place(at_a, at_b))
                         })
-                        .and_then(|(_, at)| ground.next_step(pos.tile, at.tile, false));
+                        .and_then(|(_, at)| ground.waypoint(pos.tile, at.tile, false, None));
                     other.think_in = if scent.is_some() { 0.3 } else { 1.6 };
                     let turn = Vec2::from_angle(run.rng.f32() * std::f32::consts::TAU);
                     other.goal = scent.or(Some(pos.tile + turn * 2.5));
                 }
-                speed = traits.speed * 0.4;
+                walk = other.goal.map(|at| (at, traits.speed * 0.4));
                 Mood::Idle(0.0)
             }
         };
@@ -1379,30 +1456,36 @@ pub fn hunt(
             radio.write(Radio::Halved);
         }
 
-        if speed > 0.0
-            && let Some(goal) = other.goal
-        {
+        let aboard = other.aboard;
+        if let Some((destination, speed)) = pursuit {
+            walk = other
+                .route
+                .follow(&ground, pos.tile, destination, aboard, dt)
+                .map(|goal| (goal, speed));
+        } else {
+            other.route = Route::default();
+        }
+        if let Some((goal, speed)) = walk {
             let way = goal - pos.tile;
             if way.length() > 0.08 {
-                // They keep out of each other's way.
-                let apart: Vec2 = crowd
-                    .iter()
-                    .filter(|(who, there)| {
-                        *who != entity && there.distance(pos.tile) < traits.girth + 0.2
-                    })
-                    .map(|(_, there)| (pos.tile - *there).normalize_or(Vec2::X) * 0.7)
-                    .sum();
-                let step =
-                    (way.normalize() + apart).normalize_or_zero() * (speed * dt).min(way.length());
+                let ahead = way.normalize();
+                let steer = in_a_crowd(ahead, pos.tile, traits.girth + 0.2, *born, aboard, &crowd);
+                let length = (speed * dt).min(way.length());
                 let before = pos.tile;
-                pos.tile = ground.slide(pos.tile, step, other.aboard);
+                pos.tile = ground.slide(before, steer * length, aboard);
+                // Fall in line where there is no room to pass.
+                if steer != ahead && (pos.tile - before).dot(ahead) < length * HeldUp::GETS_ON {
+                    pos.tile = ground.slide(before, ahead * length, aboard);
+                }
                 if other.held_up.look(pos.tile, speed, dt) {
                     // It stands there and looks at whom it wants.
-                    other.facing = if sees { towards } else { other.facing };
+                    if sees {
+                        other.face_walk(towards);
+                    }
                 } else {
                     // Right in front of its goal the smallest push would turn it around.
                     if way.length() > TURNS_FROM {
-                        other.facing = way;
+                        other.face_walk(way);
                     }
                     other.stride += before.distance(pos.tile);
                 }
@@ -1699,6 +1782,84 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
+    use crate::stops::Stop;
+
+    #[test]
+    fn two_runners_have_to_overtake_each_other_to_draw_the_hunter() {
+        let mut walker = new_stranger(Breed::Walker, false);
+        walker.quarry = Some(1);
+        let mut people = [
+            (0, false, Pos::new(3.9, 0.0, 0.0)),
+            (1, false, Pos::new(-4.0, 0.0, 0.0)),
+        ];
+        assert_eq!(walker.closest(Vec2::ZERO, &people), Some(1));
+        people[0].2.tile.x = 3.0;
+        assert_eq!(walker.closest(Vec2::ZERO, &people), Some(0));
+        people[0].1 = true;
+        assert_eq!(walker.closest(Vec2::ZERO, &people), Some(1));
+        assert_eq!(walker.closest(Vec2::ZERO, &people[..1]), Some(0));
+    }
+
+    #[test]
+    fn walking_along_the_edge_of_two_pictures_does_not_flicker() {
+        let mut walker = new_stranger(Breed::Walker, false);
+        for (degrees, expected) in [(0.0_f32, 0), (24.0, 0), (32.0, 1), (21.0, 1), (12.0, 0)] {
+            walker.face_walk(Vec2::from_angle(degrees.to_radians()));
+            assert_eq!(direction_index(walker.facing), expected);
+        }
+    }
+
+    #[test]
+    fn a_sidestep_behind_a_wall_does_not_send_a_hunter_back() {
+        let mut ground = Ground {
+            stop: Some(Stop::Halt),
+            ..default()
+        };
+        ground
+            .outside_blocked
+            .extend((7..=9).map(|y| IVec2::new(10, y)));
+        let mut route = Route::default();
+        let from = Vec2::new(8.5, 8.5);
+        let left = Vec2::new(12.5, 7.95);
+        let right = Vec2::new(12.5, 8.05);
+        let via = route.follow(&ground, from, left, false, 0.2).unwrap();
+        assert!(via.y < from.y);
+        assert_eq!(route.follow(&ground, from, right, false, 0.2), Some(via));
+        // A real change in the player's course warrants turning around.
+        let far = Vec2::new(12.5, 10.5);
+        assert!(route.follow(&ground, from, far, false, 0.01).unwrap().y > from.y);
+    }
+
+    #[test]
+    fn a_hunter_comes_up_to_a_shut_door_then_runs_through() {
+        let mut ground = Ground {
+            stop: Some(Stop::Station),
+            ..default()
+        };
+        let door = IVec2::new(10, 8);
+        ground.doors.insert(door);
+        ground
+            .outside_blocked
+            .extend((4..=12).map(|y| IVec2::new(10, y)));
+        let mut route = Route::default();
+        let mut at = Vec2::new(7.5, 8.5);
+        let to = Vec2::new(13.5, 8.5);
+        for open in [false, true] {
+            if open {
+                ground.doors.remove(&door);
+                ground.unblock(door);
+            }
+            for _ in 0..120 {
+                let goal = route.follow(&ground, at, to, false, 1.0 / 60.0).unwrap();
+                at = ground.slide(at, (goal - at).clamp_length_max(0.05), false);
+            }
+            if open {
+                assert_eq!(at, to);
+            } else {
+                assert!((9.6..9.75).contains(&at.x), "{at}");
+            }
+        }
+    }
 
     #[test]
     fn a_wave_never_costs_more_than_it_may() {

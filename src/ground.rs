@@ -296,6 +296,20 @@ impl Ground {
             .all(|cell| self.is_open(cell, aboard))
     }
 
+    /// Walking and planning a walk must agree about how much of the tile is solid.
+    fn hits_solid(&self, cell: IVec2, aboard: bool, hits: impl Fn(Rect) -> bool) -> bool {
+        if self.is_open(cell, aboard) {
+            return false;
+        }
+        if self.side(aboard) == Side::Snow
+            && let Some(solids) = self.slim.get(&cell)
+        {
+            return solids.iter().copied().any(hits);
+        }
+        let corner = cell.as_vec2();
+        hits(Rect::from_corners(corner, corner + 1.0))
+    }
+
     /// Whether something keeps a body from moving its leading edge this far along one axis.
     fn stops(&self, from: Vec2, axis: usize, step: f32, aboard: bool) -> bool {
         let across = 1 - axis;
@@ -317,18 +331,7 @@ impl Ground {
             (first as i32..=last as i32).any(|along| {
                 let mut cell = IVec2::splat(beside);
                 cell[axis] = along;
-                if self.is_open(cell, aboard) {
-                    return false;
-                }
-                let slim = self.slim.get(&cell);
-                let slim = slim.filter(|_| self.side(aboard) == Side::Snow);
-                match slim {
-                    Some(solids) => solids.iter().any(|solid| is_in_the_way(*solid)),
-                    None => {
-                        let corner = cell.as_vec2();
-                        is_in_the_way(Rect::from_corners(corner, corner + 1.0))
-                    }
-                }
+                self.hits_solid(cell, aboard, is_in_the_way)
             })
         })
     }
@@ -389,6 +392,32 @@ impl Ground {
     /// The next tile centre on the shortest way to `to`.
     pub fn next_step(&self, from: Vec2, to: Vec2, aboard: bool) -> Option<Vec2> {
         self.path(from, to, aboard)?.first().copied()
+    }
+
+    /// Sweep the square body along the segment. A gap wide enough for a shot may catch a shoulder.
+    fn can_walk_to(&self, from: Vec2, to: Vec2, aboard: bool) -> bool {
+        let low = (from.min(to) - BODY).floor().as_ivec2();
+        let high = (from.max(to) + BODY).floor().as_ivec2();
+        let hits = |solid: Rect| meets(from, to, solid.inflate(BODY)).is_some();
+        !(low.x..=high.x)
+            .any(|x| (low.y..=high.y).any(|y| self.hits_solid(IVec2::new(x, y), aboard, hits)))
+    }
+
+    /// Go straight if possible. Otherwise keep a usable detour or look as far along a new
+    /// one as the body can travel in a straight line. A shut door stays a goal to beat on.
+    pub fn waypoint(&self, from: Vec2, to: Vec2, aboard: bool, via: Option<Vec2>) -> Option<Vec2> {
+        let clear = |at| self.can_walk_to(from, at, aboard);
+        if clear(to) {
+            return Some(to);
+        }
+        if let Some(at) = via
+            && clear(at)
+        {
+            return Some(at);
+        }
+        let path = self.path(from, to, aboard)?;
+        let seen = path.iter().take_while(|at| clear(**at)).last();
+        seen.or(path.first()).copied()
     }
 
     #[cfg(test)]
@@ -521,6 +550,26 @@ mod tests {
             assert_eq!(pushed, stuck);
         }
         assert_ne!(ground.slide(stuck, Vec2::NEG_X, true), stuck);
+    }
+
+    #[test]
+    fn a_shortcut_needs_room_for_both_shoulders() {
+        let mut ground = Ground {
+            stop: Some(Stop::Halt),
+            ..default()
+        };
+        let corner = IVec2::new(8, 6);
+        ground.outside_blocked.insert(corner);
+        let from = Vec2::new(7.5, 6.75);
+        let to = Vec2::new(9.5, 8.75);
+        let via = ground.waypoint(from, to, false, None).unwrap();
+        assert_ne!(via, to);
+        assert!(ground.can_walk_to(from, via, false));
+        // A narrow post in the same cell leaves enough room.
+        ground
+            .slim
+            .insert(corner, vec![Rect::new(8.4, 6.4, 8.6, 6.6)]);
+        assert_eq!(ground.waypoint(from, to, false, Some(via)), Some(to));
     }
 
     #[test]
