@@ -222,7 +222,10 @@ impl Stop {
             Stop::Signals => ("Signal box", "In a cutting without sun. The lamps are out."),
             Stop::Lake => ("Frozen lake", "A ship in the ice. Go light."),
             Stop::Express => ("Dead express", "All seats are taken. Be quiet."),
-            Stop::Village => ("Bell village", "They still come when the bell rings."),
+            Stop::Village => (
+                "Pitchwood",
+                "Start the log winch. Get clear before they come.",
+            ),
             Stop::Glasshouse => ("Glasshouse", "Glass, and green behind it."),
             Stop::Camp => ("Camp 12", "The lamp on the tower still turns."),
             Stop::Pit => ("Pit 4", "It goes a long way in."),
@@ -436,7 +439,7 @@ impl Stop {
 // q queue rail   B bench   h loudspeakers   i instrument box   a snow stake   I pillar   p pallets
 // e broken sledge   F fence with a coat
 // Y radio mast   m, n stranger on snow or floor
-// V bell tower
+// V log winch
 // u seat   N seat with somebody asleep in it
 // - ice   A bow of the ship
 // Z watchtower   r fire basket   X solid rock   M mine cart
@@ -1957,7 +1960,7 @@ fn prize_look(stop: Stop) -> Look {
     match stop {
         Stop::Camp => Look::LampCase,
         Stop::Pit => Look::MinersChest,
-        _ => Look::GlassBell,
+        _ => Look::SeedCabinet,
     }
 }
 
@@ -2338,8 +2341,8 @@ pub fn spawn_stop(
                 tower = Some(tile);
             }
             b'V' => {
-                let bell = put(Look::BellTower);
-                commands.entity(bell).insert(spots::bell());
+                let winch = put(Look::LogWinch);
+                commands.entity(winch).insert(spots::winch());
             }
             b'f' => {
                 let mast = put(Look::Floodlight);

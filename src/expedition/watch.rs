@@ -31,7 +31,7 @@ pub fn post(run: &mut Run, mark: u8, at: Vec2) {
     let breed = match mark {
         b'^' => Breed::Ballista,
         b'~' => Breed::Skimmer,
-        b'$' => Breed::Cantor,
+        b'$' => Breed::Mender,
         _ => unreachable!(),
     };
     run.expedition.posts.push(Post {
@@ -129,7 +129,7 @@ pub fn wake(
         let line = match post.breed {
             Breed::Ballista => "A ballista. Hit its blue furnace after the shot.",
             Breed::Skimmer => "A skimmer. Sidestep its dive.",
-            Breed::Cantor => "A Cantor. Hit it before it can mend the others.",
+            Breed::Mender => "Mender. Hit the welder to cut the repair beam.",
             _ => unreachable!(),
         };
         say.write(Say::new(line));
@@ -159,7 +159,7 @@ fn announce(
             push: 6.,
         },
         match breed {
-            Breed::Cantor => Signal::Song,
+            Breed::Mender => Signal::Weld,
             Breed::Skimmer => Signal::Dive,
             _ => Signal::Rail,
         },
@@ -169,8 +169,8 @@ fn announce(
 }
 
 /// The lanes are fixed at the start of the wind-up. The ballista is armoured
-/// until it fires. The skimmer physically crosses its marked lane. The Cantor
-/// has a safe spot at its feet, and any hit interrupts the whole call.
+/// until it fires. The skimmer physically crosses its marked lane. The Mender
+/// has a safe spot at its feet, and any hit interrupts the repair cycle.
 pub fn defend(
     mut arena: Arena,
     mut units: Query<(Entity, &mut Stranger, &mut Pos, Option<&mut Guard>)>,
@@ -184,7 +184,7 @@ pub fn defend(
         .filter_map(|(id, _, _, it)| it.map(|guard| (guard.post, id)))
         .collect();
     order.sort_by_key(|(index, _)| *index);
-    let mut songs = Vec::new();
+    let mut repairs = Vec::new();
     for (_, id) in order {
         let Ok((_, mut unit, mut pos, Some(mut guard))) = units.get_mut(id) else {
             continue;
@@ -213,7 +213,7 @@ pub fn defend(
                 let (speed, range, seconds, damage) = match breed {
                     Breed::Ballista => (1.65, 10., 1.35, 15.),
                     Breed::Skimmer => (4.2, 6., 0.92, 11.),
-                    Breed::Cantor => (2.4, 6.6, 1.45, 9.),
+                    Breed::Mender => (2.4, 6.6, 1.45, 9.),
                     _ => unreachable!(),
                 };
                 let delta = to - pos.tile;
@@ -239,7 +239,7 @@ pub fn defend(
                     }
                     continue;
                 }
-                let reach = if breed == Breed::Cantor {
+                let reach = if breed == Breed::Mender {
                     Reach::Ring(1.7, range)
                 } else {
                     let far = if breed == Breed::Skimmer {
@@ -262,7 +262,7 @@ pub fn defend(
                 guard.clock = seconds - dt;
                 announce(&mut arena, id, pos.tile, reach, seconds, damage, breed);
             }
-            Step::Aim if breed == Breed::Cantor && unit.is_struck_now() => {
+            Step::Aim if breed == Breed::Mender && unit.is_struck_now() => {
                 unit.stagger(2.);
                 spray(
                     &mut arena.commands,
@@ -291,9 +291,9 @@ pub fn defend(
                             },
                         )
                     }
-                    Breed::Cantor => {
-                        songs.push((id, pos.tile));
-                        arena.sounds(Cue::Bell, pos.tile);
+                    Breed::Mender => {
+                        repairs.push((id, pos.tile));
+                        arena.sounds(Cue::Stamps, pos.tile);
                         (2., Step::Cool)
                     }
                     _ => unreachable!(),
@@ -327,7 +327,7 @@ pub fn defend(
             }
         }
     }
-    for (source, from) in songs {
+    for (source, from) in repairs {
         for (id, mut unit, pos, _) in &mut units {
             if id == source
                 || unit.aboard

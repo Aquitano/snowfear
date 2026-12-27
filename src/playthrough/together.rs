@@ -2599,7 +2599,7 @@ fn what_single_stops_have_happens_on_both_computers() {
             let mut options = world.query::<(&Action, &Pos)>();
             let mut options = options.iter(world);
             let found = options
-                .find(|(it, _)| matches!(it, Action::Mains | Action::Bell | Action::Brazier));
+                .find(|(it, _)| matches!(it, Action::Mains | Action::Winch | Action::Brazier));
             at = found.map_or(at, |(_, there)| there.tile);
         });
         pair.put(0, at + Vec2::new(0.0, 1.0), 0.0, false);

@@ -74,7 +74,7 @@ pub enum Action {
     /// Wakes the floodlights of a stop.
     Mains,
     /// Draws everybody at a stop to it.
-    Bell,
+    Winch,
     /// Burns for a while with one coal out of the bag.
     Brazier,
     /// The switch of a car on the board beside the stove.
@@ -315,7 +315,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
             Action::Mate(who) => Some(Prompt::hold(key, format!("Pull the {} up", run.name(who)))),
             Action::Mains => Some(Prompt::hold(key, "Throw the switch")),
-            Action::Bell => Some(Prompt::hold(key, "Ring the bell")),
+            Action::Winch => Some(Prompt::hold(key, "Start the log winch")),
             Action::Brazier if !run.me.bag.contains(&Loot::Coal) => {
                 Some(Prompt::refused(key, "It needs a coal out of your bag"))
             }

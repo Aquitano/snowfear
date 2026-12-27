@@ -1151,7 +1151,7 @@ fn hit(shape: &Shape, start: Vec3) -> Option<Hit> {
 /// A stack of elliptical sections. Walk from the cap towards the ground, at
 /// most half a pixel per step. Only the part where the ray lies inside the
 /// bounding box of the current pair of rings can contain a visible surface.
-/// This handles non-circular bells and even overhanging flanges.
+/// This handles elliptical tapers and even overhanging flanges.
 fn turned_hit(rings: &[Vec3], origin: Vec3) -> Option<Hit> {
     let offset = origin.truncate() - origin.z;
     for &[lo, hi] in rings.array_windows::<2>().rev() {

@@ -43,9 +43,9 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     for land in Land::ALL {
         let (large, small) = match land {
             Land::Works => (kiln(), crane()),
-            Land::Woods => (shrine(), gate()),
+            Land::Woods => (sapworks(), timber_yard()),
             Land::Waste => (zeppelin(), vane()),
-            Land::City => (clock(), viaduct()),
+            Land::City => (terminus(), viaduct()),
             Land::Ice => (skull(), crystals()),
             Land::Institute => (orrery(), lens()),
         };
@@ -180,106 +180,161 @@ fn crane() -> Model {
     m
 }
 
-// A roof of overlapping eaves. Separate tiers leave dark bands between
-// the undercroft, the bell and the lantern.
-fn eaves(mut m: Model, radius: f32, at: f32) -> Model {
-    for n in 0..5 {
-        let r = radius * (1. - 0.145 * n as f32);
-        let z = at + n as f32 * 4.;
-        m = m.cuboid([-r, -r, z], [r, r, z + 5.], SLATE);
-        if n == 0 {
-            m = m.cuboid([-r - 1., -r - 1., z - 2.], [r + 1., r + 1., z], COPPER);
+/// A winter camp is built into a single broken giant. Every root follows a
+/// different path under the low catwalk. A pipe feeds the green cistern.
+fn sapworks() -> Model {
+    let bark = textured(DARK_WOOD, Texture::Planks(2, 6.))
+        .grimy(0.65)
+        .snowed(0.36);
+    let rime = plain(SNOW).snowed(0.8);
+    let leaves = textured(GREEN, Texture::Flaking(TEAL)).snowed(0.82);
+    let sap = textured(JADE, Texture::Glowing);
+    let mut m = Model::new()
+        .shadow([0., 0.], [59., 53.])
+        .turned(
+            [-6., -4., 0.],
+            &[
+                [39., 33., 0.],
+                [28., 25., 32.],
+                [23., 21., 75.],
+                [20., 16., 117.],
+                [14., 13., 149.],
+            ],
+            bark,
+        )
+        .ellipsoid([-6., -4., 148.], [15., 13., 6.], rime);
+    for i in 0..11 {
+        let [x, y] = circle(i, 11);
+        let d = [42., 52., 39., 54., 42., 45., 51., 45., 38., 51., 55.][i];
+        let knot = [x * 28. - 6., y * 27. - 4., 19.];
+        let end = [x * d - 5., y * d, 4.];
+        m = m
+            .capsule(
+                [x * 17. - 6., y * 16. - 4., 90. + (i % 4) as f32 * 15.],
+                knot,
+                5.5,
+                bark,
+            )
+            .capsule(knot, end, 7.3, bark)
+            .capsule([knot[0], knot[1], 26.], [end[0], end[1], 10.], 2.7, rime)
+            .ellipsoid(end, [10., 10., 5.], rime);
+    }
+    // A cut limb, a fork, three little fans of needles and icicles under them.
+    for (x, y, z, tip) in [
+        (-52., 9., 123., 148.),
+        (-29., -31., 135., 177.),
+        (5., -42., 111., 123.),
+        (30., -19., 126., 161.),
+        (4., -4., 149., 183.),
+        (-6., 36., 110., 137.),
+    ] {
+        let mid = [x, y, z];
+        let end = [x * 1.32, y * 1.32, tip];
+        m = m
+            .capsule([-6., -4., z - 29.], mid, 6.8, bark)
+            .capsule(mid, end, 4., bark)
+            .capsule(
+                [x + 2., y + 4., z - 1.],
+                [x * 1.24, y * 1.24, z + 11.],
+                2.6,
+                bark,
+            )
+            .capsule([x, y, z + 6.], [end[0], end[1], tip + 4.], 2.7, rime);
+        for (u, v, k) in [(0., 0., 0.), (10., -5., 6.), (-9., 4., -3.)] {
+            m = m
+                .ellipsoid([end[0] + u, end[1] + v, tip + k], [16., 10., 6.], leaves)
+                .ellipsoid([end[0] + u, end[1] + v, tip + k + 4.], [14., 9., 4.], rime);
+        }
+        for (u, length) in [(1., 9.), (5., 6.), (-3., 14.)] {
+            m = m.turned(
+                [x + u, y + 2., z - length],
+                &[[0.25, 0.25, 0.], [1.6, 1.6, length]],
+                plain(ICE),
+            );
         }
     }
-    for x in [-radius, radius] {
-        for y in [-radius, radius] {
-            m = m
-                .capsule(
-                    [x * 0.68, y * 0.68, at + 5.],
-                    [x * 1.12, y * 1.12, at + 8.],
-                    2.,
-                    SLATE,
-                )
-                .ellipsoid([x, y, at - 6.], [2.5, 2.5, 4.], LIGHT);
+    // A lop-sided cabin on a projecting gallery. The two broad windows cast
+    // warm light through all four panes even when the pump is off.
+    m = m
+        .cuboid([-32., -15., 63.], [42., 45., 69.], OAK)
+        .cuboid([-19., -10., 69.], [34., 38., 99.], bark)
+        .cuboid([33., -4., 74.], [35., 31., 93.], LIGHT)
+        .cuboid([-14., 37., 74.], [28., 39., 93.], LIGHT);
+    for z in [76., 85., 94.] {
+        m = m.cuboid([-18., 37., z], [35., 40., z + 1.6], OAK).cuboid(
+            [33., -8., z],
+            [36., 40., z + 1.6],
+            OAK,
+        );
+    }
+    for k in 0..5 {
+        let v = -13. + k as f32 * 10.;
+        m = m.cuboid([v, 37., 70.], [v + 2., 40., 98.], PAINT).cuboid(
+            [33., v + 8., 70.],
+            [36., v + 10., 98.],
+            PAINT,
+        );
+    }
+    for k in 0..7 {
+        let x = -26. + k as f32 * 10.;
+        let z = 103. - k as f32 * 1.9;
+        m = m
+            .cuboid([x, -16., z], [x + 10., 45., z + 4.], PAINT)
+            .cuboid([x, -16., z + 4.], [x + 10., 45., z + 6.5], rime)
+            .cuboid([x, 43., 64.], [x + 1.7, 45., 80.], COPPER);
+    }
+    m = m
+        .cuboid([-27., 43., 79.], [43., 45., 81.], EDGE)
+        .cylinder([26., 0., 98.], 2, 4.2, 29., IRONWORK)
+        .cylinder([26., 0., 125.], 2, 5.5, 3., EDGE);
+    for (x, y) in [(36., 33.), (38., -3.), (-18., 40.)] {
+        m = m.cylinder([x, y, 4.], 2, 3.7, 61., bark).capsule(
+            [x, y, 36.],
+            [0., 0., 64.],
+            2.7,
+            COPPER,
+        );
+    }
+    for (x, y) in [(4., 32.), (31., 6.)] {
+        m = m
+            .cylinder([x, y, 2.], 2, 12., 9., IRONWORK)
+            .cylinder([x, y, 11.], 2, 10., 30., sap)
+            .cylinder([x, y, 40.], 2, 12., 6., COPPER)
+            .capsule([x, y, 46.], [x, y, 55.], 3., COPPER)
+            .capsule([x, y, 55.], [-5., -4., 55.], 3., COPPER);
+        for n in 0..6 {
+            let [u, v] = circle(n, 6);
+            m = m.cylinder([x + u * 10., y + v * 10., 10.], 2, 1.3, 30., IRONWORK);
         }
     }
     m
 }
 
-fn shrine() -> Model {
-    let jade = textured(JADE, Texture::Glowing);
-    let mut m = Model::new()
-        .shadow([0., 0.], [52., 52.])
-        .cuboid([-42., -42., 0.], [42., 42., 5.], SANDSTONE)
-        .cuboid([-37., -37., 5.], [37., 37., 9.], SANDSTONE)
-        .cuboid([-34., -34., 9.], [34., 34., 13.], OAK)
-        .cylinder([0., 0., 13.], 2, 17., 6., plain(STONE))
-        .cylinder([0., 0., 19.], 2, 15., 1.5, jade)
-        .ellipsoid([0., 0., 30.], [6., 6., 9.], COPPER)
-        .turned(
-            [0., 0., 31.],
-            &[
-                [23., 23., 0.],
-                [23., 23., 4.],
-                [17., 17., 12.],
-                [15., 15., 32.],
-                [9., 9., 39.],
-                [4., 4., 43.],
-            ],
-            textured(BRASS, Texture::Flaking(TEAL)),
-        )
-        .cylinder([0., 0., 35.], 2, 23., 2., jade)
-        .cylinder([0., 0., 54.], 2, 16.8, 2., jade)
-        .cylinder([0., 0., 72.], 2, 5., 12., IRONWORK);
-    for x in [-26., 26.] {
-        for y in [-26., 26.] {
+fn timber_yard() -> Model {
+    let bark = textured(DARK_WOOD, Texture::Creased).snowed(0.46);
+    let mut m =
+        Model::new()
+            .shadow([0., 0.], [31., 26.])
+            .cuboid([-20., -17., 0.], [21., 17., 5.], OAK);
+    for i in 0..4 {
+        for j in i..4 {
+            let y = j as f32 * 10. - i as f32 * 5. - 15.;
+            let z = i as f32 * 8.7 + 10.;
+            let end = 20. + ((i + j * 3) % 4) as f32;
             m = m
-                .cylinder([x, y, 12.], 2, 6., 8., plain(STONE))
-                .cylinder([x, y, 20.], 2, 4.3, 59., PAINT)
-                .cylinder([x, y, 21.], 2, 5., 5., COPPER)
-                .cylinder([x, y, 66.], 2, 5., 4., COPPER)
-                .cuboid([x - 6., y - 6., 71.], [x + 6., y + 6., 79.], OAK)
-                .capsule([x, y, 52.], [x * 0.24, y, 79.], 2., OAK)
-                .capsule([x, y, 52.], [x, y * 0.24, 79.], 2., OAK);
+                .cylinder([-23., y, z], 0, 5.2, end + 23., bark)
+                .cylinder([end, y, z], 0, 4.3, 0.6, plain(WOOD))
+                .cylinder([end + 0.6, y, z], 0, 2.2, 0.2, plain(BRASS));
         }
     }
-    m = eaves(m, 42., 80.);
-    m = m
-        .cuboid([-21., -21., 99.], [21., 21., 117.], OAK)
-        .cuboid([-20., -22., 102.], [19., 22., 113.], jade)
-        .cuboid([-22., -20., 102.], [22., 19., 113.], jade);
-    for p in [-18., -9., 0., 9., 18.] {
+    for x in [-14., 13.] {
         m = m
-            .cuboid([p - 1., -23., 100.], [p + 1., 23., 116.], OAK)
-            .cuboid([-23., p - 1., 100.], [23., p + 1., 116.], OAK);
+            .capsule([x, -21., 4.], [x, 0., 43.], 1.2, IRONWORK)
+            .capsule([x, 20., 4.], [x, 0., 43.], 1.2, IRONWORK);
     }
-    m = eaves(m, 32., 117.);
-    m = m.cuboid([-11., -11., 133.], [11., 11., 145.], PAINT);
-    m = eaves(m, 21., 144.);
-    m.cylinder([0., 0., 162.], 2, 2., 24., COPPER)
-        .ellipsoid([0., 0., 174.], [5., 5., 6.], jade)
-}
-
-fn gate() -> Model {
-    let mut m = Model::new()
-        .shadow([0., 0.], [26., 23.])
-        .cuboid([-19., -8., 0.], [19., 8., 7.], SANDSTONE)
-        .cuboid([-12., -8., 7.], [12., 8., 17.], OAK)
-        .cuboid([-24., -4., 49.], [24., 4., 54.], OAK)
-        .capsule([-20., 0., 44.], [0., 0., 34.], 1.3, COPPER)
-        .capsule([20., 0., 44.], [0., 0., 34.], 1.3, COPPER)
-        .ellipsoid(
-            [0., 0., 29.],
-            [7., 7., 9.],
-            textured(JADE, Texture::Glowing),
-        );
-    for x in [-16., 16.] {
-        m = m
-            .cylinder([x, 0., 0.], 2, 4., 52., PAINT)
-            .cylinder([x, 0., 1.], 2, 6., 10., plain(STONE))
-            .cylinder([x, 0., 42.], 2, 4.6, 2., COPPER);
-    }
-    eaves(m, 24., 55.)
+    m.cuboid([-23., -21., 1.], [-18., -16., 54.], OAK)
+        .cuboid([-25., -23., 46.], [-16., -14., 55.], LIGHT)
+        .cuboid([-26., -24., 55.], [-15., -13., 58.], SLATE)
 }
 
 fn zeppelin() -> Model {
@@ -368,42 +423,39 @@ fn vane() -> Model {
     m
 }
 
-fn clock() -> Model {
+/// The elevated junction. Split piers, enamel light boxes, a two-storey
+/// ticket hall and a winged diamond, readable from both approaches.
+fn terminus() -> Model {
     let facade = textured(STONE, Texture::Panels(12., 17.)).grimy(0.7);
     let neon = textured(FLARE, Texture::Glowing);
+    let dusk = textured(HULL, Texture::Pane(7));
     let mut m = Model::new()
-        .shadow([0., 0.], [55., 55.])
+        .shadow([0., 0.], [56., 55.])
         .cuboid([-41., -41., 0.], [41., 41., 9.], SANDSTONE)
         .cuboid([-36., -36., 9.], [36., 36., 43.], IRONWORK)
-        .cuboid([-32., -32., 42.], [32., 32., 146.], facade)
-        .cuboid([-34., -34., 94.], [34., 34., 149.], SLATE)
-        .cuboid([-39., -39., 149.], [39., 39., 155.], SANDSTONE)
-        .cuboid([-30., -30., 155.], [30., 30., 164.], COPPER)
-        .cuboid([-20., -20., 164.], [20., 20., 173.], IRONWORK)
-        .turned(
-            [0., 0., 173.],
-            &[
-                [18., 18., 0.],
-                [13., 13., 10.],
-                [4., 4., 16.],
-                [1., 1., 34.],
-            ],
-            SLATE,
-        )
-        .ellipsoid([0., 0., 206.], [3., 3., 3.], neon);
-    for (r, z) in [(43., 38.), (38., 87.), (37., 142.), (30., 161.)] {
+        .cuboid([-32., -32., 42.], [32., 32., 110.], facade)
+        .cuboid([-34., -34., 101.], [34., 34., 144.], SLATE)
+        .cuboid([-36., -36., 144.], [36., 36., 150.], SANDSTONE);
+    for (r, z) in [(43., 38.), (38., 96.), (37., 142.)] {
         m = m.cuboid([-r, -r, z], [r, r, z + 5.], EDGE).cuboid(
             [-r - 1., -r - 1., z + 2.],
             [r + 1., r + 1., z + 3.5],
             neon,
         );
     }
-    for p in [-29., -20., 20., 29.] {
+    // A flat, staggered crown and two bare radio antennae.
+    for (r, z) in [(28., 150.), (22., 159.), (16., 168.)] {
         m = m
-            .cuboid([p - 2., -36., 6.], [p + 2., 36., 88.], SANDSTONE)
-            .cuboid([-36., p - 2., 6.], [36., p + 2., 88.], SANDSTONE);
+            .cuboid([-r, -r, z], [r, r, z + 7.], IRONWORK)
+            .cuboid([-r - 1., -r - 1., z + 7.], [r + 1., r + 1., z + 9.], EDGE)
+            .cuboid([-r, r, z + 3.], [r, r + 1., z + 5.], neon)
+            .cuboid([r, -r, z + 3.], [r + 1., r, z + 5.], neon);
     }
-    // Readable from either street. Both hands have stopped at twelve past six.
+    for (x, y, z) in [(-10., -9., 203.), (9., -11., 193.)] {
+        m = m
+            .cylinder([x, y, 176.], 2, 1.3, z - 176., IRONWORK)
+            .cylinder([x, y, z], 2, 1.8, 4., neon);
+    }
     for axis in [0, 1] {
         let at = |depth, u, z| {
             if axis == 0 {
@@ -413,31 +465,63 @@ fn clock() -> Model {
             }
         };
         m = m
-            .cuboid(at(-37., -13., 9.), at(37., 13., 32.), plain(GLASS))
-            .cuboid(at(-38., -1., 9.), at(38., 1., 32.), COPPER)
-            .cuboid(at(-38., -14., 29.), at(38., 14., 31.), LIGHT)
-            .cylinder(at(32., 0., 117.), axis, 24., 5., IRONWORK)
-            .cylinder(at(37., 0., 117.), axis, 22., 2., COPPER)
-            .cylinder(at(39., 0., 117.), axis, 20., 1., LIGHT);
-        for i in 0..12 {
-            let [u, v] = circle(i, 12);
-            m = m.capsule(
-                at(40., 18. * u, 117. + 18. * v),
-                at(40., 15. * u, 117. + 15. * v),
-                1.,
-                IRONWORK,
-            );
+            .cuboid(at(-37., -19., 9.), at(37., 19., 34.), dusk)
+            .cuboid(at(-38., -1., 9.), at(38., 1., 34.), COPPER)
+            .cuboid(at(-38., -19., 29.), at(38., 19., 31.), LIGHT)
+            .cuboid(at(36., -24., 32.), at(49., 24., 35.), SLATE)
+            .cuboid(at(48., -24., 31.), at(49., 24., 33.), neon);
+        for u in [-28., -19., 19., 28.] {
+            m = m
+                .cuboid(at(-36., u - 2., 6.), at(36., u + 2., 96.), SANDSTONE)
+                .cuboid(at(36., u - 1., 48.), at(37., u + 1., 86.), COPPER)
+                .cuboid(at(36., u - 1., 8.), at(37., u + 1., 27.), LIGHT);
         }
-        let right = if axis == 0 { -1. } else { 1. };
-        m = m
-            .capsule(
-                at(41., 0., 117.),
-                at(41., 14. * right, 122.),
-                1.35,
-                IRONWORK,
-            )
-            .capsule(at(41., 0., 117.), at(41., -right, 108.), 1.7, IRONWORK)
-            .cylinder(at(41., 0., 117.), axis, 2.8, 2., PAINT);
+        for i in 0..4 {
+            let z = 47. + 12. * i as f32;
+            for k in 0..5 {
+                let u = 6. * k as f32 - 14.;
+                let glass = if (i * 3 + k * 5 + axis) % 7 < 3 {
+                    LIGHT
+                } else {
+                    dusk
+                };
+                m = m
+                    .cuboid(at(32., u, z), at(33., u + 4., z + 9.), glass)
+                    .cuboid(at(33., u - 1., z + 3.), at(34., u + 5., z + 4.), IRONWORK);
+            }
+        }
+        // Three wings of decreasing length on either side of the old line's insignia.
+        for sign in [-1., 1.] {
+            m = m
+                .capsule(at(35., 0., 105.), at(35., 14. * sign, 122.), 1.8, LIGHT)
+                .capsule(at(35., 0., 139.), at(35., 14. * sign, 122.), 1.8, LIGHT);
+            for k in 0..3 {
+                let z = 129. - k as f32 * 6.;
+                m = m.capsule(
+                    at(35., 19. * sign, z),
+                    at(35., (31. - 3. * k as f32) * sign, z),
+                    1.6,
+                    neon,
+                );
+            }
+            m = m
+                .capsule(at(37., 0., 133.), at(37., 7. * sign, 122.), 2.3, neon)
+                .capsule(at(37., 0., 122.), at(37., 7. * sign, 113.), 2.3, neon);
+        }
+    }
+    // An enamel corner sign, its lamps still on under a ridge of snow.
+    m = m.cuboid([29., 29., 44.], [42., 42., 138.], PAINT).cuboid(
+        [27., 27., 138.],
+        [44., 44., 142.],
+        EDGE,
+    );
+    for i in 0..7 {
+        let z = 52. + 12. * i as f32;
+        m = m.cuboid(
+            [32., 32., z],
+            [43., 43., z + 5.],
+            if i % 3 == 0 { LIGHT } else { neon },
+        );
     }
     m
 }
@@ -719,14 +803,11 @@ fn controls(land: Land) -> Model {
             .cylinder([0., 0., 26.], 2, 8., 3., PAINT)
             .cylinder([0., 0., 29.], 2, 3., 2., light),
         Land::Woods => m
-            .capsule([-6., -6., 19.], [-6., -6., 39.], 1.8, OAK)
-            .capsule([-6., -6., 39.], [4., 4., 39.], 1.8, OAK)
-            .turned(
-                [1., 1., 25.],
-                &[[6., 6., 0.], [4., 4., 4.], [3., 3., 10.], [1., 1., 13.]],
-                COPPER,
-            )
-            .ellipsoid([1., 1., 24.], [2., 2., 3.], light),
+            .cylinder([0., 0., 20.], 2, 5., 8., IRONWORK)
+            .cylinder([0., 0., 28.], 2, 2.4, 9., COPPER)
+            .capsule([-9., 0., 38.], [9., 0., 38.], 2.2, PAINT)
+            .capsule([0., 4., 24.], [0., 10., 24.], 2., FRAME)
+            .capsule([0., 10., 24.], [0., 10., 20.], 1.5, light),
         Land::Waste => m
             .cylinder([0., 0., 20.], 2, 5., 9., FRAME)
             .cylinder([0., 0., 29.], 2, 4., 7., light)

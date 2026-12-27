@@ -86,9 +86,9 @@ impl Device {
         let label = match self {
             Self::Control => match land {
                 Land::Works => "Quench the furnace",
-                Land::Woods => "Ring the sanctuary bell",
+                Land::Woods => "Prime the sap pump",
                 Land::Waste => "Signal the airship",
-                Land::City => "Stop the clock",
+                Land::City => "Power the line",
                 Land::Ice => "Start the ice drill",
                 Land::Institute if run.expedition.active => "Return to the platform",
                 Land::Institute => "Reverse the stasis field",
@@ -98,16 +98,16 @@ impl Device {
                     key,
                     match land {
                         Land::Works => "Find the furnace valve",
-                        Land::Woods => "Ring the sanctuary bell first",
+                        Land::Woods => "Prime the sap pump first",
                         Land::Waste => "Signal the airship first",
-                        Land::City => "Stop the clock first",
+                        Land::City => "Power the line first",
                         Land::Ice => "Start the drill first",
                         Land::Institute => "Reverse the field first",
                     },
                 );
             }
             Self::Cache => "Take the expedition supplies",
-            Self::Tram { outbound: true } => "Ride to the clock district",
+            Self::Tram { outbound: true } => "Ride to the terminus",
             Self::Tram { outbound: false } => "Ride to the platform",
         };
         Prompt::press(key, label)
@@ -324,8 +324,8 @@ pub fn use_device(
                     "The grates are cool. Find the gold case.",
                 ),
                 Land::Woods => (
-                    Cue::Bell,
-                    "Sanctuary",
+                    Cue::ValveOpens,
+                    "Sap flowing",
                     "Stand in the green moss to get warm.",
                 ),
                 Land::Waste => {
@@ -351,7 +351,7 @@ pub fn use_device(
                 }
                 Land::City => (
                     Cue::FrameRattles,
-                    "Time stopped",
+                    "Line powered",
                     "Red strips recharge your dash.",
                 ),
                 Land::Ice => {
@@ -382,7 +382,7 @@ pub fn use_device(
 fn discovery(land: Land) -> &'static str {
     match land {
         Land::Works => "Cross the grates between blasts. Find the valve.",
-        Land::Woods => "The resin holds your feet. Follow the bells.",
+        Land::Woods => "The resin holds your feet. Warm it at the pump.",
         Land::Waste => "Dash through the crosswind to reach the signal.",
         Land::City => "The last handcar still runs along the red line.",
         Land::Ice => "Run across the cracks. There is a drill by the bones.",

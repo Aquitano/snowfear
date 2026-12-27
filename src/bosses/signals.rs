@@ -1,5 +1,5 @@
 //! Light on the actual danger area. Every dot belongs to its warning. Breaking
-//! a Cantor's song therefore clears the ring the same frame the danger passes.
+//! a Mender's repair cycle therefore clears the ring the same frame the danger passes.
 
 use bevy::prelude::*;
 
@@ -18,7 +18,7 @@ pub enum Signal {
     Wave,
     Plunger,
     Dive,
-    Song,
+    Weld,
 }
 
 enum Mark {
@@ -107,7 +107,7 @@ pub fn show(
         };
         let t = 1. - omen.left / light.seconds;
         let colour = match signal {
-            Signal::Song => Color::srgb(2.4, 0.62, 2.),
+            Signal::Weld => Color::srgb(2.4, 0.62, 2.),
             Signal::Dive => Color::srgb(2., 1.1, 0.24),
             Signal::Wave => Color::srgb(2.8, 0.37, 0.43),
             _ => Color::srgb(3.2, 0.52, 0.09),

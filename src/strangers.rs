@@ -54,7 +54,7 @@ pub enum Breed {
     /// District guards. They stay near their machinery.
     Ballista,
     Skimmer,
-    Cantor,
+    Mender,
     /// In the city. Blind, and goes for noise.
     Listener,
     /// In the ice desert. Comes up under whoever stands still.
@@ -194,7 +194,7 @@ impl Breed {
                 girth: 0.48,
                 chest: 23.,
             },
-            Breed::Cantor => Traits {
+            Breed::Mender => Traits {
                 health: 21.,
                 speed: 2.4,
                 winds: 1.45,
@@ -396,7 +396,7 @@ impl Breed {
         match self {
             Breed::Ballista => Some(Kind::Ballista),
             Breed::Skimmer => Some(Kind::Skimmer),
-            Breed::Cantor => Some(Kind::Cantor),
+            Breed::Mender => Some(Kind::Mender),
             _ => None,
         }
     }
@@ -439,7 +439,7 @@ impl Breed {
             | Breed::Custodian
             | Breed::Ballista
             | Breed::Skimmer
-            | Breed::Cantor => None,
+            | Breed::Mender => None,
         }
     }
 
@@ -466,7 +466,7 @@ impl Breed {
             | Breed::Custodian
             | Breed::Ballista
             | Breed::Skimmer
-            | Breed::Cantor => 99,
+            | Breed::Mender => 99,
             // Nobody pays for a boss.
             Breed::Smelter
             | Breed::Sawyer
@@ -604,7 +604,7 @@ pub struct Stranger {
     stands_at: Option<(Vec2, Vec2)>,
     /// Only noise wakes it, or a blow.
     is_asleep: bool,
-    /// Where the bell calls it to, and for how many seconds.
+    /// Where the log winch draws it, and for how many seconds.
     called: Option<(Vec2, f32)>,
 }
 
@@ -690,8 +690,8 @@ const COMES_BACK_BEHIND: f32 = 0.5;
 const STEPS_ASIDE: f32 = 1.5;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
-/// Closer than this, somebody is worth more than a bell.
-const FORGETS_THE_BELL: f32 = 2.4;
+/// Closer than this, somebody is worth more than a noisy machine.
+const IGNORES_THE_WINCH: f32 = 2.4;
 pub const LOSES_SIGHT: f32 = 14.0;
 /// How far away fresh blood draws it.
 const SMELLS_BLOOD: f32 = 9.0;
@@ -1037,9 +1037,9 @@ impl Stranger {
         self.perform_as(Act::Idle, 0.1);
     }
 
-    /// It goes to where the bell rings, unless it has somebody right in front of it.
-    pub fn call_to(&mut self, bell: Vec2, seconds: f32) {
-        self.called = Some((bell, seconds));
+    /// It follows the sound of the winch, unless it has somebody right in front of it.
+    pub fn call_to(&mut self, winch: Vec2, seconds: f32) {
+        self.called = Some((winch, seconds));
         self.think_in = 0.0;
         self.rouse();
     }
@@ -1568,16 +1568,16 @@ pub fn hunt(
         if other.watches() && distance < WATCHES_UNTIL {
             other.visit = Some(Visit::Comes);
         }
-        if let Some((bell, left)) = other.called {
-            other.called = (left > dt && !other.aboard).then_some((bell, left - dt));
+        if let Some((winch, left)) = other.called {
+            other.called = (left > dt && !other.aboard).then_some((winch, left - dt));
             let is_free = matches!(other.mood, Mood::Hunting | Mood::Idle(_));
-            if is_free && flare.is_none() && distance > FORGETS_THE_BELL {
+            if is_free && flare.is_none() && distance > IGNORES_THE_WINCH {
                 // They stand around it, not on it.
-                if pos.tile.distance(bell) < 1.8 + spread.abs() * 0.4 {
-                    other.facing = bell - pos.tile;
+                if pos.tile.distance(winch) < 1.8 + spread.abs() * 0.4 {
+                    other.facing = winch - pos.tile;
                     continue;
                 }
-                if let Some(goal) = other.route.follow(&ground, pos.tile, bell, false, dt) {
+                if let Some(goal) = other.route.follow(&ground, pos.tile, winch, false, dt) {
                     let way = goal - pos.tile;
                     let step = way.clamp_length_max(traits.speed * dt);
                     let before = pos.tile;

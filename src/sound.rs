@@ -55,14 +55,14 @@ pub enum Cue {
     /// The blow of a piece that lands in something unfinished, and the bang after the last one.
     DroppedIn,
     Boom,
-    /// Over them: a note that is one step higher with each piece, and a chord.
+    /// A ratchet speeds up as the work progresses. Then the pressure releases.
     Part(Pace),
     Built,
-    /// A piece that goes into the bag, and one from the bag into the crate. They climb with `note`,
+    /// A piece that goes into the bag, and one from the bag into the crate. Their pace changes with `work_rate`,
     /// like the ones above.
     Bagged(Stuff),
     Stowed(Stuff),
-    /// The last piece out of the bag is in, and the notes come home.
+    /// The last piece lands and the wooden lid settles.
     Emptied,
     /// The blow of a piece that lands in a radiator, in place of `DroppedIn`.
     RadiatorFills,
@@ -70,8 +70,8 @@ pub enum Cue {
     IceBreaks,
     /// The ice of a lake under somebody.
     IceCracks,
-    /// The bell of a village.
-    Bell,
+    /// A loaded drum hauls a log along the runners.
+    Winch,
     /// Sitting down to rest.
     Rests,
     /// The press.
@@ -186,18 +186,14 @@ impl Stuff {
     }
 }
 
-/// The most notes there are in a row, three octaves.
+/// A long job is split into shorter runs of the ratchet.
 pub const HIGHEST: u32 = 15;
 
-/// How high the note of a piece is, counted from 1, of so many. Five notes to an octave, so that any
-/// of them fit together while they ring. A long row starts again from below, in equal parts.
-pub fn note(piece: u32, of: u32) -> f32 {
-    const STEPS: [u32; 5] = [0, 2, 5, 7, 9];
+/// Short bits of canvas, wood and steel accelerate as the job nears completion.
+pub fn work_rate(piece: u32, of: u32) -> f32 {
     let row = of.max(1).div_ceil(of.max(1).div_ceil(HIGHEST));
     let step = piece.saturating_sub(1) % row;
-    let half_tones = 12 * (step / 5) + STEPS[step as usize % 5];
-    // The recording is an octave above the lowest note.
-    2.0_f32.powf(half_tones as f32 / 12.0 - 1.0)
+    0.91 + 0.26 * (step as f32 / (row - 1).max(1) as f32)
 }
 
 /// Something that the player does or that happens to them, and how high it sounds.
@@ -446,15 +442,15 @@ mod tests {
     }
 
     #[test]
-    fn each_piece_is_higher_than_the_last() {
+    fn the_ratchet_runs_a_little_quicker_with_each_piece() {
         for of in 1..=15 {
             assert!(
-                (1..of).all(|piece| note(piece + 1, of) > note(piece, of)),
+                (1..of).all(|piece| work_rate(piece + 1, of) > work_rate(piece, of)),
                 "{of}"
             );
         }
         // 28 pieces are two rows of 14.
-        let falls = (1..28).filter(|&piece| note(piece + 1, 28) <= note(piece, 28));
+        let falls = (1..28).filter(|&piece| work_rate(piece + 1, 28) <= work_rate(piece, 28));
         assert_eq!(falls.collect::<Vec<_>>(), [14]);
     }
 }

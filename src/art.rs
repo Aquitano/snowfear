@@ -200,14 +200,14 @@ pub enum Look {
     /// What stands in the ice desert.
     Frozen(Frozen),
     Seat,
-    BellTower,
+    LogWinch,
     PlantBed {
         seed: u8,
         green: bool,
     },
     /// The roof of a glasshouse of so many tiles.
     GlassRoof(u8),
-    GlassBell,
+    SeedCabinet,
     LemonTree,
     LampCase,
     Searchlight,
@@ -742,8 +742,8 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::ShipBridge, spots::ship_bridge()),
         (Look::ShipMast, spots::ship_mast()),
         (Look::Seat, spots::seat()),
-        (Look::BellTower, spots::bell_tower()),
-        (Look::GlassBell, spots::glass_bell()),
+        (Look::LogWinch, spots::log_winch()),
+        (Look::SeedCabinet, spots::seed_cabinet()),
         (Look::LemonTree, spots::lemon_tree()),
         (Look::LampCase, spots::lamp_case()),
         (Look::Searchlight, spots::searchlight()),

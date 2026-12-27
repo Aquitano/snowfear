@@ -15,7 +15,7 @@ use super::{
 pub enum Kind {
     Ballista,
     Skimmer,
-    Cantor,
+    Mender,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
@@ -52,7 +52,7 @@ impl Kind {
 }
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
-    for kind in [Kind::Ballista, Kind::Skimmer, Kind::Cantor] {
+    for kind in [Kind::Ballista, Kind::Skimmer, Kind::Mender] {
         for pose in [
             Pose::Step(true),
             Pose::Step(false),
@@ -68,7 +68,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
                 let model = match kind {
                     Kind::Ballista => frame.ballista(),
                     Kind::Skimmer => frame.skimmer(),
-                    Kind::Cantor => frame.cantor(),
+                    Kind::Mender => frame.mender(),
                 };
                 models.push((Look::Watch(kind, pose, direction), model));
             }
@@ -207,38 +207,70 @@ impl Frame {
         m
     }
 
-    fn cantor(&self) -> Model {
+    /// A six-footed field welder with a pair of articulated repair leads.
+    /// Its forearms open to expose the live arc before it repairs an ally.
+    fn mender(&self) -> Model {
         let dead = self.pose == Pose::Dead;
-        let h = if dead {
+        let charged = self.pose == Pose::Wind;
+        let h: f32 = if dead {
             4.
         } else if self.pose == Pose::Open {
-            14.
+            9.
         } else {
-            25.
+            15.
         };
         let at = |x, y, z| self.at(x, y, h + z);
-        let mut m = Model::new()
-            .shadow([0., 0.], [14., 12.])
-            .cylinder([0., 0., 3.], 2, 5., h - 2., RIVETS)
-            .ellipsoid(at(0., 0., 0.), [9., 9., 8.], EDGE)
-            .ellipsoid(at(6., 0., 0.), [4., 4., 5.], self.bulb(VIOLET))
-            .cylinder([0., 0., h + 3.], 2, 7., 3., STEEL);
-        for s in [-1., 1.] {
-            let step = if self.pose == Pose::Step(true) {
-                4. * s
-            } else {
-                -4. * s
-            };
-            let arm = if self.pose == Pose::Wind { 11. } else { -1. };
-            m = m
-                .capsule(at(0., 5. * s, 0.), at(0., 13. * s, arm), 2., RIVETS)
-                .ellipsoid(at(0., 13. * s, arm), [4., 4., 5.], self.bulb(VIOLET))
-                .capsule(at(0., 4. * s, -1.), self.at(step, 7. * s, 2.), 2.7, STEEL);
-            if !dead {
+        let arc = self.bulb(VIOLET);
+        let mut m = Model::body()
+            .shadow([0., 0.], [16., 13.])
+            .capsule(at(-8., 0., 0.), at(6., 0., 0.), 7.8, RIVETS)
+            .capsule(at(-7., 0., 4.), at(4., 0., 4.), 6.6, WHITE)
+            .capsule(at(8., -5., 2.), at(8., 5., 2.), 3.8, plain(RUBBER))
+            .capsule(at(11.5, -4., 2.), at(11.5, 4., 2.), 1.8, arc)
+            .capsule(at(-6., -7., 11.), at(-6., 7., 11.), 4.6, EDGE);
+        for side in [-1., 1.] {
+            for i in [-1., 0., 1.] {
+                let x = i * 8.;
+                let up = self.pose == Pose::Step((side > 0.) == (i == 0.));
+                let knee = at(x * 1.35, side * 10., if up { 2. } else { -1. });
+                let foot = self.at(
+                    x + if up { 2.5 } else { -2.5 },
+                    14. * side,
+                    if up { 3. } else { 1. },
+                );
                 m = m
-                    .capsule(at(-5., 7. * s, 1.), at(-7., 9. * s, 15.), 1.9, EDGE)
-                    .ellipsoid(at(-7., 9. * s, 15.), [3., 3., 3.], self.bulb(VIOLET))
-                    .capsule(at(1., 13. * s, arm), at(7., 13. * s, arm), 1.2, WHITE);
+                    .capsule(at(x, 3. * side, 0.), knee, 2.1, STEEL)
+                    .capsule(knee, foot, 1.8, RIVETS)
+                    .ellipsoid(knee, [2.6; 3], EDGE);
+            }
+            if dead {
+                continue;
+            }
+            let elbow = at(
+                -5.,
+                side * if charged { 18. } else { 12. },
+                if charged { 24. } else { 12. },
+            );
+            let tool = at(
+                if charged { 9. } else { 16. },
+                side * if charged { 6. } else { 10. },
+                if charged { 30. } else { 5. },
+            );
+            let bit = tool + self.front.perp().extend(0.) * (-4. * side);
+            m = m
+                .capsule(at(-8., 8. * side, 8.), elbow, 2., RIVETS)
+                .capsule(elbow, tool, 2.6, WHITE)
+                .ellipsoid(elbow, [3.2; 3], RED_PAINT)
+                .capsule(elbow.lerp(tool, 0.68), tool, 3.2, STEEL)
+                .capsule(tool, bit, 1.4, arc)
+                .capsule(
+                    at(-10., 5. * side, 10.),
+                    at(-13., 5. * side, 18.),
+                    2.1,
+                    EDGE,
+                );
+            if charged {
+                m = m.capsule(bit, at(8., 0., 27. + side), 0.85, COLD);
             }
         }
         m

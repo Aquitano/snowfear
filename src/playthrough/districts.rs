@@ -221,7 +221,7 @@ fn the_skimmer_flies_past_its_target_and_does_not_turn_mid_dive() {
 }
 
 #[test]
-fn a_hit_interrupts_the_cantor_and_its_healing_wave() {
+fn a_hit_interrupts_the_mender_and_its_repair_cycle() {
     for interrupt in [false, true] {
         let (mut game, id) = approach_guard(b'$');
         let from = guard(&mut game).unwrap().1;

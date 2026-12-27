@@ -343,7 +343,7 @@ fn lay_out_steps(app: &mut App) {
             draught::shut,
             (
                 spots::throw_the_switch,
-                spots::ring_the_bell,
+                spots::engage_winch,
                 spots::light_a_basket,
                 expedition::use_device,
             )
@@ -427,7 +427,7 @@ fn lay_out_steps(app: &mut App) {
                     stops::warn_observatory_gust,
                     stops::announce_bosses,
                     spots::sleep_lightly,
-                    spots::swing_the_bell,
+                    spots::wind_logs,
                     arms::keep_watch,
                     arms::fly_bullets,
                     arms::burn_slag,

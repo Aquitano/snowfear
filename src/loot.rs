@@ -17,7 +17,7 @@ use crate::{
     player::Player,
     rival::OnRival,
     run::{Loot, Person, Run, SEATS},
-    sound::{By, Cue, HIGHEST, Stuff, by, note},
+    sound::{By, Cue, HIGHEST, Stuff, by, work_rate},
     stops::AtStop,
     view::Glow,
 };
@@ -483,7 +483,7 @@ pub fn gather(
             streak.0 += 1;
             streak.1 = 1.2;
             let pitch = match drop.loot {
-                Loot::Coal | Loot::Wood | Loot::Scrap => note(streak.0.min(HIGHEST), HIGHEST),
+                Loot::Coal | Loot::Wood | Loot::Scrap => work_rate(streak.0.min(HIGHEST), HIGHEST),
                 _ => 0.9 + 0.07 * streak.0.min(14) as f32,
             };
             take(
@@ -694,7 +694,7 @@ pub fn unload(
             lands: Lands::InTheStores {
                 is_last: run.me.bag.is_empty(),
             },
-            pitch: note(next.1, next.1 + run.me.bag.len() as u32),
+            pitch: work_rate(next.1, next.1 + run.me.bag.len() as u32),
             heat: 0.0,
             by: Some(run.turn()),
         },

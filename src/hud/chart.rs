@@ -266,9 +266,7 @@ impl Plan {
                     );
                 }
             }
-            if car < cars {
-                self.mark(doorstep(car), Mark::Train, false);
-            }
+            self.mark(doorstep(car), Mark::Train, false);
         }
     }
 }
@@ -294,10 +292,10 @@ fn caption(stop: Stop, run: &Run) -> &'static str {
         return "Follow the gold square to the case.";
     }
     match stop.land() {
-        Land::Woods => "Ring the bell to warm the resin.",
+        Land::Woods => "Prime the pump to warm the resin.",
         Land::Works => "Cross between blasts. Turn the valve.",
         Land::Waste => "Signal the airship for a drop.",
-        Land::City => "Ride between the green crosses. Stop the clock.",
+        Land::City => "Ride between the green crosses. Power the line.",
         Land::Ice => "Start the drill to shatter the ice.",
         Land::Institute => "Reverse the field. Use it again to return.",
     }
