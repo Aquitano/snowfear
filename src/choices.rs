@@ -5,9 +5,10 @@ use bevy::prelude::*;
 use crate::{
     controls::Controls,
     hud::pointer::DOUBLE_CLICK,
+    learn::{Card, Perk},
     menu::{Menu, MenuKind},
     party::Party,
-    run::{Ending, Run},
+    run::Run,
     sound::{By, Cue, by},
     steps,
     stops::{BossKind, Land, Stop},
@@ -24,6 +25,8 @@ pub enum Choice {
     Begin,
     /// The land in which the round begins.
     Land(Land),
+    Legacy,
+    Skill(Perk),
     Friend,
     /// Makes a code that the friend needs.
     Invite,
@@ -50,6 +53,8 @@ impl Choice {
         match self {
             Choice::Begin => "Begin",
             Choice::Land(land) => land.name(),
+            Choice::Legacy => "Legacy",
+            Choice::Skill(perk) => Card::Perk(perk).facts().0,
             Choice::Friend => "With friends",
             Choice::Invite => "Invite friends",
             Choice::Join => "Join friends",
@@ -78,6 +83,7 @@ impl MenuKind {
                 Choice::Friend,
                 Choice::Trophies,
                 Choice::Sound,
+                Choice::Legacy,
             ],
             // The one with Halt 14 comes first, so whoever knows no land yet begins there.
             MenuKind::Lands => &[
@@ -101,6 +107,18 @@ impl MenuKind {
                 Choice::Wear(Some(Wear(BossKind::Vault))),
                 Choice::Back,
             ],
+            MenuKind::Legacy => {
+                const BOOK: [Choice; Perk::ALL.len() + 1] = {
+                    let mut rows = [Choice::Back; Perk::ALL.len() + 1];
+                    let mut i = 0;
+                    while i < Perk::ALL.len() {
+                        rows[i] = Choice::Skill(Perk::ALL[i]);
+                        i += 1;
+                    }
+                    rows
+                };
+                &BOOK
+            }
             MenuKind::Pause if tryout::IS_IN => &[
                 Choice::KeepGoing,
                 Choice::Controls,
@@ -209,6 +227,7 @@ impl MenuKind {
         match self {
             MenuKind::Title
             | MenuKind::Lands
+            | MenuKind::Legacy
             | MenuKind::Friend
             | MenuKind::Together
             | MenuKind::Update
@@ -235,6 +254,7 @@ pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choic
             Choice::Friend,
             Choice::Trophies,
             Choice::Sound,
+            Choice::Legacy,
             Choice::Update,
         ],
         _ => kind.choices(),
@@ -276,7 +296,21 @@ pub fn use_choices(
         go(&mut menu, kind.behind(), &mut cues);
         return;
     }
+    // These keys travel with the other controls. All computers try the seats in the same order.
+    if turn != 0 && matches!(kind, MenuKind::Title | MenuKind::Together) && run.players() > 1 {
+        let changed = run.cycle_skin(turn, &crate::art::figures::people());
+        cues.write(by(if changed {
+            Cue::MenuMove
+        } else {
+            Cue::MenuRefuse
+        }));
+    }
     let under_mouse = mouse.row.filter(|row| *row < choices.len());
+    let step = if kind == MenuKind::Legacy && turn != 0 {
+        turn * choices.len().div_ceil(2) as i32
+    } else {
+        step
+    };
     let next = (menu.cursor as i32 + step).rem_euclid(choices.len() as i32) as usize;
     let cursor = under_mouse.unwrap_or(next);
     if menu.cursor != cursor {
@@ -307,6 +341,14 @@ pub fn use_choices(
         Choice::Land(land) => {
             cues.write(by(Cue::MenuConfirm));
             commands.insert_resource(Begin(Some(land)));
+        }
+        Choice::Legacy => go(&mut menu, Some(MenuKind::Legacy), &mut cues),
+        Choice::Skill(perk) => {
+            if !party.toggle_skill(&mut run, perk) {
+                cues.write(by(Cue::MenuRefuse));
+                return;
+            }
+            cues.write(by(Cue::MenuConfirm));
         }
         Choice::Friend => {
             let page = match party.is_alone() {
@@ -376,7 +418,7 @@ pub fn use_choices(
             }
             Some(_) => {
                 menu.kind = None;
-                run.ending = Some(Ending::GaveUp);
+                run.ending = Some(run.pause_ending());
                 cues.write(by(Cue::FireOut));
             }
         },
@@ -393,6 +435,7 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
         Some(kind) => {
             menu.open(kind);
             let leads_there = |choice: &Choice| match choice {
+                Choice::Legacy => left == Some(MenuKind::Legacy),
                 Choice::Friend => {
                     matches!(left, Some(MenuKind::Friend | MenuKind::Together))
                 }

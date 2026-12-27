@@ -12,6 +12,7 @@ use super::{
     put, row, show, sized_ink,
 };
 use crate::{
+    art::Art,
     choices::{Choice, rows},
     controls::Physical,
     legacy::Legacy,
@@ -32,6 +33,8 @@ pub struct ListPage;
 #[derive(Component, Clone, Copy)]
 pub enum Word {
     Label(usize),
+    SkillDetail,
+    SkillAction,
     /// In co-op the clock stops only when everybody pauses.
     Pause,
     /// How loud it is.
@@ -92,40 +95,57 @@ const PROMISE_WIDTH: f32 = 200.0;
 pub fn show_lists(
     mut commands: Commands,
     font: Res<Font>,
+    art: Res<Art>,
     menu: Res<Menu>,
     run: Res<Run>,
     volume: Res<Volume>,
     party: Res<Party>,
     pictures: Res<Time<Virtual>>,
-    (updater, trophies): (Res<Updater>, Res<Trophies>),
+    (updater, trophies, others): (Res<Updater>, Res<Trophies>, Res<Others>),
     pages: Query<Entity, With<ListPage>>,
     mut picks: Query<(&Pick, &mut Plate)>,
     mut words: Query<(&Word, &mut Text, &mut TextColor, &mut Node)>,
     mut progress: Query<(&Progress, &mut Node), Without<Word>>,
     bars: Query<(&Loud, &Children)>,
     mut colors: Query<&mut BackgroundColor>,
-    mut shown: Local<Option<(MenuKind, &'static [Choice])>>,
-    others: Res<Others>,
+    mut shown: Local<Option<(MenuKind, &'static [Choice], Legacy)>>,
 ) {
-    let wanted = menu.kind.map(|kind| (kind, rows(kind, &updater, &party)));
-    let wanted = wanted.filter(|(_, choices)| !choices.is_empty());
+    let wanted = menu.kind.map(|kind| {
+        let legacy = Legacy {
+            progress: party.personal_progress(&run),
+            ..run.legacy
+        };
+        (kind, rows(kind, &updater, &party), legacy)
+    });
+    let wanted = wanted.filter(|(_, choices, _)| !choices.is_empty());
     if *shown != wanted {
         *shown = wanted;
         for page in &pages {
             commands.entity(page).despawn();
         }
-        if let Some((kind, choices)) = wanted {
-            spawn_list(&mut commands, &font, kind, choices, &run.legacy, &trophies);
+        if let Some((kind, choices, legacy)) = wanted {
+            spawn_list(
+                &mut commands,
+                &font,
+                &art,
+                kind,
+                choices,
+                &legacy,
+                &trophies,
+            );
         }
         return;
     }
-    let Some((_, choices)) = wanted else { return };
+    let Some((_, choices, legacy)) = wanted else {
+        return;
+    };
     light_the_row(&mut picks, menu.cursor);
     let is_asking = menu.asked_at.is_some();
     let offer = updater
         .offer()
         .map(|version| format!("Update to {version}"));
     let update = updater.news();
+    let rank = format!("Legacy    Rank {}", legacy.progress.slots());
     let share = updater.share();
     let promises = match choices.get(menu.cursor) {
         Some(Choice::Land(land)) => land.promises(),
@@ -147,6 +167,14 @@ pub fn show_lists(
     }
     for (word, mut text, mut color, mut node) in &mut words {
         let (line, tint) = match *word {
+            Word::SkillDetail | Word::SkillAction => {
+                let (detail, action) = super::legacy::hint(choices[menu.cursor], legacy.progress);
+                if matches!(word, Word::SkillDetail) {
+                    (detail, TEXT)
+                } else {
+                    (action, ACCENT)
+                }
+            }
             Word::Pause if party.is_together() && !pictures.is_paused() => {
                 ("GAME STILL RUNNING", INK)
             }
@@ -165,6 +193,12 @@ pub fn show_lists(
                 Some(Choice::GiveUp) => {
                     let (action, question) = if party.me != 0 {
                         ("Leave game", "Leave game?")
+                    } else if run.pause_ending() == crate::run::Ending::Retired {
+                        if party.is_together() {
+                            ("Retire crew", "Bank for everyone?")
+                        } else {
+                            ("Retire", "Bank rewards?")
+                        }
                     } else if party.is_together() {
                         ("End round for all", "End round for all?")
                     } else {
@@ -184,6 +218,17 @@ pub fn show_lists(
                     (choice.label(), DIM)
                 }
                 Some(Choice::Begin) if party.me != 0 => (host_begins, DIM),
+                Some(Choice::Legacy) => (&*rank, if index == menu.cursor { ACCENT } else { TEXT }),
+                Some(choice @ Choice::Skill(perk)) if index != menu.cursor => {
+                    let tint = if legacy.progress.equipped(*perk) > 0 {
+                        ACCENT
+                    } else if legacy.progress.learned(*perk) == 0 {
+                        DIM
+                    } else {
+                        TEXT
+                    };
+                    (choice.label(), tint)
+                }
                 Some(choice) if index == menu.cursor => (choice.label(), ACCENT),
                 Some(choice) => (choice.label(), TEXT),
                 None => continue,
@@ -215,6 +260,7 @@ pub fn show_lists(
 fn spawn_list(
     commands: &mut Commands,
     font: &Font,
+    art: &Art,
     kind: MenuKind,
     choices: &[Choice],
     legacy: &Legacy,
@@ -253,6 +299,10 @@ fn spawn_list(
             GlobalZIndex(1),
         ))
         .with_children(|room| {
+            // Keep all four portraits and their controls beside the menu, even on short screens.
+            if matches!(kind, MenuKind::Title | MenuKind::Together) {
+                spawn_places(room, font);
+            }
             let mut page = room.spawn((
                 Plate::Page.node(),
                 Node {
@@ -266,6 +316,10 @@ fn spawn_list(
                 page.insert(Sheet);
             }
             page.with_children(|page| {
+                if kind == MenuKind::Legacy {
+                    super::legacy::spawn_book(page, font, art, legacy.progress, choices);
+                    return;
+                }
                 spawn_head(page, font, kind, legacy);
                 if kind == MenuKind::Controls {
                     spawn_keys(page, font);
@@ -365,7 +419,6 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
         MenuKind::Title | MenuKind::Call | MenuKind::Together => Vec::new(),
         _ => return,
     };
-    spawn_places(page, font);
     page.spawn(column(3.0)).with_children(|words| {
         for (line, color) in lines.iter().filter(|(line, _)| !line.is_empty()) {
             words.spawn((

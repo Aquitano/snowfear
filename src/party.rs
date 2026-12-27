@@ -16,7 +16,7 @@ use crate::{
     controls::Deeds,
     effects::Say,
     iso::Pos,
-    legacy::Legacy,
+    legacy::{Legacy, Progress},
     link::{LONGEST_DELAY, Link, News, Note, Start, TO_THE_HOST, Why},
     menu::{Menu, MenuKind},
     player::Player,
@@ -24,7 +24,7 @@ use crate::{
     steps::PER_SECOND,
     strangers::Stranger,
     trophies::Wear,
-    wardrobe::Skin,
+    wardrobe::{Skin, Wardrobe},
 };
 
 /// Steps from one comparison of the worlds to the next.
@@ -69,6 +69,8 @@ pub struct Party {
     wears: [u8; SEATS],
     /// In which session the others were told that, and what.
     told: Option<(u8, [u8; SEATS])>,
+    /// This computer's results. Personal ranks must stay outside the shared Run checksum.
+    pub reward: Option<(Progress, Progress)>,
 }
 
 #[derive(Default)]
@@ -92,6 +94,7 @@ struct Host {
 
 struct Guest {
     line: usize,
+    progress: Progress,
     /// How long it takes to them and back.
     way: Duration,
     /// Waits at the door as long as `is_in` is false, and has no seat if none is free yet.
@@ -108,6 +111,8 @@ struct Guest {
 
 struct Session {
     taken: [bool; SEATS],
+    /// Only sent on joining. From then on all peers apply the same choices and rewards.
+    guests: [Progress; SEATS - 1],
     /// What comes from each seat in the next steps.
     coming: [VecDeque<Entry>; SEATS],
     /// For how long nothing has come from there.
@@ -142,7 +147,13 @@ pub enum Next {
 }
 
 impl Session {
-    fn new(taken: [bool; SEATS], delay: u32) -> Self {
+    fn new(start: Start) -> Self {
+        let Start {
+            seats: taken,
+            delay,
+            guests,
+            ..
+        } = start;
         // Nobody can have pressed anything for the first steps yet. Everything counts as down, so that a
         // key which somebody still holds from before is no new one.
         let mut held = [0; Deeds::LENGTH];
@@ -151,6 +162,7 @@ impl Session {
         let nothing = VecDeque::from(vec![nothing; delay as usize]);
         Self {
             taken,
+            guests,
             coming: taken.map(|is_taken| match is_taken {
                 true => nothing.clone(),
                 false => VecDeque::new(),
@@ -217,8 +229,8 @@ impl Party {
         self.news = "Making a code ...".into();
     }
 
-    pub fn join(&mut self, code: &str) {
-        self.call(Link::join(code.into()));
+    pub fn join(&mut self, code: &str, progress: Progress) {
+        self.call(Link::join(code.into(), progress));
         self.code = Some(code.into());
         self.news = "Calling ...".into();
     }
@@ -349,12 +361,56 @@ impl Party {
         }
     }
 
-    /// What the one at this computer remembers of the rounds alone, while there is nobody else left on
-    /// the train they had together.
+    /// The profile to restore when this computer leaves the shared train.
     pub fn own_legacy(&mut self) -> Option<&mut Legacy> {
-        let is_left_over = !self.is_together();
         let (legacy, _) = self.alone.as_mut()?;
-        is_left_over.then_some(legacy)
+        Some(legacy)
+    }
+
+    pub fn personal_progress(&self, run: &Run) -> Progress {
+        self.alone
+            .map_or(run.legacy.progress, |(own, _)| own.progress)
+    }
+
+    pub fn toggle_skill(&mut self, run: &mut Run, perk: crate::learn::Perk) -> bool {
+        // Every peer replays this seat's menu input. Only the owner writes to disk.
+        let who = run.turn();
+        let progress = match (who, &mut self.session) {
+            (0, _) => &mut run.legacy.progress,
+            (_, Some(session)) => &mut session.guests[who - 1],
+            _ => return false,
+        };
+        if !progress.toggle(perk) {
+            return false;
+        }
+        let selected = *progress;
+        if who == self.me {
+            if let Some(own) = self.own_legacy() {
+                own.progress = selected;
+                own.save();
+            } else {
+                run.legacy.save();
+            }
+        }
+        true
+    }
+
+    pub fn equip_guests(&self, run: &mut Run) {
+        let Some(session) = &self.session else { return };
+        for who in session.seats().filter(|&who| who != 0) {
+            run.on_turn_of(who, |run| {
+                run.start_with(session.guests[who - 1]);
+            });
+        }
+    }
+
+    pub fn reward_guests(&mut self, run: &Run) {
+        if let Some(session) = &mut self.session {
+            for who in session.seats().filter(|&who| who != 0) {
+                let progress = &mut session.guests[who - 1];
+                *progress = progress.after(run);
+            }
+        }
     }
 
     /// Which seats are taken in the next round.
@@ -565,6 +621,7 @@ pub fn add_up(world: &mut World) -> u64 {
 /// Does what has been chosen on the page about the friends. When somebody does not answer, ESC is the way
 /// out: a guest leaves, and the host goes on without whoever that is.
 pub fn use_telephone(
+    run: Res<Run>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     time: Res<Time<Real>>,
     mut clipboard: ResMut<Clipboard>,
@@ -603,7 +660,7 @@ pub fn use_telephone(
             // Whoever has lost their friends may have copied something else since.
             match code.or_else(|| party.code.clone()) {
                 Some(code) => {
-                    party.join(&code);
+                    party.join(&code, run.legacy.progress);
                     menu.open(MenuKind::Call);
                 }
                 _ => party.news = "Copy the code first.".into(),
@@ -655,10 +712,15 @@ pub fn keep_in_touch(world: &mut World) {
 }
 
 /// Everybody begins anew in the same world, whatever they have done before.
-pub fn begin(world: &mut World, start: Start) {
+pub fn begin(world: &mut World, mut start: Start) {
+    // Read at the shared step where the new crew enters. Keys may have arrived since the invitation.
+    if world.resource::<Party>().session.is_some() {
+        start.skins = world.resource::<Run>().skins();
+    }
     let legacy = world.resource::<Run>().legacy;
     let mut party = world.resource_mut::<Party>();
     let start = party.enter(start, legacy);
+    world.insert_resource(Wardrobe::keeping(start.skins));
     let alone = crate::begin_anew(world, start.seed, start.legacy);
     world.resource_mut::<Party>().alone.get_or_insert(alone);
 }
@@ -697,7 +759,9 @@ impl Party {
                     self.code = Some(code.clone());
                     self.news = copy(clipboard, code).into();
                 }
-                News::Here(line, way) => self.open_the_door(line, way, is_title),
+                News::Here(line, way, progress) => {
+                    self.open_the_door(line, way, progress, is_title)
+                }
                 News::Note(line, note) => self.read(line, note),
                 News::Lost(line, why) => {
                     self.lose(line, Why::Left);
@@ -717,7 +781,7 @@ impl Party {
     }
 
     /// Somebody new is there. They get in on the next title page.
-    fn open_the_door(&mut self, line: usize, way: Duration, is_title: bool) {
+    fn open_the_door(&mut self, line: usize, way: Duration, progress: Progress, is_title: bool) {
         let Contact::Host(host) = &mut self.contact else {
             return;
         };
@@ -726,6 +790,7 @@ impl Party {
         }
         host.guests.push(Guest {
             line,
+            progress,
             way,
             seat: None,
             is_in: false,
@@ -775,6 +840,13 @@ impl Party {
                     .map(|guest| guest.way),
             ),
             seats: std::array::from_fn(|who| at_the_door().any(|it| it.seat == Some(who))),
+            guests: std::array::from_fn(|i| {
+                at_the_door()
+                    .find(|it| it.seat == Some(i + 1))
+                    .map(|it| it.progress)
+                    .unwrap_or_default()
+            }),
+            skins: [None; SEATS],
             you: 0,
             // Everybody inside knows that already.
             legacy: Legacy::default(),
@@ -816,6 +888,11 @@ impl Party {
         let is_new = self.session.is_none() && matches!(self.contact, Contact::Guest(_));
         if !is_new {
             let taken = self.seats();
+            if let Some(session) = &self.session {
+                for who in session.seats().filter(|&who| who != 0) {
+                    start.guests[who - 1] = session.guests[who - 1];
+                }
+            }
             start.seats = std::array::from_fn(|who| taken[who] || start.seats[who]);
             (start.you, start.legacy) = (self.me, legacy);
         }
@@ -824,7 +901,7 @@ impl Party {
         self.number = start.session.wrapping_add(1);
         self.start = None;
         self.news.clear();
-        let mut session = Session::new(start.seats, start.delay);
+        let mut session = Session::new(start);
         if let Contact::Host(host) = &mut self.contact {
             host.delay = start.delay;
             for guest in &mut host.guests {

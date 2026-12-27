@@ -5,7 +5,9 @@
 
 use super::{
     bodies::own_sleeve,
+    palette::LINEN,
     raster::{Material, Model, Ramp, Texture, plain, textured},
+    trim::Trim,
 };
 use crate::wardrobe::Skin;
 
@@ -112,12 +114,13 @@ fn open_hand(cloth: Material, worn: Material, at: impl Fn(f32, f32, f32) -> [f32
 }
 
 /// From the wrist down to where nobody sees it any more.
-pub fn sleeve(skin: Skin) -> Model {
+pub fn sleeve(skin: Skin, trim: Option<Trim>) -> Model {
     let [cloth, glove] = own_sleeve(skin);
-    let knitted = textured(lighter(glove.ramp, 1.3), Texture::Folds(2.0)).grimy(0.2);
+    let wool = trim.map_or_else(|| lighter(glove.ramp, 1.3), Trim::colours);
+    let knitted = textured(wool, Texture::Folds(2.0)).grimy(0.2);
     let around = |thick: f32, up: f32| [thick, thick, up];
     let cloth = cloth.coloured(lighter(cloth.ramp, 1.15));
-    Model::body()
+    let mut sleeve = Model::body()
         .turned(
             [0.0; 3],
             &[
@@ -138,5 +141,21 @@ pub fn sleeve(skin: Skin) -> Model {
             [0.0; 3],
             &[around(4.7, -4.6), around(4.9, 0.6), around(4.2, 1.8)],
             knitted,
-        )
+        );
+    if let Some(trim) = trim {
+        // Follow the taper of the forearm. Each service stripe sits just proud of the band.
+        let ring = |up: f32, raised: f32| around(6.4 - (up + 8.0) * 0.16 + raised, up);
+        let end = -8.0 - 2.0 * trim.stripes() as f32;
+        sleeve = sleeve.turned(
+            [0.0; 3],
+            &[ring(end, 0.35), ring(-6.8, 0.35)],
+            plain(lighter(trim.colours(), 0.72)).grimy(0.35),
+        );
+        let thread = plain(lighter(LINEN, 1.55)).grimy(0.1);
+        for stripe in 0..trim.stripes() {
+            let up = -8.0 - stripe as f32 * 2.0;
+            sleeve = sleeve.turned([0.0; 3], &[ring(up - 0.9, 0.55), ring(up, 0.55)], thread);
+        }
+    }
+    sleeve
 }

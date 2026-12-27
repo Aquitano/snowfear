@@ -2196,7 +2196,7 @@ pub fn spawn_stop(
             b'@' => {
                 if let Some(kind) = boss_kind(stop) {
                     let breed = boss_breed(kind);
-                    let boss = new_stranger(breed, false).hunt_at_once().boss();
+                    let boss = new_stranger(breed, false).hunt_at_once().branch_boss(run);
                     spawn_stranger(commands, art, tile + Vec2::Y * offset, 0.0, boss).insert((
                         AtStop,
                         BossRule {
@@ -2354,11 +2354,14 @@ pub fn spawn_stop(
     }
     let friends = run.players() as u32 - 1;
     if friends > 0 {
-        let more = spend(
-            &mut run.rng,
-            friends * (2 + run.trips.min(6)),
-            &[Breed::Crawler, Breed::Walker],
-        );
+        // As the normal crowd reaches its limit, crews start meeting mixed
+        // reinforcements. At most half a full crowd per additional player.
+        let kinds = if run.trips >= 8 {
+            &[Breed::Crawler, Breed::Walker, Breed::Shooter, Breed::Brute][..]
+        } else {
+            &[Breed::Crawler, Breed::Walker][..]
+        };
+        let more = spend(&mut run.rng, friends * (2 + run.trips.min(15)), kinds);
         crowd.extend(more);
     }
     if has_sleepers {

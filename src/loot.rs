@@ -616,11 +616,17 @@ fn learn_from_it(
     pitch: f32,
 ) {
     cues.write(By(Cue::EmberTaken, pitch));
+    let can_learn = run.can_learn();
     if run.take_ember() {
         cues.write(by(Cue::LevelUp));
         effects.jolt(3.0);
         let title = format!("Level {}", run.me.level);
-        banner.show(title, "You have learnt something.");
+        let message = if can_learn {
+            "You have learnt something."
+        } else {
+            "Skills full. Levels still count toward Legacy."
+        };
+        banner.show(title, message);
         banner.is_only_for(run.turn());
     }
 }

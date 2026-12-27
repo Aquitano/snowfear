@@ -21,6 +21,7 @@ use crate::{
         grips::{Grip, hand, sleeve},
         raster::Shell,
         shells::shell_of,
+        trim::Trim,
     },
     controls::{Button, Controls},
     effects::Effects,
@@ -51,7 +52,7 @@ enum Piece {
     Bar,
     Drawing,
     Hand(Skin, bool, Grip),
-    Sleeve(Skin),
+    Sleeve(Skin, Option<Trim>),
     Thing(Look),
 }
 
@@ -67,7 +68,7 @@ impl Piece {
             Piece::Hand(skin, is_right, grip) => {
                 hand(skin, if is_right { 1.0 } else { -1.0 }, grip)
             }
-            Piece::Sleeve(skin) => sleeve(skin),
+            Piece::Sleeve(skin, trim) => sleeve(skin, trim),
             Piece::Thing(look) => return shell_of(look),
         };
         Some(model.shell())
@@ -563,6 +564,7 @@ pub struct Sight<'a> {
     /// The bar has just met something that does not give way.
     pub bounces: bool,
     pub skin: Skin,
+    pub trim: Option<Trim>,
     pub color: Color,
     pub is_down: bool,
     pub seconds: f32,
@@ -754,6 +756,7 @@ impl OwnHands {
                 copies.show_at_once(hands, (entity, key), solid, eyes * place, coat);
             }
         }
+        let sleeve = Piece::Sleeve(sight.skin, sight.trim);
         for (index, wanted) in scene.grasps.into_iter().enumerate() {
             let place = self.glides[index].go_on(wanted, sight.dt);
             let is_right = index == 1;
@@ -766,7 +769,7 @@ impl OwnHands {
             let [x, y, z] = wanted.grip.wrist();
             let wrist = place.transform_point(on_model([x, y * side, z]));
             let arm = from_the_elbow(wrist, side);
-            if let Some(solid) = rack.take(Piece::Sleeve(sight.skin), workshop) {
+            if let Some(solid) = rack.take(sleeve, workshop) {
                 let key = (entity, keys::SLEEVES + index as u8);
                 copies.show_at_once(hands, key, solid, eyes * arm, coat);
             }

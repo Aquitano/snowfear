@@ -4,7 +4,7 @@ use bevy::prelude::*;
 
 use super::enamel::draw;
 use crate::{
-    art::{palette::*, raster::Ramp, raster::tone},
+    art::{palette::*, raster::Ramp, raster::tone, trim::Trim},
     cold::Stage,
     own::Own,
     run::{Run, Screen},
@@ -22,6 +22,7 @@ const TICK_SHOWS: f32 = 0.12;
 
 #[derive(Default, Clone, Copy, PartialEq)]
 struct Reading {
+    trim: Option<Trim>,
     level: i32,
     limit: i32,
     /// What the core has burnt out of the scale, from its end.
@@ -105,6 +106,7 @@ pub fn show_warmth(
     };
     let numb = Stage::of(run.warmth_share()) == Stage::Numb;
     let reading = Reading {
+        trim: own.trim,
         // The needle falls from mark to mark and does not glide.
         level: match own.exposure.is_drained {
             true => (whole * run.felt_share() / 2.0).ceil() as i32 * 2,
@@ -149,7 +151,14 @@ impl Reading {
                 return (IRON[0], 255);
             }
             if radius > 18.3 {
-                return (tone(&BRASS, 1.9 + light * 1.5), 255);
+                // Inlay the rim at twelve o'clock, outside the scale and the needle.
+                if at.y < middle
+                    && let Some(thread) = self.trim.and_then(|trim| trim.inlay(at.x - middle))
+                {
+                    return (thread, 255);
+                }
+                let rim = self.trim.map_or(BRASS, Trim::colours);
+                return (tone(&rim, 1.9 + light * 1.5), 255);
             }
             if radius > 17.4 {
                 return (IRON[0], 255);

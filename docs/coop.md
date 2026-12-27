@@ -4,6 +4,8 @@
 
 Everybody needs the desktop version, and the same one. If yours differ, both read who has to update, and the older one finds the new version on the title page ([updates.md](updates.md)). One of you chooses "With friends" and "Invite friends". The game copies a code, which you send to up to three friends. They copy it and choose "Join friends". The title shows who is here, and whoever has invited the others begins.
 
+Before the host begins, press A or D, use the left or right arrow, or click the keys under the portraits to change your skin. The frame marks your place. Everyone sees your choice, and you skip the people already taken by the crew and the other train's driver.
+
 The code stays the same as long as the game of the host is open, so whoever has dropped out joins again with it. Whoever comes while a round is running waits, and is in the next one. The code is a secret: whoever has it can join. There is no account and no server of ours. The computers look for a straight way to the host, and where there is none, a public relay passes on what it cannot read.
 
 ## The rules

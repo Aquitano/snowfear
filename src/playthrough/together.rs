@@ -7,7 +7,7 @@ use tokio::sync::mpsc::{Sender, UnboundedReceiver, error::TryRecvError};
 
 use super::computer;
 use crate::{
-    art::{Art, models::FLOOR},
+    art::{Art, models::FLOOR, trim::Trim},
     choices::Choice,
     controls::Deeds,
     effects::{Effects, Say},
@@ -19,7 +19,7 @@ use crate::{
     intro::Opening,
     iso::{Pos, project},
     journey::Motion,
-    learn::{Perk, Recipe},
+    learn::{Card, Perk, Recipe},
     legacy::Legacy,
     link::{Link, News, Note, Why},
     lying_fire::LyingFire,
@@ -153,7 +153,8 @@ impl Group {
             slowest,
             ..End::new((notes, tell))
         };
-        self.ends[0].says(News::Here(self.lines, way));
+        let progress = app.world().resource::<Run>().legacy.progress;
+        self.ends[0].says(News::Here(self.lines, way, progress));
     }
 
     /// This one closes the window, or hangs up.
@@ -324,11 +325,10 @@ impl Group {
             match self.screen_of(0) {
                 Screen::Playing if !has_ended => return,
                 Screen::Playing => self.wait(0.5),
-                Screen::Title if self.page(0) == Some(MenuKind::Lands) => {
-                    self.tap(0, KeyCode::Enter)
-                }
-                // "Begin" on the title, and "Back" on the page behind it.
-                Screen::Title => self.click(0),
+                Screen::Title => match self.page(0) {
+                    Some(MenuKind::Title | MenuKind::Lands) => self.click(0),
+                    _ => self.tap(0, KeyCode::Escape),
+                },
                 Screen::Over => self.tap(0, KeyCode::Enter),
             }
         }
@@ -559,7 +559,8 @@ fn hurry(
             for (mut player, mut pos) in &mut players {
                 if player.who < 2 {
                     (player.aboard, player.leap, player.placing) = (false, None, None);
-                    *pos = Pos::new(5.4, -3.2 + player.who as f32, 0.0);
+                    let offset = Vec2::new(1.25, player.who as f32 - 0.5);
+                    *pos = Pos::at(Upgrade::Wheels.place(1).tile + offset, 0.0);
                 }
             }
             menu.kind = None;
@@ -915,8 +916,11 @@ fn a_newer_version_for_one_of_them_keeps_nobody_from_beginning() {
     // Up from the first row is the last one, on both computers.
     pair.tap(0, KeyCode::KeyW);
     pair.tap(0, KeyCode::Enter);
-    let sound = MenuKind::Sound { in_round: false };
-    assert_eq!(pair.page(0), Some(sound), "the row is gone");
+    assert_eq!(
+        pair.page(0),
+        Some(MenuKind::Legacy),
+        "the update row is gone"
+    );
     pair.tap(0, KeyCode::Escape);
     assert_eq!(pair.page(0), Some(MenuKind::Title));
     pair.tap(0, KeyCode::KeyS);
@@ -1128,7 +1132,7 @@ fn two_computers_with_different_trophies_stay_in_the_same_world() {
         let mut run = world.resource_mut::<Run>();
         run.journey = Journey::Docked(Stop::Foundry);
         run.for_each(|run| run.me.lessons = 0);
-        let mut boss = new_stranger(Breed::Smelter, true).boss();
+        let mut boss = new_stranger(Breed::Smelter, true).branch_boss(&run);
         boss.set_boss_health(1.0);
         for who in 0..2 {
             boss.hurt(1.0, Vec2::ZERO, false, Some(who));
@@ -1153,6 +1157,115 @@ fn two_computers_with_different_trophies_stay_in_the_same_world() {
     let sums = [0, 1].map(|who| add_up(pair.computers[who].world_mut()));
     assert_eq!(sums[0], sums[1]);
     assert!(pair.are_together());
+}
+
+#[test]
+fn clicking_the_skin_keycap_sends_a_guest_turn_without_taking_a_menu_row() {
+    use crate::hud::pointer::{Presses, point_at_page, read_pointer};
+    use bevy::{math::DVec2, window::PrimaryWindow};
+
+    let mut pair = Group::meet(4, 0, 4, [SMOOTH; 2].map(computer));
+    with_lists(&mut pair);
+    let guest = &mut pair.computers[1];
+    guest
+        .add_message::<CursorMoved>()
+        .add_systems(PreUpdate, read_pointer)
+        .add_systems(Update, point_at_page.before(crate::party::keep_in_touch));
+    let mut window = Window::default();
+    window.set_physical_cursor_position(Some(DVec2::splat(4.0)));
+    guest.world_mut().spawn((window, PrimaryWindow));
+    pair.wait(0.5);
+    let before = pair.run(0).skins();
+    let world = pair.computers[1].world_mut();
+    // No layout pass in a headless game. Put the D cap under the pointer.
+    let mut keys = world.query::<(&Presses, &mut ComputedNode)>();
+    let (_, mut cap) = keys
+        .iter_mut(world)
+        .find(|(key, _)| key.0 == Some(KeyCode::KeyD))
+        .unwrap();
+    cap.size = Vec2::splat(16.0);
+    world
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Left);
+    pair.wait(0.3);
+    let after = pair.run(0).skins();
+    assert_ne!(after[1], before[1]);
+    assert_eq!(after[0], before[0]);
+    assert_eq!(pair.run(1).skins(), after);
+    assert_eq!(pair.page(1), Some(MenuKind::Title));
+    assert!(pair.party(1).news().is_empty());
+}
+
+#[test]
+fn lobby_skins_follow_each_player_through_new_arrivals_and_departure() {
+    let mut group = Group::apart(5, [SMOOTH; SEATS].map(computer).into());
+    with_lists(&mut group);
+    // Exercise the actual cutouts on the host. The guests use the usual blank test pictures.
+    group.computers[0]
+        .init_resource::<Assets<Image>>()
+        .init_resource::<crate::relief::Footprints>();
+    group.join(1, 2, way_for(5));
+    group.wait(0.5);
+    let before = group.run(0).skins();
+    group.tap(1, KeyCode::ArrowLeft);
+    let guest = group.run(0).skins()[1];
+    assert_ne!(guest, before[1]);
+    assert_eq!(group.run(0).skins()[0], before[0]);
+    group.tap(0, KeyCode::KeyD);
+    let chosen = group.run(0).skins();
+    assert_ne!(chosen[0], before[0]);
+    assert_eq!(chosen[1], guest);
+    assert_eq!(group.run(1).skins(), chosen);
+
+    group.join(2, 2, way_for(5));
+    group.join(3, 2, way_for(5));
+    group.wait(0.5);
+    let full = group.run(0).skins();
+    assert_eq!(full[..2], chosen[..2]);
+    assert!(full.iter().all(Option::is_some));
+    let friends = MenuKind::Title
+        .choices()
+        .iter()
+        .position(|choice| *choice == Choice::Friend)
+        .unwrap();
+    group.click_as(2, friends);
+    assert_eq!(group.page(2), Some(MenuKind::Together));
+    group.keys(2).press(KeyCode::KeyA);
+    group.keys(3).press(KeyCode::ArrowRight);
+    group.wait(0.4);
+    group.release_everything();
+    let ready = group.run(0).skins();
+    assert_eq!(ready[..2], chosen[..2]);
+    assert_ne!(ready[2], full[2]);
+    assert_ne!(ready[3], full[3]);
+    for (index, skin) in ready.iter().enumerate() {
+        assert!(!ready[..index].contains(skin));
+        assert_ne!(*skin, Some(group.run(0).driver));
+        sees(
+            &mut group,
+            index,
+            &format!("Your skin    {}", skin.unwrap().name()),
+        );
+    }
+    group.on_all(|world| {
+        assert_eq!(world.resource::<Run>().skins(), ready);
+        let mut players = world.query::<(&Player, &crate::body::Stance, &Sprite)>();
+        for (player, stance, sprite) in players.iter(world) {
+            assert_eq!(Some(stance.skin), ready[player.who]);
+            assert_eq!(sprite.image, world.resource::<Art>().image(stance.look()));
+        }
+    });
+    group.tap(0, KeyCode::Enter);
+    group.wait(0.5);
+    assert_eq!(group.screen(), Screen::Playing);
+    group.tap(1, KeyCode::KeyD);
+    group.on_all(|world| assert_eq!(world.resource::<Run>().skins(), ready));
+    let sums = group
+        .computers
+        .iter_mut()
+        .map(|app| add_up(app.world_mut()))
+        .collect::<Vec<_>>();
+    assert!(sums.iter().all(|sum| *sum == sums[0]));
 }
 
 #[test]
@@ -2000,30 +2113,66 @@ fn a_lesson_waits_until_both_have_their_hands_free() {
     assert_eq!([pair.page(0), pair.page(1)], [Some(MenuKind::Learn); 2]);
 }
 
-#[test]
-fn the_pause_page_says_who_leaves_and_whether_time_is_running() {
+fn with_lists(pair: &mut Group) {
     use bevy::ecs::system::RunSystemOnce;
 
-    let mut pair = Group::playing();
     for app in &mut pair.computers {
         app.init_resource::<Assets<Font>>().add_systems(
             Update,
-            crate::hud::lists::show_lists.after(crate::steps::run_steps),
+            (
+                crate::hud::lists::show_lists,
+                crate::hud::friend::show_places,
+            )
+                .chain()
+                .after(crate::steps::run_steps),
         );
         app.world_mut()
             .run_system_once(crate::hud::load_font)
             .unwrap();
     }
-    let sees = |pair: &mut Group, who: usize, line: &str| {
-        let world = pair.computers[who].world_mut();
-        assert!(
-            world
-                .query::<&Text>()
-                .iter(world)
-                .any(|text| text.0 == line),
-            "player {who} should see {line}"
-        );
-    };
+}
+
+fn sees(pair: &mut Group, who: usize, line: &str) {
+    let world = pair.computers[who].world_mut();
+    assert!(
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == line),
+        "player {who} should see {line}"
+    );
+}
+
+#[test]
+fn a_guest_sees_their_own_loadout_rank_and_trim() {
+    let mut computers = [SMOOTH; 2].map(computer);
+    let mut previous = Run::new(1, Legacy::default());
+    previous.ending = Some(Ending::Frozen);
+    previous.trips = 1;
+    let guest = Legacy::after(&previous);
+    computers[1].world_mut().resource_mut::<Run>().legacy = guest;
+    previous.trips = u32::from(previous.legacy.progress.next().unwrap());
+    previous.learn(Card::Perk(Perk::Skin));
+    computers[0].world_mut().resource_mut::<Run>().legacy = Legacy::after(&previous);
+    let mut pair = Group::meet(3, 0, 4, computers);
+    with_lists(&mut pair);
+    pair.wait(0.5);
+    sees(&mut pair, 0, "Legacy    Rank 2");
+    sees(&mut pair, 1, "Legacy    Rank 1");
+    pair.tap(1, KeyCode::KeyW);
+    pair.tap(1, KeyCode::Enter);
+    sees(&mut pair, 1, "LEGACY  1");
+    sees(&mut pair, 1, "0 / 1 equipped");
+    sees(&mut pair, 1, "Your Copper cuffs and dial");
+    sees(&mut pair, 1, "Glacier at rank 2");
+    let left = guest.progress.next().unwrap();
+    sees(&mut pair, 1, &format!("{left} marks to next slot"));
+}
+
+#[test]
+fn the_pause_page_says_who_leaves_and_whether_time_is_running() {
+    let mut pair = Group::playing();
+    with_lists(&mut pair);
     pair.tap(1, KeyCode::Escape);
     sees(&mut pair, 1, "GAME STILL RUNNING");
     sees(&mut pair, 1, "Leave game");
@@ -2041,6 +2190,25 @@ fn the_pause_page_says_who_leaves_and_whether_time_is_running() {
     sees(&mut pair, 1, "PAUSE");
     pair.tap(1, KeyCode::Escape);
     sees(&mut pair, 0, "GAME STILL RUNNING");
+}
+
+#[test]
+fn the_host_can_retire_the_crew_after_eight_departures() {
+    let mut pair = among(2);
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 7;
+        assert_eq!(run.pause_ending(), Ending::GaveUp);
+        run.trips = 8;
+    });
+    pair.give_up();
+    assert_eq!(pair.screen(), Screen::Over);
+    for seat in 0..2 {
+        let run = pair.run(seat);
+        assert_eq!(run.ending, Some(Ending::Retired));
+        assert_eq!(run.legacy.given_up, 0);
+        assert_eq!(pair.party(seat).reward.unwrap().1.slots(), 2);
+    }
 }
 
 #[test]
@@ -2065,6 +2233,90 @@ fn a_page_is_for_one_and_the_world_waits_for_both() {
     pair.tap(0, KeyCode::Escape);
     pair.wait(1.0);
     assert!(hour(&pair) < before);
+}
+
+#[test]
+fn a_guest_can_change_their_own_skills_before_another_player_joins() {
+    use crate::learn::Card;
+    let mut computers = [SMOOTH; 3].map(computer);
+    for (app, perk) in computers
+        .iter_mut()
+        .zip([Perk::Hands, Perk::Skin, Perk::Coat])
+    {
+        let mut previous = Run::new(1, Legacy::default());
+        previous.trips = 1;
+        previous.ending = Some(Ending::Frozen);
+        previous.learn(Card::Perk(perk));
+        previous.learn(Card::Perk(Perk::Legs));
+        app.world_mut().resource_mut::<Run>().legacy = Legacy::after(&previous);
+    }
+    let mut group = Group::apart(3, computers.into());
+    with_telephones(&mut group);
+    group.join(1, 0, way_for(4));
+    group.wait(0.5);
+    assert_eq!(group.run(0).person(1).unwrap().warmth, 125.0);
+    group.tap(1, KeyCode::KeyW);
+    group.tap(1, KeyCode::Enter);
+    assert_eq!(group.own_page(1), Some(MenuKind::Legacy));
+    group.tap(1, KeyCode::Enter);
+    group.tap(1, KeyCode::KeyS);
+    group.tap(1, KeyCode::Enter);
+    group.join(2, 0, way_for(4));
+    group.wait(0.5);
+    group.wait_until_playing();
+    group.wait(1.5);
+    for who in 0..3 {
+        let run = group.run(who);
+        assert_eq!(run.person(0).unwrap().perks, [Perk::Hands]);
+        assert_eq!(run.person(1).unwrap().perks, [Perk::Legs]);
+        assert_eq!(run.person(2).unwrap().perks, [Perk::Coat]);
+        assert!(run.person(1).unwrap().warmth <= 100.0);
+        assert!(run.people().all(|person| person.lessons == 0));
+    }
+    group.hang_up(1);
+    group.wait(0.5);
+    assert_eq!(group.run(1).legacy.progress.starting_skills(), [Perk::Legs]);
+}
+
+#[test]
+fn a_shared_legacy_gives_guests_new_skills_without_copying_the_hosts_old_ones() {
+    let mut computers = [SMOOTH; 2].map(computer);
+    let mut previous = Run::new(1, Legacy::default());
+    previous.trips = 2;
+    previous.learn(Card::Perk(Perk::Skin));
+    previous.ending = Some(Ending::Frozen);
+    computers[0].world_mut().resource_mut::<Run>().legacy = Legacy::after(&previous);
+    let mut pair = Group::meet(3, 0, 4, computers);
+    pair.wait(0.5);
+    pair.wait_until_playing();
+    pair.wait(1.0);
+    pair.tap(0, KeyCode::Escape);
+    pair.wait(1.5);
+    let trim = |who: usize| pair.computers[who].world().resource::<Own>().trim;
+    assert_eq!(trim(0), Some(Trim::Copper));
+    assert_eq!(trim(1), None);
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        assert_eq!(run.person(0).unwrap().perks, [Perk::Skin]);
+        assert!(run.person(1).unwrap().perks.is_empty());
+        run.on_turn_of(1, |run| run.learn(Card::Perk(Perk::Hands)));
+        run.trips = 6;
+        run.ending = Some(Ending::Killed);
+    });
+    pair.wait(6.0);
+    assert_eq!(pair.screen(), Screen::Over);
+    assert_eq!(pair.run(0).legacy, pair.run(1).legacy);
+    assert_eq!(pair.run(0).legacy.progress.used(), 2);
+    let (_, guest) = pair.party(1).reward.unwrap();
+    assert_eq!(guest.slots(), 1);
+    assert_eq!(Trim::worn(guest), Some(Trim::Copper));
+    pair.hang_up(1);
+    pair.wait(0.5);
+    let own = pair.run(1).legacy;
+    assert_eq!(own.progress, guest);
+    assert_eq!(own.rounds, 0);
+    assert_eq!(own.progress.learned(Perk::Skin), 0);
+    assert_eq!(own.progress.starting_skills(), vec![Perk::Hands]);
 }
 
 /// The one who reads on is not disturbed by the one who has chosen, and the world waits only for both.
@@ -2721,8 +2973,6 @@ fn two_computers_agree_on_what_the_city_hears() {
             }
             group.tick();
         }
-        // The tenant counts the crew first and takes its health from that.
-        group.wait(0.3);
         let mut at = Vec2::ZERO;
         group.on_all(|world| {
             let mut others = world.query::<(&mut Stranger, &Pos)>();

@@ -15,6 +15,20 @@ These notes give away the whole prototype. Play one round first.
 
 Whoever dies or wins drives the other train in the next round, with the same face and the last gun. Each win makes that train stronger.
 
+### Legacy
+
+After a death or victory, the crew keeps every skill rank picked during the round, up to each skill's usual limit. Earn at least one ember or leave a stop first. After eight departures, choose Retire on the pause page to bank the same rewards while still alive. In co-op the host can retire the whole crew. Giving up earlier and practice starts earn nothing. Each retry starts at level one with the skills packed on the title page. Recipes, supplies and equipment belong to the round.
+
+The first slot is free. The next four open at 8, 22, 42 and 68 marks. Each departure and level gained by the leading player earns one mark, each branch boss adds three and taking the core adds five. An early death with an ember still earns one mark. New skills fill empty slots automatically. Under Legacy, select a skill to pack a rank, then select it again when full to clear its ranks.
+
+At level L, the next level costs L × (L + 4) embers. The first four cost 5, 12, 21 and 32. Each player can use ten skill ranks in a run, counting starting skills, level-ups and car rewards together. Further levels still count toward marks. Only players with empty starting slots get the free card on a retry.
+
+In co-op everyone picks their own starting skills under Legacy in the lobby. The host starts the train. Each player takes the crew's new cards and marks home to their own save. Skills brought aboard stay with their owner.
+
+`cargo test how_veterans -- --ignored --nocapture` compares empty slots with five starting ranks on the same two routes for solo players and crews of two to four. Both use the same rival. Each round runs for up to 65 minutes.
+
+`cargo test how_retries -- --ignored --nocapture` plays two 65-minute sessions per crew size, solo through four players. The bots choose from the cards dealt and set off on a new route after each death. Every retry with saved skills gets a control run on the same seed with empty starting slots. Only the equipped run counts toward the session clock. The host ends the last round at the cutoff. The report shows time, stops, levels, falls, enemy damage per player, kills, marks and equipped ranks.
+
 ## The four cars
 
 | Car | Cold, warmth a second | Its radiator takes | Comes out of the ice | What works there while it is warm |
@@ -46,8 +60,9 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Fire at a stop | Burns at 0.3 of the usual, so a full stove lasts 167 s, and 139 s with one warm car |
 | Open window | Once on a ride, from the third one on, about 11 s after leaving, or behind the tunnel if there is one. Never while something else is going on or somebody rests. The fire burns twice as fast until somebody holds E there for 0.8 s |
 | Cold outside | 1.6 of 100 warmth per second, so 62 s. More at night and in a storm. The padded coat takes a third off, and a fifth of every blow. The ember tin halves it for 25 s, also in the cold cars, and fills up in any warm car |
-| Colder country | The first three stops are gentle. From the fourth on the open takes 1.3 times as much, 0.3 more with each stop and up to 0.3 more in the wind of a place, at most twice. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
-| Crowd | From the fourth stop on, a budget of 7 plus 5 for each hard stop, at most 34, spent on one of five mixtures. The brute can come from the fifth |
+| Colder country | The first three stops are gentle. From the fourth on, add 0.36 per stop, then apply local wind and terrain up to a total of 2.5 times the base rate. Warming up takes longer by the same factor. The route page and the plate at a stop show it in degrees |
+| Boss health | Each extra player adds 35% of base health. The eight land bosses keep their own solo health throughout the route. The facility guardian gains 15% per level of the strongest player, up to level six. Each distinct land boss defeated cuts the guardian's total health by 10%, up to 50%. The rival driver gains 30% per win, up to six wins. Rival wave rank also caps at six |
+| Crowd | From the fourth stop on, a budget of 7 plus 5 for each hard stop, at most 34, spent on one of five mixtures. The brute can come from the fifth. Each extra player adds 2 plus the number of departures, up to 17. Shooters and brutes join these reinforcements after eight departures |
 | Loot at a hard stop | Within 9 tiles of the door a third is left. Further than 14 tiles there are up to 3 pieces more. Lockers keep all of it, and are gone once they are empty |
 | Second gun | The scattergun can be made as soon as the Armoury is won. The drawing of the longarm lies in the furthest locker of the first hard stop |
 | Ride at normal | 35 s and a little for pulling away, the first one about 25 s from the first coal |
@@ -279,7 +294,7 @@ Not more than one at a time of each kind, and some stops of rest between two of 
 
 The debug build (`mise run play-debug`, `mise run web-debug`) has a page for trying things out behind T and the pause: `src/tryout.rs`. On its title page, 2 starts after four stops with the first gun and the Infirmary won, and with enough in the stores for the radiator of the Armoury. 3 starts with the Armoury won too, scattergun, tin and coat, on a ride on which the other train is already near.
 
-On the desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` sets what the last round left: version, rounds, wins, face, gun, best level. In the browser it is kept in the local storage of the page.
+Desktop saves live in `legacy.txt` beside the sound settings. The browser uses local storage. Version 2 adds marks and learned and equipped ranks after the number of rounds given up. Old saves start with an empty skill book. On desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` runs with a temporary record (version, rounds, wins, face, gun, best level).
 
 ## What to watch for
 

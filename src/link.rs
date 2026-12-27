@@ -14,7 +14,13 @@ use std::{
 
 use tokio::sync::mpsc::{Receiver, UnboundedSender};
 
-use crate::{controls::Deeds, legacy::Legacy, run::SEATS, update::Version};
+use crate::{
+    controls::Deeds,
+    legacy::{Legacy, Progress},
+    run::SEATS,
+    update::Version,
+    wardrobe::Skin,
+};
 
 /// Steps until a key counts, at most.
 pub const LONGEST_DELAY: u32 = 15;
@@ -33,10 +39,13 @@ pub struct Start {
     pub delay: u32,
     /// Who comes in. For somebody who has not been there that is everybody.
     pub seats: [bool; SEATS],
+    /// Appearances of the crew already on the title page when somebody joins.
+    pub skins: [Option<Skin>; SEATS],
     /// Where the one sits who gets this.
     pub you: usize,
-    /// What they have earned together so far.
+    /// The shared rival history and the host's own starting skills.
     pub legacy: Legacy,
+    pub guests: [Progress; SEATS - 1],
 }
 
 /// Why somebody is not there any more.
@@ -126,7 +135,7 @@ pub enum News {
     /// The host waits. Whoever has this code can join.
     Code(String),
     /// Somebody with the same game is at the door, and this is how long it takes to them and back.
-    Here(usize, Duration),
+    Here(usize, Duration, Progress),
     Note(usize, Note),
     /// A line of the host has ended, and why if it did not end by itself.
     Lost(usize, Option<String>),
@@ -178,7 +187,7 @@ impl Link {
         unreachable!("nobody can call from a browser")
     }
 
-    pub fn join(_: String) -> Self {
+    pub fn join(_: String, _: Progress) -> Self {
         unreachable!("nobody can join from a browser")
     }
 }
