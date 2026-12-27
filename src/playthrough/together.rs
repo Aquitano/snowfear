@@ -2646,7 +2646,7 @@ fn two_hands_on_the_same_control_open_a_single_cache_for_the_crew() {
     pair.clear_the_deck();
     let total = |run: &Run| run.people().map(|p| p.embers).sum::<u32>();
     let before = total(pair.run(0));
-    for symbol in [b'!', b'?'] {
+    for symbol in *b"!?" {
         let at = crate::stops::districts::point(Stop::Village, symbol).unwrap();
         let ground = pair.computers[0].world().resource::<Ground>();
         let beside = [Vec2::Y, Vec2::X, Vec2::NEG_X, Vec2::NEG_Y]

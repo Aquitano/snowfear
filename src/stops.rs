@@ -1263,6 +1263,10 @@ impl Hides {
         if look == Look::Watchtower {
             area.min.y = area.max.y - TOWER_CABIN;
         }
+        if matches!(look, Look::Wall { .. }) {
+            area.min.x -= 5.;
+            area.max.x += 5.;
+        }
         (area.height() > HIDES_A_PERSON).then_some(Self(area))
     }
 }
@@ -2237,6 +2241,7 @@ pub fn spawn_stop(
                         .halo(radius * 0.35, 0.34, lift),
                 ));
             }
+            b'^' | b'~' | b'$' => crate::expedition::watch::post(run, symbol, tile),
             b'+' if is_ice => {
                 let wall = put(Look::Frozen(Frozen::Block));
                 commands.entity(wall).insert(crate::expedition::Brittle);

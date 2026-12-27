@@ -3,6 +3,8 @@
 
 use bevy::{prelude::*, sprite::Anchor};
 
+pub mod watch;
+
 use crate::{
     art::{Art, Look},
     controls::{Button, Controls},
@@ -30,6 +32,7 @@ pub struct Expedition {
     pub opened: bool,
     pub discovered: bool,
     clock: f32,
+    posts: Vec<watch::Post>,
 }
 
 #[derive(Component)]

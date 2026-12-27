@@ -9,13 +9,14 @@ mod crevasse;
 mod custodian;
 mod flooded;
 mod foundry;
-mod moves;
+pub(crate) mod moves;
 mod observatory;
 mod sawmill;
 mod skyline;
 mod vault;
 
 pub use custodian::status;
+pub(crate) use foundry::free_way;
 pub use vault::{Tank, crack_tank, tank};
 
 #[cfg(test)]
@@ -147,6 +148,11 @@ pub fn fight() -> ScheduleConfigs<ScheduleSystem> {
         .chain()
 }
 
+/// A guard must still be standing at the end of its warning. Static traps
+/// and the plant's pressure waves can finish independently of their source.
+#[derive(Component)]
+pub struct AimedBy(pub Entity);
+
 /// The announced blows come down.
 pub fn strike(
     mut commands: Commands,
@@ -157,15 +163,31 @@ pub fn strike(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     ground: Res<crate::ground::Ground>,
-    mut omens: Query<(Entity, &mut Omen, &Pos, Has<custodian::Pressure>), Without<Player>>,
+    mut omens: Query<
+        (
+            Entity,
+            &mut Omen,
+            &Pos,
+            Has<custodian::Pressure>,
+            Option<&AimedBy>,
+        ),
+        Without<Player>,
+    >,
+    enemies: Query<&crate::strangers::Stranger>,
     mut players: Query<(&mut Player, &Pos)>,
 ) {
     let dt = time.delta_secs();
     let mut due = Vec::new();
-    for (entity, mut omen, at, blocked_by_cover) in &mut omens {
+    for (entity, mut omen, at, blocked_by_cover, gunner) in &mut omens {
+        if let Some(owner) = gunner
+            && !enemies.get(owner.0).is_ok_and(|it| it.is_steady())
+        {
+            commands.entity(entity).despawn();
+            continue;
+        }
         omen.left -= dt;
         if omen.left <= 0.0 {
-            due.push((entity, *omen, *at, blocked_by_cover));
+            due.push((entity, *omen, *at, blocked_by_cover || gunner.is_some()));
         }
     }
     if due.is_empty() {

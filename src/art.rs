@@ -26,6 +26,7 @@ mod station;
 pub mod trim;
 mod tunnel;
 pub mod upgrades;
+pub mod watch;
 mod wilds;
 
 use std::collections::HashMap;
@@ -257,6 +258,7 @@ pub enum Look {
     Strongbox(bool),
     Plant(reactor::Unit),
     Custodian(custodian::Frame, u8),
+    Watch(watch::Kind, watch::Pose, u8),
     Pit {
         full: bool,
     },
@@ -899,6 +901,7 @@ fn all_models() -> Vec<(Look, Model)> {
         }
     }
     monuments::include(&mut models);
+    watch::include(&mut models);
     models.extend(stops::walls().into_iter().filter_map(wall_model));
     models
 }

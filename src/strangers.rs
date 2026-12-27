@@ -51,6 +51,10 @@ pub enum Breed {
     Driver,
     /// The refuelling crane that guards the core.
     Custodian,
+    /// District guards. They stay near their machinery.
+    Ballista,
+    Skimmer,
+    Cantor,
     /// In the city. Blind, and goes for noise.
     Listener,
     /// In the ice desert. Comes up under whoever stands still.
@@ -167,6 +171,39 @@ impl Breed {
                 light: 0.0,
                 girth: 1.05,
                 chest: 34.0,
+            },
+            Breed::Ballista => Traits {
+                health: 32.,
+                speed: 1.65,
+                winds: 1.15,
+                reach: 10.,
+                damage: 15.,
+                embers: 3,
+                light: 0.1,
+                girth: 0.74,
+                chest: 18.,
+            },
+            Breed::Skimmer => Traits {
+                health: 15.,
+                speed: 4.2,
+                winds: 0.9,
+                reach: 6.,
+                damage: 11.,
+                embers: 2,
+                light: 0.85,
+                girth: 0.48,
+                chest: 23.,
+            },
+            Breed::Cantor => Traits {
+                health: 21.,
+                speed: 2.4,
+                winds: 1.45,
+                reach: 7.,
+                damage: 9.,
+                embers: 3,
+                light: 0.75,
+                girth: 0.58,
+                chest: 22.,
             },
             Breed::Driver => Traits {
                 health: 210.0,
@@ -346,11 +383,22 @@ impl Breed {
                 | Breed::Icebound
                 | Breed::Drowned
                 | Breed::Custodian
+                | Breed::Ballista
         )
     }
 
     pub fn is_a_boss(self) -> bool {
         BossKind::ALL.iter().any(|kind| boss_breed(*kind) == self)
+    }
+
+    pub fn machine(self) -> Option<crate::art::watch::Kind> {
+        use crate::art::watch::Kind;
+        match self {
+            Breed::Ballista => Some(Kind::Ballista),
+            Breed::Skimmer => Some(Kind::Skimmer),
+            Breed::Cantor => Some(Kind::Cantor),
+            _ => None,
+        }
     }
 
     /// Who lives only in this land.
@@ -386,7 +434,12 @@ impl Breed {
             Breed::Tenant => Some(Creature::Tenant),
             Breed::Maw => Some(Creature::Maw),
             Breed::Specimen => Some(Creature::Specimen),
-            Breed::Double | Breed::Driver | Breed::Custodian => None,
+            Breed::Double
+            | Breed::Driver
+            | Breed::Custodian
+            | Breed::Ballista
+            | Breed::Skimmer
+            | Breed::Cantor => None,
         }
     }
 
@@ -408,7 +461,12 @@ impl Breed {
             Breed::Stalker => 2,
             Breed::Stoker => 4,
             Breed::Drifter => 3,
-            Breed::Double | Breed::Driver | Breed::Custodian => 99,
+            Breed::Double
+            | Breed::Driver
+            | Breed::Custodian
+            | Breed::Ballista
+            | Breed::Skimmer
+            | Breed::Cantor => 99,
             // Nobody pays for a boss.
             Breed::Smelter
             | Breed::Sawyer
@@ -972,6 +1030,11 @@ impl Stranger {
         if self.mood == Mood::Waiting && !self.is_asleep {
             self.mood = Mood::Hunting;
         }
+    }
+
+    pub fn stand_guard(&mut self) {
+        self.mood = Mood::Idle(1.);
+        self.perform_as(Act::Idle, 0.1);
     }
 
     /// It goes to where the bell rings, unless it has somebody right in front of it.
@@ -2136,6 +2199,16 @@ pub fn pose_strangers(
             art.repaint(Look::Dot, Color::NONE, &mut sprite, &mut anchor);
             continue;
         }
+        if let Some(machine) = other.breed.machine() {
+            let frame = machine.look(direction_index(other.facing), act, other.stride);
+            art.repaint(
+                frame,
+                color.with_alpha(other.solid),
+                &mut sprite,
+                &mut anchor,
+            );
+            continue;
+        }
         if other.breed == Breed::Custodian {
             let frame =
                 crate::art::custodian::cut(direction_index(other.facing), act, other.stride);
@@ -2198,6 +2271,7 @@ impl Stranger {
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
             Act::Reel if self.breed == Breed::Custodian => Fire(120., 2.2, 38.),
+            Act::Reel if self.breed.machine().is_some() => Fire(58., 1.4, 19.),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
             Act::Wind => Fire(72.0, 2.2, 18.0),
             Act::Attack | Act::Rush | Act::Leap if is_big => Fire(90.0, 1.2, 26.0),
@@ -2246,6 +2320,13 @@ pub fn give_signs(
         let Fire(radius, power, lift) = other.fire();
         if other.breed == Breed::Custodian {
             glow.color = if other.act == Act::Reel { COLD } else { EMBERS };
+        }
+        if other.breed.machine().is_some() {
+            glow.color = if other.act == Act::Reel {
+                COLD
+            } else {
+                Vec3::new(1., 0.24, 0.12)
+            };
         }
         if (glow.radius, glow.power) != (radius, power) {
             glow.radius = radius;

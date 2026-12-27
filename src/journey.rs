@@ -476,7 +476,9 @@ fn step_leg(
     let eaten = run.feed_intruder();
     run.journey = Journey::Docked(to);
     run.deal_forks();
-    banner.name_place(to.name(), to.about());
+    if !run.tries.touring {
+        banner.name_place(to.name(), to.about());
+    }
     if let Some(land) = run.start.filter(|_| run.trips == 0) {
         let [_, finds, gun, _] = land.promises();
         say.write(Say::new(format!("{}. {finds} {gun}", land.name())));

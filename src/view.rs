@@ -848,9 +848,11 @@ mod tests {
     fn a_figure_is_out_of_the_picture_at_its_edge_on_every_screen() {
         let focus = Vec2::new(12.0, 8.0);
         for (window, canvas) in [
-            (UVec2::new(1280, 720), Vec2::new(428.0, 240.0)),
-            (UVec2::new(1920, 1080), Vec2::new(384.0, 216.0)),
-            (UVec2::new(2560, 1440), Vec2::new(428.0, 240.0)),
+            (UVec2::new(1280, 720), Vec2::new(640.0, 360.0)),
+            (UVec2::new(1920, 1080), Vec2::new(640.0, 360.0)),
+            (UVec2::new(2560, 1440), Vec2::new(640.0, 360.0)),
+            (UVec2::new(1366, 768), Vec2::new(684.0, 384.0)),
+            (UVec2::new(1080, 1920), Vec2::new(540.0, 960.0)),
         ] {
             let edge = canvas / 2.0 + LEANS_UP_TO + FIGURE;
             for side in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {

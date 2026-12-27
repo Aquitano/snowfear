@@ -400,6 +400,9 @@ pub fn pose_falling(
             (None, None) if body.breed == Breed::Custodian => {
                 crate::art::custodian::cut(direction, Act::Dead, 0.)
             }
+            (None, None) if let Some(machine) = body.breed.machine() => {
+                machine.look(direction, Act::Dead, 0.)
+            }
             (None, None) => continue,
         };
         art.repaint(look, color, &mut sprite, &mut anchor);

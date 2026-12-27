@@ -53,7 +53,7 @@ pub fn look_up(run: &Run, at: Vec2) -> Vec2 {
     }
     let delta = MAP_CORNER.as_vec2() + VESSEL - at;
     let near = ((14.0 - delta.length()) / 6.0).clamp(0.0, 1.0);
-    let above = (57.0 - (delta.x + delta.y) * 2.8).clamp(0., 80.);
+    let above = (74.0 - (delta.x + delta.y) * 2.8).clamp(0., 98.);
     let side = (delta.x - delta.y) * 4.0;
     unproject(Vec2::new(side, above) * near, 0.)
 }

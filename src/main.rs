@@ -434,6 +434,8 @@ fn lay_out_steps(app: &mut App) {
                     (visitors::come, visitors::tread).chain(),
                     (
                         expedition::live,
+                        expedition::watch::wake,
+                        expedition::watch::defend,
                         bosses::fight(),
                         natives::act(),
                         strangers::hunt,

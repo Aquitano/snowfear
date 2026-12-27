@@ -127,6 +127,9 @@ fn the_institute_switch_reverses_the_field_then_calls_you_home() {
 #[test]
 fn the_kiln_warns_then_burns_once_per_cycle_and_the_valve_stops_it() {
     let mut game = visit(KeyCode::Digit5, Stop::Halt);
+    // Start at the top of a cycle with the other guard posts empty. A hit
+    // from a waking guard would knock us off the grate before the blast.
+    game.run().expedition = default();
     game.run().tries.is_unhurt = false;
     let mark = point(Stop::Halt, b':').unwrap();
     game.put(mark, 0., false);
@@ -134,7 +137,7 @@ fn the_kiln_warns_then_burns_once_per_cycle_and_the_valve_stops_it() {
     let before = burns(&mut game);
     game.wait(2.5);
     assert_eq!(burns(&mut game), before);
-    game.wait(2.);
+    game.wait(2.1);
     assert_eq!(burns(&mut game), before + 10.);
     let at = approach(&mut game, Device::Control);
     game.work(at, 0.2);
@@ -142,4 +145,116 @@ fn the_kiln_warns_then_burns_once_per_cycle_and_the_valve_stops_it() {
     game.put(mark, 0., false);
     game.wait(5.);
     assert_eq!(burns(&mut game), before + 10.);
+}
+
+fn guard(game: &mut Game) -> Option<(Entity, Vec2)> {
+    let world = game.0.world_mut();
+    let mut found = world.query_filtered::<(Entity, &Pos), With<crate::expedition::watch::Guard>>();
+    found.iter(world).next().map(|(id, at)| (id, at.tile))
+}
+
+fn aim(game: &mut Game, id: Entity) -> Option<crate::bosses::Omen> {
+    use crate::bosses::{AimedBy, Omen};
+    let world = game.0.world_mut();
+    world
+        .query::<(&AimedBy, &Omen)>()
+        .iter(world)
+        .find_map(|(who, what)| (who.0 == id).then_some(*what))
+}
+
+/// Use the unobstructed section of the service road, well away from the
+/// square's terrain. This still goes through the actual sentry wake-up system.
+fn approach_guard(symbol: u8) -> (Game, Entity) {
+    let mut game = visit(KeyCode::Digit5, Stop::Halt);
+    game.run().expedition = default();
+    let post = Vec2::new(22.5, 22.5);
+    game.put(post - Vec2::X * 12., 0., false);
+    crate::expedition::watch::post(&mut game.run(), symbol, post);
+    game.wait(0.25);
+    assert!(guard(&mut game).is_none());
+    game.put(post - Vec2::X * 4., 0., false);
+    game.frame();
+    let (id, at) = guard(&mut game).unwrap();
+    assert!(at.distance(post) < 0.2);
+    game.wait_until(3., |game| aim(game, id).is_some());
+    let warning = aim(&mut game, id).unwrap();
+    assert!(warning.left > 0.85);
+    assert!(
+        warning
+            .reach
+            .holds(guard(&mut game).unwrap().1, game.place())
+    );
+    (game, id)
+}
+
+#[test]
+fn the_ballista_commits_to_a_lane_then_opens_its_armour() {
+    let (mut game, id) = approach_guard(b'^');
+    let knock = |game: &mut Game| {
+        let mut unit = game.0.world_mut().get_mut::<Stranger>(id).unwrap();
+        let before = unit.health();
+        unit.hurt(8., Vec2::ZERO, false, Some(0));
+        before - unit.health()
+    };
+    assert!((knock(&mut game) - 4.4).abs() < 0.01);
+    let aside = game.place() + Vec2::Y;
+    game.put(aside, 0., false);
+    game.run().tries.is_unhurt = false;
+    let before = game.run().me.tolls[Toll::Strangers as usize];
+    game.wait(1.46);
+    assert_eq!(game.run().me.tolls[Toll::Strangers as usize], before);
+    assert!((knock(&mut game) - 13.2).abs() < 0.01);
+}
+
+#[test]
+fn the_skimmer_flies_past_its_target_and_does_not_turn_mid_dive() {
+    let (mut game, id) = approach_guard(b'~');
+    let from = guard(&mut game).unwrap().1;
+    let target = game.place();
+    let aim_at = (target - from).normalize();
+    game.put(target + Vec2::Y, 0., false);
+    game.wait(1.35);
+    let end = guard(&mut game).unwrap().1;
+    assert!((end - target).dot(aim_at) > 0.5, "{from} {target} {end}");
+    assert!((end - from).perp_dot(aim_at).abs() < 0.2);
+    assert!(aim(&mut game, id).is_none());
+}
+
+#[test]
+fn a_hit_interrupts_the_cantor_and_its_healing_wave() {
+    for interrupt in [false, true] {
+        let (mut game, id) = approach_guard(b'$');
+        let from = guard(&mut game).unwrap().1;
+        assert!(
+            !aim(&mut game, id)
+                .unwrap()
+                .reach
+                .holds(from, from + Vec2::X)
+        );
+        let mut patient = new_stranger(Breed::Ballista, false).hunt_at_once();
+        patient.set_health(10.);
+        game.send(patient, from + Vec2::X * 3., 0.);
+        if interrupt {
+            game.0.world_mut().get_mut::<Stranger>(id).unwrap().hurt(
+                1.,
+                Vec2::ZERO,
+                false,
+                Some(0),
+            );
+            game.frame();
+            assert!(aim(&mut game, id).is_none());
+        }
+        game.wait(1.52);
+        let world = game.0.world_mut();
+        let patient = world
+            .query::<&Stranger>()
+            .iter(world)
+            .find(|unit| unit.breed == Breed::Ballista)
+            .unwrap();
+        let recovered = patient.health() - 10.;
+        assert!(
+            (recovered - if interrupt { 0. } else { 7.04 }).abs() < 0.01,
+            "healed by {recovered}"
+        );
+    }
 }
