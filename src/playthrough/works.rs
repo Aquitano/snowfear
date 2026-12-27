@@ -1,0 +1,209 @@
+//! The big ones of the foundry and of the observatory, and what only lives in their lands, played by
+//! somebody who sees the marks on the ground and walks out of them.
+
+use super::*;
+use crate::{
+    bosses::{Omen, Slag},
+    strangers::Stranger,
+};
+
+/// How fast they walk here, in tiles per second. Everybody is faster, even with a full bag.
+const WALKS: f32 = 3.2;
+
+impl Game {
+    fn boss(&mut self) -> Option<(Vec2, f32)> {
+        let world = self.0.world_mut();
+        let mut bosses = world.query::<(&Stranger, &Pos)>();
+        let boss = bosses.iter(world).find(|(it, _)| it.is_boss());
+        boss.map(|(it, at)| (at.tile, it.health_share()))
+    }
+
+    /// Whether a place is in none of the marks, with a little room around it.
+    fn is_safe(marks: &[(Omen, Vec2)], fires: &[(Slag, Vec2)], at: Vec2) -> bool {
+        let around = [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
+        around.map(|side| at + side * 0.15).iter().all(|at| {
+            !marks.iter().any(|(it, from)| it.reach.holds(*from, *at))
+                && !fires.iter().any(|(it, from)| it.holds(*from, *at))
+        })
+    }
+
+    /// Fights on foot for so many seconds, and only walks: never dashes, never hides. Returns the seconds
+    /// it took until the boss fell, and what got through.
+    fn fight_on_foot(&mut self, seconds: f32) -> (Option<f32>, Vec<String>) {
+        let mut hits = Vec::new();
+        let mut was_spared = false;
+        self.buttons().press(MouseButton::Left);
+        for step in 0..(seconds / FRAME) as u32 {
+            let Some((boss, _)) = self.boss() else {
+                self.buttons().release(MouseButton::Left);
+                return (Some(step as f32 * FRAME), hits);
+            };
+            self.run().me.warmth = 90.0;
+            self.run().me.rounds = 99;
+            // The noise brings more of them.
+            self.keep_only_the_boss();
+            let at = self.place();
+            let world = self.0.world_mut();
+            let mut marks = world.query::<(&Omen, &Pos)>();
+            let marks: Vec<_> = marks.iter(world).map(|(it, at)| (*it, at.tile)).collect();
+            let mut fires = world.query::<(&Slag, &Pos)>();
+            let fires: Vec<_> = fires.iter(world).map(|(it, at)| (*it, at.tile)).collect();
+            let ground = world.resource::<Ground>();
+            let safe = |at: Vec2| Self::is_safe(&marks, &fires, at);
+            // Straight to the nearest place that is free, and else around the boss.
+            let away = at - boss;
+            let far = away.length();
+            let way = if safe(at) && !ground.is_clear(at, boss) {
+                let goal = ground.waypoint(at, boss, false, None);
+                goal.map_or(Vec2::ZERO, |goal| goal - at)
+            } else if safe(at) {
+                let outwards = (5.0 - far).clamp(-1.0, 1.0);
+                away.normalize_or(Vec2::X) * outwards + away.normalize_or(Vec2::X).perp() * 0.6
+            } else {
+                let ways = (0..24).map(|way| Vec2::from_angle(way as f32 * 0.2618));
+                ways.flat_map(|way| (1..=20).map(move |far| way * far as f32 * 0.25))
+                    .filter(|way| safe(at + *way))
+                    .filter(|way| ground.slide(at, *way, false).distance(at + *way) < 0.05)
+                    .min_by(|a, b| a.length().total_cmp(&b.length()))
+                    .unwrap_or(Vec2::ZERO)
+            };
+            let next = ground.slide(at, way.normalize_or_zero() * WALKS * FRAME, false);
+            // Nobody walks into a fire to get around somebody.
+            if next.is_finite() && (safe(next) || !safe(at)) {
+                self.put(next, 0.0, false);
+            }
+            self.aim(boss);
+            self.frame();
+            let is_spared = self.player().spared > 0.0;
+            if is_spared && !was_spared {
+                let seconds = step as f32 * FRAME;
+                let near: Vec<_> = marks.iter().filter(|(it, _)| it.left < 0.1).collect();
+                let burning = fires.len();
+                hits.push(format!(
+                    "{seconds:.1} s at {at}, boss {boss}, {near:?}, {burning} fires"
+                ));
+            }
+            was_spared = is_spared;
+        }
+        self.buttons().release(MouseButton::Left);
+        (None, hits)
+    }
+
+    fn beside_the_boss(stop: Stop) -> Self {
+        let mut game = Self::at_a_hard_stop(stop);
+        let boss = game.boss().unwrap().0;
+        game.keep_only_the_boss();
+        game.run().tries.is_unhurt = true;
+        let ground = game.0.world().resource::<Ground>();
+        let beside = ground.slide(boss, Vec2::Y * 4.0, false);
+        game.put(beside, 0.0, false);
+        game
+    }
+
+    fn keep_only_the_boss(&mut self) {
+        let world = self.0.world_mut();
+        let mut strangers = world.query::<(Entity, &Stranger)>();
+        let others = strangers.iter(world).filter(|(_, it)| !it.is_boss());
+        let others: Vec<Entity> = others.map(|(entity, _)| entity).collect();
+        for other in others {
+            world.despawn(other);
+        }
+    }
+}
+
+#[track_caller]
+fn is_a_fair_fight(stop: Stop) {
+    let mut game = Game::beside_the_boss(stop);
+    let (seconds, hits) = game.fight_on_foot(150.0);
+    let left = game.boss();
+    println!("{stop:?}: {seconds:?} s, {hits:#?}, {left:?}");
+    let seconds = seconds.expect("the boss can be beaten");
+    assert!((40.0..100.0).contains(&seconds), "{seconds} s");
+    assert!(hits.len() <= 2, "left every mark on foot: {hits:#?}");
+}
+
+#[test]
+fn whoever_walks_out_of_the_marks_beats_the_smelter_unhurt() {
+    is_a_fair_fight(Stop::Foundry);
+}
+
+#[test]
+fn whoever_walks_out_of_the_marks_beats_the_stargazer_unhurt() {
+    is_a_fair_fight(Stop::Observatory);
+}
+
+#[test]
+fn whoever_stands_still_is_hit_by_both() {
+    for stop in [Stop::Foundry, Stop::Observatory] {
+        let mut game = Game::beside_the_boss(stop);
+        let at = game.place();
+        let mut was_hit = false;
+        for _ in 0..(12.0 / FRAME) as u32 {
+            game.put(at, 0.0, false);
+            game.run().me.warmth = 90.0;
+            game.frame();
+            was_hit |= game.player().spared > 0.0;
+        }
+        assert!(was_hit, "{stop:?}");
+    }
+}
+
+#[test]
+fn a_stoker_bursts_where_it_falls_and_takes_the_others_with_it() {
+    let mut game = Game::at_a_hard_stop(Stop::Halt);
+    game.clear_the_deck();
+    game.run().tries.is_unhurt = true;
+    let from = Vec2::new(8.5, 5.5);
+    game.put(from + Vec2::X * 1.2, 0.0, false);
+    let mut stoker = new_stranger(Breed::Stoker, false).stare(9.0);
+    stoker.set_health(0.0);
+    game.send(stoker, from, 0.0);
+    game.send(
+        new_stranger(Breed::Walker, false).stare(9.0),
+        from + Vec2::Y * 1.5,
+        0.0,
+    );
+    game.wait(0.6);
+    assert_eq!(game.player().spared, 0.0, "it warns first");
+    game.wait_until(0.7, |game| game.player().spared > 0.0);
+    game.wait(0.1);
+    let world = game.0.world_mut();
+    let mut others = world.query::<&Stranger>();
+    let walker = others.iter(world).find(|it| it.breed == Breed::Walker);
+    assert!(walker.is_none_or(|it| it.health() <= 0.0), "{walker:?}");
+
+    // Whoever goes away in time is not burnt.
+    let mut stoker = new_stranger(Breed::Stoker, false).stare(9.0);
+    stoker.set_health(0.0);
+    game.wait(1.0);
+    game.clear_the_deck();
+    game.send(stoker, from, 0.0);
+    game.put(from + Vec2::X * 2.6, 0.0, false);
+    game.wait(1.5);
+    assert_eq!(game.player().spared, 0.0);
+}
+
+#[test]
+fn a_drifter_fires_once_and_lets_the_wind_take_it() {
+    let mut game = Game::at_a_hard_stop(Stop::Post);
+    game.clear_the_deck();
+    game.run().tries.is_unhurt = true;
+    let from = Vec2::new(12.5, 8.5);
+    let at = Vec2::new(8.5, 8.5);
+    game.put(at, 0.0, false);
+    game.send(
+        new_stranger(Breed::Drifter, false).hunt_at_once(),
+        from,
+        0.0,
+    );
+    let mut first = None;
+    game.wait_until(5.0, |game| {
+        game.put(at, 0.0, false);
+        first = game.strangers_outside().first().map(|it| it.0);
+        game.player().spared > 0.0
+    });
+    let fired_from = first.unwrap();
+    game.wait(1.0);
+    let now = game.strangers_outside()[0].0;
+    assert!(now.distance(fired_from) > 1.5, "{fired_from} {now}");
+}

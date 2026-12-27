@@ -1161,4 +1161,8 @@ class Driver(Guise):
 
 
 CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face(), Remains(), Passenger()]
+# They build on what is above.
+import works  # noqa: E402
+
+CREATURES += works.NATIVES
 GUISES = [Double(), Driver()]

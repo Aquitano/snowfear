@@ -3,6 +3,8 @@
 //!
 //! Each part is made around the joint at which it hangs, looks along x, and has its right side at +y.
 
+mod works;
+
 use super::{
     creatures::{Creature, Guise},
     raster::{Material, Model, Ramp, Texture, cut, plain, textured},
@@ -2099,11 +2101,11 @@ fn beast(who: Creature) -> Option<Limbs> {
         Creature::Burrower => crawler(),
         Creature::Subject => walker(),
         Creature::Stalker => crawler(),
-        Creature::Stoker => brute(),
-        Creature::Drifter => shooter(),
-        Creature::Smelter => brute(),
+        Creature::Stoker => works::stoker(),
+        Creature::Drifter => works::drifter(),
+        Creature::Smelter => works::smelter(),
         Creature::Sawyer => crawler(),
-        Creature::Stargazer => shooter(),
+        Creature::Stargazer => works::stargazer(),
         Creature::Icebound => brute(),
         Creature::Drowned => brute(),
         Creature::Tenant => shooter(),

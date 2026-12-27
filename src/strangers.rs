@@ -210,7 +210,7 @@ impl Breed {
                 chest: 10.0,
             },
             Breed::Stoker => Traits {
-                health: 26.0,
+                health: 22.0,
                 speed: 2.00,
                 winds: 0.70,
                 reach: 1.5,
@@ -224,7 +224,7 @@ impl Breed {
                 health: 12.0,
                 speed: 2.80,
                 winds: 0.70,
-                reach: 8.0,
+                reach: 0.0,
                 damage: 10.0,
                 embers: 3,
                 light: 1.00,
@@ -232,15 +232,15 @@ impl Breed {
                 chest: 24.0,
             },
             Breed::Smelter => Traits {
-                health: 150.0,
+                health: 420.0,
                 speed: 2.00,
                 winds: 0.80,
-                reach: 1.6,
+                reach: 0.0,
                 damage: 26.0,
                 embers: 7,
                 light: 0.10,
                 girth: 1.10,
-                chest: 32.0,
+                chest: 38.0,
             },
             Breed::Sawyer => Traits {
                 health: 120.0,
@@ -254,15 +254,15 @@ impl Breed {
                 chest: 14.0,
             },
             Breed::Stargazer => Traits {
-                health: 120.0,
+                health: 360.0,
                 speed: 2.40,
                 winds: 0.80,
-                reach: 10.0,
+                reach: 0.0,
                 damage: 14.0,
                 embers: 7,
                 light: 0.10,
                 girth: 0.70,
-                chest: 28.0,
+                chest: 40.0,
             },
             Breed::Icebound => Traits {
                 health: 160.0,
@@ -465,6 +465,10 @@ pub struct Stranger {
     boss_max_health: Option<f32>,
     /// Seconds for which a move of its own keeps it from hunting. See `bosses`.
     performs: f32,
+    /// What one sees of that move, if it is not that it winds up.
+    shows: Option<Act>,
+    /// Tiles per second on top of what its kind does.
+    pub haste: f32,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
@@ -832,6 +836,26 @@ impl Stranger {
     /// Stops hunting for so long, because a move from `bosses` has it. Blows still hurt it.
     pub fn perform(&mut self, seconds: f32) {
         self.performs = seconds;
+        self.shows = None;
+    }
+
+    /// The same, and this is what one sees of it.
+    pub fn perform_as(&mut self, act: Act, seconds: f32) {
+        self.performs = seconds;
+        self.shows = Some(act);
+    }
+
+    /// A step of a move of its own. Returns how many tiles it got ahead.
+    pub fn go(&mut self, ground: &Ground, pos: &mut Pos, step: Vec2) -> f32 {
+        let before = pos.tile;
+        pos.tile = ground.slide(before, step, self.aboard);
+        self.stride += before.distance(pos.tile);
+        (pos.tile - before).dot(step.normalize_or_zero())
+    }
+
+    /// Whether it lies in wait or hunts and nothing has thrown it off its feet.
+    pub fn is_steady(&self) -> bool {
+        self.health > 0.0 && matches!(self.mood, Mood::Hunting | Mood::Idle(_))
     }
 
     pub fn is_performing(&self) -> bool {
@@ -848,9 +872,9 @@ impl Stranger {
         self.is_boss
     }
 
-    /// The share of all damage that gets through, 1 for all of it.
+    /// The share of all damage that gets through, 1 for all of it and more for one that stands open.
     pub fn set_boss_resistance(&mut self, resistance: f32) {
-        self.boss_resistance = resistance.clamp(0.35, 1.0);
+        self.boss_resistance = resistance.clamp(0.35, 2.0);
     }
 
     pub fn is_facility_guardian(&self) -> bool {
@@ -1195,6 +1219,7 @@ pub fn hunt(
         if is_the_first {
             traits.winds = FIRST_WARNS;
         }
+        traits.speed += other.haste;
         let side = ground.side(other.aboard);
         // While a train brakes or pulls up, what is outside is not where the maps say.
         if !other.aboard && !is_docked && !is_beside {
@@ -1832,7 +1857,7 @@ impl Stranger {
     fn acting(&self) -> Act {
         match self.mood {
             _ if self.leap.is_some() => Act::Leap,
-            _ if self.performs > 0.0 => Act::Wind,
+            _ if self.performs > 0.0 => self.shows.unwrap_or(Act::Wind),
             // Nothing hides the sign that it is about to strike.
             Mood::Winding(_) => Act::Wind,
             Mood::Rushing(..) if self.breed == Breed::Brute => Act::Rush,
@@ -1883,6 +1908,8 @@ impl Stranger {
 
 /// Like the walls that go transparent for whoever is behind them.
 const SEEN_THROUGH: f32 = 0.6;
+/// What the driving snow leaves of a drifter that walks in it.
+const HARDLY_SEEN: f32 = 0.16;
 
 /// Whether something as wide as the brute stands in the picture before somebody.
 fn hides(wide: Pos, behind: Pos) -> bool {
@@ -1913,10 +1940,10 @@ pub fn pose_strangers(
     let seen = players.iter().find(|(_, at)| at.tile == own.tile);
     let is_hiding = |pos: &Pos| seen.is_some_and(|(_, at)| hides(*pos, *at));
     for (entity, mut other, pos, stance, mut sprite, mut anchor) in &mut strangers {
-        let goal = if other.breed == Breed::Brute && is_hiding(pos) {
-            SEEN_THROUGH
-        } else {
-            1.0
+        let goal = match other.breed {
+            Breed::Drifter if other.is_in_the_snow() => HARDLY_SEEN,
+            Breed::Brute | Breed::Smelter | Breed::Stargazer if is_hiding(pos) => SEEN_THROUGH,
+            _ => 1.0,
         };
         let step = 5.0 * dt;
         other.solid += (goal - other.solid).clamp(-step, step);
@@ -1966,12 +1993,19 @@ pub fn pose_strangers(
     }
 }
 
+impl Stranger {
+    /// Nobody can tell it from the snow until it aims, or somebody hits it.
+    fn is_in_the_snow(&self) -> bool {
+        self.flinch <= 0.0 && matches!(self.act, Act::Idle | Act::Walk | Act::Waiting)
+    }
+}
+
 /// How the fire in it shows: radius, power and height.
 struct Fire(f32, f32, f32);
 
 impl Stranger {
     fn fire(&self) -> Fire {
-        let is_big = self.breed == Breed::Brute;
+        let is_big = self.breed.is_heavy();
         match self.act {
             _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),

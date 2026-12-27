@@ -13,6 +13,9 @@ mod sawmill;
 mod skyline;
 mod vault;
 
+#[cfg(test)]
+pub use foundry::Slag;
+
 use bevy::{ecs::schedule::ScheduleConfigs, ecs::system::ScheduleSystem, prelude::*};
 
 use crate::{

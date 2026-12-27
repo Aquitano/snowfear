@@ -1049,9 +1049,9 @@ impl BossKind {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Foundry => "Foundry shooter",
+            Self::Foundry => "The Smelter",
             Self::Sawmill => "Sawmill runner",
-            Self::Observatory => "Observatory shooter",
+            Self::Observatory => "The Stargazer",
             Self::Breakwater => "Breakwater brute",
             Self::Flooded => "Flooded station brute",
             Self::Skyline => "Skyline boss",
@@ -1062,9 +1062,9 @@ impl BossKind {
 
     pub fn clue(self) -> &'static str {
         match self {
-            Self::Foundry => "Keep the yard quiet and its armour opens.",
+            Self::Foundry => "Make it charge into something solid.",
             Self::Sawmill => "Draw the runner through an uncut tree.",
-            Self::Observatory => "A gust in the open blinds the shooter.",
+            Self::Observatory => "Stars do not fall through a roof. A gust spoils its aim.",
             Self::Breakwater => "Lead the brute onto thin ice.",
             Self::Flooded => "Power the pumps and draw it into the dry lane.",
             Self::Skyline | Self::Crevasse | Self::Vault => "Watch how it moves.",
@@ -1122,19 +1122,13 @@ pub fn boss_rules(
         }
         let cell = at.tile.floor().as_ivec2();
         let (vulnerable, message) = match rule.kind {
-            BossKind::Foundry => (
-                run.visitors.sound < crate::visitors::SOUND_LIMIT * 0.5,
-                "The yard quiets. Its armour opens.",
-            ),
+            // Without armour. `bosses` says when they stand open.
+            BossKind::Foundry | BossKind::Observatory => (true, ""),
             BossKind::Sawmill => (
                 trees.iter().any(|(rich, tree)| {
                     rich.kind == RichKind::Tree && tree.tile.distance(at.tile) < 2.2
                 }),
                 "The trees break its charge.",
-            ),
-            BossKind::Observatory => (
-                run.observatory_gust && !ground.indoors.contains(&cell),
-                "A gust blinds it in the open.",
             ),
             BossKind::Breakwater => (ground.ice.contains(&cell), "The ice takes its weight."),
             BossKind::Flooded => (
@@ -1148,7 +1142,11 @@ pub fn boss_rules(
         boss.set_boss_resistance(if vulnerable { 1.0 } else { 0.55 });
         // Warnings and wounded advice are actionable only while the train is docked.
         if boss.health_share() <= 0.5 && !rule.wounded {
-            let advice = if vulnerable { " Keep it there." } else { "" };
+            let advice = if vulnerable && !message.is_empty() {
+                " Keep it there."
+            } else {
+                ""
+            };
             say.write(crate::effects::Say::new(format!(
                 "{} is wounded.{advice}",
                 rule.kind.title()
@@ -1167,7 +1165,7 @@ pub fn boss_rules(
             )));
             rule.announced = true;
         }
-        if vulnerable && !rule.warned {
+        if vulnerable && !rule.warned && !message.is_empty() {
             say.write(crate::effects::Say::new(message));
         }
         rule.warned = vulnerable;
@@ -1191,7 +1189,7 @@ pub fn warn_observatory_gust(
     if gusting != run.observatory_gust {
         run.observatory_gust = gusting;
         say.write(crate::effects::Say::new(if gusting {
-            "The observatory wind rises. Take shelter in a hut."
+            "The observatory wind rises and spoils its aim. It is bitterly cold outside."
         } else {
             "The observatory wind falls. Cross the open ground."
         }));

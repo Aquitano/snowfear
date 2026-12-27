@@ -115,7 +115,8 @@ def main():
     notes = {
         "about": "Whatever comes at the player, one picture a frame. A row for each direction; down_left, left and up_left are the mirrored pictures of "
                  "down_right, right and up_right. Numbers are pixels of the sheets, y down. 'first' is the column of the first frame, 'seconds' how long each stays.",
-        "creatures": ordered(creatures, CREATURES),
+        # Whoever has no painter yet keeps the entry they have.
+        "creatures": ordered(creatures, CREATURES) | {name: it for name, it in creatures.items() if name not in {it.name for it in CREATURES}},
         "guises": ordered(guises, GUISES),
     }
     # Lists of numbers and names on one line each.
