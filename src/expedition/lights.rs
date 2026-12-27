@@ -12,7 +12,7 @@ use crate::{
     },
     effects::{Cloud, Particle, speck},
     iso::{Layer, Nudge, Pos},
-    lamps::Soft,
+    lamps::{Soft, Spotlight},
     run::Run,
     sky::daylight,
     stops::{AtStop, Hides, Land, Landmark, Stop, districts},
@@ -98,6 +98,16 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
             art.sprite(look),
         ));
     }
+    if let Some((offset, spot, glow)) = searchlight(stop, 0., false) {
+        commands.spawn((
+            AtStop,
+            Accent(3),
+            spot,
+            glow,
+            Visibility::default(),
+            place(centre.tile, offset),
+        ));
+    }
     for index in 0..3 {
         let (offset, glow) = fitting(stop, index, 0., false);
         let mut lamp = commands.spawn((
@@ -116,6 +126,55 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
 
 fn bulb(colour: Vec3, radius: f32, power: f32, halo: f32) -> Glow {
     Glow::new(colour, radius, power).halo(radius * 0.37, halo * power, 0.)
+}
+
+/// A rotating Fresnel lens, the cinema's pair of arc lamps and the survey
+/// dish each have a visible pool at the far end of the shaft. Distances
+/// are measured in the same model pixels as the fixture above.
+fn searchlight(stop: Stop, t: f32, on: bool) -> Option<([f32; 3], Spotlight, Glow)> {
+    let white = Vec3::new(0.8, 0.91, 1.);
+    let (source, target, tint, radius, power) = match stop {
+        Stop::Post => {
+            let d = Vec2::from_angle(t * 0.41);
+            (
+                (d * 18.).extend(135.),
+                (d * 143.).extend(0.),
+                HONEY,
+                43.,
+                if on { 3.65 } else { 2.45 },
+            )
+        }
+        Stop::Boulevard => (
+            Vec3::new(0., 49., 49.),
+            Vec3::new(65. * (t * 0.76).sin(), 114., 0.),
+            white,
+            26.,
+            if on { 2.4 } else { 0.78 },
+        ),
+        Stop::Array => (
+            Vec3::new(15., 36., 133.),
+            Vec3::new((t * 0.55).cos() * 94., 135. + (t * 0.48).sin() * 14., 0.),
+            if on { JADE } else { Vec3::new(0.63, 0.36, 1.) },
+            26.,
+            2.8,
+        ),
+        Stop::Signals => (
+            Vec3::new(48., 9., 127.),
+            Vec3::new(55., 45. + (t * 0.47).sin() * 87., 0.),
+            if on { JADE } else { HONEY },
+            31.,
+            2.85,
+        ),
+        _ => return None,
+    };
+    Some((
+        source.to_array(),
+        Spotlight {
+            axis: target - source,
+            radius,
+        },
+        Glow::new(tint, 347., power).halo(23., 0.66, 0.),
+    ))
 }
 
 /// Anchor the three bulbs to the windows, fires and beacons of this stop.
@@ -341,7 +400,7 @@ pub fn show(
     run: Res<Run>,
     art: Res<Art>,
     mut buildings: Query<&mut Glow, (With<Landmark>, Without<Accent>)>,
-    mut lamps: Query<(&Accent, &mut Pos, &mut Glow)>,
+    mut lamps: Query<(&Accent, &mut Pos, &mut Glow, Option<&mut Spotlight>)>,
     mut rotors: Query<(&mut Rotor, &mut Sprite, &mut Anchor)>,
     mut street: Query<(&StreetLamp, &mut Glow), (Without<Landmark>, Without<Accent>)>,
     mut orbit_time: Local<f32>,
@@ -368,7 +427,16 @@ pub fn show(
         *building = central(land, t, on);
         building.power *= 1. - night * 0.18;
     }
-    for (accent, mut at, mut glow) in &mut lamps {
+    for (accent, mut at, mut glow, spot) in &mut lamps {
+        if let Some(mut spot) = spot {
+            if let Some((offset, beam, mut light)) = searchlight(stop, t, on) {
+                *at = place(origin, offset);
+                *spot = beam;
+                light.power *= 0.68 + night * 0.32;
+                *glow = light;
+            }
+            continue;
+        }
         let clock = if stop == Stop::Laboratory {
             *orbit_time
         } else {
@@ -574,6 +642,12 @@ mod tests {
             for on in [true, false] {
                 for step in 0..180 {
                     let t = step as f32 * 0.25;
+                    if let Some((source, spot, glow)) = searchlight(stop, t, on) {
+                        let at = Vec3::from_array(source);
+                        assert!(spot.axis.is_finite() && spot.radius > 0.);
+                        assert!(at.z > 0. && (at + spot.axis).z.abs() < 0.01);
+                        assert!(spot.axis.length() < glow.radius / std::f32::consts::SQRT_2);
+                    }
                     for index in 0..3 {
                         let (offset, gl) = fitting(stop, index, t, on);
                         let at = Vec3::from_array(offset);

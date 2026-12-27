@@ -1,7 +1,7 @@
 //! The plant is one piece of scenery above the roof and a working pressure vessel below it.
 
 use super::*;
-use crate::{art::reactor::Unit, stops::Hides};
+use crate::{art::reactor::Unit, lamps::Spotlight, stops::Hides};
 
 #[derive(Component)]
 pub struct Machine(Unit);
@@ -53,8 +53,8 @@ pub(super) fn install(
             Unit::Gantry(_) => {
                 machine.insert((
                     crate::stops::Landmark,
-                    Soft,
-                    Glow::new(Vec3::new(1., 0.58, 0.28), 150., 0.).halo(55., 0., 102.),
+                    Spotlight::default(),
+                    Glow::new(Vec3::new(1., 0.58, 0.28), 305., 0.).halo(37., 0., 73.),
                 ));
             }
             Unit::Hoist => {
@@ -118,6 +118,7 @@ pub fn run_machines(
         &mut Anchor,
         &mut Visibility,
         Option<&mut Glow>,
+        Option<&mut Spotlight>,
     )>,
     mut until_steam: Local<f32>,
 ) {
@@ -139,8 +140,23 @@ pub fn run_machines(
             (ALARM, 0.22 + 0.65 * beat, 14. - 38. * stop * stop)
         }
     };
-    for (machine, mut at, mut sprite, mut anchor, mut visibility, glow) in &mut machines {
+    for (machine, mut at, mut sprite, mut anchor, mut visibility, glow, spot) in &mut machines {
         visibility.set_if_neq(visible_if(inside));
+        if let (Unit::Gantry(west), Some(mut spot)) = (machine.0, spot) {
+            // The western light inspects the spent fuel bay, the eastern one
+            // follows the hoist. The alarm sweeps the two escape lanes.
+            let (sweep, reach) = match run.station.power {
+                Power::On(t) => ((t * 0.49).sin(), 92.),
+                Power::Gone(t) => ((t * 1.6).sin(), 131.),
+                Power::Off => (0., 42.),
+            };
+            spot.axis = if west {
+                Vec3::new(reach * 0.67, 45. - 44. * sweep, -73.)
+            } else {
+                Vec3::new(-29. + sweep * 61., reach, -73.)
+            };
+            spot.radius = if live { 36. } else { 41. };
+        }
         if let Some(mut light) = glow {
             let bay = machine.0 == Unit::FuelBay;
             let overhead = matches!(machine.0, Unit::Gantry(_));
@@ -154,7 +170,7 @@ pub fn run_machines(
             light.power = if !inside {
                 0.
             } else if overhead {
-                0.66 * power
+                1.36 * power
             } else if bay {
                 0.55
             } else {
@@ -162,7 +178,7 @@ pub fn run_machines(
             };
             let strength = light.power;
             if let Some(halo) = &mut light.halo {
-                halo.power = strength * 0.42;
+                halo.power = strength * if overhead { 0.23 } else { 0.42 };
             }
         }
         if !inside {

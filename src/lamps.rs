@@ -44,7 +44,34 @@ pub enum Reach {
     ThroughWindows,
 }
 
+/// Model-space vector from a lamp to its focus, with the spot radius there.
+/// A normal bulb is omnidirectional and needs no extra component.
+#[derive(Component, Clone, Copy, Default)]
+pub struct Spotlight {
+    pub axis: Vec3,
+    pub radius: f32,
+}
+
+impl Spotlight {
+    /// The same penumbra as `cone_light` in light.wesl. A beam passing by
+    /// should not steal the shadow of a figure standing outside it.
+    fn share(self, delta: Vec3) -> f32 {
+        if self.radius <= 0. {
+            return 1.;
+        }
+        let along = delta.dot(self.axis) / self.axis.length_squared().max(1.);
+        if along <= 0. {
+            return 0.;
+        }
+        let width = 2. + self.radius * along;
+        let edge = (delta - self.axis * along).length() / width;
+        let t = ((edge - 0.57) / 0.43).clamp(0., 1.);
+        1. - t * t * (3. - 2. * t)
+    }
+}
+
 pub struct Lamp {
+    pub spot: Spotlight,
     entity: Entity,
     /// In pixels of model space, 16 to a tile.
     pub place: Vec3,
@@ -76,6 +103,7 @@ pub fn gather_lamps(
         Entity,
         &Pos,
         &Glow,
+        Option<&Spotlight>,
         &InheritedVisibility,
         (Option<&Layer>, Option<&Transform>),
         (
@@ -100,6 +128,7 @@ pub fn gather_lamps(
         entity,
         pos,
         glow,
+        spot,
         visible,
         (layer, transform),
         (late, soft, is_flash, through_windows, sweeps),
@@ -140,6 +169,7 @@ pub fn gather_lamps(
         // notice them one by one, and misses them.
         let is_among_them = *eyes == Eyes::Own && (reach != Reach::Indoors || is_flash);
         let lamp = Lamp {
+            spot: spot.copied().unwrap_or_default(),
             entity,
             place: (tile * 16.0).extend(height),
             radius: glow.radius / CANVAS_PER_PIXEL,
@@ -198,7 +228,11 @@ pub fn choose_shades(
         let place = pos.tile * 16.0;
         let strength = |lamp: &Lamp| {
             let near = 1.0 - (lamp.place.truncate().distance(place) / lamp.radius).min(1.0);
-            lamp.steady * near * near * (3.0 - 2.0 * near)
+            lamp.steady
+                * near
+                * near
+                * (3.0 - 2.0 * near)
+                * lamp.spot.share(place.extend(pos.height + 16.) - lamp.place)
         };
         let beam = (!in_train).then_some((None, mood.sky.beam.max_element()));
         let reach = if in_train {
@@ -367,5 +401,28 @@ impl Plugin for LampsPlugin {
         app.init_resource::<Lamps>().init_resource::<Figures>();
         app.register_required_components::<Player, Shade>();
         app.register_required_components::<Stranger, Shade>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_figure_in_a_searchlight_takes_its_shadow() {
+        let beam = Spotlight {
+            axis: Vec3::new(0., 80., -110.),
+            radius: 34.,
+        };
+        for part in [0.25, 0.6, 1.] {
+            let at = beam.axis * part;
+            let reach = part * beam.radius + 2.;
+            assert_eq!(beam.share(at), 1.);
+            assert_eq!(beam.share(-at), 0.);
+            let half = beam.share(at + Vec3::X * reach * 0.785);
+            assert!((half - 0.5).abs() < 0.001);
+            assert_eq!(beam.share(at + Vec3::X * (reach + 1.)), 0.);
+        }
+        assert_eq!(Spotlight::default().share(Vec3::NEG_Y), 1.);
     }
 }

@@ -187,6 +187,8 @@ struct Light {
     color: Vec4,
     /// Radius and power of the halo, reach, shadow mode (0 none, 1 scenery, 2 also figures).
     halo: Vec4,
+    /// From the source to the focus, then the radius there. Zero for a bare bulb.
+    cone: Vec4,
 }
 
 #[derive(ShaderType, Clone, Copy, Default, Debug)]
@@ -806,6 +808,7 @@ fn shine(
         *light = Light {
             place: lamp.place.extend(lamp.radius),
             color: lamp.color.extend(lamp.power),
+            cone: lamp.spot.axis.extend(lamp.spot.radius),
             halo: Vec4::new(
                 lamp.halo_radius,
                 lamp.halo_power,

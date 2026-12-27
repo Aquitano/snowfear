@@ -7,6 +7,8 @@ struct Light {
     color: vec4<f32>,
     // Radius and power of the lit air around the lamp, what the lamp reaches, shadow mode (0 none, 1 scenery, 2 also figures).
     halo: vec4<f32>,
+    // From source to focus and the radius there. Zero for an ordinary lamp.
+    cone: vec4<f32>,
 }
 
 struct Figure {
@@ -280,6 +282,18 @@ struct Shine {
 }
 
 // `start` is where the ways to the lamps begin, a little off the place itself.
+// The same edge lights a wall, the snow beneath it and the dust between.
+// Work in model space so the beam does not turn with the camera.
+fn cone_light(cone: vec4<f32>, to_light: vec3<f32>) -> f32 {
+    let along = -dot(to_light, cone.xyz) / max(dot(cone.xyz, cone.xyz), 1.0);
+    if along <= 0.0 {
+        return 0.0;
+    }
+    let spread = 2.0 + cone.w * along;
+    let edge = length(to_light + cone.xyz * along) / spread;
+    return 1.0 - smoothstep(0.57, 1.0, edge);
+}
+
 fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<i32>, is_indoors: bool) -> Shine {
     var found = Shine(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0));
     // Walls keep light in or out. What falls through the windows is a light of its own.
@@ -295,7 +309,13 @@ fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<
         // Above the lamp its light ends sooner.
         let away = length(vec2<f32>(along, min(to_light.z, 0.0))) / source.place.w;
         let reach = max(1.0 - away, 0.0);
-        let power = source.color.a * reach * reach * (3.0 - 2.0 * reach) * turned_to(normal, to_light);
+        var power = source.color.a * reach * reach * (3.0 - 2.0 * reach) * turned_to(normal, to_light);
+        if source.cone.w > 0.0 {
+            // The unshielded rear of the lamp lights the railing and cabin.
+            // This local spill falls off before the cone reaches the ground.
+            let spill = 0.65 * (1.0 - smoothstep(25.0, 79.0, length(to_light)));
+            power *= max(spill, cone_light(source.cone, to_light));
+        }
         if power < 0.02 {
             continue;
         }
@@ -579,7 +599,7 @@ fn rays_of_the_sky(place: vec3<f32>, pixel: vec2<i32>) -> f32 {
 }
 
 // Nothing that shines on the ground hangs higher.
-const LAMPS_END: f32 = 110.0;
+const LAMPS_END: f32 = 155.0;
 
 // ---- Through one's own eyes ----
 
@@ -874,6 +894,9 @@ fn lit_by(source: Light, at: vec3<f32>) -> f32 {
         let is_lit = across > HALF_CAR && wall.z > WINDOWS.x && wall.z < WINDOWS.y && is_window(vec3<f32>(wall.xy, 45.0), to_lamp.x < 0.0);
         return select(0.0, left * 0.55, is_lit);
     }
+    if source.cone.w > 0.0 {
+        return 0.42 * left * cone_light(source.cone, to_lamp);
+    }
     let inside = 1.0 - length(to_lamp.xy) / (max(to_lamp.z, 0.0) * 0.62 + 4.0);
     return max(inside, 0.0) * left * step(0.0, to_lamp.z);
 }
@@ -918,6 +941,9 @@ fn lit_air(eye: vec3<f32>, ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3
             }
             middle = vec3<f32>(lamp.x + side * (HALF_CAR + 26.0), lamp.y, 24.0);
             radius = 66.0;
+        } else if source.cone.w > 0.0 {
+            middle = lamp + source.cone.xyz * 0.5;
+            radius = length(source.cone.xyz) * 0.56 + source.cone.w * 0.6;
         } else if source.halo.y <= 0.0 || lamp.z < HIGH {
             continue;
         }
