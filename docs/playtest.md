@@ -206,8 +206,8 @@ counterplay holds, and 55 % of it otherwise. The same goes for burning. The Smel
 have no armour. Every blow of theirs is marked on the ground at least 0.6 s ahead, and while they stand
 open they take half as much again.
 
-- The Smelter has 420 health. It pours a lane of slag that burns for 6 s, slams a circle and then a ring around it, and charges. A charge into something solid cracks it for 3 s, one into nothing leaves it open for 2 s. Below half its health it is faster, pours three lanes, leaves fire in its steps, and vents for 3 s after every third move.
-- The Stargazer has 360 health. Every second star falls where somebody is going. After its stars or its beam it is open for 2 s. The gust throws it off for 2.6 s, its guard is down until the wind falls, and its stars go astray. Below 40 % it calls four waves of nine circles with one gap that moves.
+- The Smelter has 440 health. It pours a lane of slag that burns for 6 s, slams a circle and then a ring around it, and charges. A charge into something solid cracks it for 3 s, one into nothing leaves it open for 2 s. Below half its health it is faster, pours three lanes, leaves fire in its steps, and vents for 3 s after every third move.
+- The Stargazer has 440 health. Every second star falls where somebody is going. After its stars or its beam it is open for 2 s. The gust throws it off for 2.6 s, its guard is down until the wind falls, and its stars go astray. Below 40 % it calls four waves of nine circles with one gap that moves.
 - A stoker of the Works bursts 1 s after it falls, 2.2 tiles wide, and burns the others too. A drifter of the Waste can hardly be seen until it aims for 0.85 s, fires once and leaves with the wind.
 
 What it wants is said once the train stands. At the Observatory a gust blows for 6 s out of

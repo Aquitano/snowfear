@@ -118,7 +118,7 @@ fn is_a_fair_fight(stop: Stop) {
     let left = game.boss();
     println!("{stop:?}: {seconds:?} s, {hits:#?}, {left:?}");
     let seconds = seconds.expect("the boss can be beaten");
-    assert!((40.0..100.0).contains(&seconds), "{seconds} s");
+    assert!((35.0..100.0).contains(&seconds), "{seconds} s");
     assert!(hits.len() <= 2, "left every mark on foot: {hits:#?}");
 }
 

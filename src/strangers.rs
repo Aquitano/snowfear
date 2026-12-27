@@ -232,7 +232,7 @@ impl Breed {
                 chest: 24.0,
             },
             Breed::Smelter => Traits {
-                health: 420.0,
+                health: 440.0,
                 speed: 2.00,
                 winds: 0.80,
                 reach: 0.0,
@@ -254,7 +254,7 @@ impl Breed {
                 chest: 14.0,
             },
             Breed::Stargazer => Traits {
-                health: 360.0,
+                health: 440.0,
                 speed: 2.40,
                 winds: 0.80,
                 reach: 0.0,
