@@ -5,7 +5,7 @@ These notes give away the whole prototype. Play one round first.
 ## The loop
 
 1. In the night the other train thunders past, and its wind tears the fire out of the stove. That takes 12 seconds, once for each time the page is loaded, and ESC jumps to its end. Then the train stands dead in the dark. The first coal wakes it: lamps, then warmth, then the wheels. It rolls out into the morning.
-2. At a stop you go out until the cold drives you back, warm up aboard and go out again. E breaks things open blow by blow, and every blow throws out a piece.
+2. At a stop, walk through the striped sill, dash over it or tap Space at the door. You go out until the cold drives you back, warm up aboard and go out again. E breaks things open blow by blow, and every blow throws out a piece.
 3. The bag keeps its things aboard. Holding E on the crate beside the side door empties it piece by piece. What is in it can also go straight into the stove or a blueprint, and is used before the stores. Q opens BUILD, with only what one puts up with one's own hands: workbench, stool, table, and what one has found. Q with the pointer on such a thing lifts it to put it somewhere else. E on a station opens the page of that station with only its own recipes, and E or a click there lays the thing out on it. Holding E throws the pieces in. The workbench comes first, then the first gun.
 4. All doors in the train stand open. Behind the first car it is colder than outside. One runs in for a crate of coal, or to fill the radiator on the far wall, and back to the stove. Once a radiator is full the ice breaks, the car thaws and hands over its prize, and from then on it eats a part of the fire until it is switched off at the board beside the stove. See "The four cars". What stands in it is yours then: carry it with Q, turn it with R, or break it up with the bar.
 5. You pick one of the ways at the route table. See "The way through the lands". On the ride you keep the fire going, shut the window that the wind throws open, and decide how far to open the regulator. Holding E on the route table under way rests until the stop, eight times as fast. It ends by itself when the fire has 8 s left, and with anything that happens.
@@ -155,6 +155,15 @@ The bot goes out twice at each stop, takes any way it is offered, never switches
 - The lever goes where it wants, also into another land.
 - Test whether two or three stops feel like staying somewhere, and whether anybody chooses a land for its gun.
 
+## Expeditions
+
+Every ordinary stop has a second district beyond the platform. The service road runs behind the last car. Hold G for the map. The gold square moves from the control to the case, and the controls keep working when you put the map away. Time passes while you read. The [field guide](expeditions.md) lists the tools, local hazards and shortcuts.
+
+- Visit a land twice. A second case should still give three embers, ammunition, a flare and coal. Its tool appears only once in the collection.
+- Open a case with two players at once. There is one supply drop. Both can use the tool separately with C. X changes only your own selection.
+- Spend a charge, board, step out and try again. Only leaving for the next stop restores a charge.
+- Walk through the yellow stripes in both directions. Try the outside edges while hauling the core and while the dash is cooling down. A shut door, a moving train and a solid object on the landing should all prevent crossing.
+
 ## Stops with something of their own
 
 Within a land the route table offers places nobody has been to in this round as long as there are any.
@@ -207,18 +216,17 @@ After the third stop something always gets in, and later about one time in three
 
 ## The station
 
-From the fourth stop on the page of routes has one more way, once in a round, drawn in by hand: the Nuclear facility. It stays there until somebody takes it.
+After three stops, the Nuclear facility stays on the page of routes until the crew visits it. Hold G to see the next objective, the optional coolant loops and the state of all eight pressure doors.
 
-1. The gate has no wheel. The man who took it off lies in the hut beside the platform, and his trail leads back to the gate.
-2. Inside it is warm, 1 to 13 warmth a second, the deeper the more. A counter ticks, and faster near the core.
-3. The coal engine behind the first door takes 4 coal out of the bag. Two heaps lie in front of the gate, one beside the engine. Then the lamps catch one after the other, and the steel door to the hall opens.
-4. They stand around the core and get warm. They mind nobody who keeps 1.6 tiles away. Holding E for 2.4 s takes the core out.
-5. Then the power dies, the horn goes, and they turn round one after the other, the first after 3 s, the next every 1.3 s: just enough to be through the hall door first. After 9 s more of them climb out of the pit. They follow the core into the train.
-6. The case takes both hands: 0.6 of the usual pace, no dash. A blow or a shot puts it down first. Any door can be shut behind you. A plain one holds for 6 s against one of them, steel for 14 s, half of that against three.
-7. Aboard one puts it up like furniture, in any car that is won. That car is warm without coal, also without a fire. Nobody can break it. Visitors come after 0.6 of the usual time.
+1. Find the gate wheel in the hut by the rails. Follow the yellow path to the south gate and hold E to fit the wheel.
+2. Walk or dash toward an unlocked, unused pressure door to open all three panels. E can also open a door. Check that the wing panels respond and that a crew member standing on the threshold prevents closure. A door deliberately shut against a pursuit stays shut until reopened or broken.
+3. Put four pieces of coal from the bag into the turbine. Follow the copper stripes to reach it. The plant lights come on in sequence. The blue route leads to the fuel cradle through the hall or the service gallery.
+4. Either pump can be primed after power returns. The first opens a shortcut to the platform. Each cuts the unshielded dose rate by 35%, delays the Custodian's next attack during venting and removes one reinforcement from the pit.
+5. The sleepers react within 1.6 tiles. Hold E for 2.4 seconds at the cradle. Power fails, the lights change colour and the Custodian wakes. The first sleeper rises after 3 seconds, then another every 2.5 seconds. Reinforcements arrive after 19 seconds.
+6. Step across the marked rails, dodge the spreading rings and leave the rod impact sites. Cover blocks the pressure attacks. Blue exhaust marks a chance to hit the venting machinery for extra damage. Check the change of pace below half health. Destroying the Custodian wins the round and unlocks the Organ gun.
+7. The case takes both hands and reduces speed to 60%. You can walk through the train door with it. Dashing, using a field tool and recalling a beacon are blocked. Striking or shooting puts it down. Reclaim it with E. A closed plain door holds for 6 seconds against one pursuer, a steel one for 14 seconds.
 
-- Within the hall the core burns up to 8 a second out of the scale of the gauge, at most 70. No fire brings that back, only time: 1 in 7 seconds. The case burns 0.3 a second.
-- The locker in the laboratory has a counter. At home it ticks within 7 tiles of what has got aboard.
+The core adds up to 8 units of dose per second in the hall, capped at 70. Carrying the case adds 0.3 per second. Dose recovers at 0.14 per second away from the source. The lab locker holds a counter.
 
 ## Hand-drawn branch lines
 
@@ -293,6 +301,8 @@ Not more than one at a time of each kind, and some stops of rest between two of 
 ## For testing
 
 The debug build (`mise run play-debug`, `mise run web-debug`) has a page for trying things out behind T and the pause: `src/tryout.rs`. On its title page, 2 starts after four stops with the first gun and the Infirmary won, and with enough in the stores for the radiator of the Armoury. 3 starts with the Armoury won too, scattergun, tin and coat, on a ride on which the other train is already near.
+
+In the solo debug build, start at the title with 4 for the plant. Once stopped, four more presses take you to the gate, the powered corridor, the hall and the cradle. Use 5 for Works, 6 for Woods, 7 for Waste, 8 for City, 9 for Ice or 0 for Institute. Repeat a number to cycle its districts. N changes the light, O hides the instruments and K equips all field tools and recharges them. These runs do not write progress.
 
 Desktop saves live in `legacy.txt` beside the sound settings. The browser uses local storage. Version 2 adds marks and learned and equipped ranks after the number of rounds given up. Old saves start with an empty skill book. On desktop, `SNOWFEAR_LEGACY="1 3 1 4 1 6"` runs with a temporary record (version, rounds, wins, face, gun, best level).
 

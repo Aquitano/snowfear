@@ -1,0 +1,65 @@
+# Beyond the platform
+
+Follow the striped road by the last car. It connects the old stop to a district on the far side of the snow. You can turn back whenever you like. If the fire is low, take the coal near the platform home first.
+
+Hold **G** to unfold your map. Gold marks the next objective, green crosses mark optional equipment and white marks your position. The train and your crew stay on the map even when you lose sight of them. The clock keeps running.
+
+## What to look for
+
+Every district has its own machine. Stand at its controls and press **E**. Once you have changed the machinery, follow the gold marker to a case. You get three embers, ammunition, a flare and coal. The first case you open in each land also gives the crew a tool to carry on the train.
+
+| Land | Landmarks | What to try |
+| --- | --- | --- |
+| Works | Red kiln, thawing plant, rolling mill, signal works, smelting pit | Watch the grates heat up and cross after the blast. Shut off the pressure and use the escaping steam against pursuers. |
+| Woods | Sapworks, grafting beds, frozen mill, beached ferry | Green resin holds your feet. Restart the flow and stand in it to get warm. |
+| Waste | Polar airlift, mooring field, air mail strip | Cut across the wind with a dash. Call for a drop and look up for the parachute. |
+| City | High station, Lux cinema, terminal market | Ride the handcar in either direction. Restore the power, then carry a dash through the red strips and dash again. |
+| Ice | Ivory shelf, whale road, blue dig | Keep moving when the ice cracks. Split the thin walls to uncover a shorter path. |
+| Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers, then use the controls again to return to the platform. |
+
+## What follows you home
+
+Use **C** on foot and **X** to change tools before spending a charge. Everyone has access to the collection. Each player gets one use per stop, even if you have found several tools. Holding **G** shows what your current tool does.
+
+| Tool | Found in | How to use it |
+| --- | --- | --- |
+| Steam ram | Works | Face a group and blow them back. Solid cover stops the jet. Heavy bosses take damage but hold their ground. |
+| Sap stove | Woods | Put it down on your side of a wall. It warms everyone nearby for seven seconds. |
+| Grapnel | Waste | Aim down a clear lane and reel yourself forward up to seven tiles. A blocked throw keeps your charge. |
+| Surge cell | City | Dash, trigger the cell, dash again. Your dash recharges three times as fast for six seconds. |
+| Frost trap | Ice | Aim at the gap between two walls. The patch chills enemies crossing it for six seconds. |
+| Beacon | Institute | Leave it at a safe spot. Press **C** again to return while the route is open. The core takes both hands. |
+
+## The watch
+
+**Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair.
+
+## The Nuclear facility
+
+After three stops you can take the route to the plant. Find the wheel in the hut by the rails. Follow yellow to the gate and hold **E**. From there, copper leads to the turbine. Put four pieces of coal in your bag before starting it.
+
+All eight pressure doors span three tiles. Walk or dash toward an unused unlocked door to open it. Use **E** to bar it behind you. You can open it again from either side. Nobody standing in the doorway gets shut in a panel.
+
+Blue leads to the fuel cradle. Green leads to the two coolant pumps. Taking either detour opens a shortcut back to the platform. Each running pump reduces exposure and gives you more time to shoot the Custodian while it vents.
+
+Hold **E** at the cradle to extract the core. The gallery lights change, the control rods come down and the refuelling crane wakes. Get out of the marked rail lanes, step through the expanding waves and leave the marked impact sites. Fire when the vents open. Destroying the Custodian wins the round.
+
+## Looking around in a test build
+
+A build made with `mise run play-debug` or `mise run web-debug` has a solo tour. Press a number at the title. These runs leave progress untouched.
+
+| Key | Destination |
+| --- | --- |
+| **4** | Nuclear facility. Once the train stops, press **4** four more times to visit the gate, start the turbine, enter the hall and stand at the cradle. |
+| **5** | Works |
+| **6** | Woods |
+| **7** | Waste |
+| **8** | City |
+| **9** | Ice |
+| **0** | Institute |
+
+Repeat a number to visit the next district in that land. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
+
+## Design references
+
+The hand-drawn street plans follow [Sébastien Bénard’s account of building rooms for Dead Cells](https://deepnight.net/tutorial/the-level-design-of-dead-cells-a-hybrid-approach/). Each place has a purpose, a quieter approach and its own routes. [Alex Preston’s discussion of Hyper Light Drifter](https://unwinnable.com/2015/12/02/interview-with-alex-preston-the-creator-of-hyper-light-drifter/) informed the use of machinery, worn surfaces and light to tell the history of a place. [Maddy Thorson’s notes on Celeste](https://www.maddymakesgames.com/articles/celeste_and_forgiveness/index.html) informed the extra room at the train sill and the way a dash catches a doorway.

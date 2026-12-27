@@ -35,7 +35,10 @@ Whoever has the code can join, so send it only to people you want in your game. 
 | Right button | Strike with the bar. While you place something, take it back. |
 | Q | Build: what you put up yourself. With the pointer on something of yours, move it |
 | F | Throw a flare at the pointer |
-| SPACE | Dash. At a stop, you can also stand beside a door and stop, move toward it or point at it to cross. When the other train pulls alongside, jump across or back from the open side. A diamond marks where you’ll land when crossing. |
+| SPACE | Dash. At a striped doorway, press once to step across. The diamond marks your landing. When the other train pulls alongside, jump across or back from the open side. |
+| G | Hold for the map of the stop. Gold marks the next objective, and green marks optional machinery. The clock keeps running. |
+| C | Use your field tool ashore. Each crew member gets one charge per stop. |
+| X | Swap between tools found in expedition cases. |
 | H | Whistle from aboard at a stop. Calls friends back to the nearest door and draws nearby creatures to the train. |
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |
@@ -44,6 +47,12 @@ Whoever has the code can join, so send it only to people you want in your game. 
 | ESC | Pause, or one page back |
 
 In the menus, click a row, or move with W and S and press ENTER.
+
+## Beyond the platform
+
+Follow the service road by the last car or hold **G**. Each of the 21 stops opens into a second district. Work the controls at its landmark and look for the gold case. The first case in each land adds a new tool to the train. In the Nuclear facility, walking into an unlocked pressure door opens it. Use **E** to bar one behind you or open it again.
+
+The [field guide](docs/expeditions.md) covers the stops, their machinery and the reactor.
 
 ## Build it yourself
 
@@ -57,7 +66,7 @@ mise run play
 
 - `mise run check` checks the formatting, runs the lints, and runs the tests, which play the game without a window.
 - `mise run web` builds `dist/snowfear.html`, one file that runs in any browser with WebGL 2. You can only play alone there.
-- `mise run play-debug` and `mise run web-debug` add a page for trying anything out. Press T during a round.
+- `mise run play-debug` and `mise run web-debug` add a page for trying anything out. Press T during a round. For a solo tour, press **4** at the title for the Nuclear facility or **5–9** and **0** for the six lands. Repeat the number to move on. **N** changes the light, **O** hides the instruments and **K** loads and recharges the field tools. Tour runs leave progress untouched.
 
 A game you build yourself never looks for updates.
 
