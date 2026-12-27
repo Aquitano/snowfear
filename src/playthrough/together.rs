@@ -7,7 +7,7 @@ use tokio::sync::mpsc::{Sender, UnboundedReceiver, error::TryRecvError};
 
 use super::computer;
 use crate::{
-    art::{Art, models::FLOOR},
+    art::{Art, models::FLOOR, trim::Trim},
     choices::Choice,
     controls::Deeds,
     effects::{Effects, Say},
@@ -19,7 +19,7 @@ use crate::{
     intro::Opening,
     iso::{Pos, project},
     journey::Motion,
-    learn::{Perk, Recipe},
+    learn::{Card, Perk, Recipe},
     legacy::Legacy,
     link::{Link, News, Note, Why},
     lying_fire::LyingFire,
@@ -2001,11 +2001,9 @@ fn a_lesson_waits_until_both_have_their_hands_free() {
     assert_eq!([pair.page(0), pair.page(1)], [Some(MenuKind::Learn); 2]);
 }
 
-#[test]
-fn the_pause_page_says_who_leaves_and_whether_time_is_running() {
+fn with_lists(pair: &mut Group) {
     use bevy::ecs::system::RunSystemOnce;
 
-    let mut pair = Group::playing();
     for app in &mut pair.computers {
         app.init_resource::<Assets<Font>>().add_systems(
             Update,
@@ -2015,16 +2013,49 @@ fn the_pause_page_says_who_leaves_and_whether_time_is_running() {
             .run_system_once(crate::hud::load_font)
             .unwrap();
     }
-    let sees = |pair: &mut Group, who: usize, line: &str| {
-        let world = pair.computers[who].world_mut();
-        assert!(
-            world
-                .query::<&Text>()
-                .iter(world)
-                .any(|text| text.0 == line),
-            "player {who} should see {line}"
-        );
-    };
+}
+
+fn sees(pair: &mut Group, who: usize, line: &str) {
+    let world = pair.computers[who].world_mut();
+    assert!(
+        world
+            .query::<&Text>()
+            .iter(world)
+            .any(|text| text.0 == line),
+        "player {who} should see {line}"
+    );
+}
+
+#[test]
+fn a_guest_sees_their_own_loadout_rank_and_trim() {
+    let mut computers = [SMOOTH; 2].map(computer);
+    let mut previous = Run::new(1, Legacy::default());
+    previous.ending = Some(Ending::Frozen);
+    previous.trips = 1;
+    let guest = Legacy::after(&previous);
+    computers[1].world_mut().resource_mut::<Run>().legacy = guest;
+    previous.trips = u32::from(previous.legacy.progress.next().unwrap());
+    previous.learn(Card::Perk(Perk::Skin));
+    computers[0].world_mut().resource_mut::<Run>().legacy = Legacy::after(&previous);
+    let mut pair = Group::meet(3, 0, 4, computers);
+    with_lists(&mut pair);
+    pair.wait(0.5);
+    sees(&mut pair, 0, "Legacy    Rank 2");
+    sees(&mut pair, 1, "Legacy    Rank 1");
+    pair.tap(1, KeyCode::KeyW);
+    pair.tap(1, KeyCode::Enter);
+    sees(&mut pair, 1, "LEGACY  1");
+    sees(&mut pair, 1, "0 / 1 equipped");
+    sees(&mut pair, 1, "Your Copper cuffs and dial");
+    sees(&mut pair, 1, "Glacier at rank 2");
+    let left = guest.progress.next().unwrap();
+    sees(&mut pair, 1, &format!("{left} marks to next slot"));
+}
+
+#[test]
+fn the_pause_page_says_who_leaves_and_whether_time_is_running() {
+    let mut pair = Group::playing();
+    with_lists(&mut pair);
     pair.tap(1, KeyCode::Escape);
     sees(&mut pair, 1, "GAME STILL RUNNING");
     sees(&mut pair, 1, "Leave game");
@@ -2132,7 +2163,6 @@ fn a_guest_can_change_their_own_skills_before_another_player_joins() {
 
 #[test]
 fn a_shared_legacy_gives_guests_new_skills_without_copying_the_hosts_old_ones() {
-    use crate::learn::Card;
     let mut computers = [SMOOTH; 2].map(computer);
     let mut previous = Run::new(1, Legacy::default());
     previous.trips = 2;
@@ -2145,6 +2175,9 @@ fn a_shared_legacy_gives_guests_new_skills_without_copying_the_hosts_old_ones() 
     pair.wait(1.0);
     pair.tap(0, KeyCode::Escape);
     pair.wait(1.5);
+    let trim = |who: usize| pair.computers[who].world().resource::<Own>().trim;
+    assert_eq!(trim(0), Some(Trim::Copper));
+    assert_eq!(trim(1), None);
     pair.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         assert_eq!(run.person(0).unwrap().perks, [Perk::Skin]);
@@ -2159,6 +2192,7 @@ fn a_shared_legacy_gives_guests_new_skills_without_copying_the_hosts_old_ones() 
     assert_eq!(pair.run(0).legacy.progress.used(), 2);
     let (_, guest) = pair.party(1).reward.unwrap();
     assert_eq!(guest.slots(), 1);
+    assert_eq!(Trim::worn(guest), Some(Trim::Copper));
     pair.hang_up(1);
     pair.wait(0.5);
     let own = pair.run(1).legacy;

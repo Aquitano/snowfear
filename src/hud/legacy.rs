@@ -7,7 +7,7 @@ use super::{
     pages::Pick, row,
 };
 use crate::{
-    art::Art,
+    art::{Art, trim::Trim},
     choices::Choice,
     learn::{Card, Perk},
     legacy::Progress,
@@ -58,7 +58,17 @@ pub fn reward(run: &Run, party: &Party) -> String {
         [one, two] => format!("Kept {one} and {two}"),
         [one, two, more @ ..] => format!("Kept {one}, {two} and {} more", more.len()),
     };
-    format!("{headline}\n{kept}")
+    let mut summary = format!("{headline}\n{kept}");
+    if let Some(trim) = Trim::worn(book) {
+        let previous = Trim::worn(before).map_or(0, Trim::stripes);
+        let name = trim.name();
+        match trim.stripes().saturating_sub(previous) {
+            0 => {}
+            1 => summary.push_str(&format!("\nUnlocked {name} cuffs and dial")),
+            count => summary.push_str(&format!("\n{count} trims earned   {name} cuffs and dial")),
+        }
+    }
+    summary
 }
 
 pub fn hint(choice: Choice, book: Progress) -> (&'static str, &'static str) {
@@ -82,6 +92,42 @@ pub fn hint(choice: Choice, book: Progress) -> (&'static str, &'static str) {
     (Card::Perk(perk).facts().1, action)
 }
 
+fn sample(line: &mut ChildSpawnerCommands, trim: Trim) {
+    line.spawn((
+        Plate::Braid(trim).node(),
+        Node {
+            width: px(25),
+            height: px(10),
+            ..default()
+        },
+    ));
+}
+
+fn uniform(line: &mut ChildSpawnerCommands, font: &Font, book: Progress) {
+    let Some(worn) = Trim::worn(book) else {
+        sample(line, Trim::Copper);
+        line.spawn(lettering(
+            font,
+            "1 mark earns Copper cuffs and dial",
+            1.0,
+            TEXT,
+        ));
+        return;
+    };
+    sample(line, worn);
+    let current = format!("Your {} cuffs and dial", worn.name());
+    line.spawn(lettering(font, &current, 1.0, TEXT));
+    if let Some(next) = worn.next() {
+        line.spawn(Node {
+            flex_grow: 1.0,
+            ..default()
+        });
+        sample(line, next);
+        let unlock = format!("{} at rank {}", next.name(), next.stripes());
+        line.spawn(lettering(font, &unlock, 1.0, PLAN));
+    }
+}
+
 pub fn spawn_book(
     page: &mut ChildSpawnerCommands,
     font: &Font,
@@ -89,23 +135,30 @@ pub fn spawn_book(
     book: Progress,
     choices: &[Choice],
 ) {
-    page.spawn(row(8.0)).with_children(|head| {
-        head.spawn((
-            Plate::Sign.node(),
-            Node {
-                padding: UiRect::axes(px(6), px(1)),
-                ..default()
-            },
-        ))
-        .with_child(ink(font, &format!("LEGACY  {}", book.slots()), INK));
-        let slots = format!("{} / {} equipped", book.used(), book.slots());
-        head.spawn(lettering(font, &slots, 1.0, ACCENT));
-        head.spawn(lettering(font, &next(book), 1.0, PLAN));
+    page.spawn(column(1.0)).with_children(|header| {
+        header.spawn(row(8.0)).with_children(|head| {
+            let heading = format!("LEGACY  {}", book.slots());
+            let progress = next(book);
+            head.spawn((
+                Plate::Sign.node(),
+                Node {
+                    padding: UiRect::axes(px(6), px(1)),
+                    ..default()
+                },
+            ))
+            .with_child(ink(font, &heading, INK));
+            let slots = format!("{} / {} equipped", book.used(), book.slots());
+            head.spawn(lettering(font, &slots, 1.0, ACCENT));
+            head.spawn(lettering(font, &progress, 1.0, PLAN));
+        });
+        header
+            .spawn(row(5.0))
+            .with_children(|line| uniform(line, font, book));
     });
     let height = choices.len().div_ceil(2);
     page.spawn(row(6.0)).with_children(|spread| {
         for (side, entries) in choices.chunks(height).enumerate() {
-            spread.spawn(column(1.0)).with_children(|list| {
+            spread.spawn(column(0.0)).with_children(|list| {
                 for (place, &choice) in entries.iter().enumerate() {
                     let index = side * height + place;
                     list.spawn((
@@ -159,4 +212,66 @@ pub fn spawn_book(
         notes.spawn((Word::SkillDetail, lettering(font, "", 1.0, TEXT)));
         notes.spawn((Word::SkillAction, lettering(font, "", 1.0, ACCENT)));
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::legacy::Legacy;
+
+    #[test]
+    fn one_line_counts_all_new_trims_and_names_the_one_now_worn() {
+        let mut run = Run::new(1, Legacy::default());
+        run.ending = Some(Ending::Killed);
+        let mut party = Party::default();
+        let first = run.legacy.progress;
+        run.trips = u32::from(first.next().unwrap());
+        let second = first.after(&run);
+        run.trips += u32::from(second.next().unwrap());
+        let third = first.after(&run);
+        party.reward = Some((first, third));
+        let summary = reward(&run, &party);
+        assert_eq!(summary.lines().count(), 3);
+        assert!(summary.ends_with("3 trims earned   Signal cuffs and dial"));
+
+        run.trips = 1;
+        let copper = first.after(&run);
+        run.trips = u32::from(third.marks() - copper.marks());
+        party.reward = Some((copper, copper.after(&run)));
+        assert!(reward(&run, &party).ends_with("2 trims earned   Signal cuffs and dial"));
+    }
+
+    #[test]
+    fn the_first_mark_and_each_new_rank_announce_the_braid_once() {
+        let mut saved = Legacy::default();
+        let mut party = Party::default();
+        assert_eq!(Trim::worn(saved.progress), None);
+        for trim in [
+            Trim::Copper,
+            Trim::Glacier,
+            Trim::Signal,
+            Trim::Aurora,
+            Trim::Sunrise,
+        ] {
+            let mut run = Run::new(1, saved);
+            run.trips = if trim == Trim::Copper {
+                1
+            } else {
+                assert_eq!(Trim::worn(saved.progress).unwrap().next(), Some(trim));
+                u32::from(saved.progress.next().unwrap())
+            };
+            run.ending = Some(Ending::Killed);
+            let after = Legacy::after(&run);
+            party.reward = Some((saved.progress, after.progress));
+            assert!(reward(&run, &party).contains(trim.name()));
+            saved = Legacy::unpack(after.pack());
+            assert_eq!(Trim::worn(saved.progress), Some(trim));
+            assert_eq!(trim.stripes(), saved.progress.slots());
+
+            run.trips = 1;
+            party.reward = Some((saved.progress, saved.progress.after(&run)));
+            assert!(!reward(&run, &party).contains(trim.name()));
+        }
+        assert_eq!(Trim::worn(saved.progress).unwrap().next(), None);
+    }
 }
