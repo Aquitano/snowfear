@@ -4,6 +4,7 @@
 use super::*;
 use crate::{
     bosses::{Omen, Slag},
+    natives::stoker::Fuse,
     strangers::Stranger,
 };
 
@@ -181,6 +182,22 @@ fn a_stoker_bursts_where_it_falls_and_takes_the_others_with_it() {
     game.put(from + Vec2::X * 2.6, 0.0, false);
     game.wait(1.5);
     assert_eq!(game.player().spared, 0.0);
+}
+
+#[test]
+fn a_stoker_bursts_once_whether_it_is_shot_or_burns_out() {
+    for (health, burns) in [(0.0, 0.0), (0.1, 1.0)] {
+        let mut game = Game::at_a_hard_stop(Stop::Halt);
+        game.clear_the_deck();
+        let mut stoker = new_stranger(Breed::Stoker, false).stare(9.0);
+        stoker.set_health(health);
+        stoker.burns = burns;
+        game.send(stoker, Vec2::new(8.5, 5.5), 0.0);
+        game.wait(0.5);
+        let world = game.0.world_mut();
+        let mut fuses = world.query::<&Fuse>();
+        assert_eq!(fuses.iter(world).count(), 1, "burns for {burns}");
+    }
 }
 
 #[test]
