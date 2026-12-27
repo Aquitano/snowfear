@@ -320,7 +320,7 @@ pub fn use_choices(
         controls.only_walk();
     }
     if goes_back {
-        go(&mut menu, kind.behind(), &mut cues);
+        back(kind, &mut menu, &mut party, &mut cues);
         return;
     }
     // These keys travel with the other controls. All computers try the seats in the same order.
@@ -438,7 +438,7 @@ pub fn use_choices(
                 menu.kind = None;
             }
         }
-        Choice::KeepGoing | Choice::Back => go(&mut menu, kind.behind(), &mut cues),
+        Choice::KeepGoing | Choice::Back => back(kind, &mut menu, &mut party, &mut cues),
         Choice::Sound => {
             let in_round = kind == MenuKind::Pause;
             go(&mut menu, Some(MenuKind::Sound { in_round }), &mut cues);
@@ -470,6 +470,13 @@ pub fn use_choices(
             }
         },
     }
+}
+
+fn back(kind: MenuKind, menu: &mut Menu, party: &mut Party, cues: &mut MessageWriter<By>) {
+    if kind == (MenuKind::Crew { forget: false }) {
+        party.forget_news();
+    }
+    go(menu, kind.behind(), cues);
 }
 
 fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {

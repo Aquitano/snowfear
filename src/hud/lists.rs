@@ -141,6 +141,7 @@ pub fn show_lists(
     };
     light_the_row(&mut picks, menu.cursor);
     let is_asking = menu.asked_at.is_some();
+    let forgetting = menu.kind == Some(MenuKind::Crew { forget: true });
     let offer = updater
         .offer()
         .map(|version| format!("Update to {version}"));
@@ -180,20 +181,28 @@ pub fn show_lists(
             }
             Word::Pause => (MenuKind::Pause.title(), INK),
             Word::News => {
-                show(&mut node, !party.news().is_empty());
-                (party.news(), ACCENT)
+                let news = if forgetting && is_asking {
+                    "Forget this friend? Select again to confirm or press ESC to cancel."
+                } else if forgetting {
+                    "Pick a friend to forget."
+                } else {
+                    party.news()
+                };
+                show(&mut node, !news.is_empty());
+                (news, ACCENT)
             }
             Word::Update => (update.as_str(), TEXT),
             Word::Label(index) => match choices.get(index) {
                 #[cfg(not(target_arch = "wasm32"))]
                 Some(Choice::Contact(who)) => {
-                    let forget = menu.kind == Some(MenuKind::Crew { forget: true });
-                    if forget && is_asking && index == menu.cursor {
-                        ("Forget this friend?", REFUSED)
+                    let tint = if index != menu.cursor {
+                        TEXT
+                    } else if forgetting && is_asking {
+                        REFUSED
                     } else {
-                        let label = party.crew.label(*who, forget);
-                        (label, if index == menu.cursor { ACCENT } else { TEXT })
-                    }
+                        ACCENT
+                    };
+                    (party.crew.label(*who, forgetting), tint)
                 }
                 Some(choice @ Choice::Update) => {
                     let is_here = index == menu.cursor;
