@@ -57,6 +57,7 @@ mod spots;
 mod together;
 mod updates;
 mod upgrades;
+mod woods;
 
 const FRAME: f32 = 1.0 / 60.0;
 

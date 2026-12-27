@@ -243,7 +243,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Sawyer => Traits {
-                health: 120.0,
+                health: 300.0,
                 speed: 4.00,
                 winds: 0.50,
                 reach: 2.6,
@@ -265,7 +265,7 @@ impl Breed {
                 chest: 28.0,
             },
             Breed::Icebound => Traits {
-                health: 160.0,
+                health: 340.0,
                 speed: 1.90,
                 winds: 0.80,
                 reach: 1.6,
@@ -276,7 +276,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Drowned => Traits {
-                health: 160.0,
+                health: 320.0,
                 speed: 2.10,
                 winds: 0.70,
                 reach: 1.6,
@@ -465,6 +465,10 @@ pub struct Stranger {
     boss_max_health: Option<f32>,
     /// Seconds for which a move of its own keeps it from hunting. See `bosses`.
     performs: f32,
+    /// What it looks like meanwhile, `Act::Wind` if nothing else is said.
+    shows: Option<Act>,
+    /// Under the ground or the water, where nobody sees it and nothing meets it.
+    pub is_under: bool,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
@@ -750,7 +754,7 @@ impl Stranger {
     }
 
     pub fn can_be_hurt(&self) -> bool {
-        self.health > 0.0
+        self.health > 0.0 && !self.is_under
     }
 
     /// Whether something else has hit it in this step.
@@ -832,6 +836,32 @@ impl Stranger {
     /// Stops hunting for so long, because a move from `bosses` has it. Blows still hurt it.
     pub fn perform(&mut self, seconds: f32) {
         self.performs = seconds;
+        self.shows = None;
+    }
+
+    /// The same with another picture than that of winding up.
+    pub fn perform_as(&mut self, act: Act, seconds: f32) {
+        self.performs = seconds;
+        self.shows = Some(act);
+    }
+
+    /// A step of such a move, in a straight line and along whatever is in the way.
+    pub fn go(&mut self, ground: &Ground, pos: &mut Pos, step: Vec2) {
+        let before = pos.tile;
+        pos.tile = ground.slide(before, step, self.aboard);
+        self.facing = step.normalize_or(self.facing);
+        self.stride += before.distance(pos.tile);
+    }
+
+    /// A step on the way to a place, around what is in between.
+    pub fn go_to(&mut self, ground: &Ground, pos: &mut Pos, to: Vec2, speed: f32, dt: f32) {
+        if let Some(goal) = self.route.follow(ground, pos.tile, to, self.aboard, dt) {
+            let step = (goal - pos.tile).clamp_length_max(speed * dt);
+            let before = pos.tile;
+            pos.tile = ground.slide(before, step, self.aboard);
+            self.face_walk(step);
+            self.stride += before.distance(pos.tile);
+        }
     }
 
     pub fn is_performing(&self) -> bool {
@@ -1832,7 +1862,7 @@ impl Stranger {
     fn acting(&self) -> Act {
         match self.mood {
             _ if self.leap.is_some() => Act::Leap,
-            _ if self.performs > 0.0 => Act::Wind,
+            _ if self.performs > 0.0 => self.shows.unwrap_or(Act::Wind),
             // Nothing hides the sign that it is about to strike.
             Mood::Winding(_) => Act::Wind,
             Mood::Rushing(..) if self.breed == Breed::Brute => Act::Rush,
@@ -1943,7 +1973,8 @@ pub fn pose_strangers(
                 frame: creatures.frame(who, act, other.acts_for, other.stride),
                 direction: direction_index(other.facing),
             };
-            let color = color.with_alpha(other.solid);
+            let solid = if other.is_under { 0.0 } else { other.solid };
+            let color = color.with_alpha(solid);
             art.repaint(look, color, &mut sprite, &mut anchor);
             continue;
         }

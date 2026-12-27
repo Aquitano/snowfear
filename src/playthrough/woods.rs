@@ -1,0 +1,165 @@
+//! The big ones of the sawmill, the breakwater and the flooded station, fought by somebody who walks off
+//! the marked ground and shoots when nothing is coming down on them.
+
+use super::*;
+use crate::bosses::Omen;
+
+/// Slower than anybody walks, and what a nailer does to it when two of three nails hit.
+const WALKS: f32 = 3.4;
+const NAILS: f32 = 7.5;
+
+struct Fight {
+    seconds: f32,
+    hits: u32,
+}
+
+impl Game {
+    fn boss(&mut self) -> Option<(Vec2, bool)> {
+        let world = self.0.world_mut();
+        let mut strangers = world.query::<(&Stranger, &Pos)>();
+        let boss = strangers.iter(world).find(|(it, _)| it.is_boss());
+        boss.map(|(it, at)| (at.tile, it.can_be_hurt()))
+    }
+
+    fn omens(&mut self) -> Vec<(Vec2, Omen)> {
+        let world = self.0.world_mut();
+        let mut omens = world.query::<(&Omen, &Pos)>();
+        omens.iter(world).map(|(it, at)| (at.tile, *it)).collect()
+    }
+
+    /// Fights until it falls. `wish` says where they would like to stand, seen from the boss.
+    fn fight(&mut self, wish: impl Fn(&mut Self, Vec2) -> Vec2) -> Fight {
+        let mut fight = Fight {
+            seconds: 0.0,
+            hits: 0,
+        };
+        while let Some((boss, can_be_hurt)) = self.boss() {
+            assert!(fight.seconds < 240.0, "it cannot be beaten");
+            let here = self.place();
+            let wanted = wish(self, boss);
+            let omens = self.omens();
+            let is_marked = |at: Vec2| {
+                omens.iter().any(|(from, omen)| {
+                    let around = [Vec2::ZERO, Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y];
+                    let holds = |side: &Vec2| omen.reach.holds(*from, at + *side * 0.12);
+                    omen.left < 1.0 && around.iter().any(holds)
+                })
+            };
+            let ground = self.0.world().resource::<Ground>();
+            let is_in_danger = is_marked(here);
+            let to = if is_in_danger {
+                let ways = (0..24).map(|turn| Vec2::from_angle(turn as f32 * 0.2618));
+                let far = [0.3, 0.6, 0.9, 1.2, 1.6, 2.0, 2.5, 3.0, 3.6];
+                let all = far
+                    .iter()
+                    .flat_map(|far| ways.clone().map(move |way| here + way * far));
+                let is_free = |at: &Vec2| {
+                    ground.slide(here, *at - here, false).distance(*at) < 0.05 && !is_marked(*at)
+                };
+                all.into_iter().find(is_free).unwrap_or(here)
+            } else {
+                ground.waypoint(here, wanted, false, None).unwrap_or(here)
+            };
+            let step = (to - here).clamp_length_max(WALKS * FRAME);
+            let next = ground.slide(here, step, false);
+            let shoots = can_be_hurt
+                && !is_in_danger
+                && boss.distance(here) < 11.0
+                && ground.is_clear(here, boss);
+            if is_in_danger || !is_marked(next) {
+                self.put(next, 0.0, false);
+            }
+            if shoots {
+                let world = self.0.world_mut();
+                let mut strangers = world.query::<&mut Stranger>();
+                let mut boss = strangers.iter_mut(world).find(|it| it.is_boss()).unwrap();
+                boss.hurt(NAILS * FRAME, Vec2::ZERO, false, Some(0));
+            }
+            self.run().me.warmth = 90.0;
+            self.frame();
+            fight.seconds += FRAME;
+            if self.run().me.warmth < 80.0 {
+                fight.hits += 1;
+            }
+        }
+        fight
+    }
+
+    fn before_the_boss(stop: Stop) -> Self {
+        let mut game = Game::at_a_hard_stop(stop);
+        let world = game.0.world_mut();
+        let mut strangers = world.query::<(Entity, &Stranger)>();
+        let others = strangers.iter(world).filter(|(_, it)| !it.is_boss());
+        let others: Vec<Entity> = others.map(|(entity, _)| entity).collect();
+        for other in others {
+            world.despawn(other);
+        }
+        let (boss, _) = game.boss().unwrap();
+        game.put(boss - Vec2::X * 6.0, 0.0, false);
+        game
+    }
+}
+
+fn is_fair(fight: &Fight) {
+    println!("{:.0} s, hit {} times", fight.seconds, fight.hits);
+    assert_eq!(fight.hits, 0, "whoever leaves the marked ground is safe");
+    assert!((40.0..150.0).contains(&fight.seconds), "{}", fight.seconds);
+}
+
+#[test]
+fn the_sawyer_gets_stuck_in_the_trees_until_it_falls() {
+    let mut game = Game::before_the_boss(Stop::Sawmill);
+    let trees = game.rich(RichKind::Tree).len();
+    let fight = game.fight(|game, boss| {
+        // Before a tree, seen from it.
+        let trees = game.rich(RichKind::Tree);
+        let near = trees.into_iter().filter(|at| at.distance(boss) > 4.0);
+        let tree = near.min_by(|a, b| a.distance(boss).total_cmp(&b.distance(boss)));
+        tree.map_or(boss, |tree| tree + (boss - tree).normalize() * 1.6)
+    });
+    is_fair(&fight);
+    assert!(
+        game.rich(RichKind::Tree).len() < trees,
+        "no tree has fallen"
+    );
+}
+
+#[test]
+fn the_icebound_breaks_the_floe_it_stands_on() {
+    let mut game = Game::before_the_boss(Stop::Breakwater);
+    let sinks = std::cell::Cell::new(false);
+    let fight = game.fight(|game, boss| {
+        let ground = game.0.world().resource::<Ground>();
+        let cell = boss.floor().as_ivec2();
+        if ground.ice.contains(&cell) && ground.outside_blocked.contains(&cell) {
+            sinks.set(true);
+        }
+        let away = game.place() - boss;
+        boss + away.normalize_or(Vec2::X) * 3.0
+    });
+    is_fair(&fight);
+    assert!(sinks.get(), "it has never broken in");
+}
+
+#[test]
+fn the_drowned_dives_until_the_pumps_strand_it_and_it_turns_them_off() {
+    let mut game = Game::before_the_boss(Stop::Flooded);
+    let fight = game.fight(|game, boss| {
+        let away = game.place() - boss;
+        boss + away.normalize_or(Vec2::X) * 4.0
+    });
+    is_fair(&fight);
+
+    let mut game = Game::before_the_boss(Stop::Flooded);
+    game.wait(3.0);
+    game.run().flooded.powered = true;
+    game.run().flooded.timer = 0.0;
+    game.wait(0.2);
+    let (stranded, is_open) = game.boss().unwrap();
+    assert!(is_open && game.run().flooded.level == 0);
+    game.put(Vec2::new(4.7, 14.5), 0.0, false);
+    game.wait(2.0);
+    assert_eq!(game.boss().unwrap().0, stranded, "it lies there");
+    game.wait_until(9.5, |game| !game.run().flooded.powered);
+    assert!(game.boss().unwrap().0.distance(stranded) > 1.0);
+}
