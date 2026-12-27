@@ -302,6 +302,18 @@ impl Station {
         self.pumps.iter().filter(|on| **on).count()
     }
 
+    /// What to look for next on the survey. A dropped case follows its carrier.
+    pub fn objective(&self) -> Option<Works> {
+        match self.power {
+            _ if !self.has_wheel => Some(Works::Wheel),
+            _ if !self.door(Door::Gate).is_known => Some(Works::Door(Door::Gate)),
+            Power::Off => Some(Works::Engine),
+            Power::On(_) => Some(Works::Core),
+            Power::Gone(_) if matches!(self.core, Core::Lies(_)) => Some(Works::Case),
+            Power::Gone(_) => None,
+        }
+    }
+
     pub fn sign(&self) -> (&'static str, &'static str, Color) {
         let amber = Color::srgb(1.0, 0.8, 0.42);
         let blue = Color::srgb(0.55, 0.86, 1.0);

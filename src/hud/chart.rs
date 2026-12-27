@@ -1,0 +1,435 @@
+//! A folded survey of the current stop. This is a local instrument like the
+//! compass. Reading it never pauses the clock or changes a crew member's input.
+
+use bevy::prelude::*;
+
+use super::{ACCENT, DIM, Font, Plate, TEXT, column, lettering, padded, placed, row};
+use crate::{
+    art::raster,
+    expedition::Device,
+    ground::Ground,
+    interact::Action,
+    iso::Pos,
+    menu::Menu,
+    own::Own,
+    run::{Journey, Run},
+    station::{Works, floor},
+    stops::{self, Land, MAP_CORNER, PLATFORM, Stop, districts},
+    train::{CAR_LENGTH, CARS, TRAIN_WIDTH, car_start, doorstep},
+};
+
+const SIZE: IVec2 = IVec2::new(248, 124);
+const PAPER: u32 = 0x101923;
+const YOU: u32 = 0xfff9d4;
+const CREW: u32 = 0x74d9ff;
+const BRASS: u32 = 0xe7a047;
+const GOAL: u32 = 0xffdb51;
+const HELP: u32 = 0x49efab;
+const SHUT: u32 = 0xff785c;
+
+#[derive(Component)]
+pub struct Map;
+#[derive(Component)]
+pub struct Survey;
+#[derive(Component)]
+pub struct Title;
+#[derive(Component)]
+pub struct Note;
+#[derive(Component)]
+pub struct Key;
+
+pub fn hint(left: &mut ChildSpawnerCommands, font: &Font) {
+    left.spawn((
+        Key,
+        Plate::Glass.node(),
+        Node {
+            display: Display::None,
+            ..padded(4., 1.)
+        },
+    ))
+    .with_child(lettering(font, "Hold G   Map", 1., ACCENT));
+}
+
+pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Image>) {
+    let paper = images.add(super::enamel::draw(SIZE.as_uvec2(), |_| (PAPER, 255)));
+    hud.spawn((
+        Survey,
+        ZIndex(40),
+        BackgroundColor(Color::srgba(0.015, 0.035, 0.055, 0.47)),
+        placed(Node {
+            display: Display::None,
+            width: percent(100),
+            height: percent(100),
+            align_items: AlignItems::Center,
+            justify_content: JustifyContent::Center,
+            ..default()
+        }),
+    ))
+    .with_children(|middle| {
+        middle
+            .spawn((
+                Plate::Page.node(),
+                Node {
+                    padding: UiRect::all(px(8)),
+                    align_items: AlignItems::Center,
+                    ..column(3.)
+                },
+            ))
+            .with_children(|page| {
+                page.spawn(Node {
+                    width: px(SIZE.x),
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..row(2.)
+                })
+                .with_children(|line| {
+                    line.spawn((Title, lettering(font, "", 1., ACCENT)));
+                    line.spawn(lettering(font, "LIVE   /   G", 1., DIM));
+                });
+                page.spawn((
+                    Map,
+                    ImageNode::new(paper),
+                    Node {
+                        width: px(SIZE.x),
+                        height: px(SIZE.y),
+                        ..default()
+                    },
+                ));
+                page.spawn(Node {
+                    width: px(SIZE.x),
+                    justify_content: JustifyContent::SpaceBetween,
+                    ..row(1.)
+                })
+                .with_children(|legend| {
+                    for (symbol, text) in [
+                        (Mark::Here, "You"),
+                        (Mark::Friend, "Crew"),
+                        (Mark::Train, "Train"),
+                        (Mark::Target, "Goal"),
+                        (Mark::Option, "Extra"),
+                        (Mark::Door, "Shut"),
+                    ] {
+                        legend.spawn(row(2.)).with_children(|pair| {
+                            let glyph = super::enamel::draw(UVec2::splat(9), |at| {
+                                (symbol.pixel(at - 4, false).unwrap_or(PAPER), 255)
+                            });
+                            pair.spawn(ImageNode::new(images.add(glyph)));
+                            pair.spawn(lettering(font, text, 1., TEXT));
+                        });
+                    }
+                });
+                page.spawn((Note, lettering(font, "", 1., ACCENT)));
+            });
+    });
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mark {
+    Here,
+    Friend,
+    Train,
+    Target,
+    Option,
+    Door,
+}
+
+impl Mark {
+    fn pixel(self, offset: IVec2, pulse: bool) -> Option<u32> {
+        let v = offset.abs();
+        let diamond = v.element_sum();
+        let edge = v.max_element();
+        let (light, fill, colour) = match self {
+            Self::Here => (diamond <= 4, diamond <= 2 || (pulse && diamond == 4), YOU),
+            Self::Friend => (diamond <= 3, diamond == 2, CREW),
+            Self::Train => (edge <= 3, edge <= 2, BRASS),
+            Self::Target => (edge <= 4, edge == 3 || edge == 0, GOAL),
+            Self::Option => (
+                edge < 4 && v.min_element() <= 1,
+                edge < 3 && v.min_element() == 0,
+                HELP,
+            ),
+            Self::Door => (edge < 3, edge < 2, SHUT),
+        };
+        light.then_some(if fill { colour } else { PAPER })
+    }
+}
+
+/// Same orientation as the overhead camera. Adjacent diamonds share an edge
+/// and never a pixel, so even a one-tile shortcut reads as an open passage.
+fn project(cell: IVec2) -> IVec2 {
+    IVec2::new(2 * (cell.x - cell.y), cell.x + cell.y)
+}
+
+struct Plan {
+    pixels: Vec<u8>,
+    origin: IVec2,
+}
+
+impl Plan {
+    fn new(stop: Stop) -> Self {
+        let max = stops::bounds(stop).max;
+        let left = project(IVec2::new(0, PLATFORM.max.y)).x;
+        let right = project(IVec2::new(max.x, MAP_CORNER.y)).x;
+        let top = project(MAP_CORNER).y;
+        let bottom = project(max).y.max(project(PLATFORM.max).y);
+        let mut plan = Self {
+            pixels: vec![0; (SIZE.element_product() * 4) as usize],
+            origin: (SIZE - IVec2::new(left + right, top + bottom)) / 2,
+        };
+        for y in 0..SIZE.y {
+            for x in 0..SIZE.x {
+                let edge = x.min(SIZE.x - x - 1).min(y).min(SIZE.y - y - 1);
+                let ink = match edge {
+                    0 => 0x67583e,
+                    1 if x % 8 == 3 || y % 8 == 1 => 0x756142,
+                    _ if x % 16 == 3 || y % 16 == 1 => 0x172734,
+                    _ => PAPER,
+                };
+                plan.dot(IVec2::new(x, y), ink);
+            }
+        }
+        plan
+    }
+
+    fn dot(&mut self, p: IVec2, ink: u32) {
+        if p.min_element() < 0 || p.cmpge(SIZE).any() {
+            return;
+        }
+        let i = ((p.y * SIZE.x + p.x) * 4) as usize;
+        let [_, r, g, b] = ink.to_be_bytes();
+        self.pixels[i..i + 4].copy_from_slice(&[r, g, b, 255]);
+    }
+
+    fn tile(&mut self, cell: IVec2, ink: u32) {
+        let p = self.origin + project(cell);
+        for step in [IVec2::ZERO, IVec2::X, IVec2::NEG_X, IVec2::Y] {
+            self.dot(p + step, ink);
+        }
+    }
+
+    fn mark(&mut self, cell: IVec2, kind: Mark, pulse: bool) {
+        let p = self.origin + project(cell);
+        for y in -4..=4 {
+            for x in -4..=4 {
+                let offset = IVec2::new(x, y);
+                if let Some(ink) = kind.pixel(offset, pulse) {
+                    self.dot(p + offset, ink);
+                }
+            }
+        }
+    }
+
+    fn draw(&mut self, ground: &Ground, stop: Stop, cars: usize) {
+        let max = stops::bounds(stop).max;
+        for y in MAP_CORNER.y..=PLATFORM.max.y.max(max.y) {
+            for x in MAP_CORNER.x..=max.x {
+                let at = IVec2::new(x, y);
+                if y > max.y && !PLATFORM.contains(at) {
+                    continue;
+                }
+                let ink = if ground.doors.contains(&at) {
+                    SHUT
+                } else if ground.cover.contains(&at) {
+                    0x1b2c39
+                } else if ground.outside_blocked.contains(&at) {
+                    0x344452
+                } else if PLATFORM.contains(at) {
+                    0xb79461
+                } else if ground.ice.contains(&at) {
+                    0x538bc0
+                } else if ground.indoors.contains(&at) {
+                    0x879a9b
+                } else if districts::square(stop).is_some()
+                    && y == MAP_CORNER.y + districts::LINE as i32
+                {
+                    0x95c6bd
+                } else {
+                    0x536e80
+                };
+                self.tile(at, ink);
+            }
+        }
+        if stop == Stop::Station {
+            for (at, ink) in floor::routes() {
+                let at = at + MAP_CORNER;
+                if !ground.doors.contains(&at) {
+                    self.tile(at, ink);
+                }
+            }
+        }
+        for car in 0..CARS {
+            let from = car_start(car) as i32;
+            for x in 0..TRAIN_WIDTH as i32 {
+                for y in from..from + CAR_LENGTH as i32 {
+                    self.tile(
+                        IVec2::new(x, y),
+                        if car < cars { 0x9b622f } else { 0x403839 },
+                    );
+                }
+            }
+            if car < cars {
+                self.mark(doorstep(car), Mark::Train, false);
+            }
+        }
+    }
+}
+
+fn caption(stop: Stop, run: &Run) -> &'static str {
+    if stop == Stop::Station {
+        return match run.station.objective() {
+            Some(Works::Wheel) => "Take the wheel from the hut by the rails.",
+            Some(Works::Door(_)) => "Follow yellow to the south gate.",
+            Some(Works::Engine) => "Follow copper. Feed the turbine coal.",
+            Some(Works::Core) => "Blue to the core. Green to the pumps.",
+            Some(Works::Case) => "Recover the case or finish the fight.",
+            _ => "Take the core back to the train.",
+        };
+    }
+    if let Some(boss) = stops::boss_kind(stop) {
+        return boss.title();
+    }
+    if run.expedition.opened {
+        return "Case empty. The brass squares lead home.";
+    }
+    if run.expedition.active {
+        return "Follow the gold square to the case.";
+    }
+    match stop.land() {
+        Land::Woods => "Ring the bell to warm the resin.",
+        Land::Works => "Cross between blasts. Turn the valve.",
+        Land::Waste => "Signal the airship for a drop.",
+        Land::City => "Ride between the green crosses. Stop the clock.",
+        Land::Ice => "Start the drill to shatter the ice.",
+        Land::Institute => "Reverse the field. Use it again to return.",
+    }
+}
+
+fn symbol(action: Action, run: &Run) -> Option<Mark> {
+    match action {
+        Action::Works(work) if Some(work) == run.station.objective() => Some(Mark::Target),
+        Action::Works(work @ Works::Pump(_)) if run.offers(work) => Some(Mark::Option),
+        Action::Device(Device::Control) if !run.expedition.active => Some(Mark::Target),
+        Action::Device(Device::Cache) if run.expedition.active && !run.expedition.opened => {
+            Some(Mark::Target)
+        }
+        Action::Device(device @ (Device::Tram { .. } | Device::Control)) if device.offered(run) => {
+            Some(Mark::Option)
+        }
+        _ => None,
+    }
+}
+
+pub fn update(
+    keys: Res<ButtonInput<KeyCode>>,
+    time: Res<Time<Real>>,
+    run: Res<Run>,
+    menu: Res<Menu>,
+    own: Res<Own>,
+    ground: Res<Ground>,
+    devices: Query<(&Action, &Pos)>,
+    foes: Query<(&crate::strangers::Stranger, &Pos)>,
+    mut sheet: Single<&mut Node, With<Survey>>,
+    mut hint: Single<&mut Node, (With<Key>, Without<Survey>)>,
+    mut title: Single<&mut Text, With<Title>>,
+    mut note: Single<&mut Text, (With<Note>, Without<Title>)>,
+    paper: Single<&ImageNode, With<Map>>,
+    mut images: ResMut<Assets<Image>>,
+    mut last: Local<f32>,
+) {
+    let showing = run.is_docked() && !menu.is_open() && run.ending.is_none();
+    let opened = showing && keys.pressed(KeyCode::KeyG);
+    let show = |node: &mut Mut<Node>, visible| {
+        let display = if visible {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        if node.display != display {
+            node.display = display;
+        }
+    };
+    show(&mut hint, showing && !opened);
+    show(&mut sheet, opened);
+    if !opened {
+        *last = 0.;
+        return;
+    }
+    let Journey::Docked(stop) = run.journey else {
+        return;
+    };
+    // Eight updates per second keep it legible at a run without uploading
+    // an unchanged texture on every video frame.
+    let now = time.elapsed_secs();
+    if now < *last {
+        return;
+    }
+    *last = now + 0.125;
+
+    let name = districts::name(stop)
+        .filter(|_| run.expedition.discovered)
+        .unwrap_or_else(|| stop.name());
+    title.set_if_neq(Text::new(name.to_uppercase()));
+    note.set_if_neq(Text::new(caption(stop, &run)));
+
+    let mut plan = Plan::new(stop);
+    plan.draw(&ground, stop, run.cars_open);
+    let cell = |tile: Vec2| tile.floor().as_ivec2();
+    for (action, pos) in &devices {
+        if let Some(mark) = symbol(*action, &run) {
+            plan.mark(cell(pos.tile), mark, false);
+        }
+    }
+    for (unit, pos) in &foes {
+        if unit.is_boss() && unit.is_hunting() {
+            plan.mark(cell(pos.tile), Mark::Target, false);
+        }
+    }
+    for (_, pos) in &own.others {
+        plan.mark(cell(pos.tile), Mark::Friend, false);
+    }
+    plan.mark(cell(own.tile), Mark::Here, now.fract() > 0.5);
+    let picture = raster::image(SIZE.x as u32, SIZE.y as u32, plan.pixels);
+    let _ = images.insert(paper.image.id(), picture);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_stop_and_car_fits_the_same_sheet_including_the_player_marker() {
+        for stop in Stop::ALL {
+            let plan = Plan::new(stop);
+            let area = stops::bounds(stop);
+            for rect in [
+                area,
+                PLATFORM,
+                IRect::from_corners(IVec2::ZERO, PLATFORM.max),
+            ] {
+                for x in [rect.min.x, rect.max.x] {
+                    for y in [rect.min.y, rect.max.y] {
+                        let p = plan.origin + project(IVec2::new(x, y));
+                        assert!(
+                            (p - 4).min_element() > 0 && (SIZE - p - 5).min_element() > 0,
+                            "{stop:?} {p}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn the_survey_reroutes_after_the_switch_and_keeps_the_cache_hidden_until_then() {
+        let mut run = Run::new(1, default());
+        run.journey = Journey::Docked(Stop::Village);
+        let control = Action::Device(Device::Control);
+        let cache = Action::Device(Device::Cache);
+        assert!(symbol(control, &run) == Some(Mark::Target));
+        assert!(symbol(cache, &run).is_none());
+        run.expedition.active = true;
+        assert!(symbol(control, &run).is_none());
+        assert!(symbol(cache, &run) == Some(Mark::Target));
+        run.expedition.opened = true;
+        assert!(symbol(cache, &run).is_none());
+    }
+}

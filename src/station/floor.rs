@@ -45,6 +45,15 @@ const LINES: &[Line] = &[
     Line([52, 18], [49, 18], AZURE),
 ];
 
+/// The survey follows the very same paint as the stripes on the floor.
+pub fn routes() -> impl Iterator<Item = (IVec2, u32)> {
+    LINES.iter().flat_map(|&Line(from, to, ink)| {
+        let start = IVec2::from_array(from);
+        let span = IVec2::from_array(to) - start;
+        (0..=span.abs().max_element()).map(move |d| (start + span.signum() * d, ink[3]))
+    })
+}
+
 pub fn markings(at: Vec2, grit: f32) -> Option<u32> {
     let cell = (at / 16.0).as_ivec2();
     let local = at.rem_euclid(Vec2::splat(16.0)) - 8.0;

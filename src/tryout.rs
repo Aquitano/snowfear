@@ -193,6 +193,9 @@ pub fn visit(run: &mut Run, stop: Stop) {
     run.tries.is_unhurt = true;
     run.tries.touring = true;
     run.tries.landing = (stop != Stop::Station).then_some(stop);
+    // Nothing from an unfinished extraction should follow a test jump,
+    // especially a carried case or the facility's alarm.
+    run.station = default();
     run.hour = 12.;
     run.me.lessons = 0;
     run.me.rounds = 160;
@@ -447,6 +450,12 @@ pub fn try_out(
                     run.journey = Journey::leg(stop, ARRIVING);
                 }
                 for (mut player, mut pos) in &mut players {
+                    if matches!(wanted, Try::Tour(_)) {
+                        player.tram = None;
+                        player.shove = Vec2::ZERO;
+                        player.queued_dash = None;
+                        player.dazed = 0.;
+                    }
                     if player.aboard {
                         continue;
                     }

@@ -179,7 +179,7 @@ fn lay_out_frames(app: &mut App) {
         Update,
         (
             hud::show_panels,
-            (hud::write_readouts, hud::plant::update),
+            (hud::write_readouts, hud::plant::update, hud::chart::update),
             hud::jump,
             (hud::offer_prompts, hud::toil::show_toil).chain(),
             hud::pointer::light_caps,

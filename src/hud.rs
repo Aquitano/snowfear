@@ -1,6 +1,7 @@
 //! What lies over the picture: instruments, prompts, lines of text and pages.
 
 pub mod cards;
+pub mod chart;
 pub mod course;
 pub mod craft;
 pub mod dash;
@@ -607,11 +608,13 @@ pub fn spawn_hud(
                 spawn_sound(left, font);
                 spawn_ice(left, font);
                 spawn_bag(left, font, bag);
+                chart::hint(left, font);
             });
             // High enough to leave what it speaks of in sight.
             spawn_banner(hud, font, Panel::Banner, 14.0, 3.0);
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
+            chart::spawn(hud, font, &mut images);
         });
     hits::spawn_strokes(&mut commands, &mut images);
     friend::spawn_friend(&mut commands, font, &mut images);
@@ -1229,7 +1232,11 @@ pub fn show_panels(
             }
             // Before the first stop nobody has seen wood or scrap.
             Panel::Goal => {
-                run.ticket().is_some() && (run.trips > 0 || run.is_docked()) && !is_reading
+                run.ticket().is_some()
+                    && (run.trips > 0 || run.is_docked())
+                    && !is_reading
+                    && !run.tries.touring
+                    && (own.player.aboard || run.journey != Journey::Docked(Stop::Station))
             }
             Panel::Ready => run.ticket().is_some_and(|wish| wish.is_affordable(&run)),
             Panel::Pieces(index) => run
