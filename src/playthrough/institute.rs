@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::{
-    bosses::{Omen, Tank},
+    bosses::{Omen, Reach, Tank},
     natives::Harm,
 };
 
@@ -50,8 +50,8 @@ impl Game {
         const THINKS: f32 = 0.05;
         self.run().me.tolls = default();
         let mut seconds = 0.0;
-        while let Some((boss, _)) = self.specimen() {
-            assert!(seconds < 180.0, "it never falls");
+        while let Some((boss, share)) = self.specimen() {
+            assert!(seconds < 180.0, "it never falls, and has {share} left");
             seconds += THINKS;
             self.run().me.warmth = 90.0;
             let here = self.place();
@@ -134,7 +134,12 @@ fn whoever_leaves_the_marked_ground_is_not_hit_and_whoever_stays_is() {
         let here = game.place();
         assert!(omen.reach.holds(from, here));
         if leaves {
-            game.walk_towards((here - from).perp().normalize());
+            // Across a lunge, and back from its arms.
+            let away = (here - from).normalize();
+            game.walk_towards(match omen.reach {
+                Reach::Lane { .. } => away.perp(),
+                _ => away,
+            });
         }
         game.wait(omen.left + 0.2);
         let hurt = game.run().me.tolls[Toll::Strangers as usize];

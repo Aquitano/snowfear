@@ -168,7 +168,7 @@ impl Scene {
                         }
                     }
                     Land::Institute => {
-                        let y = between(rng, 6.0..9.0);
+                        let y = between(rng, 1.0..2.5);
                         things.0.push(warning_fence(-5.0, y));
                         things.put(Look::Institute(Piece::SmallDish), -8.5, y);
                     }
