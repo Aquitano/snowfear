@@ -56,7 +56,8 @@ pub enum Lands {
     InTheFire {
         fuel: f32,
     },
-    /// What has just been made goes into the hands of the player, wherever they are.
+    /// What has just been made goes into the hands of whoever made it, wherever they are. What nobody
+    /// has made goes to whoever is closest.
     InTheHands,
     /// Out of the bag into the crate at the door.
     InTheStores {
@@ -77,7 +78,7 @@ pub struct Flying {
     pub pitch: f32,
     /// 0 to 1, more with every piece thrown without a break.
     pub heat: f32,
-    /// Whose hand it comes out of, if it does.
+    /// Whose hand it comes out of, or who has made it.
     pub by: Option<usize>,
 }
 
@@ -92,8 +93,15 @@ pub fn throw(commands: &mut Commands, art: &Art, flying: Flying) {
     ));
 }
 
-/// Lets something new jump into the hands of whoever is closest.
-fn hand_over(commands: &mut Commands, art: &Art, loot: Loot, from: Pos, seconds: f32) {
+/// Lets something new jump into the hands of whoever has made it, or else of whoever is closest.
+fn hand_over(
+    commands: &mut Commands,
+    art: &Art,
+    loot: Loot,
+    from: Pos,
+    seconds: f32,
+    by: Option<usize>,
+) {
     let flying = Flying {
         loot,
         from,
@@ -103,7 +111,7 @@ fn hand_over(commands: &mut Commands, art: &Art, loot: Loot, from: Pos, seconds:
         lands: Lands::InTheHands,
         pitch: 1.0,
         heat: 1.0,
-        by: None,
+        by,
     };
     throw(commands, art, flying);
 }
@@ -258,7 +266,7 @@ pub fn feed(
     }
     let height = match mouth {
         Mouth::Fire => 10.0,
-        Mouth::Socket(Socket::Job(_)) => 24.0,
+        Mouth::Socket(Socket::Job(..)) => 24.0,
         Mouth::Socket(Socket::Upgrade(upgrade, _)) => upgrade.takes_at(),
         Mouth::Socket(_) => 8.0,
     };
@@ -362,7 +370,8 @@ pub fn fly(
         .sort_by::<(&Pos, &Flying)>(|(a, x), (b, y)| by_place(a, b).then_with(|| x.by.cmp(&y.by)));
     for (entity, mut piece, mut pos) in in_order {
         if piece.lands == Lands::InTheHands
-            && let Some((who, hands)) = nearest_of(&run, &players, piece.from.tile)
+            && let Some((who, hands)) =
+                hands_of(piece.by, &players).or_else(|| nearest_of(&run, &players, piece.from.tile))
         {
             run.turn_to(who);
             piece.to = Pos {
@@ -391,7 +400,7 @@ pub fn fly(
         match piece.lands {
             Lands::InTheHands => {
                 match piece.loot {
-                    Loot::Made(recipe) => run.finish_recipe(recipe),
+                    Loot::Made(recipe) => run.hand_over(recipe, piece.by),
                     Loot::Drawing(recipe) => run.know(recipe),
                     _ => {}
                 }
@@ -489,6 +498,16 @@ fn settle(commands: &mut Commands, art: &Art, loot: Loot, at: Pos) {
     ));
 }
 
+/// Where somebody is, if they still play.
+fn hands_of(
+    who: Option<usize>,
+    players: &Query<(&Player, &Pos), Without<Flying>>,
+) -> Option<(usize, Pos)> {
+    let mut players = players.iter();
+    let (player, at) = players.find(|(player, _)| Some(player.who) == who)?;
+    Some((player.who, *at))
+}
+
 /// Whoever stands closest to a place. Rather somebody on their feet and aboard, but all of them can have
 /// gone outside or fallen while it was in the air.
 fn nearest_of(
@@ -544,6 +563,8 @@ pub fn finish(
     }
     for socket in std::mem::take(&mut done.0) {
         let mut embers = 2;
+        // Whoever has made something for themselves has earned them alone.
+        let mut maker = None;
         let at = match socket {
             Socket::Thing(id) => {
                 let Some(thing) = run.belonging(id).copied() else {
@@ -551,24 +572,25 @@ pub fn finish(
                 };
                 let make = thing.kind.make();
                 banner.show(make.title, make.about);
-                run.reach_goal(Wish::Build(thing.kind));
+                run.for_each(|run| run.reach_goal(Wish::Build(thing.kind)));
                 radio.write(Radio::Built(thing.kind));
                 shows.write(ShowsOff(id));
                 thing.place.pos(thing.kind)
             }
-            Socket::Job(recipe) => {
+            Socket::Job(who, recipe) => {
                 let bench = recipe.bench();
-                let Some(job) = run
-                    .job_mut(bench)
-                    .take_if(|job| job.recipe == recipe && job.paid == recipe.cost())
-                else {
+                let Some(job) = run.finish_job(who, recipe) else {
                     continue;
                 };
-                run.reach_goal(Wish::Make(job.recipe));
+                maker = Some(who);
+                run.on_turn_of(who, |run| run.reach_goal(Wish::Make(job.recipe)));
                 banner.show(job.recipe.name(), job.recipe.about());
+                if !recipe.is_for_all() {
+                    banner.is_only_for(who);
+                }
                 if job.recipe.gun().is_some() {
                     embers = 3;
-                    run.rounds += 24;
+                    run.on_turn_of(who, |run| run.me.rounds += 24);
                     radio.write(Radio::Armed);
                 }
                 let table = run.belongings.iter().find(|thing| thing.kind == bench);
@@ -578,7 +600,7 @@ pub fn finish(
                     ..at
                 };
                 let made = Loot::Made(job.recipe);
-                hand_over(&mut commands, &art, made, from, JUMPS_FOR);
+                hand_over(&mut commands, &art, made, from, JUMPS_FOR, maker);
                 at
             }
             Socket::Radiator => {
@@ -586,20 +608,28 @@ pub fn finish(
                     continue;
                 };
                 run.win_lesson();
-                run.reach_goal(Wish::Car);
+                run.for_each(|run| run.reach_goal(Wish::Car));
                 embers = 4;
                 banner.show(car.room().title, car.room().gives);
                 cues.write(by(Cue::CarOpens));
                 cues.write(by(Cue::IceBreaks));
                 break_the_ice(&mut commands, &art, car);
                 if let Some((loot, from)) = car.room().prize {
-                    hand_over(&mut commands, &art, loot, from, PRIZE_FLIES_FOR);
+                    hand_over(&mut commands, &art, loot, from, PRIZE_FLIES_FOR, None);
                 }
                 if car == Compartment::Foundry {
                     let brute = new_stranger(Breed::Brute, true).stare(BRUTE_STARES);
                     spawn_stranger(&mut commands, &art, FROZEN_GUEST, FLOOR, brute);
                     let side = Side::Train;
-                    drop_embers(&mut commands, &art, &mut chance, 8, FROZEN_GUEST, side);
+                    drop_embers(
+                        &mut commands,
+                        &art,
+                        &mut chance,
+                        8,
+                        FROZEN_GUEST,
+                        side,
+                        None,
+                    );
                     banner.warn(car.room().title, "The ice held something. It is free now.");
                 }
                 car.radiator()
@@ -648,7 +678,15 @@ pub fn finish(
             true => (at.tile.x.max(TRAIN_WIDTH) + 0.8, Side::Snow),
         };
         let beside = Vec2::new(beside, at.tile.y);
-        drop_embers(&mut commands, &art, &mut chance, embers, beside, side);
+        drop_embers(
+            &mut commands,
+            &art,
+            &mut chance,
+            embers,
+            beside,
+            side,
+            maker,
+        );
     }
 }
 

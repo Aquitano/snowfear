@@ -179,7 +179,7 @@ pub fn go_round(
             say.write(Say::new("The tunnel lets go of the train."));
             cues.write(Cue::ThroatOpens.at(INSIDE_THE_DOOR));
             let (tile, side) = (INSIDE_THE_DOOR, Side::Train);
-            drop_embers(&mut commands, &art, &mut chance, EMBERS, tile, side);
+            drop_embers(&mut commands, &art, &mut chance, EMBERS, tile, side, None);
             return;
         }
         Round::Boards => {

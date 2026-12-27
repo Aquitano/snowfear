@@ -9,8 +9,13 @@ The code stays the same as long as the game of the host is open, so whoever has 
 ## The rules
 
 - The first round after somebody has joined shows the whole opening to all of you, also to whoever has seen it before. The rounds after it start short. ESC skips it for all, whoever presses it.
-- Warmth, wounds, bag, flares, loaded guns and pages belong to each of you alone.
-- The train, the stores, the fire, levels and recipes belong to all of you, and each has their own skills. Nothing costs more than it does alone. A gun that is made is there for everybody. When there is something to learn, each of you sees cards of your own and takes one. A drawing is there for everybody, so once somebody has taken it, the others get another card for it. A skill that makes a kill or a piece of coal worth more counts for whoever killed or threw. Heaps give more as soon as one of you knows how.
+- Warmth, wounds, bag, flares, weapons and their parts, rounds, embers, level and skills belong to each of you alone, and so do pages.
+- The train and everything built into it, the coal, wood and scrap in the stores, the fire and the drawings belong to all of you. Nothing costs more than it does alone.
+- A weapon, a part, a sharp bar or flares are only for whoever makes them, and the stores of all pay for them. So agree on who gets the next one. Several of you can work at the same bench, each at their own piece, and nobody can put anything into the piece of somebody else. The page of the bench says who is making one or has one. The better boiler is for the train, and what no bench can make is there for each of you, like the coat.
+- A weapon or a part that lies somewhere goes to whoever picks it up. Whoever has no use for it leaves it to the others.
+- Embers count for whoever has earned them, whoever picks them up: for all who have hit a creature, first for the last blow, and for whoever has made something at a bench or struck something off a back. Pulling somebody up is worth two, and every five pieces you pick up outside are worth one. All other embers count for whoever picks them up. A car that is won gives each of you something to learn.
+- A watchdog uses the rounds of whoever placed it, even if somebody else moves it, and what it kills counts for them. Once they have left the round it does not shoot any more. If they leave before it is finished, it is the host's.
+- When there is something to learn, you see cards of your own and take one. A drawing is there for everybody, so once somebody has taken it, the others get another card for it. A skill that makes a kill or a piece of coal worth more counts for whoever killed or threw. Heaps give more as soon as one of you knows how.
 - Whoever has no warmth left falls and lies there. Creatures leave them alone. Any of the others pulls them up: go there and hold E for a moment. It costs the helper 12 warmth. The round is over when nobody stands any more.
 - The sickbed gives each of you one more chance a ride, as it does alone.
 - Anyone aboard at a stop can press H to whistle. Everyone hears it, and an arrow points each friend outside to their nearest door for eight seconds. Creatures near the tracks hear it too. You can whistle again when the eight seconds are up.
@@ -23,14 +28,14 @@ The code stays the same as long as the game of the host is open, so whoever has 
 - There is more company with each of you: half as many as for one on the other train and among the visitors, and a few more at each stop.
 - With three or four, only two bodies out of three or four have something on them, or the stores would fill up by themselves. Embers are on all of them.
 - The world only stands still while all of you have a page open that stops it. Until then the pause menu says "GAME STILL RUNNING".
-- A guest can choose "Leave game" in the pause menu, and the others play on. What was in their bag lies in the stores, and the core lies where they stood. When the host leaves or chooses "End round for all", it is over for all. What you remember of rounds alone comes back unchanged, and rounds that the host plays on alone are added to it.
+- A guest can choose "Leave game" in the pause menu, and the others play on. What was in their bag and in what they were making lies in the stores, and the core lies where they stood. Their weapons, parts and rounds go with them. When the host leaves or chooses "End round for all", it is over for all. What you remember of rounds alone comes back unchanged, and rounds that the host plays on alone are added to it.
 - When nothing comes from somebody, everybody waits and reads for whom. After 3 seconds the host can go on without them with ESC, and after 30 seconds the game does it by itself. ESC of a guest leaves.
 
 ## How it works
 
 All computers run the whole game and tell each other nothing but keys, buttons and where the pointer is, in eighths of a pixel. Guests only have a line to the host, who passes everything on. A step happens when all know what everybody does in it. A key counts a few steps after it was pressed, at least 3, which is a twentieth of a second. While all rest, a key counts for eight steps, because no line is fast enough for one each. Once a second the host compares what the worlds add up to, and puts out whoever has another one.
 
-Most rules know only one player. They run once for each of them, one after the other (`src/turns.rs`). While it is somebody's turn, their person is `run.me`, their `Controls`, `Menu`, `Aim` and `Feeding` lie in the usual resources, and `Single<&Player>` finds them, because the others are `Away`.
+Most rules know only one player. They run once for each of them, one after the other (`src/turns.rs`). While it is somebody's turn, their person is `run.me`, with everything that is theirs alone, their `Controls`, `Menu`, `Aim` and `Feeding` lie in the usual resources, and `Single<&Player>` finds them, because the others are `Away`.
 
 Inside a round everything counts seats and not two players. A seat has a number from 0 to 3 (`run::SEATS`) and keeps it for the whole round. `run.taken()` gives the numbers of those who play, `run.people()` and `run.others()` the persons, `run.person(who)` one of them, and `turns::Others` what they have on their keys and pages. `Party::seats` says who sits down for the next round.
 
@@ -54,4 +59,4 @@ To see what a round with more people looks like, press P on the title page of th
 
 ## What is not in here
 
-The old sledge, kits, things that belong to one of you, and the passenger. Coming back into a round that is running. Playing from a browser.
+The old sledge, kits, and the passenger. Coming back into a round that is running. Playing from a browser.

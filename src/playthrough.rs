@@ -514,7 +514,7 @@ fn a_blueprint_is_filled_piece_by_piece() {
     game.work(bench.tile(), 3.0);
     game.wait(0.6);
     assert!(game.run().has_built(Kind::Workbench));
-    assert_eq!(game.run().goal, None);
+    assert_eq!(game.run().me.goal, None);
     assert_eq!((game.run().wood, game.run().scrap), (0, 0));
 }
 
@@ -1204,7 +1204,7 @@ fn a_bench_opens_its_own_page_and_a_new_choice_replaces_what_was_begun() {
     let mut game = Game::later_on();
     let mut run = game.run();
     run.lay_out(Recipe::Flares);
-    run.pay(Socket::Job(Recipe::Flares), Loot::Wood);
+    run.pay(Socket::Job(0, Recipe::Flares), Loot::Wood);
     // The bench opens the page once there is nothing to put in.
     (run.wood, run.scrap) = (0, 0);
     let bench = game.stand_at(Kind::Workbench);
@@ -1213,8 +1213,34 @@ fn a_bench_opens_its_own_page_and_a_new_choice_replaces_what_was_begun() {
     game.take_row(Page::Station(Kind::Workbench), edge);
     let run = game.run();
     assert_eq!(run.job(Kind::Workbench).unwrap().recipe, Recipe::Edge);
-    assert_eq!(run.goal, Some(Wish::Make(Recipe::Edge)));
+    assert_eq!(run.me.goal, Some(Wish::Make(Recipe::Edge)));
     assert_eq!(run.wood, 1);
+}
+
+#[test]
+fn a_burst_in_the_works_brings_visitors_one_step_closer_then_goes_quiet() {
+    let mut game = Game::at_a_hard_stop(Stop::Yard);
+    game.clear_the_deck();
+    game.put(Vec2::new(4.5, 3.5), 0.0, false);
+    let mut run = game.run();
+    run.take_gun(Gun::Nailer);
+    run.me.assign(Item::Gun(Gun::Nailer), 0);
+    run.me.hand = 0;
+    run.me.held_mut(Gun::Nailer).unwrap().loaded = 8;
+    game.aim(Vec2::new(4.5, 8.5));
+    game.press(MouseButton::Left, 0.8);
+    assert!(game.run().visitors.sound > 6.0);
+    assert_eq!(game.run().visitors.near, Near::Nowhere);
+    game.wait(0.2);
+    game.shoot(Vec2::new(4.5, 8.5));
+    assert_eq!(game.run().visitors.near, Near::Calling);
+    assert_eq!(game.run().visitors.sound, 0.0);
+    game.wait(1.0);
+    assert_eq!(game.run().visitors.near, Near::Calling);
+    game.tap(KeyCode::Space);
+    assert!(game.run().visitors.sound > 0.0);
+    game.wait(2.0);
+    assert_eq!(game.run().visitors.sound, 0.0);
 }
 
 #[test]
@@ -1772,7 +1798,7 @@ fn the_first_gun_comes_with_rounds() {
     game.put(bench.tile() + Vec2::new(1.4, 0.0), FLOOR, true);
     game.work(bench.tile(), 3.0);
     game.wait(1.2);
-    assert_eq!(game.run().rounds, 24);
+    assert_eq!(game.run().me.rounds, 24);
     assert_eq!(game.run().me.gun().unwrap().loaded, 8);
 }
 
@@ -2345,10 +2371,10 @@ fn a_station_only_works_in_a_warm_car() {
             run.fire.fuel = 50.0;
             run.ice[car] = 0.0;
             (run.scrap, run.wood) = (3, 0);
-            let rounds = run.rounds;
+            let rounds = run.me.rounds;
             let at = game.stand_at(kind);
             game.click(at);
-            let works = game.open_page().is_some() || game.run().rounds > rounds;
+            let works = game.open_page().is_some() || game.run().me.rounds > rounds;
             assert_eq!(works, is_on, "{kind:?}");
             game.skip_lessons();
         }
@@ -2833,7 +2859,7 @@ impl Bot {
         self.game.aim(foe);
         let run = self.game.run();
         let is_loaded = run.me.gun().is_some_and(|held| held.loaded > 0) && run.me.loading == 0.0;
-        let can_load = run.me.gun().is_some() && run.rounds > 0;
+        let can_load = run.me.gun().is_some() && run.me.rounds > 0;
         if is_loaded {
             self.game.buttons().press(MouseButton::Left);
         } else if away < 1.7 {
@@ -2883,13 +2909,13 @@ impl Bot {
                 run.wood -= cost.wood;
                 run.scrap -= cost.scrap;
                 run.finish_recipe(recipe);
-                run.rounds += if recipe.gun().is_some() { 24 } else { 0 };
+                run.me.rounds += if recipe.gun().is_some() { 24 } else { 0 };
             }
             break;
         }
-        if run.has_built(Kind::Press) && run.rounds < 40 && run.scrap > 2 {
+        if run.has_built(Kind::Press) && run.me.rounds < 40 && run.scrap > 2 {
             run.scrap -= 1;
-            run.rounds += 6;
+            run.me.rounds += 6;
         }
     }
 
@@ -3102,7 +3128,7 @@ impl Bot {
             run.coal,
             run.wood,
             run.scrap,
-            run.rounds,
+            run.me.rounds,
             run.me.gun().map(|held| held.gun),
             run.visitors.near,
             run.me.tolls[Toll::Strangers as usize],
@@ -3445,7 +3471,8 @@ fn how_the_bands_fare() {
         let seconds = band.play(STOPS, 1500.0);
         let falls: u32 = band.bots.iter().map(|bot| bot.falls).sum();
         let run = band.bots[0].game.run();
-        let (trips, kills, ending, level) = (run.trips, run.tally.kills, run.ending, run.level);
+        let (trips, kills, ending, level) =
+            (run.trips, run.tally.kills, run.ending, run.top_level());
         println!(
             "{players} players, {seed}: {trips} stops in {seconds:.0} s, {ending:?}, level {level}, falls {falls}, kills {kills}, hurt {:.0?}, in the snow, aboard, on the line, beside the train {:.0?}, called at {}, {:.0} s at stops, left with coal {:?}",
             &band.hurt[..players],
@@ -3700,7 +3727,7 @@ fn everything_can_be_tried_out() {
     }
     take(&mut game, TryEvent, Try::Visitors);
     assert_eq!(game.run().visitors.near, Near::Calling);
-    for stop in Stop::ALL {
+    for stop in Stop::ALL.into_iter().filter(|stop| *stop != Stop::Station) {
         // From a stop, from outside, and while the last one comes into sight.
         game.put(Vec2::new(7.0, 7.5), 0.0, false);
         take(&mut game, TryStop, Try::Stop(Stop::Halt));
@@ -3711,6 +3738,12 @@ fn everything_can_be_tried_out() {
         let there = game.0.world().resource::<Ground>().stop;
         assert_eq!(there, Some(stop), "the map of that stop");
     }
+    // Keep the facility last because the three following debug actions go deeper into it.
+    game.put(Vec2::new(7.0, 7.5), 0.0, false);
+    take(&mut game, TryStop, Try::Stop(Stop::Halt));
+    game.wait(4.0);
+    take(&mut game, TryStop, Try::Stop(Stop::Station));
+    game.wait_until(20.0, |game| game.run().is_docked());
     for _ in 0..3 {
         take(&mut game, TryEvent, Try::Deeper);
         assert!(!game.player().aboard);
@@ -3782,7 +3815,12 @@ impl Game {
 fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     let mut game = Game::at_a_hard_stop(Stop::Halt);
     let page = MenuKind::Routes;
-    assert_eq!(game.run().forks.len(), 3, "there is a third way");
+    assert_eq!(
+        game.run().forks.len(),
+        4,
+        "the pencil branch joins the third way"
+    );
+    assert_eq!(game.run().forks[2].stop, Stop::Station);
     game.0.world_mut().resource_mut::<Menu>().open(page);
     game.0.world_mut().resource_mut::<Menu>().cursor = 2;
     game.tap(KeyCode::Enter);

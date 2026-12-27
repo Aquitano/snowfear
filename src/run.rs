@@ -18,7 +18,7 @@ use crate::{
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
     tryout::Tries,
     upgrades::Upgrade,
-    visitors::{SOUND_LIMIT, Visitors},
+    visitors::{Near, SOUND_LIMIT, Visitors},
     wardrobe::Skin,
 };
 
@@ -33,6 +33,9 @@ const WALKS: f32 = 3.75;
 /// Tiles per second lost for each thing in the bag.
 const LOAD_DRAG: f32 = 0.085;
 pub const SLOTS: usize = 3;
+/// With friends, so many pieces picked up out there are worth as much as an ember. Whoever carries the
+/// coal home kills less.
+const HAULED_FOR_AN_EMBER: u32 = 5;
 
 #[derive(States, Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Screen {
@@ -90,6 +93,8 @@ pub struct Fork {
     pub stop: Stop,
     /// They stand in a line there and wait.
     pub has_a_queue: bool,
+    /// Optional hand-drawn branch, shown with the sketched route mark.
+    pub pencil: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -97,22 +102,30 @@ pub enum RouteRule {
     Quiet,
     Covered,
     Exposed,
+    Frozen,
 }
 
 impl RouteRule {
-    pub fn for_land(land: Land) -> Self {
-        match land {
-            Land::Works => Self::Quiet,
-            Land::Woods => Self::Covered,
-            Land::Waste => Self::Exposed,
-        }
-    }
-
     pub fn objective(self) -> &'static str {
         match self {
-            Self::Quiet => "Keep the sound below the works' alarm.",
-            Self::Covered => "Use the trees to hold the cold back.",
-            Self::Exposed => "Cross the open ground before the snow closes in.",
+            Self::Quiet => "Shots, blows and dashes draw visitors.",
+            Self::Covered => "Look for shelter in the ruins.",
+            Self::Exposed => "Keep to the huts to stay warm.",
+            Self::Frozen => "Travel light. Step ashore to rest the ice.",
+        }
+    }
+}
+
+impl Stop {
+    pub fn rule(self) -> Option<RouteRule> {
+        match self {
+            Stop::Halt | Stop::Station => None,
+            Stop::Lake => Some(RouteRule::Frozen),
+            stop => Some(match stop.land() {
+                Land::Works => RouteRule::Quiet,
+                Land::Woods => RouteRule::Covered,
+                Land::Waste => RouteRule::Exposed,
+            }),
         }
     }
 }
@@ -125,14 +138,6 @@ impl Fork {
         } else {
             self.stop.about()
         }
-    }
-
-    pub fn land_hint(self) -> &'static str {
-        self.stop.land().route_hint()
-    }
-
-    pub fn rule(self) -> RouteRule {
-        RouteRule::for_land(self.stop.land())
     }
 }
 
@@ -181,7 +186,19 @@ pub struct Person {
     pub is_wounded: bool,
     pub bag: Vec<Loot>,
     pub flares: u32,
+    /// For all guns of this one, and for nobody else's.
+    pub rounds: u32,
     pub guns: Vec<Held>,
+    /// Parts that are on no weapon.
+    pub loose: Vec<Part>,
+    /// What they have made or been given. What is there for all of them, each of them has.
+    pub made: Vec<Recipe>,
+    /// What they are making, one for each kind of `BENCHES`. Several can work at the same one.
+    pub jobs: [Option<Job>; BENCHES.len()],
+    /// What is laid out and still takes pieces. The corner of the screen shows it.
+    pub goal: Option<Wish>,
+    /// What the page of things to make has shown them already.
+    pub seen: Vec<Wish>,
     /// What the number keys bring into the hand.
     pub slots: [Option<Item>; SLOTS],
     /// Which of the slots is in the hand.
@@ -204,6 +221,10 @@ pub struct Person {
     pub rider: Option<Rider>,
     /// How much warmer than they are a fire that lies makes them feel, out of 100.
     pub lie: f32,
+    pub level: u32,
+    pub embers: u32,
+    /// Pieces they have picked up out there, for the embers these are worth.
+    pub hauled: u32,
     pub perks: Vec<Perk>,
     /// Things to learn that they have not chosen yet.
     pub lessons: u32,
@@ -222,7 +243,13 @@ impl Default for Person {
             is_wounded: false,
             bag: Vec::new(),
             flares: 0,
+            rounds: 0,
             guns: Vec::new(),
+            loose: Vec::new(),
+            made: Vec::new(),
+            jobs: [None; BENCHES.len()],
+            goal: None,
+            seen: Vec::new(),
             slots: [Some(Item::Bar), None, None],
             hand: 0,
             loading: 0.0,
@@ -234,6 +261,9 @@ impl Default for Person {
             is_gone: false,
             rider: None,
             lie: 0.0,
+            level: 1,
+            embers: 0,
+            hauled: 0,
             perks: Vec::new(),
             lessons: 0,
             cards: Vec::new(),
@@ -274,6 +304,35 @@ impl Person {
         self.guns.iter_mut().find(|held| held.gun == gun)
     }
 
+    pub fn has_made(&self, recipe: Recipe) -> bool {
+        self.made.contains(&recipe)
+    }
+
+    /// How many of a part they have, on weapons and off them.
+    fn count_part(&self, part: Part) -> usize {
+        let fitted = self.guns.iter().filter(|held| held.has(part)).count();
+        fitted + self.loose.iter().filter(|other| **other == part).count()
+    }
+
+    /// Whether another one is good for anything in their hands.
+    pub fn can_use(&self, recipe: Recipe) -> bool {
+        match recipe.part() {
+            Some(part) => self.count_part(part) < self.guns.len(),
+            None if recipe == Recipe::Rivets => !self.guns.is_empty(),
+            None => !self.has_made(recipe),
+        }
+    }
+
+    pub fn job(&self, bench: Kind) -> Option<Job> {
+        let index = BENCHES.iter().position(|kind| *kind == bench)?;
+        self.jobs[index]
+    }
+
+    pub fn job_mut(&mut self, bench: Kind) -> &mut Option<Job> {
+        let index = BENCHES.iter().position(|kind| *kind == bench);
+        &mut self.jobs[index.unwrap_or_default()]
+    }
+
     /// Puts something new where the keys find it, if there is room. Says which slot it got.
     pub fn sling(&mut self, item: Item) -> Option<usize> {
         if self.slots.contains(&Some(item)) {
@@ -309,6 +368,9 @@ impl Person {
 pub struct Belonging {
     /// Stays the same wherever it goes.
     pub id: u32,
+    /// Who has placed it, even if somebody else moves it later. A watchdog uses their rounds. Nobody for
+    /// what belongs to the train.
+    pub builder: Option<usize>,
     pub kind: Kind,
     pub place: Place,
     /// Which of the details of its kind it has.
@@ -360,8 +422,8 @@ pub enum Socket {
     Radiator,
     /// The place of something that makes the train better, and which level of it is built there.
     Upgrade(Upgrade, u8),
-    /// What the piece was thrown at, even if somebody changes the plan before it lands.
-    Job(Recipe),
+    /// What the piece was thrown at, even if the plan has changed before it lands, and whose it is.
+    Job(usize, Recipe),
 }
 
 /// Told at the end.
@@ -377,7 +439,6 @@ pub struct Run {
     pub coal: u32,
     pub wood: u32,
     pub scrap: u32,
-    pub rounds: u32,
     /// The one whose turn it is. Between two steps that is the player at this computer.
     pub me: Person,
     /// Everybody who plays. The first seat is always taken.
@@ -394,6 +455,8 @@ pub struct Run {
     /// Seconds left on the call back to the train.
     pub whistle: f32,
     pub forks: Vec<Fork>,
+    /// The one optional hand-drawn branch has been offered in this round.
+    pub pencil_used: bool,
     /// Where this round has been so far.
     been: Vec<Stop>,
     pub fire: Fire,
@@ -426,19 +489,8 @@ pub struct Run {
     pub ice: [f32; CARS],
     /// Tiles with a crate that nobody has smashed yet.
     pub crates: Vec<IVec2>,
-    /// One for each kind of `BENCHES`.
-    pub jobs: [Option<Job>; BENCHES.len()],
-    /// Recipes that can be made, and those that have been.
+    /// Recipes that anybody aboard can make.
     pub known: Vec<Recipe>,
-    pub made: Vec<Recipe>,
-    /// Friends have been told that they load out of one box.
-    pub knows_the_box: bool,
-    /// Parts that are on no weapon.
-    pub loose: Vec<Part>,
-    /// What is laid out and still takes pieces. The corner of the screen shows it.
-    pub goal: Option<Wish>,
-    pub level: u32,
-    pub embers: u32,
     /// There is no coal, and no wood was left either when it went.
     pub is_out_of_coal: bool,
     /// That has happened before in this round.
@@ -460,8 +512,6 @@ pub struct Run {
     pub is_resting: bool,
     /// How many of them do.
     pub resting: usize,
-    /// What the page of things to make has shown already.
-    pub seen: Vec<Wish>,
     pub tally: Tally,
     pub tries: Tries,
     pub legacy: Legacy,
@@ -474,10 +524,10 @@ impl Run {
             coal: 8,
             wood: 0,
             scrap: 0,
-            rounds: 0,
             me: Person {
                 // Whoever has been here before remembers something.
                 lessons: u32::from(legacy.rounds > 0),
+                goal: Some(Wish::Build(Kind::Workbench)),
                 ..default()
             },
             seats: [const { None }; SEATS],
@@ -488,6 +538,7 @@ impl Run {
             journey: Journey::Rolling,
             whistle: 0.0,
             forks: Vec::new(),
+            pencil_used: false,
             been: Vec::new(),
             fire: Fire::dead(),
             rival: Rival::new(legacy),
@@ -499,6 +550,7 @@ impl Run {
             lured_on: None,
             belongings: vec![Belonging {
                 id: 0,
+                builder: None,
                 kind: Kind::Stove,
                 place: Place::new(0, 0),
                 mark: 0,
@@ -516,14 +568,7 @@ impl Run {
             heating: [true; CARS],
             ice: std::array::from_fn(|car| if car == 0 { 0.0 } else { 1.0 }),
             crates: CRATES.iter().map(|(cell, _)| *cell).collect(),
-            jobs: [None; BENCHES.len()],
             known: vec![Recipe::Nailer, Recipe::Edge, Recipe::Rivets],
-            made: Vec::new(),
-            loose: Vec::new(),
-            goal: Some(Wish::Build(Kind::Workbench)),
-            knows_the_box: false,
-            level: 1,
-            embers: 0,
             is_out_of_coal: false,
             has_run_dry: false,
             panels_gone: 0,
@@ -535,7 +580,6 @@ impl Run {
             station: Station::default(),
             is_resting: false,
             resting: 0,
-            seen: Vec::new(),
             tally: Tally::default(),
             tries: Tries::default(),
             legacy,
@@ -553,19 +597,18 @@ impl Run {
         run.coal = 12;
         run.wood = 14;
         run.scrap = 16;
-        run.rounds = 60;
+        run.me.rounds = 60;
         run.trips = 4;
-        run.level = 4;
+        run.me.level = 4;
         run.hour = 22.6;
         run.fire = Fire::burning(45.0);
         run.me.lessons = 2;
         run.rival = Rival::new(legacy).resting();
-        run.goal = None;
+        run.me.goal = None;
         for (kind, x, y) in [(Kind::Workbench, 0, 3), (Kind::Cactus, 3, 5)] {
             run.settle(kind, Place::new(x, y), kind.make().cost);
         }
-        run.take_gun(Gun::Nailer);
-        run.made.push(Recipe::Nailer);
+        run.finish_recipe(Recipe::Nailer);
         run.take_flares(3);
         run.has_won(Compartment::Infirmary);
         run.see_all();
@@ -586,11 +629,11 @@ impl Run {
     /// Starts shortly before the other train comes.
     pub fn new_hunted(seed: u64, legacy: Legacy) -> Self {
         let mut run = Self::new_later(seed, legacy);
-        run.level = 6;
-        run.rounds = 140;
+        run.me.level = 6;
+        run.me.rounds = 140;
         run.coal = 16;
         run.me.lessons = 4;
-        run.settle(Kind::Watchdog, Place::new(0, 8), Kind::Watchdog.make().cost);
+        run.place(Kind::Watchdog, Place::new(0, 8), Kind::Watchdog.make().cost);
         run.has_won(Compartment::Armoury);
         for recipe in [Recipe::Scattergun, Recipe::Drum] {
             run.finish_recipe(recipe);
@@ -606,21 +649,24 @@ impl Run {
         }
     }
 
-    /// The best thing the player does not have yet.
+    /// The best thing that somebody does not have yet: the gun that the fewest of them have.
     pub fn best_prize(&mut self) -> Recipe {
-        let guns = [Recipe::Scattergun, Recipe::Longarm, Recipe::Organ];
-        let gun = guns.into_iter().find(|recipe| !self.has_made(*recipe));
+        let owners = |gun: &Recipe| self.people().filter(|it| it.has_made(*gun)).count();
+        let gun = [Recipe::Scattergun, Recipe::Longarm, Recipe::Organ]
+            .into_iter()
+            .filter(|gun| owners(gun) < self.players())
+            .min_by_key(owners);
         let parts = Part::ALL
             .map(Part::recipe)
             .into_iter()
-            .filter(|recipe| self.can_use(*recipe));
+            .filter(|recipe| self.people().any(|it| it.can_use(*recipe)));
         let parts: Vec<Recipe> = parts.collect();
         gun.or_else(|| self.rng.choice(&parts).copied())
             .unwrap_or(Recipe::Flares)
     }
 
     pub fn has_made(&self, recipe: Recipe) -> bool {
-        self.made.contains(&recipe)
+        self.me.has_made(recipe)
     }
 
     pub fn has_built(&self, kind: Kind) -> bool {
@@ -646,6 +692,11 @@ impl Run {
     pub fn person(&self, who: usize) -> Option<&Person> {
         let seat = self.seats.get(who)?.as_ref()?;
         Some(seat.person.as_ref().unwrap_or(&self.me))
+    }
+
+    fn person_mut(&mut self, who: usize) -> Option<&mut Person> {
+        let seat = self.seats.get_mut(who)?.as_mut()?;
+        Some(seat.person.as_mut().unwrap_or(&mut self.me))
     }
 
     /// Everybody who plays.
@@ -687,8 +738,8 @@ impl Run {
         });
     }
 
-    /// Whoever sat there does not play any more. It must not be their turn. What was in their bag lies
-    /// in the stores, and what they had fitted to their guns cannot be made twice.
+    /// Whoever sat there does not play any more. It must not be their turn. What was in their bag and in
+    /// what they were making lies in the stores, and what was theirs alone goes with them.
     pub fn leave(&mut self, who: usize) {
         debug_assert_ne!(who, self.turn);
         let seat = self.seats[who].take();
@@ -700,8 +751,17 @@ impl Run {
                 *stock += 1;
             }
         }
-        let parts = person.guns.iter().flat_map(|held| held.parts);
-        self.loose.extend(parts.flatten());
+        for job in person.jobs.into_iter().flatten() {
+            self.take_back(job.paid);
+        }
+        // A watchdog that stands stays with them and is quiet from here on. But nobody should pay for one
+        // that has no rounds from the beginning.
+        let heir = self.taken().next();
+        for thing in &mut self.belongings {
+            if thing.builder == Some(who) && !thing.is_built() {
+                thing.builder = heir;
+            }
+        }
         self.end_if_nobody_stands();
     }
 
@@ -710,15 +770,6 @@ impl Run {
         let first = self.people().next().and_then(|person| person.fallen);
         if self.people().all(|person| person.fallen.is_some()) {
             self.ending = self.ending.or(first);
-        }
-    }
-
-    /// Whose something is that nobody has for themselves. Nothing if there is only one.
-    pub fn all_of_you(&self) -> Option<&'static str> {
-        match self.players() {
-            1 => None,
-            2 => Some("both of you"),
-            _ => Some("all of you"),
         }
     }
 
@@ -918,12 +969,7 @@ impl Run {
         (3.0 + edge + spike) * (1.0 + 0.5 * self.count(Perk::Hands) as f32)
     }
 
-    /// What is made or found once is there for both.
     pub fn take_gun(&mut self, gun: Gun) {
-        self.for_each(|run| run.sling_gun(gun));
-    }
-
-    fn sling_gun(&mut self, gun: Gun) {
         if self.me.guns.iter().any(|held| held.gun == gun) {
             return;
         }
@@ -946,15 +992,9 @@ impl Run {
         }
     }
 
-    /// How many of a part there are, on weapons and off them.
-    pub fn count_part(&self, part: Part) -> usize {
-        let fitted = self.me.guns.iter().filter(|held| held.has(part)).count();
-        fitted + self.loose.iter().filter(|other| **other == part).count()
-    }
-
     /// Fits a loose part to a weapon. What was in its place comes off.
     pub fn fit(&mut self, gun: Gun, part: Part) -> bool {
-        let Some(index) = self.loose.iter().position(|other| *other == part) else {
+        let Some(index) = self.me.loose.iter().position(|other| *other == part) else {
             return false;
         };
         let Some(held) = self.me.held_mut(gun) else {
@@ -964,21 +1004,29 @@ impl Run {
         // A smaller magazine gives back what no longer fits.
         let over = held.loaded.saturating_sub(held.holds());
         held.loaded -= over;
-        self.rounds += over;
-        self.loose.remove(index);
-        self.loose.extend(old);
+        self.me.rounds += over;
+        self.me.loose.remove(index);
+        self.me.loose.extend(old);
+        true
+    }
+
+    pub fn spend_a_round(&mut self, who: usize) -> bool {
+        let Some(person) = self.person_mut(who).filter(|it| it.rounds > 0) else {
+            return false;
+        };
+        person.rounds -= 1;
         true
     }
 
     // What there is.
 
-    /// Pieces of something in the stores.
+    /// Pieces of something in the stores, or in the pockets if it is nobody else's.
     pub fn stored(&self, loot: Loot) -> u32 {
         match loot {
             Loot::Coal => self.coal,
             Loot::Wood => self.wood,
             Loot::Scrap => self.scrap,
-            Loot::Rounds => self.rounds,
+            Loot::Rounds => self.me.rounds,
             _ => 0,
         }
     }
@@ -1005,19 +1053,32 @@ impl Run {
     // Learning.
 
     pub fn embers_needed(&self) -> u32 {
-        3 + 2 * self.level + self.level * self.level / 4
+        let level = self.me.level;
+        3 + 2 * level + level * level / 4
     }
 
     /// Says whether that was enough for the next level.
     pub fn take_ember(&mut self) -> bool {
-        self.embers += 1;
-        let is_enough = self.embers >= self.embers_needed();
+        self.me.embers += 1;
+        let is_enough = self.me.embers >= self.embers_needed();
         if is_enough {
-            self.embers = 0;
-            self.level += 1;
-            self.win_lesson();
+            self.me.embers = 0;
+            self.me.level += 1;
+            self.me.lessons += 1;
         }
         is_enough
+    }
+
+    /// Another piece is in the bag. Says whether that is worth an ember. Alone it never is, since there
+    /// all embers go to the same one anyway.
+    pub fn earns_by_hauling(&mut self) -> bool {
+        self.me.hauled += 1;
+        self.players() > 1 && self.me.hauled.is_multiple_of(HAULED_FOR_AN_EMBER)
+    }
+
+    /// How far the best of them has got.
+    pub fn top_level(&self) -> u32 {
+        self.people().map(|it| it.level).max().unwrap_or(1)
     }
 
     // Building.
@@ -1048,16 +1109,34 @@ impl Run {
         car == 0 || self.is_heated(car)
     }
 
+    /// What the one on turn is making there.
     pub fn job(&self, bench: Kind) -> Option<Job> {
-        BENCHES
-            .iter()
-            .position(|kind| *kind == bench)
-            .and_then(|index| self.jobs[index])
+        self.me.job(bench)
     }
 
-    pub fn job_mut(&mut self, bench: Kind) -> &mut Option<Job> {
-        let index = BENCHES.iter().position(|kind| *kind == bench);
-        &mut self.jobs[index.unwrap_or_default()]
+    /// What was put into something comes back into the stores.
+    fn take_back(&mut self, paid: Cost) {
+        self.wood += paid.wood;
+        self.scrap += paid.scrap;
+    }
+
+    /// Lays something out on its bench, for the one on turn. What they had put into the last one comes
+    /// back.
+    pub fn lay_out(&mut self, recipe: Recipe) {
+        let new = Job {
+            recipe,
+            paid: Cost::default(),
+        };
+        if let Some(old) = self.me.job_mut(recipe.bench()).replace(new) {
+            self.take_back(old.paid);
+        }
+        self.want(Wish::Make(recipe));
+    }
+
+    /// Takes what is finished off the bench. Nothing if it is not, or if they have changed the plan.
+    pub fn finish_job(&mut self, who: usize, recipe: Recipe) -> Option<Job> {
+        let job = self.person_mut(who)?.job_mut(recipe.bench());
+        job.take_if(|job| job.recipe == recipe && job.paid == recipe.cost())
     }
 
     /// What something unfinished costs in all, and what is in it. Nothing for what is finished.
@@ -1069,10 +1148,9 @@ impl Run {
             }
             Socket::Radiator => (self.next_car()?.room().price, self.radiator_paid),
             Socket::Upgrade(upgrade, level) => self.upgrade_project(upgrade, level)?,
-            Socket::Job(recipe) => {
-                let job = self
-                    .job(recipe.bench())
-                    .filter(|job| job.recipe == recipe)?;
+            Socket::Job(who, recipe) => {
+                let job = self.person(who)?.job(recipe.bench());
+                let job = job.filter(|job| job.recipe == recipe)?;
                 (recipe.cost(), job.paid)
             }
         };
@@ -1091,10 +1169,13 @@ impl Run {
             },
             Socket::Radiator => &mut self.radiator_paid,
             Socket::Upgrade(upgrade, _) => &mut self.upgrade_paid[upgrade as usize],
-            Socket::Job(recipe) => match self.job_mut(recipe.bench()) {
-                Some(job) => &mut job.paid,
-                None => return false,
-            },
+            Socket::Job(who, recipe) => {
+                let person = self.person_mut(who);
+                match person.and_then(|it| it.job_mut(recipe.bench()).as_mut()) {
+                    Some(job) => &mut job.paid,
+                    None => return false,
+                }
+            }
         };
         match loot {
             Loot::Wood => paid.wood = (paid.wood + 1).min(cost.wood),
@@ -1103,21 +1184,38 @@ impl Run {
         *paid == cost
     }
 
+    /// It is there for whoever is on turn, or for each of them if that is how it is meant.
     pub fn finish_recipe(&mut self, recipe: Recipe) {
+        match recipe.is_for_all() {
+            true => self.for_each(|run| run.get_made(recipe)),
+            false => self.get_made(recipe),
+        }
+    }
+
+    /// What has jumped off a bench arrives with whoever is on turn. Its pieces come back if whoever has
+    /// made it has left in the meantime, or if there is one already: two can finish the same boiler.
+    pub fn hand_over(&mut self, recipe: Recipe, maker: Option<usize>) {
+        let has_left = maker.is_some_and(|who| self.person(who).is_none());
+        let is_spare = !recipe.can_be_repeated() && self.has_made(recipe);
+        if has_left && !recipe.is_for_all() || is_spare {
+            self.take_back(recipe.cost());
+        } else {
+            self.finish_recipe(recipe);
+        }
+    }
+
+    fn get_made(&mut self, recipe: Recipe) {
         if !recipe.can_be_repeated() && !self.has_made(recipe) {
-            self.made.push(recipe);
+            self.me.made.push(recipe);
         }
         // Nobody makes a second one, so its pieces come back off the bench.
-        let is_laid_out = |job: Job| job.recipe == recipe && !recipe.can_be_repeated();
-        if self.job(recipe.bench()).is_some_and(is_laid_out)
-            && let Some(job) = self.job_mut(recipe.bench()).take()
-        {
-            self.wood += job.paid.wood;
-            self.scrap += job.paid.scrap;
+        let is_laid_out = |job: &mut Job| job.recipe == recipe && !recipe.can_be_repeated();
+        if let Some(job) = self.me.job_mut(recipe.bench()).take_if(is_laid_out) {
+            self.take_back(job.paid);
         }
         self.reach_goal(Wish::Make(recipe));
         if let Some(part) = recipe.part() {
-            self.loose.push(part);
+            self.me.loose.push(part);
             // Onto the weapon in the hand, if there is nothing in that place yet.
             if let Some(held) = self.me.gun()
                 && held.parts[part.place()].is_none()
@@ -1150,7 +1248,7 @@ impl Run {
             Loot::Coal => Some(&mut self.coal),
             Loot::Wood => Some(&mut self.wood),
             Loot::Scrap => Some(&mut self.scrap),
-            Loot::Rounds => Some(&mut self.rounds),
+            Loot::Rounds => Some(&mut self.me.rounds),
             _ => None,
         }
     }
@@ -1168,6 +1266,7 @@ impl Run {
         let marks = kind.make().marks.len().max(1);
         let thing = Belonging {
             id: self.next_id,
+            builder: None,
             kind,
             place,
             mark: self.rng.usize(0..marks),
@@ -1178,6 +1277,15 @@ impl Run {
         self.next_id += 1;
         self.belongings.push(thing);
         thing
+    }
+
+    /// The same by the hands of whoever is on turn.
+    pub fn place(&mut self, kind: Kind, place: Place, paid: Cost) {
+        let id = self.settle(kind, place, paid).id;
+        let builder = Some(self.turn());
+        if let Some(thing) = self.belonging_mut(id) {
+            thing.builder = builder;
+        }
     }
 
     /// A blow against something in the train. Says whether it breaks.
@@ -1213,7 +1321,9 @@ impl Run {
                 wood: cost.wood / 2,
                 scrap: cost.scrap / 2,
             };
-            self.goal.get_or_insert(Wish::Build(kind));
+            self.for_each(|run| {
+                run.me.goal.get_or_insert(Wish::Build(kind));
+            });
         }
         self.for_each(|run| run.warm(0.0));
         true
@@ -1244,14 +1354,16 @@ impl Run {
             Journey::Docked(stop) | Journey::Leg { to: stop, .. } => Some(stop),
             Journey::Rolling => None,
         };
-        let mut stops: Vec<Stop> = Stop::ALL
+        let mut stops: Vec<Stop> = Stop::ROUTE
             .into_iter()
             .filter(|stop| Some(*stop) != here && *stop != Stop::Station)
             .collect();
         self.rng.shuffle(&mut stops);
-        // A round shows unseen places first, while keeping two choices on the
-        // page once the route has nearly been exhausted.
+        // Never trade an unseen stop for variety. Among equally fresh choices,
+        // the other way should ask the crew to play differently.
         stops.sort_by_key(|stop| self.been.contains(stop));
+        let first = stops[0].rule();
+        stops[1..].sort_by_key(|stop| (self.been.contains(stop), stop.rule() == first));
         let trips = self.trips;
         self.forks = stops
             .into_iter()
@@ -1259,13 +1371,42 @@ impl Run {
             .map(|stop| Fork {
                 stop,
                 has_a_queue: trips >= 3 && self.rng.f32() < 0.22,
+                pencil: false,
             })
             .collect();
         if self.station.is_ahead(trips) {
             self.forks.push(Fork {
                 stop: Stop::Station,
                 has_a_queue: false,
+                pencil: false,
             });
+        }
+        // A hand-drawn branch appears only after the crew has learned the rule of its matching
+        // country. It is a fourth route-table row, and optional stops never enter the ordinary pool.
+        if self.forks.len() < 4 && trips >= 2 && !self.pencil_used {
+            let mut sidings = vec![
+                Stop::Foundry,
+                Stop::Sawmill,
+                Stop::Observatory,
+                Stop::Breakwater,
+            ];
+            sidings.retain(|stop| {
+                !self.been.contains(stop)
+                    && self.been.iter().any(|seen| {
+                        !seen.is_siding()
+                            && seen != &Stop::Halt
+                            && seen != &Stop::Station
+                            && seen.land() == stop.land()
+                    })
+            });
+            if let Some(&stop) = self.rng.choice(&sidings) {
+                self.forks.push(Fork {
+                    stop,
+                    has_a_queue: false,
+                    pencil: true,
+                });
+                self.pencil_used = true;
+            }
         }
     }
 
@@ -1279,15 +1420,18 @@ impl Run {
             to,
             left: LEG_SECONDS,
         };
-        let is_armed = !self.me.guns.is_empty();
+        let is_armed = self.people().any(|it| !it.guns.is_empty());
         self.rival.set_off(self.trips, is_armed);
         self.for_each(|run| run.me.got_up = false);
     }
 
-    /// Adds pressure to the Works pencil route without changing the existing
-    /// event counter that advances visitors.
+    pub fn sound_matters(&self) -> bool {
+        self.visitors.near < Near::Inside
+            && matches!(self.journey, Journey::Docked(stop) if stop.rule() == Some(RouteRule::Quiet))
+    }
+
     pub fn make_sound(&mut self, amount: f32) {
-        if matches!(self.journey, Journey::Docked(stop) if stop.land() == Land::Works) {
+        if self.sound_matters() {
             self.visitors.sound = (self.visitors.sound + amount).min(SOUND_LIMIT);
         }
     }
@@ -1334,13 +1478,36 @@ mod tests {
     #[test]
     fn the_works_sound_meter_is_local_and_capped() {
         let mut run = run();
-        run.journey = Journey::Docked(Stop::Timber);
-        run.make_sound(4.0);
-        assert_eq!(run.visitors.sound, 0.0);
+        for stop in [Stop::Timber, Stop::Halt, Stop::Station] {
+            run.journey = Journey::Docked(stop);
+            run.make_sound(4.0);
+            assert_eq!(run.visitors.sound, 0.0);
+        }
         run.journey = Journey::Docked(Stop::Yard);
         run.make_sound(6.0);
         run.make_sound(6.0);
         assert_eq!(run.visitors.sound, SOUND_LIMIT);
+    }
+
+    #[test]
+    fn a_matching_land_unlocks_one_optional_pencil_branch_without_polluting_the_two_routes() {
+        let mut run = run();
+        run.trips = 2;
+        run.been = vec![Stop::Halt, Stop::Yard];
+        run.journey = Journey::Docked(Stop::Yard);
+        run.deal_forks();
+        let pencil: Vec<_> = run.forks.iter().filter(|fork| fork.pencil).collect();
+        assert_eq!(pencil.len(), 1);
+        assert!(pencil[0].stop.is_siding());
+        assert!(
+            run.forks
+                .iter()
+                .filter(|fork| !fork.pencil && fork.stop != Stop::Station)
+                .count()
+                == 2
+        );
+        run.deal_forks();
+        assert!(run.forks.iter().all(|fork| !fork.pencil));
     }
 
     #[test]
@@ -1368,10 +1535,10 @@ mod tests {
         let mut run = run();
         (run.wood, run.scrap) = (0, 0);
         run.lay_out(Recipe::Scattergun);
-        run.pay(Socket::Job(Recipe::Scattergun), Loot::Wood);
+        run.pay(Socket::Job(0, Recipe::Scattergun), Loot::Wood);
         run.finish_recipe(Recipe::Scattergun);
         assert_eq!(run.job(Kind::Stand), None);
-        assert_eq!((run.wood, run.goal), (1, None));
+        assert_eq!((run.wood, run.me.goal), (1, None));
     }
 
     #[test]
@@ -1384,9 +1551,9 @@ mod tests {
         assert_eq!(run.me.gun().unwrap().holds(), 2 * holds);
         assert!(!run.me.held_mut(Gun::Nailer).unwrap().has(Part::Drum));
         run.finish_recipe(Recipe::Hot);
-        assert_eq!(run.loose, [Part::Hot], "its place is taken");
+        assert_eq!(run.me.loose, [Part::Hot], "its place is taken");
         assert!(run.fit(Gun::Scattergun, Part::Hot));
-        assert_eq!(run.loose, [Part::Drum]);
+        assert_eq!(run.me.loose, [Part::Drum]);
         assert_eq!(run.me.gun().unwrap().holds(), holds);
     }
 
@@ -1410,7 +1577,7 @@ mod tests {
             assert!(!run.take_ember());
         }
         assert!(run.take_ember());
-        assert_eq!((run.level, run.me.lessons, run.embers), (2, 1, 0));
+        assert_eq!((run.me.level, run.me.lessons, run.me.embers), (2, 1, 0));
         assert!(run.embers_needed() > needed);
     }
 
@@ -1433,5 +1600,22 @@ mod tests {
             run.fall(Ending::Frozen);
         }
         assert_eq!(run.ending, Some(Ending::Frozen));
+    }
+
+    #[test]
+    fn a_watchdog_stays_with_its_owner_when_that_player_leaves() {
+        let mut run = run();
+        run.seat([Some(Skin::Miner), Some(Skin::Hiker), None, None]);
+        run.turn_to(1);
+        run.place(Kind::Watchdog, Place::new(0, 1), Kind::Watchdog.make().cost);
+        let watchdog = run
+            .belongings
+            .iter()
+            .find(|thing| thing.kind == Kind::Watchdog)
+            .unwrap()
+            .id;
+        run.turn_to(0);
+        run.leave(1);
+        assert_eq!(run.belonging(watchdog).unwrap().builder, Some(1));
     }
 }

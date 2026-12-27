@@ -131,7 +131,7 @@ static ROOMS: [Room; CARS] = [
         title: "Armoury",
         about: "Guns, and a coat that nobody wears.",
         gives: "Better guns, their parts, and rounds from the press.",
-        price: cost(10, 10),
+        price: cost(10, 12),
         cold: 8.0,
         stations: &[
             (Kind::Stand, Place::new(0, 21)),
@@ -149,7 +149,7 @@ static ROOMS: [Room; CARS] = [
         title: "Foundry",
         about: "A forge, and something that stands in the ice.",
         gives: "The best gun, a watchdog, and a better boiler.",
-        price: cost(14, 22),
+        price: cost(14, 26),
         cold: 11.0,
         stations: &[(Kind::Forge, Place::new(0, 37))],
         furniture: &[
@@ -452,7 +452,7 @@ impl Kind {
             },
             Kind::Watchdog => Make {
                 cost: cost(4, 16),
-                about: "Shoots whatever comes aboard, but only in the half it faces. Takes your rounds.",
+                about: "Covers the half it faces. Uses rounds from whoever placed it.",
                 comfort: 0.0,
                 ..found(Look::Watchdog, Icon::Watchdog, "watchdog", "Watchdog", &[])
             },

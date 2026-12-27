@@ -94,6 +94,9 @@ pub enum Fit {
     Job {
         table: Belonging,
         job: Job,
+        who: usize,
+        /// Tiles along the bench, so that several lie beside each other.
+        aside: f32,
     },
     Radiator {
         car: Compartment,
@@ -524,8 +527,19 @@ fn all_that_fits(run: &Run) -> Vec<Fit> {
     for bench in BENCHES {
         let mut tables = run.belongings.iter();
         let table = tables.find(|it| it.kind == bench && it.is_built() && !it.is_lifted);
-        if let Some((job, table)) = run.job(bench).zip(table) {
-            all.push(Fit::Job { table: *table, job });
+        let Some(table) = table.copied() else {
+            continue;
+        };
+        let job_of = |who| run.person(who).and_then(|it| it.job(bench));
+        let jobs: Vec<_> = (run.taken().filter_map(|who| Some((who, job_of(who)?)))).collect();
+        for (index, &(who, job)) in jobs.iter().enumerate() {
+            let aside = (index as f32 - (jobs.len() - 1) as f32 / 2.0) * BESIDE;
+            all.push(Fit::Job {
+                table,
+                job,
+                who,
+                aside,
+            });
         }
     }
     if let Some(car) = run.next_car() {
@@ -615,7 +629,12 @@ fn put_up(commands: &mut Commands, art: &Art, run: &Run, ground: &Ground, fit: F
         Fit::Thing {
             thing, place, fake, ..
         } => stand(commands, art, run, &thing, place, fake, fit),
-        Fit::Job { table, job } => lay_on_the_bench(commands, art, run, &table, job, fit),
+        Fit::Job {
+            table,
+            job,
+            who,
+            aside,
+        } => lay_on_the_bench(commands, art, run, &table, (job, who, aside), fit),
         Fit::Radiator { car, .. } => fill_the_radiator(commands, art, run, car, fit),
         Fit::UnderIce { kind, place } => {
             let car = place.car(kind);
@@ -688,13 +707,16 @@ fn fill_the_radiator(commands: &mut Commands, art: &Art, run: &Run, car: Compart
     ));
 }
 
+/// Tiles between two things that are being made on the same bench.
+const BESIDE: f32 = 0.45;
+
 /// What is being made lies on its bench, as far as it is done.
 fn lay_on_the_bench(
     commands: &mut Commands,
     art: &Art,
     run: &Run,
     table: &Belonging,
-    job: Job,
+    (job, who, aside): (Job, usize, f32),
     fit: Fit,
 ) {
     let bench = table.kind;
@@ -704,12 +726,11 @@ fn lay_on_the_bench(
         _ => Planned::Part,
     };
     let look = planned.look();
-    let pos = Pos {
-        height: FLOOR + 23.0,
-        ..table.place.pos(bench)
-    };
+    let on_it = table.place.pos(bench);
+    let along = if table.place.turned { Vec2::X } else { Vec2::Y };
+    let pos = Pos::at(on_it.tile + along * aside, FLOOR + 23.0);
     let shown = Shown::new(table.car(), When::Inside);
-    let share = share_paid(run, Socket::Job(job.recipe));
+    let share = share_paid(run, Socket::Job(who, job.recipe));
     let (mut drawn, anchor) = art.sprite(Look::Plan(planned));
     drawn.color = BLUEPRINT;
     commands.spawn((
@@ -722,7 +743,7 @@ fn lay_on_the_bench(
         drawn,
         anchor,
     ));
-    let part = Unfinished(Socket::Job(job.recipe));
+    let part = Unfinished(Socket::Job(who, job.recipe));
     if share > 0.0 {
         let (done, anchor) = art.lower_part(look, share);
         commands.spawn((

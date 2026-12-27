@@ -520,8 +520,8 @@ fn put_down(run: &mut Run, what: What, place: Place) -> Option<&'static str> {
             kind.make().marks.get(thing.mark).map(|(note, _)| *note)
         }
         What::Plan(kind) => {
-            run.settle(kind, place, Cost::default());
-            run.goal = Some(Wish::Build(kind));
+            run.place(kind, place, Cost::default());
+            run.want(Wish::Build(kind));
             None
         }
     }

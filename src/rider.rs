@@ -86,6 +86,7 @@ fn fall_off(
     chance: &mut Chance,
     (player, pos, layer): (&Player, Pos, Layer),
     is_burnt: bool,
+    by: Option<usize>,
 ) {
     run.me.rider = None;
     let tile = ground.slide(pos.tile, -player.facing * 0.9, player.aboard);
@@ -102,7 +103,7 @@ fn fall_off(
     }
     spray(commands, art, pos, layer, BLACK_BLOOD, 16);
     let side = ground.side(player.aboard);
-    drop_embers(commands, art, chance, EMBERS, tile, side);
+    drop_embers(commands, art, chance, EMBERS, tile, side, by);
 }
 
 /// For whoever is on turn.
@@ -147,6 +148,7 @@ pub fn ride(
             &mut chance,
             who,
             false,
+            None,
         );
         return;
     }
@@ -221,6 +223,7 @@ pub fn ride(
         &mut chance,
         who,
         true,
+        Some(player.who),
     );
     effects.jolt(7.0);
     cues.write(by(Cue::RiderFalls));
@@ -271,6 +274,7 @@ pub fn strike_off(
         &mut chance,
         who,
         false,
+        Some(helper.who),
     );
     run.turn_to(helper.who);
     effects.jolt(4.0);

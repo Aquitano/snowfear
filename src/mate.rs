@@ -10,6 +10,7 @@ use crate::{
     ground::Ground,
     interact::{Action, Target},
     iso::{Layer, Pos},
+    loot::{Chance, drop_embers},
     party::Party,
     player::Player,
     run::{Ending, Journey, Run},
@@ -25,6 +26,8 @@ const PULLS_FOR: f32 = 1.6;
 const GETS: f32 = 35.0;
 const GIVES: f32 = 12.0;
 const KEEPS: f32 = 8.0;
+/// Embers for whoever helps.
+const EARNS: usize = 2;
 /// Seconds in which nothing touches somebody who has just got up.
 const SPARED: f32 = 1.2;
 
@@ -133,7 +136,9 @@ pub fn pull_up(
     time: Res<Time>,
     art: Res<Art>,
     controls: Res<Controls>,
+    ground: Res<Ground>,
     mut run: ResMut<Run>,
+    mut chance: ResMut<Chance>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &mut Target)>,
     mut others: Query<(&mut Player, &Pos, &Layer), With<Away>>,
@@ -160,6 +165,17 @@ pub fn pull_up(
     run.me.is_wounded = false;
     run.turn_to(helper);
     (lying.dazed, lying.spared) = (0.0, SPARED);
+    let side = ground.side(lying.aboard);
+    let earner = Some(helper);
+    drop_embers(
+        &mut commands,
+        &art,
+        &mut chance,
+        EARNS,
+        at.tile,
+        side,
+        earner,
+    );
     cues.write(by(Cue::Lands));
     cues.write(by(Cue::FireFlares));
     let snow = Color::srgb(0.8, 0.86, 0.92);

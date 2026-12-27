@@ -406,9 +406,9 @@ impl Game {
     /// Nobody dies, no card comes up and nothing runs out.
     fn keep_going(&mut self) {
         let mut run = self.run();
-        run.rounds = 500;
         run.fire.fuel = 90.0;
         run.for_each(|run| {
+            run.me.rounds = 500;
             run.me.lessons = 0;
             run.me.warmth = run.max_warmth();
         });

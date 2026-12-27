@@ -18,11 +18,11 @@ use crate::{
     learn::{Card, Recipe},
     player::Player,
     room::Item as Standing,
-    run::{Job, Journey, Loot, Run, SLOTS},
+    run::{Journey, Loot, Run, SLOTS},
     sound::{By, Cue, by},
     steps,
     strangers::Stranger,
-    train::{Cost, Kind},
+    train::Kind,
     turns::Away,
 };
 
@@ -61,7 +61,7 @@ pub enum MenuKind {
 }
 
 /// The most rows a list has.
-pub const ROWS: usize = 3;
+pub const ROWS: usize = 4;
 
 /// Something on the page of the pack that can be picked.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -94,7 +94,7 @@ impl Pocket {
             Pocket::Goods(Loot::Scrap, ..) => {
                 ("Scrap", "For building, and for rounds.", Icon::Scrap)
             }
-            Pocket::Goods(..) => ("Rounds", "All guns use them.", Icon::Rounds),
+            Pocket::Goods(..) => ("Rounds", "All your guns use them.", Icon::Rounds),
             Pocket::Flares => (
                 "Flares",
                 "F throws one. Nothing comes near while it burns.",
@@ -120,7 +120,7 @@ impl Run {
             (Loot::Coal, self.coal),
             (Loot::Wood, self.wood),
             (Loot::Scrap, self.scrap),
-            (Loot::Rounds, self.rounds),
+            (Loot::Rounds, self.me.rounds),
         ];
         let goods = goods.map(|(loot, stored)| {
             let carried = self.me.bag.iter().filter(|other| **other == loot).count();
@@ -136,7 +136,7 @@ impl Run {
         .into_iter()
         .filter(|recipe| self.has_made(*recipe))
         .map(Pocket::Worn);
-        let parts = self.loose.iter().map(|part| Pocket::Part(*part));
+        let parts = self.me.loose.iter().map(|part| Pocket::Part(*part));
         let flares = self
             .known
             .contains(&Recipe::Flares)
@@ -152,17 +152,9 @@ impl Run {
             .collect()
     }
 
-    /// Lays something out on its bench to be made. What was put into the last one comes back.
-    pub fn lay_out(&mut self, recipe: Recipe) {
-        let new = Job {
-            recipe,
-            paid: Cost::default(),
-        };
-        if let Some(old) = self.job_mut(recipe.bench()).replace(new) {
-            self.wood += old.paid.wood;
-            self.scrap += old.paid.scrap;
-        }
-        self.goal = Some(Wish::Make(recipe));
+    /// Learns before the first stop, from the rounds before this one.
+    pub fn remembers(&self) -> bool {
+        self.trips == 0 && self.me.level == 1
     }
 }
 
@@ -282,10 +274,8 @@ impl MenuKind {
                     _ => format!("Takes {needs} more coal, you have {coal}."),
                 }
             }
-            MenuKind::Learn if run.trips == 0 && run.level == 1 => {
-                "You have been here before.".into()
-            }
-            MenuKind::Learn => format!("Level {}. Take one.", run.level),
+            MenuKind::Learn if run.remembers() => "You have been here before.".into(),
+            MenuKind::Learn => format!("Level {}. Take one.", run.me.level),
             MenuKind::Build | MenuKind::Station(_) => String::new(),
             MenuKind::Pack => match run.me.bag.len() {
                 0 => "Your bag is empty.".into(),
@@ -363,7 +353,7 @@ fn pick_entry(
                 false => Cue::MenuRefuse,
             }));
             if has_scrap {
-                run.rounds += RIVETS;
+                run.me.rounds += RIVETS;
                 gains.write(Gain {
                     line: format!("+{RIVETS} rounds"),
                     at,
@@ -377,13 +367,13 @@ fn pick_entry(
                 run.lay_out(recipe);
                 cues.write(by(Cue::Chalk));
             }
-            run.goal = Some(Wish::Make(recipe));
+            run.want(Wish::Make(recipe));
             return true;
         }
         Entry::Wish(Wish::Car) => return true,
         Entry::Found(kind) => What::Unpacked(kind),
         Entry::Wish(Wish::Build(kind)) => {
-            run.goal = Some(Wish::Build(kind));
+            run.want(Wish::Build(kind));
             match run.drawn(kind) {
                 Some(id) => What::Lifted(id),
                 None => What::Plan(kind),
@@ -439,15 +429,27 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
             .map(|fork| {
                 let arrives = run.hour + hours_to(fork.stop, run.hour);
                 let cold = degrees(fork.stop, run.trips + 1, arrives);
-                plain(
-                    format!("{}  {cold}°  {}", fork.stop.name(), fork.stop.land().name()),
+                let label = if fork.pencil {
                     format!(
-                        "{} {} Pencil way: {}",
-                        fork.hint(),
-                        fork.land_hint(),
-                        fork.rule().objective()
-                    ),
-                )
+                        "✎ {}  {cold}°  {}",
+                        fork.stop.name(),
+                        fork.stop.land().name()
+                    )
+                } else {
+                    format!("{}  {cold}°  {}", fork.stop.name(), fork.stop.land().name())
+                };
+                let detail = if fork.pencil {
+                    format!(
+                        "{} Boss route. Reward: 3 scrap and 2 embers each.",
+                        fork.stop.about()
+                    )
+                } else {
+                    match fork.stop.rule() {
+                        Some(rule) => format!("{} {}", fork.hint(), rule.objective()),
+                        None => fork.hint().to_owned(),
+                    }
+                };
+                plain(label, detail)
             })
             .collect(),
         MenuKind::Learn => run

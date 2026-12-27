@@ -404,6 +404,8 @@ fn lay_out_steps(app: &mut App) {
                     )
                         .chain(),
                     spots::bear_weight,
+                    stops::boss_rules,
+                    stops::warn_observatory_gust,
                     spots::sleep_lightly,
                     spots::swing_the_bell,
                     arms::keep_watch,

@@ -34,7 +34,7 @@ impl Legacy {
             line: run.legacy.line + u32::from(has_won),
             skin: Some(run.skin()),
             gun: run.me.guns.last().map(|held| held.gun),
-            best_level: run.legacy.best_level.max(run.level),
+            best_level: run.legacy.best_level.max(run.top_level()),
             given_up: run.legacy.given_up + u32::from(run.ending == Some(Ending::GaveUp)),
         }
     }

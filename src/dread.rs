@@ -284,7 +284,7 @@ pub fn knock(
             );
             let embers = if face.visits { 1 } else { 2 };
             let (tile, side) = (inside.tile, Side::Train);
-            drop_embers(&mut commands, &art, &mut chance, embers, tile, side);
+            drop_embers(&mut commands, &art, &mut chance, embers, tile, side, None);
             continue;
         }
         // Whoever hangs on outside falls off when the train rolls.

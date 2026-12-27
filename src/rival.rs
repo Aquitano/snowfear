@@ -244,7 +244,7 @@ const HIM: &str = "RADIO";
 fn line_for(run: &mut Run, about: Radio) -> Option<String> {
     let coal = run.tally.coal_burnt;
     let kills = run.tally.kills;
-    let level = run.level;
+    let level = run.top_level();
     let knows_you = run.legacy.rounds > 0;
     let lines: Vec<String> = match about {
         Radio::Begins if knows_you => vec![

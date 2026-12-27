@@ -16,7 +16,7 @@ use crate::{
     goal::{Entry, Group, Page, Wish},
     learn::Recipe,
     menu::{Menu, MenuKind, MenuRow, RIVETS},
-    run::{Loot, Run, Screen},
+    run::{Job, Loot, Person, Run, Screen},
     train::{Compartment, Kind},
 };
 
@@ -33,7 +33,14 @@ pub struct CraftPage;
 pub struct About;
 
 /// Everything that decides what the page looks like, but the cursor.
-type Content = (Page, Vec<Entry>, [u32; 2], Vec<Loot>, Option<Wish>);
+type Content = (
+    Page,
+    Vec<Entry>,
+    [u32; 2],
+    Vec<Loot>,
+    Option<Wish>,
+    Vec<(usize, Vec<Option<Job>>, Vec<Recipe>)>,
+);
 
 pub fn show_craft(
     mut commands: Commands,
@@ -60,7 +67,13 @@ pub fn show_craft(
         run.entries(open),
         [run.wood, run.scrap],
         run.me.bag.clone(),
-        run.goal,
+        run.me.goal,
+        run.taken()
+            .filter_map(|who| {
+                run.person(who)
+                    .map(|person| (who, person.jobs.to_vec(), person.made.clone()))
+            })
+            .collect(),
     );
     if shown.as_ref() != Some(&content) {
         if let Some(page) = page {
@@ -281,6 +294,11 @@ fn tell(about: &mut ChildSpawnerCommands, font: &Font, run: &Run, entry: Entry, 
             let line = format!("{} missing", missing.join(", "));
             about.spawn(lettering(font, &line, 1.0, REFUSED));
         }
+        if let Wish::Make(recipe) = wish
+            && let Some(line) = who_else(run, recipe)
+        {
+            about.spawn(lettering(font, &line, 1.0, DIM));
+        }
         if is_laid_out(wish, run) {
             let word = match wish {
                 Wish::Make(_) => "begun",
@@ -306,6 +324,27 @@ fn tell(about: &mut ChildSpawnerCommands, font: &Font, run: &Run, entry: Entry, 
         Entry::Wish(_) => "place it".into(),
     };
     legend(about, font, LEFT, &does, TEXT, None);
+}
+
+/// Who else is making one or has one. There is often only enough for one of them.
+fn who_else(run: &Run, recipe: Recipe) -> Option<String> {
+    let those = |is_so: &dyn Fn(&Person) -> bool| -> Vec<usize> {
+        let others = run.taken().filter(|who| *who != run.turn());
+        others
+            .filter(|who| run.person(*who).is_some_and(is_so))
+            .collect()
+    };
+    let makes = |it: &Person| {
+        it.job(recipe.bench())
+            .is_some_and(|job| job.recipe == recipe)
+    };
+    let (making, having) = (those(&makes), those(&|it| it.has_made(recipe)));
+    let (who, one, many) = match making.is_empty() {
+        false => (making, "is making", "are making"),
+        true => (having, "has", "have"),
+    };
+    let does = if who.len() > 1 { many } else { one };
+    (!who.is_empty()).then(|| format!("The {} {does} one.", run.names(&who)))
 }
 
 fn is_laid_out(wish: Wish, run: &Run) -> bool {

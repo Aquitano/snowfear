@@ -462,6 +462,7 @@ impl Run {
         self.forks = vec![Fork {
             stop: to,
             has_a_queue: false,
+            pencil: false,
         }];
         to
     }

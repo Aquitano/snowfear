@@ -266,6 +266,12 @@ impl Recipe {
         matches!(self, Recipe::Flares | Recipe::Rivets) || self.part().is_some()
     }
 
+    /// Whether each of them gets one. A boiler is for the train, and what no bench can make would be
+    /// out of reach for all but one.
+    pub fn is_for_all(self) -> bool {
+        self == Recipe::Stove || self.cost() == Cost::default()
+    }
+
     /// Whether its drawing lies around out there. The others come with a car of the train.
     fn is_drawn_somewhere(self) -> bool {
         matches!(self, Recipe::Longarm | Recipe::Hot | Recipe::Spike)
@@ -300,15 +306,6 @@ impl Card {
 }
 
 impl Run {
-    /// Whether making another one is good for anything.
-    pub fn can_use(&self, recipe: Recipe) -> bool {
-        match recipe.part() {
-            Some(part) => self.count_part(part) < self.me.guns.len(),
-            None if recipe == Recipe::Rivets => !self.me.guns.is_empty(),
-            None => !self.has_made(recipe),
-        }
-    }
-
     /// Drawings that have not turned up yet.
     pub fn unknown_recipes(&self) -> Vec<Recipe> {
         let is_open = |recipe: &Recipe| recipe.is_drawn_somewhere() && !self.known.contains(recipe);
@@ -333,7 +330,7 @@ impl Run {
         }
     }
 
-    /// Everybody has something to choose.
+    /// All of them have done it together, so everybody has something to choose.
     pub fn win_lesson(&mut self) {
         self.for_each(|run| run.me.lessons += 1);
     }

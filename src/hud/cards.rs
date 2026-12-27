@@ -66,10 +66,10 @@ fn deal(commands: &mut Commands, font: &Font, art: &Art, menu: &Menu, run: &Run)
             GlobalZIndex(1),
         ))
         .with_children(|hand| {
-            let title = if run.level == 1 {
+            let title = if run.remembers() {
                 "YOU HAVE BEEN HERE BEFORE".into()
             } else {
-                format!("LEVEL {}", run.level)
+                format!("LEVEL {}", run.me.level)
             };
             hand.spawn(lettering(font, &title, 2.0, ACCENT));
             hand.spawn(Node {

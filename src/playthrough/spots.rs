@@ -229,6 +229,21 @@ fn ice_carries_a_light_bag_and_breaks_under_a_full_one_that_stays() {
 }
 
 #[test]
+fn ice_tires_of_a_light_bag_until_it_steps_off() {
+    let (mut game, at) = on_the_ice(5);
+    game.wait(10.0);
+    let platform = (MAP_CORNER + IVec2::new(1, 10)).as_vec2() + 0.5;
+    game.put(platform, 0.0, false);
+    game.wait(0.1);
+    assert_eq!(game.player().on_ice, 0.0);
+    game.put(at, 0.0, false);
+    game.wait(10.0);
+    assert_eq!((game.place(), game.run().me.bag.len()), (at, 5));
+    game.wait(5.0);
+    assert!(game.place() != at && game.run().me.bag.len() < 5);
+}
+
+#[test]
 fn a_full_bag_gets_over_the_ice_once_if_it_does_not_stop() {
     let (mut game, at) = on_the_ice(10);
     game.hold(KeyCode::KeyS, 1.2);

@@ -99,7 +99,7 @@ impl Run {
     /// The gun whose drawing has to turn up at this stop. The others come with the cars of the train.
     pub fn drawing_due(&self) -> Option<Recipe> {
         let gun = Recipe::Longarm;
-        let is_known = self.known.contains(&gun) || self.has_made(gun);
+        let is_known = self.known.contains(&gun) || self.people().all(|it| it.has_made(gun));
         (hardship(self.trips) > 0 && !is_known).then_some(gun)
     }
 }
@@ -111,7 +111,7 @@ mod tests {
 
     #[test]
     fn the_land_gets_harder_after_the_gentle_stops() {
-        for stop in Stop::ALL {
+        for stop in Stop::ROUTE {
             assert_eq!(chill(stop, 0), 1.0);
             assert_eq!(chill(stop, 2), 1.0);
             assert!((2..5).all(|trips| chill(stop, trips) < chill(stop, trips + 1)));
