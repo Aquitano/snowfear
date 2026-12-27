@@ -30,12 +30,13 @@ use crate::{
     player::Player,
     rider::OnBack,
     rival::{Phase, Rival},
-    run::{Ending, Journey, Loot, Run, SEATS, Screen, Socket},
+    run::{Ending, Journey, Loot, Person, Run, SEATS, Screen, Socket},
     station::PIT_AT,
     steps::Picture,
-    stops::{MAP_CORNER, Stop},
+    stops::{BossKind, MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{DOOR_Y, Kind, TRAIN_WIDTH, car_start},
+    trophies::{Achievement, Trophies, Wear},
     turns::{self, Away, Others},
     upgrades::Upgrade,
     visitors::Near,
@@ -707,6 +708,8 @@ fn one_has_played_alone(count: usize, seed: u64) -> Vec<App> {
         (0..rng.usize(3..40)).for_each(|_| app.update());
     }
     let second = &mut computers[1];
+    // It has earned everything already, and the others nothing.
+    second.insert_resource(Trophies::with(&BossKind::ALL));
     for _ in 0..900 {
         press_at_random(second, &mut rng);
         second.update();
@@ -1077,6 +1080,59 @@ fn everybody_who_sits_down_is_heard_of_and_whom_time_waits_for() {
     assert_eq!(sits_down(0), Some(third));
     assert_eq!(sits_down(3), None);
     assert!(group.run(0).is_resting);
+}
+
+/// What somebody has earned at home is seen by the others and changes nothing in the world of all.
+#[test]
+fn two_computers_with_different_trophies_stay_in_the_same_world() {
+    let mut computers = [SMOOTH; 2].map(computer);
+    let bosses = [
+        vec![BossKind::Vault],
+        vec![BossKind::Vault, BossKind::Foundry],
+    ];
+    for (app, bosses) in computers.iter_mut().zip(&bosses) {
+        app.insert_resource(Trophies::with(bosses));
+    }
+    let mut pair = Group::meet(3, 2, 5, computers);
+    pair.wait(1.0);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    assert_eq!(pair.screen(), Screen::Playing);
+    for who in 0..2 {
+        let party = pair.party(who);
+        let worn = [BossKind::Vault, BossKind::Foundry].map(|it| Some(Wear(it)));
+        assert_eq!([0, 1].map(|seat| party.wear(seat)), worn, "seen by {who}");
+    }
+    // Both have hit it, and it burns down.
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.journey = Journey::Docked(Stop::Foundry);
+        run.for_each(|run| run.me.lessons = 0);
+        let mut boss = new_stranger(Breed::Smelter, true).boss();
+        boss.set_boss_health(1.0);
+        for who in 0..2 {
+            boss.hurt(1.0, Vec2::ZERO, false, Some(who));
+        }
+        let at = Vec2::new(1.5, 4.0);
+        spawn_stranger(&mut world.commands(), &Art::blank(), at, FLOOR, boss);
+        world.flush();
+    });
+    pair.wait(3.0);
+    pair.level();
+    for who in 0..2 {
+        let has = |it: &Person| it.has_made(Recipe::Slag) && it.feats.deeds.len() == 1;
+        assert!(pair.run(who).people().all(has), "each has their own");
+        let trophies = pair.computers[who].world().resource::<Trophies>();
+        assert_eq!(
+            trophies.fallen_bosses().len(),
+            2,
+            "one of them is new for the host"
+        );
+        assert!(trophies.has(Achievement::Trophy) && !trophies.has(Achievement::Three));
+    }
+    let sums = [0, 1].map(|who| add_up(pair.computers[who].world_mut()));
+    assert_eq!(sums[0], sums[1]);
+    assert!(pair.are_together());
 }
 
 #[test]

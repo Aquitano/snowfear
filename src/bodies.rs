@@ -106,6 +106,7 @@ pub fn begin_to_fall(
                 run.take_ember();
             }
         });
+        crate::trophies::honour(run, other);
     }
     bleed_out(
         commands,

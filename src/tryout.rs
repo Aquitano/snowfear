@@ -268,6 +268,9 @@ pub fn try_out(
             }
             Try::Unhurt => run.tries.is_unhurt = !run.tries.is_unhurt,
             Try::Arms => {
+                for gun in [Recipe::Slag, Recipe::Saw, Recipe::Lance, Recipe::Arc] {
+                    run.get_made(gun);
+                }
                 for recipe in [
                     Recipe::Nailer,
                     Recipe::Scattergun,

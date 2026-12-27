@@ -308,6 +308,59 @@ pub fn gun(gun: Gun) -> (Image, Vec2) {
             ],
             [5.0, 5.0],
         ),
+        Gun::Slag => (
+            &[
+                "....ooooo............",
+                "...obbbbbo...ooooooo.",
+                "..obrrrrrbooosssssddo",
+                "..obrrrrrbsssddddddro",
+                "..obbbbbbbdddddddddro",
+                "...oooooooooooossddo.",
+                "...owwo.obo....ooooo.",
+                "...owwo..o...........",
+                "...oooo..............",
+            ],
+            [5.0, 6.0],
+        ),
+        Gun::Saw => (
+            &[
+                "............o.o.o....",
+                "...........osssso.o..",
+                "....oooooosssddssso..",
+                "..ooddddddssdoodsssoo",
+                "owwwsssssssdoooodssdo",
+                "owwwwwddddddddddddddo",
+                "owwwooooooooooooooooo",
+                ".ooo..owo............",
+            ],
+            [7.0, 5.0],
+        ),
+        Gun::Lance => (
+            &[
+                "..........oooooo...........",
+                ".........oiiiiiioo.........",
+                "....ooooossssssssssoooo....",
+                "ooowwssssddddddddddiiiiiioo",
+                "owwwwwwwwwwwwoooooooiiiiiii",
+                "owwwooobooooo.......oooooo.",
+                ".ooo..ooo..................",
+            ],
+            [8.0, 4.0],
+        ),
+        Gun::Arc => (
+            &[
+                "..............o...o..",
+                "...oooooooo..obo.obo.",
+                "..osssssssdoobiobbio.",
+                "..odiidiidbbbbibbbiio",
+                "..odiidiidbbbbibbbiio",
+                "..oddddddddoobiobbio.",
+                "...owwooooo..obo.obo.",
+                "...owwo.......o...o..",
+                "...oooo..............",
+            ],
+            [5.0, 6.0],
+        ),
     };
     let width = rows[0].len();
     let pixels = rows
@@ -321,6 +374,7 @@ pub fn gun(gun: Gun) -> (Image, Vec2) {
                 b'w' => 0x7b6047,
                 b'b' => 0xb08a4a,
                 b'r' => 0xd04a2a,
+                b'i' => 0x8fd0e0,
                 _ => return [0; 4],
             };
             let [_, red, green, blue] = color.to_be_bytes();
@@ -348,6 +402,7 @@ const GREY: Material = plain(BLADE).grimy(0.3).rusty(0.08);
 const BRIGHT: Material = plain([0x1e2832, 0x384652, 0x586977, 0x8496a4, 0xb6c6d0]).grimy(0.15);
 const HANDLE: Material = plain(TIMBER).grimy(0.3);
 const GILT: Material = plain(GOLD).grimy(0.2);
+const FROST: Material = plain([0x24414e, 0x3f6b7c, 0x6da0b0, 0xa2ccd6, 0xe2f4f6]).grimy(0.0);
 const HOLE: Material = plain(BLACK).grimy(0.0);
 
 /// Where one holds a gun that `whole_gun` makes, and where its shots come out: ahead, to the right and up from
@@ -367,6 +422,10 @@ pub fn reach_of(gun: Gun) -> Reach {
         Gun::Scattergun => ([20.0, 0.0, 0.4], [38.0, 0.0, 6.0], 0.75, [10.0, 0.0, 1.0]),
         Gun::Longarm => ([22.0, 0.0, 0.6], [56.0, 0.0, 6.0], 0.85, [1.0, 7.4, 4.2]),
         Gun::Organ => ([26.0, 0.0, -5.0], [40.0, 0.0, 6.5], 0.3, [12.0, 0.0, -5.0]),
+        Gun::Slag => ([20.0, 0.0, -1.0], [36.0, 0.0, 6.0], 0.3, [9.0, 0.0, -6.0]),
+        Gun::Saw => ([18.0, 0.0, -1.0], [38.0, 0.0, 6.0], 0.3, [9.0, 0.0, -5.0]),
+        Gun::Lance => ([22.0, 0.0, -0.6], [54.0, 0.0, 6.0], 0.3, [10.0, 0.0, -5.0]),
+        Gun::Arc => ([18.0, 0.0, -1.0], [42.0, 0.0, 6.0], 0.3, [9.0, 0.0, -5.0]),
     };
     Reach {
         fore,
@@ -525,6 +584,55 @@ pub fn gun_frame(gun: Gun) -> Model {
             }
             model
         }
+        // A ladle with a lid, and a spout that glows.
+        Gun::Slag => pistol_grip()
+            .beam([-6.0, -4.2, 1.0], [20.0, 4.2, 9.0], 1.4, GREY)
+            .cylinder([-11.0, 0.0, 9.0], 0, 7.0, 15.0, plain(RUDDY))
+            .cylinder([-12.0, 0.0, 9.0], 0, 5.0, 1.2, HOLE)
+            .cuboid([-8.0, -7.3, 7.4], [1.0, 7.3, 10.6], EMBERS)
+            .cylinder([-6.0, 0.0, 9.0], 0, 7.4, 1.6, GILT)
+            .cylinder([2.0, 0.0, 9.0], 0, 7.4, 1.6, GILT)
+            .cylinder([18.0, 0.0, 6.0], 0, 4.2, 12.0, GREY)
+            .cylinder([28.0, 0.0, 6.0], 0, 5.4, 7.0, BRIGHT)
+            .cylinder([34.4, 0.0, 6.0], 0, 4.0, 0.9, EMBERS),
+        // The blade lies flat in a fork and looks out at the front.
+        Gun::Saw => pistol_grip()
+            .beam([-10.0, -3.6, 1.0], [16.0, 3.6, 8.0], 1.4, GREY)
+            .capsule([-9.0, 0.0, 3.0], [-22.0, 0.0, -3.0], 3.0, HANDLE)
+            .beam([14.0, -8.4, 2.6], [32.0, -6.0, 6.6], 0.8, GILT)
+            .beam([14.0, 6.0, 2.6], [32.0, 8.4, 6.6], 0.8, GILT)
+            .beam([12.0, -8.4, 2.0], [16.0, 8.4, 7.4], 1.0, HOLE)
+            .cylinder([27.0, 0.0, 5.0], 2, 7.6, 1.2, BRIGHT)
+            .cuboid([25.8, -9.6, 5.1], [28.2, 9.6, 6.1], BRIGHT)
+            .cuboid([17.4, -1.2, 5.1], [36.6, 1.2, 6.1], BRIGHT)
+            .cylinder([27.0, 0.0, 4.4], 2, 2.0, 2.6, HOLE),
+        // Frost has grown over the barrel, and what it shoots looks out of it.
+        Gun::Lance => pistol_grip()
+            .beam([-8.0, -3.0, 1.0], [18.0, 3.0, 8.0], 1.4, GREY)
+            .capsule([-8.0, 0.0, 3.0], [-24.0, 0.0, -4.0], 2.8, HANDLE)
+            .beam([14.0, -2.8, -0.6], [34.0, 2.8, 4.0], 1.2, HANDLE)
+            .barrel([16.0, 0.0, 6.0], 2.4, 26.0)
+            .cylinder([-4.0, 0.0, 11.0], 0, 3.0, 18.0, FROST)
+            .beam([22.0, -3.4, 2.4], [24.0, 3.4, 9.4], 1.0, GILT)
+            .capsule([28.0, 0.0, 8.0], [38.0, 0.0, 8.6], 1.8, FROST)
+            .capsule([40.0, 0.0, 6.0], [47.0, 0.0, 6.0], 1.5, FROST)
+            .capsule([47.0, 0.0, 6.0], [53.0, 0.0, 6.0], 0.8, FROST),
+        // Three coils around a rod, and a fork at its end.
+        Gun::Arc => {
+            let mut model = pistol_grip()
+                .beam([-10.0, -4.4, 1.0], [14.0, 4.4, 11.0], 1.6, GREY)
+                .cuboid([-7.0, -4.7, 4.0], [8.0, 4.7, 8.0], FROST)
+                .cylinder([13.0, 0.0, 6.0], 0, 1.8, 24.0, BRIGHT)
+                .capsule([36.0, -3.4, 6.0], [42.0, -2.0, 6.0], 0.9, BRIGHT)
+                .capsule([36.0, 3.4, 6.0], [42.0, 2.0, 6.0], 0.9, BRIGHT)
+                .cylinder([35.0, 0.0, 6.0], 0, 4.4, 1.6, HOLE);
+            for coil in [16.0, 22.0, 28.0] {
+                model = model
+                    .cylinder([coil, 0.0, 6.0], 0, 5.0, 3.0, plain(RUDDY))
+                    .cylinder([coil + 3.0, 0.0, 6.0], 0, 3.0, 1.0, FROST);
+            }
+            model
+        }
     }
 }
 
@@ -567,6 +675,21 @@ fn with_slide(model: Model, gun: Gun) -> Model {
             }
             model
         }
+        Gun::Slag => model
+            .cylinder([9.0, 0.0, -10.0], 2, 4.4, 10.0, plain(RUDDY))
+            .cylinder([9.0, 0.0, -7.0], 2, 4.7, 2.4, EMBERS),
+        // Three more blades in a flat box.
+        Gun::Saw => [-7.0, -4.6, -2.2].into_iter().fold(
+            model.beam([5.0, -4.0, -8.4], [13.0, 4.0, 1.0], 0.8, GREY),
+            |model, up| model.cylinder([9.0, 0.0, up], 2, 5.6, 0.8, BRIGHT),
+        ),
+        Gun::Lance => model
+            .beam([6.0, -2.6, -9.0], [14.0, 2.6, 1.0], 0.8, GILT)
+            .cuboid([7.6, -2.9, -7.0], [12.4, 2.9, -2.0], FROST),
+        Gun::Arc => model
+            .cylinder([9.0, 0.0, -9.0], 2, 3.6, 10.0, GILT)
+            .cylinder([9.0, 0.0, -6.6], 2, 3.9, 1.4, FROST)
+            .cylinder([9.0, 0.0, -3.2], 2, 3.9, 1.4, FROST),
     }
 }
 
@@ -586,6 +709,7 @@ pub fn on_the_gun(gun: Gun, part: Part) -> Model {
                 Gun::Scattergun => ([2.0, -8.4, 4.4], 5.4),
                 Gun::Longarm => ([13.0, -7.4, 0.6], 5.0),
                 Gun::Organ => ([12.0, -9.6, -3.0], 7.4),
+                _ => ([10.0, -8.4, -1.0], 5.4),
             };
             let mut model = model
                 .cylinder([x, y - 0.6, z], 1, radius, 6.0, GREY)
@@ -604,6 +728,7 @@ pub fn on_the_gun(gun: Gun, part: Part) -> Model {
                 Gun::Scattergun => [-3.0, -4.6, 5.0],
                 Gun::Longarm => [-1.0, -4.0, 3.4],
                 Gun::Organ => [8.0, -6.0, -4.6],
+                _ => [6.0, -5.2, 0.0],
             };
             [0.0, 2.8, 5.6].into_iter().fold(model, |model, along| {
                 model
@@ -616,7 +741,8 @@ pub fn on_the_gun(gun: Gun, part: Part) -> Model {
                 Gun::Nailer => 2.4,
                 Gun::Longarm => 2.6,
                 Gun::Scattergun => 5.4,
-                Gun::Organ => 6.0,
+                Gun::Organ | Gun::Slag => 6.0,
+                Gun::Saw | Gun::Lance | Gun::Arc => 3.0,
             };
             let high = wide.min(3.6);
             model
@@ -641,8 +767,9 @@ pub fn on_the_gun(gun: Gun, part: Part) -> Model {
         Part::Spike => {
             // On the left, where the one who holds the gun sees it past the barrel.
             let aside = match gun {
-                Gun::Nailer | Gun::Longarm => -3.6,
-                Gun::Scattergun | Gun::Organ => -6.6,
+                Gun::Nailer | Gun::Longarm | Gun::Lance => -3.6,
+                Gun::Saw => -9.8,
+                _ => -6.6,
             };
             model
                 .cuboid(
@@ -672,7 +799,7 @@ pub fn on_the_gun(gun: Gun, part: Part) -> Model {
 /// Whether something that has been fitted goes along with the moving part.
 pub fn is_on_the_slide(gun: Gun, part: Part) -> bool {
     match part.place() {
-        0 => matches!(gun, Gun::Nailer | Gun::Organ),
+        0 => !matches!(gun, Gun::Scattergun | Gun::Longarm),
         _ => gun == Gun::Scattergun,
     }
 }

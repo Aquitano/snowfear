@@ -468,6 +468,8 @@ pub struct Stranger {
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
+    /// Seconds for which it still walks slower.
+    chilled: f32,
     health: f32,
     /// Whose blow or shot was the last one, if it was one of the players.
     pub struck_by: Option<usize>,
@@ -877,6 +879,11 @@ impl Stranger {
         }
     }
 
+    /// An ice lance has gone through it.
+    pub fn chill(&mut self) {
+        self.chilled = 4.0;
+    }
+
     pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool, by: Option<usize>) {
         let traits = self.breed.traits();
         self.struck_by = by;
@@ -1194,6 +1201,10 @@ pub fn hunt(
         let mut traits = other.breed.traits();
         if is_the_first {
             traits.winds = FIRST_WARNS;
+        }
+        if other.chilled > 0.0 {
+            other.chilled -= dt;
+            traits.speed *= if other.is_boss() { 0.75 } else { 0.5 };
         }
         let side = ground.side(other.aboard);
         // While a train brakes or pulls up, what is outside is not where the maps say.
@@ -1935,6 +1946,7 @@ pub fn pose_strangers(
         let color = match other.mood {
             _ if other.flinch > 0.0 => STRUCK,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
+            _ if other.chilled > 0.0 => Color::srgb(0.6, 0.95, 1.5),
             _ => Color::WHITE,
         };
         if let Some(who) = other.breed.creature() {

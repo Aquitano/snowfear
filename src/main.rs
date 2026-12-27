@@ -68,6 +68,7 @@ mod things;
 mod throat;
 mod traces;
 mod train;
+mod trophies;
 mod tryout;
 mod turns;
 mod update;
@@ -264,6 +265,7 @@ fn rules(app: &mut App) {
         .init_resource::<view::Focus>()
         .init_resource::<view::Outlook>()
         .insert_resource(volume::Volume::load())
+        .insert_resource(trophies::Trophies::load())
         .add_message::<effects::Say>()
         .add_message::<effects::Gain>()
         .add_message::<feed::Finished>()
@@ -297,7 +299,14 @@ fn rules(app: &mut App) {
         .add_systems(OnEnter(Screen::Over), remember)
         .add_systems(
             Update,
-            (party::keep_in_touch, controls::read_hands, steps::run_steps).chain(),
+            (
+                party::keep_in_touch,
+                trophies::show_off,
+                controls::read_hands,
+                steps::run_steps,
+                trophies::watch,
+            )
+                .chain(),
         );
     lay_out_steps(app);
     if tryout::IS_IN {
@@ -413,6 +422,7 @@ fn lay_out_steps(app: &mut App) {
                     spots::swing_the_bell,
                     arms::keep_watch,
                     arms::fly_bullets,
+                    arms::burn_slag,
                     (visitors::come, visitors::tread).chain(),
                     stops::boss_rules,
                     (

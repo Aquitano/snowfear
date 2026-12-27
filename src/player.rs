@@ -20,6 +20,7 @@ use crate::{
     learn::{Perk, Recipe},
     menu::Menu,
     mouse::Aim,
+    party::Party,
     rival::leap_from,
     run::{Ending, Run, Toll},
     sound::{By, Cue, by},
@@ -539,6 +540,7 @@ impl Player {
 pub fn pose_player(
     time: Res<Time>,
     run: Res<Run>,
+    party: Res<Party>,
     ground: Res<Ground>,
     player: Single<(
         &Player,
@@ -580,6 +582,11 @@ pub fn pose_player(
         color.with_alpha(0.7)
     } else {
         color
+    };
+    // What they wear changes nothing but this.
+    let color = match party.wear(player.who) {
+        Some(wear) => wear.over(color),
+        None => color,
     };
     let held = run.me.gun();
     let load = run.me.bag.len() as f32 / run.bag_size() as f32;

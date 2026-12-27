@@ -99,6 +99,12 @@ pub enum Note {
         step: u32,
         sum: u64,
     },
+    /// What the one on this seat wears. Nothing but the picture depends on it.
+    Wears {
+        session: u8,
+        seat: usize,
+        wear: u8,
+    },
     Bye,
 }
 
@@ -109,7 +115,8 @@ impl Note {
             Note::Start(Start { session, .. })
             | Note::Keys { session, .. }
             | Note::Left { session, .. }
-            | Note::Sum { session, .. } => Some(session),
+            | Note::Sum { session, .. }
+            | Note::Wears { session, .. } => Some(session),
             _ => None,
         }
     }
