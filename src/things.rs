@@ -1,11 +1,15 @@
 //! Things that stand in the land without being part of the game, alone or put together from pieces.
 
+use std::ops::Range;
+
 use bevy::prelude::*;
 
 use crate::{
     art::{
         BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, CONTAINER_HALF, Look, PORTAL_LEG, Part,
         TUNNEL_HALF, TUNNEL_PIECE,
+        institute::{LAMP, Piece},
+        lit_storeys, skyscraper_size,
     },
     iso::{Layer, Pos},
     view::Glow,
@@ -54,6 +58,18 @@ pub fn container(paint: u8, x: f32, y: f32) -> [Thing; 2] {
     [(false, -half), (true, half)].map(|(front, from_middle)| {
         Thing::new(Look::Container { paint, front }, x, y + from_middle)
     })
+}
+
+/// Wire around something that belongs to the institute, with a lamp that still warns of it.
+pub fn warning_fence(x: f32, y: f32) -> Thing {
+    let lamp = Glow::new(Vec3::new(1.0, 0.2, 0.12), 54.0, 0.6)
+        .flickers(0.5)
+        .lifted(8.0)
+        .halo(20.0, 0.6, LAMP);
+    Thing {
+        glow: Some(lamp),
+        ..Thing::new(Look::Institute(Piece::Fence), x, y)
+    }
 }
 
 fn crossing(look: fn(Part) -> Look, leg: f32, y: f32) -> [Thing; 3] {
@@ -132,6 +148,37 @@ pub fn lit_window(block: Vec2, bay: i32, storey: i32) -> Thing {
         glow: Some(lonely_light(6.0)),
         ..Thing::on(block, Look::LitWindow, place)
     }
+}
+
+/// Seen from above, nothing of a tower that stands this far on the near side covers the train.
+const CLEAR_OF_THE_TRAIN: f32 = 5.7;
+
+/// A tower with light in the first windows that lie between these heights.
+fn tower(kind: u8, at: Vec2, lit: Range<f32>, lights: usize) -> impl Iterator<Item = Thing> {
+    let windows = lit_storeys(kind).filter(move |window| lit.contains(&window.z));
+    let shine = move |window: Vec3| {
+        let tile = at + window.truncate() / 16.0;
+        Thing {
+            glow: Some(lonely_light(0.0)),
+            ..Thing::on(at, Look::Dot, Pos::at(tile, window.z))
+        }
+    };
+    [Thing::new(Look::Skyscraper(kind), at.x, at.y)]
+        .into_iter()
+        .chain(windows.take(lights).map(shine))
+}
+
+/// A tower behind the houses on the far side. One only sees its lowest storeys.
+pub fn far_tower(kind: u8, y: f32) -> impl Iterator<Item = Thing> {
+    let (half, _) = skyscraper_size(kind);
+    tower(kind, Vec2::new(-7.4 - half.x, y), 20.0..110.0, 2)
+}
+
+/// A tower on the near side, so far in front that only its roof comes up from below.
+pub fn near_tower(kind: u8, y: f32) -> impl Iterator<Item = Thing> {
+    let (half, height) = skyscraper_size(kind);
+    let x = CLEAR_OF_THE_TRAIN + (half.x + half.y) / 2.0 + height / 16.0;
+    tower(kind, Vec2::new(x, y), height - 70.0..height, 1)
 }
 
 /// A light far off that nobody tends.

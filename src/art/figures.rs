@@ -89,22 +89,37 @@ pub enum Tool {
 }
 
 impl Tool {
-    const ALL: [Tool; 5] = [
+    const ALL: [Tool; 9] = [
         Tool::Bar,
         Tool::Gun(Gun::Nailer),
         Tool::Gun(Gun::Scattergun),
         Tool::Gun(Gun::Longarm),
         Tool::Gun(Gun::Organ),
+        Tool::Gun(Gun::Slag),
+        Tool::Gun(Gun::Saw),
+        Tool::Gun(Gun::Lance),
+        Tool::Gun(Gun::Arc),
     ];
 
-    /// Its name in the notes.
+    /// Its name in the notes. What bosses leave behind is held like something that has been drawn.
     fn name(self) -> &'static str {
         match self {
             Tool::Bar => "pry_bar",
             Tool::Gun(Gun::Nailer) => "nail_gun",
-            Tool::Gun(Gun::Scattergun) => "sawn_off",
-            Tool::Gun(Gun::Longarm) => "rifle",
-            Tool::Gun(Gun::Organ) => "organ_gun",
+            Tool::Gun(Gun::Scattergun | Gun::Saw) => "sawn_off",
+            Tool::Gun(Gun::Longarm | Gun::Lance) => "rifle",
+            Tool::Gun(Gun::Organ | Gun::Slag | Gun::Arc) => "organ_gun",
+        }
+    }
+
+    /// The light parts of its picture take on this much of red, green and blue.
+    fn tint(self) -> Option<[f32; 3]> {
+        match self {
+            Tool::Gun(Gun::Slag) => Some([1.5, 0.75, 0.45]),
+            Tool::Gun(Gun::Saw) => Some([1.35, 1.2, 0.7]),
+            Tool::Gun(Gun::Lance) => Some([0.7, 1.25, 1.5]),
+            Tool::Gun(Gun::Arc) => Some([0.75, 0.85, 1.6]),
+            _ => None,
         }
     }
 }
@@ -162,7 +177,7 @@ impl Pose {
     pub fn with(gun: Gun) -> Self {
         match gun {
             Gun::Nailer => Pose::Pistol,
-            Gun::Scattergun | Gun::Longarm | Gun::Organ => Pose::LongGun,
+            _ => Pose::LongGun,
         }
     }
 }
@@ -516,7 +531,14 @@ pub fn weapons(skin: Skin) -> Vec<Carried> {
             };
             let at = UVec2::new(held.column, row as u32);
             let cell = hold.weapons.cell;
-            let (image, origin) = cut(&sheet, cell, at, mirrored, origin, Stands::Upright);
+            let (mut image, origin) = cut(&sheet, cell, at, mirrored, origin, Stands::Upright);
+            if let (Some(tint), Some(pixels)) = (tool.tint(), &mut image.data) {
+                for pixel in pixels.as_chunks_mut::<4>().0 {
+                    for (part, by) in pixel.iter_mut().zip(tint) {
+                        *part = (f32::from(*part) * by).min(255.0) as u8;
+                    }
+                }
+            }
             drawn.push(Carried {
                 tool,
                 pose,

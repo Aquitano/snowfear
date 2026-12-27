@@ -20,6 +20,8 @@ use crate::{
     learn::{Perk, Recipe},
     menu::Menu,
     mouse::Aim,
+    natives::Harm,
+    party::Party,
     rival::leap_from,
     run::{Ending, Run, Toll},
     sound::{By, Cue, by},
@@ -271,7 +273,8 @@ pub fn walk(
             for (mut other, at) in &mut strangers {
                 let is_met = at.tile.distance(pos.tile) < 0.8 && ground.is_clear(pos.tile, at.tile);
                 if other.can_be_hurt() && is_met {
-                    other.hurt(run.blow() * 0.35, way * 3.0, false, Some(run.turn()));
+                    let damage = other.takes(Harm::Bar, run.blow() * 0.35);
+                    other.hurt(damage, way * 3.0, false, Some(run.turn()));
                 }
             }
         }
@@ -539,6 +542,7 @@ impl Player {
 pub fn pose_player(
     time: Res<Time>,
     run: Res<Run>,
+    party: Res<Party>,
     ground: Res<Ground>,
     player: Single<(
         &Player,
@@ -580,6 +584,11 @@ pub fn pose_player(
         color.with_alpha(0.7)
     } else {
         color
+    };
+    // What they wear changes nothing but this.
+    let color = match party.wear(player.who) {
+        Some(wear) => wear.over(color),
+        None => color,
     };
     let held = run.me.gun();
     let load = run.me.bag.len() as f32 / run.bag_size() as f32;

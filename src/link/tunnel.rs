@@ -406,6 +406,7 @@ fn length(kind: u8) -> Result<usize> {
         6 => 3 + Deeds::LENGTH,
         7 => 4,
         8 => 13,
+        10 => 3,
         _ => bail!("not a note"),
     })
 }
@@ -456,6 +457,11 @@ fn encode(note: Note) -> Vec<u8> {
             bytes
         }
         Note::Bye => vec![9],
+        Note::Wears {
+            session,
+            seat,
+            wear,
+        } => vec![10, session, small(seat), wear],
     }
 }
 
@@ -528,6 +534,14 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
             }
         }
         9 => Note::Bye,
+        10 => {
+            let [session, who, wear] = take(bytes)?;
+            Note::Wears {
+                session,
+                seat: seat(who)?,
+                wear,
+            }
+        }
         _ => bail!("not a note"),
     })
 }
@@ -585,6 +599,11 @@ mod tests {
                 step: 900_000,
                 sum: 1,
             },
+            Note::Wears {
+                session: 9,
+                seat: 2,
+                wear: 8,
+            },
             Note::Bye,
         ];
         for note in notes {
@@ -605,7 +624,7 @@ mod tests {
                 assert!(seat < SEATS);
             }
         }
-        assert!(length(10).is_err() && decode(4, &[99]).is_err());
+        assert!(length(11).is_err() && decode(4, &[99]).is_err());
         assert!(decode(6, &[0, 4, 0]).is_err() && decode(5, &[1]).is_err());
     }
 

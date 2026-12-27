@@ -21,7 +21,7 @@ use crate::{
     party::Party,
     player::Player,
     run::{Ending, Journey, Run, SEATS, Screen, Socket},
-    stops::{AtStop, Stop},
+    stops::{AtStop, BossKind, Stop, boss_kind},
     strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
     train::car_start,
     upgrades::Upgrade,
@@ -41,6 +41,8 @@ pub enum Try {
     Upgrade(Upgrade),
     Lesson,
     Stop(Stop),
+    /// Counts one more boss as beaten in this round, that of this land first.
+    Beaten,
     Further,
     Fight,
     Visitors,
@@ -65,6 +67,7 @@ impl Try {
     pub fn label(self) -> &'static str {
         match self {
             Try::Page(MenuKind::TryStop) => "Go to a stop",
+            Try::Page(MenuKind::TryNewStop) => "City, ice and institute",
             Try::Page(MenuKind::TryEvent) => "Make something happen",
             Try::Page(_) => "Try things",
             Try::Supplies => "Fill everything up",
@@ -76,6 +79,7 @@ impl Try {
             Try::Upgrade(Upgrade::Shelves) => "More shelves",
             Try::Lesson => "Learn something",
             Try::Stop(stop) => stop.name(),
+            Try::Beaten => "One more boss is beaten",
             Try::Further => "Five stops further on",
             Try::Fight => "Somebody to fight",
             Try::Visitors => "I stay too long",
@@ -170,8 +174,12 @@ pub fn take_key(
     mut menu: ResMut<Menu>,
     mut left_at: Local<Option<(MenuKind, usize)>>,
 ) {
-    let is_try =
-        |kind: MenuKind| matches!(kind, MenuKind::Try | MenuKind::TryStop | MenuKind::TryEvent);
+    let is_try = |kind: MenuKind| {
+        matches!(
+            kind,
+            MenuKind::Try | MenuKind::TryStop | MenuKind::TryNewStop | MenuKind::TryEvent
+        )
+    };
     if let Some(kind) = menu.kind.filter(|kind| is_try(*kind)) {
         *left_at = Some((kind, menu.cursor));
     }
@@ -243,6 +251,25 @@ pub fn try_out(
         run.tries.is_used = true;
         match *wanted {
             Try::Page(_) | Try::Scatter => {}
+            Try::Beaten => {
+                // The one of this land first.
+                let left = BossKind::ALL.into_iter();
+                let mut left: Vec<_> = left
+                    .filter(|kind| !run.bosses_beaten.contains(kind))
+                    .collect();
+                let is_here = |kind: &BossKind| {
+                    let there = Stop::ALL
+                        .into_iter()
+                        .find(|it| boss_kind(*it) == Some(*kind));
+                    there.is_some_and(|stop| !run.leaves_the_land(stop))
+                };
+                left.sort_by_key(|kind| !is_here(kind));
+                if let Some(kind) = left.first() {
+                    run.bosses_beaten.push(*kind);
+                    run.deal_forks();
+                    say.write(Say::new(format!("Beaten: {}.", kind.title())));
+                }
+            }
             Try::Drop => {
                 let mut others = run.taken().skip(1);
                 let next =
@@ -263,6 +290,9 @@ pub fn try_out(
             }
             Try::Unhurt => run.tries.is_unhurt = !run.tries.is_unhurt,
             Try::Arms => {
+                for gun in [Recipe::Slag, Recipe::Saw, Recipe::Lance, Recipe::Arc] {
+                    run.get_made(gun);
+                }
                 for recipe in [
                     Recipe::Nailer,
                     Recipe::Scattergun,

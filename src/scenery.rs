@@ -6,8 +6,8 @@ use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 
 use crate::{
     art::{
-        Art, GROUND_CHUNK, Look, MAIN_LENGTH, MAST_SPACING, MainPart, TRACK_EDGE, TREES,
-        WIRE_PIECES, raster::noise,
+        Art, Frozen, GROUND_CHUNK, Look, MAIN_LENGTH, MAST_SPACING, MainPart, SKYSCRAPERS,
+        STREET_HOUSES, TRACK_EDGE, TREES, WIRE_PIECES, institute::Piece, raster::noise,
     },
     effects::Particle,
     fire::Notch,
@@ -18,7 +18,8 @@ use crate::{
     run::{Journey, Run},
     stops::{Land, Plot},
     things::{
-        Thing, coal_bridge, container, lit_window, lonely_light, numbered_block, portal, tunnel,
+        Thing, coal_bridge, container, far_tower, lit_window, lonely_light, near_tower,
+        numbered_block, portal, tunnel, warning_fence,
     },
     upgrades::Upgrade,
     view::{Focus, Glow},
@@ -88,6 +89,22 @@ enum Scene {
     Stakes,
     Mirror,
     Tower,
+    /// Shops wall to wall, with towers behind the gaps.
+    ShoppingStreet,
+    /// Nothing but towers.
+    Skyline,
+    Tramway,
+    /// Lights that nobody waits for, and what did not get across.
+    Junction,
+    /// Floes that the ice has pushed up.
+    Ridges,
+    Spires,
+    Arches,
+    /// The mast of a ship, and nothing of the ship.
+    FrozenMast,
+    Domes,
+    Dishes,
+    Helipad,
 }
 
 impl Land {
@@ -103,6 +120,20 @@ impl Land {
                 Scene::Pylons,
                 Scene::DeadTrain,
             ],
+            Land::City => &[
+                Scene::ShoppingStreet,
+                Scene::Skyline,
+                Scene::Tramway,
+                Scene::Junction,
+                Scene::Estate,
+            ],
+            Land::Ice => &[
+                Scene::Ridges,
+                Scene::Spires,
+                Scene::Arches,
+                Scene::FrozenMast,
+            ],
+            Land::Institute => &[Scene::Domes, Scene::Dishes, Scene::Helipad],
             Land::Waste => &[
                 Scene::Checkpoint,
                 Scene::Estate,
@@ -119,6 +150,10 @@ impl Land {
         match self {
             Land::Woods => 14.0..26.0,
             Land::Works => 22.0..42.0,
+            // A gap between two houses, and no more.
+            Land::City => 12.0..18.0,
+            Land::Ice => 16.0..28.0,
+            Land::Institute => 16.0..30.0,
             Land::Waste => 40.0..64.0,
         }
     }
@@ -161,6 +196,24 @@ impl Scene {
                             things.put(Look::Tank, between(rng, -9.5..-6.5), 17.0);
                         }
                     }
+                    Land::City => {
+                        things.put(Look::StreetLamp, -7.0, 3.0);
+                        match rng.bool() {
+                            true => things.0.extend(far_tower(rng.u8(0..SKYSCRAPERS), 8.0)),
+                            false => things.put(Look::MissingBlock, -10.4, 7.0),
+                        }
+                    }
+                    Land::Ice => {
+                        for y in [3.0, 10.0] {
+                            let look = Look::Frozen(Frozen::Dune { large: true });
+                            things.put(look, between(rng, -11.0..-6.5), y);
+                        }
+                    }
+                    Land::Institute => {
+                        let y = between(rng, 1.0..2.5);
+                        things.0.push(warning_fence(-5.0, y));
+                        things.put(Look::Institute(Piece::SmallDish), -8.5, y);
+                    }
                     Land::Waste => {
                         let x = between(rng, -10.0..-6.0);
                         things.put(Look::Drift { large: true }, x, 30.0);
@@ -168,7 +221,7 @@ impl Scene {
                 }
                 match rng.u8(0..10) {
                     0..3 => things.0.extend(traces(rng, 7.0)),
-                    3..5 => things.0.extend(out_of_place(rng, 7.0)),
+                    3..5 if land != Land::Ice => things.0.extend(out_of_place(rng, 7.0)),
                     _ => {}
                 }
                 length
@@ -338,30 +391,160 @@ impl Scene {
                 things.row(Look::PerimeterWall, -5.4, [4.0, 12.0, 20.0]);
                 26.0
             }
+            Scene::ShoppingStreet => {
+                let (houses, apart) = (6, 7.8);
+                let gap = rng.u8(1..houses - 1);
+                for index in 0..houses {
+                    let y = 4.0 + f32::from(index) * apart;
+                    if index == gap {
+                        things.0.extend(far_tower(rng.u8(0..SKYSCRAPERS), y));
+                    } else {
+                        things.put(Look::StreetHouse(rng.u8(0..STREET_HOUSES)), -8.9, y);
+                    }
+                    if index % 2 == 0 {
+                        things.put(Look::StreetLamp, -7.0, y + 3.9);
+                    }
+                }
+                things.put(Look::Bus, -5.4, 4.0 + f32::from(gap) * apart + 5.0);
+                f32::from(houses) * apart
+            }
+            Scene::Skyline => {
+                let mut kinds = [0, 1, 2, 3];
+                rng.shuffle(&mut kinds);
+                for (index, kind) in kinds.into_iter().enumerate() {
+                    let y = 5.0 + index as f32 * 9.5;
+                    things.0.extend(far_tower(kind, y));
+                    things.put(Look::StreetLamp, -7.0, y + 4.6);
+                }
+                things.put(Look::Barriers, -5.2, between(rng, 6.0..30.0));
+                39.0
+            }
+            Scene::Tramway => {
+                let first = rng.u8(0..SKYSCRAPERS);
+                things.0.extend(far_tower(first, 8.0));
+                things.put(Look::StreetHouse(1), -8.9, 17.0);
+                things.0.extend(far_tower((first + 1) % SKYSCRAPERS, 28.0));
+                // One of them ran into the other.
+                things.row(Look::Tram, -5.3, [7.0, 15.8]);
+                things.put(Look::Bench, -6.8, 24.0);
+                things.row(Look::StreetLamp, -7.0, [2.0, 22.0, 34.0]);
+                36.0
+            }
+            Scene::Junction => {
+                things.put(Look::StreetHouse(0), -8.9, 4.5);
+                things.put(Look::StreetHouse(1), -8.9, 28.0);
+                things.row(Look::TrafficLight, -6.8, [9.4, 22.6]);
+                things.row(Look::TrafficLight, 8.6, [9.4, 22.6]);
+                things.put(Look::Bus, -6.2, 15.4);
+                things.put(Look::Vehicle, -4.8, 20.0);
+                things.put(Look::Barriers, -8.8, 12.0);
+                things.0.extend(far_tower(rng.u8(0..SKYSCRAPERS), 38.0));
+                44.0
+            }
+            Scene::Ridges => {
+                for index in 0..5_u8 {
+                    let y = 5.0 + f32::from(index) * 8.6;
+                    let x = between(rng, -8.4..-5.8);
+                    things.put(Look::Frozen(Frozen::Ridge(index % 2)), x, y);
+                    if index % 2 == 0 {
+                        things.put(Look::Frozen(Frozen::Ridge(1)), -13.0, y + 3.0);
+                    }
+                }
+                things.put(Look::Frozen(Frozen::Ridge(0)), 13.0, 22.0);
+                46.0
+            }
+            Scene::Spires => {
+                for index in 0..8 {
+                    let y = 3.0 + index as f32 * 4.6;
+                    let x = between(rng, -12.5..-4.6);
+                    things.put(Look::Frozen(Frozen::Spire(rng.u8(0..4))), x, y);
+                }
+                things.put(Look::Frozen(Frozen::Spire(3)), 11.0, 12.0);
+                things.put(Look::Frozen(Frozen::Spire(1)), 14.0, 30.0);
+                40.0
+            }
+            Scene::Arches => {
+                things.put(Look::Frozen(Frozen::Arch), -6.6, 7.0);
+                things.put(Look::Frozen(Frozen::Dune { large: true }), -11.0, 13.0);
+                things.put(Look::Frozen(Frozen::Arch), -9.8, 22.0);
+                things.put(Look::Frozen(Frozen::Spire(3)), -5.0, 15.5);
+                things.put(Look::Frozen(Frozen::Block), -4.6, 28.0);
+                31.0
+            }
+            Scene::FrozenMast => {
+                things.put(Look::Frozen(Frozen::Mast), -7.4, 10.0);
+                things.put(Look::Frozen(Frozen::Dune { large: true }), -11.0, 4.0);
+                things.put(Look::Frozen(Frozen::Ridge(1)), -9.0, 19.0);
+                things.put(Look::Frozen(Frozen::Dune { large: false }), -4.8, 14.5);
+                25.0
+            }
+            Scene::Domes => {
+                things.row(Look::Institute(Piece::Dome), -10.0, [8.0, 22.0]);
+                let gap = rng.u8(1..7);
+                let posts = (0..8).filter(|post| *post != gap);
+                let fence = |post| warning_fence(-5.4, 2.0 + f32::from(post) * 4.0);
+                things.0.extend(posts.map(fence));
+                things.put(Look::Institute(Piece::SmallDish), 11.0, 15.0);
+                32.0
+            }
+            Scene::Dishes => {
+                things.row(Look::Institute(Piece::Dish), -9.4, [6.0, 19.0, 32.0]);
+                let trench = Look::Institute(Piece::Trench);
+                things.row(trench, -4.6, [4.0, 12.0, 20.0, 28.0]);
+                things.row(Look::Institute(Piece::SmallDish), 11.5, [8.0, 26.0]);
+                38.0
+            }
+            Scene::Helipad => {
+                things.put(Look::Institute(Piece::Helipad), -9.4, 9.0);
+                things
+                    .0
+                    .extend([2.0, 16.0, 20.0].map(|y| warning_fence(-4.8, y)));
+                things.put(Look::Institute(Piece::Trench), 10.5, 9.0);
+                things.put(Look::Institute(Piece::SmallDish), -8.4, 20.0);
+                26.0
+            }
+        };
+        let drift = |large: bool| match land {
+            Land::Ice => Look::Frozen(Frozen::Dune { large }),
+            _ => Look::Drift { large },
         };
         // One larger thing near the camera at most, and drifts at a distance from it.
         let landmark = rng.f32() * length;
         let x = between(rng, 10.0..15.0);
         match (land, rng.u8(0..8)) {
             (Land::Works, 0) => things.0.extend(container(rng.u8(0..3), x, landmark)),
-            (Land::Works, 1) => things.put(Look::Barriers, x, landmark),
+            (Land::Works, 1) | (Land::City, 0) => things.put(Look::Barriers, x, landmark),
+            (Land::City, 1) => things.put(Look::Bus, 10.6, landmark),
             (Land::Works, 2) | (Land::Waste, 0) => things.put(Look::Rubble, x, landmark),
+            (Land::Ice, 0..3) => {
+                things.put(Look::Frozen(Frozen::Spire(3)), x, landmark);
+            }
             (Land::Woods, 0) => things.put(Look::Tree(3), x, landmark),
             (Land::Woods, 1) | (Land::Waste, 1) => {
                 things.put(Look::Boulder, x, landmark);
             }
             _ => {}
         }
+        if land == Land::City {
+            // The street goes on towards the viewer, and so do the towers.
+            let first = rng.u8(0..SKYSCRAPERS);
+            for index in 0..(length / 12.0) as u8 {
+                let y = f32::from(index) * 12.0 + between(rng, 3.0..8.0);
+                things
+                    .0
+                    .extend(near_tower((first + index) % SKYSCRAPERS, y));
+            }
+        }
         for index in 0..(length / 9.0) as u8 {
             let y = (index as f32 + rng.f32() * 0.4) * 9.0;
             if (y - landmark).abs() > 7.0 && self != Scene::Felled {
                 let large = rng.bool();
                 let x = between(rng, 9.5..17.0);
-                things.put(Look::Drift { large }, x, y);
+                things.put(drift(large), x, y);
             }
             if self == Scene::Plain && y > 22.0 {
                 let large = rng.bool();
-                things.put(Look::Drift { large }, between(rng, -13.0..-5.5), y);
+                things.put(drift(large), between(rng, -13.0..-5.5), y);
             }
         }
         (things.0, length.round())

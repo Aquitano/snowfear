@@ -2,13 +2,16 @@ pub mod arsenal;
 pub mod bodies;
 mod boiler;
 mod cars;
+mod city;
 pub mod creatures;
 mod district;
 pub mod figures;
 pub mod grips;
 mod halts;
 mod hull;
+mod ice;
 pub mod icons;
+pub mod institute;
 mod leftovers;
 pub mod models;
 pub mod palette;
@@ -39,12 +42,16 @@ use crate::{
     upgrades::{LEVELS, Upgrade},
     wardrobe::Skin,
 };
+pub use city::{
+    BUS_HALF, SKYSCRAPERS, STREET_HOUSES, TRAM_HALF, lit_storeys, size_of as skyscraper_size,
+};
 use creatures::{Creature, Guise};
 pub use district::{
     BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, MAIN_LENGTH, MainPart, PORTAL_LEG, Part,
 };
 use figures::{Half, Legs, Pose, Sheet, Tool};
 pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
+pub use ice::{FISSURES, Frozen};
 use icons::Icon;
 use models::*;
 use palette::*;
@@ -133,6 +140,15 @@ pub enum Look {
         open: bool,
     },
     MissingBlock,
+    /// One of the towers of the city.
+    Skyscraper(u8),
+    /// Shops with flats on top of them.
+    StreetHouse(u8),
+    /// Bends over a road and is out.
+    StreetLamp,
+    TrafficLight,
+    Tram,
+    Bus,
     LitWindow,
     Digit(u8),
     CoolingTower,
@@ -145,6 +161,7 @@ pub enum Look {
     Barriers,
     GuardBox,
     Marker,
+    Institute(institute::Piece),
     Pillar,
     /// A rail of the given length in tiles.
     HookRail(u8),
@@ -174,6 +191,10 @@ pub enum Look {
     /// Lines in the ice under somebody, 0 to 2, and then the water.
     IceCrack(u8),
     IceHole,
+    /// The snow splits above something that swims under it.
+    Fissure(u8),
+    /// What stands in the ice desert.
+    Frozen(Frozen),
     Seat,
     BellTower,
     PlantBed {
@@ -408,6 +429,10 @@ pub enum Ruin {
     /// Rock behind timber.
     Gallery,
     Station,
+    /// Large panes with a sign over them, or what is left of both.
+    Shop,
+    /// White panels with a stripe.
+    Institute,
 }
 
 /// Heights stay below 190, so a lower alpha is a hole in the picture.
@@ -476,6 +501,7 @@ impl Art {
             .chain(seeded)
             .chain((0..3).map(Look::IceCrack))
             .chain([Look::IceHole])
+            .chain((0..FISSURES).map(Look::Fissure))
             .chain(Gun::ALL.map(Look::Gun))
             .chain(
                 icons::cut_all()
@@ -647,6 +673,10 @@ fn all_models() -> Vec<(Look, Model)> {
             district::housing_block(true),
         ),
         (Look::MissingBlock, district::missing_block()),
+        (Look::StreetLamp, city::street_lamp()),
+        (Look::TrafficLight, city::traffic_light()),
+        (Look::Tram, city::tram()),
+        (Look::Bus, city::bus()),
         (Look::LitWindow, district::lit_window()),
         (Look::CoolingTower, district::cooling_tower()),
         (Look::Chimney, district::chimney()),
@@ -785,6 +815,10 @@ fn all_models() -> Vec<(Look, Model)> {
     for tiles in stops::GLASS_ROOFS.map(|(_, [first, last])| (last - first + 1) as u8) {
         models.push((Look::GlassRoof(tiles), halts::glass_roof(tiles)));
     }
+    models.extend((0..SKYSCRAPERS).map(|kind| (Look::Skyscraper(kind), city::skyscraper(kind))));
+    models
+        .extend((0..STREET_HOUSES).map(|kind| (Look::StreetHouse(kind), city::street_house(kind))));
+    models.extend(Frozen::ALL.map(|piece| (Look::Frozen(piece), piece.model())));
     models.extend((0..TREES).map(|seed| (Look::Tree(seed), wilds::tree(seed))));
     for paint in 0..3 {
         for front in [false, true] {
@@ -808,6 +842,7 @@ fn all_models() -> Vec<(Look, Model)> {
     models.extend((0..BANKS).flat_map(|kind| {
         [false, true].map(|along_x| (Look::Bank { along_x, kind }, wilds::bank(along_x, kind)))
     }));
+    models.extend(institute::Piece::ALL.map(|piece| (Look::Institute(piece), piece.model())));
     models.extend((0..10).map(|digit| (Look::Digit(digit), district::digit(digit))));
     models.extend(stops::HOOK_RAILS.map(|tiles| (Look::HookRail(tiles), halts::hook_rail(tiles))));
     models.extend([
@@ -1064,6 +1099,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         .chain([Look::Track, Look::Platform, Look::IceHole])
         .chain(Stop::ALL.map(Look::StopGround))
         .chain((0..3).map(Look::IceCrack))
+        .chain((0..FISSURES).map(Look::Fissure))
         .chain(crate::station::ROOF.map(Look::RoofPiece));
     for look in flat {
         if let Some(picture) = paint_flat(Seen::Slanted, look) {
@@ -1177,12 +1213,13 @@ fn paint_flat(seen: Seen, look: Look) -> Option<(Image, Vec2)> {
         Look::RoofPiece(piece) => crate::station::paint_roof(seen, piece),
         Look::IceCrack(stage) => spots::ice_crack(seen, stage),
         Look::IceHole => spots::ice_hole(seen),
+        Look::Fissure(kind) => ice::fissure(seen, kind),
         _ => return None,
     })
 }
 
 fn snowfields() -> impl Iterator<Item = Look> {
-    [Land::Woods, Land::Works, Land::Waste]
+    Land::ALL
         .into_iter()
         .flat_map(|land| (0..SNOWFIELDS).map(move |kind| Look::Snowfield(land, kind)))
 }
@@ -1217,6 +1254,10 @@ fn trace_of(land: Land, x: f32, y: f32, level: f32) -> Option<u32> {
             let soot = (patch - 0.3) * 1.7 * share;
             (soot > 0.12).then(|| dirty(&SOOT, level - 0.1, soot + (grit - 0.5) * 0.25))
         }
+        Land::City => road(x, y, patch, grit, from_edge),
+        // Another kind of white altogether, up to the edge.
+        Land::Ice => Some(ice::field(x, y, level, false)),
+        Land::Institute => institute::trace(x, y, level, share, patch),
         // The wind has combed it.
         Land::Waste => {
             let bend = patches(64.0, 64.0, 16, x, y) * 40.0;
@@ -1231,8 +1272,55 @@ fn trace_of(land: Land, x: f32, y: f32, level: f32) -> Option<u32> {
     }
 }
 
+/// The street beside the line, as far as the snow has left it: kerbs, two rails and what is left of the
+/// paint. The snow covers all of it before the chunk ends across the street, and thinly along it.
+fn road(x: f32, y: f32, patch: f32, grit: f32, from_edge: f32) -> Option<u32> {
+    const KERBS: [f32; 2] = [134.0, 240.0];
+    let side = GROUND_CHUNK * 16.0;
+    let to_the_next = y.min(side - y);
+    // Where the next chunk begins the snow is thicker, because it may lie in another land.
+    let cover = patch + (1.0 - (to_the_next / 20.0).min(1.0)) * 0.45;
+    if !(KERBS[0]..KERBS[1]).contains(&x) || from_edge < 3.0 {
+        return None;
+    }
+    let from_kerb = (x - KERBS[0]).min(KERBS[1] - x);
+    if from_kerb < 4.0 {
+        let joint = y.rem_euclid(16.0) < 1.0;
+        return (cover < 0.72).then(|| tone(&STONE, if joint { 1.0 } else { 3.0 } + grit * 0.5));
+    }
+    // One goes over the rails with a plough for longer than over anything else.
+    let rail = [158.0, 182.0]
+        .iter()
+        .map(|at| (x - at).abs())
+        .fold(f32::MAX, f32::min);
+    if rail < 3.5 && cover < 0.86 {
+        return Some(match rail {
+            ..1.2 => tone(&PALE, 2.9 + grit * 0.5),
+            ..2.2 => tone(&RUST, 1.0 + grit),
+            _ => tone(&COAL, 1.0 + grit),
+        });
+    }
+    if cover > 0.6 {
+        return None;
+    }
+    let is_worn = noise((x / 3.0) as i32, (y / 3.0) as i32) > 0.72;
+    let is_lane = (208.0..211.0).contains(&x) && y.rem_euclid(32.0) < 18.0;
+    // Somebody was meant to cross here.
+    let is_crossing = (96.0..124.0).contains(&y) && (x - 192.0).rem_euclid(9.0) < 5.0 && x > 192.0;
+    if (is_lane || is_crossing) && !is_worn {
+        return Some(tone(&PALE, 2.2 + grit * 0.6));
+    }
+    let thin = ((cover - 0.42) * 4.0).max(0.0);
+    Some(dirty(&COAL, 2.5 + grit * 0.8, 1.0 - thin))
+}
+
 /// Open ground. Kind 1 has a sheet of ice in it, kind 2 an old turning place.
 fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
+    // Nothing interrupts a street, and what shows between the houses is not earth.
+    let (kind, bare) = match land {
+        Land::City => (0, &STONE),
+        _ => (kind, &SOIL),
+    };
     let level = snow_level(x, y);
     let grit = noise(x as i32, y as i32) - 0.5;
     let dirt = patches(64.0, 32.0, 7, x, y) * 0.62
@@ -1241,6 +1329,10 @@ fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
     let from_middle = Vec2::new(x, y) - GROUND_CHUNK * 8.0;
     let ragged = (patches(32.0, 16.0, 10, x, y) - 0.5) * 60.0;
     let away = from_middle.length() + ragged;
+    if kind > 0 && land == Land::Ice {
+        // The wind has swept it bare.
+        return ice::field(x, y, level, true);
+    }
     if kind == 1 && away < 52.0 {
         let crack = (patches(64.0, 16.0, 12, x, y) - 0.5).abs() < 0.01;
         let shine = clouds((x - y) / 40.0, (x + y) / 9.0);
@@ -1265,7 +1357,7 @@ fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
         return trace;
     }
     if dirt > 0.64 {
-        return dirty(&SOIL, level - 0.3 + grit * 0.7, (dirt - 0.62) * 9.0);
+        return dirty(bare, level - 0.3 + grit * 0.7, (dirt - 0.62) * 9.0);
     }
     dirty(&SOOT, level, (dirt - 0.46) * 4.0 + grit * 0.15)
 }

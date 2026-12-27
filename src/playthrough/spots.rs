@@ -1,7 +1,12 @@
 //! What only single stops have, played at that stop.
 
 use super::*;
-use crate::{flare::Shunned, spots::SoundHunter, stops::MAP_CORNER, train::FOUND};
+use crate::{
+    flare::Shunned,
+    spots::SoundHunter,
+    stops::{BossKind, MAP_CORNER},
+    train::FOUND,
+};
 
 impl Game {
     fn at_a_new_stop(stop: Stop) -> Self {
@@ -356,12 +361,14 @@ fn a_listening_sound_hunter_still_joins_those_who_go_for_the_train() {
 #[test]
 fn passengers_sleep_until_somebody_makes_noise() {
     let mut game = Game::at_a_new_stop(Stop::Express);
-    // A shooter can get into range during the quiet walk and wake the passengers first.
+    // A shooter or a drifter can get into range during the quiet walk and wake the passengers first.
     let world = game.0.world_mut();
     let shooters: Vec<_> = world
         .query::<(Entity, &Stranger)>()
         .iter(world)
-        .filter_map(|(entity, other)| (other.breed == Breed::Shooter).then_some(entity))
+        .filter_map(|(entity, other)| {
+            matches!(other.breed, Breed::Shooter | Breed::Drifter).then_some(entity)
+        })
         .collect();
     for shooter in shooters {
         world.despawn(shooter);
@@ -602,14 +609,14 @@ fn a_fire_basket_takes_a_coal_and_warms_whoever_stands_there() {
 }
 
 #[test]
-fn the_boss_of_a_branch_says_what_it_wants_at_the_stop_and_a_gust_opens_its_armour() {
+fn the_boss_of_a_branch_says_what_it_wants_and_a_gust_opens_its_guard() {
     let mut game = Game::at_a_new_stop(Stop::Observatory);
     let says = |game: &Game, wanted: &str| {
         let says = game.0.world().resource::<Messages<Say>>();
         let mut says = says.iter_current_update_messages();
         says.any(|say| say.line.contains(wanted))
     };
-    game.wait_until(0.5, |game| says(game, "A gust in the open blinds"));
+    game.wait_until(0.5, |game| says(game, "A gust spoils its aim"));
     // It stays in the open, wherever it wants to go.
     let open = game.strangers_outside()[0].0;
     let boss = |game: &mut Game, does: &dyn Fn(&mut Stranger)| {
@@ -620,13 +627,12 @@ fn the_boss_of_a_branch_says_what_it_wants_at_the_stop_and_a_gust_opens_its_armo
         does(&mut boss);
         boss.health()
     };
-    let healthy = Stranger::most_health(Breed::Shooter) * 4.0;
+    let healthy = Stranger::most_health(Breed::Stargazer);
     let hit = |game: &mut Game| {
         let before = boss(game, &|it| it.set_health(healthy));
         before - boss(game, &|it| it.hurt(1.0, Vec2::ZERO, false, None))
     };
-    let is_armoured = |hit: f32| (hit - 0.55).abs() < 0.001;
-    // Not by the warmth, which its nails take too.
+    // Not by the warmth, which its stars take too.
     let cold = |game: &mut Game| {
         game.put(open + Vec2::Y * 3.0, 0.0, false);
         game.frame();
@@ -635,28 +641,24 @@ fn the_boss_of_a_branch_says_what_it_wants_at_the_stop_and_a_gust_opens_its_armo
         -players.single(world).unwrap().per_second
     };
     game.wait(0.1);
-    assert!(is_armoured(hit(&mut game)), "it is calm");
-    boss(&mut game, &|it| it.burns = 1.0);
-    game.wait(0.5);
-    let burnt = healthy - 0.55 - boss(&mut game, &|_| {});
-    assert!((0.6..0.8).contains(&burnt), "{burnt} through the armour");
-    boss(&mut game, &|it| it.set_health(1.0));
-    game.wait_until(0.1, |game| says(game, "is wounded."));
-    assert!(
-        !says(&game, "Keep it there"),
-        "it is not where it should be"
-    );
-    boss(&mut game, &|it| it.set_health(healthy));
-
+    assert_eq!(hit(&mut game), 1.0, "it has no armour");
     let calm = cold(&mut game);
     game.wait_until(5.0, |game| says(game, "The observatory wind rises"));
     let gust = cold(&mut game);
     assert!(gust > calm * 1.4, "{gust} in the gust and {calm} before");
     boss(&mut game, &|_| {});
     game.wait(0.1);
-    assert_eq!(hit(&mut game), 1.0, "the gust blinds it");
+    assert_eq!(hit(&mut game), 1.5, "the gust opens its guard");
     game.wait_until(7.0, |game| says(game, "The observatory wind falls"));
-    boss(&mut game, &|_| {});
-    game.wait(0.1);
-    assert!(is_armoured(hit(&mut game)));
+    // Until it has recovered.
+    game.wait_until(3.0, |game| hit(game) == 1.0);
+
+    // It has fallen, and does not come back in this round.
+    assert!(game.run().bosses_beaten.is_empty());
+    boss(&mut game, &|it| {
+        it.set_health(0.1);
+        it.burns = 3.0;
+    });
+    game.wait(2.0);
+    assert_eq!(game.run().bosses_beaten, [BossKind::Observatory]);
 }

@@ -318,6 +318,18 @@ pub struct Crack {
     is_hole: bool,
 }
 
+/// Something that comes down hard on the ice and cracks it around itself, between these two distances.
+#[derive(Component)]
+pub struct Shock {
+    pub reach: [f32; 2],
+    pub strain: f32,
+}
+
+/// A shock alone breaks nothing. It takes weight on top of it.
+const SHOCKS_UP_TO: f32 = 0.95;
+/// The one of the breakwater has its own ice to stand on, so the floe carries it for a while.
+const ICEBOUND_STRAINS: f32 = 0.3;
+
 /// Ice carries somebody with so many things in the bag.
 const ICE_CARRIES: usize = 5;
 /// So many seconds on it weigh as much as one thing more.
@@ -334,7 +346,7 @@ const BRUTE_DROWNS: f32 = 20.0;
 const BREAKWATER_BOSS_DROWNS: f32 = 8.0;
 
 fn ice_break_damage(breed: Breed, aboard: bool, boss: Option<BossKind>) -> Option<f32> {
-    (!aboard && breed == Breed::Brute).then_some(match boss {
+    (!aboard && breed.is_heavy()).then_some(match boss {
         Some(BossKind::Breakwater) => BREAKWATER_BOSS_DROWNS,
         _ => BRUTE_DROWNS,
     })
@@ -377,6 +389,7 @@ pub fn bear_weight(
         (Without<Crack>, Without<Player>),
     >,
     mut cracks: Query<(Entity, &mut Crack, &mut Sprite, &mut Anchor)>,
+    shocks: Query<(Entity, &Shock, &Pos), Without<Player>>,
     // Of too long a stay, and of too heavy a bag.
     mut has_warned: Local<[[bool; 2]; SEATS]>,
 ) {
@@ -408,8 +421,22 @@ pub fn bear_weight(
         press(cell, strain(run.me.bag.len(), player.on_ice));
     }
     for (other, at, _) in &strangers {
-        if other.breed == Breed::Brute && !other.aboard {
-            press(cell_of(at), BRUTE_STRAINS);
+        if other.breed.is_heavy() && !other.aboard {
+            let strains = match other.breed {
+                Breed::Icebound => ICEBOUND_STRAINS,
+                _ => BRUTE_STRAINS,
+            };
+            press(cell_of(at), strains);
+        }
+    }
+    let mut shaken = HashMap::<IVec2, f32>::default();
+    for (entity, shock, at) in &shocks {
+        commands.entity(entity).despawn();
+        for cell in &ground.ice {
+            if (shock.reach[0]..shock.reach[1]).contains(&middle(*cell).distance(at.tile)) {
+                let strain = shaken.entry(*cell).or_default();
+                *strain = strain.max(shock.strain);
+            }
         }
     }
     let mut broken = Vec::new();
@@ -420,6 +447,10 @@ pub fn bear_weight(
                 crack.closes_in = CLOSES_AFTER;
             }
             _ => crack.closes_in -= dt,
+        }
+        if let Some(shock) = shaken.remove(&crack.cell).filter(|_| !crack.is_hole) {
+            crack.strain = crack.strain.max((crack.strain + shock).min(SHOCKS_UP_TO));
+            crack.closes_in = CLOSES_AFTER;
         }
         if crack.closes_in <= 0.0 {
             if crack.is_hole {
@@ -452,6 +483,12 @@ pub fn bear_weight(
             cues.write(Cue::IceCracks.at(tile));
         }
     }
+    for (cell, shock) in shaken {
+        *weights.entry(cell).or_default() += shock;
+    }
+    // In the same order on every computer.
+    let mut weights: Vec<_> = weights.into_iter().collect();
+    weights.sort_by_key(|(cell, _)| (cell.x, cell.y));
     for (cell, weight) in weights {
         let tile = middle(cell);
         commands.spawn((

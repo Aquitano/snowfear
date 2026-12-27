@@ -6,6 +6,7 @@ mod art;
 mod blood;
 mod bodies;
 mod body;
+mod bosses;
 mod brink;
 mod choices;
 mod cold;
@@ -37,6 +38,7 @@ mod lying_fire;
 mod mate;
 mod menu;
 mod mouse;
+mod natives;
 mod outline;
 mod own;
 mod party;
@@ -57,6 +59,7 @@ mod sky;
 mod snow;
 mod sound;
 mod spots;
+mod start;
 mod station;
 mod steady;
 mod steps;
@@ -66,6 +69,7 @@ mod things;
 mod throat;
 mod traces;
 mod train;
+mod trophies;
 mod tryout;
 mod turns;
 mod update;
@@ -262,6 +266,7 @@ fn rules(app: &mut App) {
         .init_resource::<view::Focus>()
         .init_resource::<view::Outlook>()
         .insert_resource(volume::Volume::load())
+        .insert_resource(trophies::Trophies::load())
         .add_message::<effects::Say>()
         .add_message::<effects::Gain>()
         .add_message::<feed::Finished>()
@@ -295,7 +300,14 @@ fn rules(app: &mut App) {
         .add_systems(OnEnter(Screen::Over), remember)
         .add_systems(
             Update,
-            (party::keep_in_touch, controls::read_hands, steps::run_steps).chain(),
+            (
+                party::keep_in_touch,
+                trophies::show_off,
+                controls::read_hands,
+                steps::run_steps,
+                trophies::watch,
+            )
+                .chain(),
         );
     lay_out_steps(app);
     if tryout::IS_IN {
@@ -406,14 +418,20 @@ fn lay_out_steps(app: &mut App) {
                         .chain(),
                     spots::bear_weight,
                     stops::warn_observatory_gust,
-                    stops::boss_rules,
+                    stops::announce_bosses,
                     spots::sleep_lightly,
                     spots::swing_the_bell,
                     arms::keep_watch,
                     arms::fly_bullets,
+                    arms::burn_slag,
                     (visitors::come, visitors::tread).chain(),
-                    stops::boss_rules,
-                    strangers::hunt,
+                    (
+                        bosses::fight(),
+                        natives::act(),
+                        strangers::hunt,
+                        bosses::strike,
+                    )
+                        .chain(),
                     station::live,
                     bodies::fall,
                     effects::vanish,
@@ -677,7 +695,13 @@ fn start_run(
     mut screen: ResMut<NextState<Screen>>,
 ) {
     let is_new = begin.is_some();
+    let land = begin.and_then(|begin| begin.0);
     commands.remove_resource::<Begin>();
+    // Whoever has played before chooses the land first. The first round of all begins as it always did.
+    if is_new && land.is_none() && run.legacy.rounds > 0 {
+        menu.open(MenuKind::Lands);
+        return;
+    }
     // The two later starts are for testing, and are not written on the page.
     let theirs = others.of(&run).map(|it| (&it.controls, it.menu.kind));
     let digit = [(&*controls, menu.kind)]
@@ -698,7 +722,14 @@ fn start_run(
     run.driver = driver;
     // All of them have the same with them.
     run.seat(skins);
-    run.depart(if is_new { Stop::Halt } else { Stop::Post });
+    if let Some(land) = land {
+        run.begin_in(land);
+    }
+    run.depart(match land {
+        Some(land) => land.first_stop(),
+        None if is_new => Stop::Halt,
+        None => Stop::Post,
+    });
     if !is_new && digit == Some(2) {
         run.rival = Rival::new(legacy).close_by(2, 1);
     }
@@ -757,7 +788,7 @@ fn back_to_title(
     // Nobody has to see the title page in between, if the host wants it.
     let is_wanted = controls.confirm || controls.clicks_beside_keys();
     if is_again && is_wanted {
-        commands.insert_resource(Begin);
+        commands.insert_resource(Begin(None));
     }
     screen.set(Screen::Title);
 }

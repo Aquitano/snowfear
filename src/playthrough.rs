@@ -38,7 +38,7 @@ use crate::{
     run::{Belonging, Ending, Journey, Loot, Run, SEATS, Screen, Socket, Toll},
     salvage::{PANEL_WOOD, Panel},
     station::{Door, Sleeps, Works},
-    stops::Stop,
+    stops::{Land, Stop},
     strangers::{Breed, OUTSIDE_THE_DOOR, Stranger, new_stranger, spawn_stranger},
     train::{
         CAR_PITCH, CARS, CRATES, Compartment, Cost, Kind, Place, TRAIN_WIDTH, WINDOWS, car_at,
@@ -50,6 +50,9 @@ use crate::{
     volume::{Dial, Volume},
 };
 
+mod city;
+mod ice;
+mod institute;
 #[cfg(feature = "measure")]
 mod measure;
 mod properties;
@@ -57,6 +60,8 @@ mod spots;
 mod together;
 mod updates;
 mod upgrades;
+mod woods;
+mod works;
 
 const FRAME: f32 = 1.0 / 60.0;
 
@@ -1096,6 +1101,8 @@ fn whoever_stays_too_long_drives_the_next_train() {
     assert_eq!(game.run().legacy.skin, Some(skin));
     game.wait(1.5);
     game.tap(KeyCode::Enter);
+    game.wait_until(12.0, |game| game.open_page() == Some(MenuKind::Lands));
+    game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     assert_eq!(game.run().driver, skin);
 }
@@ -1118,12 +1125,39 @@ fn the_other_train_takes_the_fire_before_the_first_word() {
     assert_eq!(world.query::<&Passing>().iter(world).count(), 0);
 }
 
+/// The first round of all begins as it always did, and every later one with a choice.
+#[test]
+fn whoever_has_played_before_chooses_the_land_in_which_it_begins() {
+    let mut game = Game::at_the_title();
+    game.run().legacy.rounds = 1;
+    game.tap(KeyCode::Enter);
+    assert_eq!(game.open_page(), Some(MenuKind::Lands));
+    assert_eq!(game.screen(), Screen::Title);
+    game.tap(KeyCode::Escape);
+    assert_eq!(game.open_page(), Some(MenuKind::Title));
+    // The row on the title leads there too, for whoever has not played yet.
+    game.run().legacy.rounds = 0;
+    game.tap(KeyCode::Enter);
+    assert_eq!(game.open_page(), Some(MenuKind::Lands));
+    let rows = MenuKind::Lands.choices();
+    let ice = rows.iter().position(|it| *it == Choice::Land(Land::Ice));
+    game.0.world_mut().resource_mut::<Menu>().cursor = ice.unwrap();
+    game.tap(KeyCode::Enter);
+    game.wait_until(5.0, |game| game.screen() == Screen::Playing);
+    let run = game.run();
+    assert_eq!(run.start, Some(Land::Ice));
+    assert_eq!([run.coal, run.wood, run.scrap], Land::Ice.stores());
+    let first = Land::Ice.first_stop();
+    assert!(matches!(run.journey, Journey::Leg { to, .. } if to == first));
+}
+
 /// Whoever has played before has something to learn, but not in the middle of the opening.
 #[test]
 fn the_opening_comes_before_the_first_lesson() {
     let mut game = Game::at_the_title();
     game.0.world_mut().resource_mut::<Opening>().seen = false;
     game.run().legacy.rounds = 1;
+    game.tap(KeyCode::Enter);
     game.tap(KeyCode::Enter);
     while !game.is_in_control() {
         assert_eq!(game.open_page(), None);
@@ -1258,6 +1292,67 @@ fn a_watchdog_is_heard_in_the_works_like_any_other_gun() {
     game.wait(1.0);
     assert!(game.run().me.rounds < 10);
     assert!(game.run().visitors.sound > 1.0);
+}
+
+/// Those that only bosses have do something that no other gun does.
+#[test]
+fn each_gun_of_a_boss_has_a_trick_of_its_own() {
+    let arm = |game: &mut Game, gun: Gun| {
+        game.clear_the_deck();
+        let mut run = game.run();
+        run.take_gun(gun);
+        run.me.assign(Item::Gun(gun), 0);
+        run.me.hand = 0;
+        run.me.loading = 0.0;
+    };
+    let shoot = |game: &mut Game, at: Vec2| {
+        game.aim(at);
+        game.buttons().press(MouseButton::Left);
+        game.wait(0.1);
+        game.buttons().release(MouseButton::Left);
+    };
+    let target = |aboard: bool| {
+        let mut other = new_stranger(Breed::Walker, aboard).stare(60.0);
+        other.set_health(200.0);
+        other
+    };
+    let hurt = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut strangers = world.query::<&Stranger>();
+        let hurt = strangers.iter(world).filter(|it| it.health() < 200.0);
+        hurt.count()
+    };
+    let mut game = Game::later_on();
+    let me = Vec2::new(1.9, 5.0);
+
+    // The arc goes around corners that no straight line does.
+    arm(&mut game, Gun::Arc);
+    game.put(me, FLOOR, true);
+    for (x, y) in [(1.9, 6.5), (0.9, 7.5), (2.8, 7.9), (1.2, 9.0)] {
+        game.send(target(true), Vec2::new(x, y), FLOOR);
+    }
+    shoot(&mut game, Vec2::new(1.9, 6.5));
+    game.wait(0.5);
+    assert_eq!((hurt(&mut game), game.run().me.feats.chain), (4, 4));
+
+    // The blade comes back from the wall and hits whoever stands behind the one who has fired it.
+    arm(&mut game, Gun::Saw);
+    game.put(me, FLOOR, true);
+    game.send(target(true), me - Vec2::X * 1.1, FLOOR);
+    shoot(&mut game, me + Vec2::X);
+    game.wait(0.5);
+    assert_eq!((hurt(&mut game), game.run().me.feats.banked), (1, true));
+
+    // The snow burns, and with it whoever stands beside the one who was hit.
+    let mut game = Game::at_the_halt();
+    arm(&mut game, Gun::Slag);
+    let out_there = Vec2::new(7.5, 7.5);
+    game.put(out_there, 0.0, false);
+    game.send(target(false), out_there + Vec2::Y * 2.0, 0.0);
+    game.send(target(false), out_there + Vec2::new(0.8, 1.8), 0.0);
+    shoot(&mut game, out_there + Vec2::Y * 2.0);
+    game.wait(1.5);
+    assert_eq!(hurt(&mut game), 2);
 }
 
 #[test]
@@ -1473,6 +1568,8 @@ fn a_window_does_not_fly_open_because_of_the_last_round() {
     game.run().ending = Some(Ending::Frozen);
     game.wait_until(8.0, |game| game.screen() == Screen::Over);
     game.wait(1.5);
+    game.tap(KeyCode::Enter);
+    game.wait_until(12.0, |game| game.open_page() == Some(MenuKind::Lands));
     game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.screen() == Screen::Playing);
     game.wait(0.5);
@@ -3753,11 +3850,11 @@ fn everything_can_be_tried_out() {
         game.0.world_mut().resource_mut::<Menu>().kind = None;
         game.wait(0.1);
     };
-    use MenuKind::{Try as Page, TryEvent, TryStop};
+    use MenuKind::{Try as Page, TryEvent, TryNewStop, TryStop};
     take(&mut game, Page, Try::Unhurt);
     take(&mut game, Page, Try::Supplies);
     take(&mut game, Page, Try::Arms);
-    assert_eq!(game.run().me.guns.len(), 4);
+    assert_eq!(game.run().me.guns.len(), Gun::ALL.len());
     for won in 2..=CARS {
         take(&mut game, Page, Try::NextCar);
         game.wait(1.0);
@@ -3770,12 +3867,16 @@ fn everything_can_be_tried_out() {
         game.put(Vec2::new(7.0, 7.5), 0.0, false);
         take(&mut game, TryStop, Try::Stop(Stop::Halt));
         game.wait(4.0);
-        take(&mut game, TryStop, Try::Stop(stop));
+        let is_new = TryNewStop.choices().contains(&Choice::Try(Try::Stop(stop)));
+        let page = if is_new { TryNewStop } else { TryStop };
+        take(&mut game, page, Try::Stop(stop));
         game.wait_until(20.0, |game| game.run().is_docked());
         assert_eq!(game.run().journey, Journey::Docked(stop));
         let there = game.0.world().resource::<Ground>().stop;
         assert_eq!(there, Some(stop), "the map of that stop");
     }
+    take(&mut game, TryNewStop, Try::Beaten);
+    assert_eq!(game.run().bosses_beaten.len(), 1);
     // Keep the facility last because the three following debug actions go deeper into it.
     game.put(Vec2::new(7.0, 7.5), 0.0, false);
     take(&mut game, TryStop, Try::Stop(Stop::Halt));
@@ -3855,8 +3956,8 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     let page = MenuKind::Routes;
     assert_eq!(
         game.run().forks.len(),
-        4,
-        "the pencil branch joins the third way"
+        3,
+        "the third way, and no boss before the second stop of a land"
     );
     let station = game
         .run()

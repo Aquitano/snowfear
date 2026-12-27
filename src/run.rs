@@ -13,9 +13,10 @@ use crate::{
     rider::Rider,
     rival::Rival,
     station::Station,
-    stops::{Land, Stop},
+    stops::{BossKind, Land, Stop, boss_kind},
     throat::Throat,
     train::{CARS, CRATES, Compartment, Cost, FOUND, Kind, Place, car_at},
+    trophies::Feats,
     tryout::Tries,
     upgrades::Upgrade,
     visitors::{Near, SOUND_LIMIT, Visitors},
@@ -139,7 +140,8 @@ impl Stop {
             stop => Some(match stop.land() {
                 Land::Works => RouteRule::Quiet,
                 Land::Woods => RouteRule::Covered,
-                Land::Waste => RouteRule::Exposed,
+                Land::Waste | Land::Ice => RouteRule::Exposed,
+                Land::City | Land::Institute => RouteRule::Quiet,
             }),
         }
     }
@@ -248,6 +250,8 @@ pub struct Person {
     pub last_cards: Vec<Card>,
     /// Somebody else has learnt what one of the cards was, and another one lies there now.
     pub has_new_card: bool,
+    /// What they have done in this round that is worth remembering.
+    pub feats: Feats,
 }
 
 impl Default for Person {
@@ -284,6 +288,7 @@ impl Default for Person {
             cards: Vec::new(),
             last_cards: Vec::new(),
             has_new_card: false,
+            feats: Feats::default(),
         }
     }
 }
@@ -470,8 +475,10 @@ pub struct Run {
     /// Seconds left on the call back to the train.
     pub whistle: f32,
     pub forks: Vec<Fork>,
-    /// The one optional hand-drawn branch has been offered in this round.
-    pub pencil_used: bool,
+    /// The land that somebody has chosen to begin in. Nobody has in the first round of all.
+    pub start: Option<Land>,
+    /// Each boss that has fallen in this round, in that order.
+    pub bosses_beaten: Vec<BossKind>,
     /// Where this round has been so far.
     been: Vec<Stop>,
     pub fire: Fire,
@@ -559,7 +566,8 @@ impl Run {
             journey: Journey::Rolling,
             whistle: 0.0,
             forks: Vec::new(),
-            pencil_used: false,
+            start: None,
+            bosses_beaten: Vec::new(),
             been: Vec::new(),
             fire: Fire::dead(),
             rival: Rival::new(legacy),
@@ -680,7 +688,7 @@ impl Run {
         let gun = [Recipe::Scattergun, Recipe::Longarm, Recipe::Organ]
             .into_iter()
             .filter(|gun| owners(gun) < self.players())
-            .min_by_key(owners);
+            .min_by_key(|gun| (owners(gun), self.favourite() != Some(*gun)));
         let parts = Part::ALL
             .map(Part::recipe)
             .into_iter()
@@ -971,6 +979,9 @@ impl Run {
         }
         self.me.warmth -= by;
         self.me.tolls[to as usize] += by;
+        if to == Toll::Strangers {
+            self.note_a_hit();
+        }
     }
 
     /// What has taken the most, and how much each of them took.
@@ -1231,7 +1242,7 @@ impl Run {
         }
     }
 
-    fn get_made(&mut self, recipe: Recipe) {
+    pub fn get_made(&mut self, recipe: Recipe) {
         if !recipe.can_be_repeated() && !self.has_made(recipe) {
             self.me.made.push(recipe);
         }
@@ -1375,7 +1386,22 @@ impl Run {
 
     // The line.
 
-    /// Two stops lie ahead, never the one the train stands at.
+    /// The land the train is in, and how many of its stops it has been to without leaving it. Bosses
+    /// do not count, and the facility belongs to no land.
+    fn stay(&self) -> Option<(Land, usize)> {
+        let mut been = self.been.iter().rev().filter(|it| **it != Stop::Station);
+        let land = been.clone().next()?.land();
+        let here = been.by_ref().take_while(|stop| stop.land() == land);
+        Some((land, here.filter(|stop| !stop.is_siding()).count()))
+    }
+
+    /// Whether this way leads out of the land the train is in.
+    pub fn leaves_the_land(&self, to: Stop) -> bool {
+        self.stay().is_some_and(|(land, _)| to.land() != land)
+    }
+
+    /// The ways on. The train stays in a land for two or three stops as long as there are new ones, and
+    /// then two other lands lie ahead. Never the stop the train stands at.
     pub fn deal_forks(&mut self) {
         let here = match self.journey {
             Journey::Docked(stop) | Journey::Leg { to: stop, .. } => Some(stop),
@@ -1391,13 +1417,29 @@ impl Run {
             .filter(|stop| Some(*stop) != here && *stop != Stop::Station)
             .collect();
         self.rng.shuffle(&mut stops);
-        // Never trade an unseen stop for variety. Among equally fresh choices,
-        // the other way should ask the crew to play differently.
-        stops.sort_by_key(|stop| self.been.contains(stop));
-        let first = stops[0].rule();
-        stops[1..].sort_by_key(|stop| (self.been.contains(stop), stop.rule() == first));
+        let (land, stayed) = self.stay().unwrap_or((Land::Works, 0));
+        let is_new = |stop: &Stop| !self.been.contains(stop);
+        let has_more = stops.iter().any(|it| it.land() == land && is_new(it));
+        let is_at_a_boss = here.is_some_and(Stop::is_siding);
+        let ways: Vec<Stop> = if has_more && stayed < 3 && !is_at_a_boss {
+            stops.retain(|stop| stop.land() == land && is_new(stop));
+            stops
+        } else {
+            // One stop of each other land. New stops come first, then lands nobody has seen yet, and
+            // the second way asks the crew to play differently if it can.
+            let has_seen = |land: Land| self.been.iter().any(|it| it.land() == land);
+            stops.retain(|stop| stop.land() != land);
+            stops.sort_by_key(|stop| (!is_new(stop), has_seen(stop.land())));
+            let first = stops[0];
+            stops.retain(|stop| *stop == first || stop.land() != first.land());
+            stops[1..].sort_by_key(|stop| {
+                let is_the_same = stop.rule() == first.rule();
+                (!is_new(stop), has_seen(stop.land()), is_the_same)
+            });
+            stops
+        };
         let trips = self.trips;
-        self.forks = stops
+        self.forks = ways
             .into_iter()
             .take(2)
             .map(|stop| Fork {
@@ -1413,28 +1455,21 @@ impl Run {
                 pencil: false,
             });
         }
-        // A hand-drawn branch appears only after the crew has learned the rule of its matching
-        // country. It is a fourth route-table row, and optional stops never enter the ordinary pool.
-        if self.forks.len() < 4 && trips >= 2 && !self.pencil_used && here != Some(Stop::Station) {
-            let mut sidings = vec![
-                Stop::Foundry,
-                Stop::Sawmill,
-                Stop::Observatory,
-                Stop::Breakwater,
-                Stop::Flooded,
-            ];
-            sidings.retain(|stop| {
-                !self.been.contains(stop)
-                    && self.been.iter().any(|seen| {
-                        !seen.is_siding()
-                            && seen != &Stop::Halt
-                            && seen != &Stop::Station
-                            && seen.land() == stop.land()
-                    })
-            });
+        // The way to a boss is drawn in by hand once the crew has seen two stops of its land. It comes
+        // again until the boss has fallen, and never enters the ordinary pool.
+        let seen = self.been.iter().enumerate().filter(|(index, stop)| {
+            let is_the_first_time = !self.been[..*index].contains(stop);
+            is_the_first_time && stop.land() == land && !stop.is_siding() && **stop != Stop::Station
+        });
+        if seen.count() >= 2 && here != Some(Stop::Station) {
+            let bosses: Vec<Stop> = Stop::ALL
+                .into_iter()
+                .filter(|stop| stop.land() == land && Some(*stop) != here)
+                .filter(|stop| boss_kind(*stop).is_some_and(|it| !self.bosses_beaten.contains(&it)))
+                .collect();
             if let Some(stop) = offered_siding
-                .filter(|stop| sidings.contains(stop))
-                .or_else(|| self.rng.choice(&sidings).copied())
+                .filter(|stop| bosses.contains(stop))
+                .or_else(|| self.rng.choice(&bosses).copied())
             {
                 self.forks.push(Fork {
                     stop,
@@ -1445,11 +1480,42 @@ impl Run {
         }
     }
 
+    /// Somebody has chosen where the round begins.
+    pub fn begin_in(&mut self, land: Land) {
+        self.start = Some(land);
+        [self.coal, self.wood, self.scrap] = land.stores();
+    }
+
+    /// How many pieces more or fewer a heap of this has, by the land the round began in.
+    pub fn luck_with(&self, loot: Loot) -> i32 {
+        self.start.map_or(0, |land| land.luck_with(loot))
+    }
+
+    /// The gun that the starting land is known for.
+    pub fn favourite(&self) -> Option<Recipe> {
+        self.start.map(Land::gun)
+    }
+
+    /// How much of its health the guardian of the facility has left, after what the crew has beaten.
+    pub fn guardian_share(&self) -> f32 {
+        1.0 - 0.1 * self.bosses_beaten.len().min(5) as f32
+    }
+
+    /// The same in words, once there is something to say.
+    pub fn guardian_fears(&self) -> Option<String> {
+        let bosses = match self.bosses_beaten.len() {
+            0 => return None,
+            1 => "1 boss".into(),
+            more => format!("{more} bosses"),
+        };
+        let less = ((1.0 - self.guardian_share()) * 100.0).round();
+        Some(format!(
+            "{bosses} beaten: the guardian has {less}% less health."
+        ))
+    }
+
     pub fn depart(&mut self, to: Stop) {
         self.been.push(to);
-        if to.is_siding() {
-            self.pencil_used = true;
-        }
         if matches!(self.journey, Journey::Docked(_)) {
             self.finish_trip();
         }
@@ -1469,6 +1535,8 @@ impl Run {
     }
 
     pub fn make_sound(&mut self, amount: f32) {
+        let heard = &mut self.visitors.heard[self.turn];
+        *heard = heard.max(amount);
         if self.sound_matters() {
             self.visitors.sound = (self.visitors.sound + amount).min(SOUND_LIMIT);
         }
@@ -1525,6 +1593,16 @@ mod tests {
         run.make_sound(6.0);
         run.make_sound(6.0);
         assert_eq!(run.visitors.sound, SOUND_LIMIT);
+    }
+
+    #[test]
+    fn each_beaten_boss_weakens_the_guardian_up_to_a_half() {
+        let mut run = run();
+        assert_eq!((run.guardian_share(), run.guardian_fears()), (1.0, None));
+        run.bosses_beaten = vec![BossKind::Foundry, BossKind::Vault];
+        assert!(run.guardian_fears().unwrap().contains("20% less"));
+        run.bosses_beaten = BossKind::ALL.to_vec();
+        assert_eq!(run.guardian_share(), 0.5);
     }
 
     #[test]

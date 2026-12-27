@@ -79,6 +79,12 @@ impl Ruin {
                 plain(PANEL),
                 48.0,
             ),
+            Ruin::Shop => (
+                textured(PANEL, Texture::Plates(16.0, 20.0)).rusty(0.15),
+                plain(STONE),
+                62.0,
+            ),
+            Ruin::Institute => (super::institute::PANELLED, plain(PANEL), 60.0),
         };
         let dado = matches!(self, Ruin::Brick | Ruin::Station)
             .then_some(textured(GREEN, Texture::Flaking(BRICK)));
@@ -127,7 +133,11 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
     };
     match kind {
         WallKind::Window if runs_along_x || runs_along_y => {
-            let (sill, lintel) = (height * 0.36, height * 0.76);
+            // Whoever has something to sell wants it to be seen.
+            let (sill, lintel) = match ruin {
+                Ruin::Shop => (7.0, height * 0.72),
+                _ => (height * 0.36, height * 0.76),
+            };
             let mut block = |a: [f32; 2], z: [f32; 2]| {
                 model = std::mem::take(&mut model).cuboid(
                     place(a[0], -THICK, z[0]),
@@ -142,7 +152,7 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
             let frame = plain(LINEN).grimy(1.0);
             let shard = plain(GLASS).snowed(0.3);
             // The laboratory is sealed. Keep the panes behind the frames until the roof lifts.
-            if ruin == Ruin::Station {
+            if matches!(ruin, Ruin::Station | Ruin::Institute) {
                 model = model.cuboid(
                     place(-6.0, -2.0, sill),
                     place(6.0, -1.0, lintel),
@@ -155,6 +165,19 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
                     place(8.0, THICK + 0.4, 23.0),
                     paint,
                 );
+            }
+            if ruin == Ruin::Shop {
+                let paint = [RED, TEAL, OCHRE][usize::from(worn % 3)];
+                let sign = textured(paint, Texture::Flaking(STONE)).grimy(1.0);
+                model = model.cuboid(
+                    place(-8.0, THICK, lintel + 2.0),
+                    place(8.0, THICK + 1.5, height - 3.0),
+                    sign.snowed(0.2).stained_from(f32::from(worn) * 40.0),
+                );
+                if worn != 1 {
+                    let pane = textured(ICE, Texture::Pane(5));
+                    model = model.cuboid(place(-6.0, -0.5, sill), place(6.0, 0.5, lintel), pane);
+                }
             }
             model
                 .cuboid(place(-0.5, -1.0, sill), place(0.5, 1.0, lintel), frame)

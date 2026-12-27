@@ -4,7 +4,9 @@ use super::*;
 use crate::{
     feed::{Flying, Lands},
     learn::Perk,
+    menu::ROWS,
     run::SLOTS,
+    stops::{Land, boss_kind},
     wardrobe::Skin,
 };
 use proptest::{collection::vec, prelude::*, sample::select};
@@ -87,39 +89,72 @@ proptest! {
     }
 
     #[test]
-    fn routes_offer_new_stops_while_there_are_any(
+    fn a_run_stays_in_a_land_for_a_while_and_then_leads_to_two_others(
         seed in any::<u64>(),
-        choices in vec(0..=1usize, 14..24),
+        start in select(&Land::ALL),
+        choices in vec((0..4usize, any::<bool>()), 14..24),
     ) {
         let mut run = Run::new(seed, Legacy::default());
-        let mut seen = Vec::new();
-        let mut here = Stop::Halt;
-        for choice in choices {
+        run.begin_in(start);
+        let mut seen: Vec<Stop> = Vec::new();
+        let mut here = start.first_stop();
+        // Ordinary stops of this land in a row.
+        let mut stayed = 0;
+        for (choice, wins) in choices {
             run.depart(here);
             run.journey = Journey::Docked(here);
-            if !seen.contains(&here) {
-                seen.push(here);
+            let is_elsewhere = seen.last().is_some_and(|last| last.land() != here.land());
+            stayed = if is_elsewhere { 0 } else { stayed } + usize::from(!here.is_siding());
+            seen.push(here);
+            if let Some(kind) = boss_kind(here).filter(|_| wins) {
+                run.bosses_beaten.push(kind);
             }
             run.deal_forks();
+            prop_assert!(run.forks.len() <= ROWS);
+            prop_assert!(run.forks.iter().all(|fork| fork.stop != here));
             // The station is an extra choice with its own rules.
-            let stops: Vec<_> = run.forks.iter()
+            let ways: Vec<_> = run.forks.iter()
+                .filter(|fork| !fork.pencil && fork.stop != Stop::Station)
                 .map(|fork| fork.stop)
-                .filter(|stop| *stop != Stop::Station && !stop.is_siding())
                 .collect();
-            prop_assert_eq!(stops.len(), 2);
-            prop_assert_ne!(stops[0], stops[1]);
-            prop_assert!(!stops.contains(&here));
-            let new = stops.iter().filter(|stop| !seen.contains(stop)).count();
-            prop_assert_eq!(new, (Stop::ROUTE.len() - 1 - seen.len()).min(2));
-            let can_change_rule = Stop::ROUTE.into_iter().any(|stop| {
-                stop != here && stop != Stop::Station
-                    && seen.contains(&stop) == seen.contains(&stops[1])
-                    && stop.rule() != stops[0].rule()
-            });
-            if can_change_rule {
-                prop_assert_ne!(stops[0].rule(), stops[1].rule());
+            let is_new = |stop: &Stop| !seen.contains(stop);
+            let new_here = Stop::ROUTE.into_iter()
+                .filter(|stop| *stop != Stop::Station && stop.land() == here.land() && is_new(stop))
+                .count();
+            if new_here > 0 && stayed < 3 && !here.is_siding() {
+                prop_assert_eq!(ways.len(), new_here.min(2));
+                prop_assert!(ways.iter().all(|stop| stop.land() == here.land() && is_new(stop)));
+            } else {
+                prop_assert_eq!(ways.len(), 2);
+                prop_assert!(ways.iter().all(|stop| stop.land() != here.land()));
+                prop_assert_ne!(ways[0].land(), ways[1].land());
+                let unseen = |land: &Land| seen.iter().all(|stop| stop.land() != *land);
+                let new_lands = Land::ALL.iter().filter(|land| unseen(land)).count();
+                let offered = ways.iter().filter(|stop| unseen(&stop.land())).count();
+                prop_assert_eq!(offered, new_lands.min(2));
             }
-            here = stops[choice];
+            // One boss at a time, from the second stop of a land on, and none that has fallen.
+            let mut of_the_land: Vec<Stop> = seen.iter().copied()
+                .filter(|stop| stop.land() == here.land() && !stop.is_siding())
+                .collect();
+            of_the_land.sort_by_key(|stop| *stop as u8);
+            of_the_land.dedup();
+            let is_left = Stop::ALL.into_iter().any(|stop| {
+                stop != here && stop.land() == here.land()
+                    && boss_kind(stop).is_some_and(|kind| !run.bosses_beaten.contains(&kind))
+            });
+            let bosses: Vec<_> = run.forks.iter().filter(|fork| fork.pencil).collect();
+            prop_assert_eq!(bosses.len(), usize::from(of_the_land.len() >= 2 && is_left));
+            for boss in bosses {
+                prop_assert_eq!(boss.stop.land(), here.land());
+                let kind = boss_kind(boss.stop).unwrap();
+                prop_assert!(!run.bosses_beaten.contains(&kind));
+            }
+            let roads: Vec<_> = run.forks.iter()
+                .map(|fork| fork.stop)
+                .filter(|stop| *stop != Stop::Station)
+                .collect();
+            here = roads[choice % roads.len()];
         }
     }
 }

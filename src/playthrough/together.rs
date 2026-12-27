@@ -30,12 +30,13 @@ use crate::{
     player::Player,
     rider::OnBack,
     rival::{Phase, Rival},
-    run::{Ending, Journey, Loot, Run, SEATS, Screen, Socket},
+    run::{Ending, Journey, Loot, Person, Run, SEATS, Screen, Socket},
     station::PIT_AT,
     steps::Picture,
-    stops::{MAP_CORNER, Stop},
+    stops::{BossKind, Land, MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{DOOR_Y, Kind, TRAIN_WIDTH, car_start},
+    trophies::{Achievement, Trophies, Wear},
     turns::{self, Away, Others},
     upgrades::Upgrade,
     visitors::Near,
@@ -334,6 +335,17 @@ impl Group {
     /// The host gives up for all.
     fn give_up(&mut self) {
         self.give_up_as(0);
+    }
+
+    /// The host has wanted another round, takes the first land, and it begins.
+    fn pick_a_land(&mut self) {
+        for _ in 0..20 {
+            if self.page(0) == Some(MenuKind::Lands) {
+                return self.tap(0, KeyCode::Enter);
+            }
+            self.wait(0.1);
+        }
+        panic!("nobody asks for a land");
     }
 
     /// For a guest it is the same as leaving.
@@ -707,6 +719,8 @@ fn one_has_played_alone(count: usize, seed: u64) -> Vec<App> {
         (0..rng.usize(3..40)).for_each(|_| app.update());
     }
     let second = &mut computers[1];
+    // It has earned everything already, and the others nothing.
+    second.insert_resource(Trophies::with(&BossKind::ALL));
     for _ in 0..900 {
         press_at_random(second, &mut rng);
         second.update();
@@ -1079,6 +1093,59 @@ fn everybody_who_sits_down_is_heard_of_and_whom_time_waits_for() {
     assert!(group.run(0).is_resting);
 }
 
+/// What somebody has earned at home is seen by the others and changes nothing in the world of all.
+#[test]
+fn two_computers_with_different_trophies_stay_in_the_same_world() {
+    let mut computers = [SMOOTH; 2].map(computer);
+    let bosses = [
+        vec![BossKind::Vault],
+        vec![BossKind::Vault, BossKind::Foundry],
+    ];
+    for (app, bosses) in computers.iter_mut().zip(&bosses) {
+        app.insert_resource(Trophies::with(bosses));
+    }
+    let mut pair = Group::meet(3, 2, 5, computers);
+    pair.wait(1.0);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    assert_eq!(pair.screen(), Screen::Playing);
+    for who in 0..2 {
+        let party = pair.party(who);
+        let worn = [BossKind::Vault, BossKind::Foundry].map(|it| Some(Wear(it)));
+        assert_eq!([0, 1].map(|seat| party.wear(seat)), worn, "seen by {who}");
+    }
+    // Both have hit it, and it burns down.
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.journey = Journey::Docked(Stop::Foundry);
+        run.for_each(|run| run.me.lessons = 0);
+        let mut boss = new_stranger(Breed::Smelter, true).boss();
+        boss.set_boss_health(1.0);
+        for who in 0..2 {
+            boss.hurt(1.0, Vec2::ZERO, false, Some(who));
+        }
+        let at = Vec2::new(1.5, 4.0);
+        spawn_stranger(&mut world.commands(), &Art::blank(), at, FLOOR, boss);
+        world.flush();
+    });
+    pair.wait(3.0);
+    pair.level();
+    for who in 0..2 {
+        let has = |it: &Person| it.has_made(Recipe::Slag) && it.feats.deeds.len() == 1;
+        assert!(pair.run(who).people().all(has), "each has their own");
+        let trophies = pair.computers[who].world().resource::<Trophies>();
+        assert_eq!(
+            trophies.fallen_bosses().len(),
+            2,
+            "one of them is new for the host"
+        );
+        assert!(trophies.has(Achievement::Trophy) && !trophies.has(Achievement::Three));
+    }
+    let sums = [0, 1].map(|who| add_up(pair.computers[who].world_mut()));
+    assert_eq!(sums[0], sums[1]);
+    assert!(pair.are_together());
+}
+
 #[test]
 fn a_round_begins_with_as_many_as_there_are() {
     for players in 2..=SEATS {
@@ -1178,6 +1245,7 @@ fn it_is_over_when_the_last_one_who_stands_leaves() {
         assert!(group.party(who).is_together());
     }
     group.tap(0, KeyCode::Enter);
+    group.pick_a_land();
     group.wait(1.0);
     for who in [0, 2] {
         assert_eq!(group.screen_of(who), Screen::Playing);
@@ -1236,6 +1304,7 @@ fn whoever_comes_late_waits_at_the_door_and_gets_in_after_the_round() {
         assert_eq!(group.run(3).legacy.rounds, legacy.rounds + 1);
         legacy = group.run(3).legacy;
         group.tap(0, KeyCode::Enter);
+        group.pick_a_land();
         group.wait(1.0);
         assert_eq!(group.screen(), Screen::Playing);
         for who in 0..4 {
@@ -1257,6 +1326,7 @@ fn somebody_who_hangs_up_at_the_door_is_not_waited_for() {
     group.wait(1.0);
     group.give_up();
     group.tap(0, KeyCode::Enter);
+    group.pick_a_land();
     group.wait(1.0);
     assert_eq!(
         group.screen_of(0),
@@ -1305,6 +1375,9 @@ fn a_guest_joins_again_as_often_as_they_like() {
         assert!(pair.are_together(), "round {round}");
         if round % 2 == 0 {
             pair.tap(0, KeyCode::Enter);
+            if round > 0 {
+                pair.pick_a_land();
+            }
             pair.wait(1.0);
             assert_eq!(pair.screen(), Screen::Playing);
         }
@@ -1352,6 +1425,35 @@ fn only_the_host_begins() {
     pair.tap(0, KeyCode::Enter);
     pair.wait(1.0);
     assert_eq!(pair.screen(), Screen::Playing);
+}
+
+/// The next round after one together begins with the choice of a land. It is the host's alone.
+#[test]
+fn the_host_picks_the_land_for_both() {
+    let mut pair = Group::meet(9, 0, 4, [SMOOTH; 2].map(computer));
+    pair.wait(0.5);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    pair.give_up();
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    assert_eq!(pair.page(0), Some(MenuKind::Lands));
+    assert_eq!(pair.page(1), Some(MenuKind::Title));
+    pair.tap(1, KeyCode::Enter);
+    pair.wait(0.5);
+    assert_eq!(pair.screen(), Screen::Title);
+    pair.tap(0, KeyCode::KeyS);
+    pair.tap(0, KeyCode::KeyS);
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(1.0);
+    assert_eq!(pair.screen(), Screen::Playing);
+    for who in 0..2 {
+        let run = pair.run(who);
+        assert_eq!(run.start, Some(Land::Waste));
+        assert_eq!([run.coal, run.wood, run.scrap], Land::Waste.stores());
+    }
+    pair.wait(2.0);
+    assert!(pair.are_together());
 }
 
 /// The one who carries it has no way of seeing it, and the other one strikes it off.
@@ -1457,6 +1559,7 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
     pair.wait(2.5);
     assert_eq!(pair.screen(), Screen::Over);
     pair.tap(0, KeyCode::Enter);
+    pair.pick_a_land();
     pair.wait(1.0);
     assert_eq!(pair.screen(), Screen::Playing);
     assert!(pair.are_together());
@@ -2461,11 +2564,13 @@ fn rounds_that_the_host_plays_on_alone_are_remembered() {
     pair.wait(1.0);
     pair.give_up();
     pair.tap(0, KeyCode::Enter);
+    pair.pick_a_land();
     pair.wait(1.5);
     pair.hang_up(1);
     pair.wait(1.0);
     pair.give_up();
     pair.tap(0, KeyCode::Enter);
+    pair.pick_a_land();
     pair.wait(1.5);
     assert_eq!(pair.run(0).legacy.rounds, 2);
     pair.hang_up(0);
@@ -2572,4 +2677,73 @@ fn the_first_round_together_begins_with_the_whole_opening() {
     group.wait(1.5);
     assert_eq!([0, 1].map(|who| group.shows_the_opening(who)), [false; 2]);
     assert!([0, 1].iter().all(|who| group.party(*who).is_together()));
+}
+
+/// The city goes by the ears of what lives there, and by the feet of everybody who is out in it.
+#[test]
+fn two_computers_agree_on_what_the_city_hears() {
+    // Once for each part of the fight with the tenant.
+    for (part, share) in [(1, 1.0), (2, 0.5), (3, 0.2)] {
+        let computers = [16_667, 23_000].map(random_computer);
+        let mut group = Group::meet(11 + part, 3, 4, computers);
+        group.wait(0.3);
+        group.tap(0, KeyCode::Enter);
+        group.wait(0.7);
+        group.tap(1, KeyCode::Escape);
+        group.wait(1.2);
+        group.on_all(|world| {
+            let mut run = world.resource_mut::<Run>();
+            run.trips = 8;
+            run.tries.is_unhurt = true;
+            run.rival = Rival::new(run.legacy).resting();
+            run.fire = Fire::burning(90.0);
+            run.journey = Journey::leg(Stop::Skyline, 6.0);
+            run.for_each(|run| {
+                run.take_gun(crate::arms::Gun::Nailer);
+                run.me.rounds = 500;
+            });
+        });
+        for _ in 0..60 * 40 {
+            if (0..2).all(|who| group.run(who).is_docked()) {
+                break;
+            }
+            group.tick();
+        }
+        // The tenant counts the crew first and takes its health from that.
+        group.wait(0.3);
+        let mut at = Vec2::ZERO;
+        group.on_all(|world| {
+            let mut others = world.query::<(&mut Stranger, &Pos)>();
+            let mut others = others.iter_mut(world);
+            let (mut boss, there) = others.find(|(it, _)| it.is_boss()).unwrap();
+            boss.set_boss_health(4000.0);
+            boss.set_health(4000.0 * share);
+            at = there.tile;
+            for index in 0..4 {
+                let there = at + Vec2::from_angle(index as f32 * 1.6) * 1.5;
+                let other = new_stranger(Breed::Listener, false);
+                spawn_stranger(&mut world.commands(), &Art::blank(), there, 0.0, other);
+            }
+            world.flush();
+        });
+        for who in 0..2 {
+            let beside = at + Vec2::splat(who as f32);
+            group.put(who, beside, 0.0, false);
+        }
+        let mut random = Random::new(group);
+        let mut most = 0;
+        // At least so many seconds, and longer until that part of the fight has begun.
+        for second in 0..45 {
+            if second >= 15 && most == part as u8 {
+                break;
+            }
+            random.play(1);
+            let world = random.group.computers[0].world_mut();
+            let mut fights = world.query::<&crate::bosses::Bout>();
+            // They press everything, so they may have driven off by now.
+            most = fights.single(world).map_or(most, |it| it.phase.max(most));
+        }
+        assert_eq!(most, part as u8);
+        assert!(random.compared(2) > 100);
+    }
 }

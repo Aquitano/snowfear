@@ -22,13 +22,14 @@ use crate::{
     journey::Motion,
     lamps::Soft,
     loot::{Chance, Trembles},
+    natives::{Harm, Hide},
     own::Own,
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
     run::{Belonging, Journey, Run, SEATS, Toll},
     sound::{By, Cue, CueAt},
     spots::BEAM_CIRCLES,
-    stops::AtStop,
+    stops::{AtStop, BossKind, Land, boss_breed},
     traces::Treads,
     train::{DOOR_Y, FOUND, FURNITURE, Kind, TRAIN_WIDTH, car_at, car_start},
     view::Glow,
@@ -48,6 +49,34 @@ pub enum Breed {
     Double,
     /// Drives the train behind.
     Driver,
+    /// In the city. Blind, and goes for noise.
+    Listener,
+    /// In the ice desert. Comes up under whoever stands still.
+    Burrower,
+    /// In the institute. What they did to it goes on.
+    Subject,
+    /// In the woods. Circles behind the trees until one looks away.
+    Stalker,
+    /// In the works. Carries the fire with it.
+    Stoker,
+    /// In the waste. Comes with the wind.
+    Drifter,
+    /// The boss of the foundry.
+    Smelter,
+    /// The boss of the sawmill.
+    Sawyer,
+    /// The boss of the observatory.
+    Stargazer,
+    /// The boss of the breakwater.
+    Icebound,
+    /// The boss of the flooded station.
+    Drowned,
+    /// The boss of the city.
+    Tenant,
+    /// The boss of the ice desert.
+    Maw,
+    /// The boss of the institute.
+    Specimen,
 }
 
 struct Traits {
@@ -137,6 +166,184 @@ impl Breed {
                 girth: 0.55,
                 chest: 18.0,
             },
+            Breed::Listener => Traits {
+                health: 14.0,
+                speed: 3.60,
+                winds: 0.45,
+                reach: 1.2,
+                damage: 18.0,
+                embers: 3,
+                light: 1.00,
+                girth: 0.55,
+                chest: 24.0,
+            },
+            Breed::Burrower => Traits {
+                health: 9.0,
+                speed: 3.40,
+                winds: 0.70,
+                reach: 1.2,
+                damage: 16.0,
+                embers: 2,
+                light: 0.80,
+                girth: 0.55,
+                chest: 10.0,
+            },
+            Breed::Subject => Traits {
+                health: 22.0,
+                speed: 2.60,
+                winds: 0.60,
+                reach: 1.3,
+                damage: 16.0,
+                embers: 3,
+                light: 1.00,
+                girth: 0.55,
+                chest: 24.0,
+            },
+            Breed::Stalker => Traits {
+                health: 10.0,
+                speed: 3.80,
+                winds: 0.50,
+                reach: 2.4,
+                damage: 14.0,
+                embers: 2,
+                light: 1.00,
+                girth: 0.55,
+                chest: 10.0,
+            },
+            Breed::Stoker => Traits {
+                health: 22.0,
+                speed: 2.00,
+                winds: 0.70,
+                reach: 1.5,
+                damage: 18.0,
+                embers: 4,
+                light: 0.50,
+                girth: 0.80,
+                chest: 32.0,
+            },
+            Breed::Drifter => Traits {
+                health: 12.0,
+                speed: 2.80,
+                winds: 0.70,
+                reach: 0.0,
+                damage: 10.0,
+                embers: 3,
+                light: 1.00,
+                girth: 0.55,
+                chest: 24.0,
+            },
+            Breed::Smelter => Traits {
+                health: 440.0,
+                speed: 2.00,
+                winds: 0.80,
+                reach: 0.0,
+                damage: 26.0,
+                embers: 7,
+                light: 0.10,
+                girth: 1.10,
+                chest: 38.0,
+            },
+            Breed::Sawyer => Traits {
+                health: 430.0,
+                speed: 4.00,
+                winds: 0.50,
+                reach: 2.6,
+                damage: 20.0,
+                embers: 7,
+                light: 0.10,
+                girth: 0.90,
+                chest: 14.0,
+            },
+            Breed::Stargazer => Traits {
+                health: 440.0,
+                speed: 2.40,
+                winds: 0.80,
+                reach: 0.0,
+                damage: 14.0,
+                embers: 7,
+                light: 0.10,
+                girth: 0.70,
+                chest: 40.0,
+            },
+            Breed::Icebound => Traits {
+                health: 430.0,
+                speed: 1.90,
+                winds: 0.80,
+                reach: 1.6,
+                damage: 28.0,
+                embers: 7,
+                light: 0.10,
+                girth: 1.10,
+                chest: 32.0,
+            },
+            Breed::Drowned => Traits {
+                health: 400.0,
+                speed: 2.10,
+                winds: 0.70,
+                reach: 1.6,
+                damage: 24.0,
+                embers: 7,
+                light: 0.10,
+                girth: 1.10,
+                chest: 32.0,
+            },
+            Breed::Tenant => Traits {
+                health: 520.0,
+                speed: 3.00,
+                winds: 0.70,
+                reach: 10.0,
+                damage: 18.0,
+                embers: 7,
+                light: 0.10,
+                girth: 0.90,
+                chest: 30.0,
+            },
+            Breed::Maw => Traits {
+                health: 430.0,
+                speed: 5.20,
+                winds: 0.95,
+                reach: 2.0,
+                damage: 28.0,
+                embers: 7,
+                light: 0.00,
+                girth: 1.40,
+                chest: 34.0,
+            },
+            Breed::Specimen => Traits {
+                health: 430.0,
+                speed: 3.20,
+                winds: 0.60,
+                reach: 1.6,
+                damage: 22.0,
+                embers: 7,
+                light: 0.10,
+                girth: 0.90,
+                chest: 28.0,
+            },
+        }
+    }
+
+    /// Ice does not carry it for long.
+    pub fn is_heavy(self) -> bool {
+        matches!(
+            self,
+            Breed::Brute | Breed::Stoker | Breed::Smelter | Breed::Icebound | Breed::Drowned
+        )
+    }
+
+    pub fn is_a_boss(self) -> bool {
+        BossKind::ALL.iter().any(|kind| boss_breed(*kind) == self)
+    }
+
+    /// Who lives only in this land.
+    pub fn native_to(land: Land) -> Self {
+        match land {
+            Land::Woods => Breed::Stalker,
+            Land::Works => Breed::Stoker,
+            Land::Waste => Breed::Drifter,
+            Land::City => Breed::Listener,
+            Land::Ice => Breed::Burrower,
+            Land::Institute => Breed::Subject,
         }
     }
 
@@ -147,6 +354,20 @@ impl Breed {
             Breed::Crawler => Some(Creature::Crawler),
             Breed::Brute => Some(Creature::Brute),
             Breed::Shooter => Some(Creature::Shooter),
+            Breed::Listener => Some(Creature::Listener),
+            Breed::Burrower => Some(Creature::Burrower),
+            Breed::Subject => Some(Creature::Subject),
+            Breed::Stalker => Some(Creature::Stalker),
+            Breed::Stoker => Some(Creature::Stoker),
+            Breed::Drifter => Some(Creature::Drifter),
+            Breed::Smelter => Some(Creature::Smelter),
+            Breed::Sawyer => Some(Creature::Sawyer),
+            Breed::Stargazer => Some(Creature::Stargazer),
+            Breed::Icebound => Some(Creature::Icebound),
+            Breed::Drowned => Some(Creature::Drowned),
+            Breed::Tenant => Some(Creature::Tenant),
+            Breed::Maw => Some(Creature::Maw),
+            Breed::Specimen => Some(Creature::Specimen),
             Breed::Double | Breed::Driver => None,
         }
     }
@@ -163,7 +384,22 @@ impl Breed {
             Breed::Walker => 2,
             Breed::Shooter => 3,
             Breed::Brute => 7,
+            Breed::Listener => 3,
+            Breed::Burrower => 2,
+            Breed::Subject => 3,
+            Breed::Stalker => 2,
+            Breed::Stoker => 4,
+            Breed::Drifter => 3,
             Breed::Double | Breed::Driver => 99,
+            // Nobody pays for a boss.
+            Breed::Smelter
+            | Breed::Sawyer
+            | Breed::Stargazer
+            | Breed::Icebound
+            | Breed::Drowned
+            | Breed::Tenant
+            | Breed::Maw
+            | Breed::Specimen => 99,
         }
     }
 }
@@ -228,9 +464,23 @@ pub struct Stranger {
     is_boss: bool,
     boss_resistance: f32,
     boss_max_health: Option<f32>,
+    /// Seconds for which a move of its own keeps it from hunting. See `bosses`.
+    performs: f32,
+    /// What one sees of that move, if it is not the sign before a blow.
+    poses: Option<Act>,
+    /// Under the ground or the water, where nobody sees it and nothing meets it.
+    is_under: bool,
+    /// Keeps to the dark, where one hardly sees it.
+    is_hidden: bool,
+    /// What it has got used to. Only `Breed::Subject` does.
+    pub hide: Hide,
+    /// Tiles per second on top of what its kind does.
+    pub haste: f32,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
+    /// Seconds for which it still walks slower.
+    chilled: f32,
     health: f32,
     /// Whose blow or shot was the last one, if it was one of the players.
     pub struck_by: Option<usize>,
@@ -402,6 +652,8 @@ const RUNS_OVER: f32 = 0.5;
 pub const EMBERS: Vec3 = Vec3::new(1.0, 0.3, 0.07);
 /// The one without a face has something colder in it.
 const COLD: Vec3 = Vec3::new(0.6, 0.85, 1.0);
+/// What the ones from the institute were kept in.
+pub const BROTH: Vec3 = Vec3::new(0.25, 1.0, 0.7);
 /// Seconds of warning at the first stop, and for how long it steps back after it has hit.
 const FIRST_WARNS: f32 = 0.7;
 const FIRST_STEPS_BACK: f32 = 5.0;
@@ -470,7 +722,7 @@ impl Stranger {
     /// Whether what stands in front of it turns see-through. One that a light drives back is no secret
     /// either, even though it does not hunt right now.
     pub fn shows_itself(&self) -> bool {
-        self.is_hunting() || (self.is_in_light && self.is_awake())
+        !self.is_under && (self.is_hunting() || (self.is_in_light && self.is_awake()))
     }
 
     pub fn watches(&self) -> bool {
@@ -513,7 +765,7 @@ impl Stranger {
     }
 
     pub fn can_be_hurt(&self) -> bool {
-        self.health > 0.0
+        self.health > 0.0 && !self.is_under
     }
 
     /// Whether something else has hit it in this step.
@@ -528,7 +780,10 @@ impl Stranger {
 
     /// Whether a blow now would throw it off its feet.
     pub fn is_open(&self) -> bool {
-        matches!(self.mood, Mood::Winding(_)) && self.breed != Breed::Double
+        // The blind one winds up in a move of its own.
+        let winds = self.breed == Breed::Listener && self.performs > 0.0;
+        let winds = winds && self.poses == Some(Act::Wind);
+        winds || matches!(self.mood, Mood::Winding(_)) && self.breed != Breed::Double
     }
 
     pub fn girth(&self) -> f32 {
@@ -592,13 +847,100 @@ impl Stranger {
         self.boss_max_health = Some(health);
     }
 
+    /// Stops hunting for so long, because a move from `bosses` has it. Blows still hurt it.
+    pub fn perform(&mut self, seconds: f32) {
+        self.performs = seconds;
+        self.poses = None;
+    }
+
+    /// The same, and it looks like this meanwhile.
+    pub fn perform_as(&mut self, act: Act, seconds: f32) {
+        self.perform(seconds);
+        self.poses = Some(act);
+    }
+
+    /// Down into the snow or the water, which puts out whatever burns on it.
+    pub fn dive(&mut self) {
+        self.is_under = true;
+        self.burns = 0.0;
+        self.shove = Vec2::ZERO;
+    }
+
+    pub fn come_up(&mut self) {
+        self.is_under = false;
+    }
+
+    pub fn is_under(&self) -> bool {
+        self.is_under
+    }
+
+    /// A step of such a move, in a straight line and along whatever is in the way.
+    pub fn go(&mut self, ground: &Ground, pos: &mut Pos, step: Vec2) {
+        let before = pos.tile;
+        pos.tile = ground.slide(before, step, self.aboard);
+        self.facing = step.normalize_or(self.facing);
+        self.stride += before.distance(pos.tile);
+        self.poses = None;
+    }
+
+    /// The same, seen as something else, after it has gone so many tiles.
+    pub fn perform_over(&mut self, seconds: f32, act: Act, gone: f32) {
+        self.performs = seconds;
+        self.poses = Some(act);
+        self.stride += gone;
+    }
+
+    /// Gets back so much of what it had, 0 to 1.
+    pub fn heal(&mut self, share: f32) {
+        let max = self
+            .boss_max_health
+            .unwrap_or_else(|| self.breed.traits().health);
+        self.health = (self.health + share * max).min(max);
+    }
+
+    /// What gets through to it of a hit of this kind.
+    pub fn takes(&mut self, harm: Harm, damage: f32) -> f32 {
+        match self.breed {
+            Breed::Subject => self.hide.lets_through(harm, damage),
+            _ => damage,
+        }
+    }
+
+    /// A step wherever it looks. Returns how many tiles it got ahead.
+    pub fn slip(&mut self, ground: &Ground, pos: &mut Pos, step: Vec2) -> f32 {
+        let before = pos.tile;
+        pos.tile = ground.slide(before, step, self.aboard);
+        self.stride += before.distance(pos.tile);
+        (pos.tile - before).dot(step.normalize_or_zero())
+    }
+
+    /// Whether it lies in wait or hunts and nothing has thrown it off its feet.
+    pub fn is_steady(&self) -> bool {
+        self.health > 0.0 && matches!(self.mood, Mood::Hunting | Mood::Idle(_))
+    }
+
+    /// Whether it is on its way, and neither strikes nor staggers.
+    pub fn is_on_its_way(&self) -> bool {
+        self.mood == Mood::Hunting && self.leap.is_none()
+    }
+
+    pub fn is_performing(&self) -> bool {
+        self.performs > 0.0
+    }
+
+    /// Stands dazed and open for so long.
+    pub fn stagger(&mut self, seconds: f32) {
+        self.performs = 0.0;
+        self.mood = Mood::Reeling(seconds);
+    }
+
     pub fn is_boss(&self) -> bool {
         self.is_boss
     }
 
-    /// The share of all damage that gets through, 1 for all of it.
+    /// The share of all damage that gets through, 1 for all of it and more for one that stands open.
     pub fn set_boss_resistance(&mut self, resistance: f32) {
-        self.boss_resistance = resistance.clamp(0.35, 1.0);
+        self.boss_resistance = resistance.clamp(0.35, 2.0);
     }
 
     pub fn is_facility_guardian(&self) -> bool {
@@ -625,6 +967,11 @@ impl Stranger {
         }
     }
 
+    /// An ice lance has gone through it.
+    pub fn chill(&mut self) {
+        self.chilled = 4.0;
+    }
+
     pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool, by: Option<usize>) {
         let traits = self.breed.traits();
         self.struck_by = by;
@@ -632,6 +979,10 @@ impl Stranger {
             self.fought_by[who] = true;
         }
         self.health -= damage * self.boss_resistance;
+        if self.hide.has_shrugged {
+            self.rouse();
+            return;
+        }
         if self.watches() {
             self.visit = Some(Visit::Comes);
         }
@@ -651,6 +1002,58 @@ impl Stranger {
             // The light ones stagger from anything.
             self.mood = Mood::Reeling(0.16);
         }
+    }
+}
+
+/// What the moves of the city need, see `natives::listener` and `bosses::skyline`.
+impl Stranger {
+    /// `perform`, and shows this act meanwhile.
+    pub fn play(&mut self, seconds: f32, act: Act) {
+        self.performs = seconds;
+        self.poses = Some(act);
+        // Whatever the ordinary hunt was about to do is off.
+        if !matches!(self.mood, Mood::Idle(_)) {
+            self.mood = Mood::Hunting;
+        }
+    }
+
+    /// A blow in the right moment has thrown it off its feet, and it is still down.
+    pub fn is_thrown(&self) -> bool {
+        matches!(self.mood, Mood::Reeling(left) if left > 0.2)
+    }
+
+    /// Lets the ordinary hunt go on where a move of its own ends.
+    pub fn stop_performing(&mut self) {
+        self.performs = 0.0;
+    }
+
+    /// Is after nobody any more.
+    pub fn calm(&mut self) {
+        self.mood = Mood::Idle(1.0);
+    }
+
+    pub fn hide(&mut self, is_hidden: bool) {
+        self.is_hidden = is_hidden;
+    }
+
+    /// Where a whistle has just called it to.
+    pub fn take_call(&mut self) -> Option<Vec2> {
+        self.called.take().map(|(at, _)| at)
+    }
+
+    /// One step of a move of its own towards a place, around walls. Says how far it got.
+    pub fn go_to(&mut self, ground: &Ground, at: &mut Pos, to: Vec2, speed: f32, dt: f32) -> f32 {
+        let before = at.tile;
+        if let Some(goal) = self.route.follow(ground, before, to, false, dt) {
+            let way = goal - before;
+            at.tile = ground.slide(before, way.clamp_length_max(speed * dt), false);
+            if way.length() > TURNS_FROM {
+                self.face_walk(way);
+            }
+        }
+        let gone = before.distance(at.tile);
+        self.stride += gone;
+        gone
     }
 }
 
@@ -689,6 +1092,7 @@ pub fn spawn_stranger<'a>(
     };
     let color = match stranger.breed {
         Breed::Double => COLD,
+        Breed::Subject | Breed::Specimen => BROTH,
         _ => EMBERS,
     };
     commands.spawn((
@@ -943,6 +1347,11 @@ pub fn hunt(
         if is_the_first {
             traits.winds = FIRST_WARNS;
         }
+        if other.chilled > 0.0 {
+            other.chilled -= dt;
+            traits.speed *= if other.is_boss() { 0.75 } else { 0.5 };
+        }
+        traits.speed += other.haste;
         let side = ground.side(other.aboard);
         // While a train brakes or pulls up, what is outside is not where the maps say.
         if !other.aboard && !is_docked && !is_beside {
@@ -971,7 +1380,8 @@ pub fn hunt(
         }
         if other.burns > 0.0 {
             other.burns -= dt;
-            other.health -= 2.6 * dt * other.boss_resistance;
+            let burnt = other.takes(Harm::Fire, 2.6 * dt);
+            other.health -= burnt * other.boss_resistance;
             if chance.0.f32() < dt * 14.0 {
                 let around = Vec2::from_angle(chance.0.f32() * 6.3) * 0.25;
                 let fire = Pos::at(pos.tile + around, pos.height + 10.0 + chance.0.f32() * 22.0);
@@ -1009,6 +1419,11 @@ pub fn hunt(
             pos.tile = ground.slide(pos.tile, other.shove * dt, other.aboard);
             let slows = ops::exp(-9.0 * dt);
             other.shove *= slows;
+        }
+
+        if other.performs > 0.0 {
+            other.performs -= dt;
+            continue;
         }
 
         let sees = player.aboard == other.aboard && player.leap.is_none();
@@ -1199,7 +1614,7 @@ pub fn hunt(
                     let more = if other.health_share() < 0.5 { 9 } else { 5 };
                     Mood::Firing(0.0, more)
                 }
-                Breed::Crawler => Mood::Rushing(0.34, towards),
+                Breed::Crawler | Breed::Stalker => Mood::Rushing(0.34, towards),
                 Breed::Brute if other.charges => Mood::Rushing(0.9, other.facing),
                 _ if distance < traits.reach + 0.35 && is_clear() => {
                     other.follows_through = BLOW_SECONDS;
@@ -1446,6 +1861,10 @@ pub fn hunt(
             }
             Mood::Hunting if distance < reach && is_clear() => {
                 other.charges = false;
+                if other.breed == Breed::Stalker {
+                    // Nobody sees this one coming, so they hear it.
+                    cues_there.write(Cue::Roars.at(pos.tile));
+                }
                 Mood::Winding(traits.winds)
             }
             Mood::Hunting
@@ -1575,6 +1994,7 @@ impl Stranger {
     fn acting(&self) -> Act {
         match self.mood {
             _ if self.leap.is_some() => Act::Leap,
+            _ if self.performs > 0.0 => self.poses.unwrap_or(Act::Wind),
             // Nothing hides the sign that it is about to strike.
             Mood::Winding(_) => Act::Wind,
             Mood::Rushing(..) if self.breed == Breed::Brute => Act::Rush,
@@ -1625,6 +2045,10 @@ impl Stranger {
 
 /// Like the walls that go transparent for whoever is behind them.
 const SEEN_THROUGH: f32 = 0.6;
+/// What is left to see of whoever hides in the dark.
+const IN_THE_DARK: f32 = 0.14;
+/// What the driving snow leaves of a drifter that walks in it.
+const HARDLY_SEEN: f32 = 0.16;
 
 /// Whether something as wide as the brute stands in the picture before somebody.
 fn hides(wide: Pos, behind: Pos) -> bool {
@@ -1655,10 +2079,11 @@ pub fn pose_strangers(
     let seen = players.iter().find(|(_, at)| at.tile == own.tile);
     let is_hiding = |pos: &Pos| seen.is_some_and(|(_, at)| hides(*pos, *at));
     for (entity, mut other, pos, stance, mut sprite, mut anchor) in &mut strangers {
-        let goal = if other.breed == Breed::Brute && is_hiding(pos) {
-            SEEN_THROUGH
-        } else {
-            1.0
+        let goal = match other.breed {
+            _ if other.is_hidden => IN_THE_DARK,
+            Breed::Drifter if other.is_in_the_snow() => HARDLY_SEEN,
+            Breed::Brute | Breed::Smelter | Breed::Stargazer if is_hiding(pos) => SEEN_THROUGH,
+            _ => 1.0,
         };
         let step = 5.0 * dt;
         other.solid += (goal - other.solid).clamp(-step, step);
@@ -1676,16 +2101,24 @@ pub fn pose_strangers(
         }
         let color = match other.mood {
             _ if other.flinch > 0.0 => STRUCK,
+            _ if let Some(tint) = other.hide.tint() => tint,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
+            _ if other.chilled > 0.0 => Color::srgb(0.6, 0.95, 1.5),
             _ => Color::WHITE,
         };
+        if other.is_under {
+            // Without a shadow either.
+            art.repaint(Look::Dot, Color::NONE, &mut sprite, &mut anchor);
+            continue;
+        }
         if let Some(who) = other.breed.creature() {
             let look = Look::Creature {
                 who,
                 frame: creatures.frame(who, act, other.acts_for, other.stride),
                 direction: direction_index(other.facing),
             };
-            let color = color.with_alpha(other.solid);
+            let solid = if other.is_under { 0.0 } else { other.solid };
+            let color = color.with_alpha(solid);
             art.repaint(look, color, &mut sprite, &mut anchor);
             continue;
         }
@@ -1708,14 +2141,24 @@ pub fn pose_strangers(
     }
 }
 
+impl Stranger {
+    /// Nobody can tell it from the snow until it aims, or somebody hits it.
+    fn is_in_the_snow(&self) -> bool {
+        self.flinch <= 0.0 && matches!(self.act, Act::Idle | Act::Walk | Act::Waiting)
+    }
+}
+
 /// How the fire in it shows: radius, power and height.
 struct Fire(f32, f32, f32);
 
 impl Stranger {
     fn fire(&self) -> Fire {
-        let is_big = self.breed == Breed::Brute;
+        let is_big = self.breed.is_heavy() || self.breed == Breed::Specimen;
         match self.act {
+            _ if self.is_under => Fire(0.0, 0.0, 0.0),
             _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),
+            _ if self.is_hidden => Fire(0.0, 0.0, 0.0),
+            _ if self.hide.tint().is_some() => Fire(70.0, 1.9, self.chest()),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
@@ -1769,7 +2212,7 @@ pub fn give_signs(
             glow.power = power;
             glow.lift = lift;
         }
-        let begins = other.act == Act::Wind && other.acts_for == 0.0;
+        let begins = other.act == Act::Wind && other.acts_for == 0.0 && !other.is_under;
         if !begins || other.breed == Breed::Double {
             continue;
         }

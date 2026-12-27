@@ -67,6 +67,64 @@
   },
   {
    "sound": {
+    "Cue": {
+     "Shot": "Slag"
+    }
+   },
+   "name": "shot_slag",
+   "files": [
+    "flare_lit_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.5,
+   "heard": "The slag leaves the spout: the same scratch and roar as a flare."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Shot": "Saw"
+    }
+   },
+   "name": "shot_saw",
+   "files": [
+    "hits_iron_1.flac",
+    "hits_iron_2.flac",
+    "hits_iron_3.flac"
+   ],
+   "loop": false,
+   "volume": 0.4,
+   "heard": "The blade jumps out of its fork: a clank with a ring, like iron on iron."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Shot": "Lance"
+    }
+   },
+   "name": "shot_lance",
+   "files": [
+    "cold_fire_breaks_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.8,
+   "heard": "The ice goes: it breaks like glass, and a cold breath comes after it."
+  },
+  {
+   "sound": {
+    "Cue": {
+     "Shot": "Arc"
+    }
+   },
+   "name": "shot_arc",
+   "files": [
+    "glass_breaks_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.4,
+   "heard": "The charge jumps: a crack, and then it rains sparks."
+  },
+  {
+   "sound": {
     "Cue": "Loads"
    },
    "name": "loads",

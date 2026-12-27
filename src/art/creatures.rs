@@ -27,6 +27,24 @@ pub enum Creature {
     Remains,
     /// Alive, in a cage.
     Passenger,
+    // The ones that only live in one land.
+    Listener,
+    Burrower,
+    Subject,
+    Stalker,
+    Stoker,
+    Drifter,
+    // The bosses.
+    Smelter,
+    Sawyer,
+    Stargazer,
+    Icebound,
+    Drowned,
+    Tenant,
+    Maw,
+    Specimen,
+    /// What splits off it.
+    Copied,
 }
 
 /// What has taken the place of somebody.
@@ -325,6 +343,7 @@ mod tests {
         let more = [
             (Creature::Walker, Act::Waiting),
             (Creature::Brute, Act::Rush),
+            (Creature::Smelter, Act::Rush),
             (Creature::Face, Act::Idle),
             (Creature::Face, Act::Knock),
             (Creature::Face, Act::Hit),
@@ -332,9 +351,11 @@ mod tests {
             (Creature::Passenger, Act::Idle),
         ];
         use Creature::*;
-        let acts = [Walker, Crawler, Shooter, Brute]
-            .iter()
-            .flat_map(|who| usual.map(|act| (*who, act)));
+        let whole = [
+            Walker, Crawler, Shooter, Brute, Listener, Burrower, Subject, Stalker, Stoker, Drifter,
+            Smelter, Sawyer, Stargazer, Icebound, Drowned, Tenant, Maw, Specimen,
+        ];
+        let acts = whole.iter().flat_map(|who| usual.map(|act| (*who, act)));
         for act in acts.chain(more) {
             assert!(creatures.acts.contains_key(&act), "{act:?}");
         }
@@ -357,8 +378,9 @@ mod tests {
             acts.map(|(_, frames)| usize::from(frames.count))
                 .sum::<usize>()
         };
-        let whole: usize = [Walker, Crawler, Shooter, Brute].map(of).iter().sum();
         let one_sided: usize = [Face, Remains, Passenger].map(of).iter().sum();
+        let all = creatures.acts.values().map(|it| usize::from(it.count));
+        let whole = all.sum::<usize>() - one_sided;
         assert_eq!(frames, whole * 8 + one_sided * 2);
     }
 }

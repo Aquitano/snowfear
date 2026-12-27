@@ -8,10 +8,10 @@ These notes give away the whole prototype. Play one round first.
 2. At a stop you go out until the cold drives you back, warm up aboard and go out again. E breaks things open blow by blow, and every blow throws out a piece.
 3. The bag keeps its things aboard. Holding E on the crate beside the side door empties it piece by piece. What is in it can also go straight into the stove or a blueprint, and is used before the stores. Q opens BUILD, with only what one puts up with one's own hands: workbench, stool, table, and what one has found. Q with the pointer on such a thing lifts it to put it somewhere else. E on a station opens the page of that station with only its own recipes, and E or a click there lays the thing out on it. Holding E throws the pieces in. The workbench comes first, then the first gun.
 4. All doors in the train stand open. Behind the first car it is colder than outside. One runs in for a crate of coal, or to fill the radiator on the far wall, and back to the stove. Once a radiator is full the ice breaks, the car thaws and hands over its prize, and from then on it eats a part of the fire until it is switched off at the board beside the stove. See "The four cars". What stands in it is yours then: carry it with Q, turn it with R, or break it up with the bar.
-5. You pick one of two stops at the route table. On the ride you keep the fire going, shut the window that the wind throws open, and decide how far to open the regulator. Holding E on the route table under way rests until the stop, eight times as fast. It ends by itself when the fire has 8 s left, and with anything that happens.
+5. You pick one of the ways at the route table. See "The way through the lands". On the ride you keep the fire going, shut the window that the wind throws open, and decide how far to open the regulator. Holding E on the route table under way rests until the stop, eight times as fast. It ends by itself when the fire has 8 s left, and with anything that happens.
 6. On the third ride a horn sounds once, far away, and nothing comes. Later the other train does. A horn at 480 m, again at 360 m, the lamp at 240 m. Only then a strip at the top shows how close it is. Full fire gets away from it, otherwise it comes alongside for 70 seconds. Once it is alongside, full fire still gets away only when everybody is aboard the home train. Its crew jumps over, and so can you. The golden chest stands on its last car. At the coupling you cut that car loose. This is an optional jackpot fight: drive at full fire to escape, or risk the meeting for the chest.
 7. It has three cars. On the last one stands the driver. Killing him does not end the round, but the golden chest may hold the best gun or part you do not have yet. It can meet you again later.
-8. After three stops, a third route can lead to the Nuclear facility. Take the core from the pit and its guardian wakes. Kill the guardian to win the round and bring the Organ gun home for everybody. The facility is the deliberate end; the other train is the repeatable risk and reward.
+8. After three stops, one more way leads to the Nuclear facility. Take the core from the pit and its guardian wakes. Kill the guardian to win the round and bring the Organ gun home for everybody. The facility is the deliberate end; the other train is the repeatable risk and reward.
 
 Whoever dies or wins drives the other train in the next round, with the same face and the last gun. Each win makes that train stronger.
 
@@ -122,9 +122,27 @@ At 0.3 for each car nobody of six got through with two of them.
 
 The bot goes out twice at each stop, takes any way it is offered, never switches a car off, leaves the crates in the cars alone and burns wood only once the fire is out. People can do all of that better. The halt, the cold store and the yard have 10 to 22 coal, Pit 4 has 13 to 30, all of it further than 14 tiles from the door, the glasshouse 3 to 7, the weather post and the timber camp 1 to 4, but the timber camp has more than 100 wood, and three of those are one coal. `cargo test cars_eat -- --ignored --nocapture` prints all of it.
 
+## The way through the lands
+
+The first round of all begins at Halt 14, as it always did, with 8 coal and no choice. "Choose a land" on the title leads to a page with the six lands, and from the second round on "Begin" does as well. The marked one says what it changes for the whole round:
+
+| Land | First stop | Coal, wood, scrap at the start | Each heap has one more | Each heap has one less | Gun |
+| --- | --- | --- | --- | --- | --- |
+| Woods | Timber camp | 8, 10, 2 | wood | scrap | Scattergun |
+| Works | Halt 14 | 12, 2, 4 | coal | wood | Longarm |
+| Waste | Weather post | 8, 2, 8 | scrap | wood | Longarm |
+| City | Boulevard | 6, 4, 8 | scrap | coal | Scattergun |
+| Ice desert | Lost caravan | 14, 4, 2 | coal | scrap | Organ gun |
+| Institute | Laboratory | 6, 8, 4 | wood | coal | Organ gun |
+
+- A heap has two or three pieces, a wreck five of scrap. The gun lies ready in the furthest locker from the first hard stop on, one for each who does not have it, until all of them do. The golden chest prefers it too. The numbers are in `src/start.rs`.
+- The train stays in a land for two or three stops, as long as there are new ones. City, ice desert and institute have only two, so on from the first one there is one way. Then two other lands lie ahead, first those nobody has seen. The page of routes says "Still Woods", "On to: City" or "Woods boss".
+- The lever goes where it wants, also into another land.
+- Test whether two or three stops feel like staying somewhere, and whether anybody chooses a land for its gun.
+
 ## Stops with something of their own
 
-The route table offers places nobody has been to in this round as long as there are any.
+Within a land the route table offers places nobody has been to in this round as long as there are any.
 
 | Stop | What it has | How one plays with it | Off the way |
 | --- | --- | --- | --- |
@@ -150,7 +168,7 @@ Whoever has the thing already finds one scrap there. The first call comes 1.5 ti
 
 ## The country on the way
 
-- Each stop lies in one of three lands, and the ride shows the one it leads to: woods, works or waste. It begins some seconds after leaving, behind what one can already see. The ground of the ride and of the stop goes with it: earth and needles under the trees, soot beside the works, ripples of wind in the waste.
+- Each stop lies in one of six lands, and the ride shows the one it leads to: woods, works, waste, city, ice desert or institute. It begins some seconds after leaving, behind what one can already see. The ground of the ride and of the stop goes with it: earth and needles under the trees, soot beside the works, ripples of wind in the waste.
 - It is settled on leaving how much it snows on the ride and at the stop behind it: mostly not at all, 3 times in 10 a little, and from the fourth stop on 1 time in 10 a lot. A place with wind never has a clear sky from then on. That is only a picture and takes no warmth.
 
 ## The flare
@@ -174,7 +192,7 @@ After the third stop something always gets in, and later about one time in three
 
 ## The station
 
-From the fourth stop on the page of routes has a third way, once in a round, drawn in by hand: the Nuclear facility. It stays there until somebody takes it.
+From the fourth stop on the page of routes has one more way, once in a round, drawn in by hand: the Nuclear facility. It stays there until somebody takes it.
 
 1. The gate has no wheel. The man who took it off lies in the hut beside the platform, and his trail leads back to the gate.
 2. Inside it is warm, 1 to 13 warmth a second, the deeper the more. A counter ticks, and faster near the core.
@@ -189,23 +207,37 @@ From the fourth stop on the page of routes has a third way, once in a round, dra
 
 ## Hand-drawn branch lines
 
-After the crew has visited a regular stop in a land, the route page can add one fourth, sketched way
-with a guaranteed boss encounter and a visible reward. It is optional and never replaces the two fresh
-regular choices or the Nuclear facility.
+Once the crew has seen two regular stops of a land, the route page adds a sketched way to its boss, the
+last row of the page. It is optional and never replaces the regular ways or the Nuclear facility. There
+is one boss at a time and no limit in a round. One that has fallen does not come back, and one that was
+passed up or fled from is offered again as long as the train is in its land. Works and Woods have two.
+Behind a boss the way always leads to other lands.
+
+Each boss that has fallen takes 10 % of the health of the guardian in the Nuclear facility, at most half.
+The row of the facility says so, and so does a line when the guardian wakes. "One more boss is beaten"
+under "City, ice and institute" on the debug page counts one without a fight.
 
 | Branch | Rule to test | Boss counterplay | Reward |
 | --- | --- | --- | --- |
-| Foundry line | Keep shots, blows and dashes quiet | Use the quiet approach to open the armoury | 3 shared scrap and 2 personal embers each |
-| Sawmill line | Move between tree cover and open glades | Draw the fast attacker through the trees | 3 shared scrap and 2 personal embers each |
-| Observatory line | Watch the gust warning and wait in a hut | Fight the shooter in the open while a gust blows | 3 shared scrap and 2 personal embers each |
-| Breakwater line | Carry lightly and step ashore to rest the ice | Lead the brute onto cracking ice | 3 shared scrap and 2 personal embers each |
-| Flooded station | Throw the pump switch and watch the lower concourse change | Power the pumps to clear a firing lane | 3 shared scrap, 2 personal embers each, then choose one of two shared blueprints |
+| Foundry line | Keep shots, blows and dashes quiet | The Smelter: stand in front of a wall, a wreck or a tank when it charges, and hit it while it is cracked or vents | 3 shared scrap and 2 personal embers each |
+| Sawmill line | Move between tree cover and open glades | The Sawyer throws a blade that comes back along its lane, and rushes. Stand in front of a tree: it fells the tree and is stuck for 3 s. Without one it rests for 2 s. Below 40 % it rushes up to three times in a row | 3 shared scrap and 2 personal embers each |
+| Observatory line | Watch the gust warning and wait in a hut | The Stargazer: keep moving under its stars, step aside in a hut when it aims through the door, and hit it in the gust | 3 shared scrap and 2 personal embers each |
+| Breakwater line | Carry lightly and step ashore to rest the ice | The Icebound stamps a circle and two rings, one after the other, so step back in once the circle has come down. Each stamp cracks the ice, and where it has cracked, the Icebound falls in and is open for 3 s. In between it hurls its anchor along a lane. Below 50 % it sheds its ice, slides across the floe and hurls three anchors | 3 shared scrap and 2 personal embers each |
+| Flooded station | Throw the pump switch and watch the lower concourse change | The Drowned dives and comes up in three marked circles, or sends a swell along a lane, and rests for 2.6 s after it. Below 50 % a ring follows the last circle. With the pumps on it lies stranded, then crawls to the switch and tears out the cables. Whoever stays close makes it stop to slam | 3 shared scrap, 2 personal embers each, then choose one of two shared blueprints |
+| Crevasse line | Leave the marked ground, on foot or with a dash | Let the maw come up against a rock or bite a burning flare, and it lies open longer | 3 shared scrap and 2 personal embers each |
 
-A boss takes full damage while its counterplay holds, and 55 % of it otherwise. The same goes for
-burning. What it wants is said once the train stands. At the Observatory a gust blows for 6 s out of
+No boss has armour. Every blow is marked on the ground at least 0.6 s ahead, and after its big moves a
+boss stands open. The maw cannot be hit under the ice, and takes everything above it. The Smelter and the
+Stargazer take half as much again while they stand open.
+
+- The Smelter has 440 health. It pours a lane of slag that burns for 6 s, slams a circle and then a ring around it, and charges. A charge into something solid cracks it for 3 s, one into nothing leaves it open for 2 s. Below half its health it is faster, pours three lanes, leaves fire in its steps, and vents for 3 s after every third move.
+- The Stargazer has 440 health. Every second star falls where somebody is going. After its stars or its beam it is open for 2 s. The gust throws it off for 2.6 s, its guard is down until the wind falls, and its stars go astray. Below 40 % it calls four waves of nine circles with one gap that moves.
+- A stoker of the Works bursts 1 s after it falls, 2.2 tiles wide, and burns the others too. A drifter of the Waste can hardly be seen until it aims for 0.85 s, fires once and leaves with the wind.
+
+What a boss wants is said once the train stands. At the Observatory a gust blows for 6 s out of
 every 20, the first one 4 s after arrival. In the open it costs as much warmth as a storm.
 
-The fourth row can be declined. Test that the branch map has a reachable boss arena, a reachable
+The row can be declined. Test that the branch map has a reachable boss arena, a reachable
 locker, and an outward route back to the train. Retreating keeps the ordinary route available.
 
 At the flooded station the pump switch changes the water level. A powered pump opens the lower
@@ -218,6 +250,20 @@ know. Foundry offers longarm, hot, spike or barrel. Sawmill offers drum, spike, 
 Observatory offers organ, barrel, longarm, drum, hot or spike. Breakwater offers scattergun, hot, spike or drum.
 The Flooded station offers longarm, hot, spike or barrel. The pair is shared, and the unused drawing
 is lost when the crew chooses one.
+
+Each boss leaves something for everybody who has hit it, and 12 rounds with it. No bench makes the four
+guns, and "All weapons" on the page for trying things out gives them as well.
+
+| Boss | Leaves | What it does |
+| --- | --- | --- |
+| Foundry | Slag thrower | Harm 5, reach 7, holds 5. The snow burns for 4 s where it lands, 1.2 tiles around, but not aboard |
+| Sawmill | Saw launcher | Harm 9, reach 22, holds 3. The blade comes back from four walls and can hit the same ones again |
+| Breakwater | Ice lance | Harm 10, reach 15, holds 4. Goes through five, who walk half as fast for 4 s, a boss a quarter slower |
+| Skyline | Arc gun | Harm 7, reach 8, holds 6. Jumps up to 4.5 tiles to the next one, three times, with a fifth less harm each |
+| Observatory, Flooded, Crevasse, Vault | Long barrel, drum, bayonet, hot rounds | As from a bench |
+
+"Trophies" on the title shows what has been earned in all rounds, and lets one wear a coat for each boss.
+It lies in `Snowfear/trophies.txt` beside `sound.txt`.
 
 ## From the middle of a round on
 

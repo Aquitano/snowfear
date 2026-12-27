@@ -71,6 +71,10 @@ pub enum Icon {
     Scattergun,
     Longarm,
     Organ,
+    Slag,
+    Saw,
+    Lance,
+    Arc,
 }
 
 impl From<Item> for Icon {

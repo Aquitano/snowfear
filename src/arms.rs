@@ -6,6 +6,7 @@ use serde::Deserialize;
 use crate::{
     art::{Art, Look, figures::Figures, models::FLOOR},
     body::{MUZZLE_AHEAD, muzzle, on_screen_by},
+    bosses::{Tank, crack_tank},
     controls::{Button, Controls},
     dread::Face,
     effects::{Effects, Met, Particle, Say, flash, speck, spray},
@@ -17,14 +18,16 @@ use crate::{
     loot::{Chance, Rich, drop_loot, strike},
     menu::Menu,
     mouse::Aim,
+    natives::Harm,
     player::{Player, direction_index, hurt},
     room::Item as Standing,
     run::{Loot, Run, SEATS, Toll},
     salvage::{PANEL_WOOD, Panel},
     sound::{By, Cue, CueAt, by},
-    stops::{BossKind, BossRule},
+    stops::AtStop,
     strangers::{BLACK_BLOOD, Stranger},
     train::{Kind, TRAIN_WIDTH},
+    view::Glow,
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug, Deserialize)]
@@ -33,6 +36,25 @@ pub enum Gun {
     Scattergun,
     Longarm,
     Organ,
+    // Only bosses have these. New ones go to the end, because what is remembered counts them.
+    Slag,
+    Saw,
+    Lance,
+    Arc,
+}
+
+/// What a shot does besides hitting.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Trick {
+    None,
+    /// The ground burns where it ends.
+    Burns,
+    /// Comes back from so many more walls.
+    Bounces(u8),
+    /// Whoever it goes through walks slower.
+    Chills,
+    /// From whoever it hits it goes on to the next one.
+    Jumps,
 }
 
 /// Something that fits on a gun.
@@ -142,13 +164,25 @@ struct Shape {
     kick: f32,
     /// Hits with all it has up to the first of these tiles, and with little from the second on.
     fades: Option<[f32; 2]>,
+    /// Tiles per second.
+    flies: f32,
+    trick: Trick,
 }
 
 /// What is left of a hit where a shot has faded.
 const FADED: f32 = 0.2;
 
 impl Gun {
-    pub const ALL: [Gun; 4] = [Gun::Nailer, Gun::Scattergun, Gun::Longarm, Gun::Organ];
+    pub const ALL: [Gun; 8] = [
+        Gun::Nailer,
+        Gun::Scattergun,
+        Gun::Longarm,
+        Gun::Organ,
+        Gun::Slag,
+        Gun::Saw,
+        Gun::Lance,
+        Gun::Arc,
+    ];
 
     fn shape(self) -> Shape {
         match self {
@@ -164,6 +198,8 @@ impl Gun {
                 shove: 4.2,
                 kick: 4.0,
                 fades: None,
+                flies: BULLET_SPEED,
+                trick: Trick::None,
             },
             Gun::Scattergun => Shape {
                 holds: 2,
@@ -177,6 +213,8 @@ impl Gun {
                 shove: 6.5,
                 kick: 10.0,
                 fades: Some([2.0, 4.0]),
+                flies: BULLET_SPEED,
+                trick: Trick::None,
             },
             Gun::Longarm => Shape {
                 holds: 4,
@@ -190,6 +228,8 @@ impl Gun {
                 shove: 8.0,
                 kick: 9.0,
                 fades: None,
+                flies: BULLET_SPEED,
+                trick: Trick::None,
             },
             Gun::Organ => Shape {
                 holds: 36,
@@ -203,6 +243,68 @@ impl Gun {
                 shove: 2.2,
                 kick: 2.6,
                 fades: None,
+                flies: BULLET_SPEED,
+                trick: Trick::None,
+            },
+            Gun::Slag => Shape {
+                holds: 5,
+                every: 0.8,
+                loads: 2.1,
+                damage: 5.0,
+                pellets: 1,
+                spread: 0.04,
+                reach: 7.0,
+                pierces: 1,
+                shove: 1.5,
+                kick: 6.0,
+                fades: None,
+                flies: 15.0,
+                trick: Trick::Burns,
+            },
+            Gun::Saw => Shape {
+                holds: 3,
+                every: 0.7,
+                loads: 1.8,
+                damage: 9.0,
+                pellets: 1,
+                spread: 0.0,
+                reach: 22.0,
+                pierces: 8,
+                shove: 3.0,
+                kick: 7.0,
+                fades: None,
+                flies: 15.0,
+                trick: Trick::Bounces(BOUNCES),
+            },
+            Gun::Lance => Shape {
+                holds: 4,
+                every: 0.85,
+                loads: 1.6,
+                damage: 10.0,
+                pellets: 1,
+                spread: 0.0,
+                reach: 15.0,
+                pierces: 5,
+                shove: 2.0,
+                kick: 6.0,
+                fades: None,
+                flies: 26.0,
+                trick: Trick::Chills,
+            },
+            Gun::Arc => Shape {
+                holds: 6,
+                every: 0.5,
+                loads: 1.7,
+                damage: 7.0,
+                pellets: 1,
+                spread: 0.02,
+                reach: 8.0,
+                pierces: 4,
+                shove: 1.0,
+                kick: 3.0,
+                fades: None,
+                flies: BULLET_SPEED,
+                trick: Trick::Jumps,
             },
         }
     }
@@ -214,6 +316,23 @@ impl Gun {
             Gun::Scattergun => Recipe::Scattergun,
             Gun::Longarm => Recipe::Longarm,
             Gun::Organ => Recipe::Organ,
+            Gun::Slag => Recipe::Slag,
+            Gun::Saw => Recipe::Saw,
+            Gun::Lance => Recipe::Lance,
+            Gun::Arc => Recipe::Arc,
+        }
+    }
+
+    /// How its shots look, how long, and how the muzzle lights up.
+    fn glows(self) -> (Color, f32, Vec3) {
+        let warm = Vec3::new(1.0, 0.75, 0.4);
+        match self {
+            Gun::Slag => (Color::srgb(4.0, 1.3, 0.3), 9.0, Vec3::new(1.0, 0.45, 0.15)),
+            Gun::Saw => (Color::srgb(1.3, 1.4, 1.5), 7.0, warm),
+            Gun::Lance => (Color::srgb(1.2, 2.6, 3.6), 18.0, Vec3::new(0.5, 0.85, 1.0)),
+            Gun::Arc => (Color::srgb(1.6, 2.2, 4.4), 16.0, Vec3::new(0.45, 0.6, 1.0)),
+            Gun::Scattergun => (Color::srgb(4.0, 3.0, 1.6), 6.0, warm),
+            _ => (Color::srgb(4.0, 3.0, 1.6), 14.0, warm),
         }
     }
 }
@@ -234,6 +353,7 @@ pub struct Bullet {
     shove: f32,
     fades: Option<[f32; 2]>,
     is_hot: bool,
+    trick: Trick,
     is_theirs: bool,
     /// Which of the players has fired it.
     by: Option<usize>,
@@ -272,6 +392,11 @@ impl Bullet {
 }
 
 const BULLET_SPEED: f32 = 34.0;
+/// How many walls a blade comes back from.
+const BOUNCES: u8 = 4;
+/// How far an arc jumps, and how much of its harm is left after that.
+const JUMPS: f32 = 4.5;
+const JUMP_KEEPS: f32 = 0.8;
 const NAIL_SPEED: f32 = 9.5;
 const MUZZLE: f32 = 17.0;
 /// Tiles after which a bullet is drawn where it flies.
@@ -297,6 +422,7 @@ pub fn spawn_nail(
         shove: 3.0,
         fades: None,
         is_hot: false,
+        trick: Trick::None,
         is_theirs: true,
         by: None,
         earner: None,
@@ -374,7 +500,7 @@ pub fn swing(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &Pos, &Target)>,
-    mut strangers: Query<(&mut Stranger, &Pos, Option<&BossRule>)>,
+    mut strangers: Query<(&mut Stranger, &Pos)>,
     mut faces: Query<(&mut Face, &Pos)>,
     mut rich: Query<(Entity, &mut Rich, &Pos)>,
     (items, mut panels, mut met): (Query<&Standing>, Query<&mut Panel>, MessageWriter<Met>),
@@ -407,7 +533,7 @@ pub fn swing(
     let facing = player.facing;
     let foe_is_near = strangers
         .iter()
-        .any(|(other, at, _)| other.is_awake() && at.tile.distance(from) < 10.0);
+        .any(|(other, at)| other.is_awake() && at.tile.distance(from) < 10.0);
     player.busy = true;
     player.swing = SWING_SECONDS;
     cues.write(by(Cue::Swing));
@@ -436,7 +562,7 @@ pub fn swing(
     let hits = |at: Vec2| work == Some(at) || swing_reaches(from, facing, at);
     let mut has_hit = false;
     let mut wall_in_the_way = None;
-    for (mut other, at, rule) in &mut strangers {
+    for (mut other, at) in &mut strangers {
         let meets_at = other.nearest(at.tile, from);
         if other.aboard != player.aboard || !hits(meets_at) || !other.can_be_hurt() {
             continue;
@@ -449,13 +575,7 @@ pub fn swing(
         let is_open = other.is_open();
         let damage = run.blow() * if is_open { 2.0 } else { 1.0 };
         let push = (at.tile - from).normalize_or(facing) * if is_open { 9.0 } else { 5.0 };
-        if rule.is_some_and(|rule| rule.kind == BossKind::Foundry) {
-            other.set_boss_resistance(if run.visitors.sound < crate::visitors::SOUND_LIMIT * 0.5 {
-                1.0
-            } else {
-                0.55
-            });
-        }
+        let damage = other.takes(Harm::Bar, damage);
         other.hurt(damage, push, is_open, Some(run.turn()));
         bleed_out(
             &mut commands,
@@ -684,6 +804,7 @@ pub fn shoot(
     trigger.wait = shape.every * quick;
     trigger.shots += 1;
     run.make_sound(SHOT_SOUND);
+    run.note_a_shot();
     if let Some(held) = run.me.held_mut(gun) {
         held.loaded -= 1;
     }
@@ -694,6 +815,7 @@ pub fn shoot(
     }
     let is_third = run.has(Perk::Nerves) && trigger.shots.is_multiple_of(3);
     let barrel = held.barrel();
+    let (color, length, light) = gun.glows();
     let muzzle = muzzle(&figures, run.skin(), gun, *pos, player.facing);
     for pellet in 0..shape.pellets {
         let even = match shape.pellets {
@@ -711,13 +833,14 @@ pub fn shoot(
                 at: pos.tile,
                 beside: muzzle.tile - pos.tile - player.facing * MUZZLE_AHEAD,
                 gone: 0.0,
-                velocity: way * BULLET_SPEED,
+                velocity: way * shape.flies,
                 left: shape.reach * barrel + MUZZLE_AHEAD,
                 damage: shape.damage * barrel * if is_third { 3.0 } else { 1.0 },
                 pierces: shape.pierces,
                 shove: shape.shove,
                 fades: shape.fades.map(|tiles| tiles.map(|tile| tile * barrel)),
                 is_hot: held.has(Part::Hot),
+                trick: shape.trick,
                 is_theirs: false,
                 by: Some(run.turn()),
                 earner: Some(run.turn()),
@@ -726,15 +849,15 @@ pub fn shoot(
             if is_third {
                 Color::srgb(4.0, 1.2, 0.8)
             } else {
-                Color::srgb(4.0, 3.0, 1.6)
+                color
             },
-            if shape.pellets > 1 { 6.0 } else { 14.0 },
+            length,
         );
     }
     flash(
         &mut commands,
         muzzle,
-        Vec3::new(1.0, 0.75, 0.4),
+        light,
         // Everything around is seen for a moment, but a fast gun must not flicker.
         170.0 + 20.0 * shape.kick,
         1.0 + 0.28 * shape.kick,
@@ -805,9 +928,10 @@ pub fn fly_bullets(
     mut cues: MessageWriter<By>,
     (mut cues_there, mut met): (MessageWriter<CueAt>, MessageWriter<Met>),
     mut players: Query<(&mut Player, &Pos), Without<Bullet>>,
-    mut bullets: Query<(Entity, &mut Bullet, &mut Pos, &Born), Without<Stranger>>,
-    mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born, Option<&BossRule>)>,
+    mut bullets: Query<(Entity, &mut Bullet, &mut Pos, &Born, &mut Transform), Without<Stranger>>,
+    mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born)>,
     mut faces: Query<(&mut Face, &Pos), (Without<Bullet>, Without<Stranger>)>,
+    mut tanks: Query<(&mut Tank, &Pos), (Without<Bullet>, Without<Stranger>)>,
     mut quiet: Local<f32>,
 ) {
     const STRIDE: f32 = 0.22;
@@ -821,14 +945,14 @@ pub fn fly_bullets(
     let mut lies = [false; SEATS];
     run.for_each(|run| lies[run.turn()] = run.me.fallen.is_some());
     let in_order = bullets.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
-    for (entity, mut bullet, mut pos, _) in in_order {
+    for (entity, mut bullet, mut pos, _, mut turned) in in_order {
         // The one it can hit is the one closest to it.
         let Some((mut player, at)) = nearest_to(&mut players, lies, bullet.at) else {
             break;
         };
         run.turn_to(player.who);
         let mut goes = (bullet.velocity.length() * dt).min(bullet.left);
-        let way = bullet.velocity.normalize_or_zero();
+        let mut way = bullet.velocity.normalize_or_zero();
         let mut is_spent = false;
         while goes > 0.0 && !is_spent {
             let step = goes.min(STRIDE);
@@ -859,8 +983,9 @@ pub fn fly_bullets(
                     );
                 }
             } else {
+                let mut jumps_from = None;
                 let in_order = strangers.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
-                for (who, mut other, there, _, rule) in in_order {
+                for (who, mut other, there, _) in in_order {
                     let is_close = there.tile.distance(bullet.at) < other.girth();
                     if !is_close || !other.can_be_hurt() || bullet.has_hit.contains(&who) {
                         continue;
@@ -873,16 +998,8 @@ pub fn fly_bullets(
                     let push = way * bullet.shove * force;
                     // A load of shot is one hit for the ear, and another one if it kills.
                     let is_heard = !other.is_struck_now();
-                    if rule.is_some_and(|rule| rule.kind == BossKind::Foundry) {
-                        other.set_boss_resistance(
-                            if run.visitors.sound < crate::visitors::SOUND_LIMIT * 0.5 {
-                                1.0
-                            } else {
-                                0.55
-                            },
-                        );
-                    }
-                    other.hurt(bullet.damage * force, push, false, bullet.earner);
+                    let damage = other.takes(Harm::Bullets, bullet.damage * force);
+                    other.hurt(damage, push, false, bullet.earner);
                     let cue = match other.health() <= 0.0 {
                         true => Some(Cue::Hit),
                         false => is_heard.then_some(Cue::Flesh),
@@ -900,8 +1017,11 @@ pub fn fly_bullets(
                         is_alive: true,
                         is_over,
                     });
-                    if bullet.is_hot {
+                    if bullet.is_hot || bullet.trick == Trick::Burns {
                         other.burns = 3.0;
+                    }
+                    if bullet.trick == Trick::Chills {
+                        other.chill();
                     }
                     let layer = ground.side(other.aboard).layer();
                     bleed_out(
@@ -913,9 +1033,51 @@ pub fn fly_bullets(
                     );
                     effects.jolt(1.5);
                     bullet.has_hit.push(who);
+                    // Whoever has fired it may have left since.
+                    if let Some(by) = bullet.by.filter(|by| run.person(*by).is_some()) {
+                        run.on_turn_of(by, |run| match bullet.trick {
+                            Trick::Jumps => run.note_a_chain(bullet.has_hit.len() as u32),
+                            Trick::Bounces(left) if left < BOUNCES => run.me.feats.banked = true,
+                            _ => {}
+                        });
+                    }
                     if bullet.has_hit.len() as u32 >= bullet.pierces {
                         is_spent = true;
                         break;
+                    }
+                    if bullet.trick == Trick::Jumps {
+                        jumps_from = Some(there.tile);
+                        break;
+                    }
+                }
+                if let Some(from) = jumps_from {
+                    let next = strangers
+                        .iter()
+                        .filter(|(who, other, there, ..)| {
+                            other.can_be_hurt()
+                                && !bullet.has_hit.contains(who)
+                                && there.tile.distance(from) < JUMPS
+                                && ground.is_clear(from, there.tile)
+                        })
+                        .map(|(_, _, there, ..)| *there)
+                        .min_by(|a, b| {
+                            let away = |pos: &Pos| pos.tile.distance(from);
+                            away(a).total_cmp(&away(b)).then(by_place(a, b))
+                        });
+                    match next {
+                        Some(next) => {
+                            way = (next.tile - from).normalize_or(way);
+                            bullet.at = from;
+                            bullet.beside = Vec2::ZERO;
+                            bullet.velocity = way * bullet.velocity.length();
+                            bullet.left = next.tile.distance(from) + 1.0;
+                            bullet.damage *= JUMP_KEEPS;
+                            turned.rotation =
+                                Quat::from_rotation_z(project(bullet.velocity, 0.0).to_angle());
+                            cues_there.write(Cue::Clicks.at(from));
+                            continue;
+                        }
+                        None => is_spent = true,
                     }
                 }
                 for (mut face, there) in &mut faces {
@@ -925,12 +1087,32 @@ pub fn fly_bullets(
                     }
                 }
             }
+            if wall.is_some()
+                && !is_spent
+                && let Trick::Bounces(more) = bullet.trick
+                && more > 0
+            {
+                way = off_the_wall(&ground, bullet.at, way);
+                bullet.velocity = way * bullet.velocity.length();
+                bullet.trick = Trick::Bounces(more - 1);
+                bullet.beside = Vec2::ZERO;
+                bullet.has_hit.clear();
+                turned.rotation = Quat::from_rotation_z(project(bullet.velocity, 0.0).to_angle());
+                let there = Pos {
+                    tile: bullet.at,
+                    ..*pos
+                };
+                spray(&mut commands, &art, there, Layer::NearSide, SPARKS, 5);
+                cues_there.write(Cue::HitsIron.at(bullet.at));
+                continue;
+            }
             if wall.is_some() && !is_spent {
                 is_spent = true;
                 let there = Pos {
                     tile: bullet.at,
                     ..*pos
                 };
+                crack_tank(&mut tanks, bullet.at, bullet.damage * bullet.force());
                 spray(&mut commands, &art, there, Layer::NearSide, SPARKS, 4);
                 let height = there.height - MUZZLE;
                 met.write(Met {
@@ -944,10 +1126,112 @@ pub fn fly_bullets(
             }
         }
         if is_spent || bullet.left <= 0.0 {
+            if bullet.trick == Trick::Burns {
+                pour_slag(&mut commands, &art, &ground, bullet.at, bullet.earner);
+            }
             commands.entity(entity).despawn();
         }
     }
     run.turn_to(turn);
+}
+
+/// Which way a blade flies on that has come to a wall this way.
+fn off_the_wall(ground: &Ground, at: Vec2, way: Vec2) -> Vec2 {
+    let is_blocked = |step: Vec2| ground.wall_between(at, at + step * 0.2).is_some();
+    let across = is_blocked(Vec2::new(way.x, 0.0));
+    let along = is_blocked(Vec2::new(0.0, way.y));
+    match (across, along) {
+        (true, false) => Vec2::new(-way.x, way.y),
+        (false, true) => Vec2::new(way.x, -way.y),
+        _ => -way,
+    }
+}
+
+/// Slag that lies there and burns whoever walks through it, but none of the players.
+#[derive(Component)]
+pub struct Slag {
+    left: f32,
+    /// Until it burns them again.
+    wait: f32,
+    earner: Option<usize>,
+}
+
+const SLAG_BURNS_FOR: f32 = 4.0;
+const SLAG_REACHES: f32 = 1.2;
+const SLAG_EVERY: f32 = 0.4;
+const SLAG_HARM: f32 = 2.2;
+
+/// Aboard it goes out at once, or it would burn the floor.
+fn pour_slag(commands: &mut Commands, art: &Art, ground: &Ground, at: Vec2, earner: Option<usize>) {
+    let side = ground.side(at.x < TRAIN_WIDTH);
+    let place = Pos::at(at, side.floor() + 1.0);
+    let glowing = Color::srgb(3.2, 1.0, 0.25);
+    spray(commands, art, place, side.layer(), glowing, 14);
+    if side == Side::Train {
+        return;
+    }
+    for index in 0..16 {
+        // Around the middle, as evenly as the seeds of a sunflower.
+        let far = SLAG_REACHES * ops::sqrt((index as f32 + 0.5) / 16.0);
+        let around = Vec2::from_angle(index as f32 * 2.4) * far;
+        commands.spawn((
+            speck(art, glowing, if index % 3 == 0 { 3.0 } else { 2.0 }),
+            Particle {
+                drift: Vec2::ZERO,
+                rise: 0.0,
+                gravity: 0.0,
+                left: SLAG_BURNS_FOR * (1.0 - 0.03 * index as f32),
+            },
+            Pos::at(at + around, side.floor() + 1.0),
+            side.layer(),
+            Nudge(-0.5),
+        ));
+    }
+    let mut slag = commands.spawn((
+        crate::InRun,
+        Slag {
+            left: SLAG_BURNS_FOR,
+            wait: 0.0,
+            earner,
+        },
+        place,
+        Glow::new(Vec3::new(1.0, 0.4, 0.1), 130.0, 1.0)
+            .flickers(0.3)
+            .lifted(5.0),
+    ));
+    match side {
+        Side::Deck => slag.insert(crate::rival::OnRival),
+        _ => slag.insert(AtStop),
+    };
+}
+
+pub fn burn_slag(
+    mut commands: Commands,
+    time: Res<Time>,
+    ground: Res<Ground>,
+    mut slag: Query<(Entity, &mut Slag, &Pos, &Born)>,
+    mut strangers: Query<(&mut Stranger, &Pos, &Born), Without<Slag>>,
+) {
+    let dt = time.delta_secs().min(0.05);
+    for (entity, mut slag, at, _) in slag.iter_mut().sort_by::<(&Pos, &Born)>(by_turn) {
+        slag.left -= dt;
+        slag.wait -= dt;
+        if slag.left <= 0.0 {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        if slag.wait > 0.0 {
+            continue;
+        }
+        slag.wait = SLAG_EVERY;
+        for (mut other, there, _) in strangers.iter_mut().sort_by::<(&Pos, &Born)>(by_turn) {
+            let is_in = !other.aboard && there.tile.distance(at.tile) < SLAG_REACHES;
+            if is_in && other.can_be_hurt() && ground.is_clear(at.tile, there.tile) {
+                other.hurt(SLAG_HARM, Vec2::ZERO, false, slag.earner);
+                other.burns = other.burns.max(0.8);
+            }
+        }
+    }
 }
 
 /// Whoever still stands and is closest to a place.
@@ -1037,6 +1321,7 @@ pub fn keep_watch(
             shove: 2.0,
             fades: None,
             is_hot: false,
+            trick: Trick::None,
             is_theirs: false,
             by: None,
             earner: Some(builder),

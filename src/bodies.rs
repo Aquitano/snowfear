@@ -22,7 +22,7 @@ use crate::{
     rival::OnRival,
     run::{Ending, Journey, Loot, Run, SEATS},
     sound::{Cue, CueAt},
-    stops::{AtStop, Stop},
+    stops::{AtStop, Stop, boss_kind},
     strangers::{BLACK_BLOOD, Breed, EMBERS, Stranger},
     traces::Treads,
     view::Glow,
@@ -73,7 +73,7 @@ impl Falling {
 pub struct Body;
 
 fn is_big(breed: Breed) -> bool {
-    matches!(breed, Breed::Brute | Breed::Driver | Breed::Double)
+    breed.is_heavy() || breed.is_a_boss() || matches!(breed, Breed::Driver | Breed::Double)
 }
 
 /// The blow that kills it. From here on it is no danger any more.
@@ -100,12 +100,19 @@ pub fn begin_to_fall(
         // Optional branch bosses pay the crew in shared scrap and give every surviving player a
         // personal ember. The facility guardian keeps its separate ending reward above.
         run.scrap += 3;
+        if let Journey::Docked(stop) = run.journey
+            && let Some(kind) = boss_kind(stop)
+            && !run.bosses_beaten.contains(&kind)
+        {
+            run.bosses_beaten.push(kind);
+        }
         run.for_each(|run| {
             if run.me.fallen.is_none() {
                 run.take_ember();
                 run.take_ember();
             }
         });
+        crate::trophies::honour(run, other);
     }
     bleed_out(
         commands,
@@ -337,6 +344,12 @@ fn worth(breed: Breed, times: u32, rng: &mut fastrand::Rng) -> Vec<Loot> {
                 Loot::Coal,
             ],
             Breed::Double => vec![Loot::Coal; 4],
+            Breed::Stoker => vec![Loot::Coal, Loot::Coal, Loot::Scrap],
+            Breed::Drifter => vec![Loot::Rounds, Loot::Scrap],
+            Breed::Listener | Breed::Subject => vec![Loot::Scrap],
+            Breed::Burrower | Breed::Stalker => vec![Loot::Coal],
+            // `begin_to_fall` pays for them.
+            _ => Vec::new(),
         });
     }
     drops

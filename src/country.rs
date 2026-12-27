@@ -59,7 +59,7 @@ pub fn degrees(stop: Stop, trips: u32, hour: f32) -> i32 {
 }
 
 /// Who waits at a stop. From the first hard one on they come in kinds that want different answers.
-pub fn crowd(rng: &mut fastrand::Rng, trips: u32) -> Vec<Breed> {
+pub fn crowd(rng: &mut fastrand::Rng, stop: Stop, trips: u32) -> Vec<Breed> {
     use Breed::{Brute, Crawler, Shooter, Walker};
     let hard = hardship(trips);
     if hard == 0 {
@@ -78,7 +78,11 @@ pub fn crowd(rng: &mut fastrand::Rng, trips: u32) -> Vec<Breed> {
     ];
     let open = if hard == 1 { 3 } else { mixtures.len() };
     let mixture = mixtures[rng.usize(..open)];
-    spend(rng, budget, mixture)
+    // A third of it goes to those who only live there, one at least.
+    let native = Breed::native_to(stop.land());
+    let mut crowd = spend(rng, (budget / 3).max(native.price()), &[native]);
+    crowd.extend(spend(rng, budget - budget / 3, mixture));
+    crowd
 }
 
 /// What is left of a heap where others have been before, and what has gathered where nobody goes.
@@ -100,14 +104,23 @@ impl Run {
     pub fn drawing_due(&self) -> Option<Recipe> {
         let gun = Recipe::Longarm;
         let is_known = self.known.contains(&gun) || self.people().all(|it| it.has_made(gun));
-        (hardship(self.trips) > 0 && !is_known).then_some(gun)
+        let is_due = hardship(self.trips) > 0 && !is_known;
+        (is_due && self.guns_due().is_empty()).then_some(gun)
+    }
+
+    /// The gun of the land the round began in, one for each of them who does not have it yet. From the
+    /// first hard stop on it lies where the drawing would.
+    pub fn guns_due(&self) -> Vec<Recipe> {
+        let gun = self.favourite().filter(|_| hardship(self.trips) > 0);
+        let without = |gun: &Recipe| self.people().filter(|it| !it.has_made(*gun)).count();
+        gun.map_or(Vec::new(), |gun| vec![gun; without(&gun)])
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::legacy::Legacy;
+    use crate::{legacy::Legacy, stops::Land, wardrobe::Skin};
 
     #[test]
     fn the_land_gets_harder_after_the_gentle_stops() {
@@ -121,7 +134,7 @@ mod tests {
         let mut count = |trips| {
             (0..40)
                 .map(|_| {
-                    crowd(&mut rng, trips)
+                    crowd(&mut rng, Stop::Yard, trips)
                         .iter()
                         .map(|it| it.price())
                         .sum::<u32>()
@@ -158,5 +171,22 @@ mod tests {
         assert_eq!(run.drawing_due(), Some(Recipe::Longarm));
         run.know(Recipe::Longarm);
         assert_eq!(run.drawing_due(), None);
+    }
+
+    #[test]
+    fn the_gun_of_the_land_turns_up_for_whoever_has_none() {
+        let mut run = Run::new(1, Legacy::default());
+        run.seat([Some(Skin::Miner), Some(Skin::Hiker), None, None]);
+        run.trips = GENTLE_STOPS;
+        assert!(run.guns_due().is_empty(), "nobody has chosen a land");
+        run.begin_in(Land::Woods);
+        assert_eq!(run.guns_due(), [Recipe::Scattergun; 2]);
+        assert_eq!(run.drawing_due(), None, "one after the other");
+        assert_eq!(run.best_prize(), Recipe::Scattergun);
+        run.finish_recipe(Recipe::Scattergun);
+        assert_eq!(run.guns_due(), [Recipe::Scattergun]);
+        run.on_turn_of(1, |run| run.finish_recipe(Recipe::Scattergun));
+        assert!(run.guns_due().is_empty());
+        assert_eq!(run.drawing_due(), Some(Recipe::Longarm));
     }
 }

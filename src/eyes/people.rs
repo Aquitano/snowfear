@@ -1,6 +1,10 @@
 //! Moves the bodies of people and creatures. The rules say what somebody does and which way they look, and
 //! here arms, legs and heads go to where that takes them.
 
+mod works;
+
+mod woods;
+
 use bevy::{ecs::system::SystemParam, platform::collections::HashMap, prelude::*};
 
 use super::{
@@ -396,6 +400,9 @@ impl Crowd<'_, '_> {
         }
         let (act, share) = self.creatures.act_of(who, frame);
         let other = self.strangers.get(entity).ok();
+        if other.is_some_and(|other| other.is_under()) {
+            return;
+        }
         let facing = match other {
             Some(other) => yaw_of(other.facing),
             // There is only one picture of a prisoner. Here they look over to the other train.
@@ -409,7 +416,7 @@ impl Crowd<'_, '_> {
             walks: matches!(act, Act::Walk | Act::Rush),
             is_backwards: false,
             // Whoever has no legs cannot fall over.
-            is_down: who != Creature::Crawler
+            is_down: !matches!(who, Creature::Crawler | Creature::Burrower | Creature::Maw)
                 && (act == Act::Dead || act == Act::Die && share > 0.3),
         };
         let jerks = jerks_of(other, self.falling.get(entity).ok());
@@ -417,7 +424,10 @@ impl Crowd<'_, '_> {
         let life = (self.all).live(entity, &wanted, at, (jerks, coat.heat), dt);
         // They come from beyond the edge of the flat picture, and here one looks farther than that.
         let mut coat = coat;
-        coat.color.alpha *= (life.age / COMES_OUT_OF_THE_HAZE).min(1.0);
+        // Whoever breaks out of the snow is there at once.
+        if !other.is_some_and(Stranger::is_performing) {
+            coat.color.alpha *= (life.age / COMES_OUT_OF_THE_HAZE).min(1.0);
+        }
         coat.heat = life.hit.heat;
         if let Some(body) = self.all.body(Whose::Beast(who), &mut self.workshop) {
             life.set_up(copies, hands, entity, body, at, coat);
@@ -732,6 +742,21 @@ fn posture_of_beast(who: Creature, act: Act, share: f32, seconds: f32) -> Postur
         Creature::Crawler => crawler(act, share, seconds),
         Creature::Shooter => shooter(act, share, seconds),
         Creature::Brute => brute(act, share, seconds),
+        Creature::Listener => listener(act, share, seconds),
+        Creature::Burrower => burrower(act, share, seconds),
+        Creature::Subject => subject(act, share, seconds),
+        Creature::Stalker => woods::stalker(act, share, seconds),
+        Creature::Stoker => works::stoker(act, share, seconds),
+        Creature::Drifter => works::drifter(act, share, seconds),
+        Creature::Smelter => works::smelter(act, share, seconds),
+        Creature::Sawyer => woods::sawyer(act, share, seconds),
+        Creature::Stargazer => works::stargazer(act, share, seconds),
+        Creature::Icebound => woods::icebound(act, share, seconds),
+        Creature::Drowned => woods::drowned(act, share, seconds),
+        Creature::Tenant => tenant(act, share, seconds),
+        Creature::Maw => maw(act, share, seconds),
+        Creature::Specimen => specimen(act, share, seconds, 1.0),
+        Creature::Copied => specimen(act, share, seconds, 0.55),
         // Its hands are on the pane.
         Creature::Face => {
             let knock = if act == Act::Knock { share * 5.0 } else { 0.0 };
@@ -777,6 +802,121 @@ fn staggers(seconds: f32) -> Posture {
         ..Posture::even(0.3, 0.0, 0.0, 0.0)
     };
     sways(back, forth, seconds, 7.0)
+}
+
+/// It feels its way, bent over, and stands up to listen with both hands at its horns.
+fn listener(act: Act, share: f32, seconds: f32) -> Posture {
+    let feels = (seconds * 1.6).sin();
+    let idle = Posture {
+        sink: 3.0,
+        nod: -0.2,
+        tilt: feels * 0.45,
+        hands: holds([11.0 - feels, 16.0, -7.6], [11.0 + feels, 16.0, 7.6]),
+        ..Posture::even(0.42, 0.0, 0.0, 0.0)
+    };
+    match act {
+        Act::Idle | Act::Knock => idle,
+        Act::Walk | Act::Rush => Posture {
+            lean: 0.62,
+            nod: -0.4,
+            tilt: 0.0,
+            hands: holds([15.0, 21.5, -6.5], [15.5, 22.0, 6.5]),
+            ..idle
+        },
+        Act::Waiting => Posture {
+            tilt: (seconds * 2.0).sin() * 0.25,
+            ..Posture::even(0.02, 4.5, 48.0, 13.5)
+        },
+        _ => walker(act, share, seconds),
+    }
+}
+
+/// Upright like a house, but for the dark, through which it runs bent over.
+fn tenant(act: Act, share: f32, seconds: f32) -> Posture {
+    let looks = (seconds * 0.8).sin();
+    let idle = Posture {
+        sink: (seconds * 1.4).sin() * 0.3,
+        twist: looks * 0.12,
+        nod: 0.22,
+        hands: holds([6.0, 23.0, -15.5], [16.0, 42.0, 17.0]),
+        ..Posture::even(0.06, 0.0, 0.0, 0.0)
+    };
+    match act {
+        Act::Walk => Posture { lean: 0.14, ..idle },
+        Act::Wind => {
+            let aims = Posture {
+                sink: 1.5,
+                ahead: -1.5,
+                nod: 0.32,
+                twist: 0.0,
+                hands: holds([16.0, 46.0, -12.0], [14.0, 48.0, 18.0]),
+                ..idle
+            };
+            let aimed = Posture {
+                lean: -0.1,
+                sink: 2.5,
+                hands: holds([17.5, 48.0, -10.0], [11.0, 53.0, 18.5]),
+                ..aims
+            };
+            aims.towards(aimed, share * 2.0)
+        }
+        Act::Attack => {
+            let swings = Posture {
+                lean: 0.34,
+                twist: -0.2,
+                sink: 2.5,
+                ahead: 4.0,
+                nod: -0.1,
+                hands: holds([4.0, 30.0, -19.0], [22.5, 37.0, 9.0]),
+                ..idle
+            };
+            let through = Posture {
+                lean: 0.5,
+                twist: -0.3,
+                sink: 4.5,
+                hands: holds([2.0, 28.0, -20.0], [23.0, 23.0, 4.0]),
+                ..swings
+            };
+            swings.towards(through, share * 2.0)
+        }
+        Act::Rush | Act::Leap => Posture {
+            lean: 0.8,
+            sink: 6.0,
+            ahead: 2.0,
+            nod: -0.3,
+            hands: holds([24.0, 20.0, -10.0], [13.0, 25.0, 16.5]),
+            ..idle
+        },
+        Act::Hit => Posture {
+            lean: -0.14,
+            twist: 0.22,
+            nod: -0.25,
+            tilt: 0.35,
+            hands: holds([7.0, 35.0, -19.0], [7.0, 31.0, 20.5]),
+            ..idle
+        },
+        Act::Reel => {
+            let bends = Posture {
+                lean: 0.42,
+                twist: -0.18,
+                sink: 6.5,
+                nod: 1.05,
+                tilt: -0.35,
+                hands: holds([13.0, 11.0, -14.0], [15.0, 23.0, 17.0]),
+                ..idle
+            };
+            let sinks = Posture {
+                lean: 0.52,
+                twist: 0.1,
+                sink: 7.5,
+                tilt: 0.3,
+                ..bends
+            };
+            sways(bends, sinks, seconds, 6.0)
+        }
+        Act::Die | Act::Dead => walker(act, share, seconds),
+        _ => idle,
+    }
 }
 
 fn walker(act: Act, share: f32, seconds: f32) -> Posture {
@@ -966,6 +1106,202 @@ fn crawler(act: Act, share: f32, seconds: f32) -> Posture {
             }
         }
     }
+}
+
+/// On its belly like the crawler, and upright whenever it comes out of the snow.
+fn burrower(act: Act, share: f32, seconds: f32) -> Posture {
+    let bursts = Posture {
+        sink: -4.0,
+        nod: -0.7,
+        ..Posture::even(0.1, 5.0, 42.0, 8.0)
+    };
+    match act {
+        Act::Wind => Posture {
+            sink: 0.0,
+            nod: -0.3,
+            ..Posture::even(0.4 - share * 0.3, 6.0, 30.0 + share * 8.0, 12.0)
+        },
+        Act::Attack => {
+            let strikes = Posture {
+                nod: -0.1,
+                ..Posture::even(0.5, 20.0, 18.0, 6.0)
+            };
+            bursts.towards(strikes, share * 2.0)
+        }
+        // Stuck up to its waist, it pushes with one spade after the other.
+        Act::Reel | Act::Hit => {
+            let one = Posture {
+                sink: 2.0,
+                twist: -0.25,
+                hands: holds([12.0, 2.0, -11.0], [9.0, 16.0, 12.0]),
+                ..Posture::even(0.55, 0.0, 0.0, 0.0)
+            };
+            let other = Posture {
+                sink: 2.0,
+                twist: 0.25,
+                hands: holds([9.0, 16.0, -12.0], [12.0, 2.0, 11.0]),
+                ..Posture::even(0.55, 0.0, 0.0, 0.0)
+            };
+            sways(one, other, seconds, 9.0)
+        }
+        Act::Leap => Posture {
+            sink: 6.0,
+            nod: 0.8,
+            ..Posture::even(1.5, 14.0, 1.0, 6.0)
+        },
+        _ => crawler(act, share, seconds),
+    }
+}
+
+/// It stands in its hole, and only bends. How far it leans over is all that it does.
+fn maw(act: Act, share: f32, seconds: f32) -> Posture {
+    let bends = |lean: f32, nod: f32, sink: f32| Posture {
+        nod,
+        sink,
+        ..Posture::even(lean, 0.0, 0.0, 0.0)
+    };
+    match act {
+        Act::Wind => bends(-0.2 - share * 0.15, -0.5, 0.0),
+        Act::Attack => bends(0.0, -1.4, 0.0).towards(bends(0.9, 0.2, 4.0), share * 1.6),
+        Act::Leap => bends(1.2, 1.0, 14.0 + share * 30.0),
+        Act::Hit => bends(0.7, -0.6, 8.0),
+        Act::Reel => {
+            let one = Posture {
+                tilt: 0.2,
+                ..bends(1.12, 0.05, 12.0)
+            };
+            let other = Posture {
+                tilt: -0.2,
+                twist: 0.14,
+                ..bends(1.2, -0.2, 14.0)
+            };
+            sways(one, other, seconds, 6.0)
+        }
+        Act::Die if share < 0.3 => bends(-0.15, -1.6, 0.0),
+        Act::Die | Act::Dead => bends(1.42, 0.2, 18.0),
+        _ => bends(0.25 + (seconds * 1.4).sin() * 0.08, 0.0, 0.0),
+    }
+}
+
+/// The numbers are those of `assets/figures/paint/institute.py`. The left arm is strapped to the chest.
+fn subject(act: Act, share: f32, seconds: f32) -> Posture {
+    let bound = [5.4, 27.0, -1.6];
+    let holds = |right: [f32; 3]| holds(bound, right);
+    let idle = Posture {
+        nod: 0.0,
+        tilt: -0.18,
+        sink: (seconds * 1.7).sin() * 0.3,
+        hands: holds([6.4, 7.0, 11.4]),
+        ..Posture::even(0.3, 0.0, 0.0, 0.0)
+    };
+    match act {
+        Act::Walk | Act::Rush => Posture {
+            lean: 0.4,
+            hands: holds([5.0 + (seconds * 5.0).sin() * 5.0, 7.4, 11.4]),
+            ..idle
+        },
+        Act::Wind => {
+            let draws = Posture {
+                lean: 0.02,
+                twist: 0.45,
+                ahead: -1.2,
+                hands: holds([-9.0, 30.0, 15.0]),
+                ..idle
+            };
+            let drawn = Posture {
+                lean: -0.1,
+                twist: 0.75,
+                ahead: -2.6,
+                sink: 2.4,
+                hands: holds([-15.0, 41.0, 12.0]),
+                ..idle
+            };
+            draws.towards(drawn, share * 2.0)
+        }
+        Act::Attack | Act::Leap => {
+            let strikes = Posture {
+                lean: 0.55,
+                twist: -0.45,
+                ahead: 3.8,
+                hands: holds([22.0, 21.0, 2.0]),
+                ..idle
+            };
+            let through = Posture {
+                lean: 0.7,
+                twist: -0.75,
+                ahead: 4.6,
+                sink: 3.4,
+                hands: holds([17.0, 10.0, -9.0]),
+                ..idle
+            };
+            strikes.towards(through, share * 2.0)
+        }
+        Act::Hit | Act::Reel | Act::Die | Act::Dead => walker(act, share, seconds),
+        _ => idle,
+    }
+}
+
+/// The large one and, with a smaller `size`, those that split off it.
+fn specimen(act: Act, share: f32, seconds: f32, size: f32) -> Posture {
+    let idle = Posture {
+        sink: (seconds * 1.5).sin() * 0.7,
+        tilt: ((seconds * 0.9).sin() * 3.0 - 1.8).max(0.0) * 0.35,
+        ..Posture::even(0.3, 11.5, 25.0, 19.0)
+    };
+    let gathered = Posture {
+        sink: 9.5,
+        ahead: -4.6,
+        nod: -0.65,
+        ..Posture::even(0.82, -11.0, 41.0, 21.0)
+    };
+    let mut posture = match act {
+        Act::Walk | Act::Rush => {
+            let swing = (seconds * 5.0).sin() * 6.0;
+            Posture {
+                lean: 0.48,
+                hands: holds([13.0 + swing, 22.0, -19.0], [13.0 - swing, 22.0, 19.0]),
+                ..idle
+            }
+        }
+        Act::Wind => idle.towards(gathered, share * 2.0),
+        Act::Attack => {
+            let one = Posture {
+                twist: -0.5,
+                sink: 3.6,
+                hands: holds([-3.0, 28.0, -25.0], [19.0, 27.0, 18.0]),
+                ..idle
+            };
+            let other = Posture {
+                twist: 0.5,
+                hands: holds([19.0, 27.0, -18.0], [-3.0, 28.0, 25.0]),
+                ..one
+            };
+            one.towards(other, share * 2.0)
+        }
+        Act::Leap => Posture {
+            sink: 3.0,
+            ahead: 3.0,
+            nod: -0.8,
+            ..Posture::even(0.95, 27.0, 31.0, 11.0)
+        },
+        Act::Waiting => Posture {
+            nod: 0.5,
+            sink: 2.0 + (seconds * 1.2).sin() * 0.8,
+            ..Posture::even(0.2, 7.0, 31.0, 6.0)
+        },
+        Act::Reel => Posture {
+            sink: 7.0,
+            nod: 0.35,
+            tilt: (seconds * 3.0).sin() * 0.4,
+            ..Posture::even(0.5, 10.0, 11.0, 21.0)
+        },
+        Act::Hit | Act::Die | Act::Dead => return walker(act, share, seconds),
+        _ => idle,
+    };
+    posture.sink *= size;
+    posture.ahead *= size;
+    posture.hands = posture.hands.map(|hand| hand * size);
+    posture
 }
 
 fn shooter(act: Act, share: f32, seconds: f32) -> Posture {
