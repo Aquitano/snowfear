@@ -179,8 +179,8 @@ impl Breed {
             Breed::Burrower => Traits {
                 health: 9.0,
                 speed: 3.40,
-                winds: 0.60,
-                reach: 2.2,
+                winds: 0.70,
+                reach: 1.2,
                 damage: 16.0,
                 embers: 2,
                 light: 0.80,
@@ -298,15 +298,15 @@ impl Breed {
                 chest: 30.0,
             },
             Breed::Maw => Traits {
-                health: 170.0,
-                speed: 3.20,
-                winds: 0.80,
-                reach: 2.6,
+                health: 260.0,
+                speed: 5.20,
+                winds: 0.95,
+                reach: 2.0,
                 damage: 28.0,
                 embers: 7,
                 light: 0.00,
-                girth: 1.20,
-                chest: 16.0,
+                girth: 1.40,
+                chest: 34.0,
             },
             Breed::Specimen => Traits {
                 health: 150.0,
@@ -465,6 +465,10 @@ pub struct Stranger {
     boss_max_health: Option<f32>,
     /// Seconds for which a move of its own keeps it from hunting. See `bosses`.
     performs: f32,
+    /// What one sees of that move, if it is not the sign before a blow.
+    poses: Option<Act>,
+    /// Under the snow, where nobody sees or hits it.
+    is_under: bool,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
@@ -707,7 +711,7 @@ impl Stranger {
     /// Whether what stands in front of it turns see-through. One that a light drives back is no secret
     /// either, even though it does not hunt right now.
     pub fn shows_itself(&self) -> bool {
-        self.is_hunting() || (self.is_in_light && self.is_awake())
+        !self.is_under && (self.is_hunting() || (self.is_in_light && self.is_awake()))
     }
 
     pub fn watches(&self) -> bool {
@@ -750,7 +754,7 @@ impl Stranger {
     }
 
     pub fn can_be_hurt(&self) -> bool {
-        self.health > 0.0
+        self.health > 0.0 && !self.is_under
     }
 
     /// Whether something else has hit it in this step.
@@ -832,6 +836,27 @@ impl Stranger {
     /// Stops hunting for so long, because a move from `bosses` has it. Blows still hurt it.
     pub fn perform(&mut self, seconds: f32) {
         self.performs = seconds;
+    }
+
+    /// The same, and it looks like this meanwhile.
+    pub fn perform_as(&mut self, act: Act, seconds: f32) {
+        self.perform(seconds);
+        self.poses = Some(act);
+    }
+
+    /// Down into the snow, which puts out whatever burns on it.
+    pub fn dive(&mut self) {
+        self.is_under = true;
+        self.burns = 0.0;
+        self.shove = Vec2::ZERO;
+    }
+
+    pub fn come_up(&mut self) {
+        self.is_under = false;
+    }
+
+    pub fn is_under(&self) -> bool {
+        self.is_under
     }
 
     pub fn is_performing(&self) -> bool {
@@ -1832,7 +1857,7 @@ impl Stranger {
     fn acting(&self) -> Act {
         match self.mood {
             _ if self.leap.is_some() => Act::Leap,
-            _ if self.performs > 0.0 => Act::Wind,
+            _ if self.performs > 0.0 => self.poses.unwrap_or(Act::Wind),
             // Nothing hides the sign that it is about to strike.
             Mood::Winding(_) => Act::Wind,
             Mood::Rushing(..) if self.breed == Breed::Brute => Act::Rush,
@@ -1937,6 +1962,11 @@ pub fn pose_strangers(
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
             _ => Color::WHITE,
         };
+        if other.is_under {
+            // Without a shadow either.
+            art.repaint(Look::Dot, Color::NONE, &mut sprite, &mut anchor);
+            continue;
+        }
         if let Some(who) = other.breed.creature() {
             let look = Look::Creature {
                 who,
@@ -1973,6 +2003,7 @@ impl Stranger {
     fn fire(&self) -> Fire {
         let is_big = self.breed == Breed::Brute;
         match self.act {
+            _ if self.is_under => Fire(0.0, 0.0, 0.0),
             _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
@@ -2027,7 +2058,7 @@ pub fn give_signs(
             glow.power = power;
             glow.lift = lift;
         }
-        let begins = other.act == Act::Wind && other.acts_for == 0.0;
+        let begins = other.act == Act::Wind && other.acts_for == 0.0 && !other.is_under;
         if !begins || other.breed == Breed::Double {
             continue;
         }

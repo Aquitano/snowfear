@@ -45,6 +45,9 @@ RAMPS = {
     "scale": "2c1a14 4d2c1e 74432a 9a6238",
     "ember": "7a1d0f c03f18 ee7a28 ffb950 ffeba8",
     "burnt": "241210 44201a 6e2f1c 9c4a26",
+    # What the ice desert has made of them.
+    "glacier": "0f3350 1f5f83 3f93b4 86cadd e2f8fb",
+    "hide": "111723 1c2738 2d3d55 48607c 6f8aa4",
     # Only for the icons.
     "timber": "3a2a20 553e2f 7a5f47 9a7d5e",
     "leaf": "1f2a1e 34452e 4f6440 718553",

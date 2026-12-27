@@ -15,7 +15,8 @@ use bevy::{
 
 use crate::{
     art::{
-        Art, BANKS, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, TREES, WallKind,
+        Art, BANKS, Frozen, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, TREES,
+        WallKind,
         palette::*,
         raster::{self, DIGITS, Model, Seen, Texture, plain, textured, tone},
     },
@@ -1055,7 +1056,7 @@ impl BossKind {
             Self::Breakwater => "Breakwater brute",
             Self::Flooded => "Flooded station brute",
             Self::Skyline => "Skyline boss",
-            Self::Crevasse => "Crevasse boss",
+            Self::Crevasse => "The maw",
             Self::Vault => "Vault boss",
         }
     }
@@ -1067,7 +1068,10 @@ impl BossKind {
             Self::Observatory => "A gust in the open blinds the shooter.",
             Self::Breakwater => "Lead the brute onto thin ice.",
             Self::Flooded => "Power the pumps and draw it into the dry lane.",
-            Self::Skyline | Self::Crevasse | Self::Vault => "Watch how it moves.",
+            Self::Crevasse => {
+                "It is blind to rock. Let it come up there, or give it a flare to bite."
+            }
+            Self::Skyline | Self::Vault => "Watch how it moves.",
         }
     }
 }
@@ -1141,14 +1145,17 @@ pub fn boss_rules(
                 run.flooded.powered && run.flooded.level == 0,
                 "The pumps clear a firing lane.",
             ),
-            // They have moves of their own and no armour.
-            BossKind::Skyline | BossKind::Crevasse | BossKind::Vault => (true, "It is open."),
+            // They have moves of their own and no armour, so there is nothing to say about it.
+            BossKind::Skyline | BossKind::Crevasse | BossKind::Vault => (true, ""),
         };
         // The clue removes the armour. Away from the counterplay little more than half gets through.
         boss.set_boss_resistance(if vulnerable { 1.0 } else { 0.55 });
         // Warnings and wounded advice are actionable only while the train is docked.
         if boss.health_share() <= 0.5 && !rule.wounded {
-            let advice = if vulnerable { " Keep it there." } else { "" };
+            let advice = match vulnerable && !message.is_empty() {
+                true => " Keep it there.",
+                false => "",
+            };
             say.write(crate::effects::Say::new(format!(
                 "{} is wounded.{advice}",
                 rule.kind.title()
@@ -1167,7 +1174,7 @@ pub fn boss_rules(
             )));
             rule.announced = true;
         }
-        if vulnerable && !rule.warned {
+        if vulnerable && !rule.warned && !message.is_empty() {
             say.write(crate::effects::Say::new(message));
         }
         rule.warned = vulnerable;
@@ -2032,6 +2039,7 @@ pub fn spawn_stop(
     let is_warm = stop == Stop::Glasshouse && daylight(run.hour) > 0.0;
     let mut lockers: Vec<(Entity, Rich)> = Vec::new();
     let mut tower = None;
+    let is_ice = stop.land() == Land::Ice;
     for (cell, symbol) in map.cells() {
         let (column, row) = (cell.x, cell.y);
         let tile = corner + cell.as_vec2() + 0.5;
@@ -2080,15 +2088,23 @@ pub fn spawn_stop(
             b'a' => stand(Look::SnowStake),
             b'F' => stand(Look::CoatOnFence),
             b'T' => rich = Some((put(Look::Tree(tree)), RichKind::Tree)),
+            b'o' if is_ice => stand(Look::Frozen(Frozen::Block)),
+            b'X' if is_ice => stand(Look::Frozen(Frozen::Rock((column + row * 2) as u8 % 3))),
             b'o' => stand(Look::Boulder),
             b'R' => stand(Look::Rubble),
+            b'd' if is_ice => stand(Look::Frozen(Frozen::Dune { large: false })),
             b'd' => stand(Look::Drift { large: false }),
             b'S' => stand(Look::Sign),
             b'W' => {
                 rich = Some((put_at(Look::Vehicle, tile + 0.5), RichKind::Wreck));
             }
             b'C' => {
-                let halves = things::container(stop as u8 % 3, tile.x, tile.y).map(|half| {
+                let halves = things::container(stop as u8 % 3, tile.x, tile.y).map(|mut half| {
+                    if let Look::Container { front, .. } = half.look
+                        && is_ice
+                    {
+                        half.look = Look::Frozen(Frozen::Freight { front });
+                    }
                     let from_middle = project(half.at.tile - tile, 0.0);
                     let area = moved(art.bounds(half.look), from_middle);
                     (put_at(half.look, half.at.tile), from_middle, area)
@@ -2557,6 +2573,7 @@ mod tests {
             Stop::Observatory,
             Stop::Breakwater,
             Stop::Flooded,
+            Stop::Crevasse,
         ] {
             let map = Map::of(stop);
             let mut blocked = HashSet::default();

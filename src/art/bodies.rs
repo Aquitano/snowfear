@@ -8,6 +8,7 @@ use super::{
     raster::{Material, Model, Ramp, Texture, cut, plain, textured},
 };
 use crate::wardrobe::Skin;
+use bevy::prelude::Vec2;
 
 // The colours of the sheets, each from dark to light.
 const INK: Ramp = [0x0b0b0d, 0x0e0e11, 0x121114, 0x161518, 0x1d1c20];
@@ -2087,6 +2088,160 @@ fn passenger() -> Limbs {
     }
 }
 
+const GLACIER: Ramp = [0x0f3350, 0x1f5f83, 0x3f93b4, 0x86cadd, 0xe2f8fb];
+const HIDE: Ramp = [0x111723, 0x1c2738, 0x2d3d55, 0x48607c, 0x6f8aa4];
+
+/// Plates of ice around something dark, from below, each as `[up, thick]`.
+fn plated(model: Model, plates: &[[f32; 2]], high: f32) -> Model {
+    plates.iter().fold(model, |model, &[up, thick]| {
+        model.turned(
+            [0.0, 0.0, up],
+            &[
+                [thick * 0.86, thick * 0.86, 0.0],
+                [thick, thick, high * 0.7],
+                [thick * 0.9, thick * 0.9, high],
+            ],
+            plain(GLACIER).frosted(0.25),
+        )
+    })
+}
+
+/// Whoever stood still in the snow for too long: two spades, and a wedge of ice where the face was.
+fn burrower() -> Limbs {
+    let hide = plain(HIDE);
+    let ice = plain(GLACIER).grimy(0.1);
+    let trunk = Model::body().turned(
+        [0.0; 3],
+        &[
+            [1.2, 1.2, -18.0],
+            [3.4, 3.8, -9.0],
+            [4.6, 5.4, 3.0],
+            [4.2, 5.2, 13.0],
+            [2.4, 2.8, 18.0],
+        ],
+        hide,
+    );
+    let plates = [
+        [-15.0, 3.0],
+        [-9.0, 4.6],
+        [-3.0, 5.6],
+        [3.0, 6.2],
+        [9.0, 6.0],
+    ];
+    let head = Model::body()
+        .lump([1.0, 0.0, -1.6], [5.4, 4.6, 3.4], hide)
+        .lump([3.6, 0.0, 1.8], [7.8, 5.2, 2.8], ice.frosted(0.3))
+        .drawn(
+            AHEAD,
+            (0.0, 2.6),
+            "k.kkkk.k\neekkkkee\nkkkkkkkk\n.koyyok.\n.tktktk.",
+            ink,
+        )
+        .capsule([-1.0, -3.6, 3.4], [-9.0, -6.0, 6.0], 1.1, ice)
+        .capsule([-1.0, 3.6, 3.4], [-9.0, 6.0, 6.0], 1.1, ice);
+    let spade = || {
+        [-1.0, 0.0, 1.0].into_iter().fold(
+            Model::body().limb(&[(-12.4, 1.8), (0.0, 2.0)], hide),
+            |arm, side: f32| {
+                let long = 7.4 - 1.2 * side.abs();
+                arm.capsule(
+                    [0.6, side * 1.7, -12.0],
+                    [long, side * 3.0, -13.2],
+                    1.6,
+                    ice,
+                )
+            },
+        )
+    };
+    Limbs {
+        bones: Bones {
+            hip: 6.0,
+            hips: 0.0,
+            shoulder: [0.0, 5.4, 12.0],
+            upper_arm: 9.0,
+            forearm: 12.0,
+            elbow: [-0.2, 1.0, 0.8],
+            neck: [0.0, 18.6],
+        },
+        trunk: plated(trunk, &plates, 4.6),
+        head,
+        upper_arms: [(); 2].map(|_| Model::body().limb(&[(-9.0, 2.0), (0.0, 2.5)], hide)),
+        forearms: [(); 2].map(|_| spade()),
+        legs: Default::default(),
+    }
+}
+
+/// As thick as a boiler and nearly all mouth. What one sees of it stands in the ice it has broken.
+fn maw() -> Limbs {
+    let ice = plain(GLACIER).grimy(0.1);
+    let trunk = Model::body().limb(
+        &[(-14.0, 11.6), (10.0, 11.0), (30.0, 10.0), (46.0, 9.4)],
+        plain(HIDE),
+    );
+    let plates: Vec<_> = (0..7)
+        .map(|index| [index as f32 * 7.0 - 5.0, 13.0 - index as f32 * 0.4])
+        .collect();
+    let trunk = (0..6).fold(plated(trunk, &plates, 5.4), |model, index| {
+        let up = 8.0 + index as f32 * 6.4;
+        [-3.4, 3.4].into_iter().fold(model, |model, side: f32| {
+            model.capsule([-10.0, side, up], [-19.0, side * 2.0, up - 4.0], 1.5, ice)
+        })
+    });
+    let head = Model::body()
+        .lump([-1.0, 0.0, 0.0], [10.0, 11.4, 11.4], ice.frosted(0.2))
+        .lump([5.4, 0.0, 0.0], [5.0, 8.6, 8.6], blood())
+        .lump(
+            [8.0, 0.0, 0.0],
+            [3.6, 5.0, 5.0],
+            textured(FIRE, Texture::Glowing),
+        )
+        .lump(
+            [9.8, 0.0, 0.0],
+            [2.6, 3.0, 3.0],
+            textured(WHITE_HEAT, Texture::Glowing),
+        );
+    // Five jaws, open like a flower.
+    let head = (0..5).fold(head, |model, jaw| {
+        let turn = (jaw as f32 + 0.5) * std::f32::consts::TAU / 5.0;
+        let at = |ahead: f32, out: f32| [ahead, turn.sin() * out, turn.cos() * out];
+        let model = model
+            .capsule(at(3.0, 10.0), at(13.0, 15.4), 4.3, ice)
+            .capsule(at(13.0, 15.4), at(21.0, 19.0), 2.8, ice)
+            .capsule(at(5.0, 7.8), at(14.4, 12.6), 3.0, blood())
+            .capsule(at(14.4, 12.6), at(21.4, 17.0), 1.9, blood());
+        (0..4).fold(model, |model, tooth| {
+            let share = tooth as f32 / 3.0;
+            let (ahead, out) = (8.0 + 11.0 * share, 6.8 + 7.0 * share);
+            model.capsule(at(ahead, out), at(ahead + 2.0, out - 3.4), 0.7, plain(BONE))
+        })
+    });
+    let floes = |side: f32| {
+        (0..6).fold(Model::body(), |model, index| {
+            let turn = (index as f32 + 0.5) * std::f32::consts::PI / 6.0;
+            let out = Vec2::new(turn.cos(), turn.sin() * side);
+            let high = 10.0 + (index % 3) as f32 * 4.5;
+            let from = (out * 15.0).extend(-3.0);
+            model.capsule(from, (out * 21.0).extend(high), 3.2, ice.frosted(0.3))
+        })
+    };
+    Limbs {
+        bones: Bones {
+            hip: 1.0,
+            hips: 0.0,
+            shoulder: [0.0; 3],
+            upper_arm: 1.0,
+            forearm: 1.0,
+            elbow: [0.0, 1.0, 0.0],
+            neck: [0.0, 48.0],
+        },
+        trunk,
+        head,
+        upper_arms: Default::default(),
+        forearms: Default::default(),
+        legs: [floes(-1.0), floes(1.0)],
+    }
+}
+
 fn beast(who: Creature) -> Option<Limbs> {
     Some(match who {
         Creature::Walker => walker(),
@@ -2096,7 +2251,7 @@ fn beast(who: Creature) -> Option<Limbs> {
         Creature::Face => face(),
         Creature::Passenger => passenger(),
         Creature::Listener => walker(),
-        Creature::Burrower => crawler(),
+        Creature::Burrower => burrower(),
         Creature::Subject => walker(),
         Creature::Stalker => crawler(),
         Creature::Stoker => brute(),
@@ -2107,7 +2262,7 @@ fn beast(who: Creature) -> Option<Limbs> {
         Creature::Icebound => brute(),
         Creature::Drowned => brute(),
         Creature::Tenant => shooter(),
-        Creature::Maw => crawler(),
+        Creature::Maw => maw(),
         Creature::Specimen => walker(),
         Creature::Remains => return None,
     })

@@ -6,7 +6,7 @@ use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 
 use crate::{
     art::{
-        Art, GROUND_CHUNK, Look, MAIN_LENGTH, MAST_SPACING, MainPart, TRACK_EDGE, TREES,
+        Art, Frozen, GROUND_CHUNK, Look, MAIN_LENGTH, MAST_SPACING, MainPart, TRACK_EDGE, TREES,
         WIRE_PIECES, raster::noise,
     },
     effects::Particle,
@@ -88,6 +88,12 @@ enum Scene {
     Stakes,
     Mirror,
     Tower,
+    /// Floes that the ice has pushed up.
+    Ridges,
+    Spires,
+    Arches,
+    /// The mast of a ship, and nothing of the ship.
+    FrozenMast,
 }
 
 impl Land {
@@ -103,7 +109,13 @@ impl Land {
                 Scene::Pylons,
                 Scene::DeadTrain,
             ],
-            Land::Waste | Land::City | Land::Ice | Land::Institute => &[
+            Land::Ice => &[
+                Scene::Ridges,
+                Scene::Spires,
+                Scene::Arches,
+                Scene::FrozenMast,
+            ],
+            Land::Waste | Land::City | Land::Institute => &[
                 Scene::Checkpoint,
                 Scene::Estate,
                 Scene::Portal,
@@ -119,7 +131,8 @@ impl Land {
         match self {
             Land::Woods => 14.0..26.0,
             Land::Works => 22.0..42.0,
-            Land::Waste | Land::City | Land::Ice | Land::Institute => 40.0..64.0,
+            Land::Ice => 16.0..28.0,
+            Land::Waste | Land::City | Land::Institute => 40.0..64.0,
         }
     }
 }
@@ -161,14 +174,20 @@ impl Scene {
                             things.put(Look::Tank, between(rng, -9.5..-6.5), 17.0);
                         }
                     }
-                    Land::Waste | Land::City | Land::Ice | Land::Institute => {
+                    Land::Ice => {
+                        for y in [3.0, 10.0] {
+                            let look = Look::Frozen(Frozen::Dune { large: true });
+                            things.put(look, between(rng, -11.0..-6.5), y);
+                        }
+                    }
+                    Land::Waste | Land::City | Land::Institute => {
                         let x = between(rng, -10.0..-6.0);
                         things.put(Look::Drift { large: true }, x, 30.0);
                     }
                 }
                 match rng.u8(0..10) {
                     0..3 => things.0.extend(traces(rng, 7.0)),
-                    3..5 => things.0.extend(out_of_place(rng, 7.0)),
+                    3..5 if land != Land::Ice => things.0.extend(out_of_place(rng, 7.0)),
                     _ => {}
                 }
                 length
@@ -338,6 +357,47 @@ impl Scene {
                 things.row(Look::PerimeterWall, -5.4, [4.0, 12.0, 20.0]);
                 26.0
             }
+            Scene::Ridges => {
+                for index in 0..5_u8 {
+                    let y = 5.0 + f32::from(index) * 8.6;
+                    let x = between(rng, -8.4..-5.8);
+                    things.put(Look::Frozen(Frozen::Ridge(index % 2)), x, y);
+                    if index % 2 == 0 {
+                        things.put(Look::Frozen(Frozen::Ridge(1)), -13.0, y + 3.0);
+                    }
+                }
+                things.put(Look::Frozen(Frozen::Ridge(0)), 13.0, 22.0);
+                46.0
+            }
+            Scene::Spires => {
+                for index in 0..8 {
+                    let y = 3.0 + index as f32 * 4.6;
+                    let x = between(rng, -12.5..-4.6);
+                    things.put(Look::Frozen(Frozen::Spire(rng.u8(0..4))), x, y);
+                }
+                things.put(Look::Frozen(Frozen::Spire(3)), 11.0, 12.0);
+                things.put(Look::Frozen(Frozen::Spire(1)), 14.0, 30.0);
+                40.0
+            }
+            Scene::Arches => {
+                things.put(Look::Frozen(Frozen::Arch), -6.6, 7.0);
+                things.put(Look::Frozen(Frozen::Dune { large: true }), -11.0, 13.0);
+                things.put(Look::Frozen(Frozen::Arch), -9.8, 22.0);
+                things.put(Look::Frozen(Frozen::Spire(3)), -5.0, 15.5);
+                things.put(Look::Frozen(Frozen::Block), -4.6, 28.0);
+                31.0
+            }
+            Scene::FrozenMast => {
+                things.put(Look::Frozen(Frozen::Mast), -7.4, 10.0);
+                things.put(Look::Frozen(Frozen::Dune { large: true }), -11.0, 4.0);
+                things.put(Look::Frozen(Frozen::Ridge(1)), -9.0, 19.0);
+                things.put(Look::Frozen(Frozen::Dune { large: false }), -4.8, 14.5);
+                25.0
+            }
+        };
+        let drift = |large: bool| match land {
+            Land::Ice => Look::Frozen(Frozen::Dune { large }),
+            _ => Look::Drift { large },
         };
         // One larger thing near the camera at most, and drifts at a distance from it.
         let landmark = rng.f32() * length;
@@ -346,6 +406,9 @@ impl Scene {
             (Land::Works, 0) => things.0.extend(container(rng.u8(0..3), x, landmark)),
             (Land::Works, 1) => things.put(Look::Barriers, x, landmark),
             (Land::Works, 2) | (Land::Waste, 0) => things.put(Look::Rubble, x, landmark),
+            (Land::Ice, 0..3) => {
+                things.put(Look::Frozen(Frozen::Spire(3)), x, landmark);
+            }
             (Land::Woods, 0) => things.put(Look::Tree(3), x, landmark),
             (Land::Woods, 1) | (Land::Waste, 1) => {
                 things.put(Look::Boulder, x, landmark);
@@ -357,11 +420,11 @@ impl Scene {
             if (y - landmark).abs() > 7.0 && self != Scene::Felled {
                 let large = rng.bool();
                 let x = between(rng, 9.5..17.0);
-                things.put(Look::Drift { large }, x, y);
+                things.put(drift(large), x, y);
             }
             if self == Scene::Plain && y > 22.0 {
                 let large = rng.bool();
-                things.put(Look::Drift { large }, between(rng, -13.0..-5.5), y);
+                things.put(drift(large), between(rng, -13.0..-5.5), y);
             }
         }
         (things.0, length.round())

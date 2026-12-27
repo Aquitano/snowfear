@@ -170,11 +170,14 @@ pub fn leave_prints(
     art: Res<Art>,
     run: Res<Run>,
     ground: Res<Ground>,
-    mut walkers: Query<(&Pos, &mut Treads, Has<Stranger>)>,
+    mut walkers: Query<(&Pos, &mut Treads, Option<&Stranger>)>,
     prints: Query<(Entity, &Print)>,
 ) {
     let docked = matches!(run.journey, Journey::Docked(_));
-    for (pos, mut treads, is_stranger) in &mut walkers {
+    for (pos, mut treads, stranger) in &mut walkers {
+        if stranger.is_some_and(Stranger::is_under) {
+            continue;
+        }
         let way = pos.tile - treads.last;
         if way.length() < STEP {
             continue;
@@ -188,7 +191,7 @@ pub fn leave_prints(
         treads.left_foot = !treads.left_foot;
         let side = way.normalize().perp() * if treads.left_foot { 0.15 } else { -0.15 };
         let (mut sprite, anchor) = art.sprite(Look::Dot);
-        sprite.custom_size = Some(if is_stranger {
+        sprite.custom_size = Some(if stranger.is_some() {
             Vec2::new(4.0, 2.0)
         } else {
             Vec2::new(3.0, 2.0)
