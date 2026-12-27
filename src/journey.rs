@@ -584,10 +584,12 @@ pub fn set_mood(
         flickers = if is_dark { 0.3 } else { 1.25 };
     }
     mood.sky = Sky::at(hour).clouded(motion.storm).dimmed(outside);
-    if *eyes == Eyes::Own {
-        // Somebody on the ground sees shadows from the side, where they look shorter than from above.
-        mood.sky.from.z = LOWEST + mood.sky.from.z * STILL_RISES;
-    }
+    // Long shadows. Somebody on the ground sees them from the side, where they look shorter than from above.
+    let (lowest, still_rises) = match *eyes {
+        Eyes::Above => (0.24, 0.45),
+        Eyes::Own => (LOWEST, STILL_RISES),
+    };
+    mood.sky.from.z = lowest + mood.sky.from.z * still_rises;
     mood.indoors = Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour))
         * outside
         * flickers;
