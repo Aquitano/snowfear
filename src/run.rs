@@ -1473,6 +1473,8 @@ impl Run {
     }
 
     pub fn make_sound(&mut self, amount: f32) {
+        let heard = &mut self.visitors.heard[self.turn];
+        *heard = heard.max(amount);
         if self.sound_matters() {
             self.visitors.sound = (self.visitors.sound + amount).min(SOUND_LIMIT);
         }

@@ -50,6 +50,7 @@ use crate::{
     volume::{Dial, Volume},
 };
 
+mod city;
 #[cfg(feature = "measure")]
 mod measure;
 mod properties;

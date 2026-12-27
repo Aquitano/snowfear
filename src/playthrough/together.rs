@@ -2573,3 +2573,66 @@ fn the_first_round_together_begins_with_the_whole_opening() {
     assert_eq!([0, 1].map(|who| group.shows_the_opening(who)), [false; 2]);
     assert!([0, 1].iter().all(|who| group.party(*who).is_together()));
 }
+
+/// The city goes by the ears of what lives there, and by the feet of everybody who is out in it.
+#[test]
+fn two_computers_agree_on_what_the_city_hears() {
+    // Once for each part of the fight with the tenant.
+    for (part, share) in [(1, 1.0), (2, 0.5), (3, 0.2)] {
+        let computers = [16_667, 23_000].map(random_computer);
+        let mut group = Group::meet(11 + part, 3, 4, computers);
+        group.wait(0.3);
+        group.tap(0, KeyCode::Enter);
+        group.wait(0.7);
+        group.tap(1, KeyCode::Escape);
+        group.wait(1.2);
+        group.on_all(|world| {
+            let mut run = world.resource_mut::<Run>();
+            run.trips = 8;
+            run.tries.is_unhurt = true;
+            run.rival = Rival::new(run.legacy).resting();
+            run.fire = Fire::burning(90.0);
+            run.journey = Journey::leg(Stop::Skyline, 6.0);
+            run.for_each(|run| {
+                run.take_gun(crate::arms::Gun::Nailer);
+                run.me.rounds = 500;
+            });
+        });
+        for _ in 0..60 * 40 {
+            if (0..2).all(|who| group.run(who).is_docked()) {
+                break;
+            }
+            group.tick();
+        }
+        let mut at = Vec2::ZERO;
+        group.on_all(|world| {
+            let mut others = world.query::<(&mut Stranger, &Pos)>();
+            let mut others = others.iter_mut(world);
+            let (mut boss, there) = others.find(|(it, _)| it.is_boss()).unwrap();
+            boss.set_boss_health(4000.0);
+            boss.set_health(4000.0 * share);
+            at = there.tile;
+            for index in 0..4 {
+                let there = at + Vec2::from_angle(index as f32 * 1.6) * 1.5;
+                let other = new_stranger(Breed::Listener, false);
+                spawn_stranger(&mut world.commands(), &Art::blank(), there, 0.0, other);
+            }
+            world.flush();
+        });
+        for who in 0..2 {
+            let beside = at + Vec2::splat(who as f32);
+            group.put(who, beside, 0.0, false);
+        }
+        let mut random = Random::new(group);
+        let mut most = 0;
+        for _ in 0..15 {
+            random.play(1);
+            let world = random.group.computers[0].world_mut();
+            let mut fights = world.query::<&crate::bosses::Bout>();
+            // They press everything, so they may have driven off by now.
+            most = fights.single(world).map_or(most, |it| it.phase.max(most));
+        }
+        assert_eq!(most, part as u8);
+        assert!(random.compared(2) > 100);
+    }
+}

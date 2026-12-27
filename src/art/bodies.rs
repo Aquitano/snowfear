@@ -2242,6 +2242,242 @@ fn maw() -> Limbs {
     }
 }
 
+const GROWN_SHUT: &str = "\
+hhhhhhhh
+hppppppph
+pppppppp
+pddppddp
+pppppppp
+pgppppgp
+ppdkkdpp
+.pppppp.";
+const PLUG_BOARD: &str = "\
+qqqqqqqq
+qkqkqyqk
+qqqqqqqq
+qyqkqkqk
+qqqqqqqq
+qkqkqyqq
+qqqqqqqq";
+
+/// Whoever connected the calls of the city. Skin has closed over the eyes, and where the ears were are the horns of
+/// two gramophones.
+fn listener() -> Limbs {
+    let coat = stiff(WINE).frosted(0.3);
+    let brass = plain(BRASS).grimy(0.5);
+    let trunk = Model::body()
+        .turned(
+            [0.0; 3],
+            &[
+                [3.4, 4.4, -1.0],
+                [3.2, 4.2, 4.0],
+                [3.9, 4.9, 10.0],
+                [4.0, 5.6, 16.0],
+                [3.2, 4.3, 19.0],
+                [1.9, 2.2, 20.8],
+            ],
+            coat,
+        )
+        .drawn(AHEAD, (0.0, 16.0), PLUG_BOARD, ink)
+        .turned(
+            [0.0; 3],
+            &[[6.0, 6.5, -9.6], [5.2, 5.7, -4.0], [3.8, 4.8, 1.6]],
+            stiff(WINE).frosted(0.12).torn(5.0),
+        )
+        .bent(
+            &[[3.8, 1.8, 10.6], [6.2, 2.4, 5.0], [5.6, 3.4, -4.6]],
+            0.6,
+            blood(),
+        )
+        .bent(
+            &[[3.8, -1.6, 10.6], [6.0, -2.6, 5.6], [5.2, -3.0, -7.0]],
+            0.6,
+            blood(),
+        )
+        .capsule([0.6, 0.0, 19.0], [3.4, 0.0, 22.8], 1.8, dead_skin());
+    let head = Model::body()
+        .turned(
+            [1.4, 0.0, 3.0],
+            &[
+                [2.2, 2.0, -4.4],
+                [3.5, 3.1, -2.4],
+                [4.0, 3.6, 1.0],
+                [3.4, 3.1, 3.8],
+                [1.5, 1.4, 5.4],
+            ],
+            pale_skin().frosted(0.2),
+        )
+        .drawn(AHEAD, (0.0, 7.6), GROWN_SHUT, ink);
+    // Ribs around a dark throat, and a rim at their ends, so that one looks into the horns.
+    let head = [-1.0, 1.0].into_iter().fold(head, |head, side: f32| {
+        let at = |[ahead, aside, up]: [f32; 3]| [ahead, aside * side, up];
+        let head = head
+            .capsule(at([0.6, 2.8, 3.4]), at([0.8, 8.0, 5.4]), 1.4, brass)
+            .capsule(
+                at([0.8, 8.0, 5.4]),
+                at([2.2, 11.6, 8.0]),
+                1.9,
+                plain([INK[0]; 5]).grimy(0.0),
+            );
+        // Across the way that they open: ahead, outwards and up.
+        let rim = |turn: f32| {
+            let (up, along) = turn.sin_cos();
+            at([
+                4.2 + along * 5.0 - up * 1.6,
+                14.0 - along * 1.6 - up * 3.2,
+                10.4 - along * 1.4 + up * 4.4,
+            ])
+        };
+        let step = std::f32::consts::TAU / 14.0;
+        (0..14).fold(head, |head, index| {
+            let turn = index as f32 * step;
+            head.capsule(at([1.0, 8.4, 5.6]), rim(turn), 1.0, brass)
+                .capsule(rim(turn), rim(turn + step), 0.7, brass)
+        })
+    });
+    Limbs {
+        bones: Bones {
+            hip: 23.0,
+            hips: 3.1,
+            shoulder: [0.0, 5.6, 17.0],
+            upper_arm: 12.5,
+            forearm: 13.5,
+            elbow: [-0.6, -0.1, 0.7],
+            neck: [2.4, 21.6],
+        },
+        trunk,
+        head,
+        upper_arms: [(); 2].map(|_| thin_arm(12.5, stiff(WINE).frosted(0.26))),
+        forearms: [(); 2].map(|_| claws(bare_arm(13.5), -13.5, [0.9, 0.0, -7.6], 2.6, 0.85)),
+        legs: [(); 2].map(|_| thin_leg(23.0)),
+    }
+}
+
+const STOREYS: &str = "\
+.................
+.yy.kk.yy.kk.ee..
+.yy.kk.yy.kk.ee..
+.................
+.kk.ee.kk.yy.kk..
+.kk.ee.kk.yy.kk..
+.................
+.yy.yy.kk.kk.yy..
+.yy.yy.kk.kk.yy..
+.................
+.kk.yy.ee.kk.kk..
+.kk.yy.ee.kk.kk..
+.................
+.ee.kk.yy.yy.kk..
+.ee.kk.yy.yy.kk..
+.................
+.kk.kk.yy.kk.ee..
+.kk.kk.yy.kk.ee..";
+const STOREYS_ASIDE: &str = "\
+..........
+.yy.kk.yy.
+.yy.kk.yy.
+..........
+.kk.yy.kk.
+.kk.yy.kk.
+..........
+.ee.kk.kk.
+.ee.kk.kk.
+..........
+.kk.kk.yy.
+.kk.kk.yy.
+..........
+.yy.ee.kk.
+.yy.ee.kk.";
+const SEARCHLIGHT: &str = "\
+...neeeen...
+..eeeeeeee..
+.eeyyyyyyee.
+nmmmmmmmmmmn
+eeyyyyyyyyee
+eyyyyyyyyyye
+eyyyyyyyyyye
+eeyyyyyyyyee
+nmmmmmmmmmmn
+.eeyyyyyyee.
+..eeeeeeee..
+...neeeen...";
+
+/// The last one who lives in the tower, and by now most of it: storeys with lit windows, aerials on the roof, a
+/// searchlight for a head and a street lamp in the fist.
+fn tenant() -> Limbs {
+    let concrete = plain(GREY).frosted(0.3);
+    let wire = iron(0.3);
+    let trunk = Model::body()
+        .turned(
+            [0.0; 3],
+            &[[8.0, 10.5, -13.0], [7.0, 9.8, -5.0], [5.6, 9.0, 2.0]],
+            stiff(NAVY).frosted(0.1).torn(5.0),
+        )
+        .cuboid([-6.0, -10.0, 0.0], [6.0, 10.0, 28.0], concrete)
+        .drawn(AHEAD, (0.0, 26.4), STOREYS, ink)
+        .drawn(BEHIND, (0.0, 26.4), STOREYS, ink)
+        .drawn(RIGHT, (0.0, 26.0), STOREYS_ASIDE, ink)
+        .drawn(LEFT, (0.0, 26.0), STOREYS_ASIDE, ink)
+        .cuboid(
+            [-7.2, -12.6, 28.0],
+            [7.2, 12.6, 31.0],
+            iron(0.3).frosted(0.6),
+        )
+        .capsule([-3.0, 8.6, 31.0], [-3.6, 9.2, 43.0], 0.6, wire)
+        .capsule([-3.2, 6.6, 38.0], [-3.4, 11.4, 38.0], 0.45, wire)
+        .capsule([-3.4, 7.2, 41.0], [-3.6, 11.0, 41.0], 0.45, wire)
+        .capsule([-4.0, -9.4, 31.0], [-4.6, -10.0, 40.0], 0.6, wire)
+        .capsule([-4.2, -11.6, 37.4], [-4.4, -7.8, 37.4], 0.45, wire)
+        .capsule([1.0, 0.0, 30.0], [2.5, 0.0, 37.0], 2.2, iron(0.2));
+    // A drum that lies on its side.
+    let drum = iron(0.25).frosted(0.3);
+    let head = Model::body()
+        .capsule([-3.0, 0.0, 3.0], [1.0, 0.0, 3.0], 5.4, drum)
+        .capsule([0.4, 0.0, 3.0], [2.4, 0.0, 3.0], 6.6, drum)
+        .drawn(AHEAD, (0.0, 9.0), SEARCHLIGHT, ink);
+    let post = iron(0.3).frosted(0.16);
+    // The post stands across the fist, and its neck bends outwards.
+    let lamp = Model::body()
+        .limb(&[(-15.0, 2.2), (-8.0, 2.4), (1.0, 3.0)], stiff(NAVY))
+        .lump([0.0, 0.0, -15.0], [2.6, 2.5, 2.6], dead_skin())
+        .capsule([-19.0, 0.0, -15.0], [28.0, 0.0, -15.0], 1.1, post)
+        .capsule([28.0, 0.0, -15.0], [31.5, 3.6, -15.0], 1.0, post)
+        .capsule([31.5, 3.6, -15.0], [31.5, 9.0, -15.0], 1.0, post)
+        .lump([30.6, 11.4, -15.0], [2.0, 4.0, 3.2], post)
+        .lump(
+            [28.8, 11.4, -15.0],
+            [1.8, 3.0, 2.4],
+            textured(WHITE_HEAT, Texture::Glowing),
+        );
+    let sleeve = || {
+        let rings = [(-15.0, 2.6), (-7.0, 3.0), (-1.0, 3.7), (1.6, 2.4)];
+        Model::body().limb(&rings, stiff(NAVY).frosted(0.2))
+    };
+    Limbs {
+        bones: Bones {
+            hip: 29.0,
+            hips: 4.8,
+            shoulder: [0.0, 12.2, 25.5],
+            upper_arm: 14.5,
+            forearm: 14.5,
+            elbow: [-0.5, 0.0, 0.9],
+            neck: [2.5, 37.0],
+        },
+        trunk,
+        head,
+        upper_arms: [sleeve(), sleeve()],
+        forearms: [
+            claws(bare_arm(14.5), -14.5, [0.9, 0.0, -8.0], 3.0, 1.0),
+            lamp,
+        ],
+        legs: [(); 2].map(|_| {
+            let rings = [(4.6 - 29.0, 3.2), (-14.0, 3.2), (-5.0, 4.0), (1.0, 2.8)];
+            let leg = Model::body().limb(&rings, stiff(NAVY));
+            boot(leg, 5.6 - 29.0, -29.0, iron(0.3))
+        }),
+    }
+}
+
 fn beast(who: Creature) -> Option<Limbs> {
     Some(match who {
         Creature::Walker => walker(),
@@ -2250,7 +2486,7 @@ fn beast(who: Creature) -> Option<Limbs> {
         Creature::Brute => brute(),
         Creature::Face => face(),
         Creature::Passenger => passenger(),
-        Creature::Listener => walker(),
+        Creature::Listener => listener(),
         Creature::Burrower => burrower(),
         Creature::Subject => walker(),
         Creature::Stalker => crawler(),
@@ -2261,7 +2497,7 @@ fn beast(who: Creature) -> Option<Limbs> {
         Creature::Stargazer => shooter(),
         Creature::Icebound => brute(),
         Creature::Drowned => brute(),
-        Creature::Tenant => shooter(),
+        Creature::Tenant => tenant(),
         Creature::Maw => maw(),
         Creature::Specimen => walker(),
         Creature::Remains => return None,

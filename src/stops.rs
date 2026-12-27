@@ -1067,7 +1067,7 @@ impl BossKind {
             Self::Observatory => "Observatory shooter",
             Self::Breakwater => "Breakwater brute",
             Self::Flooded => "Flooded station brute",
-            Self::Skyline => "Skyline boss",
+            Self::Skyline => "The Last Tenant",
             Self::Crevasse => "The maw",
             Self::Vault => "Vault boss",
         }
@@ -1080,10 +1080,11 @@ impl BossKind {
             Self::Observatory => "A gust in the open blinds the shooter.",
             Self::Breakwater => "Lead the brute onto thin ice.",
             Self::Flooded => "Power the pumps and draw it into the dry lane.",
+            Self::Skyline => "It aims with its light. Dash out of it, or get behind a wall.",
             Self::Crevasse => {
                 "It is blind to rock. Let it come up there, or give it a flare to bite."
             }
-            Self::Skyline | Self::Vault => "Watch how it moves.",
+            Self::Vault => "Watch how it moves.",
         }
     }
 }
