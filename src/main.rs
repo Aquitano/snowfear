@@ -178,7 +178,7 @@ fn lay_out_frames(app: &mut App) {
         Update,
         (
             hud::show_panels,
-            hud::write_readouts,
+            (hud::write_readouts, hud::plant::update),
             hud::jump,
             (hud::offer_prompts, hud::toil::show_toil).chain(),
             hud::pointer::light_caps,
@@ -504,6 +504,7 @@ fn lay_out_steps(app: &mut App) {
                     furnish::show_sight,
                     station::place_case,
                     station::show,
+                    station::run_machines,
                 )
                     .chain(),
                 (
@@ -690,6 +691,7 @@ const FIRST_RIDE: f32 = 19.0;
 fn start_run(
     mut commands: Commands,
     controls: Res<Controls>,
+    keys: Res<ButtonInput<KeyCode>>,
     mut others: ResMut<Others>,
     mut party: ResMut<Party>,
     mut menu: ResMut<Menu>,
@@ -713,7 +715,12 @@ fn start_run(
         .chain(theirs)
         .find_map(|(hands, page)| hands.digit.filter(|_| page == Some(MenuKind::Title)));
     let digit = digit.filter(|_| tryout::IS_IN);
+    let touring = tryout::IS_IN
+        && party.is_alone()
+        && menu.kind == Some(MenuKind::Title)
+        && keys.just_pressed(KeyCode::Digit4);
     let begin = match (is_new, digit) {
+        (false, _) if touring => Run::new_later,
         (true, _) => Run::new,
         (_, Some(1)) => Run::new_later,
         (_, Some(2)) => Run::new_hunted,
@@ -729,7 +736,11 @@ fn start_run(
     if let Some(land) = land {
         run.begin_in(land);
     }
-    run.depart(land.map_or(Stop::Post, Land::first_stop));
+    if touring {
+        tryout::visit_plant(&mut run);
+    } else {
+        run.depart(land.map_or(Stop::Post, Land::first_stop));
+    }
     if !is_new && digit == Some(2) {
         run.rival = Rival::new(legacy).close_by(2, 1);
     }

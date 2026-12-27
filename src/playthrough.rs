@@ -57,6 +57,7 @@ mod legacy;
 #[cfg(feature = "measure")]
 mod measure;
 mod properties;
+mod reactor;
 mod spots;
 mod together;
 mod updates;
@@ -4096,7 +4097,7 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     assert_eq!(
         strangers
             .iter(world)
-            .filter(|it| it.breed == Breed::Driver)
+            .filter(|it| it.breed == Breed::Custodian && it.is_facility_guardian())
             .count(),
         1,
         "the reactor wakes its guardian",

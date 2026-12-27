@@ -638,7 +638,12 @@ pub fn set_mood(
         .map_or(Vec2::ZERO, |(camera, place)| {
             lean(place - camera.translation.truncate())
         });
-    let looks_at = at + leans + Vec2::Y * (ahead - LOOKS_AHEAD * near);
+    let lift = if is_outside {
+        station::look_up(&run, at)
+    } else {
+        Vec2::ZERO
+    };
+    let looks_at = at + leans + lift + Vec2::Y * (ahead - LOOKS_AHEAD * near);
     focus.0 = focus.0.lerp(looks_at, follow);
 }
 

@@ -551,9 +551,12 @@ pub fn pick_target(
             };
             let thing = item_of(entity).and_then(|item| run.belonging(item.id));
             let cells = thing.map_or(Vec::new(), |thing| thing.place.cells(thing.kind));
-            let near = rich
-                .get(entity)
-                .map_or(at.tile, |(_, _, thing)| thing.nearest(at.tile, pos.tile));
+            let near = match action {
+                Action::Works(Works::Door(door)) => door.nearest(pos.tile),
+                _ => rich
+                    .get(entity)
+                    .map_or(at.tile, |(_, _, thing)| thing.nearest(at.tile, pos.tile)),
+            };
             let away = cells
                 .iter()
                 .map(|cell| (cell.as_vec2() + 0.5).distance(pos.tile))
@@ -565,6 +568,7 @@ pub fn pick_target(
             let is_behind_a_wall = match action {
                 // A fallen friend or a dropped case can be right against the far side of a wall.
                 Action::Mate(_) | Action::Works(Works::Case) => !ground.is_clear(pos.tile, at.tile),
+                Action::Works(Works::Door(_)) => ground.is_covered(pos.tile, near),
                 Action::Rich | Action::Mains | Action::Brazier | Action::Works(_) => {
                     ground.is_walled_off(pos.tile, near)
                 }

@@ -37,9 +37,9 @@ const GLOW_PREFILTER_TABLE: RenderLayers = RenderLayers::layer(4);
 const GLOW_TABLE: RenderLayers = RenderLayers::layer(5);
 /// What only the camera in the head sees.
 pub const STAGE: RenderLayers = RenderLayers::layer(3);
-/// The canvas is about this high, so a person fills a bit under a fifth of the screen.
-const CANVAS_HEIGHT: f32 = 240.0;
-const CANVAS_MIN_WIDTH: f32 = 340.0;
+/// Keep room over the player's head for tall structures and telegraphed attacks.
+const CANVAS_HEIGHT: f32 = 342.0;
+const CANVAS_MIN_WIDTH: f32 = 430.0;
 /// The camera looks this far above the ground.
 const EYES: f32 = 26.0;
 

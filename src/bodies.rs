@@ -397,6 +397,9 @@ pub fn pose_falling(
                 });
                 stance.look()
             }
+            (None, None) if body.breed == Breed::Custodian => {
+                crate::art::custodian::cut(direction, Act::Dead, 0.)
+            }
             (None, None) => continue,
         };
         art.repaint(look, color, &mut sprite, &mut anchor);

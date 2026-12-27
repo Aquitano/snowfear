@@ -1,0 +1,336 @@
+//! Pressure vessel, primary circuit and turbine. Everything has a back to it so the
+//! hall reads at eye level as well as in the cutaway.
+
+use std::f32::consts::TAU;
+
+use super::{
+    palette::*,
+    raster::{Material, Model, Ramp, Texture, plain, textured},
+};
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Unit {
+    Vessel(bool),
+    ControlRods,
+    Turbine,
+    Exchanger,
+    FuelBay,
+    Dome,
+}
+
+impl Unit {
+    pub const ALL: [Self; 7] = [
+        Self::Vessel(true),
+        Self::Vessel(false),
+        Self::ControlRods,
+        Self::Turbine,
+        Self::Exchanger,
+        Self::FuelBay,
+        Self::Dome,
+    ];
+
+    pub fn model(self) -> Model {
+        match self {
+            Self::Vessel(full) => vessel(full),
+            Self::ControlRods => control_rods(),
+            Self::Turbine => turbine(),
+            Self::Exchanger => exchanger(),
+            Self::FuelBay => fuel_bay(),
+            Self::Dome => dome(),
+        }
+    }
+}
+
+const ARMOUR: Material = textured(HULL, Texture::Plates(12., 9.)).rusty(0.35);
+const METAL: Material = plain(IRON).rusty(0.35).grimy(0.6);
+const CHALK: Material = textured(PALE, Texture::Flaking(IRON)).grimy(0.55);
+const STRIPE: Material = textured(OCHRE, Texture::Flaking(IRON)).rusty(0.3);
+const PIPE: Material = textured(RED, Texture::Wound(12.)).rusty(0.22);
+const BLUE: Ramp = [0x062365, 0x0053b0, 0x008cea, 0x25d9ff, 0xcffaff];
+const HAZARD: Material = textured(FLARE, Texture::Glowing);
+
+/// The broad lip masks the bottom of the fuel channels. Alternating high and low
+/// coolant loops leave the loading throat facing the extraction cradle clear.
+fn vessel(full: bool) -> Model {
+    let water = if full {
+        textured(BLUE, Texture::Glowing)
+    } else {
+        plain(GLASS)
+    };
+    let fuel = if full {
+        textured(COLD_LIGHT, Texture::Glowing)
+    } else {
+        plain(RUBBER)
+    };
+    let signal = if full { water } else { HAZARD };
+    let mut m = Model::new()
+        .shadow([0., 0.], [65., 65.])
+        .cylinder(
+            [0., 0., 0.],
+            2,
+            55.,
+            7.,
+            textured(PANEL, Texture::Plates(12., 8.)),
+        )
+        .cylinder([0., 0., 7.], 2, 51., 4., METAL)
+        .turned(
+            [0., 0., 10.],
+            &[
+                [48., 48., 0.],
+                [48., 48., 7.],
+                [39., 39., 17.],
+                [39., 39., 23.],
+            ],
+            ARMOUR,
+        )
+        .cylinder([0., 0., 18.], 2, 47., 3., STRIPE)
+        .cylinder([0., 0., 28.], 2, 42., 4., METAL)
+        .cylinder([0., 0., 32.], 2, 39., 3., signal)
+        .cylinder([0., 0., 35.], 2, 38., 5., CHALK)
+        .cylinder([0., 0., 40.], 2, 26., 49., water)
+        .cylinder([0., 0., 86.], 2, 38., 5., CHALK)
+        .cylinder([0., 0., 91.], 2, 40., 3., signal)
+        .cylinder([0., 0., 94.], 2, 45., 5., METAL)
+        .cylinder([0., 0., 99.], 2, 41., 8., ARMOUR)
+        .cylinder([0., 0., 107.], 2, 42., 2., STRIPE)
+        .cylinder([0., 0., 109.], 2, 38., 3., CHALK)
+        .turned(
+            [0., 0., 112.],
+            &[[33., 33., 0.], [30., 30., 5.], [23., 23., 9.]],
+            ARMOUR,
+        )
+        .cylinder([0., 0., 121.], 2, 23., 3., METAL)
+        .cylinder([0., 0., 124.], 2, 21., 1., water);
+
+    for n in 0..24 {
+        let a = TAU * n as f32 / 24.;
+        let (y, x) = a.sin_cos();
+        let at = |r: f32, z| [x * r, y * r, z];
+        m = m
+            .cylinder(at(48., 10.), 2, 1.6, 4., METAL)
+            .cylinder(at(36., 112.), 2, 1.5, 2., METAL)
+            .cylinder(
+                at(27., 40.),
+                2,
+                1.7,
+                46.,
+                if n % 2 == 0 { fuel } else { plain(TEAL) },
+            );
+        if n % 2 == 1 {
+            m = m
+                .cylinder(at(33., 39.), 2, 2.4, 49., METAL)
+                .cylinder(at(33., 43.), 2, 2.9, 6., STRIPE)
+                .cylinder(at(33., 78.), 2, 2.9, 6., STRIPE);
+            continue;
+        }
+        m = m
+            .capsule(at(47., 14.), at(40., 31.), 3.8, CHALK)
+            .capsule(at(46., 17.), at(44., 23.), 4.1, METAL)
+            .cylinder(at(38., 99.), 2, 2.5, 10., METAL)
+            .cylinder(at(38., 108.), 2, 2., 4., STRIPE);
+        if n == 2 || n == 4 {
+            continue;
+        }
+        let upper = n % 6 == 0;
+        let z = if upper { 102. } else { 51. };
+        let r = if upper { 52. } else { 48. };
+        let jacket = if upper {
+            PIPE
+        } else {
+            textured(LAGGING, Texture::Wound(6.))
+        };
+        m = m
+            .cylinder(at(r, 1.), 2, 5., z - 2., jacket)
+            .capsule(at(r, z), at(29., z), 5., jacket)
+            .cylinder(at(r, 6.), 2, 6., 8., METAL)
+            .cylinder(at(r, z - 12.), 2, 6., 4., METAL)
+            .cylinder(at(r, z - 7.), 2, 5.6, 2., STRIPE);
+        if upper {
+            m = m.cylinder(at(r, 64.), 2, 5.6, 6., METAL).capsule(
+                at(r, 65.),
+                at(37., 53.),
+                2.,
+                METAL,
+            );
+        }
+    }
+    // A circular inspection catwalk. Handrail posts break the rim silhouette.
+    for n in 0..16 {
+        let p = |i: i32| {
+            let a = TAU * i as f32 / 16.;
+            [44. * a.cos(), 44. * a.sin(), 110.]
+        };
+        let [x, y, _] = p(n);
+        m = m
+            .cylinder([x, y, 98.], 2, 0.9, 12., STRIPE)
+            .capsule(p(n), p(n + 1), 0.9, STRIPE);
+        if n % 4 == 2 {
+            m = m.cylinder([x, y, 110.], 2, 1.8, 4., HAZARD);
+        }
+    }
+    m.outlined()
+}
+
+/// A separate assembly. It sinks into the cap when the core is pulled.
+fn control_rods() -> Model {
+    let mut m = Model::new();
+    for x in -2..=2 {
+        for y in -2..=2 {
+            let d = x * x + y * y;
+            if d > 5 {
+                continue;
+            }
+            let [x, y] = [x, y].map(|n| n as f32 * 7.);
+            let height = 28. - d as f32 * 2.;
+            m = m
+                .cylinder([x, y, 0.], 2, 2.1, height, METAL)
+                .cylinder([x, y, 5.], 2, 2.7, 3., plain(BRASS))
+                .cylinder([x, y, height - 8.], 2, 2.7, 8., CHALK)
+                .cylinder([x, y, height], 2, 2.7, 2., PIPE);
+        }
+    }
+    m.outlined()
+}
+
+fn turbine() -> Model {
+    let paint = textured(TEAL, Texture::Flaking(IRON)).grimy(0.45);
+    let mut m = Model::new()
+        .shadow([0., 0.], [50., 24.])
+        .cuboid([-44., -17., 0.], [44., 17., 6.], ARMOUR)
+        .cuboid([-41., -14., 6.], [41., 14., 21.], METAL)
+        .cylinder([-45., 0., 22.], 0, 5., 90., plain(BRASS))
+        .cylinder([-37., 0., 22.], 0, 15., 45., paint)
+        .cylinder([12., 0., 22.], 0, 12., 24., CHALK)
+        .cuboid([-38., -17., 20.], [8., 17., 23.], METAL)
+        .cylinder([38., 0., 22.], 0, 14., 3., STRIPE)
+        .cylinder([41., 0., 22.], 0, 10., 1., METAL);
+    for x in [-35., -23., -11., 3., 14., 31.] {
+        let r = if x < 10. { 16. } else { 13. };
+        m = m.cylinder([x, 0., 22.], 0, r, 2.5, METAL).cylinder(
+            [x + 2.5, 0., 22.],
+            0,
+            r,
+            1.,
+            STRIPE,
+        );
+    }
+    for x in [-28., -16.] {
+        m = m
+            .cylinder([x, 0., 35.], 2, 4.7, 21., PIPE)
+            .capsule([x, 0., 56.], [x, -12., 56.], 4.7, PIPE)
+            .cylinder([x, -12., 6.], 2, 4.7, 50., PIPE)
+            .cylinder([x, 0., 48.], 2, 5.5, 4., METAL);
+    }
+    for i in 0..8 {
+        let a = TAU * i as f32 / 8.;
+        m = m.capsule(
+            [42., 0., 22.],
+            [42., a.sin() * 10., 22. + a.cos() * 10.],
+            1.,
+            CHALK,
+        );
+    }
+    m.outlined()
+}
+
+fn exchanger() -> Model {
+    let mut m = Model::new()
+        .shadow([0., 0.], [25., 24.])
+        .cylinder([0., 0., 0.], 2, 21., 5., ARMOUR)
+        .cylinder(
+            [0., 0., 5.],
+            2,
+            14.,
+            73.,
+            textured(PANEL, Texture::Wound(7.)),
+        )
+        .ellipsoid([0., 0., 78.], [14., 14., 10.], CHALK)
+        .cylinder([0., 0., 85.], 2, 6., 6., METAL)
+        .cylinder([0., 0., 91.], 2, 3., 4., HAZARD);
+    for z in [8., 24., 64., 77.] {
+        m = m.cylinder([0., 0., z], 2, 15., 3., METAL).cylinder(
+            [0., 0., z + 3.],
+            2,
+            14.4,
+            3.,
+            PIPE,
+        );
+    }
+    for side in [-1., 1.] {
+        let x = 18. * side;
+        m = m
+            .cylinder([x, 0., 0.], 2, 3., 58., PIPE)
+            .capsule([x, 0., 58.], [0., 0., 58.], 3., PIPE)
+            .cylinder([x, 0., 31.], 2, 4., 5., METAL)
+            .cylinder([side * 3., 14., 5.], 2, 0.8, 68., STRIPE);
+    }
+    for i in 1..13 {
+        let z = i as f32 * 5.5;
+        m = m.cylinder([-3., 14., z], 0, 0.65, 6., STRIPE);
+    }
+    m.outlined()
+}
+
+fn fuel_bay() -> Model {
+    let mut m = Model::new()
+        .cuboid([-32., -16., 0.], [32., 16., 6.], ARMOUR)
+        .cuboid(
+            [-30., -14., 6.],
+            [30., 14., 7.],
+            textured(BLUE, Texture::Glowing),
+        );
+    for n in -4..=4 {
+        for row in [-7., 0., 7.] {
+            let x = n as f32 * 6.;
+            m = m.cylinder([x, row, 7.], 2, 2.4, 3., plain(TEAL)).cylinder(
+                [x, row, 10.],
+                2,
+                1.6,
+                0.6,
+                METAL,
+            );
+        }
+    }
+    for side in [-1., 1.] {
+        let y = side * 15.;
+        m = m
+            .cuboid([-32., y - 1., 6.], [32., y + 1., 9.], CHALK)
+            .cylinder([-32., y, 16.], 0, 1., 64., STRIPE);
+        for x in [-30., -10., 10., 30.] {
+            m = m.cylinder([x, y, 8.], 2, 0.9, 8., STRIPE);
+        }
+    }
+    m.outlined()
+}
+
+fn dome() -> Model {
+    let ribs = plain(PANEL).snowed(0.55);
+    let mut m = Model::new()
+        .cylinder([0., 0., 0.], 2, 82., 9., ARMOUR)
+        .cylinder(
+            [0., 0., 9.],
+            2,
+            76.,
+            53.,
+            textured(PANEL, Texture::Panels(23., 23.)).rusty(0.4),
+        )
+        .cylinder([0., 0., 47.], 2, 77., 11., PIPE)
+        .cylinder([0., 0., 61.], 2, 79., 6., METAL)
+        .ellipsoid(
+            [0., 0., 62.],
+            [76., 76., 43.],
+            textured(PANEL, Texture::Plates(17., 22.)).snowed(0.95),
+        )
+        .cylinder([0., 0., 104.], 2, 16., 6., METAL)
+        .cylinder([0., 0., 110.], 2, 3., 15., CHALK)
+        .cylinder([0., 0., 125.], 2, 4., 5., HAZARD);
+    for i in 0..16 {
+        let a = TAU * i as f32 / 16.;
+        let (y, x) = a.sin_cos();
+        m = m
+            .cylinder([x * 76., y * 76., 6.], 2, 2., 56., ribs)
+            .capsule([x * 76., y * 76., 67.], [x * 58., y * 58., 91.], 1.6, ribs)
+            .capsule([x * 58., y * 58., 91.], [x * 8., y * 8., 106.], 1.6, ribs);
+    }
+    m
+}

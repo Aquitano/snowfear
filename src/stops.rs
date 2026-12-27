@@ -772,14 +772,17 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
     let things: &[(Look, f32, f32)] = match stop {
         Stop::Station => &[
             (Look::CoolingTower, -10.0, 5.0),
-            (Look::PerimeterWall, 42.5, 1.0),
-            (Look::PerimeterWall, 42.5, 9.0),
-            (Look::PerimeterWall, 42.5, 17.0),
-            (Look::Watchtower, 20.0, -8.5),
-            (Look::Stumps, 11.0, 22.5),
-            (Look::Barriers, 20.0, 21.5),
-            (Look::Drift { large: true }, 29.0, 23.0),
+            (Look::CoolingTower, 45.0, -11.0),
+            (Look::CoolingTower, 57.0, -14.0),
+            (Look::PerimeterWall, 70.5, 0.0),
+            (Look::PerimeterWall, 70.5, 8.0),
+            (Look::PerimeterWall, 70.5, 16.0),
+            (Look::PerimeterWall, 70.5, 24.0),
+            (Look::PerimeterWall, 70.5, 32.0),
+            (Look::Watchtower, 19.0, -8.5),
+            (Look::Watchtower, 71.0, 38.5),
             (Look::Pylon, 34.0, -9.0),
+            (Look::Pylon, 28.0, 42.0),
         ],
         Stop::Halt => &[
             (Look::MissingBlock, 25.5, -11.6),
@@ -1416,7 +1419,7 @@ pub fn roofs(stop: Stop) -> Option<Model> {
         Ruin::Brick | Ruin::Concrete | Ruin::Shop => textured(PANEL, Texture::Plates(16.0, 16.0)),
         Ruin::Coach | Ruin::Hull => textured(HULL, Texture::Plates(16.0, 24.0)).rusty(0.5),
         Ruin::Institute => plain(PANEL).grimy(0.4),
-        // Its own roof lies right on top. From inside one sees this one.
+        Ruin::Station if stop == Stop::Station => return Some(station::ceiling()),
         Ruin::Station => textured(PANEL, Texture::Plates(16.0, 16.0)).rusty(0.3),
         Ruin::Gallery => plain(STONE),
         Ruin::Glass => return None,
@@ -1522,6 +1525,11 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
         if column < 2 {
             return None;
         }
+        if stop == Stop::Station
+            && let Some(paint) = station::floor::markings(here, grit)
+        {
+            return Some(paint);
+        }
         if map.is_indoors(column, row) {
             let level = 0.5 + stains * 1.7 + grit * 0.3;
             // The places with a whole roof.
@@ -1574,10 +1582,7 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
                         _ => tone(&HULL, level),
                     }
                 }
-                Stop::Station => {
-                    let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(16.0) < 1.0;
-                    tone(&LINING, if seam { 0.4 } else { level })
-                }
+                Stop::Station => station::floor::floor(here, level, grit),
                 Stop::ColdStore => {
                     let seam = x.rem_euclid(32.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
                     let frozen = raster::clouds(x / 34.0 + 9.0, y / 34.0) > 0.6;
@@ -2475,6 +2480,8 @@ fn flare_at(stop: Stop) -> Vec2 {
     match stop {
         // Beside the shed. Only the lever leads there this early.
         Stop::Halt => Vec2::new(10.0, 8.5),
+        // At the head of the yellow service road.
+        Stop::Station => Vec2::new(8.5, 11.6),
         // In front of the hill.
         Stop::Pit => Vec2::new(6.9, 10.9),
         // The lower platforms are walls or water. Keep the teaching flare on the dry concourse.

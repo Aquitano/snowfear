@@ -6,6 +6,7 @@
 
 mod breakwater;
 mod crevasse;
+mod custodian;
 mod flooded;
 mod foundry;
 mod moves;
@@ -14,6 +15,7 @@ mod sawmill;
 mod skyline;
 mod vault;
 
+pub use custodian::status;
 pub use vault::{Tank, crack_tank, tank};
 
 #[cfg(test)]
@@ -132,6 +134,7 @@ pub fn omen(commands: &mut Commands, art: &Art, at: Vec2, omen: Omen) -> Entity 
 /// All that bosses decide, one after the other.
 pub fn fight() -> ScheduleConfigs<ScheduleSystem> {
     (
+        custodian::fight,
         foundry::fight,
         sawmill::fight,
         observatory::fight,
@@ -153,15 +156,16 @@ pub fn strike(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut omens: Query<(Entity, &mut Omen, &Pos), Without<Player>>,
+    ground: Res<crate::ground::Ground>,
+    mut omens: Query<(Entity, &mut Omen, &Pos, Has<custodian::Pressure>), Without<Player>>,
     mut players: Query<(&mut Player, &Pos)>,
 ) {
     let dt = time.delta_secs();
     let mut due = Vec::new();
-    for (entity, mut omen, at) in &mut omens {
+    for (entity, mut omen, at, blocked_by_cover) in &mut omens {
         omen.left -= dt;
         if omen.left <= 0.0 {
-            due.push((entity, *omen, *at));
+            due.push((entity, *omen, *at, blocked_by_cover));
         }
     }
     if due.is_empty() {
@@ -171,7 +175,7 @@ pub fn strike(
     let turn = run.turn();
     let mut people: Vec<_> = players.iter_mut().collect();
     people.sort_by_key(|(player, _)| player.who);
-    for (entity, omen, from) in due {
+    for (entity, omen, from, blocked_by_cover) in due {
         commands.entity(entity).despawn();
         let size = match omen.reach {
             Reach::Circle(far) | Reach::Ring(_, far) => far,
@@ -196,7 +200,10 @@ pub fn strike(
         );
         effects.jolt(3.0);
         for (player, at) in &mut people {
-            if player.aboard || !omen.reach.holds(from.tile, at.tile) {
+            if player.aboard
+                || !omen.reach.holds(from.tile, at.tile)
+                || (blocked_by_cover && !ground.is_clear(from.tile, at.tile))
+            {
                 continue;
             }
             run.turn_to(player.who);

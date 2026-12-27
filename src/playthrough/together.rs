@@ -2504,6 +2504,8 @@ fn nobody_goes_on_with_somebody_who_says_what_the_game_never_says() {
 fn nobody_drives_off_in_the_step_in_which_the_other_one_goes_out() {
     let mut pair = Group::playing();
     pair.on_all(|world| {
+        // A stopped train needs a platform to land on.
+        world.resource_mut::<Ground>().stop = Some(Stop::Post);
         world.resource_mut::<Run>().journey = Journey::Docked(Stop::Post);
     });
     pair.clear_the_deck();

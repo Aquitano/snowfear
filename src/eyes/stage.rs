@@ -728,6 +728,14 @@ pub(super) fn set_up(
         let Some(&(look, rime)) = stage.looks.get(&sprite.image.id()) else {
             continue;
         };
+        // The interior ceiling follows the heights of the reactor and turbine.
+        // Leave the flat snow tiles and the outside dome out of the cutaway.
+        if is_roof
+            && *visibility == Visibility::Hidden
+            && matches!(look, Look::RoofPiece(_) | Look::Plant(_))
+        {
+            continue;
+        }
         let lies = match layer {
             Layer::Ground => 0.3 + (nudge.map_or(0.0, |nudge| nudge.0) + 30.0) * 0.012,
             _ => 0.0,

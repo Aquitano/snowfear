@@ -37,119 +37,85 @@ use crate::{
 /// Stops behind the train before it is on the page of routes.
 const FROM_TRIP: u32 = 3;
 
-pub const MAP: &str = "\
-==              T              T
-==   ####  T            T           T
-==   ...#   #######################
-== ,,...#   #l.b....b..#.s........#
-== ,,#### i #..........#..........#
-==  ,,,,,,  #..........#..........#
-==       ,  #s.........#..........# T
-==       ,  #########.##..........#
-==       ,d #c.....#...#..........#
-==       ,  #......#...#..........#
-==       ,  #......#..............#
-==       ,  #......#...#..........#
-==       ,  #.....s#...#.........s# T
-==,,,,,,,,  ###.####...############
-==       ,  #l....b#...#.l.l.K..s.#
-==       ,  #......#...#..........#
-==       ,  #..........#.........s#
-==     w ,  #......#..............#
-==       ,  #......#...#..........# T
-==       ,  #.....b#...#.b.b...c..#
-==      F,  ###.###################
-==   T   ,     ,
-==       ,,,,,,,   c
-==         c
-==        T      w   d";
+pub mod floor;
+mod machinery;
+pub use machinery::run_machines;
+mod site;
 
-const WHEEL_AT: IVec2 = IVec2::new(6, 3);
-/// The two tiles of the engine, and the middle of them.
-const ENGINE: [IVec2; 2] = [IVec2::new(15, 8), IVec2::new(16, 8)];
-const ENGINE_AT: Vec2 = Vec2::new(16.0, 8.5);
-/// The pit takes two by two tiles.
-const PIT: [IVec2; 4] = [
-    IVec2::new(28, 7),
-    IVec2::new(29, 7),
-    IVec2::new(28, 8),
-    IVec2::new(29, 8),
-];
-pub const PIT_AT: Vec2 = Vec2::new(29.0, 8.0);
-/// Where they climb out of it.
-const OUT_OF_THE_PIT: IVec2 = IVec2::new(28, 9);
-/// All of it with its outer walls.
-const HOUSE: IRect = IRect {
-    min: IVec2::new(12, 2),
-    max: IVec2::new(34, 20),
-};
-const HALL: IRect = IRect {
-    min: IVec2::new(24, 3),
-    max: IVec2::new(33, 12),
-};
-/// They stand around it, with a way in between them. The first ones are always there.
-const SLEEP_AT: [IVec2; 9] = [
-    IVec2::new(29, 4),
-    IVec2::new(32, 8),
-    IVec2::new(28, 11),
-    IVec2::new(32, 5),
-    IVec2::new(31, 11),
-    IVec2::new(26, 4),
-    IVec2::new(33, 3),
-    IVec2::new(17, 4),
-    IVec2::new(30, 3),
-];
-/// What stands around in there: its picture, its middle, and the tiles that it takes.
-const FURNITURE: [(Look, Vec2, &[(i32, i32)]); 14] = [
-    (Look::CoatStand, Vec2::new(17.5, 14.5), &[(17, 14)]),
-    (Look::Bench, Vec2::new(13.5, 18.0), &[(13, 17), (13, 18)]),
-    (
-        Look::GlassTank { broken: false },
-        Vec2::new(13.5, 5.5),
-        &[(13, 5)],
-    ),
-    (
-        Look::GlassTank { broken: true },
-        Vec2::new(15.5, 5.5),
-        &[(15, 5)],
-    ),
-    (
-        Look::GlassTank { broken: false },
-        Vec2::new(18.5, 3.5),
-        &[(18, 3)],
-    ),
-    (Look::Workbench, Vec2::new(19.5, 6.0), &[(19, 5), (19, 6)]),
-    (Look::Drums, Vec2::new(18.5, 9.5), &[(18, 9)]),
-    (Look::Drums, Vec2::new(22.5, 19.5), &[(22, 19)]),
-    (Look::Drums, Vec2::new(33.5, 14.5), &[(33, 14)]),
-    (Look::PalletStack, Vec2::new(29.5, 19.5), &[(29, 19)]),
-    (Look::Trolley, Vec2::new(22.5, 14.5), &[(22, 14)]),
-    (Look::ControlDesk, Vec2::new(28.0, 3.5), &[(27, 3), (28, 3)]),
-    (Look::Drums, Vec2::new(24.5, 12.5), &[(24, 12)]),
-    (Look::Drums, Vec2::new(33.5, 10.5), &[(33, 10)]),
-];
-/// The locker with the second find, for whoever searches the laboratory.
-const LOCKER_AT: IVec2 = IVec2::new(16, 3);
-/// Vents of the roof.
-const VENTS: [IVec2; 5] = [
-    IVec2::new(16, 9),
-    IVec2::new(16, 17),
-    IVec2::new(26, 6),
-    IVec2::new(31, 9),
-    IVec2::new(28, 16),
-];
-/// Where the lamps are, and how long after the engine each of them catches.
-const LAMPS: [(IVec2, f32); 9] = [
-    (IVec2::new(17, 10), 0.3),
-    (IVec2::new(15, 16), 0.9),
-    (IVec2::new(21, 17), 1.5),
-    (IVec2::new(21, 13), 1.9),
-    (IVec2::new(21, 9), 2.3),
-    (IVec2::new(28, 16), 2.7),
-    (IVec2::new(17, 4), 3.0),
-    (IVec2::new(25, 10), 3.6),
-    (IVec2::new(31, 4), 4.2),
-];
+use site::*;
+pub use site::{MAP, PIT_AT};
+
+/// The crown is a storey above the player. Frame the vessel on the way in, but
+/// give the whole picture back to the gunner once the crane is moving.
+pub fn look_up(run: &Run, at: Vec2) -> Vec2 {
+    if run.journey != Journey::Docked(Stop::Station) || !run.is_at_the_core() {
+        return Vec2::ZERO;
+    }
+    let delta = MAP_CORNER.as_vec2() + VESSEL - at;
+    let near = ((14.0 - delta.length()) / 6.0).clamp(0.0, 1.0);
+    let above = (57.0 - (delta.x + delta.y) * 2.8).clamp(0., 80.);
+    let side = (delta.x - delta.y) * 4.0;
+    unproject(Vec2::new(side, above) * near, 0.)
+}
+
+/// The two high bays need continuous upper walls and space above the travelling
+/// crane in first person. Large roof sheets keep the mesh small even in the hall.
+pub fn ceiling() -> raster::Model {
+    use crate::art::{
+        palette::{HULL, IRON, OCHRE, PANEL},
+        raster::{Model, Texture, plain, textured},
+    };
+    let sheet = textured(PANEL, Texture::Plates(16., 16.))
+        .grimy(0.72)
+        .snowed(0.9);
+    let steel = textured(HULL, Texture::Folds(5.)).rusty(0.55);
+    let girder = plain(IRON).rusty(0.4);
+    let rail = textured(OCHRE, Texture::Flaking(IRON));
+    let eaves = Ruin::Station.eaves();
+    let mut m = Model::new();
+    // The wheel hut, then the low rooms around the two openings.
+    for (x, y, w, h) in [
+        (3, 5, 7, 6),
+        (12, 2, 48, 1),
+        (12, 3, 23, 9),
+        (12, 12, 1, 9),
+        (24, 12, 11, 9),
+        (12, 21, 23, 4),
+        (59, 3, 1, 22),
+        (12, 25, 48, 9),
+    ] {
+        let [a, b, c, d] = [x, y, x + w, y + h].map(|i| i as f32 * 16.);
+        m = m.cuboid([a, b, eaves], [c, d, eaves + 2.5], sheet);
+        for i in (0..h).step_by(3) {
+            let along = b + 8. + 16. * i as f32;
+            m = m.cuboid([a, along - 2., eaves - 4.], [c, along + 2., eaves], girder);
+        }
+    }
+    for (x, y, w, h, top) in [(13, 12, 11, 9, 88.), (35, 3, 24, 22, 172.)] {
+        let [a, b, c, d] = [x, y, x + w, y + h].map(|i| i as f32 * 16.);
+        m = m.cuboid([a, b, top], [c, d, top + 3.], sheet);
+        for i in [a, c] {
+            m = m
+                .cuboid([i - 2., b, eaves], [i + 2., d, top], steel)
+                .cuboid([i - 5., b, top - 19.], [i + 5., d, top - 16.], rail);
+        }
+        for j in [b, d] {
+            m = m.cuboid([a, j - 2., eaves], [c, j + 2., top], steel);
+        }
+        for i in (1..h).step_by(4) {
+            let along = b + 16. * i as f32;
+            m = m.cuboid([a, along - 2., top - 8.], [c, along + 2., top], girder);
+            for u in [a, c] {
+                m = m.cuboid(
+                    [u - 4., along - 3., eaves],
+                    [u + 4., along + 3., top],
+                    girder,
+                );
+            }
+        }
+    }
+    m
+}
 
 /// Pieces of coal that the engine takes, and seconds from one to the next.
 const TAKES_COAL: u8 = 4;
@@ -164,9 +130,9 @@ const BEATS_FROM: f32 = 1.35;
 const BEATS_EVERY: f32 = 0.8;
 /// Seconds after the core is out until the first of them turns round, and between two of them.
 const FIRST_WAKES: f32 = 3.0;
-const NEXT_WAKES: f32 = 1.3;
+const NEXT_WAKES: f32 = 2.5;
 /// Seconds after which more of them come out of the pit.
-const PIT_OPENS: f32 = 9.0;
+const PIT_OPENS: f32 = 19.0;
 /// How fast somebody walks who has the case in both hands.
 const HAULS: f32 = 0.6;
 /// Warmth that somebody can no longer hold: what each second beside the core takes, the most there
@@ -183,8 +149,8 @@ const BLUE: Vec3 = Vec3::new(0.25, 0.62, 1.0);
 const ALARM_EVERY: f32 = 2.4;
 const ALARM_LASTS: f32 = 26.0;
 const LAMP: Vec3 = Vec3::new(0.86, 1.0, 0.84);
+const BACKUP: Vec3 = Vec3::new(1.0, 0.62, 0.22);
 const ALARM: Vec3 = Vec3::new(1.0, 0.16, 0.08);
-const GUARDIAN_AT: IVec2 = IVec2::new(30, 8);
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Door {
@@ -195,36 +161,75 @@ pub enum Door {
     Store,
     /// In front of the hall. It only opens with power.
     Hall,
+    /// The west hatch unseals when either emergency pump starts.
+    Escape,
+    /// An alternative approach from the cable gallery.
+    Gallery,
 }
 
 impl Door {
-    pub const ALL: [Door; 6] = [
+    pub const ALL: [Door; 8] = [
         Door::Gate,
         Door::Engine,
         Door::Corridor,
         Door::Laboratory,
         Door::Store,
         Door::Hall,
+        Door::Escape,
+        Door::Gallery,
     ];
 
     fn cell(self) -> IVec2 {
         match self {
-            Door::Gate => IVec2::new(15, 20),
-            Door::Engine => IVec2::new(15, 13),
-            Door::Corridor => IVec2::new(19, 16),
-            Door::Laboratory => IVec2::new(21, 7),
-            Door::Store => IVec2::new(23, 17),
-            Door::Hall => IVec2::new(23, 10),
+            Door::Gate => IVec2::new(18, 33),
+            Door::Engine => IVec2::new(18, 21),
+            Door::Corridor => IVec2::new(24, 27),
+            Door::Laboratory => IVec2::new(29, 11),
+            Door::Store => IVec2::new(34, 28),
+            Door::Hall => IVec2::new(34, 18),
+            Door::Escape => IVec2::new(12, 16),
+            Door::Gallery => IVec2::new(52, 25),
+        }
+    }
+
+    fn along_x(self) -> bool {
+        matches!(
+            self,
+            Door::Gate | Door::Engine | Door::Laboratory | Door::Gallery
+        )
+    }
+
+    fn cells(self) -> [IVec2; 3] {
+        let step = if self.along_x() { IVec2::X } else { IVec2::Y };
+        [self.cell() - step, self.cell(), self.cell() + step]
+    }
+
+    /// The nearest part of the opening. The leaf, the lock, the shot and the player's
+    /// shoulder all have to agree even if only one jamb is in reach.
+    pub fn nearest(self, at: Vec2) -> Vec2 {
+        let middle = tile_of(self.cell());
+        let axis = if self.along_x() { Vec2::X } else { Vec2::Y };
+        middle + axis * (at - middle).dot(axis).clamp(-1.0, 1.0)
+    }
+
+    fn locked(self, station: &Station) -> Option<&'static str> {
+        match self {
+            Door::Gate if !station.has_wheel => Some("Find the wheel by the tracks"),
+            Door::Escape if station.cooling() == 0 => Some("Start a coolant pump inside"),
+            Door::Hall | Door::Gallery if station.power == Power::Off => {
+                Some("Feed the turbine first")
+            }
+            _ => None,
         }
     }
 
     fn is_steel(self) -> bool {
-        matches!(self, Door::Gate | Door::Hall)
+        matches!(self, Door::Gate | Door::Hall | Door::Escape | Door::Gallery)
     }
 
     fn look(self, is_open: bool) -> Look {
         Look::SteelDoor {
-            along_x: matches!(self, Door::Gate | Door::Engine | Door::Laboratory),
+            along_x: self.along_x(),
             is_open,
             is_heavy: self.is_steel(),
         }
@@ -238,6 +243,7 @@ pub enum Works {
     Wheel,
     Door(Door),
     Engine,
+    Pump(usize),
     Core,
     /// The core in its case, wherever somebody has put it down.
     Case,
@@ -278,6 +284,7 @@ pub struct Station {
     /// There is one in a round.
     is_passed: bool,
     has_wheel: bool,
+    pumps: [bool; PUMPS.len()],
     coal: u8,
     power: Power,
     core: Core,
@@ -289,6 +296,25 @@ impl Station {
     /// Whether it is one of the ways on, with so many stops behind.
     pub fn is_ahead(&self, trips: u32) -> bool {
         trips >= FROM_TRIP && !self.is_passed
+    }
+
+    pub fn cooling(&self) -> usize {
+        self.pumps.iter().filter(|on| **on).count()
+    }
+
+    pub fn sign(&self) -> (&'static str, &'static str, Color) {
+        let amber = Color::srgb(1.0, 0.8, 0.42);
+        let blue = Color::srgb(0.55, 0.86, 1.0);
+        match self.power {
+            _ if !self.has_wheel => ("Wheel by the tracks", "YELLOW", amber),
+            _ if !self.door(Door::Gate).is_known => ("South gate", "YELLOW", amber),
+            Power::Off => ("Fuel the turbine", "COPPER", amber),
+            Power::On(_) => {
+                let ready = ["Pumps 0/2", "Pumps 1/2", "Pumps 2/2"][self.cooling()];
+                ("Blue to the core", ready, blue)
+            }
+            Power::Gone(_) => ("Core removed", "ALARM", amber),
+        }
     }
 
     fn door(&self, door: Door) -> Leaf {
@@ -307,7 +333,7 @@ fn cell_at(tile: Vec2) -> IVec2 {
 /// How near the core is, 0 to 1. Doors and walls do not count.
 fn depth(tile: Vec2) -> f32 {
     let away = tile.distance(MAP_CORNER.as_vec2() + PIT_AT);
-    (1.0 - away / 26.0).clamp(0.0, 1.0)
+    (1.0 - away / 41.0).clamp(0.0, 1.0)
 }
 
 impl Run {
@@ -357,17 +383,18 @@ impl Run {
             _ if !station.door(Door::Gate).is_open => {
                 station.has_wheel = true;
                 pass(station, &[Door::Gate]);
-                IVec2::new(15, 18)
+                IVec2::new(18, 31)
             }
             Power::Off => {
                 station.power = Power::On(0.0);
                 pass(station, &[Door::Engine, Door::Corridor]);
-                IVec2::new(20, 16)
+                IVec2::new(27, 24)
             }
-            _ => {
+            _ if !station.door(Door::Hall).is_open => {
                 pass(station, &[Door::Hall]);
-                IVec2::new(25, 10)
+                IVec2::new(45, 20)
             }
+            _ => IVec2::new(48, 17),
         };
         Some(tile_of(cell))
     }
@@ -387,6 +414,7 @@ impl Run {
             Works::Wheel => !station.has_wheel,
             Works::Door(door) => !station.door(door).is_broken,
             Works::Engine => station.power == Power::Off,
+            Works::Pump(index) => !station.pumps[index] && self.is_at_the_core(),
             Works::Core => self.is_at_the_core(),
             Works::Case => matches!(station.core, Core::Lies(_)),
         }
@@ -410,17 +438,26 @@ pub fn prompt(works: Works, run: &Run) -> Prompt {
             let leaf = run.station.door(door);
             match door {
                 _ if leaf.is_open => Prompt::press(key, "Shut the door"),
-                Door::Gate if !run.station.has_wheel => Prompt::refused(key, "The wheel is gone"),
+                _ if let Some(why) = door.locked(&run.station) => Prompt::refused(key, why),
                 Door::Gate if !leaf.is_known => Prompt::hold(key, "Turn the wheel"),
-                Door::Hall if run.station.power == Power::Off => Prompt::refused(key, "No power"),
                 _ => Prompt::press(key, "Open the door"),
             }
         }
         Works::Engine => match run.coal_in_the_bag() {
             0 => Prompt::refused(key, "It is cold. No coal in your bag"),
-            coal => Prompt::hold(key, format!("Throw coal in ({coal} in your bag)")),
+            coal => Prompt::hold(
+                key,
+                format!(
+                    "Turbine {}/{TAKES_COAL} coal ({coal} in bag)",
+                    run.station.coal
+                ),
+            ),
         },
-        Works::Core => Prompt::hold(key, "Take it out"),
+        Works::Pump(_) if run.station.power == Power::Off => {
+            Prompt::refused(key, "Feed the turbine first")
+        }
+        Works::Pump(_) => Prompt::hold(key, "Start coolant pump"),
+        Works::Core => Prompt::hold(key, "Extract the core"),
         Works::Case => Prompt::press(key, "Take it in both hands"),
     }
 }
@@ -478,8 +515,10 @@ pub fn outer_walls() -> impl Iterator<Item = Look> {
 }
 
 /// The roof is painted in pieces, so that what stands in front of one of them is not under another.
-pub const ROOF: std::ops::Range<u8> = 0..30;
 const ROOF_SIDE: i32 = 4;
+const COLUMNS: i32 = (HOUSE.max.x - HOUSE.min.x + ROOF_SIDE) / ROOF_SIDE;
+const ROWS: i32 = (HOUSE.max.y - HOUSE.min.y + ROOF_SIDE) / ROOF_SIDE;
+pub const ROOF: std::ops::Range<u8> = 0..(COLUMNS * ROWS) as u8;
 const ROOF_HEIGHT: f32 = 51.0;
 
 /// On the far side the roof can hide the player even though they are still in the snow.
@@ -496,9 +535,8 @@ pub fn behind_roof(run: &Run, tile: Vec2) -> bool {
 }
 
 fn roof_corner(piece: u8) -> IVec2 {
-    let columns = (HOUSE.width() + 1 + ROOF_SIDE - 1) / ROOF_SIDE;
     let piece = i32::from(piece);
-    HOUSE.min + IVec2::new(piece % columns, piece / columns) * ROOF_SIDE
+    HOUSE.min + IVec2::new(piece % COLUMNS, piece / COLUMNS) * ROOF_SIDE
 }
 
 /// Snow, and over the hall wet sheets where it has melted.
@@ -546,23 +584,48 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
             Action::Works(works),
             Layer::NearSide,
         );
-        commands.spawn((part, shifted(at), art.sprite(look(works, &run.station))));
+        let look = look(works, &run.station);
+        let mut entity = commands.spawn((part, shifted(at), art.sprite(look)));
+        if matches!(works, Works::Door(_)) {
+            entity.insert(crate::stops::Hides(art.bounds(look)));
+        }
+        if matches!(
+            works,
+            Works::Wheel | Works::Door(Door::Gate) | Works::Engine | Works::Pump(_)
+        ) {
+            entity.insert((
+                Soft,
+                Glow::new(BACKUP, 90., 0.).lifted(18.).halo(24., 0., 16.),
+            ));
+        }
     };
     put(Works::Wheel, middle(WHEEL_AT));
     put(Works::Engine, ENGINE_AT);
+    for (index, cell) in PUMPS.into_iter().enumerate() {
+        put(Works::Pump(index), middle(cell));
+    }
     put(Works::Core, PIT_AT);
     put(Works::Case, PIT_AT);
     for door in Door::ALL {
         put(Works::Door(door), middle(door.cell()));
         shut(ground, door);
     }
-    for cell in ENGINE.into_iter().chain(PIT) {
+    for cell in ENGINE.into_iter().chain(PIT).chain(PUMPS) {
         ground.outside_blocked.insert(MAP_CORNER + cell);
     }
-    for (look, at, tiles) in FURNITURE {
+    for &(look, x, y, width, height) in FURNITURE {
+        let at = Vec2::new(
+            x as f32 + width as f32 / 2.0,
+            y as f32 + height as f32 / 2.0,
+        );
         commands.spawn((AtStop, shifted(at), Layer::NearSide, art.sprite(look)));
-        let tiles = tiles.iter().map(|&(x, y)| MAP_CORNER + IVec2::new(x, y));
-        ground.outside_blocked.extend(tiles);
+        for dx in 0..width {
+            for dy in 0..height {
+                ground
+                    .outside_blocked
+                    .insert(MAP_CORNER + IVec2::new(x + dx, y + dy));
+            }
+        }
     }
     let cell = MAP_CORNER + LOCKER_AT;
     ground.outside_blocked.insert(cell);
@@ -579,9 +642,10 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
             cell: Some(cell),
         },
     ));
-    let gate = Door::Gate.cell();
+    machinery::install(commands, art, ground, shifted);
+    let gate = Door::Gate.cells();
     for cell in house() {
-        if let Some(wall) = outer_wall(cell).filter(|_| cell != gate) {
+        if let Some(wall) = outer_wall(cell).filter(|_| !gate.contains(&cell)) {
             let cover = (AtStop, Roof, shifted(middle(cell)), Layer::NearSide);
             commands.spawn((cover, Nudge(0.4), art.sprite(wall)));
         }
@@ -599,10 +663,11 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
         let corner = roof_corner(piece).as_vec2();
         on_top(corner, 2.0 * ROOF_SIDE as f32 + 0.5, Look::RoofPiece(piece));
     }
+    on_top(VESSEL, 16., Look::Plant(crate::art::reactor::Unit::Dome));
     for vent in VENTS {
         on_top(middle(vent), 9.0, Look::Vent);
     }
-    for (cell, after) in LAMPS {
+    for &(cell, after) in LAMPS {
         commands.spawn((
             AtStop,
             Lamp { after },
@@ -641,16 +706,18 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
 }
 
 fn shut(ground: &mut Ground, door: Door) {
-    let cell = MAP_CORNER + door.cell();
-    ground.outside_blocked.insert(cell);
-    ground.cover.insert(cell);
-    ground.doors.insert(cell);
+    for cell in door.cells().map(|cell| MAP_CORNER + cell) {
+        ground.outside_blocked.insert(cell);
+        ground.cover.insert(cell);
+        ground.doors.insert(cell);
+    }
 }
 
 fn open(ground: &mut Ground, door: Door) {
-    let cell = MAP_CORNER + door.cell();
-    ground.unblock(cell);
-    ground.doors.remove(&cell);
+    for cell in door.cells().map(|cell| MAP_CORNER + cell) {
+        ground.unblock(cell);
+        ground.doors.remove(&cell);
+    }
 }
 
 fn look(works: Works, station: &Station) -> Look {
@@ -665,6 +732,7 @@ fn look(works: Works, station: &Station) -> Look {
         Works::Engine => Look::CoalEngine {
             runs: matches!(station.power, Power::On(_)),
         },
+        Works::Pump(index) => Look::CoolingPump(station.pumps[index]),
         Works::Core => Look::Pit {
             full: station.core == Core::InThePit,
         },
@@ -689,14 +757,56 @@ pub fn work(
     people: Query<&Pos, (Or<(With<Player>, With<Stranger>)>, Allow<Away>)>,
 ) {
     let (mut player, pos, mut target) = player.into_inner();
+    // A pressure plate senses somebody moving into a fresh doorway, even mid-dash.
+    // Once somebody deliberately shuts it against a pursuer only E can open it again.
+    if run.journey == Journey::Docked(Stop::Station)
+        && !player.aboard
+        && !menu.is_open()
+        && player.dazed == 0.0
+        && !controls.of(Button::Use).held
+    {
+        let moving = player.dash.map_or_else(
+            || crate::iso::screen_to_tile_direction(controls.walk),
+            |dash| dash.way,
+        );
+        if moving != Vec2::ZERO {
+            for door in Door::ALL {
+                let leaf = run.station.door(door);
+                if door == Door::Gate
+                    || leaf.is_known
+                    || leaf.is_broken
+                    || door.locked(&run.station).is_some()
+                {
+                    continue;
+                }
+                let near = door.nearest(pos.tile);
+                let towards = near - pos.tile;
+                let axis = if door.along_x() { Vec2::Y } else { Vec2::X };
+                if towards.length() < 1.65
+                    && towards.dot(axis) * moving.dot(axis) > 0.25
+                    && !ground.is_covered(pos.tile, near)
+                {
+                    let leaf = &mut run.station.doors[door as usize];
+                    (leaf.is_open, leaf.is_known) = (true, true);
+                    open(&mut ground, door);
+                    cues.write(By(Cue::DoorGives, if door.is_steel() { 0.7 } else { 1.0 }));
+                }
+            }
+        }
+    }
     let Some(Action::Works(works)) = target.action else {
         return;
     };
-    if menu.is_open() || player.dazed > 0.0 || !run.is_docked() || !run.offers(works) {
+    if menu.is_open() || run.me.fallen.is_some() || !run.is_docked() || !run.offers(works) {
         return;
     }
     let key = controls.of(Button::Use);
     let prompt = prompt(works, &run);
+    // A hit on the way out should never eat the press that shuts a door behind us.
+    // Turning the heavy wheel and all other work still need a steady hand.
+    if player.dazed > 0.0 && !(matches!(works, Works::Door(_)) && !prompt.is_held) {
+        return;
+    }
     if key.just && prompt.is_refused {
         cues.write(by(Cue::MenuRefuse));
     }
@@ -706,6 +816,7 @@ pub fn work(
     }
     let seconds = match works {
         Works::Door(_) => WHEEL_SECONDS,
+        Works::Pump(_) => 0.8,
         Works::Core => CORE_SECONDS,
         _ => COAL_EVERY,
     };
@@ -739,13 +850,13 @@ pub fn work(
         Works::Wheel => {
             run.station.has_wheel = true;
             cues.write(by(Cue::Found));
-            say.write(Say::new("The wheel of a door. He held on to it."));
+            say.write(Say::new("A gate wheel. Yellow tracks lead south."));
         }
         Works::Door(door) => {
             let leaf = &mut run.station.doors[door as usize];
             if leaf.is_open {
-                let middle = tile_of(door.cell());
-                let is_free = |at: &Pos| (at.tile - middle).abs().max_element() > 0.78;
+                let is_free =
+                    |at: &Pos| (at.tile - door.nearest(at.tile)).abs().max_element() > 0.78;
                 if !people.iter().all(is_free) {
                     cues.write(by(Cue::MenuRefuse));
                     return;
@@ -757,7 +868,7 @@ pub fn work(
                 leaf.is_open = true;
                 open(&mut ground, door);
                 if is_new && door == Door::Gate {
-                    say.write(Say::new("Warm air. Nobody has heated in here for years."));
+                    say.write(Say::new("Warm air. Follow the copper line to the turbine."));
                 }
             }
             effects.jolt(if door.is_steel() { 4.0 } else { 2.0 });
@@ -778,10 +889,31 @@ pub fn work(
             if coal >= TAKES_COAL {
                 target.held = 0.0;
                 run.station.power = Power::On(0.0);
+                say.write(Say::new(
+                    "Blue leads to the core. Green to the coolant pumps.",
+                ));
                 cues.write(by(Cue::FireFlares));
                 cues.write(by(Cue::Boom));
                 effects.jolt(6.0);
             }
+        }
+        Works::Pump(index) => {
+            run.station.pumps[index] = true;
+            let door = Door::Escape;
+            let hatch = &mut run.station.doors[door as usize];
+            if !hatch.is_known {
+                hatch.is_open = true;
+                hatch.is_known = true;
+                open(&mut ground, door);
+            }
+            cues.write(by(Cue::BoilerVents));
+            effects.jolt(3.0);
+            let line = if run.station.cooling() == 1 {
+                "Less radiation. The west hatch is open."
+            } else {
+                "Both pumps running. The guardian vents longer."
+            };
+            banner.show("Emergency cooling", line);
         }
         Works::Core => {
             run.station.core = Core::Carried(run.turn());
@@ -798,17 +930,18 @@ pub fn work(
                 3.2,
             );
             banner.warn(
-                "The reactor wakes",
-                "A guardian is loose. Kill it and take the core home.",
+                "The Custodian",
+                "Put down the core to fight. Shoot when the vents turn blue.",
             );
             say.write(Say::new("It gets cold. They feel it too."));
             if let Some(line) = run.guardian_fears() {
                 say.write(Say::new(line));
             }
-            let guardian = new_stranger(Breed::Driver, false)
+            let guardian = new_stranger(Breed::Custodian, false)
                 .hunt_at_once()
                 .facility_guardian(&run);
-            spawn_stranger(&mut commands, &art, tile_of(GUARDIAN_AT), 0.0, guardian).insert(AtStop);
+            spawn_stranger(&mut commands, &art, tile_of(GUARDIAN_AT), 0.0, guardian)
+                .insert((AtStop, crate::bosses::Bout::default()));
         }
         Works::Case => {
             let is_near = at.tile.distance(pos.tile) < 2.6;
@@ -885,7 +1018,8 @@ fn rays(run: &Run, ground: &Ground, tile: Vec2) -> (f32, f32) {
         true => 0.12 + 0.88 * ((near - 0.65) / 0.3).clamp(0.0, 1.0),
         false => 0.0,
     };
-    (0.02 + near * near * near, burns)
+    let coolant = 1.0 - 0.35 * run.station.cooling() as f32;
+    (0.02 + near * near * near, burns * coolant)
 }
 
 /// The harm that no fire heals: whoever has it cannot hold as much warmth, and only time helps. One
@@ -950,14 +1084,14 @@ pub fn live(
             continue;
         }
         for door in Door::ALL {
-            if at.tile.distance(tile_of(door.cell())) < BEATS_FROM {
+            if at.tile.distance(door.nearest(at.tile)) < BEATS_FROM {
                 at_doors[door as usize] += 1;
             }
         }
     }
     for (door, count) in Door::ALL.into_iter().zip(at_doors) {
         let leaf = &mut run.station.doors[door as usize];
-        if leaf.is_open || leaf.is_broken || count == 0 {
+        if !leaf.is_known || leaf.is_open || leaf.is_broken || count == 0 {
             continue;
         }
         let tile = tile_of(door.cell());
@@ -989,7 +1123,7 @@ pub fn live(
     };
     let passes = |at: f32| before < at && now >= at;
     if matches!(run.station.power, Power::On(_)) {
-        for (cell, after) in LAMPS {
+        for &(cell, after) in LAMPS {
             if passes(after) {
                 cues.write(Cue::LampsCatch.at(tile_of(cell)));
             }
@@ -1011,8 +1145,13 @@ pub fn live(
     }
     if now >= PIT_OPENS && !run.station.has_opened_the_pit {
         run.station.has_opened_the_pit = true;
-        say.write(Say::new("Something climbs out of the pit."));
-        let count = run.for_two(2 + hardship(run.trips) / 2).min(6);
+        let count = run
+            .for_two(2 + hardship(run.trips) / 2)
+            .min(6)
+            .saturating_sub(run.station.cooling() as u32);
+        if count > 0 {
+            say.write(Say::new("Something climbs out of the pit."));
+        }
         for index in 0..count {
             let tile = tile_of(OUT_OF_THE_PIT) + Vec2::X * (index % 3) as f32 * 0.5;
             let other = new_stranger(Breed::Crawler, false).visits(Visit::Comes);
@@ -1062,7 +1201,16 @@ pub fn show(
         ),
     >,
     mut next_puff: Local<f32>,
-    mut fittings: Query<(&Fitting, &mut Sprite, &mut Anchor, &mut Visibility)>,
+    mut fittings: Query<
+        (
+            &Fitting,
+            &mut Sprite,
+            &mut Anchor,
+            &mut Visibility,
+            Option<&mut Glow>,
+        ),
+        (Without<Lamp>, Without<CoreLight>),
+    >,
     mut lamps: Query<(&Lamp, &mut Glow), Without<CoreLight>>,
     mut core: Query<&mut Glow, With<CoreLight>>,
 ) {
@@ -1091,7 +1239,27 @@ pub fn show(
         *next_puff = 0.22;
         steam_off_the_roof(&mut commands, &art, time.elapsed_secs());
     }
-    for (fitting, mut sprite, mut anchor, mut visibility) in &mut fittings {
+    let pulse = 0.92 + 0.22 * (time.elapsed_secs() * 3.2).sin();
+    for (fitting, mut sprite, mut anchor, mut visibility, glow) in &mut fittings {
+        if let Some(mut light) = glow {
+            let (colour, power) = match fitting.0 {
+                Works::Wheel if !station.has_wheel => (BACKUP, pulse),
+                Works::Door(Door::Gate) if !station.door(Door::Gate).is_known => {
+                    (BACKUP, pulse * 0.85)
+                }
+                Works::Engine if is_inside && station.power == Power::Off => (BACKUP, pulse),
+                Works::Pump(index) if is_inside && matches!(station.power, Power::On(_)) => {
+                    let power = if station.pumps[index] { 0.35 } else { pulse };
+                    (Vec3::new(0.25, 1., 0.55), power)
+                }
+                _ => (BACKUP, 0.),
+            };
+            light.color = colour;
+            light.power = power;
+            if let Some(halo) = &mut light.halo {
+                halo.power = power * 0.45;
+            }
+        }
         let is_there = match fitting.0 {
             Works::Case => matches!(station.core, Core::Carried(_) | Core::Lies(_)),
             _ => true,
@@ -1099,7 +1267,7 @@ pub fn show(
         visibility.set_if_neq(visible_if(is_there));
         art.repaint(
             look(fitting.0, station),
-            Color::WHITE,
+            sprite.color,
             &mut sprite,
             &mut anchor,
         );
@@ -1109,6 +1277,7 @@ pub fn show(
         // The roof keeps it in.
         (glow.color, glow.power) = match station.power {
             _ if !is_inside => (LAMP, 0.0),
+            Power::Off if lamp.after <= 1.2 => (BACKUP, 0.36),
             Power::Off => (LAMP, 0.0),
             // They stutter before they catch.
             Power::On(since) if since < lamp.after => (LAMP, 0.0),

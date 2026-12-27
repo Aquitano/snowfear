@@ -167,12 +167,27 @@ const FOE_FROM: f32 = 4.0;
 /// Seconds that the other train needs at least to come alongside.
 const TIME_TO_COME: f32 = 30.0;
 
+/// A short approach in daylight, no cards and no progress written to disk.
+pub fn visit_plant(run: &mut Run) {
+    run.tries.is_used = true;
+    run.tries.is_unhurt = true;
+    run.hour = 12.;
+    run.me.lessons = 0;
+    run.me.rounds = 160;
+    run.finish_recipe(Recipe::Scattergun);
+    run.finish_recipe(Recipe::Longarm);
+    run.depart(Stop::Station);
+    run.journey = Journey::leg(Stop::Station, 1.5);
+}
+
 /// T opens the page where it was left, and closes it. It is no key of the game, so it does not go through
 /// the controls that two share.
 pub fn take_key(
     keys: Res<ButtonInput<KeyCode>>,
     party: Res<Party>,
     opening: Res<Opening>,
+    run: Res<Run>,
+    mut tries: MessageWriter<Try>,
     mut menu: ResMut<Menu>,
     mut left_at: Local<Option<(MenuKind, usize)>>,
 ) {
@@ -189,6 +204,28 @@ pub fn take_key(
         .kind
         .is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
     let is_free = is_free && !opening.is_on() && !party.is_together();
+    // A repeatable walk through the plant in a solo test build. The same actions
+    // are available separately on T. These runs never count towards the legacy.
+    if is_free && menu.kind.is_none() && keys.just_pressed(KeyCode::Digit4) {
+        match run.journey {
+            Journey::Docked(Stop::Station) => {
+                tries.write(Try::Deeper);
+            }
+            Journey::Leg {
+                to: Stop::Station, ..
+            } => {}
+            _ if run.rival.phase.is_none() => {
+                if !run.tries.is_unhurt {
+                    tries.write(Try::Unhurt);
+                }
+                tries.write(Try::Arms);
+                tries.write(Try::Supplies);
+                tries.write(Try::Stop(Stop::Station));
+            }
+            _ => {}
+        }
+        return;
+    }
     if !keys.just_pressed(KeyCode::KeyT) || !is_free {
         return;
     }

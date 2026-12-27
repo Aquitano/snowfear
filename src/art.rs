@@ -4,6 +4,7 @@ mod boiler;
 mod cars;
 mod city;
 pub mod creatures;
+pub mod custodian;
 mod district;
 pub mod figures;
 pub mod grips;
@@ -17,6 +18,7 @@ pub mod models;
 pub mod palette;
 mod pit;
 pub mod raster;
+pub mod reactor;
 pub mod shells;
 mod spots;
 mod station;
@@ -242,6 +244,9 @@ pub enum Look {
     CoalEngine {
         runs: bool,
     },
+    CoolingPump(bool),
+    Plant(reactor::Unit),
+    Custodian(custodian::Frame, u8),
     Pit {
         full: bool,
     },
@@ -862,6 +867,8 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Counter, station::counter()),
         (Look::Vent, station::vent()),
     ]);
+    models.extend(custodian::all());
+    models.extend(reactor::Unit::ALL.map(|unit| (Look::Plant(unit), unit.model())));
     models.extend(crate::station::outer_walls().filter_map(wall_model));
     for is_on in [false, true] {
         models.push((
@@ -870,6 +877,7 @@ fn all_models() -> Vec<(Look, Model)> {
         ));
         models.push((Look::DoorWheel { taken: is_on }, station::wheel(is_on)));
         models.push((Look::CoalEngine { runs: is_on }, station::engine(is_on)));
+        models.push((Look::CoolingPump(is_on), station::pump(is_on)));
         models.push((Look::Pit { full: is_on }, station::pit(is_on)));
         for (along_x, is_heavy) in [(false, false), (false, true), (true, false), (true, true)] {
             let look = Look::SteelDoor {

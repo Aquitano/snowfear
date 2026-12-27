@@ -14,6 +14,7 @@ mod line;
 pub mod lists;
 pub mod pack;
 pub mod pages;
+pub mod plant;
 pub mod pointer;
 pub mod toil;
 pub mod warmth;
@@ -308,7 +309,8 @@ pub fn fit_window(
     // letters cannot be drawn at half their grid.
     const PAGES_NEED: f32 = 384.0;
     let fits = (wanted.0.x as f32 / PAGES_NEED).floor();
-    let zoom = zoom(wanted.0).min(fits).max(2.0);
+    // The world camera can pull back without shrinking the type.
+    let zoom = (wanted.0.y as f32 / 240.0).round().min(fits).max(2.0);
     if is_resized {
         ui_scale.0 = zoom / window.scale_factor();
         let pixel = fine(zoom) / zoom;
@@ -791,6 +793,7 @@ fn spawn_top(
             column
                 .spawn((Panel::Now, Plate::Glass.node(), padded(4.0, 0.0)))
                 .with_child((Readout::Now, lettering(font, "", 1.0, TEXT)));
+            plant::spawn(column, font);
             column.spawn((Panel::Strip, Node::default())).with_child((
                 Strip,
                 High(course::SIZE.y),

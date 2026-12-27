@@ -49,6 +49,8 @@ pub enum Breed {
     Double,
     /// Drives the train behind.
     Driver,
+    /// The refuelling crane that guards the core.
+    Custodian,
     /// In the city. Blind, and goes for noise.
     Listener,
     /// In the ice desert. Comes up under whoever stands still.
@@ -154,6 +156,17 @@ impl Breed {
                 light: 0.0,
                 girth: 0.5,
                 chest: 18.0,
+            },
+            Breed::Custodian => Traits {
+                health: 260.0,
+                speed: 2.6,
+                winds: 1.0,
+                reach: 1.6,
+                damage: 16.0,
+                embers: 0,
+                light: 0.0,
+                girth: 1.05,
+                chest: 34.0,
             },
             Breed::Driver => Traits {
                 health: 210.0,
@@ -327,7 +340,12 @@ impl Breed {
     pub fn is_heavy(self) -> bool {
         matches!(
             self,
-            Breed::Brute | Breed::Stoker | Breed::Smelter | Breed::Icebound | Breed::Drowned
+            Breed::Brute
+                | Breed::Stoker
+                | Breed::Smelter
+                | Breed::Icebound
+                | Breed::Drowned
+                | Breed::Custodian
         )
     }
 
@@ -368,7 +386,7 @@ impl Breed {
             Breed::Tenant => Some(Creature::Tenant),
             Breed::Maw => Some(Creature::Maw),
             Breed::Specimen => Some(Creature::Specimen),
-            Breed::Double | Breed::Driver => None,
+            Breed::Double | Breed::Driver | Breed::Custodian => None,
         }
     }
 
@@ -390,7 +408,7 @@ impl Breed {
             Breed::Stalker => 2,
             Breed::Stoker => 4,
             Breed::Drifter => 3,
-            Breed::Double | Breed::Driver => 99,
+            Breed::Double | Breed::Driver | Breed::Custodian => 99,
             // Nobody pays for a boss.
             Breed::Smelter
             | Breed::Sawyer
@@ -997,7 +1015,7 @@ impl Stranger {
         if was_raiding {
             self.prey = None;
         }
-        if is_thrown && self.breed != Breed::Driver {
+        if is_thrown && !matches!(self.breed, Breed::Driver | Breed::Custodian) {
             self.mood = Mood::Reeling(1.1);
         } else if was_raiding || matches!(self.mood, Mood::Waiting | Mood::Idle(_)) {
             self.mood = Mood::Hunting;
@@ -2085,7 +2103,11 @@ pub fn pose_strangers(
         let goal = match other.breed {
             _ if other.is_hidden => IN_THE_DARK,
             Breed::Drifter if other.is_in_the_snow() => HARDLY_SEEN,
-            Breed::Brute | Breed::Smelter | Breed::Stargazer if is_hiding(pos) => SEEN_THROUGH,
+            Breed::Brute | Breed::Smelter | Breed::Stargazer | Breed::Custodian
+                if is_hiding(pos) =>
+            {
+                SEEN_THROUGH
+            }
             _ => 1.0,
         };
         let step = 5.0 * dt;
@@ -2112,6 +2134,17 @@ pub fn pose_strangers(
         if other.is_under {
             // Without a shadow either.
             art.repaint(Look::Dot, Color::NONE, &mut sprite, &mut anchor);
+            continue;
+        }
+        if other.breed == Breed::Custodian {
+            let frame =
+                crate::art::custodian::cut(direction_index(other.facing), act, other.stride);
+            art.repaint(
+                frame,
+                color.with_alpha(other.solid),
+                &mut sprite,
+                &mut anchor,
+            );
             continue;
         }
         if let Some(who) = other.breed.creature() {
@@ -2164,6 +2197,7 @@ impl Stranger {
             _ if self.hide.tint().is_some() => Fire(70.0, 1.9, self.chest()),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
+            Act::Reel if self.breed == Breed::Custodian => Fire(120., 2.2, 38.),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
             Act::Wind => Fire(72.0, 2.2, 18.0),
             Act::Attack | Act::Rush | Act::Leap if is_big => Fire(90.0, 1.2, 26.0),
@@ -2210,6 +2244,9 @@ pub fn give_signs(
     }
     for (entity, other, pos, layer, mut glow) in &mut strangers {
         let Fire(radius, power, lift) = other.fire();
+        if other.breed == Breed::Custodian {
+            glow.color = if other.act == Act::Reel { COLD } else { EMBERS };
+        }
         if (glow.radius, glow.power) != (radius, power) {
             glow.radius = radius;
             glow.power = power;
@@ -2271,8 +2308,8 @@ mod tests {
         use crate::wardrobe::Skin;
         let mut run = Run::new(1, default());
         run.trips = 40;
-        let guardian = |run: &Run| new_stranger(Breed::Driver, false).facility_guardian(run);
-        let driver = Stranger::most_health(Breed::Driver);
+        let guardian = |run: &Run| new_stranger(Breed::Custodian, false).facility_guardian(run);
+        let base = Stranger::most_health(Breed::Custodian);
         for players in 1..=SEATS {
             run.me.level = 6;
             run.seat(std::array::from_fn(|who| {
@@ -2288,7 +2325,7 @@ mod tests {
                 assert_eq!(crew.health_share(), 0.5);
             }
             let full = guardian(&run).health();
-            assert!((full / driver - (1.9 + extra)).abs() < 0.001);
+            assert!((full / base - (1.9 + extra)).abs() < 0.001);
             run.me.level = 30;
             assert_eq!(guardian(&run).health(), full);
             run.bosses_beaten = BossKind::ALL.to_vec();

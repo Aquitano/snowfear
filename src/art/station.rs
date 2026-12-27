@@ -9,54 +9,129 @@ use super::{
 /// The light that comes from the core.
 const GLARE: Ramp = [0x0e3b6b, 0x1767a8, 0x2f9fe0, 0x7fd4ff, 0xe0f8ff];
 
-/// A steel leaf in its frame. Open, it stands beside the way.
+/// A pair of sliding pocket doors spanning three floor tiles. The pistons retract into
+/// the jambs, leaving the full striped sill clear. The paired lamps are visible either way.
 pub fn door(along_x: bool, is_open: bool, is_heavy: bool) -> Model {
     let place = |a: f32, b: f32, z: f32| if along_x { [a, b, z] } else { [b, a, z] };
     let frame = STEEL.rusty(0.35);
     let paint = if is_heavy { OCHRE } else { TEAL };
     let sheet = textured(paint, Texture::Flaking(IRON))
-        .grimy(1.0)
-        .rusty(0.4);
-    let height = if is_heavy { 40.0 } else { 36.0 };
+        .grimy(0.6)
+        .rusty(0.3);
+    let hinge = textured(HULL, Texture::Plates(6.0, 7.0)).grimy(0.5);
+    let bright = textured(if is_open { MAP_LIGHT } else { EMBER }, Texture::Glowing);
+    let top = if is_heavy { 47.0 } else { 41.0 };
     let mut model = Model::new()
+        .cuboid(place(-28.0, -5.0, top), place(28.0, 5.0, top + 5.0), frame)
         .cuboid(
-            place(-8.0, -4.0, 0.0),
-            place(-6.0, 4.0, height + 3.0),
-            frame,
+            place(-22.0, -5.4, top + 1.0),
+            place(22.0, 5.4, top + 3.0),
+            sheet,
         )
-        .cuboid(place(6.0, -4.0, 0.0), place(8.0, 4.0, height + 3.0), frame)
-        .cuboid(
-            place(-8.0, -4.0, height),
-            place(8.0, 4.0, height + 4.0),
-            frame,
-        );
-    let thick = if is_heavy { 2.6 } else { 1.6 };
-    // `a` runs along the leaf, from its hinge, and `b` through it.
-    let leaf = |a: f32, b: f32, z: f32| match is_open {
-        true => place(-6.0 + b + thick, 4.0 + a, z),
-        false => place(-6.0 + a, b, z),
-    };
-    let mut plate = |from: [f32; 3], to: [f32; 3], material| {
-        let (a, b) = (leaf(from[0], from[1], from[2]), leaf(to[0], to[1], to[2]));
-        let min = [a[0].min(b[0]), a[1].min(b[1]), a[2].min(b[2])];
-        let max = [a[0].max(b[0]), a[1].max(b[1]), a[2].max(b[2])];
-        model = std::mem::take(&mut model).cuboid(min, max, material);
-    };
-    plate([0.0, -thick, 1.0], [12.0, thick, height], sheet);
-    if is_heavy {
-        for z in [5.0, 18.0, 31.0] {
-            plate(
-                [0.0, thick, z],
-                [12.0, thick + 1.0, z + 2.0],
-                plain(IRON).rusty(0.5),
+        .cuboid(place(-24.0, -7.0, 0.0), place(24.0, 7.0, 0.6), hinge);
+    for side in [-1.0, 1.0] {
+        let post = 25.0 * side;
+        model = model
+            .cuboid(
+                place(post - 2.0, -5.0, 0.0),
+                place(post + 2.0, 5.0, top),
+                frame,
+            )
+            .cuboid(
+                place(post - 2.6, -6.0, 3.0),
+                place(post + 2.6, 6.0, 13.0),
+                hinge,
+            )
+            .cuboid(
+                place(post - 2.0, -5.5, 16.0),
+                place(post + 2.0, 5.5, top - 5.0),
+                sheet,
+            )
+            .cuboid(
+                place(post - 1.0, -6.0, 23.0),
+                place(post + 1.0, 6.0, top - 8.0),
+                bright,
+            );
+        for i in -3..=3 {
+            let at = i as f32 * 6.0;
+            model = model.capsule(
+                place(at - 1.0, side * 4.0, 0.8),
+                place(at + 1.0, side * 6.0, 0.8),
+                0.75,
+                sheet,
             );
         }
-        plate([4.0, thick, 21.0], [8.0, thick + 2.5, 29.0], plain(IRON));
-    } else {
-        plate([3.5, thick, 24.0], [8.5, thick + 0.4, 31.0], plain(GLASS));
-        plate([9.0, thick, 15.0], [10.5, thick + 1.5, 19.0], plain(BRASS));
+        if is_open {
+            continue;
+        }
+        let x = 11.6 * side;
+        model = model
+            .cuboid(place(x - 11.6, -2.5, 1.0), place(x + 11.6, 2.5, top), hinge)
+            .cuboid(
+                place(x - 10.0, -2.8, 3.0),
+                place(x + 10.0, 2.8, top - 2.0),
+                sheet,
+            )
+            .cuboid(
+                place(x - 7.5, -3.1, top - 13.0),
+                place(x + 7.5, 3.1, top - 6.0),
+                frame,
+            )
+            .cuboid(
+                place(x - 6.0, -3.3, top - 11.5),
+                place(x + 6.0, 3.3, top - 7.5),
+                plain(GLASS),
+            );
+        for z in [6.0, 18.0, top - 3.5] {
+            model = model.cuboid(
+                place(x - 10.0, -3.6, z),
+                place(x + 10.0, 3.6, z + 1.6),
+                frame,
+            );
+        }
+        if is_heavy {
+            for b in [-4.0, 4.0] {
+                for z in [14.0, 21.0] {
+                    model = model.capsule(
+                        place(x + 6.0 * side, b, z),
+                        place(x - 4.0 * side, b, z + 5.0),
+                        1.5,
+                        plain(IRON),
+                    );
+                }
+            }
+        }
+    }
+    if is_heavy && !is_open {
+        let axis = usize::from(along_x);
+        model = model
+            .cylinder(place(0.0, -5.0, 21.0), axis, 7.5, 10.0, frame)
+            .cylinder(place(0.0, -5.5, 21.0), axis, 5.8, 11.0, plain(COAL))
+            .cylinder(place(0.0, -6.0, 21.0), axis, 2.4, 12.0, bright);
     }
     model.outlined()
+}
+
+/// A coolant pump with a wheel, a sight glass and two brass pipes going down into the floor.
+pub fn pump(runs: bool) -> Model {
+    let paint = textured(GREEN, Texture::Flaking(IRON)).grimy(0.4);
+    let on = textured(if runs { MAP_LIGHT } else { EMBER }, Texture::Glowing);
+    let mut model = Model::new()
+        .cuboid([-8., -7., 0.], [8., 7., 4.], STEEL)
+        .cylinder([0., -1., 4.], 2, 6.5, 23., paint)
+        .cylinder([0., -1., 26.], 2, 7., 3., STEEL)
+        .cylinder([0., -1., 29.], 2, 5., 9., on)
+        .cylinder([0., -1., 38.], 2, 6., 2., STEEL)
+        .cylinder([0., 5., 18.], 1, 6., 2., plain(RED))
+        .cylinder([0., 7., 18.], 1, 4.5, 0.6, plain(COAL))
+        .cuboid([-5., 7.6, 17.], [5., 8., 19.], plain(BRASS))
+        .cuboid([-1., 7.6, 13.], [1., 8., 23.], plain(BRASS));
+    for x in [-7., 7.] {
+        model = model
+            .cylinder([x, -2., 0.], 2, 1.6, 20., plain(BRASS))
+            .capsule([x, -2., 20.], [0., -2., 20.], 1.6, plain(BRASS));
+    }
+    model.shadow([0., 0.], [11., 9.]).outlined()
 }
 
 /// Of the gate, in the hands of whoever took it off.
