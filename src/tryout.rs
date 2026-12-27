@@ -21,7 +21,7 @@ use crate::{
     party::Party,
     player::Player,
     run::{Ending, Journey, Run, SEATS, Screen, Socket},
-    stops::{AtStop, BossKind, Stop, boss_kind},
+    stops::{AtStop, BossKind, Stop, boss_kind, districts},
     strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
     train::car_start,
     upgrades::Upgrade,
@@ -41,6 +41,7 @@ pub enum Try {
     Upgrade(Upgrade),
     Lesson,
     Stop(Stop),
+    Tour(Stop),
     /// Counts one more boss as beaten in this round, that of this land first.
     Beaten,
     Further,
@@ -78,7 +79,7 @@ impl Try {
             Try::Upgrade(Upgrade::Armour) => "Bars, then plates",
             Try::Upgrade(Upgrade::Shelves) => "More shelves",
             Try::Lesson => "Learn something",
-            Try::Stop(stop) => stop.name(),
+            Try::Stop(stop) | Try::Tour(stop) => stop.name(),
             Try::Beaten => "One more boss is beaten",
             Try::Further => "Five stops further on",
             Try::Fight => "Somebody to fight",
@@ -159,6 +160,9 @@ pub struct Tries {
     pub wants_throat: bool,
     /// A fire that lies burns at the next stop.
     pub wants_fire: bool,
+    /// Only a visit started with the number keys can jump between landmarks.
+    pub touring: bool,
+    landing: Option<Stop>,
     foes: usize,
 }
 
@@ -167,17 +171,39 @@ const FOE_FROM: f32 = 4.0;
 /// Seconds that the other train needs at least to come alongside.
 const TIME_TO_COME: f32 = 30.0;
 
+pub fn destination(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
+    use KeyCode::*;
+    [
+        (Digit4, Stop::Station),
+        (Digit5, Stop::Halt),
+        (Digit6, Stop::Village),
+        (Digit7, Stop::Camp),
+        (Digit8, Stop::Parking),
+        (Digit9, Stop::IceShelf),
+        (Digit0, Stop::Laboratory),
+    ]
+    .into_iter()
+    .find(|(k, _)| keys.just_pressed(*k))
+    .map(|(_, stop)| stop)
+}
+
 /// A short approach in daylight, no cards and no progress written to disk.
-pub fn visit_plant(run: &mut Run) {
+pub fn visit(run: &mut Run, stop: Stop) {
     run.tries.is_used = true;
     run.tries.is_unhurt = true;
+    run.tries.touring = true;
+    run.tries.landing = (stop != Stop::Station).then_some(stop);
     run.hour = 12.;
     run.me.lessons = 0;
     run.me.rounds = 160;
-    run.finish_recipe(Recipe::Scattergun);
-    run.finish_recipe(Recipe::Longarm);
-    run.depart(Stop::Station);
-    run.journey = Journey::leg(Stop::Station, 1.5);
+    for recipe in [Recipe::Scattergun, Recipe::Longarm] {
+        if !run.has_made(recipe) {
+            run.finish_recipe(recipe);
+        }
+    }
+    run.rival = crate::rival::Rival::new(run.legacy).resting();
+    run.depart(stop);
+    run.journey = Journey::leg(stop, 1.5);
 }
 
 /// T opens the page where it was left, and closes it. It is no key of the game, so it does not go through
@@ -204,6 +230,15 @@ pub fn take_key(
         .kind
         .is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
     let is_free = is_free && !opening.is_on() && !party.is_together();
+    if is_free
+        && menu.kind.is_none()
+        && run.tries.touring
+        && let Some(stop) = destination(&keys)
+        && (stop != Stop::Station || run.journey != Journey::Docked(stop))
+    {
+        tries.write(Try::Tour(stop));
+        return;
+    }
     // A repeatable walk through the plant in a solo test build. The same actions
     // are available separately on T. These runs never count towards the legacy.
     if is_free && menu.kind.is_none() && keys.just_pressed(KeyCode::Digit4) {
@@ -278,6 +313,23 @@ pub fn try_out(
     stop_parts: Query<Entity, With<AtStop>>,
 ) {
     let is_met = run.rival.phase.is_some();
+    if let Some(stop) = run.tries.landing
+        && run.journey == Journey::Docked(stop)
+    {
+        run.tries.landing = None;
+        if let Some(control) = districts::point(stop, b'!')
+            && let Some(here) = [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+                .into_iter()
+                .map(|step| control + step)
+                .find(|at| ground.is_open(at.floor().as_ivec2(), false))
+            && let Some((mut player, mut pos)) =
+                players.iter_mut().find(|(it, _)| it.who == run.turn())
+        {
+            run.me.is_out = true;
+            player.aboard = false;
+            *pos = Pos::at(here, 0.);
+        }
+    }
     for wanted in tries.read() {
         if *wanted == Try::Scatter {
             scatter(&run, &ground, &mut players);
@@ -373,10 +425,10 @@ pub fn try_out(
                 run.trips += 5;
                 say.write(Say::new(format!("{} stops behind you.", run.trips)));
             }
-            Try::Stop(_) if is_met => {
+            Try::Stop(_) | Try::Tour(_) if is_met => {
                 say.write(Say::new("Not while the other train is here."));
             }
-            Try::Stop(stop) => {
+            Try::Stop(stop) | Try::Tour(stop) => {
                 for part in &stop_parts {
                     commands.entity(part).despawn();
                 }
@@ -387,8 +439,13 @@ pub fn try_out(
                     run.fire = Fire::burning(run.most_fuel());
                     run.tally.coal_burnt = run.tally.coal_burnt.max(1);
                 }
-                run.depart(stop);
-                run.journey = Journey::leg(stop, ARRIVING);
+                if matches!(wanted, Try::Tour(_)) {
+                    visit(&mut run, stop);
+                } else {
+                    run.tries.landing = None;
+                    run.depart(stop);
+                    run.journey = Journey::leg(stop, ARRIVING);
+                }
                 for (mut player, mut pos) in &mut players {
                     if player.aboard {
                         continue;
@@ -475,6 +532,7 @@ pub fn try_out(
             Try::Night => run.hour += (22.0 - run.hour).rem_euclid(24.0),
             Try::Deeper => match run.skip_ahead(&mut ground) {
                 Some(tile) => {
+                    run.me.is_out = true;
                     player.aboard = false;
                     *pos = Pos::at(tile, 0.0);
                 }

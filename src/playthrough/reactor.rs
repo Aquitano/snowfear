@@ -143,6 +143,21 @@ fn fight(game: &mut Game) -> (&'static str, f32) {
 }
 
 #[test]
+fn any_edge_of_the_cradle_can_be_used_without_aiming() {
+    let mut game = plant();
+    game.clear_the_deck();
+    start_turbine(&mut game);
+    let at = game.part(Works::Core);
+    for edge in [Vec2::Y, Vec2::X, Vec2::NEG_Y, Vec2::NEG_X] {
+        game.put(at + edge * 1.6 + edge.perp() * 0.5, 0., false);
+        game.frame();
+        let world = game.0.world_mut();
+        let target = world.query::<&Target>().single(world).unwrap();
+        assert_eq!(target.action, Some(Action::Works(Works::Core)), "{edge}");
+    }
+}
+
+#[test]
 fn the_custodian_gives_warning_changes_phase_and_exposes_its_core() {
     let mut game = plant();
     game.clear_the_deck();

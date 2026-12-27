@@ -15,6 +15,7 @@ mod country;
 mod draught;
 mod dread;
 mod effects;
+mod expedition;
 mod eyes;
 mod feed;
 mod fire;
@@ -344,6 +345,7 @@ fn lay_out_steps(app: &mut App) {
                 spots::throw_the_switch,
                 spots::ring_the_bell,
                 spots::light_a_basket,
+                expedition::use_device,
             )
                 .chain(),
             blood::work_at_stove,
@@ -431,6 +433,7 @@ fn lay_out_steps(app: &mut App) {
                     arms::burn_slag,
                     (visitors::come, visitors::tread).chain(),
                     (
+                        expedition::live,
                         bosses::fight(),
                         natives::act(),
                         strangers::hunt,
@@ -505,6 +508,7 @@ fn lay_out_steps(app: &mut App) {
                     station::place_case,
                     station::show,
                     station::run_machines,
+                    expedition::indicators,
                 )
                     .chain(),
                 (
@@ -715,12 +719,11 @@ fn start_run(
         .chain(theirs)
         .find_map(|(hands, page)| hands.digit.filter(|_| page == Some(MenuKind::Title)));
     let digit = digit.filter(|_| tryout::IS_IN);
-    let touring = tryout::IS_IN
-        && party.is_alone()
-        && menu.kind == Some(MenuKind::Title)
-        && keys.just_pressed(KeyCode::Digit4);
+    let tour = (tryout::IS_IN && party.is_alone() && menu.kind == Some(MenuKind::Title))
+        .then(|| tryout::destination(&keys))
+        .flatten();
     let begin = match (is_new, digit) {
-        (false, _) if touring => Run::new_later,
+        (false, _) if tour.is_some() => Run::new_later,
         (true, _) => Run::new,
         (_, Some(1)) => Run::new_later,
         (_, Some(2)) => Run::new_hunted,
@@ -736,8 +739,8 @@ fn start_run(
     if let Some(land) = land {
         run.begin_in(land);
     }
-    if touring {
-        tryout::visit_plant(&mut run);
+    if let Some(stop) = tour {
+        tryout::visit(&mut run, stop);
     } else {
         run.depart(land.map_or(Stop::Post, Land::first_stop));
     }

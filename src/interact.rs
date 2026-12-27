@@ -81,6 +81,7 @@ pub enum Action {
     Switch(usize),
     /// Something in the station that is on no map.
     Works(Works),
+    Device(crate::expedition::Device),
 }
 
 /// What the player is about to use.
@@ -352,6 +353,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::Belonging => Some(Prompt::press(key, "Look at it")),
             Action::Coupling => Some(Prompt::hold(key, "Cut the car loose")),
             Action::Works(works) => Some(station::prompt(works, run)),
+            Action::Device(device) => Some(device.prompt(run)),
         },
     };
     let mut prompts: Vec<Prompt> = first.into_iter().collect();
@@ -473,6 +475,7 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Lever => run.is_docked() && run.rival.phase.is_none(),
         Action::Panelling => run.is_out_of_coal,
         Action::Works(works) => run.is_docked() && run.offers(works),
+        Action::Device(device) => device.offered(run),
         Action::Board | Action::StepOut => false,
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
@@ -508,8 +511,11 @@ pub fn pick_target(
     let key = controls.of(Button::Use);
     // Work that has begun goes on, wherever the pointer slips and whoever comes.
     let is_at_work = key.held && !key.just;
-    let is_able =
-        !menu.is_open() && !opening.is_on() && player.placing.is_none() && player.leap.is_none();
+    let is_able = !menu.is_open()
+        && !opening.is_on()
+        && player.placing.is_none()
+        && player.leap.is_none()
+        && player.tram.is_none();
     let is_chased = strangers.iter().any(|(other, _)| other.is_hunting());
     target.crossing = if !menu.is_open() && !opening.is_on() {
         player.crossing(&run, &ground, &controls, pos.tile, is_chased)
@@ -553,6 +559,14 @@ pub fn pick_target(
             let cells = thing.map_or(Vec::new(), |thing| thing.place.cells(thing.kind));
             let near = match action {
                 Action::Works(Works::Door(door)) => door.nearest(pos.tile),
+                // Reach the face of the machinery beside you. A two-by-two
+                // cradle's centre is out of arm's reach even at its rim.
+                Action::Works(Works::Core) => {
+                    at.tile + (pos.tile - at.tile).clamp(Vec2::splat(-0.5), Vec2::splat(0.5))
+                }
+                Action::Works(Works::Engine) => {
+                    at.tile + Vec2::X * (pos.tile.x - at.tile.x).clamp(-0.5, 0.5)
+                }
                 _ => rich
                     .get(entity)
                     .map_or(at.tile, |(_, _, thing)| thing.nearest(at.tile, pos.tile)),
@@ -569,9 +583,11 @@ pub fn pick_target(
                 // A fallen friend or a dropped case can be right against the far side of a wall.
                 Action::Mate(_) | Action::Works(Works::Case) => !ground.is_clear(pos.tile, at.tile),
                 Action::Works(Works::Door(_)) => ground.is_covered(pos.tile, near),
-                Action::Rich | Action::Mains | Action::Brazier | Action::Works(_) => {
-                    ground.is_walled_off(pos.tile, near)
-                }
+                Action::Rich
+                | Action::Mains
+                | Action::Brazier
+                | Action::Works(_)
+                | Action::Device(_) => ground.is_walled_off(pos.tile, near),
                 _ => false,
             };
             if is_behind_a_wall {

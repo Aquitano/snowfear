@@ -175,7 +175,7 @@ enum Shape {
         radius: f32,
     },
     /// Goes around the upright line through a place. Each ring is so deep, so wide and so high above it, from
-    /// below. Only the view through one's own eyes has these.
+    /// below. Both views interpolate the two radii independently.
     Turned {
         base: Vec3,
         rings: Vec<Vec3>,
@@ -1056,7 +1056,7 @@ fn paint(material: &Material, spot: &Spot, on_rim: bool, occlusion: f32) -> u32 
 /// The view ray through `start` runs along (1, 1, 1). A larger `along` is closer to the viewer.
 fn hit(shape: &Shape, start: Vec3) -> Option<Hit> {
     match *shape {
-        Shape::Turned { .. } => None,
+        Shape::Turned { base, ref rings } => turned_hit(rings, start - base),
         Shape::Cuboid { min, max, ref cuts } => {
             let enter = max - start;
             let mut along = enter.min_element();
@@ -1148,8 +1148,60 @@ fn hit(shape: &Shape, start: Vec3) -> Option<Hit> {
     }
 }
 
+/// A stack of elliptical sections. Walk from the cap towards the ground, at
+/// most half a pixel per step. Only the part where the ray lies inside the
+/// bounding box of the current pair of rings can contain a visible surface.
+/// This handles non-circular bells and even overhanging flanges.
+fn turned_hit(rings: &[Vec3], origin: Vec3) -> Option<Hit> {
+    let offset = origin.truncate() - origin.z;
+    for &[lo, hi] in rings.array_windows::<2>().rev() {
+        let bound = lo.max(hi).truncate();
+        let first = hi.z.min((bound - offset).min_element());
+        let last = lo.z.max((-bound - offset).max_element());
+        if first < last || hi.z <= lo.z {
+            continue;
+        }
+        let slope = (hi - lo).truncate() / (hi.z - lo.z);
+        let steps = ((first - last) * 2.).ceil().max(1.);
+        for i in 0..=steps as u32 {
+            let z = first - (first - last) * i as f32 / steps;
+            let radius = (lo.truncate() + (z - lo.z) * slope).max(Vec2::splat(1e-3));
+            let point = (offset + z) / radius;
+            if point.length_squared() <= 1. {
+                let side = point / radius;
+                let normal = if i == 0 && first == hi.z && rings.last() == Some(&hi) {
+                    Vec3::Z
+                } else {
+                    side.extend(-side.dot(point * slope)).normalize_or(Vec3::Z)
+                };
+                return Some(Hit {
+                    along: z - origin.z,
+                    normal,
+                });
+            }
+        }
+    }
+    None
+}
+
 /// Larger solution of a t^2 + 2 b t + c = 0.
 fn larger_root(a: f32, b: f32, c: f32) -> Option<f32> {
     let discriminant = b * b - a * c;
     (a > 1e-6 && discriminant >= 0.0).then(|| (discriminant.sqrt() - b) / a)
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn tapered_buildings_have_caps_sides_and_clear_sky_in_the_cutaway() {
+        let rings = [Vec3::new(8., 6., 0.), Vec3::new(6., 4., 40.)];
+        let cap = turned_hit(&rings, Vec3::new(-40., -40., 0.)).unwrap();
+        assert_eq!((cap.normal, cap.along), (Vec3::Z, 40.));
+        let side = turned_hit(&rings, Vec3::new(-20., -20., 0.)).unwrap();
+        assert!((23.5..24.5).contains(&side.along));
+        assert!(side.normal.y > side.normal.x && side.normal.z > 0.);
+        assert!(turned_hit(&rings, Vec3::new(2., 16., 0.)).is_none());
+    }
 }

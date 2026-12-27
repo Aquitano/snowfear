@@ -58,6 +58,7 @@ pub struct Player {
     pub queued_dash: Option<Vec2>,
     /// On the way from one train to the other.
     pub leap: Option<Leap>,
+    pub tram: Option<crate::expedition::Ride>,
     /// The hands have done something in this step already.
     pub busy: bool,
     /// The button went down on something outside, and strikes at it until it comes up.
@@ -101,6 +102,7 @@ impl Default for Player {
             rests: 0.0,
             queued_dash: None,
             leap: None,
+            tram: None,
             busy: false,
             is_breaking: false,
             reach: 0.0,
@@ -223,6 +225,11 @@ pub fn walk(
     player.rests = (player.rests - dt).max(0.0);
     player.reach = (player.reach - dt).max(0.0);
     player.recoil = (player.recoil - dt).max(0.0);
+    if let Some(ride) = player.tram.take()
+        && ride.advance(&mut player, &mut pos, &run, dt, &mut cues)
+    {
+        return;
+    }
 
     if let Some(leap) = &mut player.leap {
         let (place, is_over) = leap.go_on(dt);
@@ -354,7 +361,8 @@ pub fn walk(
     player.feet = direction;
     let slowed = if player.swing > 0.0 { 0.6 } else { 1.0 };
     let before = pos.tile;
-    let step = direction * run.walking_speed() * slowed * dt;
+    let terrain = crate::expedition::pace(&run, &player, before);
+    let step = direction * run.walking_speed() * slowed * terrain * dt;
     if free
         && player.may_step(&run)
         && let Some(to) = ground.through_door(before, player.aboard, step)

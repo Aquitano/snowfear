@@ -541,6 +541,8 @@ pub struct Run {
     pub weather: f32,
     /// What has happened at the place that is on no map.
     pub station: Station,
+    /// State of the second district at the current stop, shared by the crew.
+    pub expedition: crate::expedition::Expedition,
     /// Everybody rests, and time runs faster.
     pub is_resting: bool,
     /// How many of them do.
@@ -614,6 +616,7 @@ impl Run {
             visitors: Visitors::default(),
             weather: 0.0,
             station: Station::default(),
+            expedition: default(),
             is_resting: false,
             resting: 0,
             tally: Tally::default(),
@@ -1568,6 +1571,7 @@ impl Run {
     }
 
     pub fn depart(&mut self, to: Stop) {
+        self.expedition = default();
         self.been.push(to);
         if matches!(self.journey, Journey::Docked(_)) {
             self.finish_trip();

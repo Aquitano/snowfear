@@ -2631,6 +2631,52 @@ fn whoever_presses_anything_at_the_places_with_a_prize_stays_in_the_same_world()
     threads.into_iter().for_each(|it| it.join().unwrap());
 }
 
+#[test]
+fn two_hands_on_the_same_control_open_a_single_cache_for_the_crew() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.0);
+        run.tries.is_unhurt = true;
+        run.for_each(|run| run.me.lessons = 0);
+        run.journey = Journey::leg(Stop::Village, 6.);
+    });
+    pair.wait(8.);
+    pair.clear_the_deck();
+    let total = |run: &Run| run.people().map(|p| p.embers).sum::<u32>();
+    let before = total(pair.run(0));
+    for symbol in [b'!', b'?'] {
+        let at = crate::stops::districts::point(Stop::Village, symbol).unwrap();
+        let ground = pair.computers[0].world().resource::<Ground>();
+        let beside = [Vec2::Y, Vec2::X, Vec2::NEG_X, Vec2::NEG_Y]
+            .into_iter()
+            .map(|side| at + side)
+            .find(|tile| ground.is_open(tile.floor().as_ivec2(), false))
+            .unwrap();
+        pair.put(0, beside, 0., false);
+        pair.put(1, beside, 0., false);
+        pair.on_all(|world| {
+            world.insert_resource(Cursor::at(project(at, 9.)));
+        });
+        pair.wait(0.3);
+        for who in 0..2 {
+            pair.keys(who).press(KeyCode::KeyE);
+        }
+        pair.wait(0.2);
+        pair.release_everything();
+        pair.wait(1.);
+        for who in 0..2 {
+            assert!(pair.run(who).expedition.active);
+            assert_eq!(pair.run(who).expedition.opened, symbol == b'?');
+        }
+    }
+    for who in 0..2 {
+        assert_eq!(total(pair.run(who)), before + 3);
+    }
+    assert!(pair.are_together());
+}
+
 /// One stands in the dark under the roof and takes the core, while the other one sees it from the train.
 #[test]
 fn one_takes_the_core_and_the_other_one_sees_the_same_world() {

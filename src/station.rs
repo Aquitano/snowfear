@@ -587,7 +587,8 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
         let look = look(works, &run.station);
         let mut entity = commands.spawn((part, shifted(at), art.sprite(look)));
         if matches!(works, Works::Door(_)) {
-            entity.insert(crate::stops::Hides(art.bounds(look)));
+            // The broad posts can hide the player even when the centre is clear.
+            entity.insert(crate::stops::Hides(art.bounds(look).inflate(14.)));
         }
         if matches!(
             works,

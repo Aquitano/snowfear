@@ -4,6 +4,7 @@
 use std::sync::LazyLock;
 
 pub mod city;
+pub mod districts;
 pub mod ice;
 pub mod institute;
 mod sidings;
@@ -1018,6 +1019,25 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
         }
         _ => {}
     }
+    // Keep scenery beyond the snowline when a district is attached. Objects
+    // bound to a specific building (glass, pit props) keep their old origins.
+    let map = Map::of(stop);
+    if districts::name(stop).is_some() {
+        let edge = (MAP_CORNER + map.original).as_vec2();
+        let growth = map.size().as_vec2() - map.original.as_vec2();
+        for thing in &mut things {
+            if thing.crosses || matches!(thing.look, Look::GlassRoof(_) | Look::PitProps { .. }) {
+                continue;
+            }
+            let at = &mut thing.at.tile;
+            if at.x >= edge.x - 1.5 && at.y >= -5.0 {
+                at.x += growth.x;
+            }
+            if at.y >= edge.y - 1.0 {
+                at.y += growth.y;
+            }
+        }
+    }
     things
 }
 
@@ -1305,14 +1325,43 @@ pub fn see_through(
 }
 
 struct Map {
-    rows: Vec<&'static [u8]>,
+    rows: Vec<Vec<u8>>,
+    original: IVec2,
+    square: Option<Vec2>,
 }
 
 impl Map {
-    fn of(stop: Stop) -> Self {
-        Self {
-            rows: stop.map().lines().map(str::as_bytes).collect(),
-        }
+    fn of(stop: Stop) -> &'static Self {
+        static ALL: LazyLock<Vec<(Stop, Map)>> = LazyLock::new(|| {
+            Stop::ALL
+                .into_iter()
+                .map(|stop| {
+                    let mut rows: Vec<_> =
+                        stop.map().lines().map(|s| s.as_bytes().to_vec()).collect();
+                    let original = IVec2::new(
+                        rows.iter().map(Vec::len).max().unwrap() as i32,
+                        rows.len() as i32,
+                    );
+                    districts::extend(stop, &mut rows);
+                    let mut map = Map {
+                        rows,
+                        original,
+                        square: None,
+                    };
+                    let square = map
+                        .cells()
+                        .find(|(_, s)| *s == b'&')
+                        .map(|(at, _)| (MAP_CORNER + at).as_vec2() + 0.5);
+                    map.square = square;
+                    (stop, map)
+                })
+                .collect()
+        });
+        &ALL.iter().find(|(other, _)| *other == stop).unwrap().1
+    }
+
+    fn size(&self) -> IVec2 {
+        IVec2::new(self.width(), self.rows.len() as i32)
     }
 
     fn at(&self, column: i32, row: i32) -> u8 {
@@ -1472,7 +1521,7 @@ pub fn bounds(stop: Stop) -> IRect {
     static ALL: LazyLock<Vec<(Stop, IRect)>> = LazyLock::new(|| {
         let of = |stop: Stop| {
             let map = Map::of(stop);
-            let size = IVec2::new(map.width(), map.rows.len() as i32);
+            let size = map.size();
             IRect::from_corners(MAP_CORNER, MAP_CORNER + size - 1)
         };
         Stop::ALL.map(|stop| (stop, of(stop))).to_vec()
@@ -1514,6 +1563,8 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
             .collect()
     };
     let (coal, vehicles, trees) = (middles(b'c'), middles(b'W'), middles(b'T'));
+    let square = middles(b'&').first().copied();
+    let land = stop.land();
     raster::ground(seen, size.x, size.y, |x, y| {
         let here = Vec2::new(x, y);
         let cell = |x: f32, y: f32| ((x / 16.0) as i32, (y / 16.0) as i32);
@@ -1524,6 +1575,12 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
         let blown = |cover: f32| (snow > cover).then(|| tone(&SNOW, 0.7 + snow * 2.2));
         if column < 2 {
             return None;
+        }
+        if let Some(centre) = square
+            && (column >= map.original.x || row >= map.original.y)
+            && let Some(paint) = districts::surface(land, here, map.at(column, row), grit, centre)
+        {
+            return Some(paint);
         }
         if stop == Stop::Station
             && let Some(paint) = station::floor::markings(here, grit)
@@ -1826,6 +1883,7 @@ fn fill(
             (6.0, yields)
         }
         RichKind::Crate if symbol == b'b' => (1.0, vec![small(&mut run.rng), small(&mut run.rng)]),
+        RichKind::Crate if symbol == b'%' => (1.0, vec![Loot::Flare, Loot::Coal]),
         RichKind::Crate => (1.0, heap(Loot::Wood, 2)),
         RichKind::Door => (4.0, Vec::new()),
         RichKind::Prize => (
@@ -1920,7 +1978,11 @@ pub fn indoors(stop: Stop) -> HashSet<IVec2> {
 /// Solid tiles under each map symbol, in world coordinates.
 fn footprint(cell: IVec2, symbol: u8) -> Vec<IVec2> {
     let reach = match symbol {
-        b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n' | b'@' => return Vec::new(),
+        b' ' | b'=' | b',' | b'.' | b'-' | b'm' | b'n' | b'@' | b'^' | b'~' | b'$' | b':' => {
+            return Vec::new();
+        }
+        b'&' => IVec2::splat(2),
+        b'*' => IVec2::ONE,
         b'W' => return truck_tiles(cell).collect(),
         b'S' | b'F' => IVec2::Y,
         b'C' => IVec2::new(1, 2),
@@ -2158,6 +2220,61 @@ pub fn spawn_stop(
                     }
                 }
             }
+            b'&' | b'*' => {
+                let spire = symbol == b'&';
+                let land = stop.land();
+                let look = if spire {
+                    Look::Monument(land)
+                } else {
+                    Look::Outpost(land)
+                };
+                let entity = put(look);
+                let (radius, lift) = if spire { (210., 66.) } else { (92., 35.) };
+                commands.entity(entity).insert((
+                    Soft,
+                    Glow::new(districts::colour(land), radius, 1.15)
+                        .lifted(lift)
+                        .halo(radius * 0.35, 0.34, lift),
+                ));
+            }
+            b'+' if is_ice => {
+                let wall = put(Look::Frozen(Frozen::Block));
+                commands.entity(wall).insert(crate::expedition::Brittle);
+            }
+            b'+' => stand(Look::Bollard),
+            b':' => {
+                commands.spawn((
+                    AtStop,
+                    crate::expedition::Indicator,
+                    shifted(tile, 0.6),
+                    Layer::Ground,
+                    Nudge(31.3),
+                    art.sprite(Look::Dot),
+                ));
+            }
+            b'%' => rich = Some((put(Look::Battery), RichKind::Crate)),
+            b'!' | b'?' | b'<' | b'>' => {
+                let land = stop.land();
+                let look = match symbol {
+                    b'!' => Look::Activator(land),
+                    b'?' => Look::Strongbox(false),
+                    _ => Look::TramStop,
+                };
+                let entity = put(look);
+                let colour = if symbol == b'?' {
+                    Vec3::new(1., 0.76, 0.25)
+                } else {
+                    districts::colour(land)
+                };
+                let device = crate::expedition::Device::for_symbol(symbol);
+                commands
+                    .entity(entity)
+                    .insert((device, crate::interact::Action::Device(device)));
+                commands.entity(entity).insert((
+                    Soft,
+                    Glow::new(colour, 65., 0.8).lifted(18.).halo(25., 0.65, 18.),
+                ));
+            }
             b'I' => stand(Look::Pillar),
             b'q' => stand(Look::QueueRail),
             b'h' => stand(Look::Loudspeakers),
@@ -2319,7 +2436,20 @@ pub fn spawn_stop(
             blocked.insert(part);
             if matches!(
                 symbol,
-                b'#' | b'J' | b'X' | b'I' | b'H' | b'W' | b'C' | b'G' | b'A' | b't' | b'U' | b'O'
+                b'#' | b'J'
+                    | b'X'
+                    | b'I'
+                    | b'H'
+                    | b'W'
+                    | b'C'
+                    | b'G'
+                    | b'A'
+                    | b't'
+                    | b'U'
+                    | b'O'
+                    | b'&'
+                    | b'*'
+                    | b'+'
             ) {
                 cover.insert(part);
             }
@@ -2630,7 +2760,7 @@ mod tests {
     fn everything_rich_can_be_reached() {
         for stop in Stop::ALL {
             let map = Map::of(stop);
-            let is_rich = |symbol: u8| b"cswlKPbBpeTWJxVQr".contains(&symbol);
+            let is_rich = |symbol: u8| b"cswlKPbBpeTWJxVQr!?%<>".contains(&symbol);
             let mut blocked = HashSet::default();
             for (cell, symbol) in map.cells() {
                 for tile in footprint(MAP_CORNER + cell, symbol) {
@@ -2656,6 +2786,38 @@ mod tests {
                     is_edge || is_reached,
                     "{stop:?} {} at {cell}",
                     symbol as char
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn every_district_connects_to_the_train_without_cutting_through_the_supply_rooms() {
+        for stop in Stop::ROUTE.into_iter().filter(|s| *s != Stop::Station) {
+            let map = Map::of(stop);
+            let area = map.size().element_product();
+            assert!(area >= 3 * map.original.element_product(), "{stop:?}");
+            let blocked: HashSet<_> = map.cells().flat_map(|(c, s)| footprint(c, s)).collect();
+            let open = |cell: IVec2| {
+                cell.cmpge(IVec2::ZERO).all()
+                    && cell.cmplt(map.size()).all()
+                    && !blocked.contains(&cell)
+                    && (cell.x < 2 || cell.x >= map.original.x || cell.y >= map.original.y)
+            };
+            let reached: HashSet<_> = within_reach(IVec2::new(0, 12), open).into_iter().collect();
+            for point in b"&!?" {
+                assert_eq!(
+                    map.cells().filter(|(_, s)| s == point).count(),
+                    1,
+                    "{stop:?}"
+                );
+            }
+            for (at, mark) in map.cells().filter(|(_, s)| b"!?<>%~^$".contains(s)) {
+                let beside = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
+                assert!(
+                    beside.iter().any(|&side| reached.contains(&(at + side))),
+                    "{stop:?} {} at {at}",
+                    mark as char
                 );
             }
         }

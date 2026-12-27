@@ -51,6 +51,7 @@ use crate::{
 };
 
 mod city;
+mod districts;
 mod ice;
 mod institute;
 mod legacy;

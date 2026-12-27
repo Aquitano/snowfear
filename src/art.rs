@@ -15,6 +15,7 @@ pub mod icons;
 pub mod institute;
 mod leftovers;
 pub mod models;
+pub mod monuments;
 pub mod palette;
 mod pit;
 pub mod raster;
@@ -245,6 +246,15 @@ pub enum Look {
         runs: bool,
     },
     CoolingPump(bool),
+    Monument(Land),
+    Outpost(Land),
+    Activator(Land),
+    Battery,
+    Bollard,
+    TramStop,
+    Handcar,
+    Airdrop,
+    Strongbox(bool),
     Plant(reactor::Unit),
     Custodian(custodian::Frame, u8),
     Pit {
@@ -888,6 +898,7 @@ fn all_models() -> Vec<(Look, Model)> {
             models.push((look, station::door(along_x, is_on, is_heavy)));
         }
     }
+    monuments::include(&mut models);
     models.extend(stops::walls().into_iter().filter_map(wall_model));
     models
 }

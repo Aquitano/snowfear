@@ -128,7 +128,35 @@ impl Shape {
     /// Calls `add` with the heights between which the shape is solid above a point.
     fn stretches(&self, at: Vec2, add: &mut impl FnMut((f32, f32))) {
         match *self {
-            Shape::Turned { .. } => {}
+            Shape::Turned { base, ref rings } => {
+                let offset = at - base.truncate();
+                for &[lo, hi] in rings.array_windows::<2>() {
+                    let inside = |t| {
+                        let radius = lo.lerp(hi, t).truncate().max(Vec2::splat(1e-3));
+                        (offset / radius).length_squared() <= 1.
+                    };
+                    let (bottom, top) = (inside(0.), inside(1.));
+                    if bottom && top {
+                        add((base.z + lo.z, base.z + hi.z));
+                    } else if bottom || top {
+                        let (mut a, mut b) = (0., 1.);
+                        for _ in 0..8 {
+                            let mid = 0.5 * (a + b);
+                            if inside(mid) == bottom {
+                                a = mid;
+                            } else {
+                                b = mid;
+                            }
+                        }
+                        let edge = base.z + lo.lerp(hi, (a + b) * 0.5).z;
+                        if bottom {
+                            add((base.z + lo.z, edge));
+                        } else {
+                            add((edge, base.z + hi.z));
+                        }
+                    }
+                }
+            }
             Shape::Cuboid { min, max, ref cuts } => {
                 if at.cmplt(min.truncate()).any() || at.cmpge(max.truncate()).any() {
                     return;

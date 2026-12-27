@@ -1,0 +1,604 @@
+//! Optional excursions at ordinary stops. All decisions about the machinery
+//! are made on the fixed clock. Only the lamps and the sparks use picture time.
+
+use bevy::{prelude::*, sprite::Anchor};
+
+use crate::{
+    art::{Art, Look},
+    controls::{Button, Controls},
+    effects::{Banner, Effects, Say, flash, ring, spray},
+    ground::{Ground, Side, within_reach},
+    interact::{Action, Prompt, Target},
+    iso::{Layer, Nudge, Pos},
+    loot::lay_down,
+    menu::Menu,
+    player::{self, Player},
+    run::{Journey, Loot, Run, Toll},
+    sound::{By, Cue, by},
+    stops::{AtStop, Land, Stop, districts},
+    strangers::Stranger,
+    view::Glow,
+};
+
+const CYCLE: f32 = 4.5;
+const WARNING: f32 = 1.2;
+const RIDE_SECONDS: f32 = 1.6;
+
+#[derive(Default, Debug)]
+pub struct Expedition {
+    pub active: bool,
+    pub opened: bool,
+    pub discovered: bool,
+    clock: f32,
+}
+
+#[derive(Component)]
+pub struct Indicator;
+
+#[derive(Component)]
+pub struct Brittle;
+
+#[derive(Component)]
+pub struct Supply;
+
+#[derive(Component)]
+pub struct Handcar(usize);
+
+#[derive(Component, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+pub enum Device {
+    Control,
+    Cache,
+    Tram { outbound: bool },
+}
+
+impl Device {
+    pub fn for_symbol(symbol: u8) -> Self {
+        match symbol {
+            b'!' => Self::Control,
+            b'?' => Self::Cache,
+            b'>' | b'<' => Self::Tram {
+                outbound: symbol == b'>',
+            },
+            _ => unreachable!(),
+        }
+    }
+
+    pub fn offered(self, run: &Run) -> bool {
+        let Journey::Docked(stop) = run.journey else {
+            return false;
+        };
+        match self {
+            Self::Control => !run.expedition.active || stop.land() == Land::Institute,
+            Self::Cache => !run.expedition.opened,
+            Self::Tram { .. } => true,
+        }
+    }
+
+    pub fn prompt(self, run: &Run) -> Prompt {
+        let key = Button::Use;
+        let Journey::Docked(stop) = run.journey else {
+            return Prompt::refused(key, "Wait for the train");
+        };
+        let land = stop.land();
+        let label = match self {
+            Self::Control => match land {
+                Land::Works => "Quench the furnace",
+                Land::Woods => "Ring the sanctuary bell",
+                Land::Waste => "Signal the airship",
+                Land::City => "Stop the clock",
+                Land::Ice => "Start the ice drill",
+                Land::Institute if run.expedition.active => "Return to the platform",
+                Land::Institute => "Reverse the stasis field",
+            },
+            Self::Cache if !run.expedition.active => {
+                return Prompt::refused(
+                    key,
+                    match land {
+                        Land::Works => "Find the furnace valve",
+                        Land::Woods => "Ring the sanctuary bell first",
+                        Land::Waste => "Signal the airship first",
+                        Land::City => "Stop the clock first",
+                        Land::Ice => "Start the drill first",
+                        Land::Institute => "Reverse the field first",
+                    },
+                );
+            }
+            Self::Cache => "Take the expedition supplies",
+            Self::Tram { outbound: true } => "Ride to the clock district",
+            Self::Tram { outbound: false } => "Ride to the platform",
+        };
+        Prompt::press(key, label)
+    }
+}
+
+fn district(run: &Run) -> Option<Stop> {
+    match run.journey {
+        Journey::Docked(stop) if districts::name(stop).is_some() => Some(stop),
+        _ => None,
+    }
+}
+
+/// A dedicated clear track across the whole city, reversible at either end.
+/// The handcar moves between two open cells on a single row. The stations
+/// themselves are one tile to its side so they never obstruct that row.
+#[derive(Clone, Copy, Debug)]
+pub struct Ride {
+    stop: Stop,
+    from: Vec2,
+    to: Vec2,
+    time: f32,
+}
+
+impl Ride {
+    pub fn advance(
+        mut self,
+        player: &mut Player,
+        pos: &mut Pos,
+        run: &Run,
+        dt: f32,
+        cues: &mut MessageWriter<By>,
+    ) -> bool {
+        if player.aboard || run.journey != Journey::Docked(self.stop) || run.me.fallen.is_some() {
+            pos.height = if player.aboard {
+                Side::Train.floor()
+            } else {
+                0.
+            };
+            return false;
+        }
+        self.time = (self.time + dt / RIDE_SECONDS).min(1.);
+        let t = self.time;
+        player.facing = (self.to - self.from).normalize_or_zero();
+        player.feet = player.facing;
+        player.spared = 0.3;
+        player.busy = true;
+        pos.tile = self.from.lerp(self.to, t * t * (3. - 2. * t));
+        pos.height = 7.;
+        if t < 1. {
+            player.tram = Some(self);
+        } else {
+            pos.height = 0.;
+            cues.write(by(Cue::Lands));
+        }
+        true
+    }
+}
+
+pub fn pace(run: &Run, player: &Player, tile: Vec2) -> f32 {
+    if player.aboard || run.expedition.active {
+        return 1.;
+    }
+    let Some(stop) = district(run) else {
+        return 1.;
+    };
+    if !districts::marked(stop, tile) {
+        return 1.;
+    }
+    match stop.land() {
+        Land::Woods => 0.62,
+        Land::Institute => 0.42,
+        _ => 1.,
+    }
+}
+
+fn tint(land: Land) -> Color {
+    let c = districts::colour(land);
+    Color::srgb(c.x, c.y, c.z)
+}
+
+fn signal(commands: &mut Commands, art: &Art, at: Vec2, land: Land) {
+    let point = Pos::at(at, 16.);
+    flash(commands, point, districts::colour(land), 145., 1.4, 0.46);
+    ring(commands, art, point, Layer::NearSide, tint(land), 4.5);
+}
+
+pub fn use_device(
+    mut commands: Commands,
+    art: Res<Art>,
+    controls: Res<Controls>,
+    menu: Res<Menu>,
+    mut run: ResMut<Run>,
+    mut ground: ResMut<Ground>,
+    mut effects: ResMut<Effects>,
+    mut banner: ResMut<Banner>,
+    mut cues: MessageWriter<By>,
+    mut say: MessageWriter<Say>,
+    player: Single<(&mut Player, &mut Pos, &Target)>,
+    mut enemies: Query<(&mut Stranger, &Pos), Without<Player>>,
+    brittle: Query<(Entity, &Pos), (With<Brittle>, Without<Player>)>,
+) {
+    let (mut player, mut pos, target) = player.into_inner();
+    if player.tram.is_some() {
+        player.busy = true;
+        return;
+    }
+    let Some(Action::Device(device)) = target.action else {
+        return;
+    };
+    if menu.is_open()
+        || run.me.fallen.is_some()
+        || !device.offered(&run)
+        || player.aboard
+        || player.is_dashing()
+        || !controls.of(Button::Use).just
+    {
+        return;
+    }
+    let Some(stop) = district(&run) else {
+        return;
+    };
+    let land = stop.land();
+    let at = target.at;
+    let hint = device.prompt(&run);
+    if hint.is_refused {
+        cues.write(by(Cue::MenuRefuse));
+        say.write(Say::new(hint.label));
+        return;
+    }
+    player.reach = 0.2;
+    player.busy = true;
+    match device {
+        Device::Tram { outbound } => {
+            let other = if outbound { b'<' } else { b'>' };
+            let Some(end) = districts::point(stop, other) else {
+                return;
+            };
+            let (from, to) = (at + Vec2::Y, end + Vec2::Y);
+            player.shove = Vec2::ZERO;
+            player.queued_dash = None;
+            player.tram = Some(Ride {
+                stop,
+                from,
+                to,
+                time: 0.,
+            });
+            player.spared = 0.3;
+            commands.spawn((
+                AtStop,
+                Handcar(player.who),
+                Pos::at(from, 0.),
+                Layer::NearSide,
+                Nudge(-0.2),
+                art.sprite(Look::Handcar),
+            ));
+            cues.write(by(Cue::WheelTurns));
+        }
+        Device::Cache => {
+            run.expedition.opened = true;
+            // These are handed over at the player's feet. Scattering the embers
+            // like combat drops can send them behind the walls of a small vault.
+            for loot in [
+                Loot::Ember,
+                Loot::Ember,
+                Loot::Ember,
+                Loot::Rounds,
+                Loot::Flare,
+                Loot::Coal,
+            ] {
+                lay_down(&mut commands, &art, loot, pos.tile);
+            }
+            cues.write(by(Cue::Found));
+            signal(&mut commands, &art, at, land);
+            say.write(Say::new("Three embers, ammunition, a flare and coal."));
+        }
+        Device::Control if run.expedition.active => {
+            // The second throw of the institute switch recalls only its user.
+            // Other players may still be searching for the cache.
+            let home = Vec2::new(5.5, crate::train::DOOR_Y);
+            signal(&mut commands, &art, pos.tile, land);
+            pos.tile = home;
+            player.shove = Vec2::ZERO;
+            player.spared = 0.6;
+            signal(&mut commands, &art, home, land);
+            cues.write(by(Cue::LampsCatch));
+        }
+        Device::Control => {
+            run.expedition.active = true;
+            signal(&mut commands, &art, at, land);
+            let who = run.turn();
+            for (mut other, place) in &mut enemies {
+                if other.aboard
+                    || !other.can_be_hurt()
+                    || other.is_boss()
+                    || place.tile.distance(at) > 11.
+                {
+                    continue;
+                }
+                let away = (place.tile - at).normalize_or_zero();
+                match land {
+                    Land::Works => other.hurt(25., away * 15., true, Some(who)),
+                    Land::Woods => other.stagger(6.),
+                    Land::Waste => other.hurt(0., away * 29., true, Some(who)),
+                    Land::City => other.stagger(3.),
+                    Land::Ice => other.chill(),
+                    Land::Institute => other.stagger(2.),
+                }
+            }
+            let (sound, headline, hint) = match land {
+                Land::Works => (
+                    Cue::BoilerVents,
+                    "Furnace quenched",
+                    "The grates are cool. Find the gold case.",
+                ),
+                Land::Woods => (
+                    Cue::Bell,
+                    "Sanctuary",
+                    "Stand in the green moss to get warm.",
+                ),
+                Land::Waste => {
+                    let free = |cell| ground.is_open(cell, false);
+                    let landing = within_reach(pos.tile.floor().as_ivec2(), free)
+                        .into_iter()
+                        .map(|c| c.as_vec2() + 0.5)
+                        .find(|tile| tile.distance(at) > 2. && ground.is_clear(pos.tile, *tile))
+                        .unwrap_or(pos.tile);
+                    commands.spawn((
+                        AtStop,
+                        Supply,
+                        Pos::at(landing, 128.),
+                        Layer::NearSide,
+                        art.sprite(Look::Airdrop),
+                        Glow::new(districts::colour(land), 87., 1.),
+                    ));
+                    (
+                        Cue::FlareLit,
+                        "Air mail",
+                        "Watch for the parachute. The wind has dropped.",
+                    )
+                }
+                Land::City => (
+                    Cue::FrameRattles,
+                    "Time stopped",
+                    "Red strips recharge your dash.",
+                ),
+                Land::Ice => {
+                    effects.jolt(5.);
+                    for (piece, at) in &brittle {
+                        ground.unblock(at.tile.floor().as_ivec2());
+                        commands.entity(piece).despawn();
+                        spray(&mut commands, &art, *at, Layer::NearSide, tint(land), 7);
+                    }
+                    (
+                        Cue::IceBreaks,
+                        "The ice splits",
+                        "The drill broke through to the gold case.",
+                    )
+                }
+                Land::Institute => (
+                    Cue::LampsCatch,
+                    "Field reversed",
+                    "It slows them now. Use the switch again to leave.",
+                ),
+            };
+            cues.write(by(sound));
+            banner.show(headline, hint);
+        }
+    }
+}
+
+fn discovery(land: Land) -> &'static str {
+    match land {
+        Land::Works => "Cross the grates between blasts. Find the valve.",
+        Land::Woods => "The resin holds your feet. Follow the bells.",
+        Land::Waste => "Dash through the crosswind to reach the signal.",
+        Land::City => "The last handcar still runs along the red line.",
+        Land::Ice => "Run across the cracks. There is a drill by the bones.",
+        Land::Institute => "The violet rings slow everything that moves.",
+    }
+}
+
+/// One shared pulse per stop. Each player receives its effects in seat order
+/// even when a crew reaches the same square on the same step.
+pub fn live(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut run: ResMut<Run>,
+    mut effects: ResMut<Effects>,
+    mut banner: ResMut<Banner>,
+    mut say: MessageWriter<Say>,
+    mut cues: MessageWriter<By>,
+    mut people: Query<(&mut Player, &Pos), Without<Stranger>>,
+    mut enemies: Query<(&mut Stranger, &Pos), Without<Player>>,
+    mut moving: Query<
+        (Entity, &mut Pos, Option<&Handcar>),
+        (
+            Or<(With<Handcar>, With<Supply>)>,
+            Without<Player>,
+            Without<Stranger>,
+        ),
+    >,
+) {
+    let Some(stop) = district(&run) else {
+        return;
+    };
+    let land = stop.land();
+    let dt = time.delta_secs().min(0.05);
+    let active = run.expedition.active;
+    let before = run.expedition.clock;
+    let after = before + dt;
+    let beat = after >= CYCLE;
+    run.expedition.clock = if beat { after - CYCLE } else { after };
+    let warning = before < CYCLE - WARNING && after >= CYCLE - WARNING;
+    let center = districts::square(stop).unwrap();
+    let mut at_square = false;
+    for seat in run.taken() {
+        let Some((mut person, at)) = people.iter_mut().find(|(p, _)| p.who == seat) else {
+            continue;
+        };
+        if person.aboard
+            || person.tram.is_some()
+            || !run.person(seat).is_some_and(|p| p.fallen.is_none())
+        {
+            continue;
+        }
+        at_square |= center.distance_squared(at.tile) < 121.;
+        if !districts::marked(stop, at.tile) || person.is_dashing() {
+            continue;
+        }
+        run.on_turn_of(seat, |run| match land {
+            Land::Works if !active && beat => {
+                player::hurt(
+                    &mut commands,
+                    &art,
+                    run,
+                    &mut person,
+                    &mut effects,
+                    &mut say,
+                    &mut cues,
+                    *at,
+                    (10., Toll::Boiler),
+                    Vec2::Y * 5.,
+                );
+            }
+            Land::Woods if active => {
+                run.me.warmth = (run.me.warmth + 6. * dt).min(run.max_warmth());
+            }
+            Land::Waste if !active => {
+                let wind = if after > 2.25 { -4.5 } else { 4.5 };
+                person.shove.y = wind;
+            }
+            Land::City if active => {
+                person.rests = 0.;
+            }
+            Land::Ice if !active && beat => {
+                player::hurt(
+                    &mut commands,
+                    &art,
+                    run,
+                    &mut person,
+                    &mut effects,
+                    &mut say,
+                    &mut cues,
+                    *at,
+                    (8., Toll::Cold),
+                    Vec2::X * 7.,
+                );
+            }
+            _ => {}
+        });
+    }
+    if at_square && !run.expedition.discovered {
+        run.expedition.discovered = true;
+        if !run.tries.touring {
+            banner.show(districts::name(stop).unwrap(), discovery(land));
+        }
+    }
+    if at_square && !active && matches!(land, Land::Works | Land::Ice) {
+        if warning {
+            cues.write(by(if land == Land::Ice {
+                Cue::IceCracks
+            } else {
+                Cue::BoilerWarns
+            }));
+        } else if beat {
+            cues.write(by(if land == Land::Ice {
+                Cue::IceBreaks
+            } else {
+                Cue::BoilerVents
+            }));
+        }
+    }
+    if beat || (active && land == Land::Institute) {
+        for (mut other, at) in &mut enemies {
+            if other.aboard || !other.can_be_hurt() || !districts::marked(stop, at.tile) {
+                continue;
+            }
+            match land {
+                Land::Works | Land::Ice if !active => other.hurt(22., Vec2::Y * 9., true, None),
+                Land::Woods if active => other.stagger(2.),
+                Land::City if active => other.hurt(16., Vec2::ZERO, true, None),
+                Land::Institute if active => other.chill(),
+                _ => {}
+            }
+        }
+    }
+    for (entity, mut at, car) in &mut moving {
+        if let Some(car) = car {
+            let riding = people
+                .iter()
+                .find(|(p, _)| p.who == car.0 && p.tram.is_some());
+            if let Some((_, rider)) = riding {
+                at.tile = rider.tile;
+            } else {
+                commands.entity(entity).despawn();
+            }
+            continue;
+        }
+        at.height -= 37. * dt;
+        if at.height <= 0. {
+            for item in [Loot::Rounds, Loot::Flare, Loot::Wood, Loot::Scrap] {
+                lay_down(&mut commands, &art, item, at.tile);
+            }
+            signal(&mut commands, &art, at.tile, land);
+            cues.write(by(Cue::DroppedIn));
+            commands.entity(entity).despawn();
+        }
+    }
+}
+
+pub fn indicators(
+    run: Res<Run>,
+    art: Res<Art>,
+    mut lights: Query<(&Device, &mut Glow, &mut Sprite, &mut Anchor)>,
+    mut marks: Query<&mut Sprite, (With<Indicator>, Without<Device>)>,
+) {
+    let Some(stop) = district(&run) else {
+        return;
+    };
+    let land = stop.land();
+    let state = &run.expedition;
+    let t = state.clock;
+    let pulse = 0.9 + (t * 4.).sin() * 0.22;
+    for (device, mut light, mut sprite, mut anchor) in &mut lights {
+        let power = match device {
+            Device::Cache => {
+                let colour = sprite.color;
+                art.repaint(
+                    Look::Strongbox(state.opened),
+                    colour,
+                    &mut sprite,
+                    &mut anchor,
+                );
+                if state.opened {
+                    0.
+                } else if state.active {
+                    1.6 * pulse
+                } else {
+                    0.3
+                }
+            }
+            Device::Control if !device.offered(&run) => 0.22,
+            _ => pulse,
+        };
+        light.power = power;
+        if let Some(halo) = &mut light.halo {
+            halo.power = 0.8 * power;
+        }
+    }
+    let sharp = !state.active && matches!(land, Land::Works | Land::Ice);
+    let danger = sharp && t > CYCLE - WARNING;
+    let big = sharp && t < 0.35;
+    let size = if big {
+        Vec2::new(4., (0.35 - t) * 50.)
+    } else if danger {
+        Vec2::splat(3.2 + (t * 17.).sin() * 1.5)
+    } else {
+        Vec2::splat(1.7)
+    };
+    let colour = if danger || big {
+        Color::srgb(1., 0.38, 0.12)
+    } else if state.active {
+        Color::srgb(0.55, 1., 0.79)
+    } else {
+        tint(land)
+    };
+    for mut mark in &mut marks {
+        if mark.custom_size != Some(size) {
+            mark.custom_size = Some(size);
+        }
+        if mark.color != colour {
+            mark.color = colour;
+        }
+    }
+}
