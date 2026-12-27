@@ -348,9 +348,11 @@ mod tests {
             (Creature::Passenger, Act::Idle),
         ];
         use Creature::*;
-        let acts = [Walker, Crawler, Shooter, Brute]
-            .iter()
-            .flat_map(|who| usual.map(|act| (*who, act)));
+        let whole = [
+            Walker, Crawler, Shooter, Brute, Listener, Burrower, Subject, Stalker, Stoker, Drifter,
+            Smelter, Sawyer, Stargazer, Icebound, Drowned, Tenant, Maw, Specimen,
+        ];
+        let acts = whole.iter().flat_map(|who| usual.map(|act| (*who, act)));
         for act in acts.chain(more) {
             assert!(creatures.acts.contains_key(&act), "{act:?}");
         }
@@ -373,7 +375,7 @@ mod tests {
             acts.map(|(_, frames)| usize::from(frames.count))
                 .sum::<usize>()
         };
-        let whole: usize = [Walker, Crawler, Shooter, Brute].map(of).iter().sum();
+        let whole: usize = whole.map(of).iter().sum();
         let one_sided: usize = [Face, Remains, Passenger].map(of).iter().sum();
         assert_eq!(frames, whole * 8 + one_sided * 2);
     }
