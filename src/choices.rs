@@ -73,8 +73,8 @@ impl MenuKind {
             MenuKind::Title => &[
                 Choice::Begin,
                 Choice::Friend,
-                Choice::Sound,
                 Choice::Trophies,
+                Choice::Sound,
             ],
             MenuKind::Trophies => &[
                 Choice::Wear(None),
@@ -218,8 +218,8 @@ pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choic
         MenuKind::Title if updater.offer().is_some() && !party.is_together() => &[
             Choice::Begin,
             Choice::Friend,
-            Choice::Sound,
             Choice::Trophies,
+            Choice::Sound,
             Choice::Update,
         ],
         _ => kind.choices(),
