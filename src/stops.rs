@@ -1442,7 +1442,7 @@ impl Map {
 
     /// The ground right under the walls of a building.
     fn is_footing(&self, column: i32, row: i32) -> bool {
-        matches!(self.at(column, row), b'#' | b'I')
+        matches!(self.at(column, row), b'#' | b'I' | b'[' | b']')
             && (-1..=1).any(|x| (-1..=1).any(|y| self.is_indoors(column + x, row + y)))
     }
 
@@ -2029,7 +2029,7 @@ fn half_of(symbol: u8) -> Option<Vec2> {
         b'a' => (3.5, 3.5),
         b'T' | b'L' => (4.0, 4.0),
         b'h' => (5.5, 5.5),
-        b'I' => (7.0, 7.0),
+        b'I' | b'[' | b']' => (7.0, 7.0),
         b'B' => (6.0, 8.0),
         b'S' | b'F' => (4.0, 21.0),
         b'C' => (20.0, 40.0),
@@ -2264,7 +2264,12 @@ pub fn spawn_stop(
                 let wall = put(Look::Frozen(Frozen::Block));
                 commands.entity(wall).insert(crate::expedition::Brittle);
             }
-            b'+' => stand(Look::Bollard),
+            b'+' => {
+                let across = [-1, 1]
+                    .iter()
+                    .any(|side| map.at(column + side, row) == b'+');
+                stand(Look::Bollard(stop.land(), across));
+            }
             b':' => {
                 commands.spawn((
                     AtStop,
@@ -2313,6 +2318,8 @@ pub fn spawn_stop(
                     .insert((light.glow(run.hour, false), light));
             }
             b'I' => stand(Look::Pillar),
+            b'[' => stand(Look::BrokenPost),
+            b']' => stand(Look::JunctionBox(stop.land())),
             b'q' => stand(Look::QueueRail),
             b'h' => stand(Look::Loudspeakers),
             b'i' => stand(Look::InstrumentBox),
@@ -2476,6 +2483,8 @@ pub fn spawn_stop(
                 b'#' | b'J'
                     | b'X'
                     | b'I'
+                    | b'['
+                    | b']'
                     | b'H'
                     | b'W'
                     | b'C'

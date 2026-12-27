@@ -3,7 +3,7 @@
 
 // A frozen loading bay. Two of the refrigeration pipes have burst.
 pub(super) const THAWING: &str = "\
- I    L     d    L     I
+ [    L     d    L     I
    ,,,,,,        ,,,,,
  ##..##########  , o ,
  #....#.......#  ,   ,
@@ -14,7 +14,7 @@ pub(super) const THAWING: &str = "\
   ,    ,,   ,,,,    ,  L
   , ,,,, ::    ,    ,
   , ,    ::         ,  d
-d , , I  ::         ,
+d , , ]  ::         ,
   , ,         &     ,
   , ,    ::         ,  I
   , ,    ::         ,
@@ -24,17 +24,17 @@ d , , I  ::         ,
  ,,,,,,,     ,   ,  ,,
  ,    ,,,:::,,   ,  ,~ d
  , ######..##    ,  ,
- , #.?...%..# ,,,,  ,  I
+ , #.?...%..# ,,,,  ,  [
  , #........# ,  ,  ,
  ,,########## ,L ,,,,,
  o            ,   d   o";
 
 // Long parallel feed channels with a single place to cross both at once.
 pub(super) const ROLLING: &str = "\
- d   I   L   I   L   I
+ d   [   L   I   L   [
     ,     ,,,    ,     d
   ++,     ,%,    ,   +
-    ,  I  ,,, I  ,   +
+    ,  ]  ,,, ]  ,   +
  I  :::   $      :::  +
     :::        ^ :::  +
   b ::: +++++    :::
@@ -43,9 +43,9 @@ pub(super) const ROLLING: &str = "\
  ,,,,,,,,,,,,,   ::: ,
  ,  :::          ::: ,
     :::          ::: ,
-    :::     &    ::: , I
+    :::     &    ::: , ]
     :::          ::: ,
-  I :::          ::: ,
+  [ :::          ::: ,
     :::  ,,,     ::: ,
     :::  , !,,,,,::: ,
     :::  ,    ,  ::: , L
@@ -55,7 +55,7 @@ pub(super) const ROLLING: &str = "\
  ,+  ,,,,,,,,,,   +  ,
  ,+  ,   +  ,    ++? ,
  ,,,,,   +  ,,,,,,,,,,
- d    I  L    I  d    I";
+ d    [  L    I  d    [";
 
 // The old ore road winds between a pair of dry cuts.
 pub(super) const HEADFRAME: &str = "\
@@ -87,12 +87,12 @@ o   , :::::          , o
 
 // Cabins on both ends of a live junction. A cold refuge between signals.
 pub(super) const SWITCHES: &str = "\
- I   L         L       I
+ [   L         L       I
   ,,,,,,,,,,,,,,,,,,,,,
-  ,   I ,     ,     , ,
+  ,   ] ,     ,     , ,
   ,     ,  ^  ,  +  , ,
   ,,,####..## ,     , ,
-  , ,#..?...# ,   I , ,
+  , ,#..?...# ,   ] , ,
   , ,#......# ,     , ,
   , ,######## ,,$,,,, ,
  :::::::::::::::::::::::
@@ -106,12 +106,12 @@ pub(super) const SWITCHES: &str = "\
  ,  ,     ,,!   , ,   ,
  :::::::   ,,   ::::::::
  :::::::::::::::::::::::
- ,I ,   I  ,,  I   ,  ,
+ ,[ ,   I  ,,  I   ,  ,
  ,  ,      ,,      ,  ,
  ,  +++,   ,,   ,+++, ,
  ,   % ,,,,  ,,,,   , ,
  ,,,,,,,   L    ,,,,,,,
- d  I    d   I    d   I";
+ d  [    d   I    d   [";
 
 // Follow the iced-over race to the mill or approach under the trees.
 pub(super) const WOODMILL: &str = "\
@@ -201,7 +201,7 @@ T -----,   ,       -- ,T
 pub(super) const MOORINGS: &str = "\
  d     i           d  a
      ,,,,,,,,,
-   a ,   I   ,,,,,,L
+   a ,   ]   ,,,,,,L
    ,,,        +   ,,,,
  a ,  ::::   ^     + , a
    ,  ::::   +       ,
@@ -257,10 +257,10 @@ a  ,,,,,,,,,,!,,,,,,,,  a
 pub(super) const CINEMA: &str = "\
  j    L          L     j
    ,,,,,,,,,,,,,,,,,,,
-   , ##..#####   , I ,
+   , ##..#####   , [ ,
    , #..k....#   ,   ,
    , #..##...#   ,   ,
- I , #..##.?.#   , ^ ,
+ [ , #..##.?.#   , ^ ,
    , #..##...#   ,   ,
    , #..##..##   , I ,
    , ,,,   ,   $ ,   ,
@@ -276,14 +276,14 @@ pub(super) const CINEMA: &str = "\
    :::::::::::::::::::
    + ,  I      I  ,  +
   b+ ,      ~     ,  +%
-   + ,  I      I  ,  +
+   + ,  ]      ]  ,  +
    ,,,,,,,,,,,,,,,,,,,
- I  ,  L    j   L   ,  I
+ [  ,  L    j   L   ,  [
     ,               ,";
 
 // The stalls form three aisles. The red pavement runs the long way round.
 pub(super) const EXCHANGE: &str = "\
- L      j        L    I
+ L      j        L    ]
   :::::::::::::::::::::
   :  ,   ,      ,   , :
   : ,,,  ++++  ,,,  , :
@@ -306,7 +306,7 @@ pub(super) const EXCHANGE: &str = "\
   :  +  +  , +++    , :
   :  ,  ,  ,     +  , :
   :::::::::::::::::::::
-  L   ,,, I    ,,,,,,  L
+  L   ,,, [    ,,,,,,  L
  j              ,     j";
 
 // Two broken sled trails meet in the shelter of the skeleton.
@@ -367,7 +367,7 @@ pub(super) const DIG: &str = "\
 
 // Two curved listening trenches encircle the exposed receiver.
 pub(super) const RECEIVER: &str = "\
- I      L       L     I
+ [      L       L     I
    ,,,,,,,,,,,,,,,,,,,
    ,       $        ,,
    ,  ##..###..##    ,
@@ -380,22 +380,22 @@ pub(super) const RECEIVER: &str = "\
   ,, ::         :: ,,
   , ::           :: ,  L
   , ::      &    :: ,
-  , ::           :: ,  I
+  , ::           :: ,  ]
   ,, ::         :: ,,
    ,  ::       ::  ,
    ,   ::   ! :::  ,
    ,    ,,,,,,,    ,,
-   ,  I ,        ^  , I
+   ,  ] ,        ^  , I
    ,    ,  +++      ,
    ,,,, ,  ,%,  ,,,,,
    ,  , ,  , ,  ,   ,
- I , ?+ ,,,, ,,,, + ,
+ [ , ?+ ,,,, ,,,, + ,
    ,,,, ,       ,,,,,
-   L    ,   I   ,    L";
+   L    ,   [   ,    L";
 
 // An isolation corridor zigzags through the empty quarantine wards.
 pub(super) const SLEEP: &str = "\
-  L          I        L
+  L          [        L
    ,,,,,,,,,,,,,,,,,,
  ##..#######  ##..#####
  #......#..#  #.......#
@@ -411,7 +411,7 @@ pub(super) const SLEEP: &str = "\
    :::            ::  ,
    ,   ,           ,  ,
    ,   ,    ,,,    ,  ,
- I , ~ ,,   , !,,,,,  ,
+ ] , ~ ,,   , !,,,,,  ,
    ,   ,,,,,,      ,  ,
    ,   ,  %   ,,,,,,  ,
    ##..##..####..###  ,
@@ -419,4 +419,4 @@ pub(super) const SLEEP: &str = "\
    #.k....#........#  ,
    ####..##..####..#  ,
    ,,,,,,,,,,,,,,,,,,,,
-  I         L        I";
+  I         L        [";

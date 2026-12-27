@@ -100,11 +100,11 @@ pub fn name(tool: Land) -> &'static str {
 pub fn guide(tool: Land) -> &'static str {
     match tool {
         Land::Works => "Blast enemies back in a cone.",
-        Land::Woods => "Warm nearby crew for seven seconds.",
+        Land::Woods => "Warm nearby crew for 7s.",
         Land::Waste => "Reel yourself toward the pointer.",
-        Land::City => "Refresh dash. Recharge faster for six seconds.",
-        Land::Ice => "Aim to slow enemies in a patch of frost.",
-        Land::Institute => "Plant a beacon. Press C again to return.",
+        Land::City => "Dash again. Faster recharge for 6s.",
+        Land::Ice => "Aim to lay a slowing frost trap.",
+        Land::Institute => "Plant a beacon. C again to return.",
     }
 }
 

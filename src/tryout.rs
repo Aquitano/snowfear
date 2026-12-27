@@ -605,9 +605,7 @@ pub fn try_out(
                     }
                     run.kit.unlock(preferred, who);
                     run.expedition.field = default();
-                    say.write(Say::new(
-                        "Tools charged.   C   Use     X   Swap     G   Guide",
-                    ));
+                    say.write(Say::new("C   Use    X   Swap    G   Guide"));
                 }
             }
             Try::Photograph => run.tries.photograph = !run.tries.photograph,

@@ -74,6 +74,15 @@ impl Street {
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     use Street::*;
+    models.push((Look::BrokenPost, stump()));
+    for land in Land::ALL {
+        models.push((Look::JunctionBox(land), junction(land)));
+        if land != Land::Ice {
+            for across in [true, false] {
+                models.push((Look::Bollard(land, across), cover(land, across)));
+            }
+        }
+    }
     for part in [
         Floodlight,
         Brazier,
@@ -311,6 +320,157 @@ fn column(part: Street) -> Model {
                 .cuboid([-3., 4., 26.], [3., 6., 30.], LIGHT);
         }
         _ => unreachable!(),
+    }
+    m
+}
+
+/// The bottom of a concrete support. Bent reinforcing rods stick through the snow.
+fn stump() -> Model {
+    let mut m = Model::new()
+        .shadow([1., 0.], [9., 8.])
+        .cuboid([-7., -7., 0.], [7., 7., 8.], SANDSTONE)
+        .cuboid([-6., -6., 8.], [6., 6., 16.], IRONWORK)
+        .cuboid([-6., -6., 16.], [3., 6., 23.], SANDSTONE)
+        .cuboid([-7., -7., 23.], [3., 6., 25.], plain(SNOW))
+        .cuboid([3., -5., 16.], [6., 6., 17.], plain(SNOW));
+    for (x, y, z, lean) in [(-4., 3., 41., -5.), (-1., -3., 31., 3.), (5., -4., 24., 3.)] {
+        let rust = plain(RUST);
+        m = m.cylinder([x, y, 13.], 2, 1., z - 13., rust).capsule(
+            [x, y, z],
+            [x + lean, y + 1., z + 4.],
+            0.9,
+            rust,
+        );
+    }
+    m
+}
+
+/// Street vending boxes, winch spools or a bank of exposed heating fins.
+fn junction(land: Land) -> Model {
+    let badge = textured(ink(land), Texture::Glowing);
+    let base =
+        Model::new()
+            .shadow([0., 0.], [8., 8.])
+            .cuboid([-7., -7., 0.], [7., 7., 5.], IRONWORK);
+    match land {
+        Land::City => {
+            let mut m = base
+                .cuboid([-6., -5., 4.], [6., 5., 32.], PAINT)
+                .cuboid([-7., -6., 32.], [7., 6., 34.], EDGE)
+                .cuboid([-5., 4., 14.], [5., 6., 29.], plain(GLASS))
+                .cuboid([-4., 4., 7.], [4., 6., 10.], IRONWORK)
+                .cuboid([5., -3., 21.], [7., 3., 27.], badge);
+            for z in [16., 21., 26.] {
+                m = m.cuboid([-5., 5., z - 1.], [5., 6.5, z], COPPER);
+                for x in [-4., -1., 2.] {
+                    let label = if x < 0. { plain(PAPER) } else { FRAME };
+                    m = m.cuboid([x, 5., z], [x + 2., 6.5, z + 2.8], label);
+                }
+            }
+            m
+        }
+        Land::Works => {
+            let mut m = base
+                .cuboid([-6., -6., 5.], [6., 6., 24.], IRONWORK)
+                .cuboid([-6., -6., 21.], [6., 6., 23.], badge)
+                .cuboid([-7., -7., 24.], [7., 7., 27.], FRAME);
+            for i in 0..5 {
+                let t = -6. + i as f32 * 2.7;
+                m = m.cuboid([t, 5., 7.], [t + 1.1, 7., 20.], COPPER).cuboid(
+                    [5., t, 7.],
+                    [7., t + 1.1, 20.],
+                    COPPER,
+                );
+            }
+            m
+        }
+        Land::Institute => base
+            .cuboid([-7., -6., 5.], [7., 6., 27.], SLATE)
+            .cuboid([-7., -7., 13.], [7., 7., 15.], SANDSTONE)
+            .cuboid([-6., 5., 18.], [5., 7., 25.], plain(GLASS))
+            .cuboid([-4., 6., 20.], [3., 7.5, 22.], badge)
+            .cylinder([-3., -2., 27.], 2, 1.2, 19., EDGE)
+            .cylinder([3., -2., 27.], 2, 1.2, 11., COPPER),
+        Land::Woods | Land::Waste | Land::Ice => base
+            .cylinder([0., 0., 5.], 2, 7., 3., OAK)
+            .cylinder([0., 0., 8.], 2, 5., 12., COPPER)
+            .cylinder([0., 0., 20.], 2, 7., 3., OAK)
+            .cylinder([0., 0., 23.], 2, 2., 2., IRONWORK),
+    }
+}
+
+/// Each barricade occupies the same cell. The longer pieces turn to follow
+/// adjacent cover. The ice desert uses its own breakable blocks instead.
+fn cover(land: Land, across: bool) -> Model {
+    let point = |x, y, z| if across { [x, y, z] } else { [y, x, z] };
+    let block = |m: Model, [x, y, z]: [f32; 3], [r, s, h]: [f32; 3], paint| {
+        m.cuboid(point(x, y, z), point(r, s, h), paint)
+    };
+    let along = usize::from(!across);
+    let mut m = Model::new().shadow([0., 0.], [10., 10.]);
+    match land {
+        Land::Woods => {
+            let bark = plain(DARK_WOOD).snowed(0.35);
+            for (i, z) in [3., 8., 13., 18., 23.].into_iter().enumerate() {
+                let inset = (i % 2) as f32 * 0.7;
+                for y in [-3.6, 3.6] {
+                    m = m
+                        .cylinder(point(-7.8 + inset, y, z), along, 3.35, 15. - inset, bark)
+                        .cylinder(point(7.2, y, z), along, 2.7, 0.6 - inset * 0.5, plain(WOOD))
+                        .cylinder(
+                            point(7.85 - inset * 0.5, y, z),
+                            along,
+                            1.15,
+                            0.25,
+                            plain(DARK_WOOD),
+                        );
+                }
+            }
+            for x in [-5., 4.] {
+                m = block(m, [x, -7.3, 0.], [x + 1.7, 7.3, 26.], COPPER);
+            }
+            m = block(m, [-5., -6., 25.], [6., 4., 27.], plain(SNOW));
+        }
+        Land::Works => {
+            m = block(m, [-8., -8., 0.], [8., 8., 4.], IRONWORK);
+            m = block(m, [-7., -7., 4.], [7., 7., 23.], SANDSTONE);
+            m = block(m, [-8., -7.5, 13.], [8., 7.5, 19.], FRAME);
+            m = block(m, [-8., -7.8, 15.], [8., 7.8, 17.], IRONWORK);
+            m = block(m, [-6., -6., 23.], [6., 6., 26.], EDGE);
+        }
+        Land::Waste => {
+            let canvas = textured(LEATHER, Texture::Eaten(PALE, 0.14)).snowed(0.52);
+            for i in 0..5 {
+                let z = i as f32 * 4.6;
+                let shift = (i % 2) as f32 * 1.3;
+                for y in [-3.3, 3.3] {
+                    m = m.capsule(
+                        point(-5. + shift, y, z + 3.),
+                        point(5. - shift * 0.5, y, z + 3.),
+                        3.1,
+                        canvas,
+                    );
+                }
+            }
+            m = block(m, [-6., -5., 23.], [5., 4., 25.], plain(SNOW));
+        }
+        Land::City => {
+            m = block(m, [-7., -7., 0.], [7., 7., 8.], SANDSTONE);
+            m = block(m, [-8., -4., 8.], [8., 4., 23.], SANDSTONE);
+            m = block(m, [-8., -4.4, 17.], [8., 4.4, 22.], PAINT);
+            m = block(m, [-3., -4.6, 17.], [3., 4.6, 22.], plain(PAPER));
+            m = block(m, [-8., -4., 23.], [8., 4., 25.], EDGE);
+        }
+        Land::Institute => {
+            m = block(m, [-8., -6., 0.], [8., 6., 4.], IRONWORK);
+            m = block(m, [-7., -5., 4.], [7., 5., 23.], SLATE);
+            m = block(m, [-8., -5.5, 16.], [8., 5.5, 18.], plain(VIOLET));
+            m = block(m, [-8., -6., 23.], [8., 6., 26.], SANDSTONE);
+            for x in [-6., 4.] {
+                m = block(m, [x, -6., 3.], [x + 2., 6., 22.], EDGE);
+            }
+        }
+        Land::Ice => unreachable!(),
     }
     m
 }

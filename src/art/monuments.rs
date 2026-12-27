@@ -116,7 +116,6 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         models.push((Look::Planet(index as u8), planet));
     }
     models.extend([
-        (Look::Bollard, bollard()),
         (Look::Battery, battery()),
         (Look::TramStop, tram_stop()),
         (Look::Handcar, handcar()),
@@ -826,16 +825,6 @@ fn lens() -> Model {
         );
     }
     m
-}
-
-fn bollard() -> Model {
-    Model::new()
-        .shadow([0., 0.], [10., 10.])
-        .cuboid([-8., -8., 0.], [8., 8., 4.], IRONWORK)
-        .cuboid([-7., -7., 4.], [7., 7., 23.], SANDSTONE)
-        .cuboid([-7.6, -7.6, 13.], [7.6, 7.6, 19.], FRAME)
-        .cuboid([-7.8, -7.8, 15.], [7.8, 7.8, 17.], IRONWORK)
-        .cuboid([-6., -6., 23.], [6., 6., 26.], EDGE)
 }
 
 fn battery() -> Model {

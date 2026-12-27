@@ -1383,7 +1383,7 @@ pub fn hear(
 }
 
 /// What is happening now, in a few words.
-fn now(run: &Run, motion: &Motion) -> String {
+fn now(run: &Run, motion: &Motion, here: Vec2) -> String {
     if run.is_lied_to {
         return "TURN AROUND".into();
     }
@@ -1399,7 +1399,10 @@ fn now(run: &Run, motion: &Motion) -> String {
         Journey::Rolling => String::new(),
         Journey::Docked(stop) => {
             let minutes = (run.hour.rem_euclid(24.0) * 60.0) as u32;
-            let name = stop.name().to_uppercase();
+            let district = crate::stops::districts::square(stop)
+                .filter(|centre| here.distance_squared(*centre) < 121. && run.expedition.discovered)
+                .and_then(|_| crate::stops::districts::name(stop));
+            let name = district.unwrap_or_else(|| stop.name()).to_uppercase();
             let cold = degrees(stop, run.trips, run.hour);
             format!("{name}   {}:{:02}   {cold}°", minutes / 60, minutes % 60)
         }
@@ -1424,7 +1427,7 @@ pub fn write_readouts(
 ) {
     for (readout, mut text, mut color) in &mut readouts {
         let line = match *readout {
-            Readout::Now => now(&run, &motion),
+            Readout::Now => now(&run, &motion, own.tile),
             Readout::Fire if run.is_burning() => format!("{:.0} s", run.fire_lasts().ceil()),
             Readout::Fire => "out".into(),
             Readout::Boiler => match run.fire.pressure {

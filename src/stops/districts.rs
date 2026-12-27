@@ -23,6 +23,7 @@ pub fn colour(land: Land) -> Vec3 {
 
 // & landmark, * smaller landmark, ! control, ? strongbox, % breakable battery,
 // + cover, : working surface, < > tram stops, ^ ~ $ sentry positions.
+// I lit sign or column, [ broken foot, ] a service cabinet.
 // The rest of the alphabet is the one beside the map of Halt 14.
 struct Plan {
     square: &'static str,
@@ -195,7 +196,7 @@ pub(super) fn extend(stop: Stop, rows: &mut Vec<Vec<u8>>) {
             row[width - 1] = match stop.land() {
                 Land::Woods => b'T',
                 Land::Ice => b'X',
-                Land::Works | Land::City => b'I',
+                Land::Works | Land::City => b']',
                 _ => b'a',
             };
         }
@@ -257,18 +258,18 @@ pub(super) fn extend(stop: Stop, rows: &mut Vec<Vec<u8>>) {
 // A long hot tapping floor. The side bays let you go around each grate.
 // Leave a five by five footprint around & and three by three around *.
 const FURNACES: &str = "\
- I    ++        ++    I
+ [    ++        ++    I
    ,,,,,,::::::::,,,,,
    ,    ,        ,   ,
- ####..##   I    ##..###
+ ####..##   ]    ##..###
  #s.....#       ,#....?#
  #......#       ,#.....#
  #...%..#       ,##..###
  ###..###  ^    ,   ,
-   ,,,        + ,   ,   I
+   ,,,        + ,   ,   ]
   :::::   ,,,,,,,,,,,
   :::::   ,
-    L     ,          I
+    L     ,          [
 ,,,,,,,,  ,  &    ::
     +  ,  ,       ::
        ,  ,       ::  +
@@ -278,7 +279,7 @@ const FURNACES: &str = "\
  #######  ,     ,     I
    o   ,,,,    ::::
        ,   ++  ::::   %
-  I    ,       ::::
+  [    ,       ::::
    ,,,,,,,,,,,,,,,,,,,,
    ,       ,       ,
  +    +    ,    +    +";
@@ -340,7 +341,7 @@ a ::::::::::::::::::::  a
 const TERMINUS: &str = "\
  j       L   ,   L    j
  ,,,,,,,,,,,,,,,,,,,,,,
- ,  I   I    ,  I    I,
+ ,  [   I    ,  I    ],
  ,           ,        ,
  , ####..##  , ###..##,
  , #......#  , #....?#,
@@ -356,7 +357,7 @@ const TERMINUS: &str = "\
  ::::::::::::::::::::::
  ,  j  , ,,,!,,,   ,  ,
  ,     ,      ,    ,  ,
- ,  I  ,  I   ,  I , I,
+ ,  [  ,  I   ,  I , ],
  ,     ,      ,    ,  ,
  ,,+++,,,,,,, ,,,+++,,,
  ,     ,      ,    ,  ,
@@ -392,7 +393,7 @@ const GRAVEYARD: &str = "\
  X  d  ,    L    X    X";
 
 const ORRERY: &str = "\
- I     L   ,    L      I
+ [     L   ,    L      ]
   ,,,,,,,,,,,,,,,,,,,,,
   ,       ,      ,    ,
   , ##..###.#####..## ,
@@ -415,7 +416,7 @@ const ORRERY: &str = "\
   , #.k..#.....# :::: ,
   , ############ :::: ,
   ,,,,,,,,,,,,,,,,,,,,,
- I     L   ,    L     I
+ [     L   ,    L     I
            ,";
 
 // The shorter streets use the same alphabet. The secondary monuments stand
