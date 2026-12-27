@@ -21,7 +21,9 @@ Windows and macOS warn you the first time, because nobody has paid them to vouch
 
 Everybody needs the same version. One of you chooses "With friends" and "Invite friends". The game copies a code, which you send to the others in any chat. They copy it and choose "Join friends". You need no account.
 
-Whoever has the code can join, so send it only to people you want in your game. [docs/coop.md](docs/coop.md) has the rules for playing together and gives a few things away.
+Whoever has the code can join, so send it only to people you want in your game.
+
+To play again without sending a code, the host and each interested guest choose "With friends" and "Remember crew" in the lobby. Wait for "Crew saved" on both computers. Next time, go to "With friends" and "Saved crew". One chooses "Open to crew" and the others pick that friend's train. [docs/coop.md](docs/coop.md) has the rules for playing together and gives a few things away.
 
 ## Controls
 

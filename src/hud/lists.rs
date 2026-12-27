@@ -185,6 +185,16 @@ pub fn show_lists(
             }
             Word::Update => (update.as_str(), TEXT),
             Word::Label(index) => match choices.get(index) {
+                #[cfg(not(target_arch = "wasm32"))]
+                Some(Choice::Contact(who)) => {
+                    let forget = menu.kind == Some(MenuKind::Crew { forget: true });
+                    if forget && is_asking && index == menu.cursor {
+                        ("Forget this friend?", REFUSED)
+                    } else {
+                        let label = party.crew.label(*who, forget);
+                        (label, if index == menu.cursor { ACCENT } else { TEXT })
+                    }
+                }
                 Some(choice @ Choice::Update) => {
                     let is_here = index == menu.cursor;
                     let label = offer.as_deref().unwrap_or(choice.label());
@@ -271,6 +281,7 @@ fn spawn_list(
         MenuKind::Title
             | MenuKind::Lands
             | MenuKind::Friend
+            | MenuKind::Crew { .. }
             | MenuKind::Call
             | MenuKind::Together
             | MenuKind::Update
@@ -411,12 +422,12 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
             vec![("This needs the desktop version.".into(), TEXT)]
         }
         MenuKind::Friend => vec![(
-            "Each of you at their own computer. One invites and sends the code. The others \
-             copy it and join."
+            "One invites. Friends copy the code and join. To play again without a code, \
+             both choose Remember crew in the lobby."
                 .into(),
             TEXT,
         )],
-        MenuKind::Title | MenuKind::Call | MenuKind::Together => Vec::new(),
+        MenuKind::Title | MenuKind::Call | MenuKind::Together | MenuKind::Crew { .. } => Vec::new(),
         _ => return,
     };
     page.spawn(column(3.0)).with_children(|words| {

@@ -38,6 +38,9 @@ pub enum MenuKind {
     Legacy,
     /// How several get on the same train.
     Friend,
+    Crew {
+        forget: bool,
+    },
     /// Waits for the other one, or for an answer.
     Call,
     /// The other one is here.
@@ -262,6 +265,8 @@ impl MenuKind {
             MenuKind::Lands => "BEGIN IN",
             MenuKind::Legacy => "LEGACY",
             MenuKind::Friend | MenuKind::Call | MenuKind::Together => "WITH FRIENDS",
+            MenuKind::Crew { forget: false } => "SAVED CREW",
+            MenuKind::Crew { forget: true } => "FORGET A FRIEND",
             MenuKind::Update => "UPDATE",
             MenuKind::Routes => "ROUTE",
             MenuKind::Learn => "YOU LEARN",

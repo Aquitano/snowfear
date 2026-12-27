@@ -8,6 +8,18 @@ Before the host begins, press A or D, use the left or right arrow, or click the 
 
 The code stays the same as long as the game of the host is open, so whoever has dropped out joins again with it. Whoever comes while a round is running waits, and is in the next one. The code is a secret: whoever has it can join. There is no account and no server of ours. The computers look for a straight way to the host, and where there is none, a public relay passes on what it cannot read.
 
+## Find each other again
+
+In a lobby joined by code, open "With friends" and choose "Remember crew". The host offers to pair with the guests already seated. Each guest who chooses it pairs with the host. Wait for "Crew saved" on both computers before leaving. Everyone gets a short name like "Pine 82A1". The game remembers up to six friends on this computer.
+
+Next time, even after closing the game, choose "With friends" and "Saved crew".
+
+- Either of a pair can choose "Open to crew". Only friends the host has saved can join. To invite someone new, hang up and use "Invite friends".
+- Pick the host's name to join. The list checks each friend when you open it or choose "Refresh". If you see "No reply", check that your friend chose "Open to crew" and refresh. "Next round" means you can join the queue now.
+- To stop someone joining future crew games, choose "Forget a friend", select their name and confirm. To pair again, meet by code.
+
+This uses Tailcat and needs no Tailscale account. The game keeps crew invitations separate from codes copied to the clipboard. It stores them in Windows Credential Manager, the macOS Keychain or a private file in the Snowfear settings folder on Linux.
+
 ## The rules
 
 - The first round after somebody has joined shows the whole opening to all of you, also to whoever has seen it before. The rounds after it start short. ESC skips it for all, whoever presses it.
