@@ -22,6 +22,7 @@ use crate::{
     run::{Loot, Run, SEATS, Toll},
     salvage::{PANEL_WOOD, Panel},
     sound::{By, Cue, CueAt, by},
+    stops::{BossKind, BossRule},
     strangers::{BLACK_BLOOD, Stranger},
     train::{Kind, TRAIN_WIDTH},
 };
@@ -373,7 +374,7 @@ pub fn swing(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &Pos, &Target)>,
-    mut strangers: Query<(&mut Stranger, &Pos)>,
+    mut strangers: Query<(&mut Stranger, &Pos, Option<&BossRule>)>,
     mut faces: Query<(&mut Face, &Pos)>,
     mut rich: Query<(Entity, &mut Rich, &Pos)>,
     (items, mut panels, mut met): (Query<&Standing>, Query<&mut Panel>, MessageWriter<Met>),
@@ -406,7 +407,7 @@ pub fn swing(
     let facing = player.facing;
     let foe_is_near = strangers
         .iter()
-        .any(|(other, at)| other.is_awake() && at.tile.distance(from) < 10.0);
+        .any(|(other, at, _)| other.is_awake() && at.tile.distance(from) < 10.0);
     player.busy = true;
     player.swing = SWING_SECONDS;
     cues.write(by(Cue::Swing));
@@ -435,7 +436,7 @@ pub fn swing(
     let hits = |at: Vec2| work == Some(at) || swing_reaches(from, facing, at);
     let mut has_hit = false;
     let mut wall_in_the_way = None;
-    for (mut other, at) in &mut strangers {
+    for (mut other, at, rule) in &mut strangers {
         let meets_at = other.nearest(at.tile, from);
         if other.aboard != player.aboard || !hits(meets_at) || !other.can_be_hurt() {
             continue;
@@ -448,6 +449,13 @@ pub fn swing(
         let is_open = other.is_open();
         let damage = run.blow() * if is_open { 2.0 } else { 1.0 };
         let push = (at.tile - from).normalize_or(facing) * if is_open { 9.0 } else { 5.0 };
+        if rule.is_some_and(|rule| rule.kind == BossKind::Foundry) {
+            other.set_boss_resistance(if run.visitors.sound < crate::visitors::SOUND_LIMIT * 0.5 {
+                1.0
+            } else {
+                0.55
+            });
+        }
         other.hurt(damage, push, is_open, Some(run.turn()));
         bleed_out(
             &mut commands,
@@ -798,7 +806,7 @@ pub fn fly_bullets(
     (mut cues_there, mut met): (MessageWriter<CueAt>, MessageWriter<Met>),
     mut players: Query<(&mut Player, &Pos), Without<Bullet>>,
     mut bullets: Query<(Entity, &mut Bullet, &mut Pos, &Born), Without<Stranger>>,
-    mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born)>,
+    mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born, Option<&BossRule>)>,
     mut faces: Query<(&mut Face, &Pos), (Without<Bullet>, Without<Stranger>)>,
     mut quiet: Local<f32>,
 ) {
@@ -852,7 +860,7 @@ pub fn fly_bullets(
                 }
             } else {
                 let in_order = strangers.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
-                for (who, mut other, there, _) in in_order {
+                for (who, mut other, there, _, rule) in in_order {
                     let is_close = there.tile.distance(bullet.at) < other.girth();
                     if !is_close || !other.can_be_hurt() || bullet.has_hit.contains(&who) {
                         continue;
@@ -865,6 +873,15 @@ pub fn fly_bullets(
                     let push = way * bullet.shove * force;
                     // A load of shot is one hit for the ear, and another one if it kills.
                     let is_heard = !other.is_struck_now();
+                    if rule.is_some_and(|rule| rule.kind == BossKind::Foundry) {
+                        other.set_boss_resistance(
+                            if run.visitors.sound < crate::visitors::SOUND_LIMIT * 0.5 {
+                                1.0
+                            } else {
+                                0.55
+                            },
+                        );
+                    }
                     other.hurt(bullet.damage * force, push, false, bullet.earner);
                     let cue = match other.health() <= 0.0 {
                         true => Some(Cue::Hit),
