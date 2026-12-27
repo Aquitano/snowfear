@@ -532,7 +532,7 @@ fn fight_at(stop: Stop) {
     game.fight(7.0);
 }
 
-const SCENES: [(&str, Play); 14] = [
+const SCENES: [(&str, Play); 15] = [
     ("particles", || {
         let mut game = Game::whole_and_late(1);
         game.drive_to(Stop::Halt, 3.0);
@@ -716,6 +716,25 @@ const SCENES: [(&str, Play); 14] = [
             game.tap(KeyCode::Escape);
             game.go_on(0.4);
         }
+    }),
+    ("lesson", || {
+        let mut game = Game::whole_and_late(1);
+        game.drive_to(Stop::Halt, 60.0);
+        game.go_on(1.0);
+        game.run().me.lessons = 1;
+        game.wait_until(20.0, |game| game.open_page() == Some(MenuKind::Learn));
+        watch();
+        note("the cards are dealt");
+        game.go_on(1.0);
+        note("the next one");
+        game.tap(KeyCode::KeyD);
+        game.go_on(1.0);
+        note("one is taken");
+        game.run().me.lessons = 1;
+        game.tap(KeyCode::Digit2);
+        assert_eq!(game.run().me.lessons, 0);
+        assert_eq!(game.open_page(), None);
+        game.go_on(1.0);
     }),
     ("arrival", || {
         let mut game = Game::whole_and_late(1);

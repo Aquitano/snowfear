@@ -110,6 +110,11 @@ impl Perk {
             ),
         }
     }
+
+    /// How many times it can be learnt.
+    pub fn most(self) -> usize {
+        self.facts().3
+    }
 }
 
 /// Something that is made on a bench.
@@ -351,7 +356,7 @@ impl Run {
     fn draw_card(&mut self, is_drawing: bool) -> Option<Card> {
         let skills = Perk::ALL
             .into_iter()
-            .filter(|perk| self.count(*perk) < perk.facts().3)
+            .filter(|perk| self.count(*perk) < perk.most())
             .map(Card::Perk);
         let drawings = self.unknown_recipes().into_iter().map(Card::Recipe);
         let mut cards: Vec<Card> = skills

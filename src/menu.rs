@@ -16,6 +16,7 @@ use crate::{
     iso::Pos,
     journey::hours_to,
     learn::{Card, Recipe},
+    party::Party,
     player::Player,
     room::Item as Standing,
     run::{Journey, Loot, Run, SLOTS},
@@ -169,7 +170,7 @@ pub struct Menu {
 }
 
 /// A page that opens by itself takes no key before this, so nobody chooses what they have not seen.
-const TIME_TO_LOOK: f32 = 0.45;
+pub const TIME_TO_LOOK: f32 = 0.45;
 
 impl Menu {
     pub fn is_open(&self) -> bool {
@@ -507,7 +508,9 @@ pub fn offer_lessons(
         // The first coal and all that wakes with it come before any page.
         && (run.trips > 0 || run.fire.turns_wheels())
         // What has just been finished has its moment first.
-        && banner.left <= 0.0;
+        && banner.left <= 0.0
+        // And so has the card that was taken, before the next three.
+        && menu.kind != Some(MenuKind::Learn);
     *calm_for = if is_calm {
         *calm_for + time.delta_secs()
     } else {
@@ -531,6 +534,7 @@ pub fn use_menu(
     mut controls: ResMut<Controls>,
     mut menu: ResMut<Menu>,
     mut run: ResMut<Run>,
+    party: Res<Party>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     mut gains: MessageWriter<Gain>,
@@ -623,11 +627,16 @@ pub fn use_menu(
         return;
     }
     menu.cursor = menu.cursor.min(rows.len() - 1);
+    // The cards lie side by side.
+    let step = match kind {
+        MenuKind::Learn if controls.step == 0 => controls.turn,
+        _ => controls.step,
+    };
     if let Some(page) = page.filter(|_| controls.step != 0 || controls.turn != 0) {
         menu.walk(controls.step, controls.turn, &run.entries(page));
         cues.write(by(Cue::MenuMove));
-    } else if controls.step != 0 {
-        menu.cursor = (menu.cursor as i32 + controls.step).rem_euclid(rows.len() as i32) as usize;
+    } else if step != 0 {
+        menu.cursor = (menu.cursor as i32 + step).rem_euclid(rows.len() as i32) as usize;
         cues.write(by(Cue::MenuMove));
     }
     let is_a_row = |row: &usize| *row < rows.len();
@@ -703,7 +712,10 @@ pub fn use_menu(
                 return;
             };
             run.learn(card);
-            cues.write(by(Cue::LevelUp));
+            // A remote selection is spatially relayed by `from_afar`; the local opening cue already played.
+            if party.me != run.turn() {
+                cues.write(by(Cue::LevelUp));
+            }
         }
         _ => {}
     }

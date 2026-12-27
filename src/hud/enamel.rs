@@ -15,6 +15,8 @@ pub enum Plate {
     Glass,
     /// Dark enamel with a pale line around it, for pages.
     Page,
+    /// The same in a brass frame, for the one card that would be taken.
+    Prize,
     /// Dark enamel, for cards and tabs.
     Note,
     /// White enamel, like the signs on a platform.
@@ -70,18 +72,19 @@ impl Plate {
         let bevel = |ramp: &Ramp, level: f32, step: f32| {
             tone(ramp, if upper { level + step } else { level - step })
         };
+        let frame = if self == Plate::Prize { &OCHRE } else { &HULL };
         match self {
             Plate::Glass => match edge {
                 0 => (tone(&BRASS, 1.0), 120),
                 _ => (tone(&GLASS, 0.3), 160),
             },
-            Plate::Page => match edge {
+            Plate::Page | Plate::Prize => match edge {
                 0 => (IRON[0], 255),
-                1 => (bevel(&HULL, 2.4, 0.9), 255),
-                2 | 3 => (tone(&HULL, 1.7), 255),
-                4 => (bevel(&HULL, 0.7, -0.6), 255),
+                1 => (bevel(frame, 2.4, 0.9), 255),
+                2 | 3 => (tone(frame, 1.7), 255),
+                4 => (bevel(frame, 0.7, -0.6), 255),
                 _ => match rivet(at, size, 7) {
-                    Some(level) => (tone(&HULL, level), 255),
+                    Some(level) => (tone(frame, level), 255),
                     None if edge == 6 && !is_chipped(0.36) => (tone(&LINEN, 1.5), 255),
                     None => (tone(&GLASS, 0.5 + stains * 0.7), 246),
                 },
