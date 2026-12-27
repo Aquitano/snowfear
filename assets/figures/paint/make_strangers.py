@@ -29,25 +29,27 @@ from creatures import CREATURES, GUISES  # noqa: E402
 HERE = Path(__file__).parent
 PEOPLE = HERE.parent
 OUT = PEOPLE / "strangers"
-CELL, FEET = kit.CELL // 2, [v // 2 for v in kit.FEET]
 MOST_COLOURS = 28
 
 
-def painted(creature):
-    """All its cells by name and row, those of somebody who lies there the same in every row."""
+def painted(creature, row):
+    """The cells of one row by name, those of somebody who lies there only in the first."""
+    kit.CELL, kit.FEET = creature.canvas
     cells = {}
     for name, frames in creature.frames().items():
         for index, pose in enumerate(frames.poses):
-            for row in range(len(creature.directions)):
-                once = getattr(pose, "lies", False) and row > 0
-                cells[name, index, row] = cells[name, index, 0] if once else creature.cells(creature.directions[row], pose)
-                for frame in ("every", f"{name}_{index}") if not once else ():
-                    cells[name, index, row] = small.set_by_hand(cells[name, index, row], creature.name, frame, "still")
+            if getattr(pose, "lies", False) and row > 0:
+                continue
+            cell = creature.cells(creature.directions[row], pose)
+            for frame in ("every", f"{name}_{index}"):
+                cell = small.set_by_hand(cell, creature.name, frame, "still")
+            cells[name, index, row] = cell
     return cells
 
 
 def room(cells):
     """The smallest cell that holds every frame, with the feet in the middle of its width."""
+    CELL, FEET = kit.CELL // 2, [v // 2 for v in kit.FEET]
     solid = np.any([cell >= 0 for cell in cells.values()], axis=0)
     rows, columns = np.nonzero(solid.any(1))[0], np.nonzero(solid.any(0))[0]
     assert rows[0] > 0 and rows[-1] < CELL - 1 and columns[0] > 0 and columns[-1] < CELL - 1, "reaches out of the cell"
@@ -57,8 +59,8 @@ def room(cells):
     return (x - half, top, x + half, bottom), [half, y - top]
 
 
-def paint(creature):
-    cells = painted(creature)
+def paint(creature, cells):
+    kit.CELL, kit.FEET = creature.canvas
     (left, top, right, bottom), feet = room(cells)
     wide, high = right - left, bottom - top
     count = sum(len(frames.poses) for frames in creature.frames().values())
@@ -72,7 +74,7 @@ def paint(creature):
             notes[name]["loops"] = True
         for index in range(len(frames.poses)):
             for row in range(len(creature.directions)):
-                sheet[row * high : (row + 1) * high, column * wide : (column + 1) * wide] = cells[name, index, row][top:bottom, left:right]
+                sheet[row * high : (row + 1) * high, column * wide : (column + 1) * wide] = cells.get((name, index, row), cells[name, index, 0])[top:bottom, left:right]
             column += 1
     sheet = small.fewer_colours(sheet, MOST_COLOURS)
     colours = len(np.unique(sheet)) - 1
@@ -106,8 +108,12 @@ def main():
     known = json.loads(file.read_text()) if file.exists() else {}
     creatures, guises = known.get("creatures", {}), known.get("guises", {})
     painting = [creature for creature in CREATURES if creature.name in wanted]
-    with ProcessPoolExecutor(max_workers=4) as pool:
-        creatures |= zip([creature.name for creature in painting], pool.map(paint, painting))
+    rows = [(creature, row) for creature in painting for row in range(len(creature.directions))]
+    with ProcessPoolExecutor(max_workers=5) as pool:
+        done = list(pool.map(painted, *zip(*rows))) if rows else []
+    for creature in painting:
+        cells = [cells for (one, _), cells in zip(rows, done) if one is creature]
+        creatures[creature.name] = paint(creature, {at: cell for row in cells for at, cell in row.items()})
     for guise in GUISES:
         if guise.name in wanted:
             guises[guise.name] = disguise(guise)
@@ -115,7 +121,8 @@ def main():
     notes = {
         "about": "Whatever comes at the player, one picture a frame. A row for each direction; down_left, left and up_left are the mirrored pictures of "
                  "down_right, right and up_right. Numbers are pixels of the sheets, y down. 'first' is the column of the first frame, 'seconds' how long each stays.",
-        "creatures": ordered(creatures, CREATURES),
+        # In the order of the file, with those that are not painted here.
+        "creatures": creatures,
         "guises": ordered(guises, GUISES),
     }
     # Lists of numbers and names on one line each.

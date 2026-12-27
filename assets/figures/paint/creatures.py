@@ -77,6 +77,8 @@ class Creature:
     tiles = 1.8
     # The rows of its sheet.
     directions = (0, 1, 2, 3, 4)
+    # Its cell before that is halved, and where the feet are in it.
+    canvas = (224, (112, 176))
 
     def frames(self):
         raise NotImplementedError
@@ -1160,5 +1162,8 @@ class Driver(Guise):
         cell[glow, :3] = (cell[glow, :3] * 0.55 + PALETTE[RAMP["burnt"][3]] * 0.45).astype(np.uint8)
 
 
-CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face(), Remains(), Passenger()]
+# These build on what is above.
+import ice  # noqa: E402
+
+CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face(), Remains(), Passenger(), ice.Burrower(), ice.Maw()]
 GUISES = [Double(), Driver()]

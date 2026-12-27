@@ -409,7 +409,7 @@ impl Crowd<'_, '_> {
             walks: matches!(act, Act::Walk | Act::Rush),
             is_backwards: false,
             // Whoever has no legs cannot fall over.
-            is_down: who != Creature::Crawler
+            is_down: !matches!(who, Creature::Crawler | Creature::Burrower | Creature::Maw)
                 && (act == Act::Dead || act == Act::Die && share > 0.3),
         };
         let jerks = jerks_of(other, self.falling.get(entity).ok());
@@ -417,7 +417,10 @@ impl Crowd<'_, '_> {
         let life = (self.all).live(entity, &wanted, at, (jerks, coat.heat), dt);
         // They come from beyond the edge of the flat picture, and here one looks farther than that.
         let mut coat = coat;
-        coat.color.alpha *= (life.age / COMES_OUT_OF_THE_HAZE).min(1.0);
+        // Whoever breaks out of the snow is there at once.
+        if !other.is_some_and(Stranger::is_performing) {
+            coat.color.alpha *= (life.age / COMES_OUT_OF_THE_HAZE).min(1.0);
+        }
         coat.heat = life.hit.heat;
         if let Some(body) = self.all.body(Whose::Beast(who), &mut self.workshop) {
             life.set_up(copies, hands, entity, body, at, coat);
@@ -733,7 +736,7 @@ fn posture_of_beast(who: Creature, act: Act, share: f32, seconds: f32) -> Postur
         Creature::Shooter => shooter(act, share, seconds),
         Creature::Brute => brute(act, share, seconds),
         Creature::Listener => walker(act, share, seconds),
-        Creature::Burrower => crawler(act, share, seconds),
+        Creature::Burrower => burrower(act, share, seconds),
         Creature::Subject => walker(act, share, seconds),
         Creature::Stalker => crawler(act, share, seconds),
         Creature::Stoker => brute(act, share, seconds),
@@ -744,7 +747,7 @@ fn posture_of_beast(who: Creature, act: Act, share: f32, seconds: f32) -> Postur
         Creature::Icebound => brute(act, share, seconds),
         Creature::Drowned => brute(act, share, seconds),
         Creature::Tenant => shooter(act, share, seconds),
-        Creature::Maw => crawler(act, share, seconds),
+        Creature::Maw => maw(act, share, seconds),
         Creature::Specimen => walker(act, share, seconds),
         // Its hands are on the pane.
         Creature::Face => {
@@ -979,6 +982,81 @@ fn crawler(act: Act, share: f32, seconds: f32) -> Posture {
                 ..idle
             }
         }
+    }
+}
+
+/// On its belly like the crawler, and upright whenever it comes out of the snow.
+fn burrower(act: Act, share: f32, seconds: f32) -> Posture {
+    let bursts = Posture {
+        sink: -4.0,
+        nod: -0.7,
+        ..Posture::even(0.1, 5.0, 42.0, 8.0)
+    };
+    match act {
+        Act::Wind => Posture {
+            sink: 0.0,
+            nod: -0.3,
+            ..Posture::even(0.4 - share * 0.3, 6.0, 30.0 + share * 8.0, 12.0)
+        },
+        Act::Attack => {
+            let strikes = Posture {
+                nod: -0.1,
+                ..Posture::even(0.5, 20.0, 18.0, 6.0)
+            };
+            bursts.towards(strikes, share * 2.0)
+        }
+        // Stuck up to its waist, it pushes with one spade after the other.
+        Act::Reel | Act::Hit => {
+            let one = Posture {
+                sink: 2.0,
+                twist: -0.25,
+                hands: holds([12.0, 2.0, -11.0], [9.0, 16.0, 12.0]),
+                ..Posture::even(0.55, 0.0, 0.0, 0.0)
+            };
+            let other = Posture {
+                sink: 2.0,
+                twist: 0.25,
+                hands: holds([9.0, 16.0, -12.0], [12.0, 2.0, 11.0]),
+                ..Posture::even(0.55, 0.0, 0.0, 0.0)
+            };
+            sways(one, other, seconds, 9.0)
+        }
+        Act::Leap => Posture {
+            sink: 6.0,
+            nod: 0.8,
+            ..Posture::even(1.5, 14.0, 1.0, 6.0)
+        },
+        _ => crawler(act, share, seconds),
+    }
+}
+
+/// It stands in its hole, and only bends. How far it leans over is all that it does.
+fn maw(act: Act, share: f32, seconds: f32) -> Posture {
+    let bends = |lean: f32, nod: f32, sink: f32| Posture {
+        nod,
+        sink,
+        ..Posture::even(lean, 0.0, 0.0, 0.0)
+    };
+    match act {
+        Act::Wind => bends(-0.2 - share * 0.15, -0.5, 0.0),
+        Act::Attack => bends(0.0, -1.4, 0.0).towards(bends(0.9, 0.2, 4.0), share * 1.6),
+        Act::Leap => bends(1.2, 1.0, 14.0 + share * 30.0),
+        Act::Hit => bends(0.7, -0.6, 8.0),
+        Act::Reel => {
+            let one = Posture {
+                tilt: 0.2,
+                ..bends(1.12, 0.05, 12.0)
+            };
+            let other = Posture {
+                tilt: -0.2,
+                twist: 0.14,
+                ..bends(1.2, -0.2, 14.0)
+            };
+            sways(one, other, seconds, 6.0)
+        }
+        Act::Die if share < 0.3 => bends(-0.15, -1.6, 0.0),
+        Act::Die | Act::Dead => bends(1.42, 0.2, 18.0),
+        _ => bends(0.25 + (seconds * 1.4).sin() * 0.08, 0.0, 0.0),
     }
 }
 

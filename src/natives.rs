@@ -2,7 +2,7 @@
 //! them has a file with a system of its own, and announces what is hard to see coming with an `Omen`.
 //! `Stranger::perform` holds the ordinary hunt back while a move goes on.
 
-mod burrower;
+pub mod burrower;
 mod drifter;
 mod listener;
 mod stalker;

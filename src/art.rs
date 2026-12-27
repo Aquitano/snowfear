@@ -9,6 +9,7 @@ pub mod figures;
 pub mod grips;
 mod halts;
 mod hull;
+mod ice;
 pub mod icons;
 mod leftovers;
 pub mod models;
@@ -49,6 +50,7 @@ pub use district::{
 };
 use figures::{Half, Legs, Pose, Sheet, Tool};
 pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
+pub use ice::{FISSURES, Frozen};
 use icons::Icon;
 use models::*;
 use palette::*;
@@ -187,6 +189,10 @@ pub enum Look {
     /// Lines in the ice under somebody, 0 to 2, and then the water.
     IceCrack(u8),
     IceHole,
+    /// The snow splits above something that swims under it.
+    Fissure(u8),
+    /// What stands in the ice desert.
+    Frozen(Frozen),
     Seat,
     BellTower,
     PlantBed {
@@ -491,6 +497,7 @@ impl Art {
             .chain(seeded)
             .chain((0..3).map(Look::IceCrack))
             .chain([Look::IceHole])
+            .chain((0..FISSURES).map(Look::Fissure))
             .chain(Gun::ALL.map(Look::Gun))
             .chain(
                 icons::cut_all()
@@ -807,6 +814,7 @@ fn all_models() -> Vec<(Look, Model)> {
     models.extend((0..SKYSCRAPERS).map(|kind| (Look::Skyscraper(kind), city::skyscraper(kind))));
     models
         .extend((0..STREET_HOUSES).map(|kind| (Look::StreetHouse(kind), city::street_house(kind))));
+    models.extend(Frozen::ALL.map(|piece| (Look::Frozen(piece), piece.model())));
     models.extend((0..TREES).map(|seed| (Look::Tree(seed), wilds::tree(seed))));
     for paint in 0..3 {
         for front in [false, true] {
@@ -1086,6 +1094,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         .chain([Look::Track, Look::Platform, Look::IceHole])
         .chain(Stop::ALL.map(Look::StopGround))
         .chain((0..3).map(Look::IceCrack))
+        .chain((0..FISSURES).map(Look::Fissure))
         .chain(crate::station::ROOF.map(Look::RoofPiece));
     for look in flat {
         if let Some(picture) = paint_flat(Seen::Slanted, look) {
@@ -1199,6 +1208,7 @@ fn paint_flat(seen: Seen, look: Look) -> Option<(Image, Vec2)> {
         Look::RoofPiece(piece) => crate::station::paint_roof(seen, piece),
         Look::IceCrack(stage) => spots::ice_crack(seen, stage),
         Look::IceHole => spots::ice_hole(seen),
+        Look::Fissure(kind) => ice::fissure(seen, kind),
         _ => return None,
     })
 }
@@ -1240,8 +1250,10 @@ fn trace_of(land: Land, x: f32, y: f32, level: f32) -> Option<u32> {
             (soot > 0.12).then(|| dirty(&SOOT, level - 0.1, soot + (grit - 0.5) * 0.25))
         }
         Land::City => road(x, y, patch, grit, from_edge),
+        // Another kind of white altogether, up to the edge.
+        Land::Ice => Some(ice::field(x, y, level)),
         // The wind has combed it.
-        Land::Waste | Land::Ice | Land::Institute => {
+        Land::Waste | Land::Institute => {
             let bend = patches(64.0, 64.0, 16, x, y) * 40.0;
             let ridge = ((x * 0.35 + y + bend) / 11.0).fract();
             let crest = match ridge {
@@ -1320,7 +1332,8 @@ fn snow(x: f32, y: f32, land: Land, kind: u8) -> u32 {
             _ => tone(&ICE, 0.5 + shine * 1.5),
         };
     }
-    if kind == 2 {
+    // Nobody has ever turned round in the ice desert.
+    if kind == 2 && land != Land::Ice {
         // The ruts of something heavy that turned round here.
         let rut = |radius: f32| (from_middle.length() - radius).abs() < 3.2;
         let tread = (from_middle.to_angle() * 40.0).sin() > -0.2;
