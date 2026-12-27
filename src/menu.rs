@@ -688,6 +688,12 @@ pub fn use_menu(
         menu.cursor = row;
         cues.write(by(Cue::MenuMove));
     }
+    // Facility drawings are an automatically opened page. Mouse clicks and Enter need the same
+    // readable beat as digit shortcuts, otherwise a click that lands as the page appears commits
+    // the choice before either drawing can be understood.
+    if kind == MenuKind::Blueprints && menu.age < TIME_TO_LOOK {
+        return;
+    }
     if is_pack && let Some(slot) = digit.filter(|slot| *slot < SLOTS) {
         if let Some(Pocket::Item(item)) = run.pockets().get(menu.cursor).copied() {
             run.me.assign(item, slot);

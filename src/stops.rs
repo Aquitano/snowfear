@@ -1593,9 +1593,8 @@ fn fill(
     // Whoever has it already finds a little scrap there.
     let prize = |run: &Run| match stop {
         Stop::Pit => (!run.has_made(Recipe::PitLamp)).then_some(Loot::Made(Recipe::PitLamp)),
-        Stop::Flooded if run.blueprint_offer.is_none() => {
-            Some(Loot::Blueprints(Recipe::Longarm, Recipe::Hot))
-        }
+        Stop::Flooded if run.blueprint_offer.is_none() => facility_blueprints(run, stop, b'Q')
+            .map(|(first, second)| Loot::Blueprints(first, second)),
         _ => finds_only_there(run, stop).map(Loot::Find),
     };
     let small = |rng: &mut fastrand::Rng| match rng.u8(0..10) {
@@ -1628,7 +1627,7 @@ fn fill(
         RichKind::Locker | RichKind::Chest => {
             let mut yields = vec![Loot::Scrap, small(&mut run.rng)];
             let is_kept = matches!(symbol, b'K' | b'P');
-            if let Some((first, second)) = facility_blueprints(stop, symbol) {
+            if let Some((first, second)) = facility_blueprints(run, stop, symbol) {
                 yields.push(Loot::Blueprints(first, second));
             } else if is_kept || run.rng.f32() < FIND_IN_A_LOCKER {
                 yields.extend(finds.pop().map(Loot::Find));
@@ -1648,14 +1647,28 @@ fn finds_only_there(run: &Run, stop: Stop) -> Option<Kind> {
 
 /// Each hand-drawn facility hides one shared choice in its marked locker. The pairs make the
 /// branches worth revisiting for different crews without teaching the same armoury recipe again.
-fn facility_blueprints(stop: Stop, symbol: u8) -> Option<(Recipe, Recipe)> {
-    match (stop, symbol) {
-        (Stop::Foundry, b'K') => Some((Recipe::Longarm, Recipe::Hot)),
-        (Stop::Sawmill, b'K') => Some((Recipe::Drum, Recipe::Spike)),
-        (Stop::Observatory, b'K') => Some((Recipe::Organ, Recipe::Barrel)),
-        (Stop::Breakwater, b'P') => Some((Recipe::Scattergun, Recipe::Hot)),
-        _ => None,
-    }
+fn facility_blueprints(run: &Run, stop: Stop, symbol: u8) -> Option<(Recipe, Recipe)> {
+    let candidates: &[Recipe] = match (stop, symbol) {
+        (Stop::Foundry, b'K') => &[Recipe::Longarm, Recipe::Hot, Recipe::Spike, Recipe::Barrel],
+        (Stop::Sawmill, b'K') => &[Recipe::Drum, Recipe::Spike, Recipe::Scattergun, Recipe::Hot],
+        (Stop::Observatory, b'K') => &[
+            Recipe::Organ,
+            Recipe::Barrel,
+            Recipe::Longarm,
+            Recipe::Drum,
+            Recipe::Hot,
+            Recipe::Spike,
+        ],
+        (Stop::Breakwater, b'P') => &[Recipe::Scattergun, Recipe::Hot, Recipe::Spike, Recipe::Drum],
+        (Stop::Flooded, b'Q') => &[Recipe::Longarm, Recipe::Hot, Recipe::Spike, Recipe::Barrel],
+        _ => return None,
+    };
+    let drawing_due = run.drawing_due();
+    let mut unseen = candidates
+        .iter()
+        .copied()
+        .filter(|recipe| !run.known.contains(recipe) && Some(*recipe) != drawing_due);
+    Some((unseen.next()?, unseen.next()?))
 }
 
 /// What it lies in there.
@@ -2251,7 +2264,7 @@ mod tests {
     use bevy::ecs::system::RunSystemOnce;
 
     use super::*;
-    use crate::{ground::Ground, train::DOOR_Y};
+    use crate::{ground::Ground, legacy::Legacy, train::DOOR_Y};
 
     /// Whether a crate as high as a person turns see-through for what lies or stands right behind it.
     fn is_seen_through(behind: impl Bundle) -> bool {
@@ -2453,8 +2466,26 @@ mod tests {
                 Map::of(stop).cells().any(|(_, found)| found == symbol),
                 "{stop:?} has no marked blueprint cache"
             );
-            assert!(facility_blueprints(stop, symbol).is_some(), "{stop:?}");
+            let run = Run::new(1, Legacy::default());
+            assert!(
+                facility_blueprints(&run, stop, symbol).is_some(),
+                "{stop:?}"
+            );
         }
-        assert!(facility_blueprints(Stop::Flooded, b'K').is_none());
+        let run = Run::new(1, Legacy::default());
+        assert!(facility_blueprints(&run, Stop::Flooded, b'K').is_none());
+    }
+
+    #[test]
+    fn a_facility_skips_drawings_the_crew_already_knows() {
+        let mut run = Run::new(1, Legacy::default());
+        run.trips = 4;
+        run.known.push(Recipe::Hot);
+        assert_eq!(
+            facility_blueprints(&run, Stop::Foundry, b'K'),
+            Some((Recipe::Spike, Recipe::Barrel))
+        );
+        run.known.extend([Recipe::Spike, Recipe::Barrel]);
+        assert!(facility_blueprints(&run, Stop::Foundry, b'K').is_none());
     }
 }

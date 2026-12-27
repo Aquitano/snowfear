@@ -213,6 +213,12 @@ concourse, then the tide returns after a short interval. Break the prize locker 
 facility drawings home. Once everybody is aboard, choose one drawing. The choice is shared by the
 crew and the other drawing is gone for this round.
 
+Every hand-drawn facility has one marked cache that offers two recipes the crew does not already
+know. Foundry offers longarm, hot, spike or barrel. Sawmill offers drum, spike, scattergun or hot.
+Observatory offers organ, barrel, longarm, drum, hot or spike. Breakwater offers scattergun, hot, spike or drum.
+The Flooded station offers longarm, hot, spike or barrel. The pair is shared, and the unused drawing
+is lost when the crew chooses one.
+
 ## From the middle of a round on
 
 Not more than one at a time of each kind, and some stops of rest between two of the same. Each has a row under "Make something happen".

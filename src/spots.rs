@@ -14,7 +14,7 @@ use crate::{
     controls::{Button, Controls},
     effects::{Effects, Say, ring, spray},
     flare::{FEARED, Shunned},
-    ground::{Ground, Side},
+    ground::{Ground, Side, within_reach},
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos, by_place, visible_if},
     journey::Motion,
@@ -27,7 +27,7 @@ use crate::{
     run::{FloodedState, Journey, Loot, Run, SEATS, Toll},
     sky::daylight,
     sound::{By, Cue, CueAt, by},
-    stops::{AtStop, Stop},
+    stops::{AtStop, BossKind, BossRule, Stop},
     strangers::{Breed, Stranger},
     traces::breathe_out,
     train::{DOOR_Y, Kind, side_door},
@@ -65,10 +65,12 @@ fn sync_flood_collision(ground: &mut Ground, cells: &HashSet<IVec2>, level: u8) 
 fn sync_flooded(
     ground: &Ground,
     players: &mut Query<(&mut Player, &mut Pos)>,
+    strangers: &mut Query<(&mut Stranger, &mut Pos), Without<Player>>,
     water: &mut Query<&mut Visibility, With<FloodWater>>,
     cells: &HashSet<IVec2>,
     old_level: u8,
     level: u8,
+    is_docked: bool,
 ) {
     for mut visibility in &mut *water {
         *visibility = if level == 1 {
@@ -77,20 +79,43 @@ fn sync_flooded(
             Visibility::Hidden
         };
     }
-    if old_level != 0 || level != 1 {
+    if old_level != 0 || level != 1 || !is_docked {
         return;
     }
-    // Rising water must never leave a player standing in a closed tile. The first path step from
-    // the flooded tile is always a dry point toward the train door.
+    // Rising water must never leave anybody standing in a closed tile or in a dry pocket cut off
+    // from the train. Choose the nearest tile in the platform-connected dry area, rather than
+    // teleporting a boss to the train door from the far side of the station.
     let door = Vec2::new(4.7, DOOR_Y);
+    let safe = within_reach(door.floor().as_ivec2(), |cell| ground.is_open(cell, false));
+    let nearest_safe = |from: Vec2| {
+        safe.iter()
+            .map(|cell| cell.as_vec2() + 0.5)
+            .min_by(|a, b| {
+                a.distance_squared(from)
+                    .total_cmp(&b.distance_squared(from))
+            })
+            .unwrap_or(door)
+    };
     for (mut player, mut at) in &mut *players {
-        if player.aboard || !cells.contains(&at.tile.floor().as_ivec2()) {
+        if player.aboard {
             continue;
         }
-        if let Some(next) = ground.next_step(at.tile, door, false) {
-            at.tile = next;
+        let is_cut_off = cells.contains(&at.tile.floor().as_ivec2())
+            || !safe.contains(&at.tile.floor().as_ivec2());
+        if is_cut_off {
+            at.tile = nearest_safe(at.tile);
             player.on_ice = 0.0;
             player.dazed = player.dazed.max(0.35);
+        }
+    }
+    for (other, mut at) in &mut *strangers {
+        if other.aboard {
+            continue;
+        }
+        let is_cut_off = cells.contains(&at.tile.floor().as_ivec2())
+            || !safe.contains(&at.tile.floor().as_ivec2());
+        if is_cut_off {
+            at.tile = nearest_safe(at.tile);
         }
     }
 }
@@ -220,6 +245,7 @@ pub fn flood_cycle(
     mut ground: ResMut<Ground>,
     mut run: ResMut<Run>,
     mut players: Query<(&mut Player, &mut Pos)>,
+    mut strangers: Query<(&mut Stranger, &mut Pos), Without<Player>>,
     mut water: Query<&mut Visibility, With<FloodWater>>,
     mut say: MessageWriter<Say>,
 ) {
@@ -241,28 +267,36 @@ pub fn flood_cycle(
     sync_flooded(
         &ground,
         &mut players,
+        &mut strangers,
         &mut water,
         &cells,
         old_level,
         run.flooded.level,
+        run.is_docked(),
     );
     run.flooded.timer -= time.delta_secs();
     if run.flooded.timer > 0.0 {
         return;
     }
     run.flooded.timer = 12.0;
-    // Power keeps the station pumped out. Without it, the tide rises again.
+    // Power keeps the station pumped out for one cycle. The pumps then lose pressure and the tide
+    // returns, which makes the dry lane a timing decision instead of a permanent unlock.
     let old_level = run.flooded.level;
+    if run.flooded.powered && run.flooded.level == 0 {
+        run.flooded.powered = false;
+    }
     run.flooded.level = if run.flooded.powered { 0 } else { 1 };
     if run.flooded.level != old_level {
         sync_flood_collision(&mut ground, &cells, run.flooded.level);
         sync_flooded(
             &ground,
             &mut players,
+            &mut strangers,
             &mut water,
             &cells,
             old_level,
             run.flooded.level,
+            run.is_docked(),
         );
         say.write(Say::new(if run.flooded.level == 0 {
             "The water drops. A new platform appears."
@@ -294,9 +328,17 @@ const HOLE_CLOSES_AFTER: f32 = 18.0;
 const WATER_TAKES: f32 = 24.0;
 const SINKS: usize = 3;
 const BRUTE_STRAINS: f32 = 1.3;
+const BRUTE_DROWNS: f32 = 20.0;
 // The Breakwater brute should pay for standing on a broken floe, then keep fighting so the crew
 // can finish the encounter instead of winning from one environmental tick.
-const BRUTE_DROWNS: f32 = 8.0;
+const BREAKWATER_BOSS_DROWNS: f32 = 8.0;
+
+fn ice_break_damage(breed: Breed, aboard: bool, boss: Option<BossKind>) -> Option<f32> {
+    (!aboard && breed == Breed::Brute).then_some(match boss {
+        Some(BossKind::Breakwater) => BREAKWATER_BOSS_DROWNS,
+        _ => BRUTE_DROWNS,
+    })
+}
 
 /// What the ice feels of somebody, counted in things.
 fn load(bag: usize, on_ice: f32) -> f32 {
@@ -330,7 +372,10 @@ pub fn bear_weight(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
     mut players: Query<(&mut Player, &mut Pos), Without<Crack>>,
-    mut strangers: Query<(&mut Stranger, &Pos), (Without<Crack>, Without<Player>)>,
+    mut strangers: Query<
+        (&mut Stranger, &Pos, Option<&BossRule>),
+        (Without<Crack>, Without<Player>),
+    >,
     mut cracks: Query<(Entity, &mut Crack, &mut Sprite, &mut Anchor)>,
     // Of too long a stay, and of too heavy a bag.
     mut has_warned: Local<[[bool; 2]; SEATS]>,
@@ -362,7 +407,7 @@ pub fn bear_weight(
         player.on_ice += dt;
         press(cell, strain(run.me.bag.len(), player.on_ice));
     }
-    for (other, at) in &strangers {
+    for (other, at, _) in &strangers {
         if other.breed == Breed::Brute && !other.aboard {
             press(cell_of(at), BRUTE_STRAINS);
         }
@@ -432,9 +477,12 @@ pub fn bear_weight(
         spray(&mut commands, &art, at, Side::Snow.layer(), water, 34);
         ring(&mut commands, &art, at, Side::Snow.layer(), water, 1.6);
         cues.write(Cue::IceBreaks.at(at.tile));
-        for (mut other, there) in &mut strangers {
-            if cell_of(there) == *cell && !other.aboard {
-                other.hurt(BRUTE_DROWNS, Vec2::ZERO, true, None);
+        for (mut other, there, boss) in &mut strangers {
+            if cell_of(there) == *cell
+                && let Some(damage) =
+                    ice_break_damage(other.breed, other.aboard, boss.map(|rule| rule.kind))
+            {
+                other.hurt(damage, Vec2::ZERO, true, None);
             }
         }
     }
@@ -1094,6 +1142,20 @@ mod tests {
     }
 
     #[test]
+    fn a_brute_takes_the_lake_damage_but_the_breakwater_boss_takes_less() {
+        assert_eq!(
+            ice_break_damage(Breed::Brute, false, None),
+            Some(BRUTE_DROWNS)
+        );
+        assert_eq!(
+            ice_break_damage(Breed::Brute, false, Some(BossKind::Breakwater)),
+            Some(BREAKWATER_BOSS_DROWNS)
+        );
+        assert_eq!(ice_break_damage(Breed::Crawler, false, None), None);
+        assert_eq!(ice_break_damage(Breed::Brute, true, None), None);
+    }
+
+    #[test]
     fn flooded_station_power_keeps_the_lower_route_open() {
         let mut app = App::new();
         app.add_plugins(MinimalPlugins)
@@ -1142,6 +1204,20 @@ mod tests {
             ice.iter()
                 .all(|cell| !world.resource::<Ground>().outside_blocked.contains(cell))
         );
+
+        {
+            let mut run = app.world_mut().resource_mut::<Run>();
+            run.flooded.timer = 0.0;
+        }
+        app.update();
+        app.update();
+        let world = app.world();
+        assert_eq!(world.resource::<Run>().flooded.level, 1);
+        assert!(!world.resource::<Run>().flooded.powered);
+        assert!(
+            ice.iter()
+                .all(|cell| world.resource::<Ground>().outside_blocked.contains(cell))
+        );
     }
 
     #[test]
@@ -1168,6 +1244,7 @@ mod tests {
         ));
         {
             let mut run = app.world_mut().resource_mut::<Run>();
+            run.journey = Journey::Docked(Stop::Flooded);
             run.flooded.active = true;
             run.flooded.powered = false;
             run.flooded.level = 0;
