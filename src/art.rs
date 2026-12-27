@@ -2,6 +2,7 @@ pub mod arsenal;
 pub mod bodies;
 mod boiler;
 mod cars;
+mod city;
 pub mod creatures;
 mod district;
 pub mod figures;
@@ -38,6 +39,9 @@ use crate::{
     train::{BUILT, Compartment, FIXTURES, FOUND, FURNITURE, Kind},
     upgrades::{LEVELS, Upgrade},
     wardrobe::Skin,
+};
+pub use city::{
+    BUS_HALF, SKYSCRAPERS, STREET_HOUSES, TRAM_HALF, lit_storeys, size_of as skyscraper_size,
 };
 use creatures::{Creature, Guise};
 pub use district::{
@@ -133,6 +137,15 @@ pub enum Look {
         open: bool,
     },
     MissingBlock,
+    /// One of the towers of the city.
+    Skyscraper(u8),
+    /// Shops with flats on top of them.
+    StreetHouse(u8),
+    /// Bends over a road and is out.
+    StreetLamp,
+    TrafficLight,
+    Tram,
+    Bus,
     LitWindow,
     Digit(u8),
     CoolingTower,
@@ -408,6 +421,8 @@ pub enum Ruin {
     /// Rock behind timber.
     Gallery,
     Station,
+    /// Large panes with a sign over them, or what is left of both.
+    Shop,
 }
 
 /// Heights stay below 190, so a lower alpha is a hole in the picture.
@@ -647,6 +662,10 @@ fn all_models() -> Vec<(Look, Model)> {
             district::housing_block(true),
         ),
         (Look::MissingBlock, district::missing_block()),
+        (Look::StreetLamp, city::street_lamp()),
+        (Look::TrafficLight, city::traffic_light()),
+        (Look::Tram, city::tram()),
+        (Look::Bus, city::bus()),
         (Look::LitWindow, district::lit_window()),
         (Look::CoolingTower, district::cooling_tower()),
         (Look::Chimney, district::chimney()),
@@ -785,6 +804,9 @@ fn all_models() -> Vec<(Look, Model)> {
     for tiles in stops::GLASS_ROOFS.map(|(_, [first, last])| (last - first + 1) as u8) {
         models.push((Look::GlassRoof(tiles), halts::glass_roof(tiles)));
     }
+    models.extend((0..SKYSCRAPERS).map(|kind| (Look::Skyscraper(kind), city::skyscraper(kind))));
+    models
+        .extend((0..STREET_HOUSES).map(|kind| (Look::StreetHouse(kind), city::street_house(kind))));
     models.extend((0..TREES).map(|seed| (Look::Tree(seed), wilds::tree(seed))));
     for paint in 0..3 {
         for front in [false, true] {
@@ -1217,8 +1239,9 @@ fn trace_of(land: Land, x: f32, y: f32, level: f32) -> Option<u32> {
             let soot = (patch - 0.3) * 1.7 * share;
             (soot > 0.12).then(|| dirty(&SOOT, level - 0.1, soot + (grit - 0.5) * 0.25))
         }
+        Land::City => road(x, y, patch, grit, from_edge),
         // The wind has combed it.
-        Land::Waste | Land::City | Land::Ice | Land::Institute => {
+        Land::Waste | Land::Ice | Land::Institute => {
             let bend = patches(64.0, 64.0, 16, x, y) * 40.0;
             let ridge = ((x * 0.35 + y + bend) / 11.0).fract();
             let crest = match ridge {
@@ -1229,6 +1252,48 @@ fn trace_of(land: Land, x: f32, y: f32, level: f32) -> Option<u32> {
             (crest != 0.0 && patch > 0.36).then(|| tone(&SNOW, level + crest * share))
         }
     }
+}
+
+/// The street beside the line, as far as the snow has left it: kerbs, two rails and what is left of the
+/// paint. The snow covers all of it before the chunk ends across the street, and thinly along it.
+fn road(x: f32, y: f32, patch: f32, grit: f32, from_edge: f32) -> Option<u32> {
+    const KERBS: [f32; 2] = [134.0, 240.0];
+    let side = GROUND_CHUNK * 16.0;
+    let to_the_next = y.min(side - y);
+    // Where the next chunk begins the snow is thicker, because it may lie in another land.
+    let cover = patch + (1.0 - (to_the_next / 20.0).min(1.0)) * 0.45;
+    if !(KERBS[0]..KERBS[1]).contains(&x) || from_edge < 3.0 {
+        return None;
+    }
+    let from_kerb = (x - KERBS[0]).min(KERBS[1] - x);
+    if from_kerb < 4.0 {
+        let joint = y.rem_euclid(16.0) < 1.0;
+        return (cover < 0.72).then(|| tone(&STONE, if joint { 1.0 } else { 3.0 } + grit * 0.5));
+    }
+    // One goes over the rails with a plough for longer than over anything else.
+    let rail = [158.0, 182.0]
+        .iter()
+        .map(|at| (x - at).abs())
+        .fold(f32::MAX, f32::min);
+    if rail < 3.5 && cover < 0.86 {
+        return Some(match rail {
+            ..1.2 => tone(&PALE, 2.9 + grit * 0.5),
+            ..2.2 => tone(&RUST, 1.0 + grit),
+            _ => tone(&COAL, 1.0 + grit),
+        });
+    }
+    if cover > 0.6 {
+        return None;
+    }
+    let is_worn = noise((x / 3.0) as i32, (y / 3.0) as i32) > 0.72;
+    let is_lane = (208.0..211.0).contains(&x) && y.rem_euclid(32.0) < 18.0;
+    // Somebody was meant to cross here.
+    let is_crossing = (96.0..124.0).contains(&y) && (x - 192.0).rem_euclid(9.0) < 5.0 && x > 192.0;
+    if (is_lane || is_crossing) && !is_worn {
+        return Some(tone(&PALE, 2.2 + grit * 0.6));
+    }
+    let thin = ((cover - 0.42) * 4.0).max(0.0);
+    Some(dirty(&COAL, 2.5 + grit * 0.8, 1.0 - thin))
 }
 
 /// Open ground. Kind 1 has a sheet of ice in it, kind 2 an old turning place.

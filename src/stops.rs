@@ -15,7 +15,8 @@ use bevy::{
 
 use crate::{
     art::{
-        Art, BANKS, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, TREES, WallKind,
+        Art, BANKS, BUS_HALF, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, TRAM_HALF,
+        TREES, WallKind,
         palette::*,
         raster::{self, DIGITS, Model, Seen, Texture, plain, textured, tone},
     },
@@ -240,10 +241,16 @@ impl Stop {
             ),
             Stop::Boulevard => (
                 "Boulevard",
-                "Shops without lights. The towers keep the wind off.",
+                "Shops without lights. The doors in front are loud.",
             ),
-            Stop::TowerBlock => ("Tower block", "Forty floors. Only the lowest are open."),
-            Stop::Skyline => ("Skyline line", "The tallest tower still has power."),
+            Stop::TowerBlock => (
+                "Tower block",
+                "Forty floors. Somebody listens on the lowest.",
+            ),
+            Stop::Skyline => (
+                "Skyline line",
+                "The tallest tower still has light. Somebody is home.",
+            ),
             Stop::IceShelf => ("Ice shelf", "Nothing but ice as far as one sees."),
             Stop::Caravan => ("Lost caravan", "Sledges in a row. Nobody unloaded them."),
             Stop::Crevasse => (
@@ -287,9 +294,9 @@ impl Stop {
             ),
             Stop::Breakwater => (sidings::BREAKWATER, Ruin::Hull, Woods, 2.5, 0.2, [3, 2, 4]),
             Stop::Flooded => (sidings::FLOODED, Ruin::Station, Works, 2.5, 0.2, [3, 3, 3]),
-            Stop::Boulevard => (city::BOULEVARD, Ruin::Concrete, City, 2.0, 0.0, [2, 2, 3]),
-            Stop::TowerBlock => (city::TOWER_BLOCK, Ruin::Concrete, City, 2.0, 0.0, [2, 2, 4]),
-            Stop::Skyline => (city::SKYLINE, Ruin::Concrete, City, 2.5, 0.0, [2, 2, 4]),
+            Stop::Boulevard => (city::BOULEVARD, Ruin::Shop, City, 2.0, 0.0, [2, 2, 3]),
+            Stop::TowerBlock => (city::TOWER_BLOCK, Ruin::Shop, City, 2.0, 0.0, [2, 2, 4]),
+            Stop::Skyline => (city::SKYLINE, Ruin::Shop, City, 2.5, 0.0, [2, 2, 4]),
             Stop::IceShelf => (ice::ICE_SHELF, Ruin::Sheet, Ice, 2.5, 0.3, [2, 1, 2]),
             Stop::Caravan => (ice::CARAVAN, Ruin::Sheet, Ice, 2.0, 0.3, [2, 4, 2]),
             Stop::Crevasse => (ice::CREVASSE, Ruin::Sheet, Ice, 2.5, 0.3, [4, 2, 2]),
@@ -379,7 +386,12 @@ impl Stop {
     pub fn is_roofed(self) -> bool {
         matches!(
             self,
-            Stop::Station | Stop::Glasshouse | Stop::Pit | Stop::Observatory | Stop::Flooded
+            Stop::Station
+                | Stop::Glasshouse
+                | Stop::Pit
+                | Stop::Observatory
+                | Stop::Flooded
+                | Stop::TowerBlock
         )
     }
 }
@@ -395,6 +407,7 @@ impl Stop {
 // - ice   A bow of the ship
 // Z watchtower   r fire basket   X solid rock   M mine cart
 // g bed of plants   Q what only this stop has
+// j traffic light   t tram   U bus
 // f floodlight   x switch of the floodlights   G signal cabin
 
 const HALT: &str = "\
@@ -886,7 +899,7 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
             (Look::PerimeterWall, 31.0, -7.0),
             (Look::PerimeterWall, 31.0, 20.0),
         ],
-        Stop::Boulevard | Stop::TowerBlock | Stop::Skyline => city::BACKDROP,
+        Stop::Boulevard | Stop::TowerBlock | Stop::Skyline => city::backdrop(stop),
         Stop::IceShelf | Stop::Caravan | Stop::Crevasse => ice::BACKDROP,
         Stop::Laboratory | Stop::Array | Stop::Vault => institute::BACKDROP,
     };
@@ -1327,6 +1340,7 @@ impl Map {
             (Ruin::Concrete, at) if at % 5 != 0 => WallKind::Coils,
             (Ruin::Brick | Ruin::Sheet | Ruin::Log, at) if at % 3 == 1 => WallKind::Window,
             (Ruin::Coach, at) if at % 2 == 1 => WallKind::Window,
+            (Ruin::Shop, at) if at % 4 != 0 => WallKind::Window,
             _ => WallKind::Plain,
         };
         Some(Look::Wall {
@@ -1377,7 +1391,7 @@ pub fn roofs(stop: Stop) -> Option<Model> {
     let boards = match stop.ruin() {
         Ruin::Log => textured(DARK_WOOD, Texture::Planks(1, 5.0)),
         Ruin::Sheet => textured(HULL, Texture::Folds(3.0)).rusty(0.6),
-        Ruin::Brick | Ruin::Concrete => textured(PANEL, Texture::Plates(16.0, 16.0)),
+        Ruin::Brick | Ruin::Concrete | Ruin::Shop => textured(PANEL, Texture::Plates(16.0, 16.0)),
         Ruin::Coach | Ruin::Hull => textured(HULL, Texture::Plates(16.0, 24.0)).rusty(0.5),
         // Its own roof lies right on top. From inside one sees this one.
         Ruin::Station => textured(PANEL, Texture::Plates(16.0, 16.0)).rusty(0.3),
@@ -1552,8 +1566,7 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
                     }
                 }
                 Stop::Boulevard | Stop::TowerBlock | Stop::Skyline => {
-                    let seam = x.rem_euclid(32.0) < 1.0 || y.rem_euclid(16.0) < 1.0;
-                    tone(&STONE, if seam { 0.4 } else { level + 0.3 })
+                    city::floor(stop, x, y, level)
                 }
                 Stop::IceShelf | Stop::Caravan | Stop::Crevasse => tone(&ICE, level),
                 Stop::Laboratory | Stop::Array | Stop::Vault => {
@@ -1628,6 +1641,17 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
             let tread = y.rem_euclid(4.0) < 2.0;
             return Some(tone(&SOOT, if tread { 1.2 } else { 2.1 } + grit * 0.4));
         }
+        if stop.land() == Land::City {
+            // What stands on the road stands in the middle of it.
+            let is_road = |cell: IVec2| matches!(map.at(cell.x, cell.y), b',' | b't' | b'U' | b'@');
+            let here = IVec2::new(column, row);
+            let goes_along = is_road(here + IVec2::NEG_Y * 4) || is_road(here + IVec2::Y * 4);
+            if (is_road(here) || is_road(here + IVec2::X) && is_road(here + IVec2::NEG_X))
+                && let Some(road) = city::road(stop, x, y, goes_along, snow)
+            {
+                return Some(road);
+            }
+        }
         // Under the trees the snow is thin, and beside the works it is black near the line.
         let bare = match stop.land() {
             Land::Woods => trees
@@ -1649,7 +1673,7 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
         let step = raster::noise((x / 4.0) as i32, (y / 4.0) as i32);
         // Where they stand they have stood for a long time.
         let is_trodden = match map.at(column, row) {
-            b',' => step > 0.2,
+            b',' => step > 0.2 && stop.land() != Land::City,
             b'm' => stop == Stop::Camp && step > 0.45,
             _ => false,
         };
@@ -1849,6 +1873,8 @@ fn footprint(cell: IVec2, symbol: u8) -> Vec<IVec2> {
         b'C' => IVec2::new(1, 2),
         b'H' | b'Z' | b'A' => IVec2::ONE,
         b'M' => IVec2::X,
+        b't' => IVec2::new(1, 4),
+        b'U' => IVec2::new(1, 2),
         b'G' => IVec2::new(2, 1),
         _ => return vec![cell],
     };
@@ -1876,6 +1902,9 @@ fn half_of(symbol: u8) -> Option<Vec2> {
         b'C' => (20.0, 40.0),
         b'H' | b'Z' => (21.0, 21.0),
         b'G' => (36.0, 22.0),
+        b't' => TRAM_HALF.into(),
+        b'U' => BUS_HALF.into(),
+        b'j' => (3.0, 3.0),
         _ => return None,
     };
     Some(Vec2::new(x, y))
@@ -2109,6 +2138,9 @@ pub fn spawn_stop(
                 commands.entity(basket).insert(spots::brazier(is_first));
             }
             b'M' => stand(Look::MineCart),
+            b't' => stand(Look::Tram),
+            b'U' => stand(Look::Bus),
+            b'j' => stand(Look::TrafficLight),
             b'Z' => {
                 stand(Look::Watchtower);
                 tower = Some(tile);
@@ -2218,7 +2250,7 @@ pub fn spawn_stop(
             blocked.insert(part);
             if matches!(
                 symbol,
-                b'#' | b'J' | b'X' | b'I' | b'H' | b'W' | b'C' | b'G' | b'A'
+                b'#' | b'J' | b'X' | b'I' | b'H' | b'W' | b'C' | b'G' | b'A' | b't' | b'U'
             ) {
                 cover.insert(part);
             }
@@ -2557,6 +2589,7 @@ mod tests {
             Stop::Observatory,
             Stop::Breakwater,
             Stop::Flooded,
+            Stop::Skyline,
         ] {
             let map = Map::of(stop);
             let mut blocked = HashSet::default();

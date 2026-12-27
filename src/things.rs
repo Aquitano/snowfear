@@ -5,7 +5,7 @@ use bevy::prelude::*;
 use crate::{
     art::{
         BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, CONTAINER_HALF, Look, PORTAL_LEG, Part,
-        TUNNEL_HALF, TUNNEL_PIECE,
+        TUNNEL_HALF, TUNNEL_PIECE, lit_storeys, skyscraper_size,
     },
     iso::{Layer, Pos},
     view::Glow,
@@ -132,6 +132,27 @@ pub fn lit_window(block: Vec2, bay: i32, storey: i32) -> Thing {
         glow: Some(lonely_light(6.0)),
         ..Thing::on(block, Look::LitWindow, place)
     }
+}
+
+/// Seen from above, nothing of a tower that stands this far on the near side covers the train.
+const CLEAR_OF_THE_TRAIN: f32 = 5.7;
+
+/// A tower behind the houses on the far side.
+pub fn far_tower(kind: u8, y: f32) -> Thing {
+    let (half, _) = skyscraper_size(kind);
+    // The one window that shines is not above what one sees of it.
+    let light = lit_storeys(kind).find(|at| (24.0..100.0).contains(&at.z));
+    Thing {
+        glow: light.map(|at| lonely_light(at.z)),
+        ..Thing::new(Look::Skyscraper(kind), -7.4 - half.x, y)
+    }
+}
+
+/// A tower on the near side, so far in front that only its roof comes up from below.
+pub fn near_tower(kind: u8, y: f32) -> Thing {
+    let (half, height) = skyscraper_size(kind);
+    let x = CLEAR_OF_THE_TRAIN + (half.x + half.y) / 2.0 + height / 16.0;
+    Thing::new(Look::Skyscraper(kind), x, y)
 }
 
 /// A light far off that nobody tends.
