@@ -73,6 +73,8 @@ pub struct Player {
     pub is_resting: bool,
     /// Seconds until the next drop falls from a wound.
     pub drips_in: f32,
+    /// Seconds on the ice of a lake since they last stood on something else.
+    pub on_ice: f32,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -106,6 +108,7 @@ impl Default for Player {
             wakes: false,
             is_resting: false,
             drips_in: 0.0,
+            on_ice: 0.0,
         }
     }
 }
@@ -322,6 +325,9 @@ pub fn walk(
             left: DASH_SECONDS * farther,
         });
         player.rests = DASH_RESTS;
+        if !player.aboard {
+            run.make_sound(1.0);
+        }
         cues.write(by(Cue::Dashes));
         return;
     }

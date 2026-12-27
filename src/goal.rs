@@ -156,12 +156,12 @@ impl Wish {
 impl Run {
     /// What the ticket in the corner shows: what is laid out, or else the next car.
     pub fn ticket(&self) -> Option<Wish> {
-        self.goal.or(self.next_car().map(|_| Wish::Car))
+        self.me.goal.or(self.next_car().map(|_| Wish::Car))
     }
 
     /// The thing for the train that comes next, as long as nobody has drawn it.
     pub fn plan_to_draw(&self) -> Option<Kind> {
-        match self.goal {
+        match self.me.goal {
             Some(Wish::Build(kind)) => self.drawn(kind).is_none().then_some(kind),
             _ => None,
         }
@@ -175,15 +175,34 @@ impl Run {
             .map(|thing| thing.id)
     }
 
-    /// One goal less. What else is laid out takes its place.
-    pub fn reach_goal(&mut self, wish: Wish) {
-        if self.goal != Some(wish) {
+    /// From here on the corner shows this. What is for the train it shows to all who make nothing for
+    /// themselves.
+    pub fn want(&mut self, wish: Wish) {
+        self.me.goal = Some(wish);
+        if matches!(wish, Wish::Make(_)) {
             return;
         }
-        let jobs = self.jobs.iter().flatten().map(|job| Wish::Make(job.recipe));
+        self.for_each(|run| {
+            if !matches!(run.me.goal, Some(Wish::Make(_))) {
+                run.me.goal = Some(wish);
+            }
+        });
+    }
+
+    /// One goal less for whoever is on turn. What else is laid out takes its place.
+    pub fn reach_goal(&mut self, wish: Wish) {
+        if self.me.goal != Some(wish) {
+            return;
+        }
+        let jobs = self
+            .me
+            .jobs
+            .iter()
+            .flatten()
+            .map(|job| Wish::Make(job.recipe));
         let plans = self.belongings.iter().filter(|thing| !thing.is_built());
         let plans = plans.map(|thing| Wish::Build(thing.kind));
-        self.goal = jobs.chain(plans).find(|other| *other != wish);
+        self.me.goal = jobs.chain(plans).find(|other| *other != wish);
     }
 
     /// What can be made there, or put up by hand, what is new first.
@@ -198,7 +217,7 @@ impl Run {
         let makes = self
             .known
             .iter()
-            .filter(|recipe| page == Page::Station(recipe.bench()) && self.can_use(**recipe))
+            .filter(|recipe| page == Page::Station(recipe.bench()) && self.me.can_use(**recipe))
             .map(|recipe| Wish::Make(*recipe));
         let mut wishes: Vec<Wish> = makes.chain(builds).collect();
         wishes.sort_by_key(|wish| !self.is_new(*wish));
@@ -218,7 +237,7 @@ impl Run {
 
     /// Where somebody begins to read: what they have found, or what is laid out.
     pub fn first_entry(&self, page: Page) -> usize {
-        let goal = self.goal.map(Entry::Wish);
+        let goal = self.me.goal.map(Entry::Wish);
         let entries = self.entries(page);
         match entries.first() {
             Some(Entry::Found(_)) => 0,
@@ -231,13 +250,13 @@ impl Run {
 
     /// Whether it was not on the page yet when the player looked there last.
     pub fn is_new(&self, wish: Wish) -> bool {
-        !self.seen.contains(&wish)
+        !self.me.seen.contains(&wish)
     }
 
     pub fn see_wishes(&mut self, page: Page) {
         for wish in self.wishes(page) {
             if self.is_new(wish) {
-                self.seen.push(wish);
+                self.me.seen.push(wish);
             }
         }
     }
@@ -283,7 +302,7 @@ mod tests {
     #[test]
     fn a_goal_counts_what_is_carried_stored_and_paid() {
         let mut run = Run::new(1, Legacy::default());
-        let wish = run.goal.unwrap();
+        let wish = run.me.goal.unwrap();
         run.wood = 1;
         run.me.bag = vec![Loot::Wood, Loot::Coal, Loot::Scrap];
         let bench = run.settle(
@@ -317,12 +336,12 @@ mod tests {
         let mut run = Run::new(1, Legacy::default());
         run.lay_out(Recipe::Nailer);
         run.lay_out(Recipe::Drum);
-        assert_eq!(run.goal, Some(Wish::Make(Recipe::Drum)));
+        assert_eq!(run.me.goal, Some(Wish::Make(Recipe::Drum)));
         run.reach_goal(Wish::Make(Recipe::Drum));
-        assert_eq!(run.goal, Some(Wish::Make(Recipe::Nailer)));
-        run.jobs = [None; BENCHES.len()];
+        assert_eq!(run.me.goal, Some(Wish::Make(Recipe::Nailer)));
+        run.me.jobs = [None; BENCHES.len()];
         run.reach_goal(Wish::Make(Recipe::Nailer));
-        assert_eq!(run.goal, None);
+        assert_eq!(run.me.goal, None);
         assert_eq!(run.ticket(), Some(Wish::Car), "and then the next car");
     }
 

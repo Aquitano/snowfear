@@ -15,8 +15,10 @@ use crate::{
 };
 
 const CELL_WIDTHS: [f32; 3] = [32.0, 32.0, 40.0];
-/// Wide enough for what is said about a stop on one line, or three ways on would not fit.
-const WIDTH: f32 = 340.0;
+/// Four ways on have to fit on a screen of 1080 lines, which is only 216 pixels high here. So only the
+/// marked one says more, in two lines under all of them. The rows stay where they are for the mouse.
+const WIDTH: f32 = 352.0;
+const HINT_HEIGHT: f32 = 28.0;
 
 /// How rich a stop can be in something.
 const MOST_RICHES: u8 = 4;
@@ -63,7 +65,7 @@ pub enum Line {
     Note,
     Heading(usize),
     Label(usize),
-    Hint(usize),
+    Hint,
 }
 
 /// Pages are only there while one is open. Nodes cost time even when nobody sees them.
@@ -106,6 +108,16 @@ fn spawn_pages(commands: &mut Commands, font: &Font, map: Handle<Image>) {
             },
         ));
         spawn_table(page, font);
+        page.spawn((
+            Line::Hint,
+            lettering(font, "", 1.0, DIM),
+            Node {
+                width: px(WIDTH),
+                min_height: px(HINT_HEIGHT),
+                padding: UiRect::horizontal(px(3)),
+                ..default()
+            },
+        ));
         page.spawn(apart(8.0)).with_children(|hints| {
             hints.spawn(row(3.0)).with_children(|pick| {
                 cap(pick, font, LEFT);
@@ -146,17 +158,7 @@ fn spawn_table(page: &mut ChildSpawnerCommands, font: &Font) {
             table
                 .spawn((Pick(index), Plate::Row { lit: false }.node(), columns()))
                 .with_children(|row| {
-                    row.spawn(column(0.0)).with_children(|words| {
-                        words.spawn((Line::Label(index), lettering(font, "", 1.0, TEXT)));
-                        words.spawn((
-                            Line::Hint(index),
-                            lettering(font, "", 1.0, DIM),
-                            Node {
-                                max_width: px(210),
-                                ..default()
-                            },
-                        ));
-                    });
+                    row.spawn((Line::Label(index), lettering(font, "", 1.0, TEXT)));
                     row.spawn(space());
                     for column in 0..CELL_WIDTHS.len() {
                         row.spawn((Part::Column(column), cell(column)))
@@ -221,8 +223,8 @@ pub fn fill_pages(
                 kind.note(&run)
             }
             Line::Heading(column) => headings[column].into(),
-            Line::Hint(index) => rows
-                .get(index)
+            Line::Hint => rows
+                .get(menu.cursor)
                 .map_or(String::new(), |row| row.detail.clone()),
             Line::Label(index) => {
                 let Some(row) = rows.get(index) else { continue };

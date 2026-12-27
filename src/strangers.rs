@@ -25,7 +25,7 @@ use crate::{
     own::Own,
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
-    run::{Belonging, Journey, Run, Toll},
+    run::{Belonging, Journey, Run, SEATS, Toll},
     sound::{By, Cue, CueAt},
     spots::BEAM_CIRCLES,
     stops::AtStop,
@@ -225,12 +225,16 @@ pub struct Stranger {
     pub breed: Breed,
     pub aboard: bool,
     is_facility_guardian: bool,
+    is_boss: bool,
+    boss_resistance: f32,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
     health: f32,
     /// Whose blow or shot was the last one, if it was one of the players.
     pub struck_by: Option<usize>,
+    /// Everybody who has hit it so far. All of them have earned something when it falls.
+    pub fought_by: [bool; SEATS],
     mood: Mood,
     /// Tiles it has walked, less those it went backwards.
     stride: f32,
@@ -483,7 +487,7 @@ impl Stranger {
 
     /// Whether it could join those who go for the train. A line that waits only wakes by itself.
     pub fn can_be_called(&self) -> bool {
-        self.is_awake() && self.visit != Some(Visit::Comes)
+        !self.is_boss() && self.is_awake() && self.visit != Some(Visit::Comes)
     }
 
     pub fn come_in(&mut self) {
@@ -573,6 +577,20 @@ impl Stranger {
         self
     }
 
+    pub fn boss(mut self) -> Self {
+        self.is_boss = true;
+        self
+    }
+
+    pub fn is_boss(&self) -> bool {
+        self.is_boss
+    }
+
+    /// The share of all damage that gets through, 1 for all of it.
+    pub fn set_boss_resistance(&mut self, resistance: f32) {
+        self.boss_resistance = resistance.clamp(0.35, 1.0);
+    }
+
     pub fn is_facility_guardian(&self) -> bool {
         self.is_facility_guardian
     }
@@ -600,7 +618,10 @@ impl Stranger {
     pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool, by: Option<usize>) {
         let traits = self.breed.traits();
         self.struck_by = by;
-        self.health -= damage;
+        if let Some(who) = by {
+            self.fought_by[who] = true;
+        }
+        self.health -= damage * self.boss_resistance;
         if self.watches() {
             self.visit = Some(Visit::Comes);
         }
@@ -629,6 +650,7 @@ pub fn new_stranger(breed: Breed, aboard: bool) -> Stranger {
         aboard,
         facing: Vec2::Y,
         health: breed.traits().health,
+        boss_resistance: 1.0,
         mood: if aboard {
             Mood::Reeling(0.6)
         } else {
@@ -939,7 +961,7 @@ pub fn hunt(
         }
         if other.burns > 0.0 {
             other.burns -= dt;
-            other.health -= 2.6 * dt;
+            other.health -= 2.6 * dt * other.boss_resistance;
             if chance.0.f32() < dt * 14.0 {
                 let around = Vec2::from_angle(chance.0.f32() * 6.3) * 0.25;
                 let fire = Pos::at(pos.tile + around, pos.height + 10.0 + chance.0.f32() * 22.0);

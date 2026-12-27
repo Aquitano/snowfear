@@ -199,7 +199,7 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
     };
     let name = match socket {
         Socket::Thing(id) => run.belonging(id).map(|thing| thing.kind.make().name.into()),
-        Socket::Job(recipe) => Some(recipe.name().to_lowercase()),
+        Socket::Job(_, recipe) => Some(recipe.name().to_lowercase()),
         Socket::Radiator => Some("radiator".into()),
         Socket::Upgrade(upgrade, level) => Some(upgrade.name(level).into()),
     };
@@ -323,8 +323,10 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                 let job = target.kind.and_then(|bench| run.job(bench));
                 let label = match (job, target.kind) {
                     // With its last piece in, it only waits for the bang.
-                    (Some(job), _) => crate::goal::missing(run, Socket::Job(job.recipe))
-                        .map(|missing| format!("{} needs {missing}", job.recipe.name())),
+                    (Some(job), _) => {
+                        crate::goal::missing(run, Socket::Job(run.turn(), job.recipe))
+                            .map(|missing| format!("{} needs {missing}", job.recipe.name()))
+                    }
                     (_, kind) => kind.map(|kind| format!("Work at the {}", kind.make().name)),
                 };
                 label.map(|label| Prompt::press(key, label))
@@ -436,9 +438,10 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
         Action::Radiator(car) if car == run.cars_open => Socket::Radiator,
         Action::Upgrade(upgrade) => run.next_level(upgrade)?,
         Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => return None,
-        // Without a piece to put in, the key opens the page to choose something else.
+        // Without a piece to put in, the key opens the page to choose something else. It also does so
+        // where only somebody else is making something: nobody throws into the work of others.
         Action::Bench => {
-            let socket = Socket::Job(run.job(item?.kind)?.recipe);
+            let socket = Socket::Job(run.turn(), run.job(item?.kind)?.recipe);
             next_piece(run, Mouth::Socket(socket), default()).ok()?;
             socket
         }
@@ -771,7 +774,7 @@ pub fn use_target(
         Action::Press if run.use_up(Loot::Scrap) => {
             let more = if run.has(Perk::Fingers) { 2 } else { 0 };
             let made = ROUNDS_PER_SCRAP + more;
-            run.rounds += made;
+            run.me.rounds += made;
             cues.write(by(Cue::Stamps));
             effects.jolt(3.5);
             let brass = Color::srgb(1.0, 0.8, 0.35);

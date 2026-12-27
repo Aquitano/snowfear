@@ -59,7 +59,7 @@ proptest! {
         }
         run.take_gun(gun);
         run.me.held_mut(gun).unwrap().loaded = 0;
-        run.rounds = 12;
+        run.me.rounds = 12;
         run.me.loading = 0.5;
         run.me.assign(moving.map_or(Item::Bar, Item::Gun), slot);
         let same = run.me.item() == Some(Item::Gun(gun));
@@ -104,13 +104,21 @@ proptest! {
             // The station is an extra choice with its own rules.
             let stops: Vec<_> = run.forks.iter()
                 .map(|fork| fork.stop)
-                .filter(|stop| *stop != Stop::Station)
+                .filter(|stop| *stop != Stop::Station && !stop.is_siding())
                 .collect();
             prop_assert_eq!(stops.len(), 2);
             prop_assert_ne!(stops[0], stops[1]);
             prop_assert!(!stops.contains(&here));
             let new = stops.iter().filter(|stop| !seen.contains(stop)).count();
-            prop_assert_eq!(new, (Stop::ALL.len() - 1 - seen.len()).min(2));
+            prop_assert_eq!(new, (Stop::ROUTE.len() - 1 - seen.len()).min(2));
+            let can_change_rule = Stop::ROUTE.into_iter().any(|stop| {
+                stop != here && stop != Stop::Station
+                    && seen.contains(&stop) == seen.contains(&stops[1])
+                    && stop.rule() != stops[0].rule()
+            });
+            if can_change_rule {
+                prop_assert_ne!(stops[0].rule(), stops[1].rule());
+            }
             here = stops[choice];
         }
     }
@@ -246,11 +254,11 @@ fn finishing_one_plan_cannot_make_its_replacement_for_free() {
     let mut game = round(2);
     let bench = game.stand_at(Kind::Workbench);
     game.click(bench);
-    // The first player is still looking at the page when the second puts in the last piece.
+    // The first player is still looking at the page when the second puts the last piece into theirs.
     game.sit(1);
     let mut run = game.run();
     run.lay_out(Recipe::Edge);
-    let job = run.job_mut(Kind::Workbench).as_mut().unwrap();
+    let job = run.me.job_mut(Kind::Workbench).as_mut().unwrap();
     job.paid = job.recipe.cost();
     job.paid.wood -= 1;
     let bench = game.stand_at(Kind::Workbench);
@@ -319,4 +327,184 @@ fn two_coals_from_the_same_place_burn_the_same_on_both_computers() {
         game.run().fire.fuel
     };
     assert_eq!(after_landing([0, 1]), after_landing([1, 0]));
+}
+
+/// This one stands at a bench and throws in what it takes for this, from here on.
+fn begin_to_make(game: &mut Game, who: usize, recipe: Recipe) {
+    game.sit(who);
+    game.run().lay_out(recipe);
+    game.stand_at(recipe.bench());
+    game.keys().press(KeyCode::KeyE);
+}
+
+/// So that only the last piece is missing.
+fn nearly_pay(game: &mut Game, who: usize) {
+    game.sit(who);
+    let jobs = &mut game.run().me.jobs;
+    let job = jobs.iter_mut().flatten().next().unwrap();
+    job.paid = job.recipe.cost();
+    job.paid.scrap -= 1;
+}
+
+#[test]
+fn a_gun_is_only_for_whoever_makes_it_and_the_crew_pays_once() {
+    let gun = Recipe::Scattergun;
+    let mut game = round(2);
+    game.win_cars(3);
+    let cost = gun.cost();
+    let mut run = game.run();
+    (run.wood, run.scrap) = (cost.wood, cost.scrap + 3);
+    let rounds = run.people().map(|it| it.rounds).collect::<Vec<_>>();
+    // The other one stands at the same bench with the key down and has nothing laid out there.
+    game.sit(0);
+    game.stand_at(Kind::Stand);
+    game.keys().press(KeyCode::KeyE);
+    begin_to_make(&mut game, 1, gun);
+    game.wait(5.0);
+    let run = game.run();
+    let has = |who| run.person(who).unwrap().has_made(gun);
+    assert_eq!([0, 1].map(has), [false, true]);
+    let guns = &run.person(1).unwrap().guns;
+    assert_eq!(
+        guns.iter().filter(|it| it.gun == Gun::Scattergun).count(),
+        1
+    );
+    assert_eq!((run.wood, run.scrap), (0, 3));
+    assert_eq!(run.person(0).unwrap().rounds, rounds[0]);
+    assert!(run.person(1).unwrap().rounds > rounds[1]);
+}
+
+/// There is enough for one gun, and both of them throw it into their own.
+#[test]
+fn two_at_the_same_bench_never_pay_for_each_other() {
+    let gun = Recipe::Scattergun;
+    let mut game = round(2);
+    game.win_cars(3);
+    let cost = gun.cost();
+    (game.run().wood, game.run().scrap) = (cost.wood, cost.scrap);
+    (0..2).for_each(|who| begin_to_make(&mut game, who, gun));
+    game.wait(5.0);
+    let run = game.run();
+    assert_eq!((run.wood, run.scrap), (0, 0));
+    let paid = [0, 1].map(|who| run.person(who).unwrap().job(Kind::Stand).unwrap().paid);
+    assert_eq!(paid[0].wood + paid[1].wood, cost.wood);
+    assert_eq!(paid[0].scrap + paid[1].scrap, cost.scrap);
+    // One of them gives way, and the other one can finish.
+    game.sit(0);
+    game.keys().release(KeyCode::KeyE);
+    game.run().lay_out(Recipe::Drum);
+    game.wait(5.0);
+    let run = game.run();
+    let has = |who| run.person(who).unwrap().has_made(gun);
+    assert_eq!([0, 1].map(has), [false, true]);
+    assert_eq!((run.wood, run.scrap), (0, 0));
+}
+
+#[test]
+fn whoever_leaves_at_the_bench_leaves_the_pieces_and_no_gun() {
+    let gun = Recipe::Scattergun;
+    let cost = gun.cost();
+    let mut seen = [false; 2];
+    // The last piece flies, everything holds still, and the gun jumps into the hands.
+    for frames in [1, 6, 12, 15, 25, 38, 60] {
+        let mut game = round(2);
+        game.win_cars(3);
+        (game.run().wood, game.run().scrap) = (0, 1);
+        game.sit(0);
+        game.stand_at(Kind::Stand);
+        let before = game.run().me.rounds;
+        begin_to_make(&mut game, 1, gun);
+        nearly_pay(&mut game, 1);
+        (0..frames).for_each(|_| game.frame());
+        let had_it = game.run().person(1).unwrap().has_made(gun);
+        seen[usize::from(had_it)] = true;
+        game.sit(0);
+        crate::see_off(game.0.world_mut(), 1);
+        game.wait(1.0);
+        let run = game.run();
+        let left = if had_it {
+            (0, 0)
+        } else {
+            (cost.wood, cost.scrap)
+        };
+        assert_eq!((run.wood, run.scrap), left, "after {frames} frames");
+        assert!(!run.has_made(gun), "after {frames} frames");
+        assert_eq!(run.me.rounds, before);
+    }
+    assert_eq!(seen, [true; 2]);
+}
+
+#[test]
+fn two_boilers_at_once_cost_the_crew_only_one() {
+    let mut game = round(2);
+    game.win_cars(CARS);
+    (game.run().wood, game.run().scrap) = (0, 2);
+    for who in 0..2 {
+        begin_to_make(&mut game, who, Recipe::Stove);
+        nearly_pay(&mut game, who);
+    }
+    game.wait(2.0);
+    let run = game.run();
+    assert!(run.people().all(|it| it.has_made(Recipe::Stove)));
+    let cost = Recipe::Stove.cost();
+    assert_eq!((run.wood, run.scrap), (cost.wood, cost.scrap));
+}
+
+#[test]
+fn a_watchdog_only_takes_from_and_earns_for_whoever_placed_it() {
+    let mut game = round(2);
+    game.sit(1);
+    let mut run = game.run();
+    let cost = Kind::Watchdog.make().cost;
+    run.place(Kind::Watchdog, Place::new(0, 1), cost);
+    run.for_each(|run| (run.me.rounds, run.me.embers) = (50, 0));
+    run.me.rounds = 2;
+    let level = run.me.level;
+    // Both stand at its other end, so whoever comes stays in front of it.
+    for who in 0..2 {
+        game.sit(who);
+        game.put(Vec2::new(1.5, 9.0), FLOOR, true);
+    }
+    let left = |game: &mut Game| {
+        let run = game.run();
+        [0, 1].map(|who| run.person(who).map(|it| it.rounds))
+    };
+    let send = |game: &mut Game, health: f32| {
+        let mut other = new_stranger(Breed::Walker, true).stare(60.0);
+        other.set_health(health);
+        game.send(other, Vec2::new(1.5, 5.0), FLOOR);
+    };
+    send(&mut game, 0.5);
+    game.wait(2.0);
+    assert_eq!(left(&mut game), [Some(50), Some(1)]);
+    // The other one picks up what it has left.
+    game.sit(0);
+    game.put(Vec2::new(1.5, 5.5), FLOOR, true);
+    game.wait(1.5);
+    game.put(Vec2::new(1.5, 9.0), FLOOR, true);
+    let embers = [0, 1].map(|who| {
+        let run = game.run();
+        let person = run.person(who).unwrap();
+        (person.level > level, person.embers)
+    });
+    assert_eq!(embers[0], (false, 0), "it was not theirs");
+    assert!(embers[1] > (false, 0));
+    send(&mut game, 1000.0);
+    game.wait(2.0);
+    assert_eq!(
+        left(&mut game),
+        [Some(50), Some(0)],
+        "and then it is silent"
+    );
+    game.sit(1);
+    let dog = Kind::Watchdog;
+    game.run().place(dog, Place::new(0, 8), Cost::default());
+    game.sit(0);
+    crate::see_off(game.0.world_mut(), 1);
+    game.wait(1.0);
+    assert_eq!(left(&mut game), [Some(50), None]);
+    let run = game.run();
+    let dogs = run.belongings.iter().filter(|it| it.kind == dog);
+    let builders: Vec<_> = dogs.map(|it| it.builder).collect();
+    assert_eq!(builders, [Some(1), Some(0)], "only the plan is taken over");
 }

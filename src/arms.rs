@@ -22,6 +22,7 @@ use crate::{
     run::{Loot, Run, SEATS, Toll},
     salvage::{PANEL_WOOD, Panel},
     sound::{By, Cue, CueAt, by},
+    stops::{BossKind, BossRule},
     strangers::{BLACK_BLOOD, Stranger},
     train::{Kind, TRAIN_WIDTH},
 };
@@ -236,6 +237,8 @@ pub struct Bullet {
     is_theirs: bool,
     /// Which of the players has fired it.
     by: Option<usize>,
+    /// Who has earned what it kills. A watchdog shoots for whoever has placed it.
+    earner: Option<usize>,
     has_hit: Vec<Entity>,
 }
 
@@ -271,8 +274,6 @@ impl Bullet {
 const BULLET_SPEED: f32 = 34.0;
 const NAIL_SPEED: f32 = 9.5;
 const MUZZLE: f32 = 17.0;
-/// With so few rounds in the box of all somebody should say so.
-const LOW_BOX: u32 = 12;
 /// Tiles after which a bullet is drawn where it flies.
 const MEETS_AFTER: f32 = 3.0;
 
@@ -298,6 +299,7 @@ pub fn spawn_nail(
         is_hot: false,
         is_theirs: true,
         by: None,
+        earner: None,
         has_hit: Vec::new(),
     };
     let color = Color::srgb(3.0, 0.9, 0.5);
@@ -340,6 +342,9 @@ const SPLINTERS: Color = Color::srgb_u8(156, 106, 67);
 /// What flies out of a body, for whoever stands right before it.
 const RED_BLOOD: Color = Color::srgb(0.47, 0.05, 0.07);
 
+/// How much of `SOUND_LIMIT` a shot is, whoever fires it.
+const SHOT_SOUND: f32 = 2.0;
+
 pub const SWING_SECONDS: f32 = 0.38;
 const SWINGS_UNTIL: f32 = 0.2;
 const REACH: f32 = 1.75;
@@ -369,7 +374,7 @@ pub fn swing(
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &Pos, &Target)>,
-    mut strangers: Query<(&mut Stranger, &Pos)>,
+    mut strangers: Query<(&mut Stranger, &Pos, Option<&BossRule>)>,
     mut faces: Query<(&mut Face, &Pos)>,
     mut rich: Query<(Entity, &mut Rich, &Pos)>,
     (items, mut panels, mut met): (Query<&Standing>, Query<&mut Panel>, MessageWriter<Met>),
@@ -402,11 +407,14 @@ pub fn swing(
     let facing = player.facing;
     let foe_is_near = strangers
         .iter()
-        .any(|(other, at)| other.is_awake() && at.tile.distance(from) < 10.0);
+        .any(|(other, at, _)| other.is_awake() && at.tile.distance(from) < 10.0);
     player.busy = true;
     player.swing = SWING_SECONDS;
     cues.write(by(Cue::Swing));
     let side = ground.side(player.aboard);
+    if side != Side::Train {
+        run.make_sound(1.0);
+    }
     let mut slash = commands.spawn((
         crate::InRun,
         Particle {
@@ -428,7 +436,7 @@ pub fn swing(
     let hits = |at: Vec2| work == Some(at) || swing_reaches(from, facing, at);
     let mut has_hit = false;
     let mut wall_in_the_way = None;
-    for (mut other, at) in &mut strangers {
+    for (mut other, at, rule) in &mut strangers {
         let meets_at = other.nearest(at.tile, from);
         if other.aboard != player.aboard || !hits(meets_at) || !other.can_be_hurt() {
             continue;
@@ -441,6 +449,13 @@ pub fn swing(
         let is_open = other.is_open();
         let damage = run.blow() * if is_open { 2.0 } else { 1.0 };
         let push = (at.tile - from).normalize_or(facing) * if is_open { 9.0 } else { 5.0 };
+        if rule.is_some_and(|rule| rule.kind == BossKind::Foundry) {
+            other.set_boss_resistance(if run.visitors.sound < crate::visitors::SOUND_LIMIT * 0.5 {
+                1.0
+            } else {
+                0.55
+            });
+        }
         other.hurt(damage, push, is_open, Some(run.turn()));
         bleed_out(
             &mut commands,
@@ -642,16 +657,8 @@ pub fn shoot(
         run.me.loading -= dt;
         if run.me.loading <= 0.0 {
             run.me.loading = 0.0;
-            let takes = (held.holds() - held.loaded).min(run.rounds);
-            let before = run.rounds;
-            run.rounds -= takes;
-            let gets_low = before > LOW_BOX && run.rounds <= LOW_BOX;
-            if let Some(all) = run.all_of_you().filter(|_| gets_low) {
-                say.write(Say::new(match run.rounds {
-                    0 => format!("That was the last of the rounds for {all}."),
-                    left => format!("Only {left} rounds left for {all}."),
-                }));
-            }
+            let takes = (held.holds() - held.loaded).min(run.me.rounds);
+            run.me.rounds -= takes;
             if let Some(held) = run.me.held_mut(gun) {
                 held.loaded += takes;
             }
@@ -662,15 +669,12 @@ pub fn shoot(
     let wants_to_load = controls.of(Button::Reload).just && player.placing.is_none()
         || held.loaded == 0 && click.held && is_able;
     if wants_to_load && held.loaded < held.holds() && !menu.is_open() {
-        if run.rounds > 0 {
+        if run.me.rounds > 0 {
             run.me.loading = shape.loads * quick;
             cues.write(by(Cue::Loads));
         } else if click.just || controls.of(Button::Reload).just {
             cues.write(by(Cue::Clicks));
-            say.write(Say::new(match run.all_of_you() {
-                Some(all) => format!("No rounds left for {all}."),
-                None => "No rounds left.".into(),
-            }));
+            say.write(Say::new("No rounds left."));
         }
         return;
     }
@@ -679,6 +683,7 @@ pub fn shoot(
     }
     trigger.wait = shape.every * quick;
     trigger.shots += 1;
+    run.make_sound(SHOT_SOUND);
     if let Some(held) = run.me.held_mut(gun) {
         held.loaded -= 1;
     }
@@ -715,6 +720,7 @@ pub fn shoot(
                 is_hot: held.has(Part::Hot),
                 is_theirs: false,
                 by: Some(run.turn()),
+                earner: Some(run.turn()),
                 has_hit: Vec::new(),
             },
             if is_third {
@@ -800,7 +806,7 @@ pub fn fly_bullets(
     (mut cues_there, mut met): (MessageWriter<CueAt>, MessageWriter<Met>),
     mut players: Query<(&mut Player, &Pos), Without<Bullet>>,
     mut bullets: Query<(Entity, &mut Bullet, &mut Pos, &Born), Without<Stranger>>,
-    mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born)>,
+    mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born, Option<&BossRule>)>,
     mut faces: Query<(&mut Face, &Pos), (Without<Bullet>, Without<Stranger>)>,
     mut quiet: Local<f32>,
 ) {
@@ -854,7 +860,7 @@ pub fn fly_bullets(
                 }
             } else {
                 let in_order = strangers.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
-                for (who, mut other, there, _) in in_order {
+                for (who, mut other, there, _, rule) in in_order {
                     let is_close = there.tile.distance(bullet.at) < other.girth();
                     if !is_close || !other.can_be_hurt() || bullet.has_hit.contains(&who) {
                         continue;
@@ -867,7 +873,16 @@ pub fn fly_bullets(
                     let push = way * bullet.shove * force;
                     // A load of shot is one hit for the ear, and another one if it kills.
                     let is_heard = !other.is_struck_now();
-                    other.hurt(bullet.damage * force, push, false, bullet.by);
+                    if rule.is_some_and(|rule| rule.kind == BossKind::Foundry) {
+                        other.set_boss_resistance(
+                            if run.visitors.sound < crate::visitors::SOUND_LIMIT * 0.5 {
+                                1.0
+                            } else {
+                                0.55
+                            },
+                        );
+                    }
+                    other.hurt(bullet.damage * force, push, false, bullet.earner);
                     let cue = match other.health() <= 0.0 {
                         true => Some(Cue::Hit),
                         false => is_heard.then_some(Cue::Flesh),
@@ -962,21 +977,30 @@ pub fn keep_watch(
     mut say: MessageWriter<Say>,
     strangers: Query<(&Stranger, &Pos)>,
     mut wait: Local<f32>,
-    mut is_told: Local<bool>,
+    // By whose rounds are gone.
+    mut is_told: Local<[bool; SEATS]>,
 ) {
     *wait -= time.delta_secs();
-    *is_told &= run.rounds == 0;
-    let dogs: Vec<(Pos, Vec2)> = run
+    for (who, is_told) in is_told.iter_mut().enumerate() {
+        *is_told &= run.person(who).is_none_or(|it| it.rounds == 0);
+    }
+    let dogs: Vec<_> = run
         .belongings
         .iter()
         .filter(|thing| thing.kind == Kind::Watchdog && thing.is_built() && !thing.is_lifted)
-        .map(|thing| (thing.place.pos(thing.kind), thing.place.faces()))
+        .filter_map(|thing| {
+            let at = thing.place.pos(thing.kind);
+            Some((at, thing.place.faces(), thing.builder?))
+        })
         .collect();
     if *wait > 0.0 || dogs.is_empty() {
         return;
     }
     let mut has_shot = false;
-    for (dog, faces) in dogs {
+    for (dog, faces, builder) in dogs {
+        if run.person(builder).is_none() {
+            continue;
+        }
         let prey = strangers
             .iter()
             .filter(|(other, at)| {
@@ -992,16 +1016,15 @@ pub fn keep_watch(
                 away(a).total_cmp(&away(b)).then(by_place(a, b))
             });
         let Some((_, at)) = prey else { continue };
-        if run.rounds == 0 {
-            if !*is_told {
-                *is_told = true;
+        if !run.spend_a_round(builder) {
+            if !std::mem::replace(&mut is_told[builder], true) {
                 cues.write(Cue::Clicks.at(dog.tile));
                 say.write(Say::new("The watchdog has no rounds left."));
             }
             continue;
         }
         has_shot = true;
-        run.rounds -= 1;
+        run.make_sound(SHOT_SOUND);
         let way = (at.tile - dog.tile).normalize_or(Vec2::Y);
         let bullet = Bullet {
             at: dog.tile,
@@ -1016,6 +1039,7 @@ pub fn keep_watch(
             is_hot: false,
             is_theirs: false,
             by: None,
+            earner: Some(builder),
             has_hit: Vec::new(),
         };
         let color = Color::srgb(1.6, 3.0, 3.4);

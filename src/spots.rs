@@ -155,6 +155,8 @@ pub struct Crack {
 
 /// Ice carries somebody with so many things in the bag.
 const ICE_CARRIES: usize = 5;
+/// So many seconds on it weigh as much as one thing more.
+const ICE_TIRES_IN: f32 = 12.0;
 const CLOSES_AFTER: f32 = 26.0;
 const HOLE_CLOSES_AFTER: f32 = 18.0;
 /// What the water takes, out of the body and out of the bag.
@@ -163,16 +165,27 @@ const SINKS: usize = 3;
 const BRUTE_STRAINS: f32 = 1.3;
 const BRUTE_DROWNS: f32 = 20.0;
 
+/// What the ice feels of somebody, counted in things.
+fn load(bag: usize, on_ice: f32) -> f32 {
+    bag as f32 + on_ice / ICE_TIRES_IN
+}
+
+/// How near the ice is to giving way under somebody. From 1 on it cracks.
+pub fn ice_danger(bag: usize, on_ice: f32) -> f32 {
+    load(bag, on_ice) / (ICE_CARRIES + 1) as f32
+}
+
 /// How much of what a tile can bear somebody uses up in a second. A full bag gets over a tile once
 /// without a stop, and a bag that is a little too heavy a few times.
-fn strain(bag: usize) -> f32 {
-    match bag.saturating_sub(ICE_CARRIES) {
+fn strain(bag: usize, on_ice: f32) -> f32 {
+    match (load(bag, on_ice) as usize).saturating_sub(ICE_CARRIES) {
         0 => 0.0,
         over => 0.5 + 0.25 * over as f32,
     }
 }
 
-/// The ice of a lake cracks under a heavy bag, and under the heaviest of them too.
+/// The ice of a lake cracks under a heavy bag, under whoever stays on it for too long, and under the
+/// heaviest of them too.
 pub fn bear_weight(
     mut commands: Commands,
     time: Res<Time>,
@@ -186,11 +199,15 @@ pub fn bear_weight(
     mut players: Query<(&mut Player, &mut Pos), Without<Crack>>,
     mut strangers: Query<(&mut Stranger, &Pos), (Without<Crack>, Without<Player>)>,
     mut cracks: Query<(Entity, &mut Crack, &mut Sprite, &mut Anchor)>,
-    mut has_warned: Local<[bool; SEATS]>,
+    // Of too long a stay, and of too heavy a bag.
+    mut has_warned: Local<[[bool; 2]; SEATS]>,
 ) {
     let dt = time.delta_secs().min(0.05);
     if ground.ice.is_empty() || !run.is_docked() {
-        *has_warned = [false; SEATS];
+        *has_warned = [[false; 2]; SEATS];
+        for (mut player, _) in &mut players {
+            player.on_ice = 0.0;
+        }
         return;
     }
     let turn = run.turn();
@@ -202,11 +219,15 @@ pub fn bear_weight(
     };
     let mut people: Vec<_> = players.iter_mut().collect();
     people.sort_by_key(|(player, _)| player.who);
-    for (player, at) in &people {
+    for (player, at) in &mut people {
         run.turn_to(player.who);
-        if !player.aboard && run.me.fallen.is_none() {
-            press(cell_of(at), strain(run.me.bag.len()));
+        let cell = cell_of(at);
+        if player.aboard || run.me.fallen.is_some() || !ground.ice.contains(&cell) {
+            player.on_ice = 0.0;
+            continue;
         }
+        player.on_ice += dt;
+        press(cell, strain(run.me.bag.len(), player.on_ice));
     }
     for (other, at) in &strangers {
         if other.breed == Breed::Brute && !other.aboard {
@@ -304,6 +325,7 @@ pub fn bear_weight(
             at.tile = edge.unwrap_or(at.tile);
             player.dash = None;
             player.dazed = player.dazed.max(0.7);
+            player.on_ice = 0.0;
             run.lose(WATER_TAKES, Toll::Cold);
             let stays = run.me.bag.len().saturating_sub(SINKS);
             run.me.bag.truncate(stays);
@@ -311,13 +333,14 @@ pub fn bear_weight(
                 effects.jolt(9.0);
                 say.write(Say::new("Black water. A part of your load is gone."));
             }
-        } else if !has_warned[player.who]
-            && ground.ice.contains(&cell)
-            && strain(run.me.bag.len()) > 0.0
-        {
-            has_warned[player.who] = true;
-            if is_here {
-                say.write(Say::new("The ice cracks. Your bag is too heavy for it."));
+        } else if ground.ice.contains(&cell) && strain(run.me.bag.len(), player.on_ice) > 0.0 {
+            let is_heavy = run.me.bag.len() > ICE_CARRIES;
+            let warned = &mut has_warned[player.who][usize::from(is_heavy)];
+            if !std::mem::replace(warned, true) && is_here {
+                say.write(Say::new(match is_heavy {
+                    true => "The ice cracks. Your bag is too heavy for it.",
+                    false => "The ice cracks. You have been on it too long.",
+                }));
             }
         }
     }
@@ -846,5 +869,22 @@ pub fn swing_the_bell(
             commands.entity(entity).insert(Trembles(0.12));
             cues.write(Cue::Bell.at(at.tile));
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_ice_plate_is_full_exactly_when_the_ice_cracks() {
+        for bag in 0..=12 {
+            for on_ice in (0..100).map(|it| it as f32) {
+                let cracks = strain(bag, on_ice) > 0.0;
+                assert_eq!(cracks, ice_danger(bag, on_ice) >= 1.0, "{bag} {on_ice}");
+            }
+        }
+        // Whoever has just stepped onto it is borne by the bag alone.
+        assert_eq!([5, 6, 10].map(|bag| strain(bag, 0.0)), [0.0, 0.75, 1.75]);
     }
 }

@@ -42,6 +42,8 @@ const BY_A_HOT_FIRE: f32 = 0.75;
 /// Seconds that one blow against a truck or a jammed door brings them closer.
 const NOISE: f32 = 3.0;
 const MOST_AT_ONCE: usize = 12;
+pub const SOUND_LIMIT: f32 = 8.0;
+const SOUND_SETTLES: f32 = 0.8;
 /// From here on something as heavy as a brute may be among them.
 const BRUTES_FROM: u32 = 5;
 /// Tiles from the door at which they stand and look.
@@ -72,6 +74,8 @@ pub struct Visitors {
     has_arrived: bool,
     /// Blows that were heard far away since the last step.
     pub noise: u32,
+    /// Shots, blows and dashes the whole crew can hear in the Works.
+    pub sound: f32,
     was_loud: bool,
     waves: u32,
     next_wave: f32,
@@ -190,6 +194,14 @@ pub fn come(
         run.visitors.clock -= run.first_call() * (run.is_far_from_them() - 1.0);
     }
     let hurry = run.draws_visitors();
+    // Test the peak before it fades. Even one frame of decay loses a capped peak.
+    if run.sound_matters() && run.visitors.sound >= SOUND_LIMIT {
+        run.visitors.sound = 0.0;
+        run.call_visitors();
+        say.write(Say::new("The works heard that."));
+    } else {
+        run.visitors.sound = (run.visitors.sound - SOUND_SETTLES * time.delta_secs()).max(0.0);
+    }
     run.visitors.clock += time.delta_secs() * hurry + NOISE * noise as f32;
     let first_call = match is_dead_on_the_line {
         true => ON_THE_LINE,
@@ -267,7 +279,10 @@ pub fn come(
             let mut callers: Vec<_> = strangers
                 .iter_mut()
                 .filter(|(other, ..)| {
-                    !other.aboard && other.can_be_called() && !is_dead_on_the_line
+                    !other.aboard
+                        && !other.is_boss()
+                        && other.can_be_called()
+                        && !is_dead_on_the_line
                 })
                 .collect();
             callers.sort_by(|(_, a, one), (_, b, other)| {

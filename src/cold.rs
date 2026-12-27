@@ -10,12 +10,14 @@ use crate::{
     iso::Pos,
     journey::Motion,
     learn::{Perk, Recipe},
+    loot::{Rich, RichKind},
     player::Player,
     rider::chills,
     run::{Ending, Journey, Run, Toll},
     sky::daylight,
     sound::{By, Cue, by},
     spots, station,
+    stops::Land,
     train::{CARS, Compartment, car_at},
 };
 
@@ -119,6 +121,7 @@ pub fn feel_the_cold(
     mut banner: ResMut<Banner>,
     player: Single<(&Player, &Pos, &mut Exposure)>,
     fires: Query<(&Pos, &Warms)>,
+    trees: Query<(&Rich, &Pos)>,
 ) {
     let dt = time.delta_secs().min(0.05);
     if dt == 0.0 || run.ending.is_some() {
@@ -182,9 +185,17 @@ pub fn feel_the_cold(
         }
     } else {
         exposure.is_drained = false;
-        let is_sheltered =
-            ground.deck.is_none() && ground.indoors.contains(&pos.tile.floor().as_ivec2());
-        let is_stormy = motion.storm > 0.5;
+        let is_sheltered = ground.deck.is_none()
+            && (ground.indoors.contains(&pos.tile.floor().as_ivec2())
+                || ground.stop.is_some_and(|stop| {
+                    stop.land() == Land::Woods
+                        && trees.iter().any(|(tree, at)| {
+                            tree.kind == RichKind::Tree
+                                && tree.taken == 0.0
+                                && at.tile.distance(pos.tile) <= 2.5
+                        })
+                }));
+        let is_stormy = motion.storm > 0.5 || run.observatory_gust;
         let by_a_fire = fires
             .iter()
             .filter(|(fire, warms)| fire.tile.distance(pos.tile) < warms.reach)

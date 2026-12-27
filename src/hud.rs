@@ -44,8 +44,11 @@ use crate::{
     own::Own,
     rival::Phase,
     run::{Ending, Journey, Run, SLOTS, Screen, Toll},
+    spots::ice_danger,
+    stops::Stop,
     train::car_at,
     view::{WorldCamera, zoom},
+    visitors::SOUND_LIMIT,
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, SIGHT_SIZE, marker, sight};
@@ -135,6 +138,8 @@ pub enum Readout {
     Bag,
     /// Coal, wood and scrap in the train.
     Store(usize),
+    Sound,
+    Ice,
     Goal,
     /// What to do about it now that all pieces are there.
     Ready,
@@ -169,6 +174,8 @@ pub enum Panel {
     Level,
     Bag,
     Stores,
+    Sound,
+    Ice,
     Goal,
     Ready,
     Pieces(usize),
@@ -188,6 +195,8 @@ pub enum Panel {
 pub enum Bar {
     Boiler,
     Embers,
+    Sound,
+    Ice,
 }
 
 /// Jumps when the number in it goes up.
@@ -591,6 +600,8 @@ pub fn spawn_hud(
             spawn_top(hud, font, pieces, [strip, chase], |left| {
                 spawn_fire(left, font, hearth);
                 spawn_stores(left, font, stores);
+                spawn_sound(left, font);
+                spawn_ice(left, font);
                 spawn_bag(left, font, bag);
             });
             // High enough to leave what it speaks of in sight.
@@ -1029,6 +1040,65 @@ fn spawn_stores(left: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<Ima
         });
 }
 
+const SOUND_MARKS: [f32; 2] = [0.5, 0.75];
+
+fn sound(run: &Run) -> (f32, &'static str, Color) {
+    let share = run.visitors.sound / SOUND_LIMIT;
+    if share >= SOUND_MARKS[1] {
+        (share, "LOUD", REFUSED)
+    } else if share >= SOUND_MARKS[0] {
+        (share, "RISING", ACCENT)
+    } else {
+        (share, "QUIET", DIM)
+    }
+}
+
+fn spawn_sound(left: &mut ChildSpawnerCommands, font: &Font) {
+    left.spawn((
+        Panel::Sound,
+        Plate::Note.node(),
+        Node {
+            min_width: px(60),
+            padding: UiRect::axes(px(6), px(2)),
+            ..column(2.0)
+        },
+    ))
+    .with_children(|plate| {
+        plate.spawn((Readout::Sound, lettering(font, "", 1.0, DIM)));
+        gauge(plate, Bar::Sound, &SOUND_MARKS);
+    });
+}
+
+fn spawn_ice(left: &mut ChildSpawnerCommands, font: &Font) {
+    left.spawn((
+        Panel::Ice,
+        Plate::Note.node(),
+        Node {
+            min_width: px(60),
+            padding: UiRect::axes(px(6), px(2)),
+            ..column(2.0)
+        },
+    ))
+    .with_children(|plate| {
+        plate.spawn((Readout::Ice, lettering(font, "", 1.0, DIM)));
+        gauge(plate, Bar::Ice, &[THIN_ICE]);
+    });
+}
+
+/// From here on the ice gives way with the next thing in the bag, or soon.
+const THIN_ICE: f32 = 0.8;
+
+/// How near the ice is to giving way under the player at this computer, in a word and its colour too.
+/// It speaks of whatever they would carry onto it, so it can be read before the first step.
+fn ice(run: &Run, own: &Own) -> (f32, &'static str, Color) {
+    let danger = ice_danger(run.me.bag.len(), own.player.on_ice);
+    match danger {
+        1.0.. => (danger, "will not hold", REFUSED),
+        THIN_ICE.. => (danger, "barely holds", ACCENT),
+        _ => (danger, "holds", DIM),
+    }
+}
+
 /// Outside it takes the place of the stores.
 fn spawn_bag(left: &mut ChildSpawnerCommands, font: &Font, icon: Handle<Image>) {
     left.spawn((Panel::Bag, quiet_plate()))
@@ -1104,7 +1174,7 @@ pub fn show_panels(
     let dt = time.delta_secs();
     // What a round begins with is nothing new.
     let is_new_round = screen != Screen::Playing || opening.is_on();
-    let is_learnt = learnt.are_fresh([run.level, run.embers], is_new_round, dt);
+    let is_learnt = learnt.are_fresh([run.me.level, run.me.embers], is_new_round, dt);
     let is_stored = stored.are_fresh([run.coal, run.wood, run.scrap], is_new_round, dt);
     let is_reading = menu.is_open();
     // The title over the cards stands where the sign hangs.
@@ -1137,6 +1207,13 @@ pub fn show_panels(
             Panel::Stores => {
                 let matter = is_stored || is_coal_short(&run) || is_about_the_stores(&own);
                 own.player.aboard && !is_reading && matter
+            }
+            Panel::Sound => run.sound_matters() && !is_reading,
+            Panel::Ice => {
+                matches!(run.journey, Journey::Docked(Stop::Lake | Stop::Breakwater))
+                    && !own.player.aboard
+                    && run.me.fallen.is_none()
+                    && !is_reading
             }
             // Before the first stop nobody has seen wood or scrap.
             Panel::Goal => {
@@ -1311,6 +1388,7 @@ fn now(run: &Run, motion: &Motion) -> String {
 
 pub fn write_readouts(
     run: Res<Run>,
+    own: Res<Own>,
     motion: Res<Motion>,
     message: Res<Message>,
     banner: Res<Banner>,
@@ -1338,7 +1416,17 @@ pub fn write_readouts(
                 format!("{carried} of {room}{slows}")
             }
             Readout::Store(index) => [run.coal, run.wood, run.scrap][index].to_string(),
-            Readout::Level => format!("Level {}", run.level),
+            Readout::Sound => {
+                let (_, word, wanted) = sound(&run);
+                color.set_if_neq(TextColor(wanted));
+                format!("SOUND  {word}")
+            }
+            Readout::Ice => {
+                let (_, word, wanted) = ice(&run, &own);
+                color.set_if_neq(TextColor(wanted));
+                format!("ICE  {word}")
+            }
+            Readout::Level => format!("Level {}", run.me.level),
             Readout::Goal => run.ticket().map_or(String::new(), |wish| wish.name(&run)),
             Readout::Ready => run
                 .ticket()
@@ -1349,18 +1437,10 @@ pub fn write_readouts(
             }),
             Readout::Flares => run.me.flares.to_string(),
             Readout::Rounds => {
-                // Friends load out of one box, and this is where it shows that it gets emptier.
-                let whose = match run.players() {
-                    1 => "",
-                    _ => " shared",
-                };
-                let box_of_all = format!("{}{whose}", run.rounds);
+                let spare = run.me.rounds;
                 let (line, is_dry) = match run.me.gun() {
-                    Some(_) if run.me.loading > 0.0 => (format!("... / {box_of_all}"), true),
-                    Some(held) => {
-                        let line = format!("{} / {box_of_all}", held.loaded);
-                        (line, held.loaded == 0)
-                    }
+                    Some(_) if run.me.loading > 0.0 => (format!("... / {spare}"), true),
+                    Some(held) => (format!("{} / {spare}", held.loaded), held.loaded == 0),
                     None => (String::new(), false),
                 };
                 color.set_if_neq(TextColor(if is_dry { REFUSED } else { TEXT }));
@@ -1482,8 +1562,8 @@ fn last_words(ending: Ending, run: &Run) -> String {
         tally.kills,
         tally.cars_cut,
         tally.coal_burnt,
-        run.level,
-        run.legacy.best_level.max(run.level),
+        run.me.level,
+        run.legacy.best_level.max(run.top_level()),
     )
 }
 
@@ -1593,12 +1673,24 @@ impl Cap {
     }
 }
 
-pub fn fill_bars(run: Res<Run>, mut bars: Query<(&Bar, &mut Node, &mut BackgroundColor)>) {
+pub fn fill_bars(
+    run: Res<Run>,
+    own: Res<Own>,
+    mut bars: Query<(&Bar, &mut Node, &mut BackgroundColor)>,
+) {
     for (bar, mut node, mut color) in &mut bars {
         let (share, wanted) = match bar {
             Bar::Boiler if run.fire.pressure > TOO_HOT => (run.fire.pressure, REFUSED),
             Bar::Boiler => (run.fire.pressure, FIRE),
-            Bar::Embers => (run.embers as f32 / run.embers_needed() as f32, EMBERS),
+            Bar::Embers => (run.me.embers as f32 / run.embers_needed() as f32, EMBERS),
+            Bar::Sound => {
+                let (share, _, wanted) = sound(&run);
+                (share, wanted)
+            }
+            Bar::Ice => {
+                let (danger, _, wanted) = ice(&run, &own);
+                (danger, wanted)
+            }
         };
         let width = percent((share.min(1.0) * 100.0).round());
         if node.width != width {

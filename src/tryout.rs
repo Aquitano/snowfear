@@ -253,7 +253,7 @@ pub fn try_out(
             }
             Try::Supplies => {
                 (run.coal, run.wood, run.scrap) = (90, 90, 90);
-                run.rounds = run.rounds.max(200);
+                run.me.rounds = run.me.rounds.max(200);
                 run.take_flares(5);
                 run.fire = Fire::burning(run.most_fuel());
                 // The first coal would have done it.
@@ -281,7 +281,7 @@ pub fn try_out(
                         run.finish_recipe(recipe);
                     }
                 }
-                run.rounds = run.rounds.max(200);
+                run.me.rounds = run.me.rounds.max(200);
                 say.write(Say::new("You have everything. TAB shows it."));
             }
             Try::NextCar => {

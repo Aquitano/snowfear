@@ -1749,7 +1749,8 @@ fn a_fallen_friend_beside_the_bench_does_not_get_the_new_flares() {
     pair.put(1, bench + Vec2::X, FLOOR, true);
     pair.on_all(|world| {
         let_fall(world, 1);
-        world.resource_mut::<Run>().lay_out(Recipe::Flares);
+        let mut run = world.resource_mut::<Run>();
+        run.on_turn_of(0, |run| run.lay_out(Recipe::Flares));
     });
     let before = pair.run(0).me.flares;
     pair.work(0, bench, FLOOR, 1.0);

@@ -16,7 +16,7 @@ use crate::{
     party::Party,
     player::Player,
     rival::OnRival,
-    run::{Loot, Run, SEATS},
+    run::{Loot, Person, Run, SEATS},
     sound::{By, Cue, HIGHEST, Stuff, by, note},
     stops::AtStop,
     view::Glow,
@@ -178,16 +178,21 @@ pub fn loot_look(loot: Loot) -> Look {
     }
 }
 
+/// An ember that counts for this player, whoever picks it up. So nobody has to run for what is theirs,
+/// and nobody gets ahead with what the others do.
+#[derive(Component)]
+pub struct EarnedBy(pub usize);
+
 /// Lets something jump out of a place. `ground` says on which side of the wall it lies, without one it
 /// is in the train.
-pub fn drop_loot(
-    commands: &mut Commands,
+pub fn drop_loot<'a>(
+    commands: &'a mut Commands,
     art: &Art,
     chance: &mut Chance,
     loot: Loot,
     tile: Vec2,
     side: Option<Side>,
-) {
+) -> EntityCommands<'a> {
     let side = side.unwrap_or(Side::Train);
     let rng = &mut chance.0;
     let push = Vec2::from_angle(rng.f32() * std::f32::consts::TAU) * (0.8 + 1.7 * rng.f32());
@@ -226,8 +231,10 @@ pub fn drop_loot(
             Glow::new(color, radius, power).flickers(0.2).lifted(6.0),
         ));
     }
+    drop
 }
 
+/// Without somebody who has earned them they count for whoever picks them up.
 pub fn drop_embers(
     commands: &mut Commands,
     art: &Art,
@@ -235,9 +242,13 @@ pub fn drop_embers(
     count: usize,
     tile: Vec2,
     side: Side,
+    by: Option<usize>,
 ) {
     for _ in 0..count {
-        drop_loot(commands, art, chance, Loot::Ember, tile, Some(side));
+        let mut ember = drop_loot(commands, art, chance, Loot::Ember, tile, Some(side));
+        if let Some(who) = by {
+            ember.insert(EarnedBy(who));
+        }
     }
 }
 
@@ -297,6 +308,7 @@ pub fn strike(
         let is_open = thing.left <= 0.0;
         if matches!(thing.kind, RichKind::Wreck | RichKind::Door) {
             run.visitors.noise += 1;
+            run.make_sound(1.0);
         }
         let (_, cue, color, leaves) = thing.kind.facts();
         cues.write(By(cue, 1.0 + 0.12 * (3.0 - whole).max(0.0)));
@@ -392,7 +404,7 @@ pub fn gather(
     mut cues: MessageWriter<By>,
     party: Res<Party>,
     players: Query<(&Player, &Pos), Without<Drop>>,
-    mut drops: Query<(Entity, &mut Drop, &mut Pos, &Born)>,
+    mut drops: Query<(Entity, &mut Drop, &mut Pos, &Born, Option<&EarnedBy>)>,
     mut streaks: Local<[(u32, f32); SEATS]>,
     mut was_full: Local<[bool; SEATS]>,
 ) {
@@ -419,7 +431,14 @@ pub fn gather(
         run.me.fallen.is_none()
     });
     let in_order = drops.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
-    for (entity, mut drop, mut pos, _) in in_order {
+    for (entity, mut drop, mut pos, _, earned_by) in in_order {
+        // What some of them have already stays for the others.
+        let loot = drop.loot;
+        let is_wanted = |person: &Person| match loot {
+            Loot::Made(recipe) if !recipe.is_for_all() => person.can_use(recipe),
+            _ => true,
+        };
+        let is_for_some = run.people().any(is_wanted);
         drop.rests = (drop.rests - dt).max(0.0);
         drop.shine += dt;
         // A closer friend behind a wall or with a full bag must not block pickup.
@@ -432,7 +451,7 @@ pub fn gather(
                 }
                 run.turn_to(player.who);
                 let goes_in = drop.loot.goes_in_the_bag() && !player.aboard;
-                if goes_in && run.is_bag_full() {
+                if goes_in && run.is_bag_full() || is_for_some && !is_wanted(&run.me) {
                     return false;
                 }
                 let reach = PULLS_FROM
@@ -470,6 +489,7 @@ pub fn gather(
                 &mut effects,
                 &mut cues,
                 drop.loot,
+                earned_by.map(|it| it.0),
                 player.aboard,
                 pitch,
             );
@@ -509,39 +529,36 @@ fn take(
     effects: &mut Effects,
     cues: &mut MessageWriter<By>,
     loot: Loot,
+    earned_by: Option<usize>,
     aboard: bool,
     pitch: f32,
 ) {
     match loot {
         Loot::Coal | Loot::Wood | Loot::Scrap => {
+            cues.write(By(Cue::Bagged(Stuff::of(loot)), pitch));
             match run.stock(loot) {
                 Some(stock) if aboard => *stock += 1,
-                _ => run.me.bag.push(loot),
+                _ => {
+                    run.me.bag.push(loot);
+                    if run.earns_by_hauling() {
+                        learn_from_it(run, banner, effects, cues, pitch);
+                    }
+                }
             }
-            cues.write(By(Cue::Bagged(Stuff::of(loot)), pitch));
         }
         Loot::Ember => {
-            cues.write(By(Cue::EmberTaken, pitch));
-            if run.take_ember() {
-                cues.write(by(Cue::LevelUp));
-                effects.jolt(3.0);
-                banner.show(format!("Level {}", run.level), "You have learnt something.");
-            }
+            // Whoever has left does not need it any more, and it stays with who has picked it up.
+            let who = earned_by.unwrap_or(run.turn());
+            run.on_turn_of(who, |run| learn_from_it(run, banner, effects, cues, pitch));
         }
         Loot::Rounds => {
-            run.rounds += 8;
-            if let Some(all) = run.all_of_you().filter(|_| !run.knows_the_box) {
-                run.knows_the_box = true;
-                banner.show(
-                    "One box of rounds",
-                    format!("It is for {all}. Every reload takes out of it."),
-                );
-            }
+            run.me.rounds += 8;
             cues.write(By(Cue::Taken, 0.8));
         }
         Loot::Flare => {
             if run.me.flares == 0 {
                 banner.show("Flare", "F throws it. Nothing comes near its light.");
+                banner.is_only_for(run.turn());
             }
             run.take_flares(1);
             cues.write(By(Cue::Taken, 1.4));
@@ -561,6 +578,9 @@ fn take(
             effects.jolt(6.0);
             effects.freeze(4);
             banner.show(recipe.name(), recipe.about());
+            if !recipe.is_for_all() {
+                banner.is_only_for(run.turn());
+            }
         }
         Loot::Drawing(recipe) => {
             run.know(recipe);
@@ -571,6 +591,24 @@ fn take(
                 format!("A drawing. It is made at the {bench}."),
             );
         }
+    }
+}
+
+/// One ember more for whoever is on turn.
+fn learn_from_it(
+    run: &mut Run,
+    banner: &mut Banner,
+    effects: &mut Effects,
+    cues: &mut MessageWriter<By>,
+    pitch: f32,
+) {
+    cues.write(By(Cue::EmberTaken, pitch));
+    if run.take_ember() {
+        cues.write(by(Cue::LevelUp));
+        effects.jolt(3.0);
+        let title = format!("Level {}", run.me.level);
+        banner.show(title, "You have learnt something.");
+        banner.is_only_for(run.turn());
     }
 }
 

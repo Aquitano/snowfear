@@ -17,10 +17,10 @@ use crate::{
     iso::{Born, Pos, by_turn},
     lamps::{Shade, Soft},
     learn::Perk,
-    loot::{Chance, drop_loot},
+    loot::{Chance, EarnedBy, drop_loot},
     player::direction_index,
     rival::OnRival,
-    run::{Ending, Journey, Loot, Run},
+    run::{Ending, Journey, Loot, Run, SEATS},
     sound::{Cue, CueAt},
     stops::{AtStop, Stop},
     strangers::{BLACK_BLOOD, Breed, EMBERS, Stranger},
@@ -54,6 +54,7 @@ pub struct Falling {
     /// Came aboard with nothing in its pockets.
     is_poor: bool,
     killed_by: Option<usize>,
+    fought_by: [bool; SEATS],
     since: f32,
     seconds: f32,
     has_spilled: bool,
@@ -92,8 +93,19 @@ pub fn begin_to_fall(
     run.tally.kills += 1;
     if other.is_facility_guardian() && run.journey == Journey::Docked(Stop::Station) {
         // The facility's guardian leaves the best gun behind for the whole crew.
-        run.finish_recipe(crate::learn::Recipe::Organ);
+        run.for_each(|run| run.finish_recipe(crate::learn::Recipe::Organ));
         run.ending.get_or_insert(Ending::TookTheCore);
+    }
+    if other.is_boss() {
+        // Optional branch bosses pay the crew in shared scrap and give every surviving player a
+        // personal ember. The facility guardian keeps its separate ending reward above.
+        run.scrap += 3;
+        run.for_each(|run| {
+            if run.me.fallen.is_none() {
+                run.take_ember();
+                run.take_ember();
+            }
+        });
     }
     bleed_out(
         commands,
@@ -122,6 +134,7 @@ pub fn begin_to_fall(
             shove,
             is_poor: other.is_a_visitor(),
             killed_by: other.struck_by,
+            fought_by: other.fought_by,
             since: 0.0,
             seconds,
             has_spilled: false,
@@ -158,7 +171,7 @@ pub fn fall(
                 &mut chance,
                 (body.breed, *pos, body.side),
                 body.is_poor,
-                body.killed_by,
+                (body.killed_by, body.fought_by),
             );
         }
         if !body.has_landed && body.since >= lands_at {
@@ -188,7 +201,7 @@ fn spill(
     chance: &mut Chance,
     (breed, at, side): (Breed, Pos, Side),
     is_poor: bool,
-    by: Option<usize>,
+    (by, fought_by): (Option<usize>, [bool; SEATS]),
 ) {
     bleed_out(commands, art, at, side.layer(), 12);
     // More people kill more, but the train burns no more. So of three or four bodies only two have
@@ -201,8 +214,21 @@ fn spill(
         false if run.count_for(by, Perk::Butcher) > 0 => 2,
         false => 1,
     };
+    // The last blow gets the first ember, but not those of the ones who did the rest.
+    let helped = (0..SEATS).filter(|who| fought_by[*who] && Some(*who) != by);
+    let mut earners = by
+        .into_iter()
+        .chain(helped)
+        .collect::<Vec<_>>()
+        .into_iter()
+        .cycle();
     for loot in worth(breed, times, &mut chance.0) {
-        drop_loot(commands, art, chance, loot, at.tile, Some(side));
+        let mut drop = drop_loot(commands, art, chance, loot, at.tile, Some(side));
+        if loot == Loot::Ember
+            && let Some(who) = earners.next()
+        {
+            drop.insert(EarnedBy(who));
+        }
     }
     run.for_each(|run| {
         if run.has(Perk::Blood) && by.is_none_or(|who| who == run.turn()) {

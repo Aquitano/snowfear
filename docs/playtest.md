@@ -21,12 +21,12 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | --- | --- | --- | --- | --- |
 | Living car | - | - | - | Stove. Workbench: first gun, sharp bar, flares, rivets (1 scrap for 3 rounds) |
 | Infirmary | 5 | 8 wood, 6 scrap | Ember tin | Sickbed: closes a wound in 1.2 s and gives 18 warmth a second on top. Whoever is killed gets up on it with half of their warmth, once per stop. Somebody who falls outside loses the bag. The cold is not cheated that way |
-| Armoury | 8 | 10 wood, 10 scrap | Padded coat | Gun vice: scattergun, longarm, parts. Press: 1 scrap for 8 rounds |
-| Foundry | 11 | 14 wood, 22 scrap | Drawing of the better boiler | Forge: organ gun, watchdog, better boiler |
+| Armoury | 8 | 10 wood, 12 scrap | Padded coat | Gun vice: scattergun, longarm, parts. Press: 1 scrap for 8 rounds |
+| Foundry | 11 | 14 wood, 26 scrap | Drawing of the better boiler | Forge: organ gun, watchdog, better boiler |
 
 - Each cold car shows from its doorway what one gets there: its station under the ice, its prize under a lamp of its own colour, two crates with coal.
 - The cars are won one after the other, since the heat comes through the one before. One can walk into all of them from the beginning.
-- A radiator hangs five tiles behind the door and takes a piece every 0.4 s out of the stores. So the first one costs about 45 warmth in one go, the second one about 90 without the tin, and nobody fills the third one in one go without tin and coat.
+- A radiator hangs five tiles behind the door and takes a piece every 0.4 s out of the stores. So the first one costs about 45 warmth in one go, the second one about 96 without the tin, and nobody fills the third one in one go without tin and coat.
 - With the bang two thirds of the ice are left. The radiator warms whoever stands beside it at once, the car itself after about 13 s.
 - A car that is switched on costs 0.2 of the fire with its lamps, with the better boiler 0.1. With the pointer on its switch the board says that in pieces of coal for a ride: 0.5 at the normal notch, half of it with the better boiler. It thaws in 20 s and freezes in 40 s. A station stands still from the moment its car is switched off or the fire goes out, and until the last ice is gone. It says why.
 - Nothing can be put up in a cold car.
@@ -62,7 +62,7 @@ Whoever dies or wins drives the other train in the next round, with the same fac
 | Harm in a meeting | A simpler bot that cannot die loses 88 warmth to the crew in the first meeting and 354 in the second, with the padded coat on, and one machine in seven meetings. 48 rounds each. `cargo test how_hard -- --ignored --nocapture` prints it again |
 | Walls | No shot, blow or bite goes through the side, the ends and the walls between the cars, ruins or trucks. Open are the doors between the cars, the side door at a stop, and the sides of two cars beside each other. The other train has only a floor and chains, so nothing stops a shot there but its engine. Whoever of its crew cannot see you moves along or jumps over, only the driver stays |
 | Scattergun | All of its force up to 2 tiles, a fifth from 4 tiles on. Loading takes 1.9 s for two shots |
-| Watchdog | Sees 8 tiles, only in the half it faces. Dots on the floor show it while you place it, R turns it. Every shot is one of your rounds |
+| Watchdog | Sees 8 tiles, only in the half it faces. Dots on the floor show it while you place it, R turns it. Every shot is one of the rounds of whoever placed it, and in the Works it is as loud as one of yours |
 | Bag | 10 pieces. The plate beside the warmth says when they slow you down. The crate takes one every 0.12 s |
 | Prices | Scattergun 6 wood, 10 scrap. Longarm 8 and 12. Organ gun 8 and 26. Better boiler 6 and 18. Watchdog 4 and 16 |
 | Other train | Only heard on the third ride. It comes from the fourth ride on with a gun, from the fifth without. From its first horn to the moment it is alongside pass about 18 s. After a meeting it rests for 3 rides, after losing you for 2 |
@@ -129,7 +129,7 @@ The route table offers places nobody has been to in this round as long as there 
 | Stop | What it has | How one plays with it | Off the way |
 | --- | --- | --- | --- |
 | Signal box | Hardly any daylight. A switch in the relay room lights four floodlights for 42 s | Nobody goes into that light, but everybody has seen it and waits at its edge. The lamps go out one after the other, the furthest from the track first. After that the switch works again | A hut in the far corner, outside the light |
-| Frozen lake | A ship in the ice, open on the side of the lake and with a stuck door at the other end | The ice carries 5 things in the bag. With more it cracks, and a full bag gets over once without a stop. In the water one loses 24 warmth and 3 things. A hole freezes over in 18 s. The brute breaks in too. The path along the far shore always carries | A locker on the ice behind the hull |
+| Frozen lake | A ship in the ice, open on the side of the lake and with a stuck door at the other end | The ice carries 5 things in the bag. With more it cracks, and a full bag gets over once without a stop. Every 12 s on the ice weigh like one thing more, until one stands on something else. A plate under the fire shows how near that is. In the water one loses 24 warmth and 3 things. A hole freezes over in 18 s. The brute breaks in too. The path along the far shore always carries | A locker on the ice behind the hull |
 | Dead express | Two cars full of seats, and the luggage in front | Some of the passengers only sleep. Blows one after the other, a dash or a shot wake those who are near. They stir and breathe before that. The door of the luggage car can be broken from outside, which is loud | The guard's van, its door on the far side |
 | Bell village | A bell tower in the middle of three houses | Everybody at the stop goes to the bell and stays there for 20 s, unless somebody is right in front of them or hits them | A locker behind the long house |
 | Glasshouse | Two long houses of glass, with a whole roof | While the sun is up it is warm inside, up to 3 a second at noon, and the cold takes nothing. Everybody in there sleeps, as in the express. Whoever arrives after sunset finds a cold shed and all of them awake | The lemon tree under a glass bell, at the end of the far house |
@@ -184,6 +184,26 @@ From the fourth stop on the page of routes has a third way, once in a round, dra
 
 - Within the hall the core burns up to 8 a second out of the scale of the gauge, at most 70. No fire brings that back, only time: 1 in 7 seconds. The case burns 0.3 a second.
 - The locker in the laboratory has a counter. At home it ticks within 7 tiles of what has got aboard.
+
+## Hand-drawn branch lines
+
+After the crew has visited a regular stop in a land, the route page can add one fourth, sketched way
+with a guaranteed boss encounter and a visible reward. It is optional and never replaces the two fresh
+regular choices or the Nuclear facility.
+
+| Branch | Rule to test | Boss counterplay | Reward |
+| --- | --- | --- | --- |
+| Foundry line | Keep shots, blows and dashes quiet | Use the quiet approach to open the armoury | 3 shared scrap and 2 personal embers each |
+| Sawmill line | Move between tree cover and open glades | Draw the fast attacker through the trees | 3 shared scrap and 2 personal embers each |
+| Observatory line | Watch the gust warning and wait in a hut | Fight the shooter in the open while a gust blows | 3 shared scrap and 2 personal embers each |
+| Breakwater line | Carry lightly and step ashore to rest the ice | Lead the brute onto cracking ice | 3 shared scrap and 2 personal embers each |
+
+A boss takes full damage while its counterplay holds, and 55 % of it otherwise. The same goes for
+burning. What it wants is said once the train stands. At the Observatory a gust blows for 6 s out of
+every 20, the first one 4 s after arrival. In the open it costs as much warmth as a storm.
+
+The fourth row can be declined. Test that the branch map has a reachable boss arena, a reachable
+locker, and an outward route back to the train. Retreating keeps the ordinary route available.
 
 ## From the middle of a round on
 

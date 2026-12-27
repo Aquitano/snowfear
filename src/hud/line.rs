@@ -32,16 +32,17 @@ pub fn draw_line(
     menu: Res<Menu>,
     maps: Query<&ImageNode, With<LineMap>>,
     mut images: ResMut<Assets<Image>>,
-    mut drawn: Local<Option<(u32, usize, bool, AssetId<Image>)>>,
+    mut drawn: Local<Option<(u32, usize, usize, bool, AssetId<Image>)>>,
 ) {
     let Ok(node) = maps.single() else { return };
-    let has_a_third = run.forks.len() > 2;
-    let wanted = (run.trips, menu.cursor, has_a_third, node.image.id());
+    let ways = run.forks.len().min(4);
+    let has_a_pencil = run.forks.iter().any(|fork| fork.pencil);
+    let wanted = (run.trips, menu.cursor, ways, has_a_pencil, node.image.id());
     if *drawn == Some(wanted) {
         return;
     }
     *drawn = Some(wanted);
-    let picture = paint(run.trips as i32, menu.cursor as i32, has_a_third);
+    let picture = paint(run.trips as i32, menu.cursor as i32, ways, has_a_pencil);
     let _ = images.insert(node.image.id(), picture);
 }
 
@@ -51,7 +52,8 @@ fn rail(way: i32, x: i32) -> i32 {
     match way {
         0 => MIDDLE - aside,
         1 => MIDDLE + aside,
-        _ => MIDDLE,
+        2 => MIDDLE,
+        _ => MIDDLE + aside / 2,
     }
 }
 
@@ -76,7 +78,7 @@ fn warns(from_middle: IVec2) -> Option<(u32, u8)> {
     })
 }
 
-fn paint(trips: i32, chosen: i32, has_a_third: bool) -> Image {
+fn paint(trips: i32, chosen: i32, ways: usize, has_a_pencil: bool) -> Image {
     draw(SIZE, |pixel| {
         let from_train = pixel - IVec2::new(TRAIN, MIDDLE);
         if from_train.x.abs() <= 9 && from_train.y.abs() <= 3 {
@@ -115,16 +117,19 @@ fn paint(trips: i32, chosen: i32, has_a_third: bool) -> Image {
             return (0, 0);
         }
         // The chosen way is drawn over the other one.
-        let ways = if has_a_third { 3 } else { 2 };
+        let ways = ways.clamp(2, 4) as i32;
         let others = (0..ways).filter(|way| *way != chosen);
         for way in [chosen].into_iter().chain(others) {
-            let lit = if way == chosen {
+            let is_pencil = has_a_pencil && way == ways - 1;
+            let lit = if is_pencil {
+                tone(&EMBER, 2.8)
+            } else if way == chosen {
                 tone(&EMBER, 3.4)
             } else {
                 tone(&PALE, 1.6)
             };
             let end = IVec2::new(END, rail(way, PARTED_AT));
-            let is_drawn_in = way == 2;
+            let is_drawn_in = way == 2 || is_pencil;
             let mark = match is_drawn_in {
                 true => warns(pixel - end),
                 false => dot(end, lit),
