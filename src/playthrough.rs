@@ -51,6 +51,7 @@ use crate::{
 };
 
 mod city;
+mod ice;
 mod institute;
 #[cfg(feature = "measure")]
 mod measure;
