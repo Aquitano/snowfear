@@ -620,8 +620,9 @@ fn the_boss_of_a_branch_says_what_it_wants_at_the_stop_and_a_gust_opens_its_armo
         does(&mut boss);
         boss.health()
     };
+    let healthy = Stranger::most_health(Breed::Shooter) * 4.0;
     let hit = |game: &mut Game| {
-        let before = boss(game, &|it| it.set_health(20.0));
+        let before = boss(game, &|it| it.set_health(healthy));
         before - boss(game, &|it| it.hurt(1.0, Vec2::ZERO, false, None))
     };
     let is_armoured = |hit: f32| (hit - 0.55).abs() < 0.001;
@@ -637,7 +638,7 @@ fn the_boss_of_a_branch_says_what_it_wants_at_the_stop_and_a_gust_opens_its_armo
     assert!(is_armoured(hit(&mut game)), "it is calm");
     boss(&mut game, &|it| it.burns = 1.0);
     game.wait(0.5);
-    let burnt = 20.0 - 0.55 - boss(&mut game, &|_| {});
+    let burnt = healthy - 0.55 - boss(&mut game, &|_| {});
     assert!((0.6..0.8).contains(&burnt), "{burnt} through the armour");
     boss(&mut game, &|it| it.set_health(1.0));
     game.wait_until(0.1, |game| says(game, "is wounded."));
@@ -645,7 +646,7 @@ fn the_boss_of_a_branch_says_what_it_wants_at_the_stop_and_a_gust_opens_its_armo
         !says(&game, "Keep it there"),
         "it is not where it should be"
     );
-    boss(&mut game, &|it| it.set_health(20.0));
+    boss(&mut game, &|it| it.set_health(healthy));
 
     let calm = cold(&mut game);
     game.wait_until(5.0, |game| says(game, "The observatory wind rises"));
