@@ -308,7 +308,7 @@ pub fn strike(
         let way = (hit - from).normalize_or(Vec2::Y);
         met.write(Met {
             is_over: is_open,
-            ..Met::of_a_thing(Pos { tile: hit, ..*at }, way, color, run.turn())
+            ..Met::of_a_thing(Pos { tile: hit, ..*at }, way, color, Some(run.turn()))
         });
         let falls = if is_open {
             thing.yields.len()

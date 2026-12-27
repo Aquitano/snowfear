@@ -17,8 +17,6 @@ pub struct Shell {
     /// follow the first one.
     pub shares: Vec<[f32; 2]>,
     pub indices: Vec<u32>,
-    /// Lowest and highest corner in tiles, with y up.
-    pub bounds: (Vec3, Vec3),
     pub size: UVec2,
     /// Red, green, blue, and 0 where one sees through it or `GLOWS` where it is as bright as it is painted.
     pub pixels: Vec<u8>,
@@ -53,7 +51,6 @@ impl Shell {
             uvs: corners.map(|at| at.to_array()).into(),
             shares: vec![[0.0, sizes as f32 - 1.0]; 4],
             indices: vec![0, 2, 1, 0, 3, 2],
-            bounds: (places[0], places[2]),
             size,
             pixels,
             sizes,
@@ -181,7 +178,6 @@ fn paint_sides(model: &Model, sides: &[Side]) -> Shell {
     let mut shell = Shell {
         size,
         pixels: vec![0; (size.element_product() * 4) as usize],
-        bounds: (Vec3::MAX, Vec3::MIN),
         sizes: 1,
         ..default()
     };
@@ -203,10 +199,7 @@ fn paint_sides(model: &Model, sides: &[Side]) -> Shell {
                     part.signum()
                 }
             });
-            let place = upright(*corner + way * lifted);
-            shell.bounds.0 = shell.bounds.0.min(place);
-            shell.bounds.1 = shell.bounds.1.max(place);
-            shell.places.push(place.into());
+            shell.places.push(upright(*corner + way * lifted).into());
             let on_patch = Vec2::new(corner[a], corner[b]) / texel - patch.from;
             let uv = (patch.at.as_vec2() + on_patch) / size.as_vec2();
             shell.uvs.push(uv.into());
@@ -523,22 +516,17 @@ impl Shape {
         match *self {
             Shape::Cuboid { min, max, ref cuts } => carve(min, max, cuts),
             Shape::Ellipsoid { center, radii } => {
-                let rings = if radii.max_element() < 3.0 { 4 } else { 6 };
-                let profile: Vec<Vec2> = (0..=rings)
+                let count = if radii.max_element() < 3.0 { 4 } else { 6 };
+                // Its flat sides would lie inside it otherwise.
+                let grown = radii * 1.03;
+                let rings: Vec<Vec3> = (0..=count)
                     .map(|ring| {
-                        let turn = std::f32::consts::PI * ring as f32 / rings as f32;
-                        Vec2::new(-turn.cos(), turn.sin())
+                        let turn = std::f32::consts::PI * ring as f32 / count as f32;
+                        grown * Vec3::new(turn.sin(), turn.sin(), -turn.cos())
                     })
                     .collect();
                 let around = corners_around(radii.truncate().max_element());
-                let axes = [Vec3::X, Vec3::Y, Vec3::Z];
-                let mut sides = turn(Vec3::ZERO, axes, &profile, around);
-                // Its flat sides would lie inside it otherwise.
-                let grown = radii * 1.03;
-                for corner in sides.iter_mut().flatten() {
-                    *corner = center + *corner * grown;
-                }
-                sides
+                turn(center, UPRIGHT, &rings, around)
             }
             Shape::Cylinder {
                 base,
@@ -552,8 +540,8 @@ impl Shape {
                 side[(axis + 1) % 3] = 1.0;
                 let around = corners_around(radius);
                 let grown = radius * grows(around);
-                let profile = [Vec2::new(0.0, grown), Vec2::new(length, grown)];
-                turn(base, [side, along.cross(side), along], &profile, around)
+                let rings = [ring(grown, 0.0), ring(grown, length)];
+                turn(base, [side, along.cross(side), along], &rings, around)
             }
             Shape::Capsule { from, to, radius } => {
                 let bone = to - from;
@@ -561,23 +549,22 @@ impl Shape {
                 let side = along.any_orthonormal_vector();
                 let around = corners_around(radius);
                 let (length, grown) = (bone.length(), radius * grows(around));
-                let profile = [
-                    Vec2::new(-radius, 0.0),
-                    Vec2::new(-radius * 0.6, grown * 0.8),
-                    Vec2::new(0.0, grown),
-                    Vec2::new(length, grown),
-                    Vec2::new(length + radius * 0.6, grown * 0.8),
-                    Vec2::new(length + radius, 0.0),
-                ];
                 // Of a thin one nobody sees the round ends.
-                let profile = match radius < 1.4 {
+                let rings: &[Vec3] = match radius < 1.4 {
                     true => &[
-                        Vec2::new(-radius * 0.7, grown),
-                        Vec2::new(length + radius * 0.7, grown),
+                        ring(grown, -radius * 0.7),
+                        ring(grown, length + radius * 0.7),
                     ],
-                    false => &profile[..],
+                    false => &[
+                        ring(0.0, -radius),
+                        ring(grown * 0.8, -radius * 0.6),
+                        ring(grown, 0.0),
+                        ring(grown, length),
+                        ring(grown * 0.8, length + radius * 0.6),
+                        ring(0.0, length + radius),
+                    ],
                 };
-                turn(from, [side, along.cross(side), along], profile, around)
+                turn(from, [side, along.cross(side), along], rings, around)
             }
             Shape::Turned { base, ref rings } => {
                 let widest = rings
@@ -588,7 +575,7 @@ impl Shape {
                 let rings: Vec<Vec3> = (rings.iter())
                     .map(|ring| Vec3::new(ring.x * grown, ring.y * grown, ring.z))
                     .collect();
-                turned(base, &rings, around)
+                turn(base, UPRIGHT, &rings, around)
             }
         }
     }
@@ -610,29 +597,6 @@ fn ring_pair(rings: &[Vec3], height: f32) -> Option<(Vec3, Vec3)> {
         .map(|pair| (pair[0], pair[1]))
 }
 
-/// The sides between rings that need not be round, and a lid on each end.
-fn turned(base: Vec3, rings: &[Vec3], around: usize) -> Vec<Vec<Vec3>> {
-    let corner = |ring: Vec3, index: usize| {
-        let turn = std::f32::consts::TAU * (index as f32 + 0.5) / around as f32;
-        base + Vec3::new(ring.x * turn.cos(), ring.y * turn.sin(), ring.z)
-    };
-    let mut sides = Vec::new();
-    for [below, above] in rings.array_windows::<2>() {
-        sides.extend((0..around).map(|index| {
-            vec![
-                corner(*below, index),
-                corner(*below, index + 1),
-                corner(*above, index + 1),
-                corner(*above, index),
-            ]
-        }));
-    }
-    for ring in [rings[0], rings[rings.len() - 1]] {
-        sides.push((0..around).map(|index| corner(ring, index)).collect());
-    }
-    sides
-}
-
 /// Few enough that one sees the corners.
 fn corners_around(radius: f32) -> usize {
     match radius {
@@ -651,32 +615,38 @@ fn grows(around: usize) -> f32 {
     0.5 + 0.5 / half.cos()
 }
 
-/// Turns a line around an axis. Each point of the line has a place along the axis and a distance from it.
-fn turn(base: Vec3, axes: [Vec3; 3], line: &[Vec2], around: usize) -> Vec<Vec<Vec3>> {
+const UPRIGHT: [Vec3; 3] = [Vec3::X, Vec3::Y, Vec3::Z];
+
+/// A round one, so far along the axis.
+const fn ring(radius: f32, along: f32) -> Vec3 {
+    Vec3::new(radius, radius, along)
+}
+
+/// The sides between rings around the last of three axes, and a lid on each end. Each ring says how far it goes
+/// along the other two, and where on the axis it is.
+fn turn(base: Vec3, axes: [Vec3; 3], rings: &[Vec3], around: usize) -> Vec<Vec<Vec3>> {
     let [side, other, along] = axes;
-    let corner = |point: Vec2, index: usize| {
+    let corner = |ring: Vec3, index: usize| {
         let turn = std::f32::consts::TAU * (index as f32 + 0.5) / around as f32;
-        base + along * point.x + (side * turn.cos() + other * turn.sin()) * point.y
+        base + side * ring.x * turn.cos() + other * ring.y * turn.sin() + along * ring.z
     };
+    let is_open = |ring: Vec3| ring.x > 1e-4;
     let mut sides = Vec::new();
-    for pair in line.array_windows::<2>() {
-        let [from, to] = *pair;
+    for &[from, to] in rings.array_windows::<2>() {
         for index in 0..around {
             let mut corners = vec![corner(from, index)];
-            if from.y > 1e-4 {
+            if is_open(from) {
                 corners.push(corner(from, index + 1));
             }
-            if to.y > 1e-4 {
+            if is_open(to) {
                 corners.push(corner(to, index + 1));
             }
             corners.push(corner(to, index));
-            if corners.len() > 2 {
-                sides.push(corners);
-            }
+            sides.push(corners);
         }
     }
-    for end in [line[0], line[line.len() - 1]] {
-        if end.y > 1e-4 {
+    for end in [rings[0], rings[rings.len() - 1]] {
+        if is_open(end) {
             sides.push((0..around).map(|index| corner(end, index)).collect());
         }
     }

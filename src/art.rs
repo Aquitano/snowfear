@@ -1060,32 +1060,19 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         };
         footprints.insert(id, walls.footprint());
     }
-    for look in snowfields() {
-        if let Look::Snowfield(land, kind) = look {
-            add(look, paint_snow(Seen::Slanted, land, kind));
+    let flat = snowfields()
+        .chain([Look::Track, Look::Platform, Look::IceHole])
+        .chain(Stop::ALL.map(Look::StopGround))
+        .chain((0..3).map(Look::IceCrack))
+        .chain(crate::station::ROOF.map(Look::RoofPiece));
+    for look in flat {
+        if let Some(picture) = paint_flat(Seen::Slanted, look) {
+            add(look, picture);
         }
     }
-    add(Look::Track, paint_track(Seen::Slanted));
-    add(Look::Platform, stops::paint_platform(Seen::Slanted));
     for seed in 0..3 {
         add(Look::Puff(seed), puff(seed));
         add(Look::Gust(seed), gust(seed));
-    }
-    for stop in Stop::ALL {
-        add(Look::StopGround(stop), paint_ground(Seen::Slanted, stop));
-    }
-    for stage in 0..3 {
-        add(
-            Look::IceCrack(stage),
-            spots::ice_crack(Seen::Slanted, stage),
-        );
-    }
-    add(Look::IceHole, spots::ice_hole(Seen::Slanted));
-    for piece in crate::station::ROOF {
-        add(
-            Look::RoofPiece(piece),
-            crate::station::paint_roof(Seen::Slanted, piece),
-        );
     }
     add(Look::Dot, (raster::image(1, 1, vec![255; 4]), Vec2::ZERO));
     add(Look::Streak, streak());
@@ -1177,14 +1164,21 @@ fn dirty(ramp: &Ramp, level: f32, share: f32) -> u32 {
     mix(tone(&SNOW, level), tone(ramp, level), share)
 }
 
-/// One tile of open ground.
-fn paint_snow(seen: Seen, land: Land, kind: u8) -> (Image, Vec2) {
+/// Whatever lies flat and is painted without a model.
+fn paint_flat(seen: Seen, look: Look) -> Option<(Image, Vec2)> {
     let side = GROUND_CHUNK * 16.0;
-    ground(seen, side, side, |x, y| Some(snow(x, y, land, kind)))
-}
-
-fn paint_track(seen: Seen) -> (Image, Vec2) {
-    ground(seen, TRACK_WIDTH, GROUND_CHUNK * 16.0, track)
+    Some(match look {
+        Look::Snowfield(land, kind) => {
+            ground(seen, side, side, |x, y| Some(snow(x, y, land, kind)))
+        }
+        Look::Track => ground(seen, TRACK_WIDTH, side, track),
+        Look::Platform => stops::paint_platform(seen),
+        Look::StopGround(stop) => paint_ground(seen, stop),
+        Look::RoofPiece(piece) => crate::station::paint_roof(seen, piece),
+        Look::IceCrack(stage) => spots::ice_crack(seen, stage),
+        Look::IceHole => spots::ice_hole(seen),
+        _ => return None,
+    })
 }
 
 fn snowfields() -> impl Iterator<Item = Look> {

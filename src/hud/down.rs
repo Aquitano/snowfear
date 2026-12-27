@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use super::{
-    Font, REFUSED, SHADE, TEXT, column, enamel::Plate, lettering, padded, placed, put, show,
+    Fine, Font, REFUSED, SHADE, TEXT, column, enamel::Plate, lettering, padded, placed, put, show,
 };
 use crate::{
     menu::Menu,
@@ -34,7 +34,7 @@ pub fn spawn_down(commands: &mut Commands, font: &Font) {
         ..column(4.0)
     };
     commands
-        .spawn((Down::Page, placed(page)))
+        .spawn((Down::Page, Fine, placed(page)))
         .with_children(|page| {
             page.spawn((Down::Title, lettering(font, "", 3.0, REFUSED)));
             page.spawn((

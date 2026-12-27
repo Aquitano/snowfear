@@ -7,6 +7,7 @@ use crate::{
     controls::{Button, Controls},
     dread::{Dread, Face},
     effects::{Banner, Effects, Say},
+    eyes::Eyes,
     feed::{Done, Feeding},
     ground::Ground,
     haunt::{Haunt, Stolen},
@@ -531,9 +532,13 @@ pub fn finish(run: Res<Run>, mut left: Local<f32>, mut screen: ResMut<NextState<
     }
 }
 
+/// How high the sun and the moon stand through one's own eyes, and what is left there of their way up.
+const LOWEST: f32 = 0.2;
+const STILL_RISES: f32 = 0.27;
+
 pub fn set_mood(
     time: Res<Time>,
-    (screen, outlook): (Res<State<Screen>>, Res<Outlook>),
+    (screen, outlook, eyes): (Res<State<Screen>>, Res<Outlook>, Res<Eyes>),
     run: Res<Run>,
     motion: Res<Motion>,
     own: Res<Own>,
@@ -579,6 +584,10 @@ pub fn set_mood(
         flickers = if is_dark { 0.3 } else { 1.25 };
     }
     mood.sky = Sky::at(hour).clouded(motion.storm).dimmed(outside);
+    if *eyes == Eyes::Own {
+        // Somebody on the ground sees shadows from the side, where they look shorter than from above.
+        mood.sky.from.z = LOWEST + mood.sky.from.z * STILL_RISES;
+    }
     mood.indoors = Vec3::new(0.07, 0.08, 0.12).lerp(Vec3::new(0.10, 0.13, 0.19), daylight(hour))
         * outside
         * flickers;

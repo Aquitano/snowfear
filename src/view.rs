@@ -4,6 +4,7 @@
 use bevy::{
     asset::{AssetEventSystems, embedded_asset},
     camera::{CameraUpdateSystems, RenderTarget, visibility::RenderLayers},
+    image::ImageSampler,
     prelude::*,
     reflect::TypePath,
     render::render_resource::{AsBindGroup, ShaderType, TextureFormat},
@@ -25,12 +26,15 @@ use crate::{
     relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
     run::Run,
     sky::Sky,
+    snow::STORM,
     stops::Stop,
     train::CARS,
 };
 
 const SCREEN: RenderLayers = RenderLayers::layer(1);
 const LIGHT_TABLE: RenderLayers = RenderLayers::layer(2);
+const GLOW_PREFILTER_TABLE: RenderLayers = RenderLayers::layer(4);
+const GLOW_TABLE: RenderLayers = RenderLayers::layer(5);
 /// What only the camera in the head sees.
 pub const STAGE: RenderLayers = RenderLayers::layer(3);
 /// The canvas is about this high, so a person fills a bit under a fifth of the screen.
@@ -44,9 +48,13 @@ pub struct ViewPlugin;
 impl Plugin for ViewPlugin {
     fn build(&self, app: &mut App) {
         embedded_asset!(app, "light.wesl");
+        embedded_asset!(app, "glow_prefilter.wesl");
+        embedded_asset!(app, "glow.wesl");
         embedded_asset!(app, "enlarge.wesl");
         app.add_plugins((
             Material2dPlugin::<LightMaterial>::default(),
+            Material2dPlugin::<GlowPrefilterMaterial>::default(),
+            Material2dPlugin::<GlowMaterial>::default(),
             Material2dPlugin::<EnlargeMaterial>::default(),
         ))
         .add_systems(PreStartup, spawn_cameras)
@@ -210,6 +218,8 @@ struct Lighting {
     ahead: Vec4,
     aside: Vec4,
     above: Vec4,
+    /// How far the wind has gone along both axes, how hard it blows at the moment, and the storm.
+    wind: Vec4,
     /// The numbers of the lamps whose light can show: outside, under a roof, and those with a halo.
     shown: [Vec4; MAX_LAMPS],
     shown_count: Vec4,
@@ -241,11 +251,40 @@ impl Material2d for LightMaterial {
     }
 }
 
-/// Shows the lit canvas in the window.
+/// What shines in the lit canvas, averaged in four-by-four blocks.
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+struct GlowPrefilterMaterial {
+    #[texture(0, filterable = false)]
+    canvas: Handle<Image>,
+}
+
+impl Material2d for GlowPrefilterMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://snowfear/glow_prefilter.wesl".into()
+    }
+}
+
+/// What shines in the prefiltered canvas, washed out and much smaller.
+#[derive(Asset, TypePath, AsBindGroup, Clone)]
+struct GlowMaterial {
+    #[texture(0)]
+    canvas: Handle<Image>,
+}
+
+impl Material2d for GlowMaterial {
+    fn fragment_shader() -> ShaderRef {
+        "embedded://snowfear/glow.wesl".into()
+    }
+}
+
+/// Shows the lit canvas in the window, and the glow over it.
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
 struct EnlargeMaterial {
     #[texture(0)]
     canvas: Handle<Image>,
+    #[texture(1)]
+    #[sampler(2)]
+    glow: Handle<Image>,
 }
 
 impl Material2d for EnlargeMaterial {
@@ -264,6 +303,20 @@ struct LightCamera;
 #[derive(Component)]
 struct LightTable;
 
+#[derive(Component)]
+struct GlowPrefilterCamera;
+
+/// The quad on which the glow prefilter is drawn.
+#[derive(Component)]
+struct GlowPrefilterTable;
+
+#[derive(Component)]
+struct GlowCamera;
+
+/// The quad on which the glow is drawn.
+#[derive(Component)]
+struct GlowTable;
+
 /// The quad that shows the lit canvas in the window.
 #[derive(Component)]
 struct Canvas;
@@ -279,6 +332,21 @@ fn deep_canvas_image(size: UVec2) -> Image {
     Image::new_target_texture(size.x, size.y, TextureFormat::Rgba32Float, None)
 }
 
+/// Pixels of model space that the snow on the ground goes each second where nothing blows, and in the storm.
+const CALM_AND_STORM: [f32; 2] = [26.0, 150.0];
+
+/// Each pixel of it stands for a square with this side in the lit canvas.
+const GLOW_SCALE: u32 = 8;
+/// The prefilter averages this many pixels of the lit canvas into one pixel.
+const GLOW_PREFILTER_SCALE: u32 = 4;
+
+fn glow_image(size: UVec2) -> Image {
+    Image {
+        sampler: ImageSampler::linear(),
+        ..canvas_image(size)
+    }
+}
+
 fn spawn_cameras(
     mut commands: Commands,
     map: Res<ReliefMap>,
@@ -286,14 +354,18 @@ fn spawn_cameras(
     mut images: ResMut<Assets<Image>>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut light_materials: ResMut<Assets<LightMaterial>>,
+    mut glow_prefilter_materials: ResMut<Assets<GlowPrefilterMaterial>>,
+    mut glow_materials: ResMut<Assets<GlowMaterial>>,
     mut enlarge_materials: ResMut<Assets<EnlargeMaterial>>,
 ) {
     let size = UVec2::new(427, 240);
     let [canvas, lit] = [(); 2].map(|_| images.add(canvas_image(size)));
+    let glow_prefilter = images.add(glow_image(UVec2::splat(2)));
+    let glow = images.add(glow_image(UVec2::splat(2)));
     commands.spawn((
         Camera2d,
         Camera {
-            order: -2,
+            order: -4,
             clear_color: ClearColorConfig::Custom(Color::srgb_u8(60, 80, 100)),
             ..default()
         },
@@ -305,7 +377,7 @@ fn spawn_cameras(
     commands.spawn((
         Camera2d,
         Camera {
-            order: -3,
+            order: -5,
             is_active: false,
             clear_color: ClearColorConfig::Custom(Color::NONE),
             ..default()
@@ -323,13 +395,39 @@ fn spawn_cameras(
     commands.spawn((
         Camera2d,
         Camera {
-            order: -1,
+            order: -3,
             ..default()
         },
         RenderTarget::Image(lit.clone().into()),
         Msaa::Off,
         LightCamera,
         LIGHT_TABLE,
+    ));
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: -2,
+            is_active: false,
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        RenderTarget::Image(glow_prefilter.clone().into()),
+        Msaa::Off,
+        GlowPrefilterCamera,
+        GLOW_PREFILTER_TABLE,
+    ));
+    commands.spawn((
+        Camera2d,
+        Camera {
+            order: -1,
+            is_active: false,
+            clear_color: ClearColorConfig::Custom(Color::BLACK),
+            ..default()
+        },
+        RenderTarget::Image(glow.clone().into()),
+        Msaa::Off,
+        GlowCamera,
+        GLOW_TABLE,
     ));
     commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera, SCREEN));
     let quad = meshes.add(Rectangle::new(1.0, 1.0));
@@ -348,9 +446,25 @@ fn spawn_cameras(
         LIGHT_TABLE,
     ));
     commands.spawn((
+        GlowPrefilterTable,
+        Mesh2d(quad.clone()),
+        MeshMaterial2d(glow_prefilter_materials.add(GlowPrefilterMaterial {
+            canvas: lit.clone(),
+        })),
+        GLOW_PREFILTER_TABLE,
+    ));
+    commands.spawn((
+        GlowTable,
+        Mesh2d(quad.clone()),
+        MeshMaterial2d(glow_materials.add(GlowMaterial {
+            canvas: lit.clone(),
+        })),
+        GLOW_TABLE,
+    ));
+    commands.spawn((
         Canvas,
         Mesh2d(quad),
-        MeshMaterial2d(enlarge_materials.add(EnlargeMaterial { canvas: lit })),
+        MeshMaterial2d(enlarge_materials.add(EnlargeMaterial { canvas: lit, glow })),
         SCREEN,
     ));
 }
@@ -413,16 +527,63 @@ fn fit_canvas(
     >,
     mut light_camera: Single<
         (&mut RenderTarget, &mut Projection),
-        (With<LightCamera>, Without<WorldCamera>, Without<EyeCamera>),
+        (
+            With<LightCamera>,
+            Without<WorldCamera>,
+            Without<EyeCamera>,
+            Without<GlowPrefilterCamera>,
+            Without<GlowCamera>,
+        ),
     >,
-    table: Single<(&mut Transform, &MeshMaterial2d<LightMaterial>), With<LightTable>>,
-    canvas: Single<
-        (&mut Transform, &MeshMaterial2d<EnlargeMaterial>),
-        (With<Canvas>, Without<LightTable>),
+    mut glow_prefilter_camera: Single<
+        (&mut RenderTarget, &mut Projection, &mut Camera),
+        (
+            With<GlowPrefilterCamera>,
+            Without<WorldCamera>,
+            Without<EyeCamera>,
+            Without<GlowCamera>,
+        ),
     >,
+    mut glow_camera: Single<
+        (&mut RenderTarget, &mut Projection, &mut Camera),
+        (With<GlowCamera>, Without<WorldCamera>, Without<EyeCamera>),
+    >,
+    (table, glow_prefilter_table, glow_table, canvas): (
+        Single<(&mut Transform, &MeshMaterial2d<LightMaterial>), With<LightTable>>,
+        Single<
+            (&mut Transform, &MeshMaterial2d<GlowPrefilterMaterial>),
+            (With<GlowPrefilterTable>, Without<LightTable>),
+        >,
+        Single<
+            (&mut Transform, &MeshMaterial2d<GlowMaterial>),
+            (
+                With<GlowTable>,
+                Without<LightTable>,
+                Without<GlowPrefilterTable>,
+            ),
+        >,
+        Single<
+            (&mut Transform, &MeshMaterial2d<EnlargeMaterial>),
+            (
+                With<Canvas>,
+                Without<LightTable>,
+                Without<GlowPrefilterTable>,
+                Without<GlowTable>,
+            ),
+        >,
+    ),
     mut images: ResMut<Assets<Image>>,
-    mut light_materials: ResMut<Assets<LightMaterial>>,
-    mut enlarge_materials: ResMut<Assets<EnlargeMaterial>>,
+    (
+        mut light_materials,
+        mut glow_prefilter_materials,
+        mut glow_materials,
+        mut enlarge_materials,
+    ): (
+        ResMut<Assets<LightMaterial>>,
+        ResMut<Assets<GlowPrefilterMaterial>>,
+        ResMut<Assets<GlowMaterial>>,
+        ResMut<Assets<EnlargeMaterial>>,
+    ),
     (mut fitted, mut deep_fitted): (Local<(UVec2, f32, Eyes)>, Local<UVec2>),
 ) {
     let physical = window.physical_size();
@@ -467,9 +628,39 @@ fn fit_canvas(
         material.lighting.canvas.y = size.y as f32;
     }
     transform.scale = lit_size.as_vec2().extend(1.0);
+    // From above the lamps have their halos, and nothing is as bright as to need more.
+    let (target, lens, camera) = &mut *glow_prefilter_camera;
+    camera.is_active = is_deep;
+    let prefilter_size = match is_deep {
+        true => lit_size.map(|side| side.div_ceil(GLOW_PREFILTER_SCALE)),
+        false => UVec2::splat(2),
+    };
+    let glow_prefilter = images.add(glow_image(prefilter_size));
+    **target = RenderTarget::Image(glow_prefilter.clone().into());
+    lens.set_changed();
+    let (mut transform, material) = glow_prefilter_table.into_inner();
+    if let Some(mut material) = glow_prefilter_materials.get_mut(&material.0) {
+        material.canvas = lit.clone();
+    }
+    transform.scale = prefilter_size.as_vec2().extend(1.0);
+    let (target, lens, camera) = &mut *glow_camera;
+    camera.is_active = is_deep;
+    let glow_size = match is_deep {
+        true => lit_size.map(|side| side.div_ceil(GLOW_SCALE)),
+        false => UVec2::splat(2),
+    };
+    let glow = images.add(glow_image(glow_size));
+    **target = RenderTarget::Image(glow.clone().into());
+    lens.set_changed();
+    let (mut transform, material) = glow_table.into_inner();
+    if let Some(mut material) = glow_materials.get_mut(&material.0) {
+        material.canvas = glow_prefilter;
+    }
+    transform.scale = glow_size.as_vec2().extend(1.0);
     let (mut transform, material) = canvas.into_inner();
     if let Some(mut material) = enlarge_materials.get_mut(&material.0) {
         material.canvas = lit;
+        material.glow = glow;
     }
     let pixel = zoom / window.scale_factor();
     transform.scale = (lit_size.as_vec2() * pixel).extend(1.0);
@@ -522,7 +713,7 @@ fn shine(
     camera: Single<&Transform, With<WorldCamera>>,
     deep_camera: Single<(&Transform, &Projection), (With<EyeCamera>, Without<WorldCamera>)>,
     mut materials: ResMut<Assets<LightMaterial>>,
-    mut used_to_the_dark: Local<f32>,
+    (mut used_to_the_dark, mut weather_open, mut drift): (Local<f32>, Local<f32>, Local<Vec2>),
 ) {
     /// Seconds until one sees in a house what there is.
     const GETS_USED: f32 = 0.7;
@@ -535,6 +726,13 @@ fn shine(
     let step = time.delta_secs() / GETS_USED;
     let wanted = if is_dim { 1.0 } else { 0.0 };
     *used_to_the_dark += (wanted - *used_to_the_dark).clamp(-step, step);
+    let weather_wanted = if ground.indoors.contains(&own.tile.floor().as_ivec2()) {
+        0.0
+    } else {
+        1.0
+    };
+    let weather_step = time.delta_secs() / 0.4;
+    *weather_open += (weather_wanted - *weather_open).clamp(-weather_step, weather_step);
     let Some((_, material)) = materials.iter_mut().next() else {
         return;
     };
@@ -547,6 +745,8 @@ fn shine(
     lighting.indoors = mood.indoors.extend(mood.revival);
     lighting.beam = beam.extend(0.0);
     lighting.beam_from = (from / from.truncate().length()).extend(0.0);
+    // Weather eases out while the player's tile is under a roof.
+    lighting.beam_from.w = *weather_open;
     lighting.map = map.corner.as_vec2().extend(MAP_SIDE as f32).extend(0.0);
     // Ahead is the upper edge, whichever way the head is turned.
     let blow = match *eyes {
@@ -579,6 +779,13 @@ fn shine(
         lighting.aside = (turned(*place.right()) * half * lens.aspect_ratio).extend(ends.y);
         lighting.above = (turned(*place.up()) * half).extend((fill.y * 3.0).min(1.0));
     }
+    // The land goes by the other way.
+    let blows =
+        unproject(STORM, 0.0).normalize() * CALM_AND_STORM[0].lerp(CALM_AND_STORM[1], motion.storm);
+    *drift += (blows + Vec2::Y * motion.speed * 16.0) * time.delta_secs();
+    // Two waves that seldom meet, so that nobody hears the beat in it.
+    let gust = [0.31_f32, 0.83].map(|pace| (time.elapsed_secs() * pace).sin() * 0.5 + 0.5);
+    lighting.wind = drift.extend(gust[0] * gust[1]).extend(motion.storm);
     let shows = |place: Vec3, radius: f32| {
         own_view.is_none_or(|(camera, lens)| can_show(camera, lens, place, radius))
     };
@@ -604,11 +811,18 @@ fn shine(
                 lamp.halo_radius,
                 lamp.halo_power,
                 lamp.reach as u8 as f32,
-                lamp.casts as u8 as f32,
+                match lamp.casts {
+                    true if *eyes == Eyes::Own => 2.0,
+                    casts => casts as u8 as f32,
+                },
             ),
         };
     }
     for (place, figure) in lighting.figures.iter_mut().zip(&figures.all) {
+        // Through one's own eyes a figure throws one in each light, see `past_figures`.
+        if *eyes == Eyes::Own {
+            lighting.beam.w = 1.0;
+        }
         // Most lights have no shadow of a figure, and need not look for one at each pixel.
         if figure.strength > 0.0 {
             match lighting.lights.get_mut(figure.lamp) {

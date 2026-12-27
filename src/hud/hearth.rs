@@ -13,7 +13,7 @@ use crate::{
 #[derive(Component)]
 pub struct Hearth;
 
-const SIZE: UVec2 = UVec2::new(92, 17);
+pub const SIZE: UVec2 = UVec2::new(92, 17);
 /// Where the flame stands, and the row under it.
 const FLAME_X: i32 = 7;
 const FLAME_FOOT: i32 = 16;

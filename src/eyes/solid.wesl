@@ -26,9 +26,9 @@ struct Seen {
 
 // Pixels of model space to a tile.
 const TILE: f32 = 16.0;
-// The kinds of `Kind` in `src/eyes/stage.rs`.
 // `NEAR` in `src/eyes.rs`.
 const NEAR: f32 = 0.05;
+// The kinds of `Kind` in `src/eyes/stage.rs`.
 const THING: u32 = 0u;
 const PERSON: u32 = 1u;
 const GLOWS: u32 = 2u;

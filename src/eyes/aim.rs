@@ -118,7 +118,7 @@ pub fn aim(
     }
     let line = Line {
         from: gaze.eyes,
-        way: gaze.turn() * Vec3::NEG_Z,
+        way: gaze.ahead(),
     };
     let floor = match ground.side(own.player.aboard) {
         Side::Snow => 0.0,
@@ -203,7 +203,10 @@ fn open_aim(line: &Line, floor: f32) -> Vec3 {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{HEAD, stage::sides};
+    use super::super::{
+        HEAD,
+        stage::{bounds, sides},
+    };
     use super::*;
     use crate::{
         art::shells::shell_of,
@@ -233,7 +236,7 @@ mod tests {
                     let shell = shell_of(it.look)?;
                     let sides = sides(&shell.places, &shell.indices);
                     let at = in_space(it.at.tile, it.at.height);
-                    Some((line.finds(shell.bounds, &sides, at)?, it.action))
+                    Some((line.finds(bounds(&shell.places), &sides, at)?, it.action))
                 })
                 .min_by(|a, b| a.0.0.cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
             assert_eq!(near.unwrap().1, Some(Action::Switch(car)));

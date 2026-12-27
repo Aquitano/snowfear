@@ -1,25 +1,20 @@
 //! Moves the bodies of people and creatures. The rules say what somebody does and which way they look, and
 //! here arms, legs and heads go to where that takes them.
 
-use bevy::{
-    ecs::system::SystemParam,
-    platform::collections::HashMap,
-    prelude::*,
-    tasks::{AsyncComputeTaskPool, Task, futures::check_ready},
-};
+use bevy::{ecs::system::SystemParam, platform::collections::HashMap, prelude::*};
 
 use super::{
-    Gaze,
+    Gaze, eased,
     hands::{OwnHands, Sight},
     in_space,
-    stage::{Coat, Copies, Hands, Kind, OnStage, Solid, Workshop},
+    stage::{Baking, Coat, Copies, Hands, Kind, OnStage, Solid, Workshop},
 };
 use crate::{
     art::{
         arsenal::HELD,
         bodies::{Bones, Limbs, Whose, limbs, piece},
         creatures::{Act, Creature, Creatures, Guise},
-        figures::{Legs, Pose},
+        figures::{Legs, Pose, TWO_STEPS},
         raster::Shell,
     },
     bodies::Falling,
@@ -39,18 +34,9 @@ use crate::{
 const TILE: f32 = 16.0;
 /// How far a foot gets ahead of the hips, in pixels. Long legs swing less for that than short ones.
 const STRIDE: f32 = 9.4;
-/// Tiles in which the feet go once through two steps.
-const TWO_STEPS: f32 = 1.875;
 
 /// The parts of somebody, ready to be set up.
 type Body = Limbs<Option<Solid>>;
-
-enum Baking {
-    /// One body takes longer than a frame may.
-    InTheOven(Task<Option<Limbs<Shell>>>),
-    /// Nothing for whoever has no body.
-    Done(Option<Box<Body>>),
-}
 
 impl Body {
     /// Legs, trunk, head, and then each arm from the shoulder on.
@@ -121,6 +107,7 @@ impl Posture {
 }
 
 /// How somebody stands in this frame, on the way to where the rules want them.
+#[derive(Clone, Copy)]
 struct Life {
     posture: Posture,
     /// Where the body and the legs are turned, around the upright axis.
@@ -215,13 +202,8 @@ fn turn_between(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
 
-/// Nearer to a goal by the same share in the same time, whatever the frames are.
-fn eased(rate: f32, dt: f32) -> f32 {
-    1.0 - (-rate * dt).exp()
-}
-
 impl Life {
-    fn new(wanted: &Wanted, tile: Vec2) -> Self {
+    fn new(wanted: &Wanted, at: Vec3) -> Self {
         Self {
             posture: wanted.posture,
             yaw: wanted.facing,
@@ -229,19 +211,19 @@ impl Life {
             gait: 0.0,
             strides: 0.0,
             fallen: f32::from(wanted.is_down),
-            tile,
+            tile: at.xz(),
             is_seen: true,
             age: 0.0,
             hit: default(),
         }
     }
 
-    fn go_on(&mut self, wanted: &Wanted, tile: Vec2, dt: f32) {
+    fn go_on(&mut self, wanted: &Wanted, at: Vec3, dt: f32) {
         self.posture = self.posture.towards(wanted.posture, eased(24.0, dt));
         self.yaw += turn_between(self.yaw, wanted.facing) * eased(28.0, dt);
         self.legs_yaw += turn_between(self.legs_yaw, wanted.legs) * eased(14.0, dt);
-        let gone = tile.distance(self.tile).min(0.6);
-        self.tile = tile;
+        let gone = at.xz().distance(self.tile).min(0.6);
+        self.tile = at.xz();
         let back = if wanted.is_backwards { -1.0 } else { 1.0 };
         if wanted.walks {
             self.gait = (self.gait + back * gone / TWO_STEPS).rem_euclid(1.0);
@@ -258,7 +240,7 @@ impl Life {
 /// Everybody who is there.
 #[derive(Default)]
 pub struct Bodies {
-    bodies: HashMap<Whose, Baking>,
+    bodies: HashMap<Whose, Baking<Limbs<Shell>, Body>>,
     /// Somebody could not be shown yet in this frame.
     is_missing: bool,
     lives: HashMap<Entity, Life>,
@@ -276,7 +258,7 @@ pub struct Crowd<'w, 's> {
     workshop: Workshop<'w>,
     controls: Res<'w, Controls>,
     all: Local<'s, Bodies>,
-    own_hands: Local<'s, OwnHands>,
+    pub own_hands: Local<'s, OwnHands>,
     strangers: Query<'w, 's, &'static Stranger>,
     falling: Query<'w, 's, &'static Falling>,
     people: Query<
@@ -373,9 +355,7 @@ impl Crowd<'_, '_> {
             let falling = self.falling.get(entity).ok();
             let jerks = jerks_of(other, falling);
             let dt = seconds_of(&self.time, &self.effects);
-            let life = bodies.live(entity, &wanted, pos.tile, (jerks, heat), dt);
-            let pose = Pose3::of(life);
-            let at = at + in_space(life.hit.thrown * JERKS_BACK, 0.0);
+            let life = bodies.live(entity, &wanted, at, (jerks, heat), dt);
             let coat = Coat {
                 // Those who are no strangers glow as long as the rules say.
                 heat: match other.is_some() || falling.is_some() {
@@ -387,7 +367,7 @@ impl Crowd<'_, '_> {
             let Some(body) = bodies.body(whose, &mut self.workshop) else {
                 continue;
             };
-            let held = pose.set_up(copies, hands, entity, body, at, coat);
+            let held = life.set_up(copies, hands, entity, body, at, coat);
             if let Some(tool) = stance.tool.filter(|_| !stance.is_dead) {
                 let gun = player.and_then(|player| run.person(player.who)?.gun());
                 let held = (tool, gun, held.with_scale(Vec3::splat(HELD)));
@@ -432,18 +412,15 @@ impl Crowd<'_, '_> {
             is_down: who != Creature::Crawler
                 && (act == Act::Dead || act == Act::Die && share > 0.3),
         };
-        let tile = Vec2::new(at.x, at.z);
         let jerks = jerks_of(other, self.falling.get(entity).ok());
         let dt = seconds_of(&self.time, &self.effects);
-        let life = (self.all).live(entity, &wanted, tile, (jerks, coat.heat), dt);
-        let pose = Pose3::of(life);
-        let at = at + in_space(life.hit.thrown * JERKS_BACK, 0.0);
+        let life = (self.all).live(entity, &wanted, at, (jerks, coat.heat), dt);
         // They come from beyond the edge of the flat picture, and here one looks farther than that.
         let mut coat = coat;
         coat.color.alpha *= (life.age / COMES_OUT_OF_THE_HAZE).min(1.0);
         coat.heat = life.hit.heat;
         if let Some(body) = self.all.body(Whose::Beast(who), &mut self.workshop) {
-            pose.set_up(copies, hands, entity, body, at, coat);
+            life.set_up(copies, hands, entity, body, at, coat);
         }
     }
 
@@ -466,24 +443,12 @@ impl Crowd<'_, '_> {
             is_backwards: false,
             is_down: true,
         };
-        let tile = Vec2::new(at.x, at.z);
         let dt = seconds_of(&self.time, &self.effects);
-        let life = (self.all).live(entity, &wanted, tile, (Vec2::ZERO, 0.0), dt);
-        let pose = Pose3::of(life);
+        let life = (self.all).live(entity, &wanted, at, (Vec2::ZERO, 0.0), dt);
         let whose = Whose::Person(skin, guise);
         if let Some(body) = self.all.body(whose, &mut self.workshop) {
-            pose.set_up(copies, hands, entity, body, at, coat);
+            life.set_up(copies, hands, entity, body, at, coat);
         }
-    }
-
-    /// Where the own gun ends, if there is one in the hands.
-    pub fn muzzle(&self) -> Option<Vec3> {
-        self.own_hands.muzzle
-    }
-
-    /// Whether the own bar goes from the left to the right.
-    pub fn strikes_back(&self) -> bool {
-        self.own_hands.strikes_back()
     }
 
     /// Forgets whoever was not there in this frame. Says whether all the others could be shown.
@@ -500,40 +465,27 @@ impl Bodies {
         &mut self,
         entity: Entity,
         wanted: &Wanted,
-        tile: Vec2,
+        at: Vec3,
         (jerks, heat): (Vec2, f32),
         dt: f32,
-    ) -> &Life {
-        let life = self
-            .lives
-            .entry(entity)
-            .or_insert_with(|| Life::new(wanted, tile));
+    ) -> Life {
+        let life = self.lives.entry(entity);
+        let life = life.or_insert_with(|| Life::new(wanted, at));
         if life.hit.go_on(jerks, heat, dt) {
             // It stands still in the next moment, and should do that as somebody who has been hit.
             life.posture = life.posture.towards(wanted.posture, 0.85);
         }
-        life.go_on(wanted, tile, dt);
-        life
+        life.go_on(wanted, at, dt);
+        *life
     }
 
     fn body(&mut self, whose: Whose, workshop: &mut Workshop) -> Option<&Body> {
-        let baking = self.bodies.entry(whose).or_insert_with(|| {
-            let bake = async move { Some(limbs(whose)?.map(|model| model.shell())) };
-            Baking::InTheOven(AsyncComputeTaskPool::get().spawn(bake))
-        });
-        if let Baking::InTheOven(task) = baking
-            && let Some(shells) = check_ready(task)
-        {
-            let body = shells.map(|shells| shells.map(|shell| workshop.build(&shell)));
-            *baking = Baking::Done(body.map(Box::new));
-        }
-        match baking {
-            Baking::Done(body) => body.as_deref(),
-            Baking::InTheOven(_) => {
-                self.is_missing = true;
-                None
-            }
-        }
+        let bake = move || Some(limbs(whose)?.map(|model| model.shell()));
+        let baking = self.bodies.entry(whose);
+        let baking = baking.or_insert_with(|| Baking::begin(bake));
+        let body = baking.look(|shells| Some(shells.map(|shell| workshop.build(&shell))));
+        self.is_missing |= body.is_none();
+        body.flatten()
     }
 
     fn piece(&mut self, frame: u8, workshop: &mut Workshop) -> Option<&Solid> {
@@ -571,28 +523,7 @@ fn seconds_of(time: &Time, effects: &Effects) -> f32 {
     }
 }
 
-/// Where the joints of a body are, before anybody knows how long its bones are.
-struct Pose3 {
-    posture: Posture,
-    yaw: f32,
-    legs_yaw: f32,
-    gait: f32,
-    strides: f32,
-    fallen: f32,
-}
-
-impl Pose3 {
-    fn of(life: &Life) -> Self {
-        Self {
-            posture: life.hit.bends(life.posture, life.yaw),
-            yaw: life.yaw,
-            legs_yaw: life.legs_yaw,
-            gait: life.gait * std::f32::consts::TAU,
-            strides: life.strides * (1.0 - life.fallen),
-            fallen: life.fallen,
-        }
-    }
-
+impl Life {
     /// Shows all parts, and returns where the right hand holds something.
     fn set_up(
         &self,
@@ -603,21 +534,16 @@ impl Pose3 {
         at: Vec3,
         coat: Coat,
     ) -> Transform {
+        let bones = &body.bones;
         let parts = body.parts();
-        self.each_part(&body.bones, at, |part, place| {
+        let mut show = |part: usize, place: Transform| {
             if let Some(solid) = parts[part] {
                 copies.show(hands, (entity, part as u8), solid, place, coat);
             }
-        })
-    }
-
-    /// Says where each part goes, in the order of `Body::parts`, and returns where the right hand holds something.
-    fn each_part(
-        &self,
-        bones: &Bones,
-        at: Vec3,
-        mut show: impl FnMut(usize, Transform),
-    ) -> Transform {
+        };
+        let at = at + in_space(self.hit.thrown * JERKS_BACK, 0.0);
+        let gait = self.gait * std::f32::consts::TAU;
+        let strides = self.strides * (1.0 - self.fallen);
         let Posture {
             lean,
             twist,
@@ -627,7 +553,7 @@ impl Pose3 {
             tilt,
             hands: reach,
             tool,
-        } = self.posture;
+        } = self.hit.bends(self.posture, self.yaw);
         let place = |at: Vec3| Transform::from_translation(at / TILE);
         // They fall on their backs, and lie as high as they are thick.
         let down = self.fallen * self.fallen;
@@ -636,27 +562,22 @@ impl Pose3 {
         let root = |yaw: f32| ground.with_rotation(Quat::from_rotation_y(yaw) * falls);
 
         // The body goes up and down twice in two steps.
-        let bob = (self.gait * 2.0).cos().abs() * 1.3 * self.strides;
+        let bob = (gait * 2.0).cos().abs() * 1.3 * strides;
         let hip = Vec3::new(ahead, bones.hip - sink + bob, 0.0);
         let legs = root(self.legs_yaw);
         for (index, side) in [-1.0, 1.0].into_iter().enumerate() {
-            let phase = self.gait
-                + if index == 0 {
-                    0.0
-                } else {
-                    std::f32::consts::PI
-                };
-            let swing = phase.sin() * STRIDE / bones.hip * self.strides;
-            let lift = phase.cos().max(0.0) * 2.4 * self.strides;
+            let phase = gait + index as f32 * std::f32::consts::PI;
+            let swing = phase.sin() * STRIDE / bones.hip * strides;
+            let lift = phase.cos().max(0.0) * 2.4 * strides;
             // Whoever leans far over puts one foot behind the other.
-            let stands = -side * lean.abs().min(1.0) * 0.28 * (1.0 - self.strides);
+            let stands = -side * lean.abs().min(1.0) * 0.28 * (1.0 - strides);
             let joint = hip + Vec3::new(0.0, lift - bob * 0.5, side * bones.hips);
             let turn = Quat::from_rotation_z(swing + stands);
             show(index, legs * place(joint).with_rotation(turn));
         }
 
         let stands = root(self.yaw);
-        let sways = self.gait.sin() * 0.1 * self.strides;
+        let sways = gait.sin() * 0.1 * strides;
         let leans = Quat::from_rotation_y(-twist - sways) * Quat::from_rotation_z(-lean);
         let trunk = stands * place(hip).with_rotation(leans);
         show(2, trunk);
@@ -674,7 +595,7 @@ impl Pose3 {
             let shoulder = Vec3::new(ahead, up, side * aside);
             let shoulder = place(hip).with_rotation(leans) * (shoulder / TILE) * TILE;
             // The arms go against the legs.
-            let swing = self.gait.sin() * side * self.strides;
+            let swing = gait.sin() * side * strides;
             let is_free = index == 0 || tool.x.abs() < 0.99;
             let swing = if is_free { swing * 5.0 } else { 0.0 };
             let goal = reach[index] + Vec3::new(swing, swing.abs() * 0.2 + bob, 0.0);

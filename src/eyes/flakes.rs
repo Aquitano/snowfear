@@ -4,14 +4,12 @@
 use bevy::{
     asset::{AssetEventSystems, RenderAssetUsages, embedded_asset},
     camera::visibility::NoFrustumCulling,
-    mesh::{Indices, MeshVertexBufferLayoutRef, PrimitiveTopology},
+    mesh::{Indices, PrimitiveTopology},
     prelude::*,
     reflect::TypePath,
-    render::render_resource::{
-        AsBindGroup, RenderPipelineDescriptor, ShaderType, SpecializedMeshPipelineError,
-    },
+    render::render_resource::{AsBindGroup, ShaderType},
     shader::ShaderRef,
-    sprite_render::{Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
+    sprite_render::{Material2d, Material2dPlugin},
 };
 
 use super::Eyes;
@@ -59,21 +57,6 @@ impl Material2d for Flakes {
     fn fragment_shader() -> ShaderRef {
         SHADER.into()
     }
-
-    fn specialize(
-        _: &Material2dPipeline,
-        descriptor: &mut RenderPipelineDescriptor,
-        layout: &MeshVertexBufferLayoutRef,
-        _: Material2dKey<Self>,
-    ) -> Result<(), SpecializedMeshPipelineError> {
-        let layout = layout.0.get_layout(&[
-            Mesh::ATTRIBUTE_POSITION.at_shader_location(0),
-            Mesh::ATTRIBUTE_UV_0.at_shader_location(1),
-            Mesh::ATTRIBUTE_UV_1.at_shader_location(2),
-        ])?;
-        descriptor.vertex.buffers = vec![layout];
-        Ok(())
-    }
 }
 
 const COUNT: u32 = 2400;
@@ -92,7 +75,7 @@ fn spawn_flakes(
     let mut indices = Vec::new();
     for index in 0..COUNT {
         let place = [rng.f32(), rng.f32(), rng.f32()];
-        let falls_from = [index as f32 / COUNT as f32, rng.f32()];
+        let falls_from = [index as f32 / COUNT as f32, rng.f32(), 0.0, 0.0];
         for corner in [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]] {
             places.push(place);
             corners.push(corner);
@@ -106,7 +89,7 @@ fn spawn_flakes(
     )
     .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, places)
     .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, corners)
-    .with_inserted_attribute(Mesh::ATTRIBUTE_UV_1, from)
+    .with_inserted_attribute(Mesh::ATTRIBUTE_COLOR, from)
     .with_inserted_indices(Indices::U32(indices));
     commands.spawn((
         Mesh2d(meshes.add(mesh)),

@@ -18,9 +18,10 @@ struct Snow {
 struct Corner {
     // Where the flake is in the box, 0 to 1.
     @location(0) place: vec3<f32>,
-    // Which corner of the flake this is, and from how much snow on it falls.
-    @location(1) corner: vec2<f32>,
-    @location(2) begins: vec2<f32>,
+    // Which corner of the flake this is.
+    @location(2) corner: vec2<f32>,
+    // From how much snow on it falls, and how large it is. It comes in the place of a colour.
+    @location(4) begins: vec4<f32>,
 }
 
 struct Seen {

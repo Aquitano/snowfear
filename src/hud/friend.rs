@@ -3,7 +3,7 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Font, REFUSED, Sight, TEXT, apart, choice, column,
+    ACCENT, DIM, Fine, Font, REFUSED, Sight, TEXT, apart, choice, column,
     enamel::{Plate, arrow},
     lettering, placed, put, row, show,
     warmth::Dial,
@@ -74,6 +74,7 @@ pub fn spawn_friend(commands: &mut Commands, font: &Font, images: &mut Assets<Im
         commands
             .spawn((
                 Whereabouts(who),
+                Fine,
                 Visibility::Hidden,
                 placed(Node {
                     left: percent(50),

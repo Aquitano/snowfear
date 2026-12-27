@@ -682,27 +682,22 @@ pub fn ground(
     depth: f32,
     color: impl Fn(f32, f32) -> Option<u32>,
 ) -> (Image, Vec2) {
-    if seen == Seen::FromAbove {
-        let (columns, rows) = (width.ceil() as u32, depth.ceil() as u32);
-        let texels = (0..rows).flat_map(|row| (0..columns).map(move |column| (column, row)));
-        let pixels =
-            texels.flat_map(
-                |(column, row)| match color(column as f32 + 0.5, row as f32 + 0.5) {
-                    Some(color) => {
-                        let [_, red, green, blue] = color.to_be_bytes();
-                        [red, green, blue, 255]
-                    }
-                    None => [0; 4],
-                },
-            );
-        return (image(columns, rows, pixels.collect()), Vec2::ZERO);
-    }
-    let (columns, rows) = ((width + depth) as u32, ((width + depth) / 2.0) as u32);
-    let mut pixels = Vec::with_capacity((columns * rows * 4) as usize);
-    for row in 0..rows {
-        for column in 0..columns {
-            let at = Vec2::new(column as f32 + 0.5 - depth, row as f32 + 0.5);
-            let (x, y) = (at.y + at.x / 2.0, at.y - at.x / 2.0);
+    let size = match seen {
+        Seen::Slanted => Vec2::new(width + depth, (width + depth) / 2.0),
+        Seen::FromAbove => Vec2::new(width, depth),
+    };
+    let size = size.as_uvec2();
+    let mut pixels = Vec::with_capacity((size.element_product() * 4) as usize);
+    for row in 0..size.y {
+        for column in 0..size.x {
+            let at = Vec2::new(column as f32 + 0.5, row as f32 + 0.5);
+            let (x, y) = match seen {
+                Seen::Slanted => {
+                    let across = (at.x - depth) / 2.0;
+                    (at.y + across, at.y - across)
+                }
+                Seen::FromAbove => (at.x, at.y),
+            };
             let inside = (0.0..width).contains(&x) && (0.0..depth).contains(&y);
             pixels.extend(match inside.then(|| color(x, y)).flatten() {
                 Some(color) => {
@@ -713,7 +708,10 @@ pub fn ground(
             });
         }
     }
-    (image(columns, rows, pixels), Vec2::new(depth, 0.0))
+    (
+        image(size.x, size.y, pixels),
+        seen.pixel_of(depth, Vec2::ZERO),
+    )
 }
 
 pub fn noise(x: i32, y: i32) -> f32 {
