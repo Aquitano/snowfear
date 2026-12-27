@@ -310,7 +310,7 @@ impl Breed {
                 chest: 16.0,
             },
             Breed::Specimen => Traits {
-                health: 150.0,
+                health: 290.0,
                 speed: 3.20,
                 winds: 0.60,
                 reach: 1.6,
