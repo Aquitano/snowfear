@@ -311,7 +311,7 @@ const fn found(
         name,
         title,
         cost: cost(0, 0),
-        about: "Yours now. You hold a little more warmth.",
+        about: "Yours now. You hold 4 more warmth.",
         size: TILE,
         on_the_wall: false,
         on_a_shelf: false,
@@ -376,7 +376,7 @@ impl Kind {
             },
             Kind::Stool => Make {
                 cost: cost(3, 0),
-                about: "Somewhere to sit. You hold a little more warmth.",
+                about: "Somewhere to sit. You hold 3 more warmth.",
                 comfort: 3.0,
                 ..found(
                     Look::Stool,
@@ -388,7 +388,7 @@ impl Kind {
             },
             Kind::Table => Make {
                 cost: cost(6, 1),
-                about: "It makes a room of the car. You hold more warmth.",
+                about: "It makes a room of the car. You hold 7 more warmth.",
                 size: LONG,
                 comfort: 7.0,
                 ..found(
@@ -476,16 +476,22 @@ impl Kind {
                     "A family of five. They look at you.",
                 )],
             )),
-            Kind::Radio => shelved(found(
-                Look::Radio,
-                Icon::Radio,
-                "radio",
-                "Radio",
-                &[(
-                    "Static. Slow tapping underneath.",
-                    "Static. The tapping stops when you listen.",
-                )],
-            )),
+            Kind::Radio => {
+                let make = shelved(found(
+                    Look::Radio,
+                    Icon::Radio,
+                    "radio",
+                    "Radio",
+                    &[(
+                        "Static. Slow tapping underneath.",
+                        "Static. The tapping stops when you listen.",
+                    )],
+                ));
+                Make {
+                    about: "Yours now. You hold 4 more warmth. It warns you before each wave of them.",
+                    ..make
+                }
+            }
             Kind::Cactus => shelved(found(
                 Look::Cactus,
                 Icon::Cactus,
@@ -503,33 +509,51 @@ impl Kind {
                 "Clock",
                 &[("Four minutes slow.", "Exactly on time.")],
             )),
-            Kind::Lantern => shelved(small(found(
-                Look::Lantern,
-                Icon::Lantern,
-                "lantern",
-                "Lantern",
-                &[(
-                    "The glass is cracked. The flame flickers.",
-                    "The glass is cracked. The flame stands still.",
-                )],
-            ))),
-            Kind::Coat => hung(found(
-                Look::Coat,
-                Icon::ConductorsCoat,
-                "coat",
-                "Coat",
-                &[(
-                    "A conductor's coat. The third button is missing.",
-                    "A conductor's coat. Every button is there.",
-                )],
-            )),
-            Kind::Boots => shelved(small(found(
-                Look::Boots,
-                Icon::Boots,
-                "boots",
-                "Boots",
-                &[("The left lace is wire.", "Two left boots.")],
-            ))),
+            Kind::Lantern => {
+                let make = shelved(small(found(
+                    Look::Lantern,
+                    Icon::Lantern,
+                    "lantern",
+                    "Lantern",
+                    &[(
+                        "The glass is cracked. The flame flickers.",
+                        "The glass is cracked. The flame stands still.",
+                    )],
+                )));
+                Make {
+                    about: "Yours now. You hold 4 more warmth. Its light reaches farther around you.",
+                    ..make
+                }
+            }
+            Kind::Coat => {
+                let make = hung(found(
+                    Look::Coat,
+                    Icon::ConductorsCoat,
+                    "coat",
+                    "Coat",
+                    &[(
+                        "A conductor's coat. The third button is missing.",
+                        "A conductor's coat. Every button is there.",
+                    )],
+                ));
+                Make {
+                    about: "Yours now. You hold 4 more warmth. It keeps 12% of the cold out.",
+                    ..make
+                }
+            }
+            Kind::Boots => {
+                let make = shelved(small(found(
+                    Look::Boots,
+                    Icon::Boots,
+                    "boots",
+                    "Boots",
+                    &[("The left lace is wire.", "Two left boots.")],
+                )));
+                Make {
+                    about: "Yours now. You hold 4 more warmth. They carry you a little faster.",
+                    ..make
+                }
+            }
             Kind::Chair => found(
                 Look::Chair,
                 Icon::Chair,
@@ -578,7 +602,7 @@ impl Kind {
                 ..old(Look::Moulds, Icon::Table, "moulds", "Moulds")
             },
             Kind::LemonTree => Make {
-                about: "Alive, and it smells of summer. You hold a good deal more warmth.",
+                about: "Alive, and it smells of summer. You hold 10 more warmth.",
                 comfort: 10.0,
                 ..found(
                     Look::LemonTree,
@@ -592,7 +616,7 @@ impl Kind {
                 )
             },
             Kind::Searchlight => Make {
-                about: "It lights the platform at every stop. They come later, and not into its light.",
+                about: "It lights the platform at every stop. They come later, and not into its light. You hold 4 more warmth.",
                 ..found(
                     Look::Searchlight,
                     Icon::Searchlight,

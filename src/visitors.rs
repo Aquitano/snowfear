@@ -17,7 +17,7 @@ use crate::{
     loot::Chance,
     own::Own,
     player::Player,
-    run::{Journey, Run, SEATS},
+    run::{Belonging, Journey, Run, SEATS},
     sky::daylight,
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
@@ -35,6 +35,8 @@ const ON_THE_LINE: f32 = 90.0;
 /// Seconds from one step to the next, and later between two waves.
 const STEP: f32 = 15.0;
 const WAVE: f32 = 16.0;
+/// How long before a wave somebody with a radio hears of it.
+const RADIO_HEARS: f32 = 8.0;
 /// How much faster they come without any fire, beside the weakest and beside the hottest one.
 const WITHOUT_A_FIRE: f32 = 3.0;
 const BY_A_WEAK_FIRE: f32 = 2.0;
@@ -201,14 +203,15 @@ pub fn come(
     }
     let hurry = run.draws_visitors();
     // Test the peak before it fades. Even one frame of decay loses a capped peak.
-    if run.sound_matters() && run.visitors.sound >= SOUND_LIMIT {
+    if run.sound_matters() && run.visitors.sound >= run.sound_limit() {
         run.visitors.sound = 0.0;
         run.call_visitors();
         say.write(Say::new("The works heard that."));
     } else {
         run.visitors.sound = (run.visitors.sound - SOUND_SETTLES * time.delta_secs()).max(0.0);
     }
-    run.visitors.clock += time.delta_secs() * hurry + NOISE * noise as f32;
+    let passes = time.delta_secs() * hurry + NOISE * noise as f32;
+    run.visitors.clock += passes;
     let first_call = match is_dead_on_the_line {
         true => ON_THE_LINE,
         false => run.first_call(),
@@ -216,6 +219,13 @@ pub fn come(
     let since = run.visitors.clock - first_call;
     let (next, after) = run.visitors.next();
     if since < after {
+        let hears = after - RADIO_HEARS;
+        let is_now = next == Near::Inside && since >= hears && since - passes < hears;
+        let is_radio = |it: &&Belonging| it.kind == Kind::Radio && it.is_built();
+        if is_now && let Some(radio) = run.belongings.iter().find(is_radio) {
+            say.write(Say::new("The radio crackles. More of them are close."));
+            cues.write(Cue::RadioSpeaks.at(radio.tile()));
+        }
         return;
     }
     run.visitors.near = next;

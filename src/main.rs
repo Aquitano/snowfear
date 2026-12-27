@@ -184,6 +184,7 @@ fn lay_out_frames(app: &mut App) {
         Update,
         (
             hud::show_panels,
+            hud::prize::show_prize,
             hud::write_readouts,
             hud::jump,
             (hud::offer_prompts, hud::toil::show_toil).chain(),

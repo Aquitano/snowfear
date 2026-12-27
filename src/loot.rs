@@ -562,8 +562,8 @@ fn take(
         }
         Loot::Flare => {
             if run.me.flares == 0 {
-                banner.show("Flare", "F throws it. Nothing comes near its light.");
-                banner.is_only_for(run.turn());
+                let how = "F throws it. Nothing comes near its light.";
+                banner.tell(run.turn(), "Flare", how);
             }
             run.take_flares(1);
             cues.write(By(Cue::Taken, 1.4));
@@ -582,9 +582,9 @@ fn take(
             cues.write(by(Cue::Boom));
             effects.jolt(6.0);
             effects.freeze(4);
-            banner.show(recipe.name(), recipe.about());
-            if !recipe.is_for_all() {
-                banner.is_only_for(run.turn());
+            match recipe.is_for_all() {
+                true => banner.show(recipe.name(), recipe.about()),
+                false => banner.hand(run.turn(), recipe),
             }
         }
         Loot::Drawing(recipe) => {
@@ -626,8 +626,7 @@ fn learn_from_it(
         } else {
             "Skills full. Levels still count toward Legacy."
         };
-        banner.show(title, message);
-        banner.is_only_for(run.turn());
+        banner.say_learnt(run.turn(), title, message);
     }
 }
 
