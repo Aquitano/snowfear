@@ -1217,7 +1217,12 @@ fn lobby_skins_follow_each_player_through_new_arrivals_and_departure() {
     let full = group.run(0).skins();
     assert_eq!(full[..2], chosen[..2]);
     assert!(full.iter().all(Option::is_some));
-    group.click_as(2, 1);
+    let friends = MenuKind::Title
+        .choices()
+        .iter()
+        .position(|choice| *choice == Choice::Friend)
+        .unwrap();
+    group.click_as(2, friends);
     assert_eq!(group.page(2), Some(MenuKind::Together));
     group.keys(2).press(KeyCode::KeyA);
     group.keys(3).press(KeyCode::ArrowRight);
