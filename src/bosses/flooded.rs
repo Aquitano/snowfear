@@ -67,7 +67,11 @@ pub(super) fn fight(
         // One dive belongs to one person, so that the circles follow each other.
         let prey = arena.prey(pos.tile, bout.count, is_fighting);
         let is_dry = arena.run.flooded.active && arena.run.flooded.level == 0;
-        bout.phase = u8::from(boss.health_share() < 0.5);
+        if boss.health_share() < 0.5 && bout.phase == 0 {
+            bout.phase = 1;
+            arena.sounds(Cue::Roars, pos.tile);
+            say.write(Say::new("It is faster now. The third time, step back in."));
+        }
         bout.clock -= dt;
         let is_over = bout.clock <= 0.0;
         if is_dry && bout.step < STRANDED {
