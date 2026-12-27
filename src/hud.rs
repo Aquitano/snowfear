@@ -1058,14 +1058,14 @@ fn spawn_sound(left: &mut ChildSpawnerCommands, font: &Font) {
         Panel::Sound,
         Plate::Note.node(),
         Node {
-            min_width: px(LEFT_WIDTH),
+            min_width: px(60),
             padding: UiRect::axes(px(6), px(2)),
             ..column(2.0)
         },
     ))
     .with_children(|plate| {
         plate.spawn((Readout::Sound, lettering(font, "", 1.0, DIM)));
-        gauge(plate, Bar::Sound, 4.0, &SOUND_MARKS);
+        gauge(plate, Bar::Sound, &SOUND_MARKS);
     });
 }
 
@@ -1074,14 +1074,14 @@ fn spawn_ice(left: &mut ChildSpawnerCommands, font: &Font) {
         Panel::Ice,
         Plate::Note.node(),
         Node {
-            min_width: px(LEFT_WIDTH),
+            min_width: px(60),
             padding: UiRect::axes(px(6), px(2)),
             ..column(2.0)
         },
     ))
     .with_children(|plate| {
         plate.spawn((Readout::Ice, lettering(font, "", 1.0, DIM)));
-        gauge(plate, Bar::Ice, 4.0, &[THIN_ICE]);
+        gauge(plate, Bar::Ice, &[THIN_ICE]);
     });
 }
 
@@ -1174,7 +1174,7 @@ pub fn show_panels(
     let dt = time.delta_secs();
     // What a round begins with is nothing new.
     let is_new_round = screen != Screen::Playing || opening.is_on();
-    let is_learnt = learnt.are_fresh([run.level, run.embers], is_new_round, dt);
+    let is_learnt = learnt.are_fresh([run.me.level, run.me.embers], is_new_round, dt);
     let is_stored = stored.are_fresh([run.coal, run.wood, run.scrap], is_new_round, dt);
     let is_reading = menu.is_open();
     // The title over the cards stands where the sign hangs.
