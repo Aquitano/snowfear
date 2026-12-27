@@ -139,7 +139,8 @@ impl Stop {
             stop => Some(match stop.land() {
                 Land::Works => RouteRule::Quiet,
                 Land::Woods => RouteRule::Covered,
-                Land::Waste => RouteRule::Exposed,
+                Land::Waste | Land::Ice => RouteRule::Exposed,
+                Land::City | Land::Institute => RouteRule::Quiet,
             }),
         }
     }
@@ -1422,6 +1423,9 @@ impl Run {
                 Stop::Observatory,
                 Stop::Breakwater,
                 Stop::Flooded,
+                Stop::Skyline,
+                Stop::Crevasse,
+                Stop::Vault,
             ];
             sidings.retain(|stop| {
                 !self.been.contains(stop)

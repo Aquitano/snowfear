@@ -103,7 +103,7 @@ impl Land {
                 Scene::Pylons,
                 Scene::DeadTrain,
             ],
-            Land::Waste => &[
+            Land::Waste | Land::City | Land::Ice | Land::Institute => &[
                 Scene::Checkpoint,
                 Scene::Estate,
                 Scene::Portal,
@@ -119,7 +119,7 @@ impl Land {
         match self {
             Land::Woods => 14.0..26.0,
             Land::Works => 22.0..42.0,
-            Land::Waste => 40.0..64.0,
+            Land::Waste | Land::City | Land::Ice | Land::Institute => 40.0..64.0,
         }
     }
 }
@@ -161,7 +161,7 @@ impl Scene {
                             things.put(Look::Tank, between(rng, -9.5..-6.5), 17.0);
                         }
                     }
-                    Land::Waste => {
+                    Land::Waste | Land::City | Land::Ice | Land::Institute => {
                         let x = between(rng, -10.0..-6.0);
                         things.put(Look::Drift { large: true }, x, 30.0);
                     }

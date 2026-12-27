@@ -620,7 +620,7 @@ fn the_boss_of_a_branch_says_what_it_wants_at_the_stop_and_a_gust_opens_its_armo
         does(&mut boss);
         boss.health()
     };
-    let healthy = Stranger::most_health(Breed::Shooter) * 4.0;
+    let healthy = Stranger::most_health(Breed::Stargazer);
     let hit = |game: &mut Game| {
         let before = boss(game, &|it| it.set_health(healthy));
         before - boss(game, &|it| it.hurt(1.0, Vec2::ZERO, false, None))

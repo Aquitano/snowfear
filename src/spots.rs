@@ -334,7 +334,7 @@ const BRUTE_DROWNS: f32 = 20.0;
 const BREAKWATER_BOSS_DROWNS: f32 = 8.0;
 
 fn ice_break_damage(breed: Breed, aboard: bool, boss: Option<BossKind>) -> Option<f32> {
-    (!aboard && breed == Breed::Brute).then_some(match boss {
+    (!aboard && breed.is_heavy()).then_some(match boss {
         Some(BossKind::Breakwater) => BREAKWATER_BOSS_DROWNS,
         _ => BRUTE_DROWNS,
     })
@@ -408,7 +408,7 @@ pub fn bear_weight(
         press(cell, strain(run.me.bag.len(), player.on_ice));
     }
     for (other, at, _) in &strangers {
-        if other.breed == Breed::Brute && !other.aboard {
+        if other.breed.is_heavy() && !other.aboard {
             press(cell_of(at), BRUTE_STRAINS);
         }
     }

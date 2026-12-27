@@ -27,6 +27,22 @@ pub enum Creature {
     Remains,
     /// Alive, in a cage.
     Passenger,
+    // The ones that only live in one land.
+    Listener,
+    Burrower,
+    Subject,
+    Stalker,
+    Stoker,
+    Drifter,
+    // The bosses.
+    Smelter,
+    Sawyer,
+    Stargazer,
+    Icebound,
+    Drowned,
+    Tenant,
+    Maw,
+    Specimen,
 }
 
 /// What has taken the place of somebody.

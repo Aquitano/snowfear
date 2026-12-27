@@ -97,6 +97,7 @@ impl MenuKind {
                 Choice::Try(Try::Scatter),
                 Choice::Try(Try::Drop),
                 Choice::Try(Try::Page(MenuKind::TryStop)),
+                Choice::Try(Try::Page(MenuKind::TryNewStop)),
                 Choice::Try(Try::Page(MenuKind::TryEvent)),
                 Choice::Back,
             ],
@@ -120,6 +121,18 @@ impl MenuKind {
                 Choice::Try(Try::Stop(Stop::Breakwater)),
                 Choice::Try(Try::Stop(Stop::Flooded)),
                 Choice::Try(Try::Further),
+                Choice::Back,
+            ],
+            MenuKind::TryNewStop => &[
+                Choice::Try(Try::Stop(Stop::Boulevard)),
+                Choice::Try(Try::Stop(Stop::TowerBlock)),
+                Choice::Try(Try::Stop(Stop::Skyline)),
+                Choice::Try(Try::Stop(Stop::IceShelf)),
+                Choice::Try(Try::Stop(Stop::Caravan)),
+                Choice::Try(Try::Stop(Stop::Crevasse)),
+                Choice::Try(Try::Stop(Stop::Laboratory)),
+                Choice::Try(Try::Stop(Stop::Array)),
+                Choice::Try(Try::Stop(Stop::Vault)),
                 Choice::Back,
             ],
             MenuKind::TryEvent => &[
@@ -165,7 +178,7 @@ impl MenuKind {
             MenuKind::Controls | MenuKind::Try | MenuKind::Sound { in_round: true } => {
                 Some(MenuKind::Pause)
             }
-            MenuKind::TryStop | MenuKind::TryEvent => Some(MenuKind::Try),
+            MenuKind::TryStop | MenuKind::TryNewStop | MenuKind::TryEvent => Some(MenuKind::Try),
             _ => None,
         }
     }

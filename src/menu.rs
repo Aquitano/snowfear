@@ -60,6 +60,7 @@ pub enum MenuKind {
     /// Anything in the game at once, for trying it out.
     Try,
     TryStop,
+    TryNewStop,
     TryEvent,
 }
 
@@ -190,6 +191,7 @@ impl Menu {
                     | MenuKind::Blueprints
                     | MenuKind::Try
                     | MenuKind::TryStop
+                    | MenuKind::TryNewStop
                     | MenuKind::TryEvent
             )
         )
@@ -262,7 +264,7 @@ impl MenuKind {
             MenuKind::Sound { .. } => "SOUND",
             MenuKind::Controls => "CONTROLS",
             MenuKind::Try => "TRY THINGS",
-            MenuKind::TryStop => "GO TO",
+            MenuKind::TryStop | MenuKind::TryNewStop => "GO TO",
             MenuKind::TryEvent => "MAKE IT HAPPEN",
         }
     }

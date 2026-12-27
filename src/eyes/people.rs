@@ -732,6 +732,20 @@ fn posture_of_beast(who: Creature, act: Act, share: f32, seconds: f32) -> Postur
         Creature::Crawler => crawler(act, share, seconds),
         Creature::Shooter => shooter(act, share, seconds),
         Creature::Brute => brute(act, share, seconds),
+        Creature::Listener => walker(act, share, seconds),
+        Creature::Burrower => crawler(act, share, seconds),
+        Creature::Subject => walker(act, share, seconds),
+        Creature::Stalker => crawler(act, share, seconds),
+        Creature::Stoker => brute(act, share, seconds),
+        Creature::Drifter => shooter(act, share, seconds),
+        Creature::Smelter => brute(act, share, seconds),
+        Creature::Sawyer => crawler(act, share, seconds),
+        Creature::Stargazer => shooter(act, share, seconds),
+        Creature::Icebound => brute(act, share, seconds),
+        Creature::Drowned => brute(act, share, seconds),
+        Creature::Tenant => shooter(act, share, seconds),
+        Creature::Maw => crawler(act, share, seconds),
+        Creature::Specimen => walker(act, share, seconds),
         // Its hands are on the pane.
         Creature::Face => {
             let knock = if act == Act::Knock { share * 5.0 } else { 0.0 };

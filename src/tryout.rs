@@ -65,6 +65,7 @@ impl Try {
     pub fn label(self) -> &'static str {
         match self {
             Try::Page(MenuKind::TryStop) => "Go to a stop",
+            Try::Page(MenuKind::TryNewStop) => "City, ice and institute",
             Try::Page(MenuKind::TryEvent) => "Make something happen",
             Try::Page(_) => "Try things",
             Try::Supplies => "Fill everything up",
@@ -170,8 +171,12 @@ pub fn take_key(
     mut menu: ResMut<Menu>,
     mut left_at: Local<Option<(MenuKind, usize)>>,
 ) {
-    let is_try =
-        |kind: MenuKind| matches!(kind, MenuKind::Try | MenuKind::TryStop | MenuKind::TryEvent);
+    let is_try = |kind: MenuKind| {
+        matches!(
+            kind,
+            MenuKind::Try | MenuKind::TryStop | MenuKind::TryNewStop | MenuKind::TryEvent
+        )
+    };
     if let Some(kind) = menu.kind.filter(|kind| is_try(*kind)) {
         *left_at = Some((kind, menu.cursor));
     }

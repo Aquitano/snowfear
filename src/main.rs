@@ -6,6 +6,7 @@ mod art;
 mod blood;
 mod bodies;
 mod body;
+mod bosses;
 mod brink;
 mod choices;
 mod cold;
@@ -37,6 +38,7 @@ mod lying_fire;
 mod mate;
 mod menu;
 mod mouse;
+mod natives;
 mod outline;
 mod own;
 mod party;
@@ -413,7 +415,13 @@ fn lay_out_steps(app: &mut App) {
                     arms::fly_bullets,
                     (visitors::come, visitors::tread).chain(),
                     stops::boss_rules,
-                    strangers::hunt,
+                    (
+                        bosses::fight(),
+                        natives::act(),
+                        strangers::hunt,
+                        bosses::strike,
+                    )
+                        .chain(),
                     station::live,
                     bodies::fall,
                     effects::vanish,

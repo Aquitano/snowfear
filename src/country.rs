@@ -59,7 +59,7 @@ pub fn degrees(stop: Stop, trips: u32, hour: f32) -> i32 {
 }
 
 /// Who waits at a stop. From the first hard one on they come in kinds that want different answers.
-pub fn crowd(rng: &mut fastrand::Rng, trips: u32) -> Vec<Breed> {
+pub fn crowd(rng: &mut fastrand::Rng, stop: Stop, trips: u32) -> Vec<Breed> {
     use Breed::{Brute, Crawler, Shooter, Walker};
     let hard = hardship(trips);
     if hard == 0 {
@@ -78,7 +78,11 @@ pub fn crowd(rng: &mut fastrand::Rng, trips: u32) -> Vec<Breed> {
     ];
     let open = if hard == 1 { 3 } else { mixtures.len() };
     let mixture = mixtures[rng.usize(..open)];
-    spend(rng, budget, mixture)
+    // A third of it goes to those who only live there, one at least.
+    let native = Breed::native_to(stop.land());
+    let mut crowd = spend(rng, (budget / 3).max(native.price()), &[native]);
+    crowd.extend(spend(rng, budget - budget / 3, mixture));
+    crowd
 }
 
 /// What is left of a heap where others have been before, and what has gathered where nobody goes.
@@ -121,7 +125,7 @@ mod tests {
         let mut count = |trips| {
             (0..40)
                 .map(|_| {
-                    crowd(&mut rng, trips)
+                    crowd(&mut rng, Stop::Yard, trips)
                         .iter()
                         .map(|it| it.price())
                         .sum::<u32>()

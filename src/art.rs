@@ -1182,7 +1182,7 @@ fn paint_flat(seen: Seen, look: Look) -> Option<(Image, Vec2)> {
 }
 
 fn snowfields() -> impl Iterator<Item = Look> {
-    [Land::Woods, Land::Works, Land::Waste]
+    Land::ALL
         .into_iter()
         .flat_map(|land| (0..SNOWFIELDS).map(move |kind| Look::Snowfield(land, kind)))
 }
@@ -1218,7 +1218,7 @@ fn trace_of(land: Land, x: f32, y: f32, level: f32) -> Option<u32> {
             (soot > 0.12).then(|| dirty(&SOOT, level - 0.1, soot + (grit - 0.5) * 0.25))
         }
         // The wind has combed it.
-        Land::Waste => {
+        Land::Waste | Land::City | Land::Ice | Land::Institute => {
             let bend = patches(64.0, 64.0, 16, x, y) * 40.0;
             let ridge = ((x * 0.35 + y + bend) / 11.0).fract();
             let crest = match ridge {

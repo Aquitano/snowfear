@@ -28,7 +28,7 @@ use crate::{
     run::{Belonging, Journey, Run, SEATS, Toll},
     sound::{By, Cue, CueAt},
     spots::BEAM_CIRCLES,
-    stops::AtStop,
+    stops::{AtStop, BossKind, Land, boss_breed},
     traces::Treads,
     train::{DOOR_Y, FOUND, FURNITURE, Kind, TRAIN_WIDTH, car_at, car_start},
     view::Glow,
@@ -48,6 +48,34 @@ pub enum Breed {
     Double,
     /// Drives the train behind.
     Driver,
+    /// In the city. Blind, and goes for noise.
+    Listener,
+    /// In the ice desert. Comes up under whoever stands still.
+    Burrower,
+    /// In the institute. What they did to it goes on.
+    Subject,
+    /// In the woods. Circles behind the trees until one looks away.
+    Stalker,
+    /// In the works. Carries the fire with it.
+    Stoker,
+    /// In the waste. Comes with the wind.
+    Drifter,
+    /// The boss of the foundry.
+    Smelter,
+    /// The boss of the sawmill.
+    Sawyer,
+    /// The boss of the observatory.
+    Stargazer,
+    /// The boss of the breakwater.
+    Icebound,
+    /// The boss of the flooded station.
+    Drowned,
+    /// The boss of the city.
+    Tenant,
+    /// The boss of the ice desert.
+    Maw,
+    /// The boss of the institute.
+    Specimen,
 }
 
 struct Traits {
@@ -137,6 +165,184 @@ impl Breed {
                 girth: 0.55,
                 chest: 18.0,
             },
+            Breed::Listener => Traits {
+                health: 14.0,
+                speed: 3.60,
+                winds: 0.45,
+                reach: 1.2,
+                damage: 18.0,
+                embers: 3,
+                light: 1.00,
+                girth: 0.55,
+                chest: 24.0,
+            },
+            Breed::Burrower => Traits {
+                health: 9.0,
+                speed: 3.40,
+                winds: 0.60,
+                reach: 2.2,
+                damage: 16.0,
+                embers: 2,
+                light: 0.80,
+                girth: 0.55,
+                chest: 10.0,
+            },
+            Breed::Subject => Traits {
+                health: 16.0,
+                speed: 2.60,
+                winds: 0.60,
+                reach: 1.3,
+                damage: 16.0,
+                embers: 3,
+                light: 1.00,
+                girth: 0.55,
+                chest: 24.0,
+            },
+            Breed::Stalker => Traits {
+                health: 10.0,
+                speed: 3.80,
+                winds: 0.50,
+                reach: 2.4,
+                damage: 14.0,
+                embers: 2,
+                light: 1.00,
+                girth: 0.55,
+                chest: 10.0,
+            },
+            Breed::Stoker => Traits {
+                health: 26.0,
+                speed: 2.00,
+                winds: 0.70,
+                reach: 1.5,
+                damage: 18.0,
+                embers: 4,
+                light: 0.50,
+                girth: 0.80,
+                chest: 32.0,
+            },
+            Breed::Drifter => Traits {
+                health: 12.0,
+                speed: 2.80,
+                winds: 0.70,
+                reach: 8.0,
+                damage: 10.0,
+                embers: 3,
+                light: 1.00,
+                girth: 0.55,
+                chest: 24.0,
+            },
+            Breed::Smelter => Traits {
+                health: 150.0,
+                speed: 2.00,
+                winds: 0.80,
+                reach: 1.6,
+                damage: 26.0,
+                embers: 7,
+                light: 0.10,
+                girth: 1.10,
+                chest: 32.0,
+            },
+            Breed::Sawyer => Traits {
+                health: 120.0,
+                speed: 4.00,
+                winds: 0.50,
+                reach: 2.6,
+                damage: 20.0,
+                embers: 7,
+                light: 0.10,
+                girth: 0.90,
+                chest: 14.0,
+            },
+            Breed::Stargazer => Traits {
+                health: 120.0,
+                speed: 2.40,
+                winds: 0.80,
+                reach: 10.0,
+                damage: 14.0,
+                embers: 7,
+                light: 0.10,
+                girth: 0.70,
+                chest: 28.0,
+            },
+            Breed::Icebound => Traits {
+                health: 160.0,
+                speed: 1.90,
+                winds: 0.80,
+                reach: 1.6,
+                damage: 28.0,
+                embers: 7,
+                light: 0.10,
+                girth: 1.10,
+                chest: 32.0,
+            },
+            Breed::Drowned => Traits {
+                health: 160.0,
+                speed: 2.10,
+                winds: 0.70,
+                reach: 1.6,
+                damage: 24.0,
+                embers: 7,
+                light: 0.10,
+                girth: 1.10,
+                chest: 32.0,
+            },
+            Breed::Tenant => Traits {
+                health: 150.0,
+                speed: 3.00,
+                winds: 0.70,
+                reach: 10.0,
+                damage: 18.0,
+                embers: 7,
+                light: 0.10,
+                girth: 0.90,
+                chest: 30.0,
+            },
+            Breed::Maw => Traits {
+                health: 170.0,
+                speed: 3.20,
+                winds: 0.80,
+                reach: 2.6,
+                damage: 28.0,
+                embers: 7,
+                light: 0.00,
+                girth: 1.20,
+                chest: 16.0,
+            },
+            Breed::Specimen => Traits {
+                health: 150.0,
+                speed: 3.20,
+                winds: 0.60,
+                reach: 1.6,
+                damage: 22.0,
+                embers: 7,
+                light: 0.10,
+                girth: 0.90,
+                chest: 28.0,
+            },
+        }
+    }
+
+    /// Ice does not carry it for long.
+    pub fn is_heavy(self) -> bool {
+        matches!(
+            self,
+            Breed::Brute | Breed::Stoker | Breed::Smelter | Breed::Icebound | Breed::Drowned
+        )
+    }
+
+    pub fn is_a_boss(self) -> bool {
+        BossKind::ALL.iter().any(|kind| boss_breed(*kind) == self)
+    }
+
+    /// Who lives only in this land.
+    pub fn native_to(land: Land) -> Self {
+        match land {
+            Land::Woods => Breed::Stalker,
+            Land::Works => Breed::Stoker,
+            Land::Waste => Breed::Drifter,
+            Land::City => Breed::Listener,
+            Land::Ice => Breed::Burrower,
+            Land::Institute => Breed::Subject,
         }
     }
 
@@ -147,6 +353,20 @@ impl Breed {
             Breed::Crawler => Some(Creature::Crawler),
             Breed::Brute => Some(Creature::Brute),
             Breed::Shooter => Some(Creature::Shooter),
+            Breed::Listener => Some(Creature::Listener),
+            Breed::Burrower => Some(Creature::Burrower),
+            Breed::Subject => Some(Creature::Subject),
+            Breed::Stalker => Some(Creature::Stalker),
+            Breed::Stoker => Some(Creature::Stoker),
+            Breed::Drifter => Some(Creature::Drifter),
+            Breed::Smelter => Some(Creature::Smelter),
+            Breed::Sawyer => Some(Creature::Sawyer),
+            Breed::Stargazer => Some(Creature::Stargazer),
+            Breed::Icebound => Some(Creature::Icebound),
+            Breed::Drowned => Some(Creature::Drowned),
+            Breed::Tenant => Some(Creature::Tenant),
+            Breed::Maw => Some(Creature::Maw),
+            Breed::Specimen => Some(Creature::Specimen),
             Breed::Double | Breed::Driver => None,
         }
     }
@@ -163,7 +383,22 @@ impl Breed {
             Breed::Walker => 2,
             Breed::Shooter => 3,
             Breed::Brute => 7,
+            Breed::Listener => 3,
+            Breed::Burrower => 2,
+            Breed::Subject => 3,
+            Breed::Stalker => 2,
+            Breed::Stoker => 4,
+            Breed::Drifter => 3,
             Breed::Double | Breed::Driver => 99,
+            // Nobody pays for a boss.
+            Breed::Smelter
+            | Breed::Sawyer
+            | Breed::Stargazer
+            | Breed::Icebound
+            | Breed::Drowned
+            | Breed::Tenant
+            | Breed::Maw
+            | Breed::Specimen => 99,
         }
     }
 }
@@ -228,6 +463,8 @@ pub struct Stranger {
     is_boss: bool,
     boss_resistance: f32,
     boss_max_health: Option<f32>,
+    /// Seconds for which a move of its own keeps it from hunting. See `bosses`.
+    performs: f32,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
@@ -590,6 +827,21 @@ impl Stranger {
     pub fn set_boss_health(&mut self, health: f32) {
         self.health = health;
         self.boss_max_health = Some(health);
+    }
+
+    /// Stops hunting for so long, because a move from `bosses` has it. Blows still hurt it.
+    pub fn perform(&mut self, seconds: f32) {
+        self.performs = seconds;
+    }
+
+    pub fn is_performing(&self) -> bool {
+        self.performs > 0.0
+    }
+
+    /// Stands dazed and open for so long.
+    pub fn stagger(&mut self, seconds: f32) {
+        self.performs = 0.0;
+        self.mood = Mood::Reeling(seconds);
     }
 
     pub fn is_boss(&self) -> bool {
@@ -1009,6 +1261,11 @@ pub fn hunt(
             pos.tile = ground.slide(pos.tile, other.shove * dt, other.aboard);
             let slows = ops::exp(-9.0 * dt);
             other.shove *= slows;
+        }
+
+        if other.performs > 0.0 {
+            other.performs -= dt;
+            continue;
         }
 
         let sees = player.aboard == other.aboard && player.leap.is_none();
@@ -1575,6 +1832,7 @@ impl Stranger {
     fn acting(&self) -> Act {
         match self.mood {
             _ if self.leap.is_some() => Act::Leap,
+            _ if self.performs > 0.0 => Act::Wind,
             // Nothing hides the sign that it is about to strike.
             Mood::Winding(_) => Act::Wind,
             Mood::Rushing(..) if self.breed == Breed::Brute => Act::Rush,
