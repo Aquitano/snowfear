@@ -50,6 +50,7 @@ use crate::{
     volume::{Dial, Volume},
 };
 
+mod institute;
 #[cfg(feature = "measure")]
 mod measure;
 mod properties;

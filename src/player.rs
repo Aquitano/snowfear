@@ -20,6 +20,7 @@ use crate::{
     learn::{Perk, Recipe},
     menu::Menu,
     mouse::Aim,
+    natives::Harm,
     rival::leap_from,
     run::{Ending, Run, Toll},
     sound::{By, Cue, by},
@@ -271,7 +272,8 @@ pub fn walk(
             for (mut other, at) in &mut strangers {
                 let is_met = at.tile.distance(pos.tile) < 0.8 && ground.is_clear(pos.tile, at.tile);
                 if other.can_be_hurt() && is_met {
-                    other.hurt(run.blow() * 0.35, way * 3.0, false, Some(run.turn()));
+                    let damage = other.takes(Harm::Bar, run.blow() * 0.35);
+                    other.hurt(damage, way * 3.0, false, Some(run.turn()));
                 }
             }
         }

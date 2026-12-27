@@ -22,6 +22,7 @@ use crate::{
     journey::Motion,
     lamps::Soft,
     loot::{Chance, Trembles},
+    natives::{Harm, Hide},
     own::Own,
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
@@ -188,7 +189,7 @@ impl Breed {
                 chest: 10.0,
             },
             Breed::Subject => Traits {
-                health: 16.0,
+                health: 22.0,
                 speed: 2.60,
                 winds: 0.60,
                 reach: 1.3,
@@ -465,6 +466,10 @@ pub struct Stranger {
     boss_max_health: Option<f32>,
     /// Seconds for which a move of its own keeps it from hunting. See `bosses`.
     performs: f32,
+    /// What one sees meanwhile, if that is not the sign before a blow.
+    performs_as: Option<Act>,
+    /// What it has got used to. Only `Breed::Subject` does.
+    pub hide: Hide,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
@@ -639,6 +644,8 @@ const RUNS_OVER: f32 = 0.5;
 pub const EMBERS: Vec3 = Vec3::new(1.0, 0.3, 0.07);
 /// The one without a face has something colder in it.
 const COLD: Vec3 = Vec3::new(0.6, 0.85, 1.0);
+/// What the ones from the institute were kept in.
+pub const BROTH: Vec3 = Vec3::new(0.25, 1.0, 0.7);
 /// Seconds of warning at the first stop, and for how long it steps back after it has hit.
 const FIRST_WARNS: f32 = 0.7;
 const FIRST_STEPS_BACK: f32 = 5.0;
@@ -832,6 +839,30 @@ impl Stranger {
     /// Stops hunting for so long, because a move from `bosses` has it. Blows still hurt it.
     pub fn perform(&mut self, seconds: f32) {
         self.performs = seconds;
+        self.performs_as = None;
+    }
+
+    /// The same, seen as something else, after it has gone so many tiles.
+    pub fn perform_as(&mut self, seconds: f32, act: Act, gone: f32) {
+        self.performs = seconds;
+        self.performs_as = Some(act);
+        self.stride += gone;
+    }
+
+    /// Gets back so much of what it had, 0 to 1.
+    pub fn heal(&mut self, share: f32) {
+        let max = self
+            .boss_max_health
+            .unwrap_or_else(|| self.breed.traits().health);
+        self.health = (self.health + share * max).min(max);
+    }
+
+    /// What gets through to it of a hit of this kind.
+    pub fn takes(&mut self, harm: Harm, damage: f32) -> f32 {
+        match self.breed {
+            Breed::Subject => self.hide.lets_through(harm, damage),
+            _ => damage,
+        }
     }
 
     pub fn is_performing(&self) -> bool {
@@ -884,6 +915,10 @@ impl Stranger {
             self.fought_by[who] = true;
         }
         self.health -= damage * self.boss_resistance;
+        if self.hide.has_shrugged {
+            self.rouse();
+            return;
+        }
         if self.watches() {
             self.visit = Some(Visit::Comes);
         }
@@ -941,6 +976,7 @@ pub fn spawn_stranger<'a>(
     };
     let color = match stranger.breed {
         Breed::Double => COLD,
+        Breed::Subject | Breed::Specimen => BROTH,
         _ => EMBERS,
     };
     commands.spawn((
@@ -1223,7 +1259,8 @@ pub fn hunt(
         }
         if other.burns > 0.0 {
             other.burns -= dt;
-            other.health -= 2.6 * dt * other.boss_resistance;
+            let burnt = other.takes(Harm::Fire, 2.6 * dt);
+            other.health -= burnt * other.boss_resistance;
             if chance.0.f32() < dt * 14.0 {
                 let around = Vec2::from_angle(chance.0.f32() * 6.3) * 0.25;
                 let fire = Pos::at(pos.tile + around, pos.height + 10.0 + chance.0.f32() * 22.0);
@@ -1832,7 +1869,7 @@ impl Stranger {
     fn acting(&self) -> Act {
         match self.mood {
             _ if self.leap.is_some() => Act::Leap,
-            _ if self.performs > 0.0 => Act::Wind,
+            _ if self.performs > 0.0 => self.performs_as.unwrap_or(Act::Wind),
             // Nothing hides the sign that it is about to strike.
             Mood::Winding(_) => Act::Wind,
             Mood::Rushing(..) if self.breed == Breed::Brute => Act::Rush,
@@ -1934,6 +1971,7 @@ pub fn pose_strangers(
         }
         let color = match other.mood {
             _ if other.flinch > 0.0 => STRUCK,
+            _ if let Some(tint) = other.hide.tint() => tint,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
             _ => Color::WHITE,
         };
@@ -1971,9 +2009,10 @@ struct Fire(f32, f32, f32);
 
 impl Stranger {
     fn fire(&self) -> Fire {
-        let is_big = self.breed == Breed::Brute;
+        let is_big = matches!(self.breed, Breed::Brute | Breed::Specimen);
         match self.act {
             _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),
+            _ if self.hide.tint().is_some() => Fire(70.0, 1.9, self.chest()),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),

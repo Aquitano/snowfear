@@ -6,6 +6,7 @@ use crate::{
     art::{
         BLOCK_BAY, BLOCK_HALF, BLOCK_STOREY, BRIDGE_LEG, CONTAINER_HALF, Look, PORTAL_LEG, Part,
         TUNNEL_HALF, TUNNEL_PIECE,
+        institute::{LAMP, Piece},
     },
     iso::{Layer, Pos},
     view::Glow,
@@ -54,6 +55,18 @@ pub fn container(paint: u8, x: f32, y: f32) -> [Thing; 2] {
     [(false, -half), (true, half)].map(|(front, from_middle)| {
         Thing::new(Look::Container { paint, front }, x, y + from_middle)
     })
+}
+
+/// Wire around something that belongs to the institute, with a lamp that still warns of it.
+pub fn warning_fence(x: f32, y: f32) -> Thing {
+    let lamp = Glow::new(Vec3::new(1.0, 0.2, 0.12), 54.0, 0.6)
+        .flickers(0.5)
+        .lifted(8.0)
+        .halo(20.0, 0.6, LAMP);
+    Thing {
+        glow: Some(lamp),
+        ..Thing::new(Look::Institute(Piece::Fence), x, y)
+    }
 }
 
 fn crossing(look: fn(Part) -> Look, leg: f32, y: f32) -> [Thing; 3] {

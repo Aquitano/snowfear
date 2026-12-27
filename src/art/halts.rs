@@ -79,6 +79,7 @@ impl Ruin {
                 plain(PANEL),
                 48.0,
             ),
+            Ruin::Institute => (super::institute::PANELLED, plain(PANEL), 60.0),
         };
         let dado = matches!(self, Ruin::Brick | Ruin::Station)
             .then_some(textured(GREEN, Texture::Flaking(BRICK)));
@@ -142,7 +143,7 @@ pub fn wall(ruin: Ruin, arms: u8, kind: WallKind, worn: u8) -> Model {
             let frame = plain(LINEN).grimy(1.0);
             let shard = plain(GLASS).snowed(0.3);
             // The laboratory is sealed. Keep the panes behind the frames until the roof lifts.
-            if ruin == Ruin::Station {
+            if matches!(ruin, Ruin::Station | Ruin::Institute) {
                 model = model.cuboid(
                     place(-6.0, -2.0, sill),
                     place(6.0, -1.0, lintel),

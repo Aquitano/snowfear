@@ -9,6 +9,8 @@ mod stalker;
 mod stoker;
 mod subject;
 
+pub use subject::{Harm, Hide};
+
 use bevy::{ecs::schedule::ScheduleConfigs, ecs::system::ScheduleSystem, prelude::*};
 
 /// All of them, one after the other.

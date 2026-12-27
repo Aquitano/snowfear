@@ -1161,4 +1161,8 @@ class Driver(Guise):
 
 
 CREATURES = [Walker(), Crawler(), Shooter(), Brute(), Face(), Remains(), Passenger()]
+
+from institute import FROM_THE_INSTITUTE  # noqa: E402, they are built from what is above
+
+CREATURES += FROM_THE_INSTITUTE
 GUISES = [Double(), Driver()]

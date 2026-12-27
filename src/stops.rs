@@ -16,6 +16,7 @@ use bevy::{
 use crate::{
     art::{
         Art, BANKS, Look, PLANTS, Ruin, TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, TREES, WallKind,
+        institute::{Piece, Vat, floor as clean_floor, painted_pad},
         palette::*,
         raster::{self, DIGITS, Model, Seen, Texture, plain, textured, tone},
     },
@@ -295,7 +296,7 @@ impl Stop {
             Stop::Crevasse => (ice::CREVASSE, Ruin::Sheet, Ice, 2.5, 0.3, [4, 2, 2]),
             Stop::Laboratory => (
                 institute::LABORATORY,
-                Ruin::Station,
+                Ruin::Institute,
                 Institute,
                 2.0,
                 0.1,
@@ -303,7 +304,7 @@ impl Stop {
             ),
             Stop::Array => (
                 institute::ARRAY,
-                Ruin::Sheet,
+                Ruin::Institute,
                 Institute,
                 2.5,
                 0.2,
@@ -311,7 +312,7 @@ impl Stop {
             ),
             Stop::Vault => (
                 institute::VAULT,
-                Ruin::Station,
+                Ruin::Institute,
                 Institute,
                 2.5,
                 0.1,
@@ -379,7 +380,13 @@ impl Stop {
     pub fn is_roofed(self) -> bool {
         matches!(
             self,
-            Stop::Station | Stop::Glasshouse | Stop::Pit | Stop::Observatory | Stop::Flooded
+            Stop::Station
+                | Stop::Glasshouse
+                | Stop::Pit
+                | Stop::Observatory
+                | Stop::Flooded
+                | Stop::Laboratory
+                | Stop::Vault
         )
     }
 }
@@ -396,6 +403,7 @@ impl Stop {
 // Z watchtower   r fire basket   X solid rock   M mine cart
 // g bed of plants   Q what only this stop has
 // f floodlight   x switch of the floodlights   G signal cabin
+// t tank of the institute   D dish   k desk
 
 const HALT: &str = "\
 == T       d  o    T
@@ -959,6 +967,10 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
                 things.push(Thing::new(Look::RockFace(index % 2), 9.5 + along, -9.0));
             }
         }
+        Stop::Laboratory | Stop::Array | Stop::Vault => {
+            let posts = (0..6).map(|post| f32::from(post as u8) * 4.0 - 3.0);
+            things.extend(posts.map(|y| things::warning_fence(35.6, y)));
+        }
         Stop::ColdStore => {
             things.extend(coal_bridge(-7.0));
         }
@@ -1056,7 +1068,7 @@ impl BossKind {
             Self::Flooded => "Flooded station brute",
             Self::Skyline => "Skyline boss",
             Self::Crevasse => "Crevasse boss",
-            Self::Vault => "Vault boss",
+            Self::Vault => "Specimen nine",
         }
     }
 
@@ -1067,7 +1079,8 @@ impl BossKind {
             Self::Observatory => "A gust in the open blinds the shooter.",
             Self::Breakwater => "Lead the brute onto thin ice.",
             Self::Flooded => "Power the pumps and draw it into the dry lane.",
-            Self::Skyline | Self::Crevasse | Self::Vault => "Watch how it moves.",
+            Self::Skyline | Self::Crevasse => "Watch how it moves.",
+            Self::Vault => "It heals in the tanks. Break the glass first.",
         }
     }
 }
@@ -1327,6 +1340,7 @@ impl Map {
             (Ruin::Concrete, at) if at % 5 != 0 => WallKind::Coils,
             (Ruin::Brick | Ruin::Sheet | Ruin::Log, at) if at % 3 == 1 => WallKind::Window,
             (Ruin::Coach, at) if at % 2 == 1 => WallKind::Window,
+            (Ruin::Institute, at) if at % 4 == 1 => WallKind::Window,
             _ => WallKind::Plain,
         };
         Some(Look::Wall {
@@ -1364,7 +1378,7 @@ impl Map {
             b'.' | b'n' | b'J' | b'K' | b'P' | b'l' | b'x' | b'u' | b'N' | b'g' | b'Q' | b'r' => {
                 true
             }
-            b'c' | b's' | b'b' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
+            b'c' | b's' | b'b' | b'@' | b't' | b'k' => [(1, 0), (-1, 0), (0, 1), (0, -1)]
                 .iter()
                 .any(|(x, y)| matches!(self.at(column + x, row + y), b'.' | b'n')),
             _ => false,
@@ -1379,6 +1393,7 @@ pub fn roofs(stop: Stop) -> Option<Model> {
         Ruin::Sheet => textured(HULL, Texture::Folds(3.0)).rusty(0.6),
         Ruin::Brick | Ruin::Concrete => textured(PANEL, Texture::Plates(16.0, 16.0)),
         Ruin::Coach | Ruin::Hull => textured(HULL, Texture::Plates(16.0, 24.0)).rusty(0.5),
+        Ruin::Institute => plain(PANEL).grimy(0.4),
         // Its own roof lies right on top. From inside one sees this one.
         Ruin::Station => textured(PANEL, Texture::Plates(16.0, 16.0)).rusty(0.3),
         Ruin::Gallery => plain(STONE),
@@ -1556,10 +1571,7 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
                     tone(&STONE, if seam { 0.4 } else { level + 0.3 })
                 }
                 Stop::IceShelf | Stop::Caravan | Stop::Crevasse => tone(&ICE, level),
-                Stop::Laboratory | Stop::Array | Stop::Vault => {
-                    let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(16.0) < 1.0;
-                    tone(&LINING, if seam { 0.4 } else { level + 0.4 })
-                }
+                Stop::Laboratory | Stop::Array | Stop::Vault => clean_floor(x, y, level),
                 Stop::Foundry => {
                     let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(16.0) < 1.0;
                     tone(&BRICK, if seam { 0.35 } else { level + 0.2 })
@@ -1584,6 +1596,12 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
         }
         if map.is_footing(column, row) {
             return blown(0.56).or(Some(tone(&STONE, 0.5 + stains * 1.3 + grit * 0.3)));
+        }
+        if stop == Stop::Array {
+            let from = here - (institute::PAD.as_vec2() + 0.5) * 16.0;
+            if let Some(pad) = painted_pad(from.x, from.y, grit).filter(|_| snow < 0.6) {
+                return Some(pad);
+            }
         }
         if stop == Stop::Pit {
             if map.at(column, row) == b'X' {
@@ -1634,7 +1652,8 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
                 .iter()
                 .map(|tree| 1.0 - here.distance(*tree) / 26.0)
                 .fold(0.0, f32::max),
-            Land::Works | Land::City | Land::Institute => 0.55 - (x - 32.0) / 176.0,
+            Land::Institute => 0.0,
+            Land::Works | Land::City => 0.55 - (x - 32.0) / 176.0,
             Land::Waste | Land::Ice => 0.0,
         };
         if grit * 0.45 + stains * 0.75 < bare {
@@ -1802,6 +1821,7 @@ fn facility_blueprints(run: &Run, stop: Stop, symbol: u8) -> Option<(Recipe, Rec
             Recipe::Spike,
         ],
         (Stop::Breakwater, b'P') => &[Recipe::Scattergun, Recipe::Hot, Recipe::Spike, Recipe::Drum],
+        (Stop::Vault, b'K') => &[Recipe::Organ, Recipe::Hot, Recipe::Drum, Recipe::Barrel],
         (Stop::Flooded, b'Q') => &[Recipe::Longarm, Recipe::Hot, Recipe::Spike, Recipe::Barrel],
         _ => return None,
     };
@@ -1847,7 +1867,7 @@ fn footprint(cell: IVec2, symbol: u8) -> Vec<IVec2> {
         b'W' => return truck_tiles(cell).collect(),
         b'S' | b'F' => IVec2::Y,
         b'C' => IVec2::new(1, 2),
-        b'H' | b'Z' | b'A' => IVec2::ONE,
+        b'H' | b'Z' | b'A' | b't' | b'D' => IVec2::ONE,
         b'M' => IVec2::X,
         b'G' => IVec2::new(2, 1),
         _ => return vec![cell],
@@ -1876,6 +1896,8 @@ fn half_of(symbol: u8) -> Option<Vec2> {
         b'C' => (20.0, 40.0),
         b'H' | b'Z' => (21.0, 21.0),
         b'G' => (36.0, 22.0),
+        b't' => (18.0, 18.0),
+        b'D' => (10.0, 11.0),
         _ => return None,
     };
     Some(Vec2::new(x, y))
@@ -2102,6 +2124,12 @@ pub fn spawn_stop(
             }
             b'H' => stand(Look::Tank),
             b'G' => stand(Look::SignalCabin),
+            b'D' => stand(Look::Institute(Piece::SmallDish)),
+            b'k' => stand(Look::Institute(Piece::Desk)),
+            b't' => {
+                let tank = put(Look::Institute(Piece::Vat(Vat::Full)));
+                commands.entity(tank).insert(crate::bosses::tank());
+            }
             b'A' => stand(Look::ShipBow),
             b'r' => {
                 let is_first = row == PIT_ENTRANCE;
@@ -2218,7 +2246,7 @@ pub fn spawn_stop(
             blocked.insert(part);
             if matches!(
                 symbol,
-                b'#' | b'J' | b'X' | b'I' | b'H' | b'W' | b'C' | b'G' | b'A'
+                b'#' | b'J' | b'X' | b'I' | b'H' | b'W' | b'C' | b'G' | b'A' | b't'
             ) {
                 cover.insert(part);
             }
@@ -2557,6 +2585,7 @@ mod tests {
             Stop::Observatory,
             Stop::Breakwater,
             Stop::Flooded,
+            Stop::Vault,
         ] {
             let map = Map::of(stop);
             let mut blocked = HashSet::default();
@@ -2600,6 +2629,7 @@ mod tests {
             (Stop::Sawmill, b'K'),
             (Stop::Observatory, b'K'),
             (Stop::Breakwater, b'P'),
+            (Stop::Vault, b'K'),
         ] {
             assert!(
                 Map::of(stop).cells().any(|(_, found)| found == symbol),

@@ -9,6 +9,7 @@ pub mod grips;
 mod halts;
 mod hull;
 pub mod icons;
+pub mod institute;
 mod leftovers;
 pub mod models;
 pub mod palette;
@@ -145,6 +146,7 @@ pub enum Look {
     Barriers,
     GuardBox,
     Marker,
+    Institute(institute::Piece),
     Pillar,
     /// A rail of the given length in tiles.
     HookRail(u8),
@@ -408,6 +410,8 @@ pub enum Ruin {
     /// Rock behind timber.
     Gallery,
     Station,
+    /// White panels with a stripe.
+    Institute,
 }
 
 /// Heights stay below 190, so a lower alpha is a hole in the picture.
@@ -808,6 +812,7 @@ fn all_models() -> Vec<(Look, Model)> {
     models.extend((0..BANKS).flat_map(|kind| {
         [false, true].map(|along_x| (Look::Bank { along_x, kind }, wilds::bank(along_x, kind)))
     }));
+    models.extend(institute::Piece::ALL.map(|piece| (Look::Institute(piece), piece.model())));
     models.extend((0..10).map(|digit| (Look::Digit(digit), district::digit(digit))));
     models.extend(stops::HOOK_RAILS.map(|tiles| (Look::HookRail(tiles), halts::hook_rail(tiles))));
     models.extend([
@@ -1217,8 +1222,9 @@ fn trace_of(land: Land, x: f32, y: f32, level: f32) -> Option<u32> {
             let soot = (patch - 0.3) * 1.7 * share;
             (soot > 0.12).then(|| dirty(&SOOT, level - 0.1, soot + (grit - 0.5) * 0.25))
         }
+        Land::Institute => institute::trace(x, y, level, share, patch),
         // The wind has combed it.
-        Land::Waste | Land::City | Land::Ice | Land::Institute => {
+        Land::Waste | Land::City | Land::Ice => {
             let bend = patches(64.0, 64.0, 16, x, y) * 40.0;
             let ridge = ((x * 0.35 + y + bend) / 11.0).fract();
             let crest = match ridge {
