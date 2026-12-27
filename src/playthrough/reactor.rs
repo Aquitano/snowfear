@@ -236,4 +236,8 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
         );
     }
     assert!(game.place().distance(game.part(Works::Core)) < 2.);
+    // The test jump skips the patrol but retains the extraction and the fight.
+    game.wait(5.);
+    game.hold(KeyCode::KeyE, 2.8);
+    assert!(fight(&mut game).1 > 0.);
 }

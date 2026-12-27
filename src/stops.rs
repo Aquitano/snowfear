@@ -2241,14 +2241,14 @@ pub fn spawn_stop(
                 let spire = symbol == b'&';
                 let land = stop.land();
                 let look = if spire {
-                    Look::Monument(land)
+                    Look::Monument(stop)
                 } else {
                     Look::Outpost(land)
                 };
                 let entity = put(look);
                 if spire {
                     commands.entity(entity).insert(Landmark);
-                    crate::expedition::lights::install(commands, art, land, shifted(tile, 0.));
+                    crate::expedition::lights::install(commands, art, stop, shifted(tile, 0.));
                 }
                 let (radius, lift) = if spire { (210., 66.) } else { (92., 35.) };
                 commands.entity(entity).insert((
@@ -2546,8 +2546,9 @@ pub fn spawn_stop(
         return (blocked, cover);
     }
     let mut crowd = crowd(&mut run.rng, stop, run.trips);
-    if tower.is_some() {
-        // Those of the land do not come in here.
+    if tower.is_some() || (run.tries.touring && stop == Stop::Station) {
+        // At the tower everyone is already in line. The solo preview goes
+        // straight to the cradle without first fighting through the patrol.
         crowd.clear();
     }
     let friends = run.players() as u32 - 1;

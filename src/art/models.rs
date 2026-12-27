@@ -232,17 +232,34 @@ pub fn planks(count: usize) -> Model {
     model.shadow([0.0, 0.0], [8.0, 11.0]).outlined()
 }
 
-/// How far above the floor the bulb of a hanging lamp is.
+/// Height of the tube above the floor.
 pub const HANGING_LAMP: f32 = 38.0;
 
 pub fn hanging_lamp() -> Model {
-    let tin = plain(GREEN).grimy(0.8).rusty(0.3);
-    Model::new()
-        .cylinder([0.0, 0.0, HANGING_LAMP + 6.0], 2, 0.6, 9.0, plain(COAL))
-        .cylinder([0.0, 0.0, HANGING_LAMP + 3.5], 2, 2.0, 2.5, tin)
-        .cylinder([0.0, 0.0, HANGING_LAMP + 1.5], 2, 3.8, 2.0, tin)
-        .ellipsoid([0.0, 0.0, HANGING_LAMP + 0.5], [2.4, 2.4, 2.6], LAMP)
-        .outlined()
+    strip_light(7., LAMP)
+}
+
+/// Twin insulated drop wires and an enamel strip with a caged diffuser.
+pub fn strip_light(half: f32, tube: Material) -> Model {
+    let tin = plain(GREEN).grimy(0.73).rusty(0.23);
+    let z = HANGING_LAMP;
+    let mut m = Model::new()
+        .cuboid([-half, -2.5, z + 1.], [half, 2.5, z + 4.], tin)
+        .cuboid([-half + 1., -2.7, z - 1.], [half - 1., 2.7, z + 1.6], tube)
+        .cuboid([-half + 2.5, -0.75, z + 4.], [half - 2.5, 0.75, z + 4.4], tube);
+    for s in [-1., 1.] {
+        let x = s * (half - 1.);
+        m = m
+            .cylinder([x, 0., z + 4.], 2, 0.5, 10., plain(COAL))
+            .cuboid([x - 1., -2.6, z - 1.5], [x + 1., 2.6, z + 3.5], tin);
+        let x = s * (half - 2.) * 0.52;
+        m = m.cuboid(
+            [x - 0.44, -2.2, z - 1.3],
+            [x + 0.44, 2.2, z + 2.],
+            plain(IRON),
+        );
+    }
+    m.outlined()
 }
 
 pub fn stove() -> Model {

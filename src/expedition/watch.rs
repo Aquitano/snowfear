@@ -94,6 +94,7 @@ pub fn wake(
         return;
     }
     let first = run.trips == 0;
+    let mut introduced = false;
     if first && run.expedition.posts.iter().any(|p| p.up) {
         return;
     }
@@ -132,7 +133,11 @@ pub fn wake(
             Breed::Mender => "Mender. Hit the welder to cut the repair beam.",
             _ => unreachable!(),
         };
-        say.write(Say::new(line));
+        // Two overlapping posts should never fill the screen with instructions.
+        if !introduced {
+            say.write(Say::new(line));
+            introduced = true;
+        }
         if first {
             break;
         }

@@ -2,7 +2,7 @@
 //! fittings in the models, so the two cameras see them in the same place.
 //! No gameplay timers, random rolls or collision here.
 
-use bevy::prelude::*;
+use bevy::{prelude::*, sprite::Anchor};
 
 use super::district;
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
     lamps::Soft,
     run::Run,
     sky::daylight,
-    stops::{AtStop, Land, Landmark, districts},
+    stops::{AtStop, Land, Landmark, Stop, districts},
     view::Glow,
 };
 
@@ -24,13 +24,25 @@ const COLD: Vec3 = Vec3::new(0.19, 0.71, 1.);
 #[derive(Component)]
 pub struct Accent(usize);
 
+#[derive(Component)]
+pub struct Propeller;
+
 fn place(origin: Vec2, [x, y, z]: [f32; 3]) -> Pos {
     Pos::at(origin + Vec2::new(x, y) / 16., z)
 }
 
-pub fn install(commands: &mut Commands, art: &Art, land: Land, centre: Pos) {
+pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
+    if stop == Stop::Express {
+        commands.spawn((
+            AtStop,
+            Propeller,
+            place(centre.tile, [68., 0., 80.]),
+            Layer::NearSide,
+            art.sprite(Look::Propeller(0)),
+        ));
+    }
     for index in 0..3 {
-        let (offset, glow) = fitting(land, index, 0., false);
+        let (offset, glow) = fitting(stop, index, 0., false);
         let mut lamp = commands.spawn((
             AtStop,
             Accent(index),
@@ -39,7 +51,7 @@ pub fn install(commands: &mut Commands, art: &Art, land: Land, centre: Pos) {
             Visibility::default(),
             place(centre.tile, offset),
         ));
-        if land == Land::Institute {
+        if stop == Stop::Laboratory {
             lamp.insert((Layer::NearSide, art.sprite(Look::Planet(index as u8))));
         }
     }
@@ -49,8 +61,106 @@ fn bulb(colour: Vec3, radius: f32, power: f32, halo: f32) -> Glow {
     Glow::new(colour, radius, power).halo(radius * 0.37, halo * power, 0.)
 }
 
-fn fitting(land: Land, index: usize, t: f32, on: bool) -> ([f32; 3], Glow) {
+/// Anchor the three bulbs to the windows, fires and beacons of this stop.
+/// Some buildings have moving fittings and supply their own positions.
+fn sockets(stop: Stop, index: usize) -> Option<([f32; 3], Vec3)> {
+    let at = match stop {
+        Stop::ColdStore => [
+            ([9., 43., 37.], HONEY),
+            ([-20., -19., 166.], RED),
+            ([42., 15., 41.], HONEY),
+        ],
+        Stop::Yard => [
+            ([55., 4., 33.], HONEY),
+            ([-16., -15., 180.], RED),
+            ([24., 20., 138.], HONEY),
+        ],
+        Stop::Pit => [
+            ([0., 26., 43.], HONEY),
+            ([-21., 18., 130.], HONEY),
+            ([21., 18., 130.], HONEY),
+        ],
+        Stop::Signals => [
+            ([49., 6., 127.], HONEY),
+            ([-50., 6., 93.], RED),
+            ([-25., 6., 168.], RED),
+        ],
+        Stop::Glasshouse => [
+            ([20., 38., 32.], HONEY),
+            ([-10., 26., 136.], JADE),
+            ([38., 0., 23.], JADE),
+        ],
+        Stop::Timber => [
+            ([20., 14., 55.], HONEY),
+            ([-6., 38., 54.], JADE),
+            ([-8., 1., 90.], HONEY),
+        ],
+        Stop::Lake => [
+            ([4., 20., 59.], HONEY),
+            ([29., 0., 155.], HONEY),
+            ([41., 17., 64.], JADE),
+        ],
+        Stop::Express => [
+            ([17., 78., 112.], RED),
+            ([17., -78., 112.], HONEY),
+            ([-6., 1., 104.], HONEY),
+        ],
+        Stop::Post => [
+            ([0., 7., 130.], HONEY),
+            ([-20., 41., 29.], HONEY),
+            ([21., 32., 24.], HONEY),
+        ],
+        Stop::Boulevard => [
+            ([17., 41., 136.], HONEY),
+            ([34., 47., 42.], RED),
+            ([-29., 51., 21.], HONEY),
+        ],
+        Stop::TowerBlock => [
+            ([23., 41., 25.], HONEY),
+            ([-30., -31., 208.], RED),
+            ([47., 10., 88.], JADE),
+        ],
+        Stop::Caravan => [
+            ([10., 37., 36.], HONEY),
+            ([-39., -26., 102.], COLD),
+            ([25., 12., 69.], HONEY),
+        ],
+        Stop::DrillCamp => [
+            ([0., 17., 34.], COLD),
+            ([-13., 3., 192.], RED),
+            ([14., 20., 150.], HONEY),
+        ],
+        Stop::Ward => [
+            ([22., 41., 39.], JADE),
+            ([25., 0., 63.], Vec3::new(0.7, 0.28, 1.)),
+            ([-11., 35., 71.], COLD),
+        ],
+        Stop::Array => [
+            ([3., 21., 150.], Vec3::new(0.65, 0.32, 1.)),
+            ([0., -13., 102.], HONEY),
+            ([18., 24., 22.], COLD),
+        ],
+        _ => return None,
+    };
+    Some(at[index])
+}
+
+fn fitting(stop: Stop, index: usize, t: f32, on: bool) -> ([f32; 3], Glow) {
+    let land = stop.land();
     let wave = |rate: f32| 0.5 + 0.5 * (rate * t).sin();
+    if let Some((at, tint)) = sockets(stop, index) {
+        let industrial = land == Land::Works;
+        let idle = if industrial { 0.32 } else { 1.15 };
+        let power = if on {
+            idle
+        } else {
+            0.82 + wave(1.7 + index as f32 * 0.63) * 0.31
+        };
+        return (
+            at,
+            bulb(tint, if index == 0 { 103. } else { 76. }, power, 0.45),
+        );
+    }
     match (land, index) {
         (Land::Works, 0) => {
             let spill = if on {
@@ -175,6 +285,7 @@ pub fn show(
     art: Res<Art>,
     mut buildings: Query<&mut Glow, (With<Landmark>, Without<Accent>)>,
     mut lamps: Query<(&Accent, &mut Pos, &mut Glow)>,
+    mut blades: Query<(&mut Sprite, &mut Anchor), With<Propeller>>,
     mut orbit_time: Local<f32>,
     mut next: Local<f32>,
 ) {
@@ -188,17 +299,26 @@ pub fn show(
     let t = time.elapsed_secs();
     let dt = time.delta_secs();
     *orbit_time += dt * if on { 1.1 } else { 0.48 };
+    for (mut sprite, mut anchor) in &mut blades {
+        let frame = (*orbit_time * 16.) as u32 % 8;
+        art.repaint(
+            Look::Propeller(frame as u8),
+            Color::WHITE,
+            &mut sprite,
+            &mut anchor,
+        );
+    }
     for mut building in &mut buildings {
         *building = central(land, t, on);
         building.power *= 1. - night * 0.18;
     }
     for (accent, mut at, mut glow) in &mut lamps {
-        let clock = if land == Land::Institute {
+        let clock = if stop == Stop::Laboratory {
             *orbit_time
         } else {
             t
         };
-        let (offset, mut light) = fitting(land, accent.0, clock, on);
+        let (offset, mut light) = fitting(stop, accent.0, clock, on);
         let there = place(origin, offset);
         if there.tile != at.tile || there.height != at.height {
             *at = there;
@@ -210,13 +330,14 @@ pub fn show(
     }
     *next -= dt;
     if *next <= 0. {
-        *next = air(&mut commands, &art, origin, land, t, on);
+        *next = air(&mut commands, &art, origin, stop, t, on);
     }
 }
 
 /// A little motion at the source gives each place a different rhythm. Only
 /// emit a single puff per frame even if the viewer has been away for a while.
-fn air(commands: &mut Commands, art: &Art, origin: Vec2, land: Land, t: f32, on: bool) -> f32 {
+fn air(commands: &mut Commands, art: &Art, origin: Vec2, stop: Stop, t: f32, on: bool) -> f32 {
+    let land = stop.land();
     let count = (t * 13.) as usize;
     let (u, v) = (t * 4.7).sin_cos();
     let mut spark = |offset, colour, drift, rise, gravity, left| {
@@ -237,9 +358,17 @@ fn air(commands: &mut Commands, art: &Art, origin: Vec2, land: Land, t: f32, on:
     let frost = Color::srgb(0.65, 0.87, 1.);
     let (tip, drift, rise, size, alpha, colour, wait) = match land {
         Land::Works => {
+            if stop == Stop::Signals {
+                return 0.6;
+            }
             if !on {
                 spark(
-                    [38., 38., 22.],
+                    match stop {
+                        Stop::ColdStore => [43., 16., 21.],
+                        Stop::Yard => [57., 0., 33.],
+                        Stop::Pit => [4., 25., 35.],
+                        _ => [38., 38., 22.],
+                    },
                     Color::linear_rgb(2.8, 0.67, 0.08),
                     Vec2::new(u, v),
                     41. + 15. * u,
@@ -247,7 +376,13 @@ fn air(commands: &mut Commands, art: &Art, origin: Vec2, land: Land, t: f32, on:
                     1.,
                 );
             }
-            let tip = if on {
+            let tip = if stop == Stop::ColdStore {
+                [-20., -19., 166.]
+            } else if stop == Stop::Yard {
+                [35., 7., 35.]
+            } else if stop == Stop::Pit {
+                [13., 15., 53.]
+            } else if on {
                 [4. + 15. * v, 4. + 15. * u, 94.]
             } else if count.is_multiple_of(2) {
                 [-27., -27., 188.]
@@ -280,7 +415,12 @@ fn air(commands: &mut Commands, art: &Art, origin: Vec2, land: Land, t: f32, on:
                 1.7,
             );
             (
-                [26., 0., 128.],
+                match stop {
+                    Stop::Glasshouse => [-13., 16., 113.],
+                    Stop::Timber => [-30., -20., 147.],
+                    Stop::Lake => return 0.24,
+                    _ => [26., 0., 128.],
+                },
                 Vec2::new(0.55, -0.22),
                 21.,
                 24.,
@@ -289,7 +429,16 @@ fn air(commands: &mut Commands, art: &Art, origin: Vec2, land: Land, t: f32, on:
                 if on { 0.14 } else { 0.32 },
             )
         }
-        Land::Waste if !on => {
+        Land::Waste if stop == Stop::Express => (
+            [47., 14., 73.],
+            Vec2::new(-1.3, 0.08),
+            6.,
+            18.,
+            0.25,
+            frost,
+            0.18,
+        ),
+        Land::Waste if !on && stop == Stop::Camp => {
             let side = if count.is_multiple_of(2) { -1. } else { 1. };
             (
                 [-49., side * 21., 52.],
@@ -301,6 +450,24 @@ fn air(commands: &mut Commands, art: &Art, origin: Vec2, land: Land, t: f32, on:
                 0.21,
             )
         }
+        Land::Ice if stop == Stop::Caravan => (
+            [25., 10., 71.],
+            Vec2::new(0.55, -0.28),
+            16.,
+            21.,
+            0.36,
+            frost,
+            0.26,
+        ),
+        Land::Ice if stop == Stop::DrillCamp && !on => (
+            [v * 16., u * 16., 18.],
+            Vec2::new(u, v) * 0.4,
+            17.,
+            30.,
+            0.35,
+            frost,
+            0.19,
+        ),
         Land::Ice if !on && (t * 2.).sin() > 0.4 => (
             [36., 36., 46.],
             Vec2::new(0.66 + u * 0.39, 0.66 + v * 0.39),
@@ -344,16 +511,19 @@ mod tests {
 
     #[test]
     fn lamps_follow_the_fixtures_in_both_states() {
-        for land in Land::ALL {
+        for stop in Stop::ALL
+            .into_iter()
+            .filter(|s| districts::name(*s).is_some())
+        {
             for on in [true, false] {
                 for step in 0..180 {
                     let t = step as f32 * 0.25;
                     for index in 0..3 {
-                        let (offset, gl) = fitting(land, index, t, on);
+                        let (offset, gl) = fitting(stop, index, t, on);
                         let at = Vec3::from_array(offset);
                         assert!(at.is_finite() && (0. ..215.).contains(&at.z));
                         assert!((0. ..=2.).contains(&gl.power));
-                        if land == Land::Institute {
+                        if stop == Stop::Laboratory {
                             let radius = (at - Vec3::Z * 100.).length();
                             assert!((radius - [61., 54., 43.][index]).abs() < 0.001);
                         }

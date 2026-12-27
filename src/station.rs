@@ -691,9 +691,9 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
             },
             Layer::NearSide,
             Nudge(1.0),
-            art.sprite(Look::HangingLamp),
+            art.sprite(Look::StripLamp(0)),
             Soft,
-            Glow::new(LAMP, 125.0, 0.0).flickers(0.05).lifted(24.0),
+            Glow::new(LAMP, 134., 0.).flickers(0.04).halo(25., 0., 38.),
         ));
     }
     commands.spawn((
@@ -1224,7 +1224,7 @@ pub fn show(
         ),
         (Without<Lamp>, Without<CoreLight>),
     >,
-    mut lamps: Query<(&Lamp, &mut Glow), Without<CoreLight>>,
+    mut lamps: Query<(&Lamp, &mut Glow, &mut Sprite, &mut Anchor), Without<CoreLight>>,
     mut core: Query<&mut Glow, With<CoreLight>>,
 ) {
     let station = &run.station;
@@ -1286,7 +1286,7 @@ pub fn show(
         );
     }
     let seconds = time.elapsed_secs();
-    for (lamp, mut glow) in &mut lamps {
+    for (lamp, mut glow, mut sprite, mut anchor) in &mut lamps {
         // The roof keeps it in.
         (glow.color, glow.power) = match station.power {
             _ if !is_inside => (LAMP, 0.0),
@@ -1302,6 +1302,23 @@ pub fn show(
             Power::Gone(since) if since < 0.7 => (ALARM, 0.0),
             Power::Gone(_) => (ALARM, 0.45 + 0.35 * (seconds * 5.0).sin()),
         };
+        let power = glow.power;
+        if let Some(halo) = &mut glow.halo {
+            halo.power = power * 0.58;
+        }
+        let mode = if power < 0.12 {
+            0
+        } else if glow.color == LAMP {
+            1
+        } else {
+            2
+        };
+        art.repaint(
+            Look::StripLamp(mode),
+            Color::WHITE,
+            &mut sprite,
+            &mut anchor,
+        );
     }
     for mut glow in &mut core {
         let is_there = is_inside && station.core == Core::InThePit;

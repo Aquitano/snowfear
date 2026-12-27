@@ -1,13 +1,20 @@
-//! The six skylines. Large silhouettes, one luminous colour per industry and
+//! The route and its six lands. Large silhouettes, one luminous colour per industry and
 //! smaller buildings that repeat its details along the approach. These are solid
 //! models so the same stairs, gears and railings show up at eye level.
+
+mod air_mail;
+mod city;
+mod grove;
+mod ice;
+mod institute;
+mod works;
 
 use std::f32::consts::TAU;
 
 use bevy::prelude::{Vec2, Vec3};
 
 use super::{
-    Land, Look,
+    Land, Look, Stop,
     palette::*,
     raster::{Material, Model, Ramp, Texture, plain, textured},
 };
@@ -42,18 +49,47 @@ pub fn ink(land: Land) -> Ramp {
 }
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
-    for land in Land::ALL {
-        let (large, small) = match land {
-            Land::Works => (kiln(), crane()),
-            Land::Woods => (sapworks(), timber_yard()),
-            Land::Waste => (zeppelin(), vane()),
-            Land::City => (terminus(), viaduct()),
-            Land::Ice => (skull(), crystals()),
-            Land::Institute => (orrery(), lens()),
+    for stop in Stop::ALL {
+        let building = match stop {
+            Stop::Halt => kiln(),
+            Stop::ColdStore => works::thawing_plant(),
+            Stop::Yard => works::rolling_mill(),
+            Stop::Pit => works::headframe(),
+            Stop::Signals => works::switchyard(),
+            Stop::Village => sapworks(),
+            Stop::Timber => grove::woodmill(),
+            Stop::Glasshouse => grove::nursery(),
+            Stop::Lake => grove::ferry(),
+            Stop::Camp => zeppelin(),
+            Stop::Post => air_mail::moorings(),
+            Stop::Express => air_mail::plane(),
+            Stop::Parking => terminus(),
+            Stop::Boulevard => city::cinema(),
+            Stop::TowerBlock => city::market(),
+            Stop::IceShelf => skull(),
+            Stop::Caravan => ice::ribs(),
+            Stop::DrillCamp => ice::auger(),
+            Stop::Laboratory => orrery(),
+            Stop::Array => institute::antenna(),
+            Stop::Ward => institute::sleep_engine(),
+            _ => continue,
         };
-        models.push((Look::Monument(land), large));
+        models.push((Look::Monument(stop), building));
+    }
+    for land in Land::ALL {
+        let small = match land {
+            Land::Works => crane(),
+            Land::Woods => timber_yard(),
+            Land::Waste => vane(),
+            Land::City => viaduct(),
+            Land::Ice => crystals(),
+            Land::Institute => lens(),
+        };
         models.push((Look::Outpost(land), small));
         models.push((Look::Activator(land), controls(land)));
+    }
+    for frame in 0..8 {
+        models.push((Look::Propeller(frame), air_mail::propeller(frame)));
     }
     for (index, colour) in [AZURE, JADE, FLARE].into_iter().enumerate() {
         let r = [5.0, 7.0, 4.0][index];
@@ -713,21 +749,25 @@ fn orrery() -> Model {
         .cylinder([0., 0., 8.], 2, 37., 4., IRONWORK)
         .cylinder([0., 0., 12.], 2, 35., 3., sun)
         .cylinder([0., 0., 15.], 2, 33., 7., SLATE)
-        .turned(
-            [0., 0., 22.],
-            &[
-                [30., 30., 0.],
-                [16., 16., 12.],
-                [9., 9., 23.],
-                [14., 14., 28.],
-            ],
-            COPPER,
-        )
+        .cuboid([-9., -9., 22.], [9., 9., 48.], IRONWORK)
+        .cuboid([-10., -10., 33.], [10., 10., 39.], sun)
         .cylinder([0., 0., 48.], 2, 18., 3., IRONWORK)
         .cylinder([0., 0., 51.], 2, 14., 2., sun)
         .cylinder([0., 0., 51.], 2, 2., 123., COPPER)
         .ellipsoid([0., 0., 100.], [22., 22., 22.], sun)
         .ellipsoid([0., 0., 172.], [5., 5., 5.], LIGHT);
+    for s in [-1., 1.] {
+        for v in [-1., 1.] {
+            m = m
+                .cylinder([s * 17., v * 17., 21.], 2, 3.8, 19., COPPER)
+                .capsule(
+                    [s * 17., v * 17., 40.],
+                    [s * 10., v * 10., 49.],
+                    3.75,
+                    SLATE,
+                );
+        }
+    }
     // Inclined meridian, equator and ecliptic. Orbs are located exactly on
     // their tracks, even when the observatory is seen from below.
     for ring in 0..3 {

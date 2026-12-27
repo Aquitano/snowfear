@@ -78,6 +78,7 @@ pub enum Look {
     Bucket,
     Lantern,
     HangingLamp,
+    StripLamp(u8),
     Radio,
     Cactus,
     Coat,
@@ -248,8 +249,9 @@ pub enum Look {
         runs: bool,
     },
     CoolingPump(bool),
-    Monument(Land),
+    Monument(Stop),
     Planet(u8),
+    Propeller(u8),
     Outpost(Land),
     Activator(Land),
     Battery,
@@ -659,6 +661,24 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Bucket, bucket()),
         (Look::Lantern, lantern()),
         (Look::HangingLamp, hanging_lamp()),
+        (
+            Look::StripLamp(0),
+            strip_light(13., raster::plain(palette::GLASS)),
+        ),
+        (
+            Look::StripLamp(1),
+            strip_light(
+                13.,
+                raster::textured(palette::RIME, raster::Texture::Glowing),
+            ),
+        ),
+        (
+            Look::StripLamp(2),
+            strip_light(
+                13.,
+                raster::textured(palette::FLARE, raster::Texture::Glowing),
+            ),
+        ),
         (Look::Radio, radio()),
         (Look::Cactus, cactus()),
         (Look::Coat, coat()),

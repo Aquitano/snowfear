@@ -1,7 +1,9 @@
 //! The platform maps tell the near story. A service line links the last cars to
-//! a second district. Its square can face four ways and it has two side streets.
+//! a second district. Each square has its own layout and two side streets.
 //! No random numbers here. The map, the ground painting and path finding on all
 //! machines use the same set of cells.
+
+mod squares;
 
 use super::{Land, MAP_CORNER, Map, Stop};
 use crate::art::{monuments::ink, palette::*, raster::tone};
@@ -23,7 +25,6 @@ pub fn colour(land: Land) -> Vec3 {
 // The rest of the alphabet is the one beside the map of Halt 14.
 struct Plan {
     square: &'static str,
-    turns: usize,
     near: &'static str,
     far: &'static str,
     name: &'static str,
@@ -31,33 +32,33 @@ struct Plan {
 
 const fn plan(stop: Stop) -> Option<Plan> {
     use Stop::*;
-    let (square, turns, near, far, name) = match stop {
-        Halt => (FURNACES, 0, COAL_YARD, MACHINE_SHOP, "The red kiln"),
-        ColdStore => (FURNACES, 1, WAREHOUSE, COAL_YARD, "The thawing plant"),
-        Yard => (FURNACES, 2, MACHINE_SHOP, DEPOT, "The rolling mill"),
-        Pit => (FURNACES, 3, COAL_YARD, TRENCH, "The smelting pit"),
-        Signals => (FURNACES, 0, DEPOT, WAREHOUSE, "The signal works"),
-        Timber => (GROVE, 2, LOGS, LODGE, "The ironwood"),
-        Village => (GROVE, 0, LODGE, ORCHARD, "The sapworks"),
-        Glasshouse => (GROVE, 1, ORCHARD, LOGS, "The grafting beds"),
-        Lake => (GROVE, 3, LOCH, LODGE, "The sunken grove"),
-        Post => (AERODROME, 1, TRENCH, DEPOT, "The mooring field"),
-        Express => (AERODROME, 3, DEPOT, WAREHOUSE, "Last air mail"),
-        Camp => (AERODROME, 0, WAREHOUSE, TRENCH, "The polar airlift"),
-        Boulevard => (TERMINUS, 2, ARCADE, DEPOT, "The midnight line"),
-        TowerBlock => (TERMINUS, 3, WAREHOUSE, ARCADE, "The terminal market"),
-        Parking => (TERMINUS, 0, DEPOT, MACHINE_SHOP, "The high station"),
-        IceShelf => (GRAVEYARD, 0, LOCH, TRENCH, "The ivory shelf"),
-        Caravan => (GRAVEYARD, 3, TRENCH, LOCH, "The whale road"),
-        DrillCamp => (GRAVEYARD, 1, MACHINE_SHOP, LOCH, "The blue dig"),
-        Laboratory => (ORRERY, 0, CLEAN_ROOM, MACHINE_SHOP, "The midnight sun"),
-        Array => (ORRERY, 2, DEPOT, CLEAN_ROOM, "The polar lens"),
-        Ward => (ORRERY, 1, CLEAN_ROOM, WAREHOUSE, "The sleep engine"),
+    use squares::*;
+    let (square, near, far, name) = match stop {
+        Halt => (FURNACES, COAL_YARD, MACHINE_SHOP, "The red kiln"),
+        ColdStore => (THAWING, WAREHOUSE, COAL_YARD, "The thawing plant"),
+        Yard => (ROLLING, MACHINE_SHOP, DEPOT, "The rolling mill"),
+        Pit => (HEADFRAME, COAL_YARD, TRENCH, "The smelting pit"),
+        Signals => (SWITCHES, DEPOT, WAREHOUSE, "The signal works"),
+        Timber => (WOODMILL, LOGS, LODGE, "The frozen mill"),
+        Village => (GROVE, LODGE, ORCHARD, "The sapworks"),
+        Glasshouse => (NURSERY, ORCHARD, LOGS, "The grafting beds"),
+        Lake => (FERRY, LOCH, LODGE, "The beached ferry"),
+        Post => (MOORINGS, TRENCH, DEPOT, "The mooring field"),
+        Express => (AIRSTRIP, DEPOT, WAREHOUSE, "Last air mail"),
+        Camp => (AERODROME, WAREHOUSE, TRENCH, "The polar airlift"),
+        Boulevard => (CINEMA, ARCADE, DEPOT, "The Lux cinema"),
+        TowerBlock => (EXCHANGE, WAREHOUSE, ARCADE, "The terminal market"),
+        Parking => (TERMINUS, DEPOT, MACHINE_SHOP, "The high station"),
+        IceShelf => (GRAVEYARD, LOCH, TRENCH, "The ivory shelf"),
+        Caravan => (RIBS, TRENCH, LOCH, "The whale road"),
+        DrillCamp => (DIG, MACHINE_SHOP, LOCH, "The blue dig"),
+        Laboratory => (ORRERY, CLEAN_ROOM, MACHINE_SHOP, "The midnight sun"),
+        Array => (RECEIVER, DEPOT, CLEAN_ROOM, "The polar lens"),
+        Ward => (SLEEP, CLEAN_ROOM, WAREHOUSE, "The sleep engine"),
         _ => return None,
     };
     Some(Plan {
         square,
-        turns,
         near,
         far,
         name,
@@ -236,16 +237,12 @@ pub(super) fn extend(stop: Stop, rows: &mut Vec<Vec<u8>>) {
         rows[LINE - 1][width - 4] = b'<';
     }
     // Keep the hill and the glazed houses confined to their original footprints.
-    let mut stamp = |map: &str, x: usize, y: usize, side: usize, turns: usize| {
+    let mut stamp = |map: &str, x: usize, y: usize, side: usize| {
         for (dy, row) in map.lines().enumerate() {
             assert!(dy < side && row.len() <= side, "At {stop:?}, {row:?}");
             for (dx, mut tile) in row.bytes().enumerate() {
                 if tile == b' ' {
                     continue;
-                }
-                let (mut u, mut v) = (dx, dy);
-                for _ in 0..turns {
-                    (u, v) = (side - 1 - v, u);
                 }
                 if matches!(stop, Stop::Pit | Stop::Glasshouse) {
                     tile = match tile {
@@ -254,13 +251,13 @@ pub(super) fn extend(stop: Stop, rows: &mut Vec<Vec<u8>>) {
                         other => other,
                     };
                 }
-                rows[y + v][x + u] = tile;
+                rows[y + dy][x + dx] = tile;
             }
         }
     };
-    stamp(plan.square, join + 1, 0, SIDE, plan.turns);
-    stamp(plan.near, 3, 30, 18, 0);
-    stamp(plan.far, join + 3, 30, 21, 0);
+    stamp(plan.square, join + 1, 0, SIDE);
+    stamp(plan.near, 3, 30, 18);
+    stamp(plan.far, join + 3, 30, 21);
     // A short row of customs bays in the extra space below the wider maps.
     if join >= 25 {
         for x in (22..join - 1).step_by(3) {
