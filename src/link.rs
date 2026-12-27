@@ -19,6 +19,7 @@ use crate::{
     legacy::{Legacy, Progress},
     run::SEATS,
     update::Version,
+    wardrobe::Skin,
 };
 
 /// Steps until a key counts, at most.
@@ -38,6 +39,8 @@ pub struct Start {
     pub delay: u32,
     /// Who comes in. For somebody who has not been there that is everybody.
     pub seats: [bool; SEATS],
+    /// Appearances of the crew already on the title page when somebody joins.
+    pub skins: [Option<Skin>; SEATS],
     /// Where the one sits who gets this.
     pub you: usize,
     /// The shared rival history and the host's own starting skills.

@@ -601,6 +601,7 @@ pub fn pose_player(
         None => 0.0,
     };
     let wanted = Stance {
+        skin: run.skin(),
         way,
         legs,
         facing: direction_index(player.facing),

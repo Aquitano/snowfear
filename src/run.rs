@@ -758,7 +758,30 @@ impl Run {
 
     /// What the one whose turn it is looks like.
     pub fn skin(&self) -> Skin {
-        self.skins()[self.turn].unwrap_or(Skin::Lineman)
+        self.seats[self.turn]
+            .as_ref()
+            .map_or(Skin::Lineman, |seat| seat.skin)
+    }
+
+    /// Names identify people in a shared round, so never take a crewmate's or the driver's.
+    pub fn cycle_skin(&mut self, turn: i32, people: &[Skin]) -> bool {
+        let skins = self.skins();
+        let Some(seat) = &mut self.seats[self.turn] else {
+            return false;
+        };
+        let Some(here) = people.iter().position(|skin| *skin == seat.skin) else {
+            return false;
+        };
+        let count = people.len() as i32;
+        for step in 1..count {
+            let next = (here as i32 + step * turn).rem_euclid(count);
+            let skin = people[next as usize];
+            if skin != self.driver && !skins.contains(&Some(skin)) {
+                seat.skin = skin;
+                return true;
+            }
+        }
+        false
     }
 
     /// What everybody looks like, by their seats.
@@ -1734,6 +1757,24 @@ mod tests {
         assert!(run.take_ember());
         assert_eq!((run.me.level, run.me.lessons, run.me.embers), (2, 1, 0));
         assert!(run.embers_needed() > needed);
+    }
+
+    #[test]
+    fn cycling_skins_wraps_and_skips_the_crew_and_driver() {
+        let mut run = run();
+        run.seat([Some(Skin::Miner), None, Some(Skin::Hiker), None]);
+        run.driver = Skin::Hunter;
+        let people = [Skin::Drifter, Skin::Hunter, Skin::Miner, Skin::Hiker];
+        run.turn_to(2);
+        assert!(run.cycle_skin(1, &people));
+        assert_eq!(run.skin(), Skin::Drifter);
+        assert!(run.cycle_skin(-1, &people));
+        assert_eq!(run.skin(), Skin::Hiker);
+        assert!(!run.cycle_skin(1, &people[1..]));
+        assert_eq!(
+            run.skins(),
+            [Some(Skin::Miner), None, Some(Skin::Hiker), None]
+        );
     }
 
     #[test]

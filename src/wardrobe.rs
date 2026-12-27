@@ -50,9 +50,18 @@ impl Skin {
 #[derive(Resource, Default)]
 pub struct Wardrobe {
     worn: Option<Skin>,
+    reserved: [Option<Skin>; SEATS],
 }
 
 impl Wardrobe {
+    /// When another guest arrives, deal only the empty places. A new round deals everybody anew.
+    pub fn keeping(reserved: [Option<Skin>; SEATS]) -> Self {
+        Self {
+            reserved,
+            ..default()
+        }
+    }
+
     /// Somebody for each seat, and who drives the other train. That one is whoever played last, if
     /// anybody did. `people` are those who have been drawn. If they are too few, somebody comes twice.
     pub fn deal(
@@ -63,16 +72,22 @@ impl Wardrobe {
     ) -> ([Skin; SEATS], Skin) {
         let mut free = people.to_vec();
         fastrand::Rng::with_seed(seed).shuffle(&mut free);
+        let reserved = std::mem::take(&mut self.reserved);
+        free.retain(|skin| !reserved.contains(&Some(*skin)));
         // Who has not been there yet comes first.
         free.sort_by_key(|skin| (Some(*skin) == driver, Some(*skin) == self.worn));
-        let mine = free.first().copied().unwrap_or(Skin::Lineman);
-        let driver = driver.or(free.get(1).copied()).unwrap_or(mine);
+        let mine = reserved[0]
+            .or_else(|| free.first().copied())
+            .unwrap_or(Skin::Lineman);
+        let driver = driver
+            .or_else(|| free.iter().copied().find(|skin| *skin != mine))
+            .unwrap_or(mine);
         self.worn = Some(mine);
         free.retain(|skin| ![mine, driver].contains(skin));
         let mut others = free.into_iter();
         let crew = std::array::from_fn(|who| match who {
             0 => mine,
-            _ => others.next().unwrap_or(mine),
+            _ => reserved[who].or_else(|| others.next()).unwrap_or(mine),
         });
         (crew, driver)
     }

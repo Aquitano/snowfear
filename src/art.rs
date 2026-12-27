@@ -956,6 +956,24 @@ fn figure_looks(skin: Skin, guise: Option<Guise>) -> impl Iterator<Item = Look> 
     })
 }
 
+fn standing(skin: Skin, guise: Option<Guise>) -> Look {
+    Look::Figure {
+        skin,
+        guise,
+        half: Half::Legs(Legs::Stand),
+        direction: 0,
+    }
+}
+
+/// A change on the title page needs pictures before the next pose, even if the host starts now.
+pub fn needs_crew(run: Res<Run>, art: Res<Art>) -> bool {
+    run.skins()
+        .into_iter()
+        .flatten()
+        .any(|skin| !art.has(standing(skin, None)))
+        || !art.has(standing(run.skin(), Some(Guise::Double)))
+}
+
 /// Cuts out the people of this run. Nobody needs the others yet.
 pub fn draw_crew(
     run: Res<Run>,
@@ -968,19 +986,19 @@ pub fn draw_crew(
         (run.driver, Some(Guise::Driver)),
     ];
     crew.extend(run.skins().into_iter().flatten().map(|skin| (skin, None)));
-    art.pictures.retain(|look, _| match look {
-        Look::Figure { skin, guise, .. } => crew.contains(&(*skin, *guise)),
-        Look::Carried { skin, .. } => crew.iter().any(|(other, _)| other == skin),
-        _ => true,
+    art.pictures.retain(|look, picture| {
+        let keep = match look {
+            Look::Figure { skin, guise, .. } => crew.contains(&(*skin, *guise)),
+            Look::Carried { skin, .. } => crew.iter().any(|(other, _)| other == skin),
+            _ => true,
+        };
+        if !keep {
+            footprints.remove(&picture.image.id());
+        }
+        keep
     });
     for (skin, guise) in crew {
-        let stands = Look::Figure {
-            skin,
-            guise,
-            half: Half::Legs(Legs::Stand),
-            direction: 0,
-        };
-        if art.has(stands) {
+        if art.has(standing(skin, guise)) {
             continue;
         }
         let sheet = Sheet::of(skin, guise).or_else(|| Sheet::of(Skin::Lineman, guise));

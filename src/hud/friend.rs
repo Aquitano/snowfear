@@ -3,9 +3,11 @@
 use bevy::prelude::*;
 
 use super::{
-    ACCENT, DIM, Fine, Font, REFUSED, Sight, TEXT, apart, choice, column,
+    ACCENT, DIM, Fine, Font, REFUSED, Sight, TEXT, apart, cap, choice, column,
     enamel::{Plate, arrow},
-    lettering, placed, put, row, show,
+    lettering, placed,
+    pointer::Presses,
+    put, row, show,
     warmth::Dial,
 };
 use crate::{
@@ -249,6 +251,9 @@ pub struct Stripe(usize);
 #[derive(Component)]
 pub struct HowMany;
 
+#[derive(Component)]
+pub struct MySkin;
+
 /// There is no room for it beside the places.
 #[derive(Component)]
 pub struct OnlyAlone;
@@ -259,15 +264,19 @@ const FEET: Vec2 = Vec2::new(17.0, 47.0);
 /// Towards whoever looks at the page.
 const LOOKS: u8 = 0;
 
-pub fn spawn_places(page: &mut ChildSpawnerCommands, font: &Font) {
-    page.spawn((
+pub fn spawn_places(room: &mut ChildSpawnerCommands, font: &Font) {
+    room.spawn((
         Places,
+        Plate::Page.node(),
         Node {
             display: Display::None,
-            ..column(4.0)
+            padding: UiRect::axes(px(8), px(11)),
+            margin: UiRect::right(px(6)),
+            ..column(6.0)
         },
     ))
     .with_children(|places| {
+        places.spawn((HowMany, lettering(font, "", 1.0, TEXT)));
         places.spawn(apart(3.0)).with_children(|row| {
             for (who, color) in SEAT_COLORS.into_iter().enumerate() {
                 row.spawn((
@@ -286,25 +295,40 @@ pub fn spawn_places(page: &mut ChildSpawnerCommands, font: &Font) {
                     }
                     place.spawn((
                         Stripe(who),
-                        BackgroundColor(color),
+                        BorderColor::all(color),
                         placed(Node {
                             left: px(1),
                             right: px(1),
+                            top: px(1),
                             bottom: px(1),
-                            height: px(2),
                             ..default()
                         }),
                     ));
                 });
             }
         });
-        places.spawn((HowMany, lettering(font, "", 1.0, DIM)));
+        places
+            .spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(3.0)
+            })
+            .with_children(|controls| {
+                controls
+                    .spawn((Presses(Some(KeyCode::KeyA)), Node::default()))
+                    .with_children(|key| cap(key, font, "A"));
+                controls.spawn((MySkin, lettering(font, "", 1.0, TEXT)));
+                controls
+                    .spawn((Presses(Some(KeyCode::KeyD)), Node::default()))
+                    .with_children(|key| cap(key, font, "D"));
+            });
+        places.spawn(lettering(font, "Late arrivals play next round.", 1.0, DIM));
     });
 }
 
 /// Who is here, on the pages before a round.
 pub fn show_places(
     run: Res<Run>,
+    party: Res<Party>,
     art: Res<Art>,
     mut places: Query<(&mut Node, Has<OnlyAlone>), Or<(With<Places>, With<OnlyAlone>)>>,
     mut portraits: Query<
@@ -316,20 +340,32 @@ pub fn show_places(
         (Without<Places>, Without<OnlyAlone>, Without<Portrait>),
     >,
     mut count: Query<&mut Text, With<HowMany>>,
+    mut mine: Query<(&mut Text, &mut TextColor), (With<MySkin>, Without<HowMany>)>,
 ) {
     let players = run.players();
     for (mut node, is_only_alone) in &mut places {
         show(&mut node, (players == 1) == is_only_alone);
     }
+    if players < 2 {
+        return;
+    }
     for mut text in &mut count {
-        put(
-            &mut text,
-            format!("{players} of {SEATS} are here\nLate arrivals play next round."),
-        );
+        put(&mut text, format!("Crew    {players} of {SEATS} are here"));
+    }
+    for (mut text, mut color) in &mut mine {
+        put(&mut text, format!("Your skin    {}", run.name(party.me)));
+        color.set_if_neq(TextColor(SEAT_COLORS[party.me]));
     }
     let skins = run.skins();
     for (Stripe(who), mut node) in &mut stripes {
         show(&mut node, skins[*who].is_some());
+        let mut border = UiRect::bottom(px(2));
+        if *who == party.me {
+            border = UiRect::all(px(2));
+        }
+        if node.border != border {
+            node.border = border;
+        }
     }
     for (Portrait(who, half), mut image, mut node) in &mut portraits {
         let look = skins[*who].map(|skin| Look::Figure {
