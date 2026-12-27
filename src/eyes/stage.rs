@@ -136,6 +136,7 @@ fn is_wall(look: Look) -> bool {
             | Look::Gangway
             | Look::StopGround(_)
             | Look::Roofs(_)
+            | Look::Skyscraper(_)
     )
 }
 
