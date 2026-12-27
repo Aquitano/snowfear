@@ -173,6 +173,7 @@ pub fn loot_look(loot: Loot) -> Look {
         Loot::Rounds => Look::RoundsBox,
         Loot::Flare => Look::FlareStick,
         Loot::Drawing(_) => Look::Drawing,
+        Loot::Blueprints(..) => Look::Drawing,
         Loot::Made(recipe) => recipe.look(),
         Loot::Find(kind) => kind.make().look,
     }
@@ -221,7 +222,9 @@ pub fn drop_loot<'a>(
     };
     let glow = match loot {
         Loot::Ember => Some((Vec3::new(1.0, 0.45, 0.15), 44.0, 0.55)),
-        Loot::Drawing(_) | Loot::Find(_) => Some((Vec3::new(0.5, 0.8, 1.0), 54.0, 0.6)),
+        Loot::Drawing(_) | Loot::Blueprints(..) | Loot::Find(_) => {
+            Some((Vec3::new(0.5, 0.8, 1.0), 54.0, 0.6))
+        }
         Loot::Made(_) => Some((Vec3::new(1.0, 0.78, 0.3), 80.0, 1.0)),
         _ => None,
     };
@@ -547,9 +550,11 @@ fn take(
             }
         }
         Loot::Ember => {
-            // Whoever has left does not need it any more, and it stays with who has picked it up.
+            // Personal XP cannot silently jump to the picker after its owner disconnects.
             let who = earned_by.unwrap_or(run.turn());
-            run.on_turn_of(who, |run| learn_from_it(run, banner, effects, cues, pitch));
+            if earned_by.is_none() || run.person(who).is_some() {
+                run.on_turn_of(who, |run| learn_from_it(run, banner, effects, cues, pitch));
+            }
         }
         Loot::Rounds => {
             run.me.rounds += 8;
@@ -589,6 +594,14 @@ fn take(
             banner.show(
                 recipe.name(),
                 format!("A drawing. It is made at the {bench}."),
+            );
+        }
+        Loot::Blueprints(first, second) => {
+            run.blueprint_offer = Some([first, second]);
+            cues.write(by(Cue::Found));
+            banner.show(
+                "Two facility drawings",
+                "Choose one. The whole crew will share the blueprint.",
             );
         }
     }

@@ -398,6 +398,7 @@ fn lay_out_steps(app: &mut App) {
                     flare::burn_flares,
                     (
                         spots::burn_floods,
+                        spots::flood_cycle,
                         spots::turn_the_light,
                         spots::light_the_door,
                         spots::burn_baskets,

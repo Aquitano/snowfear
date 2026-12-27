@@ -42,6 +42,8 @@ pub enum MenuKind {
     Routes,
     /// Three cards, one of them stays.
     Learn,
+    /// Two shared blueprints found at a facility.
+    Blueprints,
     /// What the player and the train have.
     Pack,
     /// What one puts up with one's own hands.
@@ -185,6 +187,7 @@ impl Menu {
                     | MenuKind::Sound { in_round: true }
                     | MenuKind::Controls
                     | MenuKind::Learn
+                    | MenuKind::Blueprints
                     | MenuKind::Try
                     | MenuKind::TryStop
                     | MenuKind::TryEvent
@@ -251,6 +254,7 @@ impl MenuKind {
             MenuKind::Update => "UPDATE",
             MenuKind::Routes => "ROUTE",
             MenuKind::Learn => "YOU LEARN",
+            MenuKind::Blueprints => "FACILITY DRAWINGS",
             MenuKind::Pack => "PACK",
             MenuKind::Build => "BUILD",
             MenuKind::Station(kind) => kind.make().title,
@@ -277,6 +281,7 @@ impl MenuKind {
             }
             MenuKind::Learn if run.remembers() => "You have been here before.".into(),
             MenuKind::Learn => format!("Level {}. Take one.", run.me.level),
+            MenuKind::Blueprints => "Choose one. The crew shares it.".into(),
             MenuKind::Build | MenuKind::Station(_) => String::new(),
             MenuKind::Pack => match run.me.bag.len() {
                 0 => "Your bag is empty.".into(),
@@ -460,6 +465,17 @@ fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
                 }
             })
             .collect(),
+        MenuKind::Blueprints => run
+            .blueprint_offer
+            .into_iter()
+            .flatten()
+            .map(|recipe| MenuRow {
+                label: recipe.name().to_uppercase(),
+                kind: "blueprint",
+                detail: recipe.about().into(),
+                icon: Some(recipe.icon()),
+            })
+            .collect(),
         MenuKind::Pack => run
             .pockets()
             .into_iter()
@@ -494,6 +510,22 @@ pub fn offer_lessons(
     opening: Res<Opening>,
     mut calm_for: Local<f32>,
 ) {
+    let everybody_is_free = || {
+        players.iter().all(|player| {
+            player.aboard
+                && player.leap.is_none()
+                && player.placing.is_none()
+                && !run.is_gone(player.who)
+        })
+    };
+    if run.blueprint_offer.is_some()
+        && menu.kind.is_none()
+        && !strangers.iter().any(|other| other.is_hunting())
+        && everybody_is_free()
+    {
+        menu.open(MenuKind::Blueprints);
+        return;
+    }
     let is_calm = !strangers.iter().any(|other| other.is_hunting())
         && matches!(run.journey, Journey::Leg { .. })
         && run.rival.phase.is_none()
@@ -582,7 +614,7 @@ pub fn use_menu(
     let digit = controls.digit.take();
     let mouse = &controls.mouse;
     // Nobody gets away from a lesson, and somebody who is pushed does not read on.
-    let may_close = kind != MenuKind::Learn;
+    let may_close = kind != MenuKind::Learn && kind != MenuKind::Blueprints;
     let is_pack = kind == MenuKind::Pack;
     let page = kind.page();
     let is_craft = page.is_some();
@@ -716,6 +748,21 @@ pub fn use_menu(
             if party.me != run.turn() {
                 cues.write(by(Cue::LevelUp));
             }
+        }
+        MenuKind::Blueprints => {
+            let Some([first, second]) = run.blueprint_offer else {
+                return;
+            };
+            let Some(recipe) = [first, second].get(row).copied() else {
+                return;
+            };
+            run.know(recipe);
+            run.blueprint_offer = None;
+            say.write(Say::new(format!(
+                "The crew chose the {} drawing.",
+                recipe.name()
+            )));
+            cues.write(by(Cue::Found));
         }
         _ => {}
     }

@@ -19,6 +19,7 @@ pub(super) const FOUNDRY: &str = "\
 ==       ,            s  ,
 ==,,,,,,,,,,,,,          ,
 ==            @     W    ,
+==       m               ,
 ==                       ,
 ==  s    W               ,
 ==                       ,
@@ -117,3 +118,26 @@ pub(super) const BREAKWATER: &str = "\
 ==    ,,,,,,,,,,,,     R
 ==  w      o       s    w
 ==  T    d      T         T";
+
+/// A station drowned from the platforms down. The pump room is dry, while the lower concourse
+/// alternates between a walkable floor and black water when the crew reroutes the power.
+pub(super) const FLOODED: &str = "\
+==  T      - - - - -       T
+==         - - - - -
+==   ######     #######
+==   #x...#     #f....#
+==   #....#-----#.....#
+==   #....#-----#.....#
+==   ###J######-######
+==       ..........
+==,,,,,,....@.....,,,,,,
+==,,,,,,...QK.......,,,,
+==   ######-######
+==   #K...#-#....l#
+==   ...............
+==   ######-######
+==      - - - - -
+==L     - - - - -
+==,,,,,,,,,,,,,,,,,,,,
+==   w       s       T
+==  T      d      T";

@@ -78,7 +78,8 @@ pub fn turn_page(
     backdrop: Option<Single<Entity, With<Backdrop>>>,
 ) {
     // The others have pages of their own.
-    let is_open = menu.kind == Some(MenuKind::Routes) && *screen.get() != Screen::Over;
+    let is_open = matches!(menu.kind, Some(MenuKind::Routes | MenuKind::Blueprints))
+        && *screen.get() != Screen::Over;
     match backdrop {
         Some(backdrop) if !is_open => commands.entity(*backdrop).despawn(),
         None if is_open => spawn_pages(&mut commands, &font, images.add(line::blank())),
@@ -187,7 +188,10 @@ pub fn fill_pages(
     mut lines: Query<(&Line, &mut Text, &mut TextColor)>,
 ) {
     // The rows of the other pages belong to them.
-    let Some(kind) = menu.kind.filter(|kind| *kind == MenuKind::Routes) else {
+    let Some(kind) = menu
+        .kind
+        .filter(|kind| matches!(*kind, MenuKind::Routes | MenuKind::Blueprints))
+    else {
         return;
     };
     let rows = menu.rows(&run);
@@ -200,7 +204,9 @@ pub fn fill_pages(
         super::show(&mut node, visible);
     }
     for (pip, mut color) in &mut pips {
-        let riches = run.forks.get(pip.row).map(|fork| fork.stop.riches());
+        let riches = (kind == MenuKind::Routes)
+            .then(|| run.forks.get(pip.row).map(|fork| fork.stop.riches()))
+            .flatten();
         let is_there = riches.is_some_and(|riches| pip.nth < riches[pip.column]);
         color.set_if_neq(BackgroundColor(match (is_there, menu.cursor == pip.row) {
             (true, true) => ACCENT,

@@ -343,37 +343,28 @@ impl Run {
     /// Lays three cards before whoever is on turn.
     pub fn deal_cards(&mut self) {
         self.me.cards.clear();
-        // Always something for the body, and mostly something for the bench.
-        for is_drawing in [false, false, true] {
-            let card = self.draw_card(is_drawing);
+        // Level-ups are for skills. Recipes are found in the world or chosen as a shared facility
+        // blueprint, so exploration controls the crew's build path.
+        for _ in 0..3 {
+            let card = self.draw_card();
             self.me.cards.extend(card);
         }
         self.rng.shuffle(&mut self.me.cards);
     }
 
-    /// One more card for them. What they have just seen, and a drawing that somebody else is looking
-    /// at, only comes if there is nothing else.
-    fn draw_card(&mut self, is_drawing: bool) -> Option<Card> {
+    /// One more skill card for them. Recipes come from exploration.
+    fn draw_card(&mut self) -> Option<Card> {
         let skills = Perk::ALL
             .into_iter()
             .filter(|perk| self.count(*perk) < perk.most())
             .map(Card::Perk);
-        let drawings = self.unknown_recipes().into_iter().map(Card::Recipe);
         let mut cards: Vec<Card> = skills
-            .chain(drawings)
             .filter(|card| !self.me.cards.contains(card))
             .collect();
         self.rng.shuffle(&mut cards);
-        let is_elsewhere = |card: &Card| {
-            matches!(card, Card::Recipe(_)) && self.people().any(|it| it.cards.contains(card))
-        };
-        cards.into_iter().min_by_key(|card| {
-            (
-                self.me.last_cards.contains(card),
-                matches!(card, Card::Recipe(_)) != is_drawing,
-                is_elsewhere(card),
-            )
-        })
+        cards
+            .into_iter()
+            .min_by_key(|card| self.me.last_cards.contains(card))
     }
 
     /// Somebody has learnt in the meantime what this card is.
@@ -381,7 +372,7 @@ impl Run {
         let Some(place) = self.me.cards.iter().position(|card| *card == gone) else {
             return;
         };
-        match self.draw_card(true) {
+        match self.draw_card() {
             Some(card) => self.me.cards[place] = card,
             None => {
                 self.me.cards.remove(place);
@@ -449,30 +440,28 @@ mod tests {
     }
 
     #[test]
-    fn each_learns_their_own_skill_and_nobody_is_offered_a_drawing_that_is_known() {
-        let is_drawing = |card: &Card| matches!(card, Card::Recipe(_));
+    fn each_learns_their_own_skill_and_recipes_are_not_level_up_cards() {
         for seed in 0..40 {
             let mut run = two(seed);
             run.win_lesson();
             run.for_each(Run::deal_cards);
             let theirs = run.person(1).unwrap().cards.clone();
-            let drawing = *run.me.cards.iter().find(|card| is_drawing(card)).unwrap();
-            assert!(!theirs.contains(&drawing), "one for each");
-            // Both look at the same one, and the first of them takes it.
-            let other = theirs.iter().position(is_drawing).unwrap();
-            run.turn_to(1);
-            run.me.cards[other] = drawing;
-            run.turn_to(0);
-            run.learn(drawing);
+            assert!(
+                run.me
+                    .cards
+                    .iter()
+                    .all(|card| matches!(card, Card::Perk(_)))
+            );
+            assert!(theirs.iter().all(|card| matches!(card, Card::Perk(_))));
+            let skill = run.me.cards[0];
+            run.learn(skill);
             assert_eq!((run.me.lessons, run.person(1).unwrap().lessons), (0, 1));
-            let cards = run.person(1).unwrap().cards.clone();
-            assert!(cards.len() == 3 && !cards.contains(&drawing));
-            let skill = *cards.iter().find(|card| !is_drawing(card)).unwrap();
+            let skill = run.person(1).unwrap().cards[0];
             run.turn_to(1);
             run.learn(skill);
             assert_eq!(
                 (run.me.perks.len(), run.person(0).unwrap().perks.len()),
-                (1, 0)
+                (1, 1)
             );
         }
     }

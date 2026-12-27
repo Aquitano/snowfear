@@ -197,6 +197,7 @@ regular choices or the Nuclear facility.
 | Sawmill line | Move between tree cover and open glades | Draw the fast attacker through the trees | 3 shared scrap and 2 personal embers each |
 | Observatory line | Watch the gust warning and wait in a hut | Fight the shooter in the open while a gust blows | 3 shared scrap and 2 personal embers each |
 | Breakwater line | Carry lightly and step ashore to rest the ice | Lead the brute onto cracking ice | 3 shared scrap and 2 personal embers each |
+| Flooded station | Throw the pump switch and watch the lower concourse change | Power the pumps to clear a firing lane | 3 shared scrap, 2 personal embers each, then choose one of two shared blueprints |
 
 A boss takes full damage while its counterplay holds, and 55 % of it otherwise. The same goes for
 burning. What it wants is said once the train stands. At the Observatory a gust blows for 6 s out of
@@ -204,6 +205,11 @@ every 20, the first one 4 s after arrival. In the open it costs as much warmth a
 
 The fourth row can be declined. Test that the branch map has a reachable boss arena, a reachable
 locker, and an outward route back to the train. Retreating keeps the ordinary route available.
+
+At the flooded station the pump switch changes the water level. A powered pump opens the lower
+concourse, then the tide returns after a short interval. Break the prize locker to bring the two
+facility drawings home. Once everybody is aboard, choose one drawing. The choice is shared by the
+crew and the other drawing is gone for this round.
 
 ## From the middle of a round on
 

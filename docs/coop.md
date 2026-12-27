@@ -13,7 +13,7 @@ The code stays the same as long as the game of the host is open, so whoever has 
 - The train and everything built into it, the coal, wood and scrap in the stores, the fire and the drawings belong to all of you. Nothing costs more than it does alone.
 - A weapon, a part, a sharp bar or flares are only for whoever makes them, and the stores of all pay for them. So agree on who gets the next one. Several of you can work at the same bench, each at their own piece, and nobody can put anything into the piece of somebody else. The page of the bench says who is making one or has one. The better boiler is for the train, and what no bench can make is there for each of you, like the coat.
 - A weapon or a part that lies somewhere goes to whoever picks it up. Whoever has no use for it leaves it to the others.
-- Embers count for whoever has earned them, whoever picks them up: for all who have hit a creature, first for the last blow, and for whoever has made something at a bench or struck something off a back. Pulling somebody up is worth two, and every five pieces you pick up outside are worth one. All other embers count for whoever picks them up. A car that is won gives each of you something to learn.
+- Embers count for whoever has earned them: for all who have hit a creature, first for the last blow, and for whoever has made something at a bench or struck something off a back. Pulling somebody up is worth two, and every five pieces you pick up outside are worth one. An ember whose owner leaves is discarded instead of being reassigned. A car that is won gives each of you something to learn.
 - A watchdog uses the rounds of whoever placed it, even if somebody else moves it, and what it kills counts for them. Once they have left the round it does not shoot any more. If they leave before it is finished, it is the host's.
 - When there is something to learn, you see cards of your own and take one. A drawing is there for everybody, so once somebody has taken it, the others get another card for it. A skill that makes a kill or a piece of coal worth more counts for whoever killed or threw. Heaps give more as soon as one of you knows how.
 - Whoever has no warmth left falls and lies there. Creatures leave them alone. Any of the others pulls them up: go there and hold E for a moment. It costs the helper 12 warmth. The round is over when nobody stands any more.
@@ -30,6 +30,7 @@ The code stays the same as long as the game of the host is open, so whoever has 
 - The world only stands still while all of you have a page open that stops it. Until then the pause menu says "GAME STILL RUNNING".
 - A guest can choose "Leave game" in the pause menu, and the others play on. What was in their bag and in what they were making lies in the stores, and the core lies where they stood. Their weapons, parts and rounds go with them. When the host leaves or chooses "End round for all", it is over for all. What you remember of rounds alone comes back unchanged, and rounds that the host plays on alone are added to it.
 - When nothing comes from somebody, everybody waits and reads for whom. After 3 seconds the host can go on without them with ESC, and after 30 seconds the game does it by itself. ESC of a guest leaves.
+- A facility prize can offer two drawings. The crew chooses one shared blueprint after everyone is back aboard.
 
 ## How it works
 

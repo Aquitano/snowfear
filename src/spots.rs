@@ -19,7 +19,7 @@ use crate::{
     own::Own,
     party::Party,
     player::Player,
-    run::{Journey, Loot, Run, SEATS, Toll},
+    run::{FloodedState, Journey, Loot, Run, SEATS, Toll},
     sky::daylight,
     sound::{By, Cue, CueAt, by},
     stops::{AtStop, Stop},
@@ -36,6 +36,9 @@ pub struct Mains(f32);
 
 #[derive(Component)]
 pub struct Floodlight;
+
+#[derive(Component)]
+pub struct FloodControl;
 
 const SWITCH_SECONDS: f32 = 0.9;
 const FLOODS_BURN: f32 = 42.0;
@@ -63,10 +66,11 @@ pub fn throw_the_switch(
     menu: Res<Menu>,
     controls: Res<Controls>,
     mut effects: ResMut<Effects>,
+    mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
     player: Single<(&mut Player, &mut Target)>,
-    mut switches: Query<(Entity, &mut Mains, &Pos)>,
+    mut switches: Query<(Entity, &mut Mains, &Pos, Option<&FloodControl>)>,
     mut strangers: Query<&mut Stranger>,
 ) {
     let (mut player, mut target) = player.into_inner();
@@ -77,11 +81,22 @@ pub fn throw_the_switch(
     if !player.work(&mut target, is_held, time.delta_secs(), SWITCH_SECONDS) {
         return;
     }
-    let Some((entity, mut mains, at)) = target.entity.and_then(|it| switches.get_mut(it).ok())
+    let Some((entity, mut mains, at, flood_control)) =
+        target.entity.and_then(|it| switches.get_mut(it).ok())
     else {
         return;
     };
     mains.0 = FLOODS_BURN;
+    if flood_control.is_some() {
+        run.flooded.powered = !run.flooded.powered;
+        run.flooded.level = if run.flooded.powered { 0 } else { 1 };
+        run.flooded.timer = 12.0;
+        say.write(Say::new(if run.flooded.powered {
+            "Power rerouted. The water is falling."
+        } else {
+            "The pumps lose power. Water is rising."
+        }));
+    }
     // Until the lamps are out again.
     commands.entity(entity).remove::<Action>();
     effects.jolt(6.0);
@@ -139,6 +154,48 @@ pub fn burn_floods(
             _ => {}
         }
     }
+}
+
+/// The flooded station changes while the crew is inside it. Power buys a clear lane for a while,
+/// then the tide climbs back over the lower concourse until somebody throws the switch again.
+pub fn flood_cycle(
+    time: Res<Time>,
+    mut ground: ResMut<Ground>,
+    mut run: ResMut<Run>,
+    mut say: MessageWriter<Say>,
+) {
+    if ground.stop != Some(Stop::Flooded) {
+        run.flooded = FloodedState::default();
+        return;
+    }
+    if !run.flooded.active {
+        run.flooded.active = true;
+        run.flooded.powered = true;
+        run.flooded.level = 0;
+        run.flooded.timer = 12.0;
+    }
+    let cells = crate::stops::ice_of(Stop::Flooded);
+    if run.flooded.level == 1 {
+        ground.outside_blocked.extend(cells.iter().copied());
+        ground.ice.extend(cells.iter().copied());
+    } else {
+        for cell in &cells {
+            ground.outside_blocked.remove(cell);
+            ground.ice.remove(cell);
+        }
+    }
+    run.flooded.timer -= time.delta_secs();
+    if run.flooded.timer > 0.0 {
+        return;
+    }
+    run.flooded.timer = 12.0;
+    // Power keeps the station pumped out. Without it, the tide rises again.
+    run.flooded.level = if run.flooded.powered { 0 } else { 1 };
+    say.write(Say::new(if run.flooded.level == 0 {
+        "The water drops. A new platform appears."
+    } else {
+        "The tide rises. The lower route disappears."
+    }));
 }
 
 /// A tile of ice that has carried too much.
@@ -707,6 +764,13 @@ pub fn open_the_glass(
     }
 }
 
+/// A sleeper that follows the sound that woke it instead of waiting for the crowd.
+///
+/// Quiet works stops use one of these to make noise a real stealth tradeoff. It uses the
+/// ordinary crawler body and movement, so it remains readable beside the existing enemies.
+#[derive(Component)]
+pub struct SoundHunter;
+
 /// What the sun gives behind the glass, in warmth a second at noon.
 const SUN_WARMS: f32 = 3.0;
 
@@ -747,7 +811,13 @@ pub fn sleep_lightly(
     blows: Query<(&Rich, &Pos), Changed<Rich>>,
     shots: Query<&Pos, Added<Bullet>>,
     players: Query<(&Player, &Pos)>,
-    mut sleepers: Query<(Entity, &mut Sleeper, &mut Stranger, &Pos)>,
+    mut sleepers: Query<(
+        Entity,
+        &mut Sleeper,
+        &mut Stranger,
+        Option<&SoundHunter>,
+        &Pos,
+    )>,
     mut has_warned: Local<bool>,
 ) {
     if sleepers.is_empty() {
@@ -766,7 +836,7 @@ pub fn sleep_lightly(
         .filter(|(player, _)| player.is_dashing() && !player.aboard);
     noises.extend(dashing.map(|(_, at)| (at.tile, DASH_IS * dt / 0.2)));
     noises.sort_by(|(a, _), (b, _)| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
-    for (entity, mut sleeper, mut other, at) in &mut sleepers {
+    for (entity, mut sleeper, mut other, hunter, at) in &mut sleepers {
         if !other.is_asleep() {
             commands.entity(entity).remove::<Sleeper>();
             continue;
@@ -777,9 +847,22 @@ pub fn sleep_lightly(
             .filter(|(_, share)| *share < 1.0)
             .map(|(noise, share)| noise * (1.0 - 0.7 * share))
             .sum();
+        let loudest = noises
+            .iter()
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .map(|(from, _)| *from);
         sleeper.unrest = (sleeper.unrest + heard - SETTLES * dt).max(0.0);
-        if sleeper.unrest >= 1.0 {
-            other.rouse();
+        let wake_at = if hunter.is_some() { 0.6 } else { 1.0 };
+        if sleeper.unrest >= wake_at {
+            if hunter.is_some() {
+                if let Some(from) = loudest {
+                    other.call_to(from, 4.0);
+                } else {
+                    other.rouse();
+                }
+            } else {
+                other.rouse();
+            }
             commands.entity(entity).insert(Trembles(0.3));
             cues.write(Cue::Grabbed.at(at.tile));
             continue;
@@ -875,6 +958,7 @@ pub fn swing_the_bell(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::{ground::Ground, legacy::Legacy, run::Run};
 
     #[test]
     fn the_ice_plate_is_full_exactly_when_the_ice_cracks() {
@@ -886,5 +970,48 @@ mod tests {
         }
         // Whoever has just stepped onto it is borne by the bag alone.
         assert_eq!([5, 6, 10].map(|bag| strain(bag, 0.0)), [0.0, 0.75, 1.75]);
+    }
+
+    #[test]
+    fn flooded_station_power_keeps_the_lower_route_open() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .add_message::<Say>()
+            .insert_resource(Ground {
+                stop: Some(Stop::Flooded),
+                ..default()
+            })
+            .insert_resource(Run::new(1, Legacy::default()))
+            .add_systems(Update, flood_cycle);
+        app.update();
+
+        let ice = crate::stops::ice_of(Stop::Flooded);
+        {
+            let mut run = app.world_mut().resource_mut::<Run>();
+            run.flooded.powered = false;
+            run.flooded.timer = 0.0;
+        }
+        app.update();
+        app.update();
+        let world = app.world();
+        assert_eq!(world.resource::<Run>().flooded.level, 1);
+        assert!(
+            ice.iter()
+                .all(|cell| world.resource::<Ground>().outside_blocked.contains(cell))
+        );
+
+        {
+            let mut run = app.world_mut().resource_mut::<Run>();
+            run.flooded.powered = true;
+            run.flooded.timer = 0.0;
+        }
+        app.update();
+        app.update();
+        let world = app.world();
+        assert_eq!(world.resource::<Run>().flooded.level, 0);
+        assert!(
+            ice.iter()
+                .all(|cell| !world.resource::<Ground>().outside_blocked.contains(cell))
+        );
     }
 }

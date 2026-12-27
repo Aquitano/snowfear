@@ -316,7 +316,9 @@ pub fn show(
         };
         let look = Look::Creature {
             who: Creature::Crawler,
-            frame: creatures.frame(Creature::Crawler, Act::Idle, rider.since, 0.0),
+            // A crawling animation makes the hitchhiker read as alive instead of a corpse stuck to
+            // the player's feet while it rides along.
+            frame: creatures.frame(Creature::Crawler, Act::Walk, rider.since, 0.0),
             direction: direction_index(player.facing),
         };
         let Some((_, _, mut pos, mut layer, mut nudge, mut sprite, mut anchor, mut visibility)) =

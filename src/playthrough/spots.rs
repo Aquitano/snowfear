@@ -1,7 +1,7 @@
 //! What only single stops have, played at that stop.
 
 use super::*;
-use crate::{flare::Shunned, stops::MAP_CORNER, train::FOUND};
+use crate::{flare::Shunned, spots::SoundHunter, stops::MAP_CORNER, train::FOUND};
 
 impl Game {
     fn at_a_new_stop(stop: Stop) -> Self {
@@ -256,6 +256,16 @@ fn asleep(game: &mut Game) -> usize {
     let world = game.0.world_mut();
     let mut strangers = world.query::<&Stranger>();
     strangers.iter(world).filter(|it| it.is_asleep()).count()
+}
+
+#[test]
+fn a_quiet_works_stop_has_one_sound_hunter() {
+    let mut game = Game::at_a_new_stop(Stop::Yard);
+    let world = game.0.world_mut();
+    let mut hunters = world.query::<(&SoundHunter, &Stranger)>();
+    let found: Vec<_> = hunters.iter(world).collect();
+    assert_eq!(found.len(), 1);
+    assert!(found[0].1.is_asleep());
 }
 
 #[test]
