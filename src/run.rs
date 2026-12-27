@@ -512,9 +512,6 @@ pub struct Run {
     /// A facility drawing waiting for the crew's shared decision.
     pub blueprint_offer: Option<[Recipe; 2]>,
     pub flooded: FloodedState,
-    /// The Observatory's repeating gust is part of the shared world state.
-    pub observatory_gust: bool,
-    pub observatory_gust_timer: f32,
     /// There is no coal, and no wood was left either when it went.
     pub is_out_of_coal: bool,
     /// That has happened before in this round.
@@ -597,8 +594,6 @@ impl Run {
             observatory_gust_timer: 0.0,
             blueprint_offer: None,
             flooded: FloodedState::default(),
-            observatory_gust: false,
-            observatory_gust_timer: 0.0,
             is_out_of_coal: false,
             has_run_dry: false,
             panels_gone: 0,
