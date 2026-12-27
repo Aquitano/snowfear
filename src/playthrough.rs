@@ -3753,7 +3753,7 @@ fn everything_can_be_tried_out() {
         game.0.world_mut().resource_mut::<Menu>().kind = None;
         game.wait(0.1);
     };
-    use MenuKind::{Try as Page, TryEvent, TryStop};
+    use MenuKind::{Try as Page, TryEvent, TryNewStop, TryStop};
     take(&mut game, Page, Try::Unhurt);
     take(&mut game, Page, Try::Supplies);
     take(&mut game, Page, Try::Arms);
@@ -3770,7 +3770,9 @@ fn everything_can_be_tried_out() {
         game.put(Vec2::new(7.0, 7.5), 0.0, false);
         take(&mut game, TryStop, Try::Stop(Stop::Halt));
         game.wait(4.0);
-        take(&mut game, TryStop, Try::Stop(stop));
+        let is_new = TryNewStop.choices().contains(&Choice::Try(Try::Stop(stop)));
+        let page = if is_new { TryNewStop } else { TryStop };
+        take(&mut game, page, Try::Stop(stop));
         game.wait_until(20.0, |game| game.run().is_docked());
         assert_eq!(game.run().journey, Journey::Docked(stop));
         let there = game.0.world().resource::<Ground>().stop;
