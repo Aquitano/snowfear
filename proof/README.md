@@ -1,19 +1,24 @@
-# Snowfear visual proof
+# Snowfear visual proof for PR #30
 
-These captures were made from `dist/snowfear-debug.html` at commit `9d01408`.
-The browser used WebGL 2 with SwiftShader, so the images show the real game canvas while the debug page is running in software rendering.
+These captures were made from the real `dist/snowfear-debug.html` game canvas in WebGL 2 software rendering.
 
-## Screenshots
+## Rendered facility captures
 
-![Title menu](title-menu.png)
+- [Foundry facility](biome-foundry.png) shows the sound-pressure clue and armour counterplay.
+- [Sawmill facility](biome-sawmill.png) shows the tree-cover counterplay.
+- [Observatory facility](biome-observatory.png) shows the wind warning and open-field counterplay.
+- [Breakwater facility](biome-breakwater.png) shows the thin-ice boss counterplay.
+- [Flooded station](biome-flooded-station.png) shows the pump-powered dry lane and its boss clue.
 
-![Train yard](train-yard.png)
+Each image is an in-game frame with the facility name, HUD, player, environment and counterplay text visible.
 
-![Debug tools](debug-tools.png)
+## Route and smoke proof
 
-## Video
+- [Optional facility layouts](biome-layouts.svg) shows the four hand-drawn facility maps from `src/stops/sidings.rs`, including boss and blueprint-cache positions.
+- [Route progression](progression-route.svg) shows ordinary choices, the marked facility branch, blueprint commitment, boss fight and reward locker.
+- [Train-yard screenshot](train-yard.png)
+- [Debug-tools screenshot](debug-tools.png)
+- [Title-to-train-yard recording](debug-title.mp4)
+- [Debug-tools recording](debug-tools.mp4)
 
-- [Title to train-yard recording](debug-title.mp4)
-- [Debug tools recording](debug-tools.mp4)
-
-The same files are uploaded by the `visual proof` GitHub Actions job as the `snowfear-visual-proof-pr-*` artifact on every pull request.
+All files are uploaded by the `visual proof` GitHub Actions job as the `snowfear-visual-proof-pr-*` artifact on every pull request.
