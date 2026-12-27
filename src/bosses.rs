@@ -16,6 +16,9 @@ mod vault;
 
 pub use vault::{Tank, crack_tank, tank};
 
+#[cfg(test)]
+pub use foundry::Slag;
+
 use bevy::{ecs::schedule::ScheduleConfigs, ecs::system::ScheduleSystem, prelude::*};
 
 use crate::{

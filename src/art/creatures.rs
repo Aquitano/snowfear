@@ -343,6 +343,7 @@ mod tests {
         let more = [
             (Creature::Walker, Act::Waiting),
             (Creature::Brute, Act::Rush),
+            (Creature::Smelter, Act::Rush),
             (Creature::Face, Act::Idle),
             (Creature::Face, Act::Knock),
             (Creature::Face, Act::Hit),

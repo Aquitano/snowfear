@@ -1,10 +1,7 @@
 //! Fights with the ones from the institute, with keys and mouse like everything else here.
 
 use super::*;
-use crate::{
-    bosses::{Tank},
-    natives::Harm,
-};
+use crate::{bosses::Tank, natives::Harm};
 
 impl Game {
     /// In the vault with a gun, in front of the one that was kept there.

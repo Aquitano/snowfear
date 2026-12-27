@@ -1174,4 +1174,8 @@ CREATURES += CITY
 from institute import FROM_THE_INSTITUTE  # noqa: E402, they are built from what is above
 
 CREATURES += FROM_THE_INSTITUTE
+# They build on what is above.
+import works  # noqa: E402
+
+CREATURES += works.NATIVES
 GUISES = [Double(), Driver()]

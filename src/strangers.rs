@@ -211,7 +211,7 @@ impl Breed {
                 chest: 10.0,
             },
             Breed::Stoker => Traits {
-                health: 26.0,
+                health: 22.0,
                 speed: 2.00,
                 winds: 0.70,
                 reach: 1.5,
@@ -225,7 +225,7 @@ impl Breed {
                 health: 12.0,
                 speed: 2.80,
                 winds: 0.70,
-                reach: 8.0,
+                reach: 0.0,
                 damage: 10.0,
                 embers: 3,
                 light: 1.00,
@@ -233,15 +233,15 @@ impl Breed {
                 chest: 24.0,
             },
             Breed::Smelter => Traits {
-                health: 150.0,
+                health: 440.0,
                 speed: 2.00,
                 winds: 0.80,
-                reach: 1.6,
+                reach: 0.0,
                 damage: 26.0,
                 embers: 7,
                 light: 0.10,
                 girth: 1.10,
-                chest: 32.0,
+                chest: 38.0,
             },
             Breed::Sawyer => Traits {
                 health: 300.0,
@@ -255,15 +255,15 @@ impl Breed {
                 chest: 14.0,
             },
             Breed::Stargazer => Traits {
-                health: 120.0,
+                health: 440.0,
                 speed: 2.40,
                 winds: 0.80,
-                reach: 10.0,
+                reach: 0.0,
                 damage: 14.0,
                 embers: 7,
                 light: 0.10,
                 girth: 0.70,
-                chest: 28.0,
+                chest: 40.0,
             },
             Breed::Icebound => Traits {
                 health: 340.0,
@@ -474,6 +474,8 @@ pub struct Stranger {
     is_hidden: bool,
     /// What it has got used to. Only `Breed::Subject` does.
     pub hide: Hide,
+    /// Tiles per second on top of what its kind does.
+    pub haste: f32,
     pub facing: Vec2,
     /// Seconds for which it still burns.
     pub burns: f32,
@@ -904,6 +906,19 @@ impl Stranger {
         }
     }
 
+    /// A step wherever it looks. Returns how many tiles it got ahead.
+    pub fn slip(&mut self, ground: &Ground, pos: &mut Pos, step: Vec2) -> f32 {
+        let before = pos.tile;
+        pos.tile = ground.slide(before, step, self.aboard);
+        self.stride += before.distance(pos.tile);
+        (pos.tile - before).dot(step.normalize_or_zero())
+    }
+
+    /// Whether it lies in wait or hunts and nothing has thrown it off its feet.
+    pub fn is_steady(&self) -> bool {
+        self.health > 0.0 && matches!(self.mood, Mood::Hunting | Mood::Idle(_))
+    }
+
     pub fn is_performing(&self) -> bool {
         self.performs > 0.0
     }
@@ -918,9 +933,9 @@ impl Stranger {
         self.is_boss
     }
 
-    /// The share of all damage that gets through, 1 for all of it.
+    /// The share of all damage that gets through, 1 for all of it and more for one that stands open.
     pub fn set_boss_resistance(&mut self, resistance: f32) {
-        self.boss_resistance = resistance.clamp(0.35, 1.0);
+        self.boss_resistance = resistance.clamp(0.35, 2.0);
     }
 
     pub fn is_facility_guardian(&self) -> bool {
@@ -1331,6 +1346,7 @@ pub fn hunt(
             other.chilled -= dt;
             traits.speed *= if other.is_boss() { 0.75 } else { 0.5 };
         }
+        traits.speed += other.haste;
         let side = ground.side(other.aboard);
         // While a train brakes or pulls up, what is outside is not where the maps say.
         if !other.aboard && !is_docked && !is_beside {
@@ -2022,6 +2038,8 @@ impl Stranger {
 const SEEN_THROUGH: f32 = 0.6;
 /// What is left to see of whoever hides in the dark.
 const IN_THE_DARK: f32 = 0.14;
+/// What the driving snow leaves of a drifter that walks in it.
+const HARDLY_SEEN: f32 = 0.16;
 
 /// Whether something as wide as the brute stands in the picture before somebody.
 fn hides(wide: Pos, behind: Pos) -> bool {
@@ -2052,12 +2070,11 @@ pub fn pose_strangers(
     let seen = players.iter().find(|(_, at)| at.tile == own.tile);
     let is_hiding = |pos: &Pos| seen.is_some_and(|(_, at)| hides(*pos, *at));
     for (entity, mut other, pos, stance, mut sprite, mut anchor) in &mut strangers {
-        let goal = if other.is_hidden {
-            IN_THE_DARK
-        } else if other.breed == Breed::Brute && is_hiding(pos) {
-            SEEN_THROUGH
-        } else {
-            1.0
+        let goal = match other.breed {
+            _ if other.is_hidden => IN_THE_DARK,
+            Breed::Drifter if other.is_in_the_snow() => HARDLY_SEEN,
+            Breed::Brute | Breed::Smelter | Breed::Stargazer if is_hiding(pos) => SEEN_THROUGH,
+            _ => 1.0,
         };
         let step = 5.0 * dt;
         other.solid += (goal - other.solid).clamp(-step, step);
@@ -2115,12 +2132,19 @@ pub fn pose_strangers(
     }
 }
 
+impl Stranger {
+    /// Nobody can tell it from the snow until it aims, or somebody hits it.
+    fn is_in_the_snow(&self) -> bool {
+        self.flinch <= 0.0 && matches!(self.act, Act::Idle | Act::Walk | Act::Waiting)
+    }
+}
+
 /// How the fire in it shows: radius, power and height.
 struct Fire(f32, f32, f32);
 
 impl Stranger {
     fn fire(&self) -> Fire {
-        let is_big = matches!(self.breed, Breed::Brute | Breed::Specimen);
+        let is_big = self.breed.is_heavy() || self.breed == Breed::Specimen;
         match self.act {
             _ if self.is_under => Fire(0.0, 0.0, 0.0),
             _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),

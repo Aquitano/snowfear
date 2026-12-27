@@ -219,16 +219,22 @@ under "City, ice and institute" on the debug page counts one without a fight.
 
 | Branch | Rule to test | Boss counterplay | Reward |
 | --- | --- | --- | --- |
-| Foundry line | Keep shots, blows and dashes quiet | Use the quiet approach to open the armoury | 3 shared scrap and 2 personal embers each |
+| Foundry line | Keep shots, blows and dashes quiet | The Smelter: stand in front of a wall, a wreck or a tank when it charges, and hit it while it is cracked or vents | 3 shared scrap and 2 personal embers each |
 | Sawmill line | Move between tree cover and open glades | Draw the fast attacker through the trees | 3 shared scrap and 2 personal embers each |
-| Observatory line | Watch the gust warning and wait in a hut | Fight the shooter in the open while a gust blows | 3 shared scrap and 2 personal embers each |
+| Observatory line | Watch the gust warning and wait in a hut | The Stargazer: keep moving under its stars, step aside in a hut when it aims through the door, and hit it in the gust | 3 shared scrap and 2 personal embers each |
 | Breakwater line | Carry lightly and step ashore to rest the ice | Lead the brute onto cracking ice | 3 shared scrap and 2 personal embers each |
 | Flooded station | Throw the pump switch and watch the lower concourse change | Power the pumps to clear a firing lane | 3 shared scrap, 2 personal embers each, then choose one of two shared blueprints |
 | Crevasse line | Leave the marked ground, on foot or with a dash | Let the maw come up against a rock or bite a burning flare, and it lies open longer | 3 shared scrap and 2 personal embers each |
 
-A boss takes full damage while its counterplay holds, and 55 % of it otherwise. The maw has no armour:
-it cannot be hit under the ice, and takes everything above it. The same goes for
-burning. What it wants is said once the train stands. At the Observatory a gust blows for 6 s out of
+No boss has armour. Every blow is marked on the ground at least 0.6 s ahead, and after its big moves a
+boss stands open. The maw cannot be hit under the ice, and takes everything above it. The Smelter and the
+Stargazer take half as much again while they stand open.
+
+- The Smelter has 440 health. It pours a lane of slag that burns for 6 s, slams a circle and then a ring around it, and charges. A charge into something solid cracks it for 3 s, one into nothing leaves it open for 2 s. Below half its health it is faster, pours three lanes, leaves fire in its steps, and vents for 3 s after every third move.
+- The Stargazer has 440 health. Every second star falls where somebody is going. After its stars or its beam it is open for 2 s. The gust throws it off for 2.6 s, its guard is down until the wind falls, and its stars go astray. Below 40 % it calls four waves of nine circles with one gap that moves.
+- A stoker of the Works bursts 1 s after it falls, 2.2 tiles wide, and burns the others too. A drifter of the Waste can hardly be seen until it aims for 0.85 s, fires once and leaves with the wind.
+
+What a boss wants is said once the train stands. At the Observatory a gust blows for 6 s out of
 every 20, the first one 4 s after arrival. In the open it costs as much warmth as a storm.
 
 The row can be declined. Test that the branch map has a reachable boss arena, a reachable

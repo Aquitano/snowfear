@@ -23,7 +23,7 @@ use crate::{
     },
     country::{crowd, hardship, sift},
     flare::light_flare,
-    ground::{Ground, Side, within_reach},
+    ground::{Side, within_reach},
     iso::{Layer, Nudge, Pos, project},
     lamps::Soft,
     learn::{Perk, Recipe},
@@ -1070,9 +1070,9 @@ impl BossKind {
 
     pub fn title(self) -> &'static str {
         match self {
-            Self::Foundry => "Foundry shooter",
+            Self::Foundry => "The Smelter",
             Self::Sawmill => "The Sawyer",
-            Self::Observatory => "Observatory shooter",
+            Self::Observatory => "The Stargazer",
             Self::Breakwater => "The Icebound",
             Self::Flooded => "The Drowned",
             Self::Skyline => "The Last Tenant",
@@ -1083,9 +1083,9 @@ impl BossKind {
 
     pub fn clue(self) -> &'static str {
         match self {
-            Self::Foundry => "Keep the yard quiet and its armour opens.",
+            Self::Foundry => "Make it charge into something solid.",
             Self::Sawmill => "Stand before a tree when it rushes. The saw gets stuck.",
-            Self::Observatory => "A gust in the open blinds the shooter.",
+            Self::Observatory => "Stars do not fall through a roof. A gust spoils its aim.",
             Self::Breakwater => "Let it stamp on the ice until it falls in.",
             Self::Flooded => {
                 "Leave the marked water. The pumps strand it, until it gets to the switch."
@@ -1102,7 +1102,6 @@ impl BossKind {
 #[derive(Component)]
 pub struct BossRule {
     pub kind: BossKind,
-    warned: bool,
     announced: bool,
     wounded: bool,
 }
@@ -1134,66 +1133,27 @@ pub fn boss_breed(kind: BossKind) -> Breed {
     }
 }
 
-/// Makes each optional boss answer the rule of its map. Following the readable counterplay removes
-/// its armour, so the existing stranger movement and hit effects remain in charge.
-pub fn boss_rules(
+/// What a boss says of itself: its clue as soon as the train stands, and when it is half dead. All that
+/// it does is in `bosses`.
+pub fn announce_bosses(
     run: Res<Run>,
-    ground: Res<Ground>,
-    mut bosses: Query<(&mut Stranger, &Pos, &mut BossRule)>,
+    mut bosses: Query<(&Stranger, &mut BossRule)>,
     mut say: MessageWriter<crate::effects::Say>,
 ) {
-    for (mut boss, at, mut rule) in &mut bosses {
+    for (boss, mut rule) in &mut bosses {
         if boss.health() <= 0.0 {
             continue;
         }
-        let cell = at.tile.floor().as_ivec2();
-        let (vulnerable, message) = match rule.kind {
-            BossKind::Foundry => (
-                run.visitors.sound < crate::visitors::SOUND_LIMIT * 0.5,
-                "The yard quiets. Its armour opens.",
-            ),
-            BossKind::Observatory => (
-                run.observatory_gust && !ground.indoors.contains(&cell),
-                "A gust blinds it in the open.",
-            ),
-            // They have moves of their own and no armour, so there is nothing to say about it.
-            BossKind::Sawmill
-            | BossKind::Breakwater
-            | BossKind::Flooded
-            | BossKind::Skyline
-            | BossKind::Crevasse
-            | BossKind::Vault => (true, ""),
-        };
-        // The clue removes the armour. Away from the counterplay little more than half gets through.
-        boss.set_boss_resistance(if vulnerable { 1.0 } else { 0.55 });
-        // Warnings and wounded advice are actionable only while the train is docked.
-        if boss.health_share() <= 0.5 && !rule.wounded {
-            let advice = match vulnerable && !message.is_empty() {
-                true => " Keep it there.",
-                false => "",
-            };
-            say.write(crate::effects::Say::new(format!(
-                "{} is wounded.{advice}",
-                rule.kind.title()
-            )));
-            rule.wounded = true;
-        }
-        if !run.is_docked() {
-            continue;
-        }
-        if !rule.announced {
-            // A second line at once would cut the time to read this one short.
-            say.write(crate::effects::Say::new(format!(
-                "{}: {}",
-                rule.kind.title(),
-                rule.kind.clue()
-            )));
+        let title = rule.kind.title();
+        if run.is_docked() && !rule.announced {
             rule.announced = true;
+            let clue = rule.kind.clue();
+            say.write(crate::effects::Say::new(format!("{title}: {clue}")));
         }
-        if vulnerable && !rule.warned && !message.is_empty() {
-            say.write(crate::effects::Say::new(message));
+        if boss.health_share() <= 0.5 && !rule.wounded {
+            rule.wounded = true;
+            say.write(crate::effects::Say::new(format!("{title} is wounded.")));
         }
-        rule.warned = vulnerable;
     }
 }
 
@@ -1214,7 +1174,7 @@ pub fn warn_observatory_gust(
     if gusting != run.observatory_gust {
         run.observatory_gust = gusting;
         say.write(crate::effects::Say::new(if gusting {
-            "The observatory wind rises. Take shelter in a hut."
+            "The observatory wind rises and spoils its aim. It is bitterly cold outside."
         } else {
             "The observatory wind falls. Cross the open ground."
         }));
@@ -2220,7 +2180,6 @@ pub fn spawn_stop(
                         AtStop,
                         BossRule {
                             kind,
-                            warned: false,
                             announced: false,
                             wounded: false,
                         },

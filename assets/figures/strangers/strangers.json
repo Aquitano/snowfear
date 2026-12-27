@@ -121,6 +121,90 @@
     "idle": {"first": 0, "count": 4, "seconds": 0.7, "loops": true}
    }
   },
+  "smelter": {
+   "about": "The boss of the foundry, a furnace on two legs. Lifts both ladles before it pours or slams, and runs with its mouth ahead.",
+   "sheet": "smelter.png",
+   "cell": [100, 99],
+   "feet": [50, 80],
+   "directions": ["down", "down_right", "right", "up_right", "up"],
+   "tiles_per_walk": 2.2,
+   "frames": {
+    "idle": {"first": 0, "count": 4, "seconds": 0.34, "loops": true},
+    "walk": {"first": 4, "count": 6, "loops": true},
+    "wind": {"first": 10, "count": 2, "seconds": 0.16},
+    "attack": {"first": 12, "count": 2, "seconds": 0.12},
+    "rush": {"first": 14, "count": 4, "seconds": 0.07, "loops": true},
+    "leap": {"first": 18, "count": 1},
+    "hit": {"first": 19, "count": 1, "seconds": 0.09},
+    "reel": {"first": 20, "count": 2, "seconds": 0.3, "loops": true},
+    "die": {"first": 22, "count": 3, "seconds": 0.24},
+    "dead": {"first": 25, "count": 1}
+   }
+  },
+  "stargazer": {
+   "about": "The boss of the observatory. Raises both arms to the sky before stars fall, and lowers its tube before the beam.",
+   "sheet": "stargazer.png",
+   "cell": [98, 101],
+   "feet": [49, 83],
+   "directions": ["down", "down_right", "right", "up_right", "up"],
+   "tiles_per_walk": 2.2,
+   "frames": {
+    "idle": {"first": 0, "count": 4, "seconds": 0.28, "loops": true},
+    "walk": {"first": 4, "count": 6, "loops": true},
+    "wind": {"first": 10, "count": 2, "seconds": 0.12},
+    "attack": {"first": 12, "count": 2, "seconds": 0.11},
+    "leap": {"first": 14, "count": 1},
+    "hit": {"first": 15, "count": 1, "seconds": 0.09},
+    "reel": {"first": 16, "count": 2, "seconds": 0.22, "loops": true},
+    "die": {"first": 18, "count": 3, "seconds": 0.17},
+    "dead": {"first": 21, "count": 1}
+   }
+  },
+  "stoker": {
+   "about": "Lives in the works. Carries a fire basket on its back that bursts when it falls.",
+   "sheet": "stoker.png",
+   "cell": [90, 103],
+   "feet": [45, 83],
+   "directions": ["down", "down_right", "right", "up_right", "up"],
+   "tiles_per_walk": 1.8,
+   "frames": {
+    "idle": {"first": 0, "count": 4, "seconds": 0.28, "loops": true},
+    "walk": {"first": 4, "count": 6, "loops": true},
+    "wind": {"first": 10, "count": 2, "seconds": 0.12},
+    "attack": {"first": 12, "count": 2, "seconds": 0.11},
+    "leap": {"first": 14, "count": 1},
+    "hit": {"first": 15, "count": 1, "seconds": 0.09},
+    "reel": {"first": 16, "count": 2, "seconds": 0.22, "loops": true},
+    "die": {"first": 18, "count": 3, "seconds": 0.17},
+    "dead": {"first": 21, "count": 1}
+   }
+  },
+  "drifter": {
+   "about": "Lives in the waste. A white cape in the snow. It levels a wrapped rifle and its eyes glow before it fires.",
+   "sheet": "drifter.png",
+   "cell": [80, 83],
+   "feet": [40, 65],
+   "directions": ["down", "down_right", "right", "up_right", "up"],
+   "tiles_per_walk": 1.8,
+   "frames": {
+    "idle": {"first": 0, "count": 4, "seconds": 0.4, "loops": true},
+    "walk": {"first": 4, "count": 6, "loops": true},
+    "wind": {"first": 10, "count": 2, "seconds": 0.2},
+    "attack": {"first": 12, "count": 2, "seconds": 0.065},
+    "leap": {"first": 14, "count": 1},
+    "hit": {"first": 15, "count": 1, "seconds": 0.09},
+    "reel": {"first": 16, "count": 2, "seconds": 0.22, "loops": true},
+    "die": {"first": 18, "count": 3, "seconds": 0.17},
+    "dead": {"first": 21, "count": 1}
+   },
+   "muzzle": {
+    "down": [35, 38],
+    "down_right": [58, 37],
+    "right": [68, 26],
+    "up_right": [66, 14],
+    "up": [44, 9]
+   }
+  },
   "listener": {
    "about": "Blind, and goes for noise. Two horns for ears. In 'waiting' it holds its hands to them and listens.",
    "sheet": "listener.png",
@@ -199,72 +283,6 @@
     "dead": {"first": 21, "count": 1}
    }
   },
-  "stoker": {
-   "about": "Slow until it charges with its head down. Lifts the hammer over its head and the door in its chest blazes before a blow.",
-   "sheet": "brute.png",
-   "cell": [100, 107],
-   "feet": [50, 85],
-   "directions": ["down", "down_right", "right", "up_right", "up"],
-   "tiles_per_walk": 2.0,
-   "frames": {
-    "idle": {"first": 0, "count": 4, "seconds": 0.34, "loops": true},
-    "walk": {"first": 4, "count": 6, "loops": true},
-    "wind": {"first": 10, "count": 2, "seconds": 0.16},
-    "attack": {"first": 12, "count": 2, "seconds": 0.12},
-    "rush": {"first": 14, "count": 4, "seconds": 0.07, "loops": true},
-    "leap": {"first": 18, "count": 1},
-    "hit": {"first": 19, "count": 1, "seconds": 0.09},
-    "reel": {"first": 20, "count": 2, "seconds": 0.3, "loops": true},
-    "die": {"first": 22, "count": 3, "seconds": 0.24},
-    "dead": {"first": 25, "count": 1}
-   }
-  },
-  "drifter": {
-   "about": "Keeps away and fires nails. It levels the gun and its muzzle glows before it does. The gun is part of it, so none has to be put into its hand.",
-   "sheet": "shooter.png",
-   "cell": [80, 80],
-   "feet": [40, 64],
-   "directions": ["down", "down_right", "right", "up_right", "up"],
-   "tiles_per_walk": 1.8,
-   "frames": {
-    "idle": {"first": 0, "count": 4, "seconds": 0.4, "loops": true},
-    "walk": {"first": 4, "count": 6, "loops": true},
-    "wind": {"first": 10, "count": 2, "seconds": 0.2},
-    "attack": {"first": 12, "count": 2, "seconds": 0.065},
-    "leap": {"first": 14, "count": 1},
-    "hit": {"first": 15, "count": 1, "seconds": 0.09},
-    "reel": {"first": 16, "count": 2, "seconds": 0.22, "loops": true},
-    "die": {"first": 18, "count": 3, "seconds": 0.17},
-    "dead": {"first": 21, "count": 1}
-   },
-   "muzzle": {
-    "down": [35, 36],
-    "down_right": [56, 35],
-    "right": [65, 25],
-    "up_right": [64, 15],
-    "up": [44, 10]
-   }
-  },
-  "smelter": {
-   "about": "Slow until it charges with its head down. Lifts the hammer over its head and the door in its chest blazes before a blow.",
-   "sheet": "brute.png",
-   "cell": [100, 107],
-   "feet": [50, 85],
-   "directions": ["down", "down_right", "right", "up_right", "up"],
-   "tiles_per_walk": 2.0,
-   "frames": {
-    "idle": {"first": 0, "count": 4, "seconds": 0.34, "loops": true},
-    "walk": {"first": 4, "count": 6, "loops": true},
-    "wind": {"first": 10, "count": 2, "seconds": 0.16},
-    "attack": {"first": 12, "count": 2, "seconds": 0.12},
-    "rush": {"first": 14, "count": 4, "seconds": 0.07, "loops": true},
-    "leap": {"first": 18, "count": 1},
-    "hit": {"first": 19, "count": 1, "seconds": 0.09},
-    "reel": {"first": 20, "count": 2, "seconds": 0.3, "loops": true},
-    "die": {"first": 22, "count": 3, "seconds": 0.24},
-    "dead": {"first": 25, "count": 1}
-   }
-  },
   "sawyer": {
    "about": "Half of somebody, fast, and it jumps. It rears up before that.",
    "sheet": "crawler.png",
@@ -282,32 +300,6 @@
     "reel": {"first": 16, "count": 2, "seconds": 0.2, "loops": true},
     "die": {"first": 18, "count": 3, "seconds": 0.14},
     "dead": {"first": 21, "count": 1}
-   }
-  },
-  "stargazer": {
-   "about": "Keeps away and fires nails. It levels the gun and its muzzle glows before it does. The gun is part of it, so none has to be put into its hand.",
-   "sheet": "shooter.png",
-   "cell": [80, 80],
-   "feet": [40, 64],
-   "directions": ["down", "down_right", "right", "up_right", "up"],
-   "tiles_per_walk": 1.8,
-   "frames": {
-    "idle": {"first": 0, "count": 4, "seconds": 0.4, "loops": true},
-    "walk": {"first": 4, "count": 6, "loops": true},
-    "wind": {"first": 10, "count": 2, "seconds": 0.2},
-    "attack": {"first": 12, "count": 2, "seconds": 0.065},
-    "leap": {"first": 14, "count": 1},
-    "hit": {"first": 15, "count": 1, "seconds": 0.09},
-    "reel": {"first": 16, "count": 2, "seconds": 0.22, "loops": true},
-    "die": {"first": 18, "count": 3, "seconds": 0.17},
-    "dead": {"first": 21, "count": 1}
-   },
-   "muzzle": {
-    "down": [35, 36],
-    "down_right": [56, 35],
-    "right": [65, 25],
-    "up_right": [64, 15],
-    "up": [44, 10]
    }
   },
   "icebound": {

@@ -787,8 +787,10 @@ pub(super) fn set_up(
                 frame,
                 direction,
             } => {
-                // From above the largest of them goes half away before whoever is behind it.
-                let alpha = if is_stranger { 1.0 } else { color.alpha };
+                // From above the largest of them goes half away before whoever is behind it. Only the snow
+                // hides somebody from close by as well.
+                let is_whole = is_stranger && who != crate::art::creatures::Creature::Drifter;
+                let alpha = if is_whole { 1.0 } else { color.alpha };
                 let (color, heat) = people::flushed(color);
                 let coat = Coat {
                     rime,
