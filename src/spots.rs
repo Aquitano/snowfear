@@ -480,7 +480,7 @@ pub fn bear_weight(
                 &mut sprite,
                 &mut anchor,
             );
-            cues.write(Cue::IceCracks.at(tile));
+            cues.write(Cue::IceGives.at(tile));
         }
     }
     for (cell, shock) in shaken {
@@ -506,14 +506,14 @@ pub fn bear_weight(
             Nudge(32.2),
             art.sprite(Look::IceCrack(0)),
         ));
-        cues.write(Cue::IceCracks.at(tile));
+        cues.write(Cue::IceGives.at(tile));
     }
     for cell in &broken {
         let at = Pos::at(middle(*cell), 0.0);
         let water = Color::srgb(0.5, 0.72, 0.8);
         spray(&mut commands, &art, at, Side::Snow.layer(), water, 34);
         ring(&mut commands, &art, at, Side::Snow.layer(), water, 1.6);
-        cues.write(Cue::IceBreaks.at(at.tile));
+        cues.write(Cue::IceGoes.at(at.tile));
         for (mut other, there, boss) in &mut strangers {
             if cell_of(there) == *cell
                 && let Some(damage) =
