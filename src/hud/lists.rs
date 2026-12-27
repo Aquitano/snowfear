@@ -175,7 +175,7 @@ pub fn show_lists(
             },
             Word::Loudness(dial) => (volume.name(dial), TEXT),
             Word::Wear(wear) if trophies.worn() == wear => ("worn", ACCENT),
-            Word::Wear(Some(wear)) if !trophies.can_wear(Some(wear)) => (wear.0.title(), DIM),
+            Word::Wear(Some(wear)) if !trophies.can_wear(Some(wear)) => (wear.lair(), DIM),
             Word::Wear(_) => ("", TEXT),
             Word::Unhurt if run.tries.is_unhurt => ("on", ACCENT),
             Word::Unhurt => ("off", DIM),
@@ -445,7 +445,7 @@ fn spawn_trophies(
     page.spawn(row(10.0)).with_children(|sides| {
         sides
             .spawn(Node {
-                width: px(178),
+                width: px(160),
                 ..column(0.0)
             })
             .with_children(|rows| {

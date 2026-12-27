@@ -1315,7 +1315,7 @@ fn each_gun_of_a_boss_has_a_trick_of_its_own() {
     let out_there = Vec2::new(7.5, 7.5);
     game.put(out_there, 0.0, false);
     game.send(target(false), out_there + Vec2::Y * 2.0, 0.0);
-    game.send(target(false), out_there + Vec2::Y * 2.8, 0.0);
+    game.send(target(false), out_there + Vec2::new(0.8, 1.8), 0.0);
     shoot(&mut game, out_there + Vec2::Y * 2.0);
     game.wait(1.5);
     assert_eq!(hurt(&mut game), 2);
