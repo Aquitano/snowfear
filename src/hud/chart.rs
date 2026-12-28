@@ -46,6 +46,7 @@ pub enum TourHint {
     Page,
     Street,
     Facility,
+    Service,
 }
 #[derive(Component)]
 pub enum ToolLabel {
@@ -165,27 +166,24 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                 ))
                 .with_children(|guide| {
                     guide.spawn(lettering(font, "SOLO TOUR", 1., ACCENT));
-                    for (key, label) in [
-                        ("4", "Next room"),
-                        ("I", "Street"),
-                        ("J", "Shelters"),
-                        ("U", "Build aboard"),
-                        ("L", "Train ride"),
-                        ("B", "Bosses"),
-                        ("K", "All tools"),
-                        ("N", "Time of day"),
-                        ("O", "Hide display"),
-                        ("V", "View"),
+                    use TourHint::*;
+                    for (key, label, hint) in [
+                        ("4", "Next room", Some(Facility)),
+                        ("I", "Gate & turbine", Some(Service)),
+                        ("J", "Cooling pumps", Some(Service)),
+                        ("I", "Street", Some(Street)),
+                        ("J", "Shelters", Some(Street)),
+                        ("U", "Build aboard", Some(Street)),
+                        ("L", "Train ride", None),
+                        ("B", "Bosses", None),
+                        ("K", "All tools", None),
+                        ("N", "Time of day", None),
+                        ("O", "Hide display", None),
+                        ("V", "View", None),
                     ] {
                         let mut line = guide.spawn(row(4.));
-                        match key {
-                            "4" => {
-                                line.insert(TourHint::Facility);
-                            }
-                            "I" | "J" | "U" => {
-                                line.insert(TourHint::Street);
-                            }
-                            _ => {}
+                        if let Some(hint) = hint {
+                            line.insert(hint);
                         }
                         line.with_children(|line| {
                             super::cap(line, font, key);
@@ -447,6 +445,9 @@ pub fn equipment(
             && match hint {
                 TourHint::Page => true,
                 TourHint::Facility => run.journey == Journey::Docked(Stop::Station),
+                TourHint::Service => {
+                    run.journey == Journey::Docked(Stop::Station) && run.is_at_the_core()
+                }
                 TourHint::Street => {
                     matches!(run.journey, Journey::Docked(stop) if districts::name(stop).is_some())
                 }

@@ -87,7 +87,7 @@ Watch the ground and the machinery for signs of how a boss fights. The warning m
 
 ## The Nuclear facility
 
-After three stops you can take the route to the plant. Find the wheel in the hut by the rails. Follow yellow to the gate and hold **E**. From there, copper leads to the turbine. Put four pieces of coal in your bag before starting it.
+After three stops you can take the route to the plant. Find the wheel in the hut by the rails. Follow yellow to the gate and hold **E**. From there, copper leads to the turbine. Put four pieces of coal in your bag before starting it. A lamp on the switchboard comes on for each piece. When all four light up, the flywheel starts and the hall lights follow.
 
 All eight pressure doors span three tiles. Walk or dash toward an unused unlocked door to open it. Use **E** to bar it behind you. You can open it again from either side. Nobody standing in the doorway gets shut in a panel.
 
@@ -109,6 +109,8 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 | **9** | Ice |
 | **0** | Institute |
 | **B** | Eight branch bosses, starting at the Foundry |
+
+To try the plant controls yourself, start with **4** and wait for the train to stop. Tap **I** to visit the wheel, then the gate, then the turbine. Press **E** to take the wheel. Hold it to open the gate or feed the turbine. The tour puts coal in your bag if you have room. **J** alternates between the filter bank and the water intake. Hold **E** at each pump. You can jump ahead without resetting machinery you've already started.
 
 Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to see its first building from the street. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At any ordinary stop **U** brings you back to two warm cars with all six plans and enough materials to try them.
 

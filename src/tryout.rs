@@ -179,6 +179,7 @@ pub struct Tries {
     /// Until the tester leaves this spot or works the lever, the guards wait.
     pub overview: Option<Vec2>,
     street: usize,
+    service: usize,
     light: usize,
     landing: Option<Stop>,
     foes: usize,
@@ -291,6 +292,7 @@ pub fn visit(run: &mut Run, stop: Stop) {
     run.tries.is_unhurt = true;
     run.tries.touring = true;
     run.tries.street = 0;
+    run.tries.service = 0;
     run.me.flares = run.me.flares.max(3);
     run.tries.overview = None;
     run.tries.landing = (stop != Stop::Station).then_some(stop);
@@ -769,13 +771,19 @@ pub fn try_out(
                     && player.tram.is_none()
                     && player.placing.is_none()
                     && player.leap.is_none()
-                    && let Some(control) = districts::point(stop, b'!')
                 {
                     let streets = districts::side_streets(stop);
                     let n = run.tries.street;
-                    let view = if *wanted == Try::Entrance {
+                    let view = if stop == Stop::Station {
+                        let pumps = *wanted == Try::SideStreet;
+                        let step = if pumps { n } else { run.tries.service };
+                        run.visit_plant(&mut ground, pumps, step)
+                    } else if *wanted == Try::Entrance {
                         crate::stops::fronts::entrance(stop)
                     } else {
+                        let Some(control) = districts::point(stop, b'!') else {
+                            continue;
+                        };
                         let site = streets.get(n);
                         let there = site.copied().unwrap_or(control);
                         let step = if site.is_some() { 3. } else { 1. };
@@ -788,8 +796,15 @@ pub fn try_out(
                     if let Some((here, there)) = view
                         && ground.is_open(here.floor().as_ivec2(), false)
                     {
-                        if *wanted == Try::SideStreet {
-                            run.tries.street = (n + 1) % (streets.len() + 1);
+                        if stop == Stop::Station && *wanted == Try::Entrance {
+                            run.tries.service = (run.tries.service + 1) % 3;
+                        } else if *wanted == Try::SideStreet {
+                            let count = if stop == Stop::Station {
+                                2
+                            } else {
+                                streets.len() + 1
+                            };
+                            run.tries.street = (n + 1) % count;
                         }
                         run.tries.overview = Some(here);
                         run.me.is_out = true;

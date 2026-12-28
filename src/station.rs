@@ -345,6 +345,14 @@ impl Station {
         }
     }
 
+    fn let_through(&mut self, ground: &mut Ground, doors: &[Door]) {
+        for &door in doors {
+            let leaf = &mut self.doors[door as usize];
+            (leaf.is_open, leaf.is_known) = (true, true);
+            open(ground, door);
+        }
+    }
+
     fn door(&self, door: Door) -> Leaf {
         self.doors[door as usize]
     }
@@ -399,27 +407,20 @@ impl Run {
         if self.journey != Journey::Docked(Stop::Station) {
             return None;
         }
-        let mut pass = |station: &mut Station, doors: &[Door]| {
-            for door in doors {
-                let leaf = &mut station.doors[*door as usize];
-                (leaf.is_open, leaf.is_known) = (true, true);
-                open(ground, *door);
-            }
-        };
         let station = &mut self.station;
         let cell = match station.power {
             _ if !station.door(Door::Gate).is_open => {
                 station.has_wheel = true;
-                pass(station, &[Door::Gate]);
+                station.let_through(ground, &[Door::Gate]);
                 IVec2::new(18, 31)
             }
             Power::Off => {
                 station.power = Power::On(0.0);
-                pass(station, &[Door::Engine, Door::Corridor]);
-                IVec2::new(27, 24)
+                station.let_through(ground, &[Door::Engine, Door::Corridor]);
+                return Some(MAP_CORNER.as_vec2() + ENGINE_AT + Vec2::Y * 1.5);
             }
             _ if !station.door(Door::Hall).is_open => {
-                pass(station, &[Door::Hall]);
+                station.let_through(ground, &[Door::Hall]);
                 IVec2::new(45, 20)
             }
             _ => IVec2::new(48, 17),
@@ -427,7 +428,64 @@ impl Run {
         Some(tile_of(cell))
     }
 
-    fn is_at_the_core(&self) -> bool {
+    /// One key cycles around the approach. A second visits the cooling loop.
+    /// Only finish steps that precede the stop, so E still works when we arrive.
+    pub fn visit_plant(
+        &mut self,
+        ground: &mut Ground,
+        pumps: bool,
+        index: usize,
+    ) -> Option<(Vec2, Vec2)> {
+        if !self.tries.touring
+            || self.journey != Journey::Docked(Stop::Station)
+            || !self.is_at_the_core()
+        {
+            return None;
+        }
+        let (target, distance) = match (pumps, index) {
+            (false, 0) => (tile_of(WHEEL_AT), 1.25),
+            (false, 1) => {
+                self.station.has_wheel = true;
+                (tile_of(Door::Gate.cell()), 2.25)
+            }
+            (false, _) => {
+                self.station.has_wheel = true;
+                self.station
+                    .let_through(ground, &[Door::Gate, Door::Engine]);
+                if self.station.power == Power::Off {
+                    let missing = usize::from(TAKES_COAL - self.station.coal)
+                        .saturating_sub(self.coal_in_the_bag());
+                    let room = self.bag_size().saturating_sub(self.me.bag.len());
+                    self.me
+                        .bag
+                        .extend(std::iter::repeat_n(Loot::Coal, missing.min(room)));
+                }
+                (MAP_CORNER.as_vec2() + ENGINE_AT, 1.5)
+            }
+            (true, _) => {
+                let station = &mut self.station;
+                station.has_wheel = true;
+                station.let_through(
+                    ground,
+                    &[
+                        Door::Gate,
+                        Door::Engine,
+                        Door::Corridor,
+                        Door::Laboratory,
+                        Door::Store,
+                    ],
+                );
+                if station.power == Power::Off {
+                    station.power = Power::On(0.);
+                }
+                // The last row of pallets leaves a one-tile aisle at the intake.
+                (tile_of(PUMPS[index % PUMPS.len()]), 1.)
+            }
+        };
+        Some((target + Vec2::Y * distance, target))
+    }
+
+    pub fn is_at_the_core(&self) -> bool {
         self.station.core == Core::InThePit
     }
 

@@ -294,6 +294,69 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
     game.hold(KeyCode::KeyE, 2.8);
     assert!(fight(&mut game).1 > 0.);
     assert!(game.run().carries_the_core());
+    let cradle = game.place();
+    game.tap(KeyCode::KeyI);
+    game.tap(KeyCode::KeyJ);
+    assert!(game.place().distance(cradle) < 0.3);
     game.tap(KeyCode::KeyC);
     assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
+}
+
+#[test]
+fn the_plant_tour_stops_short_of_each_control_and_preserves_every_switch() {
+    use KeyCode::*;
+    let mut game = Game::begin(Digit4);
+    game.get_to(Stop::Station, 6.);
+    for (key, part, seconds) in [
+        (KeyI, Works::Wheel, 0.1),
+        (KeyI, Works::Door(Door::Gate), 1.8),
+        (KeyI, Works::Engine, 2.),
+        (KeyJ, Works::Pump(0), 1.),
+        (KeyJ, Works::Pump(1), 1.),
+    ] {
+        game.tap(key);
+        let at = game.part(part);
+        assert!(
+            game.place().distance(at) < crate::interact::REACH,
+            "{part:?}"
+        );
+        assert_eq!(
+            game.run().station.objective(),
+            Some(if matches!(part, Works::Pump(_)) {
+                Works::Core
+            } else {
+                part
+            })
+        );
+        game.hold(KeyE, seconds);
+        match part {
+            Works::Pump(i) => assert_eq!(game.run().station.cooling(), i + 1),
+            _ => assert_ne!(game.run().station.objective(), Some(part)),
+        }
+    }
+    assert!(game.run().me.bag.is_empty());
+    assert_eq!(game.run().station.cooling(), 2);
+    assert!(!shut(&mut game, Door::Escape));
+    game.tap(KeyI);
+    game.tap(KeyI);
+    game.tap(KeyI);
+    assert_eq!(game.run().station.cooling(), 2);
+    assert!(game.run().me.bag.is_empty());
+    game.tap(Digit4);
+    game.tap(Digit4);
+    assert!(game.place().distance(game.part(Works::Core)) < 2.);
+}
+
+#[test]
+fn the_intake_can_be_the_first_thing_you_visit() {
+    use KeyCode::*;
+    let mut game = Game::begin(Digit4);
+    game.get_to(Stop::Station, 6.);
+    game.tap(KeyJ);
+    game.tap(KeyJ);
+    game.hold(KeyE, 1.);
+    assert_eq!(game.run().station.cooling(), 1);
+    assert!(!shut(&mut game, Door::Store));
+    assert!(!shut(&mut game, Door::Escape));
+    assert!(shut(&mut game, Door::Gallery));
 }

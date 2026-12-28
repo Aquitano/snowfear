@@ -630,7 +630,14 @@ pub fn pick_target(
             }
             let rank = aim.on.iter().position(|other| *other == entity);
             let away = aim.at.map(|aim| aim.distance(at.tile));
-            let is_at_hand = near < AT_HAND && is_meant_from_beside(action);
+            // People stop just outside the gate or across the lip of
+            // the turbine. Their controls should work from there, too.
+            let by_hand = match action {
+                Action::Works(Works::Door(_)) => REACH,
+                Action::Works(Works::Engine | Works::Pump(_) | Works::Wheel) => 1.85,
+                _ => AT_HAND,
+            };
+            let is_at_hand = near < by_hand && is_meant_from_beside(action);
             let score = match rank {
                 // Furniture stands in front of the windows, and an open one cannot wait.
                 Some(_) if action == Action::Window && !is_on_the_stove => -0.5,
