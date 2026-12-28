@@ -557,7 +557,12 @@ fn lay_out_steps(app: &mut App) {
                 )
                     .chain(),
                 (journey::set_mood, frost::creep, brink::drain_the_picture).chain(),
-                (scenery::pass_by, scenery::pass_tunnel).chain(),
+                (
+                    scenery::pass_by,
+                    scenery::wayside::show,
+                    scenery::pass_tunnel,
+                )
+                    .chain(),
                 scenery::repeat_ground,
                 scenery::smoke,
                 stops::see_through,

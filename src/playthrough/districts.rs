@@ -525,3 +525,32 @@ fn the_frost_trap_slows_a_skimmer_before_it_launches() {
         "{normal} {slowed}"
     );
 }
+
+#[test]
+fn the_rail_approach_brings_the_passenger_back_to_the_same_control() {
+    let mut game = visit(KeyCode::Digit6, Stop::Village);
+    game.tap(KeyCode::KeyL);
+    game.wait(0.35);
+    assert!(matches!(
+        game.run().journey,
+        Journey::Leg {
+            to: Stop::Village,
+            ..
+        }
+    ));
+    assert!(game.player().aboard);
+    assert!(!game.run().me.is_out);
+    let world = game.0.world_mut();
+    let mut moving = world.query_filtered::<&Pos, With<crate::scenery::wayside::Moving>>();
+    let herd = moving
+        .iter(world)
+        .filter(|at| at.tile.y.abs() < 21.)
+        .count();
+    assert_eq!(herd, 3);
+    game.get_to(Stop::Village, 32.);
+    game.wait(0.2);
+    assert!(!game.player().aboard);
+    assert!(game.run().me.is_out);
+    assert!(game.run().tries.overview.is_some());
+    assert!(game.place().distance(point(Stop::Village, b'!').unwrap()) < 1.2);
+}

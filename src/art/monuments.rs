@@ -13,6 +13,7 @@ mod sidings;
 mod street;
 mod trades;
 pub use street::Street;
+mod wayside;
 mod works;
 
 use std::f32::consts::TAU;
@@ -57,6 +58,7 @@ pub fn ink(land: Land) -> Ramp {
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     street::include(models);
     trades::include(models);
+    wayside::include(models);
     shelters::include(models);
     sidings::include(models);
     platforms::include(models);

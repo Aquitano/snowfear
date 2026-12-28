@@ -1,5 +1,7 @@
 //! The country that passes by.
 
+pub mod wayside;
+
 use std::ops::Range;
 
 use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
@@ -73,6 +75,7 @@ pub struct Smoke {
 #[derive(Clone, Copy, PartialEq)]
 enum Scene {
     Plain,
+    Wayside,
     Mains,
     Portal,
     Estate,
@@ -181,6 +184,7 @@ impl Scene {
         };
         let main_at = -5.6;
         let length = match self {
+            Scene::Wayside => wayside::fill(land, &mut things),
             Scene::Plain => {
                 let length = between(rng, land.plain());
                 match land {
@@ -596,6 +600,8 @@ pub struct Country {
     land_before: Land,
     /// Sights still to come, the next one last.
     coming: Vec<Scene>,
+    /// Repeat the opening stretch on demand in the solo tour.
+    pub preview: Option<Land>,
     rng: fastrand::Rng,
 }
 
@@ -618,6 +624,7 @@ impl Country {
             self.land_before = std::mem::replace(&mut self.land, land);
             self.begins_at = ((self.front - odometer) / GROUND_CHUNK).floor();
             self.coming.clear();
+            self.coming.push(Scene::Wayside);
         }
     }
 
@@ -653,6 +660,7 @@ impl Country {
                     Visibility::default(),
                     art.sprite(thing.look),
                 ));
+                wayside::equip(&mut entity, thing.look, at);
                 if let Some(glow) = thing.glow {
                     entity.insert(glow);
                 }
@@ -718,7 +726,8 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
         land: Land::Works,
         land_before: Land::Works,
         begins_at: 0.0,
-        coming: vec![Scene::Estate, Scene::Mains],
+        coming: vec![Scene::Wayside, Scene::Estate, Scene::Mains],
+        preview: None,
         rng: rng.fork(),
     };
     country.deal(commands, art);
@@ -750,7 +759,19 @@ pub fn pass_by(
         visibility.set_if_neq(visible_if(!is_buried(pos.tile.y)));
     }
     let plot = plots.single().ok();
+    let preview = country.preview.take();
+    if let Some(land) = preview {
+        country.land = land;
+        country.land_before = land;
+        country.front = 12.;
+        country.was_plain = true;
+        country.coming = vec![Scene::Wayside];
+    }
     for (entity, thing, mut pos, mut visibility) in &mut passing {
+        if preview.is_some() {
+            commands.entity(entity).despawn();
+            continue;
+        }
         pos.tile.y += step;
         if pos.tile.y > BEHIND + HALF_LENGTH {
             commands.entity(entity).despawn();

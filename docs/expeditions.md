@@ -8,6 +8,10 @@ An outline of a flame marks a cold shelter. On each ordinary stop, look for two 
 
 Press **V** to look through your character’s eyes. If the browser asks for a click, click the game once to look around. Press **V** again for the overhead view. In the woods, the waste, the ice desert or the Institute, look up on a clear winter night for the northern lights.
 
+### Along the line
+
+Watch the far side of the track as the country changes. When the steel runs, you are in the Works. In the woods, caribou run beside the train past a warden’s lookout. A striped wind pump turns over a shed in the Waste. A fox runs in neon over the city’s last diner. Look for an old periscope in the ice, and for a ladder of sparks between the Institute’s high voltage towers.
+
 ## What to look for
 
 Every district has its own machine. Stand at its controls and press **E**. Once you have changed the machinery, follow the gold marker to a case. You get three embers, ammunition, a flare and coal. The first case you open in each land also gives the crew a tool to carry on the train.
@@ -87,7 +91,7 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 | **0** | Institute |
 | **B** | Eight branch bosses, starting at the Foundry |
 
-Repeat a number to visit the next district in that land. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The boss waits until you move or attack. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
+Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The boss waits until you move or attack. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
 
 ## Design references
 

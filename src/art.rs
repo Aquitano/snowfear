@@ -266,6 +266,8 @@ pub enum Look {
     Street(monuments::Street),
     Sleeve(u8),
     Trade(Land),
+    Wayside(Land),
+    Alongside(Land, u8),
     BrokenPost,
     JunctionBox(Land),
     Activator(Land),

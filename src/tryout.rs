@@ -42,6 +42,7 @@ pub enum Try {
     Lesson,
     Stop(Stop),
     Tour(Stop),
+    Approach(Stop),
     /// Counts one more boss as beaten in this round, that of this land first.
     Beaten,
     Further,
@@ -83,7 +84,7 @@ impl Try {
             Try::Upgrade(Upgrade::Armour) => "Bars, then plates",
             Try::Upgrade(Upgrade::Shelves) => "More shelves",
             Try::Lesson => "Learn something",
-            Try::Stop(stop) | Try::Tour(stop) => stop.name(),
+            Try::Stop(stop) | Try::Tour(stop) | Try::Approach(stop) => stop.name(),
             Try::Beaten => "One more boss is beaten",
             Try::Further => "Five stops further on",
             Try::Fight => "Somebody to fight",
@@ -334,6 +335,12 @@ pub fn take_key(
             tries.write(Try::Tour(next_branch(stop)));
             return;
         }
+        if keys.just_pressed(KeyCode::KeyL)
+            && let Journey::Docked(stop) = run.journey
+        {
+            tries.write(Try::Approach(stop));
+            return;
+        }
         if keys.just_pressed(KeyCode::KeyK) && run.is_docked() {
             tries.write(Try::FieldTools);
             return;
@@ -425,6 +432,7 @@ pub fn try_out(
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     mut motion: ResMut<Motion>,
+    mut country: ResMut<crate::scenery::Country>,
     mut say: MessageWriter<Say>,
     mut finished: MessageWriter<Finished>,
     mut players: Query<(&mut Player, &mut Pos)>,
@@ -555,10 +563,10 @@ pub fn try_out(
                 run.trips += 5;
                 say.write(Say::new(format!("{} stops behind you.", run.trips)));
             }
-            Try::Stop(_) | Try::Tour(_) if is_met => {
+            Try::Stop(_) | Try::Tour(_) | Try::Approach(_) if is_met => {
                 say.write(Say::new("Not while the other train is here."));
             }
-            Try::Stop(stop) | Try::Tour(stop) => {
+            Try::Stop(stop) | Try::Tour(stop) | Try::Approach(stop) => {
                 for part in &stop_parts {
                     commands.entity(part).despawn();
                 }
@@ -569,8 +577,14 @@ pub fn try_out(
                     run.fire = Fire::burning(run.most_fuel());
                     run.tally.coal_burnt = run.tally.coal_burnt.max(1);
                 }
-                if matches!(wanted, Try::Tour(_)) {
+                let tour = matches!(wanted, Try::Tour(_) | Try::Approach(_));
+                if tour {
                     visit(&mut run, stop);
+                    if matches!(wanted, Try::Approach(_)) {
+                        country.preview = Some(stop.land());
+                        run.journey = Journey::leg(stop, ARRIVING + 6.);
+                        motion.speed = 0.;
+                    }
                 } else {
                     run.tries.landing = None;
                     run.tries.overview = None;
@@ -578,7 +592,7 @@ pub fn try_out(
                     run.journey = Journey::leg(stop, ARRIVING);
                 }
                 for (mut player, mut pos) in &mut players {
-                    if matches!(wanted, Try::Tour(_)) {
+                    if tour {
                         player.tram = None;
                         player.dash = None;
                         player.leap = None;
