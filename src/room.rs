@@ -152,9 +152,9 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
             },
             EngineLamp {
                 order: 0,
-                power: 2.45,
+                power: 1.95,
             },
-            lamp(285., 2.45, 28.),
+            lamp(285., 1.95, 23.),
         ));
     }
     commands.spawn((

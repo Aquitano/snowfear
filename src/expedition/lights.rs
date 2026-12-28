@@ -281,13 +281,20 @@ fn fitting(stop: Stop, index: usize, t: f32, on: bool) -> ([f32; 3], Glow) {
         } else {
             0.82 + wave(1.7 + index as f32 * 0.63) * 0.31
         };
+        // A sweep and three warm fittings meet in front of the mooring
+        // tower. Leave enough contrast for a coat crossing that pool.
+        let share = match (stop, land) {
+            (Stop::Post, _) => 0.67,
+            (Stop::Array, _) | (_, Land::Ice) => 0.8,
+            _ => 1.,
+        };
         return (
             at,
             bulb(
                 tint,
                 if index == 0 { 103. } else { 76. },
-                power * if land == Land::Ice { 0.8 } else { 1. },
-                0.45,
+                power * share,
+                0.45 * share,
             ),
         );
     }
