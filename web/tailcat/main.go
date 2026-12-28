@@ -297,6 +297,9 @@ func (s *socket) handshake(data js.Value) (any, error) {
 
 func (s *socket) run(op string, data js.Value) (any, error) {
 	switch op {
+	case "check":
+		// Acknowledge the window after any replies already posted.
+		return nil, nil
 	case "identity":
 		key, err := identity(context.Background())
 		if err != nil {

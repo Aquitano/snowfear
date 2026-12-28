@@ -215,6 +215,17 @@ impl AsyncWrite for Stream {
 }
 
 impl Link {
+    /// The worker posts this reply behind all its earlier messages. It
+    /// needs no network traffic, even when the guest has lost the line.
+    pub fn check_worker() -> tokio::sync::oneshot::Receiver<()> {
+        let (done, reply) = tokio::sync::oneshot::channel();
+        spawn_local(async move {
+            let _ = JsFuture::from(snowfearRequest("check", 0, JsValue::NULL)).await;
+            let _ = done.send(());
+        });
+        reply
+    }
+
     pub(super) fn open<F: Future<Output = Result<()>> + 'static>(
         run: impl FnOnce(End) -> F + 'static,
     ) -> Self {

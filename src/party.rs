@@ -135,6 +135,8 @@ struct Session {
     coming: [VecDeque<Entry>; SEATS],
     /// For how long nothing has come from there.
     waited: [Duration; SEATS],
+    #[cfg(target_arch = "wasm32")]
+    checking: [Option<tokio::sync::oneshot::Receiver<()>>; SEATS],
     /// How many of our keys the host had in store.
     in_store_there: usize,
     /// Steps until a key counts, and how many entries of each seat nobody reads so that it became less.
@@ -191,6 +193,8 @@ impl Session {
                 false => VecDeque::new(),
             }),
             waited: default(),
+            #[cfg(target_arch = "wasm32")]
+            checking: default(),
             in_store_there: delay as usize,
             delay,
             skips: default(),
@@ -230,6 +234,22 @@ impl Session {
     fn seats(&self) -> impl Iterator<Item = usize> + use<> {
         let taken = self.taken;
         (0..SEATS).filter(move |who| taken[*who])
+    }
+
+    // A browser can draw many frames without delivering worker messages.
+    // Save the last three seconds for follow-up reads in case the first
+    // reply contains only part of the missing keys.
+    #[cfg(target_arch = "wasm32")]
+    fn check_inbox(&mut self, seat: usize) {
+        let until_check = LONGEST_WAIT - HICCUP;
+        if self.waited[seat].is_zero() {
+            self.checking[seat] = None;
+        } else if self.waited[seat] > until_check {
+            let check = self.checking[seat].get_or_insert_with(Link::check_worker);
+            if check.is_empty() {
+                self.waited[seat] = until_check;
+            }
+        }
     }
 }
 
@@ -1305,10 +1325,14 @@ impl Party {
         let Contact::Host(host) = &self.contact else {
             return;
         };
-        let silent = host
-            .inside()
-            .filter(|(_, seat)| session.waited[*seat] > LONGEST_WAIT);
-        let silent: Vec<usize> = silent.map(|(guest, _)| guest.line).collect();
+        let mut silent = Vec::new();
+        for (guest, seat) in host.inside() {
+            #[cfg(target_arch = "wasm32")]
+            session.check_inbox(seat);
+            if session.waited[seat] > LONGEST_WAIT {
+                silent.push(guest.line);
+            }
+        }
         for line in silent {
             self.lose(line, Why::Silent);
         }
