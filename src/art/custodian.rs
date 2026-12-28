@@ -50,21 +50,22 @@ pub fn walk(stride: f32, moving: bool) -> Frame {
     }
 }
 
+pub const FRAMES: [Frame; 10] = [
+    Frame::Idle,
+    Frame::Step(0),
+    Frame::Step(1),
+    Frame::Step(2),
+    Frame::Step(3),
+    Frame::Brace,
+    Frame::Pressure,
+    Frame::Rods,
+    Frame::Vent,
+    Frame::Wreck,
+];
+
 pub fn all() -> impl Iterator<Item = (Look, Model)> {
-    let frames = [
-        Frame::Idle,
-        Frame::Step(0),
-        Frame::Step(1),
-        Frame::Step(2),
-        Frame::Step(3),
-        Frame::Brace,
-        Frame::Pressure,
-        Frame::Rods,
-        Frame::Vent,
-        Frame::Wreck,
-    ];
     (0..8).flat_map(move |direction| {
-        frames.map(|frame| (Look::Custodian(frame, direction), model(frame, direction)))
+        FRAMES.map(|frame| (Look::Custodian(frame, direction), model(frame, direction)))
     })
 }
 

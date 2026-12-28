@@ -574,6 +574,41 @@ impl Copies {
         self.show(hands, key, solid, place, coat);
     }
 
+    /// Move an existing part. Passing no replacement keeps its last mesh
+    /// and colour while the next animation frame is still being built.
+    fn keep(
+        &mut self,
+        hands: &mut Hands,
+        key: (Entity, u8),
+        place: Transform,
+        wanted: Option<(AssetId<Mesh>, u32)>,
+    ) -> bool {
+        let Some(copy) = self.all.get_mut(&key) else {
+            return false;
+        };
+        if let Some((mesh, _)) = wanted
+            && mesh != copy.mesh
+        {
+            return false;
+        }
+        if self.has_stepped {
+            let has_jumped = copy.now.translation.distance(place.translation) > JUMPS;
+            copy.before = if has_jumped { place } else { copy.now };
+            copy.now = place;
+        }
+        copy.round = self.round;
+        if let Ok((mut transform, mut old)) = hands.copies.get_mut(copy.entity) {
+            transform.set_if_neq(between(copy.before, copy.now, self.share));
+            if let Some((_, tag)) = wanted
+                && copy.tag != tag
+            {
+                copy.tag = tag;
+                *old = MeshTag::new(tag);
+            }
+        }
+        true
+    }
+
     /// Shows something in this frame. What nobody shows again is taken away. The game goes in steps, and
     /// between two of them everything is on its way from one to the next.
     pub fn show(
@@ -585,22 +620,7 @@ impl Copies {
         coat: Coat,
     ) {
         let tag = coat.tag();
-        let is_same = |copy: &Copy| copy.mesh == solid.mesh.id();
-        if let Some(copy) = self.all.get_mut(&key).filter(|copy| is_same(copy)) {
-            if self.has_stepped {
-                let has_jumped = copy.now.translation.distance(place.translation) > JUMPS;
-                copy.before = if has_jumped { place } else { copy.now };
-                copy.now = place;
-            }
-            copy.round = self.round;
-            let Ok((mut transform, mut old)) = hands.copies.get_mut(copy.entity) else {
-                return;
-            };
-            transform.set_if_neq(between(copy.before, copy.now, self.share));
-            if copy.tag != tag {
-                copy.tag = tag;
-                *old = MeshTag::new(tag);
-            }
+        if self.keep(hands, key, place, Some((solid.mesh.id(), tag))) {
             return;
         }
         let (min, max) = solid.bounds;
@@ -656,6 +676,20 @@ fn between(before: Transform, now: Transform, share: f32) -> Transform {
     }
 }
 
+/// The same articulated model serves all headings in a perspective view.
+/// A fallen machine has only the direction saved in its sprite.
+fn pivot(look: Look, facing: Option<Vec2>) -> (Look, Quat) {
+    let (fixed, direction) = match look {
+        Look::Custodian(frame, direction) => (Look::Custodian(frame, 0), direction),
+        Look::Watch(kind, pose, direction) => (Look::Watch(kind, pose, 0), direction),
+        _ => return (look, Quat::IDENTITY),
+    };
+    let yaw = facing
+        .filter(|v| *v != Vec2::ZERO)
+        .map_or_else(|| people::eighth(direction), people::yaw_of);
+    (fixed, Quat::from_rotation_y(yaw))
+}
+
 /// Tiles from the eyes at which the haze has swallowed everything, and more for what is large.
 const FAR: f32 = 44.0;
 
@@ -669,7 +703,7 @@ type Traits = (
     Option<&'static Cloud>,
     Option<&'static Bullet>,
     Has<Ghost>,
-    Has<Stranger>,
+    Option<&'static Stranger>,
     Option<&'static Drop>,
     Has<Flying>,
     Option<&'static Trembles>,
@@ -737,7 +771,7 @@ pub(super) fn set_up(
     };
     for (entity, sprite, pos, layer, visibility, transform, traits) in &sprites {
         let (nudge, is_late, is_roof, shown, tag, cloud, bullet, ..) = traits;
-        let (.., is_ghost, is_stranger, drop, is_thrown, trembles, is_rich) = traits;
+        let (.., is_ghost, stranger, drop, is_thrown, trembles, is_rich) = traits;
         // From above one looks into the cars and houses from one side, and here from everywhere.
         let car = shown.map_or(CARS, |shown| shown.car);
         let opens = shown.is_some() && is_open(car);
@@ -822,7 +856,8 @@ pub(super) fn set_up(
             } => {
                 // From above the largest of them goes half away before whoever is behind it. Only the snow
                 // hides somebody from close by as well.
-                let is_whole = is_stranger && who != crate::art::creatures::Creature::Drifter;
+                let is_whole =
+                    stranger.is_some() && who != crate::art::creatures::Creature::Drifter;
                 let alpha = if is_whole { 1.0 } else { color.alpha };
                 let (color, heat) = people::flushed(color);
                 let coat = Coat {
@@ -861,6 +896,15 @@ pub(super) fn set_up(
                     }
                     _ => look,
                 };
+                let (look, rotation) = pivot(look, stranger.map(|s| s.facing));
+                let pose = Transform::from_translation(at).with_rotation(rotation);
+                // The folded machine descends several seconds before it walks.
+                // Give the shapes of the attack warnings a head start.
+                if matches!(look, Look::Plant(crate::art::reactor::Unit::Folded)) && away < 22. {
+                    for frame in crate::art::custodian::FRAMES {
+                        stage.want(Look::Custodian(frame, 0), away + 10.);
+                    }
+                }
                 let Some(solid) = stage.solid_of(look, sprite.flip_x) else {
                     // The platform and the ground are anchored at a corner,
                     // many tiles from the player. Keep them ahead of props.
@@ -884,7 +928,23 @@ pub(super) fn set_up(
                     } else {
                         21.
                     };
-                    is_set_up &= !stage.want(look, distance) || distance > needed;
+                    let pending = stage.want(look, distance);
+                    if pending
+                        && matches!(
+                            look,
+                            Look::Custodian(..)
+                                | Look::Watch(..)
+                                | Look::Rotor(..)
+                                | Look::Skater(..)
+                                | Look::MineCage(_)
+                                | Look::Strongbox(..)
+                                | Look::Plant(_)
+                        )
+                        && copies.keep(&mut hands, (entity, 0), pose, None)
+                    {
+                        continue;
+                    }
+                    is_set_up &= !pending || distance > needed;
                     continue;
                 };
                 let (min, max) = solid.bounds;
@@ -931,7 +991,7 @@ pub(super) fn set_up(
                         rotation: transform.rotation,
                         scale: transform.scale.xyx(),
                     },
-                    false => Transform::from_translation(at),
+                    false => pose,
                 };
                 // Right before the eyes a piece of coal would hide the stove it is for.
                 let size = match is_thrown || is_picked_up {
@@ -1095,6 +1155,34 @@ fn speck(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_single_mesh_turns_freely_in_first_person() {
+        use crate::art::{
+            custodian::Frame,
+            watch::{Kind, Pose},
+        };
+        for eighth in 0..8 {
+            let axis = Vec2::from_angle(f32::from(eighth) * std::f32::consts::FRAC_PI_4);
+            for (look, canonical) in [
+                (
+                    Look::Custodian(Frame::Pressure, eighth),
+                    Look::Custodian(Frame::Pressure, 0),
+                ),
+                (
+                    Look::Watch(Kind::Ballista, Pose::Wind, eighth),
+                    Look::Watch(Kind::Ballista, Pose::Wind, 0),
+                ),
+            ] {
+                for facing in [None, Some(Vec2::ZERO), Some(Vec2::from_angle(0.317))] {
+                    let (mesh, rotation) = pivot(look, facing);
+                    assert_eq!(mesh, canonical);
+                    let wanted = facing.filter(|v| *v != Vec2::ZERO).unwrap_or(axis);
+                    assert!((rotation * Vec3::X).distance(in_space(wanted, 0.)) < 0.00001);
+                }
+            }
+        }
+    }
 
     #[test]
     fn a_coat_goes_into_the_tag_as_the_shader_reads_it() {

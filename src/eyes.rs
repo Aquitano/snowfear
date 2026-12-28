@@ -92,6 +92,18 @@ impl Gaze {
         neck::seen_from(self.yaw, way)
     }
 
+    /// A bounded mouse step for the optional recording of the crane descent.
+    #[cfg(all(test, feature = "measure", not(target_arch = "wasm32")))]
+    pub fn pan_toward(&self, point: Vec3) -> bevy::input::mouse::MouseMotion {
+        let v = point - self.eyes;
+        let yaw = (-v.x).atan2(-v.z) - self.yaw;
+        let pitch = v.y.atan2(v.xz().length()) - self.pitch;
+        let angles = Vec2::new(yaw.sin().atan2(yaw.cos()), pitch);
+        bevy::input::mouse::MouseMotion {
+            delta: angles.clamp_length_max(0.085) * (-1. / TURNS),
+        }
+    }
+
     /// Where one looks, whatever a blow does to the head.
     fn ahead(&self) -> Vec3 {
         self.turn() * Vec3::NEG_Z

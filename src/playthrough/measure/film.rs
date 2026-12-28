@@ -317,22 +317,87 @@ fn shipment(game: &mut Game, stride: usize) {
     assert!(!game.run().expedition.freight.available(0));
 }
 
-/// Take the core and win with the actual longarm, two flares and two
-/// working pumps. Leave the instruments up to check the attack names.
-fn duel(mut game: Game, stride: usize) {
+fn cool_the_plant(game: &mut Game) {
     use KeyCode::*;
-    tap(&mut game, Digit4);
+    tap(game, Digit4);
     game.get_to(Stop::Station, 6.);
     for _ in 0..2 {
-        tap(&mut game, KeyJ);
+        tap(game, KeyJ);
         game.keys().press(KeyE);
-        advance(&mut game, 20);
+        advance(game, 20);
         game.keys().release(KeyE);
         game.frame();
     }
     assert_eq!(game.run().station.cooling(), 2);
-    tap(&mut game, Digit4);
-    tap(&mut game, Digit4);
+    tap(game, Digit4);
+    tap(game, Digit4);
+}
+
+/// Look up at the vessel, then follow the crane in first person. Keep
+/// playing while a new pose is built to catch missing frames in the clip.
+fn helmet(game: &mut Game, stride: usize) {
+    use crate::{
+        eyes::{Eyes, in_space},
+        station::PIT_AT,
+        stops::MAP_CORNER,
+    };
+    use KeyCode::*;
+    cool_the_plant(game);
+    tap(game, KeyO);
+    tap(game, KeyV);
+    game.wait_until(40., |g| *g.0.world().resource::<Eyes>() == Eyes::Own);
+    let at = MAP_CORNER.as_vec2() + PIT_AT;
+    let vessel = at - Vec2::splat(3.5);
+    let landing = at + Vec2::new(3.5, -0.5);
+    for i in 0..228 {
+        let elapsed = ((i as f32 - 56.) / 48.).clamp(0., 1.);
+        let wanted = match i {
+            0..=50 => in_space(vessel, 98.),
+            51..=105 => {
+                let along = (1. - elapsed / 0.59).max(0.);
+                let up = ((1. - elapsed) / 0.66).min(1.);
+                in_space(landing + Vec2::X * (4.5 * along), 33. + 52. * up)
+            }
+            _ => {
+                let world = game.0.world_mut();
+                let mut actors = world.query::<(&Stranger, &Pos)>();
+                let boss = actors.iter(world).find(|(s, _)| s.is_facility_guardian());
+                in_space(boss.map_or(landing, |(_, pos)| pos.tile), 29.)
+            }
+        };
+        let world = game.0.world_mut();
+        let pan = world.resource::<Gaze>().pan_toward(wanted);
+        world.write_message(pan);
+        if i >= 28 && (i - 28) % stride == 0 {
+            take_picture(&mut game.0, format!("helmet-{:03}", i - 28));
+        }
+        match i {
+            56 => game.keys().press(KeyE),
+            110 => {
+                assert!(game.run().carries_the_core());
+                game.keys().release(KeyE);
+                game.buttons().press(MouseButton::Right);
+            }
+            112 => {
+                game.buttons().release(MouseButton::Right);
+                game.keys().press(KeyS);
+            }
+            130 => game.keys().release(KeyS),
+            150 => game.buttons().press(MouseButton::Left),
+            200 => game.buttons().release(MouseButton::Left),
+            _ => {}
+        }
+        game.frame();
+    }
+    assert_eq!(*game.0.world().resource::<Eyes>(), Eyes::Own);
+    assert!(!game.run().carries_the_core());
+}
+
+/// Take the core and win with the actual longarm, two flares and two
+/// working pumps. Leave the instruments up to check the attack names.
+fn duel(mut game: Game, stride: usize) {
+    use KeyCode::*;
+    cool_the_plant(&mut game);
     // Wait for the cooling announcement to clear the view of the gantry.
     advance(&mut game, 56);
     let mut trial = patrol::Defence::new(game.place());
@@ -376,6 +441,7 @@ fn shoot(name: &str, stride: usize) {
         "album"
             | "streets"
             | "cases"
+            | "helmet"
             | "freight"
             | "parcel"
             | "workshop"
@@ -387,6 +453,7 @@ fn shoot(name: &str, stride: usize) {
     ) {
         match name {
             "album" => book(&mut game),
+            "helmet" => helmet(&mut game, stride),
             "home" | "marks" => homecoming(&mut game, name, stride),
             "plant" => plant(&mut game),
             "departure" => departure(&mut game),
