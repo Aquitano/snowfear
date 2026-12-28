@@ -55,7 +55,22 @@ pub struct InTunnel(f32);
 
 /// The masts of the overhead line come back at the front again and again.
 #[derive(Component)]
-pub struct Recurring;
+pub struct Recurring {
+    /// Offset to the middle of this span, so all four pieces go together.
+    span: Option<f32>,
+}
+
+impl Recurring {
+    fn crosses(&self, y: f32, clearing: Option<f32>) -> bool {
+        let Some(mid) = clearing else { return false };
+        let open = |at: f32| (at - mid).abs() < 21.;
+        match self.span {
+            Some(offset) => open(y + offset),
+            // Leave an end mast on each side of the gap.
+            None => open(y - MAST_SPACING * 0.5) && open(y + MAST_SPACING * 0.5),
+        }
+    }
+}
 
 /// A tile of snow or track that follows the camera in whole chunks.
 #[derive(Component)]
@@ -602,6 +617,8 @@ pub struct Country {
     coming: Vec<Scene>,
     /// Repeat the opening stretch on demand in the solo tour.
     pub preview: Option<Land>,
+    /// The line goes underground through the border clearing.
+    clearing: Option<f32>,
     rng: fastrand::Rng,
 }
 
@@ -639,8 +656,12 @@ impl Country {
 
     fn deal(&mut self, commands: &mut Commands, art: &Art) {
         while self.front > AHEAD - HALF_LENGTH {
-            let (things, length) = self.next_scene().fill(self.land, &mut self.rng);
+            let scene = self.next_scene();
+            let (things, length) = scene.fill(self.land, &mut self.rng);
             self.front -= length;
+            if scene == Scene::Wayside {
+                self.clearing = Some(self.front + length * 0.5);
+            }
             for thing in things {
                 let mut at = thing.at;
                 at.tile.y += self.front;
@@ -701,7 +722,7 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
     for index in 0..((BEHIND - AHEAD) / MAST_SPACING) as i32 {
         commands.spawn((
             crate::InRun,
-            Recurring,
+            Recurring { span: None },
             Pos::new(-2.0, AHEAD + index as f32 * MAST_SPACING, 0.0),
             Layer::FarSide,
             art.sprite(Look::Mast),
@@ -710,7 +731,9 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
             let middle = (piece as f32 + 0.5) / WIRE_PIECES as f32;
             commands.spawn((
                 crate::InRun,
-                Recurring,
+                Recurring {
+                    span: Some((0.5 - middle) * MAST_SPACING),
+                },
                 Pos::new(-2.0, AHEAD + (index as f32 + middle) * MAST_SPACING, 0.0),
                 Layer::FarSide,
                 // Nothing on the far side stands in front of them.
@@ -728,6 +751,7 @@ pub fn spawn_scenery(commands: &mut Commands, art: &Art, rng: &mut fastrand::Rng
         begins_at: 0.0,
         coming: vec![Scene::Wayside, Scene::Estate, Scene::Mains],
         preview: None,
+        clearing: None,
         rng: rng.fork(),
     };
     country.deal(commands, art);
@@ -742,7 +766,7 @@ pub fn pass_by(
     run: Res<Run>,
     plots: Query<(&Pos, &Plot), (Without<Passing>, Without<Recurring>)>,
     mut passing: Query<(Entity, &Passing, &mut Pos, &mut Visibility)>,
-    mut masts: Query<(&mut Pos, &mut Visibility), (With<Recurring>, Without<Passing>)>,
+    mut masts: Query<(&Recurring, &mut Pos, &mut Visibility), Without<Passing>>,
 ) {
     let step = motion.moved;
     // The mountain stands where all of this would be.
@@ -751,13 +775,6 @@ pub fn pass_by(
             .tunnel
             .is_some_and(|mouth| (mouth - TUNNEL_LENGTH - 6.0..mouth + 3.0).contains(&y))
     };
-    for (mut pos, mut visibility) in &mut masts {
-        pos.tile.y += step;
-        if pos.tile.y > BEHIND {
-            pos.tile.y += AHEAD - BEHIND;
-        }
-        visibility.set_if_neq(visible_if(!is_buried(pos.tile.y)));
-    }
     let plot = plots.single().ok();
     let preview = country.preview.take();
     if let Some(land) = preview {
@@ -801,7 +818,18 @@ pub fn pass_by(
         country.lead_to(to.land(), motion.odometer);
     }
     country.front += step;
+    if let Some(y) = &mut country.clearing {
+        *y += step;
+    }
     country.deal(&mut commands, &art);
+    for (mast, mut pos, mut visibility) in &mut masts {
+        pos.tile.y += step;
+        if pos.tile.y > BEHIND {
+            pos.tile.y += AHEAD - BEHIND;
+        }
+        let hidden = is_buried(pos.tile.y) || mast.crosses(pos.tile.y, country.clearing);
+        visibility.set_if_neq(visible_if(!hidden));
+    }
 }
 
 /// Puts the mountain there when a tunnel comes, moves it along, and takes it away.
@@ -947,5 +975,31 @@ pub fn smoke(
         let size = (Vec2::new(12.0, 9.0) + age * 44.0) * size;
         let alpha = 0.85 * (1.0 - age);
         shape_haze(&mut sprite, &mut transform, tag, size, alpha);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn wires_stop_at_complete_masts_on_each_side_of_a_clearing() {
+        let mast = Recurring { span: None };
+        for clearing in [-13.25, 0., 8.5] {
+            for i in -5..5 {
+                let from = i as f32 * MAST_SPACING;
+                let here = mast.crosses(from, Some(clearing));
+                let next = mast.crosses(from + MAST_SPACING, Some(clearing));
+                for piece in 0..WIRE_PIECES {
+                    let middle = (piece as f32 + 0.5) / WIRE_PIECES as f32;
+                    let wire = Recurring {
+                        span: Some((0.5 - middle) * MAST_SPACING),
+                    };
+                    let at = from + middle * MAST_SPACING;
+                    assert_eq!(wire.crosses(at, Some(clearing)), here || next);
+                    assert!(!wire.crosses(at, None));
+                }
+            }
+        }
     }
 }

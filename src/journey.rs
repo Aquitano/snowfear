@@ -652,6 +652,11 @@ pub fn set_mood(
             lean(place - camera.translation.truncate())
         });
     let lift = match run.journey {
+        // The scenic ride looks over the far wall, centring the view on
+        // the border crossing. Ease back into the car before the platform.
+        Journey::Leg { left, .. } if is_aboard && run.tries.touring => {
+            Vec2::new(-3.5, 0.3) * ((left - ARRIVING) / 1.5).clamp(0., 1.)
+        }
         Journey::Docked(Stop::Station) if is_outside => station::look_up(&run, at),
         Journey::Docked(stop) if is_outside && crate::stops::boss_kind(stop).is_some() => {
             crate::stops::arenas::look_up(&run, at)
