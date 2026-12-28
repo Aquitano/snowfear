@@ -268,7 +268,7 @@ fn go_on(
     if dt == 0.0 || !arena.run.is_docked() {
         return;
     }
-    for (entity, mut boss, mut pos, mut bout, mind) in &mut bosses {
+    'bosses: for (entity, mut boss, mut pos, mut bout, mind) in &mut bosses {
         if boss.breed != Breed::Smelter || boss.health() <= 0.0 {
             continue;
         }
@@ -290,7 +290,7 @@ fn go_on(
                 let wanted = [HOT, CALLS_AGAIN].map(|share| boss.health_share() < share);
                 let Some(at) = prey else {
                     boss.rouse();
-                    continue;
+                    continue 'bosses;
                 };
                 boss.perform_as(Act::Walk, 0.1);
                 // Right behind a wall there is no place beside anybody.
@@ -311,7 +311,7 @@ fn go_on(
                     let embers = Color::srgb(2.4, 0.9, 0.2);
                     call(&mut arena, Breed::Stoker, pos.tile, prey, embers);
                     (bout.step, bout.clock) = (FLARES, left);
-                    continue;
+                    continue 'bosses;
                 }
                 if !is_due || !arena.ground.is_clear(pos.tile, at) {
                     break 'walks;
@@ -320,7 +320,7 @@ fn go_on(
                 if hot > 0 && bout.count.is_multiple_of(VENTS_AFTER) {
                     (bout.step, bout.clock) = (OPEN, VENTS);
                     arena.sounds(Cue::BoilerVents, pos.tile);
-                    continue;
+                    continue 'bosses;
                 }
                 let way = (at - pos.tile).normalize_or(Vec2::Y);
                 boss.facing = way;
@@ -439,7 +439,9 @@ fn go_on(
             }
             (bout.step, bout.clock) = (step, clock);
         }
-        if hot > 0 && bout.step != OPEN && pos.tile.distance(mind.trail) > STEPS_APART {
+        // With fire behind every step nobody finds a way out of the next blow.
+        let burns = hot > 0 && !matches!(bout.step, WALKS | OPEN);
+        if burns && pos.tile.distance(mind.trail) > STEPS_APART {
             mind.trail = pos.tile;
             let slag = Slag {
                 reach: Reach::Circle(0.45),
