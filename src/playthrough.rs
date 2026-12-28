@@ -57,6 +57,7 @@ mod institute;
 mod legacy;
 #[cfg(feature = "measure")]
 mod measure;
+mod patrol;
 mod properties;
 mod reactor;
 mod spots;

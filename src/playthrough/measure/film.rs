@@ -302,6 +302,48 @@ fn shipment(game: &mut Game, stride: usize) {
     assert!(!game.run().expedition.freight.available(0));
 }
 
+/// Take the core and win with the actual longarm, two flares and two
+/// working pumps. Leave the instruments up to check the attack names.
+fn duel(mut game: Game, stride: usize) {
+    use KeyCode::*;
+    tap(&mut game, Digit4);
+    game.get_to(Stop::Station, 6.);
+    for _ in 0..2 {
+        tap(&mut game, KeyJ);
+        game.keys().press(KeyE);
+        advance(&mut game, 20);
+        game.keys().release(KeyE);
+        game.frame();
+    }
+    assert_eq!(game.run().station.cooling(), 2);
+    tap(&mut game, Digit4);
+    tap(&mut game, Digit4);
+    // Wait for the cooling announcement to clear the view of the gantry.
+    advance(&mut game, 56);
+    let mut trial = patrol::Defence::new(game.place());
+    game.run().tries.is_unhurt = false;
+    let mut bot = Bot::sitting_at(game, false);
+    for i in 0..470 {
+        if i % stride == 0 {
+            take_picture(&mut bot.game.0, format!("duel-{i:03}"));
+        }
+        match i {
+            16 => bot.game.keys().press(KeyE),
+            70 => {
+                assert!(bot.game.run().carries_the_core());
+                bot.game.keys().release(KeyE);
+                bot.game.buttons().press(MouseButton::Right);
+            }
+            72 => bot.game.buttons().release(MouseButton::Right),
+            74.. if i % 2 == 0 && bot.game.run().ending.is_none() => trial.think(&mut bot),
+            _ => {}
+        }
+        bot.game.frame();
+    }
+    advance(&mut bot.game, 6);
+    assert_eq!(bot.game.run().ending, Some(Ending::TookTheCore));
+}
+
 fn shoot(name: &str, stride: usize) {
     use KeyCode::*;
     let mut game = Game::whole();
@@ -310,6 +352,10 @@ fn shoot(name: &str, stride: usize) {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             50,
         )));
+    if name == "duel" {
+        duel(game, stride);
+        return;
+    }
     if matches!(
         name,
         "album"
