@@ -3,7 +3,6 @@
 //! it. Guests only talk to the host, who passes everything on. The order in which that comes is the same
 //! for everybody, so whoever joins or leaves does it in the same step everywhere.
 
-#[cfg(not(target_arch = "wasm32"))]
 mod crew;
 
 use std::{
@@ -56,7 +55,6 @@ const BROKEN: &str = "Connection lost. Call again.";
 
 #[derive(Resource, Default)]
 pub struct Party {
-    #[cfg(not(target_arch = "wasm32"))]
     pub crew: crew::Crew,
     /// The seat of the player at this computer. The host has the first one.
     pub me: usize,
@@ -137,6 +135,8 @@ struct Session {
     coming: [VecDeque<Entry>; SEATS],
     /// For how long nothing has come from there.
     waited: [Duration; SEATS],
+    #[cfg(target_arch = "wasm32")]
+    checking: [Option<tokio::sync::oneshot::Receiver<()>>; SEATS],
     /// How many of our keys the host had in store.
     in_store_there: usize,
     /// Steps until a key counts, and how many entries of each seat nobody reads so that it became less.
@@ -193,6 +193,8 @@ impl Session {
                 false => VecDeque::new(),
             }),
             waited: default(),
+            #[cfg(target_arch = "wasm32")]
+            checking: default(),
             in_store_there: delay as usize,
             delay,
             skips: default(),
@@ -232,6 +234,22 @@ impl Session {
     fn seats(&self) -> impl Iterator<Item = usize> + use<> {
         let taken = self.taken;
         (0..SEATS).filter(move |who| taken[*who])
+    }
+
+    // A browser can draw many frames without delivering worker messages.
+    // Save the last three seconds for follow-up reads in case the first
+    // reply contains only part of the missing keys.
+    #[cfg(target_arch = "wasm32")]
+    fn check_inbox(&mut self, seat: usize) {
+        let until_check = LONGEST_WAIT - HICCUP;
+        if self.waited[seat].is_zero() {
+            self.checking[seat] = None;
+        } else if self.waited[seat] > until_check {
+            let check = self.checking[seat].get_or_insert_with(Link::check_worker);
+            if check.is_empty() {
+                self.waited[seat] = until_check;
+            }
+        }
     }
 }
 
@@ -681,6 +699,15 @@ pub fn use_telephone(
     mut menu: ResMut<Menu>,
     mut next: ResMut<NextState<Screen>>,
 ) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(code) = snowfearTakeJoin()
+        && party.is_alone()
+        && matches!(menu.kind, Some(MenuKind::Title | MenuKind::Friend))
+    {
+        party.join(&code, run.legacy.progress);
+        menu.open(MenuKind::Call);
+        return;
+    }
     let gives_up = party.is_waiting() && keys.just_pressed(KeyCode::Escape);
     if gives_up && party.is_host() {
         if let Some(who) = party.can_go_on_without() {
@@ -693,7 +720,6 @@ pub fn use_telephone(
     match party.wants.take() {
         _ if gives_up => party.leave(""),
         Some(Choice::HangUp) => party.leave(""),
-        #[cfg(not(target_arch = "wasm32"))]
         Some(
             choice @ (Choice::Refresh | Choice::Contact(_) | Choice::OpenCrew | Choice::Remember),
         ) => {
@@ -718,16 +744,21 @@ pub fn use_telephone(
             return;
         }
         Some(Choice::Join) if party.is_alone() => {
-            let copied = clipboard.fetch_text().poll_result();
-            let copied = copied.and_then(Result::ok);
-            let code = copied.as_deref().and_then(find_code).map(String::from);
-            // Whoever has lost their friends may have copied something else since.
-            match code.or_else(|| party.code.clone()) {
-                Some(code) => {
-                    party.join(&code, run.legacy.progress);
-                    menu.open(MenuKind::Call);
+            #[cfg(target_arch = "wasm32")]
+            snowfearInvite(party.code.as_deref().unwrap_or_default(), false);
+            #[cfg(not(target_arch = "wasm32"))]
+            {
+                let copied = clipboard.fetch_text().poll_result();
+                let copied = copied.and_then(Result::ok);
+                let code = copied.as_deref().and_then(find_code).map(String::from);
+                // Whoever has lost their friends may have copied something else since.
+                match code.or_else(|| party.code.clone()) {
+                    Some(code) => {
+                        party.join(&code, run.legacy.progress);
+                        menu.open(MenuKind::Call);
+                    }
+                    _ => party.news = "Copy the code first.".into(),
                 }
-                _ => party.news = "Copy the code first.".into(),
             }
             return;
         }
@@ -736,6 +767,20 @@ pub fn use_telephone(
     next.set(Screen::Title);
 }
 
+#[cfg(target_arch = "wasm32")]
+#[wasm_bindgen::prelude::wasm_bindgen]
+extern "C" {
+    fn snowfearInvite(code: &str, hosting: bool);
+    fn snowfearTakeJoin() -> Option<String>;
+}
+
+#[cfg(target_arch = "wasm32")]
+fn copy(_: &mut Clipboard, code: String) -> &'static str {
+    snowfearInvite(&code, true);
+    "Waiting for friends ..."
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 fn copy(clipboard: &mut Clipboard, code: String) -> &'static str {
     match clipboard.set_text(code) {
         Ok(_) => "Code copied. Send it to friends and wait.",
@@ -744,6 +789,7 @@ fn copy(clipboard: &mut Clipboard, code: String) -> &'static str {
 }
 
 /// People copy a bit more than the code now and then.
+#[cfg(not(target_arch = "wasm32"))]
 fn find_code(text: &str) -> Option<&str> {
     text.split(|letter: char| !letter.is_ascii_alphanumeric() && letter != '-' && letter != '_')
         .find(|word| word.starts_with("tc") && word.len() > 40)
@@ -754,7 +800,6 @@ pub fn keep_in_touch(world: &mut World) {
     let passed = world.resource::<Time<Real>>().delta();
     let is_title = *world.resource::<State<Screen>>().get() == Screen::Title;
     world.resource_scope(|world, mut party: Mut<Party>| {
-        #[cfg(not(target_arch = "wasm32"))]
         party.update_crew(
             is_title,
             matches!(world.resource::<Menu>().kind, Some(MenuKind::Crew { .. })),
@@ -763,7 +808,8 @@ pub fn keep_in_touch(world: &mut World) {
             return;
         }
         party.hear(is_title, &mut world.resource_mut::<Clipboard>());
-        party.count_the_wait(passed);
+        // As at the door, a stalled host cannot tell how long a guest was silent.
+        party.count_the_wait(passed.min(ASKS_EVERY));
         party.make_up_for_the_lines(passed);
         party.ask_at_the_door(passed);
         party.call_in();
@@ -825,13 +871,10 @@ impl Party {
             };
             let Some(news) = link.hear() else { return };
             match news {
-                #[cfg(not(target_arch = "wasm32"))]
                 News::Open(name) => {
                     self.news = format!("Open to crew. Friends can join {name} from Saved crew.")
                 }
-                #[cfg(not(target_arch = "wasm32"))]
                 News::Listing(..) => {}
-                #[cfg(not(target_arch = "wasm32"))]
                 News::Note(line, note @ (Note::Remember | Note::Card(_))) => {
                     self.pairing(line, note)
                 }
@@ -1033,7 +1076,6 @@ impl Party {
             return;
         };
         let guest = host.guests.remove(index);
-        #[cfg(not(target_arch = "wasm32"))]
         self.crew.disconnected(line);
         if why != Why::Left {
             host.link.send(line, Note::Out(why));
@@ -1283,10 +1325,14 @@ impl Party {
         let Contact::Host(host) = &self.contact else {
             return;
         };
-        let silent = host
-            .inside()
-            .filter(|(_, seat)| session.waited[*seat] > LONGEST_WAIT);
-        let silent: Vec<usize> = silent.map(|(guest, _)| guest.line).collect();
+        let mut silent = Vec::new();
+        for (guest, seat) in host.inside() {
+            #[cfg(target_arch = "wasm32")]
+            session.check_inbox(seat);
+            if session.waited[seat] > LONGEST_WAIT {
+                silent.push(guest.line);
+            }
+        }
         for line in silent {
             self.lose(line, Why::Silent);
         }

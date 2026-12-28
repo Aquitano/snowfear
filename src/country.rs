@@ -1,5 +1,6 @@
 //! How the land gets harder the further along the line somebody is.
 
+use crate::dice::Dice;
 use bevy::prelude::*;
 
 use crate::{
@@ -77,7 +78,7 @@ pub fn crowd(rng: &mut fastrand::Rng, stop: Stop, trips: u32) -> Vec<Breed> {
         &[Brute, Walker, Shooter],
     ];
     let open = if hard == 1 { 3 } else { mixtures.len() };
-    let mixture = mixtures[rng.usize(..open)];
+    let mixture = mixtures[rng.index(open)];
     // A third of it goes to those who only live there, one at least.
     let native = Breed::native_to(stop.land());
     let mut crowd = spend(rng, (budget / 3).max(native.price()), &[native]);

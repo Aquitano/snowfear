@@ -9,4 +9,5 @@ mise exec -- wasm-bindgen --target no-modules --no-typescript --out-dir target/f
   target/fast/wasm32-unknown-unknown/release/snowfear.wasm
 sed -e 's#target/web/snowfear.wasm#target/fast/web/snowfear_bg.wasm#' -e 's#target/web/#target/fast/web/#' \
   web/pack.ts > target/fast/pack.ts
-bun target/fast/pack.ts target/fast.html
+mise run tailcat
+mise exec -- bun target/fast/pack.ts target/fast.html

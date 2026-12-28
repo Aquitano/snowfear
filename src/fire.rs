@@ -2,6 +2,7 @@
 //! warmth, light and speed, so everything that needs one of them asks here. Each car behind the first
 //! one takes its share, or it freezes.
 
+use crate::dice::Dice;
 use bevy::prelude::*;
 
 use crate::{
@@ -460,7 +461,7 @@ impl Run {
         let elsewhere = NOT_CHOSEN
             .into_iter()
             .filter(|stop| here != Journey::Docked(*stop));
-        let to = self.rng.choice(elsewhere.collect::<Vec<_>>());
+        let to = self.rng.draw(elsewhere.collect::<Vec<_>>());
         let to = to.unwrap_or(NOT_CHOSEN[0]);
         self.depart(to);
         self.forks = vec![Fork {

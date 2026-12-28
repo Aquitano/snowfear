@@ -24,6 +24,26 @@
         display: block;
         outline: none;
       }
+      #invite {
+        background: #101923;
+        color: #ede6cd;
+        border: 2px solid #bb9562;
+        padding: 24px;
+        width: min(400px, 76vw);
+      }
+      #invite::backdrop { background: #090b16b8 }
+      #invite h2 { margin: 0; font: 38px Jersey, monospace }
+      #invite input, #invite button {
+        color: inherit;
+        background: #090b16;
+        border: 1px solid #8e9ba1;
+        padding: 8px 12px;
+        font: inherit;
+      }
+      #invite input { width: 100%; box-sizing: border-box; margin-bottom: 18px }
+      #invite button { cursor: pointer; font: 24px Jersey, monospace }
+      #invite button[type=submit] { background: #ffbf6a; color: #101923 }
+      #invite :focus-visible, #invite button:hover { outline: 2px solid #ede6cd; outline-offset: 2px }
       #look {
         position: fixed;
         z-index: 1;
@@ -112,10 +132,32 @@
       </section>
     </div>
     <script type="text/plain" id="font-license">/*OFL*/</script>
+    <dialog id="invite" aria-labelledby="action">
+      <form>
+        <h2 id="action"></h2>
+        <p id="hint" role="status"></p>
+        <input aria-labelledby="action" aria-describedby="hint" autocomplete="off" spellcheck="false" autofocus />
+        <button type="submit"></button>
+        <button type="button"></button>
+      </form>
+    </dialog>
     <div id="look" role="status" hidden>Click to look around</div>
     <script id="game" type="application/octet-stream">/*GAME*/</script>
+    <script id="tailcat" type="application/octet-stream">/*TAILCAT*/</script>
     <script>/*LOADER*/</script>
     <script>
+      /*COOP*/
+      async function payload(id) {
+        const content = document.getElementById(id).textContent;
+        if (content.endsWith(".bin")) {
+          const response = await fetch(content);
+          if (!response.ok) throw Error("Download failed. Reload and try again.");
+          return new Uint8Array(await response.arrayBuffer());
+        }
+        return Uint8Array.fromBase64
+          ? Uint8Array.fromBase64(content)
+          : Uint8Array.from(atob(content), c => c.charCodeAt(0));
+      }
       const status = document.getElementById("status");
       // The right button swings the bar.
       addEventListener("contextmenu", (event) => event.preventDefault());
@@ -173,11 +215,8 @@
         // Let the bundled typeface load while the stream is unpacked.
         // Drawing the maps then occupies the main thread for several seconds.
         const lettering = document.fonts.load("40px Jersey").catch(() => {});
-        const data = document.getElementById("game");
-        const packed = Uint8Array.fromBase64
-          ? Uint8Array.fromBase64(data.textContent)
-          : Uint8Array.from(atob(data.textContent), (c) => c.charCodeAt(0));
-        data.remove();
+        const packed = await payload("game");
+        document.getElementById("game").remove();
         const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
         const bytes = await new Response(stream).arrayBuffer();
         await lettering;

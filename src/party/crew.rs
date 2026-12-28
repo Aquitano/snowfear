@@ -5,7 +5,6 @@ use std::{
         Arc,
         atomic::{AtomicU8, Ordering},
     },
-    thread::JoinHandle,
 };
 
 use super::{Choice, Contact, Link, Menu, MenuKind, News, Note, Party, Progress, TO_THE_HOST};
@@ -24,7 +23,7 @@ struct Pair {
 
 struct Work {
     change: Edit,
-    job: JoinHandle<anyhow::Result<Option<Book>>>,
+    job: tokio::sync::oneshot::Receiver<anyhow::Result<Option<Book>>>,
 }
 
 #[derive(Default)]
@@ -96,12 +95,26 @@ impl Crew {
             Edit::Read | Edit::Prepare => None,
             Edit::Add(_) | Edit::Forget(_) => self.book.clone(),
         };
-        let job = std::thread::spawn(move || crew::edit(change, previous.as_ref()));
+        let (send, job) = tokio::sync::oneshot::channel();
+        #[cfg(not(target_arch = "wasm32"))]
+        std::thread::spawn(move || {
+            let _ = send.send(crew::edit(change, previous.as_ref()));
+        });
+        #[cfg(target_arch = "wasm32")]
+        wasm_bindgen_futures::spawn_local(async move {
+            let _ = send.send(crew::edit(change, previous.as_ref()).await);
+        });
         self.work = Some(Work { change, job });
     }
 
-    fn finish(&mut self, work: Work, news: &mut String, on_board: bool) {
-        let Ok(Ok(book)) = work.job.join() else {
+    fn finish(
+        &mut self,
+        change: Edit,
+        result: Option<anyhow::Result<Option<Book>>>,
+        news: &mut String,
+        on_board: bool,
+    ) {
+        let Some(Ok(book)) = result else {
             self.pending.clear();
             // Consent from the other side still belongs to this line. Let the player retry
             // after a storage failure without making both sides leave the lobby.
@@ -110,7 +123,7 @@ impl Crew {
                 pair.received = false;
                 pair.sent = false;
             }
-            *news = match work.change {
+            *news = match change {
                 Edit::Add(_) if self.names.len() == LIMIT => "Crew full. Forget a friend first.",
                 Edit::Prepare => "Could not prepare crew. Check your connection and try again.",
                 Edit::Forget(_) => "Could not forget friend. Reopen Saved crew and try again.",
@@ -125,7 +138,7 @@ impl Crew {
         self.book = book;
         self.names = self.book.as_ref().map(Book::names).unwrap_or_default();
         self.labels = self.names.clone();
-        match work.change {
+        match change {
             Edit::Read | Edit::Forget(_) if on_board => {
                 if let Some(book) = &self.book
                     && !self.names.is_empty()
@@ -159,13 +172,16 @@ impl Crew {
         if !on_board {
             self.browsing = None;
         }
-        if self
-            .work
-            .as_ref()
-            .is_some_and(|work| work.job.is_finished())
-        {
-            let work = self.work.take().unwrap();
-            self.finish(work, news, on_board);
+        if let Some(work) = &mut self.work {
+            use tokio::sync::oneshot::error::TryRecvError;
+            match work.job.try_recv() {
+                Err(TryRecvError::Empty) => {}
+                result => {
+                    let change = work.change;
+                    self.work = None;
+                    self.finish(change, result.ok(), news, on_board);
+                }
+            }
         }
         if self.work.is_none()
             && let Some(card) = self.pending.pop()

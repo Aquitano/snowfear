@@ -2,6 +2,7 @@
 
 pub mod wayside;
 
+use crate::dice::Dice;
 use std::ops::Range;
 
 use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
@@ -302,7 +303,7 @@ impl Scene {
                     }
                     things.0.extend(numbered_block(first + index, at));
                     if rng.u8(0..3) == 0 {
-                        let bay = rng.choice([-4, -2, 1, 2]).unwrap_or(1);
+                        let bay = rng.draw([-4, -2, 1, 2]).unwrap_or(1);
                         things.0.push(lit_window(at, bay, rng.i32(1..4)));
                     }
                 }
@@ -441,7 +442,7 @@ impl Scene {
             }
             Scene::Skyline => {
                 let mut kinds = [0, 1, 2, 3];
-                rng.shuffle(&mut kinds);
+                rng.mix(&mut kinds);
                 for (index, kind) in kinds.into_iter().enumerate() {
                     let y = 5.0 + index as f32 * 9.5;
                     things.0.extend(far_tower(kind, y));
@@ -642,7 +643,7 @@ impl Country {
         }
         if self.coming.is_empty() {
             self.coming = self.land.sights().to_vec();
-            self.rng.shuffle(&mut self.coming);
+            self.rng.mix(&mut self.coming);
         }
         self.coming.pop().unwrap_or(Scene::Plain)
     }

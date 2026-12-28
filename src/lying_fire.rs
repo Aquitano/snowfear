@@ -3,6 +3,7 @@
 //! the breath and the ice at the edge of the picture tell the truth, and the flame does not move. It goes
 //! out when it is struck, or when a real fire burns beside it.
 
+use crate::dice::Dice;
 use bevy::{platform::collections::HashSet, prelude::*};
 
 use crate::{
@@ -92,7 +93,7 @@ pub fn light(
         .filter(|cell| FROM_THE_DOOR.contains(&cell.as_vec2().distance(door)))
         .filter(|cell| !indoors.contains(cell) && has_room(*cell, &is_open))
         .collect();
-    let cell = *run.rng.choice(&places)?;
+    let cell = *run.rng.draw(&places)?;
     run.lured_on = Some(run.trips);
     kindle(commands, art, run, cell.as_vec2() + 0.5 + Vec2::Y * offset);
     Some(cell)

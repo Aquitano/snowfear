@@ -211,7 +211,6 @@ pub fn show_lists(
             }
             Word::Update => (update.as_str(), TEXT),
             Word::Label(index) => match choices.get(index) {
-                #[cfg(not(target_arch = "wasm32"))]
                 Some(Choice::Contact(who)) => {
                     let tint = if index != menu.cursor {
                         TEXT
@@ -554,9 +553,6 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
     let lines = match kind {
         MenuKind::Title if legacy.rounds > 0 => {
             vec![(whose_train(legacy), REFUSED), (record(legacy), DIM)]
-        }
-        MenuKind::Friend if cfg!(target_arch = "wasm32") => {
-            vec![("This needs the desktop version.".into(), TEXT)]
         }
         MenuKind::Friend => vec![(
             "One invites. Friends copy the code and join. To play again without a code, \

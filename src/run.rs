@@ -1,5 +1,6 @@
 //! The state of one round and the rules that do not need the world around them.
 
+use crate::dice::Dice;
 use bevy::prelude::*;
 
 use crate::{
@@ -736,7 +737,7 @@ impl Run {
             .into_iter()
             .filter(|recipe| self.people().any(|it| it.can_use(*recipe)));
         let parts: Vec<Recipe> = parts.collect();
-        gun.or_else(|| self.rng.choice(&parts).copied())
+        gun.or_else(|| self.rng.draw(&parts).copied())
             .unwrap_or(Recipe::Flares)
     }
 
@@ -1419,7 +1420,7 @@ impl Run {
             builder: None,
             kind,
             place,
-            mark: self.rng.usize(0..marks),
+            mark: self.rng.index(marks),
             is_lifted: false,
             paid,
             cracks: 0,
@@ -1528,7 +1529,7 @@ impl Run {
             .into_iter()
             .filter(|stop| Some(*stop) != here && *stop != Stop::Station)
             .collect();
-        self.rng.shuffle(&mut stops);
+        self.rng.mix(&mut stops);
         let (land, stayed) = self.stay().unwrap_or((Land::Works, 0));
         let is_new = |stop: &Stop| !self.been.contains(stop);
         let has_more = stops.iter().any(|it| it.land() == land && is_new(it));
@@ -1581,7 +1582,7 @@ impl Run {
                 .collect();
             if let Some(stop) = offered_siding
                 .filter(|stop| bosses.contains(stop))
-                .or_else(|| self.rng.choice(&bosses).copied())
+                .or_else(|| self.rng.draw(&bosses).copied())
             {
                 self.forks.push(Fork {
                     stop,

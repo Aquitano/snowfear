@@ -1,5 +1,6 @@
 //! A window that the wind throws open. Rides on which nothing hunts have work for the hands too.
 
+use crate::dice::Dice;
 use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
@@ -97,7 +98,7 @@ pub fn throw_open(
         return;
     }
     let windows = windows(&run);
-    let Some(&tile) = run.rng.choice(&windows) else {
+    let Some(&tile) = run.rng.draw(&windows) else {
         return;
     };
     run.is_draughty = true;

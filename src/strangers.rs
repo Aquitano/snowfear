@@ -1,6 +1,7 @@
 //! Everything that comes at the player. All of them warn before they strike, and whoever hits them in
 //! that moment throws them off their feet.
 
+use crate::dice::Dice;
 use bevy::{ecs::system::EntityCommands, math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
@@ -1254,7 +1255,7 @@ pub fn spend(rng: &mut fastrand::Rng, mut budget: u32, open: &[Breed]) -> Vec<Br
             .copied()
             .filter(|breed| breed.price() <= budget)
             .collect();
-        let Some(breed) = rng.choice(&affordable).copied() else {
+        let Some(breed) = rng.draw(&affordable).copied() else {
             break;
         };
         budget -= breed.price();
@@ -1279,7 +1280,7 @@ fn something_to_break(run: &Run, rng: &mut fastrand::Rng, car: Option<usize>) ->
         .iter()
         .filter(|thing| !thing.is_lifted && car.is_none_or(|car| thing.car() == car))
         .flat_map(|thing| std::iter::repeat_n(thing.id, wanted(&thing)));
-    rng.choice(things.collect::<Vec<_>>())
+    rng.draw(things.collect::<Vec<_>>())
 }
 
 /// The way out of all light around a place that reaches it, the closest one counting most.

@@ -2,11 +2,15 @@
 
 ## How to play together
 
-Everybody needs the desktop version, and the same one. If yours differ, both read who has to update, and the older one finds the new version on the title page ([updates.md](updates.md)). One of you chooses "With friends" and "Invite friends". The game copies a code, which you send to up to three friends. They copy it and choose "Join friends". The title shows who is here, and whoever has invited the others begins.
+Everyone needs the same build. If yours differ, both read who has to update, and the older one finds the new version on the title page ([updates.md](updates.md)). One of you chooses "With friends" and "Invite friends". On desktop the game copies a code, which you send to up to three friends. They copy it and choose "Join friends". The title shows who is here, and whoever has invited the others begins.
+
+In a browser, send the link to up to three friends. They can open it and choose "Join", or paste a link or code under "Join friends". The downloadable game shares a plain code.
 
 Before the host begins, press A or D, use the left or right arrow, or click the keys under the portraits to change your skin. The frame marks your place. Everyone sees your choice, and you skip the people already taken by the crew and the other train's driver.
 
-The code stays the same as long as the game of the host is open, so whoever has dropped out joins again with it. Whoever comes while a round is running waits, and is in the next one. The code is a secret: whoever has it can join. There is no account and no server of ours. The computers look for a straight way to the host, and where there is none, a public relay passes on what it cannot read.
+The code stays the same as long as the game of the host is open, so whoever has dropped out joins again with it. Whoever comes while a round is running waits, and is in the next one. The code is a secret: whoever has it can join. There is no account and no server of ours. Desktop computers look for a straight way to the host, and where there is none, a public relay passes on what it cannot read.
+
+Public Tailcat relays can add a delay between pressing a key and seeing your character move. Keep the game visible while you play. Browsers can slow down hidden tabs and make everyone wait. Choose "Leave game" before you close the tab, or the others wait for you for up to 30 seconds.
 
 ## Find each other again
 
@@ -18,7 +22,7 @@ Next time, even after closing the game, choose "With friends" and "Saved crew".
 - Pick the host's name to join. The list checks each friend when you open it or choose "Refresh". If you see "No reply", check that your friend chose "Open to crew" and refresh. "Next round" means you can join the queue now.
 - To stop someone joining future crew games, choose "Forget a friend", select their name and confirm. To pair again, meet by code.
 
-This uses Tailcat and needs no Tailscale account. The game keeps crew invitations separate from codes copied to the clipboard. It stores them in Windows Credential Manager, the macOS Keychain or a private file in the Snowfear settings folder on Linux.
+This uses Tailcat and needs no Tailscale account. The game keeps crew invitations separate from codes copied to the clipboard. It stores them in Windows Credential Manager, the macOS Keychain or a private file in the Snowfear settings folder on Linux. Your browser keeps your saved crew in site data. Clearing that data removes your crew.
 
 ## The rules
 
@@ -75,8 +79,8 @@ When you add a rule:
 
 The test `two_computers_stay_in_the_same_world` looks for mistakes in that with random keys, different frame rates, a slow line and one computer that has played alone before. `three_and_four_stay_in_the_same_world_as_well` does it with more of them, and one leaves and comes back.
 
-To see what a round with more people looks like, press P on the title page of the debug build: each press asks in one more, up to three. They do nothing by themselves. T has "The others walk off" and "One of the others falls". To really try it on one computer, open the game twice. `SNOWFEAR_RELAYS` names the address of another list of relays. All of them need it then.
+To see what a round with more people looks like, press P on the title page of the debug build: each press asks in one more, up to three. They do nothing by themselves. T has "The others walk off" and "One of the others falls". To really try it on one computer, open the game twice. To use your own relay map, set `SNOWFEAR_RELAYS` to the map URL for everyone. On desktop, set it before starting the game. For the web, set it before running `mise run web`. Browser players need relays that support WebSockets.
 
 ## What is not in here
 
-The old sledge, kits, and the passenger. Coming back into a round that is running. Playing from a browser.
+The old sledge, kits, and the passenger. Coming back into a round that is running.

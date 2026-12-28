@@ -5,6 +5,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::Art,
+    dice::Dice,
     effects::{ring, speck, spray},
     ground::Ground,
     iso::{Layer, Nudge, Pos},
@@ -22,7 +23,7 @@ pub(super) fn draw(run: &mut Run, moves: &[(u8, bool)], last: u8) -> Option<u8> 
         .filter(|(kind, is_possible)| *is_possible && *kind != last)
         .map(|(kind, _)| *kind)
         .collect();
-    (!open.is_empty()).then(|| open[run.rng.usize(..open.len())])
+    (!open.is_empty()).then(|| open[run.rng.index(open.len())])
 }
 
 /// Two of them, or three for a crew of three and more, come out of the snow some steps away.

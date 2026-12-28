@@ -1,5 +1,6 @@
 //! What comes in the dark while the train runs. None of it is announced.
 
+use crate::dice::Dice;
 use bevy::{math::ops, prelude::*, sprite::Anchor};
 
 use crate::{
@@ -198,7 +199,7 @@ pub fn haunt_the_ride(
         .into_iter()
         .filter(|y| faces.iter().all(|at| (at.tile.y - y).abs() > 0.5))
         .collect();
-    let Some(y) = run.rng.choice(&free).copied() else {
+    let Some(y) = run.rng.draw(&free).copied() else {
         return;
     };
     if !dread.has_knocked {
