@@ -65,9 +65,10 @@ jobs:
       # computer gets two of them. If one of them gets another name, only the balance suffers.
       - run: |
           chmod +x tests
-          ./tests --list --format terse | sed -n 's/: test$//p' > all
+          ./tests --list --format terse > listed
+          sed -n 's/: test$//p' listed > all
           slow='::(three_and_four_stay|two_computers_stay|visitors_climb_in|a_careful_player)'
-          { grep -E "$slow" all; grep -vE "$slow" all; } |
+          { grep -E "$slow" all || true; grep -vE "$slow" all; } |
             awk 'NR % ${{ strategy.job-total }} == ${{ strategy.job-index }}' > names
           echo "$(wc -l < names) of $(wc -l < all) tests"
           test -s names
