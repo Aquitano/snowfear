@@ -8,12 +8,14 @@ use crate::{
     art::{
         Art, Look,
         creatures::{Act, Creature, Creatures, Guise},
+        custodian::{self, Frame as Rig},
         figures::{Figures, Legs, Pose, TWO_STEPS, Tool},
         models::FLOOR,
     },
     blood::Blood,
     bodies::begin_to_fall,
     body::{Above, Stance, ahead_at, legs_under, muzzle, spawn_above},
+    bosses::{self, Bout},
     effects::{Cloud, Effects, Particle, STRUCK, Say, flash, speck, spray},
     flare::{FEARED, Shunned},
     furnish::walkable_near,
@@ -389,6 +391,10 @@ impl Breed {
 
     pub fn is_a_boss(self) -> bool {
         BossKind::ALL.iter().any(|kind| boss_breed(*kind) == self)
+    }
+
+    pub fn is_mechanical(self) -> bool {
+        self == Breed::Custodian || self.machine().is_some()
     }
 
     pub fn machine(self) -> Option<crate::art::watch::Kind> {
@@ -2176,6 +2182,7 @@ pub fn pose_strangers(
     run: Res<Run>,
     own: Res<Own>,
     players: Query<(&Player, &Pos)>,
+    bouts: Query<&Bout>,
     mut strangers: Query<(
         Entity,
         &mut Stranger,
@@ -2215,6 +2222,12 @@ pub fn pose_strangers(
             (other.act, other.acts_for) = (act, 0.0);
         }
         let color = match other.mood {
+            _ if other.flinch > 0. && other.breed.is_mechanical() => {
+                // Heat the metal briefly. Keep the warning colour of the
+                // valves and the blue vents readable while taking fire.
+                let t = (other.flinch / FLINCHES).min(1.);
+                Color::linear_rgb(1. + 2.8 * t, 1. + 0.97 * t, 1. + 0.25 * t)
+            }
             _ if other.flinch > 0.0 => STRUCK,
             _ if let Some(tint) = other.hide.tint() => tint,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
@@ -2237,8 +2250,12 @@ pub fn pose_strangers(
             continue;
         }
         if other.breed == Breed::Custodian {
-            let frame =
-                crate::art::custodian::cut(direction_index(other.facing), act, other.stride);
+            let rig = bouts
+                .get(entity)
+                .ok()
+                .and_then(bosses::rig)
+                .unwrap_or_else(|| custodian::walk(other.stride, other.stands_for < STANDS_AFTER));
+            let frame = Look::Custodian(rig, direction_index(other.facing));
             art.repaint(
                 frame,
                 color.with_alpha(other.solid),
@@ -2292,7 +2309,7 @@ impl Stranger {
         let is_big = self.breed.is_heavy() || self.breed == Breed::Specimen;
         match self.act {
             _ if self.is_under => Fire(0.0, 0.0, 0.0),
-            _ if self.flinch > 0.0 => Fire(60.0, 3.0, self.chest()),
+            _ if self.flinch > 0.0 && !self.breed.is_mechanical() => Fire(60.0, 3.0, self.chest()),
             _ if self.is_hidden => Fire(0.0, 0.0, 0.0),
             _ if self.hide.tint().is_some() => Fire(70.0, 1.9, self.chest()),
             Act::Wind if self.breed == Breed::Double => Fire(60.0, 1.4, 30.0),
@@ -2342,6 +2359,7 @@ pub fn give_signs(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
+    bouts: Query<&Bout>,
     mut strangers: Query<(Entity, &Stranger, &Pos, &Layer, &mut Glow)>,
 ) {
     // While everything holds still, a sign that has just begun would begin again in every step.
@@ -2367,7 +2385,13 @@ pub fn give_signs(
             };
         }
         if other.breed == Breed::Custodian {
-            glow.color = if other.act == Act::Reel { COLD } else { EMBERS };
+            glow.color = match bouts.get(entity).ok().and_then(bosses::rig) {
+                Some(Rig::Pressure) => Vec3::new(1., 0.13, 0.33),
+                Some(Rig::Rods) => Vec3::new(1., 0.68, 0.14),
+                Some(Rig::Brace) => Vec3::new(1., 0.47, 0.055),
+                Some(Rig::Vent) => Vec3::new(0.23, 0.68, 1.),
+                _ => EMBERS,
+            };
         }
         if other.breed.machine().is_some() {
             glow.color = if other.act == Act::Reel {

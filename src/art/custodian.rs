@@ -7,15 +7,17 @@ use bevy::prelude::*;
 
 use super::{
     Look,
-    creatures::Act,
     palette::*,
     raster::{Material, Model, Texture, plain, textured},
 };
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Frame {
-    Step(bool),
+    Idle,
+    Step(u8),
     Brace,
+    Pressure,
+    Rods,
     Vent,
     Wreck,
     /// It hangs from a refuelling ram with the claws tucked under its body.
@@ -32,21 +34,32 @@ const COLD: Material = textured(
     Texture::Glowing,
 );
 
-pub fn cut(direction: u8, act: Act, stride: f32) -> Look {
-    let frame = match act {
-        Act::Wind | Act::Attack => Frame::Brace,
-        Act::Reel => Frame::Vent,
-        Act::Die | Act::Dead => Frame::Wreck,
-        _ => Frame::Step((stride * 1.6) as u32 % 2 == 1),
-    };
-    Look::Custodian(frame, direction)
+const PINK: Material = textured(
+    [0x86133a, 0xc12a5c, 0xfa4378, 0xff96af, 0xfff8ec],
+    Texture::Glowing,
+);
+const PLASMA: Material = textured(LAMPLIGHT, Texture::Glowing);
+
+/// Tripods trade the load every ten pixels. Each has a flat contact,
+/// a push back, a raised foot and a reach forward for the landing.
+pub fn walk(stride: f32, moving: bool) -> Frame {
+    if moving {
+        Frame::Step(((stride * 3.2) as u32 % 4) as u8)
+    } else {
+        Frame::Idle
+    }
 }
 
 pub fn all() -> impl Iterator<Item = (Look, Model)> {
     let frames = [
-        Frame::Step(false),
-        Frame::Step(true),
+        Frame::Idle,
+        Frame::Step(0),
+        Frame::Step(1),
+        Frame::Step(2),
+        Frame::Step(3),
         Frame::Brace,
+        Frame::Pressure,
+        Frame::Rods,
         Frame::Vent,
         Frame::Wreck,
     ];
@@ -64,22 +77,26 @@ fn model(frame: Frame, direction: u8) -> Model {
     let local = |x: f32, y: f32, z| (front * x + front.perp() * y).extend(z);
     let folded = frame == Frame::Folded;
     let broken = frame == Frame::Wreck;
-    let braced = frame == Frame::Brace;
+    let braced = matches!(frame, Frame::Brace | Frame::Pressure | Frame::Rods);
+    let wave = frame == Frame::Pressure;
+    let rods = frame == Frame::Rods;
     let open = frame == Frame::Vent;
     let low = match frame {
         Frame::Wreck => 0.,
         Frame::Folded => 13.,
         Frame::Brace => 16.,
+        Frame::Pressure => 8.,
+        Frame::Rods => 26.,
         Frame::Vent => 10.,
-        Frame::Step(true) => 23.,
-        Frame::Step(false) => 25.,
+        Frame::Step(0 | 2) => 23.,
+        Frame::Step(_) | Frame::Idle => 25.,
     };
-    let signal = if broken || folded {
-        plain(COAL)
-    } else if open {
-        COLD
-    } else {
-        RED_HOT
+    let signal = match frame {
+        Frame::Folded | Frame::Wreck => plain(COAL),
+        Frame::Vent => COLD,
+        Frame::Pressure => PINK,
+        Frame::Brace | Frame::Rods => PLASMA,
+        _ => RED_HOT,
     };
     let mut m = if folded {
         Model::new()
@@ -89,7 +106,15 @@ fn model(frame: Frame, direction: u8) -> Model {
     for i in 0..6 {
         let angle = TAU * (i as f32 + 0.5) / 6.;
         let reach = front.rotate(Vec2::from_angle(angle));
-        let lifts = frame == Frame::Step(i % 2 == 0);
+        let (step, lift) = match frame {
+            Frame::Step(beat) => match (beat + (i % 2) * 2) % 4 {
+                0 => (0., 0.),
+                1 => (-5., 0.),
+                2 => (0., 6.),
+                _ => (5., 0.),
+            },
+            _ => (0., 0.),
+        };
         let joint = reach
             * if folded {
                 22.
@@ -98,11 +123,7 @@ fn model(frame: Frame, direction: u8) -> Model {
             } else {
                 26.
             };
-        let knee = joint.extend(if broken {
-            5.
-        } else {
-            low + 15. + if lifts { 5. } else { 0. }
-        });
+        let knee = joint.extend(if broken { 5. } else { low + 15. + lift });
         let sole = reach
             * if folded {
                 16.
@@ -111,8 +132,8 @@ fn model(frame: Frame, direction: u8) -> Model {
             } else {
                 34.
             };
-        let sole = sole + front * if lifts { 5. } else { -4. };
-        let foot = sole.extend(if lifts { 4. } else { 1. });
+        let sole = sole + front * step;
+        let foot = sole.extend(1. + lift);
         let ankle = foot.lerp(knee, 0.28);
         m = m
             .capsule((reach * 9.).extend(low + 4.), knee, 3.9, CAST)
@@ -167,7 +188,13 @@ fn model(frame: Frame, direction: u8) -> Model {
             signal,
         );
     for side in [-1., 1.] {
-        let out = if open { 12. } else { 0. };
+        let out = if open {
+            12.
+        } else if wave {
+            7.
+        } else {
+            0.
+        };
         m = m
             .capsule(
                 local(4., (15. + out) * side, z - 11.),
@@ -183,21 +210,23 @@ fn model(frame: Frame, direction: u8) -> Model {
             );
         let elbow = if folded {
             local(-1., side * 24., z - 11.)
+        } else if wave {
+            local(-3., side * 36., z + 6.)
+        } else if rods {
+            local(2., side * 32., z + 11.)
         } else {
             local(1., side * (30. + out), z + if braced { 10. } else { -2. })
         };
         let tip = if folded {
             local(24., side * 12., z - 23.)
+        } else if wave {
+            local(12., side * 43., z - 17.)
+        } else if rods {
+            local(4., side * 32., z + 39.)
+        } else if braced {
+            local(48., side * 13., z - 3.)
         } else {
-            local(
-                if braced { 45. } else { 30. },
-                if braced {
-                    side * 15.
-                } else {
-                    side * (23. + out)
-                },
-                z - 3.,
-            )
+            local(30., side * (23. + out), z - 3.)
         };
         let mid = elbow.lerp(tip, 0.45);
         m = m
@@ -208,9 +237,48 @@ fn model(frame: Frame, direction: u8) -> Model {
                 mid + Vec3::Z * 4.,
                 tip + Vec3::Z * 4.,
                 1.9,
-                if braced { RED_HOT } else { ROD },
+                if braced { signal } else { ROD },
             )
             .capsule(tip, tip - front.perp().extend(0.) * 6. * side, 2.8, PAINT);
+        match frame {
+            Frame::Pressure => {
+                // Both impellers kick out sideways and spin steam across the floor.
+                let hub = local(12., side * 43., z - 9.);
+                let base = hub - Vec3::Z * 7.;
+                m = m
+                    .cylinder(base.to_array(), 2, 12., 6., CAST)
+                    .cylinder((hub - Vec3::Z).to_array(), 2, 10.5, 1.6, signal)
+                    .cylinder(hub.to_array(), 2, 4.2, 4., HAZARD);
+                for blade in 0..6 {
+                    let radial = Vec2::from_angle(TAU * blade as f32 / 6.);
+                    let start = hub + (radial * 4.).extend(1.);
+                    let end = hub + (radial * 10. + radial.perp() * side * 3.).extend(2.);
+                    m = m.capsule(start, end, 1.7, CAST);
+                }
+            }
+            Frame::Rods => {
+                // Stand both hammers on end. Bright collars let the player
+                // see them reach above the stacks even from the far side.
+                let shaft = mid - Vec3::Z * 10.;
+                m = m
+                    .cylinder(shaft.to_array(), 2, 6., 20., HAZARD)
+                    .cylinder((shaft + Vec3::Z * 4.).to_array(), 2, 6.4, 8., CAST)
+                    .cylinder((tip - Vec3::Z * 8.).to_array(), 2, 6.8, 4., signal)
+                    .cylinder((tip - Vec3::Z * 4.).to_array(), 2, 8., 4., CAST)
+                    .cylinder(tip.to_array(), 2, 5.7, 4., ROD)
+                    .cylinder((tip + Vec3::Z * 4.).to_array(), 2, 3.8, 2.5, signal);
+            }
+            Frame::Brace => {
+                let cap = tip - front.extend(0.) * 10.;
+                m = m.capsule(cap, tip, 5.2, HAZARD).capsule(
+                    cap + Vec3::Z * 4.,
+                    tip + Vec3::Z * 4.,
+                    2.4,
+                    signal,
+                );
+            }
+            _ => {}
+        }
         // The tall bank of vent stacks breaks up the silhouette. At rest
         // there is a sliver of light. Under pressure the caps lift clear.
         for i in 0..3 {

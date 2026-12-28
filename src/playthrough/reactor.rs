@@ -153,14 +153,14 @@ fn coolant_is_optional_and_controls_the_west_exit_and_radiation() {
     }
 }
 
-fn fight(game: &mut Game) -> (&'static str, f32) {
+fn fight(game: &mut Game) -> (&'static str, f32, Option<crate::art::custodian::Frame>) {
     let world = game.0.world_mut();
     let mut fights = world.query::<(&Stranger, &Bout)>();
     let (_, bout) = fights
         .iter(world)
         .find(|(it, _)| it.is_facility_guardian())
         .unwrap();
-    (bosses::status(bout).0, bout.clock)
+    (bosses::status(bout).0, bout.clock, bosses::rig(bout))
 }
 
 #[test]
@@ -180,6 +180,7 @@ fn any_edge_of_the_cradle_can_be_used_without_aiming() {
 
 #[test]
 fn the_custodian_gives_warning_changes_phase_and_exposes_its_core() {
+    use crate::art::custodian::Frame;
     let mut game = plant();
     game.clear_the_deck();
     start_turbine(&mut game);
@@ -188,6 +189,7 @@ fn the_custodian_gives_warning_changes_phase_and_exposes_its_core() {
     }
     game.work_in_there(Works::Core, Vec2::Y * 1.6, 2.7);
     game.wait_until(5., |game| fight(game).0 == "RAILS");
+    assert_eq!(fight(&mut game).2, Some(Frame::Brace));
     assert!(fight(&mut game).1 > 1.);
     let world = game.0.world_mut();
     let mut marks = world.query::<&Omen>();
@@ -199,6 +201,7 @@ fn the_custodian_gives_warning_changes_phase_and_exposes_its_core() {
         1
     );
     game.wait_until(3., |game| fight(game).0 == "VENTING");
+    assert_eq!(fight(&mut game).2, Some(Frame::Vent));
     assert!(fight(&mut game).1 > 3.);
     let world = game.0.world_mut();
     let mut enemies = world.query::<&mut Stranger>();
@@ -211,6 +214,7 @@ fn the_custodian_gives_warning_changes_phase_and_exposes_its_core() {
     assert!(before - boss.health() > 16.);
     boss.set_health(before * 0.4);
     game.wait_until(7., |game| fight(game).0 == "PRESSURE");
+    assert_eq!(fight(&mut game).2, Some(Frame::Pressure));
     let world = game.0.world_mut();
     let mut marks = world.query::<&Omen>();
     assert_eq!(
@@ -221,6 +225,7 @@ fn the_custodian_gives_warning_changes_phase_and_exposes_its_core() {
         2
     );
     game.wait_until(9., |game| fight(game).0 == "RODS");
+    assert_eq!(fight(&mut game).2, Some(Frame::Rods));
     game.wait_until(9., |game| fight(game).0 == "RAILS");
     let world = game.0.world_mut();
     let mut marks = world.query::<&Omen>();

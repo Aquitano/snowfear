@@ -16,7 +16,7 @@ pub(crate) mod signals;
 mod skyline;
 mod vault;
 
-pub use custodian::status;
+pub use custodian::{rig, status};
 pub(crate) use foundry::free_way;
 pub use vault::{Tank, crack_tank, tank};
 

@@ -284,6 +284,7 @@ pub enum Look {
     Plant(reactor::Unit),
     Custodian(custodian::Frame, u8),
     Watch(watch::Kind, watch::Pose, u8),
+    Shrapnel(u8),
     Pit {
         full: bool,
     },

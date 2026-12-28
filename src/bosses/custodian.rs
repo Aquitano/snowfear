@@ -31,6 +31,19 @@ const HOT: f32 = 0.5;
 #[derive(Component)]
 pub struct Pressure;
 
+/// Drive the machinery and the light from the same wind-up that determines
+/// where the strike lands. A hit should never hide the moving parts.
+pub fn rig(bout: &Bout) -> Option<crate::art::custodian::Frame> {
+    use crate::art::custodian::Frame;
+    match bout.step {
+        SIGHT => Some(Frame::Brace),
+        QUENCH => Some(Frame::Pressure),
+        RODS => Some(Frame::Rods),
+        VENT => Some(Frame::Vent),
+        _ => None,
+    }
+}
+
 pub fn status(bout: &Bout) -> (&'static str, bool) {
     let label = match bout.step {
         START => "STARTING",
@@ -154,7 +167,7 @@ pub(super) fn fight(
     if hot && bout.phase == 0 {
         bout.phase = 1;
         say.write(Say::new(
-            "The grab rails split. Take cover behind the tanks.",
+            "Overheating. The next rail shot will split in three.",
         ));
         arena.sounds(Cue::BoilerWarns, at.tile);
         arena.effects.jolt(3.);

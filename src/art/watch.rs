@@ -52,6 +52,32 @@ impl Kind {
 }
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
+    // A six-tooth pinion, the end of a brass piston and a strip of armour.
+    let mut gear = Model::new()
+        .cylinder([0., 0., 0.], 2, 4.1, 2.5, EDGE)
+        .cylinder([0., 0., 2.5], 2, 2., 1., RIVETS);
+    for tooth in 0..6 {
+        let spoke = Vec2::from_angle(std::f32::consts::TAU * tooth as f32 / 6.);
+        gear = gear.capsule(
+            (spoke * 3.2).extend(1.3),
+            (spoke * 5.).extend(1.3),
+            1.25,
+            EDGE,
+        );
+    }
+    let piston = Model::new()
+        .cylinder([-6., 0., 2.], 0, 1.4, 12., EDGE)
+        .cylinder([0., 0., 2.], 0, 2.4, 5., RIVETS)
+        .cylinder([-6., 0., 2.], 0, 2., 1.4, RED_PAINT);
+    let dent = Model::new()
+        .cuboid([-3.5, -4., 0.], [3.5, 5., 1.4], WHITE)
+        .cuboid([-3.5, -1.5, 1.4], [3.5, 1.5, 1.8], RED_PAINT)
+        .cuboid([-3.5, 4., 1.4], [3.5, 5., 4.], RIVETS);
+    models.extend([
+        (Look::Shrapnel(0), gear),
+        (Look::Shrapnel(1), piston),
+        (Look::Shrapnel(2), dent),
+    ]);
     for kind in [Kind::Ballista, Kind::Skimmer, Kind::Mender] {
         for pose in [
             Pose::Step(true),
