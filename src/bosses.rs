@@ -180,7 +180,7 @@ pub fn fight() -> ScheduleConfigs<ScheduleSystem> {
         (sawmill::fight, sawmill::topple).chain(),
         observatory::fight,
         breakwater::fight,
-        flooded::fight,
+        (flooded::fight, flooded::gush).chain(),
         skyline::fight,
         crevasse::fight,
         vault::fight(),

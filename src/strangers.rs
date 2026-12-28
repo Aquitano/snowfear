@@ -329,7 +329,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Drowned => Traits {
-                health: 400.0,
+                health: 540.0,
                 speed: 2.10,
                 winds: 0.70,
                 reach: 1.6,
