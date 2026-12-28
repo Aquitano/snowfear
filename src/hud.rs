@@ -1199,7 +1199,8 @@ pub fn show_panels(
     // The title over the cards stands where the sign hangs.
     let is_learning =
         matches!(menu.kind, Some(MenuKind::Learn | MenuKind::Blueprints)) || !cards.is_empty();
-    let is_awake = run.trips > 0 || run.tally.coal_burnt > 0;
+    // A tour begins with a live fire but no completed journeys.
+    let is_awake = run.tries.touring || run.trips > 0 || run.tally.coal_burnt > 0;
     let is_choosing_a_way = menu.kind == Some(MenuKind::Routes);
     for (panel, mut node, softly) in &mut panels {
         let visible = match panel {
@@ -1606,6 +1607,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
 }
 
 pub fn offer_prompts(
+    keys: Res<ButtonInput<KeyCode>>,
     ground: Res<crate::ground::Ground>,
     sites: Query<(&crate::expedition::shelters::Burner, &Pos)>,
     screen: Res<State<Screen>>,
@@ -1623,7 +1625,8 @@ pub fn offer_prompts(
     let target = &own.target;
     // Whoever has been left behind stands where somebody else is, and cannot do anything there.
     let is_gone = run.is_gone(own.player.who);
-    let prompts = if menu.is_open() || is_gone || *screen.get() != Screen::Playing {
+    let looking = (run.is_docked() && keys.pressed(KeyCode::KeyG)) || crate::tryout::watching_boss(&run);
+    let prompts = if looking || menu.is_open() || is_gone || *screen.get() != Screen::Playing {
         Vec::new()
     } else if let Some(placing) = own.player.placing {
         placing_prompts(&run, placing)

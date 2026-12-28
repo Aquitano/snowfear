@@ -197,25 +197,36 @@ impl Mark {
 
 /// Same orientation as the overhead camera. Adjacent diamonds share an edge
 /// and never a pixel, so even a one-tile shortcut reads as an open passage.
-fn project(cell: IVec2) -> IVec2 {
-    IVec2::new(2 * (cell.x - cell.y), cell.x + cell.y)
+fn axes(cell: IVec2) -> IVec2 {
+    IVec2::new(cell.x - cell.y, cell.x + cell.y)
 }
 
 struct Plan {
     pixels: Vec<u8>,
     origin: IVec2,
+    pitch: IVec2,
 }
 
 impl Plan {
     fn new(stop: Stop) -> Self {
         let max = stops::bounds(stop).max;
-        let left = project(IVec2::new(0, PLATFORM.max.y)).x;
-        let right = project(IVec2::new(max.x, MAP_CORNER.y)).x;
-        let top = project(MAP_CORNER).y;
-        let bottom = project(max).y.max(project(PLATFORM.max).y);
+        let left = axes(IVec2::new(0, PLATFORM.max.y)).x;
+        let right = axes(IVec2::new(max.x, MAP_CORNER.y)).x;
+        let top = axes(MAP_CORNER).y;
+        let bottom = axes(max).y.max(axes(PLATFORM.max).y);
+        // The small yards have room for a larger diamond. Reserve the same
+        // four pixels for the markers and two for the frame at either pitch.
+        let large = IVec2::new(3, 2);
+        let extent = IVec2::new(right - left, bottom - top);
+        let pitch = if (extent * large + 12).cmple(SIZE).all() {
+            large
+        } else {
+            IVec2::new(2, 1)
+        };
         let mut plan = Self {
             pixels: vec![0; (SIZE.element_product() * 4) as usize],
-            origin: (SIZE - IVec2::new(left + right, top + bottom)) / 2,
+            origin: (SIZE - pitch * IVec2::new(left + right, top + bottom)) / 2,
+            pitch,
         };
         for y in 0..SIZE.y {
             for x in 0..SIZE.x {
@@ -241,15 +252,28 @@ impl Plan {
         self.pixels[i..i + 4].copy_from_slice(&[r, g, b, 255]);
     }
 
+    fn project(&self, cell: IVec2) -> IVec2 {
+        self.origin + axes(cell) * self.pitch
+    }
+
     fn tile(&mut self, cell: IVec2, ink: u32) {
-        let p = self.origin + project(cell);
-        for step in [IVec2::ZERO, IVec2::X, IVec2::NEG_X, IVec2::Y] {
-            self.dot(p + step, ink);
+        let p = self.project(cell);
+        // A wide diamond has twelve pixels and a narrow one has four.
+        // Include the bottom point and let the next tile own the top one.
+        let rows: &[(i32, i32)] = if self.pitch.y == 2 {
+            &[(-1, 1), (0, 2), (1, 1), (2, 0)]
+        } else {
+            &[(0, 1), (1, 0)]
+        };
+        for &(y, half) in rows {
+            for x in -half..=half {
+                self.dot(p + IVec2::new(x, y), ink);
+            }
         }
     }
 
     fn mark(&mut self, cell: IVec2, kind: Mark, pulse: bool) {
-        let p = self.origin + project(cell);
+        let p = self.project(cell);
         for y in -4..=4 {
             for x in -4..=4 {
                 let offset = IVec2::new(x, y);
@@ -485,7 +509,14 @@ pub fn update(
         badge.image = picture;
     }
     title.set_if_neq(Text::new(name.to_uppercase()));
-    note.set_if_neq(Text::new(caption(stop, &run)));
+    let tip = if stops::boss_kind(stop).is_some()
+        && !foes.iter().any(|(it, _)| it.is_boss() && it.health() > 0.)
+    {
+        "Line clear. Take your haul to the train."
+    } else {
+        caption(stop, &run)
+    };
+    note.set_if_neq(Text::new(tip));
 
     for (symbol, mut node) in &mut symbols {
         show(
@@ -533,6 +564,9 @@ mod tests {
         for stop in Stop::ALL {
             let plan = Plan::new(stop);
             let area = stops::bounds(stop);
+            if stops::boss_kind(stop).is_some() {
+                assert_eq!(plan.pitch, IVec2::new(3, 2), "small yard {stop:?}");
+            }
             for rect in [
                 area,
                 PLATFORM,
@@ -540,7 +574,7 @@ mod tests {
             ] {
                 for x in [rect.min.x, rect.max.x] {
                     for y in [rect.min.y, rect.max.y] {
-                        let p = plan.origin + project(IVec2::new(x, y));
+                        let p = plan.project(IVec2::new(x, y));
                         assert!(
                             (p - 4).min_element() > 0 && (SIZE - p - 5).min_element() > 0,
                             "{stop:?} {p}"
