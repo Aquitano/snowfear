@@ -449,8 +449,8 @@ fn whoever_is_stuck_gets_clearer_hints_until_they_get_on() {
     assert_eq!(game.run().hint(), Hint::World);
 }
 
-#[test]
-fn the_way_to_the_plant_is_asked_for_twice_and_has_no_way_back() {
+/// At the route table with the plant among the ways, and the key that marks it.
+fn before_the_plant() -> (Game, usize, KeyCode) {
     let mut game = Game::at_the_halt();
     let mut run = game.run();
     run.trips = 8;
@@ -463,12 +463,68 @@ fn the_way_to_the_plant_is_asked_for_twice_and_has_no_way_back() {
     game.click(table);
     assert_eq!(game.open_page(), Some(MenuKind::Routes));
     game.wait(1.0);
-    let digit = [
+    let digits = [
         KeyCode::Digit1,
         KeyCode::Digit2,
         KeyCode::Digit3,
         KeyCode::Digit4,
-    ][last];
+    ];
+    (game, last, digits[last])
+}
+
+/// A mouse on its way to an answer crosses the other places.
+#[test]
+fn while_the_page_asks_only_its_answers_and_the_plant_can_be_clicked() {
+    use crate::{
+        hud::{pointer::Presses, routes::Over},
+        route_table::{self, ShownTable},
+    };
+    let (mut game, last, digit) = before_the_plant();
+    route_table::set_up(&mut game.0);
+    game.wait_until(20.0, |game| {
+        game.0.world().resource::<ShownTable>().is_for_choosing()
+    });
+    game.wait(0.1);
+    let spots = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut all = world.query::<(&Over, &Node)>();
+        let shown = all
+            .iter(world)
+            .filter(|(_, it)| it.display != Display::None);
+        let mut spots: Vec<usize> = shown
+            .filter_map(|(over, _)| match over {
+                Over::Spot(index) => Some(*index),
+                _ => None,
+            })
+            .collect();
+        spots.sort_unstable();
+        spots
+    };
+    let ways = game.run().forks.len();
+    assert!(ways > 1);
+    assert_eq!(spots(&mut game), Vec::from_iter(0..ways));
+    game.tap(digit);
+    game.wait(0.1);
+    assert_eq!(spots(&mut game), [last]);
+
+    let world = game.0.world_mut();
+    let mut questions = world.query::<(Entity, &Over, &Node)>();
+    let question = questions
+        .iter(world)
+        .find(|(_, over, node)| **over == Over::Question && node.display != Display::None);
+    let question = question.expect("it asks").0;
+    let mut answers = world.query::<(Entity, &Presses)>();
+    let mut parents = world.query::<&ChildOf>();
+    let parents = parents.query(world);
+    let of_it = |it: &(Entity, &Presses)| parents.iter_ancestors(it.0).any(|it| it == question);
+    let keys: Vec<_> = answers.iter(world).filter(of_it).map(|it| it.1.0).collect();
+    assert!(keys.contains(&Some(KeyCode::KeyE)) && keys.contains(&Some(KeyCode::Escape)));
+}
+
+#[test]
+fn the_way_to_the_plant_is_asked_for_twice_and_has_no_way_back() {
+    let (mut game, _, digit) = before_the_plant();
+    let table = game.fixture(Action::RouteTable);
     game.tap(digit);
     assert!(game.run().is_docked(), "the first time only asks");
     game.wait(0.5);

@@ -42,7 +42,7 @@ struct Table {
     // Column, row, radius and top.
     blocks: array<vec4<f32>, 6>,
     // For each track how it is lit, which way the light runs on it, from where, and its color.
-    tracks: array<vec4<f32>, 56>,
+    tracks: array<vec4<f32>, 96>,
     // Column and row of the picture where it rises, how high it gets, and how wide it is.
     steam: array<vec4<f32>, 8>,
 }

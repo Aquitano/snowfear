@@ -151,10 +151,7 @@ fn spawn_question(page: &mut ChildSpawnerCommands, font: &Font) {
             question.spawn((lettering(font, "Sure?", 2.0, TEXT), one_line()));
             question.spawn(row(14.0)).with_children(|answers| {
                 for (key, answer) in [("E", "Go there"), ("ESC", "Stay here")] {
-                    answers.spawn(row(4.0)).with_children(|line| {
-                        cap(line, font, key);
-                        line.spawn((lettering(font, answer, 1.0, TEXT), one_line()));
-                    });
+                    choice(answers, font, key, answer, TEXT);
                 }
             });
         });
@@ -272,12 +269,12 @@ fn spawn_finds(finds: &mut ChildSpawnerCommands, font: &Font, art: &Art, one: f3
 }
 
 /// Whether a way stays in the land, leaves it, or ends somewhere else.
-fn leads(run: &Run, fork: &Fork) -> String {
+fn leads(fork: &Fork, leaves: bool) -> String {
     let land = fork.stop.land().name();
     match fork.stop {
         Stop::Station => "The end".into(),
         _ if fork.pencil => format!("{land} boss"),
-        stop if run.leaves_the_land(stop) => format!("On to: {land}"),
+        _ if leaves => format!("On to: {land}"),
         _ => format!("Still {land}"),
     }
 }
@@ -384,7 +381,8 @@ fn find_room(size: Vec2, wanted: &[Vec2], within: Rect, taken: &[Rect], figures:
     };
     let is_free = |spot: &Rect| taken.iter().all(|other| !meets(*spot, *other));
     let hides_nobody = |spot: &Rect| figures.iter().all(|other| !meets(*spot, *other));
-    near(1, 5)
+    // A key has to stay with its place, and a wide sign still reaches it from farther away.
+    near(1, 4 + (size.x / 18.0) as i32)
         .chain(near(3, 7))
         .map(inside)
         .find(|spot| is_free(spot) && hides_nobody(spot))
@@ -397,7 +395,7 @@ struct Scene<'a> {
     look: Look,
     /// Above the strip.
     within: Rect,
-    /// The names of the lands, which stand still.
+    /// The names of the lands and the gauge, which stand still.
     names: Vec<Rect>,
     figures: Vec<Rect>,
     top_of: &'a dyn Fn(Stop) -> f32,
@@ -468,6 +466,7 @@ pub fn show(
     strip: Option<Single<&ComputedNode, With<Strip>>>,
     mut words: Query<(&Words, &mut Text, &mut TextColor)>,
     mut pips: Query<(&Pip, &mut BackgroundColor)>,
+    gauge: Option<Single<&ComputedNode, With<super::warmth::SameDial>>>,
     (mut measured, mut made_for): (Local<bool>, Local<f32>),
 ) {
     let pixel = pixel_of(&window, &scale);
@@ -488,16 +487,31 @@ pub fn show(
     if strip.size().y > 0.0 {
         table.strip = grid.size(&strip).y;
     }
-    if table.is_leaving() {
-        // The strip still says where the train goes. There is nothing more to choose.
+    // The first layout only finds out how large everything is.
+    if *measured {
+        visibility.set_if_neq(Visibility::Inherited);
+    }
+    *measured = strip.size().y > 0.0;
+
+    let is_leaving = table.is_leaving();
+    if is_leaving {
         for (.., mut place, _) in &mut over {
             display(&mut place, false);
         }
-        return;
     }
-    let Some(fork) = run.forks.get(menu.cursor).copied() else {
+    let taken = table.way().filter(|_| is_leaving);
+    let fork = match taken {
+        // It can be another one than was marked here, or somebody else has taken it.
+        Some([_, to]) => run.forks.iter().find(|fork| fork.stop == to),
+        None => run.forks.get(menu.cursor),
+    };
+    let Some(fork) = fork.copied() else {
         return;
     };
+    if is_leaving {
+        write_strip(&run, &table, &fork, &time, [""; 4], &mut words, &mut pips);
+        return;
+    }
     let is_asking = menu.asked_at.is_some();
     let offered: Vec<Stop> = run.forks.iter().map(|fork| fork.stop).collect();
     let is_choosing = table.is_for_choosing() && menu.is_open();
@@ -525,6 +539,11 @@ pub fn show(
         figures: route_table::figures(look, fork.stop),
         top_of: &top_of,
     };
+    if let Some(size) = gauge.map(|gauge| grid.size(&gauge)).filter(|it| it.x > 0.0) {
+        scene
+            .names
+            .push(Rect::from_corners(Vec2::ZERO, size + EDGE));
+    }
     let is_afar = table.stepped_back() > 0.9;
     let mut sign = Vec2::ZERO;
     let mut sizes = [Vec2::ZERO; 4];
@@ -553,6 +572,8 @@ pub fn show(
             Over::Sign => is_choosing && !is_asking,
             Over::Question => is_choosing && is_asking,
             Over::Key(way) => is_choosing && !is_asking && keys.iter().any(|it| it.0 == way),
+            // While it asks, nothing else is there to be marked by accident.
+            Over::Spot(index) if is_asking => is_choosing && index == menu.cursor,
             Over::Spot(index) => is_choosing && index < offered.len(),
             Over::Name(_) | Over::Train => is_afar && !is_asking,
             Over::Hints => !is_asking,
@@ -604,16 +625,31 @@ pub fn show(
             }
         }
     }
-    // The first layout only finds out how large everything is.
-    if *measured {
-        visibility.set_if_neq(Visibility::Inherited);
-    }
-    *measured = strip.size().y > 0.0;
+    let beyond = Way::ALL.map(|way| {
+        let there = keys.iter().find(|(other, ..)| *other == way);
+        let hidden = there.filter(|(_, stop, _)| !scene.shows(*stop));
+        hidden.map_or("", |(_, stop, _)| stop.name())
+    });
+    write_strip(&run, &table, &fork, &time, beyond, &mut words, &mut pips);
+}
 
-    let (takes, stock, is_short) = coal(&run);
+/// Says everything about one way. Once the train is on it, the fire and the stores are about something
+/// else, so what they said stays.
+fn write_strip(
+    run: &Run,
+    table: &ShownTable,
+    fork: &Fork,
+    time: &Time<Real>,
+    beyond: [&str; 4],
+    words: &mut Query<(&Words, &mut Text, &mut TextColor)>,
+    pips: &mut Query<(&Pip, &mut BackgroundColor)>,
+) {
+    let is_leaving = table.is_leaving();
+    let (takes, stock, is_short) = coal(run);
     let cold = degrees(
         fork.stop,
-        run.trips + 1,
+        // The ride counts from the moment it begins.
+        run.trips + u32::from(!is_leaving),
         run.hour + hours_to(fork.stop, run.hour),
     );
     let tint = match tint_of(fork.stop) {
@@ -623,14 +659,18 @@ pub fn show(
     };
     // Whoever has too little coal should not find that out on the way.
     let beats = (time.elapsed_secs() * 6.0).sin() > -0.4;
-    for (line, mut text, mut color) in &mut words {
+    let leaves = table
+        .way()
+        .is_some_and(|[here, _]| here.land() != fork.stop.land());
+    for (line, mut text, mut color) in words {
         let (said, wanted) = match *line {
             Words::Name => (fork.stop.name().into(), tint),
-            Words::Leads => (leads(&run, &fork), DIM),
+            Words::Leads => (leads(fork, leaves), DIM),
             Words::Prize if fork.pencil => ("Boss: 3 scrap, 2 embers each.".into(), TEXT),
             Words::Prize => (String::new(), TEXT),
-            Words::About => (about(&run, &fork), TEXT),
+            Words::About => (about(run, fork), TEXT),
             Words::Cold => (format!("{cold}°"), PLAN),
+            Words::Coal | Words::Stock if is_leaving => continue,
             Words::Coal => (takes.clone(), if is_short { REFUSED } else { TEXT }),
             Words::Stock => {
                 let urgent = if beats { REFUSED } else { TEXT };
@@ -644,11 +684,7 @@ pub fn show(
                 };
                 (fork.stop.name().into(), ink)
             }
-            Words::Beyond(way) => {
-                let there = keys.iter().find(|(other, ..)| *other == way);
-                let hidden = there.filter(|(_, stop, _)| !scene.shows(*stop));
-                (hidden.map_or("", |(_, stop, _)| stop.name()).into(), TEXT)
-            }
+            Words::Beyond(way) => (beyond[way as usize].into(), TEXT),
             Words::Zoom => {
                 let is_back = table.stepped_back() > 0.5;
                 let does = if is_back {
@@ -662,7 +698,7 @@ pub fn show(
         put(&mut text, said);
         color.set_if_neq(TextColor(wanted));
     }
-    for (pip, mut color) in &mut pips {
+    for (pip, mut color) in pips {
         let is_there = pip.nth < fork.stop.riches()[pip.column];
         let wanted = if is_there { COLORS[pip.column] } else { NO_PIP };
         color.set_if_neq(BackgroundColor(wanted));
@@ -718,10 +754,11 @@ mod tests {
             let size = Vec2::new(name.len() as f32 * WIDEST, 20.0);
             Rect::from_center_size(name_at(look, land), size)
         });
+        let gauge = Rect::from_corners(Vec2::ZERO, Vec2::splat(43.0 + EDGE));
         let scene = Scene {
             look,
             within,
-            names: names.collect(),
+            names: names.chain([gauge]).collect(),
             figures: route_table::figures(look, chosen),
             top_of: &|stop| route_table::at(stop).y as f32 - 60.0,
         };

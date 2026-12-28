@@ -11,7 +11,7 @@ use bevy::{
 pub const LAMPS: usize = 40;
 pub const SPRITES: usize = 24;
 pub const BLOCKS: usize = 6;
-pub const TRACKS: usize = 56;
+pub const TRACKS: usize = 96;
 pub const STEAM: usize = 8;
 
 #[derive(ShaderType, Clone, Copy, Default, Debug)]
@@ -114,5 +114,31 @@ pub struct TableMaterial {
 impl Material2d for TableMaterial {
     fn fragment_shader() -> ShaderRef {
         "embedded://snowfear/route_table/table.wesl".into()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::route_table::tracks::LINE;
+
+    #[test]
+    fn the_shader_has_room_for_every_track() {
+        let tracks = LINE.tracks.len();
+        assert!(
+            tracks <= TRACKS,
+            "{tracks} tracks, and the light knows {TRACKS}: raise TRACKS here and in table.wesl"
+        );
+        let shader = include_str!("table.wesl");
+        for (what, room) in [
+            ("lamps: array<Lamp", LAMPS),
+            ("sprites: array<Sprite", SPRITES),
+            ("blocks: array<vec4<f32>", BLOCKS),
+            ("tracks: array<vec4<f32>", TRACKS),
+            ("steam: array<vec4<f32>", STEAM),
+        ] {
+            let line = format!("{what}, {room}>");
+            assert!(shader.contains(&line), "table.wesl does not say {line}");
+        }
     }
 }

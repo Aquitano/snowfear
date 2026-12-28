@@ -15,6 +15,7 @@ use crate::{
     fire::Fire,
     furnish::{Placing, What},
     ground::Ground,
+    hud::routes::Words,
     interact::Action,
     intro::Opening,
     iso::{Pos, project},
@@ -30,7 +31,7 @@ use crate::{
     player::Player,
     rider::OnBack,
     rival::{Phase, Rival},
-    route_table::{self, Way},
+    route_table::{self, ShownTable, Way},
     run::{Ending, Journey, Loot, Person, Run, SEATS, Screen, Socket},
     station::{PIT_AT, Works},
     steps::Picture,
@@ -1781,10 +1782,10 @@ fn both_sit_down_with_a_click_and_stay_there() {
     assert!(pair.run(0).is_resting && pair.run(1).is_resting);
 }
 
-/// The host still looks at another way when the guest takes one.
-#[test]
-fn what_a_guest_takes_at_the_route_table_goes_for_both() {
+/// Two at the route table, and a key that leads the guest to another way than the marked one.
+fn both_at_the_route_table() -> (Group, KeyCode, Stop) {
     let mut pair = Group::playing();
+    route_table::set_up(&mut pair.computers[0]);
     pair.on_all(|world| {
         world.resource_mut::<Ground>().stop = Some(Stop::Post);
         world.resource_mut::<Motion>().stop_offset = 0.0;
@@ -1806,8 +1807,7 @@ fn what_a_guest_takes_at_the_route_table_goes_for_both() {
         assert_eq!(pair.own_page(who), Some(MenuKind::Routes));
     }
     pair.wait(1.0);
-    let forks = pair.run(0).forks.clone();
-    let offered: Vec<Stop> = forks.iter().map(|it| it.stop).collect();
+    let offered: Vec<Stop> = pair.run(0).forks.iter().map(|it| it.stop).collect();
     let ways = [
         (Way::Up, KeyCode::KeyW),
         (Way::Left, KeyCode::KeyA),
@@ -1819,6 +1819,13 @@ fn what_a_guest_takes_at_the_route_table_goes_for_both() {
         Some((*key, offered[to]))
     });
     let (key, wanted) = leads.next().expect("there is more than one way");
+    (pair, key, wanted)
+}
+
+/// The host still looks at another way when the guest takes one.
+#[test]
+fn what_a_guest_takes_at_the_route_table_goes_for_both() {
+    let (mut pair, key, wanted) = both_at_the_route_table();
     pair.tap(1, key);
     assert!(pair.run(0).is_docked() && pair.run(1).is_docked());
     pair.tap(1, KeyCode::KeyE);
@@ -1830,6 +1837,51 @@ fn what_a_guest_takes_at_the_route_table_goes_for_both() {
         assert_eq!(ahead, [wanted]);
         assert_eq!(pair.own_page(who), None);
     }
+    assert!(pair.are_together());
+}
+
+/// The page of the host closes one step after the guest has chosen.
+#[test]
+fn the_host_sees_the_train_roll_to_what_a_guest_has_taken() {
+    let (mut pair, key, wanted) = both_at_the_route_table();
+    let table = |pair: &Group| {
+        let table = pair.computers[0].world().resource::<ShownTable>();
+        (table.is_for_choosing(), table.is_leaving())
+    };
+    for _ in 0..600 {
+        if table(&pair).0 {
+            break;
+        }
+        pair.tick();
+    }
+    assert!(table(&pair).0, "the table is painted");
+    pair.tap(1, key);
+    pair.keys(1).press(KeyCode::KeyE);
+    let left = (0..60).any(|_| {
+        pair.tick();
+        !pair.run(0).is_docked()
+    });
+    assert!(left);
+    pair.keys(1).release(KeyCode::KeyE);
+    for tick in 0..20 {
+        pair.tick();
+        assert!(table(&pair).1, "the table is gone after {tick}");
+    }
+    let world = pair.computers[0].world_mut();
+    let mut words = world.query::<(&Words, &Text)>();
+    let name = words
+        .iter(world)
+        .find(|(words, _)| matches!(words, Words::Name));
+    assert_eq!(name.expect("the strip is there").1.0, wanted.name());
+
+    // It ends the ride on the table, and does not also sit the host down there.
+    pair.wait(0.3);
+    pair.keys(0).press(KeyCode::KeyE);
+    pair.wait(1.2);
+    assert_eq!(table(&pair), (false, false));
+    let world = pair.computers[0].world_mut();
+    let mut players = world.query::<&Player>();
+    assert!(players.iter(world).all(|player| !player.is_resting));
     assert!(pair.are_together());
 }
 

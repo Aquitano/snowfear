@@ -107,12 +107,15 @@ pub fn point_at_page(
         && (menu.kind.is_none() || open_for.1 > DOUBLE_CLICK);
     let at = window.physical_cursor_position();
     *mouse = Mouse {
-        row: at.filter(|_| moved || clicked).and_then(|at| {
-            picks
-                .iter()
-                .find(|(_, node, place)| node.contains_point(**place, at))
-                .map(|(pick, ..)| pick.0)
-        }),
+        // A button can lie over a row that it has nothing to do with.
+        row: at
+            .filter(|_| (moved || clicked) && pointer.over.is_none())
+            .and_then(|at| {
+                picks
+                    .iter()
+                    .find(|(_, node, place)| node.contains_point(**place, at))
+                    .map(|(pick, ..)| pick.0)
+            }),
         clicked,
         beside: at.zip(sheet).is_some_and(|(at, sheet)| {
             let (node, place) = *sheet;

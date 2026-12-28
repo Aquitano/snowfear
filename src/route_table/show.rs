@@ -11,7 +11,7 @@ use bevy::{
 
 use super::{
     BORDER, at,
-    light::{BLOCKS, LAMPS, Lamp, SPRITES, STEAM, Sprite, TRACKS, Table, TableMaterial},
+    light::{BLOCKS, LAMPS, Lamp, SPRITES, STEAM, Sprite, Table, TableMaterial},
     paint::{self, Atlas, Cell, Painted, Painting, Piece, is_in},
     tracks::{LINE, Node},
     train::Train,
@@ -194,6 +194,11 @@ impl ShownTable {
         self.shown
             .as_ref()
             .is_some_and(|shown| shown.leaving.is_some())
+    }
+
+    /// Where the train stands or has set off, and the way that is marked or taken.
+    pub fn way(&self) -> Option<[Stop; 2]> {
+        self.shown.as_ref().map(|shown| [shown.here, shown.chosen])
     }
 
     /// How far the picture has stepped back to show all of the table, 0 to 1.
@@ -531,8 +536,12 @@ pub fn roll_on(
     let dt = time.delta_secs().min(0.1);
     let turned: f32 = wheel.read().map(|turn| turn.y).sum();
     let Some(art) = art else { return };
-    let is_open = menu.kind == Some(MenuKind::Routes) && *screen.get() == Screen::Playing;
-    if is_open || *screen.get() == Screen::Playing && !opening.is_on() {
+    if *screen.get() != Screen::Playing {
+        table.shown = None;
+        return;
+    }
+    let is_open = menu.kind == Some(MenuKind::Routes);
+    if is_open || !opening.is_on() {
         let is_ready = matches!(table.stock, Stock::Ready(_));
         if !is_ready {
             let mut material = materials.iter_mut().next();
@@ -551,6 +560,8 @@ pub fn roll_on(
         Journey::Docked(stop) => Some(stop),
         _ => None,
     };
+    // Whoever still looks at the ways when somebody else takes one keeps the page for one more step.
+    let has_other_page = menu.is_open() && !(is_open && here.is_none());
     let chosen = run.forks.get(menu.cursor).map(|fork| fork.stop);
     let (is_ready, strip) = (matches!(table.stock, Stock::Ready(_)), table.strip);
     if let (true, None, Some(here), Some(chosen)) = (is_open, &table.shown, here, chosen) {
@@ -583,7 +594,7 @@ pub fn roll_on(
     } else if shown.leaving.is_none() {
         // The page is gone. Either the train has set off, or there is nothing more to see.
         match run.journey {
-            Journey::Leg { to, .. } if shown.offered.contains(&to) && !menu.is_open() => {
+            Journey::Leg { to, .. } if shown.offered.contains(&to) && !has_other_page => {
                 shown.train.depart(Node::At(shown.here), Node::At(to));
                 shown.chosen = to;
                 shown.is_asking = false;
@@ -608,7 +619,7 @@ pub fn roll_on(
             shown.there_for += dt;
         }
         is_leaving = shown.there_for > LINGERS;
-        if menu.is_open() || is_leaving && shown.light <= 0.0 {
+        if has_other_page || is_leaving && shown.light <= 0.0 {
             table.shown = None;
             return;
         }
@@ -975,7 +986,6 @@ impl Shown {
 
     /// Softly where the train has been, brightly to every way on, and running to the marked one.
     fn light_tracks(&self, table: &mut Table) {
-        debug_assert!(LINE.tracks.len() <= TRACKS);
         for track in &self.been {
             table.tracks[*track] = Vec4::new(-1.0, 1.0, 0.0, 0.0);
         }
@@ -1067,6 +1077,30 @@ fn light_up(
 /// Whether a place lies in the front half of the table, where a sign fits better below it.
 pub fn is_in_front(stop: Stop) -> bool {
     at(stop).y > BORDER
+}
+
+/// Puts the table and its page into a game that has no window, for a test that asks what is on it.
+#[cfg(test)]
+pub fn set_up(app: &mut App) {
+    use bevy::ecs::system::RunSystemOnce;
+
+    app.init_resource::<ShownTable>()
+        .init_resource::<UiScale>()
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<TableMaterial>>()
+        .init_resource::<Assets<bevy::text::Font>>()
+        .add_message::<MouseWheel>()
+        .add_systems(
+            Update,
+            (roll_on, crate::hud::routes::show)
+                .chain()
+                .after(crate::steps::run_steps),
+        );
+    let world = app.world_mut();
+    world.spawn((Window::default(), PrimaryWindow));
+    world.run_system_once(spawn_board).unwrap();
+    world.run_system_once(crate::hud::load_font).unwrap();
 }
 
 #[cfg(test)]

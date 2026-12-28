@@ -4303,6 +4303,7 @@ fn the_stores_show_only_while_they_matter() {
     game.0
         .init_resource::<Gaze>()
         .init_resource::<Moment>()
+        .init_resource::<crate::route_table::ShownTable>()
         .add_systems(Update, show_panels.after(crate::steps::run_steps));
     let stores = game
         .0

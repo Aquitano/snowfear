@@ -3,7 +3,9 @@
 
 use bevy::prelude::*;
 
-use crate::{eyes::Heading, hud::pointer::Pointer, menu::Mouse, mouse::Cursor};
+use crate::{
+    eyes::Heading, hud::pointer::Pointer, menu::Mouse, mouse::Cursor, route_table::ShownTable,
+};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Press {
@@ -93,6 +95,7 @@ const MOUSE: [(Button, MouseButton); 2] = [
 const MOUSE_BITS: u32 = 0b110;
 const BUTTONS: usize = 9;
 const WALK: usize = BUTTONS;
+const FEET: u32 = 0b1111 << WALK;
 const PAUSE: usize = WALK + 4;
 const ENTER: usize = PAUSE + 1;
 const DIGITS: std::ops::Range<usize> = ENTER + 1..ENTER + 4;
@@ -235,7 +238,9 @@ pub fn read_hands(
     mouse: Res<Mouse>,
     cursor: Res<Cursor>,
     heading: Res<Heading>,
+    table: Option<Res<ShownTable>>,
     mut fingers: ResMut<Fingers>,
+    mut hushed: Local<Input>,
 ) {
     fingers.cursor = *cursor;
     fingers.heading = *heading;
@@ -243,6 +248,16 @@ pub fn read_hands(
     if pointer.is_taken() {
         down.0 &= !MOUSE_BITS;
     }
+    // While the train rolls on the table a key only ends that, and nobody sees what else it would do. It
+    // counts for nothing until it is up again, but for the feet. The others hear of none of it.
+    hushed.0 &= down.0;
+    if table.is_some_and(|table| table.is_leaving()) {
+        hushed.0 |= down.0 & !FEET;
+        fingers.down = Input::default();
+        fingers.since_last_step = Input::default();
+        return;
+    }
+    down.0 &= !hushed.0;
     fingers.down = down;
     fingers.since_last_step.0 |= down.0;
     // A click belongs to the place where it happened, wherever the mouse goes after it.

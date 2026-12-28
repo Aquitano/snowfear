@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::{
+    effects::Banner,
     menu::{Menu, MenuKind},
     route_table::{ShownTable, zoom_out},
     run::Fork,
@@ -148,6 +149,12 @@ fn route_table(game: &mut Game, name: &str) {
         take_picture(&mut game.0, format!("r-ride-{index}"));
         advance(game, 4);
     }
+    lay_out_ways(game, &[Glasshouse, Lake], &[Village, Timber, Breakwater], 2);
+    let mut banner = game.0.world_mut().resource_mut::<Banner>();
+    banner.warn("The boiler has burst", "Half the fire is gone.");
+    advance(game, 20);
+    take_picture(&mut game.0, "i-warning".into());
+    game.frame();
 }
 
 fn tap(game: &mut Game, key: KeyCode) {

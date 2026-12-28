@@ -13,6 +13,8 @@ use bevy::prelude::*;
 use crate::stops::{Land, Stop};
 
 pub use paint::{BACK, FRONT, GAP, RIGHT};
+#[cfg(test)]
+pub use show::set_up;
 #[cfg(all(test, feature = "measure"))]
 pub use show::zoom_out;
 pub use show::{

@@ -176,6 +176,8 @@ pub enum Readout {
 pub enum Panel {
     /// Everything but the title and the last page.
     Playing,
+    /// What still warns somebody who looks at the route table.
+    AtTheTable,
     /// In the middle, while the mouse turns the head.
     Sight,
     /// What the player reads while in control.
@@ -567,6 +569,7 @@ pub fn spawn_hud(
 ) {
     let font = &*font;
     let dial = images.add(blank_dial());
+    let same_dial = dial.clone();
     let hearth = images.add(blank_hearth());
     let strip = images.add(blank_strip());
     let chase = images.add(blank_chase());
@@ -649,6 +652,29 @@ pub fn spawn_hud(
             prize::spawn_prize(hud, font);
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
             chart::spawn(hud, font, &mut images);
+        });
+    commands
+        .spawn((
+            Panel::AtTheTable,
+            Fine,
+            full_screen(),
+            // Over the page of the table.
+            GlobalZIndex(2),
+        ))
+        .with_children(|above| {
+            above.spawn((
+                Panel::Warmth,
+                warmth::SameDial,
+                High(DIAL_SIZE),
+                ImageNode::new(same_dial),
+                placed(Node {
+                    top: px(4),
+                    left: px(4),
+                    ..default()
+                }),
+            ));
+            // Above the question whether to go to the plant.
+            spawn_banner(above, font, Panel::Banner, 2.0, 2.0);
         });
     itinerary::spawn(&mut commands, &mut images);
     hits::spawn_strokes(&mut commands, &mut images);
@@ -1245,6 +1271,7 @@ pub fn show_panels(
                     && !is_at_the_table
                     && (!run.tries.photograph || is_reading || run.ending.is_some())
             }
+            Panel::AtTheTable => screen == Screen::Playing && is_at_the_table,
             Panel::Sight => *eyes == Eyes::Own && gaze.away < 1.0 && !is_reading,
             // Before the first coal there is one thing to do, and nothing else on the screen.
             Panel::Instruments => is_awake && !is_reading,
@@ -1308,7 +1335,7 @@ pub fn show_panels(
                     it.gun.is_none()
                         && it.is_place == matches!(panel, Panel::Place)
                         && (!is_reading || it.is_bad && !menu.stops_the_world())
-                        && (it.is_bad || !moment.is_on())
+                        && (it.is_bad || !moment.is_on() && !is_at_the_table)
                 }) && !run.is_gone(own.player.who)
                     && !is_learning
                     && screen == Screen::Playing
