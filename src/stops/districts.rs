@@ -21,7 +21,7 @@ pub fn colour(land: Land) -> Vec3 {
     }
 }
 
-// & landmark, * smaller landmark, ! control, ? strongbox, % breakable battery,
+// & landmark, * smaller landmark, ! control, ? strongbox, % salvage,
 // + cover, : working surface, < > tram stops, ^ ~ $ sentry positions.
 // I lit sign or column, [ broken foot, ] a service cabinet.
 // | local signal mast, _ local cargo large enough to duck behind.

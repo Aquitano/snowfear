@@ -173,7 +173,7 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         ("4", "Next room", Some(Facility)),
                         ("I", "Gate & turbine", Some(Service)),
                         ("J", "Cooling pumps", Some(Service)),
-                        ("I", "Street & case", Some(Street)),
+                        ("I", "Street, case, gear", Some(Street)),
                         ("J", "Shelters", Some(Street)),
                         ("Y", "Freight", Some(Street)),
                         ("U", "Build aboard", Some(Street)),

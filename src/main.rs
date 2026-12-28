@@ -455,6 +455,7 @@ fn lay_out_steps(app: &mut App) {
                     (
                         expedition::live,
                         expedition::shelters::thaw,
+                        expedition::breakables::live,
                         expedition::kit::live,
                         expedition::workshop::service,
                         (

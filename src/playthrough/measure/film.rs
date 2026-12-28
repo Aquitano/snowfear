@@ -64,6 +64,11 @@ fn streets(game: &mut Game, view: &str) {
         if i == 0 {
             tap(game, KeyCode::KeyO);
         }
+        let salvage = view == "salvage";
+        if salvage {
+            tap(game, KeyCode::KeyI);
+            tap(game, KeyCode::KeyI);
+        }
         let cases = view == "cases";
         let freight = view == "freight";
         if cases {
@@ -80,11 +85,31 @@ fn streets(game: &mut Game, view: &str) {
                 KeyCode::KeyI
             },
         );
-        game.run().hour = [15.9, 22., 12., 7.7][i % 4];
+        game.run().hour = if salvage {
+            21.8
+        } else {
+            [15.9, 22., 12., 7.7][i % 4]
+        };
         advance(game, 6);
         let prefix = if view == "streets" { "street" } else { view };
         take_picture(&mut game.0, format!("{prefix}-{}", stamp.key));
         game.frame();
+        if salvage {
+            tap(game, KeyCode::KeyE);
+            let world = game.0.world_mut();
+            let mut active = world.query::<&crate::expedition::breakables::Released>();
+            assert!(active.iter(world).next().is_some(), "reaction in {stop:?}");
+            let delay = match stop {
+                Stop::Pit | Stop::DrillCamp => 15,
+                Stop::ColdStore | Stop::Post | Stop::IceShelf => 0,
+                Stop::Yard | Stop::Timber | Stop::Parking => 1,
+                Stop::Signals | Stop::Array | Stop::TowerBlock => 5,
+                _ => 10,
+            };
+            advance(game, delay);
+            take_picture(&mut game.0, format!("effect-{}", stamp.key));
+            game.frame();
+        }
         if cases {
             tap(game, KeyCode::KeyE);
             assert!(game.run().expedition.opened, "drawer at {stop:?}");
@@ -496,6 +521,7 @@ fn shoot(name: &str, stride: usize) {
         "album"
             | "streets"
             | "cases"
+            | "salvage"
             | "helmet"
             | "guides"
             | "freight"

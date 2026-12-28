@@ -35,6 +35,22 @@ Every district has its own machine. Stand at its controls and press **E**. Once 
 | Ice | Ivory shelf, whale road, blue dig | Keep moving when the ice cracks. Split the thin walls to uncover a shorter path. |
 | Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers, then use the controls again to return to the platform. |
 
+### The yellow stripes
+
+Look for black and yellow straps at the foot of a machine. The prompt tells you what will happen. Stand beside it and hold **E** or face it and swing the crowbar with the right mouse button. The stand breaks in one hit. You can pick up its supplies after the swing.
+
+| Where | What comes loose |
+| --- | --- |
+| Red kiln, grafting beds, whale road | An open grate, a patch of flowers or burning oil warms anyone close for eight seconds. |
+| Thawing plant, mooring field | Turn your back to a safe space. The steam or fan blows pursuers away from you. |
+| Rolling mill, frozen mill, high station | Line up the steel coil, timber or wheels with a clear lane. The load knocks down each pursuer in its path. |
+| Signal works, terminal market, polar lens | A short circuit shocks nearby enemies three times. |
+| Smelting pit, blue dig | Light a short fuse. The pit powder hits harder. The blue charge leaves the survivors chilled. |
+| Sapworks, beached ferry, sleep engine | Sap slows pursuers. A fishing net or sleeping gas stops them in their tracks. |
+| Polar airlift, air mail strip, Lux cinema | Leave a decoy flare, kite or skater behind you before the crowd gets close. |
+| Ivory shelf | A spray of crystal interrupts attacks and slows the pursuit. |
+| Midnight sun | The lens pulls a crowd together, then throws it apart. |
+
 ### Moving light
 
 At four of the landmarks, power the equipment to put the moving light to work.
@@ -118,7 +134,7 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 
 To try the plant controls yourself, start with **4** and wait for the train to stop. Tap **I** to visit the wheel, then the gate, then the turbine. Press **E** to take the wheel. Hold it to open the gate or feed the turbine. The tour puts coal in your bag if you have room. **J** alternates between the filter bank and the water intake. Hold **E** at each pump. You can jump ahead without resetting machinery you've already started.
 
-Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to visit the first building, then **I** again to reach the gold case. To see the drawer open, use **E** at the main controls before heading over. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At an ordinary stop **Y** visits the freight office and puts a sample load in an empty bag. **U** brings you back to two warm cars with all six plans and enough materials to try them.
+Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to visit the first building, then **I** again to reach the gold case. To see the drawer open, use **E** at the main controls before heading over. Press **I** a third time to line up a swing at the striped equipment. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At an ordinary stop **Y** visits the freight office and puts a sample load in an empty bag. **U** brings you back to two warm cars with all six plans and enough materials to try them.
 
 ## Design references
 

@@ -7,25 +7,31 @@ use crate::{
         Omen, Reach,
         signals::{Countdown, Signal},
     },
+    expedition::breakables::Released,
     ground::Ground,
     iso::Pos,
+    stops::Stop,
 };
 use bevy::{prelude::*, render::render_resource::ShaderType};
 
-pub(super) type Signals<'w, 's> = Query<
-    'w,
-    's,
-    (
-        &'static Pos,
-        &'static Omen,
-        &'static Signal,
-        &'static Countdown,
-    ),
->;
+pub(super) type Signals<'w, 's> = (
+    Query<
+        'w,
+        's,
+        (
+            &'static Pos,
+            &'static Omen,
+            &'static Signal,
+            &'static Countdown,
+        ),
+    >,
+    Query<'w, 's, (&'static Pos, &'static Released)>,
+);
 
 // At most five plungers together, three pressure fronts or a guard at
-// each post. Keep some room for the next turn of the fight.
-const STRIKES: usize = 8;
+// each post. Leave room for the floor marks from broken equipment.
+// Hostile strikes always have first claim on the buffer.
+const STRIKES: usize = 12;
 const WALLS: usize = 96;
 
 #[derive(ShaderType, Debug, Default, Clone, Copy)]
@@ -57,13 +63,39 @@ impl Strike {
         }
     }
 
+    fn equipment(at: Vec2, effect: (Stop, f32, f32)) -> Option<Self> {
+        use Stop::*;
+        let (stop, radius, age) = effect;
+        let style = match stop {
+            Village => 6.,
+            Lake => 7.,
+            Ward => 8.,
+            Laboratory => 9.,
+            Glasshouse => 10.,
+            Halt | Caravan => 11.,
+            Pit => 12.,
+            DrillCamp => 13.,
+            IceShelf => 14.,
+            Signals | TowerBlock | Array => 15.,
+            _ => return None,
+        };
+        Some(Self {
+            shape: at.extend(0.).extend(radius),
+            trace: Vec4::new(0., 0., style, age),
+        })
+    }
+
+    fn screened(&self) -> bool {
+        self.shape.z > 0. || self.trace.z >= 6.
+    }
+
     /// Reject walls too far away to block any part of the strike.
     /// Include the safe centre of a ring, as it can contain cover too.
     fn reaches(&self, wall: Rect) -> bool {
         let at = self.shape.xy();
         let way = self.trace.xy();
         if way == Vec2::ZERO {
-            return self.shape.z != 0.
+            return self.screened()
                 && at.distance_squared(at.clamp(wall.min, wall.max)) <= self.shape.w.powi(2);
         }
         let side = way.perp();
@@ -102,14 +134,22 @@ impl Default for Floor {
 }
 
 impl Floor {
-    pub fn gather(&mut self, ground: &Ground, signals: Signals) {
+    pub fn gather(&mut self, ground: &Ground, (signals, equipment): Signals) {
         self.counts = Vec4::ZERO;
         for (i, (pos, hit, signal, duration)) in signals.iter().take(STRIKES).enumerate() {
             self.strikes[i] = Strike::new(pos.tile, hit, *signal, duration.0);
             self.counts.x += 1.;
         }
+        let start = self.counts.x as usize;
+        let marks = equipment
+            .iter()
+            .filter_map(|(pos, wave)| Strike::equipment(pos.tile, wave.footprint()));
+        for (slot, mark) in self.strikes[start..].iter_mut().zip(marks) {
+            *slot = mark;
+            self.counts.x += 1.;
+        }
         let strikes = &self.strikes[..self.counts.x as usize];
-        if strikes.iter().any(|strike| strike.shape.z > 0.) {
+        if strikes.iter().any(Strike::screened) {
             self.counts.y = blockers(ground, strikes, &mut self.walls) as f32;
         }
     }
@@ -195,6 +235,19 @@ mod tests {
         assert_eq!(walls[0], Vec4::new(16., 12., 19., 13.));
         let rod = warn(to, Reach::Circle(1.7), Signal::Plunger);
         assert_eq!(blockers(&ground, &[rod], &mut walls), 0);
+    }
+
+    #[test]
+    fn a_wall_cuts_off_the_spilled_net_even_though_its_centre_is_filled() {
+        let at = Vec2::new(11.5, 15.5);
+        let net = Strike::equipment(at, (Stop::Lake, 2.85, 0.5)).unwrap();
+        assert_eq!(net.shape, Vec4::new(11.5, 15.5, 0., 2.85));
+        assert_eq!(net.trace, Vec4::new(0., 0., 7., 0.5));
+        let mut ground = Ground::default();
+        ground.cover.extend([IVec2::new(10, 14), IVec2::new(7, 15)]);
+        let mut walls = [Vec4::ZERO; WALLS];
+        assert_eq!(blockers(&ground, &[net], &mut walls), 1);
+        assert_eq!(walls[0], Vec4::new(10., 14., 11., 15.));
     }
 
     #[test]

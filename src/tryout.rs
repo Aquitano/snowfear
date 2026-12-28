@@ -16,6 +16,7 @@ use crate::{
     iso::Pos,
     journey::{ARRIVING, Motion},
     learn::Recipe,
+    loot::{Rich, RichKind},
     lying_fire::{has_room, kindle},
     menu::{Menu, MenuKind},
     party::Party,
@@ -103,7 +104,7 @@ impl Try {
             Try::ChangeLight => "Change the light",
             Try::Photograph => "Hide the instruments",
             Try::SideStreet => "Visit a side street",
-            Try::Entrance => "Visit the street or gold case",
+            Try::Entrance => "Street, gold case or equipment",
             Try::FieldTools => "Field tools",
             Try::Workshop => "Back to the train",
             Try::Freight => "Load the freight line",
@@ -454,6 +455,54 @@ fn scatter(run: &Run, ground: &Ground, players: &mut Query<(&mut Player, &mut Po
     }
 }
 
+// The last view on I faces a piece of equipment that is still in one
+// piece. Prefer a long clear lane so the player can see where a load
+// goes when it is released. Skip this view if they're all gone.
+fn equipment(
+    stop: Stop,
+    ground: &Ground,
+    objects: &Query<(&Rich, &Pos), Without<Player>>,
+) -> Option<(Vec2, Vec2)> {
+    let square = districts::square(stop)?;
+    let mut best = None;
+    let mut score = f32::NEG_INFINITY;
+    for (rich, at) in objects {
+        if rich.kind != RichKind::Salvage(stop) {
+            continue;
+        }
+        let there = at.tile;
+        // Across the screen, both the bar and its target are visible.
+        // On a cardinal axis the traveller can stand in front of the work.
+        let across = Vec2::new(0.94, -0.94);
+        for offset in [across, -across, Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {
+            let from = there - offset;
+            let toward = offset.normalize();
+            let cell = from.floor().as_ivec2();
+            if !ground.is_open(cell, false) || ground.ice.contains(&cell) {
+                continue;
+            }
+            if !ground.is_clear(from, there) {
+                continue;
+            }
+            // The stand currently blocks its own tile. Skip it.
+            let space = (2..=18)
+                .map(|n| there + toward * (n as f32 * 0.5))
+                .take_while(|to| {
+                    ground.is_open(to.floor().as_ivec2(), false) && ground.is_clear(there, *to)
+                })
+                .count();
+            let sight = (offset.x - offset.y).abs();
+            let in_front = if offset.x + offset.y < 0. { 3. } else { 0. };
+            let value = space as f32 * 0.52 + sight * 7. - in_front - there.distance(square);
+            if value > score {
+                score = value;
+                best = Some((from, there));
+            }
+        }
+    }
+    best
+}
+
 pub fn try_out(
     mut commands: Commands,
     art: Res<Art>,
@@ -467,6 +516,7 @@ pub fn try_out(
     mut finished: MessageWriter<Finished>,
     mut players: Query<(&mut Player, &mut Pos)>,
     stop_parts: Query<Entity, With<AtStop>>,
+    objects: Query<(&Rich, &Pos), Without<Player>>,
 ) {
     let is_met = run.rival.phase.is_some();
     if let Some(stop) = run.tries.landing
@@ -788,6 +838,11 @@ pub fn try_out(
                         let pumps = *wanted == Try::SideStreet;
                         let step = if pumps { n } else { run.tries.service };
                         run.visit_plant(&mut ground, pumps, step)
+                    } else if *wanted == Try::Entrance && run.tries.service == 2 {
+                        equipment(stop, &ground, &objects).or_else(|| {
+                            run.tries.service = 0;
+                            crate::stops::fronts::entrance(stop)
+                        })
                     } else if *wanted == Try::Entrance && run.tries.service == 0 {
                         crate::stops::fronts::entrance(stop)
                     } else {
@@ -841,8 +896,7 @@ pub fn try_out(
                             run.me.bag.extend([Coal, Wood, Scrap]);
                         }
                         if *wanted == Try::Entrance {
-                            let count = if stop == Stop::Station { 3 } else { 2 };
-                            run.tries.service = (run.tries.service + 1) % count;
+                            run.tries.service = (run.tries.service + 1) % 3;
                         } else if *wanted == Try::SideStreet {
                             let count = if stop == Stop::Station {
                                 2

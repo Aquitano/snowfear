@@ -3267,3 +3267,61 @@ fn freight_tickets_are_per_seat_and_all_the_cargo_reaches_both_peers() {
     }
     assert!(pair.are_together());
 }
+
+#[test]
+fn two_people_breaking_the_seed_tray_get_one_patch_of_flowers_and_share_its_heat() {
+    use crate::expedition::breakables::Released;
+    let mut pair = Group::playing();
+    let stop = Stop::Glasshouse;
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.);
+        run.tries.is_unhurt = true;
+        run.for_each(|run| run.me.lessons = 0);
+        run.journey = Journey::leg(stop, 6.);
+    });
+    pair.wait(8.);
+    pair.clear_the_deck();
+    let at = crate::stops::districts::point(stop, b'%').unwrap();
+    let ground = pair.computers[0].world().resource::<Ground>();
+    let beside = [Vec2::Y, Vec2::X, Vec2::NEG_X, Vec2::NEG_Y]
+        .into_iter()
+        .map(|by| at + by)
+        .find(|tile| ground.is_open(tile.floor().as_ivec2(), false))
+        .unwrap();
+    for seat in 0..2 {
+        pair.put(seat, beside, 0., false);
+    }
+    pair.on_all(|world| {
+        world.insert_resource(Cursor::at(project(at, 9.)));
+        world
+            .resource_mut::<Run>()
+            .for_each(|run| run.me.warmth = 23.);
+    });
+    pair.wait(0.3);
+    for seat in 0..2 {
+        pair.keys(seat).press(KeyCode::KeyE);
+    }
+    pair.wait(0.3);
+    pair.release_everything();
+    pair.wait(1.7);
+    pair.on_all(|world| {
+        let mut patches = world.query::<(&Pos, &Released)>();
+        let (pos, patch) = patches.single(world).unwrap();
+        assert_eq!(pos.tile, at);
+        assert_eq!(patch.footprint().0, stop);
+        for p in world.resource::<Run>().people() {
+            assert!(p.warmth > 30. && p.warmth < 38., "{}", p.warmth);
+        }
+    });
+    pair.wait(7.);
+    pair.on_all(|world| {
+        let mut patches = world.query::<&Released>();
+        assert!(patches.iter(world).next().is_none());
+        for p in world.resource::<Run>().people() {
+            assert!((p.warmth - 71.).abs() < 0.1, "{}", p.warmth);
+        }
+    });
+    assert!(pair.are_together());
+}

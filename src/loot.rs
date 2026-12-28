@@ -7,6 +7,7 @@ use crate::{
     art::{Art, Look, models::FLOOR},
     controls::{Button, Controls},
     effects::{Banner, Effects, Met, Say, chunks, ring, spray},
+    expedition::breakables,
     feed::{Flying, Lands, throw},
     ground::{Ground, Side},
     interact::{Action, Target},
@@ -18,7 +19,7 @@ use crate::{
     rival::OnRival,
     run::{Loot, Person, Run, SEATS},
     sound::{By, Cue, HIGHEST, Stuff, by, work_rate},
-    stops::AtStop,
+    stops::{AtStop, Stop},
     view::Glow,
 };
 
@@ -70,6 +71,7 @@ pub enum RichKind {
     Wood,
     Tree,
     Crate,
+    Salvage(Stop),
     Locker,
     Wreck,
     Door,
@@ -92,6 +94,14 @@ impl RichKind {
             RichKind::Wood => ("Break up the wood", HitsWood, wood, heap),
             RichKind::Tree => ("Chop the tree", HitsWood, wood, Some(Look::Stump)),
             RichKind::Crate => ("Smash the crate", HitsWood, wood, None),
+            RichKind::Salvage(stop) => {
+                let (verb, colour) = breakables::hint(stop);
+                let noise = match stop {
+                    Stop::Glasshouse | Stop::Timber | Stop::Village | Stop::Lake => HitsWood,
+                    _ => HitsIron,
+                };
+                (verb, noise, colour, None)
+            }
             RichKind::Locker => ("Search the locker", HitsIron, steel, None),
             RichKind::Wreck => ("Take the truck apart", HitsIron, rust, None),
             RichKind::Door => ("Break the door down", HitsIron, steel, None),
@@ -359,6 +369,9 @@ pub fn strike(
             if side == Side::Train {
                 run.crates.retain(|other| *other != cell);
             }
+        }
+        if let RichKind::Salvage(stop) = thing.kind {
+            breakables::release(commands, art, stop, hit, way, run.turn());
         }
         if thing.kind == RichKind::Chest {
             ring(commands, art, *at, layer, Color::srgb(0.6, 0.85, 1.0), 1.6);

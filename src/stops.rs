@@ -1319,6 +1319,8 @@ pub fn see_through(
     strangers: Query<(&Stranger, &Pos)>,
     loot: Query<&Pos, With<Drop>>,
     devices: Query<(&crate::expedition::Device, &Pos)>,
+    stands: Query<(&Rich, &Pos)>,
+    loose: Query<&Pos, With<crate::expedition::breakables::Released>>,
     // Glass opens by a rule of its own.
     mut things: Query<
         (&Pos, &Hides, &mut Sprite, Has<Landmark>, Option<&Nudge>),
@@ -1339,13 +1341,21 @@ pub fn see_through(
         min: Vec2::new(-16., 3.),
         max: Vec2::new(16., 38.),
     };
-    let shelves = devices.iter().filter_map(|(device, at)| {
-        (*device == crate::expedition::Device::Cache
-            && players
+    let shelves = devices
+        .iter()
+        .filter_map(|(device, at)| (*device == crate::expedition::Device::Cache).then_some(at));
+    let equipment = stands
+        .iter()
+        .filter_map(|(rich, at)| matches!(rich.kind, RichKind::Salvage(_)).then_some(at));
+    let in_reach = shelves
+        .chain(equipment)
+        .chain(loose.iter())
+        .filter_map(|at| {
+            players
                 .iter()
-                .any(|pos| pos.tile.distance(at.tile) <= crate::interact::REACH))
-        .then_some((at, SHELF))
-    });
+                .any(|pos| pos.tile.distance(at.tile) <= crate::interact::REACH)
+                .then_some((at, SHELF))
+        });
     // Whoever still lies in wait must not be given away.
     let shown = strangers.iter().filter(|(other, _)| other.shows_itself());
     let crew = players.iter().len();
@@ -1353,7 +1363,7 @@ pub fn see_through(
     let bodies: Vec<(f32, Rect)> = people
         .map(|at| (at, BODY))
         .chain(loot.iter().map(|at| (at, LUMP)))
-        .chain(shelves)
+        .chain(in_reach)
         .map(|(at, area)| {
             (
                 at.tile.element_sum(),
@@ -2012,7 +2022,7 @@ fn fill(
             (6.0, yields)
         }
         RichKind::Crate if symbol == b'b' => (1.0, vec![small(&mut run.rng), small(&mut run.rng)]),
-        RichKind::Crate if symbol == b'%' => (1.0, vec![Loot::Flare, Loot::Coal]),
+        RichKind::Salvage(_) => (1.0, vec![Loot::Flare, Loot::Coal]),
         RichKind::Crate => (1.0, heap(Loot::Wood, 2)),
         RichKind::Door => (4.0, Vec::new()),
         RichKind::Prize => (
@@ -2419,7 +2429,16 @@ pub fn spawn_stop(
                     art.sprite(Look::Dot),
                 ));
             }
-            b'%' => rich = Some((put(Look::Battery), RichKind::Crate)),
+            b'%' => {
+                let stand = put(Look::Salvage(stop));
+                // A little spill from the yellow hazard band. Save the
+                // distinct colour of each mechanism for when it fires.
+                commands.entity(stand).insert((
+                    Soft,
+                    Glow::new(Vec3::new(1., 0.74, 0.22), 47., 0.64).lifted(6.),
+                ));
+                rich = Some((stand, RichKind::Salvage(stop)));
+            }
             b'{' => stand(Look::Freight(crate::art::monuments::freight::Part::Pier)),
             b';' => {
                 let post = put(Look::Freight(crate::art::monuments::freight::Part::Landing));
@@ -2913,6 +2932,21 @@ mod tests {
             .id();
         world.run_system_once(see_through).unwrap();
         assert_eq!(world.get::<Sprite>(wall).unwrap().color.alpha(), 1.);
+        let machine = world
+            .spawn((
+                Rich {
+                    kind: RichKind::Salvage(Stop::Timber),
+                    left: 1.,
+                    taken: 0.,
+                    yields: Vec::new(),
+                    cell: None,
+                },
+                Pos::at(at, 0.),
+            ))
+            .id();
+        world.run_system_once(see_through).unwrap();
+        assert!(world.get::<Sprite>(wall).unwrap().color.alpha() < 0.5);
+        world.despawn(machine);
         world.spawn((crate::expedition::Device::Cache, Pos::at(at, 0.)));
         world.run_system_once(see_through).unwrap();
         assert!(world.get::<Sprite>(wall).unwrap().color.alpha() < 0.5);

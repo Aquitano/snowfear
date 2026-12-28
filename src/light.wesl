@@ -28,7 +28,7 @@ struct Strike {
 
 struct Warnings {
     counts: vec4<f32>,
-    strikes: array<Strike, 8>,
+    strikes: array<Strike, 12>,
     walls: array<vec4<f32>, 96>,
 }
 
@@ -571,6 +571,79 @@ fn behind_cover(origin: vec2<f32>, ray: vec2<f32>) -> bool {
     return false;
 }
 
+// The colour left in the snow by a broken machine. Friendly effects
+// grow out from the centre. Reserve bright, solid borders for danger.
+fn residue(kind: i32, delta: vec2<f32>, distance: f32, reach: f32, t: f32) -> vec3<f32> {
+    let r = distance / reach;
+    let rim = 1.0 - smoothstep(0.94, 1.0, r);
+    let fade = (1.0 - smoothstep(0.87, 1.0, t)) * rim;
+    let bed = floor(delta * 8.0);
+    let grain = hash(bed);
+    let angle = atan2(delta.y, delta.x + 0.00001);
+    let spread = smoothstep(0.0, 0.16, t * 3.0 - r * 0.14);
+    if kind == 6 {
+        // Translucent sap. The thin outer meniscus catches the light.
+        let lip = r + sin(angle * 5.0 + 1.0) * 0.049 + sin(angle * 9.0) * 0.058 + grain * 0.079;
+        let edge = (1.0 - smoothstep(0.009, 0.054, abs(lip - 0.85))) * 0.28;
+        let pool = (1.0 - smoothstep(0.84, 0.9, lip)) * (0.057 + 0.085 * grain);
+        let fleck = smoothstep(0.974, 1.0, grain) * (0.49 + 0.44 * sin(angle * 5.0 + 42.0 * t));
+        return vec3<f32>(0.31, 1.0, 0.41) * fade * spread * (edge + pool + fleck);
+    }
+    if kind == 7 {
+        // Crossed ropes and pale knots. Draw the weave in world space so
+        // the diamond openings lie flat in either camera.
+        let knot = abs(fract((delta + sin(delta.yx * 1.6) * 0.078) * 1.6 + 0.5) - 0.5);
+        let thread = 1.0 - smoothstep(0.014, 0.106, min(knot.x, knot.y));
+        let knots = 1.0 - smoothstep(0.05, 0.169, length(knot));
+        let edge = 1.0 - smoothstep(0.012, 0.044, abs(0.93 - r));
+        return (vec3<f32>(0.74, 0.82, 0.53) * (thread * 0.235 + edge * 0.18)
+            + vec3<f32>(0.43, 0.91, 0.82) * knots * 0.36) * fade * spread;
+    }
+    if kind == 8 {
+        // Low clouds caught in the draught under a sickroom door.
+        let ripple = sin(delta.x * 2.6 - t * 11.0) + cos(delta.y * 3.1 + t * 7.0);
+        let twist = sin(distance * 5.0 + ripple + 9.0 * t);
+        return vec3<f32>(0.58, 0.26, 0.98) * fade * spread * (0.08 + 0.18 * smoothstep(0.23, 1.0, twist));
+    }
+    if kind == 9 {
+        let arm = sin(3.0 * angle + 15.0 * r + 19.0 * t);
+        let streak = smoothstep(0.78, 1.0, arm);
+        return vec3<f32>(0.69, 0.31, 1.0) * rim * (1.0 - 0.72 * r) * (0.053 + 0.39 * streak);
+    }
+    if kind == 10 {
+        // A whorl of leaves, then tiny points of pollen.
+        let leaf = abs(sin(5.0 * angle + 2.0 * r));
+        let sprout = (1.0 - smoothstep(0.48, 0.6, leaf + 2.2 * abs(r - 0.54))) * 0.16;
+        let pollen = smoothstep(0.944, 1.0, grain) * (0.46 + 0.39 * sin(36.0 * t + angle));
+        return (vec3<f32>(0.26, 0.91, 0.18) * (0.038 + sprout)
+            + vec3<f32>(1.0, 0.86, 0.38) * pollen) * fade * spread;
+    }
+    if kind == 11 {
+        let coal = smoothstep(0.82, 1.0, grain) * (0.32 + 0.29 * sin(51.0 * t + 5.0 * distance));
+        return vec3<f32>(1.0, 0.30, 0.04) * (0.14 + coal) * fade * (1.0 - r * 0.71);
+    }
+    if kind == 12 || kind == 13 {
+        let fire = vec3<f32>(1.0, 0.56, 0.073);
+        let ice = vec3<f32>(0.23, 0.74, 1.0);
+        let dash = smoothstep(0.23, 0.64, sin(32.0 * angle));
+        let tick = (1.0 - smoothstep(0.008, 0.038, abs(r - 0.94))) * dash;
+        let fuse = 1.0 - smoothstep(0.009, 0.056, abs(r - t));
+        return select(fire, ice, kind == 13) * rim * (0.025 + 0.4 * tick + 0.39 * fuse);
+    }
+    if kind == 14 {
+        let spoke = abs(sin(3.0 * angle)) * r;
+        let flake = 1.0 - smoothstep(0.009, 0.052, spoke);
+        let point = abs(fract((r - spoke * 0.29) * 5.0) - 0.5);
+        let tine = (1.0 - smoothstep(0.016, 0.135, point)) * (1.0 - smoothstep(0.0, 0.28, spoke));
+        return vec3<f32>(0.42, 0.79, 1.0) * fade * (0.041 + max(flake, tine) * 0.58) * (1.0 - t);
+    }
+    // A current runs out along the copper traces three times.
+    let path = abs(sin(angle * 6.0 + floor(10.0 * r) * 0.38));
+    let pulse = 1.0 - smoothstep(0.012, 0.33, abs(fract(t * 3.0) * 1.7 - r));
+    let trace = 1.0 - smoothstep(0.033, 0.23, path * r);
+    return vec3<f32>(0.16, 0.85, 1.0) * fade * (trace * (0.066 + 0.46 * pulse) + 0.077 * pulse);
+}
+
 // A moving line tells how long there is left. The edge stays put on the
 // actual reach of the blow. Plungers come from above and ignore cover.
 fn warning_light(at: vec2<f32>) -> vec3<f32> {
@@ -602,6 +675,10 @@ fn warning_light(at: vec2<f32>) -> vec3<f32> {
             continue;
         }
 
+        if kind >= 6 {
+            light = max(light, residue(kind, delta, radius, far, t));
+            continue;
+        }
         let urgent = smoothstep(0.68, 0.99, t);
         let edge = 1.0 - smoothstep(0.02, 0.115, abs(margin));
         let inside = smoothstep(-0.06, 0.03, margin);

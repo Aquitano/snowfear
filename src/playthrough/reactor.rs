@@ -290,6 +290,27 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
                 .single(world)
                 .unwrap_or_else(|_| panic!("missing guide in {stop:?}"));
             guide.check_route(world.resource::<Ground>(), stop);
+
+            // The same swing must work even with no mouse or aim input.
+            game.tap(KeyCode::KeyI);
+            let here = game.place();
+            let kind = RichKind::Salvage(stop);
+            let gear = game.rich(kind);
+            let item = gear
+                .iter()
+                .find(|pos| pos.distance(here) < 1.4)
+                .unwrap_or_else(|| panic!("no equipment next to {here:?} in {stop:?}"));
+            game.tap(KeyCode::KeyE);
+            assert!(!game.rich(kind).contains(item), "strike in {stop:?}");
+            let world = game.0.world_mut();
+            assert!(
+                world
+                    .resource::<Ground>()
+                    .is_open(item.floor().as_ivec2(), false),
+                "{stop:?}"
+            );
+            let mut active = world.query::<&crate::expedition::breakables::Released>();
+            assert!(active.iter(world).next().is_some(), "reaction in {stop:?}");
         }
     }
     game.tap(KeyCode::Digit4);

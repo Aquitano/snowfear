@@ -683,6 +683,7 @@ fn pivot(look: Look, facing: Option<Vec2>) -> (Look, Quat) {
         Look::Custodian(frame, direction) => (Look::Custodian(frame, 0), direction),
         Look::Watch(kind, pose, direction) => (Look::Watch(kind, pose, 0), direction),
         Look::Guide(land, pose, direction) => (Look::Guide(land, pose, 0), direction),
+        Look::Roller(land, pose, direction) => (Look::Roller(land, pose, 0), direction),
         _ => return (look, Quat::IDENTITY),
     };
     let yaw = facing
@@ -936,6 +937,8 @@ pub(super) fn set_up(
                             Look::Custodian(..)
                                 | Look::Watch(..)
                                 | Look::Guide(..)
+                                | Look::Bloom(_)
+                                | Look::Roller(..)
                                 | Look::Rotor(..)
                                 | Look::Skater(..)
                                 | Look::MineCage(_)
@@ -1170,6 +1173,10 @@ mod tests {
                 (
                     Look::Guide(crate::stops::Land::Woods, 2, eighth),
                     Look::Guide(crate::stops::Land::Woods, 2, 0),
+                ),
+                (
+                    Look::Roller(crate::stops::Land::Works, 2, eighth),
+                    Look::Roller(crate::stops::Land::Works, 2, 0),
                 ),
                 (
                     Look::Custodian(Frame::Pressure, eighth),

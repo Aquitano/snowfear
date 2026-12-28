@@ -12,6 +12,7 @@ mod grove;
 mod ice;
 mod institute;
 mod platforms;
+mod salvage;
 mod shelters;
 mod sidings;
 mod street;
@@ -68,6 +69,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     shelters::include(models);
     sidings::include(models);
     platforms::include(models);
+    salvage::include(models);
     for stride in 0..8 {
         for forward in [true, false] {
             models.push((Look::Skater(stride, forward), city::skater(stride, forward)));
@@ -99,6 +101,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
             _ => continue,
         };
         models.push((Look::Monument(stop), building));
+        models.push((Look::Salvage(stop), salvage::equipment(stop)));
         for open in [false, true] {
             models.push((Look::Strongbox(stop, open), cases::case(stop, open)));
         }
@@ -147,7 +150,6 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         models.push((Look::Planet(index as u8), planet));
     }
     models.extend([
-        (Look::Battery, battery()),
         (Look::TramStop, tram_stop()),
         (Look::Handcar, handcar()),
         (Look::Airdrop, airdrop()),
@@ -852,22 +854,6 @@ fn lens() -> Model {
             3.7,
             if i % 5 == 0 { SLATE } else { COPPER },
         );
-    }
-    m
-}
-
-fn battery() -> Model {
-    let mut m = Model::new()
-        .shadow([0., 0.], [10., 9.])
-        .cuboid([-7., -7., 0.], [7., 7., 3.], IRONWORK)
-        .cuboid([-7., -7., 13.], [7., 7., 16.], PAINT)
-        .cuboid([-4., -4., 16.], [4., 4., 18.], FRAME);
-    for x in [-3.6, 3.6] {
-        for y in [-3.6, 3.6] {
-            m = m
-                .cylinder([x, y, 3.], 2, 3.2, 10., HOT)
-                .cylinder([x, y, 7.], 2, 3.4, 2., COPPER);
-        }
     }
     m
 }

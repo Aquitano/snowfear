@@ -4,6 +4,7 @@
 use bevy::{prelude::*, sprite::Anchor};
 
 pub mod album;
+pub mod breakables;
 pub mod flocks;
 pub mod freight;
 pub mod guides;
