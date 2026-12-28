@@ -7,6 +7,7 @@ pub mod arenas;
 pub mod city;
 pub mod districts;
 pub mod fronts;
+pub mod glaze;
 mod grain;
 pub use grain::Grain;
 pub mod ice;

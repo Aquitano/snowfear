@@ -154,11 +154,15 @@ fn warning_sign(delta: Vec2, grit: f32) -> Option<u32> {
     })
 }
 
+pub fn in_hall(cell: IVec2) -> bool {
+    HALL.contains(cell)
+}
+
 pub fn floor(at: Vec2, level: f32, grit: f32) -> u32 {
     let cell = (at / 16.).as_ivec2();
     let edge = |period: f32| at.rem_euclid(Vec2::splat(period)).min_element();
     let seam = edge(16.) < 1.;
-    if HALL.contains(cell) {
+    if in_hall(cell) {
         let radial = at - VESSEL * 16.;
         let r = radial.length();
         if let Some(sign) = warning_sign(radial - Vec2::new(-72., 114.), grit)

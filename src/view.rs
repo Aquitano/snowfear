@@ -231,6 +231,7 @@ struct Lighting {
     lights: [Light; MAX_LAMPS],
     figures: [Figure; MAX_FIGURES],
     warnings: warnings::Floor,
+    glaze: crate::stops::glaze::Glaze,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -742,6 +743,7 @@ fn shine(
     };
     let lighting = &mut material.lighting;
     lighting.warnings.gather(&ground, signals);
+    lighting.glaze.bring_along(ground.stop, motion.stop_offset);
     let Sky {
         fill, beam, from, ..
     } = mood.sky;

@@ -162,6 +162,11 @@ pub fn look_up(stop: Stop, at: Vec2) -> Vec2 {
     crate::iso::unproject(Vec2::new((delta.x - delta.y) * 4., above) * near, 0.)
 }
 
+/// Sample the paving at the centre of a tile before the snow settles.
+pub(super) fn paved(stop: Stop, from_square: Vec2) -> bool {
+    paving::forecourt(stop, from_square * 16., 0.5, 0.).is_some()
+}
+
 /// A band on the service line is visible in the snow. At the square the
 /// same colour picks out the equipment and the edge of its working floor.
 pub(super) fn surface(

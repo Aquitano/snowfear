@@ -32,6 +32,12 @@ struct Warnings {
     walls: array<vec4<f32>, 96>,
 }
 
+// Two bits per tile. The same floor slides past both cameras.
+struct Glaze {
+    corner: vec4<f32>,
+    rows: array<vec4<u32>, 42>,
+}
+
 struct Lighting {
     // Light from the open sky, and what is left of it under a roof. Behind them how far the colours are
     // gone because one lies there, and how much warmth still runs through the picture after that.
@@ -65,6 +71,7 @@ struct Lighting {
     lights: array<Light, 24>,
     figures: array<Figure, 12>,
     warnings: Warnings,
+    glaze: Glaze,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> lighting: Lighting;
@@ -301,6 +308,65 @@ struct Shine {
     light: vec3<f32>,
     brightest: vec3<f32>,
     towards: vec3<f32>,
+    glint: vec3<f32>,
+}
+
+// Distance across a reflected ray, the rise and strength of the reflected
+// light. The cuts in the highlight are fixed to the material, so they go
+// past the viewer with the paving even while the train is moving.
+struct Surface {
+    towards: vec2<f32>,
+    slope: vec2<f32>,
+    split: f32,
+    power: f32,
+}
+
+fn finish_at(place: vec3<f32>, floor_pixel: bool) -> Surface {
+    var surface = Surface(vec2<f32>(0.0), vec2<f32>(0.0), 0.0, 0.0);
+    if !floor_pixel || place.z >= FLOOR || lighting.glaze.corner.z == 0.0 {
+        return surface;
+    }
+    let p = place.xy - lighting.glaze.corner.xy;
+    let at = vec2<i32>(floor(p / 16.0));
+    if any(at < vec2<i32>(0)) || at.x >= 64 || at.y >= 42 {
+        return surface;
+    }
+    let word = lighting.glaze.rows[at.y][at.x / 16];
+    let kind = (word >> (2u * (u32(at.x) & 15u))) & 3u;
+    if kind == 0u {
+        return surface;
+    }
+    let eye = select(vec3<f32>(1.0), lighting.eye.xyz - place, lighting.eye.w > 0.0);
+    let far = max(length(eye.xy), 0.001);
+    surface.towards = eye.xy / far;
+    surface.slope = normalize(vec2<f32>(far, max(eye.z, 0.0)));
+    let grain = vec2<f32>(p.x - p.y, (p.x + p.y) * 0.5);
+    let cut = hash(floor(grain / vec2<f32>(8.0, 1.0)));
+    let shard = hash(floor(p * 0.5));
+    let wet = kind == 3u;
+    let ice_sheet = kind == 2u;
+    let level = select(select(0.13, 0.25, ice_sheet), 0.42, wet);
+    surface.split = (cut - 0.5) * select(7.5, 3.2, wet);
+    surface.power = level * (0.32 + cut + shard * 0.31);
+    if cut < select(0.37, 0.22, wet) {
+        surface.power *= 0.1;
+    }
+    return surface;
+}
+
+// Look toward the image of the lamp under the ground. A rough surface
+// stretches the image along the ray while a wet one holds a sharp core.
+fn reflected(surface: Surface, to_lamp: vec3<f32>) -> f32 {
+    let way = surface.towards;
+    let along = -dot(to_lamp.xy, way);
+    let across = dot(to_lamp.xy, vec2<f32>(way.y, -way.x)) + surface.split;
+    let shift = dot(vec2<f32>(to_lamp.z, -along), surface.slope);
+    let width = min(9.0, 2.4 + to_lamp.z * 0.058);
+    let height = 11.0 + min(to_lamp.z * 0.61, 58.0);
+    let left = vec2<f32>(across, shift) / vec2<f32>(width, height);
+    let gloss = max(0.0, 1.0 - dot(left, left));
+    let streak = max(0.0, 1.0 - abs(left.x * 2.0)) * max(0.0, 1.0 - abs(left.y * 0.72));
+    return (gloss * gloss + streak) * surface.power;
 }
 
 // `start` is where the ways to the lamps begin, a little off the place itself.
@@ -316,8 +382,9 @@ fn cone_light(cone: vec4<f32>, to_light: vec3<f32>) -> f32 {
     return 1.0 - smoothstep(0.57, 1.0, edge);
 }
 
-fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<i32>, is_indoors: bool) -> Shine {
-    var found = Shine(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0));
+fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<i32>, is_indoors: bool, floor_pixel: bool) -> Shine {
+    var found = Shine(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0));
+    let surface = finish_at(place, floor_pixel);
     // Walls keep light in or out. What falls through the windows is a light of its own.
     let count = i32(select(lighting.shown_count.x, lighting.shown_count.y, is_indoors));
     for (var nth = 0; nth < count; nth++) {
@@ -371,6 +438,10 @@ fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<
         }
         let shine = source.color.rgb * power * open;
         found.light += shine;
+        // A wall that blocks the lamp also blocks its reflection.
+        if surface.power > 0.0 && open > 0.0 && to_light.z > 3.0 {
+            found.glint += shine * reflected(surface, source.place.xyz - place);
+        }
         if shine.g > found.brightest.g {
             found.brightest = shine;
             found.towards = to_light;
@@ -641,7 +712,7 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
             air += source.color.rgb * source.halo.y * glare * glare * glare * (1.0 - smoothstep(-5.0, 5.0, closer));
         }
     }
-    let shine = shine_on(place, start, vec3<f32>(0.0), column, is_indoors);
+    let shine = shine_on(place, start, vec3<f32>(0.0), column, is_indoors, on_floor && !is_person);
     light += shine.light;
     if is_person {
         let dark = 1.0 - min(max(light.r, max(light.g, light.b)), 1.0);
@@ -658,7 +729,7 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     // A little grain keeps wide pools of light from banding.
     let grain = hash(pixel + floor(lighting.count.y * 12.0)) - 0.5;
     let day = lighting.above.w;
-    var color = scene.rgb * light * contact * (1.0 + grain * 0.07);
+    var color = (scene.rgb * light * (1.0 + grain * 0.07) + shine.glint) * contact;
     if !is_indoors && !is_person {
         if on_floor && place.z < FLOOR {
             color = mix(color, light * vec3<f32>(0.86, 0.93, 1.0), drifting_snow(place.xy) * 0.4);
@@ -1193,6 +1264,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 light *= open_sky(start, pixel);
             }
         }
+        var glint = vec3<f32>(0.0);
         if haze < 1.0 && here.kind != GLOWS {
             if any(lighting.beam.rgb > vec3<f32>(0.004)) {
                 let turned = turned_to(normal, lighting.beam_from.xyz);
@@ -1200,7 +1272,8 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                     light += lighting.beam.rgb * mix(MOON, SUN, lighting.above.w) * turned * beam_on(place, start, column, is_indoors);
                 }
             }
-            let shine = shine_on(place, start, normal, column, is_indoors);
+            let shine = shine_on(place, start, normal, column, is_indoors, on_floor && here.kind == THING);
+            glint = shine.glint * (1.0 - smoothstep(180.0, 420.0, here.far));
             light += shine.light;
             if is_indoors {
                 light += light_of_the_room(place, normal);
@@ -1234,7 +1307,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 }
             }
         }
-        color = here.paint * light * contact;
+        color = (here.paint * light + glint) * contact;
         if here.kind == GLOWS {
             color = here.paint;
             // Plans and signs are painted that bright, and no lamps.
