@@ -598,7 +598,7 @@ fn look_at_the_table(game: &mut Game) {
     game.go_on(3.0);
 }
 
-const SCENES: [(&str, Play); 21] = [
+const SCENES: [(&str, Play); 22] = [
     ("boss", boss_falls),
     ("death", || {
         let mut game = Game::whole_and_late(1);
@@ -631,6 +631,19 @@ const SCENES: [(&str, Play); 21] = [
         assert!(game.run().carries_the_core());
         note("rail warning and first vent");
         game.go_on(6.);
+    }),
+    ("bridge", || {
+        let mut game = Game::whole_and_late(1);
+        game.drive_to(Stop::Station, 32.0);
+        let is_at = |game: &Game, y: f32| {
+            let bridge = game.0.world().resource::<Motion>().bridge;
+            bridge.is_some_and(|bridge| bridge.y > y)
+        };
+        game.go_on_until(60.0, |game| is_at(game, 0.0));
+        watch();
+        note("over it, and then it falls");
+        game.go_on_until(60.0, |game| is_at(game, 64.0));
+        game.go_on(4.0);
     }),
     ("lux", || {
         let mut game = Game::whole();

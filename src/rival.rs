@@ -185,6 +185,11 @@ impl Rival {
         }
     }
 
+    /// No other line leads to where the train goes now.
+    pub fn stays_away(&mut self) {
+        self.gap = None;
+    }
+
     /// Has been seen before and stays away for a while.
     pub fn resting(mut self) -> Self {
         self.rests = 2;

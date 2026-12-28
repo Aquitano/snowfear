@@ -7,6 +7,7 @@ mod blood;
 mod bodies;
 mod body;
 mod bosses;
+mod bridge;
 mod brink;
 mod choices;
 mod cold;
@@ -615,6 +616,8 @@ fn lay_out_steps(app: &mut App) {
                     .chain(),
                 (journey::set_mood, frost::creep, brink::drain_the_picture).chain(),
                 (
+                    bridge::cross,
+                    bridge::show,
                     scenery::pass_by,
                     scenery::wayside::show,
                     scenery::pass_tunnel,

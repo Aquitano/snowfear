@@ -1,6 +1,7 @@
 pub mod arsenal;
 pub mod bodies;
 mod boiler;
+pub mod bridge;
 mod cars;
 mod city;
 pub mod creatures;
@@ -167,6 +168,10 @@ pub enum Look {
     Bus,
     LitWindow,
     Digit(u8),
+    /// One piece of the bridge on the way to the plant, its side, and what it leads over.
+    BridgeDeck,
+    BridgeGirder,
+    Gorge,
     CoolingTower,
     Chimney,
     BoilerHouse,
@@ -587,7 +592,8 @@ impl Art {
             .chain((0..8).map(Look::Slash))
             .chain(Planned::all().map(Look::Plan))
             .chain(Stop::ALL.map(Look::StopGround))
-            .chain(crate::station::ROOF.map(Look::RoofPiece));
+            .chain(crate::station::ROOF.map(Look::RoofPiece))
+            .chain([Look::Gorge]);
         let blank = Picture {
             image: Handle::default(),
             origin: Vec2::ZERO,
@@ -1006,6 +1012,8 @@ fn all_upgrades() -> impl Iterator<Item = (Look, Model)> {
     let guards = [[1, 1], [1, 2], [2, 1], [2, 2]].map(|size| guard(size, false));
     wheels.chain(bars).chain(guards).chain([
         guard([2, 1], true),
+        (Look::BridgeDeck, bridge::deck()),
+        (Look::BridgeGirder, bridge::girder()),
         (Look::Plates, upgrades::plate()),
         (Look::HullBars, upgrades::hull_bars()),
         (Look::HullPlates, upgrades::hull_plates()),
@@ -1240,7 +1248,8 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         .chain(Stop::ALL.map(Look::StopGround))
         .chain((0..3).map(Look::IceCrack))
         .chain((0..FISSURES).map(Look::Fissure))
-        .chain(crate::station::ROOF.map(Look::RoofPiece));
+        .chain(crate::station::ROOF.map(Look::RoofPiece))
+        .chain([Look::Gorge]);
     {
         let field = stops::Grain::new();
         for look in flat {
@@ -1356,6 +1365,7 @@ fn paint_flat(seen: Seen, look: Look) -> Option<(Image, Vec2)> {
         Look::Platform => stops::paint_platform(seen),
         Look::StopGround(stop) => paint_ground(seen, stop),
         Look::RoofPiece(piece) => crate::station::paint_roof(seen, piece),
+        Look::Gorge => bridge::paint_gorge(seen),
         Look::IceCrack(stage) => spots::ice_crack(seen, stage),
         Look::IceHole => spots::ice_hole(seen),
         Look::Fissure(kind) => ice::fissure(seen, kind),

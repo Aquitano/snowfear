@@ -1651,6 +1651,9 @@ impl Run {
         };
         let is_armed = self.people().any(|it| !it.guns.is_empty());
         self.rival.set_off(self.trips, is_armed);
+        if to == Stop::Station {
+            self.rival.stays_away();
+        }
         self.for_each(|run| run.me.got_up = false);
     }
 

@@ -786,6 +786,7 @@ pub fn pass_by(
         motion
             .tunnel
             .is_some_and(|mouth| (mouth - TUNNEL_LENGTH - 6.0..mouth + 3.0).contains(&y))
+            || motion.bridge.is_some_and(|bridge| bridge.is_at(y))
     };
     let plot = plots.single().ok();
     let preview = country.preview.take();

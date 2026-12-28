@@ -4,6 +4,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::Art,
+    bridge::Bridge,
     controls::{Button, Controls},
     dread::{Dread, Face},
     effects::{Banner, Effects, Say},
@@ -84,6 +85,8 @@ pub struct Motion {
     pub storm: f32,
     /// Where the mouth of the tunnel is through which this ride goes.
     pub tunnel: Option<f32>,
+    /// The bridge on the way to the plant.
+    pub bridge: Option<Bridge>,
     /// The player has had the middle of it.
     is_past_the_middle: bool,
     /// How dark the tunnel makes it where the player is, 0 to 1.
@@ -464,7 +467,9 @@ fn step_leg(
     let after = left - passes;
     run.hour += hours_to(to, run.hour) * passes / LEG_SECONDS;
     let is_the_place = left > TUNNEL && after <= TUNNEL;
-    if is_the_place && !run.rival.is_hunting() {
+    if is_the_place && to == Stop::Station {
+        motion.bridge = Some(Bridge::ahead(TUNNEL_FROM));
+    } else if is_the_place && !run.rival.is_hunting() {
         let is_the_first = run.tunnels == 0 && run.trips > 0;
         // Nothing shortens the last ride.
         let is_short = to != Stop::Station && motion.tunnel.is_none();
