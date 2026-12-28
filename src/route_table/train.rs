@@ -7,9 +7,8 @@ use super::tracks::{LINE, Leg, Node, far};
 
 /// From the front of the engine to the end of the last coach.
 const LONG: f32 = 46.0;
-/// Pixels it goes in a second, and the least and the most time that a ride takes.
-const PACE: f32 = 330.0;
-const TAKES: [f32; 2] = [1.1, 2.2];
+/// How much faster it gets in each second, in pixels. It is heavy.
+const PULLS: f32 = 13.0;
 
 /// Places on the table, each with how far it is from the first one.
 type Path = Vec<(Vec2, f32)>;
@@ -198,9 +197,7 @@ impl Train {
             return;
         };
         *seconds += dt;
-        let takes = (*whole / PACE).clamp(TAKES[0], TAKES[1]);
-        let share = (*seconds / takes).min(1.0);
-        let gone = share * share * (3.0 - 2.0 * share) * *whole;
+        let gone = (PULLS / 2.0 * *seconds * *seconds).min(*whole);
         self.speed = (gone - *before) / dt.max(0.001);
         *before = gone;
         let mut left = gone;
@@ -213,7 +210,7 @@ impl Train {
             }
             left -= long;
         }
-        if share >= 1.0 {
+        if gone >= *whole {
             self.ride = None;
             self.ahead.clear();
         }
