@@ -66,6 +66,7 @@ pub use ice::{FISSURES, Frozen};
 use icons::Icon;
 use models::*;
 use palette::*;
+pub use pit::mine::{self, Mine};
 use raster::{Model, Ramp, Seen, blend, clouds, ground, mix, noise, tone};
 pub use spots::PLANTS;
 pub use tunnel::{HALF as TUNNEL_HALF, PIECE as TUNNEL_PIECE};
@@ -234,6 +235,8 @@ pub enum Look {
     FireBasket,
     BurningBasket(u8),
     MineCart,
+    /// The cart that runs, and what is around its rails.
+    Mine(Mine),
     MinePoints {
         to_drill: bool,
     },
@@ -933,6 +936,7 @@ fn all_models() -> Vec<(Look, Model)> {
     models
         .extend((0..STREET_HOUSES).map(|kind| (Look::StreetHouse(kind), city::street_house(kind))));
     models.extend(Frozen::ALL.map(|piece| (Look::Frozen(piece), piece.model())));
+    models.extend(Mine::all().map(|piece| (Look::Mine(piece), piece.model())));
     models.extend((0..8).map(|i| (Look::Bootprint(i), wilds::bootprint(i))));
     models.extend((0..TREES).map(|seed| (Look::Tree(seed), wilds::tree(seed))));
     for paint in 0..3 {

@@ -573,6 +573,7 @@ fn lay_out_steps(app: &mut App) {
                     station::service::show,
                     stops::arenas::show,
                     stops::fronts::show,
+                    pit::show::show,
                     expedition::workshop::lights,
                     expedition::indicators,
                     expedition::kit::show,
