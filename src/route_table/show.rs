@@ -36,8 +36,12 @@ const PAINTS_FOR: [f32; 2] = [0.002, 0.012];
 /// Seconds until the picture is there, and until it is gone after a ride.
 const COMES_IN: f32 = 0.22;
 const GOES_OUT: f32 = 0.28;
-/// How long the train stands at the chosen place before the picture goes.
-const LINGERS: f32 = 0.25;
+/// One only sees the train pull out. The way itself is the ride outside, and no train crosses a country in
+/// some seconds.
+const PULLS_OUT: f32 = 2.4;
+/// How fast the picture goes back to the train, in pixels a second, and from how near it counts as there.
+const GLIDES: f32 = 560.0;
+const IN_SIGHT: f32 = 70.0;
 /// How high the lamp hangs, and how much higher from afar, where it would only be in the way.
 const LAMP_UP: [f32; 2] = [140.0, 130.0];
 /// The picture may show so much beside the table.
@@ -167,9 +171,12 @@ struct Shown {
     steps: f32,
     train: Train,
     been: Vec<usize>,
-    /// Seconds since the train has set off, and since it has got there.
+    /// Seconds since the train has pulled out.
     leaving: Option<f32>,
-    there_for: f32,
+    /// Seconds since the way was taken.
+    waited: f32,
+    /// Whether the picture has come back to the train.
+    is_in_sight: bool,
     /// How far the land behind the windows has gone by.
     gone: f32,
 }
@@ -433,7 +440,8 @@ impl Shown {
             ),
             been,
             leaving: None,
-            there_for: 0.0,
+            waited: 0.0,
+            is_in_sight: false,
             gone: 0.0,
         }
     }
@@ -441,10 +449,12 @@ impl Shown {
     /// Everything that moves by itself.
     fn go_on(&mut self, dt: f32, canvas: Vec2, strip: f32) {
         self.seconds += dt;
-        self.train.go_on(dt);
+        if self.leaving.is_none() || self.is_in_sight {
+            self.train.go_on(dt);
+        }
         let towards = |pace: f32| 1.0 - (-dt * pace).exp();
         let aim = match self.leaving {
-            Some(_) => light_on(self.chosen).lerp(self.train.cars()[0].0, 0.65),
+            Some(_) => self.train.cars()[0].0,
             None => light_on(self.chosen),
         };
         let is_boss = tint_of(self.chosen) == Tint::Red && self.leaving.is_none();
@@ -473,13 +483,18 @@ impl Shown {
         self.back += (wanted - self.back).clamp(-step, step);
         let middle = match self.leaving {
             Some(_) => {
-                let half = canvas.x / 2.0 - 70.0;
-                let place = at(self.chosen).x as f32;
-                self.train.cars()[0].0.x.clamp(place - half, place + half)
+                // The train, and some of the way that lies ahead of it.
+                let (train, ahead) = (self.train.cars()[0].0.x, canvas.x / 5.0);
+                train + (at(self.chosen).x as f32 - train).clamp(-ahead, ahead)
             }
             None => framed(self.here, &self.offered, self.chosen, canvas.x),
         };
-        self.middle += (middle - self.middle) * towards(4.5);
+        let glide = (middle - self.middle) * towards(4.5);
+        self.middle += match self.leaving {
+            Some(_) => glide.clamp(-GLIDES * dt, GLIDES * dt),
+            None => glide,
+        };
+        self.is_in_sight = (self.middle - middle).abs() < IN_SIGHT;
         if (self.middle - middle).abs() < 0.5 {
             self.middle = middle;
         }
@@ -609,16 +624,17 @@ pub fn roll_on(
     }
     let mut is_leaving = false;
     if let Some(seconds) = &mut shown.leaving {
-        *seconds += dt;
+        // It waits until one sees it.
+        if shown.is_in_sight {
+            *seconds += dt;
+        }
+        shown.waited += dt;
         let pressed =
             keys.get_just_pressed().next().is_some() || buttons.get_just_pressed().next().is_some();
-        if pressed && *seconds > KEYS_REST {
-            shown.there_for = shown.there_for.max(LINGERS);
+        if pressed && shown.waited > KEYS_REST {
+            *seconds = seconds.max(PULLS_OUT);
         }
-        if !shown.train.is_riding() || shown.there_for > 0.0 {
-            shown.there_for += dt;
-        }
-        is_leaving = shown.there_for > LINGERS;
+        is_leaving = *seconds >= PULLS_OUT;
         if has_other_page || is_leaving && shown.light <= 0.0 {
             table.shown = None;
             return;
