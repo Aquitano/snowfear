@@ -15,10 +15,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: lint, run: "cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings" }
-          - { name: test, run: "cargo test --locked" }
+          - { name: lint, runner: ubuntu-latest, run: "cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings" }
+          # Four whole cores and not four halves, so the tests take less than half of the time.
+          - { name: test, runner: ubuntu-24.04-arm, run: "cargo test --locked" }
     name: ${{ matrix.name }}
-    runs-on: ubuntu-latest
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
