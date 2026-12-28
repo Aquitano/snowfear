@@ -631,7 +631,11 @@ pub fn pose_player(
             Side::Snow => step_height(pos.tile.x),
         };
     }
-    let behind_roof = side == Side::Snow && station::behind_roof(&run, pos.tile);
+    let behind_roof = match side {
+        Side::Snow => station::behind_roof(&run, pos.tile),
+        Side::Train => player.leap.is_none() && run.rival.hides(pos.tile),
+        Side::Deck => false,
+    };
     layer.set_if_neq(match player.leap {
         Some(_) => Layer::NearSide,
         None if behind_roof => Layer::Silhouette,

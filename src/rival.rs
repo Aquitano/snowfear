@@ -140,6 +140,22 @@ impl Rival {
         self.phase.map(|_| Vec2::X * DECK_X + self.offset)
     }
 
+    /// Seen from the high camera, the approaching cab can briefly hide
+    /// a crew member. Only show the silhouette while the line from their
+    /// knees to the camera actually crosses the cab or the pressure drum.
+    pub fn hides(&self, tile: Vec2) -> bool {
+        let Some(engine) = self.place() else {
+            return false;
+        };
+        let from = ((tile - engine) * crate::iso::HALF_TILE.x).extend(FLOOR + 8.);
+        // In model space the sight line rises a pixel for each pixel
+        // travelled along both horizontal axes.
+        let crosses =
+            |min: Vec3, max: Vec3| (min - from).max_element().max(0.) < (max - from).min_element();
+        crosses(Vec3::new(-4., -84., 31.), Vec3::new(68., -10., 100.))
+            || crosses(Vec3::new(0., -195., 22.), Vec3::new(64., -84., 82.))
+    }
+
     pub fn is_hunting(&self) -> bool {
         self.gap.is_some() || self.is_called || self.phase.is_some()
     }
@@ -1113,6 +1129,21 @@ pub fn leap_from(run: &Run, aboard: bool, at: Vec2) -> Option<Vec2> {
 mod tests {
     use super::*;
     use crate::{fire::Notch, train::DOOR_Y};
+
+    #[test]
+    fn a_passing_cab_briefly_covers_the_first_carriage() {
+        let mut rival = Rival::new(Legacy::default());
+        let window = Vec2::new(3.2, 1.9);
+        assert!(!rival.hides(window));
+        rival.phase = Some(Phase::Coming(0.7));
+        rival.offset = Vec2::new(0., 7.);
+        assert!(rival.hides(window));
+        assert!(!rival.hides(Vec2::new(0.5, 1.9)));
+        assert!(!rival.hides(window + Vec2::Y * CAR_PITCH));
+        rival.offset = Vec2::ZERO;
+        rival.phase = Some(Phase::Beside(20.));
+        assert!(!rival.hides(window));
+    }
 
     #[test]
     fn it_comes_now_and_then_and_never_at_first() {
