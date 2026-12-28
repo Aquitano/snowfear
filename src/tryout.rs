@@ -258,12 +258,15 @@ fn vantage(stop: Stop, ground: &Ground) -> Option<Vec2> {
     let branch = boss_kind(stop).is_some();
     let target = districts::point(stop, if branch { b'@' } else { b'!' })?;
     let offsets = if branch {
-        [
-            Vec2::new(3., 3.),
-            Vec2::new(2., 2.),
-            Vec2::X * 4.,
-            Vec2::NEG_X * 4.,
-        ]
+        // Leave the boss clear of the player's silhouette. Look along the
+        // ice from the port bow so the mast clears the top of the frame.
+        let first = match stop {
+            Stop::Breakwater => Vec2::new(-4., 0.),
+            Stop::Sawmill => Vec2::new(1., 4.),
+            Stop::Flooded => Vec2::X * 4.,
+            _ => Vec2::new(2., 4.),
+        };
+        [first, Vec2::new(2., 2.), Vec2::X * 4., Vec2::NEG_X * 4.]
     } else {
         [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
     };

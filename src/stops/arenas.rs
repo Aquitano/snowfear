@@ -46,17 +46,22 @@ fn fitting(kind: BossKind) -> (Vec2, f32, Vec3) {
     )
 }
 
+/// In the isometric view the shutters stand clear of the masonry so their
+/// faces are visible from above. The eye-level model insets them in the wall.
+pub const FURNACE_FACE: f32 = 14.;
+pub const SLUICE_FACE: f32 = 22.;
+
 impl Moving {
     // Measured in the same pixels as the rigging models.
     fn local(&self, kind: BossKind) -> Vec3 {
         use BossKind::*;
         let swing = self.phase.sin();
         match kind {
-            Foundry => Vec3::new(0., 14., 9. + 10. * (1. + swing)),
+            Foundry => Vec3::new(0., FURNACE_FACE, 9. + 10. * (1. + swing)),
             Sawmill => Vec3::new(-83. + 41. * swing, 0., 71.),
             Observatory => Vec3::new(0., 0., 92. + 3. * swing),
             Breakwater => Vec3::new(45., 43., 39. + 6. * swing),
-            Flooded => Vec3::new(0., 22., 44. - self.gate * 41.),
+            Flooded => Vec3::new(0., SLUICE_FACE, 44. - self.gate * 41.),
             Skyline => Vec3::new(104., 20., 58. + 50. * (swing * 1.25).clamp(-1., 1.)),
             Crevasse => {
                 let x = 53. * swing;
@@ -148,9 +153,13 @@ pub(super) fn install(commands: &mut Commands, art: &Art, stop: Stop, kind: Boss
             Soft,
             Visibility::default(),
             Pos::at(at.tile + Vec2::new(x, y) / 16., z),
-            Glow::new(colour.lerp(Vec3::ONE, 0.12), 150., 0.83)
-                .flickers(0.04)
-                .halo(25., 0.28, 0.),
+            Glow::new(
+                colour.lerp(Vec3::ONE, 0.12),
+                150.,
+                if kind == Flooded { 0.54 } else { 0.83 },
+            )
+            .flickers(0.04)
+            .halo(25., 0.28, 0.),
         ));
     }
 }
@@ -192,7 +201,10 @@ pub fn show(
     match kind {
         BossKind::Foundry => power *= 1. + 0.44 * rig.phase.sin(),
         BossKind::Sawmill | BossKind::Crevasse => power *= 1.3,
-        BossKind::Flooded => colour = colour.lerp(Vec3::new(1., 0.6, 0.12), rig.gate),
+        BossKind::Flooded => {
+            colour = colour.lerp(Vec3::new(1., 0.6, 0.12), rig.gate);
+            power *= 0.63;
+        }
         BossKind::Vault => {
             let broken = 1. - tanks.iter().count().min(4) as f32 * 0.25;
             colour = colour.lerp(Vec3::new(1., 0.24, 0.15), broken);

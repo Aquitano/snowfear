@@ -2305,6 +2305,9 @@ impl Stranger {
             Act::Wind => Fire(72.0, 2.2, 18.0),
             Act::Attack | Act::Rush | Act::Leap if is_big => Fire(90.0, 1.2, 26.0),
             Act::Attack | Act::Rush | Act::Leap => Fire(64.0, 1.0, 18.0),
+            // The afterglow of a branch's machinery picks out its keeper,
+            // even in the dark. One lamp. A warning still takes precedence.
+            _ if self.is_boss() => Fire(80., 1.12, self.chest() + 14.),
             _ if is_big => Fire(56.0, 0.7, 26.0),
             _ if self.breed == Breed::Driver => Fire(44.0, 0.6, 34.0),
             _ => Fire(0.0, 0.0, 0.0),
@@ -2347,6 +2350,22 @@ pub fn give_signs(
     }
     for (entity, other, pos, layer, mut glow) in &mut strangers {
         let Fire(radius, power, lift) = other.fire();
+        if other.is_boss() {
+            glow.color = match other.breed {
+                Breed::Specimen => BROTH,
+                _ if other.flinch > 0.
+                    || matches!(other.act, Act::Wind | Act::Attack | Act::Rush | Act::Leap) =>
+                {
+                    EMBERS
+                }
+                Breed::Sawyer => Vec3::new(1., 0.61, 0.18),
+                Breed::Stargazer => Vec3::new(0.25, 0.56, 1.),
+                Breed::Icebound | Breed::Maw => COLD,
+                Breed::Drowned => Vec3::new(0.27, 0.86, 0.84),
+                Breed::Tenant => Vec3::new(1., 0.16, 0.37),
+                _ => EMBERS,
+            };
+        }
         if other.breed == Breed::Custodian {
             glow.color = if other.act == Act::Reel { COLD } else { EMBERS };
         }
@@ -2357,7 +2376,7 @@ pub fn give_signs(
                 Vec3::new(1., 0.24, 0.12)
             };
         }
-        if (glow.radius, glow.power) != (radius, power) {
+        if (glow.radius, glow.power, glow.lift) != (radius, power, lift) {
             glow.radius = radius;
             glow.power = power;
             glow.lift = lift;
