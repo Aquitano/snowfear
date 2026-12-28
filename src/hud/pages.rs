@@ -232,9 +232,13 @@ pub fn fill_pages(
         let words = match *line {
             Line::Title => kind.title().into(),
             Line::Note => {
-                let is_urgent = kind.is_urgent(&run);
+                let is_asking = menu.asked_at.is_some();
+                let is_urgent = is_asking || kind.is_urgent(&run);
                 color.set_if_neq(TextColor(if is_urgent { REFUSED } else { DIM }));
-                kind.note(&run)
+                match is_asking {
+                    true => "There is no way back from here. Sure?".into(),
+                    false => kind.note(&run),
+                }
             }
             Line::Heading(column) => headings[column].into(),
             Line::Hint => rows

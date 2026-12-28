@@ -116,6 +116,8 @@ impl Run {
         let place = match self.journey {
             Journey::Docked(Stop::Glasshouse) if daylight(self.hour) > 0.0 => 1.5,
             Journey::Docked(Stop::Pit) => 1.5,
+            // The train cannot leave them behind there.
+            Journey::Docked(Stop::Station) => 2.0,
             _ => 1.0,
         };
         let is_lit = self.has_built(Kind::Searchlight);
@@ -287,6 +289,7 @@ pub fn come(
             if is_first {
                 let way_out = match is_dead_on_the_line {
                     true => "They do not stop until the train rolls.",
+                    false if run.is_shut_in() => "They do not stop, and there is no way back.",
                     false => "They do not stop. The lever drives off at once.",
                 };
                 banner.warn("Hands at the windows", way_out);

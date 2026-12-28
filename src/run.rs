@@ -541,6 +541,7 @@ pub struct Run {
     pub weather: f32,
     /// What has happened at the place that is on no map.
     pub station: Station,
+    pub hints: crate::hints::Hints,
     /// State of the second district at the current stop, shared by the crew.
     pub expedition: crate::expedition::Expedition,
     /// Field tools travel with the crew for this run.
@@ -618,6 +619,7 @@ impl Run {
             visitors: Visitors::default(),
             weather: 0.0,
             station: Station::default(),
+            hints: default(),
             expedition: default(),
             kit: default(),
             is_resting: false,

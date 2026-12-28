@@ -326,6 +326,17 @@ impl Station {
         }
     }
 
+    #[cfg(test)]
+    pub fn let_the_wheel_be_found(&mut self) {
+        self.has_wheel = true;
+    }
+
+    /// Rises with everything that brings the crew nearer to the core.
+    pub fn progress(&self) -> usize {
+        let doors = self.doors.iter().filter(|door| door.is_known).count();
+        usize::from(self.has_wheel) + usize::from(self.coal) + doors + self.cooling()
+    }
+
     /// What to look for next on the survey. A dropped case follows its carrier.
     pub fn objective(&self) -> Option<Works> {
         match self.power {
@@ -492,6 +503,11 @@ impl Run {
         Some((target + Vec2::Y * distance, target))
     }
 
+    /// Whoever has come this far cannot leave again. Only the fall of the guardian ends it.
+    pub fn is_shut_in(&self) -> bool {
+        self.journey == Journey::Docked(Stop::Station)
+    }
+
     pub fn is_at_the_core(&self) -> bool {
         self.station.core == Core::InThePit
     }
@@ -536,16 +552,20 @@ pub fn prompt(works: Works, run: &Run) -> Prompt {
                 _ => Prompt::press(key, "Open the door"),
             }
         }
-        Works::Engine => match run.coal_in_the_bag() {
-            0 => Prompt::refused(key, "It is cold. No coal in your bag"),
-            coal => Prompt::hold(
-                key,
-                format!(
-                    "Turbine {}/{TAKES_COAL} coal ({coal} in bag)",
-                    run.station.coal
+        Works::Engine => {
+            let has = run.station.coal;
+            match (run.coal_in_the_bag(), run.holds(Loot::Coal)) {
+                (0, 0) => Prompt::refused(key, "It is cold. No coal in your bag or on the train"),
+                (0, coal) => Prompt::hold(
+                    key,
+                    format!("Turbine {has}/{TAKES_COAL} coal ({coal} on the train)"),
                 ),
-            ),
-        },
+                (coal, _) => Prompt::hold(
+                    key,
+                    format!("Turbine {has}/{TAKES_COAL} coal ({coal} in bag)"),
+                ),
+            }
+        }
         Works::Pump(_) if run.station.power == Power::Off => {
             Prompt::refused(key, "Feed the turbine first")
         }
@@ -998,9 +1018,10 @@ pub fn work(
             spray(&mut commands, &art, at, Layer::NearSide, dust, 8);
         }
         Works::Engine => {
-            let coal = run.me.bag.iter().position(|loot| *loot == Loot::Coal);
-            let Some(index) = coal else { return };
-            run.me.bag.remove(index);
+            // The train cannot fetch any more, so what it still has in its stores will do.
+            if !run.use_up(Loot::Coal) {
+                return;
+            }
             run.station.coal += 1;
             let coal = run.station.coal;
             cues.write(By(Cue::Stoked, 0.9 + 0.08 * f32::from(coal)));

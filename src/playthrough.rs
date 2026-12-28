@@ -4194,6 +4194,9 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
     game.0.world_mut().resource_mut::<Menu>().open(page);
     game.0.world_mut().resource_mut::<Menu>().cursor = station;
     game.tap(KeyCode::Enter);
+    // It asks once more, because there is no way back.
+    game.wait(0.5);
+    game.tap(KeyCode::Enter);
     let mut run = game.run();
     run.rival = Rival::new(run.legacy).resting();
     run.intruder = None;
