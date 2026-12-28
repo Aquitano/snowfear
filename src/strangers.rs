@@ -2248,8 +2248,9 @@ pub fn pose_strangers(
             _ => Color::WHITE,
         };
         if other.is_under {
-            // Without a shadow either.
-            art.repaint(Look::Dot, Color::NONE, &mut sprite, &mut anchor);
+            // Without a shadow either. A black dot would leave its colour behind, see `relief::tag_dots`.
+            let gone = Color::WHITE.with_alpha(0.0);
+            art.repaint(Look::Dot, gone, &mut sprite, &mut anchor);
             continue;
         }
         if let Some(machine) = other.breed.machine() {
