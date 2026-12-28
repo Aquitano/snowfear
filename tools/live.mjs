@@ -8,11 +8,12 @@
 // gate stops the clock of the page, film:N:name:E then plays N frames of a 60th of a second each, takes
 // a picture of every Eth and tells how long the program worked on each, and ungate lets it run again.
 // profile starts to watch where its time goes, profiled:name writes that to OUT/name.cpuprofile.
+// It draws on the graphics card and stops when it cannot. `curl localhost:9301 -d card` says which one.
 // Chrome dies at once on a machine without fonts. A fonts.conf that names assets/fonts helps.
 import {spawn} from "node:child_process"; import {tmpdir} from "node:os"; import {mkdtempSync,rmSync} from "node:fs";
 const [html,port,w="1280",h="720"]=process.argv.slice(2); const S=process.env.OUT??tmpdir();
 const dir=mkdtempSync(S+"/chrome-");
-const p=spawn(process.env.CHROME,["--remote-debugging-port=0","--use-angle=swiftshader","--enable-unsafe-swiftshader","--ignore-gpu-blocklist","--mute-audio","--autoplay-policy=no-user-gesture-required",`--window-size=${w},${h}`,"--user-data-dir="+dir,"about:blank"]);
+const p=spawn(process.env.CHROME,["--remote-debugging-port=0","--headless=new","--use-angle="+({win32:"d3d11",darwin:"metal"}[process.platform]??"vulkan"),"--enable-gpu","--ignore-gpu-blocklist","--mute-audio","--autoplay-policy=no-user-gesture-required",`--window-size=${w},${h}`,"--user-data-dir="+dir,"about:blank"]);
 const ws=await new Promise((r,j)=>{let b="";p.stderr.on("data",d=>{b+=d;const m=b.match(/ws:\/\/127[^\s]+/);if(m)r(m[0])});setTimeout(()=>j(b),15000)});
 const t=(await (await fetch(`http://127.0.0.1:${new URL(ws).port}/json`)).json()).find(t=>t.type=="page");
 const s=new WebSocket(t.webSocketDebuggerUrl); await new Promise(r=>s.onopen=r);
@@ -52,7 +53,9 @@ const run=async a=>{const [op,x,y,z]=a.split(":");
  else if(op=="profiled"){const r=await c("Profiler.stop");await Bun.write(`${S}/${x}.cpuprofile`,JSON.stringify(r.profile))}
  else if(op=="ungate")await c("Runtime.evaluate",{expression:"G.off()"});
  else if(op=="fps"){const r=await c("Runtime.evaluate",{awaitPromise:true,returnByValue:true,expression:"new Promise(r=>{let n=0,t=performance.now();const f=()=>{n++;performance.now()-t>2000?r(n/2):requestAnimationFrame(f)};f()})"});return "fps "+r.result?.value}
+ else if(op=="card"){const r=await c("Runtime.evaluate",{returnByValue:true,expression:"(()=>{const g=document.createElement('canvas').getContext('webgl2');const i=g?.getExtension('WEBGL_debug_renderer_info');return i?g.getParameter(i.UNMASKED_RENDERER_WEBGL):'none'})()"});return "card "+r.result?.value}
  else if(op=="quit"){setTimeout(()=>{p.kill();setTimeout(()=>{rmSync(dir,{recursive:true,force:true});process.exit()},300)},50);return "bye"}
  else return "? "+a};
 Bun.serve({port:+port,hostname:"127.0.0.1",idleTimeout:255,async fetch(q){const out=[];for(const a of (await q.text()).trim().split(/\s+/)){const r=await run(a);if(r)out.push(r)}out.push(...logs);logs=[];return new Response(out.join("\n")+"\n")}});
+const card=await run("card");console.log(card);if(/swiftshader|llvmpipe|basic render|card none/i.test(card)){console.log("This draws on the processor.");p.kill();process.exit(1)}
 console.log("ready");
