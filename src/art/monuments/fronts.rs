@@ -81,7 +81,13 @@ fn panes(mut m: Model, [x, y, z]: [f32; 3], count: i32, height: f32, glass: Mate
 }
 
 // Cut letters, with the same strokes as the enamel platform signs.
-fn typeface(mut m: Model, name: &str, [x, y, z]: [f32; 3], pitch: f32, mat: Material) -> Model {
+pub(in crate::art) fn typeface(
+    mut m: Model,
+    name: &str,
+    [x, y, z]: [f32; 3],
+    pitch: f32,
+    mat: Material,
+) -> Model {
     let start = x - (name.len() * 4 - 1) as f32 * pitch * 0.5;
     for (i, c) in name.bytes().enumerate() {
         let bits = super::platforms::letter(c);

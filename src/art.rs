@@ -925,7 +925,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Vent, station::vent()),
     ]);
     models.extend(custodian::all());
-    models.extend(reactor::Unit::ALL.map(|unit| (Look::Plant(unit), unit.model())));
+    models.extend(reactor::Unit::all().map(|unit| (Look::Plant(unit), unit.model())));
     models.extend(crate::station::outer_walls().filter_map(wall_model));
     for is_on in [false, true] {
         models.push((

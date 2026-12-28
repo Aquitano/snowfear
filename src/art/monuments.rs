@@ -5,6 +5,7 @@
 mod air_mail;
 mod city;
 mod fronts;
+pub(super) use fronts::typeface;
 mod grove;
 mod ice;
 mod institute;

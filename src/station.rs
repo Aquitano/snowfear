@@ -39,6 +39,7 @@ const FROM_TRIP: u32 = 3;
 
 pub mod floor;
 mod machinery;
+pub mod service;
 pub use machinery::run_machines;
 mod site;
 
@@ -51,6 +52,12 @@ pub fn look_up(run: &Run, at: Vec2) -> Vec2 {
     if run.journey != Journey::Docked(Stop::Station) || !run.is_at_the_core() {
         return Vec2::ZERO;
     }
+    let from_gate = at - tile_of(Door::Gate.cell());
+    if from_gate.length() < 11. && at.y > tile_of(Door::Gate.cell()).y + 0.4 {
+        let near = ((11. - from_gate.length()) / 6.).clamp(0., 1.);
+        let away = ((from_gate.y - 0.4) / 2.).clamp(0., 1.);
+        return unproject(Vec2::Y * 44. * near * away, 0.);
+    }
     let delta = MAP_CORNER.as_vec2() + VESSEL - at;
     let near = ((14.0 - delta.length()) / 6.0).clamp(0.0, 1.0);
     let above = (74.0 - (delta.x + delta.y) * 2.8).clamp(0., 98.);
@@ -58,7 +65,7 @@ pub fn look_up(run: &Run, at: Vec2) -> Vec2 {
     unproject(Vec2::new(side, above) * near, 0.)
 }
 
-/// The two high bays need continuous upper walls and space above the travelling
+/// The high bays need continuous upper walls and space above the travelling
 /// crane in first person. Large roof sheets keep the mesh small even in the hall.
 pub fn ceiling() -> raster::Model {
     use crate::art::{
@@ -77,12 +84,16 @@ pub fn ceiling() -> raster::Model {
     for (x, y, w, h) in [
         (3, 5, 7, 6),
         (12, 2, 48, 1),
-        (12, 3, 23, 9),
+        (12, 3, 1, 9),
+        (13, 11, 11, 1),
+        (24, 3, 11, 9),
         (12, 12, 1, 9),
         (24, 12, 11, 9),
         (12, 21, 23, 4),
         (59, 3, 1, 22),
-        (12, 25, 48, 9),
+        (12, 25, 28, 9),
+        (40, 33, 19, 1),
+        (59, 25, 1, 9),
     ] {
         let [a, b, c, d] = [x, y, x + w, y + h].map(|i| i as f32 * 16.);
         m = m.cuboid([a, b, eaves], [c, d, eaves + 2.5], sheet);
@@ -91,7 +102,12 @@ pub fn ceiling() -> raster::Model {
             m = m.cuboid([a, along - 2., eaves - 4.], [c, along + 2., eaves], girder);
         }
     }
-    for (x, y, w, h, top) in [(13, 12, 11, 9, 88.), (35, 3, 24, 22, 172.)] {
+    for (x, y, w, h, top) in [
+        (13, 3, 11, 8, 83.),
+        (13, 12, 11, 9, 88.),
+        (35, 3, 24, 22, 172.),
+        (40, 25, 19, 8, 83.),
+    ] {
         let [a, b, c, d] = [x, y, x + w, y + h].map(|i| i as f32 * 16.);
         m = m.cuboid([a, b, top], [c, d, top + 3.], sheet);
         for i in [a, c] {
@@ -667,6 +683,7 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
         },
     ));
     machinery::install(commands, art, ground, shifted);
+    service::install(commands, art, shifted);
     let gate = Door::Gate.cells();
     for cell in house() {
         if let Some(wall) = outer_wall(cell).filter(|_| !gate.contains(&cell)) {

@@ -3,6 +3,8 @@
 
 use std::f32::consts::TAU;
 
+mod service;
+
 use super::{
     palette::*,
     raster::{Material, Model, Ramp, Texture, plain, textured},
@@ -25,30 +27,49 @@ pub enum Unit {
     Coupling,
     Folded,
     Footlight(u8),
+    Dispatch,
+    GatePost,
+    Airlock,
+    Switchboard(u8),
+    Filters(bool),
+    Intake(bool),
+    Fan { frame: u8, intake: bool },
 }
 
 impl Unit {
-    pub const ALL: [Self; 19] = [
-        Self::Vessel(true),
-        Self::Vessel(false),
-        Self::ControlRods,
-        Self::Turbine,
-        Self::Exchanger,
-        Self::FuelBay,
-        Self::Dome,
-        Self::Plunger,
-        Self::Gantry(false),
-        Self::Gantry(true),
-        Self::Hoist,
-        Self::Bridge,
-        Self::Carriage,
-        Self::Ram,
-        Self::Coupling,
-        Self::Folded,
-        Self::Footlight(0),
-        Self::Footlight(1),
-        Self::Footlight(2),
-    ];
+    pub fn all() -> impl Iterator<Item = Self> {
+        [
+            Self::Vessel(true),
+            Self::Vessel(false),
+            Self::ControlRods,
+            Self::Turbine,
+            Self::Exchanger,
+            Self::FuelBay,
+            Self::Dome,
+            Self::Plunger,
+            Self::Gantry(false),
+            Self::Gantry(true),
+            Self::Hoist,
+            Self::Bridge,
+            Self::Carriage,
+            Self::Ram,
+            Self::Coupling,
+            Self::Folded,
+            Self::Footlight(0),
+            Self::Footlight(1),
+            Self::Footlight(2),
+            Self::Dispatch,
+            Self::GatePost,
+            Self::Airlock,
+            Self::Filters(false),
+            Self::Filters(true),
+            Self::Intake(false),
+            Self::Intake(true),
+        ]
+        .into_iter()
+        .chain((0..=4).map(Self::Switchboard))
+        .chain((0..8).flat_map(|frame| [true, false].map(|intake| Self::Fan { frame, intake })))
+    }
 
     pub fn model(self) -> Model {
         match self {
@@ -67,6 +88,13 @@ impl Unit {
             Self::Coupling => coupling(),
             Self::Folded => super::custodian::folded(),
             Self::Footlight(mode) => footlight(mode),
+            Self::Dispatch => service::dispatch(),
+            Self::Airlock => service::airlock(),
+            Self::GatePost => service::gate_post(),
+            Self::Switchboard(charge) => service::board(charge),
+            Self::Filters(on) => service::filter_bank(on),
+            Self::Intake(on) => service::intake(on),
+            Self::Fan { frame, intake } => service::fan(frame, intake),
         }
     }
 }
@@ -265,15 +293,6 @@ fn turbine() -> Model {
             .capsule([x, 0., 56.], [x, -12., 56.], 4.7, PIPE)
             .cylinder([x, -12., 6.], 2, 4.7, 50., PIPE)
             .cylinder([x, 0., 48.], 2, 5.5, 4., METAL);
-    }
-    for i in 0..8 {
-        let a = TAU * i as f32 / 8.;
-        m = m.capsule(
-            [42., 0., 22.],
-            [42., a.sin() * 10., 22. + a.cos() * 10.],
-            1.,
-            CHALK,
-        );
     }
     m.outlined()
 }
