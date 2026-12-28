@@ -1,5 +1,6 @@
 //! What lies over the picture: instruments, prompts, lines of text and pages.
 
+pub mod boss;
 pub mod cards;
 pub mod course;
 pub mod craft;
@@ -12,6 +13,7 @@ pub mod hits;
 mod legacy;
 mod line;
 pub mod lists;
+pub mod moment;
 pub mod pack;
 pub mod pages;
 pub mod pointer;
@@ -54,6 +56,7 @@ use crate::{
 use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, SIGHT_SIZE, marker, sight};
 use hearth::{Hearth, blank_hearth, is_short};
+use moment::Moment;
 use pages::{Pick, Sheet};
 use pointer::Presses;
 use warmth::{DIAL_SIZE, Dial, blank_dial};
@@ -615,6 +618,7 @@ pub fn spawn_hud(
     hits::spawn_strokes(&mut commands, &mut images);
     friend::spawn_friend(&mut commands, font, &mut images);
     down::spawn_down(&mut commands, font);
+    moment::spawn_moment(&mut commands, font);
     spawn_last_page(&mut commands, font);
 }
 
@@ -975,6 +979,7 @@ fn spawn_bottom(
                             spawn_prompt(row, font, slot);
                         }
                     });
+                boss::spawn_boss(column, font);
             });
         bottom
             .spawn(corner(JustifyContent::FlexEnd))
@@ -1173,7 +1178,7 @@ pub fn show_panels(
     opening: Res<Opening>,
     menu: Res<Menu>,
     (eyes, gaze): (Res<Eyes>, Res<Gaze>),
-    banner: Res<Banner>,
+    (banner, moment): (Res<Banner>, Res<Moment>),
     time: Res<Time<Real>>,
     mut panels: Query<(&Panel, &mut Node, Option<&mut Softly>)>,
     cards: Query<(), With<cards::Hand>>,
@@ -1250,11 +1255,12 @@ pub fn show_panels(
                     it.gun.is_none()
                         && it.is_place == matches!(panel, Panel::Place)
                         && (!is_reading || it.is_bad && !menu.stops_the_world())
+                        && (it.is_bad || !moment.is_on())
                 }) && !run.is_gone(own.player.who)
                     && !is_learning
                     && screen == Screen::Playing
             }
-            Panel::Over => screen == Screen::Over,
+            Panel::Over => screen == Screen::Over && !moment.is_on(),
         };
         let Some(mut softly) = softly else {
             show(&mut node, visible);

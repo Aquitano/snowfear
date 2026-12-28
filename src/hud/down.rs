@@ -3,7 +3,8 @@
 use bevy::prelude::*;
 
 use super::{
-    Fine, Font, REFUSED, SHADE, TEXT, column, enamel::Plate, lettering, padded, placed, put, show,
+    Fine, Font, REFUSED, SHADE, TEXT, column, enamel::Plate, lettering, moment::Moment, padded,
+    placed, put, show,
 };
 use crate::{
     menu::Menu,
@@ -70,7 +71,7 @@ pub fn spawn_down(commands: &mut Commands, font: &Font) {
 pub fn show_down(
     run: Res<Run>,
     own: Res<Own>,
-    menu: Res<Menu>,
+    (menu, moment): (Res<Menu>, Res<Moment>),
     screen: Res<State<Screen>>,
     mut parts: Query<(&Down, &mut Node, Option<&mut Text>)>,
 ) {
@@ -84,7 +85,8 @@ pub fn show_down(
         .filter(|(who, _)| !lies(*who))
         .map(|(who, at)| (at.tile.distance(own.tile), *who))
         .min_by(|(a, _), (b, _)| a.total_cmp(b));
-    let is_shown = is_down && *screen.get() == Screen::Playing && !menu.is_open();
+    let is_shown =
+        is_down && *screen.get() == Screen::Playing && !menu.is_open() && !moment.is_on();
     for (part, mut node, text) in &mut parts {
         match part {
             Down::Page => show(&mut node, is_shown),
