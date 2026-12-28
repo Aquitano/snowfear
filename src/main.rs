@@ -30,6 +30,8 @@ mod intro;
 mod iso;
 mod journey;
 mod lamps;
+#[cfg(not(target_arch = "wasm32"))]
+mod last_words;
 mod learn;
 mod legacy;
 mod link;
@@ -116,6 +118,8 @@ fn main() {
     if update::say_version() {
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    last_words::keep();
     let mut app = App::new();
     #[cfg(not(target_arch = "wasm32"))]
     app.add_systems(Startup, update::wake_up).add_systems(
@@ -126,6 +130,8 @@ fn main() {
         ),
     );
     app.add_plugins(engine());
+    #[cfg(not(target_arch = "wasm32"))]
+    app.insert_resource(last_words::when_drawing_fails());
     lay_out_frames(&mut app);
     app.run();
 }

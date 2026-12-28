@@ -448,7 +448,7 @@ impl Game {
     }
 
     /// Everybody outside at a large stop, with a crowd that does not get smaller.
-    fn fight(&mut self, seconds: f32) {
+    fn fight_on(&mut self, seconds: f32) {
         let world = self.0.world_mut();
         let ground = world.resource::<Ground>();
         let near = |middle: Vec2, from: f32, to: f32| -> Vec<Vec2> {
@@ -527,9 +527,9 @@ fn fight_at(stop: Stop) {
     game.go_on(2.0);
     watch();
     note("the first shots and creatures");
-    game.fight(1.0);
+    game.fight_on(1.0);
     note("the fight goes on");
-    game.fight(7.0);
+    game.fight_on(7.0);
 }
 
 const SCENES: [(&str, Play); 15] = [
