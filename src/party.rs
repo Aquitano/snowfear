@@ -788,7 +788,8 @@ pub fn keep_in_touch(world: &mut World) {
             return;
         }
         party.hear(is_title, &mut world.resource_mut::<Clipboard>());
-        party.count_the_wait(passed);
+        // As at the door, a stalled host cannot tell how long a guest was silent.
+        party.count_the_wait(passed.min(ASKS_EVERY));
         party.make_up_for_the_lines(passed);
         party.ask_at_the_door(passed);
         party.call_in();

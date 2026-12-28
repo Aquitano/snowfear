@@ -1517,6 +1517,24 @@ fn a_guest_joins_again_as_often_as_they_like() {
 }
 
 #[test]
+fn a_stalled_host_does_not_drop_a_guest() {
+    use bevy::time::TimeUpdateStrategy::ManualDuration;
+
+    let mut pair = Group::playing();
+    // The host needs the next keys, then stops drawing before it can hear them.
+    for _ in 0..10 {
+        pair.tick_those(|party| party.is_host());
+    }
+    let before = pair.steps(0);
+    pair.computers[0].insert_resource(ManualDuration(Duration::from_secs(46)));
+    pair.tick_those(|party| party.is_host());
+    pair.computers[0].insert_resource(ManualDuration(SMOOTH));
+    pair.wait(1.0);
+    assert!(pair.are_together());
+    assert!(pair.steps(0) > before);
+}
+
+#[test]
 fn nobody_waits_for_ever_for_a_line_that_is_dead() {
     let mut group = among(3);
     // Nothing comes from the second one any more, and nobody says that they are gone.
