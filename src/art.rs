@@ -262,6 +262,8 @@ pub enum Look {
     Shelter(stops::districts::Shelter, bool),
     FieldTool(Land),
     Street(monuments::Street),
+    Sleeve(u8),
+    Trade(Land),
     BrokenPost,
     JunctionBox(Land),
     Activator(Land),

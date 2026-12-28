@@ -10,6 +10,7 @@ mod institute;
 mod platforms;
 mod shelters;
 mod street;
+mod trades;
 pub use street::Street;
 mod works;
 
@@ -54,6 +55,7 @@ pub fn ink(land: Land) -> Ramp {
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     street::include(models);
+    trades::include(models);
     shelters::include(models);
     platforms::include(models);
     for stride in 0..8 {

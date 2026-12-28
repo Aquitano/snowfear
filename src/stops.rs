@@ -1459,7 +1459,7 @@ impl Map {
 
     /// The ground right under the walls of a building.
     fn is_footing(&self, column: i32, row: i32) -> bool {
-        matches!(self.at(column, row), b'#' | b'I' | b'[' | b']')
+        matches!(self.at(column, row), b'#' | b'I' | b'[' | b']' | b'_')
             && (-1..=1).any(|x| (-1..=1).any(|y| self.is_indoors(column + x, row + y)))
     }
 
@@ -2065,9 +2065,9 @@ fn footprint(cell: IVec2, symbol: u8) -> Vec<IVec2> {
 fn half_of(symbol: u8) -> Option<Vec2> {
     let (x, y) = match symbol {
         b'a' => (3.5, 3.5),
-        b'T' | b'L' => (4.0, 4.0),
+        b'T' | b'L' | b'|' => (4.0, 4.0),
         b'h' => (5.5, 5.5),
-        b'I' | b'[' | b']' => (7.0, 7.0),
+        b'I' | b'[' | b']' | b'_' => (7.0, 7.0),
         b'B' => (6.0, 8.0),
         b'S' | b'F' => (4.0, 21.0),
         b'C' => (20.0, 40.0),
@@ -2363,10 +2363,13 @@ pub fn spawn_stop(
                     Glow::new(colour, 65., 0.8).lifted(18.).halo(25., 0.65, 18.),
                 ));
             }
-            b'I' | b'L'
+            b'_' => stand(Look::Trade(stop.land())),
+            b'I' | b'L' | b'|'
                 if map.square.is_some() && (column >= map.original.x || row >= map.original.y) =>
             {
-                let fixture = if symbol == b'I' {
+                let fixture = if symbol == b'|' {
+                    Street::Local(stop.land())
+                } else if symbol == b'I' {
                     Street::column(stop)
                 } else {
                     Street::lamp(stop, (row + column) % 3 == 0)
@@ -2554,6 +2557,7 @@ pub fn spawn_stop(
                     | b'I'
                     | b'['
                     | b']'
+                    | b'_'
                     | b'H'
                     | b'W'
                     | b'C'

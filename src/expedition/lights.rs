@@ -377,7 +377,10 @@ pub fn show(
     mut buildings: Query<&mut Glow, (With<Landmark>, Without<Accent>)>,
     mut lamps: Query<(&Accent, &mut Pos, &mut Glow, Option<&mut Spotlight>)>,
     mut rotors: Query<(&mut Rotor, &mut Sprite, &mut Anchor)>,
-    mut street: Query<(&StreetLamp, &mut Glow), (Without<Landmark>, Without<Accent>)>,
+    mut street: Query<
+        (&StreetLamp, &mut Glow, &mut Sprite, &mut Anchor),
+        (Without<Landmark>, Without<Accent>, Without<Rotor>),
+    >,
     mut orbit_time: Local<f32>,
     mut next: Local<f32>,
 ) {
@@ -395,8 +398,18 @@ pub fn show(
         let colour = sprite.color;
         art.repaint(rotor.tick(dt, on), colour, &mut sprite, &mut anchor);
     }
-    for (lamp, mut light) in &mut street {
+    for (lamp, mut light, mut sprite, mut anchor) in &mut street {
         *light = lamp.glow(run.hour, on);
+        if lamp.0 == Street::Local(Land::Waste) {
+            let frame = if on {
+                6
+            } else {
+                let into_wind = u8::from(run.expedition.clock > super::CYCLE * 0.5);
+                into_wind * 3 + ((t * 6.) as u32 % 3) as u8
+            };
+            let colour = sprite.color;
+            art.repaint(Look::Sleeve(frame), colour, &mut sprite, &mut anchor);
+        }
     }
     for mut building in &mut buildings {
         *building = central(land, t, on);

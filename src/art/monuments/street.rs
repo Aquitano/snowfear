@@ -19,6 +19,7 @@ pub enum Street {
     Steam,
     Relay,
     Winch,
+    Local(Land),
 }
 
 impl Street {
@@ -68,6 +69,7 @@ impl Street {
             Steam => (Vec3::new(1., 0.29, 0.08), 33., 52.),
             Relay => (Vec3::new(0.52, 0.31, 1.), 39., 61.),
             Winch => (amber, 29., 48.),
+            Local(land) => super::trades::fitting(land),
         }
     }
 }
