@@ -10,6 +10,7 @@ use crate::{
     haunt::{Haunt, Intruder},
     learn::{Card, Perk, Recipe},
     legacy::{Legacy, Progress},
+    pit::{Cart, Drill},
     rider::Rider,
     rival::Rival,
     station::Station,
@@ -524,6 +525,8 @@ pub struct Run {
     /// A facility drawing waiting for the crew's shared decision.
     pub blueprint_offer: Option<[Recipe; 2]>,
     pub flooded: FloodedState,
+    pub cart: Cart,
+    pub drill: Drill,
     /// There is no coal, and no wood was left either when it went.
     pub is_out_of_coal: bool,
     /// That has happened before in this round.
@@ -610,6 +613,8 @@ impl Run {
             observatory_gust_timer: 0.0,
             blueprint_offer: None,
             flooded: FloodedState::default(),
+            cart: Cart::default(),
+            drill: Drill::default(),
             is_out_of_coal: false,
             has_run_dry: false,
             panels_gone: 0,
@@ -642,6 +647,22 @@ impl Run {
         if !self.tries.started_late {
             self.me.lessons = u32::from(self.legacy.rounds > 0 && self.me.perks.is_empty());
         }
+    }
+
+    /// Practice the two ways out of Pit 4, alone or with a crew.
+    pub fn new_at_pit(seed: u64, legacy: Legacy) -> Self {
+        let mut run = Self::new(seed, legacy);
+        run.tries.is_used = true;
+        run.tries.started_late = true;
+        run.me.lessons = 0;
+        run.me.goal = None;
+        run.me.rounds = 36;
+        run.finish_recipe(Recipe::Nailer);
+        run.coal = 4;
+        run.scrap = 2;
+        run.fire = Fire::burning(run.most_fuel());
+        run.tally.coal_burnt = 1;
+        run
     }
 
     /// Starts in the middle of a round, for playing the later part again.
@@ -907,6 +928,11 @@ impl Run {
     /// Whether anybody else is still outside.
     pub fn waits_for_mate(&self) -> bool {
         self.others().any(|person| person.is_out)
+    }
+
+    /// Once the valve is open, let the cart finish before the train leaves Pit 4.
+    pub fn waits_for_cart(&self) -> bool {
+        matches!(self.cart, Cart::Rolling { .. })
     }
 
     pub fn is_gone(&self, who: usize) -> bool {

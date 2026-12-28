@@ -2656,6 +2656,91 @@ fn when_the_other_one_leaves_one_goes_on_alone_with_what_one_had() {
     assert_eq!(world.query::<&Player>().iter(world).count(), 1);
 }
 
+#[test]
+fn pit_two_hands_on_one_valve_wake_just_two_miners_and_mount_one_shared_drill() {
+    use crate::pit::{Cart, Drill, Track};
+
+    let mut pair = Group::meet(3, 0, 4, [SMOOTH; 2].map(computer));
+    pair.wait(0.2);
+    assert_eq!(
+        pair.screen(),
+        Screen::Title,
+        "joining cannot start practice"
+    );
+    pair.tap(0, KeyCode::Digit1);
+    pair.wait(12.0);
+    assert_eq!(pair.run(0).journey, Journey::Docked(Stop::Pit));
+    assert!(pair.run(0).tries.is_used);
+    pair.clear_the_deck();
+    let coal = pair.run(0).coal;
+    let valve = Vec2::new(22.5, 0.5);
+    pair.put(0, Vec2::new(19.5, 1.5), 0.0, false);
+    pair.put(1, valve - Vec2::X, 0.0, false);
+    // The guest starts on coal. Changing the points must cancel that partial hold.
+    pair.computers[1].insert_resource(Cursor::at(project(valve, 9.0)));
+    pair.wait(0.1);
+    pair.keys(1).press(KeyCode::KeyE);
+    pair.wait(0.5);
+    pair.work(0, Vec2::new(19.5, 0.5), 0.0, 0.1);
+    pair.wait(0.2);
+    pair.keys(1).release(KeyCode::KeyE);
+    pair.wait(0.2);
+    assert_eq!(pair.run(0).cart, Cart::Set(Track::Spur));
+    pair.put(0, valve + Vec2::Y, 0.0, false);
+    pair.on_all(|world| {
+        world.insert_resource(Cursor::at(project(valve, 9.0)));
+    });
+    pair.wait(0.1);
+    for who in 0..2 {
+        pair.keys(who).press(KeyCode::KeyE);
+    }
+    pair.wait(1.2);
+    for who in 0..2 {
+        pair.keys(who).release(KeyCode::KeyE);
+    }
+    pair.on_all(|world| {
+        assert_eq!(world.query::<&Stranger>().iter(world).count(), 2);
+    });
+    pair.clear_the_deck();
+    // Somebody at the lever cannot throw away the cart while it is still on the line.
+    pair.put(0, Vec2::new(2.5, 2.5), FLOOR, true);
+    assert!(!pair.run(0).can_drive_off());
+    pair.work(0, Vec2::new(3.6, 1.5), FLOOR, 1.0);
+    assert!(pair.run(0).waits_for_cart());
+    assert!(pair.run(0).is_docked());
+    pair.wait(2.0);
+    assert_eq!(pair.run(0).cart, Cart::Breached);
+    assert!(pair.run(0).can_drive_off());
+    pair.put(1, Vec2::new(19.5, 4.5), 0.0, false);
+    pair.work(1, Vec2::new(19.5, 5.5), 0.0, 1.2);
+    pair.level();
+    assert!(pair.are_together());
+    for who in 0..2 {
+        assert_eq!(pair.run(who).drill, Drill::Mounted { ready_on: 1 });
+        assert_eq!(pair.run(who).coal, coal);
+    }
+
+    // The guest fitted it. The host takes the train through the ice.
+    let scrap = pair.run(0).scrap;
+    pair.put(0, Vec2::new(2.6, 1.6), FLOOR, true);
+    pair.put(1, Vec2::new(1.5, 5.5), FLOOR, true);
+    pair.work(0, Vec2::new(3.4, 0.6), FLOOR, 0.1);
+    assert_eq!(pair.page(0), Some(MenuKind::Routes));
+    pair.tap(0, KeyCode::Enter);
+    pair.wait(9.0);
+    assert_eq!(pair.run(0).drill, Drill::IceAhead);
+    pair.work(0, Vec2::new(2.3, 0.08), FLOOR, 0.1);
+    pair.wait(10.0);
+    pair.level();
+    assert!(pair.are_together());
+    let sums = [0, 1].map(|who| add_up(pair.computers[who].world_mut()));
+    assert_eq!(sums[0], sums[1]);
+    for who in 0..2 {
+        assert_eq!(pair.run(who).scrap, scrap + 4);
+        assert_eq!(pair.run(who).drill, Drill::Mounted { ready_on: 4 });
+    }
+}
+
 /// Both do something at the places that only one stop has, with whoever lives there around them.
 #[test]
 fn what_single_stops_have_happens_on_both_computers() {

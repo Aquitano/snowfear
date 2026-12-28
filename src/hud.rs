@@ -1437,6 +1437,9 @@ fn now(run: &Run, motion: &Motion, here: Vec2) -> String {
             format!("{name}   {}:{:02}   {cold}°", minutes / 60, minutes % 60)
         }
         Journey::Leg { .. } if motion.is_in_a_tunnel() => "TUNNEL".into(),
+        Journey::Leg { left, .. } if run.drill == crate::pit::Drill::IceAhead => {
+            crate::pit::Drill::sign(run, left, motion.speed)
+        }
         Journey::Leg { to, .. } => match arrives_in(run) {
             // The strip under it shows how far it still is.
             Some(_) => to.name().to_uppercase(),

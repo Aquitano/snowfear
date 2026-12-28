@@ -461,9 +461,15 @@ pub fn follow(
                 }
             }
             let is_only_heard = run.trips + 1 == FIRST_AFTER && before.is_none();
-            if is_only_heard && left <= FAR_HORN_AT - FAR_HORN_STARTLES {
+            // Sound the horn before a possible shortcut can carry us past it.
+            let horn_at = if run.drill == crate::pit::Drill::Missing {
+                FAR_HORN_AT
+            } else {
+                25.0
+            };
+            if is_only_heard && left <= horn_at - FAR_HORN_STARTLES {
                 run.rival.is_noticed = false;
-            } else if is_only_heard && left <= FAR_HORN_AT && !run.rival.is_noticed {
+            } else if is_only_heard && left <= horn_at && !run.rival.is_noticed {
                 run.rival.is_noticed = true;
                 cues_there.write(Cue::HornFar.at(Vec2::new(2.0, 40.0)));
                 say.write(Say::new("A horn, very far away. There is another train."));

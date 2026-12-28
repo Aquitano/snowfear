@@ -87,6 +87,7 @@ pub fn throw_open(
     let is_due = is_same_ride && before > at && left <= at && run.trips >= CALM_RIDES;
     // One thing at a time, and nobody is woken by the wind.
     let is_busy = run.is_draughty
+        || run.drill == crate::pit::Drill::IceAhead
         || run.is_resting
         || run.rival.is_hunting()
         || !dread.is_quiet()

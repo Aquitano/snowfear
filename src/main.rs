@@ -46,6 +46,7 @@ mod natives;
 mod outline;
 mod own;
 mod party;
+mod pit;
 mod player;
 #[cfg(test)]
 mod playthrough;
@@ -390,6 +391,7 @@ fn lay_out_steps(app: &mut App) {
                 spots::throw_the_switch,
                 spots::engage_winch,
                 spots::light_a_basket,
+                pit::work,
                 expedition::use_device,
                 expedition::kit::use_tool,
             )
@@ -467,6 +469,7 @@ fn lay_out_steps(app: &mut App) {
                         spots::turn_the_light,
                         spots::light_the_door,
                         spots::burn_baskets,
+                        pit::roll,
                     )
                         .chain(),
                     spots::bear_weight,
@@ -533,7 +536,7 @@ fn lay_out_steps(app: &mut App) {
             Step,
             (
                 journey::travel.run_if(not(in_state(Screen::Over))),
-                (ride::feel_the_rails, throat::show_the_lamp).chain(),
+                (pit::cut, ride::feel_the_rails, throat::show_the_lamp).chain(),
                 (
                     room::arrange_belongings,
                     upgrades::mount,
@@ -787,12 +790,17 @@ fn start_run(
         menu.open(MenuKind::Lands);
         return;
     }
-    // The two later starts are for testing, and are not written on the page.
+    // At the start of a shared session every key counts as down, including 1. Give Escape
+    // priority here as on the title page, so that those first steps cannot start practice.
     let theirs = others.of(&run).map(|it| (&it.controls, it.menu.kind));
     let digit = [(&*controls, menu.kind)]
         .into_iter()
         .chain(theirs)
-        .find_map(|(hands, page)| hands.digit.filter(|_| page == Some(MenuKind::Title)));
+        .find_map(|(hands, page)| {
+            hands
+                .digit
+                .filter(|_| page == Some(MenuKind::Title) && !hands.pause)
+        });
     let digit = digit.filter(|_| tryout::IS_IN);
     let tour = (tryout::IS_IN && party.is_alone() && menu.kind == Some(MenuKind::Title))
         .then(|| tryout::from_title(&keys))
@@ -800,6 +808,7 @@ fn start_run(
     let begin = match (is_new, digit) {
         (false, _) if tour.is_some() => Run::new_later,
         (true, _) => Run::new,
+        (_, Some(0)) => Run::new_at_pit,
         (_, Some(1)) => Run::new_later,
         (_, Some(2)) => Run::new_hunted,
         _ => return,
@@ -816,6 +825,9 @@ fn start_run(
     }
     if let Some(stop) = tour {
         tryout::visit(&mut run, stop);
+    } else if !is_new && digit == Some(0) {
+        run.depart(Stop::Pit);
+        run.journey = run::Journey::leg(Stop::Pit, journey::ARRIVING);
     } else {
         run.depart(land.map_or(Stop::Post, Land::first_stop));
     }

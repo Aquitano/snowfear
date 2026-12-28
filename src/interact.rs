@@ -77,6 +77,7 @@ pub enum Action {
     Winch,
     /// Burns for a while with one coal out of the bag.
     Brazier,
+    Pit(crate::pit::Handle),
     /// The switch of a car on the board beside the stove.
     Switch(usize),
     /// Something in the station that is on no map.
@@ -253,6 +254,9 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                 },
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
+            Action::Lever | Action::RouteTable if run.waits_for_cart() => {
+                Some(Prompt::refused(key, "Wait for the mine cart to stop"))
+            }
             Action::Lever => {
                 let drives = match run.waits_for_mate() {
                     true => format!("Leave without the {}", run.who_is_outside().0),
@@ -331,6 +335,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                 Some(Prompt::refused(key, "It needs a coal out of your bag"))
             }
             Action::Brazier => Some(Prompt::hold(key, "Light it with one coal")),
+            Action::Pit(handle) => Some(handle.prompt(run)),
             Action::Bench => {
                 let job = target.kind.and_then(|bench| run.job(bench));
                 let label = match (job, target.kind) {
@@ -490,6 +495,7 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Lever => run.is_docked() && run.rival.phase.is_none(),
         Action::Panelling => run.is_out_of_coal,
         Action::Works(works) => run.is_docked() && run.offers(works),
+        Action::Pit(handle) => handle.available(run),
         Action::Device(device) => device.offered(run),
         Action::Board | Action::StepOut => false,
         // Before the first coal there is one thing to do, wherever the pointer lies.
@@ -613,6 +619,7 @@ pub fn pick_target(
                 Action::Rich
                 | Action::Mains
                 | Action::Brazier
+                | Action::Pit(_)
                 | Action::Works(_)
                 | Action::Device(_) => ground.is_walled_off(pos.tile, near),
                 _ => false,
@@ -792,7 +799,7 @@ pub fn use_target(
         Action::Switch(car) if car >= run.cars_open => {
             cues.write(by(Cue::MenuRefuse));
         }
-        Action::RouteTable if run.waits_for_mate() => {
+        Action::RouteTable if run.waits_for_mate() || run.waits_for_cart() => {
             cues.write(by(Cue::MenuRefuse));
         }
         Action::RouteTable if run.is_docked() => {
@@ -901,6 +908,10 @@ pub fn work_at_the_boiler(
     let seconds = match target.action {
         Some(Action::Valve) => VENT_SECONDS,
         Some(Action::Lever) if run.can_drive_off() => LEVER_SECONDS,
+        Some(Action::Lever) => {
+            target.held = 0.0;
+            return;
+        }
         _ => return,
     };
     if menu.is_open() {
