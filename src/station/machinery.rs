@@ -112,7 +112,13 @@ pub(super) fn install(
                 machine.insert((crate::stops::Landmark, Nudge(TRACK * 0.5 + 0.15)));
             }
             Unit::Carriage => {
-                machine.insert(Nudge(0.4));
+                machine.insert((
+                    Nudge(0.4),
+                    Soft,
+                    Glow::new(Vec3::new(1., 0.6, 0.29), 91., 0.)
+                        .lifted(38.)
+                        .halo(24., 0., 33.),
+                ));
             }
             Unit::Ram => {
                 machine.insert(Nudge(0.2));
@@ -269,15 +275,18 @@ pub fn run_machines(
         if let Some(mut light) = glow {
             let bay = machine.0 == Unit::FuelBay;
             let overhead = matches!(machine.0, Unit::Gantry(_));
+            let carriage = machine.0 == Unit::Carriage;
             light.color = if bay {
                 BLUE
-            } else if overhead && live {
+            } else if (overhead || carriage) && live {
                 Vec3::new(1., 0.6, 0.29)
             } else {
                 colour
             };
             light.power = if !inside {
                 0.
+            } else if carriage {
+                0.65 + loader.engaged * 0.85
             } else if overhead {
                 1.36 * power
             } else if bay {

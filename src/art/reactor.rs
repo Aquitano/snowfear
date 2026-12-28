@@ -507,6 +507,14 @@ fn bridge() -> Model {
     for i in -5..=5 {
         let x = i as f32 * 10.;
         m = m.cuboid([x - 1., -5., 3.], [x + 1., 5., 12.], METAL);
+        // Amber distance marks read on the near flange even in emergency lighting.
+        if i % 2 == 0 {
+            m = m.cuboid(
+                [x - 3., 6., 12.],
+                [x + 3., 7., 15.],
+                textured(LAMPLIGHT, Texture::Glowing),
+            );
+        }
     }
     for x in [-52., 52.] {
         m = m
@@ -523,7 +531,13 @@ fn carriage() -> Model {
         .cylinder([0., 0., 0.], 2, 8., 32., PIPE)
         .cylinder([0., 0., 0.], 2, 9.5, 6., METAL)
         .cylinder([0., 0., 21.], 2, 10., 11., STRIPE)
-        .cuboid([-17., -10., 29.], [17., 10., 37.], ARMOUR);
+        .cuboid([-17., -10., 29.], [17., 10., 37.], ARMOUR)
+        .cuboid([-11., 9., 29.], [11., 12., 36.], METAL)
+        .cuboid(
+            [-9., 12., 30.],
+            [9., 13., 34.],
+            textured(LAMPLIGHT, Texture::Glowing),
+        );
     for y in [-9., 9.] {
         m = m.cuboid([-15., y - 2., 36.], [15., y + 2., 44.], STRIPE);
         for x in [-11., 11.] {
