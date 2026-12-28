@@ -46,6 +46,7 @@ use crate::{
     },
     tryout::{Extras, Try},
     turns::sit_down,
+    view::Outlook,
     visitors::Near,
     volume::{Dial, Volume},
 };
@@ -2871,6 +2872,42 @@ fn nobody_rests_when_the_fire_does_not_last_or_sleeps_through_a_blow() {
     assert!(game.run().is_resting);
     game.hold(KeyCode::KeyS, 0.1);
     assert!(!game.run().is_resting, "gets up");
+}
+
+#[test]
+fn the_bridge_to_the_plant_wakes_whoever_rests() {
+    let mut game = Game::at_the_halt();
+    game.run().depart(Stop::Station);
+    game.run().fire = Fire::burning(80.0);
+    let table = game.fixture(Action::RouteTable);
+    game.put(Vec2::new(2.6, 1.6), FLOOR, true);
+    game.wait(1.0);
+    game.click(table);
+    assert!(game.run().is_resting);
+    let is_there = |game: &mut Game| game.0.world().resource::<Motion>().bridge.is_some();
+    game.wait_until(5.0, is_there);
+    game.wait(0.1);
+    assert!(!game.run().is_resting, "awake");
+    game.click(table);
+    assert!(!game.run().is_resting, "not before it is behind the train");
+    game.wait_until(30.0, |game| !is_there(game));
+    game.click(table);
+    assert!(game.run().is_resting);
+}
+
+/// The last pieces only fall once the train has left them, so a train that stands would wait for good.
+#[test]
+fn the_view_comes_back_when_the_train_stops_while_the_bridge_falls() {
+    let mut game = Game::at_the_halt();
+    game.run().depart(Stop::Station);
+    let looks = |game: &mut Game| game.0.world().resource::<Outlook>().0.is_some();
+    game.stoke_until(30.0, looks);
+    // Near the stop it would roll on without a fire.
+    game.run().journey = Journey::leg(Stop::Station, 30.0);
+    game.run().fire.fuel = 0.0;
+    game.wait_until(6.0, |game| !looks(game));
+    let motion = game.0.world().resource::<Motion>();
+    assert!(motion.speed < 1.5 && motion.bridge.is_some());
 }
 
 /// Seconds at a stop until the visitors have got this far, with the fire held at so much fuel.

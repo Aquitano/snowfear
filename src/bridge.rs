@@ -26,6 +26,9 @@ const GIVES_WAY_AT: [f32; PIECES] = [9.2, 9.7, 9.5, 8.7, 7.3, 5.5, 3.4, 1.0];
 /// So many tiles before that one looks back at it, and so many seconds after the last piece.
 const LOOKS_BEFORE: f32 = 5.0;
 const LOOKS_AFTER: f32 = 2.6;
+/// With a low fire the train is slow and the last piece takes this long. Below this speed it never comes.
+const LOOKS_AT_MOST: f32 = 9.0;
+const STANDS: f32 = 1.0;
 /// Seconds for which a piece only sags, and until it is at the bottom.
 const SAGS: f32 = 0.3;
 const FALLS: f32 = 1.45;
@@ -47,6 +50,8 @@ pub struct Bridge {
     lies_at: f32,
     /// Seconds since each piece has given way, counted from the end that the train has left first.
     falls: [f32; PIECES],
+    /// Seconds for which one has looked back at it, while one does.
+    looks: Option<f32>,
 }
 
 impl Bridge {
@@ -57,6 +62,7 @@ impl Bridge {
             y: odometer - lies_at,
             lies_at,
             falls: [0.0; PIECES],
+            looks: None,
         }
     }
 
@@ -137,7 +143,12 @@ pub fn cross(
     mut cues: MessageWriter<CueAt>,
     players: Query<&Player>,
 ) {
-    let odometer = motion.odometer;
+    let dt = time.delta_secs();
+    // While the game is paused nothing falls, and nothing would take the snow away again.
+    if dt == 0.0 {
+        return;
+    }
+    let (odometer, moved, speed) = (motion.odometer, motion.moved, motion.speed);
     let Some(bridge) = &mut motion.bridge else {
         return;
     };
@@ -145,27 +156,32 @@ pub fn cross(
     bridge.y = odometer - bridge.lies_at;
     for piece in 0..PIECES {
         if bridge.falls[piece] > 0.0 || bridge.is_behind(piece) > GIVES_WAY_AT[piece] {
-            bridge.falls[piece] += time.delta_secs();
+            bridge.falls[piece] += dt;
         }
     }
-    let bridge = *bridge;
-    if bridge.y > 0.0 && bridge.far_end() < car_start(CARS) {
-        blow_up(&mut commands, &art, &bridge, odometer);
-    }
-
     let looks_from = GIVES_WAY_AT[0] - LOOKS_BEFORE;
-    let is_over = bridge.falls[PIECES - 1] > LOOKS_AFTER;
     if before.is_behind(0) <= looks_from && bridge.is_behind(0) > looks_from {
         cues.write(Cue::Lurch.at(Vec2::new(TRACK_MIDDLE, bridge.y)));
         effects.jolt(3.0);
-        let is_safe = !players.iter().any(|player| player.is_threatened);
-        if is_safe && *eyes == Eyes::Above {
-            outlook.0 = Some(Vec2::ZERO);
-        }
+        bridge.looks = Some(0.0);
     }
-    if outlook.0.is_some() {
+    if let Some(seconds) = &mut bridge.looks {
+        *seconds += dt;
+        // Whoever is attacked sees to that first.
+        let is_over = *seconds > LOOKS_AT_MOST
+            || bridge.falls[PIECES - 1] > LOOKS_AFTER
+            || speed < STANDS
+            || (players.iter()).any(|player| player.is_threatened || player.dazed > 0.0);
+        if is_over {
+            bridge.looks = None;
+        }
         let middle = Vec2::new(TRACK_MIDDLE, bridge.y - GORGE / 2.0);
-        outlook.0 = (!is_over && *eyes == Eyes::Above).then_some(middle);
+        let is_seen = !is_over && *eyes == Eyes::Above;
+        outlook.set_if_neq(Outlook(is_seen.then_some(middle)));
+    }
+    let bridge = *bridge;
+    if moved > 0.0 && bridge.y > 0.0 && bridge.far_end() < car_start(CARS) {
+        blow_up(&mut commands, &art, &bridge, odometer);
     }
 
     for piece in 0..PIECES {
@@ -191,7 +207,7 @@ pub fn cross(
             if piece % 2 == 1 {
                 cues.write(Cue::Boom.at(at.tile));
             }
-            snow(&mut commands, &art, at, 5, false);
+            snow(&mut commands, &art, at, 3, false);
             sparks(&mut commands, &art, Pos::new(-1.5, y, 60.0), piece + 3);
             if is_last {
                 effects.jolt(12.0);
@@ -216,7 +232,8 @@ pub fn cross(
             }
         }
     }
-    if bridge.far_end() > GONE {
+    // A fast train is that far away before one has seen it all.
+    if bridge.far_end() > GONE && bridge.looks.is_none() {
         motion.bridge = None;
     }
 }
@@ -286,9 +303,16 @@ fn snow(commands: &mut Commands, art: &Art, at: Pos, count: usize, rises: bool) 
     for index in 0..count {
         let lot = |of: i32| noise(index as i32 * 7 + (at.tile.y * 8.0) as i32, of);
         let seconds = if rises { 2.2 } else { 1.0 } + lot(1) * 0.6;
-        let (rise, gravity, size, alpha) = match rises {
-            true => (250.0 + lot(2) * 90.0, 95.0, 120.0, 0.95),
-            false => (10.0, 170.0, 54.0, 0.7),
+        // Right behind the train it stays flat and thin, or it looks like balls through the window.
+        let (rise, gravity, from, to, alpha) = match rises {
+            true => {
+                let to = Vec2::new(120.0, 84.0);
+                (250.0 + lot(2) * 90.0, 95.0, Vec2::new(26.0, 18.0), to, 0.95)
+            }
+            false => {
+                let to = Vec2::new(84.0, 20.0);
+                (10.0, 170.0, Vec2::new(36.0, 8.0), to, 0.35)
+            }
         };
         commands.spawn((
             crate::InRun,
@@ -301,8 +325,8 @@ fn snow(commands: &mut Commands, art: &Art, at: Pos, count: usize, rises: bool) 
             },
             Cloud {
                 seconds,
-                from: Vec2::new(26.0, 18.0),
-                to: Vec2::new(size, size * 0.7),
+                from,
+                to,
                 alpha,
             },
             Pos::at(

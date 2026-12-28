@@ -1699,7 +1699,7 @@ pub fn offer_prompts(
     ground: Res<crate::ground::Ground>,
     sites: Query<(&crate::expedition::shelters::Burner, &Pos)>,
     screen: Res<State<Screen>>,
-    run: Res<Run>,
+    (run, motion): (Res<Run>, Res<Motion>),
     own: Res<Own>,
     menu: Res<Menu>,
     mut parts: Query<(
@@ -1720,7 +1720,7 @@ pub fn offer_prompts(
     } else if let Some(placing) = own.player.placing {
         placing_prompts(&run, placing)
     } else {
-        let mut line = prompts(target, &run, &own.player);
+        let mut line = prompts(target, &run, &motion, &own.player);
         if line.is_empty()
             && let Some(prompt) = crate::expedition::shelters::prompt(&run, &own, &ground, &sites)
         {
