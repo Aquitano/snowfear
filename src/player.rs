@@ -657,7 +657,12 @@ pub fn pose_player(
     };
     let held = run.me.gun();
     let load = run.me.bag.len() as f32 / run.bag_size() as f32;
-    let pose = player.pose(held, load, time.elapsed_secs());
+    let carrying = run.carries_the_core();
+    let pose = if carrying {
+        Pose::Carries
+    } else {
+        player.pose(held, load, time.elapsed_secs())
+    };
     let (way, legs) = player.legs();
     let back = -project(player.facing, 0.0).normalize_or_zero() * player.recoil * 30.0;
     let lowered = match target.action {
@@ -672,6 +677,7 @@ pub fn pose_player(
         facing: direction_index(player.facing),
         pose,
         tool: match pose {
+            _ if carrying => None,
             Pose::Pistol | Pose::LongGun => held.map(|held| Tool::Gun(held.gun)),
             _ => Some(Tool::Bar),
         },

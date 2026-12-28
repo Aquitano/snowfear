@@ -31,7 +31,7 @@ use crate::{
     rider::OnBack,
     rival::{Phase, Rival},
     run::{Ending, Journey, Loot, Person, Run, SEATS, Screen, Socket},
-    station::PIT_AT,
+    station::{PIT_AT, Works},
     steps::Picture,
     stops::{BossKind, Land, MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
@@ -1325,7 +1325,7 @@ fn whoever_leaves_is_gone_in_the_same_step_and_the_others_go_on() {
     let core = MAP_CORNER.as_vec2() + PIT_AT;
     group.put(2, core + Vec2::new(-1.6, 0.5), 0.0, false);
     group.work(2, core, 0.0, 3.0);
-    assert!(format!("{:?}", group.run(0).station).contains("Carried(2)"));
+    assert_eq!(group.run(0).station.carrier(), Some(2));
     group.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         run.for_each(|run| {
@@ -1341,7 +1341,7 @@ fn whoever_leaves_is_gone_in_the_same_step_and_the_others_go_on() {
         let run = group.run(who);
         assert_eq!(run.taken().collect::<Vec<_>>(), [0, 1, 3]);
         assert_eq!((run.coal, run.wood), (coal + 2, wood + 1));
-        assert!(format!("{:?}", run.station).contains("Lies("));
+        assert_eq!(run.station.objective(), Some(Works::Case));
         assert!(group.party(who).is_together());
         assert_eq!(group.party(who).seats(), [true, true, false, true]);
         let gone = group.party(who).last_gone();
@@ -2708,13 +2708,57 @@ fn one_takes_the_core_and_the_other_one_sees_the_same_world() {
     pair.put(0, core + Vec2::new(-1.6, 0.5), 0.0, false);
     pair.work(0, core, 0.0, 3.0);
     for who in [0, 1] {
-        assert!(format!("{:?}", pair.run(who).station).contains("Carried(0)"));
+        assert_eq!(pair.run(who).station.carrier(), Some(0));
     }
     pair.keys(0).press(KeyCode::KeyA);
     pair.wait(4.0);
     assert!(pair.are_together(), "they turn round");
     pair.wait(8.0);
     assert!(pair.are_together(), "and more of them come");
+}
+
+/// Give the carrier a chance to fight without leaving the core behind.
+#[test]
+fn the_crew_can_pass_the_core_between_them() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.);
+        run.journey = Journey::leg(Stop::Station, 12.);
+    });
+    pair.wait(14.);
+    let core = MAP_CORNER.as_vec2() + PIT_AT;
+    pair.put(0, core + Vec2::new(-1.6, 0.5), 0., false);
+    pair.put(1, core + Vec2::new(-1.6, 1.5), 0., false);
+    pair.work(0, core, 0., 2.8);
+    assert_eq!(pair.run(0).station.carrier(), Some(0));
+    pair.computers[0]
+        .world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    pair.wait(0.13);
+    pair.computers[0]
+        .world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .release(MouseButton::Right);
+    pair.wait(0.15);
+    for who in 0..2 {
+        assert_eq!(pair.run(who).station.objective(), Some(Works::Case));
+    }
+    let world = pair.computers[1].world_mut();
+    let mut things = world.query::<(&Action, &Pos)>();
+    let case = things
+        .iter(world)
+        .find(|(target, _)| **target == Action::Works(Works::Case))
+        .unwrap()
+        .1
+        .tile;
+    pair.work(1, case, 0., 0.12);
+    for who in 0..2 {
+        assert_eq!(pair.run(who).station.carrier(), Some(1));
+    }
+    assert!(pair.are_together());
 }
 
 /// Everybody can press what is on the pages about the friends.

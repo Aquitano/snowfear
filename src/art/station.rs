@@ -221,10 +221,14 @@ pub fn pit(is_full: bool) -> Model {
     model.shadow([0.0, 0.0], [21.0, 21.0]).outlined()
 }
 
-/// Lead, with two handles, and a window that nobody should look into.
+/// The case keeps the green of the working cooling loop even after
+/// the hall turns red. The slits meet at the corners for a side view.
 pub fn case() -> Model {
     let lead = textured(STONE, Texture::Plates(6.0, 6.0)).grimy(0.7);
-    let glare = textured(GLARE, Texture::Glowing);
+    let glare = textured(
+        [0x0d5251, 0x188c87, 0x36d5ae, 0x7affdc, 0xecffff],
+        Texture::Glowing,
+    );
     Model::new()
         .cuboid([-5.5, -5.5, 0.0], [5.5, 5.5, 12.0], lead)
         .cuboid([-6.2, -6.2, 0.0], [6.2, 6.2, 2.0], plain(IRON))
@@ -233,8 +237,11 @@ pub fn case() -> Model {
             [6.2, 6.2, 13.0],
             plain(OCHRE).grimy(0.8),
         )
-        .cuboid([5.5, -2.5, 4.5], [6.1, 2.5, 8.5], glare)
-        .cuboid([-2.5, 5.5, 4.5], [2.5, 6.1, 8.5], glare)
+        .cuboid([-5.8, -5.8, 8.], [5.8, 5.8, 10.], glare)
+        .cuboid([5.5, -2.5, 3.5], [6.1, 2.5, 9.], glare)
+        .cuboid([-2.5, 5.5, 3.5], [2.5, 6.1, 9.], glare)
+        .cuboid([-4., 2.5, 13.], [4., 4.5, 13.6], glare)
+        .cuboid([-4., -4.5, 13.], [4., -2.5, 13.6], glare)
         .capsule([-3.0, 0.0, 13.0], [-3.0, 0.0, 16.0], 0.8, plain(IRON))
         .capsule([3.0, 0.0, 13.0], [3.0, 0.0, 16.0], 0.8, plain(IRON))
         .capsule([-3.0, 0.0, 16.0], [3.0, 0.0, 16.0], 0.9, plain(IRON))

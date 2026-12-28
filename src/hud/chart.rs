@@ -394,6 +394,13 @@ impl Plan {
 
 fn caption(stop: Stop, run: &Run) -> &'static str {
     if stop == Stop::Station {
+        if let Some(carrier) = run.station.carrier() {
+            return if run.turn() == carrier {
+                "Right-click to drop the core and fight."
+            } else {
+                "Your crewmate has the core. Cover them."
+            };
+        }
         return match run.station.objective() {
             Some(Works::Wheel) => "Take the wheel from the hut by the rails.",
             Some(Works::Door(_)) => "Follow yellow to the south gate.",

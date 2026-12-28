@@ -161,6 +161,7 @@ const IS_FELT: f32 = 6.0;
 /// They come so much sooner to a train that has it.
 pub const CORE_DRAWS: f32 = 0.6;
 const BLUE: Vec3 = Vec3::new(0.25, 0.62, 1.0);
+const CASE_LIGHT: Vec3 = Vec3::new(0.18, 1.0, 0.79);
 /// Seconds between two calls of the horn, and how long it goes on.
 const ALARM_EVERY: f32 = 2.4;
 const ALARM_LASTS: f32 = 26.0;
@@ -318,11 +319,18 @@ impl Station {
         self.pumps.iter().filter(|on| **on).count()
     }
 
+    pub fn carrier(&self) -> Option<usize> {
+        match self.core {
+            Core::Carried(who) => Some(who),
+            _ => None,
+        }
+    }
+
     /// What to look for next on the survey. A dropped case follows its carrier.
     pub fn objective(&self) -> Option<Works> {
         match self.power {
-            _ if !self.has_wheel => Some(Works::Wheel),
-            _ if !self.door(Door::Gate).is_known => Some(Works::Door(Door::Gate)),
+            Power::Off if !self.has_wheel => Some(Works::Wheel),
+            Power::Off if !self.door(Door::Gate).is_known => Some(Works::Door(Door::Gate)),
             Power::Off => Some(Works::Engine),
             Power::On(_) => Some(Works::Core),
             Power::Gone(_) if matches!(self.core, Core::Lies(_)) => Some(Works::Case),
@@ -334,8 +342,8 @@ impl Station {
         let amber = Color::srgb(1.0, 0.8, 0.42);
         let blue = Color::srgb(0.55, 0.86, 1.0);
         match self.power {
-            _ if !self.has_wheel => ("Wheel by the tracks", "YELLOW", amber),
-            _ if !self.door(Door::Gate).is_known => ("South gate", "YELLOW", amber),
+            Power::Off if !self.has_wheel => ("Wheel by the tracks", "YELLOW", amber),
+            Power::Off if !self.door(Door::Gate).is_known => ("South gate", "YELLOW", amber),
             Power::Off => ("Fuel the turbine", "COPPER", amber),
             Power::On(_) => {
                 let ready = ["Pumps 0/2", "Pumps 1/2", "Pumps 2/2"][self.cooling()];
@@ -381,7 +389,7 @@ impl Run {
     }
 
     pub fn carries_the_core(&self) -> bool {
-        self.station.core == Core::Carried(self.turn())
+        self.station.carrier() == Some(self.turn())
     }
 
     pub fn has_the_core(&self) -> bool {
@@ -682,6 +690,13 @@ pub fn set_up(commands: &mut Commands, art: &Art, run: &mut Run, ground: &mut Gr
         );
         let look = look(works, &run.station);
         let mut entity = commands.spawn((part, shifted(at), art.sprite(look)));
+        if works == Works::Case {
+            entity.insert((
+                Nudge::default(),
+                Soft,
+                Glow::new(CASE_LIGHT, 47., 0.).lifted(9.).halo(16., 0., 8.),
+            ));
+        }
         if matches!(works, Works::Door(_)) {
             // The broad posts can hide the player even when the centre is clear.
             entity.insert(crate::stops::Hides(art.bounds(look).inflate(14.)));
@@ -1037,7 +1052,7 @@ pub fn work(
             );
             banner.warn(
                 "Containment lost",
-                "Drop the core to fight. Shoot the blue vents.",
+                "Right-click to drop. Fire when the vents turn blue.",
             );
             banner.left = 1.75;
             if let Some(line) = run.guardian_fears() {
@@ -1163,7 +1178,7 @@ pub fn feel(
     run.me.warmth = run.me.warmth.min(run.max_warmth());
     if before < IS_FELT && run.me.dose >= IS_FELT {
         say.write(Say::new(
-            "You taste iron. This is not the warmth of a fire.",
+            "You taste iron. Radiation cuts your warmth limit.",
         ));
     }
 }
@@ -1270,17 +1285,23 @@ pub fn live(
 pub fn place_case(
     run: Res<Run>,
     players: Query<(&Player, &Pos)>,
-    mut case: Query<(&Fitting, &mut Pos), Without<Player>>,
+    mut case: Query<(&Fitting, &mut Pos, &mut Nudge), Without<Player>>,
 ) {
-    for (_, mut at) in case.iter_mut().filter(|(it, _)| it.0 == Works::Case) {
+    for (_, mut at, mut nudge) in case.iter_mut().filter(|(it, ..)| it.0 == Works::Case) {
         match run.station.core {
-            Core::Lies(tile) => *at = Pos::at(tile, 0.0),
+            Core::Lies(tile) => {
+                nudge.0 = 0.;
+                *at = Pos::at(tile, 0.0);
+            }
             Core::Carried(who) => {
                 let Some((player, pos)) = players.iter().find(|(it, _)| it.who == who) else {
                     continue;
                 };
+                // The torso is sorted 0.3 tiles in front of the feet. At
+                // side angles keep the case clear of the coat.
+                nudge.0 = 0.53;
                 *at = Pos::at(
-                    pos.tile + player.facing * 0.42,
+                    pos.tile + player.facing * 0.55,
                     Side::Snow.floor() + pos.height + 11.0,
                 );
             }
@@ -1349,6 +1370,14 @@ pub fn show(
     for (fitting, mut sprite, mut anchor, mut visibility, glow) in &mut fittings {
         if let Some(mut light) = glow {
             let (colour, power) = match fitting.0 {
+                Works::Case => {
+                    let power = match station.core {
+                        Core::Carried(_) => 0.63,
+                        Core::Lies(_) => pulse * 0.86,
+                        Core::InThePit | Core::Aboard => 0.,
+                    };
+                    (CASE_LIGHT, power)
+                }
                 Works::Wheel if !station.has_wheel => (BACKUP, pulse),
                 Works::Door(Door::Gate) if !station.door(Door::Gate).is_known => {
                     (BACKUP, pulse * 0.85)

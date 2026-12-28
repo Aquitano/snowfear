@@ -385,7 +385,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
         prompts.push(Prompt::press(Button::Hit, label));
     }
     if run.carries_the_core() {
-        prompts.push(Prompt::press(Button::Hit, "Put it down"));
+        prompts.push(Prompt::press(Button::Hit, "Put down the core"));
     }
     if !player.aboard || player.is_threatened {
         return prompts;
