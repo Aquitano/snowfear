@@ -456,6 +456,9 @@ impl Game {
         game.win_cars(CARS);
         game.0.insert_resource(Chance(fastrand::Rng::with_seed(7)));
         game.keep_going();
+        if from_env("EYES").is_some() {
+            game.tap(KeyCode::KeyV);
+        }
         game
     }
 
@@ -593,9 +596,6 @@ fn boss_falls() {
     let mut game = Game::whole_and_late(1);
     game.drive_to(Stop::Foundry, 3.0);
     game.go_on_until(30.0, |game| game.run().is_docked());
-    if from_env("EYES").is_some() {
-        game.tap(KeyCode::KeyV);
-    }
     let boss = |game: &mut Game, does: fn(&mut Stranger)| {
         let world = game.0.world_mut();
         let mut all = world.query::<(&mut Stranger, &Pos)>();
@@ -649,9 +649,6 @@ const SCENES: [(&str, Play); 22] = [
     ("boss", boss_falls),
     ("death", || {
         let mut game = Game::whole_and_late(1);
-        if from_env("EYES").is_some() {
-            game.tap(KeyCode::KeyV);
-        }
         watch();
         game.run().me.tolls[Toll::Strangers as usize] = 80.0;
         game.run().fall(Ending::Killed);
@@ -683,9 +680,6 @@ const SCENES: [(&str, Play); 22] = [
         let mut game = Game::whole_and_late(1);
         game.drive_to(Stop::Station, 32.0);
         let has_eyes = from_env("EYES").is_some();
-        if has_eyes {
-            game.tap(KeyCode::KeyV);
-        }
         let is_at = |game: &Game, y: f32| {
             let bridge = game.0.world().resource::<Motion>().bridge;
             bridge.is_some_and(|bridge| bridge.y > y)

@@ -11,9 +11,14 @@ use bevy::{
     platform::{collections::HashMap, time::Instant},
     prelude::*,
     reflect::TypePath,
-    render::render_resource::{
-        AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError,
-        TextureDimension, TextureFormat,
+    render::{
+        RenderApp,
+        mesh::allocator::MeshAllocatorSettings,
+        render_resource::{
+            AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+            TextureDimension, TextureFormat,
+        },
+        renderer::RenderAdapterInfo,
     },
     shader::ShaderRef,
     sprite_render::{Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
@@ -72,6 +77,25 @@ impl Plugin for StagePlugin {
                     .before(AssetEventSystems),
             );
     }
+
+    fn finish(&self, app: &mut App) {
+        let Some(drawing) = app.get_sub_app_mut(RenderApp) else {
+            return;
+        };
+        let card = drawing.world().resource::<RenderAdapterInfo>();
+        if card.name.contains("Paravirtual") {
+            pack_few_together(drawing.world_mut());
+        }
+    }
+}
+
+/// The driver of a Mac that runs inside another one only keeps the lower 16 bits of the number of the first
+/// corner. Bevy packs many meshes into one buffer, and those behind that many corners came out torn.
+fn pack_few_together(world: &mut World) {
+    const CORNER: u64 = size_of::<([f32; 3], [f32; 2], [f32; 2])>() as u64;
+    let mut settings = world.resource_mut::<MeshAllocatorSettings>();
+    settings.max_slab_size = CORNER << 16;
+    settings.large_threshold = CORNER << 16;
 }
 
 /// A mesh with a picture on it, in the way that `solid.wesl` describes.
