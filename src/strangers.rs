@@ -318,7 +318,7 @@ impl Breed {
                 chest: 40.0,
             },
             Breed::Icebound => Traits {
-                health: 430.0,
+                health: 600.0,
                 speed: 1.90,
                 winds: 0.80,
                 reach: 1.6,
