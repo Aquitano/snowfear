@@ -734,11 +734,19 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     for (var i = 0; i < i32(lighting.count.z); i++) {
         let figure = lighting.figures[i];
         let from_feet = place - figure.place.xyz;
-        if is_on_board(from_feet) {
+        // The upper half of the crew sprite bobs by -1 to +3 screen
+        // pixels on a stride. Height comes from the unshifted texel.
+        // Include that motion in the test, or a coat flashes on steps.
+        let depth = from_feet.x + from_feet.y;
+        let crew_pixel = i < i32(lighting.shown_count.w)
+            && depth > -1.5 && depth < 10.5
+            && abs(from_feet.x - from_feet.y) < 22.0
+            && from_feet.z > 0.5 && from_feet.z < 48.0;
+        if crew_pixel || is_on_board(from_feet) {
             // Not the wall right beside them.
-            let body = abs(from_feet.x + from_feet.y) < 4.5 && abs(from_feet.x) < 1.0 - figure.corner.x * COLUMN;
+            let body = crew_pixel || (abs(depth) < 4.5 && abs(from_feet.x) < 1.0 - figure.corner.x * COLUMN);
             is_person = is_person || body;
-            if body && i < i32(lighting.shown_count.w) && from_feet.z < 48.0 {
+            if crew_pixel {
                 coat = max(coat, smoothstep(3.0, 27.0, from_feet.z));
             }
             start = vec3<f32>(figure.place.xy + clamp(from_feet.xy, vec2<f32>(-2.0), vec2<f32>(2.0)) + 1.5, start.z);
@@ -823,7 +831,7 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
         // Restore detail in dark cloth between the bright edge and its
         // folds. Aim the lift at midtones, leaving white snow unchanged.
         let fabric = smoothstep(vec3<f32>(0.003), vec3<f32>(0.023), scene.rgb);
-        color += 0.075 * coat * fabric * (1.0 - smoothstep(vec3<f32>(0.04), vec3<f32>(0.42), color));
+        color += 0.045 * coat * fabric * (1.0 - smoothstep(vec3<f32>(0.04), vec3<f32>(0.42), color));
     }
     if !is_indoors && !is_person {
         if on_floor && place.z < FLOOR {
