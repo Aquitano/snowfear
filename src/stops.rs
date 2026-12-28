@@ -278,7 +278,7 @@ impl Stop {
                 "Skyline line",
                 "The tallest tower still has light. Somebody is home.",
             ),
-            Stop::IceShelf => ("Ice shelf", "Nothing but ice as far as one sees."),
+            Stop::IceShelf => ("Ice shelf", "Ice to the horizon."),
             Stop::Caravan => ("Lost caravan", "Sledges in a row. Nobody unloaded them."),
             Stop::DrillCamp => (
                 "Drill camp",
@@ -1167,12 +1167,12 @@ impl BossKind {
         match self {
             Self::Foundry => "Make it charge into something solid.",
             Self::Sawmill => "Stand before a tree when it rushes. The saw gets stuck.",
-            Self::Observatory => "Stars do not fall through a roof. A gust spoils its aim.",
+            Self::Observatory => "Get under a roof. A gust spoils its aim.",
             Self::Breakwater => "Let it stamp on the ice until it falls in.",
             Self::Flooded => {
                 "Leave the marked water. The pumps strand it, until it gets to the switch."
             }
-            Self::Skyline => "It aims with its light. Dash out of it, or get behind a wall.",
+            Self::Skyline => "Dash out of its light or get behind a wall.",
             Self::Crevasse => {
                 "It is blind to rock. Let it come up there, or give it a flare to bite."
             }

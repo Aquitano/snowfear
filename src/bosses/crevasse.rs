@@ -242,8 +242,8 @@ pub(super) fn fight(
                 };
                 if eaten || is_rammed {
                     say.write(Say::new(match eaten {
-                        true => "It has bitten the flare. It chokes on it.",
-                        false => "It has hit the rock. It lies there dazed.",
+                        true => "It bit the flare. It is choking.",
+                        false => "It hit the rock. It is dazed.",
                     }));
                     effects.jolt(6.0);
                     flash(

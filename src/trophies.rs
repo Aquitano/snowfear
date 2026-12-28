@@ -614,7 +614,7 @@ pub fn watch(
         let (speaker, line) = match piece {
             News::Stamped(stop) => {
                 trophies.stamps.push(stop);
-                ("STAMP", format!("{} filed under Trophies.", stop.name()))
+                ("STAMP", format!("{} added to the stamp book.", stop.name()))
             }
             News::Fallen(boss) => {
                 trophies.bosses.push(boss);
@@ -631,7 +631,7 @@ pub fn watch(
                 let line = match HATS.contains(&achievement) {
                     true => {
                         let hat = Wear::Hat(achievement).name();
-                        format!("{name}. {takes}. You can wear this now: {hat}.")
+                        format!("{name}. {takes}. You can wear {hat} now.")
                     }
                     false => format!("{name}. {takes}."),
                 };

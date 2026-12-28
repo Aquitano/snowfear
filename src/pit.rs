@@ -304,7 +304,7 @@ pub fn work(
             ));
             cues.write(by(Cue::Built));
             say.write(Say::new(
-                "Ice drill fitted. At an ice cut, turn the fire to full.",
+                "Ice drill fitted. Turn the fire to full at the ice cut.",
             ));
         }
     }
@@ -396,7 +396,7 @@ pub fn roll(
             effects.jolt(7.0);
             cues.write(by(Cue::Collapse));
             say.write(Say::new(
-                "The coal is gone. Take the drill behind the broken boards.",
+                "Coal is gone. Take the drill past the broken boards.",
             ));
         }
     }

@@ -166,9 +166,7 @@ pub(super) fn fight(
     let hot = boss.health_share() <= HOT;
     if hot && bout.phase == 0 {
         bout.phase = 1;
-        say.write(Say::new(
-            "Overheating. The next rail shot will split in three.",
-        ));
+        say.write(Say::new("Overheating. Its next rail shot splits in three."));
         arena.sounds(Cue::BoilerWarns, at.tile);
         arena.effects.jolt(3.);
     }

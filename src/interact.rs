@@ -248,9 +248,9 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::Regulator => Some(Prompt::press(
                 key,
                 match run.fire.notch.next() {
-                    Notch::Low => "Turn the fire down to low: slow, saves coal",
+                    Notch::Low => "Turn the fire to low. Slow, saves coal.",
                     Notch::Normal => "Turn the fire up to normal",
-                    Notch::Full => "Turn the fire up to full: fast, eats coal, gets hot",
+                    Notch::Full => "Turn the fire to full. Fast, uses coal, gets hot.",
                 },
             )),
             Action::Valve => Some(Prompt::hold(key, "Let the steam out")),
@@ -260,7 +260,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::Lever => {
                 let drives = match run.waits_for_mate() {
                     true => format!("Leave without the {}", run.who_is_outside().0),
-                    false => "Drive off at once".into(),
+                    false => "Drive off now".into(),
                 };
                 Some(match (run.lever_price(), run.holds(Loot::Coal)) {
                     _ if run.is_shut_in() => Prompt::refused(key, NO_WAY_BACK),
@@ -292,7 +292,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             }
             Action::Radiator(_) => {
                 let first = run.next_car().map_or("", |car| car.room().title);
-                let label = format!("The heat has to come through the {first} first");
+                let label = format!("Heat must pass through the {first} first.");
                 Some(Prompt::refused(key, label))
             }
             // It only waits for the bang.
@@ -322,7 +322,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             }
             Action::RouteTable if run.is_shut_in() => Some(Prompt::refused(key, NO_WAY_BACK)),
             Action::RouteTable if run.is_too_late_to_choose() => {
-                Some(Prompt::refused(key, "Too late to choose. Pull the lever"))
+                Some(Prompt::refused(key, "Too late. Pull the lever."))
             }
             Action::RouteTable if run.waits_for_mate() => {
                 Some(Prompt::refused(key, run.still_outside()))
@@ -354,7 +354,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::Press => Some(Prompt::press(
                 key,
                 format!(
-                    "Stamp {ROUNDS_PER_SCRAP} rounds from 1 scrap ({} left)",
+                    "Make {ROUNDS_PER_SCRAP} rounds from 1 scrap ({} left)",
                     run.holds(Loot::Scrap)
                 ),
             )),
@@ -868,7 +868,7 @@ pub fn use_target(
             let make = item.kind.make();
             let line = match make.marks.get(thing.mark) {
                 _ if run.is_frozen(thing.id) => {
-                    "It is colder than the window. Press Q to move it to the stove.".into()
+                    "Colder than the window. Press Q to move it to the stove.".into()
                 }
                 Some((_, wrong)) if item.fake => (*wrong).into(),
                 Some((note, _)) => (*note).into(),

@@ -109,7 +109,7 @@ pub fn show_prize(
     let belt = match slot {
         Some(slot) if run.me.hand == slot => format!("In your hand. Key {}.", slot + 1),
         Some(slot) => format!("On your belt. Key {}.", slot + 1),
-        None if is_there => "Your belt is full. It is in your pack.".into(),
+        None if is_there => "Belt full. It is in your pack.".into(),
         None => String::new(),
     };
     for (word, mut text) in &mut words {

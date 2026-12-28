@@ -72,7 +72,9 @@ pub(super) fn fight(
         if boss.health_share() < HURRIES && bout.phase == 0 {
             bout.phase = 1;
             arena.sounds(Cue::Roars, pos.tile);
-            say.write(Say::new("It is faster now. The third time, step back in."));
+            say.write(Say::new(
+                "It is faster now. Step back in on the third pass.",
+            ));
         }
         bout.clock -= dt;
         let is_over = bout.clock <= 0.0;
@@ -190,7 +192,7 @@ pub(super) fn fight(
                 arena.run.flooded.powered = false;
                 arena.run.flooded.timer = 0.0;
                 arena.sounds(Cue::HitsIron, pos.tile);
-                say.write(Say::new("It has torn out the cables of the pumps."));
+                say.write(Say::new("It tore out the pump cables."));
                 (bout.step, bout.clock) = (CRAWLS, CRAWLS_FOR);
             }
             _ => boss.perform(0.1),

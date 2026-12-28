@@ -112,7 +112,7 @@ pub fn show_down(
                 let Some(mut text) = text else { continue };
                 let line = match helper {
                     _ if is_gone => {
-                        "Your bag is gone. You keep your guns. You are back once it is safe.".into()
+                        "Your bag is gone. Your guns stay. You return when safe.".into()
                     }
                     _ if own.pulled > 0.0 => "Hold on".into(),
                     Some((away, who)) => format!(

@@ -555,7 +555,7 @@ pub fn prompt(works: Works, run: &Run) -> Prompt {
         Works::Engine => {
             let has = run.station.coal;
             match (run.coal_in_the_bag(), run.holds(Loot::Coal)) {
-                (0, 0) => Prompt::refused(key, "It is cold. No coal in your bag or on the train"),
+                (0, 0) => Prompt::refused(key, "No coal in your bag or on the train."),
                 (0, coal) => Prompt::hold(
                     key,
                     format!("Turbine {has}/{TAKES_COAL} coal ({coal} on the train)"),
@@ -1053,7 +1053,7 @@ pub fn work(
             let line = if run.station.cooling() == 1 {
                 "Less radiation. The west hatch is open."
             } else {
-                "Both pumps running. The guardian vents longer."
+                "Both pumps run. The guardian vents longer."
             };
             banner.show("Emergency cooling", line);
         }

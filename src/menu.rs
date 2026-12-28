@@ -117,7 +117,7 @@ impl Pocket {
             ),
             Pocket::Item(Item::Bar) => (
                 "Bar",
-                "Never leaves you. The right button always strikes with it.",
+                "Always with you. The right button swings it.",
                 Icon::SharpBar,
             ),
             Pocket::Item(Item::Gun(gun)) => about(gun.recipe()),
@@ -808,7 +808,7 @@ fn use_pocket(run: &mut Run, pocket: Pocket, say: &mut MessageWriter<Say>) {
         }
         Pocket::Part(part) => {
             let Some(held) = run.me.gun() else {
-                say.write(Say::new("Take a gun into the hand first."));
+                say.write(Say::new("Hold a gun first."));
                 return;
             };
             run.fit(held.gun, part);

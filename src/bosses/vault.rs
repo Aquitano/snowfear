@@ -306,14 +306,12 @@ fn go_on(
         let pale = Color::srgb(0.6, 1.5, 1.2);
         ring(&mut commands, &art, *pos, Layer::NearSide, pale, 3.0);
         if bout.phase == 2 {
-            say.write(Say::new(
-                "It splits. The small ones do what it has just done.",
-            ));
+            say.write(Say::new("It splits. The small ones do the same."));
             for side in [1.0, -1.0] {
                 split_off(&mut commands, &art, *pos, side);
             }
         } else {
-            say.write(Say::new("It does not go back into the glass any more."));
+            say.write(Say::new("It will not go back into the glass."));
         }
         return;
     }
