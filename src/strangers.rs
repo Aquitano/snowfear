@@ -1056,6 +1056,25 @@ impl Stranger {
         self.chilled = 4.0;
     }
 
+    /// The frost trap and the reversed field slow pursuit. Already marked
+    /// dives and strikes keep the timing and range that were promised.
+    pub fn walk_speed(&self, normal: f32) -> f32 {
+        if self.chilled <= 0. {
+            normal
+        } else if self.is_boss() || self.is_facility_guardian() {
+            normal * 0.75
+        } else {
+            normal * 0.5
+        }
+    }
+
+    /// A decoy can change a sentry's next target while it is looking.
+    pub fn distracted_by(&self, at: Vec2, prey: Vec2) -> Option<Vec2> {
+        self.called
+            .filter(|_| at.distance(prey) > IGNORES_THE_WINCH)
+            .map(|(call, _)| call)
+    }
+
     pub fn hurt(&mut self, damage: f32, push: Vec2, is_thrown: bool, by: Option<usize>) {
         let traits = self.breed.traits();
         self.struck_by = by;
@@ -1130,7 +1149,11 @@ impl Stranger {
         let before = at.tile;
         if let Some(goal) = self.route.follow(ground, before, to, false, dt) {
             let way = goal - before;
-            at.tile = ground.slide(before, way.clamp_length_max(speed * dt), false);
+            at.tile = ground.slide(
+                before,
+                way.clamp_length_max(self.walk_speed(speed) * dt),
+                false,
+            );
             if way.length() > TURNS_FROM {
                 self.face_walk(way);
             }
@@ -1432,8 +1455,8 @@ pub fn hunt(
             traits.winds = FIRST_WARNS;
         }
         if other.chilled > 0.0 {
+            traits.speed = other.walk_speed(traits.speed);
             other.chilled -= dt;
-            traits.speed *= if other.is_boss() { 0.75 } else { 0.5 };
         }
         traits.speed += other.haste;
         let side = ground.side(other.aboard);
@@ -1505,6 +1528,11 @@ pub fn hunt(
             other.shove *= slows;
         }
 
+        // The lifetime of a lure passes even during a custom attack.
+        let call = other.called;
+        if let Some((point, left)) = call {
+            other.called = (left > dt && !other.aboard).then_some((point, left - dt));
+        }
         if other.performs > 0.0 {
             other.performs -= dt;
             continue;
@@ -1568,8 +1596,7 @@ pub fn hunt(
         if other.watches() && distance < WATCHES_UNTIL {
             other.visit = Some(Visit::Comes);
         }
-        if let Some((winch, left)) = other.called {
-            other.called = (left > dt && !other.aboard).then_some((winch, left - dt));
+        if let Some((winch, _)) = call {
             let is_free = matches!(other.mood, Mood::Hunting | Mood::Idle(_));
             if is_free && flare.is_none() && distance > IGNORES_THE_WINCH {
                 // They stand around it, not on it.

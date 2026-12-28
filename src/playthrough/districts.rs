@@ -477,3 +477,51 @@ fn the_mooring_light_warms_the_crew_after_the_mast_comes_on() {
     game.wait(0.13);
     assert!(game.run().me.warmth > 30.5);
 }
+
+#[test]
+fn the_ballista_commits_to_a_lure_but_forgets_a_film_that_has_ended() {
+    for duration in [0.2, 1.8] {
+        let (mut game, here) = on_service_road(Land::City);
+        let post = here + Vec2::X * 4.;
+        let image = post + Vec2::X * 3.;
+        crate::expedition::watch::post(&mut game.run(), b'^', post);
+        game.frame();
+        let (id, _) = guard(&mut game).unwrap();
+        game.0
+            .world_mut()
+            .get_mut::<Stranger>(id)
+            .unwrap()
+            .call_to(image, duration);
+        game.wait_until(2., |game| aim(game, id).is_some());
+        // The picture can disappear during the warning, never turning it
+        // back towards the crew at the other end of the road.
+        game.wait(0.55);
+        let shot = aim(&mut game, id).unwrap().reach;
+        assert_eq!(shot.holds(post, image), duration > 1.);
+        assert_eq!(shot.holds(post, here), duration < 1.);
+    }
+}
+
+#[test]
+fn the_frost_trap_slows_a_skimmer_before_it_launches() {
+    let approach = |frozen| {
+        let (mut game, here) = on_service_road(Land::Ice);
+        let post = here + Vec2::X * 7.8;
+        crate::expedition::watch::post(&mut game.run(), b'~', post);
+        game.aim(post);
+        game.frame();
+        if frozen {
+            game.tap(KeyCode::KeyC);
+            assert!(!game.run().expedition.field.ready(0));
+        }
+        let (_, before) = guard(&mut game).unwrap();
+        game.wait(0.25);
+        before.distance(guard(&mut game).unwrap().1)
+    };
+    let normal = approach(false);
+    let slowed = approach(true);
+    assert!(
+        normal > 0.9 && (normal * 0.5 - slowed).abs() < 0.05,
+        "{normal} {slowed}"
+    );
+}

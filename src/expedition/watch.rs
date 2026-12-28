@@ -221,6 +221,13 @@ pub fn defend(
                     continue;
                 };
                 unit.rouse();
+                let to = unit
+                    .distracted_by(pos.tile, to)
+                    .filter(|&bait| {
+                        bait.distance_squared(guard.home) < 14. * 14.
+                            && arena.ground.is_clear(pos.tile, bait)
+                    })
+                    .unwrap_or(to);
                 let (speed, range, seconds, damage) = match breed {
                     Breed::Ballista => (1.65, 10., 1.35, 15.),
                     Breed::Skimmer => (4.2, 6., 0.92, 11.),
@@ -243,7 +250,8 @@ pub fn defend(
                         } else {
                             -1.
                         };
-                        unit.go(&arena.ground, &mut pos, way.perp() * s * dt * 2.);
+                        let strafe = way.perp() * s * dt * unit.walk_speed(2.);
+                        unit.go(&arena.ground, &mut pos, strafe);
                         unit.perform_as(Act::Walk, 0.12);
                     } else {
                         unit.perform_as(Act::Idle, 0.12);
