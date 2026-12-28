@@ -630,3 +630,20 @@ fn the_freight_desks_are_on_the_road_and_can_be_loaded_without_aim() {
         assert!(!game.run().expedition.freight.available(0));
     }
 }
+
+#[test]
+fn a_flare_can_be_laid_at_your_boots_to_warm_you_on_the_walk_home() {
+    let mut game = visit(KeyCode::Digit6, Stop::Village);
+    game.run().tries.is_unhurt = false;
+    game.run().me.warmth = 25.;
+    let me = game.place();
+    let flares = game.run().me.flares;
+    game.aim(me);
+    game.tap(KeyCode::KeyF);
+    game.wait(2.);
+    assert_eq!(game.run().me.flares, flares - 1);
+    let world = game.0.world_mut();
+    let mut lights = world.query_filtered::<&Pos, With<BurningFlare>>();
+    assert!(lights.iter(world).any(|p| p.tile.distance(me) < 0.01));
+    assert!(game.run().me.warmth > 27.);
+}

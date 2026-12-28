@@ -4,7 +4,7 @@ use bevy::{prelude::*, sprite::Anchor};
 
 use crate::{
     art::{Art, Look},
-    cold::Warms,
+    cold::{Stage, Warms},
     controls::Button,
     effects::{Cloud, Particle, Say, flash, spray},
     flare::BurningFlare,
@@ -84,13 +84,16 @@ pub fn prompt(
     {
         return None;
     }
-    let (burner, _) = sites
-        .iter()
-        .find(|(b, at)| !b.lit && close(ground, own.tile, at.tile, 5.2))?;
     let person = run.person(own.player.who)?;
     if person.fallen.is_some() {
         return None;
     }
+    let Some((burner, _)) = sites
+        .iter()
+        .find(|(b, at)| !b.lit && close(ground, own.tile, at.tile, 5.2))
+    else {
+        return warming_up(person.flares, run.warmth_share(), own.exposure.per_second);
+    };
     Some(if person.flares == 0 {
         Prompt::refused(Button::Flare, "A flare would light it")
     } else {
@@ -99,6 +102,24 @@ pub fn prompt(
             format!("{} with a flare", burner.kind.detail().0),
         )
     })
+}
+
+/// Ordinary flares also stop the cold. Only suggest one while losing
+/// heat, and leave the prompt clear once the player is in its light.
+fn warming_up(flares: u32, warmth: f32, change: f32) -> Option<Prompt> {
+    let cold = matches!(Stage::of(warmth), Stage::Freezing | Stage::Numb);
+    (flares > 0 && cold && change < 0.)
+        .then(|| Prompt::press(Button::Flare, "Aim close. Stay by the flare to warm up."))
+}
+
+#[test]
+fn the_flare_hint_leaves_when_the_player_is_warming_up() {
+    assert!(warming_up(1, 34., -1.).is_some());
+    assert!(warming_up(1, 14., -1.).is_some());
+    assert!(warming_up(0, 12., -1.).is_none());
+    assert!(warming_up(1, 60., -1.).is_none());
+    assert!(warming_up(1, 10., 3.).is_none());
+    assert!(warming_up(1, 30., 0.).is_none());
 }
 
 /// The burner owns the state. If two flares land together, use the same
