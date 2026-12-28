@@ -10,6 +10,7 @@ use crate::{
     expedition::{Device, discovery},
     interact::Action,
     iso::{Layer, Pos},
+    pit::{Handle, Track},
     player::Player,
     run::{Journey, Run},
     sound::{Cue, CueAt},
@@ -71,6 +72,12 @@ fn goal(run: &Run) -> Option<Goal> {
             _ => return None,
         };
         (Action::Works(works), line)
+    } else if Handle::Drill.available(run) {
+        let line = "The drill lies past the broken boards.";
+        (Action::Pit(Handle::Drill), line)
+    } else if Handle::Steam(Track::Spur).available(run) {
+        let line = "The cart needs steam. Look for a red valve.";
+        (Action::Pit(Handle::Steam(Track::Spur)), line)
     } else if found.discovered && !found.active {
         (Action::Device(Device::Control), discovery(stop))
     } else if found.active && !found.opened {
