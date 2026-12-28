@@ -56,6 +56,11 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     street::include(models);
     shelters::include(models);
     platforms::include(models);
+    for stride in 0..8 {
+        for forward in [true, false] {
+            models.push((Look::Skater(stride, forward), city::skater(stride, forward)));
+        }
+    }
     for stop in Stop::ALL {
         let building = match stop {
             Stop::Halt => kiln(),

@@ -1037,7 +1037,7 @@ impl Stranger {
         self.perform_as(Act::Idle, 0.1);
     }
 
-    /// It follows the sound of the winch, unless it has somebody right in front of it.
+    /// It follows the winch or the moving picture, unless someone stands closer.
     pub fn call_to(&mut self, winch: Vec2, seconds: f32) {
         self.called = Some((winch, seconds));
         self.think_in = 0.0;

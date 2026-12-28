@@ -180,3 +180,66 @@ pub(super) fn market() -> Model {
         .cuboid([45., 7., 78.], [47., 12., 98.], mint)
         .cuboid([7., -30., 110.], [40., 20., 113.], NEON)
 }
+
+/// The only reel that will still run. A speed skater in a pilot's cap and
+/// a long scarf. The extended leg crosses behind the other on each stroke.
+pub(super) fn skater(stride: u8, forward: bool) -> Model {
+    let way = if forward { Vec2::X } else { -Vec2::X };
+    let q = |x: f32, y: f32, z: f32| (way * x + way.perp() * y).extend(z);
+    let time = stride as f32 * TAU / 8.;
+    let bounce = (time * 2.).cos() * 1.3;
+    let film = textured(
+        [0x364961, 0x7f9eae, 0x89b8cf, 0xb5e0ec, 0xd7f4f3],
+        Texture::Glowing,
+    );
+    let flare = textured(
+        [0x839191, 0x9ab8b8, 0xf2daac, 0xfff3d9, 0xffffe8],
+        Texture::Glowing,
+    );
+    let shade = textured(
+        [0x151b29, 0x273b4d, 0x345169, 0x485c71, 0x83a5bc],
+        Texture::Glowing,
+    );
+    let chin = 33. + bounce;
+    let mut m = Model::body()
+        .capsule(q(-1., 0., 18. + bounce), q(4., 0., 26. + bounce), 6.1, film)
+        .ellipsoid(q(7., 0., chin), [4.4, 4.1, 4.6], flare)
+        .ellipsoid(q(5., 0., chin + 2.4), [5.4, 4.8, 4.5], shade)
+        .capsule(q(7., 0., chin + 3.1), q(12., 0., chin + 2.4), 1.34, film)
+        .capsule(q(2., 0., chin - 2.5), q(6., 0., chin - 3.8), 3.4, flare);
+    for side in [-1., 1.] {
+        let p = side * time.sin();
+        let knee = q(4. + p * 6., side * 3.5, 10.1 + bounce);
+        let x = -4. + p * 10.;
+        let y = side * (4. - p * 3.);
+        let z = 2.1 + (-p).max(0.).powi(2) * 4.2;
+        let elbow = q(1. - p * 8., side * 6.3, 21. + bounce);
+        let hand = q(4. - p * 15., side * 7., 24. + bounce - p * 3.);
+        m = m
+            .capsule(
+                q(4., side * 3.7, chin + 1.),
+                q(5., side * 4., chin - 2.),
+                1.75,
+                shade,
+            )
+            .capsule(q(-2., side * 2., 17. + bounce), knee, 3.45, shade)
+            .capsule(knee, q(x, y, z + 1.3), 2., film)
+            .capsule(q(x - 1., y, z), q(x + 4., y, z), 1.8, shade)
+            .capsule(q(x - 3., y, z - 1.55), q(x + 5., y, z - 1.55), 0.75, flare)
+            .capsule(q(4., side * 3.8, 25. + bounce), elbow, 2.6, film)
+            .capsule(elbow, hand, 1.84, film)
+            .ellipsoid(hand, [1.95; 3], flare);
+    }
+    let mut from = q(3., 1., chin - 3.);
+    for i in 1..6 {
+        let x = i as f32;
+        let to = q(
+            3. - x * 4.2,
+            1.5,
+            chin - 3. + x * 0.71 + (time * 2. + x).sin() * 2.,
+        );
+        m = m.capsule(from, to, 1.6, flare);
+        from = to;
+    }
+    m
+}

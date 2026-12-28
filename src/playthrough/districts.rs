@@ -439,3 +439,41 @@ fn the_two_workshops_warm_up_when_a_flare_hits_either_side() {
     game.tap(KeyCode::KeyJ);
     assert!(game.place().distance(point(Stop::Halt, b'!').unwrap()) < 1.2);
 }
+
+#[test]
+fn the_lux_projector_plays_one_film_and_leaves_with_the_stop() {
+    use crate::expedition::searchlight::Projection;
+    fn films(game: &mut Game) -> usize {
+        let world = game.0.world_mut();
+        world.query::<&Projection>().iter(world).count()
+    }
+    let mut game = visit(KeyCode::Digit8, Stop::Parking);
+    game.tap(KeyCode::Digit8);
+    game.get_to(Stop::Boulevard, 6.);
+    assert_eq!(films(&mut game), 0);
+    let at = approach(&mut game, Device::Control);
+    game.work(at, 0.12);
+    game.work(at, 0.12);
+    assert_eq!(films(&mut game), 1);
+    game.tap(KeyCode::Digit8);
+    game.get_to(Stop::TowerBlock, 6.);
+    assert_eq!(films(&mut game), 0);
+}
+
+#[test]
+fn the_mooring_light_warms_the_crew_after_the_mast_comes_on() {
+    let mut game = visit(KeyCode::Digit7, Stop::Camp);
+    game.tap(KeyCode::Digit7);
+    game.get_to(Stop::Post, 6.);
+    let at = approach(&mut game, Device::Control);
+    game.work(at, 0.12);
+    assert!(game.run().expedition.active);
+    game.clear_the_deck();
+    let centre = point(Stop::Post, b'&').unwrap();
+    // In the first fraction of a turn it passes east of the mast.
+    let middle = centre + Vec2::new(8.7, 1.4);
+    game.put(middle, 0., false);
+    game.run().me.warmth = 30.;
+    game.wait(0.13);
+    assert!(game.run().me.warmth > 30.5);
+}

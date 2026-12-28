@@ -6,6 +6,7 @@ use bevy::{prelude::*, sprite::Anchor};
 pub mod flocks;
 pub mod kit;
 pub mod lights;
+pub mod searchlight;
 pub mod shelters;
 pub mod traces;
 pub mod watch;
@@ -37,6 +38,7 @@ pub struct Expedition {
     pub opened: bool,
     pub discovered: bool,
     clock: f32,
+    sweep: searchlight::Sweep,
     posts: Vec<watch::Post>,
     pub field: kit::Field,
 }
@@ -379,6 +381,18 @@ pub fn use_device(
                     "It slows them now. Use the switch again to leave.",
                 ),
             };
+            let hint = match stop {
+                Stop::Boulevard => {
+                    let center = districts::square(stop).unwrap();
+                    let beam = searchlight::aimed_at(stop, run.expedition.sweep.seconds()).unwrap();
+                    searchlight::start_film(&mut commands, &art, center, beam);
+                    "The skater draws the crowd onto the red strip."
+                }
+                Stop::Post => "Walk in the moving light to get warm.",
+                Stop::Signals => "The green light stuns anything chasing you.",
+                Stop::Array => "Green light slows them. Use the switch to leave.",
+                _ => hint,
+            };
             cues.write(by(sound));
             banner.show(headline, hint);
         }
@@ -454,6 +468,7 @@ pub fn live(
     mut banner: ResMut<Banner>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
+    ground: Res<Ground>,
     mut people: Query<(&mut Player, &Pos), Without<Stranger>>,
     mut enemies: Query<(&mut Stranger, &Pos), Without<Player>>,
     mut moving: Query<
@@ -471,6 +486,8 @@ pub fn live(
     let land = stop.land();
     let dt = time.delta_secs().min(0.05);
     let active = run.expedition.active;
+    run.expedition.sweep.advance(dt);
+    let beam = searchlight::aimed_at(stop, run.expedition.sweep.seconds()).filter(|_| active);
     let before = run.expedition.clock;
     let after = before + dt;
     let beat = after >= CYCLE;
@@ -489,6 +506,9 @@ pub fn live(
             continue;
         }
         at_square |= center.distance_squared(at.tile) < 121.;
+        if stop == Stop::Post && beam.is_some_and(|beam| beam.reaches(&ground, center, at.tile)) {
+            run.on_turn_of(seat, |run| run.warm(12. * dt));
+        }
         if !districts::marked(stop, at.tile) || person.is_dashing() {
             continue;
         }
@@ -553,6 +573,15 @@ pub fn live(
             } else {
                 Cue::BoilerVents
             }));
+        }
+    }
+    if let Some(beam) = beam
+        && dt > 0.
+        && stop != Stop::Post
+        && run.expedition.sweep.pulse()
+    {
+        for (mut other, at) in &mut enemies {
+            beam.catches(stop, &ground, center, at.tile, &mut other);
         }
     }
     if beat || (active && land == Land::Institute) {

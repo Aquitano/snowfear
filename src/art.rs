@@ -77,6 +77,7 @@ pub enum Look {
     SupplyCrate,
     Boots,
     Bootprint(u8),
+    Skater(u8, bool),
     Bird(fliers::Bird, fliers::Wing, bool),
     Bucket,
     Lantern,
@@ -1153,6 +1154,7 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
             | Look::Gust(_)
             | Look::Slash(_)
             | Look::Bootprint(_)
+            | Look::Skater(..)
             | Look::LightPatch => Paint::Haze,
             _ => Paint::Solid,
         };

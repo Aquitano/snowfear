@@ -134,45 +134,19 @@ fn bulb(colour: Vec3, radius: f32, power: f32, halo: f32) -> Glow {
 /// are measured in the same model pixels as the fixture above.
 fn searchlight(stop: Stop, t: f32, on: bool) -> Option<([f32; 3], Spotlight, Glow)> {
     let white = Vec3::new(0.8, 0.91, 1.);
-    let (source, target, tint, radius, power) = match stop {
-        Stop::Post => {
-            let d = Vec2::from_angle(t * 0.41);
-            (
-                (d * 18.).extend(135.),
-                (d * 143.).extend(0.),
-                HONEY,
-                43.,
-                if on { 3.65 } else { 2.45 },
-            )
-        }
-        Stop::Boulevard => (
-            Vec3::new(0., 49., 49.),
-            Vec3::new(65. * (t * 0.76).sin(), 114., 0.),
-            white,
-            26.,
-            if on { 2.4 } else { 0.78 },
-        ),
-        Stop::Array => (
-            Vec3::new(15., 36., 133.),
-            Vec3::new((t * 0.55).cos() * 94., 135. + (t * 0.48).sin() * 14., 0.),
-            if on { JADE } else { Vec3::new(0.63, 0.36, 1.) },
-            26.,
-            2.8,
-        ),
-        Stop::Signals => (
-            Vec3::new(48., 9., 127.),
-            Vec3::new(55., 45. + (t * 0.47).sin() * 87., 0.),
-            if on { JADE } else { HONEY },
-            31.,
-            2.85,
-        ),
+    let beam = super::searchlight::aimed_at(stop, t)?;
+    let (tint, power) = match stop {
+        Stop::Post => (HONEY, if on { 3.65 } else { 2.45 }),
+        Stop::Boulevard => (white, if on { 2.4 } else { 0.78 }),
+        Stop::Array => (if on { JADE } else { Vec3::new(0.63, 0.36, 1.) }, 2.8),
+        Stop::Signals => (if on { JADE } else { HONEY }, 2.85),
         _ => return None,
     };
     Some((
-        source.to_array(),
+        beam.source.to_array(),
         Spotlight {
-            axis: target - source,
-            radius,
+            axis: beam.target.extend(0.) - beam.source,
+            radius: beam.radius,
         },
         Glow::new(tint, 347., power).halo(23., 0.66, 0.),
     ))
@@ -430,7 +404,9 @@ pub fn show(
     }
     for (accent, mut at, mut glow, spot) in &mut lamps {
         if let Some(mut spot) = spot {
-            if let Some((offset, beam, mut light)) = searchlight(stop, t, on) {
+            if let Some((offset, beam, mut light)) =
+                searchlight(stop, run.expedition.sweep.seconds(), on)
+            {
                 *at = place(origin, offset);
                 *spot = beam;
                 light.power *= 0.68 + night * 0.32;

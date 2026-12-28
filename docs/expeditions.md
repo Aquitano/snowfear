@@ -21,6 +21,15 @@ Every district has its own machine. Stand at its controls and press **E**. Once 
 | Ice | Ivory shelf, whale road, blue dig | Keep moving when the ice cracks. Split the thin walls to uncover a shorter path. |
 | Institute | Midnight sun, polar lens, sleep engine | Walk around the violet field. Reverse it to slow your pursuers, then use the controls again to return to the platform. |
 
+### Moving light
+
+At four of the landmarks, power the equipment to put the moving light to work.
+
+- **Signal works** — Lead a pursuer into the green beam to interrupt its attack.
+- **Mooring field** — Walk with the amber pool to warm up as you wait for the parachute.
+- **Lux cinema** — Keep clear of the projected skater. The crowd follows the film onto the live strip.
+- **Polar lens** — The green scan chills anything hunting you. Use the controls again to get home.
+
 ## What follows you home
 
 Use **C** on foot and **X** to change tools before spending a charge. Everyone has access to the collection. Each player gets one use per stop, even if you have found several tools. Holding **G** shows what your current tool does.
