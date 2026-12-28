@@ -75,6 +75,7 @@ const KEYS: [&[(&[&str], &str)]; 2] = [
         (&["1", "2", "3"], "Weapons"),
         (&["H"], "Whistle at a stop"),
         (&["G"], "Hold for the map"),
+        (&["V"], "Change view"),
     ],
     &[
         (&["Q"], "Build, or move"),
@@ -306,6 +307,9 @@ fn spawn_list(
             if matches!(kind, MenuKind::Title | MenuKind::Together) {
                 spawn_places(room, font);
             }
+            if kind == MenuKind::Title && crate::tryout::IS_IN {
+                spawn_tour(room, font);
+            }
             let mut page = room.spawn((
                 Plate::Page.node(),
                 Node {
@@ -364,6 +368,57 @@ fn spawn_list(
                 }
             });
         });
+}
+
+/// In the solo test build the station platform doubles as a route selector.
+fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font) {
+    use crate::{stops::Stop, tryout::TOUR};
+
+    let destination = |line: &mut ChildSpawnerCommands,
+                       (key, digit, stop): (KeyCode, &'static str, Stop)| {
+        let label = match stop {
+            Stop::Station => "Nuclear station",
+            Stop::IceShelf => "Ice",
+            _ => stop.land().name(),
+        };
+        line.spawn((
+            Plate::Row { lit: false }.node(),
+            Presses(Some(key)),
+            Node {
+                width: px(if stop == Stop::Station { 123 } else { 60 }),
+                height: px(17),
+                padding: UiRect::horizontal(px(3)),
+                ..row(4.0)
+            },
+        ))
+        .with_children(|button| {
+            cap(button, font, digit);
+            button.spawn(ink(font, label, TEXT));
+        });
+    };
+    room.spawn((
+        OnlyAlone,
+        Plate::Page.node(),
+        super::placed(Node {
+            left: px(8),
+            bottom: px(10),
+            padding: UiRect::all(px(8)),
+            ..column(4.0)
+        }),
+    ))
+    .with_children(|panel| {
+        panel.spawn(lettering(font, "EXPEDITION TOUR", 1.0, ACCENT));
+        destination(panel, TOUR[0]);
+        for pair in TOUR[1..].chunks(2) {
+            panel.spawn(row(3.0)).with_children(|line| {
+                for &entry in pair {
+                    destination(line, entry);
+                }
+            });
+        }
+        panel.spawn(lettering(font, "Repeat a key to explore", 1.0, TEXT));
+        panel.spawn(lettering(font, "No progress saved", 1.0, DIM));
+    });
 }
 
 fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, legacy: &Legacy) {

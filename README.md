@@ -34,7 +34,8 @@ Whoever has the code can join, so send it only to people you want in your game. 
 | Left button | The weapon in your hand. While you place something, put it down. |
 | Right button | Strike with the bar. While you place something, take it back. |
 | Q | Build: what you put up yourself. With the pointer on something of yours, move it |
-| F | Throw a flare at the pointer |
+| F | Throw a flare at the pointer. Land it by a red burner to heat a shelter. |
+| V | Switch between the overhead view and first person. In a browser, click the game to capture the mouse when prompted. |
 | SPACE | Dash. At a striped doorway, press once to step across. The diamond marks your landing. When the other train pulls alongside, jump across or back from the open side. |
 | G | Hold for the map of the stop. Gold marks the next objective, and green marks optional machinery. The clock keeps running. |
 | C | Use your field tool ashore. Each crew member gets one charge per stop. |
@@ -66,7 +67,7 @@ mise run play
 
 - `mise run check` checks the formatting, runs the lints, and runs the tests, which play the game without a window.
 - `mise run web` builds `dist/snowfear.html`, one file that runs in any browser with WebGL 2. You can only play alone there.
-- `mise run play-debug` and `mise run web-debug` add a page for trying anything out. Press T during a round. For a solo tour, press **4** at the title for the Nuclear facility or **5–9** and **0** for the six lands. Repeat the number to move on. **N** changes the light, **O** hides the instruments and **K** loads and recharges the field tools. Tour runs leave progress untouched.
+- `mise run play-debug` and `mise run web-debug` add a page for trying anything out. Press T during a round. For a solo tour, choose a destination on the title page or press **4** for the Nuclear facility or **5–9** and **0** for the six lands. Repeat the number to move on. **J** visits the shelters. **N** changes the light, **O** hides the instruments and **K** loads and recharges the field tools. Tour runs leave progress untouched.
 
 A game you build yourself never looks for updates.
 

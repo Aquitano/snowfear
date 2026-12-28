@@ -184,20 +184,20 @@ const FOE_FROM: f32 = 4.0;
 /// Seconds that the other train needs at least to come alongside.
 const TIME_TO_COME: f32 = 30.0;
 
+/// The first stop in each part of the solo tour, shared with the buttons on the title.
+pub const TOUR: [(KeyCode, &str, Stop); 7] = [
+    (KeyCode::Digit4, "4", Stop::Station),
+    (KeyCode::Digit5, "5", Stop::Halt),
+    (KeyCode::Digit6, "6", Stop::Village),
+    (KeyCode::Digit7, "7", Stop::Camp),
+    (KeyCode::Digit8, "8", Stop::Parking),
+    (KeyCode::Digit9, "9", Stop::IceShelf),
+    (KeyCode::Digit0, "0", Stop::Laboratory),
+];
+
 pub fn destination(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
-    use KeyCode::*;
-    [
-        (Digit4, Stop::Station),
-        (Digit5, Stop::Halt),
-        (Digit6, Stop::Village),
-        (Digit7, Stop::Camp),
-        (Digit8, Stop::Parking),
-        (Digit9, Stop::IceShelf),
-        (Digit0, Stop::Laboratory),
-    ]
-    .into_iter()
-    .find(|(k, _)| keys.just_pressed(*k))
-    .map(|(_, stop)| stop)
+    TOUR.into_iter()
+        .find_map(|(key, _, stop)| keys.just_pressed(key).then_some(stop))
 }
 
 // Noon, the last orange sun, a clear night and a cold dawn.

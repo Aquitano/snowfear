@@ -4,6 +4,10 @@ Follow the striped road by the last car. It connects the old stop to a district 
 
 Hold **G** to unfold your map. Gold marks the next objective, green crosses mark optional equipment and white marks your position. The train and your crew stay on the map even when you lose sight of them. The clock keeps running.
 
+An outline of a flame marks a cold shelter. On each ordinary stop, look for two of them along the side streets. Aim a flare at the snow beside a red burner with **F**. The first flare that catches leaves an ember for the crew. Anyone can warm up there until the train pulls out.
+
+Press **V** to look through your character’s eyes. If the browser asks for a click, click the game once to look around. Press **V** again for the overhead view.
+
 ## What to look for
 
 Every district has its own machine. Stand at its controls and press **E**. Once you have changed the machinery, follow the gold marker to a case. You get three embers, ammunition, a flare and coal. The first case you open in each land also gives the crew a tool to carry on the train.
@@ -46,7 +50,7 @@ Hold **E** at the cradle to extract the core. The gallery lights change, the con
 
 ## Looking around in a test build
 
-A build made with `mise run play-debug` or `mise run web-debug` has a solo tour. Press a number at the title. These runs leave progress untouched.
+A build made with `mise run play-debug` or `mise run web-debug` has a solo tour. Click a destination or press a number at the title. These runs leave progress untouched.
 
 | Key | Destination |
 | --- | --- |
@@ -58,7 +62,7 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 | **9** | Ice |
 | **0** | Institute |
 
-Repeat a number to visit the next district in that land. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
+Repeat a number to visit the next district in that land. **J** cycles between its two shelters and the controls. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
 
 ## Design references
 

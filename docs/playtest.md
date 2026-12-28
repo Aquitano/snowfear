@@ -162,6 +162,8 @@ Every ordinary stop has a second district beyond the platform. The service road 
 - Visit a land twice. A second case should still give three embers, ammunition, a flare and coal. Its tool appears only once in the collection.
 - Open a case with two players at once. There is one supply drop. Both can use the tool separately with C. X changes only your own selection.
 - Spend a charge, board, step out and try again. Only leaving for the next stop restores a charge.
+- Aim a flare at each shelter. A flare behind a wall should leave the burner dark. Two people lighting the same burner should find a single ember between them. The fire stays lit even when you walk away and return.
+- Switch to first person with V, open the pack and return to the game. The mouse should move freely over the pack. In a browser, clicking to look again should leave your ammunition untouched.
 - Walk through the yellow stripes in both directions. Try the outside edges while hauling the core and while the dash is cooling down. A shut door, a moving train and a solid object on the landing should all prevent crossing.
 
 ## Stops with something of their own
