@@ -332,13 +332,13 @@ fn spawn_list(
                     spawn_album(page, font, art, trophies, choices, land);
                     return;
                 }
-                spawn_head(page, font, kind, legacy);
-                if kind == MenuKind::Controls {
-                    spawn_keys(page, font);
-                }
                 if kind == MenuKind::Trophies {
                     spawn_trophies(page, font, art, trophies, choices);
                     return;
+                }
+                spawn_head(page, font, kind, legacy);
+                if kind == MenuKind::Controls {
+                    spawn_keys(page, font);
                 }
                 // The longest lists would not fit otherwise.
                 let (height, gap) = match choices.len() {
@@ -687,7 +687,11 @@ fn spawn_album(
                 }
                 rows.spawn(lettering(
                     font,
-                    "Open gold cases to\ncollect stamps.",
+                    if count == album::STAMPS.len() {
+                        "The book is full.\nKeep it safe."
+                    } else {
+                        "Open gold cases to\ncollect stamps."
+                    },
                     1.,
                     DIM,
                 ));
@@ -769,7 +773,25 @@ fn spawn_trophies(
         done.count(),
         Achievement::ALL.len(),
     );
-    page.spawn(lettering(font, &counts, 1.0, DIM));
+    let stamps = crate::expedition::album::STAMPS;
+    let collected = stamps.iter().filter(|s| trophies.stamped(s.stop)).count();
+    page.spawn(row(12.)).with_children(|head| {
+        head.spawn((
+            Plate::Sign.node(),
+            Node {
+                padding: UiRect::axes(px(8), px(1)),
+                ..default()
+            },
+        ))
+        .with_child(ink(font, MenuKind::Trophies.title(), INK));
+        head.spawn(lettering(font, &counts, 1.0, DIM));
+        head.spawn(lettering(
+            font,
+            &format!("Stamps {collected} of {}", stamps.len()),
+            1.,
+            ACCENT,
+        ));
+    });
     page.spawn(row(10.0)).with_children(|sides| {
         sides
             .spawn(Node {
@@ -781,7 +803,7 @@ fn spawn_trophies(
                     spawn_choice(rows, font, art, index, *choice, 14.0);
                 }
             });
-        sides.spawn(column(2.0)).with_children(|lines| {
+        sides.spawn(column(0.0)).with_children(|lines| {
             for achievement in Achievement::ALL {
                 let is_done = trophies.has(achievement);
                 let (_, _, takes) = achievement.facts();

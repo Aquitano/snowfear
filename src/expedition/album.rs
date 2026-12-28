@@ -16,18 +16,14 @@ const fn stamp(stop: Stop, key: &'static str, detail: &'static str) -> Stamp {
 use Stop::*;
 pub const STAMPS: &[Stamp] = &[
     stamp(Halt, "kiln", "Small boots dried on the lip of the kiln."),
-    stamp(
-        ColdStore,
-        "thaw",
-        "The first clear pipe fed the public baths.",
-    ),
-    stamp(Yard, "rolling", "A row of spoons went through the rollers."),
+    stamp(ColdStore, "thaw", "The first pipe fed the town baths."),
+    stamp(Yard, "rolling", "A spoon lies flat under the rollers."),
     stamp(
         Signals,
         "switches",
         "One green lens is cut from a wine bottle.",
     ),
-    stamp(Pit, "pit", "The cage came up with a pot of tea, still hot."),
+    stamp(Pit, "pit", "Tea came up in the cage, still hot."),
     stamp(Village, "sap", "The ladder grew into the bark years ago."),
     stamp(
         Glasshouse,
@@ -36,21 +32,9 @@ pub const STAMPS: &[Stamp] = &[
     ),
     stamp(Timber, "mill", "A new oak spoke holds the old wheel true."),
     stamp(Lake, "ferry", "Two tickets. Both for the return crossing."),
-    stamp(
-        Camp,
-        "airlift",
-        "Last cargo on the manifest, a crate of pears.",
-    ),
-    stamp(
-        Post,
-        "mooring",
-        "A wedding dress became the first parachute.",
-    ),
-    stamp(
-        Express,
-        "airmail",
-        "Every letter in the sack is for the same house.",
-    ),
+    stamp(Camp, "airlift", "The last crate held six pears."),
+    stamp(Post, "mooring", "A bridal gown became a parachute."),
+    stamp(Express, "airmail", "Every letter bears the same address."),
     stamp(
         Parking,
         "terminus",
