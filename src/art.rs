@@ -41,7 +41,7 @@ use crate::{
     arms::{Gun, Part as Fitting},
     fire::{Heat, Notch},
     flare::FEARED,
-    intro, iso,
+    iso,
     relief::Footprints,
     room::RIME,
     run::Run,
@@ -59,6 +59,7 @@ pub use district::{
 };
 use figures::{Half, Legs, Pose, Sheet, Tool};
 pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
+pub use hull::raiders::phase as drive_phase;
 pub use ice::{FISSURES, Frozen};
 use icons::Icon;
 use models::*;
@@ -342,7 +343,10 @@ pub enum Look {
     Press,
     GunStand,
     Watchdog,
-    DeckCar,
+    RivalEngine,
+    RivalRods(u8),
+    PassingCar(u8),
+    DeckCar(u8),
     RedLamp,
     Chest {
         open: bool,
@@ -814,7 +818,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Press, arsenal::press()),
         (Look::GunStand, arsenal::gun_stand()),
         (Look::Watchdog, arsenal::watchdog()),
-        (Look::DeckCar, arsenal::deck_car()),
+        (Look::RivalEngine, hull::raiders::engine()),
         (Look::RedLamp, arsenal::red_lamp()),
         (Look::Chest { open: false }, arsenal::chest(false)),
         (Look::Chest { open: true }, arsenal::chest(true)),
@@ -866,22 +870,30 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::IceMound, cars::ice_mound()),
     ]);
     models.extend(all_upgrades());
-    for number in 1..=intro::CARS as u8 {
+    for frame in 0..hull::raiders::FRAMES {
+        models.push((Look::RivalRods(frame), hull::raiders::running_gear(frame)));
+    }
+    for car in 0..crate::rival::CARS as u8 {
+        models.push((Look::PassingCar(car), hull::raiders::freight(car)));
+        models.push((
+            Look::DeckCar(car),
+            hull::raiders::deck(arsenal::deck_car(), car),
+        ));
+    }
+    for number in 1..=crate::train::CARS as u8 {
         for lit in [false, true] {
             models.push((
                 Look::ClosedCar { number, lit },
                 hull::closed_car(number, lit),
             ));
-            if usize::from(number) <= crate::train::CARS {
-                models.push((
-                    Look::OpenCar {
-                        number,
-                        lit,
-                        has_side: true,
-                    },
-                    hull::at_platform(number, lit),
-                ));
-            }
+            models.push((
+                Look::OpenCar {
+                    number,
+                    lit,
+                    has_side: true,
+                },
+                hull::at_platform(number, lit),
+            ));
         }
     }
     for flame in 0..3 {
@@ -1198,7 +1210,10 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         }
         // The cut that shows the inside of the train is not there for the light.
         let walls = match look {
-            Look::CarShell(_) | Look::ClosedCar { .. } | Look::OpenCar { .. } => car_walls(),
+            Look::CarShell(_)
+            | Look::ClosedCar { .. }
+            | Look::OpenCar { .. }
+            | Look::PassingCar(_) => car_walls(),
             // Its bars are so thin that their shadows would only be dots.
             Look::Floodlight => spots::floodlight_foot(),
             _ => model,

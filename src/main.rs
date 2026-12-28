@@ -561,6 +561,7 @@ fn lay_out_steps(app: &mut App) {
                     visitors::pose_treader,
                     bodies::pose_falling,
                     rival::pose_prisoners,
+                    rival::turn_wheels,
                     lying_fire::look_familiar,
                     (spots::cut_the_hill_open, spots::open_the_glass),
                     body::dress,

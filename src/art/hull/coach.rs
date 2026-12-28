@@ -161,29 +161,21 @@ pub(super) fn roof(mut m: Model, number: u8, lit: bool) -> Model {
     } else {
         plain(GLASS).snowed(0.25)
     };
-    if number <= 4 {
-        // Segmented cornice follows the break of the roof above the windows.
-        for (start, end) in [(0., 96.), (128., CAR)] {
-            m = m.cuboid([61., start, 63.], [69.5, end, 70.], paint).cuboid(
-                [63., start, 69.],
-                [69.6, end, 70.],
-                ENAMEL,
-            );
-        }
-        m = badge(m, number);
+    // Segmented cornice follows the break of the roof above the windows.
+    for (start, end) in [(0., 96.), (128., CAR)] {
+        m = m.cuboid([61., start, 63.], [69.5, end, 70.], paint).cuboid(
+            [63., start, 69.],
+            [69.6, end, 70.],
+            ENAMEL,
+        );
     }
+    m = badge(m, number);
     match number {
         1 => saloon(m, paint, panes),
         2 => hospital(m, paint, panes),
         3 => armoury(m, paint, panes),
         4 => forge(m, paint, panes, lit),
-        // The extra carriages in the opening use the old freight roof.
-        _ => m
-            .cuboid([14., 14., ROOF], [44., 48., ROOF + 8.], ROOF_GEAR)
-            .cuboid([44., 18., ROOF + 1.], [44.6, 44., ROOF + 6.], LOUVRES)
-            .cylinder([28., 70., ROOF], 2, 8., 5., ROOF_GEAR)
-            .cylinder([28., 92., ROOF], 2, 8., 5., ROOF_GEAR)
-            .cuboid([16., 110., ROOF], [40., 134., ROOF + 5.], ROOF_GEAR),
+        _ => unreachable!("no coach {number}"),
     }
 }
 

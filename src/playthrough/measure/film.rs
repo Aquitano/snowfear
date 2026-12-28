@@ -314,6 +314,58 @@ fn boarding(game: &mut Game, stride: usize) {
     }
 }
 
+/// The lamp crosses the windows in the opening. The same engine should
+/// be recognisable much later as it draws alongside the front carriage.
+fn passing(game: &mut Game, stride: usize) {
+    game.0.world_mut().resource_mut::<Opening>().seen = false;
+    game.set_off();
+    game.wait_until(2., |g| g.screen() == Screen::Playing);
+    for i in 0..250 {
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("pass-{i:03}"));
+        }
+        game.frame();
+    }
+    assert!(game.is_in_control());
+    assert!(!game.run().is_burning());
+}
+
+fn boarded(game: &mut Game, stride: usize) {
+    use KeyCode::*;
+    tap(game, Digit3);
+    game.wait_until(20., |g| g.is_in_control());
+    game.skip_lessons();
+    game.run().rival.is_called = true;
+    game.run().hour = 21.7;
+    game.wait_until(20., |g| g.run().rival.phase.is_some());
+    game.put(Vec2::new(3.2, 1.9), FLOOR, true);
+    for i in 0..130 {
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("ambush-{i:03}"));
+        }
+        game.frame();
+    }
+    assert!(game.run().rival.is_beside());
+    // Focus on the landing and the illuminated lever, then come back.
+    // The second shot clears the attackers to keep the lever visible.
+    game.clear_the_deck();
+    game.put(Vec2::new(3.3, 17.4), FLOOR, true);
+    advance(game, 15);
+    for i in 0..81 {
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("jump-{i:03}"));
+        }
+        match i {
+            7 | 54 => game.keys().press(Space),
+            9 | 56 => game.keys().release(Space),
+            36 => assert!(!game.player().aboard),
+            _ => {}
+        }
+        game.frame();
+    }
+    assert!(game.player().aboard);
+}
+
 fn workshop(game: &mut Game) {
     use KeyCode::*;
     tap(game, Digit6);
@@ -664,6 +716,8 @@ fn shoot(name: &str, stride: usize) {
             | "shelters"
             | "coaches"
             | "boarding"
+            | "passing"
+            | "ambush"
             | "helmet"
             | "guides"
             | "freight"
@@ -682,6 +736,8 @@ fn shoot(name: &str, stride: usize) {
             "shelters" => workshops(&mut game),
             "coaches" => coaches(&mut game),
             "boarding" => boarding(&mut game, stride),
+            "passing" => passing(&mut game, stride),
+            "ambush" => boarded(&mut game, stride),
             "home" | "marks" => homecoming(&mut game, name, stride),
             "plant" => plant(&mut game),
             "departure" => departure(&mut game),

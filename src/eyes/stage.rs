@@ -942,6 +942,7 @@ pub(super) fn set_up(
                                 | Look::Rotor(..)
                                 | Look::Skater(..)
                                 | Look::MineCage(_)
+                                | Look::RivalRods(_)
                                 | Look::Working(..)
                                 | Look::Shelter(..)
                                 | Look::Strongbox(..)

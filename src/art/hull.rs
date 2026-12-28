@@ -1,6 +1,7 @@
 //! The train as it looks from outside. x = 69 is the side facing the viewer.
 
 mod coach;
+pub(super) mod raiders;
 
 pub(super) use coach::pilot;
 
