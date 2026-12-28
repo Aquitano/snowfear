@@ -23,11 +23,11 @@ jobs:
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
+      # The computers of GitHub bring the newest Rust along. Only an older or a newer one has to be loaded.
       - run: |
+          rustc --version | grep -qF 'rustc 1.100.1 ' && exit
           rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt
           rustup default 1.100.1
-      # The game links the sound library that every Linux desktop has, but not this computer.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with: { key: "${{ matrix.name }}" }
       - run: ${{ matrix.run }}
