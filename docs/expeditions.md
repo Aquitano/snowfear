@@ -6,7 +6,7 @@ Hold **G** to unfold your map. Gold marks the next objective, green crosses mark
 
 An outline of a flame marks a cold shelter. On each ordinary stop, look for two of them along the side streets. Aim a flare at the snow beside a red burner with **F**. The first flare that catches leaves an ember for the crew. Anyone can warm up there until the train pulls out.
 
-Press **V** to look through your character’s eyes. If the browser asks for a click, click the game once to look around. Press **V** again for the overhead view.
+Press **V** to look through your character’s eyes. If the browser asks for a click, click the game once to look around. Press **V** again for the overhead view. In the woods, the waste, the ice desert or the Institute, look up on a clear winter night for the northern lights.
 
 ## What to look for
 
@@ -47,6 +47,21 @@ Use **C** on foot and **X** to change tools before spending a charge. Everyone h
 
 **Skimmers** commit to a straight dive. Step aside when the lane lights up. A **Ballista** braces behind its armour, then exposes its hot machinery after firing. Wait for the cooling light. Hit a **Mender** while it is welding to interrupt the repair.
 
+## Eight branch lines
+
+Watch the ground and the machinery for signs of how a boss fights. The warning marks show where a blow will fall.
+
+| Branch | What to watch for |
+| --- | --- |
+| Foundry | Fight between the rows of trucks below the furnace door. Get a truck between you and the Smelter when it charges. |
+| Sawmill | Keep a tree between you and the Sawyer. When the blade bites into the wood, turn and shoot. |
+| Observatory | Go under cover when the Stargazer calls down stars. The path under the telescope leads to a roof. |
+| Breakwater | Draw the Icebound away from the dry islands. Its heavy stamp can break the ice beneath it. |
+| Flooded station | Turn on the pumps to bring down the intake gate. Keep the Drowned away from the switch. |
+| Skyline | Use the walls to break the Last Tenant’s line of sight. Watch the light across the street. |
+| Crevasse | Watch for the cable car and the rocks under its two pylons. The Maw cannot sense you on rock. A flare can draw it away. |
+| Vault | Break the four culture tanks before Specimen Nine can heal in them. The scanner overhead changes from green to red as the tanks go dark. |
+
 ## The Nuclear facility
 
 After three stops you can take the route to the plant. Find the wheel in the hut by the rails. Follow yellow to the gate and hold **E**. From there, copper leads to the turbine. Put four pieces of coal in your bag before starting it.
@@ -55,7 +70,7 @@ All eight pressure doors span three tiles. Walk or dash toward an unused unlocke
 
 Blue leads to the fuel cradle. Green leads to the two coolant pumps. Taking either detour opens a shortcut back to the platform. Each running pump reduces exposure and gives you more time to shoot the Custodian while it vents.
 
-Hold **E** at the cradle to extract the core. The gallery lights change, the control rods come down and the refuelling crane wakes. Get out of the marked rail lanes, step through the expanding waves and leave the marked impact sites. Fire when the vents open. Destroying the Custodian wins the round.
+Hold **E** at the cradle to extract the core. Watch the loader slide down the rail and lower the Custodian to the landing. The gallery lights change, the control rods come down and the refuelling crane wakes. Get out of the marked rail lanes, step through the expanding waves and leave the marked impact sites. Fire when the vents open. Destroying the Custodian wins the round.
 
 ## Looking around in a test build
 
@@ -70,8 +85,9 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 | **8** | City |
 | **9** | Ice |
 | **0** | Institute |
+| **B** | Eight branch bosses, starting at the Foundry |
 
-Repeat a number to visit the next district in that land. **J** cycles between its two shelters and the controls. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
+Repeat a number to visit the next district in that land. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The boss waits until you move or attack. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
 
 ## Design references
 

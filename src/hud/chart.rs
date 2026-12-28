@@ -5,7 +5,7 @@ use bevy::prelude::*;
 
 use super::{ACCENT, DIM, Font, Plate, TEXT, column, lettering, padded, placed, row};
 use crate::{
-    art::raster,
+    art::{Art, icons::Icon, raster},
     expedition::{Device, kit},
     ground::Ground,
     interact::Action,
@@ -33,6 +33,8 @@ pub struct Map;
 pub struct Survey;
 #[derive(Component)]
 pub struct Title;
+#[derive(Component)]
+pub struct Badge;
 #[derive(Component)]
 pub struct Note;
 #[derive(Component)]
@@ -91,7 +93,18 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                     ..row(2.)
                 })
                 .with_children(|line| {
-                    line.spawn((Title, lettering(font, "", 1., ACCENT)));
+                    line.spawn(row(4.)).with_children(|left| {
+                        left.spawn((
+                            Badge,
+                            ImageNode::default(),
+                            Node {
+                                width: px(14),
+                                height: px(14),
+                                ..default()
+                            },
+                        ));
+                        left.spawn((Title, lettering(font, "", 1., ACCENT)));
+                    });
                     line.spawn(lettering(font, "LIVE   /   G", 1., DIM));
                 });
                 page.spawn((
@@ -312,7 +325,18 @@ fn caption(stop: Stop, run: &Run) -> &'static str {
         };
     }
     if let Some(boss) = stops::boss_kind(stop) {
-        return boss.title();
+        use stops::BossKind::*;
+        return match boss {
+            Foundry => "Lure the Smelter into a truck.",
+            Sawmill => "Lead the Sawyer into a tree.",
+            Observatory => "Get under a roof when the stars fall.",
+            Breakwater => "Draw the Icebound onto thin ice.",
+            Flooded if run.flooded.powered => "Protect the switch from the Drowned.",
+            Flooded => "Throw the switch to drain the water.",
+            Skyline => "Hide from the beam or dash through.",
+            Crevasse => "Stand on rock. A flare draws the Maw.",
+            Vault => "Break the green tanks. Avoid the gas.",
+        };
     }
     if run.expedition.opened {
         return "Case empty. The brass squares lead home.";
@@ -327,6 +351,7 @@ fn symbol(action: Action, run: &Run) -> Option<Mark> {
     match action {
         Action::Works(work) if Some(work) == run.station.objective() => Some(Mark::Target),
         Action::Works(work @ Works::Pump(_)) if run.offers(work) => Some(Mark::Option),
+        Action::Mains if run.journey == Journey::Docked(Stop::Flooded) => Some(Mark::Option),
         Action::Device(Device::Control) if !run.expedition.active => Some(Mark::Target),
         Action::Device(Device::Cache) if run.expedition.active && !run.expedition.opened => {
             Some(Mark::Target)
@@ -400,14 +425,19 @@ pub fn update(
     own: Res<Own>,
     ground: Res<Ground>,
     devices: Query<(&Action, &Pos)>,
-    (foes, sites): (
+    (foes, sites, tanks): (
         Query<(&crate::strangers::Stranger, &Pos)>,
         Query<(&crate::expedition::shelters::Burner, &Pos)>,
+        Query<&Pos, With<crate::bosses::Tank>>,
     ),
     mut symbols: Query<(&Legend, &mut Node), (Without<Key>, Without<Survey>)>,
     mut sheet: Single<&mut Node, With<Survey>>,
     mut hint: Single<&mut Node, (With<Key>, Without<Survey>)>,
-    mut title: Single<&mut Text, With<Title>>,
+    (art, mut title, mut badge): (
+        Res<Art>,
+        Single<&mut Text, With<Title>>,
+        Single<&mut ImageNode, (With<Badge>, Without<Map>)>,
+    ),
     mut note: Single<&mut Text, (With<Note>, Without<Title>)>,
     paper: Single<&ImageNode, With<Map>>,
     mut images: ResMut<Assets<Image>>,
@@ -445,6 +475,15 @@ pub fn update(
     let name = districts::name(stop)
         .filter(|_| run.expedition.discovered)
         .unwrap_or_else(|| stop.name());
+    let emblem = if stop == Stop::Station {
+        Icon::Reactor
+    } else {
+        Icon::District(stop.land())
+    };
+    let picture = art.icon(emblem);
+    if badge.image != picture {
+        badge.image = picture;
+    }
     title.set_if_neq(Text::new(name.to_uppercase()));
     note.set_if_neq(Text::new(caption(stop, &run)));
 
@@ -469,8 +508,11 @@ pub fn update(
             plan.mark(cell(pos.tile), mark, false);
         }
     }
+    for pos in &tanks {
+        plan.mark(cell(pos.tile), Mark::Option, false);
+    }
     for (unit, pos) in &foes {
-        if unit.is_boss() && unit.is_hunting() {
+        if (unit.is_boss() || unit.is_facility_guardian()) && unit.is_hunting() {
             plan.mark(cell(pos.tile), Mark::Target, false);
         }
     }

@@ -154,6 +154,7 @@ fn is_for_pages(presses: &Presses) -> bool {
                 | KeyCode::Tab
                 | KeyCode::Escape
                 | KeyCode::KeyM
+                | KeyCode::KeyB
                 | KeyCode::Minus
                 | KeyCode::Equal
                 | KeyCode::Digit1

@@ -168,7 +168,7 @@ pub struct Tries {
     pub wants_throat: bool,
     /// A fire that lies burns at the next stop.
     pub wants_fire: bool,
-    /// Only a visit started with the number keys can jump between landmarks.
+    /// Only a visit started from the tour board can jump between landmarks.
     pub touring: bool,
     pub photograph: bool,
     /// Until the tester leaves this spot or works the lever, the guards wait.
@@ -195,7 +195,11 @@ pub const TOUR: [(KeyCode, &str, Stop); 7] = [
     (KeyCode::Digit0, "0", Stop::Laboratory),
 ];
 
-pub fn destination(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
+pub fn from_title(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
+    destination(keys).or_else(|| keys.just_pressed(KeyCode::KeyB).then_some(Stop::Foundry))
+}
+
+fn destination(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
     TOUR.into_iter()
         .find_map(|(key, _, stop)| keys.just_pressed(key).then_some(stop))
 }

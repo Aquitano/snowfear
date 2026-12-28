@@ -9,6 +9,7 @@ mod ice;
 mod institute;
 mod platforms;
 mod shelters;
+mod sidings;
 mod street;
 mod trades;
 pub use street::Street;
@@ -57,6 +58,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     street::include(models);
     trades::include(models);
     shelters::include(models);
+    sidings::include(models);
     platforms::include(models);
     for stride in 0..8 {
         for forward in [true, false] {

@@ -518,6 +518,7 @@ fn lay_out_steps(app: &mut App) {
                     station::place_case,
                     station::show,
                     station::run_machines,
+                    stops::arenas::show,
                     expedition::indicators,
                     expedition::kit::show,
                     expedition::lights::show,
@@ -737,7 +738,7 @@ fn start_run(
         .find_map(|(hands, page)| hands.digit.filter(|_| page == Some(MenuKind::Title)));
     let digit = digit.filter(|_| tryout::IS_IN);
     let tour = (tryout::IS_IN && party.is_alone() && menu.kind == Some(MenuKind::Title))
-        .then(|| tryout::destination(&keys))
+        .then(|| tryout::from_title(&keys))
         .flatten();
     let begin = match (is_new, digit) {
         (false, _) if tour.is_some() => Run::new_later,

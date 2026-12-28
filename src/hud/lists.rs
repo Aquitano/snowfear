@@ -447,7 +447,27 @@ fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
                 }
             });
         }
-        panel.spawn(lettering(font, "Repeat a key to explore", 1.0, TEXT));
+        panel
+            .spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(2.)
+            })
+            .with_children(|foot| {
+                foot.spawn(lettering(font, "Repeat to explore", 1., TEXT));
+                foot.spawn((
+                    Presses(Some(KeyCode::KeyB)),
+                    Plate::Row { lit: false }.node(),
+                    Node {
+                        padding: UiRect::horizontal(px(3)),
+                        height: px(17),
+                        ..row(4.)
+                    },
+                ))
+                .with_children(|entry| {
+                    cap(entry, font, "B");
+                    entry.spawn(ink(font, "Bosses", ACCENT));
+                });
+            });
     });
 }
 

@@ -653,6 +653,9 @@ pub fn set_mood(
         });
     let lift = match run.journey {
         Journey::Docked(Stop::Station) if is_outside => station::look_up(&run, at),
+        Journey::Docked(stop) if is_outside && crate::stops::boss_kind(stop).is_some() => {
+            crate::stops::arenas::look_up(&run, at)
+        }
         Journey::Docked(stop) if is_outside => crate::stops::districts::look_up(stop, at),
         _ => Vec2::ZERO,
     };

@@ -255,3 +255,16 @@ fn the_branch_tour_visits_every_boss_and_waits_for_the_first_move() {
     game.get_to(Sawmill, 6.);
     assert!(game.run().tries.is_used);
 }
+
+#[test]
+fn the_boss_button_at_the_title_is_a_solo_preview() {
+    let mut game = Game::begin(KeyCode::KeyB);
+    game.get_to(Stop::Foundry, 6.);
+    game.wait(0.25);
+    assert!(crate::tryout::watching_boss(&game.run()));
+    assert!(game.run().tries.is_used);
+    assert!(!game.player().aboard);
+    game.buttons().press(MouseButton::Left);
+    game.wait(0.25);
+    assert!(!crate::tryout::watching_boss(&game.run()));
+}

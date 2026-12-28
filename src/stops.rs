@@ -3,6 +3,7 @@
 
 use std::sync::LazyLock;
 
+pub mod arenas;
 pub mod city;
 pub mod districts;
 pub mod ice;
@@ -1515,7 +1516,34 @@ pub fn roofs(stop: Stop) -> Option<Model> {
         sides.map(move |side| cell + side)
     };
     let mut model = Model::new();
+    // Raise only the hall containing the large machinery. Keep the entrance
+    // and perimeter rooms at their original eaves in first person.
+    let upper = match stop {
+        Stop::Vault => Some((IRect::new(8, 2, 28, 17), 151.)),
+        Stop::Flooded => Some((IRect::new(8, 7, 17, 9), 116.)),
+        _ => None,
+    };
+    if let Some((area, top)) = upper {
+        let [x, y] = (area.min.as_vec2() * 16.).to_array();
+        let [far_x, far_y] = ((area.max.as_vec2() + 1.) * 16.).to_array();
+        let lining = textured(HULL, Texture::Folds(4.)).grimy(0.55);
+        let girder = plain(IRON).rusty(0.4);
+        model = model.cuboid([x, y, top], [far_x, far_y, top + 3.], boards);
+        for col in [x, far_x] {
+            model = model.cuboid([col - 2., y, high], [col + 2., far_y, top], lining);
+        }
+        for row in [y, far_y] {
+            model = model.cuboid([x, row - 2., high], [far_x, row + 2., top], lining);
+        }
+        for col in (area.min.x..=area.max.x).step_by(4) {
+            let beam = col as f32 * 16. + 8.;
+            model = model.cuboid([beam - 3., y, top - 7.], [beam + 3., far_y, top], girder);
+        }
+    }
     for (cell, symbol) in map.cells() {
+        if upper.is_some_and(|(area, _)| area.contains(cell)) {
+            continue;
+        }
         let is_wall = matches!(symbol, b'#' | b'J') && around(cell).any(is_house);
         if !is_house(cell) && !is_wall {
             continue;
@@ -1620,6 +1648,7 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
     };
     let (coal, vehicles, trees) = (middles(b'c'), middles(b'W'), middles(b'T'));
     let square = middles(b'&').first().copied();
+    let arena = boss_kind(stop);
     raster::ground(seen, size.x, size.y, |x, y| {
         let here = Vec2::new(x, y);
         let cell = |x: f32, y: f32| ((x / 16.0) as i32, (y / 16.0) as i32);
@@ -1635,6 +1664,11 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
             && (column >= map.original.x || row >= map.original.y)
             && let Some(paint) =
                 districts::surface(stop, here, map.at(column, row), grit, centre, snow)
+        {
+            return Some(paint);
+        }
+        if let Some(kind) = arena
+            && let Some(paint) = arenas::markings(kind, here, grit, snow, stains)
         {
             return Some(paint);
         }
@@ -2239,6 +2273,9 @@ pub fn spawn_stop(
         commands.spawn((AtStop, shifted(mouth, 0.0), Layer::NearSide, spots::mouth()));
     }
 
+    if let Some(kind) = boss_kind(stop) {
+        arenas::install(commands, art, stop, kind, offset);
+    }
     let mut finds = run.still_out_there();
     run.rng.shuffle(&mut finds);
     let mut places = Vec::new();

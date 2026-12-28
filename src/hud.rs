@@ -487,6 +487,7 @@ fn press_of(name: &str) -> Option<Physical> {
         RIGHT => return Some(Physical::Mouse(MouseButton::Right)),
         "W" => KeyCode::KeyW,
         "A" => KeyCode::KeyA,
+        "B" => KeyCode::KeyB,
         "S" => KeyCode::KeyS,
         "D" => KeyCode::KeyD,
         "SPACE" => KeyCode::Space,
