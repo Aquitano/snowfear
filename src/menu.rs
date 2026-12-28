@@ -11,6 +11,7 @@ use crate::{
     furnish::{Placing, What},
     goal::{Entry, Page, Wish},
     haunt::Disguise,
+    hud::pointer::DOUBLE_CLICK,
     interact::Target,
     intro::Opening,
     iso::Pos,
@@ -176,7 +177,7 @@ pub struct Menu {
     pub cursor: usize,
     /// Seconds it has been open.
     pub age: f32,
-    /// The age at which somebody chose to give up and was asked once more.
+    /// The age at which somebody chose something they cannot take back and was asked once more.
     pub asked_at: Option<f32>,
 }
 
@@ -688,6 +689,7 @@ pub fn use_menu(
         return;
     }
     menu.cursor = menu.cursor.min(rows.len() - 1);
+    let before = menu.cursor;
     // The cards lie side by side.
     let step = match kind {
         MenuKind::Learn if controls.step == 0 => controls.turn,
@@ -716,6 +718,9 @@ pub fn use_menu(
     {
         menu.cursor = row;
         cues.write(by(Cue::MenuMove));
+    }
+    if menu.cursor != before {
+        menu.asked_at = None;
     }
     // Facility drawings are an automatically opened page. Mouse clicks and Enter need the same
     // readable beat as digit shortcuts, otherwise a click that lands as the page appears commits
@@ -763,6 +768,18 @@ pub fn use_menu(
             menu.kind = None;
         }
         return;
+    }
+    let fork = run.forks.get(row).filter(|_| kind == MenuKind::Routes);
+    if fork.is_some_and(|fork| fork.stop == Stop::Station) {
+        match menu.asked_at {
+            None => {
+                menu.asked_at = Some(menu.age);
+                return;
+            }
+            // The second half of a double click is no answer.
+            Some(asked_at) if menu.age - asked_at < DOUBLE_CLICK => return,
+            Some(_) => {}
+        }
     }
     menu.kind = None;
     match kind {

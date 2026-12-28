@@ -224,7 +224,9 @@ After the third stop something always gets in, and later about one time in three
 
 ## The station
 
-After three stops, the Nuclear facility stays on the page of routes until the crew visits it. Hold G to see the next objective, the optional coolant loops and the state of all eight pressure doors.
+After three stops, the Nuclear facility stays on the page of routes until the crew visits it. The page asks once more before it takes the crew there, because there is no way back: neither the route table nor the lever answers at the plant, and only the fall of the Custodian wins the round. Hold G to see the next objective, the optional coolant loops and the state of all eight pressure doors.
+
+Whoever does not get on is helped in steps. After 35 s the next place flashes every 6 s, after 65 s a line says what to look for, and after 95 s an arrow points there. Every step forward starts this again. In a district it only counts while somebody is near the controls or the case. Are these times right?
 
 1. Find the gate wheel in the hut by the rails. Follow the yellow path to the south gate and hold E to fit the wheel.
 2. Walk or dash toward an unlocked, unused pressure door to open all three panels. E can also open a door. Check that the wing panels respond and that a crew member standing on the threshold prevents closure. A door deliberately shut against a pursuit stays shut until reopened or broken. Visitors must walk around the outside of the plant while the gate is sealed.

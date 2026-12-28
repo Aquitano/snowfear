@@ -430,3 +430,63 @@ fn either_mouse_button_sets_down_the_core_and_the_next_click_can_fire() {
     game.press(MouseButton::Left, 0.08);
     assert_eq!(game.run().me.gun().unwrap().loaded, loaded - 1);
 }
+
+#[test]
+fn whoever_is_stuck_gets_clearer_hints_until_they_get_on() {
+    use crate::hints::Hint;
+    let mut game = plant();
+    let wheel = game.part(Works::Wheel);
+    game.put(wheel + Vec2::new(4.0, 0.0), 0.0, false);
+    game.wait(30.0);
+    assert_eq!(game.run().hint(), Hint::World);
+    game.wait(10.0);
+    assert_eq!(game.run().hint(), Hint::DrawsTheEye);
+    game.wait(60.0);
+    assert_eq!(game.run().hinted(), Some(Action::Works(Works::Wheel)));
+    game.run().station.let_the_wheel_be_found();
+    game.frame();
+    game.frame();
+    assert_eq!(game.run().hint(), Hint::World);
+}
+
+#[test]
+fn the_way_to_the_plant_is_asked_for_twice_and_has_no_way_back() {
+    let mut game = Game::at_the_halt();
+    let mut run = game.run();
+    run.trips = 8;
+    run.fire = Fire::burning(90.0);
+    run.deal_forks();
+    let last = run.forks.iter().position(|it| it.stop == Stop::Station);
+    let last = last.expect("it lies ahead by now");
+    let table = game.fixture(Action::RouteTable);
+    game.put(Vec2::new(2.6, 1.6), FLOOR, true);
+    game.click(table);
+    assert_eq!(game.open_page(), Some(MenuKind::Routes));
+    game.wait(1.0);
+    let digit = [
+        KeyCode::Digit1,
+        KeyCode::Digit2,
+        KeyCode::Digit3,
+        KeyCode::Digit4,
+    ][last];
+    game.tap(digit);
+    assert!(game.run().is_docked(), "the first time only asks");
+    game.wait(0.5);
+    game.tap(digit);
+    assert_eq!(game.open_page(), None);
+    game.run().journey = Journey::leg(Stop::Station, 12.0);
+    game.wait_until(30.0, |game| game.run().is_docked());
+    assert!(!game.run().can_drive_off());
+    game.put(Vec2::new(2.6, 1.6), FLOOR, true);
+    game.click(table);
+    assert_eq!(game.open_page(), None, "no other way leads on");
+}
+
+#[test]
+fn the_turbine_takes_the_coal_of_the_train_when_the_bag_is_empty() {
+    let mut game = plant();
+    game.run().me.bag.clear();
+    game.run().coal = 9;
+    game.work_in_there(Works::Engine, Vec2::Y * 1.5, 2.5);
+    assert_eq!(game.run().coal, 5);
+}
