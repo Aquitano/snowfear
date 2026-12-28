@@ -84,43 +84,54 @@ impl Model {
         }
         let corner = (bounds.min / COLUMN).floor().as_ivec2();
         let size = (bounds.max / COLUMN).ceil().as_ivec2() - corner;
-        let columns = (0..size.y)
-            .flat_map(|row| (0..size.x).map(move |column| IVec2::new(column, row)))
-            .map(|cell| self.column((cell + corner).as_vec2() * COLUMN + COLUMN / 2.0))
-            .collect();
+        let mut columns = vec![Column::default(); size.element_product() as usize];
+        let height = |z: f32| z.round().clamp(0.0, HIGHEST as f32) as u8;
+        let center = |x, y| (corner + IVec2::new(x, y)).as_vec2() * COLUMN + COLUMN / 2.0;
+        // Project each piece onto just the columns under it. Thin struts throw a slightly
+        // wider shadow. Glass casts none. Keep the order when joining overlapping spans.
+        for (shape, material) in &self.solids {
+            if matches!(material.texture, Texture::Pane(_)) {
+                continue;
+            }
+            let (min, max) = shape.extent();
+            let from =
+                (((min.truncate() - THIN) / COLUMN).floor().as_ivec2() - corner).max(IVec2::ZERO);
+            let to = (((max.truncate() + THIN) / COLUMN).ceil().as_ivec2() - corner).min(size);
+            for y in from.y..to.y {
+                for x in from.x..to.x {
+                    let column = &mut columns[(y * size.x + x) as usize];
+                    shape.stretches(center(x, y), &mut |(bottom, top)| {
+                        add_stretch(&mut column.solid, [height(bottom), height(top)])
+                    });
+                }
+            }
+        }
+        if self.roof.is_some() || self.shadow.is_some() {
+            for y in 0..size.y {
+                for x in 0..size.x {
+                    let column = &mut columns[(y * size.x + x) as usize];
+                    let at = center(x, y);
+                    if let Some((min, max)) = self.roof
+                        && Rect::from_corners(min.truncate(), max.truncate()).contains(at)
+                    {
+                        add_stretch(&mut column.solid, [height(min.z), height(max.z)]);
+                        column.roofed = true;
+                    }
+                    if let Some((middle, radii)) = self.shadow {
+                        column.contact = match ((at - middle) / radii).length() {
+                            ..0.7 => 130,
+                            ..1.0 => 70,
+                            _ => 0,
+                        };
+                    }
+                }
+            }
+        }
         Footprint {
             corner,
             size,
             columns,
         }
-    }
-
-    fn column(&self, at: Vec2) -> Column {
-        let mut column = Column::default();
-        let height = |z: f32| z.round().clamp(0.0, HIGHEST as f32) as u8;
-        let mut add = |(bottom, top): (f32, f32)| {
-            add_stretch(&mut column.solid, [height(bottom), height(top)])
-        };
-        // Light goes through glass.
-        let solids = self.solids.iter();
-        for (shape, _) in solids.filter(|(_, it)| !matches!(it.texture, Texture::Pane(_))) {
-            shape.stretches(at, &mut add);
-        }
-        if let Some((min, max)) = self.roof
-            && Rect::from_corners(min.truncate(), max.truncate()).contains(at)
-        {
-            add((min.z, max.z));
-            column.roofed = true;
-        }
-        let from_middle = self.shadow.map_or(f32::INFINITY, |(center, radii)| {
-            ((at - center) / radii).length()
-        });
-        column.contact = match from_middle {
-            ..0.7 => 130,
-            ..1.0 => 70,
-            _ => 0,
-        };
-        column
     }
 }
 
