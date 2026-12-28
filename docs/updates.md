@@ -6,7 +6,7 @@
 git tag -a v0.4.2 -m "What is new" && git push origin v0.4.2
 ```
 
-A Mac at GitHub builds the game for Windows and for Macs, because it is about six times as fast as the Windows computers there. A real Windows and a real Mac then try what it built: both have to compute the same world and to replace a running program. Then it signs a short file, `latest.json`, and publishes it with both zip files on the release page of the tag.
+At GitHub a Linux computer builds the game for Windows and a Mac the one for Macs, because the Windows computers there are several times slower. A real Windows and a real Mac then try what it built: both have to compute the same world and to replace a running program. Then it signs a short file, `latest.json`, and publishes it with both zip files on the release page of the tag.
 
 Every game asks for that file when it starts. If there is something newer, "Update to 0.4.2" stands on top of the title page. A click loads it, and the game starts again as the new version. What it remembers of the last rounds and how loud it is stay. How loud each kind of sound is also lies in a small file, `Snowfear/sound.txt` in the folder for settings of the system (`%APPDATA%`, `~/Library/Application Support` or `~/.config`). `SNOWFEAR_SOUND=off`, `low`, `normal` or `loud` sets the loudness for one start and then writes nothing into that file. Only an update hands it over for good. If the game stops on its own, the reason lies in `crash.txt` in the same folder.
 

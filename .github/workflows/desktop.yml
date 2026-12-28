@@ -11,8 +11,9 @@ on:
 permissions:
   contents: read
 jobs:
-  # A Mac of GitHub builds the game for Windows in a sixth of the time that a Windows computer of
-  # GitHub takes. What it built is tried on a real Windows in the next job.
+  # Linux builds the game for Windows faster than a Mac of GitHub, and much faster than a Windows computer
+  # of GitHub. There are also more of them: Macs often let a job wait. What it built is tried on a real
+  # Windows in the next job.
   build:
     name: build ${{ matrix.name }} ${{ matrix.kind }}
     strategy:
@@ -23,10 +24,10 @@ jobs:
         kind: [game, tests]
         name: [windows, mac]
         include:
-          - { name: windows, target: x86_64-pc-windows-msvc, cargo: cargo-xwin xwin, flags: "-C target-feature=+crt-static" }
-          - { name: mac, target: aarch64-apple-darwin, cargo: cargo, flags: "" }
-    runs-on: macos-latest
-    timeout-minutes: 30
+          - { name: windows, os: ubuntu-latest, target: x86_64-pc-windows-msvc, cargo: cargo-xwin xwin, flags: "-C target-feature=+crt-static" }
+          - { name: mac, os: macos-latest, target: aarch64-apple-darwin, cargo: cargo, flags: "" }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
     env:
       CARGO_BUILD_TARGET: ${{ matrix.target }}
       RUSTFLAGS: ${{ matrix.flags }}
@@ -43,10 +44,10 @@ jobs:
       - name: Load cargo-xwin, which builds for Windows on other systems
         if: matrix.name == 'windows'
         run: |
-          curl -sSfLo "$RUNNER_TEMP/xwin.tgz" https://github.com/rust-cross/cargo-xwin/releases/download/v0.25.0/cargo-xwin-v0.25.0.universal2-apple-darwin.tar.gz
-          echo "55daad8f5c26263a94a08202784bc959d6001f361fc6a9a915ffaf2be44572cb  $RUNNER_TEMP/xwin.tgz" | shasum -a 256 -c
+          curl -sSfLo "$RUNNER_TEMP/xwin.tgz" https://github.com/rust-cross/cargo-xwin/releases/download/v0.25.0/cargo-xwin-v0.25.0.x86_64-unknown-linux-musl.tar.gz
+          echo "0f09f9df77889309550cf868f38172b3adc103f6509078c1130c145fc3016a85  $RUNNER_TEMP/xwin.tgz" | sha256sum -c
           tar xzf "$RUNNER_TEMP/xwin.tgz" -C "$RUNNER_TEMP"
-          printf '%s\n' "$RUNNER_TEMP" "$(brew --prefix llvm@20)/bin" >> "$GITHUB_PATH"
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: "${{ matrix.kind }}"
