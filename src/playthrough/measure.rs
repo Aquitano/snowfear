@@ -47,7 +47,13 @@ use bevy::{
 mod film;
 
 use super::*;
-use crate::{art::Look, hud::pointer::read_pointer, turns::Away, upgrades::Upgrade};
+use crate::{
+    art::Look,
+    eyes::{Gaze, in_space},
+    hud::pointer::read_pointer,
+    turns::Away,
+    upgrades::Upgrade,
+};
 
 /// Processor time of the threads of this process, in microseconds.
 #[derive(Clone, Copy, Default, Debug)]
@@ -635,6 +641,10 @@ const SCENES: [(&str, Play); 22] = [
     ("bridge", || {
         let mut game = Game::whole_and_late(1);
         game.drive_to(Stop::Station, 32.0);
+        let has_eyes = from_env("EYES").is_some();
+        if has_eyes {
+            game.tap(KeyCode::KeyV);
+        }
         let is_at = |game: &Game, y: f32| {
             let bridge = game.0.world().resource::<Motion>().bridge;
             bridge.is_some_and(|bridge| bridge.y > y)
@@ -642,8 +652,20 @@ const SCENES: [(&str, Play); 22] = [
         game.go_on_until(60.0, |game| is_at(game, 0.0));
         watch();
         note("over it, and then it falls");
-        game.go_on_until(60.0, |game| is_at(game, 64.0));
-        game.go_on(4.0);
+        game.go_on_until(60.0, |game| {
+            if has_eyes {
+                // Down into the gorge first, and then back at what falls.
+                let (stands, at, height) = match is_at(game, 47.0) {
+                    true => (Vec2::new(2.0, 37.4), Vec2::new(2.0, 60.0), 8.0),
+                    false => (Vec2::new(3.5, 35.1), Vec2::new(12.0, 30.0), -110.0),
+                };
+                game.put(stands, FLOOR, true);
+                let world = game.0.world_mut();
+                let pan = world.resource::<Gaze>().pan_toward(in_space(at, height));
+                world.write_message(pan);
+            }
+            is_at(game, 88.0)
+        });
     }),
     ("lux", || {
         let mut game = Game::whole();
@@ -1032,7 +1054,14 @@ fn write_split(to: &mut String, mut split: Vec<(&str, f64)>, schedules: usize, s
 #[ignore = "only saves pictures"]
 fn pictures_of_the_scenes() {
     for (name, scene) in wanted_scenes() {
-        ALBUM.set(Some((name.into(), vec![20, 60, 120, 200, 280])));
+        let at = match name {
+            // Over the gorge, and then what falls into it.
+            "bridge" => vec![
+                40, 120, 200, 280, 360, 400, 430, 455, 480, 505, 530, 555, 580, 605, 640, 665, 700,
+            ],
+            _ => vec![20, 60, 120, 200, 280],
+        };
+        ALBUM.set(Some((name.into(), at)));
         play(scene);
     }
 }
