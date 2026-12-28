@@ -439,6 +439,17 @@ pub fn engine(has_plough: bool) -> Model {
         let z = 29.0 + rung as f32 * 6.0;
         model = model.cuboid([NEAR + 3.5, -37.0, z], [NEAR + 4.5, -25.0, z + 1.2], FRAME);
     }
+    // Two lamps set into the lip of the plough. Their beams diverge just beyond the nose.
+    for x in [20., 44.] {
+        model = model
+            .cuboid([x - 7., TIP - 1., 34.], [x + 7., TIP + 18., 47.], FRAME)
+            .cuboid([x - 5., TIP - 2., 37.], [x + 5., TIP - 1., 45.], COLD_LAMP)
+            .cuboid(
+                [x - 7., TIP - 3., 46.],
+                [x + 7., TIP + 14., 48.],
+                FRAME.snowed(0.7),
+            );
+    }
     // Headlamps in the taper of the bow.
     model = model
         .cuboid([50.0, -192.0, 32.0], [61.0, -168.0, 46.0], FRAME)

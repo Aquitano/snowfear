@@ -178,7 +178,7 @@ pub struct Focus(pub Vec2);
 pub struct Outlook(pub Option<Vec2>);
 
 /// Beside the engine.
-pub const TITLE_VIEW: Vec2 = Vec2::new(6.0, -8.5);
+pub const TITLE_VIEW: Vec2 = Vec2::new(8.4, -14.0);
 
 #[derive(ShaderType, Clone, Copy, Default, Debug)]
 struct Light {

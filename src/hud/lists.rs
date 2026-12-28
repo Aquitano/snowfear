@@ -12,7 +12,7 @@ use super::{
     put, row, show, sized_ink,
 };
 use crate::{
-    art::Art,
+    art::{Art, icons::Icon},
     choices::{Choice, rows},
     controls::Physical,
     legacy::Legacy,
@@ -308,14 +308,15 @@ fn spawn_list(
                 spawn_places(room, font);
             }
             if kind == MenuKind::Title && crate::tryout::IS_IN {
-                spawn_tour(room, font);
+                spawn_tour(room, font, art);
             }
+            let is_title = kind == MenuKind::Title;
             let mut page = room.spawn((
                 Plate::Page.node(),
                 Node {
                     min_width: px(176),
-                    padding: UiRect::all(px(14)),
-                    ..column(8.0)
+                    padding: UiRect::all(px(if is_title { 10 } else { 14 })),
+                    ..column(if is_title { 5.0 } else { 8.0 })
                 },
             ));
             // A click beside the title does nothing, and one beside the others leaves them.
@@ -332,12 +333,13 @@ fn spawn_list(
                     spawn_keys(page, font);
                 }
                 if kind == MenuKind::Trophies {
-                    spawn_trophies(page, font, trophies, choices);
+                    spawn_trophies(page, font, art, trophies, choices);
                     return;
                 }
                 // The longest lists would not fit otherwise.
                 let (height, gap) = match choices.len() {
                     _ if kind == MenuKind::Lands => (14.0, 1.0),
+                    ..8 if is_title => (18.0, 2.0),
                     ..8 => (20.0, 2.0),
                     8..10 => (17.0, 2.0),
                     _ => (14.0, 0.0),
@@ -348,9 +350,24 @@ fn spawn_list(
                     let mut choices: Vec<_> = choices.iter().enumerate().collect();
                     choices.sort_by_key(on_top);
                     for (index, choice) in choices {
-                        spawn_choice(rows, font, index, *choice, height);
+                        spawn_choice(rows, font, art, index, *choice, height);
                     }
                 });
+                if is_title {
+                    // A home build says which release it comes after.
+                    let version = Version::here().map(|version| version.to_string());
+                    let version =
+                        version.or_else(|| Some(format!("{} dev", option_env!("SNOWFEAR_AFTER")?)));
+                    if let Some(version) = version {
+                        page.spawn((
+                            lettering(font, &version, 1.0, DIM),
+                            Node {
+                                align_self: AlignSelf::FlexEnd,
+                                ..default()
+                            },
+                        ));
+                    }
+                }
                 if kind == MenuKind::Lands {
                     page.spawn(column(2.0)).with_children(|lines| {
                         for index in 0..4 {
@@ -371,7 +388,7 @@ fn spawn_list(
 }
 
 /// In the solo test build the station platform doubles as a route selector.
-fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font) {
+fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
     use crate::{stops::Stop, tryout::TOUR};
 
     let destination = |line: &mut ChildSpawnerCommands,
@@ -385,14 +402,20 @@ fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font) {
             Plate::Row { lit: false }.node(),
             Presses(Some(key)),
             Node {
-                width: px(if stop == Stop::Station { 123 } else { 60 }),
-                height: px(17),
+                width: px(if stop == Stop::Station { 151 } else { 74 }),
+                height: px(18),
                 padding: UiRect::horizontal(px(3)),
-                ..row(4.0)
+                ..row(3.0)
             },
         ))
         .with_children(|button| {
             cap(button, font, digit);
+            let icon = if stop == Stop::Station {
+                Icon::Reactor
+            } else {
+                Icon::District(stop.land())
+            };
+            route_icon(button, art, icon);
             button.spawn(ink(font, label, TEXT));
         });
     };
@@ -403,11 +426,19 @@ fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font) {
             left: px(8),
             bottom: px(10),
             padding: UiRect::all(px(8)),
-            ..column(4.0)
+            ..column(3.0)
         }),
     ))
     .with_children(|panel| {
-        panel.spawn(lettering(font, "EXPEDITION TOUR", 1.0, ACCENT));
+        panel
+            .spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(3.)
+            })
+            .with_children(|heading| {
+                heading.spawn(lettering(font, "EXPEDITION TOUR", 1.0, ACCENT));
+                heading.spawn(lettering(font, "No saves", 1.0, DIM));
+            });
         destination(panel, TOUR[0]);
         for pair in TOUR[1..].chunks(2) {
             panel.spawn(row(3.0)).with_children(|line| {
@@ -417,7 +448,6 @@ fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font) {
             });
         }
         panel.spawn(lettering(font, "Repeat a key to explore", 1.0, TEXT));
-        panel.spawn(lettering(font, "No progress saved", 1.0, DIM));
     });
 }
 
@@ -427,6 +457,8 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
         head.spawn((
             Plate::Sign.node(),
             Node {
+                flex_grow: if is_title { 1. } else { 0. },
+                justify_content: JustifyContent::Center,
                 padding: UiRect::axes(px(8), px(if is_title { 0 } else { 1 })),
                 ..default()
             },
@@ -440,22 +472,6 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
                 sign.spawn(ink(font, kind.title(), INK));
             }
         });
-        let version = Version::here().map(|version| version.to_string());
-        // A game that was built at home says which release it comes after.
-        let version = version.or_else(|| Some(format!("{} dev", option_env!("SNOWFEAR_AFTER")?)));
-        if let Some(version) = version.filter(|_| is_title) {
-            head.spawn(Node {
-                flex_grow: 1.0,
-                ..default()
-            });
-            head.spawn((
-                lettering(font, &version, 1.0, DIM),
-                Node {
-                    align_self: AlignSelf::FlexEnd,
-                    ..default()
-                },
-            ));
-        }
     });
     if kind == MenuKind::Update {
         spawn_progress(page, font);
@@ -530,9 +546,22 @@ fn spawn_progress(page: &mut ChildSpawnerCommands, font: &Font) {
     ));
 }
 
+fn route_icon(line: &mut ChildSpawnerCommands, art: &Art, icon: Icon) {
+    line.spawn((
+        ImageNode::new(art.icon(icon)),
+        Node {
+            width: px(14),
+            height: px(14),
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
+}
+
 fn spawn_choice(
     rows: &mut ChildSpawnerCommands,
     font: &Font,
+    art: &Art,
     index: usize,
     choice: Choice,
     height: f32,
@@ -547,6 +576,9 @@ fn spawn_choice(
         },
     ))
     .with_children(|line| {
+        if let Choice::Land(land) = choice {
+            route_icon(line, art, Icon::District(land));
+        }
         line.spawn((
             Word::Label(index),
             lettering(font, choice.label(), 1.0, TEXT),
@@ -577,6 +609,7 @@ fn spawn_choice(
 fn spawn_trophies(
     page: &mut ChildSpawnerCommands,
     font: &Font,
+    art: &Art,
     trophies: &Trophies,
     choices: &[Choice],
 ) {
@@ -597,7 +630,7 @@ fn spawn_trophies(
             })
             .with_children(|rows| {
                 for (index, choice) in choices.iter().enumerate() {
-                    spawn_choice(rows, font, index, *choice, 14.0);
+                    spawn_choice(rows, font, art, index, *choice, 14.0);
                 }
             });
         sides.spawn(column(2.0)).with_children(|lines| {

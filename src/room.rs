@@ -16,7 +16,7 @@ use crate::{
     intro::{EngineLamp, Opening},
     iso::{Layer, Nudge, Pos, visible_if},
     journey::Motion,
-    lamps::{Soft, ThroughWindows},
+    lamps::{Soft, Spotlight, ThroughWindows},
     loot::{Rich, RichKind, loot_look},
     own::Own,
     player::Player,
@@ -139,6 +139,24 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
             .flickers(0.02)
             .halo(halo, 0.9, 0.0)
     };
+    for x in [20., 44.] {
+        commands.spawn((
+            crate::InRun,
+            Pos::new(x / 16., -14.75, 41.),
+            Layer::Train,
+            Visibility::default(),
+            Soft,
+            Spotlight {
+                axis: Vec3::new((x - 32.) * 1.65, -126., -41.),
+                radius: 26.,
+            },
+            EngineLamp {
+                order: 0,
+                power: 2.45,
+            },
+            lamp(285., 2.45, 28.),
+        ));
+    }
     commands.spawn((
         crate::InRun,
         Pos::new(3.9, -11.25, 39.0),
