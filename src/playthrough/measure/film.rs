@@ -120,6 +120,67 @@ fn streets(game: &mut Game, view: &str) {
     }
 }
 
+/// Start one of each of the eleven kinds of shelter. Keep the two
+/// pictures in the same light, before and after the red striker catches.
+fn workshops(game: &mut Game) {
+    use crate::{expedition::shelters::Burner, stops::districts::side_streets};
+    use KeyCode::*;
+    use Stop::*;
+    let mut seen = std::collections::HashSet::new();
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    for (key, stop) in [
+        (Digit5, Halt),
+        (Digit5, ColdStore),
+        (Digit5, Yard),
+        (Digit6, Village),
+        (Digit6, Glasshouse),
+        (Digit7, Camp),
+        (Digit8, Parking),
+        (Digit8, Boulevard),
+        (Digit9, IceShelf),
+        (Digit0, Laboratory),
+    ] {
+        tap(game, key);
+        game.get_to(stop, 6.);
+        if stop == Halt {
+            tap(game, KeyO);
+        }
+        game.run().hour = 21.8;
+        for here in side_streets(stop) {
+            tap(game, KeyJ);
+            let world = game.0.world_mut();
+            let mut sites = world.query::<(&Burner, &Pos)>();
+            let kind = sites
+                .iter(world)
+                .find(|(_, at)| at.tile == here)
+                .unwrap()
+                .0
+                .kind;
+            if !seen.insert(kind) {
+                continue;
+            }
+            advance(game, 5);
+            take_picture(&mut game.0, format!("cold-{kind:?}"));
+            game.frame();
+            game.aim(here);
+            tap(game, KeyF);
+            advance(game, 12);
+            let world = game.0.world_mut();
+            let mut sites = world.query::<(&Burner, &Pos)>();
+            assert!(
+                sites.iter(world).any(|(b, p)| b.lit && p.tile == here),
+                "{kind:?} in {stop:?}"
+            );
+            take_picture(&mut game.0, format!("hot-{kind:?}"));
+            game.frame();
+        }
+    }
+    assert_eq!(seen.len(), 11, "{seen:?}");
+}
+
 /// Follow the guide with the normal walking keys. Hold back at the
 /// start to check that it pauses before the first corner.
 fn guides(game: &mut Game, stride: usize) {
@@ -522,6 +583,7 @@ fn shoot(name: &str, stride: usize) {
             | "streets"
             | "cases"
             | "salvage"
+            | "shelters"
             | "helmet"
             | "guides"
             | "freight"
@@ -537,6 +599,7 @@ fn shoot(name: &str, stride: usize) {
             "album" => book(&mut game),
             "helmet" => helmet(&mut game, stride),
             "guides" => guides(&mut game, stride),
+            "shelters" => workshops(&mut game),
             "home" | "marks" => homecoming(&mut game, name, stride),
             "plant" => plant(&mut game),
             "departure" => departure(&mut game),

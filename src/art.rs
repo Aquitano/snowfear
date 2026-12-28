@@ -267,6 +267,7 @@ pub enum Look {
     WaitingRoom(Land),
     PlaceName(Stop),
     Shelter(stops::districts::Shelter, bool),
+    Working(stops::districts::Shelter, u8),
     FieldTool(Land),
     Street(monuments::Street),
     Sleeve(u8),

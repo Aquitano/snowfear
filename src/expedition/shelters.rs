@@ -122,6 +122,55 @@ fn the_flare_hint_leaves_when_the_player_is_warming_up() {
     assert!(warming_up(1, 30., 0.).is_none());
 }
 
+/// A building and its moving part cut away together. Place the part at
+/// its real hinge, then sort it just in front of the building in the
+/// overhead view irrespective of which wall it is mounted on.
+#[derive(Component)]
+pub(crate) struct Working {
+    site: Entity,
+    age: f32,
+    pose: u8,
+}
+
+fn start(commands: &mut Commands, art: &Art, site: Entity, kind: Shelter, at: Pos) {
+    let [x, y, z] = kind.hinge();
+    let offset = Vec2::new(x, y) / 16.;
+    commands.spawn((
+        AtStop,
+        Working {
+            site,
+            age: 0.,
+            pose: 0,
+        },
+        Pos::at(at.tile + offset, z),
+        Layer::NearSide,
+        Nudge(0.16 - offset.element_sum()),
+        art.sprite(Look::Working(kind, 0)),
+        Soft,
+        Glow::new(kind.glow(), 100., 1.43).halo(25., 0.38, 1.),
+    ));
+}
+
+impl Working {
+    fn frame(&self, kind: Shelter) -> u8 {
+        use Shelter::*;
+        let fps = match kind {
+            Forge => 6.,
+            Lathe => 9.,
+            ColdRoom => 11.,
+            Shunter => return ((self.age * 9.).floor() as u8).min(7),
+            Kiln => 8.,
+            Apiary => 7.,
+            TeaHouse => 4.,
+            Kitchen => 3.,
+            Kiosk => return ((self.age * 6.) as u32 % 21).min(7) as u8,
+            Baths => 10.,
+            Incubator => 4.,
+        };
+        ((self.age * fps) as u32 % 8) as u8
+    }
+}
+
 /// The burner owns the state. If two flares land together, use the same
 /// one on every machine to place the single ember.
 pub fn thaw(
@@ -152,14 +201,15 @@ pub fn thaw(
     for (entity, at, tile) in found {
         let (_, mut burner, _) = sites.get_mut(entity).unwrap();
         burner.lit = true;
+        start(&mut commands, &art, entity, burner.kind, at);
         commands.entity(entity).insert((
             Warms {
                 reach: 3.9,
                 per_second: 2.6,
             },
-            Glow::new(WARM, 148., 1.85)
+            Glow::new(WARM.lerp(burner.kind.glow(), 0.55), 148., 1.48)
                 .flickers(0.1)
-                .halo(56., 0.65, 24.),
+                .halo(42., 0.42, 18.),
         ));
         lay_down(&mut commands, &art, Loot::Ember, tile);
         cues.write(Cue::LampsCatch.at(tile));
@@ -181,12 +231,47 @@ pub fn show(
     art: Res<Art>,
     time: Res<Time>,
     mut next: Local<f32>,
-    mut sites: Query<(&Burner, &Pos, &mut Sprite, &mut Anchor)>,
+    mut sites: Query<(&Burner, &Pos, &mut Sprite, &mut Anchor), Without<Working>>,
+    mut parts: Query<(&mut Working, &mut Sprite, &mut Anchor, &mut Glow)>,
 ) {
     *next -= time.delta_secs();
     let smoke = *next <= 0.;
     if smoke {
         *next = 0.29;
+    }
+    for (mut part, mut sprite, mut anchor, mut glow) in &mut parts {
+        let Ok((burner, centre, site, _)) = sites.get(part.site) else {
+            continue;
+        };
+        let kind = burner.kind;
+        part.age += time.delta_secs();
+        let frame = part.frame(kind);
+        if frame != part.pose || sprite.color != site.color {
+            art.repaint(
+                Look::Working(kind, frame),
+                site.color,
+                &mut sprite,
+                &mut anchor,
+            );
+            if kind == Shelter::Forge && frame == 0 && part.pose != 0 {
+                let iron = Pos::at(centre.tile + Vec2::new(13., -11.) / 16., 17.);
+                spray(
+                    &mut commands,
+                    &art,
+                    iron,
+                    Layer::NearSide,
+                    Color::srgb(1., 0.59, 0.12),
+                    4,
+                );
+                flash(&mut commands, iron, WARM, 57., 1.1, 0.15);
+            }
+            part.pose = frame;
+        }
+        let lit = part.age.min(0.65) / 0.65;
+        glow.power = (1.34 + 0.12 * (part.age * 4.5).sin()) * lit;
+        if kind == Shelter::Shunter && frame == 7 {
+            glow.color = Vec3::new(0.22, 1., 0.54);
+        }
     }
     for (burner, at, mut sprite, mut anchor) in &mut sites {
         if !burner.lit {

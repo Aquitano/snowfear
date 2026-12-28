@@ -12,6 +12,8 @@ The blue crate on the map marks the freight office over the road. Its sign names
 
 An outline of a flame marks a cold shelter. On each ordinary stop, look for two of them along the side streets. Aim a flare at the snow beside a red burner with **F**. The first flare that catches leaves an ember for the crew. Anyone can warm up there until the train pulls out.
 
+Each of the eleven kinds of shelter has its own sign of life. Listen for the flare to catch and watch the windows light up. In the yard, look for a signal arm lifting above a shunter. In the woods, bees gather around the hives. At the forge, sparks fly from the hammer.
+
 The first time your crew opens a district’s gold case, everyone gets a stamp. There are 21 to find. In **Trophies → Stamp book**, pick a land to see which stops you’ve missed. The shelf above each case holds a clue to the town’s story. Look at the stamp for its meaning. Your book stays with you between runs. The solo tour leaves it untouched.
 
 A small guide comes out of the drawer and walks you home by way of the freight office. Watch for the little engine in the Works, a marten in the woods, a mail plane in the waste, the neon hare in the city, a whale calf on the ice and a survey dragonfly at the Institute. Stop to pick something up and your guide will wait. Hold **G** to see its pink flag and the walk left to go. You can still take a shortcut.

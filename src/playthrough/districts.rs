@@ -647,3 +647,46 @@ fn a_flare_can_be_laid_at_your_boots_to_warm_you_on_the_walk_home() {
     assert!(lights.iter(world).any(|p| p.tile.distance(me) < 0.01));
     assert!(game.run().me.warmth > 27.);
 }
+
+#[test]
+fn the_solo_tour_can_start_each_of_the_forty_two_workshops_with_a_flare() {
+    use crate::{
+        expedition::{
+            album::STAMPS,
+            shelters::{Burner, Working},
+        },
+        stops::districts::side_streets,
+        tryout::TOUR,
+    };
+    let mut game = Game::begin(KeyCode::Digit4);
+    game.get_to(Stop::Station, 6.);
+    let mut visits = 0;
+    for stamp in STAMPS {
+        let stop = stamp.stop;
+        let (key, _, _) = TOUR
+            .into_iter()
+            .skip(1)
+            .find(|(_, _, first)| first.land() == stop.land())
+            .unwrap();
+        game.tap(key);
+        game.get_to(stop, 6.);
+        game.wait(0.13);
+        for (i, site) in side_streets(stop).into_iter().enumerate() {
+            game.tap(KeyCode::KeyJ);
+            assert!(game.place().distance(site) <= 3.1, "{stop:?} site {i}");
+            game.aim(site);
+            game.tap(KeyCode::KeyF);
+            game.wait(0.87);
+            let world = game.0.world_mut();
+            let mut burners = world.query::<(&Burner, &Pos)>();
+            assert!(
+                burners.iter(world).any(|(b, p)| b.lit && p.tile == site),
+                "{stop:?} site {i}"
+            );
+            let mut parts = world.query::<&Working>();
+            assert_eq!(parts.iter(world).count(), i + 1, "{stop:?} site {i}");
+            visits += 1;
+        }
+    }
+    assert_eq!(visits, 42);
+}

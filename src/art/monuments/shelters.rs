@@ -2,6 +2,9 @@
 //! burner on each one. The cold and hot versions have the same silhouette
 //! so that a melting window never changes how a building cuts away.
 
+mod fittings;
+mod motion;
+
 use super::*;
 use crate::stops::districts::Shelter::{self, *};
 
@@ -16,8 +19,11 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     for shelter in [
         Forge, Lathe, ColdRoom, Shunter, Kiln, Apiary, TeaHouse, Kitchen, Kiosk, Baths, Incubator,
     ] {
+        for pose in 0..8 {
+            models.push((Look::Working(shelter, pose), motion::part(shelter, pose)));
+        }
         for hot in [false, true] {
-            let illumination = if hot { LIGHT } else { FROST };
+            let illumination = fittings::glass(shelter, hot);
             let model = match shelter {
                 Forge => forge(illumination),
                 Lathe => lathe(illumination),
@@ -26,12 +32,12 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
                 Kiln => kiln(illumination),
                 Apiary => hives(illumination),
                 TeaHouse => teahouse(illumination),
-                Kitchen => kitchen(illumination),
+                Kitchen => kitchen(illumination, hot),
                 Kiosk => kiosk(illumination),
                 Baths => baths(illumination),
                 Incubator => propagator(illumination, hot),
             };
-            let model = burner(model, shelter, hot);
+            let model = burner(fittings::finish(model, shelter, hot), shelter, hot);
             models.push((Look::Shelter(shelter, hot), model));
         }
     }
@@ -260,7 +266,7 @@ fn teahouse(fire: Material) -> Model {
 }
 
 // A field kitchen on two wooden runners. Stove, pan and battered ladle.
-fn kitchen(fire: Material) -> Model {
+fn kitchen(fire: Material, hot: bool) -> Model {
     let mut m = base()
         .cuboid([-19., -16., 5.], [17., 12., 17.], ENAMEL)
         .cuboid([-14., 11., 8.], [9., 13., 15.], fire)
@@ -268,9 +274,12 @@ fn kitchen(fire: Material) -> Model {
         .cylinder([-3., -4., 17.], 2, 12., 11., IRONWORK)
         .cylinder([-3., -4., 28.], 2, 13., 2., EDGE)
         .cylinder([-3., -4., 30.], 2, 11., 1., fire)
-        .capsule([-7., 3., 30.], [8., 11., 39.], 1., OAK)
-        .ellipsoid([-7., 3., 30.], [4., 4., 2.], COPPER)
         .cuboid([-21., -18., 15.], [-12., -8., 26.], PAINT);
+    if !hot {
+        m = m
+            .capsule([-7., 3., 30.], [8., 11., 39.], 1., OAK)
+            .ellipsoid([-7., 3., 30.], [4., 4., 2.], COPPER);
+    }
     for y in [-12., 9.] {
         m = m.cuboid([-22., y, 0.], [20., y + 4., 5.], OAK).capsule(
             [20., y + 2., 2.],
@@ -359,7 +368,8 @@ fn propagator(fire: Material, hot: bool) -> Model {
         if hot {
             m = m
                 .ellipsoid([x - 2., 0., 32.], [3., 1.8, 2.4], plain(GREEN))
-                .ellipsoid([x, 0., 34.], [2.5; 3], textured(JADE, Texture::Glowing));
+                .capsule([x, -1., 31.], [x, 3., 33.], 1., LEAVES)
+                .ellipsoid([x, 3., 33.], [2.5; 3], textured(JADE, Texture::Glowing));
         } else {
             m = m.cylinder([x, -1., 24.], 2, 5.4, 14., FROST);
         }
@@ -368,20 +378,60 @@ fn propagator(fire: Material, hot: bool) -> Model {
 }
 
 impl Shelter {
+    /// Match the lamp to the glass on the working model.
+    pub fn glow(self) -> Vec3 {
+        let rgb = fittings::glass(self, true).ramp[3];
+        let channel = |shift: u32| ((rgb >> shift) & 0xff) as f32 / 255.;
+        Vec3::new(channel(16), channel(8), channel(0)).powf(1.8)
+    }
+
     /// Top of the flue, shared by the model and its smoke.
     pub fn stack(self) -> [f32; 3] {
         match self {
             Forge => [-9., -4., 69.],
-            Lathe => [-16., -8., 54.],
+            Lathe => [-16., -8., 75.],
             ColdRoom => [-10., -9., 55.],
             Shunter => [12., 0., 46.],
             Kiln => [-4., -4., 53.],
             Apiary => [-11., -11., 54.],
             TeaHouse => [-11., -11., 57.],
-            Kitchen => [-16., -13., 40.],
+            Kitchen => [-16., -13., 66.],
             Kiosk => [-12., -11., 59.],
-            Baths => [-16., -15., 39.],
+            Baths => [-16., -15., 57.],
             Incubator => [-15., -11., 61.],
         }
+    }
+}
+
+#[test]
+fn starting_a_workshop_brings_a_different_machine_to_life() {
+    use std::collections::{HashMap, HashSet};
+    let mut models = Vec::new();
+    include(&mut models);
+    let mut poses = HashMap::<_, HashSet<_>>::new();
+    let mut buildings = HashSet::new();
+    for (look, model) in models {
+        let (image, _) = model.draw();
+        let pixels = image.data.unwrap();
+        match look {
+            Look::Working(kind, _) => {
+                assert!(
+                    pixels.as_chunks::<4>().0.iter().any(|p| p[3] != 0),
+                    "{look:?}"
+                );
+                poses.entry(kind).or_default().insert(pixels);
+            }
+            Look::Shelter(_, _) => assert!(buildings.insert(pixels), "{look:?}"),
+            _ => unreachable!(),
+        }
+    }
+    assert_eq!(buildings.len(), 22);
+    assert_eq!(poses.len(), 11);
+    for (kind, frames) in poses {
+        assert!(
+            frames.len() >= 6,
+            "{kind:?} has {} different poses",
+            frames.len()
+        );
     }
 }
