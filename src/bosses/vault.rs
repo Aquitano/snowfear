@@ -148,7 +148,8 @@ pub struct Kept {
     /// What it did last, and how often it still spits.
     last: u8,
     more: u32,
-    /// Where whoever it spits at was a moment ago.
+    /// The seat of whoever it spits at, and where they were a moment ago.
+    whom: usize,
     was: Vec2,
     /// Moves since it was last out of breath.
     chain: u32,
@@ -371,11 +372,8 @@ fn go_on(
             }
             // Slowed as well, or it would only do everything on the spot.
             bout.clock += dt * (1.0 - pace);
-            let near: Vec<Vec2> = people
-                .iter()
-                .map(|(_, at)| *at)
-                .filter(|at| sees(*at))
-                .collect();
+            let near: Vec<(usize, Vec2)> =
+                people.iter().copied().filter(|(_, at)| sees(*at)).collect();
             if bout.clock > 0.0 || near.is_empty() {
                 walk(
                     &ground,
@@ -387,7 +385,7 @@ fn go_on(
                 return;
             }
             // Someone else each time.
-            let target = near[bout.count as usize % near.len()];
+            let (whom, target) = near[bout.count as usize % near.len()];
             let away = target - here;
             let way = away.normalize_or(Vec2::Y);
             boss.facing = way;
@@ -405,7 +403,7 @@ fn go_on(
             cues.write(Cue::RiderBreathes.at(here));
             if kind == SPITTING {
                 (bout.step, bout.clock) = (SPITTING, 0.2);
-                (kept.more, kept.was) = (SPITS[phase], target);
+                (kept.more, kept.whom, kept.was) = (SPITS[phase], whom, target);
                 boss.perform(0.2);
                 return;
             }
@@ -457,7 +455,8 @@ fn go_on(
                 return;
             }
             // Where they are, and then where they are going.
-            let target = people[bout.count as usize % people.len()].1;
+            let still_there = people.iter().find(|(who, _)| *who == kept.whom);
+            let target = still_there.map_or(closest, |(_, at)| *at);
             let ahead = match kept.more % 2 {
                 0 => (target - kept.was).normalize_or_zero() * AHEAD,
                 _ => Vec2::ZERO,
@@ -554,9 +553,12 @@ fn go_on(
                 // Over the rim, at whoever does not break the glass.
                 let beat = (bout.clock / SPITS_FROM_THE_TANK).floor();
                 if beat != ((bout.clock + dt) / SPITS_FROM_THE_TANK).floor() && beat >= 0.0 {
-                    let target = people[beat as usize % people.len()].1;
-                    cues.write(Cue::Swing.at(here));
-                    spit(&mut commands, &art, *pos, target);
+                    let near = people.iter().filter(|(_, at)| at.distance(here) < NOTICES);
+                    let near: Vec<Vec2> = near.map(|(_, at)| *at).collect();
+                    if !near.is_empty() {
+                        cues.write(Cue::Swing.at(here));
+                        spit(&mut commands, &art, *pos, near[beat as usize % near.len()]);
+                    }
                 }
                 if bout.clock > 0.0 {
                     return;

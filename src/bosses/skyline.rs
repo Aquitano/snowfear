@@ -231,7 +231,7 @@ pub(super) fn fight(
     // Everybody whom it could get, in the order of their seats.
     let mut people: Vec<(usize, Vec2, bool)> = players
         .iter()
-        .filter(|(player, _)| !player.aboard)
+        .filter(|(player, _)| !player.aboard && player.leap.is_none())
         .filter(|(player, _)| {
             let person = run.person(player.who);
             person.is_some_and(|it| it.fallen.is_none())
@@ -291,6 +291,10 @@ pub(super) fn fight(
         }
         boss.hide(false);
         boss.play(0.2, Act::Idle);
+        if bout.step == LEAPING {
+            // Not on top of the wall it was leaping over.
+            at.tile = bout.aim;
+        }
         at.height = 0.0;
         (bout.step, bout.clock) = (CHOOSES, MOVES_FOR);
         return;
@@ -572,7 +576,7 @@ pub(super) fn fight(
                 });
             }
         }
-        RAINING if is_over => next = Some((CHOOSES, MOVES_FOR)),
+        RAINING if is_over => next = Some((ACTS, 0.0)),
         RAINING => {}
         SHOVING => {
             act = Act::Wind;

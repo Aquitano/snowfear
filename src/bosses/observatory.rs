@@ -75,6 +75,9 @@ const TOO_CLOSE: f32 = 2.7;
 const BURST: (f32, f32, f32) = (0.8, 2.6, 16.0);
 const DART: (f32, f32) = (0.32, 11.0);
 
+/// How many gusts bring drifters.
+const CALLS_FOR_HELP: u8 = 2;
+
 /// The pattern: so many circles around one in the middle, in this many waves.
 const AROUND: usize = 8;
 const FAR: f32 = 2.6;
@@ -105,6 +108,10 @@ pub struct Sky {
     last: u8,
     /// Goes the other way round.
     is_left: bool,
+    /// Which way round the hand of the clock turns.
+    hand: f32,
+    /// How often it has called drifters.
+    called: u8,
     /// Where stars are about to come down, and in how many seconds.
     stars: Vec<(Vec2, f32)>,
     rays: Vec<Ray>,
@@ -201,10 +208,14 @@ fn go_round(
         let mut cells = Ground::body_cells(*place).into_iter();
         cells.all(|cell| ground.is_open(cell, false) && !ground.indoors.contains(&cell))
     };
-    let places = AHEAD.map(|turn| at + Vec2::from_angle(turn * side).rotate(from) * KEEPS);
-    let mut free = places.into_iter().filter(is_free);
-    let goal = free.clone().find(|place| ground.is_clear(*place, at));
-    let Some(goal) = goal.or_else(|| free.next()) else {
+    // Further out as well, or it hangs still while somebody stands in the middle of the dome.
+    let goal = [KEEPS, KEEPS * 1.7].into_iter().find_map(|far| {
+        let places = AHEAD.map(|turn| at + Vec2::from_angle(turn * side).rotate(from) * far);
+        let mut free = places.into_iter().filter(is_free);
+        let clear = free.clone().find(|place| ground.is_clear(*place, at));
+        clear.or_else(|| free.next())
+    });
+    let Some(goal) = goal else {
         *is_left = !*is_left;
         return false;
     };
@@ -274,7 +285,10 @@ pub(super) fn fight(
         if is_blown && !std::mem::replace(&mut sky.is_blown, is_blown) {
             // Whatever it was about to do is off.
             next = Some((OPEN, BLOWN));
-            if let Some(prey) = prey.filter(|_| bout.phase > 0 && drifters < 2) {
+            if let Some(prey) =
+                prey.filter(|_| bout.phase > 0 && drifters < 2 && sky.called < CALLS_FOR_HELP)
+            {
+                sky.called += 1;
                 let who = (Breed::Drifter, prey);
                 call(&mut commands, &art, &ground, &mut run, who);
             }
@@ -368,6 +382,7 @@ pub(super) fn fight(
                     next = Some((BURSTS, left));
                 } else if matches!(kind, SHINES | TURNS) {
                     bout.aim = (prey - pos.tile).normalize_or(Vec2::Y);
+                    sky.hand = if sky.is_left { -1.0 } else { 1.0 };
                     cues.write(Cue::WheelTurns.at(pos.tile));
                 }
             }
@@ -394,8 +409,7 @@ pub(super) fn fight(
             }
             TURNS if is_due && sky.fallen < HAND.0 => {
                 // From one side of them to the other.
-                let side = if sky.is_left { -1.0 } else { 1.0 };
-                let turn = (f32::from(sky.fallen) - f32::from(HAND.0 / 2)) * HAND.2 * side;
+                let turn = (f32::from(sky.fallen) - f32::from(HAND.0 / 2)) * HAND.2 * sky.hand;
                 let way = Vec2::from_angle(turn).rotate(bout.aim);
                 sky.rays
                     .push(aim_beam(&mut commands, &art, &ground, *pos, way));
