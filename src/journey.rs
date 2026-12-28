@@ -466,7 +466,9 @@ fn step_leg(
     let is_the_place = left > TUNNEL && after <= TUNNEL;
     if is_the_place && !run.rival.is_hunting() {
         let is_the_first = run.tunnels == 0 && run.trips > 0;
-        if run.drill.ready(run.trips) && motion.tunnel.is_none() {
+        // Nothing shortens the last ride.
+        let is_short = to != Stop::Station && motion.tunnel.is_none();
+        if is_short && run.drill.ready(run.trips) {
             run.drill.meet_ice(banner);
         } else if is_the_first || run.rng.f32() < TUNNELS {
             motion.meet_a_tunnel();
