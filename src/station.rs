@@ -1050,11 +1050,10 @@ pub fn work(
                 Color::srgb(0.5, 0.8, 1.6),
                 3.2,
             );
-            banner.warn(
-                "Containment lost",
-                "Right-click to drop. Fire when the vents turn blue.",
-            );
-            banner.left = 1.75;
+            // The carrier has a separate prompt that follows the case if
+            // it changes hands. This warning goes to the whole crew.
+            banner.warn("Containment lost", "Fire when the vents turn blue.");
+            banner.left = 1.5;
             if let Some(line) = run.guardian_fears() {
                 say.write(Say::new(line));
             }
@@ -1177,9 +1176,7 @@ pub fn feel(
     }
     run.me.warmth = run.me.warmth.min(run.max_warmth());
     if before < IS_FELT && run.me.dose >= IS_FELT {
-        say.write(Say::new(
-            "You taste iron. Radiation cuts your warmth limit.",
-        ));
+        say.write(Say::new("Radiation lowers your warmth limit."));
     }
 }
 

@@ -1317,6 +1317,7 @@ pub fn see_through(
     players: Query<&Pos, With<Player>>,
     strangers: Query<(&Stranger, &Pos)>,
     loot: Query<&Pos, With<Drop>>,
+    devices: Query<(&crate::expedition::Device, &Pos)>,
     // Glass opens by a rule of its own.
     mut things: Query<
         (&Pos, &Hides, &mut Sprite, Has<Landmark>, Option<&Nudge>),
@@ -1331,6 +1332,19 @@ pub fn see_through(
         min: Vec2::new(-3.0, 1.0),
         max: Vec2::new(3.0, 6.0),
     };
+    // Make room for the little objects above the catch as well as for the
+    // person opening it. Stop cutting away the foreground once they step away.
+    const SHELF: Rect = Rect {
+        min: Vec2::new(-16., 3.),
+        max: Vec2::new(16., 38.),
+    };
+    let shelves = devices.iter().filter_map(|(device, at)| {
+        (*device == crate::expedition::Device::Cache
+            && players
+                .iter()
+                .any(|pos| pos.tile.distance(at.tile) <= crate::interact::REACH))
+        .then_some((at, SHELF))
+    });
     // Whoever still lies in wait must not be given away.
     let shown = strangers.iter().filter(|(other, _)| other.shows_itself());
     let crew = players.iter().len();
@@ -1338,6 +1352,7 @@ pub fn see_through(
     let bodies: Vec<(f32, Rect)> = people
         .map(|at| (at, BODY))
         .chain(loot.iter().map(|at| (at, LUMP)))
+        .chain(shelves)
         .map(|(at, area)| {
             (
                 at.tile.element_sum(),
@@ -2876,6 +2891,33 @@ mod tests {
         assert!(is_seen_through(walker().hunt_at_once(), false));
         assert!(!is_seen_through(walker().hunt_at_once(), true));
         assert!(!is_seen_through(walker().wait(), false));
+    }
+
+    #[test]
+    fn the_near_wall_reveals_the_shelf_while_reading_it() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        world.insert_resource(time);
+        let at = Vec2::splat(11.5);
+        let wall = world
+            .spawn((
+                Pos::at(at + Vec2::X, 0.),
+                Hides(Rect::new(-12., -8., 12., 50.)),
+                Sprite::default(),
+            ))
+            .id();
+        let player = world
+            .spawn((Player::default(), Pos::at(at + Vec2::new(-1.24, 1.24), 0.)))
+            .id();
+        world.run_system_once(see_through).unwrap();
+        assert_eq!(world.get::<Sprite>(wall).unwrap().color.alpha(), 1.);
+        world.spawn((crate::expedition::Device::Cache, Pos::at(at, 0.)));
+        world.run_system_once(see_through).unwrap();
+        assert!(world.get::<Sprite>(wall).unwrap().color.alpha() < 0.5);
+        world.get_mut::<Pos>(player).unwrap().tile = at - Vec2::X * 4.;
+        world.run_system_once(see_through).unwrap();
+        assert_eq!(world.get::<Sprite>(wall).unwrap().color.alpha(), 1.);
     }
 
     #[test]
