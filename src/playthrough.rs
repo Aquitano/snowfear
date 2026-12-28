@@ -2936,31 +2936,37 @@ fn a_good_fire_holds_the_visitors_off() {
     assert!(visitors_take(40.0, Near::Calling) > 150.0);
 }
 
-/// They find their way through every stop to the door and climb in.
+/// They find their way through every stop to the door and climb in. Each stop has a thread of its own.
 #[test]
 fn visitors_climb_in_at_every_stop() {
-    for stop in Stop::ALL {
-        // Those who live at the stop stay where they are and keep nobody away.
-        let mut game = Game::at_a_hard_stop(stop);
-        game.put(Vec2::new(2.0, 2.4), FLOOR, true);
-        game.run().fire = Fire::dead();
-        let mut came = [false; 2];
-        // Each round has its own dice. The last one at the door takes up to two minutes.
-        for _ in 0..60 * 150 {
-            game.run().me.warmth = 100.0;
-            game.frame();
-            let world = game.0.world_mut();
-            let mut strangers = world.query::<(&Stranger, &Pos)>();
-            for (_, at) in strangers.iter(world).filter(|(other, _)| other.aboard) {
-                let by_the_door = at.tile.x > 2.5 && (6.5..8.5).contains(&at.tile.y);
-                came[usize::from(by_the_door)] = true;
-            }
-            if came == [true; 2] {
-                break;
-            }
+    std::thread::scope(|threads| {
+        for stop in Stop::ALL {
+            threads.spawn(move || visitors_climb_in_at(stop));
         }
-        assert_eq!(came, [true; 2], "{stop:?}: by a window, by the door");
+    });
+}
+
+fn visitors_climb_in_at(stop: Stop) {
+    // Those who live at the stop stay where they are and keep nobody away.
+    let mut game = Game::at_a_hard_stop(stop);
+    game.put(Vec2::new(2.0, 2.4), FLOOR, true);
+    game.run().fire = Fire::dead();
+    let mut came = [false; 2];
+    // Each round has its own dice. The last one at the door takes up to two minutes.
+    for _ in 0..60 * 150 {
+        game.run().me.warmth = 100.0;
+        game.frame();
+        let world = game.0.world_mut();
+        let mut strangers = world.query::<(&Stranger, &Pos)>();
+        for (_, at) in strangers.iter(world).filter(|(other, _)| other.aboard) {
+            let by_the_door = at.tile.x > 2.5 && (6.5..8.5).contains(&at.tile.y);
+            came[usize::from(by_the_door)] = true;
+        }
+        if came == [true; 2] {
+            break;
+        }
     }
+    assert_eq!(came, [true; 2], "{stop:?}: by a window, by the door");
 }
 
 #[test]
