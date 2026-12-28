@@ -96,7 +96,7 @@ pub enum Stop {
 }
 
 /// What the country around a stop is like, and the ride to it.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Debug)]
 pub enum Land {
     Woods,
     Works,

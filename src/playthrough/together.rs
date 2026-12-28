@@ -35,7 +35,7 @@ use crate::{
     steps::Picture,
     stops::{BossKind, Land, MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
-    train::{DOOR_Y, Kind, TRAIN_WIDTH, car_start},
+    train::{DOOR_Y, Kind, Place, TRAIN_WIDTH, car_start},
     trophies::{Achievement, Trophies, Wear},
     turns::{self, Away, Others},
     upgrades::Upgrade,
@@ -3110,4 +3110,67 @@ fn flares_on_opposite_sides_of_the_forge_leave_one_ember() {
         assert_eq!(person.flares, 1);
         assert_eq!(person.embers, pair.run(1 - who).person(who).unwrap().embers);
     }
+}
+
+#[test]
+fn the_flare_rack_keeps_one_spare_per_person_even_if_they_swap_places() {
+    let mut group = Group::playing();
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.fire = Fire::burning(100.);
+        run.for_each(|run| {
+            run.me.lessons = 0;
+            run.me.flares = 0;
+        });
+        run.journey = Journey::leg(Stop::Village, 3.);
+    });
+    group.wait(6.);
+    group.clear_the_deck();
+    group.put(0, Vec2::new(1.5, 6.), FLOOR, true);
+    group.put(1, Vec2::new(5.5, 7.), 0., false);
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        let kind = Kind::Appliance(Land::Waste);
+        run.kit.unlock(Land::Waste, 0);
+        // The same builder on both machines. Outside a step each one
+        // speaks for the player at its own keyboard.
+        run.on_turn_of(0, |run| {
+            run.place(kind, Place::new(-1, 1), kind.make().cost)
+        });
+    });
+    let count = |group: &Group, actual: [u32; 2]| {
+        assert!(
+            group.are_together(),
+            "{} / {}",
+            group.party(0).news(),
+            group.party(1).news()
+        );
+        for client in 0..2 {
+            let run = group.run(client);
+            assert_eq!(
+                std::array::from_fn(|i| run.person(i).unwrap().flares),
+                actual
+            );
+        }
+    };
+    group.wait(0.35);
+    count(&group, [1, 0]);
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.on_turn_of(0, |run| run.me.flares = 0);
+        let rack = run
+            .belongings
+            .iter_mut()
+            .find(|it| it.kind == Kind::Appliance(Land::Waste))
+            .unwrap();
+        rack.place = Place::new(-1, 3);
+    });
+    group.put(0, Vec2::new(5.5, 7.), 0., false);
+    group.put(1, Vec2::new(1.5, 6.), FLOOR, true);
+    group.wait(0.35);
+    count(&group, [0, 1]);
+    group.put(0, Vec2::new(2., 4.), FLOOR, true);
+    group.wait(0.35);
+    count(&group, [0, 1]);
+    assert!(group.are_together());
 }

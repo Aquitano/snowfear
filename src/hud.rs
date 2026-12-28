@@ -500,6 +500,14 @@ fn press_of(name: &str) -> Option<Physical> {
         "V" => KeyCode::KeyV,
         "C" => KeyCode::KeyC,
         "X" => KeyCode::KeyX,
+        "I" => KeyCode::KeyI,
+        "J" => KeyCode::KeyJ,
+        "K" => KeyCode::KeyK,
+        "L" => KeyCode::KeyL,
+        "N" => KeyCode::KeyN,
+        "O" => KeyCode::KeyO,
+        "U" => KeyCode::KeyU,
+        "4" => KeyCode::Digit4,
         "M" => KeyCode::KeyM,
         "TAB" => KeyCode::Tab,
         "ESC" => KeyCode::Escape,
@@ -1257,7 +1265,10 @@ pub fn show_panels(
             Panel::Flares => run.me.flares > 0,
             // The world goes on behind most pages, so it can still warn somebody who reads.
             Panel::Message(line) => {
-                *line < message.0.len() && !menu.stops_the_world() && !is_choosing_a_way
+                *line < message.0.len()
+                    && !menu.stops_the_world()
+                    && !is_choosing_a_way
+                    && !(run.tries.touring && is_reading)
             }
             Panel::Speaker(line) => message
                 .0

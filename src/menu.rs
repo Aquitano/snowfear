@@ -212,22 +212,28 @@ impl Menu {
         };
     }
 
-    /// Among the icons, left and right go to the next one, up and down to the next group.
+    /// Left and right visit every choice. Up and down follow the rows
+    /// on the printed page, including wrapped rows of small icons.
     fn walk(&mut self, step: i32, turn: i32, entries: &[Entry]) {
-        let count = entries.len() as i32;
-        let next = |from: usize, by: i32| (from as i32 + by).rem_euclid(count) as usize;
-        self.cursor = next(self.cursor, turn);
+        let next = |from: usize, by: i32, count: usize| {
+            (from as i32 + by).rem_euclid(count as i32) as usize
+        };
+        self.cursor = next(self.cursor, turn, entries.len());
         if step == 0 {
             return;
         }
-        let here = entries[self.cursor].group();
-        let is_elsewhere = |row: &usize| entries[*row].group() != here;
-        let ways = (1..count).map(|away| next(self.cursor, step * away));
-        let there = ways.into_iter().find(is_elsewhere).unwrap_or(self.cursor);
-        // The first one of it.
-        let group = entries[there].group();
-        let first = entries.iter().position(|entry| entry.group() == group);
-        self.cursor = first.unwrap_or(there);
+        let mut rows = Vec::new();
+        let mut start = 0;
+        for group in entries.chunk_by(|a, b| a.group() == b.group()) {
+            for line in group.chunks(group[0].group().columns()) {
+                rows.push(start..start + line.len());
+                start += line.len();
+            }
+        }
+        let at = rows.partition_point(|row| row.end <= self.cursor);
+        let column = self.cursor - rows[at].start;
+        let target = &rows[next(at, step, rows.len())];
+        self.cursor = (target.start + column).min(target.end - 1);
     }
 
     /// What can be chosen on the open page.

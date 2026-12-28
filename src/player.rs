@@ -399,6 +399,9 @@ fn step_across(
     // Somebody else could drive off in this same step.
     run.me.is_out = !player.aboard;
     player.queued_dash = None;
+    if !player.aboard && run.working_car(crate::stops::Land::City) == Some(car_at(to.y)) {
+        player.rests = 0.;
+    }
     player.facing = if player.aboard { Vec2::NEG_X } else { Vec2::X };
     pos.tile = to;
     cues.write(by(if player.aboard {

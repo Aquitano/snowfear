@@ -72,6 +72,57 @@ fn streets(game: &mut Game) {
     }
 }
 
+fn workshop(game: &mut Game) {
+    use KeyCode::*;
+    tap(game, Digit6);
+    game.get_to(Stop::Village, 6.);
+    advance(game, 6);
+    game.keys().press(KeyG);
+    advance(game, 6);
+    take_picture(&mut game.0, "workshop-guide".into());
+    game.frame();
+    game.keys().release(KeyG);
+    tap(game, KeyU);
+    advance(game, 8);
+    assert!(game.player().aboard);
+    tap(game, KeyQ);
+    let rows = game.run().entries(Page::Build);
+    let index = rows
+        .iter()
+        .position(|row| *row == Entry::Wish(Wish::Build(Kind::Appliance(Land::City))))
+        .unwrap();
+    game.0.world_mut().resource_mut::<Menu>().cursor = index;
+    advance(game, 5);
+    take_picture(&mut game.0, "workshop-menu".into());
+    game.frame();
+    tap(game, Escape);
+    tap(game, KeyO);
+    for (i, land) in [
+        Land::City,
+        Land::Works,
+        Land::Woods,
+        Land::Ice,
+        Land::Waste,
+        Land::Institute,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let kind = Kind::Appliance(land);
+        let place = Place::new(-1, i as i32);
+        assert!(crate::furnish::fits(&game.run(), kind, place, None));
+        game.run().place(kind, place, kind.make().cost);
+    }
+    game.run().hour = 22.;
+    advance(game, 14);
+    take_picture(&mut game.0, "workshop-car".into());
+    game.frame();
+    game.put(Vec2::new(1.7, 13.5), FLOOR, true);
+    advance(game, 12);
+    take_picture(&mut game.0, "workshop-infirmary".into());
+    game.frame();
+}
+
 fn shoot(name: &str, stride: usize) {
     use KeyCode::*;
     let mut game = Game::whole();
@@ -80,11 +131,11 @@ fn shoot(name: &str, stride: usize) {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             50,
         )));
-    if matches!(name, "album" | "streets") {
-        if name == "album" {
-            book(&mut game)
-        } else {
-            streets(&mut game)
+    if matches!(name, "album" | "streets" | "workshop") {
+        match name {
+            "album" => book(&mut game),
+            "workshop" => workshop(&mut game),
+            _ => streets(&mut game),
         }
         advance(&mut game, 6);
         return;

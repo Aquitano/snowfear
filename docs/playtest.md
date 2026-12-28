@@ -161,7 +161,11 @@ Every ordinary stop has a second district beyond the platform. The service road 
 
 - Visit a land twice. A second case should still give three embers, ammunition, a flare and coal. Its tool appears only once in the collection.
 - Open a case with two players at once. There is one supply drop. Both can use the tool separately with C. X changes only your own selection.
-- Spend a charge, board, step out and try again. Only leaving for the next stop restores a charge.
+- Spend a charge, board, step out and try again. Without a field charger you have to wait for the next stop.
+- In the solo tour, press U after arriving at a regular stop. Press Q away from the furniture, move between rows with W and S, then across the six wall patterns with A and D. Put one between two windows and finish it with E. Make sure the doorway stays clear.
+- Move the drying rack and brine coils to a different warm car. Recovery and the slowing effect should move with them. A cold car should leave them dark.
+- Try both doors with the launch coil in just one car. Leave with your dash still on cooldown. Only the fitted exit should ready it.
+- Enter the car with an empty flare pouch. Test the charger with an active tool and again once that tool has expired. Moving a rack or charger should not give the same person a second refill.
 - Watch the sweeps at the signal works, mooring field, Lux and polar lens. Pause for a few seconds. There should be no jump on resuming. In a group, everyone should see the skater at the same point on the strip.
 - Aim a flare at each shelter. A flare behind a wall should leave the burner dark. Two people lighting the same burner should find a single ember between them. The fire stays lit even when you walk away and return.
 - Switch to first person with V, open the pack and return to the game. The mouse should move freely over the pack. In a browser, clicking to look again should leave your ammunition untouched.

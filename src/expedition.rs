@@ -11,6 +11,7 @@ pub mod searchlight;
 pub mod shelters;
 pub mod traces;
 pub mod watch;
+pub mod workshop;
 
 use crate::{
     art::{Art, Look},
@@ -42,6 +43,7 @@ pub struct Expedition {
     sweep: searchlight::Sweep,
     posts: Vec<watch::Post>,
     pub field: kit::Field,
+    pub workshop: workshop::Stock,
 }
 
 #[derive(Component)]
@@ -277,7 +279,11 @@ pub fn use_device(
             cues.write(by(Cue::Found));
             signal(&mut commands, &art, at, land);
             say.write(Say::new(if new_tool {
-                format!("{}   +   Supplies.   C to use the tool.", kit::name(land))
+                format!(
+                    "C   {}     Q   {}",
+                    kit::name(land),
+                    crate::train::Kind::Appliance(land).make().title
+                )
             } else {
                 "Three embers, ammunition, a flare and coal.".into()
             }));

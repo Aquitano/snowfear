@@ -454,6 +454,7 @@ fn lay_out_steps(app: &mut App) {
                         expedition::live,
                         expedition::shelters::thaw,
                         expedition::kit::live,
+                        expedition::workshop::service,
                         (
                             expedition::watch::wake,
                             expedition::watch::defend,
@@ -536,6 +537,7 @@ fn lay_out_steps(app: &mut App) {
                     station::run_machines,
                     stops::arenas::show,
                     stops::fronts::show,
+                    expedition::workshop::lights,
                     expedition::indicators,
                     expedition::kit::show,
                     expedition::lights::show,

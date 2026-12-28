@@ -9,6 +9,7 @@ use crate::{arms::Item, stops::Land};
 
 mod routes;
 mod stamps;
+mod workshop;
 
 /// Name and content of everything in `assets/icons`.
 static FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
@@ -81,6 +82,8 @@ pub enum Icon {
     #[serde(skip)]
     District(Land),
     #[serde(skip)]
+    Appliance(Land),
+    #[serde(skip)]
     Reactor,
     #[serde(skip)]
     Stamp(crate::stops::Stop, bool),
@@ -125,6 +128,7 @@ pub fn cut_all() -> Vec<(Icon, Image)> {
     icons
         .map(|(icon, place)| (icon, cut(place)))
         .chain(routes::badges())
+        .chain(workshop::pictures())
         .chain(stamps::pictures())
         .collect()
 }

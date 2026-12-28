@@ -41,6 +41,12 @@ pub struct Note;
 pub struct Key;
 #[derive(Component)]
 pub struct Legend(Mark);
+#[derive(Component, Clone, Copy)]
+pub enum TourHint {
+    Page,
+    Street,
+    Facility,
+}
 #[derive(Component)]
 pub enum ToolLabel {
     Short,
@@ -73,6 +79,7 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
             height: percent(100),
             align_items: AlignItems::Center,
             justify_content: JustifyContent::Center,
+            column_gap: px(6),
             ..default()
         }),
     ))
@@ -145,6 +152,48 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                 page.spawn((Note, lettering(font, "", 1., ACCENT)));
                 page.spawn((ToolLabel::Guide, lettering(font, "", 1., TEXT)));
             });
+        if crate::tryout::IS_IN {
+            middle
+                .spawn((
+                    TourHint::Page,
+                    Plate::Page.node(),
+                    Node {
+                        display: Display::None,
+                        padding: UiRect::all(px(8)),
+                        ..column(3.)
+                    },
+                ))
+                .with_children(|guide| {
+                    guide.spawn(lettering(font, "SOLO TOUR", 1., ACCENT));
+                    for (key, label) in [
+                        ("4", "Next room"),
+                        ("I", "Street"),
+                        ("J", "Shelters"),
+                        ("U", "Build aboard"),
+                        ("L", "Train ride"),
+                        ("B", "Bosses"),
+                        ("K", "All tools"),
+                        ("N", "Time of day"),
+                        ("O", "Hide display"),
+                        ("V", "View"),
+                    ] {
+                        let mut line = guide.spawn(row(4.));
+                        match key {
+                            "4" => {
+                                line.insert(TourHint::Facility);
+                            }
+                            "I" | "J" | "U" => {
+                                line.insert(TourHint::Street);
+                            }
+                            _ => {}
+                        }
+                        line.with_children(|line| {
+                            super::cap(line, font, key);
+                            line.spawn(lettering(font, label, 1., TEXT));
+                        });
+                    }
+                });
+        }
     });
 }
 
@@ -391,7 +440,22 @@ pub fn equipment(
     run: Res<Run>,
     own: Res<Own>,
     mut lines: Query<(&ToolLabel, &mut Node, &mut Text, &mut TextColor)>,
+    mut hints: Query<(&TourHint, &mut Node), Without<ToolLabel>>,
 ) {
+    for (hint, mut node) in &mut hints {
+        let show = run.tries.touring
+            && match hint {
+                TourHint::Page => true,
+                TourHint::Facility => run.journey == Journey::Docked(Stop::Station),
+                TourHint::Street => {
+                    matches!(run.journey, Journey::Docked(stop) if districts::name(stop).is_some())
+                }
+            };
+        let display = if show { Display::Flex } else { Display::None };
+        if node.display != display {
+            node.display = display;
+        }
+    }
     let who = own.player.who;
     let field = &run.expedition.field;
     let choice = field.active(who).or_else(|| run.kit.chosen(who));
@@ -421,7 +485,10 @@ pub fn equipment(
             ToolLabel::Short if run.kit.has_choice() => format!("C  {name}  X"),
             ToolLabel::Short => format!("C  {name}"),
             ToolLabel::Guide if recall => "C   Return to your beacon.".into(),
-            ToolLabel::Guide if !ready => "Field tools recharge at the next stop.".into(),
+            ToolLabel::Guide if !ready => match run.charging_car(who) {
+                Some(car) => format!("Recharge in car {} after use.", car + 1),
+                None => "Field tools recharge at the next stop.".into(),
+            },
             ToolLabel::Guide => format!(
                 "C   {}{}",
                 kit::guide(tool),

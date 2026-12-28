@@ -61,6 +61,7 @@ pub enum Try {
     SideStreet,
     Entrance,
     FieldTools,
+    Workshop,
     Cold,
     Fall,
     /// One step further into the station.
@@ -103,6 +104,7 @@ impl Try {
             Try::SideStreet => "Visit a side street",
             Try::Entrance => "Visit the first street",
             Try::FieldTools => "Field tools",
+            Try::Workshop => "Back to the train",
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
             Try::Deeper => "Further into the Nuclear facility",
@@ -350,6 +352,13 @@ pub fn take_key(
         }
         if keys.just_pressed(KeyCode::KeyK) && run.is_docked() {
             tries.write(Try::FieldTools);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyU)
+            && let Journey::Docked(stop) = run.journey
+            && districts::name(stop).is_some()
+        {
+            tries.write(Try::Workshop);
             return;
         }
         if keys.just_pressed(KeyCode::KeyI) && run.is_docked() {
@@ -699,8 +708,41 @@ pub fn try_out(
                 say.write(Say::new("Something is aboard. Look around."));
             }
             Try::FireOut => run.fire.fuel = 0.0,
-            Try::FieldTools => {
+            Try::Workshop | Try::FieldTools => {
                 if let Journey::Docked(stop) = run.journey {
+                    if *wanted == Try::Workshop {
+                        if player.tram.is_some()
+                            || player.placing.is_some()
+                            || player.leap.is_some()
+                        {
+                            continue;
+                        }
+                        let near = IVec2::new(2, 6);
+                        let open = |cell| ground.is_open(cell, true);
+                        let Some(place) = within_reach(near, open)
+                            .into_iter()
+                            .find(|&cell| open(cell))
+                        else {
+                            continue;
+                        };
+                        let here = place.as_vec2() + 0.5;
+                        *pos = Pos::at(here, Side::Train.floor());
+                        player.aboard = true;
+                        player.dash = None;
+                        player.shove = Vec2::ZERO;
+                        player.queued_dash = None;
+                        player.facing = Vec2::NEG_X;
+                        run.me.is_out = false;
+                        run.tries.overview = Some(here);
+                        run.wood = run.wood.max(18);
+                        run.scrap = run.scrap.max(24);
+                        run.fire = Fire::burning(run.most_fuel());
+                        if run.cars_open == 1 {
+                            run.win_car();
+                        }
+                        run.heating[1] = true;
+                        run.ice[1] = 0.;
+                    }
                     let who = run.turn();
                     let preferred = if run.kit.has_choice() {
                         run.kit.chosen(who).unwrap_or(stop.land())
@@ -715,7 +757,11 @@ pub fn try_out(
                     }
                     run.kit.unlock(preferred, who);
                     run.expedition.field = default();
-                    say.write(Say::new("C   Use    X   Swap    G   Guide"));
+                    say.write(Say::new(if *wanted == Try::Workshop {
+                        "Q   Build    Hang a machine between windows"
+                    } else {
+                        "C   Use    X   Swap    G   Guide"
+                    }));
                 }
             }
             Try::SideStreet | Try::Entrance => {

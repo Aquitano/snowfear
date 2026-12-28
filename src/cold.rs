@@ -180,6 +180,9 @@ pub fn feel_the_cold(
             _ if player.is_threatened => WARM_UP_IN_DANGER,
             _ => WARM_UP_PER_SECOND / chill,
         };
+        if exposure.per_second > 0. && run.working_car(Land::Woods) == Some(car) {
+            exposure.per_second *= 1.5;
+        }
         if !is_cold && run.has_made(Recipe::Tin) {
             run.me.tin = TIN_LASTS;
         }

@@ -1,6 +1,6 @@
 # Beyond the platform
 
-[See twelve pictures from the journey](gallery/README.md), from your first steps off the train to the fuel hall.
+[See pictures from the journey](gallery/README.md), from your first steps off the train to the fuel hall.
 
 Follow the striped road by the last car. It connects the old stop to a district on the far side of the snow. You can turn back whenever you like. If the fire is low, take the coal near the platform home first.
 
@@ -42,7 +42,7 @@ At four of the landmarks, power the equipment to put the moving light to work.
 
 ## What follows you home
 
-Use **C** on foot and **X** to change tools before spending a charge. Everyone has access to the collection. Each player gets one use per stop, even if you have found several tools. Holding **G** shows what your current tool does.
+Use **C** on foot and **X** to change tools before spending a charge. Everyone has access to the collection. Each player starts with one use per stop, even if you have found several tools. Holding **G** shows what your current tool does.
 
 | Tool | Found in | How to use it |
 | --- | --- | --- |
@@ -52,6 +52,19 @@ Use **C** on foot and **X** to change tools before spending a charge. Everyone h
 | Surge cell | City | Dash, trigger the cell, dash again. Your dash recharges three times as fast for six seconds. |
 | Frost trap | Ice | Aim at the gap between two walls. The patch chills enemies crossing it for six seconds. |
 | Beacon | Institute | Leave it at a safe spot. Press **C** again to return while the route is open. The core takes both hands. |
+
+## Between the windows
+
+Every new tool comes with a plan. Back aboard, press **Q** away from the furniture. Pick a machine, point between two windows and click. Stand in the aisle and hold **E** to feed in wood and scrap. Both the blue drawing and the finished machine can be moved with **Q**. Their lamps come up when the car has heat.
+
+| Land | Machine | Wood / scrap | Where it helps |
+| --- | --- | --- | --- |
+| Works | Clinker press | 1 / 2 | Feed the shared stove coal at a stop to press one extra piece of scrap. Works once per stop for the whole crew. |
+| Woods | Drying rack | 3 / 1 | Hang it where you rest. You regain warmth 50% faster in this car. It cannot stop bleeding. |
+| Waste | Flare rack | 2 / 3 | Enter this car with no flares to take a spare. Each player gets one per stop. |
+| City | Launch coil | 1 / 3 | Hang it by your usual exit. Crossing that car’s step on the way out readies your dash. |
+| Ice | Brine coils | 2 / 3 | Boarders slow down when they enter this car. The chill follows them for four seconds. |
+| Institute | Field charger | 2 / 4 | After your tool finishes, enter this car to recharge. Each player can do this once per stop. A planted beacon must be recalled first. |
 
 ## The watch
 
@@ -97,7 +110,7 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 | **0** | Institute |
 | **B** | Eight branch bosses, starting at the Foundry |
 
-Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to see its first building from the street. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
+Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to see its first building from the street. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At any ordinary stop **U** brings you back to two warm cars with all six plans and enough materials to try them.
 
 ## Design references
 

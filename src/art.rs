@@ -29,6 +29,7 @@ mod tunnel;
 pub mod upgrades;
 pub mod watch;
 mod wilds;
+mod workshop;
 
 use std::collections::HashMap;
 
@@ -81,6 +82,7 @@ pub enum Look {
     Bird(fliers::Bird, fliers::Wing, bool),
     Bucket,
     Lantern,
+    Appliance(Land),
     HangingLamp,
     StripLamp(u8),
     Radio,
@@ -829,6 +831,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Scorch, scorch()),
     ];
     models.extend(Notch::ALL.map(|notch| (Look::Regulator(notch), boiler::regulator(notch))));
+    models.extend(Land::ALL.map(|land| (Look::Appliance(land), workshop::appliance(land))));
     models.extend(Fitting::ALL.map(|part| (Look::Fitting(part), boiler::fitting(part))));
     for car in Compartment::ALL {
         models.push((Look::CarShell(car), car_shell(car)));

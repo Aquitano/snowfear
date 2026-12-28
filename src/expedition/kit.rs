@@ -31,6 +31,10 @@ pub struct Kit {
 }
 
 impl Kit {
+    pub fn lands(&self) -> impl Iterator<Item = Land> + '_ {
+        self.collection.iter().copied()
+    }
+
     pub fn unlock(&mut self, land: Land, who: usize) -> bool {
         if self.collection.contains(&land) {
             return false;
@@ -71,6 +75,16 @@ struct Cast {
 }
 
 impl Field {
+    /// A wall charger can replenish a spent tool. A live beacon, fire or
+    /// cable must finish first so it never leaves a second copy in play.
+    pub(super) fn recharge(&mut self, who: usize) -> bool {
+        if self.ready(who) || self.active(who).is_some() {
+            return false;
+        }
+        self.spent[who] = false;
+        true
+    }
+
     pub fn ready(&self, who: usize) -> bool {
         !self.spent[who]
     }

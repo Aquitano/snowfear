@@ -65,6 +65,7 @@ mod updates;
 mod upgrades;
 mod woods;
 mod works;
+mod workshop;
 
 const FRAME: f32 = 1.0 / 60.0;
 

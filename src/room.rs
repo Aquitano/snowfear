@@ -912,6 +912,15 @@ fn stand(
             car: shown.car,
         });
     }
+    if let Kind::Appliance(land) = kind {
+        entity.insert((
+            Soft,
+            crate::expedition::workshop::Pilot(land),
+            Glow::new(crate::stops::districts::colour(land), 92., 0.)
+                .lifted(18.)
+                .in_train(),
+        ));
+    }
     if kind == Kind::Lantern {
         entity.insert(
             Glow::new(LAMP_COLOR, 110.0, 0.55)
