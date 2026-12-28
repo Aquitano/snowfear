@@ -448,8 +448,16 @@ pub fn whole_car(car: Compartment, is_last: bool) -> Model {
     for x in [[0.0, 16.0], [48.0, 64.0]] {
         put(([x[0], CAR - 3.0, FLOOR], [x[1], CAR, CEILING]), upper);
     }
-    let sill = if is_last { FLOOR } else { FLOOR + 46.0 };
-    put(([16.0, CAR - 3.0, sill], [48.0, CAR, CEILING]), upper);
+    let lintel = if is_last { FLOOR + 42.0 } else { FLOOR + 46.0 };
+    put(([16.0, CAR - 3.0, lintel], [48.0, CAR, CEILING]), upper);
+    if is_last {
+        // Through its window one looks back over the line.
+        put(([16.0, CAR - 3.0, FLOOR], [48.0, CAR, FLOOR + 22.0]), upper);
+        put(
+            ([15.0, CAR - 4.0, FLOOR + 21.0], [49.0, CAR, FLOOR + 23.0]),
+            frame,
+        );
+    }
     if car != Compartment::Living {
         let above = ([16.0, -4.0, FLOOR + 46.0], [48.0, 0.0, CEILING]);
         put(above, upper);

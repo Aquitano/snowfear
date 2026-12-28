@@ -1,6 +1,7 @@
 pub mod arsenal;
 pub mod bodies;
 mod boiler;
+pub mod bridge;
 mod cars;
 mod city;
 pub mod creatures;
@@ -167,6 +168,8 @@ pub enum Look {
     Bus,
     LitWindow,
     Digit(u8),
+    /// The bridge on the way to the plant, and the gorge that it leads over.
+    Bridge(bridge::Part),
     CoolingTower,
     Chimney,
     BoilerHouse,
@@ -587,7 +590,8 @@ impl Art {
             .chain((0..8).map(Look::Slash))
             .chain(Planned::all().map(Look::Plan))
             .chain(Stop::ALL.map(Look::StopGround))
-            .chain(crate::station::ROOF.map(Look::RoofPiece));
+            .chain(crate::station::ROOF.map(Look::RoofPiece))
+            .chain([bridge::Part::Floor, bridge::Part::Lip].map(Look::Bridge));
         let blank = Picture {
             image: Handle::default(),
             origin: Vec2::ZERO,
@@ -885,6 +889,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::IceMound, cars::ice_mound()),
     ]);
     models.extend(all_upgrades());
+    models.extend(bridge::Part::models().map(|(part, model)| (Look::Bridge(part), model)));
     for frame in 0..hull::raiders::FRAMES {
         models.push((Look::RivalRods(frame), hull::raiders::running_gear(frame)));
     }
@@ -1016,6 +1021,9 @@ fn all_upgrades() -> impl Iterator<Item = (Look, Model)> {
 /// Too thin or too flat against something else to stand in the light, and some of it moves, which would
 /// draw the map of the shadows anew each time.
 fn casts_nothing(look: Look) -> bool {
+    if let Look::Bridge(part) = look {
+        return !part.stands();
+    }
     matches!(
         look,
         Look::Wheels { .. }
@@ -1219,7 +1227,11 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         id
     };
     for (look, model) in all_models() {
-        let id = add(look, model.draw());
+        let picture = match look {
+            Look::Bridge(part) => part.draw(&model),
+            _ => model.draw(),
+        };
+        let id = add(look, picture);
         if casts_nothing(look) {
             continue;
         }
@@ -1240,7 +1252,8 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         .chain(Stop::ALL.map(Look::StopGround))
         .chain((0..3).map(Look::IceCrack))
         .chain((0..FISSURES).map(Look::Fissure))
-        .chain(crate::station::ROOF.map(Look::RoofPiece));
+        .chain(crate::station::ROOF.map(Look::RoofPiece))
+        .chain([bridge::Part::Floor, bridge::Part::Lip].map(Look::Bridge));
     {
         let field = stops::Grain::new();
         for look in flat {
@@ -1356,6 +1369,7 @@ fn paint_flat(seen: Seen, look: Look) -> Option<(Image, Vec2)> {
         Look::Platform => stops::paint_platform(seen),
         Look::StopGround(stop) => paint_ground(seen, stop),
         Look::RoofPiece(piece) => crate::station::paint_roof(seen, piece),
+        Look::Bridge(part) => return part.paint(seen),
         Look::IceCrack(stage) => spots::ice_crack(seen, stage),
         Look::IceHole => spots::ice_hole(seen),
         Look::Fissure(kind) => ice::fissure(seen, kind),

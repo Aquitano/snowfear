@@ -15,7 +15,7 @@ use crate::{
     haunt::Haunt,
     intro::Opening,
     iso::{Layer, Pos, by_place},
-    journey::why_no_rest,
+    journey::{Motion, why_no_rest},
     learn::Perk,
     loot::Rich,
     menu::{Menu, MenuKind},
@@ -230,7 +230,7 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
 }
 
 /// What the key for using things does right now, and the others that do something here.
-pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
+pub fn prompts(target: &Target, run: &Run, motion: &Motion, player: &Player) -> Vec<Prompt> {
     if player.dazed > 0.0 || player.leap.is_some() {
         return Vec::new();
     }
@@ -314,7 +314,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                 let count = run
                     .who_rests()
                     .map_or(String::new(), |it| format!(". {it}"));
-                Some(match why_no_rest(run, player) {
+                Some(match why_no_rest(run, motion, player) {
                     _ if player.is_resting => Prompt::press(key, format!("Get up{count}")),
                     None => Prompt::press(key, format!("Rest until the stop{count}")),
                     Some(why) => Prompt::refused(key, why),

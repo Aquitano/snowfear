@@ -462,6 +462,11 @@ impl Model {
     /// Returns the image and the pixel in it that shows model position (0, 0, 0). The alpha of a
     /// pixel is 255 minus its height above the floor, so the light pass knows where it is.
     pub fn draw(&self) -> (Image, Vec2) {
+        self.draw_as(|height, [red, green, blue]| [red, green, blue, solid(height)])
+    }
+
+    /// The same, with other pixels made out of how high each of them is and its colour.
+    pub fn draw_as(&self, pixel: impl Fn(f32, [u8; 3]) -> [u8; 4]) -> (Image, Vec2) {
         let faces = self.faces();
         let size = faces.size;
         let mut pixels = Vec::with_capacity(faces.all.len() * 4);
@@ -474,13 +479,13 @@ impl Model {
                         .filter(|_| self.outline)
                         .find_map(|step| faces.at(at + step));
                     pixels.extend(match beside {
-                        Some(face) => [8, 10, 16, solid(face.height)],
+                        Some(face) => pixel(face.height, [8, 10, 16]),
                         None => [0; 4],
                     });
                     continue;
                 };
                 let [_, red, green, blue] = face.color.to_be_bytes();
-                pixels.extend([red, green, blue, solid(face.height)]);
+                pixels.extend(pixel(face.height, [red, green, blue]));
             }
         }
         let picture = image(size.x as u32, size.y as u32, pixels);

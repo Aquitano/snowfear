@@ -27,8 +27,11 @@ use super::{
 };
 use crate::{
     arms::Bullet,
-    art::{Art, Look, figures::Half, models::PUSHED, raster::Shell, shells::shell_of},
+    art::{
+        Art, Look, bridge::Part, figures::Half, models::PUSHED, raster::Shell, shells::shell_of,
+    },
     body::{Above, Stance},
+    bridge::OfBridge,
     effects::Cloud,
     feed::Flying,
     furnish::Ghost,
@@ -684,6 +687,9 @@ fn pivot(look: Look, facing: Option<Vec2>) -> (Look, Quat) {
         Look::Watch(kind, pose, direction) => (Look::Watch(kind, pose, 0), direction),
         Look::Guide(land, pose, direction) => (Look::Guide(land, pose, 0), direction),
         Look::Roller(land, pose, direction) => (Look::Roller(land, pose, 0), direction),
+        // Only from above it counts how high it is.
+        Look::Bridge(Part::FallingDeck) => return (Look::Bridge(Part::Deck), Quat::IDENTITY),
+        Look::Bridge(Part::FallingGirder) => return (Look::Bridge(Part::Girder), Quat::IDENTITY),
         _ => return (look, Quat::IDENTITY),
     };
     let yaw = facing
@@ -710,6 +716,7 @@ type Traits = (
     Has<Flying>,
     Option<&'static Trembles>,
     Has<Rich>,
+    Has<OfBridge>,
 );
 
 /// What one picks up flies to the hip, and that is below the picture. So on the last part of its way it is seen
@@ -773,7 +780,7 @@ pub(super) fn set_up(
     };
     for (entity, sprite, pos, layer, visibility, transform, traits) in &sprites {
         let (nudge, is_late, is_roof, shown, tag, cloud, bullet, ..) = traits;
-        let (.., is_ghost, stranger, drop, is_thrown, trembles, is_rich) = traits;
+        let (.., is_ghost, stranger, drop, is_thrown, trembles, is_rich, is_of_bridge) = traits;
         // From above one looks into the cars and houses from one side, and here from everywhere.
         let car = shown.map_or(CARS, |shown| shown.car);
         let opens = shown.is_some() && is_open(car);
@@ -821,7 +828,7 @@ pub(super) fn set_up(
                 let (solid, place, coat) = match (cloud, bullet) {
                     // What one breathes out oneself hangs right before the eyes.
                     (Some(_), _) if away < 1.3 => continue,
-                    (Some(_), _) => haze(&shapes, at, transform, tag),
+                    (Some(_), _) => haze(&shapes, at, color, transform, tag),
                     (_, Some(bullet)) => {
                         let color = dot_of(sprite, transform, tag).1;
                         let muzzle = bursts.muzzle.filter(|_| bullet.is_by(own.player.who));
@@ -993,7 +1000,7 @@ pub(super) fn set_up(
                     ..Coat::new(color.with_alpha(alpha), kind)
                 };
                 // What gives way under the blows sinks and leans over.
-                let place = match is_rich {
+                let place = match is_rich || is_of_bridge {
                     true => Transform {
                         translation: at,
                         rotation: transform.rotation,
@@ -1071,6 +1078,7 @@ const ACROSS: f32 = 22.6;
 fn haze<'a>(
     shapes: &'a Shapes,
     at: Vec3,
+    tint: LinearRgba,
     transform: &Transform,
     tag: Option<&MeshTag>,
 ) -> (&'a Solid, Transform, Coat) {
@@ -1079,7 +1087,10 @@ fn haze<'a>(
     // and more while it gets thinner.
     let size = size / ACROSS * 1.25;
     let place = Transform::from_translation(at).with_scale(size.xyx());
-    let color = LinearRgba::new(0.55, 0.64, 0.7, (alpha * 1.5).min(1.0));
+    // Dark smoke is still smoke and not a black ball.
+    let [red, green, blue] = tint.to_f32_array_no_alpha().map(|it| it.max(0.25));
+    let color = LinearRgba::rgb(0.55 * red, 0.64 * green, 0.7 * blue);
+    let color = color.with_alpha((alpha * 1.5).min(1.0));
     (&shapes.ball, place, Coat::new(color, Kind::Haze))
 }
 

@@ -64,6 +64,8 @@ struct Lighting {
     above: vec4<f32>,
     // How far the wind has gone along both axes, how hard it blows at the moment, and the storm.
     wind: vec4<f32>,
+    // The gorge under the bridge: where its far and its near edge are along the line, and how deep it is.
+    gorge: vec4<f32>,
     // The numbers of the lamps whose light can show: outside, under a roof, and those with a halo. Behind them how
     // many of each there are. The fourth count is the number of crew figures.
     shown: array<vec4<f32>, 24>,
@@ -395,8 +397,9 @@ fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<
         if along >= source.place.w {
             continue;
         }
-        // Above the lamp its light ends sooner.
-        let away = length(vec2<f32>(along, min(to_light.z, 0.0))) / source.place.w;
+        // Above the lamp its light ends sooner, and so it does in the gorge.
+        let up = select(min(to_light.z, 0.0), to_light.z, place.z < -1.0);
+        let away = length(vec2<f32>(along, up)) / source.place.w;
         let reach = max(1.0 - away, 0.0);
         var power = source.color.a * reach * reach * (3.0 - 2.0 * reach) * turned_to(normal, to_light);
         if source.cone.w > 0.0 {
@@ -430,7 +433,8 @@ fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<
             let rise = to_light.z / flat;
             let blocked = textureLoad(ways, column / PATCH + vec2<i32>(i % 2, i / 2) * (i32(lighting.map.z) / PATCH), 0).rg * 255.0;
             if blocked.y > 0.0 {
-                open = open_way(start, way, rise, max(blocked.x, 1.5), min(far, blocked.y), 0.08, NEVER, 0);
+                let near = max(max(blocked.x, 1.5), -start.z / max(rise, 0.01));
+                open = open_way(start, way, rise, near, min(far, blocked.y), 0.08, NEVER, 0);
             }
             if source.halo.w > 1.0 && open > 0.0 {
                 open *= past_figures(place, start, way, rise, far, 0.08, i);
@@ -462,7 +466,9 @@ fn beam_on(place: vec3<f32>, start: vec3<f32>, column: vec2<i32>, is_indoors: bo
     if beam_from.z > 0.06 {
         reach = min(reach, (highest + 1.0 - start.z) / (beam_from.z - 0.06));
     }
-    var open = open_way(start, beam_from.xy, beam_from.z, 0.0, reach, 0.06, THINS_FROM, 1);
+    // Nothing stands below the ground.
+    let near = max(-start.z, 0.0) / max(beam_from.z, 0.01);
+    var open = open_way(start, beam_from.xy, beam_from.z, near, reach, 0.06, THINS_FROM, 1);
     if lighting.beam.w > 0.0 && open > 0.0 && !is_indoors {
         open *= past_figures(place, start, beam_from.xy, beam_from.z, 200.0, 0.06, BEAM);
     }
@@ -715,14 +721,32 @@ fn warning_light(at: vec2<f32>) -> vec3<f32> {
     return light;
 }
 
+// How far right of the middle of the train the near side of the bridge is, which hangs in the gorge.
+const BRIDGE_SIDE: f32 = 82.0;
+
+// The picture has the height of the ground where one looks down into the gorge, and one pixel more where the
+// bridge hangs in it. How far down it is there follows from where the wall and the bridge stand.
+fn down_the_gorge(place: vec2<f32>, height: f32) -> f32 {
+    let gorge = lighting.gorge;
+    if height > 1.5 || place.y <= gorge.x || place.y >= gorge.y {
+        return 0.0;
+    }
+    let far = select(place.y - gorge.x, place.x - BRIDGE_SIDE, height > 0.5);
+    return clamp(far, 0.0, gorge.z);
+}
+
 fn from_above(uv: vec2<f32>) -> vec4<f32> {
     let size = lighting.canvas.xy;
     let pixel = floor(uv * size);
     let scene = textureLoad(canvas, vec2<i32>(pixel), 0);
 
-    let height = round((1.0 - scene.a) * 255.0);
+    var height = round((1.0 - scene.a) * 255.0);
     let screen = pixel + 0.5 - size / 2.0 + lighting.camera.xy;
-    let place = vec3<f32>(vec2<f32>(0.5, -0.5) * screen.x + screen.y + height, height);
+    var place = vec3<f32>(vec2<f32>(0.5, -0.5) * screen.x + screen.y + height, height);
+    let is_over_gorge = place.y > lighting.gorge.x && place.y < lighting.gorge.y;
+    let sunk = down_the_gorge(place.xy, height);
+    height -= sunk;
+    place -= sunk;
     // What the viewer sees has free air towards the viewer, so rays start a little closer.
     var start = place + 3.0;
     var is_person = false;
@@ -839,7 +863,11 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
         }
         // Mist lies on the ground and takes the light of whatever is near.
         let cloud = grain_at((place.xy - lighting.wind.xy * 0.6) / vec2<f32>(54.0, 90.0));
-        let mist = exp(-height / MIST) * (0.08 + 0.12 * lighting.wind.z + 0.2 * lighting.wind.w) * smoothstep(0.45, 0.9, cloud);
+        var mist = exp(-max(height, 0.0) / MIST) * (0.08 + 0.12 * lighting.wind.z + 0.2 * lighting.wind.w) * smoothstep(0.45, 0.9, cloud);
+        if is_over_gorge {
+            // There it hangs far below.
+            mist = 0.25 * smoothstep(0.35, 1.0, sunk / lighting.gorge.z) * smoothstep(0.3, 0.8, cloud);
+        }
         color = mix(color, (light + lighting.fill.rgb) * vec3<f32>(0.42, 0.5, 0.62), mist);
     }
     if lighting.warnings.counts.x > 0.0 && on_floor && !is_person && height < FLOOR {
@@ -848,7 +876,8 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     color += air;
     // Everything on this way shows on the same pixel, up to the viewer.
     let up = normalize(vec3<f32>(1.0));
-    if !is_indoors && any(lighting.beam.rgb > vec3<f32>(0.004)) {
+    // Not over the gorge, where they would lie over all that is deep.
+    if !is_indoors && sunk == 0.0 && any(lighting.beam.rgb > vec3<f32>(0.004)) {
         // Only where mist drifts by. If it hung everywhere there would be no dark between the rays.
         let drift = (place.xy + height - lighting.wind.xy * 0.4) / vec2<f32>(70.0, 110.0);
         let cloud = smoothstep(0.42, 0.85, 0.7 * grain_at(drift) + 0.3 * grain_at(drift * 3.1));
@@ -856,7 +885,7 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
         let rays = rays_of_the_sky(place, vec2<i32>(pixel));
         color += lighting.beam.rgb / (strongest + 0.35) * rays * rays * (0.12 + 1.5 * cloud) * mix(1.5, 0.8, day);
     }
-    color += lit_air(place, up, max(LAMPS_END - height, 0.0) / up.z, vec2<i32>(pixel));
+    color += lit_air(place + sunk, up, max(LAMPS_END - height - sunk, 0.0) / up.z, vec2<i32>(pixel));
     let bright = max(color.r, max(color.g, color.b));
     let shines = smoothstep(0.62, 1.25, bright) * mix(1.0, 0.25, day);
     let grey = dot(color, vec3<f32>(0.3, 0.5, 0.2));
@@ -1181,7 +1210,9 @@ const MIST: f32 = 17.0;
 
 // How much of what is behind it the mist hides.
 fn mist_before(ray: vec3<f32>, depth: f32) -> f32 {
-    let far = min(depth, 700.0);
+    // It lies on the ground, and one looks through it into the gorge.
+    let to_ground = select(NEVER, max(lighting.eye.z, 0.0) / max(-ray.z, 0.001), ray.z < 0.0);
+    let far = min(min(depth, 700.0), to_ground);
     let falls = ray.z / MIST;
     let climbs = select((1.0 - exp(-falls * far)) / falls, far, abs(falls * far) < 0.001);
     let way = exp(-max(lighting.eye.z, 0.0) / MIST) * climbs;
@@ -1411,6 +1442,8 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             }
         }
         color = (here.paint * light + glint) * contact;
+        // Less and less light gets down into the gorge.
+        color *= 1.0 - 0.75 * smoothstep(0.0, 240.0, -place.z);
         if here.kind == GLOWS {
             color = here.paint;
             // Plans and signs are painted that bright, and no lamps.
@@ -1434,7 +1467,9 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
         if lighting.warnings.counts.x > 0.0 && on_floor && here.kind == THING && place.z < FLOOR {
             color += warning_light(place.xy / 16.0);
         }
-        color = mix(color, air_far_away(), haze * select(1.0, 0.6, here.kind == GLOWS));
+        // And the gorge gets darker the deeper one looks, but never where it ends and the sky begins.
+        let air = air_far_away() * (1.0 - 0.65 * smoothstep(0.0, 200.0, -place.z) * (1.0 - haze * haze));
+        color = mix(color, air, haze * select(1.0, 0.6, here.kind == GLOWS));
         shines *= 1.0 - haze;
     }
 
