@@ -12,7 +12,7 @@ The blue crate on the map marks the freight office over the road. Its sign names
 
 An outline of a flame marks a cold shelter. On each ordinary stop, look for two of them along the side streets. Aim a flare at the snow beside a red burner with **F**. The first flare that catches leaves an ember for the crew. Anyone can warm up there until the train pulls out.
 
-The first time your crew opens a district’s gold case, everyone gets a stamp. There are 21 to find. In **Trophies → Stamp book**, pick a land to see which stops you’ve missed. Each stamp has a small piece of the town’s story. Your book stays with you between runs. The solo tour leaves it untouched.
+The first time your crew opens a district’s gold case, everyone gets a stamp. There are 21 to find. In **Trophies → Stamp book**, pick a land to see which stops you’ve missed. The shelf above each case holds a clue to the town’s story. Look at the stamp for its meaning. Your book stays with you between runs. The solo tour leaves it untouched.
 
 Press **V** to look through your character’s eyes. If the browser asks for a click, click the game once to look around. Press **V** again for the overhead view. In the woods, the waste, the ice desert or the Institute, look up on a clear winter night for the northern lights.
 
@@ -97,6 +97,8 @@ Blue leads to the fuel cradle. Green leads to the two coolant pumps. Taking eith
 
 Hold **E** at the cradle to extract the core. Watch the loader slide down the rail and lower the Custodian to the landing. The gallery lights change, the control rods come down and the refuelling crane wakes. Get out of the marked rail lanes, step through the expanding waves and leave the marked impact sites. Fire when the vents open. Destroying the Custodian wins the round. On the way home, watch the lights come on across the valley. You can play again or return to the title before the train arrives.
 
+Gold chevrons run down the firing lanes. Pink pressure bands sweep outwards and leave their centre clear. A tank or a closed door can stop either attack. Crosshairs mark where rods will fall from above. Move into the gaps between them. The light stays on the floor when you switch views with **V**.
+
 ## Looking around in a test build
 
 A build made with `mise run play-debug` or `mise run web-debug` has a solo tour. Click a destination or press a number at the title. These runs leave progress untouched.
@@ -114,7 +116,7 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 
 To try the plant controls yourself, start with **4** and wait for the train to stop. Tap **I** to visit the wheel, then the gate, then the turbine. Press **E** to take the wheel. Hold it to open the gate or feed the turbine. The tour puts coal in your bag if you have room. **J** alternates between the filter bank and the water intake. Hold **E** at each pump. You can jump ahead without resetting machinery you've already started.
 
-Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to see its first building from the street. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At an ordinary stop **Y** visits the freight office and puts a sample load in an empty bag. **U** brings you back to two warm cars with all six plans and enough materials to try them.
+Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to visit the first building, then **I** again to reach the gold case. To see the drawer open, use **E** at the main controls before heading over. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At an ordinary stop **Y** visits the freight office and puts a sample load in an empty bag. **U** brings you back to two warm cars with all six plans and enough materials to try them.
 
 ## Design references
 

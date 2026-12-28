@@ -673,13 +673,19 @@ pub fn indicators(
             Device::Cache => {
                 let colour = sprite.color;
                 art.repaint(
-                    Look::Strongbox(state.opened),
+                    Look::Strongbox(stop, state.opened),
                     colour,
                     &mut sprite,
                     &mut anchor,
                 );
                 if state.opened {
-                    0.
+                    // After the drawer slides out, leave a small reading
+                    // light on the objects mentioned in the stamp book.
+                    light.color = districts::colour(land).lerp(Vec3::ONE, 0.27);
+                    light.radius = 54.;
+                    light.lift = 35.;
+                    light.halo = None;
+                    0.66
                 } else if state.active {
                     1.6 * pulse
                 } else {

@@ -45,9 +45,9 @@ fn tap(game: &mut Game, key: KeyCode) {
     game.frame();
 }
 
-/// Take the same walk up to the twenty-one front doors, to catch bad
-/// framing, lights far from their fixtures and sprites hidden behind walls.
-fn streets(game: &mut Game, freight: bool) {
+/// Look for bad framing, lights far from their fixtures and sprites
+/// hidden behind walls at the twenty-one stops.
+fn streets(game: &mut Game, view: &str) {
     use crate::{expedition::album::STAMPS, tryout::TOUR};
     game.0
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -64,6 +64,14 @@ fn streets(game: &mut Game, freight: bool) {
         if i == 0 {
             tap(game, KeyCode::KeyO);
         }
+        let cases = view == "cases";
+        let freight = view == "freight";
+        if cases {
+            advance(game, 2);
+            tap(game, KeyCode::KeyE);
+            assert!(game.run().expedition.active, "switch at {stop:?}");
+            tap(game, KeyCode::KeyI);
+        }
         tap(
             game,
             if freight {
@@ -74,9 +82,16 @@ fn streets(game: &mut Game, freight: bool) {
         );
         game.run().hour = [15.9, 22., 12., 7.7][i % 4];
         advance(game, 6);
-        let view = if freight { "freight" } else { "street" };
-        take_picture(&mut game.0, format!("{view}-{}", stamp.key));
+        let prefix = if view == "streets" { "street" } else { view };
+        take_picture(&mut game.0, format!("{prefix}-{}", stamp.key));
         game.frame();
+        if cases {
+            tap(game, KeyCode::KeyE);
+            assert!(game.run().expedition.opened, "drawer at {stop:?}");
+            advance(game, 7);
+            take_picture(&mut game.0, format!("opened-{}", stamp.key));
+            game.frame();
+        }
     }
 }
 
@@ -360,6 +375,7 @@ fn shoot(name: &str, stride: usize) {
         name,
         "album"
             | "streets"
+            | "cases"
             | "freight"
             | "parcel"
             | "workshop"
@@ -377,7 +393,7 @@ fn shoot(name: &str, stride: usize) {
             "roads" => roads(&mut game),
             "workshop" => workshop(&mut game),
             "parcel" => shipment(&mut game, stride),
-            _ => streets(&mut game, name == "freight"),
+            _ => streets(&mut game, name),
         }
         advance(&mut game, 6);
         return;

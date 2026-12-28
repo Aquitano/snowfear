@@ -2418,7 +2418,7 @@ pub fn spawn_stop(
                 let land = stop.land();
                 let look = match symbol {
                     b'!' => Look::Activator(land),
-                    b'?' => Look::Strongbox(false),
+                    b'?' => Look::Strongbox(stop, false),
                     b'}' => Look::Freight(crate::art::monuments::freight::Part::Desk),
                     _ => Look::TramStop,
                 };

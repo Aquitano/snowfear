@@ -280,7 +280,7 @@ pub enum Look {
     TramStop,
     Handcar,
     Airdrop,
-    Strongbox(bool),
+    Strongbox(Stop, bool),
     Plant(reactor::Unit),
     Custodian(custodian::Frame, u8),
     Watch(watch::Kind, watch::Pose, u8),

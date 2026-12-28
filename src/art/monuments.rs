@@ -3,6 +3,7 @@
 //! models so the same stairs, gears and railings show up at eye level.
 
 mod air_mail;
+mod cases;
 mod city;
 pub mod freight;
 mod fronts;
@@ -98,6 +99,9 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
             _ => continue,
         };
         models.push((Look::Monument(stop), building));
+        for open in [false, true] {
+            models.push((Look::Strongbox(stop, open), cases::case(stop, open)));
+        }
     }
     for land in Land::ALL {
         let small = match land {
@@ -147,8 +151,6 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         (Look::TramStop, tram_stop()),
         (Look::Handcar, handcar()),
         (Look::Airdrop, airdrop()),
-        (Look::Strongbox(false), coffer(false)),
-        (Look::Strongbox(true), coffer(true)),
     ]);
 }
 
@@ -866,24 +868,6 @@ fn battery() -> Model {
                 .cylinder([x, y, 3.], 2, 3.2, 10., HOT)
                 .cylinder([x, y, 7.], 2, 3.4, 2., COPPER);
         }
-    }
-    m
-}
-
-fn coffer(open: bool) -> Model {
-    let mut m = Model::new()
-        .shadow([0., 0.], [13., 11.])
-        .cuboid([-10., -7., 0.], [10., 7., 12.], SLATE)
-        .cuboid([-8., -5., 12.], [8., 5., 13.], plain(COAL))
-        .cuboid([-11., -8., 1.], [11., 8., 3.], COPPER)
-        .cuboid([-11., -8., 9.], [11., 8., 11.], COPPER);
-    if open {
-        m = m.cuboid([-11., -10., 10.], [11., -6., 24.], FRAME);
-    } else {
-        m = m
-            .cuboid([-11., -8., 12.], [11., 8., 17.], FRAME)
-            .cuboid([-2., -9., 5.], [2., 9., 15.], LIGHT)
-            .cuboid([-3., -3., 17.], [3., 3., 19.], LIGHT);
     }
     m
 }

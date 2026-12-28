@@ -103,7 +103,7 @@ impl Try {
             Try::ChangeLight => "Change the light",
             Try::Photograph => "Hide the instruments",
             Try::SideStreet => "Visit a side street",
-            Try::Entrance => "Visit the first street",
+            Try::Entrance => "Visit the street or gold case",
             Try::FieldTools => "Field tools",
             Try::Workshop => "Back to the train",
             Try::Freight => "Load the freight line",
@@ -788,16 +788,30 @@ pub fn try_out(
                         let pumps = *wanted == Try::SideStreet;
                         let step = if pumps { n } else { run.tries.service };
                         run.visit_plant(&mut ground, pumps, step)
-                    } else if *wanted == Try::Entrance {
+                    } else if *wanted == Try::Entrance && run.tries.service == 0 {
                         crate::stops::fronts::entrance(stop)
                     } else {
-                        let Some(control) = districts::point(stop, b'!') else {
+                        let case = *wanted == Try::Entrance;
+                        let mark = if case { b'?' } else { b'!' };
+                        let Some(control) = districts::point(stop, mark) else {
                             continue;
                         };
-                        let site = streets.get(n);
+                        let site = if case { None } else { streets.get(n) };
                         let there = site.copied().unwrap_or(control);
-                        let step = if site.is_some() { 3. } else { 1. };
-                        [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+                        let step = if case {
+                            1.2
+                        } else if site.is_some() {
+                            3.
+                        } else {
+                            1.
+                        };
+                        // Leave the drawer and its shelf in front of the visitor.
+                        let sides = if case {
+                            [Vec2::NEG_Y, Vec2::NEG_X, Vec2::X, Vec2::Y]
+                        } else {
+                            [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+                        };
+                        sides
                             .into_iter()
                             .map(|dir| there + dir * step)
                             .find(|at| ground.is_open(at.floor().as_ivec2(), false))
@@ -813,8 +827,9 @@ pub fn try_out(
                             use crate::run::Loot::*;
                             run.me.bag.extend([Coal, Wood, Scrap]);
                         }
-                        if stop == Stop::Station && *wanted == Try::Entrance {
-                            run.tries.service = (run.tries.service + 1) % 3;
+                        if *wanted == Try::Entrance {
+                            let count = if stop == Stop::Station { 3 } else { 2 };
+                            run.tries.service = (run.tries.service + 1) % count;
                         } else if *wanted == Try::SideStreet {
                             let count = if stop == Stop::Station {
                                 2
