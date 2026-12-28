@@ -63,7 +63,7 @@ pub enum Physical {
 }
 
 /// Each line is one bit of an `Input`, in the order of `Button`. The mouse has the second and the third.
-const KEYS: [&[KeyCode]; 20] = [
+const KEYS: [&[KeyCode]; 21] = [
     &[KeyCode::KeyE],
     &[],
     &[],
@@ -84,6 +84,7 @@ const KEYS: [&[KeyCode]; 20] = [
     &[KeyCode::Digit3],
     &[KeyCode::KeyC],
     &[KeyCode::KeyX],
+    &[KeyCode::Digit4],
 ];
 const MOUSE: [(Button, MouseButton); 2] = [
     (Button::Fire, MouseButton::Left),
@@ -98,6 +99,7 @@ const DIGITS: std::ops::Range<usize> = ENTER + 1..ENTER + 4;
 // Append to the wire format so the existing controls keep their bit positions.
 const TOOL: usize = DIGITS.end;
 const CHANGE_TOOL: usize = TOOL + 1;
+const FOURTH_DIGIT: usize = CHANGE_TOOL + 1;
 
 /// Everything that is down during one step.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -336,7 +338,7 @@ impl Controls {
             pause: went_down(PAUSE),
             step: i32::from(went_down(WALK + 1)) - i32::from(went_down(WALK)),
             turn: i32::from(went_down(WALK + 3)) - i32::from(went_down(WALK + 2)),
-            digit: DIGITS.into_iter().position(went_down),
+            digit: DIGITS.chain([FOURTH_DIGIT]).position(went_down),
             use_tool: went_down(TOOL),
             next_tool: went_down(CHANGE_TOOL),
             mouse,
