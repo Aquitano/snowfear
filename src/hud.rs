@@ -1334,7 +1334,7 @@ pub fn show_panels(
                     && !(run.tries.touring && is_reading)
             }
             Panel::Speaker(line) => message
-                .0
+                .lines
                 .get(*line)
                 .is_some_and(|(said, _)| said.speaker.is_some()),
             Panel::Banner | Panel::Place => {
