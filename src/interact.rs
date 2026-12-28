@@ -88,6 +88,9 @@ pub enum Action {
 #[derive(Component, Default, Clone)]
 pub struct Target {
     pub crossing: Option<Crossing>,
+    /// A wall plan can snap to a post beside the pointer, over a different
+    /// drawing. Until the pointer moves, the same press should fill that plan.
+    pub just_hung: Option<(u32, Option<Vec2>)>,
     pub entity: Option<Entity>,
     pub action: Option<Action>,
     /// Where it is.
@@ -516,6 +519,18 @@ pub fn pick_target(
         && player.placing.is_none()
         && player.leap.is_none()
         && player.tram.is_none();
+    target.just_hung = target.just_hung.filter(|&(id, pointer)| {
+        let steady = match (pointer, aim.at) {
+            (Some(from), Some(to)) => from.distance_squared(to) < 0.3 * 0.3,
+            _ => pointer == aim.at,
+        };
+        steady
+            && is_able
+            && player.aboard
+            && run.belonging(id).is_some_and(|thing| {
+                !thing.is_lifted && !thing.is_built() && thing.tile().distance(pos.tile) < ARM
+            })
+    });
     let is_chased = strangers.iter().any(|(other, _)| other.is_hunting());
     target.crossing = if !menu.is_open() && !opening.is_on() {
         player.crossing(&run, &ground, &controls, pos.tile, is_chased)
@@ -605,6 +620,13 @@ pub fn pick_target(
         .filter_map(|&(entity, at, action, near, _)| {
             if is_at_work && is_same(entity, action, &target) {
                 return Some((entity, action, -1.0, at));
+            }
+            if action == Action::Plan
+                && let Some((id, _)) = target.just_hung
+                && item_of(entity).is_some_and(|it| it.id == id)
+            {
+                // A window that needs closing keeps its higher priority.
+                return Some((entity, action, -0.25, at));
             }
             let rank = aim.on.iter().position(|other| *other == entity);
             let away = aim.at.map(|aim| aim.distance(at.tile));

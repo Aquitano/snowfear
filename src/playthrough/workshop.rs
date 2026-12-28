@@ -208,3 +208,38 @@ fn the_build_cursor_walks_down_the_names_and_across_all_six_wall_patterns() {
     };
     assert_eq!(entries[first], Entry::Wish(Wish::Build(kind)));
 }
+
+#[test]
+fn the_first_piece_after_hanging_a_plan_goes_in_the_machine_beside_the_shelves() {
+    use crate::upgrades::Upgrade;
+    let mut game = Game::begin(KeyCode::Digit6);
+    game.get_to(Stop::Village, 6.);
+    game.wait(0.1);
+    game.tap(KeyCode::KeyU);
+    let kind = Kind::Appliance(Land::City);
+    let cost = kind.make().cost;
+    let before = {
+        let run = game.run();
+        (run.wood, run.scrap)
+    };
+    let shelf = Upgrade::Shelves.place(1).tile;
+    // The pointer is over the drawing of the shelves. The preview
+    // snaps about one tile to the nearest post.
+    let at = shelf - Vec2::Y * 0.16;
+    game.pick(Entry::Wish(Wish::Build(kind)));
+    game.shoot(at);
+    game.frame();
+    assert_eq!(game.target_action(), Some(Action::Plan));
+    game.hold(KeyCode::KeyE, 2.);
+    game.wait(0.65);
+    let run = game.run();
+    assert_eq!(run.working_car(Land::City), Some(0));
+    assert_eq!(before, (run.wood + cost.wood, run.scrap + cost.scrap));
+    assert_eq!(run.level_of(Upgrade::Shelves), 0);
+    game.aim(shelf);
+    game.frame();
+    assert_eq!(
+        game.target_action(),
+        Some(Action::Upgrade(Upgrade::Shelves))
+    );
+}
