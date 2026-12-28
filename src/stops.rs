@@ -1651,12 +1651,10 @@ pub fn paint_platform(seen: Seen) -> (Image, Vec2) {
         let along = MAP_CORNER.y as f32 + y / 16.0;
         let across = (along - side_door(along).y).abs();
         let step = across < DOOR_HALF && x < 21.;
-        let chevron = across < 0.65 && (22. ..=25.).contains(&(x - across * 8.));
         let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
         let crack = (raster::clouds(x / 30.0, y / 30.0 + 9.0) - 0.5).abs() < 0.006;
         let level = 1.1 + stains * 1.5 + grit * 0.25;
         Some(match () {
-            _ if chevron && grit > 0.09 => tone(&OCHRE, level + 1.6),
             _ if step && (x + y).rem_euclid(8.0) < 4.0 && grit > 0.12 => tone(&OCHRE, level + 1.4),
             _ if snow > 0.6 - (x / 32.0).powi(3) * 0.12 => tone(&SNOW, 0.7 + snow * 2.2),
             _ if seam || crack => tone(&STONE, 0.6),

@@ -109,11 +109,11 @@ Watch the ground and the machinery for signs of how a boss fights. The warning m
 
 ## The Nuclear facility
 
-After three stops you can take the route to the plant. Find the wheel in the hut by the rails. Follow yellow to the gate and hold **E**. From there, copper leads to the turbine. Put four pieces of coal in your bag before starting it. A lamp on the switchboard comes on for each piece. When all four light up, the flywheel starts and the hall lights follow.
+After three stops you can take the route to the plant. Nothing on the floor tells you where to go. The trodden snow leads to a hut by the rails, where the wheel of the gate lies, and to the gate itself. Hold **E** there. The turbine stands straight ahead. Put four pieces of coal in your bag before starting it. A lamp on the switchboard comes on for each piece. When all four light up, the flywheel starts and the hall lights follow.
 
 All eight pressure doors span three tiles. Walk or dash toward an unused unlocked door to open it. Use **E** to bar it behind you. You can open it again from either side. Nobody standing in the doorway gets shut in a panel.
 
-Blue leads to the fuel cradle. Green leads to the two coolant pumps. Taking either detour opens a shortcut back to the platform. Each running pump reduces exposure and gives you more time to shoot the Custodian while it vents.
+The lamps come on one after the other, from the turbine to the hall with the fuel cradle. The two coolant pumps are in the laboratory and in the cable gallery. Taking either detour opens a shortcut back to the platform. Each running pump reduces exposure and gives you more time to shoot the Custodian while it vents.
 
 Hold **E** at the cradle to extract the core. Watch the loader slide down the rail and lower the Custodian to the landing. The gallery lights change, the control rods come down and the refuelling crane wakes. Get out of the marked rail lanes, step through the expanding waves and leave the marked impact sites. Fire when the vents open. Destroying the Custodian wins the round. On the way home, watch the lights come on across the valley. You can play again or return to the title before the train arrives.
 

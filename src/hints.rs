@@ -64,9 +64,9 @@ fn goal(run: &Run) -> Option<Goal> {
         let works = run.station.objective()?;
         let line = match works {
             Works::Wheel => "Find the gate wheel in the hut by the rails.",
-            Works::Door(_) => "Follow the yellow stripes to the south gate.",
-            Works::Engine => "Power the turbine. Follow the copper stripes.",
-            Works::Core => "Blue leads to the core. Green leads to the pumps.",
+            Works::Door(_) => "The wheel fits the south gate.",
+            Works::Engine => "The turbine wants coal.",
+            Works::Core => "The core is in the big hall.",
             // By then everybody has other things to do.
             _ => return None,
         };

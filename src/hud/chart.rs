@@ -13,7 +13,7 @@ use crate::{
     menu::Menu,
     own::Own,
     run::{Journey, Run},
-    station::{Works, floor},
+    station::Works,
     stops::{self, Land, MAP_CORNER, PLATFORM, Stop, districts},
     train::{CAR_LENGTH, CARS, Compartment, TRAIN_WIDTH, car_start, doorstep},
 };
@@ -418,14 +418,6 @@ impl Plan {
                 self.tile(at, ink);
             }
         }
-        if stop == Stop::Station {
-            for (at, ink) in floor::routes() {
-                let at = at + MAP_CORNER;
-                if !ground.doors.contains_key(&at) {
-                    self.tile(at, ink);
-                }
-            }
-        }
         for car in 0..CARS {
             let from = car_start(car) as i32;
             for x in 0..TRAIN_WIDTH as i32 {
@@ -452,12 +444,12 @@ fn caption(stop: Stop, run: &Run, tile: Vec2) -> &'static str {
             };
         }
         return match run.station.objective() {
-            Some(Works::Wheel) => "Take the wheel from the hut by the rails.",
-            Some(Works::Door(_)) => "Follow yellow to the south gate.",
-            Some(Works::Engine) => "Follow copper. Feed the turbine coal.",
-            Some(Works::Core) => "Blue to the core. Green to the pumps.",
+            Some(Works::Wheel) => "The south gate has lost its wheel.",
+            Some(Works::Door(_)) => "The wheel fits the south gate.",
+            Some(Works::Engine) => "The turbine wants coal.",
+            Some(Works::Core) => "The core is in the big hall.",
             Some(Works::Case) => "Recover the case or finish the fight.",
-            _ => "Kill the Custodian. Nothing else ends this.",
+            _ => "Kill the Custodian.",
         };
     }
     if let Some(boss) = stops::boss_kind(stop) {

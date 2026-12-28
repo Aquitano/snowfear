@@ -1,12 +1,10 @@
-//! A small plate between the instruments: where to go in the plant, and what the Custodian does once the
-//! fight begins. How much is left of him stands in `hud::boss`.
+//! A small plate between the instruments: what the Custodian does once the fight begins. How much is left of him stands in `hud::boss`.
 
 use bevy::prelude::*;
 
 use super::{ACCENT, DIM, Font, PLAN, SHADE, TEXT, column, lettering, row};
 use crate::{
     bosses::Bout,
-    hints::Hint,
     run::{Journey, Run},
     stops::{Stop, boss_kind},
     strangers::Stranger,
@@ -65,31 +63,27 @@ pub fn update(
             && (it.is_hunting() || it.health_share() < 1.)
             && it.health() > 0.
     });
-    // Until somebody is stuck, only the plant itself says where to go.
-    let is_told = run.hint() >= Hint::Line || !run.is_at_the_core() || run.station.cooling() > 0;
-    let plant = stop == Some(Stop::Station) && is_told;
     let branch = stop.and_then(boss_kind);
-    let waits = crate::tryout::watching_boss(&run);
-    let show = plant || (branch.is_some() && boss.is_some() && waits);
-    if !show {
+    let is_known =
+        stop == Some(Stop::Station) || branch.is_some() && crate::tryout::watching_boss(&run);
+    let Some((boss, bout)) = boss.filter(|_| is_known) else {
         if plate.display != Display::None {
             plate.display = Display::None;
         }
         return;
-    }
-    let (label, detail, paint) = match boss {
-        Some((guardian, bout)) if guardian.is_facility_guardian() => {
+    };
+    let (label, detail, paint) = match boss.is_facility_guardian() {
+        true => {
             let (status, venting) = crate::bosses::status(bout);
             let tint = if venting { PLAN } else { ACCENT };
             // The name stands over the bar with what is left of him.
             ("", status, tint)
         }
-        Some(_) => (
+        false => (
             branch.map_or("", |kind| kind.title()),
             "Move to fight",
             ACCENT,
         ),
-        _ => run.station.sign(),
     };
     if plate.display != Display::Flex {
         plate.display = Display::Flex;
