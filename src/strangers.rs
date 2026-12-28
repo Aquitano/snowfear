@@ -285,7 +285,7 @@ impl Breed {
                 chest: 24.0,
             },
             Breed::Smelter => Traits {
-                health: 440.0,
+                health: 640.0,
                 speed: 2.00,
                 winds: 0.80,
                 reach: 0.0,
@@ -556,6 +556,8 @@ pub struct Stranger {
     is_hidden: bool,
     /// What it has got used to. Only `Breed::Subject` does.
     pub hide: Hide,
+    /// What it looks like from now on, once a big one has changed.
+    pub tint: Color,
     /// Tiles per second on top of what its kind does.
     pub haste: f32,
     pub facing: Vec2,
@@ -2245,7 +2247,7 @@ pub fn pose_strangers(
             _ if let Some(tint) = other.hide.tint() => tint,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
             _ if other.chilled > 0.0 => Color::srgb(0.6, 0.95, 1.5),
-            _ => Color::WHITE,
+            _ => other.tint,
         };
         if other.is_under {
             // Without a shadow either. A black dot would leave its colour behind, see `relief::tag_dots`.

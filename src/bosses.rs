@@ -9,6 +9,7 @@ mod crevasse;
 mod custodian;
 mod flooded;
 mod foundry;
+mod mind;
 pub(crate) mod moves;
 mod observatory;
 mod sawmill;
@@ -99,7 +100,10 @@ impl Reach {
             Reach::Circle(far) => away.length() <= far,
             Reach::Ring(near, far) => (near..=far).contains(&away.length()),
             Reach::Lane { along, half } => {
-                let way = along.normalize_or_zero();
+                // Without a length it would be everywhere.
+                let Some(way) = along.try_normalize() else {
+                    return false;
+                };
                 (0.0..=along.length()).contains(&away.dot(way)) && away.perp_dot(way).abs() <= half
             }
         }
@@ -171,7 +175,8 @@ pub fn fight() -> ScheduleConfigs<ScheduleSystem> {
             custodian::hall::harm,
         )
             .chain(),
-        foundry::fight,
+        mind::arrive,
+        foundry::fight(),
         sawmill::fight,
         observatory::fight,
         breakwater::fight,

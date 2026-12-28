@@ -1,19 +1,25 @@
-//! The big one of the casting yard, a furnace on two legs. It pours slag in lanes that go on burning,
-//! slams the ground so that a wave runs out of it, and charges. Whoever stands so that it charges into
-//! something solid cracks it open. From half its health on it runs hot: faster, with fire in its steps,
-//! but it has to let the steam out.
+//! The big one of the casting yard, a furnace on two legs. It pours slag in lanes that go on burning, spits
+//! it at whoever keeps away, slams the ground so that a wave runs out of it, and charges. Whoever stands so
+//! that it charges into something solid cracks it open. From half its health on it runs hot: faster, with
+//! fire in its steps, and it charges twice, but it has to let the steam out. Then it calls stokers, and one
+//! that bursts beside it cracks it as well.
 
-use bevy::prelude::*;
+use bevy::{ecs::schedule::ScheduleConfigs, ecs::system::ScheduleSystem, prelude::*};
 
-use super::{Bout, Omen, Reach, omen};
+use super::{
+    Bout, Reach,
+    mind::{Mind, beside, call, draw_back, step_up},
+    moves::{Arena, Sweep},
+};
 use crate::{
     art::{Art, creatures::Act},
     effects::{Effects, Particle, Say, flash, speck, spray},
     ground::Ground,
     iso::{Layer, Nudge, Pos},
+    natives::stoker::Fuse,
     player::{Player, hurt},
     run::{Run, Toll},
-    sound::{By, Cue, CueAt},
+    sound::{By, Cue},
     stops::AtStop,
     strangers::{Breed, LOSES_SIGHT, Stranger},
 };
@@ -27,26 +33,34 @@ const CHARGES: u8 = 4;
 const LIFTS: u8 = 5;
 const SLAMS: u8 = 6;
 const OPEN: u8 = 7;
+const SPITS: u8 = 8;
+const FLARES: u8 = 9;
 
-/// The share of its health from which on it runs hot, and how much faster it is then.
+/// The share of its health from which on it runs hot, and at which it calls for the second time.
 pub(super) const HOT: f32 = 0.5;
-const HASTE: f32 = 1.1;
-/// Seconds between two moves, cold and hot.
-const RESTS: [f32; 2] = [1.3, 0.7];
-/// Seconds that it stands open: after a slam or a charge into nothing, when it has cracked, and to vent
-/// after so many moves while it is hot.
-const PANTS: f32 = 2.0;
-const CRACKED: f32 = 3.0;
-const VENTS: f32 = 3.0;
-const VENTS_AFTER: u32 = 3;
+const CALLS_AGAIN: f32 = 0.2;
+const RUNS_HOT: Color = Color::srgb(1.5, 0.92, 0.7);
+/// Tiles per second and seconds between two moves, cold and hot.
+const PACE: [f32; 2] = [2.4, 3.2];
+const RESTS: [f32; 2] = [0.8, 0.5];
+/// Seconds that it stands open: when it has cracked, and to vent after so many moves while it is hot.
+const CRACKED: f32 = 1.5;
+const VENTS: f32 = 1.2;
+const VENTS_AFTER: u32 = 7;
 /// How much more a hit takes out of a boss that stands open.
 pub(super) const WHILE_OPEN: f32 = 1.5;
 
 /// Seconds of warning, tiles and damage.
 const POUR: (f32, f32, f32) = (0.9, 8.0, 16.0);
+/// Tiles that it still comes closer before it pours or slams.
+const STEPS_UP: f32 = 1.0;
 const FAN: f32 = 0.45;
 const LANE: f32 = 0.55;
-const CHARGE: (f32, f32, f32) = (0.9, 9.0, 24.0);
+/// Between two of the lanes that it pours while it is hot, in seconds.
+const POURS_ON: f32 = 0.3;
+const CHARGE: (f32, f32, f32) = (0.85, 9.0, 24.0);
+/// The warning of a second charge, right after the first.
+const TURNS: f32 = 0.7;
 const SHOULDERS: f32 = 0.95;
 const CHARGE_SPEED: f32 = 14.0;
 /// It has run into something when it gets less far than this share of a step.
@@ -55,9 +69,18 @@ const SLAM: (f32, f32, f32) = (0.9, 2.5, 24.0);
 /// The wave that runs out of the slam. Whoever has just got out goes back in, or farther away.
 const WAVE: (f32, f32, f32) = (0.75, 4.4, 16.0);
 /// Closer than this it slams.
-const SLAMS_FROM: f32 = 2.7;
+const SLAMS_FROM: f32 = 3.0;
+const SPIT: (f32, f32, f32) = (1.0, 1.1, 14.0);
+/// Seconds between two of them, and how many, cold and hot. It walks on meanwhile.
+const SPITS_EVERY: f32 = 0.45;
+const SPITS_SO_MANY: [f32; 2] = [3.0, 4.0];
+/// What bursts out of it when it begins to run hot.
+const FLARE: (f32, f32, f32) = (1.0, 3.2, 18.0);
+/// How close to it a stoker has to burst.
+const CRACKS_WITHIN: f32 = 2.8;
 
 const SLAG_BURNS: f32 = 6.0;
+const SPIT_BURNS: f32 = 2.0;
 const STEP_BURNS: f32 = 3.0;
 const STEPS_APART: f32 = 0.95;
 /// Seconds before a burning step hurts, so that nobody is surprised by it.
@@ -72,6 +95,10 @@ pub struct Slag {
     waits: f32,
     left: f32,
 }
+
+/// Slag that is still in the air for so many seconds.
+#[derive(Component)]
+pub(super) struct Flies(f32, Slag);
 
 #[cfg(test)]
 impl Slag {
@@ -163,19 +190,28 @@ fn lay(commands: &mut Commands, art: &Art, at: Vec2, slag: Slag) {
     commands.spawn((crate::InRun, AtStop, slag, Pos::at(at, 0.0)));
 }
 
-/// The slag cools down, and burns whoever stands in it.
+/// The slag comes down, cools, and burns whoever stands in it.
 fn burn(
-    commands: &mut Commands,
-    art: &Art,
-    run: &mut Run,
-    effects: &mut Effects,
-    (say, cues): (&mut MessageWriter<Say>, &mut MessageWriter<By>),
-    slags: &mut Query<(Entity, &mut Slag, &Pos), (Without<Player>, Without<Stranger>)>,
-    players: &mut Query<(&mut Player, &Pos), Without<Stranger>>,
-    dt: f32,
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut run: ResMut<Run>,
+    mut effects: ResMut<Effects>,
+    (mut say, mut cues): (MessageWriter<Say>, MessageWriter<By>),
+    mut flying: Query<(Entity, &mut Flies, &Pos), Without<Player>>,
+    mut slags: Query<(Entity, &mut Slag, &Pos), Without<Player>>,
+    mut players: Query<(&mut Player, &Pos)>,
 ) {
+    let dt = time.delta_secs().min(0.05);
+    for (entity, mut it, at) in &mut flying {
+        it.0 -= dt;
+        if it.0 <= 0.0 {
+            commands.entity(entity).despawn();
+            lay(&mut commands, &art, at.tile, it.1);
+        }
+    }
     let mut hot = Vec::new();
-    for (entity, mut slag, at) in slags.iter_mut() {
+    for (entity, mut slag, at) in &mut slags {
         slag.waits -= dt;
         slag.left -= dt;
         if slag.left <= 0.0 {
@@ -198,13 +234,13 @@ fn burn(
         run.turn_to(player.who);
         let damage = (BURN, Toll::Strangers);
         hurt(
-            commands,
-            art,
-            run,
+            &mut commands,
+            &art,
+            &mut run,
             &mut player,
-            effects,
-            say,
-            cues,
+            &mut effects,
+            &mut say,
+            &mut cues,
             *at,
             damage,
             Vec2::ZERO,
@@ -213,230 +249,279 @@ fn burn(
     run.turn_to(turn);
 }
 
-pub(super) fn fight(
-    mut commands: Commands,
-    time: Res<Time>,
-    art: Res<Art>,
-    ground: Res<Ground>,
-    mut run: ResMut<Run>,
-    mut effects: ResMut<Effects>,
-    (mut say, mut cues, mut cues_there): (
-        MessageWriter<Say>,
-        MessageWriter<By>,
-        MessageWriter<CueAt>,
-    ),
-    mut bosses: Query<(&mut Stranger, &mut Pos, &mut Bout), Without<Player>>,
-    mut players: Query<(&mut Player, &Pos), Without<Stranger>>,
-    mut slags: Query<(Entity, &mut Slag, &Pos), (Without<Player>, Without<Stranger>)>,
+pub(super) fn fight() -> ScheduleConfigs<ScheduleSystem> {
+    (burn, go_on).chain()
+}
+
+fn go_on(
+    mut arena: Arena,
+    fuses: Query<(&Fuse, &Pos), Without<Stranger>>,
+    mut bosses: Query<(
+        Entity,
+        &mut Stranger,
+        &mut Pos,
+        &mut Bout,
+        Option<&mut Mind>,
+    )>,
 ) {
-    let dt = time.delta_secs().min(0.05);
-    if dt == 0.0 {
+    let dt = arena.dt();
+    if dt == 0.0 || !arena.run.is_docked() {
         return;
     }
-    burn(
-        &mut commands,
-        &art,
-        &mut run,
-        &mut effects,
-        (&mut say, &mut cues),
-        &mut slags,
-        &mut players,
-        dt,
-    );
-    if !run.is_docked() {
-        return;
-    }
-    for (mut boss, mut pos, mut bout) in &mut bosses {
+    for (entity, mut boss, mut pos, mut bout, mind) in &mut bosses {
         if boss.breed != Breed::Smelter || boss.health() <= 0.0 {
             continue;
         }
-        let people = targets(&mut run, players.iter());
-        if bout.phase == 0 && boss.health_share() < HOT {
-            bout.phase = 1;
-            bout.count = 0;
-            boss.haste = HASTE;
-            effects.jolt(8.0);
-            cues_there.write(Cue::BoilerWarns.at(pos.tile));
-            say.write(Say::new("It runs hot. Hit it while it vents."));
-        }
-        let is_hot = bout.phase > 0;
+        let Some(mut mind) = mind else {
+            arena.commands.entity(entity).insert(Mind::default());
+            continue;
+        };
+        let is_fighting = bout.count > 0 || boss.health_share() < 1.0;
+        let prey = arena.prey(pos.tile, bout.count, is_fighting);
         let is_open = bout.step == OPEN;
         boss.set_boss_resistance(if is_open { WHILE_OPEN } else { 1.0 });
         bout.clock -= dt;
         let is_due = bout.clock <= 0.0;
+        let hot = usize::from(bout.phase > 0);
         // What comes after this step, and for how long.
         let mut next = None;
         match bout.step {
             WALKS => {
-                boss.rouse();
-                if is_hot && pos.tile.distance(bout.aim) > STEPS_APART {
-                    bout.aim = pos.tile;
-                    let slag = Slag {
-                        reach: Reach::Circle(0.45),
-                        waits: CATCHES_FIRE,
-                        left: STEP_BURNS,
-                    };
-                    lay(&mut commands, &art, pos.tile, slag);
-                }
-                let prey = target(&people, pos.tile, bout.count);
-                let Some(at) = prey.filter(|at| is_due && ground.is_clear(pos.tile, *at)) else {
+                let wanted = [HOT, CALLS_AGAIN].map(|share| boss.health_share() < share);
+                let Some(at) = prey else {
+                    boss.rouse();
                     continue;
                 };
+                boss.perform_as(Act::Walk, 0.1);
+                let around = beside(pos.tile, at);
+                boss.go_to(&arena.ground, &mut pos, around, PACE[hot], dt);
+                if wanted.get(usize::from(bout.phase)) == Some(&true) {
+                    bout.phase += 1;
+                    bout.count = 1;
+                    boss.tint = RUNS_HOT;
+                    let (left, far, damage) = FLARE;
+                    let way = (at - pos.tile).normalize_or(Vec2::Y);
+                    mind.to = arena.ground.slide(pos.tile, way * STEPS_UP, false);
+                    arena.omen(mind.to, Reach::Circle(far), left, damage);
+                    arena.sounds(Cue::BoilerWarns, pos.tile);
+                    let embers = Color::srgb(2.4, 0.9, 0.2);
+                    call(&mut arena, Breed::Stoker, pos.tile, prey, embers);
+                    (bout.step, bout.clock) = (FLARES, left);
+                    continue;
+                }
+                if !is_due || !arena.ground.is_clear(pos.tile, at) {
+                    continue;
+                }
+                bout.count += 1;
+                if hot > 0 && bout.count.is_multiple_of(VENTS_AFTER) {
+                    (bout.step, bout.clock) = (OPEN, VENTS);
+                    arena.sounds(Cue::BoilerVents, pos.tile);
+                    continue;
+                }
                 let way = (at - pos.tile).normalize_or(Vec2::Y);
                 boss.facing = way;
-                bout.count += 1;
-                next = Some(if pos.tile.distance(at) < SLAMS_FROM {
-                    let (left, far, damage) = SLAM;
-                    let blow = Omen {
-                        reach: Reach::Circle(far),
-                        left,
-                        damage,
-                        push: 8.0,
-                    };
-                    omen(&mut commands, &art, pos.tile, blow);
-                    cues_there.write(Cue::Roars.at(pos.tile));
-                    (LIFTS, left)
-                } else if bout.count.is_multiple_of(2) {
-                    let (left, far, damage) = CHARGE;
-                    // What stands in the way stops it, and that is what one wants.
-                    let along = way * free_way(&ground, pos.tile, way, far);
-                    bout.aim = along;
-                    let blow = Omen {
-                        reach: Reach::Lane {
-                            along,
-                            half: SHOULDERS,
-                        },
-                        left,
-                        damage,
-                        push: 10.0,
-                    };
-                    omen(&mut commands, &art, pos.tile, blow);
-                    cues_there.write(Cue::Roars.at(pos.tile));
-                    (AIMS, left - 0.1)
-                } else {
-                    let (left, far, damage) = POUR;
-                    bout.aim = way;
-                    for way in pours(way, is_hot) {
-                        let along = way * free_way(&ground, pos.tile, way, far);
-                        let blow = Omen {
-                            reach: Reach::Lane { along, half: LANE },
-                            left,
-                            damage,
-                            push: 3.0,
-                        };
-                        omen(&mut commands, &art, pos.tile, blow);
+                mind.chain = 0;
+                let is_near = pos.tile.distance(at) < SLAMS_FROM;
+                let moves = match is_near {
+                    true => [(LIFTS, 4), (AIMS, 1), (SPITS, 1)],
+                    false => [(POURS, 3), (AIMS, 2 - hot as u32), (SPITS, 3)],
+                };
+                let chosen = mind.choose(&mut arena.run.rng, &moves);
+                let steps_up = arena.ground.slide(pos.tile, way * STEPS_UP, false);
+                next = Some(match chosen {
+                    LIFTS => {
+                        let (left, far, damage) = SLAM;
+                        mind.to = steps_up;
+                        arena.omen(steps_up, Reach::Circle(far), left, damage);
+                        arena.sounds(Cue::Roars, pos.tile);
+                        (LIFTS, left)
                     }
-                    cues_there.write(Cue::ValveOpens.at(pos.tile));
-                    (POURS, left)
+                    AIMS => {
+                        bout.aim = charge(&mut arena, pos.tile, way, CHARGE.0);
+                        (AIMS, CHARGE.0)
+                    }
+                    SPITS => {
+                        bout.aim = at;
+                        (SPITS, SPITS_EVERY * SPITS_SO_MANY[hot])
+                    }
+                    _ => {
+                        mind.to = steps_up;
+                        let left = pour(&mut arena, steps_up, way, hot > 0);
+                        arena.sounds(Cue::ValveOpens, pos.tile);
+                        (POURS, left)
+                    }
                 });
             }
-            POURS => {
-                boss.perform_as(Act::Wind, 0.1);
-                if is_due {
-                    for way in pours(bout.aim, is_hot) {
-                        let slag = Slag {
-                            reach: Reach::Lane {
-                                along: way * free_way(&ground, pos.tile, way, POUR.1),
-                                half: LANE,
-                            },
-                            // The blow itself comes first.
-                            waits: 0.3,
-                            left: SLAG_BURNS,
-                        };
-                        lay(&mut commands, &art, pos.tile, slag);
-                    }
-                    cues_there.write(Cue::FireFlares.at(pos.tile));
-                    next = Some((COOLS, 0.7));
-                }
+            POURS | LIFTS if !is_due => {
+                step_up(&arena, &mut boss, &mut pos, mind.to, bout.clock, dt);
             }
-            COOLS => {
+            POURS => {
+                arena.sounds(Cue::FireFlares, pos.tile);
+                next = Some((COOLS, 0.2));
+            }
+            LIFTS => {
+                let (left, far, damage) = WAVE;
+                arena.omen(pos.tile, Reach::Ring(SLAM.1, far), left, damage);
+                arena.effects.jolt(6.0);
+                arena.sounds(Cue::Lands, pos.tile);
+                next = Some((SLAMS, 0.25));
+            }
+            COOLS | SLAMS => {
                 boss.perform_as(Act::Attack, 0.1);
-                if is_due {
-                    next = Some(rest(&bout, 0.0));
+                next = is_due.then_some((WALKS, RESTS[hot]));
+            }
+            SPITS => {
+                boss.perform_as(Act::Walk, 0.1);
+                let around = beside(pos.tile, prey.unwrap_or(bout.aim));
+                boss.go_to(&arena.ground, &mut pos, around, PACE[hot], dt);
+                let shot = |clock: f32| (clock / SPITS_EVERY).ceil();
+                if let Some(at) = prey.filter(|_| shot(bout.clock) < shot(bout.clock + dt)) {
+                    bout.aim = at;
+                    spit(&mut arena, *pos, at);
                 }
+                // The last ones come down before it does anything else.
+                next = is_due.then_some((WALKS, SPIT.0 - 0.1));
             }
             AIMS => {
-                boss.perform_as(Act::Wind, 0.1);
-                if is_due {
-                    // A little farther than the mark, so that it does meet what ends it.
-                    next = Some((CHARGES, (bout.aim.length() + 0.6) / CHARGE_SPEED));
-                }
+                draw_back(&arena, &mut boss, &mut pos, dt);
+                // A little farther than the mark, so that it does meet what ends it.
+                next = is_due.then_some((CHARGES, (bout.aim.length() + 1.4) / CHARGE_SPEED));
             }
             CHARGES => {
                 boss.perform_as(Act::Rush, 0.1);
                 let wanted = bout.aim.normalize_or_zero() * CHARGE_SPEED * dt;
-                let got = boss.slip(&ground, &mut pos, wanted);
+                let got = boss.slip(&arena.ground, &mut pos, wanted);
                 if got < wanted.length() * RUNS_INTO {
-                    effects.jolt(9.0);
-                    cues_there.write(Cue::Boom.at(pos.tile));
-                    let sparks = Color::srgb(2.2, 0.9, 0.3);
-                    spray(&mut commands, &art, *pos, Layer::NearSide, sparks, 40);
-                    say.write(Say::new("It has cracked. Now."));
                     next = Some((OPEN, CRACKED));
+                } else if is_due && hot > 0 && mind.chain == 0 && prey.is_some() {
+                    mind.chain = 1;
+                    let way = prey.map_or(Vec2::Y, |at| (at - pos.tile).normalize_or(Vec2::Y));
+                    boss.facing = way;
+                    bout.aim = charge(&mut arena, pos.tile, way, TURNS);
+                    next = Some((AIMS, TURNS));
                 } else if is_due {
-                    next = Some(rest(&bout, PANTS));
+                    next = Some((WALKS, RESTS[hot]));
                 }
             }
-            LIFTS => {
-                boss.perform_as(Act::Wind, 0.1);
+            FLARES => {
+                step_up(&arena, &mut boss, &mut pos, mind.to, bout.clock, dt);
                 if is_due {
-                    let (left, far, damage) = WAVE;
-                    let blow = Omen {
-                        reach: Reach::Ring(SLAM.1, far),
-                        left,
-                        damage,
-                        push: 5.0,
-                    };
-                    omen(&mut commands, &art, pos.tile, blow);
-                    effects.jolt(6.0);
-                    cues_there.write(Cue::Lands.at(pos.tile));
-                    next = Some((SLAMS, left));
-                }
-            }
-            SLAMS => {
-                boss.perform_as(Act::Attack, 0.1);
-                if is_due {
-                    next = Some(rest(&bout, PANTS));
+                    let (sparks, layer) = (Color::srgb(2.6, 1.0, 0.2), Layer::NearSide);
+                    spray(&mut arena.commands, &arena.art, *pos, layer, sparks, 60);
+                    arena.effects.jolt(8.0);
+                    arena.sounds(Cue::Boom, pos.tile);
+                    next = Some((WALKS, 0.2));
                 }
             }
             _ => {
-                steam(&mut commands, &art, *pos, bout.clock, dt);
-                if is_due {
-                    next = Some(rest(&bout, 0.0));
-                }
+                boss.perform_as(Act::Reel, 0.1);
+                steam(&mut arena.commands, &arena.art, *pos, bout.clock, dt);
+                next = is_due.then_some((WALKS, RESTS[hot]));
             }
+        }
+        let bursts = |(fuse, at): (&Fuse, &Pos)| {
+            fuse.left < 0.05 && at.tile.distance(pos.tile) < CRACKS_WITHIN
+        };
+        if !is_open && fuses.iter().any(bursts) {
+            next = Some((OPEN, CRACKED));
         }
         if let Some((step, clock)) = next {
             if step == OPEN {
-                boss.stagger(clock);
-                cues_there.write(Cue::BoilerVents.at(pos.tile));
-            }
-            if step == WALKS {
-                bout.aim = pos.tile;
+                arena.effects.jolt(9.0);
+                arena.sounds(Cue::Boom, pos.tile);
+                let sparks = Color::srgb(2.2, 0.9, 0.3);
+                let layer = Layer::NearSide;
+                spray(&mut arena.commands, &arena.art, *pos, layer, sparks, 40);
             }
             (bout.step, bout.clock) = (step, clock);
+        }
+        if hot > 0 && bout.step != OPEN && pos.tile.distance(mind.trail) > STEPS_APART {
+            mind.trail = pos.tile;
+            let slag = Slag {
+                reach: Reach::Circle(0.45),
+                waits: CATCHES_FIRE,
+                left: STEP_BURNS,
+            };
+            lay(&mut arena.commands, &arena.art, pos.tile, slag);
         }
     }
 }
 
-/// Which ways it pours: one lane, and three with room between them while it is hot.
-fn pours(way: Vec2, is_hot: bool) -> impl Iterator<Item = Vec2> {
-    let turns: &[f32] = if is_hot { &[0.0, -FAN, FAN] } else { &[0.0] };
-    turns
-        .iter()
-        .map(move |turn| Vec2::from_angle(*turn).rotate(way))
+/// Marks the lane of a charge. What stands in the way stops it, and that is what one wants.
+fn charge(arena: &mut Arena, from: Vec2, way: Vec2, starts_in: f32) -> Vec2 {
+    let along = way * free_way(&arena.ground, from, way, CHARGE.1);
+    arena.sweep(Sweep {
+        from,
+        to: from + along,
+        half: SHOULDERS,
+        starts_in,
+        speed: CHARGE_SPEED,
+        damage: CHARGE.2,
+    });
+    arena.sounds(Cue::Roars, from);
+    along
 }
 
-/// What follows a move: it stands open for so long, or walks on. While it is hot it has to vent.
-fn rest(bout: &Bout, open: f32) -> (u8, f32) {
-    let is_hot = bout.phase > 0;
-    if is_hot && bout.step != OPEN && bout.count.is_multiple_of(VENTS_AFTER) {
-        (OPEN, VENTS)
-    } else if open > 0.0 {
-        (OPEN, open)
-    } else {
-        (WALKS, RESTS[usize::from(is_hot)])
+/// Marks one lane, or three with room between them while it is hot, which come one after the other from
+/// either side. Returns the seconds until the last one.
+fn pour(arena: &mut Arena, from: Vec2, way: Vec2, is_hot: bool) -> f32 {
+    let (warns, far, damage) = POUR;
+    let side = if arena.run.rng.bool() { FAN } else { -FAN };
+    let turns: &[f32] = if is_hot { &[side, 0.0, -side] } else { &[0.0] };
+    let mut left = warns;
+    for turn in turns {
+        let way = Vec2::from_angle(*turn).rotate(way);
+        let along = way * free_way(&arena.ground, from, way, far);
+        let reach = Reach::Lane { along, half: LANE };
+        arena.omen(from, reach, left, damage);
+        let slag = Slag {
+            reach,
+            // The blow itself comes first.
+            waits: 0.3,
+            left: SLAG_BURNS,
+        };
+        let flies = Flies(left, slag);
+        arena
+            .commands
+            .spawn((crate::InRun, AtStop, flies, Pos::at(from, 0.0)));
+        left += POURS_ON;
     }
+    left - POURS_ON
+}
+
+/// A lump of slag in a high arc, which burns for a while where it lands.
+fn spit(arena: &mut Arena, from: Pos, to: Vec2) {
+    const CHEST: f32 = 44.0;
+    const FALLS: f32 = 190.0;
+    let (left, far, damage) = SPIT;
+    arena.omen(to, Reach::Circle(far), left, damage);
+    let slag = Slag {
+        reach: Reach::Circle(far * 0.7),
+        waits: 0.4,
+        left: SPIT_BURNS,
+    };
+    let there = Pos::at(to, 0.0);
+    arena
+        .commands
+        .spawn((crate::InRun, AtStop, Flies(left, slag), there));
+    for (index, size) in [6.0, 5.0, 4.0, 3.0, 2.0].into_iter().enumerate() {
+        // The smaller ones trail behind it.
+        let late = index as f32 * 0.035;
+        let bright = 3.0 - index as f32 * 0.4;
+        arena.commands.spawn((
+            speck(&arena.art, Color::srgb(bright, bright * 0.4, 0.1), size),
+            Particle {
+                drift: (to - from.tile) / left,
+                rise: 0.5 * FALLS * left - CHEST / left,
+                gravity: FALLS,
+                left: left - late,
+            },
+            Pos::at(from.tile, CHEST - index as f32 * 3.0),
+            Layer::NearSide,
+            Nudge(1.0),
+        ));
+    }
+    arena.sounds(Cue::FireFlares, from.tile);
 }
 
 /// White steam out of its seams while it stands open.
