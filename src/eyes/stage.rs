@@ -828,7 +828,7 @@ pub(super) fn set_up(
                 let (solid, place, coat) = match (cloud, bullet) {
                     // What one breathes out oneself hangs right before the eyes.
                     (Some(_), _) if away < 1.3 => continue,
-                    (Some(_), _) => haze(&shapes, at, transform, tag),
+                    (Some(_), _) => haze(&shapes, at, color, transform, tag),
                     (_, Some(bullet)) => {
                         let color = dot_of(sprite, transform, tag).1;
                         let muzzle = bursts.muzzle.filter(|_| bullet.is_by(own.player.who));
@@ -1078,6 +1078,7 @@ const ACROSS: f32 = 22.6;
 fn haze<'a>(
     shapes: &'a Shapes,
     at: Vec3,
+    tint: LinearRgba,
     transform: &Transform,
     tag: Option<&MeshTag>,
 ) -> (&'a Solid, Transform, Coat) {
@@ -1086,7 +1087,8 @@ fn haze<'a>(
     // and more while it gets thinner.
     let size = size / ACROSS * 1.25;
     let place = Transform::from_translation(at).with_scale(size.xyx());
-    let color = LinearRgba::new(0.55, 0.64, 0.7, (alpha * 1.5).min(1.0));
+    let color = LinearRgba::rgb(0.55 * tint.red, 0.64 * tint.green, 0.7 * tint.blue);
+    let color = color.with_alpha((alpha * 1.5).min(1.0));
     (&shapes.ball, place, Coat::new(color, Kind::Haze))
 }
 

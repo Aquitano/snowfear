@@ -120,7 +120,11 @@ fn far_down(color: [u8; 3], height: f32) -> [u8; 3] {
 
 /// Red lead, where the rust has left some.
 const PAINT: Material = textured(RUST, Texture::Flaking(RED)).grimy(0.8).snowed(0.2);
-const CAPPED: Material = textured(RUST, Texture::Flaking(RED)).grimy(0.8).snowed(0.7);
+const CAPPED: Material = textured(RUST, Texture::Flaking(RED))
+    .grimy(0.8)
+    .snowed(0.95);
+/// The storm has blown snow against the steel, so one sees it at night.
+const BLOWN: [f32; 3] = [0.2, 0.32, 0.9];
 
 /// One looks through between the sleepers.
 fn deck() -> Model {
@@ -142,13 +146,19 @@ fn deck() -> Model {
 }
 
 /// Two chords, and what holds them apart.
-fn frame(mut model: Model, x: f32, low: f32, high: f32, thick: f32, top: Material) -> Model {
+fn frame(
+    mut model: Model,
+    x: f32,
+    [low, high]: [f32; 2],
+    thick: f32,
+    [paint, top]: [Material; 2],
+) -> Model {
     let half = DECK * 8.0;
     model = model
         .cuboid(
             [x - thick, -half, low],
             [x + thick, half, low + thick * 1.6],
-            PAINT,
+            paint,
         )
         .cuboid(
             [x - thick, -half, high - thick * 2.0],
@@ -160,10 +170,10 @@ fn frame(mut model: Model, x: f32, low: f32, high: f32, thick: f32, top: Materia
         .cuboid(
             [x - thick, -half, low],
             [x + thick, -half + thick * 1.8, high],
-            PAINT,
+            paint,
         )
-        .capsule([x, -half, low], [x, 0.0, high], thick * 0.7, PAINT)
-        .capsule([x, 0.0, high], [x, half, low], thick * 0.7, PAINT)
+        .capsule([x, -half, low], [x, 0.0, high], thick * 0.7, paint)
+        .capsule([x, 0.0, high], [x, half, low], thick * 0.7, paint)
         .cuboid(
             [x - 1.5, -1.5, low],
             [x + 1.5, 1.5, high],
@@ -172,14 +182,15 @@ fn frame(mut model: Model, x: f32, low: f32, high: f32, thick: f32, top: Materia
 }
 
 fn girder() -> Model {
-    frame(Model::new(), 0.0, 0.0, 112.0, 4.0, CAPPED)
+    let [paint, top] = [PAINT, CAPPED].map(|it| it.frosted_from(BLOWN));
+    frame(Model::new(), 0.0, [0.0, 112.0], 4.0, [paint, top])
 }
 
 fn truss() -> Model {
     let half = DECK * 8.0;
     let mut model = Model::new();
     for x in [-50.0, 50.0] {
-        model = frame(model, x, 0.0, HANGS, 3.0, PAINT);
+        model = frame(model, x, [0.0, HANGS], 3.0, [PAINT.frosted_from(BLOWN); 2]);
     }
     model
         .cuboid([-50.0, -half, 0.0], [50.0, -half + 4.0, 4.0], PAINT)
