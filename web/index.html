@@ -150,7 +150,7 @@
       async function payload(id) {
         const content = document.getElementById(id).textContent;
         if (content.endsWith(".bin")) {
-          const response = await fetch(content, { signal: AbortSignal.timeout(90000) });
+          const response = await fetch(content);
           if (!response.ok) throw Error("Download failed. Reload and try again.");
           return new Uint8Array(await response.arrayBuffer());
         }

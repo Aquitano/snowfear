@@ -10,7 +10,7 @@ Before the host begins, press A or D, use the left or right arrow, or click the 
 
 The code stays the same as long as the game of the host is open, so whoever has dropped out joins again with it. Whoever comes while a round is running waits, and is in the next one. The code is a secret: whoever has it can join. There is no account and no server of ours. Desktop computers look for a straight way to the host, and where there is none, a public relay passes on what it cannot read.
 
-Public Tailcat relays can add a delay between pressing a key and seeing your character move. Keep the game visible while you play. Browsers can slow down hidden tabs and make everyone wait.
+Public Tailcat relays can add a delay between pressing a key and seeing your character move. Keep the game visible while you play. Browsers can slow down hidden tabs and make everyone wait. Choose "Leave game" before you close the tab, or the others wait for you for up to 30 seconds.
 
 ## Find each other again
 

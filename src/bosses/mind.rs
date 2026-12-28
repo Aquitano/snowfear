@@ -7,6 +7,7 @@ use super::moves::Arena;
 use crate::{
     InRun,
     art::creatures::Act,
+    dice::Dice,
     effects::{Particle, ring, speck, spray},
     ground::within_reach,
     iso::{Layer, Pos},
@@ -108,7 +109,7 @@ pub(super) fn call(arena: &mut Arena, breed: Breed, from: Vec2, prey: Option<Vec
         if places.is_empty() {
             return;
         }
-        let at = places.swap_remove(arena.run.rng.usize(0..places.len()));
+        let at = places.swap_remove(arena.run.rng.index(places.len()));
         places.retain(|other| other.distance(at) > 2.0);
         for index in 0..14 {
             let around = Vec2::from_angle(index as f32 * 2.4) * (0.2 + index as f32 * 0.035);
