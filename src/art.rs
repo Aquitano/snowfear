@@ -1195,9 +1195,14 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         .chain((0..3).map(Look::IceCrack))
         .chain((0..FISSURES).map(Look::Fissure))
         .chain(crate::station::ROOF.map(Look::RoofPiece));
-    for look in flat {
-        if let Some(picture) = paint_flat(Seen::Slanted, look) {
-            add(look, picture);
+    {
+        let field = stops::Grain::new();
+        for look in flat {
+            if let Look::StopGround(stop) = look {
+                add(look, field.floor(stop));
+            } else if let Some(picture) = paint_flat(Seen::Slanted, look) {
+                add(look, picture);
+            }
         }
     }
     for seed in 0..3 {

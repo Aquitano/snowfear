@@ -6,6 +6,8 @@ use std::sync::LazyLock;
 pub mod arenas;
 pub mod city;
 pub mod districts;
+mod grain;
+pub use grain::Grain;
 pub mod ice;
 pub mod institute;
 mod sidings;
@@ -1638,6 +1640,19 @@ pub fn takes_prints(stop: Stop, tile: Vec2) -> bool {
 
 /// Floors and paths of a stop as one picture.
 pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
+    paint_with_weather(seen, stop, None)
+}
+
+fn paint_with_weather(seen: Seen, stop: Stop, field: Option<&Grain>) -> (Image, Vec2) {
+    // Don't distort the shoreline twice per pixel on a map without water.
+    let shore = Map::of(stop)
+        .cells()
+        .any(|(_, mark)| matches!(mark, b'-' | b'A'));
+    colour_floor(seen, stop, field, shore)
+}
+
+fn colour_floor(seen: Seen, stop: Stop, field: Option<&Grain>, has_ice: bool) -> (Image, Vec2) {
+    debug_assert!(field.is_none() || seen == Seen::Slanted);
     let map = Map::of(stop);
     let size = Vec2::new(map.width() as f32, map.rows.len() as f32) * 16.0;
     let middles = |wanted: u8| -> Vec<Vec2> {
@@ -1654,12 +1669,11 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
         let cell = |x: f32, y: f32| ((x / 16.0) as i32, (y / 16.0) as i32);
         let (column, row) = cell(x, y);
         let grit = raster::noise(x as i32, y as i32);
-        let stains = raster::clouds(x / 14.0, y / 14.0);
-        let snow = raster::clouds(x / 22.0 + 40.0, y / 22.0);
-        let blown = |cover: f32| (snow > cover).then(|| tone(&SNOW, 0.7 + snow * 2.2));
         if column < 2 {
             return None;
         }
+        let [stains, snow] = field.map_or_else(|| grain::weather(x, y), |grid| grid.at(x, y));
+        let blown = |cover: f32| (snow > cover).then(|| tone(&SNOW, 0.7 + snow * 2.2));
         if let Some(centre) = square
             && (column >= map.original.x || row >= map.original.y)
             && let Some(paint) =
@@ -1800,10 +1814,12 @@ pub fn paint_ground(seen: Seen, stop: Stop) -> (Image, Vec2) {
             }
         }
         // The edge of the ice winds along the shore.
-        let shore = |phase: f32| (raster::clouds(x / 18.0 + phase, y / 18.0) - 0.5) * 22.0;
-        let (over, along) = cell((x + shore(0.0)).max(0.0), (y + shore(70.0)).max(0.0));
-        if map.is_ice(over, along) {
-            return blown(0.62).or(Some(ice(x, y)));
+        if has_ice {
+            let shore = |phase: f32| (raster::clouds(x / 18.0 + phase, y / 18.0) - 0.5) * 22.0;
+            let (over, along) = cell((x + shore(0.0)).max(0.0), (y + shore(70.0)).max(0.0));
+            if map.is_ice(over, along) {
+                return blown(0.62).or_else(|| Some(ice(x, y)));
+            }
         }
         if coal
             .iter()
