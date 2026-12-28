@@ -126,12 +126,17 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, desk: Vec2, offse
     ));
     for x in 0..(desk.x - home.x) as i32 {
         let over = home + Vec2::new(x as f32 + 0.5, -1.);
+        let look = Look::Freight(Part::Track(x % 4 == 2));
+        // The cable is thin but spans the traveller's entire silhouette
+        // near the second step. Fade only the spans across the crew.
         commands.spawn((
             AtStop,
+            Landmark,
+            Hides(art.bounds(look).inflate(5.)),
             shift(over, TRACK),
             Layer::NearSide,
             Nudge(6.),
-            art.sprite(Look::Freight(Part::Track(x % 4 == 2))),
+            art.sprite(look),
         ));
     }
     commands.spawn((

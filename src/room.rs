@@ -492,6 +492,19 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
     }
     // The lamp over the door, and a marker lamp under the hull.
     let tint = Compartment::of(car).step_light();
+    // Battery light on the sign. Small enough to leave the windows
+    // dark, even when the last coal burns out in the middle of a storm.
+    commands.spawn((
+        crate::InRun,
+        Shown::new(car, When::ClosedFromOutside { lit: false }),
+        Pos::new(4.79, start + DOOR_Y, 0.),
+        Layer::Train,
+        Visibility::default(),
+        Soft,
+        Glow::new(tint.lerp(Vec3::ONE, 0.24), 38., 0.92)
+            .lifted(75.)
+            .halo(16., 0.18, 75.),
+    ));
     for (y, radius, power, lift, halo_radius, colour) in [
         (DOOR_Y, 84.0, 0.7, 58.0, 26.0, tint),
         (2.65, 40.0, 0.6, 12.0, 12.0, COLD_LAMP_COLOR),
