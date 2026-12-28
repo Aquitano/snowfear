@@ -48,8 +48,10 @@ pub(super) const PINGS: usize = 12;
 /// Two who have reached each other need no longer than this to compare their games.
 pub(super) const PATIENCE: Duration = Duration::from_secs(10);
 /// For how long a guest keeps trying. The host may still be on the way back to the page.
-#[cfg(not(target_arch = "wasm32"))]
-const TRIES_FOR: Duration = Duration::from_secs(60);
+pub(super) const TRIES_FOR: Duration = Duration::from_secs(60);
+/// Browsers also need a turn on the main thread to lock the identity and
+/// receive the result from the worker.
+const BOARD_WAIT: Duration = Duration::from_secs(if cfg!(target_arch = "wasm32") { 15 } else { 5 });
 /// News that the game has not heard yet. Whoever sends more has to wait.
 pub(super) const MOST_NEWS: usize = 1024;
 /// As many can be at the door at once, also those who have hung up and are not gone yet.
@@ -158,8 +160,7 @@ impl Link {
             // Check the most recently added friend first, in the order shown on screen.
             for index in (0..book.len()).rev() {
                 let check = async {
-                    let result =
-                        time::timeout(Duration::from_secs(5), visit_board(&book, index)).await;
+                    let result = time::timeout(BOARD_WAIT, visit_board(&book, index)).await;
                     Ok(result
                         .ok()
                         .and_then(Result::ok)

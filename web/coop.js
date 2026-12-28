@@ -55,18 +55,22 @@ function send(worker, op, socket, data) {
   return new Promise((resolve, reject) => pending.set(id, {resolve, reject}));
 }
 
-// Only one connection can use a saved Tailcat identity at a time, even
-// across tabs. Allow a board lookup a moment to drain before joining.
+// Wait for our own board lookup to disconnect before joining. Only a
+// different tab holding the lock means busy, regardless of frame time.
+let crewReady = Promise.resolve();
 function withCrew(socket, book, open) {
   return new Promise((resolve, reject) => {
     const closed = new Promise(release => crewSockets.set(socket, release));
-    const options = { signal: AbortSignal.timeout(1500) };
-    navigator.locks.request("snowfear.crew.connection", options, async () => {
+    crewReady = crewReady.then(() => {
       if (!crewSockets.has(socket)) return reject();
-      if (localStorage.getItem("snowfear.crew.v1") !== book) return reject("changed");
-      resolve(open());
-      await closed;
-    }).catch(() => reject("busy"));
+      return navigator.locks.request("snowfear.crew.connection", { ifAvailable: true }, lock => {
+        if (!lock) return reject("busy");
+        if (!crewSockets.has(socket)) return reject();
+        if (localStorage.getItem("snowfear.crew.v1") !== book) return reject("changed");
+        resolve(open());
+        return closed;
+      });
+    }).catch(() => reject());
   });
 }
 

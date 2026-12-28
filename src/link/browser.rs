@@ -273,11 +273,12 @@ async fn host(mut end: End, crew: Option<(Book, Arc<AtomicU8>)>) -> Result<()> {
             let build: u64 = tunnel::BUILD.parse()?;
             loop {
                 let mut stream = server.accept(STATUS).await?;
-                let reply = async {
-                    stream.write_u64(build).await?;
-                    stream.write_u8(status.load(Ordering::Relaxed)).await
-                };
-                let _ = time::timeout(Duration::from_secs(1), reply).await;
+                // Send the whole board in one worker turn. A slow frame
+                // between writes could leave a guest with only the build.
+                let mut reply = [0; 9];
+                reply[..8].copy_from_slice(&build.to_be_bytes());
+                reply[8] = status.load(Ordering::Relaxed);
+                let _ = time::timeout(Duration::from_secs(1), stream.write_all(&reply)).await;
             }
         };
         tokio::select! {
@@ -310,8 +311,7 @@ async fn join(mut end: End, code: String, book: Option<Book>, progress: Progress
             .map_err(anyhow::Error::msg)?;
         Ok(stream)
     };
-    let wait = Duration::from_secs(if book.is_some() { 15 } else { 60 });
-    let connect = async { time::timeout(wait, connect).await? };
+    let connect = async { time::timeout(tunnel::TRIES_FOR, connect).await? };
     let Some(stream) = end.unless_hung_up(connect).await? else {
         return Ok(());
     };
