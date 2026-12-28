@@ -2945,7 +2945,8 @@ fn visitors_climb_in_at_every_stop() {
         game.put(Vec2::new(2.0, 2.4), FLOOR, true);
         game.run().fire = Fire::dead();
         let mut came = [false; 2];
-        for _ in 0..60 * 110 {
+        // Each round has its own dice. The last one at the door takes up to two minutes.
+        for _ in 0..60 * 150 {
             game.run().me.warmth = 100.0;
             game.frame();
             let world = game.0.world_mut();

@@ -72,6 +72,10 @@ impl Falling {
     }
 }
 
+/// Thrown through the air, and how fast it goes up, in pixels a second.
+#[derive(Component)]
+pub struct Flung(pub f32);
+
 /// Lies there.
 #[derive(Component)]
 pub struct Body;
@@ -173,16 +177,22 @@ pub fn fall(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
-    mut falling: Query<(Entity, &mut Falling, &mut Pos, &Born)>,
+    mut falling: Query<(Entity, &mut Falling, &mut Pos, &Born, Option<&mut Flung>)>,
 ) {
     let dt = time.delta_secs().min(0.05);
     let in_order = falling.iter_mut().sort_by::<(&Pos, &Born)>(by_turn);
-    for (entity, mut body, mut pos, _) in in_order {
+    for (entity, mut body, mut pos, _, flung) in in_order {
         body.since += dt;
         let is_aboard = body.side == Side::Train;
+        let mut is_in_the_air = false;
+        if let Some(mut flung) = flung {
+            flung.0 -= GRAVITY * dt;
+            pos.height = (pos.height + flung.0 * dt).max(body.side.floor());
+            is_in_the_air = pos.height > body.side.floor();
+        }
         if !body.has_landed {
             pos.tile = ground.slide(pos.tile, body.shove * dt, is_aboard);
-            body.shove *= ops::exp(-5.0 * dt);
+            body.shove *= ops::exp(if is_in_the_air { -3.0 } else { -5.0 } * dt);
         } else {
             body.shove = Vec2::ZERO;
         }
@@ -199,7 +209,7 @@ pub fn fall(
                 (body.killed_by, body.fought_by),
             );
         }
-        if !body.has_landed && body.since >= lands_at {
+        if !body.has_landed && !is_in_the_air && body.since >= lands_at {
             body.has_landed = true;
             // Somebody who lies there throws no shadow.
             commands.entity(entity).remove::<Shade>();
@@ -411,7 +421,7 @@ pub fn pose_falling(
     )>,
 ) {
     for (entity, body, stance, mut sprite, mut anchor) in &mut falling {
-        let is_down = body.since >= body.seconds;
+        let is_down = body.has_landed && body.since >= body.seconds;
         let color = match body.since < GLOWS {
             true => KILLED,
             false => Color::WHITE,

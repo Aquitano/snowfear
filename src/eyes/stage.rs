@@ -28,7 +28,8 @@ use super::{
 use crate::{
     arms::Bullet,
     art::{
-        Art, Look, bridge::Part, figures::Half, models::PUSHED, raster::Shell, shells::shell_of,
+        Art, Look, Mine, bridge::Part, figures::Half, models::PUSHED, raster::Shell,
+        shells::shell_of,
     },
     body::{Above, Stance},
     bridge::OfBridge,
@@ -914,6 +915,12 @@ pub(super) fn set_up(
                         stage.want(Look::Custodian(frame, 0), away + 10.);
                     }
                 }
+                // It takes a new shape every few steps once it runs.
+                if look == Look::Mine(Mine::Cart(0)) && away < 22. {
+                    for piece in Mine::all() {
+                        stage.want(Look::Mine(piece), away + 10.);
+                    }
+                }
                 let Some(solid) = stage.solid_of(look, sprite.flip_x) else {
                     // The platform and the ground are anchored at a corner,
                     // many tiles from the player. Keep them ahead of props.
@@ -949,6 +956,7 @@ pub(super) fn set_up(
                                 | Look::Rotor(..)
                                 | Look::Skater(..)
                                 | Look::MineCage(_)
+                                | Look::Mine(_)
                                 | Look::RivalRods(_)
                                 | Look::Working(..)
                                 | Look::Shelter(..)

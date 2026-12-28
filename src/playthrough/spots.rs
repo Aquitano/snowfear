@@ -618,6 +618,10 @@ fn pit_cart_takes_one_load_home_and_sweeps_the_line() {
     assert_eq!(game.open_page(), None);
     game.wait_until(3.0, |game| game.run().cart == Cart::Idle);
     assert_eq!(game.run().coal, coal + 8);
+    // It stays at the platform, and there is still a way around it.
+    let ground = game.0.world().resource::<Ground>();
+    assert!(!ground.is_open(IVec2::new(5, 8), false));
+    assert!(game.can_walk(OUTSIDE_THE_DOOR, Vec2::new(29.5, 1.5)));
     game.click(table);
     assert_eq!(game.open_page(), Some(MenuKind::Routes));
     game.tap(KeyCode::Escape);
@@ -654,6 +658,13 @@ fn pit_drill_costs_the_coal_and_cuts_the_next_ride_short_at_full_fire() {
         .wait_until(4.0, |game| game.run().cart == Cart::Breached);
     assert_eq!(bot.game.run().coal, coal);
     assert_eq!(bot.game.run().drill, Drill::Missing);
+    // Two pieces of the load lie there, for whoever comes by.
+    let world = bot.game.0.world_mut();
+    let mut drops = world.query::<(&crate::loot::Drop, &Pos)>();
+    let spared = drops
+        .iter(world)
+        .filter(|(drop, at)| drop.loot == Loot::Coal && at.tile.distance(drill) < 3.0);
+    assert_eq!(spared.count(), 2);
     bot.go(drill, 1.4);
     bot.game.work(drill, 1.0);
     bot.go(OUTSIDE_THE_DOOR, 0.6);
@@ -680,6 +691,33 @@ fn pit_drill_costs_the_coal_and_cuts_the_next_ride_short_at_full_fire() {
     assert!(game.run().drill.ready(trip + 3));
     game.get_to(Stop::Halt, 16.0);
     assert_eq!(game.run().scrap, scrap + 4);
+}
+
+#[test]
+fn pit_cart_throws_up_nothing_new_while_the_world_stands_still() {
+    let bits = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut all = world.query::<&crate::effects::Particle>();
+        all.iter(world).count()
+    };
+    let mut game = Game::at_a_new_stop(Stop::Pit);
+    game.clear_the_deck();
+    game.wait(1.0);
+    let calm = bits(&mut game);
+    game.use_outside(Action::Pit(PitHandle::Steam(Track::Home)), 1.0);
+    game.clear_the_deck();
+    game.wait(1.6);
+    game.tap(KeyCode::Escape);
+    let before = bits(&mut game);
+    assert!(before > calm + 20, "{calm} and then {before}");
+    game.wait(3.0);
+    assert_eq!(bits(&mut game), before);
+    // Afterwards they go on to their end.
+    game.tap(KeyCode::Escape);
+    game.wait_until(5.0, |game| game.run().cart == Cart::Idle);
+    game.wait(6.0);
+    let after = bits(&mut game);
+    assert!(after < calm + 20, "{calm}, {before} and then {after}");
 }
 
 #[test]
