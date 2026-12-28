@@ -221,7 +221,7 @@ pub(super) fn fight(
                 boss.perform_as(Act::Rush, 0.1);
                 boss.slip(&arena.ground, &mut pos, way.clamp_length_max(HAUL * dt));
                 if way.length() < 0.1 || is_over {
-                    stops(&arena, &mut pos, way);
+                    stops(&arena, &mut pos, bout.aim - mind.to);
                     arena.effects.jolt(4.0);
                     arena.sounds(Cue::HitsIron, pos.tile);
                     (bout.step, bout.clock) = (TREADS, WAITS[bare]);
@@ -251,7 +251,7 @@ pub(super) fn fight(
                 crack(&mut arena, *pos, [0.0, 1.3], CRACKS);
                 arena.effects.jolt(5.0);
                 mind.chain += 1;
-                let again = prey.filter(|_| mind.chain < 3);
+                let again = prey.filter(|_| mind.chain < 3 && !is_hole(&arena, pos.tile));
                 if !again.is_some_and(|at| slide(&mut arena, &pos, &mut bout, at, TURNS)) {
                     (bout.step, bout.clock) = (TREADS, WAITS[bare]);
                 } else {

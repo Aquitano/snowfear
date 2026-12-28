@@ -107,6 +107,9 @@ pub(super) fn fight(
         let is_dry = arena.run.flooded.active && arena.run.flooded.level == 0;
         let hurry = usize::from(bout.phase > 0);
         if is_dry && bout.step < STRANDED {
+            if bout.step == UNDER {
+                pos.tile = bout.aim;
+            }
             boss.come_up();
             splash(&mut arena, *pos, 24);
             (bout.step, bout.clock) = (STRANDED, 2.6);

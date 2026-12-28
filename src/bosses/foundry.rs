@@ -286,14 +286,18 @@ fn go_on(
         // What comes after this step, and for how long.
         let mut next = None;
         match bout.step {
-            WALKS => {
+            WALKS => 'walks: {
                 let wanted = [HOT, CALLS_AGAIN].map(|share| boss.health_share() < share);
                 let Some(at) = prey else {
                     boss.rouse();
                     continue;
                 };
                 boss.perform_as(Act::Walk, 0.1);
-                let around = beside(pos.tile, at);
+                // Right behind a wall there is no place beside anybody.
+                let around = match arena.ground.is_clear(pos.tile, at) {
+                    true => beside(pos.tile, at),
+                    false => at,
+                };
                 boss.go_to(&arena.ground, &mut pos, around, PACE[hot], dt);
                 if wanted.get(usize::from(bout.phase)) == Some(&true) {
                     bout.phase += 1;
@@ -310,7 +314,7 @@ fn go_on(
                     continue;
                 }
                 if !is_due || !arena.ground.is_clear(pos.tile, at) {
-                    continue;
+                    break 'walks;
                 }
                 bout.count += 1;
                 if hot > 0 && bout.count.is_multiple_of(VENTS_AFTER) {
