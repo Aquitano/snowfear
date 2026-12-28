@@ -9,33 +9,80 @@ permissions:
 concurrency:
   group: check-${{ github.ref }}
   cancel-in-progress: true
+env:
+  # A download of the code that stands still is given up after 20 seconds and begun again. One stood still
+  # for four minutes.
+  GIT_HTTP_LOW_SPEED_LIMIT: 1000
+  GIT_HTTP_LOW_SPEED_TIME: 20
 jobs:
-  check:
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { name: lint, run: "cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings" }
-          - { name: test, run: "cargo test --locked" }
-    name: ${{ matrix.name }}
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      # The computers of GitHub bring the newest Rust along, and the sound library that the game links.
+      - run: |
+          rustc --version | grep -qF 'rustc 1.100.1 ' && exit
+          rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt
+          rustup default 1.100.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with: { shared-key: lint-check }
+      - run: cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings
+
+  # Compiles the tests once. Then several computers share them.
+  build:
+    name: build tests
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
         with: { persist-credentials: false }
       - run: |
-          rustup toolchain install 1.100.1 --profile minimal -c clippy,rustfmt
+          rustc --version | grep -qF 'rustc 1.100.1 ' && exit
+          rustup toolchain install 1.100.1 --profile minimal
           rustup default 1.100.1
-      # The game links the sound library that every Linux desktop has, but not this computer.
-      - run: sudo apt-get update && sudo apt-get install -y --no-install-recommends libasound2-dev
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with: { key: "${{ matrix.name }}" }
-      - run: ${{ matrix.run }}
+        with: { shared-key: test-check }
+      # Without the notes for a debugger the file is a fifth of the size. A failed test still names its line.
+      - run: |
+          cargo test --no-run --locked --message-format=json-render-diagnostics > built.json
+          strip --strip-debug -o tests "$(jq -r 'select(.executable and .profile.test).executable' built.json)"
+      - uses: actions/upload-artifact@v7
+        with: { name: tests, path: tests, compression-level: 1, retention-days: 1 }
+
+  test:
+    name: test ${{ matrix.part }}
+    needs: build
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Some tests read proptest-regressions and .github/offer.sh.
+      - uses: actions/checkout@v7
+        with: { persist-credentials: false }
+      - uses: actions/download-artifact@v8
+        with: { name: tests }
+      # Every computer takes each fourth test. The four that keep all cores busy come first, so that no
+      # computer gets two of them. If one of them gets another name, only the balance suffers.
+      - run: |
+          chmod +x tests
+          ./tests --list --format terse > listed
+          sed -n 's/: test$//p' listed > all
+          slow='::(three_and_four_stay|two_computers_stay|visitors_climb_in|a_careful_player)'
+          { grep -E "$slow" all || true; grep -vE "$slow" all; } |
+            awk 'NR % ${{ strategy.job-total }} == ${{ strategy.job-index }}' > names
+          echo "$(wc -l < names) of $(wc -l < all) tests"
+          test -s names
+          xargs ./tests --exact < names
 
   # One comment under the pull request, which each run writes anew. A fork gets none, because its runs
   # may not write.
   comment:
-    needs: check
+    needs: [lint, test]
     if: "!cancelled() && github.event.pull_request.head.repo.full_name == github.repository"
     runs-on: ubuntu-latest
     timeout-minutes: 3
@@ -50,13 +97,18 @@ jobs:
       - continue-on-error: true
         run: |
           jobs=$GITHUB_API_URL/repos/$GH_REPO/actions
-          gh api "$jobs/runs/$GITHUB_RUN_ID/jobs" \
-            --jq '.jobs[] | select(.name == "test" or .name == "lint") | [.name, .conclusion, .id] | @tsv' > jobs
+          gh api "$jobs/runs/$GITHUB_RUN_ID/jobs?per_page=100" \
+            --jq '.jobs[] | select(.name | test("^(lint|build tests|test)")) | [.name, .conclusion, .id] | @tsv' > jobs
+          # Nothing but counts and the names of tests, whatever else a pull request may print.
+          for id in $(awk -F '\t' '$1 ~ /^test/ && $2 != "skipped" { print $3 }' jobs); do
+            curl -sSfL -H "Authorization: Bearer $GH_TOKEN" "$jobs/jobs/$id/logs" |
+              grep -oP '\d+ passed; \d+ failed; \d+ ignored|test [\w:]+(?= \.\.\. FAILED)' || true
+          done > found
           {
-            awk '{ print "- " $1 ": " $2 }' jobs
-            # Nothing but counts and the names of tests, whatever else a pull request may print.
-            curl -sSfL -H "Authorization: Bearer $GH_TOKEN" "$jobs/jobs/$(awk '$1 == "test" { print $3 }' jobs)/logs" |
-              grep -oP '\d+ passed; \d+ failed; \d+ ignored|test [\w:]+(?= \.\.\. FAILED)' | head -n 9 | sed 's/^/- /'
+            awk -F '\t' '{ print "- " $1 ": " $2 }' jobs
+            awk '/ passed; / { passed += $1; failed += $3; ignored += $5; any = 1 }
+              END { if (any) print "- " passed " passed; " failed " failed; " ignored " ignored" }' found
+            { grep '^test ' found || true; } | head -n 9 | sed 's/^/- /'
             echo "- [Logs]($GITHUB_SERVER_URL/$GH_REPO/actions/runs/$GITHUB_RUN_ID)"
           } > body.md
           gh pr comment ${{ github.event.number }} --edit-last --create-if-none --body-file body.md
