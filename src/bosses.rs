@@ -6,14 +6,18 @@
 
 mod breakwater;
 mod crevasse;
+mod custodian;
 mod flooded;
 mod foundry;
-mod moves;
+pub(crate) mod moves;
 mod observatory;
 mod sawmill;
+pub(crate) mod signals;
 mod skyline;
 mod vault;
 
+pub use custodian::{rig, status};
+pub(crate) use foundry::free_way;
 pub use vault::{Tank, crack_tank, tank};
 
 #[cfg(test)]
@@ -29,6 +33,7 @@ use crate::{
     run::{Run, Toll},
     sound::By,
     stops::AtStop,
+    strangers::Breed,
 };
 
 /// Where a boss is in its fight. What the numbers mean is up to its own file.
@@ -44,6 +49,29 @@ pub struct Bout {
     pub count: u32,
     /// What the move is aimed at.
     pub aim: Vec2,
+}
+
+impl Bout {
+    /// Whether it has noticed somebody and done anything about it.
+    pub fn has_begun(&self) -> bool {
+        self.phase > 0 || self.step > 0 || self.count > 0
+    }
+}
+
+/// The shares of its health at which a big one changes what it does, for the picture.
+pub fn phases(breed: Breed) -> &'static [f32] {
+    match breed {
+        Breed::Smelter => &[foundry::HOT],
+        Breed::Sawyer => &[sawmill::RAGES],
+        Breed::Stargazer => &[observatory::DESPERATE],
+        Breed::Icebound => &[breakwater::SHEDS],
+        Breed::Drowned => &[flooded::HURRIES],
+        Breed::Tenant => &[skyline::GLASS_BELOW, skyline::DARK_BELOW],
+        Breed::Maw => &crevasse::PHASES,
+        Breed::Specimen => &vault::PHASES,
+        Breed::Custodian => &[custodian::HOT],
+        _ => &[],
+    }
 }
 
 /// The ground that a blow meets, seen from the place of its `Omen`.
@@ -132,6 +160,7 @@ pub fn omen(commands: &mut Commands, art: &Art, at: Vec2, omen: Omen) -> Entity 
 /// All that bosses decide, one after the other.
 pub fn fight() -> ScheduleConfigs<ScheduleSystem> {
     (
+        custodian::fight,
         foundry::fight,
         sawmill::fight,
         observatory::fight,
@@ -144,6 +173,11 @@ pub fn fight() -> ScheduleConfigs<ScheduleSystem> {
         .chain()
 }
 
+/// A guard must still be standing at the end of its warning. Static traps
+/// and the plant's pressure waves can finish independently of their source.
+#[derive(Component)]
+pub struct AimedBy(pub Entity);
+
 /// The announced blows come down.
 pub fn strike(
     mut commands: Commands,
@@ -153,15 +187,39 @@ pub fn strike(
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut omens: Query<(Entity, &mut Omen, &Pos), Without<Player>>,
+    ground: Res<crate::ground::Ground>,
+    mut omens: Query<
+        (
+            Entity,
+            &mut Omen,
+            &Pos,
+            Has<custodian::Pressure>,
+            Option<&AimedBy>,
+            Option<&signals::Signal>,
+        ),
+        Without<Player>,
+    >,
+    enemies: Query<&crate::strangers::Stranger>,
     mut players: Query<(&mut Player, &Pos)>,
 ) {
     let dt = time.delta_secs();
     let mut due = Vec::new();
-    for (entity, mut omen, at) in &mut omens {
+    for (entity, mut omen, at, blocked_by_cover, gunner, signal) in &mut omens {
+        if let Some(owner) = gunner
+            && !enemies.get(owner.0).is_ok_and(|it| it.is_steady())
+        {
+            commands.entity(entity).despawn();
+            continue;
+        }
         omen.left -= dt;
         if omen.left <= 0.0 {
-            due.push((entity, *omen, *at));
+            due.push((
+                entity,
+                *omen,
+                *at,
+                blocked_by_cover || gunner.is_some(),
+                signal.copied(),
+            ));
         }
     }
     if due.is_empty() {
@@ -171,8 +229,11 @@ pub fn strike(
     let turn = run.turn();
     let mut people: Vec<_> = players.iter_mut().collect();
     people.sort_by_key(|(player, _)| player.who);
-    for (entity, omen, from) in due {
+    for (entity, omen, from, blocked_by_cover, signal) in due {
         commands.entity(entity).despawn();
+        if let Some(signal) = signal {
+            signals::impact(&mut commands, &art, from, omen.reach, signal);
+        }
         let size = match omen.reach {
             Reach::Circle(far) | Reach::Ring(_, far) => far,
             Reach::Lane { half, .. } => half,
@@ -196,7 +257,10 @@ pub fn strike(
         );
         effects.jolt(3.0);
         for (player, at) in &mut people {
-            if player.aboard || !omen.reach.holds(from.tile, at.tile) {
+            if player.aboard
+                || !omen.reach.holds(from.tile, at.tile)
+                || (blocked_by_cover && !ground.is_clear(from.tile, at.tile))
+            {
                 continue;
             }
             run.turn_to(player.who);

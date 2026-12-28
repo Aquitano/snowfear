@@ -38,6 +38,8 @@ pub enum Choice {
     Sound,
     /// What bosses have left behind in all rounds.
     Trophies,
+    StampBook,
+    Page(Land),
     /// Puts that on or takes it off. Without anything they are left with what they came in.
     Wear(Option<Wear>),
     Loudness(Dial),
@@ -62,6 +64,8 @@ impl Choice {
             Choice::Update => "Update",
             Choice::Sound => "Sound",
             Choice::Trophies => "Trophies",
+            Choice::StampBook => "Stamp book",
+            Choice::Page(land) => land.name(),
             Choice::Wear(Some(wear)) => wear.name(),
             Choice::Wear(None) => "Own clothes",
             Choice::Loudness(dial) => dial.label(),
@@ -111,6 +115,16 @@ impl MenuKind {
                 Choice::Wear(Some(Wear::Hat(Achievement::Freezing))),
                 Choice::Wear(Some(Wear::Hat(Achievement::Chain))),
                 Choice::Wear(Some(Wear::Hat(Achievement::All))),
+                Choice::StampBook,
+                Choice::Back,
+            ],
+            MenuKind::Album(_) => &[
+                Choice::Page(Land::Works),
+                Choice::Page(Land::Woods),
+                Choice::Page(Land::Waste),
+                Choice::Page(Land::City),
+                Choice::Page(Land::Ice),
+                Choice::Page(Land::Institute),
                 Choice::Back,
             ],
             MenuKind::Legacy => {
@@ -248,6 +262,7 @@ impl MenuKind {
                 Some(MenuKind::Pause)
             }
             MenuKind::TryStop | MenuKind::TryNewStop | MenuKind::TryEvent => Some(MenuKind::Try),
+            MenuKind::Album(_) => Some(MenuKind::Trophies),
             _ => None,
         }
     }
@@ -377,6 +392,11 @@ pub fn use_choices(
             go(&mut menu, Some(MenuKind::Update), &mut cues);
         }
         Choice::Trophies => go(&mut menu, Some(MenuKind::Trophies), &mut cues),
+        Choice::StampBook => go(&mut menu, Some(MenuKind::Album(Land::Works)), &mut cues),
+        Choice::Page(land) => {
+            go(&mut menu, Some(MenuKind::Album(land)), &mut cues);
+            menu.cursor = cursor;
+        }
         // Only the picture shows it, so the others learn of it beside the keys.
         Choice::Wear(wear) => {
             if is_here {
@@ -450,6 +470,7 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
                 }
                 Choice::Begin => left == Some(MenuKind::Lands),
                 Choice::Trophies => left == Some(MenuKind::Trophies),
+                Choice::StampBook => matches!(left, Some(MenuKind::Album(_))),
                 Choice::Controls => left == Some(MenuKind::Controls),
                 Choice::Sound => matches!(left, Some(MenuKind::Sound { .. })),
                 Choice::Try(Try::Page(page)) => left == Some(*page),

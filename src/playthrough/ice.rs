@@ -162,7 +162,14 @@ fn the_maw_bites_whoever_stays_and_lies_longer_with_a_flare_in_its_teeth() {
 
 #[test]
 fn the_burrower_only_gets_whoever_stands_still_and_lies_open_after_that() {
-    let mut game = Game::at_a_new_ice_stop(Stop::IceShelf);
+    // The crossing needs clear snow. A lying fire in this lane makes it
+    // surface early and attack as a walker. One on the previous trip
+    // keeps the next stop clear without changing its cold or its enemies.
+    let mut game = Game::later_on();
+    game.run().lured_on = Some(7);
+    game.arrive_late(Stop::IceShelf);
+    game.run().tries.is_unhurt = false;
+    game.wait(0.2);
     game.clear_the_deck();
     let from = (MAP_CORNER + IVec2::new(9, 10)).as_vec2() + 0.5;
     game.put(from, 0.0, false);

@@ -22,8 +22,8 @@ use crate::{
     view::Glow,
 };
 
-const GLASS_BELOW: f32 = 0.6;
-const DARK_BELOW: f32 = 0.3;
+pub(super) const GLASS_BELOW: f32 = 0.6;
+pub(super) const DARK_BELOW: f32 = 0.3;
 /// It notices nobody who is farther away, until they shoot.
 const NOTICES: f32 = 12.0;
 

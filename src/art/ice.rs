@@ -37,6 +37,9 @@ pub enum Frozen {
     Mast,
     /// One tile of ice that somebody can hide behind.
     Block,
+    Shelf(u8),
+    /// Herringbone fractures identify the walls the drill can break.
+    Seam(u8),
     /// One tile of rock that nothing gets through from below.
     Rock(u8),
     /// Half a freight sledge, the one at the front or the one behind it.
@@ -46,7 +49,7 @@ pub enum Frozen {
 }
 
 impl Frozen {
-    pub const ALL: [Frozen; 16] = [
+    pub const ALL: [Frozen; 26] = [
         Frozen::Dune { large: false },
         Frozen::Dune { large: true },
         Frozen::Ridge(0),
@@ -58,6 +61,16 @@ impl Frozen {
         Frozen::Arch,
         Frozen::Mast,
         Frozen::Block,
+        Frozen::Shelf(0),
+        Frozen::Shelf(1),
+        Frozen::Shelf(2),
+        Frozen::Seam(0),
+        Frozen::Seam(1),
+        Frozen::Seam(2),
+        Frozen::Seam(3),
+        Frozen::Rock(3),
+        Frozen::Rock(4),
+        Frozen::Rock(5),
         Frozen::Rock(0),
         Frozen::Rock(1),
         Frozen::Rock(2),
@@ -73,6 +86,8 @@ impl Frozen {
             Frozen::Arch => arch(),
             Frozen::Mast => mast(),
             Frozen::Block => block(),
+            Frozen::Shelf(kind) => shelf(kind),
+            Frozen::Seam(kind) => seam(kind),
             Frozen::Rock(kind) => rock(kind),
             Frozen::Freight { front } => freight(front),
         }
@@ -292,8 +307,97 @@ fn block() -> Model {
     .shadow([0.0, 0.0], [11.0, 11.0])
 }
 
+/// Fragments of a larger berg, taller on whichever side is upwind.
+fn shelf(kind: u8) -> Model {
+    let chunks = match kind {
+        0 => [(-3., 0., 33., 0.6), (4., 1., 27., -0.8), (1., 6., 13., 0.4)],
+        1 => [
+            (3., -2., 19., 0.35),
+            (-4., 0., 25., -0.7),
+            (0., 5., 19., 0.31),
+        ],
+        _ => [
+            (1., 3., 16., 0.75),
+            (4., -3., 41., 0.4),
+            (-4., -3., 12., -0.51),
+        ],
+    };
+    let mut model = Model::new().shadow([0., 0.], [12., 12.]);
+    for (i, (x, y, h, lean)) in chunks.into_iter().enumerate() {
+        let material = if i == 2 { PACKED } else { BLUE };
+        model = floe(
+            model,
+            Vec2::new(x, y),
+            Vec2::new(5.5, 6.),
+            h,
+            lean,
+            material,
+        );
+    }
+    model.ellipsoid([-2., 4., 0.], [10., 9., 5.], DUNE)
+}
+
+/// Both exposed faces of a fault have the same blue light in the crack.
+/// The branching lines line up along an entire row at the edges.
+fn seam(kind: u8) -> Model {
+    let h = [28., 24., 31., 27.][kind as usize];
+    let x = [-3.4, -1.6, 1.4, 2.6][kind as usize];
+    let light = textured(
+        [0x134071, 0x235486, 0x3c9cc6, 0x96edff, 0xdafcff],
+        Texture::Glowing,
+    );
+    let mut m = Model::new()
+        .shadow([0., 0.], [11., 11.])
+        .cuboid([-8., -8., 0.], [8., 8., h - 6.], plain(GLACIER))
+        .ellipsoid([0., 3., 1.], [10., 8., 3.], DUNE);
+    m = floe(
+        m,
+        Vec2::new(x, -1.),
+        Vec2::new(6., 7.),
+        h + 6.,
+        if x > 0. { 0.4 } else { -0.75 },
+        PACKED,
+    );
+    for front in [true, false] {
+        let point = |s: f32, z: f32| if front { [8.02, s, z] } else { [s, 8.02, z] };
+        let mut last = point(-8., 12.);
+        for (u, v) in [(x - 1.6, 15.), (x + 1.3, 10.), (8., 12.)] {
+            m = m.capsule(last, point(u, v), 0.81, light);
+            last = point(u, v);
+        }
+        m = m
+            .capsule(point(x - 1.6, 15.), point(x + 1.9, h - 7.), 0.52, light)
+            .capsule(point(x + 1.3, 10.), point(x + 2., 6.), 0.62, light);
+    }
+    m
+}
+
+fn outcrop(kind: u8) -> Model {
+    let (a, b, c) = match kind {
+        3 => (18., 33., 14.),
+        4 => (36., 20., 25.),
+        _ => (21., 18., 30.),
+    };
+    let stone = plain(SLATE).snowed(0.35).grimy(0.7);
+    let mut m = Model::new().shadow([0., 0.], [12., 12.]);
+    for (x, y, w, h, lean) in [
+        (-4., -3., 6., a, -0.4),
+        (4., -1., 6.2, b, 0.66),
+        (-1., 5., 5.7, c, 0.5),
+    ] {
+        m = floe(m, Vec2::new(x, y), Vec2::splat(w), h, lean, stone);
+        if h > 23. {
+            m = m.ellipsoid([x - 1., y - 1., h * 0.78], [w * 0.88, w * 0.7, 2.4], DUNE);
+        }
+    }
+    m.ellipsoid([2., -3., 1.], [11., 12., 3.9], DUNE)
+}
+
 /// Dark, so that one sees from afar what is no ice.
 fn rock(kind: u8) -> Model {
+    if kind >= 3 {
+        return outcrop(kind);
+    }
     let mut rng = fastrand::Rng::with_seed(u64::from(kind) * 3 + 8);
     let stone = plain(SLATE).grimy(0.8).snowed(0.3);
     let high = 27.0 + 7.0 * f32::from(kind);

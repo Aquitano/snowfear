@@ -4,9 +4,12 @@ mod boiler;
 mod cars;
 mod city;
 pub mod creatures;
+pub mod custodian;
 mod district;
 pub mod figures;
+pub mod fliers;
 pub mod grips;
+pub mod guides;
 mod halts;
 mod hull;
 mod ice;
@@ -14,17 +17,21 @@ pub mod icons;
 pub mod institute;
 mod leftovers;
 pub mod models;
+pub mod monuments;
 pub mod palette;
 mod pit;
 pub mod raster;
+pub mod reactor;
 pub mod shells;
 mod spots;
 mod station;
 pub mod trim;
 mod tunnel;
 pub mod upgrades;
+pub mod watch;
 pub mod wears;
 mod wilds;
+mod workshop;
 
 use std::collections::HashMap;
 
@@ -35,7 +42,7 @@ use crate::{
     arms::{Gun, Part as Fitting},
     fire::{Heat, Notch},
     flare::FEARED,
-    intro, iso,
+    iso,
     relief::Footprints,
     room::RIME,
     run::Run,
@@ -53,6 +60,7 @@ pub use district::{
 };
 use figures::{Half, Legs, Pose, Sheet, Tool};
 pub use halts::{TO_BACK, TO_FRONT, TO_LEFT, TO_RIGHT, WallKind};
+pub use hull::raiders::phase as drive_phase;
 pub use ice::{FISSURES, Frozen};
 use icons::Icon;
 use models::*;
@@ -72,9 +80,15 @@ pub enum Look {
     Table,
     SupplyCrate,
     Boots,
+    Bootprint(u8),
+    Skater(u8, bool),
+    Bird(fliers::Bird, fliers::Wing, bool),
+    Guide(Land, u8, u8),
     Bucket,
     Lantern,
+    Appliance(Land),
     HangingLamp,
+    StripLamp(u8),
     Radio,
     Cactus,
     Coat,
@@ -91,6 +105,7 @@ pub enum Look {
     CarShell(Compartment),
     CarLip,
     LastCarLip,
+    BoardingSteps(Compartment),
     Bulkhead,
     BulkheadWindow,
     /// How far it stands open, 0 to 2.
@@ -100,8 +115,7 @@ pub enum Look {
         number: u8,
         lit: bool,
     },
-    /// What the flat pictures never show: the same car while one can walk into it, and the parts of a car that
-    /// are out of the way then.
+    /// With a doorway at a platform or the whole side open beside a rival.
     OpenCar {
         number: u8,
         lit: bool,
@@ -198,14 +212,14 @@ pub enum Look {
     /// What stands in the ice desert.
     Frozen(Frozen),
     Seat,
-    BellTower,
+    LogWinch,
     PlantBed {
         seed: u8,
         green: bool,
     },
     /// The roof of a glasshouse of so many tiles.
     GlassRoof(u8),
-    GlassBell,
+    SeedCabinet,
     LemonTree,
     LampCase,
     Searchlight,
@@ -244,6 +258,41 @@ pub enum Look {
     CoalEngine {
         runs: bool,
     },
+    CoolingPump(bool),
+    Monument(Stop),
+    Frontage(Stop),
+    Planet(u8),
+    Rotor(Stop, u8),
+    Rigging(Stop),
+    MineCage(bool),
+    Outpost(Land),
+    WaitingRoom(Land),
+    PlaceName(Stop),
+    Shelter(stops::districts::Shelter, bool),
+    Working(stops::districts::Shelter, u8),
+    FieldTool(Land),
+    Street(monuments::Street),
+    Sleeve(u8),
+    Trade(Land),
+    Freight(monuments::freight::Part),
+    Wayside(Land),
+    Alongside(Land, u8),
+    BrokenPost,
+    JunctionBox(Land),
+    Activator(Land),
+    Salvage(Stop),
+    Roller(Land, u8, u8),
+    Bloom(u8),
+    Released(Stop),
+    Bollard(Land, bool),
+    TramStop,
+    Handcar,
+    Airdrop,
+    Strongbox(Stop, bool),
+    Plant(reactor::Unit),
+    Custodian(custodian::Frame, u8),
+    Watch(watch::Kind, watch::Pose, u8),
+    Shrapnel(u8),
     Pit {
         full: bool,
     },
@@ -295,7 +344,10 @@ pub enum Look {
     Press,
     GunStand,
     Watchdog,
-    DeckCar,
+    RivalEngine,
+    RivalRods(u8),
+    PassingCar(u8),
+    DeckCar(u8),
     RedLamp,
     Chest {
         open: bool,
@@ -449,7 +501,7 @@ pub const TRACK_EDGE: f32 = 4.5;
 pub const TO_RAIL: f32 = 28.0;
 /// How high the wheels stand on the rails, in pixels.
 pub const RAIL_HEIGHT: f32 = 3.0;
-pub const TREES: u8 = 4;
+pub const TREES: u8 = 12;
 const SNOWFIELDS: u8 = 3;
 
 #[derive(Clone)]
@@ -645,6 +697,24 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Bucket, bucket()),
         (Look::Lantern, lantern()),
         (Look::HangingLamp, hanging_lamp()),
+        (
+            Look::StripLamp(0),
+            strip_light(13., raster::plain(palette::GLASS)),
+        ),
+        (
+            Look::StripLamp(1),
+            strip_light(
+                13.,
+                raster::textured(palette::RIME, raster::Texture::Glowing),
+            ),
+        ),
+        (
+            Look::StripLamp(2),
+            strip_light(
+                13.,
+                raster::textured(palette::FLARE, raster::Texture::Glowing),
+            ),
+        ),
         (Look::Radio, radio()),
         (Look::Cactus, cactus()),
         (Look::Coat, coat()),
@@ -730,8 +800,8 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::ShipBridge, spots::ship_bridge()),
         (Look::ShipMast, spots::ship_mast()),
         (Look::Seat, spots::seat()),
-        (Look::BellTower, spots::bell_tower()),
-        (Look::GlassBell, spots::glass_bell()),
+        (Look::LogWinch, spots::log_winch()),
+        (Look::SeedCabinet, spots::seed_cabinet()),
         (Look::LemonTree, spots::lemon_tree()),
         (Look::LampCase, spots::lamp_case()),
         (Look::Searchlight, spots::searchlight()),
@@ -752,7 +822,7 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Press, arsenal::press()),
         (Look::GunStand, arsenal::gun_stand()),
         (Look::Watchdog, arsenal::watchdog()),
-        (Look::DeckCar, arsenal::deck_car()),
+        (Look::RivalEngine, hull::raiders::engine()),
         (Look::RedLamp, arsenal::red_lamp()),
         (Look::Chest { open: false }, arsenal::chest(false)),
         (Look::Chest { open: true }, arsenal::chest(true)),
@@ -776,9 +846,14 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Scorch, scorch()),
     ];
     models.extend(Notch::ALL.map(|notch| (Look::Regulator(notch), boiler::regulator(notch))));
+    models.extend(Land::ALL.map(|land| (Look::Appliance(land), workshop::appliance(land))));
     models.extend(Fitting::ALL.map(|part| (Look::Fitting(part), boiler::fitting(part))));
     for car in Compartment::ALL {
         models.push((Look::CarShell(car), car_shell(car)));
+        models.push((
+            Look::BoardingSteps(car),
+            boarding_steps(hull::pilot(car.car() as u8 + 1)),
+        ));
         for heat in Heat::ALL {
             models.push((Look::CarSwitch(car, heat), cars::car_switch(car, heat)));
         }
@@ -799,11 +874,29 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::IceMound, cars::ice_mound()),
     ]);
     models.extend(all_upgrades());
-    for number in 1..=intro::CARS as u8 {
+    for frame in 0..hull::raiders::FRAMES {
+        models.push((Look::RivalRods(frame), hull::raiders::running_gear(frame)));
+    }
+    for car in 0..crate::rival::CARS as u8 {
+        models.push((Look::PassingCar(car), hull::raiders::freight(car)));
+        models.push((
+            Look::DeckCar(car),
+            hull::raiders::deck(arsenal::deck_car(), car),
+        ));
+    }
+    for number in 1..=crate::train::CARS as u8 {
         for lit in [false, true] {
             models.push((
                 Look::ClosedCar { number, lit },
                 hull::closed_car(number, lit),
+            ));
+            models.push((
+                Look::OpenCar {
+                    number,
+                    lit,
+                    has_side: true,
+                },
+                hull::at_platform(number, lit),
             ));
         }
     }
@@ -824,6 +917,7 @@ fn all_models() -> Vec<(Look, Model)> {
     models
         .extend((0..STREET_HOUSES).map(|kind| (Look::StreetHouse(kind), city::street_house(kind))));
     models.extend(Frozen::ALL.map(|piece| (Look::Frozen(piece), piece.model())));
+    models.extend((0..8).map(|i| (Look::Bootprint(i), wilds::bootprint(i))));
     models.extend((0..TREES).map(|seed| (Look::Tree(seed), wilds::tree(seed))));
     for paint in 0..3 {
         for front in [false, true] {
@@ -857,6 +951,8 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Counter, station::counter()),
         (Look::Vent, station::vent()),
     ]);
+    models.extend(custodian::all());
+    models.extend(reactor::Unit::all().map(|unit| (Look::Plant(unit), unit.model())));
     models.extend(crate::station::outer_walls().filter_map(wall_model));
     for is_on in [false, true] {
         models.push((
@@ -865,6 +961,7 @@ fn all_models() -> Vec<(Look, Model)> {
         ));
         models.push((Look::DoorWheel { taken: is_on }, station::wheel(is_on)));
         models.push((Look::CoalEngine { runs: is_on }, station::engine(is_on)));
+        models.push((Look::CoolingPump(is_on), station::pump(is_on)));
         models.push((Look::Pit { full: is_on }, station::pit(is_on)));
         for (along_x, is_heavy) in [(false, false), (false, true), (true, false), (true, true)] {
             let look = Look::SteelDoor {
@@ -875,6 +972,10 @@ fn all_models() -> Vec<(Look, Model)> {
             models.push((look, station::door(along_x, is_on, is_heavy)));
         }
     }
+    monuments::include(&mut models);
+    watch::include(&mut models);
+    fliers::include(&mut models);
+    guides::include(&mut models);
     models.extend(stops::walls().into_iter().filter_map(wall_model));
     models
 }
@@ -1090,6 +1191,8 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
             | Look::Puff(_)
             | Look::Gust(_)
             | Look::Slash(_)
+            | Look::Bootprint(_)
+            | Look::Skater(..)
             | Look::LightPatch => Paint::Haze,
             _ => Paint::Solid,
         };
@@ -1111,7 +1214,10 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         }
         // The cut that shows the inside of the train is not there for the light.
         let walls = match look {
-            Look::CarShell(_) | Look::ClosedCar { .. } => car_walls(),
+            Look::CarShell(_)
+            | Look::ClosedCar { .. }
+            | Look::OpenCar { .. }
+            | Look::PassingCar(_) => car_walls(),
             // Its bars are so thin that their shadows would only be dots.
             Look::Floodlight => spots::floodlight_foot(),
             _ => model,
@@ -1124,9 +1230,14 @@ pub fn draw_everything(mut images: ResMut<Assets<Image>>, mut commands: Commands
         .chain((0..3).map(Look::IceCrack))
         .chain((0..FISSURES).map(Look::Fissure))
         .chain(crate::station::ROOF.map(Look::RoofPiece));
-    for look in flat {
-        if let Some(picture) = paint_flat(Seen::Slanted, look) {
-            add(look, picture);
+    {
+        let field = stops::Grain::new();
+        for look in flat {
+            if let Look::StopGround(stop) = look {
+                add(look, field.floor(stop));
+            } else if let Some(picture) = paint_flat(Seen::Slanted, look) {
+                add(look, picture);
+            }
         }
     }
     for seed in 0..3 {

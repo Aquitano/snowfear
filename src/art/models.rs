@@ -7,7 +7,7 @@ use super::{
     palette::*,
     raster::{Material, Model, Texture, cut, plain, textured},
 };
-use crate::train::{CAR_LENGTH, Compartment};
+use crate::train::{CAR_LENGTH, Compartment, DOOR_HALF, DOOR_Y};
 
 const DECK: Material = textured(IRON, Texture::Plates(24.0, 16.0))
     .grimy(1.0)
@@ -26,6 +26,8 @@ pub const FLOOR: f32 = 12.0;
 const PILLAR: f32 = 8.0;
 pub const CEILING: f32 = FLOOR + 52.0;
 pub const CAR: f32 = CAR_LENGTH * 16.0;
+/// Clear gap between the doorposts, measured along a car in pixels.
+pub const SILL: [f32; 2] = [(DOOR_Y - DOOR_HALF) * 16.0, (DOOR_Y + DOOR_HALF) * 16.0];
 
 fn legs(model: Model, half: [f32; 2], height: f32, material: Material) -> Model {
     let [x, y] = half;
@@ -230,17 +232,38 @@ pub fn planks(count: usize) -> Model {
     model.shadow([0.0, 0.0], [8.0, 11.0]).outlined()
 }
 
-/// How far above the floor the bulb of a hanging lamp is.
+/// Height of the tube above the floor.
 pub const HANGING_LAMP: f32 = 38.0;
 
 pub fn hanging_lamp() -> Model {
-    let tin = plain(GREEN).grimy(0.8).rusty(0.3);
-    Model::new()
-        .cylinder([0.0, 0.0, HANGING_LAMP + 6.0], 2, 0.6, 9.0, plain(COAL))
-        .cylinder([0.0, 0.0, HANGING_LAMP + 3.5], 2, 2.0, 2.5, tin)
-        .cylinder([0.0, 0.0, HANGING_LAMP + 1.5], 2, 3.8, 2.0, tin)
-        .ellipsoid([0.0, 0.0, HANGING_LAMP + 0.5], [2.4, 2.4, 2.6], LAMP)
-        .outlined()
+    strip_light(7., LAMP)
+}
+
+/// Twin insulated drop wires and an enamel strip with a caged diffuser.
+pub fn strip_light(half: f32, tube: Material) -> Model {
+    let tin = plain(GREEN).grimy(0.73).rusty(0.23);
+    let z = HANGING_LAMP;
+    let mut m = Model::new()
+        .cuboid([-half, -2.5, z + 1.], [half, 2.5, z + 4.], tin)
+        .cuboid([-half + 1., -2.7, z - 1.], [half - 1., 2.7, z + 1.6], tube)
+        .cuboid(
+            [-half + 2.5, -0.75, z + 4.],
+            [half - 2.5, 0.75, z + 4.4],
+            tube,
+        );
+    for s in [-1., 1.] {
+        let x = s * (half - 1.);
+        m = m
+            .cylinder([x, 0., z + 4.], 2, 0.5, 10., plain(COAL))
+            .cuboid([x - 1., -2.6, z - 1.5], [x + 1., 2.6, z + 3.5], tin);
+        let x = s * (half - 2.) * 0.52;
+        m = m.cuboid(
+            [x - 0.44, -2.2, z - 1.3],
+            [x + 0.44, 2.2, z + 2.],
+            plain(IRON),
+        );
+    }
+    m.outlined()
 }
 
 pub fn stove() -> Model {
@@ -361,8 +384,9 @@ pub fn near_side(car: Compartment) -> Model {
     let mut put = |(min, max): ([f32; 3], [f32; 3]), material: Material| {
         model = std::mem::take(&mut model).cuboid(min, max, material);
     };
+    let [start, end] = SILL;
     // The panes are where they are on the outside.
-    for y in [[0.0, 98.0], [126.0, CAR]] {
+    for y in [[0.0, start], [end, CAR]] {
         put(near(y, [FLOOR, 38.0]), lower);
         put(near(y, [53.0, CEILING]), upper);
     }
@@ -370,34 +394,35 @@ pub fn near_side(car: Compartment) -> Model {
         [0.0, 9.0],
         [25.0, 42.0],
         [58.0, 74.0],
-        [90.0, 98.0],
-        [126.0, CAR],
+        [90.0, start],
+        [end, CAR],
     ] {
         put(near(y, [38.0, 53.0]), upper);
     }
-    let rail = |z: [f32; 2]| ([62.6, 0.0, z[0]], [64.0, 98.0, z[1]]);
+    let rail = |z: [f32; 2]| ([62.6, 0.0, z[0]], [64.0, start, z[1]]);
     put(rail([36.0, 38.4]), frame);
     put(rail([53.0, 54.6]), frame);
-    for y in [97.0, 125.0] {
+    for y in [start - 2.0, end] {
         put(([62.0, y, FLOOR], [64.0, y + 2.0, CEILING]), frame);
     }
     // The sill of the door.
-    put(near([98.0, 126.0], [9.0, FLOOR]), frame);
+    put(near([start, end], [9.0, FLOOR]), frame);
     model
 }
 
 /// Where the side door is while it is open: out of the wall and along it, with its pane before a window.
-pub const PUSHED: Vec2 = Vec2::new(4.5, -31.0);
+pub const PUSHED: Vec2 = Vec2::new(4.5, -37.0);
 
 /// The side door, with its pane.
 pub fn side_door() -> Model {
+    let [start, end] = SILL;
     let door = textured(HULL, Texture::Plates(11.0, 40.0))
         .grimy(0.8)
         .rusty(0.4);
     let stripe = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.7);
     [
-        ([98.0, 105.0], [FLOOR, CEILING]),
-        ([119.0, 126.0], [FLOOR, CEILING]),
+        ([start, 105.0], [FLOOR, CEILING]),
+        ([119.0, end], [FLOOR, CEILING]),
         ([105.0, 119.0], [FLOOR, 38.0]),
         ([105.0, 119.0], [49.0, CEILING]),
     ]
@@ -406,7 +431,7 @@ pub fn side_door() -> Model {
         let (min, max) = near(y, z);
         model.cuboid(min, max, door)
     })
-    .cuboid([63.4, 99.0, FLOOR], [64.0, 125.0, FLOOR + 4.0], stripe)
+    .cuboid([63.4, start, FLOOR], [64.0, end, FLOOR + 4.0], stripe)
     .cuboid([61.5, 103.0, 28.0], [64.0, 105.0, 37.0], plain(BRASS))
 }
 
@@ -536,10 +561,13 @@ pub fn car_lip(has_rear_door: bool) -> Model {
         .snowed(0.2);
     let stripe = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.7);
     let top = FLOOR + 6.0;
+    let [start, end] = SILL;
     let sides = Model::new()
-        .cuboid([64.0, 0.0, 4.0], [69.0, 100.0, top], edge)
-        .cuboid([64.0, 124.0, 4.0], [69.0, CAR, top], edge)
-        .cuboid([64.0, 100.0, 4.0], [70.0, 124.0, FLOOR + 1.0], stripe);
+        .cuboid([64.0, 0.0, 4.0], [69.0, start, top], edge)
+        .cuboid([64.0, end, 4.0], [69.0, CAR, top], edge)
+        .cuboid([64.0, start, 4.0], [70.0, end, FLOOR + 1.0], stripe)
+        .cuboid([64.0, start - 3.0, top], [69.0, start, top + 1.0], LAMP)
+        .cuboid([64.0, end, top], [69.0, end + 3.0, top + 1.0], LAMP);
     if has_rear_door {
         sides
             .cuboid([0.0, CAR, 4.0], [16.0, CAR + 3.0, top], edge)
@@ -547,6 +575,28 @@ pub fn car_lip(has_rear_door: bool) -> Model {
     } else {
         sides.cuboid([0.0, CAR, 4.0], [69.0, CAR + 3.0, top], edge)
     }
+}
+
+/// Drop-down treads. The two illuminated ends show the clear width of
+/// the opening even in a blizzard, from either side of the door.
+pub fn boarding_steps(lamp: Material) -> Model {
+    let edge = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.55);
+    let half = DOOR_HALF * 16.;
+    let mut m = Model::new().shadow([12., 0.], [14., half + 2.]);
+    for step in 0..3 {
+        let x = 4. + step as f32 * 6.;
+        let z = FLOOR - step as f32 * 4.;
+        m = m.cuboid([x, -half, 0.], [x + 6., half, z], DECK).cuboid(
+            [x + 4., -half, z - 1.5],
+            [x + 6., half, z + 0.25],
+            edge,
+        );
+        for sign in [-1., 1.] {
+            let y = sign * (half - 1.7);
+            m = m.cuboid([x, y - 1.5, z], [x + 5.2, y + 1.5, z + 1.], lamp);
+        }
+    }
+    m
 }
 
 /// One tile of the wall at the front of a car.

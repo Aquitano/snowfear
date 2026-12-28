@@ -8,7 +8,8 @@ use std::path::{Path, PathBuf};
 use bevy::prelude::*;
 
 use crate::{
-    effects::Say,
+    effects::{Banner, Say},
+    expedition::album::STAMPS,
     learn::Recipe,
     party::Party,
     run::{Journey, Run},
@@ -43,7 +44,7 @@ pub struct Feats {
 }
 
 /// What a boss leaves for each of them.
-fn prize(boss: BossKind) -> Recipe {
+pub fn prize(boss: BossKind) -> Recipe {
     match boss {
         BossKind::Foundry => Recipe::Slag,
         BossKind::Sawmill => Recipe::Saw,
@@ -57,11 +58,11 @@ fn prize(boss: BossKind) -> Recipe {
 }
 
 /// Rounds that come with it, since a new gun is no use without them.
-const PRIZE_ROUNDS: u32 = 12;
+pub const PRIZE_ROUNDS: u32 = 12;
 
 /// A boss falls. Whoever has helped gets something of their own. If nobody has touched it, because the ice
 /// or a machine has done it, all of them have.
-pub fn honour(run: &mut Run, other: &Stranger) {
+pub fn honour(run: &mut Run, banner: &mut Banner, other: &Stranger) {
     let Some(boss) = BossKind::ALL
         .into_iter()
         .find(|boss| boss_breed(*boss) == other.breed)
@@ -84,6 +85,7 @@ pub fn honour(run: &mut Run, other: &Stranger) {
         });
         run.me.rounds += PRIZE_ROUNDS;
         run.get_made(prize(boss));
+        banner.hand(run.turn(), prize(boss));
     });
 }
 
@@ -351,6 +353,8 @@ fn boss_of(key: &str) -> Option<BossKind> {
 pub struct Trophies {
     bosses: Vec<BossKind>,
     done: Vec<Achievement>,
+    /// A stamp from each district case the crew has opened.
+    stamps: Vec<Stop>,
     worn: Outfit,
     /// Lines that this version does not know. A newer one may have written them, so they are kept.
     unknown: Vec<String>,
@@ -367,6 +371,18 @@ impl Trophies {
     /// The bosses that have fallen in any round so far, for whatever wants to build on that.
     pub fn fallen_bosses(&self) -> &[BossKind] {
         &self.bosses
+    }
+
+    #[cfg(all(test, feature = "measure"))]
+    pub(crate) fn full_album() -> Self {
+        Self {
+            stamps: STAMPS.iter().map(|s| s.stop).collect(),
+            ..default()
+        }
+    }
+
+    pub fn stamped(&self, stop: Stop) -> bool {
+        self.stamps.contains(&stop)
     }
 
     pub fn has(&self, achievement: Achievement) -> bool {
@@ -439,7 +455,15 @@ impl Trophies {
             .map(|it| format!("boss {}", Wear::Cape(*it).key()));
         let done = self.done.iter().map(|it| format!("done {}", it.facts().0));
         let worn = self.worn.pieces().map(|it| format!("wears {}", it.key()));
-        let lines = [HEAD.to_owned()].into_iter().chain(bosses).chain(done);
+        let stamps = STAMPS
+            .iter()
+            .filter(|stamp| self.stamped(stamp.stop))
+            .map(|stamp| format!("stamp {}", stamp.key));
+        let lines = [HEAD.to_owned()]
+            .into_iter()
+            .chain(bosses)
+            .chain(done)
+            .chain(stamps);
         let mut lines: Vec<_> = lines.chain(worn).chain(self.unknown.clone()).collect();
         lines.push(String::new());
         lines.join("\n")
@@ -453,6 +477,12 @@ impl Trophies {
                 continue;
             }
             let (what, key) = line.split_once(' ').unwrap_or((line, ""));
+            if what == "stamp"
+                && let Some(stamp) = STAMPS.iter().find(|stamp| stamp.key == key)
+            {
+                add(&mut self.stamps, stamp.stop);
+                continue;
+            }
             let achieved = Achievement::ALL.into_iter().find(|it| it.facts().0 == key);
             match (what, boss_of(key), achieved) {
                 ("boss", Some(boss), _) => add(&mut self.bosses, boss),
@@ -578,8 +608,14 @@ pub fn watch(
     if news.is_empty() {
         return;
     }
+    // Opening the case already plays its own catch.
+    let cue = news.iter().any(|piece| !matches!(piece, News::Stamped(_)));
     for piece in news {
         let (speaker, line) = match piece {
+            News::Stamped(stop) => {
+                trophies.stamps.push(stop);
+                ("STAMP", format!("{} filed under Trophies.", stop.name()))
+            }
             News::Fallen(boss) => {
                 trophies.bosses.push(boss);
                 let line = format!(
@@ -607,11 +643,14 @@ pub fn watch(
             speaker: Some(speaker),
         });
     }
-    cues.write(by(Cue::Found));
+    if cue {
+        cues.write(by(Cue::Found));
+    }
     trophies.save();
 }
 
 enum News {
+    Stamped(Stop),
     Fallen(BossKind),
     Done(Achievement),
 }
@@ -619,6 +658,13 @@ enum News {
 fn news_of(run: &Run, feats: &Feats, trophies: &Trophies) -> Vec<News> {
     let mut fallen = trophies.bosses.clone();
     let mut news = Vec::new();
+    if run.expedition.opened
+        && let Journey::Docked(stop) = run.journey
+        && !trophies.stamped(stop)
+        && STAMPS.iter().any(|item| item.stop == stop)
+    {
+        news.push(News::Stamped(stop));
+    }
     for deed in &feats.deeds {
         if !fallen.contains(&deed.boss) {
             fallen.push(deed.boss);
@@ -665,6 +711,27 @@ mod tests {
         fn drop(&mut self) {
             let _ = std::fs::remove_dir_all(self.0.parent().unwrap());
         }
+    }
+
+    #[test]
+    fn stamps_merge_across_windows_and_preserve_unfamiliar_lines() {
+        let kept = Kept::new("stamps");
+        let mut book = kept.open();
+        book.take("stamp kiln\nstamp kiln\nstamp future\n");
+        assert_eq!(book.stamps, vec![Stop::Halt]);
+        book.save();
+        let mut second = kept.open();
+        second.stamps.push(Stop::Village);
+        second.save();
+        book.stamps.push(Stop::Yard);
+        book.save();
+
+        let last = kept.open();
+        assert_eq!(last.stamps.len(), 3);
+        for stop in [Stop::Village, Stop::Halt, Stop::Yard] {
+            assert!(last.stamped(stop));
+        }
+        assert!(last.write().contains("stamp future\n"));
     }
 
     #[test]
@@ -743,9 +810,12 @@ mod tests {
         let mut boss = new_stranger(boss_breed(BossKind::Skyline), false).branch_boss(&run);
         boss.hurt(1.0, Vec2::ZERO, false, Some(0));
         boss.hurt(1.0, Vec2::ZERO, false, Some(2));
-        honour(&mut run, &boss);
+        let mut banner = Banner::default();
+        honour(&mut run, &mut banner, &boss);
         let has = |who: usize| run.person(who).unwrap().has_made(Recipe::Arc);
         assert_eq!([0, 1, 2].map(has), [true, false, true]);
+        let reads = |who: usize| banner.of(who).is_some_and(|it| it.title == "ARC GUN");
+        assert_eq!([0, 1, 2].map(reads), [true, false, true]);
         let trophies = Trophies::default();
         let done = |who: usize, it: Achievement| {
             it.is_done(&run, &run.person(who).unwrap().feats, &trophies.bosses)

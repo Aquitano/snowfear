@@ -27,7 +27,7 @@ use crate::{
     station,
     strangers::{EMBERS, Leap, Stranger},
     traces::Treads,
-    train::{CARS, TRAIN_WIDTH, car_at, side_door},
+    train::{CARS, DOOR_HALF, TRAIN_WIDTH, car_at, nearest_door},
     view::{Glow, Mood},
 };
 
@@ -57,6 +57,7 @@ pub struct Player {
     pub queued_dash: Option<Vec2>,
     /// On the way from one train to the other.
     pub leap: Option<Leap>,
+    pub tram: Option<crate::expedition::Ride>,
     /// The hands have done something in this step already.
     pub busy: bool,
     /// The button went down on something outside, and strikes at it until it comes up.
@@ -100,6 +101,7 @@ impl Default for Player {
             rests: 0.0,
             queued_dash: None,
             leap: None,
+            tram: None,
             busy: false,
             is_breaking: false,
             reach: 0.0,
@@ -177,9 +179,13 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
 pub fn dim_own_light(mood: Res<Mood>, run: Res<Run>, player: Single<(&Player, &Pos, &mut Glow)>) {
     let (player, at, mut glow) = player.into_inner();
     let lamps = mood.lamps[car_at(at.tile.y).min(CARS - 1)];
-    let (power, radius) = match run.has_made(Recipe::PitLamp) {
-        true => (0.95, 185.0),
-        false => (OWN_LIGHT, OWN_RADIUS),
+    let (power, radius) = match (
+        run.has_made(Recipe::PitLamp),
+        run.has_built(crate::train::Kind::Lantern),
+    ) {
+        (true, _) => (0.95, 185.0),
+        (false, true) => (0.55, 132.0),
+        (false, false) => (OWN_LIGHT, OWN_RADIUS),
     };
     glow.radius = radius;
     glow.power = power * if player.aboard { 1.0 - lamps } else { 1.0 };
@@ -197,7 +203,7 @@ pub fn free_hands(
         // Takes everything out of the hands, and closes what is open.
         player.dazed = 0.2;
     }
-    player.busy = false;
+    player.busy = run.expedition.field.active(player.who) == Some(crate::stops::Land::Waste);
     player.is_breaking &= controls.of(Button::Use).held;
 }
 
@@ -223,6 +229,11 @@ pub fn walk(
     player.rests = (player.rests - dt).max(0.0);
     player.reach = (player.reach - dt).max(0.0);
     player.recoil = (player.recoil - dt).max(0.0);
+    if let Some(ride) = player.tram.take()
+        && ride.advance(&mut player, &mut pos, &run, dt, &mut cues)
+    {
+        return;
+    }
 
     if let Some(leap) = &mut player.leap {
         let (place, is_over) = leap.go_on(dt);
@@ -237,6 +248,15 @@ pub fn walk(
         }
         return;
     }
+    if crate::expedition::kit::tow(
+        &mut run.expedition.field,
+        &mut player,
+        &mut pos,
+        &ground,
+        dt,
+    ) {
+        return;
+    }
     if player.shove.length() > 0.2 {
         let step = player.shove * dt;
         pos.tile = ground.slide(pos.tile, step, player.aboard);
@@ -248,7 +268,17 @@ pub fn walk(
     if let Some(dash) = &mut player.dash {
         dash.left -= dt;
         let (way, left) = (dash.way, dash.left);
-        pos.tile = ground.slide(pos.tile, way * DASH_SPEED * dt, player.aboard);
+        // Give a dash the same corner correction as walking. Only a straight dash can
+        // take a step onto the train mid-dodge. A diagonal dodge along the hull stays out.
+        let step = way * DASH_SPEED * dt;
+        if way.x.abs() > 0.9
+            && player.may_step(&run)
+            && let Some(to) = ground.through_door(pos.tile, player.aboard, step)
+        {
+            step_across(&mut player, &mut run, &mut pos, to, &mut cues);
+        } else {
+            pos.tile = ground.walk(pos.tile, step, player.aboard);
+        }
         let (sprite, anchor) = art.sprite(Look::Dot);
         let color = Color::srgba(0.86, 0.92, 0.97, 0.8);
         commands.spawn((
@@ -299,12 +329,7 @@ pub fn walk(
                 leap(&mut player, pos.tile, to, home);
             }
             Crossing::Door(to) => {
-                player.aboard = home;
-                // The other one could drive off in this same step.
-                run.me.is_out = !home;
-                player.facing = if home { Vec2::NEG_X } else { Vec2::X };
-                pos.tile = to;
-                cues.write(by(if home { Cue::StepIn } else { Cue::StepOut }));
+                step_across(&mut player, &mut run, &mut pos, to, &mut cues);
             }
         }
         return;
@@ -349,14 +374,45 @@ pub fn walk(
     player.feet = direction;
     let slowed = if player.swing > 0.0 { 0.6 } else { 1.0 };
     let before = pos.tile;
-    let step = direction * run.walking_speed() * slowed * dt;
-    pos.tile = ground.walk(pos.tile, step, player.aboard);
+    let terrain = crate::expedition::pace(&run, &player, before);
+    let step = direction * run.walking_speed() * slowed * terrain * dt;
+    if free
+        && player.may_step(&run)
+        && let Some(to) = ground.through_door(before, player.aboard, step)
+    {
+        step_across(&mut player, &mut run, &mut pos, to, &mut cues);
+    } else {
+        pos.tile = ground.walk(before, step, player.aboard);
+    }
     let moved = pos.tile.distance(before);
     player.stride = if moved > 0.0 {
         player.stride + moved
     } else {
         0.0
     };
+}
+
+fn step_across(
+    player: &mut Player,
+    run: &mut Run,
+    pos: &mut Pos,
+    to: Vec2,
+    cues: &mut MessageWriter<By>,
+) {
+    player.aboard = !player.aboard;
+    // Somebody else could drive off in this same step.
+    run.me.is_out = !player.aboard;
+    player.queued_dash = None;
+    if !player.aboard && run.working_car(crate::stops::Land::City) == Some(car_at(to.y)) {
+        player.rests = 0.;
+    }
+    player.facing = if player.aboard { Vec2::NEG_X } else { Vec2::X };
+    pos.tile = to;
+    cues.write(by(if player.aboard {
+        Cue::StepIn
+    } else {
+        Cue::StepOut
+    }));
 }
 
 #[derive(Clone, Copy)]
@@ -379,6 +435,14 @@ fn step_height(x: f32) -> f32 {
 }
 
 impl Player {
+    fn may_step(&self, run: &Run) -> bool {
+        run.is_docked()
+            && run.rival.phase.is_none()
+            && self.placing.is_none()
+            && self.dazed == 0.0
+            && run.me.fallen.is_none()
+    }
+
     /// The same decision for the next Space press, its prompt and its landing mark.
     pub fn crossing(
         &self,
@@ -404,23 +468,28 @@ impl Player {
                 ground.landing(to.y)
             }));
         }
-        let door = side_door(at.y);
-        if !run.is_docked() || run.rival.phase.is_some() || at.distance(door) >= 1.4 {
+        let door = nearest_door(at.y);
+        if !self.may_step(run)
+            || (at.x - door.x).abs() > 1.55
+            || (at.y - door.y).abs() > DOOR_HALF + 0.45
+        {
             return None;
         }
         // Point at the door itself, from the step to the lamp, even from the snow below it.
         let pointed = controls.cursor.place().is_some_and(|cursor| {
             let offset = cursor - project(door, FLOOR);
-            offset.x.abs() <= 16.0 && (-10.0..=46.0).contains(&(offset.y - offset.x * 0.5))
+            offset.x.abs() <= 20.0 && (-10.0..=46.0).contains(&(offset.y - offset.x * 0.5))
         });
         let beyond = door + Vec2::X * if self.aboard { 0.7 } else { -0.6 };
         let way = beyond - at;
         // Along the train is a dodge. In a chase only straight at the door leads through it.
-        let straight = if is_hunted { 0.8 } else { 0.0 };
         let is_meant = direction == Vec2::ZERO
-            || direction.x * way.x > 0.0 && direction.dot(way.normalize_or_zero()) > straight;
-        // In the middle of the free tile, clear of anything on either side of the door.
-        (is_meant || pointed).then_some(Crossing::Door(beyond + Vec2::Y * 0.5))
+            || direction.x * way.x > 0.0
+                && (direction.x.abs() > 0.9 || (!is_hunted && direction.dot(way) > 0.0));
+        if !is_meant && !pointed {
+            return None;
+        }
+        ground.door_landing(at, self.aboard).map(Crossing::Door)
     }
 }
 
@@ -565,7 +634,11 @@ pub fn pose_player(
             Side::Snow => step_height(pos.tile.x),
         };
     }
-    let behind_roof = side == Side::Snow && station::behind_roof(&run, pos.tile);
+    let behind_roof = match side {
+        Side::Snow => station::behind_roof(&run, pos.tile),
+        Side::Train => player.leap.is_none() && run.rival.hides(pos.tile),
+        Side::Deck => false,
+    };
     layer.set_if_neq(match player.leap {
         Some(_) => Layer::NearSide,
         None if behind_roof => Layer::Silhouette,
@@ -586,7 +659,12 @@ pub fn pose_player(
     };
     let held = run.me.gun();
     let load = run.me.bag.len() as f32 / run.bag_size() as f32;
-    let pose = player.pose(held, load, time.elapsed_secs());
+    let carrying = run.carries_the_core();
+    let pose = if carrying {
+        Pose::Carries
+    } else {
+        player.pose(held, load, time.elapsed_secs())
+    };
     let (way, legs) = player.legs();
     let back = -project(player.facing, 0.0).normalize_or_zero() * player.recoil * 30.0;
     let lowered = match target.action {
@@ -601,6 +679,7 @@ pub fn pose_player(
         facing: direction_index(player.facing),
         pose,
         tool: match pose {
+            _ if carrying => None,
             Pose::Pistol | Pose::LongGun => held.map(|held| Tool::Gun(held.gun)),
             _ => Some(Tool::Bar),
         },

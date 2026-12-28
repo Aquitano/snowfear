@@ -26,7 +26,7 @@ const THROWS: u8 = 5;
 const CATCHES: u8 = 6;
 
 /// Below this share of its health it does not rest between two rushes any more.
-const RAGES: f32 = 0.4;
+pub(super) const RAGES: f32 = 0.4;
 const AIMS_FOR: f32 = 0.75;
 const RUSH: f32 = 11.0;
 const RUSHES_FAR: f32 = 10.0;

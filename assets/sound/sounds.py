@@ -18,8 +18,6 @@ ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / "assets/sound"
 # The recordings as they were before this script replaced some of them.
 BEFORE = "76d7ef7"
-# The note a piece is recorded at. The game plays it higher and lower.
-D5 = 587.33
 
 
 def recording(name, start=0.0, end=None, rate=1.0):
@@ -133,41 +131,57 @@ def finish(name, decibels, *takes):
     print(f"{name:16} {len(waves)} x {len(waves[0]) / RATE:.2f} s  volume {volume}")
 
 
-def bar(hz, rings, over=(), high=0.3):
-    """A struck bar of iron whose tones fit each other, so that several of them make a chord."""
-    modes = [(hz, rings, 1), (2 * hz, rings * 0.6, high), (3 * hz, rings * 0.35, high * 0.55)]
-    # The clank of the blow itself is out of tune and gone at once.
-    modes += [(2.76 * hz, 0.03, 0.4), (5.4 * hz, 0.014, 0.45), (8.9 * hz, 0.007, 0.35)]
-    return strike(modes + [(hz * ratio, rings * long, gain) for ratio, long, gain in over])
+def friction(seed, seconds, low, high, attack=0.004):
+    """Fibre or metal sliding, with a different grain on each take."""
+    t = clock(seconds)
+    grit = np.interp(t, np.linspace(0, seconds, 14), 0.6 + 0.4 * noise(seed, 14))
+    return hiss(seed + 500, seconds, low, high, lambda s: grit * pluck(s, attack, seconds / 4))
 
 
-def pieces():
-    # The blow under the note. It has room where the note is, and no pitch of its own.
-    blows = []
-    for n, hz in enumerate([112, 118, 107], 1):
-        iron = dip(recording(f"dropped_in_{n}"), 900, 0.75, 0.12)
-        click = hiss(10 + n, 0.03, 2200, 7000, lambda t: pluck(t, 0.0005, 0.004))
-        blows.append(layer((0, 1, thud(hz, 0.045)), (0, 0.7, iron), (0, 0.4, click)))
-    finish("dropped_in", -20, *blows)
-    # Calm, quick, and as fast as it goes. Then the last one, which is stopped by a hand.
-    octave, below, fifth = (2, 0.8, 0.35), (0.5, 1.0, 0.5), (1.5, 0.6, 0.25)
-    finish("part_calm", -18, bar(D5, 0.16, high=0.55))
-    finish("part_quick", -16.5, bar(D5, 0.19, [octave], 0.5))
-    finish("part_hot", -15, bar(D5, 0.22, [octave, below, fifth], 0.5))
-    finish("part_last", -15, bar(D5, 0.045, [octave, below], 0.45))
+def pawl(seed, heavy=1):
+    """The tooth hits its stop, rebounds and is caught by a spring."""
+    return layer(
+        (0, 0.95, friction(seed, 0.072, 220, 2100, 0.0015)),
+        (0, 0.82, thud(135 / heavy, 0.018 * heavy)),
+        (0.008, 0.4, friction(seed + 20, 0.036, 1200, 5600, 0.0007)),
+        (0.029 * heavy, 0.32, friction(seed + 44, 0.061, 290, 1300)),
+    )
 
 
-def built():
-    # G major from the floor to the roof, a hand that runs over the bars from below.
-    notes = [98.0, 146.83, 196.0, 246.94, 293.66, 392.0, 493.88, 587.33, 783.99]
-    gains = [0.55, 0.45, 0.6, 0.4, 0.55, 1.0, 0.5, 0.65, 0.5]
-    chord = [
-        (0.045 + 0.011 * n, gain, bar(hz, 0.75 - 0.045 * n))
-        for n, (hz, gain) in enumerate(zip(notes, gains))
-    ]
-    # The bang is the recording that plays with it. This is the weight under it.
-    floor = [(0, 1.1, thud(47, 0.22)), (0, 0.5, thud(92, 0.09))]
-    finish("built", -11, np.tanh(0.9 * hall(layer(*floor, *chord), 2.2, 2600, 0.22)))
+def workshop():
+    """Only pressure, short impacts and friction. The motor speeds up under load."""
+    lead = friction(20, 1.28, 72, 560, 0.18)
+    drag = friction(22, 1.06, 300, 2400, 0.15)
+    teeth = [(0.05 + 0.128 * n - 0.003 * n**2, 0.45 + 0.1 * (n % 3), pawl(10 + n)) for n in range(12)]
+    winch = layer((0, 1.4, lead), (0.13, 0.65, drag), *teeth, (1.09, 1.1, thud(63, 0.06)))
+    finish("winch", -15, hall(winch, 0.35, 1200, 0.12))
+    finish("dropped_in", -21, *(layer((0, 1, thud(hz, 0.045)), (0, 0.55, pawl(n, 1.4)))
+                                  for n, hz in enumerate([112, 118, 107])))
+    for i, mode in enumerate(["calm", "quick", "hot", "last"]):
+        piston = friction(35 + i, [0.19, 0.16, 0.12, 0.25][i], 620, 2500 + i * 400, 0.009)
+        finish(f"part_{mode}", -22 + i, layer((0, 1, pawl(31 + i, 1 - i * 0.07)), (0.02, 0.4, piston)))
+
+    def burst(n, length):
+        exhaust = friction(n, length, 210, 3900, 0.028)
+        return layer((0, 1, thud(48 + n % 8, 0.089)), (0, 0.65, friction(n+50, 0.2, 95, 750)),
+                     (0.025, 0.45, exhaust), (0.124, 0.34, pawl(n, 1.22)))
+
+    finish("boom", -13.5, *(hall(burst(n, 0.61), 0.68, 2100, 0.2) for n in (71, 72, 73)))
+    finish("built", -16, layer((0, 1, pawl(50)), (0.12, 0.8, pawl(53, 1.4)),
+                                (0.13, 0.55, friction(54, 0.82, 280, 1900, 0.09)),
+                                (0.38, 0.82, thud(62, 0.085))))
+    finish("level_up", -16, layer((0, 1, burst(57, 0.52)), (0.18, 0.85, pawl(58, 0.73)),
+                                  (0.265, 0.68, pawl(59, 0.88))))
+    finish("lamps_catch", -19, layer((0, 1, pawl(60, 0.74)), (0.02, 0.58, friction(60, 0.46, 120, 4200, 0.04))))
+    finish("found", -18, layer((0, 0.92, friction(61, 0.25, 300, 1500, 0.03)), (0.04, 0.8, pawl(62)),
+                               (0.17, 1, thud(105, 0.047)), (0.18, 0.46, friction(63, 0.39, 210, 4600, 0.04))))
+    finish("menu_confirm", -26, layer((0, 1, thud(135, 0.023)), (0, 0.65, friction(64, 0.10, 360, 3100))))
+    finish("stamps", -16, *(layer((0, 0.6, pawl(n)), (0.075, 0.45, friction(n, 0.35, 130, 3200, 0.07)),
+                                  (0.23, 1, burst(n + 51, 0.39)), (0.54, 0.36, pawl(n + 10, 1.2))) for n in (11, 12)))
+    finish("hits_iron", -19, *(layer((0, 1.2, pawl(n, 1.1)), (0.018, 0.54, friction(n, 0.18, 1100, 5400)),
+                                     (0.067, 0.43, thud(96, 0.046))) for n in (81, 82, 83)))
+    finish("shot_saw", -15, *(layer((0, 1, burst(n, 0.32)), (0.014, 0.7, friction(n, 0.28, 630, 5500, 0.04)))
+                               for n in (27, 28, 29)))
 
 
 def hurt():
@@ -198,56 +212,29 @@ def hurt():
     )
 
 
-def goods(n):
-    """What a piece of coal, of wood and of iron sounds like at the same note, in one of three versions."""
-
-    def grain(name, seconds):
-        # From its hardest moment on.
-        wave = recording(f"{name}_{n}")
-        wave = wave[max(np.abs(wave).argmax() - 64, 0) :][: int(seconds * RATE)]
-        return wave * pluck(np.arange(len(wave)) / RATE, 0.002, seconds / 4)
-
-    off = [1, 1.03, 0.975][n - 1]
-    # Dull and gone at once. The crumbs have no brightness, so that it stays coal further up.
-    coal = layer(
-        (0, 1, strike([(D5, 0.03, 1), (1.52 * off * D5, 0.012, 0.35)])),
-        (0, 0.75, between(dip(grain("hits_coal", 0.1), D5, 0.5, 0.25), 90, 1500)),
-        (0, 0.8, thud(128 * off, 0.03)),
-    )
-    # A hollow block. Its second tone is far off, so nothing in it rings like a bar.
-    wood = layer(
-        (0, 1, strike([(D5, 0.055, 1), (2.71 * off * D5, 0.022, 0.55), (5.1 * off * D5, 0.008, 0.3)])),
-        (0, 0.4, between(dip(grain("hits_wood", 0.09), D5, 0.6, 0.2), 200, 5000)),
-    )
-    # Small and thin, with tones that do not fit each other, and a second touch as it comes to rest.
-    clink = [(D5, 0.075, 0.7), (2.76 * off * D5, 0.06, 0.6), (4.18 * D5, 0.05, 0.6), (6.3 * off * D5, 0.035, 0.6)]
-    iron = layer(
-        (0, 1, strike(clink)),
-        (0, 0.35, between(grain("hits_iron", 0.08), 1400, 9000)),
-        (0.034 + 0.007 * n, 0.3, strike([(hz, long * 0.6, gain) for hz, long, gain in clink[1:]])),
-    )
-    return {"coal": coal, "wood": wood, "iron": iron}
-
-
 def bag():
-    takes = [goods(n) for n in (1, 2, 3)]
+    def material(kind, seed):
+        if kind == "coal":
+            crumbs = [(i**1.4 * 0.018, 0.48 / (i + 1), friction(15 + seed + i, 0.055, 400, 2200))
+                      for i in range(1, 6)]
+            return layer((0, 0.95, thud(94 + seed, 0.03)), (0, 1, friction(100+seed, 0.094, 160, 1400)), *crumbs)
+        if kind == "wood":
+            return layer((0, 0.9, thud(172 - seed * 5, 0.029)), (0, 1, friction(seed, 0.087, 180, 1180)),
+                         (0.022, 0.42, friction(seed + 12, 0.06, 510, 2500)))
+        return layer((0, 0.91, pawl(150 + seed)), (0.061, 0.6, friction(130 + seed, 0.065, 740, 4100)))
+
+    cloth = [friction(100 + n, 0.21, 100, 1750, 0.018) for n in range(3)]
+    finish("taken", -22, *(layer((0, 1, wave), (0.016, 0.57, thud(122, 0.032))) for wave in cloth))
     for kind, loud in (("coal", -18.5), ("wood", -19), ("iron", -21)):
-        # Into the crate: boards under every piece.
-        weight = 0.2 if kind == "iron" else 0.45
-        boards = [(0, weight, thud(hz, 0.022)) for hz in (182, 174, 190)]
-        finish(f"stowed_{kind}", loud, *(layer((0, 1, take[kind]), under) for take, under in zip(takes, boards)))
-        # Into the bag: the same piece, softer, and canvas around it.
-        cloth = [between(recording(f"taken_{n}"), 60, 5000) for n in (1, 2, 3)]
-        soft = [between(take[kind], 60, 3200, 1) for take in takes]
-        finish(f"bagged_{kind}", loud - 7.5, *(layer((0, 0.8, take), (0, 0.7, wave)) for take, wave in zip(soft, cloth)))
-    # The notes begin on D, and G is where they come home. It falls where the next piece would.
-    closes = []
-    for n, lid in ((1, 104), (2, 98)):
-        block = lambda hz: strike([(hz, 0.085, 1), (3.93 * hz, 0.02, 0.22), (9.2 * hz, 0.006, 0.08)])
-        chord = [(0.12 + 0.012 * k, gain, block(hz)) for k, (hz, gain) in enumerate([(196, 1), (293.66, 0.6), (392, 0.8)])]
-        settles = between(recording(f"hits_wood_{n}", 0, 0.16), 80, 900)
-        closes.append(layer((0.12, 1, thud(lid, 0.06)), (0.12, 0.45, settles), *chord))
-    finish("emptied", -18, *closes)
+        grain = [material(kind, n) for n in range(3)]
+        finish(f"stowed_{kind}", loud, *(layer((0, 1, hit), (0, 0.5, thud(hz, 0.029)))
+                                          for hit, hz in zip(grain, (152, 144, 160))))
+        finish(f"bagged_{kind}", loud - 7.5, *(layer((0, 0.8, hit), (0, 0.86, wave))
+                                                for hit, wave in zip(grain, cloth)))
+    finish("emptied", -18, *(layer((0.07, 0.74, friction(n, 0.155, 140, 480)), (0.12, 1, thud(hz, 0.061)),
+                                   (0.125, 0.52, pawl(n, 1.45))) for n, hz in ((16, 104), (17, 95))))
+    finish("ember_taken", -22, *(layer((0, 1, friction(n + 61, 0.22, 430, 4100, 0.04)),
+                                       (0.04, 0.75, thud(140 - n, 0.021))) for n in (15, 20)))
 
 
 def ice():
@@ -275,7 +262,7 @@ def ice():
 
 
 def radiator():
-    # The blow only. The note above it is the one of every piece.
+    # Liquid behind the panel and water gathering in the ribs.
     takes = []
     for n in (1, 2, 3):
         drops = np.random.default_rng(60 + n)
@@ -286,7 +273,7 @@ def radiator():
             bubble = np.sin(2 * np.pi * hz * (t + 3 * t**2)) * pluck(t, 0.004, long * 0.6)
             water.append((0.05 + 0.045 * k + drops.uniform(0, 0.025), drops.uniform(0.12, 0.34), bubble))
         ribs = strike([(171, 0.09, 1), (418, 0.07, 0.5), (1890, 0.03, 0.18), (2730, 0.025, 0.14)])
-        iron = dip(recording(f"hits_iron_{n}"), 900, 0.7, 0.2)
+        iron = pawl(200 + n, 0.95)
         rush = hiss(70 + n, 0.42, 350, 1500, lambda t: swell(t, 0.42))
         blow = [(0, 1, ribs), (0, 0.55, iron), (0, 0.7, thud(96, 0.05))]
         takes.append(layer(*blow, (0.03, 0.13, rush), *water))
@@ -399,5 +386,5 @@ def lying_fire():
 
 
 if __name__ == "__main__":
-    for make in (pieces, built, hurt, bag, ice, radiator, rest, counts, alarm, power_dies, throat, rider, window, lying_fire):
+    for make in (workshop, hurt, bag, ice, radiator, rest, counts, alarm, power_dies, throat, rider, window, lying_fire):
         make()

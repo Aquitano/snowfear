@@ -22,7 +22,7 @@ use crate::{
     run::{Journey, Loot, Run, SLOTS},
     sound::{By, Cue, by},
     steps,
-    stops::Stop,
+    stops::{Land, Stop},
     strangers::Stranger,
     train::Kind,
     turns::Away,
@@ -62,6 +62,7 @@ pub enum MenuKind {
     },
     /// What the player here has earned in all rounds, and what they wear.
     Trophies,
+    Album(Land),
     /// What each key does.
     Controls,
     /// Anything in the game at once, for trying it out.
@@ -211,22 +212,28 @@ impl Menu {
         };
     }
 
-    /// Among the icons, left and right go to the next one, up and down to the next group.
+    /// Left and right visit every choice. Up and down follow the rows
+    /// on the printed page, including wrapped rows of small icons.
     fn walk(&mut self, step: i32, turn: i32, entries: &[Entry]) {
-        let count = entries.len() as i32;
-        let next = |from: usize, by: i32| (from as i32 + by).rem_euclid(count) as usize;
-        self.cursor = next(self.cursor, turn);
+        let next = |from: usize, by: i32, count: usize| {
+            (from as i32 + by).rem_euclid(count as i32) as usize
+        };
+        self.cursor = next(self.cursor, turn, entries.len());
         if step == 0 {
             return;
         }
-        let here = entries[self.cursor].group();
-        let is_elsewhere = |row: &usize| entries[*row].group() != here;
-        let ways = (1..count).map(|away| next(self.cursor, step * away));
-        let there = ways.into_iter().find(is_elsewhere).unwrap_or(self.cursor);
-        // The first one of it.
-        let group = entries[there].group();
-        let first = entries.iter().position(|entry| entry.group() == group);
-        self.cursor = first.unwrap_or(there);
+        let mut rows = Vec::new();
+        let mut start = 0;
+        for group in entries.chunk_by(|a, b| a.group() == b.group()) {
+            for line in group.chunks(group[0].group().columns()) {
+                rows.push(start..start + line.len());
+                start += line.len();
+            }
+        }
+        let at = rows.partition_point(|row| row.end <= self.cursor);
+        let column = self.cursor - rows[at].start;
+        let target = &rows[next(at, step, rows.len())];
+        self.cursor = (target.start + column).min(target.end - 1);
     }
 
     /// What can be chosen on the open page.
@@ -272,6 +279,7 @@ impl MenuKind {
             MenuKind::Pause => "PAUSE",
             MenuKind::Sound { .. } => "SOUND",
             MenuKind::Trophies => "TROPHIES",
+            MenuKind::Album(_) => "STAMP BOOK",
             MenuKind::Controls => "CONTROLS",
             MenuKind::Try => "TRY THINGS",
             MenuKind::TryStop | MenuKind::TryNewStop => "GO TO",
@@ -561,7 +569,7 @@ pub fn offer_lessons(
         // The first coal and all that wakes with it come before any page.
         && (run.trips > 0 || run.fire.turns_wheels())
         // What has just been finished has its moment first.
-        && banner.left <= 0.0
+        && banner.is_empty()
         // And so has the card that was taken, before the next three.
         && menu.kind != Some(MenuKind::Learn);
     *calm_for = if is_calm {

@@ -44,6 +44,8 @@ use bevy::{
     winit::WinitPlugin,
 };
 
+mod film;
+
 use super::*;
 use crate::{art::Look, hud::pointer::read_pointer, turns::Away, upgrades::Upgrade};
 
@@ -114,23 +116,25 @@ thread_local! {
 
 /// The picture that stands in for the window.
 #[derive(Resource)]
-struct Screen720(Handle<Image>);
+struct Screenful(Handle<Image>);
 
 fn give_it_a_screen(
     mut commands: Commands,
     mut images: ResMut<Assets<Image>>,
+    window: Single<&Window>,
     mut cameras: Query<(&Camera, &mut RenderTarget)>,
 ) {
-    let screen = Image::new_target_texture(1280, 720, TextureFormat::Rgba8UnormSrgb, None);
+    let size = window.physical_size();
+    let screen = Image::new_target_texture(size.x, size.y, TextureFormat::Rgba8UnormSrgb, None);
     let screen = images.add(screen);
     for (_, mut target) in cameras.iter_mut().filter(|(camera, _)| camera.order == 0) {
         *target = RenderTarget::Image(screen.clone().into());
     }
-    commands.insert_resource(Screen720(screen));
+    commands.insert_resource(Screenful(screen));
 }
 
 fn take_picture(app: &mut App, name: String) {
-    let screen = app.world().resource::<Screen720>().0.clone();
+    let screen = app.world().resource::<Screenful>().0.clone();
     let save = move |shot: On<ScreenshotCaptured>| {
         let (size, pixels) = (shot.image.size(), shot.image.data.as_ref().unwrap());
         let mut file = format!("P6 {} {} 255\n", size.x, size.y).into_bytes();
@@ -360,6 +364,11 @@ impl Game {
             });
         }
         app.add_plugins(engine);
+        if from_env("SMALL").is_some() {
+            let mut windows = app.world_mut().query::<&mut Window>();
+            let mut window = windows.single_mut(app.world_mut()).unwrap();
+            window.resolution.set(640.0, 360.0);
+        }
         if has_a_card {
             app.add_systems(Startup, give_it_a_screen);
         }
@@ -448,7 +457,7 @@ impl Game {
     }
 
     /// Everybody outside at a large stop, with a crowd that does not get smaller.
-    fn fight(&mut self, seconds: f32) {
+    fn measure_fight(&mut self, seconds: f32) {
         let world = self.0.world_mut();
         let ground = world.resource::<Ground>();
         let near = |middle: Vec2, from: f32, to: f32| -> Vec<Vec2> {
@@ -527,12 +536,86 @@ fn fight_at(stop: Stop) {
     game.go_on(2.0);
     watch();
     note("the first shots and creatures");
-    game.fight(1.0);
+    game.measure_fight(1.0);
     note("the fight goes on");
-    game.fight(7.0);
+    game.measure_fight(7.0);
 }
 
-const SCENES: [(&str, Play); 15] = [
+/// The boss of the foundry loses a part of its health, and falls.
+fn boss_falls() {
+    let mut game = Game::whole_and_late(1);
+    game.drive_to(Stop::Foundry, 3.0);
+    game.go_on_until(30.0, |game| game.run().is_docked());
+    if from_env("EYES").is_some() {
+        game.tap(KeyCode::KeyV);
+    }
+    let boss = |game: &mut Game, does: fn(&mut Stranger)| {
+        let world = game.0.world_mut();
+        let mut all = world.query::<(&mut Stranger, &Pos)>();
+        let (mut boss, at) = all.iter_mut(world).find(|(it, _)| it.is_boss()).unwrap();
+        does(&mut boss);
+        at.tile
+    };
+    let at = boss(&mut game, |_| {});
+    game.put(at + Vec2::new(-3.0, 2.0), 0.0, false);
+    game.aim(at);
+    game.go_on(1.5);
+    watch();
+    boss(&mut game, |it| it.hurt(60.0, Vec2::ZERO, false, Some(0)));
+    game.go_on(1.2);
+    boss(&mut game, |it| it.hurt(9999.0, Vec2::X, false, Some(0)));
+    game.go_on(3.6);
+}
+
+const SCENES: [(&str, Play); 20] = [
+    ("boss", boss_falls),
+    ("death", || {
+        let mut game = Game::whole_and_late(1);
+        if from_env("EYES").is_some() {
+            game.tap(KeyCode::KeyV);
+        }
+        watch();
+        game.run().me.tolls[Toll::Strangers as usize] = 80.0;
+        game.run().fall(Ending::Killed);
+        game.wait(5.0);
+    }),
+    ("victory", || {
+        let mut game = Game::whole_and_late(1);
+        watch();
+        game.run().ending = Some(Ending::TookTheCore);
+        game.wait(5.0);
+    }),
+    ("reactor", || {
+        let mut game = Game::whole();
+        game.tap(KeyCode::Digit4);
+        game.get_to(Stop::Station, 6.);
+        for _ in 0..4 {
+            game.tap(KeyCode::Digit4);
+        }
+        game.go_on(1.);
+        assert!(game.place().distance(game.part(Works::Core)) < 2.);
+        watch();
+        note("trolley and extraction");
+        game.hold(KeyCode::KeyE, 2.8);
+        assert!(game.run().carries_the_core());
+        note("rail warning and first vent");
+        game.go_on(6.);
+    }),
+    ("lux", || {
+        let mut game = Game::whole();
+        game.tap(KeyCode::Digit8);
+        game.get_to(Stop::Parking, 6.);
+        game.tap(KeyCode::Digit8);
+        game.get_to(Stop::Boulevard, 6.);
+        game.run().hour = 23.0;
+        game.go_on(1.);
+        watch();
+        note("start the projector");
+        game.tap(KeyCode::KeyE);
+        assert!(game.run().expedition.active);
+        note("street patrol and moving beam");
+        game.go_on(8.);
+    }),
     ("particles", || {
         let mut game = Game::whole_and_late(1);
         game.drive_to(Stop::Halt, 3.0);
@@ -896,12 +979,12 @@ fn write_split(to: &mut String, mut split: Vec<(&str, f64)>, schedules: usize, s
 }
 
 /// Saves the same moments each time, so that one can see whether a change shows. `PICTURES` is the folder.
-/// It needs `CARD=1`.
+/// It needs `CARD=1`. `SMALL=1` takes them in the smallest window, and `EYES=1` through one's own eyes.
 #[test]
 #[ignore = "only saves pictures"]
 fn pictures_of_the_scenes() {
     for (name, scene) in wanted_scenes() {
-        ALBUM.set(Some((name.into(), vec![20, 60, 120, 200])));
+        ALBUM.set(Some((name.into(), vec![20, 60, 120, 200, 280])));
         play(scene);
     }
 }

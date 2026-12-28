@@ -90,7 +90,9 @@ pub fn throw_flare(
     player.busy = true;
     // Not through a wall.
     let mut to = pos.tile;
-    let way = way.clamp_length(0.8, FARTHEST);
+    // A close throw can land at one's boots. At zero distance there
+    // is no direction to stretch to a minimum range.
+    let way = way.clamp_length_max(FARTHEST);
     for _ in 0..16 {
         to = ground.slide(to, way / 16.0, false);
     }

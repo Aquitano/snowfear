@@ -175,7 +175,7 @@ enum Shape {
         radius: f32,
     },
     /// Goes around the upright line through a place. Each ring is so deep, so wide and so high above it, from
-    /// below. Only the view through one's own eyes has these.
+    /// below. Both views interpolate the two radii independently.
     Turned {
         base: Vec3,
         rings: Vec<Vec3>,
@@ -469,22 +469,31 @@ impl Model {
             let at = bounds.min + Vec2::new(column as f32 + 0.5, row as f32 + 0.5);
             Vec3::new(at.y + at.x / 2.0, at.y - at.x / 2.0, 0.0)
         };
-        let areas: Vec<Rect> = (self.solids.iter())
-            .map(|(shape, _)| shape.on_screen().inflate(0.1))
-            .collect();
-        for row in 0..height {
-            for column in 0..width {
-                let start = start(column, row);
-                let pixel = bounds.min + Vec2::new(column as f32 + 0.5, row as f32 + 0.5);
-                hits.push(
-                    self.solids
-                        .iter()
-                        .enumerate()
-                        .filter(|(index, _)| areas[*index].contains(pixel))
-                        .filter(|(_, (_, material))| !material.is_clear(column, row))
-                        .filter_map(|(index, (shape, _))| Some((index, hit(shape, start)?)))
-                        .max_by(|(_, a), (_, b)| a.along.total_cmp(&b.along)),
-                );
+        // A window frame or a cable can occupy only a handful of pixels on a large building.
+        // Visit its own rectangle, keeping the nearest surface seen at each pixel. A later
+        // detail painted flush with a wall wins ties, just as a cutout painted on top would.
+        hits.resize_with((width * height) as usize, || None);
+        for (index, (shape, material)) in self.solids.iter().enumerate() {
+            let area = shape.on_screen().inflate(0.1);
+            let from = (area.min - bounds.min).floor().as_ivec2();
+            let to = (area.max - bounds.min).ceil().as_ivec2();
+            for row in from.y..to.y {
+                for column in from.x..to.x {
+                    let pixel = bounds.min + Vec2::new(column as f32 + 0.5, row as f32 + 0.5);
+                    if !area.contains(pixel) || material.is_clear(column, row) {
+                        continue;
+                    }
+                    let Some(surface) = hit(shape, start(column, row)) else {
+                        continue;
+                    };
+                    let here = &mut hits[(row * width + column) as usize];
+                    if here
+                        .as_ref()
+                        .is_none_or(|(_, old)| surface.along.total_cmp(&old.along).is_ge())
+                    {
+                        *here = Some((index, surface));
+                    }
+                }
             }
         }
 
@@ -1056,7 +1065,7 @@ fn paint(material: &Material, spot: &Spot, on_rim: bool, occlusion: f32) -> u32 
 /// The view ray through `start` runs along (1, 1, 1). A larger `along` is closer to the viewer.
 fn hit(shape: &Shape, start: Vec3) -> Option<Hit> {
     match *shape {
-        Shape::Turned { .. } => None,
+        Shape::Turned { base, ref rings } => turned_hit(rings, start - base),
         Shape::Cuboid { min, max, ref cuts } => {
             let enter = max - start;
             let mut along = enter.min_element();
@@ -1148,8 +1157,108 @@ fn hit(shape: &Shape, start: Vec3) -> Option<Hit> {
     }
 }
 
+/// A stack of elliptical sections. Walk from the cap towards the ground, at
+/// most half a pixel per step. Only the part where the ray lies inside the
+/// bounding box of the current pair of rings can contain a visible surface.
+/// This handles elliptical tapers and even overhanging flanges.
+fn turned_hit(rings: &[Vec3], origin: Vec3) -> Option<Hit> {
+    let offset = origin.truncate() - origin.z;
+    for &[lo, hi] in rings.array_windows::<2>().rev() {
+        let bound = lo.max(hi).truncate();
+        let first = hi.z.min((bound - offset).min_element());
+        let last = lo.z.max((-bound - offset).max_element());
+        if first < last || hi.z <= lo.z {
+            continue;
+        }
+        let slope = (hi - lo).truncate() / (hi.z - lo.z);
+        let steps = ((first - last) * 2.).ceil().max(1.);
+        for i in 0..=steps as u32 {
+            let z = first - (first - last) * i as f32 / steps;
+            let radius = (lo.truncate() + (z - lo.z) * slope).max(Vec2::splat(1e-3));
+            let point = (offset + z) / radius;
+            if point.length_squared() <= 1. {
+                let side = point / radius;
+                let normal = if i == 0 && first == hi.z && rings.last() == Some(&hi) {
+                    Vec3::Z
+                } else {
+                    side.extend(-side.dot(point * slope)).normalize_or(Vec3::Z)
+                };
+                return Some(Hit {
+                    along: z - origin.z,
+                    normal,
+                });
+            }
+        }
+    }
+    None
+}
+
 /// Larger solution of a t^2 + 2 b t + c = 0.
 fn larger_root(a: f32, b: f32, c: f32) -> Option<f32> {
     let discriminant = b * b - a * c;
     (a > 1e-6 && discriminant >= 0.0).then(|| (discriminant.sqrt() - b) / a)
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn a_flush_detail_wins_ties_and_a_pane_leaves_gaps() {
+        let panel =
+            |model: Model, material| model.cuboid([-4.4, -7.5, 2.], [8.2, 4.5, 19.], material);
+        let red = [0xff0000; 5];
+        let blue = [0x0000ff; 5];
+        let base = || panel(Model::new(), plain(red));
+        let board = base().draw().0;
+        let pane = textured(blue, Texture::Pane(3));
+        let window = panel(base(), pane).draw().0;
+        let width = window.width() as usize;
+        let board = board.data.unwrap();
+        for (i, rgba) in window.data.unwrap().as_chunks::<4>().0.iter().enumerate() {
+            assert_eq!(rgba[3], board[i * 4 + 3]);
+            if rgba[3] != 0 {
+                let clear = pane.is_clear((i % width) as i32, (i / width) as i32);
+                assert_eq!(rgba[..3], if clear { [255, 0, 0] } else { [0, 0, 255] });
+            }
+        }
+    }
+
+    #[test]
+    fn only_a_strut_casts_a_shadow_across_a_glass_roof() {
+        let footprint = Model::new()
+            .cuboid(
+                [-6., -6., 0.],
+                [6., 6., 8.],
+                textured(GLASS, Texture::Pane(4)),
+            )
+            .cylinder([-1., -6., 4.], 1, 0.8, 12., plain(COAL))
+            .roofed([-6., -6., 20.], [6., 6., 21.])
+            .shadow([-1., -1.], [4., 4.])
+            .footprint();
+        assert_eq!(footprint.corner, IVec2::splat(-3));
+        assert_eq!(footprint.size, IVec2::splat(6));
+        for (i, column) in footprint.columns.iter().enumerate() {
+            assert!(column.roofed);
+            if (1..=3).contains(&(i % 6)) {
+                assert!(column.solid[0][0] < 4 && column.solid[0][1] > 4);
+                assert_eq!(column.solid[1], [20, 21]);
+            } else {
+                assert_eq!(column.solid, [[20, 21], [0, 0]]);
+            }
+        }
+        assert_eq!(footprint.columns[14].contact, 130);
+        assert_eq!(footprint.columns[0].contact, 0);
+    }
+
+    #[test]
+    fn tapered_buildings_have_caps_sides_and_clear_sky_in_the_cutaway() {
+        let rings = [Vec3::new(8., 6., 0.), Vec3::new(6., 4., 40.)];
+        let cap = turned_hit(&rings, Vec3::new(-40., -40., 0.)).unwrap();
+        assert_eq!((cap.normal, cap.along), (Vec3::Z, 40.));
+        let side = turned_hit(&rings, Vec3::new(-20., -20., 0.)).unwrap();
+        assert!((23.5..24.5).contains(&side.along));
+        assert!(side.normal.y > side.normal.x && side.normal.z > 0.);
+        assert!(turned_hit(&rings, Vec3::new(2., 16., 0.)).is_none());
+    }
 }

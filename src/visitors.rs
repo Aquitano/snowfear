@@ -17,7 +17,7 @@ use crate::{
     loot::Chance,
     own::Own,
     player::Player,
-    run::{Journey, Run, SEATS},
+    run::{Belonging, Journey, Run, SEATS},
     sky::daylight,
     sound::{Cue, CueAt},
     station::CORE_DRAWS,
@@ -35,6 +35,8 @@ const ON_THE_LINE: f32 = 90.0;
 /// Seconds from one step to the next, and later between two waves.
 const STEP: f32 = 15.0;
 const WAVE: f32 = 16.0;
+/// How long before a wave somebody with a radio hears of it.
+const RADIO_HEARS: f32 = 8.0;
 /// How much faster they come without any fire, beside the weakest and beside the hottest one.
 const WITHOUT_A_FIRE: f32 = 3.0;
 const BY_A_WEAK_FIRE: f32 = 2.0;
@@ -201,14 +203,15 @@ pub fn come(
     }
     let hurry = run.draws_visitors();
     // Test the peak before it fades. Even one frame of decay loses a capped peak.
-    if run.sound_matters() && run.visitors.sound >= SOUND_LIMIT {
+    if run.sound_matters() && run.visitors.sound >= run.sound_limit() {
         run.visitors.sound = 0.0;
         run.call_visitors();
         say.write(Say::new("The works heard that."));
     } else {
         run.visitors.sound = (run.visitors.sound - SOUND_SETTLES * time.delta_secs()).max(0.0);
     }
-    run.visitors.clock += time.delta_secs() * hurry + NOISE * noise as f32;
+    let passes = time.delta_secs() * hurry + NOISE * noise as f32;
+    run.visitors.clock += passes;
     let first_call = match is_dead_on_the_line {
         true => ON_THE_LINE,
         false => run.first_call(),
@@ -216,15 +219,31 @@ pub fn come(
     let since = run.visitors.clock - first_call;
     let (next, after) = run.visitors.next();
     if since < after {
+        let hears = after - RADIO_HEARS;
+        let is_now = next == Near::Inside && since >= hears && since - passes < hears;
+        let is_radio = |it: &&Belonging| it.kind == Kind::Radio && it.is_built();
+        if is_now && let Some(radio) = run.belongings.iter().find(is_radio) {
+            say.write(Say::new("The radio crackles. More of them are close."));
+            cues.write(Cue::RadioSpeaks.at(radio.tile()));
+        }
         return;
     }
     run.visitors.near = next;
     let door = OUTSIDE_THE_DOOR;
     // Nobody walks up to a train that has not quite left its stop, they only come to the windows.
-    let mut hidden = match is_dead_on_the_line {
+    let approaches = match is_dead_on_the_line {
         true => Vec::new(),
-        false => hidden_places(&ground, players.iter().map(|at| at.tile)),
+        false => ways_to_the_door(&ground),
     };
+    let mut hidden = approaches
+        .iter()
+        .map(|cell| cell.as_vec2() + 0.5)
+        .filter(|tile| {
+            players
+                .iter()
+                .all(|at| is_out_of_the_picture(*tile, at.tile, PICTURE))
+        })
+        .collect();
     match next {
         Near::Nowhere => {}
         Near::Calling => {
@@ -284,11 +303,12 @@ pub fn come(
                     .count();
             let mut callers: Vec<_> = strangers
                 .iter_mut()
-                .filter(|(other, ..)| {
+                .filter(|(other, at, _)| {
                     !other.aboard
-                        && !other.is_boss()
                         && other.can_be_called()
-                        && !is_dead_on_the_line
+                        // The closest room can be locked. Its residents
+                        // can't take a place in a wave at the train.
+                        && approaches.contains(&at.tile.floor().as_ivec2())
                 })
                 .collect();
             callers.sort_by(|(_, a, one), (_, b, other)| {
@@ -334,8 +354,8 @@ pub fn come(
     }
 }
 
-/// Where they can come from: with a way to the door, and out of the picture of everybody.
-fn hidden_places(ground: &Ground, players: impl Iterator<Item = Vec2> + Clone) -> Vec<Vec2> {
+/// New visitors and residents answering the call both need a route to the train.
+fn ways_to_the_door(ground: &Ground) -> Vec<IVec2> {
     let Some(stop) = ground.stop.filter(|_| ground.deck.is_none()) else {
         return Vec::new();
     };
@@ -345,14 +365,6 @@ fn hidden_places(ground: &Ground, players: impl Iterator<Item = Vec2> + Clone) -
     within_reach(door, |cell| {
         area.contains(cell) && ground.is_open(cell, false)
     })
-    .into_iter()
-    .map(|cell| cell.as_vec2() + 0.5)
-    .filter(|tile| {
-        players
-            .clone()
-            .all(|player| is_out_of_the_picture(*tile, player, PICTURE))
-    })
-    .collect()
 }
 
 fn take_one(run: &mut Run, places: &mut Vec<Vec2>) -> Option<Vec2> {

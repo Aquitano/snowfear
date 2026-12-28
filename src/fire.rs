@@ -316,6 +316,9 @@ impl Run {
     pub fn stoke(&mut self, loot: Loot, fuel: f32) {
         self.fire.fuel = (self.fire.fuel + fuel).min(self.most_fuel());
         self.tally.coal_burnt += u32::from(loot == Loot::Coal);
+        if loot == Loot::Coal {
+            self.sift_clinker();
+        }
     }
 
     fn is_switched_on(&self, car: usize) -> bool {

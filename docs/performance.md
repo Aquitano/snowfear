@@ -9,6 +9,7 @@ Before v0.4.0 the picture sometimes stopped for a moment, when somebody built so
     cargo test --profile measure --features measure late_frames -- --ignored --nocapture
 
 - `costs_of` counts processor time and not the clock, takes the smallest number of several plays for each frame, and hands everything that is drawn to a graphics card that does nothing. `SPLIT=1` says which systems the time goes to.
+- `SCENES=reactor,lux` plays the extraction through the first vent, then the cinema projection under the streetlights. Both use the solo tour to land next to the controls. The measurements begin after the stop has loaded.
 - `late_frames` counts the clock, with `LOAD=8` threads beside it that never rest. They stand for the other program.
 - `pictures_of` saves the same moments of each scene, for a comparison pixel by pixel. It needs `CARD=1`.
 
@@ -94,3 +95,17 @@ Two things look or behave differently. A crate that is half broken stays half br
 - `src/steady.rs`: its effect on Windows and macOS is not measured. If something is wrong there, take `SteadyPlugin` and `one_thread_for_frames` out of `src/main.rs`, and everything else stays.
 - `arrange_belongings` in `src/room.rs`: what decides how a thing in the train looks has to be in `Fit`. If somebody adds something and forgets that, the thing keeps its old look until it changes in another way.
 - The map of heights in `src/relief.rs` is the largest change. A test compares it with one that is drawn anew.
+
+## Watch a sequence at game speed
+
+To check the trip on foot, run `cargo test --locked walking_the_first_district -- --ignored --nocapture`. The walker follows the road to the switch and gold case, defends itself and walks home without dashing. It starts with the normal supplies and uses a flare for warmth if needed. The short check includes an extra run on the ice with seed 12. Set `STARTS=10` to try all six regions with seeds 7 through 16. The output shows arrival times and remaining warmth at each turn.
+
+The ignored `record_tour` test saves 1280 × 720 pictures through the game renderer on Linux. It needs a Vulkan adapter or software driver. It steps the game at its usual 60 Hz and takes a picture every three steps, even if the host is slow. Capture adds work, so use the frame measurements above to assess speed.
+
+```sh
+mkdir -p target/frames
+CARD=1 PICTURES=target/frames SCENES=core cargo test --locked --profile measure --features measure record_tour -- --ignored --nocapture
+ffmpeg -framerate 20 -i target/frames/core-%03d.ppm -pix_fmt yuv420p -crf 15 target/frames/core.mp4
+```
+
+Choose one or more names separated by commas in `SCENES`. The six railway scenes are `pour`, `herd`, `wind`, `neon`, `sub` and `arc`. Other choices are `mill`, `saw`, `skater`, `drill`, `core` and `home` (the victory screen). Use `marks` to check the taller results panel with test rewards. Use `guides` to wake all six pathfinders, let them wait, then follow on foot with the ordinary movement keys. The `helmet` scene uses the first-person camera to follow the crane from the gantry into the fight. It starts with both pumps primed and records 200 frames. Use `STRIDE=10` to save just two pictures per second in a separate folder. A full capture of the core takes roughly 420 MiB. The `album` scene uses a temporary collection to show each page with all stamps visible. `streets` captures the approach on foot to all 21 buildings near the platforms. `workshop` shows the map guide, build menu and the machines installed in the first two cars. `plant` uses the tour keys to visit and operate the gate, turbine and pumps. `departure` takes stills in the opening of a normal journey. `roads` follows the route from the train into the first district of each land. `freight` shows each of the 21 offices. `cases` opens each district’s drawer and takes a picture on both sides of the catch releasing. `salvage` visits all 21 pieces of striped equipment at night and takes a picture before and after the crowbar strike. `passing` checks the other train in the opening. `ambush` checks its approach in a chase, then clears the attackers for two jumps beside the lever. `boarding` walks across the second step in both directions. `coaches` checks all four carriage doors in a snowstorm, at night under power and in the afternoon. `shelters` shows one of each kind of workshop, first frozen and again after you light it with a flare. `parcel` follows one dispatch from Pitchwood. `duel` keeps the controls and gauges visible through extraction and a full fight against the Custodian. It primes both pumps, switches off protection, puts down the case and plays the fight with the same keys as the headless test. Allow 1.3 GB for its 470 frames.
