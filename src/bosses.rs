@@ -5,6 +5,7 @@
 //! Every blow is announced by an `Omen` on the ground, so whoever watches can always get out of it.
 
 mod breakwater;
+mod change;
 mod crevasse;
 mod custodian;
 mod flooded;
@@ -184,6 +185,7 @@ pub fn fight() -> ScheduleConfigs<ScheduleSystem> {
         skyline::fight,
         crevasse::fight,
         vault::fight(),
+        change::orbit,
     )
         .chain()
 }

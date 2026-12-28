@@ -307,7 +307,7 @@ impl Breed {
                 chest: 14.0,
             },
             Breed::Stargazer => Traits {
-                health: 440.0,
+                health: 640.0,
                 speed: 2.40,
                 winds: 0.80,
                 reach: 0.0,

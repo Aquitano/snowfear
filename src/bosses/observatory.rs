@@ -1,18 +1,22 @@
-//! The big one of the observatory, with an instrument where its head was. It marks where stars will fall:
-//! first where people are, then where they are going. They do not come through a roof, but its beam comes
-//! through a door. A gust spoils its aim and opens its guard. When little is left of it, it calls down a
-//! whole pattern with one gap, and the gap moves.
+//! The big one of the observatory, with an instrument where its head was. It rises off the ground, goes round
+//! people and marks where stars will fall: first where they are, then where they are going. Its rays go
+//! round like the hand of a clock. Neither comes through a roof, but a ray comes through a door.
+//!
+//! A star does not ask whom it hits. Whoever keeps close to it gets it struck by its own. A gust spoils its
+//! aim as well and opens its guard. From half its health on it calls down a whole pattern with one gap that
+//! moves, and somebody comes with the wind.
 
 use bevy::prelude::*;
 
 use super::{
     Bout, Omen, Reach,
+    change::{call, draw, surround},
     foundry::{WHILE_OPEN, free_way, target, targets},
     omen,
 };
 use crate::{
     art::{Art, creatures::Act},
-    effects::{Effects, Particle, Say, flash, speck},
+    effects::{Effects, Particle, Say, flash, speck, spray},
     ground::Ground,
     iso::{Layer, Nudge, Pos},
     player::Player,
@@ -24,21 +28,30 @@ use crate::{
 // The steps of its moves.
 const ROAMS: u8 = 0;
 const CALLS: u8 = 1;
-const AIMS: u8 = 2;
-const SHINES: u8 = 3;
+const SHINES: u8 = 2;
+const TURNS: u8 = 3;
 const WEAVES: u8 = 4;
 const OPEN: u8 = 5;
+const BURSTS: u8 = 6;
+const DARTS: u8 = 7;
 
-const SPEED: f32 = 2.4;
-/// It wants to be this far away, in tiles.
-const KEEPS: std::ops::Range<f32> = 4.2..6.6;
-const RESTS: f32 = 1.3;
-/// Seconds that it stands open after a move, after the pattern, and when a gust hits it.
-const LOWERS: f32 = 2.0;
-const SPENT: f32 = 2.8;
-const BLOWN: f32 = 2.6;
+/// Tiles per second, before and after it has changed.
+const SPEED: [f32; 2] = [2.9, 3.5];
+/// It wants to be this far away, in tiles, and goes round by so many radians, more if there is no room.
+const KEEPS: f32 = 4.6;
+const AHEAD: [f32; 5] = [0.7, 1.1, 1.6, 2.2, 2.9];
+const RESTS: [f32; 2] = [0.9, 0.6];
+/// How high it floats while it calls something down, in pixels.
+const FLOATS: f32 = 7.0;
+/// After so many moves it has to lower its arms.
+const TIRES_AFTER: u32 = 4;
+/// Seconds that it stands open then, after the pattern, and when a gust or a star hits it.
+const LOWERS: f32 = 1.6;
+const SPENT: f32 = 2.0;
+const BLOWN: f32 = 2.0;
+const STRUCK: f32 = 2.0;
 /// The share of its health from which on it knows the pattern.
-pub(super) const DESPERATE: f32 = 0.4;
+pub(super) const DESPERATE: f32 = 0.5;
 
 /// Seconds of warning, tiles and damage.
 const STAR: (f32, f32, f32) = (1.0, 1.3, 16.0);
@@ -51,8 +64,16 @@ const FASTEST: f32 = 4.5;
 /// Where the wind takes its stars.
 const BLOWS: Vec2 = Vec2::new(2.6, 1.6);
 const BEAM: (f32, f32, f32) = (1.0, 14.0, 20.0);
-const BEAM_AGAIN: f32 = 0.8;
 const BEAM_WIDE: f32 = 0.42;
+/// How many rays it aims, before and after, and seconds between two of them.
+const RAYS: [u8; 2] = [2, 3];
+const RAYS_EVERY: f32 = 0.7;
+/// The hand of the clock: so many rays, seconds between them and the angle from one to the next.
+const HAND: (u8, f32, f32) = (5, 0.36, 0.34);
+/// Whoever comes this close is thrown back, and it is somewhere else.
+const TOO_CLOSE: f32 = 2.7;
+const BURST: (f32, f32, f32) = (0.8, 2.6, 16.0);
+const DART: (f32, f32) = (0.32, 11.0);
 
 /// The pattern: so many circles around one in the middle, in this many waves.
 const AROUND: usize = 8;
@@ -65,15 +86,28 @@ const WAVE_DAMAGE: f32 = 14.0;
 
 const STARLIGHT: Vec3 = Vec3::new(0.55, 0.75, 1.0);
 
+/// A ray that has been announced.
+struct Ray {
+    from: Pos,
+    along: Vec2,
+    left: f32,
+}
+
 /// What it knows of the sky and of the people under it.
 #[derive(Component, Default)]
 pub struct Sky {
     was: [Vec2; SEATS],
     /// Tiles per second of everybody.
     drift: [Vec2; SEATS],
-    /// Stars or waves of this move so far.
+    /// Stars, rays or waves of this move so far.
     fallen: u8,
     is_blown: bool,
+    last: u8,
+    /// Goes the other way round.
+    is_left: bool,
+    /// Where stars are about to come down, and in how many seconds.
+    stars: Vec<(Vec2, f32)>,
+    rays: Vec<Ray>,
 }
 
 impl Sky {
@@ -105,6 +139,7 @@ fn drop_star(
     art: &Art,
     ground: &Ground,
     at: Vec2,
+    stars: &mut Vec<(Vec2, f32)>,
     (left, far, damage): (f32, f32, f32),
 ) {
     let near = far.ceil() as i32;
@@ -126,6 +161,7 @@ fn drop_star(
         push: 4.0,
     };
     omen(commands, art, at, blow);
+    stars.push((at, left));
     // One sees it come down, with a tail.
     const FALLS: f32 = 260.0;
     for tail in 0..4 {
@@ -149,6 +185,37 @@ fn drop_star(
     }
 }
 
+/// Round somebody at its distance, and through a hut to whoever is behind it. Says whether it gets on.
+fn go_round(
+    boss: &mut Stranger,
+    pos: &mut Pos,
+    ground: &Ground,
+    is_left: &mut bool,
+    at: Vec2,
+    (speed, dt): (f32, f32),
+) -> bool {
+    let from = (pos.tile - at).normalize_or(Vec2::X);
+    let side = if *is_left { -1.0 } else { 1.0 };
+    // The next place round them where it can float, and from which it sees them if there is one.
+    let is_free = |place: &Vec2| {
+        let mut cells = Ground::body_cells(*place).into_iter();
+        cells.all(|cell| ground.is_open(cell, false) && !ground.indoors.contains(&cell))
+    };
+    let places = AHEAD.map(|turn| at + Vec2::from_angle(turn * side).rotate(from) * KEEPS);
+    let mut free = places.into_iter().filter(is_free);
+    let goal = free.clone().find(|place| ground.is_clear(*place, at));
+    let Some(goal) = goal.or_else(|| free.next()) else {
+        *is_left = !*is_left;
+        return false;
+    };
+    let gone = boss.go_to(ground, pos, goal, speed, dt);
+    if gone < speed * dt * 0.3 {
+        *is_left = !*is_left;
+    }
+    boss.facing = (at - pos.tile).normalize_or(Vec2::Y);
+    gone > 0.0
+}
+
 pub(super) fn fight(
     mut commands: Commands,
     time: Res<Time>,
@@ -168,6 +235,10 @@ pub(super) fn fight(
     if dt == 0.0 || !run.is_docked() {
         return;
     }
+    let drifters = bosses
+        .iter()
+        .filter(|(_, it, ..)| it.breed == Breed::Drifter && it.health() > 0.0)
+        .count();
     for (entity, mut boss, mut pos, mut bout, sky) in &mut bosses {
         if boss.breed != Breed::Stargazer || boss.health() <= 0.0 {
             continue;
@@ -176,14 +247,24 @@ pub(super) fn fight(
             commands.entity(entity).insert(Sky::default());
             continue;
         };
+        let sky = &mut *sky;
         let people = targets(&mut run, players.iter());
         sky.watch(&people, dt);
+        let prey = target(&people, pos.tile, bout.count);
         if bout.phase == 0 && boss.health_share() < DESPERATE {
             bout.phase = 1;
             effects.jolt(8.0);
             cues.write(Cue::Roars.at(pos.tile));
             say.write(Say::new("The sky falls. Find the gap."));
+            surround(
+                &mut commands,
+                &art,
+                (entity, *pos),
+                STARLIGHT,
+                (8, 1.1, 34.0),
+            );
         }
+        let phase = usize::from(bout.phase);
         let is_in = |at: Vec2| ground.indoors.contains(&at.floor().as_ivec2());
         let is_blown = run.observatory_gust && !is_in(pos.tile);
         let is_open = bout.step == OPEN || is_blown;
@@ -193,128 +274,180 @@ pub(super) fn fight(
         if is_blown && !std::mem::replace(&mut sky.is_blown, is_blown) {
             // Whatever it was about to do is off.
             next = Some((OPEN, BLOWN));
+            if let Some(prey) = prey.filter(|_| bout.phase > 0 && drifters < 2) {
+                let who = (Breed::Drifter, prey);
+                call(&mut commands, &art, &ground, &mut run, who);
+            }
         }
         sky.is_blown = is_blown;
+        let mut is_struck = false;
+        sky.stars.retain_mut(|(at, left)| {
+            *left -= dt;
+            is_struck |= *left <= 0.0 && at.distance(pos.tile) < STAR.1 + 0.2;
+            *left > 0.0
+        });
+        if is_struck && bout.step != OPEN {
+            next = Some((OPEN, STRUCK));
+            let light = Color::srgb(1.6, 2.2, 3.0);
+            spray(&mut commands, &art, *pos, Layer::NearSide, light, 40);
+            effects.jolt(6.0);
+            cues.write(Cue::HitsIron.at(pos.tile));
+        }
+        sky.rays.retain_mut(|ray| {
+            ray.left -= dt;
+            if ray.left <= 0.0 {
+                draw_beam(&mut commands, &art, ray.from, ray.along);
+                cues.write(Cue::PowerDies.at(ray.from.tile));
+            }
+            ray.left > 0.0
+        });
+        let floats = match bout.step {
+            OPEN => 0.0,
+            ROAMS if phase == 0 => 0.0,
+            _ => FLOATS,
+        };
+        pos.height += (floats - pos.height).clamp(-40.0 * dt, 14.0 * dt);
         let is_due = bout.clock <= 0.0;
+        let tires = bout.count.is_multiple_of(TIRES_AFTER);
+        let rests = match bout.step {
+            WEAVES => (OPEN, SPENT),
+            _ if tires => (OPEN, LOWERS),
+            _ => (ROAMS, RESTS[phase]),
+        };
+        let is_everybody_in = people.iter().all(|(_, at)| is_in(*at));
+        if !matches!(bout.step, OPEN | BURSTS | DARTS) && next.is_none() {
+            let Some(at) = prey else {
+                boss.perform_as(Act::Idle, 0.1);
+                (bout.step, bout.clock) = (ROAMS, RESTS[phase]);
+                continue;
+            };
+            let speed = SPEED[phase] * if bout.step == ROAMS { 1.0 } else { 0.75 };
+            let left = &mut sky.is_left;
+            let is_on = go_round(&mut boss, &mut pos, &ground, left, at, (speed, dt));
+            let act = match bout.step {
+                ROAMS if is_on && phase == 0 => Act::Walk,
+                ROAMS => Act::Idle,
+                _ => Act::Wind,
+            };
+            boss.perform_as(act, 0.1);
+        }
+        let prey = prey.unwrap_or(pos.tile);
+        let is_clear = ground.is_clear(pos.tile, prey);
         match bout.step {
             _ if next.is_some() => {}
-            ROAMS => {
-                let Some(at) = target(&people, pos.tile, bout.count) else {
-                    boss.perform_as(Act::Idle, 0.1);
+            ROAMS if is_due => {
+                let is_near = |(_, at): &(usize, Vec2)| at.distance(pos.tile) < TOO_CLOSE;
+                let moves = [
+                    (CALLS, !is_everybody_in),
+                    (SHINES, is_clear && !is_blown),
+                    (TURNS, is_clear),
+                    (WEAVES, bout.phase > 0 && !is_everybody_in),
+                ];
+                let kind = match people.iter().any(is_near) && sky.last != BURSTS {
+                    true => Some(BURSTS),
+                    false => draw(&mut run, &moves, sky.last),
+                };
+                let Some(kind) = kind else {
                     continue;
                 };
-                let is_clear = ground.is_clear(pos.tile, at);
-                let away = at - pos.tile;
-                let far = away.length();
-                let way = if !is_clear || far > KEEPS.end {
-                    let goal = ground.waypoint(pos.tile, at, false, None);
-                    goal.map_or(Vec2::ZERO, |goal| goal - pos.tile)
-                } else if far < KEEPS.start {
-                    -away
-                } else {
-                    away.perp()
-                        * if bout.count.is_multiple_of(2) {
-                            0.6
-                        } else {
-                            -0.6
-                        }
-                };
-                let step = way.normalize_or_zero() * SPEED * dt;
-                // It goes in after nobody, but through a hut to somebody behind it.
-                let is_shut_out = is_in(at) && is_in(pos.tile + step * 12.0);
-                let walks = !is_shut_out && step != Vec2::ZERO;
-                if walks {
-                    boss.slip(&ground, &mut pos, step);
-                }
-                boss.facing = if is_clear { away } else { way }.normalize_or(Vec2::Y);
-                boss.perform_as(if walks { Act::Walk } else { Act::Idle }, 0.1);
-                if !is_due {
-                    continue;
-                }
-                let is_everybody_in = people.iter().all(|(_, at)| is_in(*at));
-                let may_shine = is_clear && !is_blown;
-                let kind = bout.count % 3;
-                next = if bout.phase > 0 && kind == 2 && !is_everybody_in {
-                    bout.aim = at;
-                    Some((WEAVES, 0.0))
-                } else if (is_in(at) || kind == 1) && may_shine {
-                    bout.aim = aim_beam(&mut commands, &art, &ground, pos.tile, at, BEAM.0);
+                sky.last = kind;
+                sky.fallen = 0;
+                bout.count += 1;
+                bout.aim = prey;
+                next = Some((kind, 0.0));
+                if kind == BURSTS {
+                    let (left, far, damage) = BURST;
+                    let blow = Omen {
+                        reach: Reach::Circle(far),
+                        left,
+                        damage,
+                        push: 9.0,
+                    };
+                    omen(&mut commands, &art, pos.tile, blow);
+                    cues.write(Cue::Roars.at(pos.tile));
+                    next = Some((BURSTS, left));
+                } else if matches!(kind, SHINES | TURNS) {
+                    bout.aim = (prey - pos.tile).normalize_or(Vec2::Y);
                     cues.write(Cue::WheelTurns.at(pos.tile));
-                    Some((AIMS, BEAM.0))
-                } else if !is_everybody_in {
-                    Some((CALLS, 0.0))
-                } else {
-                    None
-                };
-                if next.is_some() {
-                    bout.count += 1;
-                    sky.fallen = 0;
                 }
             }
-            CALLS => {
-                boss.perform_as(Act::Wind, 0.1);
-                if is_due && sky.fallen < STARS[usize::from(bout.phase)] {
-                    let foresees = sky.fallen % 2 == 1;
-                    for &(who, at) in &people {
-                        let ahead = if foresees { sky.drift[who] } else { Vec2::ZERO };
-                        let blown = if is_blown { BLOWS } else { Vec2::ZERO };
-                        let at = ground.slide(at, ahead * FORESEES, false) + blown;
-                        drop_star(&mut commands, &art, &ground, at, STAR);
-                    }
-                    cues.write(Cue::Clicks.at(pos.tile));
-                    sky.fallen += 1;
-                    bout.clock = STARS_EVERY;
-                } else if is_due {
-                    next = Some((OPEN, LOWERS));
+            CALLS if is_due && sky.fallen < STARS[phase] => {
+                let foresees = sky.fallen % 2 == 1;
+                for &(who, at) in &people {
+                    let ahead = if foresees { sky.drift[who] } else { Vec2::ZERO };
+                    let blown = if is_blown { BLOWS } else { Vec2::ZERO };
+                    let at = ground.slide(at, ahead * FORESEES, false) + blown;
+                    drop_star(&mut commands, &art, &ground, at, &mut sky.stars, STAR);
                 }
+                cues.write(Cue::Clicks.at(pos.tile));
+                sky.fallen += 1;
+                bout.clock = STARS_EVERY;
             }
-            AIMS => {
+            SHINES if is_due && sky.fallen < RAYS[phase] => {
+                if is_clear {
+                    let way = prey - pos.tile;
+                    sky.rays
+                        .push(aim_beam(&mut commands, &art, &ground, *pos, way));
+                }
+                sky.fallen += 1;
+                bout.clock = RAYS_EVERY;
+            }
+            TURNS if is_due && sky.fallen < HAND.0 => {
+                // From one side of them to the other.
+                let side = if sky.is_left { -1.0 } else { 1.0 };
+                let turn = (f32::from(sky.fallen) - f32::from(HAND.0 / 2)) * HAND.2 * side;
+                let way = Vec2::from_angle(turn).rotate(bout.aim);
+                sky.rays
+                    .push(aim_beam(&mut commands, &art, &ground, *pos, way));
+                sky.fallen += 1;
+                bout.clock = HAND.1;
+            }
+            WEAVES if is_due && sky.fallen < WAVES => {
+                let left = if sky.fallen == 0 { FIRST_WAVE } else { WAVE };
+                let gap = gap(sky.fallen, bout.count);
+                let star = |far| (left, far, WAVE_DAMAGE);
+                let stars = &mut sky.stars;
+                drop_star(&mut commands, &art, &ground, bout.aim, stars, star(MIDDLE));
+                for index in (0..AROUND).filter(|index| *index != gap) {
+                    let at = bout.aim + place_in_the_pattern(index);
+                    let star = star(STAR.1 - 0.1);
+                    drop_star(&mut commands, &art, &ground, at, stars, star);
+                }
+                cues.write(Cue::Clicks.at(pos.tile));
+                sky.fallen += 1;
+                // Only when these have fallen does one see the next.
+                bout.clock = left;
+            }
+            BURSTS => {
                 boss.perform_as(Act::Wind, 0.1);
                 if is_due {
-                    draw_beam(&mut commands, &art, *pos, bout.aim);
-                    cues.write(Cue::PowerDies.at(pos.tile));
-                    next = Some((SHINES, 0.3));
+                    let away = (pos.tile - prey).normalize_or(Vec2::Y);
+                    let side = away.perp() * if sky.is_left { -0.7 } else { 0.7 };
+                    bout.aim = (away + side).normalize();
+                    cues.write(Cue::Dashes.at(pos.tile));
+                    next = Some((DARTS, DART.0));
                 }
             }
-            SHINES => {
-                boss.perform_as(Act::Attack, 0.1);
-                let at = target(&people, pos.tile, bout.count);
-                let at = at.filter(|at| ground.is_clear(pos.tile, *at));
-                if !is_due {
-                } else if let Some(at) = at.filter(|_| bout.phase > 0 && sky.fallen == 0) {
-                    // Once more, at somebody else if there is one.
-                    sky.fallen = 1;
-                    boss.facing = (at - pos.tile).normalize_or(Vec2::Y);
-                    bout.aim = aim_beam(&mut commands, &art, &ground, pos.tile, at, BEAM_AGAIN);
-                    next = Some((AIMS, BEAM_AGAIN));
-                } else {
-                    next = Some((OPEN, LOWERS));
-                }
-            }
-            WEAVES => {
-                boss.perform_as(Act::Wind, 0.1);
-                if is_due && sky.fallen < WAVES {
-                    let left = if sky.fallen == 0 { FIRST_WAVE } else { WAVE };
-                    let gap = gap(sky.fallen, bout.count);
-                    let star = |far| (left, far, WAVE_DAMAGE);
-                    drop_star(&mut commands, &art, &ground, bout.aim, star(MIDDLE));
-                    for index in (0..AROUND).filter(|index| *index != gap) {
-                        let at = bout.aim + place_in_the_pattern(index);
-                        drop_star(&mut commands, &art, &ground, at, star(STAR.1 - 0.1));
-                    }
-                    cues.write(Cue::Clicks.at(pos.tile));
-                    sky.fallen += 1;
-                    // Only when these have fallen does one see the next.
-                    bout.clock = left;
-                } else if is_due {
-                    next = Some((OPEN, SPENT));
-                }
-            }
-            _ => {
+            DARTS => {
+                boss.perform_as(Act::Rush, 0.1);
+                boss.slip(&ground, &mut pos, bout.aim * DART.1 * dt);
+                let trail = (
+                    speck(&art, Color::srgb(1.4, 2.0, 2.8), 4.0),
+                    lasts(0.4),
+                    Pos::at(pos.tile, 24.0),
+                );
+                commands.spawn((trail, Layer::NearSide, Nudge(-0.2)));
                 if is_due {
-                    next = Some((ROAMS, RESTS));
+                    next = Some(rests);
                 }
             }
+            _ if is_due && bout.step != ROAMS => {
+                next = Some(match bout.step {
+                    OPEN => (ROAMS, RESTS[phase]),
+                    _ => rests,
+                });
+            }
+            _ => {}
         }
         if let Some((step, clock)) = next {
             if step == OPEN {
@@ -325,17 +458,20 @@ pub(super) fn fight(
     }
 }
 
-/// Announces the beam, up to the next wall. Returns its whole way.
-fn aim_beam(
-    commands: &mut Commands,
-    art: &Art,
-    ground: &Ground,
-    from: Vec2,
-    at: Vec2,
-    left: f32,
-) -> Vec2 {
-    let way = (at - from).normalize_or(Vec2::Y);
-    let along = way * free_way(ground, from, way, BEAM.1);
+fn lasts(left: f32) -> Particle {
+    Particle {
+        drift: Vec2::ZERO,
+        rise: 0.0,
+        gravity: 0.0,
+        left,
+    }
+}
+
+/// Announces a ray, up to the next wall.
+fn aim_beam(commands: &mut Commands, art: &Art, ground: &Ground, from: Pos, way: Vec2) -> Ray {
+    let (left, far, _) = BEAM;
+    let way = way.normalize_or(Vec2::Y);
+    let along = way * free_way(ground, from.tile, way, far);
     let blow = Omen {
         reach: Reach::Lane {
             along,
@@ -345,8 +481,8 @@ fn aim_beam(
         damage: BEAM.2,
         push: 5.0,
     };
-    omen(commands, art, from, blow);
-    along
+    omen(commands, art, from.tile, blow);
+    Ray { from, along, left }
 }
 
 fn draw_beam(commands: &mut Commands, art: &Art, from: Pos, along: Vec2) {
@@ -356,12 +492,7 @@ fn draw_beam(commands: &mut Commands, art: &Art, from: Pos, along: Vec2) {
         let share = index as f32 / count as f32;
         commands.spawn((
             speck(art, Color::srgb(2.2, 2.8, 3.4), 4.0),
-            Particle {
-                drift: Vec2::ZERO,
-                rise: 0.0,
-                gravity: 0.0,
-                left: 0.22 + share * 0.06,
-            },
+            lasts(0.22 + share * 0.06),
             // It comes from its eye down to the height of a chest.
             Pos::at(
                 from.tile + along * share,
