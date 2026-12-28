@@ -360,3 +360,31 @@ fn the_intake_can_be_the_first_thing_you_visit() {
     assert!(!shut(&mut game, Door::Escape));
     assert!(shut(&mut game, Door::Gallery));
 }
+
+#[test]
+fn either_mouse_button_sets_down_the_core_and_the_next_click_can_fire() {
+    let mut game = Game::begin(KeyCode::Digit4);
+    game.get_to(Stop::Station, 6.);
+    for _ in 0..4 {
+        game.tap(KeyCode::Digit4);
+    }
+    game.hold(KeyCode::KeyE, 2.7);
+    assert!(game.run().carries_the_core());
+    let loaded = game.run().me.gun().unwrap().loaded;
+    for button in [MouseButton::Right, MouseButton::Left] {
+        game.wait(0.2);
+        game.press(button, 0.22);
+        assert!(!game.run().carries_the_core(), "{button:?} leaves the case");
+        assert_eq!(game.run().me.gun().unwrap().loaded, loaded);
+        if button == MouseButton::Right {
+            let at = game.part(Works::Case);
+            game.work(at, 0.12);
+            assert!(
+                game.run().carries_the_core(),
+                "an ally or the same player can pick it back up"
+            );
+        }
+    }
+    game.press(MouseButton::Left, 0.08);
+    assert_eq!(game.run().me.gun().unwrap().loaded, loaded - 1);
+}

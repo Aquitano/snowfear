@@ -301,9 +301,13 @@ impl Controls {
         self.mouse.clicked && !self.mouse.on_a_key
     }
 
-    /// Takes the button away from everything until it goes down again.
+    /// Consume the current press until release. A player with both hands
+    /// on the core spends several buttons every step, even between clicks.
+    /// An idle button must still report the start of its next press.
     pub fn spend(&mut self, button: Button) {
-        self.spent.0 |= 1 << button as usize;
+        if self.presses[button as usize].held {
+            self.spent.0 |= 1 << button as usize;
+        }
     }
 
     pub fn next(&self, deeds: Deeds) -> Self {
@@ -359,6 +363,26 @@ mod tests {
             pressed.only_walk();
             assert!(!pressed.is_anything_new());
         }
+    }
+
+    #[test]
+    fn spending_an_idle_button_does_not_eat_the_next_click() {
+        let mut controls = Controls::default();
+        let mut mouse = ButtonInput::default();
+        mouse.press(MouseButton::Left);
+        let click = Deeds {
+            input: Input::of(&default(), &mouse),
+            ..default()
+        };
+        controls.spend(Button::Fire);
+        let mut pressed = controls.next(click);
+        assert!(pressed.of(Button::Fire).just);
+        pressed.spend(Button::Fire);
+        assert!(!pressed.of(Button::Fire).held);
+        let held = pressed.next(click);
+        assert!(!held.of(Button::Fire).held);
+        let released = held.next(Deeds::default());
+        assert!(released.next(click).of(Button::Fire).just);
     }
 
     #[test]
