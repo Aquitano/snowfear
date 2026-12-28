@@ -8,7 +8,7 @@ use crate::{
         models::FLOOR,
     },
     blood::bleed,
-    body::{Stance, legs_under, spawn_above},
+    body::{Stance, legs_under, spawn_above, spawn_worn},
     cold::Exposure,
     controls::{Button, Controls},
     effects::{Effects, STRUCK, Say, flash},
@@ -21,7 +21,6 @@ use crate::{
     menu::Menu,
     mouse::Aim,
     natives::Harm,
-    party::Party,
     rival::leap_from,
     run::{Ending, Run, Toll},
     sound::{By, Cue, by},
@@ -171,6 +170,7 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
         ))
         .id();
     spawn_above(commands, art, player);
+    spawn_worn(commands, art, player);
 }
 
 /// Aboard, the player's own light only shows where the lamps are out.
@@ -542,7 +542,6 @@ impl Player {
 pub fn pose_player(
     time: Res<Time>,
     run: Res<Run>,
-    party: Res<Party>,
     ground: Res<Ground>,
     player: Single<(
         &Player,
@@ -584,11 +583,6 @@ pub fn pose_player(
         color.with_alpha(0.7)
     } else {
         color
-    };
-    // What they wear changes nothing but this.
-    let color = match party.wear(player.who) {
-        Some(wear) => wear.over(color),
-        None => color,
     };
     let held = run.me.gun();
     let load = run.me.bag.len() as f32 / run.bag_size() as f32;

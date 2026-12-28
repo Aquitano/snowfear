@@ -9,9 +9,11 @@ use crate::{
         Art, Look,
         creatures::Guise,
         figures::{Figures, Half, Legs, Pose, Tool},
+        wears::{Closet, Hangs, Held},
     },
     iso::{Layer, Nudge, Pos, project},
-    player::direction_index,
+    party::Party,
+    player::{Player, direction_index},
     wardrobe::Skin,
 };
 
@@ -74,25 +76,56 @@ pub fn legs_under(facing: u8, way: u8, tiles: f32) -> (u8, Legs) {
     (turned, Legs::after(tiles, is_backwards))
 }
 
-/// What is drawn over the legs of somebody.
+/// What is drawn with the legs of somebody, over them or behind them.
 #[derive(Component)]
 pub struct Above {
     pub of: Entity,
-    is_tool: bool,
+    part: Part,
 }
 
-pub fn spawn_above(commands: &mut Commands, art: &Art, of: Entity) {
-    for (is_tool, nudge) in [(false, 0.3), (true, 0.5)] {
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Part {
+    Body,
+    Tool,
+    /// Something they have earned. Which one only the picture knows.
+    Worn(Hangs),
+}
+
+impl Part {
+    /// Where it lies between the others. From behind, whatever somebody holds before them is under their cape.
+    fn nudge(self, facing: u8) -> Nudge {
+        Nudge(match self {
+            Part::Worn(Hangs::Behind) => -0.2,
+            Part::Body => 0.3,
+            Part::Worn(Hangs::Over) if (4..=6).contains(&facing) => 0.6,
+            Part::Worn(Hangs::Over) => 0.4,
+            Part::Tool => 0.5,
+        })
+    }
+}
+
+fn spawn_parts(commands: &mut Commands, art: &Art, of: Entity, parts: &[Part]) {
+    for &part in parts {
         commands.spawn((
             crate::InRun,
-            Above { of, is_tool },
+            Above { of, part },
             Pos::default(),
             Layer::Train,
-            Nudge(nudge),
+            part.nudge(1),
             Visibility::Hidden,
             art.sprite(Look::Dot),
         ));
     }
+}
+
+pub fn spawn_above(commands: &mut Commands, art: &Art, of: Entity) {
+    spawn_parts(commands, art, of, &[Part::Body, Part::Tool]);
+}
+
+/// Everybody has these on every computer, whatever they wear, so that all worlds have the same things in them.
+pub fn spawn_worn(commands: &mut Commands, art: &Art, of: Entity) {
+    let parts = [Hangs::Behind, Hangs::Over].map(Part::Worn);
+    spawn_parts(commands, art, of, &parts);
 }
 
 /// Moves a place by pixels of the screen, x to the right and y up.
@@ -130,6 +163,7 @@ pub fn dress(
         &Above,
         &mut Pos,
         &mut Layer,
+        &mut Nudge,
         &mut Sprite,
         &mut Anchor,
         &mut Visibility,
@@ -138,12 +172,25 @@ pub fn dress(
     for (stance, _, _, mut sprite, mut anchor) in &mut people {
         art.repaint(stance.look(), stance.color, &mut sprite, &mut anchor);
     }
-    for (entity, part, mut pos, mut layer, mut sprite, mut anchor, mut visibility) in &mut above {
-        let Ok((stance, at, on, ..)) = people.get(part.of) else {
+    for (entity, above, mut pos, mut layer, mut nudge, mut sprite, mut anchor, mut visibility) in
+        &mut above
+    {
+        let Ok((stance, at, on, ..)) = people.get(above.of) else {
             commands.entity(entity).despawn();
             continue;
         };
-        let look = |pose: Pose| match (part.is_tool, stance.tool) {
+        if let Part::Worn(_) = above.part {
+            // It only goes along here. `drape` says what it looks like.
+            let between = above.part.nudge(stance.facing);
+            if nudge.0 != between.0 {
+                *nudge = between;
+            }
+            *pos = *at;
+            layer.set_if_neq(*on);
+            continue;
+        }
+        let is_tool = above.part == Part::Tool;
+        let look = |pose: Pose| match (is_tool, stance.tool) {
             _ if stance.is_dead => None,
             (false, _) => Some(stance.figure(Half::Body(pose), stance.facing)),
             (true, tool) => tool.map(|tool| Look::Carried {
@@ -174,15 +221,62 @@ pub fn dress(
             };
         }
         // All parts stand on the same place, so that they are put on the same pixel.
-        let shift = if part.is_tool {
-            stance.shift
-        } else {
-            Vec2::ZERO
-        };
+        let shift = if is_tool { stance.shift } else { Vec2::ZERO };
         let moves = figures.moves(stance.legs, stance.way) + shift.round();
         anchor.set_if_neq(Anchor(stands_at.0 - moves / art.size(look)));
         *pos = *at;
         layer.set_if_neq(*on);
+    }
+}
+
+/// Puts on the players what they have earned. It runs beside the steps and changes nothing but these pictures,
+/// because every computer hears of it at another moment.
+pub fn drape(
+    party: Res<Party>,
+    figures: Res<Figures>,
+    mut closet: ResMut<Closet>,
+    mut images: ResMut<Assets<Image>>,
+    players: Query<(&Player, &Stance, &Visibility), Without<Above>>,
+    mut worn: Query<(&Above, &mut Sprite, &mut Anchor, &mut Visibility)>,
+) {
+    for (above, mut sprite, mut anchor, mut visibility) in &mut worn {
+        let Part::Worn(hangs) = above.part else {
+            continue;
+        };
+        let wearer = players.get(above.of).ok();
+        let wearer = wearer.filter(|(.., is_seen)| **is_seen != Visibility::Hidden);
+        let picture = wearer.and_then(|(player, stance, _)| {
+            let held = Held {
+                pose: stance.pose,
+                legs: stance.legs,
+                is_dead: stance.is_dead,
+                direction: if stance.is_dead {
+                    stance.way
+                } else {
+                    stance.facing
+                },
+            };
+            let seen = (stance.skin, party.wear(player.who)?, hangs, held);
+            Some((stance, closet.picture(seen, &mut images)?.shown()))
+        });
+        let Some((stance, (wanted, stands_at))) = picture else {
+            visibility.set_if_neq(Visibility::Hidden);
+            continue;
+        };
+        visibility.set_if_neq(Visibility::Inherited);
+        let size = images.get(&wanted.image).map_or(Vec2::ONE, Image::size_f32);
+        if sprite.image != wanted.image || sprite.color != stance.color {
+            *sprite = Sprite {
+                color: stance.color,
+                ..wanted
+            };
+        }
+        // It goes up and down with the upper body.
+        let moves = match stance.is_dead {
+            true => Vec2::ZERO,
+            false => figures.moves(stance.legs, stance.way),
+        };
+        anchor.set_if_neq(Anchor(stands_at.0 - moves / size));
     }
 }
 

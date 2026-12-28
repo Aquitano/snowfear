@@ -159,7 +159,12 @@ fn lay_out_frames(app: &mut App) {
         rules,
         SteadyPlugin,
     ))
+    .init_resource::<art::wears::Closet>()
     .add_systems(PreStartup, hud::load_font)
+    .add_systems(
+        Update,
+        body::drape.after(steps::run_steps).before(outline::show),
+    )
     .add_systems(Startup, hud::spawn_hud)
     .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
     .add_systems(
@@ -189,7 +194,12 @@ fn lay_out_frames(app: &mut App) {
             hud::pages::turn_page,
             hud::pages::fill_pages,
             hud::pages::draw_route,
-            (hud::lists::show_lists, hud::friend::show_places).chain(),
+            (
+                hud::lists::show_lists,
+                hud::friend::show_places,
+                hud::portrait::show_portraits,
+            )
+                .chain(),
             hud::pack::show_pack,
             hud::craft::show_craft,
             (hud::cards::show_cards, hud::cards::move_cards).chain(),

@@ -201,21 +201,26 @@ impl Achievement {
     }
 }
 
-/// Something to wear. Each boss has left one, and it changes nothing but the picture.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+/// Something to wear. Each boss has left one, and it changes nothing but the picture (`src/art/wears.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Wear(pub BossKind);
 
 impl Wear {
+    #[cfg(test)]
+    pub fn all() -> impl Iterator<Item = Self> {
+        BossKind::ALL.into_iter().map(Self)
+    }
+
     pub fn name(self) -> &'static str {
         match self.0 {
-            BossKind::Foundry => "Cinder coat",
-            BossKind::Sawmill => "Resin coat",
-            BossKind::Observatory => "Midnight coat",
-            BossKind::Breakwater => "Harbour coat",
-            BossKind::Flooded => "Drowned coat",
-            BossKind::Skyline => "Neon coat",
-            BossKind::Crevasse => "Glacier coat",
-            BossKind::Vault => "Quarantine coat",
+            BossKind::Foundry => "Cinder cape",
+            BossKind::Sawmill => "Resin poncho",
+            BossKind::Observatory => "Midnight cape",
+            BossKind::Breakwater => "Harbour cape",
+            BossKind::Flooded => "Drowned cape",
+            BossKind::Skyline => "Neon cape",
+            BossKind::Crevasse => "Glacier cape",
+            BossKind::Vault => "Quarantine cape",
         }
     }
 
@@ -233,25 +238,18 @@ impl Wear {
         }
     }
 
-    /// Over the colour that the rules give whoever wears it. None is over 1, or it would look like a hit.
-    pub fn over(self, color: Color) -> Color {
-        let [red, green, blue] = match self.0 {
-            BossKind::Foundry => [1.0, 0.56, 0.4],
-            BossKind::Sawmill => [1.0, 0.82, 0.42],
-            BossKind::Observatory => [0.62, 0.6, 1.0],
-            BossKind::Breakwater => [0.5, 0.8, 1.0],
-            BossKind::Flooded => [0.5, 0.95, 0.72],
-            BossKind::Skyline => [1.0, 0.52, 0.94],
-            BossKind::Crevasse => [0.66, 0.95, 1.0],
-            BossKind::Vault => [0.78, 1.0, 0.36],
-        };
-        let under = color.to_srgba();
-        Color::srgba(
-            under.red * red,
-            under.green * green,
-            under.blue * blue,
-            under.alpha,
-        )
+    /// What it is called in the files of its pictures and in what is kept.
+    pub fn key(self) -> &'static str {
+        match self.0 {
+            BossKind::Foundry => "foundry",
+            BossKind::Sawmill => "sawmill",
+            BossKind::Observatory => "observatory",
+            BossKind::Breakwater => "breakwater",
+            BossKind::Flooded => "flooded",
+            BossKind::Skyline => "skyline",
+            BossKind::Crevasse => "crevasse",
+            BossKind::Vault => "vault",
+        }
     }
 
     /// For the way to another computer. 0 is what they came in.
@@ -267,12 +265,10 @@ impl Wear {
     }
 }
 
-fn key_of(boss: BossKind) -> String {
-    format!("{boss:?}").to_lowercase()
-}
-
 fn boss_of(key: &str) -> Option<BossKind> {
-    BossKind::ALL.into_iter().find(|boss| key_of(*boss) == key)
+    BossKind::ALL
+        .into_iter()
+        .find(|boss| Wear(*boss).key() == key)
 }
 
 /// What the player at this computer has earned in all rounds.
@@ -351,9 +347,12 @@ impl Trophies {
     }
 
     fn write(&self) -> String {
-        let bosses = self.bosses.iter().map(|it| format!("boss {}", key_of(*it)));
+        let bosses = self
+            .bosses
+            .iter()
+            .map(|it| format!("boss {}", Wear(*it).key()));
         let done = self.done.iter().map(|it| format!("done {}", it.facts().0));
-        let worn = self.worn.iter().map(|it| format!("wears {}", key_of(it.0)));
+        let worn = self.worn.iter().map(|it| format!("wears {}", it.key()));
         let lines = [HEAD.to_owned()].into_iter().chain(bosses).chain(done);
         let mut lines: Vec<_> = lines.chain(worn).chain(self.unknown.clone()).collect();
         lines.push(String::new());

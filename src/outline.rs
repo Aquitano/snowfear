@@ -16,7 +16,7 @@ use crate::{
 };
 
 #[derive(Component)]
-struct Line;
+pub struct Line;
 
 pub struct OutlinePlugin;
 
@@ -38,9 +38,9 @@ fn spawn_line(mut commands: Commands) {
 }
 
 /// A picture, and the pixel of the world on which its upper left corner lies, seen from the feet with y down.
-type Part = (AssetId<Image>, IVec2);
+pub type Part = (AssetId<Image>, IVec2);
 
-fn show(
+pub fn show(
     (eyes, screen, party): (Res<Eyes>, Res<State<Screen>>, Res<Party>),
     mut images: ResMut<Assets<Image>>,
     mut drawn: Local<Vec<Part>>,
@@ -102,7 +102,7 @@ fn show(
 }
 
 /// All parts in one picture with an empty edge around it, and where the feet are on that.
-fn put_together(images: &Assets<Image>, parts: &[Part]) -> Option<(Image, Vec2)> {
+pub fn put_together(images: &Assets<Image>, parts: &[Part]) -> Option<(Image, Vec2)> {
     let parts: Option<Vec<_>> = parts
         .iter()
         .map(|(id, corner)| Some((images.get(*id)?, *corner)))

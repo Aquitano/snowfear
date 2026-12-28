@@ -23,6 +23,7 @@ mod station;
 pub mod trim;
 mod tunnel;
 pub mod upgrades;
+pub mod wears;
 mod wilds;
 
 use std::collections::HashMap;
@@ -460,6 +461,22 @@ pub struct Picture {
     paint: Paint,
 }
 
+impl Picture {
+    /// The sprite with its place at the entity.
+    pub fn shown(&self) -> (Sprite, Anchor) {
+        (
+            Sprite {
+                alpha_mode: match self.paint {
+                    Paint::Solid => SOLID,
+                    Paint::Haze => SpriteAlphaMode::Blend,
+                },
+                ..Sprite::from_image(self.image.clone())
+            },
+            iso::anchor_at(self.origin, self.size),
+        )
+    }
+}
+
 #[derive(Clone, Copy, PartialEq)]
 enum Paint {
     /// Its alpha holds heights.
@@ -555,26 +572,13 @@ impl Art {
     }
 
     pub fn sprite(&self, look: Look) -> (Sprite, Anchor) {
-        Self::shown(&self.pictures[&look])
+        self.pictures[&look].shown()
     }
 
     /// The same with so many steps of ice on it.
     pub fn rimed(&self, look: Look, steps: u8) -> (Sprite, Anchor) {
         let picture = self.rimed.get(&(look, steps));
-        Self::shown(picture.unwrap_or(&self.pictures[&look]))
-    }
-
-    fn shown(picture: &Picture) -> (Sprite, Anchor) {
-        (
-            Sprite {
-                alpha_mode: match picture.paint {
-                    Paint::Solid => SOLID,
-                    Paint::Haze => SpriteAlphaMode::Blend,
-                },
-                ..Sprite::from_image(picture.image.clone())
-            },
-            iso::anchor_at(picture.origin, picture.size),
-        )
+        picture.unwrap_or(&self.pictures[&look]).shown()
     }
 
     /// The lower part of a picture, for something that grows from the floor up.

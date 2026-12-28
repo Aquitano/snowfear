@@ -45,12 +45,21 @@ class Person:
     # Whether he can stand as he does in the reference, or needs his arms painted.
     arms_as_painted = True
 
+    # Whoever is not drawn there is painted from every side, also from the corner.
+    is_in_reference = True
+
     # The ramps he is painted with, besides those that everybody has.
     wears: tuple
     build = Build()
     sleeves: Sleeves
     gloves = "dark"
     trousers = "dark"
+    # Where a cape lies on whatever is on his back: how far behind him that reaches at the neck, the
+    # shoulders, the ribs, the waist and the hips, and how high up the neck it begins.
+    back = (13, 16, 16, 15.5, 15.5)
+    neck = 63.0
+    # What he wears on his head: how wide it is where a ring would lie, how high that is, and its top.
+    crown = (11.6, 8.0, 17.0)
 
     def trunk(self, w):
         """What is under the pieces of the reference and shows when they move apart."""
@@ -147,6 +156,8 @@ class Lineman(Person):
     hip= ((18, 53), (34, 53), (34, 71), (18, 71))
 
     wears = ("jacket", "fur", "scarf", "skin", "bag", "brass")
+    back = (18, 21.5, 18.5, 16.5, 16)
+    crown = (12.0, 9.0, 17.5)
     sleeves = Sleeves("jacket", band="band")
 
     def trunk(self, w):
@@ -180,6 +191,8 @@ class Officer(Person):
     upper = ((0, 0), (55, 0), (55, 64), (49, 66), (45, 71), (42, 71), (38, 74), (35, 78), (28, 79), (11, 80), (9, 77), (0, 72))
 
     wears = ("bald", "piping", "gilt")
+    back = (13, 14.5, 15, 14.5, 15.5)
+    crown = (9.4, 10.0, 16.4)
     build = Build(shoulder=16.5, wide=0.95, deep=0.92, leg=0.95)
     sleeves = Sleeves("dark", "plain", thick=0.93)
     cut = Cut(hem=11.5, wide=0.95, deep=0.92, flare=1.16)
@@ -277,6 +290,8 @@ class Trapper(Person):
     upper = ((0, 0), (61, 0), (61, 59), (50, 60), (47, 61), (44, 64), (36, 67), (20, 68), (18, 70), (8, 70), (0, 66))
 
     wears = ("olive", "plaid", "skin")
+    back = (14, 19.5, 19.5, 17, 16.5)
+    crown = (15.0, 7.0, 14.2)
     build = Build(shoulder=17.6, wide=1.04, deep=1.02)
     sleeves = Sleeves("plaid", plaid=True)
 
@@ -425,6 +440,8 @@ class Student(Person):
     arms_as_painted = False
 
     wears = ("navy", "wine", "pale", "gilt")
+    back = (14, 15.5, 13.5, 13, 13.5)
+    crown = (11.4, 7.0, 13.8)
     build = Build(shoulder=14.0, wide=0.80, deep=0.82, leg=0.86, hand=0.82)
     sleeves = Sleeves("navy", "plain", thick=0.82)
     cut = Cut(hem=17.0, wide=0.80, deep=0.82, flare=1.08)
@@ -500,6 +517,8 @@ class Hunter(Person):
     hip = ((23, 50), (35, 50), (35, 65), (23, 65))
 
     wears = ("olive", "fur", "pink", "apron")
+    back = (21, 25.5, 21.5, 19, 19)
+    crown = (10.2, 8.0, 14.4)
     build = Build(shoulder=20.5, wide=1.20, deep=1.15, hand=1.08)
     sleeves = Sleeves("olive", patch="fur", thick=1.10)
     gloves = "apron"
@@ -578,6 +597,7 @@ class Miner(Person):
     hip = ((17, 49), (28, 49), (28, 60), (23, 71), (17, 71))
 
     wears = ("shirt", "helmet", "lens", "skin", "brass")
+    crown = (12.4, 10.5, 17.8)
     build = Build(shoulder=16.8, wide=0.96, deep=0.98)
     sleeves = Sleeves("shirt", "plain", thick=0.94, plaid=True)
     gloves = "shirt"
@@ -637,6 +657,10 @@ class Hiker(Person):
     hip = ((27, 53), (38, 53), (38, 69), (27, 69))
 
     wears = ("teal", "canvas", "bald", "brass")
+    # Over the pack, but under the mat on top of it.
+    back = (24, 29, 32, 32, 30)
+    neck = 60.0
+    crown = (10.4, 8.0, 15.4)
     build = Build(shoulder=17.0, wide=0.98, deep=0.98)
     sleeves = Sleeves("teal", thick=0.97)
     cut = Cut(wide=0.98, deep=0.98)

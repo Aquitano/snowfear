@@ -15,6 +15,7 @@ pub mod lists;
 pub mod pack;
 pub mod pages;
 pub mod pointer;
+pub mod portrait;
 pub mod toil;
 pub mod warmth;
 

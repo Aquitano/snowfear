@@ -20,6 +20,7 @@ use crate::{
         creatures::{Act, Creature, Creatures, Guise},
         figures::{Legs, Pose, TWO_STEPS},
         raster::Shell,
+        wears::cape,
     },
     bodies::Falling,
     body::Stance,
@@ -27,10 +28,12 @@ use crate::{
     effects::{Effects, Met, STRUCK},
     iso::{Layer, Pos},
     own::Own,
+    party::Party,
     player::Player,
     ride::{Late, Ride},
     run::Run,
     strangers::Stranger,
+    trophies::Wear,
     wardrobe::Skin,
 };
 
@@ -38,6 +41,8 @@ use crate::{
 const TILE: f32 = 16.0;
 /// How far a foot gets ahead of the hips, in pixels. Long legs swing less for that than short ones.
 const STRIDE: f32 = 9.4;
+/// The number of what somebody has earned among their parts, behind the last one of the body.
+const WORN: usize = 40;
 
 /// The parts of somebody, ready to be set up.
 type Body = Limbs<Option<Solid>>;
@@ -247,6 +252,8 @@ pub struct Bodies {
     bodies: HashMap<Whose, Baking<Limbs<Shell>, Body>>,
     /// Somebody could not be shown yet in this frame.
     is_missing: bool,
+    /// What somebody has earned, made to fit them.
+    worn: HashMap<(Skin, Wear), Baking<Shell, Solid>>,
     lives: HashMap<Entity, Life>,
     pieces: Vec<Option<Solid>>,
 }
@@ -255,6 +262,7 @@ pub struct Bodies {
 pub struct Crowd<'w, 's> {
     time: Res<'w, Time>,
     own: Res<'w, Own>,
+    party: Res<'w, Party>,
     creatures: Res<'w, Creatures>,
     effects: Res<'w, Effects>,
     met: MessageReader<'w, 's, Met>,
@@ -369,10 +377,12 @@ impl Crowd<'_, '_> {
                 },
                 ..Coat::new(color, Kind::Person)
             };
+            let wear = player.and_then(|player| self.party.wear(player.who));
+            let worn = wear.and_then(|it| bodies.worn(stance.skin, it, &mut self.workshop));
             let Some(body) = bodies.body(whose, &mut self.workshop) else {
                 continue;
             };
-            let held = life.set_up(copies, hands, entity, body, at, coat);
+            let held = life.set_up(copies, hands, entity, body, worn.as_ref(), at, coat);
             if let Some(tool) = stance.tool.filter(|_| !stance.is_dead) {
                 let gun = player.and_then(|player| run.person(player.who)?.gun());
                 let held = (tool, gun, held.with_scale(Vec3::splat(HELD)));
@@ -431,7 +441,7 @@ impl Crowd<'_, '_> {
         }
         coat.heat = life.hit.heat;
         if let Some(body) = self.all.body(Whose::Beast(who), &mut self.workshop) {
-            life.set_up(copies, hands, entity, body, at, coat);
+            life.set_up(copies, hands, entity, body, None, at, coat);
         }
     }
 
@@ -458,7 +468,7 @@ impl Crowd<'_, '_> {
         let life = (self.all).live(entity, &wanted, at, (Vec2::ZERO, 0.0), dt);
         let whose = Whose::Person(skin, guise);
         if let Some(body) = self.all.body(whose, &mut self.workshop) {
-            life.set_up(copies, hands, entity, body, at, coat);
+            life.set_up(copies, hands, entity, body, None, at, coat);
         }
     }
 
@@ -497,6 +507,12 @@ impl Bodies {
         let body = baking.look(|shells| Some(shells.map(|shell| workshop.build(&shell))));
         self.is_missing |= body.is_none();
         body.flatten()
+    }
+
+    fn worn(&mut self, skin: Skin, wear: Wear, workshop: &mut Workshop) -> Option<Solid> {
+        let baking = self.worn.entry((skin, wear));
+        let baking = baking.or_insert_with(|| Baking::begin(move || cape(skin, wear)));
+        baking.look(|shell| workshop.build(&shell))?.cloned()
     }
 
     fn piece(&mut self, frame: u8, workshop: &mut Workshop) -> Option<&Solid> {
@@ -542,13 +558,18 @@ impl Life {
         hands: &mut Hands,
         entity: Entity,
         body: &Body,
+        worn: Option<&Solid>,
         at: Vec3,
         coat: Coat,
     ) -> Transform {
         let bones = &body.bones;
         let parts = body.parts();
         let mut show = |part: usize, place: Transform| {
-            if let Some(solid) = parts[part] {
+            let solid = match part.checked_sub(WORN) {
+                Some(_) => worn,
+                None => parts[part].as_ref(),
+            };
+            if let Some(solid) = solid {
                 copies.show(hands, (entity, part as u8), solid, place, coat);
             }
         };
@@ -593,6 +614,12 @@ impl Life {
         let trunk = stands * place(hip).with_rotation(leans);
         show(2, trunk);
         let [ahead, up] = bones.neck;
+        // Tied at the neck. It hangs down even if they bend, and its hem stays behind when they walk.
+        let lags = (-0.08 - 0.24 * strides) * (1.0 - self.fallen) + lean.clamp(-0.3, 0.3) * 0.5;
+        let hangs =
+            Quat::from_rotation_z(lags) * Quat::from_rotation_x(gait.sin() * 0.07 * strides);
+        let tied = place(Vec3::new(ahead - 0.8, up - 1.6, 0.0)).with_rotation(hangs);
+        show(WORN, trunk * tied);
         // The head looks ahead, whatever the body does.
         let looks = Quat::from_rotation_z(lean * 0.75 - nod)
             * Quat::from_rotation_y(twist * 0.8)

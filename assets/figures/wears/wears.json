@@ -1,0 +1,191 @@
+{
+ "about": "What people wear over their clothes, one sheet for each wear and person, laid over the cells of figures.json and moved with the upper body. The rows are its directions, and for capes from the row 'behind' on three more for what hangs behind the legs. A frame is called like the pose, and like the pose and what the legs do where the cloth swings along.",
+ "behind": 5,
+ "frames": {
+  "capes": [
+   "idle",
+   "breathing",
+   "pistol",
+   "long_gun",
+   "strike_1",
+   "strike_2",
+   "strike_3",
+   "hands_forward",
+   "carrying",
+   "hurt",
+   "carry_walk_1",
+   "carry_walk_2",
+   "carry_walk_3",
+   "carry_walk_4",
+   "carry_walk_5",
+   "carry_walk_6",
+   "carry_walk_7",
+   "carry_walk_8",
+   "pistol_walk_1",
+   "pistol_walk_3",
+   "pistol_walk_5",
+   "pistol_walk_7",
+   "long_gun_walk_1",
+   "long_gun_walk_3",
+   "long_gun_walk_5",
+   "long_gun_walk_7",
+   "idle_dash",
+   "pistol_dash",
+   "long_gun_dash",
+   "dead"
+  ],
+  "hats": [
+   "idle",
+   "breathing",
+   "pistol",
+   "long_gun",
+   "strike_1",
+   "strike_2",
+   "strike_3",
+   "hands_forward",
+   "carrying",
+   "hurt",
+   "carry_walk_1",
+   "carry_walk_2",
+   "carry_walk_3",
+   "carry_walk_4",
+   "carry_walk_5",
+   "carry_walk_6",
+   "carry_walk_7",
+   "carry_walk_8",
+   "dead"
+  ]
+ },
+ "cloths": {
+  "foundry": {
+   "picture": "foundry/cloth.png",
+   "round": 2.75,
+   "flares": 4.0
+  },
+  "sawmill": {
+   "picture": "sawmill/cloth.png",
+   "round": 3.141592653589793,
+   "flares": 2.0
+  },
+  "observatory": {
+   "picture": "observatory/cloth.png",
+   "round": 2.75,
+   "flares": 4.5
+  },
+  "breakwater": {
+   "picture": "breakwater/cloth.png",
+   "round": 2.75,
+   "flares": 4.0
+  },
+  "flooded": {
+   "picture": "flooded/cloth.png",
+   "round": 2.75,
+   "flares": 3.0
+  },
+  "skyline": {
+   "picture": "skyline/cloth.png",
+   "round": 2.6,
+   "flares": 4.5
+  },
+  "crevasse": {
+   "picture": "crevasse/cloth.png",
+   "round": 2.7,
+   "flares": 4.0
+  },
+  "vault": {
+   "picture": "vault/cloth.png",
+   "round": 2.8,
+   "flares": 5.0
+  }
+ },
+ "sheets": {
+  "foundry": {
+   "lineman": "foundry/lineman.png",
+   "officer": "foundry/officer.png",
+   "trapper": "foundry/trapper.png",
+   "welder": "foundry/welder.png",
+   "student": "foundry/student.png",
+   "hunter": "foundry/hunter.png",
+   "miner": "foundry/miner.png",
+   "hiker": "foundry/hiker.png",
+   "drifter": "foundry/drifter.png"
+  },
+  "sawmill": {
+   "lineman": "sawmill/lineman.png",
+   "officer": "sawmill/officer.png",
+   "trapper": "sawmill/trapper.png",
+   "welder": "sawmill/welder.png",
+   "student": "sawmill/student.png",
+   "hunter": "sawmill/hunter.png",
+   "miner": "sawmill/miner.png",
+   "hiker": "sawmill/hiker.png",
+   "drifter": "sawmill/drifter.png"
+  },
+  "observatory": {
+   "lineman": "observatory/lineman.png",
+   "officer": "observatory/officer.png",
+   "trapper": "observatory/trapper.png",
+   "welder": "observatory/welder.png",
+   "student": "observatory/student.png",
+   "hunter": "observatory/hunter.png",
+   "miner": "observatory/miner.png",
+   "hiker": "observatory/hiker.png",
+   "drifter": "observatory/drifter.png"
+  },
+  "breakwater": {
+   "lineman": "breakwater/lineman.png",
+   "officer": "breakwater/officer.png",
+   "trapper": "breakwater/trapper.png",
+   "welder": "breakwater/welder.png",
+   "student": "breakwater/student.png",
+   "hunter": "breakwater/hunter.png",
+   "miner": "breakwater/miner.png",
+   "hiker": "breakwater/hiker.png",
+   "drifter": "breakwater/drifter.png"
+  },
+  "flooded": {
+   "lineman": "flooded/lineman.png",
+   "officer": "flooded/officer.png",
+   "trapper": "flooded/trapper.png",
+   "welder": "flooded/welder.png",
+   "student": "flooded/student.png",
+   "hunter": "flooded/hunter.png",
+   "miner": "flooded/miner.png",
+   "hiker": "flooded/hiker.png",
+   "drifter": "flooded/drifter.png"
+  },
+  "skyline": {
+   "lineman": "skyline/lineman.png",
+   "officer": "skyline/officer.png",
+   "trapper": "skyline/trapper.png",
+   "welder": "skyline/welder.png",
+   "student": "skyline/student.png",
+   "hunter": "skyline/hunter.png",
+   "miner": "skyline/miner.png",
+   "hiker": "skyline/hiker.png",
+   "drifter": "skyline/drifter.png"
+  },
+  "crevasse": {
+   "lineman": "crevasse/lineman.png",
+   "officer": "crevasse/officer.png",
+   "trapper": "crevasse/trapper.png",
+   "welder": "crevasse/welder.png",
+   "student": "crevasse/student.png",
+   "hunter": "crevasse/hunter.png",
+   "miner": "crevasse/miner.png",
+   "hiker": "crevasse/hiker.png",
+   "drifter": "crevasse/drifter.png"
+  },
+  "vault": {
+   "lineman": "vault/lineman.png",
+   "officer": "vault/officer.png",
+   "trapper": "vault/trapper.png",
+   "welder": "vault/welder.png",
+   "student": "vault/student.png",
+   "hunter": "vault/hunter.png",
+   "miner": "vault/miner.png",
+   "hiker": "vault/hiker.png",
+   "drifter": "vault/drifter.png"
+  }
+ }
+}

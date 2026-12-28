@@ -8,6 +8,10 @@ People come from `figures`: one sheet for each of them, pictures of what they ho
 
 A sheet has 19 columns (8 for the legs, 10 for the upper body, 1 lying dead), further ones if the notes give a `carry_walk` for the arms while walking, and 5 rows (down, down-right, right, up-right, up). The game mirrors the other three directions.
 
+## Pictures of what people have earned
+
+`figures/wears` has a sheet for each cape and person, laid over the cells of the people, and `wears.json` with the names of the frames. `figures/paint/wears.py` draws the capes, and `figures/paint/make_wears.py` puts them on everybody and cuts them where an arm or the head is in front. What hangs behind the legs has rows of its own. `cloth.png` is the same cape spread out flat, outside and inside, which the view through one's own eyes hangs on a body. When you draw another person, run `make.py`, then `make_strangers.py double driver`, then `make_wears.py`, each with the name behind it where it takes one.
+
 ## Pictures of things
 
 Everything on the pages, the cards, in the corner and in the quick slots comes from `icons`. `icons/paint.py` paints it: things are 24 by 24 pixels, weapons 48 by 24. They are shown at whole multiples only, so a place for one has to have its size.

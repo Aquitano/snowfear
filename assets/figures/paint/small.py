@@ -24,6 +24,8 @@ TONES = {
     "helmet": (1, 2, 4), "shirt": (1, 3, 4), "teal": (1, 3, 4), "canvas": (1, 3, 4), "rags": (1, 3, 4), "rust": (1, 3),
     "wrap": (1, 3, 4), "rim": (0, 2, 3), "piping": (0, 1), "bald": (1, 3, 4),
     "dead": (0, 1, 3, 5), "gore": (1, 2, 4), "frost": (0, 1, 3), "iron": (1, 2, 4), "scale": (0, 1, 2), "burnt": (0, 1, 2, 3),
+    "oilskin": (1, 2, 4), "diving": (1, 2, 4), "brazen": (0, 2, 3, 4), "slate": (1, 2, 4), "linen": (1, 3, 4), "burgundy": (1, 2, 4),
+    "cinder": (0, 2, 4), "amber": (1, 2, 3, 4), "midnight": (0, 2, 3), "kelp": (0, 2, 3, 4), "night": (0, 2, 3), "hazard": (1, 2, 3),
 }  # fmt: skip
 NAMES = list(RAMP)
 STUFF = np.full(len(PALETTE), -1)
@@ -62,30 +64,47 @@ def fewer_colours(cells, most):
 INNER = np.isin(np.arange(16), (5, 6, 9, 10))
 
 
+def _heaviest(names, weight, others):
+    """For each row the name whose weights add up to the most. If two are alike, `others` decides, and then
+    the smaller name."""
+    best, most, tie = np.full(len(names), -1), np.full(len(names), -np.inf), np.full(len(names), -np.inf)
+    for one in np.unique(names[weight > 0]):
+        mine = names == one
+        total, near = (weight * mine).sum(1), np.where(mine, others, -np.inf).max(1)
+        # Added up one by one, as the sheets have always been: the last digit can decide.
+        for row in np.nonzero(np.abs(total - most) < 1e-9)[0]:
+            total[row], most[row] = (weight[row][names[row] == name].sum() for name in (one, best[row]))
+        wins = (mine & (weight > 0)).any(1) & ((total > most) | (total == most) & (near > tie))
+        best, most, tie = np.where(wins, one, best), np.where(wins, total, most), np.where(wins, near, tie)
+    return best
+
+
 def halve(cells, depth, part):
     """The three layers of a figure at half the size, without the pixels that stick out alone."""
     colours, pieces, depths = _around(cells, -1), _around(part, -1), _around(depth, -1e9)
     shape = colours.shape[:2]
     out, near, which = np.full(shape, -1), np.full(shape, -1e9), np.full(shape, -1)
-    for at in zip(*np.nonzero((colours[..., INNER] >= 0).sum(-1) >= 2)):
-        colour, piece, far = colours[at], pieces[at], depths[at]
-        solid = colour >= 0
-        # A fire is seen from farther away than what it burns in.
-        fire = np.isin(colour, RAMP["ember"])
-        weight = solid * np.where(INNER, 1.0, 0.12) * np.where(fire, 2.6, 1.0)
-        best = max(np.unique(piece[solid & INNER]), key=lambda one: (weight[piece == one].sum(), far[piece == one].max()))
-        own = solid & (piece == best)
-        line = own & np.isin(colour, (BLACK, INK))
-        which[at], near[at] = best, far[own & INNER].mean()
-        if (line & INNER).sum() >= 2 and (own & fire & INNER).sum() < 2 or not (own & ~line).any():
-            out[at] = INK if (colour[line] == INK).sum() * 2 >= line.sum() else BLACK
-            continue
-        own &= ~line
-        stuff = STUFF[colour]
-        most = max(np.unique(stuff[own]), key=lambda one: weight[own & (stuff == one)].sum())
-        share = own * (stuff == most) * np.where(INNER, 1.0, 0.35)
-        ramp = RAMP[NAMES[most]]
-        out[at] = ramp[int(np.clip(np.floor((LEVEL[colour] * share).sum() / share.sum() + 0.5), 0, len(ramp) - 1))]
+    at = np.nonzero((colours[..., INNER] >= 0).sum(-1) >= 2)
+    colour, piece, far = colours[at], pieces[at], depths[at]
+    solid = colour >= 0
+    # A fire is seen from farther away than what it burns in.
+    fire = np.isin(colour, RAMP["ember"])
+    weight = solid * np.where(INNER, 1.0, 0.12) * np.where(fire, 2.6, 1.0)
+    # Only what lies in the middle can win, but then all of it counts.
+    middle = np.where((piece[:, :, None] == np.where(solid & INNER, piece, -9)[:, None, :]).any(2), piece, -9)
+    best = _heaviest(middle, np.where(middle == -9, 0, weight), far)
+    own = solid & (piece == best[:, None])
+    line = own & np.isin(colour, (BLACK, INK))
+    which[at], near[at] = best, np.where(own & INNER, far, 0).sum(1) / (own & INNER).sum(1)
+    is_line = ((line & INNER).sum(1) >= 2) & ((own & fire & INNER).sum(1) < 2) | ~(own & ~line).any(1)
+    lines = np.where((line & (colour == INK)).sum(1) * 2 >= line.sum(1), INK, BLACK)
+    own &= ~line
+    stuff = np.where(own, STUFF[colour], -1)
+    most = _heaviest(stuff, weight * own, np.zeros_like(weight))
+    share = own * (stuff == most[:, None]) * np.where(INNER, 1.0, 0.35)
+    level = np.floor((LEVEL[colour] * share).sum(1) / np.maximum(share.sum(1), 1e-9) + 0.5).astype(int)
+    out[at] = [line if is_it else RAMP[NAMES[one]][min(max(tone, 0), len(RAMP[NAMES[one]]) - 1)]
+               for is_it, line, one, tone in zip(is_line, lines, most, level)]
     lonely = sum(shifted(out >= 0, dx, dy, False).astype(int) for dx, dy in SIDES) < 2
     return np.where(lonely, -1, out), np.where(lonely, -1e9, near), np.where(lonely, -1, which)
 

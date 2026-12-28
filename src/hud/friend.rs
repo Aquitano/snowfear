@@ -7,14 +7,11 @@ use super::{
     enamel::{Plate, arrow},
     lettering, placed,
     pointer::Presses,
+    portrait::Portrait,
     put, row, show,
     warmth::Dial,
 };
 use crate::{
-    art::{
-        Art, Look,
-        figures::{Half, Legs, Pose},
-    },
     intro::Opening,
     iso::Pos,
     menu::Menu,
@@ -240,10 +237,6 @@ pub fn point_to_the_friends(
 #[derive(Component)]
 pub struct Places;
 
-/// A part of the picture of whoever sits there.
-#[derive(Component)]
-pub struct Portrait(usize, Half);
-
 /// The line in their colour under it.
 #[derive(Component)]
 pub struct Stripe(usize);
@@ -259,10 +252,6 @@ pub struct MySkin;
 pub struct OnlyAlone;
 
 const PLACE: Vec2 = Vec2::new(35.0, 54.0);
-/// Where the feet stand in it.
-const FEET: Vec2 = Vec2::new(17.0, 47.0);
-/// Towards whoever looks at the page.
-const LOOKS: u8 = 0;
 
 pub fn spawn_places(room: &mut ChildSpawnerCommands, font: &Font) {
     room.spawn((
@@ -289,10 +278,8 @@ pub fn spawn_places(room: &mut ChildSpawnerCommands, font: &Font) {
                     },
                 ))
                 .with_children(|place| {
-                    for half in [Half::Legs(Legs::Stand), Half::Body(Pose::Idle)] {
-                        let node = placed(Node::default());
-                        place.spawn((Portrait(who, half), ImageNode::default(), node));
-                    }
+                    let node = placed(Node::default());
+                    place.spawn((Portrait::Seat(who), ImageNode::default(), node));
                     place.spawn((
                         Stripe(who),
                         BorderColor::all(color),
@@ -329,16 +316,8 @@ pub fn spawn_places(room: &mut ChildSpawnerCommands, font: &Font) {
 pub fn show_places(
     run: Res<Run>,
     party: Res<Party>,
-    art: Res<Art>,
     mut places: Query<(&mut Node, Has<OnlyAlone>), Or<(With<Places>, With<OnlyAlone>)>>,
-    mut portraits: Query<
-        (&Portrait, &mut ImageNode, &mut Node),
-        (Without<Places>, Without<OnlyAlone>),
-    >,
-    mut stripes: Query<
-        (&Stripe, &mut Node),
-        (Without<Places>, Without<OnlyAlone>, Without<Portrait>),
-    >,
+    mut stripes: Query<(&Stripe, &mut Node), (Without<Places>, Without<OnlyAlone>)>,
     mut count: Query<&mut Text, With<HowMany>>,
     mut mine: Query<(&mut Text, &mut TextColor), (With<MySkin>, Without<HowMany>)>,
 ) {
@@ -366,24 +345,6 @@ pub fn show_places(
         if node.border != border {
             node.border = border;
         }
-    }
-    for (Portrait(who, half), mut image, mut node) in &mut portraits {
-        let look = skins[*who].map(|skin| Look::Figure {
-            skin,
-            guise: None,
-            half: *half,
-            direction: LOOKS,
-        });
-        let look = look.filter(|look| art.has(*look));
-        show(&mut node, look.is_some());
-        let Some(look) = look else { continue };
-        let picture = art.image(look);
-        if image.image == picture {
-            continue;
-        }
-        image.image = picture;
-        let corner = FEET - art.stands_at(look);
-        (node.left, node.top) = (px(corner.x), px(corner.y));
     }
 }
 
