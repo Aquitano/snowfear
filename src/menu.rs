@@ -561,7 +561,7 @@ pub fn offer_lessons(
         // The first coal and all that wakes with it come before any page.
         && (run.trips > 0 || run.fire.turns_wheels())
         // What has just been finished has its moment first.
-        && banner.left <= 0.0
+        && run.taken().all(|who| banner.of(who).is_none())
         // And so has the card that was taken, before the next three.
         && menu.kind != Some(MenuKind::Learn);
     *calm_for = if is_calm {

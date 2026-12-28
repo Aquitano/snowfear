@@ -11,13 +11,13 @@ use crate::{
     },
     blood::leave_stain,
     body::Stance,
-    effects::{Effects, KILLED, Particle, Say, Settles, Vanishes, flash, ring},
+    effects::{Banner, Effects, KILLED, Particle, Say, Settles, Vanishes, flash, ring},
     ground::{Ground, Side},
     haunt::Intruder,
     iso::{Born, Pos, by_turn},
     lamps::{Shade, Soft},
     learn::Perk,
-    loot::{Chance, EarnedBy, drop_loot},
+    loot::{Chance, EarnedBy, drop_loot, say_level},
     player::direction_index,
     rival::OnRival,
     run::{Ending, Journey, Loot, Run, SEATS},
@@ -82,7 +82,7 @@ pub fn begin_to_fall(
     art: &Art,
     creatures: &Creatures,
     run: &mut Run,
-    effects: &mut Effects,
+    (effects, banner): (&mut Effects, &mut Banner),
     cues: &mut MessageWriter<CueAt>,
     (entity, other, shove): (Entity, &Stranger, Vec2),
     at: Pos,
@@ -108,11 +108,13 @@ pub fn begin_to_fall(
         }
         run.for_each(|run| {
             if run.me.fallen.is_none() {
-                run.take_ember();
-                run.take_ember();
+                let can_learn = run.can_learn();
+                if [run.take_ember(), run.take_ember()].contains(&true) {
+                    say_level(run, banner, can_learn);
+                }
             }
         });
-        crate::trophies::honour(run, other);
+        crate::trophies::honour(run, banner, other);
     }
     bleed_out(
         commands,

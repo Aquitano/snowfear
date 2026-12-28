@@ -10,7 +10,7 @@ use crate::{
     art::{Art, models::FLOOR, trim::Trim},
     choices::Choice,
     controls::Deeds,
-    effects::{Effects, Say},
+    effects::{Banner, Effects, Say},
     feed::{Flying, Lands},
     fire::Fire,
     furnish::{Placing, What},
@@ -1983,6 +1983,82 @@ fn a_fallen_friend_beside_the_bench_does_not_get_the_new_flares() {
         assert!(run.person(1).unwrap().fallen.is_some());
         assert_eq!(run.person(0).unwrap().flares, before + 3);
     }
+}
+
+/// After a boss each of them gets a weapon and a level in the same moment.
+#[test]
+fn everybody_reads_of_their_own_weapon_and_then_of_their_level() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut banner = world.resource_mut::<Banner>();
+        *banner = Banner::default();
+        banner.say_learnt(0, "Level 2", "");
+        banner.hand(0, Recipe::Scattergun);
+        banner.hand(1, Recipe::Longarm);
+        banner.say_learnt(1, "Level 3", "");
+    });
+    let reads = |pair: &Group, who: usize| {
+        let banner = pair.computers[who].world().resource::<Banner>();
+        banner.of(who).map(|notice| notice.title.clone())
+    };
+    assert_eq!(reads(&pair, 0).unwrap(), "SCATTERGUN");
+    assert_eq!(reads(&pair, 1).unwrap(), "LONGARM");
+    pair.wait(Banner::PRIZE_LASTS + 0.3);
+    assert_eq!(reads(&pair, 0).unwrap(), "LEVEL 2");
+    assert_eq!(reads(&pair, 1).unwrap(), "LEVEL 3");
+}
+
+#[test]
+fn a_friend_can_fill_a_crewmates_bench_job() {
+    let mut pair = Group::playing();
+    let bench = pair
+        .run(0)
+        .belongings
+        .iter()
+        .find(|thing| thing.kind == Kind::Workbench)
+        .unwrap()
+        .tile();
+    pair.put(0, bench + 2.0 * Vec2::X, FLOOR, true);
+    pair.put(1, bench + Vec2::X, FLOOR, true);
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.wood = 1;
+        run.scrap = 2;
+        run.on_turn_of(0, |run| run.lay_out(Recipe::Flares));
+    });
+    // A short press is still for a piece of their own.
+    pair.work(1, bench, FLOOR, 0.1);
+    assert_eq!(pair.own_page(1), Some(MenuKind::Station(Kind::Workbench)));
+    pair.tap(1, KeyCode::Escape);
+    assert_eq!(pair.own_page(1), None);
+    let before = [0, 1].map(|who| pair.run(0).person(who).unwrap().flares);
+    pair.work(1, bench, FLOOR, 1.3);
+    pair.wait(0.8);
+    for who in 0..2 {
+        let run = pair.run(who);
+        assert_eq!(run.person(0).unwrap().flares, before[0] + 3);
+        assert_eq!(run.person(1).unwrap().flares, before[1]);
+        assert!(run.person(0).unwrap().job(Kind::Workbench).is_none());
+        assert_eq!((run.wood, run.scrap), (0, 0));
+    }
+}
+
+#[test]
+fn the_works_sound_limit_grows_with_the_crew() {
+    let mut run = Run::new(1, Legacy::default());
+    assert_eq!(run.sound_limit(), 8.0);
+    run.seat([Some(Skin::Miner), Some(Skin::Hiker), None, None]);
+    assert_eq!(run.sound_limit(), 12.0);
+    run.seat([
+        Some(Skin::Miner),
+        Some(Skin::Hiker),
+        Some(Skin::Hunter),
+        Some(Skin::Welder),
+    ]);
+    assert_eq!(run.sound_limit(), 20.0);
+    run.journey = Journey::Docked(Stop::Yard);
+    run.make_sound(30.0);
+    assert_eq!(run.visitors.sound, 20.0);
 }
 
 #[test]

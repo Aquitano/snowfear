@@ -1070,11 +1070,16 @@ fn full_fire_can_leave_the_rival_train_behind_after_it_arrives() {
     let mut game = Game::later_on();
     game.meet();
     game.run().fire.notch = Notch::Full;
-    game.wait_until(8.0, |game| game.run().rival.phase.is_none());
+    let mut told = false;
+    game.wait_until(8.0, |game| {
+        let banner = game.0.world().resource::<Banner>();
+        told |= banner.of(0).is_some_and(|it| it.title == "YOU GOT AWAY");
+        game.run().rival.phase.is_none()
+    });
     assert_eq!(game.run().ending, None);
     assert_eq!(game.run().rival.meetings, 1);
     assert!(game.0.world().resource::<Ground>().deck.is_none());
-    assert_eq!(game.0.world().resource::<Banner>().title, "YOU GOT AWAY");
+    assert!(told);
 }
 
 #[test]
@@ -1413,7 +1418,8 @@ fn nobody_gets_away_from_what_they_have_not_noticed() {
             run.fire.fuel = 100.0;
             run.fire.pressure = 0.0;
             let is_gone = run.rival.gap.is_none();
-            told |= game.0.world().resource::<Banner>().title == "YOU GOT AWAY";
+            let banner = game.0.world().resource::<Banner>();
+            told |= banner.of(0).is_some_and(|it| it.title == "YOU GOT AWAY");
             is_gone
         });
         assert_eq!(told, is_told, "{gap}");

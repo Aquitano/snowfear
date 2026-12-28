@@ -199,7 +199,11 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
     };
     let name = match socket {
         Socket::Thing(id) => run.belonging(id).map(|thing| thing.kind.make().name.into()),
-        Socket::Job(_, recipe) => Some(recipe.name().to_lowercase()),
+        Socket::Job(who, recipe) => Some(if who == run.turn() {
+            recipe.name().to_lowercase()
+        } else {
+            format!("{}'s {}", run.name(who), recipe.name().to_lowercase())
+        }),
         Socket::Radiator => Some("radiator".into()),
         Socket::Upgrade(upgrade, level) => Some(upgrade.name(level).into()),
     };
@@ -355,6 +359,9 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
         },
     };
     let mut prompts: Vec<Prompt> = first.into_iter().collect();
+    if target.mouth.is_some_and(|mouth| mouth.is_a_crewmates(run)) {
+        prompts.push(Prompt::press(key, "Make something of your own"));
+    }
     if let Some(crossing) = target.crossing {
         let label = match (crossing, player.aboard) {
             (Crossing::Leap(_), true) => "Jump over",
@@ -438,10 +445,11 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
         Action::Radiator(car) if car == run.cars_open => Socket::Radiator,
         Action::Upgrade(upgrade) => run.next_level(upgrade)?,
         Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => return None,
-        // Without a piece to put in, the key opens the page to choose something else. It also does so
-        // where only somebody else is making something: nobody throws into the work of others.
+        // Without a piece to put in, the key opens the page to choose something else. If this player
+        // has not begun a piece here, they can help the first crewmate's piece in seat order.
         Action::Bench => {
-            let socket = Socket::Job(run.turn(), run.job(item?.kind)?.recipe);
+            let (who, job) = run.job_at(item?.kind)?;
+            let socket = Socket::Job(who, job.recipe);
             next_piece(run, Mouth::Socket(socket), default()).ok()?;
             socket
         }

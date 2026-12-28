@@ -106,8 +106,7 @@ pub fn wake_up(
         walkable_near(&run, bed).as_vec2() + 0.5,
         Side::Train.floor(),
     );
-    banner.show("You open your eyes", line);
-    banner.is_only_for(player.who);
+    banner.tell(player.who, "You open your eyes", line);
     cues.write(by(Cue::CopyRises));
     spray(
         &mut commands,
