@@ -24,7 +24,7 @@ const PIECES: usize = (GORGE / DECK) as usize;
 const GIVES_WAY_AT: [f32; PIECES] = [7.0, 7.1, 6.9, 6.3, 5.3, 4.0, 2.7, 1.6];
 /// Seconds between two of them, however fast the train is. More than three flashes in a second can bring on
 /// a seizure.
-const CALM: f32 = 0.34;
+const CALM: f32 = 0.4;
 /// Seconds after which one hears it, for each tile between.
 const HEARD_AFTER: f32 = 0.03;
 /// So many tiles before that one looks back at it, and so many seconds after the last piece.
@@ -33,6 +33,8 @@ const LOOKS_AFTER: f32 = 2.6;
 /// With a low fire the train is slow and the last piece takes this long. Below this speed it never comes.
 const LOOKS_AT_MOST: f32 = 10.0;
 const STANDS: f32 = 1.0;
+/// Whoever rests gets up this many tiles before it.
+const WAKES: f32 = 30.0;
 /// Seconds for which a piece only sags, and until it is at the bottom.
 const SAGS: f32 = 0.16;
 const FALLS: f32 = 1.45;
@@ -82,6 +84,11 @@ impl Bridge {
 
     pub fn far_end(&self) -> f32 {
         self.y - GORGE
+    }
+
+    /// From a little before it until all of it is down.
+    pub fn keeps_awake(&self) -> bool {
+        self.y > -WAKES && self.falls[PIECES - 1] < LOOKS_AFTER
     }
 
     /// Whether the gorge lies at this place along the line, or close to it.
@@ -162,7 +169,7 @@ pub fn cross(
     if dt == 0.0 {
         return;
     }
-    let (odometer, moved, speed) = (motion.odometer, motion.moved, motion.speed);
+    let (odometer, speed) = (motion.odometer, motion.speed);
     let Some(bridge) = &mut motion.bridge else {
         return;
     };
@@ -199,7 +206,7 @@ pub fn cross(
         outlook.set_if_neq(Outlook(is_seen.then_some(middle)));
     }
     let bridge = *bridge;
-    if moved > 0.0 && bridge.y > 0.0 && bridge.far_end() < car_start(CARS) {
+    if bridge.y > before.y.max(0.0) && bridge.far_end() < car_start(CARS) {
         blow_up(&mut commands, &art, &bridge, odometer);
     }
 

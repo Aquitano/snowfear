@@ -1087,7 +1087,9 @@ fn haze<'a>(
     // and more while it gets thinner.
     let size = size / ACROSS * 1.25;
     let place = Transform::from_translation(at).with_scale(size.xyx());
-    let color = LinearRgba::rgb(0.55 * tint.red, 0.64 * tint.green, 0.7 * tint.blue);
+    // Dark smoke is still smoke and not a black ball.
+    let [red, green, blue] = tint.to_f32_array_no_alpha().map(|it| it.max(0.25));
+    let color = LinearRgba::rgb(0.55 * red, 0.64 * green, 0.7 * blue);
     let color = color.with_alpha((alpha * 1.5).min(1.0));
     (&shapes.ball, place, Coat::new(color, Kind::Haze))
 }

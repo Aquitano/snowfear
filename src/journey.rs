@@ -303,7 +303,7 @@ pub fn why_no_rest(run: &Run, motion: &Motion, player: &Player) -> Option<&'stat
         _ if run.is_draughty => "Shut the window first",
         _ if run.throat.is_some() => "Not in this tunnel",
         _ if run.drill == crate::pit::Drill::IceAhead => "Ice ahead",
-        _ if motion.bridge.is_some() => BRIDGE_IS_THERE,
+        _ if motion.bridge.is_some_and(|it| it.keeps_awake()) => BRIDGE_IS_THERE,
         Some(left) if lasts >= left.min(RESTS_UNTIL) => return None,
         _ => FIRE_IS_LOW,
     })

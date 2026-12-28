@@ -2884,8 +2884,11 @@ fn the_bridge_to_the_plant_wakes_whoever_rests() {
     game.wait(1.0);
     game.click(table);
     assert!(game.run().is_resting);
-    let is_there = |game: &mut Game| game.0.world().resource::<Motion>().bridge.is_some();
-    game.wait_until(5.0, is_there);
+    let is_there = |game: &mut Game| {
+        let bridge = game.0.world().resource::<Motion>().bridge;
+        bridge.is_some_and(|it| it.keeps_awake())
+    };
+    game.wait_until(8.0, is_there);
     game.wait(0.1);
     assert!(!game.run().is_resting, "awake");
     game.click(table);
