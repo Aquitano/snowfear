@@ -1625,7 +1625,8 @@ pub fn offer_prompts(
     let target = &own.target;
     // Whoever has been left behind stands where somebody else is, and cannot do anything there.
     let is_gone = run.is_gone(own.player.who);
-    let looking = (run.is_docked() && keys.pressed(KeyCode::KeyG)) || crate::tryout::watching_boss(&run);
+    let looking =
+        (run.is_docked() && keys.pressed(KeyCode::KeyG)) || crate::tryout::watching_boss(&run);
     let prompts = if looking || menu.is_open() || is_gone || *screen.get() != Screen::Playing {
         Vec::new()
     } else if let Some(placing) = own.player.placing {
