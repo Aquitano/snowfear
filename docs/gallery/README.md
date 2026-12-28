@@ -1,6 +1,11 @@
 # Out along the line
 
-These frames come from the game at 1280 × 720. The guide to [districts, tools and controls](../expeditions.md) explains how to reach each place. The last two pictures show the ending.
+These frames come from the game at 1280 × 720. The guide to [districts, tools and controls](../expeditions.md) explains how to reach each place. The last section shows the extraction and the fight in the reactor hall.
+
+| On the furnace river | Under the aurora |
+| --- | --- |
+| ![A loaded crane at sunset above glowing furnaces.](lands.png) | ![A traveller with a torch below a huge skeleton on the ice.](route-ice.png) |
+| **Works** · Press **Begin** and choose a starting land. Watch the furnace spill its light across the water. | **Ice desert** · Each land has a different starting load. This one has more fuel, with very little scrap. |
 
 | On the railway | Beyond the platform |
 | --- | --- |
@@ -44,6 +49,15 @@ These frames come from the game at 1280 × 720. The guide to [districts, tools a
 
 The longer you hold **E**, the closer the carriage gets. Let go to send it back.
 
+| Under the vessel | Looking up at the hoist |
+| --- | --- |
+| ![Three glowing fuel rods between red and blue coolant pipes.](eye-chamber.png) | ![The Custodian with its legs tucked up under the carriage.](eye-hoist.png) |
+| Press **V** at the fuel cradle and look up. | Reach out with **E** and look towards the red light on your right. |
+
+![A folded crane crosses the gallery and the moving lights catch on steel and water.](loader.png)
+
 ![Under red emergency lights the Custodian has unfolded and the rods have dropped.](alarm.png)
 
 Drop the case to free your hands. Wait out the marked attack and fire when the vents turn blue.
+
+![From ground level the crane has its arms spread wide and its upper vents are spitting blue sparks.](eye-vent.png)
