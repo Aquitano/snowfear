@@ -17,6 +17,7 @@ pub mod pack;
 pub mod pages;
 pub mod plant;
 pub mod pointer;
+pub mod return_trip;
 pub mod toil;
 pub mod warmth;
 
@@ -632,10 +633,10 @@ pub fn spawn_hud(
     hits::spawn_strokes(&mut commands, &mut images);
     friend::spawn_friend(&mut commands, font, &mut images);
     down::spawn_down(&mut commands, font);
-    spawn_last_page(&mut commands, font);
+    spawn_last_page(&mut commands, font, &mut images);
 }
 
-fn spawn_last_page(commands: &mut Commands, font: &Font) {
+fn spawn_last_page(commands: &mut Commands, font: &Font, images: &mut Assets<Image>) {
     commands
         .spawn((
             Panel::Over,
@@ -643,7 +644,9 @@ fn spawn_last_page(commands: &mut Commands, font: &Font) {
             BackgroundColor(Color::srgba(0.02, 0.02, 0.04, 0.78)),
         ))
         .with_children(|over| {
+            return_trip::vista(over, images);
             over.spawn((
+                return_trip::Ticket,
                 Plate::Page.node(),
                 Node {
                     max_width: px(310),
@@ -1576,7 +1579,9 @@ fn last_words(ending: Ending, run: &Run) -> String {
         Ending::LeftBehind => {
             "The train gets smaller. Then you only hear it.\nBehind you somebody shuts a door."
         }
-        Ending::TookTheCore => "The guardian falls under the lamps. You carry the reactor home.",
+        Ending::TookTheCore => {
+            "As you bring the core home, the windows light up\none house at a time."
+        }
         Ending::Retired => {
             "You pull the brake and hang up your coat.\nThe next crew takes the night shift."
         }
@@ -1604,8 +1609,17 @@ fn last_words(ending: Ending, run: &Run) -> String {
         }
         _ => story.into(),
     };
-    let next = "The next one will find you behind them.";
     let tally = &run.tally;
+    if ending == Ending::TookTheCore {
+        return format!(
+            "{story}\nStops {}   Branches {}   Kills {}   Coal burnt {}",
+            run.trips,
+            run.bosses_beaten.len(),
+            tally.kills,
+            tally.coal_burnt
+        );
+    }
+    let next = "The next one will find you behind them.";
     format!(
         "{story}\n{next}\n\nStops {}   Kills {}   Cars cut {}\nCoal burnt {}   Level {}   Best {}",
         run.trips,

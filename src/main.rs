@@ -196,6 +196,7 @@ fn lay_out_frames(app: &mut App) {
                 hud::plant::update,
                 hud::chart::update,
                 hud::chart::equipment,
+                hud::return_trip::show,
             ),
             hud::jump,
             (hud::offer_prompts, hud::toil::show_toil).chain(),
@@ -232,7 +233,7 @@ fn lay_out_frames(app: &mut App) {
             )
                 .after(view::aim_camera)
                 .before(UiSystems::Layout),
-            hud::enamel::paint_plates
+            (hud::enamel::paint_plates, hud::return_trip::draw)
                 .after(UiSystems::Layout)
                 .before(AssetEventSystems),
         ),

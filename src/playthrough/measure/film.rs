@@ -123,6 +123,85 @@ fn workshop(game: &mut Game) {
     game.frame();
 }
 
+/// Exercise both sizes of ticket. `marks` is a test tally in a fresh
+/// profile. The test binary never reads or writes real legacy files.
+fn homecoming(game: &mut Game, name: &str, stride: usize) {
+    if name == "marks" {
+        tap(game, KeyCode::KeyE);
+        if game.open_page() == Some(MenuKind::Lands) {
+            tap(game, KeyCode::Enter);
+        }
+        game.wait_until(15., |game| game.is_in_control());
+        let mut run = game.run();
+        run.trips = 7;
+        run.tally.ember_level = 9;
+        run.tally.coal_burnt = 46;
+        run.tally.kills = 38;
+        run.tally.learned = crate::learn::Perk::ALL[..4].to_vec();
+    } else {
+        tap(game, KeyCode::Digit4);
+        game.get_to(Stop::Station, 6.);
+        advance(game, 6);
+    }
+    game.run().ending = Some(Ending::TookTheCore);
+    game.wait_until(5., |game| game.screen() == Screen::Over);
+    let reward = game.0.world().resource::<crate::Party>().reward;
+    assert_eq!(reward.is_some(), name == "marks");
+    let frames = if name == "marks" { 32 } else { 195 };
+    for i in 0..frames {
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("{name}-{i:03}"));
+        }
+        game.frame();
+    }
+    tap(game, KeyCode::Escape);
+    game.wait_until(3., |game| game.screen() == Screen::Title);
+}
+
+fn plant(game: &mut Game) {
+    use KeyCode::*;
+    let picture = |game: &mut Game, name: &str| {
+        advance(game, 16);
+        take_picture(&mut game.0, format!("plant-{name}"));
+        game.frame();
+    };
+    tap(game, Digit4);
+    game.get_to(Stop::Station, 6.);
+    tap(game, KeyO);
+    picture(game, "platform");
+    let wheel = game.part(Works::Wheel);
+    game.put(wheel + Vec2::Y * 1.25, 0., false);
+    picture(game, "wheel");
+    let gate = game.part(Works::Door(Door::Gate));
+    game.put(gate + Vec2::Y * 2.7, 0., false);
+    picture(game, "gate");
+    tap(game, Digit4);
+    picture(game, "inside");
+    let engine = game.part(Works::Engine);
+    game.put(engine + Vec2::Y * 1.5, 0., false);
+    game.run().me.bag.extend([Loot::Coal; 4]);
+    picture(game, "cold");
+    game.aim(engine);
+    game.keys().press(KeyE);
+    picture(game, "firing");
+    advance(game, 23);
+    game.keys().release(KeyE);
+    picture(game, "power");
+    for i in 0..2 {
+        let pump = game.part(Works::Pump(i));
+        game.put(pump + Vec2::Y * 1.5, 0., false);
+        picture(game, &format!("before-{i}"));
+        game.aim(pump);
+        game.keys().press(KeyE);
+        advance(game, 23);
+        game.keys().release(KeyE);
+        picture(game, &format!("running-{i}"));
+    }
+    assert_eq!(game.run().station.cooling(), 2);
+    tap(game, Digit4);
+    picture(game, "hall");
+}
+
 fn shoot(name: &str, stride: usize) {
     use KeyCode::*;
     let mut game = Game::whole();
@@ -131,9 +210,14 @@ fn shoot(name: &str, stride: usize) {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             50,
         )));
-    if matches!(name, "album" | "streets" | "workshop") {
+    if matches!(
+        name,
+        "album" | "streets" | "workshop" | "home" | "marks" | "plant"
+    ) {
         match name {
             "album" => book(&mut game),
+            "home" | "marks" => homecoming(&mut game, name, stride),
+            "plant" => plant(&mut game),
             "workshop" => workshop(&mut game),
             _ => streets(&mut game),
         }

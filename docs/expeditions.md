@@ -93,7 +93,7 @@ All eight pressure doors span three tiles. Walk or dash toward an unused unlocke
 
 Blue leads to the fuel cradle. Green leads to the two coolant pumps. Taking either detour opens a shortcut back to the platform. Each running pump reduces exposure and gives you more time to shoot the Custodian while it vents.
 
-Hold **E** at the cradle to extract the core. Watch the loader slide down the rail and lower the Custodian to the landing. The gallery lights change, the control rods come down and the refuelling crane wakes. Get out of the marked rail lanes, step through the expanding waves and leave the marked impact sites. Fire when the vents open. Destroying the Custodian wins the round.
+Hold **E** at the cradle to extract the core. Watch the loader slide down the rail and lower the Custodian to the landing. The gallery lights change, the control rods come down and the refuelling crane wakes. Get out of the marked rail lanes, step through the expanding waves and leave the marked impact sites. Fire when the vents open. Destroying the Custodian wins the round. On the way home, watch the lights come on across the valley. You can play again or return to the title before the train arrives.
 
 ## Looking around in a test build
 
