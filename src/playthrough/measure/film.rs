@@ -236,6 +236,84 @@ fn guides(game: &mut Game, stride: usize) {
     }
 }
 
+/// Keep the aperture, projection and position of the traveller fixed when
+/// comparing a dark carriage in a storm with the same one under power.
+fn coaches(game: &mut Game) {
+    use KeyCode::*;
+    tap(game, Digit5);
+    game.get_to(Stop::Halt, 6.);
+    game.win_cars(CARS);
+    tap(game, KeyO);
+    game.clear_the_deck();
+    for (name, lit, hour, storm) in [
+        ("storm", false, 21.8, 1.),
+        ("warm", true, 21.8, 0.),
+        ("day", true, 15.8, 0.),
+    ] {
+        let mut run = game.run();
+        run.heating.fill(true);
+        run.weather = storm;
+        run.fire = if lit {
+            Fire::burning(run.most_fuel())
+        } else {
+            Fire::dead()
+        };
+        run.hour = hour;
+        game.0.world_mut().resource_mut::<Motion>().storm = storm;
+        for car in 0..CARS {
+            let at = Vec2::new(5.7, car_start(car) + 7.);
+            game.run().tries.overview = Some(at);
+            game.put(at, 0., false);
+            advance(game, if car == 0 { 20 } else { 7 });
+            take_picture(&mut game.0, format!("car-{car}-{name}"));
+            game.frame();
+        }
+    }
+    tap(game, KeyO);
+    game.keys().press(KeyG);
+    advance(game, 6);
+    take_picture(&mut game.0, "car-guide".into());
+    game.frame();
+    game.keys().release(KeyG);
+    advance(game, 4);
+}
+
+/// Cross both ways with the walking keys held. Leave the lamps and
+/// furniture in the frame long enough to inspect the cutaway.
+fn boarding(game: &mut Game, stride: usize) {
+    use KeyCode::*;
+    tap(game, Digit5);
+    game.get_to(Stop::Halt, 6.);
+    game.win_cars(CARS);
+    tap(game, KeyO);
+    game.clear_the_deck();
+    let at = Vec2::new(5.85, car_start(1) + 7.5);
+    let mut run = game.run();
+    run.heating.fill(true);
+    run.fire = Fire::burning(run.most_fuel());
+    run.hour = 21.8;
+    run.tries.overview = Some(at);
+    game.put(at, 0., false);
+    advance(game, 20);
+    for frame in 0..96 {
+        let x = game.place().x;
+        if frame % stride == 0 {
+            take_picture(&mut game.0, format!("board-{frame:03}"));
+        }
+        let keys: &[KeyCode] = match frame {
+            10..42 if x > 2.65 => &[KeyA, KeyW],
+            52..84 if x < 5.55 => &[KeyS, KeyD],
+            _ => &[],
+        };
+        game.hold_only(keys);
+        game.frame();
+        if frame == 43 || frame == 85 {
+            assert_eq!(game.player().aboard, frame == 43, "at {:?}", game.place());
+            assert_eq!(game.player().rests, 0.);
+        }
+    }
+}
+
 fn workshop(game: &mut Game) {
     use KeyCode::*;
     tap(game, Digit6);
@@ -584,6 +662,8 @@ fn shoot(name: &str, stride: usize) {
             | "cases"
             | "salvage"
             | "shelters"
+            | "coaches"
+            | "boarding"
             | "helmet"
             | "guides"
             | "freight"
@@ -600,6 +680,8 @@ fn shoot(name: &str, stride: usize) {
             "helmet" => helmet(&mut game, stride),
             "guides" => guides(&mut game, stride),
             "shelters" => workshops(&mut game),
+            "coaches" => coaches(&mut game),
+            "boarding" => boarding(&mut game, stride),
             "home" | "marks" => homecoming(&mut game, name, stride),
             "plant" => plant(&mut game),
             "departure" => departure(&mut game),

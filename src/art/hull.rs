@@ -1,5 +1,9 @@
 //! The train as it looks from outside. x = 69 is the side facing the viewer.
 
+mod coach;
+
+pub(super) use coach::pilot;
+
 use super::{
     RAIL_HEIGHT, TO_RAIL,
     models::{CAR, FLOOR, PUSHED, SILL},
@@ -83,7 +87,7 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
         &[NEAR_CHAMFER, FAR_CHAMFER, TUCK],
         ARMOUR,
     );
-    let model = on_top(near_side(hull, number, lit, false));
+    let model = on_top(near_side(hull, number, lit, false), number, lit);
     on_bogies(stencil(model, &[0, number], 145.0, 52.0), WHEELS)
 }
 
@@ -112,9 +116,9 @@ pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
         model.carved(min, max, &[NEAR_CHAMFER, FAR_CHAMFER, TUCK], ARMOUR)
     });
     if !has_side {
-        return on_bogies(on_top(model), LOW_WHEELS);
+        return on_bogies(on_top(model, number, lit), LOW_WHEELS);
     }
-    let model = on_top(near_side(model, number, lit, true));
+    let model = on_top(near_side(model, number, lit, true), number, lit);
     on_bogies(stencil(model, &[0, number], 145.0, 52.0), LOW_WHEELS)
 }
 
@@ -122,16 +126,12 @@ pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
 /// In the view from the player's eyes the actual room is already there.
 pub fn at_platform(number: u8, lit: bool) -> Model {
     let [start, end] = SILL;
-    let light = if lit {
-        textured(LAMPLIGHT, Texture::Glowing)
-    } else {
-        COLD_LAMP
-    };
-    let floor = if lit { plain(WOOD) } else { plain(SOOT) };
-    let mut model = open_car(number, lit, true)
-        .cuboid([24.0, start - 30.0, FLOOR], [25.0, end, 60.0], plain(COAL))
-        .cuboid([24.0, start - 30.0, FLOOR - 1.0], [64.0, end, FLOOR], floor)
-        .cuboid([NEAR + 5.0, start, 6.5], [NEAR + 10.0, end, 7.5], HAZARD);
+    let light = coach::pilot(number);
+    let mut model = coach::vestibule(open_car(number, lit, true), number, lit).cuboid(
+        [NEAR + 5.0, start, 6.5],
+        [NEAR + 10.0, end, 7.5],
+        HAZARD,
+    );
     for y in [start - 2.5, end + 0.5] {
         model = model
             .cuboid([NEAR + 2.5, y, FLOOR], [NEAR + 3.0, y + 2.0, 50.0], HAZARD)
@@ -163,10 +163,11 @@ fn on_bogies(model: Model, radius: f32) -> Model {
 /// All that is on the side facing the viewer.
 fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
     let glass = if lit {
-        textured(LAMPLIGHT, Texture::Glowing)
+        coach::glass(number)
     } else {
         plain(GLASS).grimy(0.5).snowed(0.35)
     };
+    let stripe = coach::livery(number);
     let [start, end] = SILL;
     // Nothing runs across an open door.
     let (front, back) = (-2.0, CAR + 2.0);
@@ -180,7 +181,7 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
         FRAME.snowed(0.5),
     );
     for &[from, to] in runs {
-        model = model.cuboid([NEAR, from, 27.0], [NEAR + 0.4, to, 32.0], STRIPE);
+        model = model.cuboid([NEAR, from, 27.0], [NEAR + 0.4, to, 32.0], stripe);
     }
     for &[from, to] in runs {
         model = model.cylinder([NEAR, from, 20.5], 1, 1.7, to - from, FRAME);
@@ -234,7 +235,11 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
             plain(BRASS),
         );
     side_door(model, glass, is_open)
-        .cuboid([NEAR, 106.0, 57.0], [NEAR + 5.0, 118.0, 59.5], COLD_LAMP)
+        .cuboid(
+            [NEAR, 106.0, 57.0],
+            [NEAR + 5.0, 118.0, 59.5],
+            coach::pilot(number),
+        )
         .cuboid(
             [NEAR - 2.0, start, 4.0],
             [NEAR + 10.0, end, 7.0],
@@ -290,16 +295,10 @@ fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
 }
 
 /// What is on the roof, and at the back of the last car.
-fn on_top(model: Model) -> Model {
-    model
-        // On the roof.
-        .cuboid([14.0, 14.0, ROOF], [44.0, 48.0, ROOF + 8.0], ROOF_GEAR)
-        .cuboid([44.0, 18.0, ROOF + 1.0], [44.6, 44.0, ROOF + 6.0], LOUVRES)
+fn on_top(model: Model, number: u8, lit: bool) -> Model {
+    coach::roof(model, number, lit)
         .cylinder([49.0, 0.0, ROOF + 1.5], 1, 2.4, CAR - 2.0, ROOF_GEAR)
         .cylinder([6.0, 0.0, ROOF + 1.0], 1, 2.0, CAR - 2.0, ROOF_GEAR)
-        .cylinder([28.0, 70.0, ROOF], 2, 8.0, 5.0, ROOF_GEAR)
-        .cylinder([28.0, 92.0, ROOF], 2, 8.0, 5.0, ROOF_GEAR)
-        .cuboid([16.0, 110.0, ROOF], [40.0, 134.0, ROOF + 5.0], ROOF_GEAR)
         // Seen from behind on the last car.
         .cuboid([18.0, CAR + 2.0, 12.0], [48.0, CAR + 3.5, 58.0], FRAME)
         .cuboid([21.0, CAR + 3.5, 12.0], [45.0, CAR + 4.0, 55.0], ARMOUR)

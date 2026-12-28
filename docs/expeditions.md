@@ -18,6 +18,8 @@ The first time your crew opens a district’s gold case, everyone gets a stamp. 
 
 A small guide comes out of the drawer and walks you home by way of the freight office. Watch for the little engine in the Works, a marten in the woods, a mail plane in the waste, the neon hare in the city, a whale calf on the ice and a survey dragonfly at the Institute. Stop to pick something up and your guide will wait. Hold **G** to see its pink flag and the walk left to go. You can still take a shortcut.
 
+Walk across a lit step to get on or off. You can also use **Space** by a door. The signs above the four doors match the ones on the map. A flame marks the living car, a mint cross the infirmary, two chevrons the armoury and an anvil the foundry. Even with the fire out the steps stay lit. Look up at the windows to see which cars have power.
+
 Press **V** to look through your character’s eyes. If the browser asks for a click, click the game once to look around. Press **V** again for the overhead view. In the woods, the waste, the ice desert or the Institute, look up on a clear winter night for the northern lights.
 
 ### Along the line

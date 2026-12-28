@@ -15,7 +15,7 @@ use crate::{
     run::{Journey, Run},
     station::{Works, floor},
     stops::{self, Land, MAP_CORNER, PLATFORM, Stop, districts},
-    train::{CAR_LENGTH, CARS, TRAIN_WIDTH, car_start, doorstep},
+    train::{CAR_LENGTH, CARS, Compartment, TRAIN_WIDTH, car_start, doorstep},
 };
 
 const SIZE: IVec2 = IVec2::new(248, 124);
@@ -360,6 +360,22 @@ impl Plan {
         }
     }
 
+    fn above_train(&self, car: usize) -> IVec2 {
+        self.project(doorstep(car)) - self.pitch * 4 - IVec2::new(1, 6)
+    }
+
+    fn carriage(&mut self, car: usize) {
+        let centre = self.above_train(car);
+        let (rows, colour) = Compartment::of(car).insignia();
+        for (y, row) in rows.into_iter().enumerate() {
+            for x in 0..7 {
+                let p = centre + IVec2::new(x - 3, y as i32 - 3);
+                let shade = if (64 >> x) & row != 0 { colour } else { PAPER };
+                self.dot(p, shade);
+            }
+        }
+    }
+
     fn mark(&mut self, cell: IVec2, kind: Mark, pulse: bool) {
         let p = self.project(cell);
         for y in -4..=4 {
@@ -420,6 +436,7 @@ impl Plan {
                     );
                 }
             }
+            self.carriage(car);
             self.mark(doorstep(car), Mark::Train, false);
         }
     }
@@ -704,6 +721,13 @@ mod tests {
         for stop in Stop::ALL {
             let plan = Plan::new(stop);
             let area = stops::bounds(stop);
+            for car in 0..CARS {
+                let p = plan.above_train(car);
+                assert!(
+                    (p - 4).min_element() > 0 && (SIZE - p - 5).min_element() > 0,
+                    "{stop:?} car {car} at {p}"
+                );
+            }
             if stops::boss_kind(stop).is_some() {
                 assert_eq!(plan.pitch, IVec2::new(3, 2), "small yard {stop:?}");
             }

@@ -579,9 +579,8 @@ pub fn car_lip(has_rear_door: bool) -> Model {
 
 /// Drop-down treads. The two illuminated ends show the clear width of
 /// the opening even in a blizzard, from either side of the door.
-pub fn boarding_steps() -> Model {
+pub fn boarding_steps(lamp: Material) -> Model {
     let edge = textured(OCHRE, Texture::Flaking(IRON)).grimy(0.55);
-    let lamp = textured(LAMPLIGHT, Texture::Glowing);
     let half = DOOR_HALF * 16.;
     let mut m = Model::new().shadow([12., 0.], [14., half + 2.]);
     for step in 0..3 {

@@ -229,7 +229,7 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         Pos::new(TRAIN_WIDTH, start + DOOR_Y, 0.),
         Layer::Train,
         Nudge(8.),
-        art.sprite(Look::BoardingSteps),
+        art.sprite(Look::BoardingSteps(Compartment::of(car))),
     ));
     commands.spawn((
         crate::InRun,
@@ -237,7 +237,7 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         Pos::new(TRAIN_WIDTH + 0.93, start + DOOR_Y, 0.),
         Visibility::default(),
         Soft,
-        Glow::new(Vec3::new(1., 0.65, 0.26), 75., 1.18)
+        Glow::new(Compartment::of(car).step_light(), 75., 1.18)
             .lifted(18.)
             .halo(25., 0.41, 12.),
     ));
@@ -491,9 +491,10 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
         }
     }
     // The lamp over the door, and a marker lamp under the hull.
-    for (y, radius, power, lift, halo_radius) in [
-        (DOOR_Y, 84.0, 0.7, 58.0, 26.0),
-        (2.65, 40.0, 0.6, 12.0, 12.0),
+    let tint = Compartment::of(car).step_light();
+    for (y, radius, power, lift, halo_radius, colour) in [
+        (DOOR_Y, 84.0, 0.7, 58.0, 26.0, tint),
+        (2.65, 40.0, 0.6, 12.0, 12.0, COLD_LAMP_COLOR),
     ] {
         commands.spawn((
             crate::InRun,
@@ -502,7 +503,7 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
             Layer::Train,
             Visibility::default(),
             Soft,
-            Glow::new(COLD_LAMP_COLOR, radius, power)
+            Glow::new(colour, radius, power)
                 .flickers(0.03)
                 .lifted(lift)
                 .in_train()

@@ -68,6 +68,16 @@ impl Compartment {
         self as usize
     }
 
+    /// Colour of the lights on the sliding door and the folding steps.
+    pub fn step_light(self) -> Vec3 {
+        match self {
+            Self::Living => Vec3::new(1., 0.65, 0.26),
+            Self::Infirmary => Vec3::new(0.18, 0.97, 0.69),
+            Self::Armoury => Vec3::new(1., 0.54, 0.055),
+            Self::Foundry => Vec3::new(1., 0.25, 0.09),
+        }
+    }
+
     pub fn room(self) -> &'static Room {
         &ROOMS[self.car()]
     }

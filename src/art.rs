@@ -103,7 +103,7 @@ pub enum Look {
     CarShell(Compartment),
     CarLip,
     LastCarLip,
-    BoardingSteps,
+    BoardingSteps(Compartment),
     Bulkhead,
     BulkheadWindow,
     /// How far it stands open, 0 to 2.
@@ -719,7 +719,6 @@ fn all_models() -> Vec<(Look, Model)> {
         (Look::Workbench, workbench()),
         (Look::CarLip, car_lip(true)),
         (Look::LastCarLip, car_lip(false)),
-        (Look::BoardingSteps, boarding_steps()),
         (Look::Bulkhead, bulkhead(false)),
         (Look::BulkheadWindow, bulkhead(true)),
         (Look::Shutter(0), shutter(0)),
@@ -843,6 +842,10 @@ fn all_models() -> Vec<(Look, Model)> {
     models.extend(Fitting::ALL.map(|part| (Look::Fitting(part), boiler::fitting(part))));
     for car in Compartment::ALL {
         models.push((Look::CarShell(car), car_shell(car)));
+        models.push((
+            Look::BoardingSteps(car),
+            boarding_steps(hull::pilot(car.car() as u8 + 1)),
+        ));
         for heat in Heat::ALL {
             models.push((Look::CarSwitch(car, heat), cars::car_switch(car, heat)));
         }
