@@ -130,6 +130,8 @@ fn main() {
         ),
     );
     app.add_plugins(engine());
+    #[cfg(not(target_arch = "wasm32"))]
+    app.insert_resource(last_words::when_drawing_fails());
     lay_out_frames(&mut app);
     app.run();
 }
