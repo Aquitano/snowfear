@@ -137,9 +137,10 @@ impl Book {
         let code = card.code()?;
         let key = address(code)?.peer_key();
         ensure!(key != self.key()?.public_key(), "own invite");
-        for friend in &mut self.friends {
+        for friend in &self.friends {
             if address(friend)?.peer_key() == key {
-                *friend = code.into();
+                // The card of an identity never changes. Another one for the same friend is forged.
+                ensure!(friend == code, "two cards for one friend");
                 return Ok(());
             }
         }

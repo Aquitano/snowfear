@@ -32,6 +32,8 @@ use crate::{
 /// Both ports are inside the tunnel. Looking up a train never takes a seat.
 const PORT: u16 = 7;
 const STATUS: u16 = 8;
+/// Held while somebody looks who is there. This identity can only be in one place at a time.
+static BROWSING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Two computers with different rules would soon be in different worlds.
 const BUILD: &str = env!("SNOWFEAR_BUILD");
 const OTHER_VERSION: &str = "One of you has a different version of the game";
@@ -80,12 +82,14 @@ impl Link {
 
     pub fn join_friend(book: Book, index: usize, progress: Progress) -> Self {
         Self::open(move |end| async move {
+            drop(BROWSING.lock().await);
             join(book.friend(index)?, Some(book.key()?), progress, end).await
         })
     }
 
     pub fn host_crew(book: Book, status: Arc<AtomicU8>) -> Self {
         Self::open(move |mut end| async move {
+            drop(BROWSING.lock().await);
             let start = async { Ok(Server::start(book.server()?).await?) };
             let Some(server) = end.unless_hung_up(start).await? else {
                 return Ok(());
@@ -108,8 +112,8 @@ impl Link {
     }
 
     pub fn browse(book: Book) -> Self {
-        Self::open(move |mut end| async move {
-            // Only one registration of this identity at a time, even on the same relay.
+        let mut link = Self::open(move |mut end| async move {
+            let _alone = BROWSING.lock().await;
             // Check the most recently added friend first, in the order shown on screen.
             for index in (0..book.len()).rev() {
                 let check = async {
@@ -127,7 +131,10 @@ impl Link {
                 let _ = end.tell.send(News::Listing(index, label)).await;
             }
             Ok(())
-        })
+        });
+        // There are no last words, so the picture does not wait for the end of it.
+        link.thread = None;
+        link
     }
 
     fn open<F: Future<Output = Result<()>>>(talk: impl FnOnce(End) -> F + Send + 'static) -> Self {
