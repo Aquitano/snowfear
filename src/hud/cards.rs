@@ -23,7 +23,7 @@ use crate::{
     learn,
     menu::{Menu, MenuKind, TIME_TO_LOOK},
     run::Run,
-    sound::{By, Cue, HIGHEST, Pace, by, note},
+    sound::{By, Cue, HIGHEST, Pace, by, work_rate},
 };
 
 /// All three of them.
@@ -96,7 +96,7 @@ pub fn show_cards(
         None if is_open && run.me.cards == hand.cards => None,
         None if is_taken => {
             // The bars that came with the cards have climbed, and here they come home.
-            cues.write(By(Cue::Part(Pace::Last), note(8, HIGHEST)));
+            cues.write(By(Cue::Part(Pace::Last), work_rate(8, HIGHEST)));
             cues.write(by(Cue::Emptied));
             Some((menu.cursor, 0.0))
         }

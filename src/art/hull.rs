@@ -1,8 +1,13 @@
 //! The train as it looks from outside. x = 69 is the side facing the viewer.
 
+mod coach;
+pub(super) mod raiders;
+
+pub(super) use coach::pilot;
+
 use super::{
     RAIL_HEIGHT, TO_RAIL,
-    models::{CAR, FLOOR, PUSHED},
+    models::{CAR, FLOOR, PUSHED, SILL},
     palette::*,
     raster::{Cut, DIGITS, Material, Model, Texture, cut, plain, textured},
 };
@@ -83,7 +88,7 @@ pub fn closed_car(number: u8, lit: bool) -> Model {
         &[NEAR_CHAMFER, FAR_CHAMFER, TUCK],
         ARMOUR,
     );
-    let model = on_top(near_side(hull, number, lit, false));
+    let model = on_top(near_side(hull, number, lit, false), number, lit);
     on_bogies(stencil(model, &[0, number], 145.0, 52.0), WHEELS)
 }
 
@@ -100,10 +105,11 @@ pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
         ([FAR, front, 9.0], [64.0, 0.0, top]),
         ([FAR, CAR, 9.0], [64.0, back, top]),
     ];
+    let [start, end] = SILL;
     let side = [
-        ([64.0, front, 9.0], [NEAR, 98.0, top]),
-        ([64.0, 126.0, 9.0], [NEAR, back, top]),
-        ([64.0, 98.0, 57.0], [NEAR, 126.0, top]),
+        ([64.0, front, 9.0], [NEAR, start - 3.0, top]),
+        ([64.0, end + 3.0, 9.0], [NEAR, back, top]),
+        ([64.0, start - 3.0, 57.0], [NEAR, end + 3.0, top]),
     ];
     let side = side.into_iter().filter(|_| has_side);
     let plates = hull.into_iter().chain(side);
@@ -111,10 +117,28 @@ pub fn open_car(number: u8, lit: bool, has_side: bool) -> Model {
         model.carved(min, max, &[NEAR_CHAMFER, FAR_CHAMFER, TUCK], ARMOUR)
     });
     if !has_side {
-        return on_bogies(on_top(model), LOW_WHEELS);
+        return on_bogies(on_top(model, number, lit), LOW_WHEELS);
     }
-    let model = on_top(near_side(model, number, lit, true));
+    let model = on_top(near_side(model, number, lit, true), number, lit);
     on_bogies(stencil(model, &[0, number], 145.0, 52.0), LOW_WHEELS)
+}
+
+/// Through the open door the cutaway view needs a floor and a shadowed interior.
+/// In the view from the player's eyes the actual room is already there.
+pub fn at_platform(number: u8, lit: bool) -> Model {
+    let [start, end] = SILL;
+    let light = coach::pilot(number);
+    let mut model = coach::vestibule(open_car(number, lit, true), number, lit).cuboid(
+        [NEAR + 5.0, start, 6.5],
+        [NEAR + 10.0, end, 7.5],
+        HAZARD,
+    );
+    for y in [start - 2.5, end + 0.5] {
+        model = model
+            .cuboid([NEAR + 2.5, y, FLOOR], [NEAR + 3.0, y + 2.0, 50.0], HAZARD)
+            .cuboid([NEAR + 2.5, y, 34.0], [NEAR + 3.2, y + 2.0, 48.0], light);
+    }
+    model
 }
 
 /// What is below a car, and the bellows before it.
@@ -140,14 +164,16 @@ fn on_bogies(model: Model, radius: f32) -> Model {
 /// All that is on the side facing the viewer.
 fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
     let glass = if lit {
-        textured(LAMPLIGHT, Texture::Glowing)
+        coach::glass(number)
     } else {
         plain(GLASS).grimy(0.5).snowed(0.35)
     };
+    let stripe = coach::livery(number);
+    let [start, end] = SILL;
     // Nothing runs across an open door.
     let (front, back) = (-2.0, CAR + 2.0);
     let runs: &[[f32; 2]] = match is_open {
-        true => &[[front, 98.0], [126.0, back]],
+        true => &[[front, start - 3.0], [end + 3.0, back]],
         false => &[[front, back]],
     };
     let mut model = model.cuboid(
@@ -156,7 +182,7 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
         FRAME.snowed(0.5),
     );
     for &[from, to] in runs {
-        model = model.cuboid([NEAR, from, 27.0], [NEAR + 0.4, to, 32.0], STRIPE);
+        model = model.cuboid([NEAR, from, 27.0], [NEAR + 0.4, to, 32.0], stripe);
     }
     for &[from, to] in runs {
         model = model.cylinder([NEAR, from, 20.5], 1, 1.7, to - from, FRAME);
@@ -168,7 +194,7 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
         100.0,
         plain(RUST).grimy(0.6),
     );
-    for y in [-2.0, 32.0, 65.0, 96.0, 127.0, CAR - 1.0] {
+    for y in [-2.0, 32.0, 65.0, start - 3.0, end, CAR - 1.0] {
         model = model.cuboid([NEAR, y, 24.0], [NEAR + 2.0, y + 3.0, 62.0], FRAME);
     }
     for y in [9.0, 42.0, 74.0] {
@@ -210,10 +236,14 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
             plain(BRASS),
         );
     side_door(model, glass, is_open)
-        .cuboid([NEAR, 106.0, 57.0], [NEAR + 5.0, 118.0, 59.5], COLD_LAMP)
         .cuboid(
-            [NEAR - 2.0, 100.0, 4.0],
-            [NEAR + 6.0, 124.0, 7.0],
+            [NEAR, 106.0, 57.0],
+            [NEAR + 5.0, 118.0, 59.5],
+            coach::pilot(number),
+        )
+        .cuboid(
+            [NEAR - 2.0, start, 4.0],
+            [NEAR + 10.0, end, 7.0],
             textured(IRON, Texture::Folds(3.0)).rusty(0.4).snowed(0.4),
         )
         .cuboid(
@@ -224,15 +254,16 @@ fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
 }
 
 fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
+    let [start, end] = SILL;
     let out = NEAR + 2.5;
     let frame: &[([f32; 3], [f32; 3])] = match is_open {
         true => &[
-            ([64.0, 98.0, 10.0], [out, 126.0, FLOOR]),
-            ([64.0, 98.0, FLOOR], [out, 101.0, 57.0]),
-            ([64.0, 123.0, FLOOR], [out, 126.0, 57.0]),
-            ([64.0, 101.0, 54.0], [out, 123.0, 57.0]),
+            ([64.0, start - 3.0, 10.0], [out, end + 3.0, FLOOR]),
+            ([64.0, start - 3.0, FLOOR], [out, start, 57.0]),
+            ([64.0, end, FLOOR], [out, end + 3.0, 57.0]),
+            ([64.0, start, 54.0], [out, end, 57.0]),
         ],
-        false => &[([NEAR, 98.0, 10.0], [out, 126.0, 57.0])],
+        false => &[([NEAR, start - 3.0, 10.0], [out, end + 3.0, 57.0])],
     };
     for &(min, max) in frame {
         model = model.cuboid(min, max, FRAME);
@@ -240,8 +271,8 @@ fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
     let along = if is_open { PUSHED.y } else { 0.0 };
     model
         .cuboid(
-            [NEAR + 2.5, 101.0 + along, 12.0],
-            [NEAR + 3.0, 123.0 + along, 54.0],
+            [NEAR + 2.5, start + along, 12.0],
+            [NEAR + 3.0, end + along, 54.0],
             textured(HULL, Texture::Plates(11.0, 40.0))
                 .grimy(0.8)
                 .rusty(0.4)
@@ -253,8 +284,8 @@ fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
             glass,
         )
         .cuboid(
-            [NEAR + 3.0, 101.0 + along, 12.0],
-            [NEAR + 3.3, 123.0 + along, 16.0],
+            [NEAR + 3.0, start + along, 12.0],
+            [NEAR + 3.3, end + along, 16.0],
             HAZARD,
         )
         .cuboid(
@@ -265,16 +296,10 @@ fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
 }
 
 /// What is on the roof, and at the back of the last car.
-fn on_top(model: Model) -> Model {
-    model
-        // On the roof.
-        .cuboid([14.0, 14.0, ROOF], [44.0, 48.0, ROOF + 8.0], ROOF_GEAR)
-        .cuboid([44.0, 18.0, ROOF + 1.0], [44.6, 44.0, ROOF + 6.0], LOUVRES)
+fn on_top(model: Model, number: u8, lit: bool) -> Model {
+    coach::roof(model, number, lit)
         .cylinder([49.0, 0.0, ROOF + 1.5], 1, 2.4, CAR - 2.0, ROOF_GEAR)
         .cylinder([6.0, 0.0, ROOF + 1.0], 1, 2.0, CAR - 2.0, ROOF_GEAR)
-        .cylinder([28.0, 70.0, ROOF], 2, 8.0, 5.0, ROOF_GEAR)
-        .cylinder([28.0, 92.0, ROOF], 2, 8.0, 5.0, ROOF_GEAR)
-        .cuboid([16.0, 110.0, ROOF], [40.0, 134.0, ROOF + 5.0], ROOF_GEAR)
         // Seen from behind on the last car.
         .cuboid([18.0, CAR + 2.0, 12.0], [48.0, CAR + 3.5, 58.0], FRAME)
         .cuboid([21.0, CAR + 3.5, 12.0], [45.0, CAR + 4.0, 55.0], ARMOUR)
@@ -413,6 +438,17 @@ pub fn engine(has_plough: bool) -> Model {
     for rung in 0..6 {
         let z = 29.0 + rung as f32 * 6.0;
         model = model.cuboid([NEAR + 3.5, -37.0, z], [NEAR + 4.5, -25.0, z + 1.2], FRAME);
+    }
+    // Two lamps set into the lip of the plough. Their beams diverge just beyond the nose.
+    for x in [20., 44.] {
+        model = model
+            .cuboid([x - 7., TIP - 1., 34.], [x + 7., TIP + 18., 47.], FRAME)
+            .cuboid([x - 5., TIP - 2., 37.], [x + 5., TIP - 1., 45.], COLD_LAMP)
+            .cuboid(
+                [x - 7., TIP - 3., 46.],
+                [x + 7., TIP + 14., 48.],
+                FRAME.snowed(0.7),
+            );
     }
     // Headlamps in the taper of the bow.
     model = model

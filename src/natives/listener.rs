@@ -222,7 +222,10 @@ pub(super) fn act(
                 }
             }
             Doing::Goes => {
-                ears.goal = felt.copied().or(noise).unwrap_or(ears.goal);
+                // Contact can wake an idle listener. Once it commits to a sound,
+                // only a new noise can draw it off course. Otherwise it can
+                // silently retarget whoever just dashed past its shoulder.
+                ears.goal = noise.unwrap_or(ears.goal);
                 let goal = ears.goal;
                 let is_there = at.tile.distance(goal) < STRIKES_FROM;
                 let gone = match is_there {

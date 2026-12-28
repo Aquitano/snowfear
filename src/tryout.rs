@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::Art,
-    controls::Deeds,
+    controls::{Button, Controls, Deeds},
     effects::Say,
     feed::Finished,
     fire::Fire,
@@ -16,12 +16,13 @@ use crate::{
     iso::Pos,
     journey::{ARRIVING, Motion},
     learn::Recipe,
+    loot::{Rich, RichKind},
     lying_fire::{has_room, kindle},
     menu::{Menu, MenuKind},
     party::Party,
     player::Player,
     run::{Ending, Journey, Run, SEATS, Screen, Socket},
-    stops::{AtStop, BossKind, Stop, boss_kind},
+    stops::{AtStop, BossKind, Land, Stop, boss_kind, districts},
     strangers::{Breed, OUTSIDE_THE_DOOR, new_stranger, spawn_stranger},
     train::car_start,
     upgrades::Upgrade,
@@ -41,6 +42,8 @@ pub enum Try {
     Upgrade(Upgrade),
     Lesson,
     Stop(Stop),
+    Tour(Stop),
+    Approach(Stop),
     /// Counts one more boss as beaten in this round, that of this land first.
     Beaten,
     Further,
@@ -54,6 +57,13 @@ pub enum Try {
     Window,
     FireOut,
     Night,
+    ChangeLight,
+    Photograph,
+    SideStreet,
+    Entrance,
+    FieldTools,
+    Workshop,
+    Freight,
     Cold,
     Fall,
     /// One step further into the station.
@@ -78,7 +88,7 @@ impl Try {
             Try::Upgrade(Upgrade::Armour) => "Bars, then plates",
             Try::Upgrade(Upgrade::Shelves) => "More shelves",
             Try::Lesson => "Learn something",
-            Try::Stop(stop) => stop.name(),
+            Try::Stop(stop) | Try::Tour(stop) | Try::Approach(stop) => stop.name(),
             Try::Beaten => "One more boss is beaten",
             Try::Further => "Five stops further on",
             Try::Fight => "Somebody to fight",
@@ -91,6 +101,13 @@ impl Try {
             Try::Window => "The wind opens a window",
             Try::FireOut => "The fire goes out",
             Try::Night => "Night falls",
+            Try::ChangeLight => "Change the light",
+            Try::Photograph => "Hide the instruments",
+            Try::SideStreet => "Visit a side street",
+            Try::Entrance => "Street, gold case or equipment",
+            Try::FieldTools => "Field tools",
+            Try::Workshop => "Back to the train",
+            Try::Freight => "Load the freight line",
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
             Try::Deeper => "Further into the Nuclear facility",
@@ -159,6 +176,15 @@ pub struct Tries {
     pub wants_throat: bool,
     /// A fire that lies burns at the next stop.
     pub wants_fire: bool,
+    /// Only a visit started from the tour board can jump between landmarks.
+    pub touring: bool,
+    pub photograph: bool,
+    /// Until the tester leaves this spot or works the lever, the guards wait.
+    pub overview: Option<Vec2>,
+    street: usize,
+    service: usize,
+    light: usize,
+    landing: Option<Stop>,
     foes: usize,
 }
 
@@ -167,12 +193,135 @@ const FOE_FROM: f32 = 4.0;
 /// Seconds that the other train needs at least to come alongside.
 const TIME_TO_COME: f32 = 30.0;
 
+/// The first stop in each part of the solo tour, shared with the buttons on the title.
+pub const TOUR: [(KeyCode, &str, Stop); 7] = [
+    (KeyCode::Digit4, "4", Stop::Station),
+    (KeyCode::Digit5, "5", Stop::Halt),
+    (KeyCode::Digit6, "6", Stop::Village),
+    (KeyCode::Digit7, "7", Stop::Camp),
+    (KeyCode::Digit8, "8", Stop::Parking),
+    (KeyCode::Digit9, "9", Stop::IceShelf),
+    (KeyCode::Digit0, "0", Stop::Laboratory),
+];
+
+pub fn from_title(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
+    destination(keys).or_else(|| keys.just_pressed(KeyCode::KeyB).then_some(Stop::Foundry))
+}
+
+fn destination(keys: &ButtonInput<KeyCode>) -> Option<Stop> {
+    TOUR.into_iter()
+        .find_map(|(key, _, stop)| keys.just_pressed(key).then_some(stop))
+}
+
+// Noon, the last orange sun, a clear night and a cold dawn.
+const LIGHTS: [f32; 4] = [12., 15.9, 22., 7.7];
+
+/// Repeated presses explore the other stops in this land, in route order.
+fn next_in_land(first: Stop, journey: Journey) -> Stop {
+    if let Journey::Docked(here) = journey
+        && here.land() == first.land()
+        && first != Stop::Station
+        && districts::name(here).is_some()
+    {
+        let stops = Stop::ALL;
+        let mut around = stops
+            .into_iter()
+            .cycle()
+            .skip_while(|stop| *stop != here)
+            .skip(1);
+        return around
+            .find(|stop| stop.land() == first.land() && districts::name(*stop).is_some())
+            .unwrap_or(first);
+    }
+    first
+}
+
+/// The first branch belongs to the land on the board. Once on a branch,
+/// follow the sidings in order so all eight are reachable without going home.
+fn next_branch(here: Stop) -> Stop {
+    let mut branches = Stop::ALL.into_iter().filter(|s| boss_kind(*s).is_some());
+    if boss_kind(here).is_some() {
+        branches
+            .cycle()
+            .skip_while(|stop| *stop != here)
+            .nth(1)
+            .unwrap()
+    } else {
+        branches.find(|stop| stop.land() == here.land()).unwrap()
+    }
+}
+
+/// Give the visitor time to look around as the train stops. Normal
+/// runs, including those started with Begin in a debug build, never wait.
+fn looking_around(run: &Run) -> bool {
+    IS_IN
+        && run.tries.touring
+        && matches!(run.journey, Journey::Docked(stop)
+            if run.tries.landing == Some(stop) || run.tries.overview.is_some())
+}
+
+pub fn watching_boss(run: &Run) -> bool {
+    looking_around(run) && matches!(run.journey, Journey::Docked(stop) if boss_kind(stop).is_some())
+}
+
+pub fn in_motion(run: Res<Run>) -> bool {
+    !looking_around(&run)
+}
+
+fn vantage(stop: Stop, ground: &Ground) -> Option<Vec2> {
+    let branch = boss_kind(stop).is_some();
+    let target = districts::point(stop, if branch { b'@' } else { b'!' })?;
+    let offsets = if branch {
+        // Leave the boss clear of the player's silhouette. Look along the
+        // ice from the port bow so the mast clears the top of the frame.
+        let first = match stop {
+            Stop::Breakwater => Vec2::new(-4., 0.),
+            Stop::Sawmill => Vec2::new(1., 4.),
+            Stop::Flooded => Vec2::X * 4.,
+            _ => Vec2::new(2., 4.),
+        };
+        [first, Vec2::new(2., 2.), Vec2::X * 4., Vec2::NEG_X * 4.]
+    } else {
+        [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+    };
+    offsets.into_iter().map(|step| target + step).find(|at| {
+        ground.is_open(at.floor().as_ivec2(), false) && (!branch || ground.is_clear(*at, target))
+    })
+}
+
+/// A short approach, no cards and no progress written to disk.
+pub fn visit(run: &mut Run, stop: Stop) {
+    run.tries.is_used = true;
+    run.tries.is_unhurt = true;
+    run.tries.touring = true;
+    run.tries.street = 0;
+    run.tries.service = 0;
+    run.me.flares = run.me.flares.max(3);
+    run.tries.overview = None;
+    run.tries.landing = (stop != Stop::Station).then_some(stop);
+    // Nothing from an unfinished extraction should follow a test jump,
+    // especially a carried case or the facility's alarm.
+    run.station = default();
+    run.hour = LIGHTS[run.tries.light];
+    run.me.lessons = 0;
+    run.me.rounds = 160;
+    for recipe in [Recipe::Scattergun, Recipe::Longarm] {
+        if !run.has_made(recipe) {
+            run.finish_recipe(recipe);
+        }
+    }
+    run.rival = crate::rival::Rival::new(run.legacy).resting();
+    run.preview_stop(stop);
+}
+
 /// T opens the page where it was left, and closes it. It is no key of the game, so it does not go through
 /// the controls that two share.
 pub fn take_key(
     keys: Res<ButtonInput<KeyCode>>,
     party: Res<Party>,
     opening: Res<Opening>,
+    run: Res<Run>,
+    mut tries: MessageWriter<Try>,
     mut menu: ResMut<Menu>,
     mut left_at: Local<Option<(MenuKind, usize)>>,
 ) {
@@ -189,6 +338,84 @@ pub fn take_key(
         .kind
         .is_none_or(|kind| is_try(kind) || kind == MenuKind::Pause);
     let is_free = is_free && !opening.is_on() && !party.is_together();
+    if is_free && menu.kind.is_none() && run.tries.touring {
+        if keys.just_pressed(KeyCode::KeyN) {
+            tries.write(Try::ChangeLight);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyB)
+            && let Journey::Docked(stop) = run.journey
+        {
+            tries.write(Try::Tour(next_branch(stop)));
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyL)
+            && let Journey::Docked(stop) = run.journey
+        {
+            tries.write(Try::Approach(stop));
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyK) && run.is_docked() {
+            tries.write(Try::FieldTools);
+            return;
+        }
+        if let Journey::Docked(stop) = run.journey
+            && districts::name(stop).is_some()
+        {
+            for (key, page) in [
+                (KeyCode::KeyU, Try::Workshop),
+                (KeyCode::KeyY, Try::Freight),
+            ] {
+                if keys.just_pressed(key) {
+                    tries.write(page);
+                    return;
+                }
+            }
+        }
+        if keys.just_pressed(KeyCode::KeyI) && run.is_docked() {
+            tries.write(Try::Entrance);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyJ) && run.is_docked() {
+            tries.write(Try::SideStreet);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyO) {
+            tries.write(Try::Photograph);
+            return;
+        }
+    }
+    if is_free
+        && menu.kind.is_none()
+        && run.tries.touring
+        && let Some(stop) = destination(&keys)
+        && (stop != Stop::Station || run.journey != Journey::Docked(stop))
+    {
+        tries.write(Try::Tour(next_in_land(stop, run.journey)));
+        return;
+    }
+    // A repeatable walk through the plant in a solo test build. The same actions
+    // are available separately on T. These runs never count towards the legacy.
+    if is_free && menu.kind.is_none() && keys.just_pressed(KeyCode::Digit4) {
+        match run.journey {
+            Journey::Docked(Stop::Station) => {
+                tries.write(Try::Deeper);
+            }
+            Journey::Leg {
+                to: Stop::Station, ..
+            } => {}
+            _ if run.rival.phase.is_none() => {
+                if !run.tries.is_unhurt {
+                    tries.write(Try::Unhurt);
+                }
+                tries.write(Try::Arms);
+                tries.write(Try::Supplies);
+                tries.write(Try::Stop(Stop::Station));
+            }
+            _ => {}
+        }
+        return;
+    }
     if !keys.just_pressed(KeyCode::KeyT) || !is_free {
         return;
     }
@@ -228,19 +455,104 @@ fn scatter(run: &Run, ground: &Ground, players: &mut Query<(&mut Player, &mut Po
     }
 }
 
+// The last view on I faces a piece of equipment that is still in one
+// piece. Prefer a long clear lane so the player can see where a load
+// goes when it is released. Skip this view if they're all gone.
+fn equipment(
+    stop: Stop,
+    ground: &Ground,
+    objects: &Query<(&Rich, &Pos), Without<Player>>,
+) -> Option<(Vec2, Vec2)> {
+    let square = districts::square(stop)?;
+    let mut best = None;
+    let mut score = f32::NEG_INFINITY;
+    for (rich, at) in objects {
+        if rich.kind != RichKind::Salvage(stop) {
+            continue;
+        }
+        let there = at.tile;
+        // Across the screen, both the bar and its target are visible.
+        // On a cardinal axis the traveller can stand in front of the work.
+        let across = Vec2::new(0.94, -0.94);
+        for offset in [across, -across, Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y] {
+            let from = there - offset;
+            let toward = offset.normalize();
+            let cell = from.floor().as_ivec2();
+            if !ground.is_open(cell, false) || ground.ice.contains(&cell) {
+                continue;
+            }
+            if !ground.is_clear(from, there) {
+                continue;
+            }
+            // The stand currently blocks its own tile. Skip it.
+            let space = (2..=18)
+                .map(|n| there + toward * (n as f32 * 0.5))
+                .take_while(|to| {
+                    ground.is_open(to.floor().as_ivec2(), false) && ground.is_clear(there, *to)
+                })
+                .count();
+            let sight = (offset.x - offset.y).abs();
+            let in_front = if offset.x + offset.y < 0. { 3. } else { 0. };
+            let value = space as f32 * 0.52 + sight * 7. - in_front - there.distance(square);
+            if value > score {
+                score = value;
+                best = Some((from, there));
+            }
+        }
+    }
+    best
+}
+
 pub fn try_out(
     mut commands: Commands,
     art: Res<Art>,
     mut tries: MessageReader<Try>,
+    hands: Res<Controls>,
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     mut motion: ResMut<Motion>,
+    mut country: ResMut<crate::scenery::Country>,
     mut say: MessageWriter<Say>,
     mut finished: MessageWriter<Finished>,
     mut players: Query<(&mut Player, &mut Pos)>,
     stop_parts: Query<Entity, With<AtStop>>,
+    objects: Query<(&Rich, &Pos), Without<Player>>,
 ) {
     let is_met = run.rival.phase.is_some();
+    if let Some(stop) = run.tries.landing
+        && run.journey == Journey::Docked(stop)
+    {
+        run.tries.landing = None;
+        if let Some(here) = vantage(stop, &ground)
+            && let Some((mut player, mut pos)) =
+                players.iter_mut().find(|(it, _)| it.who == run.turn())
+        {
+            run.me.is_out = true;
+            player.aboard = false;
+            *pos = Pos::at(here, 0.);
+            run.tries.overview = Some(here);
+        }
+    }
+    if looking_around(&run)
+        && (hands.walk != Vec2::ZERO
+            || hands.use_tool
+            || run.tries.overview.is_some_and(|here| {
+                players.iter().any(|(player, pos)| {
+                    player.who == run.turn() && pos.tile.distance_squared(here) >= 0.25
+                })
+            })
+            || [
+                Button::Fire,
+                Button::Hit,
+                Button::Dash,
+                Button::Flare,
+                Button::Use,
+            ]
+            .into_iter()
+            .any(|button| hands.of(button).held))
+    {
+        run.tries.overview = None;
+    }
     for wanted in tries.read() {
         if *wanted == Try::Scatter {
             scatter(&run, &ground, &mut players);
@@ -336,10 +648,10 @@ pub fn try_out(
                 run.trips += 5;
                 say.write(Say::new(format!("{} stops behind you.", run.trips)));
             }
-            Try::Stop(_) if is_met => {
+            Try::Stop(_) | Try::Tour(_) | Try::Approach(_) if is_met => {
                 say.write(Say::new("Not while the other train is here."));
             }
-            Try::Stop(stop) => {
+            Try::Stop(stop) | Try::Tour(stop) | Try::Approach(stop) => {
                 for part in &stop_parts {
                     commands.entity(part).despawn();
                 }
@@ -350,9 +662,30 @@ pub fn try_out(
                     run.fire = Fire::burning(run.most_fuel());
                     run.tally.coal_burnt = run.tally.coal_burnt.max(1);
                 }
-                run.depart(stop);
-                run.journey = Journey::leg(stop, ARRIVING);
+                let tour = matches!(wanted, Try::Tour(_) | Try::Approach(_));
+                if tour {
+                    visit(&mut run, stop);
+                    if matches!(wanted, Try::Approach(_)) {
+                        country.preview = Some(stop.land());
+                        run.journey = Journey::leg(stop, ARRIVING + 6.);
+                        motion.speed = 0.;
+                    }
+                } else {
+                    run.tries.landing = None;
+                    run.tries.overview = None;
+                    run.depart(stop);
+                    run.journey = Journey::leg(stop, ARRIVING);
+                }
                 for (mut player, mut pos) in &mut players {
+                    if tour {
+                        player.tram = None;
+                        player.dash = None;
+                        player.leap = None;
+                        player.rests = 0.;
+                        player.shove = Vec2::ZERO;
+                        player.queued_dash = None;
+                        player.dazed = 0.;
+                    }
                     if player.aboard {
                         continue;
                     }
@@ -435,9 +768,163 @@ pub fn try_out(
                 say.write(Say::new("Something is aboard. Look around."));
             }
             Try::FireOut => run.fire.fuel = 0.0,
+            Try::Workshop | Try::FieldTools => {
+                if let Journey::Docked(stop) = run.journey {
+                    if *wanted == Try::Workshop {
+                        if player.tram.is_some()
+                            || player.placing.is_some()
+                            || player.leap.is_some()
+                        {
+                            continue;
+                        }
+                        let near = IVec2::new(2, 6);
+                        let open = |cell| ground.is_open(cell, true);
+                        let Some(place) = within_reach(near, open)
+                            .into_iter()
+                            .find(|&cell| open(cell))
+                        else {
+                            continue;
+                        };
+                        let here = place.as_vec2() + 0.5;
+                        *pos = Pos::at(here, Side::Train.floor());
+                        player.aboard = true;
+                        player.dash = None;
+                        player.shove = Vec2::ZERO;
+                        player.queued_dash = None;
+                        player.facing = Vec2::NEG_X;
+                        run.me.is_out = false;
+                        run.tries.overview = Some(here);
+                        run.wood = run.wood.max(18);
+                        run.scrap = run.scrap.max(24);
+                        run.fire = Fire::burning(run.most_fuel());
+                        if run.cars_open == 1 {
+                            run.win_car();
+                        }
+                        run.heating[1] = true;
+                        run.ice[1] = 0.;
+                    }
+                    let who = run.turn();
+                    let preferred = if run.kit.has_choice() {
+                        run.kit.chosen(who).unwrap_or(stop.land())
+                    } else {
+                        stop.land()
+                    };
+                    run.kit = default();
+                    for land in Land::ALL {
+                        if land != preferred {
+                            run.kit.unlock(land, who);
+                        }
+                    }
+                    run.kit.unlock(preferred, who);
+                    run.expedition.field = default();
+                    say.write(Say::new(if *wanted == Try::Workshop {
+                        "Q   Build    Hang a machine between windows"
+                    } else {
+                        "C   Use    X   Swap    G   Guide"
+                    }));
+                }
+            }
+            Try::SideStreet | Try::Entrance | Try::Freight => {
+                if let Journey::Docked(stop) = run.journey
+                    && player.tram.is_none()
+                    && player.placing.is_none()
+                    && player.leap.is_none()
+                {
+                    let streets = districts::side_streets(stop);
+                    let n = run.tries.street;
+                    let view = if *wanted == Try::Freight {
+                        districts::point(stop, b'}').map(|at| (at + Vec2::Y, at))
+                    } else if stop == Stop::Station {
+                        let pumps = *wanted == Try::SideStreet;
+                        let step = if pumps { n } else { run.tries.service };
+                        run.visit_plant(&mut ground, pumps, step)
+                    } else if *wanted == Try::Entrance && run.tries.service == 2 {
+                        equipment(stop, &ground, &objects).or_else(|| {
+                            run.tries.service = 0;
+                            crate::stops::fronts::entrance(stop)
+                        })
+                    } else if *wanted == Try::Entrance && run.tries.service == 0 {
+                        crate::stops::fronts::entrance(stop)
+                    } else {
+                        let case = *wanted == Try::Entrance;
+                        let mark = if case { b'?' } else { b'!' };
+                        let Some(control) = districts::point(stop, mark) else {
+                            continue;
+                        };
+                        let site = if case { None } else { streets.get(n) };
+                        let there = site.copied().unwrap_or(control);
+                        if case {
+                            // Look across the shelf. Standing behind it can make the
+                            // whole thing fade and standing in front obscures the drawer.
+                            let across = Vec2::new(1.24, -1.24);
+                            [
+                                -across,
+                                across,
+                                Vec2::Y * 1.75,
+                                Vec2::X * 1.75,
+                                Vec2::NEG_X * 1.75,
+                                Vec2::NEG_Y * 1.75,
+                                Vec2::X,
+                                Vec2::Y,
+                                Vec2::NEG_Y,
+                                Vec2::NEG_X,
+                            ]
+                            .into_iter()
+                            .map(|by| there + by)
+                            .find(|at| {
+                                ground.is_open(at.floor().as_ivec2(), false)
+                                    && !ground.is_walled_off(*at, there)
+                            })
+                            .map(|here| (here, there))
+                        } else {
+                            let step = if site.is_some() { 3. } else { 1. };
+                            [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+                                .into_iter()
+                                .map(|dir| there + dir * step)
+                                .find(|at| ground.is_open(at.floor().as_ivec2(), false))
+                                .map(|here| (here, there))
+                        }
+                    };
+                    if let Some((here, there)) = view
+                        && ground.is_open(here.floor().as_ivec2(), false)
+                    {
+                        if *wanted == Try::Freight
+                            && run.me.bag.is_empty()
+                            && run.expedition.freight.available(run.turn())
+                        {
+                            use crate::run::Loot::*;
+                            run.me.bag.extend([Coal, Wood, Scrap]);
+                        }
+                        if *wanted == Try::Entrance {
+                            run.tries.service = (run.tries.service + 1) % 3;
+                        } else if *wanted == Try::SideStreet {
+                            let count = if stop == Stop::Station {
+                                2
+                            } else {
+                                streets.len() + 1
+                            };
+                            run.tries.street = (n + 1) % count;
+                        }
+                        run.tries.overview = Some(here);
+                        run.me.is_out = true;
+                        player.aboard = false;
+                        player.dash = None;
+                        player.shove = Vec2::ZERO;
+                        player.queued_dash = None;
+                        player.facing = (there - here).normalize_or_zero();
+                        *pos = Pos::at(here, 0.);
+                    }
+                }
+            }
+            Try::Photograph => run.tries.photograph = !run.tries.photograph,
+            Try::ChangeLight => {
+                run.tries.light = (run.tries.light + 1) % LIGHTS.len();
+                run.hour = LIGHTS[run.tries.light];
+            }
             Try::Night => run.hour += (22.0 - run.hour).rem_euclid(24.0),
             Try::Deeper => match run.skip_ahead(&mut ground) {
                 Some(tile) => {
+                    run.me.is_out = true;
                     player.aboard = false;
                     *pos = Pos::at(tile, 0.0);
                 }
@@ -447,6 +934,33 @@ pub fn try_out(
             },
             Try::Cold => run.me.warmth = run.max_warmth() * 0.12,
             Try::Fall => run.fall(Ending::Killed),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn each_number_visits_its_whole_land_once_before_repeating() {
+        for first in Stop::ALL
+            .into_iter()
+            .filter(|s| districts::name(*s).is_some())
+        {
+            let count = Stop::ALL
+                .into_iter()
+                .filter(|s| s.land() == first.land() && districts::name(*s).is_some())
+                .count();
+            let mut here = first;
+            let mut seen = Vec::new();
+            for _ in 0..count {
+                assert!(!seen.contains(&here));
+                seen.push(here);
+                here = next_in_land(first, Journey::Docked(here));
+                assert_eq!(here.land(), first.land());
+            }
+            assert_eq!(here, first);
         }
     }
 }

@@ -29,6 +29,8 @@ const STORM_COLD: f32 = 1.5;
 const SHELTERED_COLD: f32 = 0.6;
 const LINED_COLD: f32 = 0.7;
 const COAT_COLD: f32 = 0.67;
+/// A found conductor's coat is useful without replacing the stronger crafted padded coat.
+const FOUND_COAT_COLD: f32 = 0.88;
 /// How long the tin stays warm, and what the cold can do to somebody who carries it.
 pub const TIN_LASTS: f32 = 25.0;
 const TIN_COLD: f32 = 0.5;
@@ -139,6 +141,7 @@ pub fn feel_the_cold(
     let only_if = |holds: bool, factor: f32| if holds { factor } else { 1.0 };
     let shields = ops::powf(LINED_COLD, f32::from(run.count(Perk::Coat) as u8))
         * only_if(run.has_made(Recipe::Coat), COAT_COLD)
+        * only_if(run.has_built(crate::train::Kind::Coat), FOUND_COAT_COLD)
         * only_if(run.me.tin > 0.0, TIN_COLD)
         * only_if(run.me.is_wounded, WOUND_CHILLS);
     if player.aboard {
@@ -167,8 +170,7 @@ pub fn feel_the_cold(
             // The name would lie on the distance of the other train.
             if is_new && run.rival.distance().is_none() {
                 exposure.been_in[place.car()] = true;
-                banner.name_place(place.room().title, place.room().about);
-                banner.is_only_for(player.who);
+                banner.name_place_for(player.who, place.room().title, place.room().about);
             }
         }
         let unheated = Compartment::Living.room().cold;
@@ -180,6 +182,9 @@ pub fn feel_the_cold(
             _ if player.is_threatened => WARM_UP_IN_DANGER,
             _ => WARM_UP_PER_SECOND / chill,
         };
+        if exposure.per_second > 0. && run.working_car(Land::Woods) == Some(car) {
+            exposure.per_second *= 1.5;
+        }
         if !is_cold && run.has_made(Recipe::Tin) {
             run.me.tin = TIN_LASTS;
         }

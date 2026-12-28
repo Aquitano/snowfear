@@ -72,7 +72,7 @@ impl Game {
 }
 
 /// Alone with a listener a few tiles away, and where one stands.
-fn beside_a_listener() -> (Game, Vec2) {
+fn beside_a_listener(seed: u64) -> (Game, Vec2) {
     let mut game = Game::at_a_hard_stop(Stop::Boulevard);
     game.run().tries.is_unhurt = true;
     game.clear_the_deck();
@@ -88,6 +88,7 @@ fn beside_a_listener() -> (Game, Vec2) {
     let mut ways = ways.filter(|(a, b)| far(a, b) && ground.is_clear(*a, *b));
     let (me, there) = ways.next().unwrap();
     game.put(me, 0.0, false);
+    game.run().rng.seed(seed);
     game.send(new_stranger(Breed::Listener, false), there, 0.0);
     game.wait(0.2);
     (game, me)
@@ -95,7 +96,15 @@ fn beside_a_listener() -> (Game, Vec2) {
 
 #[test]
 fn a_listener_leaves_the_quiet_alone_and_strikes_where_it_was_loud() {
-    let (mut game, _) = beside_a_listener();
+    // 17, 19 and 46 put the listener's charge within arm's reach of the
+    // quiet landing. It must still strike where the dash *began*.
+    for seed in [0, 17, 19, 46] {
+        listen_for_a_dash(seed);
+    }
+}
+
+fn listen_for_a_dash(seed: u64) {
+    let (mut game, _) = beside_a_listener(seed);
     // A few steps and a pause, over and over, in plain sight.
     for keys in [WAYS[1], WAYS[2], WAYS[1], WAYS[2]] {
         game.go(keys);
@@ -124,8 +133,8 @@ fn a_listener_leaves_the_quiet_alone_and_strikes_where_it_was_loud() {
             let (at, _) = game.find(Breed::Listener).unwrap();
             came |= at.distance(loud) < 1.6;
         }
-        assert!(came, "it goes to the noise");
-        assert_eq!(was_hit, stays);
+        assert!(came, "it goes to the noise, seed {seed}");
+        assert_eq!(was_hit, stays, "seed {seed}");
         game.wait(4.0);
     }
 }

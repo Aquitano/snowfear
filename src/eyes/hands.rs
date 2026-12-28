@@ -1270,7 +1270,7 @@ fn at_work(sight: &Sight, sways: Vec3) -> [Grasp; 2] {
                 | Action::Window
                 | Action::Mains
                 | Action::Pit(_)
-                | Action::Bell
+                | Action::Winch
                 | Action::Switch(_)
                 | Action::Works(_)
         )

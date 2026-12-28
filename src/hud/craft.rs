@@ -21,7 +21,7 @@ use crate::{
 };
 
 /// The rows, and the words beside them.
-const ROWS_WIDE: f32 = 216.0;
+const ROWS_WIDE: f32 = Group::Found.columns() as f32 * (SIDE + 2.0) + 8.0;
 const WORDS_WIDE: f32 = 136.0;
 const FADED: Color = Color::srgba(1.0, 1.0, 1.0, 0.45);
 
@@ -180,17 +180,17 @@ fn spawn_groups(
     let mut first = 0;
     for group in entries.chunk_by(|a, b| a.group() == b.group()) {
         let title = group[0].group();
-        let is_found = title == Group::Found;
+        let is_strip = title.columns() > 1;
         // One can read the names of a few things, but what has been found can be many.
         groups.spawn(lettering(
             font,
             title.title(),
             1.0,
-            if is_found { ACCENT } else { DIM },
+            if is_strip { ACCENT } else { DIM },
         ));
         groups
             .spawn(Node {
-                flex_direction: match is_found {
+                flex_direction: match is_strip {
                     true => FlexDirection::Row,
                     false => FlexDirection::Column,
                 },
@@ -216,7 +216,12 @@ fn spawn_entry(
     entry: Entry,
 ) {
     let wish = match entry {
-        Entry::Found(kind) => {
+        Entry::Found(kind) | Entry::Wish(Wish::Build(kind @ Kind::Appliance(_))) => {
+            let tint = match entry {
+                Entry::Wish(w) if is_laid_out(w, run) => PLAN,
+                Entry::Wish(w) if !w.is_affordable(run) => FADED,
+                _ => Color::WHITE,
+            };
             rows.spawn((
                 Pick(index),
                 Plate::Row { lit: false }.node(),
@@ -225,7 +230,10 @@ fn spawn_entry(
                     ..default()
                 },
             ))
-            .with_child(ImageNode::new(art.icon(kind.make().icon)));
+            .with_child(ImageNode {
+                color: tint,
+                ..ImageNode::new(art.icon(kind.make().icon))
+            });
             return;
         }
         Entry::Wish(wish) => wish,
@@ -281,6 +289,20 @@ fn tell(about: &mut ChildSpawnerCommands, font: &Font, run: &Run, entry: Entry, 
     about.spawn(lettering(font, &words.label, 1.0, ACCENT));
     about.spawn(lettering(font, &words.detail, 1.0, TEXT));
     if let Entry::Wish(wish) = entry {
+        if let Wish::Build(Kind::Appliance(land)) = wish {
+            let price = wish.cost(run);
+            about.spawn(lettering(
+                font,
+                &format!(
+                    "{}   ·   {} wood   {} scrap",
+                    land.name(),
+                    price.wood,
+                    price.scrap
+                ),
+                1.0,
+                DIM,
+            ));
+        }
         let missing: Vec<String> = wish
             .pieces(run)
             .into_iter()
@@ -319,6 +341,7 @@ fn tell(about: &mut ChildSpawnerCommands, font: &Font, run: &Run, entry: Entry, 
     let does = match entry {
         Entry::Found(_) => "put it up".into(),
         Entry::Wish(Wish::Build(kind)) if run.drawn(kind).is_some() => "move the drawing".into(),
+        Entry::Wish(Wish::Build(Kind::Appliance(_))) => "hang in a warm car".into(),
         Entry::Wish(Wish::Make(Recipe::Rivets)) => format!("file {RIVETS} rounds"),
         Entry::Wish(Wish::Make(_)) => "make it".into(),
         Entry::Wish(_) => "place it".into(),

@@ -22,10 +22,10 @@ use crate::{
     ride::Ride,
     rival::OnRival,
     run::{Journey, LEG_SECONDS, Run, Screen},
-    sky::{Sky, daylight},
+    sky::{Sky, aurora, daylight},
     sound::{By, Cue, by},
     station, steps,
-    stops::{AtStop, SHOWS_FLARES_AT, Stop, ice_of, indoors, slim, spawn_stop},
+    stops::{AtStop, Land, SHOWS_FLARES_AT, Stop, ice_of, indoors, slim, spawn_stop},
     strangers::Stranger,
     train::{CAR_PITCH, CARS, nearest_door},
     turns::Others,
@@ -180,7 +180,6 @@ pub fn travel(
     let before = motion.stop_offset;
     // Neither beside the other train nor in a tunnel without an end does the stop come closer.
     let is_held_up = run.rival.phase.is_some() || run.throat.is_some();
-    ground.is_door_open = run.is_docked();
     match run.journey {
         Journey::Docked(_) => {
             motion.speed = 0.0;
@@ -215,6 +214,7 @@ pub fn travel(
                 motion.moved = exact(motion.speed * dt);
                 motion.odometer += motion.moved;
                 step_leg(&mut run, &mut motion, dt, &mut say, &mut banner);
+                ground.is_door_open = run.is_docked();
                 return;
             }
             motion.stop_offset = -ahead;
@@ -278,6 +278,7 @@ pub fn travel(
             cues.write(by(Cue::Whistle));
         }
     }
+    ground.is_door_open = run.is_docked();
     if was_dark < 0.1 && motion.darkness >= 0.1 {
         effects.jolt(3.0);
     }
@@ -478,7 +479,9 @@ fn step_leg(
     let eaten = run.feed_intruder();
     run.journey = Journey::Docked(to);
     run.deal_forks();
-    banner.name_place(to.name(), to.about());
+    if !run.tries.touring {
+        banner.name_place(to.name(), to.about());
+    }
     if let Some(land) = run.start.filter(|_| run.trips == 0) {
         let [_, finds, gun, _] = land.promises();
         say.write(Say::new(format!("{}. {finds} {gun}", land.name())));
@@ -527,12 +530,14 @@ pub fn watch_the_sun(
     }
 }
 
+/// Seconds from the end of a round to its last screen, long enough to see what happened.
+pub const SEES_THE_END: f32 = 1.6;
+
 pub fn finish(run: Res<Run>, mut left: Local<f32>, mut screen: ResMut<NextState<Screen>>) {
     if run.ending.is_none() {
-        *left = 1.6;
+        *left = SEES_THE_END;
         return;
     }
-    // Long enough to see what happened.
     *left -= steps::SECONDS;
     if *left <= 0.0 {
         screen.set(Screen::Over);
@@ -591,6 +596,17 @@ pub fn set_mood(
         flickers = if is_dark { 0.3 } else { 1.25 };
     }
     mood.sky = Sky::at(hour).clouded(motion.storm).dimmed(outside);
+    let latitude = match run.journey {
+        Journey::Leg { to, .. } | Journey::Docked(to) => match to.land() {
+            Land::Ice => 1.,
+            Land::Institute => 0.87,
+            Land::Woods => 0.62,
+            Land::Waste => 0.44,
+            Land::City | Land::Works => 0.,
+        },
+        Journey::Rolling => 0.,
+    };
+    mood.aurora = aurora(hour, motion.storm) * latitude * outside * (1. - tunnel);
     // Long shadows. Somebody on the ground sees them from the side, where they look shorter than from above.
     let (lowest, still_rises) = match *eyes {
         Eyes::Above => (0.24, 0.45),
@@ -640,7 +656,24 @@ pub fn set_mood(
         .map_or(Vec2::ZERO, |(camera, place)| {
             lean(place - camera.translation.truncate())
         });
-    let looks_at = at + leans + Vec2::Y * (ahead - LOOKS_AHEAD * near);
+    let lift = match run.journey {
+        // The scenic ride looks over the far wall, centring the view on
+        // the border crossing. Ease back into the car before the platform.
+        Journey::Leg { left, .. } if is_aboard && run.tries.touring => {
+            crate::iso::unproject(Vec2::new(-62., 53.), 0.)
+                * ((left - ARRIVING) / 1.5).clamp(0., 1.)
+        }
+        Journey::Docked(Stop::Station) if is_outside => station::look_up(&run, at),
+        Journey::Docked(stop) if is_outside && crate::stops::boss_kind(stop).is_some() => {
+            crate::stops::arenas::look_up(&run, at)
+        }
+        Journey::Docked(stop) if is_outside => {
+            crate::stops::districts::look_up(stop, at)
+                + crate::stops::fronts::look_up(stop, at, run.tries.touring)
+        }
+        _ => Vec2::ZERO,
+    };
+    let looks_at = at + leans + lift + Vec2::Y * (ahead - LOOKS_AHEAD * near);
     focus.0 = focus.0.lerp(looks_at, follow);
 }
 

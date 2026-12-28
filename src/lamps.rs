@@ -44,7 +44,34 @@ pub enum Reach {
     ThroughWindows,
 }
 
+/// Model-space vector from a lamp to its focus, with the spot radius there.
+/// A normal bulb is omnidirectional and needs no extra component.
+#[derive(Component, Clone, Copy, Default)]
+pub struct Spotlight {
+    pub axis: Vec3,
+    pub radius: f32,
+}
+
+impl Spotlight {
+    /// The same penumbra as `cone_light` in light.wesl. A beam passing by
+    /// should not steal the shadow of a figure standing outside it.
+    fn share(self, delta: Vec3) -> f32 {
+        if self.radius <= 0. {
+            return 1.;
+        }
+        let along = delta.dot(self.axis) / self.axis.length_squared().max(1.);
+        if along <= 0. {
+            return 0.;
+        }
+        let width = 2. + self.radius * along;
+        let edge = (delta - self.axis * along).length() / width;
+        let t = ((edge - 0.57) / 0.43).clamp(0., 1.);
+        1. - t * t * (3. - 2. * t)
+    }
+}
+
 pub struct Lamp {
+    pub spot: Spotlight,
     entity: Entity,
     /// In pixels of model space, 16 to a tile.
     pub place: Vec3,
@@ -76,6 +103,7 @@ pub fn gather_lamps(
         Entity,
         &Pos,
         &Glow,
+        Option<&Spotlight>,
         &InheritedVisibility,
         (Option<&Layer>, Option<&Transform>),
         (
@@ -100,6 +128,7 @@ pub fn gather_lamps(
         entity,
         pos,
         glow,
+        spot,
         visible,
         (layer, transform),
         (late, soft, is_flash, through_windows, sweeps),
@@ -140,6 +169,7 @@ pub fn gather_lamps(
         // notice them one by one, and misses them.
         let is_among_them = *eyes == Eyes::Own && (reach != Reach::Indoors || is_flash);
         let lamp = Lamp {
+            spot: spot.copied().unwrap_or_default(),
             entity,
             place: (tile * 16.0).extend(height),
             radius: glow.radius / CANVAS_PER_PIXEL,
@@ -198,7 +228,11 @@ pub fn choose_shades(
         let place = pos.tile * 16.0;
         let strength = |lamp: &Lamp| {
             let near = 1.0 - (lamp.place.truncate().distance(place) / lamp.radius).min(1.0);
-            lamp.steady * near * near * (3.0 - 2.0 * near)
+            lamp.steady
+                * near
+                * near
+                * (3.0 - 2.0 * near)
+                * lamp.spot.share(place.extend(pos.height + 16.) - lamp.place)
         };
         let beam = (!in_train).then_some((None, mood.sky.beam.max_element()));
         let reach = if in_train {
@@ -235,8 +269,6 @@ pub fn choose_shades(
 }
 
 /// Columns along one side of the picture of a figure seen from above.
-const FIGURE_SIDE: i32 = 32;
-
 pub struct Figure {
     /// Where it stands, in pixels of model space.
     pub place: Vec3,
@@ -254,6 +286,8 @@ pub struct Figure {
 #[derive(Resource)]
 pub struct Figures {
     pub all: Vec<Figure>,
+    /// The first few boards are members of the crew.
+    pub crew: usize,
     pub columns: Handle<Image>,
 }
 
@@ -261,6 +295,7 @@ impl FromWorld for Figures {
     fn from_world(world: &mut World) -> Self {
         Self {
             all: Vec::new(),
+            crew: 0,
             columns: world.resource_mut::<Assets<Image>>().add(Image::default()),
         }
     }
@@ -278,8 +313,31 @@ fn extent_of(footprint: &Footprint) -> (f32, u8) {
             most = (most.0.max(away), most.1.max(top));
         }
     }
-    // The light pass looks no farther, and counts in whole pixels.
-    (most.0.ceil().min(24.0), most.1)
+    // The light pass packs the reach into the low seven bits of the height.
+    (most.0.ceil().min(127.), most.1)
+}
+
+/// People fit in 32 columns. Reserve wider squares while a large machine
+/// is in view, so raising an arm cannot clip its shadow at either edge.
+fn figure_sheet(prints: &[&Footprint]) -> (i32, i32, Vec<u8>) {
+    let largest = prints
+        .iter()
+        .map(|fp| fp.size.max_element() as u32)
+        .max()
+        .unwrap_or(0);
+    let side = largest.max(32).next_power_of_two() as i32;
+    let width = side * MAX_FIGURES as i32;
+    let mut pixels = vec![0; (width * side * 4) as usize];
+    for (index, fp) in prints.iter().enumerate() {
+        for y in 0..fp.size.y {
+            for x in 0..fp.size.x {
+                let column = &fp.columns[(y * fp.size.x + x) as usize];
+                let texel = (y * width + index as i32 * side + x) as usize * 4;
+                pixels[texel..texel + 4].copy_from_slice(column.solid.as_flattened());
+            }
+        }
+    }
+    (width, side, pixels)
 }
 
 pub fn gather_figures(
@@ -295,6 +353,7 @@ pub fn gather_figures(
         (&Layer, &Transform),
         &Shade,
         &InheritedVisibility,
+        Has<Player>,
     )>,
     mut drawn: Local<Vec<AssetId<Image>>>,
     mut extents: Local<Vec<(f32, u8)>>,
@@ -303,11 +362,15 @@ pub fn gather_figures(
     let away = |pos: &Pos| project(pos.tile, pos.height).distance_squared(center);
     let mut near: Vec<_> = people
         .iter()
-        .filter(|(.., visible)| visible.get())
+        .filter(|(.., visible, _)| visible.get())
         .filter(|(_, sprite, ..)| footprints.contains_key(&sprite.image.id()))
         .collect();
     near.sort_by(|(a, ..), (b, ..)| away(a).total_cmp(&away(b)));
     near.truncate(MAX_FIGURES);
+    // Keep the same set of nearby shadow casters. Place the crew first
+    // so the light pass can pick out a coat without lighting a hidden foe.
+    near.sort_by_key(|(.., crew)| !*crew);
+    figures.crew = near.iter().take_while(|(.., crew)| *crew).count();
     let looks: Vec<_> = near
         .iter()
         .map(|(_, sprite, ..)| sprite.image.id())
@@ -317,7 +380,7 @@ pub fn gather_figures(
     }
     figures.all = (near.iter().zip(&*extents))
         .map(
-            |((pos, sprite, (layer, transform), shade, _), (reach, top))| Figure {
+            |((pos, sprite, (layer, transform), shade, ..), (reach, top))| Figure {
                 place: (drawn_tile(transform, pos, ride.lift(**layer, false)) * 16.0)
                     .extend(pos.height.round()),
                 corner: footprints[&sprite.image.id()].corner,
@@ -334,29 +397,13 @@ pub fn gather_figures(
     if *drawn == looks {
         return;
     }
-    let width = FIGURE_SIDE * MAX_FIGURES as i32;
-    let mut pixels = vec![0; (width * FIGURE_SIDE * 4) as usize];
-    for (index, id) in looks.iter().enumerate() {
-        let footprint = &footprints[id];
-        let size = footprint.size.min(IVec2::splat(FIGURE_SIDE));
-        for y in 0..size.y {
-            for x in 0..size.x {
-                let column = &footprint.columns[(y * footprint.size.x + x) as usize];
-                let texel = (y * width + index as i32 * FIGURE_SIDE + x) as usize * 4;
-                pixels[texel..texel + 4].copy_from_slice(column.solid.as_flattened());
-            }
-        }
-    }
+    let prints: Vec<_> = looks.iter().map(|id| &footprints[id]).collect();
+    let (width, side, pixels) = figure_sheet(&prints);
     *drawn = looks;
     // The handle is kept alive here, so this cannot fail.
     let _ = images.insert(
         figures.columns.id(),
-        image_of(
-            width as u32,
-            FIGURE_SIDE as u32,
-            pixels,
-            TextureFormat::Rgba8Unorm,
-        ),
+        image_of(width as u32, side as u32, pixels, TextureFormat::Rgba8Unorm),
     );
 }
 
@@ -367,5 +414,56 @@ impl Plugin for LampsPlugin {
         app.init_resource::<Lamps>().init_resource::<Figures>();
         app.register_required_components::<Player, Shade>();
         app.register_required_components::<Stranger, Shade>();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_crane_casts_a_shadow_out_to_the_tips_of_both_arms() {
+        let mut widest = 0.;
+        let mut extended = false;
+        for (look, model) in crate::art::custodian::all() {
+            let fp = model.footprint();
+            let (width, side, pixels) = figure_sheet(&[&fp, &fp]);
+            assert!(
+                fp.size.max_element() <= side && side <= 64,
+                "{look:?} {:?}",
+                fp.size
+            );
+            let (reach, _) = extent_of(&fp);
+            widest = f32::max(widest, reach);
+            for (i, column) in fp.columns.iter().enumerate() {
+                let (x, y) = (i as i32 % fp.size.x, i as i32 / fp.size.x);
+                let texel = (y * width + side + x) as usize * 4;
+                assert_eq!(&pixels[texel..texel + 4], column.solid.as_flattened());
+                if column.solid[0][1] > 0 {
+                    let center = (fp.corner + IVec2::new(x, y)).as_vec2() + 0.5;
+                    assert!(center.length() * COLUMN <= reach, "{look:?} {center}");
+                    extended |= x >= 32 || y >= 32;
+                }
+            }
+        }
+        assert!(extended && widest > 24.);
+    }
+
+    #[test]
+    fn only_a_figure_in_a_searchlight_takes_its_shadow() {
+        let beam = Spotlight {
+            axis: Vec3::new(0., 80., -110.),
+            radius: 34.,
+        };
+        for part in [0.25, 0.6, 1.] {
+            let at = beam.axis * part;
+            let reach = part * beam.radius + 2.;
+            assert_eq!(beam.share(at), 1.);
+            assert_eq!(beam.share(-at), 0.);
+            let half = beam.share(at + Vec3::X * reach * 0.785);
+            assert!((half - 0.5).abs() < 0.001);
+            assert_eq!(beam.share(at + Vec3::X * (reach + 1.)), 0.);
+        }
+        assert_eq!(Spotlight::default().share(Vec3::NEG_Y), 1.);
     }
 }

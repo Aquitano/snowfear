@@ -190,11 +190,11 @@ struct Wanted {
 }
 
 /// The turn around the upright axis after which something that looks along x looks this way.
-fn yaw_of(way: Vec2) -> f32 {
+pub(super) fn yaw_of(way: Vec2) -> f32 {
     (-way.y).atan2(way.x)
 }
 
-fn eighth(direction: u8) -> f32 {
+pub(super) fn eighth(direction: u8) -> f32 {
     yaw_of(Vec2::from_angle(
         f32::from(direction) * std::f32::consts::FRAC_PI_4,
     ))

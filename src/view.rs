@@ -1,9 +1,14 @@
 //! Renders the world to a small canvas, lights it at the same size and then enlarges the result. The view
 //! through one's own eyes goes the same way with a canvas and a camera of its own.
 
+mod warnings;
+
 use bevy::{
     asset::{AssetEventSystems, embedded_asset},
-    camera::{CameraUpdateSystems, RenderTarget, visibility::RenderLayers},
+    camera::{
+        CameraUpdateSystems, RenderTarget,
+        visibility::{RenderLayers, VisibilitySystems},
+    },
     image::ImageSampler,
     prelude::*,
     reflect::TypePath,
@@ -37,9 +42,9 @@ const GLOW_PREFILTER_TABLE: RenderLayers = RenderLayers::layer(4);
 const GLOW_TABLE: RenderLayers = RenderLayers::layer(5);
 /// What only the camera in the head sees.
 pub const STAGE: RenderLayers = RenderLayers::layer(3);
-/// The canvas is about this high, so a person fills a bit under a fifth of the screen.
-const CANVAS_HEIGHT: f32 = 240.0;
-const CANVAS_MIN_WIDTH: f32 = 340.0;
+/// Keep room over the player's head for tall structures and telegraphed attacks.
+const CANVAS_HEIGHT: f32 = 342.0;
+const CANVAS_MIN_WIDTH: f32 = 430.0;
 /// The camera looks this far above the ground.
 const EYES: f32 = 26.0;
 
@@ -60,10 +65,18 @@ impl Plugin for ViewPlugin {
         .add_systems(PreStartup, spawn_cameras)
         .add_systems(
             PostUpdate,
+            (fit_canvas, aim_camera, follow)
+                .chain()
+                .before(CameraUpdateSystems)
+                .before(TransformSystems::Propagate)
+                .before(AssetEventSystems),
+        )
+        .add_systems(
+            PostUpdate,
+            // The hull can be gone this frame and the inside visible.
+            // Read inherited visibility after Bevy propagates that change,
+            // so the light and shadow maps match the sprites on the sill.
             (
-                fit_canvas,
-                aim_camera,
-                follow,
                 gather_lamps,
                 choose_shades,
                 gather_figures,
@@ -72,8 +85,7 @@ impl Plugin for ViewPlugin {
                 shine,
             )
                 .chain()
-                .before(CameraUpdateSystems)
-                .before(TransformSystems::Propagate)
+                .after(VisibilitySystems::VisibilityPropagate)
                 .before(AssetEventSystems),
         );
     }
@@ -145,6 +157,7 @@ pub struct Halo {
 #[derive(Resource, Default)]
 pub struct Mood {
     pub sky: Sky,
+    pub aurora: f32,
     /// Light without a source in roofed places.
     pub indoors: Vec3,
     /// How far into a tunnel the train is.
@@ -177,7 +190,7 @@ pub struct Focus(pub Vec2);
 pub struct Outlook(pub Option<Vec2>);
 
 /// Beside the engine.
-pub const TITLE_VIEW: Vec2 = Vec2::new(6.0, -8.5);
+pub const TITLE_VIEW: Vec2 = Vec2::new(9.85, -10.0);
 
 #[derive(ShaderType, Clone, Copy, Default, Debug)]
 struct Light {
@@ -187,13 +200,15 @@ struct Light {
     color: Vec4,
     /// Radius and power of the halo, reach, shadow mode (0 none, 1 scenery, 2 also figures).
     halo: Vec4,
+    /// From the source to the focus, then the radius there. Zero for a bare bulb.
+    cone: Vec4,
 }
 
 #[derive(ShaderType, Clone, Copy, Default, Debug)]
 struct Figure {
     /// Position in model space, and the light in which it throws a shadow.
     place: Vec4,
-    /// First column, how dark the shadow is, and how far it goes from its place with 32 times its height.
+    /// First column, how dark the shadow is, and how far it goes from its place with 128 times its height.
     corner: Vec4,
 }
 
@@ -204,7 +219,7 @@ struct Lighting {
     beam: Vec4,
     /// Where the beam comes from. The first two parts have a length of 1.
     beam_from: Vec4,
-    /// First column of the relief map and its side.
+    /// First column of the relief map, its side and the northern light.
     map: Vec4,
     /// Position of the canvas centre on the screen plane of the world, and the way to where a blow
     /// came from. Both with y down.
@@ -222,9 +237,12 @@ struct Lighting {
     wind: Vec4,
     /// The numbers of the lamps whose light can show: outside, under a roof, and those with a halo.
     shown: [Vec4; MAX_LAMPS],
+    /// Three lamp counts and the number of people at the front of the figure sheet.
     shown_count: Vec4,
     lights: [Light; MAX_LAMPS],
     figures: [Figure; MAX_FIGURES],
+    warnings: warnings::Floor,
+    glaze: crate::stops::glaze::Glaze,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -704,6 +722,7 @@ fn shine(
     run: Res<Run>,
     lamps: Res<Lamps>,
     figures: Res<Figures>,
+    signals: warnings::Signals,
     map: Res<ReliefMap>,
     eyes: Res<Eyes>,
     (motion, gaze, own, ground): (Res<Motion>, Res<Gaze>, Res<Own>, Res<Ground>),
@@ -734,6 +753,8 @@ fn shine(
         return;
     };
     let lighting = &mut material.lighting;
+    lighting.warnings.gather(&ground, signals);
+    lighting.glaze.bring_along(ground.stop, motion.stop_offset);
     let Sky {
         fill, beam, from, ..
     } = mood.sky;
@@ -744,7 +765,11 @@ fn shine(
     lighting.beam_from = (from / from.truncate().length()).extend(0.0);
     // Weather eases out while the player's tile is under a roof.
     lighting.beam_from.w = *weather_open;
-    lighting.map = map.corner.as_vec2().extend(MAP_SIDE as f32).extend(0.0);
+    lighting.map = map
+        .corner
+        .as_vec2()
+        .extend(MAP_SIDE as f32)
+        .extend(mood.aurora);
     // Ahead is the upper edge, whichever way the head is turned.
     let blow = match *eyes {
         Eyes::Above => mood.blow,
@@ -801,11 +826,12 @@ fn shine(
             }
         }
     }
-    lighting.shown_count = Vec3::from(counts.map(|count| count as f32)).extend(0.0);
+    lighting.shown_count = Vec3::from(counts.map(|count| count as f32)).extend(figures.crew as f32);
     for (light, lamp) in lighting.lights.iter_mut().zip(&**lamps) {
         *light = Light {
             place: lamp.place.extend(lamp.radius),
             color: lamp.color.extend(lamp.power),
+            cone: lamp.spot.axis.extend(lamp.spot.radius),
             halo: Vec4::new(
                 lamp.halo_radius,
                 lamp.halo_power,
@@ -835,7 +861,7 @@ fn shine(
                 .corner
                 .as_vec2()
                 .extend(figure.strength)
-                .extend(figure.reach + 32.0 * f32::from(figure.top)),
+                .extend(figure.reach + 128.0 * f32::from(figure.top)),
         };
     }
 }
@@ -848,9 +874,11 @@ mod tests {
     fn a_figure_is_out_of_the_picture_at_its_edge_on_every_screen() {
         let focus = Vec2::new(12.0, 8.0);
         for (window, canvas) in [
-            (UVec2::new(1280, 720), Vec2::new(428.0, 240.0)),
-            (UVec2::new(1920, 1080), Vec2::new(384.0, 216.0)),
-            (UVec2::new(2560, 1440), Vec2::new(428.0, 240.0)),
+            (UVec2::new(1280, 720), Vec2::new(640.0, 360.0)),
+            (UVec2::new(1920, 1080), Vec2::new(640.0, 360.0)),
+            (UVec2::new(2560, 1440), Vec2::new(640.0, 360.0)),
+            (UVec2::new(1366, 768), Vec2::new(684.0, 384.0)),
+            (UVec2::new(1080, 1920), Vec2::new(540.0, 960.0)),
         ] {
             let edge = canvas / 2.0 + LEANS_UP_TO + FIGURE;
             for side in [Vec2::X, Vec2::NEG_X, Vec2::Y, Vec2::NEG_Y] {

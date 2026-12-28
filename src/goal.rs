@@ -40,15 +40,25 @@ pub enum Page {
 pub enum Group {
     Found,
     Machines,
+    Wall,
     Weapons,
     Gear,
 }
 
 impl Group {
+    /// Full text entries fill one row. Small tiles fit eight across.
+    pub const fn columns(self) -> usize {
+        match self {
+            Group::Found | Group::Wall => 8,
+            _ => 1,
+        }
+    }
+
     pub fn title(self) -> &'static str {
         match self {
             Group::Found => "Found",
             Group::Machines => "For the train",
+            Group::Wall => "Between the windows",
             Group::Weapons => "Guns",
             Group::Gear => "Parts and gear",
         }
@@ -59,6 +69,7 @@ impl Entry {
     pub fn group(self) -> Group {
         match self {
             Entry::Found(_) => Group::Found,
+            Entry::Wish(Wish::Build(Kind::Appliance(_))) => Group::Wall,
             Entry::Wish(Wish::Build(_) | Wish::Car) => Group::Machines,
             Entry::Wish(Wish::Make(recipe)) if recipe.gun().is_some() => Group::Weapons,
             Entry::Wish(Wish::Make(_)) => Group::Gear,
@@ -97,6 +108,7 @@ impl Wish {
     pub fn ready(self, run: &Run) -> &'static str {
         match self {
             Wish::Build(_) if run.plan_to_draw().is_none() => "Throw the pieces in.",
+            Wish::Build(Kind::Appliance(_)) => "Hang it between two windows.",
             Wish::Build(_) => "Enough. Place it in the train.",
             Wish::Make(_) if self.paid(run) != Cost::default() => "Throw the pieces in.",
             Wish::Make(recipe) => match recipe.bench() {
@@ -215,7 +227,17 @@ impl Run {
             Page::Station(Kind::Forge) => &[Kind::Watchdog],
             Page::Station(_) => &[],
         };
-        let builds = builds.iter().copied().filter(is_needed).map(Wish::Build);
+        let appliances = self
+            .kit
+            .lands()
+            .filter(|_| page == Page::Build)
+            .map(Kind::Appliance);
+        let builds = builds
+            .iter()
+            .copied()
+            .chain(appliances)
+            .filter(is_needed)
+            .map(Wish::Build);
         let makes = self
             .known
             .iter()

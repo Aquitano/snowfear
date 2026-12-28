@@ -250,11 +250,20 @@ fn spawn_passing(commands: &mut Commands, art: &Art) {
             art.sprite(look),
         ));
     };
-    part(0.0, Look::Engine { plough: true });
+    part(0.0, Look::RivalEngine);
     for car in 0..CARS {
-        let number = car as u8 + 1;
-        part(car_start(car), Look::ClosedCar { number, lit: true });
+        let load = (car % crate::rival::CARS) as u8;
+        part(car_start(car), Look::PassingCar(load));
     }
+    commands.spawn((
+        crate::InRun,
+        Passing(0.),
+        Pos::new(TRACK_X, 200., 0.),
+        Layer::FarSide,
+        Nudge(6.5),
+        crate::rival::Drive::default(),
+        art.sprite(Look::RivalRods(0)),
+    ));
     let lamp = |radius: f32, power: f32| {
         Glow::new(red, radius, power)
             .flickers(0.05)

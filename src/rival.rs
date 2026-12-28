@@ -70,7 +70,7 @@ const WAVES: u32 = 3;
 /// Limit reinforcements and driver health even after many wins.
 const MAX_RANK: u32 = 6;
 const CUT_SECONDS: f32 = 1.3;
-const CARS: usize = 3;
+pub const CARS: usize = 3;
 const RED: Vec3 = Vec3::new(1.0, 0.16, 0.1);
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -138,6 +138,22 @@ impl Rival {
     /// Where its near side runs while it is in the picture, and how far it still is behind.
     pub fn place(&self) -> Option<Vec2> {
         self.phase.map(|_| Vec2::X * DECK_X + self.offset)
+    }
+
+    /// Seen from the high camera, the approaching cab can briefly hide
+    /// a crew member. Only show the silhouette while the line from their
+    /// knees to the camera actually crosses the cab or the pressure drum.
+    pub fn hides(&self, tile: Vec2) -> bool {
+        let Some(engine) = self.place() else {
+            return false;
+        };
+        let from = ((tile - engine) * crate::iso::HALF_TILE.x).extend(FLOOR + 8.);
+        // In model space the sight line rises a pixel for each pixel
+        // travelled along both horizontal axes.
+        let crosses =
+            |min: Vec3, max: Vec3| (min - from).max_element().max(0.) < (max - from).min_element();
+        crosses(Vec3::new(-4., -84., 31.), Vec3::new(68., -10., 100.))
+            || crosses(Vec3::new(0., -195., 22.), Vec3::new(64., -84., 82.))
     }
 
     pub fn is_hunting(&self) -> bool {
@@ -696,18 +712,22 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
             art.sprite(Look::Track),
         ));
     }
-    let tinted = |look: Look| {
-        let (sprite, anchor) = art.sprite(look);
-        let color = Color::srgb(0.9, 0.62, 0.58);
-        (Sprite { color, ..sprite }, anchor)
-    };
     commands.spawn((
         crate::InRun,
         OnRival,
         pos(0.0, 0.0, 0.0),
         near,
         Nudge(-30.0),
-        tinted(Look::Engine { plough: true }),
+        art.sprite(Look::RivalEngine),
+    ));
+    commands.spawn((
+        crate::InRun,
+        OnRival,
+        pos(0., 0., 0.),
+        near,
+        Nudge(-29.5),
+        Drive::default(),
+        art.sprite(Look::RivalRods(0)),
     ));
     let lamp = |radius: f32, power: f32, lift: f32| {
         Glow::new(RED, radius, power)
@@ -722,6 +742,19 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
         near,
         Visibility::default(),
         lamp(230.0, 1.9, 0.0),
+    ));
+    commands.spawn((
+        crate::InRun,
+        OnRival,
+        pos(2., -14.75, 41.),
+        near,
+        Visibility::default(),
+        Soft,
+        crate::lamps::Spotlight {
+            axis: Vec3::new(-53., -155., -41.),
+            radius: 45.,
+        },
+        lamp(290., 2.15, 0.),
     ));
     // The back wall of the engine would be a black hole without it.
     commands.spawn((
@@ -745,7 +778,7 @@ fn spawn_rival(commands: &mut Commands, art: &Art, run: &mut Run) {
             pos(0.0, start, 0.0),
             near,
             Nudge(-25.0),
-            art.sprite(Look::DeckCar),
+            art.sprite(Look::DeckCar(car as u8)),
         ));
         commands.spawn((
             crate::InRun,
@@ -857,6 +890,30 @@ fn spawn_lever(commands: &mut Commands, art: &Art, cars: usize, from: Vec2) {
             .flickers(0.3)
             .lifted(14.0),
     ));
+}
+
+/// Keep the same pivot as the locomotive. As the trains draw level the
+/// two speeds agree. The relative movement also counts during a pass.
+#[derive(Component, Default)]
+pub struct Drive(u8);
+
+pub fn turn_wheels(
+    motion: Res<Motion>,
+    art: Res<Art>,
+    mut engines: Query<(&Pos, &mut Drive, &mut Sprite, &mut Anchor)>,
+) {
+    for (pos, mut drive, mut sprite, mut anchor) in &mut engines {
+        let phase = crate::art::drive_phase(motion.odometer - pos.tile.y);
+        if drive.0 != phase {
+            drive.0 = phase;
+            art.repaint(
+                Look::RivalRods(phase),
+                Color::WHITE,
+                &mut sprite,
+                &mut anchor,
+            );
+        }
+    }
 }
 
 /// Somebody in a cage.
@@ -1078,6 +1135,21 @@ pub fn leap_from(run: &Run, aboard: bool, at: Vec2) -> Option<Vec2> {
 mod tests {
     use super::*;
     use crate::{fire::Notch, train::DOOR_Y};
+
+    #[test]
+    fn a_passing_cab_briefly_covers_the_first_carriage() {
+        let mut rival = Rival::new(Legacy::default());
+        let window = Vec2::new(3.2, 1.9);
+        assert!(!rival.hides(window));
+        rival.phase = Some(Phase::Coming(0.7));
+        rival.offset = Vec2::new(0., 7.);
+        assert!(rival.hides(window));
+        assert!(!rival.hides(Vec2::new(0.5, 1.9)));
+        assert!(!rival.hides(window + Vec2::Y * CAR_PITCH));
+        rival.offset = Vec2::ZERO;
+        rival.phase = Some(Phase::Beside(20.));
+        assert!(!rival.hides(window));
+    }
 
     #[test]
     fn it_comes_now_and_then_and_never_at_first() {

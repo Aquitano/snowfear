@@ -5,7 +5,11 @@ use bevy::{platform::collections::HashMap, prelude::*};
 use serde::Deserialize;
 
 use super::{figures::decode, file, notes, raster};
-use crate::arms::Item;
+use crate::{arms::Item, stops::Land};
+
+mod routes;
+mod stamps;
+mod workshop;
 
 /// Name and content of everything in `assets/icons`.
 static FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
@@ -75,6 +79,14 @@ pub enum Icon {
     Saw,
     Lance,
     Arc,
+    #[serde(skip)]
+    District(Land),
+    #[serde(skip)]
+    Appliance(Land),
+    #[serde(skip)]
+    Reactor,
+    #[serde(skip)]
+    Stamp(crate::stops::Stop, bool),
 }
 
 impl From<Item> for Icon {
@@ -113,7 +125,12 @@ pub fn cut_all() -> Vec<(Icon, Image)> {
         raster::image(wide, high, pixels)
     };
     let icons = notes.icons.into_iter();
-    icons.map(|(icon, place)| (icon, cut(place))).collect()
+    icons
+        .map(|(icon, place)| (icon, cut(place)))
+        .chain(routes::badges())
+        .chain(workshop::pictures())
+        .chain(stamps::pictures())
+        .collect()
 }
 
 #[cfg(test)]

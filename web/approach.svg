@@ -1,0 +1,114 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 360 128" shape-rendering="crispEdges">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#09121d"/>
+      <stop offset=".44" stop-color="#1b364c"/>
+      <stop offset=".78" stop-color="#356276"/>
+      <stop offset="1" stop-color="#152e41"/>
+    </linearGradient>
+    <linearGradient id="boreal" x2=".12" y2="1">
+      <stop stop-color="#51b4ae" stop-opacity="0"/>
+      <stop offset=".79" stop-color="#6acaca" stop-opacity=".14"/>
+      <stop offset="1" stop-color="#6cd9bc" stop-opacity=".55"/>
+    </linearGradient>
+    <linearGradient id="beam">
+      <stop stop-color="#ffedb9" stop-opacity=".72"/>
+      <stop offset=".8" stop-color="#ffe4a3" stop-opacity=".08"/>
+      <stop offset="1" stop-color="#ffdc90" stop-opacity="0"/>
+    </linearGradient>
+    <linearGradient id="edge">
+      <stop stop-color="#09121d"/>
+      <stop offset=".21" stop-color="#09121d" stop-opacity="0"/>
+      <stop offset=".79" stop-color="#09121d" stop-opacity="0"/>
+      <stop offset="1" stop-color="#09121d"/>
+    </linearGradient>
+    <g id="fir">
+      <path d="M-1 0h3v7h2v5H2v1h3v4h2v3H4v2h2v3h3v4h2v3H6v3h2v4h3v4h3v3H2v7h-5v-8h-10v-4h3v-4h2v-3h3v-3h-5v-3h2v-4h3v-3h-2v-3h3v-5h2v-2h-2V7h2V3h1Z"/>
+      <path fill="#447388" d="M1 7h3v3H1zM2 14h2v3h3v2H3v-2H0v-2h2zM-4 23h3v2h-3v2h-4v-1h2v-2h2zM4 23h2v3h3v2H5v-2H3zM2 35h5v2h2v2h3v1H7v-2H4v-1H2z"/>
+    </g>
+    <g id="distant">
+      <use href="#fir" transform="translate(0 14) scale(.4)"/>
+      <use href="#fir" transform="translate(8 4) scale(.58)"/>
+      <use href="#fir" transform="translate(18 9) scale(.48)"/>
+      <use href="#fir" transform="translate(25 17) scale(.35)"/>
+      <use href="#fir" transform="translate(32 1) scale(.65)"/>
+    </g>
+    <g id="pier">
+      <path d="M0 0h4v37H0zm23 0h4v37h-4zM-4 2h34v3H-4zM-2 23h31v3H-2z"/>
+      <path d="M3 5l20 17M3 22 23 5" stroke="#0a1422" stroke-width="2"/>
+      <path fill="#264155" d="M2 6h1v17H2zm22 0h1v17h-1zM0 24h27v1H0z"/>
+    </g>
+    <g id="wheels">
+      <path d="M0 0h19v4H0z"/>
+      <path d="M-1 1h7v5h-7zM13 1h7v5h-7z" fill="#09121d"/>
+      <path d="M1 2h3v2H1zm14 0h3v2h-3z" fill="#78594a"/>
+    </g>
+    <g id="car">
+      <path d="M2 2h67v20H2zM0 4h71v3H0zm1 17h74v3H1zM0 19h2v3H0z"/>
+      <path fill="#325269" d="M4 6h63v13H4z"/>
+      <path fill="#67889a" d="M2 2h66v3H2zm4 14h59v1H6z"/>
+      <path fill="#b3c7c9" d="M5 0h13v1h9V0h19v1h18v2H5z"/>
+      <path fill="#142335" d="M5 7h60v8H5zM4 18h63v3H4z"/>
+      <path fill="#ffb05c" d="M7 9h6v5H7zm11 0h5v5h-5zm8 0h6v5h-6zm15 0h6v5h-6zm9 0h5v5h-5z"/>
+      <path fill="#fff3ba" d="M9 10h3v3H9zm18 0h4v3h-4zm16 0h2v3h-2z"/>
+      <path fill="#744130" d="M36 9h3v5h-3zm23 0h4v5h-4z"/>
+      <use href="#wheels" x="6" y="22"/><use href="#wheels" x="46" y="22"/>
+    </g>
+    <pattern id="stars" width="79" height="51" patternUnits="userSpaceOnUse">
+      <path fill="#acd5de" d="M1 17h1v1H1zM16 5h1v1h-1zM42 13h1v1h-1zM36 38h1v1h-1zM62 7h1v1h-1zM68 26h1v1h-1z"/>
+      <path fill="#53788e" d="M8 29h1v1H8zM73 33h1v1h-1zM49 8h1v1h-1zM26 23h1v1h-1zM60 46h1v1h-1z"/>
+    </pattern>
+  </defs>
+  <path fill="url(#sky)" d="M0 0h360v119H0z"/>
+  <path fill="url(#boreal)" d="M61 0h240l-13 22h-16v2h-15v3h-10v3h-8v2h-18v-1h-10v-1h-15v2h-13v2h-13v3h-13v4h-12v4h-14v2h-25v-2H93v-2H79z"/>
+  <path fill="url(#boreal)" d="M160 4h147l-6 28h-24v3h-15v3h-15v2h-30v-1h-17v1h-22v2h-23l20-4h14v-2h12v-2h17v1h15v-1h10v-1h10v-3h-12v-1h-20v1h-23v2h-14v2h-14v2h-10z"/>
+  <path fill="url(#stars)" d="M0 2h360v52H0z"/>
+  <path fill="#568297" d="m0 78 43-25 11 4 35-30 20 17 20-10 65 43 48-39 13 8 34-28 25 25 8-2 38 29v34H0z"/>
+  <path fill="#b0c8d1" d="m58 54 31-27 21 18-13-5 5 7-14-10-10 12 3-9zm56-12 15-8 12 9-11-3-7 6v-5zm107 13 21-17 10 7-9-2-2 7-4-3zm36-11 32-26 24 24-21-13 6 11-11-8-12 11 6-12z"/>
+  <path fill="#29485f" d="m0 52 35 21 31-12 17-11-9 13 29-19 20 11 3-4 25 16 17-12 29 12 34-16-8 12 39-22 12 6 15-7-10 15 27-16 8 5 21-5 25 8v55H0z"/>
+  <g fill="#183347">
+    <use href="#distant" x="29" y="43"/><use href="#distant" x="66" y="45"/>
+    <use href="#distant" x="108" y="48"/><use href="#distant" x="138" y="49"/>
+    <use href="#distant" x="239" y="47"/><use href="#distant" x="280" y="41"/>
+    <path d="M0 77h360v37H0z"/>
+  </g>
+  <!-- The last lamp on the pass, visible through three layers of pines. -->
+  <path fill="#0c1b2b" d="M279 80V43h1v-8h2v8h2v37h-2V53h-2v27zm-7-32h18v2h-18zM257 74h18v9h-18z"/>
+  <path fill="#ffb454" d="M280 38h2v3h-2zm-20 38h3v2h-3zm6 0h4v2h-4z"/>
+  <!-- Steam caught in the crosswind. -->
+  <path fill="#7793a3" opacity=".6" d="M224 59h-9v-6h-6v-3h-17v1h-22v-3h-15v-4h-22v-3h-13v-3h-11v-2h18v-4h19v-3h22v3h9v3h18v3h8v4h13v4h6v5h2z"/>
+  <path fill="#c6d6d8" opacity=".72" d="M224 54h-4v-5h-5v-4h-15v-3h-7v-2h-17v-2h-10v-3h-12v-2h15v1h6v2h17v2h11v3h7v2h7v3h5z"/>
+  <path fill="#ffab46" d="M211 50h3v1h-3zm-14-6h2v1h-2zm-13 2h1v1h-1zm26-14h2v1h-2zm-48 12h1v1h-1z"/>
+  <!-- Low trestle, rail and the two coaches. -->
+  <g fill="#09121d">
+    <use href="#pier" x="85" y="93"/><use href="#pier" x="149" y="93"/><use href="#pier" x="213" y="93"/><use href="#pier" x="277" y="93"/>
+    <path d="M16 90h328v5H16z"/>
+    <path fill="#90aab7" d="M16 89h328v1H16z"/>
+    <use href="#car" x="18" y="61"/>
+    <use href="#car" x="93" y="61"/>
+  </g>
+  <path fill="url(#beam)" d="M247 69l96-26v45l-96-13z"/>
+  <path fill="#08111c" d="M164 81h5V57h-3v-4h38v5h-4v7h5v-4h11v-6h-2v-3h13v3h-2v6h6v3h11v4h5v10h3v5h3v3h4v3h-13v-3h-62v-2h-18z"/>
+  <path fill="#33566c" d="M170 58h28v18h-28zm32 8h37v13h-37z"/>
+  <path fill="#567789" d="M168 53h35v3h-35zm34 11h34v2h-34zm16-7h4v4h-4z"/>
+  <path fill="#bed4de" d="M169 51h14v-1h13v1h7v2h-34zm48 12h20v2h-20z"/>
+  <path fill="#1b2c3c" d="M172 60h22v13h-22zm27 11h40v8h-40z"/>
+  <path fill="#f3a650" d="M174 61h5v9h-5zm8 0h10v9h-10zm20 7h34v1h-34zm-32 10h76v2h-76z"/>
+  <path fill="#fff2b0" d="M185 62h6v6h-6zm58 7h5v6h-5z"/>
+  <path fill="#ac5037" d="M179 67h5v3h-5zm7-2h2v5h-2zm-17 15h13v2h-13zm66 1h15v3h-15z"/>
+  <path fill="#526478" d="M207 65h2v13h-2zm15 0h2v13h-2zm11 0h2v13h-2z"/>
+  <path fill="#fbcc81" d="M245 78h5v1h-5zm5 5h3v1h-3zm4 3h2v1h-2z"/>
+  <g fill="#070e19">
+    <use href="#wheels" x="171" y="83"/><use href="#wheels" x="195" y="83"/>
+    <use href="#wheels" x="219" y="83"/>
+    <path fill="#795449" d="M174 85h38v1h-38zm39-1h20v1h-20z"/>
+  </g>
+  <path fill="#0d2032" d="M0 83h50v4h19v3h37v5h15v5h-13v3h-9v7H68v5H0zm360-5h-30v6h-15v4h-17v4h-44v4h11v3h14v5h26v6h55z"/>
+  <path fill="#7493a5" d="M24 82h33v3h20v3h30v2H75v-2H50v-2H24zm268 5h20v-3h21v-2h19v5h-34v1h-19v2h-30v-1h23zM91 96h25v1H91zm184 2h18v2h-18z"/>
+  <g fill="#0a192a">
+    <use href="#fir" x="5" y="22"/><use href="#fir" x="36" y="35"/><use href="#fir" x="55" y="56"/>
+    <use href="#fir" x="314" y="47"/><use href="#fir" x="338" y="24"/>
+  </g>
+  <path fill="#09121d" d="M0 89h46v10h20v5h31v6h18v4h22v4h29v2h27v-3h22v-3h17v-3h27v-4h32v-6h28V90h41v38H0z"/>
+  <path fill="url(#edge)" d="M0 0h360v128H0z"/>
+</svg>

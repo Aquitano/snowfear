@@ -19,8 +19,15 @@ pub fn banked(model: Model, half: [f32; 2]) -> Model {
         .ellipsoid([-x * 0.1, y * 0.8, 0.0], [x, y * 0.5, 7.0], DRIFTED)
 }
 
-/// Every seed grows a different tree, and none of them is well. Seeds 2 and 3 are dead.
+/// The first four are the original thin spruces and deadwood. The lower
+/// valleys also hold young firs, birches and the old orchards.
 pub fn tree(seed: u8) -> Model {
+    match seed {
+        4..=6 => return fir(seed),
+        7..=8 => return birch(seed),
+        9..=11 => return orchard(seed),
+        _ => {}
+    }
     let mut rng = fastrand::Rng::with_seed(seed as u64 * 7 + 3);
     let is_dead = seed >= 2;
     let height = [104.0, 70.0, 96.0, 84.0][seed as usize];
@@ -494,4 +501,128 @@ pub fn lamp_post() -> Model {
             textured(LAMPLIGHT, Texture::Glowing),
         )
         .ellipsoid([0.0, 0.0, -1.0], [8.0, 8.0, 6.0], DRIFTED)
+}
+
+// Slabs of snow weigh down one side of the crown. The young trees keep
+// their lower branches, while the old ones have been stripped for kindling.
+fn fir(seed: u8) -> Model {
+    let (h, reach, start, snow) = match seed {
+        4 => (63., 17., 0.22, 0.82),
+        5 => (118., 19., 0.39, 0.6),
+        _ => (83., 12., 0.2, 0.28),
+    };
+    let bark = plain(DARK_WOOD).snowed(0.35);
+    let dark = textured(NEEDLES, Texture::Eaten(LEAF, 0.27));
+    let white = textured(SNOW, Texture::Snow);
+    let mut m = Model::new().capsule([0., 0., 1.], [2., -3., h], 2.65, bark);
+    let mut rng = fastrand::Rng::with_seed(100 + seed as u64);
+    for tier in 0..7 {
+        let t = tier as f32 / 7.;
+        let root = Vec3::new(t * 2., -3. * t, h * (start + (1. - start) * t));
+        for n in 0..6 {
+            let angle = n as f32 * 1.047 + tier as f32 * 1.8 + 0.3 * rng.f32();
+            let span = reach * (1. - t * 0.68) * (0.8 + rng.f32() * 0.32);
+            let dir = Vec2::from_angle(angle);
+            let end = root + (dir * span).extend(-0.49 * span);
+            let r = 3.5 - t * 1.9;
+            m = m.capsule(root, end, r, dark).capsule(
+                root.lerp(end, 0.52),
+                end + (dir * 2.).extend(-3.2),
+                r * 0.68,
+                dark,
+            );
+            if rng.f32() < snow || n == 2 {
+                let up = Vec3::Z * r * 0.85;
+                m = m.capsule(root.lerp(end, 0.25) + up, end + up, r * 0.73, white);
+            }
+        }
+    }
+    banked(m, [9., 9.]).shadow([0., 0.], [reach, reach])
+}
+
+fn birch(seed: u8) -> Model {
+    let bark = textured(PALE, Texture::Eaten(DARK_WOOD, 0.25)).snowed(0.32);
+    let twig = plain(DARK_WOOD).snowed(0.38);
+    let (high, bend) = if seed == 7 { (92., -12.) } else { (61., 9.) };
+    let mut m = Model::new().cylinder([0., 0., 0.], 2, 3.8, 24., bark);
+    for (lean, h) in [(1., high), (-0.72, high * 0.77)] {
+        let top = Vec3::new(bend * lean, high * 0.13 * lean, h);
+        let bottom = Vec3::Z * 20.;
+        m = m.capsule(bottom, top, 1.9, bark);
+        for n in 0..5 {
+            let root = bottom.lerp(top, n as f32 * 0.14 + 0.28);
+            let v = Vec2::from_angle(n as f32 * 2.35 + lean * 0.73);
+            let span = 15. - n as f32 * 1.6;
+            let mid = root + (v * span * 0.6).extend(6.);
+            let end = root + (v * span).extend(14.);
+            m = m
+                .capsule(root, mid, 1.1, bark)
+                .capsule(mid, end, 0.85, twig)
+                .capsule(mid, mid + (v.perp() * 6.).extend(10.), 0.65, twig)
+                .capsule(end, end + (v * 4.).extend(8.), 0.6, twig);
+            if n % 2 == 0 {
+                m = m.capsule(mid, mid + Vec3::Z * 2.8, 1.25, DRIFTED);
+            }
+        }
+    }
+    banked(m, [10., 8.]).shadow([0., 0.], [9., 13.])
+}
+
+// A rowan still carrying its berries, a pruned fruit tree and one split
+// clean down the middle. Red wool marks the winter grafts.
+fn orchard(seed: u8) -> Model {
+    let bark = plain(DARK_WOOD).grimy(0.6).snowed(0.4);
+    let fruit = plain(RED);
+    let h = match seed {
+        9 => 48.,
+        10 => 32.,
+        _ => 40.,
+    };
+    let mut m = Model::new()
+        .capsule([0., 0., 1.], [-2., 3., h], 3.7, bark)
+        .capsule([2., -1., 1.], [4., -2., 12.], 3., bark);
+    let limbs = if seed == 11 { 3 } else { 7 };
+    for k in 0..limbs {
+        let v = Vec2::from_angle(k as f32 * 2.42 + seed as f32);
+        let root = Vec3::new(-1., 2., h * 0.56 + k as f32 * 2.1);
+        let mid = root + (v * 10.).extend(7.);
+        let arm = mid + (v * 6.).extend(k as f32 + 8.);
+        let end = arm + (v.perp() * 5.).extend(6.);
+        m = m
+            .capsule(root, mid, 2.1, bark)
+            .capsule(mid, arm, 1.6, bark)
+            .capsule(root + Vec3::Z * 2., mid + Vec3::Z * 2., 1.4, DRIFTED);
+        if seed == 11 {
+            m = m.capsule(arm, arm + Vec3::Z * 6., 1.5, plain(WOOD));
+            continue;
+        }
+        m = m
+            .capsule(arm, end, 1.2, bark)
+            .capsule(arm, arm + (v * 5.).extend(11.), 0.85, bark)
+            .capsule(mid, mid - (v.perp() * 7.).extend(-10.), 1., bark);
+        if seed == 9 {
+            for q in [Vec3::X * 2., Vec3::NEG_Y, Vec3::NEG_Z * 3.] {
+                m = m.ellipsoid(end + q, [1.6; 3], fruit);
+            }
+        } else if k % 2 == 0 {
+            m = m.capsule(mid, mid.lerp(arm, 0.2), 2., fruit).capsule(
+                mid,
+                mid - Vec3::Z * 7.,
+                1.,
+                fruit,
+            );
+        }
+    }
+    banked(m, [8., 9.]).shadow([0., 0.], [11., 11.])
+}
+
+/// The toe kicks up a crescent of powder. A break in the tread separates
+/// the heel and sole. Light from a low lamp catches the raised rim.
+pub fn bootprint(direction: u8) -> Model {
+    let step = Vec2::from_angle(std::f32::consts::FRAC_PI_4 * direction as f32);
+    let dent = plain([0x203044, 0x304462, 0x4c6886, 0x7390a5, 0x8cabc2]);
+    Model::new()
+        .ellipsoid((step * 3.1).extend(0.35), [1.9, 1.9, 0.58], DRIFTED)
+        .ellipsoid((-step * 2.75).extend(0.), [1.65, 1.65, 0.68], dent)
+        .ellipsoid((step * 1.32).extend(0.32), [2.28, 2.28, 0.76], dent)
 }

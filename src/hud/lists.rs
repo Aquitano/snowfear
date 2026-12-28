@@ -12,7 +12,7 @@ use super::{
     put, row, show, sized_ink,
 };
 use crate::{
-    art::Art,
+    art::{Art, icons::Icon},
     choices::{Choice, rows},
     controls::Physical,
     legacy::Legacy,
@@ -67,26 +67,30 @@ pub struct Loud(pub Dial, pub u8);
 /// The keys, and what they do. Two columns, and each has room for its widest key.
 const KEYS: [&[(&[&str], &str)]; 2] = [
     &[
-        (&["W", "A", "S", "D"], "Walk"),
+        (&["W", "A", "S", "D"], "Walk, board or exit"),
         (&["E"], "Use, hold to work"),
         (&[LEFT], "Shoot, or strike"),
         (&[RIGHT], "Strike with the bar"),
-        (&["SPACE"], "Dash, in and out"),
+        (&["SPACE"], "Dash or jump"),
         (&["1", "2", "3"], "Weapons"),
         (&["H"], "Whistle at a stop"),
+        (&["G"], "Hold for the map"),
+        (&["V"], "Change view"),
     ],
     &[
         (&["Q"], "Build, or move"),
         (&["TAB"], "Pack"),
         (&["R"], "Load, or turn"),
         (&["F"], "Throw a flare"),
+        (&["C"], "Use field tool"),
+        (&["X"], "Swap field tool"),
         (&["M"], "Sound on or off"),
         (&["-", "+"], "Cursor size"),
         (&["ESC"], "Pause"),
     ],
 ];
 const KEY_WIDTHS: [f32; 2] = [46.0, 28.0];
-const KEY_HEIGHT: f32 = 19.0;
+const KEY_HEIGHT: f32 = 17.0;
 const LABEL_WIDTH: f32 = 92.0;
 const PROGRESS_WIDTH: f32 = 164.0;
 /// The longest line about a land, so that the page does not change its size from one to the next.
@@ -303,12 +307,16 @@ fn spawn_list(
             if matches!(kind, MenuKind::Title | MenuKind::Together) {
                 spawn_places(room, font);
             }
+            if kind == MenuKind::Title && crate::tryout::IS_IN {
+                spawn_tour(room, font, art);
+            }
+            let is_title = kind == MenuKind::Title;
             let mut page = room.spawn((
                 Plate::Page.node(),
                 Node {
                     min_width: px(176),
-                    padding: UiRect::all(px(14)),
-                    ..column(8.0)
+                    padding: UiRect::all(px(if is_title { 10 } else { 14 })),
+                    ..column(if is_title { 5.0 } else { 8.0 })
                 },
             ));
             // A click beside the title does nothing, and one beside the others leaves them.
@@ -320,30 +328,58 @@ fn spawn_list(
                     super::legacy::spawn_book(page, font, art, legacy.progress, choices);
                     return;
                 }
+                if let MenuKind::Album(land) = kind {
+                    spawn_album(page, font, art, trophies, choices, land);
+                    return;
+                }
+                if kind == MenuKind::Trophies {
+                    spawn_trophies(page, font, art, trophies, choices);
+                    return;
+                }
                 spawn_head(page, font, kind, legacy);
                 if kind == MenuKind::Controls {
                     spawn_keys(page, font);
                 }
-                if kind == MenuKind::Trophies {
-                    spawn_trophies(page, font, trophies, choices);
-                    return;
-                }
                 // The longest lists would not fit otherwise.
                 let (height, gap) = match choices.len() {
                     _ if kind == MenuKind::Lands => (14.0, 1.0),
+                    ..8 if is_title => (18.0, 2.0),
                     ..8 => (20.0, 2.0),
                     8..10 => (17.0, 2.0),
                     _ => (14.0, 0.0),
                 };
-                page.spawn(column(gap)).with_children(|rows| {
-                    // The one about a newer version is the last one, but stands on top.
-                    let on_top = |it: &(usize, &Choice)| *it.1 != Choice::Update;
-                    let mut choices: Vec<_> = choices.iter().enumerate().collect();
-                    choices.sort_by_key(on_top);
-                    for (index, choice) in choices {
-                        spawn_choice(rows, font, index, *choice, height);
+                let mut ordered: Vec<_> = choices.iter().enumerate().collect();
+                // The one about a newer version is the last one, but stands on top.
+                ordered.sort_by_key(|it| *it.1 != Choice::Update);
+                // The long debug pages are two short columns, so every action stays on screen.
+                let column_height = match ordered.len() {
+                    11.. => ordered.len().div_ceil(2),
+                    few => few.max(1),
+                };
+                page.spawn(apart(4.0)).with_children(|columns| {
+                    for choices in ordered.chunks(column_height) {
+                        columns.spawn(column(gap)).with_children(|rows| {
+                            for &(index, choice) in choices {
+                                spawn_choice(rows, font, art, index, *choice, height);
+                            }
+                        });
                     }
                 });
+                if is_title {
+                    // A home build says which release it comes after.
+                    let version = Version::here().map(|version| version.to_string());
+                    let version =
+                        version.or_else(|| Some(format!("{} dev", option_env!("SNOWFEAR_AFTER")?)));
+                    if let Some(version) = version {
+                        page.spawn((
+                            lettering(font, &version, 1.0, DIM),
+                            Node {
+                                align_self: AlignSelf::FlexEnd,
+                                ..default()
+                            },
+                        ));
+                    }
+                }
                 if kind == MenuKind::Lands {
                     page.spawn(column(2.0)).with_children(|lines| {
                         for index in 0..4 {
@@ -363,12 +399,98 @@ fn spawn_list(
         });
 }
 
+/// In the solo test build the station platform doubles as a route selector.
+fn spawn_tour(room: &mut ChildSpawnerCommands, font: &Font, art: &Art) {
+    use crate::{stops::Stop, tryout::TOUR};
+
+    let destination = |line: &mut ChildSpawnerCommands,
+                       (key, digit, stop): (KeyCode, &'static str, Stop)| {
+        let label = match stop {
+            Stop::Station => "Nuclear station",
+            Stop::IceShelf => "Ice",
+            _ => stop.land().name(),
+        };
+        line.spawn((
+            Plate::Row { lit: false }.node(),
+            Presses(Some(key)),
+            Node {
+                width: px(if stop == Stop::Station { 151 } else { 74 }),
+                height: px(18),
+                padding: UiRect::horizontal(px(3)),
+                ..row(3.0)
+            },
+        ))
+        .with_children(|button| {
+            cap(button, font, digit);
+            let icon = if stop == Stop::Station {
+                Icon::Reactor
+            } else {
+                Icon::District(stop.land())
+            };
+            route_icon(button, art, icon);
+            button.spawn(ink(font, label, TEXT));
+        });
+    };
+    room.spawn((
+        OnlyAlone,
+        Plate::Page.node(),
+        super::placed(Node {
+            left: px(8),
+            bottom: px(10),
+            padding: UiRect::all(px(8)),
+            ..column(3.0)
+        }),
+    ))
+    .with_children(|panel| {
+        panel
+            .spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(3.)
+            })
+            .with_children(|heading| {
+                heading.spawn(lettering(font, "EXPEDITION TOUR", 1.0, ACCENT));
+                heading.spawn(lettering(font, "No saves", 1.0, DIM));
+            });
+        destination(panel, TOUR[0]);
+        for pair in TOUR[1..].chunks(2) {
+            panel.spawn(row(3.0)).with_children(|line| {
+                for &entry in pair {
+                    destination(line, entry);
+                }
+            });
+        }
+        panel
+            .spawn(Node {
+                justify_content: JustifyContent::SpaceBetween,
+                ..row(2.)
+            })
+            .with_children(|foot| {
+                foot.spawn(lettering(font, "Repeat to explore", 1., TEXT));
+                foot.spawn((
+                    Presses(Some(KeyCode::KeyB)),
+                    Plate::Row { lit: false }.node(),
+                    Node {
+                        padding: UiRect::horizontal(px(3)),
+                        height: px(17),
+                        ..row(4.)
+                    },
+                ))
+                .with_children(|entry| {
+                    cap(entry, font, "B");
+                    entry.spawn(ink(font, "Bosses", ACCENT));
+                });
+            });
+    });
+}
+
 fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, legacy: &Legacy) {
     let is_title = kind == MenuKind::Title;
     page.spawn(row(5.0)).with_children(|head| {
         head.spawn((
             Plate::Sign.node(),
             Node {
+                flex_grow: if is_title { 1. } else { 0. },
+                justify_content: JustifyContent::Center,
                 padding: UiRect::axes(px(8), px(if is_title { 0 } else { 1 })),
                 ..default()
             },
@@ -382,22 +504,6 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
                 sign.spawn(ink(font, kind.title(), INK));
             }
         });
-        let version = Version::here().map(|version| version.to_string());
-        // A game that was built at home says which release it comes after.
-        let version = version.or_else(|| Some(format!("{} dev", option_env!("SNOWFEAR_AFTER")?)));
-        if let Some(version) = version.filter(|_| is_title) {
-            head.spawn(Node {
-                flex_grow: 1.0,
-                ..default()
-            });
-            head.spawn((
-                lettering(font, &version, 1.0, DIM),
-                Node {
-                    align_self: AlignSelf::FlexEnd,
-                    ..default()
-                },
-            ));
-        }
     });
     if kind == MenuKind::Update {
         spawn_progress(page, font);
@@ -472,9 +578,22 @@ fn spawn_progress(page: &mut ChildSpawnerCommands, font: &Font) {
     ));
 }
 
+fn route_icon(line: &mut ChildSpawnerCommands, art: &Art, icon: Icon) {
+    line.spawn((
+        ImageNode::new(art.icon(icon)),
+        Node {
+            width: px(14),
+            height: px(14),
+            flex_shrink: 0.,
+            ..default()
+        },
+    ));
+}
+
 fn spawn_choice(
     rows: &mut ChildSpawnerCommands,
     font: &Font,
+    art: &Art,
     index: usize,
     choice: Choice,
     height: f32,
@@ -489,6 +608,9 @@ fn spawn_choice(
         },
     ))
     .with_children(|line| {
+        if let Choice::Land(land) | Choice::Page(land) = choice {
+            route_icon(line, art, Icon::District(land));
+        }
         line.spawn((
             Word::Label(index),
             lettering(font, choice.label(), 1.0, TEXT),
@@ -515,10 +637,140 @@ fn spawn_choice(
     });
 }
 
+/// Each land has a printed page. The picture and the story appear together.
+fn spawn_album(
+    page: &mut ChildSpawnerCommands,
+    font: &Font,
+    art: &Art,
+    trophies: &Trophies,
+    choices: &[Choice],
+    land: crate::stops::Land,
+) {
+    use crate::{expedition::album, stops::districts};
+    let count = album::STAMPS
+        .iter()
+        .filter(|s| trophies.stamped(s.stop))
+        .count();
+    // With the edges of the page this just fits the narrowest window.
+    let left = 112;
+    let right = 228;
+    page.spawn(row(12.)).with_children(|head| {
+        head.spawn((
+            Plate::Sign.node(),
+            Node {
+                justify_content: JustifyContent::Center,
+                width: px(left),
+                padding: UiRect::vertical(px(2)),
+                ..default()
+            },
+        ))
+        .with_child(ink(font, "STAMP BOOK", INK));
+        head.spawn(Node {
+            width: px(right),
+            justify_content: JustifyContent::SpaceBetween,
+            ..row(4.)
+        })
+        .with_children(|line| {
+            line.spawn(lettering(font, &land.name().to_uppercase(), 1., TEXT));
+            line.spawn(lettering(
+                font,
+                &format!("{count} / {} collected", album::STAMPS.len()),
+                1.,
+                ACCENT,
+            ));
+        });
+    });
+    page.spawn(Node {
+        align_items: AlignItems::FlexStart,
+        ..row(12.)
+    })
+    .with_children(|sides| {
+        sides
+            .spawn(Node {
+                width: px(left),
+                ..column(1.)
+            })
+            .with_children(|rows| {
+                for (index, choice) in choices.iter().enumerate() {
+                    spawn_choice(rows, font, art, index, *choice, 17.);
+                }
+                rows.spawn(lettering(
+                    font,
+                    if count == album::STAMPS.len() {
+                        "The book is full.\nKeep it safe."
+                    } else {
+                        "Open gold cases to\ncollect stamps."
+                    },
+                    1.,
+                    DIM,
+                ));
+            });
+        sides
+            .spawn(Node {
+                width: px(right),
+                ..column(3.)
+            })
+            .with_children(|book| {
+                for stamp in album::page(land) {
+                    let stop = stamp.stop;
+                    let earned = trophies.stamped(stop);
+                    book.spawn((
+                        BackgroundColor(if earned {
+                            Color::srgb(0.13, 0.15, 0.16)
+                        } else {
+                            Color::srgba(0.06, 0.085, 0.11, 0.86)
+                        }),
+                        Node {
+                            min_height: px(30),
+                            padding: UiRect::horizontal(px(3)),
+                            ..row(6.)
+                        },
+                    ))
+                    .with_children(|slot| {
+                        slot.spawn((
+                            ImageNode::new(art.icon(Icon::Stamp(stop, earned))),
+                            Node {
+                                width: px(36),
+                                height: px(26),
+                                flex_shrink: 0.,
+                                ..default()
+                            },
+                        ));
+                        slot.spawn(Node {
+                            flex_basis: px(0),
+                            flex_grow: 1.,
+                            ..column(0.)
+                        })
+                        .with_children(|caption| {
+                            caption.spawn(lettering(
+                                font,
+                                stop.name(),
+                                1.,
+                                if earned { ACCENT } else { TEXT },
+                            ));
+                            let note = if earned {
+                                stamp.detail
+                            } else {
+                                districts::name(stop).unwrap_or_default()
+                            };
+                            caption.spawn(lettering(
+                                font,
+                                note,
+                                1.,
+                                if earned { TEXT } else { DIM },
+                            ));
+                        });
+                    });
+                }
+            });
+    });
+}
+
 /// What one can wear on the left, and what one can achieve on the right.
 fn spawn_trophies(
     page: &mut ChildSpawnerCommands,
     font: &Font,
+    art: &Art,
     trophies: &Trophies,
     choices: &[Choice],
 ) {
@@ -530,7 +782,25 @@ fn spawn_trophies(
         done.count(),
         Achievement::ALL.len(),
     );
-    page.spawn(lettering(font, &counts, 1.0, DIM));
+    let stamps = crate::expedition::album::STAMPS;
+    let collected = stamps.iter().filter(|s| trophies.stamped(s.stop)).count();
+    page.spawn(row(12.)).with_children(|head| {
+        head.spawn((
+            Plate::Sign.node(),
+            Node {
+                padding: UiRect::axes(px(8), px(1)),
+                ..default()
+            },
+        ))
+        .with_child(ink(font, MenuKind::Trophies.title(), INK));
+        head.spawn(lettering(font, &counts, 1.0, DIM));
+        head.spawn(lettering(
+            font,
+            &format!("Stamps {collected} of {}", stamps.len()),
+            1.,
+            ACCENT,
+        ));
+    });
     page.spawn(row(10.0)).with_children(|sides| {
         sides
             .spawn(Node {
@@ -539,10 +809,10 @@ fn spawn_trophies(
             })
             .with_children(|rows| {
                 for (index, choice) in choices.iter().enumerate() {
-                    spawn_choice(rows, font, index, *choice, 14.0);
+                    spawn_choice(rows, font, art, index, *choice, 14.0);
                 }
             });
-        sides.spawn(column(2.0)).with_children(|lines| {
+        sides.spawn(column(0.0)).with_children(|lines| {
             for achievement in Achievement::ALL {
                 let is_done = trophies.has(achievement);
                 let (_, _, takes) = achievement.facts();

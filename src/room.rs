@@ -16,7 +16,7 @@ use crate::{
     intro::{EngineLamp, Opening},
     iso::{Layer, Nudge, Pos, visible_if},
     journey::Motion,
-    lamps::{Soft, ThroughWindows},
+    lamps::{Soft, Spotlight, ThroughWindows},
     loot::{Rich, RichKind, loot_look},
     own::Own,
     player::Player,
@@ -52,6 +52,13 @@ pub enum When {
     ClosedFromOutside {
         lit: bool,
     },
+    /// The solid side pulls back at the platform.
+    Hull {
+        lit: bool,
+        open: bool,
+    },
+    /// Unfolded, with their own lamps, while the platform is alongside.
+    Boarding,
     /// The same without asking for the lamps.
     FromOutside,
     /// The player is inside the train.
@@ -132,6 +139,24 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
             .flickers(0.02)
             .halo(halo, 0.9, 0.0)
     };
+    for x in [20., 44.] {
+        commands.spawn((
+            crate::InRun,
+            Pos::new(x / 16., -14.75, 41.),
+            Layer::Train,
+            Visibility::default(),
+            Soft,
+            Spotlight {
+                axis: Vec3::new((x - 32.) * 1.65, -126., -41.),
+                radius: 26.,
+            },
+            EngineLamp {
+                order: 0,
+                power: 1.95,
+            },
+            lamp(285., 1.95, 23.),
+        ));
+    }
     commands.spawn((
         crate::InRun,
         Pos::new(3.9, -11.25, 39.0),
@@ -187,7 +212,7 @@ pub fn spawn_train(commands: &mut Commands, art: &Art) {
 
 fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
     let start = car_start(car);
-    // The marker points to the door. Space takes the player through it.
+    // The marker points to the door even when somebody just walks through.
     commands.spawn((
         crate::InRun,
         Action::StepOut,
@@ -197,6 +222,24 @@ fn spawn_car(commands: &mut Commands, art: &Art, car: usize) {
         crate::InRun,
         Action::Board,
         Pos::new(TRAIN_WIDTH + 0.3, start + DOOR_Y, FLOOR),
+    ));
+    commands.spawn((
+        crate::InRun,
+        Shown::new(car, When::Boarding),
+        Pos::new(TRAIN_WIDTH, start + DOOR_Y, 0.),
+        Layer::Train,
+        Nudge(8.),
+        art.sprite(Look::BoardingSteps(Compartment::of(car))),
+    ));
+    commands.spawn((
+        crate::InRun,
+        Shown::new(car, When::Boarding),
+        Pos::new(TRAIN_WIDTH + 0.93, start + DOOR_Y, 0.),
+        Visibility::default(),
+        Soft,
+        Glow::new(Compartment::of(car).step_light(), 75., 1.18)
+            .lifted(18.)
+            .halo(25., 0.41, 12.),
     ));
     for y in WINDOWS {
         commands.spawn((
@@ -426,19 +469,45 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
     let origin = Pos::new(0.0, start, 0.0);
     let number = car as u8 + 1;
     for lit in [false, true] {
-        commands.spawn((
-            crate::InRun,
-            Shown::new(car, When::ClosedFromOutside { lit }),
-            origin,
-            Layer::TrainFront,
-            Nudge(5.0),
-            art.sprite(Look::ClosedCar { number, lit }),
-        ));
+        for (open, look) in [
+            (false, Look::ClosedCar { number, lit }),
+            (
+                true,
+                Look::OpenCar {
+                    number,
+                    lit,
+                    has_side: true,
+                },
+            ),
+        ] {
+            commands.spawn((
+                crate::InRun,
+                Shown::new(car, When::Hull { lit, open }),
+                origin,
+                Layer::TrainFront,
+                Nudge(5.0),
+                art.sprite(look),
+            ));
+        }
     }
     // The lamp over the door, and a marker lamp under the hull.
-    for (y, radius, power, lift, halo_radius) in [
-        (DOOR_Y, 84.0, 0.7, 58.0, 26.0),
-        (2.65, 40.0, 0.6, 12.0, 12.0),
+    let tint = Compartment::of(car).step_light();
+    // Battery light on the sign. Small enough to leave the windows
+    // dark, even when the last coal burns out in the middle of a storm.
+    commands.spawn((
+        crate::InRun,
+        Shown::new(car, When::ClosedFromOutside { lit: false }),
+        Pos::new(4.79, start + DOOR_Y, 0.),
+        Layer::Train,
+        Visibility::default(),
+        Soft,
+        Glow::new(tint.lerp(Vec3::ONE, 0.24), 38., 0.92)
+            .lifted(75.)
+            .halo(16., 0.18, 75.),
+    ));
+    for (y, radius, power, lift, halo_radius, colour) in [
+        (DOOR_Y, 84.0, 0.7, 58.0, 26.0, tint),
+        (2.65, 40.0, 0.6, 12.0, 12.0, COLD_LAMP_COLOR),
     ] {
         commands.spawn((
             crate::InRun,
@@ -447,7 +516,7 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
             Layer::Train,
             Visibility::default(),
             Soft,
-            Glow::new(COLD_LAMP_COLOR, radius, power)
+            Glow::new(colour, radius, power)
                 .flickers(0.03)
                 .lifted(lift)
                 .in_train()
@@ -473,22 +542,59 @@ fn spawn_closed_car(commands: &mut Commands, art: &Art, car: usize) {
 }
 
 pub fn show_parts(
+    time: Res<Time>,
     run: Res<Run>,
     outlook: Res<Outlook>,
     own: Res<Own>,
-    mut parts: Query<(&Shown, &mut Visibility)>,
+    eyes: Res<crate::eyes::Eyes>,
+    mut hull: Local<Option<[f32; CARS]>>,
+    mut parts: Query<(&Shown, &mut Visibility, Option<&mut Sprite>)>,
 ) {
     let inside = own.player.aboard && outlook.0.is_none();
     let car = car_at(own.tile.y);
-    for (shown, mut visibility) in &mut parts {
+    // Let the roof over the step dissolve first, then the neighbouring
+    // carriages. The floor is there throughout, even on an immediate
+    // about-turn. Never leave a ghost of the hull in the eye-level view.
+    let at_door = run.is_docked()
+        && *eyes == crate::eyes::Eyes::Above
+        && outlook.0.is_none()
+        && own
+            .tile
+            .distance_squared(crate::train::nearest_door(own.tile.y))
+            < 2.5 * 2.5;
+    let goal: f32 = if inside { 0. } else { 1. };
+    let hull = hull.get_or_insert([goal; CARS]);
+    for (i, share) in hull.iter_mut().enumerate() {
+        let duration = 0.16 + 0.06 * car.abs_diff(i) as f32;
+        let step = if at_door {
+            time.delta_secs() / duration
+        } else {
+            1.
+        };
+        *share += (goal - *share).clamp(-step, step);
+    }
+    for (shown, mut visibility, sprite) in &mut parts {
         let is_won = shown.car < run.cars_open;
+        let share = hull[shown.car];
+        let see_in = share < 1.;
         let visible = match shown.when {
+            When::Hull { lit, open } => {
+                let active = share > 0. && lit == run.is_lit(shown.car) && open == run.is_docked();
+                if active && let Some(mut sprite) = sprite {
+                    let alpha = share * share * (3. - 2. * share);
+                    if sprite.color.alpha() != alpha {
+                        sprite.color.set_alpha(alpha);
+                    }
+                }
+                active
+            }
+            When::Boarding => run.is_docked(),
             When::ClosedFromOutside { lit } => !inside && lit == run.is_lit(shown.car),
             When::FromOutside => !inside,
-            When::Inside => inside,
-            When::UnderIce => inside && !is_won,
+            When::Inside => see_in,
+            When::UnderIce => see_in && !is_won,
             When::InUse => is_won,
-            When::InsideThisCarOrBehind => inside && car >= shown.car,
+            When::InsideThisCarOrBehind => see_in && car >= shown.car,
             When::Always => true,
         };
         visibility.set_if_neq(visible_if(visible));
@@ -852,6 +958,15 @@ fn stand(
             look: kind.make().look,
             car: shown.car,
         });
+    }
+    if let Kind::Appliance(land) = kind {
+        entity.insert((
+            Soft,
+            crate::expedition::workshop::Pilot(land),
+            Glow::new(crate::stops::districts::colour(land), 92., 0.)
+                .lifted(18.)
+                .in_train(),
+        ));
     }
     if kind == Kind::Lantern {
         entity.insert(
