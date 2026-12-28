@@ -391,7 +391,139 @@ def quarantine(w, person, move):
     clasp(w, person, "line")
 
 
-# The keys are those under which the game keeps the bosses.
+# ---- for the head -------------------------------------------------------------------------------------
+
+def piece(w, line, thick, paint, nearer=3.0, steps=(90, 70)):
+    """Something round along a line that is given in the coordinates of the head."""
+    path, length = tube(np.asarray(line, float) @ w.head.axes, thick if callable(thick) else lambda u: thick + 0 * u)
+
+    def surface(u, v):
+        center, around = path(u, v)
+        return w.head.center, center + around
+
+    seen = see(w.view, surface, *grid(-0.5, length + 0.8, -np.pi, np.pi, *steps), both_sides=True)
+    w.figure.add(seen, paint(seen, seen.u / length), WORN, nearer)
+
+
+def lump(w, middle, radii, paint, nearer=3.0):
+    surface, uv = ball(middle, radii)
+    seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *uv)
+    w.figure.add(seen, paint(seen, seen.v), WORN, nearer)
+
+
+def plain(ramp, dim=0.0):
+    return lambda seen, along: tones(ramp, np.clip(0.55 + 0.75 * (seen.light - 0.5) - dim, 0, 0.99))
+
+
+def crown(w, person, move=None):
+    """A gold one with red stones, for whoever has beaten all of them."""
+    wide, _, top = person.crown
+    wide, low = wide * 0.94, top - 6.0
+
+    def ring(angle, share):
+        point = np.abs(((angle / (2 * np.pi) * 6) % 1) - 0.5) * 2
+        up = low + share * (5.0 + 9.5 * point**1.2)
+        r = wide + 1.6 * share
+        return w.head.at(np.stack([-0.6 + r * np.cos(angle), r * np.sin(angle), up], -1))
+
+    seen = see(w.view, ring, *grid(-np.pi, np.pi, 0, 1, 460, 120), both_sides=True)
+    outward = np.stack([np.cos(seen.u), np.sin(seen.u), 0 * seen.u], -1) @ w.head.axes
+    way = (0.3, 0) if w.lying else WAYS[w.view]
+    inside = outward[..., 0] * way[0] + outward[..., 1] * way[1] < -0.1
+    turn = (seen.u / (2 * np.pi) * 6) % 1
+    point = np.abs(turn - 0.5) * 2
+    up = seen.v * (5.0 + 9.5 * point**1.2)
+    value = 0.70 + 0.5 * (seen.light - 0.5) + 0.2 * (up > 10) - 0.45 * inside
+    colours = tones("crown", np.clip(value, 0.1, 0.99))
+    stone = (point > 0.72) & (up > 2.0) & (up < 5.4)
+    colours[stone & ~inside] = RAMP["signal"][2]
+    w.figure.add(seen, colours, WORN, nearer=4.0)
+    # Velvet, so that no other hat looks out of it.
+    lump(w, [-0.6, 0, low + 2], [wide * 0.96, wide * 0.96, 7.5], plain("signal", 0.12), nearer=3.0)
+
+
+def antlers(w, person, move=None):
+    """Tied on with a strap, by whoever goes at them with bare hands."""
+    wide, band, top = person.crown
+    for side in (1, -1):
+        # Whoever lies there has broken a little off them.
+        long = 0.62 if w.lying else 1.0
+        at = lambda f, r, up: [f, side * r * long, top + up * long]
+        horn = lambda u: np.interp(u, [0, 18, 36], [2.6, 2.3, 1.4])
+        piece(w, [at(-1, 4.5, -3), at(-3, 12, 1), at(-5, 19, 6), at(-3, 18.5, 15)], horn, plain("antler"))
+        piece(w, [at(-3, 11.5, 1), at(3, 9.5, 12)], 1.8, plain("antler", -0.10))
+        piece(w, [at(-5, 18.5, 6), at(-7, 25.5, 9)], 1.7, plain("antler", -0.05))
+        lump(w, [-1, side * 4.5, top - 2.5], [3.4, 3.4, 2.6], plain("pitch"))
+
+
+def ear_warmers(w, person, move=None):
+    """Red and as thick as a fist. No sound gets in, and none has come out."""
+    wide, band, top = person.crown
+    arc = [[-0.5, (wide + 1.5) * np.sin(t), 1.0 + (top + 0.6) * np.cos(t)] for t in np.linspace(-1.5, 1.5, 9)]
+    piece(w, arc, 1.5, plain("blade"), nearer=2.0, steps=(200, 50))
+
+    def wool(seen, along):
+        tuft = noise(seen.u * 4, seen.v * 5, 441)
+        return tones("signal", np.clip(0.62 + 0.75 * (seen.light - 0.5) + 0.14 * tuft, 0, 0.99))
+
+    for side in (1, -1):
+        lump(w, [-0.5, side * (wide + 2.2), 1.0], [6.4, 4.4, 7.0], wool, nearer=5.0)
+
+
+def halo(w, person, move=None):
+    """Shards of ice that stand in the air around the head."""
+    wide, _, top = person.crown
+    for number in range(9):
+        angle = 2 * np.pi * (number + 0.5) / 9
+        long = 6.6 if number % 2 else 4.4
+        middle = np.array([-1 + (wide + 5.5) * np.cos(angle), (wide + 5.5) * np.sin(angle), top + 11.0])
+        at = lambda places: w.head.at(places)
+        spike(w, middle, middle + [0, 0, long], 2.7, at=at)
+        spike(w, middle, middle - [0, 0, long * 0.7], 2.7, at=at)
+
+
+def plumes(w, person, move=None):
+    """One for each head. They bend back in the wind."""
+    wide, band, top = person.crown
+    sway = 0 if move is None else move.sway * 0.7
+    for number, (aside, long, ramp) in enumerate(((-6.5, 17, "signal"), (6.5, 17, "signal"), (0, 22, "sailcloth"))):
+        root = [-wide * 0.62, aside * 0.45, top - 4]
+        line = [root, [root[0] - 2.5, aside * 0.9, top + long * 0.42], [root[0] - 5.5, aside * 1.35 + sway * 0.5, top + long * 0.82], [root[0] - 11.5, aside * 1.7 + sway, top + long * 0.86]]
+        thick = lambda u: np.interp(u, [0, 5, 13, 22, 29], [1.2, 2.8, 4.2, 3.6, 1.5])
+
+        def vane(seen, along, ramp=ramp):
+            barbs = np.sin(seen.u * 2.1 + 1.2 * np.abs(np.sin(seen.v)))
+            colours = tones(ramp, np.clip(0.62 + 0.6 * (seen.light - 0.5) - 0.14 * (barbs > 0.6), 0, 0.99))
+            colours[along > 0.86] = RAMP[ramp][-1]
+            return colours
+
+        piece(w, line, thick, vane, steps=(130, 80))
+    lump(w, [-wide * 0.62, 0, top - 4], [3.4, 5.4, 3.4], plain("gold", -0.1), nearer=5.0)
+
+
+def coil(w, person, move=None):
+    """Copper wire wound around a rod, with a light on top that has jumped through four bodies."""
+    _, _, top = person.crown
+    lump(w, [-1, 0, top - 1.0], [7.0, 7.0, 3.2], plain("iron"))
+
+    def wire(seen, along):
+        colours = tones("copper", np.clip(0.60 + 0.8 * (seen.light - 0.5), 0, 0.99))
+        colours[(seen.u / 3.9 + seen.v * 0.06) % 1 < 0.34] = RAMP["copper"][0]
+        return colours
+
+    piece(w, [[-1, 0, top], [-1, 0, top + 14]], 3.6, wire)
+    lump(w, [-1, 0, top + 18], [5.2, 5.2, 5.2], lambda seen, up: tones("cyan", np.clip(0.75 + 0.9 * (seen.light - 0.5), 0, 0.99)))
+    if not w.lying:
+        # It jumps off to both sides.
+        x, y, depth = on_screen(w.view, *w.head.at([-1.0, 0, top + 18])).round().astype(int)
+        for side in (1, -1):
+            # In whole pixels of the world, or nothing would be left of them.
+            for dx, dy in ((4, 0), (5, -1), (6, -1), (7, 0), (8, -1), (9, -2)):
+                row, column = (y // 2 + dy * side) * 2, (x // 2 + side * dx) * 2
+                spot = np.s_[row : row + 2, column : column + 2]
+                w.figure.cells[spot], w.figure.part[spot], w.figure.depth[spot] = RAMP["cyan"][2 if dx % 2 else 1], WORN, depth + 30
+
+
+# The keys are those under which the game keeps them: the bosses, and what one has achieved.
 CAPES = {"foundry": cinder, "sawmill": resin, "observatory": midnight, "breakwater": harbour, "flooded": drowned, "skyline": neon, "crevasse": glacier, "vault": quarantine}
-# Nothing for the head so far.
-HATS = {}
+HATS = {"three": plumes, "quiet": ear_warmers, "bar": antlers, "freezing": halo, "chain": coil, "all": crown}

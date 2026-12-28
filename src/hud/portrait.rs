@@ -14,7 +14,7 @@ use crate::{
     outline::put_together,
     party::Party,
     run::Run,
-    trophies::{Trophies, Wear},
+    trophies::{Outfit, Trophies, Wear},
     wardrobe::Skin,
 };
 
@@ -44,11 +44,11 @@ const LOOKS: u8 = 0;
 /// Seconds for an eighth of a turn.
 const TURNS: f32 = 0.55;
 
-type Dressed = (Skin, Option<Wear>, u8);
+type Dressed = (Skin, Outfit, u8);
 
 /// All that belongs to somebody who stands there, and where the feet are in it.
 fn whole(
-    (skin, wear, direction): Dressed,
+    (skin, outfit, direction): Dressed,
     art: &Art,
     closet: &mut Closet,
     images: &mut Assets<Image>,
@@ -63,7 +63,7 @@ fn whole(
         let is_drawn = art.has(look);
         is_drawn.then(|| (art.image(look).id(), art.stands_at(look)))
     };
-    let mut worn = |hangs: Hangs| {
+    let mut worn = |wear: Option<Wear>, hangs: Hangs| {
         let held = Held {
             pose: Pose::Idle,
             legs: Legs::Stand,
@@ -73,11 +73,12 @@ fn whole(
         let picture = closet.picture((skin, wear?, hangs, held), images)?;
         Some((picture.image.id(), picture.origin))
     };
-    let behind = worn(Hangs::Behind);
-    let over = worn(Hangs::Over);
+    let behind = worn(outfit.cape, Hangs::Behind);
+    let over = worn(outfit.cape, Hangs::Over);
+    let hat = worn(outfit.hat, Hangs::Over);
     let body = [Half::Legs(Legs::Stand), Half::Body(Pose::Idle)].map(half);
     let [legs, upper] = body;
-    let parts: Vec<_> = [behind, Some(legs?), Some(upper?), over]
+    let parts: Vec<_> = [behind, Some(legs?), Some(upper?), over, hat]
         .into_iter()
         .flatten()
         .map(|(id, feet)| (id, -feet.round().as_ivec2()))
@@ -108,12 +109,13 @@ pub fn show_portraits(
         let dressed = match *portrait {
             Portrait::Seat(who) => skins[who].map(|skin| (skin, party.wear(who), LOOKS)),
             Portrait::Mirror => skins[party.me].map(|skin| {
-                let wear = match MenuKind::Trophies.choices().get(menu.cursor) {
-                    Some(Choice::Wear(wear)) => *wear,
+                let outfit = match MenuKind::Trophies.choices().get(menu.cursor) {
+                    Some(Choice::Wear(Some(wear))) => trophies.worn().with(*wear),
+                    Some(Choice::Wear(None)) => Outfit::default(),
                     _ => trophies.worn(),
                 };
                 let turned = (time.elapsed_secs() / TURNS) as u32 % 8;
-                (skin, wear, turned as u8)
+                (skin, outfit, turned as u8)
             }),
         };
         let picture = dressed.and_then(|dressed| {

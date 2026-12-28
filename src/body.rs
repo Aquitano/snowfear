@@ -87,8 +87,9 @@ pub struct Above {
 enum Part {
     Body,
     Tool,
-    /// Something they have earned. Which one only the picture knows.
+    /// Something they have earned, a cape or something on the head. Which one only the picture knows.
     Worn(Hangs),
+    Hat,
 }
 
 impl Part {
@@ -99,6 +100,8 @@ impl Part {
             Part::Body => 0.3,
             Part::Worn(Hangs::Over) if (4..=6).contains(&facing) => 0.6,
             Part::Worn(Hangs::Over) => 0.4,
+            Part::Hat if (4..=6).contains(&facing) => 0.65,
+            Part::Hat => 0.45,
             Part::Tool => 0.5,
         })
     }
@@ -124,8 +127,8 @@ pub fn spawn_above(commands: &mut Commands, art: &Art, of: Entity) {
 
 /// Everybody has these on every computer, whatever they wear, so that all worlds have the same things in them.
 pub fn spawn_worn(commands: &mut Commands, art: &Art, of: Entity) {
-    let parts = [Hangs::Behind, Hangs::Over].map(Part::Worn);
-    spawn_parts(commands, art, of, &parts);
+    let [behind, over] = [Hangs::Behind, Hangs::Over].map(Part::Worn);
+    spawn_parts(commands, art, of, &[behind, over, Part::Hat]);
 }
 
 /// Moves a place by pixels of the screen, x to the right and y up.
@@ -179,7 +182,7 @@ pub fn dress(
             commands.entity(entity).despawn();
             continue;
         };
-        if let Part::Worn(_) = above.part {
+        if let Part::Worn(_) | Part::Hat = above.part {
             // It only goes along here. `drape` says what it looks like.
             let between = above.part.nudge(stance.facing);
             if nudge.0 != between.0 {
@@ -240,8 +243,10 @@ pub fn drape(
     mut worn: Query<(&Above, &mut Sprite, &mut Anchor, &mut Visibility)>,
 ) {
     for (above, mut sprite, mut anchor, mut visibility) in &mut worn {
-        let Part::Worn(hangs) = above.part else {
-            continue;
+        let hangs = match above.part {
+            Part::Worn(hangs) => hangs,
+            Part::Hat => Hangs::Over,
+            Part::Body | Part::Tool => continue,
         };
         let wearer = players.get(above.of).ok();
         let wearer = wearer.filter(|(.., is_seen)| **is_seen != Visibility::Hidden);
@@ -256,7 +261,12 @@ pub fn drape(
                     stance.facing
                 },
             };
-            let seen = (stance.skin, party.wear(player.who)?, hangs, held);
+            let outfit = party.wear(player.who);
+            let wear = match above.part {
+                Part::Hat => outfit.hat,
+                _ => outfit.cape,
+            };
+            let seen = (stance.skin, wear?, hangs, held);
             Some((stance, closet.picture(seen, &mut images)?.shown()))
         });
         let Some((stance, (wanted, stands_at))) = picture else {

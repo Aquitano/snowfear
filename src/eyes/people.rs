@@ -16,7 +16,7 @@ use super::{
 use crate::{
     art::{
         arsenal::HELD,
-        bodies::{Bones, Limbs, Whose, limbs, piece},
+        bodies::{Bones, Limbs, Whose, hats::hat, limbs, piece},
         creatures::{Act, Creature, Creatures, Guise},
         figures::{Legs, Pose, TWO_STEPS},
         raster::Shell,
@@ -33,7 +33,7 @@ use crate::{
     ride::{Late, Ride},
     run::Run,
     strangers::Stranger,
-    trophies::Wear,
+    trophies::{Outfit, Wear},
     wardrobe::Skin,
 };
 
@@ -377,12 +377,13 @@ impl Crowd<'_, '_> {
                 },
                 ..Coat::new(color, Kind::Person)
             };
-            let wear = player.and_then(|player| self.party.wear(player.who));
-            let worn = wear.and_then(|it| bodies.worn(stance.skin, it, &mut self.workshop));
+            let outfit = player.map_or(Outfit::default(), |it| self.party.wear(it.who));
+            let worn = [outfit.cape, outfit.hat]
+                .map(|wear| bodies.worn(stance.skin, wear?, &mut self.workshop));
             let Some(body) = bodies.body(whose, &mut self.workshop) else {
                 continue;
             };
-            let held = life.set_up(copies, hands, entity, body, worn.as_ref(), at, coat);
+            let held = life.set_up(copies, hands, entity, body, worn, at, coat);
             if let Some(tool) = stance.tool.filter(|_| !stance.is_dead) {
                 let gun = player.and_then(|player| run.person(player.who)?.gun());
                 let held = (tool, gun, held.with_scale(Vec3::splat(HELD)));
@@ -441,7 +442,7 @@ impl Crowd<'_, '_> {
         }
         coat.heat = life.hit.heat;
         if let Some(body) = self.all.body(Whose::Beast(who), &mut self.workshop) {
-            life.set_up(copies, hands, entity, body, None, at, coat);
+            life.set_up(copies, hands, entity, body, [None, None], at, coat);
         }
     }
 
@@ -468,7 +469,7 @@ impl Crowd<'_, '_> {
         let life = (self.all).live(entity, &wanted, at, (Vec2::ZERO, 0.0), dt);
         let whose = Whose::Person(skin, guise);
         if let Some(body) = self.all.body(whose, &mut self.workshop) {
-            life.set_up(copies, hands, entity, body, None, at, coat);
+            life.set_up(copies, hands, entity, body, [None, None], at, coat);
         }
     }
 
@@ -511,7 +512,12 @@ impl Bodies {
 
     fn worn(&mut self, skin: Skin, wear: Wear, workshop: &mut Workshop) -> Option<Solid> {
         let baking = self.worn.entry((skin, wear));
-        let baking = baking.or_insert_with(|| Baking::begin(move || cape(skin, wear)));
+        let baking = baking.or_insert_with(|| {
+            Baking::begin(move || match wear {
+                Wear::Cape(_) => cape(skin, wear),
+                Wear::Hat(achievement) => Some(hat(skin, achievement)?.shell()),
+            })
+        });
         baking.look(|shell| workshop.build(&shell))?.cloned()
     }
 
@@ -558,7 +564,7 @@ impl Life {
         hands: &mut Hands,
         entity: Entity,
         body: &Body,
-        worn: Option<&Solid>,
+        worn: [Option<Solid>; 2],
         at: Vec3,
         coat: Coat,
     ) -> Transform {
@@ -566,7 +572,7 @@ impl Life {
         let parts = body.parts();
         let mut show = |part: usize, place: Transform| {
             let solid = match part.checked_sub(WORN) {
-                Some(_) => worn,
+                Some(piece) => worn[piece].as_ref(),
                 None => parts[part].as_ref(),
             };
             if let Some(solid) = solid {
@@ -626,6 +632,7 @@ impl Life {
             * Quat::from_rotation_x(tilt);
         let neck = place(Vec3::new(ahead, up, 0.0)).with_rotation(looks);
         show(3, trunk * neck);
+        show(WORN + 1, trunk * neck);
 
         let mut held = Transform::IDENTITY;
         for (index, side) in [-1.0, 1.0].into_iter().enumerate() {

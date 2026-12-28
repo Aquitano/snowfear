@@ -22,7 +22,7 @@ use crate::{
     party::Party,
     run::Run,
     stops::BossKind,
-    trophies::{Achievement, Trophies, Wear},
+    trophies::{Achievement, Trophies, Wear, lair},
     tryout::Try,
     turns::{Others, Place},
     update::{Updater, Version},
@@ -158,11 +158,12 @@ pub fn show_lists(
     let is_picking = |place: &Place| place.menu.kind == Some(MenuKind::Lands);
     // Whoever has not earned it yet sees it on themselves all the same, and who still has it.
     let mirror = match choices.get(menu.cursor) {
-        Some(Choice::Wear(wear)) if trophies.worn() == *wear => ("Worn".into(), ACCENT),
-        Some(Choice::Wear(Some(wear))) if !trophies.can_wear(Some(*wear)) => {
-            (format!("Boss: {}", wear.lair()), DIM)
-        }
-        Some(Choice::Wear(_)) => ("Yours".into(), TEXT),
+        Some(Choice::Wear(Some(wear))) => match (wear, trophies.can_wear(*wear)) {
+            _ if trophies.worn().has(*wear) => (format!("{}, worn", wear.name()), ACCENT),
+            (Wear::Cape(boss), false) => (format!("Boss: {}", lair(*boss)), DIM),
+            (Wear::Hat(_), false) => (wear.name().into(), DIM),
+            (_, true) => (wear.name().into(), TEXT),
+        },
         _ => (String::new(), TEXT),
     };
     let host_begins = match others.of(&run).any(is_picking) {
@@ -225,10 +226,18 @@ pub fn show_lists(
                         (action, TEXT)
                     }
                 }
-                Some(choice @ Choice::Wear(wear))
-                    if index != menu.cursor && !trophies.can_wear(*wear) =>
-                {
-                    (choice.label(), DIM)
+                Some(Choice::Wear(Some(wear))) => {
+                    // A head has a row for what it takes, and the mirror says what one gets for it.
+                    let label = match wear {
+                        Wear::Hat(achievement) => achievement.facts().2,
+                        Wear::Cape(_) => wear.name(),
+                    };
+                    let color = match trophies.can_wear(*wear) {
+                        _ if index == menu.cursor => ACCENT,
+                        true => TEXT,
+                        false => DIM,
+                    };
+                    (label, color)
                 }
                 Some(Choice::Begin) if party.me != 0 => (host_begins, DIM),
                 Some(Choice::Legacy) => (&*rank, if index == menu.cursor { ACCENT } else { TEXT }),
@@ -248,7 +257,7 @@ pub fn show_lists(
             },
             Word::Promise(index) => (promises[index].as_str(), TEXT),
             Word::Loudness(dial) => (volume.name(dial), TEXT),
-            Word::Wear(wear) if trophies.worn() == wear => ("worn", ACCENT),
+            Word::Wear(Some(wear)) if trophies.worn().has(wear) => ("on", ACCENT),
             Word::Wear(_) => ("", TEXT),
             Word::Mirror => (mirror.0.as_str(), mirror.1),
             Word::Unhurt if run.tries.is_unhurt => ("on", ACCENT),
@@ -565,7 +574,9 @@ fn spawn_trophies(
             })
             .with_children(|rows| {
                 for (index, choice) in choices.iter().enumerate() {
-                    spawn_choice(rows, font, index, *choice, 14.0);
+                    if !matches!(choice, Choice::Wear(Some(Wear::Hat(_)))) {
+                        spawn_choice(rows, font, index, *choice, 14.0);
+                    }
                 }
             });
         sides
@@ -591,10 +602,13 @@ fn spawn_trophies(
                     ));
                 middle.spawn((Word::Mirror, lettering(font, "", 1.0, TEXT)));
             });
-        sides.spawn(column(2.0)).with_children(|lines| {
+        sides.spawn(column(0.0)).with_children(|lines| {
             for achievement in Achievement::ALL {
                 let is_done = trophies.has(achievement);
                 let (_, _, takes) = achievement.facts();
+                let index = choices
+                    .iter()
+                    .position(|it| *it == Choice::Wear(Some(Wear::Hat(achievement))));
                 lines.spawn(row(4.0)).with_children(|line| {
                     line.spawn((
                         BackgroundColor(if is_done { ACCENT } else { DIM.with_alpha(0.3) }),
@@ -604,8 +618,18 @@ fn spawn_trophies(
                             ..default()
                         },
                     ));
-                    let color = if is_done { TEXT } else { DIM };
-                    line.spawn(lettering(font, takes, 1.0, color));
+                    // Those that bring something to wear are rows like the capes.
+                    if let Some(index) = index {
+                        spawn_choice(line, font, index, choices[index], 13.0);
+                        return;
+                    }
+                    line.spawn((
+                        lettering(font, takes, 1.0, if is_done { TEXT } else { DIM }),
+                        Node {
+                            margin: UiRect::axes(px(7), px(1)),
+                            ..default()
+                        },
+                    ));
                 });
             }
         });

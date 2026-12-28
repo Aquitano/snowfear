@@ -186,6 +186,72 @@
    "miner": "vault/miner.png",
    "hiker": "vault/hiker.png",
    "drifter": "vault/drifter.png"
+  },
+  "three": {
+   "lineman": "three/lineman.png",
+   "officer": "three/officer.png",
+   "trapper": "three/trapper.png",
+   "welder": "three/welder.png",
+   "student": "three/student.png",
+   "hunter": "three/hunter.png",
+   "miner": "three/miner.png",
+   "hiker": "three/hiker.png",
+   "drifter": "three/drifter.png"
+  },
+  "quiet": {
+   "lineman": "quiet/lineman.png",
+   "officer": "quiet/officer.png",
+   "trapper": "quiet/trapper.png",
+   "welder": "quiet/welder.png",
+   "student": "quiet/student.png",
+   "hunter": "quiet/hunter.png",
+   "miner": "quiet/miner.png",
+   "hiker": "quiet/hiker.png",
+   "drifter": "quiet/drifter.png"
+  },
+  "bar": {
+   "lineman": "bar/lineman.png",
+   "officer": "bar/officer.png",
+   "trapper": "bar/trapper.png",
+   "welder": "bar/welder.png",
+   "student": "bar/student.png",
+   "hunter": "bar/hunter.png",
+   "miner": "bar/miner.png",
+   "hiker": "bar/hiker.png",
+   "drifter": "bar/drifter.png"
+  },
+  "freezing": {
+   "lineman": "freezing/lineman.png",
+   "officer": "freezing/officer.png",
+   "trapper": "freezing/trapper.png",
+   "welder": "freezing/welder.png",
+   "student": "freezing/student.png",
+   "hunter": "freezing/hunter.png",
+   "miner": "freezing/miner.png",
+   "hiker": "freezing/hiker.png",
+   "drifter": "freezing/drifter.png"
+  },
+  "chain": {
+   "lineman": "chain/lineman.png",
+   "officer": "chain/officer.png",
+   "trapper": "chain/trapper.png",
+   "welder": "chain/welder.png",
+   "student": "chain/student.png",
+   "hunter": "chain/hunter.png",
+   "miner": "chain/miner.png",
+   "hiker": "chain/hiker.png",
+   "drifter": "chain/drifter.png"
+  },
+  "all": {
+   "lineman": "all/lineman.png",
+   "officer": "all/officer.png",
+   "trapper": "all/trapper.png",
+   "welder": "all/welder.png",
+   "student": "all/student.png",
+   "hunter": "all/hunter.png",
+   "miner": "all/miner.png",
+   "hiker": "all/hiker.png",
+   "drifter": "all/drifter.png"
   }
  }
 }

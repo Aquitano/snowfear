@@ -3,6 +3,8 @@
 //!
 //! Each part is made around the joint at which it hangs, looks along x, and has its right side at +y.
 
+pub mod hats;
+
 mod institute;
 
 mod works;

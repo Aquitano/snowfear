@@ -31,6 +31,7 @@ struct Notes {
 #[derive(Deserialize)]
 struct Frames {
     capes: Vec<String>,
+    hats: Vec<String>,
 }
 
 /// A cape spread out flat, its outside and beside that its inside.
@@ -111,7 +112,10 @@ impl Closet {
         }
         let &(ref notes, cell, feet) = self.notes.as_ref()?;
         let names = held.frames();
-        let columns = &notes.frames.capes;
+        let columns = match wear {
+            Wear::Cape(_) => &notes.frames.capes,
+            Wear::Hat(_) => &notes.frames.hats,
+        };
         let column = names
             .iter()
             .find_map(|name| columns.iter().position(|other| other == name))?;
@@ -125,7 +129,7 @@ impl Closet {
         let sheet = self.sheets.entry((skin, wear));
         let sheet = sheet.or_insert_with(|| file(FILES, name).and_then(decode));
         let sheet = sheet.as_ref()?;
-        // From behind nothing hangs behind the legs, so there is no such row.
+        // From behind nothing hangs behind the legs, and nothing on a head ever does, so there is no such row.
         if (row as u32 + 1) * cell[1] > sheet.height() {
             return None;
         }
@@ -188,16 +192,25 @@ pub fn cape(skin: Skin, wear: Wear) -> Option<Shell> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::art::figures::people;
+    use crate::art::{bodies::hats::hat, figures::people};
 
     #[test]
-    fn everybody_has_every_cape_from_every_side_and_in_every_pose() {
+    fn everybody_has_everything_from_every_side_and_in_every_pose() {
         let mut closet = Closet::default();
         for (skin, wear) in people()
             .into_iter()
             .flat_map(|skin| Wear::all().map(move |wear| (skin, wear)))
         {
-            assert!(cape(skin, wear).is_some_and(|it| it.places.len() > 50));
+            let least = match wear {
+                Wear::Cape(_) => 120,
+                // An arm before the face hides most of what is on the ears.
+                Wear::Hat(_) => 12,
+            };
+            let from_close_by = match wear {
+                Wear::Cape(_) => cape(skin, wear),
+                Wear::Hat(achievement) => hat(skin, achievement).map(|it| it.shell()),
+            };
+            assert!(from_close_by.is_some_and(|it| it.places.len() > 50));
             for (pose, legs) in Pose::all().map(|pose| (pose, Legs::Stand)).chain([
                 (Pose::LongGun, Legs::Walk(7)),
                 (Pose::Pistol, Legs::Walk(2)),
@@ -224,7 +237,7 @@ mod tests {
                                 .count()
                         })
                         .sum();
-                    assert!(area > 120, "{skin:?} {wear:?} {held:?}: {area}");
+                    assert!(area > least, "{skin:?} {wear:?} {held:?}: {area}");
                 }
             }
         }

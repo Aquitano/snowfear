@@ -10,7 +10,7 @@ A sheet has 19 columns (8 for the legs, 10 for the upper body, 1 lying dead), fu
 
 ## Pictures of what people have earned
 
-`figures/wears` has a sheet for each cape and person, laid over the cells of the people, and `wears.json` with the names of the frames. `figures/paint/wears.py` draws the capes, and `figures/paint/make_wears.py` puts them on everybody and cuts them where an arm or the head is in front. What hangs behind the legs has rows of its own. `cloth.png` is the same cape spread out flat, outside and inside, which the view through one's own eyes hangs on a body. When you draw another person, run `make.py`, then `make_strangers.py double driver`, then `make_wears.py`, each with the name behind it where it takes one.
+`figures/wears` has a sheet for each person with each cape and each thing for the head, laid over the cells of the people, and `wears.json` with the names of the frames. `figures/paint/wears.py` draws them, and `figures/paint/make_wears.py` puts them on everybody and cuts them where an arm or the head is in front. What hangs behind the legs has rows of its own. `cloth.png` is the same cape spread out flat, outside and inside, which the view through one's own eyes hangs on a body. What is on the head is modelled there in `src/art/bodies/hats.rs`. When you draw another person, run `make.py`, then `make_strangers.py double driver`, then `make_wears.py`, each with the name behind it where it takes one.
 
 ## Pictures of things
 

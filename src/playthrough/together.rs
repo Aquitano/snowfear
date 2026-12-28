@@ -36,7 +36,7 @@ use crate::{
     stops::{BossKind, Land, MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::{DOOR_Y, Kind, TRAIN_WIDTH, car_start},
-    trophies::{Achievement, Trophies, Wear},
+    trophies::{Achievement, Outfit, Trophies, Wear},
     turns::{self, Away, Others},
     upgrades::Upgrade,
     visitors::Near,
@@ -1124,7 +1124,8 @@ fn two_computers_with_different_trophies_stay_in_the_same_world() {
     assert_eq!(pair.screen(), Screen::Playing);
     for who in 0..2 {
         let party = pair.party(who);
-        let worn = [BossKind::Vault, BossKind::Foundry].map(|it| Some(Wear(it)));
+        let worn =
+            [BossKind::Vault, BossKind::Foundry].map(|it| Outfit::default().with(Wear::Cape(it)));
         assert_eq!([0, 1].map(|seat| party.wear(seat)), worn, "seen by {who}");
     }
     // Both have hit it, and it burns down.
