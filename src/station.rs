@@ -28,7 +28,7 @@ use crate::{
     sound::{By, Cue, CueAt, by},
     spots::is_in_the_pit,
     stops::{AtStop, MAP_CORNER, Stop},
-    strangers::{Breed, Stranger, Visit, new_stranger, spawn_stranger},
+    strangers::{Breed, Stranger, new_stranger, spawn_stranger},
     train::Kind,
     turns::Away,
     view::{Glow, Mood},
@@ -147,8 +147,6 @@ const BEATS_EVERY: f32 = 0.8;
 /// Seconds after the core is out until the first of them turns round, and between two of them.
 const FIRST_WAKES: f32 = 3.0;
 const NEXT_WAKES: f32 = 2.5;
-/// Seconds after which more of them come out of the pit.
-const PIT_OPENS: f32 = 19.0;
 /// How fast somebody walks who has the case in both hands.
 const HAULS: f32 = 0.6;
 /// Warmth that somebody can no longer hold: what each second beside the core takes, the most there
@@ -160,7 +158,7 @@ const DOSE_HEALS: f32 = 0.14;
 const IS_FELT: f32 = 6.0;
 /// They come so much sooner to a train that has it.
 pub const CORE_DRAWS: f32 = 0.6;
-const BLUE: Vec3 = Vec3::new(0.25, 0.62, 1.0);
+pub const BLUE: Vec3 = Vec3::new(0.25, 0.62, 1.0);
 const CASE_LIGHT: Vec3 = Vec3::new(0.18, 1.0, 0.79);
 /// Seconds between two calls of the horn, and how long it goes on.
 const ALARM_EVERY: f32 = 2.4;
@@ -306,7 +304,6 @@ pub struct Station {
     power: Power,
     core: Core,
     doors: [Leaf; Door::ALL.len()],
-    has_opened_the_pit: bool,
 }
 
 impl Station {
@@ -368,6 +365,19 @@ fn tile_of(cell: IVec2) -> Vec2 {
 
 fn cell_at(tile: Vec2) -> IVec2 {
     tile.floor().as_ivec2() - MAP_CORNER
+}
+
+/// A place of the plan, in the world.
+pub fn in_the_hall(cell: Vec2) -> Vec2 {
+    MAP_CORNER.as_vec2() + cell
+}
+
+pub fn vessel_at() -> Vec2 {
+    in_the_hall(VESSEL)
+}
+
+pub fn is_in_the_hall(tile: Vec2) -> bool {
+    HALL.contains(cell_at(tile))
 }
 
 /// How near the core is, 0 to 1. Doors and walls do not count.
@@ -515,12 +525,16 @@ impl Run {
     }
 }
 
-/// Warmth that the air in there gives each second, as long as the core is where it belongs.
+/// Warmth that the air in there gives each second.
 pub fn warmth(run: &Run, ground: &Ground, tile: Vec2) -> Option<f32> {
+    /// What the hall still gives when the core is out, for as long as the last fight takes.
+    const AFTERGLOW: f32 = 0.8;
     let is_inside = ground.stop == Some(Stop::Station)
-        && run.is_at_the_core()
         && ground.indoors.contains(&tile.floor().as_ivec2())
         && cell_at(tile).x > 12;
+    if !run.is_at_the_core() {
+        return (is_inside && is_in_the_hall(tile)).then_some(AFTERGLOW);
+    }
     is_inside.then(|| 1.0 + 14.0 * depth(tile) * depth(tile))
 }
 
@@ -1035,13 +1049,15 @@ pub fn work(
             let line = if run.station.cooling() == 1 {
                 "Less radiation. The west hatch is open."
             } else {
-                "Both pumps run. The guardian vents longer."
+                "Both pumps run. Water for the hall."
             };
             banner.show("Emergency cooling", line);
         }
         Works::Core => {
             run.station.core = Core::Carried(run.turn());
             run.station.power = Power::Gone(0.0);
+            // Whoever only tries things out gets a real fight as well.
+            run.tries.is_unhurt = false;
             cues.write(by(Cue::PowerDies));
             effects.jolt(9.0);
             effects.freeze(6);
@@ -1055,7 +1071,7 @@ pub fn work(
             );
             // The carrier has a separate prompt that follows the case if
             // it changes hands. This warning goes to the whole crew.
-            banner.warn("Kill the Custodian", "Fire when the vents turn blue.");
+            banner.warn("Kill the Custodian", "");
             if let Some(line) = run.guardian_fears() {
                 say.write(Say::new(line));
             }
@@ -1190,7 +1206,6 @@ pub fn live(
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     mut effects: ResMut<Effects>,
-    mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
     mut sleepers: Query<(&mut Stranger, &Pos, Option<&Sleeps>)>,
 ) {
@@ -1262,21 +1277,6 @@ pub fn live(
         // They follow the warmth, also into the train.
         other.come_in();
         cues.write(Cue::Roars.at(at.tile));
-    }
-    if now >= PIT_OPENS && !run.station.has_opened_the_pit {
-        run.station.has_opened_the_pit = true;
-        let count = run
-            .for_two(2 + hardship(run.trips) / 2)
-            .min(6)
-            .saturating_sub(run.station.cooling() as u32);
-        if count > 0 {
-            say.write(Say::new("Something climbs out of the pit."));
-        }
-        for index in 0..count {
-            let tile = tile_of(OUT_OF_THE_PIT) + Vec2::X * (index % 3) as f32 * 0.5;
-            let other = new_stranger(Breed::Crawler, false).visits(Visit::Comes);
-            spawn_stranger(&mut commands, &art, tile, 0.0, other).insert(AtStop);
-        }
     }
 }
 

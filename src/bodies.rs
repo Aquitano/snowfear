@@ -450,7 +450,7 @@ pub fn pose_falling(
                 stance.look()
             }
             (None, None) if body.breed == Breed::Custodian => {
-                Look::Custodian(crate::art::custodian::Frame::Wreck, direction)
+                Look::Custodian(crate::art::custodian::Frame::Wreck, 2, direction)
             }
             (None, None) if let Some(machine) = body.breed.machine() => {
                 machine.look(direction, Act::Dead, 0.)

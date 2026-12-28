@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::{
-    bosses::{self, Bout, Omen, Reach},
+    bosses::{self, Bout},
     ground::within_reach,
     stops::MAP_CORNER,
+    view::Glow,
 };
 
 fn plant() -> Game {
@@ -153,14 +154,19 @@ fn coolant_is_optional_and_controls_the_west_exit_and_radiation() {
     }
 }
 
-fn fight(game: &mut Game) -> (&'static str, f32, Option<crate::art::custodian::Frame>) {
+/// Where the guardian is in its fight, and how much of its health is left.
+fn fight(game: &mut Game) -> (Bout, f32) {
     let world = game.0.world_mut();
     let mut fights = world.query::<(&Stranger, &Bout)>();
-    let (_, bout) = fights
+    let (foe, bout) = fights
         .iter(world)
         .find(|(it, _)| it.is_facility_guardian())
         .unwrap();
-    (bosses::status(bout).0, bout.clock, bosses::rig(bout))
+    let bout = Bout {
+        aim: bout.aim,
+        ..*bout
+    };
+    (bout, foe.health_share())
 }
 
 #[test]
@@ -178,72 +184,60 @@ fn any_edge_of_the_cradle_can_be_used_without_aiming() {
     }
 }
 
+/// Somebody who stands before a tank and steps aside opens it, and running pumps keep it open for longer.
 #[test]
-fn the_custodian_gives_warning_changes_phase_and_exposes_its_core() {
-    use crate::art::custodian::Frame;
-    let mut game = plant();
-    game.clear_the_deck();
-    start_turbine(&mut game);
-    for pump in 0..2 {
-        game.work_in_there(Works::Pump(pump), Vec2::X, 1.);
+fn a_wall_behind_whoever_it_rams_opens_the_custodian() {
+    let mut opens = Vec::new();
+    for pumps in [0, 2] {
+        let mut game = plant();
+        game.clear_the_deck();
+        start_turbine(&mut game);
+        for pump in 0..pumps {
+            game.work_in_there(Works::Pump(pump), Vec2::X, 1.);
+        }
+        game.work_in_there(Works::Core, Vec2::Y * 1.6, 2.7);
+        assert!(!game.run().tries.is_unhurt, "it is a real fight");
+        // Beside the cradle, with the vessel behind.
+        let stands = game.part(Works::Core) + Vec2::new(-1.5, 1.7);
+        let mut open: f32 = 0.;
+        for _ in 0..600 {
+            game.put(stands, 0., false);
+            let mut run = game.run();
+            run.me.warmth = run.max_warmth();
+            game.wait(0.1);
+            let (bout, _) = fight(&mut game);
+            if bosses::is_open(&bout) {
+                open = open.max(bout.clock);
+            } else if open > 0. {
+                break;
+            }
+        }
+        opens.push(open);
     }
-    game.work_in_there(Works::Core, Vec2::Y * 1.6, 2.7);
-    game.wait_until(5., |game| fight(game).0 == "RAILS");
-    assert_eq!(fight(&mut game).2, Some(Frame::Brace));
-    assert!(fight(&mut game).1 > 1.);
+    assert!(opens[0] > 1.5 && opens[1] > opens[0] + 1., "{opens:?}");
+}
+
+#[test]
+fn a_shot_breaks_a_rod_in_the_floor_before_it_burns_out() {
+    use crate::bosses::HotRod;
+    let mut game = Game::begin(KeyCode::Digit4);
+    game.get_to(Stop::Station, 6.);
+    for _ in 0..4 {
+        game.tap(KeyCode::Digit4);
+    }
+    let here = game.place();
+    let rod = here + Vec2::new(0., 3.);
+    game.0.world_mut().spawn((
+        HotRod::new(12.),
+        HotRod::heat(),
+        Pos::at(rod, 0.),
+        Glow::new(Vec3::ONE, 1., 1.),
+    ));
+    game.aim(rod);
+    game.press(MouseButton::Left, 0.1);
+    game.wait(0.3);
     let world = game.0.world_mut();
-    let mut marks = world.query::<&Omen>();
-    assert_eq!(
-        marks
-            .iter(world)
-            .filter(|it| matches!(it.reach, Reach::Lane { .. }))
-            .count(),
-        1
-    );
-    game.wait_until(3., |game| fight(game).0 == "VENTING");
-    assert_eq!(fight(&mut game).2, Some(Frame::Vent));
-    assert!(fight(&mut game).1 > 3.);
-    let world = game.0.world_mut();
-    let mut enemies = world.query::<&mut Stranger>();
-    let mut boss = enemies
-        .iter_mut(world)
-        .find(|it| it.is_facility_guardian())
-        .unwrap();
-    let before = boss.health();
-    boss.hurt(10., Vec2::ZERO, false, Some(0));
-    assert!(before - boss.health() > 16.);
-    boss.set_health(before * 0.4);
-    game.wait_until(7., |game| fight(game).0 == "PRESSURE");
-    assert_eq!(fight(&mut game).2, Some(Frame::Pressure));
-    let world = game.0.world_mut();
-    let mut marks = world.query::<&Omen>();
-    assert_eq!(
-        marks
-            .iter(world)
-            .filter(|it| matches!(it.reach, Reach::Ring(..)))
-            .count(),
-        2
-    );
-    game.wait_until(9., |game| fight(game).0 == "RODS");
-    assert_eq!(fight(&mut game).2, Some(Frame::Rods));
-    game.wait_until(9., |game| fight(game).0 == "RAILS");
-    let world = game.0.world_mut();
-    let mut marks = world.query::<&Omen>();
-    assert_eq!(
-        marks
-            .iter(world)
-            .filter(|it| matches!(it.reach, Reach::Lane { .. }))
-            .count(),
-        3
-    );
-    let mut enemies = world.query::<&mut Stranger>();
-    enemies
-        .iter_mut(world)
-        .find(|it| it.is_facility_guardian())
-        .unwrap()
-        .set_health(0.);
-    game.wait_until(2., |game| game.run().ending == Some(Ending::TookTheCore));
-    assert!(game.run().has_made(Recipe::Organ));
+    assert_eq!(world.query::<&HotRod>().iter(world).count(), 0);
 }
 
 #[test]
@@ -335,6 +329,8 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
     assert_eq!(game.awake(), 0);
     game.hold(KeyCode::KeyE, 2.8);
     assert!(fight(&mut game).1 > 0.);
+    assert!(!game.run().tries.is_unhurt, "it is a real fight");
+    game.run().tries.is_unhurt = true;
     assert!(game.run().carries_the_core());
     let cradle = game.place();
     game.tap(KeyCode::KeyI);

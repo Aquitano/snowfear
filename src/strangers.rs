@@ -164,7 +164,7 @@ impl Breed {
                 chest: 18.0,
             },
             Breed::Custodian => Traits {
-                health: 260.0,
+                health: 880.0,
                 speed: 2.6,
                 winds: 1.0,
                 reach: 1.6,
@@ -926,7 +926,9 @@ impl Stranger {
 
     pub fn facility_guardian(mut self, run: &Run) -> Self {
         self.is_facility_guardian = true;
-        let scale = run.boss_scale(0.15 * run.top_level().min(6) as f32);
+        // All of the crew is there for the last one, so it holds more against each of them than others do.
+        let crew = 0.65 * run.players().saturating_sub(1) as f32;
+        let scale = run.boss_scale(crew + 0.15 * run.top_level().min(6) as f32);
         self.set_boss_health(self.health * scale * run.guardian_share());
         self
     }
@@ -2261,12 +2263,10 @@ pub fn pose_strangers(
             continue;
         }
         if other.breed == Breed::Custodian {
-            let rig = bouts
-                .get(entity)
-                .ok()
-                .and_then(bosses::rig)
-                .unwrap_or_else(|| custodian::walk(other.stride, other.stands_for < STANDS_AFTER));
-            let frame = Look::Custodian(rig, direction_index(other.facing));
+            let walks = custodian::walk(other.stride, other.stands_for < STANDS_AFTER);
+            let bout = bouts.get(entity).ok();
+            let (rig, worn) = bout.map_or((walks, 0), |bout| bosses::rig(bout, walks));
+            let frame = Look::Custodian(rig, worn, direction_index(other.facing));
             art.repaint(
                 frame,
                 color.with_alpha(other.solid),
@@ -2327,7 +2327,7 @@ impl Stranger {
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
             Act::Reel if self.breed == Breed::Custodian => Fire(150., 2.5, 47.),
             Act::Wind if self.breed == Breed::Custodian => Fire(122., 2.1, 54.),
-            _ if self.breed == Breed::Custodian => Fire(100., 1.4, 48.),
+            _ if self.breed == Breed::Custodian => Fire(125., 2.1, 50.),
             Act::Reel if self.breed.machine().is_some() => Fire(58., 1.4, 19.),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
             Act::Wind => Fire(72.0, 2.2, 18.0),
@@ -2396,9 +2396,10 @@ pub fn give_signs(
             };
         }
         if other.breed == Breed::Custodian {
-            glow.color = match bouts.get(entity).ok().and_then(bosses::rig) {
+            let bout = bouts.get(entity).ok();
+            glow.color = match bout.map(|bout| bosses::rig(bout, Rig::Idle).0) {
                 Some(Rig::Pressure) => Vec3::new(1., 0.13, 0.33),
-                Some(Rig::Rods) => Vec3::new(1., 0.68, 0.14),
+                Some(Rig::Rods(_)) => Vec3::new(1., 0.68, 0.14),
                 Some(Rig::Brace) => Vec3::new(1., 0.47, 0.055),
                 Some(Rig::Vent) => Vec3::new(0.23, 0.68, 1.),
                 _ => EMBERS,
@@ -2489,7 +2490,7 @@ mod tests {
                 assert_eq!(crew.health_share(), 0.5);
             }
             let full = guardian(&run).health();
-            assert!((full / base - (1.9 + extra)).abs() < 0.001);
+            assert!((full / base - (1.9 + (players - 1) as f32)).abs() < 0.001);
             run.me.level = 30;
             assert_eq!(guardian(&run).health(), full);
             run.bosses_beaten = BossKind::ALL.to_vec();

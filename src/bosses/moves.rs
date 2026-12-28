@@ -78,6 +78,21 @@ impl Arena<'_, '_> {
         people.get(next).map(|(_, at)| *at)
     }
 
+    /// Everybody who stands outside, by their seats.
+    pub fn people(&self) -> Vec<(usize, Vec2)> {
+        let mut people: Vec<_> = self
+            .players
+            .iter()
+            .filter(|(player, _)| {
+                let person = self.run.person(player.who);
+                !player.aboard && person.is_some_and(|it| it.fallen.is_none())
+            })
+            .map(|(player, at)| (player.who, at.tile))
+            .collect();
+        people.sort_by_key(|(who, _)| *who);
+        people
+    }
+
     pub fn omen(&mut self, at: Vec2, reach: Reach, left: f32, damage: f32) {
         let push = 6.0;
         omen(

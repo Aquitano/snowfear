@@ -302,7 +302,8 @@ pub enum Look {
     Airdrop,
     Strongbox(Stop, bool),
     Plant(reactor::Unit),
-    Custodian(custodian::Frame, u8),
+    /// How it stands, how much of it is broken, and where it looks.
+    Custodian(custodian::Frame, u8, u8),
     Watch(watch::Kind, watch::Pose, u8),
     Shrapnel(u8),
     Pit {

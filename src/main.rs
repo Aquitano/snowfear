@@ -584,7 +584,7 @@ fn lay_out_steps(app: &mut App) {
                     expedition::guides::show,
                     expedition::freight::show,
                     expedition::searchlight::project,
-                    bosses::signals::show,
+                    (bosses::signals::show, bosses::show_beam),
                 )
                     .chain(),
                 (

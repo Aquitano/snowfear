@@ -16,7 +16,12 @@ pub(crate) mod signals;
 mod skyline;
 mod vault;
 
-pub use custodian::{rig, status};
+#[cfg(test)]
+pub use custodian::rams;
+pub use custodian::{
+    hall::{HotRod, show_beam},
+    hangs, is_open, melts, rig,
+};
 pub(crate) use foundry::free_way;
 pub use vault::{Tank, crack_tank, tank};
 
@@ -69,7 +74,7 @@ pub fn phases(breed: Breed) -> &'static [f32] {
         Breed::Tenant => &[skyline::GLASS_BELOW, skyline::DARK_BELOW],
         Breed::Maw => &crevasse::PHASES,
         Breed::Specimen => &vault::PHASES,
-        Breed::Custodian => &[custodian::HOT],
+        Breed::Custodian => &custodian::PHASES,
         _ => &[],
     }
 }
@@ -160,7 +165,12 @@ pub fn omen(commands: &mut Commands, art: &Art, at: Vec2, omen: Omen) -> Entity 
 /// All that bosses decide, one after the other.
 pub fn fight() -> ScheduleConfigs<ScheduleSystem> {
     (
-        custodian::fight,
+        (
+            custodian::fight,
+            custodian::hall::live,
+            custodian::hall::harm,
+        )
+            .chain(),
         foundry::fight,
         sawmill::fight,
         observatory::fight,
@@ -211,6 +221,10 @@ pub fn strike(
             commands.entity(entity).despawn();
             continue;
         }
+        // It only shows where something burns.
+        if signal.is_some_and(|it| matches!(it, signals::Signal::Beam | signals::Signal::Heat)) {
+            continue;
+        }
         omen.left -= dt;
         if omen.left <= 0.0 {
             due.push((
@@ -231,6 +245,10 @@ pub fn strike(
     people.sort_by_key(|(player, _)| player.who);
     for (entity, omen, from, blocked_by_cover, signal) in due {
         commands.entity(entity).despawn();
+        // Whoever runs along that lane does the harm.
+        if omen.damage == 0.0 {
+            continue;
+        }
         if let Some(signal) = signal {
             signals::impact(&mut commands, &art, from, omen.reach, signal);
         }
@@ -238,23 +256,13 @@ pub fn strike(
             Reach::Circle(far) | Reach::Ring(_, far) => far,
             Reach::Lane { half, .. } => half,
         };
-        let layer = Layer::NearSide;
-        ring(
-            &mut commands,
-            &art,
-            from,
-            layer,
-            Color::srgb(0.8, 0.85, 0.9),
-            size,
-        );
-        flash(
-            &mut commands,
-            from,
-            Vec3::new(1.0, 0.6, 0.3),
-            80.0,
-            2.0,
-            0.2,
-        );
+        // Six jets at once would be six lights in one place.
+        if signal != Some(signals::Signal::Steam) {
+            let dust = Color::srgb(0.8, 0.85, 0.9);
+            ring(&mut commands, &art, from, Layer::NearSide, dust, size);
+            let light = Vec3::new(1.0, 0.6, 0.3);
+            flash(&mut commands, from, light, 80.0, 2.0, 0.2);
+        }
         effects.jolt(3.0);
         for (player, at) in &mut people {
             if player.aboard

@@ -28,10 +28,10 @@ pub(super) type Signals<'w, 's> = (
     Query<'w, 's, (&'static Pos, &'static Released)>,
 );
 
-// At most five plungers together, three pressure fronts or a guard at
-// each post. Leave room for the floor marks from broken equipment.
+// At most six jets of the vessel or its beam, and with them a few rods or
+// lanes of the crane. Leave room for the floor marks from broken equipment.
 // Hostile strikes always have first claim on the buffer.
-const STRIKES: usize = 12;
+const STRIKES: usize = 16;
 const WALLS: usize = 96;
 
 #[derive(ShaderType, Debug, Default, Clone, Copy)]
@@ -55,6 +55,10 @@ impl Strike {
             Signal::Plunger => 3.,
             Signal::Dive => 4.,
             Signal::Weld => 5.,
+            Signal::Steam => 4.,
+            Signal::Beam => 16.,
+            Signal::Hammer => 17.,
+            Signal::Heat => 18.,
         };
         let t = (1. - hit.left / duration).clamp(0., 1.);
         Self {
@@ -86,7 +90,7 @@ impl Strike {
     }
 
     fn screened(&self) -> bool {
-        self.shape.z > 0. || self.trace.z >= 6.
+        self.shape.z > 0. || (6. ..17.).contains(&self.trace.z)
     }
 
     /// Reject walls too far away to block any part of the strike.
