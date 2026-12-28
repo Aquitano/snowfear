@@ -108,7 +108,11 @@
    "hunter": "foundry/hunter.png",
    "miner": "foundry/miner.png",
    "hiker": "foundry/hiker.png",
-   "drifter": "foundry/drifter.png"
+   "drifter": "foundry/drifter.png",
+   "fisher": "foundry/fisher.png",
+   "diver": "foundry/diver.png",
+   "nurse": "foundry/nurse.png",
+   "conductor": "foundry/conductor.png"
   },
   "sawmill": {
    "lineman": "sawmill/lineman.png",
@@ -119,7 +123,11 @@
    "hunter": "sawmill/hunter.png",
    "miner": "sawmill/miner.png",
    "hiker": "sawmill/hiker.png",
-   "drifter": "sawmill/drifter.png"
+   "drifter": "sawmill/drifter.png",
+   "fisher": "sawmill/fisher.png",
+   "diver": "sawmill/diver.png",
+   "nurse": "sawmill/nurse.png",
+   "conductor": "sawmill/conductor.png"
   },
   "observatory": {
    "lineman": "observatory/lineman.png",
@@ -130,7 +138,11 @@
    "hunter": "observatory/hunter.png",
    "miner": "observatory/miner.png",
    "hiker": "observatory/hiker.png",
-   "drifter": "observatory/drifter.png"
+   "drifter": "observatory/drifter.png",
+   "fisher": "observatory/fisher.png",
+   "diver": "observatory/diver.png",
+   "nurse": "observatory/nurse.png",
+   "conductor": "observatory/conductor.png"
   },
   "breakwater": {
    "lineman": "breakwater/lineman.png",
@@ -141,7 +153,11 @@
    "hunter": "breakwater/hunter.png",
    "miner": "breakwater/miner.png",
    "hiker": "breakwater/hiker.png",
-   "drifter": "breakwater/drifter.png"
+   "drifter": "breakwater/drifter.png",
+   "fisher": "breakwater/fisher.png",
+   "diver": "breakwater/diver.png",
+   "nurse": "breakwater/nurse.png",
+   "conductor": "breakwater/conductor.png"
   },
   "flooded": {
    "lineman": "flooded/lineman.png",
@@ -152,7 +168,11 @@
    "hunter": "flooded/hunter.png",
    "miner": "flooded/miner.png",
    "hiker": "flooded/hiker.png",
-   "drifter": "flooded/drifter.png"
+   "drifter": "flooded/drifter.png",
+   "fisher": "flooded/fisher.png",
+   "diver": "flooded/diver.png",
+   "nurse": "flooded/nurse.png",
+   "conductor": "flooded/conductor.png"
   },
   "skyline": {
    "lineman": "skyline/lineman.png",
@@ -163,7 +183,11 @@
    "hunter": "skyline/hunter.png",
    "miner": "skyline/miner.png",
    "hiker": "skyline/hiker.png",
-   "drifter": "skyline/drifter.png"
+   "drifter": "skyline/drifter.png",
+   "fisher": "skyline/fisher.png",
+   "diver": "skyline/diver.png",
+   "nurse": "skyline/nurse.png",
+   "conductor": "skyline/conductor.png"
   },
   "crevasse": {
    "lineman": "crevasse/lineman.png",
@@ -174,7 +198,11 @@
    "hunter": "crevasse/hunter.png",
    "miner": "crevasse/miner.png",
    "hiker": "crevasse/hiker.png",
-   "drifter": "crevasse/drifter.png"
+   "drifter": "crevasse/drifter.png",
+   "fisher": "crevasse/fisher.png",
+   "diver": "crevasse/diver.png",
+   "nurse": "crevasse/nurse.png",
+   "conductor": "crevasse/conductor.png"
   },
   "vault": {
    "lineman": "vault/lineman.png",
@@ -185,7 +213,11 @@
    "hunter": "vault/hunter.png",
    "miner": "vault/miner.png",
    "hiker": "vault/hiker.png",
-   "drifter": "vault/drifter.png"
+   "drifter": "vault/drifter.png",
+   "fisher": "vault/fisher.png",
+   "diver": "vault/diver.png",
+   "nurse": "vault/nurse.png",
+   "conductor": "vault/conductor.png"
   },
   "three": {
    "lineman": "three/lineman.png",
@@ -196,7 +228,11 @@
    "hunter": "three/hunter.png",
    "miner": "three/miner.png",
    "hiker": "three/hiker.png",
-   "drifter": "three/drifter.png"
+   "drifter": "three/drifter.png",
+   "fisher": "three/fisher.png",
+   "diver": "three/diver.png",
+   "nurse": "three/nurse.png",
+   "conductor": "three/conductor.png"
   },
   "quiet": {
    "lineman": "quiet/lineman.png",
@@ -207,7 +243,11 @@
    "hunter": "quiet/hunter.png",
    "miner": "quiet/miner.png",
    "hiker": "quiet/hiker.png",
-   "drifter": "quiet/drifter.png"
+   "drifter": "quiet/drifter.png",
+   "fisher": "quiet/fisher.png",
+   "diver": "quiet/diver.png",
+   "nurse": "quiet/nurse.png",
+   "conductor": "quiet/conductor.png"
   },
   "bar": {
    "lineman": "bar/lineman.png",
@@ -218,7 +258,11 @@
    "hunter": "bar/hunter.png",
    "miner": "bar/miner.png",
    "hiker": "bar/hiker.png",
-   "drifter": "bar/drifter.png"
+   "drifter": "bar/drifter.png",
+   "fisher": "bar/fisher.png",
+   "diver": "bar/diver.png",
+   "nurse": "bar/nurse.png",
+   "conductor": "bar/conductor.png"
   },
   "freezing": {
    "lineman": "freezing/lineman.png",
@@ -229,7 +273,11 @@
    "hunter": "freezing/hunter.png",
    "miner": "freezing/miner.png",
    "hiker": "freezing/hiker.png",
-   "drifter": "freezing/drifter.png"
+   "drifter": "freezing/drifter.png",
+   "fisher": "freezing/fisher.png",
+   "diver": "freezing/diver.png",
+   "nurse": "freezing/nurse.png",
+   "conductor": "freezing/conductor.png"
   },
   "chain": {
    "lineman": "chain/lineman.png",
@@ -240,7 +288,11 @@
    "hunter": "chain/hunter.png",
    "miner": "chain/miner.png",
    "hiker": "chain/hiker.png",
-   "drifter": "chain/drifter.png"
+   "drifter": "chain/drifter.png",
+   "fisher": "chain/fisher.png",
+   "diver": "chain/diver.png",
+   "nurse": "chain/nurse.png",
+   "conductor": "chain/conductor.png"
   },
   "all": {
    "lineman": "all/lineman.png",
@@ -251,7 +303,11 @@
    "hunter": "all/hunter.png",
    "miner": "all/miner.png",
    "hiker": "all/hiker.png",
-   "drifter": "all/drifter.png"
+   "drifter": "all/drifter.png",
+   "fisher": "all/fisher.png",
+   "diver": "all/diver.png",
+   "nurse": "all/nurse.png",
+   "conductor": "all/conductor.png"
   }
  }
 }

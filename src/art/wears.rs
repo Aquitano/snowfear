@@ -153,6 +153,7 @@ pub fn cape(skin: Skin, wear: Wear) -> Option<Shell> {
     // How much farther than a coat reaches what they have on their backs.
     let deep = match skin {
         Skin::Hiker => 4.6,
+        Skin::Diver => 4.0,
         Skin::Hunter => 1.6,
         Skin::Lineman => 0.8,
         _ => 0.0,

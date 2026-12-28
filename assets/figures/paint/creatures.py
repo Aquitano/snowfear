@@ -1091,6 +1091,26 @@ def bare_skin(cell):
     return shows, (shows | between) & solid
 
 
+def window(cell):
+    """The glass of a helmet through which somebody looks, and how far each pixel is from its middle."""
+    solid = cell[..., 3] > 0
+    glass = (cell[..., None, :3] == PALETTE[RAMP["rim"]]).all(-1).any(-1) & ~grown(~solid, 2)
+    glass[int(len(cell) * 0.5) :] = False
+    # A lone one is only a light on the metal.
+    thick = glass & np.roll(glass, 1, 1) & np.roll(glass, 1, 0)
+    if thick.sum() < 5:
+        return thick & False, 0.0
+    # The one he looks through is the one farthest to the front, and the biggest of those above each other.
+    front = np.nonzero(thick)[1].max()
+    pane = thick & (np.arange(len(cell)) == front)
+    pane[: np.nonzero(pane)[0].max() - 1] = False
+    for _ in range(12):
+        pane = grown(pane, 1) & glass
+    rows, columns = np.nonzero(pane)
+    y, x = np.mgrid[0 : len(cell), 0 : len(cell)]
+    return pane, np.hypot(x - columns.mean(), y - rows.mean()) / max(np.ptp(columns), np.ptp(rows), 1)
+
+
 class Double(Guise):
     """Whoever is playing, seen in a bad mirror. The skin goes on where the face should be."""
 
@@ -1100,11 +1120,13 @@ class Double(Guise):
 
     def dress(self, cell):
         self.shows, self.all = bare_skin(cell)
+        self.pane, self.far = window(cell)
         tinted(cell, (0.80, 0.98, 1.22), 0.42, 0.97)
 
     def unmask(self, cell, row, lies):
         skin_there = self.all
         if skin_there.sum() < 6:
+            cell[self.pane, :3] = PALETTE[tones("dead", np.clip(0.75 - 0.6 * self.far + 0 * cell[..., 0], 0.18, 0.80))][self.pane]
             return
         rows, columns = np.nonzero(skin_there)
         top, bottom, left, right = rows.min(), rows.max(), columns.min(), columns.max()
@@ -1128,6 +1150,7 @@ class Driver(Guise):
 
     def dress(self, cell):
         self.shows, self.all = bare_skin(cell)
+        self.pane, self.far = window(cell)
         tinted(cell, (1.16, 0.90, 0.78), 0.50, 0.92)
         # Soot from the shoulders down, ash on what faces up.
         solid = cell[..., 3] > 0
@@ -1140,6 +1163,7 @@ class Driver(Guise):
     def unmask(self, cell, row, lies):
         there = self.all
         if there.sum() < 6:
+            cell[self.pane, :3] = PALETTE[tones("ember", np.clip(1.02 - 0.95 * self.far + 0 * cell[..., 0], 0.02, 0.98))][self.pane]
             return
         rows, columns = np.nonzero(there)
         top, bottom, left, right = rows.min(), rows.max(), columns.min(), columns.max()

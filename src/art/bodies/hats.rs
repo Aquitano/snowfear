@@ -25,6 +25,10 @@ fn size_of(skin: Skin) -> (f32, f32) {
         Skin::Miner => (6.0, 12.8),
         Skin::Hiker => (5.0, 11.2),
         Skin::Drifter => (5.2, 12.6),
+        Skin::Fisher => (5.8, 12.4),
+        Skin::Diver => (6.2, 11.4),
+        Skin::Nurse => (5.0, 10.6),
+        Skin::Conductor => (6.2, 11.6),
     }
 }
 
