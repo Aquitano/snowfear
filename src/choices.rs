@@ -32,6 +32,12 @@ pub enum Choice {
     Invite,
     /// Calls the friend whose code has been copied.
     Join,
+    Crew,
+    Remember,
+    OpenCrew,
+    Refresh,
+    Manage,
+    Contact(usize),
     HangUp,
     /// Loads the newer version.
     Update,
@@ -60,6 +66,12 @@ impl Choice {
             Choice::Friend => "With friends",
             Choice::Invite => "Invite friends",
             Choice::Join => "Join friends",
+            Choice::Crew => "Saved crew",
+            Choice::Remember => "Remember crew",
+            Choice::OpenCrew => "Open to crew",
+            Choice::Refresh => "Refresh",
+            Choice::Manage => "Forget a friend",
+            Choice::Contact(_) => "",
             Choice::HangUp => "Hang up",
             Choice::Update => "Update",
             Choice::Sound => "Sound",
@@ -232,9 +244,15 @@ impl MenuKind {
             ],
             // In a browser there is no way to the other computer.
             MenuKind::Friend if cfg!(target_arch = "wasm32") => &[Choice::Back],
-            MenuKind::Friend => &[Choice::Invite, Choice::Join, Choice::Back],
+            MenuKind::Friend => &[Choice::Invite, Choice::Join, Choice::Crew, Choice::Back],
+            MenuKind::Crew { .. } => &[Choice::Back],
             MenuKind::Call => &[Choice::HangUp],
-            MenuKind::Together => &[Choice::Back, Choice::Invite, Choice::HangUp],
+            MenuKind::Together => &[
+                Choice::Back,
+                Choice::Invite,
+                Choice::HangUp,
+                Choice::Remember,
+            ],
             MenuKind::Controls | MenuKind::Update => &[Choice::Back],
             MenuKind::Routes
             | MenuKind::Learn
@@ -258,6 +276,8 @@ impl MenuKind {
             | MenuKind::Sound { in_round: false } => Some(MenuKind::Title),
             // Nobody goes on while their friend is on the way.
             MenuKind::Call => Some(MenuKind::Call),
+            MenuKind::Crew { forget: false } => Some(MenuKind::Friend),
+            MenuKind::Crew { forget: true } => Some(MenuKind::Crew { forget: false }),
             MenuKind::Controls | MenuKind::Try | MenuKind::Sound { in_round: true } => {
                 Some(MenuKind::Pause)
             }
@@ -273,6 +293,10 @@ impl MenuKind {
 /// first. Only this computer knows of it, so it is not there while several share a world.
 pub fn rows(kind: MenuKind, updater: &Updater, party: &Party) -> &'static [Choice] {
     match kind {
+        #[cfg(not(target_arch = "wasm32"))]
+        MenuKind::Crew { forget } => party.crew.rows(forget),
+        #[cfg(not(target_arch = "wasm32"))]
+        MenuKind::Together if party.crew.private => &[Choice::Back, Choice::HangUp],
         MenuKind::Title if updater.offer().is_some() && !party.is_together() => &[
             Choice::Begin,
             Choice::Friend,
@@ -317,7 +341,7 @@ pub fn use_choices(
         controls.only_walk();
     }
     if goes_back {
-        go(&mut menu, kind.behind(), &mut cues);
+        back(kind, &mut menu, &mut party, &mut cues);
         return;
     }
     // These keys travel with the other controls. All computers try the seats in the same order.
@@ -381,7 +405,27 @@ pub fn use_choices(
             };
             go(&mut menu, Some(page), &mut cues);
         }
-        Choice::Invite | Choice::Join | Choice::HangUp => {
+        Choice::Crew => {
+            go(&mut menu, Some(MenuKind::Crew { forget: false }), &mut cues);
+            if is_here {
+                party.wants = Some(Choice::Refresh);
+            }
+        }
+        Choice::Manage => go(&mut menu, Some(MenuKind::Crew { forget: true }), &mut cues),
+        Choice::Contact(_)
+            if kind == (MenuKind::Crew { forget: true }) && menu.asked_at.is_none() =>
+        {
+            menu.asked_at = Some(menu.age);
+            cues.write(by(Cue::MenuRefuse));
+        }
+        Choice::Contact(_) if menu.asked_at.is_some_and(|t| menu.age - t < DOUBLE_CLICK) => {}
+        Choice::Invite
+        | Choice::Join
+        | Choice::HangUp
+        | Choice::Remember
+        | Choice::Refresh
+        | Choice::OpenCrew
+        | Choice::Contact(_) => {
             if is_here {
                 party.wants = Some(choice);
             }
@@ -420,7 +464,7 @@ pub fn use_choices(
                 menu.kind = None;
             }
         }
-        Choice::KeepGoing | Choice::Back => go(&mut menu, kind.behind(), &mut cues),
+        Choice::KeepGoing | Choice::Back => back(kind, &mut menu, &mut party, &mut cues),
         Choice::Sound => {
             let in_round = kind == MenuKind::Pause;
             go(&mut menu, Some(MenuKind::Sound { in_round }), &mut cues);
@@ -454,6 +498,13 @@ pub fn use_choices(
     }
 }
 
+fn back(kind: MenuKind, menu: &mut Menu, party: &mut Party, cues: &mut MessageWriter<By>) {
+    if kind == (MenuKind::Crew { forget: false }) {
+        party.forget_news();
+    }
+    go(menu, kind.behind(), cues);
+}
+
 fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
     if menu.kind == to {
         return;
@@ -465,6 +516,7 @@ fn go(menu: &mut Menu, to: Option<MenuKind>, cues: &mut MessageWriter<By>) {
             menu.open(kind);
             let leads_there = |choice: &Choice| match choice {
                 Choice::Legacy => left == Some(MenuKind::Legacy),
+                Choice::Crew => matches!(left, Some(MenuKind::Crew { .. })),
                 Choice::Friend => {
                     matches!(left, Some(MenuKind::Friend | MenuKind::Together))
                 }

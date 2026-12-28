@@ -3,6 +3,9 @@
 //! it. Guests only talk to the host, who passes everything on. The order in which that comes is the same
 //! for everybody, so whoever joins or leaves does it in the same step everywhere.
 
+#[cfg(not(target_arch = "wasm32"))]
+mod crew;
+
 use std::{
     collections::VecDeque,
     hash::{DefaultHasher, Hash, Hasher},
@@ -53,6 +56,8 @@ const BROKEN: &str = "The connection is broken. Call again.";
 
 #[derive(Resource, Default)]
 pub struct Party {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub crew: crew::Crew,
     /// The seat of the player at this computer. The host has the first one.
     pub me: usize,
     contact: Contact,
@@ -688,6 +693,18 @@ pub fn use_telephone(
     match party.wants.take() {
         _ if gives_up => party.leave(""),
         Some(Choice::HangUp) => party.leave(""),
+        #[cfg(not(target_arch = "wasm32"))]
+        Some(
+            choice @ (Choice::Refresh | Choice::Contact(_) | Choice::OpenCrew | Choice::Remember),
+        ) => {
+            party.use_crew(
+                choice,
+                &mut menu,
+                run.legacy.progress,
+                time.elapsed().as_nanos() as u64,
+            );
+            return;
+        }
         Some(Choice::Invite) if party.is_alone() => {
             party.host(time.elapsed().as_nanos() as u64);
             menu.open(MenuKind::Call);
@@ -737,6 +754,11 @@ pub fn keep_in_touch(world: &mut World) {
     let passed = world.resource::<Time<Real>>().delta();
     let is_title = *world.resource::<State<Screen>>().get() == Screen::Title;
     world.resource_scope(|world, mut party: Mut<Party>| {
+        #[cfg(not(target_arch = "wasm32"))]
+        party.update_crew(
+            is_title,
+            matches!(world.resource::<Menu>().kind, Some(MenuKind::Crew { .. })),
+        );
         if party.is_alone() {
             return;
         }
@@ -803,6 +825,16 @@ impl Party {
             };
             let Some(news) = link.hear() else { return };
             match news {
+                #[cfg(not(target_arch = "wasm32"))]
+                News::Open(name) => {
+                    self.news = format!("Open to crew. Friends can join {name} from Saved crew.")
+                }
+                #[cfg(not(target_arch = "wasm32"))]
+                News::Listing(..) => {}
+                #[cfg(not(target_arch = "wasm32"))]
+                News::Note(line, note @ (Note::Remember | Note::Card(_))) => {
+                    self.pairing(line, note)
+                }
                 News::Code(code) => {
                     self.code = Some(code.clone());
                     self.news = copy(clipboard, code).into();
@@ -1001,6 +1033,8 @@ impl Party {
             return;
         };
         let guest = host.guests.remove(index);
+        #[cfg(not(target_arch = "wasm32"))]
+        self.crew.disconnected(line);
         if why != Why::Left {
             host.link.send(line, Note::Out(why));
         }

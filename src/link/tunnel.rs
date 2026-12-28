@@ -3,7 +3,10 @@
 
 use std::{
     collections::HashMap,
-    sync::Mutex,
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU8, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -17,7 +20,7 @@ use tokio::{
     task::JoinSet,
 };
 
-use super::{GOODBYE, LONGEST_DELAY, Link, News, Note, Start, TO_THE_HOST, Why};
+use super::{Card, GOODBYE, LONGEST_DELAY, Link, News, Note, Start, TO_THE_HOST, Why, crew::Book};
 use crate::{
     controls::Deeds,
     legacy::{Legacy, Progress},
@@ -26,8 +29,11 @@ use crate::{
     wardrobe::Skin,
 };
 
-/// The only port the host opens, and only inside the tunnel.
+/// Both ports are inside the tunnel. Looking up a train never takes a seat.
 const PORT: u16 = 7;
+const STATUS: u16 = 8;
+/// Held while somebody looks who is there. This identity can only be in one place at a time.
+static BROWSING: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 /// Two computers with different rules would soon be in different worlds.
 const BUILD: &str = env!("SNOWFEAR_BUILD");
 const OTHER_VERSION: &str = "One of you has a different version of the game";
@@ -58,7 +64,7 @@ fn lock() -> std::sync::MutexGuard<'static, Option<Lock>> {
 }
 
 /// Whoever runs relays of their own names the list of them here, on all computers.
-fn relays() -> Option<String> {
+pub(super) fn relays() -> Option<String> {
     std::env::var("SNOWFEAR_RELAYS").ok()
 }
 
@@ -68,7 +74,67 @@ impl Link {
     }
 
     pub fn join(code: String, progress: Progress) -> Self {
-        Self::open(move |end| join(code, progress, end))
+        Self::open(move |end| async move {
+            let address = Address::parse(&code).context("This is not a code")?;
+            join(address, None, progress, end).await
+        })
+    }
+
+    pub fn join_friend(book: Book, index: usize, progress: Progress) -> Self {
+        Self::open(move |end| async move {
+            drop(BROWSING.lock().await);
+            join(book.friend(index)?, Some(book.key()?), progress, end).await
+        })
+    }
+
+    pub fn host_crew(book: Book, status: Arc<AtomicU8>) -> Self {
+        Self::open(move |mut end| async move {
+            drop(BROWSING.lock().await);
+            let start = async { Ok(Server::start(book.server()?).await?) };
+            let Some(server) = end.unless_hung_up(start).await? else {
+                return Ok(());
+            };
+            ensure!(
+                server.address().encode() == book.invite(),
+                "Crew address changed"
+            );
+            let mut lobby = server.listen(PORT).await?;
+            let mut board = server.listen(STATUS).await?;
+            let _ = end.tell.send(News::Open(book.name())).await;
+            let ended = tokio::select! {
+                result = welcome(end, async || Ok(lobby.accept().await?)) => result,
+                result = display(&mut board, status) => result,
+            };
+            let _ = server.drain_tcp(GOODBYE / 2).await;
+            let _ = server.close().await;
+            ended
+        })
+    }
+
+    pub fn browse(book: Book) -> Self {
+        let mut link = Self::open(move |mut end| async move {
+            let _alone = BROWSING.lock().await;
+            // Check the most recently added friend first, in the order shown on screen.
+            for index in (0..book.len()).rev() {
+                let check = async {
+                    let result =
+                        tokio::time::timeout(Duration::from_secs(5), visit_board(&book, index))
+                            .await;
+                    Ok(result
+                        .ok()
+                        .and_then(Result::ok)
+                        .unwrap_or_else(|| "No reply".into()))
+                };
+                let Some(label) = end.unless_hung_up(check).await? else {
+                    break;
+                };
+                let _ = end.tell.send(News::Listing(index, label)).await;
+            }
+            Ok(())
+        });
+        // There are no last words, so the picture does not wait for the end of it.
+        link.thread = None;
+        link
     }
 
     fn open<F: Future<Output = Result<()>>>(talk: impl FnOnce(End) -> F + Send + 'static) -> Self {
@@ -216,12 +282,59 @@ async fn receive(
     line
 }
 
-async fn join(code: String, progress: Progress, mut end: End) -> Result<()> {
+async fn display(board: &mut tailcat_rust::Listener, status: Arc<AtomicU8>) -> Result<()> {
+    let build: u64 = BUILD.parse()?;
+    loop {
+        let mut stream = board.accept().await?;
+        let reply = async {
+            stream.write_u64(build).await?;
+            stream.write_u8(status.load(Ordering::Relaxed)).await?;
+            stream.shutdown().await
+        };
+        let _ = tokio::time::timeout(Duration::from_secs(1), reply).await;
+    }
+}
+
+async fn visit_board(book: &Book, index: usize) -> Result<String> {
+    let mut config = ClientConfig::new(book.friend(index)?);
+    config.identity = book.key()?;
+    config.derp_map_url = relays();
+    let client = Client::connect(config).await?;
+    let result = async {
+        let mut stream = client.dial(STATUS).await?;
+        let build = stream.read_u64().await?;
+        let status = stream.read_u8().await?;
+        listing(build, status)
+    }
+    .await;
+    let _ = client.close().await;
+    result
+}
+
+fn listing(build: u64, status: u8) -> Result<String> {
+    let count = usize::from(status & 0x7f);
+    ensure!((1..=SEATS).contains(&count), "invalid seat count");
+    Ok(if build != BUILD.parse::<u64>()? {
+        "Other version".into()
+    } else if count == SEATS {
+        "Full".into()
+    } else if status & 0x80 != 0 {
+        format!("{count}/{SEATS} Next round")
+    } else {
+        format!("{count}/{SEATS} Join")
+    })
+}
+
+async fn join(
+    address: Address,
+    key: Option<Identity>,
+    progress: Progress,
+    mut end: End,
+) -> Result<()> {
     let meets = async {
-        let address = Address::parse(&code).context("This is not a code")?;
         let since = Instant::now();
         loop {
-            let why = match knock(address.clone(), progress).await {
+            let why = match knock(address.clone(), key.clone(), progress).await {
                 Ok(met) => return Ok(met),
                 Err(why) => why,
             };
@@ -234,6 +347,15 @@ async fn join(code: String, progress: Progress, mut end: End) -> Result<()> {
                 return Err(why.context(line));
             }
             tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    };
+    let meets = async {
+        if key.is_some() {
+            tokio::time::timeout(Duration::from_secs(15), meets)
+                .await
+                .context("No reply. Ask your friend to open to crew")?
+        } else {
+            meets.await
         }
     };
     let Some((client, stream, met)) = end.unless_hung_up(meets).await? else {
@@ -249,8 +371,15 @@ async fn join(code: String, progress: Progress, mut end: End) -> Result<()> {
 }
 
 /// Goes to the door of the host once.
-async fn knock(address: Address, progress: Progress) -> Result<(Client, Stream, Met<()>)> {
+async fn knock(
+    address: Address,
+    key: Option<Identity>,
+    progress: Progress,
+) -> Result<(Client, Stream, Met<()>)> {
     let mut config = ClientConfig::new(address);
+    if let Some(key) = key {
+        config.identity = key;
+    }
     config.derp_map_url = relays();
     let client = Client::connect(config).await?;
     let mut stream = client.dial(PORT).await?;
@@ -402,7 +531,12 @@ async fn read(from: &mut (impl AsyncReadExt + Unpin)) -> Result<Note> {
     decode(kind, rest)
 }
 
-const LONGEST_NOTE: usize = 12 + SEATS + Legacy::LENGTH + (SEATS - 1) * Progress::LENGTH;
+const START_BYTES: usize = 12 + SEATS + Legacy::LENGTH + (SEATS - 1) * Progress::LENGTH;
+const LONGEST_NOTE: usize = if START_BYTES > super::CARD_BYTES {
+    START_BYTES
+} else {
+    super::CARD_BYTES
+};
 
 /// How many bytes come after the one that says what kind of note it is.
 fn length(kind: u8) -> Result<usize> {
@@ -410,14 +544,15 @@ fn length(kind: u8) -> Result<usize> {
         // As long as in every version before and after this one, or two versions could not tell each
         // other that they differ.
         0 => 15,
-        1..=3 | 9 => 0,
+        1..=3 | 9 | 13 => 0,
         4 => 1,
-        5 => LONGEST_NOTE,
+        5 => START_BYTES,
         6 => 3 + Deeds::LENGTH,
         7 => 4,
         8 => 13,
         10 => 3,
         11 => 2,
+        12 => super::CARD_BYTES,
         _ => bail!("not a note"),
     })
 }
@@ -476,6 +611,12 @@ fn encode(note: Note) -> Vec<u8> {
             bytes
         }
         Note::Bye => vec![9],
+        Note::Remember => vec![13],
+        Note::Card(Card(card)) => {
+            let mut bytes = vec![12];
+            bytes.extend(card);
+            bytes
+        }
         Note::Wears {
             session,
             seat,
@@ -563,6 +704,8 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
             }
         }
         9 => Note::Bye,
+        13 => Note::Remember,
+        12 => Note::Card(Card(take(bytes)?)),
         10 => {
             let [session, who, wear] = take(bytes)?;
             Note::Wears {
@@ -617,6 +760,17 @@ mod tests {
     }
 
     #[test]
+    fn a_board_reports_capacity_round_and_build() {
+        let build = BUILD.parse().unwrap();
+        assert_eq!(listing(build, 2).unwrap(), "2/4 Join");
+        assert_eq!(listing(build, 0x83).unwrap(), "3/4 Next round");
+        assert_eq!(listing(build, 4).unwrap(), "Full");
+        assert_eq!(listing(build ^ 1, 4).unwrap(), "Other version");
+        assert!(listing(build, 0).is_err());
+        assert!(listing(build, 5).is_err());
+    }
+
+    #[test]
     fn every_note_arrives_as_it_was() {
         let deeds = Deeds::any(&mut fastrand::Rng::with_seed(3));
         let notes = [
@@ -658,6 +812,8 @@ mod tests {
                 steps: -1,
             },
             Note::Bye,
+            Note::Remember,
+            Note::Card(Card([42; super::super::CARD_BYTES])),
         ];
         for note in notes {
             let bytes = encode(note);
@@ -670,14 +826,14 @@ mod tests {
     fn nonsense_is_no_note_and_no_panic() {
         let mut rng = fastrand::Rng::with_seed(5);
         for _ in 0..20_000 {
-            let kind = rng.u8(..12);
+            let kind = rng.u8(..14);
             let Ok(length) = length(kind) else { continue };
             let bytes: Vec<u8> = (0..length).map(|_| rng.u8(..)).collect();
             if let Ok(Note::Keys { seat, .. } | Note::Left { seat, .. }) = decode(kind, &bytes) {
                 assert!(seat < SEATS);
             }
         }
-        assert!(length(12).is_err() && decode(4, &[99]).is_err());
+        assert!(length(14).is_err() && decode(4, &[99]).is_err());
         assert!(decode(11, &[0, 0]).is_err() && decode(11, &[0, 128]).is_err());
         assert!(decode(6, &[0, 4, 0]).is_err() && decode(5, &[1]).is_err());
     }

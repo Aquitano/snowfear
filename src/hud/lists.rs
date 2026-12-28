@@ -149,6 +149,7 @@ pub fn show_lists(
     };
     light_the_row(&mut picks, menu.cursor);
     let is_asking = menu.asked_at.is_some();
+    let forgetting = menu.kind == Some(MenuKind::Crew { forget: true });
     let offer = updater
         .offer()
         .map(|version| format!("Update to {version}"));
@@ -198,11 +199,29 @@ pub fn show_lists(
             }
             Word::Pause => (MenuKind::Pause.title(), INK),
             Word::News => {
-                show(&mut node, !party.news().is_empty());
-                (party.news(), ACCENT)
+                let news = if forgetting && is_asking {
+                    "Forget this friend? Select again to confirm or press ESC to cancel."
+                } else if forgetting {
+                    "Pick a friend to forget."
+                } else {
+                    party.news()
+                };
+                show(&mut node, !news.is_empty());
+                (news, ACCENT)
             }
             Word::Update => (update.as_str(), TEXT),
             Word::Label(index) => match choices.get(index) {
+                #[cfg(not(target_arch = "wasm32"))]
+                Some(Choice::Contact(who)) => {
+                    let tint = if index != menu.cursor {
+                        TEXT
+                    } else if forgetting && is_asking {
+                        REFUSED
+                    } else {
+                        ACCENT
+                    };
+                    (party.crew.label(*who, forgetting), tint)
+                }
                 Some(choice @ Choice::Update) => {
                     let is_here = index == menu.cursor;
                     let label = offer.as_deref().unwrap_or(choice.label());
@@ -297,6 +316,7 @@ fn spawn_list(
         MenuKind::Title
             | MenuKind::Lands
             | MenuKind::Friend
+            | MenuKind::Crew { .. }
             | MenuKind::Call
             | MenuKind::Together
             | MenuKind::Update
@@ -539,12 +559,12 @@ fn spawn_head(page: &mut ChildSpawnerCommands, font: &Font, kind: MenuKind, lega
             vec![("This needs the desktop version.".into(), TEXT)]
         }
         MenuKind::Friend => vec![(
-            "Each of you at their own computer. One invites and sends the code. The others \
-             copy it and join."
+            "One invites. Friends copy the code and join. To play again without a code, \
+             both choose Remember crew in the lobby."
                 .into(),
             TEXT,
         )],
-        MenuKind::Title | MenuKind::Call | MenuKind::Together => Vec::new(),
+        MenuKind::Title | MenuKind::Call | MenuKind::Together | MenuKind::Crew { .. } => Vec::new(),
         _ => return,
     };
     page.spawn(column(3.0)).with_children(|words| {

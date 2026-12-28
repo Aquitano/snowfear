@@ -5,6 +5,8 @@
 #![cfg_attr(target_arch = "wasm32", allow(dead_code))]
 
 #[cfg(not(target_arch = "wasm32"))]
+pub mod crew;
+#[cfg(not(target_arch = "wasm32"))]
 mod tunnel;
 
 use std::{
@@ -26,6 +28,17 @@ use crate::{
 pub const LONGEST_DELAY: u32 = 15;
 /// The line of a guest to the host. The host counts its own from 1.
 pub const TO_THE_HOST: usize = 0;
+pub const CARD_BYTES: usize = 192;
+
+/// A map-based Tailcat invitation, padded to a fixed wire size. Never print its secret.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Card(pub [u8; CARD_BYTES]);
+
+impl std::fmt::Debug for Card {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Card")
+    }
+}
 /// How long the last words may take when the window closes.
 const GOODBYE: Duration = Duration::from_millis(400);
 
@@ -80,6 +93,9 @@ pub enum Note {
     Build(u64, Option<Version>),
     Ping,
     Pong,
+    /// Exchanged only between the host and a seated guest, outside the simulation.
+    Remember,
+    Card(Card),
     /// A round is running. They come in when it is over. The host says it every second, and whoever is
     /// still at the door answers with `Pong`.
     Wait,
@@ -138,6 +154,10 @@ impl Note {
 }
 
 pub enum News {
+    #[cfg(not(target_arch = "wasm32"))]
+    Listing(usize, String),
+    #[cfg(not(target_arch = "wasm32"))]
+    Open(String),
     /// The host waits. Whoever has this code can join.
     Code(String),
     /// Somebody with the same game is at the door, and this is how long it takes to them and back.
