@@ -11,9 +11,8 @@
 //! schedules and systems the time goes to, and `SPLIT=200` names so many of them. That takes time itself,
 //! so the totals only count without it.
 //!
-//! With `CARD=1` the real driver draws. If that is the one that draws in software
-//! (`VK_ICD_FILENAMES=/usr/share/vulkan/icd.d/lvp_icd.json`), the last column says what the shaders cost.
-//! That takes a hundred times as long as everything else.
+//! With `CARD=1` the graphics card draws. A driver that draws on the processor instead takes many times as
+//! long, so that is an error, unless `SOFTWARE=1` asks for it. Then the last column says what the shaders cost.
 
 use std::{
     cell::{Cell, RefCell},
@@ -22,7 +21,7 @@ use std::{
     fs,
     sync::{
         Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
     },
     time::Instant,
 };
@@ -61,8 +60,12 @@ struct Spent {
 }
 
 impl Spent {
+    /// Only Linux says it for each thread.
     fn now() -> Self {
         let mut spent = Self::default();
+        if !cfg!(target_os = "linux") {
+            return spent;
+        }
         let me = fs::read_link("/proc/thread-self").unwrap();
         for task in fs::read_dir("/proc/self/task").unwrap().flatten() {
             let read = |file: &str| fs::read_to_string(task.path().join(file)).unwrap_or_default();
@@ -146,10 +149,31 @@ fn take_picture(app: &mut App, name: String) {
         );
         let folder = from_env("PICTURES").unwrap();
         fs::write(format!("{folder}/{name}.ppm"), file).unwrap();
+        UNSAVED.fetch_sub(1, Ordering::Relaxed);
     };
+    UNSAVED.fetch_add(1, Ordering::Relaxed);
     app.world_mut()
         .spawn(Screenshot::image(screen))
         .observe(save);
+}
+
+/// Pictures that the graphics card has not handed over yet.
+static UNSAVED: AtomicUsize = AtomicUsize::new(0);
+
+impl std::ops::Drop for Game {
+    /// A picture arrives some frames after it is taken, so the last ones would be lost.
+    fn drop(&mut self) {
+        // An empty game that only keeps the place of another one has no screen.
+        let has_screen = self.0.world().contains_resource::<Screenful>();
+        if !has_screen || std::thread::panicking() {
+            return;
+        }
+        let begun = Instant::now();
+        while UNSAVED.load(Ordering::Relaxed) > 0 {
+            assert!(begun.elapsed().as_secs() < 60, "pictures are missing");
+            self.0.update();
+        }
+    }
 }
 
 /// One frame of the game. It counts if somebody is watching.
@@ -201,6 +225,7 @@ thread_local! {
 }
 
 /// Processor time of this thread, in microseconds.
+#[cfg(target_os = "linux")]
 fn of_this_thread() -> f64 {
     let mut time = libc::timespec {
         tv_sec: 0,
@@ -209,6 +234,11 @@ fn of_this_thread() -> f64 {
     // SAFETY: it only writes to `time`.
     unsafe { libc::clock_gettime(libc::CLOCK_THREAD_CPUTIME_ID, &mut time) };
     time.tv_sec as f64 * 1e6 + time.tv_nsec as f64 / 1000.0
+}
+
+#[cfg(not(target_os = "linux"))]
+fn of_this_thread() -> f64 {
+    0.0
 }
 
 impl tracing::Subscriber for Spans {
@@ -364,10 +394,12 @@ impl Game {
             });
         }
         app.add_plugins(engine);
-        if from_env("SMALL").is_some() {
+        if let Some(size) = from_env("SIZE") {
+            let (width, height) = size.split_once('x').unwrap();
             let mut windows = app.world_mut().query::<&mut Window>();
             let mut window = windows.single_mut(app.world_mut()).unwrap();
-            window.resolution.set(640.0, 360.0);
+            let (width, height) = (width.parse().unwrap(), height.parse().unwrap());
+            window.resolution.set(width, height);
         }
         if has_a_card {
             app.add_systems(Startup, give_it_a_screen);
@@ -387,6 +419,15 @@ impl Game {
             bevy::tasks::tick_global_task_pools_on_main_thread();
         }
         app.finish();
+        if has_a_card && from_env("SOFTWARE").is_none() {
+            let card = app.world().resource::<RenderAdapterInfo>();
+            assert!(
+                card.device_type != wgpu::DeviceType::Cpu,
+                "{} draws on the processor. Find out why the graphics card is not there, or ask for it with SOFTWARE=1. \
+                 On a Linux machine without a screen, NVIDIA needs a Vulkan ICD file that names libEGL_nvidia.so.0.",
+                card.name
+            );
+        }
         app.cleanup();
         let mut game = Self::at_the_title_of(app);
         game.run().rng.seed(7);
@@ -918,6 +959,9 @@ fn mean(all: &[f64]) -> f64 {
 #[test]
 #[ignore = "only prints what a frame costs"]
 fn costs_of_a_frame() {
+    if !cfg!(target_os = "linux") {
+        panic!("only Linux counts processor time");
+    }
     if from_env("SPLIT").is_some() {
         tracing::subscriber::set_global_default(Spans(Mutex::default())).unwrap();
     }
@@ -1014,7 +1058,7 @@ fn write_split(to: &mut String, mut split: Vec<(&str, f64)>, schedules: usize, s
 }
 
 /// Saves the same moments each time, so that one can see whether a change shows. `PICTURES` is the folder.
-/// It needs `CARD=1`. `SMALL=1` takes them in the smallest window, and `EYES=1` through one's own eyes.
+/// It needs `CARD=1`. `SIZE=640x360` takes them in the smallest window, and `EYES=1` through one's own eyes.
 #[test]
 #[ignore = "only saves pictures"]
 fn pictures_of_the_scenes() {
