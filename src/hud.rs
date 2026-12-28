@@ -10,6 +10,7 @@ pub mod enamel;
 pub mod friend;
 pub mod hearth;
 pub mod hits;
+mod landscape;
 mod legacy;
 mod line;
 pub mod lists;
