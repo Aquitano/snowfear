@@ -9,6 +9,7 @@ Before v0.4.0 the picture sometimes stopped for a moment, when somebody built so
     cargo test --profile measure --features measure late_frames -- --ignored --nocapture
 
 - `costs_of` counts processor time and not the clock, takes the smallest number of several plays for each frame, and hands everything that is drawn to a graphics card that does nothing. `SPLIT=1` says which systems the time goes to.
+- `SCENES=reactor,lux` plays the extraction through the first vent, then the cinema projection under the streetlights. Both use the solo tour to land next to the controls. The measurements begin after the stop has loaded.
 - `late_frames` counts the clock, with `LOAD=8` threads beside it that never rest. They stand for the other program.
 - `pictures_of` saves the same moments of each scene, for a comparison pixel by pixel. It needs `CARD=1`.
 
