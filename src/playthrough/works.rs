@@ -90,7 +90,11 @@ impl Game {
     }
 
     fn beside_the_boss(stop: Stop) -> Self {
-        let mut game = Self::at_a_hard_stop(stop);
+        let mut game = Self::later_on();
+        // Compare the same approach, attack pattern and shot spread on every run.
+        // The title normally deals from the clock, even in a headless game.
+        game.run().rng.seed(7);
+        game.arrive_late(stop);
         let boss = game.big_one().unwrap().0;
         game.keep_only_the_boss();
         game.run().tries.is_unhurt = true;

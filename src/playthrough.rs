@@ -420,13 +420,17 @@ impl Game {
     /// Standing at a stop where the country has become hard, with the other train far away.
     fn at_a_hard_stop(stop: Stop) -> Self {
         let mut game = Self::later_on();
-        let mut run = game.run();
+        game.arrive_late(stop);
+        game
+    }
+
+    fn arrive_late(&mut self, stop: Stop) {
+        let mut run = self.run();
         run.trips = 8;
         run.rival = Rival::new(run.legacy).resting();
         run.fire = Fire::burning(90.0);
         run.journey = Journey::leg(stop, 12.0);
-        game.wait_until(30.0, |game| game.run().is_docked());
-        game
+        self.wait_until(30.0, |game| game.run().is_docked());
     }
 
     fn strangers_aboard(&mut self) -> Vec<Breed> {
