@@ -127,7 +127,7 @@ static ROOMS: [Room; CARS] = [
     Room {
         title: "Infirmary",
         about: "A bed under the ice, and colder than outside.",
-        gives: "The bed closes wounds. Whoever falls gets up on it, once per stop.",
+        gives: "The bed closes wounds. Anyone who falls gets up once per stop.",
         price: cost(8, 6),
         cold: 5.0,
         stations: &[(Kind::Sickbed, Place::new(0, 11))],
@@ -391,14 +391,14 @@ fn appliance(land: Land) -> Make {
         Land::Waste => (
             "flare rack",
             "Flare rack",
-            "Come here out of flares for a spare, once per stop.",
+            "Out of flares? Take one here, once per stop.",
             cost(2, 3),
             &[("Pull the red tab.", "Something is pulling the tab back.")],
         ),
         Land::City => (
             "launch coil",
             "Launch coil",
-            "Leaving through this door readies your dash at once.",
+            "Leave through this door to ready your dash.",
             cost(1, 3),
             &[(
                 "The copper still shines.",
@@ -408,7 +408,7 @@ fn appliance(land: Land) -> Make {
         Land::Ice => (
             "brine coils",
             "Brine coils",
-            "Chill intruders who step inside this car.",
+            "Chill intruders inside this car.",
             cost(2, 3),
             &[(
                 "The salt smells of the sea.",
@@ -418,7 +418,7 @@ fn appliance(land: Land) -> Make {
         Land::Institute => (
             "field charger",
             "Field charger",
-            "Come back here for a second tool charge at each stop.",
+            "Return here for one extra tool charge per stop.",
             cost(2, 4),
             &[(
                 "A light comes on when you approach.",
@@ -479,7 +479,7 @@ impl Kind {
             },
             Kind::Table => Make {
                 cost: cost(6, 1),
-                about: "It makes a room of the car. You hold 7 more warmth.",
+                about: "Makes a room of the car. Hold 7 more warmth.",
                 size: LONG,
                 comfort: 7.0,
                 ..found(
@@ -507,7 +507,7 @@ impl Kind {
             },
             Kind::Stand => Make {
                 cost: cost(5, 9),
-                about: "Makes guns and the parts that fit on them.",
+                about: "Makes guns and gun parts.",
                 size: LONG,
                 comfort: 0.0,
                 ..found(
@@ -612,7 +612,7 @@ impl Kind {
                     )],
                 )));
                 Make {
-                    about: "Yours now. You hold 4 more warmth. Your own light reaches 27% farther.",
+                    about: "Yours now. Hold 4 more warmth. Your light reaches 27% farther.",
                     ..make
                 }
             }
@@ -628,7 +628,7 @@ impl Kind {
                     )],
                 ));
                 Make {
-                    about: "Yours now. You hold 4 more warmth. It keeps 12% of the cold out.",
+                    about: "Yours now. Hold 4 more warmth. Blocks 12% of the cold.",
                     ..make
                 }
             }
@@ -641,7 +641,7 @@ impl Kind {
                     &[("The left lace is wire.", "Two left boots.")],
                 )));
                 Make {
-                    about: "Yours now. You hold 4 more warmth. You walk 9% faster.",
+                    about: "Yours now. Hold 4 more warmth. Walk 9% faster.",
                     ..make
                 }
             }
@@ -676,7 +676,7 @@ impl Kind {
                 )],
             ))),
             Kind::Core => Make {
-                about: "It heats the car it stands in, without coal. They want it back.",
+                about: "Heats the car without coal. They want it back.",
                 comfort: 0.0,
                 ..found(Look::CoreCase, Icon::Core, "core", "The core", &[])
             },
@@ -707,7 +707,7 @@ impl Kind {
                 )
             },
             Kind::Searchlight => Make {
-                about: "It lights the platform at every stop. They come 30% later, and not into its light. You hold 4 more warmth.",
+                about: "Lights the platform at every stop. They arrive 30% later and avoid its light. Hold 4 more warmth.",
                 ..found(
                     Look::Searchlight,
                     Icon::Searchlight,

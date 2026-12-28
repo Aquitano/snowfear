@@ -436,7 +436,7 @@ pub fn gather(
             say.write(Say::new(if can_ship {
                 "Bag full. Hold G to find the blue freight crate."
             } else {
-                "Your bag is full and slows you down."
+                "Bag full. You move slower."
             }));
         }
     });
@@ -593,7 +593,7 @@ fn take(
             cues.write(by(Cue::Found));
             banner.show(
                 kind.make().title,
-                "Press Q in the train. It is on top, under Found.",
+                "Press Q in the train. It is under Found.",
             );
         }
         Loot::Made(recipe) => {
@@ -611,17 +611,14 @@ fn take(
             run.know(recipe);
             cues.write(by(Cue::Found));
             let bench = recipe.bench().make().title.to_lowercase();
-            banner.show(
-                recipe.name(),
-                format!("A drawing. It is made at the {bench}."),
-            );
+            banner.show(recipe.name(), format!("A drawing. Make it at the {bench}."));
         }
         Loot::Blueprints(first, second) => {
             run.blueprint_offer = Some([first, second]);
             cues.write(by(Cue::Found));
             banner.show(
                 "Two facility drawings",
-                "Choose one. The whole crew will share the blueprint.",
+                "Choose one. The crew shares the blueprint.",
             );
         }
     }

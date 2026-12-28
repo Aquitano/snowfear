@@ -182,7 +182,7 @@ pub(super) fn fight(
             bout.phase = 1;
             effects.jolt(8.0);
             cues.write(Cue::Roars.at(pos.tile));
-            say.write(Say::new("The whole sky comes down. Look for the gap."));
+            say.write(Say::new("The sky falls. Find the gap."));
         }
         let is_in = |at: Vec2| ground.indoors.contains(&at.floor().as_ivec2());
         let is_blown = run.observatory_gust && !is_in(pos.tile);

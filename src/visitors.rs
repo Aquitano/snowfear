@@ -185,7 +185,7 @@ pub fn come(
     let is_open = run.rival.phase.is_none() && (run.is_docked() || is_dead_on_the_line);
     if !is_open {
         if run.visitors.near >= Near::OnTheRoof {
-            say.write(Say::new("They fall off behind you."));
+            say.write(Say::new("They fall behind you."));
             cues.write(Cue::StrangerFalls.at(Vec2::new(2.0, car_start(1))));
         }
         for treader in &roof {
@@ -225,7 +225,7 @@ pub fn come(
         let is_now = next == Near::Inside && since >= hears && since - passes < hears;
         let is_radio = |it: &&Belonging| it.kind == Kind::Radio && it.is_built();
         if is_now && let Some(radio) = run.belongings.iter().find(is_radio) {
-            say.write(Say::new("The radio crackles. More of them are close."));
+            say.write(Say::new("The radio crackles. More are close."));
             cues.write(Cue::RadioSpeaks.at(radio.tile()));
         }
         return;
@@ -288,7 +288,7 @@ pub fn come(
             let is_first = next == Near::AtTheWindows;
             if is_first {
                 let way_out = match is_dead_on_the_line {
-                    true => "They do not stop until the train rolls.",
+                    true => "They keep coming until the train rolls.",
                     false if run.is_shut_in() => "They do not stop, and there is no way back.",
                     false => "They do not stop. The lever drives off at once.",
                 };

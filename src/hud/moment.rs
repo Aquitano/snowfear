@@ -72,6 +72,11 @@ impl Moment {
         self.words.is_some()
     }
 
+    /// The words are about a boss, and the round goes on.
+    pub fn is_slain(&self) -> bool {
+        self.words.as_ref().is_some_and(|words| !words.is_end)
+    }
+
     #[cfg(test)]
     pub fn title(&self) -> Option<&str> {
         self.words.as_ref().map(|it| it.title.as_str())

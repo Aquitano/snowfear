@@ -71,12 +71,7 @@ impl Perk {
                 Icon::HeavyHands,
                 3,
             ),
-            Perk::Butcher => (
-                "Butcher",
-                "What you kill drops twice as much.",
-                Icon::Butcher,
-                1,
-            ),
+            Perk::Butcher => ("Butcher", "Kills drop twice as much.", Icon::Butcher, 1),
             Perk::Blood => (
                 "Warm blood",
                 "Each kill gives 6 warmth.",
@@ -188,11 +183,11 @@ impl Recipe {
             Recipe::Spike => ("Bayonet", "Fits one gun. With it the bar hits far harder."),
             Recipe::Coat => (
                 "Padded coat",
-                "Keeps a third of the cold out, and takes a part of every blow.",
+                "Blocks a third of the cold and some of each blow.",
             ),
             Recipe::Stove => (
                 "Better boiler",
-                "Each car takes half as much of the fire, and the stove holds twice as much.",
+                "Each car uses half the fire. The stove holds twice as much.",
             ),
             Recipe::Tin => (
                 "Ember tin",
@@ -200,7 +195,7 @@ impl Recipe {
             ),
             Recipe::Rivets => (
                 "Rivets",
-                "Three rounds, filed down by hand. The press makes eight.",
+                "File three rounds by hand. The press makes eight.",
             ),
             Recipe::Counter => (
                 "Counter",
@@ -216,7 +211,7 @@ impl Recipe {
                 "Ice lance",
                 "Goes through five, and they walk half as fast for a while.",
             ),
-            Recipe::Arc => ("Arc gun", "Jumps from whoever it hits to the next three."),
+            Recipe::Arc => ("Arc gun", "Jumps from its target to the next three."),
         }
     }
 

@@ -63,10 +63,10 @@ fn goal(run: &Run) -> Option<Goal> {
     let (at, line) = if stop == Stop::Station {
         let works = run.station.objective()?;
         let line = match works {
-            Works::Wheel => "There has to be a wheel for that gate. Try the hut by the rails.",
-            Works::Door(_) => "The yellow stripes lead to the south gate.",
-            Works::Engine => "Without power nothing opens. The copper stripes lead to the turbine.",
-            Works::Core => "The blue stripes lead to the core, the green ones to the pumps.",
+            Works::Wheel => "Find the gate wheel in the hut by the rails.",
+            Works::Door(_) => "Follow the yellow stripes to the south gate.",
+            Works::Engine => "Power the turbine. Follow the copper stripes.",
+            Works::Core => "Blue leads to the core. Green leads to the pumps.",
             // By then everybody has other things to do.
             _ => return None,
         };

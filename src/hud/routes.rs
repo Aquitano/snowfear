@@ -272,7 +272,7 @@ fn spawn_finds(finds: &mut ChildSpawnerCommands, font: &Font, art: &Art, one: f3
 fn leads(fork: &Fork, leaves: bool) -> String {
     let land = fork.stop.land().name();
     match fork.stop {
-        Stop::Station => "The end".into(),
+        Stop::Station => "Last stop".into(),
         _ if fork.pencil => format!("{land} boss"),
         _ if leaves => format!("On to: {land}"),
         _ => format!("Still {land}"),

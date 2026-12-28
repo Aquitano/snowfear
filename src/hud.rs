@@ -27,6 +27,8 @@ pub mod routes;
 pub mod toil;
 pub mod warmth;
 
+use std::collections::VecDeque;
+
 use bevy::{
     ecs::system::SystemParam,
     math::FloatOrd,
@@ -1428,25 +1430,43 @@ pub fn soften(
     }
 }
 
-/// A new line pushes the one before it up and cuts its time short, but does not swallow it.
+/// Seconds without the large words over a boss until what somebody has earned gets its line. They only come
+/// some frames after the last blow.
+const EARNED_WAITS: f32 = 0.4;
+
+/// A new line pushes the one before it up and cuts its time short, but does not swallow it. What somebody has
+/// earned waits until the large words over a boss are gone, and comes one after the other.
 pub fn hear(
     time: Res<Time>,
     opening: Res<Opening>,
+    moment: Res<Moment>,
     mut said: MessageReader<Say>,
     mut message: ResMut<Message>,
+    mut earned: Local<(VecDeque<Say>, f32)>,
 ) {
+    let is_earned = |say: &Say| matches!(say.speaker, Some("STAMP" | "TROPHY" | "ACHIEVED"));
+    let (earned, quiet) = &mut *earned;
     let lines = &mut message.0;
     // Nobody can read them before the opening is over.
     for (_, left) in lines.iter_mut().filter(|_| !opening.is_on()) {
         *left -= time.delta_secs();
     }
     lines.retain(|(_, left)| *left > 0.0);
-    for say in said.read() {
-        lines.retain(|(other, _)| other != say);
+    let (new, others): (Vec<Say>, Vec<Say>) = said.read().cloned().partition(is_earned);
+    if moment.is_slain() || !new.is_empty() {
+        *quiet = 0.0;
+    }
+    *quiet += time.delta_secs();
+    earned.extend(new);
+    let has_room = *quiet > EARNED_WAITS && !lines.iter().any(|(say, _)| is_earned(say));
+    let next = has_room.then(|| earned.pop_front()).flatten();
+    for say in others.into_iter().chain(next) {
+        lines.retain(|(other, _)| *other != say);
         for (_, left) in lines.iter_mut() {
             *left = left.min(2.5);
         }
-        lines.push((say.clone(), 2.0 + say.line.len() as f32 * 0.05));
+        let lasts = 2.0 + say.line.len() as f32 * 0.05;
+        lines.push((say, lasts));
         let old = lines.len().saturating_sub(MESSAGE_LINES);
         lines.drain(..old);
     }
@@ -1608,7 +1628,7 @@ fn ending_title(ending: Ending, run: &Run) -> &'static str {
         },
         Ending::CarriedOff => "CARRIED OFF",
         Ending::LeftBehind => "LEFT BEHIND",
-        Ending::TookTheCore => "THE CORE IS WARM",
+        Ending::TookTheCore => "THE CORE IS HOME",
         Ending::Retired => "END OF THE LINE",
         Ending::GaveUp => "GIVEN UP",
     }
@@ -1642,9 +1662,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
         Ending::LeftBehind => {
             "The train gets smaller. Then you only hear it.\nBehind you somebody shuts a door."
         }
-        Ending::TookTheCore => {
-            "As you bring the core home, the windows light up\none house at a time."
-        }
+        Ending::TookTheCore => "One window lights up.\nThen another.",
         Ending::Retired => {
             "You pull the brake and hang up your coat.\nThe next crew takes the night shift."
         }
@@ -1675,7 +1693,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
     let tally = &run.tally;
     if ending == Ending::TookTheCore {
         return format!(
-            "{story}\nStops {}   Branches {}   Kills {}   Coal burnt {}",
+            "{story}\nStops {}   Bosses {}   Kills {}   Coal burned {}",
             run.trips,
             run.bosses_beaten.len(),
             tally.kills,
@@ -1684,7 +1702,7 @@ fn last_words(ending: Ending, run: &Run) -> String {
     }
     let next = "The next one will find you behind them.";
     format!(
-        "{story}\n{next}\n\nStops {}   Kills {}   Cars cut {}\nCoal burnt {}   Level {}   Best {}",
+        "{story}\n{next}\n\nStops {}   Kills {}   Cars cut {}\nCoal burned {}   Level {}   Best {}",
         run.trips,
         tally.kills,
         tally.cars_cut,
@@ -2069,5 +2087,48 @@ pub fn point_out(
     if transform.translation != translation || transform.rotation != rotation {
         transform.translation = translation;
         transform.rotation = rotation;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn what_is_earned_waits_for_the_words_over_a_boss_and_comes_one_by_one() {
+        let mut app = App::new();
+        app.add_plugins(MinimalPlugins)
+            .init_resource::<Opening>()
+            .init_resource::<Moment>()
+            .init_resource::<Message>()
+            .add_message::<Say>()
+            .insert_resource(bevy::time::TimeUpdateStrategy::ManualDuration(
+                std::time::Duration::from_millis(50),
+            ))
+            .add_systems(Update, hear);
+        let earned = |line: &str| Say {
+            line: line.into(),
+            speaker: Some("ACHIEVED"),
+        };
+        let shown = |app: &App| -> Vec<String> {
+            let lines = &app.world().resource::<Message>().0;
+            lines.iter().map(|(say, _)| say.line.clone()).collect()
+        };
+        let wait = |app: &mut App, frames: usize| (0..frames).for_each(|_| app.update());
+
+        app.world_mut().write_message(earned("one"));
+        app.world_mut().write_message(earned("two"));
+        app.update();
+        app.world_mut()
+            .resource_mut::<Moment>()
+            .slain("THE SMELTER", String::new());
+        wait(&mut app, 40);
+        assert!(shown(&app).is_empty(), "the large words are there");
+
+        *app.world_mut().resource_mut::<Moment>() = Moment::default();
+        wait(&mut app, 12);
+        assert_eq!(shown(&app), ["one"]);
+        wait(&mut app, 60);
+        assert_eq!(shown(&app), ["two"]);
     }
 }

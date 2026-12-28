@@ -317,11 +317,11 @@ pub(super) fn fight(
             bout.count = if is_new { 0 } else { bout.count + 1 };
             if is_new && phase == 2 {
                 cues.write(Cue::Roars.at(at.tile));
-                say.write(Say::new("Glass breaks, high up. Look at the ground."));
+                say.write(Say::new("Glass is falling. Watch the ground."));
                 effects.jolt(5.0);
             } else if is_new && phase == 3 {
                 cues.write(Cue::PowerDies.at(at.tile));
-                banner.warn("The power fails", "It hears you now. Listen for it.");
+                banner.warn("The power fails", "It hears you now. Listen.");
                 effects.jolt(8.0);
             }
             let is_hugged = people

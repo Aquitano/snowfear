@@ -128,7 +128,7 @@ pub fn wake(
         spawn_stranger(&mut commands, &art, at, 0., guard)
             .insert((AtStop, Guard::new(number, post.at)));
         let line = match post.breed {
-            Breed::Ballista => "A ballista. Hit its blue furnace after the shot.",
+            Breed::Ballista => "Ballista. Hit the blue furnace after it fires.",
             Breed::Skimmer => "A skimmer. Sidestep its dive.",
             Breed::Mender => "Mender. Hit the welder to cut the repair beam.",
             _ => unreachable!(),

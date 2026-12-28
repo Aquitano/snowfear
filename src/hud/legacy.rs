@@ -74,8 +74,8 @@ pub fn reward(run: &Run, party: &Party) -> String {
 pub fn hint(choice: Choice, book: Progress) -> (&'static str, &'static str) {
     let Choice::Skill(perk) = choice else {
         return (
-            "Leaving a stop or gaining a level earns a mark.",
-            "A branch boss earns three more.",
+            "Leave a stop or gain a level to earn a mark.",
+            "A branch boss earns three more marks.",
         );
     };
     let action = if book.learned(perk) == 0 {
