@@ -221,7 +221,7 @@ impl Ground {
     }
 
     /// Everything of both trains that stops a shot. The other one has no walls behind its engine.
-    fn hull(&self) -> impl Iterator<Item = Rect> {
+    pub(crate) fn hull(&self) -> impl Iterator<Item = Rect> {
         let block = |x: [f32; 2], y: [f32; 2]| Rect::new(x[0], y[0], x[1], y[1]);
         let end = car_start(CARS);
         let near = [TRAIN_WIDTH - SIDE, TRAIN_WIDTH + SIDE];

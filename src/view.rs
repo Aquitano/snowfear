@@ -1,6 +1,8 @@
 //! Renders the world to a small canvas, lights it at the same size and then enlarges the result. The view
 //! through one's own eyes goes the same way with a canvas and a camera of its own.
 
+mod warnings;
+
 use bevy::{
     asset::{AssetEventSystems, embedded_asset},
     camera::{CameraUpdateSystems, RenderTarget, visibility::RenderLayers},
@@ -228,6 +230,7 @@ struct Lighting {
     shown_count: Vec4,
     lights: [Light; MAX_LAMPS],
     figures: [Figure; MAX_FIGURES],
+    warnings: warnings::Floor,
 }
 
 #[derive(Asset, TypePath, AsBindGroup, Clone)]
@@ -707,6 +710,7 @@ fn shine(
     run: Res<Run>,
     lamps: Res<Lamps>,
     figures: Res<Figures>,
+    signals: warnings::Signals,
     map: Res<ReliefMap>,
     eyes: Res<Eyes>,
     (motion, gaze, own, ground): (Res<Motion>, Res<Gaze>, Res<Own>, Res<Ground>),
@@ -737,6 +741,7 @@ fn shine(
         return;
     };
     let lighting = &mut material.lighting;
+    lighting.warnings.gather(&ground, signals);
     let Sky {
         fill, beam, from, ..
     } = mood.sky;

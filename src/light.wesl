@@ -19,6 +19,19 @@ struct Figure {
     corner: vec4<f32>,
 }
 
+struct Strike {
+    // Origin, inner and outer radius (or half-width and length) in tiles.
+    shape: vec4<f32>,
+    // Direction along a lane, style and elapsed fraction.
+    trace: vec4<f32>,
+}
+
+struct Warnings {
+    counts: vec4<f32>,
+    strikes: array<Strike, 8>,
+    walls: array<vec4<f32>, 96>,
+}
+
 struct Lighting {
     // Light from the open sky, and what is left of it under a roof. Behind them how far the colours are
     // gone because one lies there, and how much warmth still runs through the picture after that.
@@ -51,6 +64,7 @@ struct Lighting {
     shown_count: vec4<f32>,
     lights: array<Light, 24>,
     figures: array<Figure, 12>,
+    warnings: Warnings,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> lighting: Lighting;
@@ -460,6 +474,91 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     return from_above(mesh.uv);
 }
 
+// The same slabs as Ground::is_clear. Only pixels inside a strike get here.
+// A closed door can still cut the projection off after the warning starts.
+fn behind_cover(origin: vec2<f32>, ray: vec2<f32>) -> bool {
+    let way = select(ray, vec2<f32>(0.000001), abs(ray) < vec2<f32>(0.000001));
+    let inverse = vec2<f32>(1.0) / way;
+    for (var i = 0; i < i32(lighting.warnings.counts.y); i++) {
+        let wall = lighting.warnings.walls[i];
+        let first = (wall.xy - origin) * inverse;
+        let last = (wall.zw - origin) * inverse;
+        let enter = min(first, last);
+        let leave = max(first, last);
+        if max(0.0, max(enter.x, enter.y)) <= min(1.0, min(leave.x, leave.y)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// A moving line tells how long there is left. The edge stays put on the
+// actual reach of the blow. Plungers come from above and ignore cover.
+fn warning_light(at: vec2<f32>) -> vec3<f32> {
+    var light = vec3<f32>(0.0);
+    for (var i = 0; i < i32(lighting.warnings.counts.x); i++) {
+        let strike = lighting.warnings.strikes[i];
+        let origin = strike.shape.xy;
+        let delta = at - origin;
+        let way = strike.trace.xy;
+        let kind = i32(strike.trace.z);
+        let t = strike.trace.w;
+        let near = strike.shape.z;
+        let far = strike.shape.w;
+        let lane = kind == 1 || kind == 4;
+        let rod = kind == 3;
+        let ahead = dot(delta, way);
+        let side = abs(dot(delta, vec2<f32>(-way.y, way.x)));
+        let radius = length(delta);
+        var margin = far - radius;
+        if lane {
+            margin = min(near - side, min(ahead, far - ahead));
+        } else if !rod {
+            margin = min(margin, radius - near);
+        }
+        if margin < -0.07 {
+            continue;
+        }
+        if !rod && behind_cover(origin, delta) {
+            continue;
+        }
+
+        let urgent = smoothstep(0.68, 0.99, t);
+        let edge = 1.0 - smoothstep(0.02, 0.115, abs(margin));
+        let inside = smoothstep(-0.06, 0.03, margin);
+        var tint = vec3<f32>(1.0, 0.43, 0.045);
+        var paint = 0.0;
+        var sweep = 0.0;
+        if lane {
+            // Moving chevrons and a white-hot fuse between two guide rails.
+            let notch = abs(fract((ahead + side * 0.86) * 0.82 - 1.7 * t) - 0.5);
+            paint = (1.0 - smoothstep(0.025, 0.11, notch)) * 0.32;
+            sweep = 1.0 - smoothstep(0.01, 0.38, abs(ahead - t * far));
+            if kind == 4 {
+                tint = vec3<f32>(1.0, 0.22, 0.04);
+            }
+        } else if rod {
+            // Four sights close in on the impact point.
+            let axis = min(abs(delta.x), abs(delta.y));
+            let crosshair = (1.0 - smoothstep(0.03, 0.1, axis)) * smoothstep(0.18, 0.4, radius);
+            paint = crosshair * 0.58;
+            sweep = 1.0 - smoothstep(0.015, 0.14, abs(radius - (1.0 - t) * far));
+            tint = vec3<f32>(1.0, 0.67, 0.06);
+        } else {
+            // A band of steam spreads outwards. The centre stays clear.
+            let arc = abs(radius - mix(near, far, t));
+            sweep = 1.0 - smoothstep(0.02, 0.20, arc);
+            paint = 0.15 * (1.0 - smoothstep(0.05, 0.14, abs(fract((delta.x - delta.y) * 1.2) - 0.5)));
+            tint = select(vec3<f32>(1.0, 0.095, 0.26), vec3<f32>(0.77, 0.12, 1.0), kind == 5);
+        }
+        let base = (0.058 + 0.082 * urgent + paint) * inside;
+        let line = edge * (0.74 + 0.47 * urgent);
+        let hot = sweep * inside * 0.72 + urgent * edge * 0.25;
+        light = max(light, (base + line) * tint + mix(tint, vec3<f32>(1.0), 0.65) * hot);
+    }
+    return light;
+}
+
 fn from_above(uv: vec2<f32>) -> vec4<f32> {
     let size = lighting.canvas.xy;
     let pixel = floor(uv * size);
@@ -563,6 +662,9 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
         let cloud = grain_at((place.xy - lighting.wind.xy * 0.6) / vec2<f32>(54.0, 90.0));
         let mist = exp(-height / MIST) * (0.08 + 0.12 * lighting.wind.z + 0.2 * lighting.wind.w) * smoothstep(0.45, 0.9, cloud);
         color = mix(color, (light + lighting.fill.rgb) * vec3<f32>(0.42, 0.5, 0.62), mist);
+    }
+    if lighting.warnings.counts.x > 0.0 && on_floor && !is_person && height < FLOOR {
+        color += warning_light(place.xy / 16.0);
     }
     color += air;
     // Everything on this way shows on the same pixel, up to the viewer.
@@ -1147,6 +1249,9 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 (light + lighting.fill.rgb * 0.35) * vec3<f32>(0.86, 0.93, 1.0),
                 snow * 0.42 * lighting.beam_from.w,
             );
+        }
+        if lighting.warnings.counts.x > 0.0 && on_floor && here.kind == THING && place.z < FLOOR {
+            color += warning_light(place.xy / 16.0);
         }
         color = mix(color, air_far_away(), haze * select(1.0, 0.6, here.kind == GLOWS));
         shines *= 1.0 - haze;
