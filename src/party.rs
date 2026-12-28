@@ -51,7 +51,7 @@ const HICCUP: Duration = Duration::from_secs(3);
 const LONGEST_WAIT: Duration = Duration::from_secs(30);
 /// How often the host asks who is still at the door.
 const ASKS_EVERY: Duration = Duration::from_secs(1);
-const BROKEN: &str = "The connection is broken. Call again.";
+const BROKEN: &str = "Connection lost. Call again.";
 
 #[derive(Resource, Default)]
 pub struct Party {
@@ -783,8 +783,8 @@ fn copy(_: &mut Clipboard, code: String) -> &'static str {
 #[cfg(not(target_arch = "wasm32"))]
 fn copy(clipboard: &mut Clipboard, code: String) -> &'static str {
     match clipboard.set_text(code) {
-        Ok(_) => "The code is copied. Send it to your friends and wait.",
-        Err(_) => "The code could not be copied.",
+        Ok(_) => "Code copied. Send it to friends and wait.",
+        Err(_) => "Could not copy the code.",
     }
 }
 
@@ -1167,7 +1167,7 @@ impl Party {
                 });
             }
             Note::Wait if self.start.is_none() => {
-                self.news = "A round is running. You are in the next one.".into();
+                self.news = "A round is running. You join the next one.".into();
                 if let Contact::Guest(link) = &self.contact {
                     link.send(TO_THE_HOST, Note::Pong);
                 }
@@ -1393,7 +1393,7 @@ fn words_for(why: Why) -> &'static str {
         Why::Left => "You are out.",
         Why::Full => "The train is full. Four are on it already.",
         Why::Differs => "Your train is no longer the same as theirs. Join again.",
-        Why::Silent => "The others have waited too long for you. Join again.",
+        Why::Silent => "The others waited too long. Join again.",
         Why::Nonsense => BROKEN,
     }
 }

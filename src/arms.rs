@@ -6,7 +6,7 @@ use serde::Deserialize;
 use crate::{
     art::{Art, Look, figures::Figures, models::FLOOR},
     body::{MUZZLE_AHEAD, muzzle, on_screen_by},
-    bosses::{Tank, crack_tank},
+    bosses::{HotRod, Tank, crack_tank},
     controls::{Button, Controls},
     dread::Face,
     effects::{Effects, Met, Particle, Say, flash, speck, spray},
@@ -967,6 +967,7 @@ pub fn fly_bullets(
     mut strangers: Query<(Entity, &mut Stranger, &Pos, &Born)>,
     mut faces: Query<(&mut Face, &Pos), (Without<Bullet>, Without<Stranger>)>,
     mut tanks: Query<(&mut Tank, &Pos), (Without<Bullet>, Without<Stranger>)>,
+    mut rods: Query<(Entity, &mut HotRod, &Pos), (Without<Bullet>, Without<Stranger>)>,
     mut quiet: Local<f32>,
 ) {
     const STRIDE: f32 = 0.22;
@@ -1079,8 +1080,10 @@ pub fn fly_bullets(
                     bullet.has_hit.push(who);
                     // Whoever has fired it may have left since.
                     if let Some(by) = bullet.by.filter(|by| run.person(*by).is_some()) {
+                        let bodies = bullet.has_hit.iter().filter(|it| !rods.contains(**it));
+                        let bodies = bodies.count() as u32;
                         run.on_turn_of(by, |run| match bullet.trick {
-                            Trick::Jumps => run.note_a_chain(bullet.has_hit.len() as u32),
+                            Trick::Jumps => run.note_a_chain(bodies),
                             Trick::Bounces(left) if left < BOUNCES => run.me.feats.banked = true,
                             _ => {}
                         });
@@ -1122,6 +1125,17 @@ pub fn fly_bullets(
                             continue;
                         }
                         None => is_spent = true,
+                    }
+                }
+                for (rod, mut it, there) in &mut rods {
+                    let is_met = there.tile.distance(bullet.at) < HotRod::GIRTH;
+                    if is_met && !is_spent && !bullet.has_hit.contains(&rod) {
+                        it.holds -= bullet.damage * bullet.force();
+                        bullet.has_hit.push(rod);
+                        is_spent |= bullet.has_hit.len() as u32 >= bullet.pierces;
+                        cues_there.write(Cue::HitsIron.at(there.tile));
+                        let there = Pos::at(there.tile, 8.0);
+                        spray(&mut commands, &art, there, Layer::NearSide, SPARKS, 4);
                     }
                 }
                 for (mut face, there) in &mut faces {

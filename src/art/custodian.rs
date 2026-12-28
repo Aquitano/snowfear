@@ -17,7 +17,8 @@ pub enum Frame {
     Step(u8),
     Brace,
     Pressure,
-    Rods,
+    /// Both hammers up while it walks.
+    Rods(u8),
     Vent,
     Wreck,
     /// It hangs from a refuelling ram with the claws tucked under its body.
@@ -50,7 +51,7 @@ pub fn walk(stride: f32, moving: bool) -> Frame {
     }
 }
 
-pub const FRAMES: [Frame; 10] = [
+pub const FRAMES: [Frame; 14] = [
     Frame::Idle,
     Frame::Step(0),
     Frame::Step(1),
@@ -58,36 +59,45 @@ pub const FRAMES: [Frame; 10] = [
     Frame::Step(3),
     Frame::Brace,
     Frame::Pressure,
-    Frame::Rods,
+    Frame::Rods(0),
+    Frame::Rods(1),
+    Frame::Rods(2),
+    Frame::Rods(3),
     Frame::Vent,
+    Frame::Folded,
     Frame::Wreck,
 ];
 
 pub fn all() -> impl Iterator<Item = (Look, Model)> {
-    (0..8).flat_map(move |direction| {
-        FRAMES.map(|frame| (Look::Custodian(frame, direction), model(frame, direction)))
+    let sides = (0..3).flat_map(|worn| (0..8).map(move |direction| (worn, direction)));
+    sides.flat_map(|(worn, direction)| {
+        FRAMES.map(|frame| {
+            let look = Look::Custodian(frame, worn, direction);
+            (look, model(frame, worn, direction))
+        })
     })
 }
 
 pub(super) fn folded() -> Model {
-    model(Frame::Folded, 3)
+    model(Frame::Folded, 0, 3)
 }
 
-fn model(frame: Frame, direction: u8) -> Model {
+/// `worn` is 1 once its plates are gone on one side, and 2 when an arm hangs and its heart shows.
+fn model(frame: Frame, worn: u8, direction: u8) -> Model {
     let front = Vec2::from_angle(FRAC_PI_4 * f32::from(direction));
     let local = |x: f32, y: f32, z| (front * x + front.perp() * y).extend(z);
     let folded = frame == Frame::Folded;
     let broken = frame == Frame::Wreck;
-    let braced = matches!(frame, Frame::Brace | Frame::Pressure | Frame::Rods);
+    let braced = matches!(frame, Frame::Brace | Frame::Pressure | Frame::Rods(_));
     let wave = frame == Frame::Pressure;
-    let rods = frame == Frame::Rods;
+    let rods = matches!(frame, Frame::Rods(_));
     let open = frame == Frame::Vent;
     let low = match frame {
         Frame::Wreck => 0.,
         Frame::Folded => 13.,
         Frame::Brace => 16.,
         Frame::Pressure => 8.,
-        Frame::Rods => 26.,
+        Frame::Rods(_) => 26.,
         Frame::Vent => 10.,
         Frame::Step(0 | 2) => 23.,
         Frame::Step(_) | Frame::Idle => 25.,
@@ -96,7 +106,7 @@ fn model(frame: Frame, direction: u8) -> Model {
         Frame::Folded | Frame::Wreck => plain(COAL),
         Frame::Vent => COLD,
         Frame::Pressure => PINK,
-        Frame::Brace | Frame::Rods => PLASMA,
+        Frame::Brace | Frame::Rods(_) => PLASMA,
         _ => RED_HOT,
     };
     let mut m = if folded {
@@ -108,7 +118,7 @@ fn model(frame: Frame, direction: u8) -> Model {
         let angle = TAU * (i as f32 + 0.5) / 6.;
         let reach = front.rotate(Vec2::from_angle(angle));
         let (step, lift) = match frame {
-            Frame::Step(beat) => match (beat + (i % 2) * 2) % 4 {
+            Frame::Step(beat) | Frame::Rods(beat) => match (beat + (i % 2) * 2) % 4 {
                 0 => (0., 0.),
                 1 => (-5., 0.),
                 2 => (0., 6.),
@@ -172,10 +182,11 @@ fn model(frame: Frame, direction: u8) -> Model {
     let z = low + 25.;
     let nose = local(17., 0., z);
     m = m
-        .ellipsoid(disk(31.), [17., 17., 11.], PAINT)
-        .cylinder(disk(36.), 2, 14., 3., plain(RED))
-        .cylinder(disk(39.), 2, 11., 4., CAST)
-        .cylinder(disk(43.), 2, 7., if open { 9. } else { 4. }, signal)
+        .ellipsoid(
+            disk(31.),
+            [17., 17., 11.],
+            if worn > 1 { CAST } else { PAINT },
+        )
         .capsule(
             nose - front.perp().extend(0.) * 8.,
             nose + front.perp().extend(0.) * 8.,
@@ -188,7 +199,26 @@ fn model(frame: Frame, direction: u8) -> Model {
             if braced { 3. } else { 2.2 },
             signal,
         );
+    m = match worn {
+        0 | 1 => m
+            .cylinder(disk(36.), 2, 14., 3., plain(RED))
+            .cylinder(disk(39.), 2, 11., 4., CAST)
+            .cylinder(disk(43.), 2, 7., if open { 9. } else { 4. }, signal),
+        // The cap is off, and what burns in it stands out of the rest of its rim.
+        _ => (0..5).fold(
+            m.cylinder(disk(36.), 2, 10., 9., signal)
+                .ellipsoid(disk(46.), [7., 7., 6.], signal),
+            |m, piece| {
+                let way = Vec2::from_angle(TAU * piece as f32 / 5.);
+                let foot = (way * 13.).extend(low + 36.);
+                m.capsule(foot, foot + (way * 3.).extend(5.), 2.4, CAST)
+            },
+        ),
+    };
     for side in [-1., 1.] {
+        // One side has lost its plates, and later the arm on it only hangs.
+        let bare = worn > 0 && side < 0.;
+        let limp = worn > 1 && side < 0. && !folded;
         let out = if open {
             12.
         } else if wave {
@@ -196,8 +226,28 @@ fn model(frame: Frame, direction: u8) -> Model {
         } else {
             0.
         };
-        m = m
+        m = if bare {
+            // Ribs with the fire behind them.
+            m.capsule(
+                local(3., 13. * side, z - 9.),
+                local(3., 14. * side, z + 5.),
+                4.6,
+                signal,
+            )
             .capsule(
+                local(8., 14. * side, z - 11.),
+                local(-3., 17. * side, z + 7.),
+                1.7,
+                CAST,
+            )
+            .capsule(
+                local(-3., 15. * side, z - 11.),
+                local(8., 17. * side, z + 7.),
+                1.7,
+                CAST,
+            )
+        } else {
+            m.capsule(
                 local(4., (15. + out) * side, z - 11.),
                 local(4., (17. + out) * side, z + 8.),
                 6.5,
@@ -208,8 +258,11 @@ fn model(frame: Frame, direction: u8) -> Model {
                 local(5., (15. + out) * side, z - 3.),
                 6.9,
                 plain(RED),
-            );
-        let elbow = if folded {
+            )
+        };
+        let elbow = if limp {
+            local(-2., side * 25., z - 7.)
+        } else if folded {
             local(-1., side * 24., z - 11.)
         } else if wave {
             local(-3., side * 36., z + 6.)
@@ -218,7 +271,9 @@ fn model(frame: Frame, direction: u8) -> Model {
         } else {
             local(1., side * (30. + out), z + if braced { 10. } else { -2. })
         };
-        let tip = if folded {
+        let tip = if limp {
+            local(-13., side * 33., 6.)
+        } else if folded {
             local(24., side * 12., z - 23.)
         } else if wave {
             local(12., side * 43., z - 17.)
@@ -242,6 +297,7 @@ fn model(frame: Frame, direction: u8) -> Model {
             )
             .capsule(tip, tip - front.perp().extend(0.) * 6. * side, 2.8, PAINT);
         match frame {
+            _ if limp => {}
             Frame::Pressure => {
                 // Both impellers kick out sideways and spin steam across the floor.
                 let hub = local(12., side * 43., z - 9.);
@@ -257,7 +313,7 @@ fn model(frame: Frame, direction: u8) -> Model {
                     m = m.capsule(start, end, 1.7, CAST);
                 }
             }
-            Frame::Rods => {
+            Frame::Rods(_) => {
                 // Stand both hammers on end. Bright collars let the player
                 // see them reach above the stacks even from the far side.
                 let shaft = mid - Vec3::Z * 10.;
@@ -284,7 +340,8 @@ fn model(frame: Frame, direction: u8) -> Model {
         // there is a sliver of light. Under pressure the caps lift clear.
         for i in 0..3 {
             let from = local(-16. + i as f32 * 7., side * 12., z + 5.);
-            let cap = from + Vec3::Z * (26. - i as f32 * 5.);
+            let high = if bare { 9. } else { 26. };
+            let cap = from + Vec3::Z * (high - i as f32 * 5. * (high / 26.));
             let hot = cap + Vec3::Z * if open { 10. } else { 2. };
             m = m
                 .capsule(from, cap, 3.3, CAST)

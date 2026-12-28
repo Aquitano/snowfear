@@ -161,13 +161,17 @@ fn on_bogies(model: Model, radius: f32) -> Model {
     bogie(model, CAR - 24.0, RAIL, radius)
 }
 
-/// All that is on the side facing the viewer.
-fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
-    let glass = if lit {
+fn glass(number: u8, lit: bool) -> Material {
+    if lit {
         coach::glass(number)
     } else {
         plain(GLASS).grimy(0.5).snowed(0.35)
-    };
+    }
+}
+
+/// All that is on the side facing the viewer.
+fn near_side(model: Model, number: u8, lit: bool, is_open: bool) -> Model {
+    let glass = glass(number, lit);
     let stripe = coach::livery(number);
     let [start, end] = SILL;
     // Nothing runs across an open door.
@@ -297,12 +301,15 @@ fn side_door(mut model: Model, glass: Material, is_open: bool) -> Model {
 
 /// What is on the roof, and at the back of the last car.
 fn on_top(model: Model, number: u8, lit: bool) -> Model {
+    let glass = glass(number, lit);
     coach::roof(model, number, lit)
         .cylinder([49.0, 0.0, ROOF + 1.5], 1, 2.4, CAR - 2.0, ROOF_GEAR)
         .cylinder([6.0, 0.0, ROOF + 1.0], 1, 2.0, CAR - 2.0, ROOF_GEAR)
         // Seen from behind on the last car.
         .cuboid([18.0, CAR + 2.0, 12.0], [48.0, CAR + 3.5, 58.0], FRAME)
         .cuboid([21.0, CAR + 3.5, 12.0], [45.0, CAR + 4.0, 55.0], ARMOUR)
+        // Whoever stands at it from inside looks out through the same one.
+        .cuboid([25.0, CAR + 4.0, 36.0], [41.0, CAR + 4.3, 51.0], glass)
         .cuboid([56.0, CAR + 2.0, 44.0], [62.0, CAR + 4.0, 50.0], plain(RED))
 }
 

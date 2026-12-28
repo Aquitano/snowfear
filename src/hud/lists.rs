@@ -200,7 +200,7 @@ pub fn show_lists(
             Word::Pause => (MenuKind::Pause.title(), INK),
             Word::News => {
                 let news = if forgetting && is_asking {
-                    "Forget this friend? Select again to confirm or press ESC to cancel."
+                    "Select again to forget. ESC cancels."
                 } else if forgetting {
                     "Pick a friend to forget."
                 } else {

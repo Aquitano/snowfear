@@ -1,12 +1,18 @@
 //! The big one of the city. The last tenant of the tower has kept its lights, and throws them.
 //!
-//! First it looks for somebody with its searchlight, and fires where the light has held them. Then the
-//! glass of the tower comes down, and what lies there crunches. In the end the power fails: it runs
-//! through the dark, goes by its ears, and one goes by one's own. After every move it is open.
+//! It walks its rounds, looks for somebody with its searchlight and fires where the light has held them.
+//! Whoever gets out of the light leaves it standing there blind. It leaps over walls as well. Then the glass
+//! of the tower comes down, and what lies there crunches. In the end the power fails: it runs through the
+//! dark, goes by its ears, and one goes by one's own. Others have ears too. But it does not see its own
+//! glass either, and slips on it.
 
-use bevy::prelude::*;
+use bevy::{math::ops, prelude::*};
 
-use super::{Bout, Omen, Reach, omen};
+use super::{
+    Bout, Omen, Reach,
+    change::{Orbits, call, draw, surround},
+    omen,
+};
 use crate::{
     arms::Gun,
     art::{Art, creatures::Act},
@@ -31,7 +37,18 @@ const WALKS: f32 = 3.6;
 /// The distance it likes, in tiles.
 const NEAREST: f32 = 5.0;
 const FARTHEST: f32 = 7.5;
-const MOVES_FOR: f32 = 1.1;
+/// Seconds between two moves, and how fast it walks while it looks for somebody or throws.
+const MOVES_FOR: f32 = 0.8;
+const STROLLS: f32 = 2.4;
+/// After so many moves it has to get its breath back.
+const TIRES_AFTER: u32 = 5;
+/// Seconds that it is open: not at all after most moves, but tired, when it has lost somebody out of its light, after a
+/// lunge, and when it has slipped on glass.
+const PAUSES: f32 = 0.0;
+const TIRED: f32 = 1.7;
+const BLINDED: f32 = 2.3;
+const PANTS: f32 = 0.5;
+const SLIPPED: f32 = 2.2;
 
 /// The light on the ground: how wide it is, how fast it comes and how fast it follows. One walks a little
 /// faster than it follows, but out of its middle only a dash is quick enough.
@@ -52,7 +69,9 @@ const LAMP_WARNS: f32 = 0.85;
 const PANES: usize = 6;
 const PANE: f32 = 1.25;
 const PANE_WARNS: f32 = 0.95;
-const PANE_EVERY: f32 = 0.16;
+/// They come down in so many beats, so that it does not flicker.
+const PANE_EVERY: f32 = 0.36;
+const PANE_BEATS: usize = 4;
 /// More heaps than this would leave no quiet ground.
 const MOST_SHARDS: usize = 12;
 
@@ -60,11 +79,17 @@ const SHOVES_WITHIN: f32 = 3.2;
 const SHOVES: f32 = 3.2;
 const SHOVE_WARNS: f32 = 0.85;
 
+/// Seconds until it lands, tiles and damage, how long of that it flies, and how high in pixels.
+const LEAP: (f32, f32, f32) = (1.05, 2.1, 20.0);
+const FLIES_FOR: f32 = 0.7;
+const HIGHEST: f32 = 52.0;
+
 const SLIPS: f32 = 6.5;
-const SLIPS_FOR: f32 = 1.5;
+const SLIPS_FOR: f32 = 1.2;
 const LUNGE_WARNS: f32 = 0.7;
 const LUNGES: f32 = 28.0;
 const FARTHEST_LUNGE: f32 = 8.0;
+const DRAWS_BACK: f32 = 0.8;
 
 const LIGHT: Vec3 = Vec3::new(1.0, 0.86, 0.55);
 const GLASS: Color = Color::srgb(0.75, 0.95, 1.1);
@@ -81,6 +106,7 @@ const OPEN: u8 = 7;
 const SLIPPING: u8 = 8;
 const LUNGING: u8 = 9;
 const SLIDING: u8 = 10;
+const LEAPING: u8 = 11;
 
 /// What it has to keep in mind besides its `Bout`.
 #[derive(Component, Default)]
@@ -100,6 +126,9 @@ pub struct Lights {
     next_sign: f32,
     /// Where it has heard them last.
     heard: Vec2,
+    /// The move before this one, and where a leap began.
+    last: u8,
+    from: Vec2,
 }
 
 /// The light on the ground.
@@ -122,6 +151,10 @@ impl Shards {
     const REACH: f32 = 1.0;
     const EVERY: f32 = 0.5;
 }
+
+/// One splinter of the heap at this place.
+#[derive(Component)]
+pub struct Splinter(Vec2);
 
 /// For what lies there and for what flies.
 fn dot(commands: &mut Commands, art: &Art, at: Pos, color: Color, size: f32) -> Entity {
@@ -172,6 +205,11 @@ pub(super) fn fight(
         ),
     >,
     all_of_it: Query<Entity, With<OfTheTenant>>,
+    (splinters, heaps_there, lights_around): (
+        Query<(Entity, &Splinter)>,
+        Query<(Entity, &Pos), (With<Shards>, Without<Stranger>, Without<Player>)>,
+        Query<Entity, With<Orbits>>,
+    ),
 ) {
     let dt = time.delta_secs().min(0.05);
     let tenant = bosses
@@ -193,7 +231,7 @@ pub(super) fn fight(
     // Everybody whom it could get, in the order of their seats.
     let mut people: Vec<(usize, Vec2, bool)> = players
         .iter()
-        .filter(|(player, _)| !player.aboard)
+        .filter(|(player, _)| !player.aboard && player.leap.is_none())
         .filter(|(player, _)| {
             let person = run.person(player.who);
             person.is_some_and(|it| it.fallen.is_none())
@@ -223,13 +261,9 @@ pub(super) fn fight(
                 let shade = 0.55 + (index % 3) as f32 * 0.2;
                 let color = LinearRgba::from(GLASS) * shade;
                 let color = color.with_alpha(1.0).into();
-                dot(
-                    &mut commands,
-                    &art,
-                    Pos::at(there.tile + aside, 0.5),
-                    color,
-                    size,
-                );
+                let at = Pos::at(there.tile + aside, 0.5);
+                let splinter = dot(&mut commands, &art, at, color, size);
+                commands.entity(splinter).insert(Splinter(there.tile));
             }
         }
     }
@@ -257,6 +291,11 @@ pub(super) fn fight(
         }
         boss.hide(false);
         boss.play(0.2, Act::Idle);
+        if bout.step == LEAPING {
+            // Not on top of the wall it was leaping over.
+            at.tile = bout.aim;
+        }
+        at.height = 0.0;
         (bout.step, bout.clock) = (CHOOSES, MOVES_FOR);
         return;
     }
@@ -285,27 +324,35 @@ pub(super) fn fight(
     let towards = (prey - at.tile).normalize_or(boss.facing);
     let mut act = Act::Idle;
     let mut next = None;
-    match bout.step {
-        CHOOSES if !is_over && bout.phase < 3 => {
-            act = Act::Walk;
-            let far = prey.distance(at.tile);
-            let to = match far {
-                far if far > FARTHEST => prey,
-                far if far < NEAREST => at.tile - towards * 2.0,
-                _ => {
-                    let side = if bout.count.is_multiple_of(2) {
-                        1.0
-                    } else {
-                        -1.0
-                    };
-                    at.tile + towards.perp() * side * 2.0
-                }
+    // What it does on its feet, it does on its rounds.
+    let walks = match bout.step {
+        CHOOSES if !is_over && bout.phase < 3 => WALKS,
+        SEARCHING | THROWING | RAINING => STROLLS,
+        _ => 0.0,
+    };
+    if walks > 0.0 {
+        let far = prey.distance(at.tile);
+        let side = towards.perp()
+            * if bout.count.is_multiple_of(2) {
+                2.0
+            } else {
+                -2.0
             };
-            if boss.go_to(&ground, &mut at, to, WALKS, dt) == 0.0 {
-                act = Act::Idle;
-            }
-            boss.facing = towards;
-        }
+        let to = match far {
+            far if far > FARTHEST || !ground.is_clear(at.tile, prey) => prey,
+            far if far < NEAREST => at.tile - towards * 1.2 + side,
+            _ => at.tile + side,
+        };
+        let gone = boss.go_to(&ground, &mut at, to, walks, dt);
+        act = if gone > 0.0 { Act::Walk } else { Act::Idle };
+        boss.facing = towards;
+    }
+    let rests = match bout.count.is_multiple_of(TIRES_AFTER) {
+        true => TIRED,
+        false => PAUSES,
+    };
+    match bout.step {
+        CHOOSES if !is_over && bout.phase < 3 => {}
         CHOOSES => {
             // The next move is for the next one of them.
             let turn = people.iter().position(|(it, ..)| *it == who).unwrap_or(0);
@@ -317,20 +364,51 @@ pub(super) fn fight(
             bout.count = if is_new { 0 } else { bout.count + 1 };
             if is_new && phase == 2 {
                 cues.write(Cue::Roars.at(at.tile));
-                say.write(Say::new("Glass breaks, high up. Look at the ground."));
+                say.write(Say::new("Glass is falling. Watch the ground."));
                 effects.jolt(5.0);
+                let glass = Vec3::new(0.6, 0.9, 1.0);
+                surround(&mut commands, &art, (entity, *at), glass, (8, 1.0, 24.0));
             } else if is_new && phase == 3 {
                 cues.write(Cue::PowerDies.at(at.tile));
-                banner.warn("The power fails", "It hears you now. Listen for it.");
+                banner.warn("The power fails", "It hears you now. Listen.");
                 effects.jolt(8.0);
+                for light in &lights_around {
+                    commands.entity(light).despawn();
+                }
+                let who = (Breed::Listener, prey);
+                call(&mut commands, &art, &ground, &mut run, who);
             }
             let is_hugged = people
                 .iter()
                 .any(|(_, it, _)| it.distance(at.tile) < SHOVES_WITHIN);
-            next = Some(match (bout.phase, bout.count) {
-                (3, count) => {
+            let is_dark = bout.phase == 3;
+            let moves = [
+                (SEARCHING, !is_dark && ground.is_clear(at.tile, prey)),
+                (THROWING, !is_dark),
+                (LEAPING, bout.count > 1),
+                (RAINING, bout.phase > 1),
+                (SLIPPING, is_dark),
+            ];
+            let kind = match is_new {
+                // One sees at once what has changed.
+                true if phase == 2 => RAINING,
+                true if phase == 3 => SLIPPING,
+                // Whoever stands at its feet is not in any light.
+                _ if is_hugged && !is_dark && lights.last != SHOVING => SHOVING,
+                _ => draw(&mut run, &moves, lights.last).unwrap_or(SLIPPING),
+            };
+            lights.last = kind;
+            lights.opens = rests;
+            let blow = |far, left, damage, push| Omen {
+                reach: Reach::Circle(far),
+                left,
+                damage,
+                push,
+            };
+            next = Some(match kind {
+                SLIPPING => {
                     // Every second time it comes twice.
-                    lights.more = (count % 2) as u8;
+                    lights.more = (bout.count % 2) as u8;
                     lights.heard = prey;
                     let turn = 1.2 + run.rng.f32() * 2.4;
                     let from = (at.tile - prey).normalize_or(Vec2::X);
@@ -338,31 +416,32 @@ pub(super) fn fight(
                     bout.aim = ground.slide(prey, beside * 4.5, false);
                     (SLIPPING, SLIPS_FOR)
                 }
-                // Whoever stands at its feet is not in any light.
-                (_, count) if is_hugged && !is_new && count % 2 == 0 => {
-                    let blow = Omen {
-                        reach: Reach::Circle(SHOVES),
-                        left: SHOVE_WARNS,
-                        damage: 14.0,
-                        push: 10.0,
-                    };
+                SHOVING => {
+                    let blow = blow(SHOVES, SHOVE_WARNS, 14.0, 10.0);
                     let blow = omen(&mut commands, &art, at.tile, blow);
                     commands.entity(blow).insert(OfTheTenant);
                     cues.write(Cue::Roars.at(at.tile));
-                    lights.opens = 2.0;
                     (SHOVING, SHOVE_WARNS)
                 }
-                (2, count) if count % 3 == 0 => {
+                RAINING => {
                     let_it_rain(&mut commands, &art, &ground, &mut run, prey, people.len());
                     cues.write(Cue::FrameRattles.at(at.tile));
-                    lights.opens = 2.4;
-                    let last = (PANES + 2 * (people.len() - 1)) as f32;
+                    let last = (PANE_BEATS - 1) as f32;
                     (RAINING, PANE_WARNS + last * PANE_EVERY)
                 }
-                (phase, count) if (count + u32::from(phase == 1)) % 2 == 0 => {
+                THROWING => {
                     lights.more = LAMPS + u8::from(phase == 2);
-                    lights.opens = 2.2;
                     (THROWING, 0.35)
+                }
+                LEAPING => {
+                    lights.from = at.tile;
+                    bout.aim = prey;
+                    let blow = blow(LEAP.1, LEAP.0, LEAP.2, 8.0);
+                    let blow = omen(&mut commands, &art, prey, blow);
+                    commands.entity(blow).insert(OfTheTenant);
+                    cues.write(Cue::Leaps.at(at.tile));
+                    boss.facing = towards;
+                    (LEAPING, LEAP.0)
                 }
                 _ => {
                     bout.aim = at.tile + towards * 1.5;
@@ -383,8 +462,6 @@ pub(super) fn fight(
             });
         }
         SEARCHING => {
-            act = Act::Wind;
-            boss.facing = towards;
             // Glass under somebody's feet turns it to them at once.
             let speed = match lights.has_found {
                 true if run.visitors.heard[who] == 1.0 => BEAM_FOLLOWS * 2.0,
@@ -441,12 +518,11 @@ pub(super) fn fight(
                 commands.entity(blow).insert(OfTheTenant);
                 bout.aim = to;
                 cues.write(Cue::Loads.at(at.tile));
-                lights.opens = 2.3;
                 next = Some((FIRING, LANE_WARNS));
             } else if lights.lost > LOSES_AFTER || is_over {
                 // It has lost them, and stands there blinded by its own lamp.
                 cues.write(Cue::Clicks.at(at.tile));
-                lights.opens = 2.9;
+                lights.opens = BLINDED;
                 next = Some((ACTS, 0.0));
             }
             if next.is_some()
@@ -469,8 +545,9 @@ pub(super) fn fight(
             }
         }
         THROWING => {
-            act = Act::Wind;
-            boss.facing = towards;
+            if bout.clock > LAMP_EVERY - 0.2 && lights.more < LAMPS {
+                act = Act::Attack;
+            }
             if is_over {
                 lights.more -= 1;
                 let blow = Omen {
@@ -494,22 +571,43 @@ pub(super) fn fight(
                 commands.entity(lamp).insert((flies, Soft, shines));
                 cues.write(Cue::Swing.at(at.tile));
                 next = Some(match lights.more {
-                    0 => (ACTS, LAMP_WARNS),
+                    0 => (ACTS, 0.25),
                     _ => (THROWING, LAMP_EVERY),
                 });
             }
         }
-        RAINING | SHOVING => {
+        RAINING if is_over => next = Some((ACTS, 0.0)),
+        RAINING => {}
+        SHOVING => {
             act = Act::Wind;
             if is_over {
                 next = Some((ACTS, 0.25));
+            }
+        }
+        LEAPING => {
+            act = Act::Wind;
+            let share = 1.0 - bout.clock / FLIES_FOR;
+            if share > 0.0 {
+                act = Act::Leap;
+                let share = share.min(1.0);
+                at.tile = lights.from.lerp(bout.aim, share);
+                at.height = ops::sin(share * std::f32::consts::PI) * HIGHEST;
+            }
+            if is_over {
+                at.height = 0.0;
+                effects.jolt(6.0);
+                cues.write(Cue::Lands.at(at.tile));
+                next = Some((ACTS, 0.2));
             }
         }
         ACTS => {
             act = Act::Attack;
             if is_over {
                 boss.hide(false);
-                next = Some((OPEN, lights.opens));
+                next = Some(match lights.opens {
+                    0.0 => (CHOOSES, MOVES_FOR),
+                    opens => (OPEN, opens),
+                });
             }
         }
         OPEN => {
@@ -549,6 +647,9 @@ pub(super) fn fight(
         }
         LUNGING => {
             act = Act::Wind;
+            // It draws back before it comes.
+            let back = (at.tile - bout.aim).normalize_or_zero();
+            at.tile = ground.slide(at.tile, back * DRAWS_BACK * dt, false);
             if is_over {
                 cues.write(Cue::Leaps.at(at.tile));
                 let seconds = bout.aim.distance(at.tile) / LUNGES;
@@ -559,7 +660,20 @@ pub(super) fn fight(
             act = Act::Rush;
             let way = (bout.aim - at.tile).clamp_length_max(LUNGES * dt);
             at.tile = ground.slide(at.tile, way, false);
-            if is_over {
+            let is_on = |there: &Pos| there.tile.distance(at.tile) < Shards::REACH;
+            let glass = heaps_there.iter().filter(|(_, there)| is_on(there));
+            if let Some((heap, there)) = glass.min_by(|a, b| by_place(a.1, b.1)) {
+                // It takes the glass with it.
+                chunks(&mut commands, &art, *there, Layer::NearSide, GLASS, 16);
+                commands.entity(heap).despawn();
+                for (splinter, _) in splinters.iter().filter(|(_, it)| it.0 == there.tile) {
+                    commands.entity(splinter).despawn();
+                }
+                effects.jolt(7.0);
+                cues.write(Cue::GlassBreaks.at(at.tile));
+                boss.hide(false);
+                next = Some((OPEN, SLIPPED));
+            } else if is_over {
                 effects.jolt(5.0);
                 cues.write(Cue::Lands.at(at.tile));
                 next = Some(if lights.more > 0 {
@@ -576,7 +690,7 @@ pub(super) fn fight(
                     boss.facing = (bout.aim - at.tile).normalize_or(boss.facing);
                     ready
                 } else {
-                    lights.opens = 2.7;
+                    lights.opens = PANTS;
                     (ACTS, 0.2)
                 });
             }
@@ -647,8 +761,9 @@ fn let_it_rain(
             places.push(place);
         }
     }
+    let count = places.len();
     for (index, place) in places.into_iter().enumerate() {
-        let left = PANE_WARNS + index as f32 * PANE_EVERY;
+        let left = PANE_WARNS + (index * PANE_BEATS / count) as f32 * PANE_EVERY;
         let blow = Omen {
             reach: Reach::Circle(PANE),
             left,

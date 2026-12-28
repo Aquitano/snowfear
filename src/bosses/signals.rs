@@ -19,6 +19,13 @@ pub enum Signal {
     Plunger,
     Dive,
     Weld,
+    /// Something heavy comes down right there.
+    Hammer,
+    Steam,
+    /// Burns along its whole length for as long as it is there.
+    Beam,
+    /// The ground around something hot.
+    Heat,
 }
 
 /// Duration before the first tick of the wind-up.

@@ -1,21 +1,27 @@
 //! Pit 4. The cart has one load and two ways out. The points can still be changed
 //! until somebody opens the steam valve. Only the drill leaves the stop with the train.
 
-use bevy::{platform::collections::HashSet, prelude::*};
+pub mod show;
+
+use std::f32::consts::FRAC_PI_2;
+
+use bevy::{math::ops, platform::collections::HashSet, prelude::*};
 
 use crate::{
-    art::{Art, Frozen, Look},
+    art::{Art, Frozen, Look, Mine},
+    bodies::Flung,
     controls::{Button, Controls},
     effects::{Banner, Effects, Say, flash, spray},
     fire::{Notch, steam},
-    ground::Ground,
+    ground::{Ground, Side},
     interact::{Action, Prompt, Target},
     iso::{Layer, Pos},
     journey::{Motion, TOP_SPEED},
     lamps::Soft,
+    loot::{Chance, drop_loot},
     menu::Menu,
     player::Player,
-    run::{Journey, Run},
+    run::{Journey, Loot, Run},
     scenery::Passing,
     sound::{By, Cue, by},
     spots::UnderTheHill,
@@ -38,7 +44,23 @@ const POINTS: Vec2 = Vec2::new(19.5, 0.5);
 const VALVE: Vec2 = Vec2::new(22.5, 0.5);
 const MINERS: [Vec2; 2] = [Vec2::new(15.5, 1.5), Vec2::new(24.5, 0.5)];
 const LOAD: u32 = 8;
-const SPEED: f32 = 6.5;
+/// So much of the load can still be picked up beside the wreck.
+const SPARED: u32 = 2;
+/// The middle of the cart when its nose meets the boards.
+const IMPACT: Vec2 = Vec2::new(19.5, 2.7);
+/// Where it comes to lie, against the wall of the bay. The way to the drill stays free.
+const WRECK: Vec2 = Vec2::new(18.6, 4.8);
+const WRECKED: [IVec2; 2] = [IVec2::new(18, 4), IVec2::new(18, 5)];
+/// How sharp the bends are, in tiles from their middle.
+const TURN: f32 = 1.0;
+/// Tiles a second each second, and the most it gets to.
+const PULLS: f32 = 5.5;
+const FASTEST: f32 = 9.5;
+/// How hard it brakes at the platform.
+const BRAKES: f32 = 15.0;
+/// How hard whoever stands in the way is thrown, for each tile a second of the cart, and how high.
+const THROWS: f32 = 1.5;
+const THROWS_UP: f32 = 13.0;
 /// Seconds to draw the thawing miners onto the line.
 const HISS: f32 = 1.5;
 const BLUE: Vec3 = Vec3::new(0.42, 0.8, 1.0);
@@ -50,23 +72,84 @@ pub enum Track {
     Spur,
 }
 
+/// Where the cart is, which way it goes and how fast.
+#[derive(Clone, Copy, Debug)]
+struct Spot {
+    tile: Vec2,
+    way: Vec2,
+    speed: f32,
+    /// How far it has come.
+    gone: f32,
+    has_arrived: bool,
+}
+
 impl Track {
-    /// Position along the rails and whether the cart has reached the end of them.
-    fn at(self, mut distance: f32) -> (Vec2, bool) {
-        let stops: &[Vec2] = match self {
-            Self::Home => &[FORK, BEND, MOUTH, PLATFORM],
-            Self::Spur => &[FORK, BARRIER],
-        };
-        let mut from = FACE;
-        for &to in stops {
-            let length = from.distance(to);
-            if distance < length {
-                return (from.lerp(to, distance / length), false);
-            }
-            distance -= length;
-            from = to;
+    fn stops(self) -> &'static [Vec2] {
+        match self {
+            Self::Home => &[FACE, BEND, MOUTH, PLATFORM],
+            Self::Spur => &[FACE, FORK, IMPACT],
         }
-        (from, true)
+    }
+
+    fn length(self) -> f32 {
+        let stops = self.stops();
+        let straight: f32 = stops.windows(2).map(|leg| leg[0].distance(leg[1])).sum();
+        let cut_off = (stops.len() - 2) as f32 * TURN * (2.0 - FRAC_PI_2);
+        straight - cut_off
+    }
+
+    /// The place on the rails after so many tiles, and the way they lead there.
+    fn at(self, mut left: f32) -> (Vec2, Vec2) {
+        let stops = self.stops();
+        let mut from = stops[0];
+        for index in 1..stops.len() {
+            let to = stops[index];
+            let way = (to - from).normalize();
+            let Some(next) = stops.get(index + 1) else {
+                return (from + way * left.min(from.distance(to)), way);
+            };
+            let straight = from.distance(to) - TURN;
+            if left < straight {
+                return (from + way * left, way);
+            }
+            left -= straight;
+            let out = (next - to).normalize();
+            if left < TURN * FRAC_PI_2 {
+                let (sin, cos) = ops::sin_cos(left / TURN);
+                let bend = way * (sin - 1.0) + out * (1.0 - cos);
+                return (to + bend * TURN, way * cos + out * sin);
+            }
+            left -= TURN * FRAC_PI_2;
+            from = to + out * TURN;
+        }
+        (from, Vec2::ZERO)
+    }
+
+    /// The steam pushes it harder and harder. At the platform the brakes catch it, and nothing does at the
+    /// boards.
+    fn ride(self, seconds: f32) -> Spot {
+        let length = self.length();
+        let runs_up = FASTEST / PULLS;
+        let (mut gone, mut speed) = match seconds < runs_up {
+            true => (PULLS * seconds * seconds / 2.0, PULLS * seconds),
+            false => (FASTEST * (seconds - runs_up / 2.0), FASTEST),
+        };
+        if self == Self::Home {
+            let braking = FASTEST / BRAKES;
+            let stands_at = (length + FASTEST * (runs_up + braking) / 2.0) / FASTEST;
+            let left = (stands_at - seconds).max(0.0);
+            if left < braking {
+                (gone, speed) = (length - BRAKES * left * left / 2.0, BRAKES * left);
+            }
+        }
+        let (tile, way) = self.at(gone);
+        Spot {
+            tile,
+            way,
+            speed,
+            gone: gone.min(length),
+            has_arrived: gone >= length,
+        }
     }
 
     fn points(self) -> (Look, Glow) {
@@ -133,15 +216,13 @@ impl Handle {
             ),
             Self::Steam(Track::Spur) => Prompt::hold(
                 key,
-                format!("Wake the miners. Ram the boards and lose the cart's {LOAD} coal"),
+                format!("Wake the miners and break the boards. Keeps {SPARED} of {LOAD} coal"),
             ),
             Self::Drill => Prompt::hold(key, "Fit the ice drill to the engine"),
         }
     }
 }
 
-#[derive(Component)]
-pub struct Wagon;
 #[derive(Component)]
 pub struct Boards;
 #[derive(Component)]
@@ -182,7 +263,9 @@ pub fn set_up(
         Glow::new(AMBER, 86.0, 1.0).lifted(19.0),
         Action::Pit(Handle::Steam(Track::Home)),
     ));
-    commands.spawn((part(FACE, Look::MineCart), Wagon));
+    commands.spawn((part(FACE, Look::Mine(Mine::Cart(0))), show::wagon()));
+    show::furnish(commands, art, offset);
+    blocked.extend(show::TAKEN);
     commands.spawn((part(BARRIER, Look::Barricade), Boards));
     for tile in MINERS {
         commands.spawn((
@@ -304,7 +387,7 @@ pub fn work(
             ));
             cues.write(by(Cue::Built));
             say.write(Say::new(
-                "Ice drill fitted. At an ice cut, turn the fire to full.",
+                "Ice drill fitted. Turn the fire to full at the ice cut.",
             ));
         }
     }
@@ -316,12 +399,12 @@ pub fn roll(
     art: Res<Art>,
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
+    mut chance: ResMut<Chance>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    mut wagon: Query<(Entity, &mut Pos, &mut Sprite), With<Wagon>>,
     boards: Query<Entity, With<Boards>>,
-    mut strangers: Query<(&mut Stranger, &Pos), Without<Wagon>>,
+    mut strangers: Query<(Entity, &mut Stranger, &Pos)>,
 ) {
     let Cart::Rolling {
         to,
@@ -335,9 +418,6 @@ pub fn roll(
         run.cart = Cart::Idle;
         return;
     }
-    let Ok((entity, mut at, mut sprite)) = wagon.single_mut() else {
-        return;
-    };
     let now = seconds + time.delta_secs();
     run.cart = Cart::Rolling {
         to,
@@ -347,56 +427,58 @@ pub fn roll(
     if now < 0.0 {
         return;
     }
-    if seconds < 0.0 {
-        cues.write(by(Cue::Uncoupled));
-    }
-    let (tile, arrived) = to.at(now * SPEED);
-    if at.tile.y < 8.0 && tile.y >= 8.0 {
-        commands
-            .entity(entity)
-            .remove::<UnderTheHill>()
-            .insert(Visibility::Visible);
-    }
-    sprite.flip_x = tile.y > at.tile.y;
-    at.tile = tile;
+    let cart = to.ride(now);
     // The wagon hits everyone on the line in the same step. No player can run over a friend.
     let by_seat = run.person(who).map(|_| who);
-    for (mut other, there) in &mut strangers {
-        if !other.aboard && there.tile.distance(tile) < 0.85 && other.health() > 0.0 {
+    for (entity, mut other, there) in &mut strangers {
+        if !other.aboard && there.tile.distance(cart.tile) < 0.85 && other.health() > 0.0 {
             let damage = other.health();
-            other.hurt(damage, Vec2::ZERO, false, by_seat);
+            // Ahead and off the rails, to the side on which it stood.
+            let aside = cart.way.perp();
+            let side = 1.0_f32.copysign(aside.dot(there.tile - cart.tile));
+            let push = (cart.way + aside * side * 0.4) * cart.speed.max(4.0);
+            other.hurt(damage, push * THROWS, true, by_seat);
+            commands
+                .entity(entity)
+                .insert(Flung(push.length() * THROWS_UP));
         }
     }
-    if !arrived {
+    if !cart.has_arrived {
         return;
     }
-    commands.entity(entity).despawn();
     match to {
         Track::Home => {
             run.cart = Cart::Idle;
             run.coal += LOAD;
+            ground.outside_blocked.insert(PLATFORM.floor().as_ivec2());
             cues.write(by(Cue::Emptied));
             say.write(Say::new(format!("The cart delivered {LOAD} coal.")));
         }
         Track::Spur => {
             run.cart = Cart::Breached;
             ground.unblock(BARRIER.as_ivec2());
+            ground.outside_blocked.extend(WRECKED);
             for entity in &boards {
-                commands.entity(entity).despawn();
+                commands
+                    .entity(entity)
+                    .remove::<Boards>()
+                    .insert(art.sprite(Look::Mine(Mine::BrokenBoards)));
             }
-            spray(
-                &mut commands,
-                &art,
-                *at,
-                Layer::NearSide,
-                Color::srgb(0.9, 0.58, 0.24),
-                30,
-            );
-            flash(&mut commands, *at, AMBER, 120.0, 2.0, 0.3);
-            effects.jolt(7.0);
-            cues.write(by(Cue::Collapse));
+            for _ in 0..SPARED {
+                let at = BARRIER + Vec2::Y;
+                drop_loot(
+                    &mut commands,
+                    &art,
+                    &mut chance,
+                    Loot::Coal,
+                    at,
+                    Some(Side::Snow),
+                )
+                .insert(UnderTheHill);
+            }
+            effects.freeze(6);
             say.write(Say::new(
-                "The coal is gone. Take the drill behind the broken boards.",
+                "Most coal is gone. Take the drill past the broken boards.",
             ));
         }
     }

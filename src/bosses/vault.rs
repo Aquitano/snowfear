@@ -2,16 +2,21 @@
 //! until somebody breaks the glass, or it does so itself by running into it. What runs out is so cold that
 //! it slows it, and nobody else should stand in it either.
 //!
-//! At first it lunges and strikes around itself. Then two small ones split off it and do everything after
-//! it, half a second late. In the end it has no patience for tanks, and gets out of breath after each
-//! chain of three.
+//! It lunges, strikes around itself, and spits what it was kept in after whoever stays away. Where that
+//! lands it is as cold, so whoever leads it through its own puddles gets away from it. Then two small ones
+//! split off it and do everything after it, half a second late. In the end it has no patience for tanks, and
+//! gets out of breath after each chain of moves.
 
 use bevy::{
     ecs::schedule::ScheduleConfigs, ecs::system::ScheduleSystem, math::ops, prelude::*,
     sprite::Anchor,
 };
 
-use super::{Bout, Omen, Reach, omen};
+use super::{
+    Bout, Omen, Reach,
+    change::{draw, surround},
+    omen,
+};
 use crate::{
     arms::{SWING_SECONDS, swing_reaches},
     art::{
@@ -42,25 +47,38 @@ const SWEEP_WARNS: f32 = 0.85;
 /// The last moment of the warning, in which it is on its way already.
 const JUMPS_BEFORE: f32 = 0.1;
 const LUNGE_SECONDS: f32 = 0.2;
-const LUNGES_FROM: f32 = 6.0;
+const DRAWS_BACK: f32 = 0.9;
+const LUNGES_FROM: f32 = 6.5;
 const LUNGES_PAST: f32 = 1.6;
 const LUNGE_HALF: f32 = 0.7;
 /// Whoever stands right in front of it is under its arms.
 const SWEEP: Reach = Reach::Ring(1.15, 3.1);
-/// Closer than this it rather strikes around itself.
-const SWEEPS_FROM: f32 = 2.6;
+/// From this close it strikes around itself, and farther away than the second it can spit.
+const SWEEPS_FROM: f32 = 3.0;
+const SPITS_FROM: f32 = 2.2;
+/// Somebody this close is noticed even if they lean on a tank, whose tiles count as cover.
+const FEELS: f32 = 2.2;
+/// Seconds until it lands, tiles and damage, seconds between two, and how many of them, by phase.
+const SPIT: (f32, f32, f32) = (0.95, 1.25, 14.0);
+const SPITS_EVERY: f32 = 0.42;
+const SPITS_FROM_THE_TANK: f32 = 1.1;
+const SPITS: [u32; 3] = [3, 3, 4];
+/// How far ahead of somebody the second one of them goes, in tiles.
+const AHEAD: f32 = 1.9;
+const PUDDLE_LASTS: f32 = 6.0;
 /// Tiles per second, and seconds between two moves.
 const WALKS: [f32; 3] = [2.7, 3.0, 3.6];
-const WAITS: [f32; 3] = [1.1, 1.0, 0.3];
-/// Seconds after a move in which it does nothing. The long ones are the chances to hurt it.
-const RECOVERS: f32 = 0.8;
-const OUT_OF_BREATH: f32 = 3.0;
-const IN_THE_GLASS: f32 = 3.0;
-const TORN_OUT: f32 = 3.6;
+const WAITS: [f32; 3] = [0.9, 0.8, 0.45];
+/// After so many moves it is out of breath in the end.
+const CHAIN: u32 = 4;
+/// Seconds in which it does nothing. These are the chances to hurt it.
+const OUT_OF_BREATH: f32 = 1.8;
+const IN_THE_GLASS: f32 = 2.0;
+const TORN_OUT: f32 = 2.2;
 /// At these shares of its health it wants into a tank, and what it gets back there each second.
 const WANTS_A_TANK: [f32; 3] = [0.8, 0.62, 0.45];
 const HEALS: f32 = 0.03;
-const HEALS_FOR: f32 = 5.0;
+const HEALS_FOR: f32 = 4.0;
 /// What a tank takes until it breaks, and how thick it is in tiles.
 const GLASS: f32 = 20.0;
 const TANK: f32 = 1.1;
@@ -83,6 +101,7 @@ const SWEEPS: u8 = 3;
 const RESTS: u8 = 4;
 const FLEES: u8 = 5;
 const HEALS_UP: u8 = 6;
+const SPITTING: u8 = 7;
 
 /// Full until it has taken enough.
 #[derive(Component)]
@@ -111,9 +130,13 @@ pub fn crack_tank<Filter: bevy::ecs::query::QueryFilter>(
     }
 }
 
-/// What ran out of a tank.
+/// What ran out of a tank, or what it has spat: for how many seconds yet, and how wide.
 #[derive(Component)]
-pub struct Gas(f32);
+pub struct Gas(f32, f32);
+
+/// On its way to where it will lie, in so many seconds.
+#[derive(Component)]
+pub struct Spit(f32);
 
 /// What it has to remember besides its `Bout`.
 #[derive(Component, Default)]
@@ -122,6 +145,12 @@ pub struct Kept {
     visits: usize,
     /// The one it wants into, or stands in.
     tank: Vec2,
+    /// What it did last, and how often it still spits.
+    last: u8,
+    more: u32,
+    /// The seat of whoever it spits at, and where they were a moment ago.
+    whom: usize,
+    was: Vec2,
     /// Moves since it was last out of breath.
     chain: u32,
     /// It reels, and does not only rest.
@@ -143,7 +172,7 @@ pub struct Copied {
 }
 
 pub(super) fn fight() -> ScheduleConfigs<ScheduleSystem> {
-    (swing_at_glass, burst, go_on, follow, spread).chain()
+    (swing_at_glass, burst, go_on, settle, follow, spread).chain()
 }
 
 /// The bar does to glass what bullets do.
@@ -192,7 +221,7 @@ fn burst(
         let look = Look::Institute(Piece::Vat(Vat::Broken));
         art.repaint(look, Color::WHITE, &mut sprite, &mut anchor);
         commands.entity(entity).remove::<(Tank, Glow, Soft)>();
-        commands.spawn((crate::InRun, AtStop, Gas(GAS_LASTS), *at));
+        commands.spawn((crate::InRun, AtStop, Gas(GAS_LASTS, GAS_REACHES), *at));
         let (glass, layer) = (Color::srgb(0.55, 0.95, 0.85), Layer::NearSide);
         spray(&mut commands, &art, *at, layer, glass, 26);
         chunks(&mut commands, &art, *at, layer, glass, 14);
@@ -225,7 +254,7 @@ fn go_on(
     time: Res<Time>,
     art: Res<Art>,
     ground: Res<Ground>,
-    run: Res<Run>,
+    mut run: ResMut<Run>,
     mut effects: ResMut<Effects>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<CueAt>,
@@ -271,9 +300,12 @@ fn go_on(
         .map(|(_, at)| *at)
         .min_by(|a, b| here.distance(*a).total_cmp(&here.distance(*b)));
 
+    let sees = |at: Vec2| {
+        let far = here.distance(at);
+        far < FEELS || far < NOTICES && ground.is_clear(here, at)
+    };
     if bout.phase == 0 {
         boss.perform_over(0.2, Act::Waiting, 0.0);
-        let sees = |at: Vec2| here.distance(at) < NOTICES && ground.is_clear(here, at);
         if boss.health_share() < 1.0 || closest.is_some_and(sees) {
             (bout.phase, bout.step, bout.clock) = (1, RESTS, 0.9);
             effects.jolt(5.0);
@@ -306,19 +338,19 @@ fn go_on(
         let pale = Color::srgb(0.6, 1.5, 1.2);
         ring(&mut commands, &art, *pos, Layer::NearSide, pale, 3.0);
         if bout.phase == 2 {
-            say.write(Say::new(
-                "It splits. The small ones do what it has just done.",
-            ));
+            say.write(Say::new("It splits. The small ones do the same."));
             for side in [1.0, -1.0] {
                 split_off(&mut commands, &art, *pos, side);
             }
         } else {
-            say.write(Say::new("It does not go back into the glass any more."));
+            say.write(Say::new("It will not go back into the glass."));
+            let raw = Vec3::new(1.0, 0.3, 0.25);
+            surround(&mut commands, &art, (entity, *pos), raw, (8, 1.1, 14.0));
         }
         return;
     }
     let phase = usize::from(bout.phase.clamp(1, 3) - 1);
-    let is_slow = (gas.iter()).any(|(_, at)| at.tile.distance(here) < GAS_REACHES);
+    let is_slow = (gas.iter()).any(|(gas, at)| at.tile.distance(here) < gas.1);
     let pace = if is_slow { SLOWED } else { 1.0 };
     bout.clock -= dt;
 
@@ -340,11 +372,8 @@ fn go_on(
             }
             // Slowed as well, or it would only do everything on the spot.
             bout.clock += dt * (1.0 - pace);
-            let near: Vec<Vec2> = people
-                .iter()
-                .map(|(_, at)| *at)
-                .filter(|at| at.distance(here) < LUNGES_FROM && ground.is_clear(here, *at))
-                .collect();
+            let near: Vec<(usize, Vec2)> =
+                people.iter().copied().filter(|(_, at)| sees(*at)).collect();
             if bout.clock > 0.0 || near.is_empty() {
                 walk(
                     &ground,
@@ -356,20 +385,29 @@ fn go_on(
                 return;
             }
             // Someone else each time.
-            let target = near[bout.count as usize % near.len()];
+            let (whom, target) = near[bout.count as usize % near.len()];
             let away = target - here;
             let way = away.normalize_or(Vec2::Y);
             boss.facing = way;
-            let sweeps = match bout.phase {
-                3 => kept.chain == 2,
-                _ => {
-                    away.length() < SWEEPS_FROM && bout.count % 3 != 2
-                        || bout.count % 3 == 1 && away.length() < 3.4
-                }
-            };
+            let far = away.length();
+            let moves = [
+                // With that it begins, so that one sees what it is.
+                (GATHERS, far < LUNGES_FROM || bout.count == 0),
+                (SWEEPS, far < SWEEPS_FROM && bout.count > 0),
+                (SPITTING, far > SPITS_FROM && bout.count > 0),
+            ];
+            let kind = draw(&mut run, &moves, kept.last).unwrap_or(GATHERS);
+            kept.last = kind;
             bout.count += 1;
             kept.chain += 1;
             cues.write(Cue::RiderBreathes.at(here));
+            if kind == SPITTING {
+                (bout.step, bout.clock) = (SPITTING, 0.2);
+                (kept.more, kept.whom, kept.was) = (SPITS[phase], whom, target);
+                boss.perform(0.2);
+                return;
+            }
+            let sweeps = kind == SWEEPS;
             let (blow, warns, damage) = if sweeps {
                 bout.step = SWEEPS;
                 bout.clock = SWEEP_WARNS;
@@ -404,8 +442,38 @@ fn go_on(
             }
             boss.perform(0.2);
         }
+        SPITTING => {
+            // It keeps coming meanwhile.
+            let far = WALKS[phase] * 0.7 * pace * dt;
+            walk(&ground, &mut boss, &mut pos, (closest, 1.6), far);
+            boss.facing = (closest - here).normalize_or(boss.facing);
+            if bout.clock > 0.0 {
+                return;
+            }
+            if kept.more == 0 {
+                rest(&mut bout, &mut kept, None);
+                return;
+            }
+            // Where they are, and then where they are going.
+            let still_there = people.iter().find(|(who, _)| *who == kept.whom);
+            let target = still_there.map_or(closest, |(_, at)| *at);
+            let ahead = match kept.more % 2 {
+                0 => (target - kept.was).normalize_or_zero() * AHEAD,
+                _ => Vec2::ZERO,
+            };
+            let at = ground.slide(target, ahead, false);
+            kept.was = target;
+            kept.more -= 1;
+            bout.clock = SPITS_EVERY;
+            cues.write(Cue::Swing.at(here));
+            spit(&mut commands, &art, *pos, at);
+        }
         GATHERS => {
             boss.perform(0.2);
+            // It draws back, and that far it has to come again.
+            let back = -bout.aim.normalize_or_zero() * DRAWS_BACK * dt;
+            pos.tile = ground.slide(here, back, false);
+            bout.aim += here - pos.tile;
             if bout.clock <= 0.0 {
                 (bout.step, bout.clock) = (LUNGES, LUNGE_SECONDS);
                 cues.write(Cue::Leaps.at(here));
@@ -482,6 +550,16 @@ fn go_on(
             let is_torn_out = glass.is_none();
             if let Some((mut tank, ..)) = glass {
                 boss.heal(HEALS * dt);
+                // Over the rim, at whoever does not break the glass.
+                let beat = (bout.clock / SPITS_FROM_THE_TANK).floor();
+                if beat != ((bout.clock + dt) / SPITS_FROM_THE_TANK).floor() && beat >= 0.0 {
+                    let near = people.iter().filter(|(_, at)| at.distance(here) < NOTICES);
+                    let near: Vec<Vec2> = near.map(|(_, at)| *at).collect();
+                    if !near.is_empty() {
+                        cues.write(Cue::Swing.at(here));
+                        spit(&mut commands, &art, *pos, near[beat as usize % near.len()]);
+                    }
+                }
                 if bout.clock > 0.0 {
                     return;
                 }
@@ -500,16 +578,62 @@ fn go_on(
     }
 }
 
-/// After a move. With an opening it reels that long.
+/// After a move. With an opening it reels that long, and else it goes on.
 fn rest(bout: &mut Bout, kept: &mut Kept, opening: Option<f32>) {
-    let is_spent = bout.phase == 3 && kept.chain >= 3;
+    let is_spent = bout.phase == 3 && kept.chain >= CHAIN;
     let opening = opening.or(is_spent.then_some(OUT_OF_BREATH));
     if opening.is_some() {
         kept.chain = 0;
     }
-    let pause = if bout.phase == 3 { 0.25 } else { RECOVERS };
     kept.is_open = opening.is_some();
-    (bout.step, bout.clock) = (RESTS, opening.unwrap_or(pause));
+    let waits = WAITS[usize::from(bout.phase.clamp(1, 3) - 1)];
+    (bout.step, bout.clock) = opening.map_or((STALKS, waits), |opening| (RESTS, opening));
+}
+
+/// One sees it fly, and where it comes down it stays for a while.
+fn spit(commands: &mut Commands, art: &Art, from: Pos, to: Vec2) {
+    const MOUTH: f32 = 30.0;
+    const RISES: f32 = 46.0;
+    let (left, far, damage) = SPIT;
+    let blow = Omen {
+        reach: Reach::Circle(far),
+        left,
+        damage,
+        push: 3.0,
+    };
+    let blow = omen(commands, art, to, blow);
+    commands.entity(blow).insert(Spit(left));
+    for size in [7.0, 5.0, 3.0] {
+        let flies = Particle {
+            drift: (to - from.tile) / left,
+            rise: RISES,
+            gravity: 2.0 * (MOUTH + RISES * left) / (left * left),
+            left,
+        };
+        let at = Pos::at(from.tile, MOUTH + 7.0 - size);
+        let green = Color::srgb(0.5, 1.9, 1.4);
+        commands.spawn((speck(art, green, size), flies, at, Layer::NearSide));
+    }
+}
+
+/// What it has spat has landed.
+fn settle(
+    mut commands: Commands,
+    time: Res<Time>,
+    art: Res<Art>,
+    mut spat: Query<(Entity, &mut Spit, &Pos)>,
+) {
+    let dt = time.delta_secs();
+    let in_order = spat.iter_mut().sort_by::<&Pos>(|a, b| by_place(a, b));
+    for (entity, mut spit, at) in in_order {
+        spit.0 -= dt;
+        if spit.0 <= dt {
+            commands.entity(entity).remove::<Spit>();
+            commands.spawn((crate::InRun, AtStop, Gas(PUDDLE_LASTS, SPIT.1), *at));
+            let green = Color::srgb(0.5, 1.6, 1.2);
+            spray(&mut commands, &art, *at, Layer::NearSide, green, 16);
+        }
+    }
 }
 
 /// Towards a place, until it is this close to it.
@@ -671,11 +795,12 @@ fn spread(
             continue;
         }
         for (player, there) in &players {
-            is_in_it[player.who] |= !player.aboard && there.tile.distance(at.tile) < GAS_REACHES;
+            is_in_it[player.who] |= !player.aboard && there.tile.distance(at.tile) < gas.1;
         }
-        if chance.0.f32() < dt * PUFFS {
+        let share = gas.1 / GAS_REACHES;
+        if chance.0.f32() < dt * PUFFS * share {
             let way = Vec2::from_angle(chance.0.f32() * std::f32::consts::TAU);
-            let far = ops::sqrt(chance.0.f32()) * GAS_REACHES;
+            let far = ops::sqrt(chance.0.f32()) * gas.1;
             commands.spawn((
                 speck(&art, Color::srgb(0.72, 0.95, 0.95), 4.0),
                 Particle {
@@ -686,8 +811,8 @@ fn spread(
                 },
                 Cloud {
                     seconds: 1.3,
-                    from: Vec2::new(8.0, 5.0),
-                    to: Vec2::new(30.0, 16.0),
+                    from: Vec2::new(8.0, 5.0) * share.max(0.5),
+                    to: Vec2::new(30.0, 16.0) * share.max(0.5),
                     alpha: 0.42,
                 },
                 Pos::at(at.tile + way * far, 3.0),

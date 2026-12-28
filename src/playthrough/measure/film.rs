@@ -783,30 +783,36 @@ fn helmet(game: &mut Game, stride: usize) {
     assert!(!game.run().carries_the_core());
 }
 
-/// Take the core and win with the actual longarm, two flares and two
-/// working pumps. Leave the instruments up to check the attack names.
-fn duel(mut game: Game, stride: usize) {
-    use KeyCode::*;
-    cool_the_plant(&mut game);
-    // Wait for the cooling announcement to clear the view of the gantry.
-    advance(&mut game, 56);
-    let mut trial = patrol::Defence::new(game.place());
-    game.run().tries.is_unhurt = false;
-    let mut bot = Bot::sitting_at(game, false);
-    for i in 0..470 {
-        if i % stride == 0 {
-            take_picture(&mut bot.game.0, format!("duel-{i:03}"));
+/// Take the core, and win with the guns of the tour and both pumps. `EYES=1` sees it through one's own eyes.
+fn duel(game: Game, stride: usize) {
+    /// Pictures from one thought to the next.
+    const EVERY: usize = 2;
+    let mut bot = patrol::before_the_custodian(game, 2);
+    let has_eyes = from_env("EYES").is_some();
+    if has_eyes {
+        tap(&mut bot.game, KeyCode::KeyV);
+        advance(&mut bot.game, 20);
+    }
+    let mut mind = patrol::Defence::default();
+    for i in 0..EVERY * 1500 {
+        if bot.game.run().ending.is_some() {
+            break;
         }
-        match i {
-            16 => bot.game.keys().press(KeyE),
-            70 => {
-                assert!(bot.game.run().carries_the_core());
-                bot.game.keys().release(KeyE);
-                bot.game.buttons().press(MouseButton::Right);
+        if i % EVERY == 0 {
+            mind.think(&mut bot);
+        }
+        if has_eyes {
+            let world = bot.game.0.world_mut();
+            let mut foes = world.query::<(&Stranger, &Pos)>();
+            let foe = foes.iter(world).find(|(it, _)| it.is_facility_guardian());
+            if let Some((_, at)) = foe {
+                let pan = in_space(at.tile, at.height + 26.);
+                let pan = world.resource::<Gaze>().pan_toward(pan);
+                world.write_message(pan);
             }
-            72 => bot.game.buttons().release(MouseButton::Right),
-            74.. if i % 2 == 0 && bot.game.run().ending.is_none() => trial.think(&mut bot),
-            _ => {}
+        }
+        if i % stride == 0 {
+            take_picture(&mut bot.game.0, format!("duel-{i:04}"));
         }
         bot.game.frame();
     }

@@ -1,10 +1,19 @@
 //! The plant is one piece of scenery above the roof and a working pressure vessel below it.
 
 use super::*;
-use crate::{art::reactor::Unit, lamps::Spotlight, stops::Hides};
+use crate::{
+    art::reactor::Unit,
+    bosses::{self, Bout},
+    lamps::Spotlight,
+    stops::Hides,
+};
 
 #[derive(Component)]
 pub struct Machine(Unit);
+
+/// Burns blue over a tank while this pump sends water through it.
+#[derive(Component)]
+pub struct Coolant(usize);
 
 const WEST_RAIL: Vec2 = Vec2::new(38.5, 16.);
 const EAST_RAIL: Vec2 = Vec2::new(51.5, 6.5);
@@ -41,7 +50,20 @@ impl Loader {
         }
     }
 
+    /// It has come for the machine, and holds it so high over this place.
+    fn holding(at: Pos) -> Self {
+        Self {
+            point: at.tile,
+            lift: at.height,
+            engaged: 1.,
+        }
+    }
+
     fn at(&self, unit: Unit) -> Option<Pos> {
+        if unit == Unit::Bridge {
+            let middle = self.point + Vec2::X * (TRACK * 0.5);
+            return Some(Pos::at(middle, 148.));
+        }
         let height = match unit {
             Unit::Carriage => 110.,
             Unit::Ram => 84. + self.lift * 0.5,
@@ -70,6 +92,7 @@ pub(super) fn install(
     ground: &mut Ground,
     shifted: impl Fn(Vec2) -> Pos,
 ) {
+    let mut pumps = 0;
     let mut place = |unit, at, height| {
         let look = Look::Plant(unit);
         let mut machine = commands.spawn((
@@ -131,6 +154,11 @@ pub(super) fn install(
             }
             Unit::ControlRods => {
                 machine.insert((crate::stops::Landmark, Nudge(0.1)));
+            }
+            Unit::Exchanger if pumps < PUMPS.len() => {
+                let light = Glow::new(BLUE, 120., 0.).lifted(60.).halo(40., 0., 84.);
+                machine.insert((Coolant(pumps), Soft, light));
+                pumps += 1;
             }
             Unit::FuelBay => {
                 machine.insert((
@@ -195,9 +223,12 @@ pub fn run_machines(
         &mut Visibility,
         Option<&mut Glow>,
         Option<&mut Spotlight>,
+        Option<&Coolant>,
     )>,
+    fight: Query<(&Bout, &Pos), (With<Stranger>, Without<Machine>)>,
     targets: Query<&Target, Allow<Away>>,
     mut progress: Local<f32>,
+    mut point: Local<Option<Vec2>>,
     mut until_steam: Local<f32>,
 ) {
     let inside = run.journey == Journey::Docked(Stop::Station)
@@ -214,7 +245,17 @@ pub fn run_machines(
     } else {
         extracting.max(*progress - time.delta_secs() * 0.89)
     };
-    let loader = Loader::new(run.station.power, *progress);
+    let mut loader = Loader::new(run.station.power, *progress);
+    let fight = fight.iter().next().filter(|_| !live);
+    if let Some((_, at)) = fight.filter(|(bout, _)| bosses::hangs(bout)) {
+        loader = Loader::holding(*at);
+    }
+    // On its rails it is fast, but it does not jump.
+    let from = point.filter(|_| !live).unwrap_or(loader.point);
+    let far = 26. * time.delta_secs();
+    loader.point = from + (loader.point - from).clamp_length_max(far);
+    *point = Some(loader.point);
+    let melts = fight.is_some_and(|(bout, _)| bosses::melts(bout));
     let seconds = time.elapsed_secs();
     let beat = 0.5 + 0.5 * (seconds * 2.7).sin();
     let (colour, power, rods) = match run.station.power {
@@ -226,10 +267,23 @@ pub fn run_machines(
         ),
         Power::Gone(since) => {
             let stop = (since * 2.2).min(1.);
-            (ALARM, 0.22 + 0.65 * beat, 14. - 38. * stop * stop)
+            // In the end the vessel glows through, and its rods shake.
+            let glow = if melts {
+                1.5 + 0.9 * beat
+            } else {
+                0.22 + 0.65 * beat
+            };
+            let shake = if melts {
+                (seconds * 43.).sin() * 1.6
+            } else {
+                0.
+            };
+            (ALARM, glow, 14. - 38. * stop * stop + shake)
         }
     };
-    for (machine, mut at, mut sprite, mut anchor, mut visibility, glow, spot) in &mut machines {
+    for (machine, mut at, mut sprite, mut anchor, mut visibility, glow, spot, coolant) in
+        &mut machines
+    {
         let folded = machine.0 == Unit::Folded;
         visibility.set_if_neq(visible_if(inside && (!folded || live)));
         if inside && let Some(place) = loader.at(machine.0) {
@@ -253,6 +307,17 @@ pub fn run_machines(
                     } else {
                         0.
                     };
+                }
+            }
+            continue;
+        }
+        if let Some(pump) = coolant {
+            if let Some(mut light) = glow {
+                let runs = inside && run.station.pumps[pump.0];
+                let power = if runs { 1.1 + 0.2 * beat } else { 0. };
+                light.power = power;
+                if let Some(halo) = &mut light.halo {
+                    halo.power = power * 0.5;
                 }
             }
             continue;
@@ -342,7 +407,7 @@ pub fn run_machines(
             (ENGINE_AT - Vec2::new(0.5, 1.5), 57., 20.)
         }
         Power::On(_) => (VESSEL, 96., 27.),
-        Power::Gone(since) if since < 3. => (VESSEL, 48., 68.),
+        Power::Gone(since) if since < 3. || melts => (VESSEL, 48., 68.),
         Power::Gone(_) => return,
     };
     *until_steam = if live { 0.26 } else { 0.08 };

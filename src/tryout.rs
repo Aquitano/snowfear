@@ -510,7 +510,7 @@ pub fn try_out(
     hands: Res<Controls>,
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
-    mut motion: ResMut<Motion>,
+    (mut motion, mut outlook): (ResMut<Motion>, ResMut<crate::view::Outlook>),
     mut country: ResMut<crate::scenery::Country>,
     mut say: MessageWriter<Say>,
     mut finished: MessageWriter<Finished>,
@@ -658,6 +658,9 @@ pub fn try_out(
                 ground.stop = None;
                 motion.stop_offset = 0.0;
                 motion.tunnel = None;
+                if motion.bridge.take().is_some() {
+                    outlook.0 = None;
+                }
                 if !run.is_burning() {
                     run.fire = Fire::burning(run.most_fuel());
                     run.tally.coal_burnt = run.tally.coal_burnt.max(1);
@@ -727,6 +730,9 @@ pub fn try_out(
                 // It does not come through a tunnel.
                 run.throat = None;
                 motion.tunnel = None;
+                if motion.bridge.take().is_some() {
+                    outlook.0 = None;
+                }
                 run.rival.is_called = true;
             }
             Try::Throat => {

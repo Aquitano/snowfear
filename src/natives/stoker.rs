@@ -27,7 +27,7 @@ const CATCH_FIRE: f32 = 2.0;
 /// Bursts when nothing is left, and counts for whoever has killed it.
 #[derive(Component)]
 pub struct Fuse {
-    left: f32,
+    pub left: f32,
     by: Option<usize>,
 }
 

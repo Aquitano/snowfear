@@ -7,6 +7,7 @@ mod blood;
 mod bodies;
 mod body;
 mod bosses;
+mod bridge;
 mod brink;
 mod choices;
 mod cold;
@@ -573,6 +574,7 @@ fn lay_out_steps(app: &mut App) {
                     station::service::show,
                     stops::arenas::show,
                     stops::fronts::show,
+                    pit::show::show.run_if(in_state(Screen::Playing)),
                     expedition::workshop::lights,
                     expedition::indicators,
                     expedition::kit::show,
@@ -583,7 +585,7 @@ fn lay_out_steps(app: &mut App) {
                     expedition::guides::show,
                     expedition::freight::show,
                     expedition::searchlight::project,
-                    bosses::signals::show,
+                    (bosses::signals::show, bosses::show_beam),
                 )
                     .chain(),
                 (
@@ -616,6 +618,8 @@ fn lay_out_steps(app: &mut App) {
                     .chain(),
                 (journey::set_mood, frost::creep, brink::drain_the_picture).chain(),
                 (
+                    bridge::cross,
+                    bridge::show,
                     scenery::pass_by,
                     scenery::wayside::show,
                     scenery::pass_tunnel,

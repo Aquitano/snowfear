@@ -14,7 +14,7 @@ use crate::{
     controls::{Fingers, read_hands},
     dread::{Face, spawn_face},
     effects::{Banner, Fades, Say},
-    eyes::Gaze,
+    eyes::{Gaze, Heading},
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
     furnish::{What, walkable_near},
@@ -46,6 +46,7 @@ use crate::{
     },
     tryout::{Extras, Try},
     turns::sit_down,
+    view::Outlook,
     visitors::Near,
     volume::{Dial, Volume},
 };
@@ -2873,6 +2874,45 @@ fn nobody_rests_when_the_fire_does_not_last_or_sleeps_through_a_blow() {
     assert!(!game.run().is_resting, "gets up");
 }
 
+#[test]
+fn the_bridge_to_the_plant_wakes_whoever_rests() {
+    let mut game = Game::at_the_halt();
+    game.run().depart(Stop::Station);
+    game.run().fire = Fire::burning(80.0);
+    let table = game.fixture(Action::RouteTable);
+    game.put(Vec2::new(2.6, 1.6), FLOOR, true);
+    game.wait(1.0);
+    game.click(table);
+    assert!(game.run().is_resting);
+    let is_there = |game: &mut Game| {
+        let bridge = game.0.world().resource::<Motion>().bridge;
+        bridge.is_some_and(|it| it.keeps_awake())
+    };
+    game.wait_until(8.0, is_there);
+    game.wait(0.1);
+    assert!(!game.run().is_resting, "awake");
+    game.click(table);
+    assert!(!game.run().is_resting, "not before it is behind the train");
+    game.wait_until(30.0, |game| !is_there(game));
+    game.click(table);
+    assert!(game.run().is_resting);
+}
+
+/// The last pieces only fall once the train has left them, so a train that stands would wait for good.
+#[test]
+fn the_view_comes_back_when_the_train_stops_while_the_bridge_falls() {
+    let mut game = Game::at_the_halt();
+    game.run().depart(Stop::Station);
+    let looks = |game: &mut Game| game.0.world().resource::<Outlook>().0.is_some();
+    game.stoke_until(30.0, looks);
+    // Near the stop it would roll on without a fire.
+    game.run().journey = Journey::leg(Stop::Station, 30.0);
+    game.run().fire.fuel = 0.0;
+    game.wait_until(6.0, |game| !looks(game));
+    let motion = game.0.world().resource::<Motion>();
+    assert!(motion.speed < 1.5 && motion.bridge.is_some());
+}
+
 /// Seconds at a stop until the visitors have got this far, with the fire held at so much fuel.
 fn visitors_take(fuel: f32, near: Near) -> f32 {
     let mut game = Game::at_the_halt();
@@ -2905,7 +2945,8 @@ fn visitors_climb_in_at_every_stop() {
         game.put(Vec2::new(2.0, 2.4), FLOOR, true);
         game.run().fire = Fire::dead();
         let mut came = [false; 2];
-        for _ in 0..60 * 110 {
+        // Each round has its own dice. The last one at the door takes up to two minutes.
+        for _ in 0..60 * 150 {
             game.run().me.warmth = 100.0;
             game.frame();
             let world = game.0.world_mut();
@@ -3164,10 +3205,13 @@ impl Bot {
             &[KeyA],
             &[KeyA, KeyW],
         ];
+        // Through its own eyes ahead is somewhere else.
+        let heading = self.game.0.world().get_resource::<Heading>();
+        let heading = heading.copied().unwrap_or_default();
         let towards = |keys: &[KeyCode]| {
             let has = |key: KeyCode| f32::from(u8::from(keys.contains(&key)));
             let on_screen = Vec2::new(has(KeyD) - has(KeyA), has(KeyW) - has(KeyS));
-            screen_to_tile_direction(on_screen)
+            screen_to_tile_direction(heading.turn(on_screen))
         };
         self.owed = (self.owed + way.normalize()).clamp_length_max(1.5);
         let share = |keys: &[KeyCode]| towards(keys).dot(self.owed);

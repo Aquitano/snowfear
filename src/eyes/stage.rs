@@ -11,9 +11,14 @@ use bevy::{
     platform::{collections::HashMap, time::Instant},
     prelude::*,
     reflect::TypePath,
-    render::render_resource::{
-        AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError,
-        TextureDimension, TextureFormat,
+    render::{
+        RenderApp,
+        mesh::allocator::MeshAllocatorSettings,
+        render_resource::{
+            AsBindGroup, Extent3d, Face, RenderPipelineDescriptor, SpecializedMeshPipelineError,
+            TextureDimension, TextureFormat,
+        },
+        renderer::RenderAdapterInfo,
     },
     shader::ShaderRef,
     sprite_render::{Material2d, Material2dKey, Material2dPipeline, Material2dPlugin},
@@ -27,8 +32,12 @@ use super::{
 };
 use crate::{
     arms::Bullet,
-    art::{Art, Look, figures::Half, models::PUSHED, raster::Shell, shells::shell_of},
+    art::{
+        Art, Look, Mine, bridge::Part, figures::Half, models::PUSHED, raster::Shell,
+        shells::shell_of,
+    },
     body::{Above, Stance},
+    bridge::OfBridge,
     effects::Cloud,
     feed::Flying,
     furnish::Ghost,
@@ -68,6 +77,25 @@ impl Plugin for StagePlugin {
                     .before(AssetEventSystems),
             );
     }
+
+    fn finish(&self, app: &mut App) {
+        let Some(drawing) = app.get_sub_app_mut(RenderApp) else {
+            return;
+        };
+        let card = drawing.world().resource::<RenderAdapterInfo>();
+        if card.name.contains("Paravirtual") {
+            pack_few_together(drawing.world_mut());
+        }
+    }
+}
+
+/// The driver of a Mac that runs inside another one only keeps the lower 16 bits of the number of the first
+/// corner. Bevy packs many meshes into one buffer, and those behind that many corners came out torn.
+fn pack_few_together(world: &mut World) {
+    const CORNER: u64 = size_of::<([f32; 3], [f32; 2], [f32; 2])>() as u64;
+    let mut settings = world.resource_mut::<MeshAllocatorSettings>();
+    settings.max_slab_size = CORNER << 16;
+    settings.large_threshold = CORNER << 16;
 }
 
 /// A mesh with a picture on it, in the way that `solid.wesl` describes.
@@ -680,10 +708,13 @@ fn between(before: Transform, now: Transform, share: f32) -> Transform {
 /// A fallen machine has only the direction saved in its sprite.
 fn pivot(look: Look, facing: Option<Vec2>) -> (Look, Quat) {
     let (fixed, direction) = match look {
-        Look::Custodian(frame, direction) => (Look::Custodian(frame, 0), direction),
+        Look::Custodian(frame, worn, direction) => (Look::Custodian(frame, worn, 0), direction),
         Look::Watch(kind, pose, direction) => (Look::Watch(kind, pose, 0), direction),
         Look::Guide(land, pose, direction) => (Look::Guide(land, pose, 0), direction),
         Look::Roller(land, pose, direction) => (Look::Roller(land, pose, 0), direction),
+        // Only from above it counts how high it is.
+        Look::Bridge(Part::FallingDeck) => return (Look::Bridge(Part::Deck), Quat::IDENTITY),
+        Look::Bridge(Part::FallingGirder) => return (Look::Bridge(Part::Girder), Quat::IDENTITY),
         _ => return (look, Quat::IDENTITY),
     };
     let yaw = facing
@@ -710,6 +741,7 @@ type Traits = (
     Has<Flying>,
     Option<&'static Trembles>,
     Has<Rich>,
+    Has<OfBridge>,
 );
 
 /// What one picks up flies to the hip, and that is below the picture. So on the last part of its way it is seen
@@ -773,7 +805,7 @@ pub(super) fn set_up(
     };
     for (entity, sprite, pos, layer, visibility, transform, traits) in &sprites {
         let (nudge, is_late, is_roof, shown, tag, cloud, bullet, ..) = traits;
-        let (.., is_ghost, stranger, drop, is_thrown, trembles, is_rich) = traits;
+        let (.., is_ghost, stranger, drop, is_thrown, trembles, is_rich, is_of_bridge) = traits;
         // From above one looks into the cars and houses from one side, and here from everywhere.
         let car = shown.map_or(CARS, |shown| shown.car);
         let opens = shown.is_some() && is_open(car);
@@ -821,7 +853,7 @@ pub(super) fn set_up(
                 let (solid, place, coat) = match (cloud, bullet) {
                     // What one breathes out oneself hangs right before the eyes.
                     (Some(_), _) if away < 1.3 => continue,
-                    (Some(_), _) => haze(&shapes, at, transform, tag),
+                    (Some(_), _) => haze(&shapes, at, color, transform, tag),
                     (_, Some(bullet)) => {
                         let color = dot_of(sprite, transform, tag).1;
                         let muzzle = bursts.muzzle.filter(|_| bullet.is_by(own.player.who));
@@ -902,9 +934,21 @@ pub(super) fn set_up(
                 let pose = Transform::from_translation(at).with_rotation(rotation);
                 // The folded machine descends several seconds before it walks.
                 // Give the shapes of the attack warnings a head start.
-                if matches!(look, Look::Plant(crate::art::reactor::Unit::Folded)) && away < 22. {
+                // And those of its next phase as well, long before it breaks.
+                let next = match look {
+                    Look::Plant(crate::art::reactor::Unit::Folded) => Some(0),
+                    Look::Custodian(_, worn @ 0..2, _) => Some(worn + 1),
+                    _ => None,
+                };
+                if let Some(worn) = next.filter(|_| away < 22.) {
                     for frame in crate::art::custodian::FRAMES {
-                        stage.want(Look::Custodian(frame, 0), away + 10.);
+                        stage.want(Look::Custodian(frame, worn, 0), away + 10.);
+                    }
+                }
+                // It takes a new shape every few steps once it runs.
+                if look == Look::Mine(Mine::Cart(0)) && away < 22. {
+                    for piece in Mine::all() {
+                        stage.want(Look::Mine(piece), away + 10.);
                     }
                 }
                 let Some(solid) = stage.solid_of(look, sprite.flip_x) else {
@@ -942,6 +986,7 @@ pub(super) fn set_up(
                                 | Look::Rotor(..)
                                 | Look::Skater(..)
                                 | Look::MineCage(_)
+                                | Look::Mine(_)
                                 | Look::RivalRods(_)
                                 | Look::Working(..)
                                 | Look::Shelter(..)
@@ -993,7 +1038,7 @@ pub(super) fn set_up(
                     ..Coat::new(color.with_alpha(alpha), kind)
                 };
                 // What gives way under the blows sinks and leans over.
-                let place = match is_rich {
+                let place = match is_rich || is_of_bridge {
                     true => Transform {
                         translation: at,
                         rotation: transform.rotation,
@@ -1071,6 +1116,7 @@ const ACROSS: f32 = 22.6;
 fn haze<'a>(
     shapes: &'a Shapes,
     at: Vec3,
+    tint: LinearRgba,
     transform: &Transform,
     tag: Option<&MeshTag>,
 ) -> (&'a Solid, Transform, Coat) {
@@ -1079,7 +1125,10 @@ fn haze<'a>(
     // and more while it gets thinner.
     let size = size / ACROSS * 1.25;
     let place = Transform::from_translation(at).with_scale(size.xyx());
-    let color = LinearRgba::new(0.55, 0.64, 0.7, (alpha * 1.5).min(1.0));
+    // Dark smoke is still smoke and not a black ball.
+    let [red, green, blue] = tint.to_f32_array_no_alpha().map(|it| it.max(0.25));
+    let color = LinearRgba::rgb(0.55 * red, 0.64 * green, 0.7 * blue);
+    let color = color.with_alpha((alpha * 1.5).min(1.0));
     (&shapes.ball, place, Coat::new(color, Kind::Haze))
 }
 
@@ -1182,8 +1231,8 @@ mod tests {
                     Look::Roller(crate::stops::Land::Works, 2, 0),
                 ),
                 (
-                    Look::Custodian(Frame::Pressure, eighth),
-                    Look::Custodian(Frame::Pressure, 0),
+                    Look::Custodian(Frame::Pressure, 1, eighth),
+                    Look::Custodian(Frame::Pressure, 1, 0),
                 ),
                 (
                     Look::Watch(Kind::Ballista, Pose::Wind, eighth),

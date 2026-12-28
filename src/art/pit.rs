@@ -1,5 +1,7 @@
 //! The pit in the hill, from outside and from within.
 
+pub mod mine;
+
 use bevy::prelude::*;
 
 use super::{

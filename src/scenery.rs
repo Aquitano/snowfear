@@ -787,6 +787,7 @@ pub fn pass_by(
         motion
             .tunnel
             .is_some_and(|mouth| (mouth - TUNNEL_LENGTH - 6.0..mouth + 3.0).contains(&y))
+            || motion.bridge.is_some_and(|bridge| bridge.is_at(y))
     };
     let plot = plots.single().ok();
     let preview = country.preview.take();
@@ -883,19 +884,31 @@ pub fn repeat_ground(
     focus: Res<Focus>,
     art: Res<Art>,
     country: Res<Country>,
-    mut chunks: Query<(&Repeating, &mut Pos, &mut Sprite, &mut Anchor)>,
+    mut chunks: Query<(
+        &Repeating,
+        &mut Pos,
+        &mut Sprite,
+        &mut Anchor,
+        &mut Visibility,
+    )>,
 ) {
     let scroll = motion.odometer.rem_euclid(GROUND_CHUNK);
     let passed = (motion.odometer / GROUND_CHUNK).floor();
     let home = ((focus.0 - Vec2::Y * scroll) / GROUND_CHUNK).floor();
-    for (chunk, mut pos, mut sprite, mut anchor) in &mut chunks {
+    for (chunk, mut pos, mut sprite, mut anchor, mut visibility) in &mut chunks {
         let row = chunk.cell.y + home.y;
+        let begins = row * GROUND_CHUNK + scroll;
+        let is_gone = motion.bridge.is_some_and(|bridge| bridge.takes(begins));
+        visibility.set_if_neq(visible_if(!is_gone));
+        // The snow on the near side of the gorge hides what falls into it, so it counts as a pixel higher.
+        let is_before = motion.bridge.is_some_and(|bridge| bridge.is_before(begins));
+        pos.height = if is_before { 1.0 } else { 0.0 };
         if chunk.track {
-            pos.tile = Vec2::new(-TRACK_EDGE, row * GROUND_CHUNK + scroll);
+            pos.tile = Vec2::new(-TRACK_EDGE, begins) + pos.height / 16.0;
             continue;
         }
         let column = chunk.cell.x + home.x;
-        pos.tile = Vec2::new(column, row) * GROUND_CHUNK + Vec2::Y * scroll;
+        pos.tile = Vec2::new(column * GROUND_CHUNK, begins) + pos.height / 16.0;
         let kind = match noise(column as i32, (row - passed) as i32) {
             ..0.14 => 1,
             ..0.4 => 2,

@@ -171,7 +171,7 @@ fn spawn_groups(
 ) {
     if entries.is_empty() {
         let line = match page {
-            Page::Build => "Nothing to put up now. What you find out there comes here.",
+            Page::Build => "Nothing to build. New finds come here.",
             Page::Station(_) => "You have made all of it.",
         };
         groups.spawn(lettering(font, line, 1.0, DIM));

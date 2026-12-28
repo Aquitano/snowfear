@@ -279,7 +279,7 @@ impl Stop {
                 "Skyline line",
                 "The tallest tower still has light. Somebody is home.",
             ),
-            Stop::IceShelf => ("Ice shelf", "Nothing but ice as far as one sees."),
+            Stop::IceShelf => ("Ice shelf", "Ice to the horizon."),
             Stop::Caravan => ("Lost caravan", "Sledges in a row. Nobody unloaded them."),
             Stop::DrillCamp => (
                 "Drill camp",
@@ -1168,12 +1168,12 @@ impl BossKind {
         match self {
             Self::Foundry => "Make it charge into something solid.",
             Self::Sawmill => "Stand before a tree when it rushes. The saw gets stuck.",
-            Self::Observatory => "Stars do not fall through a roof. A gust spoils its aim.",
+            Self::Observatory => "Get under a roof. A gust spoils its aim.",
             Self::Breakwater => "Let it stamp on the ice until it falls in.",
             Self::Flooded => {
                 "Leave the marked water. The pumps strand it, until it gets to the switch."
             }
-            Self::Skyline => "It aims with its light. Dash out of it, or get behind a wall.",
+            Self::Skyline => "Dash out of its light or get behind a wall.",
             Self::Crevasse => {
                 "It is blind to rock. Let it come up there, or give it a flare to bite."
             }
@@ -1652,12 +1652,10 @@ pub fn paint_platform(seen: Seen) -> (Image, Vec2) {
         let along = MAP_CORNER.y as f32 + y / 16.0;
         let across = (along - side_door(along).y).abs();
         let step = across < DOOR_HALF && x < 21.;
-        let chevron = across < 0.65 && (22. ..=25.).contains(&(x - across * 8.));
         let seam = x.rem_euclid(16.0) < 1.0 || y.rem_euclid(32.0) < 1.0;
         let crack = (raster::clouds(x / 30.0, y / 30.0 + 9.0) - 0.5).abs() < 0.006;
         let level = 1.1 + stains * 1.5 + grit * 0.25;
         Some(match () {
-            _ if chevron && grit > 0.09 => tone(&OCHRE, level + 1.6),
             _ if step && (x + y).rem_euclid(8.0) < 4.0 && grit > 0.12 => tone(&OCHRE, level + 1.4),
             _ if snow > 0.6 - (x / 32.0).powi(3) * 0.12 => tone(&SNOW, 0.7 + snow * 2.2),
             _ if seam || crack => tone(&STONE, 0.6),
@@ -1935,28 +1933,40 @@ fn colour_floor(seen: Seen, stop: Stop, field: Option<&Grain>, has_ice: bool) ->
     })
 }
 
-/// The narrow track on which they brought the coal out, from the face to the platform.
+/// The narrow track on which they brought the coal out, from the face to the platform. The cart follows
+/// `pit::Track` along it.
 fn rails(x: f32, y: f32) -> Option<u32> {
     let grit = raster::noise(x as i32, y as i32);
-    // Along the gallery, down to the mouth, and across to the platform.
-    let gallery = (y - 104.0, (144.0..392.0).contains(&x));
-    let down = (x - 152.0, (100.0..228.0).contains(&y));
-    let out = (y - 216.0, (32.0..156.0).contains(&x));
-    let spur = (x - 248.0, (100.0..161.0).contains(&y));
-    [gallery, down, out, spur]
-        .into_iter()
-        .enumerate()
-        .filter(|(_, (aside, is_there))| *is_there && aside.abs() < 7.0)
-        .find_map(|(index, (aside, _))| {
-            let is_rail = (aside.abs() - 4.5).abs() < 0.8;
-            let along = if index == 1 || index == 3 { y } else { x };
-            let is_sleeper = along.rem_euclid(8.0) < 3.0;
-            match (is_rail, is_sleeper) {
-                (true, _) => Some(tone(&IRON, 2.6 + grit)),
-                (_, true) => Some(tone(&DARK_WOOD, 1.4 + grit)),
-                _ => None,
-            }
-        })
+    let along_x = |line: f32, from: f32, to: f32| (y - line, x, (from..to).contains(&x));
+    let along_y = |line: f32, from: f32, to: f32| (x - line, y, (from..to).contains(&y));
+    // Around this place, on the side of it that lies in the bend.
+    let bend = |middle: Vec2, side: Vec2| {
+        let out = (Vec2::new(x, y) - middle) * side;
+        let is_there = out.cmpge(Vec2::ZERO).all();
+        (out.length() - 16.0, out.to_angle() * 16.0, is_there)
+    };
+    [
+        // Along the gallery, down to the mouth, and across to the platform.
+        along_x(104.0, 168.0, 392.0),
+        bend(Vec2::new(168.0, 120.0), Vec2::NEG_ONE),
+        along_y(152.0, 120.0, 200.0),
+        bend(Vec2::new(136.0, 200.0), Vec2::ONE),
+        along_x(216.0, 32.0, 136.0),
+        // And the points to the bay behind the boards.
+        bend(Vec2::new(264.0, 120.0), Vec2::NEG_ONE),
+        along_y(248.0, 120.0, 161.0),
+    ]
+    .into_iter()
+    .filter(|(aside, _, is_there)| *is_there && aside.abs() < 7.0)
+    .find_map(|(aside, along, _)| {
+        let is_rail = (aside.abs() - 4.5).abs() < 0.8;
+        let is_sleeper = along.rem_euclid(8.0) < 3.0;
+        match (is_rail, is_sleeper) {
+            (true, _) => Some(tone(&IRON, 2.6 + grit)),
+            (_, true) => Some(tone(&DARK_WOOD, 1.4 + grit)),
+            _ => None,
+        }
+    })
 }
 
 /// Black where one looks into the water, milky where air has frozen in, with old cracks.
@@ -2331,7 +2341,7 @@ pub fn spawn_stop(
                     None => &mut entity,
                 }
             }
-            Look::PitProps { .. } => entity.insert(spots::UnderTheHill),
+            Look::PitProps { .. } => entity.insert((spots::UnderTheHill, crate::pit::show::Beam)),
             _ => &mut entity,
         };
     }

@@ -100,7 +100,7 @@ Watch the ground and the machinery for signs of how a boss fights. The warning m
 | --- | --- |
 | Foundry | Fight between the rows of trucks below the furnace door. Get a truck between you and the Smelter when it charges. |
 | Sawmill | Keep a tree between you and the Sawyer. When the blade bites into the wood, turn and shoot. |
-| Observatory | Go under cover when the Stargazer calls down stars. The path under the telescope leads to a roof. |
+| Observatory | Go under cover when the Stargazer calls down stars, or stay close and let one hit it. The path under the telescope leads to a roof. |
 | Breakwater | Draw the Icebound away from the dry islands. Its heavy stamp can break the ice beneath it. |
 | Flooded station | Turn on the pumps to bring down the intake gate. Keep the Drowned away from the switch. |
 | Skyline | Use the walls to break the Last Tenant’s line of sight. Watch the light across the street. |
@@ -109,15 +109,25 @@ Watch the ground and the machinery for signs of how a boss fights. The warning m
 
 ## The Nuclear facility
 
-After three stops you can take the route to the plant. Find the wheel in the hut by the rails. Follow yellow to the gate and hold **E**. From there, copper leads to the turbine. Put four pieces of coal in your bag before starting it. A lamp on the switchboard comes on for each piece. When all four light up, the flywheel starts and the hall lights follow.
+After three stops you can take the route to the plant. Nothing on the floor tells you where to go. The trodden snow leads to a hut by the rails, where the wheel of the gate lies, and to the gate itself. Hold **E** there. The turbine stands straight ahead. Put four pieces of coal in your bag before starting it. A lamp on the switchboard comes on for each piece. When all four light up, the flywheel starts and the hall lights follow.
 
 All eight pressure doors span three tiles. Walk or dash toward an unused unlocked door to open it. Use **E** to bar it behind you. You can open it again from either side. Nobody standing in the doorway gets shut in a panel.
 
-Blue leads to the fuel cradle. Green leads to the two coolant pumps. Taking either detour opens a shortcut back to the platform. Each running pump reduces exposure and gives you more time to shoot the Custodian while it vents.
+The lamps come on one after the other, from the turbine to the hall with the fuel cradle. The two coolant pumps are in the laboratory and in the cable gallery. Taking either detour opens a shortcut back to the platform. Each running pump reduces exposure and helps in the last fight: the Custodian stays open longer, its rods burn out sooner, and the vessel has one jet of steam less. With both the beam has one arm instead of two. A tank in the hall glows blue for each pump that runs.
 
-Hold **E** at the cradle to extract the core. Watch the loader slide down the rail and lower the Custodian to the landing. The gallery lights change, the control rods come down and the refuelling crane wakes. Get out of the marked rail lanes, step through the expanding waves and leave the marked impact sites. Fire when the vents open. Destroying the Custodian wins the round. On the way home, watch the lights come on across the valley. You can play again or return to the title before the train arrives.
+Hold **E** at the cradle to extract the core. Watch the loader slide down the rail and lower the Custodian to the landing. The gallery lights change, the control rods come down and the refuelling crane wakes. Destroying it wins the round.
 
-Gold chevrons run down the firing lanes. Pink pressure bands sweep outwards and leave their centre clear. A tank or a closed door can stop either attack. Crosshairs mark where rods will fall from above. Move into the gaps between them. The light stays on the floor when you switch views with **V**.
+The Custodian hunts you through the hall and breaks twice.
+
+| Phase | What to watch for |
+| --- | --- |
+| On foot | Stand in front of a tank or a wall when it lowers its arms, and step aside. It rams what is behind you, and its vents stand open and blue for a moment. Up close it hammers and stomps. |
+| On the crane | Its shadow follows you, stops and comes down. Get it to land on a rod that sticks in the floor, and it opens as well. |
+| The vessel gives way | Jets of steam mark their lanes first. Run along with the turning beam, dash through it or stand behind a tank. |
+
+Rods stay in the floor and burn whoever stands beside them. Shots and the crowbar break them. Crawlers climb out of the pools where the water splashes, and they carry rounds. The Custodian runs them over too. On the way home, watch the lights come on across the valley. You can play again or return to the title before the train arrives.
+
+Gold chevrons run down the firing lanes. Pink pressure bands sweep outwards and leave their centre clear. A tank or a closed door can stop either attack. Crosshairs mark where rods will fall from above. Move into the gaps between them. A red disc is where something heavy comes down. The light stays on the floor when you switch views with **V**.
 
 ## Looking around in a test build
 

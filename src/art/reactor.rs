@@ -3,6 +3,8 @@
 
 use std::f32::consts::TAU;
 
+use bevy::math::Vec2;
+
 mod service;
 
 use super::{
@@ -19,6 +21,8 @@ pub enum Unit {
     FuelBay,
     Dome,
     Plunger,
+    /// What is left of one that sticks in the floor.
+    HotRod,
     Gantry(bool),
     Hoist,
     Bridge,
@@ -33,7 +37,10 @@ pub enum Unit {
     Switchboard(u8),
     Filters(bool),
     Intake(bool),
-    Fan { frame: u8, intake: bool },
+    Fan {
+        frame: u8,
+        intake: bool,
+    },
 }
 
 impl Unit {
@@ -47,6 +54,7 @@ impl Unit {
             Self::FuelBay,
             Self::Dome,
             Self::Plunger,
+            Self::HotRod,
             Self::Gantry(false),
             Self::Gantry(true),
             Self::Hoist,
@@ -80,6 +88,7 @@ impl Unit {
             Self::FuelBay => fuel_bay(),
             Self::Dome => dome(),
             Self::Plunger => plunger(),
+            Self::HotRod => hot_rod(),
             Self::Gantry(west) => gantry(west),
             Self::Hoist => hoist(),
             Self::Bridge => bridge(),
@@ -120,6 +129,21 @@ fn plunger() -> Model {
     m.cylinder([0., 0., 67.], 2, 5., 8., HAZARD)
         .cylinder([0., 0., 75.], 2, 6., 4., METAL)
         .outlined()
+}
+
+/// It stands askew in the plate that it has gone through.
+fn hot_rod() -> Model {
+    let mut m = Model::new()
+        .shadow([0., 0.], [9., 8.])
+        .capsule([0., 0., 0.], [5., -2., 27.], 3.6, HAZARD)
+        .capsule([4.2, -1.7, 22.], [4.8, -1.9, 25.], 4.6, METAL)
+        .capsule([5.1, -2., 28.], [6.2, -2.5, 34.], 2.2, STRIPE);
+    for turn in 0..5 {
+        let way = Vec2::from_angle(TAU * turn as f32 / 5. + 0.3);
+        let [x, y] = (way * 9.).to_array();
+        m = m.capsule([x * 0.5, y * 0.5, 0.], [x, y, 5.], 1.8, METAL);
+    }
+    m.outlined()
 }
 
 /// The broad lip masks the bottom of the fuel channels. Alternating high and low

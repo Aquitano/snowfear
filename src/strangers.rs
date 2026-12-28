@@ -165,7 +165,7 @@ impl Breed {
                 chest: 18.0,
             },
             Breed::Custodian => Traits {
-                health: 260.0,
+                health: 880.0,
                 speed: 2.6,
                 winds: 1.0,
                 reach: 1.6,
@@ -286,7 +286,7 @@ impl Breed {
                 chest: 24.0,
             },
             Breed::Smelter => Traits {
-                health: 440.0,
+                health: 640.0,
                 speed: 2.00,
                 winds: 0.80,
                 reach: 0.0,
@@ -297,7 +297,7 @@ impl Breed {
                 chest: 38.0,
             },
             Breed::Sawyer => Traits {
-                health: 430.0,
+                health: 580.0,
                 speed: 4.00,
                 winds: 0.50,
                 reach: 2.6,
@@ -308,7 +308,7 @@ impl Breed {
                 chest: 14.0,
             },
             Breed::Stargazer => Traits {
-                health: 440.0,
+                health: 640.0,
                 speed: 2.40,
                 winds: 0.80,
                 reach: 0.0,
@@ -319,7 +319,7 @@ impl Breed {
                 chest: 40.0,
             },
             Breed::Icebound => Traits {
-                health: 430.0,
+                health: 600.0,
                 speed: 1.90,
                 winds: 0.80,
                 reach: 1.6,
@@ -330,7 +330,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Drowned => Traits {
-                health: 400.0,
+                health: 540.0,
                 speed: 2.10,
                 winds: 0.70,
                 reach: 1.6,
@@ -341,7 +341,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Tenant => Traits {
-                health: 520.0,
+                health: 640.0,
                 speed: 3.00,
                 winds: 0.70,
                 reach: 10.0,
@@ -352,7 +352,7 @@ impl Breed {
                 chest: 30.0,
             },
             Breed::Maw => Traits {
-                health: 430.0,
+                health: 480.0,
                 speed: 5.20,
                 winds: 0.95,
                 reach: 2.0,
@@ -363,7 +363,7 @@ impl Breed {
                 chest: 34.0,
             },
             Breed::Specimen => Traits {
-                health: 430.0,
+                health: 700.0,
                 speed: 3.20,
                 winds: 0.60,
                 reach: 1.6,
@@ -557,6 +557,8 @@ pub struct Stranger {
     is_hidden: bool,
     /// What it has got used to. Only `Breed::Subject` does.
     pub hide: Hide,
+    /// What it looks like from now on, once a big one has changed.
+    pub tint: Color,
     /// Tiles per second on top of what its kind does.
     pub haste: f32,
     pub facing: Vec2,
@@ -927,7 +929,9 @@ impl Stranger {
 
     pub fn facility_guardian(mut self, run: &Run) -> Self {
         self.is_facility_guardian = true;
-        let scale = run.boss_scale(0.15 * run.top_level().min(6) as f32);
+        // All of the crew is there for the last one, so it holds more against each of them than others do.
+        let crew = 0.65 * run.players().saturating_sub(1) as f32;
+        let scale = run.boss_scale(crew + 0.15 * run.top_level().min(6) as f32);
         self.set_boss_health(self.health * scale * run.guardian_share());
         self
     }
@@ -2244,11 +2248,12 @@ pub fn pose_strangers(
             _ if let Some(tint) = other.hide.tint() => tint,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
             _ if other.chilled > 0.0 => Color::srgb(0.6, 0.95, 1.5),
-            _ => Color::WHITE,
+            _ => other.tint,
         };
         if other.is_under {
-            // Without a shadow either.
-            art.repaint(Look::Dot, Color::NONE, &mut sprite, &mut anchor);
+            // Without a shadow either. A black dot would leave its colour behind, see `relief::tag_dots`.
+            let gone = Color::WHITE.with_alpha(0.0);
+            art.repaint(Look::Dot, gone, &mut sprite, &mut anchor);
             continue;
         }
         if let Some(machine) = other.breed.machine() {
@@ -2262,12 +2267,10 @@ pub fn pose_strangers(
             continue;
         }
         if other.breed == Breed::Custodian {
-            let rig = bouts
-                .get(entity)
-                .ok()
-                .and_then(bosses::rig)
-                .unwrap_or_else(|| custodian::walk(other.stride, other.stands_for < STANDS_AFTER));
-            let frame = Look::Custodian(rig, direction_index(other.facing));
+            let walks = custodian::walk(other.stride, other.stands_for < STANDS_AFTER);
+            let bout = bouts.get(entity).ok();
+            let (rig, worn) = bout.map_or((walks, 0), |bout| bosses::rig(bout, walks));
+            let frame = Look::Custodian(rig, worn, direction_index(other.facing));
             art.repaint(
                 frame,
                 color.with_alpha(other.solid),
@@ -2328,7 +2331,7 @@ impl Stranger {
             _ if self.breed == Breed::Double => Fire(0.0, 0.0, 0.0),
             Act::Reel if self.breed == Breed::Custodian => Fire(150., 2.5, 47.),
             Act::Wind if self.breed == Breed::Custodian => Fire(122., 2.1, 54.),
-            _ if self.breed == Breed::Custodian => Fire(100., 1.4, 48.),
+            _ if self.breed == Breed::Custodian => Fire(125., 2.1, 50.),
             Act::Reel if self.breed.machine().is_some() => Fire(58., 1.4, 19.),
             Act::Wind if is_big => Fire(100.0, 2.4, 26.0),
             Act::Wind => Fire(72.0, 2.2, 18.0),
@@ -2397,9 +2400,10 @@ pub fn give_signs(
             };
         }
         if other.breed == Breed::Custodian {
-            glow.color = match bouts.get(entity).ok().and_then(bosses::rig) {
+            let bout = bouts.get(entity).ok();
+            glow.color = match bout.map(|bout| bosses::rig(bout, Rig::Idle).0) {
                 Some(Rig::Pressure) => Vec3::new(1., 0.13, 0.33),
-                Some(Rig::Rods) => Vec3::new(1., 0.68, 0.14),
+                Some(Rig::Rods(_)) => Vec3::new(1., 0.68, 0.14),
                 Some(Rig::Brace) => Vec3::new(1., 0.47, 0.055),
                 Some(Rig::Vent) => Vec3::new(0.23, 0.68, 1.),
                 _ => EMBERS,
@@ -2490,7 +2494,7 @@ mod tests {
                 assert_eq!(crew.health_share(), 0.5);
             }
             let full = guardian(&run).health();
-            assert!((full / base - (1.9 + extra)).abs() < 0.001);
+            assert!((full / base - (1.9 + (players - 1) as f32)).abs() < 0.001);
             run.me.level = 30;
             assert_eq!(guardian(&run).health(), full);
             run.bosses_beaten = BossKind::ALL.to_vec();

@@ -118,7 +118,7 @@ pub fn guide(tool: Land) -> &'static str {
         Land::Waste => "Reel yourself toward the pointer.",
         Land::City => "Dash again. Faster recharge for 6s.",
         Land::Ice => "Aim to lay a slowing frost trap.",
-        Land::Institute => "Plant a beacon. C again to return.",
+        Land::Institute => "Plant a beacon. Press C to return.",
     }
 }
 

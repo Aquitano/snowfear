@@ -2700,7 +2700,7 @@ fn nobody_goes_on_with_somebody_who_says_what_the_game_never_says() {
     assert!(!pair.party(0).is_together() && !pair.party(1).is_together());
     assert_eq!(pair.run(0).players(), 1);
     assert_eq!(pair.screen_of(0), Screen::Playing);
-    assert!(pair.party(1).is_alone() && pair.party(1).news().contains("broken"));
+    assert!(pair.party(1).is_alone() && pair.party(1).news().contains("Connection lost"));
     let mut pair = Group::playing();
     pair.ends[1].says(News::Note(0, Note::Ping));
     pair.wait(0.5);
@@ -3121,7 +3121,7 @@ fn one_of_four_who_crashes_and_comes_back_waits_at_the_door() {
     group.hang_up(1);
     group.join(1, 0, way_for(4));
     group.wait(2.0);
-    assert!(group.party(1).news().contains("You are in the next one"));
+    assert!(group.party(1).news().contains("You join the next one"));
     let mut party = group.computers[0].world_mut().resource_mut::<Party>();
     party.go_on_without(1);
     group.wait(0.5);
@@ -3472,6 +3472,70 @@ fn two_computers_agree_on_what_the_city_hears() {
         assert_eq!(most, part as u8);
         assert!(random.compared(2) > 100);
     }
+}
+
+/// Each phase of the last fight, with somebody on two computers who presses everything.
+#[test]
+fn the_custodian_does_the_same_on_every_computer() {
+    // It breaks on its first step, and so the phase begins as it does in a game.
+    let games = [(0, 0.9), (0, 0.6), (1, 0.3)].map(|(phase, share)| {
+        std::thread::spawn(move || {
+            let mut random = Random::new(before_the_custodian(phase, share));
+            random.play(14);
+            // Whoever presses everything may leave as well.
+            assert!(random.compared(2) > 100, "phase {phase}");
+        })
+    });
+    games.into_iter().for_each(|it| it.join().unwrap());
+}
+
+/// Two of them beside the core, and the machine with so much of its health.
+fn before_the_custodian(phase: u8, share: f32) -> Group {
+    let mut group = Group::meet(17, 3, 4, [16_667, 23_000].map(random_computer));
+    group.wait(0.3);
+    group.set_off();
+    group.wait(0.7);
+    group.tap(1, KeyCode::Escape);
+    group.wait(1.2);
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 8;
+        run.tries.is_unhurt = true;
+        run.rival = Rival::new(run.legacy).resting();
+        run.fire = Fire::burning(90.0);
+        run.journey = Journey::leg(Stop::Station, 6.0);
+        run.for_each(|run| {
+            run.take_gun(crate::arms::Gun::Nailer);
+            run.me.rounds = 500;
+        });
+    });
+    for _ in 0..60 * 40 {
+        if (0..2).all(|who| group.run(who).is_docked()) {
+            break;
+        }
+        group.tick();
+    }
+    let hall = MAP_CORNER.as_vec2() + PIT_AT;
+    group.on_all(|world| {
+        let boss = new_stranger(Breed::Custodian, false).hunt_at_once();
+        let mut boss = boss.facility_guardian(world.resource::<Run>());
+        boss.set_boss_health(4000.0);
+        boss.set_health(4000.0 * share);
+        let bout = crate::bosses::Bout { phase, ..default() };
+        spawn_stranger(
+            &mut world.commands(),
+            &Art::blank(),
+            hall + Vec2::new(3.5, -0.5),
+            0.0,
+            boss,
+        )
+        .insert((crate::stops::AtStop, bout));
+        world.flush();
+    });
+    for who in 0..2 {
+        group.put(who, hall + Vec2::new(4.0 + who as f32, 5.0), 0.0, false);
+    }
+    group
 }
 
 #[test]

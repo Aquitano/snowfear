@@ -1,5 +1,5 @@
-//! Paint and grit in the same coordinates as the site plan. Follow yellow from the
-//! platform, copper to the turbine, blue to the cradle or green to the two pump rooms.
+//! Paint and grit in the same coordinates as the site plan. Nothing on the floor says where to go: the
+//! trodden snow leads to the hut and the gate, and once the turbine runs its lamps lead to the hall.
 
 use super::{
     Door,
@@ -12,48 +12,9 @@ use crate::art::{
 use bevy::prelude::*;
 
 const AZURE: Ramp = [0x102034, 0x174063, 0x1476a3, 0x48bae1, 0xb7ecf6];
-const JADE: Ramp = [0x12251e, 0x215943, 0x328565, 0x64ce8c, 0xc3ffbe];
 const COPPER: Ramp = [0x311909, 0x834326, 0xb65a30, 0xe8994e, 0xffcb76];
 
-/// Along a cell centreline. The arrow stops before a corner, so its tail never
-/// appears to point the wrong way at a junction.
-struct Line([i32; 2], [i32; 2], Ramp);
-
-const LINES: &[Line] = &[
-    Line([2, 12], [6, 12], LEMON),
-    Line([6, 12], [6, 8], LEMON),
-    Line([7, 12], [7, 35], LEMON),
-    Line([7, 35], [18, 35], LEMON),
-    Line([18, 35], [18, 33], LEMON),
-    Line([18, 33], [18, 15], COPPER),
-    Line([20, 15], [20, 17], AZURE),
-    Line([20, 17], [19, 17], AZURE),
-    Line([19, 17], [19, 27], AZURE),
-    Line([19, 27], [29, 27], AZURE),
-    Line([29, 27], [29, 18], AZURE),
-    Line([29, 18], [48, 18], AZURE),
-    Line([48, 18], [48, 16], AZURE),
-    Line([29, 17], [29, 7], JADE),
-    Line([29, 7], [19, 7], JADE),
-    Line([19, 7], [19, 5], JADE),
-    Line([29, 27], [29, 28], JADE),
-    Line([29, 28], [38, 28], JADE),
-    Line([38, 28], [38, 29], JADE),
-    Line([38, 29], [54, 29], JADE),
-    Line([54, 29], [54, 30], JADE),
-    Line([52, 28], [52, 18], AZURE),
-    Line([52, 18], [49, 18], AZURE),
-];
-
-/// The survey follows the very same paint as the stripes on the floor.
-pub fn routes() -> impl Iterator<Item = (IVec2, u32)> {
-    LINES.iter().flat_map(|&Line(from, to, ink)| {
-        let start = IVec2::from_array(from);
-        let span = IVec2::from_array(to) - start;
-        (0..=span.abs().max_element()).map(move |d| (start + span.signum() * d, ink[3]))
-    })
-}
-
+/// The stripes before every door.
 pub fn markings(at: Vec2, grit: f32) -> Option<u32> {
     let cell = (at / 16.0).as_ivec2();
     let local = at.rem_euclid(Vec2::splat(16.0)) - 8.0;
@@ -67,39 +28,6 @@ pub fn markings(at: Vec2, grit: f32) -> Option<u32> {
         if along.abs() <= 1 && across.abs() == 1 && (b * across as f32) < -1.0 {
             let yellow = (a - b * across as f32).rem_euclid(8.0) < 4.0;
             return Some(tone(if yellow { &OCHRE } else { &IRON }, 2.5 + grit));
-        }
-    }
-    for &Line([x, y], [u, v], paint) in LINES {
-        if cell.x < x.min(u) || cell.x > x.max(u) || cell.y < y.min(v) || cell.y > y.max(v) {
-            continue;
-        }
-        let (length, width, since) = if x == u {
-            (
-                local.y * (v - y).signum() as f32,
-                local.x.abs(),
-                (cell.y - y).abs(),
-            )
-        } else {
-            (
-                local.x * (u - x).signum() as f32,
-                local.y.abs(),
-                (cell.x - x).abs(),
-            )
-        };
-        if (since == 0 && length < -2.) || (cell == IVec2::new(u, v) && length > 2.) {
-            continue;
-        }
-        let points = since % 3 == 2 && cell != IVec2::new(u, v);
-        if points && (length + width - 2.).abs() < 1.8 && width <= 5.5 {
-            return Some(tone(&paint, 3.3 + grit));
-        }
-        if width < 3.5 && (!points || length.abs() > 5.) {
-            let fill = width < 1.9 && grit > 0.06;
-            return Some(if fill {
-                tone(&paint, 2.7 + grit)
-            } else {
-                tone(&RUBBER, 2.0)
-            });
         }
     }
     None
