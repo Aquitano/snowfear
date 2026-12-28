@@ -152,8 +152,10 @@ The bot goes out twice at each stop, takes any way it is offered, never switches
 | Institute | Laboratory | 6, 8, 4 | wood | coal | Organ gun |
 
 - A heap has two or three pieces, a wreck five of scrap. The gun lies ready in the furthest locker from the first hard stop on, one for each who does not have it, until all of them do. The golden chest prefers it too. The numbers are in `src/start.rs`.
-- The train stays in a land for two or three stops, as long as there are new ones. Then two other lands lie ahead, first those nobody has seen. The page of routes says "Still Woods", "On to: City" or "Woods boss".
+- The train stays in a land for two or three stops, as long as there are new ones. Then two other lands lie ahead, first those nobody has seen. The strip at the route table says "Still Woods", "On to: City" or "Woods boss".
 - The lever goes where it wants, also into another land.
+- The route table is a model railway with every place on it, and always the same one. Only the ways that are offered are lit. W, A, S, D or the arrows go to the nearest place in that direction, 1 to 4 and the mouse take one at once, E or ENTER sets off. SPACE or the wheel shows the whole table. The places stand in `PLACES` in `src/route_table.rs`: a new stop needs one line there, a model in `src/route_table/paint/models.rs` and a sentence.
+- Test whether somebody new finds the keys at once, and whether they read the strip at all before they go.
 - Test whether two or three stops feel like staying somewhere, and whether anybody chooses a land for its gun.
 
 ## Expeditions

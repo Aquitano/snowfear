@@ -462,6 +462,33 @@ impl Model {
     /// Returns the image and the pixel in it that shows model position (0, 0, 0). The alpha of a
     /// pixel is 255 minus its height above the floor, so the light pass knows where it is.
     pub fn draw(&self) -> (Image, Vec2) {
+        let faces = self.faces();
+        let size = faces.size;
+        let mut pixels = Vec::with_capacity(faces.all.len() * 4);
+        for row in 0..size.y {
+            for column in 0..size.x {
+                let at = IVec2::new(column, row);
+                let Some(face) = faces.at(at) else {
+                    let beside = [IVec2::Y, IVec2::NEG_Y, IVec2::X, IVec2::NEG_X]
+                        .into_iter()
+                        .filter(|_| self.outline)
+                        .find_map(|step| faces.at(at + step));
+                    pixels.extend(match beside {
+                        Some(face) => [8, 10, 16, solid(face.height)],
+                        None => [0; 4],
+                    });
+                    continue;
+                };
+                let [_, red, green, blue] = face.color.to_be_bytes();
+                pixels.extend([red, green, blue, solid(face.height)]);
+            }
+        }
+        let picture = image(size.x as u32, size.y as u32, pixels);
+        (picture, faces.origin.as_vec2())
+    }
+
+    /// What each pixel of the picture shows, for a light that wants to know more than its colour.
+    pub fn faces(&self) -> Faces {
         let bounds = self.bounds();
         let (width, height) = (bounds.width() as i32, bounds.height() as i32);
         let mut hits: Vec<Option<(usize, Hit)>> = Vec::with_capacity((width * height) as usize);
@@ -526,18 +553,11 @@ impl Model {
                 .count() as f32
                 / AROUND.len() as f32
         };
-        let mut pixels = Vec::with_capacity(hits.len() * 4);
+        let mut all = Vec::with_capacity(hits.len());
         for row in 0..height {
             for column in 0..width {
                 let Some((index, hit)) = at(column, row) else {
-                    let beside = [(0, 1), (0, -1), (1, 0), (-1, 0)]
-                        .iter()
-                        .filter(|_| self.outline)
-                        .find_map(|(dx, dy)| at(column + dx, row + dy));
-                    pixels.extend(match beside {
-                        Some((_, hit)) => [8, 10, 16, solid(hit.along)],
-                        None => [0; 4],
-                    });
+                    all.push(None);
                     continue;
                 };
                 let (shape, material) = &self.solids[*index];
@@ -550,13 +570,53 @@ impl Model {
                     && ((axis == 2 && !meets(column, row + 1, 2))
                         || (axis == 1 && meets(column + 1, row, 0)));
                 let spot = Spot::lit_from_the_corner(start(column, row) + hit.along, hit.normal);
-                let color = paint(material, &spot, on_rim, occlusion(column, row, hit.along));
-                let [_, red, green, blue] = color.to_be_bytes();
-                pixels.extend([red, green, blue, solid(hit.along)]);
+                all.push(Some(Face {
+                    color: paint(material, &spot, on_rim, occlusion(column, row, hit.along)),
+                    normal: hit.normal,
+                    height: hit.along,
+                    glows: matches!(material.texture, Texture::Glowing).then_some(material.ramp),
+                }));
             }
         }
-        (image(width as u32, height as u32, pixels), -bounds.min)
+        Faces {
+            origin: (-bounds.min).as_ivec2(),
+            size: IVec2::new(width, height),
+            all,
+        }
     }
+}
+
+/// One pixel of a model.
+#[derive(Clone, Copy)]
+pub struct Face {
+    pub color: u32,
+    pub normal: Vec3,
+    /// Above the floor. Of two on the same pixel the higher one is nearer.
+    pub height: f32,
+    /// The colours of what shines by itself.
+    pub glows: Option<Ramp>,
+}
+
+pub struct Faces {
+    /// The pixel that shows model position (0, 0, 0).
+    pub origin: IVec2,
+    pub size: IVec2,
+    pub all: Vec<Option<Face>>,
+}
+
+impl Faces {
+    pub fn at(&self, at: IVec2) -> Option<&Face> {
+        let is_inside = at.cmpge(IVec2::ZERO).all() && at.cmplt(self.size).all();
+        let index = is_inside.then(|| (at.y * self.size.x + at.x) as usize)?;
+        self.all[index].as_ref()
+    }
+}
+
+/// The colour of a place on a wall that faces the viewer.
+pub fn wall_color(material: &Material, across: f32, up: f32) -> u32 {
+    let point = Vec3::new(across, 0.0, up);
+    let spot = Spot::lit_from_the_corner(point, Vec3::new(0.0, 0.9, 0.2));
+    paint(material, &spot, false, 0.0)
 }
 
 /// Everything above this counts as being at this height.

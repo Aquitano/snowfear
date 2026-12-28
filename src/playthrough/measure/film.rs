@@ -3,8 +3,11 @@
 
 use super::*;
 use crate::{
+    effects::Banner,
     menu::{Menu, MenuKind},
-    stops::Land,
+    route_table::{ShownTable, zoom_out},
+    run::Fork,
+    stops::{BossKind, Land},
     trophies::Trophies,
 };
 
@@ -36,6 +39,122 @@ fn book(game: &mut Game) {
         take_picture(&mut game.0, format!("album-{i}"));
         game.frame();
     }
+}
+
+/// Stands at a stop with these ways ahead, and opens the page of routes on one of them.
+fn lay_out_ways(game: &mut Game, been: &[Stop], ways: &[Stop], marked: usize) {
+    game.0.world_mut().resource_mut::<Menu>().kind = None;
+    advance(game, 2);
+    let mut run = game.run();
+    run.been = been.to_vec();
+    run.trips = been.len() as u32;
+    run.hour = 21.0;
+    run.journey = Journey::Docked(*been.last().unwrap());
+    run.visitors = default();
+    let fork = |stop: &Stop| Fork {
+        stop: *stop,
+        has_a_queue: false,
+        pencil: stop.is_siding(),
+    };
+    run.forks = ways.iter().map(fork).collect();
+    let mut menu = game.0.world_mut().resource_mut::<Menu>();
+    menu.open(MenuKind::Routes);
+    menu.cursor = marked;
+    game.wait_until(30., |game| {
+        game.0.world().resource::<ShownTable>().is_for_choosing()
+    });
+    advance(game, 60);
+}
+
+/// The table with the ways of a few rounds, the question before the plant, and a ride on it. With
+/// `stops` it marks each place once.
+fn route_table(game: &mut Game, name: &str) {
+    use Stop::*;
+    tap(game, KeyCode::Digit2);
+    game.wait_until(20., |game| game.is_in_control());
+    if name == "stops" {
+        for (index, stop) in Stop::ALL.into_iter().enumerate() {
+            let here = if stop.land() == Land::City {
+                Post
+            } else {
+                Boulevard
+            };
+            lay_out_ways(game, &[Halt, here], &[stop], 0);
+            take_picture(&mut game.0, format!("stop-{index:02}-{stop:?}"));
+            game.frame();
+        }
+        return;
+    }
+    let been = [Timber, Lake, Boulevard];
+    let scenes: [(&str, &[Stop], &[Stop], usize); 7] = [
+        ("a-early", &[Timber], &[Glasshouse, Lake], 0),
+        (
+            "b-middle",
+            &[Lake, Boulevard, Parking],
+            &[Caravan, Express, Skyline],
+            0,
+        ),
+        (
+            "b2-boss",
+            &[Lake, Boulevard, Parking],
+            &[Caravan, Express, Skyline],
+            2,
+        ),
+        (
+            "c-plant",
+            &[Express, DrillCamp, Array],
+            &[Ward, Station, Vault],
+            1,
+        ),
+        ("f-works", &[Halt, Yard], &[Signals, Pit, Flooded], 2),
+        (
+            "g-far",
+            &[Caravan, IceShelf],
+            &[Halt, Village, Crevasse, Station],
+            1,
+        ),
+        (
+            "h-water",
+            &[Glasshouse, Lake],
+            &[Village, Timber, Breakwater],
+            2,
+        ),
+    ];
+    for (name, been, ways, marked) in scenes {
+        lay_out_ways(game, been, ways, marked);
+        game.run().bosses_beaten = match name {
+            "c-plant" => vec![BossKind::Foundry, BossKind::Skyline, BossKind::Observatory],
+            _ => Vec::new(),
+        };
+        advance(game, 2);
+        take_picture(&mut game.0, name.into());
+        game.frame();
+    }
+    lay_out_ways(game, &been, &[TowerBlock, Parking, Skyline], 0);
+    zoom_out(&mut game.0.world_mut().resource_mut::<ShownTable>());
+    advance(game, 40);
+    take_picture(&mut game.0, "e-whole".into());
+    game.frame();
+    lay_out_ways(game, &[Express, DrillCamp, Array], &[Ward, Station], 1);
+    tap(game, KeyCode::Enter);
+    advance(game, 6);
+    take_picture(&mut game.0, "d-question".into());
+    game.frame();
+    lay_out_ways(game, &been, &[Caravan, Halt], 0);
+    // A new level would close the page.
+    game.run().me.embers = 0;
+    game.run().me.lessons = 0;
+    tap(game, KeyCode::Enter);
+    for index in 0..8 {
+        take_picture(&mut game.0, format!("r-ride-{index}"));
+        advance(game, 4);
+    }
+    lay_out_ways(game, &[Glasshouse, Lake], &[Village, Timber, Breakwater], 2);
+    let mut banner = game.0.world_mut().resource_mut::<Banner>();
+    banner.warn("The boiler has burst", "Half the fire is gone.");
+    advance(game, 20);
+    take_picture(&mut game.0, "i-warning".into());
+    game.frame();
 }
 
 fn tap(game: &mut Game, key: KeyCode) {
@@ -710,6 +829,8 @@ fn shoot(name: &str, stride: usize) {
     if matches!(
         name,
         "album"
+            | "table"
+            | "stops"
             | "streets"
             | "cases"
             | "salvage"
@@ -731,6 +852,7 @@ fn shoot(name: &str, stride: usize) {
     ) {
         match name {
             "album" => book(&mut game),
+            "table" | "stops" => route_table(&mut game, name),
             "helmet" => helmet(&mut game, stride),
             "guides" => guides(&mut game, stride),
             "shelters" => workshops(&mut game),

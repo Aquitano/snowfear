@@ -486,7 +486,7 @@ pub struct Run {
     /// Each boss that has fallen in this round, in that order.
     pub bosses_beaten: Vec<BossKind>,
     /// Where this round has been so far.
-    been: Vec<Stop>,
+    pub been: Vec<Stop>,
     pub fire: Fire,
     pub rival: Rival,
     pub intruder: Option<Intruder>,

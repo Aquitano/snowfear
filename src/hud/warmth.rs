@@ -13,6 +13,10 @@ use crate::{
 #[derive(Component)]
 pub struct Dial;
 
+/// The same picture over the route table.
+#[derive(Component)]
+pub struct SameDial;
+
 pub const DIAL_SIZE: u32 = 43;
 const MARKS: [f32; 3] = [15.0, 35.0, 60.0];
 /// A loss of this much at once is a bite, not the weather.

@@ -6,7 +6,6 @@ use crate::{
     arms::{Item, Part},
     art::icons::Icon,
     controls::{Button, Controls},
-    country::degrees,
     effects::{Banner, Gain, Say},
     furnish::{Placing, What},
     goal::{Entry, Page, Wish},
@@ -15,11 +14,11 @@ use crate::{
     interact::Target,
     intro::Opening,
     iso::Pos,
-    journey::hours_to,
     learn::{Card, Recipe},
     party::Party,
     player::Player,
     room::Item as Standing,
+    route_table::{self, Way},
     run::{Journey, Loot, Run, SLOTS},
     sound::{By, Cue, by},
     steps,
@@ -295,16 +294,6 @@ impl MenuKind {
 
     pub fn note(self, run: &Run) -> String {
         match self {
-            MenuKind::Routes => {
-                // Pieces of coal, because they are what somebody can do about it.
-                let (_, needs) = run.fire_for_a_ride();
-                let coal = run.holds(Loot::Coal);
-                match needs {
-                    0 => "The fire lasts until there.".into(),
-                    _ if coal < needs => format!("TOO SHORT: takes {needs} coal, you have {coal}."),
-                    _ => format!("Takes {needs} more coal, you have {coal}."),
-                }
-            }
             MenuKind::Learn if run.remembers() => "You have been here before.".into(),
             MenuKind::Learn => format!("Level {}. Take one.", run.me.level),
             MenuKind::Blueprints => "Choose one. The crew shares it.".into(),
@@ -320,13 +309,6 @@ impl MenuKind {
     /// Whether the note is something to worry about.
     pub fn is_urgent(self, run: &Run) -> bool {
         self == MenuKind::Routes && run.fire_for_a_ride().1 > run.holds(Loot::Coal)
-    }
-
-    pub fn headings(self) -> [&'static str; 3] {
-        match self {
-            MenuKind::Routes => ["coal", "wood", "scrap"],
-            _ => [""; 3],
-        }
     }
 
     /// The page of things to make, if it is one.
@@ -455,38 +437,10 @@ fn take_up(
 
 fn menu_rows(kind: MenuKind, run: &Run) -> Vec<MenuRow> {
     match kind {
-        MenuKind::Routes => run
-            .forks
-            .iter()
-            .map(|fork| {
-                let arrives = run.hour + hours_to(fork.stop, run.hour);
-                let cold = degrees(fork.stop, run.trips + 1, arrives);
-                let land = fork.stop.land().name();
-                let leads = match fork.stop {
-                    Stop::Station => "The end".into(),
-                    _ if fork.pencil => format!("{land} boss"),
-                    stop if run.leaves_the_land(stop) => format!("On to: {land}"),
-                    _ => format!("Still {land}"),
-                };
-                let label = format!("{}  {cold}°  {leads}", fork.stop.name());
-                let detail = if fork.pencil {
-                    let clue = fork
-                        .stop
-                        .branch_clue()
-                        .unwrap_or("The route is marked by hand.");
-                    // Its land has shown the crew its rule already, and there is room for two lines.
-                    format!("{} {clue} Boss: 3 scrap, 2 embers each.", fork.stop.about())
-                } else {
-                    let fears = run.guardian_fears().filter(|_| fork.stop == Stop::Station);
-                    match (fork.stop.rule(), fears) {
-                        (Some(rule), _) => format!("{} {}", fork.hint(), rule.objective()),
-                        (_, Some(fears)) => format!("{} {fears}", fork.hint()),
-                        _ => fork.hint().to_owned(),
-                    }
-                };
-                plain(label, detail)
-            })
-            .collect(),
+        MenuKind::Routes => {
+            let ways = run.forks.iter();
+            ways.map(|fork| plain(fork.stop.name(), "")).collect()
+        }
         MenuKind::Learn => run
             .me
             .cards
@@ -681,7 +635,8 @@ pub fn use_menu(
         menu.open(kind);
     }
     let rows = menu.rows(&run);
-    let is_too_late = kind == MenuKind::Routes && run.is_too_late_to_choose();
+    // Whoever still looks at the ways sees the train leave when somebody else has chosen one.
+    let is_too_late = kind == MenuKind::Routes && (run.is_too_late_to_choose() || !run.is_docked());
     if is_too_late {
         menu.kind = None;
         return;
@@ -700,9 +655,16 @@ pub fn use_menu(
         MenuKind::Learn if controls.step == 0 => controls.turn,
         _ => controls.step,
     };
+    let way = Way::of(controls.step, controls.turn);
     if let Some(page) = page.filter(|_| controls.step != 0 || controls.turn != 0) {
         menu.walk(controls.step, controls.turn, &run.entries(page));
         cues.write(by(Cue::MenuMove));
+    } else if let Some(way) = way.filter(|_| kind == MenuKind::Routes) {
+        let offered: Vec<Stop> = run.forks.iter().map(|fork| fork.stop).collect();
+        if let Some(next) = route_table::next(&offered, menu.cursor, way) {
+            menu.cursor = next;
+            cues.write(by(Cue::MenuMove));
+        }
     } else if step != 0 {
         menu.cursor = (menu.cursor as i32 + step).rem_euclid(rows.len() as i32) as usize;
         cues.write(by(Cue::MenuMove));

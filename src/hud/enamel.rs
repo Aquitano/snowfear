@@ -22,6 +22,10 @@ pub enum Plate {
     Note,
     /// White enamel, like the signs on a platform.
     Sign,
+    /// The same, but the rust keeps to the edge. For a small sign, where it would eat the letters.
+    Name,
+    /// Red, for what one should not touch lightly.
+    Alarm,
     Braid(Trim),
     Socket,
     Cap(CapState),
@@ -101,6 +105,18 @@ impl Plate {
                 _ if is_chipped(0.56) => (tone(&RUST, 0.7 + stains * 1.2), 255),
                 1 => (bevel(&PALE, 2.6, 0.5), 255),
                 _ => (tone(&PALE, 2.5 + stains * 0.6), 255),
+            },
+            Plate::Name => match edge {
+                0 => (IRON[0], 255),
+                1 if is_chipped(0.52) => (tone(&RUST, 0.7 + stains * 1.2), 255),
+                1 => (bevel(&PALE, 2.6, 0.5), 255),
+                _ => (tone(&PALE, 2.7 + stains * 0.3), 255),
+            },
+            Plate::Alarm => match edge {
+                0 => (IRON[0], 255),
+                1 if is_chipped(0.52) => (tone(&IRON, 1.2 + stains), 255),
+                1 => (bevel(&RED, 2.4, 0.7), 255),
+                _ => (tone(&RED, 1.5 + stains * 0.5), 255),
             },
             Plate::Braid(trim) => {
                 let across = at.x - size.x / 2;

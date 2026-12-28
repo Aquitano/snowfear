@@ -3,7 +3,9 @@
 
 use bevy::prelude::*;
 
-use crate::{eyes::Heading, hud::pointer::Pointer, menu::Mouse, mouse::Cursor};
+use crate::{
+    eyes::Heading, hud::pointer::Pointer, menu::Mouse, mouse::Cursor, route_table::ShownTable,
+};
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub struct Press {
@@ -63,7 +65,7 @@ pub enum Physical {
 }
 
 /// Each line is one bit of an `Input`, in the order of `Button`. The mouse has the second and the third.
-const KEYS: [&[KeyCode]; 20] = [
+const KEYS: [&[KeyCode]; 21] = [
     &[KeyCode::KeyE],
     &[],
     &[],
@@ -84,6 +86,7 @@ const KEYS: [&[KeyCode]; 20] = [
     &[KeyCode::Digit3],
     &[KeyCode::KeyC],
     &[KeyCode::KeyX],
+    &[KeyCode::Digit4],
 ];
 const MOUSE: [(Button, MouseButton); 2] = [
     (Button::Fire, MouseButton::Left),
@@ -92,12 +95,14 @@ const MOUSE: [(Button, MouseButton); 2] = [
 const MOUSE_BITS: u32 = 0b110;
 const BUTTONS: usize = 9;
 const WALK: usize = BUTTONS;
+const FEET: u32 = 0b1111 << WALK;
 const PAUSE: usize = WALK + 4;
 const ENTER: usize = PAUSE + 1;
 const DIGITS: std::ops::Range<usize> = ENTER + 1..ENTER + 4;
 // Append to the wire format so the existing controls keep their bit positions.
 const TOOL: usize = DIGITS.end;
 const CHANGE_TOOL: usize = TOOL + 1;
+const FOURTH_DIGIT: usize = CHANGE_TOOL + 1;
 
 /// Everything that is down during one step.
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -233,7 +238,9 @@ pub fn read_hands(
     mouse: Res<Mouse>,
     cursor: Res<Cursor>,
     heading: Res<Heading>,
+    table: Option<Res<ShownTable>>,
     mut fingers: ResMut<Fingers>,
+    mut hushed: Local<Input>,
 ) {
     fingers.cursor = *cursor;
     fingers.heading = *heading;
@@ -241,6 +248,16 @@ pub fn read_hands(
     if pointer.is_taken() {
         down.0 &= !MOUSE_BITS;
     }
+    // While the train rolls on the table a key only ends that, and nobody sees what else it would do. It
+    // counts for nothing until it is up again, but for the feet. The others hear of none of it.
+    hushed.0 &= down.0;
+    if table.is_some_and(|table| table.is_leaving()) {
+        hushed.0 |= down.0 & !FEET;
+        fingers.down = Input::default();
+        fingers.since_last_step = Input::default();
+        return;
+    }
+    down.0 &= !hushed.0;
     fingers.down = down;
     fingers.since_last_step.0 |= down.0;
     // A click belongs to the place where it happened, wherever the mouse goes after it.
@@ -336,7 +353,7 @@ impl Controls {
             pause: went_down(PAUSE),
             step: i32::from(went_down(WALK + 1)) - i32::from(went_down(WALK)),
             turn: i32::from(went_down(WALK + 3)) - i32::from(went_down(WALK + 2)),
-            digit: DIGITS.into_iter().position(went_down),
+            digit: DIGITS.chain([FOURTH_DIGIT]).position(went_down),
             use_tool: went_down(TOOL),
             next_tool: went_down(CHANGE_TOOL),
             mouse,

@@ -14,7 +14,6 @@ pub mod hits;
 pub mod itinerary;
 mod landscape;
 mod legacy;
-mod line;
 pub mod lists;
 pub mod moment;
 pub mod pack;
@@ -24,6 +23,7 @@ pub mod pointer;
 pub mod portrait;
 pub mod prize;
 pub mod return_trip;
+pub mod routes;
 pub mod toil;
 pub mod warmth;
 
@@ -53,6 +53,7 @@ use crate::{
     menu::{Menu, MenuKind},
     own::Own,
     rival::Phase,
+    route_table::ShownTable,
     run::{Ending, Journey, Run, SLOTS, Screen, Toll},
     spots::ice_danger,
     stops::Stop,
@@ -135,6 +136,10 @@ pub struct Softly(f32);
 #[derive(Component)]
 pub struct Letters(f32);
 
+/// Its lines lie as close together as those over the picture.
+#[derive(Component)]
+pub struct Tight;
+
 /// Text that a system rewrites.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
 pub enum Readout {
@@ -171,6 +176,8 @@ pub enum Readout {
 pub enum Panel {
     /// Everything but the title and the last page.
     Playing,
+    /// What still warns somebody who looks at the route table.
+    AtTheTable,
     /// In the middle, while the mouse turns the head.
     Sight,
     /// What the player reads while in control.
@@ -301,7 +308,13 @@ pub fn load_font(mut commands: Commands, mut fonts: ResMut<Assets<bevy::text::Fo
 pub fn fit_window(
     window: Single<&Window, With<PrimaryWindow>>,
     mut ui_scale: ResMut<UiScale>,
-    mut letters: Query<(Entity, Ref<Letters>, &mut TextFont, &mut LineHeight)>,
+    mut letters: Query<(
+        Entity,
+        Ref<Letters>,
+        Has<Tight>,
+        &mut TextFont,
+        &mut LineHeight,
+    )>,
     mut pictures: Query<(&High, &mut Node)>,
     mut caps: Query<(Entity, &mut Node), (With<Cap>, Without<High>)>,
     in_play: InPlay,
@@ -329,13 +342,14 @@ pub fn fit_window(
             *node = cap_node(pixel);
         }
     }
-    for (entity, letters, mut font, mut line_height) in &mut letters {
+    for (entity, letters, is_tight, mut font, mut line_height) in &mut letters {
         if !is_resized && !letters.is_added() {
             continue;
         }
         let (cell, line) = match in_play.has(entity) {
             // On a small screen they are as large as on the pages, or nobody could read them.
             true => ((zoom * 2.0 / 5.0).ceil() / zoom, CELLS_PER_TIGHT_LINE),
+            false if is_tight => ((zoom / 2.0).round() / zoom, CELLS_PER_TIGHT_LINE),
             false => ((zoom / 2.0).round() / zoom, CELLS_PER_LINE),
         };
         let lines_high = letters.0;
@@ -555,6 +569,7 @@ pub fn spawn_hud(
 ) {
     let font = &*font;
     let dial = images.add(blank_dial());
+    let same_dial = dial.clone();
     let hearth = images.add(blank_hearth());
     let strip = images.add(blank_strip());
     let chase = images.add(blank_chase());
@@ -637,6 +652,29 @@ pub fn spawn_hud(
             prize::spawn_prize(hud, font);
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
             chart::spawn(hud, font, &mut images);
+        });
+    commands
+        .spawn((
+            Panel::AtTheTable,
+            Fine,
+            full_screen(),
+            // Over the page of the table.
+            GlobalZIndex(2),
+        ))
+        .with_children(|above| {
+            above.spawn((
+                Panel::Warmth,
+                warmth::SameDial,
+                High(DIAL_SIZE),
+                ImageNode::new(same_dial),
+                placed(Node {
+                    top: px(4),
+                    left: px(4),
+                    ..default()
+                }),
+            ));
+            // Above the question whether to go to the plant.
+            spawn_banner(above, font, Panel::Banner, 2.0, 2.0);
         });
     itinerary::spawn(&mut commands, &mut images);
     hits::spawn_strokes(&mut commands, &mut images);
@@ -1203,7 +1241,7 @@ pub fn show_panels(
     run: Res<Run>,
     own: Res<Own>,
     opening: Res<Opening>,
-    menu: Res<Menu>,
+    (menu, route_table): (Res<Menu>, Res<ShownTable>),
     (eyes, gaze): (Res<Eyes>, Res<Gaze>),
     (banner, moment, ground): (Res<Banner>, Res<Moment>, Res<crate::ground::Ground>),
     time: Res<Time<Real>>,
@@ -1223,14 +1261,17 @@ pub fn show_panels(
         matches!(menu.kind, Some(MenuKind::Learn | MenuKind::Blueprints)) || !cards.is_empty();
     // A tour begins with a live fire but no completed journeys.
     let is_awake = run.tries.touring || run.trips > 0 || run.tally.coal_burnt > 0;
-    let is_choosing_a_way = menu.kind == Some(MenuKind::Routes);
+    // The table fills the picture, and everything on it has a place of its own.
+    let is_at_the_table = route_table.is_on();
     for (panel, mut node, softly) in &mut panels {
         let visible = match panel {
             Panel::Playing => {
                 screen == Screen::Playing
                     && !opening.is_on()
+                    && !is_at_the_table
                     && (!run.tries.photograph || is_reading || run.ending.is_some())
             }
+            Panel::AtTheTable => screen == Screen::Playing && is_at_the_table,
             Panel::Sight => *eyes == Eyes::Own && gaze.away < 1.0 && !is_reading,
             // Before the first coal there is one thing to do, and nothing else on the screen.
             Panel::Instruments => is_awake && !is_reading,
@@ -1282,7 +1323,6 @@ pub fn show_panels(
             Panel::Message(line) => {
                 *line < message.0.len()
                     && !menu.stops_the_world()
-                    && !is_choosing_a_way
                     && !(run.tries.touring && is_reading)
             }
             Panel::Speaker(line) => message
@@ -1295,7 +1335,7 @@ pub fn show_panels(
                     it.gun.is_none()
                         && it.is_place == matches!(panel, Panel::Place)
                         && (!is_reading || it.is_bad && !menu.stops_the_world())
-                        && (it.is_bad || !moment.is_on())
+                        && (it.is_bad || !moment.is_on() && !is_at_the_table)
                 }) && !run.is_gone(own.player.who)
                     && !is_learning
                     && screen == Screen::Playing

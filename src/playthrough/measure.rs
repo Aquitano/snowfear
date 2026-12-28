@@ -567,7 +567,38 @@ fn boss_falls() {
     game.go_on(3.6);
 }
 
-const SCENES: [(&str, Play); 20] = [
+/// The model on the route table: painted while somebody plays, opened, looked at and left.
+fn look_at_the_table(game: &mut Game) {
+    watch();
+    note("the table is painted beside the play");
+    game.go_on(12.0);
+    game.drive_to(Stop::Halt, 3.0);
+    game.go_on_until(30.0, |game| game.run().is_docked());
+    game.go_on(1.0);
+    game.run().deal_forks();
+    note("it opens");
+    let open = |game: &mut Game| {
+        game.0
+            .world_mut()
+            .resource_mut::<Menu>()
+            .open(MenuKind::Routes)
+    };
+    open(game);
+    game.go_on(2.0);
+    assert_eq!(game.open_page(), Some(MenuKind::Routes));
+    note("another way is marked");
+    game.tap(KeyCode::KeyD);
+    game.tap(KeyCode::KeyA);
+    game.go_on(1.0);
+    note("all of it");
+    game.tap(KeyCode::Space);
+    game.go_on(1.0);
+    note("the train rolls");
+    game.tap(KeyCode::Digit1);
+    game.go_on(3.0);
+}
+
+const SCENES: [(&str, Play); 21] = [
     ("boss", boss_falls),
     ("death", || {
         let mut game = Game::whole_and_late(1);
@@ -799,6 +830,10 @@ const SCENES: [(&str, Play); 20] = [
             game.tap(KeyCode::Escape);
             game.go_on(0.4);
         }
+    }),
+    ("routes", || {
+        let mut game = Game::whole_and_late(1);
+        look_at_the_table(&mut game);
     }),
     ("lesson", || {
         let mut game = Game::whole_and_late(1);
