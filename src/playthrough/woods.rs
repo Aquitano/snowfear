@@ -33,8 +33,12 @@ impl Game {
             seconds: 0.0,
             hits: 0,
         };
+        // Whoever changes their mind half-way gets nowhere.
+        let mut refuge: Option<Vec2> = None;
         while let Some((boss, can_be_hurt)) = self.boss() {
             assert!(fight.seconds < 240.0, "it cannot be beaten");
+            // Those it calls leave no marks on the ground.
+            self.keep_only_the_boss();
             let here = self.place();
             let wanted = wish(self, boss);
             let omens = self.announced();
@@ -56,8 +60,11 @@ impl Game {
                 let is_free = |at: &Vec2| {
                     ground.slide(here, *at - here, false).distance(*at) < 0.05 && !is_marked(*at)
                 };
-                all.into_iter().find(is_free).unwrap_or(here)
+                let kept = refuge.filter(|at| !is_marked(*at));
+                refuge = kept.or_else(|| all.into_iter().find(is_free));
+                refuge.unwrap_or(here)
             } else {
+                refuge = None;
                 ground.waypoint(here, wanted, false, None).unwrap_or(here)
             };
             let step = (to - here).clamp_length_max(WALKS * FRAME);
@@ -86,14 +93,11 @@ impl Game {
     }
 
     fn before_the_boss(stop: Stop) -> Self {
-        let mut game = Game::at_a_hard_stop(stop);
-        let world = game.0.world_mut();
-        let mut strangers = world.query::<(Entity, &Stranger)>();
-        let others = strangers.iter(world).filter(|(_, it)| !it.is_boss());
-        let others: Vec<Entity> = others.map(|(entity, _)| entity).collect();
-        for other in others {
-            world.despawn(other);
-        }
+        let mut game = Game::later_on();
+        // The same moves on every run.
+        game.run().rng.seed(7);
+        game.arrive_late(stop);
+        game.keep_only_the_boss();
         let (boss, _) = game.boss().unwrap();
         game.put(boss - Vec2::X * 6.0, 0.0, false);
         game
@@ -128,14 +132,15 @@ fn the_sawyer_gets_stuck_in_the_trees_until_it_falls() {
 fn the_icebound_breaks_the_floe_it_stands_on() {
     let mut game = Game::before_the_boss(Stop::Breakwater);
     let sinks = std::cell::Cell::new(false);
+    let floe = game.boss().unwrap().0;
     let fight = game.fight(|game, boss| {
         let ground = game.0.world().resource::<Ground>();
         let cell = boss.floor().as_ivec2();
         if ground.ice.contains(&cell) && ground.outside_blocked.contains(&cell) {
             sinks.set(true);
         }
-        let away = game.place() - boss;
-        boss + away.normalize_or(Vec2::X) * 3.0
+        // So that it stays above the water.
+        boss + (floe - boss).normalize_or(Vec2::X) * 3.0
     });
     is_fair(&fight);
     assert!(sinks.get(), "it has never broken in");

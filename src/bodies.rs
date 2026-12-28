@@ -165,6 +165,10 @@ pub fn begin_to_fall(
             has_spilled: false,
             has_landed: false,
         });
+    // In the middle of a jump.
+    if at.height > side.floor() && (other.is_boss() || other.is_facility_guardian()) {
+        commands.entity(entity).insert(Flung(0.0));
+    }
 }
 
 pub fn fall(

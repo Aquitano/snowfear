@@ -654,7 +654,7 @@ pub(super) fn fight(
                         && let Reach::Lane { along, .. } = &mut omen.reach
                     {
                         // Up to where its arms reach.
-                        *along = boss.facing * (goes + 1.0);
+                        *along = boss.facing * (goes + 1.45);
                     }
                 }
             }

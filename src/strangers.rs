@@ -285,7 +285,7 @@ impl Breed {
                 chest: 24.0,
             },
             Breed::Smelter => Traits {
-                health: 440.0,
+                health: 640.0,
                 speed: 2.00,
                 winds: 0.80,
                 reach: 0.0,
@@ -296,7 +296,7 @@ impl Breed {
                 chest: 38.0,
             },
             Breed::Sawyer => Traits {
-                health: 430.0,
+                health: 580.0,
                 speed: 4.00,
                 winds: 0.50,
                 reach: 2.6,
@@ -318,7 +318,7 @@ impl Breed {
                 chest: 40.0,
             },
             Breed::Icebound => Traits {
-                health: 430.0,
+                health: 600.0,
                 speed: 1.90,
                 winds: 0.80,
                 reach: 1.6,
@@ -329,7 +329,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Drowned => Traits {
-                health: 400.0,
+                health: 540.0,
                 speed: 2.10,
                 winds: 0.70,
                 reach: 1.6,
@@ -556,6 +556,8 @@ pub struct Stranger {
     is_hidden: bool,
     /// What it has got used to. Only `Breed::Subject` does.
     pub hide: Hide,
+    /// What it looks like from now on, once a big one has changed.
+    pub tint: Color,
     /// Tiles per second on top of what its kind does.
     pub haste: f32,
     pub facing: Vec2,
@@ -2245,11 +2247,12 @@ pub fn pose_strangers(
             _ if let Some(tint) = other.hide.tint() => tint,
             _ if other.burns > 0.0 => Color::srgb(1.7, 0.95, 0.6),
             _ if other.chilled > 0.0 => Color::srgb(0.6, 0.95, 1.5),
-            _ => Color::WHITE,
+            _ => other.tint,
         };
         if other.is_under {
-            // Without a shadow either.
-            art.repaint(Look::Dot, Color::NONE, &mut sprite, &mut anchor);
+            // Without a shadow either. A black dot would leave its colour behind, see `relief::tag_dots`.
+            let gone = Color::WHITE.with_alpha(0.0);
+            art.repaint(Look::Dot, gone, &mut sprite, &mut anchor);
             continue;
         }
         if let Some(machine) = other.breed.machine() {

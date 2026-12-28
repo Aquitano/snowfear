@@ -1080,8 +1080,10 @@ pub fn fly_bullets(
                     bullet.has_hit.push(who);
                     // Whoever has fired it may have left since.
                     if let Some(by) = bullet.by.filter(|by| run.person(*by).is_some()) {
+                        let bodies = bullet.has_hit.iter().filter(|it| !rods.contains(**it));
+                        let bodies = bodies.count() as u32;
                         run.on_turn_of(by, |run| match bullet.trick {
-                            Trick::Jumps => run.note_a_chain(bullet.has_hit.len() as u32),
+                            Trick::Jumps => run.note_a_chain(bodies),
                             Trick::Bounces(left) if left < BOUNCES => run.me.feats.banked = true,
                             _ => {}
                         });
@@ -1127,7 +1129,7 @@ pub fn fly_bullets(
                 }
                 for (rod, mut it, there) in &mut rods {
                     let is_met = there.tile.distance(bullet.at) < HotRod::GIRTH;
-                    if is_met && !bullet.has_hit.contains(&rod) {
+                    if is_met && !is_spent && !bullet.has_hit.contains(&rod) {
                         it.holds -= bullet.damage * bullet.force();
                         bullet.has_hit.push(rod);
                         is_spent |= bullet.has_hit.len() as u32 >= bullet.pierces;
