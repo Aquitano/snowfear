@@ -8,7 +8,9 @@ use super::{
     friend::{OnlyAlone, spawn_places},
     full_screen, ink, lettering, light_the_row,
     pages::{Pick, Sheet},
+    placed,
     pointer::Presses,
+    portrait::{MIRROR, Portrait},
     put, row, show, sized_ink,
 };
 use crate::{
@@ -20,7 +22,7 @@ use crate::{
     party::Party,
     run::Run,
     stops::BossKind,
-    trophies::{Achievement, Trophies, Wear},
+    trophies::{Achievement, Trophies, Wear, lair},
     tryout::Try,
     turns::{Others, Place},
     update::{Updater, Version},
@@ -39,8 +41,10 @@ pub enum Word {
     Pause,
     /// How loud it is.
     Loudness(Dial),
-    /// Whether something is worn, or which boss still has it.
+    /// Whether something is worn.
     Wear(Option<Wear>),
+    /// Under the mirror: whose it is, what is marked.
+    Mirror,
     /// Whether something is switched on.
     Unhurt,
     /// Beside a row that asks once more.
@@ -156,6 +160,16 @@ pub fn show_lists(
         _ => default(),
     };
     let is_picking = |place: &Place| place.menu.kind == Some(MenuKind::Lands);
+    // Whoever has not earned it yet sees it on themselves all the same, and who still has it.
+    let mirror = match choices.get(menu.cursor) {
+        Some(Choice::Wear(Some(wear))) => match (wear, trophies.can_wear(*wear)) {
+            _ if trophies.worn().has(*wear) => (wear.name().into(), ACCENT),
+            (Wear::Cape(boss), false) => (format!("Boss: {}", lair(*boss)), DIM),
+            (Wear::Hat(_), false) => (wear.name().into(), DIM),
+            (_, true) => (wear.name().into(), TEXT),
+        },
+        _ => (String::new(), TEXT),
+    };
     let host_begins = match others.of(&run).any(is_picking) {
         true => "The host picks a land",
         false => "The host begins",
@@ -216,10 +230,18 @@ pub fn show_lists(
                         (action, TEXT)
                     }
                 }
-                Some(choice @ Choice::Wear(wear))
-                    if index != menu.cursor && !trophies.can_wear(*wear) =>
-                {
-                    (choice.label(), DIM)
+                Some(Choice::Wear(Some(wear))) => {
+                    // A head has a row for what it takes, and the mirror says what one gets for it.
+                    let label = match wear {
+                        Wear::Hat(achievement) => achievement.facts().2,
+                        Wear::Cape(_) => wear.name(),
+                    };
+                    let color = match trophies.can_wear(*wear) {
+                        _ if index == menu.cursor => ACCENT,
+                        true => TEXT,
+                        false => DIM,
+                    };
+                    (label, color)
                 }
                 Some(Choice::Begin) if party.me != 0 => (host_begins, DIM),
                 Some(Choice::Legacy) => (&*rank, if index == menu.cursor { ACCENT } else { TEXT }),
@@ -239,9 +261,9 @@ pub fn show_lists(
             },
             Word::Promise(index) => (promises[index].as_str(), TEXT),
             Word::Loudness(dial) => (volume.name(dial), TEXT),
-            Word::Wear(wear) if trophies.worn() == wear => ("worn", ACCENT),
-            Word::Wear(Some(wear)) if !trophies.can_wear(Some(wear)) => (wear.lair(), DIM),
+            Word::Wear(Some(wear)) if trophies.worn().has(wear) => ("on", ACCENT),
             Word::Wear(_) => ("", TEXT),
+            Word::Mirror => (mirror.0.as_str(), mirror.1),
             Word::Unhurt if run.tries.is_unhurt => ("on", ACCENT),
             Word::Unhurt => ("off", DIM),
             Word::Again if is_asking => ("once more", TEXT),
@@ -604,7 +626,11 @@ fn spawn_choice(
         Node {
             min_height: px(height),
             padding: UiRect::axes(px(7), px(if height < 17.0 { 0 } else { 2 })),
-            ..row(8.0)
+            ..row(if matches!(choice, Choice::Wear(_)) {
+                2.0
+            } else {
+                8.0
+            })
         },
     ))
     .with_children(|line| {
@@ -766,7 +792,7 @@ fn spawn_album(
     });
 }
 
-/// What one can wear on the left, and what one can achieve on the right.
+/// What one can wear on the left, oneself in it in the middle, and what one can achieve on the right.
 fn spawn_trophies(
     page: &mut ChildSpawnerCommands,
     font: &Font,
@@ -801,21 +827,49 @@ fn spawn_trophies(
             ACCENT,
         ));
     });
-    page.spawn(row(10.0)).with_children(|sides| {
+    page.spawn(row(7.0)).with_children(|sides| {
         sides
             .spawn(Node {
-                width: px(160),
+                width: px(102),
                 ..column(0.0)
             })
             .with_children(|rows| {
                 for (index, choice) in choices.iter().enumerate() {
-                    spawn_choice(rows, font, art, index, *choice, 14.0);
+                    if !matches!(choice, Choice::Wear(Some(Wear::Hat(_)))) {
+                        spawn_choice(rows, font, art, index, *choice, 14.0);
+                    }
                 }
+            });
+        sides
+            .spawn(Node {
+                align_items: AlignItems::Center,
+                ..column(3.0)
+            })
+            .with_children(|middle| {
+                middle
+                    .spawn((
+                        Plate::Socket.node(),
+                        Node {
+                            width: px(MIRROR.x),
+                            height: px(MIRROR.y),
+                            overflow: Overflow::clip(),
+                            ..default()
+                        },
+                    ))
+                    .with_child((
+                        Portrait::Mirror,
+                        ImageNode::default(),
+                        placed(Node::default()),
+                    ));
+                middle.spawn((Word::Mirror, lettering(font, "", 1.0, TEXT)));
             });
         sides.spawn(column(0.0)).with_children(|lines| {
             for achievement in Achievement::ALL {
                 let is_done = trophies.has(achievement);
                 let (_, _, takes) = achievement.facts();
+                let index = choices
+                    .iter()
+                    .position(|it| *it == Choice::Wear(Some(Wear::Hat(achievement))));
                 lines.spawn(row(4.0)).with_children(|line| {
                     line.spawn((
                         BackgroundColor(if is_done { ACCENT } else { DIM.with_alpha(0.3) }),
@@ -825,8 +879,18 @@ fn spawn_trophies(
                             ..default()
                         },
                     ));
-                    let color = if is_done { TEXT } else { DIM };
-                    line.spawn(lettering(font, takes, 1.0, color));
+                    // Those that bring something to wear are rows like the capes.
+                    if let Some(index) = index {
+                        spawn_choice(line, font, art, index, choices[index], 13.0);
+                        return;
+                    }
+                    line.spawn((
+                        lettering(font, takes, 1.0, if is_done { TEXT } else { DIM }),
+                        Node {
+                            margin: UiRect::axes(px(7), px(1)),
+                            ..default()
+                        },
+                    ));
                 });
             }
         });

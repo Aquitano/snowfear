@@ -25,6 +25,7 @@ mod furnish;
 mod goal;
 mod ground;
 mod haunt;
+mod hints;
 mod hud;
 mod interact;
 mod intro;
@@ -179,9 +180,14 @@ fn lay_out_frames(app: &mut App) {
         rules,
         SteadyPlugin,
     ))
+    .init_resource::<art::wears::Closet>()
     .init_resource::<hud::boss::Fight>()
     .init_resource::<hud::moment::Moment>()
     .add_systems(PreStartup, hud::load_font)
+    .add_systems(
+        Update,
+        body::drape.after(steps::run_steps).before(outline::show),
+    )
     .add_systems(Startup, hud::spawn_hud)
     .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
     .add_systems(
@@ -219,7 +225,12 @@ fn lay_out_frames(app: &mut App) {
             hud::pages::turn_page,
             hud::pages::fill_pages,
             hud::pages::draw_route,
-            (hud::lists::show_lists, hud::friend::show_places).chain(),
+            (
+                hud::lists::show_lists,
+                hud::friend::show_places,
+                hud::portrait::show_portraits,
+            )
+                .chain(),
             hud::pack::show_pack,
             hud::craft::show_craft,
             (hud::cards::show_cards, hud::cards::move_cards).chain(),
@@ -488,7 +499,7 @@ fn lay_out_steps(app: &mut App) {
                             .run_if(tryout::in_motion),
                     )
                         .chain(),
-                    station::live,
+                    (station::live, hints::watch).chain(),
                     bodies::fall,
                     effects::vanish,
                     loot::gather,

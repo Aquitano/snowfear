@@ -162,6 +162,8 @@ pub struct Prompt {
     pub is_refused: bool,
 }
 
+const NO_WAY_BACK: &str = "The line ends here. There is no way back";
+
 impl Prompt {
     pub fn press(button: Button, label: impl Into<String>) -> Self {
         Self {
@@ -261,6 +263,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                     false => "Drive off at once".into(),
                 };
                 Some(match (run.lever_price(), run.holds(Loot::Coal)) {
+                    _ if run.is_shut_in() => Prompt::refused(key, NO_WAY_BACK),
                     _ if !run.can_drive_off() => {
                         Prompt::refused(key, format!("{drives}. Nothing burns"))
                     }
@@ -317,6 +320,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
                     Some(why) => Prompt::refused(key, why),
                 })
             }
+            Action::RouteTable if run.is_shut_in() => Some(Prompt::refused(key, NO_WAY_BACK)),
             Action::RouteTable if run.is_too_late_to_choose() => {
                 Some(Prompt::refused(key, "Too late to choose. Pull the lever"))
             }
@@ -778,7 +782,7 @@ pub fn use_target(
     }
     match action {
         Action::Bench | Action::Press if feeding.is_resting() => {}
-        Action::RouteTable if run.is_too_late_to_choose() => {
+        Action::RouteTable if run.is_too_late_to_choose() || run.is_shut_in() => {
             cues.write(by(Cue::MenuRefuse));
         }
         Action::Bench | Action::Press | Action::Sickbed

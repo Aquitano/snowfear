@@ -109,7 +109,7 @@ impl Run {
 }
 
 /// Something that one can achieve once.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Achievement {
     Trophy,
     Three,
@@ -155,8 +155,8 @@ impl Achievement {
             Achievement::Ice => ("ice", "Sure footing", "Ice boss without being hit"),
             Achievement::Institute => ("institute", "Sterile", "Institute boss without being hit"),
             Achievement::Quiet => ("quiet", "Not a sound", "Reach a boss without a shot"),
-            Achievement::Bar => ("bar", "By hand", "A boss by hand, without a shot"),
-            Achievement::Freezing => ("freezing", "Cold blood", "A boss with your warmth under 25"),
+            Achievement::Bar => ("bar", "By hand", "A boss by hand, no shots"),
+            Achievement::Freezing => ("freezing", "Cold blood", "A boss at warmth under 25"),
             Achievement::Chain => ("chain", "Short circuit", "One arc through four bodies"),
             Achievement::Banked => (
                 "banked",
@@ -203,78 +203,149 @@ impl Achievement {
     }
 }
 
-/// Something to wear. Each boss has left one, and it changes nothing but the picture.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Wear(pub BossKind);
+/// Something to wear. Each boss has left a cape, and some achievements bring something for the head. It changes
+/// nothing but the picture (`src/art/wears.rs`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Wear {
+    Cape(BossKind),
+    /// One of `HATS`.
+    Hat(Achievement),
+}
+
+/// Those that bring something for the head.
+pub const HATS: [Achievement; 6] = [
+    Achievement::Three,
+    Achievement::Quiet,
+    Achievement::Bar,
+    Achievement::Freezing,
+    Achievement::Chain,
+    Achievement::All,
+];
 
 impl Wear {
+    #[cfg(test)]
+    pub fn all() -> impl Iterator<Item = Self> {
+        let capes = BossKind::ALL.into_iter().map(Self::Cape);
+        capes.chain(HATS.into_iter().map(Self::Hat))
+    }
+
     pub fn name(self) -> &'static str {
-        match self.0 {
-            BossKind::Foundry => "Cinder coat",
-            BossKind::Sawmill => "Resin coat",
-            BossKind::Observatory => "Midnight coat",
-            BossKind::Breakwater => "Harbour coat",
-            BossKind::Flooded => "Drowned coat",
-            BossKind::Skyline => "Neon coat",
-            BossKind::Crevasse => "Glacier coat",
-            BossKind::Vault => "Quarantine coat",
+        match self {
+            Wear::Cape(BossKind::Foundry) => "Cinder cape",
+            Wear::Cape(BossKind::Sawmill) => "Resin poncho",
+            Wear::Cape(BossKind::Observatory) => "Midnight cape",
+            Wear::Cape(BossKind::Breakwater) => "Harbour cape",
+            Wear::Cape(BossKind::Flooded) => "Drowned cape",
+            Wear::Cape(BossKind::Skyline) => "Neon cape",
+            Wear::Cape(BossKind::Crevasse) => "Glacier cape",
+            Wear::Cape(BossKind::Vault) => "Quarantine cape",
+            Wear::Hat(Achievement::Three) => "Three plumes",
+            Wear::Hat(Achievement::Quiet) => "Ear warmers",
+            Wear::Hat(Achievement::Bar) => "Antlers",
+            Wear::Hat(Achievement::Freezing) => "Frost halo",
+            Wear::Hat(Achievement::Chain) => "Spark coil",
+            Wear::Hat(_) => "Crown",
         }
     }
 
-    /// Where the boss is that has it, short enough for the page.
-    pub fn lair(self) -> &'static str {
-        match self.0 {
-            BossKind::Foundry => "Foundry",
-            BossKind::Sawmill => "Sawmill",
-            BossKind::Observatory => "Observatory",
-            BossKind::Breakwater => "Breakwater",
-            BossKind::Flooded => "Flooded",
-            BossKind::Skyline => "Skyline",
-            BossKind::Crevasse => "Crevasse",
-            BossKind::Vault => "Vault",
+    /// What it is called in the files of its pictures and in what is kept.
+    pub fn key(self) -> &'static str {
+        match self {
+            Wear::Cape(BossKind::Foundry) => "foundry",
+            Wear::Cape(BossKind::Sawmill) => "sawmill",
+            Wear::Cape(BossKind::Observatory) => "observatory",
+            Wear::Cape(BossKind::Breakwater) => "breakwater",
+            Wear::Cape(BossKind::Flooded) => "flooded",
+            Wear::Cape(BossKind::Skyline) => "skyline",
+            Wear::Cape(BossKind::Crevasse) => "crevasse",
+            Wear::Cape(BossKind::Vault) => "vault",
+            Wear::Hat(achievement) => achievement.facts().0,
+        }
+    }
+}
+
+/// Where the boss is that has a cape, short enough for the page.
+pub fn lair(boss: BossKind) -> &'static str {
+    match boss {
+        BossKind::Foundry => "Foundry",
+        BossKind::Sawmill => "Sawmill",
+        BossKind::Observatory => "Observatory",
+        BossKind::Breakwater => "Breakwater",
+        BossKind::Flooded => "Flooded",
+        BossKind::Skyline => "Skyline",
+        BossKind::Crevasse => "Crevasse",
+        BossKind::Vault => "Vault",
+    }
+}
+
+/// All that somebody has put on.
+#[derive(Clone, Copy, Default, PartialEq, Eq, Hash, Debug)]
+pub struct Outfit {
+    pub cape: Option<Wear>,
+    pub hat: Option<Wear>,
+}
+
+impl Outfit {
+    fn place(&mut self, wear: Wear) -> &mut Option<Wear> {
+        match wear {
+            Wear::Cape(_) => &mut self.cape,
+            Wear::Hat(_) => &mut self.hat,
         }
     }
 
-    /// Over the colour that the rules give whoever wears it. None is over 1, or it would look like a hit.
-    pub fn over(self, color: Color) -> Color {
-        let [red, green, blue] = match self.0 {
-            BossKind::Foundry => [1.0, 0.56, 0.4],
-            BossKind::Sawmill => [1.0, 0.82, 0.42],
-            BossKind::Observatory => [0.62, 0.6, 1.0],
-            BossKind::Breakwater => [0.5, 0.8, 1.0],
-            BossKind::Flooded => [0.5, 0.95, 0.72],
-            BossKind::Skyline => [1.0, 0.52, 0.94],
-            BossKind::Crevasse => [0.66, 0.95, 1.0],
-            BossKind::Vault => [0.78, 1.0, 0.36],
-        };
-        let under = color.to_srgba();
-        Color::srgba(
-            under.red * red,
-            under.green * green,
-            under.blue * blue,
-            under.alpha,
-        )
+    pub fn has(self, wear: Wear) -> bool {
+        self.pieces().any(|it| it == wear)
     }
 
-    /// For the way to another computer. 0 is what they came in.
-    pub fn pack(wear: Option<Self>) -> u8 {
-        let place = wear.and_then(|it| BossKind::ALL.iter().position(|boss| *boss == it.0));
-        place.map_or(0, |place| place as u8 + 1)
+    pub fn pieces(self) -> impl Iterator<Item = Wear> {
+        self.cape.into_iter().chain(self.hat)
+    }
+
+    /// The same with this on, in the place of what was there.
+    pub fn with(mut self, wear: Wear) -> Self {
+        *self.place(wear) = Some(wear);
+        self
+    }
+
+    fn without(mut self, wear: Wear) -> Self {
+        *self.place(wear) = None;
+        self
+    }
+
+    /// For the way to another computer. 0 is what they came in, and up to 8 it is only a cape.
+    pub fn pack(self) -> u8 {
+        let number = |place: Option<usize>| place.map_or(0, |place| place as u8 + 1);
+        let cape = number(
+            BossKind::ALL
+                .into_iter()
+                .position(|it| self.cape == Some(Wear::Cape(it))),
+        );
+        let hat = number(
+            HATS.into_iter()
+                .position(|it| self.hat == Some(Wear::Hat(it))),
+        );
+        cape + hat * (BossKind::ALL.len() as u8 + 1)
     }
 
     /// Anything unknown is what they came in.
-    pub fn unpack(number: u8) -> Option<Self> {
-        let place = usize::from(number).checked_sub(1)?;
-        BossKind::ALL.get(place).copied().map(Self)
+    pub fn unpack(number: u8) -> Self {
+        let capes = BossKind::ALL.len() + 1;
+        let (cape, hat) = (usize::from(number) % capes, usize::from(number) / capes);
+        if hat > HATS.len() {
+            return Self::default();
+        }
+        let of = |place: usize| place.checked_sub(1);
+        Self {
+            cape: of(cape).map(|place| Wear::Cape(BossKind::ALL[place])),
+            hat: of(hat).map(|place| Wear::Hat(HATS[place])),
+        }
     }
 }
 
-fn key_of(boss: BossKind) -> String {
-    format!("{boss:?}").to_lowercase()
-}
-
 fn boss_of(key: &str) -> Option<BossKind> {
-    BossKind::ALL.into_iter().find(|boss| key_of(*boss) == key)
+    BossKind::ALL
+        .into_iter()
+        .find(|boss| Wear::Cape(*boss).key() == key)
 }
 
 /// What the player at this computer has earned in all rounds.
@@ -284,7 +355,7 @@ pub struct Trophies {
     done: Vec<Achievement>,
     /// A stamp from each district case the crew has opened.
     stamps: Vec<Stop>,
-    worn: Option<Wear>,
+    worn: Outfit,
     /// Lines that this version does not know. A newer one may have written them, so they are kept.
     unknown: Vec<String>,
     /// Without it nothing is kept.
@@ -318,22 +389,30 @@ impl Trophies {
         self.done.contains(&achievement)
     }
 
-    pub fn can_wear(&self, wear: Option<Wear>) -> bool {
-        wear.is_none_or(|wear| self.bosses.contains(&wear.0))
+    pub fn can_wear(&self, wear: Wear) -> bool {
+        match wear {
+            Wear::Cape(boss) => self.bosses.contains(&boss),
+            Wear::Hat(achievement) => HATS.contains(&achievement) && self.has(achievement),
+        }
     }
 
-    pub fn worn(&self) -> Option<Wear> {
+    pub fn worn(&self) -> Outfit {
         self.worn
     }
 
-    /// Says whether they have it.
+    /// Puts it on, or takes it off if it is on already. Nothing takes off all of it. Says whether they have it.
     pub fn wear(&mut self, wear: Option<Wear>) -> bool {
-        let can = self.can_wear(wear);
-        if can && self.worn != wear {
-            self.worn = wear;
+        let worn = match wear {
+            None => Outfit::default(),
+            Some(wear) if !self.can_wear(wear) => return false,
+            Some(wear) if self.worn.has(wear) => self.worn.without(wear),
+            Some(wear) => self.worn.with(wear),
+        };
+        if self.worn != worn {
+            self.worn = worn;
             self.save();
         }
-        can
+        true
     }
 
     /// Somebody who has beaten these and wears what the last one has left.
@@ -341,7 +420,10 @@ impl Trophies {
     pub fn with(bosses: &[BossKind]) -> Self {
         Self {
             bosses: bosses.to_vec(),
-            worn: bosses.last().copied().map(Wear),
+            worn: Outfit {
+                cape: bosses.last().copied().map(Wear::Cape),
+                hat: None,
+            },
             ..default()
         }
     }
@@ -367,9 +449,12 @@ impl Trophies {
     }
 
     fn write(&self) -> String {
-        let bosses = self.bosses.iter().map(|it| format!("boss {}", key_of(*it)));
+        let bosses = self
+            .bosses
+            .iter()
+            .map(|it| format!("boss {}", Wear::Cape(*it).key()));
         let done = self.done.iter().map(|it| format!("done {}", it.facts().0));
-        let worn = self.worn.iter().map(|it| format!("wears {}", key_of(it.0)));
+        let worn = self.worn.pieces().map(|it| format!("wears {}", it.key()));
         let stamps = STAMPS
             .iter()
             .filter(|stamp| self.stamped(stamp.stop))
@@ -402,13 +487,22 @@ impl Trophies {
             match (what, boss_of(key), achieved) {
                 ("boss", Some(boss), _) => add(&mut self.bosses, boss),
                 ("done", _, Some(achievement)) => add(&mut self.done, achievement),
-                ("wears", Some(boss), _) => self.worn = self.worn.or(Some(Wear(boss))),
+                ("wears", Some(boss), _) => {
+                    self.worn.cape = self.worn.cape.or(Some(Wear::Cape(boss)));
+                }
+                ("wears", _, Some(achievement)) if HATS.contains(&achievement) => {
+                    self.worn.hat = self.worn.hat.or(Some(Wear::Hat(achievement)));
+                }
                 _ if self.unknown.len() < MOST_UNKNOWN => add(&mut self.unknown, line.to_owned()),
                 _ => {}
             }
         }
         // Whoever has written it by hand gets nothing for it.
-        self.worn = self.worn.filter(|wear| self.bosses.contains(&wear.0));
+        for wear in self.worn.pieces() {
+            if !self.can_wear(wear) {
+                self.worn = self.worn.without(wear);
+            }
+        }
     }
 
     fn save(&mut self) {
@@ -527,14 +621,21 @@ pub fn watch(
                 let line = format!(
                     "{}. You can wear the {} now.",
                     boss.title(),
-                    Wear(boss).name()
+                    Wear::Cape(boss).name()
                 );
                 ("TROPHY", line)
             }
             News::Done(achievement) => {
                 trophies.done.push(achievement);
                 let (_, name, takes) = achievement.facts();
-                ("ACHIEVED", format!("{name}. {takes}."))
+                let line = match HATS.contains(&achievement) {
+                    true => {
+                        let hat = Wear::Hat(achievement).name();
+                        format!("{name}. {takes}. You can wear this now: {hat}.")
+                    }
+                    false => format!("{name}. {takes}."),
+                };
+                ("ACHIEVED", line)
             }
         };
         say.write(Say {
@@ -579,7 +680,7 @@ fn news_of(run: &Run, feats: &Feats, trophies: &Trophies) -> Vec<News> {
 
 /// Tells the others what the player here wears.
 pub fn show_off(trophies: Res<Trophies>, mut party: ResMut<Party>) {
-    let mine = Wear::pack(trophies.worn);
+    let mine = trophies.worn.pack();
     if party.has_to_tell(mine) {
         party.tell_what_i_wear(mine);
     }
@@ -637,13 +738,16 @@ mod tests {
     fn trophies_are_still_there_the_next_time() {
         let kept = Kept::new("next-time");
         let mut first = kept.open();
-        assert!(first.fallen_bosses().is_empty() && first.worn().is_none());
-        assert!(!first.wear(Some(Wear(BossKind::Vault))), "not earned yet");
+        assert!(first.fallen_bosses().is_empty() && first.worn() == Outfit::default());
+        assert!(
+            !first.wear(Some(Wear::Cape(BossKind::Vault))),
+            "not earned yet"
+        );
         first.bosses.push(BossKind::Vault);
         first.done.push(Achievement::Quiet);
         // The game is open a second time, and that one has beaten another one.
         let mut second = kept.open();
-        assert!(first.wear(Some(Wear(BossKind::Vault))));
+        assert!(first.wear(Some(Wear::Cape(BossKind::Vault))));
         second.bosses.push(BossKind::Foundry);
         second.save();
         let last = kept.open();
@@ -663,15 +767,15 @@ mod tests {
         std::fs::write(&kept.0, good).unwrap();
         let mut trophies = kept.open();
         assert_eq!(trophies.fallen_bosses(), [BossKind::Vault]);
-        assert!(trophies.has(Achievement::Quiet) && trophies.worn().is_none());
+        assert!(trophies.has(Achievement::Quiet) && trophies.worn() == Outfit::default());
         // What a newer version has written is still there after this one has.
-        trophies.wear(Some(Wear(BossKind::Vault)));
+        trophies.wear(Some(Wear::Cape(BossKind::Vault)));
         let text = std::fs::read_to_string(&kept.0).unwrap();
         assert!(
             text.contains("boss moon") && text.contains("hat 7"),
             "{text}"
         );
-        assert_eq!(kept.open().worn(), Some(Wear(BossKind::Vault)));
+        assert_eq!(kept.open().worn().cape, Some(Wear::Cape(BossKind::Vault)));
 
         // Half of it is no text. It is put aside, and the rest counts.
         std::fs::write(&kept.0, b"boss foundry\n\xff\xfe\x00\nboss sawmill").unwrap();
@@ -683,13 +787,13 @@ mod tests {
 
         // Nobody can earn a coat with a pen.
         std::fs::write(&kept.0, "wears vault").unwrap();
-        assert_eq!(kept.open().worn(), None);
+        assert_eq!(kept.open().worn(), Outfit::default());
 
         // A folder can neither be read nor written like a file.
         let folder = kept.0.parent().map(Into::into);
         let mut trophies = Trophies::open(folder);
         trophies.bosses.push(BossKind::Vault);
-        assert!(trophies.wear(Some(Wear(BossKind::Vault))));
+        assert!(trophies.wear(Some(Wear::Cape(BossKind::Vault))));
     }
 
     #[test]
@@ -728,13 +832,36 @@ mod tests {
 
     #[test]
     fn what_somebody_wears_comes_over_the_line_as_it_was() {
-        for wear in BossKind::ALL
-            .map(|boss| Some(Wear(boss)))
-            .into_iter()
-            .chain([None])
-        {
-            assert_eq!(Wear::unpack(Wear::pack(wear)), wear);
+        let capes = BossKind::ALL.map(|boss| Some(Wear::Cape(boss)));
+        for cape in capes.into_iter().chain([None]) {
+            for hat in HATS.map(|it| Some(Wear::Hat(it))).into_iter().chain([None]) {
+                let outfit = Outfit { cape, hat };
+                assert_eq!(Outfit::unpack(outfit.pack()), outfit);
+            }
         }
-        assert_eq!(Wear::unpack(200), None);
+        // Up to here it was one number for each cape.
+        let vault = Outfit::default().with(Wear::Cape(BossKind::Vault));
+        assert_eq!(Outfit::unpack(8), vault);
+        assert_eq!(Outfit::unpack(200), Outfit::default());
+    }
+
+    #[test]
+    fn a_cape_and_something_for_the_head_go_together_and_are_kept() {
+        let kept = Kept::new("both");
+        let mut trophies = kept.open();
+        trophies.bosses.push(BossKind::Vault);
+        let (cape, antlers) = (Wear::Cape(BossKind::Vault), Wear::Hat(Achievement::Bar));
+        assert!(trophies.wear(Some(cape)) && !trophies.wear(Some(antlers)));
+        trophies.done.push(Achievement::Bar);
+        assert!(trophies.wear(Some(antlers)));
+        assert_eq!(
+            kept.open().worn(),
+            Outfit::default().with(cape).with(antlers)
+        );
+        // The same row once more takes it off.
+        trophies.wear(Some(cape));
+        assert_eq!(kept.open().worn(), Outfit::default().with(antlers));
+        trophies.wear(None);
+        assert_eq!(kept.open().worn(), Outfit::default());
     }
 }

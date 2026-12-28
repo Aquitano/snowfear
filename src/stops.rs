@@ -1126,7 +1126,7 @@ pub struct Hides(pub Rect);
 
 /// A boss at the end of an optional branch. The map supplies the counterplay, while the existing
 /// stranger breeds supply the attack and art.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum BossKind {
     Foundry,
     Sawmill,

@@ -23,7 +23,7 @@ use crate::{
     run::{Run, SEATS, Screen},
     steps::PER_SECOND,
     strangers::Stranger,
-    trophies::Wear,
+    trophies::Outfit,
     wardrobe::{Skin, Wardrobe},
 };
 
@@ -311,9 +311,9 @@ impl Party {
         };
     }
 
-    /// What whoever sits there wears, if it is not what they came in.
-    pub fn wear(&self, who: usize) -> Option<Wear> {
-        Wear::unpack(self.wears[who])
+    /// What whoever sits there wears over what they came in.
+    pub fn wear(&self, who: usize) -> Outfit {
+        Outfit::unpack(self.wears[who])
     }
 
     /// What this computer has to tell the others. A guest speaks for itself, and the host for all.

@@ -3,6 +3,8 @@
 //!
 //! Each part is made around the joint at which it hangs, looks along x, and has its right side at +y.
 
+pub mod hats;
+
 mod institute;
 
 mod works;
@@ -41,11 +43,19 @@ const TEAL: Ramp = [0x1a1f22, 0x23292d, 0x2b3439, 0x35434a, 0x465a62];
 const CANVAS: Ramp = [0x27241f, 0x35312c, 0x443e35, 0x544c3f, 0x6c5f4d];
 const RAGS: Ramp = [0x1c1b1e, 0x272528, 0x322f32, 0x3e3a3c, 0x4e4a4d];
 const TATTERS: Ramp = [0x2a2322, 0x372e2c, 0x443733, 0x54443a, 0x68564a];
+const OILSKIN: Ramp = [0x3f3012, 0x6b521a, 0x95752a, 0xb8943a, 0xd3b35a];
+const GINGER: Ramp = [0x3a1c10, 0x5e2d17, 0x733820, 0x84411f, 0xa65b2e];
+const DIVING: Ramp = [0x2b2a22, 0x3f3d30, 0x575341, 0x6e6952, 0x878067];
+const BRAZEN: Ramp = [0x38200f, 0x633719, 0x8f5426, 0xb5773a, 0xd6a05f];
+const SLATE: Ramp = [0x1e2630, 0x2b3643, 0x3a4858, 0x4b5c6d, 0x5f7183];
+const LINEN: Ramp = [0x55565a, 0x77787a, 0x989894, 0xb4b3ab, 0xcbc9be];
+const BURGUNDY: Ramp = [0x241015, 0x3b1820, 0x55232b, 0x6d3037, 0x844448];
 const BRASS: Ramp = [0x4b3c2f, 0x6b573f, 0x8d7552, 0xa88b5f, 0xc4a777];
 const DEAD: Ramp = [0x262a33, 0x444a55, 0x646c76, 0x868e92, 0xb3b8b1];
 const BONE: Ramp = [0x8d9597, 0xb3b8b1, 0xd3d3c5, 0xe0e0d4, 0xeceadf];
 const WRAP: Ramp = [0x3c3432, 0x4f4540, 0x65584f, 0x78695e, 0x8f7f72];
 const BANDAGE: Ramp = [0x3c3330, 0x4a403b, 0x594d46, 0x655950, 0x7a6c60];
+const STEEL: Ramp = [0x252b30, 0x3a444c, 0x5c676e, 0x737f85, 0x8c979c];
 const IRON: Ramp = [0x15191d, 0x252b30, 0x3a4248, 0x566067, 0x7d888c];
 const SCALE: Ramp = [0x2c1a14, 0x4d2c1e, 0x74432a, 0x8a5530, 0xa56c40];
 const LEATHER: Ramp = [0x1e1210, 0x341c15, 0x4d2c1e, 0x643823, 0x7e4a2c];
@@ -156,6 +166,8 @@ fn ink(letter: char) -> Option<Material> {
         'u' => plain([0x4e453a; 5]),
         'v' => plain([DARK[4]; 5]),
         'z' => plain([NAVY[4]; 5]),
+        // The cross of a nurse.
+        'r' => plain([0xb92c31; 5]).grimy(0.0),
         _ => return None,
     })
 }
@@ -963,6 +975,283 @@ fn drifter() -> (Model, Model, Sleeve) {
     )
 }
 
+const STORM_FLAP: &str = "\
+k...k
+k.k.k
+k...k
+k...k
+k.k.k
+k...k
+k...k
+k.k.k
+k...k
+k...k
+k.k.k
+k...k
+k...k
+k.k.k
+k...k
+k...k";
+
+fn fisher() -> (Model, Model, Sleeve) {
+    let cloth = stiff(OILSKIN);
+    let coat = coat(1.02, -6.4, cloth)
+        .drawn(AHEAD, (0.6, 11.6), STORM_FLAP, ink)
+        .turned(
+            [-0.4, 0.0, 0.0],
+            &[[6.2, 6.6, 12.6], [6.0, 6.4, 14.8], [4.8, 5.0, 16.6]],
+            cloth,
+        );
+    let head = beard(head(PINK), GINGER, 5.0)
+        .turned(
+            [-0.2, 0.0, 0.0],
+            &[
+                [6.0, 5.9, 6.2],
+                [5.8, 5.6, 8.6],
+                [3.9, 3.8, 11.2],
+                [1.4, 1.4, 12.4],
+            ],
+            cloth,
+        )
+        // The brim falls far down the neck, and one looks out below it in front.
+        .turned(
+            [-2.4, 0.0, 0.0],
+            &[[9.4, 8.2, 4.4], [9.0, 7.9, 5.2], [7.6, 6.4, 7.4]],
+            cloth,
+        )
+        .patched([5.0, 0.0, 3.0], [2.6, 3.4, 2.0], plain(PINK).grimy(0.0))
+        .drawn(AHEAD, (0.0, 5.0), BROWS_AND_EYES, ink);
+    let sleeve = Sleeve {
+        cloth,
+        thick: 4.1,
+        glove: plain(DARK),
+    };
+    (coat, head, sleeve)
+}
+
+const LEAD: &str = "\
+nnn.nnn.nnn
+nmm.nmm.nmm
+nmm.nmm.nmm
+kkk.kkk.kkk";
+
+fn diver() -> (Model, Model, Sleeve) {
+    let suit = textured(DIVING, Texture::Creased).grimy(0.4);
+    let metal = plain(BRAZEN).grimy(0.2);
+    let glass = plain([0x242c3b, 0x2c3448, 0x333c52, 0x46526e, 0x6a7ea6]).grimy(0.0);
+    let coat = belted(coat(1.06, -1.6, suit), 1.06, 1.6, plain(APRON))
+        .drawn(LEFT, (0.0, 4.0), LEAD, ink)
+        .drawn(RIGHT, (0.0, 4.0), LEAD, ink)
+        // The collar to which the helmet is screwed.
+        .turned(
+            [0.0; 3],
+            &[
+                [7.4, 9.0, 10.6],
+                [7.2, 8.4, 12.8],
+                [6.2, 6.6, 15.0],
+                [6.0, 6.2, 16.6],
+            ],
+            plain(STEEL).grimy(0.2),
+        )
+        // What he breathes, and the hose for it.
+        .capsule([-9.4, 0.0, 2.6], [-9.4, 0.0, 10.6], 3.7, plain(TEAL))
+        .drawn(
+            BEHIND,
+            (0.0, 9.6),
+            "kkkkkkkk\n........\n........\n........\nkkkkkkkk",
+            ink,
+        )
+        .bent(
+            &[[-9.4, 0.0, 14.0], [-10.4, 0.0, 17.0], [-6.8, 0.0, 19.4]],
+            1.1,
+            textured(APRON, Texture::Folds(1.6)),
+        );
+    let window = |head: Model, way: [f32; 3], wide: f32| {
+        let along = usize::from(way[1] != 0.0);
+        let at = |far: f32| [way[0] * far, way[1] * far, 3.0];
+        // Something that lies along an axis grows from its lower end.
+        let from = |far: f32, long: f32| match way[0] + way[1] > 0.0 {
+            true => at(far),
+            false => at(far + long),
+        };
+        head.cylinder(from(6.2, 1.5), along, wide, 1.5, metal)
+            .cylinder(from(7.3, 0.7), along, wide - 0.9, 0.7, glass)
+    };
+    let ball = Model::body().turned(
+        [0.0, 0.0, 3.0],
+        &[
+            [4.4, 4.4, -6.0],
+            [6.6, 6.5, -3.8],
+            [7.4, 7.3, 0.0],
+            [6.5, 6.4, 4.2],
+            [4.2, 4.1, 7.0],
+            [1.4, 1.4, 8.3],
+        ],
+        metal,
+    );
+    let head = [(AHEAD, 3.5), (LEFT, 2.7), (RIGHT, 2.7)]
+        .into_iter()
+        .fold(ball, |head, (way, wide)| window(head, way, wide));
+    let sleeve = Sleeve {
+        cloth: suit,
+        thick: 4.3,
+        glove: plain(APRON),
+    };
+    (coat, head, sleeve)
+}
+
+const RED_CROSS: &str = "\
+.r.
+rrr
+.r.";
+const BOW: &str = "\
+LL...LL
+LLLkLLL
+.LkLkL.
+..L.L..
+.LL.LL.
+.L...L.";
+
+fn nurse() -> (Model, Model, Sleeve) {
+    let cloth = textured(SLATE, Texture::Folds(3.2)).grimy(0.3);
+    let linen = plain(LINEN).grimy(0.2);
+    let bow = |letter: char| match letter {
+        'L' => Some(plain(LINEN).grimy(0.0)),
+        _ => ink(letter),
+    };
+    let dress = Model::body()
+        .turned(
+            [0.0; 3],
+            &[
+                [9.4, 9.8, -11.0],
+                [7.8, 8.3, -5.0],
+                [5.5, 6.3, 1.6],
+                [5.9, 6.7, 6.0],
+                [5.6, 6.4, 10.4],
+                [4.5, 5.2, 13.8],
+                [2.4, 3.0, 16.2],
+            ],
+            cloth,
+        )
+        .carved(
+            [2.0, -5.4, -9.6],
+            [10.2, 5.4, 11.0],
+            &[
+                cut([1.0, 0.0, 0.42], [6.6, 0.0, 1.6]),
+                cut([1.0, 0.0, 0.0], [9.6, 0.0, 0.0]),
+                cut([0.0, 1.0, 0.24], [0.0, 3.6, 2.0]),
+                cut([0.0, -1.0, 0.24], [0.0, -3.6, 2.0]),
+            ],
+            linen,
+        )
+        .drawn(AHEAD, (0.0, 9.4), RED_CROSS, ink)
+        .turned([0.0; 3], &[[5.9, 6.7, 1.4], [5.9, 6.7, 3.0]], linen)
+        .drawn(BEHIND, (0.0, 4.0), BOW, bow)
+        .turned(
+            [0.2, 0.0, 0.0],
+            &[[5.6, 6.6, 12.0], [5.0, 5.6, 14.4], [3.6, 3.8, 16.4]],
+            linen,
+        );
+    let head = head(PALE)
+        // White cloth over the hair, which falls on the back.
+        .turned(
+            [-0.6, 0.0, 0.0],
+            &[
+                [4.4, 4.6, -1.0],
+                [5.0, 5.0, 3.0],
+                [5.2, 5.1, 6.6],
+                [4.2, 4.0, 9.2],
+                [1.6, 1.5, 10.8],
+            ],
+            linen,
+        )
+        .carved(
+            [-6.6, -4.6, -8.0],
+            [-3.4, 4.6, 5.0],
+            &[cut([-1.0, 0.0, 0.3], [-6.4, 0.0, 0.0])],
+            linen,
+        )
+        .patched([4.6, 0.0, 2.2], [2.4, 3.4, 3.4], plain(PALE).grimy(0.0))
+        .drawn(
+            AHEAD,
+            (0.0, 5.0),
+            ".gggg.\n......\n.k..k.\n......\n......\n..gg..",
+            ink,
+        )
+        .drawn(AHEAD, (0.0, 9.2), RED_CROSS, ink);
+    let sleeve = Sleeve {
+        cloth,
+        thick: 3.4,
+        glove: linen,
+    };
+    (dress, head, sleeve)
+}
+
+const BADGE: &str = "GG\nGG";
+
+fn conductor() -> (Model, Model, Sleeve) {
+    let cloth = stiff(BURGUNDY);
+    let coat = belted(coat(1.0, -5.0, cloth), 1.0, 2.6, plain(INK))
+        .drawn(AHEAD, (0.0, 12.0), BUTTONED_TWICE, ink)
+        .drawn(BEHIND, (0.0, 11.0), SLUNG_LEFT, ink)
+        .turned(
+            [0.0; 3],
+            &[[7.9, 9.3, -5.2], [7.8, 9.2, -4.2]],
+            plain(BRASS).grimy(0.2),
+        )
+        .turned(
+            [-0.2, 0.0, 0.0],
+            &[[5.6, 6.0, 12.8], [5.2, 5.6, 14.8], [4.4, 4.6, 16.4]],
+            cloth,
+        );
+    let whiskers = textured(LINEN, Texture::Shaggy).grimy(0.0);
+    let head = head(SKIN)
+        .turned(
+            [-1.0, 0.0, 0.0],
+            &[[4.0, 4.5, 0.4], [4.2, 4.6, 5.6]],
+            whiskers,
+        )
+        .patched([4.2, 0.0, 2.8], [2.6, 3.6, 3.2], plain(SKIN).grimy(0.0))
+        .drawn(AHEAD, (0.0, 5.0), BROWS_AND_EYES, ink)
+        .bent(
+            &[[3.8, -3.6, -0.2], [4.9, 0.0, 1.2], [3.8, 3.6, -0.2]],
+            1.0,
+            whiskers,
+        )
+        .turned(
+            [-0.1, 0.0, 0.0],
+            &[
+                [5.4, 5.3, 6.0],
+                [5.6, 5.5, 8.0],
+                [6.8, 6.6, 10.6],
+                [6.2, 6.0, 11.6],
+            ],
+            cloth,
+        )
+        .turned(
+            [-0.1, 0.0, 0.0],
+            &[[5.7, 5.6, 6.0], [5.8, 5.7, 7.6]],
+            plain(INK),
+        )
+        .cuboid([3.6, -3.8, 5.6], [8.2, 3.8, 6.4], plain(INK))
+        .drawn(AHEAD, (0.0, 10.0), BADGE, ink);
+    let sleeve = Sleeve {
+        cloth,
+        thick: 3.9,
+        glove: plain(DARK),
+    };
+    (bag(coat, -0.4, BAG), head, sleeve)
+}
+
+const BUTTONED_TWICE: &str = "\
+G...k...G
+....k....
+....k....
+G...k...G
+....k....
+....k....
+G...k...G";
+
 /// What somebody wears around the trunk, on the head and on the arms.
 fn clothes(skin: Skin) -> (Model, Model, Sleeve) {
     match skin {
@@ -975,6 +1264,10 @@ fn clothes(skin: Skin) -> (Model, Model, Sleeve) {
         Skin::Miner => miner(),
         Skin::Hiker => hiker(),
         Skin::Drifter => drifter(),
+        Skin::Fisher => fisher(),
+        Skin::Diver => diver(),
+        Skin::Nurse => nurse(),
+        Skin::Conductor => conductor(),
     }
 }
 
@@ -991,13 +1284,18 @@ fn person(skin: Skin, guise: Option<Guise>) -> Limbs {
         |arm: Model, color: Ramp| arm.patched([0.0, 0.0, -2.6], [9.0, 9.0, 2.4], plain(color));
     let right = match skin {
         Skin::Lineman => badge(sleeve.upper(), BAND),
+        Skin::Nurse => badge(sleeve.upper(), LINEN),
         Skin::Hunter | Skin::Drifter => {
             (sleeve.upper()).patched([1.0, 4.0, -2.0], [2.4, 2.6, 2.6], plain(FUR))
         }
         _ => sleeve.upper(),
     };
     let [ahead, aside, up] = PERSON.shoulder;
-    let narrow = if skin == Skin::Student { 1.0 } else { 0.0 };
+    let narrow = match skin {
+        Skin::Student | Skin::Nurse => 1.0,
+        _ => 0.0,
+    };
+    let trousers = if skin == Skin::Diver { DIVING } else { DARK };
     let looks = |model: Model| match guise {
         None => model,
         Some(guise) => model.recoloured(|ramp| ghostly(ramp, guise)),
@@ -1015,7 +1313,7 @@ fn person(skin: Skin, guise: Option<Guise>) -> Limbs {
         head,
         upper_arms: [sleeve.upper(), right].map(looks),
         forearms: [sleeve.lower(-1.0), sleeve.lower(1.0)].map(looks),
-        legs: [(); 2].map(|_| looks(leg(stiff(DARK)))),
+        legs: [(); 2].map(|_| looks(leg(stiff(trousers)))),
     }
 }
 

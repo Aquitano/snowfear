@@ -303,7 +303,7 @@ pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
     match aboard {
         true if run.fire.awake == 0.0 => Some(Action::Stove),
         true if run.me.is_wounded => Some(Action::Stove),
-        true if run.is_too_late_to_choose() => Some(Action::Lever),
+        true if run.is_too_late_to_choose() && !run.is_shut_in() => Some(Action::Lever),
         true if run.is_draughty => Some(Action::Window),
         true if run.drill == Drill::IceAhead && !run.is_burning() => Some(Action::Stove),
         true if run.drill == Drill::IceAhead && run.fire.notch != Notch::Full => {
@@ -322,7 +322,8 @@ pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
         false if Handle::Steam(Track::Spur).available(run) => {
             Some(Action::Pit(Handle::Steam(Track::Spur)))
         }
-        _ => None,
+        false => run.hinted(),
+        true => None,
     }
 }
 

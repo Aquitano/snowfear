@@ -584,3 +584,227 @@ def torn_cape(w, ramp):
          [(9.0, 0.4, 53), (8.0, 4.5, 55), (5.0, 7.5, 58), (0.0, 8.8, 61), (-5.0, 7.0, 62), (-7.5, 0, 63)],
          [(14.2, 0.5, 45), (13.2, 8.5, 47), (9.5, 15.5, 49), (0.0, 19.0, 50.5), (-10.0, 13.0, 47), (-14.6, 0, 43)],
          cloth, thick=1.6, nearer=3.0, ragged=0.30, reach=1.15)
+
+
+# ---- the four who came later ------------------------------------------------------------------------------
+
+def features(w, ramp, size=1.0, lift=2.0, hair=None):
+    """A head with a face of its own on it, so that it is right from every side. What counts most is then set
+    by hand."""
+    surface, uv = body.ball([0.6, 0, lift], [9.3 * size, 8.7 * size, 10.4 * size], 0.86)
+    seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *uv)
+    value = 0.54 + 0.80 * (seen.light - 0.60) + 0.04 * noise(seen.u * 5, seen.v * 5, 4)
+    colours = tones(ramp, np.clip(value, 0.12, 0.99))
+    a, up = seen.u, 10.4 * size * np.sin(seen.v) + lift
+    aside = np.abs(a) * 9.0
+    colours[(np.abs(aside - 4.0) < 1.3) & (np.abs(up - 0.4) < 1.2)] = BLACK
+    colours[(np.abs(aside - 4.0) < 2.2) & (np.abs(up - 3.0) < 0.9)] = tones(ramp, 0.0 * value)[(np.abs(aside - 4.0) < 2.2) & (np.abs(up - 3.0) < 0.9)]
+    if hair:
+        there = (np.abs(a) > 1.15) | (up > 7.5)
+        colours[there] = tones(hair, np.clip(0.45 + 0.6 * (seen.light - 0.5), 0, 0.99))[there]
+    w.figure.add(seen, colours, body.HEAD)
+    if not w.lying:
+        nose, uv = body.ball([9.8 * size, 0, lift - 3.4], [1.9, 1.7, 2.2])
+        seen = see(w.view, lambda a, b: w.head.at(nose(a, b)), *uv)
+        w.figure.add(seen, tones(ramp, np.clip(0.75 + 0.5 * (seen.light - 0.5), 0, 0.99)), body.HEAD, nearer=0.6)
+
+
+def whiskers(w, ramp):
+    """A broad moustache."""
+    for side in (1, -1):
+        line = np.array([[9.8, 0, -4.6], [9.6, side * 3.6, -5.6], [7.6, side * 6.8, -7.4]]) @ w.head.axes
+        path, length = body.tube(line, lambda u: np.interp(u, [0, 4, 9], [2.3, 2.3, 1.0]))
+
+        def surface(u, v):
+            center, around = path(u, v)
+            return w.head.center, center + around
+
+        seen = see(w.view, surface, *grid(-1, length + 0.8, -np.pi, np.pi, 80, 60), both_sides=True)
+        w.figure.add(seen, tones(ramp, np.clip(0.62 + 0.7 * (seen.light - 0.5), 0, 0.99)), body.HEAD, nearer=1.6)
+
+
+def souwester(w, ramp):
+    """A hat of oiled cloth. Its brim is short in front and falls far down the neck behind."""
+    def dome(a, b):
+        gore = np.abs(((a + 0.4) / (np.pi / 3)) % 1 - 0.5) * 2
+        r = 12.4 * (1 - 0.03 * gore**6)
+        return w.head.at(np.stack([-0.4 + r * np.cos(b) ** 0.8 * np.cos(a), r * 0.97 * np.cos(b) ** 0.8 * np.sin(a), 7.0 + 10.6 * np.sin(b)], -1))
+
+    seen = see(w.view, dome, *grid(-np.pi, np.pi, 0, np.pi / 2, 420, 170))
+    gores = np.floor((seen.u + 0.4) / (np.pi / 3)).astype(int)
+    colours = tones(ramp, np.clip(0.52 + 0.75 * (seen.light - 0.60) + 0.04 * noise(seen.u * 5, seen.v * 5, 501), 0.1, 0.99))
+    colours[seams(seen, gores) & (seen.v < 1.35)] = RAMP[ramp][0]
+    w.figure.add(seen, colours, body.FOLD_PART)
+
+    def brim(a, s):
+        behind = np.clip(0.5 - 0.62 * np.cos(a), 0, 1)
+        r = 12.0 + s * (2.6 + 7.6 * behind)
+        return w.head.at(np.stack([-0.4 + r * np.cos(a), r * 0.95 * np.sin(a), 7.6 - s * (8.0 * behind**1.3 - 2.6 * np.clip(np.cos(a), 0, 1))], -1))
+
+    seen = see(w.view, brim, *grid(-np.pi, np.pi, 0, 1, 460, 90), both_sides=True)
+    colours = tones(ramp, np.clip(0.60 + 0.55 * (seen.light - 0.5) + 0.10 * (seen.v > 0.8), 0.1, 0.99))
+    colours[seen.v < 0.10] = INK
+    colours[np.abs(seen.v - 0.76) < 0.05] = RAMP[ramp][1]
+    w.figure.add(seen, colours, body.FOLD_PART, nearer=1.4)
+
+
+GLASSES = np.array([[1.0, 0, -0.04], [0, 1.0, 0.10], [0, -1.0, 0.10], [0.62, 0, 1.0]])
+
+
+def diving_helmet(w, ramp):
+    """A ball of copper with a round window in front, one at each side and one above."""
+    surface, uv = body.ball([0.6, 0, 3.0], [15.0, 14.8, 14.6])
+    seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *body.ball([0, 0, 0], [1, 1, 1])[1])
+    way = np.stack([np.cos(seen.v) * np.cos(seen.u), np.cos(seen.v) * np.sin(seen.u), np.sin(seen.v)], -1)
+    value = 0.50 + 0.95 * (seen.light - 0.60) + 0.05 * noise(seen.u * 5, seen.v * 6, 511)
+    colours = tones(ramp, np.clip(value, 0.04, 0.99))
+    # The seam where the two halves have been soldered.
+    colours[(np.abs(seen.u) > 1.9) & (np.abs(np.abs(seen.u) - 2.3) < 0.05)] = RAMP[ramp][0]
+    for number, glass in enumerate(GLASSES):
+        far = np.arccos(np.clip(way @ unit(glass), -1, 1))
+        wide = (0.58, 0.40, 0.40, 0.24)[number]
+        frame = (far < wide + 0.19) & (far >= wide)
+        colours[frame] = tones(ramp, np.clip(value + 0.30, 0.55, 0.99))[frame]
+        colours[(far >= wide + 0.19) & (far < wide + 0.26)] = RAMP[ramp][0]
+        pane = far < wide
+        colours[pane] = RAMP["rim"][0]
+        # The light lies in the upper left of each.
+        side = unit(np.cross([0, 0, 1.0], unit(glass)))
+        across, up = way @ side, way @ np.cross(unit(glass), side)
+        glint = pane & (np.hypot(across - 0.34 * wide, up - 0.38 * wide) < 0.42 * wide)
+        colours[glint] = RAMP["rim"][3]
+    w.figure.add(seen, colours, body.FOLD_PART)
+
+    def ring(a, up):
+        return w.chest.at(np.stack([1.0 + 13.4 * np.cos(a), 13.8 * np.sin(a), up + 0 * a], -1))
+
+    seen = see(w.view, ring, *grid(-np.pi, np.pi, 51.5, 56.0, 420, 60), both_sides=True)
+    bolts = np.abs(((seen.u / (2 * np.pi) * 12) % 1) - 0.5) < 0.16
+    colours = tones(ramp, np.clip(0.42 + 0.5 * (seen.light - 0.5) + 0.35 * bolts, 0, 0.99))
+    w.figure.add(seen, colours, COLLAR, nearer=2.0)
+
+
+def breastplate(w, cut, ramp, bolts):
+    """The collar of metal that lies on the shoulders of the suit, with the bolts that hold the helmet."""
+    def metal(seen, angle, up):
+        colours = tones(ramp, np.clip(0.50 + 0.7 * (seen.light - 0.52) + 0.04 * noise(angle * 6, up / 3, 521), 0.02, 0.99))
+        low = 45.0
+        seen.mask &= up > low
+        colours[(up < low + 2.0)] = RAMP[ramp][0]
+        bolt = (np.abs(((angle / (2 * np.pi) * 10) % 1) - 0.5) < 0.17) & (np.abs(up - low - 5.0) < 1.8)
+        colours[bolt] = RAMP[bolts][4]
+        return colours
+
+    garment(w, cut, metal, COLLAR, ups=(42, 58), out=2.4, nearer=3.0)
+
+
+def bottle(w, ramp, cap, middle=-19.5, low=29.0, high=54.0, radius=8.0):
+    """The air he takes along, upright on the back and strapped down, with a hose to the helmet."""
+    def shell(a, up):
+        end = np.clip(np.minimum(up - low, high - up) / 5.0, 0, 1)
+        r = radius * np.sqrt(np.clip(1 - (1 - end) ** 2, 0.02, 1))
+        return w.back.at(np.stack([middle + r * np.cos(a), r * np.sin(a), up], -1))
+
+    seen = see(w.view, shell, *grid(-np.pi, np.pi, low, high, 300, 150))
+    colours = tones(ramp, np.clip(0.52 + 0.8 * (seen.light - 0.55), 0.03, 0.99))
+    for up in (35.0, 46.0):
+        colours[np.abs(seen.v - up) < 1.5] = INK
+    w.figure.add(seen, colours, PACK)
+    path, length = body.tube([[middle, 0, high - 1], [middle - 3, 0, high + 6], [-13, 0, 66]], lambda u: 2.1 + 0 * u)
+
+    def hose(u, v):
+        center, around = path(u, v)
+        return w.back.at(center + around)
+
+    seen = see(w.view, hose, *grid(0, length, -np.pi, np.pi, 90, 50), both_sides=True)
+    colours = tones(cap, np.clip(0.55 + 0.7 * (seen.light - 0.5), 0, 0.99))
+    colours[(seen.u / 2.8) % 1 < 0.3] = INK
+    w.figure.add(seen, colours, MAT, nearer=1.0)
+
+
+def kerchief(w, ramp, cross):
+    """White cloth over the hair that falls on the shoulders, with a cross on the brow."""
+    radii, middle = np.array([11.2, 10.8, 11.8]), np.array([-0.6, 0, 3.6])
+    surface, uv = body.ball(middle, radii)
+    seen = see(w.view, lambda a, b: w.head.at(surface(a, b)), *uv)
+    edge = np.interp(np.abs(seen.u), [0, 0.7, 1.15, 1.45, np.pi], [0.42, 0.34, -0.05, -0.9, -1.2])
+    seen.mask &= seen.v > edge
+    value = 0.56 + 0.7 * (seen.light - 0.56) + 0.10 * np.cos(seen.u * 5) * (seen.v < 0.4)
+    colours = tones(ramp, np.clip(value, 0.05, 0.99))
+    colours[(seen.v < edge + 0.16)] = tones(ramp, np.clip(value + 0.2, 0.3, 0.99))[(seen.v < edge + 0.16)]
+    x, up = seen.u * 10.5, (seen.v - 0.74) * 11
+    colours[((np.abs(x) < 1.3) & (np.abs(up) < 3.4) | (np.abs(x) < 3.4) & (np.abs(up) < 1.3))] = RAMP[cross][2]
+    w.figure.add(seen, colours, body.FOLD_PART, nearer=0.8)
+
+    def veil(angle, s):
+        # Gathered in the neck, and spread out on the back.
+        a = np.pi + angle
+        r = np.interp(s, [0, 0.25, 1], [10.6, 11.2, 16.0])
+        f = np.interp(s, [0, 0.25, 1], [9.8, 11.5, 15.4])
+        return w.chest.at(np.stack([0.4 + f * np.cos(a), -r * np.sin(a), np.interp(s, [0, 0.25, 1], [70, 61, 41 + 0.0]) + 5 * np.abs(angle) ** 2 * s * 0.6], -1))
+
+    seen = see(w.view, veil, *grid(-1.45, 1.45, 0, 1, 320, 150), both_sides=True)
+    folds = 0.16 * np.cos(seen.u * 7)
+    colours = tones(ramp, np.clip(0.54 + 0.6 * (seen.light - 0.52) + folds * seen.v, 0.05, 0.99))
+    colours[seen.v > 0.94] = RAMP[ramp][0]
+    w.figure.add(seen, colours, COLLAR, nearer=2.0)
+
+
+def white_apron(w, cut, ramp, cross):
+    """Starched, with a bib and a cross on it, tied behind."""
+    def cloth(seen, angle, up):
+        half = np.interp(up, [cut.hem, 30, 33, 46], [1.05, 0.80, 0.60, 0.50])
+        over = np.abs(angle) - half
+        seen.mask &= (over < 0) & (up > cut.hem + 4)
+        value = 0.60 + 0.55 * (seen.light - 0.5) + 0.12 * np.cos(angle * 9) * (up < 31)
+        colours = tones(ramp, np.clip(value, 0.05, 0.99))
+        colours[over > -0.07] = RAMP[ramp][0]
+        x, y = angle * 13.5, up - 41
+        colours[((np.abs(x) < 1.3) & (np.abs(y) < 3.5) | (np.abs(x) < 3.5) & (np.abs(y) < 1.3))] = RAMP[cross][2]
+        return colours
+
+    garment(w, cut, cloth, APRON, (-1.15, 1.15), (cut.hem, 47), 1.2, 0.8)
+    belt(w, cut, 31.5, 3.6, ramp)
+    # The bow behind.
+    if faces_viewer(w, [-1, 0, 0], 0.3) and not w.lying:
+        light, shade = RAMP[ramp][4], RAMP[ramp][1]
+        bow = np.array([[-1, light, light, -1, -1, -1, -1, light, light, -1], [light, light, shade, light, INK, INK, light, shade, light, light],
+                        [light, shade, light, light, INK, INK, light, light, shade, light], [-1, light, light, INK, light, light, INK, light, light, -1],
+                        [-1, -1, INK, light, light, light, light, INK, -1, -1], [-1, -1, light, light, INK, INK, light, light, -1, -1],
+                        [-1, light, light, INK, -1, -1, INK, light, light, -1], [-1, light, light, INK, -1, -1, INK, light, light, -1]])
+        stamp_on(w, cut.at(np.float64(np.pi), np.float64(29.0), 2.0), [-1, 0, 0], bow, 0.3, 8.0)
+
+
+def peaked_cap(w, ramp, trim):
+    """The stiff cap of a railway, with a braid and a badge over the peak."""
+    def wall(a, up):
+        r = np.interp(up, [6.0, 9.6, 14.2, 15.0], [11.2, 11.6, 13.8, 13.0])
+        return w.head.at(np.stack([-0.4 + r * np.cos(a), r * 0.97 * np.sin(a), up + 1.0 * np.cos(a) * (up > 9)], -1))
+
+    seen = see(w.view, wall, *grid(-np.pi, np.pi, 6.0, 15.0, 420, 130), both_sides=True)
+    value = 0.52 + 0.7 * (seen.light - 0.52)
+    colours = tones(ramp, np.clip(value, 0.05, 0.99))
+    band = seen.v < 10.2
+    colours[band] = tones("dark", np.clip(value, 0, 0.8))[band]
+    braid = np.abs(seen.v - 9.6) < 1.1
+    colours[braid] = tones(trim, np.clip(value + 0.2, 0.2, 0.99))[braid]
+    badge = (np.abs(seen.u) * 11 < 2.6) & (np.abs(seen.v - 12.2) < 2.0)
+    colours[badge] = RAMP["crown"][2]
+    w.figure.add(seen, colours, body.FOLD_PART)
+
+    def lid(r, a):
+        return w.head.at(np.stack([-0.4 + r * np.cos(a), r * 0.97 * np.sin(a), 15.2 + 1.0 * np.cos(a) - 0.6 * (r / 13) ** 4], -1))
+
+    seen = see(w.view, lid, *grid(0, 13.4, -np.pi, np.pi, 120, 300), both_sides=True)
+    colours = tones(ramp, np.clip(0.70 + 0.5 * (seen.light - 0.6) + 0.04 * noise(seen.u / 4, seen.v * 3, 531), 0.1, 0.99))
+    colours[seen.u > 12.0] = RAMP[ramp][1]
+    w.figure.add(seen, colours, body.FOLD_PART, nearer=0.4)
+
+    def peak(a, s):
+        r = 11.4 + s * 4.6 * np.cos(a * 1.25) ** 0.6
+        return w.head.at(np.stack([-0.4 + r * np.cos(a), r * 0.97 * np.sin(a), 7.0 - 0.6 * s], -1))
+
+    seen = see(w.view, peak, *grid(-1.2, 1.2, 0, 1, 260, 60), both_sides=True)
+    colours = tones("dark", np.clip(0.36 + 0.7 * (seen.light - 0.5) + 0.3 * (seen.v > 0.75), 0, 0.99))
+    colours[seen.v < 0.12] = BLACK
+    w.figure.add(seen, colours, body.FOLD_PART, nearer=1.6)

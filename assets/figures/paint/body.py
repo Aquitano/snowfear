@@ -8,6 +8,8 @@ from kit import SIDES, CELL, Lying, grid, noise, on_screen, see, shifted, tones
 
 TORSO, HOOD, HEAD, FACE, SCARF, BAG, STRAP, RIGHT_ARM, LEFT_ARM, RIGHT_HAND, LEFT_HAND = range(11)
 RIGHT_LEG, LEFT_LEG, RIGHT_BOOT, LEFT_BOOT, WEAPON, FOLD_PART, SHELL, COLLAR, FLAP = range(11, 20)
+# What somebody has earned and put on over everything else.
+WORN = 40
 WAIST = 24.0
 # Pieces of a hat that lie over the face.
 OVER_BROW = [FOLD_PART, FLAP]
