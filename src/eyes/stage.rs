@@ -8,7 +8,7 @@ use bevy::{
     camera::primitives::Aabb,
     ecs::system::SystemParam,
     mesh::{Indices, MeshTag, MeshVertexBufferLayoutRef, PrimitiveTopology},
-    platform::collections::{HashMap, HashSet},
+    platform::{collections::HashMap, time::Instant},
     prelude::*,
     reflect::TypePath,
     render::render_resource::{
@@ -216,7 +216,8 @@ pub struct Stage {
     /// Nothing for what has no copy.
     baked: HashMap<Look, Option<Baked>>,
     in_the_oven: HashMap<Look, Task<Option<Shell>>>,
-    wanted: HashSet<Look>,
+    /// Nearest sighting of each shape that still needs a mesh.
+    wanted: HashMap<Look, f32>,
     /// Small shapes for whatever is no thing.
     shapes: Option<Shapes>,
     /// Whether all of what is around is there.
@@ -234,10 +235,11 @@ struct Shapes {
 
 impl Stage {
     /// Whether this still has to be painted. Then somebody does it soon.
-    fn want(&mut self, look: Look) -> bool {
+    fn want(&mut self, look: Look, away: f32) -> bool {
         let is_missing = !self.baked.contains_key(&look);
         if is_missing && !self.in_the_oven.contains_key(&look) {
-            self.wanted.insert(look);
+            let nearest = self.wanted.entry(look).or_insert(away);
+            *nearest = nearest.min(away);
         }
         is_missing
     }
@@ -369,30 +371,53 @@ fn learn_the_looks(
     }
 }
 
-/// Things are painted beside the game when they are first seen. Where there is only one thread it takes
-/// them one by one.
-fn bake(mut stage: ResMut<Stage>, mut workshop: Workshop) {
-    const AT_ONCE: usize = if cfg!(target_arch = "wasm32") { 1 } else { 6 };
+/// Start close to the camera. There is only one thread on the web. Give
+/// several small things a turn in the same frame but stop after a costly
+/// one. Neither the order nor the budget is used by the game clock.
+fn bake(mut stage: ResMut<Stage>, mut workshop: Workshop, time: Res<Time<Real>>) {
     let stage = &mut *stage;
-    let baked = &mut stage.baked;
+    let mut finish = |shell: Shell| {
+        let solid = workshop.build(&shell)?;
+        let mirrored = workshop.mirrored(&shell, &solid);
+        Some(Baked { solid, mirrored })
+    };
     stage.in_the_oven.retain(|look, task| {
         let Some(shell) = check_ready(task) else {
             return true;
         };
-        let done = shell.and_then(|shell| {
-            let solid = workshop.build(&shell)?;
-            let mirrored = workshop.mirrored(&shell, &solid);
-            Some(Baked { solid, mirrored })
-        });
-        baked.insert(*look, done);
+        stage.baked.insert(*look, shell.and_then(&mut finish));
         false
     });
-    let free = AT_ONCE.saturating_sub(stage.in_the_oven.len());
-    let next: Vec<Look> = stage.wanted.iter().take(free).copied().collect();
-    for look in next {
-        stage.wanted.remove(&look);
-        let task = AsyncComputeTaskPool::get().spawn(async move { shell_of(look) });
-        stage.in_the_oven.insert(look, task);
+    let count = if cfg!(target_arch = "wasm32") {
+        12
+    } else {
+        6usize.saturating_sub(stage.in_the_oven.len())
+    };
+    if count > 0 && !stage.wanted.is_empty() {
+        let mut next: Vec<_> = stage
+            .wanted
+            .iter()
+            .map(|(look, away)| (*look, *away))
+            .collect();
+        next.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+        // A rigid one-model limit turns a single slow frame into many seconds
+        // of waiting on mobile GPUs. Spend at most a fifth of a frame here.
+        let budget = (time.delta_secs() * 0.2).clamp(0.0025, 0.035);
+        let began = Instant::now();
+        for (look, _) in next.into_iter().take(count) {
+            stage.wanted.remove(&look);
+            if cfg!(target_arch = "wasm32") {
+                stage
+                    .baked
+                    .insert(look, shell_of(look).and_then(&mut finish));
+                if began.elapsed().as_secs_f32() >= budget {
+                    break;
+                }
+            } else {
+                let task = AsyncComputeTaskPool::get().spawn(async move { shell_of(look) });
+                stage.in_the_oven.insert(look, task);
+            }
+        }
     }
     if stage.shapes.is_none() {
         stage.shapes = shapes(&mut workshop);
@@ -832,12 +857,28 @@ pub(super) fn set_up(
                             has_side,
                         };
                         // It stays shut until the other one is there.
-                        if stage.want(open) { look } else { open }
+                        if stage.want(open, away) { look } else { open }
                     }
                     _ => look,
                 };
                 let Some(solid) = stage.solid_of(look, sprite.flip_x) else {
-                    is_set_up &= !stage.want(look);
+                    // The platform and the ground are anchored at a corner,
+                    // many tiles from the player. Keep them ahead of props.
+                    let distance = if matches!(look, Look::StopGround(_) | Look::Platform) {
+                        0.
+                    } else {
+                        away
+                    };
+                    // The initial dive covers the same area as the overhead
+                    // view. Finish its foreground first and let distant
+                    // streets continue to bake as the lens opens.
+                    let needed =
+                        if matches!(look, Look::Monument(_) | Look::Plant(_) | Look::Wall { .. }) {
+                            30.
+                        } else {
+                            21.
+                        };
+                    is_set_up &= !stage.want(look, distance) || distance > needed;
                     continue;
                 };
                 let (min, max) = solid.bounds;
@@ -915,7 +956,7 @@ pub(super) fn set_up(
                     match stage.solid_of(part, false) {
                         Some(_) if is_covered => {}
                         Some(solid) => copies.show(&mut hands, (entity, key), solid, place, coat),
-                        None => is_set_up &= !stage.want(part),
+                        None => is_set_up &= !stage.want(part, 0.),
                     }
                 }
             }

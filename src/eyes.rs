@@ -17,7 +17,7 @@ pub mod stage;
 use bevy::{
     input::{InputSystems, mouse::AccumulatedMouseMotion},
     prelude::*,
-    window::{CursorGrabMode, CursorOptions, PrimaryWindow},
+    window::PrimaryWindow,
 };
 
 use crate::{
@@ -264,12 +264,14 @@ fn look_around(
 }
 
 /// The mouse turns the head, so it must not leave the window. On a page it points again.
+#[cfg(not(target_arch = "wasm32"))]
 fn hold_the_mouse(
     eyes: Res<Eyes>,
     (screen, menu, outlook): (Res<State<Screen>>, Res<Menu>, Res<Outlook>),
     buttons: Res<ButtonInput<MouseButton>>,
-    window: Single<(&Window, &mut CursorOptions), With<PrimaryWindow>>,
+    window: Single<(&Window, &mut bevy::window::CursorOptions), With<PrimaryWindow>>,
 ) {
+    use bevy::window::CursorGrabMode;
     let (window, mut cursor) = window.into_inner();
     let is_held = *eyes == Eyes::Own && window.focused && is_out_there(&screen, &menu, &outlook);
     let wanted = if is_held {
@@ -281,8 +283,33 @@ fn hold_the_mouse(
         cursor.grab_mode = wanted;
         cursor.visible = !is_held;
     } else if is_held && buttons.get_just_pressed().len() > 0 {
-        // A browser lets go of the mouse by itself, and only takes it again when somebody clicks.
         cursor.set_changed();
+    }
+}
+
+/// A slow first change of view can outlast the browser's user gesture. The
+/// page owns pointer lock so it can request it inside a click and eat that
+/// click before it fires a shot. Native windows keep the normal grab above.
+#[cfg(target_arch = "wasm32")]
+fn hold_the_mouse(
+    eyes: Res<Eyes>,
+    (screen, menu, outlook): (Res<State<Screen>>, Res<Menu>, Res<Outlook>),
+    window: Single<&Window, With<PrimaryWindow>>,
+    mut held: Local<bool>,
+) {
+    let looking = *eyes == Eyes::Own && window.focused && is_out_there(&screen, &menu, &outlook);
+    if looking != *held {
+        *held = looking;
+        let name = if looking {
+            "snowfear-look"
+        } else {
+            "snowfear-point"
+        };
+        if let Some(page) = web_sys::window()
+            && let Ok(event) = web_sys::Event::new(name)
+        {
+            let _ = page.dispatch_event(&event);
+        }
     }
 }
 

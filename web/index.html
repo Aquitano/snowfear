@@ -19,6 +19,18 @@
         display: block;
         outline: none;
       }
+      #look {
+        position: fixed;
+        z-index: 1;
+        top: 16%;
+        left: 50%;
+        transform: translateX(-50%);
+        padding: 5px 12px;
+        border: 1px solid #bb9562;
+        color: #ffdb91;
+        background: #101923e8;
+        pointer-events: none;
+      }
       #status {
         position: fixed;
         inset: 0;
@@ -30,12 +42,63 @@
   </head>
   <body>
     <div id="status">Loading</div>
+    <div id="look" role="status" hidden>Click to look around</div>
     <script id="game" type="application/octet-stream">/*GAME*/</script>
     <script>/*LOADER*/</script>
     <script>
       const status = document.getElementById("status");
       // The right button swings the bar.
       addEventListener("contextmenu", (event) => event.preventDefault());
+      // On the first dive the browser may finish painting the world
+      // after the V key has stopped counting as a user gesture.
+      const mouseLook = (canvas) => {
+        if (!canvas.requestPointerLock) return;
+        const hint = document.getElementById("look");
+        let looking = false;
+        let pending = false;
+        const locked = () => document.pointerLockElement === canvas;
+        const changed = () => {
+          pending = false;
+          hint.hidden = !looking || locked();
+          if (!looking && locked()) document.exitPointerLock();
+        };
+        const capture = async () => {
+          if (locked() || pending) return;
+          pending = true;
+          try {
+            await canvas.requestPointerLock();
+          } catch {
+            changed();
+          }
+        };
+        document.addEventListener("pointerlockchange", changed);
+        document.addEventListener("pointerlockerror", changed);
+        addEventListener("snowfear-look", () => {
+          looking = true;
+          if (navigator.userActivation?.isActive === false) changed();
+          else capture();
+        });
+        addEventListener("snowfear-point", () => {
+          looking = false;
+          changed();
+        });
+        // Moving the free cursor to collect that click must not turn
+        // the character, especially after resizing or changing tabs.
+        for (const kind of ["pointermove", "mousemove"]) {
+          addEventListener(kind, (event) => {
+            if (looking && !locked() && event.target === canvas) {
+              event.stopImmediatePropagation();
+            }
+          }, true);
+        }
+        addEventListener("pointerdown", (event) => {
+          if (!looking || locked() || event.target !== canvas) return;
+          // Collect the first click here so it does not fire a weapon.
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          capture();
+        }, true);
+      };
       const start = async () => {
         const packed = Uint8Array.from(atob(document.getElementById("game").textContent), (c) => c.charCodeAt(0));
         const stream = new Blob([packed]).stream().pipeThrough(new DecompressionStream("gzip"));
@@ -45,6 +108,7 @@
           if (!canvas) return;
           observer.disconnect();
           status.remove();
+          mouseLook(canvas);
           canvas.focus();
         }).observe(document.body, { childList: true });
         await wasm_bindgen({ module_or_path: bytes });
