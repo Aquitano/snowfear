@@ -71,7 +71,12 @@ impl Perk {
                 Icon::HeavyHands,
                 3,
             ),
-            Perk::Butcher => ("Butcher", "Kills drop twice as much.", Icon::Butcher, 1),
+            Perk::Butcher => (
+                "Butcher",
+                "Your kills drop twice as much.",
+                Icon::Butcher,
+                1,
+            ),
             Perk::Blood => (
                 "Warm blood",
                 "Each kill gives 6 warmth.",

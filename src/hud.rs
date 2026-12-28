@@ -289,11 +289,17 @@ pub struct Gained;
 
 /// Lines of text on screen, the newest last.
 #[derive(Resource, Default)]
-pub struct Message(Vec<(Say, f32)>);
+pub struct Message {
+    lines: Vec<(Say, f32)>,
+    /// What somebody has earned and nobody has read yet.
+    earned: VecDeque<Say>,
+    /// Seconds without the large words over a boss.
+    quiet: f32,
+}
 
 impl Message {
     pub fn clear(&mut self) {
-        self.0.clear();
+        *self = Self::default();
     }
 }
 
@@ -1323,7 +1329,7 @@ pub fn show_panels(
             Panel::Flares => run.me.flares > 0,
             // The world goes on behind most pages, so it can still warn somebody who reads.
             Panel::Message(line) => {
-                *line < message.0.len()
+                *line < message.lines.len()
                     && !menu.stops_the_world()
                     && !(run.tries.touring && is_reading)
             }
@@ -1442,11 +1448,13 @@ pub fn hear(
     moment: Res<Moment>,
     mut said: MessageReader<Say>,
     mut message: ResMut<Message>,
-    mut earned: Local<(VecDeque<Say>, f32)>,
 ) {
     let is_earned = |say: &Say| matches!(say.speaker, Some("STAMP" | "TROPHY" | "ACHIEVED"));
-    let (earned, quiet) = &mut *earned;
-    let lines = &mut message.0;
+    let Message {
+        lines,
+        earned,
+        quiet,
+    } = &mut *message;
     // Nobody can read them before the opening is over.
     for (_, left) in lines.iter_mut().filter(|_| !opening.is_on()) {
         *left -= time.delta_secs();
@@ -1576,15 +1584,15 @@ pub fn write_readouts(
                 (slot + 1).to_string()
             }
             Readout::Speaker(line) => {
-                match message.0.get(line).and_then(|(said, _)| said.speaker) {
+                match message.lines.get(line).and_then(|(said, _)| said.speaker) {
                     Some(speaker) => speaker.into(),
                     None => continue,
                 }
             }
             Readout::Message(line) => {
-                let is_newest = line + 1 == message.0.len();
+                let is_newest = line + 1 == message.lines.len();
                 color.set_if_neq(TextColor(if is_newest { TEXT } else { DIM }));
-                match message.0.get(line) {
+                match message.lines.get(line) {
                     Some((said, _)) => said.line.clone(),
                     None => continue,
                 }
@@ -2111,7 +2119,7 @@ mod tests {
             speaker: Some("ACHIEVED"),
         };
         let shown = |app: &App| -> Vec<String> {
-            let lines = &app.world().resource::<Message>().0;
+            let lines = &app.world().resource::<Message>().lines;
             lines.iter().map(|(say, _)| say.line.clone()).collect()
         };
         let wait = |app: &mut App, frames: usize| (0..frames).for_each(|_| app.update());

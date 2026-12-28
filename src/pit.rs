@@ -423,7 +423,7 @@ impl Drill {
 
     pub fn sign(run: &Run, left: f32, speed: f32) -> String {
         if !run.fire.turns_wheels() {
-            return "ICE AHEAD   FULL FIRE".into();
+            return "ICE AHEAD   STOKE THE FIRE".into();
         }
         let seconds = ((left - AT_ICE) * TOP_SPEED / speed.max(1.0)).ceil();
         let action = if run.fire.notch == Notch::Full {
