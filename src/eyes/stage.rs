@@ -708,7 +708,7 @@ fn between(before: Transform, now: Transform, share: f32) -> Transform {
 /// A fallen machine has only the direction saved in its sprite.
 fn pivot(look: Look, facing: Option<Vec2>) -> (Look, Quat) {
     let (fixed, direction) = match look {
-        Look::Custodian(frame, direction) => (Look::Custodian(frame, 0), direction),
+        Look::Custodian(frame, worn, direction) => (Look::Custodian(frame, worn, 0), direction),
         Look::Watch(kind, pose, direction) => (Look::Watch(kind, pose, 0), direction),
         Look::Guide(land, pose, direction) => (Look::Guide(land, pose, 0), direction),
         Look::Roller(land, pose, direction) => (Look::Roller(land, pose, 0), direction),
@@ -934,9 +934,15 @@ pub(super) fn set_up(
                 let pose = Transform::from_translation(at).with_rotation(rotation);
                 // The folded machine descends several seconds before it walks.
                 // Give the shapes of the attack warnings a head start.
-                if matches!(look, Look::Plant(crate::art::reactor::Unit::Folded)) && away < 22. {
+                // And those of its next phase as well, long before it breaks.
+                let next = match look {
+                    Look::Plant(crate::art::reactor::Unit::Folded) => Some(0),
+                    Look::Custodian(_, worn @ 0..2, _) => Some(worn + 1),
+                    _ => None,
+                };
+                if let Some(worn) = next.filter(|_| away < 22.) {
                     for frame in crate::art::custodian::FRAMES {
-                        stage.want(Look::Custodian(frame, 0), away + 10.);
+                        stage.want(Look::Custodian(frame, worn, 0), away + 10.);
                     }
                 }
                 // It takes a new shape every few steps once it runs.
@@ -1225,8 +1231,8 @@ mod tests {
                     Look::Roller(crate::stops::Land::Works, 2, 0),
                 ),
                 (
-                    Look::Custodian(Frame::Pressure, eighth),
-                    Look::Custodian(Frame::Pressure, 0),
+                    Look::Custodian(Frame::Pressure, 1, eighth),
+                    Look::Custodian(Frame::Pressure, 1, 0),
                 ),
                 (
                     Look::Watch(Kind::Ballista, Pose::Wind, eighth),

@@ -14,7 +14,7 @@ use crate::{
     controls::{Fingers, read_hands},
     dread::{Face, spawn_face},
     effects::{Banner, Fades, Say},
-    eyes::Gaze,
+    eyes::{Gaze, Heading},
     fire::{Fire, Heat, Notch},
     flare::BurningFlare,
     furnish::{What, walkable_near},
@@ -3205,10 +3205,13 @@ impl Bot {
             &[KeyA],
             &[KeyA, KeyW],
         ];
+        // Through its own eyes ahead is somewhere else.
+        let heading = self.game.0.world().get_resource::<Heading>();
+        let heading = heading.copied().unwrap_or_default();
         let towards = |keys: &[KeyCode]| {
             let has = |key: KeyCode| f32::from(u8::from(keys.contains(&key)));
             let on_screen = Vec2::new(has(KeyD) - has(KeyA), has(KeyW) - has(KeyS));
-            screen_to_tile_direction(on_screen)
+            screen_to_tile_direction(heading.turn(on_screen))
         };
         self.owed = (self.owed + way.normalize()).clamp_length_max(1.5);
         let share = |keys: &[KeyCode]| towards(keys).dot(self.owed);

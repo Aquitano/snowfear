@@ -614,6 +614,46 @@ fn boss_falls() {
     game.go_on(3.6);
 }
 
+/// The end of the game: somebody walks around the hall and shoots, and neither of the two gives in.
+fn custodian() {
+    let mut game = Game::whole();
+    game.tap(KeyCode::Digit4);
+    game.get_to(Stop::Station, 6.);
+    for _ in 0..4 {
+        game.tap(KeyCode::Digit4);
+    }
+    game.go_on(1.);
+    game.hold(KeyCode::KeyE, 2.8);
+    game.press(MouseButton::Right, 0.1);
+    if from_env("EYES").is_some() {
+        game.tap(KeyCode::KeyV);
+    }
+    watch();
+    // Its three phases, 15 seconds each.
+    for (what, share) in [("whole", 0.9), ("half", 0.5), ("last", 0.2)] {
+        note(what);
+        for frame in 0..900 {
+            game.keep_going();
+            let world = game.0.world_mut();
+            let mut all = world.query::<(&mut Stranger, &Pos)>();
+            let boss = all
+                .iter_mut(world)
+                .find(|(it, _)| it.is_facility_guardian());
+            let Some((mut boss, at)) = boss else { return };
+            let (whole, at) = (boss.health() / boss.health_share(), at.tile);
+            boss.set_health(whole * share);
+            game.aim(at);
+            match frame % 30 {
+                0 => game.buttons().press(MouseButton::Left),
+                10 => game.buttons().release(MouseButton::Left),
+                _ => {}
+            }
+            game.walk_towards(Vec2::from_angle(frame as f32 / 70.0));
+            game.frame();
+        }
+    }
+}
+
 /// The model on the route table: painted while somebody plays, opened, looked at and left.
 fn look_at_the_table(game: &mut Game) {
     watch();
@@ -645,7 +685,7 @@ fn look_at_the_table(game: &mut Game) {
     game.go_on(3.0);
 }
 
-const SCENES: [(&str, Play); 22] = [
+const SCENES: [(&str, Play); 23] = [
     ("boss", boss_falls),
     ("death", || {
         let mut game = Game::whole_and_late(1);
@@ -676,6 +716,7 @@ const SCENES: [(&str, Play); 22] = [
         note("rail warning and first vent");
         game.go_on(6.);
     }),
+    ("custodian", custodian),
     ("bridge", || {
         let mut game = Game::whole_and_late(1);
         game.drive_to(Stop::Station, 32.0);

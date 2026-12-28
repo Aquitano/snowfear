@@ -165,91 +165,260 @@ fn walking_the_first_district() {
     assert!(missed.is_empty(), "{missed:?}");
 }
 
-#[test]
-fn facing_the_custodian() {
+/// At the core of the plant with the gear of the tour and so many pumps running, and the case put down.
+pub(super) fn before_the_custodian(mut game: Game, pumps: usize) -> Bot {
     use KeyCode::*;
-    let mut game = Game::at_the_title();
-    game.run().rng.seed(7);
     game.tap(Digit4);
     game.get_to(Stop::Station, 6.);
-    for _ in 0..2 {
+    for _ in 0..pumps {
         game.tap(KeyJ);
         game.hold(KeyE, 1.);
     }
-    assert_eq!(game.run().station.cooling(), 2);
-    game.tap(Digit4);
-    game.tap(Digit4);
-    assert!(game.place().distance(game.part(Works::Core)) < 2.);
-    game.run().tries.is_unhurt = false;
+    for _ in 0..4 {
+        if game.place().distance(game.part(Works::Core)) > 2. {
+            game.tap(Digit4);
+        }
+    }
     game.hold(KeyE, 2.7);
     assert!(game.run().carries_the_core());
     game.press(MouseButton::Right, 0.08);
     assert!(!game.run().carries_the_core());
-    let mut trial = Defence::new(game.place());
-    let mut bot = Bot::sitting_at(game, false);
-    for _ in 0..330 {
+    Bot::sitting_at(game, false)
+}
+
+/// What a fight was like for whoever fought it.
+#[derive(Default, Debug)]
+pub(super) struct Tale {
+    /// Seconds in each of its phases, and in which it stood open.
+    phases: [f32; 3],
+    open: f32,
+    /// The longest time in which it neither moved nor stood open.
+    stood: f32,
+    /// Warmth that whoever sits first has lost.
+    harm: f32,
+}
+
+/// Fights with everybody who plays until it is over, or for so many seconds.
+fn fight_it(bot: &mut Bot, seconds: f32, is_steady: bool) -> Tale {
+    let mut tale = Tale::default();
+    let players = bot.game.run().players();
+    let mut minds = vec![Defence::default(); players];
+    let (mut was_at, mut stands) = (Vec2::ZERO, 0.);
+    for _ in 0..(seconds / THINKS) as usize {
         if bot.game.run().ending.is_some() {
             break;
         }
-        trial.think(&mut bot);
+        let world = bot.game.0.world_mut();
+        let mut foes = world.query::<(&Stranger, &Pos, &crate::bosses::Bout)>();
+        let guardian = foes
+            .iter(world)
+            .find(|(foe, ..)| foe.is_facility_guardian());
+        if let Some((_, at, bout)) = guardian {
+            tale.phases[usize::from(bout.phase)] += THINKS;
+            let is_open = crate::bosses::is_open(bout);
+            tale.open += if is_open { THINKS } else { 0. };
+            let moves = is_open || at.tile.distance(was_at) > 0.02 || at.height > 0.;
+            stands = if moves { 0. } else { stands + THINKS };
+            tale.stood = tale.stood.max(stands);
+            was_at = at.tile;
+        }
+        for (who, mind) in minds.iter_mut().enumerate() {
+            bot.game.sit(who);
+            if bot.game.run().me.fallen.is_none() {
+                mind.think(bot);
+            }
+        }
+        bot.game.sit(0);
+        if is_steady {
+            // Neither full nor empty, so that every loss counts.
+            let mut run = bot.game.run();
+            run.for_each(|run| run.me.warmth = run.max_warmth() * 0.7);
+        }
+        let before = bot.game.run().me.warmth;
         bot.game.wait(THINKS);
+        tale.harm += (before - bot.game.run().me.warmth).max(0.);
     }
-    assert_eq!(bot.game.run().ending, Some(Ending::TookTheCore));
+    tale
 }
 
-/// The headless test and the recording make the same decisions every
-/// tenth of a second, whatever the frame rate.
+/// Somebody who watches the floor and knows what it means wins it, with a gun from a bench.
+#[test]
+fn facing_the_custodian() {
+    let mut game = Game::at_the_title();
+    game.run().rng.seed(7);
+    let mut bot = before_the_custodian(game, 2);
+    let tale = fight_it(&mut bot, 240., false);
+    println!("{tale:?}");
+    assert_eq!(bot.game.run().ending, Some(Ending::TookTheCore));
+    assert!(tale.phases.iter().all(|it| *it > 8.), "{tale:?}");
+    assert!(tale.stood < 1.8, "{tale:?}");
+    assert!(tale.open > 2., "nothing ever stopped it: {tale:?}");
+}
+
+/// `PLAYERS`, `PUMPS` and `STARTS` say who fights it and from which seed on, and `GUN=nailer` with what.
+/// Nobody falls, so that the harm can be compared. The ones who stand around the core are there with `CROWD=1`.
+#[test]
+#[ignore = "only prints how long the last fight takes and what it costs"]
+fn weighing_the_custodian() {
+    let given = |name: &str| std::env::var(name).ok();
+    let number = |name: &str, or: usize| given(name).and_then(|it| it.parse().ok()).unwrap_or(or);
+    let (players, pumps, seed) = (
+        number("PLAYERS", 1),
+        number("PUMPS", 0),
+        number("STARTS", 1),
+    );
+    let gun = match given("GUN").as_deref() {
+        Some("nailer") => Gun::Nailer,
+        Some("scattergun") => Gun::Scattergun,
+        Some("organ") => Gun::Organ,
+        _ => Gun::Longarm,
+    };
+    let mut game = Game::with_so_many(players);
+    game.0.insert_resource(read_creatures());
+    game.set_off();
+    game.wait_until(20., Game::is_in_control);
+    game.arrive_late(Stop::Station);
+    game.run().rng.seed(seed as u64);
+    if given("CROWD").is_none() {
+        game.clear_the_deck();
+    }
+    game.run().for_each(|run| {
+        run.take_gun(gun);
+        (run.me.rounds, run.me.lessons) = (400, 0);
+    });
+    game.run().me.bag = vec![Loot::Coal; 4];
+    game.work_in_there(Works::Engine, Vec2::Y * 1.5, 2.);
+    for pump in 0..pumps {
+        game.work_in_there(Works::Pump(pump), Vec2::X, 1.);
+    }
+    let core = game.part(Works::Core);
+    for who in (0..players).rev() {
+        game.sit(who);
+        game.put(core + Vec2::new(who as f32 - 1.5, 1.7), 0., false);
+    }
+    game.work(core, 2.7);
+    assert!(game.run().carries_the_core());
+    game.press(MouseButton::Right, 0.08);
+    let mut bot = Bot::sitting_at(game, false);
+    let whole = {
+        let world = bot.game.0.world_mut();
+        let mut foes = world.query::<&Stranger>();
+        let foe = foes.iter(world).find(|it| it.is_facility_guardian());
+        foe.unwrap().health()
+    };
+    let tale = fight_it(&mut bot, 300., true);
+    let ending = bot.game.run().ending;
+    let seconds: f32 = tale.phases.iter().sum();
+    println!(
+        "players {players} pumps {pumps} {gun:?} seed {seed}: {whole:.0} health {seconds:.0} s, {tale:.1?} {ending:?}"
+    );
+}
+
+/// Dodges like somebody who has seen it a few times: it looks at the marks on the floor a moment after
+/// they have come up, walks out of them, and dashes when it is late. The headless test and the recording
+/// make the same decisions every tenth of a second, whatever the frame rate.
+#[derive(Clone, Default)]
 pub(super) struct Defence {
-    base: Vec2,
-    stand: Vec2,
-    decisions: usize,
+    way: Vec2,
 }
 
 impl Defence {
-    pub(super) fn new(base: Vec2) -> Self {
-        Self {
-            base,
-            stand: base,
-            decisions: 0,
-        }
-    }
-
     pub(super) fn think(&mut self, bot: &mut Bot) {
+        use crate::bosses::{
+            Bout, HotRod, Omen, Reach,
+            signals::{Countdown, Signal},
+        };
+        const SEES_AFTER: f32 = 0.45;
         bot.let_go();
+        let here = bot.game.place();
+        let speed = bot.game.run().walking_speed();
         let world = bot.game.0.world_mut();
-        let mut foes = world.query::<(&Stranger, &Pos, &crate::bosses::Bout)>();
-        let Some((_, pos, bout)) = foes
+        let mut foes = world.query::<(&Stranger, &Pos, Option<&Bout>)>();
+        let mut omens = world.query::<(&Omen, &Pos, &Signal, &Countdown)>();
+        let mut rods = world.query_filtered::<&Pos, With<HotRod>>();
+        let ground = world.resource::<Ground>();
+        let foes: Vec<_> = foes
             .iter(world)
-            .find(|(foe, _, _)| foe.is_facility_guardian())
-        else {
+            .filter(|(foe, ..)| foe.is_hunting() && !foe.aboard)
+            .map(|(foe, at, bout)| (foe.is_facility_guardian(), *at, foe.facing, bout))
+            .collect();
+        let Some((_, boss, facing, bout)) = foes.iter().find(|it| it.0).copied() else {
             return;
         };
-        let at = pos.tile;
-        // Step across the marked rail. Give the second pressure ring room
-        // near the south wall. Run back to the cradle as the rods descend.
-        let target = match crate::bosses::status(bout).0 {
-            "RAILS" => {
-                self.stand = self.base + Vec2::new(1.7, 2.4);
-                self.stand
+        let rams = bout.is_some_and(crate::bosses::rams);
+        let rods: Vec<Vec2> = rods.iter(world).map(|at| at.tile).collect();
+        let middle = crate::station::in_the_hall(Vec2::new(47., 15.));
+        // How bad it is to go that way.
+        let mut danger = |way: Vec2| {
+            let after = |seconds: f32| ground.slide(here, way * speed * seconds, false);
+            let mut bad = 0.;
+            for (omen, at, signal, countdown) in omens.iter(world) {
+                if countdown.0 - omen.left < SEES_AFTER || *signal == Signal::Heat {
+                    continue;
+                }
+                let meets = |seconds: f32| {
+                    let to = after(seconds);
+                    let wide = match omen.reach {
+                        Reach::Circle(far) => Reach::Circle(far + 0.3),
+                        Reach::Ring(near, far) => Reach::Ring(near - 0.3, far + 0.3),
+                        Reach::Lane { along, half } => Reach::Lane {
+                            along,
+                            half: half + 0.4,
+                        },
+                    };
+                    let falls = matches!(signal, Signal::Plunger | Signal::Hammer);
+                    wide.holds(at.tile, to) && (falls || ground.is_clear(at.tile, to))
+                };
+                let hits = match signal {
+                    Signal::Beam if omen.left <= 0. => meets(0.15) || meets(0.35),
+                    _ => meets(omen.left.min(1.)),
+                };
+                bad += if hits { 10. } else { 0. };
             }
-            "PRESSURE" => {
-                self.stand = self.base + Vec2::new(-1.7, 5.2);
-                self.stand
+            let next = after(0.35);
+            if rams {
+                let away = next - boss.tile;
+                let is_ahead = away.dot(facing) > -1.;
+                bad += if is_ahead && away.perp_dot(facing).abs() < 1.8 {
+                    12.
+                } else {
+                    0.
+                };
             }
-            "RODS" => self.base,
-            _ => self.stand,
+            bad += rods.iter().filter(|at| at.distance(next) < 1.7).count() as f32 * 3.;
+            let far = next.distance(boss.tile);
+            bad += (3.2 - far).max(0.) * 2.5 + (far - 6.).max(0.) * 0.35;
+            bad += if ground.is_clear(next, boss.tile) {
+                0.
+            } else {
+                1.2
+            };
+            // Not into a corner.
+            bad += (next.distance(middle) - 7.).max(0.) * 0.5;
+            let room = after(0.8).distance(here) / (speed * 0.8);
+            bad + (1. - room) * way.length() * 1.5 - way.dot(self.way) * 0.25
         };
-        // One flare beside the cradle. Renew it before the rods fall.
-        if self.decisions == 0 || self.decisions == 125 {
-            bot.game.aim(self.base + Vec2::Y * 2.);
-            bot.game.keys().press(KeyCode::KeyF);
-        } else {
-            bot.game.aim(at);
+        let ways = (0..8).map(|turn| Vec2::from_angle(turn as f32 * std::f32::consts::FRAC_PI_4));
+        let ways: Vec<(Vec2, f32)> = std::iter::once(Vec2::ZERO)
+            .chain(ways)
+            .map(|way| (way, danger(way)))
+            .collect();
+        let (way, bad) = ways
+            .iter()
+            .copied()
+            .min_by(|a, b| a.1.total_cmp(&b.1))
+            .unwrap();
+        self.way = way;
+        let near = foes.iter().filter(|it| !it.0).map(|it| it.1.tile);
+        let near = near.min_by(|a, b| a.distance(here).total_cmp(&b.distance(here)));
+        let near = near.filter(|at| at.distance(here) < 4. && ground.is_clear(here, *at));
+        bot.game.aim(near.unwrap_or(boss.tile));
+        bot.walk(way);
+        // Nobody aims while they save themselves.
+        if bad >= 10. {
+            bot.game.keys().press(KeyCode::Space);
+        } else if ways[0].1 < 10. {
             bot.game.buttons().press(MouseButton::Left);
-        }
-        self.decisions += 1;
-        if target.distance(bot.game.place()) > 0.42 {
-            bot.walk_to(target);
         }
     }
 }

@@ -28,7 +28,7 @@ struct Strike {
 
 struct Warnings {
     counts: vec4<f32>,
-    strikes: array<Strike, 12>,
+    strikes: array<Strike, 16>,
     walls: array<vec4<f32>, 96>,
 }
 
@@ -663,8 +663,10 @@ fn warning_light(at: vec2<f32>) -> vec3<f32> {
         let t = strike.trace.w;
         let near = strike.shape.z;
         let far = strike.shape.w;
-        let lane = kind == 1 || kind == 4;
-        let rod = kind == 3;
+        let beam = kind == 16;
+        let hammer = kind == 17;
+        let lane = kind == 1 || kind == 4 || beam;
+        let rod = kind == 3 || hammer;
         let ahead = dot(delta, way);
         let side = abs(dot(delta, vec2<f32>(-way.y, way.x)));
         let radius = length(delta);
@@ -681,12 +683,28 @@ fn warning_light(at: vec2<f32>) -> vec3<f32> {
             continue;
         }
 
-        if kind >= 6 {
+        let edge = 1.0 - smoothstep(0.02, 0.115, abs(margin));
+        if beam {
+            // Dashes while it warns, and then white hot along its middle.
+            let burns = step(0.999, t);
+            let core = 1.0 - smoothstep(0.0, near, side);
+            let dash = step(0.5, fract(ahead * 1.3 - 5.0 * t));
+            light = max(light, vec3<f32>(1.0, 0.13, 0.08) * mix(0.55 * dash, 1.5, burns) * smoothstep(-0.02, 0.06, margin)
+                + vec3<f32>(1.0, 0.75, 0.6) * core * burns * 1.5);
+            continue;
+        }
+        if kind == 18 {
+            // Embers in the floor, up to where it burns.
+            let heat = residue(11, delta, radius, far, t) * 1.7;
+            let rim = edge * 0.5 * (1.0 - smoothstep(0.87, 1.0, t));
+            light = max(light, heat + vec3<f32>(1.0, 0.3, 0.04) * rim);
+            continue;
+        }
+        if kind >= 6 && !hammer {
             light = max(light, residue(kind, delta, radius, far, t));
             continue;
         }
         let urgent = smoothstep(0.68, 0.99, t);
-        let edge = 1.0 - smoothstep(0.02, 0.115, abs(margin));
         let inside = smoothstep(-0.06, 0.03, margin);
         var tint = vec3<f32>(1.0, 0.43, 0.045);
         var paint = 0.0;
@@ -699,6 +717,11 @@ fn warning_light(at: vec2<f32>) -> vec3<f32> {
             if kind == 4 {
                 tint = vec3<f32>(1.0, 0.22, 0.04);
             }
+        } else if hammer {
+            // The shadow of what hangs over it, and a ring that closes until it comes down.
+            paint = 0.14 + 0.3 * t * (1.0 - smoothstep(0.0, far, radius));
+            sweep = 1.0 - smoothstep(0.02, 0.16, abs(radius - (1.0 - t) * far));
+            tint = vec3<f32>(1.0, 0.16, 0.05);
         } else if rod {
             // Four sights close in on the impact point.
             let axis = min(abs(delta.x), abs(delta.y));

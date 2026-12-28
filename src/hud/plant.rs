@@ -74,10 +74,9 @@ pub fn update(
     };
     let (label, detail, paint) = match boss.is_facility_guardian() {
         true => {
-            let (status, venting) = crate::bosses::status(bout);
-            let tint = if venting { PLAN } else { ACCENT };
-            // The name stands over the bar with what is left of him.
-            ("", status, tint)
+            // Its name stands over the bar with what is left of it, and what it does one sees.
+            let open = crate::bosses::is_open(bout);
+            ("", if open { "OPEN" } else { "" }, PLAN)
         }
         false => (
             branch.map_or("", |kind| kind.title()),
@@ -85,8 +84,12 @@ pub fn update(
             ACCENT,
         ),
     };
-    if plate.display != Display::Flex {
-        plate.display = Display::Flex;
+    let wanted = match detail.is_empty() {
+        true => Display::None,
+        false => Display::Flex,
+    };
+    if plate.display != wanted {
+        plate.display = wanted;
     }
     let wanted = match label.is_empty() {
         true => JustifyContent::Center,
