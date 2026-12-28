@@ -249,7 +249,12 @@ fn fitting(stop: Stop, index: usize, t: f32, on: bool) -> ([f32; 3], Glow) {
         };
         return (
             at,
-            bulb(tint, if index == 0 { 103. } else { 76. }, power, 0.45),
+            bulb(
+                tint,
+                if index == 0 { 103. } else { 76. },
+                power * if land == Land::Ice { 0.8 } else { 1. },
+                0.45,
+            ),
         );
     }
     match (land, index) {
@@ -320,7 +325,7 @@ fn fitting(stop: Stop, index: usize, t: f32, on: bool) -> ([f32; 3], Glow) {
         ),
         (Land::Ice, 2) => (
             [-17., -22., 126.],
-            bulb(COLD, 112., 0.5 + wave(1.7) * 0.36, 0.52),
+            bulb(COLD, 112., 0.4 + wave(1.7) * 0.29, 0.52),
         ),
         (Land::Ice, _) => {
             let eye = if index == 0 {
@@ -333,7 +338,7 @@ fn fitting(stop: Stop, index: usize, t: f32, on: bool) -> ([f32; 3], Glow) {
                 bulb(
                     COLD,
                     64.,
-                    if on { 0.22 } else { 0.95 + wave(2.) * 0.41 },
+                    if on { 0.2 } else { 0.76 + wave(2.) * 0.33 },
                     0.61,
                 ),
             )
@@ -356,7 +361,7 @@ fn central(land: Land, t: f32, on: bool) -> Glow {
         Land::Woods => (65., 178., if on { 0.97 } else { 0.44 }),
         Land::Waste => (54., 172., 0.91),
         Land::City => (120., 195., if on { 1.6 } else { 0.89 }),
-        Land::Ice => (53., 215., if on { 0.52 } else { 1.01 }),
+        Land::Ice => (53., 215., if on { 0.49 } else { 0.82 }),
         Land::Institute => (101., 207., 1.52 + 0.27 * pulse),
     };
     let tint = if on && land == Land::Works {

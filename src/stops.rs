@@ -2321,7 +2321,8 @@ pub fn spawn_stop(
             }
             b'^' | b'~' | b'$' => crate::expedition::watch::post(run, symbol, tile),
             b'+' if is_ice => {
-                let wall = put(Look::Frozen(Frozen::Block));
+                let seam = (column + row * 3).rem_euclid(4) as u8;
+                let wall = put(Look::Frozen(Frozen::Seam(seam)));
                 commands.entity(wall).insert(crate::expedition::Brittle);
             }
             b'+' => {
@@ -2398,8 +2399,14 @@ pub fn spawn_stop(
                 trees = (trees + 1) % stock.len();
                 rich = Some((put(Look::Tree(tree)), RichKind::Tree));
             }
-            b'o' if is_ice => stand(Look::Frozen(Frozen::Block)),
-            b'X' if is_ice => stand(Look::Frozen(Frozen::Rock((column + row * 2) as u8 % 3))),
+            b'o' if is_ice => {
+                let ice = match (column * 3 + row).rem_euclid(4) as u8 {
+                    0 => Frozen::Block,
+                    i => Frozen::Shelf(i - 1),
+                };
+                stand(Look::Frozen(ice));
+            }
+            b'X' if is_ice => stand(Look::Frozen(Frozen::Rock((column + row * 2) as u8 % 6))),
             b'o' => stand(Look::Boulder),
             b'R' => stand(Look::Rubble),
             b'd' if is_ice => stand(Look::Frozen(Frozen::Dune { large: false })),
