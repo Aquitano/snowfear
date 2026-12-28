@@ -2682,7 +2682,7 @@ fn nobody_goes_on_with_somebody_who_says_what_the_game_never_says() {
     assert!(!pair.party(0).is_together() && !pair.party(1).is_together());
     assert_eq!(pair.run(0).players(), 1);
     assert_eq!(pair.screen_of(0), Screen::Playing);
-    assert!(pair.party(1).is_alone() && pair.party(1).news().contains("broken"));
+    assert!(pair.party(1).is_alone() && pair.party(1).news().contains("Connection lost"));
     let mut pair = Group::playing();
     pair.ends[1].says(News::Note(0, Note::Ping));
     pair.wait(0.5);
@@ -3103,7 +3103,7 @@ fn one_of_four_who_crashes_and_comes_back_waits_at_the_door() {
     group.hang_up(1);
     group.join(1, 0, way_for(4));
     group.wait(2.0);
-    assert!(group.party(1).news().contains("You are in the next one"));
+    assert!(group.party(1).news().contains("You join the next one"));
     let mut party = group.computers[0].world_mut().resource_mut::<Party>();
     party.go_on_without(1);
     group.wait(0.5);
