@@ -25,7 +25,37 @@ pub fn shell_of(look: Look) -> Option<Shell> {
     if let Some((picture, origin)) = paint_flat(Seen::FromAbove, look) {
         return Some(Shell::flat(&picture, origin));
     }
-    whole(look).or_else(|| Some(MODELS.get(&look)?.shell()))
+    if let Some(shell) = whole(look) {
+        return Some(shell);
+    }
+    let mut shell = MODELS.get(&look)?.shell();
+    inset_shutters(look, &mut shell);
+    Some(shell)
+}
+
+/// Compress the relief of the two working walls to fit their collision tiles.
+/// In the view from above, the valves can project in front of the masonry. At
+/// eye level a player can stand flush against either face, even mid-stroke.
+fn inset_shutters(look: Look, shell: &mut Shell) {
+    use stops::{
+        Stop,
+        arenas::{FURNACE_FACE, SLUICE_FACE},
+    };
+
+    let anchor = match look {
+        Look::Monument(Stop::Flooded | Stop::Foundry) => 0.,
+        Look::Rigging(Stop::Foundry) => FURNACE_FACE,
+        Look::Rigging(Stop::Flooded) => SLUICE_FACE,
+        _ => return,
+    };
+    for [_, _, z] in &mut shell.places {
+        // Four pixels each way for the wall. Keep the fittings outside that
+        // and within the remaining four pixels before the walkway.
+        let depth = *z * 16. + anchor;
+        let inside = depth.clamp(-4., 4.);
+        let inset = inside + (depth - inside) * if depth < 0. { 0.38 } else { 0.14 };
+        *z = (inset - anchor) / 16.;
+    }
 }
 
 /// What the flat pictures leave out.
@@ -63,4 +93,29 @@ fn whole(look: Look) -> Option<Shell> {
         _ => return None,
     };
     Some(model.shell())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use stops::{
+        Stop,
+        arenas::{FURNACE_FACE, SLUICE_FACE},
+    };
+
+    #[test]
+    fn both_the_gate_and_its_surround_fit_the_wall_at_eye_level() {
+        for (stop, front) in [(Stop::Foundry, FURNACE_FACE), (Stop::Flooded, SLUICE_FACE)] {
+            for (look, y) in [(Look::Monument(stop), 0.), (Look::Rigging(stop), front)] {
+                let shell = shell_of(look).expect("a full model");
+                let mut extent = 0_f32;
+                for [_, _, z] in shell.places {
+                    let depth = z * 16. + y;
+                    assert!(depth.abs() < 8., "{stop:?} reaches {depth}");
+                    extent = extent.max(depth);
+                }
+                assert!(extent > 4., "hidden inside the masonry");
+            }
+        }
+    }
 }

@@ -264,7 +264,7 @@ mod tests {
             let after = Legacy::after(&run);
             party.reward = Some((saved.progress, after.progress));
             assert!(reward(&run, &party).contains(trim.name()));
-            saved = Legacy::unpack(after.pack());
+            saved = Legacy::unpack(after.pack()).expect("packed legacy is valid");
             assert_eq!(Trim::worn(saved.progress), Some(trim));
             assert_eq!(trim.stripes(), saved.progress.slots());
 

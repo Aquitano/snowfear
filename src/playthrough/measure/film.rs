@@ -1,0 +1,835 @@
+//! Record consecutive frames of real play for checking motion and light.
+//! No copied save is needed. See docs/performance.md.
+
+use super::*;
+use crate::{
+    menu::{Menu, MenuKind},
+    stops::Land,
+    trophies::Trophies,
+};
+
+fn advance(game: &mut Game, frames: usize) {
+    for _ in 0..frames {
+        game.frame();
+    }
+}
+
+fn book(game: &mut Game) {
+    game.0.insert_resource(Trophies::full_album());
+    for (i, land) in [
+        Land::Works,
+        Land::Woods,
+        Land::Waste,
+        Land::City,
+        Land::Ice,
+        Land::Institute,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        {
+            let mut menu = game.0.world_mut().resource_mut::<Menu>();
+            menu.open(MenuKind::Album(land));
+            menu.cursor = i;
+        }
+        advance(game, 4);
+        take_picture(&mut game.0, format!("album-{i}"));
+        game.frame();
+    }
+}
+
+fn tap(game: &mut Game, key: KeyCode) {
+    game.keys().press(key);
+    game.frame();
+    game.keys().release(key);
+    game.frame();
+}
+
+/// Look for bad framing, lights far from their fixtures and sprites
+/// hidden behind walls at the twenty-one stops.
+fn streets(game: &mut Game, view: &str) {
+    use crate::{expedition::album::STAMPS, tryout::TOUR};
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    for (i, stamp) in STAMPS.iter().enumerate() {
+        let stop = stamp.stop;
+        let (key, _, _) = TOUR
+            .into_iter()
+            .find(|(_, _, first)| *first != Stop::Station && first.land() == stop.land())
+            .unwrap();
+        tap(game, key);
+        game.get_to(stop, 6.);
+        if i == 0 {
+            tap(game, KeyCode::KeyO);
+        }
+        let salvage = view == "salvage";
+        if salvage {
+            tap(game, KeyCode::KeyI);
+            tap(game, KeyCode::KeyI);
+        }
+        let cases = view == "cases";
+        let freight = view == "freight";
+        if cases {
+            advance(game, 2);
+            tap(game, KeyCode::KeyE);
+            assert!(game.run().expedition.active, "switch at {stop:?}");
+            tap(game, KeyCode::KeyI);
+        }
+        tap(
+            game,
+            if freight {
+                KeyCode::KeyY
+            } else {
+                KeyCode::KeyI
+            },
+        );
+        game.run().hour = if salvage {
+            21.8
+        } else {
+            [15.9, 22., 12., 7.7][i % 4]
+        };
+        advance(game, 6);
+        let prefix = if view == "streets" { "street" } else { view };
+        take_picture(&mut game.0, format!("{prefix}-{}", stamp.key));
+        game.frame();
+        if salvage {
+            tap(game, KeyCode::KeyE);
+            let world = game.0.world_mut();
+            let mut active = world.query::<&crate::expedition::breakables::Released>();
+            assert!(active.iter(world).next().is_some(), "reaction in {stop:?}");
+            let delay = match stop {
+                Stop::Pit | Stop::DrillCamp => 15,
+                Stop::ColdStore | Stop::Post | Stop::IceShelf => 0,
+                Stop::Yard | Stop::Timber | Stop::Parking => 1,
+                Stop::Signals | Stop::Array | Stop::TowerBlock => 5,
+                _ => 10,
+            };
+            advance(game, delay);
+            take_picture(&mut game.0, format!("effect-{}", stamp.key));
+            game.frame();
+        }
+        if cases {
+            tap(game, KeyCode::KeyE);
+            assert!(game.run().expedition.opened, "drawer at {stop:?}");
+            advance(game, 7);
+            take_picture(&mut game.0, format!("opened-{}", stamp.key));
+            game.frame();
+        }
+    }
+}
+
+/// Start one of each of the eleven kinds of shelter. Keep the two
+/// pictures in the same light, before and after the red striker catches.
+fn workshops(game: &mut Game) {
+    use crate::{expedition::shelters::Burner, stops::districts::side_streets};
+    use KeyCode::*;
+    use Stop::*;
+    let mut seen = std::collections::HashSet::new();
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    for (key, stop) in [
+        (Digit5, Halt),
+        (Digit5, ColdStore),
+        (Digit5, Yard),
+        (Digit6, Village),
+        (Digit6, Glasshouse),
+        (Digit7, Camp),
+        (Digit8, Parking),
+        (Digit8, Boulevard),
+        (Digit9, IceShelf),
+        (Digit0, Laboratory),
+    ] {
+        tap(game, key);
+        game.get_to(stop, 6.);
+        if stop == Halt {
+            tap(game, KeyO);
+        }
+        game.run().hour = 21.8;
+        for here in side_streets(stop) {
+            tap(game, KeyJ);
+            let world = game.0.world_mut();
+            let mut sites = world.query::<(&Burner, &Pos)>();
+            let kind = sites
+                .iter(world)
+                .find(|(_, at)| at.tile == here)
+                .unwrap()
+                .0
+                .kind;
+            if !seen.insert(kind) {
+                continue;
+            }
+            advance(game, 5);
+            take_picture(&mut game.0, format!("cold-{kind:?}"));
+            game.frame();
+            game.aim(here);
+            tap(game, KeyF);
+            advance(game, 12);
+            let world = game.0.world_mut();
+            let mut sites = world.query::<(&Burner, &Pos)>();
+            assert!(
+                sites.iter(world).any(|(b, p)| b.lit && p.tile == here),
+                "{kind:?} in {stop:?}"
+            );
+            take_picture(&mut game.0, format!("hot-{kind:?}"));
+            game.frame();
+        }
+    }
+    assert_eq!(seen.len(), 11, "{seen:?}");
+}
+
+/// Follow the guide with the normal walking keys. Hold back at the
+/// start to check that it pauses before the first corner.
+fn guides(game: &mut Game, stride: usize) {
+    use crate::{expedition::guides::Guide, tryout::TOUR};
+    use KeyCode::*;
+    for (i, (key, _, stop)) in TOUR.into_iter().skip(1).enumerate() {
+        tap(game, key);
+        game.get_to(stop, 6.);
+        if i == 0 {
+            tap(game, KeyO);
+        }
+        advance(game, 4);
+        tap(game, KeyE);
+        assert!(game.run().expedition.active, "switch at {stop:?}");
+        tap(game, KeyI);
+        tap(game, KeyI);
+        game.run().hour = [16., 21., 7.7, 23., 20., 5.5][i];
+        advance(game, 9);
+        let mut farthest = 0.0_f32;
+        for frame in 0..92 {
+            if frame == 4 {
+                game.keys().press(KeyE);
+            }
+            if frame == 6 {
+                game.keys().release(KeyE);
+            }
+            if frame >= 8 {
+                let from = game.place();
+                let world = game.0.world_mut();
+                let mut guides = world.query_filtered::<&Pos, With<Guide>>();
+                let at = guides
+                    .single(world)
+                    .unwrap_or_else(|_| panic!("missing guide in {stop:?}"))
+                    .tile;
+                let gap = at.distance(from);
+                farthest = farthest.max(gap);
+                if frame > 38 && gap > 1.3 {
+                    if let Some(way) = world.resource::<Ground>().way(from, at, false) {
+                        game.walk_towards(way);
+                    }
+                } else {
+                    game.hold_only(&[]);
+                }
+            }
+            if frame % stride == 0 {
+                take_picture(&mut game.0, format!("guide{i}-{frame:03}"));
+            }
+            game.frame();
+        }
+        game.hold_only(&[]);
+        assert!(game.run().expedition.opened, "drawer at {stop:?}");
+        eprintln!("Farthest lead in {stop:?} was {farthest:.1} tiles");
+    }
+}
+
+/// Keep the aperture, projection and position of the traveller fixed when
+/// comparing a dark carriage in a storm with the same one under power.
+fn coaches(game: &mut Game) {
+    use KeyCode::*;
+    tap(game, Digit5);
+    game.get_to(Stop::Halt, 6.);
+    game.win_cars(CARS);
+    tap(game, KeyO);
+    game.clear_the_deck();
+    for (name, lit, hour, storm) in [
+        ("storm", false, 21.8, 1.),
+        ("warm", true, 21.8, 0.),
+        ("day", true, 15.8, 0.),
+    ] {
+        let mut run = game.run();
+        run.heating.fill(true);
+        run.weather = storm;
+        run.fire = if lit {
+            Fire::burning(run.most_fuel())
+        } else {
+            Fire::dead()
+        };
+        run.hour = hour;
+        game.0.world_mut().resource_mut::<Motion>().storm = storm;
+        for car in 0..CARS {
+            let at = Vec2::new(5.7, car_start(car) + 7.);
+            game.run().tries.overview = Some(at);
+            game.put(at, 0., false);
+            advance(game, if car == 0 { 20 } else { 7 });
+            take_picture(&mut game.0, format!("car-{car}-{name}"));
+            game.frame();
+        }
+    }
+    tap(game, KeyO);
+    game.keys().press(KeyG);
+    advance(game, 6);
+    take_picture(&mut game.0, "car-guide".into());
+    game.frame();
+    game.keys().release(KeyG);
+    advance(game, 4);
+}
+
+/// Cross both ways with the walking keys held. Leave the lamps and
+/// furniture in the frame long enough to inspect the cutaway.
+fn boarding(game: &mut Game, stride: usize) {
+    use KeyCode::*;
+    tap(game, Digit5);
+    game.get_to(Stop::Halt, 6.);
+    game.win_cars(CARS);
+    tap(game, KeyO);
+    game.clear_the_deck();
+    let at = Vec2::new(5.85, car_start(1) + 7.5);
+    let mut run = game.run();
+    run.heating.fill(true);
+    run.fire = Fire::burning(run.most_fuel());
+    run.hour = 21.8;
+    run.tries.overview = Some(at);
+    game.put(at, 0., false);
+    advance(game, 20);
+    for frame in 0..96 {
+        let x = game.place().x;
+        if frame % stride == 0 {
+            take_picture(&mut game.0, format!("board-{frame:03}"));
+        }
+        let keys: &[KeyCode] = match frame {
+            10..42 if x > 2.65 => &[KeyA, KeyW],
+            52..84 if x < 5.55 => &[KeyS, KeyD],
+            _ => &[],
+        };
+        game.hold_only(keys);
+        game.frame();
+        if frame == 43 || frame == 85 {
+            assert_eq!(game.player().aboard, frame == 43, "at {:?}", game.place());
+            assert_eq!(game.player().rests, 0.);
+        }
+    }
+}
+
+/// The lamp crosses the windows in the opening. The same engine should
+/// be recognisable much later as it draws alongside the front carriage.
+fn passing(game: &mut Game, stride: usize) {
+    game.0.world_mut().resource_mut::<Opening>().seen = false;
+    game.set_off();
+    game.wait_until(2., |g| g.screen() == Screen::Playing);
+    for i in 0..250 {
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("pass-{i:03}"));
+        }
+        game.frame();
+    }
+    assert!(game.is_in_control());
+    assert!(!game.run().is_burning());
+}
+
+fn boarded(game: &mut Game, stride: usize) {
+    use KeyCode::*;
+    tap(game, Digit3);
+    game.wait_until(20., |g| g.is_in_control());
+    game.skip_lessons();
+    game.run().rival.is_called = true;
+    game.run().hour = 21.7;
+    game.wait_until(20., |g| g.run().rival.phase.is_some());
+    game.put(Vec2::new(3.2, 1.9), FLOOR, true);
+    for i in 0..130 {
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("ambush-{i:03}"));
+        }
+        game.frame();
+    }
+    assert!(game.run().rival.is_beside());
+    // Focus on the landing and the illuminated lever, then come back.
+    // The second shot clears the attackers to keep the lever visible.
+    game.clear_the_deck();
+    game.put(Vec2::new(3.3, 17.4), FLOOR, true);
+    advance(game, 15);
+    for i in 0..81 {
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("jump-{i:03}"));
+        }
+        match i {
+            7 | 54 => game.keys().press(Space),
+            9 | 56 => game.keys().release(Space),
+            36 => assert!(!game.player().aboard),
+            _ => {}
+        }
+        game.frame();
+    }
+    assert!(game.player().aboard);
+}
+
+fn workshop(game: &mut Game) {
+    use KeyCode::*;
+    tap(game, Digit6);
+    game.get_to(Stop::Village, 6.);
+    advance(game, 6);
+    game.keys().press(KeyG);
+    advance(game, 6);
+    take_picture(&mut game.0, "workshop-guide".into());
+    game.frame();
+    game.keys().release(KeyG);
+    tap(game, KeyU);
+    advance(game, 8);
+    assert!(game.player().aboard);
+    tap(game, KeyQ);
+    let rows = game.run().entries(Page::Build);
+    let index = rows
+        .iter()
+        .position(|row| *row == Entry::Wish(Wish::Build(Kind::Appliance(Land::City))))
+        .unwrap();
+    game.0.world_mut().resource_mut::<Menu>().cursor = index;
+    advance(game, 5);
+    take_picture(&mut game.0, "workshop-menu".into());
+    game.frame();
+    tap(game, Escape);
+    tap(game, KeyO);
+    for (i, land) in [
+        Land::City,
+        Land::Works,
+        Land::Woods,
+        Land::Ice,
+        Land::Waste,
+        Land::Institute,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let kind = Kind::Appliance(land);
+        let place = Place::new(-1, i as i32);
+        assert!(crate::furnish::fits(&game.run(), kind, place, None));
+        game.run().place(kind, place, kind.make().cost);
+    }
+    game.run().hour = 22.;
+    advance(game, 14);
+    take_picture(&mut game.0, "workshop-car".into());
+    game.frame();
+    game.put(Vec2::new(1.7, 13.5), FLOOR, true);
+    advance(game, 12);
+    take_picture(&mut game.0, "workshop-infirmary".into());
+    game.frame();
+}
+
+/// Exercise both sizes of ticket. `marks` is a test tally in a fresh
+/// profile. The test binary never reads or writes real legacy files.
+fn homecoming(game: &mut Game, name: &str, stride: usize) {
+    if name == "marks" {
+        tap(game, KeyCode::KeyE);
+        if game.open_page() == Some(MenuKind::Lands) {
+            tap(game, KeyCode::Enter);
+        }
+        game.wait_until(15., |game| game.is_in_control());
+        let mut run = game.run();
+        run.trips = 7;
+        run.tally.ember_level = 9;
+        run.tally.coal_burnt = 46;
+        run.tally.kills = 38;
+        run.tally.learned = crate::learn::Perk::ALL[..4].to_vec();
+    } else {
+        tap(game, KeyCode::Digit4);
+        game.get_to(Stop::Station, 6.);
+        advance(game, 6);
+    }
+    game.run().ending = Some(Ending::TookTheCore);
+    game.wait_until(5., |game| game.screen() == Screen::Over);
+    let reward = game.0.world().resource::<crate::Party>().reward;
+    assert_eq!(reward.is_some(), name == "marks");
+    let frames = if name == "marks" { 32 } else { 195 };
+    for i in 0..frames {
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("{name}-{i:03}"));
+        }
+        game.frame();
+    }
+    tap(game, KeyCode::Escape);
+    game.wait_until(3., |game| game.screen() == Screen::Title);
+}
+
+fn plant(game: &mut Game) {
+    use KeyCode::*;
+    let picture = |game: &mut Game, name: &str| {
+        advance(game, 16);
+        take_picture(&mut game.0, format!("plant-{name}"));
+        game.frame();
+    };
+    tap(game, Digit4);
+    game.get_to(Stop::Station, 6.);
+    tap(game, KeyO);
+    picture(game, "platform");
+    tap(game, KeyI);
+    picture(game, "wheel");
+    tap(game, KeyE);
+    tap(game, KeyI);
+    picture(game, "gate");
+    game.keys().press(KeyE);
+    advance(game, 35);
+    game.keys().release(KeyE);
+    game.frame();
+    let gate = game.part(Works::Door(Door::Gate));
+    game.put(gate - Vec2::Y * 2., 0., false);
+    picture(game, "inside");
+    tap(game, KeyI);
+    picture(game, "cold");
+    game.keys().press(KeyE);
+    picture(game, "firing");
+    advance(game, 23);
+    game.keys().release(KeyE);
+    picture(game, "power");
+    for i in 0..2 {
+        tap(game, KeyJ);
+        picture(game, &format!("before-{i}"));
+        game.keys().press(KeyE);
+        advance(game, 23);
+        game.keys().release(KeyE);
+        picture(game, &format!("running-{i}"));
+    }
+    assert_eq!(game.run().station.cooling(), 2);
+    tap(game, Digit4);
+    picture(game, "hall");
+}
+
+/// Begin a normal journey, watch the passing train and rekindle the fire.
+fn departure(game: &mut Game) {
+    use KeyCode::*;
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    // Game::whole starts at a repeat visit for most measurements.
+    game.0.world_mut().resource_mut::<Opening>().seen = false;
+    advance(game, 16);
+    tap(game, Enter);
+    advance(game, 12);
+    take_picture(&mut game.0, "route".into());
+    game.frame();
+    tap(game, Enter);
+    for i in 0..195 {
+        if i == 20 {
+            assert!(game.0.world().resource::<Opening>().is_on());
+        }
+        if i == 149 {
+            assert!(game.is_in_control());
+            game.keys().press(KeyE);
+        }
+        if i == 170 {
+            game.keys().release(KeyE);
+        }
+        if [3, 20, 45, 68, 99, 124, 145, 158, 173, 194].contains(&i) {
+            take_picture(&mut game.0, format!("departure-{i:03}"));
+        }
+        game.frame();
+    }
+    assert!(game.run().is_burning());
+}
+
+/// Check the route from the train to the new districts.
+fn roads(game: &mut Game) {
+    use crate::{
+        stops::{
+            MAP_CORNER,
+            districts::{self, LINE},
+        },
+        tryout::TOUR,
+    };
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    for (i, (key, _, stop)) in TOUR.into_iter().skip(1).enumerate() {
+        tap(game, key);
+        game.get_to(stop, 6.);
+        if i == 0 {
+            tap(game, KeyCode::KeyO);
+        }
+        game.run().hour = [15.9, 22., 12.][i % 3];
+        let join = districts::point(stop, b'}').unwrap().x - 1.5;
+        for (area, x) in [("start", 9.), ("join", join), ("end", join + 13.)] {
+            let at = Vec2::new(x + 0.5, (MAP_CORNER.y + LINE as i32) as f32 + 0.5);
+            game.run().tries.overview = Some(at);
+            game.put(at, 0., false);
+            advance(game, 8);
+            take_picture(&mut game.0, format!("road-{i}-{area}"));
+            game.frame();
+        }
+    }
+}
+
+fn shipment(game: &mut Game, stride: usize) {
+    use KeyCode::*;
+    tap(game, Digit6);
+    game.get_to(Stop::Village, 6.);
+    tap(game, KeyY);
+    advance(game, 8);
+    game.run().hour = 22.;
+    take_picture(&mut game.0, "parcel-prompt".into());
+    game.frame();
+    tap(game, KeyO);
+    advance(game, 8);
+    for i in 0..122 {
+        if i == 12 {
+            game.keys().press(KeyE);
+        }
+        if i == 32 {
+            game.keys().release(KeyE);
+        }
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("parcel-{i:03}"));
+        }
+        game.frame();
+    }
+    assert!(game.run().me.bag.is_empty());
+    assert!(!game.run().expedition.freight.available(0));
+}
+
+fn cool_the_plant(game: &mut Game) {
+    use KeyCode::*;
+    tap(game, Digit4);
+    game.get_to(Stop::Station, 6.);
+    for _ in 0..2 {
+        tap(game, KeyJ);
+        game.keys().press(KeyE);
+        advance(game, 20);
+        game.keys().release(KeyE);
+        game.frame();
+    }
+    assert_eq!(game.run().station.cooling(), 2);
+    tap(game, Digit4);
+    tap(game, Digit4);
+}
+
+/// Look up at the vessel, then follow the crane in first person. Keep
+/// playing while a new pose is built to catch missing frames in the clip.
+fn helmet(game: &mut Game, stride: usize) {
+    use crate::{
+        eyes::{Eyes, in_space},
+        station::PIT_AT,
+        stops::MAP_CORNER,
+    };
+    use KeyCode::*;
+    cool_the_plant(game);
+    tap(game, KeyO);
+    tap(game, KeyV);
+    game.wait_until(40., |g| *g.0.world().resource::<Eyes>() == Eyes::Own);
+    let at = MAP_CORNER.as_vec2() + PIT_AT;
+    let vessel = at - Vec2::splat(3.5);
+    let landing = at + Vec2::new(3.5, -0.5);
+    for i in 0..228 {
+        let elapsed = ((i as f32 - 56.) / 48.).clamp(0., 1.);
+        let wanted = match i {
+            0..=50 => in_space(vessel, 98.),
+            51..=105 => {
+                let along = (1. - elapsed / 0.59).max(0.);
+                let up = ((1. - elapsed) / 0.66).min(1.);
+                in_space(landing + Vec2::X * (4.5 * along), 33. + 52. * up)
+            }
+            _ => {
+                let world = game.0.world_mut();
+                let mut actors = world.query::<(&Stranger, &Pos)>();
+                let boss = actors.iter(world).find(|(s, _)| s.is_facility_guardian());
+                in_space(boss.map_or(landing, |(_, pos)| pos.tile), 29.)
+            }
+        };
+        let world = game.0.world_mut();
+        let pan = world.resource::<Gaze>().pan_toward(wanted);
+        world.write_message(pan);
+        if i >= 28 && (i - 28) % stride == 0 {
+            take_picture(&mut game.0, format!("helmet-{:03}", i - 28));
+        }
+        match i {
+            56 => game.keys().press(KeyE),
+            110 => {
+                assert!(game.run().carries_the_core());
+                game.keys().release(KeyE);
+                game.buttons().press(MouseButton::Right);
+            }
+            112 => {
+                game.buttons().release(MouseButton::Right);
+                game.keys().press(KeyS);
+            }
+            130 => game.keys().release(KeyS),
+            150 => game.buttons().press(MouseButton::Left),
+            200 => game.buttons().release(MouseButton::Left),
+            _ => {}
+        }
+        game.frame();
+    }
+    assert_eq!(*game.0.world().resource::<Eyes>(), Eyes::Own);
+    assert!(!game.run().carries_the_core());
+}
+
+/// Take the core and win with the actual longarm, two flares and two
+/// working pumps. Leave the instruments up to check the attack names.
+fn duel(mut game: Game, stride: usize) {
+    use KeyCode::*;
+    cool_the_plant(&mut game);
+    // Wait for the cooling announcement to clear the view of the gantry.
+    advance(&mut game, 56);
+    let mut trial = patrol::Defence::new(game.place());
+    game.run().tries.is_unhurt = false;
+    let mut bot = Bot::sitting_at(game, false);
+    for i in 0..470 {
+        if i % stride == 0 {
+            take_picture(&mut bot.game.0, format!("duel-{i:03}"));
+        }
+        match i {
+            16 => bot.game.keys().press(KeyE),
+            70 => {
+                assert!(bot.game.run().carries_the_core());
+                bot.game.keys().release(KeyE);
+                bot.game.buttons().press(MouseButton::Right);
+            }
+            72 => bot.game.buttons().release(MouseButton::Right),
+            74.. if i % 2 == 0 && bot.game.run().ending.is_none() => trial.think(&mut bot),
+            _ => {}
+        }
+        bot.game.frame();
+    }
+    advance(&mut bot.game, 6);
+    assert_eq!(bot.game.run().ending, Some(Ending::TookTheCore));
+}
+
+fn shoot(name: &str, stride: usize) {
+    use KeyCode::*;
+    let mut game = Game::whole();
+    // Exactly three steps per picture. Lerp and shaders also see 50 ms.
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            50,
+        )));
+    if name == "duel" {
+        duel(game, stride);
+        return;
+    }
+    if matches!(
+        name,
+        "album"
+            | "streets"
+            | "cases"
+            | "salvage"
+            | "shelters"
+            | "coaches"
+            | "boarding"
+            | "passing"
+            | "ambush"
+            | "helmet"
+            | "guides"
+            | "freight"
+            | "parcel"
+            | "workshop"
+            | "home"
+            | "marks"
+            | "plant"
+            | "departure"
+            | "roads"
+    ) {
+        match name {
+            "album" => book(&mut game),
+            "helmet" => helmet(&mut game, stride),
+            "guides" => guides(&mut game, stride),
+            "shelters" => workshops(&mut game),
+            "coaches" => coaches(&mut game),
+            "boarding" => boarding(&mut game, stride),
+            "passing" => passing(&mut game, stride),
+            "ambush" => boarded(&mut game, stride),
+            "home" | "marks" => homecoming(&mut game, name, stride),
+            "plant" => plant(&mut game),
+            "departure" => departure(&mut game),
+            "roads" => roads(&mut game),
+            "workshop" => workshop(&mut game),
+            "parcel" => shipment(&mut game, stride),
+            _ => streets(&mut game, name),
+        }
+        advance(&mut game, 6);
+        return;
+    }
+    let (key, stop, hour, frames) = match name {
+        "herd" => (Digit6, Stop::Village, 15.9, 112),
+        "pour" => (Digit5, Stop::Halt, 7.7, 112),
+        "wind" => (Digit7, Stop::Camp, 15.9, 112),
+        "neon" => (Digit8, Stop::Parking, 22., 112),
+        "sub" => (Digit9, Stop::IceShelf, 22., 112),
+        "arc" => (Digit0, Stop::Laboratory, 22., 112),
+        "saw" => (Digit6, Stop::Village, 15.9, 80),
+        "mill" => (Digit6, Stop::Village, 15.9, 80),
+        "skater" => (Digit8, Stop::Parking, 22., 105),
+        "drill" => (Digit9, Stop::IceShelf, 12., 88),
+        "core" => (Digit4, Stop::Station, 12., 158),
+        _ => panic!("Unknown tour scene {name}"),
+    };
+    tap(&mut game, key);
+    game.get_to(stop, 6.);
+    tap(&mut game, KeyO);
+    match name {
+        "core" => {
+            for _ in 0..4 {
+                tap(&mut game, Digit4);
+            }
+        }
+        "saw" => {
+            tap(&mut game, KeyB);
+            game.get_to(Stop::Sawmill, 6.);
+        }
+        "mill" | "drill" | "skater" => {
+            tap(&mut game, key);
+            let second = match name {
+                "mill" => Stop::Glasshouse,
+                "drill" => Stop::Caravan,
+                _ => Stop::Boulevard,
+            };
+            game.get_to(second, 6.);
+            if name != "skater" {
+                tap(&mut game, key);
+                game.get_to(
+                    if name == "mill" {
+                        Stop::Timber
+                    } else {
+                        Stop::DrillCamp
+                    },
+                    6.,
+                );
+            }
+        }
+        _ => tap(&mut game, KeyL),
+    }
+    game.run().hour = hour;
+    advance(&mut game, 18);
+    for i in 0..frames {
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("{name}-{i:03}"));
+        }
+        if i == 16 && matches!(name, "skater" | "drill" | "mill" | "core") {
+            game.keys().press(KeyE);
+        }
+        if i == 72 {
+            game.keys().release(KeyE);
+        }
+        game.frame();
+    }
+    advance(&mut game, 6);
+    match name {
+        "core" => assert!(game.run().carries_the_core()),
+        "skater" | "drill" | "mill" => assert!(game.run().expedition.active),
+        _ => {}
+    }
+}
+
+#[test]
+#[ignore = "saves a silent image sequence at 20 fps"]
+fn record_tour() {
+    let stride: usize = from_env("STRIDE").map_or(1, |s| s.parse().unwrap());
+    assert!(stride > 0);
+    for name in from_env("SCENES")
+        .unwrap_or_else(|| "core".to_string())
+        .split(',')
+    {
+        eprintln!("Recording {name}...");
+        shoot(name, stride);
+    }
+}

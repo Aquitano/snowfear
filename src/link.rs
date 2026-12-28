@@ -110,6 +110,11 @@ pub enum Note {
         deeds: Deeds,
         in_store: u32,
     },
+    /// From here on every key counts so many steps later, or sooner if it is less than nothing.
+    Shift {
+        session: u8,
+        steps: i8,
+    },
     /// Nothing comes from this seat any more after what has come already. From there on every key counts
     /// so many steps earlier, if whoever has left had the slowest line.
     Left {
@@ -139,6 +144,7 @@ impl Note {
         match *self {
             Note::Start(Start { session, .. })
             | Note::Keys { session, .. }
+            | Note::Shift { session, .. }
             | Note::Left { session, .. }
             | Note::Sum { session, .. }
             | Note::Wears { session, .. } => Some(session),

@@ -1,6 +1,8 @@
 //! What lies over the picture: instruments, prompts, lines of text and pages.
 
+pub mod boss;
 pub mod cards;
+pub mod chart;
 pub mod course;
 pub mod craft;
 pub mod dash;
@@ -9,12 +11,18 @@ pub mod enamel;
 pub mod friend;
 pub mod hearth;
 pub mod hits;
+pub mod itinerary;
+mod landscape;
 mod legacy;
 mod line;
 pub mod lists;
+pub mod moment;
 pub mod pack;
 pub mod pages;
+pub mod plant;
 pub mod pointer;
+pub mod prize;
+pub mod return_trip;
 pub mod toil;
 pub mod warmth;
 
@@ -49,11 +57,11 @@ use crate::{
     stops::Stop,
     train::car_at,
     view::{WorldCamera, zoom},
-    visitors::SOUND_LIMIT,
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, SIGHT_SIZE, marker, sight};
 use hearth::{Hearth, blank_hearth, is_short};
+use moment::Moment;
 use pages::{Pick, Sheet};
 use pointer::Presses;
 use warmth::{DIAL_SIZE, Dial, blank_dial};
@@ -308,7 +316,8 @@ pub fn fit_window(
     // letters cannot be drawn at half their grid.
     const PAGES_NEED: f32 = 384.0;
     let fits = (wanted.0.x as f32 / PAGES_NEED).floor();
-    let zoom = zoom(wanted.0).min(fits).max(2.0);
+    // The world camera can pull back without shrinking the type.
+    let zoom = (wanted.0.y as f32 / 240.0).round().min(fits).max(2.0);
     if is_resized {
         ui_scale.0 = zoom / window.scale_factor();
         let pixel = fine(zoom) / zoom;
@@ -484,6 +493,7 @@ fn press_of(name: &str) -> Option<Physical> {
         RIGHT => return Some(Physical::Mouse(MouseButton::Right)),
         "W" => KeyCode::KeyW,
         "A" => KeyCode::KeyA,
+        "B" => KeyCode::KeyB,
         "S" => KeyCode::KeyS,
         "D" => KeyCode::KeyD,
         "SPACE" => KeyCode::Space,
@@ -492,6 +502,19 @@ fn press_of(name: &str) -> Option<Physical> {
         "R" => KeyCode::KeyR,
         "F" => KeyCode::KeyF,
         "H" => KeyCode::KeyH,
+        "G" => KeyCode::KeyG,
+        "V" => KeyCode::KeyV,
+        "C" => KeyCode::KeyC,
+        "X" => KeyCode::KeyX,
+        "I" => KeyCode::KeyI,
+        "J" => KeyCode::KeyJ,
+        "K" => KeyCode::KeyK,
+        "L" => KeyCode::KeyL,
+        "N" => KeyCode::KeyN,
+        "O" => KeyCode::KeyO,
+        "U" => KeyCode::KeyU,
+        "Y" => KeyCode::KeyY,
+        "4" => KeyCode::Digit4,
         "M" => KeyCode::KeyM,
         "TAB" => KeyCode::Tab,
         "ESC" => KeyCode::Escape,
@@ -605,19 +628,24 @@ pub fn spawn_hud(
                 spawn_sound(left, font);
                 spawn_ice(left, font);
                 spawn_bag(left, font, bag);
+                chart::hint(left, font);
             });
             // High enough to leave what it speaks of in sight.
             spawn_banner(hud, font, Panel::Banner, 14.0, 3.0);
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
+            prize::spawn_prize(hud, font);
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
+            chart::spawn(hud, font, &mut images);
         });
+    itinerary::spawn(&mut commands, &mut images);
     hits::spawn_strokes(&mut commands, &mut images);
     friend::spawn_friend(&mut commands, font, &mut images);
     down::spawn_down(&mut commands, font);
-    spawn_last_page(&mut commands, font);
+    moment::spawn_moment(&mut commands, font);
+    spawn_last_page(&mut commands, font, &mut images);
 }
 
-fn spawn_last_page(commands: &mut Commands, font: &Font) {
+fn spawn_last_page(commands: &mut Commands, font: &Font, images: &mut Assets<Image>) {
     commands
         .spawn((
             Panel::Over,
@@ -625,7 +653,9 @@ fn spawn_last_page(commands: &mut Commands, font: &Font) {
             BackgroundColor(Color::srgba(0.02, 0.02, 0.04, 0.78)),
         ))
         .with_children(|over| {
+            return_trip::vista(over, images);
             over.spawn((
+                return_trip::Ticket,
                 Plate::Page.node(),
                 Node {
                     max_width: px(310),
@@ -791,6 +821,7 @@ fn spawn_top(
             column
                 .spawn((Panel::Now, Plate::Glass.node(), padded(4.0, 0.0)))
                 .with_child((Readout::Now, lettering(font, "", 1.0, TEXT)));
+            plant::spawn(column, font);
             column.spawn((Panel::Strip, Node::default())).with_child((
                 Strip,
                 High(course::SIZE.y),
@@ -974,6 +1005,7 @@ fn spawn_bottom(
                             spawn_prompt(row, font, slot);
                         }
                     });
+                boss::spawn_boss(column, font);
             });
         bottom
             .spawn(corner(JustifyContent::FlexEnd))
@@ -1050,7 +1082,7 @@ fn spawn_stores(left: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<Ima
 const SOUND_MARKS: [f32; 2] = [0.5, 0.75];
 
 fn sound(run: &Run) -> (f32, &'static str, Color) {
-    let share = run.visitors.sound / SOUND_LIMIT;
+    let share = run.visitors.sound / run.sound_limit();
     if share >= SOUND_MARKS[1] {
         (share, "LOUD", REFUSED)
     } else if share >= SOUND_MARKS[0] {
@@ -1172,7 +1204,7 @@ pub fn show_panels(
     opening: Res<Opening>,
     menu: Res<Menu>,
     (eyes, gaze): (Res<Eyes>, Res<Gaze>),
-    banner: Res<Banner>,
+    (banner, moment, ground): (Res<Banner>, Res<Moment>, Res<crate::ground::Ground>),
     time: Res<Time<Real>>,
     mut panels: Query<(&Panel, &mut Node, Option<&mut Softly>)>,
     cards: Query<(), With<cards::Hand>>,
@@ -1188,11 +1220,16 @@ pub fn show_panels(
     // The title over the cards stands where the sign hangs.
     let is_learning =
         matches!(menu.kind, Some(MenuKind::Learn | MenuKind::Blueprints)) || !cards.is_empty();
-    let is_awake = run.trips > 0 || run.tally.coal_burnt > 0;
+    // A tour begins with a live fire but no completed journeys.
+    let is_awake = run.tries.touring || run.trips > 0 || run.tally.coal_burnt > 0;
     let is_choosing_a_way = menu.kind == Some(MenuKind::Routes);
     for (panel, mut node, softly) in &mut panels {
         let visible = match panel {
-            Panel::Playing => screen == Screen::Playing && !opening.is_on(),
+            Panel::Playing => {
+                screen == Screen::Playing
+                    && !opening.is_on()
+                    && (!run.tries.photograph || is_reading || run.ending.is_some())
+            }
             Panel::Sight => *eyes == Eyes::Own && gaze.away < 1.0 && !is_reading,
             // Before the first coal there is one thing to do, and nothing else on the screen.
             Panel::Instruments => is_awake && !is_reading,
@@ -1219,14 +1256,19 @@ pub fn show_panels(
             }
             Panel::Sound => run.sound_matters() && !is_reading,
             Panel::Ice => {
-                matches!(run.journey, Journey::Docked(Stop::Lake | Stop::Breakwater))
+                run.is_docked()
+                    && !ground.ice.is_empty()
                     && !own.player.aboard
                     && run.me.fallen.is_none()
                     && !is_reading
             }
             // Before the first stop nobody has seen wood or scrap.
             Panel::Goal => {
-                run.ticket().is_some() && (run.trips > 0 || run.is_docked()) && !is_reading
+                run.ticket().is_some()
+                    && (run.trips > 0 || run.is_docked())
+                    && !is_reading
+                    && !run.tries.touring
+                    && (own.player.aboard || run.journey != Journey::Docked(Stop::Station))
             }
             Panel::Ready => run.ticket().is_some_and(|wish| wish.is_affordable(&run)),
             Panel::Pieces(index) => run
@@ -1237,7 +1279,10 @@ pub fn show_panels(
             Panel::Flares => run.me.flares > 0,
             // The world goes on behind most pages, so it can still warn somebody who reads.
             Panel::Message(line) => {
-                *line < message.0.len() && !menu.stops_the_world() && !is_choosing_a_way
+                *line < message.0.len()
+                    && !menu.stops_the_world()
+                    && !is_choosing_a_way
+                    && !(run.tries.touring && is_reading)
             }
             Panel::Speaker(line) => message
                 .0
@@ -1245,15 +1290,16 @@ pub fn show_panels(
                 .is_some_and(|(said, _)| said.speaker.is_some()),
             Panel::Banner | Panel::Place => {
                 // Whoever has been left behind reads there what that means for them.
-                banner.left > 0.0
-                    && !run.is_gone(own.player.who)
-                    && banner.is_for(own.player.who)
-                    && banner.is_place == matches!(panel, Panel::Place)
-                    && (!is_reading || banner.is_bad && !menu.stops_the_world())
+                banner.of(own.player.who).is_some_and(|it| {
+                    it.gun.is_none()
+                        && it.is_place == matches!(panel, Panel::Place)
+                        && (!is_reading || it.is_bad && !menu.stops_the_world())
+                        && (it.is_bad || !moment.is_on())
+                }) && !run.is_gone(own.player.who)
                     && !is_learning
                     && screen == Screen::Playing
             }
-            Panel::Over => screen == Screen::Over,
+            Panel::Over => screen == Screen::Over && !moment.is_on(),
         };
         let Some(mut softly) = softly else {
             show(&mut node, visible);
@@ -1366,7 +1412,7 @@ pub fn hear(
 }
 
 /// What is happening now, in a few words.
-fn now(run: &Run, motion: &Motion) -> String {
+fn now(run: &Run, motion: &Motion, here: Vec2) -> String {
     if run.is_lied_to {
         return "TURN AROUND".into();
     }
@@ -1382,7 +1428,10 @@ fn now(run: &Run, motion: &Motion) -> String {
         Journey::Rolling => String::new(),
         Journey::Docked(stop) => {
             let minutes = (run.hour.rem_euclid(24.0) * 60.0) as u32;
-            let name = stop.name().to_uppercase();
+            let district = crate::stops::districts::square(stop)
+                .filter(|centre| here.distance_squared(*centre) < 121. && run.expedition.discovered)
+                .and_then(|_| crate::stops::districts::name(stop));
+            let name = district.unwrap_or_else(|| stop.name()).to_uppercase();
             let cold = degrees(stop, run.trips, run.hour);
             format!("{name}   {}:{:02}   {cold}°", minutes / 60, minutes % 60)
         }
@@ -1407,7 +1456,7 @@ pub fn write_readouts(
 ) {
     for (readout, mut text, mut color) in &mut readouts {
         let line = match *readout {
-            Readout::Now => now(&run, &motion),
+            Readout::Now => now(&run, &motion, own.tile),
             Readout::Fire if run.is_burning() => format!("{:.0} s", run.fire_lasts().ceil()),
             Readout::Fire => "out".into(),
             Readout::Boiler => match run.fire.pressure {
@@ -1476,11 +1525,18 @@ pub fn write_readouts(
                     None => continue,
                 }
             }
-            Readout::BannerTitle => {
-                color.set_if_neq(TextColor(if banner.is_bad { REFUSED } else { ACCENT }));
-                banner.title.clone()
+            // The last one stays while it fades.
+            Readout::BannerTitle | Readout::BannerLine => {
+                let shown = banner.of(own.player.who).filter(|it| it.gun.is_none());
+                let Some(notice) = shown else { continue };
+                if *readout == Readout::BannerLine {
+                    notice.line.clone()
+                } else {
+                    let wanted = if notice.is_bad { REFUSED } else { ACCENT };
+                    color.set_if_neq(TextColor(wanted));
+                    notice.title.clone()
+                }
             }
-            Readout::BannerLine => banner.line.clone(),
             Readout::EndingTitle => {
                 let has_won = run.ending == Some(Ending::TookTheCore);
                 color.set_if_neq(TextColor(if has_won { ACCENT } else { REFUSED }));
@@ -1542,7 +1598,9 @@ fn last_words(ending: Ending, run: &Run) -> String {
         Ending::LeftBehind => {
             "The train gets smaller. Then you only hear it.\nBehind you somebody shuts a door."
         }
-        Ending::TookTheCore => "The guardian falls under the lamps. You carry the reactor home.",
+        Ending::TookTheCore => {
+            "As you bring the core home, the windows light up\none house at a time."
+        }
         Ending::Retired => {
             "You pull the brake and hang up your coat.\nThe next crew takes the night shift."
         }
@@ -1570,8 +1628,17 @@ fn last_words(ending: Ending, run: &Run) -> String {
         }
         _ => story.into(),
     };
-    let next = "The next one will find you behind them.";
     let tally = &run.tally;
+    if ending == Ending::TookTheCore {
+        return format!(
+            "{story}\nStops {}   Branches {}   Kills {}   Coal burnt {}",
+            run.trips,
+            run.bosses_beaten.len(),
+            tally.kills,
+            tally.coal_burnt
+        );
+    }
+    let next = "The next one will find you behind them.";
     format!(
         "{story}\n{next}\n\nStops {}   Kills {}   Cars cut {}\nCoal burnt {}   Level {}   Best {}",
         run.trips,
@@ -1584,6 +1651,9 @@ fn last_words(ending: Ending, run: &Run) -> String {
 }
 
 pub fn offer_prompts(
+    keys: Res<ButtonInput<KeyCode>>,
+    ground: Res<crate::ground::Ground>,
+    sites: Query<(&crate::expedition::shelters::Burner, &Pos)>,
     screen: Res<State<Screen>>,
     run: Res<Run>,
     own: Res<Own>,
@@ -1599,12 +1669,20 @@ pub fn offer_prompts(
     let target = &own.target;
     // Whoever has been left behind stands where somebody else is, and cannot do anything there.
     let is_gone = run.is_gone(own.player.who);
-    let prompts = if menu.is_open() || is_gone || *screen.get() != Screen::Playing {
+    let looking =
+        (run.is_docked() && keys.pressed(KeyCode::KeyG)) || crate::tryout::watching_boss(&run);
+    let prompts = if looking || menu.is_open() || is_gone || *screen.get() != Screen::Playing {
         Vec::new()
     } else if let Some(placing) = own.player.placing {
         placing_prompts(&run, placing)
     } else {
-        prompts(target, &run, &own.player)
+        let mut line = prompts(target, &run, &own.player);
+        if line.is_empty()
+            && let Some(prompt) = crate::expedition::shelters::prompt(&run, &own, &ground, &sites)
+        {
+            line.push(prompt);
+        }
+        line
     };
     for (part, mut node, text, color, cap) in &mut parts {
         let (PromptPart::Whole(slot)

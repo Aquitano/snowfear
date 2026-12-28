@@ -20,7 +20,7 @@ use tokio::{
     task::JoinSet,
 };
 
-use super::{Card, GOODBYE, Link, News, Note, Start, TO_THE_HOST, Why, crew::Book};
+use super::{Card, GOODBYE, LONGEST_DELAY, Link, News, Note, Start, TO_THE_HOST, Why, crew::Book};
 use crate::{
     controls::Deeds,
     legacy::{Legacy, Progress},
@@ -537,13 +537,14 @@ fn length(kind: u8) -> Result<usize> {
         // As long as in every version before and after this one, or two versions could not tell each
         // other that they differ.
         0 => 15,
-        1..=3 | 9 | 11 => 0,
+        1..=3 | 9 | 13 => 0,
         4 => 1,
         5 => START_BYTES,
         6 => 3 + Deeds::LENGTH,
         7 => 4,
         8 => 13,
         10 => 3,
+        11 => 2,
         12 => super::CARD_BYTES,
         _ => bail!("not a note"),
     })
@@ -603,7 +604,7 @@ fn encode(note: Note) -> Vec<u8> {
             bytes
         }
         Note::Bye => vec![9],
-        Note::Remember => vec![11],
+        Note::Remember => vec![13],
         Note::Card(Card(card)) => {
             let mut bytes = vec![12];
             bytes.extend(card);
@@ -614,6 +615,7 @@ fn encode(note: Note) -> Vec<u8> {
             seat,
             wear,
         } => vec![10, session, small(seat), wear],
+        Note::Shift { session, steps } => vec![11, session, steps.to_le_bytes()[0]],
     }
 }
 
@@ -651,7 +653,7 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
             let seed = u64::from_le_bytes(take(bytes)?);
             let [delay, seats, you] = take(bytes)?;
             let skins = take::<SEATS>(bytes)?.map(|id| Skin::ALL.get(usize::from(id)).copied());
-            let legacy = Legacy::unpack(take(bytes)?);
+            let legacy = Legacy::unpack(take(bytes)?).context("invalid legacy")?;
             let mut guests = [Progress::default(); SEATS - 1];
             for guest in &mut guests {
                 *guest = Progress::unpack(&take::<{ Progress::LENGTH }>(bytes)?)
@@ -695,7 +697,7 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
             }
         }
         9 => Note::Bye,
-        11 => Note::Remember,
+        13 => Note::Remember,
         12 => Note::Card(Card(take(bytes)?)),
         10 => {
             let [session, who, wear] = take(bytes)?;
@@ -704,6 +706,15 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
                 seat: seat(who)?,
                 wear,
             }
+        }
+        11 => {
+            let [session, steps] = take(bytes)?;
+            let steps = i8::from_le_bytes([steps]);
+            ensure!(
+                (1..=LONGEST_DELAY).contains(&u32::from(steps.unsigned_abs())),
+                "no such shift"
+            );
+            Note::Shift { session, steps }
         }
         _ => bail!("not a note"),
     })
@@ -785,6 +796,14 @@ mod tests {
                 seat: 2,
                 wear: 8,
             },
+            Note::Shift {
+                session: 9,
+                steps: 2,
+            },
+            Note::Shift {
+                session: 9,
+                steps: -1,
+            },
             Note::Bye,
             Note::Remember,
             Note::Card(Card([42; super::super::CARD_BYTES])),
@@ -807,7 +826,8 @@ mod tests {
                 assert!(seat < SEATS);
             }
         }
-        assert!(length(13).is_err() && decode(4, &[99]).is_err());
+        assert!(length(14).is_err() && decode(4, &[99]).is_err());
+        assert!(decode(11, &[0, 0]).is_err() && decode(11, &[0, 128]).is_err());
         assert!(decode(6, &[0, 4, 0]).is_err() && decode(5, &[1]).is_err());
     }
 

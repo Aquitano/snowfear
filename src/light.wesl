@@ -7,14 +7,35 @@ struct Light {
     color: vec4<f32>,
     // Radius and power of the lit air around the lamp, what the lamp reaches, shadow mode (0 none, 1 scenery, 2 also figures).
     halo: vec4<f32>,
+    // From source to focus and the radius there. Zero for an ordinary lamp.
+    cone: vec4<f32>,
 }
 
 struct Figure {
     // Position in model space, and the light in which it casts a shadow.
     place: vec4<f32>,
     // First column of its picture from above, counted from where it stands. How dark its shadow is, and how
-    // far it goes from its place with 32 times its height.
+    // far it goes from its place with 128 times its height.
     corner: vec4<f32>,
+}
+
+struct Strike {
+    // Origin, inner and outer radius (or half-width and length) in tiles.
+    shape: vec4<f32>,
+    // Direction along a lane, style and elapsed fraction.
+    trace: vec4<f32>,
+}
+
+struct Warnings {
+    counts: vec4<f32>,
+    strikes: array<Strike, 12>,
+    walls: array<vec4<f32>, 96>,
+}
+
+// Two bits per tile. The same floor slides past both cameras.
+struct Glaze {
+    corner: vec4<f32>,
+    rows: array<vec4<u32>, 42>,
 }
 
 struct Lighting {
@@ -25,7 +46,7 @@ struct Lighting {
     // Sun or moon (w is set if it casts figure shadows), and the direction to it with a length of 1 along the ground.
     beam: vec4<f32>,
     beam_from: vec4<f32>,
-    // First column of the relief map and its side.
+    // First column of the relief map, its side and the northern light.
     map: vec4<f32>,
     // Canvas centre, and the way on the screen to where a blow came from. Its length is its force.
     camera: vec4<f32>,
@@ -44,11 +65,13 @@ struct Lighting {
     // How far the wind has gone along both axes, how hard it blows at the moment, and the storm.
     wind: vec4<f32>,
     // The numbers of the lamps whose light can show: outside, under a roof, and those with a halo. Behind them how
-    // many of each there are.
+    // many of each there are. The fourth count is the number of crew figures.
     shown: array<vec4<f32>, 24>,
     shown_count: vec4<f32>,
     lights: array<Light, 24>,
     figures: array<Figure, 12>,
+    warnings: Warnings,
+    glaze: Glaze,
 }
 
 @group(constants::MATERIAL_BIND_GROUP) @binding(0) var<uniform> lighting: Lighting;
@@ -97,7 +120,6 @@ const CEILING: f32 = 64.0;
 const HALF_CAR: f32 = 32.0;
 // Lowest and highest place of its windows.
 const WINDOWS: vec2<f32> = vec2<f32>(32.0, 58.0);
-const FIGURE_SIDE: i32 = 32;
 // The number of the light that stands for the sun or moon.
 const BEAM: i32 = 24;
 const INDOORS: f32 = 1.0;
@@ -159,6 +181,15 @@ fn is_on_board(from_feet: vec3<f32>) -> bool {
     return abs(from_feet.x + from_feet.y) < BOARD.y && abs(from_feet.x) < BOARD.x && from_feet.z > 0.5 && from_feet.z < BOARD.z;
 }
 
+// Each figure occupies a square. Wide machines need more columns than a person.
+fn figure_column(i: i32, cell: vec2<i32>) -> vec4<f32> {
+    let side = i32(textureDimensions(figures, 0).y);
+    if all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(side)) {
+        return textureLoad(figures, cell + vec2<i32>(i * side, 0), 0);
+    }
+    return vec4<f32>(0.0);
+}
+
 // How much light gets past the people. Nobody casts a shadow on themselves.
 fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, reach: f32, blur: f32, lamp: i32) -> f32 {
     var past = 1.0;
@@ -174,7 +205,7 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
         if is_among_them
             && lamp != BEAM
             && length(lighting.lights[lamp].place.xy - figure.place.xy) < 12.0
-            && lighting.lights[lamp].place.z < figure.place.z + floor(figure.corner.w / 32.0)
+            && lighting.lights[lamp].place.z < figure.place.z + floor(figure.corner.w / 128.0)
         {
             continue;
         }
@@ -183,28 +214,28 @@ fn past_figures(place: vec3<f32>, start: vec3<f32>, way: vec2<f32>, rise: f32, r
         let aside = length(offset.xy + way * along);
         let is_own = is_on_board(place - figure.place.xyz) || (length(place.xy - figure.place.xy) < 15.0 && place.z > figure.place.z + 2.0);
         let extent = i32(figure.corner.w);
-        let wide = f32(extent % 32);
+        let wide = f32(extent % 128);
         if is_own || aside > wide || along < -wide || along > reach + wide {
             continue;
         }
         var open = 1.0;
         // In the same steps for everybody, only later. Otherwise the shadow would shimmer.
-        var at = max(along - 24.0, 0.0);
+        let span = max(24.0, ceil(wide / 1.5) * 1.5);
+        var at = max(along - span, 0.0);
         at += ceil(max(along - wide - at, 0.0) / 1.5) * 1.5;
         let end = min(along + wide, reach);
         // Whatever passes high enough over the head is not in the shadow.
-        if offset.z + rise * select(at, end, rise < 0.0) >= f32(extent / 32) + blur * end + 0.8 {
+        if offset.z + rise * select(at, end, rise < 0.0) >= f32(extent / 128) + blur * end + 0.8 {
             continue;
         }
-        for (var step = 0; step < 32; step++) {
+        // At most a full diameter in steps of 1.5 model pixels.
+        for (var step = 0; step < 170; step++) {
             if at >= end || open <= 0.0 {
                 break;
             }
             let cell = vec2<i32>(floor((offset.xy + way * at) / COLUMN) - figure.corner.xy);
-            if all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(FIGURE_SIDE)) {
-                let solid = textureLoad(figures, cell + vec2<i32>(i * FIGURE_SIDE, 0), 0) * 255.0;
-                open = min(open, gap_to(solid, offset.z + rise * at) / (blur * at + 0.8));
-            }
+            let solid = figure_column(i, cell) * 255.0;
+            open = min(open, gap_to(solid, offset.z + rise * at) / (blur * at + 0.8));
             at += 1.5;
         }
         past *= 1.0 - (1.0 - toned(open)) * select(figure.corner.z, 1.0, is_among_them);
@@ -277,11 +308,83 @@ struct Shine {
     light: vec3<f32>,
     brightest: vec3<f32>,
     towards: vec3<f32>,
+    glint: vec3<f32>,
+}
+
+// Distance across a reflected ray, the rise and strength of the reflected
+// light. The cuts in the highlight are fixed to the material, so they go
+// past the viewer with the paving even while the train is moving.
+struct Surface {
+    towards: vec2<f32>,
+    slope: vec2<f32>,
+    split: f32,
+    power: f32,
+}
+
+fn finish_at(place: vec3<f32>, floor_pixel: bool) -> Surface {
+    var surface = Surface(vec2<f32>(0.0), vec2<f32>(0.0), 0.0, 0.0);
+    if !floor_pixel || place.z >= FLOOR || lighting.glaze.corner.z == 0.0 {
+        return surface;
+    }
+    let p = place.xy - lighting.glaze.corner.xy;
+    let at = vec2<i32>(floor(p / 16.0));
+    if any(at < vec2<i32>(0)) || at.x >= 64 || at.y >= 42 {
+        return surface;
+    }
+    let word = lighting.glaze.rows[at.y][at.x / 16];
+    let kind = (word >> (2u * (u32(at.x) & 15u))) & 3u;
+    if kind == 0u {
+        return surface;
+    }
+    let eye = select(vec3<f32>(1.0), lighting.eye.xyz - place, lighting.eye.w > 0.0);
+    let far = max(length(eye.xy), 0.001);
+    surface.towards = eye.xy / far;
+    surface.slope = normalize(vec2<f32>(far, max(eye.z, 0.0)));
+    let grain = vec2<f32>(p.x - p.y, (p.x + p.y) * 0.5);
+    let cut = hash(floor(grain / vec2<f32>(8.0, 1.0)));
+    let shard = hash(floor(p * 0.5));
+    let wet = kind == 3u;
+    let ice_sheet = kind == 2u;
+    let level = select(select(0.13, 0.25, ice_sheet), 0.42, wet);
+    surface.split = (cut - 0.5) * select(7.5, 3.2, wet);
+    surface.power = level * (0.32 + cut + shard * 0.31);
+    if cut < select(0.37, 0.22, wet) {
+        surface.power *= 0.1;
+    }
+    return surface;
+}
+
+// Look toward the image of the lamp under the ground. A rough surface
+// stretches the image along the ray while a wet one holds a sharp core.
+fn reflected(surface: Surface, to_lamp: vec3<f32>) -> f32 {
+    let way = surface.towards;
+    let along = -dot(to_lamp.xy, way);
+    let across = dot(to_lamp.xy, vec2<f32>(way.y, -way.x)) + surface.split;
+    let shift = dot(vec2<f32>(to_lamp.z, -along), surface.slope);
+    let width = min(9.0, 2.4 + to_lamp.z * 0.058);
+    let height = 11.0 + min(to_lamp.z * 0.61, 58.0);
+    let left = vec2<f32>(across, shift) / vec2<f32>(width, height);
+    let gloss = max(0.0, 1.0 - dot(left, left));
+    let streak = max(0.0, 1.0 - abs(left.x * 2.0)) * max(0.0, 1.0 - abs(left.y * 0.72));
+    return (gloss * gloss + streak) * surface.power;
 }
 
 // `start` is where the ways to the lamps begin, a little off the place itself.
-fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<i32>, is_indoors: bool) -> Shine {
-    var found = Shine(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0));
+// The same edge lights a wall, the snow beneath it and the dust between.
+// Work in model space so the beam does not turn with the camera.
+fn cone_light(cone: vec4<f32>, to_light: vec3<f32>) -> f32 {
+    let along = -dot(to_light, cone.xyz) / max(dot(cone.xyz, cone.xyz), 1.0);
+    if along <= 0.0 {
+        return 0.0;
+    }
+    let spread = 2.0 + cone.w * along;
+    let edge = length(to_light + cone.xyz * along) / spread;
+    return 1.0 - smoothstep(0.57, 1.0, edge);
+}
+
+fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<i32>, is_indoors: bool, floor_pixel: bool) -> Shine {
+    var found = Shine(vec3<f32>(0.0), vec3<f32>(0.0), vec3<f32>(0.0, 0.0, 1.0), vec3<f32>(0.0));
+    let surface = finish_at(place, floor_pixel);
     // Walls keep light in or out. What falls through the windows is a light of its own.
     let count = i32(select(lighting.shown_count.x, lighting.shown_count.y, is_indoors));
     for (var nth = 0; nth < count; nth++) {
@@ -295,7 +398,13 @@ fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<
         // Above the lamp its light ends sooner.
         let away = length(vec2<f32>(along, min(to_light.z, 0.0))) / source.place.w;
         let reach = max(1.0 - away, 0.0);
-        let power = source.color.a * reach * reach * (3.0 - 2.0 * reach) * turned_to(normal, to_light);
+        var power = source.color.a * reach * reach * (3.0 - 2.0 * reach) * turned_to(normal, to_light);
+        if source.cone.w > 0.0 {
+            // The unshielded rear of the lamp lights the railing and cabin.
+            // This local spill falls off before the cone reaches the ground.
+            let spill = 0.65 * (1.0 - smoothstep(25.0, 79.0, length(to_light)));
+            power *= max(spill, cone_light(source.cone, to_light));
+        }
         if power < 0.02 {
             continue;
         }
@@ -329,6 +438,10 @@ fn shine_on(place: vec3<f32>, start: vec3<f32>, normal: vec3<f32>, column: vec2<
         }
         let shine = source.color.rgb * power * open;
         found.light += shine;
+        // A wall that blocks the lamp also blocks its reflection.
+        if surface.power > 0.0 && open > 0.0 && to_light.z > 3.0 {
+            found.glint += shine * reflected(surface, source.place.xyz - place);
+        }
         if shine.g > found.brightest.g {
             found.brightest = shine;
             found.towards = to_light;
@@ -440,6 +553,168 @@ fn fragment(mesh: VertexOutput) -> @location(0) vec4<f32> {
     return from_above(mesh.uv);
 }
 
+// The same slabs as Ground::is_clear. Only pixels inside a strike get here.
+// A closed door can still cut the projection off after the warning starts.
+fn behind_cover(origin: vec2<f32>, ray: vec2<f32>) -> bool {
+    let way = select(ray, vec2<f32>(0.000001), abs(ray) < vec2<f32>(0.000001));
+    let inverse = vec2<f32>(1.0) / way;
+    for (var i = 0; i < i32(lighting.warnings.counts.y); i++) {
+        let wall = lighting.warnings.walls[i];
+        let first = (wall.xy - origin) * inverse;
+        let last = (wall.zw - origin) * inverse;
+        let enter = min(first, last);
+        let leave = max(first, last);
+        if max(0.0, max(enter.x, enter.y)) <= min(1.0, min(leave.x, leave.y)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+// The colour left in the snow by a broken machine. Friendly effects
+// grow out from the centre. Reserve bright, solid borders for danger.
+fn residue(kind: i32, delta: vec2<f32>, distance: f32, reach: f32, t: f32) -> vec3<f32> {
+    let r = distance / reach;
+    let rim = 1.0 - smoothstep(0.94, 1.0, r);
+    let fade = (1.0 - smoothstep(0.87, 1.0, t)) * rim;
+    let bed = floor(delta * 8.0);
+    let grain = hash(bed);
+    let angle = atan2(delta.y, delta.x + 0.00001);
+    let spread = smoothstep(0.0, 0.16, t * 3.0 - r * 0.14);
+    if kind == 6 {
+        // Translucent sap. The thin outer meniscus catches the light.
+        let lip = r + sin(angle * 5.0 + 1.0) * 0.049 + sin(angle * 9.0) * 0.058 + grain * 0.079;
+        let edge = (1.0 - smoothstep(0.009, 0.054, abs(lip - 0.85))) * 0.28;
+        let pool = (1.0 - smoothstep(0.84, 0.9, lip)) * (0.057 + 0.085 * grain);
+        let fleck = smoothstep(0.974, 1.0, grain) * (0.49 + 0.44 * sin(angle * 5.0 + 42.0 * t));
+        return vec3<f32>(0.31, 1.0, 0.41) * fade * spread * (edge + pool + fleck);
+    }
+    if kind == 7 {
+        // Crossed ropes and pale knots. Draw the weave in world space so
+        // the diamond openings lie flat in either camera.
+        let knot = abs(fract((delta + sin(delta.yx * 1.6) * 0.078) * 1.6 + 0.5) - 0.5);
+        let thread = 1.0 - smoothstep(0.014, 0.106, min(knot.x, knot.y));
+        let knots = 1.0 - smoothstep(0.05, 0.169, length(knot));
+        let edge = 1.0 - smoothstep(0.012, 0.044, abs(0.93 - r));
+        return (vec3<f32>(0.74, 0.82, 0.53) * (thread * 0.235 + edge * 0.18)
+            + vec3<f32>(0.43, 0.91, 0.82) * knots * 0.36) * fade * spread;
+    }
+    if kind == 8 {
+        // Low clouds caught in the draught under a sickroom door.
+        let ripple = sin(delta.x * 2.6 - t * 11.0) + cos(delta.y * 3.1 + t * 7.0);
+        let twist = sin(distance * 5.0 + ripple + 9.0 * t);
+        return vec3<f32>(0.58, 0.26, 0.98) * fade * spread * (0.08 + 0.18 * smoothstep(0.23, 1.0, twist));
+    }
+    if kind == 9 {
+        let arm = sin(3.0 * angle + 15.0 * r + 19.0 * t);
+        let streak = smoothstep(0.78, 1.0, arm);
+        return vec3<f32>(0.69, 0.31, 1.0) * rim * (1.0 - 0.72 * r) * (0.053 + 0.39 * streak);
+    }
+    if kind == 10 {
+        // A whorl of leaves, then tiny points of pollen.
+        let leaf = abs(sin(5.0 * angle + 2.0 * r));
+        let sprout = (1.0 - smoothstep(0.48, 0.6, leaf + 2.2 * abs(r - 0.54))) * 0.16;
+        let pollen = smoothstep(0.944, 1.0, grain) * (0.46 + 0.39 * sin(36.0 * t + angle));
+        return (vec3<f32>(0.26, 0.91, 0.18) * (0.038 + sprout)
+            + vec3<f32>(1.0, 0.86, 0.38) * pollen) * fade * spread;
+    }
+    if kind == 11 {
+        let coal = smoothstep(0.82, 1.0, grain) * (0.32 + 0.29 * sin(51.0 * t + 5.0 * distance));
+        return vec3<f32>(1.0, 0.30, 0.04) * (0.14 + coal) * fade * (1.0 - r * 0.71);
+    }
+    if kind == 12 || kind == 13 {
+        let fire = vec3<f32>(1.0, 0.56, 0.073);
+        let ice = vec3<f32>(0.23, 0.74, 1.0);
+        let dash = smoothstep(0.23, 0.64, sin(32.0 * angle));
+        let tick = (1.0 - smoothstep(0.008, 0.038, abs(r - 0.94))) * dash;
+        let fuse = 1.0 - smoothstep(0.009, 0.056, abs(r - t));
+        return select(fire, ice, kind == 13) * rim * (0.025 + 0.4 * tick + 0.39 * fuse);
+    }
+    if kind == 14 {
+        let spoke = abs(sin(3.0 * angle)) * r;
+        let flake = 1.0 - smoothstep(0.009, 0.052, spoke);
+        let point = abs(fract((r - spoke * 0.29) * 5.0) - 0.5);
+        let tine = (1.0 - smoothstep(0.016, 0.135, point)) * (1.0 - smoothstep(0.0, 0.28, spoke));
+        return vec3<f32>(0.42, 0.79, 1.0) * fade * (0.041 + max(flake, tine) * 0.58) * (1.0 - t);
+    }
+    // A current runs out along the copper traces three times.
+    let path = abs(sin(angle * 6.0 + floor(10.0 * r) * 0.38));
+    let pulse = 1.0 - smoothstep(0.012, 0.33, abs(fract(t * 3.0) * 1.7 - r));
+    let trace = 1.0 - smoothstep(0.033, 0.23, path * r);
+    return vec3<f32>(0.16, 0.85, 1.0) * fade * (trace * (0.066 + 0.46 * pulse) + 0.077 * pulse);
+}
+
+// A moving line tells how long there is left. The edge stays put on the
+// actual reach of the blow. Plungers come from above and ignore cover.
+fn warning_light(at: vec2<f32>) -> vec3<f32> {
+    var light = vec3<f32>(0.0);
+    for (var i = 0; i < i32(lighting.warnings.counts.x); i++) {
+        let strike = lighting.warnings.strikes[i];
+        let origin = strike.shape.xy;
+        let delta = at - origin;
+        let way = strike.trace.xy;
+        let kind = i32(strike.trace.z);
+        let t = strike.trace.w;
+        let near = strike.shape.z;
+        let far = strike.shape.w;
+        let lane = kind == 1 || kind == 4;
+        let rod = kind == 3;
+        let ahead = dot(delta, way);
+        let side = abs(dot(delta, vec2<f32>(-way.y, way.x)));
+        let radius = length(delta);
+        var margin = far - radius;
+        if lane {
+            margin = min(near - side, min(ahead, far - ahead));
+        } else if !rod {
+            margin = min(margin, radius - near);
+        }
+        if margin < -0.07 {
+            continue;
+        }
+        if !rod && behind_cover(origin, delta) {
+            continue;
+        }
+
+        if kind >= 6 {
+            light = max(light, residue(kind, delta, radius, far, t));
+            continue;
+        }
+        let urgent = smoothstep(0.68, 0.99, t);
+        let edge = 1.0 - smoothstep(0.02, 0.115, abs(margin));
+        let inside = smoothstep(-0.06, 0.03, margin);
+        var tint = vec3<f32>(1.0, 0.43, 0.045);
+        var paint = 0.0;
+        var sweep = 0.0;
+        if lane {
+            // Moving chevrons and a white-hot fuse between two guide rails.
+            let notch = abs(fract((ahead + side * 0.86) * 0.82 - 1.7 * t) - 0.5);
+            paint = (1.0 - smoothstep(0.025, 0.11, notch)) * 0.32;
+            sweep = 1.0 - smoothstep(0.01, 0.38, abs(ahead - t * far));
+            if kind == 4 {
+                tint = vec3<f32>(1.0, 0.22, 0.04);
+            }
+        } else if rod {
+            // Four sights close in on the impact point.
+            let axis = min(abs(delta.x), abs(delta.y));
+            let crosshair = (1.0 - smoothstep(0.03, 0.1, axis)) * smoothstep(0.18, 0.4, radius);
+            paint = crosshair * 0.58;
+            sweep = 1.0 - smoothstep(0.015, 0.14, abs(radius - (1.0 - t) * far));
+            tint = vec3<f32>(1.0, 0.67, 0.06);
+        } else {
+            // A band of steam spreads outwards. The centre stays clear.
+            let arc = abs(radius - mix(near, far, t));
+            sweep = 1.0 - smoothstep(0.02, 0.20, arc);
+            paint = 0.15 * (1.0 - smoothstep(0.05, 0.14, abs(fract((delta.x - delta.y) * 1.2) - 0.5)));
+            tint = select(vec3<f32>(1.0, 0.095, 0.26), vec3<f32>(0.77, 0.12, 1.0), kind == 5);
+        }
+        let base = (0.058 + 0.082 * urgent + paint) * inside;
+        let line = edge * (0.74 + 0.47 * urgent);
+        let hot = sweep * inside * 0.72 + urgent * edge * 0.25;
+        light = max(light, (base + line) * tint + mix(tint, vec3<f32>(1.0), 0.65) * hot);
+    }
+    return light;
+}
+
 fn from_above(uv: vec2<f32>) -> vec4<f32> {
     let size = lighting.canvas.xy;
     let pixel = floor(uv * size);
@@ -451,6 +726,7 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     // What the viewer sees has free air towards the viewer, so rays start a little closer.
     var start = place + 3.0;
     var is_person = false;
+    var coat = 0.0;
     var figure_contact = 1.0;
     var person_light = 0.0;
     // People get the light of the middle of the body, for they are painted on a board whose ends can
@@ -458,9 +734,21 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     for (var i = 0; i < i32(lighting.count.z); i++) {
         let figure = lighting.figures[i];
         let from_feet = place - figure.place.xyz;
-        if is_on_board(from_feet) {
+        // The upper half of the crew sprite bobs by -1 to +3 screen
+        // pixels on a stride. Height comes from the unshifted texel.
+        // Include that motion in the test, or a coat flashes on steps.
+        let depth = from_feet.x + from_feet.y;
+        let crew_pixel = i < i32(lighting.shown_count.w)
+            && depth > -1.5 && depth < 10.5
+            && abs(from_feet.x - from_feet.y) < 22.0
+            && from_feet.z > 0.5 && from_feet.z < 48.0;
+        if crew_pixel || is_on_board(from_feet) {
             // Not the wall right beside them.
-            is_person = is_person || (abs(from_feet.x + from_feet.y) < 4.5 && abs(from_feet.x) < 1.0 - figure.corner.x * COLUMN);
+            let body = crew_pixel || (abs(depth) < 4.5 && abs(from_feet.x) < 1.0 - figure.corner.x * COLUMN);
+            is_person = is_person || body;
+            if crew_pixel {
+                coat = max(coat, smoothstep(3.0, 27.0, from_feet.z));
+            }
             start = vec3<f32>(figure.place.xy + clamp(from_feet.xy, vec2<f32>(-2.0), vec2<f32>(2.0)) + 1.5, start.z);
         }
         // A person's feet darken the floor. The person stays a little lighter than the night.
@@ -472,10 +760,7 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
         }
         if height > figure.place.z + 2.0 {
             let cell = vec2<i32>(floor((from_feet.xy - 1.0) / COLUMN) - figure.corner.xy);
-            if all(cell >= vec2<i32>(0)) && all(cell < vec2<i32>(FIGURE_SIDE)) {
-                let solid = textureLoad(figures, cell + vec2<i32>(i * FIGURE_SIDE, 0), 0);
-                person_light = max(person_light, ceil(solid.y));
-            }
+            person_light = max(person_light, ceil(figure_column(i, cell).y));
         }
     }
 
@@ -491,6 +776,9 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     let on_floor = abs(height - under.g * 255.0) < 1.5;
     var air = vec3<f32>(0.0);
     var light = select(lighting.fill.rgb * mix(0.42, 0.74, lighting.above.w), lighting.indoors.rgb, is_indoors);
+    if lighting.map.w > 0.001 && !is_indoors {
+        light += northern_fill(place);
+    }
     let contact = min(1.0 - select(0.0, under.r, on_floor), figure_contact);
     if !is_indoors {
         light = max(light, PERSON_AT_NIGHT * min(lighting.fill.b * 14.0, 1.0) * person_light);
@@ -514,9 +802,16 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
             air += source.color.rgb * source.halo.y * glare * glare * glare * (1.0 - smoothstep(-5.0, 5.0, closer));
         }
     }
-    let shine = shine_on(place, start, vec3<f32>(0.0), column, is_indoors);
+    let shine = shine_on(place, start, vec3<f32>(0.0), column, is_indoors, on_floor && !is_person);
     light += shine.light;
     if is_person {
+        // Cold skylight on shoulders and hood, with a warmer bounce from
+        // the nearest lamp. Leave the boot contact and the black ink alone.
+        if coat > 0.0 {
+            let fill = select(vec3<f32>(0.53, 0.64, 0.85), vec3<f32>(0.83, 0.72, 0.61), is_indoors);
+            let bounce = min(shine.brightest, vec3<f32>(1.0)) * 0.28;
+            light = max(light, (fill + bounce) * coat);
+        }
         let dark = 1.0 - min(max(light.r, max(light.g, light.b)), 1.0);
         let faint = PERSON_RIM_IN_THE_DARK * dark;
         var rim = shine.brightest * PERSON_RIM;
@@ -531,7 +826,13 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
     // A little grain keeps wide pools of light from banding.
     let grain = hash(pixel + floor(lighting.count.y * 12.0)) - 0.5;
     let day = lighting.above.w;
-    var color = scene.rgb * light * contact * (1.0 + grain * 0.07);
+    var color = (scene.rgb * light * (1.0 + grain * 0.07) + shine.glint) * contact;
+    if coat > 0.0 {
+        // Restore detail in dark cloth between the bright edge and its
+        // folds. Aim the lift at midtones, leaving white snow unchanged.
+        let fabric = smoothstep(vec3<f32>(0.003), vec3<f32>(0.023), scene.rgb);
+        color += 0.045 * coat * fabric * (1.0 - smoothstep(vec3<f32>(0.04), vec3<f32>(0.42), color));
+    }
     if !is_indoors && !is_person {
         if on_floor && place.z < FLOOR {
             color = mix(color, light * vec3<f32>(0.86, 0.93, 1.0), drifting_snow(place.xy) * 0.4);
@@ -540,6 +841,9 @@ fn from_above(uv: vec2<f32>) -> vec4<f32> {
         let cloud = grain_at((place.xy - lighting.wind.xy * 0.6) / vec2<f32>(54.0, 90.0));
         let mist = exp(-height / MIST) * (0.08 + 0.12 * lighting.wind.z + 0.2 * lighting.wind.w) * smoothstep(0.45, 0.9, cloud);
         color = mix(color, (light + lighting.fill.rgb) * vec3<f32>(0.42, 0.5, 0.62), mist);
+    }
+    if lighting.warnings.counts.x > 0.0 && on_floor && !is_person && height < FLOOR {
+        color += warning_light(place.xy / 16.0);
     }
     color += air;
     // Everything on this way shows on the same pixel, up to the viewer.
@@ -579,7 +883,7 @@ fn rays_of_the_sky(place: vec3<f32>, pixel: vec2<i32>) -> f32 {
 }
 
 // Nothing that shines on the ground hangs higher.
-const LAMPS_END: f32 = 110.0;
+const LAMPS_END: f32 = 155.0;
 
 // ---- Through one's own eyes ----
 
@@ -661,6 +965,39 @@ fn ridge(turn: f32, seed: f32) -> f32 {
     return 0.56 * grain_at(vec2<f32>(at * 2.6 + seed, seed)) + 0.28 * grain_at(vec2<f32>(at * 7.0 + seed, seed + 3.0)) + 0.16 * grain_at(vec2<f32>(at * 21.0, seed + 7.0));
 }
 
+// A sharp lower edge with a translucent fringe and long vertical rays.
+// Integer harmonics about the vertical axis meet behind the viewer. The
+// fine folds sample a circle as well, so turning around never cuts the sky.
+fn northern_sky(ray: vec3<f32>, turn: f32, up: f32) -> vec3<f32> {
+    let time = lighting.count.y;
+    let fold = sin(1.5 * turn + 0.116 * time);
+    let wave = 0.083 * fold + 0.058 * sin(3.0 * turn - 0.084 * time + fold);
+    let ripple = 0.026 * sin(8.0 * turn + 0.23 * time + 2.8 * fold);
+    let base = 0.317 + wave + ripple;
+    let z = up - base;
+    let skyward = 1.0 - smoothstep(0.65, 0.96, up);
+    let arc = ray.xy / max(length(ray.xy), 0.001);
+    let veil = grain_at(arc * 9.0 + vec2<f32>(0.12, -0.07) * time);
+    let rays = grain_at(arc * 64.0 + vec2<f32>(z * 1.7, time * 0.25));
+    let edge = smoothstep(-0.027, 0.015, z);
+    let silk = (0.25 + 0.75 * rays) * (0.09 + 0.91 * veil);
+    let curtain = edge * exp(-max(z, 0.0) * (10.4 - 6.4 * rays)) * silk;
+    let trim = exp(-abs(z) * 34.0) * (0.12 + 0.88 * veil);
+    let high = exp(-abs(up - 0.48 - wave * 1.4) * 13.0) * silk;
+    let green = vec3<f32>(0.028, 0.62, 0.36);
+    let violet = vec3<f32>(0.30, 0.105, 0.48);
+    return skyward * (green * (curtain + trim * 0.34) + violet * (high + curtain * smoothstep(0.12, 0.26, z)));
+}
+
+// A faint moving tint over exposed surfaces in both views. The extra
+// light stays well below the moonlight that gives the trees their shadows.
+fn northern_fill(place: vec3<f32>) -> vec3<f32> {
+    let t = lighting.count.y;
+    let fold = sin(dot(place.xy, vec2<f32>(0.012, -0.007)) + 0.13 * t);
+    let pool = 0.5 + 0.5 * sin(dot(place.xy, vec2<f32>(0.007, 0.014)) + fold + t * 0.16);
+    return lighting.map.w * mix(vec3<f32>(0.012, 0.004, 0.023), vec3<f32>(0.004, 0.057, 0.036), pool);
+}
+
 // Flat layers, one behind the other: two chains of mountains, clouds with torn edges, and stars at night.
 fn sky(ray: vec3<f32>) -> vec3<f32> {
     let air = air_far_away();
@@ -675,6 +1012,10 @@ fn sky(ray: vec3<f32>) -> vec3<f32> {
     if day < 0.6 {
         let star = floor(vec2<f32>(turn, up) * 150.0);
         color += vec3<f32>(0.32, 0.4, 0.5) * step(0.9965, hash(star)) * step(cloud, 0.5) * step(0.2, up) * (0.6 - day);
+    }
+    if lighting.map.w > 0.001 && up > 0.06 {
+        let clear = 1.0 - 0.83 * smoothstep(0.46, 0.77, cloud);
+        color += northern_sky(ray, turn, up) * lighting.map.w * clear;
     }
     if up < 0.05 + 0.21 * ridge(turn, 5.0) {
         color = air * mix(0.92, 0.8, smoothstep(0.0, 0.2, up));
@@ -874,6 +1215,9 @@ fn lit_by(source: Light, at: vec3<f32>) -> f32 {
         let is_lit = across > HALF_CAR && wall.z > WINDOWS.x && wall.z < WINDOWS.y && is_window(vec3<f32>(wall.xy, 45.0), to_lamp.x < 0.0);
         return select(0.0, left * 0.55, is_lit);
     }
+    if source.cone.w > 0.0 {
+        return 0.42 * left * cone_light(source.cone, to_lamp);
+    }
     let inside = 1.0 - length(to_lamp.xy) / (max(to_lamp.z, 0.0) * 0.62 + 4.0);
     return max(inside, 0.0) * left * step(0.0, to_lamp.z);
 }
@@ -918,6 +1262,9 @@ fn lit_air(eye: vec3<f32>, ray: vec3<f32>, depth: f32, pixel: vec2<i32>) -> vec3
             }
             middle = vec3<f32>(lamp.x + side * (HALF_CAR + 26.0), lamp.y, 24.0);
             radius = 66.0;
+        } else if source.cone.w > 0.0 {
+            middle = lamp + source.cone.xyz * 0.5;
+            radius = length(source.cone.xyz) * 0.56 + source.cone.w * 0.6;
         } else if source.halo.y <= 0.0 || lamp.z < HIGH {
             continue;
         }
@@ -1009,6 +1356,9 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
             shade = vec3<f32>(0.92);
         }
         var light = select(lighting.fill.rgb * shade, lighting.indoors.rgb, is_indoors);
+        if lighting.map.w > 0.001 && !is_indoors {
+            light += northern_fill(place) * (0.51 + 0.49 * normal.z);
+        }
         // The sky is above, so whatever looks down gets less of it.
         light *= select(0.74 + 0.26 * normal.z, 1.0, here.kind == HAZE);
         if here.kind != HAZE && here.kind != HANDS && here.kind != GLOWS && here.far < 420.0 {
@@ -1017,6 +1367,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 light *= open_sky(start, pixel);
             }
         }
+        var glint = vec3<f32>(0.0);
         if haze < 1.0 && here.kind != GLOWS {
             if any(lighting.beam.rgb > vec3<f32>(0.004)) {
                 let turned = turned_to(normal, lighting.beam_from.xyz);
@@ -1024,7 +1375,8 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                     light += lighting.beam.rgb * mix(MOON, SUN, lighting.above.w) * turned * beam_on(place, start, column, is_indoors);
                 }
             }
-            let shine = shine_on(place, start, normal, column, is_indoors);
+            let shine = shine_on(place, start, normal, column, is_indoors, on_floor && here.kind == THING);
+            glint = shine.glint * (1.0 - smoothstep(180.0, 420.0, here.far));
             light += shine.light;
             if is_indoors {
                 light += light_of_the_room(place, normal);
@@ -1058,7 +1410,7 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 }
             }
         }
-        color = here.paint * light * contact;
+        color = (here.paint * light + glint) * contact;
         if here.kind == GLOWS {
             color = here.paint;
             // Plans and signs are painted that bright, and no lamps.
@@ -1078,6 +1430,9 @@ fn through_own_eyes(uv: vec2<f32>) -> vec4<f32> {
                 (light + lighting.fill.rgb * 0.35) * vec3<f32>(0.86, 0.93, 1.0),
                 snow * 0.42 * lighting.beam_from.w,
             );
+        }
+        if lighting.warnings.counts.x > 0.0 && on_floor && here.kind == THING && place.z < FLOOR {
+            color += warning_light(place.xy / 16.0);
         }
         color = mix(color, air_far_away(), haze * select(1.0, 0.6, here.kind == GLOWS));
         shines *= 1.0 - haze;

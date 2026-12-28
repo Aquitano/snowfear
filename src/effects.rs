@@ -1,13 +1,18 @@
 //! Short lived things: particles, camera jolts, lines of text, large letters.
 
+use std::collections::VecDeque;
+
 use bevy::{mesh::MeshTag, prelude::*, sprite::Anchor};
 
 use crate::{
+    arms::Gun,
     art::{Art, Look, models::FLOOR},
     iso::{Layer, Nudge, Pos},
     lamps::Soft,
+    learn::Recipe,
     player::Player,
     relief::shape_haze,
+    run::SEATS,
     strangers::Stranger,
     view::Glow,
 };
@@ -109,47 +114,139 @@ impl Effects {
     }
 }
 
-/// Large letters over the picture, for things worth stopping for.
-#[derive(Resource, Default)]
-pub struct Banner {
+/// Something in large letters over the picture, worth stopping for.
+#[derive(Clone, Debug)]
+pub struct Notice {
     pub title: String,
     pub line: String,
     pub is_bad: bool,
     /// Says where one is. Smaller, higher up, and gone as soon as something hunts the player.
     pub is_place: bool,
-    /// Without somebody it is for everybody.
-    only_for: Option<usize>,
+    /// A new weapon has a sign of its own, see `hud::prize`.
+    pub gun: Option<Gun>,
     pub left: f32,
+    rank: Rank,
+}
+
+/// Which of them comes first.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+enum Rank {
+    Warning,
+    /// Somebody has got something.
+    Prize,
+    Learnt,
+    News,
+}
+
+/// What each of them reads, one after the other. In a fight everybody gets a weapon and a level at the
+/// same time, and nobody should miss theirs because of what somebody else has got.
+#[derive(Resource, Default)]
+pub struct Banner {
+    notices: [VecDeque<Notice>; SEATS],
+    /// For how long everything but a warning waits, because the words over a fallen boss are there.
+    held: f32,
 }
 
 impl Banner {
+    const LASTS: f32 = 2.8;
+    pub const PRIZE_LASTS: f32 = 3.6;
+
+    /// For everybody.
     pub fn show(&mut self, title: impl Into<String>, line: impl Into<String>) {
-        *self = Self {
-            title: title.into().to_uppercase(),
-            line: line.into(),
-            is_bad: false,
-            is_place: false,
-            only_for: None,
-            left: 2.8,
-        };
+        self.tell_all(notice(title, line, Rank::News));
+    }
+
+    /// For everybody, and before everything else.
+    pub fn warn(&mut self, title: impl Into<String>, line: impl Into<String>) {
+        self.tell_all(Notice {
+            is_bad: true,
+            ..notice(title, line, Rank::Warning)
+        });
     }
 
     pub fn name_place(&mut self, title: impl Into<String>, line: impl Into<String>) {
-        self.show(title, line);
-        self.is_place = true;
+        self.tell_all(Notice {
+            is_place: true,
+            ..notice(title, line, Rank::News)
+        });
     }
 
-    pub fn warn(&mut self, title: impl Into<String>, line: impl Into<String>) {
-        self.show(title, line);
-        self.is_bad = true;
+    pub fn name_place_for(&mut self, who: usize, title: &str, line: &str) {
+        let place = Notice {
+            is_place: true,
+            ..notice(title, line, Rank::News)
+        };
+        self.put(who, place);
     }
 
-    pub fn is_only_for(&mut self, who: usize) {
-        self.only_for = Some(who);
+    pub fn tell(&mut self, who: usize, title: impl Into<String>, line: impl Into<String>) {
+        self.put(who, notice(title, line, Rank::News));
     }
 
-    pub fn is_for(&self, who: usize) -> bool {
-        self.only_for.is_none_or(|only| only == who)
+    pub fn say_learnt(&mut self, who: usize, title: impl Into<String>, line: impl Into<String>) {
+        self.put(who, notice(title, line, Rank::Learnt));
+    }
+
+    /// Something that only this one has got.
+    pub fn hand(&mut self, who: usize, recipe: Recipe) {
+        let gun = recipe.gun();
+        let left = if gun.is_some() {
+            Self::PRIZE_LASTS
+        } else {
+            Self::LASTS
+        };
+        self.put(
+            who,
+            Notice {
+                gun,
+                left,
+                ..notice(recipe.name(), recipe.about(), Rank::Prize)
+            },
+        );
+    }
+
+    pub fn hold(&mut self, seconds: f32) {
+        self.held = seconds;
+    }
+
+    /// What this one reads now.
+    pub fn of(&self, who: usize) -> Option<&Notice> {
+        let first = self.notices[who].front();
+        first.filter(|it| self.held <= 0.0 || it.rank == Rank::Warning)
+    }
+
+    /// Whether there is nothing left to read, now or in a moment.
+    pub fn is_empty(&self) -> bool {
+        self.notices.iter().all(VecDeque::is_empty)
+    }
+
+    fn tell_all(&mut self, notice: Notice) {
+        (0..SEATS).for_each(|who| self.put(who, notice.clone()));
+    }
+
+    /// Only what somebody has got waits for its turn. Everything else takes the place of what is older.
+    fn put(&mut self, who: usize, notice: Notice) {
+        let queue = &mut self.notices[who];
+        let is_news = |rank: Rank| matches!(rank, Rank::Warning | Rank::News);
+        queue.retain(|old| match notice.rank {
+            Rank::Prize => true,
+            Rank::Learnt => old.rank != Rank::Learnt,
+            Rank::Warning | Rank::News => !is_news(old.rank),
+        });
+        let at = queue.iter().position(|old| old.rank > notice.rank);
+        queue.insert(at.unwrap_or(queue.len()), notice);
+    }
+}
+
+fn notice(title: impl Into<String>, line: impl Into<String>, rank: Rank) -> Notice {
+    Notice {
+        title: title.into().to_uppercase(),
+        line: line.into(),
+        is_bad: false,
+        is_place: false,
+        gun: None,
+        left: Banner::LASTS,
+        rank,
     }
 }
 
@@ -164,11 +261,18 @@ pub fn pass_banner(
         let mut hunters = strangers.iter().filter(|other| other.is_hunting());
         hunters.any(|other| other.aboard == player.aboard)
     };
-    if banner.is_place && players.iter().any(is_hunted) {
-        banner.left = 0.0;
-    }
-    if banner.left > 0.0 {
-        banner.left -= time.delta_secs();
+    let is_one_hunted = players.iter().any(is_hunted);
+    let Banner { notices, held } = &mut *banner;
+    *held = (*held - time.delta_secs()).max(0.0);
+    for queue in notices {
+        queue.retain(|notice| !(notice.is_place && is_one_hunted));
+        let first = queue.front_mut();
+        if let Some(first) = first.filter(|it| *held == 0.0 || it.rank == Rank::Warning) {
+            first.left -= time.delta_secs();
+            if first.left <= 0.0 {
+                queue.pop_front();
+            }
+        }
     }
 }
 

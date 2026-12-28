@@ -29,15 +29,19 @@ To play again without sending a code, the host and each interested guest choose 
 
 | Key | What it does |
 | --- | --- |
-| WASD or arrow keys | Walk |
+| WASD or arrow keys | Walk. At a stop, walk through the yellow stripes to get on or off any car. A + W boards and D + S steps out in the overhead view. |
 | Mouse | Aim |
 | + or - | Make the cursor larger or smaller. You can also click these keys on the Controls page. |
 | E | Use what the pointer is on, or what you stand beside: search, break open, throw in coal or pieces, open, shut, pull. Hold it to go on. In lists it takes the row. |
 | Left button | The weapon in your hand. While you place something, put it down. |
 | Right button | Strike with the bar. While you place something, take it back. |
 | Q | Build: what you put up yourself. With the pointer on something of yours, move it |
-| F | Throw a flare at the pointer |
-| SPACE | Dash. At a stop, stand beside a door and stop, move toward it or point at it to cross. When the other train pulls alongside, jump across or back from the open side. A diamond marks where you’ll land when crossing. |
+| F | Throw a flare at the pointer. Land it by a red burner to heat a shelter. |
+| V | Switch between the overhead view and first person. In a browser, click the game to capture the mouse when prompted. |
+| SPACE | Dash. At a striped doorway, press once to step across. The diamond marks your landing. When the other train pulls alongside, jump across or back from the open side. |
+| G | Hold for the map of the stop. Gold marks the next objective, and green marks optional machinery. The clock keeps running. |
+| C | Use your field tool ashore. Each crew member gets one charge per stop. A field charger can give you a second. |
+| X | Swap between tools found in expedition cases. |
 | H | Whistle from aboard at a stop. Calls friends back to the nearest door and draws nearby creatures to the train. |
 | R | Load the gun. While you place something, turn it. |
 | 1, 2, 3 | Weapons |
@@ -45,7 +49,13 @@ To play again without sending a code, the host and each interested guest choose 
 | M | Sound on or off. “Sound” on the title and the pause page has a row for everything together and one for each kind of sound. Click a bar, or use A and D. The game remembers it. |
 | ESC | Pause, or one page back |
 
-In the menus, click a row, or move with W and S and press ENTER.
+In the menus, click a row or use W and S to move between rows. A and D move across icons. Press ENTER to choose.
+
+## Beyond the platform
+
+Follow the service road by the last car or hold **G**. Each of the 21 stops opens into a second district. Work the controls at its landmark and look for the gold case. The first case in each land gives you a field tool and a plan for a machine. Press **Q** aboard and hang it between two windows. Each district leaves a stamp in **Trophies → Stamp book**. In the Nuclear facility, walking into an unlocked pressure door opens it. Use **E** to bar one behind you or open it again.
+
+The [field guide](docs/expeditions.md) covers the stops, their machinery and the reactor.
 
 ## Build it yourself
 
@@ -59,7 +69,7 @@ mise run play
 
 - `mise run check` checks the formatting, runs the lints, and runs the tests, which play the game without a window.
 - `mise run web` builds `dist/snowfear.html`, one file that runs in any browser with WebGL 2. You can only play alone there.
-- `mise run play-debug` and `mise run web-debug` add a page for trying anything out. Press T during a round.
+- `mise run play-debug` and `mise run web-debug` add a page for trying anything out. Press T during a round. For a solo tour, choose a destination on the title page or press **4** for the Nuclear facility or **5–9** and **0** for the six lands. Repeat the number to move on. **G** shows the map and tour keys. **I** visits the first street. **J** visits the shelters. At the plant, use **I** for the wheel, gate and turbine and **J** for the cooling pumps. **Y** takes you to the freight line with a sample load. **U** takes you back aboard with the six plans and building materials. **L** rides the train into this stop again. **B** visits the branch bosses. **N** changes the light, **O** hides the instruments and **K** loads and recharges the field tools. Tour runs leave progress untouched.
 
 A game you build yourself never looks for updates.
 

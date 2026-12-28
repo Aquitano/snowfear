@@ -36,6 +36,15 @@ const COMPARE_EVERY: u32 = PER_SECOND;
 const MOST_IN_STORE: usize = 8 * LONGEST_DELAY as usize;
 /// Waiting longer than this is worth a word.
 const PATIENCE: Duration = Duration::from_millis(700);
+/// A line that has kept the others waiting for so long altogether gets more time for its keys. Of one
+/// wait only the beginning counts, so a single hiccup changes nothing.
+const TOO_LATE: Duration = Duration::from_millis(300);
+const COUNTS_OF_A_WAIT: Duration = Duration::from_millis(100);
+/// How many steps more it gets each time.
+const LATER: u32 = 2;
+/// The keys count a step sooner again if at least so many were in store everywhere for so many steps.
+const TO_SPARE: usize = 3;
+const SPARE_FOR: u32 = 20 * PER_SECOND;
 /// After this the host can go on without them, and calls nobody in who has been silent for so long.
 const HICCUP: Duration = Duration::from_secs(3);
 /// After this the host goes on without them anyway. Long enough for a gap in the host's own wifi, in which
@@ -92,8 +101,12 @@ struct Host {
     guests: Vec<Guest>,
     /// The guests who come in with the next start, by their lines.
     called: Vec<usize>,
-    /// Steps until a key counts in this session.
+    /// Steps until a key counts in this session, once all have got what the host said about it.
     delay: u32,
+    /// What it was by the ways alone.
+    floor: u32,
+    /// The fewest keys that anybody had in store, since this step.
+    spare: (usize, u32),
     rng: fastrand::Rng,
 }
 
@@ -110,6 +123,8 @@ struct Guest {
     asked: Duration,
     /// How many of our keys they had in store when they last wrote.
     in_store: usize,
+    /// For how long the others have waited for their keys lately.
+    late: Duration,
     /// What the world added up to, here and there, until the other half of the pair is known.
     sums: [VecDeque<(u32, u64)>; 2],
 }
@@ -127,6 +142,9 @@ struct Session {
     /// Steps until a key counts, and how many entries of each seat nobody reads so that it became less.
     delay: u32,
     skips: [u32; SEATS],
+    /// The last step, and for how many more it goes on like that because keys count later.
+    last: [Deeds; SEATS],
+    repeats: u32,
     steps: u32,
 }
 
@@ -136,6 +154,8 @@ enum Entry {
     Deeds(Deeds),
     /// Only the host says this.
     Start(Start),
+    /// Only the host says this as well. From here on keys count so many steps later, or sooner.
+    Shift(i8),
     /// There is nothing behind it, and from here on keys count so many steps earlier.
     Left(Why, u32),
 }
@@ -176,6 +196,8 @@ impl Session {
             in_store_there: delay as usize,
             delay,
             skips: default(),
+            last: default(),
+            repeats: 0,
             steps: 0,
         }
     }
@@ -186,6 +208,16 @@ impl Session {
         let steps = steps.min(self.delay - 1);
         self.delay -= steps;
         self.skips.iter_mut().for_each(|skips| *skips += steps);
+    }
+
+    /// While the last step is repeated the new keys pile up, and from then on they count later.
+    fn shift(&mut self, steps: i8) {
+        let by = u32::from(steps.unsigned_abs());
+        if steps < 0 {
+            return self.count_sooner(by);
+        }
+        self.delay += by;
+        self.repeats += by;
     }
 
     fn skip(&mut self) {
@@ -247,6 +279,8 @@ impl Party {
             guests: Vec::new(),
             called: Vec::new(),
             delay: 1,
+            floor: 1,
+            spare: (usize::MAX, 0),
             rng: fastrand::Rng::with_seed(seed),
         });
     }
@@ -456,6 +490,9 @@ impl Party {
                 all[0] = here();
                 return Next::Step(all);
             };
+            if session.repeats > 0 {
+                return Next::Step(self.take_step(here()));
+            }
             session.skip();
             if session.seats().any(|who| session.coming[who].is_empty()) {
                 return Next::Wait;
@@ -465,15 +502,17 @@ impl Party {
                     session.count_sooner(sooner);
                     session.taken[who] = false;
                     session.coming[who].clear();
+                    session.last[who] = default();
                     session.waited[who] = Duration::ZERO;
                     return Next::Left(who, why);
                 }
             }
-            let Some(Entry::Start(start)) = session.coming[0].front().copied() else {
-                return Next::Step(self.take_step(here()));
-            };
+            match session.coming[0].front().copied() {
+                Some(Entry::Start(start)) => self.start = Some(start),
+                Some(Entry::Shift(steps)) => session.shift(steps),
+                _ => return Next::Step(self.take_step(here())),
+            }
             session.coming[0].pop_front();
-            self.start = Some(start);
         }
     }
 
@@ -481,12 +520,19 @@ impl Party {
         let Some(session) = &mut self.session else {
             return default();
         };
-        let all = session.coming.each_mut().map(|coming| {
-            let Some(Entry::Deeds(deeds)) = coming.pop_front() else {
-                return Deeds::default();
-            };
-            deeds
-        });
+        let all = match session.repeats {
+            0 => session.coming.each_mut().map(|coming| {
+                let Some(Entry::Deeds(deeds)) = coming.pop_front() else {
+                    return Deeds::default();
+                };
+                deeds
+            }),
+            _ => {
+                session.repeats -= 1;
+                session.last.map(Deeds::held)
+            }
+        };
+        session.last = all;
         session.coming[self.me].push_back(Entry::Deeds(deeds));
         session.steps += 1;
         let keys = |in_store: usize| Note::Keys {
@@ -574,6 +620,7 @@ impl Host {
         };
         let sooner = self.delay.saturating_sub(delay);
         self.delay -= sooner;
+        self.floor = self.floor.min(self.delay);
         sooner
     }
 
@@ -717,6 +764,7 @@ pub fn keep_in_touch(world: &mut World) {
         }
         party.hear(is_title, &mut world.resource_mut::<Clipboard>());
         party.count_the_wait(passed);
+        party.make_up_for_the_lines(passed);
         party.ask_at_the_door(passed);
         party.call_in();
         if party.is_alone() {
@@ -829,6 +877,7 @@ impl Party {
             silent: Duration::ZERO,
             asked: Duration::ZERO,
             in_store: 0,
+            late: Duration::ZERO,
             sums: default(),
         });
     }
@@ -935,7 +984,8 @@ impl Party {
         self.news.clear();
         let mut session = Session::new(start);
         if let Contact::Host(host) = &mut self.contact {
-            host.delay = start.delay;
+            (host.delay, host.floor) = (start.delay, start.delay);
+            host.spare = (usize::MAX, 0);
             for guest in &mut host.guests {
                 let is_there = guest.is_in || guest.silent < HICCUP;
                 let seat = guest.seat.filter(|seat| start.seats[*seat] && is_there);
@@ -948,6 +998,7 @@ impl Party {
                 }
                 guest.is_in = true;
                 guest.in_store = start.delay as usize;
+                guest.late = Duration::ZERO;
                 guest.sums = default();
             }
             host.called.clear();
@@ -1112,6 +1163,7 @@ impl Party {
                 }
                 (seat, Entry::Deeds(deeds))
             }
+            Note::Shift { steps, .. } => (0, Entry::Shift(steps)),
             Note::Left {
                 seat, why, sooner, ..
             } if is_other(seat) && seat != 0 => (seat, Entry::Left(why, sooner)),
@@ -1238,6 +1290,54 @@ impl Party {
         for line in silent {
             self.lose(line, Why::Silent);
         }
+    }
+
+    /// The ways were only measured when the guests came. If a line has become slower since then, the keys
+    /// count later for all, so that nobody waits at every step. The host says when, among its own keys.
+    fn make_up_for_the_lines(&mut self, passed: Duration) {
+        let (Contact::Host(host), Some(session)) = (&mut self.contact, &mut self.session) else {
+            return;
+        };
+        let mut in_store = usize::MAX;
+        let mut is_late = false;
+        for guest in host.guests.iter_mut().filter(|guest| guest.is_in) {
+            let Some(seat) = guest.seat else { continue };
+            let here = session.coming[seat].len();
+            let waited = session.waited[seat];
+            guest.late = match here == 0 && waited <= COUNTS_OF_A_WAIT {
+                true => guest.late + passed.min(COUNTS_OF_A_WAIT),
+                false => guest.late.saturating_sub(passed / 10),
+            };
+            is_late |= guest.late >= TOO_LATE;
+            in_store = in_store.min(here).min(guest.in_store);
+        }
+        if in_store == usize::MAX {
+            return;
+        }
+        let (fewest, since) = &mut host.spare;
+        *fewest = in_store.min(*fewest);
+        let is_over = session.steps - *since >= SPARE_FOR;
+        let steps = match is_late {
+            true => LATER.min(LONGEST_DELAY.saturating_sub(host.delay)) as i8,
+            false if is_over && *fewest >= TO_SPARE && host.delay > host.floor => -1,
+            false => 0,
+        };
+        if is_late || is_over {
+            host.spare = (usize::MAX, session.steps);
+        }
+        if is_late {
+            let inside = host.guests.iter_mut().filter(|guest| guest.is_in);
+            inside.for_each(|guest| guest.late = Duration::ZERO);
+        }
+        if steps == 0 {
+            return;
+        }
+        host.delay = host.delay.saturating_add_signed(steps.into());
+        session.coming[0].push_back(Entry::Shift(steps));
+        host.tell_all_inside(Note::Shift {
+            session: self.number,
+            steps,
+        });
     }
 }
 

@@ -1,0 +1,432 @@
+//! Exercise the real switches, pressure plates, train approach and guardian clock.
+
+use super::*;
+use crate::{
+    bosses::{self, Bout, Omen, Reach},
+    ground::within_reach,
+    stops::MAP_CORNER,
+};
+
+fn plant() -> Game {
+    let mut game = Game::at_a_hard_stop(Stop::Station);
+    game.run().tries.is_unhurt = true;
+    game
+}
+
+fn shut(game: &mut Game, door: Door) -> bool {
+    let at = game.part(Works::Door(door));
+    !game
+        .0
+        .world()
+        .resource::<Ground>()
+        .is_open(at.floor().as_ivec2(), false)
+}
+
+fn start_turbine(game: &mut Game) {
+    game.run().me.bag = vec![Loot::Coal; 4];
+    game.work_in_there(Works::Engine, Vec2::Y * 1.5, 2.);
+    assert!(game.run().me.bag.is_empty());
+}
+
+#[test]
+fn the_plant_has_two_routes_and_every_piece_of_the_route_is_reachable() {
+    let mut game = plant();
+    let platform = OUTSIDE_THE_DOOR.floor().as_ivec2();
+    let reached = |game: &Game, except: Option<Door>| {
+        let ground = game.0.world().resource::<Ground>();
+        within_reach(platform, |cell| {
+            let at = cell.as_vec2() + 0.5;
+            if except.is_some_and(|door| at.distance(door.nearest(at)) < 0.1) {
+                return false;
+            }
+            ground.is_open(cell, false) || ground.doors.contains_key(&cell)
+        })
+    };
+    let loose = reached(&game, None);
+    for part in [
+        Works::Wheel,
+        Works::Engine,
+        Works::Pump(0),
+        Works::Pump(1),
+        Works::Core,
+    ] {
+        let at = game.part(part);
+        assert!(
+            loose
+                .iter()
+                .any(|cell| (cell.as_vec2() + 0.5).distance(at) < 2.),
+            "{part:?}"
+        );
+    }
+    for door in Door::ALL {
+        let middle = game.part(Works::Door(door));
+        let ground = game.0.world().resource::<Ground>();
+        let passage = loose.iter().filter(|cell| {
+            let at = cell.as_vec2() + 0.5;
+            at.distance(middle) < 1.1 && ground.doors.contains_key(*cell)
+        });
+        assert_eq!(passage.count(), 3, "{door:?}");
+    }
+    let service = (game.part(Works::Core) + Vec2::Y * 1.6).floor().as_ivec2();
+    for sealed in [Door::Hall, Door::Gallery] {
+        assert!(
+            reached(&game, Some(sealed)).contains(&service),
+            "{sealed:?} sealed"
+        );
+    }
+    // With no wheel and no pumps, the egress and main gate really are barriers.
+    let ground = game.0.world().resource::<Ground>();
+    let outside = within_reach(platform, |cell| ground.is_open(cell, false));
+    assert!(!outside.contains(&(MAP_CORNER + IVec2::new(18, 30))));
+    assert!(game.strangers_outside().iter().all(|(_, open)| *open));
+}
+
+#[test]
+fn a_visitor_south_of_the_plant_walks_around_the_sealed_gate_to_board() {
+    let mut game = plant();
+    game.clear_the_deck();
+    game.put(Vec2::new(2., 2.4), FLOOR, true);
+    // In a late visit the whole wave could gather here, trying to take
+    // a shortcut through the turbine room and a locked emergency exit.
+    let mut visitor = new_stranger(Breed::Walker, false);
+    visitor.come_in();
+    let gate = game.part(Works::Door(Door::Gate));
+    game.send(visitor, gate + Vec2::new(1., 1.), 0.);
+    game.wait_until(25., |game| !game.strangers_aboard().is_empty());
+    assert!(shut(&mut game, Door::Gate));
+    assert!(shut(&mut game, Door::Escape));
+}
+
+#[test]
+fn a_rushing_player_opens_the_three_wide_door_and_can_bar_it_behind_them() {
+    let mut game = plant();
+    let door = Works::Door(Door::Corridor);
+    let at = game.part(door) + Vec2::Y;
+    game.put(at - Vec2::X * 2.3, 0., false);
+    game.walk_towards(Vec2::X);
+    game.tap(KeyCode::Space);
+    game.wait(0.65);
+    game.hold_only(&[]);
+    assert!(!shut(&mut game, Door::Corridor));
+    assert!(game.place().x > at.x + 0.5);
+    // Standing on the outermost tile prevents the entire leaf from closing.
+    game.put(at, 0., false);
+    game.click(at);
+    assert!(!shut(&mut game, Door::Corridor));
+    let beside = at + Vec2::X * 1.3;
+    game.put(beside, 0., false);
+    game.player().dazed = 0.13;
+    game.click(at);
+    assert!(shut(&mut game, Door::Corridor));
+    let ground = game.0.world().resource::<Ground>();
+    assert_eq!(
+        ground.doors[&at.floor().as_ivec2()],
+        crate::ground::Latch::Shut
+    );
+    game.walk_towards(Vec2::NEG_X);
+    game.wait(0.65);
+    assert!(shut(&mut game, Door::Corridor));
+    assert!(game.place().x > at.x);
+}
+
+#[test]
+fn coolant_is_optional_and_controls_the_west_exit_and_radiation() {
+    let mut game = plant();
+    game.work_in_there(Works::Pump(0), Vec2::X, 1.);
+    assert_eq!(game.run().station.cooling(), 0);
+    assert!(shut(&mut game, Door::Escape));
+    start_turbine(&mut game);
+    let pit = game.part(Works::Core);
+    for pumps in 0..=2 {
+        if pumps > 0 {
+            game.run().tries.is_unhurt = true;
+            game.work_in_there(Works::Pump(pumps - 1), Vec2::X, 1.);
+            assert!(!shut(&mut game, Door::Escape));
+        }
+        assert_eq!(game.run().station.cooling(), pumps);
+        game.run().tries.is_unhurt = false;
+        game.run().me.dose = 0.;
+        game.put(pit + Vec2::Y * 1.6, 0., false);
+        game.wait(1.);
+        let expected = 8. * (1. - 0.35 * pumps as f32);
+        assert!((game.run().me.dose - expected).abs() < 0.3);
+    }
+}
+
+fn fight(game: &mut Game) -> (&'static str, f32, Option<crate::art::custodian::Frame>) {
+    let world = game.0.world_mut();
+    let mut fights = world.query::<(&Stranger, &Bout)>();
+    let (_, bout) = fights
+        .iter(world)
+        .find(|(it, _)| it.is_facility_guardian())
+        .unwrap();
+    (bosses::status(bout).0, bout.clock, bosses::rig(bout))
+}
+
+#[test]
+fn any_edge_of_the_cradle_can_be_used_without_aiming() {
+    let mut game = plant();
+    game.clear_the_deck();
+    start_turbine(&mut game);
+    let at = game.part(Works::Core);
+    for edge in [Vec2::Y, Vec2::X, Vec2::NEG_Y, Vec2::NEG_X] {
+        game.put(at + edge * 1.6 + edge.perp() * 0.5, 0., false);
+        game.frame();
+        let world = game.0.world_mut();
+        let target = world.query::<&Target>().single(world).unwrap();
+        assert_eq!(target.action, Some(Action::Works(Works::Core)), "{edge}");
+    }
+}
+
+#[test]
+fn the_custodian_gives_warning_changes_phase_and_exposes_its_core() {
+    use crate::art::custodian::Frame;
+    let mut game = plant();
+    game.clear_the_deck();
+    start_turbine(&mut game);
+    for pump in 0..2 {
+        game.work_in_there(Works::Pump(pump), Vec2::X, 1.);
+    }
+    game.work_in_there(Works::Core, Vec2::Y * 1.6, 2.7);
+    game.wait_until(5., |game| fight(game).0 == "RAILS");
+    assert_eq!(fight(&mut game).2, Some(Frame::Brace));
+    assert!(fight(&mut game).1 > 1.);
+    let world = game.0.world_mut();
+    let mut marks = world.query::<&Omen>();
+    assert_eq!(
+        marks
+            .iter(world)
+            .filter(|it| matches!(it.reach, Reach::Lane { .. }))
+            .count(),
+        1
+    );
+    game.wait_until(3., |game| fight(game).0 == "VENTING");
+    assert_eq!(fight(&mut game).2, Some(Frame::Vent));
+    assert!(fight(&mut game).1 > 3.);
+    let world = game.0.world_mut();
+    let mut enemies = world.query::<&mut Stranger>();
+    let mut boss = enemies
+        .iter_mut(world)
+        .find(|it| it.is_facility_guardian())
+        .unwrap();
+    let before = boss.health();
+    boss.hurt(10., Vec2::ZERO, false, Some(0));
+    assert!(before - boss.health() > 16.);
+    boss.set_health(before * 0.4);
+    game.wait_until(7., |game| fight(game).0 == "PRESSURE");
+    assert_eq!(fight(&mut game).2, Some(Frame::Pressure));
+    let world = game.0.world_mut();
+    let mut marks = world.query::<&Omen>();
+    assert_eq!(
+        marks
+            .iter(world)
+            .filter(|it| matches!(it.reach, Reach::Ring(..)))
+            .count(),
+        2
+    );
+    game.wait_until(9., |game| fight(game).0 == "RODS");
+    assert_eq!(fight(&mut game).2, Some(Frame::Rods));
+    game.wait_until(9., |game| fight(game).0 == "RAILS");
+    let world = game.0.world_mut();
+    let mut marks = world.query::<&Omen>();
+    assert_eq!(
+        marks
+            .iter(world)
+            .filter(|it| matches!(it.reach, Reach::Lane { .. }))
+            .count(),
+        3
+    );
+    let mut enemies = world.query::<&mut Stranger>();
+    enemies
+        .iter_mut(world)
+        .find(|it| it.is_facility_guardian())
+        .unwrap()
+        .set_health(0.);
+    game.wait_until(2., |game| game.run().ending == Some(Ending::TookTheCore));
+    assert!(game.run().has_made(Recipe::Organ));
+}
+
+#[test]
+fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
+    let mut game = Game::begin(KeyCode::Digit4);
+    game.get_to(Stop::Station, 6.);
+    // Chaining the entire tour used to raise the difficulty until extra
+    // sleepers stood at the skip destination, waking the whole chamber.
+    use Stop::*;
+    for (key, stops) in [
+        (KeyCode::Digit5, &[Halt, ColdStore, Yard, Signals, Pit][..]),
+        (KeyCode::Digit6, &[Village, Glasshouse, Timber, Lake][..]),
+        (KeyCode::Digit7, &[Camp, Post, Express][..]),
+        (KeyCode::Digit8, &[Parking, Boulevard, TowerBlock][..]),
+        (KeyCode::Digit9, &[IceShelf, Caravan, DrillCamp][..]),
+        (KeyCode::Digit0, &[Laboratory, Array, Ward][..]),
+    ] {
+        for &stop in stops {
+            game.tap(key);
+            game.get_to(stop, 6.);
+            game.wait(0.12);
+            assert_eq!(game.run().trips, 0);
+            assert!(game.run().intruder.is_none());
+            assert!(game.run().tries.overview.is_some());
+            game.tap(KeyCode::KeyE);
+            assert!(game.run().expedition.active, "switch in {stop:?}");
+            let (path, _) = crate::stops::fronts::entrance(stop).unwrap();
+            game.tap(KeyCode::KeyI);
+            assert!(game.place().distance(path) < 0.1, "street in {stop:?}");
+            let world = game.0.world_mut();
+            let mut lights = world.query_filtered::<&Pos, With<crate::stops::fronts::Porch>>();
+            assert_eq!(lights.iter(world).count(), 1, "{stop:?}");
+            game.tap(KeyCode::KeyI);
+            let case = crate::stops::districts::point(stop, b'?').unwrap();
+            let by = game.place() - case;
+            assert!(by.length() < 1.85, "case in {stop:?}");
+            assert!((by.x - by.y).abs() >= 1.7, "shelf in {stop:?} {by:?}");
+            assert!(!game.run().expedition.opened);
+            game.tap(KeyCode::KeyE);
+            assert!(game.run().expedition.opened, "drawer in {stop:?}");
+            let world = game.0.world_mut();
+            let mut guides = world.query::<&crate::expedition::guides::Guide>();
+            let guide = guides
+                .single(world)
+                .unwrap_or_else(|_| panic!("missing guide in {stop:?}"));
+            guide.check_route(world.resource::<Ground>(), stop);
+
+            // The same swing must work even with no mouse or aim input.
+            game.tap(KeyCode::KeyI);
+            let here = game.place();
+            let kind = RichKind::Salvage(stop);
+            let gear = game.rich(kind);
+            let item = gear
+                .iter()
+                .find(|pos| pos.distance(here) < 1.4)
+                .unwrap_or_else(|| panic!("no equipment next to {here:?} in {stop:?}"));
+            game.tap(KeyCode::KeyE);
+            assert!(!game.rich(kind).contains(item), "strike in {stop:?}");
+            let world = game.0.world_mut();
+            assert!(
+                world
+                    .resource::<Ground>()
+                    .is_open(item.floor().as_ivec2(), false),
+                "{stop:?}"
+            );
+            let mut active = world.query::<&crate::expedition::breakables::Released>();
+            assert!(active.iter(world).next().is_some(), "reaction in {stop:?}");
+        }
+    }
+    game.tap(KeyCode::Digit4);
+    game.get_to(Stop::Station, 6.);
+    assert!(game.run().tries.is_unhurt && game.run().tries.is_used);
+    for _ in 0..4 {
+        game.tap(KeyCode::Digit4);
+        let at = game.place();
+        assert!(
+            game.0
+                .world()
+                .resource::<Ground>()
+                .is_open(at.floor().as_ivec2(), false)
+        );
+    }
+    assert!(game.place().distance(game.part(Works::Core)) < 2.);
+    game.run().kit.unlock(Land::Institute, 0);
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
+    // The test jump skips the patrol but retains the extraction and the fight.
+    game.wait(5.);
+    assert_eq!(game.awake(), 0);
+    game.hold(KeyCode::KeyE, 2.8);
+    assert!(fight(&mut game).1 > 0.);
+    assert!(game.run().carries_the_core());
+    let cradle = game.place();
+    game.tap(KeyCode::KeyI);
+    game.tap(KeyCode::KeyJ);
+    assert!(game.place().distance(cradle) < 0.3);
+    game.tap(KeyCode::KeyC);
+    assert_eq!(game.run().expedition.field.active(0), Some(Land::Institute));
+}
+
+#[test]
+fn the_plant_tour_stops_short_of_each_control_and_preserves_every_switch() {
+    use KeyCode::*;
+    let mut game = Game::begin(Digit4);
+    game.get_to(Stop::Station, 6.);
+    for (key, part, seconds) in [
+        (KeyI, Works::Wheel, 0.1),
+        (KeyI, Works::Door(Door::Gate), 1.8),
+        (KeyI, Works::Engine, 2.),
+        (KeyJ, Works::Pump(0), 1.),
+        (KeyJ, Works::Pump(1), 1.),
+    ] {
+        game.tap(key);
+        let at = game.part(part);
+        assert!(
+            game.place().distance(at) < crate::interact::REACH,
+            "{part:?}"
+        );
+        assert_eq!(
+            game.run().station.objective(),
+            Some(if matches!(part, Works::Pump(_)) {
+                Works::Core
+            } else {
+                part
+            })
+        );
+        game.hold(KeyE, seconds);
+        match part {
+            Works::Pump(i) => assert_eq!(game.run().station.cooling(), i + 1),
+            _ => assert_ne!(game.run().station.objective(), Some(part)),
+        }
+    }
+    assert!(game.run().me.bag.is_empty());
+    assert_eq!(game.run().station.cooling(), 2);
+    assert!(!shut(&mut game, Door::Escape));
+    game.tap(KeyI);
+    game.tap(KeyI);
+    game.tap(KeyI);
+    assert_eq!(game.run().station.cooling(), 2);
+    assert!(game.run().me.bag.is_empty());
+    game.tap(Digit4);
+    game.tap(Digit4);
+    assert!(game.place().distance(game.part(Works::Core)) < 2.);
+}
+
+#[test]
+fn the_intake_can_be_the_first_thing_you_visit() {
+    use KeyCode::*;
+    let mut game = Game::begin(Digit4);
+    game.get_to(Stop::Station, 6.);
+    game.tap(KeyJ);
+    game.tap(KeyJ);
+    game.hold(KeyE, 1.);
+    assert_eq!(game.run().station.cooling(), 1);
+    assert!(!shut(&mut game, Door::Store));
+    assert!(!shut(&mut game, Door::Escape));
+    assert!(shut(&mut game, Door::Gallery));
+}
+
+#[test]
+fn either_mouse_button_sets_down_the_core_and_the_next_click_can_fire() {
+    let mut game = Game::begin(KeyCode::Digit4);
+    game.get_to(Stop::Station, 6.);
+    for _ in 0..4 {
+        game.tap(KeyCode::Digit4);
+    }
+    game.hold(KeyCode::KeyE, 2.7);
+    assert!(game.run().carries_the_core());
+    let loaded = game.run().me.gun().unwrap().loaded;
+    for button in [MouseButton::Right, MouseButton::Left] {
+        game.wait(0.2);
+        game.press(button, 0.22);
+        assert!(!game.run().carries_the_core(), "{button:?} leaves the case");
+        assert_eq!(game.run().me.gun().unwrap().loaded, loaded);
+        if button == MouseButton::Right {
+            let at = game.part(Works::Case);
+            game.work(at, 0.12);
+            assert!(
+                game.run().carries_the_core(),
+                "an ally or the same player can pick it back up"
+            );
+        }
+    }
+    game.press(MouseButton::Left, 0.08);
+    assert_eq!(game.run().me.gun().unwrap().loaded, loaded - 1);
+}

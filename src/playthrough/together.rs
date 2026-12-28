@@ -10,7 +10,7 @@ use crate::{
     art::{Art, models::FLOOR, trim::Trim},
     choices::Choice,
     controls::Deeds,
-    effects::{Effects, Say},
+    effects::{Banner, Effects, Say},
     feed::{Flying, Lands},
     fire::Fire,
     furnish::{Placing, What},
@@ -31,11 +31,11 @@ use crate::{
     rider::OnBack,
     rival::{Phase, Rival},
     run::{Ending, Journey, Loot, Person, Run, SEATS, Screen, Socket},
-    station::PIT_AT,
+    station::{PIT_AT, Works},
     steps::Picture,
     stops::{BossKind, Land, MAP_CORNER, Stop},
     strangers::{Breed, Stranger, new_stranger, spawn_stranger},
-    train::{DOOR_Y, Kind, TRAIN_WIDTH, car_start},
+    train::{DOOR_Y, Kind, Place, TRAIN_WIDTH, car_start},
     trophies::{Achievement, Trophies, Wear},
     turns::{self, Away, Others},
     upgrades::Upgrade,
@@ -1325,7 +1325,7 @@ fn whoever_leaves_is_gone_in_the_same_step_and_the_others_go_on() {
     let core = MAP_CORNER.as_vec2() + PIT_AT;
     group.put(2, core + Vec2::new(-1.6, 0.5), 0.0, false);
     group.work(2, core, 0.0, 3.0);
-    assert!(format!("{:?}", group.run(0).station).contains("Carried(2)"));
+    assert_eq!(group.run(0).station.carrier(), Some(2));
     group.on_all(|world| {
         let mut run = world.resource_mut::<Run>();
         run.for_each(|run| {
@@ -1341,7 +1341,7 @@ fn whoever_leaves_is_gone_in_the_same_step_and_the_others_go_on() {
         let run = group.run(who);
         assert_eq!(run.taken().collect::<Vec<_>>(), [0, 1, 3]);
         assert_eq!((run.coal, run.wood), (coal + 2, wood + 1));
-        assert!(format!("{:?}", run.station).contains("Lies("));
+        assert_eq!(run.station.objective(), Some(Works::Case));
         assert!(group.party(who).is_together());
         assert_eq!(group.party(who).seats(), [true, true, false, true]);
         let gone = group.party(who).last_gone();
@@ -1361,7 +1361,7 @@ fn it_is_over_when_the_last_one_who_stands_leaves() {
     group.wait(0.5);
     assert_eq!(group.run(0).ending, None);
     group.hang_up(1);
-    group.wait(3.0);
+    group.wait(4.5);
     for who in [0, 2] {
         assert_eq!(group.screen_of(who), Screen::Over);
         assert!(group.party(who).is_together());
@@ -1675,7 +1675,7 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
     pair.on_all(|world| let_fall(world, 0));
     pair.wait(0.5);
     pair.on_all(|world| let_fall(world, 1));
-    pair.wait(2.5);
+    pair.wait(4.5);
     assert_eq!(pair.screen(), Screen::Over);
     pair.tap(0, KeyCode::Enter);
     pair.pick_a_land();
@@ -1983,6 +1983,89 @@ fn a_fallen_friend_beside_the_bench_does_not_get_the_new_flares() {
         assert!(run.person(1).unwrap().fallen.is_some());
         assert_eq!(run.person(0).unwrap().flares, before + 3);
     }
+}
+
+/// After a boss each of them gets a weapon and a level in the same moment.
+#[test]
+fn everybody_reads_of_their_own_weapon_and_then_of_their_level() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut banner = world.resource_mut::<Banner>();
+        *banner = Banner::default();
+        banner.hold(1.0);
+        banner.say_learnt(0, "Level 2", "");
+        banner.hand(0, Recipe::Scattergun);
+        banner.hand(1, Recipe::Longarm);
+        banner.say_learnt(1, "Level 3", "");
+    });
+    let reads = |pair: &Group, who: usize| {
+        let banner = pair.computers[who].world().resource::<Banner>();
+        banner.of(who).map(|notice| notice.title.clone())
+    };
+    assert_eq!(
+        reads(&pair, 0),
+        None,
+        "the boss has the picture for itself first"
+    );
+    pair.wait(1.2);
+    assert_eq!(reads(&pair, 0).unwrap(), "SCATTERGUN");
+    assert_eq!(reads(&pair, 1).unwrap(), "LONGARM");
+    pair.wait(Banner::PRIZE_LASTS + 0.3);
+    assert_eq!(reads(&pair, 0).unwrap(), "LEVEL 2");
+    assert_eq!(reads(&pair, 1).unwrap(), "LEVEL 3");
+}
+
+#[test]
+fn a_friend_can_fill_a_crewmates_bench_job() {
+    let mut pair = Group::playing();
+    let bench = pair
+        .run(0)
+        .belongings
+        .iter()
+        .find(|thing| thing.kind == Kind::Workbench)
+        .unwrap()
+        .tile();
+    pair.put(0, bench + 2.0 * Vec2::X, FLOOR, true);
+    pair.put(1, bench + Vec2::X, FLOOR, true);
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.wood = 1;
+        run.scrap = 2;
+        run.on_turn_of(0, |run| run.lay_out(Recipe::Flares));
+    });
+    // A short press is still for a piece of their own.
+    pair.work(1, bench, FLOOR, 0.1);
+    assert_eq!(pair.own_page(1), Some(MenuKind::Station(Kind::Workbench)));
+    pair.tap(1, KeyCode::Escape);
+    assert_eq!(pair.own_page(1), None);
+    let before = [0, 1].map(|who| pair.run(0).person(who).unwrap().flares);
+    pair.work(1, bench, FLOOR, 1.3);
+    pair.wait(0.8);
+    for who in 0..2 {
+        let run = pair.run(who);
+        assert_eq!(run.person(0).unwrap().flares, before[0] + 3);
+        assert_eq!(run.person(1).unwrap().flares, before[1]);
+        assert!(run.person(0).unwrap().job(Kind::Workbench).is_none());
+        assert_eq!((run.wood, run.scrap), (0, 0));
+    }
+}
+
+#[test]
+fn the_works_sound_limit_grows_with_the_crew() {
+    let mut run = Run::new(1, Legacy::default());
+    assert_eq!(run.sound_limit(), 8.0);
+    run.seat([Some(Skin::Miner), Some(Skin::Hiker), None, None]);
+    assert_eq!(run.sound_limit(), 12.0);
+    run.seat([
+        Some(Skin::Miner),
+        Some(Skin::Hiker),
+        Some(Skin::Hunter),
+        Some(Skin::Welder),
+    ]);
+    assert_eq!(run.sound_limit(), 20.0);
+    run.journey = Journey::Docked(Stop::Yard);
+    run.make_sound(30.0);
+    assert_eq!(run.visitors.sound, 20.0);
 }
 
 #[test]
@@ -2504,6 +2587,8 @@ fn nobody_goes_on_with_somebody_who_says_what_the_game_never_says() {
 fn nobody_drives_off_in_the_step_in_which_the_other_one_goes_out() {
     let mut pair = Group::playing();
     pair.on_all(|world| {
+        // A stopped train needs a platform to land on.
+        world.resource_mut::<Ground>().stop = Some(Stop::Post);
         world.resource_mut::<Run>().journey = Journey::Docked(Stop::Post);
     });
     pair.clear_the_deck();
@@ -2597,7 +2682,7 @@ fn what_single_stops_have_happens_on_both_computers() {
             let mut options = world.query::<(&Action, &Pos)>();
             let mut options = options.iter(world);
             let found = options
-                .find(|(it, _)| matches!(it, Action::Mains | Action::Bell | Action::Brazier));
+                .find(|(it, _)| matches!(it, Action::Mains | Action::Winch | Action::Brazier));
             at = found.map_or(at, |(_, there)| there.tile);
         });
         pair.put(0, at + Vec2::new(0.0, 1.0), 0.0, false);
@@ -2629,6 +2714,66 @@ fn whoever_presses_anything_at_the_places_with_a_prize_stays_in_the_same_world()
     threads.into_iter().for_each(|it| it.join().unwrap());
 }
 
+#[test]
+fn two_hands_on_the_same_control_open_a_single_cache_for_the_crew() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.0);
+        run.tries.is_unhurt = true;
+        run.for_each(|run| run.me.lessons = 0);
+        run.journey = Journey::leg(Stop::Village, 6.);
+    });
+    pair.wait(8.);
+    pair.clear_the_deck();
+    let total = |run: &Run| run.people().map(|p| p.embers).sum::<u32>();
+    let before = total(pair.run(0));
+    for symbol in *b"!?" {
+        let at = crate::stops::districts::point(Stop::Village, symbol).unwrap();
+        let ground = pair.computers[0].world().resource::<Ground>();
+        let beside = [Vec2::Y, Vec2::X, Vec2::NEG_X, Vec2::NEG_Y]
+            .into_iter()
+            .map(|side| at + side)
+            .find(|tile| ground.is_open(tile.floor().as_ivec2(), false))
+            .unwrap();
+        pair.put(0, beside, 0., false);
+        pair.put(1, beside, 0., false);
+        pair.on_all(|world| {
+            world.insert_resource(Cursor::at(project(at, 9.)));
+        });
+        pair.wait(0.3);
+        for who in 0..2 {
+            pair.keys(who).press(KeyCode::KeyE);
+        }
+        pair.wait(0.2);
+        pair.release_everything();
+        pair.wait(1.);
+        for who in 0..2 {
+            assert!(pair.run(who).expedition.active);
+            assert_eq!(pair.run(who).expedition.opened, symbol == b'?');
+            let book = pair.computers[who].world().resource::<Trophies>();
+            assert_eq!(book.stamped(Stop::Village), symbol == b'?');
+        }
+    }
+    for who in 0..2 {
+        assert_eq!(total(pair.run(who)), before + 3);
+        assert_eq!(pair.run(who).kit.chosen(who), Some(Land::Woods));
+    }
+    for who in 0..2 {
+        pair.keys(who).press(KeyCode::KeyC);
+        pair.wait(0.25);
+        pair.release_everything();
+        for client in 0..2 {
+            let field = &pair.run(client).expedition.field;
+            assert_eq!(field.active(who), Some(Land::Woods));
+            assert!(!field.ready(who));
+            assert_eq!(field.ready(1), who == 0);
+        }
+    }
+    assert!(pair.are_together());
+}
+
 /// One stands in the dark under the roof and takes the core, while the other one sees it from the train.
 #[test]
 fn one_takes_the_core_and_the_other_one_sees_the_same_world() {
@@ -2646,13 +2791,57 @@ fn one_takes_the_core_and_the_other_one_sees_the_same_world() {
     pair.put(0, core + Vec2::new(-1.6, 0.5), 0.0, false);
     pair.work(0, core, 0.0, 3.0);
     for who in [0, 1] {
-        assert!(format!("{:?}", pair.run(who).station).contains("Carried(0)"));
+        assert_eq!(pair.run(who).station.carrier(), Some(0));
     }
     pair.keys(0).press(KeyCode::KeyA);
     pair.wait(4.0);
     assert!(pair.are_together(), "they turn round");
     pair.wait(8.0);
     assert!(pair.are_together(), "and more of them come");
+}
+
+/// Give the carrier a chance to fight without leaving the core behind.
+#[test]
+fn the_crew_can_pass_the_core_between_them() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.);
+        run.journey = Journey::leg(Stop::Station, 12.);
+    });
+    pair.wait(14.);
+    let core = MAP_CORNER.as_vec2() + PIT_AT;
+    pair.put(0, core + Vec2::new(-1.6, 0.5), 0., false);
+    pair.put(1, core + Vec2::new(-1.6, 1.5), 0., false);
+    pair.work(0, core, 0., 2.8);
+    assert_eq!(pair.run(0).station.carrier(), Some(0));
+    pair.computers[0]
+        .world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .press(MouseButton::Right);
+    pair.wait(0.13);
+    pair.computers[0]
+        .world_mut()
+        .resource_mut::<ButtonInput<MouseButton>>()
+        .release(MouseButton::Right);
+    pair.wait(0.15);
+    for who in 0..2 {
+        assert_eq!(pair.run(who).station.objective(), Some(Works::Case));
+    }
+    let world = pair.computers[1].world_mut();
+    let mut things = world.query::<(&Action, &Pos)>();
+    let case = things
+        .iter(world)
+        .find(|(target, _)| **target == Action::Works(Works::Case))
+        .unwrap()
+        .1
+        .tile;
+    pair.work(1, case, 0., 0.12);
+    for who in 0..2 {
+        assert_eq!(pair.run(who).station.carrier(), Some(1));
+    }
+    assert!(pair.are_together());
 }
 
 /// Everybody can press what is on the pages about the friends.
@@ -2813,6 +3002,72 @@ fn the_keys_count_sooner_when_the_slowest_one_has_left() {
     group.wait(3.0);
     assert_eq!(group.party(0).delay(), 1, "nobody to wait for");
     assert_eq!(group.run(0).players(), 1);
+}
+
+/// Nobody waits at every step for a line that got slower, and one hiccup is no such line.
+#[test]
+fn the_keys_count_later_while_a_line_is_slow() {
+    let mut group = Group::meet(31, 0, 4, [SMOOTH; 3].map(computer));
+    group.wait(0.5);
+    group.set_off();
+    group.wait_until_playing();
+    let before = group.party(0).delay();
+    for _ in 0..40 {
+        group.tick_those(|party| party.is_host());
+    }
+    group.wait(3.0);
+    assert_eq!(group.party(0).delay(), before, "after one hiccup");
+
+    group.ends[2].slowest = 9;
+    group.wait(15.0);
+    let slow = group.party(0).delay();
+    assert!(slow > before, "{slow}");
+    let steps = group.steps(0);
+    group.wait(5.0);
+    let steps = group.steps(0) - steps;
+    assert!(steps > 280, "only {steps} steps in five seconds");
+
+    group.ends[2].slowest = 0;
+    group.wait(21.0 * (slow - before + 2) as f32);
+    group.level();
+    let after = [0, 1, 2].map(|who| group.party(who).delay());
+    assert_eq!(after, [before; 3]);
+    assert!(group.are_together());
+}
+
+/// The world stays the same on all computers, whatever is on its way when the keys begin to count later.
+#[test]
+fn somebody_can_leave_just_when_the_keys_begin_to_count_later() {
+    for gap in 0..12 {
+        let mut group = Group::meet(41 + gap, 0, 4, [SMOOTH; 4].map(computer));
+        group.wait(0.5);
+        group.set_off();
+        group.wait_until_playing();
+        for who in [1, 2] {
+            group.ends[who].slowest = 12;
+        }
+        let is_shift = |(_, note): &(Ticks, Note)| matches!(note, Note::Shift { .. });
+        let mut ticks = 0;
+        while !group.ends[1].down.iter().any(is_shift) {
+            group.keys(1).press(KeyCode::KeyD);
+            group.tick();
+            ticks += 1;
+            assert!(ticks < 60 * 20, "the keys never count later");
+        }
+        (0..gap).for_each(|_| group.tick());
+        group.hang_up(2 + gap as usize % 2);
+        group.wait(4.0);
+        group.level();
+        let left: Vec<usize> = (0..4).filter(|who| *who != 2 + gap as usize % 2).collect();
+        let delays: Vec<u32> = left.iter().map(|who| group.party(*who).delay()).collect();
+        let sums: Vec<u64> = left
+            .iter()
+            .map(|who| add_up(group.computers[*who].world_mut()))
+            .collect();
+        assert_eq!(group.run(0).players(), 3, "{gap}");
+        assert!(delays.iter().all(|it| *it == delays[0]), "{gap} {delays:?}");
+        assert!(sums.iter().all(|it| *it == sums[0]), "{gap}");
+    }
 }
 
 #[test]
@@ -3008,4 +3263,214 @@ fn two_computers_agree_on_what_the_city_hears() {
         assert_eq!(most, part as u8);
         assert!(random.compared(2) > 100);
     }
+}
+
+#[test]
+fn flares_on_opposite_sides_of_the_forge_leave_one_ember() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.);
+        run.tries.is_unhurt = true;
+        run.for_each(|run| {
+            run.me.lessons = 0;
+            run.me.flares = 2;
+        });
+        run.journey = Journey::leg(Stop::Halt, 6.);
+    });
+    pair.wait(8.);
+    pair.clear_the_deck();
+    let total = |run: &Run| run.people().map(|p| p.embers).sum::<u32>();
+    let before = total(pair.run(0));
+    let at = crate::stops::districts::side_streets(Stop::Halt)[0];
+    pair.put(0, at - 2. * Vec2::Y, 0., false);
+    pair.put(1, at + 2. * Vec2::Y, 0., false);
+    pair.on_all(|world| {
+        world.insert_resource(Cursor::at(project(at, 0.)));
+    });
+    pair.wait(0.3);
+    for who in 0..2 {
+        pair.keys(who).press(KeyCode::KeyF);
+    }
+    pair.wait(0.15);
+    pair.release_everything();
+    pair.wait(1.);
+    for who in 0..2 {
+        let run = pair.run(who);
+        assert_eq!(total(run), before + 1);
+        let person = run.person(who).unwrap();
+        assert_eq!(person.flares, 1);
+        assert_eq!(person.embers, pair.run(1 - who).person(who).unwrap().embers);
+    }
+}
+
+#[test]
+fn the_flare_rack_keeps_one_spare_per_person_even_if_they_swap_places() {
+    let mut group = Group::playing();
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.fire = Fire::burning(100.);
+        run.for_each(|run| {
+            run.me.lessons = 0;
+            run.me.flares = 0;
+        });
+        run.journey = Journey::leg(Stop::Village, 3.);
+    });
+    group.wait(6.);
+    group.clear_the_deck();
+    group.put(0, Vec2::new(1.5, 6.), FLOOR, true);
+    group.put(1, Vec2::new(5.5, 7.), 0., false);
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        let kind = Kind::Appliance(Land::Waste);
+        run.kit.unlock(Land::Waste, 0);
+        // The same builder on both machines. Outside a step each one
+        // speaks for the player at its own keyboard.
+        run.on_turn_of(0, |run| {
+            run.place(kind, Place::new(-1, 1), kind.make().cost)
+        });
+    });
+    let count = |group: &Group, actual: [u32; 2]| {
+        assert!(
+            group.are_together(),
+            "{} / {}",
+            group.party(0).news(),
+            group.party(1).news()
+        );
+        for client in 0..2 {
+            let run = group.run(client);
+            assert_eq!(
+                std::array::from_fn(|i| run.person(i).unwrap().flares),
+                actual
+            );
+        }
+    };
+    group.wait(0.35);
+    count(&group, [1, 0]);
+    group.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.on_turn_of(0, |run| run.me.flares = 0);
+        let rack = run
+            .belongings
+            .iter_mut()
+            .find(|it| it.kind == Kind::Appliance(Land::Waste))
+            .unwrap();
+        rack.place = Place::new(-1, 3);
+    });
+    group.put(0, Vec2::new(5.5, 7.), 0., false);
+    group.put(1, Vec2::new(1.5, 6.), FLOOR, true);
+    group.wait(0.35);
+    count(&group, [0, 1]);
+    group.put(0, Vec2::new(2., 4.), FLOOR, true);
+    group.wait(0.35);
+    count(&group, [0, 1]);
+    assert!(group.are_together());
+}
+
+#[test]
+fn freight_tickets_are_per_seat_and_all_the_cargo_reaches_both_peers() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.);
+        run.tries.is_unhurt = true;
+        run.for_each(|run| {
+            run.me.lessons = 0;
+            run.me.bag = if run.turn() == 0 {
+                vec![Loot::Wood, Loot::Coal]
+            } else {
+                vec![Loot::Scrap, Loot::Wood, Loot::Wood]
+            };
+        });
+        run.journey = Journey::leg(Stop::Village, 6.);
+    });
+    pair.wait(8.);
+    pair.clear_the_deck();
+    let at = crate::stops::districts::point(Stop::Village, b'}').unwrap();
+    let stores = |run: &Run| [run.coal, run.wood, run.scrap];
+    let [coal, wood, scrap] = stores(pair.run(0));
+    for seat in 0..2 {
+        pair.put(seat, at + Vec2::Y, 0., false);
+    }
+    pair.on_all(|world| {
+        world.insert_resource(Cursor::at(project(at, 9.)));
+    });
+    pair.wait(0.3);
+    for seat in 0..2 {
+        pair.keys(seat).press(KeyCode::KeyE);
+    }
+    pair.wait(1.);
+    pair.release_everything();
+    for seat in 0..2 {
+        let run = pair.run(seat);
+        assert_eq!(stores(run), [coal, wood, scrap]);
+        assert!(run.people().all(|p| p.bag.is_empty()));
+        assert!(!run.expedition.freight.available(0));
+        assert!(!run.expedition.freight.available(1));
+    }
+    pair.wait(4.5);
+    for seat in 0..2 {
+        assert_eq!(stores(pair.run(seat)), [coal + 1, wood + 3, scrap + 1]);
+    }
+    assert!(pair.are_together());
+}
+
+#[test]
+fn two_people_breaking_the_seed_tray_get_one_patch_of_flowers_and_share_its_heat() {
+    use crate::expedition::breakables::Released;
+    let mut pair = Group::playing();
+    let stop = Stop::Glasshouse;
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.);
+        run.tries.is_unhurt = true;
+        run.for_each(|run| run.me.lessons = 0);
+        run.journey = Journey::leg(stop, 6.);
+    });
+    pair.wait(8.);
+    pair.clear_the_deck();
+    let at = crate::stops::districts::point(stop, b'%').unwrap();
+    let ground = pair.computers[0].world().resource::<Ground>();
+    let beside = [Vec2::Y, Vec2::X, Vec2::NEG_X, Vec2::NEG_Y]
+        .into_iter()
+        .map(|by| at + by)
+        .find(|tile| ground.is_open(tile.floor().as_ivec2(), false))
+        .unwrap();
+    for seat in 0..2 {
+        pair.put(seat, beside, 0., false);
+    }
+    pair.on_all(|world| {
+        world.insert_resource(Cursor::at(project(at, 9.)));
+        world
+            .resource_mut::<Run>()
+            .for_each(|run| run.me.warmth = 23.);
+    });
+    pair.wait(0.3);
+    for seat in 0..2 {
+        pair.keys(seat).press(KeyCode::KeyE);
+    }
+    pair.wait(0.3);
+    pair.release_everything();
+    pair.wait(1.7);
+    pair.on_all(|world| {
+        let mut patches = world.query::<(&Pos, &Released)>();
+        let (pos, patch) = patches.single(world).unwrap();
+        assert_eq!(pos.tile, at);
+        assert_eq!(patch.footprint().0, stop);
+        for p in world.resource::<Run>().people() {
+            assert!(p.warmth > 30. && p.warmth < 38., "{}", p.warmth);
+        }
+    });
+    pair.wait(7.);
+    pair.on_all(|world| {
+        let mut patches = world.query::<&Released>();
+        assert!(patches.iter(world).next().is_none());
+        for p in world.resource::<Run>().people() {
+            assert!((p.warmth - 71.).abs() < 0.1, "{}", p.warmth);
+        }
+    });
+    assert!(pair.are_together());
 }

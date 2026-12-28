@@ -9,17 +9,17 @@ use crate::{
     controls::{Button, Controls},
     effects::{Banner, Effects, Particle, Say, Settles, chunks, flash, ring, spray},
     fire::steam,
-    goal::Wish,
+    goal::{Page, Wish},
     ground::Side,
     interact::{Action, Target},
     iso::{Layer, Nudge, Pos, by_place},
     loot::{Chance, Trembles, drop_embers, loot_look},
-    menu::Menu,
+    menu::{Menu, MenuKind},
     player::Player,
     rival::Radio,
     room::Item,
     run::{Loot, Run, Socket},
-    sound::{By, Cue, Pace, Stuff, by, note},
+    sound::{By, Cue, Pace, Stuff, by, work_rate},
     strangers::{Breed, new_stranger, spawn_stranger},
     train::{Compartment, Kind, TRAIN_WIDTH, car_start},
     upgrades::Upgrade,
@@ -30,6 +30,9 @@ const SLOWEST: f32 = 0.24;
 const FASTEST: f32 = 0.085;
 /// The same at a radiator and at the wheels, where the cold counts them.
 const AT_A_RADIATOR: f32 = 0.4;
+
+/// At a crewmate's piece a shorter press opens the page of the bench instead.
+const TAP: f32 = 0.25;
 
 /// Pieces without a break until everything about it is as strong as it gets.
 const HOT_AFTER: f32 = 9.0;
@@ -47,6 +50,12 @@ const BRUTE_STARES: f32 = 3.0;
 pub enum Mouth {
     Fire,
     Socket(Socket),
+}
+
+impl Mouth {
+    pub fn is_a_crewmates(self, run: &Run) -> bool {
+        matches!(self, Mouth::Socket(Socket::Job(who, _)) if who != run.turn())
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -124,6 +133,8 @@ pub struct Feeding {
     fuel: Option<Loot>,
     /// Pieces thrown without letting go.
     streak: u32,
+    /// The key went down at a crewmate's piece and nothing has been thrown yet.
+    is_tap: bool,
     wait: f32,
     /// Seconds for which whoever has clicked once for each piece may click once too often.
     rests: f32,
@@ -201,7 +212,7 @@ pub fn feed(
     mut commands: Commands,
     time: Res<Time>,
     art: Res<Art>,
-    menu: Res<Menu>,
+    mut menu: ResMut<Menu>,
     controls: Res<Controls>,
     mut run: ResMut<Run>,
     mut feeding: ResMut<Feeding>,
@@ -222,9 +233,22 @@ pub fn feed(
         let is_full = target.action == Some(Action::Stove) && !run.can_stoke();
         feeding.let_go();
         feeding.mouth = target.mouth.or(is_full.then_some(Mouth::Fire));
+        if feeding
+            .mouth
+            .is_some_and(|mouth| mouth.is_a_crewmates(&run))
+        {
+            (feeding.is_tap, feeding.wait) = (true, TAP);
+        }
     }
     if !key.held || !is_able {
+        let is_tap = feeding.is_tap && is_able && feeding.mouth == target.mouth;
         feeding.let_go();
+        if let Some(bench) = target.kind.filter(|_| is_tap) {
+            player.reach = 0.3;
+            menu.open(MenuKind::Station(bench));
+            menu.cursor = run.first_entry(Page::Station(bench));
+            cues.write(by(Cue::MenuOpen));
+        }
         return;
     }
     // The key stays with what it began with, and does nothing else once that is done.
@@ -236,6 +260,7 @@ pub fn feed(
     if feeding.wait > 0.0 {
         return;
     }
+    feeding.is_tap = false;
     let at = target.at;
     let coming = on_the_way(&flying, mouth);
     let loot = match next_piece(&run, mouth, coming) {
@@ -455,7 +480,7 @@ pub fn fly(
                     0.3.. => Pace::Quick,
                     _ => Pace::Calm,
                 };
-                let height = note(paid.wood + paid.scrap + 1, cost.wood + cost.scrap);
+                let height = work_rate(paid.wood + paid.scrap + 1, cost.wood + cost.scrap);
                 cues.write(by(match socket {
                     Socket::Radiator | Socket::Upgrade(Upgrade::Wheels | Upgrade::Armour, _) => {
                         Cue::RadiatorFills
@@ -584,9 +609,9 @@ pub fn finish(
                 };
                 maker = Some(who);
                 run.on_turn_of(who, |run| run.reach_goal(Wish::Make(job.recipe)));
-                banner.show(job.recipe.name(), job.recipe.about());
-                if !recipe.is_for_all() {
-                    banner.is_only_for(who);
+                match recipe.is_for_all() {
+                    true => banner.show(recipe.name(), recipe.about()),
+                    false => banner.hand(who, recipe),
                 }
                 if job.recipe.gun().is_some() {
                     embers = 3;

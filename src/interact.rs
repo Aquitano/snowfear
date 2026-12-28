@@ -74,19 +74,23 @@ pub enum Action {
     /// Wakes the floodlights of a stop.
     Mains,
     /// Draws everybody at a stop to it.
-    Bell,
+    Winch,
     /// Burns for a while with one coal out of the bag.
     Brazier,
     /// The switch of a car on the board beside the stove.
     Switch(usize),
     /// Something in the station that is on no map.
     Works(Works),
+    Device(crate::expedition::Device),
 }
 
 /// What the player is about to use.
 #[derive(Component, Default, Clone)]
 pub struct Target {
     pub crossing: Option<Crossing>,
+    /// A wall plan can snap to a post beside the pointer, over a different
+    /// drawing. Until the pointer moves, the same press should fill that plan.
+    pub just_hung: Option<(u32, Option<Vec2>)>,
     pub entity: Option<Entity>,
     pub action: Option<Action>,
     /// Where it is.
@@ -199,7 +203,11 @@ fn feeding_prompt(run: &Run, mouth: Mouth) -> Prompt {
     };
     let name = match socket {
         Socket::Thing(id) => run.belonging(id).map(|thing| thing.kind.make().name.into()),
-        Socket::Job(_, recipe) => Some(recipe.name().to_lowercase()),
+        Socket::Job(who, recipe) => Some(if who == run.turn() {
+            recipe.name().to_lowercase()
+        } else {
+            format!("{}'s {}", run.name(who), recipe.name().to_lowercase())
+        }),
         Socket::Radiator => Some("radiator".into()),
         Socket::Upgrade(upgrade, level) => Some(upgrade.name(level).into()),
     };
@@ -314,7 +322,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::RouteTable => Some(Prompt::press(key, "Choose the next stop")),
             Action::Mate(who) => Some(Prompt::hold(key, format!("Pull the {} up", run.name(who)))),
             Action::Mains => Some(Prompt::hold(key, "Throw the switch")),
-            Action::Bell => Some(Prompt::hold(key, "Ring the bell")),
+            Action::Winch => Some(Prompt::hold(key, "Start the log winch")),
             Action::Brazier if !run.me.bag.contains(&Loot::Coal) => {
                 Some(Prompt::refused(key, "It needs a coal out of your bag"))
             }
@@ -352,15 +360,19 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
             Action::Belonging => Some(Prompt::press(key, "Look at it")),
             Action::Coupling => Some(Prompt::hold(key, "Cut the car loose")),
             Action::Works(works) => Some(station::prompt(works, run)),
+            Action::Device(device) => Some(device.prompt(run)),
         },
     };
     let mut prompts: Vec<Prompt> = first.into_iter().collect();
+    if target.mouth.is_some_and(|mouth| mouth.is_a_crewmates(run)) {
+        prompts.push(Prompt::press(key, "Make something of your own"));
+    }
     if let Some(crossing) = target.crossing {
         let label = match (crossing, player.aboard) {
             (Crossing::Leap(_), true) => "Jump over",
             (Crossing::Leap(_), false) => "Jump back",
-            (Crossing::Door(_), true) => "Step outside",
-            (Crossing::Door(_), false) => "Climb aboard",
+            (Crossing::Door(_), true) => "Step out or walk through",
+            (Crossing::Door(_), false) => "Board or walk through",
         };
         prompts.push(Prompt::press(Button::Dash, label));
     }
@@ -380,7 +392,7 @@ pub fn prompts(target: &Target, run: &Run, player: &Player) -> Vec<Prompt> {
         prompts.push(Prompt::press(Button::Hit, label));
     }
     if run.carries_the_core() {
-        prompts.push(Prompt::press(Button::Hit, "Put it down"));
+        prompts.push(Prompt::press(Button::Hit, "Put down the core"));
     }
     if !player.aboard || player.is_threatened {
         return prompts;
@@ -438,10 +450,11 @@ fn mouth_of(action: Action, item: Option<&Item>, run: &Run) -> Option<Mouth> {
         Action::Radiator(car) if car == run.cars_open => Socket::Radiator,
         Action::Upgrade(upgrade) => run.next_level(upgrade)?,
         Action::Bench if !run.can_build_in(run.belonging(item?.id)?.car()) => return None,
-        // Without a piece to put in, the key opens the page to choose something else. It also does so
-        // where only somebody else is making something: nobody throws into the work of others.
+        // Without a piece to put in, the key opens the page to choose something else. If this player
+        // has not begun a piece here, they can help the first crewmate's piece in seat order.
         Action::Bench => {
-            let socket = Socket::Job(run.turn(), run.job(item?.kind)?.recipe);
+            let (who, job) = run.job_at(item?.kind)?;
+            let socket = Socket::Job(who, job.recipe);
             next_piece(run, Mouth::Socket(socket), default()).ok()?;
             socket
         }
@@ -473,6 +486,7 @@ fn is_on_offer(action: Action, at: Vec2, aboard: bool, run: &Run) -> bool {
         Action::Lever => run.is_docked() && run.rival.phase.is_none(),
         Action::Panelling => run.is_out_of_coal,
         Action::Works(works) => run.is_docked() && run.offers(works),
+        Action::Device(device) => device.offered(run),
         Action::Board | Action::StepOut => false,
         // Before the first coal there is one thing to do, wherever the pointer lies.
         _ if run.awaits_first_coal() => action == Action::Stove,
@@ -508,8 +522,23 @@ pub fn pick_target(
     let key = controls.of(Button::Use);
     // Work that has begun goes on, wherever the pointer slips and whoever comes.
     let is_at_work = key.held && !key.just;
-    let is_able =
-        !menu.is_open() && !opening.is_on() && player.placing.is_none() && player.leap.is_none();
+    let is_able = !menu.is_open()
+        && !opening.is_on()
+        && player.placing.is_none()
+        && player.leap.is_none()
+        && player.tram.is_none();
+    target.just_hung = target.just_hung.filter(|&(id, pointer)| {
+        let steady = match (pointer, aim.at) {
+            (Some(from), Some(to)) => from.distance_squared(to) < 0.3 * 0.3,
+            _ => pointer == aim.at,
+        };
+        steady
+            && is_able
+            && player.aboard
+            && run.belonging(id).is_some_and(|thing| {
+                !thing.is_lifted && !thing.is_built() && thing.tile().distance(pos.tile) < ARM
+            })
+    });
     let is_chased = strangers.iter().any(|(other, _)| other.is_hunting());
     target.crossing = if !menu.is_open() && !opening.is_on() {
         player.crossing(&run, &ground, &controls, pos.tile, is_chased)
@@ -551,9 +580,20 @@ pub fn pick_target(
             };
             let thing = item_of(entity).and_then(|item| run.belonging(item.id));
             let cells = thing.map_or(Vec::new(), |thing| thing.place.cells(thing.kind));
-            let near = rich
-                .get(entity)
-                .map_or(at.tile, |(_, _, thing)| thing.nearest(at.tile, pos.tile));
+            let near = match action {
+                Action::Works(Works::Door(door)) => door.nearest(pos.tile),
+                // Reach the face of the machinery beside you. A two-by-two
+                // cradle's centre is out of arm's reach even at its rim.
+                Action::Works(Works::Core) => {
+                    at.tile + (pos.tile - at.tile).clamp(Vec2::splat(-0.5), Vec2::splat(0.5))
+                }
+                Action::Works(Works::Engine) => {
+                    at.tile + Vec2::X * (pos.tile.x - at.tile.x).clamp(-0.5, 0.5)
+                }
+                _ => rich
+                    .get(entity)
+                    .map_or(at.tile, |(_, _, thing)| thing.nearest(at.tile, pos.tile)),
+            };
             let away = cells
                 .iter()
                 .map(|cell| (cell.as_vec2() + 0.5).distance(pos.tile))
@@ -565,9 +605,12 @@ pub fn pick_target(
             let is_behind_a_wall = match action {
                 // A fallen friend or a dropped case can be right against the far side of a wall.
                 Action::Mate(_) | Action::Works(Works::Case) => !ground.is_clear(pos.tile, at.tile),
-                Action::Rich | Action::Mains | Action::Brazier | Action::Works(_) => {
-                    ground.is_walled_off(pos.tile, near)
-                }
+                Action::Works(Works::Door(_)) => ground.is_covered(pos.tile, near),
+                Action::Rich
+                | Action::Mains
+                | Action::Brazier
+                | Action::Works(_)
+                | Action::Device(_) => ground.is_walled_off(pos.tile, near),
                 _ => false,
             };
             if is_behind_a_wall {
@@ -586,9 +629,24 @@ pub fn pick_target(
             if is_at_work && is_same(entity, action, &target) {
                 return Some((entity, action, -1.0, at));
             }
+            if action == Action::Plan
+                && let Some((id, _)) = target.just_hung
+                && item_of(entity).is_some_and(|it| it.id == id)
+            {
+                // A window that needs closing keeps its higher priority.
+                return Some((entity, action, -0.25, at));
+            }
             let rank = aim.on.iter().position(|other| *other == entity);
             let away = aim.at.map(|aim| aim.distance(at.tile));
-            let is_at_hand = near < AT_HAND && is_meant_from_beside(action);
+            // People stop just outside the gate or across the lip of
+            // the turbine. Their controls should work from there, too.
+            let by_hand = match action {
+                Action::Works(Works::Door(_)) => REACH,
+                Action::Works(Works::Engine | Works::Pump(_) | Works::Wheel)
+                | Action::Device(crate::expedition::Device::Cache) => 1.85,
+                _ => AT_HAND,
+            };
+            let is_at_hand = near < by_hand && is_meant_from_beside(action);
             let score = match rank {
                 // Furniture stands in front of the windows, and an open one cannot wait.
                 Some(_) if action == Action::Window && !is_on_the_stove => -0.5,

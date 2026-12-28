@@ -25,7 +25,7 @@ use crate::{
     salvage::{PANEL_WOOD, Panel},
     sound::{By, Cue, CueAt, by},
     stops::AtStop,
-    strangers::{BLACK_BLOOD, Stranger},
+    strangers::{BLACK_BLOOD, Breed, Stranger},
     train::{Kind, TRAIN_WIDTH},
     view::Glow,
 };
@@ -577,10 +577,12 @@ pub fn swing(
         let push = (at.tile - from).normalize_or(facing) * if is_open { 9.0 } else { 5.0 };
         let damage = other.takes(Harm::Bar, damage);
         other.hurt(damage, push, is_open, Some(run.turn()));
-        bleed_out(
+        let metal = other.breed.is_mechanical();
+        fragments(
             &mut commands,
             &art,
-            *at,
+            other.breed,
+            Pos::at(if metal { meets_at } else { at.tile }, at.height),
             side.layer(),
             if is_open { 26 } else { 11 },
         );
@@ -598,13 +600,13 @@ pub fn swing(
             false if is_open => 0.8,
             false => 1.05,
         };
-        cues.write(By(Cue::Hit, pitch));
+        cues.write(By(if metal { Cue::HitsIron } else { Cue::Hit }, pitch));
         met.write(Met {
             at: *at,
             high: other.chest() * HEAD_OVER_CHEST,
             way: push.normalize_or(facing),
             force: if is_open || is_the_last { 1.7 } else { 1.0 },
-            color: RED_BLOOD,
+            color: if metal { SPARKS } else { RED_BLOOD },
             by: Some(run.turn()),
             is_alive: true,
             is_over: is_the_last,
@@ -707,8 +709,41 @@ pub fn swing(
 /// How much higher than its chest somebody can be hit.
 const HEAD_OVER_CHEST: f32 = 1.7 / 16.0;
 
-/// Black and red, as much as there is.
-pub fn bleed_out(commands: &mut Commands, art: &Art, at: Pos, layer: Layer, count: usize) {
+/// Strike plate throws short, hot shavings. Use the same effect for a
+/// bullet and a blow of the bar, and a larger spray as a machine falls.
+pub fn fragments(
+    commands: &mut Commands,
+    art: &Art,
+    breed: Breed,
+    at: Pos,
+    layer: Layer,
+    count: usize,
+) {
+    if breed.is_mechanical() {
+        let height = at.height + if breed == Breed::Custodian { 35. } else { 15. };
+        for i in 0..count {
+            let drift = Vec2::from_angle(i as f32 * 2.4) * (1.5 + (i % 5) as f32);
+            let white = i % 3 == 0;
+            let colour = if white {
+                Color::srgb(3., 1.85, 0.66)
+            } else {
+                Color::srgb(2.6, 0.67, 0.14)
+            };
+            commands.spawn((
+                speck(art, colour, if white { 3.5 } else { 2.5 }),
+                Particle {
+                    drift,
+                    rise: 15. + (i % 7) as f32 * 9.,
+                    gravity: 410.,
+                    left: 0.1 + (i % 6) as f32 * 0.047,
+                },
+                Pos::at(at.tile, height + (i % 4) as f32),
+                layer,
+                Nudge(1.),
+            ));
+        }
+        return;
+    }
     spray(commands, art, at, layer, BLACK_BLOOD, count);
     spray(
         commands,
@@ -1000,7 +1035,10 @@ pub fn fly_bullets(
                     let is_heard = !other.is_struck_now();
                     let damage = other.takes(Harm::Bullets, bullet.damage * force);
                     other.hurt(damage, push, false, bullet.earner);
+                    let metal = other.breed.is_mechanical();
                     let cue = match other.health() <= 0.0 {
+                        true if metal => Some(Cue::FrameRattles),
+                        false if metal => is_heard.then_some(Cue::HitsIron),
                         true => Some(Cue::Hit),
                         false => is_heard.then_some(Cue::Flesh),
                     };
@@ -1012,7 +1050,7 @@ pub fn fly_bullets(
                         high: other.chest() * HEAD_OVER_CHEST,
                         way,
                         force: if is_heard || is_over { force } else { 0.0 },
-                        color: RED_BLOOD,
+                        color: if metal { SPARKS } else { RED_BLOOD },
                         by: bullet.by,
                         is_alive: true,
                         is_over,
@@ -1024,10 +1062,16 @@ pub fn fly_bullets(
                         other.chill();
                     }
                     let layer = ground.side(other.aboard).layer();
-                    bleed_out(
+                    let place = if metal {
+                        other.nearest(there.tile, bullet.at)
+                    } else {
+                        there.tile
+                    };
+                    fragments(
                         &mut commands,
                         &art,
-                        *there,
+                        other.breed,
+                        Pos::at(place, there.height),
                         layer,
                         if is_open { 10 } else { 6 },
                     );

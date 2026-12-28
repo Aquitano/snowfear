@@ -480,7 +480,7 @@ pub fn bear_weight(
                 &mut sprite,
                 &mut anchor,
             );
-            cues.write(Cue::IceCracks.at(tile));
+            cues.write(Cue::IceGives.at(tile));
         }
     }
     for (cell, shock) in shaken {
@@ -506,14 +506,14 @@ pub fn bear_weight(
             Nudge(32.2),
             art.sprite(Look::IceCrack(0)),
         ));
-        cues.write(Cue::IceCracks.at(tile));
+        cues.write(Cue::IceGives.at(tile));
     }
     for cell in &broken {
         let at = Pos::at(middle(*cell), 0.0);
         let water = Color::srgb(0.5, 0.72, 0.8);
         spray(&mut commands, &art, at, Side::Snow.layer(), water, 34);
         ring(&mut commands, &art, at, Side::Snow.layer(), water, 1.6);
-        cues.write(Cue::IceBreaks.at(at.tile));
+        cues.write(Cue::IceGoes.at(at.tile));
         for (mut other, there, boss) in &mut strangers {
             if cell_of(there) == *cell
                 && let Some(damage) =
@@ -1085,78 +1085,87 @@ pub fn sleep_lightly(
     }
 }
 
-/// Hangs in its tower, and for how many seconds it still swings.
+/// The log winch drags a trunk across the sleepers, then cools enough to start again.
 #[derive(Component, Default)]
-pub struct Bell {
+pub struct Winch {
     left: f32,
-    next_stroke: f32,
+    next_pull: f32,
 }
 
-const RING_SECONDS: f32 = 0.8;
-const BELL_SWINGS: f32 = 7.0;
-const STROKE_EVERY: f32 = 1.4;
+const START_SECONDS: f32 = 0.8;
+const WINCH_RUNS: f32 = 7.0;
+const PULL_EVERY: f32 = 1.4;
 /// For how long they stand there and wait for more.
-const BELL_CALLS: f32 = 20.0;
+const WINCH_DRAWS: f32 = 20.0;
 
-pub fn bell() -> (Bell, Action) {
-    (Bell::default(), Action::Bell)
+pub fn winch() -> (Winch, Action) {
+    (Winch::default(), Action::Winch)
 }
 
-pub fn ring_the_bell(
+pub fn engage_winch(
     mut commands: Commands,
     time: Res<Time>,
     menu: Res<Menu>,
     controls: Res<Controls>,
     mut say: MessageWriter<Say>,
     player: Single<(&mut Player, &mut Target)>,
-    mut bells: Query<(Entity, &mut Bell, &Pos)>,
+    mut winches: Query<(Entity, &mut Winch, &Pos)>,
     mut strangers: Query<&mut Stranger>,
 ) {
     let (mut player, mut target) = player.into_inner();
-    if target.action != Some(Action::Bell) || menu.is_open() {
+    if target.action != Some(Action::Winch) || menu.is_open() {
         return;
     }
     let is_held = controls.of(Button::Use).held;
-    if !player.work(&mut target, is_held, time.delta_secs(), RING_SECONDS) {
+    if !player.work(&mut target, is_held, time.delta_secs(), START_SECONDS) {
         return;
     }
-    let Some((entity, mut bell, at)) = target.entity.and_then(|it| bells.get_mut(it).ok()) else {
+    let Some((entity, mut winch, at)) = target.entity.and_then(|it| winches.get_mut(it).ok())
+    else {
         return;
     };
-    *bell = Bell {
-        left: BELL_SWINGS,
-        next_stroke: 0.0,
+    *winch = Winch {
+        left: WINCH_RUNS,
+        next_pull: 0.0,
     };
     commands.entity(entity).remove::<Action>();
-    say.write(Say::new("They all come to it. Do not be here."));
+    say.write(Say::new("The winch will draw them here. Move!"));
     for mut other in &mut strangers {
         if !other.aboard {
-            other.call_to(at.tile, BELL_CALLS);
+            other.call_to(at.tile, WINCH_DRAWS);
         }
     }
 }
 
-pub fn swing_the_bell(
+pub fn wind_logs(
     mut commands: Commands,
     time: Res<Time>,
     mut effects: ResMut<Effects>,
     mut cues: MessageWriter<CueAt>,
-    mut bells: Query<(Entity, &mut Bell, &Pos)>,
+    mut winches: Query<(Entity, &mut Winch, &Pos)>,
 ) {
     let dt = time.delta_secs();
-    for (entity, mut bell, at) in &mut bells {
-        if bell.left <= 0.0 {
+    for (entity, mut winch, at) in &mut winches {
+        if winch.left <= 0.0 {
             continue;
         }
-        bell.left -= dt;
-        bell.next_stroke -= dt;
-        if bell.left <= 0.0 {
-            commands.entity(entity).insert(Action::Bell);
-        } else if bell.next_stroke <= 0.0 {
-            bell.next_stroke = STROKE_EVERY;
-            effects.jolt(2.0);
-            commands.entity(entity).insert(Trembles(0.12));
-            cues.write(Cue::Bell.at(at.tile));
+        winch.left -= dt;
+        winch.next_pull -= dt;
+        if winch.left <= 0.0 {
+            commands.entity(entity).insert(Action::Winch);
+        } else if winch.next_pull <= 0.0 {
+            winch.next_pull = PULL_EVERY;
+            effects.jolt(1.1);
+            commands.entity(entity).insert(Trembles(0.16));
+            crate::effects::flash(
+                &mut commands,
+                Pos::at(at.tile, 31.),
+                Vec3::new(1., 0.58, 0.12),
+                72.,
+                1.65,
+                0.34,
+            );
+            cues.write(Cue::Winch.at(at.tile));
         }
     }
 }

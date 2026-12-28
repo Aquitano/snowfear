@@ -412,11 +412,11 @@ pub fn furnish(
     mut run: ResMut<Run>,
     mut say: MessageWriter<Say>,
     mut cues: MessageWriter<By>,
-    player: Single<(&mut Player, &Pos), Without<Away>>,
+    player: Single<(&mut Player, &Pos, &mut crate::interact::Target), Without<Away>>,
     friends: Query<(&Player, &Pos), With<Away>>,
     strangers: Query<&Stranger>,
 ) {
-    let (mut player, pos) = player.into_inner();
+    let (mut player, pos, mut target) = player.into_inner();
     let Some(mut placing) = player.placing else {
         return;
     };
@@ -472,6 +472,13 @@ pub fn furnish(
     let is_plan = matches!(placing.what, What::Plan(_));
     if let Some(line) = put_down(&mut run, placing.what, place) {
         say.write(Say::new(line));
+    }
+    if is_plan && kind.make().on_the_wall {
+        target.just_hung = run
+            .belongings
+            .iter()
+            .find(|it| it.kind == kind && it.place == place && !it.is_built())
+            .map(|it| (it.id, aim.at));
     }
     cues.write(by(if is_plan { Cue::Chalk } else { Cue::Drop }));
     let dust = if is_plan {

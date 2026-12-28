@@ -19,7 +19,7 @@ const HEARING: f32 = 10.0;
 /// Where a stranger reaches for the player, in tiles.
 const ARMS_LENGTH: f32 = 1.05;
 /// Half of a wide picture and how far it leans, in its own pixels. Who is further away cannot be seen.
-const PICTURE: Vec2 = Vec2::new(214.0 + LEANS_UP_TO.x, 120.0 + LEANS_UP_TO.y);
+const PICTURE: Vec2 = Vec2::new(320.0 + LEANS_UP_TO.x, 180.0 + LEANS_UP_TO.y);
 /// How far away something can lurk, in tiles, and the seconds between two such moments.
 const LURKS_WITHIN: f32 = 18.0;
 const LURKS_EVERY: f32 = 35.0;

@@ -32,6 +32,8 @@ use crate::{
     view::Glow,
 };
 
+/// The shares of its health at which it splits, and at which it has no patience for tanks any more.
+pub(super) const PHASES: [f32; 2] = [0.6, 0.3];
 /// How close somebody comes until it notices them, in tiles.
 const NOTICES: f32 = 8.5;
 /// Seconds of warning before a lunge, by phase, and before it strikes around itself.
@@ -295,7 +297,7 @@ fn go_on(
 
     let share = boss.health_share();
     let is_free = matches!(bout.step, STALKS | RESTS | FLEES);
-    if is_free && (bout.phase < 2 && share < 0.6 || bout.phase < 3 && share < 0.3) {
+    if is_free && (bout.phase < 2 && share < PHASES[0] || bout.phase < 3 && share < PHASES[1]) {
         bout.phase += 1;
         (bout.step, bout.clock, kept.is_open) = (RESTS, 1.0, false);
         kept.chain = 0;
