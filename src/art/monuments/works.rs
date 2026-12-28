@@ -162,54 +162,54 @@ pub(super) fn rolling_mill() -> Model {
 }
 
 /// The gantry of a deep mine. Two cable drums wind a single cage of hot ore.
-pub(super) fn headframe() -> Model {
+pub(super) fn headframe(near: bool) -> Model {
     let beams = textured(DARK_WOOD, Texture::Planks(0, 5.)).snowed(0.38);
-    let mut m = Model::new()
-        .shadow([0., 0.], [56., 53.])
-        .cuboid([-42., -39., 0.], [42., 39., 9.], SANDSTONE)
-        .cuboid([-27., -18., 9.], [27., 28., 10.], plain(COAL))
-        .cuboid([-19., -15., 10.], [20., 24., 11.], HOT);
+    let mut m = Model::new();
+    if !near {
+        m = m
+            .shadow([0., 0.], [56., 53.])
+            .cuboid([-42., -39., 0.], [42., 39., 9.], SANDSTONE)
+            .cuboid([-27., -18., 9.], [27., 28., 10.], plain(COAL))
+            .cuboid([-19., -15., 10.], [20., 24., 11.], HOT);
+    }
     let height = 153.;
     for s in [-1., 1.] {
         let t = |a: f32, y: f32| [s * (32. - 10. * a), y * (35. - 27. * a), 9. + a * height];
         for y in [-1., 1.] {
+            if (y > 0.) != near {
+                continue;
+            }
             m = m.capsule(t(0., y), t(1., y), 4.4, beams).cuboid(
                 [s * 32. - 6., y * 35. - 6., 6.],
                 [s * 32. + 6., y * 35. + 6., 19.],
                 IRONWORK,
             );
         }
-        for i in 0..4 {
-            let a = i as f32 * 0.25;
-            for y in [-1., 1.] {
-                m = m.capsule(t(a, y), t(a + 0.25, -y), 1.85, FRAME);
+        if (s > 0.) == near {
+            for i in 0..4 {
+                let a = i as f32 * 0.25;
+                for y in [-1., 1.] {
+                    m = m.capsule(t(a, y), t(a + 0.25, -y), 1.85, FRAME);
+                }
+                m = m.capsule(t(a + 0.25, -1.), t(a + 0.25, 1.), 2.75, beams);
             }
-            m = m.capsule(t(a + 0.25, -1.), t(a + 0.25, 1.), 2.75, beams);
+        }
+        if near {
+            continue;
         }
         let x = s * 15.;
         m = m
-            .cylinder([x, 10., 65.], 2, 1.3, 96., IRONWORK)
+            .cylinder([x, 10., 10.], 2, 1.3, 151., IRONWORK)
             .capsule([x, -14., 165.], [x, -50., 20.], 1.3, IRONWORK)
             .cylinder([x - 6., 0., 163.], 0, 15., 12., PAINT)
             .cylinder([x + 6., 0., 163.], 0, 7., 2., COPPER);
     }
-    m = m
-        .cuboid([-30., -13., 134.], [30., 13., 141.], IRONWORK)
-        .cuboid([-32., -21., 180.], [32., 21., 185.], EDGE)
-        .cuboid([-24., -16., 141.], [-21., -12., 182.], FRAME)
-        .cuboid([21., 12., 141.], [24., 16., 182.], FRAME)
-        .cuboid([-19., -5., 25.], [19., 25., 30.], IRONWORK)
-        .cuboid([-18., -4., 30.], [18., 24., 48.], HOT)
-        .cuboid([-19., -5., 62.], [19., 25., 68.], FRAME);
-    for i in 0..7 {
-        let x = -18. + i as f32 * 6.;
-        m = m.cylinder([x, 25., 30.], 2, 1.4, 32., IRONWORK);
-        let y = if i % 2 == 0 { 14. } else { 6. };
-        m = m.ellipsoid(
-            [x, y, 46.],
-            [6., 7., 6. + i as f32 % 4.],
-            if i % 3 == 0 { LIGHT } else { plain(COAL) },
-        );
+    if !near {
+        return m
+            .cuboid([-30., -13., 134.], [30., 13., 141.], IRONWORK)
+            .cuboid([-32., -21., 180.], [32., 21., 185.], EDGE)
+            .cuboid([-24., -16., 141.], [-21., -12., 182.], FRAME)
+            .cuboid([21., 12., 141.], [24., 16., 182.], FRAME);
     }
     for i in 0..15 {
         let z = 20. + 8. * i as f32;
@@ -225,6 +225,40 @@ pub(super) fn headframe() -> Model {
     }
     for x in [-21., 21.] {
         m = m.cuboid([x - 4., 14., 125.], [x + 4., 22., 134.], LIGHT);
+    }
+    m
+}
+
+/// Guides go all the way to the bottom. The cage moves along them
+/// and its load goes dark when the pit is flooded.
+pub(super) fn cage(wet: bool) -> Model {
+    let mut m = Model::new()
+        .cuboid([-19., -5., 0.], [19., 25., 5.], IRONWORK)
+        .cuboid(
+            [-18., -4., 5.],
+            [18., 24., 23.],
+            if wet { SLATE } else { HOT },
+        )
+        .cuboid([-19., -5., 37.], [19., 25., 43.], FRAME);
+    for i in 0..7 {
+        let x = -18. + i as f32 * 6.;
+        m = m.cylinder([x, 25., 5.], 2, 1.4, 32., IRONWORK);
+        let y = if i % 2 == 0 { 14. } else { 6. };
+        m = m.ellipsoid(
+            [x, y, 21.],
+            [6., 7., 6. + i as f32 % 4.],
+            if i % 3 == 0 && !wet {
+                LIGHT
+            } else {
+                plain(COAL)
+            },
+        );
+    }
+    for x in [-19., 19.] {
+        for i in 0..5 {
+            m = m.cylinder([x, -5. + i as f32 * 6., 5.], 2, 1.2, 32., IRONWORK);
+        }
+        m = m.cuboid([x - 1., 3., 37.], [x + 1., 17., 43.], LIGHT);
     }
     m
 }

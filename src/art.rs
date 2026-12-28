@@ -256,6 +256,8 @@ pub enum Look {
     Monument(Stop),
     Planet(u8),
     Rotor(Stop, u8),
+    Rigging(Stop),
+    MineCage(bool),
     Outpost(Land),
     WaitingRoom(Land),
     PlaceName(Stop),

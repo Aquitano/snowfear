@@ -49,14 +49,29 @@ impl StreetLamp {
 pub struct Accent(usize);
 
 #[derive(Component)]
-pub struct Rotor {
+pub struct Drive {
     stop: Stop,
     phase: f32,
 }
 
-impl Rotor {
-    fn tick(&mut self, dt: f32, on: bool) -> Look {
+impl Drive {
+    fn tick(&mut self, dt: f32, on: bool, height: &mut f32) -> Look {
+        if self.stop == Stop::Pit {
+            // The drum slows at both ends of the run. When the crew
+            // floods the shaft, the cage returns to the upper landing.
+            if on {
+                *height = (*height + dt * 33.).min(82.);
+            } else {
+                self.phase = (self.phase + dt * 0.94) % std::f32::consts::TAU;
+                *height = 48. - 34. * self.phase.cos();
+            }
+            return Look::MineCage(on);
+        }
         let speed = match self.stop {
+            Stop::DrillCamp if on => {
+                *height = (*height - dt * 17.).max(7.);
+                if *height > 7. { 18. } else { 6. }
+            }
             Stop::Timber if on => 11.,
             Stop::Yard if !on => 19.,
             Stop::ColdStore if !on => 13.,
@@ -81,6 +96,8 @@ fn place(origin: Vec2, [x, y, z]: [f32; 3]) -> Pos {
 pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
     super::flocks::install(commands, art, stop, centre);
     let hub = match stop {
+        Stop::Pit => Some([0., 0., 14.]),
+        Stop::DrillCamp => Some([0., 0., 21.]),
         Stop::Express => Some([68., 0., 80.]),
         Stop::Timber => Some([36., 0., 47.]),
         Stop::ColdStore => Some([9., 46., 37.]),
@@ -88,12 +105,29 @@ pub fn install(commands: &mut Commands, art: &Art, stop: Stop, centre: Pos) {
         _ => None,
     };
     if let Some(hub) = hub {
-        let look = Look::Rotor(stop, 0);
+        if matches!(stop, Stop::Pit | Stop::DrillCamp) {
+            let frame = Look::Rigging(stop);
+            commands.spawn((
+                AtStop,
+                Landmark,
+                Hides(art.bounds(frame)),
+                centre,
+                Layer::NearSide,
+                Nudge(0.2),
+                art.sprite(frame),
+            ));
+        }
+        let look = if stop == Stop::Pit {
+            Look::MineCage(false)
+        } else {
+            Look::Rotor(stop, 0)
+        };
         commands.spawn((
             AtStop,
             Landmark,
             Hides(art.bounds(look)),
-            Rotor { stop, phase: 0. },
+            Drive { stop, phase: 0. },
+            Nudge(0.1),
             place(centre.tile, hub),
             Layer::NearSide,
             art.sprite(look),
@@ -381,10 +415,10 @@ pub fn show(
     art: Res<Art>,
     mut buildings: Query<&mut Glow, (With<Landmark>, Without<Accent>)>,
     mut lamps: Query<(&Accent, &mut Pos, &mut Glow, Option<&mut Spotlight>)>,
-    mut rotors: Query<(&mut Rotor, &mut Sprite, &mut Anchor)>,
+    mut drives: Query<(&mut Drive, &mut Pos, &mut Sprite, &mut Anchor), Without<Accent>>,
     mut street: Query<
         (&StreetLamp, &mut Glow, &mut Sprite, &mut Anchor),
-        (Without<Landmark>, Without<Accent>, Without<Rotor>),
+        (Without<Landmark>, Without<Accent>, Without<Drive>),
     >,
     mut orbit_time: Local<f32>,
     mut next: Local<f32>,
@@ -399,9 +433,16 @@ pub fn show(
     let t = time.elapsed_secs();
     let dt = time.delta_secs();
     *orbit_time += dt * if on { 1.1 } else { 0.48 };
-    for (mut rotor, mut sprite, mut anchor) in &mut rotors {
+    let mut hub = 0.;
+    for (mut drive, mut pos, mut sprite, mut anchor) in &mut drives {
         let colour = sprite.color;
-        art.repaint(rotor.tick(dt, on), colour, &mut sprite, &mut anchor);
+        let mut height = pos.height;
+        let look = drive.tick(dt, on, &mut height);
+        if height != pos.height {
+            pos.height = height;
+        }
+        hub = height;
+        art.repaint(look, colour, &mut sprite, &mut anchor);
     }
     for (lamp, mut light, mut sprite, mut anchor) in &mut street {
         *light = lamp.glow(run.hour, on);
@@ -437,7 +478,19 @@ pub fn show(
         } else {
             t
         };
-        let (offset, mut light) = fitting(stop, accent.0, clock, on);
+        let (mut offset, mut light) = fitting(stop, accent.0, clock, on);
+        if accent.0 == 0 {
+            match stop {
+                Stop::Pit => {
+                    offset[2] = hub + 19.;
+                    if on {
+                        light = bulb(COLD, 85., 0.69, 0.23);
+                    }
+                }
+                Stop::DrillCamp => offset[2] = hub + 17.,
+                _ => {}
+            }
+        }
         let there = place(origin, offset);
         if there.tile != at.tile || there.height != at.height {
             *at = there;
@@ -449,13 +502,21 @@ pub fn show(
     }
     *next -= dt;
     if *next <= 0. {
-        *next = air(&mut commands, &art, origin, stop, t, on);
+        *next = air(&mut commands, &art, origin, stop, t, on, hub);
     }
 }
 
 /// A little motion at the source gives each place a different rhythm. Only
 /// emit a single puff per frame even if the viewer has been away for a while.
-fn air(commands: &mut Commands, art: &Art, origin: Vec2, stop: Stop, t: f32, on: bool) -> f32 {
+fn air(
+    commands: &mut Commands,
+    art: &Art,
+    origin: Vec2,
+    stop: Stop,
+    t: f32,
+    on: bool,
+    hub: f32,
+) -> f32 {
     let land = stop.land();
     let count = (t * 13.) as usize;
     let (u, v) = (t * 4.7).sin_cos();
@@ -485,7 +546,7 @@ fn air(commands: &mut Commands, art: &Art, origin: Vec2, stop: Stop, t: f32, on:
                     match stop {
                         Stop::ColdStore => [43., 16., 21.],
                         Stop::Yard => [57., 0., 33.],
-                        Stop::Pit => [4., 25., 35.],
+                        Stop::Pit => [4., 25., hub + 11.],
                         _ => [38., 38., 22.],
                     },
                     Color::linear_rgb(2.8, 0.67, 0.08),
@@ -500,7 +561,7 @@ fn air(commands: &mut Commands, art: &Art, origin: Vec2, stop: Stop, t: f32, on:
             } else if stop == Stop::Yard {
                 [35., 7., 35.]
             } else if stop == Stop::Pit {
-                [13., 15., 53.]
+                [13., 15., if on { 14. } else { hub + 33. }]
             } else if on {
                 [4. + 15. * v, 4. + 15. * u, 94.]
             } else if count.is_multiple_of(2) {
@@ -578,7 +639,7 @@ fn air(commands: &mut Commands, art: &Art, origin: Vec2, stop: Stop, t: f32, on:
             frost,
             0.26,
         ),
-        Land::Ice if stop == Stop::DrillCamp && !on => (
+        Land::Ice if stop == Stop::DrillCamp && on => (
             [v * 16., u * 16., 18.],
             Vec2::new(u, v) * 0.4,
             17.,
@@ -627,6 +688,34 @@ fn air(commands: &mut Commands, art: &Art, origin: Vec2, stop: Stop, t: f32, on:
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rigging_clears_the_moving_machinery_at_both_limits() {
+        let mut cage = Drive {
+            stop: Stop::Pit,
+            phase: 0.,
+        };
+        let mut bit = Drive {
+            stop: Stop::DrillCamp,
+            phase: 0.,
+        };
+        let (mut lift, mut auger) = (14., 21.);
+        for on in [false, true] {
+            for _ in 0..120 {
+                assert!(cage.tick(0.09, on, &mut lift) == Look::MineCage(on));
+                assert!(matches!(
+                    bit.tick(0.09, on, &mut auger),
+                    Look::Rotor(Stop::DrillCamp, 0..=7)
+                ));
+                assert!(lift >= 14. && lift + 43. < 134.);
+                assert!(auger >= 7. && auger + 81. < 125.);
+            }
+            if !on {
+                assert_eq!(auger, 21.);
+            }
+        }
+        assert_eq!((lift, auger), (82., 7.));
+    }
 
     #[test]
     fn lamps_follow_the_fixtures_in_both_states() {

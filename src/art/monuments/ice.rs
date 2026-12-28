@@ -104,19 +104,25 @@ pub(super) fn ribs() -> Model {
     m
 }
 
-pub(super) fn auger() -> Model {
-    let mut m = Model::new()
-        .shadow([0., 0.], [55., 57.])
-        .cylinder([0., 0., 0.], 2, 43., 7., CRYSTAL)
-        .cylinder([0., 0., 7.], 2, 28., 4., IRONWORK)
-        .cylinder([0., 0., 11.], 2, 24., 1.5, BLUE)
-        .cylinder([0., 0., 11.], 2, 7., 124., SLATE)
-        .cylinder([0., 0., 90.], 2, 13., 37., FRAME)
-        .cuboid([-23., -22., 125.], [23., 22., 136.], EDGE)
-        .cuboid([-17., -17., 136.], [19., 19., 164.], PAINT)
-        .cuboid([-13., -18., 142.], [20., 20., 155.], LIGHT)
-        .cuboid([-22., -22., 164.], [24., 24., 170.], EDGE);
+pub(super) fn auger(near: bool) -> Model {
+    let mut m = Model::new();
+    if !near {
+        m = m
+            .shadow([0., 0.], [55., 57.])
+            .cylinder([0., 0., 0.], 2, 43., 7., CRYSTAL)
+            .cylinder([0., 0., 7.], 2, 28., 4., IRONWORK)
+            .cylinder([0., 0., 11.], 2, 24., 1.5, BLUE)
+            .cylinder([0., 0., 86.], 2, 7., 49., SLATE)
+            .cylinder([0., 0., 90.], 2, 13., 37., FRAME)
+            .cuboid([-23., -22., 125.], [23., 22., 136.], EDGE)
+            .cuboid([-17., -17., 136.], [19., 19., 164.], PAINT)
+            .cuboid([-13., -18., 142.], [20., 20., 155.], LIGHT)
+            .cuboid([-22., -22., 164.], [24., 24., 170.], EDGE);
+    }
     for n in 0..4 {
+        if (n == 0) != near {
+            continue;
+        }
         let [u, v] = circle(1 + n * 2, 8);
         let point = |k: f32| [u * (50. - 5. * k), v * (50. - 5. * k), 8. + k * 25.];
         m = m.capsule(point(0.), point(5.), 3.8, FRAME).cylinder(
@@ -142,16 +148,15 @@ pub(super) fn auger() -> Model {
             );
         }
     }
-    // A continuous double helix around the central shaft.
-    for i in 0..52 {
-        let point = |n: usize, r: f32| {
-            let [u, v] = circle(n, 16);
-            [u * r, v * r, 14. + n as f32 * 1.41]
-        };
-        m = m
-            .capsule(point(i, 15.), point(i + 1, 15.), 2.9, EDGE)
-            .capsule(point(i, 14.), point(i, 6.), 2.4, COPPER)
-            .capsule(point(i, 18.), point(i + 1, 18.), 1.24, BLUE);
+    if !near {
+        for x in [-12., -1., 10.] {
+            m = m.cuboid([x, 19., 141.], [x + 2., 21., 160.], SLATE);
+        }
+        m = m.cylinder([-13., 3., 170.], 2, 1.2, 22., EDGE).ellipsoid(
+            [-13., 3., 192.],
+            [2.5; 3],
+            HOT,
+        );
     }
     for (x, y, r, h) in [
         (-22., 33., 12., 44.),
@@ -159,11 +164,28 @@ pub(super) fn auger() -> Model {
         (15., 40., 9., 23.),
         (-36., -19., 16., 93.),
     ] {
-        m = splinter(m, x, y, r, h);
+        if near == (x + y > 0.) {
+            m = splinter(m, x, y, r, h);
+        }
     }
-    for x in [-12., -1., 10.] {
-        m = m.cuboid([x, 19., 141.], [x + 2., 21., 160.], SLATE);
+    m
+}
+
+/// The flight has a 22.56 pixel pitch. Rotating in eighths of a turn
+/// keeps the cutting edge continuous across the last frame.
+pub(super) fn screw(frame: u8) -> Model {
+    let mut m = Model::new()
+        .cylinder([0., 0., 0.], 2, 7., 81., SLATE)
+        .cylinder([0., 0., 71.], 2, 11., 9., PAINT);
+    for i in 0..52 {
+        let point = |n: usize, r: f32| {
+            let [u, v] = circle(n + usize::from(frame) * 2, 16);
+            [u * r, v * r, 2. + n as f32 * 1.41]
+        };
+        m = m
+            .capsule(point(i, 15.), point(i + 1, 15.), 2.9, EDGE)
+            .capsule(point(i, 14.), point(i, 6.), 2.4, COPPER)
+            .capsule(point(i, 18.), point(i + 1, 18.), 1.24, BLUE);
     }
-    m.cylinder([-13., 3., 170.], 2, 1.2, 22., EDGE)
-        .ellipsoid([-13., 3., 192.], [2.5; 3], HOT)
+    m
 }

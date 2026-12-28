@@ -68,7 +68,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
             Stop::Halt => kiln(),
             Stop::ColdStore => works::thawing_plant(),
             Stop::Yard => works::rolling_mill(),
-            Stop::Pit => works::headframe(),
+            Stop::Pit => works::headframe(false),
             Stop::Signals => works::switchyard(),
             Stop::Village => sapworks(),
             Stop::Timber => grove::woodmill(),
@@ -82,7 +82,7 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
             Stop::TowerBlock => city::market(),
             Stop::IceShelf => skull(),
             Stop::Caravan => ice::ribs(),
-            Stop::DrillCamp => ice::auger(),
+            Stop::DrillCamp => ice::auger(false),
             Stop::Laboratory => orrery(),
             Stop::Array => institute::antenna(),
             Stop::Ward => institute::sleep_engine(),
@@ -103,7 +103,14 @@ pub(super) fn include(models: &mut Vec<(Look, Model)>) {
         models.push((Look::Activator(land), controls(land)));
         models.push((Look::FieldTool(land), field_tool(land)));
     }
+    // The cage and the bit move in the gap between the two trusses.
+    models.push((Look::Rigging(Stop::Pit), works::headframe(true)));
+    models.push((Look::Rigging(Stop::DrillCamp), ice::auger(true)));
+    for wet in [false, true] {
+        models.push((Look::MineCage(wet), works::cage(wet)));
+    }
     for frame in 0..8 {
+        models.push((Look::Rotor(Stop::DrillCamp, frame), ice::screw(frame)));
         for stop in [Stop::ColdStore, Stop::Yard, Stop::Timber, Stop::Express] {
             let rotating = if stop == Stop::Express {
                 air_mail::propeller(frame)
