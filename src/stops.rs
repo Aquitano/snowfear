@@ -989,8 +989,8 @@ fn backdrop(stop: Stop) -> Vec<Thing> {
         }
         Stop::Pit => {
             things.push(Thing::new(Look::Hill, HILL_AT.x, HILL_AT.y));
-            // The timbers that hold it up.
-            for x in [16.0, 20.0, 25.0, 28.8] {
+            // Leave the bay by the valve clear. A beam here hides the red wheel from the switch.
+            for x in [16.0, 20.0, 28.8] {
                 things.push(Thing::new(Look::PitProps { along_x: false }, x, 3.15));
             }
             for y in [4.0, 7.0] {
