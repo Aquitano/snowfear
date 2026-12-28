@@ -9,6 +9,7 @@ mod district;
 pub mod figures;
 pub mod fliers;
 pub mod grips;
+pub mod guides;
 mod halts;
 mod hull;
 mod ice;
@@ -80,6 +81,7 @@ pub enum Look {
     Bootprint(u8),
     Skater(u8, bool),
     Bird(fliers::Bird, fliers::Wing, bool),
+    Guide(Land, u8, u8),
     Bucket,
     Lantern,
     Appliance(Land),
@@ -950,6 +952,7 @@ fn all_models() -> Vec<(Look, Model)> {
     monuments::include(&mut models);
     watch::include(&mut models);
     fliers::include(&mut models);
+    guides::include(&mut models);
     models.extend(stops::walls().into_iter().filter_map(wall_model));
     models
 }

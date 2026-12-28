@@ -284,6 +284,12 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
             assert!(!game.run().expedition.opened);
             game.tap(KeyCode::KeyE);
             assert!(game.run().expedition.opened, "drawer in {stop:?}");
+            let world = game.0.world_mut();
+            let mut guides = world.query::<&crate::expedition::guides::Guide>();
+            let guide = guides
+                .single(world)
+                .unwrap_or_else(|_| panic!("missing guide in {stop:?}"));
+            guide.check_route(world.resource::<Ground>(), stop);
         }
     }
     game.tap(KeyCode::Digit4);

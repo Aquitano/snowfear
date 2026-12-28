@@ -496,8 +496,64 @@ impl Ground {
         seen.or(path.first()).map(|at| at - from)
     }
 
+    /// An outdoor walk for a guide. Keep the corners a player needs and
+    /// skip intervening tile centres. Nobody has to break down a door.
+    pub fn trail(&self, from: Vec2, to: Vec2) -> Option<Vec<Vec2>> {
+        if !self.fits(from, false) || !self.fits(to, false) {
+            return None;
+        }
+        // The crew may be carrying everything in the case. A guide
+        // never counts on thin ice holding up under that load.
+        let safe = |tile| self.is_open(tile, false) && !self.ice.contains(&tile);
+        let mut path = self.path_where(from, to, safe)?;
+        if path.last() != Some(&to) {
+            path.push(to);
+        }
+        let mut points = Vec::new();
+        let mut here = from;
+        let mut left = path.as_slice();
+        while !left.is_empty() {
+            // A player advances one axis at a time. Leave room to do
+            // that around corners, even where an object is very thin.
+            let clear = |at: Vec2| {
+                let margin = BODY + 0.15;
+                let low = (here.min(at) - margin).floor().as_ivec2();
+                let high = (here.max(at) + margin).floor().as_ivec2();
+                (low.x..=high.x).all(|x| {
+                    (low.y..=high.y).all(|y| {
+                        let cell = IVec2::new(x, y);
+                        let xy = cell.as_vec2();
+                        safe(cell)
+                            || meets(here, at, Rect::from_corners(xy, xy + 1.).inflate(margin))
+                                .is_none()
+                    })
+                })
+            };
+            let count = left.iter().take_while(|&&at| clear(at)).count();
+            if count == 0 {
+                return None;
+            }
+            here = left[count - 1];
+            points.push(here);
+            left = &left[count..];
+        }
+        Some(points)
+    }
+
     /// The tile centres on the shortest way to `to`. The last tile may be blocked.
     fn path(&self, from: Vec2, to: Vec2, aboard: bool) -> Option<Vec<Vec2>> {
+        self.path_where(from, to, |next| {
+            let can_force = !aboard && self.doors.get(&next) == Some(&Latch::Shut);
+            can_force || self.is_open(next, aboard)
+        })
+    }
+
+    fn path_where(
+        &self,
+        from: Vec2,
+        to: Vec2,
+        passable: impl Fn(IVec2) -> bool,
+    ) -> Option<Vec<Vec2>> {
         let (start, goal) = (from.floor().as_ivec2(), to.floor().as_ivec2());
         if start == goal {
             return Some(vec![to]);
@@ -514,8 +570,7 @@ impl Ground {
                     }
                     return Some(path.iter().map(|cell| cell.as_vec2() + 0.5).collect());
                 }
-                let can_force = !aboard && self.doors.get(&next) == Some(&Latch::Shut);
-                if (can_force || self.is_open(next, aboard)) && !came_from.contains_key(&next) {
+                if !came_from.contains_key(&next) && passable(next) {
                     came_from.insert(next, cell);
                     queue.push_back(next);
                 }

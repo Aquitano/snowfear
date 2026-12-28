@@ -95,6 +95,61 @@ fn streets(game: &mut Game, view: &str) {
     }
 }
 
+/// Follow the guide with the normal walking keys. Hold back at the
+/// start to check that it pauses before the first corner.
+fn guides(game: &mut Game, stride: usize) {
+    use crate::{expedition::guides::Guide, tryout::TOUR};
+    use KeyCode::*;
+    for (i, (key, _, stop)) in TOUR.into_iter().skip(1).enumerate() {
+        tap(game, key);
+        game.get_to(stop, 6.);
+        if i == 0 {
+            tap(game, KeyO);
+        }
+        advance(game, 4);
+        tap(game, KeyE);
+        assert!(game.run().expedition.active, "switch at {stop:?}");
+        tap(game, KeyI);
+        tap(game, KeyI);
+        game.run().hour = [16., 21., 7.7, 23., 20., 5.5][i];
+        advance(game, 9);
+        let mut farthest = 0.0_f32;
+        for frame in 0..92 {
+            if frame == 4 {
+                game.keys().press(KeyE);
+            }
+            if frame == 6 {
+                game.keys().release(KeyE);
+            }
+            if frame >= 8 {
+                let from = game.place();
+                let world = game.0.world_mut();
+                let mut guides = world.query_filtered::<&Pos, With<Guide>>();
+                let at = guides
+                    .single(world)
+                    .unwrap_or_else(|_| panic!("missing guide in {stop:?}"))
+                    .tile;
+                let gap = at.distance(from);
+                farthest = farthest.max(gap);
+                if frame > 38 && gap > 1.3 {
+                    if let Some(way) = world.resource::<Ground>().way(from, at, false) {
+                        game.walk_towards(way);
+                    }
+                } else {
+                    game.hold_only(&[]);
+                }
+            }
+            if frame % stride == 0 {
+                take_picture(&mut game.0, format!("guide{i}-{frame:03}"));
+            }
+            game.frame();
+        }
+        game.hold_only(&[]);
+        assert!(game.run().expedition.opened, "drawer at {stop:?}");
+        eprintln!("Farthest lead in {stop:?} was {farthest:.1} tiles");
+    }
+}
+
 fn workshop(game: &mut Game) {
     use KeyCode::*;
     tap(game, Digit6);
@@ -442,6 +497,7 @@ fn shoot(name: &str, stride: usize) {
             | "streets"
             | "cases"
             | "helmet"
+            | "guides"
             | "freight"
             | "parcel"
             | "workshop"
@@ -454,6 +510,7 @@ fn shoot(name: &str, stride: usize) {
         match name {
             "album" => book(&mut game),
             "helmet" => helmet(&mut game, stride),
+            "guides" => guides(&mut game, stride),
             "home" | "marks" => homecoming(&mut game, name, stride),
             "plant" => plant(&mut game),
             "departure" => departure(&mut game),

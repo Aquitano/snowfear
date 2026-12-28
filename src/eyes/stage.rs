@@ -682,6 +682,7 @@ fn pivot(look: Look, facing: Option<Vec2>) -> (Look, Quat) {
     let (fixed, direction) = match look {
         Look::Custodian(frame, direction) => (Look::Custodian(frame, 0), direction),
         Look::Watch(kind, pose, direction) => (Look::Watch(kind, pose, 0), direction),
+        Look::Guide(land, pose, direction) => (Look::Guide(land, pose, 0), direction),
         _ => return (look, Quat::IDENTITY),
     };
     let yaw = facing
@@ -934,6 +935,7 @@ pub(super) fn set_up(
                             look,
                             Look::Custodian(..)
                                 | Look::Watch(..)
+                                | Look::Guide(..)
                                 | Look::Rotor(..)
                                 | Look::Skater(..)
                                 | Look::MineCage(_)
@@ -1165,6 +1167,10 @@ mod tests {
         for eighth in 0..8 {
             let axis = Vec2::from_angle(f32::from(eighth) * std::f32::consts::FRAC_PI_4);
             for (look, canonical) in [
+                (
+                    Look::Guide(crate::stops::Land::Woods, 2, eighth),
+                    Look::Guide(crate::stops::Land::Woods, 2, 0),
+                ),
                 (
                     Look::Custodian(Frame::Pressure, eighth),
                     Look::Custodian(Frame::Pressure, 0),
