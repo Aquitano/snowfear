@@ -736,8 +736,8 @@ fn deal_anew(
     // The time of the frame is still zero on the first title page, so this asks the clock itself.
     let seed = match party.is_together() {
         true => run.rng.u64(..),
-        // It has to see the same country each time.
-        false if cfg!(feature = "measure") => 7,
+        // Tests and measurements have to see the same country each time.
+        false if cfg!(any(test, feature = "measure")) => 7,
         false => time.startup().elapsed().as_nanos() as u64,
     };
     let legacy = run.legacy;
