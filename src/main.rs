@@ -546,6 +546,7 @@ fn lay_out_steps(app: &mut App) {
                     expedition::shelters::show,
                     expedition::traces::walk,
                     expedition::flocks::show,
+                    expedition::freight::show,
                     expedition::searchlight::project,
                     bosses::signals::show,
                 )

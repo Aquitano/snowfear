@@ -138,6 +138,7 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         (Mark::Option, "Extra"),
                         (Mark::Door, "Shut"),
                         (Mark::Fire, "Heat"),
+                        (Mark::Freight, "Ship"),
                     ] {
                         legend
                             .spawn((Legend(symbol), row(2.)))
@@ -173,6 +174,7 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font, images: &mut Assets<Im
                         ("J", "Cooling pumps", Some(Service)),
                         ("I", "Street", Some(Street)),
                         ("J", "Shelters", Some(Street)),
+                        ("Y", "Freight", Some(Street)),
                         ("U", "Build aboard", Some(Street)),
                         ("L", "Train ride", None),
                         ("B", "Bosses", None),
@@ -204,6 +206,7 @@ enum Mark {
     Option,
     Door,
     Fire,
+    Freight,
 }
 
 impl Mark {
@@ -222,6 +225,11 @@ impl Mark {
                 HELP,
             ),
             Self::Door => (edge < 3, edge < 2, SHUT),
+            Self::Freight => (
+                edge <= 4 && v.y < 4,
+                v.y <= 2 && v.x <= 3 && (v.x == 3 || v.y == 2 || v.x == 0 || pulse),
+                if pulse { 0xffc767 } else { 0x7be6ff },
+            ),
             Self::Fire => {
                 let width = match offset.y {
                     -3 => 0,
@@ -410,6 +418,9 @@ fn caption(stop: Stop, run: &Run) -> &'static str {
         };
     }
     if run.expedition.opened {
+        if !run.me.bag.is_empty() && run.expedition.freight.available(run.turn()) {
+            return "Hold E at the blue crate to ship your load.";
+        }
         return "Case empty. The brass squares lead home.";
     }
     if run.expedition.active {
@@ -423,6 +434,7 @@ fn symbol(action: Action, run: &Run) -> Option<Mark> {
         Action::Works(work) if Some(work) == run.station.objective() => Some(Mark::Target),
         Action::Works(work @ Works::Pump(_)) if run.offers(work) => Some(Mark::Option),
         Action::Mains if run.journey == Journey::Docked(Stop::Flooded) => Some(Mark::Option),
+        Action::Device(Device::Freight) if Device::Freight.offered(run) => Some(Mark::Freight),
         Action::Device(Device::Control) if !run.expedition.active => Some(Mark::Target),
         Action::Device(Device::Cache) if run.expedition.active && !run.expedition.opened => {
             Some(Mark::Target)
@@ -517,10 +529,11 @@ pub fn update(
     own: Res<Own>,
     ground: Res<Ground>,
     devices: Query<(&Action, &Pos)>,
-    (foes, sites, tanks): (
+    (foes, sites, tanks, freight): (
         Query<(&crate::strangers::Stranger, &Pos)>,
         Query<(&crate::expedition::shelters::Burner, &Pos)>,
         Query<&Pos, With<crate::bosses::Tank>>,
+        Query<&Pos, With<crate::expedition::freight::Carrier>>,
     ),
     mut symbols: Query<(&Legend, &mut Node), (Without<Key>, Without<Survey>)>,
     mut sheet: Single<&mut Node, With<Survey>>,
@@ -592,6 +605,10 @@ pub fn update(
             match symbol.0 {
                 Mark::Door => stop == Stop::Station,
                 Mark::Fire => !sites.is_empty(),
+                Mark::Freight => {
+                    !freight.is_empty()
+                        && (run.expedition.freight.in_transit() || Device::Freight.offered(&run))
+                }
                 _ => true,
             },
         );
@@ -605,6 +622,11 @@ pub fn update(
     for (action, pos) in &devices {
         if let Some(mark) = symbol(*action, &run) {
             plan.mark(cell(pos.tile), mark, false);
+        }
+    }
+    if run.expedition.freight.in_transit() {
+        for pos in &freight {
+            plan.mark(cell(pos.tile), Mark::Freight, true);
         }
     }
     for pos in &tanks {
@@ -659,6 +681,8 @@ mod tests {
         run.journey = Journey::Docked(Stop::Village);
         let control = Action::Device(Device::Control);
         let cache = Action::Device(Device::Cache);
+        let desk = Action::Device(Device::Freight);
+        assert!(symbol(desk, &run) == Some(Mark::Freight));
         assert!(symbol(control, &run) == Some(Mark::Target));
         assert!(symbol(cache, &run).is_none());
         run.expedition.active = true;

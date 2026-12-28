@@ -8,6 +8,8 @@ Hold **G** to unfold your map. Gold marks the next objective, green crosses mark
 
 Look up on the street by the platform. Each of the 21 stops has a different building or piece of scenery above the path. On the way back, check the porch light. It burns brighter once you’ve started the machinery across town.
 
+The blue crate on the map marks the freight office over the road. Its sign names the district ahead. Each person can ship one bag back to the train per stop. Hold **E** at the brass desk under the right pillar. The carrier runs above the street, and its gold marker moves on the map. The stores fill when the load reaches the platform. You keep any shipment already sent if the crew moves on early.
+
 An outline of a flame marks a cold shelter. On each ordinary stop, look for two of them along the side streets. Aim a flare at the snow beside a red burner with **F**. The first flare that catches leaves an ember for the crew. Anyone can warm up there until the train pulls out.
 
 The first time your crew opens a district’s gold case, everyone gets a stamp. There are 21 to find. In **Trophies → Stamp book**, pick a land to see which stops you’ve missed. Each stamp has a small piece of the town’s story. Your book stays with you between runs. The solo tour leaves it untouched.
@@ -112,7 +114,7 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 
 To try the plant controls yourself, start with **4** and wait for the train to stop. Tap **I** to visit the wheel, then the gate, then the turbine. Press **E** to take the wheel. Hold it to open the gate or feed the turbine. The tour puts coal in your bag if you have room. **J** alternates between the filter bank and the water intake. Hold **E** at each pump. You can jump ahead without resetting machinery you've already started.
 
-Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to see its first building from the street. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At any ordinary stop **U** brings you back to two warm cars with all six plans and enough materials to try them.
+Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to see its first building from the street. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools. Hold **G** to see the available shortcuts beside the map. At an ordinary stop **Y** visits the freight office and puts a sample load in an empty bag. **U** brings you back to two warm cars with all six plans and enough materials to try them.
 
 ## Design references
 

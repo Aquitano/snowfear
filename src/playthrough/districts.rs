@@ -574,3 +574,59 @@ fn the_rail_approach_brings_the_passenger_back_to_the_same_control() {
     assert!(game.run().tries.overview.is_some());
     assert!(game.place().distance(point(Stop::Village, b'!').unwrap()) < 1.2);
 }
+
+#[test]
+fn the_freight_line_has_one_trip_per_stop_and_waits_for_a_complete_press() {
+    let mut game = visit(KeyCode::Digit6, Stop::Village);
+    let at = approach(&mut game, Device::Freight);
+    game.run().me.bag.clear();
+    game.hold(KeyCode::KeyE, 1.);
+    assert!(game.run().expedition.freight.available(0));
+    let before = game.run().wood;
+    game.run().me.bag.extend([Loot::Wood, Loot::Wood]);
+    game.hold(KeyCode::KeyE, 0.35);
+    game.hold(KeyCode::KeyE, 0.35);
+    assert_eq!(game.run().me.bag.len(), 2);
+    game.hold(KeyCode::KeyE, 0.75);
+    assert!(game.run().me.bag.is_empty());
+    assert_eq!(game.run().wood, before);
+    assert!(!game.run().expedition.freight.available(0));
+    game.run().me.bag.push(Loot::Wood);
+    game.aim(at);
+    game.hold(KeyCode::KeyE, 0.8);
+    game.wait(4.);
+    assert_eq!(game.run().wood, before + 2);
+    assert_eq!(game.run().me.bag, [Loot::Wood]);
+    game.tap(KeyCode::Digit5);
+    game.get_to(Stop::Halt, 6.);
+    assert!(game.run().expedition.freight.available(0));
+    game.tap(KeyCode::KeyY);
+    assert_eq!(game.run().me.bag, [Loot::Wood]);
+    game.hold(KeyCode::KeyE, 0.8);
+    assert!(game.run().me.bag.is_empty());
+    game.run().depart(Stop::Post);
+    assert_eq!(game.run().wood, before + 3);
+    game.wait(5.);
+    assert_eq!(game.run().wood, before + 3);
+}
+
+#[test]
+fn the_freight_desks_are_on_the_road_and_can_be_loaded_without_aim() {
+    use crate::stops::MAP_CORNER;
+    for (key, _, stop) in crate::tryout::TOUR.into_iter().skip(1) {
+        let mut game = visit(key, stop);
+        game.run().me.bag.clear();
+        game.tap(KeyCode::KeyY);
+        let at = point(stop, b'}').unwrap();
+        assert_eq!(game.place(), at + Vec2::Y);
+        assert_eq!(
+            game.place().y,
+            (MAP_CORNER.y + crate::stops::districts::LINE as i32) as f32 + 0.5
+        );
+        assert_eq!(game.target_action(), Some(Action::Device(Device::Freight)));
+        assert_eq!(game.run().me.bag.len(), 3);
+        game.hold(KeyCode::KeyE, 0.8);
+        assert!(game.run().me.bag.is_empty(), "{stop:?}");
+        assert!(!game.run().expedition.freight.available(0));
+    }
+}

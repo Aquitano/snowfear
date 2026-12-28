@@ -417,7 +417,14 @@ pub fn gather(
         let is_full = run.is_bag_full();
         let was_full = std::mem::replace(&mut was_full[run.turn()], is_full);
         if is_full && !was_full && run.turn() == party.me {
-            say.write(Say::new("Your bag is full and slows you down."));
+            let can_ship = matches!(run.journey, crate::run::Journey::Docked(stop)
+                if crate::stops::districts::name(stop).is_some())
+                && run.expedition.freight.available(run.turn());
+            say.write(Say::new(if can_ship {
+                "Bag full. Hold G to find the blue freight crate."
+            } else {
+                "Your bag is full and slows you down."
+            }));
         }
     });
     for streak in &mut *streaks {

@@ -62,6 +62,7 @@ pub enum Try {
     Entrance,
     FieldTools,
     Workshop,
+    Freight,
     Cold,
     Fall,
     /// One step further into the station.
@@ -105,6 +106,7 @@ impl Try {
             Try::Entrance => "Visit the first street",
             Try::FieldTools => "Field tools",
             Try::Workshop => "Back to the train",
+            Try::Freight => "Load the freight line",
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
             Try::Deeper => "Further into the Nuclear facility",
@@ -356,12 +358,18 @@ pub fn take_key(
             tries.write(Try::FieldTools);
             return;
         }
-        if keys.just_pressed(KeyCode::KeyU)
-            && let Journey::Docked(stop) = run.journey
+        if let Journey::Docked(stop) = run.journey
             && districts::name(stop).is_some()
         {
-            tries.write(Try::Workshop);
-            return;
+            for (key, page) in [
+                (KeyCode::KeyU, Try::Workshop),
+                (KeyCode::KeyY, Try::Freight),
+            ] {
+                if keys.just_pressed(key) {
+                    tries.write(page);
+                    return;
+                }
+            }
         }
         if keys.just_pressed(KeyCode::KeyI) && run.is_docked() {
             tries.write(Try::Entrance);
@@ -766,7 +774,7 @@ pub fn try_out(
                     }));
                 }
             }
-            Try::SideStreet | Try::Entrance => {
+            Try::SideStreet | Try::Entrance | Try::Freight => {
                 if let Journey::Docked(stop) = run.journey
                     && player.tram.is_none()
                     && player.placing.is_none()
@@ -774,7 +782,9 @@ pub fn try_out(
                 {
                     let streets = districts::side_streets(stop);
                     let n = run.tries.street;
-                    let view = if stop == Stop::Station {
+                    let view = if *wanted == Try::Freight {
+                        districts::point(stop, b'}').map(|at| (at + Vec2::Y, at))
+                    } else if stop == Stop::Station {
                         let pumps = *wanted == Try::SideStreet;
                         let step = if pumps { n } else { run.tries.service };
                         run.visit_plant(&mut ground, pumps, step)
@@ -796,6 +806,13 @@ pub fn try_out(
                     if let Some((here, there)) = view
                         && ground.is_open(here.floor().as_ivec2(), false)
                     {
+                        if *wanted == Try::Freight
+                            && run.me.bag.is_empty()
+                            && run.expedition.freight.available(run.turn())
+                        {
+                            use crate::run::Loot::*;
+                            run.me.bag.extend([Coal, Wood, Scrap]);
+                        }
                         if stop == Stop::Station && *wanted == Try::Entrance {
                             run.tries.service = (run.tries.service + 1) % 3;
                         } else if *wanted == Try::SideStreet {

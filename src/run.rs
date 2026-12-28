@@ -1576,7 +1576,7 @@ impl Run {
     /// A preview has no previous trip to score. Repeated number keys must
     /// not escalate the crowd, call an intruder or exhaust unseen routes.
     pub fn preview_stop(&mut self, to: Stop) {
-        self.expedition = default();
+        self.clear_platform();
         self.been.clear();
         self.been.push(to);
         self.trips = 0;
@@ -1586,7 +1586,7 @@ impl Run {
     }
 
     pub fn depart(&mut self, to: Stop) {
-        self.expedition = default();
+        self.clear_platform();
         self.been.push(to);
         if matches!(self.journey, Journey::Docked(_)) {
             self.finish_trip();

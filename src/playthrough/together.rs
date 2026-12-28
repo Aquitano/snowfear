@@ -3174,3 +3174,52 @@ fn the_flare_rack_keeps_one_spare_per_person_even_if_they_swap_places() {
     count(&group, [0, 1]);
     assert!(group.are_together());
 }
+
+#[test]
+fn freight_tickets_are_per_seat_and_all_the_cargo_reaches_both_peers() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        let mut run = world.resource_mut::<Run>();
+        run.trips = 6;
+        run.fire = Fire::burning(200.);
+        run.tries.is_unhurt = true;
+        run.for_each(|run| {
+            run.me.lessons = 0;
+            run.me.bag = if run.turn() == 0 {
+                vec![Loot::Wood, Loot::Coal]
+            } else {
+                vec![Loot::Scrap, Loot::Wood, Loot::Wood]
+            };
+        });
+        run.journey = Journey::leg(Stop::Village, 6.);
+    });
+    pair.wait(8.);
+    pair.clear_the_deck();
+    let at = crate::stops::districts::point(Stop::Village, b'}').unwrap();
+    let stores = |run: &Run| [run.coal, run.wood, run.scrap];
+    let [coal, wood, scrap] = stores(pair.run(0));
+    for seat in 0..2 {
+        pair.put(seat, at + Vec2::Y, 0., false);
+    }
+    pair.on_all(|world| {
+        world.insert_resource(Cursor::at(project(at, 9.)));
+    });
+    pair.wait(0.3);
+    for seat in 0..2 {
+        pair.keys(seat).press(KeyCode::KeyE);
+    }
+    pair.wait(1.);
+    pair.release_everything();
+    for seat in 0..2 {
+        let run = pair.run(seat);
+        assert_eq!(stores(run), [coal, wood, scrap]);
+        assert!(run.people().all(|p| p.bag.is_empty()));
+        assert!(!run.expedition.freight.available(0));
+        assert!(!run.expedition.freight.available(1));
+    }
+    pair.wait(4.5);
+    for seat in 0..2 {
+        assert_eq!(stores(pair.run(seat)), [coal + 1, wood + 3, scrap + 1]);
+    }
+    assert!(pair.are_together());
+}

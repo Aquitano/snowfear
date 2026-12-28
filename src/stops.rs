@@ -2404,14 +2404,28 @@ pub fn spawn_stop(
                 ));
             }
             b'%' => rich = Some((put(Look::Battery), RichKind::Crate)),
-            b'!' | b'?' | b'<' | b'>' => {
+            b'{' => stand(Look::Freight(crate::art::monuments::freight::Part::Pier)),
+            b';' => {
+                let post = put(Look::Freight(crate::art::monuments::freight::Part::Landing));
+                commands.entity(post).insert((
+                    Soft,
+                    Glow::new(Vec3::new(1., 0.79, 0.48), 121., 1.24)
+                        .lifted(47.)
+                        .halo(24., 0.43, 47.),
+                ));
+            }
+            b'!' | b'?' | b'<' | b'>' | b'}' => {
                 let land = stop.land();
                 let look = match symbol {
                     b'!' => Look::Activator(land),
                     b'?' => Look::Strongbox(false),
+                    b'}' => Look::Freight(crate::art::monuments::freight::Part::Desk),
                     _ => Look::TramStop,
                 };
                 let entity = put(look);
+                if symbol == b'}' {
+                    crate::expedition::freight::install(commands, art, stop, tile, offset);
+                }
                 let colour = if symbol == b'?' {
                     Vec3::new(1., 0.76, 0.25)
                 } else {
@@ -3038,14 +3052,21 @@ mod tests {
                     "No clear throw at {stop:?} {center}"
                 );
             }
-            for point in b"&!?" {
+            let line = districts::LINE as i32;
+            for x in 2..map.size().x - 2 {
+                assert!(
+                    reached.contains(&IVec2::new(x, line)),
+                    "Blocked road at {stop:?} column {x}"
+                );
+            }
+            for point in b"&!?{};" {
                 assert_eq!(
                     map.cells().filter(|(_, s)| s == point).count(),
                     1,
                     "{stop:?}"
                 );
             }
-            for (at, mark) in map.cells().filter(|(_, s)| b"!?<>%~^$".contains(s)) {
+            for (at, mark) in map.cells().filter(|(_, s)| b"!?<>%~^$}".contains(s)) {
                 let beside = [IVec2::X, IVec2::Y, IVec2::NEG_X, IVec2::NEG_Y];
                 assert!(
                     beside.iter().any(|&side| reached.contains(&(at + side))),

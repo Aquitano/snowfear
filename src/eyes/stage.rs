@@ -874,7 +874,11 @@ pub(super) fn set_up(
                     // streets continue to bake as the lens opens.
                     let needed = if matches!(
                         look,
-                        Look::Monument(_) | Look::Frontage(_) | Look::Plant(_) | Look::Wall { .. }
+                        Look::Monument(_)
+                            | Look::Frontage(_)
+                            | Look::Freight(crate::art::monuments::freight::Part::Office(_))
+                            | Look::Plant(_)
+                            | Look::Wall { .. }
                     ) {
                         30.
                     } else {

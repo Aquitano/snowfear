@@ -47,7 +47,7 @@ fn tap(game: &mut Game, key: KeyCode) {
 
 /// Take the same walk up to the twenty-one front doors, to catch bad
 /// framing, lights far from their fixtures and sprites hidden behind walls.
-fn streets(game: &mut Game) {
+fn streets(game: &mut Game, freight: bool) {
     use crate::{expedition::album::STAMPS, tryout::TOUR};
     game.0
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
@@ -64,10 +64,18 @@ fn streets(game: &mut Game) {
         if i == 0 {
             tap(game, KeyCode::KeyO);
         }
-        tap(game, KeyCode::KeyI);
+        tap(
+            game,
+            if freight {
+                KeyCode::KeyY
+            } else {
+                KeyCode::KeyI
+            },
+        );
         game.run().hour = [15.9, 22., 12., 7.7][i % 4];
         advance(game, 6);
-        take_picture(&mut game.0, format!("street-{}", stamp.key));
+        let view = if freight { "freight" } else { "street" };
+        take_picture(&mut game.0, format!("{view}-{}", stamp.key));
         game.frame();
     }
 }
@@ -169,29 +177,28 @@ fn plant(game: &mut Game) {
     game.get_to(Stop::Station, 6.);
     tap(game, KeyO);
     picture(game, "platform");
-    let wheel = game.part(Works::Wheel);
-    game.put(wheel + Vec2::Y * 1.25, 0., false);
+    tap(game, KeyI);
     picture(game, "wheel");
-    let gate = game.part(Works::Door(Door::Gate));
-    game.put(gate + Vec2::Y * 2.7, 0., false);
+    tap(game, KeyE);
+    tap(game, KeyI);
     picture(game, "gate");
-    tap(game, Digit4);
+    game.keys().press(KeyE);
+    advance(game, 35);
+    game.keys().release(KeyE);
+    game.frame();
+    let gate = game.part(Works::Door(Door::Gate));
+    game.put(gate - Vec2::Y * 2., 0., false);
     picture(game, "inside");
-    let engine = game.part(Works::Engine);
-    game.put(engine + Vec2::Y * 1.5, 0., false);
-    game.run().me.bag.extend([Loot::Coal; 4]);
+    tap(game, KeyI);
     picture(game, "cold");
-    game.aim(engine);
     game.keys().press(KeyE);
     picture(game, "firing");
     advance(game, 23);
     game.keys().release(KeyE);
     picture(game, "power");
     for i in 0..2 {
-        let pump = game.part(Works::Pump(i));
-        game.put(pump + Vec2::Y * 1.5, 0., false);
+        tap(game, KeyJ);
         picture(game, &format!("before-{i}"));
-        game.aim(pump);
         game.keys().press(KeyE);
         advance(game, 23);
         game.keys().release(KeyE);
@@ -200,6 +207,99 @@ fn plant(game: &mut Game) {
     assert_eq!(game.run().station.cooling(), 2);
     tap(game, Digit4);
     picture(game, "hall");
+}
+
+/// Begin a normal journey, watch the passing train and rekindle the fire.
+fn departure(game: &mut Game) {
+    use KeyCode::*;
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    // Game::whole starts at a repeat visit for most measurements.
+    game.0.world_mut().resource_mut::<Opening>().seen = false;
+    advance(game, 16);
+    tap(game, Enter);
+    advance(game, 12);
+    take_picture(&mut game.0, "route".into());
+    game.frame();
+    tap(game, Enter);
+    for i in 0..195 {
+        if i == 20 {
+            assert!(game.0.world().resource::<Opening>().is_on());
+        }
+        if i == 149 {
+            assert!(game.is_in_control());
+            game.keys().press(KeyE);
+        }
+        if i == 170 {
+            game.keys().release(KeyE);
+        }
+        if [3, 20, 45, 68, 99, 124, 145, 158, 173, 194].contains(&i) {
+            take_picture(&mut game.0, format!("departure-{i:03}"));
+        }
+        game.frame();
+    }
+    assert!(game.run().is_burning());
+}
+
+/// Check the route from the train to the new districts.
+fn roads(game: &mut Game) {
+    use crate::{
+        stops::{
+            MAP_CORNER,
+            districts::{self, LINE},
+        },
+        tryout::TOUR,
+    };
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    for (i, (key, _, stop)) in TOUR.into_iter().skip(1).enumerate() {
+        tap(game, key);
+        game.get_to(stop, 6.);
+        if i == 0 {
+            tap(game, KeyCode::KeyO);
+        }
+        game.run().hour = [15.9, 22., 12.][i % 3];
+        let join = districts::point(stop, b'}').unwrap().x - 1.5;
+        for (area, x) in [("start", 9.), ("join", join), ("end", join + 13.)] {
+            let at = Vec2::new(x + 0.5, (MAP_CORNER.y + LINE as i32) as f32 + 0.5);
+            game.run().tries.overview = Some(at);
+            game.put(at, 0., false);
+            advance(game, 8);
+            take_picture(&mut game.0, format!("road-{i}-{area}"));
+            game.frame();
+        }
+    }
+}
+
+fn shipment(game: &mut Game, stride: usize) {
+    use KeyCode::*;
+    tap(game, Digit6);
+    game.get_to(Stop::Village, 6.);
+    tap(game, KeyY);
+    advance(game, 8);
+    game.run().hour = 22.;
+    take_picture(&mut game.0, "parcel-prompt".into());
+    game.frame();
+    tap(game, KeyO);
+    advance(game, 8);
+    for i in 0..122 {
+        if i == 12 {
+            game.keys().press(KeyE);
+        }
+        if i == 32 {
+            game.keys().release(KeyE);
+        }
+        if i % stride == 0 {
+            take_picture(&mut game.0, format!("parcel-{i:03}"));
+        }
+        game.frame();
+    }
+    assert!(game.run().me.bag.is_empty());
+    assert!(!game.run().expedition.freight.available(0));
 }
 
 fn shoot(name: &str, stride: usize) {
@@ -212,14 +312,26 @@ fn shoot(name: &str, stride: usize) {
         )));
     if matches!(
         name,
-        "album" | "streets" | "workshop" | "home" | "marks" | "plant"
+        "album"
+            | "streets"
+            | "freight"
+            | "parcel"
+            | "workshop"
+            | "home"
+            | "marks"
+            | "plant"
+            | "departure"
+            | "roads"
     ) {
         match name {
             "album" => book(&mut game),
             "home" | "marks" => homecoming(&mut game, name, stride),
             "plant" => plant(&mut game),
+            "departure" => departure(&mut game),
+            "roads" => roads(&mut game),
             "workshop" => workshop(&mut game),
-            _ => streets(&mut game),
+            "parcel" => shipment(&mut game, stride),
+            _ => streets(&mut game, name == "freight"),
         }
         advance(&mut game, 6);
         return;

@@ -269,6 +269,7 @@ pub enum Look {
     Street(monuments::Street),
     Sleeve(u8),
     Trade(Land),
+    Freight(monuments::freight::Part),
     Wayside(Land),
     Alongside(Land, u8),
     BrokenPost,

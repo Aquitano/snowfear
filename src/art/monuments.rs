@@ -4,6 +4,7 @@
 
 mod air_mail;
 mod city;
+pub mod freight;
 mod fronts;
 pub(super) use fronts::typeface;
 mod grove;
@@ -59,6 +60,7 @@ pub fn ink(land: Land) -> Ramp {
 
 pub(super) fn include(models: &mut Vec<(Look, Model)>) {
     fronts::include(models);
+    freight::include(models);
     street::include(models);
     trades::include(models);
     wayside::include(models);

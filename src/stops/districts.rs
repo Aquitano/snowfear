@@ -25,6 +25,7 @@ pub fn colour(land: Land) -> Vec3 {
 // + cover, : working surface, < > tram stops, ^ ~ $ sentry positions.
 // I lit sign or column, [ broken foot, ] a service cabinet.
 // | local signal mast, _ local cargo large enough to duck behind.
+// { and } support the freight office. Its line runs home to the ; post.
 // The rest of the alphabet is the one beside the map of Halt 14.
 struct Plan {
     square: &'static str,
@@ -272,9 +273,12 @@ pub(super) fn extend(stop: Stop, rows: &mut Vec<Vec<u8>>) {
             };
         }
     }
-    for x in [4, join, width - 4] {
-        rows[LINE + 1][x] = b'L';
-    }
+    // The line hangs over the road. Keep the centre strip clear for
+    // dashes and the handcar, and leave the northbound path under the sign.
+    rows[LINE - 1][join - 3] = b'{';
+    rows[LINE - 1][join + 1] = b'}';
+    rows[LINE + 1][4] = b';';
+    rows[LINE + 1][width - 4] = b'L';
     if stop.land() == Land::City {
         rows[LINE - 1][4] = b'>';
         rows[LINE - 1][width - 4] = b'<';
