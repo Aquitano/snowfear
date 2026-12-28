@@ -171,7 +171,7 @@ fn searchlight(stop: Stop, t: f32, on: bool) -> Option<([f32; 3], Spotlight, Glo
     let beam = super::searchlight::aimed_at(stop, t)?;
     let (tint, power) = match stop {
         Stop::Post => (HONEY, if on { 3.65 } else { 2.45 }),
-        Stop::Boulevard => (white, if on { 2.4 } else { 0.78 }),
+        Stop::Boulevard => (white, if on { 1.49 } else { 0.64 }),
         Stop::Array => (if on { JADE } else { Vec3::new(0.63, 0.36, 1.) }, 2.8),
         Stop::Signals => (if on { JADE } else { HONEY }, 2.85),
         _ => return None,

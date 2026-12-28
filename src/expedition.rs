@@ -90,24 +90,13 @@ impl Device {
         let Journey::Docked(stop) = run.journey else {
             return Prompt::refused(key, "Wait for the train");
         };
-        let land = stop.land();
         let label = match self {
-            Self::Control if land == Land::Institute && run.expedition.active => {
+            Self::Control if stop.land() == Land::Institute && run.expedition.active => {
                 "Return to the platform"
             }
             Self::Control => operation(stop).0,
             Self::Cache if !run.expedition.active => {
-                return Prompt::refused(
-                    key,
-                    match land {
-                        Land::Works => "Find the pressure valve",
-                        Land::Woods => "Prime the sap pump first",
-                        Land::Waste => "Signal the airlift first",
-                        Land::City => "Power the line first",
-                        Land::Ice => "Start the drill first",
-                        Land::Institute => "Reverse the field first",
-                    },
-                );
+                return Prompt::refused(key, format!("{} first", operation(stop).0));
             }
             Self::Cache => "Take the expedition supplies",
             Self::Tram { outbound: true } => "Ride to the terminus",
@@ -386,7 +375,7 @@ pub fn use_device(
                     let center = districts::square(stop).unwrap();
                     let beam = searchlight::aimed_at(stop, run.expedition.sweep.seconds()).unwrap();
                     searchlight::start_film(&mut commands, &art, center, beam);
-                    "The skater draws the crowd onto the red strip."
+                    "The skater draws the crowd onto the film strip."
                 }
                 Stop::Post => "Walk in the moving light to get warm.",
                 Stop::Signals => "The green light stuns anything chasing you.",
@@ -429,7 +418,7 @@ fn operation(stop: Stop) -> (&'static str, &'static str) {
     }
 }
 
-fn discovery(stop: Stop) -> &'static str {
+pub fn discovery(stop: Stop) -> &'static str {
     match stop {
         Stop::ColdStore => "The white vents scald. Wait for them to cool.",
         Stop::Yard => "A pressure valve still feeds the mill.",
@@ -450,8 +439,8 @@ fn discovery(stop: Stop) -> &'static str {
             Land::Works => "Cross the grates between blasts. Find the valve.",
             Land::Woods => "The resin holds your feet. Warm it at the pump.",
             Land::Waste => "Dash through the crosswind to reach the signal.",
-            Land::City => "The last handcar still runs along the red line.",
-            Land::Ice => "Run across the cracks. There is a drill by the bones.",
+            Land::City => "Ride between the green crosses. Power the line.",
+            Land::Ice => "Cross cracks fast. Drill through the blue seams.",
             Land::Institute => "The violet rings slow everything that moves.",
         },
     }

@@ -196,8 +196,12 @@ pub(super) fn skater(stride: u8, forward: bool) -> Model {
         [0x839191, 0x9ab8b8, 0xf2daac, 0xfff3d9, 0xffffe8],
         Texture::Glowing,
     );
+    let scarf = textured(
+        [0x4b1f26, 0x8c1d32, 0x982032, 0xce2635, 0xff613d],
+        Texture::Glowing,
+    );
     let shade = textured(
-        [0x151b29, 0x273b4d, 0x345169, 0x485c71, 0x83a5bc],
+        [0x070c1e, 0x0d1523, 0x102039, 0x182444, 0x293f5d],
         Texture::Glowing,
     );
     let chin = 33. + bounce;
@@ -206,7 +210,7 @@ pub(super) fn skater(stride: u8, forward: bool) -> Model {
         .ellipsoid(q(7., 0., chin), [4.4, 4.1, 4.6], flare)
         .ellipsoid(q(5., 0., chin + 2.4), [5.4, 4.8, 4.5], shade)
         .capsule(q(7., 0., chin + 3.1), q(12., 0., chin + 2.4), 1.34, film)
-        .capsule(q(2., 0., chin - 2.5), q(6., 0., chin - 3.8), 3.4, flare);
+        .capsule(q(2., 0., chin - 2.5), q(6., 0., chin - 3.8), 3.4, scarf);
     for side in [-1., 1.] {
         let p = side * time.sin();
         let knee = q(4. + p * 6., side * 3.5, 10.1 + bounce);
@@ -238,7 +242,7 @@ pub(super) fn skater(stride: u8, forward: bool) -> Model {
             1.5,
             chin - 3. + x * 0.71 + (time * 2. + x).sin() * 2.,
         );
-        m = m.capsule(from, to, 1.6, flare);
+        m = m.capsule(from, to, 2.05, scarf);
         from = to;
     }
     m

@@ -320,14 +320,7 @@ fn caption(stop: Stop, run: &Run) -> &'static str {
     if run.expedition.active {
         return "Follow the gold square to the case.";
     }
-    match stop.land() {
-        Land::Woods => "Use the controls to warm the resin.",
-        Land::Works => "Cross between blasts. Turn the valve.",
-        Land::Waste => "Signal the airlift for a supply drop.",
-        Land::City => "Ride between the green crosses. Power the line.",
-        Land::Ice => "Shatter the ice to reach the case.",
-        Land::Institute => "Reverse the field. Use it again to return.",
-    }
+    crate::expedition::discovery(stop)
 }
 
 fn symbol(action: Action, run: &Run) -> Option<Mark> {

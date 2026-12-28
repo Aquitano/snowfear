@@ -31,6 +31,22 @@ pub(super) fn forecourt(stop: Stop, p: Vec2, grit: f32, snow: f32) -> Option<u32
     let wood = |t: f32| ground(WOOD, if seam(t, 7.) { 1. } else { 2.45 + 0.26 * snow });
     let radius = p.length();
     let apron = match stop {
+        // The movie plays across a stone strip inlaid like a reel of film.
+        // Leave the middle dark so the speeding figure stands out at night.
+        Boulevard if (y - 96.).abs() < 19. && u < 95. => {
+            let frame = (y - 96.).abs();
+            if stripe(frame, 18.) || stripe(u, 92.) {
+                rim(BRASS)
+            } else if (12.0..15.).contains(&frame) && dashed(x, 8.) {
+                ground(PAPER, 2.45)
+            } else if frame > 10. {
+                ground(HULL, 1.12)
+            } else if seam(x + 12., 24.) {
+                ground(IRON, 0.91)
+            } else {
+                ground(TEAL, 1.6)
+            }
+        }
         // A red runner flanked by brass key borders and a terrazzo pavement.
         Boulevard if (30.0..137.).contains(&y) && (x - 3.).abs() < 30. => {
             let across = (x - 3.).abs();

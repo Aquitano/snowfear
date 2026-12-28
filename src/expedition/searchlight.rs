@@ -52,7 +52,7 @@ pub(super) fn aimed_at(stop: Stop, t: f32) -> Option<Beam> {
             let d = Vec2::new(cos(t * 0.41), sin(t * 0.41));
             ((d * 18.).extend(135.), d * 143., 43.)
         }
-        // Keep the projection on the open red strip, between the two rows of streetlights.
+        // Keep the projection on the open film strip, between the two rows of streetlights.
         Stop::Boulevard => (
             Vec3::new(0., 49., 49.),
             Vec2::new(65. * sin(t * 0.76), 96.),
@@ -145,7 +145,7 @@ pub fn project(
         at.tile = beam.pool(centre);
         let forward = cos(t * 0.76) > 0.;
         let stride = ((t * 9.) as u32 % 8) as u8;
-        let flicker = 0.65 + 0.06 * (t * 12.).sin() + 0.04 * (t * 19.).sin();
+        let flicker = 0.89 + 0.05 * (t * 12.).sin() + 0.04 * (t * 19.).sin();
         art.repaint(
             Look::Skater(stride, forward),
             Color::srgba(1., 0.96, 0.84, flicker),
