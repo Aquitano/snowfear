@@ -242,6 +242,12 @@ fn the_solo_tour_starts_at_the_plant_and_never_awards_progress() {
             assert_eq!(game.run().trips, 0);
             assert!(game.run().intruder.is_none());
             assert!(game.run().tries.overview.is_some());
+            let (path, _) = crate::stops::fronts::entrance(stop).unwrap();
+            game.tap(KeyCode::KeyI);
+            assert!(game.place().distance(path) < 0.1, "street in {stop:?}");
+            let world = game.0.world_mut();
+            let mut lights = world.query_filtered::<&Pos, With<crate::stops::fronts::Porch>>();
+            assert_eq!(lights.iter(world).count(), 1, "{stop:?}");
         }
     }
     game.tap(KeyCode::Digit4);

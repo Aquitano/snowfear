@@ -57,7 +57,7 @@ fn letters(stop: Stop) -> &'static str {
     }
 }
 
-fn letter(c: u8) -> u16 {
+pub(super) fn letter(c: u8) -> u16 {
     match c {
         b'0'..=b'9' => DIGITS[(c - b'0') as usize],
         b' ' => 0,

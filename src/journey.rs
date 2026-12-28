@@ -655,13 +655,17 @@ pub fn set_mood(
         // The scenic ride looks over the far wall, centring the view on
         // the border crossing. Ease back into the car before the platform.
         Journey::Leg { left, .. } if is_aboard && run.tries.touring => {
-            Vec2::new(-3.5, 0.3) * ((left - ARRIVING) / 1.5).clamp(0., 1.)
+            crate::iso::unproject(Vec2::new(-62., 53.), 0.)
+                * ((left - ARRIVING) / 1.5).clamp(0., 1.)
         }
         Journey::Docked(Stop::Station) if is_outside => station::look_up(&run, at),
         Journey::Docked(stop) if is_outside && crate::stops::boss_kind(stop).is_some() => {
             crate::stops::arenas::look_up(&run, at)
         }
-        Journey::Docked(stop) if is_outside => crate::stops::districts::look_up(stop, at),
+        Journey::Docked(stop) if is_outside => {
+            crate::stops::districts::look_up(stop, at)
+                + crate::stops::fronts::look_up(stop, at, run.tries.touring)
+        }
         _ => Vec2::ZERO,
     };
     let looks_at = at + leans + lift + Vec2::Y * (ahead - LOOKS_AHEAD * near);

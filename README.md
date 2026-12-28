@@ -67,7 +67,7 @@ mise run play
 
 - `mise run check` checks the formatting, runs the lints, and runs the tests, which play the game without a window.
 - `mise run web` builds `dist/snowfear.html`, one file that runs in any browser with WebGL 2. You can only play alone there.
-- `mise run play-debug` and `mise run web-debug` add a page for trying anything out. Press T during a round. For a solo tour, choose a destination on the title page or press **4** for the Nuclear facility or **5–9** and **0** for the six lands. Repeat the number to move on. **J** visits the shelters. **L** rides the train into this stop again. **B** visits the branch bosses. **N** changes the light, **O** hides the instruments and **K** loads and recharges the field tools. Tour runs leave progress untouched.
+- `mise run play-debug` and `mise run web-debug` add a page for trying anything out. Press T during a round. For a solo tour, choose a destination on the title page or press **4** for the Nuclear facility or **5–9** and **0** for the six lands. Repeat the number to move on. **I** visits the first street. **J** visits the shelters. **L** rides the train into this stop again. **B** visits the branch bosses. **N** changes the light, **O** hides the instruments and **K** loads and recharges the field tools. Tour runs leave progress untouched.
 
 A game you build yourself never looks for updates.
 

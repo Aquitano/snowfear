@@ -6,6 +6,8 @@ Follow the striped road by the last car. It connects the old stop to a district 
 
 Hold **G** to unfold your map. Gold marks the next objective, green crosses mark optional equipment and white marks your position. The train and your crew stay on the map even when you lose sight of them. The clock keeps running.
 
+Look up on the street by the platform. Each of the 21 stops has a different building or piece of scenery above the path. On the way back, check the porch light. It burns brighter once you’ve started the machinery across town.
+
 An outline of a flame marks a cold shelter. On each ordinary stop, look for two of them along the side streets. Aim a flare at the snow beside a red burner with **F**. The first flare that catches leaves an ember for the crew. Anyone can warm up there until the train pulls out.
 
 The first time your crew opens a district’s gold case, everyone gets a stamp. There are 21 to find. In **Trophies → Stamp book**, pick a land to see which stops you’ve missed. Each stamp has a small piece of the town’s story. Your book stays with you between runs. The solo tour leaves it untouched.
@@ -95,7 +97,7 @@ A build made with `mise run play-debug` or `mise run web-debug` has a solo tour.
 | **0** | Institute |
 | **B** | Eight branch bosses, starting at the Foundry |
 
-Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The boss waits until you move or attack. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
+Repeat a number to visit the next district in that land. Once the train stops, **L** replays the approach to the same stop. Use **I** to see its first building from the street. **J** cycles between its two shelters and the controls. **B** visits a branch boss in the current land. Repeat it to see the other seven. The enemies at each viewpoint wait for you to move, use the controls, fire or swing. You can look around first. Press **N** for noon, sunset, night and dawn. Press **O** to hide or restore the instruments. **K** loads and recharges the field tools.
 
 ## Design references
 

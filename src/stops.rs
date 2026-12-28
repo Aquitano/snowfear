@@ -6,6 +6,7 @@ use std::sync::LazyLock;
 pub mod arenas;
 pub mod city;
 pub mod districts;
+pub mod fronts;
 mod grain;
 pub use grain::Grain;
 pub mod ice;
@@ -703,12 +704,12 @@ const GLASSHOUSE: &str = "\
 
 const CAMP: &str = "\
 ==  T    d        T
+==#####
+==#l.c#      m  m  m  T
+==#...#
+==#b..#       s
+==##.##      m  m  m
 ==
-==   #####   m  m  m  T
-==   #l.c#
-==   #...#    s
-==   #b..#   m  m  m
-==   ##.##
 ==L
 ==      m  m  m  m  #####
 ==    s             #.lQ#
@@ -1317,7 +1318,10 @@ pub fn see_through(
     strangers: Query<(&Stranger, &Pos)>,
     loot: Query<&Pos, With<Drop>>,
     // Glass opens by a rule of its own.
-    mut things: Query<(&Pos, &Hides, &mut Sprite, Has<Landmark>), Without<spots::Glazing>>,
+    mut things: Query<
+        (&Pos, &Hides, &mut Sprite, Has<Landmark>, Option<&Nudge>),
+        Without<spots::Glazing>,
+    >,
 ) {
     const BODY: Rect = Rect {
         min: Vec2::new(-6.0, 6.0),
@@ -1341,13 +1345,16 @@ pub fn see_through(
             )
         })
         .collect();
-    for (pos, hides, mut sprite, landmark) in &mut things {
+    for (pos, hides, mut sprite, landmark, nudge) in &mut things {
         let place = project(pos.tile, pos.height);
         let area = moved(hides.0, place);
+        // The foot of a bridge can be several tiles behind its leading
+        // edge. Use the same depth as the sprite when walking underneath.
+        let front = pos.tile.element_sum() + nudge.map_or(0., |n| n.0);
         let relevant = if landmark { &bodies[..crew] } else { &bodies };
-        let covers = relevant.iter().any(|(depth, body)| {
-            pos.tile.element_sum() > depth + 0.3 && !area.intersect(*body).is_empty()
-        });
+        let covers = relevant
+            .iter()
+            .any(|(depth, body)| front > depth + 0.3 && !area.intersect(*body).is_empty());
         let goal = if covers { 0.38 } else { 1.0 };
         let alpha = sprite.color.alpha();
         if alpha != goal {
@@ -2291,6 +2298,8 @@ pub fn spawn_stop(
 
     if let Some(kind) = boss_kind(stop) {
         arenas::install(commands, art, stop, kind, offset);
+    } else {
+        fronts::install(commands, art, stop, offset);
     }
     let mut finds = run.still_out_there();
     run.rng.shuffle(&mut finds);
@@ -2853,6 +2862,31 @@ mod tests {
         assert!(is_seen_through(walker().hunt_at_once(), false));
         assert!(!is_seen_through(walker().hunt_at_once(), true));
         assert!(!is_seen_through(walker().wait(), false));
+    }
+
+    #[test]
+    fn a_porch_fades_until_the_last_person_has_stepped_clear() {
+        let mut world = World::new();
+        let mut time = Time::<()>::default();
+        time.advance_by(std::time::Duration::from_secs(1));
+        world.insert_resource(time);
+        let porch = world
+            .spawn((
+                Pos::at(Vec2::splat(10.), 0.),
+                Hides(Rect::new(-32., -16., 32., 90.)),
+                Nudge(3.),
+                Landmark,
+                Sprite::default(),
+            ))
+            .id();
+        let here = |depth| Pos::at(Vec2::splat(depth), 0.);
+        world.spawn((Player::default(), here(12.)));
+        let other = world.spawn((Player::default(), here(11.))).id();
+        world.run_system_once(see_through).unwrap();
+        assert!(world.get::<Sprite>(porch).unwrap().color.alpha() < 0.5);
+        *world.get_mut::<Pos>(other).unwrap() = here(12.);
+        world.run_system_once(see_through).unwrap();
+        assert_eq!(world.get::<Sprite>(porch).unwrap().color.alpha(), 1.);
     }
 
     #[test]

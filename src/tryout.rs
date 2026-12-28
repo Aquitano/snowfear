@@ -59,6 +59,7 @@ pub enum Try {
     ChangeLight,
     Photograph,
     SideStreet,
+    Entrance,
     FieldTools,
     Cold,
     Fall,
@@ -100,6 +101,7 @@ impl Try {
             Try::ChangeLight => "Change the light",
             Try::Photograph => "Hide the instruments",
             Try::SideStreet => "Visit a side street",
+            Try::Entrance => "Visit the first street",
             Try::FieldTools => "Field tools",
             Try::Cold => "I am nearly frozen",
             Try::Fall => "I fall down",
@@ -348,6 +350,10 @@ pub fn take_key(
         }
         if keys.just_pressed(KeyCode::KeyK) && run.is_docked() {
             tries.write(Try::FieldTools);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyI) && run.is_docked() {
+            tries.write(Try::Entrance);
             return;
         }
         if keys.just_pressed(KeyCode::KeyJ) && run.is_docked() {
@@ -712,23 +718,33 @@ pub fn try_out(
                     say.write(Say::new("C   Use    X   Swap    G   Guide"));
                 }
             }
-            Try::SideStreet => {
+            Try::SideStreet | Try::Entrance => {
                 if let Journey::Docked(stop) = run.journey
                     && player.tram.is_none()
                     && player.placing.is_none()
+                    && player.leap.is_none()
                     && let Some(control) = districts::point(stop, b'!')
                 {
                     let streets = districts::side_streets(stop);
                     let n = run.tries.street;
-                    let site = streets.get(n);
-                    let there = site.copied().unwrap_or(control);
-                    let step = if site.is_some() { 3. } else { 1. };
-                    if let Some(here) = [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
-                        .into_iter()
-                        .map(|dir| there + dir * step)
-                        .find(|at| ground.is_open(at.floor().as_ivec2(), false))
+                    let view = if *wanted == Try::Entrance {
+                        crate::stops::fronts::entrance(stop)
+                    } else {
+                        let site = streets.get(n);
+                        let there = site.copied().unwrap_or(control);
+                        let step = if site.is_some() { 3. } else { 1. };
+                        [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+                            .into_iter()
+                            .map(|dir| there + dir * step)
+                            .find(|at| ground.is_open(at.floor().as_ivec2(), false))
+                            .map(|here| (here, there))
+                    };
+                    if let Some((here, there)) = view
+                        && ground.is_open(here.floor().as_ivec2(), false)
                     {
-                        run.tries.street = (n + 1) % (streets.len() + 1);
+                        if *wanted == Try::SideStreet {
+                            run.tries.street = (n + 1) % (streets.len() + 1);
+                        }
                         run.tries.overview = Some(here);
                         run.me.is_out = true;
                         player.aboard = false;

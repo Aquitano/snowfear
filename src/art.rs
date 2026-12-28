@@ -254,6 +254,7 @@ pub enum Look {
     },
     CoolingPump(bool),
     Monument(Stop),
+    Frontage(Stop),
     Planet(u8),
     Rotor(Stop, u8),
     Rigging(Stop),

@@ -45,6 +45,33 @@ fn tap(game: &mut Game, key: KeyCode) {
     game.frame();
 }
 
+/// Take the same walk up to the twenty-one front doors, to catch bad
+/// framing, lights far from their fixtures and sprites hidden behind walls.
+fn streets(game: &mut Game) {
+    use crate::{expedition::album::STAMPS, tryout::TOUR};
+    game.0
+        .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
+            100,
+        )));
+    for (i, stamp) in STAMPS.iter().enumerate() {
+        let stop = stamp.stop;
+        let (key, _, _) = TOUR
+            .into_iter()
+            .find(|(_, _, first)| *first != Stop::Station && first.land() == stop.land())
+            .unwrap();
+        tap(game, key);
+        game.get_to(stop, 6.);
+        if i == 0 {
+            tap(game, KeyCode::KeyO);
+        }
+        tap(game, KeyCode::KeyI);
+        game.run().hour = [15.9, 22., 12., 7.7][i % 4];
+        advance(game, 6);
+        take_picture(&mut game.0, format!("street-{}", stamp.key));
+        game.frame();
+    }
+}
+
 fn shoot(name: &str, stride: usize) {
     use KeyCode::*;
     let mut game = Game::whole();
@@ -53,8 +80,12 @@ fn shoot(name: &str, stride: usize) {
         .insert_resource(TimeUpdateStrategy::ManualDuration(Duration::from_millis(
             50,
         )));
-    if name == "album" {
-        book(&mut game);
+    if matches!(name, "album" | "streets") {
+        if name == "album" {
+            book(&mut game)
+        } else {
+            streets(&mut game)
+        }
         advance(&mut game, 6);
         return;
     }

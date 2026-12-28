@@ -106,4 +106,4 @@ CARD=1 PICTURES=target/frames SCENES=core cargo test --locked --profile measure 
 ffmpeg -framerate 20 -i target/frames/core-%03d.ppm -pix_fmt yuv420p -crf 15 target/frames/core.mp4
 ```
 
-Choose one or more names separated by commas in `SCENES`. The six railway scenes are `pour`, `herd`, `wind`, `neon`, `sub` and `arc`. Other choices are `mill`, `saw`, `skater`, `drill` and `core`. Use `STRIDE=10` to save just two pictures per second in a separate folder. A full capture of the core takes roughly 420 MiB. The `album` scene uses a temporary collection to show each page with all stamps visible.
+Choose one or more names separated by commas in `SCENES`. The six railway scenes are `pour`, `herd`, `wind`, `neon`, `sub` and `arc`. Other choices are `mill`, `saw`, `skater`, `drill` and `core`. Use `STRIDE=10` to save just two pictures per second in a separate folder. A full capture of the core takes roughly 420 MiB. The `album` scene uses a temporary collection to show each page with all stamps visible. `streets` captures the approach on foot to all 21 buildings near the platforms.

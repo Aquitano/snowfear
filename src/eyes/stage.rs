@@ -872,12 +872,14 @@ pub(super) fn set_up(
                     // The initial dive covers the same area as the overhead
                     // view. Finish its foreground first and let distant
                     // streets continue to bake as the lens opens.
-                    let needed =
-                        if matches!(look, Look::Monument(_) | Look::Plant(_) | Look::Wall { .. }) {
-                            30.
-                        } else {
-                            21.
-                        };
+                    let needed = if matches!(
+                        look,
+                        Look::Monument(_) | Look::Frontage(_) | Look::Plant(_) | Look::Wall { .. }
+                    ) {
+                        30.
+                    } else {
+                        21.
+                    };
                     is_set_up &= !stage.want(look, distance) || distance > needed;
                     continue;
                 };
