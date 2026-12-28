@@ -6,7 +6,7 @@ use bevy::prelude::*;
 
 use crate::{
     art::Art,
-    controls::Deeds,
+    controls::{Button, Controls, Deeds},
     effects::Say,
     feed::Finished,
     fire::Fire,
@@ -223,6 +223,51 @@ fn next_in_land(first: Stop, journey: Journey) -> Stop {
     first
 }
 
+/// The first branch belongs to the land on the board. Once on a branch,
+/// follow the sidings in order so all eight are reachable without going home.
+fn next_branch(here: Stop) -> Stop {
+    let mut branches = Stop::ALL.into_iter().filter(|s| boss_kind(*s).is_some());
+    if boss_kind(here).is_some() {
+        branches
+            .cycle()
+            .skip_while(|stop| *stop != here)
+            .nth(1)
+            .unwrap()
+    } else {
+        branches.find(|stop| stop.land() == here.land()).unwrap()
+    }
+}
+
+/// A branch in the solo tour waits for the visitor to move or attack.
+pub fn watching_boss(run: &Run) -> bool {
+    IS_IN
+        && run.tries.touring
+        && matches!(run.journey, Journey::Docked(stop) if boss_kind(stop).is_some()
+            && (run.tries.landing == Some(stop) || run.tries.overview.is_some()))
+}
+
+pub fn in_motion(run: Res<Run>) -> bool {
+    !watching_boss(&run)
+}
+
+fn vantage(stop: Stop, ground: &Ground) -> Option<Vec2> {
+    let branch = boss_kind(stop).is_some();
+    let target = districts::point(stop, if branch { b'@' } else { b'!' })?;
+    let offsets = if branch {
+        [
+            Vec2::new(3., 3.),
+            Vec2::new(2., 2.),
+            Vec2::X * 4.,
+            Vec2::NEG_X * 4.,
+        ]
+    } else {
+        [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
+    };
+    offsets.into_iter().map(|step| target + step).find(|at| {
+        ground.is_open(at.floor().as_ivec2(), false) && (!branch || ground.is_clear(*at, target))
+    })
+}
+
 /// A short approach, no cards and no progress written to disk.
 pub fn visit(run: &mut Run, stop: Stop) {
     run.tries.is_used = true;
@@ -274,6 +319,12 @@ pub fn take_key(
     if is_free && menu.kind.is_none() && run.tries.touring {
         if keys.just_pressed(KeyCode::KeyN) {
             tries.write(Try::ChangeLight);
+            return;
+        }
+        if keys.just_pressed(KeyCode::KeyB)
+            && let Journey::Docked(stop) = run.journey
+        {
+            tries.write(Try::Tour(next_branch(stop)));
             return;
         }
         if keys.just_pressed(KeyCode::KeyK) && run.is_docked() {
@@ -363,6 +414,7 @@ pub fn try_out(
     mut commands: Commands,
     art: Res<Art>,
     mut tries: MessageReader<Try>,
+    hands: Res<Controls>,
     mut run: ResMut<Run>,
     mut ground: ResMut<Ground>,
     mut motion: ResMut<Motion>,
@@ -376,11 +428,7 @@ pub fn try_out(
         && run.journey == Journey::Docked(stop)
     {
         run.tries.landing = None;
-        if let Some(control) = districts::point(stop, b'!')
-            && let Some(here) = [Vec2::X, Vec2::Y, Vec2::NEG_X, Vec2::NEG_Y]
-                .into_iter()
-                .map(|step| control + step)
-                .find(|at| ground.is_open(at.floor().as_ivec2(), false))
+        if let Some(here) = vantage(stop, &ground)
             && let Some((mut player, mut pos)) =
                 players.iter_mut().find(|(it, _)| it.who == run.turn())
         {
@@ -389,6 +437,21 @@ pub fn try_out(
             *pos = Pos::at(here, 0.);
             run.tries.overview = Some(here);
         }
+    }
+    if watching_boss(&run)
+        && (hands.walk != Vec2::ZERO
+            || hands.use_tool
+            || [
+                Button::Fire,
+                Button::Hit,
+                Button::Dash,
+                Button::Flare,
+                Button::Use,
+            ]
+            .into_iter()
+            .any(|button| hands.of(button).held))
+    {
+        run.tries.overview = None;
     }
     for wanted in tries.read() {
         if *wanted == Try::Scatter {
@@ -503,6 +566,7 @@ pub fn try_out(
                     visit(&mut run, stop);
                 } else {
                     run.tries.landing = None;
+                    run.tries.overview = None;
                     run.depart(stop);
                     run.journey = Journey::leg(stop, ARRIVING);
                 }

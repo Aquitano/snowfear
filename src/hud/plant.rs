@@ -115,7 +115,14 @@ pub fn update(
             let tint = if venting { PLAN } else { ACCENT };
             ("The Custodian", status, tint)
         }
-        Some((_, _)) => (branch.map_or("", |kind| kind.title()), "", ACCENT),
+        Some((_, _)) => {
+            let cue = if crate::tryout::watching_boss(&run) {
+                "Move to fight"
+            } else {
+                ""
+            };
+            (branch.map_or("", |kind| kind.title()), cue, ACCENT)
+        }
         _ => run.station.sign(),
     };
     if plate.display != Display::Flex {

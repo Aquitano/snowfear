@@ -2650,9 +2650,11 @@ pub fn spawn_stop(
         return (blocked, cover);
     }
     let mut crowd = crowd(&mut run.rng, stop, run.trips);
-    if tower.is_some() || (run.tries.touring && stop == Stop::Station) {
+    if tower.is_some()
+        || (run.tries.touring && (stop == Stop::Station || boss_kind(stop).is_some()))
+    {
         // At the tower everyone is already in line. The solo preview goes
-        // straight to the cradle without first fighting through the patrol.
+        // straight to a boss without first fighting through the patrol.
         crowd.clear();
     }
     let friends = run.players() as u32 - 1;
