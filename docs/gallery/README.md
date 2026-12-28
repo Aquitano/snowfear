@@ -19,6 +19,8 @@ These frames come from the game at 1280 × 720. The guide to [districts, tools a
 | --- | --- |
 | ![Caribou cross the tracks beside a timber lookout.](herd.png) | ![The working launch coil by the door at Pitchwood.](workshop.png) |
 | The first clearing on the way into the woods. | The launch coil readies a dash on the way out. Each land teaches the crew a different plan. |
+| ![The kiln's brick freight office and its cable in the golden light.](freight-kiln.png) | ![A loaded crate throws amber light onto the boardwalk at Pitchwood.](freight.png) |
+| The arrows under the cable lead to the far district. The blue crate on the map marks the desk. | Hold **E** at the desk to send your bag back once per stop. In the solo tour, press **Y** to start with a sample load. |
 | ![The entrance to the cinema throws a pink pool across the snow.](street-lux.png) | ![Five illustrated stamps in a completed book.](stamp-full.png) |
 | Follow the marquee to the Lux. | Open **Trophies → Stamp book** to look through your finds. This picture uses a completed test collection. |
 
@@ -30,6 +32,13 @@ These frames come from the game at 1280 × 720. The guide to [districts, tools a
 | Bait a charge from behind a truck. | Throw a flare onto the ice and stay on rock. |
 
 ## The last stop
+
+| Along the yellow line | Along the copper line |
+| --- | --- |
+| ![A high gatehouse and two bright floodlights over three panels.](south-gate.png) | ![The turbine wheel and all four contacts on the switchboard above it.](turbine.png) |
+| The lamps on gate 08 burn brighter after you pick up the wheel. | Put four pieces of coal in the turbine. Follow the lights as the switches close. |
+| ![Three green filtration tanks lit up in the laboratory.](filters.png) | ![Blue light on the water intake under the cable gallery.](intake.png) |
+| The green route reaches the filters. Either pump opens the shortcut back to the train. | Prime both pumps to cut the radiation dose and give yourself more time to fire between attacks. |
 
 ![The vessel and the two searchlights, before extraction.](gantries.png)
 
