@@ -196,6 +196,7 @@ fn lay_out_frames(app: &mut App) {
                 hud::plant::update,
                 hud::chart::update,
                 hud::chart::equipment,
+                hud::itinerary::show,
                 hud::return_trip::show,
             ),
             hud::jump,

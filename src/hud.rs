@@ -10,6 +10,7 @@ pub mod enamel;
 pub mod friend;
 pub mod hearth;
 pub mod hits;
+pub mod itinerary;
 mod landscape;
 mod legacy;
 mod line;
@@ -632,6 +633,7 @@ pub fn spawn_hud(
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
             chart::spawn(hud, font, &mut images);
         });
+    itinerary::spawn(&mut commands, &mut images);
     hits::spawn_strokes(&mut commands, &mut images);
     friend::spawn_friend(&mut commands, font, &mut images);
     down::spawn_down(&mut commands, font);
