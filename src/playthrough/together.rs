@@ -30,6 +30,7 @@ use crate::{
     player::Player,
     rider::OnBack,
     rival::{Phase, Rival},
+    route_table::{self, Way},
     run::{Ending, Journey, Loot, Person, Run, SEATS, Screen, Socket},
     station::{PIT_AT, Works},
     steps::Picture,
@@ -1778,6 +1779,58 @@ fn both_sit_down_with_a_click_and_stay_there() {
         pair.work(who, table.unwrap(), FLOOR, 0.4);
     }
     assert!(pair.run(0).is_resting && pair.run(1).is_resting);
+}
+
+/// The host still looks at another way when the guest takes one.
+#[test]
+fn what_a_guest_takes_at_the_route_table_goes_for_both() {
+    let mut pair = Group::playing();
+    pair.on_all(|world| {
+        world.resource_mut::<Ground>().stop = Some(Stop::Post);
+        world.resource_mut::<Motion>().stop_offset = 0.0;
+        let mut run = world.resource_mut::<Run>();
+        run.journey = Journey::Docked(Stop::Post);
+        run.fire = Fire::burning(90.0);
+        run.trips = 2;
+        run.deal_forks();
+    });
+    pair.clear_the_deck();
+    pair.put(0, Vec2::new(2.6, 1.6), FLOOR, true);
+    pair.put(1, Vec2::new(2.6, 2.4), FLOOR, true);
+    pair.wait(1.0);
+    let mut fixtures = crate::train::FIXTURES.iter();
+    let table = fixtures.find(|it| it.action == Some(Action::RouteTable));
+    let table = table.unwrap().at.tile;
+    for who in [0, 1] {
+        pair.work(who, table, FLOOR, 0.4);
+        assert_eq!(pair.own_page(who), Some(MenuKind::Routes));
+    }
+    pair.wait(1.0);
+    let forks = pair.run(0).forks.clone();
+    let offered: Vec<Stop> = forks.iter().map(|it| it.stop).collect();
+    let ways = [
+        (Way::Up, KeyCode::KeyW),
+        (Way::Left, KeyCode::KeyA),
+        (Way::Down, KeyCode::KeyS),
+        (Way::Right, KeyCode::KeyD),
+    ];
+    let mut leads = ways.iter().filter_map(|(way, key)| {
+        let to = route_table::next(&offered, 0, *way)?;
+        Some((*key, offered[to]))
+    });
+    let (key, wanted) = leads.next().expect("there is more than one way");
+    pair.tap(1, key);
+    assert!(pair.run(0).is_docked() && pair.run(1).is_docked());
+    pair.tap(1, KeyCode::KeyE);
+    pair.wait(0.5);
+    pair.level();
+    for who in 0..2 {
+        assert!(!pair.run(who).is_docked());
+        let ahead: Vec<Stop> = pair.run(who).forks.iter().map(|it| it.stop).collect();
+        assert_eq!(ahead, [wanted]);
+        assert_eq!(pair.own_page(who), None);
+    }
+    assert!(pair.are_together());
 }
 
 #[test]

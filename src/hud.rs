@@ -14,7 +14,6 @@ pub mod hits;
 pub mod itinerary;
 mod landscape;
 mod legacy;
-mod line;
 pub mod lists;
 pub mod moment;
 pub mod pack;
@@ -24,6 +23,7 @@ pub mod pointer;
 pub mod portrait;
 pub mod prize;
 pub mod return_trip;
+pub mod routes;
 pub mod toil;
 pub mod warmth;
 
@@ -53,6 +53,7 @@ use crate::{
     menu::{Menu, MenuKind},
     own::Own,
     rival::Phase,
+    route_table::ShownTable,
     run::{Ending, Journey, Run, SLOTS, Screen, Toll},
     spots::ice_danger,
     stops::Stop,
@@ -134,6 +135,10 @@ pub struct Softly(f32);
 /// Text of this many times the normal height.
 #[derive(Component)]
 pub struct Letters(f32);
+
+/// Its lines lie as close together as those over the picture.
+#[derive(Component)]
+pub struct Tight;
 
 /// Text that a system rewrites.
 #[derive(Component, Clone, Copy, PartialEq, Eq)]
@@ -301,7 +306,13 @@ pub fn load_font(mut commands: Commands, mut fonts: ResMut<Assets<bevy::text::Fo
 pub fn fit_window(
     window: Single<&Window, With<PrimaryWindow>>,
     mut ui_scale: ResMut<UiScale>,
-    mut letters: Query<(Entity, Ref<Letters>, &mut TextFont, &mut LineHeight)>,
+    mut letters: Query<(
+        Entity,
+        Ref<Letters>,
+        Has<Tight>,
+        &mut TextFont,
+        &mut LineHeight,
+    )>,
     mut pictures: Query<(&High, &mut Node)>,
     mut caps: Query<(Entity, &mut Node), (With<Cap>, Without<High>)>,
     in_play: InPlay,
@@ -329,13 +340,14 @@ pub fn fit_window(
             *node = cap_node(pixel);
         }
     }
-    for (entity, letters, mut font, mut line_height) in &mut letters {
+    for (entity, letters, is_tight, mut font, mut line_height) in &mut letters {
         if !is_resized && !letters.is_added() {
             continue;
         }
         let (cell, line) = match in_play.has(entity) {
             // On a small screen they are as large as on the pages, or nobody could read them.
             true => ((zoom * 2.0 / 5.0).ceil() / zoom, CELLS_PER_TIGHT_LINE),
+            false if is_tight => ((zoom / 2.0).round() / zoom, CELLS_PER_TIGHT_LINE),
             false => ((zoom / 2.0).round() / zoom, CELLS_PER_LINE),
         };
         let lines_high = letters.0;
@@ -1203,7 +1215,7 @@ pub fn show_panels(
     run: Res<Run>,
     own: Res<Own>,
     opening: Res<Opening>,
-    menu: Res<Menu>,
+    (menu, route_table): (Res<Menu>, Res<ShownTable>),
     (eyes, gaze): (Res<Eyes>, Res<Gaze>),
     (banner, moment, ground): (Res<Banner>, Res<Moment>, Res<crate::ground::Ground>),
     time: Res<Time<Real>>,
@@ -1223,12 +1235,14 @@ pub fn show_panels(
         matches!(menu.kind, Some(MenuKind::Learn | MenuKind::Blueprints)) || !cards.is_empty();
     // A tour begins with a live fire but no completed journeys.
     let is_awake = run.tries.touring || run.trips > 0 || run.tally.coal_burnt > 0;
-    let is_choosing_a_way = menu.kind == Some(MenuKind::Routes);
+    // The table fills the picture, and everything on it has a place of its own.
+    let is_at_the_table = route_table.is_on();
     for (panel, mut node, softly) in &mut panels {
         let visible = match panel {
             Panel::Playing => {
                 screen == Screen::Playing
                     && !opening.is_on()
+                    && !is_at_the_table
                     && (!run.tries.photograph || is_reading || run.ending.is_some())
             }
             Panel::Sight => *eyes == Eyes::Own && gaze.away < 1.0 && !is_reading,
@@ -1282,7 +1296,6 @@ pub fn show_panels(
             Panel::Message(line) => {
                 *line < message.0.len()
                     && !menu.stops_the_world()
-                    && !is_choosing_a_way
                     && !(run.tries.touring && is_reading)
             }
             Panel::Speaker(line) => message

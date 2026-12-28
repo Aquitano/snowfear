@@ -56,6 +56,7 @@ mod rider;
 mod rime;
 mod rival;
 mod room;
+mod route_table;
 mod run;
 mod salvage;
 mod scenery;
@@ -173,6 +174,7 @@ fn lay_out_frames(app: &mut App) {
         relief::ReliefPlugin,
         lamps::LampsPlugin,
         view::ViewPlugin,
+        route_table::TablePlugin,
         eyes::EyesPlugin,
         sound::SoundPlugin,
         mouse::MousePlugin,
@@ -205,6 +207,7 @@ fn lay_out_frames(app: &mut App) {
     .add_systems(
         Update,
         (
+            route_table::roll_on,
             (hud::boss::watch_the_fight, hud::moment::play_moment).chain(),
             (hud::show_panels, hud::prize::show_prize).chain(),
             (
@@ -222,9 +225,8 @@ fn lay_out_frames(app: &mut App) {
             hud::hearth::draw_hearth,
             hud::course::draw_course,
             hud::course::draw_chase,
-            hud::pages::turn_page,
-            hud::pages::fill_pages,
-            hud::pages::draw_route,
+            (hud::pages::turn_page, hud::pages::fill_pages).chain(),
+            hud::routes::show,
             (
                 hud::lists::show_lists,
                 hud::friend::show_places,

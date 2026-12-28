@@ -252,7 +252,7 @@ impl Stop {
             ),
             Stop::Observatory => (
                 "Observatory line",
-                "Snow instruments watch the open waste. Huts shelter you from each gust.",
+                "Instruments watch the open waste. Huts shelter you from each gust.",
             ),
             Stop::Breakwater => (
                 "Breakwater line",
@@ -260,7 +260,7 @@ impl Stop {
             ),
             Stop::Flooded => (
                 "Flooded station",
-                "A station under black water. Reroute the pumps before the lower platforms disappear.",
+                "A station under black water. Reroute the pumps before it rises.",
             ),
             Stop::Boulevard => (
                 "Boulevard",

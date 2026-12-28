@@ -29,6 +29,7 @@ use crate::{
     },
     own::Own,
     relief::{MAP_SIDE, ReliefMap, look_around_lamps, map_surroundings},
+    route_table::ShownTable,
     run::Run,
     sky::Sky,
     snow::STORM,
@@ -37,7 +38,7 @@ use crate::{
 };
 
 const SCREEN: RenderLayers = RenderLayers::layer(1);
-const LIGHT_TABLE: RenderLayers = RenderLayers::layer(2);
+pub const LIGHT_TABLE: RenderLayers = RenderLayers::layer(2);
 const GLOW_PREFILTER_TABLE: RenderLayers = RenderLayers::layer(4);
 const GLOW_TABLE: RenderLayers = RenderLayers::layer(5);
 /// What only the camera in the head sees.
@@ -537,7 +538,7 @@ pub fn under_cursor(cursor: Vec2, window: &Window, camera: &Transform) -> Vec2 {
 
 fn fit_canvas(
     window: Single<&Window, With<PrimaryWindow>>,
-    (eyes, gaze): (Res<Eyes>, Res<Gaze>),
+    (eyes, gaze, route_table): (Res<Eyes>, Res<Gaze>, Res<ShownTable>),
     mut world_camera: Single<(&mut RenderTarget, &mut Projection, &mut Camera), With<WorldCamera>>,
     mut deep_camera: Single<
         (&mut RenderTarget, &mut Camera),
@@ -567,7 +568,14 @@ fn fit_canvas(
         (With<GlowCamera>, Without<WorldCamera>, Without<EyeCamera>),
     >,
     (table, glow_prefilter_table, glow_table, canvas): (
-        Single<(&mut Transform, &MeshMaterial2d<LightMaterial>), With<LightTable>>,
+        Single<
+            (
+                &mut Transform,
+                &mut Visibility,
+                &MeshMaterial2d<LightMaterial>,
+            ),
+            With<LightTable>,
+        >,
         Single<
             (&mut Transform, &MeshMaterial2d<GlowPrefilterMaterial>),
             (With<GlowPrefilterTable>, Without<LightTable>),
@@ -602,13 +610,19 @@ fn fit_canvas(
         ResMut<Assets<GlowMaterial>>,
         ResMut<Assets<EnlargeMaterial>>,
     ),
-    (mut fitted, mut deep_fitted): (Local<(UVec2, f32, Eyes)>, Local<UVec2>),
+    (mut fitted, mut deep_fitted, mut frosted): (
+        Local<(UVec2, f32, Eyes, bool)>,
+        Local<UVec2>,
+        Local<UVec2>,
+    ),
 ) {
     let physical = window.physical_size();
     let deep_zoom = deep_zoom(physical);
     let deep_size = physical.map(|side| side.div_ceil(deep_zoom).next_multiple_of(2));
     // It draws before anybody sees it, see `WARMS_UP`.
-    let is_used = gaze.is_used && physical.min_element() > 0;
+    // The route table takes the place of the world, and then nobody has to draw that.
+    let has_table = route_table.is_on();
+    let is_used = gaze.is_used && physical.min_element() > 0 && !has_table;
     let (deep_target, camera) = &mut *deep_camera;
     if camera.is_active != is_used {
         camera.is_active = is_used;
@@ -617,19 +631,19 @@ fn fit_canvas(
         *deep_fitted = physical;
         **deep_target = RenderTarget::Image(images.add(deep_canvas_image(deep_size)).into());
     }
-    let wanted = (physical, window.scale_factor(), *eyes);
+    let wanted = (physical, window.scale_factor(), *eyes, has_table);
     if wanted == *fitted || physical.min_element() == 0 {
         return;
     }
     *fitted = wanted;
-    let is_deep = *eyes == Eyes::Own;
+    let is_deep = *eyes == Eyes::Own && !has_table;
     let size = canvas_size(physical);
     let (target, lens, camera) = &mut *world_camera;
     let world = images.add(canvas_image(size));
     **target = RenderTarget::Image(world.clone().into());
     // Otherwise Bevy finds out one frame later how large the new canvas is.
     lens.set_changed();
-    camera.is_active = !is_deep;
+    camera.is_active = !is_deep && !has_table;
     let (seen, lit_size, zoom) = match &**deep_target {
         RenderTarget::Image(seen) if is_deep => (seen.handle.clone(), deep_size, deep_zoom as f32),
         _ => (world, size, zoom(physical)),
@@ -638,18 +652,26 @@ fn fit_canvas(
     let (target, lens) = &mut *light_camera;
     **target = RenderTarget::Image(lit.clone().into());
     lens.set_changed();
-    let (mut transform, material) = table.into_inner();
+    let (mut transform, mut visibility, material) = table.into_inner();
+    *visibility = match has_table {
+        true => Visibility::Hidden,
+        false => Visibility::Inherited,
+    };
     if let Some(mut material) = light_materials.get_mut(&material.0) {
         material.canvas = seen;
-        material.frost = images.add(frost_image(size));
+        if *frosted != size {
+            *frosted = size;
+            material.frost = images.add(frost_image(size));
+        }
         material.lighting.canvas.x = size.x as f32;
         material.lighting.canvas.y = size.y as f32;
     }
     transform.scale = lit_size.as_vec2().extend(1.0);
     // From above the lamps have their halos, and nothing is as bright as to need more.
     let (target, lens, camera) = &mut *glow_prefilter_camera;
-    camera.is_active = is_deep;
-    let prefilter_size = match is_deep {
+    let is_washed = is_deep || has_table;
+    camera.is_active = is_washed;
+    let prefilter_size = match is_washed {
         true => lit_size.map(|side| side.div_ceil(GLOW_PREFILTER_SCALE)),
         false => UVec2::splat(2),
     };
