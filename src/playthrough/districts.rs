@@ -279,6 +279,24 @@ fn the_survey_light_follows_you_to_the_next_stop() {
 }
 
 #[test]
+fn a_walker_waits_at_the_village_door_until_the_visitor_steps_forward() {
+    let mut game = visit(KeyCode::Digit6, Stop::Village);
+    game.tap(KeyCode::KeyI);
+    let here = game.place();
+    let there = here + Vec2::Y * 2.;
+    assert!(game.0.world().resource::<Ground>().is_clear(here, there));
+    game.send(new_stranger(Breed::Walker, false).hunt_at_once(), there, 0.);
+    game.tap(KeyCode::KeyO);
+    game.tap(KeyCode::KeyN);
+    game.wait(2.5);
+    assert_eq!(game.strangers_outside(), vec![(there, true)]);
+    game.tap(KeyCode::KeyW);
+    game.wait(0.35);
+    assert!(game.run().tries.overview.is_none());
+    assert!(game.strangers_outside()[0].0.distance(there) > 0.15);
+}
+
+#[test]
 fn the_numbered_tour_waits_for_a_first_step_and_can_hide_the_hud() {
     let mut game = Game::begin(KeyCode::Digit8);
     game.get_to(Stop::Parking, 6.);

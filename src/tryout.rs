@@ -243,16 +243,21 @@ fn next_branch(here: Stop) -> Stop {
     }
 }
 
-/// A branch in the solo tour waits for the visitor to move or attack.
-pub fn watching_boss(run: &Run) -> bool {
+/// Give the visitor time to look around as the train stops. Normal
+/// runs, including those started with Begin in a debug build, never wait.
+fn looking_around(run: &Run) -> bool {
     IS_IN
         && run.tries.touring
-        && matches!(run.journey, Journey::Docked(stop) if boss_kind(stop).is_some()
-            && (run.tries.landing == Some(stop) || run.tries.overview.is_some()))
+        && matches!(run.journey, Journey::Docked(stop)
+            if run.tries.landing == Some(stop) || run.tries.overview.is_some())
+}
+
+pub fn watching_boss(run: &Run) -> bool {
+    looking_around(run) && matches!(run.journey, Journey::Docked(stop) if boss_kind(stop).is_some())
 }
 
 pub fn in_motion(run: Res<Run>) -> bool {
-    !watching_boss(&run)
+    !looking_around(&run)
 }
 
 fn vantage(stop: Stop, ground: &Ground) -> Option<Vec2> {
@@ -453,9 +458,14 @@ pub fn try_out(
             run.tries.overview = Some(here);
         }
     }
-    if watching_boss(&run)
+    if looking_around(&run)
         && (hands.walk != Vec2::ZERO
             || hands.use_tool
+            || run.tries.overview.is_some_and(|here| {
+                players.iter().any(|(player, pos)| {
+                    player.who == run.turn() && pos.tile.distance_squared(here) >= 0.25
+                })
+            })
             || [
                 Button::Fire,
                 Button::Hit,

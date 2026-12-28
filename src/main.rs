@@ -454,12 +454,16 @@ fn lay_out_steps(app: &mut App) {
                         expedition::live,
                         expedition::shelters::thaw,
                         expedition::kit::live,
-                        expedition::watch::wake,
-                        expedition::watch::defend,
-                        bosses::fight().run_if(tryout::in_motion),
-                        natives::act(),
-                        strangers::hunt.run_if(tryout::in_motion),
-                        bosses::strike,
+                        (
+                            expedition::watch::wake,
+                            expedition::watch::defend,
+                            bosses::fight(),
+                            natives::act(),
+                            strangers::hunt,
+                            bosses::strike,
+                        )
+                            .chain()
+                            .run_if(tryout::in_motion),
                     )
                         .chain(),
                     station::live,
