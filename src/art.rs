@@ -550,6 +550,47 @@ enum Paint {
     Haze,
 }
 
+/// Everything that there is a picture of.
+#[cfg(test)]
+fn all_looks() -> Vec<Look> {
+    let flat = [
+        Look::Track,
+        Look::Platform,
+        Look::Dot,
+        Look::Streak,
+        Look::LightPatch,
+    ];
+    let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
+    let crew = Skin::ALL
+        .into_iter()
+        .flat_map(|skin| GUISES.map(|guise| (skin, guise)))
+        .flat_map(|(skin, guise)| figure_looks(skin, guise));
+    let creatures = creatures::cut_all().map(|cut| cut.look());
+    let looks = all_models()
+        .into_iter()
+        .map(|(look, _)| look)
+        .chain(crew)
+        .chain(creatures)
+        .chain(flat)
+        .chain(snowfields())
+        .chain(seeded)
+        .chain((0..3).map(Look::IceCrack))
+        .chain([Look::IceHole])
+        .chain((0..FISSURES).map(Look::Fissure))
+        .chain(Gun::ALL.map(Look::Gun))
+        .chain(
+            icons::cut_all()
+                .into_iter()
+                .map(|(icon, _)| Look::Icon(icon)),
+        )
+        .chain((0..8).map(Look::Slash))
+        .chain(Planned::all().map(Look::Plan))
+        .chain(Stop::ALL.map(Look::StopGround))
+        .chain(crate::station::ROOF.map(Look::RoofPiece))
+        .chain([bridge::Part::Floor, bridge::Part::Lip].map(Look::Bridge));
+    looks.collect()
+}
+
 #[derive(Resource)]
 pub struct Art {
     pictures: HashMap<Look, Picture>,
@@ -561,41 +602,8 @@ impl Art {
     /// Pictures without anything on them, for tests.
     #[cfg(test)]
     pub fn blank() -> Self {
-        let flat = [
-            Look::Track,
-            Look::Platform,
-            Look::Dot,
-            Look::Streak,
-            Look::LightPatch,
-        ];
-        let seeded = (0..3).flat_map(|seed| [Look::Puff(seed), Look::Gust(seed)]);
-        let crew = Skin::ALL
-            .into_iter()
-            .flat_map(|skin| GUISES.map(|guise| (skin, guise)))
-            .flat_map(|(skin, guise)| figure_looks(skin, guise));
-        let creatures = creatures::cut_all().map(|cut| cut.look());
-        let looks = all_models()
-            .into_iter()
-            .map(|(look, _)| look)
-            .chain(crew)
-            .chain(creatures)
-            .chain(flat)
-            .chain(snowfields())
-            .chain(seeded)
-            .chain((0..3).map(Look::IceCrack))
-            .chain([Look::IceHole])
-            .chain((0..FISSURES).map(Look::Fissure))
-            .chain(Gun::ALL.map(Look::Gun))
-            .chain(
-                icons::cut_all()
-                    .into_iter()
-                    .map(|(icon, _)| Look::Icon(icon)),
-            )
-            .chain((0..8).map(Look::Slash))
-            .chain(Planned::all().map(Look::Plan))
-            .chain(Stop::ALL.map(Look::StopGround))
-            .chain(crate::station::ROOF.map(Look::RoofPiece))
-            .chain([bridge::Part::Floor, bridge::Part::Lip].map(Look::Bridge));
+        // Cutting every sheet for each world, only to learn what is on it, took 40 % of the time of all tests.
+        static LOOKS: std::sync::LazyLock<Vec<Look>> = std::sync::LazyLock::new(all_looks);
         let blank = Picture {
             image: Handle::default(),
             origin: Vec2::ZERO,
@@ -603,7 +611,7 @@ impl Art {
             paint: Paint::Solid,
         };
         Self {
-            pictures: looks.map(|look| (look, blank.clone())).collect(),
+            pictures: LOOKS.iter().map(|look| (*look, blank.clone())).collect(),
             rimed: HashMap::new(),
         }
     }
