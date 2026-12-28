@@ -24,7 +24,7 @@ const SIGHT: u8 = 2;
 const QUENCH: u8 = 3;
 const RODS: u8 = 4;
 const VENT: u8 = 5;
-const HOT: f32 = 0.5;
+pub const HOT: f32 = 0.5;
 
 /// Strikes that stop at steel. Steam is blocked by the vessel, exchangers and
 /// doors, including one that a second player shut after the warning appeared.

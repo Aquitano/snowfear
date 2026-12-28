@@ -1,5 +1,5 @@
-//! A small plate between the instruments. The boss name replaces the route hint
-//! once the fight begins. The bar is split at the same thresholds as the fight.
+//! A small plate between the instruments: where to go in the plant, and what the Custodian does once the
+//! fight begins. How much is left of him stands in `hud::boss`.
 
 use bevy::prelude::*;
 
@@ -17,10 +17,6 @@ pub struct Plate;
 pub struct Name;
 #[derive(Component)]
 pub struct State;
-#[derive(Component)]
-pub struct Gauge;
-#[derive(Component)]
-pub struct Health;
 
 pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font) {
     hud.spawn((
@@ -43,39 +39,6 @@ pub fn spawn(hud: &mut ChildSpawnerCommands, font: &Font) {
                 line.spawn((Name, lettering(font, "", 1., TEXT)));
                 line.spawn((State, lettering(font, "", 1., DIM)));
             });
-        panel
-            .spawn((
-                Gauge,
-                BackgroundColor(Color::srgb(0.13, 0.12, 0.13)),
-                Node {
-                    height: px(4),
-                    width: percent(100),
-                    ..default()
-                },
-            ))
-            .with_children(|gauge| {
-                gauge.spawn((
-                    Health,
-                    BackgroundColor(ACCENT),
-                    Node {
-                        width: percent(100),
-                        height: percent(100),
-                        ..default()
-                    },
-                ));
-                for i in 1..=3 {
-                    gauge.spawn((
-                        BackgroundColor(Color::srgb(0.06, 0.06, 0.08)),
-                        Node {
-                            position_type: PositionType::Absolute,
-                            left: percent(25 * i),
-                            height: percent(100),
-                            width: px(1),
-                            ..default()
-                        },
-                    ));
-                }
-            });
     });
 }
 
@@ -83,11 +46,6 @@ pub fn update(
     run: Res<Run>,
     enemies: Query<(&Stranger, &Bout)>,
     mut plate: Single<&mut Node, With<Plate>>,
-    mut gauge: Single<&mut Node, (With<Gauge>, Without<Plate>)>,
-    mut fill: Single<
-        (&mut Node, &mut BackgroundColor),
-        (With<Health>, Without<Gauge>, Without<Plate>),
-    >,
     mut name: Single<&mut Text, With<Name>>,
     mut state: Single<(&mut Text, &mut TextColor), (With<State>, Without<Name>)>,
 ) {
@@ -102,7 +60,8 @@ pub fn update(
     });
     let plant = stop == Some(Stop::Station);
     let branch = stop.and_then(boss_kind);
-    let show = plant || (branch.is_some() && boss.is_some());
+    let waits = crate::tryout::watching_boss(&run);
+    let show = plant || (branch.is_some() && boss.is_some() && waits);
     if !show {
         if plate.display != Display::None {
             plate.display = Display::None;
@@ -113,16 +72,14 @@ pub fn update(
         Some((guardian, bout)) if guardian.is_facility_guardian() => {
             let (status, venting) = crate::bosses::status(bout);
             let tint = if venting { PLAN } else { ACCENT };
-            ("The Custodian", status, tint)
+            // The name stands over the bar with what is left of him.
+            ("", status, tint)
         }
-        Some((_, _)) => {
-            let cue = if crate::tryout::watching_boss(&run) {
-                "Move to fight"
-            } else {
-                ""
-            };
-            (branch.map_or("", |kind| kind.title()), cue, ACCENT)
-        }
+        Some(_) => (
+            branch.map_or("", |kind| kind.title()),
+            "Move to fight",
+            ACCENT,
+        ),
         _ => run.station.sign(),
     };
     if plate.display != Display::Flex {
@@ -131,19 +88,4 @@ pub fn update(
     name.set_if_neq(Text::new(label));
     state.0.set_if_neq(Text::new(detail));
     state.1.set_if_neq(TextColor(paint));
-    let active = if boss.is_some() {
-        Display::Flex
-    } else {
-        Display::None
-    };
-    if gauge.display != active {
-        gauge.display = active;
-    }
-    if let Some((boss, _)) = boss {
-        let amount = percent(100. * boss.health_share());
-        if fill.0.width != amount {
-            fill.0.width = amount;
-        }
-        fill.1.set_if_neq(BackgroundColor(paint));
-    }
 }

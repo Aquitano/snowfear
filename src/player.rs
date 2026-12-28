@@ -179,9 +179,13 @@ pub fn spawn_player(commands: &mut Commands, art: &Art, run: &Run) {
 pub fn dim_own_light(mood: Res<Mood>, run: Res<Run>, player: Single<(&Player, &Pos, &mut Glow)>) {
     let (player, at, mut glow) = player.into_inner();
     let lamps = mood.lamps[car_at(at.tile.y).min(CARS - 1)];
-    let (power, radius) = match run.has_made(Recipe::PitLamp) {
-        true => (0.95, 185.0),
-        false => (OWN_LIGHT, OWN_RADIUS),
+    let (power, radius) = match (
+        run.has_made(Recipe::PitLamp),
+        run.has_built(crate::train::Kind::Lantern),
+    ) {
+        (true, _) => (0.95, 185.0),
+        (false, true) => (0.55, 132.0),
+        (false, false) => (OWN_LIGHT, OWN_RADIUS),
     };
     glow.radius = radius;
     glow.power = power * if player.aboard { 1.0 - lamps } else { 1.0 };

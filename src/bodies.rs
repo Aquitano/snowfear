@@ -11,13 +11,14 @@ use crate::{
     },
     blood::leave_stain,
     body::Stance,
-    effects::{Effects, KILLED, Particle, Say, Settles, Vanishes, flash, ring},
+    effects::{Banner, Effects, KILLED, Particle, Say, Settles, Vanishes, flash, ring},
     ground::{Ground, Side},
     haunt::Intruder,
+    hud::moment::SLAIN_LASTS,
     iso::{Born, Pos, by_turn},
     lamps::{Shade, Soft},
     learn::Perk,
-    loot::{Chance, EarnedBy, drop_loot},
+    loot::{Chance, EarnedBy, drop_loot, say_level},
     player::direction_index,
     rival::OnRival,
     run::{Ending, Journey, Loot, Run, SEATS},
@@ -33,6 +34,9 @@ const LIES_FOR: f32 = 7.0;
 const PIECES_LIE_FOR: f32 = 4.0;
 /// How long somebody who looks like a person takes to fall.
 const PERSON_FALLS: f32 = 0.55;
+/// What a boss of a land is worth: scrap for the train, and embers for each of them who stands.
+pub const BOSS_SCRAP: u32 = 3;
+pub const BOSS_EMBERS: u32 = 2;
 /// For how long one sees that the last blow was the last.
 const GLOWS: f32 = 0.16;
 /// The share of the time after which it lies on the floor.
@@ -82,7 +86,7 @@ pub fn begin_to_fall(
     art: &Art,
     creatures: &Creatures,
     run: &mut Run,
-    effects: &mut Effects,
+    (effects, banner): (&mut Effects, &mut Banner),
     cues: &mut MessageWriter<CueAt>,
     (entity, other, shove): (Entity, &Stranger, Vec2),
     at: Pos,
@@ -99,7 +103,8 @@ pub fn begin_to_fall(
     if other.is_boss() {
         // Optional branch bosses pay the crew in shared scrap and give every surviving player a
         // personal ember. The facility guardian keeps its separate ending reward above.
-        run.scrap += 3;
+        run.scrap += BOSS_SCRAP;
+        banner.hold(SLAIN_LASTS);
         if let Journey::Docked(stop) = run.journey
             && let Some(kind) = boss_kind(stop)
             && !run.bosses_beaten.contains(&kind)
@@ -108,11 +113,14 @@ pub fn begin_to_fall(
         }
         run.for_each(|run| {
             if run.me.fallen.is_none() {
-                run.take_ember();
-                run.take_ember();
+                let can_learn = run.can_learn();
+                let levels = (0..BOSS_EMBERS).filter(|_| run.take_ember()).count();
+                if levels > 0 {
+                    say_level(run, banner, can_learn);
+                }
             }
         });
-        crate::trophies::honour(run, other);
+        crate::trophies::honour(run, banner, other);
     }
     fragments(
         commands,

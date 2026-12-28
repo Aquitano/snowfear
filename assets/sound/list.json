@@ -596,6 +596,32 @@
   },
   {
    "sound": {
+    "Cue": "IceGives"
+   },
+   "name": "ice_gives",
+   "files": [
+    "ice_gives_1.flac",
+    "ice_gives_2.flac",
+    "ice_gives_3.flac"
+   ],
+   "loop": false,
+   "volume": 1.2,
+   "heard": "Thin ice under a boot: one dry snap, close by."
+  },
+  {
+   "sound": {
+    "Cue": "IceGoes"
+   },
+   "name": "ice_goes",
+   "files": [
+    "ice_goes_1.flac"
+   ],
+   "loop": false,
+   "volume": 0.8,
+   "heard": "The ice goes: a bang, and the slabs fall apart."
+  },
+  {
+   "sound": {
     "Cue": "Winch"
    },
    "name": "winch",

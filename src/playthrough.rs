@@ -29,7 +29,7 @@ use crate::{
     legacy::Legacy,
     loot::{Chance, Drop, Rich, RichKind},
     lying_fire::{LyingFire, OfTheFire},
-    menu::{Menu, MenuKind},
+    menu::{Menu, MenuKind, Mouse},
     mouse::Aim,
     player::Player,
     rime::Crystal,
@@ -1175,11 +1175,16 @@ fn full_fire_can_leave_the_rival_train_behind_after_it_arrives() {
     let mut game = Game::later_on();
     game.meet();
     game.run().fire.notch = Notch::Full;
-    game.wait_until(8.0, |game| game.run().rival.phase.is_none());
+    let mut told = false;
+    game.wait_until(8.0, |game| {
+        let banner = game.0.world().resource::<Banner>();
+        told |= banner.of(0).is_some_and(|it| it.title == "YOU GOT AWAY");
+        game.run().rival.phase.is_none()
+    });
     assert_eq!(game.run().ending, None);
     assert_eq!(game.run().rival.meetings, 1);
     assert!(game.0.world().resource::<Ground>().deck.is_none());
-    assert_eq!(game.0.world().resource::<Banner>().title, "YOU GOT AWAY");
+    assert!(told);
 }
 
 #[test]
@@ -1215,7 +1220,7 @@ fn whoever_stays_too_long_drives_the_next_train() {
     assert_eq!(game.run().ending, Some(Ending::CarriedOff));
     assert_eq!(game.run().legacy.skin, Some(skin));
     assert_eq!(game.run().legacy.progress, default(), "practice start");
-    game.wait(1.5);
+    game.wait(2.7);
     game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.open_page() == Some(MenuKind::Lands));
     game.tap(KeyCode::Enter);
@@ -1557,7 +1562,8 @@ fn nobody_gets_away_from_what_they_have_not_noticed() {
             run.fire.fuel = 100.0;
             run.fire.pressure = 0.0;
             let is_gone = run.rival.gap.is_none();
-            told |= game.0.world().resource::<Banner>().title == "YOU GOT AWAY";
+            let banner = game.0.world().resource::<Banner>();
+            told |= banner.of(0).is_some_and(|it| it.title == "YOU GOT AWAY");
             is_gone
         });
         assert_eq!(told, is_told, "{gap}");
@@ -1579,6 +1585,28 @@ fn a_slow_computer_shows_the_end_as_long_as_a_fast_one() {
     assert!((30..36).contains(&frames), "{frames} frames of a twentieth");
     game.tap(KeyCode::KeyE);
     assert_eq!(game.screen(), Screen::Over, "a tap from the fight");
+}
+
+#[test]
+fn shots_after_a_death_do_not_skip_the_page_with_the_numbers() {
+    let mut game = Game::later_on();
+    game.run().ending = Some(Ending::Killed);
+    game.wait_until(8.0, |game| game.screen() == Screen::Over);
+    let mut shoot_for = |shots: u32| {
+        for _ in 0..shots {
+            for clicked in [true, false] {
+                game.0.insert_resource(Mouse {
+                    clicked,
+                    ..default()
+                });
+                game.wait(0.05);
+            }
+        }
+        game.screen()
+    };
+    // The large words are there for about two seconds of them.
+    assert_eq!(shoot_for(25), Screen::Over);
+    assert_eq!(shoot_for(15), Screen::Title);
 }
 
 #[test]
@@ -1718,7 +1746,7 @@ fn a_window_does_not_fly_open_because_of_the_last_round() {
     game.wait(0.1);
     game.run().ending = Some(Ending::Frozen);
     game.wait_until(8.0, |game| game.screen() == Screen::Over);
-    game.wait(1.5);
+    game.wait(2.7);
     game.tap(KeyCode::Enter);
     game.wait_until(12.0, |game| game.open_page() == Some(MenuKind::Lands));
     game.tap(KeyCode::Enter);
@@ -4266,11 +4294,12 @@ fn whoever_gets_to_the_bottom_of_the_station_brings_its_warmth_home() {
 /// Whoever does not see them must have enough coal.
 #[test]
 fn the_stores_show_only_while_they_matter() {
-    use crate::hud::{Panel, show_panels};
+    use crate::hud::{Panel, moment::Moment, show_panels};
 
     let mut game = Game::later_on();
     game.0
         .init_resource::<Gaze>()
+        .init_resource::<Moment>()
         .add_systems(Update, show_panels.after(crate::steps::run_steps));
     let stores = game
         .0

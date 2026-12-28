@@ -70,6 +70,9 @@ pub enum Cue {
     IceBreaks,
     /// The ice of a lake under somebody.
     IceCracks,
+    /// Thin ice cracks under a foot, and then it goes.
+    IceGives,
+    IceGoes,
     /// A loaded drum hauls a log along the runners.
     Winch,
     /// Sitting down to rest.

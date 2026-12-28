@@ -123,7 +123,10 @@ fn the_institute_switch_reverses_the_field_then_calls_you_home() {
     game.tap(KeyCode::KeyE);
     assert_eq!(game.place(), here);
     assert_eq!(speed(&mut game), 1.);
+    // A tap too many calls nobody away.
     game.tap(KeyCode::KeyE);
+    assert_eq!(game.place(), here);
+    game.hold(KeyCode::KeyE, 0.7);
     assert_eq!(game.place(), Vec2::new(5.5, crate::train::DOOR_Y));
     assert!(!game.player().aboard);
 }

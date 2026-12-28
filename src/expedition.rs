@@ -102,7 +102,7 @@ impl Device {
         };
         let label = match self {
             Self::Control if stop.land() == Land::Institute && run.expedition.active => {
-                "Return to the platform"
+                return Prompt::hold(key, "Return to the platform");
             }
             Self::Control => operation(stop).0,
             Self::Cache if !run.expedition.active => {
@@ -244,6 +244,12 @@ pub fn use_device(
             player.reach = 0.2;
         }
         if !target.work(loading, time.delta_secs(), 0.55) {
+            return;
+        }
+    } else if device == Device::Control && run.expedition.active {
+        // The same key has just thrown the switch, maybe in the hand of somebody else.
+        let calling = allowed && key.held && (key.just || target.held > 0.);
+        if !target.work(calling, time.delta_secs(), 0.55) {
             return;
         }
     } else if !allowed || !key.just {

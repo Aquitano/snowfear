@@ -33,6 +33,7 @@ use crate::{
     run::{Run, Toll},
     sound::By,
     stops::AtStop,
+    strangers::Breed,
 };
 
 /// Where a boss is in its fight. What the numbers mean is up to its own file.
@@ -48,6 +49,29 @@ pub struct Bout {
     pub count: u32,
     /// What the move is aimed at.
     pub aim: Vec2,
+}
+
+impl Bout {
+    /// Whether it has noticed somebody and done anything about it.
+    pub fn has_begun(&self) -> bool {
+        self.phase > 0 || self.step > 0 || self.count > 0
+    }
+}
+
+/// The shares of its health at which a big one changes what it does, for the picture.
+pub fn phases(breed: Breed) -> &'static [f32] {
+    match breed {
+        Breed::Smelter => &[foundry::HOT],
+        Breed::Sawyer => &[sawmill::RAGES],
+        Breed::Stargazer => &[observatory::DESPERATE],
+        Breed::Icebound => &[breakwater::SHEDS],
+        Breed::Drowned => &[flooded::HURRIES],
+        Breed::Tenant => &[skyline::GLASS_BELOW, skyline::DARK_BELOW],
+        Breed::Maw => &crevasse::PHASES,
+        Breed::Specimen => &vault::PHASES,
+        Breed::Custodian => &[custodian::HOT],
+        _ => &[],
+    }
 }
 
 /// The ground that a blow meets, seen from the place of its `Omen`.

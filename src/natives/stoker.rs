@@ -13,7 +13,7 @@ use crate::{
     run::Run,
     sound::{Cue, CueAt},
     stops::AtStop,
-    strangers::{Breed, Stranger},
+    strangers::Stranger,
 };
 
 /// Seconds from its last breath to the burst, tiles, and what it does to people and to the others.
@@ -24,15 +24,31 @@ const BURNS_OTHERS: f32 = 14.0;
 /// For how long they go on burning, in seconds.
 const CATCH_FIRE: f32 = 2.0;
 
-/// Its fire has got out already.
-#[derive(Component)]
-pub struct Spilled;
-
 /// Bursts when nothing is left, and counts for whoever has killed it.
 #[derive(Component)]
 pub struct Fuse {
     left: f32,
     by: Option<usize>,
+}
+
+/// The fire gets out of one that falls. It warns before it bursts.
+pub fn spill(
+    commands: &mut Commands,
+    art: &Art,
+    cues: &mut MessageWriter<CueAt>,
+    other: &Stranger,
+    at: Pos,
+) {
+    let blow = Omen {
+        reach: Reach::Circle(FAR),
+        left: WARNS,
+        damage: DAMAGE,
+        push: 7.0,
+    };
+    omen(commands, art, at.tile, blow);
+    let by = other.struck_by;
+    commands.spawn((crate::InRun, AtStop, Fuse { left: WARNS, by }, at));
+    cues.write(Cue::BoilerWarns.at(at.tile));
 }
 
 pub(super) fn act(
@@ -43,7 +59,7 @@ pub(super) fn act(
     run: Res<Run>,
     mut cues: MessageWriter<CueAt>,
     mut fuses: Query<(Entity, &mut Fuse, &Pos), Without<Stranger>>,
-    mut strangers: Query<(Entity, &mut Stranger, &Pos, Has<Spilled>)>,
+    mut strangers: Query<(&mut Stranger, &Pos)>,
 ) {
     let dt = time.delta_secs().min(0.05);
     if dt == 0.0 || !run.is_docked() {
@@ -62,7 +78,7 @@ pub(super) fn act(
         let sparks = Color::srgb(2.4, 0.9, 0.2);
         spray(&mut commands, &art, from, Layer::NearSide, sparks, 44);
         cues.write(Cue::Boom.at(from.tile));
-        for (_, mut other, at, _) in &mut strangers {
+        for (mut other, at) in &mut strangers {
             let away = at.tile - from.tile;
             let is_met = away.length() < FAR && !other.aboard && other.health() > 0.0;
             if is_met && ground.is_clear(from.tile, at.tile) {
@@ -70,22 +86,5 @@ pub(super) fn act(
                 other.burns = other.burns.max(CATCH_FIRE);
             }
         }
-    }
-    for (entity, other, at, has_spilled) in &strangers {
-        let is_dying = other.breed == Breed::Stoker && other.health() <= 0.0;
-        if !is_dying || other.aboard || has_spilled {
-            continue;
-        }
-        commands.entity(entity).insert(Spilled);
-        let blow = Omen {
-            reach: Reach::Circle(FAR),
-            left: WARNS,
-            damage: DAMAGE,
-            push: 7.0,
-        };
-        omen(&mut commands, &art, at.tile, blow);
-        let by = other.struck_by;
-        commands.spawn((crate::InRun, AtStop, Fuse { left: WARNS, by }, *at));
-        cues.write(Cue::BoilerWarns.at(at.tile));
     }
 }

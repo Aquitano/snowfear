@@ -114,7 +114,9 @@ impl Sound {
                 | Cue::RadioSpeaks
                 | Cue::Lurch => Dial::Train,
                 // Ice, and what the cold does.
-                Cue::IceBreaks | Cue::IceCracks | Cue::Ticks => Dial::Weather,
+                Cue::IceBreaks | Cue::IceCracks | Cue::IceGives | Cue::IceGoes | Cue::Ticks => {
+                    Dial::Weather
+                }
                 Cue::MenuOpen
                 | Cue::MenuMove
                 | Cue::MenuConfirm

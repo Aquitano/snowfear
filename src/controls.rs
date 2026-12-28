@@ -136,6 +136,12 @@ pub struct Deeds {
 impl Deeds {
     pub const LENGTH: usize = 12;
 
+    /// The same keys for one more step, but a click is only one.
+    pub fn held(mut self) -> Self {
+        self.mouse.clicked = false;
+        self
+    }
+
     pub fn write(self) -> [u8; Self::LENGTH] {
         let mut bytes = [0; Self::LENGTH];
         let Mouse {

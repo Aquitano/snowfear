@@ -16,7 +16,7 @@ use crate::{
     bodies::begin_to_fall,
     body::{Above, Stance, ahead_at, legs_under, muzzle, spawn_above},
     bosses::{self, Bout},
-    effects::{Cloud, Effects, Particle, STRUCK, Say, flash, speck, spray},
+    effects::{Banner, Cloud, Effects, Particle, STRUCK, Say, flash, speck, spray},
     flare::{FEARED, Shunned},
     furnish::walkable_near,
     ground::{Ground, Side, within_reach},
@@ -24,7 +24,7 @@ use crate::{
     journey::Motion,
     lamps::Soft,
     loot::{Chance, Trembles},
-    natives::{Harm, Hide},
+    natives::{Harm, Hide, stoker},
     own::Own,
     player::{Player, direction_index, hurt},
     rival::{DECK_X, OnRival, Radio},
@@ -696,6 +696,8 @@ const COMES_BACK_BEHIND: f32 = 0.5;
 const STEPS_ASIDE: f32 = 1.5;
 const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
+/// The share of his health below which the driver calls for the others.
+const CALLS_BELOW: f32 = 0.55;
 /// Closer than this, somebody is worth more than a noisy machine.
 const IGNORES_THE_WINCH: f32 = 2.4;
 pub const LOSES_SIGHT: f32 = 14.0;
@@ -823,9 +825,11 @@ impl Stranger {
         self
     }
 
-    /// Whether it could join those who go for the train. A line that waits only wakes by itself.
+    /// Whether it could join those who go for the train. A line that waits only wakes by itself, and no
+    /// big one fits in there.
     pub fn can_be_called(&self) -> bool {
-        !self.is_boss() && self.is_awake() && self.visit != Some(Visit::Comes)
+        let is_big = self.is_boss() || self.is_facility_guardian();
+        !is_big && self.is_awake() && self.visit != Some(Visit::Comes)
     }
 
     pub fn come_in(&mut self) {
@@ -1026,6 +1030,10 @@ impl Stranger {
     /// The share of all damage that gets through, 1 for all of it and more for one that stands open.
     pub fn set_boss_resistance(&mut self, resistance: f32) {
         self.boss_resistance = resistance.clamp(0.35, 2.0);
+    }
+
+    pub fn boss_resistance(&self) -> f32 {
+        self.boss_resistance
     }
 
     pub fn is_facility_guardian(&self) -> bool {
@@ -1400,7 +1408,7 @@ pub fn hunt(
     motion: Res<Motion>,
     mut run: ResMut<Run>,
     mut chance: ResMut<Chance>,
-    mut effects: ResMut<Effects>,
+    (mut effects, mut banner): (ResMut<Effects>, ResMut<Banner>),
     mut say: MessageWriter<Say>,
     (mut cues, mut cues_there, mut radio): (
         MessageWriter<By>,
@@ -1513,12 +1521,15 @@ pub fn hunt(
             }
         }
         if other.health <= 0.0 {
+            if other.breed == Breed::Stoker && !other.aboard && is_docked {
+                stoker::spill(&mut commands, &art, &mut cues_there, &other, *pos);
+            }
             begin_to_fall(
                 &mut commands,
                 &art,
                 &creatures,
                 &mut run,
-                &mut effects,
+                (&mut effects, &mut banner),
                 &mut cues_there,
                 (entity, &other, other.shove),
                 *pos,
@@ -2020,7 +2031,7 @@ pub fn hunt(
                 Mood::Idle(0.0)
             }
         };
-        if other.breed == Breed::Driver && other.health_share() < 0.55 && !other.has_called {
+        if other.breed == Breed::Driver && other.health_share() < CALLS_BELOW && !other.has_called {
             other.has_called = true;
             effects.jolt(8.0);
             calls += 100;
@@ -2485,6 +2496,15 @@ mod tests {
             assert_eq!(guardian(&run).health(), full * 0.5);
             run.bosses_beaten.clear();
         }
+    }
+
+    #[test]
+    fn the_guardian_does_not_come_aboard_with_the_visitors() {
+        let run = Run::new(1, default());
+        let driver = new_stranger(Breed::Driver, false).hunt_at_once();
+        assert!(!driver.facility_guardian(&run).can_be_called());
+        let walker = new_stranger(Breed::Walker, false).hunt_at_once();
+        assert!(walker.can_be_called());
     }
 
     #[test]

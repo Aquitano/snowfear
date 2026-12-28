@@ -61,9 +61,11 @@ pub fn draw(
     mut pictures: ResMut<Assets<Image>>,
     view: Single<(&ImageNode, &Node), With<Vista>>,
     paper: Single<&ComputedNode, With<Ticket>>,
+    moment: Res<super::moment::Moment>,
     mut reel: Local<Reel>,
 ) {
-    if view.1.display == Display::None {
+    // The large word hides the page at first.
+    if view.1.display == Display::None || moment.is_on() {
         *reel = default();
         return;
     }

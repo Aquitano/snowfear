@@ -891,6 +891,12 @@ impl Run {
         budget * (self.players() as u32 + 1) / 2
     }
 
+    /// How much noise the works can take before the visitors hear it. One player keeps the old cap,
+    /// and every additional seat gets half that much room again.
+    pub fn sound_limit(&self) -> f32 {
+        self.for_two(SOUND_LIMIT as u32) as f32
+    }
+
     /// Crews can focus fire, but still benefit from bringing friends.
     pub fn boss_scale(&self, difficulty: f32) -> f32 {
         1.0 + difficulty + 0.35 * self.players().saturating_sub(1) as f32
@@ -993,7 +999,13 @@ impl Run {
 
     /// Tiles per second.
     pub fn walking_speed(&self) -> f32 {
-        let base = WALKS + 0.4 * self.count(Perk::Legs) as f32;
+        let base = WALKS
+            + 0.4 * self.count(Perk::Legs) as f32
+            + if self.has_built(Kind::Boots) {
+                0.35
+            } else {
+                0.0
+            };
         let stiff = if self.warmth_share() < 25.0 { 0.9 } else { 1.0 };
         (base - LOAD_DRAG * self.me.bag.len() as f32) * stiff * self.haul()
     }
@@ -1209,6 +1221,19 @@ impl Run {
     /// What the one on turn is making there.
     pub fn job(&self, bench: Kind) -> Option<Job> {
         self.me.job(bench)
+    }
+
+    /// What job at this bench the one on turn can feed. Their own job wins. If they have not begun
+    /// one there, the first crewmate's job in seat order is the shared piece for them to help.
+    pub fn job_at(&self, bench: Kind) -> Option<(usize, Job)> {
+        let me = self.turn();
+        self.person(me)
+            .and_then(|person| person.job(bench).map(|job| (me, job)))
+            .or_else(|| {
+                self.taken()
+                    .filter(|who| *who != me)
+                    .find_map(|who| self.person(who)?.job(bench).map(|job| (who, job)))
+            })
     }
 
     /// What was put into something comes back into the stores.
@@ -1610,7 +1635,7 @@ impl Run {
         let heard = &mut self.visitors.heard[self.turn];
         *heard = heard.max(amount);
         if self.sound_matters() {
-            self.visitors.sound = (self.visitors.sound + amount).min(SOUND_LIMIT);
+            self.visitors.sound = (self.visitors.sound + amount).min(self.sound_limit());
         }
     }
 
@@ -1664,7 +1689,7 @@ mod tests {
         run.journey = Journey::Docked(Stop::Yard);
         run.make_sound(6.0);
         run.make_sound(6.0);
-        assert_eq!(run.visitors.sound, SOUND_LIMIT);
+        assert_eq!(run.visitors.sound, run.sound_limit());
     }
 
     #[test]

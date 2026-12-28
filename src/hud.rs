@@ -1,5 +1,6 @@
 //! What lies over the picture: instruments, prompts, lines of text and pages.
 
+pub mod boss;
 pub mod cards;
 pub mod chart;
 pub mod course;
@@ -15,10 +16,12 @@ mod landscape;
 mod legacy;
 mod line;
 pub mod lists;
+pub mod moment;
 pub mod pack;
 pub mod pages;
 pub mod plant;
 pub mod pointer;
+pub mod prize;
 pub mod return_trip;
 pub mod toil;
 pub mod warmth;
@@ -54,11 +57,11 @@ use crate::{
     stops::Stop,
     train::car_at,
     view::{WorldCamera, zoom},
-    visitors::SOUND_LIMIT,
 };
 use course::{Chase, Strip, blank_chase, blank_strip};
 use enamel::{CapState, MARKER_SIZE, MOUSE_SIZE, Plate, SIGHT_SIZE, marker, sight};
 use hearth::{Hearth, blank_hearth, is_short};
+use moment::Moment;
 use pages::{Pick, Sheet};
 use pointer::Presses;
 use warmth::{DIAL_SIZE, Dial, blank_dial};
@@ -630,6 +633,7 @@ pub fn spawn_hud(
             // High enough to leave what it speaks of in sight.
             spawn_banner(hud, font, Panel::Banner, 14.0, 3.0);
             spawn_banner(hud, font, Panel::Place, 13.0, 2.0);
+            prize::spawn_prize(hud, font);
             spawn_bottom(hud, font, dial, art.icon(icons::Icon::Flare));
             chart::spawn(hud, font, &mut images);
         });
@@ -637,6 +641,7 @@ pub fn spawn_hud(
     hits::spawn_strokes(&mut commands, &mut images);
     friend::spawn_friend(&mut commands, font, &mut images);
     down::spawn_down(&mut commands, font);
+    moment::spawn_moment(&mut commands, font);
     spawn_last_page(&mut commands, font, &mut images);
 }
 
@@ -1000,6 +1005,7 @@ fn spawn_bottom(
                             spawn_prompt(row, font, slot);
                         }
                     });
+                boss::spawn_boss(column, font);
             });
         bottom
             .spawn(corner(JustifyContent::FlexEnd))
@@ -1076,7 +1082,7 @@ fn spawn_stores(left: &mut ChildSpawnerCommands, font: &Font, icons: [Handle<Ima
 const SOUND_MARKS: [f32; 2] = [0.5, 0.75];
 
 fn sound(run: &Run) -> (f32, &'static str, Color) {
-    let share = run.visitors.sound / SOUND_LIMIT;
+    let share = run.visitors.sound / run.sound_limit();
     if share >= SOUND_MARKS[1] {
         (share, "LOUD", REFUSED)
     } else if share >= SOUND_MARKS[0] {
@@ -1198,7 +1204,7 @@ pub fn show_panels(
     opening: Res<Opening>,
     menu: Res<Menu>,
     (eyes, gaze): (Res<Eyes>, Res<Gaze>),
-    banner: Res<Banner>,
+    (banner, moment, ground): (Res<Banner>, Res<Moment>, Res<crate::ground::Ground>),
     time: Res<Time<Real>>,
     mut panels: Query<(&Panel, &mut Node, Option<&mut Softly>)>,
     cards: Query<(), With<cards::Hand>>,
@@ -1250,7 +1256,8 @@ pub fn show_panels(
             }
             Panel::Sound => run.sound_matters() && !is_reading,
             Panel::Ice => {
-                matches!(run.journey, Journey::Docked(Stop::Lake | Stop::Breakwater))
+                run.is_docked()
+                    && !ground.ice.is_empty()
                     && !own.player.aboard
                     && run.me.fallen.is_none()
                     && !is_reading
@@ -1283,15 +1290,16 @@ pub fn show_panels(
                 .is_some_and(|(said, _)| said.speaker.is_some()),
             Panel::Banner | Panel::Place => {
                 // Whoever has been left behind reads there what that means for them.
-                banner.left > 0.0
-                    && !run.is_gone(own.player.who)
-                    && banner.is_for(own.player.who)
-                    && banner.is_place == matches!(panel, Panel::Place)
-                    && (!is_reading || banner.is_bad && !menu.stops_the_world())
+                banner.of(own.player.who).is_some_and(|it| {
+                    it.gun.is_none()
+                        && it.is_place == matches!(panel, Panel::Place)
+                        && (!is_reading || it.is_bad && !menu.stops_the_world())
+                        && (it.is_bad || !moment.is_on())
+                }) && !run.is_gone(own.player.who)
                     && !is_learning
                     && screen == Screen::Playing
             }
-            Panel::Over => screen == Screen::Over,
+            Panel::Over => screen == Screen::Over && !moment.is_on(),
         };
         let Some(mut softly) = softly else {
             show(&mut node, visible);
@@ -1517,11 +1525,18 @@ pub fn write_readouts(
                     None => continue,
                 }
             }
-            Readout::BannerTitle => {
-                color.set_if_neq(TextColor(if banner.is_bad { REFUSED } else { ACCENT }));
-                banner.title.clone()
+            // The last one stays while it fades.
+            Readout::BannerTitle | Readout::BannerLine => {
+                let shown = banner.of(own.player.who).filter(|it| it.gun.is_none());
+                let Some(notice) = shown else { continue };
+                if *readout == Readout::BannerLine {
+                    notice.line.clone()
+                } else {
+                    let wanted = if notice.is_bad { REFUSED } else { ACCENT };
+                    color.set_if_neq(TextColor(wanted));
+                    notice.title.clone()
+                }
             }
-            Readout::BannerLine => banner.line.clone(),
             Readout::EndingTitle => {
                 let has_won = run.ending == Some(Ending::TookTheCore);
                 color.set_if_neq(TextColor(if has_won { ACCENT } else { REFUSED }));

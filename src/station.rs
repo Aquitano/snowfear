@@ -349,7 +349,7 @@ impl Station {
                 let ready = ["Pumps 0/2", "Pumps 1/2", "Pumps 2/2"][self.cooling()];
                 ("Blue to the core", ready, blue)
             }
-            Power::Gone(_) => ("Core removed", "ALARM", amber),
+            Power::Gone(_) => ("Kill the Custodian", "ALARM", amber),
         }
     }
 
@@ -1052,8 +1052,7 @@ pub fn work(
             );
             // The carrier has a separate prompt that follows the case if
             // it changes hands. This warning goes to the whole crew.
-            banner.warn("Containment lost", "Fire when the vents turn blue.");
-            banner.left = 1.5;
+            banner.warn("Kill the Custodian", "Fire when the vents turn blue.");
             if let Some(line) = run.guardian_fears() {
                 say.write(Say::new(line));
             }

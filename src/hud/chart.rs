@@ -457,7 +457,7 @@ fn caption(stop: Stop, run: &Run, tile: Vec2) -> &'static str {
             Some(Works::Engine) => "Follow copper. Feed the turbine coal.",
             Some(Works::Core) => "Blue to the core. Green to the pumps.",
             Some(Works::Case) => "Recover the case or finish the fight.",
-            _ => "Take the core back to the train.",
+            _ => "Kill the Custodian. Nothing else ends this.",
         };
     }
     if let Some(boss) = stops::boss_kind(stop) {

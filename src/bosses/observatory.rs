@@ -38,7 +38,7 @@ const LOWERS: f32 = 2.0;
 const SPENT: f32 = 2.8;
 const BLOWN: f32 = 2.6;
 /// The share of its health from which on it knows the pattern.
-const DESPERATE: f32 = 0.4;
+pub(super) const DESPERATE: f32 = 0.4;
 
 /// Seconds of warning, tiles and damage.
 const STAR: (f32, f32, f32) = (1.0, 1.3, 16.0);

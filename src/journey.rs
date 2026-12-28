@@ -527,12 +527,14 @@ pub fn watch_the_sun(
     }
 }
 
+/// Seconds from the end of a round to its last screen, long enough to see what happened.
+pub const SEES_THE_END: f32 = 1.6;
+
 pub fn finish(run: Res<Run>, mut left: Local<f32>, mut screen: ResMut<NextState<Screen>>) {
     if run.ending.is_none() {
-        *left = 1.6;
+        *left = SEES_THE_END;
         return;
     }
-    // Long enough to see what happened.
     *left -= steps::SECONDS;
     if *left <= 0.0 {
         screen.set(Screen::Over);

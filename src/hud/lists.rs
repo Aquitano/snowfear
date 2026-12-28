@@ -348,13 +348,21 @@ fn spawn_list(
                     8..10 => (17.0, 2.0),
                     _ => (14.0, 0.0),
                 };
-                page.spawn(column(gap)).with_children(|rows| {
-                    // The one about a newer version is the last one, but stands on top.
-                    let on_top = |it: &(usize, &Choice)| *it.1 != Choice::Update;
-                    let mut choices: Vec<_> = choices.iter().enumerate().collect();
-                    choices.sort_by_key(on_top);
-                    for (index, choice) in choices {
-                        spawn_choice(rows, font, art, index, *choice, height);
+                let mut ordered: Vec<_> = choices.iter().enumerate().collect();
+                // The one about a newer version is the last one, but stands on top.
+                ordered.sort_by_key(|it| *it.1 != Choice::Update);
+                // The long debug pages are two short columns, so every action stays on screen.
+                let column_height = match ordered.len() {
+                    11.. => ordered.len().div_ceil(2),
+                    few => few.max(1),
+                };
+                page.spawn(apart(4.0)).with_children(|columns| {
+                    for choices in ordered.chunks(column_height) {
+                        columns.spawn(column(gap)).with_children(|rows| {
+                            for &(index, choice) in choices {
+                                spawn_choice(rows, font, art, index, *choice, height);
+                            }
+                        });
                     }
                 });
                 if is_title {
@@ -643,8 +651,9 @@ fn spawn_album(
         .iter()
         .filter(|s| trophies.stamped(s.stop))
         .count();
-    let left = 117;
-    let right = 245;
+    // With the edges of the page this just fits the narrowest window.
+    let left = 112;
+    let right = 228;
     page.spawn(row(12.)).with_children(|head| {
         head.spawn((
             Plate::Sign.node(),

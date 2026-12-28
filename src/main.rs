@@ -31,6 +31,8 @@ mod intro;
 mod iso;
 mod journey;
 mod lamps;
+#[cfg(not(target_arch = "wasm32"))]
+mod last_words;
 mod learn;
 mod legacy;
 mod link;
@@ -117,6 +119,8 @@ fn main() {
     if update::say_version() {
         return;
     }
+    #[cfg(not(target_arch = "wasm32"))]
+    last_words::keep();
     let mut app = App::new();
     #[cfg(not(target_arch = "wasm32"))]
     app.add_systems(Startup, update::wake_up).add_systems(
@@ -127,6 +131,8 @@ fn main() {
         ),
     );
     app.add_plugins(engine());
+    #[cfg(not(target_arch = "wasm32"))]
+    app.insert_resource(last_words::when_drawing_fails());
     lay_out_frames(&mut app);
     #[cfg(target_arch = "wasm32")]
     app.add_systems(PostUpdate, ready_in_browser.run_if(run_once));
@@ -172,6 +178,8 @@ fn lay_out_frames(app: &mut App) {
         rules,
         SteadyPlugin,
     ))
+    .init_resource::<hud::boss::Fight>()
+    .init_resource::<hud::moment::Moment>()
     .add_systems(PreStartup, hud::load_font)
     .add_systems(Startup, hud::spawn_hud)
     .add_systems(PreUpdate, hud::pointer::read_pointer.after(InputSystems))
@@ -190,7 +198,8 @@ fn lay_out_frames(app: &mut App) {
     .add_systems(
         Update,
         (
-            hud::show_panels,
+            (hud::boss::watch_the_fight, hud::moment::play_moment).chain(),
+            (hud::show_panels, hud::prize::show_prize).chain(),
             (
                 hud::write_readouts,
                 hud::plant::update,
@@ -215,7 +224,13 @@ fn lay_out_frames(app: &mut App) {
             (hud::cards::show_cards, hud::cards::move_cards).chain(),
             hud::show_icons,
             hud::soften,
-            (hud::friend::show_waiting, hud::down::show_down).chain(),
+            (
+                hud::friend::show_waiting,
+                hud::down::show_down,
+                hud::boss::show_boss,
+                hud::moment::show_moment,
+            )
+                .chain(),
         )
             .chain()
             .after(steps::run_steps),
@@ -849,9 +864,10 @@ fn back_to_title(
     let theirs = others.of(&run).map(|place| &place.controls);
     let hands: Vec<&Controls> = [&*controls].into_iter().chain(theirs).collect();
     // Only the host begins, here as on the title page.
-    let is_clicked = controls.clicks_beside_keys() && *shown_for > TIME_TO_LET_GO;
+    let page_comes_at = hud::moment::page_waits(&run);
+    let is_clicked = controls.clicks_beside_keys() && *shown_for > page_comes_at + TIME_TO_LET_GO;
     let is_again = controls.confirm || is_clicked;
-    if *shown_for < TIME_TO_LOOK || !is_again && !hands.iter().any(|it| it.pause) {
+    if *shown_for < page_comes_at + TIME_TO_LOOK || !is_again && !hands.iter().any(|it| it.pause) {
         return;
     }
     *shown_for = 0.0;

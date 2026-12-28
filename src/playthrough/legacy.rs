@@ -17,7 +17,7 @@ fn the_legacy_page_changes_what_a_retry_starts_with() {
     let saved = game.run().legacy;
     assert_eq!(saved.progress.starting_skills(), vec![Perk::Skin]);
     assert_eq!(saved.progress.learned(Perk::Hands), 1);
-    game.wait(1.0);
+    game.wait(2.7);
     game.tap(KeyCode::Enter);
     game.wait_until(8.0, |game| game.open_page() == Some(MenuKind::Lands));
     game.tap(KeyCode::Enter);
