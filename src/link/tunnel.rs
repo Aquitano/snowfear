@@ -17,7 +17,7 @@ use tokio::{
     task::JoinSet,
 };
 
-use super::{GOODBYE, Link, News, Note, Start, TO_THE_HOST, Why};
+use super::{GOODBYE, LONGEST_DELAY, Link, News, Note, Start, TO_THE_HOST, Why};
 use crate::{
     controls::Deeds,
     legacy::{Legacy, Progress},
@@ -417,6 +417,7 @@ fn length(kind: u8) -> Result<usize> {
         7 => 4,
         8 => 13,
         10 => 3,
+        11 => 2,
         _ => bail!("not a note"),
     })
 }
@@ -480,6 +481,7 @@ fn encode(note: Note) -> Vec<u8> {
             seat,
             wear,
         } => vec![10, session, small(seat), wear],
+        Note::Shift { session, steps } => vec![11, session, steps.to_le_bytes()[0]],
     }
 }
 
@@ -569,6 +571,15 @@ fn decode(kind: u8, mut bytes: &[u8]) -> Result<Note> {
                 wear,
             }
         }
+        11 => {
+            let [session, steps] = take(bytes)?;
+            let steps = i8::from_le_bytes([steps]);
+            ensure!(
+                (1..=LONGEST_DELAY).contains(&u32::from(steps.unsigned_abs())),
+                "no such shift"
+            );
+            Note::Shift { session, steps }
+        }
         _ => bail!("not a note"),
     })
 }
@@ -638,6 +649,14 @@ mod tests {
                 seat: 2,
                 wear: 8,
             },
+            Note::Shift {
+                session: 9,
+                steps: 2,
+            },
+            Note::Shift {
+                session: 9,
+                steps: -1,
+            },
             Note::Bye,
         ];
         for note in notes {
@@ -658,7 +677,8 @@ mod tests {
                 assert!(seat < SEATS);
             }
         }
-        assert!(length(11).is_err() && decode(4, &[99]).is_err());
+        assert!(length(12).is_err() && decode(4, &[99]).is_err());
+        assert!(decode(11, &[0, 0]).is_err() && decode(11, &[0, 128]).is_err());
         assert!(decode(6, &[0, 4, 0]).is_err() && decode(5, &[1]).is_err());
     }
 
