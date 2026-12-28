@@ -205,6 +205,8 @@ pub fn show(
             colour = colour.lerp(Vec3::new(1., 0.6, 0.12), rig.gate);
             power *= 0.63;
         }
+        // The tower has no power any more.
+        BossKind::Skyline if boss.is_some_and(|(_, _, bout)| bout.phase == 3) => power *= 0.08,
         BossKind::Vault => {
             let broken = 1. - tanks.iter().count().min(4) as f32 * 0.25;
             colour = colour.lerp(Vec3::new(1., 0.24, 0.15), broken);
