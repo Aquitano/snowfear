@@ -1361,7 +1361,7 @@ fn it_is_over_when_the_last_one_who_stands_leaves() {
     group.wait(0.5);
     assert_eq!(group.run(0).ending, None);
     group.hang_up(1);
-    group.wait(3.0);
+    group.wait(4.5);
     for who in [0, 2] {
         assert_eq!(group.screen_of(who), Screen::Over);
         assert!(group.party(who).is_together());
@@ -1675,7 +1675,7 @@ fn whoever_falls_is_pulled_up_by_the_other_one() {
     pair.on_all(|world| let_fall(world, 0));
     pair.wait(0.5);
     pair.on_all(|world| let_fall(world, 1));
-    pair.wait(2.5);
+    pair.wait(4.5);
     assert_eq!(pair.screen(), Screen::Over);
     pair.tap(0, KeyCode::Enter);
     pair.pick_a_land();
@@ -1992,6 +1992,7 @@ fn everybody_reads_of_their_own_weapon_and_then_of_their_level() {
     pair.on_all(|world| {
         let mut banner = world.resource_mut::<Banner>();
         *banner = Banner::default();
+        banner.hold(1.0);
         banner.say_learnt(0, "Level 2", "");
         banner.hand(0, Recipe::Scattergun);
         banner.hand(1, Recipe::Longarm);
@@ -2001,6 +2002,12 @@ fn everybody_reads_of_their_own_weapon_and_then_of_their_level() {
         let banner = pair.computers[who].world().resource::<Banner>();
         banner.of(who).map(|notice| notice.title.clone())
     };
+    assert_eq!(
+        reads(&pair, 0),
+        None,
+        "the boss has the picture for itself first"
+    );
+    pair.wait(1.2);
     assert_eq!(reads(&pair, 0).unwrap(), "SCATTERGUN");
     assert_eq!(reads(&pair, 1).unwrap(), "LONGARM");
     pair.wait(Banner::PRIZE_LASTS + 0.3);

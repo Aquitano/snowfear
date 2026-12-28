@@ -616,6 +616,8 @@ const DRIVERS_GUN: Gun = Gun::Organ;
 const SIGHT: f32 = 7.0;
 /// Closer than this, somebody is worth more than a bell.
 const FORGETS_THE_BELL: f32 = 2.4;
+/// The share of his health below which the driver calls for the others.
+pub const CALLS_BELOW: f32 = 0.55;
 pub const LOSES_SIGHT: f32 = 14.0;
 /// How far away fresh blood draws it.
 const SMELLS_BLOOD: f32 = 9.0;
@@ -946,6 +948,10 @@ impl Stranger {
     /// The share of all damage that gets through, 1 for all of it and more for one that stands open.
     pub fn set_boss_resistance(&mut self, resistance: f32) {
         self.boss_resistance = resistance.clamp(0.35, 2.0);
+    }
+
+    pub fn boss_resistance(&self) -> f32 {
+        self.boss_resistance
     }
 
     pub fn is_facility_guardian(&self) -> bool {
@@ -1911,7 +1917,7 @@ pub fn hunt(
                 Mood::Idle(0.0)
             }
         };
-        if other.breed == Breed::Driver && other.health_share() < 0.55 && !other.has_called {
+        if other.breed == Breed::Driver && other.health_share() < CALLS_BELOW && !other.has_called {
             other.has_called = true;
             effects.jolt(8.0);
             calls += 100;

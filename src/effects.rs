@@ -141,7 +141,11 @@ enum Rank {
 /// What each of them reads, one after the other. In a fight everybody gets a weapon and a level at the
 /// same time, and nobody should miss theirs because of what somebody else has got.
 #[derive(Resource, Default)]
-pub struct Banner([VecDeque<Notice>; SEATS]);
+pub struct Banner {
+    notices: [VecDeque<Notice>; SEATS],
+    /// For how long everything but a warning waits, because the words over a fallen boss are there.
+    held: f32,
+}
 
 impl Banner {
     const LASTS: f32 = 2.8;
@@ -201,9 +205,19 @@ impl Banner {
         );
     }
 
+    pub fn hold(&mut self, seconds: f32) {
+        self.held = seconds;
+    }
+
     /// What this one reads now.
     pub fn of(&self, who: usize) -> Option<&Notice> {
-        self.0[who].front()
+        let first = self.notices[who].front();
+        first.filter(|it| self.held <= 0.0 || it.rank == Rank::Warning)
+    }
+
+    /// Whether there is nothing left to read, now or in a moment.
+    pub fn is_empty(&self) -> bool {
+        self.notices.iter().all(VecDeque::is_empty)
     }
 
     fn tell_all(&mut self, notice: Notice) {
@@ -212,7 +226,7 @@ impl Banner {
 
     /// Only what somebody has got waits for its turn. Everything else takes the place of what is older.
     fn put(&mut self, who: usize, notice: Notice) {
-        let queue = &mut self.0[who];
+        let queue = &mut self.notices[who];
         let is_news = |rank: Rank| matches!(rank, Rank::Warning | Rank::News);
         queue.retain(|old| match notice.rank {
             Rank::Prize => true,
@@ -248,9 +262,12 @@ pub fn pass_banner(
         hunters.any(|other| other.aboard == player.aboard)
     };
     let is_one_hunted = players.iter().any(is_hunted);
-    for queue in &mut banner.0 {
+    let Banner { notices, held } = &mut *banner;
+    *held = (*held - time.delta_secs()).max(0.0);
+    for queue in notices {
         queue.retain(|notice| !(notice.is_place && is_one_hunted));
-        if let Some(first) = queue.front_mut() {
+        let first = queue.front_mut();
+        if let Some(first) = first.filter(|it| *held == 0.0 || it.rank == Rank::Warning) {
             first.left -= time.delta_secs();
             if first.left <= 0.0 {
                 queue.pop_front();

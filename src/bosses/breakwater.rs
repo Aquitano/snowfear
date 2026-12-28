@@ -28,7 +28,7 @@ const SLIDES: u8 = 5;
 const SINKS: u8 = 6;
 
 /// Below this share of its health the ice falls off it, and it slides.
-const SHEDS: f32 = 0.5;
+pub(super) const SHEDS: f32 = 0.5;
 /// From the middle outwards, and when each of them comes down after the first sign of it.
 const RINGS: [([f32; 2], f32); 3] = [([0.0, 1.7], 0.9), ([1.7, 3.2], 1.45), ([3.2, 4.7], 2.0)];
 const CRACKS: f32 = 0.34;

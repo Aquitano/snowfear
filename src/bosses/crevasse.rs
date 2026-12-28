@@ -51,7 +51,7 @@ fn script(phase: u8) -> &'static [Move] {
 }
 
 /// The shares of its health at which it changes what it does.
-const PHASES: [f32; 2] = [0.6, 0.3];
+pub(super) const PHASES: [f32; 2] = [0.6, 0.3];
 
 /// Tiles between it and its prey while it circles, and tiles per second.
 const KEEPS_AWAY: f32 = 4.5;

@@ -43,7 +43,7 @@ pub struct Feats {
 }
 
 /// What a boss leaves for each of them.
-fn prize(boss: BossKind) -> Recipe {
+pub fn prize(boss: BossKind) -> Recipe {
     match boss {
         BossKind::Foundry => Recipe::Slag,
         BossKind::Sawmill => Recipe::Saw,
@@ -57,7 +57,7 @@ fn prize(boss: BossKind) -> Recipe {
 }
 
 /// Rounds that come with it, since a new gun is no use without them.
-const PRIZE_ROUNDS: u32 = 12;
+pub const PRIZE_ROUNDS: u32 = 12;
 
 /// A boss falls. Whoever has helped gets something of their own. If nobody has touched it, because the ice
 /// or a machine has done it, all of them have.

@@ -29,7 +29,7 @@ const SLAMS: u8 = 6;
 const OPEN: u8 = 7;
 
 /// The share of its health from which on it runs hot, and how much faster it is then.
-const HOT: f32 = 0.5;
+pub(super) const HOT: f32 = 0.5;
 const HASTE: f32 = 1.1;
 /// Seconds between two moves, cold and hot.
 const RESTS: [f32; 2] = [1.3, 0.7];
