@@ -53,6 +53,8 @@ fn the_six_expeditions_all_have_a_working_control_and_a_single_reward() {
         let at = approach(&mut game, Device::Cache);
         game.work(at, 0.12);
         assert!(game.run().expedition.opened, "{stop:?}");
+        let book = game.0.world().resource::<crate::trophies::Trophies>();
+        assert!(!book.stamped(stop), "the tour must leave the book alone");
         assert!(!Device::Cache.offered(&game.run()));
         assert_eq!(game.run().kit.chosen(0), Some(stop.land()));
         assert!(game.run().expedition.field.ready(0));

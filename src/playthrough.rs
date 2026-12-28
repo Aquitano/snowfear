@@ -1190,6 +1190,45 @@ fn the_other_train_takes_the_fire_before_the_first_word() {
 }
 
 #[test]
+fn the_stamp_book_remembers_which_page_was_opened() {
+    let mut game = Game::at_the_title();
+    for (from, button, page) in [
+        (MenuKind::Title, Choice::Trophies, MenuKind::Trophies),
+        (
+            MenuKind::Trophies,
+            Choice::StampBook,
+            MenuKind::Album(Land::Works),
+        ),
+    ] {
+        let cursor = from
+            .choices()
+            .iter()
+            .position(|choice| *choice == button)
+            .unwrap();
+        game.0.world_mut().resource_mut::<Menu>().cursor = cursor;
+        game.tap(KeyCode::Enter);
+        assert_eq!(game.open_page(), Some(page));
+    }
+    for land in [
+        Land::Woods,
+        Land::Waste,
+        Land::City,
+        Land::Ice,
+        Land::Institute,
+    ] {
+        game.tap(KeyCode::KeyS);
+        game.tap(KeyCode::Enter);
+        assert_eq!(game.open_page(), Some(MenuKind::Album(land)));
+    }
+    game.tap(KeyCode::Escape);
+    assert_eq!(game.open_page(), Some(MenuKind::Trophies));
+    let cursor = game.0.world().resource::<Menu>().cursor;
+    assert_eq!(MenuKind::Trophies.choices()[cursor], Choice::StampBook);
+    game.tap(KeyCode::Escape);
+    assert_eq!(game.open_page(), Some(MenuKind::Title));
+}
+
+#[test]
 fn every_round_begins_with_the_choice_of_a_land() {
     let mut game = Game::at_the_title();
     game.tap(KeyCode::Enter);

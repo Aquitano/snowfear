@@ -2669,6 +2669,8 @@ fn two_hands_on_the_same_control_open_a_single_cache_for_the_crew() {
         for who in 0..2 {
             assert!(pair.run(who).expedition.active);
             assert_eq!(pair.run(who).expedition.opened, symbol == b'?');
+            let book = pair.computers[who].world().resource::<Trophies>();
+            assert_eq!(book.stamped(Stop::Village), symbol == b'?');
         }
     }
     for who in 0..2 {

@@ -328,6 +328,10 @@ fn spawn_list(
                     super::legacy::spawn_book(page, font, art, legacy.progress, choices);
                     return;
                 }
+                if let MenuKind::Album(land) = kind {
+                    spawn_album(page, font, art, trophies, choices, land);
+                    return;
+                }
                 spawn_head(page, font, kind, legacy);
                 if kind == MenuKind::Controls {
                     spawn_keys(page, font);
@@ -596,7 +600,7 @@ fn spawn_choice(
         },
     ))
     .with_children(|line| {
-        if let Choice::Land(land) = choice {
+        if let Choice::Land(land) | Choice::Page(land) = choice {
             route_icon(line, art, Icon::District(land));
         }
         line.spawn((
@@ -622,6 +626,130 @@ fn spawn_choice(
             }
             _ => {}
         }
+    });
+}
+
+/// Each land has a printed page. The picture and the story appear together.
+fn spawn_album(
+    page: &mut ChildSpawnerCommands,
+    font: &Font,
+    art: &Art,
+    trophies: &Trophies,
+    choices: &[Choice],
+    land: crate::stops::Land,
+) {
+    use crate::{expedition::album, stops::districts};
+    let count = album::STAMPS
+        .iter()
+        .filter(|s| trophies.stamped(s.stop))
+        .count();
+    let left = 117;
+    let right = 245;
+    page.spawn(row(12.)).with_children(|head| {
+        head.spawn((
+            Plate::Sign.node(),
+            Node {
+                justify_content: JustifyContent::Center,
+                width: px(left),
+                padding: UiRect::vertical(px(2)),
+                ..default()
+            },
+        ))
+        .with_child(ink(font, "STAMP BOOK", INK));
+        head.spawn(Node {
+            width: px(right),
+            justify_content: JustifyContent::SpaceBetween,
+            ..row(4.)
+        })
+        .with_children(|line| {
+            line.spawn(lettering(font, &land.name().to_uppercase(), 1., TEXT));
+            line.spawn(lettering(
+                font,
+                &format!("{count} / {} collected", album::STAMPS.len()),
+                1.,
+                ACCENT,
+            ));
+        });
+    });
+    page.spawn(Node {
+        align_items: AlignItems::FlexStart,
+        ..row(12.)
+    })
+    .with_children(|sides| {
+        sides
+            .spawn(Node {
+                width: px(left),
+                ..column(1.)
+            })
+            .with_children(|rows| {
+                for (index, choice) in choices.iter().enumerate() {
+                    spawn_choice(rows, font, art, index, *choice, 17.);
+                }
+                rows.spawn(lettering(
+                    font,
+                    "Open gold cases to\ncollect stamps.",
+                    1.,
+                    DIM,
+                ));
+            });
+        sides
+            .spawn(Node {
+                width: px(right),
+                ..column(3.)
+            })
+            .with_children(|book| {
+                for stamp in album::page(land) {
+                    let stop = stamp.stop;
+                    let earned = trophies.stamped(stop);
+                    book.spawn((
+                        BackgroundColor(if earned {
+                            Color::srgb(0.13, 0.15, 0.16)
+                        } else {
+                            Color::srgba(0.06, 0.085, 0.11, 0.86)
+                        }),
+                        Node {
+                            min_height: px(30),
+                            padding: UiRect::horizontal(px(3)),
+                            ..row(6.)
+                        },
+                    ))
+                    .with_children(|slot| {
+                        slot.spawn((
+                            ImageNode::new(art.icon(Icon::Stamp(stop, earned))),
+                            Node {
+                                width: px(36),
+                                height: px(26),
+                                flex_shrink: 0.,
+                                ..default()
+                            },
+                        ));
+                        slot.spawn(Node {
+                            flex_basis: px(0),
+                            flex_grow: 1.,
+                            ..column(0.)
+                        })
+                        .with_children(|caption| {
+                            caption.spawn(lettering(
+                                font,
+                                stop.name(),
+                                1.,
+                                if earned { ACCENT } else { TEXT },
+                            ));
+                            let note = if earned {
+                                stamp.detail
+                            } else {
+                                districts::name(stop).unwrap_or_default()
+                            };
+                            caption.spawn(lettering(
+                                font,
+                                note,
+                                1.,
+                                if earned { TEXT } else { DIM },
+                            ));
+                        });
+                    });
+                }
+            });
     });
 }
 

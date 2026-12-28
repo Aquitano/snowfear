@@ -8,6 +8,7 @@ use super::{figures::decode, file, notes, raster};
 use crate::{arms::Item, stops::Land};
 
 mod routes;
+mod stamps;
 
 /// Name and content of everything in `assets/icons`.
 static FILES: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/icons.rs"));
@@ -81,6 +82,8 @@ pub enum Icon {
     District(Land),
     #[serde(skip)]
     Reactor,
+    #[serde(skip)]
+    Stamp(crate::stops::Stop, bool),
 }
 
 impl From<Item> for Icon {
@@ -122,6 +125,7 @@ pub fn cut_all() -> Vec<(Icon, Image)> {
     icons
         .map(|(icon, place)| (icon, cut(place)))
         .chain(routes::badges())
+        .chain(stamps::pictures())
         .collect()
 }
 

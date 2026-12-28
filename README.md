@@ -51,7 +51,7 @@ In the menus, click a row, or move with W and S and press ENTER.
 
 ## Beyond the platform
 
-Follow the service road by the last car or hold **G**. Each of the 21 stops opens into a second district. Work the controls at its landmark and look for the gold case. The first case in each land adds a new tool to the train. In the Nuclear facility, walking into an unlocked pressure door opens it. Use **E** to bar one behind you or open it again.
+Follow the service road by the last car or hold **G**. Each of the 21 stops opens into a second district. Work the controls at its landmark and look for the gold case. The first case in each land adds a new tool to the train. Each district leaves a stamp in **Trophies → Stamp book**. In the Nuclear facility, walking into an unlocked pressure door opens it. Use **E** to bar one behind you or open it again.
 
 The [field guide](docs/expeditions.md) covers the stops, their machinery and the reactor.
 

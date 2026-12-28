@@ -22,7 +22,7 @@ use crate::{
     run::{Journey, Loot, Run, SLOTS},
     sound::{By, Cue, by},
     steps,
-    stops::Stop,
+    stops::{Land, Stop},
     strangers::Stranger,
     train::Kind,
     turns::Away,
@@ -62,6 +62,7 @@ pub enum MenuKind {
     },
     /// What the player here has earned in all rounds, and what they wear.
     Trophies,
+    Album(Land),
     /// What each key does.
     Controls,
     /// Anything in the game at once, for trying it out.
@@ -272,6 +273,7 @@ impl MenuKind {
             MenuKind::Pause => "PAUSE",
             MenuKind::Sound { .. } => "SOUND",
             MenuKind::Trophies => "TROPHIES",
+            MenuKind::Album(_) => "STAMP BOOK",
             MenuKind::Controls => "CONTROLS",
             MenuKind::Try => "TRY THINGS",
             MenuKind::TryStop | MenuKind::TryNewStop => "GO TO",
