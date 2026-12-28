@@ -13,6 +13,15 @@ These frames come from the game at 1280 × 720. The guide to [districts, tools a
 | ![An auger over the fractured ice wall at the drill camp.](auger.png) | ![Northern lights over the giant skeleton of the ivory shelf at eye level.](aurora.png) |
 | **Blue dig** · Break the thin blue seams with the drill. | **Ivory shelf** · Press **V** at night and look up when the weather clears. |
 
+## What comes home
+
+| On the way out | On the way back |
+| --- | --- |
+| ![Caribou cross the tracks beside a timber lookout.](herd.png) | ![The working launch coil by the door at Pitchwood.](workshop.png) |
+| The first clearing on the way into the woods. | The launch coil readies a dash on the way out. Each land teaches the crew a different plan. |
+| ![The entrance to the cinema throws a pink pool across the snow.](street-lux.png) | ![Five illustrated stamps in a completed book.](stamp-full.png) |
+| Follow the marquee to the Lux. | Open **Trophies → Stamp book** to look through your finds. This picture uses a completed test collection. |
+
 ## Branch fights
 
 | The Smelter | The Maw |
