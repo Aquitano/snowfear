@@ -251,7 +251,8 @@ pub struct MySkin;
 #[derive(Component)]
 pub struct OnlyAlone;
 
-const PLACE: Vec2 = Vec2::new(35.0, 54.0);
+/// High enough for whatever somebody has on their head.
+const PLACE: Vec2 = Vec2::new(35.0, 63.0);
 
 pub fn spawn_places(room: &mut ChildSpawnerCommands, font: &Font) {
     room.spawn((

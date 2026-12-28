@@ -163,7 +163,7 @@ pub fn show_lists(
     // Whoever has not earned it yet sees it on themselves all the same, and who still has it.
     let mirror = match choices.get(menu.cursor) {
         Some(Choice::Wear(Some(wear))) => match (wear, trophies.can_wear(*wear)) {
-            _ if trophies.worn().has(*wear) => (format!("{}, worn", wear.name()), ACCENT),
+            _ if trophies.worn().has(*wear) => (wear.name().into(), ACCENT),
             (Wear::Cape(boss), false) => (format!("Boss: {}", lair(*boss)), DIM),
             (Wear::Hat(_), false) => (wear.name().into(), DIM),
             (_, true) => (wear.name().into(), TEXT),
@@ -626,7 +626,11 @@ fn spawn_choice(
         Node {
             min_height: px(height),
             padding: UiRect::axes(px(7), px(if height < 17.0 { 0 } else { 2 })),
-            ..row(8.0)
+            ..row(if matches!(choice, Choice::Wear(_)) {
+                2.0
+            } else {
+                8.0
+            })
         },
     ))
     .with_children(|line| {
@@ -826,7 +830,7 @@ fn spawn_trophies(
     page.spawn(row(7.0)).with_children(|sides| {
         sides
             .spawn(Node {
-                width: px(100),
+                width: px(102),
                 ..column(0.0)
             })
             .with_children(|rows| {

@@ -103,6 +103,12 @@ impl Closet {
         self.pictures[&seen].as_ref()
     }
 
+    /// Whoever still wears something keeps the picture of it.
+    pub fn empty(&mut self) {
+        self.sheets.clear();
+        self.pictures.clear();
+    }
+
     fn cut(&mut self, (skin, wear, hangs, held): Seen) -> Option<(Image, Vec2)> {
         if !self.is_read {
             self.is_read = true;

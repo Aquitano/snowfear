@@ -31,8 +31,8 @@ impl Portrait {
     /// Where the feet stand in the place for it, and how large it is.
     fn stands(self) -> (Vec2, f32) {
         match self {
-            Portrait::Seat(_) => (Vec2::new(17.0, 47.0), 1.0),
-            Portrait::Mirror => (MIRROR * Vec2::new(0.5, 0.88), 2.0),
+            Portrait::Seat(_) => (Vec2::new(17.0, 56.0), 1.0),
+            Portrait::Mirror => (MIRROR * Vec2::new(0.5, 0.95), 2.0),
         }
     }
 }
@@ -101,7 +101,11 @@ pub fn show_portraits(
     mut painted: Local<HashMap<Dressed, (Handle<Image>, Vec2, Vec2)>>,
 ) {
     if portraits.is_empty() {
-        painted.clear();
+        // A page shows all there is, and the game only what is worn. That is soon cut again.
+        if !painted.is_empty() {
+            painted.clear();
+            closet.empty();
+        }
         return;
     }
     let skins = run.skins();
