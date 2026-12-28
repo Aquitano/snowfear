@@ -2844,6 +2844,38 @@ fn visitors_climb_in_at_every_stop() {
     }
 }
 
+#[test]
+fn the_call_goes_past_the_locked_laboratory_to_someone_who_can_board() {
+    let mut game = Game::at_a_hard_stop(Stop::Laboratory);
+    game.clear_the_deck();
+    game.put(Vec2::new(2., 2.4), FLOOR, true);
+    // Closest to the platform, but behind the jammed door in the west room.
+    let room = Vec2::new(10.5, 4.5);
+    let at = OUTSIDE_THE_DOOR + Vec2::Y * 9.;
+    let ground = game.0.world().resource::<Ground>();
+    assert!(ground.way(room, OUTSIDE_THE_DOOR, false).is_none());
+    assert!(ground.way(at, OUTSIDE_THE_DOOR, false).is_some());
+    game.send(new_stranger(Breed::Walker, false), room, 0.);
+    game.send(new_stranger(Breed::Walker, false), at, 0.);
+    game.run().visitors.noise = 150;
+    game.wait_until(2., |game| game.run().visitors.near == Near::Inside);
+    let world = game.0.world_mut();
+    let mut actors = world.query::<(&Stranger, &Pos)>();
+    let ground = world.resource::<Ground>();
+    let arrivals: Vec<_> = actors
+        .iter(world)
+        .filter(|(other, _)| other.is_a_visitor() && !other.watches() && !other.aboard)
+        .map(|(_, pos)| pos.tile)
+        .collect();
+    assert!(!arrivals.is_empty());
+    for place in arrivals {
+        assert!(
+            ground.way(place, OUTSIDE_THE_DOOR, false).is_some(),
+            "{place}"
+        );
+    }
+}
+
 /// From the door a shooter sees nobody through the side of the train, and comes in all the same.
 #[test]
 fn a_shooter_who_is_called_climbs_in() {
