@@ -296,7 +296,7 @@ impl Breed {
                 chest: 38.0,
             },
             Breed::Sawyer => Traits {
-                health: 430.0,
+                health: 580.0,
                 speed: 4.00,
                 winds: 0.50,
                 reach: 2.6,

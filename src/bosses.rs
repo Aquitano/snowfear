@@ -177,7 +177,7 @@ pub fn fight() -> ScheduleConfigs<ScheduleSystem> {
             .chain(),
         mind::arrive,
         foundry::fight(),
-        sawmill::fight,
+        (sawmill::fight, sawmill::topple).chain(),
         observatory::fight,
         breakwater::fight,
         flooded::fight,
