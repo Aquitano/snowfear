@@ -114,6 +114,12 @@ lto = "thin"
 codegen-units = 1
 strip = true
 
+# In one piece the game keeps a single core busy for ten minutes. `lto` still optimises across the parts.
+[profile.release.package.snowfear]
+codegen-units = 16
+# Cargo forgets the one above for a package with settings of its own.
+strip = true
+
 # Nearly as fast as a release and built in a tenth of the time, for `src/playthrough/measure.rs` and for
 # the tests before a release.
 [profile.measure]
