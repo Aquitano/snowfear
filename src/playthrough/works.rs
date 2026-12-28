@@ -149,6 +149,32 @@ fn whoever_walks_out_of_the_marks_beats_the_stargazer_unhurt() {
 }
 
 #[test]
+fn whoever_keeps_close_to_the_stargazer_gets_it_struck_by_its_own_star() {
+    let mut game = Game::beside_the_boss(Stop::Observatory);
+    let is_open = |game: &mut Game| {
+        let world = game.0.world_mut();
+        let mut bosses = world.query::<&Stranger>();
+        let boss = bosses.iter(world).find(|it| it.is_boss()).unwrap();
+        boss.boss_resistance() > 1.0
+    };
+    // Before the first time that it has to rest.
+    let mut seconds = 0.0;
+    while !is_open(&mut game) {
+        assert!(seconds < 40.0, "no star has met it");
+        // The gust would open it as well.
+        game.run().observatory_gust_timer = 11.0;
+        let world = game.0.world_mut();
+        let mut fights = world.query::<&mut crate::bosses::Bout>();
+        fights.single_mut(world).unwrap().count = 1;
+        let (boss, _) = game.big_one().unwrap();
+        game.put(boss, 0.0, false);
+        game.run().me.warmth = 90.0;
+        game.frame();
+        seconds += FRAME;
+    }
+}
+
+#[test]
 fn whoever_stands_still_is_hit_by_both() {
     for stop in [Stop::Foundry, Stop::Observatory] {
         let mut game = Game::beside_the_boss(stop);

@@ -100,7 +100,7 @@ Watch the ground and the machinery for signs of how a boss fights. The warning m
 | --- | --- |
 | Foundry | Fight between the rows of trucks below the furnace door. Get a truck between you and the Smelter when it charges. |
 | Sawmill | Keep a tree between you and the Sawyer. When the blade bites into the wood, turn and shoot. |
-| Observatory | Go under cover when the Stargazer calls down stars. The path under the telescope leads to a roof. |
+| Observatory | Go under cover when the Stargazer calls down stars, or stay close and let one hit it. The path under the telescope leads to a roof. |
 | Breakwater | Draw the Icebound away from the dry islands. Its heavy stamp can break the ice beneath it. |
 | Flooded station | Turn on the pumps to bring down the intake gate. Keep the Drowned away from the switch. |
 | Skyline | Use the walls to break the Last Tenant’s line of sight. Watch the light across the street. |

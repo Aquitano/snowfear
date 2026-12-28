@@ -136,6 +136,29 @@ fn whoever_leaves_the_marked_ground_is_not_hit_and_whoever_stays_is() {
 }
 
 #[test]
+fn whoever_leans_on_a_tank_is_not_safe() {
+    let mut game = Game::in_the_vault(Gun::Nailer);
+    game.run().tries.is_unhurt = true;
+    let (boss, _) = game.specimen().unwrap();
+    let away = |at: &Vec2| at.distance(boss);
+    let tanks = game.tanks();
+    let tank = *tanks
+        .iter()
+        .min_by(|a, b| away(a).total_cmp(&away(b)))
+        .unwrap();
+    // Right at the glass, on a tile that counts as cover, with the big one beside it.
+    let leans_at = tank + Vec2::X * 1.42 * (boss.x - tank.x).signum();
+    let world = game.0.world_mut();
+    let mut all = world.query::<(&Stranger, &mut Pos)>();
+    let (_, mut at) = all.iter_mut(world).find(|(it, _)| it.is_boss()).unwrap();
+    at.tile = leans_at + Vec2::Y * 0.6;
+    game.wait_until(12.0, |game| {
+        game.put(leans_at, 0.0, false);
+        !game.omens().is_empty()
+    });
+}
+
+#[test]
 fn it_heals_in_a_tank_until_somebody_breaks_the_glass() {
     let mut game = Game::in_the_vault(Gun::Nailer);
     let world = game.0.world_mut();

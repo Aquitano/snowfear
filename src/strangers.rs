@@ -307,7 +307,7 @@ impl Breed {
                 chest: 14.0,
             },
             Breed::Stargazer => Traits {
-                health: 440.0,
+                health: 640.0,
                 speed: 2.40,
                 winds: 0.80,
                 reach: 0.0,
@@ -340,7 +340,7 @@ impl Breed {
                 chest: 32.0,
             },
             Breed::Tenant => Traits {
-                health: 520.0,
+                health: 640.0,
                 speed: 3.00,
                 winds: 0.70,
                 reach: 10.0,
@@ -351,7 +351,7 @@ impl Breed {
                 chest: 30.0,
             },
             Breed::Maw => Traits {
-                health: 430.0,
+                health: 480.0,
                 speed: 5.20,
                 winds: 0.95,
                 reach: 2.0,
@@ -362,7 +362,7 @@ impl Breed {
                 chest: 34.0,
             },
             Breed::Specimen => Traits {
-                health: 430.0,
+                health: 700.0,
                 speed: 3.20,
                 winds: 0.60,
                 reach: 1.6,
