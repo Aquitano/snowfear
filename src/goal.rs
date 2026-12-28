@@ -6,7 +6,7 @@ use crate::{
     fire::Notch,
     interact::Action,
     learn::Recipe,
-    pit::{Drill, Handle, Track},
+    pit::Drill,
     run::{Journey, Loot, Run, Socket},
     train::{Cost, Kind},
 };
@@ -317,10 +317,6 @@ pub fn marked(run: &Run, aboard: bool) -> Option<Action> {
         false if run.rival.is_beside() && !run.rival.is_last() => Some(Action::Coupling),
         false if is_docked && (run.whistle > 0.0 || is_freezing || run.is_bag_full()) => {
             Some(Action::Board)
-        }
-        false if Handle::Drill.available(run) => Some(Action::Pit(Handle::Drill)),
-        false if Handle::Steam(Track::Spur).available(run) => {
-            Some(Action::Pit(Handle::Steam(Track::Spur)))
         }
         false => run.hinted(),
         true => None,

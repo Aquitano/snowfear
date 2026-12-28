@@ -349,21 +349,6 @@ impl Station {
         }
     }
 
-    pub fn sign(&self) -> (&'static str, &'static str, Color) {
-        let amber = Color::srgb(1.0, 0.8, 0.42);
-        let blue = Color::srgb(0.55, 0.86, 1.0);
-        match self.power {
-            Power::Off if !self.has_wheel => ("Wheel by the tracks", "YELLOW", amber),
-            Power::Off if !self.door(Door::Gate).is_known => ("South gate", "YELLOW", amber),
-            Power::Off => ("Fuel the turbine", "COPPER", amber),
-            Power::On(_) => {
-                let ready = ["Pumps 0/2", "Pumps 1/2", "Pumps 2/2"][self.cooling()];
-                ("Blue to the core", ready, blue)
-            }
-            Power::Gone(_) => ("Kill the Custodian", "ALARM", amber),
-        }
-    }
-
     fn let_through(&mut self, ground: &mut Ground, doors: &[Door]) {
         for &door in doors {
             let leaf = &mut self.doors[door as usize];
@@ -991,7 +976,7 @@ pub fn work(
         Works::Wheel => {
             run.station.has_wheel = true;
             cues.write(by(Cue::Found));
-            say.write(Say::new("A gate wheel. Yellow tracks lead south."));
+            say.write(Say::new("A gate wheel."));
         }
         Works::Door(door) => {
             let leaf = &mut run.station.doors[door as usize];
@@ -1009,7 +994,7 @@ pub fn work(
                 leaf.is_open = true;
                 open(&mut ground, door);
                 if is_new && door == Door::Gate {
-                    say.write(Say::new("Warm air. Follow the copper line to the turbine."));
+                    say.write(Say::new("Warm air."));
                 }
             }
             effects.jolt(if door.is_steel() { 4.0 } else { 2.0 });
@@ -1031,9 +1016,6 @@ pub fn work(
             if coal >= TAKES_COAL {
                 target.held = 0.0;
                 run.station.power = Power::On(0.0);
-                say.write(Say::new(
-                    "Blue leads to the core. Green to the coolant pumps.",
-                ));
                 cues.write(by(Cue::FireFlares));
                 cues.write(by(Cue::Boom));
                 effects.jolt(6.0);

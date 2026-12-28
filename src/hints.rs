@@ -10,6 +10,7 @@ use crate::{
     expedition::{Device, discovery},
     interact::Action,
     iso::{Layer, Pos},
+    pit::{Handle, Track},
     player::Player,
     run::{Journey, Run},
     sound::{Cue, CueAt},
@@ -64,13 +65,19 @@ fn goal(run: &Run) -> Option<Goal> {
         let works = run.station.objective()?;
         let line = match works {
             Works::Wheel => "Find the gate wheel in the hut by the rails.",
-            Works::Door(_) => "Follow the yellow stripes to the south gate.",
-            Works::Engine => "Power the turbine. Follow the copper stripes.",
-            Works::Core => "Blue leads to the core. Green leads to the pumps.",
+            Works::Door(_) => "The wheel fits the south gate.",
+            Works::Engine => "The turbine wants coal.",
+            Works::Core => "The core is in the big hall.",
             // By then everybody has other things to do.
             _ => return None,
         };
         (Action::Works(works), line)
+    } else if Handle::Drill.available(run) {
+        let line = "The drill lies past the broken boards.";
+        (Action::Pit(Handle::Drill), line)
+    } else if Handle::Steam(Track::Spur).available(run) {
+        let line = "The cart needs steam. Look for a red valve.";
+        (Action::Pit(Handle::Steam(Track::Spur)), line)
     } else if found.discovered && !found.active {
         (Action::Device(Device::Control), discovery(stop))
     } else if found.active && !found.opened {

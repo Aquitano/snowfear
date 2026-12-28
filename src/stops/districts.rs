@@ -185,14 +185,13 @@ pub(super) fn surface(
     let line = (y - LINE as f32 * 16. - 8.).abs();
     if line < 16. {
         let edge = (line - 13.).abs() < 1.;
-        let arrow = (x.rem_euclid(48.) + line - 24.).abs() < 1.7 && line < 6.;
         let metal = if land == Land::City {
             (line - 7.).abs() < 1.6
         } else {
             line > 14.
         };
         let worn = if grit > 0.95 { -1.15 } else { 0. };
-        let colour = if edge || arrow {
+        let colour = if edge {
             tone(&hue, 2.45 + grit + worn)
         } else if metal {
             tone(&PANEL, level + 0.75)
